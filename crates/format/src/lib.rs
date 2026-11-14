@@ -13,6 +13,7 @@
     clippy::unreachable
 )]
 
+pub mod native;
 pub mod xschem;
 
 use ferroschem_core::{Document, Schematic, Symbol};

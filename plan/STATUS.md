@@ -23,6 +23,7 @@
   - `04-strings-and-lexing.md`: Returning `(String, &str)` for zero-copy cursor slicing, UTF-8 safety with `.char_indices()` and `.len_utf8()`, `let Some(...) = ... else`, `matches!`, and `std::mem::take` in state machines.
   - `05-lifetimes-and-recursive-descent.md`: Struct lifetime annotations (`struct Cursor<'a>`), generic parsing with turbofish syntax (`.parse::<f64>()`), `.map_err(...)`, finite float checks, Rust 2024 `let`-chains, and recursive descent for `[...]` embedded symbols.
   - `06-string-building-and-round-trip-testing.md`: Zero-temp-string formatting with `std::fmt::Write` (`writeln!`), why `let _ = writeln!(...)` is panic-free on `String`, reconstructing `B 5` pins (`Pin::bounds()`) and `T` `layer=` attributes, and structural + idempotent round-trip testing.
+  - `07-recursive-asts-and-s-expressions.md`: Recursive AST enums (`SExp::Atom` / `SExp::List(Vec<SExp>)`), slice pattern matching (`[Self::Atom(head), tail @ ..]`), `is_bare_atom` quoting rules, `Display` via shared `std::fmt::Write`, and limit-checked S-expression parsing.
 - **Architecture (`docs/03-architecture/01-command-engine-and-ai.md`):** Command-first engine (`Session::execute`), borrowing (`&mut self`, `&str`, `&Value`).
 
 ## Active Focus
@@ -32,16 +33,16 @@
   - ADR 0003 — Project renamed to **FerroSchem** under GitHub org `ferro-eda` (`https://github.com/ferro-eda/ferroschem`).
 
 ## Last Completed Slice
-- **M1 — Teaching Phase 3B (Xschem `.sym` & `.sch` Record Writer & Library Round-Trip Tests in `crates/format/src/xschem/writer.rs`):**
-  - Created [`crates/format/src/xschem/writer.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/format/src/xschem/writer.rs) implementing `write_symbol`, `write_schematic`, and `write_document` (re-exported via `crates/format/src/xschem/mod.rs` and `crates/format/src/lib.rs`).
-  - Reconstructs xschem headers (`v`, `G`, `K`, `V`, `S`, `F`, `E`), graphics (`L`, `B`, `A`, `P`, `T` with `layer=`), wires (`N`), instances (`C`) with inline `[...]` embedded symbols, and `B 5` pin boxes via `Pin::bounds()`.
-  - Added unit and round-trip tests verifying both structural equality (`doc1 == doc2`) and formatting idempotence (`written1 == written2`) across fixtures and real `reference/xschem/xschem_library` files (`devices/res.sym`, `devices/capa.sym`, `devices/npn.sym`, `devices/vsource.sym`, `examples/Q1.sch`).
-  - Added [`docs/02-rust-for-ferroschem/06-string-building-and-round-trip-testing.md`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/docs/02-rust-for-ferroschem/06-string-building-and-round-trip-testing.md) and updated `ATTRIBUTION.md`.
+- **M1 — Teaching Phase 4A (Native S-Expression AST, Parser, and Formatter in `crates/format/src/native/s_exp.rs`):**
+  - Created [`crates/format/src/native/s_exp.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/format/src/native/s_exp.rs) and [`crates/format/src/native/mod.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/format/src/native/mod.rs) (exported as `pub mod native;` in `crates/format/src/lib.rs`).
+  - Implemented recursive `enum SExp` (`Atom(String)` / `List(Vec<SExp>)`) with `as_atom`, `as_list`, `head_and_tail`, and `find_child` helpers, plus `is_bare_atom`, `write_quoted`, `write_atom`, `write_s_exp`, and `Display`.
+  - Implemented `parse_s_exp` and `parse_s_exp_with_limits` supporting `; ...` comments, C-style escapes, UTF-8-safe cursor slicing, and full `ParseLimits` enforcement (`max_string_bytes`, `max_records`, `max_nesting_depth`), verified by unit tests.
+  - Added [`docs/02-rust-for-ferroschem/07-recursive-asts-and-s-expressions.md`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/docs/02-rust-for-ferroschem/07-recursive-asts-and-s-expressions.md) and updated `docs/README.md`.
 
 ## Immediate Next Slice
-- **M1 — Teaching Phase 4 (FerroSchem Native `.fsch` / `.fsym` S-Expression Codec in `crates/format/src/native/`):**
-  1. Design and implement a zero-dependency KiCad-style S-expression tokenizer, parser, and writer (`crates/format/src/native/`) for `.fsch` and `.fsym` documents.
-  2. Round-trip test `Document` conversions between `format::xschem` and `format::native` (`xschem -> core -> native -> core -> xschem`).
+- **M1 — Teaching Phase 4B (Native `.fsch` & `.fsym` Document Codec & Cross-Codec Round-Trip Tests in `crates/format/src/native/codec.rs`):**
+  1. Translate canonical `Symbol`, `Schematic`, and `Document` values to/from S-expression trees (`write_symbol`, `write_schematic`, `write_document`, `parse_symbol`, `parse_schematic`, `parse_document`) with clean one-line-per-element formatting.
+  2. Round-trip test `Document` conversions both within `format::native` and across codecs (`xschem -> core -> native -> core -> xschem`, including `xschem_library` samples).
   3. Update `docs/` and `plan/STATUS.md`.
 
 ## Key Context & Rules to Remember
