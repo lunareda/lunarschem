@@ -71,6 +71,24 @@ pub fn parse_document(text: &str) -> Result<Document, FormatError> {
     xschem::parse_document(text)
 }
 
+/// Serialize a [`Schematic`] into xschem `.sch` text.
+#[must_use]
+pub fn write_schematic(sch: &Schematic) -> String {
+    xschem::write_schematic(sch)
+}
+
+/// Serialize a [`Symbol`] into xschem `.sym` text.
+#[must_use]
+pub fn write_symbol(sym: &Symbol) -> String {
+    xschem::write_symbol(sym)
+}
+
+/// Serialize a [`Document`] into xschem `.sch` or `.sym` text.
+#[must_use]
+pub fn write_document(doc: &Document) -> String {
+    xschem::write_document(doc)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

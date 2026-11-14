@@ -22,6 +22,7 @@
   - `03-enums-and-collections.md`: Algebraic Data Types (`enum` variants carrying data: `LayerRole::Custom(u32)`, `PinDirection::Custom(String)`, `Document`), struct composition (`Graphics`), insertion-ordered `Properties` (`Vec<Property>`) vs. `HashMap`/`BTreeMap`, and `impl Into<String>`.
   - `04-strings-and-lexing.md`: Returning `(String, &str)` for zero-copy cursor slicing, UTF-8 safety with `.char_indices()` and `.len_utf8()`, `let Some(...) = ... else`, `matches!`, and `std::mem::take` in state machines.
   - `05-lifetimes-and-recursive-descent.md`: Struct lifetime annotations (`struct Cursor<'a>`), generic parsing with turbofish syntax (`.parse::<f64>()`), `.map_err(...)`, finite float checks, Rust 2024 `let`-chains, and recursive descent for `[...]` embedded symbols.
+  - `06-string-building-and-round-trip-testing.md`: Zero-temp-string formatting with `std::fmt::Write` (`writeln!`), why `let _ = writeln!(...)` is panic-free on `String`, reconstructing `B 5` pins (`Pin::bounds()`) and `T` `layer=` attributes, and structural + idempotent round-trip testing.
 - **Architecture (`docs/03-architecture/01-command-engine-and-ai.md`):** Command-first engine (`Session::execute`), borrowing (`&mut self`, `&str`, `&Value`).
 
 ## Active Focus
@@ -31,20 +32,17 @@
   - ADR 0003 — Project renamed to **FerroSchem** under GitHub org `ferro-eda` (`https://github.com/ferro-eda/ferroschem`).
 
 ## Last Completed Slice
-- **M1 — Teaching Phase 3A (Xschem `.sym` & `.sch` Record Parser in `crates/format/src/xschem/parser.rs`):**
-  - Created [`crates/format/src/xschem/parser.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/format/src/xschem/parser.rs) implementing `parse_symbol`, `parse_schematic`, and `parse_document`.
-  - Translates xschem records (`v`, `G`, `K`, `V`, `S`, `F`, `E`, `L`, `B`, `A`, `P`, `T`, `N`, `C`, and `[...]` inline embedded symbols) into canonical `ferroschem-core` types:
-    - Converts `B 5 ...` boxes into first-class `core::Pin`s centered at `pos` with `size`, `name`, `dir`, and remaining `props`.
-    - Extracts `layer=<n>` from `T` text properties into semantic `Text::layer` (`LayerRole::PinAnnotation`, `NetAnnotation`, `SimAnnotation`, `Text`).
-    - Strips the `xschem version=... file_version=...` prefix line from `v {...}` into `comment`.
-    - Enforces `ParseLimits` (`max_records` across the full `Cursor`, `max_nesting_depth` for `[...]` blocks, `max_polygon_points`, `max_string_bytes`) and finite `f64` checks on all hostile inputs.
-  - Added [`docs/02-rust-for-ferroschem/05-lifetimes-and-recursive-descent.md`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/docs/02-rust-for-ferroschem/05-lifetimes-and-recursive-descent.md) and updated `ATTRIBUTION.md`.
+- **M1 — Teaching Phase 3B (Xschem `.sym` & `.sch` Record Writer & Library Round-Trip Tests in `crates/format/src/xschem/writer.rs`):**
+  - Created [`crates/format/src/xschem/writer.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/format/src/xschem/writer.rs) implementing `write_symbol`, `write_schematic`, and `write_document` (re-exported via `crates/format/src/xschem/mod.rs` and `crates/format/src/lib.rs`).
+  - Reconstructs xschem headers (`v`, `G`, `K`, `V`, `S`, `F`, `E`), graphics (`L`, `B`, `A`, `P`, `T` with `layer=`), wires (`N`), instances (`C`) with inline `[...]` embedded symbols, and `B 5` pin boxes via `Pin::bounds()`.
+  - Added unit and round-trip tests verifying both structural equality (`doc1 == doc2`) and formatting idempotence (`written1 == written2`) across fixtures and real `reference/xschem/xschem_library` files (`devices/res.sym`, `devices/capa.sym`, `devices/npn.sym`, `devices/vsource.sym`, `examples/Q1.sch`).
+  - Added [`docs/02-rust-for-ferroschem/06-string-building-and-round-trip-testing.md`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/docs/02-rust-for-ferroschem/06-string-building-and-round-trip-testing.md) and updated `ATTRIBUTION.md`.
 
 ## Immediate Next Slice
-- **M1 — Teaching Phase 3B (Xschem `.sym` & `.sch` Record Writer & Library Round-Trip Tests in `crates/format/src/xschem/writer.rs`):**
-  1. Implement `write_symbol`, `write_schematic`, and `write_document` in `crates/format/src/xschem/writer.rs` translating canonical `core::Symbol` (including `core::Pin` -> `B 5` via `Pin::bounds()`), `core::Schematic`, and `core::Document` back into xschem `.sym`/`.sch` text.
-  2. Add round-trip integration tests against real `reference/xschem/xschem_library` symbol and schematic files (`res.sym`, `capa.sym`, `npn.sym`, `vsource.sym`, `Q1.sch`).
-  3. Update `docs/` and `ATTRIBUTION.md`.
+- **M1 — Teaching Phase 4 (FerroSchem Native `.fsch` / `.fsym` S-Expression Codec in `crates/format/src/native/`):**
+  1. Design and implement a zero-dependency KiCad-style S-expression tokenizer, parser, and writer (`crates/format/src/native/`) for `.fsch` and `.fsym` documents.
+  2. Round-trip test `Document` conversions between `format::xschem` and `format::native` (`xschem -> core -> native -> core -> xschem`).
+  3. Update `docs/` and `plan/STATUS.md`.
 
 ## Key Context & Rules to Remember
 - **No Auto-Commit:** Never run `git commit` or `git push` without explicit user approval in the current turn.
