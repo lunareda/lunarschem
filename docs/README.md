@@ -23,6 +23,7 @@ Learn Rust step-by-step through the exact patterns used in this repo.
 5. [Lifetimes (`'a`), Turbofish Parsing (`.parse::<T>()`), and Recursive Descent](./02-rust-for-ferroschem/05-lifetimes-and-recursive-descent.md) — How `parser.rs` parses xschem `.sym` and `.sch` records into canonical `ferroschem-core` types.
 6. [In-Memory Formatting (`std::fmt::Write`) and Round-Trip Laws](./02-rust-for-ferroschem/06-string-building-and-round-trip-testing.md) — How `writer.rs` serializes canonical types back to `.sym`/`.sch` and verifies round-trip idempotence.
 7. [Recursive ASTs, Slice Patterns, and S-Expressions](./02-rust-for-ferroschem/07-recursive-asts-and-s-expressions.md) — How `format::native::s_exp` models recursive syntax trees with `enum SExp`, parses safely under `ParseLimits`, and formats bare vs. quoted atoms.
+8. [Pattern Matching AST Codecs and Cross-Format Equivalence](./02-rust-for-ferroschem/08-pattern-matching-ast-codecs.md) — How `format::native::{parser, writer}` maps `SExp` trees to/from `ferroschem-core`, shares multi-line/inline formatters, and proves lossless cross-codec round-trips against `xschem_library`.
 
 ### Part 3: FerroSchem Architecture (`03-architecture/`)
 Learn how FerroSchem's engine, UI, and AI assistant fit together.

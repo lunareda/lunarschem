@@ -57,19 +57,50 @@ pub enum FormatError {
     Unsupported(String),
 }
 
-/// Parse xschem `.sch` schematic text into a canonical [`Schematic`].
+fn is_native_s_exp(text: &str) -> bool {
+    let mut rest = text;
+    loop {
+        rest = rest.trim_start_matches(char::is_whitespace);
+        if rest.starts_with(';') {
+            if let Some(newline_pos) = rest.find('\n') {
+                rest = &rest[newline_pos + 1..];
+            } else {
+                return false;
+            }
+        } else {
+            return rest.starts_with('(');
+        }
+    }
+}
+
+/// Auto-detect and parse schematic text (`.fsch` S-expression or xschem `.sch`)
+/// into a canonical [`Schematic`].
 pub fn parse_schematic(text: &str) -> Result<Schematic, FormatError> {
-    xschem::parse_schematic(text)
+    if is_native_s_exp(text) {
+        native::parse_schematic(text)
+    } else {
+        xschem::parse_schematic(text)
+    }
 }
 
-/// Parse xschem `.sym` symbol text into a canonical [`Symbol`].
+/// Auto-detect and parse symbol text (`.fsym` S-expression or xschem `.sym`)
+/// into a canonical [`Symbol`].
 pub fn parse_symbol(text: &str) -> Result<Symbol, FormatError> {
-    xschem::parse_symbol(text)
+    if is_native_s_exp(text) {
+        native::parse_symbol(text)
+    } else {
+        xschem::parse_symbol(text)
+    }
 }
 
-/// Parse xschem `.sch` or `.sym` text into a [`Document`].
+/// Auto-detect and parse a schematic or symbol document (native S-expression
+/// or xschem ASCII) into a canonical [`Document`].
 pub fn parse_document(text: &str) -> Result<Document, FormatError> {
-    xschem::parse_document(text)
+    if is_native_s_exp(text) {
+        native::parse_document(text)
+    } else {
+        xschem::parse_document(text)
+    }
 }
 
 /// Serialize a [`Schematic`] into xschem `.sch` text.
@@ -103,6 +134,18 @@ mod tests {
             "v {xschem version=3.4.0}\nK {type=resistor}\nB 5 -2.5 -2.5 2.5 2.5 {name=P dir=inout}\n",
         )?;
         assert_eq!(sym.pins.len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn auto_detects_xschem_and_native_formats() -> Result<(), FormatError> {
+        let native_sch = "; leading comment\n(ferroschem_sch (version 1) (wire (from 0 0) (to 50 0) (prop \"lab\" \"IN\")))\n";
+        let doc_native = parse_document(native_sch)?;
+        assert_eq!(doc_native.as_schematic().map(|s| s.wires.len()), Some(1));
+
+        let xschem_sym = "v {xschem version=3.4.0}\nK {type=resistor}\nB 5 -2.5 -2.5 2.5 2.5 {name=P dir=inout}\n";
+        let doc_xschem = parse_document(xschem_sym)?;
+        assert_eq!(doc_xschem.as_symbol().map(|s| s.pins.len()), Some(1));
         Ok(())
     }
 }

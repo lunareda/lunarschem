@@ -9,11 +9,9 @@ other projects. Add a row whenever ported or copied material lands in the repo.
 | Xschem `{...}` string & `key=value` property lexer/writer (`crates/format/src/xschem/tokens.rs`) | xschem (Stefan Frederik Schippers) | `src/save.c` (`load_ascii_string`, `save_ascii_string`), `src/token.c` (`get_tok_value`) | GPL-2.0-or-later | Clean-room Rust port of xschem's braced-string escaping (`\\`, `\{`, `\}`) and `TOK_*` attribute state machine. |
 | Xschem `.sym`/`.sch` record parser & writer (`crates/format/src/xschem/parser.rs`, `crates/format/src/xschem/writer.rs`) | xschem (Stefan Frederik Schippers) | `src/save.c` (`read_xschem_file`, `load_sym_def`, `write_xschem_file`, `save_embedded_symbol`, `load_line`/`save_line`, `load_box`/`save_box`, `load_arc`/`save_arc`, `load_polygon`/`save_polygon`, `load_text`/`save_text`, `load_wire`/`save_wire`, `load_inst`/`save_inst`) | GPL-2.0-or-later | Clean-room Rust parser and writer translating xschem ASCII records (`v`, `G`, `K`, `V`, `S`, `F`, `E`, `L`, `B`, `A`, `P`, `T`, `N`, `C`, `[...]`) to/from canonical `ferroschem-core` types. |
 
-## Inspiration & Planned Sources
+## Compatibility & Ported Reference Sources
 - **xschem** ([Stefan Frederik Schippers](https://github.com/StefanSchippers/xschem), `GPL-2.0-or-later`):
-  FerroSchem is inspired by xschem and aims for compatibility with its `.sch`/`.sym` file formats
-  (`save.c`), netlisting (`netlist.c`, `spice_netlist.c`), and label/bus expansion (`expandlabel.y`).
-- **SolidCraft** (`MIT OR Apache-2.0`): workspace conventions, command-engine architecture, and
-  `xtask` patterns.
+  Referenced for `.sch`/`.sym` file-format compatibility (`save.c`), SPICE/Verilog/VHDL netlisting
+  parity (`netlist.c`, `spice_netlist.c`), and label/bus expansion (`expandlabel.y`).
 
 FerroSchem is an independent project and is not affiliated with or endorsed by xschem or its author.

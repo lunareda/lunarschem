@@ -102,7 +102,7 @@ In xschem's `save.c` (`load_ascii_string` and `save_ascii_string`):
 
 ## 5. Preview: FerroSchem's Native S-Expression Format (`.fsch` / `.fsym`)
 
-Alongside 100% compatibility with xschem `.sch`/`.sym` files, FerroSchem also defines its own native S-expression format (`format::native`), inspired by modern KiCad:
+Alongside 100% compatibility with xschem `.sch`/`.sym` files, FerroSchem also defines its own native S-expression format (`format::native`):
 
 ```lisp
 (ferroschem_sym (version 1)

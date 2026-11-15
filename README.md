@@ -1,42 +1,80 @@
 # FerroSchem
 
-An open-source, AI-first schematic capture and netlisting tool written in Rust, compatible with
-xschem `.sch` / `.sym` files. Modern `egui` + `wgpu` UI, cross-platform desktop and web, and a
-unified command model that humans and AI agents share. Part of the **FerroEDA** open-source silicon suite.
+An open-source, AI-first schematic capture and netlisting tool written in pure Rust, featuring its
+own native S-expression format (`.fsch` / `.fsym`) alongside full xschem `.sch` / `.sym` file
+compatibility, a modern CAD-style `egui` + `wgpu` UI for desktop and web (`wasm32`), and a unified
+command model that humans and AI agents share. Part of the **FerroEDA** open-source silicon suite.
 
 > [!NOTE]
 > **Early Work-in-Progress & Learning-First Repository**
 >
 > FerroSchem is being built from scratch in the open—step by step—as both a serious modern EDA tool
 > and a **living educational handbook** for developers learning **Rust** and **Schematic Capture /
-> EDA internals** at the same time.
+> EDA internals** at the same time. It is **not yet usable as an end-user application**.
 >
-> - **Current stage:** Milestone M1 (Canonical Core Model & Pluggable Format Codecs). It is **not yet
->   usable as an end-user application**. Follow progress in [`plan/STATUS.md`](./plan/STATUS.md) and
->   [`plan/execution-plan.md`](./plan/execution-plan.md).
 > - **Want to learn how schematic capture or Rust works?** Start in [`docs/README.md`](./docs/README.md).
 >   Every feature lands in small, self-contained teaching phases alongside clear explanations of both
 >   the EDA concepts and the Rust patterns used.
 
 ---
 
-## Inspiration & Attribution
+## Current Status
 
-FerroSchem is heavily inspired by [**xschem**](https://github.com/StefanSchippers/xschem), the
-popular open-source schematic capture and netlisting tool created by **Stefan Frederik Schippers**.
-Our goal is to stay compatible with xschem's `.sch` and `.sym` file formats and port proven
-netlisting concepts into a clean, modular Rust architecture with a modern cross-platform UI
-(`egui` + `wgpu`), web support, and AI-first workflows.
+- **M0 (Completed):** Workspace scaffold, strict `L0 → L1 → L2 → L3` dependency checks
+  (`cargo xtask layers`), zero-panic / zero-`unsafe` discipline, and living `docs/` handbook.
+- **M1 (Completed):** Canonical format-agnostic domain model (`ferroschem-core`) and pluggable
+  format codecs (`ferroschem-format`: native `.fsch`/`.fsym` S-expressions + `.sch`/`.sym` ASCII
+  codec with cross-codec lossless round-trip verification).
+- **M2 (Current Milestone — Design Finalized):** `L1 ferroschem-render` (`Camera2d`, `Scene2d`,
+  pure-Rust offscreen SVG/PNG rendering) and `L3 ferroschem-ui-egui` (modern CAD-style full-bleed
+  schematic & symbol viewer across desktop and early `wasm32` web).
+
+Follow detailed progress in [`plan/STATUS.md`](./plan/STATUS.md) and
+[`plan/execution-plan.md`](./plan/execution-plan.md).
+
+---
+
+## Architecture Overview
+
+Every crate sits in a strict layer verified by `cargo xtask layers` (`L0` cannot depend on `L1`, and
+nothing below `L3` depends on UI or OS windowing):
+
+- **`L0 core`** — Canonical domain model (`Document`, `Schematic`, `Symbol`, `Pin`, `LayerRole`, `Graphics`)
+- **`L1 format`** — Pluggable file codecs (`format::native` `.fsch`/`.fsym`, `format::xschem` `.sch`/`.sym`)
+- **`L1 netlist`** — Connectivity extraction and SPICE/Verilog/VHDL netlisters *(M3)*
+- **`L1 render`** — `Camera2d`, `LayerPalette`, symbol expansion, `Scene2d`, and SVG/PNG offscreen rasterizer *(M2)*
+- **`L2 engine`** — Command registry, `Session::execute`, undo history, AI-edit grouping & review-before-apply
+- **`L3 ui-egui`** — Swappable `egui` + `wgpu` shell (Home, floating Browser/Inspector, canvas, History scrubber, assistant panel)
+- **`apps`** — `ferroschem-desktop`, `ferroschem-cli`, and `ferroschem-web` (`wasm32`)
+
+See [`plan/architecture.md`](./plan/architecture.md) and the ADRs in [`plan/adr/`](./plan/adr/).
+
+---
+
+## File Formats & Compatibility
+
+- **Native Format (`.fsch` / `.fsym`):** Diff-friendly, self-describing S-expressions
+  (`format::native`) mapping directly to FerroSchem's canonical semantic model.
+- **Xschem Ecosystem Compatibility (`.sch` / `.sym`):** Lossless read/write codec
+  (`format::xschem`) for existing schematics, symbols, and open-source PDK libraries.
 
 FerroSchem is an independent project and is not affiliated with or endorsed by xschem or its
 author—please keep any FerroSchem bug reports or questions in this repository rather than upstream
 xschem.
 
-- **License:** `GPL-3.0-or-later` (see [`LICENSE`](./LICENSE) and [`ATTRIBUTION.md`](./ATTRIBUTION.md)).
+- **Attribution:** Format and netlisting compatibility attributions are recorded in
+  [`ATTRIBUTION.md`](./ATTRIBUTION.md).
+- **License:** `GPL-3.0-or-later` (see [`LICENSE`](./LICENSE)), with GPLv3 Section 7 attribution,
+  modified-fork marking, and trademark terms in [`NOTICE`](./NOTICE) and
+  [`TRADEMARK.md`](./TRADEMARK.md).
+
+---
 
 ## Development Quickstart
 
 ```sh
+cargo fmt --check
+cargo clippy --workspace --all-targets
 cargo test --workspace
 cargo xtask layers
 ```

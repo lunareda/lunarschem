@@ -1,8 +1,8 @@
 # FerroSchem — instructions for agents
 
-FerroSchem is an open-source, pure-Rust schematic capture and netlisting application, compatible
-with the xschem file formats, with a modern egui/wgpu UI, a web build, and an AI-first design:
-anything a person can do, an agent can do.
+FerroSchem is an open-source, pure-Rust schematic capture and netlisting application with its own
+native S-expression format (`.fsch`/`.fsym`), full xschem (`.sch`/`.sym`) compatibility, a modern
+egui/wgpu UI, a web build, and an AI-first design: anything a person can do, an agent can do.
 
 License: **GPL-3.0-or-later**. Every source file starts with `SPDX-License-Identifier: GPL-3.0-or-later`.
 FerroSchem is an independent project, not affiliated with or endorsed by xschem or its author.
@@ -37,6 +37,12 @@ concepts while building FerroSchem. **Never dump large black-box implementations
      clear doc-comments explaining non-obvious Rust syntax or domain rules.
   3. **Walkthrough & Check-in:** Walk through the key lines, update the living handbook in `docs/`,
      and pause to let the developer review or ask questions before moving to the next slice.
+- **Right-sized files and modules (no monoliths, no micro-fragmentation).** Keep each source file
+  focused on one cohesive responsibility (aim for roughly 150–650 lines including tests; treat
+  >700 lines as a signal to split along natural domain boundaries such as `parser.rs` /
+  `writer.rs`). Avoid both extremes: do not combine distinct concerns into 1,000+ line files that
+  are hard for humans and agents to navigate, and do not scatter a single concept across many tiny
+  files.
 - **`docs/` is a first-class deliverable.** Maintain `docs/` so any newcomer reading `docs/README.md`
   can learn:
   - `docs/01-eda-and-xschem/` — schematic capture, symbols, pins, wires, nets, netlisting, xschem format.
@@ -45,13 +51,20 @@ concepts while building FerroSchem. **Never dump large black-box implementations
 
 ## Reference material (`reference/`, gitignored, never committed)
 - `reference/xschem` (GPL-2.0-or-later): **may be read and ported** (file formats, netlisting,
-  label/bus expansion). Every ported area is recorded in `ATTRIBUTION.md`; keep the original
-  copyright notices on ported code.
-- `reference/solidcraft` (MIT OR Apache-2.0): convention reference (workspace layout, command
-  model, xtask checks). Copied code is noted in `ATTRIBUTION.md`. Never copy its icons or artwork.
+  label/bus expansion). Every ported area must be recorded in `ATTRIBUTION.md`, and ported source
+  files must carry both the FerroSchem copyright line and
+  `Adapted from XSCHEM, Copyright (C) 1998-2026 Stefan Frederik Schippers (GPL-2.0-or-later)` under
+  the SPDX header.
+- Other local reference repositories in `reference/` may be inspected only for permissively
+  licensed (`MIT` / `Apache-2.0` / `BSD`) architectural conventions (workspace layout, command
+  model, `xtask` checks). Never copy or imitate restricted UI kits, theme tokens, icons, artwork,
+  or brand material from any reference project, and never use any other software's brand name in
+  FerroSchem's UI themes, product branding, or design docs (except nominative references to supported
+  file formats/tools such as `xschem` `.sch`/`.sym` compatibility and required open-source
+  attribution in `ATTRIBUTION.md`).
 - Do not pull in code from other projects unless its license is GPL-3.0-or-later compatible and
   it is recorded in `ATTRIBUTION.md`. Never copy code, icons, text or workflows from commercial
-  EDA products.
+  EDA or CAD products.
 
 ## Never crash
 A crash loses a user's design. This outranks feature work.

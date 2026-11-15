@@ -4,18 +4,18 @@
 L0 core      canonical domain model (Document, Schematic, Symbol, Pin, LayerRole, Graphics)
 L1 format    pluggable codecs: format::xschem (.sch/.sym), format::native (.fsch/.fsym S-expr)
 L1 netlist   connectivity, SPICE/Verilog/VHDL netlisters operating on L0 core
+L1 render    Camera2d, LayerPalette, symbol expansion, Scene2d, SVG/PNG offscreen rasterizer
 L2 engine    command registry, session, undo, AI-edit grouping + review queue
-L3 ui-egui   egui/eframe/wgpu shell, canvas, assistant panel
+L3 ui-egui   egui/eframe/wgpu shell (Home, floating Browser/Inspector, canvas, History scrubber)
 apps         ferroschem (desktop), ferroschem-cli (headless + MCP), ferroschem-web (wasm)
 ```
 
-Planned later crates: `render` (scene → GPU, hit-test, spatial index), `mcp`, `assistant`
-(agent/endpoint connectors, UI-independent), `sim` (ngspice).
+Planned later crates: `mcp`, `assistant` (agent/endpoint connectors, UI-independent), `sim` (ngspice).
 
 ## Canonical Model + Pluggable Format Codecs ([ADR 0002](./adr/0002-canonical-core-and-format-codecs.md), [ADR 0003](./adr/0003-rename-to-ferroschem.md))
 - `L0 core` defines FerroSchem's format-agnostic domain model: semantic layers (`LayerRole`),
   first-class `Pin`s, and distinct `Symbol` and `Schematic` structs wrapped in `Document`.
-- `L1 format` houses modular format codecs (`xschem` for `.sch`/`.sym`, `native` for KiCad-style
+- `L1 format` houses modular format codecs (`xschem` for `.sch`/`.sym`, `native` for
   `.fsch`/`.fsym` S-expressions, and future industry formats) that translate into `L0 core`.
 
 ## Agent interface
@@ -30,3 +30,25 @@ per-launch token), CLI and assistant are thin adapters over it.
 ## Web
 Core crates stay wasm-clean. Platform services (file access, ngspice, agent transport) are traits
 with desktop and web implementations.
+
+## Rendering & Three-Tier Visual Verification ([ADR 0004](./adr/0004-render-layer-visual-verification-and-ui-design.md))
+- **`L1 render` (`crates/render`):** Framework-agnostic (`wasm32`-clean, zero `egui`/`wgpu`) scene
+  builder holding `Camera2d`, `BoundingBox`, `LayerPalette`, symbol expansion & `@prop` text
+  substitution, resolved `Scene2d`, and pure-Rust offscreen SVG/PNG (`tiny-skia` + `png`) outputs.
+- **Verification Loop:**
+  1. Offscreen PNG + SVG via `view.render` / `ferroschem-cli render` for fast sandboxed inspection.
+  2. Headless `egui::Context` frame, `FullOutput.shapes`, and widget-ID tests in `crates/ui-egui`.
+  3. Live `apps/ferroschem-web` (`wasm32` + `window.ferroschem`) inspected via Chrome DevTools MCP.
+
+## UI Shell Blueprint (Iterative Baseline, [ADR 0004](./adr/0004-render-layer-visual-verification-and-ui-design.md))
+- **Decoupled Multi-Theme:** Original UI chrome tokens (*Ferro Dark* default, *Ferro Light*,
+  *Gruvbox*, *Solarized*, custom themes) independent from schematic canvas palettes (*Dark IC*,
+  *Light CAD*, *Paper*).
+- **Start / Home Page:** Navigation sidebar + `New` action tiles, `Recent` files with
+  auto-rendered circuit thumbnails, and `Samples` gallery from `xschem_library`.
+- **Full-Bleed Workspace:** Top App Bar (`Home`, `File`, Save, Undo/Redo, multi-doc tabs, AI chat,
+  Settings), Floating Ribbon (`Schematic`/`Symbol` switcher, command tabs, `Search commands [S]`),
+  collapsible Left Floating `Browser` (Document Settings, Hierarchy, Instances, Pins/Nets, drag-eye
+  Layers), collapsible non-focus-stealing Right Context `Inspector`, Bottom 2D Navigation Pill (Fit
+  `F` inside unoccluded canvas rect), and Read-Only `History` command state scrubber (later paired
+  with `f(x)` electrical `.param` / corner tables in `Configure`).
