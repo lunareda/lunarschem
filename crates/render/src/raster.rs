@@ -15,7 +15,9 @@ use crate::options::{
 };
 use crate::palette::Color;
 use crate::scene::{DrawItem, Scene2d, StrokeStyle};
-use crate::stroke_font::{layout_text_segments, measure_text_width};
+use crate::stroke_font::{
+    layout_text_segments, measure_text_height, measure_text_width, readable_text_layout,
+};
 
 /// Rasterize a [`Scene2d`] into PNG-encoded bytes (`tiny-skia` + `png`).
 pub fn render_png(scene: &Scene2d, opts: &RenderOptions) -> Result<Vec<u8>, RenderError> {
@@ -419,11 +421,9 @@ fn draw_vector_text(
     color: Color,
     camera: &Camera2d,
 ) {
-    let x_shift = if flip {
-        -measure_text_width(content, font_size)
-    } else {
-        0.0
-    };
+    let width = measure_text_width(content, font_size);
+    let height = measure_text_height(content, font_size);
+    let (display_rot, x_shift, y_shift) = readable_text_layout(rot, flip, width, height);
     let paint = make_paint(color);
     let px_size = font_size * camera.zoom;
     let stroke = Stroke {
@@ -434,10 +434,10 @@ fn draw_vector_text(
     };
 
     layout_text_segments(content, font_size, |a, b| {
-        let local_a = Point::new(a.x + x_shift, a.y);
-        let local_b = Point::new(b.x + x_shift, b.y);
-        let wa = transform_symbol_point(local_a, pos, rot, false);
-        let wb = transform_symbol_point(local_b, pos, rot, false);
+        let local_a = Point::new(a.x + x_shift, a.y + y_shift);
+        let local_b = Point::new(b.x + x_shift, b.y + y_shift);
+        let wa = transform_symbol_point(local_a, pos, display_rot, false);
+        let wb = transform_symbol_point(local_b, pos, display_rot, false);
         stroke_segment(
             pixmap,
             camera.world_to_screen(wa),

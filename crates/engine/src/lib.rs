@@ -14,9 +14,12 @@
 
 pub mod base64;
 
+use std::collections::BTreeSet;
+
 use ferroschem_core::{Document, Schematic};
 use ferroschem_render::{
-    LayerPalette, PalettePreset, RenderOptions, Scene2d, SceneOptions, render_png, render_svg,
+    LayerPalette, MAX_TRANSFORM_DEPTH, MemoryLibrary, PalettePreset, RenderOptions, Scene2d,
+    SceneOptions, render_png, render_svg, resolve_subcircuit_sheet,
 };
 use serde_json::{Value, json};
 
@@ -32,16 +35,29 @@ pub enum EngineError {
     Render(#[from] ferroschem_render::RenderError),
 }
 
-/// An open design plus its command history.
+#[derive(Debug, Clone)]
+struct HierarchyEntry {
+    document: Document,
+    document_name: Option<String>,
+    instance_name: String,
+}
+
+/// An open design, its symbol/subcircuit library, and its active hierarchy stack.
 #[derive(Debug)]
 pub struct Session {
     pub document: Document,
+    pub document_name: Option<String>,
+    pub library: MemoryLibrary,
+    hierarchy_stack: Vec<HierarchyEntry>,
 }
 
 impl Default for Session {
     fn default() -> Self {
         Self {
             document: Document::Schematic(Schematic::default()),
+            document_name: None,
+            library: MemoryLibrary::new(),
+            hierarchy_stack: Vec::new(),
         }
     }
 }
@@ -50,6 +66,17 @@ impl Session {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Return the active hierarchy path (e.g. `""` at root, `"x1."` inside `x1`).
+    #[must_use]
+    pub fn hier_path(&self) -> String {
+        let mut out = String::new();
+        for entry in &self.hierarchy_stack {
+            out.push_str(&entry.instance_name);
+            out.push('.');
+        }
+        out
     }
 
     /// Run a command by id with JSON parameters. Never opens a dialog.
@@ -63,6 +90,12 @@ impl Session {
                 Ok(Value::from(count))
             }
             "doc.load" => self.cmd_doc_load(params),
+            "doc.referenced_symbols" => Ok(self.cmd_doc_referenced_symbols()),
+            "doc.instances" => Ok(self.cmd_doc_instances()),
+            "lib.register_symbol" => self.cmd_lib_register_symbol(params),
+            "lib.register_schematic" => self.cmd_lib_register_schematic(params),
+            "hier.descend" => self.cmd_hier_descend(params),
+            "hier.ascend" => self.cmd_hier_ascend(),
             "view.render" => self.cmd_view_render(params),
             other => Err(EngineError::UnknownCommand(other.to_owned())),
         }
@@ -73,6 +106,10 @@ impl Session {
             .get("text")
             .and_then(Value::as_str)
             .ok_or_else(|| EngineError::InvalidParams("missing string parameter `text`".into()))?;
+        let name = params
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
         let doc = ferroschem_format::parse_document(text)?;
         let summary = match &doc {
             Document::Schematic(sch) => json!({
@@ -89,7 +126,160 @@ impl Session {
             }),
         };
         self.document = doc;
+        self.document_name = name;
+        self.hierarchy_stack.clear();
         Ok(summary)
+    }
+
+    fn cmd_doc_referenced_symbols(&self) -> Value {
+        let Some(sch) = self.document.as_schematic() else {
+            return Value::Array(Vec::new());
+        };
+        let mut seen = BTreeSet::new();
+        let mut refs = Vec::new();
+        for inst in &sch.instances {
+            if !inst.symbol.is_empty() && seen.insert(inst.symbol.clone()) {
+                refs.push(Value::String(inst.symbol.clone()));
+            }
+        }
+        Value::Array(refs)
+    }
+
+    fn cmd_doc_instances(&self) -> Value {
+        let Some(sch) = self.document.as_schematic() else {
+            return Value::Array(Vec::new());
+        };
+        let list = sch
+            .instances
+            .iter()
+            .enumerate()
+            .map(|(index, inst)| {
+                json!({
+                    "index": index,
+                    "name": inst.instance_name(),
+                    "symbol": inst.symbol,
+                    "schematic": inst.props.get("schematic"),
+                })
+            })
+            .collect();
+        Value::Array(list)
+    }
+
+    fn cmd_lib_register_symbol(&mut self, params: &Value) -> Result<Value, EngineError> {
+        let name = params
+            .get("name")
+            .and_then(Value::as_str)
+            .ok_or_else(|| EngineError::InvalidParams("missing string parameter `name`".into()))?;
+        let text = params
+            .get("text")
+            .and_then(Value::as_str)
+            .ok_or_else(|| EngineError::InvalidParams("missing string parameter `text`".into()))?;
+        let sym = ferroschem_format::parse_symbol(text)?;
+        let pin_count = sym.pins.len();
+        self.library.insert_symbol(name, sym);
+        Ok(json!({
+            "registered": name,
+            "pins": pin_count,
+        }))
+    }
+
+    fn cmd_lib_register_schematic(&mut self, params: &Value) -> Result<Value, EngineError> {
+        let name = params
+            .get("name")
+            .and_then(Value::as_str)
+            .ok_or_else(|| EngineError::InvalidParams("missing string parameter `name`".into()))?;
+        let text = params
+            .get("text")
+            .and_then(Value::as_str)
+            .ok_or_else(|| EngineError::InvalidParams("missing string parameter `text`".into()))?;
+        let sch = ferroschem_format::parse_schematic(text)?;
+        let wires = sch.wires.len();
+        let instances = sch.instances.len();
+        self.library.insert_schematic(name, sch);
+        Ok(json!({
+            "registered": name,
+            "wires": wires,
+            "instances": instances,
+        }))
+    }
+
+    fn cmd_hier_descend(&mut self, params: &Value) -> Result<Value, EngineError> {
+        if self.hierarchy_stack.len() >= MAX_TRANSFORM_DEPTH {
+            return Err(EngineError::InvalidParams(format!(
+                "maximum hierarchy depth ({MAX_TRANSFORM_DEPTH}) reached"
+            )));
+        }
+
+        let sch = self.document.as_schematic().ok_or_else(|| {
+            EngineError::InvalidParams("cannot descend into a standalone symbol".into())
+        })?;
+
+        let inst_idx = if let Some(target_name) = params.get("instance").and_then(Value::as_str) {
+            sch.instances
+                .iter()
+                .position(|inst| inst.instance_name() == Some(target_name))
+                .ok_or_else(|| {
+                    EngineError::InvalidParams(format!("instance `{target_name}` not found"))
+                })?
+        } else if let Some(idx_u64) = params.get("index").and_then(Value::as_u64) {
+            let idx = usize::try_from(idx_u64)
+                .map_err(|_| EngineError::InvalidParams("instance index overflow".into()))?;
+            if idx >= sch.instances.len() {
+                return Err(EngineError::InvalidParams(format!(
+                    "instance index {idx} out of bounds"
+                )));
+            }
+            idx
+        } else {
+            return Err(EngineError::InvalidParams(
+                "missing `instance` name or `index` parameter".into(),
+            ));
+        };
+
+        let inst = sch
+            .instances
+            .get(inst_idx)
+            .ok_or_else(|| EngineError::InvalidParams("instance index out of bounds".into()))?;
+        let target = resolve_subcircuit_sheet(inst, &self.library).ok_or_else(|| {
+            EngineError::InvalidParams(format!(
+                "no registered subcircuit schematic found for `{}`",
+                inst.symbol
+            ))
+        })?;
+
+        let inst_label = inst
+            .instance_name()
+            .map_or_else(|| format!("inst{inst_idx}"), str::to_owned);
+        let next_doc = Document::Schematic(target.schematic.clone());
+        let next_name = target.name;
+
+        let prev_doc = std::mem::replace(&mut self.document, next_doc);
+        let prev_name = self.document_name.replace(next_name.clone());
+        self.hierarchy_stack.push(HierarchyEntry {
+            document: prev_doc,
+            document_name: prev_name,
+            instance_name: inst_label,
+        });
+
+        Ok(json!({
+            "path": self.hier_path(),
+            "document": self.document_name,
+            "depth": self.hierarchy_stack.len(),
+        }))
+    }
+
+    fn cmd_hier_ascend(&mut self) -> Result<Value, EngineError> {
+        let parent = self
+            .hierarchy_stack
+            .pop()
+            .ok_or_else(|| EngineError::InvalidParams("already at root schematic sheet".into()))?;
+        self.document = parent.document;
+        self.document_name = parent.document_name;
+        Ok(json!({
+            "path": self.hier_path(),
+            "document": self.document_name,
+            "depth": self.hierarchy_stack.len(),
+        }))
     }
 
     fn cmd_view_render(&self, params: &Value) -> Result<Value, EngineError> {
@@ -120,13 +310,17 @@ impl Session {
         let show_pins = parse_bool_param(params, "show_pins", true)?;
 
         let palette = LayerPalette::from_preset(preset);
-        let scene = Scene2d::from_document(
+        let hier_path = self.hier_path();
+        let scene = Scene2d::from_document_with_resolver(
             &self.document,
             &palette,
             &SceneOptions {
                 show_hidden_text,
                 show_pins,
             },
+            &self.library,
+            self.document_name.as_deref(),
+            &hier_path,
         );
         let render_opts = RenderOptions {
             width,
@@ -239,6 +433,47 @@ mod tests {
             .ok_or("missing png_base64 output")?;
         let raw_png = base64::decode(b64)?;
         assert!(raw_png.starts_with(b"\x89PNG\r\n\x1a\n"));
+        Ok(())
+    }
+
+    #[test]
+    fn resolves_library_symbols_expands_templates_and_navigates_hierarchy()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut s = Session::new();
+
+        let res_sym = "v {xschem version=3.4.8}\nK {type=resistor template=\"name=R1 value=1k\"}\nL 4 0 -20 0 20 {}\nT {@name} 10 -10 0 0 0.2 0.2 {}\nT {@value} 10 10 0 0 0.2 0.2 {}\n";
+        s.execute(
+            "lib.register_symbol",
+            &json!({ "name": "devices/res.sym", "text": res_sym }),
+        )?;
+
+        let sub_sch = "v {xschem version=3.4.8}\nN 0 0 80 0 {lab=SUB}\nC {res.sym} 40 0 0 0 {name=Rsub value=4.7k}\n";
+        s.execute(
+            "lib.register_schematic",
+            &json!({ "name": "subcell.sch", "text": sub_sch }),
+        )?;
+
+        let top_sch = "v {xschem version=3.4.8}\nC {subcell.sym} 100 100 0 0 {name=x1}\n";
+        s.execute("doc.load", &json!({ "text": top_sch, "name": "top.sch" }))?;
+
+        let refs = s.execute("doc.referenced_symbols", &Value::Null)?;
+        assert_eq!(refs, json!(["subcell.sym"]));
+
+        let desc = s.execute("hier.descend", &json!({ "instance": "x1" }))?;
+        assert_eq!(desc.get("path").and_then(Value::as_str), Some("x1."));
+        assert_eq!(desc.get("depth").and_then(Value::as_u64), Some(1));
+
+        let svg_res = s.execute("view.render", &json!({ "format": "svg" }))?;
+        let svg = svg_res
+            .get("svg")
+            .and_then(Value::as_str)
+            .ok_or("missing svg")?;
+        assert!(svg.contains("Rsub"));
+        assert!(svg.contains("4.7k"));
+
+        let asc = s.execute("hier.ascend", &Value::Null)?;
+        assert_eq!(asc.get("depth").and_then(Value::as_u64), Some(0));
+        assert!(s.execute("hier.ascend", &Value::Null).is_err());
         Ok(())
     }
 

@@ -12,6 +12,9 @@
 //! - [`scene`] — UI-agnostic [`Scene2d`] display list and [`DrawItem`] primitives.
 //! - [`options`] — Shared [`RenderOptions`], [`RenderError`], and camera resolution.
 //! - [`stroke_font`] — Built-in `wasm32`-clean vector stroke font for offscreen raster text.
+//! - [`transform`] — Hierarchical 2D orient/mirror [`Transform2d`] and bounded [`TransformStack`].
+//! - [`template`] — `@prop` attribute template parser and expander ([`expand_template`]).
+//! - [`resolver`] — [`SymbolResolver`], [`MemoryLibrary`], and multi-sheet subcircuit lookup.
 //! - [`svg`] — Pure-Rust SVG vector exporter (`render_svg`).
 //! - [`raster`] — Pure-Rust PNG offscreen rasterizer via `tiny-skia` (`render_png`).
 #![deny(
@@ -28,9 +31,12 @@ pub mod camera;
 pub mod options;
 pub mod palette;
 pub mod raster;
+pub mod resolver;
 pub mod scene;
 pub mod stroke_font;
 pub mod svg;
+pub mod template;
+pub mod transform;
 
 pub use bbox::{BoundingBox, HasBounds, symbol_body_bounds, transform_symbol_point};
 pub use camera::{
@@ -39,5 +45,10 @@ pub use camera::{
 pub use options::{MAX_RENDER_DIM, RenderError, RenderOptions};
 pub use palette::{Color, LayerPalette, PalettePreset};
 pub use raster::render_png;
-pub use scene::{DrawItem, Scene2d, SceneOptions, StrokeStyle};
+pub use resolver::{
+    EmptyResolver, MemoryLibrary, SubcircuitTarget, SymbolResolver, resolve_subcircuit_sheet,
+};
+pub use scene::{DrawItem, Scene2d, SceneOptions, StrokeStyle, resolved_schematic_bounds};
 pub use svg::render_svg;
+pub use template::{TemplateContext, expand_template, parse_template_props};
+pub use transform::{MAX_TRANSFORM_DEPTH, Transform2d, TransformStack};

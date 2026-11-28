@@ -26,6 +26,7 @@ Learn Rust step-by-step through the exact patterns used in this repo.
 8. [Pattern Matching AST Codecs and Cross-Format Equivalence](./02-rust-for-ferroschem/08-pattern-matching-ast-codecs.md) — How `format::native::{parser, writer}` maps `SExp` trees to/from `ferroschem-core`, shares multi-line/inline formatters, and proves lossless cross-codec round-trips against `xschem_library`.
 9. [Traits (`HasBounds`), `Option<BoundingBox>`, and 2D Camera Math](./02-rust-for-ferroschem/09-traits-and-2d-camera-math.md) — How `crates/render` (`L1 ferroschem-render`) computes tight bounding boxes across `ferroschem-core` types and maps world ↔ screen coordinates with `Camera2d`.
 10. [Scene Display Lists (`Scene2d`) and Dual SVG/PNG Offscreen Rendering](./02-rust-for-ferroschem/10-scene-display-lists-and-offscreen-rendering.md) — How `LayerPalette`, `Scene2d`, `svg::render_svg`, `raster::render_png` (`tiny-skia` + `stroke_font`), `view.render`, and `ferroschem-cli render` form Tier 1 visual verification.
+11. [Symbol Resolution, `D4` Matrix Stacks, `@prop` Templates & Multi-Sheet Hierarchy](./02-rust-for-ferroschem/11-symbol-resolution-transforms-and-templates.md) — How `Transform2d`/`TransformStack`, `expand_template`, `SymbolResolver`/`MemoryLibrary`, and `hier.descend`/`hier.ascend` render complete multi-sheet xschem schematics.
 
 ### Part 3: FerroSchem Architecture (`03-architecture/`)
 Learn how FerroSchem's engine, UI, and AI assistant fit together.

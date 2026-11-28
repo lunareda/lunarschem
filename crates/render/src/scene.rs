@@ -8,9 +8,12 @@ use ferroschem_core::{
     Document, Graphics, LayerRole, Pin, Point, Properties, Rotation, Schematic, Symbol,
 };
 
-use crate::bbox::{BoundingBox, HasBounds, transform_symbol_point};
+use crate::bbox::{BoundingBox, HasBounds, symbol_body_bounds, transform_symbol_point};
 use crate::palette::{Color, LayerPalette};
-use crate::stroke_font::measure_text_width;
+use crate::resolver::{EmptyResolver, SymbolResolver};
+use crate::stroke_font::{measure_text_height, measure_text_width, readable_text_layout};
+use crate::template::{TemplateContext, expand_template};
+use crate::transform::{Transform2d, TransformStack};
 
 /// Stroke styling attached to vector and raster [`DrawItem`]s.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -112,17 +115,14 @@ impl Scene2d {
             &sym.graphics,
             palette,
             opts,
-            InstanceTransform::identity(),
+            Transform2d::identity(),
+            false,
+            None,
             false,
             &mut items,
         );
         if opts.show_pins {
-            emit_pins(
-                &sym.pins,
-                palette,
-                InstanceTransform::identity(),
-                &mut items,
-            );
+            emit_pins(&sym.pins, palette, Transform2d::identity(), &mut items);
         }
         let bounds = items_bounds(sym.bounds(), &items);
         Self {
@@ -133,11 +133,28 @@ impl Scene2d {
         }
     }
 
-    /// Build a [`Scene2d`] display list for a [`Schematic`].
+    /// Build a [`Scene2d`] display list for a [`Schematic`] without an external symbol
+    /// resolver (only embedded symbols are expanded; external references emit placeholders).
     #[must_use]
     pub fn from_schematic(sch: &Schematic, palette: &LayerPalette, opts: &SceneOptions) -> Self {
+        Self::from_schematic_with_resolver(sch, palette, opts, &EmptyResolver, None, "")
+    }
+
+    /// Build a [`Scene2d`] display list for a [`Schematic`] using `resolver` to expand
+    /// external symbol references, compose transforms via [`TransformStack`], and substitute
+    /// `@prop` templates.
+    #[must_use]
+    pub fn from_schematic_with_resolver(
+        sch: &Schematic,
+        palette: &LayerPalette,
+        opts: &SceneOptions,
+        resolver: &dyn SymbolResolver,
+        schematic_name: Option<&str>,
+        hier_path: &str,
+    ) -> Self {
         let mut items = Vec::new();
-        let mut bounds = sch.bounds();
+        let mut bounds = resolved_schematic_bounds(sch, resolver);
+        let mut stack = TransformStack::new();
 
         for wire in &sch.wires {
             let color = palette.color_for(LayerRole::Wire);
@@ -155,21 +172,39 @@ impl Scene2d {
             &sch.graphics,
             palette,
             opts,
-            InstanceTransform::identity(),
+            stack.current(),
+            false,
+            None,
             false,
             &mut items,
         );
 
         for inst in &sch.instances {
-            if let Some(sym) = &inst.embedded_symbol {
-                let xform = InstanceTransform {
-                    origin: inst.pos,
-                    rot: inst.rot,
-                    flip: inst.flip,
-                };
-                emit_graphics(&sym.graphics, palette, opts, xform, true, &mut items);
-                if opts.show_pins {
-                    emit_pins(&sym.pins, palette, xform, &mut items);
+            let resolved_sym = inst
+                .embedded_symbol
+                .as_ref()
+                .or_else(|| resolver.resolve_symbol(&inst.symbol));
+
+            if let Some(sym) = resolved_sym {
+                let local = Transform2d::new(inst.pos, inst.rot, inst.flip);
+                if stack.push(local) {
+                    let xform = stack.current();
+                    let template_ctx = TemplateContext::new(inst, sym, schematic_name, hier_path);
+                    let wire_text = is_label_or_pin_symbol(sym);
+                    emit_graphics(
+                        &sym.graphics,
+                        palette,
+                        opts,
+                        xform,
+                        true,
+                        Some(&template_ctx),
+                        wire_text,
+                        &mut items,
+                    );
+                    if opts.show_pins {
+                        emit_pins(&sym.pins, palette, xform, &mut items);
+                    }
+                    stack.pop();
                 }
             } else {
                 let label = inst.instance_name().map(str::to_owned);
@@ -193,50 +228,75 @@ impl Scene2d {
         }
     }
 
-    /// Build a [`Scene2d`] display list from either variant of [`Document`].
+    /// Build a [`Scene2d`] display list from either variant of [`Document`] using
+    /// [`EmptyResolver`].
     #[must_use]
     pub fn from_document(doc: &Document, palette: &LayerPalette, opts: &SceneOptions) -> Self {
+        Self::from_document_with_resolver(doc, palette, opts, &EmptyResolver, None, "")
+    }
+
+    /// Build a [`Scene2d`] display list from either variant of [`Document`], resolving
+    /// placed instances via `resolver`.
+    #[must_use]
+    pub fn from_document_with_resolver(
+        doc: &Document,
+        palette: &LayerPalette,
+        opts: &SceneOptions,
+        resolver: &dyn SymbolResolver,
+        schematic_name: Option<&str>,
+        hier_path: &str,
+    ) -> Self {
         match doc {
-            Document::Schematic(sch) => Self::from_schematic(sch, palette, opts),
+            Document::Schematic(sch) => Self::from_schematic_with_resolver(
+                sch,
+                palette,
+                opts,
+                resolver,
+                schematic_name,
+                hier_path,
+            ),
             Document::Symbol(sym) => Self::from_symbol(sym, palette, opts),
         }
     }
 }
 
-#[derive(Debug, Clone, Copy)]
-struct InstanceTransform {
-    origin: Point,
-    rot: Rotation,
-    flip: bool,
-}
-
-impl InstanceTransform {
-    const fn identity() -> Self {
-        Self {
-            origin: Point::new(0.0, 0.0),
-            rot: Rotation::Deg0,
-            flip: false,
+/// Compute world-space bounds of `sch` including resolved external symbol bodies.
+#[must_use]
+pub fn resolved_schematic_bounds(
+    sch: &Schematic,
+    resolver: &dyn SymbolResolver,
+) -> Option<BoundingBox> {
+    let mut acc = sch.bounds();
+    for inst in &sch.instances {
+        let resolved = inst
+            .embedded_symbol
+            .as_ref()
+            .or_else(|| resolver.resolve_symbol(&inst.symbol));
+        if let Some(sym) = resolved
+            && let Some(sym_box) = symbol_body_bounds(sym).or_else(|| sym.bounds())
+        {
+            let xform = Transform2d::new(inst.pos, inst.rot, inst.flip);
+            acc = BoundingBox::union_opt(acc, xform.apply_bounds(sym_box));
         }
     }
-
-    const fn apply(self, pt: Point) -> Point {
-        transform_symbol_point(pt, self.origin, self.rot, self.flip)
-    }
+    acc
 }
 
-fn emit_pins(
-    pins: &[Pin],
-    palette: &LayerPalette,
-    xform: InstanceTransform,
-    items: &mut Vec<DrawItem>,
-) {
+fn is_label_or_pin_symbol(sym: &Symbol) -> bool {
+    matches!(
+        sym.props.get("type"),
+        Some("label" | "ipin" | "opin" | "iopin" | "bus_tap" | "show_label")
+    )
+}
+
+fn emit_pins(pins: &[Pin], palette: &LayerPalette, xform: Transform2d, items: &mut Vec<DrawItem>) {
     let color = palette.color_for(LayerRole::Pin);
     let width = palette.stroke_width_for(LayerRole::Pin);
     for pin in pins {
         let (min_local, max_local) = pin.bounds();
-        let p1 = xform.apply(min_local);
-        let p2 = xform.apply(max_local);
-        let center = xform.apply(pin.pos);
+        let p1 = xform.apply_point(min_local);
+        let p2 = xform.apply_point(max_local);
+        let center = xform.apply_point(pin.pos);
         let min = Point::new(p1.x.min(p2.x), p1.y.min(p2.y));
         let max = Point::new(p1.x.max(p2.x), p1.y.max(p2.y));
         items.push(DrawItem::PinMarker {
@@ -254,12 +314,15 @@ fn emit_pins(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn emit_graphics(
     graphics: &Graphics,
     palette: &LayerPalette,
     opts: &SceneOptions,
-    xform: InstanceTransform,
+    xform: Transform2d,
     instantiated: bool,
+    template_ctx: Option<&TemplateContext<'_>>,
+    wire_text: bool,
     items: &mut Vec<DrawItem>,
 ) {
     for line in &graphics.lines {
@@ -267,8 +330,8 @@ fn emit_graphics(
         let width = palette.stroke_width_for(line.layer);
         let dash = parse_dash(&line.props);
         items.push(DrawItem::Line {
-            a: xform.apply(line.a),
-            b: xform.apply(line.b),
+            a: xform.apply_point(line.a),
+            b: xform.apply_point(line.b),
             layer: line.layer,
             stroke: StrokeStyle { color, width, dash },
         });
@@ -279,8 +342,8 @@ fn emit_graphics(
         let width = palette.stroke_width_for(rect.layer);
         let dash = parse_dash(&rect.props);
         let fill = parse_fill_color(&rect.props, color);
-        let p1 = xform.apply(rect.a);
-        let p2 = xform.apply(rect.b);
+        let p1 = xform.apply_point(rect.a);
+        let p2 = xform.apply_point(rect.b);
         items.push(DrawItem::Rect {
             min: Point::new(p1.x.min(p2.x), p1.y.min(p2.y)),
             max: Point::new(p1.x.max(p2.x), p1.y.max(p2.y)),
@@ -295,10 +358,9 @@ fn emit_graphics(
         let width = palette.stroke_width_for(arc.layer);
         let dash = parse_dash(&arc.props);
         let fill = parse_fill_color(&arc.props, color);
-        let start_angle_deg =
-            transform_arc_start_angle(arc.start_angle, arc.arc_angle, xform.rot, xform.flip);
+        let start_angle_deg = xform.apply_arc_start_angle(arc.start_angle, arc.arc_angle);
         items.push(DrawItem::Arc {
-            center: xform.apply(arc.center),
+            center: xform.apply_point(arc.center),
             radius: arc.radius,
             start_angle_deg,
             sweep_angle_deg: arc.arc_angle,
@@ -316,7 +378,11 @@ fn emit_graphics(
         let width = palette.stroke_width_for(poly.layer);
         let dash = parse_dash(&poly.props);
         let fill = parse_fill_color(&poly.props, color);
-        let points: Vec<Point> = poly.points.iter().map(|&pt| xform.apply(pt)).collect();
+        let points: Vec<Point> = poly
+            .points
+            .iter()
+            .map(|&pt| xform.apply_point(pt))
+            .collect();
         let closed = points.len() >= 3 && (points.first() == points.last() || fill.is_some());
         items.push(DrawItem::Polygon {
             points,
@@ -331,18 +397,28 @@ fn emit_graphics(
         if !opts.show_hidden_text && text_is_hidden(&text.props, instantiated) {
             continue;
         }
-        if text.text.is_empty() {
+        let content = if let Some(ctx) = template_ctx {
+            expand_template(&text.text, ctx)
+        } else {
+            text.text.clone()
+        };
+        if content.trim().is_empty() {
             continue;
         }
-        let (rot, flip) = combine_text_orient(text.rot, text.flip, xform.rot, xform.flip);
+        let (rot, flip) = xform.apply_text_orient(text.rot, text.flip);
+        let layer = if wire_text && text.layer == LayerRole::Text {
+            LayerRole::Wire
+        } else {
+            text.layer
+        };
         items.push(DrawItem::Text {
-            content: text.text.clone(),
-            pos: xform.apply(text.pos),
+            content,
+            pos: xform.apply_point(text.pos),
             rot,
             flip,
             font_size: text_font_size(text.xscale, text.yscale),
-            layer: text.layer,
-            color: palette.color_for(text.layer),
+            layer,
+            color: palette.color_for(layer),
         });
     }
 }
@@ -400,11 +476,15 @@ fn items_bounds(initial: Option<BoundingBox>, items: &[DrawItem]) -> Option<Boun
         } = item
         {
             let width = measure_text_width(content, *font_size);
-            let lines = content.split('\n').count().max(1) as f64;
-            let height = *font_size * (1.0 + (lines - 1.0) * 1.25);
-            let (x0, x1) = if *flip { (-width, 0.0) } else { (0.0, width) };
-            let p0 = transform_symbol_point(Point::new(x0, 0.0), *pos, *rot, false);
-            let p1 = transform_symbol_point(Point::new(x1, height), *pos, *rot, false);
+            let height = measure_text_height(content, *font_size);
+            let (display_rot, x_shift, y_shift) = readable_text_layout(*rot, *flip, width, height);
+            let p0 = transform_symbol_point(Point::new(x_shift, y_shift), *pos, display_rot, false);
+            let p1 = transform_symbol_point(
+                Point::new(x_shift + width, y_shift + height),
+                *pos,
+                display_rot,
+                false,
+            );
             acc = BoundingBox::union_opt(acc, BoundingBox::from_points(p0, p1));
         }
     }
@@ -414,33 +494,7 @@ fn items_bounds(initial: Option<BoundingBox>, items: &[DrawItem]) -> Option<Boun
 /// Transform an arc's start angle by an instance `(rot, flip)`.
 #[must_use]
 pub fn transform_arc_start_angle(start_deg: f64, sweep_deg: f64, rot: Rotation, flip: bool) -> f64 {
-    let turns = f64::from(rot.quarter_turns());
-    let angle = if flip {
-        270.0 * turns + 180.0 - sweep_deg - start_deg
-    } else {
-        start_deg + turns * 270.0
-    };
-    angle.rem_euclid(360.0)
-}
-
-const fn combine_text_orient(
-    text_rot: Rotation,
-    text_flip: bool,
-    inst_rot: Rotation,
-    inst_flip: bool,
-) -> (Rotation, bool) {
-    let inst_turns = inst_rot.quarter_turns();
-    let txt_turns = text_rot.quarter_turns();
-    let extra = if inst_flip && (txt_turns & 1) == 1 {
-        inst_turns + 2
-    } else {
-        inst_turns
-    };
-    let combined_rot = match Rotation::from_quarter_turns((txt_turns + extra) & 3) {
-        Some(r) => r,
-        None => Rotation::Deg0,
-    };
-    (combined_rot, inst_flip ^ text_flip)
+    Transform2d::new(Point::new(0.0, 0.0), rot, flip).apply_arc_start_angle(start_deg, sweep_deg)
 }
 
 #[cfg(test)]
@@ -598,5 +652,95 @@ mod tests {
             (transform_arc_start_angle(0.0, 90.0, Rotation::Deg90, false) - 270.0).abs() < 1e-9
         );
         assert!((transform_arc_start_angle(0.0, 90.0, Rotation::Deg0, true) - 90.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn resolves_external_symbols_expands_templates_and_propagates_bounds() {
+        use crate::resolver::MemoryLibrary;
+
+        let mut sym = Symbol::default();
+        sym.props.set("template", "name=R1 value=1k");
+        sym.pins
+            .push(Pin::new("P", PinDirection::InOut, Point::new(0.0, -30.0)));
+        sym.graphics.lines.push(Line {
+            layer: LayerRole::SymbolBody,
+            a: Point::new(0.0, -30.0),
+            b: Point::new(0.0, 30.0),
+            props: Properties::default(),
+        });
+        sym.graphics.texts.push(Text {
+            text: "@name=@value".to_owned(),
+            pos: Point::new(10.0, 0.0),
+            rot: Rotation::Deg0,
+            flip: false,
+            xscale: 0.2,
+            yscale: 0.2,
+            layer: LayerRole::Text,
+            props: Properties::default(),
+        });
+
+        let mut lab_sym = Symbol::default();
+        lab_sym.props.set("type", "label");
+        lab_sym.graphics.texts.push(Text {
+            text: "@lab".to_owned(),
+            pos: Point::new(0.0, 0.0),
+            rot: Rotation::Deg0,
+            flip: false,
+            xscale: 0.2,
+            yscale: 0.2,
+            layer: LayerRole::Text,
+            props: Properties::default(),
+        });
+
+        let mut lib = MemoryLibrary::new();
+        lib.insert_symbol("devices/res.sym", sym);
+        lib.insert_symbol("devices/lab_pin.sym", lab_sym);
+
+        let mut sch = Schematic::default();
+        let mut r_props = Properties::default();
+        r_props.set("name", "R42");
+        sch.instances.push(Instance {
+            symbol: "res.sym".to_owned(),
+            pos: Point::new(200.0, 100.0),
+            rot: Rotation::Deg90,
+            flip: false,
+            props: r_props,
+            embedded_symbol: None,
+        });
+        let mut l_props = Properties::default();
+        l_props.set("lab", "OUT");
+        sch.instances.push(Instance {
+            symbol: "lab_pin.sym".to_owned(),
+            pos: Point::new(300.0, 100.0),
+            rot: Rotation::Deg0,
+            flip: false,
+            props: l_props,
+            embedded_symbol: None,
+        });
+
+        let palette = LayerPalette::default();
+        let scene = Scene2d::from_schematic_with_resolver(
+            &sch,
+            &palette,
+            &SceneOptions::default(),
+            &lib,
+            Some("top.sch"),
+            "",
+        );
+
+        assert!(scene.items.iter().any(|i| matches!(
+            i,
+            DrawItem::Text { content, .. } if content == "R42=1k"
+        )));
+        assert!(scene.items.iter().any(|i| matches!(
+            i,
+            DrawItem::Text {
+                content,
+                layer: LayerRole::Wire,
+                ..
+            } if content == "OUT"
+        )));
+        let bounds = resolved_schematic_bounds(&sch, &lib);
+        assert!(bounds.is_some_and(|b| b.min.x <= 170.0 && b.max.x >= 300.0));
     }
 }

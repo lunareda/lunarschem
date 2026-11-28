@@ -9,13 +9,16 @@
     clippy::unreachable
 )]
 
+use std::collections::BTreeSet;
 use std::env;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use ferroschem_engine::{Session, base64};
 use serde_json::{Value, json};
+
+const MAX_AUTOLOAD_FILES: usize = 256;
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -54,13 +57,15 @@ fn main() -> ExitCode {
 
 fn print_usage() {
     println!(
-        "usage:\n  ferroschem-cli render <input> -o <output> [--format svg|png] [--palette dark_ic|light_cad|paper] [--width N] [--height N] [--padding F] [--grid]"
+        "usage:\n  ferroschem-cli render <input> -o <output> [--lib <dir>]... [--descend <inst>]... [--format svg|png] [--palette dark_ic|light_cad|paper] [--width N] [--height N] [--padding F] [--grid]"
     );
 }
 
 struct RenderCliArgs {
     input: PathBuf,
     output: PathBuf,
+    lib_dirs: Vec<PathBuf>,
+    descend_path: Vec<String>,
     format: String,
     palette: String,
     width: u32,
@@ -72,6 +77,8 @@ struct RenderCliArgs {
 fn parse_render_args(args: &[String]) -> Result<RenderCliArgs, String> {
     let mut input: Option<PathBuf> = None;
     let mut output: Option<PathBuf> = None;
+    let mut lib_dirs = Vec::new();
+    let mut descend_path = Vec::new();
     let mut format: Option<String> = None;
     let mut palette = "dark_ic".to_owned();
     let mut width: u32 = 800;
@@ -91,6 +98,20 @@ fn parse_render_args(args: &[String]) -> Result<RenderCliArgs, String> {
                     .get(i)
                     .ok_or_else(|| "missing path after `-o/--output`".to_owned())?;
                 output = Some(PathBuf::from(val));
+            }
+            "--lib" => {
+                i += 1;
+                let val = args
+                    .get(i)
+                    .ok_or_else(|| "missing directory after `--lib`".to_owned())?;
+                lib_dirs.push(PathBuf::from(val));
+            }
+            "--descend" => {
+                i += 1;
+                let val = args
+                    .get(i)
+                    .ok_or_else(|| "missing instance name after `--descend`".to_owned())?;
+                descend_path.push(val.clone());
             }
             "--format" => {
                 i += 1;
@@ -171,6 +192,8 @@ fn parse_render_args(args: &[String]) -> Result<RenderCliArgs, String> {
     Ok(RenderCliArgs {
         input,
         output,
+        lib_dirs,
+        descend_path,
         format,
         palette,
         width,
@@ -180,15 +203,148 @@ fn parse_render_args(args: &[String]) -> Result<RenderCliArgs, String> {
     })
 }
 
+fn find_asset_file(search_dirs: &[PathBuf], rel_ref: &str) -> Option<PathBuf> {
+    let norm = rel_ref.trim().replace('\\', "/");
+    let clean = norm.strip_prefix("./").unwrap_or(&norm);
+    let base = clean.rsplit('/').next().unwrap_or(clean);
+
+    for dir in search_dirs {
+        let exact = dir.join(clean);
+        if exact.is_file() {
+            return Some(exact);
+        }
+        let by_base = dir.join(base);
+        if by_base.is_file() {
+            return Some(by_base);
+        }
+    }
+    None
+}
+
+fn autoload_referenced_symbols(
+    session: &mut Session,
+    search_dirs: &[PathBuf],
+    loaded_files: &mut BTreeSet<String>,
+) -> Result<(), String> {
+    let refs_val = session
+        .execute("doc.referenced_symbols", &Value::Null)
+        .map_err(|e| e.to_string())?;
+    let Some(list) = refs_val.as_array() else {
+        return Ok(());
+    };
+
+    for item in list {
+        if loaded_files.len() >= MAX_AUTOLOAD_FILES {
+            break;
+        }
+        let Some(sym_ref) = item.as_str() else {
+            continue;
+        };
+        if !loaded_files.insert(format!("sym:{sym_ref}")) {
+            continue;
+        }
+        let Some(path) = find_asset_file(search_dirs, sym_ref) else {
+            continue;
+        };
+        let Ok(text) = fs::read_to_string(&path) else {
+            continue;
+        };
+        session
+            .execute(
+                "lib.register_symbol",
+                &json!({ "name": sym_ref, "text": text }),
+            )
+            .map_err(|e| format!("failed to register symbol `{}`: {e}", path.display()))?;
+    }
+    Ok(())
+}
+
+fn autoload_subcircuit_for_instance(
+    session: &mut Session,
+    search_dirs: &[PathBuf],
+    inst_name: &str,
+    loaded_files: &mut BTreeSet<String>,
+) -> Result<(), String> {
+    let insts_val = session
+        .execute("doc.instances", &Value::Null)
+        .map_err(|e| e.to_string())?;
+    let Some(insts) = insts_val.as_array() else {
+        return Ok(());
+    };
+    let Some(entry) = insts
+        .iter()
+        .find(|e| e.get("name").and_then(Value::as_str) == Some(inst_name))
+    else {
+        return Err(format!("instance `{inst_name}` not found in active sheet"));
+    };
+
+    let mut candidates = Vec::new();
+    if let Some(explicit) = entry.get("schematic").and_then(Value::as_str) {
+        candidates.push(explicit.to_owned());
+    }
+    if let Some(sym) = entry.get("symbol").and_then(Value::as_str) {
+        let stem = sym
+            .strip_suffix(".sym")
+            .or_else(|| sym.strip_suffix(".fsym"))
+            .unwrap_or(sym);
+        candidates.push(format!("{stem}.sch"));
+        candidates.push(format!("{stem}.fsch"));
+    }
+
+    for candidate in candidates {
+        if loaded_files.len() >= MAX_AUTOLOAD_FILES {
+            break;
+        }
+        if let Some(path) = find_asset_file(search_dirs, &candidate)
+            && loaded_files.insert(format!("sch:{candidate}"))
+            && let Ok(text) = fs::read_to_string(&path)
+        {
+            session
+                .execute(
+                    "lib.register_schematic",
+                    &json!({ "name": candidate, "text": text }),
+                )
+                .map_err(|e| format!("failed to register subcircuit `{}`: {e}", path.display()))?;
+            break;
+        }
+    }
+    Ok(())
+}
+
 fn run_render(args: &[String]) -> Result<(), String> {
     let parsed = parse_render_args(args)?;
     let text = fs::read_to_string(&parsed.input)
         .map_err(|e| format!("failed to read {}: {e}", parsed.input.display()))?;
 
+    let doc_name = parsed
+        .input
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("design");
+
     let mut session = Session::new();
     session
-        .execute("doc.load", &json!({ "text": text }))
+        .execute("doc.load", &json!({ "text": text, "name": doc_name }))
         .map_err(|e| e.to_string())?;
+
+    let mut search_dirs = Vec::new();
+    if let Some(input_dir) = parsed.input.parent()
+        && !input_dir.as_os_str().is_empty()
+    {
+        search_dirs.push(input_dir.to_path_buf());
+    }
+    search_dirs.extend(parsed.lib_dirs.iter().cloned());
+
+    let mut loaded_files = BTreeSet::new();
+    autoload_referenced_symbols(&mut session, &search_dirs, &mut loaded_files)?;
+
+    for inst_name in &parsed.descend_path {
+        autoload_subcircuit_for_instance(&mut session, &search_dirs, inst_name, &mut loaded_files)?;
+        session
+            .execute("hier.descend", &json!({ "instance": inst_name }))
+            .map_err(|e| e.to_string())?;
+        autoload_referenced_symbols(&mut session, &search_dirs, &mut loaded_files)?;
+    }
 
     let result = session
         .execute(
@@ -228,9 +384,10 @@ fn run_render(args: &[String]) -> Result<(), String> {
             .map_err(|e| format!("failed to write {}: {e}", parsed.output.display()))?;
     }
 
+    let active_display: &Path = &parsed.input;
     println!(
         "rendered {} -> {} ({}x{}, {}, {})",
-        parsed.input.display(),
+        active_display.display(),
         parsed.output.display(),
         parsed.width,
         parsed.height,

@@ -13,6 +13,7 @@ use crate::options::{
 };
 use crate::palette::Color;
 use crate::scene::{DrawItem, Scene2d, StrokeStyle};
+use crate::stroke_font::{measure_text_height, measure_text_width, readable_text_layout};
 
 /// Render a [`Scene2d`] into a standalone SVG 1.1 document string.
 pub fn render_svg(scene: &Scene2d, opts: &RenderOptions) -> Result<String, RenderError> {
@@ -292,11 +293,14 @@ fn write_item(out: &mut String, item: &DrawItem, camera: &Camera2d) {
         } => {
             let sp = camera.world_to_screen(*pos);
             let px_size = (font_size * camera.zoom).clamp(4.0, 240.0);
-            let angle = rot.degrees();
-            let anchor = if *flip { "end" } else { "start" };
+            let width_px = measure_text_width(content, px_size);
+            let height_px = measure_text_height(content, px_size);
+            let (display_rot, x_shift, y_shift) =
+                readable_text_layout(*rot, *flip, width_px, height_px);
+            let angle = display_rot.degrees();
             let _ = write!(
                 out,
-                "  <text x=\"0\" y=\"0\" transform=\"translate({:.2} {:.2}) rotate({angle})\" fill=\"{}\" font-family=\"ui-monospace, SFMono-Regular, Menlo, monospace\" font-size=\"{px_size:.2}\" text-anchor=\"{anchor}\" dominant-baseline=\"hanging\">",
+                "  <text x=\"{x_shift:.2}\" y=\"{y_shift:.2}\" transform=\"translate({:.2} {:.2}) rotate({angle})\" fill=\"{}\" font-family=\"ui-monospace, SFMono-Regular, Menlo, monospace\" font-size=\"{px_size:.2}\" text-anchor=\"start\" dominant-baseline=\"hanging\">",
                 sp.x,
                 sp.y,
                 color.to_svg_hex()

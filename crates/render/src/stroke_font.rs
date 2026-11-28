@@ -601,6 +601,36 @@ pub fn measure_text_width(text: &str, font_size: f64) -> f64 {
     }
 }
 
+/// Measure the total vertical height (in world units) of `text` at `font_size`.
+#[must_use]
+pub fn measure_text_height(text: &str, font_size: f64) -> f64 {
+    let lines = text.split('\n').count().max(1) as f64;
+    font_size * (1.0 + (lines - 1.0) * 1.15)
+}
+
+/// Compute xschem's readable text orientation (`Deg0` or `Deg270` — never upside-down)
+/// and local `(shift_x, shift_y)` anchor offset given text block `(width, height)`.
+#[must_use]
+pub const fn readable_text_layout(
+    rot: ferroschem_core::Rotation,
+    flip: bool,
+    width: f64,
+    height: f64,
+) -> (ferroschem_core::Rotation, f64, f64) {
+    use ferroschem_core::Rotation;
+    let is_odd = matches!(rot, Rotation::Deg90 | Rotation::Deg270);
+    let display_rot = if is_odd {
+        Rotation::Deg270
+    } else {
+        Rotation::Deg0
+    };
+    let shift_x_flag = (rot.quarter_turns() >= 2) ^ is_odd ^ flip;
+    let shift_y_flag = matches!(rot, Rotation::Deg90 | Rotation::Deg180);
+    let shift_x = if shift_x_flag { -width } else { 0.0 };
+    let shift_y = if shift_y_flag { -height } else { 0.0 };
+    (display_rot, shift_x, shift_y)
+}
+
 /// Emit local-space `(a, b)` stroke segments for multi-line `text` scaled to `font_size`.
 pub fn layout_text_segments(text: &str, font_size: f64, mut emit: impl FnMut(Point, Point)) {
     if !font_size.is_finite() || font_size <= 0.0 {
@@ -608,7 +638,7 @@ pub fn layout_text_segments(text: &str, font_size: f64, mut emit: impl FnMut(Poi
     }
     let glyph_w = font_size * 0.48;
     let char_advance = font_size * 0.62;
-    let line_advance = font_size * 1.25;
+    let line_advance = font_size * 1.15;
 
     for (line_idx, line) in text.split('\n').enumerate() {
         let base_y = (line_idx as f64) * line_advance;
