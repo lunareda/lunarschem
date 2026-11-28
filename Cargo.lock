@@ -700,6 +700,7 @@ name = "ferroschem-netlist"
 version = "0.1.0"
 dependencies = [
  "ferroschem-core",
+ "serde",
  "thiserror 2.0.21",
 ]
 

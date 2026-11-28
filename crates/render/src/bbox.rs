@@ -163,28 +163,7 @@ impl BoundingBox {
     }
 }
 
-/// Transform a `local` symbol-space point into schematic world space for an instance at
-/// `origin` with quarter-turn rotation `rot` and horizontal mirror `flip`.
-///
-/// Matches xschem's `ROTATION(rot, flip, 0, 0, x, y, rx, ry)` + translation by `(x0, y0)`:
-/// horizontal flip (`x -> -x`) is applied first in symbol space, followed by clockwise
-/// quarter-turn rotation in `+y`-down coordinates, and finally translation by `origin`.
-#[must_use]
-pub const fn transform_symbol_point(
-    local: Point,
-    origin: Point,
-    rot: Rotation,
-    flip: bool,
-) -> Point {
-    let fx = if flip { -local.x } else { local.x };
-    let (rx, ry) = match rot {
-        Rotation::Deg0 => (fx, local.y),
-        Rotation::Deg90 => (-local.y, fx),
-        Rotation::Deg180 => (-fx, -local.y),
-        Rotation::Deg270 => (local.y, -fx),
-    };
-    Point::new(origin.x + rx, origin.y + ry)
-}
+pub use ferroschem_core::transform_symbol_point;
 
 /// Trait implemented by any [`ferroschem_core`] primitive or document whose 2D world-space
 /// bounding box can be computed.

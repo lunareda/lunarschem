@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! 2D geometry primitives (`Point`, `Rotation`) in schematic user coordinates.
+// Copyright (C) 2026 FerroSchem Contributors
+// Adapted from XSCHEM, Copyright (C) 1998-2026 Stefan Frederik Schippers (GPL-2.0-or-later)
+//! 2D geometry primitives (`Point`, `Rotation`) and symbol point transforms in schematic
+//! user coordinates.
 
 use serde::{Deserialize, Serialize};
 
@@ -17,6 +20,12 @@ impl Point {
     #[must_use]
     pub const fn new(x: f64, y: f64) -> Self {
         Self { x, y }
+    }
+
+    /// Return `true` when both coordinates are finite (`!NaN` and `!±inf`).
+    #[must_use]
+    pub const fn is_finite(self) -> bool {
+        self.x.is_finite() && self.y.is_finite()
     }
 }
 
@@ -61,6 +70,29 @@ impl Rotation {
     }
 }
 
+/// Transform a `local` symbol-space point into schematic world space for an instance at
+/// `origin` with quarter-turn rotation `rot` and horizontal mirror `flip`.
+///
+/// Matches xschem's `ROTATION(rot, flip, 0, 0, x, y, rx, ry)` + translation by `(x0, y0)`:
+/// horizontal flip (`x -> -x`) is applied first in symbol space, followed by clockwise
+/// quarter-turn rotation in `+y`-down coordinates, and finally translation by `origin`.
+#[must_use]
+pub const fn transform_symbol_point(
+    local: Point,
+    origin: Point,
+    rot: Rotation,
+    flip: bool,
+) -> Point {
+    let fx = if flip { -local.x } else { local.x };
+    let (rx, ry) = match rot {
+        Rotation::Deg0 => (fx, local.y),
+        Rotation::Deg90 => (-local.y, fx),
+        Rotation::Deg180 => (-fx, -local.y),
+        Rotation::Deg270 => (local.y, -fx),
+    };
+    Point::new(origin.x + rx, origin.y + ry)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -73,5 +105,52 @@ mod tests {
         assert_eq!(Rotation::from_quarter_turns(3), Some(Rotation::Deg270));
         assert_eq!(Rotation::from_quarter_turns(4), None);
         assert_eq!(Rotation::Deg270.degrees(), 270);
+    }
+
+    #[test]
+    fn point_is_finite_rejects_nan_and_infinity() {
+        assert!(Point::new(0.0, -42.5).is_finite());
+        assert!(!Point::new(f64::NAN, 0.0).is_finite());
+        assert!(!Point::new(0.0, f64::INFINITY).is_finite());
+        assert!(!Point::new(f64::NEG_INFINITY, 1.0).is_finite());
+    }
+
+    #[test]
+    fn transform_symbol_point_matches_all_d4_orientations() {
+        let local = Point::new(10.0, 20.0);
+        let origin = Point::new(100.0, 200.0);
+
+        assert_eq!(
+            transform_symbol_point(local, origin, Rotation::Deg0, false),
+            Point::new(110.0, 220.0)
+        );
+        assert_eq!(
+            transform_symbol_point(local, origin, Rotation::Deg90, false),
+            Point::new(80.0, 210.0)
+        );
+        assert_eq!(
+            transform_symbol_point(local, origin, Rotation::Deg180, false),
+            Point::new(90.0, 180.0)
+        );
+        assert_eq!(
+            transform_symbol_point(local, origin, Rotation::Deg270, false),
+            Point::new(120.0, 190.0)
+        );
+        assert_eq!(
+            transform_symbol_point(local, origin, Rotation::Deg0, true),
+            Point::new(90.0, 220.0)
+        );
+        assert_eq!(
+            transform_symbol_point(local, origin, Rotation::Deg90, true),
+            Point::new(80.0, 190.0)
+        );
+        assert_eq!(
+            transform_symbol_point(local, origin, Rotation::Deg180, true),
+            Point::new(110.0, 180.0)
+        );
+        assert_eq!(
+            transform_symbol_point(local, origin, Rotation::Deg270, true),
+            Point::new(120.0, 210.0)
+        );
     }
 }

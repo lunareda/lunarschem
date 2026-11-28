@@ -3,71 +3,8 @@
 // Adapted from XSCHEM, Copyright (C) 1998-2026 Stefan Frederik Schippers (GPL-2.0-or-later)
 //! `@prop` attribute template parser and text expander for symbol instances.
 
+pub use ferroschem_core::parse_template_props;
 use ferroschem_core::{Instance, Properties, Symbol};
-
-/// Parse an xschem `template="..."` string (e.g. `"name=R1\nvalue=1k\n..."`) into
-/// ordered key-value [`Properties`] without depending on `crates/format`.
-#[must_use]
-pub fn parse_template_props(template: &str) -> Properties {
-    let mut props = Properties::new();
-    let mut rest = template;
-
-    while !rest.is_empty() {
-        rest = rest.trim_start_matches(char::is_whitespace);
-        if rest.is_empty() {
-            break;
-        }
-
-        let key_end = rest
-            .find(|c: char| c == '=' || c.is_whitespace())
-            .unwrap_or(rest.len());
-        let key = &rest[..key_end];
-        rest = &rest[key_end..];
-
-        if !rest.starts_with('=') {
-            if !key.is_empty() {
-                props.set(key, "");
-            }
-            continue;
-        }
-        rest = &rest[1..];
-
-        let (value, after) = if let Some(quoted_rest) = rest.strip_prefix('"') {
-            read_quoted_template_value(quoted_rest)
-        } else {
-            let val_end = rest.find(char::is_whitespace).unwrap_or(rest.len());
-            (rest[..val_end].to_owned(), &rest[val_end..])
-        };
-
-        if !key.is_empty() {
-            props.set(key, value);
-        }
-        rest = after;
-    }
-
-    props
-}
-
-fn read_quoted_template_value(input: &str) -> (String, &str) {
-    let mut out = String::new();
-    let mut escape = false;
-    for (idx, ch) in input.char_indices() {
-        if escape {
-            out.push(ch);
-            escape = false;
-            continue;
-        }
-        if ch == '\\' {
-            escape = true;
-            continue;
-        }
-        if ch == '"' {
-            return (out, &input[idx + 1..]);
-        }
-        out.push(ch);
-    }
-    (out, "")
-}
 
 /// Inputs used by [`expand_template`] when rendering an instance's symbol text.
 #[derive(Debug, Clone)]

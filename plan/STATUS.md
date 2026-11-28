@@ -16,6 +16,7 @@
 - **EDA (`docs/01-eda-and-xschem/`):**
   - `01-what-is-schematic-capture.md`: Cosmetic graphics vs. electrical objects, symbols (`.sym`) vs. instances (`.sch`), pins, wires vs. nets, hierarchy, netlisting overview.
   - `02-xschem-file-format.md`: Canonical Domain Model vs. Pluggable Codecs (ADR 0002), how xschem's ASCII record format works (`v`, `G`, `K`, `V`, `S`, `F`, `E`, `L`, `B`, `A`, `P`, `T`, `N`, `C`, `[...]`), how `B 5 ...` boxes map to first-class `core::Pin`s, and a preview of FerroSchem's native S-expression format (`.fsch` / `.fsym`).
+  - `03-connectivity-and-netlisting.md`: Physical touching (endpoints, T-junctions, isolated `X`-crossings, pin-on-wire, pin-to-pin abutment), virtual label merging, ports/globals/noconn, ignoring `#netN`, and net-short diagnostics.
 - **Rust (`docs/02-rust-for-ferroschem/`):**
   - `01-workspace-and-crates.md`: Cargo workspaces, library vs. binary crates, multi-file modules (`pub mod`, `crate::`, and `pub use` Facade re-exports), and strict `L0`–`L3` layering (including `crates/render` in `L1`).
   - `02-structs-enums-and-errors.md`: `struct`, `#[derive]`, `Option<T>`, `#[must_use]`, `Result<T, E>`, `?`, and banning `unwrap()`.
@@ -30,6 +31,7 @@
   - `11-symbol-resolution-transforms-and-templates.md`: Dihedral `D4` transform composition (`Transform2d::compose`), bounded `TransformStack`, readable text orientation (`readable_text_layout`), trait-decoupled `SymbolResolver`/`MemoryLibrary`, `@prop`/`@#n:attr` template expansion, and `hier.descend`/`hier.ascend` multi-sheet navigation.
   - `12-egui-immediate-mode-and-headless-ui-testing.md`: Immediate-mode `egui` mental model (`FerroSchemUi` owning state), decoupled `UiTheme` chrome tokens vs. `LayerPalette`, full-bleed `Scene2d` canvas with floating `Area` overlays + `compute_unoccluded_viewport`, press-and-drag layer toggles, and Tier 2 headless `egui::Context::run` verification.
   - `13-cross-platform-eframe-desktop-and-wasm-runners.md`: Thin `eframe` native (`apps/ferroschem-desktop`) and `wasm32` (`apps/ferroschem-web`) runners, `target_arch = "wasm32"` conditional dependencies, host-agnostic `SharedBridge` / `window.ferroschem`, and Tier 3 live browser verification via Chrome DevTools MCP.
+  - `14-union-find-and-connectivity-extraction.md`: Iterative bounds-checked `DisjointSet`, hostile-float geometry + sweep-line pruning, promoting shared pure primitives (`transform_symbol_point`, `parse_template_props`, `SymbolResolver`/`MemoryLibrary`) to `L0 core`, and deterministic `BTreeMap` graph assembly.
 - **Architecture (`docs/03-architecture/01-command-engine-and-ai.md`):** Command-first engine (`Session::execute`), borrowing (`&mut self`, `&str`, `&Value`).
 
 ## Active Focus
@@ -41,18 +43,22 @@
   - ADR 0004 — `L1 ferroschem-render` (`crates/render`), 3-tier visual verification loop (offscreen SVG/PNG via `tiny-skia` + `png`, headless `egui::Context` tests, early `apps/ferroschem-web` `wasm32` runner), and modern 3D CAD / studio-style EDA UI baseline (`plan/adr/0004-render-layer-visual-verification-and-ui-design.md`).
 
 ## Last Completed Slice
-- **M2 — Teaching Phase 5 (Thin Desktop `apps/ferroschem-desktop` + Early Read-Only Web `apps/ferroschem-web` Runners & Tier 3 Live Verification — M2 Complete):**
-  - Added `eframe = "0.31"` (`glow` + desktop/web backends) to root [`Cargo.toml`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/Cargo.toml) and ignored `apps/ferroschem-web/dist/` in [`.gitignore`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/.gitignore).
-  - Implemented [`apps/ferroschem-desktop/src/main.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/apps/ferroschem-desktop/src/main.rs) (`DesktopCliArgs`, sibling/library symbol auto-loader, drag-and-drop, dismissible error toast, `eframe::run_native`, and 2 unit tests).
-  - Implemented [`apps/ferroschem-web/src/bridge.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/apps/ferroschem-web/src/bridge.rs) (`WebStatusSnapshot`, `apply_bridge_command`, `SharedBridge`, and 2 unit tests), [`apps/ferroschem-web/src/lib.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/apps/ferroschem-web/src/lib.rs) (`#[wasm_bindgen]` entry + `window.ferroschem` exports under `#![forbid(unsafe_code)]`), and [`apps/ferroschem-web/index.html`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/apps/ferroschem-web/index.html).
-  - Compiled `ferroschem-web` to `wasm32-unknown-unknown`, bundled `dist/` with `wasm-bindgen-cli 0.2.130`, and verified live WebGL2 rendering in Chromium via Chrome DevTools MCP (`rc_lowpass.sch` dark mode, `divider.fsch` Ferro Light + Paper mode, Home gallery, dynamic zoom, zero console errors) — catching and fixing initial canvas resize re-fit ([`app.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/ui-egui/src/app.rs)) and vertical card stacking ([`home.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/ui-egui/src/home.rs)).
-  - Added [`docs/02-rust-for-ferroschem/13-cross-platform-eframe-desktop-and-wasm-runners.md`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/docs/02-rust-for-ferroschem/13-cross-platform-eframe-desktop-and-wasm-runners.md) and updated [`docs/README.md`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/docs/README.md).
+- **M3 — Teaching Phase 1 (Connectivity Graph & Wire/Pin/Label Extraction in `crates/netlist`):**
+  - Promoted shared pure primitives (`Point::is_finite`, `transform_symbol_point`, `parse_template_props`, `SymbolResolver`, `EmptyResolver`, `MemoryLibrary`, `SubcircuitTarget`, `resolve_subcircuit_sheet`) into `L0` [`crates/core`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/core/src/lib.rs) with backwards-compatible re-exports in `crates/render` (`Option A`).
+  - Implemented iterative bounds-checked [`DisjointSet`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/netlist/src/union_find.rs), hostile-float-safe [`geometry`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/netlist/src/geometry.rs) (`points_coincident`, `point_on_segment`, `wires_touch`), and [`extract_connectivity`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/netlist/src/connectivity.rs) (`ConnectivityGraph`, `Net`, `PortInfo`, `PinRef`, `SymbolRole`, `GlobalKind`, `ConnectivityDiagnostic`) in `L1 crates/netlist` (`wasm32`-clean).
+  - Added unit tests in `crates/netlist` plus parsed-schematic integration tests (RC low-pass + real xschem `cmos_inv.sch`) in [`crates/engine/src/lib.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/engine/src/lib.rs).
+  - Updated [`ATTRIBUTION.md`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/ATTRIBUTION.md), added [`docs/01-eda-and-xschem/03-connectivity-and-netlisting.md`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/docs/01-eda-and-xschem/03-connectivity-and-netlisting.md) and [`docs/02-rust-for-ferroschem/14-union-find-and-connectivity-extraction.md`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/docs/02-rust-for-ferroschem/14-union-find-and-connectivity-extraction.md), and updated [`docs/README.md`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/docs/README.md).
 
 ## Immediate Next Slice
-- **M3 — Teaching Phase 1 (Connectivity Graph & Wire/Pin/Label Extraction in `crates/netlist`):**
-  1. Design union-find / spatial net extraction across wires, component pins, global/local labels (`lab_pin.sym`, `gnd.sym`), and explicit net properties in `crates/netlist` (`L1`, `wasm32`-clean).
-  2. Add netlist inspection read command(s) in `crates/engine` and unit tests comparing extracted nets against sample schematics.
+- **M3 — Teaching Phase 2 (Bus & Label Expansion in `crates/netlist`):**
+  1. Design and implement bounded xschem bus/label syntax parsing and expansion (`A[3:0]`, `A[0:3]`, `A[7:0:2]`, `4*VDD`, `A,B[1:0],C`, `(A,B)*2`) with hard element caps in `crates/netlist` (`L1`, `wasm32`-clean).
+  2. Integrate bus bit-slices and vectorized instance names (`name=X1[3:0]`) with `ConnectivityGraph` and add unit tests against `xschem` bus examples (`bus_keeper.sch`).
   3. Update `docs/` and `plan/STATUS.md`.
+- **M3 Roadmap:**
+  - *Phase 1 (Done):* Connectivity Graph & Wire/Pin/Label Extraction (`crates/netlist` + `L0 core` promotion).
+  - *Phase 2 (Next):* Bus & Label Expansion (`A[3:0]`, `4*VDD`, vectorized instances).
+  - *Phase 3 (Pending):* Flat & Hierarchical SPICE Netlister (`@name @pinlist ...`, `.subckt`, `.global`, diffed vs. xschem).
+  - *Phase 4 (Pending):* Engine, CLI & Inspector Integration (`net.list`, `net.inspect`, `netlist.spice`, `ferroschem-cli netlist`, `ui-egui`).
 - **M2 Roadmap (Complete — per [ADR 0004](./adr/0004-render-layer-visual-verification-and-ui-design.md)):**
   - *Phase 1 (Done):* `crates/render` scaffold + `Camera2d` & `BoundingBox` + `xtask layers` update.
   - *Phase 2 (Done):* `LayerPalette`, `Scene2d`, pure-Rust SVG + PNG (`tiny-skia` + `png`) offscreen renderer + `view.render` / `ferroschem-cli render`.
