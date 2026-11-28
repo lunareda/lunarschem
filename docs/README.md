@@ -12,7 +12,7 @@ Every time we build a feature in FerroSchem, we update this handbook using **rea
 Learn how schematic capture tools actually work under the hood.
 1. [What is Schematic Capture?](./01-eda-and-xschem/01-what-is-schematic-capture.md) — Drawings vs. circuits, symbols vs. instances, wires vs. nets, and what a netlister does.
 2. [The Xschem `.sch` & `.sym` File Format](./01-eda-and-xschem/02-xschem-file-format.md) — How xschem stores schematics and symbols as plain ASCII records (`v`, `K`, `L`, `B`, `A`, `P`, `T`, `N`, `C`).
-3. [Connectivity Extraction and Netlisting](./01-eda-and-xschem/03-connectivity-and-netlisting.md) — Physical wire/pin touching, isolated `X`-crossings, virtual labels, globals, ports, and short detection.
+3. [Connectivity Extraction and Netlisting](./01-eda-and-xschem/03-connectivity-and-netlisting.md) — Physical wire/pin touching, isolated `X`-crossings, virtual labels, globals, ports, bus taps, and short detection.
 
 ### Part 2: Rust for FerroSchem (`02-rust-for-ferroschem/`)
 Learn Rust step-by-step through the exact patterns used in this repo.
@@ -30,6 +30,7 @@ Learn Rust step-by-step through the exact patterns used in this repo.
 12. [Immediate-Mode UI (`egui`) and Headless UI Verification](./02-rust-for-ferroschem/12-egui-immediate-mode-and-headless-ui-testing.md) — How `crates/ui-egui` decouples `UiTheme` from `LayerPalette`, renders floating CAD cards over a full-bleed `Scene2d` canvas with unoccluded `Fit`, and verifies behavior headlessly via `egui::Context::run`.
 13. [Cross-Platform `eframe` Runners (`desktop` + `wasm32`) and Tier 3 Live Verification](./02-rust-for-ferroschem/13-cross-platform-eframe-desktop-and-wasm-runners.md) — How thin native desktop (`apps/ferroschem-desktop`) and `wasm32` WebAssembly (`apps/ferroschem-web`) runners share `FerroSchemUi` and verify real browser WebGL2 frames via `window.ferroschem` and Chrome DevTools MCP.
 14. [Union-Find (`DisjointSet`), Hostile-Float Geometry, and Layer Promotion](./02-rust-for-ferroschem/14-union-find-and-connectivity-extraction.md) — How `crates/netlist` extracts deterministic connectivity graphs using iterative path-halving `DisjointSet`, sweep-line geometry pruning, and `L0 core` shared resolver/transform primitives.
+15. [Recursive-Descent Bus Expansion and `bus_tap` Propagation](./02-rust-for-ferroschem/15-recursive-descent-bus-expansion.md) — How `crates/netlist/src/bus.rs` parses xschem bus syntax under `MAX_BUS_WIDTH`/`MAX_BUS_DEPTH` caps and resolves `bus_tap` slices via bounded fixed-point iteration.
 
 ### Part 3: FerroSchem Architecture (`03-architecture/`)
 Learn how FerroSchem's engine, UI, and AI assistant fit together.

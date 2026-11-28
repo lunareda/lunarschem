@@ -13,12 +13,17 @@
     clippy::unreachable
 )]
 
+pub mod bus;
 pub mod connectivity;
 pub mod geometry;
 pub mod union_find;
 
 use ferroschem_core::Schematic;
 
+pub use bus::{
+    ExpandedLabel, InstanceBusPin, MAX_BUS_DEPTH, MAX_BUS_WIDTH, derive_bus_tap_label,
+    expand_label, map_pin_bus_to_instances,
+};
 pub use connectivity::{
     ConnectivityDiagnostic, ConnectivityGraph, GlobalKind, MAX_CONNECTIVITY_ENTITIES, Net, PinRef,
     PortInfo, SymbolRole, extract_connectivity,
@@ -32,6 +37,15 @@ pub enum NetlistError {
     Unsupported(String),
     #[error("connectivity limit exceeded: {actual} entities exceeds cap of {limit}")]
     LimitExceeded { limit: usize, actual: usize },
+    #[error("invalid bus expression `{input}`: {message}")]
+    BusSyntax { input: String, message: String },
+    #[error("bus width mismatch on `{instance}` pin `{pin}`: expected {expected}, got {actual}")]
+    BusWidthMismatch {
+        instance: String,
+        pin: String,
+        expected: usize,
+        actual: usize,
+    },
 }
 
 /// Generate a SPICE netlist.

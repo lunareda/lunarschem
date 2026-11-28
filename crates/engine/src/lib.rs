@@ -616,4 +616,96 @@ mod tests {
 
         Ok(())
     }
+
+    #[test]
+    fn extracts_bus_taps_and_vectorized_instances_from_parsed_schematics()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use ferroschem_core::MemoryLibrary;
+        use ferroschem_netlist::{extract_connectivity, map_pin_bus_to_instances};
+
+        let mut lib = MemoryLibrary::new();
+        lib.insert_symbol(
+            "devices/bus_tap.sym",
+            ferroschem_format::parse_symbol(
+                "v {xschem version=3.4.6}\nK {type=bus_tap template=\"name=l1 lab=[0]\"}\n\
+                 B 5 9.375 -10.625 10.625 -9.375 {name=tap dir=inout}\n\
+                 B 5 -0.625 -0.625 0.625 0.625 {name=bus dir=inout}\n",
+            )?,
+        );
+        lib.insert_symbol(
+            "devices/res.sym",
+            ferroschem_format::parse_symbol(
+                "v {xschem version=3.4.8}\nK {type=resistor template=\"name=R1 value=1k\"}\n\
+                 B 5 -2.5 -32.5 2.5 -27.5 {name=P dir=inout}\n\
+                 B 5 -2.5 27.5 2.5 32.5 {name=M dir=inout}\n",
+            )?,
+        );
+        lib.insert_symbol(
+            "devices/gnd.sym",
+            ferroschem_format::parse_symbol(
+                "v {xschem version=3.4.8}\nK {type=label global=ground template=\"name=l1 lab=0\"}\n\
+                 B 5 -2.5 -2.5 2.5 2.5 {name=p dir=inout}\n",
+            )?,
+        );
+
+        let sch = ferroschem_format::parse_schematic(
+            "v {xschem version=3.4.8}\n\
+             N 0 0 120 0 {bus=true lab=DATA[7:0]}\n\
+             N 60 10 60 50 {}\n\
+             C {devices/bus_tap.sym} 50 0 1 0 {name=t1 lab=[3:0]}\n\
+             C {devices/res.sym} 60 80 0 0 {name=R1[3:0] value=1k}\n\
+             C {devices/gnd.sym} 60 110 0 0 {name=g1}\n",
+        )?;
+
+        let graph = extract_connectivity(&sch, &lib)?;
+        assert!(graph.diagnostics.is_empty());
+        assert_eq!(graph.net_for_wire(0), Some("DATA[7:0]"));
+        assert_eq!(graph.net_for_wire(1), Some("DATA[3:0]"));
+        assert_eq!(graph.net("DATA[7:0]").map(|n| n.bus_width), Some(8));
+        assert_eq!(graph.net("DATA[3:0]").map(|n| n.bus_width), Some(4));
+        assert_eq!(graph.net_for_pin(1, 0), Some("DATA[3:0]"));
+        assert_eq!(graph.net_for_pin(1, 1), Some("0"));
+
+        let mapped_p = map_pin_bus_to_instances("R1[3:0]", "P", "DATA[3:0]")?;
+        assert_eq!(mapped_p[0].instance_name, "R1[3]");
+        assert_eq!(mapped_p[0].signals, vec!["DATA[3]"]);
+        assert_eq!(mapped_p[3].instance_name, "R1[0]");
+        assert_eq!(mapped_p[3].signals, vec!["DATA[0]"]);
+
+        let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let bus_path = repo_root.join("reference/xschem/xschem_library/examples/test_bus_tap.sch");
+        if bus_path.exists() {
+            let devices_dir = repo_root.join("reference/xschem/xschem_library/devices");
+            let mut xschem_lib = MemoryLibrary::new();
+            for sym_file in ["lab_pin.sym", "bus_tap.sym", "res.sym", "title.sym"] {
+                let text = std::fs::read_to_string(devices_dir.join(sym_file))?;
+                xschem_lib.insert_symbol(
+                    format!("devices/{sym_file}"),
+                    ferroschem_format::parse_symbol(&text)?,
+                );
+            }
+
+            let bus_sch = ferroschem_format::parse_schematic(&std::fs::read_to_string(&bus_path)?)?;
+            let bus_graph = extract_connectivity(&bus_sch, &xschem_lib)?;
+            assert!(
+                !bus_graph.has_shorts(),
+                "unexpected shorts: {:?}",
+                bus_graph.diagnostics
+            );
+            assert_eq!(bus_graph.net("DATA[15:0]").map(|n| n.bus_width), Some(16));
+            assert_eq!(bus_graph.net("DATA[7:4]").map(|n| n.bus_width), Some(4));
+            assert_eq!(bus_graph.net("DATA[11:8]").map(|n| n.bus_width), Some(4));
+            assert_eq!(bus_graph.net("DATA[3:0]").map(|n| n.bus_width), Some(4));
+            assert_eq!(bus_graph.net("DATA[15:12]").map(|n| n.bus_width), Some(4));
+            assert_eq!(bus_graph.net("DIN[15..0]").map(|n| n.bus_width), Some(16));
+            assert_eq!(bus_graph.net("DIN0").map(|n| n.bus_width), Some(1));
+            assert_eq!(bus_graph.net("DIN[4..1]").map(|n| n.bus_width), Some(4));
+            assert_eq!(bus_graph.net("ADD[3:0]").map(|n| n.bus_width), Some(4));
+            assert_eq!(bus_graph.net("DOUT[15:0]").map(|n| n.bus_width), Some(16));
+            assert_eq!(bus_graph.net("DOUT[7:1]").map(|n| n.bus_width), Some(7));
+            assert_eq!(bus_graph.net("DOUT[15:8]").map(|n| n.bus_width), Some(8));
+        }
+
+        Ok(())
+    }
 }

@@ -64,5 +64,27 @@ After both spatial and virtual merges finish:
   deterministic canonical name by priority (`Port > Global/Ground > Label > WireLabel`, tie-broken
   lexicographically) and emits `ConnectivityDiagnostic::NetShort` listing all shorted labels.
 
-In upcoming M3 phases, we will build **Bus/Label Expansion** (`A[3:0]`, `4*VDD`) and the
-**Flat & Hierarchical SPICE Netlister** directly on top of `ConnectivityGraph`.
+## 3. Buses, Bus Taps, and Vectorized Instances
+
+Real digital and mixed-signal schematics rarely draw 16 separate wires for a 16-bit data bus.
+Instead, xschem and FerroSchem represent multi-bit bundles with **bus labels** (`crates/netlist/src/bus.rs`):
+
+- **Ranges & steps:** `DATA[15:0]` expands MSB-first to 16 scalar nets (`DATA[15], ..., DATA[0]`),
+  `A[0:3]` expands LSB-first, and `A[7:0:2]` steps by 2 (`A[7], A[5], A[3], A[1]`).
+- **No-bracket (`..`) ranges:** `DIN[15..0]` strips the square brackets (`DIN15, ..., DIN0`), and
+  4-part ranges like `A[1..0..4..2]_B` repeat `[1, 0]` twice with offset `+4` and trailer `_B`
+  (`A1_B, A0_B, A5_B, A4_B`).
+- **Concatenation & multipliers:**
+  - Comma lists concatenate signals: `CK , S1, ADD[3:0],ENAB` has width 7.
+  - **Prefix `N * list`** repeats the whole bundle `N` times (`2*(A,B)` → `A, B, A, B`).
+  - **Postfix `list * N`** repeats each bit `N` times in place (`(A,B)*2` → `A, A, B, B`).
+- **Bus taps (`bus_tap.sym`):** A `type=bus_tap` symbol connects a wide bus wire (`bus` pin) to a
+  narrower tapped wire (`tap` pin) **without** shorting them together in `DisjointSet`. Instead,
+  if the tap has a slice like `lab=[7:4]` or `lab=0`, FerroSchem extracts the matching bus base
+  name (e.g. `DATA[7:4]` from `DATA[15:0]`, or `DIN0` from `DIN[15..0]`) and labels the tap net.
+- **Vectorized instances:** Placing `res.sym` with `name=R5[3:0]` creates 4 parallel resistors.
+  `map_pin_bus_to_instances` distributes the connected net bundle 1-to-1 across the expanded
+  instances (`R5[3]` → `DATA[7]`, …, `R5[0]` → `DATA[4]`) or broadcasts a scalar net like `0`.
+
+In Phase 3, we will combine `ConnectivityGraph` and bus expansion to emit flat and hierarchical
+SPICE netlists.

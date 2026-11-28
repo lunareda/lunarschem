@@ -13,11 +13,15 @@ use ferroschem_core::{
 };
 
 use crate::NetlistError;
+use crate::bus::{ExpandedLabel, derive_bus_tap_label, expand_label};
 use crate::geometry::{COORD_EPSILON, point_on_segment, points_coincident, wires_touch};
 use crate::union_find::DisjointSet;
 
 /// Upper bound on total wires + resolved symbol pins processed by [`extract_connectivity`].
 pub const MAX_CONNECTIVITY_ENTITIES: usize = 100_000;
+
+/// Maximum fixed-point passes for resolving chained `bus_tap` instances.
+const MAX_BUS_TAP_PASSES: usize = 16;
 
 /// Reference to a specific pin on a placed component [`Instance`].
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -33,6 +37,7 @@ pub struct PinRef {
 pub enum SymbolRole {
     Device,
     Label,
+    BusTap,
     InputPort,
     OutputPort,
     InOutPort,
@@ -46,6 +51,7 @@ impl SymbolRole {
     pub fn classify(sym: &Symbol) -> Self {
         match sym.props.get("type").map(str::trim) {
             Some("label") => Self::Label,
+            Some("bus_tap") => Self::BusTap,
             Some("ipin") => Self::InputPort,
             Some("opin") => Self::OutputPort,
             Some("iopin") => Self::InOutPort,
@@ -71,7 +77,7 @@ impl SymbolRole {
             Self::InputPort => Some(PinDirection::In),
             Self::OutputPort => Some(PinDirection::Out),
             Self::InOutPort => Some(PinDirection::InOut),
-            Self::Device | Self::Label | Self::NoConn | Self::Ignored => None,
+            Self::Device | Self::Label | Self::BusTap | Self::NoConn | Self::Ignored => None,
         }
     }
 }
@@ -96,6 +102,7 @@ pub struct PortInfo {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Net {
     pub name: String,
+    pub bus_width: usize,
     pub is_unnamed: bool,
     pub is_global: bool,
     pub global_kind: Option<GlobalKind>,
@@ -121,6 +128,10 @@ pub enum ConnectivityDiagnostic {
     NonFiniteGeometry {
         kind: String,
         index: usize,
+    },
+    InvalidBusLabel {
+        net: String,
+        message: String,
     },
 }
 
@@ -168,6 +179,19 @@ impl ConnectivityGraph {
             .iter()
             .any(|diag| matches!(diag, ConnectivityDiagnostic::NetShort { .. }))
     }
+
+    /// Expand a net name in this graph into its ordered scalar bus signals.
+    pub fn expand_net(&self, name: &str) -> Result<ExpandedLabel, NetlistError> {
+        expand_label(name)
+    }
+}
+
+#[derive(Debug, Clone)]
+struct BusTapLink {
+    tap_pin_pos: usize,
+    tap_node_id: usize,
+    bus_node_id: usize,
+    tap_lab: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -268,6 +292,7 @@ pub fn extract_connectivity(
     let mut wires = Vec::with_capacity(schematic.wires.len());
     let mut pins = Vec::new();
     let mut port_stubs: Vec<(usize, PinDirection, Option<String>, usize)> = Vec::new();
+    let mut bus_taps: Vec<BusTapLink> = Vec::new();
 
     for (wire_index, wire) in schematic.wires.iter().enumerate() {
         if !wire.a.is_finite() || !wire.b.is_finite() {
@@ -325,6 +350,11 @@ pub fn extract_connectivity(
         } else {
             None
         };
+        let tap_label = if role == SymbolRole::BusTap {
+            resolve_label(inst, sym, &template_props)
+        } else {
+            None
+        };
         let global_kind = if role == SymbolRole::Label {
             resolve_global_kind(inst, sym, &template_props)
         } else {
@@ -335,6 +365,9 @@ pub fn extract_connectivity(
             .instance_name()
             .or_else(|| template_props.get("name"))
             .map(str::to_owned);
+
+        let mut bus_tap_slot: Option<(usize, usize)> = None;
+        let mut bus_bus_node: Option<usize> = None;
 
         for (pin_index, pin) in sym.pins.iter().enumerate() {
             let world_pos = transform_symbol_point(pin.pos, inst.pos, inst.rot, inst.flip);
@@ -358,6 +391,14 @@ pub fn extract_connectivity(
             {
                 port_stubs.push((instance_index, direction, explicit_label.clone(), node_id));
             }
+            let pin_vec_idx = pins.len();
+            if role == SymbolRole::BusTap {
+                if pin.name == "tap" || (pin_index == 0 && bus_tap_slot.is_none()) {
+                    bus_tap_slot = Some((pin_vec_idx, node_id));
+                } else if pin.name == "bus" || (pin_index == 1 && bus_bus_node.is_none()) {
+                    bus_bus_node = Some(node_id);
+                }
+            }
             pins.push(PinNode {
                 node_id,
                 instance_index,
@@ -370,10 +411,23 @@ pub fn extract_connectivity(
                 global_kind,
             });
         }
+
+        if role == SymbolRole::BusTap
+            && let (Some((tap_pin_pos, tap_node_id)), Some(bus_node_id), Some(tap_lab)) =
+                (bus_tap_slot, bus_bus_node, tap_label)
+        {
+            bus_taps.push(BusTapLink {
+                tap_pin_pos,
+                tap_node_id,
+                bus_node_id,
+                tap_lab,
+            });
+        }
     }
 
     union_spatial_touches(&wires, &pins, &mut dsu);
     union_virtual_labels(&wires, &pins, &mut dsu);
+    resolve_bus_taps(&wires, &mut pins, &bus_taps, &mut dsu);
 
     let mut groups: BTreeMap<usize, ComponentGroup> = BTreeMap::new();
     for wire in &wires {
@@ -410,7 +464,7 @@ pub fn extract_connectivity(
                 pin_index: pin.pin_index,
                 pin_name: pin.pin_name.clone(),
             }),
-            SymbolRole::Label => {
+            SymbolRole::Label | SymbolRole::BusTap => {
                 group.label_instances.push(pin.instance_index);
                 if let Some(label) = &pin.explicit_label {
                     let prio = if pin.global_kind.is_some() {
@@ -492,8 +546,24 @@ pub fn extract_connectivity(
         group.label_instances.sort_unstable();
         group.label_instances.dedup();
 
+        let bus_width = if is_unnamed {
+            1
+        } else {
+            match expand_label(&name) {
+                Ok(expanded) => expanded.width().max(1),
+                Err(err) => {
+                    diagnostics.push(ConnectivityDiagnostic::InvalidBusLabel {
+                        net: name.clone(),
+                        message: err.to_string(),
+                    });
+                    1
+                }
+            }
+        };
+
         let net = Net {
             name: name.clone(),
+            bus_width,
             is_unnamed,
             is_global: group.global_kind.is_some(),
             global_kind: group.global_kind,
@@ -624,6 +694,108 @@ fn union_virtual_labels(wires: &[WireNode], pins: &[PinNode], dsu: &mut Disjoint
             } else {
                 first_by_label.insert(label, pin.node_id);
             }
+        }
+    }
+}
+
+fn pin_label_priority(pin: &PinNode) -> LabelPriority {
+    if pin.role.is_port() {
+        LabelPriority::Port
+    } else if pin.global_kind.is_some() {
+        LabelPriority::Global
+    } else {
+        LabelPriority::Label
+    }
+}
+
+fn resolve_bus_taps(
+    wires: &[WireNode],
+    pins: &mut [PinNode],
+    bus_taps: &[BusTapLink],
+    dsu: &mut DisjointSet,
+) {
+    if bus_taps.is_empty() {
+        return;
+    }
+
+    let mut first_by_label: BTreeMap<String, usize> = BTreeMap::new();
+    for wire in wires {
+        if let Some(label) = wire.explicit_label.as_ref() {
+            first_by_label.entry(label.clone()).or_insert(wire.node_id);
+        }
+    }
+    for pin in pins.iter() {
+        if let Some(label) = pin.explicit_label.as_ref() {
+            first_by_label.entry(label.clone()).or_insert(pin.node_id);
+        }
+    }
+
+    for _ in 0..MAX_BUS_TAP_PASSES {
+        let mut best_by_root: BTreeMap<usize, (LabelPriority, String)> = BTreeMap::new();
+        for wire in wires {
+            if let Some(label) = wire.explicit_label.as_ref()
+                && let Some(root) = dsu.find(wire.node_id)
+            {
+                update_best_root_label(&mut best_by_root, root, LabelPriority::Wire, label);
+            }
+        }
+        for pin in pins.iter() {
+            if let Some(label) = pin.explicit_label.as_ref()
+                && let Some(root) = dsu.find(pin.node_id)
+            {
+                update_best_root_label(&mut best_by_root, root, pin_label_priority(pin), label);
+            }
+        }
+
+        let mut derived_updates: Vec<(usize, usize, String)> = Vec::new();
+        for tap in bus_taps {
+            let Some(bus_root) = dsu.find(tap.bus_node_id) else {
+                continue;
+            };
+            let Some((_, bus_label)) = best_by_root.get(&bus_root) else {
+                continue;
+            };
+            let Some(derived) = derive_bus_tap_label(bus_label, &tap.tap_lab) else {
+                continue;
+            };
+            let already_same = pins
+                .get(tap.tap_pin_pos)
+                .and_then(|p| p.explicit_label.as_deref())
+                == Some(derived.as_str());
+            if !already_same {
+                derived_updates.push((tap.tap_pin_pos, tap.tap_node_id, derived));
+            }
+        }
+
+        if derived_updates.is_empty() {
+            break;
+        }
+
+        for (tap_pin_pos, tap_node_id, derived) in derived_updates {
+            if let Some(pin) = pins.get_mut(tap_pin_pos) {
+                pin.explicit_label = Some(derived.clone());
+            }
+            if let Some(&first_node) = first_by_label.get(&derived) {
+                dsu.union(first_node, tap_node_id);
+            } else {
+                first_by_label.insert(derived, tap_node_id);
+            }
+        }
+    }
+}
+
+fn update_best_root_label(
+    best_by_root: &mut BTreeMap<usize, (LabelPriority, String)>,
+    root: usize,
+    prio: LabelPriority,
+    label: &str,
+) {
+    match best_by_root.get_mut(&root) {
+        Some((best_prio, best_name))
+            if *best_prio < prio || (*best_prio == prio && best_name.as_str() <= label) => {}
+        Some(slot) => *slot = (prio, label.to_owned()),
+        None => {
+            best_by_root.insert(root, (prio, label.to_owned()));
         }
     }
 }
@@ -1034,6 +1206,129 @@ mod tests {
                     shorted_labels: vec!["VIN".to_owned(), "0".to_owned(), "VDD".to_owned()],
                 })
         );
+        Ok(())
+    }
+
+    fn make_bus_tap_symbol() -> Symbol {
+        let mut sym = Symbol::default();
+        sym.props.set("type", "bus_tap");
+        sym.props.set("template", "name=l1 lab=[0]");
+        sym.pins.push(Pin::new(
+            "tap",
+            PinDirection::InOut,
+            Point::new(10.0, -10.0),
+        ));
+        sym.pins
+            .push(Pin::new("bus", PinDirection::InOut, Point::new(0.0, 0.0)));
+        sym
+    }
+
+    #[test]
+    fn resolves_bus_taps_bus_widths_and_invalid_bus_diagnostics() -> Result<(), NetlistError> {
+        use crate::map_pin_bus_to_instances;
+
+        let mut lib = MemoryLibrary::new();
+        lib.insert_symbol("devices/bus_tap.sym", make_bus_tap_symbol());
+        lib.insert_symbol("devices/res.sym", make_resistor_symbol());
+        lib.insert_symbol(
+            "devices/lab_pin.sym",
+            make_pin_symbol("label", PinDirection::In, None, None),
+        );
+        lib.insert_symbol(
+            "devices/gnd.sym",
+            make_pin_symbol("label", PinDirection::InOut, Some("ground"), Some("0")),
+        );
+
+        let mut sch = Schematic::default();
+        // Bus 0: DATA[15:0] from (0,0) to (200,0)
+        sch.wires.push(make_wire(
+            Point::new(0.0, 0.0),
+            Point::new(200.0, 0.0),
+            Some("DATA[15:0]"),
+        ));
+        // Unlabeled tapped wire starting at bus_tap rot=90 at (50,0) -> tap pin at (60, 10)
+        sch.wires.push(make_wire(
+            Point::new(60.0, 10.0),
+            Point::new(60.0, 60.0),
+            None,
+        ));
+        // Bus 1: composite bus with label CK , S1, ADD[3:0],ENAB
+        sch.wires.push(make_wire(
+            Point::new(0.0, 200.0),
+            Point::new(200.0, 200.0),
+            Some("CK , S1, ADD[3:0],ENAB"),
+        ));
+        // Unlabeled tapped wire starting at bus_tap rot=90 at (100,200) -> tap pin at (110, 210)
+        sch.wires.push(make_wire(
+            Point::new(110.0, 210.0),
+            Point::new(110.0, 250.0),
+            None,
+        ));
+        // Wire 4 with invalid bus syntax emits InvalidBusLabel without aborting
+        sch.wires.push(make_wire(
+            Point::new(0.0, 400.0),
+            Point::new(40.0, 400.0),
+            Some("BAD[3:]"),
+        ));
+
+        sch.instances.push(make_inst(
+            "bus_tap.sym",
+            Point::new(50.0, 0.0),
+            Rotation::Deg90,
+            false,
+            &[("name", "t1"), ("lab", "[7:4]")],
+        ));
+        sch.instances.push(make_inst(
+            "res.sym",
+            Point::new(60.0, 90.0),
+            Rotation::Deg0,
+            false,
+            &[("name", "R5[3:0]")],
+        ));
+        sch.instances.push(make_inst(
+            "gnd.sym",
+            Point::new(60.0, 120.0),
+            Rotation::Deg0,
+            false,
+            &[("name", "g1")],
+        ));
+        sch.instances.push(make_inst(
+            "bus_tap.sym",
+            Point::new(100.0, 200.0),
+            Rotation::Deg90,
+            false,
+            &[("name", "t2"), ("lab", "[3:0]")],
+        ));
+
+        let graph = extract_connectivity(&sch, &lib)?;
+        assert_eq!(graph.net_for_wire(0), Some("DATA[15:0]"));
+        assert_eq!(graph.net_for_wire(1), Some("DATA[7:4]"));
+        assert_eq!(graph.net_for_wire(2), Some("CK , S1, ADD[3:0],ENAB"));
+        assert_eq!(graph.net_for_wire(3), Some("ADD[3:0]"));
+        assert_eq!(graph.net_for_pin(1, 0), Some("DATA[7:4]"));
+        assert_eq!(graph.net_for_pin(1, 1), Some("0"));
+
+        assert_eq!(graph.net("DATA[15:0]").map(|n| n.bus_width), Some(16));
+        assert_eq!(graph.net("DATA[7:4]").map(|n| n.bus_width), Some(4));
+        assert_eq!(
+            graph.net("CK , S1, ADD[3:0],ENAB").map(|n| n.bus_width),
+            Some(7)
+        );
+        assert_eq!(graph.net("ADD[3:0]").map(|n| n.bus_width), Some(4));
+
+        let r5_p_net = graph
+            .net_for_pin(1, 0)
+            .ok_or_else(|| NetlistError::Unsupported("missing R5.P".into()))?;
+        let mapped = map_pin_bus_to_instances("R5[3:0]", "P", r5_p_net)?;
+        assert_eq!(mapped[0].instance_name, "R5[3]");
+        assert_eq!(mapped[0].signals, vec!["DATA[7]"]);
+        assert_eq!(mapped[3].instance_name, "R5[0]");
+        assert_eq!(mapped[3].signals, vec!["DATA[4]"]);
+
+        assert!(graph.diagnostics.iter().any(|d| matches!(
+            d,
+            ConnectivityDiagnostic::InvalidBusLabel { net, .. } if net == "BAD[3:]"
+        )));
         Ok(())
     }
 }
