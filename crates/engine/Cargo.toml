@@ -10,6 +10,7 @@ rust-version.workspace = true
 ferroschem-core.workspace = true
 ferroschem-format.workspace = true
 ferroschem-netlist.workspace = true
+ferroschem-render.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

@@ -25,6 +25,7 @@ Learn Rust step-by-step through the exact patterns used in this repo.
 7. [Recursive ASTs, Slice Patterns, and S-Expressions](./02-rust-for-ferroschem/07-recursive-asts-and-s-expressions.md) — How `format::native::s_exp` models recursive syntax trees with `enum SExp`, parses safely under `ParseLimits`, and formats bare vs. quoted atoms.
 8. [Pattern Matching AST Codecs and Cross-Format Equivalence](./02-rust-for-ferroschem/08-pattern-matching-ast-codecs.md) — How `format::native::{parser, writer}` maps `SExp` trees to/from `ferroschem-core`, shares multi-line/inline formatters, and proves lossless cross-codec round-trips against `xschem_library`.
 9. [Traits (`HasBounds`), `Option<BoundingBox>`, and 2D Camera Math](./02-rust-for-ferroschem/09-traits-and-2d-camera-math.md) — How `crates/render` (`L1 ferroschem-render`) computes tight bounding boxes across `ferroschem-core` types and maps world ↔ screen coordinates with `Camera2d`.
+10. [Scene Display Lists (`Scene2d`) and Dual SVG/PNG Offscreen Rendering](./02-rust-for-ferroschem/10-scene-display-lists-and-offscreen-rendering.md) — How `LayerPalette`, `Scene2d`, `svg::render_svg`, `raster::render_png` (`tiny-skia` + `stroke_font`), `view.render`, and `ferroschem-cli render` form Tier 1 visual verification.
 
 ### Part 3: FerroSchem Architecture (`03-architecture/`)
 Learn how FerroSchem's engine, UI, and AI assistant fit together.

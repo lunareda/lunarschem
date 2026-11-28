@@ -8,6 +8,12 @@
 //! ### Module Layout
 //! - [`bbox`] — Axis-aligned [`BoundingBox`], [`HasBounds`], and instance transforms.
 //! - [`camera`] — [`Camera2d`], [`ViewportRect`], [`YAxisDirection`], and `world ↔ screen` math.
+//! - [`palette`] — Decoupled canvas [`LayerPalette`] presets (`DarkIc`, `LightCad`, `Paper`).
+//! - [`scene`] — UI-agnostic [`Scene2d`] display list and [`DrawItem`] primitives.
+//! - [`options`] — Shared [`RenderOptions`], [`RenderError`], and camera resolution.
+//! - [`stroke_font`] — Built-in `wasm32`-clean vector stroke font for offscreen raster text.
+//! - [`svg`] — Pure-Rust SVG vector exporter (`render_svg`).
+//! - [`raster`] — Pure-Rust PNG offscreen rasterizer via `tiny-skia` (`render_png`).
 #![deny(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -19,8 +25,19 @@
 
 pub mod bbox;
 pub mod camera;
+pub mod options;
+pub mod palette;
+pub mod raster;
+pub mod scene;
+pub mod stroke_font;
+pub mod svg;
 
 pub use bbox::{BoundingBox, HasBounds, symbol_body_bounds, transform_symbol_point};
 pub use camera::{
     Camera2d, DEFAULT_FALLBACK_SPAN, MAX_ZOOM, MIN_ZOOM, ViewportRect, YAxisDirection,
 };
+pub use options::{MAX_RENDER_DIM, RenderError, RenderOptions};
+pub use palette::{Color, LayerPalette, PalettePreset};
+pub use raster::render_png;
+pub use scene::{DrawItem, Scene2d, SceneOptions, StrokeStyle};
+pub use svg::render_svg;
