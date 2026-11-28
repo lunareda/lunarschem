@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 560">
+  <!-- Top Panel: Before Zoom -->
+  <rect x="16" y="12" width="568" height="248" rx="10" fill="#FFFFFF" stroke="#0066CC" stroke-width="2.5"/>
+  <text x="240" y="40" font-family="Helvetica, Arial, sans-serif" font-size="18" font-weight="bold" fill="#000000" text-anchor="middle">Before Wheel Scroll (zoom = 1.0)</text>
+
+  <circle cx="48" cy="74" r="5" fill="#000000"/>
+  <text x="62" y="80" font-family="Courier New, monospace" font-size="15" font-weight="bold" fill="#000000">offset₁ = (20, 40)</text>
+
+  <!-- Circuit box before zoom: right edge pinned at x=472 -->
+  <rect x="332" y="96" width="140" height="84" fill="#EEF6FF" stroke="#0066CC" stroke-width="3"/>
+  <text x="402" y="144" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="bold" fill="#000000" text-anchor="middle">Circuit (1×)</text>
+
+  <!-- Cursor reticle at x=472, y=138 -->
+  <circle cx="472" cy="138" r="11" fill="none" stroke="#CC1A1A" stroke-width="3"/>
+  <circle cx="472" cy="138" r="4" fill="#CC1A1A"/>
+
+  <text x="242" y="212" font-family="Courier New, monospace" font-size="14.5" font-weight="bold" fill="#000000" text-anchor="middle">cursor=(200,150) | anchor=(180,110)</text>
+  <text x="242" y="240" font-family="Helvetica, Arial, sans-serif" font-size="15" fill="#000000" text-anchor="middle">Step 1: Find which world point sits under cursor</text>
+
+  <!-- Bottom Panel: After 2x Zoom -->
+  <rect x="16" y="280" width="568" height="268" rx="10" fill="#FFFFFF" stroke="#007A3D" stroke-width="2.5"/>
+  <text x="240" y="308" font-family="Helvetica, Arial, sans-serif" font-size="18" font-weight="bold" fill="#000000" text-anchor="middle">After 2× Zoom (zoom = 2.0)</text>
+
+  <!-- Circuit box after 2x zoom: double size, right edge STILL pinned at x=472! -->
+  <rect x="192" y="324" width="280" height="146" fill="#EEFBF3" stroke="#007A3D" stroke-width="3"/>
+  <text x="332" y="390" font-family="Helvetica, Arial, sans-serif" font-size="17" font-weight="bold" fill="#000000" text-anchor="middle">Grows outward around pin!</text>
+  <text x="332" y="416" font-family="Helvetica, Arial, sans-serif" font-size="15" fill="#000000" text-anchor="middle">Anchor pixel never moves</text>
+
+  <!-- Cursor reticle at x=472, y=397 -->
+  <circle cx="472" cy="397" r="11" fill="none" stroke="#CC1A1A" stroke-width="3"/>
+  <circle cx="472" cy="397" r="4" fill="#CC1A1A"/>
+
+  <!-- Vertical alignment dashed guide connecting both cursor pins in clean whitespace -->
+  <line x1="472" y1="30" x2="472" y2="480" stroke="#CC1A1A" stroke-width="2" stroke-dasharray="6 5"/>
+  <text x="486" y="132" font-family="Helvetica, Arial, sans-serif" font-size="14.5" font-weight="bold" fill="#000000">Same</text>
+  <text x="486" y="150" font-family="Helvetica, Arial, sans-serif" font-size="14.5" font-weight="bold" fill="#000000">screen px!</text>
+
+  <text x="300" y="502" font-family="Courier New, monospace" font-size="15" font-weight="bold" fill="#000000" text-anchor="middle">offset₂ = cursor − world_anchor × 2</text>
+  <text x="300" y="528" font-family="Courier New, monospace" font-size="15" font-weight="bold" fill="#000000" text-anchor="middle">= (200, 150) − (180, 110) × 2 = (−160, −70)</text>
+</svg>

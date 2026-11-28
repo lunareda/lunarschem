@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 560">
+  <!-- Stage 1: Top Sheet -->
+  <rect x="24" y="12" width="552" height="142" rx="10" fill="#FFFFFF" stroke="#0066CC" stroke-width="3"/>
+  <text x="300" y="42" font-family="Helvetica, Arial, sans-serif" font-size="18" font-weight="bold" fill="#000000" text-anchor="middle">1. Top Sheet</text>
+  <text x="300" y="70" font-family="Courier New, monospace" font-size="15.5" font-weight="bold" fill="#000000" text-anchor="middle">M_top = Identity</text>
+  <rect x="52" y="84" width="496" height="54" rx="6" fill="#EEF6FF" stroke="#0066CC" stroke-width="1.5"/>
+  <text x="300" y="108" font-family="Courier New, monospace" font-size="15" font-weight="bold" fill="#000000" text-anchor="middle">Instance X1 (Amplifier)</text>
+  <text x="300" y="128" font-family="Courier New, monospace" font-size="14.5" fill="#000000" text-anchor="middle">pos = (400, 200), rot = 90° CW, flip = false</text>
+
+  <!-- Arrow 1->2 -->
+  <line x1="180" y1="154" x2="180" y2="182" stroke="#000000" stroke-width="3"/>
+  <polygon points="173,180 180,192 187,180" fill="#000000"/>
+  <text x="200" y="179" font-family="Courier New, monospace" font-size="14.5" font-weight="bold" fill="#000000">Push M₁ = M_top · M(X1)</text>
+
+  <!-- Stage 2: Subcircuit -->
+  <rect x="24" y="194" width="552" height="142" rx="10" fill="#FFFFFF" stroke="#6B21A8" stroke-width="3"/>
+  <text x="300" y="224" font-family="Helvetica, Arial, sans-serif" font-size="18" font-weight="bold" fill="#000000" text-anchor="middle">2. Amplifier Subcircuit</text>
+  <text x="300" y="252" font-family="Courier New, monospace" font-size="15.5" font-weight="bold" fill="#000000" text-anchor="middle">M₁ = M_top · M(X1)</text>
+  <rect x="52" y="266" width="496" height="54" rx="6" fill="#F5EEFF" stroke="#6B21A8" stroke-width="1.5"/>
+  <text x="300" y="290" font-family="Courier New, monospace" font-size="15" font-weight="bold" fill="#000000" text-anchor="middle">Instance M2 (NFET)</text>
+  <text x="300" y="310" font-family="Courier New, monospace" font-size="14.5" fill="#000000" text-anchor="middle">pos = (30, -10), flip = true | W=4u L=0.15u</text>
+
+  <!-- Arrow 2->3 -->
+  <line x1="180" y1="336" x2="180" y2="364" stroke="#000000" stroke-width="3"/>
+  <polygon points="173,362 180,374 187,362" fill="#000000"/>
+  <text x="200" y="361" font-family="Courier New, monospace" font-size="14.5" font-weight="bold" fill="#000000">Push M₂ = M₁ · M(M2)</text>
+
+  <!-- Stage 3: Leaf Draw Call -->
+  <rect x="24" y="376" width="552" height="142" rx="10" fill="#FFFFFF" stroke="#007A3D" stroke-width="3"/>
+  <text x="300" y="406" font-family="Helvetica, Arial, sans-serif" font-size="18" font-weight="bold" fill="#000000" text-anchor="middle">3. Leaf Draw Call &amp; @prop Expansion</text>
+  <text x="300" y="434" font-family="Courier New, monospace" font-size="15.5" font-weight="bold" fill="#000000" text-anchor="middle">p_world = M₁ · M(M2) · p_local</text>
+  <rect x="52" y="448" width="496" height="54" rx="6" fill="#EEFBF3" stroke="#007A3D" stroke-width="1.5"/>
+  <text x="300" y="472" font-family="Courier New, monospace" font-size="15" fill="#000000" text-anchor="middle">Template: "@name @W/@L"</text>
+  <text x="300" y="494" font-family="Courier New, monospace" font-size="15.5" font-weight="bold" fill="#000000" text-anchor="middle">Substituted: "M2 4u/0.15u"</text>
+
+  <text x="300" y="544" font-family="Helvetica, Arial, sans-serif" font-size="14.5" font-weight="bold" fill="#000000" text-anchor="middle">Push on enter, pop on exit — leaf symbol stays unmodified</text>
+</svg>

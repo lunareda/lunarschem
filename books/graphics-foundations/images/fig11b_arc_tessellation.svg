@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 480">
+  <!-- Top Panel: Chord Polyline Tessellation -->
+  <rect x="16" y="12" width="568" height="224" rx="10" fill="#FFFFFF" stroke="#0066CC" stroke-width="2.5"/>
+  <text x="300" y="38" font-family="Helvetica, Arial, sans-serif" font-size="17.5" font-weight="bold" fill="#000000" text-anchor="middle">Method 1: Chord Polyline (Sagitta Error Bound)</text>
+
+  <!-- True circle arc cx=300, cy=182, r=125, 150° to 30°:
+       150°: (191.7, 119.5), 110°: (257.2, 64.5), 70°: (342.8, 64.5), 30°: (408.3, 119.5), peak (300, 57) -->
+  <path d="M 408.3 119.5 A 125 125 0 0 0 191.7 119.5" fill="none" stroke="#888888" stroke-width="2.5" stroke-dasharray="6 5"/>
+  <polyline points="191.7,119.5 257.2,64.5 342.8,64.5 408.3,119.5" fill="none" stroke="#0066CC" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="191.7" cy="119.5" r="5" fill="#0066CC"/>
+  <circle cx="257.2" cy="64.5" r="5" fill="#0066CC"/>
+  <circle cx="342.8" cy="64.5" r="5" fill="#0066CC"/>
+  <circle cx="408.3" cy="119.5" r="5" fill="#0066CC"/>
+
+  <!-- Sagitta error indicator at middle chord x=300 (y=57 to y=64.5) -->
+  <line x1="300" y1="56" x2="300" y2="86" stroke="#CC1A1A" stroke-width="2.5"/>
+  <text x="310" y="88" font-family="Courier New, monospace" font-size="15" font-weight="bold" fill="#000000">e</text>
+
+  <text x="300" y="156" font-family="Courier New, monospace" font-size="14.5" font-weight="bold" fill="#000000" text-anchor="middle">sagitta error e = r(1 − cos(Δθ/2))</text>
+  <text x="300" y="182" font-family="Helvetica, Arial, sans-serif" font-size="14.5" fill="#000000" text-anchor="middle">Shrink step Δθ until chord gap e ≤ 0.25 px</text>
+  <text x="300" y="216" font-family="Courier New, monospace" font-size="15.5" font-weight="bold" fill="#000000" text-anchor="middle">Δθ = 2 · acos(1 − e / r)</text>
+
+  <!-- Bottom Panel: 90° Cubic Bezier Approximation -->
+  <rect x="16" y="252" width="568" height="216" rx="10" fill="#FFFFFF" stroke="#007A3D" stroke-width="2.5"/>
+  <text x="300" y="280" font-family="Helvetica, Arial, sans-serif" font-size="17.5" font-weight="bold" fill="#000000" text-anchor="middle">Method 2: 90° Cubic Bézier Segment</text>
+
+  <line x1="150" y1="320" x2="211.9" y2="320" stroke="#C86400" stroke-width="2.5" stroke-dasharray="5 4"/>
+  <line x1="262" y1="432" x2="262" y2="370.1" stroke="#C86400" stroke-width="2.5" stroke-dasharray="5 4"/>
+  <path d="M 150 320 C 211.9 320 262 370.1 262 432" fill="none" stroke="#007A3D" stroke-width="5" stroke-linecap="round"/>
+
+  <circle cx="150" cy="320" r="6" fill="#0066CC"/>
+  <circle cx="262" cy="432" r="6" fill="#0066CC"/>
+  <circle cx="211.9" cy="320" r="5.5" fill="#C86400"/>
+  <circle cx="262" cy="370.1" r="5.5" fill="#C86400"/>
+
+  <text x="122" y="325" font-family="Courier New, monospace" font-size="15" font-weight="bold" fill="#000000" text-anchor="middle">P0</text>
+  <text x="212" y="308" font-family="Courier New, monospace" font-size="15" font-weight="bold" fill="#000000" text-anchor="middle">P1</text>
+  <text x="284" y="375" font-family="Courier New, monospace" font-size="15" font-weight="bold" fill="#000000" text-anchor="middle">P2</text>
+  <text x="284" y="437" font-family="Courier New, monospace" font-size="15" font-weight="bold" fill="#000000" text-anchor="middle">P3</text>
+
+  <text x="332" y="330" font-family="Helvetica, Arial, sans-serif" font-size="15.5" font-weight="bold" fill="#000000">Split sweeps &gt; 90°</text>
+  <text x="332" y="354" font-family="Helvetica, Arial, sans-serif" font-size="15.5" font-weight="bold" fill="#000000">into ≤ 90° cubics:</text>
+  <text x="332" y="388" font-family="Courier New, monospace" font-size="15" font-weight="bold" fill="#000000">k = (4/3)·tan(Δθ/4)</text>
+  <text x="332" y="416" font-family="Courier New, monospace" font-size="15" font-weight="bold" fill="#000000">k ≈ 0.5523 at 90°</text>
+  <text x="332" y="444" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#000000">(tiny-skia cubic_to)</text>
+</svg>

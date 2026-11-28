@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 620">
+  <!-- Band 1: Local Symbol Space -->
+  <rect x="16" y="12" width="568" height="168" rx="10" fill="#FFFFFF" stroke="#6B21A8" stroke-width="2.5"/>
+  <text x="300" y="40" font-family="Helvetica, Arial, sans-serif" font-size="18" font-weight="bold" fill="#000000" text-anchor="middle">1. Local (Symbol) Space</text>
+
+  <line x1="48" y1="112" x2="244" y2="112" stroke="#888888" stroke-width="1.5"/>
+  <line x1="146" y1="54" x2="146" y2="164" stroke="#888888" stroke-width="1.5"/>
+  <text x="232" y="102" font-family="Courier New, monospace" font-size="14" font-weight="bold" fill="#000000">+x</text>
+  <text x="154" y="160" font-family="Courier New, monospace" font-size="14" font-weight="bold" fill="#000000">+y</text>
+
+  <line x1="76" y1="112" x2="106" y2="112" stroke="#6B21A8" stroke-width="4"/>
+  <rect x="106" y="96" width="80" height="32" fill="#FFFFFF" stroke="#6B21A8" stroke-width="3.5"/>
+  <line x1="186" y1="112" x2="216" y2="112" stroke="#6B21A8" stroke-width="4"/>
+  <circle cx="146" cy="112" r="5" fill="#CC1A1A"/>
+  <text x="96" y="150" font-family="Courier New, monospace" font-size="14" font-weight="bold" fill="#000000">(0, 0)</text>
+
+  <text x="282" y="84" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="bold" fill="#000000">Reusable part template</text>
+  <text x="282" y="114" font-family="Courier New, monospace" font-size="14.5" fill="#000000">Origin (0, 0) at center</text>
+  <text x="282" y="142" font-family="Courier New, monospace" font-size="14.5" fill="#000000">Pins at (-30, 0) &amp; (+30, 0)</text>
+
+  <!-- Arrow 1 -> 2 -->
+  <line x1="146" y1="180" x2="146" y2="208" stroke="#000000" stroke-width="3"/>
+  <polygon points="139,206 146,218 153,206" fill="#000000"/>
+  <text x="166" y="205" font-family="Courier New, monospace" font-size="14.5" font-weight="bold" fill="#000000">Instance Transform: T(pos) · R(rot) · F(flip)</text>
+
+  <!-- Band 2: World Space -->
+  <rect x="16" y="220" width="568" height="176" rx="10" fill="#FFFFFF" stroke="#0066CC" stroke-width="2.5"/>
+  <text x="300" y="248" font-family="Helvetica, Arial, sans-serif" font-size="18" font-weight="bold" fill="#000000" text-anchor="middle">2. World (Schematic) Space</text>
+
+  <line x1="48" y1="274" x2="244" y2="274" stroke="#444444" stroke-width="2"/>
+  <line x1="48" y1="274" x2="48" y2="380" stroke="#444444" stroke-width="2"/>
+  <circle cx="48" cy="274" r="4.5" fill="#000000"/>
+  <text x="58" y="294" font-family="Courier New, monospace" font-size="14" font-weight="bold" fill="#000000">(0, 0)</text>
+  <text x="230" y="266" font-family="Courier New, monospace" font-size="14" font-weight="bold" fill="#000000">+x</text>
+  <text x="56" y="378" font-family="Courier New, monospace" font-size="14" font-weight="bold" fill="#000000">+y</text>
+
+  <line x1="168" y1="280" x2="168" y2="300" stroke="#0066CC" stroke-width="4"/>
+  <rect x="152" y="300" width="32" height="60" fill="#FFFFFF" stroke="#0066CC" stroke-width="3.5"/>
+  <line x1="168" y1="360" x2="168" y2="380" stroke="#0066CC" stroke-width="4"/>
+  <circle cx="168" cy="330" r="5" fill="#CC1A1A"/>
+
+  <text x="282" y="298" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="bold" fill="#000000">Infinite CAD design plane</text>
+  <text x="282" y="328" font-family="Courier New, monospace" font-size="14.5" fill="#000000">pos = (200, 140), rot = 90°</text>
+  <text x="282" y="356" font-family="Helvetica, Arial, sans-serif" font-size="14.5" fill="#000000">World units (f64 precision)</text>
+
+  <!-- Arrow 2 -> 3 -->
+  <line x1="146" y1="396" x2="146" y2="424" stroke="#000000" stroke-width="3"/>
+  <polygon points="139,422 146,434 153,422" fill="#000000"/>
+  <text x="166" y="421" font-family="Courier New, monospace" font-size="14.5" font-weight="bold" fill="#000000">Camera2d: screen = offset + world · zoom</text>
+
+  <!-- Band 3: Screen Space -->
+  <rect x="16" y="436" width="568" height="172" rx="10" fill="#FFFFFF" stroke="#007A3D" stroke-width="2.5"/>
+  <text x="300" y="464" font-family="Helvetica, Arial, sans-serif" font-size="18" font-weight="bold" fill="#000000" text-anchor="middle">3. Screen (Viewport) Space</text>
+
+  <rect x="44" y="478" width="204" height="114" rx="6" fill="#FFFFFF" stroke="#000000" stroke-width="2.5"/>
+  <text x="54" y="498" font-family="Courier New, monospace" font-size="14" font-weight="bold" fill="#000000">(0, 0) top-left</text>
+  <line x1="158" y1="504" x2="158" y2="520" stroke="#007A3D" stroke-width="3.5"/>
+  <rect x="144" y="520" width="28" height="44" fill="#FFFFFF" stroke="#0066CC" stroke-width="3"/>
+  <line x1="158" y1="564" x2="158" y2="580" stroke="#007A3D" stroke-width="3.5"/>
+
+  <text x="282" y="510" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="bold" fill="#000000">Bounded window / PNG frame</text>
+  <text x="282" y="540" font-family="Helvetica, Arial, sans-serif" font-size="14.5" fill="#000000">egui UI: logical points (pt)</text>
+  <text x="282" y="568" font-family="Helvetica, Arial, sans-serif" font-size="14.5" fill="#000000">Offscreen PNG: pixels (px)</text>
+</svg>

@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 560">
+  <!-- Top Panel: Retained Mode -->
+  <rect x="16" y="12" width="568" height="244" rx="10" fill="#FFFFFF" stroke="#CC1A1A" stroke-width="2.5"/>
+  <text x="300" y="40" font-family="Helvetica, Arial, sans-serif" font-size="18" font-weight="bold" fill="#000000" text-anchor="middle">Retained-Mode UI (DOM / Qt / GTK)</text>
+
+  <rect x="48" y="56" width="504" height="58" rx="8" fill="#FFF0F0" stroke="#CC1A1A" stroke-width="2"/>
+  <text x="300" y="80" font-family="Helvetica, Arial, sans-serif" font-size="15.5" font-weight="bold" fill="#000000" text-anchor="middle">Persistent Widget Tree Objects</text>
+  <text x="300" y="102" font-family="Courier New, monospace" font-size="14.5" fill="#000000" text-anchor="middle">Panel → Label("Zoom: 100%")</text>
+
+  <text x="300" y="138" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#000000" text-anchor="middle">↕ Must stay synced via callbacks</text>
+
+  <rect x="48" y="152" width="504" height="58" rx="8" fill="#FFF8EB" stroke="#C86400" stroke-width="2"/>
+  <text x="300" y="176" font-family="Helvetica, Arial, sans-serif" font-size="15.5" font-weight="bold" fill="#000000" text-anchor="middle">Your App State</text>
+  <text x="300" y="198" font-family="Courier New, monospace" font-size="14.5" fill="#000000" text-anchor="middle">camera.zoom = 1.5</text>
+
+  <text x="300" y="238" font-family="Helvetica, Arial, sans-serif" font-size="15.5" font-weight="bold" fill="#000000" text-anchor="middle">Risk: forget one callback → stale UI!</text>
+
+  <!-- Bottom Panel: Immediate Mode (egui) -->
+  <rect x="16" y="274" width="568" height="274" rx="10" fill="#FFFFFF" stroke="#007A3D" stroke-width="2.5"/>
+  <text x="300" y="302" font-family="Helvetica, Arial, sans-serif" font-size="18" font-weight="bold" fill="#000000" text-anchor="middle">Immediate-Mode UI (egui)</text>
+
+  <rect x="48" y="318" width="504" height="40" rx="8" fill="#FFF8EB" stroke="#C86400" stroke-width="2"/>
+  <text x="300" y="344" font-family="Helvetica, Arial, sans-serif" font-size="15.5" font-weight="bold" fill="#000000" text-anchor="middle">1. App State (Single Source of Truth)</text>
+
+  <text x="300" y="378" font-family="Helvetica, Arial, sans-serif" font-size="14.5" font-weight="bold" fill="#000000" text-anchor="middle">↓ Executed on every frame / input event</text>
+
+  <rect x="48" y="388" width="504" height="60" rx="8" fill="#EEF6FF" stroke="#0066CC" stroke-width="2"/>
+  <text x="300" y="412" font-family="Courier New, monospace" font-size="14.5" font-weight="bold" fill="#000000" text-anchor="middle">if ui.button("Fit [F]").clicked()</text>
+  <text x="300" y="434" font-family="Courier New, monospace" font-size="14.5" fill="#000000" text-anchor="middle">{ camera.fit_to_bounds(...); }</text>
+
+  <text x="300" y="468" font-family="Helvetica, Arial, sans-serif" font-size="14.5" font-weight="bold" fill="#000000" text-anchor="middle">↓ Emits fresh draw shapes</text>
+
+  <rect x="48" y="478" width="504" height="38" rx="8" fill="#EEFBF3" stroke="#007A3D" stroke-width="2"/>
+  <text x="300" y="502" font-family="Courier New, monospace" font-size="15" font-weight="bold" fill="#000000" text-anchor="middle">FullOutput.shapes → GPU</text>
+
+  <text x="300" y="536" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#000000" text-anchor="middle">Zero stale widgets — UI reads live state directly</text>
+</svg>

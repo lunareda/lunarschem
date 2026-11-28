@@ -1,0 +1,71 @@
+<h1>Chapter 10: Infinite-Canvas CAD Shell Architecture</h1>
+
+<p>Knowing how to draw lines and buttons is only half of building a joyful EDA tool. The other half is <strong>spatial UX architecture</strong>: how panels float over an infinite schematic canvas, how keyboard shortcuts stay responsive, and how every user action and AI edit flows through one safe command system.</p>
+
+<h2>10.1 Full-Bleed Canvas &amp; Floating Cards (Zero Layout Reflow)</h2>
+
+<p>In older split-pane desktop apps, opening or collapsing a side panel squeezes the canvas narrower, causing the entire schematic to jump sideways! Modern 3D CAD and design-studio interfaces solve this with a <strong>full-bleed infinite canvas</strong>:</p>
+
+<ul>
+  <li>The schematic canvas always occupies <strong>100% of the window</strong> underneath everything.</li>
+  <li>UI chrome — Top App Bar, Floating Ribbon, collapsible Left <code>Browser</code> (Hierarchy, Instances, Pins/Nets, drag-toggle Layers), collapsible Right Context <code>Inspector</code>, Bottom 2D Navigation Pill, and bottom <code>History</code> scrubber — floats cleanly <em>over</em> the canvas as layered cards (<code>egui::Area</code>).</li>
+  <li><strong>Zero Layout Reflow:</strong> Collapsing the Browser or Inspector never moves world coordinates or shifts the canvas by a single pixel! Only <code>Fit [F]</code> consults the unoccluded central <code>ViewportRect</code> (Chapter 3.5) so freshly framed circuits never hide behind open cards.</li>
+</ul>
+
+<figure>
+  <img class="diagram" src="../images/fig19_floating_cad_shell.png" alt="Full-bleed CAD shell with floating cards, ViewportRect, and command invariants"/>
+  <figcaption>Figure 10.1: Floating panels never resize the underlying canvas, canvas clicks never steal shortcut focus, and all mutations flow through Engine commands.</figcaption>
+</figure>
+
+<h2>10.2 Non-Focus-Stealing Selection &amp; Keyboard Ergonomics</h2>
+
+<p>CAD engineers work with one hand on the mouse and the other on keyboard shortcuts (<code>F</code> to Fit, <code>S</code> to search commands, <code>W</code> to wire, <code>Esc</code> to cancel). Watch out for a classic GUI trap:</p>
+
+<p>Suppose you click an instance on the canvas, and the Right <code>Inspector</code> automatically updates to show its <code>W</code>/<code>L</code> property text boxes. If updating the Inspector accidentally hands keyboard focus to one of those text boxes, the next time the user presses <code>F</code> to Fit View, the app types the letter <code>"f"</code> into the transistor's width field instead of framing the view!</p>
+
+<p><strong>Rule:</strong> Selecting an item on the canvas updates the Inspector <em>read-only display</em> without requesting text-input focus. Text fields only take keyboard focus when the user explicitly clicks inside an editable input box — and pressing <code>Esc</code> or clicking the canvas immediately surrenders focus back to global shortcuts.</p>
+
+<h2>10.3 Everything Is a Command: Engine, Undo &amp; History Scrubbing</h2>
+
+<p>Look at how clean separation of layers keeps UI, CLI, scripts, and AI assistants 100% consistent:</p>
+
+<ol>
+  <li><strong>UI (<code>L3 ui-egui</code>) owns view state:</strong> camera pan/zoom, hover highlights, collapsed card toggles, active theme/palette.</li>
+  <li><strong>Engine (<code>L2 engine</code>) owns document state:</strong> every action — whether reading an offscreen render or mutating a wire — is a named command executed via <code>Session::execute(id, json) -&gt; json</code> (for example, <code>view.render</code> or <code>sch.wire.add</code> with JSON parameters). Programmatic calls never open OS dialogs!</li>
+  <li><strong>AI Safety &amp; Read-Only <code>History</code> Scrubber:</strong> Because every mutation is recorded as an undoable command step, an AI assistant's edits group into a single atomic undo step (and in <em>review-before-apply</em> mode, wait for approval as a visual diff). Meanwhile, the bottom timeline scrubber (<code>|&lt; &lt; ●━━●━━◉ &gt; &gt;|</code>) lets the user glide backward and forward to inspect prior circuit states visually!</li>
+</ol>
+
+<h2>10.4 One Codebase Across Desktop &amp; WebAssembly (Plus 3-Tier Verification)</h2>
+
+<p>Let's trace how all four layers work together when the user opens a schematic on either macOS/Linux/Windows or inside a browser:</p>
+
+<ul>
+  <li><strong><code>L0 core</code>:</strong> Holds the canonical <code>Document</code>, <code>Schematic</code>, <code>Symbol</code>, <code>Pin</code>, <code>Wire</code>, and <code>LayerRole</code>.</li>
+  <li><strong><code>L1 format</code> &amp; <code>L1 render</code>:</strong> Parses files and builds <code>Scene2d</code>, computes <code>HasBounds</code>, runs <code>Camera2d</code> math, and renders deterministic SVG/PNG offscreen. Zero GUI or OS dependencies!</li>
+  <li><strong><code>L2 engine</code>:</strong> Runs commands, manages undo history, and exposes read queries like <code>view.render</code>.</li>
+  <li><strong><code>L3 ui-egui</code>:</strong> Renders the Start/Home gallery, multi-document tabs, floating cards, theme/palette switcher, and interactive <code>Scene2d</code> canvas via <code>egui</code>.</li>
+  <li><strong>Thin app shells (<code>apps/</code>):</strong> Desktop app hooks up native menus and file dialogs; Web app (<code>wasm32</code>) hooks up browser file pickers, <code>wgpu</code>/WebGL2 canvas, and a clean JS control bridge — sharing 98% of the exact same Rust code!</li>
+</ul>
+
+<h3>The Three-Tier Visual Verification Loop</h3>
+<p>To prevent graphics bugs before they ever ship, FerroSchem verifies every visual layer at three independent tiers:</p>
+<ol>
+  <li><strong>Tier 1 — Offscreen <code>Scene2d</code> renders:</strong> <code>view.render</code> and <code>ferroschem-cli render</code> produce deterministic <code>.svg</code> and <code>.png</code> files in milliseconds without a GPU window.</li>
+  <li><strong>Tier 2 — Headless <code>egui::Context</code> tests:</strong> Unit tests drive <code>crates/ui-egui</code> via <code>egui::Context::run</code>, asserting floating card rects, widget IDs, and focus preservation without an OS window.</li>
+  <li><strong>Tier 3 — Live <code>wasm32</code> browser check:</strong> Running the web build in a real browser verifies live HiDPI crispness, theme contrast, and cursor-anchored pan/zoom end-to-end.</li>
+</ol>
+
+<div class="callout tip">
+  <div class="callout-title">Where to Go From Here</div>
+  <p>You now hold the complete mental model of 2D CAD graphics: pixel blending, coordinate spaces, derived camera &amp; matrix math, arc bounds &amp; tessellation, hit-testing, semantic palettes, readable text transforms, Painter's Algorithm, adaptive grids, Rust display-list patterns, offscreen CPU rasterization, immediate-mode UI, GPU triangles, and infinite-canvas shell invariants. Whenever a line of rendering or UI code looks mysterious, trace it back to one of these ten chapters — every piece reduces to simple, verifiable geometry and clean Rust ownership.</p>
+</div>
+
+<div class="check">
+  <div class="box-title">Check Your Understanding — Chapter 10</div>
+  <ol>
+    <li>Why should toggling the left <code>Browser</code> or right <code>Inspector</code> card float over the canvas instead of shrinking a split layout pane?</li>
+    <li>What bug happens if clicking a transistor on the canvas auto-focuses an editable property box in the Inspector?</li>
+    <li>Why does putting <code>Camera2d</code> and <code>Scene2d</code> in <code>L1 render</code> (below <code>L3 ui-egui</code>) guarantee that SVG exports, headless PNG tests, desktop UI, and browser UI match?</li>
+    <li>How do <code>Session::execute</code> commands keep human UI clicks, CLI scripts, undo history scrubbing, and AI edits consistent and safe?</li>
+  </ol>
+</div>

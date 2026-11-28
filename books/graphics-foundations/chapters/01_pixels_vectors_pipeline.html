@@ -1,0 +1,107 @@
+<h1>Chapter 1: How Computers Draw Pictures</h1>
+
+<p>Before writing a single line of graphics code or deriving a camera equation, we need a clear mental model of what happens between <em>"here is a circuit in memory"</em> and <em>"those exact dots light up on your screen."</em></p>
+
+<h2>1.1 Two Ways to Describe a Picture: Vectors vs. Pixels</h2>
+
+<p>Suppose you want to tell a computer to draw a diagonal wire from <code>A(10, 80)</code> to <code>B(90, 30)</code>. Notice that <code>A</code> sits lower on the page than <code>B</code> even though <code>80 &gt; 30</code> — on computer screens, the Y axis grows <strong>downward</strong> from the top-left corner (we will unpack why in Chapter 2.2). There are two fundamentally different ways to represent that wire:</p>
+
+<ul>
+  <li><strong>Vector representation (what the shape <em>is</em>):</strong> Store the mathematical recipe — start point <code>(10, 80)</code>, end point <code>(90, 30)</code>, thickness <code>2.0</code>, and color blue. If you zoom in 100×, the computer simply recomputes the recipe at the new scale. Lines stay razor-sharp at any magnification.</li>
+  <li><strong>Raster representation (what the screen <em>displays</em>):</strong> Store a rectangular grid (array) of colored dots called <strong>pixels</strong> (picture elements). Every monitor, phone, e-reader, and PNG file is ultimately a 2D raster grid of pixels.</li>
+</ul>
+
+<figure>
+  <img class="diagram" src="../images/fig01_vector_vs_raster.png" alt="Vector geometry compared with rasterized pixel grid and anti-aliasing"/>
+  <figcaption>Figure 1.1: Vector geometry has infinite mathematical precision; rasterization turns it into discrete pixels with fractional edge coverage.</figcaption>
+</figure>
+
+<p>Every CAD and schematic editor stores your design as <strong>vectors</strong> in memory (wires, pins, rectangles, arcs, text), and then <strong>rasterizes</strong> those vectors into pixels only at the final moment when displaying on a monitor or exporting a PNG.</p>
+
+<h2>1.2 What Is Inside a Pixel? Color and Alpha Blending</h2>
+
+<p>On almost all modern displays and image buffers, each pixel stores four numbers in the range <code>0..=255</code> (8-bit integers, often called <code>RGBA8</code>) or normalized floats in <code>0.0..=1.0</code>:</p>
+
+<ul>
+  <li><strong>R</strong> (Red), <strong>G</strong> (Green), <strong>B</strong> (Blue): light intensity of the three primary channels. <code>(0, 0, 0)</code> is black; <code>(255, 255, 255)</code> is white.</li>
+  <li><strong>A</strong> (Alpha, <code>α</code>): opacity from <code>0.0</code> (completely invisible/transparent) to <code>1.0</code> (completely solid/opaque).</li>
+</ul>
+
+<h3>Why Alpha Matters: Transparency and Anti-Aliasing</h3>
+
+<p>Look back at the bottom half of Figure 1.1. When a diagonal line crosses a square pixel, the line might cover only 25% or 55% of that pixel's area. If you paint the pixel either 100% solid or 0% empty, diagonal wires look jagged like a staircase (<em>aliasing</em>). Instead, a rasterizer sets the edge pixel's alpha to its fractional coverage (for instance <code>α = 0.25</code>) and blends it over the background color. Your eye perceives a smooth line — this is <strong>anti-aliasing</strong>.</p>
+
+<div class="derivation">
+  <div class="box-title">Derivation 1.1 — Standard Alpha Blending ("Source Over")</div>
+  <p>Imagine laying a semi-transparent colored sheet of glass (<strong>Source</strong>, color <code>C_src</code>, opacity <code>α</code>) on top of an opaque wall (<strong>Destination</strong>, color <code>C_dst</code>).</p>
+  <p><strong>Step 1:</strong> A fraction <code>α</code> of the light comes from the colored glass: <code>α · C_src</code>.</p>
+  <p><strong>Step 2:</strong> The remaining fraction <code>(1 − α)</code> passes through from the wall behind it: <code>(1 − α) · C_dst</code>.</p>
+  <p><strong>Step 3:</strong> Add the two contributions together for each channel (R, G, B):</p>
+  <div class="math-block">C_out = α · C_src + (1 − α) · C_dst</div>
+  <p>Notice the two sanity checks: when <code>α = 1.0</code> (solid), <code>C_out = 1 · C_src + 0 = C_src</code>. When <code>α = 0.0</code> (invisible), <code>C_out = 0 + 1 · C_dst = C_dst</code>.</p>
+</div>
+
+<div class="example">
+  <div class="box-title">Worked Example 1.1 — Blending an Anti-Aliased Blue Wire Edge</div>
+  <p>Suppose the background is dark slate <code>C_dst = (15, 23, 42)</code> and a blue wire is <code>C_src = (56, 189, 248)</code>. At a diagonal pixel where the wire covers <code>α = 0.25</code> of the pixel:</p>
+  <ul>
+    <li><code>R_out = 0.25 × 56 + 0.75 × 15 = 14.0 + 11.25 = 25.25 → 25</code></li>
+    <li><code>G_out = 0.25 × 189 + 0.75 × 23 = 47.25 + 17.25 = 64.5 → 65</code></li>
+    <li><code>B_out = 0.25 × 248 + 0.75 × 42 = 62.0 + 31.5 = 93.5 → 94</code></li>
+  </ul>
+  <p>Resulting pixel: <code>RGB(25, 65, 94)</code> — a smooth bridge between dark slate and bright sky blue.</p>
+</div>
+
+<h3>Premultiplied Alpha (Why You Keep Seeing This Term)</h3>
+
+<p>CPU rasterizers like <code>tiny-skia</code> and GPU blenders often store pixels in <strong>premultiplied alpha</strong> form, where RGB has already been multiplied by <code>α</code> ahead of time: <code>C'_src = α · C_src</code>. Why?</p>
+<ul>
+  <li><strong>Faster &amp; associative compositing:</strong> Compositing a semi-transparent source over a semi-transparent destination reduces to symmetric equations for both color and opacity:
+    <div class="math-block">C'_out = C'_src + (1 − α_src) · C'_dst
+α_out  = α_src + (1 − α_src) · α_dst</div>
+  </li>
+  <li><strong>No dark border halos:</strong> When scaling or filtering images with transparent edges, interpolating non-premultiplied pixels accidentally leaks the hidden RGB color of fully transparent pixels (creating ugly dark halos around icons). Premultiplied alpha eliminates that bug cleanly. When saving a standard PNG file, you simply divide back by <code>α</code> (<em>unpremultiply</em>) wherever <code>α &gt; 0</code>.</li>
+</ul>
+
+<h2>1.3 Logical Points vs. Physical Pixels (HiDPI / Retina)</h2>
+
+<p>If you tell a GUI to draw a <code>100 × 100</code> button on an old 96-DPI monitor and on a modern 2× Retina laptop display, a naive pixel measurement would make the button half as wide physically on the laptop — tiny and unreadable! Modern graphics frameworks separate two units:</p>
+
+<ul>
+  <li><strong>Logical pixels (points, <code>pt</code>):</strong> Device-independent layout units. A <code>16 pt</code> icon looks roughly the same physical size on every monitor.</li>
+  <li><strong>Physical pixels (<code>px</code>):</strong> Actual hardware dots in the screen framebuffer.</li>
+</ul>
+
+<div class="math-block">physical_px = logical_pt × pixels_per_point</div>
+
+<div class="example">
+  <div class="box-title">Worked Example 1.2 — Converting Stroke Width on a 2× HiDPI Screen</div>
+  <p>Your UI sets <code>pixels_per_point = 2.0</code> (standard macOS Retina). A schematic wire drawn at <code>1.5 pt</code> logical width automatically occupies <code>1.5 × 2.0 = 3.0</code> physical hardware pixels in the GPU framebuffer, making curves and text twice as crisp without you hardcoding 2× everywhere.</p>
+</div>
+
+<h2>1.4 The Display List Pattern: Why Separate Scene From Backends?</h2>
+
+<p>A common beginner mistake in graphics apps is mixing circuit logic directly with drawing calls — for example, looping through resistors inside an <code>egui</code> button callback and calling GPU triangles directly. That creates two huge problems:</p>
+
+<ol>
+  <li>You cannot export an SVG or headless PNG in unit tests without spinning up a full GPU window.</li>
+  <li>If the GPU screen and the SVG exporter both compute rotations and text substitutions separately, they inevitably drift out of sync.</li>
+</ol>
+
+<p>Instead, clean CAD engines insert an intermediate <strong>display list</strong> (called <code>Scene2d</code> in FerroSchem) between domain data and drawing backends:</p>
+
+<figure>
+  <img class="diagram" src="../images/fig02_render_pipeline.png" alt="Display list architecture feeding SVG, CPU PNG, and GPU egui backends"/>
+  <figcaption>Figure 1.2: One framework-agnostic <code>Scene2d</code> builder drives exact SVG export, deterministic CPU PNG rasterization, and live GPU rendering.</figcaption>
+</figure>
+
+<p>In this architecture, the <strong>Scene Builder</strong> resolves every hierarchy instance, computes rotations, substitutes parameter labels, looks up colors from a palette, and emits a simple flat list of ready-to-draw primitives (lines, rectangles, arcs, polygons, text). Then each backend (SVG, <code>tiny-skia</code>, or <code>egui</code>) stays a thin, dumb translator.</p>
+
+<div class="check">
+  <div class="box-title">Check Your Understanding — Chapter 1</div>
+  <ol>
+    <li>You blend a red marker (<code>C_src = (240, 40, 40)</code>, <code>α = 0.5</code>) over a white paper background <code>C_dst = (255, 255, 255)</code>. What is the resulting RGB color?</li>
+    <li>A viewport is <code>640 × 480</code> <em>logical</em> points on a display with <code>pixels_per_point = 1.5</code>. How many <em>physical</em> pixels wide and tall is the GPU framebuffer?</li>
+    <li>Why does emitting an intermediate <code>Scene2d</code> display list prevent bugs between SVG export and on-screen display?</li>
+  </ol>
+</div>

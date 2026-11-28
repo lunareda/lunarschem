@@ -1,0 +1,112 @@
+<h1>Chapter 7: Rust Patterns for Graphics &amp; Rendering</h1>
+
+<p>Now that the math and schematic graphics models are clear, let's look closely at <strong>how Rust expresses graphics cleanly and safely</strong>. Even if you are brand new to Rust, focusing on six practical patterns covers 90% of what rendering and UI crates actually do.</p>
+
+<h2>7.1 Small Geometry Types Should Be <code>Copy</code></h2>
+
+<p>In Rust, assigning <code>let b = a;</code> normally <em>moves</em> ownership of heap-backed values (like <code>String</code> or <code>Vec</code>) so <code>a</code> can no longer be used. For tiny stack-only math types like <code>Point { x: f64, y: f64 }</code> (16 bytes), <code>BoundingBox</code> (32 bytes), or <code>Color { r, g, b, a }</code> (4 bytes), moving would be annoying! Adding <code>#[derive(Debug, Clone, Copy, PartialEq)]</code> marks them bitwise-copyable:</p>
+
+<pre class="code">#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Point {
+    pub x: f64,
+    pub y: f64,
+}</pre>
+
+<p>Rule of thumb: small fixed-size math structs and enums without <code>String</code>/<code>Vec</code> should derive <code>Copy</code>. Large containers like <code>Scene2d</code> or <code>Schematic</code> hold <code>Vec</code>s, so they are passed by reference (<code>&amp;Scene2d</code>) instead of copied.</p>
+
+<h2>7.2 Shared Capabilities With Traits (<code>HasBounds</code>)</h2>
+
+<p>In object-oriented languages, you might force <code>Wire</code>, <code>Arc</code>, <code>Pin</code>, and <code>Instance</code> to inherit from a base class <code>Drawable</code>. Rust doesn't have class inheritance — it uses <strong>traits</strong> (similar to interfaces, but far more flexible).</p>
+
+<p>Crucially, Rust's <strong>orphan rule</strong> allows you to define a new trait in your rendering crate (<code>ferroschem-render</code>) and implement it for types that live in an upstream core crate (<code>ferroschem-core</code>) without modifying the core crate at all!</p>
+
+<pre class="code">pub trait HasBounds {
+    #[must_use]
+    fn bounds(&amp;self) -&gt; Option&lt;BoundingBox&gt;;
+}
+
+fn union_slice&lt;T: HasBounds&gt;(items: &amp;[T]) -&gt; Option&lt;BoundingBox&gt; {
+    items.iter().fold(None, |acc, item| {
+        BoundingBox::union_opt(acc, item.bounds())
+    })
+}</pre>
+
+<p>Look at <code>union_slice&lt;T: HasBounds&gt;(items: &amp;[T])</code>:</p>
+<ul>
+  <li><code>&amp;[T]</code> is a <strong>slice</strong> — a borrowed view into any contiguous list without allocating or copying memory.</li>
+  <li><code>T: HasBounds</code> means the compiler generates fast, zero-overhead machine code for <code>&amp;[Wire]</code>, <code>&amp;[Arc]</code>, <code>&amp;[Pin]</code>, and <code>&amp;[Instance]</code> from this single 5-line function.</li>
+  <li><code>#[must_use]</code> warns at compile time if someone calls <code>item.bounds()</code> and accidentally ignores the result.</li>
+</ul>
+
+<figure>
+  <img class="diagram" src="../images/fig15_trait_dispatch_and_borrowing.png" alt="HasBounds trait connecting core primitives to immutable Scene2d rendering"/>
+  <figcaption>Figure 7.1: Traits unify unrelated core geometry types without inheritance, while shared <code>&amp;</code> borrows guarantee renderers never mutate design data.</figcaption>
+</figure>
+
+<h2>7.3 Display Lists With Rust <code>enum</code>s (<code>DrawCmd</code>) vs. OOP Inheritance</h2>
+
+<p>In C++ or Java, a 2D display list is often built as <code>Vec&lt;Box&lt;dyn Drawable&gt;&gt;</code> — every single wire, pin, and arc lives in its own separate heap allocation behind a virtual pointer table! On a circuit with 20,000 wires, chasing 20,000 random heap pointers kills CPU cache locality.</p>
+
+<p>Idiomatic Rust uses a flat <strong>algebraic <code>enum</code></strong> inside a single contiguous <code>Vec</code>:</p>
+
+<pre class="code">pub enum DrawCmd {
+    Line { a: Point, b: Point, width: f64, color: Color, cap: LineCap },
+    Rect { min: Point, max: Point, fill: Option&lt;Color&gt;, stroke: Option&lt;(f64, Color)&gt; },
+    Arc  { center: Point, radius: f64, start_deg: f64, sweep_deg: f64, width: f64, color: Color },
+    Text { text: String, pos: Point, size: f64, angle_deg: u16, color: Color },
+}
+
+pub struct Scene2d {
+    pub background: Color,
+    pub commands: Vec&lt;DrawCmd&gt;,
+}</pre>
+
+<p>Why does <code>Vec&lt;DrawCmd&gt;</code> shine for renderers?</p>
+<ul>
+  <li><strong>Contiguous memory:</strong> All commands sit side-by-side in one flat array — fast to iterate in order (respecting the Painter's Algorithm from Chapter 6.4).</li>
+  <li><strong>Exhaustive <code>match</code> safety:</strong> If you later add <code>DrawCmd::Polygon</code>, the Rust compiler refuses to compile until you implement it in SVG, <code>tiny-skia</code>, AND <code>egui</code> — zero silently dropped shapes!</li>
+</ul>
+
+<h2>7.4 Borrowing in Render Loops: Why <code>&amp;Scene2d</code> Prevents Bugs</h2>
+
+<p>Rust's borrow checker enforces one simple rule that is a superpower in UI and graphics:</p>
+
+<div class="callout note">
+  <div class="callout-title">The Aliasing XOR Mutability Rule</div>
+  <p>At any moment, a value can have <strong>either</strong> many shared read-only references (<code>&amp;T</code>) <strong>or</strong> one exclusive mutable reference (<code>&amp;mut T</code>) — never both at the same time.</p>
+</div>
+
+<p>Why does that matter in a CAD viewer? Suppose a rendering function takes <code>fn render_svg(scene: &amp;Scene2d, cam: &amp;Camera2d) -&gt; Result&lt;String, RenderError&gt;</code>. Because <code>scene</code> and <code>cam</code> are shared <code>&amp;</code> borrows, it is <strong>mathematically enforced at compile time</strong> that drawing a frame cannot accidentally move a wire, delete a pin, or leave the camera half-updated! Only input-handling or command-execution functions take <code>&amp;mut Camera2d</code> or <code>&amp;mut Session</code>.</p>
+
+<h2>7.5 Crash-Free Graphics: Banning <code>unwrap()</code>, Indexing, and Float Traps</h2>
+
+<p>A CAD tool that panics loses hours of an engineer's circuit design. Hostile or malformed files often contain <code>NaN</code> coordinates, negative radii, zero-size viewports, or empty polygons. Crash-free Rust graphics code follows four strict habits:</p>
+
+<ol>
+  <li><strong>No <code>.unwrap()</code>, <code>.expect()</code>, or <code>panic!()</code>:</strong> Propagate errors with <code>Result&lt;T, E&gt;</code> and the <code>?</code> operator, or return <code>Option&lt;T&gt;</code> when absence is normal (like an empty bounding box).</li>
+  <li><strong>No raw indexing <code>points[0]</code>:</strong> Use <code>points.first()</code> or <code>points.get(i)</code>, which return <code>Option&lt;&amp;Point&gt;</code> safely even if a polygon has zero vertices.</li>
+  <li><strong>Guard floating-point values with <code>.is_finite()</code>:</strong> Validate widths, zoom factors, and coordinates before dividing or passing buffers to a rasterizer.</li>
+  <li><strong>Safe <code>f64 → f32</code> &amp; <code>u32</code> Dimension Bounds:</strong> Before allocating a pixel buffer <code>Pixmap::new(w, h)</code> from user parameters, reject zero or absurdly huge sizes (e.g., require <code>1..=8192</code>) so one typo like <code>width = 1_000_000</code> cannot exhaust memory! And when converting projected screen coordinates from <code>f64</code> to <code>f32</code>, check <code>.is_finite()</code> after projection — giant off-screen <code>f64</code> values can overflow <code>f32</code> into <code>±∞</code>!</li>
+</ol>
+
+<h2>7.6 Why <code>wasm32-unknown-unknown</code> Shapes Crate Boundaries</h2>
+
+<p>If you want your schematic viewer to run both as a native desktop app and directly in a web browser via WebAssembly (<code>wasm32-unknown-unknown</code>), your core and render crates must obey browser sandbox rules:</p>
+
+<ul>
+  <li>No <code>std::fs::File</code> (browsers have no direct OS filesystem).</li>
+  <li>No <code>std::thread::spawn</code> in core logic (standard wasm builds are single-threaded unless special shared-memory headers are configured).</li>
+  <li>No OS windowing or GPU driver types inside <code>L1 render</code>.</li>
+</ul>
+
+<p>Instead, <code>render</code> outputs pure in-memory <code>String</code> (SVG) or <code>Vec&lt;u8&gt;</code> (PNG bytes), and platform-specific code in the desktop CLI or browser app decides whether to write those bytes to disk, display them in a <code>&lt;canvas&gt;</code>, or offer a browser download.</p>
+
+<div class="check">
+  <div class="box-title">Check Your Understanding — Chapter 7</div>
+  <ol>
+    <li>Why can <code>Point</code> derive <code>Copy</code> while <code>Polygon { points: Vec&lt;Point&gt; }</code> can only derive <code>Clone</code>?</li>
+    <li>If a user loads a broken file containing a polygon with 0 points, what happens if renderer code runs <code>poly.points[0]</code> vs. <code>let Some(first) = poly.points.first() else { return; }</code>?</li>
+    <li>Why should an offscreen renderer accept <code>&amp;Scene2d</code> and return <code>Vec&lt;u8&gt;</code> rather than writing directly to a file path inside <code>crates/render</code>?</li>
+    <li>What are two advantages of representing display commands as <code>Vec&lt;DrawCmd&gt;</code> (an <code>enum</code>) instead of <code>Vec&lt;Box&lt;dyn Drawable&gt;&gt;</code>?</li>
+  </ol>
+</div>

@@ -1,0 +1,151 @@
+<h1>Chapter 3: 2D Camera Math (Derived From Scratch)</h1>
+
+<p>When you drag a mouse to pan an infinite schematic, spin the scroll wheel to zoom in on a transistor pin, or press <code>F</code> to frame the whole circuit neatly inside your workspace, one small object controls all of it: a <strong>2D Camera</strong> (<code>Camera2d</code>).</p>
+
+<p>In this chapter we derive every camera formula from scratch — no black boxes, no memorized equations.</p>
+
+<h2>3.1 Defining the Camera Parameters</h2>
+
+<p>A 2D orthographic camera (meaning parallel lines stay parallel, with no 3D perspective shrinking) needs only three things:</p>
+
+<ul>
+  <li><strong><code>offset = (offset.x, offset.y)</code>:</strong> The screen coordinate where the world origin <code>(0, 0)</code> lands.</li>
+  <li><strong><code>zoom</code>:</strong> Scale factor in <strong>screen units per world unit</strong> (e.g., <code>zoom = 2.0</code> means 1 world unit draws as 2 screen units). We clamp <code>zoom</code> to safe finite bounds like <code>[0.005, 10_000.0]</code> so division by zero or float overflow can never happen.</li>
+  <li><strong><code>y_axis</code> sign <code>s</code>:</strong> <code>+1.0</code> for <code>+y</code> down (standard screen/schematic space), or <code>−1.0</code> for <code>+y</code> up.</li>
+</ul>
+
+<div class="callout note">
+  <div class="callout-title">Screen Units: Logical Points vs. Physical Pixels</div>
+  <p><code>Camera2d</code> stays unit-agnostic on purpose: when driving an interactive <code>egui</code> viewport, pass logical points (<code>pt</code>) for <code>ViewportRect</code>, cursor positions, and drag deltas (so UI panels and canvas align effortlessly across Retina and non-Retina screens). When driving an offscreen <code>tiny-skia</code> PNG export, pass physical output pixels (<code>px</code>).</p>
+</div>
+
+<h2>3.2 Deriving World ↔ Screen Transforms</h2>
+
+<p>Suppose world origin <code>(0, 0)</code> sits at screen pixel <code>offset = (120, 80)</code>, and <code>zoom = 2.0</code> (with <code>s = +1.0</code>). Now pick a world point <code>world = (50, 30)</code>:</p>
+
+<ol>
+  <li><code>world.x = 50</code> units to the right of world origin becomes <code>50 × 2.0 = 100</code> pixels to the right of <code>offset.x</code>.</li>
+  <li><code>world.y = 30</code> units down from world origin becomes <code>30 × (+1.0) × 2.0 = 60</code> pixels down from <code>offset.y</code>.</li>
+</ol>
+
+<figure>
+  <img class="diagram" src="../images/fig05_world_to_screen.png" alt="World to screen coordinate mapping using offset and zoom"/>
+  <figcaption>Figure 3.1: <code>offset</code> pins world <code>(0, 0)</code> on screen; multiplying by <code>zoom</code> adds the scaled displacement.</figcaption>
+</figure>
+
+<div class="derivation">
+  <div class="box-title">Derivation 3.1 — Forward &amp; Inverse Camera Equations</div>
+  <p><strong>Forward (World → Screen):</strong></p>
+  <div class="math-block">screen.x = offset.x + world.x · zoom
+screen.y = offset.y + world.y · s · zoom</div>
+  <p><strong>Inverse (Screen → World):</strong> Suppose the user clicks at <code>screen = (sx, sy)</code> and we want to know which world coordinate lies under that pixel. Solve each equation for <code>world.x</code> and <code>world.y</code>:</p>
+  <ol>
+    <li>Subtract <code>offset</code> from both sides:
+      <br/><code>screen.x − offset.x = world.x · zoom</code>
+      <br/><code>screen.y − offset.y = world.y · s · zoom</code></li>
+    <li>Divide by <code>zoom</code> (and <code>s · zoom</code>, knowing <code>zoom &gt; 0</code> and <code>s = ±1</code>):</li>
+  </ol>
+  <div class="math-block">world.x = (screen.x − offset.x) / zoom
+world.y = (screen.y − offset.y) / (s · zoom)</div>
+</div>
+
+<div class="example">
+  <div class="box-title">Worked Example 3.1 — Round-Trip Check</div>
+  <p>With <code>offset = (120, 80)</code>, <code>zoom = 2.0</code>, <code>s = +1</code>, take <code>world = (50, 30)</code>:</p>
+  <ul>
+    <li><strong>Forward:</strong> <code>screen = (120 + 50 × 2, 80 + 30 × 2) = (220, 140)</code>.</li>
+    <li><strong>Inverse:</strong> <code>world = ((220 − 120) / 2, (140 − 80) / 2) = (100 / 2, 60 / 2) = (50, 30)</code>. Exact match!</li>
+  </ul>
+</div>
+
+<h2>3.3 Panning: Moving by Screen Delta vs. World Delta</h2>
+
+<p>When a user drags the mouse right by <code>Δscreen = (+40, −15)</code> pixels, every point on screen shifts by <code>(+40, −15)</code>, including world <code>(0, 0)</code>! Therefore screen-space panning is simply:</p>
+
+<div class="math-block">offset.x += Δscreen.x
+offset.y += Δscreen.y</div>
+
+<p>What if you want to shift the camera viewport in <em>world</em> units by <code>+Δworld</code> (for example, nudging the view right by <code>+20</code> world units with an arrow key)? If the camera looks further right by <code>+Δworld</code>, the circuit shifts <em>left</em> on screen by <code>−Δworld · zoom</code>:</p>
+
+<div class="math-block">offset.x −= Δworld.x · zoom
+offset.y −= Δworld.y · s · zoom</div>
+
+<h2>3.4 Deriving Cursor-Anchored Zoom</h2>
+
+<p>If you simply multiply <code>camera.zoom *= 1.25</code> without touching <code>offset</code>, everything zooms relative to screen pixel <code>offset</code> (where world <code>(0, 0)</code> happens to be) — so the resistor under your cursor flies off the edge of the screen! That feels terrible.</p>
+
+<p>What we actually want is an <strong>invariant</strong>: <em>the exact world point under the mouse cursor before zooming must stay at that exact same screen pixel after zooming.</em></p>
+
+<figure>
+  <img class="diagram" src="../images/fig06_cursor_zoom.png" alt="Before and after cursor-anchored zoom keeping anchor point stationary"/>
+  <figcaption>Figure 3.2: Pinning <code>world_anchor</code> at <code>cursor</code> before updating <code>zoom</code> lets the scene expand smoothly around the pointer.</figcaption>
+</figure>
+
+<div class="derivation">
+  <div class="box-title">Derivation 3.2 — Cursor-Anchored Zoom Formula</div>
+  <p>Let <code>anchor_screen = (ax, ay)</code> be the cursor's screen position, <code>z₁</code> the old zoom, and <code>z₂ = clamp(z₁ · factor)</code> the new zoom.</p>
+  <p><strong>Step 1:</strong> Find the world coordinate currently sitting under the cursor using the old camera:</p>
+  <div class="math-block">world_anchor = screen_to_world_old(anchor_screen)</div>
+  <p><strong>Step 2:</strong> Write the invariant that after updating to <code>(offset_new, z₂)</code>, transforming <code>world_anchor</code> forward must still land at <code>anchor_screen</code>:</p>
+  <div class="math-block">anchor_screen.x = offset_new.x + world_anchor.x · z₂
+anchor_screen.y = offset_new.y + world_anchor.y · s · z₂</div>
+  <p><strong>Step 3:</strong> Solve for <code>offset_new</code> by subtracting the second term on the right:</p>
+  <div class="math-block">offset_new.x = anchor_screen.x − world_anchor.x · z₂
+offset_new.y = anchor_screen.y − world_anchor.y · s · z₂</div>
+  <p>Notice we didn't have to memorize anything — it comes straight from writing the forward equation twice and isolating <code>offset_new</code>!</p>
+</div>
+
+<div class="example">
+  <div class="box-title">Worked Example 3.2 — Tracing Figure 3.2 by Hand</div>
+  <p>Suppose <code>offset₁ = (20, 40)</code>, <code>z₁ = 1.0</code>, <code>s = +1</code>, and your mouse hovers at <code>cursor = (200, 150)</code> while you zoom in 2× (<code>z₂ = 2.0</code>):</p>
+  <ol>
+    <li><code>world_anchor = ((200 − 20)/1.0, (150 − 40)/1.0) = (180, 110)</code>.</li>
+    <li><code>offset_new.x = 200 − 180 × 2.0 = 200 − 360 = −160</code>.</li>
+    <li><code>offset_new.y = 150 − 110 × 2.0 = 150 − 220 = −70</code>.</li>
+  </ol>
+  <p><strong>Verify:</strong> Where does <code>world_anchor = (180, 110)</code> draw with the new camera?
+  <br/><code>screen = (−160 + 180 × 2, −70 + 110 × 2) = (−160 + 360, −70 + 220) = (200, 150)</code> — glued to the exact pixel!</p>
+</div>
+
+<h2>3.5 Deriving Unoccluded "Fit to View"</h2>
+
+<p>When floating panels (Browser on the left, Inspector on the right, Ribbon on top, History at the bottom) sit over a full-bleed canvas, fitting a circuit to the full window would hide part of the circuit behind the side panels! Instead, we compute the <strong>unoccluded</strong> central <code>ViewportRect(x, y, width, height)</code> and fit the circuit's <code>BoundingBox</code> inside it with margin <code>padding_px</code>.</p>
+
+<figure>
+  <img class="diagram" src="../images/fig07_unoccluded_fit.png" alt="Circuit centered inside unoccluded ViewportRect between floating UI cards"/>
+  <figcaption>Figure 3.3: Fit-to-View targets the unoccluded central <code>ViewportRect</code> rather than the full window.</figcaption>
+</figure>
+
+<div class="derivation">
+  <div class="box-title">Derivation 3.3 — <code>fit_to_bounds(bounds, viewport, padding_px)</code></div>
+  <p><strong>Step 1 — Available screen space:</strong> Subtract padding on both left+right and top+bottom (clamped to at least 10% of the viewport so excessive padding never produces zero/negative width):</p>
+  <div class="math-block">avail_w = max(viewport.width − 2 · padding_px,  0.1 · viewport.width)
+avail_h = max(viewport.height − 2 · padding_px, 0.1 · viewport.height)</div>
+  <p><strong>Step 2 — Required zoom to fit both axes:</strong> Let the circuit span <code>W = bounds.width()</code> and <code>H = bounds.height()</code> (using a fallback span like <code>100.0</code> if both are zero, e.g., a single point). To fit horizontally, <code>W · zoom ≤ avail_w</code> → <code>zoom ≤ avail_w / W</code>. To fit vertically, <code>H · zoom ≤ avail_h</code> → <code>zoom ≤ avail_h / H</code>. To satisfy <em>both</em> without clipping either side, pick the smaller (tighter) ratio:</p>
+  <div class="math-block">zoom = clamp( min(avail_w / W, avail_h / H),  MIN_ZOOM,  MAX_ZOOM )</div>
+  <p><strong>Step 3 — Center the circuit:</strong> Set <code>world_center = bounds.center()</code> and <code>vp_center = viewport.center()</code>. Just like Derivation 3.2, enforce <code>world_to_screen(world_center) == vp_center</code>:</p>
+  <div class="math-block">offset.x = vp_center.x − world_center.x · zoom
+offset.y = vp_center.y − world_center.y · s · zoom</div>
+</div>
+
+<div class="example">
+  <div class="box-title">Worked Example 3.3 — Fitting a Circuit Between Floating Panels</div>
+  <p>Suppose an unoccluded center region is <code>ViewportRect(x=240, y=100, width=800, height=560)</code>, with <code>padding_px = 40</code>, and a circuit spans <code>min=(100, 50)</code> to <code>max=(460, 290)</code>:</p>
+  <ol>
+    <li><code>avail_w = 800 − 80 = 720 px</code>; <code>avail_h = 560 − 80 = 480 px</code>.</li>
+    <li><code>W = 460 − 100 = 360</code>; <code>H = 290 − 50 = 240</code>.</li>
+    <li><code>zoom = min(720 / 360, 480 / 240) = min(2.0, 2.0) = 2.0</code>.</li>
+    <li><code>world_center = (280, 170)</code>; <code>vp_center = (240 + 400, 100 + 280) = (640, 380)</code>.</li>
+    <li><code>offset = (640 − 280 × 2.0, 380 − 170 × 2.0) = (80, 40)</code>.</li>
+  </ol>
+  <p>Check corners: <code>min=(100, 50)</code> → <code>(280, 140)</code> (40 px inside left &amp; top of <code>ViewportRect</code>); <code>max=(460, 290)</code> → <code>(1000, 620)</code> (40 px inside right &amp; bottom). Perfect!</p>
+</div>
+
+<div class="check">
+  <div class="box-title">Check Your Understanding — Chapter 3</div>
+  <ol>
+    <li>With <code>offset = (0, 0)</code>, <code>zoom = 0.5</code>, <code>s = +1</code>, what world point lies under screen pixel <code>(300, 200)</code>?</li>
+    <li>Starting from that camera, you zoom in by <code>factor = 3.0</code> anchored at <code>(300, 200)</code>. Compute the new <code>zoom</code> and <code>offset</code>, and verify <code>world_to_screen</code> sends your answer from #1 back to <code>(300, 200)</code>.</li>
+    <li>Why does <code>fit_to_bounds</code> take <code>min(avail_w / W, avail_h / H)</code> instead of <code>max(...)</code>?</li>
+  </ol>
+</div>

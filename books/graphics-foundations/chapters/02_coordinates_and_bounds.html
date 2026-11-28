@@ -1,0 +1,104 @@
+<h1>Chapter 2: Coordinate Spaces &amp; Axis Conventions</h1>
+
+<p>Almost half of all bugs in beginner 2D graphics programs are not hard math mistakes — they are <strong>coordinate-space mixups</strong>: adding a screen pixel offset to a world-space wire, or forgetting which way the Y axis points.</p>
+
+<h2>2.1 The Three Coordinate Spaces in Schematic CAD</h2>
+
+<p>Every geometric point in a schematic viewer lives in one of three spaces (Figure 2.1):</p>
+
+<ol>
+  <li><strong>Local (Symbol) Space:</strong> Each reusable part (a resistor, transistor, or op-amp) is authored once in its own local coordinates, usually centered near <code>(0, 0)</code>. A resistor symbol doesn't know or care where it will be placed in a circuit.</li>
+  <li><strong>World (Schematic) Space:</strong> The infinite 2D design sheet where wires, pins, and placed symbol instances live. World units are dimensionless CAD units (in classic schematic files, typically snapped to a 10- or 20-unit grid) stored in double-precision <code>f64</code>.</li>
+  <li><strong>Screen (Viewport) Space:</strong> The bounded rectangle inside your application window or exported PNG, with <code>(0, 0)</code> at the top-left corner. Notice a helpful distinction from Chapter 1.3: interactive UI toolkits like <code>egui</code> measure Screen Space in <strong>logical points (<code>pt</code>)</strong>, whereas offscreen rasterizers like <code>tiny-skia</code> measure it directly in <strong>physical pixels (<code>px</code>)</strong>.</li>
+</ol>
+
+<figure>
+  <img class="diagram" src="../images/fig03_coord_spaces.png" alt="Local Symbol Space transformed to World Space and projected to Screen Space"/>
+  <figcaption>Figure 2.1: Geometry travels through two transforms: Instance Transform (Local → World) and Camera Transform (World → Screen).</figcaption>
+</figure>
+
+<div class="callout tip">
+  <div class="callout-title">Golden Rule of Coordinate Hygiene</div>
+  <p>Never mix numbers from different spaces in the same addition or comparison. Name your variables explicitly — <code>world_pos</code>, <code>local_pt</code>, <code>screen_px</code> — or wrap them in distinct Rust types so the compiler catches mismatches.</p>
+</div>
+
+<h2>2.2 Y-Up vs. Y-Down (And Why Schematics Often Use +y Down)</h2>
+
+<p>In school algebra, <code>+y</code> points <strong>up</strong>. In computer screens, PNG buffers, SVG files, <code>egui</code>, and classic schematic formats like <code>xschem</code>, <code>(0, 0)</code> is at the top-left corner and <code>+y</code> points <strong>down</strong>.</p>
+
+<p>Why? Early CRT television beams scanned from top row to bottom row, and memory arrays count row <code>0</code> at the top. Keeping schematic world coordinates in <code>+y</code>-down means a schematic loaded from disk maps directly onto SVG and screen UI without inverting every Y coordinate first — while still allowing a camera flag (<code>YAxisDirection::Up</code> or <code>Down</code>) to flip Y cleanly if Cartesian output is ever needed:</p>
+
+<pre class="code">pub enum YAxisDirection {
+    Down, // sign() = +1.0 (world +y moves down on screen)
+    Up,   // sign() = -1.0 (world +y moves up on screen)
+}</pre>
+
+<h3>Watch Out for Angles in +y-Down!</h3>
+
+<p>Here is a subtle trap that catches even experienced developers: when <code>+y</code> points <strong>down</strong>, what does a positive angle mean?</p>
+
+<ul>
+  <li>In standard math (<code>+y</code> up), <code>(r cos θ, r sin θ)</code> starts at <code>0° = right (+x)</code> and sweeps <strong>counter-clockwise</strong> through <code>90° = up (+y)</code>.</li>
+  <li>If you use <code>(cx + r cos θ, cy + r sin θ)</code> in <code>+y</code>-down coordinates, <code>90°</code> lands at <code>cy + r</code> (visually <strong>down</strong>), so positive angles sweep <strong>clockwise</strong>.</li>
+  <li>In contrast, some CAD conventions (including <code>xschem</code>'s <code>arc_bbox</code> and renderer) keep <code>90°</code> pointing visually <strong>up</strong> by negating the sine term: <code>(cx + r cos θ, cy − r sin θ)</code>!</li>
+</ul>
+
+<p>We will verify this exact formula in Chapter 5 when we derive arc bounding boxes. The lesson right now is: <strong>always verify your Y-sign convention before writing a single trig call.</strong></p>
+
+<h2>2.3 Axis-Aligned Bounding Boxes (AABB) &amp; The Sentinel Bug</h2>
+
+<p>An <strong>Axis-Aligned Bounding Box (AABB)</strong> is the smallest non-rotated rectangle that completely encloses a shape. It is stored as just two corners:</p>
+
+<div class="math-block">BoundingBox = { min: (min_x, min_y),  max: (max_x, max_y) }   where min_x ≤ max_x and min_y ≤ max_y</div>
+
+<p>Bounding boxes are the workhorse of CAD graphics: "Fit to View" centers the whole circuit's bounding box; viewport culling skips drawing shapes whose bounding box lies off-screen; hit-testing rejects objects whose box doesn't contain the mouse click.</p>
+
+<h3>Normalizing Two Arbitrary Points</h3>
+
+<p>A line or rectangle might be stored backwards, e.g., from <code>(100, 80)</code> to <code>(20, 30)</code>. To normalize any two points <code>A</code> and <code>B</code> into a valid <code>BoundingBox</code>:</p>
+
+<div class="math-block">min_x = min(A.x, B.x),   max_x = max(A.x, B.x)
+min_y = min(A.y, B.y),   max_y = max(A.y, B.y)</div>
+
+<h3>Combining Two Boxes (Union) &amp; Testing Overlap (Intersection)</h3>
+
+<p>To find the box enclosing both box <code>A</code> and box <code>B</code> (<strong>Union</strong>):</p>
+
+<div class="math-block">union.min = ( min(A.min.x, B.min.x),  min(A.min.y, B.min.y) )
+union.max = ( max(A.max.x, B.max.x),  max(A.max.y, B.max.y) )</div>
+
+<p>To test whether box <code>A</code> and box <code>B</code> overlap or touch (used for <strong>viewport culling</strong> against the visible world rectangle and <strong>marquee drag-box selection</strong>), remember the separating-axis rule: two intervals <code>[a_min, a_max]</code> and <code>[b_min, b_max]</code> overlap if and only if neither lies completely to one side of the other:</p>
+
+<div class="math-block">intersects(A, B) = (A.min.x ≤ B.max.x) &amp;&amp; (A.max.x ≥ B.min.x)
+                &amp;&amp; (A.min.y ≤ B.max.y) &amp;&amp; (A.max.y ≥ B.min.y)</div>
+
+<h3>The Classic Sentinel Bug: Why Empty Shapes Must Return <code>Option</code></h3>
+
+<p>What is the bounding box of an empty schematic or an empty polygon? Many C/C++ tutorials initialize an accumulator box to <code>(0, 0, 0, 0)</code> and then call <code>union</code> in a loop. Look at Figure 2.2 to see why that fails badly:</p>
+
+<figure>
+  <img class="diagram" src="../images/fig04_bbox_sentinel_bug.png" alt="Why (0,0,0,0) sentinel stretches bounding box vs Option&lt;BoundingBox&gt;"/>
+  <figcaption>Figure 2.2: A <code>(0, 0, 0, 0)</code> default box pulls off-origin circuits back to <code>(0, 0)</code>. Returning <code>Option&lt;BoundingBox&gt;</code> makes <code>None</code> the clean identity element.</figcaption>
+</figure>
+
+<div class="example">
+  <div class="box-title">Worked Example 2.1 — Union With vs. Without Sentinel</div>
+  <p>Suppose a subcircuit sits at <code>x ∈ [800, 1000]</code>, <code>y ∈ [500, 700]</code>.</p>
+  <ul>
+    <li><strong>Broken sentinel:</strong> Start with <code>acc = (0, 0, 0, 0)</code>. Take <code>union(acc, circuit)</code> → <code>min.x = min(0, 800) = 0</code>! Your Fit-to-View thinks the circuit spans <code>[0, 1000]</code> instead of <code>[800, 1000]</code>, shrinking the circuit into the bottom-right corner.</li>
+    <li><strong>Clean <code>Option&lt;BoundingBox&gt;</code>:</strong> Start with <code>acc = None</code>. Define <code>union_opt(None, Some(b)) = Some(b)</code>. Now <code>acc</code> becomes exactly <code>[800..1000, 500..700]</code>. Also reject <code>NaN</code> or <code>±∞</code> coordinates so one bad number cannot poison the entire view.</li>
+  </ul>
+</div>
+
+<h2>2.4 What Is a <code>ViewportRect</code>?</h2>
+
+<p>Finally, screen space is not always the entire OS window from <code>(0, 0)</code> to <code>(win_w, win_h)</code>. In modern floating-panel CAD interfaces, a left Browser card, right Inspector card, top Ribbon, and bottom History bar float over the edges of the full-bleed canvas. A <code>ViewportRect { x, y, width, height }</code> represents any target rectangle in screen space — either the full canvas for pixel mapping, or the <strong>unoccluded central rectangle</strong> between floating panels when framing a circuit.</p>
+
+<div class="check">
+  <div class="box-title">Check Your Understanding — Chapter 2</div>
+  <ol>
+    <li>A rectangle in world space has corners <code>(350, 120)</code> and <code>(150, 260)</code>. Compute its normalized <code>min</code>, <code>max</code>, <code>width</code>, <code>height</code>, and <code>center</code>.</li>
+    <li>You union box <code>A = [10..50, 20..60]</code> with box <code>B = [40..90, -10..30]</code>. What is the resulting bounding box, and does <code>intersects(A, B)</code> return <code>true</code> or <code>false</code>?</li>
+    <li>Why does <code>NaN.min(10.0)</code> pose a silent hazard if you don't check <code>is_finite()</code> when constructing a <code>BoundingBox</code>?</li>
+  </ol>
+</div>

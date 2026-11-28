@@ -1,0 +1,148 @@
+<h1>Chapter 6: Schematic Capture Graphics, Palettes &amp; Infinite Grids</h1>
+
+<p>General 2D drawing programs store "red line" or "blue box." Schematic capture tools cannot do that — if a wire was saved as literal bright green <code>#22C55E</code>, it would become nearly unreadable if you export it onto white paper or switch to a light-mode screen! Let's see how schematic graphics solve this cleanly.</p>
+
+<h2>6.1 Semantic <code>LayerRole</code>s vs. <code>LayerPalette</code></h2>
+
+<p>Instead of storing raw RGB hex colors inside a schematic file, FerroSchem's core model (<code>crates/core/src/graphics.rs</code>) tags every document primitive with a <strong>semantic role</strong> (<code>LayerRole</code>):</p>
+
+<ul>
+  <li><code>LayerRole::Wire</code> — electrical signal wires and buses</li>
+  <li><code>LayerRole::SymbolBody</code> — outlines of resistors, transistors, and gates</li>
+  <li><code>LayerRole::Pin</code> — component connection terminals / port markers</li>
+  <li><code>LayerRole::Text</code> — general schematic labels and notes</li>
+  <li><code>LayerRole::PinAnnotation</code>, <code>NetAnnotation</code>, <code>SimAnnotation</code> — pin numbers, net names, and simulation back-annotations</li>
+  <li><code>LayerRole::Custom(u32)</code> — arbitrary numbered layers preserved losslessly from imported CAD files</li>
+</ul>
+
+<p>Notice what is <em>not</em> inside <code>LayerRole</code>: canvas background, grid lines, selection highlights, and hover markers! Those belong to the viewer's <strong><code>LayerPalette</code></strong>, not the circuit document on disk. At render time, <code>LayerPalette</code> supplies both the canvas chrome colors and a lookup method turning every <code>LayerRole</code> into a concrete RGBA color:</p>
+
+<pre class="code">pub struct LayerPalette {
+    pub background: Color,
+    pub grid_minor: Color,
+    pub grid_major: Color,
+    pub selection: Color,
+    pub wire: Color,
+    pub symbol_body: Color,
+    pub pin: Color,
+    pub text: Color,
+}
+
+impl LayerPalette {
+    pub fn color_for(&amp;self, role: LayerRole) -&gt; Color {
+        match role {
+            LayerRole::Wire =&gt; self.wire,
+            LayerRole::SymbolBody =&gt; self.symbol_body,
+            LayerRole::Pin =&gt; self.pin,
+            LayerRole::Text | LayerRole::PinAnnotation
+            | LayerRole::NetAnnotation | LayerRole::SimAnnotation =&gt; self.text,
+            LayerRole::Custom(_) =&gt; self.symbol_body,
+        }
+    }
+}</pre>
+
+<p>Even better: <strong>UI chrome themes</strong> (dark/light toolbars and cards) are completely decoupled from <strong>canvas palettes</strong>! You can run a dark CAD toolbar around a crisp white <em>Paper</em> sheet to check print contrast, or use <em>Dark IC</em> on an OLED screen (Figure 6.1).</p>
+
+<figure>
+  <img class="diagram" src="../images/fig12_layer_palettes.png" alt="Same schematic scene rendered through Dark IC, Light CAD, and Paper palettes"/>
+  <figcaption>Figure 6.1: Semantic <code>LayerRole</code>s allow one unchanged schematic to switch effortlessly between <em>Dark IC</em>, <em>Light CAD</em>, and <em>Paper</em>.</figcaption>
+</figure>
+
+<h2>6.2 Symbol Resolution, Matrix Stacks &amp; <code>@prop</code> Substitution</h2>
+
+<p>When a schematic contains an <code>Instance</code> of <code>res.sym</code> (or a hierarchical subcircuit containing sub-instances), the scene builder performs three steps:</p>
+
+<ol>
+  <li><strong>Resolve the symbol:</strong> Look up the embedded symbol or load it from the symbol library table.</li>
+  <li><strong>Push onto the Transform Matrix Stack:</strong> Multiply the current parent 3×3 matrix by this instance's <code>T(pos) · R(rot) · F(flip)</code> matrix (Chapter 4.3.1). Inside nested subcircuits, matrices compose naturally so a flipped sub-instance inside a rotated parent sheet transforms accurately without modifying the symbol definition! When done drawing that instance, pop the matrix back to the parent.</li>
+  <li><strong>Expand <code>@prop</code> text templates:</strong> A symbol often has placeholder labels like <code>@name</code>, <code>@value</code>, or <code>W=@W L=@L</code>. The symbol's <code>template</code> property provides default values (such as <code>template="name=R1 value=1k"</code>), and the placed instance overrides specific keys (e.g., <code>name="M2", W="4u", L="0.15u"</code>). Before emitting text into <code>Scene2d</code>, the builder replaces each <code>@key</code> token with the resolved value.</li>
+</ol>
+
+<figure>
+  <img class="diagram" src="../images/fig13_matrix_stack_hierarchy.png" alt="Transform matrix stack across top sheet, subcircuit, and leaf symbol with @prop expansion"/>
+  <figcaption>Figure 6.2: A matrix stack composes parent and child instance transforms while <code>@prop</code> substitution turns templates into circuit values.</figcaption>
+</figure>
+
+<h3>Why Symbol Body Bounds Ignore <code>@prop</code> Labels</h3>
+
+<p>Notice a clever detail: before a symbol is placed, its placeholder string <code>"@spiceprefix@name"</code> might be huge or sit far from the pins. When computing structural symbol bounding boxes (used for thumbnails or selection frames), we compute bounds from <strong>pins and body geometry</strong> (<code>lines</code>, <code>rects</code>, <code>arcs</code>, <code>polygons</code>), falling back to text only if a symbol has no other shapes (such as a pure title-block symbol).</p>
+
+<h2>6.3 Readable Schematic Text Under Flip &amp; Rotation (Auto-Unflip)</h2>
+
+<p>Suppose you flip a resistor horizontally (<code>flip = true</code>) or rotate an op-amp <code>180°</code> to wire a feedback loop. The symbol's pins and body must flip and rotate cleanly — <strong>but its text labels (<code>"10k"</code>, <code>"R1"</code>) must never appear mirrored backwards or upside-down!</strong></p>
+
+<figure>
+  <img class="diagram" src="../images/fig13b_text_unflip.png" alt="Naive matrix transform mirrors or flips text upside-down vs schematic auto-unflip keeping text readable"/>
+  <figcaption>Figure 6.3: Schematic text transforms its anchor point through the full instance matrix, then normalizes glyph orientation so labels stay readable.</figcaption>
+</figure>
+
+<p>Here is the simple two-part rule used by schematic CAD renderers:</p>
+<ol>
+  <li><strong>Transform the text anchor point</strong> normally through the full instance matrix: <code>world_pos = M · local_pos</code>. That guarantees <code>"10k"</code> stays beside the rotated/flipped resistor body.</li>
+  <li><strong>Normalize glyph drawing orientation:</strong> Combine the instance rotation and any local text rotation into a net angle, ignore horizontal mirroring on the glyphs themselves, and snap upside-down <code>180°</code> text back to <code>0°</code> (and <code>270°</code> vertical text to readable <code>90°</code>, adjusting anchor alignment when flipped so text doesn't jump across the body).</li>
+</ol>
+
+<h2>6.4 Draw Order (Painter's Algorithm) &amp; Viewport Culling</h2>
+
+<p>When two shapes land on the same pixel, which one wins? 2D vector scenes use the <strong>Painter's Algorithm</strong>: draw back-to-front in semantic layers so later shapes paint cleanly over earlier ones:</p>
+
+<ol>
+  <li><strong>Canvas Background</strong> (solid fill from <code>LayerPalette::background</code>)</li>
+  <li><strong>Adaptive Grid</strong> (subtle reference lines/dots behind everything)</li>
+  <li><strong>Symbol Bodies</strong> (cosmetic lines, rects, arcs, polygons)</li>
+  <li><strong>Wires &amp; Junction Dots</strong> (wires drawn above bodies; T-junction solder dots on top of wires)</li>
+  <li><strong>Pins</strong> (terminal marker squares drawn crisp on top of wire endpoints)</li>
+  <li><strong>Text &amp; Annotations</strong> (labels, pin numbers, net names)</li>
+  <li><strong>Selection &amp; Hover Overlays</strong> (always visible above circuit geometry)</li>
+</ol>
+
+<p>And for huge chip schematics with 50,000 shapes, we skip off-screen work using <strong>viewport culling</strong>: compute <code>visible = camera.visible_world_bounds(viewport)</code> once per frame and reject any shape or instance whose bounding box fails <code>item_bbox.intersects(&amp;visible)</code>.</p>
+
+<h2>6.5 Deriving the Zoom-Adaptive Infinite Grid</h2>
+
+<p>An infinite canvas needs a spatial reference grid, yet if you draw a grid line every <code>10</code> world units at all zoom levels:</p>
+<ul>
+  <li>When zoomed way out (<code>zoom = 0.05</code>), lines are <code>0.5 px</code> apart — turning the entire screen into solid gray mud!</li>
+  <li>When zoomed way in (<code>zoom = 20.0</code>), lines are <code>200 px</code> apart — too sparse to see alignment!</li>
+</ul>
+
+<div class="derivation">
+  <div class="box-title">Derivation 6.1 — Choosing a Clean 1–2–5 Adaptive Grid Step</div>
+  <p>We want the screen spacing between grid lines <code>step_px = step_world · zoom</code> to stay comfortably above a minimum <code>min_px = 16 px</code> using human-readable world steps from the <strong>1–2–5 decade sequence</strong>: <code>..., 1, 2, 5, 10, 20, 50, 100, 200, 500, ...</code>.</p>
+  <p><strong>Step 1 — Ideal raw world step:</strong> Start from the minimum desired screen spacing <code>min_px</code>:</p>
+  <div class="math-block">raw_step = min_px / zoom</div>
+  <p><strong>Step 2 — Split into power of 10 and mantissa:</strong> Let <code>exp = floor(log₁₀(raw_step))</code> and <code>base = 10^exp</code>, so <code>mantissa = raw_step / base ∈ [1.0, 10.0)</code>.</p>
+  <p><strong>Step 3 — Snap mantissa up to {1, 2, 5, 10}:</strong></p>
+  <ul>
+    <li>if <code>mantissa ≤ 1.0</code> → <code>1 × base</code></li>
+    <li>else if <code>mantissa ≤ 2.0</code> → <code>2 × base</code></li>
+    <li>else if <code>mantissa ≤ 5.0</code> → <code>5 × base</code></li>
+    <li>else → <code>10 × base</code></li>
+  </ul>
+  <p>Notice the tight mathematical guarantee: the worst-case jump occurs right past <code>2.0</code> when snapping up to <code>5.0</code> (ratio <code>5 / 2 = 2.5×</code>), so screen spacing <code>step_px</code> <strong>always stays inside <code>[16 px, 40 px]</code></strong> — never crowded and never sparse!</p>
+  <p><strong>Step 4 — Drift-free integer-indexed loop inside visible bounds:</strong> Use <code>visible = camera.visible_world_bounds(viewport)</code>! Compute <code>first_idx = ceil(visible.min.x / step)</code> and <code>last_idx = floor(visible.max.x / step)</code>, cap the count safely (e.g. <code>≤ 512</code> lines), and compute each line as <code>x = (first_idx + i) * step</code> (multiplying instead of repeatedly doing <code>x += step</code> avoids floating-point drift far from the origin!).</p>
+</div>
+
+<figure>
+  <img class="diagram" src="../images/fig14_adaptive_grid.png" alt="Adaptive grid spacing at zoom=4.0 vs zoom=0.25"/>
+  <figcaption>Figure 6.4: Snapping world grid steps along <code>1, 2, 5 × 10ⁿ</code> keeps screen spacing cleanly inside <code>[16 px, 40 px]</code> at any zoom.</figcaption>
+</figure>
+
+<div class="example">
+  <div class="box-title">Worked Example 6.1 — Finding the Grid Step at Two Zoom Levels</div>
+  <p>Take <code>min_px = 16.0</code>:</p>
+  <ul>
+    <li><strong>At <code>zoom = 4.0</code>:</strong> <code>raw_step = 16 / 4 = 4.0</code> → <code>exp = 0, base = 1, mantissa = 4.0 ≤ 5.0</code> → <code>step = 5</code> world units → <code>5 × 4.0 = 20 px</code> on screen.</li>
+    <li><strong>At <code>zoom = 0.25</code>:</strong> <code>raw_step = 16 / 0.25 = 64.0</code> → <code>exp = 1, base = 10, mantissa = 6.4 &gt; 5.0</code> → <code>step = 10 × 10 = 100</code> world units → <code>100 × 0.25 = 25 px</code> on screen!</li>
+  </ul>
+</div>
+
+<div class="check">
+  <div class="box-title">Check Your Understanding — Chapter 6</div>
+  <ol>
+    <li>Why do canvas colors like <code>background</code> and <code>grid_minor</code> belong on <code>LayerPalette</code> rather than as variants of <code>LayerRole</code> on circuit primitives?</li>
+    <li>With <code>min_px = 16.0</code> and <code>zoom = 1.0</code>, what 1–2–5 grid step does Derivation 6.1 pick, and how many pixels apart are adjacent lines?</li>
+    <li>Why must we query <code>camera.visible_world_bounds(viewport)</code> and multiply <code>idx * step</code> when drawing an infinite grid?</li>
+    <li>A resistor placed with <code>flip = true</code> and <code>rot = 180°</code> displays its label <code>"10k"</code>. Which part of the text uses the full instance matrix, and what happens to the glyph angle?</li>
+  </ol>
+</div>
