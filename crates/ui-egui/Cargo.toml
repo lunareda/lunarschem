@@ -7,7 +7,12 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+egui.workspace = true
+ferroschem-core.workspace = true
 ferroschem-engine.workspace = true
+ferroschem-render.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

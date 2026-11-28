@@ -1,0 +1,230 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Token-driven UI chrome themes ([`UiTheme`], [`UiThemeId`]) decoupled from schematic
+//! canvas palettes (`ferroschem_render::LayerPalette`).
+
+use egui::{Color32, CornerRadius, Frame, Margin, Stroke, Visuals};
+use serde::{Deserialize, Serialize};
+
+/// Built-in FerroSchem UI chrome themes (independent of canvas palettes).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum UiThemeId {
+    #[default]
+    FerroDark,
+    FerroLight,
+    Gruvbox,
+    Solarized,
+}
+
+impl UiThemeId {
+    /// Human-readable display name.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::FerroDark => "Ferro Dark",
+            Self::FerroLight => "Ferro Light",
+            Self::Gruvbox => "Gruvbox",
+            Self::Solarized => "Solarized",
+        }
+    }
+
+    /// All built-in UI chrome themes in display order.
+    #[must_use]
+    pub const fn all() -> [Self; 4] {
+        [
+            Self::FerroDark,
+            Self::FerroLight,
+            Self::Gruvbox,
+            Self::Solarized,
+        ]
+    }
+}
+
+/// Design-token set for FerroSchem's CAD-style floating shell chrome.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UiTheme {
+    pub id: UiThemeId,
+    pub is_dark: bool,
+    pub surface_base: Color32,
+    pub surface_card: Color32,
+    pub surface_elevated: Color32,
+    pub border_subtle: Color32,
+    pub border_active: Color32,
+    pub text_primary: Color32,
+    pub text_muted: Color32,
+    pub accent: Color32,
+    pub accent_hover: Color32,
+    pub danger: Color32,
+    pub card_rounding: u8,
+    pub pill_rounding: u8,
+}
+
+impl Default for UiTheme {
+    fn default() -> Self {
+        Self::from_id(UiThemeId::FerroDark)
+    }
+}
+
+impl UiTheme {
+    /// Resolve design tokens for a [`UiThemeId`].
+    #[must_use]
+    pub const fn from_id(id: UiThemeId) -> Self {
+        match id {
+            UiThemeId::FerroDark => Self {
+                id,
+                is_dark: true,
+                surface_base: Color32::from_rgb(0x16, 0x1a, 0x22),
+                surface_card: Color32::from_rgba_premultiplied(0x1e, 0x24, 0x30, 0xeb),
+                surface_elevated: Color32::from_rgb(0x27, 0x2e, 0x3d),
+                border_subtle: Color32::from_rgb(0x32, 0x3b, 0x4d),
+                border_active: Color32::from_rgb(0x4c, 0xc9, 0xf0),
+                text_primary: Color32::from_rgb(0xe6, 0xed, 0xf3),
+                text_muted: Color32::from_rgb(0x94, 0xa3, 0xb8),
+                accent: Color32::from_rgb(0x38, 0xbd, 0xf8),
+                accent_hover: Color32::from_rgb(0x7d, 0xd3, 0xfc),
+                danger: Color32::from_rgb(0xf8, 0x71, 0x71),
+                card_rounding: 10,
+                pill_rounding: 16,
+            },
+            UiThemeId::FerroLight => Self {
+                id,
+                is_dark: false,
+                surface_base: Color32::from_rgb(0xf1, 0xf5, 0xf9),
+                surface_card: Color32::from_rgba_premultiplied(0xff, 0xff, 0xff, 0xeb),
+                surface_elevated: Color32::from_rgb(0xe2, 0xe8, 0xf0),
+                border_subtle: Color32::from_rgb(0xcb, 0xd5, 0xe1),
+                border_active: Color32::from_rgb(0x02, 0x84, 0xc7),
+                text_primary: Color32::from_rgb(0x0f, 0x17, 0x2a),
+                text_muted: Color32::from_rgb(0x47, 0x55, 0x69),
+                accent: Color32::from_rgb(0x02, 0x84, 0xc7),
+                accent_hover: Color32::from_rgb(0x03, 0x69, 0xa1),
+                danger: Color32::from_rgb(0xdc, 0x26, 0x26),
+                card_rounding: 10,
+                pill_rounding: 16,
+            },
+            UiThemeId::Gruvbox => Self {
+                id,
+                is_dark: true,
+                surface_base: Color32::from_rgb(0x28, 0x28, 0x28),
+                surface_card: Color32::from_rgba_premultiplied(0x32, 0x30, 0x2f, 0xeb),
+                surface_elevated: Color32::from_rgb(0x3c, 0x38, 0x36),
+                border_subtle: Color32::from_rgb(0x50, 0x49, 0x45),
+                border_active: Color32::from_rgb(0xfa, 0xbd, 0x2f),
+                text_primary: Color32::from_rgb(0xeb, 0xdb, 0xb2),
+                text_muted: Color32::from_rgb(0xa8, 0x99, 0x84),
+                accent: Color32::from_rgb(0xfe, 0x80, 0x19),
+                accent_hover: Color32::from_rgb(0xfa, 0xbd, 0x2f),
+                danger: Color32::from_rgb(0xfb, 0x49, 0x34),
+                card_rounding: 10,
+                pill_rounding: 16,
+            },
+            UiThemeId::Solarized => Self {
+                id,
+                is_dark: true,
+                surface_base: Color32::from_rgb(0x00, 0x2b, 0x36),
+                surface_card: Color32::from_rgba_premultiplied(0x07, 0x36, 0x42, 0xeb),
+                surface_elevated: Color32::from_rgb(0x0c, 0x43, 0x52),
+                border_subtle: Color32::from_rgb(0x24, 0x53, 0x61),
+                border_active: Color32::from_rgb(0x2a, 0xa1, 0x98),
+                text_primary: Color32::from_rgb(0xee, 0xe8, 0xd5),
+                text_muted: Color32::from_rgb(0x93, 0xa1, 0xa1),
+                accent: Color32::from_rgb(0x26, 0x8b, 0xd2),
+                accent_hover: Color32::from_rgb(0x2a, 0xa1, 0x98),
+                danger: Color32::from_rgb(0xdc, 0x32, 0x2f),
+                card_rounding: 10,
+                pill_rounding: 16,
+            },
+        }
+    }
+
+    /// Apply this theme's colors and corner radii onto an [`egui::Context`].
+    pub fn apply(&self, ctx: &egui::Context) {
+        let mut visuals = if self.is_dark {
+            Visuals::dark()
+        } else {
+            Visuals::light()
+        };
+
+        visuals.dark_mode = self.is_dark;
+        visuals.panel_fill = self.surface_base;
+        visuals.window_fill = self.surface_card;
+        visuals.faint_bg_color = self.surface_elevated;
+        visuals.extreme_bg_color = self.surface_base;
+        visuals.override_text_color = Some(self.text_primary);
+        visuals.hyperlink_color = self.accent;
+        visuals.window_corner_radius = CornerRadius::same(self.card_rounding);
+        visuals.window_stroke = Stroke::new(1.0_f32, self.border_subtle);
+        visuals.selection.bg_fill = self.accent.linear_multiply(0.35);
+        visuals.selection.stroke = Stroke::new(1.0_f32, self.accent);
+
+        visuals.widgets.noninteractive.bg_fill = self.surface_card;
+        visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, self.border_subtle);
+        visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, self.text_primary);
+        visuals.widgets.noninteractive.corner_radius = CornerRadius::same(6);
+
+        visuals.widgets.inactive.bg_fill = self.surface_elevated;
+        visuals.widgets.inactive.weak_bg_fill = self.surface_elevated;
+        visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, self.border_subtle);
+        visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, self.text_primary);
+        visuals.widgets.inactive.corner_radius = CornerRadius::same(6);
+
+        visuals.widgets.hovered.bg_fill = self.surface_elevated;
+        visuals.widgets.hovered.weak_bg_fill = self.surface_elevated;
+        visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, self.border_active);
+        visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, self.text_primary);
+        visuals.widgets.hovered.corner_radius = CornerRadius::same(6);
+
+        visuals.widgets.active.bg_fill = self.accent.linear_multiply(0.25);
+        visuals.widgets.active.weak_bg_fill = self.accent.linear_multiply(0.25);
+        visuals.widgets.active.bg_stroke = Stroke::new(1.2_f32, self.accent);
+        visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, self.text_primary);
+        visuals.widgets.active.corner_radius = CornerRadius::same(6);
+
+        ctx.set_visuals(visuals);
+    }
+
+    /// Floating card frame for `Browser`, `Inspector`, and `Ribbon` cards.
+    pub fn card_frame(&self) -> Frame {
+        Frame::new()
+            .fill(self.surface_card)
+            .stroke(Stroke::new(1.0_f32, self.border_subtle))
+            .corner_radius(CornerRadius::same(self.card_rounding))
+            .inner_margin(Margin::same(10))
+    }
+
+    /// Rounded pill frame for the floating 2D navigation pill.
+    pub fn pill_frame(&self) -> Frame {
+        Frame::new()
+            .fill(self.surface_card)
+            .stroke(Stroke::new(1.0_f32, self.border_subtle))
+            .corner_radius(CornerRadius::same(self.pill_rounding))
+            .inner_margin(Margin::symmetric(12, 6))
+    }
+
+    /// Solid bar frame for the top app bar and bottom history scrubber.
+    pub fn bar_frame(&self) -> Frame {
+        Frame::new()
+            .fill(self.surface_base)
+            .stroke(Stroke::new(1.0_f32, self.border_subtle))
+            .inner_margin(Margin::symmetric(10, 6))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_themes_apply_distinct_visuals_to_egui_context() {
+        let ctx = egui::Context::default();
+        let mut bases = Vec::new();
+        for id in UiThemeId::all() {
+            let theme = UiTheme::from_id(id);
+            theme.apply(&ctx);
+            assert_eq!(ctx.style().visuals.dark_mode, theme.is_dark);
+            assert!(!bases.contains(&theme.surface_base));
+            bases.push(theme.surface_base);
+        }
+        assert!(!UiTheme::from_id(UiThemeId::FerroLight).is_dark);
+        assert!(UiTheme::from_id(UiThemeId::FerroDark).is_dark);
+    }
+}

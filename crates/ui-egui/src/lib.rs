@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! UI layer (L3). egui/eframe/wgpu are added here in milestone M2; until then this is a stub.
+//! Modern CAD-style `egui` presentation shell (layer L3).
+//!
+//! Consumes `L1 ferroschem-render` (`Scene2d`, `Camera2d`, `LayerPalette`) and calls
+//! `L2 ferroschem-engine` (`Session::execute`) without owning native/web window loops,
+//! enabling fast headless `egui::Context::run` verification alongside desktop and `wasm32`
+//! `eframe` runners.
 #![deny(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -8,3 +13,17 @@
     clippy::todo,
     clippy::unreachable
 )]
+
+pub mod app;
+pub mod canvas;
+pub mod home;
+pub mod samples;
+pub mod shell;
+pub mod theme;
+
+pub use app::{
+    AppView, FerroSchemUi, HistorySnapshot, HomeSection, RibbonTab, ShellLayoutSnapshot,
+};
+pub use canvas::Selection;
+pub use samples::{BuiltinSample, builtin_samples};
+pub use theme::{UiTheme, UiThemeId};
