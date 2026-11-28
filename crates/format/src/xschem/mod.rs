@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 FerroSchem Contributors
+// Adapted from XSCHEM, Copyright (C) 1998-2026 Stefan Frederik Schippers (GPL-2.0-or-later)
 //! Xschem `.sch` and `.sym` ASCII format codec.
 
 pub mod parser;

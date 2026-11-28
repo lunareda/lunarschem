@@ -47,6 +47,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ferroschem-render"
+version = "0.1.0"
+dependencies = [
+ "ferroschem-core",
+ "serde",
+]
+
+[[package]]
 name = "ferroschem-ui-egui"
 version = "0.1.0"
 dependencies = [

@@ -71,9 +71,10 @@ flowchart TD
         Engine["crates/engine<br/>(Session::execute, undo history, AI review)"]
     end
 
-    subgraph L1 ["Layer 1: Pluggable Codecs & Netlisting"]
+    subgraph L1 ["Layer 1: Pluggable Codecs, Netlisting & Rendering"]
         Format["crates/format<br/>(xschem .sch/.sym & native S-expr codecs)"]
         Netlist["crates/netlist<br/>(Connectivity graph & SPICE generator)"]
+        Render["crates/render<br/>(Camera2d, BoundingBox, Scene2d, SVG/PNG)"]
     end
 
     subgraph L0 ["Layer 0: Canonical Domain Model"]
@@ -84,11 +85,14 @@ flowchart TD
     Desktop --> UI
     Web --> UI
     UI -->|Calls commands| Engine
+    UI -->|Draws Scene2d| Render
     Engine --> Format
     Engine --> Netlist
+    Engine --> Render
     Engine --> Core
     Format --> Core
     Netlist --> Core
+    Render --> Core
 ```
 
 **The Golden Rule:** A crate at Layer $N$ may only depend on crates at a **strictly lower layer** ($< N$), and nothing below `L3` is ever allowed to depend on GUI libraries (`egui`, `wgpu`, `winit`).

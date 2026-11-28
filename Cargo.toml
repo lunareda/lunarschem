@@ -15,6 +15,7 @@ authors = ["FerroSchem contributors"]
 ferroschem-core = { path = "crates/core" }
 ferroschem-format = { path = "crates/format" }
 ferroschem-netlist = { path = "crates/netlist" }
+ferroschem-render = { path = "crates/render" }
 ferroschem-engine = { path = "crates/engine" }
 ferroschem-ui-egui = { path = "crates/ui-egui" }
 
