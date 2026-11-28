@@ -4,7 +4,7 @@
 use std::sync::{Arc, Mutex};
 
 use ferroschem_render::{PalettePreset, ViewportRect};
-use ferroschem_ui_egui::{AppView, FerroSchemUi, UiThemeId, builtin_samples};
+use ferroschem_ui_egui::{ActiveTool, AppView, FerroSchemUi, UiThemeId, builtin_samples};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -55,6 +55,10 @@ pub struct WebStatusSnapshot {
     pub inspector_collapsed: bool,
     pub show_ai_features: bool,
     pub selection: String,
+    pub active_tool: String,
+    pub wire_count: usize,
+    pub instance_count: usize,
+    pub revision: u64,
     pub history_len: usize,
     pub history_cursor: usize,
     pub canvas_rect: Option<WebRect>,
@@ -86,6 +90,18 @@ pub fn snapshot_ui(ui: &FerroSchemUi) -> WebStatusSnapshot {
         "none".to_owned()
     };
     let hist = ui.session.history();
+    let active_tool = match ui.active_tool {
+        ActiveTool::Select => "select",
+        ActiveTool::BoxSelect => "box_select",
+        ActiveTool::Wire => "wire",
+        ActiveTool::Place => "place",
+    }
+    .to_owned();
+    let (wire_count, instance_count) = ui
+        .session
+        .document
+        .as_schematic()
+        .map_or((0, 0), |s| (s.wires.len(), s.instances.len()));
 
     WebStatusSnapshot {
         view,
@@ -101,6 +117,10 @@ pub fn snapshot_ui(ui: &FerroSchemUi) -> WebStatusSnapshot {
         inspector_collapsed: ui.inspector_collapsed,
         show_ai_features: ui.show_ai_features,
         selection,
+        active_tool,
+        wire_count,
+        instance_count,
+        revision: ui.session.revision(),
         history_len: hist.len(),
         history_cursor: hist.cursor(),
         canvas_rect: ui.last_layout.canvas_rect.map(WebRect::from),
@@ -247,15 +267,33 @@ pub fn apply_bridge_command(
                 .unwrap_or(!ui.show_grid);
             serde_json::to_value(snapshot_ui(ui)).map_err(|e| e.to_string())
         }
+        "set_tool" => {
+            let tool = params
+                .get("tool")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "missing string `tool` for `set_tool`".to_owned())?;
+            let parsed = match tool.trim().to_ascii_lowercase().as_str() {
+                "select" => ActiveTool::Select,
+                "box" | "box_select" => ActiveTool::BoxSelect,
+                "wire" => ActiveTool::Wire,
+                "place" => ActiveTool::Place,
+                other => return Err(format!("unknown tool `{other}`")),
+            };
+            ui.set_tool(parsed);
+            serde_json::to_value(snapshot_ui(ui)).map_err(|e| e.to_string())
+        }
         "execute" => {
             let command = params
                 .get("command")
                 .and_then(Value::as_str)
                 .ok_or_else(|| "missing string `command` for `execute`".to_owned())?;
             let inner = params.get("params").unwrap_or(&Value::Null);
-            ui.session
+            let res = ui
+                .session
                 .execute(command, inner)
-                .map_err(|e| e.to_string())
+                .map_err(|e| e.to_string())?;
+            ui.sync_from_revision();
+            Ok(res)
         }
         other => Err(format!("unknown bridge command `{other}`")),
     }

@@ -74,6 +74,12 @@ impl MemoryLibrary {
     pub fn contains_schematic(&self, schematic_ref: &str) -> bool {
         self.resolve_subcircuit(schematic_ref).is_some()
     }
+
+    /// Return all registered symbol keys in sorted order.
+    #[must_use]
+    pub fn symbol_names(&self) -> Vec<&str> {
+        self.symbols.keys().map(String::as_str).collect()
+    }
 }
 
 impl SymbolResolver for MemoryLibrary {
@@ -214,6 +220,7 @@ mod tests {
         lib.insert_symbol("./devices\\res.sym", sym);
 
         assert_eq!(lib.symbol_count(), 1);
+        assert_eq!(lib.symbol_names(), vec!["devices/res.sym"]);
         assert!(lib.resolve_symbol("devices/res.sym").is_some());
         assert!(lib.resolve_symbol("devices/res.fsym").is_some());
         assert!(lib.resolve_symbol("res.sym").is_some());

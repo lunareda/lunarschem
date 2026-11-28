@@ -32,6 +32,7 @@ pub enum IconId {
     Close,
     // Custom in-house EDA glyphs (same 16x16, 1.5px stroke language)
     Select,
+    BoxSelect,
     Wire,
     Place,
     RotateCw,
@@ -70,6 +71,7 @@ impl IconId {
             Self::Sparkles,
             Self::Close,
             Self::Select,
+            Self::BoxSelect,
             Self::Wire,
             Self::Place,
             Self::RotateCw,
@@ -230,6 +232,14 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: IconId, color: Colo
                 (12.5, 8.2),
                 (3.5, 2.5),
             ]);
+        }
+        IconId::BoxSelect => {
+            poly(&[(2.5, 5.5), (2.5, 2.5), (5.5, 2.5)]);
+            poly(&[(10.5, 2.5), (13.5, 2.5), (13.5, 5.5)]);
+            poly(&[(13.5, 10.5), (13.5, 13.5), (10.5, 13.5)]);
+            poly(&[(5.5, 13.5), (2.5, 13.5), (2.5, 10.5)]);
+            line((6.0, 8.0), (10.0, 8.0));
+            line((8.0, 6.0), (8.0, 10.0));
         }
         IconId::Wire => {
             poly(&[(2.5, 12.5), (7.5, 12.5), (7.5, 3.5), (13.5, 3.5)]);

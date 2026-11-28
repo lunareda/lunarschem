@@ -358,7 +358,7 @@ mod tests {
     fn rejects_zero_length_and_supports_move_delete_and_undo_redo() -> Result<(), EngineError> {
         let mut s = Session::new();
         assert!(matches!(
-            s.execute("sch.wire.add", &json!({ "a": [2.0, 3.0], "b": [4.0, 5.0] })),
+            s.execute("sch.wire.add", &json!({ "a": [2.0, 3.0], "b": [4.0, 4.0] })),
             Err(EngineError::InvalidParams(_))
         ));
 

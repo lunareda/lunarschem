@@ -26,10 +26,12 @@ pub fn show_inspector_card(
     let top_y = layout
         .ribbon_rect
         .map_or(canvas_rect.top() + 48.0, |r| r.bottom() + 8.0);
-    let pos = Pos2::new(
-        canvas_rect.right() - INSPECTOR_WIDTH - FLOATING_MARGIN - 20.0,
-        top_y,
-    );
+    let card_w = if ui_state.inspector_collapsed {
+        124.0
+    } else {
+        INSPECTOR_WIDTH
+    };
+    let pos = Pos2::new(canvas_rect.right() - card_w - FLOATING_MARGIN - 20.0, top_y);
     let max_h = (canvas_rect.bottom() - top_y - 64.0).max(120.0);
 
     let area = Area::new(Id::new("floating_inspector"))
@@ -37,7 +39,7 @@ pub fn show_inspector_card(
         .fixed_pos(pos)
         .show(ctx, |ui| {
             theme.card_frame().show(ui, |ui| {
-                ui.set_width(INSPECTOR_WIDTH);
+                ui.set_width(card_w);
                 ui.set_max_height(max_h);
 
                 ui.horizontal(|ui| {

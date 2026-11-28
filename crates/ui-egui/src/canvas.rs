@@ -1,31 +1,36 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Full-bleed `egui` schematic/symbol viewport canvas rendering [`Scene2d`] with
-//! pan, cursor-anchored zoom, layer visibility filtering, click/Shift+click
-//! hit-testing, and directional marquee box selection.
+//! Interactive `egui` schematic/symbol viewport canvas handling pan, zoom,
+//! hit-testing, marquee box selection, `Wire`, `Place`, and drag-move tools.
 
-use egui::{
-    Align2, Color32, CornerRadius, FontId, Key, PointerButton, Pos2, Rect, Shape, Stroke,
-    StrokeKind,
-};
-use ferroschem_core::{Document, LayerRole, Point, Rotation};
+use egui::{Color32, CornerRadius, CursorIcon, Key, PointerButton, Rect};
+use ferroschem_core::{Document, LayerRole, Point};
 use ferroschem_engine::SelectionSet;
-use ferroschem_render::options::{MAX_GRID_LINES_PER_AXIS, adaptive_grid_step};
-use ferroschem_render::stroke_font::{
-    layout_text_segments, measure_text_height, measure_text_width, readable_text_layout,
+use ferroschem_render::{Camera2d, DrawItem, Scene2d, SymbolResolver, ViewportRect};
+
+use crate::canvas_overlay::{
+    paint_drag_move_ghost, paint_hover_highlight, paint_marquee_preview, paint_place_ghost,
+    paint_selection_highlights, paint_snap_cursor, paint_wire_crosshairs, paint_wire_junctions,
+    paint_wire_preview,
 };
-use ferroschem_render::{
-    BoundingBox, Camera2d, Color, DrawItem, HasBounds, Scene2d, SymbolResolver, ViewportRect,
-    symbol_body_bounds, transform_symbol_point,
+use crate::canvas_paint::{item_layer, paint_grid, paint_item, to_color32, to_point, to_pos2};
+pub use crate::canvas_snap::{HitTarget, hit_test_document};
+use crate::canvas_snap::{SnapKind, resolve_wire_snap};
+use crate::types::{
+    ActiveTool, DragAction, DragMoveState, NavigationConfig, PlaceToolState, WireDrawState,
+    WireElbowMode,
 };
 
-/// Single geometric hit result from clicking on the canvas.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum HitTarget {
-    #[default]
-    None,
-    Instance(usize),
-    Wire(usize),
-    Pin(usize),
+/// Interactive tool state passed into [`draw_canvas`].
+pub struct CanvasToolInput<'a> {
+    pub active_tool: ActiveTool,
+    pub snap_to_grid: bool,
+    pub grid_spacing: f64,
+    pub navigation: NavigationConfig,
+    pub selection: &'a SelectionSet,
+    pub marquee_anchor: &'a mut Option<Point>,
+    pub wire_draw: &'a mut WireDrawState,
+    pub place_tool: &'a PlaceToolState,
+    pub drag_move: &'a mut Option<DragMoveState>,
 }
 
 /// Frame-by-frame interaction output from [`draw_canvas`].
@@ -34,6 +39,10 @@ pub struct CanvasOutput {
     pub hovered_world: Option<Point>,
     pub clicked_hit: Option<(HitTarget, bool)>,
     pub marquee_box: Option<(Point, Point, bool, bool)>,
+    pub wire_commit: Option<(Point, Point, WireElbowMode)>,
+    pub place_commit: Option<Point>,
+    pub move_commit: Option<(f64, f64)>,
+    pub cancel_tool_step: bool,
     pub panned: bool,
     pub zoomed: bool,
 }
@@ -72,23 +81,35 @@ pub fn compute_unoccluded_viewport(
     }
 }
 
-fn to_color32(c: Color) -> Color32 {
-    Color32::from_rgba_unmultiplied(c.r, c.g, c.b, c.a)
+fn snap_world_if(pt: Point, snap: bool, step: f64) -> Point {
+    if snap {
+        pt.snap_to_grid(step).unwrap_or(pt)
+    } else {
+        pt
+    }
 }
 
-fn to_pos2(p: Point) -> Pos2 {
-    Pos2::new(p.x as f32, p.y as f32)
+fn hit_is_selected(hit: HitTarget, selection: &SelectionSet) -> bool {
+    match hit {
+        HitTarget::Instance(idx) => selection.instances.contains(&idx),
+        HitTarget::Wire(idx) => selection.wires.contains(&idx),
+        HitTarget::Pin(idx) => selection.pins.contains(&idx),
+        HitTarget::None => false,
+    }
 }
 
-fn to_point(p: Pos2) -> Point {
-    Point::new(f64::from(p.x), f64::from(p.y))
+fn compute_drag_delta(
+    start: Point,
+    end: Point,
+    snap_to_grid: bool,
+    grid_spacing: f64,
+) -> (f64, f64) {
+    let raw = Point::new(end.x - start.x, end.y - start.y);
+    let snapped = snap_world_if(raw, snap_to_grid, grid_spacing);
+    (snapped.x, snapped.y)
 }
 
-fn scaled_stroke_width(base: f64, zoom: f64) -> f32 {
-    (base * zoom.sqrt()).clamp(1.0, 4.0) as f32
-}
-
-/// Draw the full-bleed schematic/symbol canvas and process pointer pan, zoom, and selection.
+/// Draw the full-bleed schematic/symbol canvas and process pointer pan, zoom, and tools.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_canvas(
     ui: &mut egui::Ui,
@@ -98,9 +119,7 @@ pub fn draw_canvas(
     resolver: &dyn SymbolResolver,
     hidden_layers: &[LayerRole],
     show_grid: bool,
-    grid_spacing: f64,
-    selection: &SelectionSet,
-    marquee_anchor: &mut Option<Point>,
+    mut tool: CanvasToolInput<'_>,
 ) -> CanvasOutput {
     let canvas_rect = ui.available_rect_before_wrap();
     let response = ui.interact(
@@ -117,12 +136,27 @@ pub fn draw_canvas(
     );
 
     let mut out = CanvasOutput::default();
-    let shift_held = ui.input(|i| i.modifiers.shift);
-    let pan_modifier = ui.input(|i| i.modifiers.alt || i.key_down(Key::Space));
+    let (shift_held, alt_held, space_held) =
+        ui.input(|i| (i.modifiers.shift, i.modifiers.alt, i.key_down(Key::Space)));
+    let select_mode = matches!(tool.active_tool, ActiveTool::Select | ActiveTool::BoxSelect);
+    let nav = tool.navigation;
 
-    let pan_drag = response.dragged_by(PointerButton::Middle)
-        || response.dragged_by(PointerButton::Secondary)
-        || (response.dragged_by(PointerButton::Primary) && pan_modifier);
+    let pan_drag = if select_mode {
+        (response.dragged_by(PointerButton::Primary) && (alt_held || space_held))
+            || (response.dragged_by(PointerButton::Middle) && nav.middle_drag == DragAction::Pan)
+            || (response.dragged_by(PointerButton::Secondary)
+                && nav.secondary_drag == DragAction::Pan)
+    } else {
+        response.dragged_by(PointerButton::Middle)
+            || response.dragged_by(PointerButton::Secondary)
+            || (response.dragged_by(PointerButton::Primary) && alt_held)
+    };
+
+    let bg_pan_id = response.id.with("bg_pan");
+    let mut bg_panning = ui
+        .ctx()
+        .data(|d| d.get_temp::<bool>(bg_pan_id))
+        .unwrap_or(false);
 
     if pan_drag {
         let delta = response.drag_delta();
@@ -130,54 +164,185 @@ pub fn draw_canvas(
             camera.pan_by_screen(to_point(delta.to_pos2()));
             out.panned = true;
         }
-        *marquee_anchor = None;
-    } else if response.dragged_by(PointerButton::Primary) && marquee_anchor.is_none() {
-        let start_pos = ui
-            .input(|i| i.pointer.press_origin())
-            .or_else(|| response.interact_pointer_pos())
-            .unwrap_or(canvas_rect.center());
-        *marquee_anchor = Some(camera.screen_to_world(to_point(start_pos)));
+        *tool.marquee_anchor = None;
+        *tool.drag_move = None;
+        bg_panning = false;
+    } else if select_mode {
+        handle_select_drag(
+            ui,
+            &response,
+            canvas_rect,
+            camera,
+            doc,
+            resolver,
+            &mut tool,
+            shift_held,
+            &mut bg_panning,
+            &mut out,
+        );
+    } else {
+        bg_panning = false;
     }
-
-    if response.drag_stopped_by(PointerButton::Primary)
-        && let Some(start_world) = marquee_anchor.take()
-        && let Some(end_pos) = response
-            .interact_pointer_pos()
-            .or_else(|| ui.input(|i| i.pointer.interact_pos()))
-    {
-        let start_screen = to_pos2(camera.world_to_screen(start_world));
-        if start_screen.distance(end_pos) >= 4.0 {
-            let end_world = camera.screen_to_world(to_point(end_pos));
-            let crossing = end_world.x < start_world.x;
-            out.marquee_box = Some((start_world, end_world, crossing, shift_held));
-        }
-    }
+    ui.ctx().data_mut(|d| d.insert_temp(bg_pan_id, bg_panning));
 
     if response.hovered() {
-        let scroll_y = ui.input(|i| i.smooth_scroll_delta.y);
-        if scroll_y.abs() > 0.01
+        let (scroll_delta, pinch_zoom, cmd_held) =
+            ui.input(|i| (i.smooth_scroll_delta, i.zoom_delta(), i.modifiers.command));
+        if (pinch_zoom - 1.0).abs() > 0.001
             && let Some(hover_pos) = response.hover_pos()
         {
-            let factor = (1.0 + f64::from(scroll_y) * 0.002).clamp(0.5, 2.0);
-            camera.zoom_at_screen_point(factor, to_point(hover_pos));
+            camera.zoom_at_screen_point(f64::from(pinch_zoom).clamp(0.5, 2.0), to_point(hover_pos));
             out.zoomed = true;
+        } else if nav.scroll_zooms || cmd_held {
+            if scroll_delta.y.abs() > 0.01
+                && let Some(hover_pos) = response.hover_pos()
+            {
+                let factor = (1.0 + f64::from(scroll_delta.y) * 0.002).clamp(0.5, 2.0);
+                camera.zoom_at_screen_point(factor, to_point(hover_pos));
+                out.zoomed = true;
+            }
+        } else if scroll_delta.x.abs() > 0.01 || scroll_delta.y.abs() > 0.01 {
+            camera.pan_by_screen(Point::new(
+                f64::from(scroll_delta.x),
+                f64::from(scroll_delta.y),
+            ));
+            out.panned = true;
         }
     }
 
-    if let Some(hover_pos) = response.hover_pos() {
-        out.hovered_world = Some(camera.screen_to_world(to_point(hover_pos)));
+    let wire_hover_snap = if tool.active_tool == ActiveTool::Wire
+        && let Some(hover_pos) = response.hover_pos()
+    {
+        let raw = camera.screen_to_world(to_point(hover_pos));
+        Some(resolve_wire_snap(
+            doc,
+            resolver,
+            raw,
+            camera.zoom,
+            tool.snap_to_grid,
+            tool.grid_spacing,
+            tool.wire_draw.start,
+        ))
+    } else {
+        None
+    };
+
+    if let Some((pt, _)) = wire_hover_snap {
+        out.hovered_world = Some(pt);
+    } else if let Some(hover_pos) = response.hover_pos() {
+        let raw = camera.screen_to_world(to_point(hover_pos));
+        let snap = tool.snap_to_grid
+            && !matches!(tool.active_tool, ActiveTool::Select | ActiveTool::BoxSelect);
+        out.hovered_world = Some(snap_world_if(raw, snap, tool.grid_spacing));
+    }
+
+    if tool.active_tool == ActiveTool::Wire
+        && let Some(start) = tool.wire_draw.start
+        && !tool.wire_draw.elbow_locked
+        && let Some((hover_pt, _)) = wire_hover_snap
+        && ((hover_pt.x - start.x).abs() > 1e-3 || (hover_pt.y - start.y).abs() > 1e-3)
+    {
+        tool.wire_draw.elbow = if (hover_pt.x - start.x).abs() >= (hover_pt.y - start.y).abs() {
+            WireElbowMode::HorizontalFirst
+        } else {
+            WireElbowMode::VerticalFirst
+        };
     }
 
     if response.clicked_by(PointerButton::Primary)
         && let Some(click_pos) = response.interact_pointer_pos()
     {
-        *marquee_anchor = None;
+        *tool.marquee_anchor = None;
+        *tool.drag_move = None;
+        ui.ctx().data_mut(|d| d.insert_temp(bg_pan_id, false));
         let world_click = camera.screen_to_world(to_point(click_pos));
+        match tool.active_tool {
+            ActiveTool::Select | ActiveTool::BoxSelect => {
+                let tol_world = 12.0 / camera.zoom.max(0.05);
+                out.clicked_hit = Some((
+                    hit_test_document(doc, resolver, world_click, tol_world),
+                    shift_held,
+                ));
+            }
+            ActiveTool::Wire => {
+                let (pt, kind) = resolve_wire_snap(
+                    doc,
+                    resolver,
+                    world_click,
+                    camera.zoom,
+                    tool.snap_to_grid,
+                    tool.grid_spacing,
+                    tool.wire_draw.start,
+                );
+                out.hovered_world = Some(pt);
+                if let Some(start) = tool.wire_draw.start {
+                    if (pt.x - start.x).abs() > 1e-6 || (pt.y - start.y).abs() > 1e-6 {
+                        let elbow = if tool.wire_draw.elbow_locked {
+                            tool.wire_draw.elbow
+                        } else if (pt.x - start.x).abs() >= (pt.y - start.y).abs() {
+                            WireElbowMode::HorizontalFirst
+                        } else {
+                            WireElbowMode::VerticalFirst
+                        };
+                        tool.wire_draw.elbow = elbow;
+                        out.wire_commit = Some((start, pt, elbow));
+                        if matches!(
+                            kind,
+                            SnapKind::Pin | SnapKind::WireEndpoint | SnapKind::WireBody
+                        ) {
+                            tool.wire_draw.start = None;
+                        } else {
+                            tool.wire_draw.start = Some(pt);
+                        }
+                        tool.wire_draw.elbow_locked = false;
+                    }
+                } else {
+                    tool.wire_draw.start = Some(pt);
+                    tool.wire_draw.elbow_locked = false;
+                }
+            }
+            ActiveTool::Place => {
+                let pt = snap_world_if(world_click, tool.snap_to_grid, tool.grid_spacing);
+                out.place_commit = Some(pt);
+            }
+        }
+    }
+
+    if response.clicked_by(PointerButton::Secondary) && tool.active_tool != ActiveTool::Select {
+        out.cancel_tool_step = true;
+    }
+
+    let hovered_hit = if response.hovered()
+        && !pan_drag
+        && !bg_panning
+        && tool.drag_move.is_none()
+        && tool.marquee_anchor.is_none()
+        && matches!(tool.active_tool, ActiveTool::Select | ActiveTool::BoxSelect)
+        && let Some(hover_world) = out.hovered_world
+    {
         let tol_world = 12.0 / camera.zoom.max(0.05);
-        out.clicked_hit = Some((
-            hit_test_document(doc, resolver, world_click, tol_world),
-            shift_held,
-        ));
+        hit_test_document(doc, resolver, hover_world, tol_world)
+    } else {
+        HitTarget::None
+    };
+
+    if response.hovered() || pan_drag || bg_panning || tool.drag_move.is_some() {
+        let cursor = if pan_drag || bg_panning || tool.drag_move.is_some() {
+            CursorIcon::Grabbing
+        } else if matches!(
+            tool.active_tool,
+            ActiveTool::Wire | ActiveTool::Place | ActiveTool::BoxSelect
+        ) || tool.marquee_anchor.is_some()
+        {
+            CursorIcon::Crosshair
+        } else if hovered_hit != HitTarget::None {
+            CursorIcon::PointingHand
+        } else if tool.navigation.primary_empty_drag == DragAction::Pan {
+            CursorIcon::Grab
+        } else {
+            CursorIcon::Default
+        };
+        ui.ctx().set_cursor_icon(cursor);
     }
 
     if show_grid
@@ -188,7 +353,7 @@ pub fn draw_canvas(
             f64::from(canvas_rect.height().max(1.0)),
         )
     {
-        paint_grid(&painter, scene.grid_color, vp, camera, grid_spacing);
+        paint_grid(&painter, scene.grid_color, vp, camera, tool.grid_spacing);
     }
 
     for item in &scene.items {
@@ -198,495 +363,199 @@ pub fn draw_canvas(
         paint_item(&painter, item, camera);
     }
 
-    paint_selection_highlights(&painter, doc, resolver, selection, camera);
+    if !hidden_layers.contains(&LayerRole::Wire) {
+        let wire_color = scene
+            .items
+            .iter()
+            .find_map(|item| match item {
+                DrawItem::Line {
+                    layer: LayerRole::Wire,
+                    stroke,
+                    ..
+                } => Some(to_color32(stroke.color)),
+                _ => None,
+            })
+            .unwrap_or_else(|| Color32::from_rgb(0x38, 0xbd, 0xf8));
+        paint_wire_junctions(&painter, doc, camera, wire_color);
+    }
 
-    if let Some(anchor_world) = *marquee_anchor
+    if hovered_hit != HitTarget::None && !hit_is_selected(hovered_hit, tool.selection) {
+        paint_hover_highlight(&painter, doc, resolver, hovered_hit, camera);
+    }
+    paint_selection_highlights(&painter, doc, resolver, tool.selection, camera);
+
+    let preview_accent = Color32::from_rgb(0x38, 0xbd, 0xf8);
+    if tool.active_tool == ActiveTool::Wire
+        && let Some((hover_pt, snap_kind)) = wire_hover_snap
+    {
+        paint_wire_crosshairs(&painter, canvas_rect, camera, hover_pt, preview_accent);
+        paint_snap_cursor(&painter, camera, hover_pt, snap_kind, preview_accent);
+        if let Some(start) = tool.wire_draw.start {
+            paint_wire_preview(
+                &painter,
+                camera,
+                start,
+                hover_pt,
+                tool.wire_draw.elbow,
+                preview_accent,
+            );
+        }
+    } else if tool.active_tool == ActiveTool::Place
+        && let Some(hover_pt) = out.hovered_world
+    {
+        paint_place_ghost(
+            &painter,
+            doc,
+            camera,
+            resolver,
+            tool.place_tool,
+            hover_pt,
+            preview_accent,
+        );
+        let place_snap = if tool.snap_to_grid {
+            SnapKind::Grid
+        } else {
+            SnapKind::Free
+        };
+        paint_snap_cursor(&painter, camera, hover_pt, place_snap, preview_accent);
+    } else if let Some(anchor_world) = *tool.marquee_anchor
         && let Some(curr_pos) = response
             .hover_pos()
             .or_else(|| response.interact_pointer_pos())
     {
         paint_marquee_preview(&painter, camera, anchor_world, curr_pos);
+    } else if let Some(dm) = *tool.drag_move {
+        let (dx, dy) = compute_drag_delta(
+            dm.start_world,
+            dm.current_world,
+            tool.snap_to_grid,
+            tool.grid_spacing,
+        );
+        paint_drag_move_ghost(
+            &painter,
+            doc,
+            resolver,
+            tool.selection,
+            camera,
+            Point::new(dx, dy),
+            preview_accent,
+        );
     }
 
     out
 }
 
-fn paint_marquee_preview(
-    painter: &egui::Painter,
-    camera: &Camera2d,
-    anchor_world: Point,
-    curr_screen: Pos2,
+#[allow(clippy::too_many_arguments)]
+fn handle_select_drag(
+    ui: &egui::Ui,
+    response: &egui::Response,
+    canvas_rect: Rect,
+    camera: &mut Camera2d,
+    doc: &Document,
+    resolver: &dyn SymbolResolver,
+    tool: &mut CanvasToolInput<'_>,
+    shift_held: bool,
+    bg_panning: &mut bool,
+    out: &mut CanvasOutput,
 ) {
-    let start_screen = to_pos2(camera.world_to_screen(anchor_world));
-    let rect = Rect::from_two_pos(start_screen, curr_screen);
-    let crossing = curr_screen.x < start_screen.x;
-    let color = if crossing {
-        Color32::from_rgb(0x34, 0xd3, 0x99)
-    } else {
-        Color32::from_rgb(0x38, 0xbd, 0xf8)
-    };
-    painter.rect_filled(rect, CornerRadius::ZERO, color.linear_multiply(0.12));
-    if crossing {
-        let stroke = Stroke::new(1.2_f32, color);
-        for [a, b] in [
-            [rect.left_top(), rect.right_top()],
-            [rect.right_top(), rect.right_bottom()],
-            [rect.right_bottom(), rect.left_bottom()],
-            [rect.left_bottom(), rect.left_top()],
-        ] {
-            paint_dashed_or_solid_segment(painter, a, b, stroke, Some(6.0), 1.0);
-        }
-    } else {
-        painter.rect_stroke(
-            rect,
-            CornerRadius::ZERO,
-            Stroke::new(1.2_f32, color),
-            StrokeKind::Inside,
-        );
-    }
-}
+    let aux_marquee_drag = (response.dragged_by(PointerButton::Middle)
+        && tool.navigation.middle_drag == DragAction::MarqueeSelect)
+        || (response.dragged_by(PointerButton::Secondary)
+            && tool.navigation.secondary_drag == DragAction::MarqueeSelect);
 
-const fn item_layer(item: &DrawItem) -> Option<LayerRole> {
-    match item {
-        DrawItem::Line { layer, .. }
-        | DrawItem::Rect { layer, .. }
-        | DrawItem::Arc { layer, .. }
-        | DrawItem::Polygon { layer, .. }
-        | DrawItem::Text { layer, .. } => Some(*layer),
-        DrawItem::PinMarker { .. } => Some(LayerRole::Pin),
-        DrawItem::InstancePlaceholder { .. } => Some(LayerRole::SymbolBody),
-    }
-}
-
-fn paint_grid(
-    painter: &egui::Painter,
-    color: Color,
-    viewport: ViewportRect,
-    camera: &Camera2d,
-    grid_spacing: f64,
-) {
-    let Some(step) = adaptive_grid_step(grid_spacing, camera.zoom, 12.0) else {
-        return;
-    };
-    let Some(visible) = camera.visible_world_bounds(viewport) else {
-        return;
-    };
-    let stroke = Stroke::new(1.0_f32, to_color32(color.with_alpha(140)));
-
-    let mut x = (visible.min.x / step).floor() * step;
-    for _ in 0..MAX_GRID_LINES_PER_AXIS {
-        if x > visible.max.x {
-            break;
+    if aux_marquee_drag {
+        if tool.marquee_anchor.is_none() {
+            let start_pos = ui
+                .input(|i| i.pointer.press_origin())
+                .or_else(|| response.interact_pointer_pos())
+                .unwrap_or(canvas_rect.center());
+            *tool.marquee_anchor = Some(camera.screen_to_world(to_point(start_pos)));
         }
-        let sx = camera.world_to_screen(Point::new(x, 0.0)).x as f32;
-        painter.line_segment(
-            [
-                Pos2::new(sx, viewport.y as f32),
-                Pos2::new(sx, (viewport.y + viewport.height) as f32),
-            ],
-            stroke,
-        );
-        x += step;
-    }
-
-    let mut y = (visible.min.y / step).floor() * step;
-    for _ in 0..MAX_GRID_LINES_PER_AXIS {
-        if y > visible.max.y {
-            break;
-        }
-        let sy = camera.world_to_screen(Point::new(0.0, y)).y as f32;
-        painter.line_segment(
-            [
-                Pos2::new(viewport.x as f32, sy),
-                Pos2::new((viewport.x + viewport.width) as f32, sy),
-            ],
-            stroke,
-        );
-        y += step;
-    }
-}
-
-fn paint_dashed_or_solid_segment(
-    painter: &egui::Painter,
-    a: Pos2,
-    b: Pos2,
-    stroke: Stroke,
-    dash_world: Option<f64>,
-    zoom: f64,
-) {
-    let Some(dash) = dash_world else {
-        painter.line_segment([a, b], stroke);
-        return;
-    };
-    let dx = b.x - a.x;
-    let dy = b.y - a.y;
-    let len = dx.hypot(dy);
-    let dash_px = ((dash * zoom.sqrt()).clamp(3.0, 20.0)) as f32;
-    if len <= dash_px || dash_px <= 0.0 {
-        painter.line_segment([a, b], stroke);
-        return;
-    }
-    let ux = dx / len;
-    let uy = dy / len;
-    let mut dist = 0.0_f32;
-    let mut draw_on = true;
-    for _ in 0..512 {
-        if dist >= len {
-            break;
-        }
-        let next = (dist + dash_px).min(len);
-        if draw_on {
-            let p0 = Pos2::new(a.x + ux * dist, a.y + uy * dist);
-            let p1 = Pos2::new(a.x + ux * next, a.y + uy * next);
-            painter.line_segment([p0, p1], stroke);
-        }
-        dist = next;
-        draw_on = !draw_on;
-    }
-}
-
-fn paint_item(painter: &egui::Painter, item: &DrawItem, camera: &Camera2d) {
-    match item {
-        DrawItem::Line { a, b, stroke, .. } => {
-            let sa = to_pos2(camera.world_to_screen(*a));
-            let sb = to_pos2(camera.world_to_screen(*b));
-            let eg_stroke = Stroke::new(
-                scaled_stroke_width(stroke.width, camera.zoom),
-                to_color32(stroke.color),
-            );
-            paint_dashed_or_solid_segment(painter, sa, sb, eg_stroke, stroke.dash, camera.zoom);
-        }
-        DrawItem::Rect {
-            min,
-            max,
-            stroke,
-            fill,
-            ..
-        } => {
-            let Some(sb) = BoundingBox::from_points(
-                camera.world_to_screen(*min),
-                camera.world_to_screen(*max),
-            ) else {
-                return;
-            };
-            let rect = Rect::from_min_max(to_pos2(sb.min), to_pos2(sb.max));
-            let fill_col = fill.map(to_color32).unwrap_or(Color32::TRANSPARENT);
-            let eg_stroke = Stroke::new(
-                scaled_stroke_width(stroke.width, camera.zoom),
-                to_color32(stroke.color),
-            );
-            painter.rect(
-                rect,
-                CornerRadius::ZERO,
-                fill_col,
-                eg_stroke,
-                StrokeKind::Middle,
-            );
-        }
-        DrawItem::PinMarker {
-            min,
-            max,
-            stroke,
-            fill,
-            ..
-        } => {
-            let Some(sb) = BoundingBox::from_points(
-                camera.world_to_screen(*min),
-                camera.world_to_screen(*max),
-            ) else {
-                return;
-            };
-            let rect = Rect::from_min_max(
-                to_pos2(sb.min),
-                Pos2::new(
-                    (sb.max.x as f32).max(sb.min.x as f32 + 2.0),
-                    (sb.max.y as f32).max(sb.min.y as f32 + 2.0),
-                ),
-            );
-            let eg_stroke = Stroke::new(
-                scaled_stroke_width(stroke.width, camera.zoom),
-                to_color32(stroke.color),
-            );
-            painter.rect(
-                rect,
-                CornerRadius::ZERO,
-                to_color32(*fill),
-                eg_stroke,
-                StrokeKind::Middle,
-            );
-        }
-        DrawItem::Arc {
-            center,
-            radius,
-            start_angle_deg,
-            sweep_angle_deg,
-            stroke,
-            fill,
-            ..
-        } => {
-            if !radius.is_finite() || *radius <= 0.0 {
-                return;
-            }
-            let eg_stroke = Stroke::new(
-                scaled_stroke_width(stroke.width, camera.zoom),
-                to_color32(stroke.color),
-            );
-            let fill_col = fill.map(to_color32).unwrap_or(Color32::TRANSPARENT);
-            if sweep_angle_deg.abs() >= 360.0 {
-                let sc = to_pos2(camera.world_to_screen(*center));
-                let r_px = (radius * camera.zoom) as f32;
-                painter.circle(sc, r_px, fill_col, eg_stroke);
-            } else {
-                let steps = ((sweep_angle_deg.abs() / 5.0).ceil() as usize).clamp(4, 96);
-                let mut pts = Vec::with_capacity(steps + 1);
-                for i in 0..=steps {
-                    let t = (i as f64) / (steps as f64);
-                    let rad = (start_angle_deg + sweep_angle_deg * t).to_radians();
-                    let world =
-                        Point::new(center.x + radius * rad.cos(), center.y - radius * rad.sin());
-                    pts.push(to_pos2(camera.world_to_screen(world)));
-                }
-                painter.add(Shape::line(pts, eg_stroke));
-            }
-        }
-        DrawItem::Polygon {
-            points,
-            closed,
-            stroke,
-            fill,
-            ..
-        } => {
-            if points.len() < 2 {
-                return;
-            }
-            let screen_pts: Vec<Pos2> = points
-                .iter()
-                .map(|&p| to_pos2(camera.world_to_screen(p)))
-                .collect();
-            let eg_stroke = Stroke::new(
-                scaled_stroke_width(stroke.width, camera.zoom),
-                to_color32(stroke.color),
-            );
-            if *closed {
-                let fill_col = fill.map(to_color32).unwrap_or(Color32::TRANSPARENT);
-                painter.add(Shape::convex_polygon(screen_pts, fill_col, eg_stroke));
-            } else {
-                painter.add(Shape::line(screen_pts, eg_stroke));
-            }
-        }
-        DrawItem::Text {
-            content,
-            pos,
-            rot,
-            flip,
-            font_size,
-            color,
-            ..
-        } => {
-            let px_size = (font_size * camera.zoom).clamp(4.0, 240.0);
-            let width = measure_text_width(content, *font_size);
-            let height = measure_text_height(content, *font_size);
-            let (display_rot, x_shift, y_shift) = readable_text_layout(*rot, *flip, width, height);
-            let col = to_color32(*color);
-
-            if display_rot == Rotation::Deg0 {
-                let anchor_world =
-                    transform_symbol_point(Point::new(x_shift, y_shift), *pos, display_rot, false);
-                let sp = to_pos2(camera.world_to_screen(anchor_world));
-                painter.text(
-                    sp,
-                    Align2::LEFT_TOP,
-                    content,
-                    FontId::monospace(px_size as f32),
-                    col,
-                );
-            } else {
-                let text_stroke = Stroke::new((px_size * 0.085).clamp(1.0, 2.5) as f32, col);
-                layout_text_segments(content, *font_size, |a, b| {
-                    let wa = transform_symbol_point(
-                        Point::new(a.x + x_shift, a.y + y_shift),
-                        *pos,
-                        display_rot,
-                        false,
-                    );
-                    let wb = transform_symbol_point(
-                        Point::new(b.x + x_shift, b.y + y_shift),
-                        *pos,
-                        display_rot,
-                        false,
-                    );
-                    painter.line_segment(
-                        [
-                            to_pos2(camera.world_to_screen(wa)),
-                            to_pos2(camera.world_to_screen(wb)),
-                        ],
-                        text_stroke,
-                    );
+        *tool.drag_move = None;
+        *bg_panning = false;
+    } else if response.dragged_by(PointerButton::Primary) {
+        if tool.drag_move.is_none() && tool.marquee_anchor.is_none() && !*bg_panning {
+            let start_pos = ui
+                .input(|i| i.pointer.press_origin())
+                .or_else(|| response.interact_pointer_pos())
+                .unwrap_or(canvas_rect.center());
+            let start_world = camera.screen_to_world(to_point(start_pos));
+            let tol_world = 12.0 / camera.zoom.max(0.05);
+            let hit = hit_test_document(doc, resolver, start_world, tol_world);
+            if tool.active_tool == ActiveTool::BoxSelect || shift_held {
+                *tool.marquee_anchor = Some(start_world);
+            } else if hit_is_selected(hit, tool.selection) {
+                *tool.drag_move = Some(DragMoveState {
+                    start_world,
+                    current_world: start_world,
                 });
+            } else if tool.navigation.primary_empty_drag == DragAction::MarqueeSelect {
+                *tool.marquee_anchor = Some(start_world);
+            } else {
+                *bg_panning = true;
             }
         }
-        DrawItem::InstancePlaceholder {
-            symbol,
-            label,
-            pos,
-            color,
-        } => {
-            let Some(world_box) = BoundingBox::from_point(*pos).map(|b| b.pad(10.0)) else {
-                return;
-            };
-            let Some(sb) = camera.world_to_screen_bounds(&world_box) else {
-                return;
-            };
-            let rect = Rect::from_min_max(to_pos2(sb.min), to_pos2(sb.max));
-            let col = to_color32(*color);
-            painter.rect_stroke(
-                rect,
-                CornerRadius::ZERO,
-                Stroke::new(1.2_f32, col),
-                StrokeKind::Middle,
-            );
-            let sc = to_pos2(camera.world_to_screen(*pos));
-            painter.line_segment(
-                [Pos2::new(sc.x - 5.0, sc.y), Pos2::new(sc.x + 5.0, sc.y)],
-                Stroke::new(1.0_f32, col),
-            );
-            painter.line_segment(
-                [Pos2::new(sc.x, sc.y - 5.0), Pos2::new(sc.x, sc.y + 5.0)],
-                Stroke::new(1.0_f32, col),
-            );
-            let text = label.as_deref().unwrap_or(symbol.as_str());
-            painter.text(
-                Pos2::new(sc.x, rect.bottom() + 3.0),
-                Align2::CENTER_TOP,
-                text,
-                FontId::monospace((10.0 * camera.zoom).clamp(8.0, 20.0) as f32),
-                col,
-            );
+
+        if *bg_panning {
+            let delta = response.drag_delta();
+            if delta.x.abs() > 0.0 || delta.y.abs() > 0.0 {
+                camera.pan_by_screen(to_point(delta.to_pos2()));
+                out.panned = true;
+            }
+        } else if let Some(dm) = tool.drag_move.as_mut()
+            && let Some(pos) = response
+                .interact_pointer_pos()
+                .or_else(|| response.hover_pos())
+        {
+            dm.current_world = camera.screen_to_world(to_point(pos));
         }
     }
-}
 
-fn paint_selection_highlights(
-    painter: &egui::Painter,
-    doc: &Document,
-    resolver: &dyn SymbolResolver,
-    selection: &SelectionSet,
-    camera: &Camera2d,
-) {
-    let highlight = Color32::from_rgb(0x38, 0xbd, 0xf8);
-    let paint_box = |wb: BoundingBox| {
-        let Some(sb) = camera.world_to_screen_bounds(&wb) else {
-            return;
-        };
-        let rect = Rect::from_min_max(to_pos2(sb.min), to_pos2(sb.max)).expand(4.0);
-        painter.rect(
-            rect,
-            CornerRadius::same(4),
-            highlight.linear_multiply(0.14),
-            Stroke::new(1.5_f32, highlight),
-            StrokeKind::Outside,
-        );
-    };
+    let stopped_primary = response.drag_stopped_by(PointerButton::Primary);
+    let stopped_aux = response.drag_stopped_by(PointerButton::Middle)
+        || response.drag_stopped_by(PointerButton::Secondary);
+    if stopped_primary || stopped_aux {
+        *bg_panning = false;
+        let end_pos = response
+            .interact_pointer_pos()
+            .or_else(|| ui.input(|i| i.pointer.interact_pos()));
 
-    match doc {
-        Document::Schematic(sch) => {
-            for &idx in &selection.instances {
-                if let Some(inst) = sch.instances.get(idx) {
-                    let sym = inst
-                        .embedded_symbol
-                        .as_ref()
-                        .or_else(|| resolver.resolve_symbol(&inst.symbol));
-                    if let Some(wb) = sym
-                        .and_then(|s| symbol_body_bounds(s).or_else(|| s.bounds()))
-                        .and_then(|b| b.transform(inst.pos, inst.rot, inst.flip))
-                        .or_else(|| BoundingBox::from_point(inst.pos).map(|b| b.pad(10.0)))
-                    {
-                        paint_box(wb);
-                    }
+        if stopped_primary && let Some(dm) = tool.drag_move.take() {
+            let start_screen = to_pos2(camera.world_to_screen(dm.start_world));
+            if let Some(ep) = end_pos
+                && start_screen.distance(ep) >= 4.0
+            {
+                let end_world = camera.screen_to_world(to_point(ep));
+                let (dx, dy) = compute_drag_delta(
+                    dm.start_world,
+                    end_world,
+                    tool.snap_to_grid,
+                    tool.grid_spacing,
+                );
+                if dx.hypot(dy) > 1e-6 {
+                    out.move_commit = Some((dx, dy));
                 }
             }
-            for &idx in &selection.wires {
-                if let Some(wb) = sch
-                    .wires
-                    .get(idx)
-                    .and_then(|w| w.bounds().map(|b| b.pad(4.0)))
-                {
-                    paint_box(wb);
-                }
+        } else if let Some(start_world) = tool.marquee_anchor.take()
+            && let Some(ep) = end_pos
+        {
+            let start_screen = to_pos2(camera.world_to_screen(start_world));
+            if start_screen.distance(ep) >= 4.0 {
+                let end_world = camera.screen_to_world(to_point(ep));
+                let crossing = end_world.x < start_world.x;
+                out.marquee_box = Some((start_world, end_world, crossing, shift_held));
             }
+        } else {
+            *tool.drag_move = None;
         }
-        Document::Symbol(sym) => {
-            for &idx in &selection.pins {
-                if let Some(wb) = sym
-                    .pins
-                    .get(idx)
-                    .and_then(|p| HasBounds::bounds(p).map(|b| b.pad(4.0)))
-                {
-                    paint_box(wb);
-                }
-            }
-        }
+    } else if !response.dragged_by(PointerButton::Primary) && !aux_marquee_drag {
+        *bg_panning = false;
     }
-}
-
-/// Hit-test a world-space click against instances/wires (in a schematic) or pins (in a symbol).
-#[must_use]
-pub fn hit_test_document(
-    doc: &Document,
-    resolver: &dyn SymbolResolver,
-    world_pt: Point,
-    tolerance_world: f64,
-) -> HitTarget {
-    match doc {
-        Document::Schematic(sch) => {
-            for (idx, inst) in sch.instances.iter().enumerate() {
-                let inst_box = inst
-                    .embedded_symbol
-                    .as_ref()
-                    .or_else(|| resolver.resolve_symbol(&inst.symbol))
-                    .and_then(|s| symbol_body_bounds(s).or_else(|| s.bounds()))
-                    .and_then(|b| b.transform(inst.pos, inst.rot, inst.flip))
-                    .or_else(|| BoundingBox::from_point(inst.pos).map(|b| b.pad(10.0)));
-                if inst_box.is_some_and(|b| b.pad(tolerance_world).contains(world_pt)) {
-                    return HitTarget::Instance(idx);
-                }
-            }
-            for (idx, wire) in sch.wires.iter().enumerate() {
-                if point_to_segment_distance(world_pt, wire.a, wire.b) <= tolerance_world {
-                    return HitTarget::Wire(idx);
-                }
-            }
-            HitTarget::None
-        }
-        Document::Symbol(sym) => {
-            for (idx, pin) in sym.pins.iter().enumerate() {
-                if HasBounds::bounds(pin).is_some_and(|b| b.pad(tolerance_world).contains(world_pt))
-                {
-                    return HitTarget::Pin(idx);
-                }
-            }
-            HitTarget::None
-        }
-    }
-}
-
-fn point_to_segment_distance(p: Point, a: Point, b: Point) -> f64 {
-    let dx = b.x - a.x;
-    let dy = b.y - a.y;
-    let len_sq = dx * dx + dy * dy;
-    if len_sq <= f64::EPSILON {
-        return (p.x - a.x).hypot(p.y - a.y);
-    }
-    let t = (((p.x - a.x) * dx + (p.y - a.y) * dy) / len_sq).clamp(0.0, 1.0);
-    let proj_x = a.x + t * dx;
-    let proj_y = a.y + t * dy;
-    (p.x - proj_x).hypot(p.y - proj_y)
 }
 
 #[cfg(test)]
 mod tests {
-    use ferroschem_core::{Instance, Properties, Schematic, Wire};
-    use ferroschem_render::EmptyResolver;
+    use egui::Pos2;
 
     use super::*;
 
@@ -700,37 +569,6 @@ mod tests {
         assert_eq!(
             compute_unoccluded_viewport(tiny, 60.0, 60.0, 60.0, 60.0),
             ViewportRect::new(0.0, 0.0, 100.0, 100.0)
-        );
-    }
-
-    #[test]
-    fn hit_test_selects_instances_and_wires() {
-        let mut sch = Schematic::default();
-        sch.wires.push(Wire {
-            a: Point::new(0.0, 0.0),
-            b: Point::new(100.0, 0.0),
-            props: Properties::default(),
-        });
-        sch.instances.push(Instance {
-            symbol: "res.sym".to_owned(),
-            pos: Point::new(200.0, 50.0),
-            rot: Rotation::Deg0,
-            flip: false,
-            props: Properties::default(),
-            embedded_symbol: None,
-        });
-        let doc = Document::Schematic(sch);
-        assert_eq!(
-            hit_test_document(&doc, &EmptyResolver, Point::new(202.0, 51.0), 8.0),
-            HitTarget::Instance(0)
-        );
-        assert_eq!(
-            hit_test_document(&doc, &EmptyResolver, Point::new(50.0, 3.0), 8.0),
-            HitTarget::Wire(0)
-        );
-        assert_eq!(
-            hit_test_document(&doc, &EmptyResolver, Point::new(500.0, 500.0), 8.0),
-            HitTarget::None
         );
     }
 }

@@ -41,7 +41,7 @@ impl Default for RenderOptions {
             height: 600,
             padding_px: 32.0,
             show_grid: false,
-            grid_spacing: 20.0,
+            grid_spacing: 10.0,
             camera: None,
         }
     }

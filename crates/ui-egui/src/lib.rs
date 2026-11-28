@@ -14,8 +14,13 @@
     clippy::unreachable
 )]
 
+pub mod actions;
 pub mod app;
+pub mod browser;
 pub mod canvas;
+mod canvas_overlay;
+pub mod canvas_paint;
+mod canvas_snap;
 pub mod command_palette;
 pub mod home;
 pub mod icons;
@@ -23,8 +28,12 @@ pub mod inspector;
 pub mod samples;
 pub mod shell;
 pub mod theme;
+pub mod types;
 
-pub use app::{AppView, FerroSchemUi, HomeSection, RibbonTab, ShellLayoutSnapshot};
+pub use app::{
+    ActiveTool, AppView, DragAction, FerroSchemUi, HomeSection, NavigationConfig, NavigationPreset,
+    PlaceToolState, RibbonTab, ShellLayoutSnapshot, WireDrawState, WireElbowMode,
+};
 pub use canvas::HitTarget;
 pub use icons::IconId;
 pub use samples::{BuiltinSample, builtin_samples};

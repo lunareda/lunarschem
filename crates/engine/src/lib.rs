@@ -80,7 +80,7 @@ impl Default for Session {
             document_name: None,
             library: MemoryLibrary::new(),
             selection,
-            grid_spacing: 20.0,
+            grid_spacing: 10.0,
             snap_to_grid: true,
             history: History::new(initial_entry),
             hierarchy_stack: Vec::new(),

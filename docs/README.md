@@ -36,6 +36,7 @@ Learn Rust step-by-step through the exact patterns used in this repo.
 18. [Command Registry, Canonical Selection, and Bounded History](./02-rust-for-ferroschem/18-command-registry-selection-and-bounded-history.md) — How `crates/engine` structures `cmd.list`, `SelectionSet` (`sel.*`), bounded `History` snapshots (`edit.undo`/`edit.redo`/`edit.history.*`), and per-sheet hierarchy write-back.
 19. [Schematic Editing, Wire Routing, and Atomic Batches](./02-rust-for-ferroschem/19-schematic-editing-routing-and-atomic-batches.md) — How `sch.wire.*`, `sch.instance.*`, `sch.prop.*`, and `edit.batch` implement Manhattan routing, T-junction splitting, `template=` seeding, D4 mirroring, and atomic grouped undo rollback.
 20. [UI Selection, Live History, Unified Stroke Icons, and Command Palette](./02-rust-for-ferroschem/20-ui-selection-history-icons-and-command-palette.md) — How `crates/ui-egui` syncs with `Session::revision()`, paints unified 16×16 stroke icons, edits properties safely via draft buffers, and runs `Search commands [S]` from `cmd.list`.
+21. [Interactive Canvas Tools and UI Modularization](./02-rust-for-ferroschem/21-interactive-canvas-tools-and-ui-modularization.md) — How `Select`, `Wire [W]`, `Place [I]`, and drag-move render transient `L3` ghosts, commit single `L2` undo steps, and keep `ui-egui` modular.
 
 ### Part 3: FerroSchem Architecture (`03-architecture/`)
 Learn how FerroSchem's engine, UI, and AI assistant fit together.

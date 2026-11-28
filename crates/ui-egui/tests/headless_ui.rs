@@ -200,7 +200,42 @@ fn shift_click_and_marquee_box_select_multiple_objects_without_stealing_focus()
     );
     assert_eq!(ctx.memory(|m| m.focused()), None);
 
-    // Marquee drag from (-80, -60) to (180, 100) selects enclosed instances & wires.
+    // Plain Left-drag on empty canvas pans smoothly instead of boxing.
+    let offset_before_pan = app.camera.offset;
+    let empty_a = Pos2::new(640.0, 520.0);
+    let empty_b = Pos2::new(680.0, 540.0);
+    let empty_c = Pos2::new(720.0, 560.0);
+
+    let mut pan_press = default_input(1280.0, 800.0);
+    pan_press.events.push(Event::PointerMoved(empty_a));
+    pan_press.events.push(Event::PointerButton {
+        pos: empty_a,
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
+    run_frame(&mut app, &ctx, pan_press);
+
+    let mut pan_drag = default_input(1280.0, 800.0);
+    pan_drag.events.push(Event::PointerMoved(empty_b));
+    run_frame(&mut app, &ctx, pan_drag);
+
+    let mut pan_release = default_input(1280.0, 800.0);
+    pan_release.events.push(Event::PointerMoved(empty_c));
+    pan_release.events.push(Event::PointerButton {
+        pos: empty_c,
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    run_frame(&mut app, &ctx, pan_release);
+    assert!(
+        (app.camera.offset.x - offset_before_pan.x).abs() > 1.0
+            || (app.camera.offset.y - offset_before_pan.y).abs() > 1.0,
+        "plain left-drag on background should pan the camera"
+    );
+
+    // Shift + Marquee drag from (-80, -60) to (180, 100) selects enclosed instances & wires.
     let p0 = app.camera.world_to_screen(Point::new(-80.0, -60.0));
     let p1 = app.camera.world_to_screen(Point::new(180.0, 100.0));
     let start = Pos2::new(p0.x as f32, p0.y as f32);
@@ -208,26 +243,29 @@ fn shift_click_and_marquee_box_select_multiple_objects_without_stealing_focus()
     let end = Pos2::new(p1.x as f32, p1.y as f32);
 
     let mut press = default_input(1280.0, 800.0);
+    press.modifiers = Modifiers::SHIFT;
     press.events.push(Event::PointerMoved(start));
     press.events.push(Event::PointerButton {
         pos: start,
         button: PointerButton::Primary,
         pressed: true,
-        modifiers: Modifiers::NONE,
+        modifiers: Modifiers::SHIFT,
     });
     run_frame(&mut app, &ctx, press);
 
     let mut drag = default_input(1280.0, 800.0);
+    drag.modifiers = Modifiers::SHIFT;
     drag.events.push(Event::PointerMoved(mid));
     run_frame(&mut app, &ctx, drag);
 
     let mut release = default_input(1280.0, 800.0);
+    release.modifiers = Modifiers::SHIFT;
     release.events.push(Event::PointerMoved(end));
     release.events.push(Event::PointerButton {
         pos: end,
         button: PointerButton::Primary,
         pressed: false,
-        modifiers: Modifiers::NONE,
+        modifiers: Modifiers::SHIFT,
     });
     run_frame(&mut app, &ctx, release);
 
@@ -287,9 +325,17 @@ fn history_scrubber_navigates_edits_non_destructively() -> Result<(), String> {
         Some(4)
     );
 
-    // Non-destructive scrub to index 0 restores R1 without discarding steps 1 & 2.
+    // Non-destructive scrub to index 0 restores R1 without discarding steps 1 & 2,
+    // and preserves the user's current camera zoom and pan offset.
+    app.zoom_center(2.0);
+    app.camera.pan_by_screen(Point::new(45.0, -30.0));
+    let zoom_before_scrub = app.camera.zoom;
+    let offset_before_scrub = app.camera.offset;
     app.scrub_history(0);
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    assert!((app.camera.zoom - zoom_before_scrub).abs() < 1e-6);
+    assert!((app.camera.offset.x - offset_before_scrub.x).abs() < 1e-6);
+    assert!((app.camera.offset.y - offset_before_scrub.y).abs() < 1e-6);
     assert_eq!(app.session.history().cursor(), 0);
     assert_eq!(app.session.history().len(), 3);
     assert_eq!(
@@ -443,4 +489,670 @@ fn command_palette_opens_filters_and_dispatches_commands() -> Result<(), &'stati
     app.execute_palette_command("netlist.spice");
     assert!(app.show_spice_preview);
     Ok(())
+}
+
+fn press_key(ui_state: &mut FerroSchemUi, ctx: &egui::Context, key: Key) {
+    let mut input = default_input(1280.0, 800.0);
+    input.events.push(Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    });
+    run_frame(ui_state, ctx, input);
+}
+
+#[test]
+fn wire_tool_routes_manhattan_wire_flips_elbow_and_updates_connectivity()
+-> Result<(), Box<dyn std::error::Error>> {
+    use ferroschem_ui_egui::{ActiveTool, WireElbowMode};
+
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    let initial_wires = app
+        .session
+        .document
+        .as_schematic()
+        .map_or(0, |s| s.wires.len());
+
+    // Press `W` to enter Wire tool -> switches ribbon to Edit tab.
+    press_key(&mut app, &ctx, Key::W);
+    assert_eq!(app.active_tool, ActiveTool::Wire);
+    assert!(
+        app.last_layout
+            .registered_controls
+            .contains("ribbon.tool.wire")
+    );
+    assert!(
+        app.last_layout
+            .registered_controls
+            .contains("ribbon.wire.elbow")
+    );
+
+    // Click start at (-20, -100) and end at (60, -60) -> HorizontalFirst adds 2 segments.
+    let p0 = app.camera.world_to_screen(Point::new(-20.0, -100.0));
+    let p1 = app.camera.world_to_screen(Point::new(60.0, -60.0));
+    click_at(
+        &mut app,
+        &ctx,
+        Pos2::new(p0.x as f32, p0.y as f32),
+        Modifiers::NONE,
+    );
+    click_at(
+        &mut app,
+        &ctx,
+        Pos2::new(p1.x as f32, p1.y as f32),
+        Modifiers::NONE,
+    );
+
+    let after_first = app
+        .session
+        .document
+        .as_schematic()
+        .map_or(0, |s| s.wires.len());
+    assert_eq!(after_first, initial_wires + 2);
+
+    // Press `Space` to flip elbow mode to VerticalFirst, then click next chained point.
+    press_key(&mut app, &ctx, Key::Space);
+    assert_eq!(app.wire_draw.elbow, WireElbowMode::VerticalFirst);
+    let p2 = app.camera.world_to_screen(Point::new(100.0, -20.0));
+    click_at(
+        &mut app,
+        &ctx,
+        Pos2::new(p2.x as f32, p2.y as f32),
+        Modifiers::NONE,
+    );
+
+    // Press `Esc` once to cancel active wire chain, twice to return to Select tool.
+    press_key(&mut app, &ctx, Key::Escape);
+    assert!(app.wire_draw.start.is_none());
+    assert_eq!(app.active_tool, ActiveTool::Wire);
+    press_key(&mut app, &ctx, Key::Escape);
+    assert_eq!(app.active_tool, ActiveTool::Select);
+
+    // Undo removes chained segments cleanly.
+    app.undo()?;
+    app.undo()?;
+    assert_eq!(
+        app.session.document.as_schematic().map(|s| s.wires.len()),
+        Some(initial_wires)
+    );
+    Ok(())
+}
+
+#[test]
+fn place_tool_pre_rotates_places_auto_named_instance_and_renders_png()
+-> Result<(), Box<dyn std::error::Error>> {
+    use ferroschem_ui_egui::ActiveTool;
+
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+
+    // Press `I` to enter Place tool, ensure resistor symbol selected, press `R` to pre-rotate.
+    press_key(&mut app, &ctx, Key::I);
+    assert_eq!(app.active_tool, ActiveTool::Place);
+    assert!(
+        app.last_layout
+            .registered_controls
+            .contains("ribbon.tool.place")
+    );
+    app.place_tool.symbol = "res.sym".to_owned();
+    press_key(&mut app, &ctx, Key::R);
+    assert_eq!(app.place_tool.rot, Rotation::Deg90);
+
+    // Click at (200, 40) to place R2 rotated 90°.
+    let pos_s = app.camera.world_to_screen(Point::new(200.0, 40.0));
+    click_at(
+        &mut app,
+        &ctx,
+        Pos2::new(pos_s.x as f32, pos_s.y as f32),
+        Modifiers::NONE,
+    );
+
+    let sch = app
+        .session
+        .document
+        .as_schematic()
+        .ok_or("expected schematic")?;
+    assert_eq!(sch.instances.len(), 6);
+    assert_eq!(sch.instances[5].instance_name(), Some("R2"));
+    assert_eq!(sch.instances[5].rot, Rotation::Deg90);
+
+    // Tier 1 offscreen PNG verification of the edited schematic.
+    let png_res = app.session.execute(
+        "view.render",
+        &json!({ "format": "png", "width": 320, "height": 240 }),
+    )?;
+    let b64 = png_res
+        .get("png_base64")
+        .and_then(|v| v.as_str())
+        .ok_or("missing png_base64")?;
+    let raw_png = ferroschem_engine::base64::decode(b64)?;
+    assert!(raw_png.starts_with(b"\x89PNG\r\n\x1a\n"));
+
+    app.undo()?;
+    assert_eq!(
+        app.session
+            .document
+            .as_schematic()
+            .map(|s| s.instances.len()),
+        Some(5)
+    );
+    Ok(())
+}
+
+#[test]
+fn drag_move_selected_instance_commits_single_undo_step() -> Result<(), String> {
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+
+    // Click R1 at (40, -40) to select instance 1.
+    let r1_start_world = Point::new(40.0, -40.0);
+    let r1_s = app.camera.world_to_screen(r1_start_world);
+    let p_start = Pos2::new(r1_s.x as f32, r1_s.y as f32);
+    click_at(&mut app, &ctx, p_start, Modifiers::NONE);
+    assert_eq!(
+        app.session
+            .selection
+            .instances
+            .iter()
+            .copied()
+            .collect::<Vec<_>>(),
+        vec![1]
+    );
+    let hist_before = app.session.history().len();
+
+    // Drag R1 from (40, -40) to (80, -20) -> commits a single `edit.move` step on release.
+    let r1_end_s = app.camera.world_to_screen(Point::new(80.0, -20.0));
+    let p_end = Pos2::new(r1_end_s.x as f32, r1_end_s.y as f32);
+    let p_mid = Pos2::new((p_start.x + p_end.x) * 0.5, (p_start.y + p_end.y) * 0.5);
+
+    let mut press = default_input(1280.0, 800.0);
+    press.events.push(Event::PointerMoved(p_start));
+    press.events.push(Event::PointerButton {
+        pos: p_start,
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
+    run_frame(&mut app, &ctx, press);
+
+    let mut drag = default_input(1280.0, 800.0);
+    drag.events.push(Event::PointerMoved(p_mid));
+    run_frame(&mut app, &ctx, drag);
+
+    let mut release = default_input(1280.0, 800.0);
+    release.events.push(Event::PointerMoved(p_end));
+    release.events.push(Event::PointerButton {
+        pos: p_end,
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    run_frame(&mut app, &ctx, release);
+
+    assert_eq!(app.session.history().len(), hist_before + 1);
+    let moved_pos = app
+        .session
+        .document
+        .as_schematic()
+        .and_then(|s| s.instances.get(1))
+        .map(|i| i.pos);
+    assert_eq!(moved_pos, Some(Point::new(80.0, -20.0)));
+
+    app.undo()?;
+    let restored_pos = app
+        .session
+        .document
+        .as_schematic()
+        .and_then(|s| s.instances.get(1))
+        .map(|i| i.pos);
+    assert_eq!(restored_pos, Some(r1_start_world));
+    Ok(())
+}
+
+#[test]
+fn clicks_small_wire_adjacent_to_resistor_pin_without_selecting_resistor() {
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    // Let floating `Area` panels settle to their actual widths before clicking.
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+
+    // Short wire above C1: N 120 -40 120 -10 -> click (120, -25) must hit wire 2, not C1.
+    let w2_s = app.camera.world_to_screen(Point::new(120.0, -25.0));
+    click_at(
+        &mut app,
+        &ctx,
+        Pos2::new(w2_s.x as f32, w2_s.y as f32),
+        Modifiers::NONE,
+    );
+    assert!(app.session.selection.instances.is_empty());
+    assert_eq!(
+        app.session
+            .selection
+            .wires
+            .iter()
+            .copied()
+            .collect::<Vec<_>>(),
+        vec![2]
+    );
+
+    // Wire N -60 -40 10 -40 adjacent to R1's left pin (10, -40) -> click (2, -40) hits wire 0.
+    let w0_s = app.camera.world_to_screen(Point::new(2.0, -40.0));
+    click_at(
+        &mut app,
+        &ctx,
+        Pos2::new(w0_s.x as f32, w0_s.y as f32),
+        Modifiers::NONE,
+    );
+    assert!(app.session.selection.instances.is_empty());
+    assert_eq!(
+        app.session
+            .selection
+            .wires
+            .iter()
+            .copied()
+            .collect::<Vec<_>>(),
+        vec![0]
+    );
+
+    // Clicking inside R1's body at (40, -40) selects R1 (instance 1).
+    let r1_s = app.camera.world_to_screen(Point::new(40.0, -40.0));
+    click_at(
+        &mut app,
+        &ctx,
+        Pos2::new(r1_s.x as f32, r1_s.y as f32),
+        Modifiers::NONE,
+    );
+    assert_eq!(
+        app.session
+            .selection
+            .instances
+            .iter()
+            .copied()
+            .collect::<Vec<_>>(),
+        vec![1]
+    );
+    assert!(app.session.selection.wires.is_empty());
+}
+
+#[test]
+fn esc_in_workspace_never_exits_to_home_and_history_bar_height_is_unclipped() {
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+
+    let top_h = app.last_layout.top_bar_rect.map_or(0.0, |r| r.height());
+    let hist_h = app.last_layout.history_bar_rect.map_or(0.0, |r| r.height());
+    assert!(top_h >= 36.0, "expected >=36px top bar, got {top_h}");
+    assert!(hist_h >= 36.0, "expected >=36px history bar, got {hist_h}");
+
+    // Press B to verify Box Select tool shortcut and ribbon control.
+    press_key(&mut app, &ctx, Key::B);
+    assert_eq!(app.active_tool, ferroschem_ui_egui::ActiveTool::BoxSelect);
+    assert!(
+        app.last_layout
+            .registered_controls
+            .contains("ribbon.tool.box_select")
+    );
+
+    // Esc peels back active tool -> stays in Workspace even on repeated Esc presses.
+    press_key(&mut app, &ctx, Key::Escape);
+    assert_eq!(app.active_tool, ferroschem_ui_egui::ActiveTool::Select);
+    assert_eq!(app.view, ferroschem_ui_egui::AppView::Workspace);
+
+    press_key(&mut app, &ctx, Key::Escape);
+    assert_eq!(app.view, ferroschem_ui_egui::AppView::Workspace);
+}
+
+#[test]
+fn wire_tool_magnetically_snaps_to_pins_auto_finishes_chain_and_adjusts_grid() {
+    use ferroschem_ui_egui::ActiveTool;
+
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+
+    // Default pin grid is 10.0, `[` steps finer to 5.0, `]` steps coarser to 10.0 then 20.0.
+    assert_eq!(app.grid_spacing, 10.0);
+    press_key(&mut app, &ctx, Key::OpenBracket);
+    assert_eq!(app.grid_spacing, 5.0);
+    press_key(&mut app, &ctx, Key::CloseBracket);
+    assert_eq!(app.grid_spacing, 10.0);
+    press_key(&mut app, &ctx, Key::CloseBracket);
+    assert_eq!(app.grid_spacing, 20.0);
+
+    // Enter Wire tool -> verify Edit grid controls and bottom nav spacing chip register.
+    press_key(&mut app, &ctx, Key::W);
+    assert_eq!(app.active_tool, ActiveTool::Wire);
+    assert!(
+        app.last_layout
+            .registered_controls
+            .contains("ribbon.grid.spacing")
+    );
+    assert!(
+        app.last_layout
+            .registered_controls
+            .contains("nav.grid.spacing")
+    );
+
+    // Even on coarse grid (20.0), clicking near R1's right pin (70, -40) snaps magnetically to
+    // exact (70, -40) and clicking near C1's bottom pin (120, 50) snaps to exact (120, 50) and
+    // auto-finishes the wire chain cleanly.
+    let wires_before = app
+        .session
+        .document
+        .as_schematic()
+        .map_or(0, |s| s.wires.len());
+    let start_s = app.camera.world_to_screen(Point::new(71.5, -39.0));
+    click_at(
+        &mut app,
+        &ctx,
+        Pos2::new(start_s.x as f32, start_s.y as f32),
+        Modifiers::NONE,
+    );
+    assert_eq!(app.wire_draw.start, Some(Point::new(70.0, -40.0)));
+
+    let end_s = app.camera.world_to_screen(Point::new(121.0, 51.0));
+    click_at(
+        &mut app,
+        &ctx,
+        Pos2::new(end_s.x as f32, end_s.y as f32),
+        Modifiers::NONE,
+    );
+
+    assert!(app.wire_draw.start.is_none());
+    assert_eq!(app.active_tool, ActiveTool::Wire);
+    let sch = app.session.document.as_schematic();
+    assert!(sch.is_some_and(|s| s.wires.len() > wires_before));
+    assert!(sch.is_some_and(|s| {
+        s.wires.iter().any(|w| {
+            (w.a == Point::new(70.0, -40.0) || w.b == Point::new(70.0, -40.0))
+                || (w.a == Point::new(120.0, 50.0) || w.b == Point::new(120.0, 50.0))
+        })
+    }));
+}
+
+fn drag_pointer(
+    ui_state: &mut FerroSchemUi,
+    ctx: &egui::Context,
+    button: PointerButton,
+    start: Pos2,
+    end: Pos2,
+    modifiers: Modifiers,
+) {
+    let mid = Pos2::new((start.x + end.x) * 0.5, (start.y + end.y) * 0.5);
+
+    let mut press = default_input(1280.0, 800.0);
+    press.modifiers = modifiers;
+    press.events.push(Event::PointerMoved(start));
+    press.events.push(Event::PointerButton {
+        pos: start,
+        button,
+        pressed: true,
+        modifiers,
+    });
+    run_frame(ui_state, ctx, press);
+
+    let mut drag = default_input(1280.0, 800.0);
+    drag.modifiers = modifiers;
+    drag.events.push(Event::PointerMoved(mid));
+    run_frame(ui_state, ctx, drag);
+
+    let mut release = default_input(1280.0, 800.0);
+    release.modifiers = modifiers;
+    release.events.push(Event::PointerMoved(end));
+    release.events.push(Event::PointerButton {
+        pos: end,
+        button,
+        pressed: false,
+        modifiers,
+    });
+    run_frame(ui_state, ctx, release);
+}
+
+#[test]
+fn navigation_presets_drive_secondary_middle_marquee_and_scroll_pan() {
+    use ferroschem_ui_egui::{ActiveTool, HomeSection, NavigationPreset};
+
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+
+    let box_a_s = app.camera.world_to_screen(Point::new(-80.0, -60.0));
+    let box_b_s = app.camera.world_to_screen(Point::new(180.0, 100.0));
+    let box_a = Pos2::new(box_a_s.x as f32, box_a_s.y as f32);
+    let box_b = Pos2::new(box_b_s.x as f32, box_b_s.y as f32);
+
+    // 1. Default Pan-First (Trackpad): Secondary-drag (2-finger click-drag) marquee selects.
+    assert_eq!(app.navigation.preset, NavigationPreset::PanFirstTrackpad);
+    drag_pointer(
+        &mut app,
+        &ctx,
+        PointerButton::Secondary,
+        box_a,
+        box_b,
+        Modifiers::NONE,
+    );
+    assert!(app.session.selection.instances.len() >= 2);
+    assert!(!app.session.selection.wires.is_empty());
+
+    // Middle-drag also marquee selects in Trackpad preset.
+    app.clear_selection();
+    drag_pointer(
+        &mut app,
+        &ctx,
+        PointerButton::Middle,
+        box_a,
+        box_b,
+        Modifiers::NONE,
+    );
+    assert!(app.session.selection.instances.len() >= 2);
+
+    // In Wire tool, Secondary-drag pans smoothly instead of cancelling, while short right-click cancels.
+    press_key(&mut app, &ctx, Key::W);
+    assert_eq!(app.active_tool, ActiveTool::Wire);
+    let offset_before_wire_pan = app.camera.offset;
+    drag_pointer(
+        &mut app,
+        &ctx,
+        PointerButton::Secondary,
+        Pos2::new(640.0, 520.0),
+        Pos2::new(720.0, 560.0),
+        Modifiers::NONE,
+    );
+    assert!(
+        (app.camera.offset.x - offset_before_wire_pan.x).abs() > 1.0,
+        "secondary drag should pan in Wire tool"
+    );
+    assert_eq!(app.active_tool, ActiveTool::Wire);
+
+    let mut rc_press = default_input(1280.0, 800.0);
+    rc_press
+        .events
+        .push(Event::PointerMoved(Pos2::new(640.0, 520.0)));
+    rc_press.events.push(Event::PointerButton {
+        pos: Pos2::new(640.0, 520.0),
+        button: PointerButton::Secondary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
+    run_frame(&mut app, &ctx, rc_press);
+    let mut rc_release = default_input(1280.0, 800.0);
+    rc_release
+        .events
+        .push(Event::PointerMoved(Pos2::new(640.0, 520.0)));
+    rc_release.events.push(Event::PointerButton {
+        pos: Pos2::new(640.0, 520.0),
+        button: PointerButton::Secondary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    run_frame(&mut app, &ctx, rc_release);
+    assert_eq!(app.active_tool, ActiveTool::Select);
+
+    // 2. Pan-First (Mouse): Secondary-drag pans; Middle-drag marquee selects.
+    app.navigation.apply_preset(NavigationPreset::PanFirstMouse);
+    app.clear_selection();
+    let before_mouse_pan = app.camera.offset;
+    drag_pointer(
+        &mut app,
+        &ctx,
+        PointerButton::Secondary,
+        Pos2::new(640.0, 520.0),
+        Pos2::new(700.0, 550.0),
+        Modifiers::NONE,
+    );
+    assert!((app.camera.offset.x - before_mouse_pan.x).abs() > 1.0);
+    assert!(app.session.selection.is_empty());
+
+    let box_a_s = app.camera.world_to_screen(Point::new(-80.0, -60.0));
+    let box_b_s = app.camera.world_to_screen(Point::new(180.0, 100.0));
+    drag_pointer(
+        &mut app,
+        &ctx,
+        PointerButton::Middle,
+        Pos2::new(box_a_s.x as f32, box_a_s.y as f32),
+        Pos2::new(box_b_s.x as f32, box_b_s.y as f32),
+        Modifiers::NONE,
+    );
+    assert!(app.session.selection.instances.len() >= 2);
+
+    // 3. Classic CAD: Left-drag on empty canvas marquee selects; Middle-drag pans.
+    app.navigation.apply_preset(NavigationPreset::ClassicCad);
+    app.clear_selection();
+    let box_a_s = app.camera.world_to_screen(Point::new(-80.0, -60.0));
+    let box_b_s = app.camera.world_to_screen(Point::new(180.0, 100.0));
+    drag_pointer(
+        &mut app,
+        &ctx,
+        PointerButton::Primary,
+        Pos2::new(box_a_s.x as f32, box_a_s.y as f32),
+        Pos2::new(box_b_s.x as f32, box_b_s.y as f32),
+        Modifiers::NONE,
+    );
+    assert!(app.session.selection.instances.len() >= 2);
+
+    let before_mid_pan = app.camera.offset;
+    drag_pointer(
+        &mut app,
+        &ctx,
+        PointerButton::Middle,
+        Pos2::new(640.0, 520.0),
+        Pos2::new(710.0, 550.0),
+        Modifiers::NONE,
+    );
+    assert!((app.camera.offset.x - before_mid_pan.x).abs() > 1.0);
+
+    // 4. `scroll_zooms = false`: plain scroll pans in 2D, while Cmd/Ctrl + scroll zooms.
+    app.navigation.scroll_zooms = false;
+    let offset_before_scroll = app.camera.offset;
+    let zoom_before_scroll = app.camera.zoom;
+    let mut scroll_pan = default_input(1280.0, 800.0);
+    scroll_pan
+        .events
+        .push(Event::PointerMoved(Pos2::new(640.0, 520.0)));
+    scroll_pan.events.push(Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::Vec2::new(30.0, -20.0),
+        modifiers: Modifiers::NONE,
+    });
+    run_frame(&mut app, &ctx, scroll_pan);
+    assert!(
+        (app.camera.offset.x - offset_before_scroll.x).abs() > 1.0
+            && (app.camera.offset.y - offset_before_scroll.y).abs() > 1.0
+    );
+    assert!((app.camera.zoom - zoom_before_scroll).abs() < 1e-6);
+
+    let mut scroll_zoom = default_input(1280.0, 800.0);
+    scroll_zoom.modifiers = Modifiers::COMMAND;
+    scroll_zoom
+        .events
+        .push(Event::PointerMoved(Pos2::new(640.0, 520.0)));
+    scroll_zoom.events.push(Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::Vec2::new(0.0, 40.0),
+        modifiers: Modifiers::COMMAND,
+    });
+    run_frame(&mut app, &ctx, scroll_zoom);
+    assert!(app.camera.zoom > zoom_before_scroll);
+
+    // 5. Home -> Preferences registers all navigation controls.
+    app.view = AppView::Home;
+    app.home_section = HomeSection::Preferences;
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    for control in [
+        "prefs.nav.pan_first_trackpad",
+        "prefs.nav.pan_first_mouse",
+        "prefs.nav.classic_cad",
+        "prefs.nav.scroll_zooms",
+    ] {
+        assert!(
+            app.last_layout.registered_controls.contains(control),
+            "missing preference control {control}"
+        );
+    }
+}
+
+#[test]
+fn drag_move_renders_symbol_body_and_pin_markers_live() {
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+
+    // Select R1 at (40, -40) and measure baseline stationary frame shape count.
+    let r1_s = app.camera.world_to_screen(Point::new(40.0, -40.0));
+    let p_start = Pos2::new(r1_s.x as f32, r1_s.y as f32);
+    click_at(&mut app, &ctx, p_start, Modifiers::NONE);
+    let base_output = run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    let base_shapes = base_output.shapes.len();
+
+    // Begin dragging R1 and capture shapes mid-drag before release.
+    let mut press = default_input(1280.0, 800.0);
+    press.events.push(Event::PointerMoved(p_start));
+    press.events.push(Event::PointerButton {
+        pos: p_start,
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
+    run_frame(&mut app, &ctx, press);
+
+    let r1_mid_s = app.camera.world_to_screen(Point::new(70.0, -40.0));
+    let p_mid = Pos2::new(r1_mid_s.x as f32, r1_mid_s.y as f32);
+    let mut drag = default_input(1280.0, 800.0);
+    drag.events.push(Event::PointerMoved(p_mid));
+    let mid_output = run_frame(&mut app, &ctx, drag);
+
+    // Resistor body (`res.sym` has 13 lines) + 2 pin markers + outline box adds >10 shapes mid-drag.
+    assert!(
+        mid_output.shapes.len() >= base_shapes + 10,
+        "expected full ghost symbol + pin markers mid-drag (base={base_shapes}, mid={})",
+        mid_output.shapes.len()
+    );
+
+    let mut release = default_input(1280.0, 800.0);
+    release.events.push(Event::PointerMoved(p_mid));
+    release.events.push(Event::PointerButton {
+        pos: p_mid,
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    run_frame(&mut app, &ctx, release);
+
+    let moved = app
+        .session
+        .document
+        .as_schematic()
+        .and_then(|s| s.instances.get(1))
+        .map(|i| i.pos);
+    assert_eq!(moved, Some(Point::new(70.0, -40.0)));
 }

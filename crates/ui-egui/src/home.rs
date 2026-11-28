@@ -4,7 +4,7 @@
 use egui::RichText;
 use ferroschem_render::PalettePreset;
 
-use crate::app::{AppView, FerroSchemUi, HomeSection, ShellLayoutSnapshot};
+use crate::app::{AppView, FerroSchemUi, HomeSection, NavigationPreset, ShellLayoutSnapshot};
 use crate::samples::builtin_samples;
 use crate::theme::{UiTheme, UiThemeId};
 
@@ -160,6 +160,33 @@ fn show_home_preferences(
     });
 
     ui.add_space(12.0);
+    ui.label(RichText::new("Canvas Navigation Preset").strong());
+    ui.horizontal(|ui| {
+        for preset in NavigationPreset::all() {
+            if ui
+                .selectable_label(ui_state.navigation.preset == preset, preset.label())
+                .clicked()
+            {
+                ui_state.navigation.apply_preset(preset);
+            }
+            layout.register(format!("prefs.nav.{}", preset.slug()));
+        }
+    });
+    ui.label(
+        RichText::new(ui_state.navigation.preset.summary())
+            .small()
+            .color(theme.text_muted),
+    );
+
+    ui.add_space(6.0);
+    let mod_key = crate::types::primary_mod_label();
+    ui.checkbox(
+        &mut ui_state.navigation.scroll_zooms,
+        format!("Scroll wheel zooms (off = 2D scroll pans, {mod_key}Scroll zooms)"),
+    );
+    layout.register("prefs.nav.scroll_zooms");
+
+    ui.add_space(12.0);
     ui.checkbox(&mut ui_state.show_ai_features, "Show AI features");
     layout.register("prefs.show_ai_features");
     ui.label(
@@ -170,27 +197,69 @@ fn show_home_preferences(
 }
 
 fn show_home_shortcuts(ui: &mut egui::Ui, theme: &UiTheme) {
+    let mod_key = crate::types::primary_mod_label();
+    let shift_mod = crate::types::shift_mod_label();
     ui.heading("Keyboard Shortcuts");
     ui.add_space(8.0);
-    for (key, desc) in [
-        ("S", "Open Search commands palette"),
-        ("F", "Fit design inside unoccluded canvas viewport"),
-        ("G", "Toggle background alignment grid"),
-        ("+ / -", "Zoom in / out at viewport center"),
+    let rows: Vec<(String, &'static str)> = vec![
         (
-            "Middle / Right Drag",
-            "Pan canvas (or Alt/Space + Left Drag)",
+            "W".to_owned(),
+            "Wire tool (magnetic pin/wire snap, auto-finish on pin/wire)",
         ),
-        ("Drag Left -> Right", "Marquee select enclosed objects"),
-        ("Drag Right -> Left", "Marquee select crossing objects"),
-        ("Shift + Click", "Toggle object in selection"),
-        ("R / X / Y", "Rotate 90° / Flip Horizontal / Flip Vertical"),
-        ("Del / Backspace", "Delete selected wires & instances"),
-        ("Cmd/Ctrl + Z", "Undo"),
-        ("Cmd/Ctrl + Shift + Z", "Redo"),
-        ("Cmd/Ctrl + A", "Select all"),
-        ("Esc", "Close palette / clear selection / toggle Home"),
-    ] {
+        ("I".to_owned(), "Place symbol tool"),
+        (
+            "B".to_owned(),
+            "Box Select tool (marquee enclosure/crossing)",
+        ),
+        (
+            "Space".to_owned(),
+            "Flip wire Manhattan elbow (or Pan in Select)",
+        ),
+        (
+            "[ / ]".to_owned(),
+            "Finer / coarser grid spacing (2.5 / 5 / 10 / 20 / 40)",
+        ),
+        (
+            "Left Drag".to_owned(),
+            "Pan canvas in Trackpad/Mouse presets (or move selected)",
+        ),
+        (
+            "2-Finger / Middle / Shift+Drag".to_owned(),
+            "Marquee select (Trackpad default; configurable in Preferences -> Canvas Navigation)",
+        ),
+        (
+            "Mid / Right / Alt+Drag".to_owned(),
+            "Pan canvas while in Wire/Place (short Right-click cancels)",
+        ),
+        ("S".to_owned(), "Open Search commands palette"),
+        (
+            "F".to_owned(),
+            "Fit design inside unoccluded canvas viewport",
+        ),
+        (format!("{mod_key}0"), "Fit design inside viewport"),
+        ("G".to_owned(), "Toggle background alignment grid"),
+        (
+            format!("{mod_key}+ / -"),
+            "Zoom in / out (or Pinch / Scroll / + / -)",
+        ),
+        ("Shift + Click".to_owned(), "Toggle object in selection"),
+        (
+            "R / X / Y".to_owned(),
+            "Rotate 90° / Flip Horizontal / Flip Vertical",
+        ),
+        (
+            "Del / Backspace".to_owned(),
+            "Delete selected wires & instances",
+        ),
+        (format!("{mod_key}Z"), "Undo"),
+        (format!("{shift_mod}Z"), "Redo"),
+        (format!("{mod_key}A"), "Select all"),
+        (
+            "Esc".to_owned(),
+            "Cancel wire / return to Select / clear selection",
+        ),
+    ];
+    for (key, desc) in rows {
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new(format!("[{key}]"))

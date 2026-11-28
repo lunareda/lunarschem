@@ -1,141 +1,33 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Top-level [`FerroSchemUi`] controller synchronizing with `L2 ferroschem-engine`
-//! (`SelectionSet`, bounded `History`, and monotonic `Session::revision()`).
+//! Top-level [`FerroSchemUi`] controller synchronizing interactive canvas tools,
+//! `L2` `SelectionSet`, bounded `History`, and `Session::revision()`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
-use egui::{Key, Rect};
-use ferroschem_core::{Document, LayerRole, PinDirection, Point};
+use egui::Rect;
+use ferroschem_core::{Document, LayerRole, Point};
 use ferroschem_engine::{SelectionSet, Session};
 use ferroschem_render::{
     Camera2d, LayerPalette, PalettePreset, Scene2d, SceneOptions, ViewportRect,
 };
-use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::canvas::{HitTarget, compute_unoccluded_viewport, draw_canvas};
+use crate::browser::show_browser_card;
+use crate::canvas::{CanvasToolInput, compute_unoccluded_viewport, draw_canvas};
 use crate::command_palette::show_command_palette;
 use crate::home::show_home_page;
 use crate::inspector::show_inspector_card;
 use crate::samples::{BuiltinSample, builtin_samples};
 use crate::shell::{
-    show_bottom_nav_pill, show_browser_card, show_floating_ribbon, show_history_scrubber,
-    show_spice_preview_card, show_top_app_bar,
+    show_bottom_nav_pill, show_floating_ribbon, show_history_scrubber, show_spice_preview_card,
+    show_top_app_bar,
 };
 use crate::theme::{UiTheme, UiThemeId};
-
-/// Active top-level page in the FerroSchem UI.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum AppView {
-    Home,
-    #[default]
-    Workspace,
-}
-
-/// Active left-sidebar tab on the Start/Home page.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum HomeSection {
-    #[default]
-    Start,
-    Preferences,
-    Shortcuts,
-    About,
-}
-
-/// Active command tab in the floating workspace ribbon.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum RibbonTab {
-    #[default]
-    View,
-    Inspect,
-}
-
-/// Layout rects and registered interactive widget IDs captured on the latest `ui()` frame.
-#[derive(Debug, Clone, Default)]
-pub struct ShellLayoutSnapshot {
-    pub top_bar_rect: Option<Rect>,
-    pub history_bar_rect: Option<Rect>,
-    pub canvas_rect: Option<Rect>,
-    pub unoccluded_rect: Option<ViewportRect>,
-    pub ribbon_rect: Option<Rect>,
-    pub browser_rect: Option<Rect>,
-    pub inspector_rect: Option<Rect>,
-    pub nav_pill_rect: Option<Rect>,
-    pub registered_controls: BTreeSet<String>,
-}
-
-impl ShellLayoutSnapshot {
-    pub fn register(&mut self, id: impl Into<String>) {
-        self.registered_controls.insert(id.into());
-    }
-}
-
-/// Net summary entry returned by `Session::execute("net.list", ...)`.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct UiNetSummary {
-    pub name: String,
-    pub bus_width: usize,
-    pub is_unnamed: bool,
-    pub is_global: bool,
-    pub global_kind: Option<String>,
-    pub is_port: bool,
-    pub is_noconn: bool,
-    pub wire_count: usize,
-    pub device_pin_count: usize,
-}
-
-/// Port summary entry returned by `Session::execute("net.list", ...)`.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct UiPortSummary {
-    pub name: String,
-    pub direction: PinDirection,
-    pub net: String,
-    pub instance_index: usize,
-}
-
-/// Pin-to-net binding returned by `Session::execute("net.list", ...)`.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct UiPinNet {
-    pub instance_index: usize,
-    pub pin_index: usize,
-    pub net: String,
-}
-
-/// Cached schematic connectivity summary queried through `Session::execute("net.list", ...)`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-pub struct UiConnectivityCache {
-    pub nets: Vec<UiNetSummary>,
-    pub ports: Vec<UiPortSummary>,
-    pub wire_to_net: BTreeMap<String, String>,
-    pub pin_to_net: Vec<UiPinNet>,
-    pub diagnostics: Vec<Value>,
-    pub has_shorts: bool,
-}
-
-/// Connected pin reference returned by `Session::execute("net.inspect", ...)`.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct UiPinRef {
-    pub instance_index: usize,
-    pub instance_name: Option<String>,
-    pub pin_index: usize,
-    pub pin_name: String,
-}
-
-/// Detailed net inspection payload returned by `Session::execute("net.inspect", ...)`.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct UiNetDetails {
-    pub name: String,
-    pub bus_width: usize,
-    pub signals: Vec<String>,
-    pub is_unnamed: bool,
-    pub is_global: bool,
-    pub global_kind: Option<String>,
-    pub is_port: bool,
-    pub is_noconn: bool,
-    pub wire_indices: Vec<usize>,
-    pub device_pins: Vec<UiPinRef>,
-    pub label_instances: Vec<usize>,
-}
+pub use crate::types::{
+    ActiveTool, AppView, DragAction, DragMoveState, HomeSection, NavigationConfig,
+    NavigationPreset, PlaceToolState, RibbonTab, ShellLayoutSnapshot, UiConnectivityCache,
+    UiNetDetails, UiNetSummary, UiPinNet, UiPinRef, UiPortSummary, WireDrawState, WireElbowMode,
+};
 
 /// Complete framework-hosted `egui` viewer & editor state shared by desktop (`eframe`),
 /// web (`wasm32`), and Tier 2 headless `egui::Context` tests.
@@ -144,6 +36,10 @@ pub struct FerroSchemUi {
     pub view: AppView,
     pub home_section: HomeSection,
     pub ribbon_tab: RibbonTab,
+    pub active_tool: ActiveTool,
+    pub wire_draw: WireDrawState,
+    pub place_tool: PlaceToolState,
+    pub drag_move: Option<DragMoveState>,
     pub theme_id: UiThemeId,
     pub palette_preset: PalettePreset,
     pub camera: Camera2d,
@@ -151,6 +47,7 @@ pub struct FerroSchemUi {
     pub show_pins: bool,
     pub show_hidden_text: bool,
     pub grid_spacing: f64,
+    pub navigation: NavigationConfig,
     pub hidden_layers: Vec<LayerRole>,
     pub layer_drag_target: Option<bool>,
     pub browser_collapsed: bool,
@@ -172,10 +69,10 @@ pub struct FerroSchemUi {
     pub recent_docs: Vec<String>,
     pub last_command_error: Option<String>,
     pub last_layout: ShellLayoutSnapshot,
-    cached_revision: Option<u64>,
+    pub(crate) cached_revision: Option<u64>,
     inspector_draft_key: Option<(u64, SelectionSet)>,
-    pending_fit: bool,
-    refit_on_viewport_change: bool,
+    pub(crate) pending_fit: bool,
+    pub(crate) refit_on_viewport_change: bool,
     fitted_canvas_size: Option<(f32, f32)>,
 }
 
@@ -210,13 +107,18 @@ impl FerroSchemUi {
             view: AppView::Workspace,
             home_section: HomeSection::Start,
             ribbon_tab: RibbonTab::View,
+            active_tool: ActiveTool::Select,
+            wire_draw: WireDrawState::default(),
+            place_tool: PlaceToolState::default(),
+            drag_move: None,
             theme_id: UiThemeId::FerroDark,
             palette_preset: PalettePreset::DarkIc,
             camera: Camera2d::default(),
             show_grid: true,
             show_pins: true,
             show_hidden_text: false,
-            grid_spacing: 20.0,
+            grid_spacing: 10.0,
+            navigation: NavigationConfig::default(),
             hidden_layers: Vec::new(),
             layer_drag_target: None,
             browser_collapsed: false,
@@ -286,6 +188,7 @@ impl FerroSchemUi {
         self.session
             .execute("doc.load", &json!({ "name": name, "text": text }))
             .map_err(|e| e.to_string())?;
+        self.reset_transient_state();
         self.selected_net = None;
         self.inspected_net = None;
         self.spice_preview = None;
@@ -303,6 +206,7 @@ impl FerroSchemUi {
         self.session
             .execute("hier.descend", &json!({ "instance": instance_name }))
             .map_err(|e| e.to_string())?;
+        self.reset_transient_state();
         self.selected_net = None;
         self.inspected_net = None;
         self.spice_preview = None;
@@ -318,6 +222,7 @@ impl FerroSchemUi {
         self.session
             .execute("hier.ascend", &json!({}))
             .map_err(|e| e.to_string())?;
+        self.reset_transient_state();
         self.selected_net = None;
         self.inspected_net = None;
         self.spice_preview = None;
@@ -326,212 +231,6 @@ impl FerroSchemUi {
         self.pending_fit = true;
         self.refit_on_viewport_change = true;
         Ok(())
-    }
-
-    /// Scrub non-destructively to history snapshot `idx` via `edit.history.goto`.
-    pub fn scrub_history(&mut self, idx: usize) {
-        if self
-            .session
-            .execute("edit.history.goto", &json!({ "index": idx }))
-            .is_ok()
-        {
-            self.selected_net = None;
-            self.inspected_net = None;
-            self.sync_from_revision();
-            self.pending_fit = true;
-            self.refit_on_viewport_change = true;
-        }
-    }
-
-    /// Undo the active sheet's latest edit via `edit.undo`.
-    pub fn undo(&mut self) -> Result<(), String> {
-        self.session
-            .execute("edit.undo", &Value::Null)
-            .map(|_| ())
-            .map_err(|e| {
-                self.last_command_error = Some(e.to_string());
-                e.to_string()
-            })?;
-        self.sync_from_revision();
-        Ok(())
-    }
-
-    /// Redo one undone step on the active sheet via `edit.redo`.
-    pub fn redo(&mut self) -> Result<(), String> {
-        self.session
-            .execute("edit.redo", &Value::Null)
-            .map(|_| ())
-            .map_err(|e| {
-                self.last_command_error = Some(e.to_string());
-                e.to_string()
-            })?;
-        self.sync_from_revision();
-        Ok(())
-    }
-
-    /// Apply a single canvas/browser click hit via `sel.set` / `sel.clear`.
-    pub fn select_hit(&mut self, hit: HitTarget, add_toggle: bool) {
-        let mode = if add_toggle { "toggle" } else { "replace" };
-        match hit {
-            HitTarget::None => {
-                if !add_toggle {
-                    self.clear_selection();
-                }
-            }
-            HitTarget::Instance(idx) => {
-                let _ = self
-                    .session
-                    .execute("sel.set", &json!({ "instances": [idx], "mode": mode }));
-                self.select_net(None);
-            }
-            HitTarget::Wire(idx) => {
-                let _ = self
-                    .session
-                    .execute("sel.set", &json!({ "wires": [idx], "mode": mode }));
-                self.select_net(None);
-            }
-            HitTarget::Pin(idx) => {
-                let _ = self
-                    .session
-                    .execute("sel.set", &json!({ "pins": [idx], "mode": mode }));
-                self.select_net(None);
-            }
-        }
-    }
-
-    /// Apply a world-space marquee box selection via `sel.box`.
-    pub fn select_box(&mut self, a: Point, b: Point, crossing: bool, add_toggle: bool) {
-        let mode = if add_toggle { "add" } else { "replace" };
-        let _ = self.session.execute(
-            "sel.box",
-            &json!({
-                "min": [a.x, a.y],
-                "max": [b.x, b.y],
-                "crossing": crossing,
-                "mode": mode,
-            }),
-        );
-        self.select_net(None);
-    }
-
-    pub fn clear_selection(&mut self) {
-        let _ = self.session.execute("sel.clear", &Value::Null);
-    }
-
-    pub fn select_all(&mut self) {
-        let _ = self.session.execute("sel.all", &Value::Null);
-        self.select_net(None);
-    }
-
-    /// Delete the current selection via `edit.delete`.
-    pub fn delete_selection(&mut self) -> Result<(), String> {
-        self.session
-            .execute("edit.delete", &Value::Null)
-            .map(|_| ())
-            .map_err(|e| {
-                self.last_command_error = Some(e.to_string());
-                e.to_string()
-            })?;
-        self.sync_from_revision();
-        Ok(())
-    }
-
-    /// Rotate selected instances by `turns` quarter-turns via `sch.instance.rotate`.
-    pub fn rotate_selected_instances(&mut self, turns: i32) -> Result<(), String> {
-        self.session
-            .execute("sch.instance.rotate", &json!({ "turns": turns }))
-            .map(|_| ())
-            .map_err(|e| {
-                self.last_command_error = Some(e.to_string());
-                e.to_string()
-            })?;
-        self.sync_from_revision();
-        Ok(())
-    }
-
-    /// Flip selected instances across `"x"` or `"y"` via `sch.instance.flip`.
-    pub fn flip_selected_instances(&mut self, axis: &str) -> Result<(), String> {
-        self.session
-            .execute("sch.instance.flip", &json!({ "axis": axis }))
-            .map(|_| ())
-            .map_err(|e| {
-                self.last_command_error = Some(e.to_string());
-                e.to_string()
-            })?;
-        self.sync_from_revision();
-        Ok(())
-    }
-
-    /// Update or insert a property via `sch.prop.set`.
-    pub fn set_property(&mut self, target: Value, key: &str, value: &str) -> Result<(), String> {
-        self.session
-            .execute(
-                "sch.prop.set",
-                &json!({ "target": target, "key": key, "value": value }),
-            )
-            .map(|_| ())
-            .map_err(|e| {
-                self.last_command_error = Some(e.to_string());
-                e.to_string()
-            })?;
-        self.sync_from_revision();
-        Ok(())
-    }
-
-    /// Remove a property via `sch.prop.remove`.
-    pub fn remove_property(&mut self, target: Value, key: &str) -> Result<(), String> {
-        self.session
-            .execute("sch.prop.remove", &json!({ "target": target, "key": key }))
-            .map(|_| ())
-            .map_err(|e| {
-                self.last_command_error = Some(e.to_string());
-                e.to_string()
-            })?;
-        self.sync_from_revision();
-        Ok(())
-    }
-
-    /// Toggle the `Search commands [S]` palette.
-    pub fn toggle_command_palette(&mut self) {
-        self.command_palette_open = !self.command_palette_open;
-        if self.command_palette_open {
-            self.command_palette_focus_pending = true;
-            self.command_palette_query.clear();
-        }
-    }
-
-    /// Execute a command chosen from `Search commands [S]`.
-    pub fn execute_palette_command(&mut self, id: &str) {
-        let res = match id {
-            "edit.undo" => self.undo(),
-            "edit.redo" => self.redo(),
-            "edit.delete" => self.delete_selection(),
-            "sel.all" => {
-                self.select_all();
-                Ok(())
-            }
-            "sel.clear" => {
-                self.clear_selection();
-                Ok(())
-            }
-            "hier.ascend" => self.ascend_hierarchy(),
-            "netlist.spice" => {
-                self.generate_spice_preview();
-                Ok(())
-            }
-            "sch.instance.rotate" => self.rotate_selected_instances(1),
-            "sch.instance.flip" => self.flip_selected_instances("x"),
-            other => self
-                .session
-                .execute(other, &Value::Null)
-                .map(|_| ())
-                .map_err(|e| e.to_string()),
-        };
-        if let Err(err) = res {
-            self.last_command_error = Some(err);
-        } else {
-            self.sync_from_revision();
-        }
     }
 
     /// Keep `inspector_prop_drafts` synchronized with the active single selection & revision.
@@ -729,16 +428,13 @@ impl FerroSchemUi {
 
         let scene = self.current_scene();
         let mut canvas_rect_captured = Rect::NOTHING;
-        let mut clicked_hit = None;
-        let mut marquee_box = None;
-        let mut hovered_world = None;
-        let mut user_navigated = false;
+        let mut canvas_out = crate::canvas::CanvasOutput::default();
 
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ctx, |ui| {
                 canvas_rect_captured = ui.available_rect_before_wrap();
-                let out = draw_canvas(
+                canvas_out = draw_canvas(
                     ui,
                     &scene,
                     &mut self.camera,
@@ -746,26 +442,46 @@ impl FerroSchemUi {
                     &self.session.library,
                     &self.hidden_layers,
                     self.show_grid,
-                    self.grid_spacing,
-                    &self.session.selection,
-                    &mut self.marquee_anchor,
+                    CanvasToolInput {
+                        active_tool: self.active_tool,
+                        snap_to_grid: self.session.snap_to_grid,
+                        grid_spacing: self.grid_spacing,
+                        navigation: self.navigation,
+                        selection: &self.session.selection,
+                        marquee_anchor: &mut self.marquee_anchor,
+                        wire_draw: &mut self.wire_draw,
+                        place_tool: &self.place_tool,
+                        drag_move: &mut self.drag_move,
+                    },
                 );
-                hovered_world = out.hovered_world;
-                clicked_hit = out.clicked_hit;
-                marquee_box = out.marquee_box;
-                user_navigated = out.panned || out.zoomed;
                 layout.register("canvas.viewport");
             });
 
-        self.hovered_world = hovered_world;
-        if user_navigated {
+        self.hovered_world = canvas_out.hovered_world;
+        if canvas_out.panned || canvas_out.zoomed {
             self.refit_on_viewport_change = false;
         }
-        if let Some((hit, shift)) = clicked_hit {
+        if let Some((hit, shift)) = canvas_out.clicked_hit {
             self.select_hit(hit, shift);
         }
-        if let Some((a, b, crossing, shift)) = marquee_box {
+        if let Some((a, b, crossing, shift)) = canvas_out.marquee_box {
             self.select_box(a, b, crossing, shift);
+        }
+        if let Some((a, b, elbow)) = canvas_out.wire_commit {
+            self.commit_wire(a, b, elbow);
+        }
+        if let Some(pos) = canvas_out.place_commit {
+            self.commit_place(pos);
+        }
+        if let Some((dx, dy)) = canvas_out.move_commit {
+            self.commit_move_selection(dx, dy);
+        }
+        if canvas_out.cancel_tool_step {
+            if self.wire_draw.start.is_some() {
+                self.wire_draw.start = None;
+            } else {
+                self.set_tool(ActiveTool::Select);
+            }
         }
         layout.canvas_rect = Some(canvas_rect_captured);
 
@@ -774,6 +490,7 @@ impl FerroSchemUi {
         let right_w = show_inspector_card(self, ctx, theme, canvas_rect_captured, layout);
         show_bottom_nav_pill(self, ctx, theme, canvas_rect_captured, layout);
         show_spice_preview_card(self, ctx, theme, canvas_rect_captured, layout);
+        show_error_toast(self, ctx, theme, canvas_rect_captured, layout);
         show_command_palette(self, ctx, theme, canvas_rect_captured, layout);
 
         let top_inset = layout
@@ -808,120 +525,50 @@ impl FerroSchemUi {
         }
     }
 
-    fn handle_keyboard_shortcuts(&mut self, ctx: &egui::Context) {
-        if ctx.input(|i| i.key_pressed(Key::Escape)) && self.command_palette_open {
-            self.command_palette_open = false;
-            self.command_palette_query.clear();
-            return;
-        }
-        if ctx.wants_keyboard_input() {
-            return;
-        }
-
-        let (
-            cmd,
-            shift,
-            fit,
-            grid,
-            esc,
-            zoom_in,
-            zoom_out,
-            search,
-            rot,
-            flip_x,
-            flip_y,
-            del,
-            z,
-            y,
-            a,
-        ) = ctx.input(|i| {
-            (
-                i.modifiers.command,
-                i.modifiers.shift,
-                i.key_pressed(Key::F),
-                i.key_pressed(Key::G),
-                i.key_pressed(Key::Escape),
-                i.key_pressed(Key::Plus) || i.key_pressed(Key::Equals),
-                i.key_pressed(Key::Minus),
-                i.key_pressed(Key::S),
-                i.key_pressed(Key::R),
-                i.key_pressed(Key::X),
-                i.key_pressed(Key::Y),
-                i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace),
-                i.key_pressed(Key::Z),
-                i.key_pressed(Key::Y),
-                i.key_pressed(Key::A),
-            )
-        });
-
-        if self.view == AppView::Workspace && cmd {
-            if z && shift {
-                let _ = self.redo();
-                return;
-            }
-            if z {
-                let _ = self.undo();
-                return;
-            }
-            if y {
-                let _ = self.redo();
-                return;
-            }
-            if a {
-                self.select_all();
-                return;
-            }
-        }
-
-        if esc {
-            if self.view == AppView::Workspace
-                && (!self.session.selection.is_empty() || self.selected_net.is_some())
-            {
-                self.clear_selection();
-                self.select_net(None);
-            } else {
-                self.view = match self.view {
-                    AppView::Home => AppView::Workspace,
-                    AppView::Workspace => AppView::Home,
-                };
-            }
-            return;
-        }
-
-        if self.view == AppView::Workspace {
-            if search {
-                self.toggle_command_palette();
-            }
-            if fit {
-                self.fit_to_view();
-            }
-            if grid {
-                self.show_grid = !self.show_grid;
-            }
-            if zoom_in {
-                self.zoom_center(1.25);
-            }
-            if zoom_out {
-                self.zoom_center(0.8);
-            }
-            if rot && !self.session.selection.instances.is_empty() {
-                let _ = self.rotate_selected_instances(1);
-            }
-            if flip_x && !self.session.selection.instances.is_empty() {
-                let _ = self.flip_selected_instances("x");
-            }
-            if flip_y && !self.session.selection.instances.is_empty() {
-                let _ = self.flip_selected_instances("y");
-            }
-            if del && !self.session.selection.is_empty() {
-                let _ = self.delete_selection();
-            }
-        }
-    }
-
     fn push_recent(&mut self, name: &str) {
         self.recent_docs.retain(|existing| existing != name);
         self.recent_docs.insert(0, name.to_owned());
         self.recent_docs.truncate(12);
     }
+}
+
+fn show_error_toast(
+    ui_state: &mut FerroSchemUi,
+    ctx: &egui::Context,
+    theme: &UiTheme,
+    canvas_rect: egui::Rect,
+    layout: &mut ShellLayoutSnapshot,
+) {
+    let Some(msg) = ui_state.last_command_error.clone() else {
+        return;
+    };
+    let bottom_y = layout
+        .nav_pill_rect
+        .map_or(canvas_rect.bottom() - 56.0, |r| r.top() - 8.0);
+    let offset = egui::Vec2::new(
+        canvas_rect.center().x - ctx.screen_rect().center().x,
+        bottom_y - ctx.screen_rect().bottom(),
+    );
+    egui::Area::new(egui::Id::new("command_error_toast"))
+        .order(egui::Order::Foreground)
+        .anchor(egui::Align2::CENTER_BOTTOM, offset)
+        .show(ctx, |ui| {
+            theme.pill_frame().show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new(msg).small().color(theme.danger));
+                    if crate::icons::icon_button(
+                        ui,
+                        crate::icons::IconId::Close,
+                        "Dismiss error",
+                        theme.text_muted,
+                        true,
+                    )
+                    .clicked()
+                    {
+                        ui_state.last_command_error = None;
+                    }
+                    layout.register("toast.error.close");
+                });
+            });
+        });
 }

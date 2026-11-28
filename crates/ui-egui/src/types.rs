@@ -1,0 +1,362 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Shared UI shell state enums, interactive tool states, layout snapshots, and
+//! engine connectivity DTOs for [`crate::app::FerroSchemUi`].
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use egui::Rect;
+use ferroschem_core::{PinDirection, Point, Rotation};
+use ferroschem_render::ViewportRect;
+use serde::Deserialize;
+use serde_json::Value;
+
+/// Active top-level page in the FerroSchem UI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AppView {
+    Home,
+    #[default]
+    Workspace,
+}
+
+/// Active left-sidebar tab on the Start/Home page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HomeSection {
+    #[default]
+    Start,
+    Preferences,
+    Shortcuts,
+    About,
+}
+
+/// Active command tab in the floating workspace ribbon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RibbonTab {
+    #[default]
+    View,
+    Edit,
+    Inspect,
+}
+
+/// Active interactive canvas tool.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ActiveTool {
+    #[default]
+    Select,
+    BoxSelect,
+    Wire,
+    Place,
+}
+
+/// Mouse/trackpad canvas navigation preset selectable in Preferences.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum NavigationPreset {
+    #[default]
+    PanFirstTrackpad,
+    PanFirstMouse,
+    ClassicCad,
+}
+
+impl NavigationPreset {
+    /// All available canvas navigation presets in Preferences display order.
+    #[must_use]
+    pub const fn all() -> [Self; 3] {
+        [
+            Self::PanFirstTrackpad,
+            Self::PanFirstMouse,
+            Self::ClassicCad,
+        ]
+    }
+
+    /// Stable machine identifier for control registration and bridge APIs.
+    #[must_use]
+    pub const fn slug(self) -> &'static str {
+        match self {
+            Self::PanFirstTrackpad => "pan_first_trackpad",
+            Self::PanFirstMouse => "pan_first_mouse",
+            Self::ClassicCad => "classic_cad",
+        }
+    }
+
+    /// Human-friendly label shown in Home → Preferences.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::PanFirstTrackpad => "Pan-First (Trackpad)",
+            Self::PanFirstMouse => "Pan-First (Mouse)",
+            Self::ClassicCad => "Classic CAD",
+        }
+    }
+
+    /// Concise summary shown underneath the preset selector.
+    #[must_use]
+    pub const fn summary(self) -> &'static str {
+        match self {
+            Self::PanFirstTrackpad => {
+                "Left-drag: Pan · 2-Finger/Right-drag, Middle-drag, Shift+Drag: Box Select"
+            }
+            Self::PanFirstMouse => {
+                "Left-drag, Right-drag: Pan · Middle-drag, Shift+Drag: Box Select"
+            }
+            Self::ClassicCad => "Left-drag: Box Select · Middle-drag, Right-drag, Space+Drag: Pan",
+        }
+    }
+}
+
+/// Action triggered by dragging on an empty schematic/symbol canvas.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DragAction {
+    Pan,
+    MarqueeSelect,
+}
+
+/// Editable canvas pointer/scroll navigation bindings (preset-backed for future remapping).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NavigationConfig {
+    pub preset: NavigationPreset,
+    pub primary_empty_drag: DragAction,
+    pub middle_drag: DragAction,
+    pub secondary_drag: DragAction,
+    pub scroll_zooms: bool,
+}
+
+impl Default for NavigationConfig {
+    fn default() -> Self {
+        Self::from_preset(NavigationPreset::PanFirstTrackpad)
+    }
+}
+
+impl NavigationConfig {
+    /// Build a [`NavigationConfig`] initialized to `preset`.
+    #[must_use]
+    pub const fn from_preset(preset: NavigationPreset) -> Self {
+        match preset {
+            NavigationPreset::PanFirstTrackpad => Self {
+                preset,
+                primary_empty_drag: DragAction::Pan,
+                middle_drag: DragAction::MarqueeSelect,
+                secondary_drag: DragAction::MarqueeSelect,
+                scroll_zooms: true,
+            },
+            NavigationPreset::PanFirstMouse => Self {
+                preset,
+                primary_empty_drag: DragAction::Pan,
+                middle_drag: DragAction::MarqueeSelect,
+                secondary_drag: DragAction::Pan,
+                scroll_zooms: true,
+            },
+            NavigationPreset::ClassicCad => Self {
+                preset,
+                primary_empty_drag: DragAction::MarqueeSelect,
+                middle_drag: DragAction::Pan,
+                secondary_drag: DragAction::Pan,
+                scroll_zooms: true,
+            },
+        }
+    }
+
+    /// Switch to `preset` while keeping the user's current `scroll_zooms` preference.
+    pub const fn apply_preset(&mut self, preset: NavigationPreset) {
+        let scroll_zooms = self.scroll_zooms;
+        *self = Self::from_preset(preset);
+        self.scroll_zooms = scroll_zooms;
+    }
+}
+
+/// Platform-appropriate primary command modifier label (`⌘` on macOS, `Ctrl+` elsewhere).
+#[must_use]
+pub const fn primary_mod_label() -> &'static str {
+    #[cfg(target_os = "macos")]
+    {
+        "⌘"
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        "Ctrl+"
+    }
+}
+
+/// Platform-appropriate Shift+Command modifier label (`⇧⌘` on macOS, `Ctrl+Shift+` elsewhere).
+#[must_use]
+pub const fn shift_mod_label() -> &'static str {
+    #[cfg(target_os = "macos")]
+    {
+        "⇧⌘"
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        "Ctrl+Shift+"
+    }
+}
+
+/// Orthogonal elbow orientation while routing wires (`Space` flips between H-first and V-first).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum WireElbowMode {
+    #[default]
+    HorizontalFirst,
+    VerticalFirst,
+}
+
+impl WireElbowMode {
+    /// Corresponding `sch.wire.add` `"route"` parameter string.
+    #[must_use]
+    pub const fn as_route_str(self) -> &'static str {
+        match self {
+            Self::HorizontalFirst => "manhattan_h",
+            Self::VerticalFirst => "manhattan_v",
+        }
+    }
+
+    /// Toggle between horizontal-first and vertical-first Manhattan elbows.
+    #[must_use]
+    pub const fn toggle(self) -> Self {
+        match self {
+            Self::HorizontalFirst => Self::VerticalFirst,
+            Self::VerticalFirst => Self::HorizontalFirst,
+        }
+    }
+
+    /// Short display label shown in the `Edit` ribbon.
+    #[must_use]
+    pub const fn short_label(self) -> &'static str {
+        match self {
+            Self::HorizontalFirst => "H-V",
+            Self::VerticalFirst => "V-H",
+        }
+    }
+}
+
+/// Standard schematic grid spacing presets (`[2.5, 5, 10, 20, 40]`) in world units.
+pub const GRID_PRESETS: &[f64] = &[2.5, 5.0, 10.0, 20.0, 40.0];
+
+/// Format a grid spacing nicely for compact badges (`10` instead of `10.0`, `2.5` kept).
+#[must_use]
+pub fn format_grid_spacing(spacing: f64) -> String {
+    if !spacing.is_finite() || spacing <= 0.0 {
+        return "10".to_owned();
+    }
+    if (spacing - spacing.round()).abs() < 1e-4 {
+        format!("{}", spacing.round() as i64)
+    } else {
+        format!("{spacing:.1}")
+    }
+}
+
+/// Transient state for interactive two-click / chained wire drawing.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct WireDrawState {
+    pub start: Option<Point>,
+    pub elbow: WireElbowMode,
+    pub elbow_locked: bool,
+}
+
+/// Transient state for interactive symbol placement (`Place [I]`).
+#[derive(Debug, Clone)]
+pub struct PlaceToolState {
+    pub symbol: String,
+    pub rot: Rotation,
+    pub flip: bool,
+}
+
+impl Default for PlaceToolState {
+    fn default() -> Self {
+        Self {
+            symbol: String::new(),
+            rot: Rotation::Deg0,
+            flip: false,
+        }
+    }
+}
+
+/// Transient state while click-dragging selected objects before committing `edit.move`.
+#[derive(Debug, Clone, Copy)]
+pub struct DragMoveState {
+    pub start_world: Point,
+    pub current_world: Point,
+}
+
+/// Layout rects and registered interactive widget IDs captured on the latest `ui()` frame.
+#[derive(Debug, Clone, Default)]
+pub struct ShellLayoutSnapshot {
+    pub top_bar_rect: Option<Rect>,
+    pub history_bar_rect: Option<Rect>,
+    pub canvas_rect: Option<Rect>,
+    pub unoccluded_rect: Option<ViewportRect>,
+    pub ribbon_rect: Option<Rect>,
+    pub browser_rect: Option<Rect>,
+    pub inspector_rect: Option<Rect>,
+    pub nav_pill_rect: Option<Rect>,
+    pub registered_controls: BTreeSet<String>,
+}
+
+impl ShellLayoutSnapshot {
+    pub fn register(&mut self, id: impl Into<String>) {
+        self.registered_controls.insert(id.into());
+    }
+}
+
+/// Net summary entry returned by `Session::execute("net.list", ...)`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct UiNetSummary {
+    pub name: String,
+    pub bus_width: usize,
+    pub is_unnamed: bool,
+    pub is_global: bool,
+    pub global_kind: Option<String>,
+    pub is_port: bool,
+    pub is_noconn: bool,
+    pub wire_count: usize,
+    pub device_pin_count: usize,
+}
+
+/// Port summary entry returned by `Session::execute("net.list", ...)`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct UiPortSummary {
+    pub name: String,
+    pub direction: PinDirection,
+    pub net: String,
+    pub instance_index: usize,
+}
+
+/// Pin-to-net binding returned by `Session::execute("net.list", ...)`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct UiPinNet {
+    pub instance_index: usize,
+    pub pin_index: usize,
+    pub net: String,
+}
+
+/// Cached schematic connectivity summary queried through `Session::execute("net.list", ...)`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct UiConnectivityCache {
+    pub nets: Vec<UiNetSummary>,
+    pub ports: Vec<UiPortSummary>,
+    pub wire_to_net: BTreeMap<String, String>,
+    pub pin_to_net: Vec<UiPinNet>,
+    pub diagnostics: Vec<Value>,
+    pub has_shorts: bool,
+}
+
+/// Connected pin reference returned by `Session::execute("net.inspect", ...)`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct UiPinRef {
+    pub instance_index: usize,
+    pub instance_name: Option<String>,
+    pub pin_index: usize,
+    pub pin_name: String,
+}
+
+/// Detailed net inspection payload returned by `Session::execute("net.inspect", ...)`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct UiNetDetails {
+    pub name: String,
+    pub bus_width: usize,
+    pub signals: Vec<String>,
+    pub is_unnamed: bool,
+    pub is_global: bool,
+    pub global_kind: Option<String>,
+    pub is_port: bool,
+    pub is_noconn: bool,
+    pub wire_indices: Vec<usize>,
+    pub device_pins: Vec<UiPinRef>,
+    pub label_instances: Vec<usize>,
+}

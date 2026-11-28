@@ -1,0 +1,478 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Interactive editing actions, tool state transitions, selection helpers,
+//! and keyboard shortcut dispatch for [`FerroSchemUi`].
+
+use egui::Key;
+use ferroschem_core::{Point, Rotation};
+use serde_json::{Value, json};
+
+use crate::app::FerroSchemUi;
+use crate::canvas::HitTarget;
+use crate::types::{ActiveTool, AppView, GRID_PRESETS, RibbonTab, WireElbowMode};
+
+impl FerroSchemUi {
+    /// Switch the active canvas tool (`Select`, `BoxSelect`, `Wire`, or `Place`).
+    pub fn set_tool(&mut self, tool: ActiveTool) {
+        if tool != ActiveTool::Select && self.session.document.as_schematic().is_none() {
+            return;
+        }
+        self.active_tool = tool;
+        self.wire_draw.start = None;
+        self.wire_draw.elbow_locked = false;
+        self.drag_move = None;
+        self.marquee_anchor = None;
+        if matches!(
+            tool,
+            ActiveTool::BoxSelect | ActiveTool::Wire | ActiveTool::Place
+        ) {
+            self.ribbon_tab = RibbonTab::Edit;
+        }
+        if tool == ActiveTool::Place
+            && self.place_tool.symbol.is_empty()
+            && let Some(first) = self.session.library.symbol_names().first()
+        {
+            self.place_tool.symbol = (*first).to_owned();
+        }
+    }
+
+    pub(crate) fn reset_transient_state(&mut self) {
+        self.active_tool = ActiveTool::Select;
+        self.wire_draw.start = None;
+        self.wire_draw.elbow_locked = false;
+        self.drag_move = None;
+        self.marquee_anchor = None;
+    }
+
+    /// Commit one interactive wire segment pair via `sch.wire.add`.
+    ///
+    /// Passes `"snap": false` because interactive snapping (pin, wire endpoint/body,
+    /// or grid) has already been resolved by the canvas before commit.
+    pub fn commit_wire(&mut self, a: Point, b: Point, elbow: WireElbowMode) {
+        let res = self.session.execute(
+            "sch.wire.add",
+            &json!({
+                "a": [a.x, a.y],
+                "b": [b.x, b.y],
+                "route": elbow.as_route_str(),
+                "split": true,
+                "snap": false,
+            }),
+        );
+        if let Err(err) = res {
+            self.last_command_error = Some(err.to_string());
+        } else {
+            self.sync_from_revision();
+        }
+    }
+
+    /// Commit one interactive symbol placement via `sch.instance.place`.
+    pub fn commit_place(&mut self, pos: Point) {
+        if self.place_tool.symbol.is_empty() {
+            return;
+        }
+        let res = self.session.execute(
+            "sch.instance.place",
+            &json!({
+                "symbol": self.place_tool.symbol,
+                "pos": [pos.x, pos.y],
+                "rot": self.place_tool.rot.quarter_turns(),
+                "flip": self.place_tool.flip,
+                "snap": self.session.snap_to_grid,
+            }),
+        );
+        if let Err(err) = res {
+            self.last_command_error = Some(err.to_string());
+        } else {
+            self.sync_from_revision();
+        }
+    }
+
+    /// Commit a drag-move of the current selection via `edit.move`.
+    pub fn commit_move_selection(&mut self, dx: f64, dy: f64) {
+        let res = self
+            .session
+            .execute("edit.move", &json!({ "dx": dx, "dy": dy, "snap": false }));
+        if let Err(err) = res {
+            self.last_command_error = Some(err.to_string());
+        } else {
+            self.sync_from_revision();
+        }
+    }
+
+    /// Toggle grid snap via `doc.grid.set`.
+    pub fn toggle_grid_snap(&mut self) {
+        let next = !self.session.snap_to_grid;
+        let _ = self
+            .session
+            .execute("doc.grid.set", &json!({ "snap": next }));
+        self.sync_from_revision();
+    }
+
+    /// Set schematic grid spacing via `doc.grid.set`.
+    pub fn set_grid_spacing(&mut self, spacing: f64) {
+        let res = self
+            .session
+            .execute("doc.grid.set", &json!({ "spacing": spacing }));
+        if let Err(err) = res {
+            self.last_command_error = Some(err.to_string());
+        } else {
+            self.sync_from_revision();
+        }
+    }
+
+    /// Step grid spacing coarser (`]`) or finer (`[`) across [`GRID_PRESETS`].
+    pub fn step_grid_spacing(&mut self, coarser: bool) {
+        let cur = self.grid_spacing;
+        let next = if coarser {
+            GRID_PRESETS
+                .iter()
+                .copied()
+                .find(|&p| p > cur + 1e-6)
+                .or_else(|| GRID_PRESETS.last().copied())
+        } else {
+            GRID_PRESETS
+                .iter()
+                .rev()
+                .copied()
+                .find(|&p| p < cur - 1e-6)
+                .or_else(|| GRID_PRESETS.first().copied())
+        };
+        if let Some(spacing) = next {
+            self.set_grid_spacing(spacing);
+        }
+    }
+
+    /// Advance grid spacing through [`GRID_PRESETS`], wrapping cleanly back to the finest step.
+    pub fn cycle_grid_spacing(&mut self) {
+        let cur = self.grid_spacing;
+        let next = GRID_PRESETS
+            .iter()
+            .copied()
+            .find(|&p| p > cur + 1e-6)
+            .or_else(|| GRID_PRESETS.first().copied())
+            .unwrap_or(10.0);
+        self.set_grid_spacing(next);
+    }
+
+    /// Scrub non-destructively to history snapshot `idx` via `edit.history.goto`
+    /// while preserving the current camera zoom and pan.
+    pub fn scrub_history(&mut self, idx: usize) {
+        if self
+            .session
+            .execute("edit.history.goto", &json!({ "index": idx }))
+            .is_ok()
+        {
+            self.wire_draw.start = None;
+            self.wire_draw.elbow_locked = false;
+            self.drag_move = None;
+            self.marquee_anchor = None;
+            self.selected_net = None;
+            self.inspected_net = None;
+            self.sync_from_revision();
+        }
+    }
+
+    /// Undo the active sheet's latest edit via `edit.undo`.
+    pub fn undo(&mut self) -> Result<(), String> {
+        self.exec_mutating("edit.undo", &Value::Null)
+    }
+
+    /// Redo one undone step on the active sheet via `edit.redo`.
+    pub fn redo(&mut self) -> Result<(), String> {
+        self.exec_mutating("edit.redo", &Value::Null)
+    }
+
+    /// Apply a single canvas/browser click hit via `sel.set` / `sel.clear`.
+    pub fn select_hit(&mut self, hit: HitTarget, add_toggle: bool) {
+        let mode = if add_toggle { "toggle" } else { "replace" };
+        match hit {
+            HitTarget::None => {
+                if !add_toggle {
+                    self.clear_selection();
+                }
+            }
+            HitTarget::Instance(idx) => {
+                let _ = self
+                    .session
+                    .execute("sel.set", &json!({ "instances": [idx], "mode": mode }));
+                self.select_net(None);
+            }
+            HitTarget::Wire(idx) => {
+                let _ = self
+                    .session
+                    .execute("sel.set", &json!({ "wires": [idx], "mode": mode }));
+                self.select_net(None);
+            }
+            HitTarget::Pin(idx) => {
+                let _ = self
+                    .session
+                    .execute("sel.set", &json!({ "pins": [idx], "mode": mode }));
+                self.select_net(None);
+            }
+        }
+    }
+
+    /// Apply a world-space marquee box selection via `sel.box`.
+    pub fn select_box(&mut self, a: Point, b: Point, crossing: bool, add_toggle: bool) {
+        let mode = if add_toggle { "add" } else { "replace" };
+        let _ = self.session.execute(
+            "sel.box",
+            &json!({ "min": [a.x, a.y], "max": [b.x, b.y], "crossing": crossing, "mode": mode }),
+        );
+        self.select_net(None);
+    }
+
+    pub fn clear_selection(&mut self) {
+        let _ = self.session.execute("sel.clear", &Value::Null);
+    }
+
+    pub fn select_all(&mut self) {
+        let _ = self.session.execute("sel.all", &Value::Null);
+        self.select_net(None);
+    }
+
+    /// Delete the current selection via `edit.delete`.
+    pub fn delete_selection(&mut self) -> Result<(), String> {
+        self.exec_mutating("edit.delete", &Value::Null)
+    }
+
+    /// Rotate selected instances by `turns` quarter-turns via `sch.instance.rotate`.
+    pub fn rotate_selected_instances(&mut self, turns: i32) -> Result<(), String> {
+        self.exec_mutating("sch.instance.rotate", &json!({ "turns": turns }))
+    }
+
+    /// Flip selected instances across `"x"` or `"y"` via `sch.instance.flip`.
+    pub fn flip_selected_instances(&mut self, axis: &str) -> Result<(), String> {
+        self.exec_mutating("sch.instance.flip", &json!({ "axis": axis }))
+    }
+
+    /// Update or insert a property via `sch.prop.set`.
+    pub fn set_property(&mut self, target: Value, key: &str, value: &str) -> Result<(), String> {
+        self.exec_mutating(
+            "sch.prop.set",
+            &json!({ "target": target, "key": key, "value": value }),
+        )
+    }
+
+    /// Remove a property via `sch.prop.remove`.
+    pub fn remove_property(&mut self, target: Value, key: &str) -> Result<(), String> {
+        self.exec_mutating("sch.prop.remove", &json!({ "target": target, "key": key }))
+    }
+
+    fn exec_mutating(&mut self, id: &str, params: &Value) -> Result<(), String> {
+        self.session.execute(id, params).map(|_| ()).map_err(|e| {
+            self.last_command_error = Some(e.to_string());
+            e.to_string()
+        })?;
+        self.sync_from_revision();
+        Ok(())
+    }
+
+    /// Toggle the `Search commands [S]` palette.
+    pub fn toggle_command_palette(&mut self) {
+        self.command_palette_open = !self.command_palette_open;
+        if self.command_palette_open {
+            self.command_palette_focus_pending = true;
+            self.command_palette_query.clear();
+        }
+    }
+
+    /// Execute a command chosen from `Search commands [S]`.
+    pub fn execute_palette_command(&mut self, id: &str) {
+        let res = match id {
+            "edit.undo" => self.undo(),
+            "edit.redo" => self.redo(),
+            "edit.delete" => self.delete_selection(),
+            "sel.all" => {
+                self.select_all();
+                Ok(())
+            }
+            "sel.clear" => {
+                self.clear_selection();
+                Ok(())
+            }
+            "hier.ascend" => self.ascend_hierarchy(),
+            "netlist.spice" => {
+                self.generate_spice_preview();
+                Ok(())
+            }
+            "sch.instance.rotate" => self.rotate_selected_instances(1),
+            "sch.instance.flip" => self.flip_selected_instances("x"),
+            other => self
+                .session
+                .execute(other, &Value::Null)
+                .map(|_| ())
+                .map_err(|e| e.to_string()),
+        };
+        if let Err(err) = res {
+            self.last_command_error = Some(err);
+        } else {
+            self.sync_from_revision();
+        }
+    }
+
+    pub(crate) fn handle_keyboard_shortcuts(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| i.key_pressed(Key::Escape)) && self.command_palette_open {
+            self.command_palette_open = false;
+            self.command_palette_query.clear();
+            return;
+        }
+        if ctx.wants_keyboard_input() {
+            return;
+        }
+
+        let (cmd, shift, esc) = ctx.input(|i| {
+            (
+                i.modifiers.command,
+                i.modifiers.shift,
+                i.key_pressed(Key::Escape),
+            )
+        });
+
+        if self.view == AppView::Workspace && cmd {
+            if ctx.input(|i| i.key_pressed(Key::Z)) {
+                let _ = if shift { self.redo() } else { self.undo() };
+                return;
+            }
+            if ctx.input(|i| i.key_pressed(Key::Y)) {
+                let _ = self.redo();
+                return;
+            }
+            if ctx.input(|i| i.key_pressed(Key::A)) {
+                self.select_all();
+                return;
+            }
+            if ctx.input(|i| i.key_pressed(Key::Num0)) {
+                self.fit_to_view();
+                return;
+            }
+            if ctx.input(|i| i.key_pressed(Key::Plus) || i.key_pressed(Key::Equals)) {
+                self.zoom_center(1.25);
+                return;
+            }
+            if ctx.input(|i| i.key_pressed(Key::Minus)) {
+                self.zoom_center(0.8);
+                return;
+            }
+        }
+
+        if esc {
+            if self.view == AppView::Workspace {
+                if self.wire_draw.start.is_some() {
+                    self.wire_draw.start = None;
+                } else if self.active_tool != ActiveTool::Select {
+                    self.set_tool(ActiveTool::Select);
+                } else if !self.session.selection.is_empty() || self.selected_net.is_some() {
+                    self.clear_selection();
+                    self.select_net(None);
+                }
+            } else {
+                self.view = AppView::Workspace;
+            }
+            return;
+        }
+
+        if self.view != AppView::Workspace {
+            return;
+        }
+
+        let (
+            fit,
+            grid,
+            grid_finer,
+            grid_coarser,
+            zoom_in,
+            zoom_out,
+            search,
+            box_select,
+            wire,
+            place,
+            space,
+            rot,
+            flip_x,
+            flip_y,
+            del,
+        ) = ctx.input(|i| {
+            (
+                i.key_pressed(Key::F),
+                i.key_pressed(Key::G),
+                i.key_pressed(Key::OpenBracket),
+                i.key_pressed(Key::CloseBracket),
+                i.key_pressed(Key::Plus) || i.key_pressed(Key::Equals),
+                i.key_pressed(Key::Minus),
+                i.key_pressed(Key::S),
+                i.key_pressed(Key::B),
+                i.key_pressed(Key::W),
+                i.key_pressed(Key::I),
+                i.key_pressed(Key::Space),
+                i.key_pressed(Key::R),
+                i.key_pressed(Key::X),
+                i.key_pressed(Key::Y),
+                i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace),
+            )
+        });
+
+        if search {
+            self.toggle_command_palette();
+        }
+        if box_select {
+            self.set_tool(ActiveTool::BoxSelect);
+        }
+        if wire {
+            self.set_tool(ActiveTool::Wire);
+        }
+        if place {
+            self.set_tool(ActiveTool::Place);
+        }
+        if space && self.active_tool == ActiveTool::Wire {
+            self.wire_draw.elbow = self.wire_draw.elbow.toggle();
+            self.wire_draw.elbow_locked = true;
+        }
+        if fit {
+            self.fit_to_view();
+        }
+        if grid {
+            self.show_grid = !self.show_grid;
+        }
+        if grid_finer {
+            self.step_grid_spacing(false);
+        }
+        if grid_coarser {
+            self.step_grid_spacing(true);
+        }
+        if zoom_in {
+            self.zoom_center(1.25);
+        }
+        if zoom_out {
+            self.zoom_center(0.8);
+        }
+        if rot {
+            if self.active_tool == ActiveTool::Place {
+                self.place_tool.rot = self.place_tool.rot.rotate_quarter_turns(1);
+            } else if !self.session.selection.instances.is_empty() {
+                let _ = self.rotate_selected_instances(1);
+            }
+        }
+        if flip_x {
+            if self.active_tool == ActiveTool::Place {
+                let q = (4 - self.place_tool.rot.quarter_turns()) % 4;
+                self.place_tool.rot = Rotation::from_quarter_turns(q).unwrap_or(Rotation::Deg0);
+                self.place_tool.flip = !self.place_tool.flip;
+            } else if !self.session.selection.instances.is_empty() {
+                let _ = self.flip_selected_instances("x");
+            }
+        }
+        if flip_y {
+            if self.active_tool == ActiveTool::Place {
+                let q = (6 - self.place_tool.rot.quarter_turns()) % 4;
+                self.place_tool.rot = Rotation::from_quarter_turns(q).unwrap_or(Rotation::Deg0);
+                self.place_tool.flip = !self.place_tool.flip;
+            } else if !self.session.selection.instances.is_empty() {
+                let _ = self.flip_selected_instances("y");
+            }
+        }
+        if del && !self.session.selection.is_empty() {
+            let _ = self.delete_selection();
+        }
+    }
+}
