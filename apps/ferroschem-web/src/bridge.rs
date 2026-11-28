@@ -4,7 +4,7 @@
 use std::sync::{Arc, Mutex};
 
 use ferroschem_render::{PalettePreset, ViewportRect};
-use ferroschem_ui_egui::{AppView, FerroSchemUi, Selection, UiThemeId, builtin_samples};
+use ferroschem_ui_egui::{AppView, FerroSchemUi, UiThemeId, builtin_samples};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -71,12 +71,21 @@ pub fn snapshot_ui(ui: &FerroSchemUi) -> WebStatusSnapshot {
     }
     .to_owned();
 
-    let selection = match ui.selection {
-        Selection::None => "none".to_owned(),
-        Selection::Instance(idx) => format!("instance:{idx}"),
-        Selection::Wire(idx) => format!("wire:{idx}"),
-        Selection::Pin(idx) => format!("pin:{idx}"),
+    let sel = &ui.session.selection;
+    let selection = if sel.is_empty() {
+        "none".to_owned()
+    } else if sel.len() > 1 {
+        format!("multi:{}", sel.len())
+    } else if let Some(idx) = sel.instances.first() {
+        format!("instance:{idx}")
+    } else if let Some(idx) = sel.wires.first() {
+        format!("wire:{idx}")
+    } else if let Some(idx) = sel.pins.first() {
+        format!("pin:{idx}")
+    } else {
+        "none".to_owned()
     };
+    let hist = ui.session.history();
 
     WebStatusSnapshot {
         view,
@@ -92,8 +101,8 @@ pub fn snapshot_ui(ui: &FerroSchemUi) -> WebStatusSnapshot {
         inspector_collapsed: ui.inspector_collapsed,
         show_ai_features: ui.show_ai_features,
         selection,
-        history_len: ui.history.len(),
-        history_cursor: ui.history_cursor,
+        history_len: hist.len(),
+        history_cursor: hist.cursor(),
         canvas_rect: ui.last_layout.canvas_rect.map(WebRect::from),
         unoccluded_rect: ui.last_layout.unoccluded_rect.map(WebRect::from),
         registered_controls: ui.last_layout.registered_controls.iter().cloned().collect(),

@@ -28,7 +28,7 @@ pub fn show_home_page(
             ui.add_space(12.0);
             ui.label(RichText::new("FerroSchem").strong().size(18.0));
             ui.label(
-                RichText::new("Read-Only Viewer (M2)")
+                RichText::new("Schematic Capture & Netlister (M4)")
                     .small()
                     .color(theme.text_muted),
             );
@@ -66,10 +66,18 @@ fn show_home_start_content(
 ) {
     ui.heading("Start");
     ui.label(
-        RichText::new("Open a built-in design or inspect recent sessions.").color(theme.text_muted),
+        RichText::new("Create a blank schematic, open a curated sample, or inspect recent files.")
+            .color(theme.text_muted),
     );
-    ui.add_space(14.0);
+    ui.add_space(12.0);
 
+    if ui.button("+ New Blank Schematic").clicked() {
+        ui_state.new_schematic();
+        ui_state.view = AppView::Workspace;
+    }
+    layout.register("home.new_schematic");
+
+    ui.add_space(14.0);
     ui.label(RichText::new("Curated Samples").strong());
     ui.add_space(6.0);
 
@@ -165,11 +173,23 @@ fn show_home_shortcuts(ui: &mut egui::Ui, theme: &UiTheme) {
     ui.heading("Keyboard Shortcuts");
     ui.add_space(8.0);
     for (key, desc) in [
+        ("S", "Open Search commands palette"),
         ("F", "Fit design inside unoccluded canvas viewport"),
         ("G", "Toggle background alignment grid"),
-        ("+", "Zoom in at viewport center"),
-        ("-", "Zoom out at viewport center"),
-        ("Esc", "Toggle Home / Workspace view"),
+        ("+ / -", "Zoom in / out at viewport center"),
+        (
+            "Middle / Right Drag",
+            "Pan canvas (or Alt/Space + Left Drag)",
+        ),
+        ("Drag Left -> Right", "Marquee select enclosed objects"),
+        ("Drag Right -> Left", "Marquee select crossing objects"),
+        ("Shift + Click", "Toggle object in selection"),
+        ("R / X / Y", "Rotate 90° / Flip Horizontal / Flip Vertical"),
+        ("Del / Backspace", "Delete selected wires & instances"),
+        ("Cmd/Ctrl + Z", "Undo"),
+        ("Cmd/Ctrl + Shift + Z", "Redo"),
+        ("Cmd/Ctrl + A", "Select all"),
+        ("Esc", "Close palette / clear selection / toggle Home"),
     ] {
         ui.horizontal(|ui| {
             ui.label(
@@ -187,8 +207,10 @@ fn show_home_about(ui: &mut egui::Ui, theme: &UiTheme) {
     ui.add_space(6.0);
     ui.label("Open-source pure-Rust schematic capture and netlisting tool (GPL-3.0-or-later).");
     ui.label(
-        RichText::new("M2 Read-Only Viewer: L1 ferroschem-render + L2 ferroschem-engine + L3 egui")
-            .small()
-            .color(theme.text_muted),
+        RichText::new(
+            "M4 Schematic Editor: L1 ferroschem-render/netlist + L2 ferroschem-engine + L3 egui",
+        )
+        .small()
+        .color(theme.text_muted),
     );
 }

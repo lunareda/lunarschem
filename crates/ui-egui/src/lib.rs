@@ -16,14 +16,16 @@
 
 pub mod app;
 pub mod canvas;
+pub mod command_palette;
 pub mod home;
+pub mod icons;
+pub mod inspector;
 pub mod samples;
 pub mod shell;
 pub mod theme;
 
-pub use app::{
-    AppView, FerroSchemUi, HistorySnapshot, HomeSection, RibbonTab, ShellLayoutSnapshot,
-};
-pub use canvas::Selection;
+pub use app::{AppView, FerroSchemUi, HomeSection, RibbonTab, ShellLayoutSnapshot};
+pub use canvas::HitTarget;
+pub use icons::IconId;
 pub use samples::{BuiltinSample, builtin_samples};
 pub use theme::{UiTheme, UiThemeId};

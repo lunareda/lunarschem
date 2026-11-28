@@ -37,10 +37,11 @@
   - `17-command-adapters-cli-and-inspector.md`: `#[from]` error bridging in `L2 engine`, `ferroschem-cli netlist` recursive sheet autoloading, and keeping `L3 ui-egui` decoupled via cached `Session::execute` queries.
   - `18-command-registry-selection-and-bounded-history.md`: `BTreeSet` canonical `SelectionSet`, parametric Liang–Barsky box clipping, `VecDeque` bounded snapshot `History`, `std::mem::replace` per-sheet hierarchy write-back, `-0.0`-clean grid snap, `rem_euclid` rotation, and registry ↔ dispatch parity tests.
   - `19-schematic-editing-routing-and-atomic-batches.md`: Manhattan H/V wire routing, T-junction wire splitting, `template=` seeding & auto-designators, exact D4 world-axis mirroring, validate-before-mutate, descending-index removal, and atomic `edit.batch` rollback.
+  - `20-ui-selection-history-icons-and-command-palette.md`: `Session::revision()` auto-refresh, directional marquee box selection, unified 16×16 `egui::Painter` stroke icons (Lucide + custom EDA), focus-safe Inspector draft buffers, and `cmd.list`-backed `Search commands [S]` palette.
 - **Architecture (`docs/03-architecture/01-command-engine-and-ai.md`):** Command-first engine (`Session::execute`), borrowing (`&mut self`, `&str`, `&Value`), M3 `net.list`/`net.inspect`/`netlist.spice` read commands, and M4 `cmd.list`/`sel.*`/`edit.history.*`/schematic editing + atomic `edit.batch`.
 
 ## Active Focus
-- **Current Milestone:** **M4 — Editing Commands, Undo/Redo, Selection** (Phase 2 complete; moving to Phase 3).
+- **Current Milestone:** **M4 — Editing Commands, Undo/Redo, Selection** (Phase 3 complete; moving to Phase 4).
 - **Completed Milestones & Accepted ADRs:**
   - M0 — Workspace scaffold, `xtask layers` check, `AGENTS.md` rules, and `docs/` learning handbook foundation.
   - ADR 0003 — Project renamed to **FerroSchem** under GitHub org `ferro-eda` (`https://github.com/ferro-eda/ferroschem`).
@@ -49,23 +50,22 @@
   - ADR 0005 — M4 editing commands, bounded snapshot history unifying undo/redo and timeline scrubbing, canonical `L2` selection, per-sheet hierarchy write-back, and unified 16×16 stroke icons + `Search commands [S]` (`plan/adr/0005-editing-commands-history-and-selection.md`).
 
 ## Last Completed Slice
-- **M4 — Teaching Phase 2 (Schematic Editing Commands & Atomic Grouping):**
-  - Added [`crates/engine/src/edit_wire.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/engine/src/edit_wire.rs) (`sch.wire.add`, `sch.wire.move`, `sch.wire.delete`) with grid snap, `direct`/`manhattan_h`/`manhattan_v` routing, and default `split: true` T-junction splitting.
-  - Added [`crates/engine/src/edit_instance.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/engine/src/edit_instance.rs) (`sch.instance.place`, `sch.instance.move`, `sch.instance.rotate`, `sch.instance.flip`, `sch.instance.delete`) with `template=` property seeding, auto-designator numbering (`R1` → `R2`), and exact D4 world-axis mirroring.
-  - Added [`crates/engine/src/edit.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/engine/src/edit.rs) (`sch.prop.set`, `sch.prop.remove`, `edit.delete`, `edit.move`, `edit.batch`, `doc.export`, `doc.grid.set`) with atomic mid-batch rollback and single grouped undo/redo entries (`is_group`, `step_count`), plus end-to-end RC lowpass edit → `net.list` → `netlist.spice` → `doc.export` tests.
-  - Updated [`crates/engine/src/registry.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/engine/src/registry.rs) and [`crates/engine/src/lib.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/engine/src/lib.rs) so all 37 commands have JSON schemas, enablement rules, and dispatch parity.
-  - Added [`docs/02-rust-for-ferroschem/19-schematic-editing-routing-and-atomic-batches.md`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/docs/02-rust-for-ferroschem/19-schematic-editing-routing-and-atomic-batches.md) and updated [`docs/03-architecture/01-command-engine-and-ai.md`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/docs/03-architecture/01-command-engine-and-ai.md) and [`docs/README.md`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/docs/README.md).
+- **M4 — Teaching Phase 3 (UI Selection, Undo/Redo, Live History, Inspector Editing, Unified Icons & Command Palette):**
+  - Added [`crates/ui-egui/src/icons.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/ui-egui/src/icons.rs) implementing 31 unified 16×16 (`1.5px` stroke) Lucide + custom EDA vector icons and credited Lucide (`ISC`) in [`ATTRIBUTION.md`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/ATTRIBUTION.md).
+  - Added [`crates/ui-egui/src/inspector.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/ui-egui/src/inspector.rs) for live property editing (`sch.prop.{set,remove}`), Rotate/Flip/Delete actions, and multi-selection summary, plus [`crates/ui-egui/src/command_palette.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/ui-egui/src/command_palette.rs) for `Search commands [S]` backed by `cmd.list`.
+  - Replaced UI-local `Selection` and `HistorySnapshot` in [`crates/ui-egui/src/app.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/ui-egui/src/app.rs), [`crates/ui-egui/src/canvas.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/ui-egui/src/canvas.rs), [`crates/ui-egui/src/shell.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/ui-egui/src/shell.rs), [`crates/ui-egui/src/home.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/ui-egui/src/home.rs), and [`apps/ferroschem-web/src/bridge.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/apps/ferroschem-web/src/bridge.rs) with `L2` `Session::selection`, `Session::history()`, `Session::revision()` auto-refresh, `Shift+click`, directional marquee box selection, Top App Bar Undo/Redo (`Cmd/Ctrl+Z`, `Cmd/Ctrl+Shift+Z`), and `Home` New Blank Schematic.
+  - Moved and expanded Tier 2 headless `egui::Context` tests into [`crates/ui-egui/tests/headless_ui.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/ui-egui/tests/headless_ui.rs), added [`docs/02-rust-for-ferroschem/20-ui-selection-history-icons-and-command-palette.md`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/docs/02-rust-for-ferroschem/20-ui-selection-history-icons-and-command-palette.md), and updated [`docs/README.md`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/docs/README.md).
 
 ## Immediate Next Slice
-- **M4 — Teaching Phase 3 (UI Selection, Undo/Redo, Live History, Inspector Editing, Icons & Command Palette in `crates/ui-egui`):**
-  1. Replace UI-local `Selection` and `HistorySnapshot` with `L2` `Session::execute` (`sel.*`, `edit.undo`, `edit.redo`, `edit.history.list`, `edit.history.goto`) and `Session::revision()` auto-refresh of connectivity & SPICE preview.
-  2. Add `Shift+click` and marquee box selection (`sel.box`), Top App Bar Undo/Redo (`Cmd/Ctrl+Z`, `Cmd/Ctrl+Shift+Z`), and Inspector property/transform editing (`sch.prop.{set,remove}`, `sch.instance.{rotate,flip}`, `edit.delete`).
-  3. Build the unified 16×16 stroke icon module (ISC-licensed Lucide vector paths + custom EDA glyphs, recorded in `ATTRIBUTION.md`) and `Search commands [S]` palette backed by `cmd.list`.
+- **M4 — Teaching Phase 4 (Interactive Canvas Tools & Tier 1/2/3 Visual Verification):**
+  1. Add an `Edit` floating ribbon tab with `Select [Esc]`, `Wire [W]` (live Manhattan H/V rubber-band preview + `Space` elbow flip), `Place [I]` (library symbol picker + ghost preview + pre-place rotate/flip), and click-drag move committing one `edit.move` undo step on release.
+  2. Verify with Tier 2 headless `egui::Context` pointer/key simulations, Tier 1 PNG render checks, and Tier 3 live `apps/ferroschem-web` (`wasm32`) inspection via Chrome DevTools MCP.
+  3. Update `docs/` and `plan/STATUS.md`.
 - **M4 Roadmap:**
   - *Phase 1 (Done):* Engine modularization, ADR 0005, core mutators/snap helpers, command registry (`cmd.list`), canonical `SelectionSet` (`sel.*`), bounded `History` (`edit.undo`, `edit.redo`, `edit.history.*`), and per-sheet hierarchy write-back.
   - *Phase 2 (Done):* Schematic editing commands (`sch.wire.*`, `sch.instance.*`, `sch.prop.*`, `edit.{delete,move,batch}`, `doc.{export,grid.set}`) with atomic grouping.
-  - *Phase 3 (Next):* UI selection (`Shift+click`, marquee box), Top App Bar Undo/Redo, live `History` scrubber, `revision`-driven connectivity/SPICE refresh, Inspector editing, unified 16×16 stroke icons, and `Search commands [S]` palette.
-  - *Phase 4:* Interactive canvas tools (`Edit` ribbon tab: `Select`, `Wire`, `Place`, drag-move) + Tier 1/2/3 (`wasm32` Chrome DevTools MCP) verification.
+  - *Phase 3 (Done):* UI selection (`Shift+click`, marquee box), Top App Bar Undo/Redo, live `History` scrubber, `revision`-driven connectivity/SPICE refresh, Inspector editing, unified 16×16 stroke icons, and `Search commands [S]` palette.
+  - *Phase 4 (Next):* Interactive canvas tools (`Edit` ribbon tab: `Select`, `Wire`, `Place`, drag-move) + Tier 1/2/3 (`wasm32` Chrome DevTools MCP) verification.
 - **M3 Roadmap (Complete):**
   - *Phase 1 (Done):* Connectivity Graph & Wire/Pin/Label Extraction (`crates/netlist` + `L0 core` promotion, commit `3f5721b`).
   - *Phase 2 (Done):* Bus & Label Expansion (`A[3:0]`, `A[3..0]`, `4*VDD`, `bus_tap`, vectorized instances, commit `29dd752`).

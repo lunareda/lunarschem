@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Modern CAD-style floating workspace shell: Top App Bar, Floating Ribbon,
-//! Browser, Context Inspector, Bottom Nav Pill, and Read-Only History Scrubber (ADR 0004).
+//! Browser, Bottom Nav Pill, SPICE preview card, and live `History` Scrubber (ADR 0004/0005).
 
 use egui::{Align, Align2, Area, Id, Layout, Order, Pos2, Rect, RichText, Vec2};
 use ferroschem_core::{Document, LayerRole};
 use ferroschem_render::PalettePreset;
 
 use crate::app::{AppView, FerroSchemUi, HomeSection, RibbonTab, ShellLayoutSnapshot};
-use crate::canvas::Selection;
+use crate::canvas::HitTarget;
+use crate::icons::{IconId, icon_button, icon_label_button};
 use crate::theme::UiTheme;
 
 const FLOATING_SIDE_WIDTH: f32 = 248.0;
@@ -25,7 +26,7 @@ fn layer_list() -> [(LayerRole, &'static str); 7] {
     ]
 }
 
-/// Top Application Bar: Home, File, Undo/Redo, multi-doc tabs, optional AI toggle, Settings.
+/// Top Application Bar: Home, Undo/Redo, active document tab, New, optional AI toggle, Theme.
 pub fn show_top_app_bar(
     ui_state: &mut FerroSchemUi,
     ctx: &egui::Context,
@@ -37,38 +38,89 @@ pub fn show_top_app_bar(
         .frame(theme.bar_frame())
         .show(ctx, |ui| {
             ui.horizontal(|ui| {
-                if ui.button("Home").clicked() {
+                if icon_label_button(ui, IconId::Home, "Home", false, theme.text_primary).clicked()
+                {
                     ui_state.view = AppView::Home;
                 }
                 layout.register("top.home");
 
                 ui.separator();
 
-                let doc_label = ui_state
+                let can_undo = ui_state.session.is_enabled("edit.undo");
+                if icon_button(
+                    ui,
+                    IconId::Undo,
+                    "Undo [Cmd/Ctrl+Z]",
+                    theme.text_primary,
+                    can_undo,
+                )
+                .clicked()
+                {
+                    let _ = ui_state.undo();
+                }
+                layout.register("top.undo");
+
+                let can_redo = ui_state.session.is_enabled("edit.redo");
+                if icon_button(
+                    ui,
+                    IconId::Redo,
+                    "Redo [Cmd/Ctrl+Shift+Z]",
+                    theme.text_primary,
+                    can_redo,
+                )
+                .clicked()
+                {
+                    let _ = ui_state.redo();
+                }
+                layout.register("top.redo");
+
+                ui.separator();
+
+                let base_name = ui_state
                     .session
                     .document_name
                     .as_deref()
                     .unwrap_or("Untitled.sch");
+                let dirty = ui_state.session.history().cursor() > 0;
+                let doc_label = if dirty {
+                    format!("{base_name}*")
+                } else {
+                    base_name.to_owned()
+                };
                 let tab_btn = ui.selectable_label(true, doc_label);
                 if tab_btn.clicked() {
-                    ui_state.selection = Selection::None;
+                    ui_state.clear_selection();
                 }
                 layout.register("top.tab.active");
 
-                if ui.small_button("+").clicked() {
+                if icon_button(ui, IconId::Plus, "New / Open", theme.text_primary, true).clicked() {
                     ui_state.view = AppView::Home;
                     ui_state.home_section = HomeSection::Start;
                 }
                 layout.register("top.tab.new");
 
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.button("Theme").clicked() {
+                    if icon_button(
+                        ui,
+                        IconId::Palette,
+                        "Cycle UI Theme",
+                        theme.text_primary,
+                        true,
+                    )
+                    .clicked()
+                    {
                         ui_state.cycle_theme();
                     }
                     layout.register("top.theme");
 
                     if ui_state.show_ai_features {
-                        let _ = ui.selectable_label(false, "AI Assistant");
+                        let _ = icon_label_button(
+                            ui,
+                            IconId::Sparkles,
+                            "AI Assistant",
+                            false,
+                            theme.accent,
+                        );
                         layout.register("top.ai_assistant");
                     }
 
@@ -83,7 +135,7 @@ pub fn show_top_app_bar(
     layout.top_bar_rect = Some(resp.response.rect);
 }
 
-/// Bottom full-width Read-Only `History` scrubber bar (`|◀ ◀ ▶ ▶|` + timeline markers).
+/// Bottom full-width live `History` scrubber bar backed by `Session::history()`.
 pub fn show_history_scrubber(
     ui_state: &mut FerroSchemUi,
     ctx: &egui::Context,
@@ -97,33 +149,63 @@ pub fn show_history_scrubber(
             ui.horizontal(|ui| {
                 ui.label(RichText::new("History").strong().small());
 
-                let len = ui_state.history.len();
-                let cursor = ui_state.history_cursor;
+                let (len, cursor, markers): (usize, usize, Vec<(String, bool, usize)>) = {
+                    let hist = ui_state.session.history();
+                    let list = hist
+                        .entries()
+                        .iter()
+                        .map(|e| (e.label.clone(), e.is_group, e.step_count))
+                        .collect();
+                    (hist.len(), hist.cursor(), list)
+                };
 
-                if ui
-                    .add_enabled(cursor > 0, egui::Button::new("|<"))
-                    .clicked()
+                if icon_button(
+                    ui,
+                    IconId::SkipBack,
+                    "First snapshot",
+                    theme.text_primary,
+                    cursor > 0,
+                )
+                .clicked()
                 {
                     ui_state.scrub_history(0);
                 }
                 layout.register("history.first");
 
-                if ui.add_enabled(cursor > 0, egui::Button::new("<")).clicked() {
+                if icon_button(
+                    ui,
+                    IconId::StepBack,
+                    "Previous snapshot",
+                    theme.text_primary,
+                    cursor > 0,
+                )
+                .clicked()
+                {
                     ui_state.scrub_history(cursor.saturating_sub(1));
                 }
                 layout.register("history.prev");
 
-                if ui
-                    .add_enabled(cursor + 1 < len, egui::Button::new(">"))
-                    .clicked()
+                if icon_button(
+                    ui,
+                    IconId::StepForward,
+                    "Next snapshot",
+                    theme.text_primary,
+                    cursor + 1 < len,
+                )
+                .clicked()
                 {
                     ui_state.scrub_history(cursor + 1);
                 }
                 layout.register("history.next");
 
-                if ui
-                    .add_enabled(cursor + 1 < len, egui::Button::new(">|"))
-                    .clicked()
+                if icon_button(
+                    ui,
+                    IconId::SkipForward,
+                    "Latest snapshot",
+                    theme.text_primary,
+                    cursor + 1 < len,
+                )
+                .clicked()
                 {
                     ui_state.scrub_history(len.saturating_sub(1));
                 }
@@ -132,10 +214,15 @@ pub fn show_history_scrubber(
                 ui.separator();
 
                 let mut jump_to = None;
-                for (idx, snap) in ui_state.history.iter().enumerate() {
+                for (idx, (label, is_group, step_count)) in markers.iter().enumerate() {
                     let active = idx == cursor;
+                    let badge = if *is_group {
+                        format!(" (x{step_count})")
+                    } else {
+                        String::new()
+                    };
                     if ui
-                        .selectable_label(active, format!("[{}] {}", idx + 1, snap.label))
+                        .selectable_label(active, format!("[{}] {label}{badge}", idx + 1))
                         .clicked()
                     {
                         jump_to = Some(idx);
@@ -147,7 +234,11 @@ pub fn show_history_scrubber(
                 }
 
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(RichText::new("Read-Only").small().color(theme.text_muted));
+                    ui.label(
+                        RichText::new(format!("Step {}/{}", cursor + 1, len.max(1)))
+                            .small()
+                            .color(theme.text_muted),
+                    );
                 });
             });
         });
@@ -199,18 +290,41 @@ pub fn show_floating_ribbon(
 
                     match ui_state.ribbon_tab {
                         RibbonTab::View => {
-                            if ui.button("Fit [F]").clicked() {
+                            if icon_label_button(
+                                ui,
+                                IconId::Maximize,
+                                "Fit [F]",
+                                false,
+                                theme.text_primary,
+                            )
+                            .clicked()
+                            {
                                 ui_state.fit_to_view();
                             }
                             layout.register("ribbon.fit");
-                            if ui
-                                .selectable_label(ui_state.show_grid, "Grid [G]")
-                                .clicked()
+
+                            if icon_label_button(
+                                ui,
+                                IconId::Grid,
+                                "Grid [G]",
+                                ui_state.show_grid,
+                                theme.text_primary,
+                            )
+                            .clicked()
                             {
                                 ui_state.show_grid = !ui_state.show_grid;
                             }
                             layout.register("ribbon.grid");
-                            if ui.selectable_label(ui_state.show_pins, "Pins").clicked() {
+
+                            if icon_label_button(
+                                ui,
+                                IconId::Pin,
+                                "Pins",
+                                ui_state.show_pins,
+                                theme.text_primary,
+                            )
+                            .clicked()
+                            {
                                 ui_state.show_pins = !ui_state.show_pins;
                             }
                             layout.register("ribbon.pins");
@@ -230,9 +344,14 @@ pub fn show_floating_ribbon(
                                 );
                             }
                             if ui_state.session.document.as_schematic().is_some() {
-                                if ui
-                                    .selectable_label(ui_state.show_spice_preview, "SPICE Netlist")
-                                    .clicked()
+                                if icon_label_button(
+                                    ui,
+                                    IconId::Spice,
+                                    "SPICE Netlist",
+                                    ui_state.show_spice_preview,
+                                    theme.text_primary,
+                                )
+                                .clicked()
                                 {
                                     if ui_state.show_spice_preview {
                                         ui_state.show_spice_preview = false;
@@ -242,19 +361,42 @@ pub fn show_floating_ribbon(
                                 }
                                 layout.register("ribbon.inspect.spice");
                             }
-                            if !path.is_empty() && ui.button("Ascend").clicked() {
+                            if !path.is_empty()
+                                && icon_label_button(
+                                    ui,
+                                    IconId::Ascend,
+                                    "Ascend",
+                                    false,
+                                    theme.text_primary,
+                                )
+                                .clicked()
+                            {
                                 let _ = ui_state.ascend_hierarchy();
                             }
                             layout.register("ribbon.inspect.path");
                         }
                     }
+
+                    ui.separator();
+                    if icon_label_button(
+                        ui,
+                        IconId::Search,
+                        "Search [S]",
+                        ui_state.command_palette_open,
+                        theme.text_primary,
+                    )
+                    .clicked()
+                    {
+                        ui_state.toggle_command_palette();
+                    }
+                    layout.register("ribbon.search_commands");
                 });
             });
         });
     layout.ribbon_rect = Some(area.response.rect);
 }
 
-/// Collapsible floating Left `Browser` card (Document Settings, Hierarchy, Instances, Layers).
+/// Collapsible floating Left `Browser` card (Palette, Layers, Instances, Nets, Ports).
 pub fn show_browser_card(
     ui_state: &mut FerroSchemUi,
     ctx: &egui::Context,
@@ -279,8 +421,14 @@ pub fn show_browser_card(
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("Browser").strong());
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let arrow = if ui_state.browser_collapsed { "v" } else { "^" };
-                        if ui.small_button(arrow).clicked() {
+                        let icon = if ui_state.browser_collapsed {
+                            IconId::ChevronDown
+                        } else {
+                            IconId::ChevronUp
+                        };
+                        if icon_button(ui, icon, "Toggle Browser", theme.text_primary, true)
+                            .clicked()
+                        {
                             ui_state.browser_collapsed = !ui_state.browser_collapsed;
                         }
                         layout.register("browser.toggle");
@@ -342,10 +490,12 @@ fn show_browser_body(
         &mut ui_state.hidden_layers,
         &mut ui_state.layer_drag_target,
         ui,
+        theme,
         layout,
     );
 
     ui.add_space(6.0);
+    let shift_held = ui.input(|i| i.modifiers.shift);
     match &ui_state.session.document {
         Document::Schematic(sch) => {
             ui.label(
@@ -357,7 +507,7 @@ fn show_browser_body(
             let mut descend_name: Option<String> = None;
             for (idx, inst) in sch.instances.iter().enumerate() {
                 let name = inst.instance_name().unwrap_or(inst.symbol.as_str());
-                let selected = ui_state.selection == Selection::Instance(idx);
+                let selected = ui_state.session.selection.instances.contains(&idx);
                 ui.horizontal(|ui| {
                     if ui.selectable_label(selected, name).clicked() {
                         selected_inst = Some(idx);
@@ -365,15 +515,21 @@ fn show_browser_body(
                     layout.register(format!("browser.instance.{idx}"));
                     if ferroschem_render::resolve_subcircuit_sheet(inst, &ui_state.session.library)
                         .is_some()
-                        && ui.small_button("->").clicked()
+                        && icon_button(
+                            ui,
+                            IconId::Descend,
+                            "Descend into subcircuit",
+                            theme.accent,
+                            true,
+                        )
+                        .clicked()
                     {
                         descend_name = Some(name.to_owned());
                     }
                 });
             }
             if let Some(idx) = selected_inst {
-                ui_state.selection = Selection::Instance(idx);
-                ui_state.select_net(None);
+                ui_state.select_hit(HitTarget::Instance(idx), shift_held);
             }
             if let Some(target) = descend_name {
                 let _ = ui_state.descend_hierarchy(&target);
@@ -399,16 +555,21 @@ fn show_browser_body(
                     if net.bus_width > 1 {
                         tag.push_str(&format!(" [{}]", net.bus_width));
                     }
-                    if ui
-                        .selectable_label(selected, format!("{}{tag}", net.name))
-                        .clicked()
+                    if icon_label_button(
+                        ui,
+                        IconId::Net,
+                        &format!("{}{tag}", net.name),
+                        selected,
+                        theme.text_primary,
+                    )
+                    .clicked()
                     {
                         net_to_select = Some(net.name.clone());
                     }
                     layout.register(format!("browser.net.{}", net.name));
                 }
                 if let Some(net_name) = net_to_select {
-                    ui_state.selection = Selection::None;
+                    ui_state.clear_selection();
                     ui_state.select_net(Some(net_name));
                 }
 
@@ -434,15 +595,19 @@ fn show_browser_body(
                     .small()
                     .color(theme.text_muted),
             );
+            let mut selected_pin: Option<usize> = None;
             for (idx, pin) in sym.pins.iter().enumerate() {
-                let selected = ui_state.selection == Selection::Pin(idx);
+                let selected = ui_state.session.selection.pins.contains(&idx);
                 if ui
                     .selectable_label(selected, format!("{} ({})", pin.name, pin.dir.as_str()))
                     .clicked()
                 {
-                    ui_state.selection = Selection::Pin(idx);
+                    selected_pin = Some(idx);
                 }
                 layout.register(format!("browser.pin.{idx}"));
+            }
+            if let Some(idx) = selected_pin {
+                ui_state.select_hit(HitTarget::Pin(idx), shift_held);
             }
         }
     }
@@ -452,6 +617,7 @@ fn show_layer_toggles(
     hidden_layers: &mut Vec<LayerRole>,
     drag_target: &mut Option<bool>,
     ui: &mut egui::Ui,
+    theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
 ) {
     let pointer_down = ui.input(|i| i.pointer.primary_down());
@@ -461,8 +627,13 @@ fn show_layer_toggles(
 
     for (role, label) in layer_list() {
         let visible = !hidden_layers.contains(&role);
-        let prefix = if visible { "[o]" } else { "[ ]" };
-        let resp = ui.selectable_label(visible, format!("{prefix} {label}"));
+        let icon = if visible { IconId::Eye } else { IconId::EyeOff };
+        let color = if visible {
+            theme.text_primary
+        } else {
+            theme.text_muted
+        };
+        let resp = icon_label_button(ui, icon, label, visible, color);
         if resp.clicked() || (resp.hovered() && pointer_down && drag_target.is_none()) {
             let next_visible = !visible;
             *drag_target = Some(next_visible);
@@ -482,196 +653,6 @@ fn set_layer_visibility(hidden_layers: &mut Vec<LayerRole>, role: LayerRole, vis
         hidden_layers.retain(|r| *r != role);
     } else if !hidden_layers.contains(&role) {
         hidden_layers.push(role);
-    }
-}
-
-/// Collapsible, non-focus-stealing floating Right Context `Inspector` card.
-pub fn show_inspector_card(
-    ui_state: &mut FerroSchemUi,
-    ctx: &egui::Context,
-    theme: &UiTheme,
-    canvas_rect: Rect,
-    layout: &mut ShellLayoutSnapshot,
-) -> f32 {
-    let top_y = layout
-        .ribbon_rect
-        .map_or(canvas_rect.top() + 48.0, |r| r.bottom() + 8.0);
-    let card_w = FLOATING_SIDE_WIDTH;
-    let pos = Pos2::new(canvas_rect.right() - card_w - FLOATING_MARGIN - 20.0, top_y);
-    let max_h = (canvas_rect.bottom() - top_y - 64.0).max(120.0);
-
-    let area = Area::new(Id::new("floating_inspector"))
-        .order(Order::Foreground)
-        .fixed_pos(pos)
-        .show(ctx, |ui| {
-            theme.card_frame().show(ui, |ui| {
-                ui.set_width(card_w);
-                ui.set_max_height(max_h);
-
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("Inspector").strong());
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let arrow = if ui_state.inspector_collapsed {
-                            "v"
-                        } else {
-                            "^"
-                        };
-                        if ui.small_button(arrow).clicked() {
-                            ui_state.inspector_collapsed = !ui_state.inspector_collapsed;
-                        }
-                        layout.register("inspector.toggle");
-                    });
-                });
-
-                if ui_state.inspector_collapsed {
-                    return;
-                }
-                ui.separator();
-                show_inspector_body(ui_state, ui, theme, layout);
-            });
-        });
-
-    layout.inspector_rect = Some(area.response.rect);
-    if ui_state.inspector_collapsed {
-        0.0
-    } else {
-        area.response.rect.width() + FLOATING_MARGIN * 2.0
-    }
-}
-
-fn show_inspector_body(
-    ui_state: &FerroSchemUi,
-    ui: &mut egui::Ui,
-    theme: &UiTheme,
-    layout: &mut ShellLayoutSnapshot,
-) {
-    if let Some(net) = &ui_state.inspected_net {
-        ui.label(RichText::new("Net").strong().color(theme.accent));
-        ui.label(format!("Name: {}", net.name));
-        ui.label(format!("Bus Width: {}", net.bus_width));
-        if net.is_global {
-            let kind = net.global_kind.as_deref().unwrap_or("Global");
-            ui.label(format!("Scope: {kind}"));
-        }
-        if net.is_port {
-            ui.label("Sheet Port: yes");
-        }
-        if net.is_noconn {
-            ui.label("NoConn: yes");
-        }
-        ui.label(format!("Wires: {}", net.wire_indices.len()));
-        if net.signals.len() > 1 {
-            let preview: Vec<&str> = net.signals.iter().take(8).map(String::as_str).collect();
-            let suffix = if net.signals.len() > 8 { ", ..." } else { "" };
-            ui.label(format!("Signals: {}{suffix}", preview.join(", ")));
-        }
-        if !net.device_pins.is_empty() {
-            ui.separator();
-            ui.label(
-                RichText::new(format!("Device Pins ({})", net.device_pins.len()))
-                    .small()
-                    .color(theme.text_muted),
-            );
-            for pin in &net.device_pins {
-                let inst_lbl = pin.instance_name.as_deref().unwrap_or("inst");
-                ui.label(format!("{inst_lbl}.{}", pin.pin_name));
-            }
-        }
-        layout.register("inspector.net.details");
-        return;
-    }
-
-    match (&ui_state.session.document, ui_state.selection) {
-        (Document::Schematic(sch), Selection::Instance(idx)) => {
-            if let Some(inst) = sch.instances.get(idx) {
-                ui.label(RichText::new("Instance").strong().color(theme.accent));
-                ui.label(format!("Symbol: {}", inst.symbol));
-                ui.label(format!(
-                    "Pos: ({:.1}, {:.1})  Rot: {}°  Flip: {}",
-                    inst.pos.x,
-                    inst.pos.y,
-                    inst.rot.degrees(),
-                    inst.flip
-                ));
-                if let Some(conn) = &ui_state.connectivity {
-                    let inst_pins: Vec<_> = conn
-                        .pin_to_net
-                        .iter()
-                        .filter(|p| p.instance_index == idx)
-                        .collect();
-                    if !inst_pins.is_empty() {
-                        ui.separator();
-                        ui.label(
-                            RichText::new("Connected Pins")
-                                .small()
-                                .color(theme.text_muted),
-                        );
-                        for p in inst_pins {
-                            ui.label(format!("pin #{} -> {}", p.pin_index, p.net));
-                        }
-                    }
-                }
-                ui.separator();
-                for (k, v) in inst.props.iter() {
-                    ui.label(format!("{k} = {v}"));
-                }
-            }
-        }
-        (Document::Schematic(sch), Selection::Wire(idx)) => {
-            if let Some(wire) = sch.wires.get(idx) {
-                ui.label(RichText::new("Wire").strong().color(theme.accent));
-                ui.label(format!(
-                    "({:.1}, {:.1}) -> ({:.1}, {:.1})",
-                    wire.a.x, wire.a.y, wire.b.x, wire.b.y
-                ));
-                if let Some(conn) = &ui_state.connectivity
-                    && let Some(net_name) = conn.wire_to_net.get(&idx.to_string())
-                {
-                    ui.label(format!("Net: {net_name}"));
-                }
-                for (k, v) in wire.props.iter() {
-                    ui.label(format!("{k} = {v}"));
-                }
-            }
-        }
-        (Document::Symbol(sym), Selection::Pin(idx)) => {
-            if let Some(pin) = sym.pins.get(idx) {
-                ui.label(RichText::new("Pin").strong().color(theme.accent));
-                ui.label(format!("Name: {}", pin.name));
-                ui.label(format!("Dir: {}", pin.dir.as_str()));
-                ui.label(format!("Pos: ({:.1}, {:.1})", pin.pos.x, pin.pos.y));
-                for (k, v) in pin.props.iter() {
-                    ui.label(format!("{k} = {v}"));
-                }
-            }
-        }
-        (Document::Schematic(sch), _) => {
-            ui.label(
-                RichText::new("Schematic Summary")
-                    .strong()
-                    .color(theme.accent),
-            );
-            ui.label(format!("Wires: {}", sch.wires.len()));
-            ui.label(format!("Instances: {}", sch.instances.len()));
-            ui.label(format!("Graphics: {}", sch.graphics.lines.len()));
-            if let Some(conn) = &ui_state.connectivity {
-                ui.label(format!("Nets: {}", conn.nets.len()));
-                ui.label(format!("Ports: {}", conn.ports.len()));
-                if !conn.diagnostics.is_empty() {
-                    ui.label(format!(
-                        "Diagnostics: {}{}",
-                        conn.diagnostics.len(),
-                        if conn.has_shorts { " (SHORTS)" } else { "" }
-                    ));
-                }
-            }
-        }
-        (Document::Symbol(sym), _) => {
-            ui.label(RichText::new("Symbol Summary").strong().color(theme.accent));
-            ui.label(format!("Pins: {}", sym.pins.len()));
-            ui.label(format!("Lines: {}", sym.graphics.lines.len()));
-            ui.label(format!("Texts: {}", sym.graphics.texts.len()));
-        }
     }
 }
 
@@ -708,7 +689,8 @@ pub fn show_spice_preview_card(
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("SPICE Netlist").strong().color(theme.accent));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.small_button("Close").clicked() {
+                        if icon_button(ui, IconId::Close, "Close", theme.text_muted, true).clicked()
+                        {
                             ui_state.show_spice_preview = false;
                         }
                         layout.register("spice_preview.close");
@@ -748,28 +730,39 @@ pub fn show_bottom_nav_pill(
         .show(ctx, |ui| {
             theme.pill_frame().show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    if ui.small_button("-").clicked() {
+                    if icon_button(ui, IconId::Minus, "Zoom Out [-]", theme.text_primary, true)
+                        .clicked()
+                    {
                         ui_state.zoom_center(0.8);
                     }
                     layout.register("nav.zoom_out");
 
                     ui.label(format!("{:.0}%", ui_state.camera.zoom * 100.0));
 
-                    if ui.small_button("+").clicked() {
+                    if icon_button(ui, IconId::Plus, "Zoom In [+]", theme.text_primary, true)
+                        .clicked()
+                    {
                         ui_state.zoom_center(1.25);
                     }
                     layout.register("nav.zoom_in");
 
                     ui.separator();
 
-                    if ui.button("Fit [F]").clicked() {
+                    if icon_label_button(ui, IconId::Maximize, "Fit [F]", false, theme.text_primary)
+                        .clicked()
+                    {
                         ui_state.fit_to_view();
                     }
                     layout.register("nav.fit");
 
-                    if ui
-                        .selectable_label(ui_state.show_grid, "Grid [G]")
-                        .clicked()
+                    if icon_label_button(
+                        ui,
+                        IconId::Grid,
+                        "Grid [G]",
+                        ui_state.show_grid,
+                        theme.text_primary,
+                    )
+                    .clicked()
                     {
                         ui_state.show_grid = !ui_state.show_grid;
                     }

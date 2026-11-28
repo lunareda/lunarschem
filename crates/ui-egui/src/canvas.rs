@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Full-bleed `egui` schematic/symbol viewport canvas rendering [`Scene2d`] with
-//! pan, cursor-anchored zoom, layer visibility filtering, and click hit-testing.
+//! pan, cursor-anchored zoom, layer visibility filtering, click/Shift+click
+//! hit-testing, and directional marquee box selection.
 
-use egui::{Align2, Color32, CornerRadius, FontId, Pos2, Rect, Shape, Stroke, StrokeKind};
+use egui::{
+    Align2, Color32, CornerRadius, FontId, Key, PointerButton, Pos2, Rect, Shape, Stroke,
+    StrokeKind,
+};
 use ferroschem_core::{Document, LayerRole, Point, Rotation};
+use ferroschem_engine::SelectionSet;
 use ferroschem_render::options::{MAX_GRID_LINES_PER_AXIS, adaptive_grid_step};
 use ferroschem_render::stroke_font::{
     layout_text_segments, measure_text_height, measure_text_width, readable_text_layout,
@@ -13,9 +18,9 @@ use ferroschem_render::{
     symbol_body_bounds, transform_symbol_point,
 };
 
-/// Active selection in the schematic or symbol viewer.
+/// Single geometric hit result from clicking on the canvas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Selection {
+pub enum HitTarget {
     #[default]
     None,
     Instance(usize),
@@ -27,7 +32,8 @@ pub enum Selection {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CanvasOutput {
     pub hovered_world: Option<Point>,
-    pub clicked_selection: Option<Selection>,
+    pub clicked_hit: Option<(HitTarget, bool)>,
+    pub marquee_box: Option<(Point, Point, bool, bool)>,
     pub panned: bool,
     pub zoomed: bool,
 }
@@ -93,7 +99,8 @@ pub fn draw_canvas(
     hidden_layers: &[LayerRole],
     show_grid: bool,
     grid_spacing: f64,
-    selection: Selection,
+    selection: &SelectionSet,
+    marquee_anchor: &mut Option<Point>,
 ) -> CanvasOutput {
     let canvas_rect = ui.available_rect_before_wrap();
     let response = ui.interact(
@@ -110,13 +117,39 @@ pub fn draw_canvas(
     );
 
     let mut out = CanvasOutput::default();
+    let shift_held = ui.input(|i| i.modifiers.shift);
+    let pan_modifier = ui.input(|i| i.modifiers.alt || i.key_down(Key::Space));
 
-    // Pointer pan & wheel zoom (only when pointer interacts directly with the canvas).
-    if response.dragged() {
+    let pan_drag = response.dragged_by(PointerButton::Middle)
+        || response.dragged_by(PointerButton::Secondary)
+        || (response.dragged_by(PointerButton::Primary) && pan_modifier);
+
+    if pan_drag {
         let delta = response.drag_delta();
         if delta.x.abs() > 0.0 || delta.y.abs() > 0.0 {
             camera.pan_by_screen(to_point(delta.to_pos2()));
             out.panned = true;
+        }
+        *marquee_anchor = None;
+    } else if response.dragged_by(PointerButton::Primary) && marquee_anchor.is_none() {
+        let start_pos = ui
+            .input(|i| i.pointer.press_origin())
+            .or_else(|| response.interact_pointer_pos())
+            .unwrap_or(canvas_rect.center());
+        *marquee_anchor = Some(camera.screen_to_world(to_point(start_pos)));
+    }
+
+    if response.drag_stopped_by(PointerButton::Primary)
+        && let Some(start_world) = marquee_anchor.take()
+        && let Some(end_pos) = response
+            .interact_pointer_pos()
+            .or_else(|| ui.input(|i| i.pointer.interact_pos()))
+    {
+        let start_screen = to_pos2(camera.world_to_screen(start_world));
+        if start_screen.distance(end_pos) >= 4.0 {
+            let end_world = camera.screen_to_world(to_point(end_pos));
+            let crossing = end_world.x < start_world.x;
+            out.marquee_box = Some((start_world, end_world, crossing, shift_held));
         }
     }
 
@@ -135,12 +168,16 @@ pub fn draw_canvas(
         out.hovered_world = Some(camera.screen_to_world(to_point(hover_pos)));
     }
 
-    if response.clicked()
+    if response.clicked_by(PointerButton::Primary)
         && let Some(click_pos) = response.interact_pointer_pos()
     {
+        *marquee_anchor = None;
         let world_click = camera.screen_to_world(to_point(click_pos));
         let tol_world = 12.0 / camera.zoom.max(0.05);
-        out.clicked_selection = Some(hit_test_document(doc, resolver, world_click, tol_world));
+        out.clicked_hit = Some((
+            hit_test_document(doc, resolver, world_click, tol_world),
+            shift_held,
+        ));
     }
 
     if show_grid
@@ -161,9 +198,52 @@ pub fn draw_canvas(
         paint_item(&painter, item, camera);
     }
 
-    paint_selection_highlight(&painter, doc, resolver, selection, camera);
+    paint_selection_highlights(&painter, doc, resolver, selection, camera);
+
+    if let Some(anchor_world) = *marquee_anchor
+        && let Some(curr_pos) = response
+            .hover_pos()
+            .or_else(|| response.interact_pointer_pos())
+    {
+        paint_marquee_preview(&painter, camera, anchor_world, curr_pos);
+    }
 
     out
+}
+
+fn paint_marquee_preview(
+    painter: &egui::Painter,
+    camera: &Camera2d,
+    anchor_world: Point,
+    curr_screen: Pos2,
+) {
+    let start_screen = to_pos2(camera.world_to_screen(anchor_world));
+    let rect = Rect::from_two_pos(start_screen, curr_screen);
+    let crossing = curr_screen.x < start_screen.x;
+    let color = if crossing {
+        Color32::from_rgb(0x34, 0xd3, 0x99)
+    } else {
+        Color32::from_rgb(0x38, 0xbd, 0xf8)
+    };
+    painter.rect_filled(rect, CornerRadius::ZERO, color.linear_multiply(0.12));
+    if crossing {
+        let stroke = Stroke::new(1.2_f32, color);
+        for [a, b] in [
+            [rect.left_top(), rect.right_top()],
+            [rect.right_top(), rect.right_bottom()],
+            [rect.right_bottom(), rect.left_bottom()],
+            [rect.left_bottom(), rect.left_top()],
+        ] {
+            paint_dashed_or_solid_segment(painter, a, b, stroke, Some(6.0), 1.0);
+        }
+    } else {
+        painter.rect_stroke(
+            rect,
+            CornerRadius::ZERO,
+            Stroke::new(1.2_f32, color),
+            StrokeKind::Inside,
+        );
+    }
 }
 
 const fn item_layer(item: &DrawItem) -> Option<LayerRole> {
@@ -486,51 +566,67 @@ fn paint_item(painter: &egui::Painter, item: &DrawItem, camera: &Camera2d) {
     }
 }
 
-fn paint_selection_highlight(
+fn paint_selection_highlights(
     painter: &egui::Painter,
     doc: &Document,
     resolver: &dyn SymbolResolver,
-    selection: Selection,
+    selection: &SelectionSet,
     camera: &Camera2d,
 ) {
-    let world_bounds = match (doc, selection) {
-        (Document::Schematic(sch), Selection::Instance(idx)) => {
-            sch.instances.get(idx).and_then(|inst| {
-                let sym = inst
-                    .embedded_symbol
-                    .as_ref()
-                    .or_else(|| resolver.resolve_symbol(&inst.symbol));
-                sym.and_then(|s| symbol_body_bounds(s).or_else(|| s.bounds()))
-                    .and_then(|b| b.transform(inst.pos, inst.rot, inst.flip))
-                    .or_else(|| BoundingBox::from_point(inst.pos).map(|b| b.pad(10.0)))
-            })
-        }
-        (Document::Schematic(sch), Selection::Wire(idx)) => sch
-            .wires
-            .get(idx)
-            .and_then(|w| w.bounds().map(|b| b.pad(4.0))),
-        (Document::Symbol(sym), Selection::Pin(idx)) => sym
-            .pins
-            .get(idx)
-            .and_then(|p| HasBounds::bounds(p).map(|b| b.pad(4.0))),
-        _ => None,
+    let highlight = Color32::from_rgb(0x38, 0xbd, 0xf8);
+    let paint_box = |wb: BoundingBox| {
+        let Some(sb) = camera.world_to_screen_bounds(&wb) else {
+            return;
+        };
+        let rect = Rect::from_min_max(to_pos2(sb.min), to_pos2(sb.max)).expand(4.0);
+        painter.rect(
+            rect,
+            CornerRadius::same(4),
+            highlight.linear_multiply(0.14),
+            Stroke::new(1.5_f32, highlight),
+            StrokeKind::Outside,
+        );
     };
 
-    let Some(wb) = world_bounds else {
-        return;
-    };
-    let Some(sb) = camera.world_to_screen_bounds(&wb) else {
-        return;
-    };
-    let rect = Rect::from_min_max(to_pos2(sb.min), to_pos2(sb.max)).expand(4.0);
-    let highlight = Color32::from_rgb(0x38, 0xbd, 0xf8);
-    painter.rect(
-        rect,
-        CornerRadius::same(4),
-        highlight.linear_multiply(0.14),
-        Stroke::new(1.5_f32, highlight),
-        StrokeKind::Outside,
-    );
+    match doc {
+        Document::Schematic(sch) => {
+            for &idx in &selection.instances {
+                if let Some(inst) = sch.instances.get(idx) {
+                    let sym = inst
+                        .embedded_symbol
+                        .as_ref()
+                        .or_else(|| resolver.resolve_symbol(&inst.symbol));
+                    if let Some(wb) = sym
+                        .and_then(|s| symbol_body_bounds(s).or_else(|| s.bounds()))
+                        .and_then(|b| b.transform(inst.pos, inst.rot, inst.flip))
+                        .or_else(|| BoundingBox::from_point(inst.pos).map(|b| b.pad(10.0)))
+                    {
+                        paint_box(wb);
+                    }
+                }
+            }
+            for &idx in &selection.wires {
+                if let Some(wb) = sch
+                    .wires
+                    .get(idx)
+                    .and_then(|w| w.bounds().map(|b| b.pad(4.0)))
+                {
+                    paint_box(wb);
+                }
+            }
+        }
+        Document::Symbol(sym) => {
+            for &idx in &selection.pins {
+                if let Some(wb) = sym
+                    .pins
+                    .get(idx)
+                    .and_then(|p| HasBounds::bounds(p).map(|b| b.pad(4.0)))
+                {
+                    paint_box(wb);
+                }
+            }
+        }
+    }
 }
 
 /// Hit-test a world-space click against instances/wires (in a schematic) or pins (in a symbol).
@@ -540,7 +636,7 @@ pub fn hit_test_document(
     resolver: &dyn SymbolResolver,
     world_pt: Point,
     tolerance_world: f64,
-) -> Selection {
+) -> HitTarget {
     match doc {
         Document::Schematic(sch) => {
             for (idx, inst) in sch.instances.iter().enumerate() {
@@ -552,24 +648,24 @@ pub fn hit_test_document(
                     .and_then(|b| b.transform(inst.pos, inst.rot, inst.flip))
                     .or_else(|| BoundingBox::from_point(inst.pos).map(|b| b.pad(10.0)));
                 if inst_box.is_some_and(|b| b.pad(tolerance_world).contains(world_pt)) {
-                    return Selection::Instance(idx);
+                    return HitTarget::Instance(idx);
                 }
             }
             for (idx, wire) in sch.wires.iter().enumerate() {
                 if point_to_segment_distance(world_pt, wire.a, wire.b) <= tolerance_world {
-                    return Selection::Wire(idx);
+                    return HitTarget::Wire(idx);
                 }
             }
-            Selection::None
+            HitTarget::None
         }
         Document::Symbol(sym) => {
             for (idx, pin) in sym.pins.iter().enumerate() {
                 if HasBounds::bounds(pin).is_some_and(|b| b.pad(tolerance_world).contains(world_pt))
                 {
-                    return Selection::Pin(idx);
+                    return HitTarget::Pin(idx);
                 }
             }
-            Selection::None
+            HitTarget::None
         }
     }
 }
@@ -600,7 +696,6 @@ mod tests {
         let vp = compute_unoccluded_viewport(full, 48.0, 56.0, 260.0, 260.0);
         assert_eq!(vp, ViewportRect::new(260.0, 88.0, 760.0, 616.0));
 
-        // Tiny window falls back cleanly to full canvas rect instead of returning None.
         let tiny = Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(100.0, 100.0));
         assert_eq!(
             compute_unoccluded_viewport(tiny, 60.0, 60.0, 60.0, 60.0),
@@ -627,15 +722,15 @@ mod tests {
         let doc = Document::Schematic(sch);
         assert_eq!(
             hit_test_document(&doc, &EmptyResolver, Point::new(202.0, 51.0), 8.0),
-            Selection::Instance(0)
+            HitTarget::Instance(0)
         );
         assert_eq!(
             hit_test_document(&doc, &EmptyResolver, Point::new(50.0, 3.0), 8.0),
-            Selection::Wire(0)
+            HitTarget::Wire(0)
         );
         assert_eq!(
             hit_test_document(&doc, &EmptyResolver, Point::new(500.0, 500.0), 8.0),
-            Selection::None
+            HitTarget::None
         );
     }
 }
