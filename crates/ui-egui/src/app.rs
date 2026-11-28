@@ -2,22 +2,23 @@
 //! Top-level [`FerroSchemUi`] controller, read-only history snapshots, and Tier 2
 //! headless `egui::Context` verification tests (ADR 0004).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use egui::{Key, Rect};
-use ferroschem_core::{Document, LayerRole, Point};
+use ferroschem_core::{Document, LayerRole, PinDirection, Point};
 use ferroschem_engine::Session;
 use ferroschem_render::{
     Camera2d, LayerPalette, PalettePreset, Scene2d, SceneOptions, ViewportRect,
 };
-use serde_json::json;
+use serde::Deserialize;
+use serde_json::{Value, json};
 
 use crate::canvas::{Selection, compute_unoccluded_viewport, draw_canvas};
 use crate::home::show_home_page;
 use crate::samples::{BuiltinSample, builtin_samples};
 use crate::shell::{
     show_bottom_nav_pill, show_browser_card, show_floating_ribbon, show_history_scrubber,
-    show_inspector_card, show_top_app_bar,
+    show_inspector_card, show_spice_preview_card, show_top_app_bar,
 };
 use crate::theme::{UiTheme, UiThemeId};
 
@@ -76,6 +77,73 @@ impl ShellLayoutSnapshot {
     }
 }
 
+/// Net summary entry returned by `Session::execute("net.list", ...)`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct UiNetSummary {
+    pub name: String,
+    pub bus_width: usize,
+    pub is_unnamed: bool,
+    pub is_global: bool,
+    pub global_kind: Option<String>,
+    pub is_port: bool,
+    pub is_noconn: bool,
+    pub wire_count: usize,
+    pub device_pin_count: usize,
+}
+
+/// Port summary entry returned by `Session::execute("net.list", ...)`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct UiPortSummary {
+    pub name: String,
+    pub direction: PinDirection,
+    pub net: String,
+    pub instance_index: usize,
+}
+
+/// Pin-to-net binding returned by `Session::execute("net.list", ...)`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct UiPinNet {
+    pub instance_index: usize,
+    pub pin_index: usize,
+    pub net: String,
+}
+
+/// Cached schematic connectivity summary queried through `Session::execute("net.list", ...)`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct UiConnectivityCache {
+    pub nets: Vec<UiNetSummary>,
+    pub ports: Vec<UiPortSummary>,
+    pub wire_to_net: BTreeMap<String, String>,
+    pub pin_to_net: Vec<UiPinNet>,
+    pub diagnostics: Vec<Value>,
+    pub has_shorts: bool,
+}
+
+/// Connected pin reference returned by `Session::execute("net.inspect", ...)`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct UiPinRef {
+    pub instance_index: usize,
+    pub instance_name: Option<String>,
+    pub pin_index: usize,
+    pub pin_name: String,
+}
+
+/// Detailed net inspection payload returned by `Session::execute("net.inspect", ...)`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct UiNetDetails {
+    pub name: String,
+    pub bus_width: usize,
+    pub signals: Vec<String>,
+    pub is_unnamed: bool,
+    pub is_global: bool,
+    pub global_kind: Option<String>,
+    pub is_port: bool,
+    pub is_noconn: bool,
+    pub wire_indices: Vec<usize>,
+    pub device_pins: Vec<UiPinRef>,
+    pub label_instances: Vec<usize>,
+}
+
 /// Complete framework-hosted `egui` viewer state shared by desktop (`eframe`),
 /// web (`wasm32`), and Tier 2 headless `egui::Context` tests.
 pub struct FerroSchemUi {
@@ -97,6 +165,11 @@ pub struct FerroSchemUi {
     pub show_ai_features: bool,
     pub selection: Selection,
     pub hovered_world: Option<Point>,
+    pub connectivity: Option<UiConnectivityCache>,
+    pub selected_net: Option<String>,
+    pub inspected_net: Option<UiNetDetails>,
+    pub spice_preview: Option<String>,
+    pub show_spice_preview: bool,
     pub recent_docs: Vec<String>,
     pub history: Vec<HistorySnapshot>,
     pub history_cursor: usize,
@@ -158,6 +231,11 @@ impl FerroSchemUi {
             show_ai_features: false,
             selection: Selection::None,
             hovered_world: None,
+            connectivity: None,
+            selected_net: None,
+            inspected_net: None,
+            spice_preview: None,
+            show_spice_preview: false,
             recent_docs: Vec::new(),
             history: vec![initial_snap],
             history_cursor: 0,
@@ -204,6 +282,11 @@ impl FerroSchemUi {
             .execute("doc.load", &json!({ "name": name, "text": text }))
             .map_err(|e| e.to_string())?;
         self.selection = Selection::None;
+        self.selected_net = None;
+        self.inspected_net = None;
+        self.spice_preview = None;
+        self.show_spice_preview = false;
+        self.refresh_connectivity();
         self.pending_fit = true;
         self.refit_on_viewport_change = true;
         self.push_recent(name);
@@ -217,6 +300,11 @@ impl FerroSchemUi {
             .execute("hier.descend", &json!({ "instance": instance_name }))
             .map_err(|e| e.to_string())?;
         self.selection = Selection::None;
+        self.selected_net = None;
+        self.inspected_net = None;
+        self.spice_preview = None;
+        self.show_spice_preview = false;
+        self.refresh_connectivity();
         self.pending_fit = true;
         self.refit_on_viewport_change = true;
         self.push_history_snapshot(format!("Descend {instance_name}"), "hier.descend");
@@ -229,6 +317,11 @@ impl FerroSchemUi {
             .execute("hier.ascend", &json!({}))
             .map_err(|e| e.to_string())?;
         self.selection = Selection::None;
+        self.selected_net = None;
+        self.inspected_net = None;
+        self.spice_preview = None;
+        self.show_spice_preview = false;
+        self.refresh_connectivity();
         self.pending_fit = true;
         self.refit_on_viewport_change = true;
         self.push_history_snapshot("Ascend", "hier.ascend");
@@ -244,8 +337,52 @@ impl FerroSchemUi {
         self.session.document = snap.document;
         self.session.document_name = snap.document_name;
         self.selection = Selection::None;
+        self.selected_net = None;
+        self.inspected_net = None;
+        self.spice_preview = None;
+        self.show_spice_preview = false;
+        self.refresh_connectivity();
         self.pending_fit = true;
         self.refit_on_viewport_change = true;
+    }
+
+    /// Query `Session::execute("net.list", ...)` to refresh cached schematic connectivity.
+    pub fn refresh_connectivity(&mut self) {
+        if self.session.document.as_schematic().is_none() {
+            self.connectivity = None;
+            return;
+        }
+        self.connectivity = self
+            .session
+            .execute("net.list", &Value::Null)
+            .ok()
+            .and_then(|val| serde_json::from_value::<UiConnectivityCache>(val).ok());
+    }
+
+    /// Select a net by name and inspect its membership via `Session::execute("net.inspect", ...)`.
+    pub fn select_net(&mut self, name: Option<String>) {
+        self.selected_net = name.clone();
+        self.inspected_net = match name {
+            Some(ref net_name) => self
+                .session
+                .execute("net.inspect", &json!({ "name": net_name }))
+                .ok()
+                .and_then(|val| serde_json::from_value::<UiNetDetails>(val).ok()),
+            None => None,
+        };
+    }
+
+    /// Generate a SPICE netlist preview via `Session::execute("netlist.spice", ...)`.
+    pub fn generate_spice_preview(&mut self) {
+        match self.session.execute("netlist.spice", &json!({})) {
+            Ok(val) => {
+                self.spice_preview = val.get("spice").and_then(Value::as_str).map(str::to_owned);
+            }
+            Err(err) => {
+                self.spice_preview = Some(format!("* Error generating SPICE netlist:\n* {err}"));
+            }
+        }
+        self.show_spice_preview = true;
     }
 
     /// Switch the outer UI chrome theme without altering the schematic canvas palette.
@@ -380,6 +517,7 @@ impl FerroSchemUi {
         }
         if let Some(sel) = clicked_sel {
             self.selection = sel;
+            self.select_net(None);
         }
         layout.canvas_rect = Some(canvas_rect_captured);
 
@@ -387,6 +525,7 @@ impl FerroSchemUi {
         let left_w = show_browser_card(self, ctx, theme, canvas_rect_captured, layout);
         let right_w = show_inspector_card(self, ctx, theme, canvas_rect_captured, layout);
         show_bottom_nav_pill(self, ctx, theme, canvas_rect_captured, layout);
+        show_spice_preview_card(self, ctx, theme, canvas_rect_captured, layout);
 
         let top_inset = layout
             .ribbon_rect
@@ -701,5 +840,54 @@ mod tests {
                 .registered_controls
                 .contains("top.ai_assistant")
         );
+    }
+
+    #[test]
+    fn browser_and_inspector_display_extracted_nets_and_spice_preview() -> Result<(), &'static str>
+    {
+        let ctx = egui::Context::default();
+        let mut app = FerroSchemUi::new();
+        run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+
+        let conn = app
+            .connectivity
+            .as_ref()
+            .ok_or("expected cached connectivity for rc_lowpass.sch")?;
+        assert!(!conn.has_shorts);
+        let names: Vec<&str> = conn.nets.iter().map(|n| n.name.as_str()).collect();
+        assert_eq!(names, vec!["0", "VIN", "VOUT"]);
+
+        for net_name in ["0", "VIN", "VOUT"] {
+            assert!(
+                app.last_layout
+                    .registered_controls
+                    .contains(&format!("browser.net.{net_name}")),
+                "missing browser net control `{net_name}`"
+            );
+        }
+
+        app.select_net(Some("VOUT".to_owned()));
+        app.generate_spice_preview();
+        run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+
+        assert!(
+            app.last_layout
+                .registered_controls
+                .contains("inspector.net.details")
+        );
+        assert!(
+            app.last_layout
+                .registered_controls
+                .contains("spice_preview.close")
+        );
+        assert_eq!(ctx.memory(|m| m.focused()), None);
+
+        let spice = app
+            .spice_preview
+            .as_deref()
+            .ok_or("expected generated SPICE preview text")?;
+        assert!(spice.contains("R1 VIN VOUT 10k m=1"));
+        assert!(spice.contains("C1 VOUT 0 100p m=1"));
+        Ok(())
     }
 }

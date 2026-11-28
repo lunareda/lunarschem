@@ -43,6 +43,13 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        Some("netlist") => match run_netlist(args.get(1..).unwrap_or(&[])) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("error: {err}");
+                ExitCode::FAILURE
+            }
+        },
         Some("--help" | "-h" | "help") => {
             print_usage();
             ExitCode::SUCCESS
@@ -57,7 +64,9 @@ fn main() -> ExitCode {
 
 fn print_usage() {
     println!(
-        "usage:\n  ferroschem-cli render <input> -o <output> [--lib <dir>]... [--descend <inst>]... [--format svg|png] [--palette dark_ic|light_cad|paper] [--width N] [--height N] [--padding F] [--grid]"
+        "usage:\n  \
+         ferroschem-cli render <input> -o <output> [--lib <dir>]... [--descend <inst>]... [--format svg|png] [--palette dark_ic|light_cad|paper] [--width N] [--height N] [--padding F] [--grid]\n  \
+         ferroschem-cli netlist <input> [-o <output>] [--lib <dir>]... [--descend <inst>]... [--top-is-subckt] [--uppercase-subckt] [--flat] [--no-spiceprefix] [--json]"
     );
 }
 
@@ -395,4 +404,340 @@ fn run_render(args: &[String]) -> Result<(), String> {
         parsed.palette
     );
     Ok(())
+}
+
+struct NetlistCliArgs {
+    input: PathBuf,
+    output: Option<PathBuf>,
+    lib_dirs: Vec<PathBuf>,
+    descend_path: Vec<String>,
+    top_is_subckt: bool,
+    uppercase_subckt: bool,
+    hierarchical: bool,
+    spiceprefix: bool,
+    json_output: bool,
+}
+
+fn parse_netlist_args(args: &[String]) -> Result<NetlistCliArgs, String> {
+    let mut input: Option<PathBuf> = None;
+    let mut output: Option<PathBuf> = None;
+    let mut lib_dirs = Vec::new();
+    let mut descend_path = Vec::new();
+    let mut top_is_subckt = false;
+    let mut uppercase_subckt = false;
+    let mut hierarchical = true;
+    let mut spiceprefix = true;
+    let mut json_output = false;
+
+    let mut i = 0;
+    while i < args.len() {
+        let Some(arg) = args.get(i) else {
+            break;
+        };
+        match arg.as_str() {
+            "-o" | "--output" => {
+                i += 1;
+                let val = args
+                    .get(i)
+                    .ok_or_else(|| "missing path after `-o/--output`".to_owned())?;
+                output = Some(PathBuf::from(val));
+            }
+            "--lib" => {
+                i += 1;
+                let val = args
+                    .get(i)
+                    .ok_or_else(|| "missing directory after `--lib`".to_owned())?;
+                lib_dirs.push(PathBuf::from(val));
+            }
+            "--descend" => {
+                i += 1;
+                let val = args
+                    .get(i)
+                    .ok_or_else(|| "missing instance name after `--descend`".to_owned())?;
+                descend_path.push(val.clone());
+            }
+            "--top-is-subckt" => top_is_subckt = true,
+            "--uppercase-subckt" => uppercase_subckt = true,
+            "--flat" => hierarchical = false,
+            "--no-spiceprefix" => spiceprefix = false,
+            "--json" => json_output = true,
+            "--help" | "-h" => {
+                print_usage();
+                return Err("help requested".to_owned());
+            }
+            flag if flag.starts_with('-') => {
+                return Err(format!("unknown flag `{flag}`"));
+            }
+            positional => {
+                if input.is_none() {
+                    input = Some(PathBuf::from(positional));
+                } else {
+                    return Err(format!("unexpected positional argument `{positional}`"));
+                }
+            }
+        }
+        i += 1;
+    }
+
+    let input = input.ok_or_else(|| "missing <input> file path".to_owned())?;
+    Ok(NetlistCliArgs {
+        input,
+        output,
+        lib_dirs,
+        descend_path,
+        top_is_subckt,
+        uppercase_subckt,
+        hierarchical,
+        spiceprefix,
+        json_output,
+    })
+}
+
+fn autoload_symbols_for_sheet(
+    target: &mut Session,
+    probe: &Session,
+    search_dirs: &[PathBuf],
+    loaded_files: &mut BTreeSet<String>,
+) -> Result<(), String> {
+    let refs_val = probe
+        .document
+        .as_schematic()
+        .map(|sch| {
+            sch.instances
+                .iter()
+                .map(|i| i.symbol.as_str())
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+
+    for sym_ref in refs_val {
+        if sym_ref.is_empty() || loaded_files.len() >= MAX_AUTOLOAD_FILES {
+            continue;
+        }
+        if !loaded_files.insert(format!("sym:{sym_ref}")) {
+            continue;
+        }
+        let Some(path) = find_asset_file(search_dirs, sym_ref) else {
+            continue;
+        };
+        let Ok(text) = fs::read_to_string(&path) else {
+            continue;
+        };
+        target
+            .execute(
+                "lib.register_symbol",
+                &json!({ "name": sym_ref, "text": text }),
+            )
+            .map_err(|e| format!("failed to register symbol `{}`: {e}", path.display()))?;
+    }
+    Ok(())
+}
+
+fn autoload_hierarchy_for_netlist(
+    session: &mut Session,
+    search_dirs: &[PathBuf],
+    loaded_files: &mut BTreeSet<String>,
+) -> Result<(), String> {
+    let mut pending_sheets: Vec<(String, String)> = Vec::new();
+    let initial_insts = session
+        .execute("doc.instances", &Value::Null)
+        .map_err(|e| e.to_string())?;
+    queue_subcircuit_candidates(
+        &initial_insts,
+        search_dirs,
+        loaded_files,
+        &mut pending_sheets,
+    );
+
+    let mut cursor = 0;
+    while let Some((sch_ref, sch_text)) = pending_sheets.get(cursor).cloned() {
+        cursor += 1;
+        session
+            .execute(
+                "lib.register_schematic",
+                &json!({ "name": sch_ref, "text": sch_text }),
+            )
+            .map_err(|e| format!("failed to register subcircuit `{sch_ref}`: {e}"))?;
+
+        let mut probe = Session::new();
+        if probe
+            .execute("doc.load", &json!({ "name": sch_ref, "text": sch_text }))
+            .is_ok()
+        {
+            autoload_symbols_for_sheet(session, &probe, search_dirs, loaded_files)?;
+            if let Ok(sub_insts) = probe.execute("doc.instances", &Value::Null) {
+                queue_subcircuit_candidates(
+                    &sub_insts,
+                    search_dirs,
+                    loaded_files,
+                    &mut pending_sheets,
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+fn queue_subcircuit_candidates(
+    insts_val: &Value,
+    search_dirs: &[PathBuf],
+    loaded_files: &mut BTreeSet<String>,
+    pending: &mut Vec<(String, String)>,
+) {
+    let Some(insts) = insts_val.as_array() else {
+        return;
+    };
+    for entry in insts {
+        if loaded_files.len() >= MAX_AUTOLOAD_FILES {
+            break;
+        }
+        let mut candidates = Vec::new();
+        if let Some(explicit) = entry.get("schematic").and_then(Value::as_str) {
+            candidates.push(explicit.to_owned());
+        }
+        if let Some(sym) = entry.get("symbol").and_then(Value::as_str) {
+            let stem = sym
+                .strip_suffix(".sym")
+                .or_else(|| sym.strip_suffix(".fsym"))
+                .unwrap_or(sym);
+            candidates.push(format!("{stem}.sch"));
+            candidates.push(format!("{stem}.fsch"));
+        }
+        for candidate in candidates {
+            if let Some(path) = find_asset_file(search_dirs, &candidate)
+                && loaded_files.insert(format!("sch:{candidate}"))
+                && let Ok(text) = fs::read_to_string(&path)
+            {
+                pending.push((candidate, text));
+                break;
+            }
+        }
+    }
+}
+
+fn run_netlist(args: &[String]) -> Result<(), String> {
+    let parsed = parse_netlist_args(args)?;
+    let text = fs::read_to_string(&parsed.input)
+        .map_err(|e| format!("failed to read {}: {e}", parsed.input.display()))?;
+
+    let doc_name = parsed
+        .input
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("design");
+
+    let mut session = Session::new();
+    session
+        .execute("doc.load", &json!({ "text": text, "name": doc_name }))
+        .map_err(|e| e.to_string())?;
+
+    let mut search_dirs = Vec::new();
+    if let Some(input_dir) = parsed.input.parent()
+        && !input_dir.as_os_str().is_empty()
+    {
+        search_dirs.push(input_dir.to_path_buf());
+    }
+    search_dirs.extend(parsed.lib_dirs.iter().cloned());
+
+    let mut loaded_files = BTreeSet::new();
+    autoload_referenced_symbols(&mut session, &search_dirs, &mut loaded_files)?;
+
+    for inst_name in &parsed.descend_path {
+        autoload_subcircuit_for_instance(&mut session, &search_dirs, inst_name, &mut loaded_files)?;
+        session
+            .execute("hier.descend", &json!({ "instance": inst_name }))
+            .map_err(|e| e.to_string())?;
+        autoload_referenced_symbols(&mut session, &search_dirs, &mut loaded_files)?;
+    }
+
+    if parsed.hierarchical {
+        autoload_hierarchy_for_netlist(&mut session, &search_dirs, &mut loaded_files)?;
+    }
+
+    let result = session
+        .execute(
+            "netlist.spice",
+            &json!({
+                "top_is_subckt": parsed.top_is_subckt,
+                "uppercase_subckt": parsed.uppercase_subckt,
+                "hierarchical": parsed.hierarchical,
+                "spiceprefix": parsed.spiceprefix,
+            }),
+        )
+        .map_err(|e| e.to_string())?;
+
+    let output_text = if parsed.json_output {
+        serde_json::to_string_pretty(&result).map_err(|e| e.to_string())?
+    } else {
+        result
+            .get("spice")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "missing `spice` in netlist output".to_owned())?
+            .to_owned()
+    };
+
+    if let Some(out_path) = &parsed.output {
+        if let Some(parent) = out_path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("failed to create directory {}: {e}", parent.display()))?;
+        }
+        fs::write(out_path, &output_text)
+            .map_err(|e| format!("failed to write {}: {e}", out_path.display()))?;
+        println!(
+            "netlisted {} -> {}",
+            parsed.input.display(),
+            out_path.display()
+        );
+    } else {
+        print!("{output_text}");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_render_and_netlist_cli_flags() -> Result<(), String> {
+        let render_args = vec![
+            "top.sch".into(),
+            "-o".into(),
+            "out.png".into(),
+            "--lib".into(),
+            "devices".into(),
+            "--grid".into(),
+        ];
+        let r = parse_render_args(&render_args)?;
+        assert_eq!(r.format, "png");
+        assert!(r.grid);
+        assert_eq!(r.lib_dirs, vec![PathBuf::from("devices")]);
+
+        let net_args = vec![
+            "cmos_inv.sch".into(),
+            "--lib".into(),
+            "devices".into(),
+            "--top-is-subckt".into(),
+            "--uppercase-subckt".into(),
+            "--flat".into(),
+            "--no-spiceprefix".into(),
+            "--json".into(),
+            "-o".into(),
+            "cmos.spice".into(),
+        ];
+        let n = parse_netlist_args(&net_args)?;
+        assert_eq!(n.input, PathBuf::from("cmos_inv.sch"));
+        assert_eq!(n.output, Some(PathBuf::from("cmos.spice")));
+        assert!(n.top_is_subckt);
+        assert!(n.uppercase_subckt);
+        assert!(!n.hierarchical);
+        assert!(!n.spiceprefix);
+        assert!(n.json_output);
+
+        assert!(parse_netlist_args(&["--unknown".into()]).is_err());
+        assert!(parse_netlist_args(&[]).is_err());
+        Ok(())
+    }
 }

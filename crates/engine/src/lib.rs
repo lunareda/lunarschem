@@ -17,6 +17,7 @@ pub mod base64;
 use std::collections::BTreeSet;
 
 use ferroschem_core::{Document, Schematic};
+use ferroschem_netlist::{SpiceOptions, extract_connectivity, generate_spice};
 use ferroschem_render::{
     LayerPalette, MAX_TRANSFORM_DEPTH, MemoryLibrary, PalettePreset, RenderOptions, Scene2d,
     SceneOptions, render_png, render_svg, resolve_subcircuit_sheet,
@@ -31,6 +32,8 @@ pub enum EngineError {
     InvalidParams(String),
     #[error("format error: {0}")]
     Format(#[from] ferroschem_format::FormatError),
+    #[error("netlist error: {0}")]
+    Netlist(#[from] ferroschem_netlist::NetlistError),
     #[error("render error: {0}")]
     Render(#[from] ferroschem_render::RenderError),
 }
@@ -96,6 +99,9 @@ impl Session {
             "lib.register_schematic" => self.cmd_lib_register_schematic(params),
             "hier.descend" => self.cmd_hier_descend(params),
             "hier.ascend" => self.cmd_hier_ascend(),
+            "net.list" => self.cmd_net_list(),
+            "net.inspect" => self.cmd_net_inspect(params),
+            "netlist.spice" => self.cmd_netlist_spice(params),
             "view.render" => self.cmd_view_render(params),
             other => Err(EngineError::UnknownCommand(other.to_owned())),
         }
@@ -279,6 +285,116 @@ impl Session {
             "path": self.hier_path(),
             "document": self.document_name,
             "depth": self.hierarchy_stack.len(),
+        }))
+    }
+
+    fn cmd_net_list(&self) -> Result<Value, EngineError> {
+        let sch = self.document.as_schematic().ok_or_else(|| {
+            EngineError::InvalidParams("active document is not a schematic".into())
+        })?;
+        let graph = extract_connectivity(sch, &self.library)?;
+        let nets: Vec<Value> = graph
+            .nets
+            .values()
+            .map(|net| {
+                json!({
+                    "name": net.name,
+                    "bus_width": net.bus_width,
+                    "is_unnamed": net.is_unnamed,
+                    "is_global": net.is_global,
+                    "global_kind": net.global_kind,
+                    "is_port": net.is_port,
+                    "is_noconn": net.is_noconn,
+                    "wire_count": net.wire_indices.len(),
+                    "device_pin_count": net.device_pins.len(),
+                })
+            })
+            .collect();
+        let pin_to_net: Vec<Value> = graph
+            .pin_to_net
+            .iter()
+            .map(|(&(instance_index, pin_index), net)| {
+                json!({
+                    "instance_index": instance_index,
+                    "pin_index": pin_index,
+                    "net": net,
+                })
+            })
+            .collect();
+
+        Ok(json!({
+            "nets": nets,
+            "ports": graph.ports,
+            "wire_to_net": graph.wire_to_net,
+            "pin_to_net": pin_to_net,
+            "diagnostics": graph.diagnostics,
+            "has_shorts": graph.has_shorts(),
+        }))
+    }
+
+    fn cmd_net_inspect(&self, params: &Value) -> Result<Value, EngineError> {
+        let sch = self.document.as_schematic().ok_or_else(|| {
+            EngineError::InvalidParams("active document is not a schematic".into())
+        })?;
+        let name = params
+            .get("name")
+            .and_then(Value::as_str)
+            .ok_or_else(|| EngineError::InvalidParams("missing string parameter `name`".into()))?;
+        let graph = extract_connectivity(sch, &self.library)?;
+        let net = graph
+            .net(name)
+            .ok_or_else(|| EngineError::InvalidParams(format!("net `{name}` not found")))?;
+        let signals = graph
+            .expand_net(name)
+            .map(|e| e.items)
+            .unwrap_or_else(|_| vec![name.to_owned()]);
+
+        Ok(json!({
+            "name": net.name,
+            "bus_width": net.bus_width,
+            "signals": signals,
+            "is_unnamed": net.is_unnamed,
+            "is_global": net.is_global,
+            "global_kind": net.global_kind,
+            "is_port": net.is_port,
+            "is_noconn": net.is_noconn,
+            "wire_indices": net.wire_indices,
+            "device_pins": net.device_pins,
+            "label_instances": net.label_instances,
+        }))
+    }
+
+    fn cmd_netlist_spice(&self, params: &Value) -> Result<Value, EngineError> {
+        let sch = self.document.as_schematic().ok_or_else(|| {
+            EngineError::InvalidParams("active document is not a schematic".into())
+        })?;
+        let top_name = match params.get("top_name") {
+            None | Some(Value::Null) => self.document_name.as_deref().unwrap_or("top").to_owned(),
+            Some(v) => v
+                .as_str()
+                .ok_or_else(|| EngineError::InvalidParams("`top_name` must be a string".into()))?
+                .to_owned(),
+        };
+        let top_is_subckt = parse_bool_param(params, "top_is_subckt", false)?;
+        let uppercase_subckt = parse_bool_param(params, "uppercase_subckt", false)?;
+        let spiceprefix = parse_bool_param(params, "spiceprefix", true)?;
+        let hierarchical = parse_bool_param(params, "hierarchical", true)?;
+
+        let opts = SpiceOptions {
+            top_name: top_name.clone(),
+            top_is_subckt,
+            uppercase_subckt,
+            spiceprefix,
+            hierarchical,
+        };
+        let result = generate_spice(sch, &self.library, &opts)?;
+        Ok(json!({
+            "format": "spice",
+            "top_name": top_name,
+            "spice": result.text,
+            "subcircuits": result.subcircuits,
+            "globals": result.globals,
+            "diagnostics": result.diagnostics,
         }))
     }
 
@@ -869,6 +985,80 @@ mod tests {
             assert!(!sub.text.ends_with(".end\n"));
         }
 
+        Ok(())
+    }
+
+    #[test]
+    fn executes_net_list_net_inspect_and_netlist_spice_commands()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut s = Session::new();
+
+        s.execute(
+            "lib.register_symbol",
+            &json!({
+                "name": "devices/res.sym",
+                "text": "v {xschem version=3.4.8}\nK {type=resistor format=\"@name @pinlist @value m=@m\" template=\"name=R1 value=1k m=1\"}\nB 5 -2.5 -32.5 2.5 -27.5 {name=P dir=inout}\nB 5 -2.5 27.5 2.5 32.5 {name=M dir=inout}\n"
+            }),
+        )?;
+        s.execute(
+            "lib.register_symbol",
+            &json!({
+                "name": "devices/gnd.sym",
+                "text": "v {xschem version=3.4.8}\nK {type=label global=ground template=\"name=l1 lab=0\"}\nB 5 -2.5 -2.5 2.5 2.5 {name=p dir=inout}\n"
+            }),
+        )?;
+        s.execute(
+            "lib.register_symbol",
+            &json!({
+                "name": "devices/ipin.sym",
+                "text": "v {xschem version=3.4.8}\nK {type=ipin format=\"*.ipin @lab\" template=\"name=p1 lab=xxx\"}\nB 5 -1.25 -1.25 1.25 1.25 {name=p dir=out}\n"
+            }),
+        )?;
+
+        let sch_text = "v {xschem version=3.4.8}\n\
+            N 0 0 40 0 {lab=BUS[1:0]}\n\
+            N 40 60 40 80 {}\n\
+            C {devices/ipin.sym} 0 0 0 0 {name=p1 lab=BUS[1:0]}\n\
+            C {devices/res.sym} 40 30 0 0 {name=R1[1:0] value=2k}\n\
+            C {devices/gnd.sym} 40 80 0 0 {name=g1}\n";
+        s.execute(
+            "doc.load",
+            &json!({ "name": "bus_div.sch", "text": sch_text }),
+        )?;
+
+        let list = s.execute("net.list", &Value::Null)?;
+        assert_eq!(list.get("has_shorts").and_then(Value::as_bool), Some(false));
+        let nets = list
+            .get("nets")
+            .and_then(Value::as_array)
+            .ok_or("missing nets array")?;
+        assert_eq!(nets.len(), 2);
+
+        let inspected = s.execute("net.inspect", &json!({ "name": "BUS[1:0]" }))?;
+        assert_eq!(inspected.get("bus_width").and_then(Value::as_u64), Some(2));
+        assert_eq!(inspected.get("signals"), Some(&json!(["BUS[1]", "BUS[0]"])));
+
+        let spice = s.execute("netlist.spice", &json!({ "top_is_subckt": true }))?;
+        let spice_text = spice
+            .get("spice")
+            .and_then(Value::as_str)
+            .ok_or("missing spice output")?;
+        assert!(spice_text.contains(".subckt bus_div BUS[1] BUS[0]"));
+        assert!(spice_text.contains("R1[1] BUS[1] 0 2k m=1"));
+        assert!(spice_text.contains("R1[0] BUS[0] 0 2k m=1"));
+
+        assert!(matches!(
+            s.execute("net.inspect", &json!({ "name": "MISSING" })),
+            Err(EngineError::InvalidParams(_))
+        ));
+        s.execute(
+            "doc.load",
+            &json!({ "text": "v {xschem version=3.4.8}\nK {type=resistor}\n" }),
+        )?;
+        assert!(matches!(
+            s.execute("net.list", &Value::Null),
+            Err(EngineError::InvalidParams(_))
+        ));
         Ok(())
     }
 }

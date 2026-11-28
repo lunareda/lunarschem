@@ -223,6 +223,25 @@ pub fn show_floating_ribbon(
                                 path.as_str()
                             };
                             ui.label(RichText::new(format!("Path: {path_label}")).small());
+                            if let Some(conn) = &ui_state.connectivity {
+                                ui.separator();
+                                ui.label(
+                                    RichText::new(format!("Nets: {}", conn.nets.len())).small(),
+                                );
+                            }
+                            if ui_state.session.document.as_schematic().is_some() {
+                                if ui
+                                    .selectable_label(ui_state.show_spice_preview, "SPICE Netlist")
+                                    .clicked()
+                                {
+                                    if ui_state.show_spice_preview {
+                                        ui_state.show_spice_preview = false;
+                                    } else {
+                                        ui_state.generate_spice_preview();
+                                    }
+                                }
+                                layout.register("ribbon.inspect.spice");
+                            }
                             if !path.is_empty() && ui.button("Ascend").clicked() {
                                 let _ = ui_state.ascend_hierarchy();
                             }
@@ -334,13 +353,14 @@ fn show_browser_body(
                     .small()
                     .color(theme.text_muted),
             );
+            let mut selected_inst: Option<usize> = None;
             let mut descend_name: Option<String> = None;
             for (idx, inst) in sch.instances.iter().enumerate() {
                 let name = inst.instance_name().unwrap_or(inst.symbol.as_str());
                 let selected = ui_state.selection == Selection::Instance(idx);
                 ui.horizontal(|ui| {
                     if ui.selectable_label(selected, name).clicked() {
-                        ui_state.selection = Selection::Instance(idx);
+                        selected_inst = Some(idx);
                     }
                     layout.register(format!("browser.instance.{idx}"));
                     if ferroschem_render::resolve_subcircuit_sheet(inst, &ui_state.session.library)
@@ -351,8 +371,61 @@ fn show_browser_body(
                     }
                 });
             }
+            if let Some(idx) = selected_inst {
+                ui_state.selection = Selection::Instance(idx);
+                ui_state.select_net(None);
+            }
             if let Some(target) = descend_name {
                 let _ = ui_state.descend_hierarchy(&target);
+            }
+
+            if let Some(conn) = ui_state.connectivity.clone() {
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new(format!("Nets ({})", conn.nets.len()))
+                        .small()
+                        .color(theme.text_muted),
+                );
+                let mut net_to_select: Option<String> = None;
+                for net in &conn.nets {
+                    let selected = ui_state.selected_net.as_deref() == Some(net.name.as_str());
+                    let mut tag = String::new();
+                    if net.is_port {
+                        tag.push_str(" [P]");
+                    }
+                    if net.is_global {
+                        tag.push_str(" [G]");
+                    }
+                    if net.bus_width > 1 {
+                        tag.push_str(&format!(" [{}]", net.bus_width));
+                    }
+                    if ui
+                        .selectable_label(selected, format!("{}{tag}", net.name))
+                        .clicked()
+                    {
+                        net_to_select = Some(net.name.clone());
+                    }
+                    layout.register(format!("browser.net.{}", net.name));
+                }
+                if let Some(net_name) = net_to_select {
+                    ui_state.selection = Selection::None;
+                    ui_state.select_net(Some(net_name));
+                }
+
+                if !conn.ports.is_empty() {
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new(format!("Ports ({})", conn.ports.len()))
+                            .small()
+                            .color(theme.text_muted),
+                    );
+                    for port in &conn.ports {
+                        ui.label(
+                            RichText::new(format!("{} ({})", port.name, port.direction.as_str()))
+                                .small(),
+                        );
+                    }
+                }
             }
         }
         Document::Symbol(sym) => {
@@ -454,7 +527,7 @@ pub fn show_inspector_card(
                     return;
                 }
                 ui.separator();
-                show_inspector_body(ui_state, ui, theme);
+                show_inspector_body(ui_state, ui, theme, layout);
             });
         });
 
@@ -466,7 +539,48 @@ pub fn show_inspector_card(
     }
 }
 
-fn show_inspector_body(ui_state: &FerroSchemUi, ui: &mut egui::Ui, theme: &UiTheme) {
+fn show_inspector_body(
+    ui_state: &FerroSchemUi,
+    ui: &mut egui::Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+) {
+    if let Some(net) = &ui_state.inspected_net {
+        ui.label(RichText::new("Net").strong().color(theme.accent));
+        ui.label(format!("Name: {}", net.name));
+        ui.label(format!("Bus Width: {}", net.bus_width));
+        if net.is_global {
+            let kind = net.global_kind.as_deref().unwrap_or("Global");
+            ui.label(format!("Scope: {kind}"));
+        }
+        if net.is_port {
+            ui.label("Sheet Port: yes");
+        }
+        if net.is_noconn {
+            ui.label("NoConn: yes");
+        }
+        ui.label(format!("Wires: {}", net.wire_indices.len()));
+        if net.signals.len() > 1 {
+            let preview: Vec<&str> = net.signals.iter().take(8).map(String::as_str).collect();
+            let suffix = if net.signals.len() > 8 { ", ..." } else { "" };
+            ui.label(format!("Signals: {}{suffix}", preview.join(", ")));
+        }
+        if !net.device_pins.is_empty() {
+            ui.separator();
+            ui.label(
+                RichText::new(format!("Device Pins ({})", net.device_pins.len()))
+                    .small()
+                    .color(theme.text_muted),
+            );
+            for pin in &net.device_pins {
+                let inst_lbl = pin.instance_name.as_deref().unwrap_or("inst");
+                ui.label(format!("{inst_lbl}.{}", pin.pin_name));
+            }
+        }
+        layout.register("inspector.net.details");
+        return;
+    }
+
     match (&ui_state.session.document, ui_state.selection) {
         (Document::Schematic(sch), Selection::Instance(idx)) => {
             if let Some(inst) = sch.instances.get(idx) {
@@ -479,6 +593,24 @@ fn show_inspector_body(ui_state: &FerroSchemUi, ui: &mut egui::Ui, theme: &UiThe
                     inst.rot.degrees(),
                     inst.flip
                 ));
+                if let Some(conn) = &ui_state.connectivity {
+                    let inst_pins: Vec<_> = conn
+                        .pin_to_net
+                        .iter()
+                        .filter(|p| p.instance_index == idx)
+                        .collect();
+                    if !inst_pins.is_empty() {
+                        ui.separator();
+                        ui.label(
+                            RichText::new("Connected Pins")
+                                .small()
+                                .color(theme.text_muted),
+                        );
+                        for p in inst_pins {
+                            ui.label(format!("pin #{} -> {}", p.pin_index, p.net));
+                        }
+                    }
+                }
                 ui.separator();
                 for (k, v) in inst.props.iter() {
                     ui.label(format!("{k} = {v}"));
@@ -492,6 +624,11 @@ fn show_inspector_body(ui_state: &FerroSchemUi, ui: &mut egui::Ui, theme: &UiThe
                     "({:.1}, {:.1}) -> ({:.1}, {:.1})",
                     wire.a.x, wire.a.y, wire.b.x, wire.b.y
                 ));
+                if let Some(conn) = &ui_state.connectivity
+                    && let Some(net_name) = conn.wire_to_net.get(&idx.to_string())
+                {
+                    ui.label(format!("Net: {net_name}"));
+                }
                 for (k, v) in wire.props.iter() {
                     ui.label(format!("{k} = {v}"));
                 }
@@ -517,6 +654,17 @@ fn show_inspector_body(ui_state: &FerroSchemUi, ui: &mut egui::Ui, theme: &UiThe
             ui.label(format!("Wires: {}", sch.wires.len()));
             ui.label(format!("Instances: {}", sch.instances.len()));
             ui.label(format!("Graphics: {}", sch.graphics.lines.len()));
+            if let Some(conn) = &ui_state.connectivity {
+                ui.label(format!("Nets: {}", conn.nets.len()));
+                ui.label(format!("Ports: {}", conn.ports.len()));
+                if !conn.diagnostics.is_empty() {
+                    ui.label(format!(
+                        "Diagnostics: {}{}",
+                        conn.diagnostics.len(),
+                        if conn.has_shorts { " (SHORTS)" } else { "" }
+                    ));
+                }
+            }
         }
         (Document::Symbol(sym), _) => {
             ui.label(RichText::new("Symbol Summary").strong().color(theme.accent));
@@ -525,6 +673,56 @@ fn show_inspector_body(ui_state: &FerroSchemUi, ui: &mut egui::Ui, theme: &UiThe
             ui.label(format!("Texts: {}", sym.graphics.texts.len()));
         }
     }
+}
+
+/// Dismissible floating SPICE Netlist preview card triggered from the Inspect ribbon tab.
+pub fn show_spice_preview_card(
+    ui_state: &mut FerroSchemUi,
+    ctx: &egui::Context,
+    theme: &UiTheme,
+    canvas_rect: Rect,
+    layout: &mut ShellLayoutSnapshot,
+) {
+    if !ui_state.show_spice_preview {
+        return;
+    }
+    let Some(spice_text) = ui_state.spice_preview.as_deref() else {
+        return;
+    };
+
+    let pos = Pos2::new(
+        canvas_rect.left() + FLOATING_SIDE_WIDTH + FLOATING_MARGIN * 3.0,
+        canvas_rect.top() + 56.0,
+    );
+    let max_w =
+        (canvas_rect.width() - FLOATING_SIDE_WIDTH * 2.0 - FLOATING_MARGIN * 6.0).max(260.0);
+    let max_h = (canvas_rect.height() - 140.0).max(160.0);
+
+    Area::new(Id::new("spice_preview_card"))
+        .order(Order::Foreground)
+        .fixed_pos(pos)
+        .show(ctx, |ui| {
+            theme.card_frame().show(ui, |ui| {
+                ui.set_max_width(max_w);
+                ui.set_max_height(max_h);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("SPICE Netlist").strong().color(theme.accent));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui.small_button("Close").clicked() {
+                            ui_state.show_spice_preview = false;
+                        }
+                        layout.register("spice_preview.close");
+                    });
+                });
+                ui.separator();
+                egui::ScrollArea::both()
+                    .id_salt("spice_preview_scroll")
+                    .max_height((max_h - 48.0).max(100.0))
+                    .show(ui, |ui| {
+                        ui.label(RichText::new(spice_text).monospace().small());
+                    });
+            });
+        });
 }
 
 /// Centered floating Bottom 2D Navigation Pill (Zoom, Fit `F`, Grid `G`, world coords).

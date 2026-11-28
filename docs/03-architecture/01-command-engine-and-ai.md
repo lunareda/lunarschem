@@ -41,3 +41,10 @@ pub fn execute(&mut self, id: &str, _params: &Value) -> Result<Value, EngineErro
 - `id: &str`: A **borrowed string slice** naming the command (no memory allocation needed just to pass `"sch.wire.count"`).
 - `_params: &Value`: A **shared (read-only) borrow** of the JSON parameters.
 - `Result<Value, EngineError>`: Always returns either a JSON result (`Ok(...)`) or a structured error (`Err(...)`)—never a crash and never a blocking pop-up dialog.
+
+## Read-Only Connectivity & Netlisting Commands (M3)
+
+In Milestone M3, `Session::execute` gained three pure, `wasm32`-clean inspection and netlisting commands shared identically by the UI, CLI, and future AI/MCP adapters:
+- `"net.list"` — Extracts the active schematic's `ConnectivityGraph` and returns net summaries (`bus_width`, globals, ports, wire/pin counts), port list, `wire_to_net`, `pin_to_net`, and diagnostics.
+- `"net.inspect"` (`{ "name": "<net>" }`) — Returns full membership for a single net, including expanded bus signals, `wire_indices`, `device_pins`, and `label_instances`.
+- `"netlist.spice"` (`{ "top_is_subckt": ..., "hierarchical": ... }`) — Generates flat or hierarchical SPICE netlists along with discovered `.subckt` names, `.global` nets, and diagnostics.

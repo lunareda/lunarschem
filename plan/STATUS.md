@@ -34,10 +34,11 @@
   - `14-union-find-and-connectivity-extraction.md`: Iterative bounds-checked `DisjointSet`, hostile-float geometry + sweep-line pruning, promoting shared pure primitives (`transform_symbol_point`, `parse_template_props`, `SymbolResolver`/`MemoryLibrary`) to `L0 core`, and deterministic `BTreeMap` graph assembly.
   - `15-recursive-descent-bus-expansion.md`: Hand-written recursive-descent bus parser (`expand_label`), prefix vs. postfix multipliers, $O(1)$ pre-allocation width caps (`MAX_BUS_WIDTH`, `MAX_BUS_DEPTH`), `map_pin_bus_to_instances`, and bounded fixed-point `bus_tap` propagation.
   - `16-spice-format-expansion-and-subcircuit-recursion.md`: Zero-panic `std::fmt::Write` emission, single-pass `@name`/`@pinlist`/`@@pin`/`@#n:attr`/`@savecurrent` expansion, `.global`/`.subckt` generation, and cycle/depth-guarded hierarchical recursion.
-- **Architecture (`docs/03-architecture/01-command-engine-and-ai.md`):** Command-first engine (`Session::execute`), borrowing (`&mut self`, `&str`, `&Value`).
+  - `17-command-adapters-cli-and-inspector.md`: `#[from]` error bridging in `L2 engine`, `ferroschem-cli netlist` recursive sheet autoloading, and keeping `L3 ui-egui` decoupled via cached `Session::execute` queries.
+- **Architecture (`docs/03-architecture/01-command-engine-and-ai.md`):** Command-first engine (`Session::execute`), borrowing (`&mut self`, `&str`, `&Value`), and M3 `net.list`/`net.inspect`/`netlist.spice` read commands.
 
 ## Active Focus
-- **Current Milestone:** **M3 — Connectivity + SPICE Netlister (`crates/netlist`)** (M2 Read-Only Viewer completed across all 5 phases).
+- **Current Milestone:** **M4 — Editing Commands, Undo/Redo, Selection** (M3 Connectivity + SPICE Netlister completed across all 4 phases).
 - **Completed Milestones & Accepted ADRs:**
   - M0 — Workspace scaffold, `xtask layers` check, `AGENTS.md` rules, and `docs/` learning handbook foundation.
   - ADR 0003 — Project renamed to **FerroSchem** under GitHub org `ferro-eda` (`https://github.com/ferro-eda/ferroschem`).
@@ -45,22 +46,22 @@
   - ADR 0004 — `L1 ferroschem-render` (`crates/render`), 3-tier visual verification loop (offscreen SVG/PNG via `tiny-skia` + `png`, headless `egui::Context` tests, early `apps/ferroschem-web` `wasm32` runner), and modern 3D CAD / studio-style EDA UI baseline (`plan/adr/0004-render-layer-visual-verification-and-ui-design.md`).
 
 ## Last Completed Slice
-- **M3 — Teaching Phase 3 (Flat & Hierarchical SPICE Netlister in `crates/netlist`):**
-  - Implemented SPICE `format=` token & vectorized instance expander in [`crates/netlist/src/spice_format.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/netlist/src/spice_format.rs) (`format_spice_instance`, `is_spice_ignored`, `is_pin_spice_ignored`, `subcircuit_default_params`, `symbol_cell_name`, supporting `@name`, `@pinlist`, `@@pin`, `@#n:attr`, `@spiceprefix`, `@savecurrent`, `@symname`, and `spice_ignore`).
-  - Implemented flat & hierarchical SPICE netlister in [`crates/netlist/src/spice.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/netlist/src/spice.rs) (`generate_spice`, `SpiceOptions`, `SpiceNetlist`, `MAX_SUBCKT_DEPTH = 32`, `.global`, `netlist_commands` header/body/end + `only_toplevel`, `device_model` deduplication, `top_is_subckt`/`*.PININFO`, and `SubcircuitCycle`/`SubcircuitDepthExceeded` guards) and wired `crates/netlist::spice` in [`crates/netlist/src/lib.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/netlist/src/lib.rs).
-  - Added unit tests in `spice_format.rs` and `spice.rs`, plus parsed-schematic SPICE integration tests (hierarchical `inv` subcircuit + real xschem `cmos_inv.sch` in flat & `top_is_subckt` modes) in [`crates/engine/src/lib.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/engine/src/lib.rs).
-  - Updated [`ATTRIBUTION.md`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/ATTRIBUTION.md), added [`docs/02-rust-for-ferroschem/16-spice-format-expansion-and-subcircuit-recursion.md`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/docs/02-rust-for-ferroschem/16-spice-format-expansion-and-subcircuit-recursion.md), and updated [`docs/01-eda-and-xschem/03-connectivity-and-netlisting.md`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/docs/01-eda-and-xschem/03-connectivity-and-netlisting.md) and [`docs/README.md`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/docs/README.md).
+- **M3 — Teaching Phase 4 (Engine, CLI & Inspector Integration — M3 Complete):**
+  - Added read-only JSON commands `net.list`, `net.inspect`, and `netlist.spice` plus `EngineError::Netlist` in [`crates/engine/src/lib.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/engine/src/lib.rs) with command integration tests.
+  - Added `ferroschem-cli netlist` subcommand (`--lib`, `--descend`, `--top-is-subckt`, `--uppercase-subckt`, `--flat`, `--no-spiceprefix`, `--json`, `-o`) with bounded recursive subcircuit autoloading and CLI argument tests in [`apps/ferroschem-cli/src/main.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/apps/ferroschem-cli/src/main.rs).
+  - Integrated cached `UiConnectivityCache`, `Nets`/`Ports` Browser list, `Inspector` net/pin/wire connectivity details, and a dismissible SPICE Netlist preview card into [`crates/ui-egui/src/app.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/ui-egui/src/app.rs) and [`crates/ui-egui/src/shell.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/ui-egui/src/shell.rs) with Tier 2 headless UI verification (zero direct `ferroschem-netlist` dependency in `ui-egui`).
+  - Added [`docs/02-rust-for-ferroschem/17-command-adapters-cli-and-inspector.md`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/docs/02-rust-for-ferroschem/17-command-adapters-cli-and-inspector.md) and updated [`docs/03-architecture/01-command-engine-and-ai.md`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/docs/03-architecture/01-command-engine-and-ai.md) and [`docs/README.md`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/docs/README.md).
 
 ## Immediate Next Slice
-- **M3 — Teaching Phase 4 (Engine, CLI & Inspector Integration):**
-  1. Add read-only connectivity & SPICE netlist commands in `crates/engine` (`net.list`, `net.inspect`, `netlist.spice`).
-  2. Add `ferroschem-cli netlist` subcommand (`--spice`, `--top-is-subckt`, `-L` symbol libs, `--out`) and surface extracted nets/ports/diagnostics cleanly in `crates/ui-egui` (`Browser` Pins/Nets + `Inspector`).
-  3. Verify headless + `wasm32`, update `docs/` and `plan/STATUS.md`.
-- **M3 Roadmap:**
+- **M4 — Teaching Phase 1 (Editing Commands, Undo/Redo & Selection in `crates/engine`):**
+  1. Design reversible edit command / undo-redo snapshot or delta model in `crates/engine` (`L2`, `wasm32`-clean) supporting grouped AI/batch undo steps.
+  2. Implement initial schematic editing commands (`sch.wire.add`, `sch.wire.delete`, `sch.instance.place`, `sch.instance.move`, `edit.undo`, `edit.redo`) with JSON parameter validation and unit tests.
+  3. Update `docs/` and `plan/STATUS.md`.
+- **M3 Roadmap (Complete):**
   - *Phase 1 (Done):* Connectivity Graph & Wire/Pin/Label Extraction (`crates/netlist` + `L0 core` promotion, commit `3f5721b`).
   - *Phase 2 (Done):* Bus & Label Expansion (`A[3:0]`, `A[3..0]`, `4*VDD`, `bus_tap`, vectorized instances, commit `29dd752`).
-  - *Phase 3 (Done):* Flat & Hierarchical SPICE Netlister (`@name @pinlist ...`, `.subckt`, `.global`, diffed vs. xschem).
-  - *Phase 4 (Next):* Engine, CLI & Inspector Integration (`net.list`, `net.inspect`, `netlist.spice`, `ferroschem-cli netlist`, `ui-egui`).
+  - *Phase 3 (Done):* Flat & Hierarchical SPICE Netlister (`@name @pinlist ...`, `.subckt`, `.global`, diffed vs. xschem, commit `8123ade`).
+  - *Phase 4 (Done):* Engine, CLI & Inspector Integration (`net.list`, `net.inspect`, `netlist.spice`, `ferroschem-cli netlist`, `ui-egui`).
 - **M2 Roadmap (Complete — per [ADR 0004](./adr/0004-render-layer-visual-verification-and-ui-design.md)):**
   - *Phase 1 (Done):* `crates/render` scaffold + `Camera2d` & `BoundingBox` + `xtask layers` update.
   - *Phase 2 (Done):* `LayerPalette`, `Scene2d`, pure-Rust SVG + PNG (`tiny-skia` + `png`) offscreen renderer + `view.render` / `ferroschem-cli render`.

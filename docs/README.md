@@ -32,6 +32,7 @@ Learn Rust step-by-step through the exact patterns used in this repo.
 14. [Union-Find (`DisjointSet`), Hostile-Float Geometry, and Layer Promotion](./02-rust-for-ferroschem/14-union-find-and-connectivity-extraction.md) — How `crates/netlist` extracts deterministic connectivity graphs using iterative path-halving `DisjointSet`, sweep-line geometry pruning, and `L0 core` shared resolver/transform primitives.
 15. [Recursive-Descent Bus Expansion and `bus_tap` Propagation](./02-rust-for-ferroschem/15-recursive-descent-bus-expansion.md) — How `crates/netlist/src/bus.rs` parses xschem bus syntax under `MAX_BUS_WIDTH`/`MAX_BUS_DEPTH` caps and resolves `bus_tap` slices via bounded fixed-point iteration.
 16. [SPICE Format Expansion, Zero-Panic Emission, and Subcircuit Recursion](./02-rust-for-ferroschem/16-spice-format-expansion-and-subcircuit-recursion.md) — How `crates/netlist` expands `@name`/`@pinlist`/`@savecurrent`, emits `.global`/`.subckt`/`.ends`, and guards against cyclic subcircuits.
+17. [Thin Command Adapters: `L2` Engine Errors, CLI Subcommands, and Decoupled `ui-egui`](./02-rust-for-ferroschem/17-command-adapters-cli-and-inspector.md) — How `net.list`, `net.inspect`, and `netlist.spice` bridge `L1 netlist` into `ferroschem-cli` and `ui-egui` via `Session::execute`.
 
 ### Part 3: FerroSchem Architecture (`03-architecture/`)
 Learn how FerroSchem's engine, UI, and AI assistant fit together.
