@@ -1,0 +1,375 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Cross-crate `format + netlist` integration tests against `reference/xschem` fixtures.
+
+use ferroschem_core::{MemoryLibrary, PinDirection};
+use ferroschem_netlist::{
+    GlobalKind, SpiceOptions, extract_connectivity, generate_spice, map_pin_bus_to_instances,
+};
+
+#[test]
+fn extracts_connectivity_on_parsed_rc_lowpass_and_xschem_cmos_inv()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut lib = MemoryLibrary::new();
+    lib.insert_symbol(
+        "devices/ipin.sym",
+        ferroschem_format::parse_symbol(
+            "v {xschem version=3.4.8}\nK {type=ipin template=\"name=p1 lab=xxx\"}\nB 5 -1.25 -1.25 1.25 1.25 {name=p dir=out}\n",
+        )?,
+    );
+    lib.insert_symbol(
+        "devices/opin.sym",
+        ferroschem_format::parse_symbol(
+            "v {xschem version=3.4.8}\nK {type=opin template=\"name=p1 lab=xxx\"}\nB 5 -1.25 -1.25 1.25 1.25 {name=p dir=in}\n",
+        )?,
+    );
+    lib.insert_symbol(
+        "devices/gnd.sym",
+        ferroschem_format::parse_symbol(
+            "v {xschem version=3.4.8}\nK {type=label global=ground template=\"name=l1 lab=0\"}\nB 5 -2.5 -2.5 2.5 2.5 {name=p dir=inout}\n",
+        )?,
+    );
+    lib.insert_symbol(
+        "devices/res.sym",
+        ferroschem_format::parse_symbol(
+            "v {xschem version=3.4.8}\nK {type=resistor template=\"name=R1 value=1k\"}\nB 5 -2.5 -32.5 2.5 -27.5 {name=P dir=inout}\nB 5 -2.5 27.5 2.5 32.5 {name=M dir=inout}\n",
+        )?,
+    );
+    lib.insert_symbol(
+        "devices/capa.sym",
+        ferroschem_format::parse_symbol(
+            "v {xschem version=3.4.8}\nK {type=capacitor template=\"name=C1 value=1p\"}\nB 5 -2.5 -32.5 2.5 -27.5 {name=p dir=inout}\nB 5 -2.5 27.5 2.5 32.5 {name=m dir=inout}\n",
+        )?,
+    );
+
+    let rc_sch = ferroschem_format::parse_schematic(
+        "v {xschem version=3.4.8}\n\
+         N 0 0 40 0 {lab=VIN}\n\
+         N 100 0 180 0 {lab=VOUT}\n\
+         N 140 0 140 40 {lab=#net1}\n\
+         N 140 100 140 140 {lab=0}\n\
+         C {devices/ipin.sym} 0 0 0 0 {name=p1 lab=VIN}\n\
+         C {devices/res.sym} 70 0 1 0 {name=R1 value=10k}\n\
+         C {devices/capa.sym} 140 70 0 0 {name=C1 value=1n}\n\
+         C {devices/opin.sym} 180 0 0 0 {name=p2 lab=VOUT}\n\
+         C {devices/gnd.sym} 140 140 0 0 {name=g1}\n",
+    )?;
+
+    let rc_graph = extract_connectivity(&rc_sch, &lib)?;
+    assert!(rc_graph.diagnostics.is_empty());
+    assert_eq!(rc_graph.net_names(), vec!["0", "VIN", "VOUT"]);
+    assert_eq!(rc_graph.net_for_wire(2), Some("VOUT"));
+    assert_eq!(rc_graph.net_for_pin(1, 1), Some("VIN")); // R1.M at (40,0)
+    assert_eq!(rc_graph.net_for_pin(1, 0), Some("VOUT")); // R1.P at (100,0)
+    assert_eq!(rc_graph.net_for_pin(2, 0), Some("VOUT")); // C1.p at (140,40)
+    assert_eq!(rc_graph.net_for_pin(2, 1), Some("0")); // C1.m at (140,100)
+    assert_eq!(
+        rc_graph.net("0").and_then(|n| n.global_kind),
+        Some(GlobalKind::Ground)
+    );
+    assert_eq!(rc_graph.ports.len(), 2);
+    assert_eq!(rc_graph.ports[0].direction, PinDirection::In);
+    assert_eq!(rc_graph.ports[1].direction, PinDirection::Out);
+
+    let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let cmos_path = repo_root.join("reference/xschem/xschem_library/examples/cmos_inv.sch");
+    if cmos_path.exists() {
+        let devices_dir = repo_root.join("reference/xschem/xschem_library/devices");
+        let mut xschem_lib = MemoryLibrary::new();
+        for sym_file in [
+            "opin.sym",
+            "ipin.sym",
+            "vdd.sym",
+            "lab_pin.sym",
+            "pmos4.sym",
+            "nmos4.sym",
+            "title.sym",
+            "res.sym",
+            "ammeter.sym",
+        ] {
+            let text = std::fs::read_to_string(devices_dir.join(sym_file))?;
+            let sym = ferroschem_format::parse_symbol(&text)?;
+            xschem_lib.insert_symbol(format!("devices/{sym_file}"), sym);
+        }
+
+        let cmos_text = std::fs::read_to_string(&cmos_path)?;
+        let cmos_sch = ferroschem_format::parse_schematic(&cmos_text)?;
+        let graph = extract_connectivity(&cmos_sch, &xschem_lib)?;
+
+        assert!(
+            graph.diagnostics.is_empty(),
+            "unexpected diagnostics: {:?}",
+            graph.diagnostics
+        );
+        assert_eq!(
+            graph.net_names(),
+            vec!["0", "A", "D", "VDD", "Z", "net1", "net2"]
+        );
+        assert_eq!(graph.ports.len(), 2);
+        assert!(
+            graph
+                .ports
+                .iter()
+                .any(|p| p.name == "A" && p.direction == PinDirection::In)
+        );
+        assert!(
+            graph
+                .ports
+                .iter()
+                .any(|p| p.name == "Z" && p.direction == PinDirection::Out)
+        );
+        assert_eq!(
+            graph.net("VDD").and_then(|n| n.global_kind),
+            Some(GlobalKind::Global)
+        );
+    }
+
+    Ok(())
+}
+
+#[test]
+fn extracts_bus_taps_and_vectorized_instances_from_parsed_schematics()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut lib = MemoryLibrary::new();
+    lib.insert_symbol(
+        "devices/bus_tap.sym",
+        ferroschem_format::parse_symbol(
+            "v {xschem version=3.4.6}\nK {type=bus_tap template=\"name=l1 lab=[0]\"}\n\
+             B 5 9.375 -10.625 10.625 -9.375 {name=tap dir=inout}\n\
+             B 5 -0.625 -0.625 0.625 0.625 {name=bus dir=inout}\n",
+        )?,
+    );
+    lib.insert_symbol(
+        "devices/res.sym",
+        ferroschem_format::parse_symbol(
+            "v {xschem version=3.4.8}\nK {type=resistor template=\"name=R1 value=1k\"}\n\
+             B 5 -2.5 -32.5 2.5 -27.5 {name=P dir=inout}\n\
+             B 5 -2.5 27.5 2.5 32.5 {name=M dir=inout}\n",
+        )?,
+    );
+    lib.insert_symbol(
+        "devices/gnd.sym",
+        ferroschem_format::parse_symbol(
+            "v {xschem version=3.4.8}\nK {type=label global=ground template=\"name=l1 lab=0\"}\n\
+             B 5 -2.5 -2.5 2.5 2.5 {name=p dir=inout}\n",
+        )?,
+    );
+
+    let sch = ferroschem_format::parse_schematic(
+        "v {xschem version=3.4.8}\n\
+         N 0 0 120 0 {bus=true lab=DATA[7:0]}\n\
+         N 60 10 60 50 {}\n\
+         C {devices/bus_tap.sym} 50 0 1 0 {name=t1 lab=[3:0]}\n\
+         C {devices/res.sym} 60 80 0 0 {name=R1[3:0] value=1k}\n\
+         C {devices/gnd.sym} 60 110 0 0 {name=g1}\n",
+    )?;
+
+    let graph = extract_connectivity(&sch, &lib)?;
+    assert!(graph.diagnostics.is_empty());
+    assert_eq!(graph.net_for_wire(0), Some("DATA[7:0]"));
+    assert_eq!(graph.net_for_wire(1), Some("DATA[3:0]"));
+    assert_eq!(graph.net("DATA[7:0]").map(|n| n.bus_width), Some(8));
+    assert_eq!(graph.net("DATA[3:0]").map(|n| n.bus_width), Some(4));
+    assert_eq!(graph.net_for_pin(1, 0), Some("DATA[3:0]"));
+    assert_eq!(graph.net_for_pin(1, 1), Some("0"));
+
+    let mapped_p = map_pin_bus_to_instances("R1[3:0]", "P", "DATA[3:0]")?;
+    assert_eq!(mapped_p[0].instance_name, "R1[3]");
+    assert_eq!(mapped_p[0].signals, vec!["DATA[3]"]);
+    assert_eq!(mapped_p[3].instance_name, "R1[0]");
+    assert_eq!(mapped_p[3].signals, vec!["DATA[0]"]);
+
+    let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let bus_path = repo_root.join("reference/xschem/xschem_library/examples/test_bus_tap.sch");
+    if bus_path.exists() {
+        let devices_dir = repo_root.join("reference/xschem/xschem_library/devices");
+        let mut xschem_lib = MemoryLibrary::new();
+        for sym_file in ["lab_pin.sym", "bus_tap.sym", "res.sym", "title.sym"] {
+            let text = std::fs::read_to_string(devices_dir.join(sym_file))?;
+            xschem_lib.insert_symbol(
+                format!("devices/{sym_file}"),
+                ferroschem_format::parse_symbol(&text)?,
+            );
+        }
+
+        let bus_sch = ferroschem_format::parse_schematic(&std::fs::read_to_string(&bus_path)?)?;
+        let bus_graph = extract_connectivity(&bus_sch, &xschem_lib)?;
+        assert!(
+            !bus_graph.has_shorts(),
+            "unexpected shorts: {:?}",
+            bus_graph.diagnostics
+        );
+        assert_eq!(bus_graph.net("DATA[15:0]").map(|n| n.bus_width), Some(16));
+        assert_eq!(bus_graph.net("DATA[7:4]").map(|n| n.bus_width), Some(4));
+        assert_eq!(bus_graph.net("DATA[11:8]").map(|n| n.bus_width), Some(4));
+        assert_eq!(bus_graph.net("DATA[3:0]").map(|n| n.bus_width), Some(4));
+        assert_eq!(bus_graph.net("DATA[15:12]").map(|n| n.bus_width), Some(4));
+        assert_eq!(bus_graph.net("DIN[15..0]").map(|n| n.bus_width), Some(16));
+        assert_eq!(bus_graph.net("DIN0").map(|n| n.bus_width), Some(1));
+        assert_eq!(bus_graph.net("DIN[4..1]").map(|n| n.bus_width), Some(4));
+        assert_eq!(bus_graph.net("ADD[3:0]").map(|n| n.bus_width), Some(4));
+        assert_eq!(bus_graph.net("DOUT[15:0]").map(|n| n.bus_width), Some(16));
+        assert_eq!(bus_graph.net("DOUT[7:1]").map(|n| n.bus_width), Some(7));
+        assert_eq!(bus_graph.net("DOUT[15:8]").map(|n| n.bus_width), Some(8));
+    }
+
+    Ok(())
+}
+
+#[test]
+fn generates_spice_netlists_for_parsed_hierarchy_and_xschem_cmos_inv()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut lib = MemoryLibrary::new();
+    lib.insert_symbol(
+        "devices/vsource.sym",
+        ferroschem_format::parse_symbol(
+            "v {xschem version=3.4.8}\nK {type=vsource format=\"@name @pinlist @value@savecurrent\" template=\"name=V1 value=3 savecurrent=false\"}\n\
+             B 5 -2.5 -32.5 2.5 -27.5 {name=p dir=inout}\nB 5 -2.5 27.5 2.5 32.5 {name=m dir=inout}\n",
+        )?,
+    );
+    lib.insert_symbol(
+        "devices/res.sym",
+        ferroschem_format::parse_symbol(
+            "v {xschem version=3.4.8}\nK {type=resistor format=\"@name @pinlist @value m=@m\" template=\"name=R1 value=1k m=1\"}\n\
+             B 5 -2.5 -32.5 2.5 -27.5 {name=P dir=inout}\nB 5 -2.5 27.5 2.5 32.5 {name=M dir=inout}\n",
+        )?,
+    );
+    lib.insert_symbol(
+        "devices/gnd.sym",
+        ferroschem_format::parse_symbol(
+            "v {xschem version=3.4.8}\nK {type=label global=ground template=\"name=l1 lab=0\"}\n\
+             B 5 -2.5 -2.5 2.5 2.5 {name=p dir=inout}\n",
+        )?,
+    );
+    lib.insert_symbol(
+        "devices/vdd.sym",
+        ferroschem_format::parse_symbol(
+            "v {xschem version=3.4.8}\nK {type=label global=true template=\"name=l1 lab=VDD\"}\n\
+             B 5 -2.5 -2.5 2.5 2.5 {name=p dir=inout}\n",
+        )?,
+    );
+    lib.insert_symbol(
+        "devices/ipin.sym",
+        ferroschem_format::parse_symbol(
+            "v {xschem version=3.4.8}\nK {type=ipin format=\"*.ipin @lab\" template=\"name=p1 lab=xxx\"}\n\
+             B 5 -1.25 -1.25 1.25 1.25 {name=p dir=out}\n",
+        )?,
+    );
+    lib.insert_symbol(
+        "devices/opin.sym",
+        ferroschem_format::parse_symbol(
+            "v {xschem version=3.4.8}\nK {type=opin format=\"*.opin @lab\" template=\"name=p1 lab=xxx\"}\n\
+             B 5 -1.25 -1.25 1.25 1.25 {name=p dir=in}\n",
+        )?,
+    );
+    lib.insert_symbol(
+        "devices/code.sym",
+        ferroschem_format::parse_symbol(
+            "v {xschem version=3.4.8}\nK {type=netlist_commands format=\"\n@value\n\" template=\"name=s1 only_toplevel=false value=\"}\n",
+        )?,
+    );
+    lib.insert_symbol(
+        "inv.sym",
+        ferroschem_format::parse_symbol(
+            "v {xschem version=3.4.8}\nK {type=subcircuit format=\"@name @pinlist @symname RVAL=@RVAL\" template=\"name=X1 RVAL=1k\"}\n\
+             B 5 -22.5 -2.5 -17.5 2.5 {name=A dir=in}\nB 5 17.5 -2.5 22.5 2.5 {name=Z dir=out}\n",
+        )?,
+    );
+    lib.insert_schematic(
+        "inv.sch",
+        ferroschem_format::parse_schematic(
+            "v {xschem version=3.4.8}\n\
+             N 0 0 0 10 {lab=A}\nN 0 70 0 80 {lab=Z}\nN 50 0 80 0 {}\n\
+             C {devices/ipin.sym} 0 0 0 0 {name=p1 lab=A}\n\
+             C {devices/opin.sym} 0 80 0 0 {name=p2 lab=Z}\n\
+             C {devices/res.sym} 0 40 0 0 {name=R1 value=RVAL}\n\
+             C {devices/vdd.sym} 50 0 0 0 {name=v1}\n",
+        )?,
+    );
+
+    let top = ferroschem_format::parse_schematic(
+        "v {xschem version=3.4.8}\n\
+         N 0 0 40 0 {lab=IN}\nN 80 0 120 0 {lab=OUT}\nN 0 60 20 60 {}\n\
+         C {devices/vsource.sym} 0 30 0 0 {name=V1 value=\"DC 1.2\"}\n\
+         C {devices/gnd.sym} 0 60 0 0 {name=g1}\n\
+         C {inv.sym} 60 0 0 0 {name=X1 RVAL=3.3k}\n\
+         C {devices/code.sym} 0 200 0 0 {name=s1 place=end value=\".tran 1n 5n\"}\n",
+    )?;
+
+    let sp = generate_spice(
+        &top,
+        &lib,
+        &SpiceOptions {
+            top_name: "top.sch".into(),
+            ..SpiceOptions::default()
+        },
+    )?;
+    assert!(sp.text.contains("V1 IN 0 DC 1.2"));
+    assert!(sp.text.contains("X1 IN OUT inv RVAL=3.3k"));
+    assert!(sp.text.contains(".subckt inv A Z RVAL=1k"));
+    assert!(sp.text.contains("R1 A Z RVAL m=1"));
+    assert!(sp.text.contains(".global VDD"));
+    assert!(sp.text.contains(".tran 1n 5n"));
+    assert!(sp.text.ends_with(".end\n"));
+
+    let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let cmos_path = repo_root.join("reference/xschem/xschem_library/examples/cmos_inv.sch");
+    if cmos_path.exists() {
+        let devices_dir = repo_root.join("reference/xschem/xschem_library/devices");
+        let mut xschem_lib = MemoryLibrary::new();
+        for sym_file in [
+            "opin.sym",
+            "ipin.sym",
+            "vdd.sym",
+            "lab_pin.sym",
+            "pmos4.sym",
+            "nmos4.sym",
+            "title.sym",
+            "res.sym",
+            "ammeter.sym",
+        ] {
+            let text = std::fs::read_to_string(devices_dir.join(sym_file))?;
+            xschem_lib.insert_symbol(
+                format!("devices/{sym_file}"),
+                ferroschem_format::parse_symbol(&text)?,
+            );
+        }
+
+        let cmos_sch = ferroschem_format::parse_schematic(&std::fs::read_to_string(&cmos_path)?)?;
+        let flat = generate_spice(
+            &cmos_sch,
+            &xschem_lib,
+            &SpiceOptions {
+                top_name: "cmos_inv.sch".into(),
+                ..SpiceOptions::default()
+            },
+        )?;
+        assert!(flat.diagnostics.is_empty(), "{:?}", flat.diagnostics);
+        assert!(flat.text.contains("*.opin Z"));
+        assert!(flat.text.contains("*.ipin A"));
+        assert!(flat.text.contains("M2 net1 A VDD VDD p w=WP l=LLP m=1"));
+        assert!(flat.text.contains("M1 D A 0 0 n w=WN l=LLN m=1"));
+        assert!(flat.text.contains("R1 net2 D 10 m=1"));
+        assert!(flat.text.contains("V1 net1 D 0"));
+        assert!(flat.text.contains("Vmeas net2 Z 0"));
+        assert!(flat.text.contains(".save I(Vmeas)"));
+        assert!(flat.text.contains(".global VDD"));
+        assert!(!flat.text.contains("title"));
+        assert!(flat.text.ends_with(".end\n"));
+
+        let sub = generate_spice(
+            &cmos_sch,
+            &xschem_lib,
+            &SpiceOptions {
+                top_name: "cmos_inv.sch".into(),
+                top_is_subckt: true,
+                ..SpiceOptions::default()
+            },
+        )?;
+        assert!(sub.text.contains(".subckt cmos_inv Z A"));
+        assert!(sub.text.contains("*.PININFO Z:O A:I"));
+        assert!(sub.text.contains(".ends\n"));
+        assert!(!sub.text.ends_with(".end\n"));
+    }
+
+    Ok(())
+}

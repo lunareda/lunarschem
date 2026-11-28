@@ -181,6 +181,22 @@ impl Document {
             Self::Schematic(_) => None,
         }
     }
+
+    #[must_use]
+    pub fn as_schematic_mut(&mut self) -> Option<&mut Schematic> {
+        match self {
+            Self::Schematic(sch) => Some(sch),
+            Self::Symbol(_) => None,
+        }
+    }
+
+    #[must_use]
+    pub fn as_symbol_mut(&mut self) -> Option<&mut Symbol> {
+        match self {
+            Self::Symbol(sym) => Some(sym),
+            Self::Schematic(_) => None,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -214,6 +230,28 @@ mod tests {
         let doc = Document::Symbol(sym);
         assert!(doc.as_symbol().is_some());
         assert!(doc.as_schematic().is_none());
+    }
+
+    #[test]
+    fn mutable_document_accessors_mutate_matching_variant_only() {
+        let mut sch_doc = Document::Schematic(Schematic::default());
+        assert!(sch_doc.as_symbol_mut().is_none());
+        if let Some(sch) = sch_doc.as_schematic_mut() {
+            sch.wires.push(Wire {
+                a: Point::new(0.0, 0.0),
+                b: Point::new(20.0, 0.0),
+                props: Properties::default(),
+            });
+        }
+        assert_eq!(sch_doc.as_schematic().map(|s| s.wires.len()), Some(1));
+
+        let mut sym_doc = Document::Symbol(Symbol::default());
+        assert!(sym_doc.as_schematic_mut().is_none());
+        if let Some(sym) = sym_doc.as_symbol_mut() {
+            sym.pins
+                .push(Pin::new("P", PinDirection::InOut, Point::new(0.0, 0.0)));
+        }
+        assert_eq!(sym_doc.as_symbol().map(|s| s.pins.len()), Some(1));
     }
 
     #[test]

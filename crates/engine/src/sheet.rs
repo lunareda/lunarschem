@@ -1,0 +1,353 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Document loading, symbol/schematic library registration, and hierarchy
+//! navigation commands (`doc.*`, `lib.*`, `hier.*`).
+
+use std::collections::BTreeSet;
+
+use ferroschem_core::Document;
+use ferroschem_render::{MAX_TRANSFORM_DEPTH, resolve_subcircuit_sheet};
+use serde_json::{Value, json};
+
+use crate::history::{History, HistoryEntry};
+use crate::selection::SelectionSet;
+use crate::{EngineError, Session};
+
+#[derive(Debug, Clone)]
+pub(crate) struct HierarchyEntry {
+    pub(crate) document: Document,
+    pub(crate) document_name: Option<String>,
+    pub(crate) instance_name: String,
+    pub(crate) selection: SelectionSet,
+    pub(crate) history: History,
+    pub(crate) child_library_key: String,
+}
+
+impl Session {
+    pub(crate) fn cmd_doc_load(&mut self, params: &Value) -> Result<Value, EngineError> {
+        let text = params
+            .get("text")
+            .and_then(Value::as_str)
+            .ok_or_else(|| EngineError::InvalidParams("missing string parameter `text`".into()))?;
+        let name = params
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let doc = ferroschem_format::parse_document(text)?;
+        let summary = match &doc {
+            Document::Schematic(sch) => json!({
+                "kind": "schematic",
+                "wires": sch.wires.len(),
+                "instances": sch.instances.len(),
+                "pins": 0,
+            }),
+            Document::Symbol(sym) => json!({
+                "kind": "symbol",
+                "wires": 0,
+                "instances": 0,
+                "pins": sym.pins.len(),
+            }),
+        };
+        let label_name = name.as_deref().unwrap_or("document").to_owned();
+        self.document = doc;
+        self.document_name = name;
+        self.hierarchy_stack.clear();
+        self.selection.clear();
+        self.history.reset(HistoryEntry {
+            label: format!("Load {label_name}"),
+            command_id: "doc.load".to_owned(),
+            is_group: false,
+            step_count: 1,
+            document: self.document.clone(),
+            document_name: self.document_name.clone(),
+            selection: self.selection.clone(),
+        });
+        self.bump_revision();
+        Ok(summary)
+    }
+
+    pub(crate) fn cmd_doc_referenced_symbols(&self) -> Value {
+        let Some(sch) = self.document.as_schematic() else {
+            return Value::Array(Vec::new());
+        };
+        let mut seen = BTreeSet::new();
+        let mut refs = Vec::new();
+        for inst in &sch.instances {
+            if !inst.symbol.is_empty() && seen.insert(inst.symbol.clone()) {
+                refs.push(Value::String(inst.symbol.clone()));
+            }
+        }
+        Value::Array(refs)
+    }
+
+    pub(crate) fn cmd_doc_instances(&self) -> Value {
+        let Some(sch) = self.document.as_schematic() else {
+            return Value::Array(Vec::new());
+        };
+        let list = sch
+            .instances
+            .iter()
+            .enumerate()
+            .map(|(index, inst)| {
+                json!({
+                    "index": index,
+                    "name": inst.instance_name(),
+                    "symbol": inst.symbol,
+                    "schematic": inst.props.get("schematic"),
+                })
+            })
+            .collect();
+        Value::Array(list)
+    }
+
+    pub(crate) fn cmd_lib_register_symbol(&mut self, params: &Value) -> Result<Value, EngineError> {
+        let name = params
+            .get("name")
+            .and_then(Value::as_str)
+            .ok_or_else(|| EngineError::InvalidParams("missing string parameter `name`".into()))?;
+        let text = params
+            .get("text")
+            .and_then(Value::as_str)
+            .ok_or_else(|| EngineError::InvalidParams("missing string parameter `text`".into()))?;
+        let sym = ferroschem_format::parse_symbol(text)?;
+        let pin_count = sym.pins.len();
+        self.library.insert_symbol(name, sym);
+        self.bump_revision();
+        Ok(json!({
+            "registered": name,
+            "pins": pin_count,
+        }))
+    }
+
+    pub(crate) fn cmd_lib_register_schematic(
+        &mut self,
+        params: &Value,
+    ) -> Result<Value, EngineError> {
+        let name = params
+            .get("name")
+            .and_then(Value::as_str)
+            .ok_or_else(|| EngineError::InvalidParams("missing string parameter `name`".into()))?;
+        let text = params
+            .get("text")
+            .and_then(Value::as_str)
+            .ok_or_else(|| EngineError::InvalidParams("missing string parameter `text`".into()))?;
+        let sch = ferroschem_format::parse_schematic(text)?;
+        let wires = sch.wires.len();
+        let instances = sch.instances.len();
+        self.library.insert_schematic(name, sch);
+        self.bump_revision();
+        Ok(json!({
+            "registered": name,
+            "wires": wires,
+            "instances": instances,
+        }))
+    }
+
+    pub(crate) fn cmd_hier_descend(&mut self, params: &Value) -> Result<Value, EngineError> {
+        if self.hierarchy_stack.len() >= MAX_TRANSFORM_DEPTH {
+            return Err(EngineError::InvalidParams(format!(
+                "maximum hierarchy depth ({MAX_TRANSFORM_DEPTH}) reached"
+            )));
+        }
+
+        let sch = self.document.as_schematic().ok_or_else(|| {
+            EngineError::InvalidParams("cannot descend into a standalone symbol".into())
+        })?;
+
+        let inst_idx = if let Some(target_name) = params.get("instance").and_then(Value::as_str) {
+            sch.instances
+                .iter()
+                .position(|inst| inst.instance_name() == Some(target_name))
+                .ok_or_else(|| {
+                    EngineError::InvalidParams(format!("instance `{target_name}` not found"))
+                })?
+        } else if let Some(idx_u64) = params.get("index").and_then(Value::as_u64) {
+            let idx = usize::try_from(idx_u64)
+                .map_err(|_| EngineError::InvalidParams("instance index overflow".into()))?;
+            if idx >= sch.instances.len() {
+                return Err(EngineError::InvalidParams(format!(
+                    "instance index {idx} out of bounds"
+                )));
+            }
+            idx
+        } else {
+            return Err(EngineError::InvalidParams(
+                "missing `instance` name or `index` parameter".into(),
+            ));
+        };
+
+        let inst = sch
+            .instances
+            .get(inst_idx)
+            .ok_or_else(|| EngineError::InvalidParams("instance index out of bounds".into()))?;
+        let target = resolve_subcircuit_sheet(inst, &self.library).ok_or_else(|| {
+            EngineError::InvalidParams(format!(
+                "no registered subcircuit schematic found for `{}`",
+                inst.symbol
+            ))
+        })?;
+
+        let inst_label = inst
+            .instance_name()
+            .map_or_else(|| format!("inst{inst_idx}"), str::to_owned);
+        let child_library_key = target.name.clone();
+        let next_doc = Document::Schematic(target.schematic.clone());
+        let next_name = target.name;
+        let child_selection = SelectionSet::default();
+        let child_history = History::new(HistoryEntry {
+            label: format!("Descend {inst_label}"),
+            command_id: "hier.descend".to_owned(),
+            is_group: false,
+            step_count: 1,
+            document: next_doc.clone(),
+            document_name: Some(next_name.clone()),
+            selection: child_selection.clone(),
+        });
+
+        let prev_doc = std::mem::replace(&mut self.document, next_doc);
+        let prev_name = self.document_name.replace(next_name);
+        let prev_sel = std::mem::replace(&mut self.selection, child_selection);
+        let prev_hist = std::mem::replace(&mut self.history, child_history);
+        self.hierarchy_stack.push(HierarchyEntry {
+            document: prev_doc,
+            document_name: prev_name,
+            instance_name: inst_label,
+            selection: prev_sel,
+            history: prev_hist,
+            child_library_key,
+        });
+        self.bump_revision();
+
+        Ok(json!({
+            "path": self.hier_path(),
+            "document": self.document_name,
+            "depth": self.hierarchy_stack.len(),
+        }))
+    }
+
+    pub(crate) fn cmd_hier_ascend(&mut self) -> Result<Value, EngineError> {
+        let mut parent = self
+            .hierarchy_stack
+            .pop()
+            .ok_or_else(|| EngineError::InvalidParams("already at root schematic sheet".into()))?;
+        if let Document::Schematic(child_sch) = &self.document {
+            self.library
+                .insert_schematic(parent.child_library_key, child_sch.clone());
+        }
+        self.document = parent.document;
+        self.document_name = parent.document_name;
+        parent.selection.sanitize(&self.document);
+        self.selection = parent.selection;
+        self.history = parent.history;
+        self.bump_revision();
+        Ok(json!({
+            "path": self.hier_path(),
+            "document": self.document_name,
+            "depth": self.hierarchy_stack.len(),
+        }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ferroschem_core::{Point, Properties, Wire};
+
+    use super::*;
+
+    #[test]
+    fn counts_wires_through_a_command() -> Result<(), EngineError> {
+        let mut s = Session::new();
+        assert_eq!(s.execute("sch.wire.count", &Value::Null)?, Value::from(0));
+
+        let sch_text = "v {xschem version=3.4.8}\nN 0 0 100 0 {lab=VDD}\n";
+        let loaded = s.execute("doc.load", &json!({ "text": sch_text }))?;
+        assert_eq!(
+            loaded.get("kind").and_then(Value::as_str),
+            Some("schematic")
+        );
+        assert_eq!(s.execute("sch.wire.count", &Value::Null)?, Value::from(1));
+        Ok(())
+    }
+
+    #[test]
+    fn resolves_library_symbols_expands_templates_and_navigates_hierarchy()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut s = Session::new();
+
+        let res_sym = "v {xschem version=3.4.8}\nK {type=resistor template=\"name=R1 value=1k\"}\nL 4 0 -20 0 20 {}\nT {@name} 10 -10 0 0 0.2 0.2 {}\nT {@value} 10 10 0 0 0.2 0.2 {}\n";
+        s.execute(
+            "lib.register_symbol",
+            &json!({ "name": "devices/res.sym", "text": res_sym }),
+        )?;
+
+        let sub_sch = "v {xschem version=3.4.8}\nN 0 0 80 0 {lab=SUB}\nC {res.sym} 40 0 0 0 {name=Rsub value=4.7k}\n";
+        s.execute(
+            "lib.register_schematic",
+            &json!({ "name": "subcell.sch", "text": sub_sch }),
+        )?;
+
+        let top_sch = "v {xschem version=3.4.8}\nC {subcell.sym} 100 100 0 0 {name=x1}\n";
+        s.execute("doc.load", &json!({ "text": top_sch, "name": "top.sch" }))?;
+
+        let refs = s.execute("doc.referenced_symbols", &Value::Null)?;
+        assert_eq!(refs, json!(["subcell.sym"]));
+
+        let desc = s.execute("hier.descend", &json!({ "instance": "x1" }))?;
+        assert_eq!(desc.get("path").and_then(Value::as_str), Some("x1."));
+        assert_eq!(desc.get("depth").and_then(Value::as_u64), Some(1));
+
+        let svg_res = s.execute("view.render", &json!({ "format": "svg" }))?;
+        let svg = svg_res
+            .get("svg")
+            .and_then(Value::as_str)
+            .ok_or("missing svg")?;
+        assert!(svg.contains("Rsub"));
+        assert!(svg.contains("4.7k"));
+
+        let asc = s.execute("hier.ascend", &Value::Null)?;
+        assert_eq!(asc.get("depth").and_then(Value::as_u64), Some(0));
+        assert!(s.execute("hier.ascend", &Value::Null).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn isolates_per_sheet_history_and_writes_back_subcircuit_on_ascend()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut s = Session::new();
+        let sub_sch = "v {xschem version=3.4.8}\nN 0 0 40 0 {lab=SUB}\n";
+        s.execute(
+            "lib.register_schematic",
+            &json!({ "name": "subcell.sch", "text": sub_sch }),
+        )?;
+        let top_sch = "v {xschem version=3.4.8}\nC {subcell.sym} 100 100 0 0 {name=x1}\n";
+        s.execute("doc.load", &json!({ "text": top_sch, "name": "top.sch" }))?;
+        s.execute("sel.set", &json!({ "instances": [0] }))?;
+        let rev_before_descend = s.revision();
+
+        s.execute("hier.descend", &json!({ "instance": "x1" }))?;
+        assert!(s.revision() > rev_before_descend);
+        assert!(s.selection.is_empty());
+        assert!(!s.is_enabled("edit.undo"));
+
+        // Mutate child sheet and record one child history step.
+        if let Some(sch) = s.document.as_schematic_mut() {
+            sch.wires.push(Wire {
+                a: Point::new(0.0, 20.0),
+                b: Point::new(40.0, 20.0),
+                props: Properties::default(),
+            });
+        }
+        s.record_history("Add child wire", "sch.wire.add", false, 1);
+        assert!(s.is_enabled("edit.undo"));
+        assert_eq!(s.execute("sch.wire.count", &Value::Null)?, json!(1 + 1));
+
+        // Ascend restores parent selection & parent undo state, and writes child back to library.
+        s.execute("hier.ascend", &Value::Null)?;
+        assert_eq!(s.selection.instances, [0].into_iter().collect());
+        assert!(!s.is_enabled("edit.undo"));
+
+        // Re-descending sees the updated subcircuit stored in library.
+        s.execute("hier.descend", &json!({ "instance": "x1" }))?;
+        assert_eq!(s.execute("sch.wire.count", &Value::Null)?, json!(2));
+        Ok(())
+    }
+}

@@ -33,6 +33,7 @@ Learn Rust step-by-step through the exact patterns used in this repo.
 15. [Recursive-Descent Bus Expansion and `bus_tap` Propagation](./02-rust-for-ferroschem/15-recursive-descent-bus-expansion.md) — How `crates/netlist/src/bus.rs` parses xschem bus syntax under `MAX_BUS_WIDTH`/`MAX_BUS_DEPTH` caps and resolves `bus_tap` slices via bounded fixed-point iteration.
 16. [SPICE Format Expansion, Zero-Panic Emission, and Subcircuit Recursion](./02-rust-for-ferroschem/16-spice-format-expansion-and-subcircuit-recursion.md) — How `crates/netlist` expands `@name`/`@pinlist`/`@savecurrent`, emits `.global`/`.subckt`/`.ends`, and guards against cyclic subcircuits.
 17. [Thin Command Adapters: `L2` Engine Errors, CLI Subcommands, and Decoupled `ui-egui`](./02-rust-for-ferroschem/17-command-adapters-cli-and-inspector.md) — How `net.list`, `net.inspect`, and `netlist.spice` bridge `L1 netlist` into `ferroschem-cli` and `ui-egui` via `Session::execute`.
+18. [Command Registry, Canonical Selection, and Bounded History](./02-rust-for-ferroschem/18-command-registry-selection-and-bounded-history.md) — How `crates/engine` structures `cmd.list`, `SelectionSet` (`sel.*`), bounded `History` snapshots (`edit.undo`/`edit.redo`/`edit.history.*`), and per-sheet hierarchy write-back.
 
 ### Part 3: FerroSchem Architecture (`03-architecture/`)
 Learn how FerroSchem's engine, UI, and AI assistant fit together.

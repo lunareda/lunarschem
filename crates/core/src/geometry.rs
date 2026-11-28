@@ -27,6 +27,27 @@ impl Point {
     pub const fn is_finite(self) -> bool {
         self.x.is_finite() && self.y.is_finite()
     }
+
+    /// Snap this point to the nearest grid multiple of `step`, normalizing `-0.0` to `0.0`.
+    ///
+    /// Returns `None` if either coordinate or `step` is non-finite, or if `step <= 0.0`.
+    #[must_use]
+    pub fn snap_to_grid(self, step: f64) -> Option<Self> {
+        if !self.is_finite() || !step.is_finite() || step <= 0.0 {
+            return None;
+        }
+        let x = snap_axis(self.x, step)?;
+        let y = snap_axis(self.y, step)?;
+        Some(Self::new(x, y))
+    }
+}
+
+fn snap_axis(value: f64, step: f64) -> Option<f64> {
+    let snapped = (value / step).round() * step;
+    if !snapped.is_finite() {
+        return None;
+    }
+    Some(if snapped == 0.0 { 0.0 } else { snapped })
 }
 
 /// Quarter-turn rotation (`0`, `1`, `2`, `3`, corresponding to 0°, 90°, 180°, 270°).
@@ -67,6 +88,20 @@ impl Rotation {
     #[must_use]
     pub const fn degrees(self) -> u16 {
         self.quarter_turns() * 90
+    }
+
+    /// Rotate by `delta` quarter-turns (positive clockwise, negative counter-clockwise).
+    #[must_use]
+    pub const fn rotate_quarter_turns(self, delta: i32) -> Self {
+        let idx = (self.quarter_turns() as i32)
+            .wrapping_add(delta)
+            .rem_euclid(4);
+        match idx {
+            0 => Self::Deg0,
+            1 => Self::Deg90,
+            2 => Self::Deg180,
+            _ => Self::Deg270,
+        }
     }
 }
 
@@ -113,6 +148,41 @@ mod tests {
         assert!(!Point::new(f64::NAN, 0.0).is_finite());
         assert!(!Point::new(0.0, f64::INFINITY).is_finite());
         assert!(!Point::new(f64::NEG_INFINITY, 1.0).is_finite());
+    }
+
+    #[test]
+    fn point_snap_to_grid_snaps_cleanly_and_rejects_hostile_inputs() {
+        let snapped = Point::new(29.0, -31.0).snap_to_grid(20.0);
+        assert_eq!(snapped, Some(Point::new(20.0, -40.0)));
+
+        // -0.0 must normalize to positive +0.0 so bit equality / JSON output stay clean.
+        let zero = Point::new(-1.0, -0.0).snap_to_grid(20.0);
+        assert_eq!(zero, Some(Point::new(0.0, 0.0)));
+        if let Some(p) = zero {
+            assert!(!p.x.is_sign_negative());
+            assert!(!p.y.is_sign_negative());
+        }
+
+        assert_eq!(Point::new(10.0, 10.0).snap_to_grid(0.0), None);
+        assert_eq!(Point::new(10.0, 10.0).snap_to_grid(-20.0), None);
+        assert_eq!(Point::new(10.0, 10.0).snap_to_grid(f64::NAN), None);
+        assert_eq!(Point::new(f64::INFINITY, 10.0).snap_to_grid(20.0), None);
+    }
+
+    #[test]
+    fn rotation_quarter_turn_wrapping_handles_negative_and_extreme_deltas() {
+        assert_eq!(Rotation::Deg0.rotate_quarter_turns(1), Rotation::Deg90);
+        assert_eq!(Rotation::Deg0.rotate_quarter_turns(-1), Rotation::Deg270);
+        assert_eq!(Rotation::Deg180.rotate_quarter_turns(3), Rotation::Deg90);
+        assert_eq!(Rotation::Deg90.rotate_quarter_turns(4), Rotation::Deg90);
+        assert_eq!(
+            Rotation::Deg270.rotate_quarter_turns(i32::MAX),
+            Rotation::Deg180
+        );
+        assert_eq!(
+            Rotation::Deg0.rotate_quarter_turns(i32::MIN),
+            Rotation::Deg0
+        );
     }
 
     #[test]

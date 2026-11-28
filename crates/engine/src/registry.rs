@@ -1,0 +1,364 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Command metadata registry (`CommandMeta`), enablement rules, and `cmd.list`.
+
+use serde_json::{Value, json};
+
+use crate::Session;
+
+/// Declarative metadata describing one command exposed by [`Session::execute`].
+#[derive(Debug, Clone)]
+pub struct CommandMeta {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub category: &'static str,
+    pub mutates_document: bool,
+    pub params_schema: Value,
+}
+
+/// Return metadata and JSON parameter schemas for every command supported by [`Session::execute`].
+#[must_use]
+pub fn command_catalog() -> Vec<CommandMeta> {
+    vec![
+        CommandMeta {
+            id: "cmd.list",
+            label: "List Commands",
+            category: "system",
+            mutates_document: false,
+            params_schema: json!({ "type": "object", "properties": {} }),
+        },
+        CommandMeta {
+            id: "sch.wire.count",
+            label: "Count Wires",
+            category: "query",
+            mutates_document: false,
+            params_schema: json!({ "type": "object", "properties": {} }),
+        },
+        CommandMeta {
+            id: "doc.load",
+            label: "Load Document",
+            category: "document",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "required": ["text"],
+                "properties": {
+                    "text": { "type": "string" },
+                    "name": { "type": "string" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "doc.referenced_symbols",
+            label: "List Referenced Symbols",
+            category: "document",
+            mutates_document: false,
+            params_schema: json!({ "type": "object", "properties": {} }),
+        },
+        CommandMeta {
+            id: "doc.instances",
+            label: "List Instances",
+            category: "document",
+            mutates_document: false,
+            params_schema: json!({ "type": "object", "properties": {} }),
+        },
+        CommandMeta {
+            id: "lib.register_symbol",
+            label: "Register Library Symbol",
+            category: "library",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "required": ["name", "text"],
+                "properties": {
+                    "name": { "type": "string" },
+                    "text": { "type": "string" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "lib.register_schematic",
+            label: "Register Library Schematic",
+            category: "library",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "required": ["name", "text"],
+                "properties": {
+                    "name": { "type": "string" },
+                    "text": { "type": "string" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "hier.descend",
+            label: "Descend Into Subcircuit",
+            category: "hierarchy",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "instance": { "type": "string" },
+                    "index": { "type": "integer", "minimum": 0 }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "hier.ascend",
+            label: "Ascend To Parent Sheet",
+            category: "hierarchy",
+            mutates_document: false,
+            params_schema: json!({ "type": "object", "properties": {} }),
+        },
+        CommandMeta {
+            id: "net.list",
+            label: "List Nets & Ports",
+            category: "netlist",
+            mutates_document: false,
+            params_schema: json!({ "type": "object", "properties": {} }),
+        },
+        CommandMeta {
+            id: "net.inspect",
+            label: "Inspect Net",
+            category: "netlist",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "required": ["name"],
+                "properties": { "name": { "type": "string" } }
+            }),
+        },
+        CommandMeta {
+            id: "netlist.spice",
+            label: "Generate SPICE Netlist",
+            category: "netlist",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "top_name": { "type": "string" },
+                    "top_is_subckt": { "type": "boolean" },
+                    "uppercase_subckt": { "type": "boolean" },
+                    "spiceprefix": { "type": "boolean" },
+                    "hierarchical": { "type": "boolean" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "view.render",
+            label: "Render SVG / PNG",
+            category: "view",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "format": { "type": "string", "enum": ["svg", "png"] },
+                    "palette": { "type": "string", "enum": ["dark_ic", "light_cad", "paper"] },
+                    "width": { "type": "integer", "minimum": 1 },
+                    "height": { "type": "integer", "minimum": 1 },
+                    "padding": { "type": "number" },
+                    "grid": { "type": "boolean" },
+                    "show_hidden_text": { "type": "boolean" },
+                    "show_pins": { "type": "boolean" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "sel.get",
+            label: "Get Selection",
+            category: "selection",
+            mutates_document: false,
+            params_schema: json!({ "type": "object", "properties": {} }),
+        },
+        CommandMeta {
+            id: "sel.set",
+            label: "Set Selection",
+            category: "selection",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "wires": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+                    "instances": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+                    "pins": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+                    "mode": { "type": "string", "enum": ["replace", "add", "remove", "toggle"] }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "sel.clear",
+            label: "Clear Selection",
+            category: "selection",
+            mutates_document: false,
+            params_schema: json!({ "type": "object", "properties": {} }),
+        },
+        CommandMeta {
+            id: "sel.all",
+            label: "Select All",
+            category: "selection",
+            mutates_document: false,
+            params_schema: json!({ "type": "object", "properties": {} }),
+        },
+        CommandMeta {
+            id: "sel.box",
+            label: "Select By Box",
+            category: "selection",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "required": ["min", "max"],
+                "properties": {
+                    "min": { "description": "Point [x, y] or { x, y }" },
+                    "max": { "description": "Point [x, y] or { x, y }" },
+                    "crossing": { "type": "boolean" },
+                    "mode": { "type": "string", "enum": ["replace", "add", "remove", "toggle"] }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "edit.undo",
+            label: "Undo",
+            category: "history",
+            mutates_document: true,
+            params_schema: json!({ "type": "object", "properties": {} }),
+        },
+        CommandMeta {
+            id: "edit.redo",
+            label: "Redo",
+            category: "history",
+            mutates_document: true,
+            params_schema: json!({ "type": "object", "properties": {} }),
+        },
+        CommandMeta {
+            id: "edit.history.list",
+            label: "List History Snapshots",
+            category: "history",
+            mutates_document: false,
+            params_schema: json!({ "type": "object", "properties": {} }),
+        },
+        CommandMeta {
+            id: "edit.history.goto",
+            label: "Jump To History Snapshot",
+            category: "history",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "required": ["index"],
+                "properties": { "index": { "type": "integer", "minimum": 0 } }
+            }),
+        },
+    ]
+}
+
+impl Session {
+    /// Return whether command `id` is currently enabled for the active session state.
+    #[must_use]
+    pub fn is_enabled(&self, id: &str) -> bool {
+        let is_schematic = self.document.as_schematic().is_some();
+        match id {
+            "cmd.list"
+            | "doc.load"
+            | "lib.register_symbol"
+            | "lib.register_schematic"
+            | "view.render"
+            | "sel.get"
+            | "sel.set"
+            | "sel.all"
+            | "sel.box"
+            | "edit.history.list" => true,
+            "sch.wire.count"
+            | "doc.referenced_symbols"
+            | "doc.instances"
+            | "net.list"
+            | "net.inspect"
+            | "netlist.spice" => is_schematic,
+            "hier.descend" => self
+                .document
+                .as_schematic()
+                .is_some_and(|sch| !sch.instances.is_empty()),
+            "hier.ascend" => !self.hierarchy_stack.is_empty(),
+            "sel.clear" => !self.selection.is_empty(),
+            "edit.undo" => self.history.can_undo(),
+            "edit.redo" => self.history.can_redo(),
+            "edit.history.goto" => self.history.len() > 1,
+            _ => false,
+        }
+    }
+
+    pub(crate) fn cmd_list(&self) -> Value {
+        let commands: Vec<Value> = command_catalog()
+            .into_iter()
+            .map(|meta| {
+                json!({
+                    "id": meta.id,
+                    "label": meta.label,
+                    "category": meta.category,
+                    "mutates": meta.mutates_document,
+                    "enabled": self.is_enabled(meta.id),
+                    "params_schema": meta.params_schema,
+                })
+            })
+            .collect();
+        json!({ "commands": commands })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::*;
+    use crate::EngineError;
+
+    #[test]
+    fn catalog_ids_are_unique_and_every_command_dispatches()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut s = Session::new();
+        let catalog = command_catalog();
+        let mut seen = BTreeSet::new();
+
+        for meta in &catalog {
+            assert!(
+                seen.insert(meta.id),
+                "duplicate command id in catalog: {}",
+                meta.id
+            );
+            let res = s.execute(meta.id, &json!({}));
+            assert!(
+                !matches!(res, Err(EngineError::UnknownCommand(_))),
+                "command `{}` is listed in catalog but missing from Session::execute",
+                meta.id
+            );
+        }
+
+        let listed = s.execute("cmd.list", &Value::Null)?;
+        let arr = listed
+            .get("commands")
+            .and_then(Value::as_array)
+            .ok_or("missing commands array")?;
+        assert_eq!(arr.len(), catalog.len());
+        Ok(())
+    }
+
+    #[test]
+    fn enablement_tracks_document_kind_selection_hierarchy_and_history() -> Result<(), EngineError>
+    {
+        let mut s = Session::new();
+        assert!(s.is_enabled("net.list"));
+        assert!(!s.is_enabled("sel.clear"));
+        assert!(!s.is_enabled("edit.undo"));
+        assert!(!s.is_enabled("edit.redo"));
+        assert!(!s.is_enabled("hier.ascend"));
+        assert!(!s.is_enabled("hier.descend"));
+        assert!(!s.is_enabled("nonexistent.cmd"));
+
+        let sym_text = "v {xschem version=3.4.8}\nK {type=resistor}\nB 5 -2.5 -2.5 2.5 2.5 {name=P dir=inout}\n";
+        s.execute("doc.load", &json!({ "text": sym_text }))?;
+        assert!(!s.is_enabled("net.list"));
+        assert!(!s.is_enabled("netlist.spice"));
+        assert!(s.is_enabled("view.render"));
+
+        s.execute("sel.all", &Value::Null)?;
+        assert!(s.is_enabled("sel.clear"));
+        Ok(())
+    }
+}

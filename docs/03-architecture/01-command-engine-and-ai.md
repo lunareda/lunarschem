@@ -48,3 +48,10 @@ In Milestone M3, `Session::execute` gained three pure, `wasm32`-clean inspection
 - `"net.list"` — Extracts the active schematic's `ConnectivityGraph` and returns net summaries (`bus_width`, globals, ports, wire/pin counts), port list, `wire_to_net`, `pin_to_net`, and diagnostics.
 - `"net.inspect"` (`{ "name": "<net>" }`) — Returns full membership for a single net, including expanded bus signals, `wire_indices`, `device_pins`, and `label_instances`.
 - `"netlist.spice"` (`{ "top_is_subckt": ..., "hierarchical": ... }`) — Generates flat or hierarchical SPICE netlists along with discovered `.subckt` names, `.global` nets, and diagnostics.
+
+## Command Registry, Canonical Selection, and Bounded History (M4 Phase 1)
+
+In M4 Phase 1 ([ADR 0005](../../plan/adr/0005-editing-commands-history-and-selection.md)), `crates/engine` is modularized into `lib.rs`, `sheet.rs`, `query.rs`, `selection.rs`, `history.rs`, and `registry.rs`:
+- **Self-describing catalog (`cmd.list` / `Session::is_enabled`):** Every command declares a dotted id, label, category, `mutates` flag, JSON parameter schema, and runtime enablement rule.
+- **Canonical selection (`sel.get`, `sel.set`, `sel.clear`, `sel.all`, `sel.box`):** `Session::selection` (`SelectionSet`) is the single source of truth across UI, CLI, and agent callers.
+- **Unified bounded history (`edit.undo`, `edit.redo`, `edit.history.list`, `edit.history.goto`):** A `VecDeque<HistoryEntry>` capped at `128` entries / `200,000` objects stores `{ label, command_id, is_group, step_count, document, document_name, selection }` per hierarchy sheet, while `Session::revision()` increments monotonically so UI caches refresh automatically.
