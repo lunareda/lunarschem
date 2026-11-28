@@ -102,6 +102,8 @@ pub struct FerroSchemUi {
     pub history_cursor: usize,
     pub last_layout: ShellLayoutSnapshot,
     pending_fit: bool,
+    refit_on_viewport_change: bool,
+    fitted_canvas_size: Option<(f32, f32)>,
 }
 
 impl Default for FerroSchemUi {
@@ -161,6 +163,8 @@ impl FerroSchemUi {
             history_cursor: 0,
             last_layout: ShellLayoutSnapshot::default(),
             pending_fit: true,
+            refit_on_viewport_change: true,
+            fitted_canvas_size: None,
         }
     }
 
@@ -201,6 +205,7 @@ impl FerroSchemUi {
             .map_err(|e| e.to_string())?;
         self.selection = Selection::None;
         self.pending_fit = true;
+        self.refit_on_viewport_change = true;
         self.push_recent(name);
         self.push_history_snapshot(format!("Load {name}"), "doc.load");
         Ok(())
@@ -213,6 +218,7 @@ impl FerroSchemUi {
             .map_err(|e| e.to_string())?;
         self.selection = Selection::None;
         self.pending_fit = true;
+        self.refit_on_viewport_change = true;
         self.push_history_snapshot(format!("Descend {instance_name}"), "hier.descend");
         Ok(())
     }
@@ -224,6 +230,7 @@ impl FerroSchemUi {
             .map_err(|e| e.to_string())?;
         self.selection = Selection::None;
         self.pending_fit = true;
+        self.refit_on_viewport_change = true;
         self.push_history_snapshot("Ascend", "hier.ascend");
         Ok(())
     }
@@ -238,6 +245,7 @@ impl FerroSchemUi {
         self.session.document_name = snap.document_name;
         self.selection = Selection::None;
         self.pending_fit = true;
+        self.refit_on_viewport_change = true;
     }
 
     /// Switch the outer UI chrome theme without altering the schematic canvas palette.
@@ -293,14 +301,21 @@ impl FerroSchemUi {
             })
         }) else {
             self.pending_fit = true;
+            self.refit_on_viewport_change = true;
             return;
         };
         self.camera.fit_to_bounds(&bounds, vp, 36.0);
         self.pending_fit = false;
+        self.refit_on_viewport_change = true;
+        self.fitted_canvas_size = self
+            .last_layout
+            .canvas_rect
+            .map(|r| (r.width(), r.height()));
     }
 
     /// Zoom around the center of the unoccluded viewport.
     pub fn zoom_center(&mut self, factor: f64) {
+        self.refit_on_viewport_change = false;
         if let Some(vp) = self.last_layout.unoccluded_rect {
             self.camera.zoom_at_screen_point(factor, vp.center());
         } else {
@@ -336,6 +351,7 @@ impl FerroSchemUi {
         let mut canvas_rect_captured = Rect::NOTHING;
         let mut clicked_sel = None;
         let mut hovered_world = None;
+        let mut user_navigated = false;
 
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
@@ -354,10 +370,14 @@ impl FerroSchemUi {
                 );
                 hovered_world = out.hovered_world;
                 clicked_sel = out.clicked_selection;
+                user_navigated = out.panned || out.zoomed;
                 layout.register("canvas.viewport");
             });
 
         self.hovered_world = hovered_world;
+        if user_navigated {
+            self.refit_on_viewport_change = false;
+        }
         if let Some(sel) = clicked_sel {
             self.selection = sel;
         }
@@ -382,11 +402,21 @@ impl FerroSchemUi {
             right_w,
         );
 
-        if self.pending_fit
+        let curr_canvas_size = (canvas_rect_captured.width(), canvas_rect_captured.height());
+        let canvas_resized = match self.fitted_canvas_size {
+            Some((pw, ph)) => {
+                (pw - curr_canvas_size.0).abs() > 8.0 || (ph - curr_canvas_size.1).abs() > 8.0
+            }
+            None => true,
+        };
+
+        if (self.pending_fit || (self.refit_on_viewport_change && canvas_resized))
             && let (Some(bounds), Some(vp)) = (scene.bounds, layout.unoccluded_rect)
         {
             self.camera.fit_to_bounds(&bounds, vp, 36.0);
             self.pending_fit = false;
+            self.fitted_canvas_size = Some(curr_canvas_size);
+            ctx.request_repaint();
         }
     }
 

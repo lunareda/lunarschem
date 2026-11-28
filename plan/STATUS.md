@@ -29,10 +29,11 @@
   - `10-scene-display-lists-and-offscreen-rendering.md`: Decoupled `LayerPalette` presets (`DarkIc`, `LightCad`, `Paper`), flat `Scene2d` display lists (`DrawItem`), dual SVG + `tiny-skia` PNG backends with pure-Rust `stroke_font`, and keeping `Session::execute("view.render", ...)` filesystem-free via `png_base64` while `ferroschem-cli render` handles disk I/O.
   - `11-symbol-resolution-transforms-and-templates.md`: Dihedral `D4` transform composition (`Transform2d::compose`), bounded `TransformStack`, readable text orientation (`readable_text_layout`), trait-decoupled `SymbolResolver`/`MemoryLibrary`, `@prop`/`@#n:attr` template expansion, and `hier.descend`/`hier.ascend` multi-sheet navigation.
   - `12-egui-immediate-mode-and-headless-ui-testing.md`: Immediate-mode `egui` mental model (`FerroSchemUi` owning state), decoupled `UiTheme` chrome tokens vs. `LayerPalette`, full-bleed `Scene2d` canvas with floating `Area` overlays + `compute_unoccluded_viewport`, press-and-drag layer toggles, and Tier 2 headless `egui::Context::run` verification.
+  - `13-cross-platform-eframe-desktop-and-wasm-runners.md`: Thin `eframe` native (`apps/ferroschem-desktop`) and `wasm32` (`apps/ferroschem-web`) runners, `target_arch = "wasm32"` conditional dependencies, host-agnostic `SharedBridge` / `window.ferroschem`, and Tier 3 live browser verification via Chrome DevTools MCP.
 - **Architecture (`docs/03-architecture/01-command-engine-and-ai.md`):** Command-first engine (`Session::execute`), borrowing (`&mut self`, `&str`, `&Value`).
 
 ## Active Focus
-- **Current Milestone:** **M2 — Read-Only `egui`/`wgpu` Schematic & Symbol Viewer** (`crates/render`, `crates/ui-egui`, `apps/ferroschem-desktop`, `apps/ferroschem-web`).
+- **Current Milestone:** **M3 — Connectivity + SPICE Netlister (`crates/netlist`)** (M2 Read-Only Viewer completed across all 5 phases).
 - **Completed Milestones & Accepted ADRs:**
   - M0 — Workspace scaffold, `xtask layers` check, `AGENTS.md` rules, and `docs/` learning handbook foundation.
   - ADR 0003 — Project renamed to **FerroSchem** under GitHub org `ferro-eda` (`https://github.com/ferro-eda/ferroschem`).
@@ -40,27 +41,24 @@
   - ADR 0004 — `L1 ferroschem-render` (`crates/render`), 3-tier visual verification loop (offscreen SVG/PNG via `tiny-skia` + `png`, headless `egui::Context` tests, early `apps/ferroschem-web` `wasm32` runner), and modern 3D CAD / studio-style EDA UI baseline (`plan/adr/0004-render-layer-visual-verification-and-ui-design.md`).
 
 ## Last Completed Slice
-- **M2 — Teaching Phase 4 (`crates/ui-egui` Modern CAD-Style Shell + Tier 2 Headless `egui::Context` Verification):**
-  - Added `egui = "0.31"` to root [`Cargo.toml`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/Cargo.toml) and wired [`crates/ui-egui/Cargo.toml`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/ui-egui/Cargo.toml) with zero `eframe`/`winit`/`wgpu` dependencies in `L3`.
-  - Added [`crates/ui-egui/src/theme.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/ui-egui/src/theme.rs) (`UiThemeId::{FerroDark, FerroLight, Gruvbox, Solarized}`, `UiTheme`) completely decoupled from canvas `LayerPalette` presets (`DarkIc`, `LightCad`, `Paper`).
-  - Added [`crates/ui-egui/src/samples.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/ui-egui/src/samples.rs) with 3 self-contained samples (`rc_lowpass.sch`, `divider.fsch`, `res.sym`) and zero disk I/O.
-  - Added [`crates/ui-egui/src/canvas.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/ui-egui/src/canvas.rs) (`draw_canvas`, `compute_unoccluded_viewport`, `hit_test_document`, `Selection`, layer filtering, pointer pan, and cursor-anchored zoom).
-  - Added [`crates/ui-egui/src/home.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/ui-egui/src/home.rs) (Start/Home gallery, Preferences, Shortcuts, About), [`crates/ui-egui/src/shell.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/ui-egui/src/shell.rs) (Top App Bar, Floating Ribbon, collapsible Left Floating `Browser` with press-and-drag layer toggles, collapsible non-focus-stealing Right Context `Inspector`, Bottom 2D Nav Pill, and Read-Only `History` scrubber), and [`crates/ui-egui/src/app.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/ui-egui/src/app.rs) (`FerroSchemUi`, `ShellLayoutSnapshot`, AI master switch `show_ai_features`).
-  - Added 11 unit & Tier 2 headless `egui::Context::run` tests across `crates/ui-egui` verifying Home->Workspace flow, registered controls, invariant `canvas_rect` on collapse, unoccluded Fit, focus-preserving selection, independent theme/palette switching, read-only history scrubbing, and AI master switch.
-  - Added [`docs/02-rust-for-ferroschem/12-egui-immediate-mode-and-headless-ui-testing.md`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/docs/02-rust-for-ferroschem/12-egui-immediate-mode-and-headless-ui-testing.md) and updated [`docs/README.md`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/docs/README.md).
+- **M2 — Teaching Phase 5 (Thin Desktop `apps/ferroschem-desktop` + Early Read-Only Web `apps/ferroschem-web` Runners & Tier 3 Live Verification — M2 Complete):**
+  - Added `eframe = "0.31"` (`glow` + desktop/web backends) to root [`Cargo.toml`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/Cargo.toml) and ignored `apps/ferroschem-web/dist/` in [`.gitignore`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/.gitignore).
+  - Implemented [`apps/ferroschem-desktop/src/main.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/apps/ferroschem-desktop/src/main.rs) (`DesktopCliArgs`, sibling/library symbol auto-loader, drag-and-drop, dismissible error toast, `eframe::run_native`, and 2 unit tests).
+  - Implemented [`apps/ferroschem-web/src/bridge.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/apps/ferroschem-web/src/bridge.rs) (`WebStatusSnapshot`, `apply_bridge_command`, `SharedBridge`, and 2 unit tests), [`apps/ferroschem-web/src/lib.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/apps/ferroschem-web/src/lib.rs) (`#[wasm_bindgen]` entry + `window.ferroschem` exports under `#![forbid(unsafe_code)]`), and [`apps/ferroschem-web/index.html`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/apps/ferroschem-web/index.html).
+  - Compiled `ferroschem-web` to `wasm32-unknown-unknown`, bundled `dist/` with `wasm-bindgen-cli 0.2.130`, and verified live WebGL2 rendering in Chromium via Chrome DevTools MCP (`rc_lowpass.sch` dark mode, `divider.fsch` Ferro Light + Paper mode, Home gallery, dynamic zoom, zero console errors) — catching and fixing initial canvas resize re-fit ([`app.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/ui-egui/src/app.rs)) and vertical card stacking ([`home.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/ui-egui/src/home.rs)).
+  - Added [`docs/02-rust-for-ferroschem/13-cross-platform-eframe-desktop-and-wasm-runners.md`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/docs/02-rust-for-ferroschem/13-cross-platform-eframe-desktop-and-wasm-runners.md) and updated [`docs/README.md`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/docs/README.md).
 
 ## Immediate Next Slice
-- **M2 — Teaching Phase 5 (Thin Desktop `apps/ferroschem-desktop` + Early Read-Only Web `apps/ferroschem-web` Runners & Tier 3 Live Verification):**
-  1. Wire `apps/ferroschem-desktop` (`eframe` native binary) and `apps/ferroschem-web` (`eframe` `wasm32` / Trunk read-only viewer) around `ferroschem_ui_egui::FerroSchemUi` with file loading / drag-and-drop / sample switcher and zero duplicate business or rendering logic.
-  2. Verify native compilation (`cargo check --workspace --all-targets`), `wasm32` compilation (`cargo check -p ferroschem-web --target wasm32-unknown-unknown` if target/Trunk available), and Tier 3 live verification via `apps/ferroschem-web` in Chrome DevTools MCP (`new_page`, `take_screenshot`, `list_console_messages`, DOM/mouse pan/zoom checks).
-  3. Update `docs/` and `plan/STATUS.md`, leaving M2 ready for M3 (`sch.*`/`sym.*` editing commands).
-- **M2 Roadmap (per [ADR 0004](./adr/0004-render-layer-visual-verification-and-ui-design.md)):**
+- **M3 — Teaching Phase 1 (Connectivity Graph & Wire/Pin/Label Extraction in `crates/netlist`):**
+  1. Design union-find / spatial net extraction across wires, component pins, global/local labels (`lab_pin.sym`, `gnd.sym`), and explicit net properties in `crates/netlist` (`L1`, `wasm32`-clean).
+  2. Add netlist inspection read command(s) in `crates/engine` and unit tests comparing extracted nets against sample schematics.
+  3. Update `docs/` and `plan/STATUS.md`.
+- **M2 Roadmap (Complete — per [ADR 0004](./adr/0004-render-layer-visual-verification-and-ui-design.md)):**
   - *Phase 1 (Done):* `crates/render` scaffold + `Camera2d` & `BoundingBox` + `xtask layers` update.
   - *Phase 2 (Done):* `LayerPalette`, `Scene2d`, pure-Rust SVG + PNG (`tiny-skia` + `png`) offscreen renderer + `view.render` / `ferroschem-cli render`.
   - *Phase 3 (Done):* Symbol resolution, orient/mirror matrix stack, `@prop` substitution, multi-sheet subcircuit lookup.
   - *Phase 4 (Done):* `crates/ui-egui` modern CAD-style floating shell + decoupled UI chrome theme vs. canvas palette + Tier 2 headless `egui::Context` tests.
-  - *Phase 4:* `crates/ui-egui` modern CAD-style shell (multi-theme tokens, Start/Home gallery, Top App Bar, Floating Ribbon, collapsible Left `Browser`, collapsible non-focus-stealing Right context `Inspector`, Bottom 2D Nav Pill + Read-Only `History` scrubber) + headless `egui::Context` tests.
-  - *Phase 5:* `apps/ferroschem-desktop` + early read-only `apps/ferroschem-web` (`wasm32` `eframe` + `window.ferroschem`) verified live via Chrome DevTools MCP.
+  - *Phase 5 (Done):* `apps/ferroschem-desktop` + early read-only `apps/ferroschem-web` (`wasm32` `eframe` + `window.ferroschem`) verified live via Chrome DevTools MCP.
 
 ## Key Context & Rules to Remember
 - **No Auto-Commit:** Never run `git commit` or `git push` without explicit user approval in the current turn.

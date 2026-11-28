@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:," />
+    <title>FerroSchem (Early Read-Only Web Preview)</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #161a22;
+      }
+      #ferroschem_canvas {
+        width: 100vw;
+        height: 100vh;
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="ferroschem_canvas"></canvas>
+    <script type="module">
+      import init, {
+        start_ferroschem,
+        ferroschem_state_json,
+        ferroschem_dispatch,
+      } from "./pkg/ferroschem_web.js";
+
+      await init();
+      await start_ferroschem("ferroschem_canvas");
+
+      window.ferroschem = {
+        ready: true,
+        state() {
+          return JSON.parse(ferroschem_state_json());
+        },
+        dispatch(cmd, params = {}) {
+          return JSON.parse(ferroschem_dispatch(cmd, JSON.stringify(params)));
+        },
+      };
+    </script>
+  </body>
+</html>

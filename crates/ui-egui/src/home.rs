@@ -77,19 +77,21 @@ fn show_home_start_content(
     ui.horizontal_wrapped(|ui| {
         for sample in builtin_samples() {
             theme.card_frame().show(ui, |ui| {
-                ui.set_min_width(230.0);
-                ui.set_max_width(240.0);
-                ui.label(RichText::new(sample.title).strong());
-                ui.label(
-                    RichText::new(sample.subtitle)
-                        .small()
-                        .color(theme.text_muted),
-                );
-                ui.add_space(6.0);
-                if ui.button(format!("Open {}", sample.doc_name)).clicked() {
-                    chosen_sample = Some(sample);
-                }
-                layout.register(format!("home.sample.{}", sample.id));
+                ui.vertical(|ui| {
+                    ui.set_min_width(230.0);
+                    ui.set_max_width(240.0);
+                    ui.label(RichText::new(sample.title).strong());
+                    ui.label(
+                        RichText::new(sample.subtitle)
+                            .small()
+                            .color(theme.text_muted),
+                    );
+                    ui.add_space(6.0);
+                    if ui.button(format!("Open {}", sample.doc_name)).clicked() {
+                        chosen_sample = Some(sample);
+                    }
+                    layout.register(format!("home.sample.{}", sample.id));
+                });
             });
         }
     });

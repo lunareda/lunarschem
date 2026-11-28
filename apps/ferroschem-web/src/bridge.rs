@@ -1,0 +1,358 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Host-agnostic JS↔WASM command bridge and state snapshot helpers for `ferroschem-web`.
+
+use std::sync::{Arc, Mutex};
+
+use ferroschem_render::{PalettePreset, ViewportRect};
+use ferroschem_ui_egui::{AppView, FerroSchemUi, Selection, UiThemeId, builtin_samples};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+/// Axis-aligned pixel rectangle exported to JS automation (`window.ferroschem.state()`).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct WebRect {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+impl From<egui::Rect> for WebRect {
+    fn from(rect: egui::Rect) -> Self {
+        Self {
+            x: rect.left(),
+            y: rect.top(),
+            width: rect.width(),
+            height: rect.height(),
+        }
+    }
+}
+
+impl From<ViewportRect> for WebRect {
+    fn from(vp: ViewportRect) -> Self {
+        Self {
+            x: vp.x as f32,
+            y: vp.y as f32,
+            width: vp.width as f32,
+            height: vp.height as f32,
+        }
+    }
+}
+
+/// Complete serializable snapshot of the live viewer for Tier 3 browser verification.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WebStatusSnapshot {
+    pub view: String,
+    pub document_name: Option<String>,
+    pub theme: String,
+    pub palette: String,
+    pub zoom: f64,
+    pub offset_x: f64,
+    pub offset_y: f64,
+    pub show_grid: bool,
+    pub show_pins: bool,
+    pub browser_collapsed: bool,
+    pub inspector_collapsed: bool,
+    pub show_ai_features: bool,
+    pub selection: String,
+    pub history_len: usize,
+    pub history_cursor: usize,
+    pub canvas_rect: Option<WebRect>,
+    pub unoccluded_rect: Option<WebRect>,
+    pub registered_controls: Vec<String>,
+}
+
+/// Capture a JSON-serializable [`WebStatusSnapshot`] from [`FerroSchemUi`].
+#[must_use]
+pub fn snapshot_ui(ui: &FerroSchemUi) -> WebStatusSnapshot {
+    let view = match ui.view {
+        AppView::Home => "home",
+        AppView::Workspace => "workspace",
+    }
+    .to_owned();
+
+    let selection = match ui.selection {
+        Selection::None => "none".to_owned(),
+        Selection::Instance(idx) => format!("instance:{idx}"),
+        Selection::Wire(idx) => format!("wire:{idx}"),
+        Selection::Pin(idx) => format!("pin:{idx}"),
+    };
+
+    WebStatusSnapshot {
+        view,
+        document_name: ui.session.document_name.clone(),
+        theme: theme_slug(ui.theme_id).to_owned(),
+        palette: ui.palette_preset.as_str().to_owned(),
+        zoom: ui.camera.zoom,
+        offset_x: ui.camera.offset.x,
+        offset_y: ui.camera.offset.y,
+        show_grid: ui.show_grid,
+        show_pins: ui.show_pins,
+        browser_collapsed: ui.browser_collapsed,
+        inspector_collapsed: ui.inspector_collapsed,
+        show_ai_features: ui.show_ai_features,
+        selection,
+        history_len: ui.history.len(),
+        history_cursor: ui.history_cursor,
+        canvas_rect: ui.last_layout.canvas_rect.map(WebRect::from),
+        unoccluded_rect: ui.last_layout.unoccluded_rect.map(WebRect::from),
+        registered_controls: ui.last_layout.registered_controls.iter().cloned().collect(),
+    }
+}
+
+fn theme_slug(id: UiThemeId) -> &'static str {
+    match id {
+        UiThemeId::FerroDark => "ferro_dark",
+        UiThemeId::FerroLight => "ferro_light",
+        UiThemeId::Gruvbox => "gruvbox",
+        UiThemeId::Solarized => "solarized",
+    }
+}
+
+fn parse_theme(raw: &str) -> Option<UiThemeId> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "ferro_dark" | "ferro dark" | "ferrodark" | "dark" => Some(UiThemeId::FerroDark),
+        "ferro_light" | "ferro light" | "ferrolight" | "light" => Some(UiThemeId::FerroLight),
+        "gruvbox" => Some(UiThemeId::Gruvbox),
+        "solarized" => Some(UiThemeId::Solarized),
+        _ => None,
+    }
+}
+
+fn parse_palette(raw: &str) -> Option<PalettePreset> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "dark_ic" | "dark ic" | "dark" => Some(PalettePreset::DarkIc),
+        "light_cad" | "light cad" | "light" => Some(PalettePreset::LightCad),
+        "paper" => Some(PalettePreset::Paper),
+        _ => None,
+    }
+}
+
+/// Apply one `window.ferroschem.dispatch(cmd, params)` call to [`FerroSchemUi`].
+pub fn apply_bridge_command(
+    ui: &mut FerroSchemUi,
+    cmd: &str,
+    params: &Value,
+) -> Result<Value, String> {
+    match cmd {
+        "state" => serde_json::to_value(snapshot_ui(ui)).map_err(|e| e.to_string()),
+        "load_sample" => {
+            let id = params
+                .get("id")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "missing string `id` for `load_sample`".to_owned())?;
+            let sample = builtin_samples()
+                .iter()
+                .find(|s| s.id == id || s.doc_name == id)
+                .ok_or_else(|| format!("unknown sample `{id}`"))?;
+            ui.load_sample(sample);
+            ui.view = AppView::Workspace;
+            ui.fit_to_view();
+            serde_json::to_value(snapshot_ui(ui)).map_err(|e| e.to_string())
+        }
+        "load_document" => {
+            let name = params
+                .get("name")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "missing string `name` for `load_document`".to_owned())?;
+            let text = params
+                .get("text")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "missing string `text` for `load_document`".to_owned())?;
+            ui.load_document_text(name, text)?;
+            ui.view = AppView::Workspace;
+            ui.fit_to_view();
+            serde_json::to_value(snapshot_ui(ui)).map_err(|e| e.to_string())
+        }
+        "register_symbol" => {
+            let name = params
+                .get("name")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "missing string `name` for `register_symbol`".to_owned())?;
+            let text = params
+                .get("text")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "missing string `text` for `register_symbol`".to_owned())?;
+            ui.register_symbol_text(name, text)?;
+            Ok(json!({ "registered": name }))
+        }
+        "set_view" => {
+            let view = params
+                .get("view")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "missing string `view` for `set_view`".to_owned())?;
+            ui.view = match view.trim().to_ascii_lowercase().as_str() {
+                "home" => AppView::Home,
+                "workspace" => AppView::Workspace,
+                other => return Err(format!("unknown view `{other}`")),
+            };
+            serde_json::to_value(snapshot_ui(ui)).map_err(|e| e.to_string())
+        }
+        "set_theme" => {
+            let theme = params
+                .get("theme")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "missing string `theme` for `set_theme`".to_owned())?;
+            let parsed = parse_theme(theme).ok_or_else(|| format!("unknown UI theme `{theme}`"))?;
+            ui.set_theme(parsed);
+            serde_json::to_value(snapshot_ui(ui)).map_err(|e| e.to_string())
+        }
+        "set_palette" => {
+            let palette = params
+                .get("palette")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "missing string `palette` for `set_palette`".to_owned())?;
+            let parsed = parse_palette(palette)
+                .ok_or_else(|| format!("unknown canvas palette `{palette}`"))?;
+            ui.set_palette(parsed);
+            serde_json::to_value(snapshot_ui(ui)).map_err(|e| e.to_string())
+        }
+        "set_panels" => {
+            if let Some(browser) = params.get("browser_collapsed").and_then(Value::as_bool) {
+                ui.browser_collapsed = browser;
+            }
+            if let Some(inspector) = params.get("inspector_collapsed").and_then(Value::as_bool) {
+                ui.inspector_collapsed = inspector;
+            }
+            serde_json::to_value(snapshot_ui(ui)).map_err(|e| e.to_string())
+        }
+        "fit" => {
+            ui.fit_to_view();
+            serde_json::to_value(snapshot_ui(ui)).map_err(|e| e.to_string())
+        }
+        "zoom" => {
+            let factor = params
+                .get("factor")
+                .and_then(Value::as_f64)
+                .ok_or_else(|| "missing finite number `factor` for `zoom`".to_owned())?;
+            if !factor.is_finite() || factor <= 0.0 {
+                return Err("`factor` must be positive and finite".to_owned());
+            }
+            ui.zoom_center(factor);
+            serde_json::to_value(snapshot_ui(ui)).map_err(|e| e.to_string())
+        }
+        "toggle_grid" => {
+            ui.show_grid = params
+                .get("show")
+                .and_then(Value::as_bool)
+                .unwrap_or(!ui.show_grid);
+            serde_json::to_value(snapshot_ui(ui)).map_err(|e| e.to_string())
+        }
+        "execute" => {
+            let command = params
+                .get("command")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "missing string `command` for `execute`".to_owned())?;
+            let inner = params.get("params").unwrap_or(&Value::Null);
+            ui.session
+                .execute(command, inner)
+                .map_err(|e| e.to_string())
+        }
+        other => Err(format!("unknown bridge command `{other}`")),
+    }
+}
+
+#[derive(Debug, Default)]
+struct BridgeChannel {
+    pending: Vec<(String, Value)>,
+    latest_snapshot: Option<WebStatusSnapshot>,
+    egui_ctx: Option<egui::Context>,
+}
+
+/// Thread-safe command queue and snapshot channel shared between JS exports and `WebApp`.
+#[derive(Debug, Clone, Default)]
+pub struct SharedBridge {
+    inner: Arc<Mutex<BridgeChannel>>,
+}
+
+impl SharedBridge {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn set_context(&self, ctx: egui::Context) {
+        if let Ok(mut guard) = self.inner.lock() {
+            guard.egui_ctx = Some(ctx);
+        }
+    }
+
+    pub fn enqueue(&self, cmd: String, params: Value) {
+        if let Ok(mut guard) = self.inner.lock() {
+            guard.pending.push((cmd, params));
+            if let Some(ctx) = guard.egui_ctx.as_ref() {
+                ctx.request_repaint();
+            }
+        }
+    }
+
+    #[must_use]
+    pub fn drain_commands(&self) -> Vec<(String, Value)> {
+        let Ok(mut guard) = self.inner.lock() else {
+            return Vec::new();
+        };
+        std::mem::take(&mut guard.pending)
+    }
+
+    pub fn publish_snapshot(&self, snap: WebStatusSnapshot) {
+        if let Ok(mut guard) = self.inner.lock() {
+            guard.latest_snapshot = Some(snap);
+        }
+    }
+
+    #[must_use]
+    pub fn latest_snapshot(&self) -> Option<WebStatusSnapshot> {
+        self.inner
+            .lock()
+            .ok()
+            .and_then(|guard| guard.latest_snapshot.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bridge_commands_switch_samples_themes_palettes_panels_and_export_state() -> Result<(), String>
+    {
+        let mut ui = FerroSchemUi::new();
+
+        apply_bridge_command(&mut ui, "load_sample", &json!({ "id": "divider_fsch" }))?;
+        apply_bridge_command(&mut ui, "set_theme", &json!({ "theme": "ferro_light" }))?;
+        apply_bridge_command(&mut ui, "set_palette", &json!({ "palette": "paper" }))?;
+        apply_bridge_command(
+            &mut ui,
+            "set_panels",
+            &json!({ "browser_collapsed": true, "inspector_collapsed": true }),
+        )?;
+        apply_bridge_command(&mut ui, "toggle_grid", &json!({ "show": false }))?;
+
+        let snap = snapshot_ui(&ui);
+        assert_eq!(snap.document_name.as_deref(), Some("divider.fsch"));
+        assert_eq!(snap.theme, "ferro_light");
+        assert_eq!(snap.palette, "paper");
+        assert!(snap.browser_collapsed);
+        assert!(snap.inspector_collapsed);
+        assert!(!snap.show_grid);
+
+        let err = apply_bridge_command(&mut ui, "zoom", &json!({ "factor": -1.0 }));
+        assert!(err.is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn shared_bridge_queues_and_drains_commands_without_panicking() {
+        let bridge = SharedBridge::new();
+        bridge.enqueue("fit".to_owned(), json!({}));
+        bridge.enqueue("set_theme".to_owned(), json!({ "theme": "gruvbox" }));
+
+        let drained = bridge.drain_commands();
+        assert_eq!(drained.len(), 2);
+        assert!(bridge.drain_commands().is_empty());
+
+        let ui = FerroSchemUi::new();
+        bridge.publish_snapshot(snapshot_ui(&ui));
+        assert!(bridge.latest_snapshot().is_some());
+    }
+}
