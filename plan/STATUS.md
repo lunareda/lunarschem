@@ -16,7 +16,7 @@
 - **EDA (`docs/01-eda-and-xschem/`):**
   - `01-what-is-schematic-capture.md`: Cosmetic graphics vs. electrical objects, symbols (`.sym`) vs. instances (`.sch`), pins, wires vs. nets, hierarchy, netlisting overview.
   - `02-xschem-file-format.md`: Canonical Domain Model vs. Pluggable Codecs (ADR 0002), how xschem's ASCII record format works (`v`, `G`, `K`, `V`, `S`, `F`, `E`, `L`, `B`, `A`, `P`, `T`, `N`, `C`, `[...]`), how `B 5 ...` boxes map to first-class `core::Pin`s, and a preview of FerroSchem's native S-expression format (`.fsch` / `.fsym`).
-  - `03-connectivity-and-netlisting.md`: Physical touching (endpoints, T-junctions, isolated `X`-crossings, pin-on-wire, pin-to-pin abutment), virtual label merging, ports/globals/noconn, ignoring `#netN`, net-short diagnostics, bus/label expansion, `bus_tap`, and vectorized instances.
+  - `03-connectivity-and-netlisting.md`: Physical touching (endpoints, T-junctions, isolated `X`-crossings, pin-on-wire, pin-to-pin abutment), virtual label merging, ports/globals/noconn, ignoring `#netN`, net-short diagnostics, bus/label expansion, `bus_tap`, vectorized instances, and flat/hierarchical SPICE netlisting.
 - **Rust (`docs/02-rust-for-ferroschem/`):**
   - `01-workspace-and-crates.md`: Cargo workspaces, library vs. binary crates, multi-file modules (`pub mod`, `crate::`, and `pub use` Facade re-exports), and strict `L0`–`L3` layering (including `crates/render` in `L1`).
   - `02-structs-enums-and-errors.md`: `struct`, `#[derive]`, `Option<T>`, `#[must_use]`, `Result<T, E>`, `?`, and banning `unwrap()`.
@@ -33,6 +33,7 @@
   - `13-cross-platform-eframe-desktop-and-wasm-runners.md`: Thin `eframe` native (`apps/ferroschem-desktop`) and `wasm32` (`apps/ferroschem-web`) runners, `target_arch = "wasm32"` conditional dependencies, host-agnostic `SharedBridge` / `window.ferroschem`, and Tier 3 live browser verification via Chrome DevTools MCP.
   - `14-union-find-and-connectivity-extraction.md`: Iterative bounds-checked `DisjointSet`, hostile-float geometry + sweep-line pruning, promoting shared pure primitives (`transform_symbol_point`, `parse_template_props`, `SymbolResolver`/`MemoryLibrary`) to `L0 core`, and deterministic `BTreeMap` graph assembly.
   - `15-recursive-descent-bus-expansion.md`: Hand-written recursive-descent bus parser (`expand_label`), prefix vs. postfix multipliers, $O(1)$ pre-allocation width caps (`MAX_BUS_WIDTH`, `MAX_BUS_DEPTH`), `map_pin_bus_to_instances`, and bounded fixed-point `bus_tap` propagation.
+  - `16-spice-format-expansion-and-subcircuit-recursion.md`: Zero-panic `std::fmt::Write` emission, single-pass `@name`/`@pinlist`/`@@pin`/`@#n:attr`/`@savecurrent` expansion, `.global`/`.subckt` generation, and cycle/depth-guarded hierarchical recursion.
 - **Architecture (`docs/03-architecture/01-command-engine-and-ai.md`):** Command-first engine (`Session::execute`), borrowing (`&mut self`, `&str`, `&Value`).
 
 ## Active Focus
@@ -44,22 +45,22 @@
   - ADR 0004 — `L1 ferroschem-render` (`crates/render`), 3-tier visual verification loop (offscreen SVG/PNG via `tiny-skia` + `png`, headless `egui::Context` tests, early `apps/ferroschem-web` `wasm32` runner), and modern 3D CAD / studio-style EDA UI baseline (`plan/adr/0004-render-layer-visual-verification-and-ui-design.md`).
 
 ## Last Completed Slice
-- **M3 — Teaching Phase 2 (Bus & Label Expansion in `crates/netlist`):**
-  - Implemented bounded recursive-descent bus/label parser and expander in [`crates/netlist/src/bus.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/netlist/src/bus.rs) (`expand_label`, `derive_bus_tap_label`, `map_pin_bus_to_instances`, `ExpandedLabel`, `InstanceBusPin`, `MAX_BUS_WIDTH = 4_096`, `MAX_BUS_DEPTH = 32`).
-  - Integrated `SymbolRole::BusTap`, `Net::bus_width`, `ConnectivityDiagnostic::InvalidBusLabel`, `ConnectivityGraph::expand_net`, and bounded fixed-point `resolve_bus_taps` into [`crates/netlist/src/connectivity.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/netlist/src/connectivity.rs) and [`crates/netlist/src/lib.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/netlist/src/lib.rs).
-  - Added unit tests in `bus.rs` and `connectivity.rs`, plus parsed-schematic bus integration tests (inline bus tap + real xschem `test_bus_tap.sch`) in [`crates/engine/src/lib.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/engine/src/lib.rs).
-  - Updated [`ATTRIBUTION.md`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/ATTRIBUTION.md), added [`docs/02-rust-for-ferroschem/15-recursive-descent-bus-expansion.md`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/docs/02-rust-for-ferroschem/15-recursive-descent-bus-expansion.md), and updated [`docs/01-eda-and-xschem/03-connectivity-and-netlisting.md`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/docs/01-eda-and-xschem/03-connectivity-and-netlisting.md) and [`docs/README.md`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/docs/README.md).
+- **M3 — Teaching Phase 3 (Flat & Hierarchical SPICE Netlister in `crates/netlist`):**
+  - Implemented SPICE `format=` token & vectorized instance expander in [`crates/netlist/src/spice_format.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/netlist/src/spice_format.rs) (`format_spice_instance`, `is_spice_ignored`, `is_pin_spice_ignored`, `subcircuit_default_params`, `symbol_cell_name`, supporting `@name`, `@pinlist`, `@@pin`, `@#n:attr`, `@spiceprefix`, `@savecurrent`, `@symname`, and `spice_ignore`).
+  - Implemented flat & hierarchical SPICE netlister in [`crates/netlist/src/spice.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/netlist/src/spice.rs) (`generate_spice`, `SpiceOptions`, `SpiceNetlist`, `MAX_SUBCKT_DEPTH = 32`, `.global`, `netlist_commands` header/body/end + `only_toplevel`, `device_model` deduplication, `top_is_subckt`/`*.PININFO`, and `SubcircuitCycle`/`SubcircuitDepthExceeded` guards) and wired `crates/netlist::spice` in [`crates/netlist/src/lib.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/netlist/src/lib.rs).
+  - Added unit tests in `spice_format.rs` and `spice.rs`, plus parsed-schematic SPICE integration tests (hierarchical `inv` subcircuit + real xschem `cmos_inv.sch` in flat & `top_is_subckt` modes) in [`crates/engine/src/lib.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/engine/src/lib.rs).
+  - Updated [`ATTRIBUTION.md`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/ATTRIBUTION.md), added [`docs/02-rust-for-ferroschem/16-spice-format-expansion-and-subcircuit-recursion.md`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/docs/02-rust-for-ferroschem/16-spice-format-expansion-and-subcircuit-recursion.md), and updated [`docs/01-eda-and-xschem/03-connectivity-and-netlisting.md`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/docs/01-eda-and-xschem/03-connectivity-and-netlisting.md) and [`docs/README.md`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/docs/README.md).
 
 ## Immediate Next Slice
-- **M3 — Teaching Phase 3 (Flat & Hierarchical SPICE Netlister in `crates/netlist`):**
-  1. Implement SPICE format-string & property expansion (`@name @pinlist @value m=@m`, `@@PIN`, `@#n:net_name`, `@symname`, `template=` defaults, `spice_ignore`, `spiceprefix`).
-  2. Emit top-level netlists, `.global` declarations, `netlist_blocks["spice"]` / `netlist_commands`, and cycle/depth-guarded hierarchical `.subckt` definitions (using `resolve_subcircuit_sheet` + `map_pin_bus_to_instances`).
-  3. Diff generated SPICE netlists against xschem conventions on sample designs, and update `docs/` and `plan/STATUS.md`.
+- **M3 — Teaching Phase 4 (Engine, CLI & Inspector Integration):**
+  1. Add read-only connectivity & SPICE netlist commands in `crates/engine` (`net.list`, `net.inspect`, `netlist.spice`).
+  2. Add `ferroschem-cli netlist` subcommand (`--spice`, `--top-is-subckt`, `-L` symbol libs, `--out`) and surface extracted nets/ports/diagnostics cleanly in `crates/ui-egui` (`Browser` Pins/Nets + `Inspector`).
+  3. Verify headless + `wasm32`, update `docs/` and `plan/STATUS.md`.
 - **M3 Roadmap:**
   - *Phase 1 (Done):* Connectivity Graph & Wire/Pin/Label Extraction (`crates/netlist` + `L0 core` promotion, commit `3f5721b`).
-  - *Phase 2 (Done):* Bus & Label Expansion (`A[3:0]`, `A[3..0]`, `4*VDD`, `bus_tap`, vectorized instances).
-  - *Phase 3 (Next):* Flat & Hierarchical SPICE Netlister (`@name @pinlist ...`, `.subckt`, `.global`, diffed vs. xschem).
-  - *Phase 4 (Pending):* Engine, CLI & Inspector Integration (`net.list`, `net.inspect`, `netlist.spice`, `ferroschem-cli netlist`, `ui-egui`).
+  - *Phase 2 (Done):* Bus & Label Expansion (`A[3:0]`, `A[3..0]`, `4*VDD`, `bus_tap`, vectorized instances, commit `29dd752`).
+  - *Phase 3 (Done):* Flat & Hierarchical SPICE Netlister (`@name @pinlist ...`, `.subckt`, `.global`, diffed vs. xschem).
+  - *Phase 4 (Next):* Engine, CLI & Inspector Integration (`net.list`, `net.inspect`, `netlist.spice`, `ferroschem-cli netlist`, `ui-egui`).
 - **M2 Roadmap (Complete — per [ADR 0004](./adr/0004-render-layer-visual-verification-and-ui-design.md)):**
   - *Phase 1 (Done):* `crates/render` scaffold + `Camera2d` & `BoundingBox` + `xtask layers` update.
   - *Phase 2 (Done):* `LayerPalette`, `Scene2d`, pure-Rust SVG + PNG (`tiny-skia` + `png`) offscreen renderer + `view.render` / `ferroschem-cli render`.

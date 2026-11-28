@@ -16,9 +16,11 @@
 pub mod bus;
 pub mod connectivity;
 pub mod geometry;
+pub mod spice;
+pub mod spice_format;
 pub mod union_find;
 
-use ferroschem_core::Schematic;
+use ferroschem_core::{EmptyResolver, Schematic};
 
 pub use bus::{
     ExpandedLabel, InstanceBusPin, MAX_BUS_DEPTH, MAX_BUS_WIDTH, derive_bus_tap_label,
@@ -29,6 +31,11 @@ pub use connectivity::{
     PortInfo, SymbolRole, extract_connectivity,
 };
 pub use geometry::{COORD_EPSILON, point_on_segment, points_coincident, wires_touch};
+pub use spice::{MAX_SUBCKT_DEPTH, SpiceNetlist, SpiceOptions, generate_spice};
+pub use spice_format::{
+    format_spice_instance, is_pin_spice_ignored, is_spice_ignored, subcircuit_default_params,
+    symbol_cell_name,
+};
 pub use union_find::DisjointSet;
 
 #[derive(Debug, thiserror::Error)]
@@ -46,9 +53,13 @@ pub enum NetlistError {
         expected: usize,
         actual: usize,
     },
+    #[error("recursive subcircuit cycle detected: {}", chain.join(" -> "))]
+    SubcircuitCycle { chain: Vec<String> },
+    #[error("maximum subcircuit nesting depth ({limit}) exceeded")]
+    SubcircuitDepthExceeded { limit: usize },
 }
 
-/// Generate a SPICE netlist.
-pub fn spice(_schematic: &Schematic) -> Result<String, NetlistError> {
-    Err(NetlistError::Unsupported("SPICE netlisting".into()))
+/// Generate a SPICE netlist with default options and an [`EmptyResolver`].
+pub fn spice(schematic: &Schematic) -> Result<String, NetlistError> {
+    generate_spice(schematic, &EmptyResolver, &SpiceOptions::default()).map(|n| n.text)
 }

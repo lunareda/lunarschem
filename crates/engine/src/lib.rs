@@ -708,4 +708,167 @@ mod tests {
 
         Ok(())
     }
+
+    #[test]
+    fn generates_spice_netlists_for_parsed_hierarchy_and_xschem_cmos_inv()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use ferroschem_core::MemoryLibrary;
+        use ferroschem_netlist::{SpiceOptions, generate_spice};
+
+        let mut lib = MemoryLibrary::new();
+        lib.insert_symbol(
+            "devices/vsource.sym",
+            ferroschem_format::parse_symbol(
+                "v {xschem version=3.4.8}\nK {type=vsource format=\"@name @pinlist @value@savecurrent\" template=\"name=V1 value=3 savecurrent=false\"}\n\
+                 B 5 -2.5 -32.5 2.5 -27.5 {name=p dir=inout}\nB 5 -2.5 27.5 2.5 32.5 {name=m dir=inout}\n",
+            )?,
+        );
+        lib.insert_symbol(
+            "devices/res.sym",
+            ferroschem_format::parse_symbol(
+                "v {xschem version=3.4.8}\nK {type=resistor format=\"@name @pinlist @value m=@m\" template=\"name=R1 value=1k m=1\"}\n\
+                 B 5 -2.5 -32.5 2.5 -27.5 {name=P dir=inout}\nB 5 -2.5 27.5 2.5 32.5 {name=M dir=inout}\n",
+            )?,
+        );
+        lib.insert_symbol(
+            "devices/gnd.sym",
+            ferroschem_format::parse_symbol(
+                "v {xschem version=3.4.8}\nK {type=label global=ground template=\"name=l1 lab=0\"}\n\
+                 B 5 -2.5 -2.5 2.5 2.5 {name=p dir=inout}\n",
+            )?,
+        );
+        lib.insert_symbol(
+            "devices/vdd.sym",
+            ferroschem_format::parse_symbol(
+                "v {xschem version=3.4.8}\nK {type=label global=true template=\"name=l1 lab=VDD\"}\n\
+                 B 5 -2.5 -2.5 2.5 2.5 {name=p dir=inout}\n",
+            )?,
+        );
+        lib.insert_symbol(
+            "devices/ipin.sym",
+            ferroschem_format::parse_symbol(
+                "v {xschem version=3.4.8}\nK {type=ipin format=\"*.ipin @lab\" template=\"name=p1 lab=xxx\"}\n\
+                 B 5 -1.25 -1.25 1.25 1.25 {name=p dir=out}\n",
+            )?,
+        );
+        lib.insert_symbol(
+            "devices/opin.sym",
+            ferroschem_format::parse_symbol(
+                "v {xschem version=3.4.8}\nK {type=opin format=\"*.opin @lab\" template=\"name=p1 lab=xxx\"}\n\
+                 B 5 -1.25 -1.25 1.25 1.25 {name=p dir=in}\n",
+            )?,
+        );
+        lib.insert_symbol(
+            "devices/code.sym",
+            ferroschem_format::parse_symbol(
+                "v {xschem version=3.4.8}\nK {type=netlist_commands format=\"\n@value\n\" template=\"name=s1 only_toplevel=false value=\"}\n",
+            )?,
+        );
+        lib.insert_symbol(
+            "inv.sym",
+            ferroschem_format::parse_symbol(
+                "v {xschem version=3.4.8}\nK {type=subcircuit format=\"@name @pinlist @symname RVAL=@RVAL\" template=\"name=X1 RVAL=1k\"}\n\
+                 B 5 -22.5 -2.5 -17.5 2.5 {name=A dir=in}\nB 5 17.5 -2.5 22.5 2.5 {name=Z dir=out}\n",
+            )?,
+        );
+        lib.insert_schematic(
+            "inv.sch",
+            ferroschem_format::parse_schematic(
+                "v {xschem version=3.4.8}\n\
+                 N 0 0 0 10 {lab=A}\nN 0 70 0 80 {lab=Z}\nN 50 0 80 0 {}\n\
+                 C {devices/ipin.sym} 0 0 0 0 {name=p1 lab=A}\n\
+                 C {devices/opin.sym} 0 80 0 0 {name=p2 lab=Z}\n\
+                 C {devices/res.sym} 0 40 0 0 {name=R1 value=RVAL}\n\
+                 C {devices/vdd.sym} 50 0 0 0 {name=v1}\n",
+            )?,
+        );
+
+        let top = ferroschem_format::parse_schematic(
+            "v {xschem version=3.4.8}\n\
+             N 0 0 40 0 {lab=IN}\nN 80 0 120 0 {lab=OUT}\nN 0 60 20 60 {}\n\
+             C {devices/vsource.sym} 0 30 0 0 {name=V1 value=\"DC 1.2\"}\n\
+             C {devices/gnd.sym} 0 60 0 0 {name=g1}\n\
+             C {inv.sym} 60 0 0 0 {name=X1 RVAL=3.3k}\n\
+             C {devices/code.sym} 0 200 0 0 {name=s1 place=end value=\".tran 1n 5n\"}\n",
+        )?;
+
+        let sp = generate_spice(
+            &top,
+            &lib,
+            &SpiceOptions {
+                top_name: "top.sch".into(),
+                ..SpiceOptions::default()
+            },
+        )?;
+        assert!(sp.text.contains("V1 IN 0 DC 1.2"));
+        assert!(sp.text.contains("X1 IN OUT inv RVAL=3.3k"));
+        assert!(sp.text.contains(".subckt inv A Z RVAL=1k"));
+        assert!(sp.text.contains("R1 A Z RVAL m=1"));
+        assert!(sp.text.contains(".global VDD"));
+        assert!(sp.text.contains(".tran 1n 5n"));
+        assert!(sp.text.ends_with(".end\n"));
+
+        let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let cmos_path = repo_root.join("reference/xschem/xschem_library/examples/cmos_inv.sch");
+        if cmos_path.exists() {
+            let devices_dir = repo_root.join("reference/xschem/xschem_library/devices");
+            let mut xschem_lib = MemoryLibrary::new();
+            for sym_file in [
+                "opin.sym",
+                "ipin.sym",
+                "vdd.sym",
+                "lab_pin.sym",
+                "pmos4.sym",
+                "nmos4.sym",
+                "title.sym",
+                "res.sym",
+                "ammeter.sym",
+            ] {
+                let text = std::fs::read_to_string(devices_dir.join(sym_file))?;
+                xschem_lib.insert_symbol(
+                    format!("devices/{sym_file}"),
+                    ferroschem_format::parse_symbol(&text)?,
+                );
+            }
+
+            let cmos_sch =
+                ferroschem_format::parse_schematic(&std::fs::read_to_string(&cmos_path)?)?;
+            let flat = generate_spice(
+                &cmos_sch,
+                &xschem_lib,
+                &SpiceOptions {
+                    top_name: "cmos_inv.sch".into(),
+                    ..SpiceOptions::default()
+                },
+            )?;
+            assert!(flat.diagnostics.is_empty(), "{:?}", flat.diagnostics);
+            assert!(flat.text.contains("*.opin Z"));
+            assert!(flat.text.contains("*.ipin A"));
+            assert!(flat.text.contains("M2 net1 A VDD VDD p w=WP l=LLP m=1"));
+            assert!(flat.text.contains("M1 D A 0 0 n w=WN l=LLN m=1"));
+            assert!(flat.text.contains("R1 net2 D 10 m=1"));
+            assert!(flat.text.contains("V1 net1 D 0"));
+            assert!(flat.text.contains("Vmeas net2 Z 0"));
+            assert!(flat.text.contains(".save I(Vmeas)"));
+            assert!(flat.text.contains(".global VDD"));
+            assert!(!flat.text.contains("title"));
+            assert!(flat.text.ends_with(".end\n"));
+
+            let sub = generate_spice(
+                &cmos_sch,
+                &xschem_lib,
+                &SpiceOptions {
+                    top_name: "cmos_inv.sch".into(),
+                    top_is_subckt: true,
+                    ..SpiceOptions::default()
+                },
+            )?;
+            assert!(sub.text.contains(".subckt cmos_inv Z A"));
+            assert!(sub.text.contains("*.PININFO Z:O A:I"));
+            assert!(sub.text.contains(".ends\n"));
+            assert!(!sub.text.ends_with(".end\n"));
+        }
+
+        Ok(())
+    }
 }

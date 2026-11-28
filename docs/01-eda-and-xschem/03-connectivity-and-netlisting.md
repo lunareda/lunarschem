@@ -88,3 +88,27 @@ Instead, xschem and FerroSchem represent multi-bit bundles with **bus labels** (
 
 In Phase 3, we will combine `ConnectivityGraph` and bus expansion to emit flat and hierarchical
 SPICE netlists.
+
+---
+
+## 4. Flat & Hierarchical SPICE Netlisting
+
+With `ConnectivityGraph` and `expand_label` in place, emitting a SPICE simulation deck
+(`crates/netlist/src/spice_format.rs` and `crates/netlist/src/spice.rs`) is a deterministic
+translation over each placed `Instance`:
+
+- **Device `format=` templates:** Every SPICE-netlistable symbol carries a `format=` string
+  such as `@name @pinlist @value m=@m` (`res.sym`) or `@spiceprefix@name @pinlist @model w=@w l=@l @extra m=@m`
+  (`pmos4.sym`). FerroSchem expands:
+  - `@name` (vectorized if `name=R5[3:0]`, emitting 4 scalar SPICE cards),
+  - `@pinlist` (connected nets in symbol pin order, skipping `spice_ignore` pins),
+  - `@@<pin>` / `@#<idx>` / `@#<idx>:<attr>` for single-pin references,
+  - `@savecurrent` (`\n.save I(<name>)` when `savecurrent=true`, e.g. on `ammeter.sym`),
+  - `@<prop>` looking up `instance.props` → `symbol template` defaults → `symbol.props`.
+- **Skipped & directive symbols:** Symbols with `spice_ignore=true` (like `title.sym`), label/tap
+  markers, and `type=netlist_commands` (`code.sym`) are separated from circuit elements; user
+  SPICE code blocks are placed cleanly at `header`, body, or `end` positions (`only_toplevel=true`
+  blocks stay out of `.subckt` bodies).
+- **Globals & hierarchy:** Any net tagged `global=true` (such as `VDD`, excluding ground `"0"`)
+  is emitted in `.global ...`. Non-primitive `type=subcircuit` instances emit their `.subckt`
+  definition once (depth- and cycle-guarded via `MAX_SUBCKT_DEPTH = 32`) using `resolve_subcircuit_sheet`.
