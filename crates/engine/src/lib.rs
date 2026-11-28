@@ -13,13 +13,18 @@
 )]
 
 pub mod base64;
+mod edit;
+mod edit_instance;
+mod edit_wire;
 mod history;
 mod query;
 mod registry;
 mod selection;
 mod sheet;
 
-use ferroschem_core::{Document, Point, Schematic};
+use std::collections::BTreeSet;
+
+use ferroschem_core::{Document, Point, Properties, Schematic};
 use ferroschem_render::MemoryLibrary;
 use serde_json::Value;
 
@@ -54,6 +59,7 @@ pub struct Session {
     history: History,
     hierarchy_stack: Vec<sheet::HierarchyEntry>,
     revision: u64,
+    in_batch: bool,
 }
 
 impl Default for Session {
@@ -79,6 +85,7 @@ impl Default for Session {
             history: History::new(initial_entry),
             hierarchy_stack: Vec::new(),
             revision: 0,
+            in_batch: false,
         }
     }
 }
@@ -97,6 +104,36 @@ impl Session {
 
     pub(crate) const fn bump_revision(&mut self) {
         self.revision = self.revision.saturating_add(1);
+    }
+
+    pub(crate) fn commit_edit(
+        &mut self,
+        label: impl Into<String>,
+        command_id: impl Into<String>,
+        is_group: bool,
+        step_count: usize,
+    ) {
+        if !self.in_batch {
+            self.record_history(label, command_id, is_group, step_count);
+        }
+    }
+
+    pub(crate) fn snap_point(&self, pt: Point, snap: bool) -> Result<Point, EngineError> {
+        if !pt.is_finite() {
+            return Err(EngineError::InvalidParams(
+                "point coordinates must be finite".into(),
+            ));
+        }
+        if snap {
+            pt.snap_to_grid(self.grid_spacing).ok_or_else(|| {
+                EngineError::InvalidParams("failed to snap point to grid spacing".into())
+            })
+        } else {
+            Ok(Point::new(
+                if pt.x == 0.0 { 0.0 } else { pt.x },
+                if pt.y == 0.0 { 0.0 } else { pt.y },
+            ))
+        }
     }
 
     /// Read-only view of the active sheet's bounded undo/history timeline.
@@ -127,7 +164,19 @@ impl Session {
                     .map_or(0, |sch| sch.wires.len());
                 Ok(Value::from(count))
             }
+            "sch.wire.add" => self.cmd_sch_wire_add(params),
+            "sch.wire.move" => self.cmd_sch_wire_move(params),
+            "sch.wire.delete" => self.cmd_sch_wire_delete(params),
+            "sch.instance.place" => self.cmd_sch_instance_place(params),
+            "sch.instance.move" => self.cmd_sch_instance_move(params),
+            "sch.instance.rotate" => self.cmd_sch_instance_rotate(params),
+            "sch.instance.flip" => self.cmd_sch_instance_flip(params),
+            "sch.instance.delete" => self.cmd_sch_instance_delete(params),
+            "sch.prop.set" => self.cmd_sch_prop_set(params),
+            "sch.prop.remove" => self.cmd_sch_prop_remove(params),
             "doc.load" => self.cmd_doc_load(params),
+            "doc.export" => self.cmd_doc_export(params),
+            "doc.grid.set" => self.cmd_doc_grid_set(params),
             "doc.referenced_symbols" => Ok(self.cmd_doc_referenced_symbols()),
             "doc.instances" => Ok(self.cmd_doc_instances()),
             "lib.register_symbol" => self.cmd_lib_register_symbol(params),
@@ -143,6 +192,9 @@ impl Session {
             "sel.clear" => Ok(self.cmd_sel_clear()),
             "sel.all" => Ok(self.cmd_sel_all()),
             "sel.box" => self.cmd_sel_box(params),
+            "edit.delete" => self.cmd_edit_delete(),
+            "edit.move" => self.cmd_edit_move(params),
+            "edit.batch" => self.cmd_edit_batch(params),
             "edit.undo" => self.cmd_edit_undo(),
             "edit.redo" => self.cmd_edit_redo(),
             "edit.history.list" => Ok(self.cmd_edit_history_list()),
@@ -170,6 +222,14 @@ pub(crate) fn parse_f64_param(params: &Value, key: &str, default: f64) -> Result
             .filter(|n| n.is_finite())
             .ok_or_else(|| EngineError::InvalidParams(format!("`{key}` must be a finite number"))),
     }
+}
+
+pub(crate) fn parse_required_f64_param(params: &Value, key: &str) -> Result<f64, EngineError> {
+    params
+        .get(key)
+        .and_then(Value::as_f64)
+        .filter(|n| n.is_finite())
+        .ok_or_else(|| EngineError::InvalidParams(format!("`{key}` must be a finite number")))
 }
 
 pub(crate) fn parse_bool_param(
@@ -225,6 +285,77 @@ pub(crate) fn parse_point_param(params: &Value, key: &str) -> Result<Point, Engi
         )));
     }
     Ok(pt)
+}
+
+pub(crate) fn parse_props_object(
+    params: &Value,
+    key: &str,
+) -> Result<Option<Properties>, EngineError> {
+    let Some(raw) = params.get(key) else {
+        return Ok(None);
+    };
+    if raw.is_null() {
+        return Ok(None);
+    }
+    let obj = raw
+        .as_object()
+        .ok_or_else(|| EngineError::InvalidParams(format!("`{key}` must be a JSON object")))?;
+    let mut props = Properties::new();
+    for (prop_key, val) in obj {
+        if prop_key.is_empty() {
+            return Err(EngineError::InvalidParams(format!(
+                "`{key}` cannot contain empty property keys"
+            )));
+        }
+        let s = val.as_str().ok_or_else(|| {
+            EngineError::InvalidParams(format!("`{key}.{prop_key}` must be a string"))
+        })?;
+        props.set(prop_key, s);
+    }
+    Ok(Some(props))
+}
+
+pub(crate) fn resolve_target_indices(
+    params: &Value,
+    key: &str,
+    fallback: &BTreeSet<usize>,
+    len: usize,
+    kind: &str,
+) -> Result<BTreeSet<usize>, EngineError> {
+    let set = if let Some(raw) = params.get(key).filter(|v| !v.is_null()) {
+        let arr = raw
+            .as_array()
+            .ok_or_else(|| EngineError::InvalidParams(format!("`{key}` must be an array")))?;
+        let mut parsed = BTreeSet::new();
+        for item in arr {
+            let idx_u64 = item.as_u64().ok_or_else(|| {
+                EngineError::InvalidParams(format!("`{key}` entries must be non-negative integers"))
+            })?;
+            let idx = usize::try_from(idx_u64)
+                .map_err(|_| EngineError::InvalidParams(format!("{kind} index overflow")))?;
+            parsed.insert(idx);
+        }
+        if parsed.is_empty() {
+            return Err(EngineError::InvalidParams(format!("no {kind}s specified")));
+        }
+        parsed
+    } else {
+        if fallback.is_empty() {
+            return Err(EngineError::InvalidParams(format!(
+                "no {kind}s specified or selected"
+            )));
+        }
+        fallback.clone()
+    };
+
+    for &idx in &set {
+        if idx >= len {
+            return Err(EngineError::InvalidParams(format!(
+                "{kind} index {idx} out of bounds (len {len})"
+            )));
+        }
+    }
+    Ok(set)
 }
 
 #[cfg(test)]

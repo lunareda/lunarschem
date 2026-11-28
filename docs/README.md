@@ -34,6 +34,7 @@ Learn Rust step-by-step through the exact patterns used in this repo.
 16. [SPICE Format Expansion, Zero-Panic Emission, and Subcircuit Recursion](./02-rust-for-ferroschem/16-spice-format-expansion-and-subcircuit-recursion.md) — How `crates/netlist` expands `@name`/`@pinlist`/`@savecurrent`, emits `.global`/`.subckt`/`.ends`, and guards against cyclic subcircuits.
 17. [Thin Command Adapters: `L2` Engine Errors, CLI Subcommands, and Decoupled `ui-egui`](./02-rust-for-ferroschem/17-command-adapters-cli-and-inspector.md) — How `net.list`, `net.inspect`, and `netlist.spice` bridge `L1 netlist` into `ferroschem-cli` and `ui-egui` via `Session::execute`.
 18. [Command Registry, Canonical Selection, and Bounded History](./02-rust-for-ferroschem/18-command-registry-selection-and-bounded-history.md) — How `crates/engine` structures `cmd.list`, `SelectionSet` (`sel.*`), bounded `History` snapshots (`edit.undo`/`edit.redo`/`edit.history.*`), and per-sheet hierarchy write-back.
+19. [Schematic Editing, Wire Routing, and Atomic Batches](./02-rust-for-ferroschem/19-schematic-editing-routing-and-atomic-batches.md) — How `sch.wire.*`, `sch.instance.*`, `sch.prop.*`, and `edit.batch` implement Manhattan routing, T-junction splitting, `template=` seeding, D4 mirroring, and atomic grouped undo rollback.
 
 ### Part 3: FerroSchem Architecture (`03-architecture/`)
 Learn how FerroSchem's engine, UI, and AI assistant fit together.

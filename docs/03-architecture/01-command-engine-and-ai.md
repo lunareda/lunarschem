@@ -55,3 +55,10 @@ In M4 Phase 1 ([ADR 0005](../../plan/adr/0005-editing-commands-history-and-selec
 - **Self-describing catalog (`cmd.list` / `Session::is_enabled`):** Every command declares a dotted id, label, category, `mutates` flag, JSON parameter schema, and runtime enablement rule.
 - **Canonical selection (`sel.get`, `sel.set`, `sel.clear`, `sel.all`, `sel.box`):** `Session::selection` (`SelectionSet`) is the single source of truth across UI, CLI, and agent callers.
 - **Unified bounded history (`edit.undo`, `edit.redo`, `edit.history.list`, `edit.history.goto`):** A `VecDeque<HistoryEntry>` capped at `128` entries / `200,000` objects stores `{ label, command_id, is_group, step_count, document, document_name, selection }` per hierarchy sheet, while `Session::revision()` increments monotonically so UI caches refresh automatically.
+
+## Schematic Editing Commands & Atomic Batches (M4 Phase 2)
+
+M4 Phase 2 adds the core schematic editing surface in `edit_wire.rs`, `edit_instance.rs`, and `edit.rs`:
+- **Wires (`sch.wire.add`, `sch.wire.move`, `sch.wire.delete`):** Grid snapping, `direct` / `manhattan_h` / `manhattan_v` routing, and default T-junction wire splitting (`split: true`).
+- **Instances (`sch.instance.place`, `sch.instance.move`, `sch.instance.rotate`, `sch.instance.flip`, `sch.instance.delete`):** Symbol `template=` seeding, auto-incrementing designators (`R1` → `R2`), and exact D4 world-axis mirroring.
+- **Properties, Multi-Object Edits & Export (`sch.prop.{set,remove}`, `edit.{delete,move,batch}`, `doc.{export,grid.set}`):** `edit.batch` executes multi-step edits with `in_batch` history suppression, full state rollback on mid-batch failure, and single grouped undo/redo entries (`is_group: true`, `step_count`).

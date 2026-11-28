@@ -34,6 +34,148 @@ pub fn command_catalog() -> Vec<CommandMeta> {
             params_schema: json!({ "type": "object", "properties": {} }),
         },
         CommandMeta {
+            id: "sch.wire.add",
+            label: "Add Wire",
+            category: "edit",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "required": ["a", "b"],
+                "properties": {
+                    "a": { "description": "Start point [x, y] or { x, y }" },
+                    "b": { "description": "End point [x, y] or { x, y }" },
+                    "lab": { "type": "string" },
+                    "props": { "type": "object" },
+                    "snap": { "type": "boolean" },
+                    "route": { "type": "string", "enum": ["direct", "manhattan_h", "manhattan_v"] },
+                    "split": { "type": "boolean" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "sch.wire.move",
+            label: "Move Wires",
+            category: "edit",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "required": ["dx", "dy"],
+                "properties": {
+                    "indices": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+                    "dx": { "type": "number" },
+                    "dy": { "type": "number" },
+                    "snap": { "type": "boolean" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "sch.wire.delete",
+            label: "Delete Wires",
+            category: "edit",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "properties": { "indices": { "type": "array", "items": { "type": "integer", "minimum": 0 } } }
+            }),
+        },
+        CommandMeta {
+            id: "sch.instance.place",
+            label: "Place Instance",
+            category: "edit",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "required": ["symbol", "pos"],
+                "properties": {
+                    "symbol": { "type": "string" },
+                    "pos": { "description": "Origin [x, y] or { x, y }" },
+                    "rot": { "type": "integer", "minimum": 0, "maximum": 3 },
+                    "flip": { "type": "boolean" },
+                    "props": { "type": "object" },
+                    "auto_name": { "type": "boolean" },
+                    "snap": { "type": "boolean" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "sch.instance.move",
+            label: "Move Instances",
+            category: "edit",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "indices": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+                    "pos": { "description": "Absolute target [x, y] or { x, y }" },
+                    "dx": { "type": "number" },
+                    "dy": { "type": "number" },
+                    "snap": { "type": "boolean" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "sch.instance.rotate",
+            label: "Rotate Instances",
+            category: "edit",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "indices": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+                    "turns": { "type": "integer" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "sch.instance.flip",
+            label: "Flip Instances",
+            category: "edit",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "indices": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+                    "axis": { "type": "string", "enum": ["x", "y"] }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "sch.instance.delete",
+            label: "Delete Instances",
+            category: "edit",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "properties": { "indices": { "type": "array", "items": { "type": "integer", "minimum": 0 } } }
+            }),
+        },
+        CommandMeta {
+            id: "sch.prop.set",
+            label: "Set Property",
+            category: "edit",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "required": ["key", "value"],
+                "properties": {
+                    "target": { "type": "object" },
+                    "key": { "type": "string" },
+                    "value": { "type": "string" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "sch.prop.remove",
+            label: "Remove Property",
+            category: "edit",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "required": ["key"],
+                "properties": { "target": { "type": "object" }, "key": { "type": "string" } }
+            }),
+        },
+        CommandMeta {
             id: "doc.load",
             label: "Load Document",
             category: "document",
@@ -41,9 +183,29 @@ pub fn command_catalog() -> Vec<CommandMeta> {
             params_schema: json!({
                 "type": "object",
                 "required": ["text"],
+                "properties": { "text": { "type": "string" }, "name": { "type": "string" } }
+            }),
+        },
+        CommandMeta {
+            id: "doc.export",
+            label: "Export Document",
+            category: "document",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "properties": { "format": { "type": "string", "enum": ["native", "xschem"] } }
+            }),
+        },
+        CommandMeta {
+            id: "doc.grid.set",
+            label: "Configure Grid & Snap",
+            category: "document",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
                 "properties": {
-                    "text": { "type": "string" },
-                    "name": { "type": "string" }
+                    "spacing": { "type": "number", "exclusiveMinimum": 0 },
+                    "snap": { "type": "boolean" }
                 }
             }),
         },
@@ -69,10 +231,7 @@ pub fn command_catalog() -> Vec<CommandMeta> {
             params_schema: json!({
                 "type": "object",
                 "required": ["name", "text"],
-                "properties": {
-                    "name": { "type": "string" },
-                    "text": { "type": "string" }
-                }
+                "properties": { "name": { "type": "string" }, "text": { "type": "string" } }
             }),
         },
         CommandMeta {
@@ -83,10 +242,7 @@ pub fn command_catalog() -> Vec<CommandMeta> {
             params_schema: json!({
                 "type": "object",
                 "required": ["name", "text"],
-                "properties": {
-                    "name": { "type": "string" },
-                    "text": { "type": "string" }
-                }
+                "properties": { "name": { "type": "string" }, "text": { "type": "string" } }
             }),
         },
         CommandMeta {
@@ -215,6 +371,38 @@ pub fn command_catalog() -> Vec<CommandMeta> {
             }),
         },
         CommandMeta {
+            id: "edit.delete",
+            label: "Delete Selection",
+            category: "edit",
+            mutates_document: true,
+            params_schema: json!({ "type": "object", "properties": {} }),
+        },
+        CommandMeta {
+            id: "edit.move",
+            label: "Move Selection",
+            category: "edit",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "required": ["dx", "dy"],
+                "properties": { "dx": { "type": "number" }, "dy": { "type": "number" }, "snap": { "type": "boolean" } }
+            }),
+        },
+        CommandMeta {
+            id: "edit.batch",
+            label: "Run Atomic Edit Batch",
+            category: "edit",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "required": ["commands"],
+                "properties": {
+                    "label": { "type": "string" },
+                    "commands": { "type": "array", "items": { "type": "object" } }
+                }
+            }),
+        },
+        CommandMeta {
             id: "edit.undo",
             label: "Undo",
             category: "history",
@@ -253,10 +441,16 @@ impl Session {
     /// Return whether command `id` is currently enabled for the active session state.
     #[must_use]
     pub fn is_enabled(&self, id: &str) -> bool {
-        let is_schematic = self.document.as_schematic().is_some();
+        let sch_opt = self.document.as_schematic();
+        let is_schematic = sch_opt.is_some();
+        let has_wires = sch_opt.is_some_and(|s| !s.wires.is_empty());
+        let has_instances = sch_opt.is_some_and(|s| !s.instances.is_empty());
+
         match id {
             "cmd.list"
             | "doc.load"
+            | "doc.export"
+            | "doc.grid.set"
             | "lib.register_symbol"
             | "lib.register_schematic"
             | "view.render"
@@ -264,19 +458,30 @@ impl Session {
             | "sel.set"
             | "sel.all"
             | "sel.box"
+            | "sch.prop.set"
+            | "sch.prop.remove"
             | "edit.history.list" => true,
             "sch.wire.count"
+            | "sch.wire.add"
+            | "sch.instance.place"
+            | "edit.batch"
             | "doc.referenced_symbols"
             | "doc.instances"
             | "net.list"
             | "net.inspect"
             | "netlist.spice" => is_schematic,
-            "hier.descend" => self
-                .document
-                .as_schematic()
-                .is_some_and(|sch| !sch.instances.is_empty()),
+            "sch.wire.move" | "sch.wire.delete" => has_wires,
+            "sch.instance.move"
+            | "sch.instance.rotate"
+            | "sch.instance.flip"
+            | "sch.instance.delete"
+            | "hier.descend" => has_instances,
             "hier.ascend" => !self.hierarchy_stack.is_empty(),
             "sel.clear" => !self.selection.is_empty(),
+            "edit.delete" | "edit.move" => {
+                is_schematic
+                    && (!self.selection.wires.is_empty() || !self.selection.instances.is_empty())
+            }
             "edit.undo" => self.history.can_undo(),
             "edit.redo" => self.history.can_redo(),
             "edit.history.goto" => self.history.len() > 1,
@@ -344,6 +549,9 @@ mod tests {
     {
         let mut s = Session::new();
         assert!(s.is_enabled("net.list"));
+        assert!(s.is_enabled("sch.wire.add"));
+        assert!(!s.is_enabled("sch.wire.delete"));
+        assert!(!s.is_enabled("edit.delete"));
         assert!(!s.is_enabled("sel.clear"));
         assert!(!s.is_enabled("edit.undo"));
         assert!(!s.is_enabled("edit.redo"));
@@ -355,6 +563,7 @@ mod tests {
         s.execute("doc.load", &json!({ "text": sym_text }))?;
         assert!(!s.is_enabled("net.list"));
         assert!(!s.is_enabled("netlist.spice"));
+        assert!(!s.is_enabled("sch.wire.add"));
         assert!(s.is_enabled("view.render"));
 
         s.execute("sel.all", &Value::Null)?;

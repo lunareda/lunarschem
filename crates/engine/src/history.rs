@@ -172,7 +172,6 @@ pub(crate) fn doc_object_count(doc: &Document) -> usize {
 
 impl Session {
     /// Capture the current document + selection as a new history entry and bump `revision`.
-    #[allow(dead_code)]
     pub(crate) fn record_history(
         &mut self,
         label: impl Into<String>,
