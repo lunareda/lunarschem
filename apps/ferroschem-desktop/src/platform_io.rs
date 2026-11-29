@@ -1,0 +1,358 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Native desktop file I/O, symbol autoloading, and `rfd` dialog adapter for
+//! [`ferroschem_ui_egui::PlatformRequest`] (ADR 0006).
+//!
+//! `rfd` lives strictly inside `apps/ferroschem-desktop` so `L0`–`L3` crates remain
+//! 100% `wasm32`-clean and headlessly testable.
+
+use std::collections::BTreeSet;
+use std::fs::{self, File};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+use ferroschem_ui_egui::{AppView, FerroSchemUi, PlatformRequest, infer_export_format};
+use serde_json::Value;
+
+const MAX_AUTOLOAD_FILES: usize = 256;
+/// Upper bound (16 MiB) on single schematic/symbol files read from disk.
+const MAX_DOC_FILE_BYTES: u64 = 16 * 1024 * 1024;
+
+/// Trait abstracting native OS file pickers so [`process_platform_requests`] can be
+/// unit-tested deterministically without spawning modal OS windows.
+pub(crate) trait FileDialogProvider {
+    fn pick_open_file(&self) -> Option<PathBuf>;
+    fn pick_save_file(&self, suggested_name: &str, is_symbol: bool) -> Option<PathBuf>;
+    fn pick_export_spice(&self, suggested_name: &str) -> Option<PathBuf>;
+}
+
+/// Production desktop file-picker implementation backed by `rfd` (MIT).
+pub(crate) struct NativeFileDialogs;
+
+impl FileDialogProvider for NativeFileDialogs {
+    fn pick_open_file(&self) -> Option<PathBuf> {
+        rfd::FileDialog::new()
+            .set_title("Open Schematic or Symbol")
+            .add_filter("Schematics & Symbols", &["fsch", "fsym", "sch", "sym"])
+            .add_filter("FerroSchem Native", &["fsch", "fsym"])
+            .add_filter("xschem ASCII", &["sch", "sym"])
+            .pick_file()
+    }
+
+    fn pick_save_file(&self, suggested_name: &str, is_symbol: bool) -> Option<PathBuf> {
+        let dialog = rfd::FileDialog::new()
+            .set_title("Save As")
+            .set_file_name(suggested_name);
+        let dialog = if is_symbol {
+            dialog
+                .add_filter("FerroSchem Symbol (*.fsym)", &["fsym"])
+                .add_filter("xschem Symbol (*.sym)", &["sym"])
+        } else {
+            dialog
+                .add_filter("FerroSchem Schematic (*.fsch)", &["fsch"])
+                .add_filter("xschem Schematic (*.sch)", &["sch"])
+        };
+        dialog.save_file()
+    }
+
+    fn pick_export_spice(&self, suggested_name: &str) -> Option<PathBuf> {
+        rfd::FileDialog::new()
+            .set_title("Export SPICE Netlist")
+            .set_file_name(suggested_name)
+            .add_filter("SPICE Netlist", &["cir", "spice", "sp", "net"])
+            .save_file()
+    }
+}
+
+/// Read a UTF-8 file with a strict byte ceiling (`MAX_DOC_FILE_BYTES`) to prevent OOM on
+/// unexpectedly huge inputs.
+pub(crate) fn read_bounded_utf8(path: &Path) -> Result<String, String> {
+    let file = File::open(path).map_err(|e| format!("failed to open {}: {e}", path.display()))?;
+    let mut buf = Vec::new();
+    file.take(MAX_DOC_FILE_BYTES + 1)
+        .read_to_end(&mut buf)
+        .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
+    if (buf.len() as u64) > MAX_DOC_FILE_BYTES {
+        return Err(format!(
+            "file {} exceeds {} MiB limit",
+            path.display(),
+            MAX_DOC_FILE_BYTES / (1024 * 1024)
+        ));
+    }
+    String::from_utf8(buf).map_err(|e| format!("file {} is not valid UTF-8: {e}", path.display()))
+}
+
+fn find_asset_file(search_dirs: &[PathBuf], reference: &str) -> Option<PathBuf> {
+    let rel = Path::new(reference);
+    let file_name = rel.file_name();
+    let stem = rel.file_stem();
+
+    for dir in search_dirs {
+        let direct = dir.join(rel);
+        if direct.is_file() {
+            return Some(direct);
+        }
+        if let Some(name) = file_name {
+            let flat = dir.join(name);
+            if flat.is_file() {
+                return Some(flat);
+            }
+        }
+        if let Some(stem) = stem {
+            for ext in ["sym", "fsym"] {
+                let mut candidate = dir.join(stem);
+                candidate.set_extension(ext);
+                if candidate.is_file() {
+                    return Some(candidate);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Load any referenced external symbol files found alongside the schematic or in `search_dirs`.
+pub(crate) fn autoload_referenced_symbols(
+    ui: &mut FerroSchemUi,
+    search_dirs: &[PathBuf],
+    loaded_files: &mut BTreeSet<String>,
+) -> Result<(), String> {
+    let refs_val = ui
+        .session
+        .execute("doc.referenced_symbols", &Value::Null)
+        .map_err(|e| e.to_string())?;
+    let Some(refs) = refs_val.as_array() else {
+        return Ok(());
+    };
+
+    for item in refs {
+        if loaded_files.len() >= MAX_AUTOLOAD_FILES {
+            break;
+        }
+        let Some(sym_ref) = item.as_str() else {
+            continue;
+        };
+        if !loaded_files.insert(format!("sym:{sym_ref}")) {
+            continue;
+        }
+        let Some(path) = find_asset_file(search_dirs, sym_ref) else {
+            continue;
+        };
+        let Ok(text) = read_bounded_utf8(&path) else {
+            continue;
+        };
+        ui.register_symbol_text(sym_ref, &text)
+            .map_err(|e| format!("failed to register symbol `{}`: {e}", path.display()))?;
+    }
+    Ok(())
+}
+
+/// Open `path` into either the active tab (`open_in_new_tab == false`) or a new tab
+/// (`open_in_new_tab == true`), recording `source_path` and autoloading sibling symbols.
+pub(crate) fn load_file_into_ui(
+    ui: &mut FerroSchemUi,
+    path: &Path,
+    lib_dirs: &[PathBuf],
+    open_in_new_tab: bool,
+) -> Result<(), String> {
+    let text = read_bounded_utf8(path)?;
+    let doc_name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("design.sch");
+    let source_path = path.to_string_lossy().into_owned();
+
+    if open_in_new_tab {
+        let _ = ui.open_document_in_new_tab(doc_name, &text, Some(source_path))?;
+    } else {
+        ui.load_document_text(doc_name, &text)?;
+        ui.set_active_source_path(Some(source_path));
+    }
+
+    let mut search_dirs = Vec::new();
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        search_dirs.push(parent.to_path_buf());
+    }
+    search_dirs.extend(lib_dirs.iter().cloned());
+
+    let mut loaded = BTreeSet::new();
+    autoload_referenced_symbols(ui, &search_dirs, &mut loaded)?;
+    ui.view = AppView::Workspace;
+    ui.fit_to_view();
+    Ok(())
+}
+
+fn write_text_file(path: &Path, text: &str) -> Result<(), String> {
+    fs::write(path, text).map_err(|e| format!("failed to write {}: {e}", path.display()))
+}
+
+/// Drain and fulfill all queued [`PlatformRequest`] intents from `ui`.
+///
+/// Returns `Some(error_message)` if any I/O operation failed.
+pub(crate) fn process_platform_requests(
+    ui: &mut FerroSchemUi,
+    lib_dirs: &[PathBuf],
+    dialogs: &dyn FileDialogProvider,
+) -> Option<String> {
+    let requests = ui.drain_platform_requests();
+    let mut last_err: Option<String> = None;
+
+    for req in requests {
+        let outcome = match req {
+            PlatformRequest::OpenFileDialog => match dialogs.pick_open_file() {
+                Some(path) => load_file_into_ui(ui, &path, lib_dirs, true),
+                None => Ok(()),
+            },
+            PlatformRequest::SaveFile {
+                tab_id, path, text, ..
+            } => {
+                let target = Path::new(&path);
+                write_text_file(target, &text).map(|()| {
+                    let _ = ui.mark_tab_saved(tab_id, None);
+                })
+            }
+            PlatformRequest::SaveFileAsDialog {
+                tab_id,
+                suggested_name,
+                is_symbol,
+            } => match dialogs.pick_save_file(&suggested_name, is_symbol) {
+                Some(path) => {
+                    let path_str = path.to_string_lossy().into_owned();
+                    let format = infer_export_format(&path_str);
+                    ui.export_tab_text(tab_id, format).and_then(|text| {
+                        write_text_file(&path, &text)?;
+                        let _ = ui.mark_tab_saved(tab_id, Some(path_str));
+                        Ok(())
+                    })
+                }
+                None => Ok(()),
+            },
+            PlatformRequest::ExportSpiceDialog {
+                suggested_name,
+                spice,
+            } => match dialogs.pick_export_spice(&suggested_name) {
+                Some(path) => write_text_file(&path, &spice),
+                None => Ok(()),
+            },
+        };
+        if let Err(err) = outcome {
+            last_err = Some(err);
+        }
+    }
+
+    last_err
+}
+
+#[cfg(test)]
+mod tests {
+    use std::env;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use serde_json::json;
+
+    use super::*;
+
+    struct MockDialogs {
+        open: Option<PathBuf>,
+        save_as: Option<PathBuf>,
+        export_spice: Option<PathBuf>,
+    }
+
+    impl FileDialogProvider for MockDialogs {
+        fn pick_open_file(&self) -> Option<PathBuf> {
+            self.open.clone()
+        }
+
+        fn pick_save_file(&self, _suggested_name: &str, _is_symbol: bool) -> Option<PathBuf> {
+            self.save_as.clone()
+        }
+
+        fn pick_export_spice(&self, _suggested_name: &str) -> Option<PathBuf> {
+            self.export_spice.clone()
+        }
+    }
+
+    #[test]
+    fn fulfills_open_save_as_direct_save_and_export_spice_without_os_dialogs() -> Result<(), String>
+    {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let dir = env::temp_dir().join(format!("ferroschem_platform_io_{nanos}"));
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+
+        let sym_path = dir.join("res.sym");
+        fs::write(
+            &sym_path,
+            "v {xschem version=3.4.8 file_version=1.2}\nG {}\nK {type=resistor\nformat=\"@name @pinlist @value\"\ntemplate=\"name=R1 value=1k\"}\nV {}\nS {}\nE {}\nL 4 0 -10 0 10 {}\nB 5 -2.5 -12.5 2.5 -7.5 {name=P dir=inout}\nB 5 -2.5 7.5 2.5 12.5 {name=M dir=inout}\n",
+        )
+        .map_err(|e| e.to_string())?;
+
+        let open_path = dir.join("input.sch");
+        fs::write(
+            &open_path,
+            "v {xschem version=3.4.8 file_version=1.2}\nG {}\nV {}\nS {}\nE {}\nN 0 -10 40 -10 {lab=VIN}\nN 0 10 40 10 {lab=GND}\nC {res.sym} 0 0 0 0 {name=R1 value=2k}\n",
+        )
+        .map_err(|e| e.to_string())?;
+
+        let save_as_path = dir.join("saved_copy.fsch");
+        let spice_path = dir.join("saved_copy.cir");
+        let dialogs = MockDialogs {
+            open: Some(open_path.clone()),
+            save_as: Some(save_as_path.clone()),
+            export_spice: Some(spice_path.clone()),
+        };
+
+        let mut ui = FerroSchemUi::new();
+        assert_eq!(ui.tab_count(), 1);
+
+        // 1. Open via PlatformRequest -> opens in a new tab & autoloads sibling `res.sym`.
+        ui.request_open_file();
+        assert_eq!(process_platform_requests(&mut ui, &[], &dialogs), None);
+        assert_eq!(ui.tab_count(), 2);
+        assert_eq!(ui.session.document_name.as_deref(), Some("input.sch"));
+        assert_eq!(
+            ui.source_path.as_deref(),
+            Some(open_path.to_string_lossy().as_ref())
+        );
+        assert!(!ui.is_active_dirty());
+
+        // 2. Edit -> dirty becomes true; Save As `.fsch` writes native S-expression & clears dirty.
+        ui.session
+            .execute(
+                "sch.wire.add",
+                &json!({ "a": [40, -10], "b": [80, -10], "route": "direct" }),
+            )
+            .map_err(|e| e.to_string())?;
+        assert!(ui.is_active_dirty());
+
+        ui.request_save_as();
+        assert_eq!(process_platform_requests(&mut ui, &[], &dialogs), None);
+        assert!(!ui.is_active_dirty());
+        assert_eq!(ui.session.document_name.as_deref(), Some("saved_copy.fsch"));
+        let saved_native = fs::read_to_string(&save_as_path).map_err(|e| e.to_string())?;
+        assert!(saved_native.contains("ferroschem_sch"));
+
+        // 3. Another edit + direct Save -> updates `saved_copy.fsch` directly.
+        ui.session
+            .execute(
+                "sch.wire.add",
+                &json!({ "a": [80, -10], "b": [100, -10], "route": "direct" }),
+            )
+            .map_err(|e| e.to_string())?;
+        assert!(ui.is_active_dirty());
+        ui.request_save();
+        assert_eq!(process_platform_requests(&mut ui, &[], &dialogs), None);
+        assert!(!ui.is_active_dirty());
+
+        // 4. Export SPICE -> writes netlist containing R1.
+        ui.request_export_spice();
+        assert_eq!(process_platform_requests(&mut ui, &[], &dialogs), None);
+        let spice_text = fs::read_to_string(&spice_path).map_err(|e| e.to_string())?;
+        assert!(spice_text.contains("R1"), "unexpected SPICE:\n{spice_text}");
+
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
+    }
+}

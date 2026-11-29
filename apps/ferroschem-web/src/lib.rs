@@ -55,7 +55,7 @@ mod wasm_entry {
                 } else {
                     first.name
                 };
-                if self.ui.load_document_text(&name, text).is_ok() {
+                if self.ui.open_document_in_new_tab(&name, text, None).is_ok() {
                     self.ui.view = AppView::Workspace;
                     self.ui.fit_to_view();
                 }
@@ -74,6 +74,7 @@ mod wasm_entry {
             }
             self.handle_dropped_files(ctx);
             self.ui.ui(ctx);
+            crate::bridge::handle_web_platform_requests(&mut self.ui);
             self.bridge.publish_snapshot(snapshot_ui(&self.ui));
         }
     }

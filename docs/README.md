@@ -40,6 +40,7 @@ Learn Rust step-by-step through the exact patterns used in this repo.
 22. [CLI Modularization and Headless Verification Pipelines](./02-rust-for-ferroschem/22-cli-modularization-and-headless-pipelines.md) — How `apps/ferroschem-cli` splits into focused modules, caps stdin/file reads with `Read::take`, preloads symbols, and runs atomic `exec`/`export` pipelines.
 23. [MCP JSON-RPC 2.0 Server and Trait-Abstracted Backends](./02-rust-for-ferroschem/23-mcp-json-rpc-server-and-trait-backends.md) — How `crates/mcp` projects `command_catalog()` into MCP tools over `BufRead`/`Write`, emits PNG `image` blocks, and stays `wasm32`-clean at layer `L3`.
 24. [Localhost Control Channel and Lock-Free UI Bridge](./02-rust-for-ferroschem/24-localhost-control-channel-and-ui-bridge.md) — How `127.0.0.1:0`, 256-bit `getrandom` tokens, `0o600` discovery files, and `mpsc` + `request_repaint()` drive live desktop sessions safely.
+25. [Multi-Document Tabs (`WorkspaceTab`) and Platform-Abstracted File I/O](./02-rust-for-ferroschem/25-multi-doc-tabs-and-platform-file-io.md) — How the active-slot zipper (`TabSlot` + `std::mem::replace`), `PlatformRequest` intent queue, and `FileDialogProvider` keep `L3 ui-egui` `wasm32`-clean while wiring native `rfd` dialogs strictly in `apps/ferroschem-desktop`.
 
 ### Part 3: FerroSchem Architecture (`03-architecture/`)
 Learn how FerroSchem's engine, UI, and AI assistant fit together.

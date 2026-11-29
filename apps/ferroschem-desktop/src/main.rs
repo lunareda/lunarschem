@@ -9,18 +9,19 @@
     clippy::unreachable
 )]
 
+mod platform_io;
+
 use std::collections::BTreeSet;
 use std::env;
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use eframe::egui::{self, Align2, Area, Id, Order, RichText, Vec2};
 use ferroschem_mcp::{ControlServer, default_session_file};
 use ferroschem_ui_egui::{AppView, FerroSchemUi, UiTheme};
-use serde_json::Value;
-
-const MAX_AUTOLOAD_FILES: usize = 256;
+use platform_io::{
+    NativeFileDialogs, autoload_referenced_symbols, load_file_into_ui, process_platform_requests,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct DesktopCliArgs {
@@ -93,99 +94,6 @@ fn print_usage() {
     );
 }
 
-fn find_asset_file(search_dirs: &[PathBuf], reference: &str) -> Option<PathBuf> {
-    let rel = Path::new(reference);
-    let file_name = rel.file_name();
-    let stem = rel.file_stem();
-
-    for dir in search_dirs {
-        let direct = dir.join(rel);
-        if direct.is_file() {
-            return Some(direct);
-        }
-        if let Some(name) = file_name {
-            let flat = dir.join(name);
-            if flat.is_file() {
-                return Some(flat);
-            }
-        }
-        if let Some(stem) = stem {
-            for ext in ["sym", "fsym"] {
-                let mut candidate = dir.join(stem);
-                candidate.set_extension(ext);
-                if candidate.is_file() {
-                    return Some(candidate);
-                }
-            }
-        }
-    }
-    None
-}
-
-fn autoload_referenced_symbols(
-    ui: &mut FerroSchemUi,
-    search_dirs: &[PathBuf],
-    loaded_files: &mut BTreeSet<String>,
-) -> Result<(), String> {
-    let refs_val = ui
-        .session
-        .execute("doc.referenced_symbols", &Value::Null)
-        .map_err(|e| e.to_string())?;
-    let Some(refs) = refs_val.as_array() else {
-        return Ok(());
-    };
-
-    for item in refs {
-        if loaded_files.len() >= MAX_AUTOLOAD_FILES {
-            break;
-        }
-        let Some(sym_ref) = item.as_str() else {
-            continue;
-        };
-        if !loaded_files.insert(format!("sym:{sym_ref}")) {
-            continue;
-        }
-        let Some(path) = find_asset_file(search_dirs, sym_ref) else {
-            continue;
-        };
-        let Ok(text) = fs::read_to_string(&path) else {
-            continue;
-        };
-        ui.register_symbol_text(sym_ref, &text)
-            .map_err(|e| format!("failed to register symbol `{}`: {e}", path.display()))?;
-    }
-    Ok(())
-}
-
-fn load_file_into_ui(
-    ui: &mut FerroSchemUi,
-    path: &Path,
-    lib_dirs: &[PathBuf],
-) -> Result<(), String> {
-    let text =
-        fs::read_to_string(path).map_err(|e| format!("failed to read {}: {e}", path.display()))?;
-    let doc_name = path
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or("design.sch");
-
-    ui.load_document_text(doc_name, &text)?;
-
-    let mut search_dirs = Vec::new();
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        search_dirs.push(parent.to_path_buf());
-    }
-    search_dirs.extend(lib_dirs.iter().cloned());
-
-    let mut loaded = BTreeSet::new();
-    autoload_referenced_symbols(ui, &search_dirs, &mut loaded)?;
-    ui.view = AppView::Workspace;
-    ui.fit_to_view();
-    Ok(())
-}
-
 struct DesktopApp {
     ui: FerroSchemUi,
     lib_dirs: Vec<PathBuf>,
@@ -202,7 +110,7 @@ impl DesktopApp {
         };
         let mut last_error = None;
         if let Some(path) = args.file.as_deref()
-            && let Err(err) = load_file_into_ui(&mut ui, path, &args.lib_dirs)
+            && let Err(err) = load_file_into_ui(&mut ui, path, &args.lib_dirs, false)
         {
             last_error = Some(err);
         }
@@ -266,7 +174,7 @@ impl DesktopApp {
         };
 
         if let Some(path) = first.path {
-            self.last_error = load_file_into_ui(&mut self.ui, &path, &self.lib_dirs).err();
+            self.last_error = load_file_into_ui(&mut self.ui, &path, &self.lib_dirs, true).err();
             return;
         }
         if let Some(bytes) = first.bytes {
@@ -277,7 +185,7 @@ impl DesktopApp {
                     } else {
                         first.name
                     };
-                    self.last_error = self.ui.load_document_text(&name, text).err();
+                    self.last_error = self.ui.open_document_in_new_tab(&name, text, None).err();
                     if self.last_error.is_none() {
                         self.ui.view = AppView::Workspace;
                         self.ui.fit_to_view();
@@ -320,6 +228,11 @@ impl eframe::App for DesktopApp {
         self.pump_control_requests(ctx);
         self.handle_dropped_files(ctx);
         self.ui.ui(ctx);
+        if let Some(err) =
+            process_platform_requests(&mut self.ui, &self.lib_dirs, &NativeFileDialogs)
+        {
+            self.last_error = Some(err);
+        }
         self.show_error_toast(ctx);
     }
 }
@@ -371,7 +284,10 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    use serde_json::Value;
 
     #[test]
     fn parses_cli_args_for_file_libs_and_home() -> Result<(), String> {
@@ -415,11 +331,12 @@ mod tests {
         .map_err(|e| e.to_string())?;
 
         let mut ui = FerroSchemUi::new();
-        let res = load_file_into_ui(&mut ui, &sch_path, &[]);
+        let res = load_file_into_ui(&mut ui, &sch_path, &[], false);
         let _ = fs::remove_dir_all(&dir);
         res?;
 
         assert_eq!(ui.session.document_name.as_deref(), Some("top.sch"));
+        assert!(ui.source_path.is_some());
         assert_eq!(ui.view, AppView::Workspace);
         assert!(!ui.current_scene().items.is_empty());
         Ok(())

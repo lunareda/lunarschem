@@ -4,7 +4,9 @@
 use std::sync::{Arc, Mutex};
 
 use ferroschem_render::{PalettePreset, ViewportRect};
-use ferroschem_ui_egui::{ActiveTool, AppView, FerroSchemUi, UiThemeId, builtin_samples};
+use ferroschem_ui_egui::{
+    ActiveTool, AppView, FerroSchemUi, PlatformRequest, UiThemeId, builtin_samples,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -61,6 +63,8 @@ pub struct WebStatusSnapshot {
     pub revision: u64,
     pub history_len: usize,
     pub history_cursor: usize,
+    pub tab_count: usize,
+    pub dirty: bool,
     pub canvas_rect: Option<WebRect>,
     pub unoccluded_rect: Option<WebRect>,
     pub registered_controls: Vec<String>,
@@ -123,6 +127,8 @@ pub fn snapshot_ui(ui: &FerroSchemUi) -> WebStatusSnapshot {
         revision: ui.session.revision(),
         history_len: hist.len(),
         history_cursor: hist.cursor(),
+        tab_count: ui.tab_count(),
+        dirty: ui.is_active_dirty(),
         canvas_rect: ui.last_layout.canvas_rect.map(WebRect::from),
         unoccluded_rect: ui.last_layout.unoccluded_rect.map(WebRect::from),
         registered_controls: ui.last_layout.registered_controls.iter().cloned().collect(),
@@ -154,6 +160,31 @@ fn parse_palette(raw: &str) -> Option<PalettePreset> {
         "light_cad" | "light cad" | "light" => Some(PalettePreset::LightCad),
         "paper" => Some(PalettePreset::Paper),
         _ => None,
+    }
+}
+
+/// Drain [`PlatformRequest`] intents in the web runner until M7 browser file/PWA APIs land.
+///
+/// `ExportSpiceDialog` opens the live SPICE preview card immediately; disk Open/Save intents
+/// show a concise non-blocking notice directing users to drag-and-drop.
+pub fn handle_web_platform_requests(ui: &mut FerroSchemUi) {
+    for req in ui.drain_platform_requests() {
+        match req {
+            PlatformRequest::ExportSpiceDialog { spice, .. } => {
+                ui.spice_preview = Some(spice);
+                ui.show_spice_preview = true;
+            }
+            PlatformRequest::OpenFileDialog => {
+                ui.last_command_error = Some(
+                    "Browser file picker arrives in M7 — drag and drop a .sch/.fsch file onto the canvas."
+                        .to_owned(),
+                );
+            }
+            PlatformRequest::SaveFile { .. } | PlatformRequest::SaveFileAsDialog { .. } => {
+                ui.last_command_error =
+                    Some("Browser file download & offline storage arrive in M7.".to_owned());
+            }
+        }
     }
 }
 
@@ -401,5 +432,24 @@ mod tests {
         let ui = FerroSchemUi::new();
         bridge.publish_snapshot(snapshot_ui(&ui));
         assert!(bridge.latest_snapshot().is_some());
+    }
+
+    #[test]
+    fn web_platform_handler_opens_spice_preview_and_drains_file_intents() {
+        let mut ui = FerroSchemUi::new();
+        ui.request_export_spice();
+        handle_web_platform_requests(&mut ui);
+        assert!(ui.pending_platform_requests().is_empty());
+        assert!(ui.show_spice_preview);
+        assert!(
+            ui.spice_preview
+                .as_deref()
+                .is_some_and(|s| s.contains("R1"))
+        );
+
+        ui.request_open_file();
+        handle_web_platform_requests(&mut ui);
+        assert!(ui.pending_platform_requests().is_empty());
+        assert!(ui.last_command_error.is_some());
     }
 }
