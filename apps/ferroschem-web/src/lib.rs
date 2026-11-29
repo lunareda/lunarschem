@@ -10,6 +10,7 @@
     clippy::unreachable
 )]
 
+pub mod assistant_web;
 pub mod bridge;
 
 #[cfg(target_arch = "wasm32")]
@@ -21,7 +22,10 @@ mod wasm_entry {
     use wasm_bindgen::JsCast;
     use wasm_bindgen::prelude::*;
 
-    use crate::bridge::{SharedBridge, apply_bridge_command, snapshot_ui};
+    use crate::assistant_web::WebAssistantHost;
+    use crate::bridge::{
+        SharedBridge, apply_bridge_command, handle_web_platform_requests_with_host, snapshot_ui,
+    };
 
     static BRIDGE: OnceLock<SharedBridge> = OnceLock::new();
 
@@ -32,14 +36,21 @@ mod wasm_entry {
     struct WebApp {
         ui: FerroSchemUi,
         bridge: SharedBridge,
+        assistant_host: WebAssistantHost,
     }
 
     impl WebApp {
         fn new(ctx: &egui::Context, bridge: SharedBridge) -> Self {
             bridge.set_context(ctx.clone());
+            let assistant_host = WebAssistantHost::new();
+            assistant_host.set_context(ctx.clone());
             let ui = FerroSchemUi::new();
             bridge.publish_snapshot(snapshot_ui(&ui));
-            Self { ui, bridge }
+            Self {
+                ui,
+                bridge,
+                assistant_host,
+            }
         }
 
         fn handle_dropped_files(&mut self, ctx: &egui::Context) {
@@ -86,9 +97,12 @@ mod wasm_entry {
                     }
                 }
             }
+            if self.assistant_host.pump_responses(&mut self.ui) > 0 {
+                ctx.request_repaint();
+            }
             self.handle_dropped_files(ctx);
             self.ui.ui(ctx);
-            crate::bridge::handle_web_platform_requests(&mut self.ui);
+            handle_web_platform_requests_with_host(&mut self.ui, &mut self.assistant_host);
             self.bridge.publish_snapshot(snapshot_ui(&self.ui));
         }
     }

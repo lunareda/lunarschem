@@ -9,6 +9,7 @@
     clippy::unreachable
 )]
 
+mod assistant_host;
 mod platform_io;
 
 use std::collections::BTreeSet;
@@ -16,6 +17,7 @@ use std::env;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use assistant_host::DesktopAssistantHost;
 use eframe::egui::{self, Align2, Area, Id, Order, RichText, Vec2};
 use ferroschem_mcp::{ControlServer, default_session_file};
 use ferroschem_ui_egui::{AppView, FerroSchemUi, UiTheme};
@@ -98,6 +100,7 @@ struct DesktopApp {
     ui: FerroSchemUi,
     lib_dirs: Vec<PathBuf>,
     control_server: Option<ControlServer>,
+    assistant_host: DesktopAssistantHost,
     last_error: Option<String>,
 }
 
@@ -118,8 +121,13 @@ impl DesktopApp {
             ui,
             lib_dirs: args.lib_dirs.clone(),
             control_server: None,
+            assistant_host: DesktopAssistantHost::new_with_keychain(|| {}),
             last_error,
         }
+    }
+
+    fn set_assistant_wake(&mut self, ctx: egui::Context) {
+        self.assistant_host.set_wake(move || ctx.request_repaint());
     }
 
     fn start_control_server(&mut self, ctx: egui::Context, discovery_path: Option<PathBuf>) {
@@ -150,7 +158,11 @@ impl DesktopApp {
             if outcome.is_ok() {
                 if matches!(
                     cmd_id.as_str(),
-                    "doc.load" | "sch.instance.place" | "edit.batch" | "hier.descend"
+                    "doc.load"
+                        | "sch.instance.place"
+                        | "edit.batch"
+                        | "ai.proposal.approve"
+                        | "hier.descend"
                 ) {
                     let mut loaded = BTreeSet::new();
                     let _ = autoload_referenced_symbols(&mut self.ui, &self.lib_dirs, &mut loaded);
@@ -163,6 +175,12 @@ impl DesktopApp {
             req.reply(outcome);
         }
         if handled > 0 {
+            ctx.request_repaint();
+        }
+    }
+
+    fn pump_assistant_responses(&mut self, ctx: &egui::Context) {
+        if self.assistant_host.pump_responses(&mut self.ui) > 0 {
             ctx.request_repaint();
         }
     }
@@ -226,11 +244,15 @@ impl DesktopApp {
 impl eframe::App for DesktopApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.pump_control_requests(ctx);
+        self.pump_assistant_responses(ctx);
         self.handle_dropped_files(ctx);
         self.ui.ui(ctx);
-        if let Some(err) =
-            process_platform_requests(&mut self.ui, &self.lib_dirs, &NativeFileDialogs)
-        {
+        if let Some(err) = process_platform_requests(
+            &mut self.ui,
+            &self.lib_dirs,
+            &NativeFileDialogs,
+            &mut self.assistant_host,
+        ) {
             self.last_error = Some(err);
         }
         self.show_error_toast(ctx);
@@ -269,6 +291,7 @@ fn main() -> ExitCode {
         "FerroSchem",
         native_options,
         Box::new(move |cc| {
+            app.set_assistant_wake(cc.egui_ctx.clone());
             if enable_control {
                 app.start_control_server(cc.egui_ctx.clone(), control_session);
             }

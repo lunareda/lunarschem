@@ -3,12 +3,15 @@
 
 use std::sync::{Arc, Mutex};
 
+use ferroschem_assistant::{ProviderKind, SecretString};
 use ferroschem_render::{PalettePreset, ViewportRect};
 use ferroschem_ui_egui::{
     ActiveTool, AppView, FerroSchemUi, PlatformRequest, UiThemeId, builtin_samples,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+
+use crate::assistant_web::WebAssistantHost;
 
 /// Axis-aligned pixel rectangle exported to JS automation (`window.ferroschem.state()`).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -57,6 +60,12 @@ pub struct WebStatusSnapshot {
     pub browser_collapsed: bool,
     pub inspector_collapsed: bool,
     pub show_ai_features: bool,
+    pub assistant_panel_open: bool,
+    pub assistant_busy: bool,
+    pub assistant_has_key: bool,
+    pub ai_review_before_apply: bool,
+    pub pending_proposals: usize,
+    pub assistant_message_count: usize,
     pub selection: String,
     pub active_tool: String,
     pub wire_elbow: String,
@@ -70,6 +79,7 @@ pub struct WebStatusSnapshot {
     pub toast_error: Option<String>,
     pub canvas_rect: Option<WebRect>,
     pub unoccluded_rect: Option<WebRect>,
+    pub assistant_panel_rect: Option<WebRect>,
     pub spice_preview_rect: Option<WebRect>,
     pub registered_controls: Vec<String>,
 }
@@ -125,6 +135,12 @@ pub fn snapshot_ui(ui: &FerroSchemUi) -> WebStatusSnapshot {
         browser_collapsed: ui.browser_collapsed,
         inspector_collapsed: ui.inspector_collapsed,
         show_ai_features: ui.show_ai_features,
+        assistant_panel_open: ui.assistant.panel_open,
+        assistant_busy: ui.assistant.is_busy(),
+        assistant_has_key: ui.assistant.has_api_key(),
+        ai_review_before_apply: ui.session.ai_review_before_apply(),
+        pending_proposals: ui.session.proposals().len(),
+        assistant_message_count: ui.assistant.session.messages().len(),
         selection,
         active_tool,
         wire_elbow: ui.wire_draw.elbow.short_label().to_owned(),
@@ -138,6 +154,7 @@ pub fn snapshot_ui(ui: &FerroSchemUi) -> WebStatusSnapshot {
         toast_error: ui.last_command_error.clone(),
         canvas_rect: ui.last_layout.canvas_rect.map(WebRect::from),
         unoccluded_rect: ui.last_layout.unoccluded_rect.map(WebRect::from),
+        assistant_panel_rect: ui.last_layout.assistant_panel_rect.map(WebRect::from),
         spice_preview_rect: ui.last_layout.spice_preview_rect.map(WebRect::from),
         registered_controls: ui.last_layout.registered_controls.iter().cloned().collect(),
     }
@@ -171,11 +188,21 @@ fn parse_palette(raw: &str) -> Option<PalettePreset> {
     }
 }
 
-/// Drain [`PlatformRequest`] intents in the web runner until M7 browser file/PWA APIs land.
+/// Drain [`PlatformRequest`] intents in the web runner using a fresh ephemeral assistant host.
+pub fn handle_web_platform_requests(ui: &mut FerroSchemUi) {
+    let mut host = WebAssistantHost::new();
+    handle_web_platform_requests_with_host(ui, &mut host);
+}
+
+/// Drain [`PlatformRequest`] intents in the web runner, routing BYOA assistant HTTP
+/// requests to `fetch` (on `wasm32`) and API keys to ephemeral session memory.
 ///
 /// `ExportSpiceDialog` opens the live SPICE preview card immediately; disk Open/Save intents
-/// show a concise non-blocking notice directing users to drag-and-drop.
-pub fn handle_web_platform_requests(ui: &mut FerroSchemUi) {
+/// show a concise non-blocking notice directing users to drag-and-drop until M7.
+pub fn handle_web_platform_requests_with_host(
+    ui: &mut FerroSchemUi,
+    assistant_host: &mut WebAssistantHost,
+) {
     for req in ui.drain_platform_requests() {
         match req {
             PlatformRequest::ExportSpiceDialog { spice, .. } => {
@@ -192,17 +219,31 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi) {
                 ui.last_command_error =
                     Some("Browser file download & offline storage arrive in M7.".to_owned());
             }
-            PlatformRequest::AssistantHttp { request_id, .. } => {
-                ui.handle_assistant_http_response(
-                    request_id,
-                    Err("not supported yet: browser fetch transport arrives in M6 Phase 4".into()),
-                );
+            PlatformRequest::AssistantHttp {
+                request_id,
+                request,
+            } => {
+                assistant_host.dispatch_http(request_id, request);
             }
             PlatformRequest::AssistantSecretLoad { slot } => {
-                ui.set_assistant_secret_loaded(&slot, None);
+                match assistant_host.load_secret(&slot) {
+                    Ok(secret) => ui.set_assistant_secret_loaded(&slot, secret),
+                    Err(err) => {
+                        ui.set_assistant_secret_loaded(&slot, None);
+                        ui.assistant.last_error = Some(err);
+                    }
+                }
             }
-            PlatformRequest::AssistantSecretSave { .. }
-            | PlatformRequest::AssistantSecretDelete { .. } => {}
+            PlatformRequest::AssistantSecretSave { slot, secret } => {
+                if let Err(err) = assistant_host.save_secret(&slot, &secret) {
+                    ui.assistant.last_error = Some(err);
+                }
+            }
+            PlatformRequest::AssistantSecretDelete { slot } => {
+                if let Err(err) = assistant_host.delete_secret(&slot) {
+                    ui.assistant.last_error = Some(err);
+                }
+            }
         }
     }
 }
@@ -330,6 +371,83 @@ pub fn apply_bridge_command(
                 other => return Err(format!("unknown tool `{other}`")),
             };
             ui.set_tool(parsed);
+            serde_json::to_value(snapshot_ui(ui)).map_err(|e| e.to_string())
+        }
+        "set_ai_features" => {
+            let enabled = params
+                .get("enabled")
+                .and_then(Value::as_bool)
+                .ok_or_else(|| "missing boolean `enabled` for `set_ai_features`".to_owned())?;
+            ui.set_show_ai_features(enabled);
+            serde_json::to_value(snapshot_ui(ui)).map_err(|e| e.to_string())
+        }
+        "set_assistant_panel" => {
+            let open = params
+                .get("open")
+                .and_then(Value::as_bool)
+                .ok_or_else(|| "missing boolean `open` for `set_assistant_panel`".to_owned())?;
+            if open && !ui.show_ai_features {
+                return Err(
+                    "cannot open assistant panel while `show_ai_features` is false".to_owned(),
+                );
+            }
+            if ui.assistant.panel_open != open {
+                ui.toggle_assistant_panel();
+            }
+            serde_json::to_value(snapshot_ui(ui)).map_err(|e| e.to_string())
+        }
+        "configure_assistant" => {
+            if !ui.show_ai_features {
+                return Err("AI features are disabled".to_owned());
+            }
+            if let Some(raw_provider) = params.get("provider").and_then(Value::as_str) {
+                let provider = match raw_provider.trim().to_ascii_lowercase().as_str() {
+                    "openai" | "openai_compatible" | "openai-compatible" => {
+                        ProviderKind::OpenAiCompatible
+                    }
+                    "anthropic" => ProviderKind::Anthropic,
+                    other => return Err(format!("unknown assistant provider `{other}`")),
+                };
+                ui.assistant.session.config.provider = provider;
+            }
+            if let Some(url) = params.get("endpoint_url").and_then(Value::as_str) {
+                ui.assistant.session.config.endpoint_url = url.to_owned();
+            }
+            if let Some(model) = params.get("model").and_then(Value::as_str) {
+                ui.assistant.session.config.model = model.to_owned();
+            }
+            if let Some(review) = params.get("review_before_apply").and_then(Value::as_bool) {
+                ui.set_ai_review_before_apply(review)?;
+            }
+            if params
+                .get("clear_api_key")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+            {
+                ui.delete_assistant_api_key();
+            } else if let Some(key) = params.get("api_key").and_then(Value::as_str) {
+                ui.save_assistant_api_key(SecretString::new(key));
+            }
+            serde_json::to_value(snapshot_ui(ui)).map_err(|e| e.to_string())
+        }
+        "assistant_send" => {
+            let prompt = params
+                .get("prompt")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "missing string `prompt` for `assistant_send`".to_owned())?;
+            ui.assistant.prompt_draft = prompt.to_owned();
+            let request_id = ui.send_assistant_prompt()?;
+            Ok(json!({
+                "request_id": request_id,
+                "busy": ui.assistant.is_busy(),
+            }))
+        }
+        "assistant_stop" => {
+            ui.stop_assistant_turn();
+            serde_json::to_value(snapshot_ui(ui)).map_err(|e| e.to_string())
+        }
+        "assistant_clear" => {
+            ui.clear_assistant_chat();
             serde_json::to_value(snapshot_ui(ui)).map_err(|e| e.to_string())
         }
         "execute" => {
@@ -495,5 +613,47 @@ mod tests {
         handle_web_platform_requests(&mut ui);
         assert!(ui.pending_platform_requests().is_empty());
         assert!(ui.last_command_error.is_some());
+    }
+
+    #[test]
+    fn bridge_assistant_commands_gate_features_and_never_expose_api_key() -> Result<(), String> {
+        let mut ui = FerroSchemUi::new();
+        assert!(!snapshot_ui(&ui).show_ai_features);
+        assert!(
+            apply_bridge_command(&mut ui, "set_assistant_panel", &json!({ "open": true })).is_err()
+        );
+
+        apply_bridge_command(&mut ui, "set_ai_features", &json!({ "enabled": true }))?;
+        apply_bridge_command(&mut ui, "set_assistant_panel", &json!({ "open": true }))?;
+        let configured = apply_bridge_command(
+            &mut ui,
+            "configure_assistant",
+            &json!({
+                "provider": "anthropic",
+                "endpoint_url": "https://api.anthropic.com/v1/messages",
+                "model": "claude-sonnet",
+                "api_key": "sk-ant-never-leak-to-bridge",
+                "review_before_apply": true,
+            }),
+        )?;
+        assert!(!configured.to_string().contains("sk-ant-never-leak"));
+
+        let snap = snapshot_ui(&ui);
+        assert!(snap.show_ai_features);
+        assert!(snap.assistant_panel_open);
+        assert!(snap.assistant_has_key);
+        assert!(snap.ai_review_before_apply);
+
+        let sent =
+            apply_bridge_command(&mut ui, "assistant_send", &json!({ "prompt": "List nets" }))?;
+        assert_eq!(sent.get("busy").and_then(Value::as_bool), Some(true));
+        assert!(snapshot_ui(&ui).assistant_busy);
+
+        apply_bridge_command(&mut ui, "assistant_stop", &json!({}))?;
+        assert!(!snapshot_ui(&ui).assistant_busy);
+
+        apply_bridge_command(&mut ui, "assistant_clear", &json!({}))?;
+        assert_eq!(snapshot_ui(&ui).assistant_message_count, 0);
+        Ok(())
     }
 }

@@ -13,6 +13,8 @@ use std::path::{Path, PathBuf};
 use ferroschem_ui_egui::{AppView, FerroSchemUi, PlatformRequest, infer_export_format};
 use serde_json::Value;
 
+use crate::assistant_host::DesktopAssistantHost;
+
 const MAX_AUTOLOAD_FILES: usize = 256;
 /// Upper bound (16 MiB) on single schematic/symbol files read from disk.
 const MAX_DOC_FILE_BYTES: u64 = 16 * 1024 * 1024;
@@ -194,6 +196,7 @@ pub(crate) fn process_platform_requests(
     ui: &mut FerroSchemUi,
     lib_dirs: &[PathBuf],
     dialogs: &dyn FileDialogProvider,
+    assistant_host: &mut DesktopAssistantHost,
 ) -> Option<String> {
     let requests = ui.drain_platform_requests();
     let mut last_err: Option<String> = None;
@@ -235,19 +238,37 @@ pub(crate) fn process_platform_requests(
                 Some(path) => write_text_file(&path, &spice),
                 None => Ok(()),
             },
-            PlatformRequest::AssistantHttp { request_id, .. } => {
-                ui.handle_assistant_http_response(
-                    request_id,
-                    Err("not supported yet: desktop HTTP transport arrives in M6 Phase 4".into()),
-                );
+            PlatformRequest::AssistantHttp {
+                request_id,
+                request,
+            } => {
+                if let Err(err) = assistant_host.dispatch_http(request_id, request) {
+                    ui.handle_assistant_http_response(request_id, Err(err));
+                }
                 Ok(())
             }
             PlatformRequest::AssistantSecretLoad { slot } => {
-                ui.set_assistant_secret_loaded(&slot, None);
+                match assistant_host.load_secret(&slot) {
+                    Ok(secret) => ui.set_assistant_secret_loaded(&slot, secret),
+                    Err(err) => {
+                        ui.set_assistant_secret_loaded(&slot, None);
+                        ui.assistant.last_error = Some(err);
+                    }
+                }
                 Ok(())
             }
-            PlatformRequest::AssistantSecretSave { .. }
-            | PlatformRequest::AssistantSecretDelete { .. } => Ok(()),
+            PlatformRequest::AssistantSecretSave { slot, secret } => {
+                if let Err(err) = assistant_host.save_secret(&slot, &secret) {
+                    ui.assistant.last_error = Some(err);
+                }
+                Ok(())
+            }
+            PlatformRequest::AssistantSecretDelete { slot } => {
+                if let Err(err) = assistant_host.delete_secret(&slot) {
+                    ui.assistant.last_error = Some(err);
+                }
+                Ok(())
+            }
         };
         if let Err(err) = outcome {
             last_err = Some(err);
@@ -318,11 +339,18 @@ mod tests {
         };
 
         let mut ui = FerroSchemUi::new();
+        let mut assistant_host = DesktopAssistantHost::with_secret_store(
+            Box::new(ferroschem_assistant::MemorySecretStore::new()),
+            || {},
+        );
         assert_eq!(ui.tab_count(), 1);
 
         // 1. Open via PlatformRequest -> opens in a new tab & autoloads sibling `res.sym`.
         ui.request_open_file();
-        assert_eq!(process_platform_requests(&mut ui, &[], &dialogs), None);
+        assert_eq!(
+            process_platform_requests(&mut ui, &[], &dialogs, &mut assistant_host),
+            None
+        );
         assert_eq!(ui.tab_count(), 2);
         assert_eq!(ui.session.document_name.as_deref(), Some("input.sch"));
         assert_eq!(
@@ -341,7 +369,10 @@ mod tests {
         assert!(ui.is_active_dirty());
 
         ui.request_save_as();
-        assert_eq!(process_platform_requests(&mut ui, &[], &dialogs), None);
+        assert_eq!(
+            process_platform_requests(&mut ui, &[], &dialogs, &mut assistant_host),
+            None
+        );
         assert!(!ui.is_active_dirty());
         assert_eq!(ui.session.document_name.as_deref(), Some("saved_copy.fsch"));
         let saved_native = fs::read_to_string(&save_as_path).map_err(|e| e.to_string())?;
@@ -356,12 +387,18 @@ mod tests {
             .map_err(|e| e.to_string())?;
         assert!(ui.is_active_dirty());
         ui.request_save();
-        assert_eq!(process_platform_requests(&mut ui, &[], &dialogs), None);
+        assert_eq!(
+            process_platform_requests(&mut ui, &[], &dialogs, &mut assistant_host),
+            None
+        );
         assert!(!ui.is_active_dirty());
 
         // 4. Export SPICE -> writes netlist containing R1.
         ui.request_export_spice();
-        assert_eq!(process_platform_requests(&mut ui, &[], &dialogs), None);
+        assert_eq!(
+            process_platform_requests(&mut ui, &[], &dialogs, &mut assistant_host),
+            None
+        );
         let spice_text = fs::read_to_string(&spice_path).map_err(|e| e.to_string())?;
         assert!(spice_text.contains("R1"), "unexpected SPICE:\n{spice_text}");
 
