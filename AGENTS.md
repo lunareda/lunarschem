@@ -89,9 +89,9 @@ A crash loses a user's design. This outranks feature work.
 - **Web is first-class.** `core`, `format`, `netlist`, `engine` compile to
   `wasm32-unknown-unknown`: no threads, filesystem or process spawning there; platform services sit
   behind traits.
-- **Layering** is enforced by `cargo xtask layers`: L0 `core` → L1 `format`, `netlist` →
-  L2 `engine` → L3 `ui-egui` → apps. Nothing below L3 depends on egui/eframe/winit/wgpu/rfd.
-  The UI crate is swappable.
+- **Layering** is enforced by `cargo xtask layers`: L0 `core` → L1 `format`, `netlist`, `render` →
+  L2 `engine` → L3 `mcp`, `assistant` (headless adapters) → L4 `ui-egui` → apps. Nothing below L4
+  depends on egui/eframe/winit/wgpu/rfd. The UI crate is swappable.
 - **Compatibility first.** `.sch`/`.sym` files written by xschem must round-trip; netlists are
   diffed against xschem output in tests.
 - **Dependencies** must be GPL-3.0-or-later compatible (MIT/Apache-2.0/BSD/MPL). Never add

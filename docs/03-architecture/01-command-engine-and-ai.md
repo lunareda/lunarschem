@@ -76,3 +76,9 @@ In M6 Phase 2, `crates/assistant` (`L3`, zero UI deps, `wasm32`-clean) implement
 - **Redacted secrets & transport traits (`SecretString`, `SecretStore`, `ChatTransport`):** `AssistantConfig` stores only a logical `api_key_slot`, never raw credentials; `SecretString` and auth `HttpHeader`s always redact in `Debug`.
 - **Dual wire adapters (`OpenAiCompatible` + `Anthropic`):** Translates one canonical `ChatMessage` history and `command_catalog()` tool list into `/v1/chat/completions` or `/v1/messages` payloads while excluding restricted commands (`ai.config.set`, `ai.proposal.{approve,reject}`, `doc.load`, `edit.{undo,redo,history.goto}`).
 - **Sans-I/O controller (`AssistantSession`):** `begin_user_turn` + `handle_http_response -> StepState` supports non-blocking desktop threads and `wasm32` `fetch`, coalescing each turn's mutating tool calls into one atomic `edit.batch` with `"source": "ai"`.
+
+## Built-in Assistant Panel & Inline Diff Review (`L4 ui-egui`, M6 Phase 3)
+
+In M6 Phase 3, `xtask layers` adopts a clean 5-layer stack (`L0 core → L1 {format,netlist,render} → L2 engine → L3 {mcp,assistant} → L4 ui-egui → apps`) so `L4 ui-egui` embeds `AssistantSession` directly while keeping all UI crates strictly forbidden below `L4`:
+- **Strict `show_ai_features` gating:** Default `false` renders zero AI controls and emits zero secret/HTTP intents.
+- **Floating Assistant Panel & Inline Proposal Diff Cards (`assistant_panel.rs`, `proposal_diff.rs`):** Positioned left of the Inspector card with unoccluded-viewport accounting, BYOA endpoint/key setup (`PlatformRequest::AssistantSecret*`), `Review before apply` toggle (`ai.config.set`), itemized `+`/`-`/`~` diff cards with stale/sheet-mismatch warnings, and one-click `Approve`/`Reject` calling `ai.proposal.{approve,reject}`.

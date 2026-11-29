@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Modern CAD-style `egui` presentation shell (layer L3).
+//! Modern CAD-style `egui` presentation shell (layer L4).
 //!
-//! Consumes `L1 ferroschem-render` (`Scene2d`, `Camera2d`, `LayerPalette`) and calls
-//! `L2 ferroschem-engine` (`Session::execute`) without owning native/web window loops,
-//! enabling fast headless `egui::Context::run` verification alongside desktop and `wasm32`
+//! Consumes `L1 ferroschem-render` (`Scene2d`, `Camera2d`, `LayerPalette`),
+//! `L2 ferroschem-engine` (`Session::execute`), and `L3 ferroschem-assistant`
+//! (`AssistantSession`) without owning native/web window loops, enabling fast
+//! headless `egui::Context::run` verification alongside desktop and `wasm32`
 //! `eframe` runners.
 #![deny(
     clippy::unwrap_used,
@@ -16,6 +17,7 @@
 
 pub mod actions;
 pub mod app;
+pub mod assistant_panel;
 pub mod browser;
 pub mod canvas;
 mod canvas_overlay;
@@ -25,6 +27,7 @@ pub mod command_palette;
 pub mod home;
 pub mod icons;
 pub mod inspector;
+mod proposal_diff;
 pub mod samples;
 pub mod shell;
 pub mod tabs;
@@ -35,6 +38,7 @@ pub use app::{
     ActiveTool, AppView, DragAction, FerroSchemUi, HomeSection, NavigationConfig, NavigationPreset,
     PlaceToolState, RibbonTab, ShellLayoutSnapshot, WireDrawState, WireElbowMode,
 };
+pub use assistant_panel::AssistantUiState;
 pub use canvas::HitTarget;
 pub use icons::IconId;
 pub use samples::{BuiltinSample, builtin_samples};

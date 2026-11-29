@@ -994,6 +994,7 @@ name = "ferroschem-ui-egui"
 version = "0.1.0"
 dependencies = [
  "egui",
+ "ferroschem-assistant",
  "ferroschem-core",
  "ferroschem-engine",
  "ferroschem-render",

@@ -49,7 +49,7 @@ exclude = ["reference"]
 
 ---
 
-## 4. Why Strict Layering (`L0` → `L3`)?
+## 4. Why Strict Layering (`L0` → `L4`)?
 
 In many large projects, UI code, file parsing, and circuit math accidentally get tangled together. Soon you can't run a quick test on a netlist without opening a GPU window, and you can't compile to WebAssembly because a deep math file tries to open a desktop file dialog.
 
@@ -59,16 +59,21 @@ FerroSchem prevents this by organizing crates into **numbered layers** and enfor
 flowchart TD
     subgraph Apps ["Executables (Binaries)"]
         CLI["apps/ferroschem-cli<br/>(Headless scripts, CI, MCP agent)"]
-        Desktop["(Future) apps/ferroschem-desktop"]
-        Web["(Future) apps/ferroschem-web (Wasm)"]
+        Desktop["apps/ferroschem-desktop<br/>(Native eframe + OS dialogs/keychain)"]
+        Web["apps/ferroschem-web<br/>(WebAssembly eframe + browser bridge)"]
     end
 
-    subgraph L3 ["Layer 3: Presentation"]
-        UI["crates/ui-egui<br/>(egui / wgpu canvas & panels)"]
+    subgraph L4 ["Layer 4: Swappable UI Frontends"]
+        UI["crates/ui-egui<br/>(egui / wgpu canvas, Inspector & Assistant Panel)"]
+    end
+
+    subgraph L3 ["Layer 3: Headless Protocol & Agent Adapters (Zero UI deps)"]
+        MCP["crates/mcp<br/>(MCP JSON-RPC 2.0 server & control channel)"]
+        Assistant["crates/assistant<br/>(BYOA HTTP adapters, SecretStore & Sans-I/O tool loop)"]
     end
 
     subgraph L2 ["Layer 2: State & Command Engine"]
-        Engine["crates/engine<br/>(Session::execute, undo history, AI review)"]
+        Engine["crates/engine<br/>(Session::execute, undo history, AI staging & diff)"]
     end
 
     subgraph L1 ["Layer 1: Pluggable Codecs, Netlisting & Rendering"]
@@ -81,11 +86,16 @@ flowchart TD
         Core["crates/core<br/>(Point, Rotation, Properties, Pin, Wire, Instance, Symbol, Schematic)"]
     end
 
-    CLI -->|Calls commands| Engine
+    CLI --> Engine
+    CLI --> MCP
     Desktop --> UI
+    Desktop --> MCP
     Web --> UI
-    UI -->|Calls commands| Engine
-    UI -->|Draws Scene2d| Render
+    UI --> Assistant
+    UI --> Engine
+    UI --> Render
+    MCP --> Engine
+    Assistant --> Engine
     Engine --> Format
     Engine --> Netlist
     Engine --> Render
@@ -95,9 +105,9 @@ flowchart TD
     Render --> Core
 ```
 
-**The Golden Rule:** A crate at Layer $N$ may only depend on crates at a **strictly lower layer** ($< N$), and nothing below `L3` is ever allowed to depend on GUI libraries (`egui`, `wgpu`, `winit`).
+**The Golden Rule:** A crate at Layer $N$ may only depend on crates at a **strictly lower layer** ($< N$), and nothing below `L4` is ever allowed to depend on GUI libraries (`egui`, `eframe`, `wgpu`, `winit`, `rfd`).
 
 What this gives us for free:
-1. **Fast unit tests:** Testing `core`, `format`, `netlist`, and `engine` takes milliseconds because no GUI libraries are compiled.
-2. **WebAssembly ready:** Layers `L0`–`L2` use pure memory (`&str`, `Vec`, structs) with zero OS-specific code, so they compile straight to the browser.
-3. **Swappable UI:** If we ever want a second UI alongside `egui`, we just add another `L3` crate without touching a single line of `L0`–`L2`.
+1. **Fast unit tests:** Testing `core`, `format`, `netlist`, `engine`, `mcp`, and `assistant` takes milliseconds because no GUI libraries are compiled.
+2. **WebAssembly ready:** Layers `L0`–`L3` use pure memory (`&str`, `Vec`, structs) with zero OS-specific code, so they compile straight to the browser.
+3. **Swappable UI:** If we ever want a second UI alongside `egui`, we just add another `L4` crate that reuses `L0`–`L3` (including `assistant`!) without duplicating protocol code or touching a single line of `L0`–`L3`.

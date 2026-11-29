@@ -185,14 +185,23 @@ pub fn show_top_app_bar(
                     layout.register("top.theme");
 
                     if ui_state.show_ai_features {
-                        let _ = icon_label_button(
+                        let pending = ui_state.session.proposals().len();
+                        let label = if pending > 0 {
+                            format!("AI Assistant ({pending})")
+                        } else {
+                            "AI Assistant".to_owned()
+                        };
+                        let resp = icon_label_button(
                             ui,
                             IconId::Sparkles,
-                            "AI Assistant",
-                            false,
+                            &label,
+                            ui_state.assistant.panel_open,
                             theme.accent,
                         );
-                        layout.register("top.ai_assistant");
+                        if resp.clicked() {
+                            ui_state.toggle_assistant_panel();
+                        }
+                        layout.register_rect("top.ai_assistant", resp.rect);
                     }
 
                     ui.label(

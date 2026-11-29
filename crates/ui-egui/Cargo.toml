@@ -8,6 +8,7 @@ rust-version.workspace = true
 
 [dependencies]
 egui.workspace = true
+ferroschem-assistant.workspace = true
 ferroschem-core.workspace = true
 ferroschem-engine.workspace = true
 ferroschem-render.workspace = true

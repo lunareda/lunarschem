@@ -284,6 +284,7 @@ pub struct ShellLayoutSnapshot {
     pub ribbon_rect: Option<Rect>,
     pub browser_rect: Option<Rect>,
     pub inspector_rect: Option<Rect>,
+    pub assistant_panel_rect: Option<Rect>,
     pub nav_pill_rect: Option<Rect>,
     pub spice_preview_rect: Option<Rect>,
     pub registered_controls: BTreeSet<String>,

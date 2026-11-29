@@ -2,12 +2,14 @@
 //! Multi-document workspace tabs (`WorkspaceTab`) and platform-agnostic file I/O
 //! intent queue (`PlatformRequest`) for [`FerroSchemUi`] (ADR 0006).
 //!
-//! Keeping file dialogs and filesystem reads/writes behind [`PlatformRequest`] lets
-//! `L3 ferroschem-ui-egui` stay 100% `wasm32`-clean and headlessly testable while
-//! `apps/ferroschem-desktop` fulfills intents with native `rfd` dialogs and `std::fs`.
+//! Keeping file dialogs, filesystem reads/writes, assistant HTTP transport, and
+//! secret storage behind [`PlatformRequest`] lets `L4 ferroschem-ui-egui` stay
+//! 100% `wasm32`-clean and headlessly testable while host runners supply native or
+//! browser implementations.
 
 use std::mem;
 
+use ferroschem_assistant::{HttpRequest, SecretString};
 use ferroschem_core::Document;
 use ferroschem_engine::Session;
 use ferroschem_render::Camera2d;
@@ -41,6 +43,17 @@ pub enum PlatformRequest {
         suggested_name: String,
         spice: String,
     },
+    /// Dispatch an outgoing BYOA assistant HTTP POST request on a background worker / browser `fetch`.
+    AssistantHttp {
+        request_id: u64,
+        request: HttpRequest,
+    },
+    /// Load a stored assistant API key from the host's [`ferroschem_assistant::SecretStore`].
+    AssistantSecretLoad { slot: String },
+    /// Persist an assistant API key into the host's [`ferroschem_assistant::SecretStore`].
+    AssistantSecretSave { slot: String, secret: SecretString },
+    /// Remove an assistant API key from the host's [`ferroschem_assistant::SecretStore`].
+    AssistantSecretDelete { slot: String },
 }
 
 /// Complete per-document state parked for an inactive tab in [`FerroSchemUi`].

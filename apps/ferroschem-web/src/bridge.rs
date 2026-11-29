@@ -192,6 +192,17 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi) {
                 ui.last_command_error =
                     Some("Browser file download & offline storage arrive in M7.".to_owned());
             }
+            PlatformRequest::AssistantHttp { request_id, .. } => {
+                ui.handle_assistant_http_response(
+                    request_id,
+                    Err("not supported yet: browser fetch transport arrives in M6 Phase 4".into()),
+                );
+            }
+            PlatformRequest::AssistantSecretLoad { slot } => {
+                ui.set_assistant_secret_loaded(&slot, None);
+            }
+            PlatformRequest::AssistantSecretSave { .. }
+            | PlatformRequest::AssistantSecretDelete { .. } => {}
         }
     }
 }

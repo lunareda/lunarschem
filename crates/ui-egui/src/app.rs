@@ -12,6 +12,7 @@ use ferroschem_render::{
 };
 use serde_json::{Value, json};
 
+use crate::assistant_panel::{AssistantUiState, show_assistant_panel};
 use crate::browser::show_browser_card;
 use crate::canvas::{CanvasToolInput, compute_unoccluded_viewport, draw_canvas};
 use crate::command_palette::show_command_palette;
@@ -56,6 +57,7 @@ pub struct FerroSchemUi {
     pub browser_collapsed: bool,
     pub inspector_collapsed: bool,
     pub show_ai_features: bool,
+    pub assistant: AssistantUiState,
     pub hovered_world: Option<Point>,
     pub marquee_anchor: Option<Point>,
     pub command_palette_open: bool,
@@ -134,6 +136,7 @@ impl FerroSchemUi {
             browser_collapsed: false,
             inspector_collapsed: false,
             show_ai_features: false,
+            assistant: AssistantUiState::default(),
             hovered_world: None,
             marquee_anchor: None,
             command_palette_open: false,
@@ -506,7 +509,9 @@ impl FerroSchemUi {
 
         show_floating_ribbon(self, ctx, theme, canvas_rect_captured, layout);
         let left_w = show_browser_card(self, ctx, theme, canvas_rect_captured, layout);
-        let right_w = show_inspector_card(self, ctx, theme, canvas_rect_captured, layout);
+        let inspector_w = show_inspector_card(self, ctx, theme, canvas_rect_captured, layout);
+        let assistant_w = show_assistant_panel(self, ctx, theme, canvas_rect_captured, layout);
+        let right_w = inspector_w + assistant_w;
         show_bottom_nav_pill(self, ctx, theme, canvas_rect_captured, layout);
         show_spice_preview_card(self, ctx, theme, canvas_rect_captured, layout);
         show_command_palette(self, ctx, theme, canvas_rect_captured, layout);

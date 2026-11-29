@@ -33,8 +33,9 @@ Before implementing M6, we lock down four architectural boundaries across Phases
   - `ai.proposal.stage`, `ai.proposal.list`, `ai.proposal.approve`, `ai.proposal.reject`
   - `edit.batch` gains an optional `source` field: when `source` is `"ai"` / `"assistant"` / `"agent"` and `ai_review_before_apply` is `true`, `edit.batch` automatically stages a proposal instead of mutating immediately, returning `{ "staged": true, "proposal": ... }`.
 
-### 2. UI-Independent `crates/assistant` at Layer `L3` (Phase 2)
-- Registered in `xtask/src/main.rs` at layer `3` (sibling to `crates/mcp` and `crates/ui-egui`), forbidden from depending on UI crates (`egui`, `eframe`, `winit`, `wgpu`, `rfd`) and kept `wasm32`-clean in its protocol core.
+### 2. UI-Independent `crates/assistant` at Layer `L3` & Swappable UI at `L4` (Phases 2–3)
+- Registered in `xtask/src/main.rs` at layer `3` (headless protocol/agent adapters, sibling to `crates/mcp`), while swappable GUI frontends (`crates/ui-egui`) sit at layer `4`.
+- Under the strict `dep_layer < layer` invariant, `L3` crates are forbidden from depending on any UI crate (`*layer < 4 && UI_DEPS`) and remain `wasm32`-clean, while `L4 ui-egui` can directly embed `AssistantSession` without duplicating DTOs or tool-loop orchestration across desktop and web apps.
 - Defines provider-agnostic `AssistantConfig`, `ChatMessage`, `ToolCall`, `ChatTransport` trait, and JSON wire adapters for OpenAI-compatible (`/v1/chat/completions`) and Anthropic (`/v1/messages`) endpoints.
 - Orchestrates the tool loop directly against `ferroschem_engine::command_catalog()` and `Session::execute`:
   - Read-only inspection tools (`doc.instances`, `net.list`, `net.inspect`, `netlist.spice`, `view.render`) run immediately so the assistant can verify connectivity, netlists, and visuals.
@@ -45,7 +46,7 @@ Before implementing M6, we lock down four architectural boundaries across Phases
 - Native desktop (`apps/ferroschem-desktop`) supplies the OS keychain implementation (using a GPL-3.0-compatible crate such as `keyring`, MIT/Apache-2.0).
 - API keys are never written to schematics (`.fsch`/`.sch`), project files, `cmd.list` output, or debug logs.
 
-### 4. Master `show_ai_features` Switch & Built-in Assistant Panel in `L3 ferroschem-ui-egui` (Phases 3–4)
+### 4. Master `show_ai_features` Switch & Built-in Assistant Panel in `L4 ferroschem-ui-egui` (Phases 3–4)
 - `FerroSchemUi::show_ai_features` defaults to `false`. When `false`, no AI toolbar buttons, panels, proposal diff banners, transports, or keychain queries are rendered or initialized.
 - When `true`, the Top App Bar `AI` toggle opens a collapsible Assistant Panel displaying:
   - Chat conversation history and prompt composer.

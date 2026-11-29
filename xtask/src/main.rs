@@ -11,7 +11,7 @@ const LAYERS: &[(&str, u8)] = &[
     ("engine", 2),
     ("mcp", 3),
     ("assistant", 3),
-    ("ui-egui", 3),
+    ("ui-egui", 4),
 ];
 const UI_DEPS: &[&str] = &["egui", "eframe", "winit", "wgpu", "rfd"];
 
@@ -42,7 +42,7 @@ fn layers() -> ExitCode {
                     bad = true;
                 }
             }
-            if (*layer < 3 || *dir != "ui-egui") && UI_DEPS.contains(&name) {
+            if *layer < 4 && UI_DEPS.contains(&name) {
                 eprintln!("layer violation: {dir} depends on UI crate {name}");
                 bad = true;
             }

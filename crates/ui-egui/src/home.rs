@@ -227,7 +227,10 @@ fn show_home_preferences(
     layout.register("prefs.nav.scroll_zooms");
 
     ui.add_space(12.0);
-    ui.checkbox(&mut ui_state.show_ai_features, "Show AI features");
+    let mut ai_enabled = ui_state.show_ai_features;
+    if ui.checkbox(&mut ai_enabled, "Show AI features").changed() {
+        ui_state.set_show_ai_features(ai_enabled);
+    }
     layout.register("prefs.show_ai_features");
     ui.label(
         RichText::new("When off, all AI UI controls are completely hidden.")

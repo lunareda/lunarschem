@@ -235,6 +235,19 @@ pub(crate) fn process_platform_requests(
                 Some(path) => write_text_file(&path, &spice),
                 None => Ok(()),
             },
+            PlatformRequest::AssistantHttp { request_id, .. } => {
+                ui.handle_assistant_http_response(
+                    request_id,
+                    Err("not supported yet: desktop HTTP transport arrives in M6 Phase 4".into()),
+                );
+                Ok(())
+            }
+            PlatformRequest::AssistantSecretLoad { slot } => {
+                ui.set_assistant_secret_loaded(&slot, None);
+                Ok(())
+            }
+            PlatformRequest::AssistantSecretSave { .. }
+            | PlatformRequest::AssistantSecretDelete { .. } => Ok(()),
         };
         if let Err(err) = outcome {
             last_err = Some(err);
