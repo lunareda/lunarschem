@@ -69,3 +69,10 @@ In M6 Phase 1 ([ADR 0007](../../plan/adr/0007-assistant-panel-and-review-before-
 - **Config (`ai.config.get`, `ai.config.set`):** `ai_review_before_apply` defaults to `true`. When enabled, `edit.batch` calls tagged with `"source": "ai" | "assistant" | "agent"` automatically stage a proposal instead of mutating the schematic immediately.
 - **Dry-run staging & deterministic diff (`ai.proposal.stage`, `ai.proposal.list`):** Every proposal is dry-run validated with unconditional rollback before entering the bounded queue (`MAX_STAGED_PROPOSALS = 32`), producing a structured `DocumentDiff` of added/removed/modified wires, instances, pins, and document properties.
 - **Safe approval & rejection (`ai.proposal.approve`, `ai.proposal.reject`):** Proposals track `base_document_revision` and `base_hier_path`. Cross-sheet approval is always rejected; stale proposals require explicit `force: true`; approved proposals apply atomically as one grouped undo step (`command_id: "ai.proposal.approve"`).
+
+## UI-Independent BYOA Assistant (`crates/assistant`, M6 Phase 2)
+
+In M6 Phase 2, `crates/assistant` (`L3`, zero UI deps, `wasm32`-clean) implements the bring-your-own-agent protocol and tool-calling controller:
+- **Redacted secrets & transport traits (`SecretString`, `SecretStore`, `ChatTransport`):** `AssistantConfig` stores only a logical `api_key_slot`, never raw credentials; `SecretString` and auth `HttpHeader`s always redact in `Debug`.
+- **Dual wire adapters (`OpenAiCompatible` + `Anthropic`):** Translates one canonical `ChatMessage` history and `command_catalog()` tool list into `/v1/chat/completions` or `/v1/messages` payloads while excluding restricted commands (`ai.config.set`, `ai.proposal.{approve,reject}`, `doc.load`, `edit.{undo,redo,history.goto}`).
+- **Sans-I/O controller (`AssistantSession`):** `begin_user_turn` + `handle_http_response -> StepState` supports non-blocking desktop threads and `wasm32` `fetch`, coalescing each turn's mutating tool calls into one atomic `edit.batch` with `"source": "ai"`.

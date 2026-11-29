@@ -10,6 +10,7 @@ const LAYERS: &[(&str, u8)] = &[
     ("render", 1),
     ("engine", 2),
     ("mcp", 3),
+    ("assistant", 3),
     ("ui-egui", 3),
 ];
 const UI_DEPS: &[&str] = &["egui", "eframe", "winit", "wgpu", "rfd"];

@@ -1,0 +1,16 @@
+[package]
+name = "ferroschem-assistant"
+description = "UI-independent BYOA assistant protocol adapters, secret store trait, and safe tool-calling loop over ferroschem-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ferroschem-engine.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true
