@@ -431,6 +431,8 @@ impl FerroSchemUi {
             AppView::Home => show_home_page(self, ctx, &theme, &mut layout),
             AppView::Workspace => self.show_workspace(ctx, &theme, &mut layout),
         }
+        let toast_bounds = layout.canvas_rect.unwrap_or_else(|| ctx.screen_rect());
+        show_error_toast(self, ctx, &theme, toast_bounds, &mut layout);
         self.last_layout = layout;
     }
 
@@ -507,7 +509,6 @@ impl FerroSchemUi {
         let right_w = show_inspector_card(self, ctx, theme, canvas_rect_captured, layout);
         show_bottom_nav_pill(self, ctx, theme, canvas_rect_captured, layout);
         show_spice_preview_card(self, ctx, theme, canvas_rect_captured, layout);
-        show_error_toast(self, ctx, theme, canvas_rect_captured, layout);
         show_command_palette(self, ctx, theme, canvas_rect_captured, layout);
 
         let top_inset = layout
@@ -553,7 +554,7 @@ fn show_error_toast(
     ui_state: &mut FerroSchemUi,
     ctx: &egui::Context,
     theme: &UiTheme,
-    canvas_rect: egui::Rect,
+    bounds_rect: egui::Rect,
     layout: &mut ShellLayoutSnapshot,
 ) {
     let Some(msg) = ui_state.last_command_error.clone() else {
@@ -561,30 +562,34 @@ fn show_error_toast(
     };
     let bottom_y = layout
         .nav_pill_rect
-        .map_or(canvas_rect.bottom() - 56.0, |r| r.top() - 8.0);
+        .map_or(bounds_rect.bottom() - 20.0, |r| r.top() - 8.0);
     let offset = egui::Vec2::new(
-        canvas_rect.center().x - ctx.screen_rect().center().x,
+        bounds_rect.center().x - ctx.screen_rect().center().x,
         bottom_y - ctx.screen_rect().bottom(),
     );
+    let max_toast_w = (bounds_rect.width() - 48.0).clamp(200.0, 620.0);
     egui::Area::new(egui::Id::new("command_error_toast"))
         .order(egui::Order::Foreground)
         .anchor(egui::Align2::CENTER_BOTTOM, offset)
         .show(ctx, |ui| {
             theme.pill_frame().show(ui, |ui| {
+                ui.set_max_width(max_toast_w);
                 ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new(msg).small().color(theme.danger));
-                    if crate::icons::icon_button(
+                    ui.add(
+                        egui::Label::new(egui::RichText::new(msg).small().color(theme.danger))
+                            .wrap(),
+                    );
+                    let close_resp = crate::icons::icon_button(
                         ui,
                         crate::icons::IconId::Close,
                         "Dismiss error",
                         theme.text_muted,
                         true,
-                    )
-                    .clicked()
-                    {
+                    );
+                    if close_resp.clicked() {
                         ui_state.last_command_error = None;
                     }
-                    layout.register("toast.error.close");
+                    layout.register_rect("toast.error.close", close_resp.rect);
                 });
             });
         });

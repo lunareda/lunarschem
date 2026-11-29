@@ -29,6 +29,7 @@
         start_ferroschem,
         ferroschem_state_json,
         ferroschem_dispatch,
+        ferroschem_last_result_json,
       } from "./pkg/ferroschem_web.js";
 
       await init();
@@ -41,6 +42,9 @@
         },
         dispatch(cmd, params = {}) {
           return JSON.parse(ferroschem_dispatch(cmd, JSON.stringify(params)));
+        },
+        lastResult() {
+          return JSON.parse(ferroschem_last_result_json());
         },
       };
     </script>

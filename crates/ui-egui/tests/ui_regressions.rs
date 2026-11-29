@@ -1,0 +1,234 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Tier 2 headless `egui::Context` regression tests for Browser layer toggles,
+//! Home-view toast visibility, SPICE preview layout clearance, and responsive Home views.
+
+use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect};
+use ferroschem_core::LayerRole;
+use ferroschem_ui_egui::{AppView, FerroSchemUi, HomeSection};
+
+fn run_frame(
+    ui_state: &mut FerroSchemUi,
+    ctx: &egui::Context,
+    input: RawInput,
+) -> egui::FullOutput {
+    ctx.run(input, |ctx| {
+        ui_state.ui(ctx);
+    })
+}
+
+fn default_input(width: f32, height: f32) -> RawInput {
+    RawInput {
+        screen_rect: Some(Rect::from_min_max(Pos2::ZERO, Pos2::new(width, height))),
+        ..RawInput::default()
+    }
+}
+
+fn click_at(ui_state: &mut FerroSchemUi, ctx: &egui::Context, width: f32, height: f32, pos: Pos2) {
+    let mut press = default_input(width, height);
+    press.events.push(Event::PointerMoved(pos));
+    press.events.push(Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
+    run_frame(ui_state, ctx, press);
+
+    let mut release = default_input(width, height);
+    release.events.push(Event::PointerMoved(pos));
+    release.events.push(Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    run_frame(ui_state, ctx, release);
+}
+
+#[test]
+fn browser_layer_single_click_and_press_drag_toggle_reliably() -> Result<(), &'static str> {
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    // Run two warmup frames so floating `Area` rects settle.
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+
+    let wires_rect = app
+        .last_layout
+        .control_rects
+        .get("browser.layer.Wires")
+        .copied()
+        .ok_or("missing browser.layer.Wires rect")?;
+    let body_rect = app
+        .last_layout
+        .control_rects
+        .get("browser.layer.Symbol Body")
+        .copied()
+        .ok_or("missing browser.layer.Symbol Body rect")?;
+
+    // 1. Multi-frame normal click on `Wires` must hide it and keep it hidden after release.
+    click_at(&mut app, &ctx, 1280.0, 800.0, wires_rect.center());
+    assert!(
+        app.hidden_layers.contains(&LayerRole::Wire),
+        "single click must hide Wires layer instead of double-toggling on release"
+    );
+
+    // 2. A second normal click restores `Wires`.
+    click_at(&mut app, &ctx, 1280.0, 800.0, wires_rect.center());
+    assert!(
+        !app.hidden_layers.contains(&LayerRole::Wire),
+        "second click must restore Wires layer"
+    );
+
+    // 3. Press on `Wires` and drag across `Symbol Body` while holding primary button
+    //    must hide both layers and keep them hidden on release.
+    let mut press = default_input(1280.0, 800.0);
+    press.events.push(Event::PointerMoved(wires_rect.center()));
+    press.events.push(Event::PointerButton {
+        pos: wires_rect.center(),
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
+    run_frame(&mut app, &ctx, press);
+
+    let mut sweep = default_input(1280.0, 800.0);
+    sweep.events.push(Event::PointerMoved(body_rect.center()));
+    run_frame(&mut app, &ctx, sweep);
+
+    let mut release = default_input(1280.0, 800.0);
+    release.events.push(Event::PointerMoved(body_rect.center()));
+    release.events.push(Event::PointerButton {
+        pos: body_rect.center(),
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    run_frame(&mut app, &ctx, release);
+
+    assert!(app.hidden_layers.contains(&LayerRole::Wire));
+    assert!(app.hidden_layers.contains(&LayerRole::SymbolBody));
+    Ok(())
+}
+
+#[test]
+fn toast_notice_renders_and_dismisses_on_home_view() -> Result<(), &'static str> {
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new_on_home();
+    app.last_command_error = Some("Browser file picker arrives in M7.".to_owned());
+
+    run_frame(&mut app, &ctx, default_input(928.0, 740.0));
+    run_frame(&mut app, &ctx, default_input(928.0, 740.0));
+
+    assert_eq!(app.view, AppView::Home);
+    let close_rect = app
+        .last_layout
+        .control_rects
+        .get("toast.error.close")
+        .copied()
+        .ok_or("toast.error.close must render on Home view")?;
+    assert!(
+        close_rect.right() <= 928.0,
+        "toast close button must stay inside viewport"
+    );
+
+    click_at(&mut app, &ctx, 928.0, 740.0, close_rect.center());
+    assert!(
+        app.last_command_error.is_none(),
+        "clicking toast close on Home must dismiss the notice"
+    );
+    Ok(())
+}
+
+#[test]
+fn spice_preview_card_clears_browser_and_inspector_panels() -> Result<(), &'static str> {
+    for (w, h) in [(928.0_f32, 740.0_f32), (1280.0_f32, 800.0_f32)] {
+        let ctx = egui::Context::default();
+        let mut app = FerroSchemUi::new();
+        app.generate_spice_preview();
+
+        // Two frames so floating `Area` panels converge to final rects.
+        run_frame(&mut app, &ctx, default_input(w, h));
+        run_frame(&mut app, &ctx, default_input(w, h));
+
+        let browser = app.last_layout.browser_rect.ok_or("missing browser_rect")?;
+        let inspector = app
+            .last_layout
+            .inspector_rect
+            .ok_or("missing inspector_rect")?;
+        let spice = app
+            .last_layout
+            .spice_preview_rect
+            .ok_or("missing spice_preview_rect")?;
+
+        assert!(
+            spice.left() >= browser.right() - 1.0,
+            "SPICE card left ({}) overlaps Browser right ({}) at {w}x{h}",
+            spice.left(),
+            browser.right()
+        );
+        assert!(
+            spice.right() <= inspector.left() + 1.0,
+            "SPICE card right ({}) overlaps Inspector left ({}) at {w}x{h}",
+            spice.right(),
+            inspector.left()
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn home_sample_cards_and_shortcuts_fit_within_narrow_viewport() -> Result<(), &'static str> {
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new_on_home();
+
+    // Start page at narrow 638x740 viewport: all 3 sample cards must stay inside 638px
+    // and wrap vertically into multiple rows instead of overflowing horizontally.
+    run_frame(&mut app, &ctx, default_input(638.0, 740.0));
+    run_frame(&mut app, &ctx, default_input(638.0, 740.0));
+
+    let mut card_tops = Vec::new();
+    for id in [
+        "home.sample.rc_lowpass",
+        "home.sample.divider_fsch",
+        "home.sample.res_sym",
+    ] {
+        let rect = app
+            .last_layout
+            .control_rects
+            .get(id)
+            .copied()
+            .ok_or("missing sample card rect")?;
+        assert!(
+            rect.right() <= 638.0,
+            "sample card `{id}` overflows 638px viewport (right = {})",
+            rect.right()
+        );
+        card_tops.push(rect.top());
+    }
+    assert!(
+        card_tops[2] > card_tops[0] + 20.0,
+        "third sample card must wrap below first card at 638px width (tops = {card_tops:?})"
+    );
+
+    // Shortcuts page at narrow 638x740 viewport: no row may overflow 638px horizontally.
+    app.home_section = HomeSection::Shortcuts;
+    run_frame(&mut app, &ctx, default_input(638.0, 740.0));
+    run_frame(&mut app, &ctx, default_input(638.0, 740.0));
+
+    let shortcut_rects: Vec<_> = app
+        .last_layout
+        .control_rects
+        .iter()
+        .filter(|(k, _)| k.starts_with("home.shortcut."))
+        .collect();
+    assert!(!shortcut_rects.is_empty());
+    for (id, rect) in shortcut_rects {
+        assert!(
+            rect.right() <= 638.0,
+            "shortcut row `{id}` overflows 638px viewport (right = {})",
+            rect.right()
+        );
+    }
+    Ok(())
+}

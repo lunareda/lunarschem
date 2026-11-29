@@ -48,13 +48,27 @@ pub fn show_home_page(
             }
         });
 
+    let inner_margin = if ctx.screen_rect().width() < 720.0 {
+        16
+    } else {
+        24
+    };
     egui::CentralPanel::default()
-        .frame(egui::Frame::new().fill(theme.surface_base).inner_margin(24))
-        .show(ctx, |ui| match ui_state.home_section {
-            HomeSection::Start => show_home_start_content(ui_state, ui, theme, layout),
-            HomeSection::Preferences => show_home_preferences(ui_state, ui, theme, layout),
-            HomeSection::Shortcuts => show_home_shortcuts(ui, theme),
-            HomeSection::About => show_home_about(ui, theme),
+        .frame(
+            egui::Frame::new()
+                .fill(theme.surface_base)
+                .inner_margin(inner_margin),
+        )
+        .show(ctx, |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt("home_content_scroll")
+                .auto_shrink([false, false])
+                .show(ui, |ui| match ui_state.home_section {
+                    HomeSection::Start => show_home_start_content(ui_state, ui, theme, layout),
+                    HomeSection::Preferences => show_home_preferences(ui_state, ui, theme, layout),
+                    HomeSection::Shortcuts => show_home_shortcuts(ui, theme, layout),
+                    HomeSection::About => show_home_about(ui, theme),
+                });
         });
 }
 
@@ -71,7 +85,7 @@ fn show_home_start_content(
     );
     ui.add_space(12.0);
 
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         if ui.button("+ New Blank Schematic").clicked() {
             ui_state.open_new_tab();
             ui_state.view = AppView::Workspace;
@@ -88,34 +102,53 @@ fn show_home_start_content(
     ui.label(RichText::new("Curated Samples").strong());
     ui.add_space(6.0);
 
+    // Lay out sample cards in explicit rows sized to `ui.available_width()`.
+    // `ui.horizontal_wrapped` only wraps inline widgets in egui; nested `Frame`/`vertical`
+    // containers do not wrap reliably and previously overflowed narrow/split viewports.
+    const CARD_CHROME_X: f32 = 22.0;
+    const TARGET_CARD_OUTER: f32 = 250.0;
+    let samples = builtin_samples();
+    let avail_w = ui.available_width().max(180.0);
+    let spacing = ui.spacing().item_spacing.x;
+    let cols = (((avail_w + spacing) / (TARGET_CARD_OUTER + spacing)).floor() as usize)
+        .clamp(1, samples.len().max(1));
+    let card_outer_w =
+        ((avail_w - spacing * (cols.saturating_sub(1) as f32)) / (cols as f32)).clamp(160.0, 260.0);
+    let card_inner_w = (card_outer_w - CARD_CHROME_X).max(138.0);
+
     let mut chosen_sample = None;
-    ui.horizontal_wrapped(|ui| {
-        for sample in builtin_samples() {
-            theme.card_frame().show(ui, |ui| {
-                ui.vertical(|ui| {
-                    ui.set_min_width(230.0);
-                    ui.set_max_width(240.0);
-                    ui.label(RichText::new(sample.title).strong());
-                    ui.label(
-                        RichText::new(sample.subtitle)
-                            .small()
-                            .color(theme.text_muted),
-                    );
-                    ui.add_space(6.0);
-                    if ui.button(format!("Open {}", sample.doc_name)).clicked() {
-                        chosen_sample = Some(sample);
-                    }
-                    layout.register(format!("home.sample.{}", sample.id));
+    for row in samples.chunks(cols) {
+        ui.horizontal(|ui| {
+            for sample in row {
+                let card = theme.card_frame().show(ui, |ui| {
+                    ui.vertical(|ui| {
+                        ui.set_width(card_inner_w);
+                        ui.label(RichText::new(sample.title).strong());
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(sample.subtitle)
+                                    .small()
+                                    .color(theme.text_muted),
+                            )
+                            .wrap(),
+                        );
+                        ui.add_space(6.0);
+                        if ui.button(format!("Open {}", sample.doc_name)).clicked() {
+                            chosen_sample = Some(sample);
+                        }
+                    });
                 });
-            });
-        }
-    });
+                layout.register_rect(format!("home.sample.{}", sample.id), card.response.rect);
+            }
+        });
+        ui.add_space(6.0);
+    }
     if let Some(sample) = chosen_sample {
         ui_state.load_sample(sample);
         ui_state.view = AppView::Workspace;
     }
 
-    ui.add_space(18.0);
+    ui.add_space(12.0);
     ui.label(RichText::new("Recent").strong());
     ui.add_space(4.0);
     if ui_state.recent_docs.is_empty() {
@@ -136,7 +169,7 @@ fn show_home_preferences(
     ui.heading("Preferences");
     ui.add_space(10.0);
     ui.label(RichText::new("UI Chrome Theme (decoupled from canvas palette)").strong());
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         for id in UiThemeId::all() {
             if ui
                 .selectable_label(ui_state.theme_id == id, id.label())
@@ -150,7 +183,7 @@ fn show_home_preferences(
 
     ui.add_space(12.0);
     ui.label(RichText::new("Schematic Canvas Palette").strong());
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         for (preset, label) in [
             (PalettePreset::DarkIc, "Dark IC"),
             (PalettePreset::LightCad, "Light CAD"),
@@ -168,7 +201,7 @@ fn show_home_preferences(
 
     ui.add_space(12.0);
     ui.label(RichText::new("Canvas Navigation Preset").strong());
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         for preset in NavigationPreset::all() {
             if ui
                 .selectable_label(ui_state.navigation.preset == preset, preset.label())
@@ -203,7 +236,7 @@ fn show_home_preferences(
     );
 }
 
-fn show_home_shortcuts(ui: &mut egui::Ui, theme: &UiTheme) {
+fn show_home_shortcuts(ui: &mut egui::Ui, theme: &UiTheme, layout: &mut ShellLayoutSnapshot) {
     let mod_key = crate::types::primary_mod_label();
     let shift_mod = crate::types::shift_mod_label();
     ui.heading("Keyboard Shortcuts");
@@ -271,8 +304,8 @@ fn show_home_shortcuts(ui: &mut egui::Ui, theme: &UiTheme) {
             "Cancel wire / return to Select / clear selection",
         ),
     ];
-    for (key, desc) in rows {
-        ui.horizontal(|ui| {
+    for (idx, (key, desc)) in rows.into_iter().enumerate() {
+        let row_resp = ui.horizontal_wrapped(|ui| {
             ui.label(
                 RichText::new(format!("[{key}]"))
                     .strong()
@@ -280,6 +313,8 @@ fn show_home_shortcuts(ui: &mut egui::Ui, theme: &UiTheme) {
             );
             ui.label(desc);
         });
+        layout.register_rect(format!("home.shortcut.{idx}"), row_resp.response.rect);
+        ui.add_space(2.0);
     }
 }
 
@@ -289,7 +324,7 @@ fn show_home_about(ui: &mut egui::Ui, theme: &UiTheme) {
     ui.label("Open-source pure-Rust schematic capture and netlisting tool (GPL-3.0-or-later).");
     ui.label(
         RichText::new(
-            "M4 Schematic Editor: L1 ferroschem-render/netlist + L2 ferroschem-engine + L3 egui",
+            "M5 Schematic Editor, Netlister, CLI & MCP: L1 ferroschem-render/netlist + L2 ferroschem-engine + L3 egui/mcp",
         )
         .small()
         .color(theme.text_muted),

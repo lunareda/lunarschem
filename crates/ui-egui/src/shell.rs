@@ -638,40 +638,69 @@ pub fn show_spice_preview_card(
         return;
     };
 
-    let pos = Pos2::new(
-        canvas_rect.left() + FLOATING_SIDE_WIDTH + FLOATING_MARGIN * 3.0,
-        canvas_rect.top() + 56.0,
-    );
-    let max_w =
-        (canvas_rect.width() - FLOATING_SIDE_WIDTH * 2.0 - FLOATING_MARGIN * 6.0).max(260.0);
-    let max_h = (canvas_rect.height() - 140.0).max(160.0);
+    // Frame horizontal chrome: `inner_margin` (10 * 2) + 1px stroke each side.
+    const CARD_CHROME_X: f32 = 22.0;
 
-    Area::new(Id::new("spice_preview_card"))
+    let left_edge = layout.browser_rect.map_or(
+        canvas_rect.left() + FLOATING_SIDE_WIDTH + FLOATING_MARGIN * 2.0,
+        |r| r.right() + FLOATING_MARGIN,
+    );
+    let right_edge = layout
+        .inspector_rect
+        .map_or(canvas_rect.right() - FLOATING_MARGIN, |r| {
+            r.left() - FLOATING_MARGIN
+        });
+    let top_y = layout
+        .ribbon_rect
+        .map_or(canvas_rect.top() + 56.0, |r| r.bottom() + 8.0);
+    let bottom_y = layout
+        .nav_pill_rect
+        .map_or(canvas_rect.bottom() - 56.0, |r| r.top() - 8.0);
+
+    let corridor_w = right_edge - left_edge;
+    let (pos_x, outer_w) = if corridor_w >= 200.0 {
+        let w = corridor_w.min(520.0);
+        // Center neatly inside the unoccluded corridor between Browser and Inspector.
+        (left_edge + (corridor_w - w) * 0.5, w)
+    } else {
+        // Very narrow viewport fallback: center over the canvas without clipping off-screen.
+        let w = (canvas_rect.width() - FLOATING_MARGIN * 2.0).clamp(180.0, 360.0);
+        (canvas_rect.center().x - w * 0.5, w)
+    };
+    let inner_w = (outer_w - CARD_CHROME_X).max(150.0);
+    let max_h = (bottom_y - top_y - 22.0).max(140.0);
+    let pos = Pos2::new(pos_x, top_y);
+
+    let area = Area::new(Id::new("spice_preview_card"))
         .order(Order::Foreground)
         .fixed_pos(pos)
         .show(ctx, |ui| {
             theme.card_frame().show(ui, |ui| {
-                ui.set_max_width(max_w);
+                ui.set_width(inner_w);
+                ui.set_max_width(inner_w);
                 ui.set_max_height(max_h);
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("SPICE Netlist").strong().color(theme.accent));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if icon_button(ui, IconId::Close, "Close", theme.text_muted, true).clicked()
-                        {
+                        let close_resp =
+                            icon_button(ui, IconId::Close, "Close", theme.text_muted, true);
+                        if close_resp.clicked() {
                             ui_state.show_spice_preview = false;
                         }
-                        layout.register("spice_preview.close");
+                        layout.register_rect("spice_preview.close", close_resp.rect);
                     });
                 });
                 ui.separator();
                 egui::ScrollArea::both()
                     .id_salt("spice_preview_scroll")
-                    .max_height((max_h - 48.0).max(100.0))
+                    .max_width(inner_w)
+                    .max_height((max_h - 48.0).max(90.0))
                     .show(ui, |ui| {
                         ui.label(RichText::new(spice_text).monospace().small());
                     });
             });
         });
+    layout.spice_preview_rect = Some(area.response.rect);
 }
 
 /// Centered floating Bottom 2D Navigation Pill (Zoom, Fit `F`, Grid `G`, world coords).

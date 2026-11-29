@@ -71,4 +71,13 @@ Opening a native macOS window on every test run is slow and brittle in CI. Becau
 
 - `RawInput` supplies synthetic screen size (`1280×800`), pointer moves, and primary mouse press/release events.
 - `FullOutput` lets tests assert `!output.shapes.is_empty()` and check keyboard focus (`ctx.memory(|m| m.focused()) == None`).
-- [`ShellLayoutSnapshot`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/ui-egui/src/app.rs#L61-L78) records deterministic widget control IDs (`"top.home"`, `"nav.fit"`, `"history.first"`, `"canvas.viewport"`, etc.) plus exact panel rectangles so regressions like collapsing-panel canvas jitter or accidental AI control leaks fail immediately in `cargo test`.
+- [`ShellLayoutSnapshot`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/ui-egui/src/types.rs#L279-L299) records deterministic widget control IDs (`"top.home"`, `"nav.fit"`, `"history.first"`, `"canvas.viewport"`, etc.) plus exact panel and control rectangles (`control_rects`, `spice_preview_rect`) so regressions like collapsing-panel canvas jitter, overlapping floating cards, or accidental AI control leaks fail immediately in `cargo test`.
+
+---
+
+## 5. Two Subtle `egui` Pitfalls Caught in Live QA
+
+Live browser testing exposed two classic immediate-mode `egui` traps worth remembering:
+
+1. **Press-and-drag vs. `resp.clicked()` double-toggle (`browser.rs`):** A normal click spans two frames — mouse-down on Frame *N* (`primary_pressed() == true`) and mouse-up on Frame *N+1* (`resp.clicked() == true`). Toggling on *both* `pointer_down` and `resp.clicked()` toggles the layer off on press and immediately toggles it right back on release! Instead, start the sweep only on `primary_pressed()` + `ui.rect_contains_pointer(resp.rect)`, record `had_pointer_drag` before clearing `drag_target` on release, and only fire `resp.clicked()` as a keyboard-accessibility fallback when `!had_pointer_drag`. Using `ui.rect_contains_pointer` (instead of `resp.hovered()`) also ensures dragging from row A into row B still hits row B even while row A owns `egui`'s active pointer press.
+2. **Wrapping nested cards (`home.rs`):** `ui.horizontal_wrapped(...)` wraps inline widgets (`Label`, `Button`, `SelectableLabel`), *not* nested `Frame::show` + `ui.vertical` card containers. Computing the column count explicitly from `ui.available_width()` and chunking cards with `.chunks(cols)` inside a `ScrollArea::vertical()` keeps the Home gallery responsive from 638 px narrow panes up to wide desktop monitors. Both behaviors are now pinned by multi-frame Tier 2 regression tests in [`crates/ui-egui/tests/ui_regressions.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/ui-egui/tests/ui_regressions.rs).

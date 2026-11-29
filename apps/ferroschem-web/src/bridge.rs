@@ -53,11 +53,13 @@ pub struct WebStatusSnapshot {
     pub offset_y: f64,
     pub show_grid: bool,
     pub show_pins: bool,
+    pub hidden_layers: Vec<String>,
     pub browser_collapsed: bool,
     pub inspector_collapsed: bool,
     pub show_ai_features: bool,
     pub selection: String,
     pub active_tool: String,
+    pub wire_elbow: String,
     pub wire_count: usize,
     pub instance_count: usize,
     pub revision: u64,
@@ -65,8 +67,10 @@ pub struct WebStatusSnapshot {
     pub history_cursor: usize,
     pub tab_count: usize,
     pub dirty: bool,
+    pub toast_error: Option<String>,
     pub canvas_rect: Option<WebRect>,
     pub unoccluded_rect: Option<WebRect>,
+    pub spice_preview_rect: Option<WebRect>,
     pub registered_controls: Vec<String>,
 }
 
@@ -117,11 +121,13 @@ pub fn snapshot_ui(ui: &FerroSchemUi) -> WebStatusSnapshot {
         offset_y: ui.camera.offset.y,
         show_grid: ui.show_grid,
         show_pins: ui.show_pins,
+        hidden_layers: ui.hidden_layers.iter().map(|r| format!("{r:?}")).collect(),
         browser_collapsed: ui.browser_collapsed,
         inspector_collapsed: ui.inspector_collapsed,
         show_ai_features: ui.show_ai_features,
         selection,
         active_tool,
+        wire_elbow: ui.wire_draw.elbow.short_label().to_owned(),
         wire_count,
         instance_count,
         revision: ui.session.revision(),
@@ -129,8 +135,10 @@ pub fn snapshot_ui(ui: &FerroSchemUi) -> WebStatusSnapshot {
         history_cursor: hist.cursor(),
         tab_count: ui.tab_count(),
         dirty: ui.is_active_dirty(),
+        toast_error: ui.last_command_error.clone(),
         canvas_rect: ui.last_layout.canvas_rect.map(WebRect::from),
         unoccluded_rect: ui.last_layout.unoccluded_rect.map(WebRect::from),
+        spice_preview_rect: ui.last_layout.spice_preview_rect.map(WebRect::from),
         registered_controls: ui.last_layout.registered_controls.iter().cloned().collect(),
     }
 }
@@ -334,6 +342,7 @@ pub fn apply_bridge_command(
 struct BridgeChannel {
     pending: Vec<(String, Value)>,
     latest_snapshot: Option<WebStatusSnapshot>,
+    last_result: Option<Value>,
     egui_ctx: Option<egui::Context>,
 }
 
@@ -385,6 +394,20 @@ impl SharedBridge {
             .ok()
             .and_then(|guard| guard.latest_snapshot.clone())
     }
+
+    pub fn publish_result(&self, result: Value) {
+        if let Ok(mut guard) = self.inner.lock() {
+            guard.last_result = Some(result);
+        }
+    }
+
+    #[must_use]
+    pub fn last_result(&self) -> Option<Value> {
+        self.inner
+            .lock()
+            .ok()
+            .and_then(|guard| guard.last_result.clone())
+    }
 }
 
 #[cfg(test)]
@@ -432,6 +455,16 @@ mod tests {
         let ui = FerroSchemUi::new();
         bridge.publish_snapshot(snapshot_ui(&ui));
         assert!(bridge.latest_snapshot().is_some());
+
+        bridge
+            .publish_result(json!({ "ok": true, "command": "net.list", "result": { "nets": [] } }));
+        let res = bridge.last_result();
+        assert_eq!(
+            res.as_ref()
+                .and_then(|v| v.get("command"))
+                .and_then(Value::as_str),
+            Some("net.list")
+        );
     }
 
     #[test]

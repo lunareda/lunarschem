@@ -66,10 +66,24 @@ mod wasm_entry {
     impl eframe::App for WebApp {
         fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
             for (cmd, params) in self.bridge.drain_commands() {
-                if let Err(err) = apply_bridge_command(&mut self.ui, &cmd, &params) {
-                    web_sys::console::warn_1(&JsValue::from_str(&format!(
-                        "ferroschem dispatch `{cmd}` error: {err}"
-                    )));
+                match apply_bridge_command(&mut self.ui, &cmd, &params) {
+                    Ok(result) => {
+                        self.bridge.publish_result(json!({
+                            "ok": true,
+                            "command": cmd,
+                            "result": result,
+                        }));
+                    }
+                    Err(err) => {
+                        self.bridge.publish_result(json!({
+                            "ok": false,
+                            "command": cmd,
+                            "error": err,
+                        }));
+                        web_sys::console::warn_1(&JsValue::from_str(&format!(
+                            "ferroschem dispatch `{cmd}` error: {err}"
+                        )));
+                    }
                 }
             }
             self.handle_dropped_files(ctx);
@@ -110,6 +124,15 @@ mod wasm_entry {
         match shared_bridge().latest_snapshot() {
             Some(snap) => serde_json::to_string(&snap).unwrap_or_else(|_| "{}".to_owned()),
             None => "{}".to_owned(),
+        }
+    }
+
+    /// Return the JSON payload produced by the most recent dispatched command.
+    #[wasm_bindgen]
+    pub fn ferroschem_last_result_json() -> String {
+        match shared_bridge().last_result() {
+            Some(val) => serde_json::to_string(&val).unwrap_or_else(|_| "null".to_owned()),
+            None => "null".to_owned(),
         }
     }
 

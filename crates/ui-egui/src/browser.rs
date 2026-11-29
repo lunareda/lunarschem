@@ -256,7 +256,11 @@ fn show_layer_toggles(
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
 ) {
-    let pointer_down = ui.input(|i| i.pointer.primary_down());
+    let (pointer_down, pointer_pressed) =
+        ui.input(|i| (i.pointer.primary_down(), i.pointer.primary_pressed()));
+    // Capture whether a press-and-drag gesture was active *before* clearing on release.
+    // This prevents `resp.clicked()` on the release frame from undoing the press-frame toggle.
+    let had_pointer_drag = drag_target.is_some();
     if !pointer_down {
         *drag_target = None;
     }
@@ -270,17 +274,26 @@ fn show_layer_toggles(
             theme.text_muted
         };
         let resp = icon_label_button(ui, icon, label, visible, color);
-        if resp.clicked() || (resp.hovered() && pointer_down && drag_target.is_none()) {
+        // Use `rect_contains_pointer` instead of `resp.hovered()` so sweeping across
+        // sibling rows while primary is held still hits rows even while the first button
+        // owns egui's active pointer press.
+        let pointer_over = ui.rect_contains_pointer(resp.rect);
+        if pointer_pressed && pointer_over && drag_target.is_none() {
             let next_visible = !visible;
-            *drag_target = Some(next_visible);
+            if pointer_down {
+                *drag_target = Some(next_visible);
+            }
             set_layer_visibility(hidden_layers, role, next_visible);
-        } else if resp.hovered()
-            && pointer_down
+        } else if pointer_down
+            && pointer_over
             && let Some(target_vis) = *drag_target
         {
             set_layer_visibility(hidden_layers, role, target_vis);
+        } else if resp.clicked() && !had_pointer_drag && !pointer_pressed {
+            // Accessibility fallback: keyboard activation (Enter/Space on focused button).
+            set_layer_visibility(hidden_layers, role, !visible);
         }
-        layout.register(format!("browser.layer.{label}"));
+        layout.register_rect(format!("browser.layer.{label}"), resp.rect);
     }
 }
 

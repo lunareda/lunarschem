@@ -285,12 +285,20 @@ pub struct ShellLayoutSnapshot {
     pub browser_rect: Option<Rect>,
     pub inspector_rect: Option<Rect>,
     pub nav_pill_rect: Option<Rect>,
+    pub spice_preview_rect: Option<Rect>,
     pub registered_controls: BTreeSet<String>,
+    pub control_rects: BTreeMap<String, Rect>,
 }
 
 impl ShellLayoutSnapshot {
     pub fn register(&mut self, id: impl Into<String>) {
         self.registered_controls.insert(id.into());
+    }
+
+    pub fn register_rect(&mut self, id: impl Into<String>, rect: Rect) {
+        let key = id.into();
+        self.registered_controls.insert(key.clone());
+        self.control_rects.insert(key, rect);
     }
 }
 
