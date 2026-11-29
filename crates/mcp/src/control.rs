@@ -1,0 +1,250 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Loopback control client, per-launch 256-bit `getrandom` bearer token,
+//! and `0o600` runtime discovery file helpers (`#[cfg(not(target_arch = "wasm32"))]`).
+
+use std::fmt::Write as _;
+use std::fs::{self, File, OpenOptions};
+use std::io::{BufReader, Read};
+use std::net::{SocketAddr, TcpStream};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::protocol::MAX_RPC_LINE_BYTES;
+use crate::server::{CommandBackend, LineRead, read_bounded_line, write_json_line};
+
+const MAX_DISCOVERY_BYTES: u64 = 64 * 1024;
+const DEFAULT_CONTROL_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Generate a 256-bit (64-hex-char) random bearer token via OS CSPRNG.
+pub fn generate_token() -> Result<String, String> {
+    let mut bytes = [0_u8; 32];
+    getrandom::fill(&mut bytes).map_err(|e| format!("failed to generate random token: {e}"))?;
+    let mut out = String::with_capacity(64);
+    for b in bytes {
+        let _ = write!(out, "{b:02x}");
+    }
+    Ok(out)
+}
+
+/// Constant-time byte-slice comparison for bearer token verification.
+#[must_use]
+pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0_u8;
+    for (&lhs, &rhs) in a.iter().zip(b.iter()) {
+        diff |= lhs ^ rhs;
+    }
+    diff == 0
+}
+
+/// Discovery record written by a running `ferroschem-desktop` instance.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SessionDiscovery {
+    pub pid: u32,
+    pub addr: String,
+    pub token: String,
+    pub version: String,
+    pub started_unix_secs: u64,
+}
+
+/// Default per-user runtime directory for control channel discovery files.
+#[must_use]
+pub fn default_runtime_dir() -> PathBuf {
+    if let Ok(xdg) = std::env::var("XDG_RUNTIME_DIR")
+        && !xdg.is_empty()
+    {
+        return PathBuf::from(xdg).join("ferroschem");
+    }
+    if let Ok(home) = std::env::var("HOME")
+        && !home.is_empty()
+    {
+        return PathBuf::from(home)
+            .join(".cache")
+            .join("ferroschem")
+            .join("run");
+    }
+    std::env::temp_dir().join("ferroschem-run")
+}
+
+/// Default discovery file path (`<runtime_dir>/session.json`).
+#[must_use]
+pub fn default_session_file() -> PathBuf {
+    default_runtime_dir().join("session.json")
+}
+
+/// Write a discovery JSON file with restrictive permissions (`0o600` on Unix).
+pub fn write_discovery_file(path: &Path, info: &SessionDiscovery) -> Result<(), String> {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("failed to create runtime dir {}: {e}", parent.display()))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(parent, fs::Permissions::from_mode(0o700));
+        }
+    }
+
+    let json = serde_json::to_string_pretty(info)
+        .map_err(|e| format!("failed to serialize discovery info: {e}"))?;
+
+    let mut opts = OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+
+    let mut file = opts
+        .open(path)
+        .map_err(|e| format!("failed to open {}: {e}", path.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        file.set_permissions(fs::Permissions::from_mode(0o600))
+            .map_err(|e| format!("failed to chmod {}: {e}", path.display()))?;
+    }
+
+    use std::io::Write as _;
+    file.write_all(json.as_bytes())
+        .map_err(|e| format!("failed to write {}: {e}", path.display()))
+}
+
+/// Read and parse a discovery JSON file under a 64 KiB size cap.
+pub fn read_discovery_file(path: &Path) -> Result<SessionDiscovery, String> {
+    let file = File::open(path).map_err(|e| {
+        format!(
+            "cannot open control session file {}: {e} (is ferroschem-desktop running?)",
+            path.display()
+        )
+    })?;
+    let mut buf = Vec::new();
+    file.take(MAX_DISCOVERY_BYTES.saturating_add(1))
+        .read_to_end(&mut buf)
+        .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
+    if buf.len() as u64 > MAX_DISCOVERY_BYTES {
+        return Err(format!(
+            "control session file {} exceeds size limit ({MAX_DISCOVERY_BYTES} bytes)",
+            path.display()
+        ));
+    }
+    serde_json::from_slice(&buf).map_err(|e| format!("invalid discovery JSON: {e}"))
+}
+
+/// Authenticated client talking to a running FerroSchem desktop control channel.
+#[derive(Debug, Clone)]
+pub struct ControlClient {
+    addr: String,
+    token: String,
+    timeout: Duration,
+}
+
+impl ControlClient {
+    #[must_use]
+    pub fn new(addr: impl Into<String>, token: impl Into<String>) -> Self {
+        Self {
+            addr: addr.into(),
+            token: token.into(),
+            timeout: DEFAULT_CONTROL_TIMEOUT,
+        }
+    }
+
+    pub fn from_discovery_file(path: &Path) -> Result<Self, String> {
+        let info = read_discovery_file(path)?;
+        Ok(Self::new(info.addr, info.token))
+    }
+
+    pub fn from_default_discovery() -> Result<Self, String> {
+        Self::from_discovery_file(&default_session_file())
+    }
+
+    #[must_use]
+    pub const fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
+    }
+
+    #[must_use]
+    pub fn addr(&self) -> &str {
+        &self.addr
+    }
+
+    /// Ping the live desktop instance and return its metadata (`ok`, `pid`, `version`).
+    pub fn ping(&self) -> Result<Value, String> {
+        self.send_request("ping", json!({}))
+    }
+
+    /// Execute one engine command (`Session::execute`) on the live desktop session.
+    pub fn execute(&self, command_id: &str, params: &Value) -> Result<Value, String> {
+        self.send_request(
+            "execute",
+            json!({
+                "id": command_id,
+                "params": params,
+            }),
+        )
+    }
+
+    fn send_request(&self, method: &str, params: Value) -> Result<Value, String> {
+        let sock_addr: SocketAddr = self
+            .addr
+            .parse()
+            .map_err(|e| format!("invalid control address `{}`: {e}", self.addr))?;
+        if !sock_addr.ip().is_loopback() {
+            return Err(format!(
+                "refusing non-loopback control address `{sock_addr}`"
+            ));
+        }
+
+        let mut stream = TcpStream::connect_timeout(&sock_addr, self.timeout)
+            .map_err(|e| format!("failed to connect to control channel {sock_addr}: {e}"))?;
+        let _ = stream.set_read_timeout(Some(self.timeout));
+        let _ = stream.set_write_timeout(Some(self.timeout));
+
+        let req = json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "token": self.token,
+            "method": method,
+            "params": params,
+        });
+        write_json_line(&mut stream, &req)?;
+
+        let mut reader = BufReader::new(&stream);
+        let line = match read_bounded_line(&mut reader, MAX_RPC_LINE_BYTES)? {
+            LineRead::Line(line) => line,
+            LineRead::Eof => {
+                return Err("control channel closed connection without response".to_owned());
+            }
+            LineRead::TooLong => {
+                return Err("control channel response exceeded maximum line size".to_owned());
+            }
+        };
+
+        let resp: Value = serde_json::from_str(&line)
+            .map_err(|e| format!("invalid JSON from control channel: {e}"))?;
+        if let Some(err) = resp.get("error") {
+            let msg = err
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or("control channel returned error");
+            return Err(msg.to_owned());
+        }
+        resp.get("result")
+            .cloned()
+            .ok_or_else(|| "missing `result` in control channel response".to_owned())
+    }
+}
+
+impl CommandBackend for ControlClient {
+    fn execute(&mut self, command_id: &str, params: &Value) -> Result<Value, String> {
+        ControlClient::execute(self, command_id, params)
+    }
+}

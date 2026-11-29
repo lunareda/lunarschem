@@ -14,6 +14,8 @@ pub const ERR_INVALID_REQUEST: i64 = -32600;
 pub const ERR_METHOD_NOT_FOUND: i64 = -32601;
 pub const ERR_INVALID_PARAMS: i64 = -32602;
 pub const ERR_INTERNAL: i64 = -32603;
+pub const ERR_COMMAND_FAILED: i64 = -32000;
+pub const ERR_UNAUTHORIZED: i64 = -32001;
 
 /// Negotiate the MCP protocol version requested by the client.
 #[must_use]

@@ -13,9 +13,17 @@
     clippy::unreachable
 )]
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod control;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod control_server;
 pub mod protocol;
 pub mod server;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub use control::{ControlClient, SessionDiscovery, default_session_file};
+#[cfg(not(target_arch = "wasm32"))]
+pub use control_server::{ControlRequest, ControlServer};
 pub use protocol::{
     MAX_RPC_LINE_BYTES, MCP_PROTOCOL_VERSION, command_id_to_tool_name, mcp_tools_from_catalog,
     tool_name_to_command_id,

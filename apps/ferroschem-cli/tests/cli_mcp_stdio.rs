@@ -20,7 +20,7 @@ impl TempDirGuard {
     fn new(prefix: &str) -> Result<Self, Box<dyn std::error::Error>> {
         let id = NEXT_TEST_ID.fetch_add(1, Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!(
-            "ferroschem_cli_m5_mcp_{prefix}_{}_{}",
+            "ferroschem_cli_mcp_{prefix}_{}_{}",
             std::process::id(),
             id
         ));

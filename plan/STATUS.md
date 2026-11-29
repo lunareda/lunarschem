@@ -41,10 +41,11 @@
   - `21-interactive-canvas-tools-and-ui-modularization.md`: Interactive `Select`/`Wire`/`Place`/drag-move state machine, transient `L3` ghost previews vs. single-commit `L2` commands, CAD `Esc` hierarchy, and `ui-egui` split (`types.rs`, `browser.rs`, `canvas_paint.rs`).
   - `22-cli-modularization-and-headless-pipelines.md`: Splitting `apps/ferroschem-cli` into `pub(crate)` modules (`assets`, `render`, `netlist`, `export`, `exec`), bounded `Read::take` stdin/file reading, symbol preloading before `edit.batch`, and `impl Read` + `CARGO_BIN_EXE_*` integration testing.
   - `23-mcp-json-rpc-server-and-trait-backends.md`: Dynamic MCP tool projection (`sch.wire.add` ↔ `sch_wire_add`), JSON-RPC 2.0 requests vs. notifications, PNG `image` content blocks, `CommandBackend` trait abstraction, bounded `fill_buf` framing, and `L3` non-UI layering.
+  - `24-localhost-control-channel-and-ui-bridge.md`: Loopback-only TCP (`127.0.0.1:0`), 256-bit `getrandom` token + constant-time compare, `0o600` discovery JSON, `mpsc::sync_channel` + `request_repaint()` UI bridge, and `ControlClient` implementing `CommandBackend`.
 - **Architecture (`docs/03-architecture/01-command-engine-and-ai.md`):** Command-first engine (`Session::execute`), borrowing (`&mut self`, `&str`, `&Value`), M3 `net.list`/`net.inspect`/`netlist.spice` read commands, and M4 `cmd.list`/`sel.*`/`edit.history.*`/schematic editing + atomic `edit.batch`.
 
 ## Active Focus
-- **Current Milestone:** **M5 — CLI + MCP Server + Control Channel** (**Phases 1–2 complete**; **Phase 3 next**).
+- **Current Milestone:** **M5 — CLI + MCP Server + Control Channel** (**Phases 1–3 complete**; **Phase 4 next**).
 - **Completed Milestones & Accepted ADRs:**
   - M0 — Workspace scaffold, `xtask layers` check, `AGENTS.md` rules, and `docs/` learning handbook foundation.
   - ADR 0003 — Project renamed to **FerroSchem** under GitHub org `ferro-eda` (`https://github.com/ferro-eda/ferroschem`).
@@ -54,21 +55,21 @@
   - ADR 0006 — M5 `crates/mcp` at layer `L3`, underscore MCP tool mapping (`sch_wire_add`), localhost control channel with `getrandom` bearer token + `mpsc` UI bridge, modularized CLI, and platform-abstracted file I/O (`plan/adr/0006-cli-mcp-control-channel-and-platform-io.md`).
 
 ## Last Completed Slice
-- **M5 — Teaching Phase 2 (MCP Server `crates/mcp` + `ferroschem-cli mcp`):**
-  - Scaffolded [`crates/mcp`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/mcp/Cargo.toml) (`ferroschem-mcp`) at layer `L3` in [`Cargo.toml`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/Cargo.toml) and tightened [`xtask/src/main.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/xtask/src/main.rs) so `mcp` cannot depend on `ui-egui` or UI crates (`egui`/`eframe`/`winit`/`wgpu`/`rfd`).
-  - Implemented [`crates/mcp/src/protocol.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/mcp/src/protocol.rs) (dynamic `command_catalog()` → MCP `tools/list` projection with underscore naming `sch.wire.add` ↔ `sch_wire_add`, bidirectional lookup, JSON-RPC helpers, and PNG `image` content blocks for `view.render`) and [`crates/mcp/src/server.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/mcp/src/server.rs) (`CommandBackend` trait, `McpServer<B>`, bounded `fill_buf` NDJSON loop).
-  - Added [`apps/ferroschem-cli/src/mcp.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/apps/ferroschem-cli/src/mcp.rs) (`CliMcpBackend` with automatic `--lib` symbol/subcircuit autoloading) and wired `ferroschem-cli mcp` in [`apps/ferroschem-cli/src/main.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/apps/ferroschem-cli/src/main.rs).
-  - Added end-to-end stdio JSON-RPC integration tests in [`apps/ferroschem-cli/tests/cli_m5_phase2_mcp.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/apps/ferroschem-cli/tests/cli_m5_phase2_mcp.rs) and handbook chapter [`docs/02-rust-for-ferroschem/23-mcp-json-rpc-server-and-trait-backends.md`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/docs/02-rust-for-ferroschem/23-mcp-json-rpc-server-and-trait-backends.md).
+- **M5 — Teaching Phase 3 (Localhost Control Channel & Live UI Bridge):**
+  - Added native-only `getrandom = "0.4"` to [`crates/mcp/Cargo.toml`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/mcp/Cargo.toml) and implemented [`crates/mcp/src/control.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/mcp/src/control.rs) (`generate_token`, `constant_time_eq`, `0o600` `SessionDiscovery` helpers, loopback-guarded `ControlClient` implementing `CommandBackend`) and [`crates/mcp/src/control_server.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/mcp/src/control_server.rs) (`ControlServer`, `ControlRequest`, bounded 4 MiB framing, clean drop).
+  - Wired `ControlServer` + `pump_control_requests` into [`apps/ferroschem-desktop/src/main.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/apps/ferroschem-desktop/src/main.rs) (`--no-control`, `--control-session`) with live pump unit test.
+  - Added [`apps/ferroschem-cli/src/connect.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/apps/ferroschem-cli/src/connect.rs) (`ferroschem-cli connect`), updated [`apps/ferroschem-cli/src/mcp.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/apps/ferroschem-cli/src/mcp.rs) (`--connect`, `--connect-session`, `--addr`/`--token`), and added end-to-end integration tests in [`apps/ferroschem-cli/tests/cli_control_channel.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/apps/ferroschem-cli/tests/cli_control_channel.rs).
+  - Added handbook chapter [`docs/02-rust-for-ferroschem/24-localhost-control-channel-and-ui-bridge.md`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/docs/02-rust-for-ferroschem/24-localhost-control-channel-and-ui-bridge.md).
 
 ## Immediate Next Slice
-- **M5 — Teaching Phase 3 (Localhost Control Channel & Live UI Bridge):**
-  1. Add `crates/mcp/src/control.rs` (native-only): `ControlServer` bound to `127.0.0.1:0` with a 256-bit `getrandom` bearer token verified in constant time, `0o600` runtime discovery JSON (cleaned on drop), 4 MiB frame cap, `ControlClient`, and `RemoteBackend` implementing `CommandBackend`.
-  2. Wire `ControlServer` into `apps/ferroschem-desktop` (`mpsc::SyncSender` + `egui::Context::request_repaint()` pumping requests on the UI thread) and add `ferroschem-cli connect` + `ferroschem-cli mcp --connect`.
+- **M5 — Teaching Phase 4 (Platform File I/O, UI `File` Menu & Multi-Doc Tabs):**
+  1. Add `WorkspaceTab` (per-tab `Session`, `source_path`, `saved_cursor` dirty `*` tracking, `Camera2d`, connectivity cache) and `PlatformRequest` intent queue (`OpenFileDialog`, `SaveFile`, `SaveFileAsDialog`, `ExportSpiceDialog`) in `crates/ui-egui` (`wasm32`-clean).
+  2. Add Top App Bar `File` menu (`New`, `Open`, `Save`, `Save As`, `Export SPICE`, `Close Tab`) and multi-doc tab strip, wire `rfd` native file dialogs strictly in `apps/ferroschem-desktop`, and verify `apps/ferroschem-web` `wasm32` build.
 - **M5 Roadmap:**
   - *Phase 1 (Done):* ADR 0006, CLI modularization (`assets`, `render`, `netlist`, `export`, `exec`), bounded stdin/file batches, and end-to-end CLI tests (`47b3b8a`).
-  - *Phase 2 (Done):* `crates/mcp` JSON-RPC 2.0 server (`tools/list`, `tools/call`, PNG image blocks) + `ferroschem-cli mcp`.
-  - *Phase 3 (Next):* Localhost TCP control channel (`127.0.0.1:0`, 256-bit `getrandom` token, `0o600` discovery file, `mpsc` UI bridge) + `ferroschem-desktop` & `ferroschem-cli connect` / `mcp --connect`.
-  - *Phase 4:* Platform-abstracted file I/O (`PlatformRequest` + desktop `rfd`), UI `File` menu (`New`, `Open`, `Save`, `Save As`, `Export SPICE`), and multi-doc `WorkspaceTab` tabs (`wasm32`-clean).
+  - *Phase 2 (Done):* `crates/mcp` JSON-RPC 2.0 server (`tools/list`, `tools/call`, PNG image blocks) + `ferroschem-cli mcp` (`be6a421`).
+  - *Phase 3 (Done):* Localhost TCP control channel (`127.0.0.1:0`, 256-bit `getrandom` token, `0o600` discovery file, `mpsc` UI bridge) + `ferroschem-desktop` & `ferroschem-cli connect` / `mcp --connect`.
+  - *Phase 4 (Next):* Platform-abstracted file I/O (`PlatformRequest` + desktop `rfd`), UI `File` menu (`New`, `Open`, `Save`, `Save As`, `Export SPICE`), and multi-doc `WorkspaceTab` tabs (`wasm32`-clean).
 - **M4 Roadmap (Complete):**
   - *Phase 1 (Done):* Engine modularization, ADR 0005, core mutators/snap helpers, command registry (`cmd.list`), canonical `SelectionSet` (`sel.*`), bounded `History` (`edit.undo`, `edit.redo`, `edit.history.*`), and per-sheet hierarchy write-back (`64e0926`).
   - *Phase 2 (Done):* Schematic editing commands (`sch.wire.*`, `sch.instance.*`, `sch.prop.*`, `edit.{delete,move,batch}`, `doc.{export,grid.set}`) with atomic grouping (`4085860`).

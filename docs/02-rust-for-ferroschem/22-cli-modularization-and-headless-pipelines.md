@@ -38,4 +38,4 @@ Reading `max_bytes + 1` bytes via `std::io::Read::take` lets us detect oversized
 
 ### D. Testing CLIs Two Ways: `impl Read` Injection + `CARGO_BIN_EXE_*`
 1. **In-process unit tests** call `run_exec_with_stdin(&args, batch_json.as_bytes())` directly—no subprocess overhead and deterministic stdin testing.
-2. **End-to-end binary tests** in [`apps/ferroschem-cli/tests/cli_m5_phase1.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroschem/apps/ferroschem-cli/tests/cli_m5_phase1.rs) spawn `env!("CARGO_BIN_EXE_ferroschem-cli")` against isolated temp directories (cleaned up via a `Drop` guard) to verify real exit codes, stdout JSON, PNG magic bytes, and SPICE output.
+2. **End-to-end binary tests** in [`apps/ferroschem-cli/tests/cli_exec_export.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/apps/ferroschem-cli/tests/cli_exec_export.rs) spawn `env!("CARGO_BIN_EXE_ferroschem-cli")` against isolated temp directories (cleaned up via a `Drop` guard) to verify real exit codes, stdout JSON, PNG magic bytes, and SPICE output.

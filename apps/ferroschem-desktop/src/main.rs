@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use eframe::egui::{self, Align2, Area, Id, Order, RichText, Vec2};
+use ferroschem_mcp::{ControlServer, default_session_file};
 use ferroschem_ui_egui::{AppView, FerroSchemUi, UiTheme};
 use serde_json::Value;
 
@@ -26,6 +27,8 @@ struct DesktopCliArgs {
     file: Option<PathBuf>,
     lib_dirs: Vec<PathBuf>,
     start_home: bool,
+    enable_control: bool,
+    control_session: Option<PathBuf>,
     show_help: bool,
 }
 
@@ -34,6 +37,8 @@ fn parse_cli_args(args: &[String]) -> Result<DesktopCliArgs, String> {
         file: None,
         lib_dirs: Vec::new(),
         start_home: false,
+        enable_control: true,
+        control_session: None,
         show_help: false,
     };
 
@@ -48,6 +53,16 @@ fn parse_cli_args(args: &[String]) -> Result<DesktopCliArgs, String> {
             }
             "--home" => {
                 parsed.start_home = true;
+            }
+            "--no-control" => {
+                parsed.enable_control = false;
+            }
+            "--control-session" => {
+                i += 1;
+                let path = args
+                    .get(i)
+                    .ok_or_else(|| "missing path after `--control-session`".to_owned())?;
+                parsed.control_session = Some(PathBuf::from(path));
             }
             "--lib" => {
                 i += 1;
@@ -74,7 +89,7 @@ fn parse_cli_args(args: &[String]) -> Result<DesktopCliArgs, String> {
 
 fn print_usage() {
     println!(
-        "usage:\n  ferroschem-desktop [<file.sch|.sym|.fsch|.fsym>] [--lib <dir>]... [--home]"
+        "usage:\n  ferroschem-desktop [<file.sch|.sym|.fsch|.fsym>] [--lib <dir>]... [--home] [--no-control] [--control-session <path>]"
     );
 }
 
@@ -174,11 +189,12 @@ fn load_file_into_ui(
 struct DesktopApp {
     ui: FerroSchemUi,
     lib_dirs: Vec<PathBuf>,
+    control_server: Option<ControlServer>,
     last_error: Option<String>,
 }
 
 impl DesktopApp {
-    fn from_cli(args: DesktopCliArgs) -> Self {
+    fn from_cli(args: &DesktopCliArgs) -> Self {
         let mut ui = if args.start_home && args.file.is_none() {
             FerroSchemUi::new_on_home()
         } else {
@@ -192,8 +208,54 @@ impl DesktopApp {
         }
         Self {
             ui,
-            lib_dirs: args.lib_dirs,
+            lib_dirs: args.lib_dirs.clone(),
+            control_server: None,
             last_error,
+        }
+    }
+
+    fn start_control_server(&mut self, ctx: egui::Context, discovery_path: Option<PathBuf>) {
+        let wake_ctx = ctx;
+        match ControlServer::start(discovery_path, move || wake_ctx.request_repaint()) {
+            Ok(server) => self.control_server = Some(server),
+            Err(err) => self.last_error = Some(format!("control channel failed: {err}")),
+        }
+    }
+
+    fn pump_control_requests(&mut self, ctx: &egui::Context) {
+        let mut handled = 0_usize;
+        for _ in 0..16 {
+            let Some(req) = self
+                .control_server
+                .as_ref()
+                .and_then(ControlServer::try_recv)
+            else {
+                break;
+            };
+            handled += 1;
+            let cmd_id = req.command_id.clone();
+            let outcome = self
+                .ui
+                .session
+                .execute(&req.command_id, &req.params)
+                .map_err(|e| e.to_string());
+            if outcome.is_ok() {
+                if matches!(
+                    cmd_id.as_str(),
+                    "doc.load" | "sch.instance.place" | "edit.batch" | "hier.descend"
+                ) {
+                    let mut loaded = BTreeSet::new();
+                    let _ = autoload_referenced_symbols(&mut self.ui, &self.lib_dirs, &mut loaded);
+                }
+                if cmd_id == "doc.load" {
+                    self.ui.view = AppView::Workspace;
+                    self.ui.fit_to_view();
+                }
+            }
+            req.reply(outcome);
+        }
+        if handled > 0 {
+            ctx.request_repaint();
         }
     }
 
@@ -255,6 +317,7 @@ impl DesktopApp {
 
 impl eframe::App for DesktopApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.pump_control_requests(ctx);
         self.handle_dropped_files(ctx);
         self.ui.ui(ctx);
         self.show_error_toast(ctx);
@@ -276,7 +339,12 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
-    let app = DesktopApp::from_cli(parsed);
+    let enable_control = parsed.enable_control;
+    let control_session = parsed
+        .control_session
+        .clone()
+        .or_else(|| Some(default_session_file()));
+    let mut app = DesktopApp::from_cli(&parsed);
     let native_options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1280.0, 800.0])
@@ -287,7 +355,12 @@ fn main() -> ExitCode {
     if let Err(err) = eframe::run_native(
         "FerroSchem",
         native_options,
-        Box::new(|_cc| Ok(Box::new(app))),
+        Box::new(move |cc| {
+            if enable_control {
+                app.start_control_server(cc.egui_ctx.clone(), control_session);
+            }
+            Ok(Box::new(app))
+        }),
     ) {
         eprintln!("failed to launch native window: {err}");
         return ExitCode::FAILURE;
@@ -349,6 +422,52 @@ mod tests {
         assert_eq!(ui.session.document_name.as_deref(), Some("top.sch"));
         assert_eq!(ui.view, AppView::Workspace);
         assert!(!ui.current_scene().items.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn control_client_drives_live_desktop_app_session_via_pump()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use std::thread;
+        use std::time::{Duration, Instant};
+
+        use ferroschem_mcp::ControlClient;
+        use serde_json::json;
+
+        let args = parse_cli_args(&["--no-control".to_owned()])?;
+        assert!(!args.enable_control);
+
+        let mut app = DesktopApp::from_cli(&args);
+        app.ui.new_schematic();
+        let ctx = egui::Context::default();
+        app.start_control_server(ctx.clone(), None);
+        let server = app
+            .control_server
+            .as_ref()
+            .ok_or("missing control server")?;
+        let client = ControlClient::new(server.addr().to_string(), server.token());
+
+        let worker = thread::spawn(move || -> Result<(Value, Value), String> {
+            let add = client.execute(
+                "sch.wire.add",
+                &json!({ "a": [0, 0], "b": [40, 0], "lab": "VIN" }),
+            )?;
+            let count = client.execute("sch.wire.count", &Value::Null)?;
+            Ok((add, count))
+        });
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !worker.is_finished() && Instant::now() < deadline {
+            app.pump_control_requests(&ctx);
+            thread::sleep(Duration::from_millis(1));
+        }
+        app.pump_control_requests(&ctx);
+        if !worker.is_finished() {
+            return Err("timed out waiting for desktop control client worker".into());
+        }
+
+        let (_add, count) = worker.join().map_err(|_| "client thread panicked")??;
+        assert_eq!(count, json!(1));
         Ok(())
     }
 }

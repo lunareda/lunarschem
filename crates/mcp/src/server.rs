@@ -230,13 +230,16 @@ impl<B: CommandBackend> McpServer<B> {
     }
 }
 
-enum LineRead {
+pub(crate) enum LineRead {
     Eof,
     Line(String),
     TooLong,
 }
 
-fn read_bounded_line<R: BufRead>(reader: &mut R, max_bytes: usize) -> Result<LineRead, String> {
+pub(crate) fn read_bounded_line<R: BufRead>(
+    reader: &mut R,
+    max_bytes: usize,
+) -> Result<LineRead, String> {
     let mut buf = Vec::new();
     loop {
         let avail = reader
@@ -294,7 +297,7 @@ fn drain_until_newline<R: BufRead>(reader: &mut R) -> Result<(), String> {
     }
 }
 
-fn write_json_line<W: Write>(writer: &mut W, value: &Value) -> Result<(), String> {
+pub(crate) fn write_json_line<W: Write>(writer: &mut W, value: &Value) -> Result<(), String> {
     let line = serde_json::to_string(value).map_err(|e| format!("serialize error: {e}"))?;
     writeln!(writer, "{line}").map_err(|e| format!("failed to write JSON-RPC output: {e}"))?;
     writer
