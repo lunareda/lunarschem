@@ -653,6 +653,7 @@ name = "ferroschem-cli"
 version = "0.1.0"
 dependencies = [
  "ferroschem-engine",
+ "ferroschem-mcp",
  "serde_json",
 ]
 
@@ -693,6 +694,15 @@ version = "0.1.0"
 dependencies = [
  "ferroschem-core",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ferroschem-mcp"
+version = "0.1.0"
+dependencies = [
+ "ferroschem-engine",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

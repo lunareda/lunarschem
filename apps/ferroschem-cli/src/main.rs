@@ -12,6 +12,7 @@
 mod assets;
 mod exec;
 mod export;
+mod mcp;
 mod netlist;
 mod render;
 
@@ -41,6 +42,7 @@ fn main() -> ExitCode {
         Some("netlist") => run_subcommand(netlist::run_netlist(args.get(1..).unwrap_or(&[]))),
         Some("export") => run_subcommand(export::run_export(args.get(1..).unwrap_or(&[]))),
         Some("exec") => run_subcommand(exec::run_exec(args.get(1..).unwrap_or(&[]))),
+        Some("mcp") => run_subcommand(mcp::run_mcp(args.get(1..).unwrap_or(&[]))),
         Some("--help" | "-h" | "help") => {
             print_usage();
             ExitCode::SUCCESS
@@ -69,6 +71,7 @@ pub(crate) fn print_usage() {
          ferroschem-cli render <input> -o <output> [--lib <dir>]... [--descend <inst>]... [--format svg|png] [--palette dark_ic|light_cad|paper] [--width N] [--height N] [--padding F] [--grid]\n  \
          ferroschem-cli netlist <input> [-o <output>] [--lib <dir>]... [--descend <inst>]... [--top-is-subckt] [--uppercase-subckt] [--flat] [--no-spiceprefix] [--json]\n  \
          ferroschem-cli export <input> -o <output> [--format native|xschem] [--lib <dir>]... [--descend <inst>]... [--json]\n  \
-         ferroschem-cli exec [<input> | --new] [--name <doc>] [--lib <dir>]... [--descend <inst>]... [--cmd <id> [<json>]]... [--batch <file|->] [--batch-label <label>] [-o <output>] [--format native|xschem] [--render <out>] [--palette <preset>] [--width N] [--height N] [--padding F] [--grid] [--netlist <out>] [--flat] [--json]"
+         ferroschem-cli exec [<input> | --new] [--name <doc>] [--lib <dir>]... [--descend <inst>]... [--cmd <id> [<json>]]... [--batch <file|->] [--batch-label <label>] [-o <output>] [--format native|xschem] [--render <out>] [--palette <preset>] [--width N] [--height N] [--padding F] [--grid] [--netlist <out>] [--flat] [--json]\n  \
+         ferroschem-cli mcp [--open <file>] [--lib <dir>]... [--descend <inst>]..."
     );
 }

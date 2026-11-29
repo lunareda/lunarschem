@@ -17,6 +17,7 @@ ferroschem-format = { path = "crates/format" }
 ferroschem-netlist = { path = "crates/netlist" }
 ferroschem-render = { path = "crates/render" }
 ferroschem-engine = { path = "crates/engine" }
+ferroschem-mcp = { path = "crates/mcp" }
 ferroschem-ui-egui = { path = "crates/ui-egui" }
 
 # foundation

@@ -1,0 +1,15 @@
+[package]
+name = "ferroschem-mcp"
+description = "Model Context Protocol (MCP) JSON-RPC 2.0 server and control channel over ferroschem-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ferroschem-engine.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
