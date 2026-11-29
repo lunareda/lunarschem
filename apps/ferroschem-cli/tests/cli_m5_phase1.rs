@@ -1,0 +1,284 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! End-to-end integration tests for `ferroschem-cli` `export` and `exec` pipelines.
+
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use serde_json::Value;
+
+static NEXT_TEST_ID: AtomicU64 = AtomicU64::new(1);
+
+struct TempDirGuard {
+    path: PathBuf,
+}
+
+impl TempDirGuard {
+    fn new(prefix: &str) -> Result<Self, Box<dyn std::error::Error>> {
+        let id = NEXT_TEST_ID.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "ferroschem_cli_m5_{prefix}_{}_{}",
+            std::process::id(),
+            id
+        ));
+        fs::create_dir_all(&dir)?;
+        Ok(Self { path: dir })
+    }
+
+    fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+fn cli_bin() -> &'static str {
+    env!("CARGO_BIN_EXE_ferroschem-cli")
+}
+
+fn write_rc_symbol_lib(lib_root: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let devices = lib_root.join("devices");
+    fs::create_dir_all(&devices)?;
+
+    fs::write(
+        devices.join("ipin.sym"),
+        "v {xschem version=3.4.8 file_version=1.2}\nG {}\nK {type=ipin format=\"*.ipin @lab\" template=\"name=p1 lab=xxx\"}\nV {}\nS {}\nE {}\nB 5 -1.25 -1.25 1.25 1.25 {name=p dir=out}\n",
+    )?;
+    fs::write(
+        devices.join("opin.sym"),
+        "v {xschem version=3.4.8 file_version=1.2}\nG {}\nK {type=opin format=\"*.opin @lab\" template=\"name=p1 lab=xxx\"}\nV {}\nS {}\nE {}\nB 5 -1.25 -1.25 1.25 1.25 {name=p dir=in}\n",
+    )?;
+    fs::write(
+        devices.join("gnd.sym"),
+        "v {xschem version=3.4.8 file_version=1.2}\nG {}\nK {type=label global=ground template=\"name=l1 lab=0\"}\nV {}\nS {}\nE {}\nB 5 -2.5 -2.5 2.5 2.5 {name=p dir=inout}\n",
+    )?;
+    fs::write(
+        devices.join("res.sym"),
+        "v {xschem version=3.4.8 file_version=1.2}\nG {}\nK {type=resistor format=\"@name @pinlist @value m=@m\" template=\"name=R1 value=1k m=1\"}\nV {}\nS {}\nE {}\nL 4 0 -30 0 30 {}\nB 5 -2.5 -32.5 2.5 -27.5 {name=P dir=inout}\nB 5 -2.5 27.5 2.5 32.5 {name=M dir=inout}\n",
+    )?;
+    fs::write(
+        devices.join("capa.sym"),
+        "v {xschem version=3.4.8 file_version=1.2}\nG {}\nK {type=capacitor format=\"@name @pinlist @value m=@m\" template=\"name=C1 value=1p m=1\"}\nV {}\nS {}\nE {}\nL 4 -10 -6 10 -6 {}\nL 4 -10 6 10 6 {}\nB 5 -2.5 -32.5 2.5 -27.5 {name=p dir=inout}\nB 5 -2.5 27.5 2.5 32.5 {name=m dir=inout}\n",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn export_round_trips_between_xschem_and_native() -> Result<(), Box<dyn std::error::Error>> {
+    let tmp = TempDirGuard::new("export")?;
+    let input_sch = tmp.path().join("input.sch");
+    let out_fsch = tmp.path().join("out.fsch");
+    let back_sch = tmp.path().join("back.sch");
+
+    fs::write(
+        &input_sch,
+        "v {xschem version=3.4.8 file_version=1.2}\nG {}\nV {}\nS {}\nE {}\nN 0 0 40 0 {lab=VIN}\n",
+    )?;
+
+    let to_native = Command::new(cli_bin())
+        .args([
+            "export",
+            &input_sch.to_string_lossy(),
+            "-o",
+            &out_fsch.to_string_lossy(),
+            "--json",
+        ])
+        .output()?;
+    assert!(
+        to_native.status.success(),
+        "export to .fsch failed: {}",
+        String::from_utf8_lossy(&to_native.stderr)
+    );
+    let json_summary: Value = serde_json::from_slice(&to_native.stdout)?;
+    assert_eq!(json_summary["format"], "native");
+    assert_eq!(json_summary["kind"], "schematic");
+    let native_text = fs::read_to_string(&out_fsch)?;
+    assert!(native_text.contains("(ferroschem_sch"));
+
+    let to_xschem = Command::new(cli_bin())
+        .args([
+            "export",
+            &out_fsch.to_string_lossy(),
+            "-o",
+            &back_sch.to_string_lossy(),
+        ])
+        .output()?;
+    assert!(
+        to_xschem.status.success(),
+        "export to .sch failed: {}",
+        String::from_utf8_lossy(&to_xschem.stderr)
+    );
+    let back_text = fs::read_to_string(&back_sch)?;
+    assert!(back_text.contains("N 0 0 40 0"));
+    assert!(back_text.contains("lab=VIN"));
+
+    // Confirm netlist subcommand reads the round-tripped schematic cleanly.
+    let net = Command::new(cli_bin())
+        .args(["netlist", &back_sch.to_string_lossy()])
+        .output()?;
+    assert!(
+        net.status.success(),
+        "netlist on round-tripped .sch failed: {}",
+        String::from_utf8_lossy(&net.stderr)
+    );
+    Ok(())
+}
+
+#[test]
+fn exec_new_batch_builds_rc_circuit_exports_renders_png_and_netlists_spice()
+-> Result<(), Box<dyn std::error::Error>> {
+    let tmp = TempDirGuard::new("exec_rc")?;
+    write_rc_symbol_lib(tmp.path())?;
+
+    let out_fsch = tmp.path().join("rc_lowpass.fsch");
+    let out_png = tmp.path().join("rc_lowpass.png");
+    let out_spice = tmp.path().join("rc_lowpass.spice");
+
+    let batch_json = r#"[
+        { "id": "sch.instance.place", "params": { "symbol": "devices/ipin.sym", "pos": [0.0, 0.0], "props": { "lab": "VIN" } } },
+        { "id": "sch.instance.place", "params": { "symbol": "devices/res.sym", "pos": [70.0, 0.0], "rot": 1, "snap": false, "props": { "value": "10k" } } },
+        { "id": "sch.instance.place", "params": { "symbol": "devices/capa.sym", "pos": [140.0, 70.0], "snap": false, "props": { "value": "1n" } } },
+        { "id": "sch.instance.place", "params": { "symbol": "devices/opin.sym", "pos": [180.0, 0.0], "props": { "lab": "VOUT" } } },
+        { "id": "sch.instance.place", "params": { "symbol": "devices/gnd.sym", "pos": [140.0, 140.0] } },
+        { "id": "sch.wire.add", "params": { "a": [0.0, 0.0], "b": [40.0, 0.0], "lab": "VIN" } },
+        { "id": "sch.wire.add", "params": { "a": [100.0, 0.0], "b": [180.0, 0.0], "lab": "VOUT" } },
+        { "id": "sch.wire.add", "params": { "a": [140.0, 0.0], "b": [140.0, 40.0] } },
+        { "id": "sch.wire.add", "params": { "a": [140.0, 100.0], "b": [140.0, 140.0], "lab": "0" } }
+    ]"#;
+
+    let mut child = Command::new(cli_bin())
+        .args([
+            "exec",
+            "--new",
+            "--name",
+            "rc_lowpass.fsch",
+            "--lib",
+            &tmp.path().to_string_lossy(),
+            "--batch",
+            "-",
+            "--batch-label",
+            "Build RC lowpass",
+            "-o",
+            &out_fsch.to_string_lossy(),
+            "--render",
+            &out_png.to_string_lossy(),
+            "--netlist",
+            &out_spice.to_string_lossy(),
+            "--json",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(batch_json.as_bytes())?;
+    }
+    let output = child.wait_with_output()?;
+    assert!(
+        output.status.success(),
+        "exec pipeline failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let summary: Value = serde_json::from_slice(&output.stdout)?;
+    assert_eq!(summary["document"], "rc_lowpass.fsch");
+    let rev = summary["revision"].as_u64().ok_or("missing revision")?;
+    assert!(rev > 0);
+    assert_eq!(summary["steps"][0]["id"], "edit.batch");
+
+    let saved_text = fs::read_to_string(&out_fsch)?;
+    assert!(saved_text.contains("(ferroschem_sch"));
+    assert!(saved_text.contains("devices/res.sym"));
+
+    let png_bytes = fs::read(&out_png)?;
+    assert!(png_bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]));
+
+    let spice_text = fs::read_to_string(&out_spice)?;
+    assert!(
+        spice_text.contains("R1 VOUT VIN 10k m=1") || spice_text.contains("R1 VIN VOUT 10k m=1"),
+        "unexpected spice:\n{spice_text}"
+    );
+    assert!(
+        spice_text.contains("C1 VOUT 0 1n m=1"),
+        "unexpected spice:\n{spice_text}"
+    );
+    Ok(())
+}
+
+#[test]
+fn exec_opens_existing_file_runs_cmd_and_saves_xschem() -> Result<(), Box<dyn std::error::Error>> {
+    let tmp = TempDirGuard::new("exec_edit")?;
+    write_rc_symbol_lib(tmp.path())?;
+
+    let initial_sch = tmp.path().join("initial.sch");
+    let modified_sch = tmp.path().join("modified.sch");
+    fs::write(
+        &initial_sch,
+        "v {xschem version=3.4.8 file_version=1.2}\nG {}\nV {}\nS {}\nE {}\n\
+         C {devices/ipin.sym} 0 0 0 0 {name=p1 lab=VIN}\n\
+         C {devices/res.sym} 70 0 1 0 {name=R1 value=10k m=1}\n",
+    )?;
+
+    let out = Command::new(cli_bin())
+        .args([
+            "exec",
+            &initial_sch.to_string_lossy(),
+            "--lib",
+            &tmp.path().to_string_lossy(),
+            "--cmd",
+            "sch.prop.set",
+            r#"{"target":{"kind":"instance","index":1},"key":"value","value":"22k"}"#,
+            "-o",
+            &modified_sch.to_string_lossy(),
+        ])
+        .output()?;
+    assert!(
+        out.status.success(),
+        "exec edit failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let modified_text = fs::read_to_string(&modified_sch)?;
+    assert!(modified_text.contains("value=22k"));
+    Ok(())
+}
+
+#[test]
+fn exec_failing_batch_exits_nonzero_without_writing_output()
+-> Result<(), Box<dyn std::error::Error>> {
+    let tmp = TempDirGuard::new("exec_fail")?;
+    let should_not_exist = tmp.path().join("should_not_exist.fsch");
+
+    let bad_batch = r#"[
+        { "id": "sch.wire.add", "params": { "a": [0.0, 0.0], "b": [0.0, 0.0] } }
+    ]"#;
+
+    let mut child = Command::new(cli_bin())
+        .args([
+            "exec",
+            "--new",
+            "--batch",
+            "-",
+            "-o",
+            &should_not_exist.to_string_lossy(),
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(bad_batch.as_bytes())?;
+    }
+    let output = child.wait_with_output()?;
+    assert!(!output.status.success());
+    assert!(!should_not_exist.exists());
+    Ok(())
+}

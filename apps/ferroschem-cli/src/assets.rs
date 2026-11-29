@@ -1,0 +1,364 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Shared filesystem, symbol/subcircuit autoloading, and bounded I/O helpers
+//! for `ferroschem-cli`.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+use ferroschem_engine::Session;
+use serde_json::{Value, json};
+
+pub(crate) const MAX_AUTOLOAD_FILES: usize = 256;
+pub(crate) const MAX_BATCH_INPUT_BYTES: u64 = 4 * 1024 * 1024;
+
+pub(crate) fn build_search_dirs(input: Option<&Path>, lib_dirs: &[PathBuf]) -> Vec<PathBuf> {
+    let mut search_dirs = Vec::new();
+    if let Some(path) = input
+        && let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        search_dirs.push(parent.to_path_buf());
+    }
+    search_dirs.extend(lib_dirs.iter().cloned());
+    search_dirs
+}
+
+pub(crate) fn find_asset_file(search_dirs: &[PathBuf], rel_ref: &str) -> Option<PathBuf> {
+    let norm = rel_ref.trim().replace('\\', "/");
+    let clean = norm.strip_prefix("./").unwrap_or(&norm);
+    let base = clean.rsplit('/').next().unwrap_or(clean);
+
+    for dir in search_dirs {
+        let exact = dir.join(clean);
+        if exact.is_file() {
+            return Some(exact);
+        }
+        let by_base = dir.join(base);
+        if by_base.is_file() {
+            return Some(by_base);
+        }
+    }
+    None
+}
+
+pub(crate) fn autoload_symbol_ref(
+    session: &mut Session,
+    sym_ref: &str,
+    search_dirs: &[PathBuf],
+    loaded_files: &mut BTreeSet<String>,
+) -> Result<(), String> {
+    if sym_ref.is_empty() || loaded_files.len() >= MAX_AUTOLOAD_FILES {
+        return Ok(());
+    }
+    if !loaded_files.insert(format!("sym:{sym_ref}")) {
+        return Ok(());
+    }
+    let Some(path) = find_asset_file(search_dirs, sym_ref) else {
+        return Ok(());
+    };
+    let Ok(text) = fs::read_to_string(&path) else {
+        return Ok(());
+    };
+    session
+        .execute(
+            "lib.register_symbol",
+            &json!({ "name": sym_ref, "text": text }),
+        )
+        .map_err(|e| format!("failed to register symbol `{}`: {e}", path.display()))?;
+    Ok(())
+}
+
+pub(crate) fn autoload_referenced_symbols(
+    session: &mut Session,
+    search_dirs: &[PathBuf],
+    loaded_files: &mut BTreeSet<String>,
+) -> Result<(), String> {
+    let refs_val = session
+        .execute("doc.referenced_symbols", &Value::Null)
+        .map_err(|e| e.to_string())?;
+    let Some(list) = refs_val.as_array() else {
+        return Ok(());
+    };
+
+    for item in list {
+        if loaded_files.len() >= MAX_AUTOLOAD_FILES {
+            break;
+        }
+        let Some(sym_ref) = item.as_str() else {
+            continue;
+        };
+        autoload_symbol_ref(session, sym_ref, search_dirs, loaded_files)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn preload_symbols_from_commands(
+    session: &mut Session,
+    commands: &[(String, Value)],
+    search_dirs: &[PathBuf],
+    loaded_files: &mut BTreeSet<String>,
+) -> Result<(), String> {
+    for (cmd_id, params) in commands {
+        if loaded_files.len() >= MAX_AUTOLOAD_FILES {
+            break;
+        }
+        if cmd_id == "sch.instance.place"
+            && let Some(sym_ref) = params.get("symbol").and_then(Value::as_str)
+        {
+            autoload_symbol_ref(session, sym_ref, search_dirs, loaded_files)?;
+        } else if cmd_id == "edit.batch"
+            && let Some(steps) = params.get("commands").and_then(Value::as_array)
+        {
+            for step in steps {
+                if loaded_files.len() >= MAX_AUTOLOAD_FILES {
+                    break;
+                }
+                if step.get("id").and_then(Value::as_str) == Some("sch.instance.place")
+                    && let Some(sym_ref) = step
+                        .get("params")
+                        .and_then(|p| p.get("symbol"))
+                        .and_then(Value::as_str)
+                {
+                    autoload_symbol_ref(session, sym_ref, search_dirs, loaded_files)?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn autoload_subcircuit_for_instance(
+    session: &mut Session,
+    search_dirs: &[PathBuf],
+    inst_name: &str,
+    loaded_files: &mut BTreeSet<String>,
+) -> Result<(), String> {
+    let insts_val = session
+        .execute("doc.instances", &Value::Null)
+        .map_err(|e| e.to_string())?;
+    let Some(insts) = insts_val.as_array() else {
+        return Ok(());
+    };
+    let Some(entry) = insts
+        .iter()
+        .find(|e| e.get("name").and_then(Value::as_str) == Some(inst_name))
+    else {
+        return Err(format!("instance `{inst_name}` not found in active sheet"));
+    };
+
+    let mut candidates = Vec::new();
+    if let Some(explicit) = entry.get("schematic").and_then(Value::as_str) {
+        candidates.push(explicit.to_owned());
+    }
+    if let Some(sym) = entry.get("symbol").and_then(Value::as_str) {
+        let stem = sym
+            .strip_suffix(".sym")
+            .or_else(|| sym.strip_suffix(".fsym"))
+            .unwrap_or(sym);
+        candidates.push(format!("{stem}.sch"));
+        candidates.push(format!("{stem}.fsch"));
+    }
+
+    for candidate in candidates {
+        if loaded_files.len() >= MAX_AUTOLOAD_FILES {
+            break;
+        }
+        if let Some(path) = find_asset_file(search_dirs, &candidate)
+            && loaded_files.insert(format!("sch:{candidate}"))
+            && let Ok(text) = fs::read_to_string(&path)
+        {
+            session
+                .execute(
+                    "lib.register_schematic",
+                    &json!({ "name": candidate, "text": text }),
+                )
+                .map_err(|e| format!("failed to register subcircuit `{}`: {e}", path.display()))?;
+            break;
+        }
+    }
+    Ok(())
+}
+
+fn autoload_symbols_for_sheet(
+    target: &mut Session,
+    probe: &Session,
+    search_dirs: &[PathBuf],
+    loaded_files: &mut BTreeSet<String>,
+) -> Result<(), String> {
+    let refs_val = probe
+        .document
+        .as_schematic()
+        .map(|sch| {
+            sch.instances
+                .iter()
+                .map(|i| i.symbol.as_str())
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+
+    for sym_ref in refs_val {
+        autoload_symbol_ref(target, sym_ref, search_dirs, loaded_files)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn autoload_hierarchy_for_netlist(
+    session: &mut Session,
+    search_dirs: &[PathBuf],
+    loaded_files: &mut BTreeSet<String>,
+) -> Result<(), String> {
+    let mut pending_sheets: Vec<(String, String)> = Vec::new();
+    let initial_insts = session
+        .execute("doc.instances", &Value::Null)
+        .map_err(|e| e.to_string())?;
+    queue_subcircuit_candidates(
+        &initial_insts,
+        search_dirs,
+        loaded_files,
+        &mut pending_sheets,
+    );
+
+    let mut cursor = 0;
+    while let Some((sch_ref, sch_text)) = pending_sheets.get(cursor).cloned() {
+        cursor += 1;
+        session
+            .execute(
+                "lib.register_schematic",
+                &json!({ "name": sch_ref, "text": sch_text }),
+            )
+            .map_err(|e| format!("failed to register subcircuit `{sch_ref}`: {e}"))?;
+
+        let mut probe = Session::new();
+        if probe
+            .execute("doc.load", &json!({ "name": sch_ref, "text": sch_text }))
+            .is_ok()
+        {
+            autoload_symbols_for_sheet(session, &probe, search_dirs, loaded_files)?;
+            if let Ok(sub_insts) = probe.execute("doc.instances", &Value::Null) {
+                queue_subcircuit_candidates(
+                    &sub_insts,
+                    search_dirs,
+                    loaded_files,
+                    &mut pending_sheets,
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+fn queue_subcircuit_candidates(
+    insts_val: &Value,
+    search_dirs: &[PathBuf],
+    loaded_files: &mut BTreeSet<String>,
+    pending: &mut Vec<(String, String)>,
+) {
+    let Some(insts) = insts_val.as_array() else {
+        return;
+    };
+    for entry in insts {
+        if loaded_files.len() >= MAX_AUTOLOAD_FILES {
+            break;
+        }
+        let mut candidates = Vec::new();
+        if let Some(explicit) = entry.get("schematic").and_then(Value::as_str) {
+            candidates.push(explicit.to_owned());
+        }
+        if let Some(sym) = entry.get("symbol").and_then(Value::as_str) {
+            let stem = sym
+                .strip_suffix(".sym")
+                .or_else(|| sym.strip_suffix(".fsym"))
+                .unwrap_or(sym);
+            candidates.push(format!("{stem}.sch"));
+            candidates.push(format!("{stem}.fsch"));
+        }
+        for candidate in candidates {
+            if let Some(path) = find_asset_file(search_dirs, &candidate)
+                && loaded_files.insert(format!("sch:{candidate}"))
+                && let Ok(text) = fs::read_to_string(&path)
+            {
+                pending.push((candidate, text));
+                break;
+            }
+        }
+    }
+}
+
+pub(crate) fn open_session_from_file(
+    input: &Path,
+    lib_dirs: &[PathBuf],
+    descend_path: &[String],
+) -> Result<(Session, Vec<PathBuf>, BTreeSet<String>), String> {
+    let text = fs::read_to_string(input)
+        .map_err(|e| format!("failed to read {}: {e}", input.display()))?;
+    let doc_name = input
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("design");
+
+    let mut session = Session::new();
+    session
+        .execute("doc.load", &json!({ "text": text, "name": doc_name }))
+        .map_err(|e| e.to_string())?;
+
+    let search_dirs = build_search_dirs(Some(input), lib_dirs);
+    let mut loaded_files = BTreeSet::new();
+    autoload_referenced_symbols(&mut session, &search_dirs, &mut loaded_files)?;
+
+    for inst_name in descend_path {
+        autoload_subcircuit_for_instance(&mut session, &search_dirs, inst_name, &mut loaded_files)?;
+        session
+            .execute("hier.descend", &json!({ "instance": inst_name }))
+            .map_err(|e| e.to_string())?;
+        autoload_referenced_symbols(&mut session, &search_dirs, &mut loaded_files)?;
+    }
+
+    Ok((session, search_dirs, loaded_files))
+}
+
+pub(crate) fn write_file_with_dirs(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("failed to create directory {}: {e}", parent.display()))?;
+    }
+    fs::write(path, bytes).map_err(|e| format!("failed to write {}: {e}", path.display()))
+}
+
+pub(crate) fn infer_doc_format(path: &Path) -> &'static str {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default();
+    if ext.eq_ignore_ascii_case("sch") || ext.eq_ignore_ascii_case("sym") {
+        "xschem"
+    } else {
+        "native"
+    }
+}
+
+pub(crate) fn infer_render_format(path: &Path) -> &'static str {
+    let is_png = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("png"));
+    if is_png { "png" } else { "svg" }
+}
+
+pub(crate) fn read_bounded_utf8<R: Read>(reader: R, max_bytes: u64) -> Result<String, String> {
+    let mut buf = Vec::new();
+    let limit = max_bytes.saturating_add(1);
+    reader
+        .take(limit)
+        .read_to_end(&mut buf)
+        .map_err(|e| format!("failed to read input: {e}"))?;
+    if buf.len() as u64 > max_bytes {
+        return Err(format!(
+            "input exceeds maximum allowed size ({max_bytes} bytes)"
+        ));
+    }
+    String::from_utf8(buf).map_err(|e| format!("input is not valid UTF-8: {e}"))
+}
