@@ -11,6 +11,7 @@ use egui::{
 pub enum IconId {
     // General UI icons (Lucide geometry, 16x16 grid)
     Home,
+    Save,
     Undo,
     Redo,
     Search,
@@ -51,6 +52,7 @@ impl IconId {
     pub const fn all() -> &'static [Self] {
         &[
             Self::Home,
+            Self::Save,
             Self::Undo,
             Self::Redo,
             Self::Search,
@@ -110,6 +112,18 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: IconId, color: Colo
             poly(&[(2.0, 7.5), (8.0, 2.5), (14.0, 7.5)]);
             poly(&[(3.5, 6.5), (3.5, 13.5), (12.5, 13.5), (12.5, 6.5)]);
             poly(&[(6.5, 13.5), (6.5, 9.5), (9.5, 9.5), (9.5, 13.5)]);
+        }
+        IconId::Save => {
+            poly(&[
+                (2.5, 2.5),
+                (11.0, 2.5),
+                (13.5, 5.0),
+                (13.5, 13.5),
+                (2.5, 13.5),
+                (2.5, 2.5),
+            ]);
+            poly(&[(5.0, 2.5), (5.0, 6.0), (10.5, 6.0), (10.5, 2.5)]);
+            poly(&[(4.5, 13.5), (4.5, 9.0), (11.5, 9.0), (11.5, 13.5)]);
         }
         IconId::Undo => {
             poly(&[(6.0, 3.0), (3.0, 6.0), (6.0, 9.0)]);

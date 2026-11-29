@@ -329,7 +329,31 @@ impl FerroSchemUi {
             )
         });
 
+        if cmd {
+            if ctx.input(|i| i.key_pressed(Key::N)) {
+                self.open_new_tab();
+                return;
+            }
+            if ctx.input(|i| i.key_pressed(Key::O)) {
+                self.request_open_file();
+                return;
+            }
+        }
+
         if self.view == AppView::Workspace && cmd {
+            if ctx.input(|i| i.key_pressed(Key::S)) {
+                if shift {
+                    self.request_save_as();
+                } else {
+                    self.request_save();
+                }
+                return;
+            }
+            if ctx.input(|i| i.key_pressed(Key::W)) {
+                let idx = self.active_tab_index();
+                let _ = self.close_tab(idx);
+                return;
+            }
             if ctx.input(|i| i.key_pressed(Key::Z)) {
                 let _ = if shift { self.redo() } else { self.undo() };
                 return;

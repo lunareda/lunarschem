@@ -22,6 +22,7 @@ use crate::shell::{
     show_bottom_nav_pill, show_floating_ribbon, show_history_scrubber, show_spice_preview_card,
     show_top_app_bar,
 };
+use crate::tabs::{PlatformRequest, TabSlot};
 use crate::theme::{UiTheme, UiThemeId};
 pub use crate::types::{
     ActiveTool, AppView, DragAction, DragMoveState, HomeSection, NavigationConfig,
@@ -33,6 +34,8 @@ pub use crate::types::{
 /// web (`wasm32`), and Tier 2 headless `egui::Context` tests.
 pub struct FerroSchemUi {
     pub session: Session,
+    pub source_path: Option<String>,
+    pub saved_cursor: usize,
     pub view: AppView,
     pub home_section: HomeSection,
     pub ribbon_tab: RibbonTab,
@@ -70,10 +73,15 @@ pub struct FerroSchemUi {
     pub last_command_error: Option<String>,
     pub last_layout: ShellLayoutSnapshot,
     pub(crate) cached_revision: Option<u64>,
-    inspector_draft_key: Option<(u64, SelectionSet)>,
+    pub(crate) inspector_draft_key: Option<(u64, SelectionSet)>,
     pub(crate) pending_fit: bool,
     pub(crate) refit_on_viewport_change: bool,
-    fitted_canvas_size: Option<(f32, f32)>,
+    pub(crate) fitted_canvas_size: Option<(f32, f32)>,
+    pub(crate) active_tab_id: u64,
+    pub(crate) tabs: Vec<TabSlot>,
+    pub(crate) active_tab: usize,
+    pub(crate) next_tab_id: u64,
+    pub(crate) platform_requests: Vec<PlatformRequest>,
 }
 
 impl Default for FerroSchemUi {
@@ -104,6 +112,8 @@ impl FerroSchemUi {
     fn empty() -> Self {
         Self {
             session: Session::new(),
+            source_path: None,
+            saved_cursor: 0,
             view: AppView::Workspace,
             home_section: HomeSection::Start,
             ribbon_tab: RibbonTab::View,
@@ -145,6 +155,11 @@ impl FerroSchemUi {
             pending_fit: true,
             refit_on_viewport_change: true,
             fitted_canvas_size: None,
+            active_tab_id: 1,
+            tabs: vec![TabSlot::Active { id: 1 }],
+            active_tab: 0,
+            next_tab_id: 2,
+            platform_requests: Vec::new(),
         }
     }
 
@@ -189,6 +204,8 @@ impl FerroSchemUi {
             .execute("doc.load", &json!({ "name": name, "text": text }))
             .map_err(|e| e.to_string())?;
         self.reset_transient_state();
+        self.source_path = None;
+        self.saved_cursor = self.session.history().cursor();
         self.selected_net = None;
         self.inspected_net = None;
         self.spice_preview = None;
@@ -525,7 +542,7 @@ impl FerroSchemUi {
         }
     }
 
-    fn push_recent(&mut self, name: &str) {
+    pub(crate) fn push_recent(&mut self, name: &str) {
         self.recent_docs.retain(|existing| existing != name);
         self.recent_docs.insert(0, name.to_owned());
         self.recent_docs.truncate(12);

@@ -1,0 +1,578 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Multi-document workspace tabs (`WorkspaceTab`) and platform-agnostic file I/O
+//! intent queue (`PlatformRequest`) for [`FerroSchemUi`] (ADR 0006).
+//!
+//! Keeping file dialogs and filesystem reads/writes behind [`PlatformRequest`] lets
+//! `L3 ferroschem-ui-egui` stay 100% `wasm32`-clean and headlessly testable while
+//! `apps/ferroschem-desktop` fulfills intents with native `rfd` dialogs and `std::fs`.
+
+use std::mem;
+
+use ferroschem_core::Document;
+use ferroschem_engine::Session;
+use ferroschem_render::Camera2d;
+use serde_json::{Value, json};
+
+use crate::app::FerroSchemUi;
+use crate::types::{AppView, UiConnectivityCache, UiNetDetails};
+
+/// Platform-agnostic file I/O intent emitted by [`FerroSchemUi`] and drained by the host runner
+/// (`apps/ferroschem-desktop` via `rfd` + `std::fs`, or `apps/ferroschem-web` via browser APIs).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlatformRequest {
+    /// Prompt the user to pick a `.sch`, `.sym`, `.fsch`, or `.fsym` file to open in a tab.
+    OpenFileDialog,
+    /// Save `tab_id` directly to its known `path` with the serialized document `text`.
+    SaveFile {
+        tab_id: u64,
+        path: String,
+        format: String,
+        text: String,
+    },
+    /// Prompt the user for a destination path for `tab_id`; the host resolves the format from
+    /// the chosen extension and calls [`FerroSchemUi::export_tab_text`] before writing.
+    SaveFileAsDialog {
+        tab_id: u64,
+        suggested_name: String,
+        is_symbol: bool,
+    },
+    /// Prompt the user for a destination path and write the generated SPICE netlist.
+    ExportSpiceDialog {
+        suggested_name: String,
+        spice: String,
+    },
+}
+
+/// Complete per-document state parked for an inactive tab in [`FerroSchemUi`].
+///
+/// The active tab's fields live directly on [`FerroSchemUi`] (using an active-slot zipper
+/// pattern) and swap in/out via [`std::mem::replace`] with zero cloning of `Session`.
+pub struct WorkspaceTab {
+    pub id: u64,
+    pub session: Session,
+    pub source_path: Option<String>,
+    pub saved_cursor: usize,
+    pub camera: Camera2d,
+    pub connectivity: Option<UiConnectivityCache>,
+    pub selected_net: Option<String>,
+    pub inspected_net: Option<UiNetDetails>,
+    pub spice_preview: Option<String>,
+    pub show_spice_preview: bool,
+    pub cached_revision: Option<u64>,
+    pub pending_fit: bool,
+    pub refit_on_viewport_change: bool,
+    pub fitted_canvas_size: Option<(f32, f32)>,
+}
+
+impl WorkspaceTab {
+    /// Human-visible tab title derived from `session.document_name`.
+    #[must_use]
+    pub fn title(&self) -> &str {
+        self.session
+            .document_name
+            .as_deref()
+            .unwrap_or("Untitled.fsch")
+    }
+
+    /// True when the sheet's active history cursor differs from the last saved cursor.
+    #[must_use]
+    pub fn is_dirty(&self) -> bool {
+        self.session.history().cursor() != self.saved_cursor
+    }
+}
+
+/// Read-only summary of one open workspace tab for Top App Bar rendering and tests.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TabSummary {
+    pub index: usize,
+    pub id: u64,
+    pub title: String,
+    pub source_path: Option<String>,
+    pub dirty: bool,
+    pub active: bool,
+}
+
+/// Slot inside [`FerroSchemUi`]'s tab vector: exactly one slot is [`TabSlot::Active`],
+/// whose live fields sit directly on [`FerroSchemUi`].
+pub(crate) enum TabSlot {
+    Active { id: u64 },
+    Inactive(Box<WorkspaceTab>),
+}
+
+/// Infer the `doc.export` format string (`"xschem"` or `"native"`) from a filename or path.
+#[must_use]
+pub fn infer_export_format(path_or_name: &str) -> &'static str {
+    let lower = path_or_name.to_ascii_lowercase();
+    if lower.ends_with(".sch") || lower.ends_with(".sym") {
+        "xschem"
+    } else {
+        "native"
+    }
+}
+
+/// Suggest a `.cir` filename for SPICE netlist export from the active document name.
+#[must_use]
+pub fn suggested_spice_name(doc_name: Option<&str>) -> String {
+    let raw = doc_name.unwrap_or("design");
+    let file_part = raw.rsplit(['/', '\\']).next().unwrap_or(raw);
+    let stem = file_part
+        .rsplit_once('.')
+        .map_or(file_part, |(s, _)| if s.is_empty() { file_part } else { s });
+    format!("{stem}.cir")
+}
+
+/// Extract the terminal filename component from a slash- or backslash-delimited path string.
+#[must_use]
+pub fn file_name_from_path(path: &str) -> &str {
+    path.rsplit(['/', '\\'])
+        .next()
+        .filter(|s| !s.is_empty())
+        .unwrap_or(path)
+}
+
+impl FerroSchemUi {
+    /// Stable identifier of the currently active workspace tab.
+    #[must_use]
+    pub const fn active_tab_id(&self) -> u64 {
+        self.active_tab_id
+    }
+
+    /// Number of open document tabs (always at least `1`).
+    #[must_use]
+    pub fn tab_count(&self) -> usize {
+        self.tabs.len()
+    }
+
+    /// Zero-based index of the currently active tab in [`Self::tab_summaries`].
+    #[must_use]
+    pub const fn active_tab_index(&self) -> usize {
+        self.active_tab
+    }
+
+    /// True when the active tab has unsaved edits relative to `saved_cursor`.
+    #[must_use]
+    pub fn is_active_dirty(&self) -> bool {
+        self.session.history().cursor() != self.saved_cursor
+    }
+
+    /// Snapshot metadata for every open tab in display order.
+    #[must_use]
+    pub fn tab_summaries(&self) -> Vec<TabSummary> {
+        let mut out = Vec::with_capacity(self.tabs.len());
+        for (index, slot) in self.tabs.iter().enumerate() {
+            match slot {
+                TabSlot::Active { id } => {
+                    let title = self
+                        .session
+                        .document_name
+                        .as_deref()
+                        .unwrap_or("Untitled.fsch")
+                        .to_owned();
+                    out.push(TabSummary {
+                        index,
+                        id: *id,
+                        title,
+                        source_path: self.source_path.clone(),
+                        dirty: self.is_active_dirty(),
+                        active: true,
+                    });
+                }
+                TabSlot::Inactive(tab) => {
+                    out.push(TabSummary {
+                        index,
+                        id: tab.id,
+                        title: tab.title().to_owned(),
+                        source_path: tab.source_path.clone(),
+                        dirty: tab.is_dirty(),
+                        active: false,
+                    });
+                }
+            }
+        }
+        out
+    }
+
+    /// Associate a backing file path (and reset dirty tracking) on the active tab.
+    pub fn set_active_source_path(&mut self, path: Option<String>) {
+        self.source_path = path;
+        self.saved_cursor = self.session.history().cursor();
+    }
+
+    /// Mark `tab_id` as cleanly saved (optionally updating its path and display filename).
+    pub fn mark_tab_saved(&mut self, tab_id: u64, path: Option<String>) -> bool {
+        if self.active_tab_id == tab_id {
+            self.saved_cursor = self.session.history().cursor();
+            if let Some(p) = path {
+                let name = file_name_from_path(&p).to_owned();
+                self.session.document_name = Some(name.clone());
+                self.source_path = Some(p);
+                self.push_recent(&name);
+            }
+            return true;
+        }
+        for slot in &mut self.tabs {
+            if let TabSlot::Inactive(tab) = slot
+                && tab.id == tab_id
+            {
+                tab.saved_cursor = tab.session.history().cursor();
+                if let Some(p) = path {
+                    let name = file_name_from_path(&p).to_owned();
+                    tab.session.document_name = Some(name);
+                    tab.source_path = Some(p);
+                }
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Open a fresh blank schematic in a new tab and make it active.
+    pub fn open_new_tab(&mut self) -> u64 {
+        let mut session = Session::new();
+        let _ = session.execute(
+            "doc.load",
+            &json!({ "name": "Untitled.fsch", "text": "(ferroschem_sch (version 1))\n" }),
+        );
+        self.activate_fresh_session(session, None)
+    }
+
+    /// Parse and open a schematic/symbol document in a brand-new tab (validate-before-mutate).
+    ///
+    /// Returns the new tab's stable `tab_id` on success; on parse error existing tabs remain
+    /// untouched.
+    pub fn open_document_in_new_tab(
+        &mut self,
+        name: &str,
+        text: &str,
+        source_path: Option<String>,
+    ) -> Result<u64, String> {
+        let mut session = Session::new();
+        session
+            .execute("doc.load", &json!({ "name": name, "text": text }))
+            .map_err(|e| e.to_string())?;
+        let id = self.activate_fresh_session(session, source_path);
+        self.push_recent(name);
+        Ok(id)
+    }
+
+    /// Switch the active tab to `index` (zero-clone swap via [`std::mem::replace`]).
+    pub fn switch_tab(&mut self, index: usize) -> bool {
+        if index >= self.tabs.len() || index == self.active_tab {
+            return false;
+        }
+        let old_index = self.active_tab;
+        let Some(target_slot) = self.tabs.get_mut(index) else {
+            return false;
+        };
+        let target_id = match target_slot {
+            TabSlot::Inactive(tab) => tab.id,
+            TabSlot::Active { .. } => return false,
+        };
+        let previous_target = mem::replace(target_slot, TabSlot::Active { id: target_id });
+        let TabSlot::Inactive(incoming) = previous_target else {
+            return false;
+        };
+
+        let parked = self.swap_active_tab(*incoming);
+        if let Some(old_slot) = self.tabs.get_mut(old_index) {
+            *old_slot = TabSlot::Inactive(Box::new(parked));
+        }
+        self.active_tab = index;
+        self.reset_transient_state();
+        self.inspector_draft_key = None;
+        self.sync_from_revision();
+        true
+    }
+
+    /// Close the tab at `index`. Closing the last remaining tab resets it to a clean blank
+    /// schematic so the workspace always maintains a valid active tab.
+    pub fn close_tab(&mut self, index: usize) -> bool {
+        if index >= self.tabs.len() {
+            return false;
+        }
+        if self.tabs.len() == 1 {
+            self.new_schematic();
+            self.source_path = None;
+            self.saved_cursor = self.session.history().cursor();
+            return true;
+        }
+        if index == self.active_tab {
+            let neighbor = if index + 1 < self.tabs.len() {
+                index + 1
+            } else {
+                index.saturating_sub(1)
+            };
+            let _ = self.switch_tab(neighbor);
+        }
+        self.tabs.remove(index);
+        if index < self.active_tab {
+            self.active_tab = self.active_tab.saturating_sub(1);
+        }
+        true
+    }
+
+    /// Export `tab_id`'s document text via `Session::execute("doc.export", ...)` in `format`
+    /// (`"native"` or `"xschem"`).
+    pub fn export_tab_text(&mut self, tab_id: u64, format: &str) -> Result<String, String> {
+        let val = if self.active_tab_id == tab_id {
+            self.session
+                .execute("doc.export", &json!({ "format": format }))
+                .map_err(|e| e.to_string())?
+        } else {
+            let mut found = None;
+            for slot in &mut self.tabs {
+                if let TabSlot::Inactive(tab) = slot
+                    && tab.id == tab_id
+                {
+                    found = Some(
+                        tab.session
+                            .execute("doc.export", &json!({ "format": format }))
+                            .map_err(|e| e.to_string())?,
+                    );
+                    break;
+                }
+            }
+            found.ok_or_else(|| format!("tab {tab_id} no longer exists"))?
+        };
+
+        val.get("text")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .ok_or_else(|| "doc.export returned no `text` field".to_owned())
+    }
+
+    /// Drain all queued [`PlatformRequest`] intents for the host app to fulfill.
+    pub fn drain_platform_requests(&mut self) -> Vec<PlatformRequest> {
+        mem::take(&mut self.platform_requests)
+    }
+
+    /// Inspect queued [`PlatformRequest`] intents without draining them.
+    #[must_use]
+    pub fn pending_platform_requests(&self) -> &[PlatformRequest] {
+        &self.platform_requests
+    }
+
+    /// Enqueue [`PlatformRequest::OpenFileDialog`].
+    pub fn request_open_file(&mut self) {
+        self.platform_requests.push(PlatformRequest::OpenFileDialog);
+    }
+
+    /// Save the active tab to its existing `source_path`, or fall back to [`Self::request_save_as`].
+    pub fn request_save(&mut self) {
+        let Some(path) = self.source_path.clone() else {
+            self.request_save_as();
+            return;
+        };
+        let format = infer_export_format(&path).to_owned();
+        let tab_id = self.active_tab_id;
+        match self.export_tab_text(tab_id, &format) {
+            Ok(text) => {
+                self.platform_requests.push(PlatformRequest::SaveFile {
+                    tab_id,
+                    path,
+                    format,
+                    text,
+                });
+            }
+            Err(err) => {
+                self.last_command_error = Some(err);
+            }
+        }
+    }
+
+    /// Enqueue [`PlatformRequest::SaveFileAsDialog`] for the active tab.
+    pub fn request_save_as(&mut self) {
+        let is_symbol = matches!(self.session.document, Document::Symbol(_));
+        let default_name = if is_symbol {
+            "Untitled.fsym"
+        } else {
+            "Untitled.fsch"
+        };
+        let suggested_name = self
+            .session
+            .document_name
+            .clone()
+            .unwrap_or_else(|| default_name.to_owned());
+        self.platform_requests
+            .push(PlatformRequest::SaveFileAsDialog {
+                tab_id: self.active_tab_id,
+                suggested_name,
+                is_symbol,
+            });
+    }
+
+    /// Generate SPICE via `Session::execute("netlist.spice", ...)` and enqueue
+    /// [`PlatformRequest::ExportSpiceDialog`].
+    pub fn request_export_spice(&mut self) {
+        match self.session.execute("netlist.spice", &json!({})) {
+            Ok(val) => {
+                if let Some(spice) = val.get("spice").and_then(Value::as_str) {
+                    let suggested_name =
+                        suggested_spice_name(self.session.document_name.as_deref());
+                    self.platform_requests
+                        .push(PlatformRequest::ExportSpiceDialog {
+                            suggested_name,
+                            spice: spice.to_owned(),
+                        });
+                } else {
+                    self.last_command_error =
+                        Some("netlist.spice returned no `spice` payload".to_owned());
+                }
+            }
+            Err(err) => {
+                self.last_command_error = Some(err.to_string());
+            }
+        }
+    }
+
+    fn activate_fresh_session(&mut self, session: Session, source_path: Option<String>) -> u64 {
+        let new_id = self.next_tab_id;
+        self.next_tab_id = self.next_tab_id.saturating_add(1);
+        let saved_cursor = session.history().cursor();
+        let incoming = WorkspaceTab {
+            id: new_id,
+            session,
+            source_path,
+            saved_cursor,
+            camera: Camera2d::default(),
+            connectivity: None,
+            selected_net: None,
+            inspected_net: None,
+            spice_preview: None,
+            show_spice_preview: false,
+            cached_revision: None,
+            pending_fit: true,
+            refit_on_viewport_change: true,
+            fitted_canvas_size: None,
+        };
+
+        let old_index = self.active_tab;
+        let parked = self.swap_active_tab(incoming);
+        if let Some(old_slot) = self.tabs.get_mut(old_index) {
+            *old_slot = TabSlot::Inactive(Box::new(parked));
+        }
+        self.tabs.push(TabSlot::Active { id: new_id });
+        self.active_tab = self.tabs.len().saturating_sub(1);
+        self.view = AppView::Workspace;
+        self.reset_transient_state();
+        self.inspector_draft_key = None;
+        self.sync_from_revision();
+        new_id
+    }
+
+    /// Swap `incoming` into the active fields of `self` and return the previously active tab.
+    fn swap_active_tab(&mut self, incoming: WorkspaceTab) -> WorkspaceTab {
+        WorkspaceTab {
+            id: mem::replace(&mut self.active_tab_id, incoming.id),
+            session: mem::replace(&mut self.session, incoming.session),
+            source_path: mem::replace(&mut self.source_path, incoming.source_path),
+            saved_cursor: mem::replace(&mut self.saved_cursor, incoming.saved_cursor),
+            camera: mem::replace(&mut self.camera, incoming.camera),
+            connectivity: mem::replace(&mut self.connectivity, incoming.connectivity),
+            selected_net: mem::replace(&mut self.selected_net, incoming.selected_net),
+            inspected_net: mem::replace(&mut self.inspected_net, incoming.inspected_net),
+            spice_preview: mem::replace(&mut self.spice_preview, incoming.spice_preview),
+            show_spice_preview: mem::replace(
+                &mut self.show_spice_preview,
+                incoming.show_spice_preview,
+            ),
+            cached_revision: mem::replace(&mut self.cached_revision, incoming.cached_revision),
+            pending_fit: mem::replace(&mut self.pending_fit, incoming.pending_fit),
+            refit_on_viewport_change: mem::replace(
+                &mut self.refit_on_viewport_change,
+                incoming.refit_on_viewport_change,
+            ),
+            fitted_canvas_size: mem::replace(
+                &mut self.fitted_canvas_size,
+                incoming.fitted_canvas_size,
+            ),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ferroschem_core::Point;
+
+    use super::*;
+
+    #[test]
+    fn infers_export_format_and_spice_filenames() {
+        assert_eq!(infer_export_format("amp.sch"), "xschem");
+        assert_eq!(infer_export_format("/tmp/RES.SYM"), "xschem");
+        assert_eq!(infer_export_format("amp.fsch"), "native");
+        assert_eq!(infer_export_format("res.fsym"), "native");
+        assert_eq!(
+            suggested_spice_name(Some("dir/rc_lowpass.fsch")),
+            "rc_lowpass.cir"
+        );
+        assert_eq!(suggested_spice_name(None), "design.cir");
+        assert_eq!(file_name_from_path("/a/b/top.sch"), "top.sch");
+    }
+
+    #[test]
+    fn tabs_preserve_independent_sessions_cameras_and_dirty_state() {
+        let mut ui = FerroSchemUi::new();
+        let tab1_id = ui.active_tab_id();
+        assert_eq!(ui.tab_count(), 1);
+        assert!(!ui.is_active_dirty());
+
+        ui.camera.pan_by_screen(Point::new(42.0, -18.0));
+        let tab1_offset = ui.camera.offset;
+        ui.set_active_source_path(Some("/tmp/sample.fsch".to_owned()));
+
+        let tab2_id = ui.open_new_tab();
+        assert_ne!(tab1_id, tab2_id);
+        assert_eq!(ui.tab_count(), 2);
+        assert_eq!(ui.active_tab_index(), 1);
+        assert!(!ui.is_active_dirty());
+
+        // Edit tab 2 -> dirty becomes true; tab 1 stays clean.
+        ui.commit_wire(
+            Point::new(0.0, 0.0),
+            Point::new(40.0, 0.0),
+            crate::types::WireElbowMode::HorizontalFirst,
+        );
+        assert!(ui.is_active_dirty());
+        let summaries = ui.tab_summaries();
+        assert_eq!(summaries.len(), 2);
+        assert!(!summaries[0].dirty);
+        assert!(summaries[1].dirty);
+
+        // Save As intent when source_path is None; SaveFile once saved with path.
+        ui.request_save();
+        assert!(matches!(
+            ui.drain_platform_requests().as_slice(),
+            [PlatformRequest::SaveFileAsDialog { tab_id, .. }] if *tab_id == tab2_id
+        ));
+        assert!(ui.mark_tab_saved(tab2_id, Some("/tmp/new_design.sch".to_owned())));
+        assert!(!ui.is_active_dirty());
+        assert_eq!(ui.session.document_name.as_deref(), Some("new_design.sch"));
+
+        // Switch back to tab 1 -> camera and source_path restored verbatim.
+        assert!(ui.switch_tab(0));
+        assert_eq!(ui.active_tab_id(), tab1_id);
+        assert!((ui.camera.offset.x - tab1_offset.x).abs() < 1e-6);
+        assert_eq!(ui.source_path.as_deref(), Some("/tmp/sample.fsch"));
+
+        // Request Save on tab 1 emits direct SaveFile with native format.
+        ui.request_save();
+        let reqs = ui.drain_platform_requests();
+        assert!(matches!(
+            reqs.as_slice(),
+            [PlatformRequest::SaveFile { tab_id, path, format, text }]
+                if *tab_id == tab1_id
+                    && path == "/tmp/sample.fsch"
+                    && format == "native"
+                    && text.contains("ferroschem_sch")
+        ));
+
+        // Closing active tab switches cleanly to remaining tab; closing last tab resets to blank.
+        assert!(ui.close_tab(0));
+        assert_eq!(ui.tab_count(), 1);
+        assert_eq!(ui.active_tab_id(), tab2_id);
+        assert!(ui.close_tab(0));
+        assert_eq!(ui.tab_count(), 1);
+        assert_eq!(ui.session.document_name.as_deref(), Some("Untitled.fsch"));
+    }
+}

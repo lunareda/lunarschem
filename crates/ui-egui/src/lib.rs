@@ -27,6 +27,7 @@ pub mod icons;
 pub mod inspector;
 pub mod samples;
 pub mod shell;
+pub mod tabs;
 pub mod theme;
 pub mod types;
 
@@ -37,4 +38,8 @@ pub use app::{
 pub use canvas::HitTarget;
 pub use icons::IconId;
 pub use samples::{BuiltinSample, builtin_samples};
+pub use tabs::{
+    PlatformRequest, TabSummary, WorkspaceTab, file_name_from_path, infer_export_format,
+    suggested_spice_name,
+};
 pub use theme::{UiTheme, UiThemeId};

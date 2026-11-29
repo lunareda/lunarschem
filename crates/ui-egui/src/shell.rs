@@ -8,20 +8,22 @@ use crate::app::FerroSchemUi;
 use crate::icons::{IconId, icon_button, icon_label_button};
 use crate::theme::UiTheme;
 use crate::types::{
-    ActiveTool, AppView, HomeSection, NavigationPreset, RibbonTab, ShellLayoutSnapshot,
-    format_grid_spacing, primary_mod_label, shift_mod_label,
+    ActiveTool, AppView, NavigationPreset, RibbonTab, ShellLayoutSnapshot, format_grid_spacing,
+    primary_mod_label, shift_mod_label,
 };
 
 const FLOATING_SIDE_WIDTH: f32 = 248.0;
 const FLOATING_MARGIN: f32 = 12.0;
 
-/// Top Application Bar: Home, Undo/Redo, active document tab, New, optional AI toggle, Theme.
+/// Top Application Bar: Home, File menu, Save, Undo/Redo, multi-doc tab strip, New Tab, AI, Theme.
 pub fn show_top_app_bar(
     ui_state: &mut FerroSchemUi,
     ctx: &egui::Context,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
 ) {
+    let mod_key = primary_mod_label();
+    let shift_mod = shift_mod_label();
     let resp = egui::TopBottomPanel::top("top_app_bar")
         .exact_height(36.0)
         .frame(theme.bar_frame())
@@ -33,9 +35,63 @@ pub fn show_top_app_bar(
                 }
                 layout.register("top.home");
 
+                ui.menu_button("File", |ui| {
+                    if ui.button(format!("New Schematic   [{mod_key}N]")).clicked() {
+                        ui_state.open_new_tab();
+                        ui.close_menu();
+                    }
+                    layout.register("file.new");
+
+                    if ui.button(format!("Open...   [{mod_key}O]")).clicked() {
+                        ui_state.request_open_file();
+                        ui.close_menu();
+                    }
+                    layout.register("file.open");
+
+                    ui.separator();
+
+                    if ui.button(format!("Save   [{mod_key}S]")).clicked() {
+                        ui_state.request_save();
+                        ui.close_menu();
+                    }
+                    layout.register("file.save");
+
+                    if ui.button(format!("Save As...   [{shift_mod}S]")).clicked() {
+                        ui_state.request_save_as();
+                        ui.close_menu();
+                    }
+                    layout.register("file.save_as");
+
+                    let can_export_spice = ui_state.session.document.as_schematic().is_some();
+                    if ui
+                        .add_enabled(can_export_spice, egui::Button::new("Export SPICE..."))
+                        .clicked()
+                    {
+                        ui_state.request_export_spice();
+                        ui.close_menu();
+                    }
+                    layout.register("file.export_spice");
+
+                    ui.separator();
+
+                    if ui.button(format!("Close Tab   [{mod_key}W]")).clicked() {
+                        let idx = ui_state.active_tab_index();
+                        let _ = ui_state.close_tab(idx);
+                        ui.close_menu();
+                    }
+                    layout.register("file.close_tab");
+                });
+                layout.register("top.file");
+
+                let save_tip = format!("Save [{mod_key}S]");
+                if icon_button(ui, IconId::Save, &save_tip, theme.text_primary, true).clicked() {
+                    ui_state.request_save();
+                }
+                layout.register("top.save");
+
                 ui.separator();
 
-                let undo_tip = format!("Undo [{}Z]", primary_mod_label());
+                let undo_tip = format!("Undo [{mod_key}Z]");
                 let can_undo = ui_state.session.is_enabled("edit.undo");
                 if icon_button(ui, IconId::Undo, &undo_tip, theme.text_primary, can_undo).clicked()
                 {
@@ -43,7 +99,7 @@ pub fn show_top_app_bar(
                 }
                 layout.register("top.undo");
 
-                let redo_tip = format!("Redo [{}Z]", shift_mod_label());
+                let redo_tip = format!("Redo [{shift_mod}Z]");
                 let can_redo = ui_state.session.is_enabled("edit.redo");
                 if icon_button(ui, IconId::Redo, &redo_tip, theme.text_primary, can_redo).clicked()
                 {
@@ -53,25 +109,64 @@ pub fn show_top_app_bar(
 
                 ui.separator();
 
-                let base_name = ui_state
-                    .session
-                    .document_name
-                    .as_deref()
-                    .unwrap_or("Untitled.sch");
-                let dirty = ui_state.session.history().cursor() > 0;
-                let doc_label = if dirty {
-                    format!("{base_name}*")
-                } else {
-                    base_name.to_owned()
-                };
-                if ui.selectable_label(true, doc_label).clicked() {
-                    ui_state.clear_selection();
-                }
-                layout.register("top.tab.active");
+                let tabs = ui_state.tab_summaries();
+                let show_close = tabs.len() > 1;
+                let mut switch_to: Option<usize> = None;
+                let mut close_idx: Option<usize> = None;
 
-                if icon_button(ui, IconId::Plus, "New / Open", theme.text_primary, true).clicked() {
-                    ui_state.view = AppView::Home;
-                    ui_state.home_section = HomeSection::Start;
+                for tab in &tabs {
+                    let doc_label = if tab.dirty {
+                        format!("{}*", tab.title)
+                    } else {
+                        tab.title.clone()
+                    };
+                    let mut tab_resp = ui.selectable_label(tab.active, doc_label);
+                    if let Some(path) = &tab.source_path {
+                        tab_resp = tab_resp.on_hover_text(path);
+                    }
+                    if tab_resp.clicked() {
+                        if tab.active {
+                            ui_state.clear_selection();
+                        } else {
+                            switch_to = Some(tab.index);
+                        }
+                    }
+                    layout.register(format!("top.tab.{}", tab.index));
+                    if tab.active {
+                        layout.register("top.tab.active");
+                    }
+                    if show_close {
+                        if icon_button(
+                            ui,
+                            IconId::Close,
+                            &format!("Close {} [{mod_key}W]", tab.title),
+                            theme.text_muted,
+                            true,
+                        )
+                        .clicked()
+                        {
+                            close_idx = Some(tab.index);
+                        }
+                        layout.register(format!("top.tab.close.{}", tab.index));
+                    }
+                }
+                if let Some(target) = switch_to {
+                    let _ = ui_state.switch_tab(target);
+                }
+                if let Some(target) = close_idx {
+                    let _ = ui_state.close_tab(target);
+                }
+
+                if icon_button(
+                    ui,
+                    IconId::Plus,
+                    &format!("New Tab [{mod_key}N]"),
+                    theme.text_primary,
+                    true,
+                )
+                .clicked()
+                {
+                    ui_state.open_new_tab();
                 }
                 layout.register("top.tab.new");
 

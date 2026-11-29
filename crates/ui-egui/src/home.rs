@@ -28,7 +28,7 @@ pub fn show_home_page(
             ui.add_space(12.0);
             ui.label(RichText::new("FerroSchem").strong().size(18.0));
             ui.label(
-                RichText::new("Schematic Capture & Netlister (M4)")
+                RichText::new("Schematic Capture & Netlister (M5)")
                     .small()
                     .color(theme.text_muted),
             );
@@ -71,11 +71,18 @@ fn show_home_start_content(
     );
     ui.add_space(12.0);
 
-    if ui.button("+ New Blank Schematic").clicked() {
-        ui_state.new_schematic();
-        ui_state.view = AppView::Workspace;
-    }
-    layout.register("home.new_schematic");
+    ui.horizontal(|ui| {
+        if ui.button("+ New Blank Schematic").clicked() {
+            ui_state.open_new_tab();
+            ui_state.view = AppView::Workspace;
+        }
+        layout.register("home.new_schematic");
+
+        if ui.button("Open File...").clicked() {
+            ui_state.request_open_file();
+        }
+        layout.register("home.open_file");
+    });
 
     ui.add_space(14.0);
     ui.label(RichText::new("Curated Samples").strong());
@@ -251,6 +258,11 @@ fn show_home_shortcuts(ui: &mut egui::Ui, theme: &UiTheme) {
             "Del / Backspace".to_owned(),
             "Delete selected wires & instances",
         ),
+        (format!("{mod_key}N"), "New schematic tab"),
+        (format!("{mod_key}O"), "Open schematic or symbol file"),
+        (format!("{mod_key}S"), "Save active document"),
+        (format!("{shift_mod}S"), "Save active document as..."),
+        (format!("{mod_key}W"), "Close active tab"),
         (format!("{mod_key}Z"), "Undo"),
         (format!("{shift_mod}Z"), "Redo"),
         (format!("{mod_key}A"), "Select all"),
