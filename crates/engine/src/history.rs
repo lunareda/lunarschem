@@ -188,7 +188,7 @@ impl Session {
             document_name: self.document_name.clone(),
             selection: self.selection.clone(),
         });
-        self.bump_revision();
+        self.bump_document_revision();
     }
 
     pub(crate) fn cmd_edit_undo(&mut self) -> Result<Value, EngineError> {
@@ -258,7 +258,7 @@ impl Session {
         self.document_name = snap.document_name;
         self.selection = snap.selection;
         self.selection.sanitize(&self.document);
-        self.bump_revision();
+        self.bump_document_revision();
         json!({
             "cursor": self.history.cursor(),
             "len": self.history.len(),

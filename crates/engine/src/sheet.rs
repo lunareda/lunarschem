@@ -52,6 +52,7 @@ impl Session {
         self.document_name = name;
         self.hierarchy_stack.clear();
         self.selection.clear();
+        self.proposals.clear();
         self.history.reset(HistoryEntry {
             label: format!("Load {label_name}"),
             command_id: "doc.load".to_owned(),
@@ -61,7 +62,7 @@ impl Session {
             document_name: self.document_name.clone(),
             selection: self.selection.clone(),
         });
-        self.bump_revision();
+        self.bump_document_revision();
         Ok(summary)
     }
 
@@ -215,7 +216,7 @@ impl Session {
             history: prev_hist,
             child_library_key,
         });
-        self.bump_revision();
+        self.bump_document_revision();
 
         Ok(json!({
             "path": self.hier_path(),
@@ -238,7 +239,7 @@ impl Session {
         parent.selection.sanitize(&self.document);
         self.selection = parent.selection;
         self.history = parent.history;
-        self.bump_revision();
+        self.bump_document_revision();
         Ok(json!({
             "path": self.hier_path(),
             "document": self.document_name,

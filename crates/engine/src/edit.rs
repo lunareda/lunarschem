@@ -6,7 +6,7 @@
 use ferroschem_core::{Document, Point, Properties};
 use serde_json::{Value, json};
 
-use crate::registry::command_catalog;
+use crate::review::{is_ai_source, parse_batch_steps};
 use crate::{EngineError, Session, parse_bool_param, parse_required_f64_param};
 
 /// Maximum number of sub-commands allowed in a single `edit.batch` invocation.
@@ -265,96 +265,33 @@ impl Session {
                 .ok_or_else(|| EngineError::InvalidParams("`label` must be a string".into()))?,
         }
         .to_owned();
-        let commands = params
-            .get("commands")
-            .and_then(Value::as_array)
-            .ok_or_else(|| {
-                EngineError::InvalidParams("missing array parameter `commands`".into())
-            })?;
-        if commands.is_empty() {
-            return Err(EngineError::InvalidParams(
-                "`commands` array must not be empty".into(),
-            ));
+        let source = match params.get("source") {
+            None | Some(Value::Null) => "user",
+            Some(v) => v
+                .as_str()
+                .ok_or_else(|| EngineError::InvalidParams("`source` must be a string".into()))?,
         }
-        if commands.len() > MAX_BATCH_COMMANDS {
-            return Err(EngineError::InvalidParams(format!(
-                "`commands` length exceeds limit ({MAX_BATCH_COMMANDS})"
-            )));
-        }
+        .to_owned();
+        let summary = match params.get("summary") {
+            None | Some(Value::Null) => None,
+            Some(v) => Some(
+                v.as_str()
+                    .ok_or_else(|| EngineError::InvalidParams("`summary` must be a string".into()))?
+                    .to_owned(),
+            ),
+        };
 
-        let mut parsed_steps: Vec<(&str, &Value)> = Vec::with_capacity(commands.len());
-        for (step_idx, item) in commands.iter().enumerate() {
-            let cmd_id = item.get("id").and_then(Value::as_str).ok_or_else(|| {
-                EngineError::InvalidParams(format!("batch step {step_idx} missing `id`"))
-            })?;
-            if matches!(
-                cmd_id,
-                "edit.batch"
-                    | "edit.undo"
-                    | "edit.redo"
-                    | "edit.history.goto"
-                    | "doc.load"
-                    | "hier.descend"
-                    | "hier.ascend"
-            ) {
-                return Err(EngineError::InvalidParams(format!(
-                    "command `{cmd_id}` is not allowed inside `edit.batch`"
-                )));
-            }
-            let step_params = item.get("params").unwrap_or(&Value::Null);
-            parsed_steps.push((cmd_id, step_params));
+        let ai_staged = is_ai_source(&source) && self.ai_review_before_apply;
+        let steps = parse_batch_steps(params, !ai_staged)?;
+        if ai_staged {
+            return self.stage_proposal_from_steps(label, summary, source, steps);
         }
 
-        let prev_doc = self.document.clone();
-        let prev_name = self.document_name.clone();
-        let prev_sel = self.selection.clone();
-        let prev_grid = self.grid_spacing;
-        let prev_snap = self.snap_to_grid;
-        let prev_rev = self.revision;
-
-        self.in_batch = true;
-        let mut results = Vec::with_capacity(parsed_steps.len());
-        let mut step_err: Option<(usize, &str, EngineError)> = None;
-
-        for (step_idx, (cmd_id, step_params)) in parsed_steps.iter().enumerate() {
-            match self.execute(cmd_id, step_params) {
-                Ok(val) => results.push(val),
-                Err(err) => {
-                    step_err = Some((step_idx, *cmd_id, err));
-                    break;
-                }
-            }
-        }
-        self.in_batch = false;
-
-        if let Some((step_idx, cmd_id, err)) = step_err {
-            self.document = prev_doc;
-            self.document_name = prev_name;
-            self.selection = prev_sel;
-            self.grid_spacing = prev_grid;
-            self.snap_to_grid = prev_snap;
-            self.revision = prev_rev;
-            return Err(EngineError::InvalidParams(format!(
-                "batch aborted at step {step_idx} (`{cmd_id}`): {err}"
-            )));
-        }
-
-        let catalog = command_catalog();
-        let any_mutating = parsed_steps.iter().any(|(id, _)| {
-            catalog
-                .iter()
-                .find(|m| m.id == *id)
-                .is_some_and(|m| m.mutates_document)
-        });
-        if self.document != prev_doc || any_mutating {
-            self.record_history(label.clone(), "edit.batch", true, parsed_steps.len());
-        } else if self.selection != prev_sel {
-            self.bump_revision();
-        }
+        let (results, _diff) = self.execute_batch_steps(label.clone(), "edit.batch", &steps)?;
 
         Ok(json!({
             "label": label,
-            "steps": parsed_steps.len(),
+            "steps": steps.len(),
             "results": results,
             "revision": self.revision(),
         }))

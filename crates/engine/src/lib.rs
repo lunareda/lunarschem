@@ -13,23 +13,30 @@
 )]
 
 pub mod base64;
+pub mod diff;
 mod edit;
 mod edit_instance;
 mod edit_wire;
 mod history;
 mod query;
 mod registry;
+pub mod review;
 mod selection;
 mod sheet;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 
 use ferroschem_core::{Document, Point, Properties, Schematic};
 use ferroschem_render::MemoryLibrary;
 use serde_json::Value;
 
+pub use diff::{
+    DocumentDiff, InstanceMod, InstanceSummary, PinMod, PinSummary, PropChange, WireMod,
+    WireSummary, compute_document_diff,
+};
 pub use history::{History, HistoryEntry, MAX_HISTORY_ENTRIES, MAX_HISTORY_OBJECTS};
 pub use registry::{CommandMeta, command_catalog};
+pub use review::{BatchStep, MAX_STAGED_PROPOSALS, StagedProposal};
 pub use selection::{SelectionMode, SelectionSet};
 
 #[derive(Debug, thiserror::Error)]
@@ -47,7 +54,7 @@ pub enum EngineError {
 }
 
 /// An open design, its symbol/subcircuit library, canonical selection, undo history,
-/// and active hierarchy stack.
+/// active hierarchy stack, and review-before-apply proposal queue.
 #[derive(Debug)]
 pub struct Session {
     pub document: Document,
@@ -59,7 +66,11 @@ pub struct Session {
     history: History,
     hierarchy_stack: Vec<sheet::HierarchyEntry>,
     revision: u64,
+    document_revision: u64,
     in_batch: bool,
+    ai_review_before_apply: bool,
+    proposals: VecDeque<StagedProposal>,
+    next_proposal_id: u64,
 }
 
 impl Default for Session {
@@ -85,7 +96,11 @@ impl Default for Session {
             history: History::new(initial_entry),
             hierarchy_stack: Vec::new(),
             revision: 0,
+            document_revision: 0,
             in_batch: false,
+            ai_review_before_apply: true,
+            proposals: VecDeque::new(),
+            next_proposal_id: 1,
         }
     }
 }
@@ -96,13 +111,38 @@ impl Session {
         Self::default()
     }
 
-    /// Monotonic counter incremented whenever document, history, library, or hierarchy changes.
+    /// Monotonic counter incremented whenever document, history, library, selection,
+    /// proposal queue, or hierarchy changes.
     #[must_use]
     pub const fn revision(&self) -> u64 {
         self.revision
     }
 
+    /// Monotonic counter incremented only when `document` or active hierarchy changes
+    /// (used to detect whether a staged AI proposal has gone stale).
+    #[must_use]
+    pub const fn document_revision(&self) -> u64 {
+        self.document_revision
+    }
+
+    /// Whether agent/AI batches are staged for review before applying.
+    #[must_use]
+    pub const fn ai_review_before_apply(&self) -> bool {
+        self.ai_review_before_apply
+    }
+
+    /// Pending staged AI edit proposals awaiting approval or rejection.
+    #[must_use]
+    pub const fn proposals(&self) -> &VecDeque<StagedProposal> {
+        &self.proposals
+    }
+
     pub(crate) const fn bump_revision(&mut self) {
+        self.revision = self.revision.saturating_add(1);
+    }
+
+    pub(crate) const fn bump_document_revision(&mut self) {
+        self.document_revision = self.document_revision.saturating_add(1);
         self.revision = self.revision.saturating_add(1);
     }
 
@@ -199,6 +239,12 @@ impl Session {
             "edit.redo" => self.cmd_edit_redo(),
             "edit.history.list" => Ok(self.cmd_edit_history_list()),
             "edit.history.goto" => self.cmd_edit_history_goto(params),
+            "ai.config.get" => Ok(self.cmd_ai_config_get()),
+            "ai.config.set" => self.cmd_ai_config_set(params),
+            "ai.proposal.stage" => self.cmd_ai_proposal_stage(params),
+            "ai.proposal.list" => Ok(self.cmd_ai_proposal_list()),
+            "ai.proposal.approve" => self.cmd_ai_proposal_approve(params),
+            "ai.proposal.reject" => self.cmd_ai_proposal_reject(params),
             other => Err(EngineError::UnknownCommand(other.to_owned())),
         }
     }

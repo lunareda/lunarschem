@@ -62,3 +62,10 @@ M4 Phase 2 adds the core schematic editing surface in `edit_wire.rs`, `edit_inst
 - **Wires (`sch.wire.add`, `sch.wire.move`, `sch.wire.delete`):** Grid snapping, `direct` / `manhattan_h` / `manhattan_v` routing, and default T-junction wire splitting (`split: true`).
 - **Instances (`sch.instance.place`, `sch.instance.move`, `sch.instance.rotate`, `sch.instance.flip`, `sch.instance.delete`):** Symbol `template=` seeding, auto-incrementing designators (`R1` → `R2`), and exact D4 world-axis mirroring.
 - **Properties, Multi-Object Edits & Export (`sch.prop.{set,remove}`, `edit.{delete,move,batch}`, `doc.{export,grid.set}`):** `edit.batch` executes multi-step edits with `in_batch` history suppression, full state rollback on mid-batch failure, and single grouped undo/redo entries (`is_group: true`, `step_count`).
+
+## Review-Before-Apply Staging & Structural Diffs (M6 Phase 1)
+
+In M6 Phase 1 ([ADR 0007](../../plan/adr/0007-assistant-panel-and-review-before-apply.md)), `crates/engine` adds `diff.rs` and `review.rs` so AI edit safety lives directly in `L2` and applies uniformly across UI, CLI, MCP, and the built-in assistant:
+- **Config (`ai.config.get`, `ai.config.set`):** `ai_review_before_apply` defaults to `true`. When enabled, `edit.batch` calls tagged with `"source": "ai" | "assistant" | "agent"` automatically stage a proposal instead of mutating the schematic immediately.
+- **Dry-run staging & deterministic diff (`ai.proposal.stage`, `ai.proposal.list`):** Every proposal is dry-run validated with unconditional rollback before entering the bounded queue (`MAX_STAGED_PROPOSALS = 32`), producing a structured `DocumentDiff` of added/removed/modified wires, instances, pins, and document properties.
+- **Safe approval & rejection (`ai.proposal.approve`, `ai.proposal.reject`):** Proposals track `base_document_revision` and `base_hier_path`. Cross-sheet approval is always rejected; stale proposals require explicit `force: true`; approved proposals apply atomically as one grouped undo step (`command_id: "ai.proposal.approve"`).

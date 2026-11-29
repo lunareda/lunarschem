@@ -398,6 +398,8 @@ pub fn command_catalog() -> Vec<CommandMeta> {
                 "required": ["commands"],
                 "properties": {
                     "label": { "type": "string" },
+                    "summary": { "type": "string" },
+                    "source": { "type": "string", "enum": ["user", "ai", "assistant", "agent"] },
                     "commands": { "type": "array", "items": { "type": "object" } }
                 }
             }),
@@ -434,6 +436,74 @@ pub fn command_catalog() -> Vec<CommandMeta> {
                 "properties": { "index": { "type": "integer", "minimum": 0 } }
             }),
         },
+        CommandMeta {
+            id: "ai.config.get",
+            label: "Get AI Review Config",
+            category: "ai",
+            mutates_document: false,
+            params_schema: json!({ "type": "object", "properties": {} }),
+        },
+        CommandMeta {
+            id: "ai.config.set",
+            label: "Set AI Review Config",
+            category: "ai",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "required": ["review_before_apply"],
+                "properties": { "review_before_apply": { "type": "boolean" } }
+            }),
+        },
+        CommandMeta {
+            id: "ai.proposal.stage",
+            label: "Stage AI Edit Proposal",
+            category: "ai",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "required": ["commands"],
+                "properties": {
+                    "label": { "type": "string" },
+                    "summary": { "type": "string" },
+                    "source": { "type": "string" },
+                    "commands": { "type": "array", "items": { "type": "object" } }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "ai.proposal.list",
+            label: "List Staged AI Proposals",
+            category: "ai",
+            mutates_document: false,
+            params_schema: json!({ "type": "object", "properties": {} }),
+        },
+        CommandMeta {
+            id: "ai.proposal.approve",
+            label: "Approve Staged AI Proposal",
+            category: "ai",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "required": ["id"],
+                "properties": {
+                    "id": { "type": "integer", "minimum": 1 },
+                    "force": { "type": "boolean" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "ai.proposal.reject",
+            label: "Reject Staged AI Proposal",
+            category: "ai",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "id": { "type": "integer", "minimum": 1 },
+                    "all": { "type": "boolean" }
+                }
+            }),
+        },
     ]
 }
 
@@ -460,7 +530,11 @@ impl Session {
             | "sel.box"
             | "sch.prop.set"
             | "sch.prop.remove"
-            | "edit.history.list" => true,
+            | "edit.history.list"
+            | "ai.config.get"
+            | "ai.config.set"
+            | "ai.proposal.stage"
+            | "ai.proposal.list" => true,
             "sch.wire.count"
             | "sch.wire.add"
             | "sch.instance.place"
@@ -485,6 +559,7 @@ impl Session {
             "edit.undo" => self.history.can_undo(),
             "edit.redo" => self.history.can_redo(),
             "edit.history.goto" => self.history.len() > 1,
+            "ai.proposal.approve" | "ai.proposal.reject" => !self.proposals.is_empty(),
             _ => false,
         }
     }
