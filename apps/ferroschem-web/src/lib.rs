@@ -12,20 +12,24 @@
 
 pub mod assistant_web;
 pub mod bridge;
+pub mod file_io;
+#[cfg(target_arch = "wasm32")]
+mod file_io_wasm;
 
 #[cfg(target_arch = "wasm32")]
 mod wasm_entry {
     use std::sync::OnceLock;
 
-    use ferroschem_ui_egui::{AppView, FerroSchemUi};
+    use ferroschem_ui_egui::FerroSchemUi;
     use serde_json::{Value, json};
     use wasm_bindgen::JsCast;
     use wasm_bindgen::prelude::*;
 
     use crate::assistant_web::WebAssistantHost;
     use crate::bridge::{
-        SharedBridge, apply_bridge_command, handle_web_platform_requests_with_host, snapshot_ui,
+        SharedBridge, apply_bridge_command, handle_web_platform_requests_with_hosts, snapshot_ui,
     };
+    use crate::file_io::{WebFileIoHost, WebPickedFile};
 
     static BRIDGE: OnceLock<SharedBridge> = OnceLock::new();
 
@@ -37,6 +41,7 @@ mod wasm_entry {
         ui: FerroSchemUi,
         bridge: SharedBridge,
         assistant_host: WebAssistantHost,
+        file_host: WebFileIoHost,
     }
 
     impl WebApp {
@@ -44,33 +49,36 @@ mod wasm_entry {
             bridge.set_context(ctx.clone());
             let assistant_host = WebAssistantHost::new();
             assistant_host.set_context(ctx.clone());
+            let file_host = WebFileIoHost::new();
+            file_host.set_context(ctx.clone());
             let ui = FerroSchemUi::new();
             bridge.publish_snapshot(snapshot_ui(&ui));
             Self {
                 ui,
                 bridge,
                 assistant_host,
+                file_host,
             }
         }
 
         fn handle_dropped_files(&mut self, ctx: &egui::Context) {
             let dropped = ctx.input(|i| i.raw.dropped_files.clone());
-            let Some(first) = dropped.into_iter().next() else {
+            if dropped.is_empty() {
                 return;
-            };
-            if let Some(bytes) = first.bytes
-                && let Ok(text) = std::str::from_utf8(&bytes)
-            {
-                let name = if first.name.is_empty() {
-                    "dropped.sch".to_owned()
-                } else {
-                    first.name
-                };
-                if self.ui.open_document_in_new_tab(&name, text, None).is_ok() {
-                    self.ui.view = AppView::Workspace;
-                    self.ui.fit_to_view();
-                }
             }
+            let files: Vec<WebPickedFile> = dropped
+                .into_iter()
+                .filter_map(|file| {
+                    let bytes = file.bytes?;
+                    let name = if file.name.is_empty() {
+                        "dropped.sch".to_owned()
+                    } else {
+                        file.name
+                    };
+                    Some(WebPickedFile::from_bytes(name, bytes.to_vec(), None))
+                })
+                .collect();
+            self.file_host.ingest_dropped_files(&mut self.ui, files);
         }
     }
 
@@ -100,9 +108,17 @@ mod wasm_entry {
             if self.assistant_host.pump_responses(&mut self.ui) > 0 {
                 ctx.request_repaint();
             }
+            if self.file_host.pump_events(&mut self.ui) > 0 {
+                ctx.request_repaint();
+            }
             self.handle_dropped_files(ctx);
             self.ui.ui(ctx);
-            handle_web_platform_requests_with_host(&mut self.ui, &mut self.assistant_host);
+            self.file_host.prune_closed_tabs(&self.ui);
+            handle_web_platform_requests_with_hosts(
+                &mut self.ui,
+                &mut self.assistant_host,
+                &mut self.file_host,
+            );
             self.bridge.publish_snapshot(snapshot_ui(&self.ui));
         }
     }

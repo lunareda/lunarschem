@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::assistant_web::WebAssistantHost;
+use crate::file_io::WebFileIoHost;
 
 /// Axis-aligned pixel rectangle exported to JS automation (`window.ferroschem.state()`).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -188,36 +189,55 @@ fn parse_palette(raw: &str) -> Option<PalettePreset> {
     }
 }
 
-/// Drain [`PlatformRequest`] intents in the web runner using a fresh ephemeral assistant host.
+/// Drain [`PlatformRequest`] intents in the web runner using fresh ephemeral hosts.
 pub fn handle_web_platform_requests(ui: &mut FerroSchemUi) {
-    let mut host = WebAssistantHost::new();
-    handle_web_platform_requests_with_host(ui, &mut host);
+    let mut assistant_host = WebAssistantHost::new();
+    let mut file_host = WebFileIoHost::new();
+    handle_web_platform_requests_with_hosts(ui, &mut assistant_host, &mut file_host);
 }
 
-/// Drain [`PlatformRequest`] intents in the web runner, routing BYOA assistant HTTP
-/// requests to `fetch` (on `wasm32`) and API keys to ephemeral session memory.
-///
-/// `ExportSpiceDialog` opens the live SPICE preview card immediately; disk Open/Save intents
-/// show a concise non-blocking notice directing users to drag-and-drop until M7.
+/// Drain [`PlatformRequest`] intents with a caller-supplied [`WebAssistantHost`] and a
+/// fresh ephemeral [`WebFileIoHost`] (convenience wrapper used in assistant tests).
 pub fn handle_web_platform_requests_with_host(
     ui: &mut FerroSchemUi,
     assistant_host: &mut WebAssistantHost,
 ) {
+    let mut file_host = WebFileIoHost::new();
+    handle_web_platform_requests_with_hosts(ui, assistant_host, &mut file_host);
+}
+
+/// Drain [`PlatformRequest`] intents in the web runner, routing file intents to
+/// [`WebFileIoHost`] (progressive File System Access API + `<input>`/`<a download>` fallback)
+/// and BYOA assistant requests to [`WebAssistantHost`] (`fetch` + ephemeral RAM secrets).
+pub fn handle_web_platform_requests_with_hosts(
+    ui: &mut FerroSchemUi,
+    assistant_host: &mut WebAssistantHost,
+    file_host: &mut WebFileIoHost,
+) {
     for req in ui.drain_platform_requests() {
         match req {
-            PlatformRequest::ExportSpiceDialog { spice, .. } => {
-                ui.spice_preview = Some(spice);
+            PlatformRequest::ExportSpiceDialog {
+                suggested_name,
+                spice,
+            } => {
+                ui.spice_preview = Some(spice.clone());
                 ui.show_spice_preview = true;
+                file_host.dispatch_export_spice(suggested_name, spice);
             }
             PlatformRequest::OpenFileDialog => {
-                ui.last_command_error = Some(
-                    "Browser file picker arrives in M7 — drag and drop a .sch/.fsch file onto the canvas."
-                        .to_owned(),
-                );
+                file_host.dispatch_open_dialog();
             }
-            PlatformRequest::SaveFile { .. } | PlatformRequest::SaveFileAsDialog { .. } => {
-                ui.last_command_error =
-                    Some("Browser file download & offline storage arrive in M7.".to_owned());
+            PlatformRequest::SaveFile {
+                tab_id, path, text, ..
+            } => {
+                file_host.dispatch_save_file(tab_id, path, text);
+            }
+            PlatformRequest::SaveFileAsDialog {
+                tab_id,
+                suggested_name,
+                is_symbol,
+            } => {
+                file_host.dispatch_save_as(ui, tab_id, suggested_name, is_symbol);
             }
             PlatformRequest::AssistantHttp {
                 request_id,
@@ -599,9 +619,13 @@ mod tests {
     #[test]
     fn web_platform_handler_opens_spice_preview_and_drains_file_intents() {
         let mut ui = FerroSchemUi::new();
+        let mut assistant_host = WebAssistantHost::new();
+        let mut file_host = WebFileIoHost::new();
+
         ui.request_export_spice();
-        handle_web_platform_requests(&mut ui);
+        handle_web_platform_requests_with_hosts(&mut ui, &mut assistant_host, &mut file_host);
         assert!(ui.pending_platform_requests().is_empty());
+        assert_eq!(file_host.pump_events(&mut ui), 1);
         assert!(ui.show_spice_preview);
         assert!(
             ui.spice_preview
@@ -610,8 +634,9 @@ mod tests {
         );
 
         ui.request_open_file();
-        handle_web_platform_requests(&mut ui);
+        handle_web_platform_requests_with_hosts(&mut ui, &mut assistant_host, &mut file_host);
         assert!(ui.pending_platform_requests().is_empty());
+        assert_eq!(file_host.pump_events(&mut ui), 1);
         assert!(ui.last_command_error.is_some());
     }
 

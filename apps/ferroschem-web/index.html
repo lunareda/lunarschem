@@ -35,6 +35,17 @@
       await init();
       await start_ferroschem("ferroschem_canvas");
 
+      // Prevent browser native Save Webpage / Open File dialogs from hijacking
+      // FerroSchem's Ctrl/Cmd+S and Ctrl/Cmd+O shortcuts while letting egui receive them.
+      window.addEventListener("keydown", (event) => {
+        if ((event.ctrlKey || event.metaKey) && !event.altKey) {
+          const key = (event.key || "").toLowerCase();
+          if (key === "s" || key === "o") {
+            event.preventDefault();
+          }
+        }
+      });
+
       window.ferroschem = {
         ready: true,
         state() {

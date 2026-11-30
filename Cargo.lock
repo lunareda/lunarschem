@@ -1034,6 +1034,7 @@ dependencies = [
  "eframe",
  "egui",
  "ferroschem-assistant",
+ "ferroschem-core",
  "ferroschem-render",
  "ferroschem-ui-egui",
  "js-sys",

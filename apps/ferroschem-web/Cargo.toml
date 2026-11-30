@@ -12,6 +12,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 egui.workspace = true
 ferroschem-assistant.workspace = true
+ferroschem-core.workspace = true
 ferroschem-render.workspace = true
 ferroschem-ui-egui.workspace = true
 serde.workspace = true

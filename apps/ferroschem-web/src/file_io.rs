@@ -1,0 +1,864 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Browser file I/O adapter for `ferroschem-web` (M7 Phase 1, ADR 0008).
+//!
+//! Uses progressive enhancement on `wasm32`:
+//! - **File System Access API** (`showOpenFilePicker` / `showSaveFilePicker`) when
+//!   available, caching per-tab file handles so `Ctrl/Cmd+S` writes back in place.
+//! - **Universal fallback** (`<input type="file" multiple>` and `Blob` + `<a download>`)
+//!   on browsers or origins without File System Access support.
+//!
+//! All routing, size bounds (`16 MiB`), UTF-8 validation, multi-file companion symbol
+//! registration, and tab dirty-state transitions live in host-testable Rust so `cargo test`
+//! verifies them deterministically without a browser.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+
+use ferroschem_core::Document;
+use ferroschem_ui_egui::{AppView, FerroSchemUi};
+
+/// Hard cap (16 MiB) on a single schematic/symbol file loaded in the browser,
+/// matching `apps/ferroschem-desktop`.
+pub const MAX_WEB_FILE_BYTES: usize = 16 * 1024 * 1024;
+/// Maximum number of files accepted in a single open or drag-and-drop batch.
+pub const MAX_OPEN_BATCH_FILES: usize = 64;
+/// Maximum number of companion symbols cached across tabs in one browser session.
+pub const MAX_CACHED_SYMBOLS: usize = 256;
+const MAX_PENDING_FILE_EVENTS: usize = 64;
+
+/// Returns `true` when `filename` uses a symbol extension (`.sym` or `.fsym`).
+#[must_use]
+pub fn is_symbol_filename(filename: &str) -> bool {
+    let lower = filename.trim().to_ascii_lowercase();
+    lower.ends_with(".sym") || lower.ends_with(".fsym")
+}
+
+/// Origin of a batch of incoming browser files (determines how standalone `.sym`
+/// files are handled when a schematic is already open).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WebOpenSource {
+    /// Opened explicitly via `File -> Open` / `Ctrl+O`.
+    FilePicker,
+    /// Dropped onto the canvas via OS drag-and-drop.
+    DragDrop,
+}
+
+/// One raw file picked or dropped in the browser before validation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebPickedFile {
+    pub name: String,
+    pub bytes: Vec<u8>,
+    /// Opaque JS `FileSystemFileHandle` ID when opened via File System Access API.
+    pub handle_id: Option<u32>,
+    /// Set when the browser detected `file.size > MAX_WEB_FILE_BYTES` before reading bytes.
+    pub declared_size_bytes: Option<u64>,
+}
+
+impl WebPickedFile {
+    /// Construct a picked/dropped file from raw bytes (commonly used in drag-and-drop and tests).
+    #[must_use]
+    pub fn from_bytes(name: impl Into<String>, bytes: Vec<u8>, handle_id: Option<u32>) -> Self {
+        Self {
+            name: name.into(),
+            bytes,
+            handle_id,
+            declared_size_bytes: None,
+        }
+    }
+}
+
+/// Validate size bounds and UTF-8 encoding for a single browser file.
+pub fn validate_picked_utf8(file: &WebPickedFile) -> Result<String, String> {
+    let display_name = if file.name.trim().is_empty() {
+        "untitled.sch"
+    } else {
+        file.name.as_str()
+    };
+    let limit_mib = MAX_WEB_FILE_BYTES / (1024 * 1024);
+    if let Some(declared) = file.declared_size_bytes
+        && declared > MAX_WEB_FILE_BYTES as u64
+    {
+        return Err(format!(
+            "file `{display_name}` exceeds {limit_mib} MiB limit ({declared} bytes)"
+        ));
+    }
+    if file.bytes.len() > MAX_WEB_FILE_BYTES {
+        return Err(format!(
+            "file `{display_name}` exceeds {limit_mib} MiB limit"
+        ));
+    }
+    String::from_utf8(file.bytes.clone())
+        .map_err(|e| format!("file `{display_name}` is not valid UTF-8: {e}"))
+}
+
+/// Outgoing browser file I/O action dispatched by [`WebFileIoHost`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WebFileAction {
+    OpenDialog,
+    SaveHandle {
+        tab_id: u64,
+        handle_id: u32,
+        fallback_name: String,
+        text: String,
+    },
+    DownloadSave {
+        tab_id: u64,
+        filename: String,
+        text: String,
+    },
+    SaveAsDialog {
+        tab_id: u64,
+        suggested_name: String,
+        is_symbol: bool,
+        native_text: String,
+        xschem_text: String,
+    },
+    ExportSpice {
+        suggested_name: String,
+        spice: String,
+    },
+}
+
+/// Completed asynchronous browser file I/O event delivered back to `WebApp::update`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WebFileEvent {
+    Opened {
+        source: WebOpenSource,
+        files: Vec<WebPickedFile>,
+    },
+    Saved {
+        tab_id: u64,
+        saved_name: String,
+        handle_id: Option<u32>,
+    },
+    ExportedSpice {
+        saved_name: String,
+    },
+    Cancelled,
+    Error(String),
+}
+
+#[derive(Debug, Default)]
+struct FileChannelInner {
+    events: Vec<WebFileEvent>,
+    egui_ctx: Option<egui::Context>,
+}
+
+/// Frame-safe event channel waking `egui::Context` when browser file promises settle.
+#[derive(Debug, Clone, Default)]
+pub struct WebFileChannel {
+    inner: Arc<Mutex<FileChannelInner>>,
+}
+
+impl WebFileChannel {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn set_context(&self, ctx: egui::Context) {
+        if let Ok(mut guard) = self.inner.lock() {
+            guard.egui_ctx = Some(ctx);
+        }
+    }
+
+    pub fn push_event(&self, event: WebFileEvent) {
+        if let Ok(mut guard) = self.inner.lock() {
+            if guard.events.len() >= MAX_PENDING_FILE_EVENTS {
+                guard.events.remove(0);
+            }
+            guard.events.push(event);
+            if let Some(ctx) = guard.egui_ctx.as_ref() {
+                ctx.request_repaint();
+            }
+        }
+    }
+
+    #[must_use]
+    pub fn drain_events(&self) -> Vec<WebFileEvent> {
+        let Ok(mut guard) = self.inner.lock() else {
+            return Vec::new();
+        };
+        std::mem::take(&mut guard.events)
+    }
+}
+
+type CustomFileDispatcher = Box<dyn Fn(WebFileAction, WebFileChannel)>;
+
+/// Host state managing browser file dialogs, cached File System Access handles,
+/// and companion `.sym`/`.fsym` libraries across workspace tabs.
+pub struct WebFileIoHost {
+    channel: WebFileChannel,
+    tab_handles: BTreeMap<u64, u32>,
+    symbol_cache: BTreeMap<String, String>,
+    custom_dispatcher: Option<CustomFileDispatcher>,
+}
+
+impl Default for WebFileIoHost {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl WebFileIoHost {
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            channel: WebFileChannel::new(),
+            tab_handles: BTreeMap::new(),
+            symbol_cache: BTreeMap::new(),
+            custom_dispatcher: None,
+        }
+    }
+
+    /// Construct a host with an injected test dispatcher (used in host-side unit tests).
+    #[must_use]
+    pub fn with_dispatcher(dispatcher: impl Fn(WebFileAction, WebFileChannel) + 'static) -> Self {
+        Self {
+            channel: WebFileChannel::new(),
+            tab_handles: BTreeMap::new(),
+            symbol_cache: BTreeMap::new(),
+            custom_dispatcher: Some(Box::new(dispatcher)),
+        }
+    }
+
+    #[must_use]
+    pub fn channel(&self) -> WebFileChannel {
+        self.channel.clone()
+    }
+
+    pub fn set_context(&self, ctx: egui::Context) {
+        self.channel.set_context(ctx);
+    }
+
+    /// Returns `true` if `tab_id` is currently bound to a browser `FileSystemFileHandle`.
+    #[must_use]
+    pub fn has_file_handle(&self, tab_id: u64) -> bool {
+        self.tab_handles.contains_key(&tab_id)
+    }
+
+    /// Number of companion symbols cached across tabs in this browser session.
+    #[must_use]
+    pub fn cached_symbol_count(&self) -> usize {
+        self.symbol_cache.len()
+    }
+
+    /// Forget any cached browser file handle associated with a closed tab.
+    pub fn forget_tab_handle(&mut self, tab_id: u64) {
+        if let Some(handle_id) = self.tab_handles.remove(&tab_id) {
+            #[cfg(target_arch = "wasm32")]
+            crate::file_io_wasm::forget_handle(handle_id);
+            #[cfg(not(target_arch = "wasm32"))]
+            let _ = handle_id;
+        }
+    }
+
+    /// Forget any cached browser file handles for tabs that are no longer open in `ui`.
+    pub fn prune_closed_tabs(&mut self, ui: &FerroSchemUi) {
+        if self.tab_handles.is_empty() {
+            return;
+        }
+        let open_ids: std::collections::BTreeSet<u64> =
+            ui.tab_summaries().into_iter().map(|t| t.id).collect();
+        let closed: Vec<u64> = self
+            .tab_handles
+            .keys()
+            .copied()
+            .filter(|id| !open_ids.contains(id))
+            .collect();
+        for tab_id in closed {
+            self.forget_tab_handle(tab_id);
+        }
+    }
+
+    /// Dispatch a browser Open File dialog (File System Access API or `<input type="file">`).
+    pub fn dispatch_open_dialog(&self) {
+        self.dispatch_action(WebFileAction::OpenDialog);
+    }
+
+    /// Dispatch a Save operation for `tab_id`: writes directly to its bound
+    /// `FileSystemFileHandle` when available, otherwise triggers a browser download.
+    pub fn dispatch_save_file(&self, tab_id: u64, path: String, text: String) {
+        if let Some(&handle_id) = self.tab_handles.get(&tab_id) {
+            self.dispatch_action(WebFileAction::SaveHandle {
+                tab_id,
+                handle_id,
+                fallback_name: path,
+                text,
+            });
+        } else {
+            self.dispatch_action(WebFileAction::DownloadSave {
+                tab_id,
+                filename: path,
+                text,
+            });
+        }
+    }
+
+    /// Dispatch Save As for `tab_id`, pre-exporting both native (`.fsch`/`.fsym`) and
+    /// xschem (`.sch`/`.sym`) serializations so the async picker can write the exact
+    /// format chosen by the user without blocking or losing user activation.
+    pub fn dispatch_save_as(
+        &self,
+        ui: &mut FerroSchemUi,
+        tab_id: u64,
+        suggested_name: String,
+        is_symbol: bool,
+    ) {
+        let native_text = match ui.export_tab_text(tab_id, "native") {
+            Ok(text) => text,
+            Err(err) => {
+                ui.last_command_error = Some(err);
+                return;
+            }
+        };
+        let xschem_text = match ui.export_tab_text(tab_id, "xschem") {
+            Ok(text) => text,
+            Err(err) => {
+                ui.last_command_error = Some(err);
+                return;
+            }
+        };
+        self.dispatch_action(WebFileAction::SaveAsDialog {
+            tab_id,
+            suggested_name,
+            is_symbol,
+            native_text,
+            xschem_text,
+        });
+    }
+
+    /// Dispatch SPICE netlist download / Save File Picker for `suggested_name`.
+    pub fn dispatch_export_spice(&self, suggested_name: String, spice: String) {
+        self.dispatch_action(WebFileAction::ExportSpice {
+            suggested_name,
+            spice,
+        });
+    }
+
+    /// Process a batch of files dropped onto the browser canvas (schematics and/or symbols).
+    pub fn ingest_dropped_files(&mut self, ui: &mut FerroSchemUi, files: Vec<WebPickedFile>) {
+        if files.is_empty() {
+            return;
+        }
+        self.apply_opened_batch(ui, WebOpenSource::DragDrop, files);
+    }
+
+    /// Drain all completed browser file events and apply them to `ui`.
+    pub fn pump_events(&mut self, ui: &mut FerroSchemUi) -> usize {
+        let events = self.channel.drain_events();
+        let count = events.len();
+        for event in events {
+            match event {
+                WebFileEvent::Opened { source, files } => {
+                    self.apply_opened_batch(ui, source, files);
+                }
+                WebFileEvent::Saved {
+                    tab_id,
+                    saved_name,
+                    handle_id,
+                } => {
+                    if let Some(hid) = handle_id {
+                        self.tab_handles.insert(tab_id, hid);
+                    }
+                    let _ = ui.mark_tab_saved(tab_id, Some(saved_name));
+                    ui.last_command_error = None;
+                }
+                WebFileEvent::ExportedSpice { .. } | WebFileEvent::Cancelled => {}
+                WebFileEvent::Error(err) => {
+                    ui.last_command_error = Some(err);
+                }
+            }
+        }
+        count
+    }
+
+    fn dispatch_action(&self, action: WebFileAction) {
+        if let Some(dispatcher) = self.custom_dispatcher.as_ref() {
+            dispatcher(action, self.channel.clone());
+            return;
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            crate::file_io_wasm::dispatch(action, self.channel.clone());
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            match action {
+                WebFileAction::DownloadSave {
+                    tab_id, filename, ..
+                } => {
+                    self.channel.push_event(WebFileEvent::Saved {
+                        tab_id,
+                        saved_name: filename,
+                        handle_id: None,
+                    });
+                }
+                WebFileAction::SaveAsDialog {
+                    tab_id,
+                    suggested_name,
+                    ..
+                } => {
+                    self.channel.push_event(WebFileEvent::Saved {
+                        tab_id,
+                        saved_name: suggested_name,
+                        handle_id: None,
+                    });
+                }
+                WebFileAction::ExportSpice { suggested_name, .. } => {
+                    self.channel.push_event(WebFileEvent::ExportedSpice {
+                        saved_name: suggested_name,
+                    });
+                }
+                WebFileAction::OpenDialog | WebFileAction::SaveHandle { .. } => {
+                    self.channel.push_event(WebFileEvent::Error(
+                        "browser file picker is only available on wasm32 targets".to_owned(),
+                    ));
+                }
+            }
+        }
+    }
+
+    fn apply_opened_batch(
+        &mut self,
+        ui: &mut FerroSchemUi,
+        source: WebOpenSource,
+        files: Vec<WebPickedFile>,
+    ) {
+        if files.is_empty() {
+            return;
+        }
+        if files.len() > MAX_OPEN_BATCH_FILES {
+            ui.last_command_error = Some(format!(
+                "cannot open more than {MAX_OPEN_BATCH_FILES} files at once"
+            ));
+            return;
+        }
+
+        // Validate every file before mutating tabs or symbol caches.
+        let mut decoded_schematics: Vec<(String, String, Option<u32>)> = Vec::new();
+        let mut decoded_symbols: Vec<(String, String, Option<u32>)> = Vec::new();
+        for file in &files {
+            let text = match validate_picked_utf8(file) {
+                Ok(t) => t,
+                Err(err) => {
+                    ui.last_command_error = Some(err);
+                    return;
+                }
+            };
+            let name = if file.name.trim().is_empty() {
+                "dropped.sch".to_owned()
+            } else {
+                file.name.clone()
+            };
+            if is_symbol_filename(&name) {
+                decoded_symbols.push((name, text, file.handle_id));
+            } else {
+                decoded_schematics.push((name, text, file.handle_id));
+            }
+        }
+
+        // Cache all incoming symbols first (bounded at MAX_CACHED_SYMBOLS).
+        for (sym_name, sym_text, _) in &decoded_symbols {
+            if self.symbol_cache.len() < MAX_CACHED_SYMBOLS
+                || self.symbol_cache.contains_key(sym_name)
+            {
+                self.symbol_cache.insert(sym_name.clone(), sym_text.clone());
+            }
+        }
+
+        let mut last_err: Option<String> = None;
+
+        if !decoded_schematics.is_empty() {
+            for (doc_name, doc_text, handle_id) in decoded_schematics {
+                match ui.open_document_in_new_tab(&doc_name, &doc_text, Some(doc_name.clone())) {
+                    Ok(tab_id) => {
+                        if let Some(hid) = handle_id {
+                            self.tab_handles.insert(tab_id, hid);
+                        }
+                        self.register_cached_symbols_into_active(ui, &mut last_err);
+                        ui.view = AppView::Workspace;
+                        ui.fit_to_view();
+                    }
+                    Err(err) => {
+                        last_err = Some(format!("failed to open `{doc_name}`: {err}"));
+                    }
+                }
+            }
+        } else if !decoded_symbols.is_empty() {
+            // Only symbol files were provided.
+            // - Drag-and-drop onto an open schematic registers them as companion symbols.
+            // - Explicit File -> Open of a single `.sym`/`.fsym` opens it in a tab so the
+            //   user can inspect/view the symbol directly (matching desktop behavior).
+            let register_onto_active_schematic = source == WebOpenSource::DragDrop
+                && ui.view == AppView::Workspace
+                && matches!(ui.session.document, Document::Schematic(_));
+
+            if register_onto_active_schematic || decoded_symbols.len() > 1 {
+                for (sym_name, sym_text, _) in decoded_symbols {
+                    if let Err(err) = ui.register_symbol_text(&sym_name, &sym_text) {
+                        last_err = Some(format!("failed to register symbol `{sym_name}`: {err}"));
+                    }
+                }
+                ui.sync_from_revision();
+            } else if let Some((sym_name, sym_text, handle_id)) = decoded_symbols.into_iter().next()
+            {
+                match ui.open_document_in_new_tab(&sym_name, &sym_text, Some(sym_name.clone())) {
+                    Ok(tab_id) => {
+                        if let Some(hid) = handle_id {
+                            self.tab_handles.insert(tab_id, hid);
+                        }
+                        ui.view = AppView::Workspace;
+                        ui.fit_to_view();
+                    }
+                    Err(err) => {
+                        last_err = Some(format!("failed to open `{sym_name}`: {err}"));
+                    }
+                }
+            }
+        }
+
+        if last_err.is_some() {
+            ui.last_command_error = last_err;
+        } else {
+            ui.last_command_error = None;
+        }
+    }
+
+    fn register_cached_symbols_into_active(
+        &self,
+        ui: &mut FerroSchemUi,
+        last_err: &mut Option<String>,
+    ) {
+        for (sym_name, sym_text) in &self.symbol_cache {
+            if let Err(err) = ui.register_symbol_text(sym_name, sym_text) {
+                *last_err = Some(format!("failed to register symbol `{sym_name}`: {err}"));
+            }
+        }
+        ui.sync_from_revision();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use serde_json::json;
+
+    use super::*;
+    use crate::assistant_web::WebAssistantHost;
+    use crate::bridge::handle_web_platform_requests_with_hosts;
+
+    const SAMPLE_SYM: &str = "\
+v {xschem version=3.4.5 file_version=1.2}
+G {}
+K {type=resistor
+format=\"@name @pinlist @value\"
+template=\"name=R1 value=1k\"}
+V {}
+S {}
+E {}
+L 4 0 -20 0 20 {}
+B 5 -2.5 -22.5 2.5 -17.5 {name=P dir=inout}
+B 5 -2.5 17.5 2.5 22.5 {name=M dir=inout}
+";
+
+    const SAMPLE_SCH: &str = "\
+v {xschem version=3.4.5 file_version=1.2}
+G {}
+K {}
+V {}
+S {}
+E {}
+N 0 -60 0 -20 {lab=VIN}
+N 0 20 0 60 {lab=GND}
+C {res.sym} 0 0 0 0 {name=R1 value=10k}
+";
+
+    #[test]
+    fn validates_utf8_and_size_caps_without_panicking() {
+        let ok = WebPickedFile::from_bytes("a.sch", b"v {}\n".to_vec(), None);
+        assert!(validate_picked_utf8(&ok).is_ok());
+
+        let bad_utf8 = WebPickedFile::from_bytes("bad.sch", vec![0xff, 0xfe], None);
+        assert!(validate_picked_utf8(&bad_utf8).is_err());
+
+        let too_large = WebPickedFile {
+            name: "huge.sch".to_owned(),
+            bytes: Vec::new(),
+            handle_id: None,
+            declared_size_bytes: Some((MAX_WEB_FILE_BYTES as u64) + 1),
+        };
+        assert!(validate_picked_utf8(&too_large).is_err());
+    }
+
+    #[test]
+    fn open_multi_file_batch_loads_schematic_and_registers_companion_symbols() -> Result<(), String>
+    {
+        let mut assistant_host = WebAssistantHost::new();
+        let mut file_host = WebFileIoHost::with_dispatcher(|action, channel| {
+            if matches!(action, WebFileAction::OpenDialog) {
+                channel.push_event(WebFileEvent::Opened {
+                    source: WebOpenSource::FilePicker,
+                    files: vec![
+                        WebPickedFile::from_bytes(
+                            "amp.sch",
+                            SAMPLE_SCH.as_bytes().to_vec(),
+                            Some(7),
+                        ),
+                        WebPickedFile::from_bytes("res.sym", SAMPLE_SYM.as_bytes().to_vec(), None),
+                    ],
+                });
+            }
+        });
+
+        let mut ui = FerroSchemUi::new();
+        let initial_tabs = ui.tab_count();
+        ui.request_open_file();
+        handle_web_platform_requests_with_hosts(&mut ui, &mut assistant_host, &mut file_host);
+        assert_eq!(file_host.pump_events(&mut ui), 1);
+
+        assert_eq!(ui.tab_count(), initial_tabs + 1);
+        assert_eq!(ui.session.document_name.as_deref(), Some("amp.sch"));
+        assert!(file_host.has_file_handle(ui.active_tab_id()));
+        assert_eq!(file_host.cached_symbol_count(), 1);
+        assert!(ui.session.library.contains_symbol("res.sym"));
+        assert_eq!(ui.last_command_error, None);
+        assert!(!ui.is_active_dirty());
+
+        // Verify companion symbol resolved properly for SPICE netlisting.
+        let spice = ui
+            .session
+            .execute("netlist.spice", &json!({}))
+            .map_err(|e| e.to_string())?;
+        assert!(
+            spice
+                .get("spice")
+                .and_then(|v| v.as_str())
+                .is_some_and(|s| s.contains("R1 VIN GND 10k"))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn drag_drop_symbol_onto_active_schematic_registers_into_library() {
+        let mut file_host = WebFileIoHost::new();
+        let mut ui = FerroSchemUi::new();
+        let _ = ui.open_document_in_new_tab("board.sch", SAMPLE_SCH, Some("board.sch".to_owned()));
+        ui.view = AppView::Workspace;
+        assert!(!ui.session.library.contains_symbol("res.sym"));
+
+        file_host.ingest_dropped_files(
+            &mut ui,
+            vec![WebPickedFile::from_bytes(
+                "res.sym",
+                SAMPLE_SYM.as_bytes().to_vec(),
+                None,
+            )],
+        );
+        assert_eq!(ui.session.document_name.as_deref(), Some("board.sch"));
+        assert!(ui.session.library.contains_symbol("res.sym"));
+        assert_eq!(ui.last_command_error, None);
+    }
+
+    #[test]
+    fn save_as_binds_handle_and_subsequent_save_writes_in_place() -> Result<(), String> {
+        let observed: Arc<Mutex<Vec<WebFileAction>>> = Arc::new(Mutex::new(Vec::new()));
+        let observed_clone = Arc::clone(&observed);
+
+        let mut assistant_host = WebAssistantHost::new();
+        let mut file_host = WebFileIoHost::with_dispatcher(move |action, channel| {
+            if let Ok(mut log) = observed_clone.lock() {
+                log.push(action.clone());
+            }
+            match action {
+                WebFileAction::SaveAsDialog {
+                    tab_id,
+                    native_text,
+                    xschem_text,
+                    ..
+                } => {
+                    assert!(native_text.contains("(ferroschem_sch"));
+                    assert!(xschem_text.contains("xschem"));
+                    channel.push_event(WebFileEvent::Saved {
+                        tab_id,
+                        saved_name: "edited.sch".to_owned(),
+                        handle_id: Some(42),
+                    });
+                }
+                WebFileAction::SaveHandle {
+                    tab_id,
+                    handle_id,
+                    fallback_name,
+                    ..
+                } => {
+                    assert_eq!(handle_id, 42);
+                    channel.push_event(WebFileEvent::Saved {
+                        tab_id,
+                        saved_name: fallback_name,
+                        handle_id: Some(handle_id),
+                    });
+                }
+                _ => {}
+            }
+        });
+
+        let mut ui = FerroSchemUi::new();
+        ui.open_new_tab();
+        ui.session
+            .execute(
+                "sch.wire.add",
+                &json!({ "a": [0.0, 0.0], "b": [40.0, 0.0], "lab": "N1" }),
+            )
+            .map_err(|e| e.to_string())?;
+        assert!(ui.is_active_dirty());
+
+        // First Save on an untitled tab triggers SaveAsDialog and binds handle 42.
+        ui.request_save();
+        handle_web_platform_requests_with_hosts(&mut ui, &mut assistant_host, &mut file_host);
+        assert_eq!(file_host.pump_events(&mut ui), 1);
+        assert!(!ui.is_active_dirty());
+        assert_eq!(ui.session.document_name.as_deref(), Some("edited.sch"));
+        assert!(file_host.has_file_handle(ui.active_tab_id()));
+
+        // Edit again -> subsequent Save uses SaveHandle(42) directly without SaveAsDialog.
+        ui.session
+            .execute(
+                "sch.wire.add",
+                &json!({ "a": [40.0, 0.0], "b": [80.0, 0.0], "lab": "N2" }),
+            )
+            .map_err(|e| e.to_string())?;
+        assert!(ui.is_active_dirty());
+
+        ui.request_save();
+        handle_web_platform_requests_with_hosts(&mut ui, &mut assistant_host, &mut file_host);
+        assert_eq!(file_host.pump_events(&mut ui), 1);
+        assert!(!ui.is_active_dirty());
+
+        let log = observed.lock().map_err(|e| e.to_string())?;
+        assert_eq!(log.len(), 2);
+        assert!(matches!(log[0], WebFileAction::SaveAsDialog { .. }));
+        assert!(matches!(
+            log[1],
+            WebFileAction::SaveHandle { handle_id: 42, .. }
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn export_spice_opens_preview_and_dispatches_download() {
+        let exported: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let exported_clone = Arc::clone(&exported);
+
+        let mut assistant_host = WebAssistantHost::new();
+        let mut file_host = WebFileIoHost::with_dispatcher(move |action, channel| {
+            if let WebFileAction::ExportSpice {
+                suggested_name,
+                spice,
+            } = action
+            {
+                assert!(spice.contains("R1"));
+                if let Ok(mut list) = exported_clone.lock() {
+                    list.push(suggested_name.clone());
+                }
+                channel.push_event(WebFileEvent::ExportedSpice {
+                    saved_name: suggested_name,
+                });
+            }
+        });
+
+        let mut ui = FerroSchemUi::new();
+        ui.request_export_spice();
+        handle_web_platform_requests_with_hosts(&mut ui, &mut assistant_host, &mut file_host);
+        assert_eq!(file_host.pump_events(&mut ui), 1);
+        assert!(ui.show_spice_preview);
+        assert!(
+            ui.spice_preview
+                .as_deref()
+                .is_some_and(|s| s.contains("R1"))
+        );
+        assert_eq!(exported.lock().map(|v| v.len()).ok(), Some(1));
+    }
+
+    #[test]
+    fn cancelled_picker_produces_no_error_toast() {
+        let mut assistant_host = WebAssistantHost::new();
+        let mut file_host = WebFileIoHost::with_dispatcher(|_, channel| {
+            channel.push_event(WebFileEvent::Cancelled);
+        });
+        let mut ui = FerroSchemUi::new();
+        ui.request_open_file();
+        handle_web_platform_requests_with_hosts(&mut ui, &mut assistant_host, &mut file_host);
+        assert_eq!(file_host.pump_events(&mut ui), 1);
+        assert_eq!(ui.last_command_error, None);
+    }
+
+    #[test]
+    fn invalid_batch_leaves_existing_tabs_untouched_and_reports_error() {
+        let mut file_host = WebFileIoHost::new();
+        let mut ui = FerroSchemUi::new();
+        let initial_tabs = ui.tab_count();
+        let initial_doc = ui.session.document_name.clone();
+
+        file_host.ingest_dropped_files(
+            &mut ui,
+            vec![
+                WebPickedFile::from_bytes("good.sch", SAMPLE_SCH.as_bytes().to_vec(), None),
+                WebPickedFile::from_bytes("corrupt.sch", vec![0xff, 0xfe, 0xfd], None),
+            ],
+        );
+
+        assert_eq!(ui.tab_count(), initial_tabs);
+        assert_eq!(ui.session.document_name, initial_doc);
+        assert!(
+            ui.last_command_error
+                .as_deref()
+                .is_some_and(|msg| msg.contains("corrupt.sch"))
+        );
+    }
+
+    #[test]
+    fn opening_single_symbol_via_picker_opens_symbol_tab_and_caches_for_future_schematics() {
+        let mut file_host = WebFileIoHost::new();
+        let mut ui = FerroSchemUi::new();
+
+        file_host.channel().push_event(WebFileEvent::Opened {
+            source: WebOpenSource::FilePicker,
+            files: vec![WebPickedFile::from_bytes(
+                "res.sym",
+                SAMPLE_SYM.as_bytes().to_vec(),
+                Some(9),
+            )],
+        });
+        assert_eq!(file_host.pump_events(&mut ui), 1);
+        assert!(matches!(ui.session.document, Document::Symbol(_)));
+        assert_eq!(ui.session.document_name.as_deref(), Some("res.sym"));
+        assert_eq!(file_host.cached_symbol_count(), 1);
+        let sym_tab_id = ui.active_tab_id();
+        assert!(file_host.has_file_handle(sym_tab_id));
+
+        // Opening a schematic later automatically resolves the previously cached `res.sym`.
+        file_host.ingest_dropped_files(
+            &mut ui,
+            vec![WebPickedFile::from_bytes(
+                "later.sch",
+                SAMPLE_SCH.as_bytes().to_vec(),
+                None,
+            )],
+        );
+        assert_eq!(ui.session.document_name.as_deref(), Some("later.sch"));
+        assert!(ui.session.library.contains_symbol("res.sym"));
+
+        // Closing the symbol tab prunes its cached JS file handle.
+        let sym_index = ui
+            .tab_summaries()
+            .iter()
+            .find(|t| t.id == sym_tab_id)
+            .map(|t| t.index);
+        if let Some(idx) = sym_index {
+            assert!(ui.close_tab(idx));
+        }
+        file_host.prune_closed_tabs(&ui);
+        assert!(!file_host.has_file_handle(sym_tab_id));
+    }
+}
