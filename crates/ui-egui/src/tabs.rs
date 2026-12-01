@@ -16,6 +16,7 @@ use ferroschem_render::Camera2d;
 use serde_json::{Value, json};
 
 use crate::app::FerroSchemUi;
+use crate::samples::builtin_samples;
 use crate::types::{AppView, UiConnectivityCache, UiNetDetails};
 
 /// Platform-agnostic file I/O intent emitted by [`FerroSchemUi`] and drained by the host runner
@@ -24,6 +25,8 @@ use crate::types::{AppView, UiConnectivityCache, UiNetDetails};
 pub enum PlatformRequest {
     /// Prompt the user to pick a `.sch`, `.sym`, `.fsch`, or `.fsym` file to open in a tab.
     OpenFileDialog,
+    /// Re-open a document previously recorded in the Start/Home page `Recent` list.
+    OpenRecent { id: String },
     /// Save `tab_id` directly to its known `path` with the serialized document `text`.
     SaveFile {
         tab_id: u64,
@@ -103,6 +106,16 @@ pub struct TabSummary {
     pub source_path: Option<String>,
     pub dirty: bool,
     pub active: bool,
+    pub revision: u64,
+}
+
+/// Input payload describing one persisted tab to restore into [`FerroSchemUi`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RestoredTabInput {
+    pub title: String,
+    pub source_path: Option<String>,
+    pub text: String,
+    pub dirty: bool,
 }
 
 /// Slot inside [`FerroSchemUi`]'s tab vector: exactly one slot is [`TabSlot::Active`],
@@ -188,6 +201,7 @@ impl FerroSchemUi {
                         source_path: self.source_path.clone(),
                         dirty: self.is_active_dirty(),
                         active: true,
+                        revision: self.session.revision(),
                     });
                 }
                 TabSlot::Inactive(tab) => {
@@ -198,6 +212,7 @@ impl FerroSchemUi {
                         source_path: tab.source_path.clone(),
                         dirty: tab.is_dirty(),
                         active: false,
+                        revision: tab.session.revision(),
                     });
                 }
             }
@@ -207,6 +222,10 @@ impl FerroSchemUi {
 
     /// Associate a backing file path (and reset dirty tracking) on the active tab.
     pub fn set_active_source_path(&mut self, path: Option<String>) {
+        if let Some(ref p) = path {
+            let name = file_name_from_path(p).to_owned();
+            self.record_recent(p.clone(), name);
+        }
         self.source_path = path;
         self.saved_cursor = self.session.history().cursor();
     }
@@ -218,8 +237,8 @@ impl FerroSchemUi {
             if let Some(p) = path {
                 let name = file_name_from_path(&p).to_owned();
                 self.session.document_name = Some(name.clone());
-                self.source_path = Some(p);
-                self.push_recent(&name);
+                self.source_path = Some(p.clone());
+                self.record_recent(p, name);
             }
             return true;
         }
@@ -230,8 +249,9 @@ impl FerroSchemUi {
                 tab.saved_cursor = tab.session.history().cursor();
                 if let Some(p) = path {
                     let name = file_name_from_path(&p).to_owned();
-                    tab.session.document_name = Some(name);
-                    tab.source_path = Some(p);
+                    tab.session.document_name = Some(name.clone());
+                    tab.source_path = Some(p.clone());
+                    self.record_recent(p, name);
                 }
                 return true;
             }
@@ -263,9 +283,107 @@ impl FerroSchemUi {
         session
             .execute("doc.load", &json!({ "name": name, "text": text }))
             .map_err(|e| e.to_string())?;
+        let recent_id = source_path
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(name)
+            .to_owned();
         let id = self.activate_fresh_session(session, source_path);
-        self.push_recent(name);
+        self.record_recent(recent_id, name);
         Ok(id)
+    }
+
+    /// Replace all open workspace tabs from persisted snapshots (used by offline startup restore).
+    ///
+    /// Each tab is parsed independently so a corrupt entry is skipped without losing other valid
+    /// tabs. Built-in sample symbols are seeded first and `companion_symbols` overlay them so
+    /// user-supplied `.sym`/`.fsym` definitions always take precedence.
+    ///
+    /// Returns the number of tabs restored (`0` leaves existing tabs untouched).
+    pub fn replace_workspace_tabs(
+        &mut self,
+        tabs: Vec<RestoredTabInput>,
+        active_index: usize,
+        companion_symbols: &[(String, String)],
+    ) -> usize {
+        let mut built: Vec<WorkspaceTab> = Vec::new();
+        for item in tabs {
+            let mut session = Session::new();
+            // Seed built-in sample symbols so restored built-in schematics keep full graphics.
+            for sample in builtin_samples() {
+                for &(sym_name, sym_text) in sample.symbols {
+                    let _ = session.execute(
+                        "lib.register_symbol",
+                        &json!({ "name": sym_name, "text": sym_text }),
+                    );
+                }
+            }
+            for (sym_name, sym_text) in companion_symbols {
+                let _ = session.execute(
+                    "lib.register_symbol",
+                    &json!({ "name": sym_name, "text": sym_text }),
+                );
+            }
+            if session
+                .execute(
+                    "doc.load",
+                    &json!({ "name": item.title, "text": item.text }),
+                )
+                .is_err()
+            {
+                continue;
+            }
+            let id = self.next_tab_id;
+            self.next_tab_id = self.next_tab_id.saturating_add(1);
+            let saved_cursor = if item.dirty {
+                usize::MAX
+            } else {
+                session.history().cursor()
+            };
+            built.push(WorkspaceTab {
+                id,
+                session,
+                source_path: item.source_path,
+                saved_cursor,
+                camera: Camera2d::default(),
+                connectivity: None,
+                selected_net: None,
+                inspected_net: None,
+                spice_preview: None,
+                show_spice_preview: false,
+                cached_revision: None,
+                pending_fit: true,
+                refit_on_viewport_change: true,
+                fitted_canvas_size: None,
+            });
+        }
+
+        let count = built.len();
+        if count == 0 {
+            return 0;
+        }
+        let target_active = active_index.min(count - 1);
+        let mut new_slots: Vec<TabSlot> = Vec::with_capacity(count);
+        let mut active_tab_val: Option<WorkspaceTab> = None;
+
+        for (idx, tab) in built.into_iter().enumerate() {
+            if idx == target_active {
+                new_slots.push(TabSlot::Active { id: tab.id });
+                active_tab_val = Some(tab);
+            } else {
+                new_slots.push(TabSlot::Inactive(Box::new(tab)));
+            }
+        }
+
+        if let Some(active) = active_tab_val {
+            let _ = self.swap_active_tab(active);
+            self.tabs = new_slots;
+            self.active_tab = target_active;
+            self.reset_transient_state();
+            self.inspector_draft_key = None;
+            self.sync_from_revision();
+        }
+        count
     }
 
     /// Switch the active tab to `index` (zero-clone swap via [`std::mem::replace`]).
@@ -368,6 +486,12 @@ impl FerroSchemUi {
     /// Enqueue [`PlatformRequest::OpenFileDialog`].
     pub fn request_open_file(&mut self) {
         self.platform_requests.push(PlatformRequest::OpenFileDialog);
+    }
+
+    /// Enqueue [`PlatformRequest::OpenRecent`] for a clickable entry in the Start/Home `Recent` list.
+    pub fn request_open_recent(&mut self, id: impl Into<String>) {
+        self.platform_requests
+            .push(PlatformRequest::OpenRecent { id: id.into() });
     }
 
     /// Save the active tab to its existing `source_path`, or fall back to [`Self::request_save_as`].

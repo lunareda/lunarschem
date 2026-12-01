@@ -36,14 +36,14 @@ pub mod types;
 
 pub use app::{
     ActiveTool, AppView, DragAction, FerroSchemUi, HomeSection, NavigationConfig, NavigationPreset,
-    PlaceToolState, RibbonTab, ShellLayoutSnapshot, WireDrawState, WireElbowMode,
+    PlaceToolState, RecentDocEntry, RibbonTab, ShellLayoutSnapshot, WireDrawState, WireElbowMode,
 };
 pub use assistant_panel::AssistantUiState;
 pub use canvas::HitTarget;
 pub use icons::IconId;
 pub use samples::{BuiltinSample, builtin_samples};
 pub use tabs::{
-    PlatformRequest, TabSummary, WorkspaceTab, file_name_from_path, infer_export_format,
-    suggested_spice_name,
+    PlatformRequest, RestoredTabInput, TabSummary, WorkspaceTab, file_name_from_path,
+    infer_export_format, suggested_spice_name,
 };
 pub use theme::{UiTheme, UiThemeId};

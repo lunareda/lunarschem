@@ -48,10 +48,11 @@
   - `28-assistant-panel-and-inline-diff-review.md`: Clean 5-layer stack (`L3` headless adapters vs. `L4` UI frontends), strict `show_ai_features` gating, `PlatformRequest::Assistant*` intents, non-overlapping floating Assistant Panel + inline Proposal Diff review cards, and Tier 2 headless end-to-end Sans-I/O tests.
   - `29-desktop-http-keychain-and-web-fetch-bridge.md`: Non-blocking desktop `ureq` worker threads + RAII concurrency guards + `mpsc`/`request_repaint()` pumping, lazy OS keychain `KeyringSecretStore` (`keyring` v3) with trait-injected test isolation, `wasm32` `spawn_local` + `web_sys::fetch` with ephemeral session secrets, and loopback HTTP server end-to-end verification.
   - `30-wasm-browser-file-io-and-async-channels.md`: Progressive-enhancement browser file I/O (`#[wasm_bindgen(inline_js)]` File System Access API + `<input>`/`<a download>` fallback), opaque `u32` handle IDs with closed-tab pruning, pre-exported Save As, dual SPICE preview + `.cir` download, multi-file companion `.sym` registration, and `Ctrl/Cmd+S`/`O` browser shortcut interception.
+  - `31-indexeddb-offline-storage-and-debounced-autosave.md`: Host-testable `WebStorageBackend` trait (`MemoryStorageBackend` + pure-Rust `web-sys` `IndexedDB` with leak-free scoped `Closure::once`), simulated-clock debounced auto-save with `request_repaint_after`, startup race safety, corrupt-record recovery, clickable `Recent` via `PlatformRequest::OpenRecent`, and strict ADR 0007 secret exclusion.
 - **Architecture (`docs/03-architecture/01-command-engine-and-ai.md`):** Command-first engine (`Session::execute`), borrowing (`&mut self`, `&str`, `&Value`), M3 `net.list`/`net.inspect`/`netlist.spice` read commands, M4 `cmd.list`/`sel.*`/`edit.history.*`/schematic editing + atomic `edit.batch`, and M6 review-before-apply staging (`ai.config.*`, `ai.proposal.*`), `L3 crates/assistant`, `L4 ui-egui` Assistant Panel, and desktop/web host transports.
 
 ## Active Focus
-- **Current Milestone:** **M7 — Full Web IDE (In Progress — Phase 1 Complete, Next: Phase 2 Offline `IndexedDB` Storage & Clickable Recents)**.
+- **Current Milestone:** **M7 — Full Web IDE (In Progress — Phases 1–2 Complete, Next: Phase 3 PWA Manifest, Service Worker, `beforeunload` Guard & `cargo xtask web`)**.
 - **Completed Milestones & Accepted ADRs:**
   - M0 — Workspace scaffold, `xtask layers` check, `AGENTS.md` rules, and `docs/` learning handbook foundation.
   - ADR 0003 — Project renamed to **FerroSchem** under GitHub org `ferro-eda` (`https://github.com/ferro-eda/ferroschem`).
@@ -63,7 +64,11 @@
   - ADR 0008 — M7 Full Web IDE: progressive-enhancement File System Access API + fallback file I/O, `IndexedDB` offline persistence (strictly excluding API keys), PWA manifest + Service Worker, and `cargo xtask web` (`plan/adr/0008-full-web-ide-file-io-storage-and-pwa.md`).
 
 ## Last Completed Slice
-- **M7 — Teaching Phase 1 (ADR 0008 + Progressive-Enhancement Browser File I/O & Multi-File Companion Symbols):**
+- **M7 — Teaching Phase 2 (Offline `IndexedDB` Storage, Debounced Auto-Save & Clickable Recent Files):**
+  - Added versioned persistence schema & backend trait in `apps/ferroschem-web/src/storage_schema.rs` (`WebStorageBackend`, `MemoryStorageBackend`, `WebStorageChannel`, `PersistedPreferences`/`PersistedWorkspace`/`PersistedSymbols`/`PersistedSavedDoc`), controller in `apps/ferroschem-web/src/storage.rs` (`WebStorageHost` with startup restore, simulated-clock debounced auto-save, corrupt-record recovery, bounded `MAX_SAVED_DOCS = 32` eviction, and 7 unit tests including ADR 0007 secret-boundary verification), and pure-Rust `web-sys` `IndexedDB` adapter in `apps/ferroschem-web/src/storage_wasm.rs`.
+  - Upgraded Start/Home `Recent` list in `crates/ui-egui` (`RecentDocEntry`, clickable `home.recent.*` buttons, `PlatformRequest::OpenRecent { id }`, `TabSummary::revision`, `FerroSchemUi::replace_workspace_tabs`, and Tier 2 headless test) and wired `OpenRecent` in both `apps/ferroschem-desktop/src/platform_io.rs` and `apps/ferroschem-web/src/{bridge,lib}.rs`.
+  - Added handbook chapter `docs/02-rust-for-ferroschem/31-indexeddb-offline-storage-and-debounced-autosave.md` and updated `docs/README.md`.
+- **M7 — Teaching Phase 1 (ADR 0008 + Progressive-Enhancement Browser File I/O & Multi-File Companion Symbols, commit `a27dbb3`):**
   - Authored [`plan/adr/0008-full-web-ide-file-io-storage-and-pwa.md`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/plan/adr/0008-full-web-ide-file-io-storage-and-pwa.md) covering all four M7 phases.
   - Added host-testable [`apps/ferroschem-web/src/file_io.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/apps/ferroschem-web/src/file_io.rs) (`WebFileIoHost`, `WebFileChannel`, `16 MiB` / `64`-file bounds, UTF-8 validate-before-mutate, companion `.sym`/`.fsym` session cache & registration, closed-tab handle pruning, and 8 host unit tests) and `wasm32` bindings [`apps/ferroschem-web/src/file_io_wasm.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/apps/ferroschem-web/src/file_io_wasm.rs) (`#[wasm_bindgen(inline_js)]` File System Access API with automatic `<input type="file" multiple>` / `<a download>` fallback and silent `AbortError` handling).
   - Wired `WebFileIoHost` into [`apps/ferroschem-web/src/bridge.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/apps/ferroschem-web/src/bridge.rs) (`handle_web_platform_requests_with_hosts` fulfilling `OpenFileDialog`, `SaveFile`, `SaveFileAsDialog`, and dual preview + download `ExportSpiceDialog`) and [`apps/ferroschem-web/src/lib.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/apps/ferroschem-web/src/lib.rs) (pumping async file events + multi-file drag-and-drop).
@@ -79,13 +84,13 @@
   - Authored `plan/adr/0007-assistant-panel-and-review-before-apply.md`, implemented `crates/engine/src/{diff.rs, review.rs}`, and added `ai.*` commands.
 
 ## Immediate Next Slice
-- **M7 — Teaching Phase 2 (Offline `IndexedDB` Storage & Clickable Recent Files):**
-  1. Add `apps/ferroschem-web/src/storage.rs` (`WebStorageBackend` trait + native in-memory fake + `wasm32` `IndexedDB` adapter) storing versioned workspace snapshots, saved designs, companion symbols, and UI preferences (strictly excluding assistant API keys per ADR 0007).
-  2. Upgrade the Start/Home page `Recent` list in `crates/ui-egui` to clickable items via `PlatformRequest::OpenRecent { id }` and wire debounced auto-save + startup restore in `apps/ferroschem-web`.
+- **M7 — Teaching Phase 3 (PWA Packaging, `beforeunload` Dirty Guard & `cargo xtask web`):**
+  1. Ship `apps/ferroschem-web/manifest.webmanifest`, original FerroSchem SVG/PNG app icons, and a cache-versioned `sw.js` Service Worker precaching the app shell and WASM bundle while bypassing cross-origin BYOA assistant HTTP requests.
+  2. Wire a `beforeunload` guard in `apps/ferroschem-web` that prompts only when any open tab has unsaved edits (`dirty`), and add a reproducible `cargo xtask web` build command staging all static PWA assets into `apps/ferroschem-web/dist/`.
 - **M7 Roadmap (In Progress — per [ADR 0008](./adr/0008-full-web-ide-file-io-storage-and-pwa.md)):**
-  - *Phase 1 (Done):* ADR 0008 + `apps/ferroschem-web/src/{file_io,file_io_wasm}.rs` (progressive File System Access API + `<input>`/`<a download>` fallback, multi-file companion `.sym` loading, dual SPICE preview + `.cir` download, `Ctrl/Cmd+S`/`O` interception).
-  - *Phase 2 (Next):* `IndexedDB` offline workspace/symbol/preference persistence, debounced auto-save, startup restore, and clickable `Recent` items via `PlatformRequest::OpenRecent`.
-  - *Phase 3:* PWA `manifest.webmanifest`, FerroSchem icons, cache-versioned `sw.js` Service Worker, `beforeunload` dirty guard, and `cargo xtask web`.
+  - *Phase 1 (Done):* ADR 0008 + `apps/ferroschem-web/src/{file_io,file_io_wasm}.rs` (progressive File System Access API + `<input>`/`<a download>` fallback, multi-file companion `.sym` loading, dual SPICE preview + `.cir` download, `Ctrl/Cmd+S`/`O` interception, commit `a27dbb3`).
+  - *Phase 2 (Done):* `apps/ferroschem-web/src/{storage_schema,storage,storage_wasm}.rs` (`IndexedDB` offline workspace/symbol/preference persistence, debounced auto-save, startup restore, corrupt-record recovery) + clickable `Recent` items via `PlatformRequest::OpenRecent` across `ui-egui`, desktop, and web.
+  - *Phase 3 (Next):* PWA `manifest.webmanifest`, FerroSchem icons, cache-versioned `sw.js` Service Worker, `beforeunload` dirty guard, and `cargo xtask web`.
   - *Phase 4:* Web IDE copy polish, `window.ferroschem` storage/export hooks, and Tier 3 live browser verification across reload & offline mode.
 - **M6 Roadmap (Complete):**
   - *Phase 1 (Done):* ADR 0007 + `crates/engine/src/{diff.rs, review.rs}` staging queue, structural diff, `ai.*` commands, and `edit.batch` AI-source routing (`594fe2d`).

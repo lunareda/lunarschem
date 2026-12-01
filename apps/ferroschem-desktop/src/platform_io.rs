@@ -10,7 +10,9 @@ use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use ferroschem_ui_egui::{AppView, FerroSchemUi, PlatformRequest, infer_export_format};
+use ferroschem_ui_egui::{
+    AppView, FerroSchemUi, PlatformRequest, builtin_samples, infer_export_format,
+};
 use serde_json::Value;
 
 use crate::assistant_host::DesktopAssistantHost;
@@ -207,6 +209,22 @@ pub(crate) fn process_platform_requests(
                 Some(path) => load_file_into_ui(ui, &path, lib_dirs, true),
                 None => Ok(()),
             },
+            PlatformRequest::OpenRecent { id } => {
+                let candidate = Path::new(&id);
+                if candidate.is_file() {
+                    load_file_into_ui(ui, candidate, lib_dirs, true)
+                } else if let Some(sample) = builtin_samples()
+                    .iter()
+                    .find(|s| s.id == id || s.doc_name == id)
+                {
+                    ui.load_sample(sample);
+                    ui.view = AppView::Workspace;
+                    ui.fit_to_view();
+                    Ok(())
+                } else {
+                    Err(format!("recent file `{id}` could not be found"))
+                }
+            }
             PlatformRequest::SaveFile {
                 tab_id, path, text, ..
             } => {
@@ -401,6 +419,22 @@ mod tests {
         );
         let spice_text = fs::read_to_string(&spice_path).map_err(|e| e.to_string())?;
         assert!(spice_text.contains("R1"), "unexpected SPICE:\n{spice_text}");
+
+        // 5. OpenRecent re-opens a saved file from disk and reports an error for missing files.
+        let tabs_before_recent = ui.tab_count();
+        ui.request_open_recent(save_as_path.to_string_lossy().into_owned());
+        assert_eq!(
+            process_platform_requests(&mut ui, &[], &dialogs, &mut assistant_host),
+            None
+        );
+        assert_eq!(ui.tab_count(), tabs_before_recent + 1);
+        assert_eq!(ui.session.document_name.as_deref(), Some("saved_copy.fsch"));
+
+        ui.request_open_recent("/nonexistent/missing_recent.fsch");
+        assert!(
+            process_platform_requests(&mut ui, &[], &dialogs, &mut assistant_host)
+                .is_some_and(|err| err.contains("missing_recent.fsch"))
+        );
 
         let _ = fs::remove_dir_all(&dir);
         Ok(())

@@ -15,10 +15,15 @@ pub mod bridge;
 pub mod file_io;
 #[cfg(target_arch = "wasm32")]
 mod file_io_wasm;
+pub mod storage;
+mod storage_schema;
+#[cfg(target_arch = "wasm32")]
+mod storage_wasm;
 
 #[cfg(target_arch = "wasm32")]
 mod wasm_entry {
     use std::sync::OnceLock;
+    use std::time::Duration;
 
     use ferroschem_ui_egui::FerroSchemUi;
     use serde_json::{Value, json};
@@ -27,9 +32,11 @@ mod wasm_entry {
 
     use crate::assistant_web::WebAssistantHost;
     use crate::bridge::{
-        SharedBridge, apply_bridge_command, handle_web_platform_requests_with_hosts, snapshot_ui,
+        SharedBridge, apply_bridge_command, handle_web_platform_requests_with_all_hosts,
+        snapshot_ui,
     };
     use crate::file_io::{WebFileIoHost, WebPickedFile};
+    use crate::storage::WebStorageHost;
 
     static BRIDGE: OnceLock<SharedBridge> = OnceLock::new();
 
@@ -42,6 +49,7 @@ mod wasm_entry {
         bridge: SharedBridge,
         assistant_host: WebAssistantHost,
         file_host: WebFileIoHost,
+        storage_host: WebStorageHost,
     }
 
     impl WebApp {
@@ -51,13 +59,17 @@ mod wasm_entry {
             assistant_host.set_context(ctx.clone());
             let file_host = WebFileIoHost::new();
             file_host.set_context(ctx.clone());
+            let mut storage_host = WebStorageHost::new();
+            storage_host.set_context(ctx.clone());
             let ui = FerroSchemUi::new();
+            storage_host.request_bootstrap(&ui);
             bridge.publish_snapshot(snapshot_ui(&ui));
             Self {
                 ui,
                 bridge,
                 assistant_host,
                 file_host,
+                storage_host,
             }
         }
 
@@ -111,14 +123,29 @@ mod wasm_entry {
             if self.file_host.pump_events(&mut self.ui) > 0 {
                 ctx.request_repaint();
             }
+            if self
+                .storage_host
+                .pump_events(&mut self.ui, &mut self.file_host)
+                > 0
+            {
+                ctx.request_repaint();
+            }
             self.handle_dropped_files(ctx);
             self.ui.ui(ctx);
             self.file_host.prune_closed_tabs(&self.ui);
-            handle_web_platform_requests_with_hosts(
+            handle_web_platform_requests_with_all_hosts(
                 &mut self.ui,
                 &mut self.assistant_host,
                 &mut self.file_host,
+                &mut self.storage_host,
             );
+            let now_secs = ctx.input(|i| i.time);
+            if let Some(wait_secs) = self
+                .storage_host
+                .tick(&mut self.ui, &self.file_host, now_secs)
+            {
+                ctx.request_repaint_after(Duration::from_secs_f64(wait_secs));
+            }
             self.bridge.publish_snapshot(snapshot_ui(&self.ui));
         }
     }

@@ -1,0 +1,304 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Versioned persistence schemas, async channel, and [`WebStorageBackend`] trait
+//! for `ferroschem-web` offline storage (M7 Phase 2, ADR 0008).
+//!
+//! **Secret boundary (ADR 0007):** Assistant API keys are strictly absent from all
+//! persisted structs and are never written to `IndexedDB` or `localStorage`.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+
+use ferroschem_render::PalettePreset;
+use ferroschem_ui_egui::{FerroSchemUi, NavigationPreset, RecentDocEntry, UiThemeId};
+use serde::{Deserialize, Serialize};
+
+use crate::file_io::MAX_WEB_FILE_BYTES;
+
+/// Current schema version for all persisted JSON records.
+pub const STORAGE_SCHEMA_VERSION: u32 = 1;
+/// Debounce interval (seconds) after the last UI/document change before flushing to storage.
+pub const AUTO_SAVE_DEBOUNCE_SECS: f64 = 0.75;
+/// Maximum number of open tabs persisted in `workspace_v1`.
+pub const MAX_PERSISTED_TABS: usize = 16;
+/// Maximum number of individual saved/recent documents retained in offline storage.
+pub const MAX_SAVED_DOCS: usize = 32;
+/// Maximum size in bytes accepted for any single decoded JSON storage record.
+pub const MAX_STORAGE_RECORD_BYTES: usize = MAX_WEB_FILE_BYTES + 256 * 1024;
+const MAX_PENDING_STORAGE_EVENTS: usize = 64;
+
+/// Storage key for versioned UI preferences.
+pub const KEY_PREFS: &str = "prefs_v1";
+/// Storage key for versioned open-tab workspace snapshot + recent index.
+pub const KEY_WORKSPACE: &str = "workspace_v1";
+/// Storage key for versioned companion `.sym`/`.fsym` symbol cache.
+pub const KEY_SYMBOLS: &str = "symbols_v1";
+
+/// Build the storage key for an individual saved/recent document record.
+#[must_use]
+pub fn doc_storage_key(doc_id: &str) -> String {
+    format!("doc:{doc_id}")
+}
+
+/// Versioned UI preferences persisted across browser reloads (strictly no API keys).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PersistedPreferences {
+    pub schema_version: u32,
+    pub theme: String,
+    pub palette: String,
+    pub show_grid: bool,
+    pub show_pins: bool,
+    pub navigation_preset: String,
+    pub scroll_zooms: bool,
+    pub show_ai_features: bool,
+}
+
+impl PersistedPreferences {
+    /// Capture current UI preferences from [`FerroSchemUi`].
+    #[must_use]
+    pub fn from_ui(ui: &FerroSchemUi) -> Self {
+        Self {
+            schema_version: STORAGE_SCHEMA_VERSION,
+            theme: ui.theme_id.slug().to_owned(),
+            palette: ui.palette_preset.as_str().to_owned(),
+            show_grid: ui.show_grid,
+            show_pins: ui.show_pins,
+            navigation_preset: ui.navigation.preset.slug().to_owned(),
+            scroll_zooms: ui.navigation.scroll_zooms,
+            show_ai_features: ui.show_ai_features,
+        }
+    }
+
+    /// Apply persisted preferences onto [`FerroSchemUi`], falling back cleanly on unknown slugs.
+    pub fn apply_to_ui(&self, ui: &mut FerroSchemUi) {
+        if let Some(theme) = UiThemeId::from_slug(&self.theme) {
+            ui.set_theme(theme);
+        }
+        if let Some(palette) = parse_palette_slug(&self.palette) {
+            ui.set_palette(palette);
+        }
+        ui.show_grid = self.show_grid;
+        ui.show_pins = self.show_pins;
+        if let Some(preset) = NavigationPreset::from_slug(&self.navigation_preset) {
+            ui.navigation.apply_preset(preset);
+        }
+        ui.navigation.scroll_zooms = self.scroll_zooms;
+        ui.set_show_ai_features(self.show_ai_features);
+    }
+}
+
+/// One persisted open tab inside [`PersistedWorkspace`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PersistedTab {
+    pub title: String,
+    pub source_path: Option<String>,
+    pub format: String,
+    pub text: String,
+    pub dirty: bool,
+}
+
+/// Versioned workspace snapshot (open tabs, active tab, recent entries, and saved-doc LRU list).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PersistedWorkspace {
+    pub schema_version: u32,
+    pub active_tab: usize,
+    pub tabs: Vec<PersistedTab>,
+    pub recent: Vec<RecentDocEntry>,
+    #[serde(default)]
+    pub saved_doc_ids: Vec<String>,
+}
+
+/// Versioned companion `.sym`/`.fsym` library cache.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PersistedSymbols {
+    pub schema_version: u32,
+    pub symbols: BTreeMap<String, String>,
+}
+
+/// Versioned standalone document stored under `doc:<id>` so closed `Recent` items can re-open.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PersistedSavedDoc {
+    pub schema_version: u32,
+    pub id: String,
+    pub name: String,
+    pub format: String,
+    pub text: String,
+}
+
+/// Asynchronous storage event delivered back to `WebApp::update`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WebStorageEvent {
+    BootstrapLoaded {
+        prefs_json: Option<String>,
+        workspace_json: Option<String>,
+        symbols_json: Option<String>,
+    },
+    DocumentLoaded {
+        doc_id: String,
+        json: Option<String>,
+    },
+    WriteComplete {
+        key: String,
+    },
+    Error(String),
+}
+
+#[derive(Debug, Default)]
+struct StorageChannelInner {
+    events: Vec<WebStorageEvent>,
+    egui_ctx: Option<egui::Context>,
+}
+
+/// Frame-safe event channel waking `egui::Context` when `IndexedDB` transactions complete.
+#[derive(Debug, Clone, Default)]
+pub struct WebStorageChannel {
+    inner: Arc<Mutex<StorageChannelInner>>,
+}
+
+impl WebStorageChannel {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn set_context(&self, ctx: egui::Context) {
+        if let Ok(mut guard) = self.inner.lock() {
+            guard.egui_ctx = Some(ctx);
+        }
+    }
+
+    pub fn push_event(&self, event: WebStorageEvent) {
+        if let Ok(mut guard) = self.inner.lock() {
+            if guard.events.len() >= MAX_PENDING_STORAGE_EVENTS {
+                guard.events.remove(0);
+            }
+            guard.events.push(event);
+            if let Some(ctx) = guard.egui_ctx.as_ref() {
+                ctx.request_repaint();
+            }
+        }
+    }
+
+    #[must_use]
+    pub fn drain_events(&self) -> Vec<WebStorageEvent> {
+        let Ok(mut guard) = self.inner.lock() else {
+            return Vec::new();
+        };
+        std::mem::take(&mut guard.events)
+    }
+}
+
+/// Platform-abstracted key-value storage backend (`IndexedDB` on `wasm32`, in-memory fake on native).
+pub trait WebStorageBackend {
+    fn load_bootstrap(&self, channel: WebStorageChannel);
+    fn put_json(&self, key: String, value: String, channel: WebStorageChannel);
+    fn load_document(&self, doc_id: String, channel: WebStorageChannel);
+    fn delete_key(&self, key: String, channel: WebStorageChannel);
+}
+
+/// Host-testable in-memory implementation of [`WebStorageBackend`].
+#[derive(Debug, Clone, Default)]
+pub struct MemoryStorageBackend {
+    entries: Arc<Mutex<BTreeMap<String, String>>>,
+    write_count: Arc<Mutex<usize>>,
+}
+
+impl MemoryStorageBackend {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Insert or overwrite a raw JSON string directly (useful for testing corrupt records).
+    pub fn insert_raw(&self, key: impl Into<String>, value: impl Into<String>) {
+        if let Ok(mut guard) = self.entries.lock() {
+            guard.insert(key.into(), value.into());
+        }
+    }
+
+    /// Snapshot all currently stored key/value pairs for test assertions.
+    #[must_use]
+    pub fn snapshot(&self) -> BTreeMap<String, String> {
+        self.entries
+            .lock()
+            .map(|guard| guard.clone())
+            .unwrap_or_default()
+    }
+
+    /// Number of `put_json` calls executed against this backend.
+    #[must_use]
+    pub fn write_count(&self) -> usize {
+        self.write_count.lock().map(|c| *c).unwrap_or(0)
+    }
+}
+
+impl WebStorageBackend for MemoryStorageBackend {
+    fn load_bootstrap(&self, channel: WebStorageChannel) {
+        let (prefs_json, workspace_json, symbols_json) = self
+            .entries
+            .lock()
+            .map(|guard| {
+                (
+                    guard.get(KEY_PREFS).cloned(),
+                    guard.get(KEY_WORKSPACE).cloned(),
+                    guard.get(KEY_SYMBOLS).cloned(),
+                )
+            })
+            .unwrap_or((None, None, None));
+        channel.push_event(WebStorageEvent::BootstrapLoaded {
+            prefs_json,
+            workspace_json,
+            symbols_json,
+        });
+    }
+
+    fn put_json(&self, key: String, value: String, channel: WebStorageChannel) {
+        if let Ok(mut guard) = self.entries.lock() {
+            guard.insert(key.clone(), value);
+        }
+        if let Ok(mut count) = self.write_count.lock() {
+            *count = count.saturating_add(1);
+        }
+        channel.push_event(WebStorageEvent::WriteComplete { key });
+    }
+
+    fn load_document(&self, doc_id: String, channel: WebStorageChannel) {
+        let key = doc_storage_key(&doc_id);
+        let json = self
+            .entries
+            .lock()
+            .ok()
+            .and_then(|guard| guard.get(&key).cloned());
+        channel.push_event(WebStorageEvent::DocumentLoaded { doc_id, json });
+    }
+
+    fn delete_key(&self, key: String, _channel: WebStorageChannel) {
+        if let Ok(mut guard) = self.entries.lock() {
+            guard.remove(&key);
+        }
+    }
+}
+
+/// Decode a bounded, schema-versioned JSON storage record.
+pub(crate) fn decode_record<T>(raw: &str, version_of: impl Fn(&T) -> u32) -> Result<T, String>
+where
+    T: for<'de> Deserialize<'de>,
+{
+    if raw.len() > MAX_STORAGE_RECORD_BYTES {
+        return Err("storage record exceeds maximum byte size".to_owned());
+    }
+    let parsed: T = serde_json::from_str(raw).map_err(|e| format!("corrupt JSON record: {e}"))?;
+    let version = version_of(&parsed);
+    if version != STORAGE_SCHEMA_VERSION {
+        return Err(format!("unsupported storage schema_version {version}"));
+    }
+    Ok(parsed)
+}
+
+fn parse_palette_slug(raw: &str) -> Option<PalettePreset> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "dark_ic" | "dark ic" | "dark" => Some(PalettePreset::DarkIc),
+        "light_cad" | "light cad" | "light" => Some(PalettePreset::LightCad),
+        "paper" => Some(PalettePreset::Paper),
+        _ => None,
+    }
+}

@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 
 use crate::assistant_web::WebAssistantHost;
 use crate::file_io::WebFileIoHost;
+use crate::storage::WebStorageHost;
 
 /// Axis-aligned pixel rectangle exported to JS automation (`window.ferroschem.state()`).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -125,7 +126,7 @@ pub fn snapshot_ui(ui: &FerroSchemUi) -> WebStatusSnapshot {
     WebStatusSnapshot {
         view,
         document_name: ui.session.document_name.clone(),
-        theme: theme_slug(ui.theme_id).to_owned(),
+        theme: ui.theme_id.slug().to_owned(),
         palette: ui.palette_preset.as_str().to_owned(),
         zoom: ui.camera.zoom,
         offset_x: ui.camera.offset.x,
@@ -161,25 +162,6 @@ pub fn snapshot_ui(ui: &FerroSchemUi) -> WebStatusSnapshot {
     }
 }
 
-fn theme_slug(id: UiThemeId) -> &'static str {
-    match id {
-        UiThemeId::FerroDark => "ferro_dark",
-        UiThemeId::FerroLight => "ferro_light",
-        UiThemeId::Gruvbox => "gruvbox",
-        UiThemeId::Solarized => "solarized",
-    }
-}
-
-fn parse_theme(raw: &str) -> Option<UiThemeId> {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "ferro_dark" | "ferro dark" | "ferrodark" | "dark" => Some(UiThemeId::FerroDark),
-        "ferro_light" | "ferro light" | "ferrolight" | "light" => Some(UiThemeId::FerroLight),
-        "gruvbox" => Some(UiThemeId::Gruvbox),
-        "solarized" => Some(UiThemeId::Solarized),
-        _ => None,
-    }
-}
-
 fn parse_palette(raw: &str) -> Option<PalettePreset> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "dark_ic" | "dark ic" | "dark" => Some(PalettePreset::DarkIc),
@@ -193,26 +175,50 @@ fn parse_palette(raw: &str) -> Option<PalettePreset> {
 pub fn handle_web_platform_requests(ui: &mut FerroSchemUi) {
     let mut assistant_host = WebAssistantHost::new();
     let mut file_host = WebFileIoHost::new();
-    handle_web_platform_requests_with_hosts(ui, &mut assistant_host, &mut file_host);
+    let mut storage_host = WebStorageHost::new();
+    handle_web_platform_requests_with_all_hosts(
+        ui,
+        &mut assistant_host,
+        &mut file_host,
+        &mut storage_host,
+    );
 }
 
-/// Drain [`PlatformRequest`] intents with a caller-supplied [`WebAssistantHost`] and a
-/// fresh ephemeral [`WebFileIoHost`] (convenience wrapper used in assistant tests).
+/// Drain [`PlatformRequest`] intents with a caller-supplied [`WebAssistantHost`] and
+/// fresh ephemeral file/storage hosts (convenience wrapper used in assistant tests).
 pub fn handle_web_platform_requests_with_host(
     ui: &mut FerroSchemUi,
     assistant_host: &mut WebAssistantHost,
 ) {
     let mut file_host = WebFileIoHost::new();
-    handle_web_platform_requests_with_hosts(ui, assistant_host, &mut file_host);
+    let mut storage_host = WebStorageHost::new();
+    handle_web_platform_requests_with_all_hosts(
+        ui,
+        assistant_host,
+        &mut file_host,
+        &mut storage_host,
+    );
 }
 
-/// Drain [`PlatformRequest`] intents in the web runner, routing file intents to
-/// [`WebFileIoHost`] (progressive File System Access API + `<input>`/`<a download>` fallback)
-/// and BYOA assistant requests to [`WebAssistantHost`] (`fetch` + ephemeral RAM secrets).
+/// Drain [`PlatformRequest`] intents with caller-supplied assistant and file hosts plus a
+/// fresh ephemeral [`WebStorageHost`] (convenience wrapper used in file I/O tests).
 pub fn handle_web_platform_requests_with_hosts(
     ui: &mut FerroSchemUi,
     assistant_host: &mut WebAssistantHost,
     file_host: &mut WebFileIoHost,
+) {
+    let mut storage_host = WebStorageHost::new();
+    handle_web_platform_requests_with_all_hosts(ui, assistant_host, file_host, &mut storage_host);
+}
+
+/// Drain [`PlatformRequest`] intents in the web runner, routing file intents to
+/// [`WebFileIoHost`], recent-file loads to [`WebStorageHost`], and BYOA assistant requests
+/// to [`WebAssistantHost`].
+pub fn handle_web_platform_requests_with_all_hosts(
+    ui: &mut FerroSchemUi,
+    assistant_host: &mut WebAssistantHost,
+    file_host: &mut WebFileIoHost,
+    storage_host: &mut WebStorageHost,
 ) {
     for req in ui.drain_platform_requests() {
         match req {
@@ -226,6 +232,9 @@ pub fn handle_web_platform_requests_with_hosts(
             }
             PlatformRequest::OpenFileDialog => {
                 file_host.dispatch_open_dialog();
+            }
+            PlatformRequest::OpenRecent { id } => {
+                storage_host.request_open_recent(ui, id);
             }
             PlatformRequest::SaveFile {
                 tab_id, path, text, ..
@@ -333,7 +342,8 @@ pub fn apply_bridge_command(
                 .get("theme")
                 .and_then(Value::as_str)
                 .ok_or_else(|| "missing string `theme` for `set_theme`".to_owned())?;
-            let parsed = parse_theme(theme).ok_or_else(|| format!("unknown UI theme `{theme}`"))?;
+            let parsed =
+                UiThemeId::from_slug(theme).ok_or_else(|| format!("unknown UI theme `{theme}`"))?;
             ui.set_theme(parsed);
             serde_json::to_value(snapshot_ui(ui)).map_err(|e| e.to_string())
         }

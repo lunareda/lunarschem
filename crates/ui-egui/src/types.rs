@@ -7,8 +7,29 @@ use std::collections::{BTreeMap, BTreeSet};
 use egui::Rect;
 use ferroschem_core::{PinDirection, Point, Rotation};
 use ferroschem_render::ViewportRect;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+/// One clickable entry in the Start/Home page `Recent` list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecentDocEntry {
+    /// Stable host-resolvable identifier (full filesystem path on desktop,
+    /// storage document ID on web, or built-in sample filename).
+    pub id: String,
+    /// Short human-friendly display label rendered in the Start page list.
+    pub name: String,
+}
+
+impl RecentDocEntry {
+    /// Construct a recent-document entry from its stable `id` and display `name`.
+    #[must_use]
+    pub fn new(id: impl Into<String>, name: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+        }
+    }
+}
 
 /// Active top-level page in the FerroSchem UI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -74,6 +95,17 @@ impl NavigationPreset {
             Self::PanFirstTrackpad => "pan_first_trackpad",
             Self::PanFirstMouse => "pan_first_mouse",
             Self::ClassicCad => "classic_cad",
+        }
+    }
+
+    /// Parse a persisted navigation preset slug (case-insensitive).
+    #[must_use]
+    pub fn from_slug(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "pan_first_trackpad" | "trackpad" => Some(Self::PanFirstTrackpad),
+            "pan_first_mouse" | "mouse" => Some(Self::PanFirstMouse),
+            "classic_cad" | "classic" => Some(Self::ClassicCad),
+            _ => None,
         }
     }
 

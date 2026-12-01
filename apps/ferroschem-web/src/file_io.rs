@@ -191,6 +191,7 @@ pub struct WebFileIoHost {
     channel: WebFileChannel,
     tab_handles: BTreeMap<u64, u32>,
     symbol_cache: BTreeMap<String, String>,
+    symbol_cache_version: u64,
     custom_dispatcher: Option<CustomFileDispatcher>,
 }
 
@@ -207,6 +208,7 @@ impl WebFileIoHost {
             channel: WebFileChannel::new(),
             tab_handles: BTreeMap::new(),
             symbol_cache: BTreeMap::new(),
+            symbol_cache_version: 0,
             custom_dispatcher: None,
         }
     }
@@ -218,6 +220,7 @@ impl WebFileIoHost {
             channel: WebFileChannel::new(),
             tab_handles: BTreeMap::new(),
             symbol_cache: BTreeMap::new(),
+            symbol_cache_version: 0,
             custom_dispatcher: Some(Box::new(dispatcher)),
         }
     }
@@ -241,6 +244,37 @@ impl WebFileIoHost {
     #[must_use]
     pub fn cached_symbol_count(&self) -> usize {
         self.symbol_cache.len()
+    }
+
+    /// Borrow the session-scoped companion symbol cache (`name -> source text`).
+    #[must_use]
+    pub fn symbol_cache(&self) -> &BTreeMap<String, String> {
+        &self.symbol_cache
+    }
+
+    /// Monotonic version counter incremented whenever `symbol_cache` changes.
+    #[must_use]
+    pub const fn symbol_cache_version(&self) -> u64 {
+        self.symbol_cache_version
+    }
+
+    /// Seed cached companion symbols restored from offline `IndexedDB` storage.
+    pub fn hydrate_symbols(&mut self, symbols: &BTreeMap<String, String>) {
+        let mut changed = false;
+        for (name, text) in symbols {
+            if self.symbol_cache.len() >= MAX_CACHED_SYMBOLS
+                && !self.symbol_cache.contains_key(name)
+            {
+                break;
+            }
+            if self.symbol_cache.get(name) != Some(text) {
+                self.symbol_cache.insert(name.clone(), text.clone());
+                changed = true;
+            }
+        }
+        if changed {
+            self.symbol_cache_version = self.symbol_cache_version.saturating_add(1);
+        }
     }
 
     /// Forget any cached browser file handle associated with a closed tab.
@@ -459,12 +493,18 @@ impl WebFileIoHost {
         }
 
         // Cache all incoming symbols first (bounded at MAX_CACHED_SYMBOLS).
+        let mut cache_mutated = false;
         for (sym_name, sym_text, _) in &decoded_symbols {
-            if self.symbol_cache.len() < MAX_CACHED_SYMBOLS
-                || self.symbol_cache.contains_key(sym_name)
+            if (self.symbol_cache.len() < MAX_CACHED_SYMBOLS
+                || self.symbol_cache.contains_key(sym_name))
+                && self.symbol_cache.get(sym_name) != Some(sym_text)
             {
                 self.symbol_cache.insert(sym_name.clone(), sym_text.clone());
+                cache_mutated = true;
             }
+        }
+        if cache_mutated {
+            self.symbol_cache_version = self.symbol_cache_version.saturating_add(1);
         }
 
         let mut last_err: Option<String> = None;

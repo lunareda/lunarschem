@@ -154,8 +154,19 @@ fn show_home_start_content(
     if ui_state.recent_docs.is_empty() {
         ui.label(RichText::new("No recent files yet.").color(theme.text_muted));
     } else {
-        for name in &ui_state.recent_docs {
-            ui.label(format!("• {name}"));
+        let mut chosen_recent: Option<String> = None;
+        for (idx, entry) in ui_state.recent_docs.iter().enumerate() {
+            let mut resp = ui.button(&entry.name);
+            if entry.id != entry.name {
+                resp = resp.on_hover_text(&entry.id);
+            }
+            layout.register_rect(format!("home.recent.{idx}"), resp.rect);
+            if resp.clicked() {
+                chosen_recent = Some(entry.id.clone());
+            }
+        }
+        if let Some(id) = chosen_recent {
+            ui_state.request_open_recent(id);
         }
     }
 }

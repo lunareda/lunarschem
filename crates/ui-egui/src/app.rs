@@ -27,8 +27,9 @@ use crate::tabs::{PlatformRequest, TabSlot};
 use crate::theme::{UiTheme, UiThemeId};
 pub use crate::types::{
     ActiveTool, AppView, DragAction, DragMoveState, HomeSection, NavigationConfig,
-    NavigationPreset, PlaceToolState, RibbonTab, ShellLayoutSnapshot, UiConnectivityCache,
-    UiNetDetails, UiNetSummary, UiPinNet, UiPinRef, UiPortSummary, WireDrawState, WireElbowMode,
+    NavigationPreset, PlaceToolState, RecentDocEntry, RibbonTab, ShellLayoutSnapshot,
+    UiConnectivityCache, UiNetDetails, UiNetSummary, UiPinNet, UiPinRef, UiPortSummary,
+    WireDrawState, WireElbowMode,
 };
 
 /// Complete framework-hosted `egui` viewer & editor state shared by desktop (`eframe`),
@@ -71,7 +72,7 @@ pub struct FerroSchemUi {
     pub inspected_net: Option<UiNetDetails>,
     pub spice_preview: Option<String>,
     pub show_spice_preview: bool,
-    pub recent_docs: Vec<String>,
+    pub recent_docs: Vec<RecentDocEntry>,
     pub last_command_error: Option<String>,
     pub last_layout: ShellLayoutSnapshot,
     pub(crate) cached_revision: Option<u64>,
@@ -217,7 +218,7 @@ impl FerroSchemUi {
         self.sync_from_revision();
         self.pending_fit = true;
         self.refit_on_viewport_change = true;
-        self.push_recent(name);
+        self.record_recent(name, name);
         Ok(())
     }
 
@@ -548,10 +549,36 @@ impl FerroSchemUi {
         }
     }
 
-    pub(crate) fn push_recent(&mut self, name: &str) {
-        self.recent_docs.retain(|existing| existing != name);
-        self.recent_docs.insert(0, name.to_owned());
+    /// Record a document at the front of the Start/Home page `Recent` list (deduplicated, max 12).
+    pub fn record_recent(&mut self, id: impl Into<String>, name: impl Into<String>) {
+        let id = id.into();
+        let name = name.into();
+        if id.trim().is_empty() || name.trim().is_empty() {
+            return;
+        }
+        // If we are upgrading a bare filename entry to a full path (same display name),
+        // avoid keeping a duplicate bare entry underneath the full path.
+        self.recent_docs
+            .retain(|existing| existing.id != id && !(existing.id == name && id != name));
+        self.recent_docs.insert(0, RecentDocEntry::new(id, name));
         self.recent_docs.truncate(12);
+    }
+
+    /// Replace the Start/Home page `Recent` list (e.g., when hydrating persisted entries on web).
+    pub fn set_recent_docs(&mut self, entries: Vec<RecentDocEntry>) {
+        self.recent_docs.clear();
+        for entry in entries {
+            if entry.id.trim().is_empty() || entry.name.trim().is_empty() {
+                continue;
+            }
+            if self.recent_docs.iter().any(|e| e.id == entry.id) {
+                continue;
+            }
+            self.recent_docs.push(entry);
+            if self.recent_docs.len() >= 12 {
+                break;
+            }
+        }
     }
 }
 

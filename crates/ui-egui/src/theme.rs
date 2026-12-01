@@ -27,6 +27,29 @@ impl UiThemeId {
         }
     }
 
+    /// Stable machine identifier for persisted preferences and bridge APIs.
+    #[must_use]
+    pub const fn slug(self) -> &'static str {
+        match self {
+            Self::FerroDark => "ferro_dark",
+            Self::FerroLight => "ferro_light",
+            Self::Gruvbox => "gruvbox",
+            Self::Solarized => "solarized",
+        }
+    }
+
+    /// Parse a persisted theme slug or display name (case-insensitive).
+    #[must_use]
+    pub fn from_slug(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "ferro_dark" | "ferro dark" | "ferrodark" | "dark" => Some(Self::FerroDark),
+            "ferro_light" | "ferro light" | "ferrolight" | "light" => Some(Self::FerroLight),
+            "gruvbox" => Some(Self::Gruvbox),
+            "solarized" => Some(Self::Solarized),
+            _ => None,
+        }
+    }
+
     /// All built-in UI chrome themes in display order.
     #[must_use]
     pub const fn all() -> [Self; 4] {

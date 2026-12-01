@@ -160,13 +160,62 @@ fn file_shortcuts_and_export_spice_emit_platform_requests_without_dialogs() -> R
     assert_eq!(app.active_tab_id(), tab1_id);
     assert!(app.is_active_dirty());
 
-    // Home page also exposes Open File... button control.
+    // Home page also exposes Open File... button control and clickable Recent entries.
     app.view = AppView::Home;
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!(
         app.last_layout
             .registered_controls
             .contains("home.open_file")
+    );
+    assert!(
+        app.last_layout
+            .registered_controls
+            .contains("home.recent.0")
+    );
+    Ok(())
+}
+
+#[test]
+fn clicking_recent_item_on_home_page_emits_open_recent_platform_request() -> Result<(), String> {
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new_on_home();
+    app.record_recent("designs/amp.fsch", "amp.fsch");
+
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    let rect = app
+        .last_layout
+        .control_rects
+        .get("home.recent.0")
+        .copied()
+        .ok_or_else(|| "expected `home.recent.0` button rect on Home page".to_owned())?;
+    let center = rect.center();
+
+    let mut press = default_input(1280.0, 800.0);
+    press.events.push(Event::PointerMoved(center));
+    press.events.push(Event::PointerButton {
+        pos: center,
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
+    run_frame(&mut app, &ctx, press);
+
+    let mut release = default_input(1280.0, 800.0);
+    release.events.push(Event::PointerMoved(center));
+    release.events.push(Event::PointerButton {
+        pos: center,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    run_frame(&mut app, &ctx, release);
+
+    assert_eq!(
+        app.drain_platform_requests(),
+        vec![PlatformRequest::OpenRecent {
+            id: "designs/amp.fsch".to_owned(),
+        }]
     );
     Ok(())
 }
