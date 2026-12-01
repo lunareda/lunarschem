@@ -148,7 +148,8 @@ export function ferroschem_fs_download_text(filename, text) {
 
 export async function ferroschem_fs_save_as(suggestedName, isSymbol, nativeText, xschemText) {
   const pickTextForName = (name) => /\.(sch|sym)$/i.test(name || "") ? xschemText : nativeText;
-  if (typeof window.showSaveFilePicker === "function") {
+  const hasUserActivation = !navigator.userActivation || navigator.userActivation.isActive;
+  if (hasUserActivation && typeof window.showSaveFilePicker === "function") {
     try {
       const types = isSymbol
         ? [
@@ -188,37 +189,6 @@ export async function ferroschem_fs_save_as(suggestedName, isSymbol, nativeText,
   return { cancelled: false, name: suggestedName, handle_id: null };
 }
 
-export async function ferroschem_fs_export_spice(suggestedName, spice) {
-  if (typeof window.showSaveFilePicker === "function") {
-    try {
-      const handle = await window.showSaveFilePicker({
-        suggestedName: suggestedName || "design.cir",
-        types: [
-          { description: "SPICE Netlist", accept: { "text/plain": [".cir", ".spice", ".sp", ".net"] } },
-        ],
-      });
-      const writable = await handle.createWritable();
-      try {
-        await writable.write(spice);
-        await writable.close();
-      } catch (err) {
-        try { await writable.abort(); } catch (_) {}
-        throw err;
-      }
-      return { cancelled: false, name: handle.name || suggestedName };
-    } catch (err) {
-      if (isAbortError(err)) {
-        return { cancelled: true, name: "" };
-      }
-      if (!isPickerUnsupportedError(err)) {
-        throw err;
-      }
-    }
-  }
-  triggerDownload(suggestedName || "design.cir", spice);
-  return { cancelled: false, name: suggestedName || "design.cir" };
-}
-
 export function ferroschem_fs_forget_handle(handleId) {
   fileHandles.delete(handleId);
 }
@@ -237,7 +207,6 @@ extern "C" {
         native_text: &str,
         xschem_text: &str,
     ) -> js_sys::Promise;
-    fn ferroschem_fs_export_spice(suggested_name: &str, spice: &str) -> js_sys::Promise;
     fn ferroschem_fs_forget_handle(handle_id: u32);
 }
 
@@ -299,9 +268,14 @@ pub(crate) fn dispatch(action: WebFileAction, channel: WebFileChannel) {
             suggested_name,
             spice,
         } => {
-            spawn_local(async move {
-                let event = run_export_spice(&suggested_name, &spice).await;
-                channel.push_event(event);
+            let filename = if suggested_name.trim().is_empty() {
+                "design.cir".to_owned()
+            } else {
+                suggested_name
+            };
+            ferroschem_fs_download_text(&filename, &spice);
+            channel.push_event(WebFileEvent::ExportedSpice {
+                saved_name: filename,
             });
         }
     }
@@ -390,19 +364,6 @@ async fn run_save_as(
         saved_name,
         handle_id,
     }
-}
-
-async fn run_export_spice(suggested_name: &str, spice: &str) -> WebFileEvent {
-    let promise = ferroschem_fs_export_spice(suggested_name, spice);
-    let val = match JsFuture::from(promise).await {
-        Ok(v) => v,
-        Err(err) => return WebFileEvent::Error(format!("SPICE export failed: {}", js_err(&err))),
-    };
-    if prop_bool(&val, "cancelled").unwrap_or(false) {
-        return WebFileEvent::Cancelled;
-    }
-    let saved_name = prop_string(&val, "name").unwrap_or_else(|| suggested_name.to_owned());
-    WebFileEvent::ExportedSpice { saved_name }
 }
 
 fn prop_handle_id(obj: &JsValue) -> Option<u32> {

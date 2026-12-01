@@ -4,7 +4,9 @@
 
 use egui::{Event, Key, Modifiers, Pos2, RawInput, Rect};
 use ferroschem_core::Point;
-use ferroschem_ui_egui::{AppView, FerroSchemUi, PlatformRequest, WireElbowMode};
+use ferroschem_ui_egui::{
+    AppView, FerroSchemUi, PersistenceStatus, PlatformRequest, WireElbowMode,
+};
 
 fn run_frame(
     ui_state: &mut FerroSchemUi,
@@ -218,4 +220,43 @@ fn clicking_recent_item_on_home_page_emits_open_recent_platform_request() -> Res
         }]
     );
     Ok(())
+}
+
+#[test]
+fn persistence_status_badge_renders_only_when_host_provides_it() {
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+
+    // Desktop default leaves `persistence_status` as `None`.
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    assert!(
+        !app.last_layout
+            .registered_controls
+            .contains("top.persistence_status")
+    );
+
+    app.view = AppView::Home;
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    assert!(
+        !app.last_layout
+            .registered_controls
+            .contains("home.persistence_status")
+    );
+
+    // Web host populates `Some(PersistenceStatus::...)`.
+    app.persistence_status = Some(PersistenceStatus::SavedLocal { offline: true });
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    assert!(
+        app.last_layout
+            .registered_controls
+            .contains("home.persistence_status")
+    );
+
+    app.view = AppView::Workspace;
+    run_frame(&mut app, &ctx, default_input(928.0, 740.0));
+    assert!(
+        app.last_layout
+            .registered_controls
+            .contains("top.persistence_status")
+    );
 }

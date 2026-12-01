@@ -1,6 +1,6 @@
 [package]
 name = "ferroschem-web"
-description = "Early read-only WebAssembly viewer (eframe + window.ferroschem bridge)"
+description = "Full WebAssembly Schematic IDE & offline PWA (eframe + IndexedDB + window.ferroschem bridge)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -41,6 +41,7 @@ web-sys = { version = "0.3", features = [
     "IdbTransaction",
     "IdbTransactionMode",
     "IdbVersionChangeEvent",
+    "Navigator",
     "Request",
     "RequestInit",
     "RequestMode",

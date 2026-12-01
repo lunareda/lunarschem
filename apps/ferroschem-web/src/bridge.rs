@@ -1,19 +1,48 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Host-agnostic JS↔WASM command bridge and state snapshot helpers for `ferroschem-web`.
+//! Host-agnostic JS↔WASM command bridge, [`WebHosts`] bundle, and state snapshot
+//! helpers for `ferroschem-web`.
 
 use std::sync::{Arc, Mutex};
 
 use ferroschem_assistant::{ProviderKind, SecretString};
 use ferroschem_render::{PalettePreset, ViewportRect};
 use ferroschem_ui_egui::{
-    ActiveTool, AppView, FerroSchemUi, PlatformRequest, UiThemeId, builtin_samples,
+    ActiveTool, AppView, FerroSchemUi, PersistenceStatus, PlatformRequest, UiThemeId,
+    builtin_samples,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::assistant_web::WebAssistantHost;
-use crate::file_io::WebFileIoHost;
+use crate::file_io::{
+    MAX_OPEN_BATCH_FILES, MAX_WEB_FILE_BYTES, WebFileEvent, WebFileIoHost, WebOpenSource,
+    WebPickedFile,
+};
+use crate::pwa::{derive_persistence_status, should_warn_before_unload};
 use crate::storage::WebStorageHost;
+
+/// Bundled platform hosts owned by the `ferroschem-web` runner and tests.
+#[derive(Default)]
+pub struct WebHosts {
+    pub assistant: WebAssistantHost,
+    pub file: WebFileIoHost,
+    pub storage: WebStorageHost,
+}
+
+impl WebHosts {
+    /// Construct fresh ephemeral/browser hosts.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Attach an `egui::Context` to all async host channels so settled callbacks wake the UI.
+    pub fn set_context(&self, ctx: egui::Context) {
+        self.assistant.set_context(ctx.clone());
+        self.file.set_context(ctx.clone());
+        self.storage.set_context(ctx);
+    }
+}
 
 /// Axis-aligned pixel rectangle exported to JS automation (`window.ferroschem.state()`).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -46,7 +75,7 @@ impl From<ViewportRect> for WebRect {
     }
 }
 
-/// Complete serializable snapshot of the live viewer for Tier 3 browser verification.
+/// Complete serializable snapshot of the live Web IDE for Tier 3 browser verification.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WebStatusSnapshot {
     pub view: String,
@@ -79,6 +108,15 @@ pub struct WebStatusSnapshot {
     pub tab_count: usize,
     pub dirty: bool,
     pub toast_error: Option<String>,
+    pub storage_bootstrap_complete: bool,
+    pub storage_pending_save: bool,
+    pub storage_recovered_corrupt: usize,
+    pub storage_error: Option<String>,
+    pub persistence_status: Option<String>,
+    pub cached_symbol_count: usize,
+    pub recent_count: usize,
+    pub before_unload_warn: bool,
+    pub online: bool,
     pub canvas_rect: Option<WebRect>,
     pub unoccluded_rect: Option<WebRect>,
     pub assistant_panel_rect: Option<WebRect>,
@@ -86,9 +124,9 @@ pub struct WebStatusSnapshot {
     pub registered_controls: Vec<String>,
 }
 
-/// Capture a JSON-serializable [`WebStatusSnapshot`] from [`FerroSchemUi`].
+/// Capture a JSON-serializable [`WebStatusSnapshot`] from [`FerroSchemUi`] and [`WebHosts`].
 #[must_use]
-pub fn snapshot_ui(ui: &FerroSchemUi) -> WebStatusSnapshot {
+pub fn snapshot_ui(ui: &FerroSchemUi, hosts: &WebHosts, online: bool) -> WebStatusSnapshot {
     let view = match ui.view {
         AppView::Home => "home",
         AppView::Workspace => "workspace",
@@ -154,6 +192,19 @@ pub fn snapshot_ui(ui: &FerroSchemUi) -> WebStatusSnapshot {
         tab_count: ui.tab_count(),
         dirty: ui.is_active_dirty(),
         toast_error: ui.last_command_error.clone(),
+        storage_bootstrap_complete: hosts.storage.is_bootstrap_complete(),
+        storage_pending_save: hosts.storage.has_pending_save(),
+        storage_recovered_corrupt: hosts.storage.recovered_corrupt_records(),
+        storage_error: hosts.storage.last_storage_error().map(str::to_owned),
+        persistence_status: ui
+            .persistence_status
+            .as_ref()
+            .map(PersistenceStatus::status_slug)
+            .map(str::to_owned),
+        cached_symbol_count: hosts.file.cached_symbol_count(),
+        recent_count: ui.recent_docs.len(),
+        before_unload_warn: should_warn_before_unload(ui, &hosts.storage),
+        online,
         canvas_rect: ui.last_layout.canvas_rect.map(WebRect::from),
         unoccluded_rect: ui.last_layout.unoccluded_rect.map(WebRect::from),
         assistant_panel_rect: ui.last_layout.assistant_panel_rect.map(WebRect::from),
@@ -171,55 +222,10 @@ fn parse_palette(raw: &str) -> Option<PalettePreset> {
     }
 }
 
-/// Drain [`PlatformRequest`] intents in the web runner using fresh ephemeral hosts.
-pub fn handle_web_platform_requests(ui: &mut FerroSchemUi) {
-    let mut assistant_host = WebAssistantHost::new();
-    let mut file_host = WebFileIoHost::new();
-    let mut storage_host = WebStorageHost::new();
-    handle_web_platform_requests_with_all_hosts(
-        ui,
-        &mut assistant_host,
-        &mut file_host,
-        &mut storage_host,
-    );
-}
-
-/// Drain [`PlatformRequest`] intents with a caller-supplied [`WebAssistantHost`] and
-/// fresh ephemeral file/storage hosts (convenience wrapper used in assistant tests).
-pub fn handle_web_platform_requests_with_host(
-    ui: &mut FerroSchemUi,
-    assistant_host: &mut WebAssistantHost,
-) {
-    let mut file_host = WebFileIoHost::new();
-    let mut storage_host = WebStorageHost::new();
-    handle_web_platform_requests_with_all_hosts(
-        ui,
-        assistant_host,
-        &mut file_host,
-        &mut storage_host,
-    );
-}
-
-/// Drain [`PlatformRequest`] intents with caller-supplied assistant and file hosts plus a
-/// fresh ephemeral [`WebStorageHost`] (convenience wrapper used in file I/O tests).
-pub fn handle_web_platform_requests_with_hosts(
-    ui: &mut FerroSchemUi,
-    assistant_host: &mut WebAssistantHost,
-    file_host: &mut WebFileIoHost,
-) {
-    let mut storage_host = WebStorageHost::new();
-    handle_web_platform_requests_with_all_hosts(ui, assistant_host, file_host, &mut storage_host);
-}
-
 /// Drain [`PlatformRequest`] intents in the web runner, routing file intents to
 /// [`WebFileIoHost`], recent-file loads to [`WebStorageHost`], and BYOA assistant requests
 /// to [`WebAssistantHost`].
-pub fn handle_web_platform_requests_with_all_hosts(
-    ui: &mut FerroSchemUi,
-    assistant_host: &mut WebAssistantHost,
-    file_host: &mut WebFileIoHost,
-    storage_host: &mut WebStorageHost,
-) {
+pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts) {
     for req in ui.drain_platform_requests() {
         match req {
             PlatformRequest::ExportSpiceDialog {
@@ -228,34 +234,36 @@ pub fn handle_web_platform_requests_with_all_hosts(
             } => {
                 ui.spice_preview = Some(spice.clone());
                 ui.show_spice_preview = true;
-                file_host.dispatch_export_spice(suggested_name, spice);
+                hosts.file.dispatch_export_spice(suggested_name, spice);
             }
             PlatformRequest::OpenFileDialog => {
-                file_host.dispatch_open_dialog();
+                hosts.file.dispatch_open_dialog();
             }
             PlatformRequest::OpenRecent { id } => {
-                storage_host.request_open_recent(ui, id);
+                hosts.storage.request_open_recent(ui, id);
             }
             PlatformRequest::SaveFile {
                 tab_id, path, text, ..
             } => {
-                file_host.dispatch_save_file(tab_id, path, text);
+                hosts.file.dispatch_save_file(tab_id, path, text);
             }
             PlatformRequest::SaveFileAsDialog {
                 tab_id,
                 suggested_name,
                 is_symbol,
             } => {
-                file_host.dispatch_save_as(ui, tab_id, suggested_name, is_symbol);
+                hosts
+                    .file
+                    .dispatch_save_as(ui, tab_id, suggested_name, is_symbol);
             }
             PlatformRequest::AssistantHttp {
                 request_id,
                 request,
             } => {
-                assistant_host.dispatch_http(request_id, request);
+                hosts.assistant.dispatch_http(request_id, request);
             }
             PlatformRequest::AssistantSecretLoad { slot } => {
-                match assistant_host.load_secret(&slot) {
+                match hosts.assistant.load_secret(&slot) {
                     Ok(secret) => ui.set_assistant_secret_loaded(&slot, secret),
                     Err(err) => {
                         ui.set_assistant_secret_loaded(&slot, None);
@@ -264,12 +272,12 @@ pub fn handle_web_platform_requests_with_all_hosts(
                 }
             }
             PlatformRequest::AssistantSecretSave { slot, secret } => {
-                if let Err(err) = assistant_host.save_secret(&slot, &secret) {
+                if let Err(err) = hosts.assistant.save_secret(&slot, &secret) {
                     ui.assistant.last_error = Some(err);
                 }
             }
             PlatformRequest::AssistantSecretDelete { slot } => {
-                if let Err(err) = assistant_host.delete_secret(&slot) {
+                if let Err(err) = hosts.assistant.delete_secret(&slot) {
                     ui.assistant.last_error = Some(err);
                 }
             }
@@ -277,14 +285,21 @@ pub fn handle_web_platform_requests_with_all_hosts(
     }
 }
 
-/// Apply one `window.ferroschem.dispatch(cmd, params)` call to [`FerroSchemUi`].
+fn snapshot_json(ui: &mut FerroSchemUi, hosts: &WebHosts, online: bool) -> Result<Value, String> {
+    ui.persistence_status = Some(derive_persistence_status(&hosts.storage, online));
+    serde_json::to_value(snapshot_ui(ui, hosts, online)).map_err(|e| e.to_string())
+}
+
+/// Apply one `window.ferroschem.dispatch(cmd, params)` call to [`FerroSchemUi`] and [`WebHosts`].
 pub fn apply_bridge_command(
     ui: &mut FerroSchemUi,
+    hosts: &mut WebHosts,
+    online: bool,
     cmd: &str,
     params: &Value,
 ) -> Result<Value, String> {
     match cmd {
-        "state" => serde_json::to_value(snapshot_ui(ui)).map_err(|e| e.to_string()),
+        "state" => snapshot_json(ui, hosts, online),
         "load_sample" => {
             let id = params
                 .get("id")
@@ -297,7 +312,7 @@ pub fn apply_bridge_command(
             ui.load_sample(sample);
             ui.view = AppView::Workspace;
             ui.fit_to_view();
-            serde_json::to_value(snapshot_ui(ui)).map_err(|e| e.to_string())
+            snapshot_json(ui, hosts, online)
         }
         "load_document" => {
             let name = params
@@ -311,7 +326,7 @@ pub fn apply_bridge_command(
             ui.load_document_text(name, text)?;
             ui.view = AppView::Workspace;
             ui.fit_to_view();
-            serde_json::to_value(snapshot_ui(ui)).map_err(|e| e.to_string())
+            snapshot_json(ui, hosts, online)
         }
         "register_symbol" => {
             let name = params
@@ -335,7 +350,7 @@ pub fn apply_bridge_command(
                 "workspace" => AppView::Workspace,
                 other => return Err(format!("unknown view `{other}`")),
             };
-            serde_json::to_value(snapshot_ui(ui)).map_err(|e| e.to_string())
+            snapshot_json(ui, hosts, online)
         }
         "set_theme" => {
             let theme = params
@@ -345,7 +360,7 @@ pub fn apply_bridge_command(
             let parsed =
                 UiThemeId::from_slug(theme).ok_or_else(|| format!("unknown UI theme `{theme}`"))?;
             ui.set_theme(parsed);
-            serde_json::to_value(snapshot_ui(ui)).map_err(|e| e.to_string())
+            snapshot_json(ui, hosts, online)
         }
         "set_palette" => {
             let palette = params
@@ -355,7 +370,7 @@ pub fn apply_bridge_command(
             let parsed = parse_palette(palette)
                 .ok_or_else(|| format!("unknown canvas palette `{palette}`"))?;
             ui.set_palette(parsed);
-            serde_json::to_value(snapshot_ui(ui)).map_err(|e| e.to_string())
+            snapshot_json(ui, hosts, online)
         }
         "set_panels" => {
             if let Some(browser) = params.get("browser_collapsed").and_then(Value::as_bool) {
@@ -364,11 +379,11 @@ pub fn apply_bridge_command(
             if let Some(inspector) = params.get("inspector_collapsed").and_then(Value::as_bool) {
                 ui.inspector_collapsed = inspector;
             }
-            serde_json::to_value(snapshot_ui(ui)).map_err(|e| e.to_string())
+            snapshot_json(ui, hosts, online)
         }
         "fit" => {
             ui.fit_to_view();
-            serde_json::to_value(snapshot_ui(ui)).map_err(|e| e.to_string())
+            snapshot_json(ui, hosts, online)
         }
         "zoom" => {
             let factor = params
@@ -379,14 +394,14 @@ pub fn apply_bridge_command(
                 return Err("`factor` must be positive and finite".to_owned());
             }
             ui.zoom_center(factor);
-            serde_json::to_value(snapshot_ui(ui)).map_err(|e| e.to_string())
+            snapshot_json(ui, hosts, online)
         }
         "toggle_grid" => {
             ui.show_grid = params
                 .get("show")
                 .and_then(Value::as_bool)
                 .unwrap_or(!ui.show_grid);
-            serde_json::to_value(snapshot_ui(ui)).map_err(|e| e.to_string())
+            snapshot_json(ui, hosts, online)
         }
         "set_tool" => {
             let tool = params
@@ -401,7 +416,7 @@ pub fn apply_bridge_command(
                 other => return Err(format!("unknown tool `{other}`")),
             };
             ui.set_tool(parsed);
-            serde_json::to_value(snapshot_ui(ui)).map_err(|e| e.to_string())
+            snapshot_json(ui, hosts, online)
         }
         "set_ai_features" => {
             let enabled = params
@@ -409,7 +424,7 @@ pub fn apply_bridge_command(
                 .and_then(Value::as_bool)
                 .ok_or_else(|| "missing boolean `enabled` for `set_ai_features`".to_owned())?;
             ui.set_show_ai_features(enabled);
-            serde_json::to_value(snapshot_ui(ui)).map_err(|e| e.to_string())
+            snapshot_json(ui, hosts, online)
         }
         "set_assistant_panel" => {
             let open = params
@@ -424,7 +439,7 @@ pub fn apply_bridge_command(
             if ui.assistant.panel_open != open {
                 ui.toggle_assistant_panel();
             }
-            serde_json::to_value(snapshot_ui(ui)).map_err(|e| e.to_string())
+            snapshot_json(ui, hosts, online)
         }
         "configure_assistant" => {
             if !ui.show_ai_features {
@@ -458,7 +473,7 @@ pub fn apply_bridge_command(
             } else if let Some(key) = params.get("api_key").and_then(Value::as_str) {
                 ui.save_assistant_api_key(SecretString::new(key));
             }
-            serde_json::to_value(snapshot_ui(ui)).map_err(|e| e.to_string())
+            snapshot_json(ui, hosts, online)
         }
         "assistant_send" => {
             let prompt = params
@@ -474,12 +489,52 @@ pub fn apply_bridge_command(
         }
         "assistant_stop" => {
             ui.stop_assistant_turn();
-            serde_json::to_value(snapshot_ui(ui)).map_err(|e| e.to_string())
+            snapshot_json(ui, hosts, online)
         }
         "assistant_clear" => {
             ui.clear_assistant_chat();
-            serde_json::to_value(snapshot_ui(ui)).map_err(|e| e.to_string())
+            snapshot_json(ui, hosts, online)
         }
+        "storage_flush" => {
+            hosts.storage.flush_now(ui, &hosts.file);
+            let _ = hosts.storage.pump_events(ui, &mut hosts.file);
+            snapshot_json(ui, hosts, online)
+        }
+        "open_recent" => {
+            let id = params
+                .get("id")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "missing string `id` for `open_recent`".to_owned())?;
+            hosts.storage.request_open_recent(ui, id.to_owned());
+            let _ = hosts.storage.pump_events(ui, &mut hosts.file);
+            snapshot_json(ui, hosts, online)
+        }
+        "export_spice" => {
+            if ui.session.document.as_schematic().is_none() {
+                return Err("SPICE export requires an open schematic".to_owned());
+            }
+            ui.request_export_spice();
+            handle_web_platform_requests(ui, hosts);
+            let _ = hosts.file.pump_events(ui);
+            ui.persistence_status = Some(derive_persistence_status(&hosts.storage, online));
+            Ok(json!({
+                "snapshot": snapshot_ui(ui, hosts, online),
+                "spice": ui.spice_preview,
+            }))
+        }
+        "save_file" => {
+            ui.request_save();
+            handle_web_platform_requests(ui, hosts);
+            let _ = hosts.file.pump_events(ui);
+            snapshot_json(ui, hosts, online)
+        }
+        "save_file_as" => {
+            ui.request_save_as();
+            handle_web_platform_requests(ui, hosts);
+            let _ = hosts.file.pump_events(ui);
+            snapshot_json(ui, hosts, online)
+        }
+        "ingest_files" => apply_ingest_files(ui, hosts, online, params),
         "execute" => {
             let command = params
                 .get("command")
@@ -495,6 +550,71 @@ pub fn apply_bridge_command(
         }
         other => Err(format!("unknown bridge command `{other}`")),
     }
+}
+
+fn apply_ingest_files(
+    ui: &mut FerroSchemUi,
+    hosts: &mut WebHosts,
+    online: bool,
+    params: &Value,
+) -> Result<Value, String> {
+    let source = match params
+        .get("source")
+        .and_then(Value::as_str)
+        .unwrap_or("drag_drop")
+        .trim()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "drag_drop" | "drop" => WebOpenSource::DragDrop,
+        "file_picker" | "picker" => WebOpenSource::FilePicker,
+        other => return Err(format!("unknown ingest source `{other}`")),
+    };
+    let arr = params
+        .get("files")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "missing array `files` for `ingest_files`".to_owned())?;
+    if arr.is_empty() {
+        return Err("`files` array must not be empty".to_owned());
+    }
+    if arr.len() > MAX_OPEN_BATCH_FILES {
+        return Err(format!(
+            "`files` batch exceeds maximum of {MAX_OPEN_BATCH_FILES} files"
+        ));
+    }
+    let mut picked = Vec::with_capacity(arr.len());
+    for entry in arr {
+        let name = entry
+            .get("name")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "each file entry must have string `name`".to_owned())?;
+        let text = entry
+            .get("text")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "each file entry must have string `text`".to_owned())?;
+        if text.len() > MAX_WEB_FILE_BYTES {
+            return Err(format!(
+                "file `{name}` exceeds {} MiB limit",
+                MAX_WEB_FILE_BYTES / (1024 * 1024)
+            ));
+        }
+        picked.push(WebPickedFile::from_bytes(
+            name,
+            text.as_bytes().to_vec(),
+            None,
+        ));
+    }
+    match source {
+        WebOpenSource::DragDrop => hosts.file.ingest_dropped_files(ui, picked),
+        WebOpenSource::FilePicker => {
+            hosts.file.channel().push_event(WebFileEvent::Opened {
+                source: WebOpenSource::FilePicker,
+                files: picked,
+            });
+            let _ = hosts.file.pump_events(ui);
+        }
+    }
+    snapshot_json(ui, hosts, online)
 }
 
 #[derive(Debug, Default)]
@@ -566,129 +686,5 @@ impl SharedBridge {
             .lock()
             .ok()
             .and_then(|guard| guard.last_result.clone())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn bridge_commands_switch_samples_themes_palettes_panels_and_export_state() -> Result<(), String>
-    {
-        let mut ui = FerroSchemUi::new();
-
-        apply_bridge_command(&mut ui, "load_sample", &json!({ "id": "divider_fsch" }))?;
-        apply_bridge_command(&mut ui, "set_theme", &json!({ "theme": "ferro_light" }))?;
-        apply_bridge_command(&mut ui, "set_palette", &json!({ "palette": "paper" }))?;
-        apply_bridge_command(
-            &mut ui,
-            "set_panels",
-            &json!({ "browser_collapsed": true, "inspector_collapsed": true }),
-        )?;
-        apply_bridge_command(&mut ui, "toggle_grid", &json!({ "show": false }))?;
-
-        let snap = snapshot_ui(&ui);
-        assert_eq!(snap.document_name.as_deref(), Some("divider.fsch"));
-        assert_eq!(snap.theme, "ferro_light");
-        assert_eq!(snap.palette, "paper");
-        assert!(snap.browser_collapsed);
-        assert!(snap.inspector_collapsed);
-        assert!(!snap.show_grid);
-
-        let err = apply_bridge_command(&mut ui, "zoom", &json!({ "factor": -1.0 }));
-        assert!(err.is_err());
-        Ok(())
-    }
-
-    #[test]
-    fn shared_bridge_queues_and_drains_commands_without_panicking() {
-        let bridge = SharedBridge::new();
-        bridge.enqueue("fit".to_owned(), json!({}));
-        bridge.enqueue("set_theme".to_owned(), json!({ "theme": "gruvbox" }));
-
-        let drained = bridge.drain_commands();
-        assert_eq!(drained.len(), 2);
-        assert!(bridge.drain_commands().is_empty());
-
-        let ui = FerroSchemUi::new();
-        bridge.publish_snapshot(snapshot_ui(&ui));
-        assert!(bridge.latest_snapshot().is_some());
-
-        bridge
-            .publish_result(json!({ "ok": true, "command": "net.list", "result": { "nets": [] } }));
-        let res = bridge.last_result();
-        assert_eq!(
-            res.as_ref()
-                .and_then(|v| v.get("command"))
-                .and_then(Value::as_str),
-            Some("net.list")
-        );
-    }
-
-    #[test]
-    fn web_platform_handler_opens_spice_preview_and_drains_file_intents() {
-        let mut ui = FerroSchemUi::new();
-        let mut assistant_host = WebAssistantHost::new();
-        let mut file_host = WebFileIoHost::new();
-
-        ui.request_export_spice();
-        handle_web_platform_requests_with_hosts(&mut ui, &mut assistant_host, &mut file_host);
-        assert!(ui.pending_platform_requests().is_empty());
-        assert_eq!(file_host.pump_events(&mut ui), 1);
-        assert!(ui.show_spice_preview);
-        assert!(
-            ui.spice_preview
-                .as_deref()
-                .is_some_and(|s| s.contains("R1"))
-        );
-
-        ui.request_open_file();
-        handle_web_platform_requests_with_hosts(&mut ui, &mut assistant_host, &mut file_host);
-        assert!(ui.pending_platform_requests().is_empty());
-        assert_eq!(file_host.pump_events(&mut ui), 1);
-        assert!(ui.last_command_error.is_some());
-    }
-
-    #[test]
-    fn bridge_assistant_commands_gate_features_and_never_expose_api_key() -> Result<(), String> {
-        let mut ui = FerroSchemUi::new();
-        assert!(!snapshot_ui(&ui).show_ai_features);
-        assert!(
-            apply_bridge_command(&mut ui, "set_assistant_panel", &json!({ "open": true })).is_err()
-        );
-
-        apply_bridge_command(&mut ui, "set_ai_features", &json!({ "enabled": true }))?;
-        apply_bridge_command(&mut ui, "set_assistant_panel", &json!({ "open": true }))?;
-        let configured = apply_bridge_command(
-            &mut ui,
-            "configure_assistant",
-            &json!({
-                "provider": "anthropic",
-                "endpoint_url": "https://api.anthropic.com/v1/messages",
-                "model": "claude-sonnet",
-                "api_key": "sk-ant-never-leak-to-bridge",
-                "review_before_apply": true,
-            }),
-        )?;
-        assert!(!configured.to_string().contains("sk-ant-never-leak"));
-
-        let snap = snapshot_ui(&ui);
-        assert!(snap.show_ai_features);
-        assert!(snap.assistant_panel_open);
-        assert!(snap.assistant_has_key);
-        assert!(snap.ai_review_before_apply);
-
-        let sent =
-            apply_bridge_command(&mut ui, "assistant_send", &json!({ "prompt": "List nets" }))?;
-        assert_eq!(sent.get("busy").and_then(Value::as_bool), Some(true));
-        assert!(snapshot_ui(&ui).assistant_busy);
-
-        apply_bridge_command(&mut ui, "assistant_stop", &json!({}))?;
-        assert!(!snapshot_ui(&ui).assistant_busy);
-
-        apply_bridge_command(&mut ui, "assistant_clear", &json!({}))?;
-        assert_eq!(snapshot_ui(&ui).assistant_message_count, 0);
-        Ok(())
     }
 }

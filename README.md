@@ -20,14 +20,29 @@ command model that humans and AI agents share. Part of the **FerroEDA** open-sou
 
 ## Current Status
 
-- **M0 (Completed):** Workspace scaffold, strict `L0 → L1 → L2 → L3` dependency checks
+- **M0 (Completed):** Workspace scaffold, strict `L0 -> L1 -> L2 -> L3 -> L4` dependency checks
   (`cargo xtask layers`), zero-panic / zero-`unsafe` discipline, and living `docs/` handbook.
 - **M1 (Completed):** Canonical format-agnostic domain model (`ferroschem-core`) and pluggable
   format codecs (`ferroschem-format`: native `.fsch`/`.fsym` S-expressions + `.sch`/`.sym` ASCII
   codec with cross-codec lossless round-trip verification).
-- **M2 (Current Milestone — Design Finalized):** `L1 ferroschem-render` (`Camera2d`, `Scene2d`,
-  pure-Rust offscreen SVG/PNG rendering) and `L3 ferroschem-ui-egui` (modern CAD-style full-bleed
-  schematic & symbol viewer across desktop and early `wasm32` web).
+- **M2 (Completed):** `L1 ferroschem-render` (`Camera2d`, `Scene2d`, pure-Rust offscreen SVG/PNG
+  rendering) and `L4 ferroschem-ui-egui` (modern CAD-style full-bleed schematic & symbol viewer
+  across desktop and `wasm32` web).
+- **M3 (Completed):** Connectivity extraction, recursive-descent bus/label expansion, and flat +
+  hierarchical SPICE netlisting (`ferroschem-netlist`) verified against `xschem`.
+- **M4 (Completed):** Command registry (`cmd.list`), canonical selection (`sel.*`), bounded snapshot
+  history (`edit.undo`/`edit.redo`/`edit.history.*`), schematic editing (`sch.*`), atomic
+  `edit.batch`, and interactive canvas tools (`Select`, `Box`, `Wire`, `Place`, drag-move).
+- **M5 (Completed):** Modularized `ferroschem-cli`, headless `L3 ferroschem-mcp` JSON-RPC 2.0
+  server, token-authenticated localhost control channel, multi-doc tabs, and platform file I/O.
+- **M6 (Completed):** Review-before-apply staging & structural diff (`crates/engine`), `L3`
+  headless BYOA assistant (`crates/assistant`), inline Proposal Diff cards in `ui-egui`, native
+  `ureq` + OS keychain (`keyring`) on desktop, and `fetch` bridge on web.
+- **M7 (Completed):** Full WebAssembly IDE & installable offline PWA (`apps/ferroschem-web`) with
+  progressive File System Access API + fallback file I/O, `IndexedDB` workspace/symbol/preference
+  persistence, clickable `Recent` documents, `sw.js` Service Worker, `beforeunload` dirty guard,
+  and `cargo xtask web`.
+- **Next:** **M8** (`ngspice` integration & waveform viewer) and **M9** (scripting layer ADR).
 
 Follow detailed progress in [`plan/STATUS.md`](./plan/STATUS.md) and
 [`plan/execution-plan.md`](./plan/execution-plan.md).
@@ -36,16 +51,18 @@ Follow detailed progress in [`plan/STATUS.md`](./plan/STATUS.md) and
 
 ## Architecture Overview
 
-Every crate sits in a strict layer verified by `cargo xtask layers` (`L0` cannot depend on `L1`, and
-nothing below `L3` depends on UI or OS windowing):
+Every crate sits in a strict 5-layer stack verified by `cargo xtask layers` (`L0` cannot depend on
+`L1`, and nothing below `L4` depends on UI or OS windowing):
 
 - **`L0 core`** — Canonical domain model (`Document`, `Schematic`, `Symbol`, `Pin`, `LayerRole`, `Graphics`)
 - **`L1 format`** — Pluggable file codecs (`format::native` `.fsch`/`.fsym`, `format::xschem` `.sch`/`.sym`)
-- **`L1 netlist`** — Connectivity extraction and SPICE/Verilog/VHDL netlisters *(M3)*
-- **`L1 render`** — `Camera2d`, `LayerPalette`, symbol expansion, `Scene2d`, and SVG/PNG offscreen rasterizer *(M2)*
+- **`L1 netlist`** — Connectivity extraction, bus expansion, and SPICE netlister
+- **`L1 render`** — `Camera2d`, `LayerPalette`, symbol expansion, `Scene2d`, and SVG/PNG offscreen rasterizer
 - **`L2 engine`** — Command registry, `Session::execute`, undo history, AI-edit grouping & review-before-apply
-- **`L3 ui-egui`** — Swappable `egui` + `wgpu` shell (Home, floating Browser/Inspector, canvas, History scrubber, assistant panel)
-- **`apps`** — `ferroschem-desktop`, `ferroschem-cli`, and `ferroschem-web` (`wasm32`)
+- **`L3 mcp`** — Headless MCP JSON-RPC 2.0 server & localhost control channel (zero UI deps)
+- **`L3 assistant`** — BYOA LLM protocol adapters (`OpenAI`-compatible, `Anthropic`), `SecretStore`, and Sans-I/O tool loop (zero UI deps)
+- **`L4 ui-egui`** — Swappable `egui` + `wgpu` shell (Home, floating Browser/Inspector/Assistant, canvas, History scrubber)
+- **`apps`** — `ferroschem-desktop`, `ferroschem-cli`, and `ferroschem-web` (`wasm32` Full Web IDE & PWA)
 
 See [`plan/architecture.md`](./plan/architecture.md) and the ADRs in [`plan/adr/`](./plan/adr/).
 

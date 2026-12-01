@@ -36,7 +36,8 @@ pub mod types;
 
 pub use app::{
     ActiveTool, AppView, DragAction, FerroSchemUi, HomeSection, NavigationConfig, NavigationPreset,
-    PlaceToolState, RecentDocEntry, RibbonTab, ShellLayoutSnapshot, WireDrawState, WireElbowMode,
+    PersistenceStatus, PlaceToolState, RecentDocEntry, RibbonTab, ShellLayoutSnapshot,
+    WireDrawState, WireElbowMode,
 };
 pub use assistant_panel::AssistantUiState;
 pub use canvas::HitTarget;

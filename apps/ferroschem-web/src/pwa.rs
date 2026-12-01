@@ -10,7 +10,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use ferroschem_ui_egui::FerroSchemUi;
+use ferroschem_ui_egui::{FerroSchemUi, PersistenceStatus};
 
 use crate::storage::WebStorageHost;
 
@@ -26,6 +26,63 @@ pub fn has_any_dirty_tab(ui: &FerroSchemUi) -> bool {
 #[must_use]
 pub fn should_warn_before_unload(ui: &FerroSchemUi, storage_host: &WebStorageHost) -> bool {
     has_any_dirty_tab(ui) || storage_host.has_pending_save()
+}
+
+/// Derive the host-agnostic [`PersistenceStatus`] badge from `IndexedDB` storage state
+/// and browser connectivity (`navigator.onLine`).
+#[must_use]
+pub fn derive_persistence_status(storage_host: &WebStorageHost, online: bool) -> PersistenceStatus {
+    let offline = !online;
+    if !storage_host.is_bootstrap_complete() {
+        PersistenceStatus::Loading
+    } else if let Some(err) = storage_host.last_storage_error() {
+        PersistenceStatus::Error {
+            message: err.to_owned(),
+            offline,
+        }
+    } else if storage_host.has_pending_save() {
+        PersistenceStatus::Saving { offline }
+    } else {
+        PersistenceStatus::SavedLocal { offline }
+    }
+}
+
+/// Return `true` when the browser reports network connectivity (`navigator.onLine`).
+/// Always returns `true` on non-`wasm32` hosts.
+#[must_use]
+pub fn is_browser_online() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    {
+        web_sys::window().is_none_or(|w| w.navigator().on_line())
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        true
+    }
+}
+
+/// RAII listener that wakes `egui` immediately when the browser transitions online/offline.
+pub struct OnlineStatusGuard {
+    #[cfg(target_arch = "wasm32")]
+    _listeners: Option<wasm::WasmOnlineListeners>,
+}
+
+impl OnlineStatusGuard {
+    /// Attach browser `"online"` / `"offline"` listeners on `wasm32` (no-op on native).
+    #[must_use]
+    pub fn install(ctx: egui::Context) -> Self {
+        #[cfg(target_arch = "wasm32")]
+        {
+            Self {
+                _listeners: wasm::WasmOnlineListeners::attach(ctx),
+            }
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = ctx;
+            Self {}
+        }
+    }
 }
 
 /// RAII `beforeunload` guard that prompts before unloading when `warn_enabled` is `true`.
@@ -75,7 +132,7 @@ mod wasm {
 
     use wasm_bindgen::JsCast;
     use wasm_bindgen::closure::Closure;
-    use web_sys::BeforeUnloadEvent;
+    use web_sys::{BeforeUnloadEvent, Event};
 
     pub struct WasmBeforeUnloadListener {
         closure: Closure<dyn FnMut(BeforeUnloadEvent)>,
@@ -109,6 +166,51 @@ mod wasm {
                 let _ = window.remove_event_listener_with_callback(
                     "beforeunload",
                     self.closure.as_ref().unchecked_ref(),
+                );
+            }
+        }
+    }
+
+    pub struct WasmOnlineListeners {
+        online: Closure<dyn FnMut(Event)>,
+        offline: Closure<dyn FnMut(Event)>,
+    }
+
+    impl WasmOnlineListeners {
+        pub fn attach(ctx: egui::Context) -> Option<Self> {
+            let window = web_sys::window()?;
+            let make_cb = |egui_ctx: egui::Context| {
+                Closure::wrap(Box::new(move |_event: Event| {
+                    egui_ctx.request_repaint();
+                }) as Box<dyn FnMut(Event)>)
+            };
+            let online = make_cb(ctx.clone());
+            let offline = make_cb(ctx);
+            window
+                .add_event_listener_with_callback("online", online.as_ref().unchecked_ref())
+                .ok()?;
+            if window
+                .add_event_listener_with_callback("offline", offline.as_ref().unchecked_ref())
+                .is_err()
+            {
+                let _ = window
+                    .remove_event_listener_with_callback("online", online.as_ref().unchecked_ref());
+                return None;
+            }
+            Some(Self { online, offline })
+        }
+    }
+
+    impl Drop for WasmOnlineListeners {
+        fn drop(&mut self) {
+            if let Some(window) = web_sys::window() {
+                let _ = window.remove_event_listener_with_callback(
+                    "online",
+                    self.online.as_ref().unchecked_ref(),
+                );
+                let _ = window.remove_event_listener_with_callback(
+                    "offline",
+                    self.offline.as_ref().unchecked_ref(),
                 );
             }
         }
@@ -199,5 +301,50 @@ mod tests {
         assert!(guard.is_warn_enabled());
         assert!(!guard.sync(false));
         assert!(!guard.is_warn_enabled());
+    }
+
+    #[test]
+    fn derive_persistence_status_tracks_loading_saving_saved_and_offline_states() {
+        let backend = MemoryStorageBackend::new();
+        let mut storage = WebStorageHost::with_backend(Box::new(backend));
+        let mut file_host = WebFileIoHost::new();
+        let mut ui = FerroSchemUi::new();
+
+        assert_eq!(
+            derive_persistence_status(&storage, true),
+            PersistenceStatus::Loading
+        );
+
+        storage.request_bootstrap(&ui);
+        let _ = storage.pump_events(&mut ui, &mut file_host);
+        assert_eq!(
+            derive_persistence_status(&storage, true),
+            PersistenceStatus::SavedLocal { offline: false }
+        );
+        assert_eq!(
+            derive_persistence_status(&storage, false),
+            PersistenceStatus::SavedLocal { offline: true }
+        );
+
+        ui.set_theme(UiThemeId::Gruvbox);
+        assert!(storage.tick(&mut ui, &file_host, 1.0).is_some());
+        assert_eq!(
+            derive_persistence_status(&storage, true),
+            PersistenceStatus::Saving { offline: false }
+        );
+        assert_eq!(
+            derive_persistence_status(&storage, false),
+            PersistenceStatus::Saving { offline: true }
+        );
+
+        assert!(
+            storage
+                .tick(&mut ui, &file_host, 1.0 + AUTO_SAVE_DEBOUNCE_SECS + 0.1)
+                .is_none()
+        );
+        assert_eq!(
+            derive_persistence_status(&storage, false),
+            PersistenceStatus::SavedLocal { offline: true }
+        );
     }
 }

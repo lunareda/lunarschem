@@ -2,14 +2,17 @@
 //! Modern CAD-style floating workspace shell: Top App Bar, Floating Ribbon (`View`,
 //! `Edit`, `Inspect`), Bottom Nav Pill, SPICE preview card, and live `History` Scrubber.
 
-use egui::{Align, Align2, Area, Id, Layout, Order, Pos2, Rect, RichText, Vec2};
+use egui::{
+    Align, Align2, Area, Color32, CornerRadius, Frame, Id, Layout, Margin, Order, Pos2, Rect,
+    RichText, Stroke, Vec2,
+};
 
 use crate::app::FerroSchemUi;
 use crate::icons::{IconId, icon_button, icon_label_button};
 use crate::theme::UiTheme;
 use crate::types::{
-    ActiveTool, AppView, NavigationPreset, RibbonTab, ShellLayoutSnapshot, format_grid_spacing,
-    primary_mod_label, shift_mod_label,
+    ActiveTool, AppView, NavigationPreset, PersistenceStatus, RibbonTab, ShellLayoutSnapshot,
+    format_grid_spacing, primary_mod_label, shift_mod_label,
 };
 
 const FLOATING_SIDE_WIDTH: f32 = 248.0;
@@ -209,10 +212,51 @@ pub fn show_top_app_bar(
                             .small()
                             .color(theme.text_muted),
                     );
+
+                    if let Some(status) = ui_state.persistence_status.as_ref() {
+                        let resp = render_persistence_badge(ui, status, theme);
+                        layout.register_rect("top.persistence_status", resp.rect);
+                    }
                 });
             });
         });
     layout.top_bar_rect = Some(resp.response.rect);
+}
+
+/// Render a compact local-persistence / offline status pill with a descriptive hover tooltip.
+pub(crate) fn render_persistence_badge(
+    ui: &mut egui::Ui,
+    status: &PersistenceStatus,
+    theme: &UiTheme,
+) -> egui::Response {
+    let (dot_color, text_color) = match status {
+        PersistenceStatus::Loading => (theme.text_muted, theme.text_muted),
+        PersistenceStatus::SavedLocal { offline: false } => {
+            (Color32::from_rgb(0x4a, 0xde, 0x80), theme.text_muted)
+        }
+        PersistenceStatus::SavedLocal { offline: true } => (theme.accent, theme.text_primary),
+        PersistenceStatus::Saving { .. } => (theme.accent, theme.accent),
+        PersistenceStatus::Error { .. } => (theme.danger, theme.danger),
+    };
+    let inner = Frame::new()
+        .fill(theme.surface_elevated)
+        .stroke(Stroke::new(1.0_f32, theme.border_subtle))
+        .corner_radius(CornerRadius::same(theme.pill_rounding))
+        .inner_margin(Margin::symmetric(8, 2))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 5.0;
+                let (dot_rect, _) = ui.allocate_exact_size(Vec2::splat(6.0), egui::Sense::hover());
+                ui.painter()
+                    .circle_filled(dot_rect.center(), 3.0, dot_color);
+                ui.label(
+                    RichText::new(status.short_label())
+                        .small()
+                        .color(text_color),
+                );
+            });
+        });
+    inner.response.on_hover_text(status.detail_tooltip())
 }
 
 /// Bottom full-width live `History` scrubber bar backed by `Session::history()`.
@@ -654,11 +698,14 @@ pub fn show_spice_preview_card(
         canvas_rect.left() + FLOATING_SIDE_WIDTH + FLOATING_MARGIN * 2.0,
         |r| r.right() + FLOATING_MARGIN,
     );
-    let right_edge = layout
+    let mut right_edge = layout
         .inspector_rect
         .map_or(canvas_rect.right() - FLOATING_MARGIN, |r| {
             r.left() - FLOATING_MARGIN
         });
+    if let Some(assistant_rect) = layout.assistant_panel_rect {
+        right_edge = right_edge.min(assistant_rect.left() - FLOATING_MARGIN);
+    }
     let top_y = layout
         .ribbon_rect
         .map_or(canvas_rect.top() + 56.0, |r| r.bottom() + 8.0);
@@ -679,6 +726,7 @@ pub fn show_spice_preview_card(
     let inner_w = (outer_w - CARD_CHROME_X).max(150.0);
     let max_h = (bottom_y - top_y - 22.0).max(140.0);
     let pos = Pos2::new(pos_x, top_y);
+    let mut export_clicked = false;
 
     let area = Area::new(Id::new("spice_preview_card"))
         .order(Order::Foreground)
@@ -697,6 +745,19 @@ pub fn show_spice_preview_card(
                             ui_state.show_spice_preview = false;
                         }
                         layout.register_rect("spice_preview.close", close_resp.rect);
+
+                        let export_resp = icon_label_button(
+                            ui,
+                            IconId::Save,
+                            "Export .cir",
+                            false,
+                            theme.text_primary,
+                        )
+                        .on_hover_text("Download SPICE netlist (.cir)");
+                        if export_resp.clicked() {
+                            export_clicked = true;
+                        }
+                        layout.register_rect("spice_preview.export", export_resp.rect);
                     });
                 });
                 ui.separator();
@@ -710,6 +771,9 @@ pub fn show_spice_preview_card(
             });
         });
     layout.spice_preview_rect = Some(area.response.rect);
+    if export_clicked {
+        ui_state.request_export_spice();
+    }
 }
 
 /// Centered floating Bottom 2D Navigation Pill (Zoom, Fit `F`, Grid `G`, world coords).

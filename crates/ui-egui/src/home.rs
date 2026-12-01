@@ -28,7 +28,7 @@ pub fn show_home_page(
             ui.add_space(12.0);
             ui.label(RichText::new("FerroSchem").strong().size(18.0));
             ui.label(
-                RichText::new("Schematic Capture & Netlister (M5)")
+                RichText::new("Schematic Capture & Netlister")
                     .small()
                     .color(theme.text_muted),
             );
@@ -45,6 +45,15 @@ pub fn show_home_page(
                     ui_state.home_section = section;
                 }
                 layout.register(format!("home.nav.{label}"));
+            }
+
+            if let Some(status) = ui_state.persistence_status.as_ref() {
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+                    ui.add_space(6.0);
+                    let resp = crate::shell::render_persistence_badge(ui, status, theme);
+                    layout.register_rect("home.persistence_status", resp.rect);
+                    ui.separator();
+                });
             }
         });
 
@@ -338,7 +347,7 @@ fn show_home_about(ui: &mut egui::Ui, theme: &UiTheme) {
     ui.label("Open-source pure-Rust schematic capture and netlisting tool (GPL-3.0-or-later).");
     ui.label(
         RichText::new(
-            "M5 Schematic Editor, Netlister, CLI & MCP: L1 ferroschem-render/netlist + L2 ferroschem-engine + L3 egui/mcp",
+            "Pure-Rust schematic editor, xschem & native (.fsch/.fsym) codecs, SPICE netlister, BYOA assistant, CLI/MCP, and offline Web IDE (L0 core -> L4 ui-egui).",
         )
         .small()
         .color(theme.text_muted),

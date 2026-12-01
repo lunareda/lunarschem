@@ -22,16 +22,72 @@
         height: 100%;
         overflow: hidden;
         background: #161a22;
+        color: #e6edf3;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       }
       #ferroschem_canvas {
         width: 100vw;
         height: 100vh;
         display: block;
       }
+      #ferroschem_splash {
+        position: fixed;
+        inset: 0;
+        z-index: 10;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        background: #161a22;
+        text-align: center;
+        padding: 24px;
+      }
+      #ferroschem_splash img {
+        width: 56px;
+        height: 56px;
+      }
+      #ferroschem_splash .title {
+        font-size: 18px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+      }
+      #ferroschem_splash .subtitle {
+        font-size: 13px;
+        color: #94a3b8;
+        max-width: 420px;
+      }
+      #ferroschem_splash .spinner {
+        width: 24px;
+        height: 24px;
+        border: 2.5px solid #323b4d;
+        border-top-color: #38bdf8;
+        border-radius: 50%;
+        animation: ferroschem-spin 0.8s linear infinite;
+      }
+      #ferroschem_splash.error .spinner {
+        display: none;
+      }
+      #ferroschem_splash.error .subtitle {
+        color: #f87171;
+      }
+      @keyframes ferroschem-spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
     </style>
   </head>
   <body>
     <canvas id="ferroschem_canvas"></canvas>
+    <div id="ferroschem_splash" role="status" aria-live="polite">
+      <img src="./icons/icon.svg" alt="FerroSchem logo" />
+      <div class="title">FerroSchem Web IDE</div>
+      <div class="spinner" aria-hidden="true"></div>
+      <div id="ferroschem_splash_status" class="subtitle">
+        Loading WebAssembly schematic engine...
+      </div>
+    </div>
     <script type="module">
       import init, {
         start_ferroschem,
@@ -40,8 +96,27 @@
         ferroschem_last_result_json,
       } from "./pkg/ferroschem_web.js";
 
-      await init();
-      await start_ferroschem("ferroschem_canvas");
+      const splashEl = document.getElementById("ferroschem_splash");
+      const statusEl = document.getElementById("ferroschem_splash_status");
+
+      try {
+        await init();
+        await start_ferroschem("ferroschem_canvas");
+        if (splashEl) {
+          splashEl.remove();
+        }
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        window.ferroschemError = message;
+        if (splashEl) {
+          splashEl.classList.add("error");
+        }
+        if (statusEl) {
+          statusEl.textContent =
+            "Failed to start FerroSchem Web IDE (WebGL2/WebAssembly required): " + message;
+        }
+        console.error("FerroSchem startup error:", err);
+      }
 
       // Prevent browser native Save Webpage / Open File dialogs from hijacking
       // FerroSchem's Ctrl/Cmd+S and Ctrl/Cmd+O shortcuts while letting egui receive them.
@@ -55,7 +130,7 @@
       });
 
       window.ferroschem = {
-        ready: true,
+        ready: !window.ferroschemError,
         state() {
           return JSON.parse(ferroschem_state_json());
         },

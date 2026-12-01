@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Early read-only `wasm32` WebAssembly runner (`eframe`) and `window.ferroschem`
-//! verification bridge (Tier 3 visual verification per ADR 0004).
+//! Full WebAssembly Schematic IDE (`eframe`, `IndexedDB`, progressive browser file
+//! I/O, offline PWA) and `window.ferroschem` verification bridge (M7, ADR 0008).
 #![deny(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -31,14 +31,14 @@ mod wasm_entry {
     use wasm_bindgen::JsCast;
     use wasm_bindgen::prelude::*;
 
-    use crate::assistant_web::WebAssistantHost;
     use crate::bridge::{
-        SharedBridge, apply_bridge_command, handle_web_platform_requests_with_all_hosts,
-        snapshot_ui,
+        SharedBridge, WebHosts, apply_bridge_command, handle_web_platform_requests, snapshot_ui,
     };
-    use crate::file_io::{WebFileIoHost, WebPickedFile};
-    use crate::pwa::{BeforeUnloadGuard, should_warn_before_unload};
-    use crate::storage::WebStorageHost;
+    use crate::file_io::WebPickedFile;
+    use crate::pwa::{
+        BeforeUnloadGuard, OnlineStatusGuard, derive_persistence_status, is_browser_online,
+        should_warn_before_unload,
+    };
 
     static BRIDGE: OnceLock<SharedBridge> = OnceLock::new();
 
@@ -49,33 +49,30 @@ mod wasm_entry {
     struct WebApp {
         ui: FerroSchemUi,
         bridge: SharedBridge,
-        assistant_host: WebAssistantHost,
-        file_host: WebFileIoHost,
-        storage_host: WebStorageHost,
+        hosts: WebHosts,
         before_unload: BeforeUnloadGuard,
+        _online_guard: OnlineStatusGuard,
     }
 
     impl WebApp {
         fn new(ctx: &egui::Context, bridge: SharedBridge) -> Self {
             bridge.set_context(ctx.clone());
-            let assistant_host = WebAssistantHost::new();
-            assistant_host.set_context(ctx.clone());
-            let file_host = WebFileIoHost::new();
-            file_host.set_context(ctx.clone());
-            let mut storage_host = WebStorageHost::new();
-            storage_host.set_context(ctx.clone());
+            let mut hosts = WebHosts::new();
+            hosts.set_context(ctx.clone());
             let before_unload = BeforeUnloadGuard::install();
-            let ui = FerroSchemUi::new();
-            storage_host.request_bootstrap(&ui);
+            let online_guard = OnlineStatusGuard::install(ctx.clone());
+            let mut ui = FerroSchemUi::new();
+            hosts.storage.request_bootstrap(&ui);
+            let online = is_browser_online();
+            ui.persistence_status = Some(derive_persistence_status(&hosts.storage, online));
             before_unload.sync(false);
-            bridge.publish_snapshot(snapshot_ui(&ui));
+            bridge.publish_snapshot(snapshot_ui(&ui, &hosts, online));
             Self {
                 ui,
                 bridge,
-                assistant_host,
-                file_host,
-                storage_host,
+                hosts,
                 before_unload,
+                _online_guard: online_guard,
             }
         }
 
@@ -96,14 +93,15 @@ mod wasm_entry {
                     Some(WebPickedFile::from_bytes(name, bytes.to_vec(), None))
                 })
                 .collect();
-            self.file_host.ingest_dropped_files(&mut self.ui, files);
+            self.hosts.file.ingest_dropped_files(&mut self.ui, files);
         }
     }
 
     impl eframe::App for WebApp {
         fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+            let online = is_browser_online();
             for (cmd, params) in self.bridge.drain_commands() {
-                match apply_bridge_command(&mut self.ui, &cmd, &params) {
+                match apply_bridge_command(&mut self.ui, &mut self.hosts, online, &cmd, &params) {
                     Ok(result) => {
                         self.bridge.publish_result(json!({
                             "ok": true,
@@ -123,38 +121,40 @@ mod wasm_entry {
                     }
                 }
             }
-            if self.assistant_host.pump_responses(&mut self.ui) > 0 {
+            if self.hosts.assistant.pump_responses(&mut self.ui) > 0 {
                 ctx.request_repaint();
             }
-            if self.file_host.pump_events(&mut self.ui) > 0 {
+            if self.hosts.file.pump_events(&mut self.ui) > 0 {
                 ctx.request_repaint();
             }
             if self
-                .storage_host
-                .pump_events(&mut self.ui, &mut self.file_host)
+                .hosts
+                .storage
+                .pump_events(&mut self.ui, &mut self.hosts.file)
                 > 0
             {
                 ctx.request_repaint();
             }
             self.handle_dropped_files(ctx);
+            self.ui.persistence_status =
+                Some(derive_persistence_status(&self.hosts.storage, online));
             self.ui.ui(ctx);
-            self.file_host.prune_closed_tabs(&self.ui);
-            handle_web_platform_requests_with_all_hosts(
-                &mut self.ui,
-                &mut self.assistant_host,
-                &mut self.file_host,
-                &mut self.storage_host,
-            );
+            self.hosts.file.prune_closed_tabs(&self.ui);
+            handle_web_platform_requests(&mut self.ui, &mut self.hosts);
             let now_secs = ctx.input(|i| i.time);
-            if let Some(wait_secs) = self
-                .storage_host
-                .tick(&mut self.ui, &self.file_host, now_secs)
+            if let Some(wait_secs) =
+                self.hosts
+                    .storage
+                    .tick(&mut self.ui, &self.hosts.file, now_secs)
             {
                 ctx.request_repaint_after(Duration::from_secs_f64(wait_secs));
             }
+            self.ui.persistence_status =
+                Some(derive_persistence_status(&self.hosts.storage, online));
             self.before_unload
-                .sync(should_warn_before_unload(&self.ui, &self.storage_host));
-            self.bridge.publish_snapshot(snapshot_ui(&self.ui));
+                .sync(should_warn_before_unload(&self.ui, &self.hosts.storage));
+            self.bridge
+                .publish_snapshot(snapshot_ui(&self.ui, &self.hosts, online));
         }
     }
 

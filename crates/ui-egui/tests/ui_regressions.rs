@@ -4,7 +4,7 @@
 
 use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect};
 use ferroschem_core::LayerRole;
-use ferroschem_ui_egui::{AppView, FerroSchemUi, HomeSection};
+use ferroschem_ui_egui::{AppView, FerroSchemUi, HomeSection, PlatformRequest};
 
 fn run_frame(
     ui_state: &mut FerroSchemUi,
@@ -228,6 +228,64 @@ fn home_sample_cards_and_shortcuts_fit_within_narrow_viewport() -> Result<(), &'
             rect.right() <= 638.0,
             "shortcut row `{id}` overflows 638px viewport (right = {})",
             rect.right()
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn spice_preview_card_clears_assistant_panel_and_exposes_export_button() -> Result<(), &'static str>
+{
+    for (w, h) in [(1280.0_f32, 800.0_f32), (1500.0_f32, 900.0_f32)] {
+        let ctx = egui::Context::default();
+        let mut app = FerroSchemUi::new();
+        app.set_show_ai_features(true);
+        app.toggle_assistant_panel();
+        app.generate_spice_preview();
+
+        // Two frames so floating `Area` panels converge to final rects.
+        run_frame(&mut app, &ctx, default_input(w, h));
+        run_frame(&mut app, &ctx, default_input(w, h));
+
+        let browser = app.last_layout.browser_rect.ok_or("missing browser_rect")?;
+        let assistant = app
+            .last_layout
+            .assistant_panel_rect
+            .ok_or("missing assistant_panel_rect")?;
+        let spice = app
+            .last_layout
+            .spice_preview_rect
+            .ok_or("missing spice_preview_rect")?;
+
+        assert!(
+            spice.left() >= browser.right() - 1.0,
+            "SPICE card left ({}) overlaps Browser right ({}) at {w}x{h}",
+            spice.left(),
+            browser.right()
+        );
+        assert!(
+            spice.right() <= assistant.left() + 1.0,
+            "SPICE card right ({}) overlaps Assistant left ({}) at {w}x{h}",
+            spice.right(),
+            assistant.left()
+        );
+
+        let export_rect = app
+            .last_layout
+            .control_rects
+            .get("spice_preview.export")
+            .copied()
+            .ok_or("missing spice_preview.export rect")?;
+        let _ = app.drain_platform_requests();
+        click_at(&mut app, &ctx, w, h, export_rect.center());
+        let reqs = app.drain_platform_requests();
+        assert!(
+            matches!(
+                reqs.as_slice(),
+                [PlatformRequest::ExportSpiceDialog { suggested_name, .. }]
+                    if suggested_name.ends_with(".cir")
+            ),
+            "clicking Export .cir must emit ExportSpiceDialog, got {reqs:?}"
         );
     }
     Ok(())

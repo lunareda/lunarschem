@@ -401,3 +401,74 @@ pub struct UiNetDetails {
     pub device_pins: Vec<UiPinRef>,
     pub label_instances: Vec<usize>,
 }
+
+/// Host-reported local persistence / offline status badge (populated by web hosts; `None` on desktop).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PersistenceStatus {
+    /// Initial storage bootstrap has not completed yet.
+    Loading,
+    /// Workspace edits and preferences are persisted locally in browser storage.
+    SavedLocal { offline: bool },
+    /// Debounced auto-save is queued and about to flush to local storage.
+    Saving { offline: bool },
+    /// A non-fatal local storage error occurred.
+    Error { message: String, offline: bool },
+}
+
+impl PersistenceStatus {
+    /// Compact status label suitable for the Top App Bar and Home sidebar footer.
+    #[must_use]
+    pub const fn short_label(&self) -> &'static str {
+        match self {
+            Self::Loading => "Loading...",
+            Self::SavedLocal { offline: false } => "Saved locally",
+            Self::SavedLocal { offline: true } => "Offline · Saved",
+            Self::Saving { offline: false } => "Saving...",
+            Self::Saving { offline: true } => "Offline · Saving...",
+            Self::Error { offline: false, .. } => "Storage error",
+            Self::Error { offline: true, .. } => "Offline · Storage error",
+        }
+    }
+
+    /// Machine-readable slug exported in `window.ferroschem.state()`.
+    #[must_use]
+    pub const fn status_slug(&self) -> &'static str {
+        match self {
+            Self::Loading => "loading",
+            Self::SavedLocal { offline: false } => "saved_local",
+            Self::SavedLocal { offline: true } => "offline_saved",
+            Self::Saving { offline: false } => "saving",
+            Self::Saving { offline: true } => "offline_saving",
+            Self::Error { offline: false, .. } => "error",
+            Self::Error { offline: true, .. } => "offline_error",
+        }
+    }
+
+    /// Detailed hover tooltip explaining offline persistence and the BYOA key boundary.
+    #[must_use]
+    pub fn detail_tooltip(&self) -> String {
+        match self {
+            Self::Loading => "Restoring workspace and preferences from browser IndexedDB...".to_owned(),
+            Self::SavedLocal { offline: false } => {
+                "Workspace, companion symbols, and preferences are auto-saved in browser IndexedDB (BYOA API keys stay in tab RAM only).".to_owned()
+            }
+            Self::SavedLocal { offline: true } => {
+                "Browser is offline. Workspace, companion symbols, and preferences are saved locally in IndexedDB (BYOA API keys stay in tab RAM only).".to_owned()
+            }
+            Self::Saving { offline: false } => {
+                "Debounced auto-save to browser IndexedDB is pending...".to_owned()
+            }
+            Self::Saving { offline: true } => {
+                "Browser is offline. Debounced auto-save to IndexedDB is pending...".to_owned()
+            }
+            Self::Error { message, offline } => {
+                let prefix = if *offline {
+                    "Offline — local IndexedDB error: "
+                } else {
+                    "Local IndexedDB error: "
+                };
+                format!("{prefix}{message}")
+            }
+        }
+    }
+}

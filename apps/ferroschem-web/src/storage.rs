@@ -490,8 +490,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::assistant_web::WebAssistantHost;
-    use crate::bridge::handle_web_platform_requests_with_all_hosts;
+    use crate::bridge::{WebHosts, handle_web_platform_requests};
     use crate::file_io::WebPickedFile;
 
     const CUSTOM_SYM: &str = "\
@@ -626,35 +625,31 @@ C {custom_r.sym} 0 0 0 0 {name=R1 value=4.7k}
     #[test]
     fn open_recent_restores_closed_saved_doc_and_falls_back_to_builtin_samples() {
         let backend = MemoryStorageBackend::new();
-        let mut storage = WebStorageHost::with_backend(Box::new(backend));
-        let mut file_host = WebFileIoHost::new();
-        let mut assistant_host = WebAssistantHost::new();
+        let mut hosts = WebHosts {
+            storage: WebStorageHost::with_backend(Box::new(backend)),
+            ..WebHosts::new()
+        };
         let mut ui = FerroSchemUi::new();
 
-        storage.request_bootstrap(&ui);
-        let _ = storage.pump_events(&mut ui, &mut file_host);
+        hosts.storage.request_bootstrap(&ui);
+        let _ = hosts.storage.pump_events(&mut ui, &mut hosts.file);
 
-        file_host.ingest_dropped_files(
+        hosts.file.ingest_dropped_files(
             &mut ui,
             vec![
                 WebPickedFile::from_bytes("amp.sch", CUSTOM_SCH.as_bytes().to_vec(), None),
                 WebPickedFile::from_bytes("custom_r.sym", CUSTOM_SYM.as_bytes().to_vec(), None),
             ],
         );
-        storage.flush_now(&mut ui, &file_host);
-        let _ = storage.pump_events(&mut ui, &mut file_host);
+        hosts.storage.flush_now(&mut ui, &hosts.file);
+        let _ = hosts.storage.pump_events(&mut ui, &mut hosts.file);
 
         assert!(ui.close_tab(1));
         assert_eq!(ui.tab_count(), 1);
         ui.view = AppView::Home;
         ui.request_open_recent("amp.sch");
-        handle_web_platform_requests_with_all_hosts(
-            &mut ui,
-            &mut assistant_host,
-            &mut file_host,
-            &mut storage,
-        );
-        assert_eq!(storage.pump_events(&mut ui, &mut file_host), 1);
+        handle_web_platform_requests(&mut ui, &mut hosts);
+        assert_eq!(hosts.storage.pump_events(&mut ui, &mut hosts.file), 1);
 
         assert_eq!(ui.view, AppView::Workspace);
         assert_eq!(ui.tab_count(), 2);
@@ -664,23 +659,13 @@ C {custom_r.sym} 0 0 0 0 {name=R1 value=4.7k}
 
         assert!(ui.switch_tab(0));
         ui.request_open_recent("amp.sch");
-        handle_web_platform_requests_with_all_hosts(
-            &mut ui,
-            &mut assistant_host,
-            &mut file_host,
-            &mut storage,
-        );
+        handle_web_platform_requests(&mut ui, &mut hosts);
         assert_eq!(ui.tab_count(), 2);
         assert_eq!(ui.session.document_name.as_deref(), Some("amp.sch"));
 
         ui.request_open_recent("divider.fsch");
-        handle_web_platform_requests_with_all_hosts(
-            &mut ui,
-            &mut assistant_host,
-            &mut file_host,
-            &mut storage,
-        );
-        assert_eq!(storage.pump_events(&mut ui, &mut file_host), 1);
+        handle_web_platform_requests(&mut ui, &mut hosts);
+        assert_eq!(hosts.storage.pump_events(&mut ui, &mut hosts.file), 1);
         assert_eq!(ui.session.document_name.as_deref(), Some("divider.fsch"));
         assert_eq!(ui.last_command_error, None);
     }
@@ -737,27 +722,23 @@ C {custom_r.sym} 0 0 0 0 {name=R1 value=4.7k}
     #[test]
     fn storage_never_persists_assistant_api_keys() {
         let backend = MemoryStorageBackend::new();
-        let mut storage = WebStorageHost::with_backend(Box::new(backend.clone()));
-        let mut file_host = WebFileIoHost::new();
-        let mut assistant_host = WebAssistantHost::new();
+        let mut hosts = WebHosts {
+            storage: WebStorageHost::with_backend(Box::new(backend.clone())),
+            ..WebHosts::new()
+        };
         let mut ui = FerroSchemUi::new();
 
-        storage.request_bootstrap(&ui);
-        let _ = storage.pump_events(&mut ui, &mut file_host);
+        hosts.storage.request_bootstrap(&ui);
+        let _ = hosts.storage.pump_events(&mut ui, &mut hosts.file);
 
         let secret = "sk-live-secret-must-never-hit-indexeddb";
         ui.set_show_ai_features(true);
         ui.save_assistant_api_key(SecretString::new(secret));
-        handle_web_platform_requests_with_all_hosts(
-            &mut ui,
-            &mut assistant_host,
-            &mut file_host,
-            &mut storage,
-        );
+        handle_web_platform_requests(&mut ui, &mut hosts);
         assert!(ui.assistant.has_api_key());
 
-        storage.flush_now(&mut ui, &file_host);
-        let _ = storage.pump_events(&mut ui, &mut file_host);
+        hosts.storage.flush_now(&mut ui, &hosts.file);
+        let _ = hosts.storage.pump_events(&mut ui, &mut hosts.file);
 
         let persisted = backend.snapshot();
         assert!(persisted.contains_key(KEY_PREFS));

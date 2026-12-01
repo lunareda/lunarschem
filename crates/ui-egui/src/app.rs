@@ -27,9 +27,9 @@ use crate::tabs::{PlatformRequest, TabSlot};
 use crate::theme::{UiTheme, UiThemeId};
 pub use crate::types::{
     ActiveTool, AppView, DragAction, DragMoveState, HomeSection, NavigationConfig,
-    NavigationPreset, PlaceToolState, RecentDocEntry, RibbonTab, ShellLayoutSnapshot,
-    UiConnectivityCache, UiNetDetails, UiNetSummary, UiPinNet, UiPinRef, UiPortSummary,
-    WireDrawState, WireElbowMode,
+    NavigationPreset, PersistenceStatus, PlaceToolState, RecentDocEntry, RibbonTab,
+    ShellLayoutSnapshot, UiConnectivityCache, UiNetDetails, UiNetSummary, UiPinNet, UiPinRef,
+    UiPortSummary, WireDrawState, WireElbowMode,
 };
 
 /// Complete framework-hosted `egui` viewer & editor state shared by desktop (`eframe`),
@@ -73,6 +73,7 @@ pub struct FerroSchemUi {
     pub spice_preview: Option<String>,
     pub show_spice_preview: bool,
     pub recent_docs: Vec<RecentDocEntry>,
+    pub persistence_status: Option<PersistenceStatus>,
     pub last_command_error: Option<String>,
     pub last_layout: ShellLayoutSnapshot,
     pub(crate) cached_revision: Option<u64>,
@@ -152,6 +153,7 @@ impl FerroSchemUi {
             spice_preview: None,
             show_spice_preview: false,
             recent_docs: Vec::new(),
+            persistence_status: None,
             last_command_error: None,
             last_layout: ShellLayoutSnapshot::default(),
             cached_revision: None,

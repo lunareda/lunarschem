@@ -586,8 +586,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::assistant_web::WebAssistantHost;
-    use crate::bridge::handle_web_platform_requests_with_hosts;
+    use crate::bridge::{WebHosts, handle_web_platform_requests};
 
     const SAMPLE_SYM: &str = "\
 v {xschem version=3.4.5 file_version=1.2}
@@ -635,8 +634,7 @@ C {res.sym} 0 0 0 0 {name=R1 value=10k}
     #[test]
     fn open_multi_file_batch_loads_schematic_and_registers_companion_symbols() -> Result<(), String>
     {
-        let mut assistant_host = WebAssistantHost::new();
-        let mut file_host = WebFileIoHost::with_dispatcher(|action, channel| {
+        let file_host = WebFileIoHost::with_dispatcher(|action, channel| {
             if matches!(action, WebFileAction::OpenDialog) {
                 channel.push_event(WebFileEvent::Opened {
                     source: WebOpenSource::FilePicker,
@@ -651,17 +649,21 @@ C {res.sym} 0 0 0 0 {name=R1 value=10k}
                 });
             }
         });
+        let mut hosts = WebHosts {
+            file: file_host,
+            ..WebHosts::new()
+        };
 
         let mut ui = FerroSchemUi::new();
         let initial_tabs = ui.tab_count();
         ui.request_open_file();
-        handle_web_platform_requests_with_hosts(&mut ui, &mut assistant_host, &mut file_host);
-        assert_eq!(file_host.pump_events(&mut ui), 1);
+        handle_web_platform_requests(&mut ui, &mut hosts);
+        assert_eq!(hosts.file.pump_events(&mut ui), 1);
 
         assert_eq!(ui.tab_count(), initial_tabs + 1);
         assert_eq!(ui.session.document_name.as_deref(), Some("amp.sch"));
-        assert!(file_host.has_file_handle(ui.active_tab_id()));
-        assert_eq!(file_host.cached_symbol_count(), 1);
+        assert!(hosts.file.has_file_handle(ui.active_tab_id()));
+        assert_eq!(hosts.file.cached_symbol_count(), 1);
         assert!(ui.session.library.contains_symbol("res.sym"));
         assert_eq!(ui.last_command_error, None);
         assert!(!ui.is_active_dirty());
@@ -706,8 +708,7 @@ C {res.sym} 0 0 0 0 {name=R1 value=10k}
         let observed: Arc<Mutex<Vec<WebFileAction>>> = Arc::new(Mutex::new(Vec::new()));
         let observed_clone = Arc::clone(&observed);
 
-        let mut assistant_host = WebAssistantHost::new();
-        let mut file_host = WebFileIoHost::with_dispatcher(move |action, channel| {
+        let file_host = WebFileIoHost::with_dispatcher(move |action, channel| {
             if let Ok(mut log) = observed_clone.lock() {
                 log.push(action.clone());
             }
@@ -742,6 +743,10 @@ C {res.sym} 0 0 0 0 {name=R1 value=10k}
                 _ => {}
             }
         });
+        let mut hosts = WebHosts {
+            file: file_host,
+            ..WebHosts::new()
+        };
 
         let mut ui = FerroSchemUi::new();
         ui.open_new_tab();
@@ -755,11 +760,11 @@ C {res.sym} 0 0 0 0 {name=R1 value=10k}
 
         // First Save on an untitled tab triggers SaveAsDialog and binds handle 42.
         ui.request_save();
-        handle_web_platform_requests_with_hosts(&mut ui, &mut assistant_host, &mut file_host);
-        assert_eq!(file_host.pump_events(&mut ui), 1);
+        handle_web_platform_requests(&mut ui, &mut hosts);
+        assert_eq!(hosts.file.pump_events(&mut ui), 1);
         assert!(!ui.is_active_dirty());
         assert_eq!(ui.session.document_name.as_deref(), Some("edited.sch"));
-        assert!(file_host.has_file_handle(ui.active_tab_id()));
+        assert!(hosts.file.has_file_handle(ui.active_tab_id()));
 
         // Edit again -> subsequent Save uses SaveHandle(42) directly without SaveAsDialog.
         ui.session
@@ -771,8 +776,8 @@ C {res.sym} 0 0 0 0 {name=R1 value=10k}
         assert!(ui.is_active_dirty());
 
         ui.request_save();
-        handle_web_platform_requests_with_hosts(&mut ui, &mut assistant_host, &mut file_host);
-        assert_eq!(file_host.pump_events(&mut ui), 1);
+        handle_web_platform_requests(&mut ui, &mut hosts);
+        assert_eq!(hosts.file.pump_events(&mut ui), 1);
         assert!(!ui.is_active_dirty());
 
         let log = observed.lock().map_err(|e| e.to_string())?;
@@ -790,8 +795,7 @@ C {res.sym} 0 0 0 0 {name=R1 value=10k}
         let exported: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
         let exported_clone = Arc::clone(&exported);
 
-        let mut assistant_host = WebAssistantHost::new();
-        let mut file_host = WebFileIoHost::with_dispatcher(move |action, channel| {
+        let file_host = WebFileIoHost::with_dispatcher(move |action, channel| {
             if let WebFileAction::ExportSpice {
                 suggested_name,
                 spice,
@@ -806,11 +810,15 @@ C {res.sym} 0 0 0 0 {name=R1 value=10k}
                 });
             }
         });
+        let mut hosts = WebHosts {
+            file: file_host,
+            ..WebHosts::new()
+        };
 
         let mut ui = FerroSchemUi::new();
         ui.request_export_spice();
-        handle_web_platform_requests_with_hosts(&mut ui, &mut assistant_host, &mut file_host);
-        assert_eq!(file_host.pump_events(&mut ui), 1);
+        handle_web_platform_requests(&mut ui, &mut hosts);
+        assert_eq!(hosts.file.pump_events(&mut ui), 1);
         assert!(ui.show_spice_preview);
         assert!(
             ui.spice_preview
@@ -822,14 +830,17 @@ C {res.sym} 0 0 0 0 {name=R1 value=10k}
 
     #[test]
     fn cancelled_picker_produces_no_error_toast() {
-        let mut assistant_host = WebAssistantHost::new();
-        let mut file_host = WebFileIoHost::with_dispatcher(|_, channel| {
+        let file_host = WebFileIoHost::with_dispatcher(|_, channel| {
             channel.push_event(WebFileEvent::Cancelled);
         });
+        let mut hosts = WebHosts {
+            file: file_host,
+            ..WebHosts::new()
+        };
         let mut ui = FerroSchemUi::new();
         ui.request_open_file();
-        handle_web_platform_requests_with_hosts(&mut ui, &mut assistant_host, &mut file_host);
-        assert_eq!(file_host.pump_events(&mut ui), 1);
+        handle_web_platform_requests(&mut ui, &mut hosts);
+        assert_eq!(hosts.file.pump_events(&mut ui), 1);
         assert_eq!(ui.last_command_error, None);
     }
 
