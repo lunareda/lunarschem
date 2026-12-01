@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// FerroSchem Web IDE Service Worker — precaches app shell & WASM bundle for
+// offline reload while bypassing cross-origin / non-GET BYOA assistant calls.
+
+const CACHE_PREFIX = "ferroschem-web-";
+const CACHE_VERSION = "__FERROSCHEM_CACHE_VERSION__";
+const CACHE_NAME = `${CACHE_PREFIX}${CACHE_VERSION}`;
+
+const PRECACHE_URLS = [
+  "./",
+  "./index.html",
+  "./manifest.webmanifest",
+  "./icons/icon.svg",
+  "./icons/icon-192.png",
+  "./icons/icon-512.png",
+  "./icons/icon-maskable-512.png",
+  "./icons/apple-touch-icon-180.png",
+  "./pkg/ferroschem_web.js",
+  "./pkg/ferroschem_web_bg.wasm",
+];
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    (async () => {
+      const cache = await caches.open(CACHE_NAME);
+      await Promise.all(
+        PRECACHE_URLS.map(async (url) => {
+          try {
+            const response = await fetch(new Request(url, { cache: "reload" }));
+            if (response && response.ok) {
+              await cache.put(url, response);
+            }
+          } catch (_err) {
+            // Allow install to proceed if an individual optional asset fails transiently.
+          }
+        })
+      );
+      await self.skipWaiting();
+    })()
+  );
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    (async () => {
+      const keys = await caches.keys();
+      await Promise.all(
+        keys
+          .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
+          .map((key) => caches.delete(key))
+      );
+      await self.clients.claim();
+    })()
+  );
+});
+
+self.addEventListener("fetch", (event) => {
+  if (event.request.method !== "GET") {
+    return;
+  }
+
+  let url;
+  try {
+    url = new URL(event.request.url);
+  } catch (_err) {
+    return;
+  }
+
+  if (
+    (url.protocol !== "http:" && url.protocol !== "https:") ||
+    url.origin !== self.location.origin
+  ) {
+    return;
+  }
+
+  const isNavigation =
+    event.request.mode === "navigate" ||
+    url.pathname.endsWith("/") ||
+    url.pathname.endsWith("/index.html");
+
+  if (isNavigation) {
+    event.respondWith(networkFirstNavigation(event.request));
+    return;
+  }
+
+  event.respondWith(cacheFirstAsset(event.request));
+});
+
+async function networkFirstNavigation(request) {
+  const cache = await caches.open(CACHE_NAME);
+  try {
+    const response = await fetch(request);
+    if (response && response.ok) {
+      await cache.put(request, response.clone());
+    }
+    return response;
+  } catch (_err) {
+    const cached =
+      (await cache.match(request)) ||
+      (await cache.match("./index.html")) ||
+      (await cache.match("./"));
+    if (cached) {
+      return cached;
+    }
+    return new Response("FerroSchem offline cache unavailable", {
+      status: 503,
+      statusText: "Service Unavailable",
+    });
+  }
+}
+
+async function cacheFirstAsset(request) {
+  const cache = await caches.open(CACHE_NAME);
+  const cached = await cache.match(request);
+  if (cached) {
+    return cached;
+  }
+
+  const response = await fetch(request);
+  if (response && response.ok && response.type === "basic") {
+    await cache.put(request, response.clone());
+  }
+  return response;
+}

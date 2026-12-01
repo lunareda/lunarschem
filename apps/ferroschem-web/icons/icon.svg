@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="FerroSchem logo">
+  <!-- Background card in Ferro Dark (#161a22) with subtle border -->
+  <rect x="20" y="20" width="472" height="472" rx="96" fill="#161a22" stroke="#252e3f" stroke-width="8" />
+
+  <!-- Subtle schematic grid dots (#2a3345) -->
+  <g fill="#2a3345">
+    <circle cx="128" cy="128" r="6" />
+    <circle cx="256" cy="128" r="6" />
+    <circle cx="384" cy="128" r="6" />
+    <circle cx="128" cy="256" r="6" />
+    <circle cx="384" cy="256" r="6" />
+    <circle cx="128" cy="384" r="6" />
+    <circle cx="256" cy="384" r="6" />
+    <circle cx="384" cy="384" r="6" />
+  </g>
+
+  <!-- Copper/amber orthogonal Manhattan traces -->
+  <g fill="none" stroke="#e69f50" stroke-width="24" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Left input bus wire into central junction -->
+    <path d="M 116 256 L 220 256" />
+    <!-- Upper branch through schematic diamond/bridge node to upper terminal -->
+    <path d="M 220 256 L 220 152 L 388 152" />
+    <!-- Lower branch to lower terminal -->
+    <path d="M 220 256 L 220 360 L 388 360" />
+  </g>
+
+  <!-- Schematic diamond bridge accent on upper branch -->
+  <polygon points="304,118 338,152 304,186 270,152" fill="#161a22" stroke="#e69f50" stroke-width="16" stroke-linejoin="round" />
+
+  <!-- Terminal pin pads (#f4c07a) -->
+  <g fill="#f4c07a" stroke="#161a22" stroke-width="8">
+    <rect x="96" y="236" width="40" height="40" rx="8" />
+    <rect x="368" y="132" width="40" height="40" rx="8" />
+    <rect x="368" y="340" width="40" height="40" rx="8" />
+  </g>
+
+  <!-- Cyan central wire-junction node (#4cc9f0) with dark inner ring -->
+  <circle cx="220" cy="256" r="34" fill="#4cc9f0" />
+  <circle cx="220" cy="256" r="14" fill="#161a22" />
+</svg>

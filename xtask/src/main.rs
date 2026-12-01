@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! `cargo xtask layers`: fail if a lower layer depends on a higher one or on UI crates.
+//! Workspace maintenance tasks (`cargo xtask layers`, `cargo xtask web`).
 use std::{fs, process::ExitCode};
+
+mod icons;
+mod web;
 
 /// (crate dir, layer). A crate may only depend on ferroschem crates of a lower layer.
 const LAYERS: &[(&str, u8)] = &[
@@ -16,10 +19,12 @@ const LAYERS: &[(&str, u8)] = &[
 const UI_DEPS: &[&str] = &["egui", "eframe", "winit", "wgpu", "rfd"];
 
 fn main() -> ExitCode {
-    match std::env::args().nth(1).as_deref() {
+    let args: Vec<String> = std::env::args().collect();
+    match args.get(1).map(String::as_str) {
         Some("layers") => layers(),
+        Some("web") => web::run_web(args.get(2..).unwrap_or(&[])),
         _ => {
-            eprintln!("usage: cargo xtask layers");
+            eprintln!("usage: cargo xtask <layers|web> [options]");
             ExitCode::FAILURE
         }
     }

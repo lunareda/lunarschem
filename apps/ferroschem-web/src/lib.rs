@@ -15,6 +15,7 @@ pub mod bridge;
 pub mod file_io;
 #[cfg(target_arch = "wasm32")]
 mod file_io_wasm;
+pub mod pwa;
 pub mod storage;
 mod storage_schema;
 #[cfg(target_arch = "wasm32")]
@@ -36,6 +37,7 @@ mod wasm_entry {
         snapshot_ui,
     };
     use crate::file_io::{WebFileIoHost, WebPickedFile};
+    use crate::pwa::{BeforeUnloadGuard, should_warn_before_unload};
     use crate::storage::WebStorageHost;
 
     static BRIDGE: OnceLock<SharedBridge> = OnceLock::new();
@@ -50,6 +52,7 @@ mod wasm_entry {
         assistant_host: WebAssistantHost,
         file_host: WebFileIoHost,
         storage_host: WebStorageHost,
+        before_unload: BeforeUnloadGuard,
     }
 
     impl WebApp {
@@ -61,8 +64,10 @@ mod wasm_entry {
             file_host.set_context(ctx.clone());
             let mut storage_host = WebStorageHost::new();
             storage_host.set_context(ctx.clone());
+            let before_unload = BeforeUnloadGuard::install();
             let ui = FerroSchemUi::new();
             storage_host.request_bootstrap(&ui);
+            before_unload.sync(false);
             bridge.publish_snapshot(snapshot_ui(&ui));
             Self {
                 ui,
@@ -70,6 +75,7 @@ mod wasm_entry {
                 assistant_host,
                 file_host,
                 storage_host,
+                before_unload,
             }
         }
 
@@ -146,6 +152,8 @@ mod wasm_entry {
             {
                 ctx.request_repaint_after(Duration::from_secs_f64(wait_secs));
             }
+            self.before_unload
+                .sync(should_warn_before_unload(&self.ui, &self.storage_host));
             self.bridge.publish_snapshot(snapshot_ui(&self.ui));
         }
     }

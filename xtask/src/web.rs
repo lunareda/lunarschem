@@ -1,0 +1,424 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! `cargo xtask web` — reproducible `wasm32` build and PWA asset stager.
+//!
+//! Builds `apps/ferroschem-web` for `wasm32-unknown-unknown`, runs `wasm-bindgen`,
+//! optionally optimizes with `wasm-opt -Os`, generates deterministic PNG icons,
+//! and stamps a content-hashed `CACHE_VERSION` into `sw.js`.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+
+use crate::icons;
+
+const DEFAULT_WEB_SRC_DIR: &str = "apps/ferroschem-web";
+const DEFAULT_OUT_DIR: &str = "apps/ferroschem-web/dist";
+const CACHE_VERSION_PLACEHOLDER: &str = "__FERROSCHEM_CACHE_VERSION__";
+
+/// Parsed CLI options for `cargo xtask web`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebBuildOptions {
+    pub release: bool,
+    pub stage_only: bool,
+    pub out_dir: PathBuf,
+}
+
+impl Default for WebBuildOptions {
+    fn default() -> Self {
+        Self {
+            release: false,
+            stage_only: false,
+            out_dir: PathBuf::from(DEFAULT_OUT_DIR),
+        }
+    }
+}
+
+/// CLI parse result distinguishing normal execution from `--help`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ParseOutcome {
+    Run(WebBuildOptions),
+    Help,
+}
+
+impl WebBuildOptions {
+    /// Parse arguments following `cargo xtask web`.
+    pub fn parse(args: &[String]) -> Result<ParseOutcome, String> {
+        let mut opts = Self::default();
+        let mut idx = 0;
+        while let Some(arg) = args.get(idx) {
+            match arg.as_str() {
+                "-h" | "--help" => return Ok(ParseOutcome::Help),
+                "--release" => opts.release = true,
+                "--stage-only" => opts.stage_only = true,
+                "--out-dir" => {
+                    idx += 1;
+                    let Some(dir) = args.get(idx) else {
+                        return Err("missing path after `--out-dir`".to_owned());
+                    };
+                    if dir.is_empty() {
+                        return Err("`--out-dir` path cannot be empty".to_owned());
+                    }
+                    opts.out_dir = PathBuf::from(dir);
+                }
+                other => {
+                    return Err(format!("unknown `xtask web` option: `{other}`"));
+                }
+            }
+            idx += 1;
+        }
+        Ok(ParseOutcome::Run(opts))
+    }
+}
+
+/// Entry point for `cargo xtask web [options]`.
+pub fn run_web(args: &[String]) -> ExitCode {
+    match WebBuildOptions::parse(args) {
+        Ok(ParseOutcome::Help) => {
+            print_usage();
+            ExitCode::SUCCESS
+        }
+        Ok(ParseOutcome::Run(opts)) => match build_and_stage_web(&opts) {
+            Ok(version) => {
+                println!(
+                    "Staged FerroSchem Web IDE PWA in `{}` (cache version: {version})",
+                    opts.out_dir.display()
+                );
+                ExitCode::SUCCESS
+            }
+            Err(err) => {
+                eprintln!("xtask web error: {err}");
+                ExitCode::FAILURE
+            }
+        },
+        Err(err) => {
+            eprintln!("xtask web error: {err}");
+            print_usage();
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn print_usage() {
+    eprintln!(
+        "usage: cargo xtask web [--release] [--stage-only] [--out-dir <path>]\n\
+         \n\
+         options:\n\
+           --release       Build wasm32-unknown-unknown with --release (and run wasm-opt -Os if installed)\n\
+           --stage-only    Stage index.html, manifest, icons, and stamped sw.js without rebuilding WASM\n\
+           --out-dir PATH  Output directory (default: {DEFAULT_OUT_DIR})"
+    );
+}
+
+/// Build the `wasm32` crate (unless `--stage-only`) and stage all static PWA files.
+pub fn build_and_stage_web(opts: &WebBuildOptions) -> Result<String, String> {
+    if !opts.stage_only {
+        ensure_wasm_bindgen_available()?;
+        run_cargo_wasm_build(opts.release)?;
+        let pkg_dir = opts.out_dir.join("pkg");
+        run_wasm_bindgen(opts.release, &pkg_dir)?;
+        if opts.release {
+            maybe_run_wasm_opt(&pkg_dir.join("ferroschem_web_bg.wasm"))?;
+        }
+    }
+    stage_web_assets(Path::new(DEFAULT_WEB_SRC_DIR), &opts.out_dir)
+}
+
+fn ensure_wasm_bindgen_available() -> Result<(), String> {
+    let status = Command::new("wasm-bindgen").arg("--version").output();
+    match status {
+        Ok(out) if out.status.success() => Ok(()),
+        _ => Err(
+            "`wasm-bindgen` CLI not found on PATH; install with: cargo install wasm-bindgen-cli"
+                .to_owned(),
+        ),
+    }
+}
+
+fn run_cargo_wasm_build(release: bool) -> Result<(), String> {
+    let mut cmd = Command::new("cargo");
+    cmd.args([
+        "build",
+        "--target",
+        "wasm32-unknown-unknown",
+        "-p",
+        "ferroschem-web",
+    ]);
+    if release {
+        cmd.arg("--release");
+    }
+    let status = cmd
+        .status()
+        .map_err(|err| format!("failed to run `cargo build`: {err}"))?;
+    if !status.success() {
+        return Err(format!("`cargo build` exited with status {status}"));
+    }
+    Ok(())
+}
+
+fn run_wasm_bindgen(release: bool, pkg_dir: &Path) -> Result<(), String> {
+    if pkg_dir.exists() {
+        fs::remove_dir_all(pkg_dir)
+            .map_err(|err| format!("failed to clean `{}`: {err}", pkg_dir.display()))?;
+    }
+    fs::create_dir_all(pkg_dir)
+        .map_err(|err| format!("failed to create `{}`: {err}", pkg_dir.display()))?;
+
+    let profile = if release { "release" } else { "debug" };
+    let wasm_path = PathBuf::from("target/wasm32-unknown-unknown")
+        .join(profile)
+        .join("ferroschem_web.wasm");
+    if !wasm_path.is_file() {
+        return Err(format!(
+            "missing compiled WASM artifact `{}`",
+            wasm_path.display()
+        ));
+    }
+
+    let status = Command::new("wasm-bindgen")
+        .arg(&wasm_path)
+        .args(["--target", "web", "--no-typescript", "--out-dir"])
+        .arg(pkg_dir)
+        .status()
+        .map_err(|err| format!("failed to run `wasm-bindgen`: {err}"))?;
+    if !status.success() {
+        return Err(format!("`wasm-bindgen` exited with status {status}"));
+    }
+    Ok(())
+}
+
+fn maybe_run_wasm_opt(wasm_bg_path: &Path) -> Result<(), String> {
+    let Ok(check) = Command::new("wasm-opt").arg("--version").output() else {
+        println!("info: `wasm-opt` not found on PATH; skipping WASM size optimization");
+        return Ok(());
+    };
+    if !check.status.success() {
+        println!("info: `wasm-opt` unavailable; skipping WASM size optimization");
+        return Ok(());
+    }
+
+    let status = Command::new("wasm-opt")
+        .arg("-Os")
+        .arg(wasm_bg_path)
+        .arg("-o")
+        .arg(wasm_bg_path)
+        .status()
+        .map_err(|err| format!("failed to run `wasm-opt`: {err}"))?;
+    if !status.success() {
+        return Err(format!("`wasm-opt` exited with status {status}"));
+    }
+    Ok(())
+}
+
+/// Stage `index.html`, `manifest.webmanifest`, icons, and content-hashed `sw.js`
+/// from `web_src_dir` into `out_dir`, returning the stamped 16-hex cache version.
+pub fn stage_web_assets(web_src_dir: &Path, out_dir: &Path) -> Result<String, String> {
+    fs::create_dir_all(out_dir)
+        .map_err(|err| format!("failed to create `{}`: {err}", out_dir.display()))?;
+
+    for filename in ["index.html", "manifest.webmanifest"] {
+        let src = web_src_dir.join(filename);
+        let dst = out_dir.join(filename);
+        fs::copy(&src, &dst).map_err(|err| {
+            format!(
+                "failed to copy `{}` to `{}`: {err}",
+                src.display(),
+                dst.display()
+            )
+        })?;
+    }
+
+    icons::stage_icons(&web_src_dir.join("icons/icon.svg"), &out_dir.join("icons"))?;
+
+    let cache_version = compute_bundle_hash(out_dir)?;
+
+    let sw_src = web_src_dir.join("sw.js");
+    let sw_template = fs::read_to_string(&sw_src)
+        .map_err(|err| format!("failed to read `{}`: {err}", sw_src.display()))?;
+    if !sw_template.contains(CACHE_VERSION_PLACEHOLDER) {
+        return Err(format!(
+            "`{}` is missing placeholder `{CACHE_VERSION_PLACEHOLDER}`",
+            sw_src.display()
+        ));
+    }
+    let stamped_sw = sw_template.replace(CACHE_VERSION_PLACEHOLDER, &cache_version);
+    let sw_dst = out_dir.join("sw.js");
+    fs::write(&sw_dst, stamped_sw)
+        .map_err(|err| format!("failed to write `{}`: {err}", sw_dst.display()))?;
+
+    Ok(cache_version)
+}
+
+fn compute_bundle_hash(out_dir: &Path) -> Result<String, String> {
+    let mut files = Vec::new();
+    collect_files_sorted(out_dir, out_dir, &mut files)?;
+    files.sort();
+
+    // 64-bit FNV-1a over normalized relative path, byte length, and contents.
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for rel in files {
+        let rel_str = normalize_rel_path(&rel);
+        if rel_str == "sw.js" {
+            continue;
+        }
+        let abs = out_dir.join(&rel);
+        let bytes = fs::read(&abs)
+            .map_err(|err| format!("failed to read `{}` for cache hash: {err}", abs.display()))?;
+        hash = fnv1a_update(hash, rel_str.as_bytes());
+        hash = fnv1a_update(hash, &[0xff]);
+        hash = fnv1a_update(hash, &(bytes.len() as u64).to_le_bytes());
+        hash = fnv1a_update(hash, &bytes);
+    }
+    Ok(format!("{hash:016x}"))
+}
+
+fn fnv1a_update(mut hash: u64, bytes: &[u8]) -> u64 {
+    const FNV_PRIME: u64 = 0x0100_0000_01b3;
+    for &b in bytes {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(FNV_PRIME);
+    }
+    hash
+}
+
+fn collect_files_sorted(base: &Path, current: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
+    let entries = fs::read_dir(current)
+        .map_err(|err| format!("failed to read directory `{}`: {err}", current.display()))?;
+    for entry in entries {
+        let entry = entry.map_err(|err| format!("failed to read directory entry: {err}"))?;
+        let path = entry.path();
+        if path.is_dir() {
+            collect_files_sorted(base, &path, out)?;
+        } else if path.is_file() {
+            let rel = path
+                .strip_prefix(base)
+                .map_err(|err| format!("failed to compute relative path: {err}"))?;
+            out.push(rel.to_path_buf());
+        }
+    }
+    Ok(())
+}
+
+fn normalize_rel_path(rel: &Path) -> String {
+    rel.components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+    struct TempDirGuard(PathBuf);
+
+    impl TempDirGuard {
+        fn new(prefix: &str) -> Result<Self, String> {
+            let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+            let dir = std::env::temp_dir().join(format!(
+                "ferroschem-xtask-test-{prefix}-{}-{seq}",
+                std::process::id()
+            ));
+            fs::create_dir_all(&dir).map_err(|err| format!("failed to create temp dir: {err}"))?;
+            Ok(Self(dir))
+        }
+    }
+
+    impl Drop for TempDirGuard {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn parses_web_build_options() -> Result<(), String> {
+        let empty: Vec<String> = Vec::new();
+        assert_eq!(
+            WebBuildOptions::parse(&empty)?,
+            ParseOutcome::Run(WebBuildOptions::default())
+        );
+
+        let custom: Vec<String> = ["--release", "--stage-only", "--out-dir", "custom/dist"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        assert_eq!(
+            WebBuildOptions::parse(&custom)?,
+            ParseOutcome::Run(WebBuildOptions {
+                release: true,
+                stage_only: true,
+                out_dir: PathBuf::from("custom/dist"),
+            })
+        );
+
+        let help = vec!["--help".to_owned()];
+        assert_eq!(WebBuildOptions::parse(&help)?, ParseOutcome::Help);
+
+        let missing_dir = vec!["--out-dir".to_owned()];
+        assert!(WebBuildOptions::parse(&missing_dir).is_err());
+
+        let unknown = vec!["--bogus".to_owned()];
+        assert!(WebBuildOptions::parse(&unknown).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn stage_web_assets_stamps_deterministic_cache_hash_and_busts_on_wasm_change()
+    -> Result<(), String> {
+        let temp = TempDirGuard::new("stage")?;
+        let out_dir = temp.0.join("dist");
+        let pkg_dir = out_dir.join("pkg");
+        fs::create_dir_all(&pkg_dir).map_err(|err| err.to_string())?;
+        fs::write(
+            pkg_dir.join("ferroschem_web.js"),
+            b"export default function() {}",
+        )
+        .map_err(|err| err.to_string())?;
+        fs::write(pkg_dir.join("ferroschem_web_bg.wasm"), b"wasm-v1")
+            .map_err(|err| err.to_string())?;
+
+        // Tests run with cwd = xtask crate root or workspace root; resolve repo root cleanly.
+        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let web_src = manifest_dir.join("..").join("apps/ferroschem-web");
+
+        let v1 = stage_web_assets(&web_src, &out_dir)?;
+        assert_eq!(v1.len(), 16);
+        assert!(
+            v1.chars()
+                .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+        );
+
+        for expected in [
+            "index.html",
+            "manifest.webmanifest",
+            "sw.js",
+            "icons/icon.svg",
+            "icons/icon-192.png",
+            "icons/icon-512.png",
+            "icons/icon-maskable-512.png",
+            "icons/apple-touch-icon-180.png",
+        ] {
+            assert!(
+                out_dir.join(expected).is_file(),
+                "missing staged file `{expected}`"
+            );
+        }
+
+        let sw_text = fs::read_to_string(out_dir.join("sw.js")).map_err(|err| err.to_string())?;
+        assert!(!sw_text.contains(CACHE_VERSION_PLACEHOLDER));
+        assert!(sw_text.contains(&v1));
+
+        // Re-running over the exact same staged directory yields the identical hash.
+        let v1_repeat = stage_web_assets(&web_src, &out_dir)?;
+        assert_eq!(v1, v1_repeat);
+
+        // Changing the WASM artifact must bust the stamped Service Worker cache version.
+        fs::write(pkg_dir.join("ferroschem_web_bg.wasm"), b"wasm-v2")
+            .map_err(|err| err.to_string())?;
+        let v2 = stage_web_assets(&web_src, &out_dir)?;
+        assert_ne!(v1, v2);
+        Ok(())
+    }
+}
