@@ -2,3 +2,4 @@ reference/
 target/
 memory_bank/
 apps/ferroschem-web/dist/
+.DS_Store
