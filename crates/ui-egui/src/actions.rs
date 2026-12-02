@@ -27,11 +27,16 @@ impl FerroSchemUi {
         ) {
             self.ribbon_tab = RibbonTab::Edit;
         }
-        if tool == ActiveTool::Place
-            && self.place_tool.symbol.is_empty()
-            && let Some(first) = self.session.library.symbol_names().first()
-        {
-            self.place_tool.symbol = (*first).to_owned();
+        if tool == ActiveTool::Place && self.place_tool.symbol.is_empty() {
+            if let Some(first) = self.session.library.symbol_names().first() {
+                self.place_tool.symbol = (*first).to_owned();
+            } else if let Some(first) = ferroschem_engine::builtin_fundamentals()
+                .entries
+                .first()
+                .map(|e| e.id.as_str())
+            {
+                self.place_tool.symbol = first.to_owned();
+            }
         }
     }
 

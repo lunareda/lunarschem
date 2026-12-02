@@ -8,8 +8,9 @@
 
 use ferroschem_netlist::{SpiceOptions, generate_spice};
 use ferroschem_sim::{
-    AcConfig, AnalysisConfig, AnalysisMode, DcConfig, MAX_RAW_BYTES, PreparedDeck, SimError,
-    SimRequest, TranConfig, parse_raw_bytes, prepare_deck,
+    AcConfig, AnalysisConfig, AnalysisMode, DcConfig, MAX_RAW_BYTES, PrepareDiagnostic,
+    PreparedDeck, SimError, SimRequest, TranConfig, expand_pdk_model_vars, parse_raw_bytes,
+    prepare_deck,
 };
 use ferroschem_waveform::{Plot, WaveformDataset};
 use serde_json::{Value, json};
@@ -174,7 +175,7 @@ impl Session {
                 };
                 let netlist = generate_spice(
                     sch,
-                    &self.library,
+                    &self.resolver(),
                     &SpiceOptions {
                         top_name,
                         ..SpiceOptions::default()
@@ -187,7 +188,21 @@ impl Session {
                 .ok_or_else(|| EngineError::InvalidParams("`deck` must be a string".into()))?
                 .to_owned(),
         };
-        let prepared = prepare_deck(&raw_deck, &cfg)?;
+        let (expanded_deck, pdk_diags) =
+            expand_pdk_model_vars(&raw_deck, &self.pdk_environment().vars);
+        let mut prepared = prepare_deck(&expanded_deck, &cfg)?;
+        if !pdk_diags.is_empty() {
+            let mut combined: Vec<PrepareDiagnostic> = pdk_diags
+                .into_iter()
+                .map(|message| PrepareDiagnostic {
+                    severity: "warning".to_owned(),
+                    line: None,
+                    message,
+                })
+                .collect();
+            combined.extend(prepared.diagnostics);
+            prepared.diagnostics = combined;
+        }
         Ok((prepared, cfg))
     }
 }

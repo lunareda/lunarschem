@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Layered component library catalog, built-in fundamentals, native PDK
+//! discovery, and `lib.*` engine commands.
+
+mod catalog;
+mod commands;
+mod fundamentals;
+#[cfg(not(target_arch = "wasm32"))]
+mod native_pdk;
+
+pub use catalog::{
+    CatalogEntry, LibraryInfo, LibraryKind, LibraryProvider, PdkEnvironment, SessionResolver,
+    score_catalog_entry, symbol_display_name,
+};
+pub use fundamentals::{BuiltinFundamentals, FUNDAMENTALS_LIBRARY_NAME, builtin_fundamentals};
+#[cfg(not(target_arch = "wasm32"))]
+pub use native_pdk::NativeLibraryProvider;

@@ -48,11 +48,23 @@ impl Session {
             }),
         };
         let label_name = name.as_deref().unwrap_or("document").to_owned();
+        let mut referenced = Vec::new();
+        if let Document::Schematic(sch) = &doc {
+            let mut seen = BTreeSet::new();
+            for inst in &sch.instances {
+                if !inst.symbol.is_empty() && seen.insert(inst.symbol.clone()) {
+                    referenced.push(inst.symbol.clone());
+                }
+            }
+        }
         self.document = doc;
         self.document_name = name;
         self.hierarchy_stack.clear();
         self.selection.clear();
         self.proposals.clear();
+        for sym_ref in referenced {
+            self.ensure_symbol_loaded(&sym_ref);
+        }
         self.history.reset(HistoryEntry {
             label: format!("Load {label_name}"),
             command_id: "doc.load".to_owned(),
@@ -180,7 +192,8 @@ impl Session {
             .instances
             .get(inst_idx)
             .ok_or_else(|| EngineError::InvalidParams("instance index out of bounds".into()))?;
-        let target = resolve_subcircuit_sheet(inst, &self.library).ok_or_else(|| {
+        let resolver = self.resolver();
+        let target = resolve_subcircuit_sheet(inst, &resolver).ok_or_else(|| {
             EngineError::InvalidParams(format!(
                 "no registered subcircuit schematic found for `{}`",
                 inst.symbol

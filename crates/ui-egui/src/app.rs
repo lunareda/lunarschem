@@ -3,10 +3,11 @@
 //! `L2` `SelectionSet`, bounded `History`, and `Session::revision()`.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use egui::Rect;
 use ferroschem_core::{Document, LayerRole, Point};
-use ferroschem_engine::{SelectionSet, Session};
+use ferroschem_engine::{LibraryProvider, SelectionSet, Session};
 use ferroschem_render::{
     Camera2d, LayerPalette, PalettePreset, Scene2d, SceneOptions, ViewportRect,
 };
@@ -86,6 +87,7 @@ pub struct FerroSchemUi {
     pub(crate) active_tab: usize,
     pub(crate) next_tab_id: u64,
     pub(crate) platform_requests: Vec<PlatformRequest>,
+    pub(crate) library_provider: Option<Arc<dyn LibraryProvider>>,
 }
 
 impl Default for FerroSchemUi {
@@ -166,7 +168,21 @@ impl FerroSchemUi {
             active_tab: 0,
             next_tab_id: 2,
             platform_requests: Vec::new(),
+            library_provider: None,
         }
+    }
+
+    /// Attach or clear an external library provider (PDKs / user dirs) across all open and future tabs.
+    pub fn set_library_provider(&mut self, provider: Option<Arc<dyn LibraryProvider>>) {
+        self.library_provider = provider.clone();
+        self.session.set_library_provider(provider.clone());
+        for slot in &mut self.tabs {
+            if let TabSlot::Inactive(tab) = slot {
+                tab.session.set_library_provider(provider.clone());
+            }
+        }
+        self.cached_revision = None;
+        self.sync_from_revision();
     }
 
     /// Load a built-in [`BuiltinSample`] (registering its symbols and fitting the view).
@@ -371,6 +387,7 @@ impl FerroSchemUi {
     pub fn current_scene(&self) -> Scene2d {
         let palette = LayerPalette::from_preset(self.palette_preset);
         let hier_path = self.session.hier_path();
+        let resolver = self.session.resolver();
         Scene2d::from_document_with_resolver(
             &self.session.document,
             &palette,
@@ -378,7 +395,7 @@ impl FerroSchemUi {
                 show_hidden_text: self.show_hidden_text,
                 show_pins: self.show_pins,
             },
-            &self.session.library,
+            &resolver,
             self.session.document_name.as_deref(),
             &hier_path,
         )
@@ -454,6 +471,7 @@ impl FerroSchemUi {
         let scene = self.current_scene();
         let mut canvas_rect_captured = Rect::NOTHING;
         let mut canvas_out = crate::canvas::CanvasOutput::default();
+        let resolver = self.session.resolver();
 
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
@@ -464,7 +482,7 @@ impl FerroSchemUi {
                     &scene,
                     &mut self.camera,
                     &self.session.document,
-                    &self.session.library,
+                    &resolver,
                     &self.hidden_layers,
                     self.show_grid,
                     CanvasToolInput {

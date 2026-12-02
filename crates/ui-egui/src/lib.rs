@@ -41,6 +41,8 @@ pub use app::{
 };
 pub use assistant_panel::AssistantUiState;
 pub use canvas::HitTarget;
+#[cfg(not(target_arch = "wasm32"))]
+pub use ferroschem_engine::NativeLibraryProvider;
 pub use icons::IconId;
 pub use samples::{BuiltinSample, builtin_samples};
 pub use tabs::{

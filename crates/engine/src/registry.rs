@@ -246,6 +246,55 @@ pub fn command_catalog() -> Vec<CommandMeta> {
             }),
         },
         CommandMeta {
+            id: "lib.list",
+            label: "List Component Libraries",
+            category: "library",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "library": { "type": "string" },
+                    "category": { "type": "string" },
+                    "kind": { "type": "string", "enum": ["project", "pdk", "user", "builtin"] },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 1000 },
+                    "offset": { "type": "integer", "minimum": 0 }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "lib.search",
+            label: "Search Component Libraries",
+            category: "library",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "required": ["query"],
+                "properties": {
+                    "query": { "type": "string" },
+                    "library": { "type": "string" },
+                    "category": { "type": "string" },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 200 }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "lib.inspect",
+            label: "Inspect Library Component",
+            category: "library",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "required": ["id"],
+                "properties": {
+                    "id": { "type": "string" },
+                    "render_png": { "type": "boolean" },
+                    "width": { "type": "integer", "minimum": 32, "maximum": 1024 },
+                    "height": { "type": "integer", "minimum": 32, "maximum": 1024 },
+                    "palette": { "type": "string", "enum": ["dark_ic", "light_cad", "paper"] }
+                }
+            }),
+        },
+        CommandMeta {
             id: "hier.descend",
             label: "Descend Into Subcircuit",
             category: "hierarchy",

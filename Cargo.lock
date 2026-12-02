@@ -1036,6 +1036,7 @@ dependencies = [
  "ferroschem-core",
  "ferroschem-engine",
  "ferroschem-render",
+ "ferroschem-sim",
  "serde",
  "serde_json",
 ]

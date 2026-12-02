@@ -565,7 +565,7 @@ fn show_edit_ribbon(
     layout.register("ribbon.tool.place");
 
     if ui_state.active_tool == ActiveTool::Place {
-        let symbols: Vec<String> = ui_state
+        let mut symbols: Vec<String> = ui_state
             .session
             .library
             .symbol_names()
@@ -573,6 +573,14 @@ fn show_edit_ribbon(
             .take(5)
             .map(str::to_owned)
             .collect();
+        if symbols.is_empty() {
+            symbols = ferroschem_engine::builtin_fundamentals()
+                .entries
+                .iter()
+                .take(5)
+                .map(|e| e.id.clone())
+                .collect();
+        }
         for sym_key in symbols {
             let short = sym_key.rsplit('/').next().unwrap_or(sym_key.as_str());
             let active = ui_state.place_tool.symbol == sym_key;

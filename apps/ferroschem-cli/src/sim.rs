@@ -7,7 +7,7 @@ use std::fs::File;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-use ferroschem_engine::{Session, base64};
+use ferroschem_engine::{NativeLibraryProvider, Session, base64};
 use ferroschem_sim::{
     AcConfig, AcSweepKind, AnalysisConfig, AnalysisMode, DcConfig, MAX_DECK_BYTES, MAX_RAW_BYTES,
     NativeNgspiceBackend, SimBackend, SimRequest, TranConfig,
@@ -242,6 +242,9 @@ fn is_spice_deck_path(path: &Path) -> bool {
 pub(crate) fn run_sim(args: &[String]) -> Result<(), String> {
     let parsed = parse_sim_args(args)?;
     let mut session = Session::new();
+    session.set_library_provider(Some(std::sync::Arc::new(NativeLibraryProvider::discover(
+        &parsed.lib_dirs,
+    ))));
 
     let cfg_val = serde_json::to_value(&parsed.config).map_err(|e| e.to_string())?;
     session

@@ -304,6 +304,12 @@ fn history_scrubber_navigates_edits_non_destructively() -> Result<(), String> {
     let ctx = egui::Context::default();
     let mut app = FerroSchemUi::new();
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    let initial_count = app
+        .session
+        .document
+        .as_schematic()
+        .map(|s| s.instances.len())
+        .ok_or("expected schematic")?;
 
     let r1_s = app.camera.world_to_screen(Point::new(40.0, -40.0));
     click_at(
@@ -322,7 +328,7 @@ fn history_scrubber_navigates_edits_non_destructively() -> Result<(), String> {
             .document
             .as_schematic()
             .map(|s| s.instances.len()),
-        Some(4)
+        Some(initial_count - 1)
     );
 
     // Non-destructive scrub to index 0 restores R1 without discarding steps 1 & 2,
@@ -343,7 +349,7 @@ fn history_scrubber_navigates_edits_non_destructively() -> Result<(), String> {
             .document
             .as_schematic()
             .map(|s| s.instances.len()),
-        Some(5)
+        Some(initial_count)
     );
 
     app.scrub_history(2);
@@ -352,7 +358,7 @@ fn history_scrubber_navigates_edits_non_destructively() -> Result<(), String> {
             .document
             .as_schematic()
             .map(|s| s.instances.len()),
-        Some(4)
+        Some(initial_count - 1)
     );
     Ok(())
 }
@@ -590,6 +596,12 @@ fn place_tool_pre_rotates_places_auto_named_instance_and_renders_png()
     let ctx = egui::Context::default();
     let mut app = FerroSchemUi::new();
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    let initial_count = app
+        .session
+        .document
+        .as_schematic()
+        .map(|s| s.instances.len())
+        .ok_or("expected schematic")?;
 
     // Press `I` to enter Place tool, ensure resistor symbol selected, press `R` to pre-rotate.
     press_key(&mut app, &ctx, Key::I);
@@ -617,9 +629,10 @@ fn place_tool_pre_rotates_places_auto_named_instance_and_renders_png()
         .document
         .as_schematic()
         .ok_or("expected schematic")?;
-    assert_eq!(sch.instances.len(), 6);
-    assert_eq!(sch.instances[5].instance_name(), Some("R2"));
-    assert_eq!(sch.instances[5].rot, Rotation::Deg90);
+    assert_eq!(sch.instances.len(), initial_count + 1);
+    let placed = sch.instances.last().ok_or("expected placed instance")?;
+    assert_eq!(placed.instance_name(), Some("R2"));
+    assert_eq!(placed.rot, Rotation::Deg90);
 
     // Tier 1 offscreen PNG verification of the edited schematic.
     let png_res = app.session.execute(
@@ -639,7 +652,7 @@ fn place_tool_pre_rotates_places_auto_named_instance_and_renders_png()
             .document
             .as_schematic()
             .map(|s| s.instances.len()),
-        Some(5)
+        Some(initial_count)
     );
     Ok(())
 }

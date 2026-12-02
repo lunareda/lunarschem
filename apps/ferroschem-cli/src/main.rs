@@ -13,6 +13,7 @@ mod assets;
 mod connect;
 mod exec;
 mod export;
+mod lib_cmd;
 mod mcp;
 mod netlist;
 mod render;
@@ -51,6 +52,7 @@ fn main() -> ExitCode {
         Some("sim-bridge") => {
             run_subcommand(sim_bridge::run_sim_bridge(args.get(1..).unwrap_or(&[])))
         }
+        Some("lib") => run_subcommand(lib_cmd::run_lib(args.get(1..).unwrap_or(&[]))),
         Some("--help" | "-h" | "help") => {
             print_usage();
             ExitCode::SUCCESS
@@ -83,6 +85,7 @@ pub(crate) fn print_usage() {
          ferroschem-cli mcp [--open <file>] [--lib <dir>]... [--descend <inst>]... | [--connect | --connect-session <file> | --addr <host:port> --token <tok>]\n  \
          ferroschem-cli connect [--session <file> | --addr <host:port> --token <tok>] [--ping | <cmd-id> [<json>]]\n  \
          ferroschem-cli sim [<input> | --raw <file>] [--lib <dir>]... [--descend <inst>]... [--op | --tran <step> <stop> [start] | --ac <dec|oct|lin> <pts> <f0> <f1> | --dc <src> <start> <stop> <step>] [--deck-out <file>] [--raw-out <file>] [--plot <file.svg|png>] [--signal <name>]... [--measure <name>]... [--op-summary] [--json]\n  \
-         ferroschem-cli sim-bridge [--port <N>] [--token <tok>] [--allow-origin <origin>]... [--sandbox-includes <dir>]... [--timeout <secs>] [--ngspice <bin>] [--json]"
+         ferroschem-cli sim-bridge [--port <N>] [--token <tok>] [--allow-origin <origin>]... [--sandbox-includes <dir>]... [--timeout <secs>] [--ngspice <bin>] [--json]\n  \
+         ferroschem-cli lib <list|search <query>|inspect <id>> [--lib <dir>]... [--library <name>] [--category <cat>] [--kind <project|pdk|user|builtin>] [--limit <N>] [--png <out.png>] [--palette <preset>] [--json]"
     );
 }

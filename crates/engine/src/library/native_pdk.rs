@@ -1,0 +1,493 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Native filesystem open-source PDK and `xschem_library` discovery with lazy
+//! metadata indexing (`#[cfg(not(target_arch = "wasm32"))]`).
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::env;
+use std::fs::{self, File};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+use ferroschem_core::{Document, Symbol};
+use ferroschem_format::parse_document;
+
+use super::catalog::{
+    CatalogEntry, LibraryInfo, LibraryKind, LibraryProvider, PdkEnvironment, symbol_display_name,
+};
+
+const MAX_SCAN_DEPTH: usize = 6;
+const MAX_INDEXED_SYMBOLS: usize = 10_000;
+const MAX_SYM_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_HEADER_PROBE_BYTES: u64 = 16 * 1024;
+
+/// Filesystem-backed [`LibraryProvider`] scanning `$PDK_ROOT`, `$XSCHEM_LIBRARY_PATH`,
+/// and explicit `--lib` directories lazily without eagerly parsing symbol graphics.
+#[derive(Debug, Default)]
+pub struct NativeLibraryProvider {
+    libraries: Vec<LibraryInfo>,
+    entries: Vec<CatalogEntry>,
+    entry_paths: BTreeMap<String, PathBuf>,
+    pdk_env: PdkEnvironment,
+}
+
+impl NativeLibraryProvider {
+    /// Discover open-source PDKs (`$PDK_ROOT`), `$XSCHEM_LIBRARY_PATH`, and `extra_dirs`.
+    #[must_use]
+    pub fn discover(extra_dirs: &[PathBuf]) -> Self {
+        let pdk_root = env::var_os("PDK_ROOT")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from);
+        let xschem_path = env::var("XSCHEM_LIBRARY_PATH").ok();
+        Self::discover_with_env(pdk_root.as_deref(), xschem_path.as_deref(), extra_dirs)
+    }
+
+    /// Deterministic discovery entry point accepting explicit environment values for testing.
+    #[must_use]
+    pub fn discover_with_env(
+        pdk_root: Option<&Path>,
+        xschem_lib_path: Option<&str>,
+        extra_dirs: &[PathBuf],
+    ) -> Self {
+        let mut provider = Self::default();
+        let mut seen_roots = BTreeSet::new();
+        let mut scan_roots: Vec<(String, LibraryKind, PathBuf, Vec<String>)> = Vec::new();
+
+        if let Some(root) = pdk_root.filter(|p| p.is_dir()) {
+            provider
+                .pdk_env
+                .vars
+                .insert("PDK_ROOT".to_owned(), root.to_string_lossy().into_owned());
+            collect_pdk_root_libs(root, &mut provider.pdk_env, &mut scan_roots);
+        }
+
+        if let Some(raw_paths) = xschem_lib_path {
+            for dir in env::split_paths(raw_paths) {
+                if dir.is_dir() {
+                    let lib_name = dir_label(&dir, "xschem_library");
+                    scan_roots.push((lib_name, LibraryKind::User, dir, Vec::new()));
+                }
+            }
+        }
+
+        for dir in extra_dirs {
+            if dir.is_dir() {
+                let lib_name = dir_label(dir, "user_library");
+                scan_roots.push((lib_name, LibraryKind::User, dir.clone(), Vec::new()));
+            }
+        }
+
+        for (lib_name, kind, root_dir, model_dirs) in scan_roots {
+            if provider.entries.len() >= MAX_INDEXED_SYMBOLS {
+                break;
+            }
+            let canonical = fs::canonicalize(&root_dir).unwrap_or_else(|_| root_dir.clone());
+            if !seen_roots.insert(canonical) {
+                continue;
+            }
+            let before = provider.entries.len();
+            scan_library_dir(
+                &root_dir,
+                &root_dir,
+                &lib_name,
+                kind,
+                0,
+                &mut BTreeSet::new(),
+                &mut provider.entries,
+                &mut provider.entry_paths,
+            );
+            let added = provider.entries.len().saturating_sub(before);
+            provider.libraries.push(LibraryInfo {
+                name: lib_name,
+                kind,
+                root_path: Some(root_dir.to_string_lossy().into_owned()),
+                symbol_count: added,
+                model_dirs,
+            });
+        }
+
+        provider
+    }
+}
+
+impl LibraryProvider for NativeLibraryProvider {
+    fn libraries(&self) -> &[LibraryInfo] {
+        &self.libraries
+    }
+
+    fn entries(&self) -> &[CatalogEntry] {
+        &self.entries
+    }
+
+    fn load_symbol(&self, symbol_ref: &str) -> Result<Option<(String, Symbol)>, String> {
+        let Some((canonical_key, path)) = resolve_entry_path(&self.entry_paths, symbol_ref) else {
+            return Ok(None);
+        };
+        let text = read_bounded_utf8(&path, MAX_SYM_BYTES)?;
+        let doc = parse_document(&text)
+            .map_err(|e| format!("failed to parse symbol `{}`: {e}", path.display()))?;
+        let sym = match doc {
+            Document::Symbol(sym) => sym,
+            Document::Schematic(_) => {
+                return Err(format!(
+                    "file `{}` is a schematic, expected a symbol",
+                    path.display()
+                ));
+            }
+        };
+        Ok(Some((canonical_key, sym)))
+    }
+
+    fn pdk_environment(&self) -> PdkEnvironment {
+        self.pdk_env.clone()
+    }
+}
+
+fn collect_pdk_root_libs(
+    pdk_root: &Path,
+    env_out: &mut PdkEnvironment,
+    roots_out: &mut Vec<(String, LibraryKind, PathBuf, Vec<String>)>,
+) {
+    let Ok(read_dir) = fs::read_dir(pdk_root) else {
+        return;
+    };
+    let mut subdirs: Vec<PathBuf> = read_dir
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.is_dir())
+        .collect();
+    subdirs.sort();
+
+    for pdk_dir in subdirs {
+        let Some(pdk_name) = pdk_dir.file_name().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        let mut model_dirs = Vec::new();
+        let ngspice_dir = pdk_dir.join("libs.tech").join("ngspice");
+        if ngspice_dir.is_dir() {
+            let ng_str = ngspice_dir.to_string_lossy().into_owned();
+            model_dirs.push(ng_str.clone());
+            env_out.model_dirs.push(ng_str.clone());
+
+            let lower = pdk_name.to_ascii_lowercase();
+            if lower.starts_with("sky130") {
+                env_out
+                    .vars
+                    .entry("SKYWATER_MODELS".to_owned())
+                    .or_insert_with(|| ng_str.clone());
+                let stdcells = pdk_dir
+                    .join("libs.ref")
+                    .join("sky130_fd_sc_hd")
+                    .join("spice");
+                if stdcells.is_dir() {
+                    env_out
+                        .vars
+                        .entry("SKYWATER_STDCELLS".to_owned())
+                        .or_insert_with(|| stdcells.to_string_lossy().into_owned());
+                }
+            } else if lower.starts_with("gf180mcu") {
+                env_out
+                    .vars
+                    .entry("GF180MCU_MODELS".to_owned())
+                    .or_insert_with(|| ng_str.clone());
+            } else if lower.contains("sg13g2") {
+                let ihp_models = ngspice_dir.join("models");
+                let chosen = if ihp_models.is_dir() {
+                    ihp_models.to_string_lossy().into_owned()
+                } else {
+                    ng_str.clone()
+                };
+                env_out
+                    .vars
+                    .entry("IHP_MODELS".to_owned())
+                    .or_insert(chosen);
+            }
+        }
+
+        let xschem_dir = pdk_dir.join("libs.tech").join("xschem");
+        if xschem_dir.is_dir() {
+            roots_out.push((
+                pdk_name.to_owned(),
+                LibraryKind::Pdk,
+                xschem_dir,
+                model_dirs,
+            ));
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn scan_library_dir(
+    root: &Path,
+    dir: &Path,
+    lib_name: &str,
+    kind: LibraryKind,
+    depth: usize,
+    visited_dirs: &mut BTreeSet<PathBuf>,
+    entries: &mut Vec<CatalogEntry>,
+    entry_paths: &mut BTreeMap<String, PathBuf>,
+) {
+    if depth > MAX_SCAN_DEPTH || entries.len() >= MAX_INDEXED_SYMBOLS {
+        return;
+    }
+    let canonical = fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    if !visited_dirs.insert(canonical) {
+        return;
+    }
+
+    let Ok(read_dir) = fs::read_dir(dir) else {
+        return;
+    };
+    let mut children: Vec<PathBuf> = read_dir.filter_map(Result::ok).map(|e| e.path()).collect();
+    children.sort();
+
+    for path in children {
+        if entries.len() >= MAX_INDEXED_SYMBOLS {
+            break;
+        }
+        let Some(name_str) = path.file_name().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        if name_str.starts_with('.') || matches!(name_str, "target" | "node_modules") {
+            continue;
+        }
+
+        if path.is_dir() {
+            scan_library_dir(
+                root,
+                &path,
+                lib_name,
+                kind,
+                depth + 1,
+                visited_dirs,
+                entries,
+                entry_paths,
+            );
+            continue;
+        }
+
+        if !path.is_file() {
+            continue;
+        }
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_ascii_lowercase);
+        if !matches!(ext.as_deref(), Some("sym" | "fsym")) {
+            continue;
+        }
+        let Ok(meta) = fs::metadata(&path) else {
+            continue;
+        };
+        if meta.len() > MAX_SYM_BYTES {
+            continue;
+        }
+        let Ok(rel) = path.strip_prefix(root) else {
+            continue;
+        };
+        let rel_key = rel.to_string_lossy().replace('\\', "/");
+        if entry_paths.contains_key(&rel_key) {
+            continue;
+        }
+
+        let category = rel_key
+            .split_once('/')
+            .map_or_else(|| "general".to_owned(), |(first, _)| first.to_owned());
+        let (device_type, description) = probe_symbol_metadata(&path);
+        let name = symbol_display_name(&rel_key);
+        let mut keywords = vec![category.clone()];
+        if let Some(dt) = &device_type {
+            keywords.push(dt.clone());
+        }
+
+        entry_paths.insert(rel_key.clone(), path);
+        entries.push(CatalogEntry {
+            id: rel_key,
+            name,
+            library: lib_name.to_owned(),
+            library_kind: kind,
+            category,
+            device_type,
+            description,
+            keywords,
+            pin_count: None,
+        });
+    }
+}
+
+fn probe_symbol_metadata(path: &Path) -> (Option<String>, String) {
+    let Ok(header) = read_bounded_utf8(path, MAX_HEADER_PROBE_BYTES) else {
+        return (None, String::new());
+    };
+    let mut device_type = None;
+    let mut description = String::new();
+
+    for line in header.lines() {
+        let trimmed = line.trim();
+        if device_type.is_none() {
+            if let Some(rest) = trimmed.strip_prefix("type=") {
+                device_type = Some(rest.trim_matches('"').to_owned());
+            } else if let Some(rest) = trimmed.strip_prefix("K {type=") {
+                device_type = Some(rest.trim_end_matches('}').trim_matches('"').to_owned());
+            } else if let Some(rest) = trimmed.strip_prefix("(prop \"type\" \"")
+                && let Some(val) = rest.strip_suffix("\")")
+            {
+                device_type = Some(val.to_owned());
+            }
+        }
+        if description.is_empty()
+            && let Some(rest) = trimmed.strip_prefix("(prop \"description\" \"")
+            && let Some(val) = rest.strip_suffix("\")")
+        {
+            description = val.to_owned();
+        }
+        if device_type.is_some() && !description.is_empty() {
+            break;
+        }
+    }
+    (device_type, description)
+}
+
+fn resolve_entry_path(map: &BTreeMap<String, PathBuf>, raw_ref: &str) -> Option<(String, PathBuf)> {
+    let norm = raw_ref.trim().replace('\\', "/");
+    let clean = norm.strip_prefix("./").unwrap_or(&norm);
+    if clean.is_empty() {
+        return None;
+    }
+
+    if let Some(path) = map.get(clean) {
+        return Some((clean.to_owned(), path.clone()));
+    }
+    for candidate in ext_variants(clean) {
+        if let Some(path) = map.get(&candidate) {
+            return Some((candidate, path.clone()));
+        }
+    }
+
+    let target_base = clean.rsplit('/').next().unwrap_or(clean);
+    let target_variants = ext_variants(target_base);
+    for (key, path) in map {
+        let key_base = key.rsplit('/').next().unwrap_or(key);
+        if key_base == target_base || target_variants.iter().any(|v| v == key_base) {
+            return Some((key.clone(), path.clone()));
+        }
+    }
+    None
+}
+
+fn ext_variants(path: &str) -> Vec<String> {
+    if let Some(stem) = path.strip_suffix(".sym") {
+        vec![format!("{stem}.fsym")]
+    } else if let Some(stem) = path.strip_suffix(".fsym") {
+        vec![format!("{stem}.sym")]
+    } else {
+        vec![format!("{path}.sym"), format!("{path}.fsym")]
+    }
+}
+
+fn read_bounded_utf8(path: &Path, max_bytes: u64) -> Result<String, String> {
+    let file = File::open(path).map_err(|e| format!("failed to open {}: {e}", path.display()))?;
+    let mut buf = Vec::new();
+    file.take(max_bytes + 1)
+        .read_to_end(&mut buf)
+        .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
+    if (buf.len() as u64) > max_bytes {
+        return Err(format!(
+            "file {} exceeds {} byte limit",
+            path.display(),
+            max_bytes
+        ));
+    }
+    Ok(String::from_utf8_lossy(&buf).into_owned())
+}
+
+fn dir_label(dir: &Path, fallback: &str) -> String {
+    dir.file_name()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(fallback)
+        .to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use super::*;
+
+    static TEST_DIR_SEQ: AtomicU64 = AtomicU64::new(1);
+
+    struct TempTestDir(PathBuf);
+
+    impl TempTestDir {
+        fn new() -> Result<Self, String> {
+            let seq = TEST_DIR_SEQ.fetch_add(1, Ordering::Relaxed);
+            let nanos = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos());
+            let dir = env::temp_dir().join(format!(
+                "ferroschem-pdk-test-{}-{seq}-{nanos}",
+                std::process::id()
+            ));
+            fs::create_dir_all(&dir).map_err(|e| format!("create temp dir: {e}"))?;
+            Ok(Self(dir))
+        }
+
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TempTestDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn discovers_pdk_root_and_lazily_loads_symbols() -> Result<(), Box<dyn std::error::Error>> {
+        let tmp = TempTestDir::new()?;
+        let sky_xschem = tmp.path().join("sky130A/libs.tech/xschem/sky130_fd_pr");
+        let sky_models = tmp.path().join("sky130A/libs.tech/ngspice");
+        let extra_dir = tmp.path().join("custom_lib");
+        fs::create_dir_all(&sky_xschem)?;
+        fs::create_dir_all(&sky_models)?;
+        fs::create_dir_all(&extra_dir)?;
+
+        fs::write(
+            sky_xschem.join("nfet_01v8.sym"),
+            "v {xschem version=3.4.8 file_version=1.2}\nG {}\nK {type=nmos\nformat=\"@name @pinlist sky130_fd_pr__nfet_01v8\"}\nV {}\nS {}\nE {}\nB 5 -2.5 -2.5 2.5 2.5 {name=D dir=inout}\n",
+        )?;
+        fs::write(
+            extra_dir.join("my_part.fsym"),
+            "(ferroschem_sym (version 1) (prop \"type\" \"resistor\") (prop \"description\" \"Custom resistor\") (pin \"P\" (dir inout) (at 0 -10)))\n",
+        )?;
+
+        let provider = NativeLibraryProvider::discover_with_env(
+            Some(tmp.path()),
+            None,
+            std::slice::from_ref(&extra_dir),
+        );
+
+        assert_eq!(provider.libraries().len(), 2);
+        assert_eq!(provider.entries().len(), 2);
+        let pdk_env = provider.pdk_environment();
+        assert_eq!(
+            pdk_env.vars.get("SKYWATER_MODELS").map(String::as_str),
+            Some(sky_models.to_string_lossy().as_ref())
+        );
+
+        let loaded = provider
+            .load_symbol("sky130_fd_pr/nfet_01v8.sym")
+            .map_err(|e| format!("load failed: {e}"))?;
+        let (key, sym) = loaded.ok_or("expected nfet symbol")?;
+        assert_eq!(key, "sky130_fd_pr/nfet_01v8.sym");
+        assert_eq!(sym.pins.len(), 1);
+
+        let custom = provider
+            .load_symbol("my_part")
+            .map_err(|e| format!("load failed: {e}"))?;
+        assert!(custom.is_some());
+        Ok(())
+    }
+}

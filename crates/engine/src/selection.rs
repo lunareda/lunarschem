@@ -291,7 +291,7 @@ impl Session {
         let crossing = parse_bool_param(params, "crossing", true)?;
         let mode = parse_mode_param(params)?;
 
-        let incoming = select_in_box(&self.document, &self.library, rect, crossing);
+        let incoming = select_in_box(&self.document, &self.resolver(), rect, crossing);
         self.selection.apply(&incoming, mode);
         self.selection.sanitize(&self.document);
         Ok(self.selection.to_json())
@@ -410,7 +410,7 @@ mod tests {
         // Non-crossing (enclosed) mode requires the whole wire/instance inside the box.
         let enclosed_small = s.execute(
             "sel.box",
-            &json!({ "min": [0.0, 0.0], "max": [60.0, 60.0], "crossing": false }),
+            &json!({ "min": [0.0, 0.0], "max": [75.0, 75.0], "crossing": false }),
         )?;
         assert_eq!(enclosed_small["wires"], json!([]));
         assert_eq!(enclosed_small["instances"], json!([0]));

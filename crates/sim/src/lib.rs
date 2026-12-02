@@ -28,7 +28,7 @@ pub use backend::{
 };
 pub use config::{
     AcConfig, AcSweepKind, AnalysisConfig, AnalysisMode, DcConfig, PrepareDiagnostic, PreparedDeck,
-    TranConfig, prepare_deck, validate_deck_safety,
+    TranConfig, expand_pdk_model_vars, prepare_deck, validate_deck_safety,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::{NativeNgspiceBackend, validate_sandbox_includes};

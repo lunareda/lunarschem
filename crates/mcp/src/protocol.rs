@@ -99,8 +99,10 @@ pub fn jsonrpc_err(id: Value, code: i64, message: impl Into<String>, data: Optio
 /// an `image` content block when `view.render` produces `png_base64`.
 #[must_use]
 pub fn format_tool_result(command_id: &str, result: &Value) -> Value {
-    if matches!(command_id, "view.render" | "sim.plot.render")
-        && let Some(b64) = result.get("png_base64").and_then(Value::as_str)
+    if matches!(
+        command_id,
+        "view.render" | "sim.plot.render" | "lib.inspect"
+    ) && let Some(b64) = result.get("png_base64").and_then(Value::as_str)
     {
         let mut meta = result.clone();
         if let Some(obj) = meta.as_object_mut() {
@@ -217,6 +219,12 @@ mod tests {
             .ok_or("missing plot text block")?;
         assert!(!plot_text.contains("\"png_base64\":"));
         assert!(plot_text.contains("\"png_base64_len\": 4"));
+
+        let inspect_res = format_tool_result("lib.inspect", &render_val);
+        assert_eq!(inspect_res["isError"], json!(false));
+        assert_eq!(inspect_res["content"][0]["type"], json!("image"));
+        assert_eq!(inspect_res["content"][0]["mimeType"], json!("image/png"));
+        assert_eq!(inspect_res["content"][0]["data"], json!("AAAA"));
         Ok(())
     }
 }

@@ -6,8 +6,9 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use ferroschem_engine::Session;
+use ferroschem_engine::{NativeLibraryProvider, Session};
 use serde_json::{Value, json};
 
 pub(crate) const MAX_AUTOLOAD_FILES: usize = 256;
@@ -299,6 +300,7 @@ pub(crate) fn open_session_from_file(
         .unwrap_or("design");
 
     let mut session = Session::new();
+    session.set_library_provider(Some(Arc::new(NativeLibraryProvider::discover(lib_dirs))));
     session
         .execute("doc.load", &json!({ "text": text, "name": doc_name }))
         .map_err(|e| e.to_string())?;

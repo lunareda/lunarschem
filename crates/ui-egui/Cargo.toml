@@ -15,5 +15,8 @@ ferroschem-render.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
+[dev-dependencies]
+ferroschem-sim.workspace = true
+
 [lints]
 workspace = true

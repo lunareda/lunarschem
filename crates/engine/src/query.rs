@@ -15,7 +15,8 @@ impl Session {
         let sch = self.document.as_schematic().ok_or_else(|| {
             EngineError::InvalidParams("active document is not a schematic".into())
         })?;
-        let graph = extract_connectivity(sch, &self.library)?;
+        let resolver = self.resolver();
+        let graph = extract_connectivity(sch, &resolver)?;
         let nets: Vec<Value> = graph
             .nets
             .values()
@@ -63,7 +64,8 @@ impl Session {
             .get("name")
             .and_then(Value::as_str)
             .ok_or_else(|| EngineError::InvalidParams("missing string parameter `name`".into()))?;
-        let graph = extract_connectivity(sch, &self.library)?;
+        let resolver = self.resolver();
+        let graph = extract_connectivity(sch, &resolver)?;
         let net = graph
             .net(name)
             .ok_or_else(|| EngineError::InvalidParams(format!("net `{name}` not found")))?;
@@ -110,7 +112,7 @@ impl Session {
             spiceprefix,
             hierarchical,
         };
-        let result = generate_spice(sch, &self.library, &opts)?;
+        let result = generate_spice(sch, &self.resolver(), &opts)?;
         Ok(json!({
             "format": "spice",
             "top_name": top_name,
@@ -150,6 +152,7 @@ impl Session {
 
         let palette = LayerPalette::from_preset(preset);
         let hier_path = self.hier_path();
+        let resolver = self.resolver();
         let scene = Scene2d::from_document_with_resolver(
             &self.document,
             &palette,
@@ -157,7 +160,7 @@ impl Session {
                 show_hidden_text,
                 show_pins,
             },
-            &self.library,
+            &resolver,
             self.document_name.as_deref(),
             &hier_path,
         );

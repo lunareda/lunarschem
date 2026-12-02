@@ -7,7 +7,7 @@ use std::fs;
 use std::io::{self, Read};
 use std::path::PathBuf;
 
-use ferroschem_engine::Session;
+use ferroschem_engine::{NativeLibraryProvider, Session};
 use ferroschem_sim::NativeNgspiceBackend;
 use serde_json::{Value, json};
 
@@ -280,6 +280,9 @@ pub(crate) fn run_exec_with_stdin<R: Read>(args: &[String], stdin_reader: R) -> 
 
     let (mut session, search_dirs, mut loaded_files) = if parsed.new_doc {
         let mut session = Session::new();
+        session.set_library_provider(Some(std::sync::Arc::new(NativeLibraryProvider::discover(
+            &parsed.lib_dirs,
+        ))));
         let name = parsed
             .doc_name
             .clone()

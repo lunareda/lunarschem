@@ -383,3 +383,53 @@ fn cli_sim_bridge_serves_health_cors_auth_safety_and_live_ngspice()
     drop(guard);
     Ok(())
 }
+
+#[test]
+fn cli_lib_lists_searches_and_inspects_with_png() -> Result<(), Box<dyn std::error::Error>> {
+    let tmp = TempDirGuard::new("lib")?;
+    let custom_dir = tmp.path().join("custom_lib");
+    fs::create_dir_all(&custom_dir)?;
+    fs::write(
+        custom_dir.join("my_cap.fsym"),
+        "(ferroschem_sym (version 1) (prop \"type\" \"capacitor\") (prop \"description\" \"Custom MOM cap\") (pin \"P\" (dir inout) (at 0 -20)))\n",
+    )?;
+    let out_png = tmp.path().join("opamp.png");
+
+    let list_out = Command::new(cli_bin())
+        .args([
+            "lib",
+            "list",
+            "--lib",
+            custom_dir.to_str().ok_or("utf8")?,
+            "--json",
+        ])
+        .output()?;
+    assert!(list_out.status.success());
+    let list_json: Value = serde_json::from_slice(&list_out.stdout)?;
+    assert!(list_json["total"].as_u64().unwrap_or(0) >= 29);
+
+    let search_out = Command::new(cli_bin())
+        .args(["lib", "search", "opamp", "--json"])
+        .output()?;
+    assert!(search_out.status.success());
+    let search_json: Value = serde_json::from_slice(&search_out.stdout)?;
+    assert_eq!(
+        search_json["items"][0]["id"].as_str(),
+        Some("devices/opamp_ideal.sym")
+    );
+
+    let inspect_out = Command::new(cli_bin())
+        .args([
+            "lib",
+            "inspect",
+            "devices/opamp_ideal.sym",
+            "--png",
+            out_png.to_str().ok_or("utf8")?,
+            "--json",
+        ])
+        .output()?;
+    assert!(inspect_out.status.success());
+    assert!(out_png.is_file());
+    assert!(fs::metadata(&out_png)?.len() > 100);
+    Ok(())
+}

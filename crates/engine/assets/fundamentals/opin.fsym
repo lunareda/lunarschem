@@ -1,0 +1,12 @@
+(ferroschem_sym
+  (version 1)
+  (comment "SPDX-License-Identifier: GPL-3.0-or-later")
+  (prop "type" "opin")
+  (prop "format" "*.opin @lab")
+  (prop "template" "name=p1 lab=OUT")
+  (prop "description" "Subcircuit output port pin")
+  (pin "p" (dir out) (at 0 0) (size 2.5 2.5))
+  (line (layer symbol_body) (from 0 0) (to 10 0))
+  (polygon (layer symbol_body) (pts (pt 10 -5) (pt 24 -5) (pt 30 0) (pt 24 5) (pt 10 5) (pt 10 -5)) (prop "fill" "false"))
+  (text "@lab" (layer text) (at 34 -6) (rot 0) (flip false) (scale 0.22 0.22))
+)

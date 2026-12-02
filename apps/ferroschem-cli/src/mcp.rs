@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::io;
 use std::path::PathBuf;
 
-use ferroschem_engine::Session;
+use ferroschem_engine::{NativeLibraryProvider, Session};
 use ferroschem_mcp::{CommandBackend, McpServer};
 use ferroschem_sim::NativeNgspiceBackend;
 use serde_json::Value;
@@ -202,8 +202,12 @@ pub(crate) fn run_mcp(args: &[String]) -> Result<(), String> {
     let (mut session, search_dirs, loaded_files) = if let Some(path) = parsed.open.as_deref() {
         open_session_from_file(path, &parsed.lib_dirs, &parsed.descend_path)?
     } else {
+        let mut session = Session::new();
+        session.set_library_provider(Some(std::sync::Arc::new(NativeLibraryProvider::discover(
+            &parsed.lib_dirs,
+        ))));
         (
-            Session::new(),
+            session,
             build_search_dirs(None, &parsed.lib_dirs),
             BTreeSet::new(),
         )

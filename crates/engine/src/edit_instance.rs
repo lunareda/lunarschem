@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 
 use ferroschem_core::{
-    Instance, MemoryLibrary, Point, Properties, Rotation, SymbolResolver, parse_template_props,
+    Instance, Point, Properties, Rotation, SymbolResolver, parse_template_props,
 };
 use serde_json::{Value, json};
 
@@ -46,12 +46,12 @@ fn next_auto_designator(seed: &str, existing: &[Instance]) -> String {
 
 fn build_instance_props(
     symbol: &str,
-    library: &MemoryLibrary,
+    resolver: &dyn SymbolResolver,
     user_props: Option<&Properties>,
     auto_name: bool,
     existing: &[Instance],
 ) -> Properties {
-    let mut props = library
+    let mut props = resolver
         .resolve_symbol(symbol)
         .and_then(|sym| sym.props.get("template"))
         .map(parse_template_props)
@@ -128,13 +128,15 @@ impl Session {
             .instances
             .len();
 
+        self.ensure_symbol_loaded(&symbol);
         let props = {
             let sch = self.document.as_schematic().ok_or_else(|| {
                 EngineError::InvalidParams("active document is not a schematic".into())
             })?;
+            let resolver = self.resolver();
             build_instance_props(
                 &symbol,
-                &self.library,
+                &resolver,
                 user_props.as_ref(),
                 auto_name,
                 &sch.instances,

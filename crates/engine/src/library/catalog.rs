@@ -1,0 +1,203 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Layered symbol resolution (`Project > User/PDK > Built-in Fundamentals`),
+//! provider traits, catalog entry metadata, and deterministic fuzzy search scoring.
+
+use std::collections::BTreeMap;
+
+use ferroschem_core::{MemoryLibrary, Schematic, Symbol, SymbolResolver};
+use serde::{Deserialize, Serialize};
+
+/// Origin tier of a symbol library, ordered from highest to lowest override precedence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LibraryKind {
+    Project,
+    Pdk,
+    User,
+    Builtin,
+}
+
+impl LibraryKind {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Project => "project",
+            Self::Pdk => "pdk",
+            Self::User => "user",
+            Self::Builtin => "builtin",
+        }
+    }
+
+    #[must_use]
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "project" => Some(Self::Project),
+            "pdk" => Some(Self::Pdk),
+            "user" => Some(Self::User),
+            "builtin" | "fundamentals" => Some(Self::Builtin),
+            _ => None,
+        }
+    }
+}
+
+/// Summary metadata for a discovered or built-in symbol library.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LibraryInfo {
+    pub name: String,
+    pub kind: LibraryKind,
+    pub root_path: Option<String>,
+    pub symbol_count: usize,
+    pub model_dirs: Vec<String>,
+}
+
+/// Searchable metadata row for one symbol in the merged catalog.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CatalogEntry {
+    /// Canonical symbol reference passed to `sch.instance.place` / `lib.inspect`
+    /// (e.g. `"devices/res.sym"` or `"sky130_fd_pr/nfet_01v8.sym"`).
+    pub id: String,
+    pub name: String,
+    pub library: String,
+    pub library_kind: LibraryKind,
+    pub category: String,
+    pub device_type: Option<String>,
+    pub description: String,
+    pub keywords: Vec<String>,
+    pub pin_count: Option<usize>,
+}
+
+/// Discovered PDK environment variables and SPICE model search directories.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PdkEnvironment {
+    pub vars: BTreeMap<String, String>,
+    pub model_dirs: Vec<String>,
+}
+
+/// Host-supplied external symbol library provider (native filesystem PDK discovery
+/// on desktop/CLI, or `IndexedDB`/imported bundle provider on web).
+pub trait LibraryProvider: Send + Sync + std::fmt::Debug {
+    fn libraries(&self) -> &[LibraryInfo];
+    fn entries(&self) -> &[CatalogEntry];
+    fn load_symbol(&self, symbol_ref: &str) -> Result<Option<(String, Symbol)>, String>;
+    fn pdk_environment(&self) -> PdkEnvironment {
+        PdkEnvironment::default()
+    }
+}
+
+/// Layered [`SymbolResolver`] checking `project > external (PDK/User) > built-in`.
+///
+/// Project symbols always win so design-local overrides and web companion uploads
+/// take precedence without mutating or duplicating shared built-in libraries.
+#[derive(Debug, Clone, Copy)]
+pub struct SessionResolver<'a> {
+    pub project: &'a MemoryLibrary,
+    pub external: &'a MemoryLibrary,
+    pub builtins: &'a MemoryLibrary,
+}
+
+impl SymbolResolver for SessionResolver<'_> {
+    fn resolve_symbol(&self, symbol_ref: &str) -> Option<&Symbol> {
+        self.project
+            .resolve_symbol(symbol_ref)
+            .or_else(|| self.external.resolve_symbol(symbol_ref))
+            .or_else(|| self.builtins.resolve_symbol(symbol_ref))
+    }
+
+    fn resolve_subcircuit(&self, schematic_ref: &str) -> Option<&Schematic> {
+        self.project.resolve_subcircuit(schematic_ref)
+    }
+}
+
+/// Score `entry` against a multi-token fuzzy `query`. Returns `None` if any token fails to match.
+#[must_use]
+pub fn score_catalog_entry(entry: &CatalogEntry, query: &str) -> Option<u32> {
+    let tokens: Vec<String> = query
+        .split_whitespace()
+        .map(|t| t.to_ascii_lowercase())
+        .filter(|t| !t.is_empty())
+        .collect();
+    if tokens.is_empty() {
+        return None;
+    }
+
+    let id_l = entry.id.to_ascii_lowercase();
+    let name_l = entry.name.to_ascii_lowercase();
+    let cat_l = entry.category.to_ascii_lowercase();
+    let type_l = entry
+        .device_type
+        .as_deref()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let desc_l = entry.description.to_ascii_lowercase();
+    let lib_l = entry.library.to_ascii_lowercase();
+    let kw_l: Vec<String> = entry
+        .keywords
+        .iter()
+        .map(|k| k.to_ascii_lowercase())
+        .collect();
+
+    let mut total: u32 = 0;
+    for tok in &tokens {
+        let mut best: u32 = 0;
+        if name_l == *tok || id_l == *tok {
+            best = best.max(1000);
+        } else if name_l.starts_with(tok) {
+            best = best.max(650);
+        } else if id_l.contains(tok) {
+            best = best.max(450);
+        } else if type_l == *tok {
+            best = best.max(420);
+        } else if kw_l.iter().any(|k| k == tok) {
+            best = best.max(380);
+        } else if type_l.contains(tok) || cat_l.contains(tok) {
+            best = best.max(300);
+        } else if kw_l.iter().any(|k| k.contains(tok)) {
+            best = best.max(260);
+        } else if desc_l.contains(tok) || lib_l.contains(tok) {
+            best = best.max(180);
+        } else if is_subsequence(tok, &name_l) {
+            best = best.max(120);
+        } else if is_subsequence(tok, &id_l) {
+            best = best.max(90);
+        }
+
+        if best == 0 {
+            return None;
+        }
+        total = total.saturating_add(best);
+    }
+
+    let kind_bonus = match entry.library_kind {
+        LibraryKind::Project => 40,
+        LibraryKind::Builtin => 25,
+        LibraryKind::User => 15,
+        LibraryKind::Pdk => 10,
+    };
+    Some(total.saturating_add(kind_bonus))
+}
+
+fn is_subsequence(needle: &str, haystack: &str) -> bool {
+    let mut h_chars = haystack.chars();
+    for n in needle.chars() {
+        if !h_chars.any(|h| h == n) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Derive a short human display stem from a symbol reference (e.g. `"devices/res.sym"` -> `"res"`).
+#[must_use]
+pub fn symbol_display_name(sym_ref: &str) -> String {
+    let base = sym_ref
+        .trim()
+        .replace('\\', "/")
+        .rsplit('/')
+        .next()
+        .unwrap_or(sym_ref)
+        .to_owned();
+    base.strip_suffix(".sym")
+        .or_else(|| base.strip_suffix(".fsym"))
+        .unwrap_or(&base)
+        .to_owned()
+}

@@ -16,11 +16,12 @@ use std::collections::BTreeSet;
 use std::env;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use assistant_host::DesktopAssistantHost;
 use eframe::egui::{self, Align2, Area, Id, Order, RichText, Vec2};
 use ferroschem_mcp::{ControlServer, default_session_file};
-use ferroschem_ui_egui::{AppView, FerroSchemUi, UiTheme};
+use ferroschem_ui_egui::{AppView, FerroSchemUi, NativeLibraryProvider, UiTheme};
 use platform_io::{
     NativeFileDialogs, autoload_referenced_symbols, load_file_into_ui, process_platform_requests,
 };
@@ -111,6 +112,8 @@ impl DesktopApp {
         } else {
             FerroSchemUi::new()
         };
+        let library_provider = Arc::new(NativeLibraryProvider::discover(&args.lib_dirs));
+        ui.set_library_provider(Some(library_provider));
         let mut last_error = None;
         if let Some(path) = args.file.as_deref()
             && let Err(err) = load_file_into_ui(&mut ui, path, &args.lib_dirs, false)

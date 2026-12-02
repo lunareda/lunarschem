@@ -262,6 +262,7 @@ impl FerroSchemUi {
     /// Open a fresh blank schematic in a new tab and make it active.
     pub fn open_new_tab(&mut self) -> u64 {
         let mut session = Session::new();
+        session.set_library_provider(self.library_provider.clone());
         let _ = session.execute(
             "doc.load",
             &json!({ "name": "Untitled.fsch", "text": "(ferroschem_sch (version 1))\n" }),
@@ -280,6 +281,7 @@ impl FerroSchemUi {
         source_path: Option<String>,
     ) -> Result<u64, String> {
         let mut session = Session::new();
+        session.set_library_provider(self.library_provider.clone());
         session
             .execute("doc.load", &json!({ "name": name, "text": text }))
             .map_err(|e| e.to_string())?;
@@ -309,6 +311,7 @@ impl FerroSchemUi {
         let mut built: Vec<WorkspaceTab> = Vec::new();
         for item in tabs {
             let mut session = Session::new();
+            session.set_library_provider(self.library_provider.clone());
             // Seed built-in sample symbols so restored built-in schematics keep full graphics.
             for sample in builtin_samples() {
                 for &(sym_name, sym_text) in sample.symbols {
@@ -562,7 +565,10 @@ impl FerroSchemUi {
         }
     }
 
-    fn activate_fresh_session(&mut self, session: Session, source_path: Option<String>) -> u64 {
+    fn activate_fresh_session(&mut self, mut session: Session, source_path: Option<String>) -> u64 {
+        if self.library_provider.is_some() {
+            session.set_library_provider(self.library_provider.clone());
+        }
         let new_id = self.next_tab_id;
         self.next_tab_id = self.next_tab_id.saturating_add(1);
         let saved_cursor = session.history().cursor();

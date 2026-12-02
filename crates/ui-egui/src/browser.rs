@@ -149,8 +149,11 @@ fn show_browser_body(
                         selected_inst = Some(idx);
                     }
                     layout.register(format!("browser.instance.{idx}"));
-                    if ferroschem_render::resolve_subcircuit_sheet(inst, &ui_state.session.library)
-                        .is_some()
+                    if ferroschem_render::resolve_subcircuit_sheet(
+                        inst,
+                        &ui_state.session.resolver(),
+                    )
+                    .is_some()
                         && icon_button(
                             ui,
                             IconId::Descend,

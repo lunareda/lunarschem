@@ -18,6 +18,7 @@ mod edit;
 mod edit_instance;
 mod edit_wire;
 mod history;
+pub mod library;
 mod query;
 mod registry;
 pub mod review;
@@ -27,6 +28,7 @@ mod sim;
 mod sim_query;
 
 use std::collections::{BTreeSet, VecDeque};
+use std::sync::Arc;
 
 use ferroschem_core::{Document, Point, Properties, Schematic};
 use ferroschem_render::MemoryLibrary;
@@ -39,6 +41,12 @@ pub use diff::{
     WireSummary, compute_document_diff,
 };
 pub use history::{History, HistoryEntry, MAX_HISTORY_ENTRIES, MAX_HISTORY_OBJECTS};
+#[cfg(not(target_arch = "wasm32"))]
+pub use library::NativeLibraryProvider;
+pub use library::{
+    CatalogEntry, LibraryInfo, LibraryKind, LibraryProvider, PdkEnvironment, SessionResolver,
+    builtin_fundamentals,
+};
 pub use registry::{CommandMeta, command_catalog};
 pub use review::{BatchStep, MAX_STAGED_PROPOSALS, StagedProposal};
 pub use selection::{SelectionMode, SelectionSet};
@@ -68,6 +76,8 @@ pub struct Session {
     pub document: Document,
     pub document_name: Option<String>,
     pub library: MemoryLibrary,
+    external_symbols: MemoryLibrary,
+    library_provider: Option<Arc<dyn LibraryProvider>>,
     pub selection: SelectionSet,
     pub grid_spacing: f64,
     pub snap_to_grid: bool,
@@ -104,6 +114,8 @@ impl Default for Session {
             document,
             document_name: None,
             library: MemoryLibrary::new(),
+            external_symbols: MemoryLibrary::new(),
+            library_provider: None,
             selection,
             grid_spacing: 10.0,
             snap_to_grid: true,
@@ -160,6 +172,46 @@ impl Session {
     /// Attach or clear the synchronous simulation backend used by `sim.run`.
     pub fn set_sim_backend(&mut self, backend: Option<Box<dyn SimBackend>>) {
         self.sim_backend = backend;
+    }
+
+    /// Attach or clear an external component library provider (native PDKs or imported bundles).
+    pub fn set_library_provider(&mut self, provider: Option<Arc<dyn LibraryProvider>>) {
+        self.library_provider = provider;
+        self.external_symbols = MemoryLibrary::new();
+        self.bump_revision();
+    }
+
+    /// Layered [`SymbolResolver`] checking `Project > External (PDK/User) > Built-in Fundamentals`.
+    #[must_use]
+    pub fn resolver(&self) -> SessionResolver<'_> {
+        SessionResolver {
+            project: &self.library,
+            external: &self.external_symbols,
+            builtins: &builtin_fundamentals().memory,
+        }
+    }
+
+    /// Materialize a lazy external symbol from the attached [`LibraryProvider`] into
+    /// `external_symbols` if not already resolved by project, cache, or built-ins.
+    pub fn ensure_symbol_loaded(&mut self, sym_ref: &str) -> bool {
+        if self.library.contains_symbol(sym_ref) || self.external_symbols.contains_symbol(sym_ref) {
+            return true;
+        }
+        if let Some(provider) = &self.library_provider
+            && let Ok(Some((canonical_key, sym))) = provider.load_symbol(sym_ref)
+        {
+            self.external_symbols.insert_symbol(canonical_key, sym);
+            return true;
+        }
+        builtin_fundamentals().memory.contains_symbol(sym_ref)
+    }
+
+    /// Active PDK environment variables and SPICE model directories from the attached provider.
+    #[must_use]
+    pub fn pdk_environment(&self) -> PdkEnvironment {
+        self.library_provider
+            .as_deref()
+            .map_or_else(PdkEnvironment::default, LibraryProvider::pdk_environment)
     }
 
     /// Read-only view of the active simulation analysis configuration.
@@ -264,6 +316,9 @@ impl Session {
             "doc.instances" => Ok(self.cmd_doc_instances()),
             "lib.register_symbol" => self.cmd_lib_register_symbol(params),
             "lib.register_schematic" => self.cmd_lib_register_schematic(params),
+            "lib.list" => self.cmd_lib_list(params),
+            "lib.search" => self.cmd_lib_search(params),
+            "lib.inspect" => self.cmd_lib_inspect(params),
             "hier.descend" => self.cmd_hier_descend(params),
             "hier.ascend" => self.cmd_hier_ascend(),
             "net.list" => self.cmd_net_list(),

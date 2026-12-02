@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Simulation analysis configuration, batch deck preparation, and safety validation.
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
@@ -485,6 +486,132 @@ pub fn prepare_deck(netlist_text: &str, config: &AnalysisConfig) -> Result<Prepa
     })
 }
 
+/// Safely expand PDK model path variables (e.g. `$PDK_ROOT`, `${PDK_ROOT}`,
+/// `$::SKYWATER_MODELS`) inside `.lib` / `.include` lines strictly outside `.control` blocks.
+///
+/// Values containing newlines or control characters are rejected with a diagnostic so
+/// environment values can never inject extra SPICE or `.control` commands.
+#[must_use]
+pub fn expand_pdk_model_vars(deck: &str, vars: &BTreeMap<String, String>) -> (String, Vec<String>) {
+    let mut out = String::with_capacity(deck.len());
+    let mut diagnostics = Vec::new();
+    let mut in_control = false;
+
+    for line in deck.split_inclusive('\n') {
+        let trimmed = line.trim();
+        let lower = trimmed.to_ascii_lowercase();
+        if lower.starts_with(".control") {
+            in_control = true;
+            out.push_str(line);
+            continue;
+        }
+        if lower.starts_with(".endc") {
+            in_control = false;
+            out.push_str(line);
+            continue;
+        }
+        if in_control
+            || !(lower.starts_with(".lib ")
+                || lower.starts_with(".lib\t")
+                || lower.starts_with(".include ")
+                || lower.starts_with(".include\t")
+                || lower.starts_with(".inc ")
+                || lower.starts_with(".inc\t"))
+        {
+            out.push_str(line);
+            continue;
+        }
+
+        let (rewritten, line_diags) = expand_vars_in_include_line(line, vars);
+        diagnostics.extend(line_diags);
+        out.push_str(&rewritten);
+    }
+
+    (out, diagnostics)
+}
+
+fn expand_vars_in_include_line(
+    line: &str,
+    vars: &BTreeMap<String, String>,
+) -> (String, Vec<String>) {
+    let mut out = String::with_capacity(line.len());
+    let mut diags = Vec::new();
+    let bytes = line.as_bytes();
+    let mut i = 0usize;
+
+    while i < bytes.len() {
+        if bytes[i] != b'$' {
+            let ch_len = line[i..].chars().next().map_or(1, char::len_utf8);
+            out.push_str(&line[i..i + ch_len]);
+            i += ch_len;
+            continue;
+        }
+
+        let rest = &line[i + 1..];
+        let (var_name, consumed) = if let Some(after_brace) = rest.strip_prefix('{') {
+            if let Some(close) = after_brace.find('}') {
+                let name = &after_brace[..close];
+                if is_valid_var_name(name) {
+                    (Some(name), 1 + close + 1 + 1)
+                } else {
+                    (None, 1)
+                }
+            } else {
+                (None, 1)
+            }
+        } else {
+            let (after_ns, ns_len) = if let Some(s) = rest.strip_prefix("::") {
+                (s, 2)
+            } else {
+                (rest, 0)
+            };
+            let name_len = after_ns
+                .bytes()
+                .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
+                .count();
+            if name_len > 0 {
+                (Some(&after_ns[..name_len]), 1 + ns_len + name_len)
+            } else {
+                (None, 1)
+            }
+        };
+
+        let Some(name) = var_name else {
+            out.push('$');
+            i += 1;
+            continue;
+        };
+
+        if let Some(val) = vars.get(name) {
+            if val.chars().any(char::is_control) {
+                diags.push(format!(
+                    "rejected unsafe control character in PDK variable `{name}`"
+                ));
+                out.push_str(&line[i..i + consumed]);
+            } else {
+                out.push_str(val);
+            }
+        } else {
+            if matches!(
+                name,
+                "PDK_ROOT" | "SKYWATER_MODELS" | "GF180MCU_MODELS" | "IHP_MODELS"
+            ) {
+                diags.push(format!(
+                    "unresolved PDK model variable `${name}` in `.lib`/`.include`"
+                ));
+            }
+            out.push_str(&line[i..i + consumed]);
+        }
+        i += consumed;
+    }
+
+    (out, diags)
+}
+
+fn is_valid_var_name(name: &str) -> bool {
+    !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
 fn is_control_analysis_cmd(cmd: &str) -> bool {
     matches!(cmd, "op" | "dc" | "ac" | "tran" | "tf" | "noise")
 }
@@ -610,5 +737,33 @@ V1 in 0 1
             prepare_deck("* ok\nV1 1 0 1\n", &injected),
             Err(SimError::InvalidConfig(_))
         ));
+    }
+
+    #[test]
+    fn expands_pdk_vars_only_in_include_lines_outside_control_blocks() {
+        let mut vars = BTreeMap::new();
+        vars.insert("PDK_ROOT".to_owned(), "/opt/pdk".to_owned());
+        vars.insert(
+            "SKYWATER_MODELS".to_owned(),
+            "/opt/pdk/sky130A/libs.tech/ngspice".to_owned(),
+        );
+        vars.insert("EVIL".to_owned(), "/tmp/ok\nshell id".to_owned());
+
+        let deck = "\
+* PDK test
+.lib $::SKYWATER_MODELS/sky130.lib.spice tt
+.include ${PDK_ROOT}/extra.inc
+.include $EVIL/bad.inc
+.control
+echo $PDK_ROOT
+.endc
+.end
+";
+        let (expanded, diags) = expand_pdk_model_vars(deck, &vars);
+        assert!(expanded.contains(".lib /opt/pdk/sky130A/libs.tech/ngspice/sky130.lib.spice tt"));
+        assert!(expanded.contains(".include /opt/pdk/extra.inc"));
+        assert!(expanded.contains(".include $EVIL/bad.inc"));
+        assert!(expanded.contains("echo $PDK_ROOT"));
+        assert!(diags.iter().any(|d| d.contains("EVIL")));
     }
 }
