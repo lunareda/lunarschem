@@ -271,6 +271,10 @@ fn show_home_shortcuts(ui: &mut egui::Ui, theme: &UiTheme, layout: &mut ShellLay
         ),
         ("I".to_owned(), "Place symbol tool"),
         (
+            "A".to_owned(),
+            "Open Component Picker (search, preview, favorites & PDKs)",
+        ),
+        (
             "B".to_owned(),
             "Box Select tool (marquee enclosure/crossing)",
         ),

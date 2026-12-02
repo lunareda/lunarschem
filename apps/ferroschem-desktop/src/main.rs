@@ -252,7 +252,7 @@ impl eframe::App for DesktopApp {
         self.ui.ui(ctx);
         if let Some(err) = process_platform_requests(
             &mut self.ui,
-            &self.lib_dirs,
+            &mut self.lib_dirs,
             &NativeFileDialogs,
             &mut self.assistant_host,
         ) {

@@ -303,6 +303,10 @@ mod tests {
             None
         }
 
+        fn pick_library_folder(&self) -> Option<std::path::PathBuf> {
+            None
+        }
+
         fn pick_save_file(
             &self,
             _suggested_name: &str,
@@ -473,8 +477,9 @@ mod tests {
             ui.pending_platform_requests(),
             [PlatformRequest::AssistantSecretSave { .. }]
         ));
+        let mut lib_dirs = Vec::new();
         assert_eq!(
-            process_platform_requests(&mut ui, &[], &NoopDialogs, &mut host),
+            process_platform_requests(&mut ui, &mut lib_dirs, &NoopDialogs, &mut host),
             None
         );
 
@@ -487,7 +492,7 @@ mod tests {
             [PlatformRequest::AssistantSecretLoad { .. }]
         ));
         assert_eq!(
-            process_platform_requests(&mut fresh_ui, &[], &NoopDialogs, &mut host),
+            process_platform_requests(&mut fresh_ui, &mut lib_dirs, &NoopDialogs, &mut host),
             None
         );
         assert!(fresh_ui.assistant.has_api_key());
@@ -496,7 +501,7 @@ mod tests {
         ui.assistant.prompt_draft = "Add a wire named VOUT from (0,0) to (60,0).".to_owned();
         let _req_id = ui.send_assistant_prompt()?;
         assert_eq!(
-            process_platform_requests(&mut ui, &[], &NoopDialogs, &mut host),
+            process_platform_requests(&mut ui, &mut lib_dirs, &NoopDialogs, &mut host),
             None
         );
 
@@ -504,7 +509,7 @@ mod tests {
         while ui.assistant.is_busy() && Instant::now() < deadline {
             if host.pump_responses(&mut ui) > 0 {
                 assert_eq!(
-                    process_platform_requests(&mut ui, &[], &NoopDialogs, &mut host),
+                    process_platform_requests(&mut ui, &mut lib_dirs, &NoopDialogs, &mut host),
                     None
                 );
             }
@@ -582,15 +587,16 @@ mod tests {
         ui.assistant.session.config.endpoint_url = url;
         ui.assistant.session.config.model = "local-model".to_owned();
         ui.save_assistant_api_key(SecretString::new("sk-top-secret-never-log"));
+        let mut lib_dirs = Vec::new();
         assert_eq!(
-            process_platform_requests(&mut ui, &[], &NoopDialogs, &mut host),
+            process_platform_requests(&mut ui, &mut lib_dirs, &NoopDialogs, &mut host),
             None
         );
 
         ui.assistant.prompt_draft = "List nets".to_owned();
         let _ = ui.send_assistant_prompt()?;
         assert_eq!(
-            process_platform_requests(&mut ui, &[], &NoopDialogs, &mut host),
+            process_platform_requests(&mut ui, &mut lib_dirs, &NoopDialogs, &mut host),
             None
         );
 

@@ -273,20 +273,26 @@ mod tests {
         let backend = MemoryStorageBackend::new();
         let mut storage = WebStorageHost::with_backend(Box::new(backend));
         let mut file_host = WebFileIoHost::new();
+        let mut lib_host = crate::library_web::WebLibraryHost::new();
         let mut ui = FerroSchemUi::new();
 
         storage.request_bootstrap(&ui);
-        let _ = storage.pump_events(&mut ui, &mut file_host);
+        let _ = storage.pump_events(&mut ui, &mut file_host, &mut lib_host);
 
         ui.set_theme(UiThemeId::Gruvbox);
-        assert!(storage.tick(&mut ui, &file_host, 1.0).is_some());
+        assert!(storage.tick(&mut ui, &file_host, &lib_host, 1.0).is_some());
         assert!(!has_any_dirty_tab(&ui));
         assert!(storage.has_pending_save());
         assert!(should_warn_before_unload(&ui, &storage));
 
         assert!(
             storage
-                .tick(&mut ui, &file_host, 1.0 + AUTO_SAVE_DEBOUNCE_SECS + 0.1)
+                .tick(
+                    &mut ui,
+                    &file_host,
+                    &lib_host,
+                    1.0 + AUTO_SAVE_DEBOUNCE_SECS + 0.1
+                )
                 .is_none()
         );
         assert!(!storage.has_pending_save());
@@ -308,6 +314,7 @@ mod tests {
         let backend = MemoryStorageBackend::new();
         let mut storage = WebStorageHost::with_backend(Box::new(backend));
         let mut file_host = WebFileIoHost::new();
+        let mut lib_host = crate::library_web::WebLibraryHost::new();
         let mut ui = FerroSchemUi::new();
 
         assert_eq!(
@@ -316,7 +323,7 @@ mod tests {
         );
 
         storage.request_bootstrap(&ui);
-        let _ = storage.pump_events(&mut ui, &mut file_host);
+        let _ = storage.pump_events(&mut ui, &mut file_host, &mut lib_host);
         assert_eq!(
             derive_persistence_status(&storage, true),
             PersistenceStatus::SavedLocal { offline: false }
@@ -327,7 +334,7 @@ mod tests {
         );
 
         ui.set_theme(UiThemeId::Gruvbox);
-        assert!(storage.tick(&mut ui, &file_host, 1.0).is_some());
+        assert!(storage.tick(&mut ui, &file_host, &lib_host, 1.0).is_some());
         assert_eq!(
             derive_persistence_status(&storage, true),
             PersistenceStatus::Saving { offline: false }
@@ -339,7 +346,12 @@ mod tests {
 
         assert!(
             storage
-                .tick(&mut ui, &file_host, 1.0 + AUTO_SAVE_DEBOUNCE_SECS + 0.1)
+                .tick(
+                    &mut ui,
+                    &file_host,
+                    &lib_host,
+                    1.0 + AUTO_SAVE_DEBOUNCE_SECS + 0.1
+                )
                 .is_none()
         );
         assert_eq!(

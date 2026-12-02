@@ -75,19 +75,32 @@ impl FerroSchemUi {
         if self.place_tool.symbol.is_empty() {
             return;
         }
-        let res = self.session.execute(
-            "sch.instance.place",
-            &json!({
-                "symbol": self.place_tool.symbol,
-                "pos": [pos.x, pos.y],
-                "rot": self.place_tool.rot.quarter_turns(),
-                "flip": self.place_tool.flip,
-                "snap": self.session.snap_to_grid,
-            }),
-        );
+        let mut params = json!({
+            "symbol": self.place_tool.symbol,
+            "pos": [pos.x, pos.y],
+            "rot": self.place_tool.rot.quarter_turns(),
+            "flip": self.place_tool.flip,
+            "snap": self.session.snap_to_grid,
+        });
+        let mut props_obj = serde_json::Map::new();
+        for (k, v) in &self.place_tool.prop_overrides {
+            let trimmed = v.trim();
+            if trimmed.is_empty() && k == "name" {
+                continue;
+            }
+            props_obj.insert(k.clone(), Value::String(v.clone()));
+        }
+        if !props_obj.is_empty()
+            && let Some(obj) = params.as_object_mut()
+        {
+            obj.insert("props".to_owned(), Value::Object(props_obj));
+        }
+
+        let res = self.session.execute("sch.instance.place", &params);
         if let Err(err) = res {
             self.last_command_error = Some(err.to_string());
         } else {
+            self.component_picker.record_recent(&self.place_tool.symbol);
             self.sync_from_revision();
         }
     }
@@ -303,6 +316,10 @@ impl FerroSchemUi {
             }
             "sch.instance.rotate" => self.rotate_selected_instances(1),
             "sch.instance.flip" => self.flip_selected_instances("x"),
+            "lib.list" | "lib.search" => {
+                self.open_component_picker();
+                Ok(())
+            }
             other => self
                 .session
                 .execute(other, &Value::Null)
@@ -317,10 +334,16 @@ impl FerroSchemUi {
     }
 
     pub(crate) fn handle_keyboard_shortcuts(&mut self, ctx: &egui::Context) {
-        if ctx.input(|i| i.key_pressed(Key::Escape)) && self.command_palette_open {
-            self.command_palette_open = false;
-            self.command_palette_query.clear();
-            return;
+        if ctx.input(|i| i.key_pressed(Key::Escape)) {
+            if self.component_picker.open {
+                self.close_component_picker();
+                return;
+            }
+            if self.command_palette_open {
+                self.command_palette_open = false;
+                self.command_palette_query.clear();
+                return;
+            }
         }
         if ctx.wants_keyboard_input() {
             return;
@@ -413,6 +436,7 @@ impl FerroSchemUi {
             zoom_in,
             zoom_out,
             search,
+            add_comp,
             box_select,
             wire,
             place,
@@ -430,6 +454,7 @@ impl FerroSchemUi {
                 i.key_pressed(Key::Plus) || i.key_pressed(Key::Equals),
                 i.key_pressed(Key::Minus),
                 i.key_pressed(Key::S),
+                i.key_pressed(Key::A),
                 i.key_pressed(Key::B),
                 i.key_pressed(Key::W),
                 i.key_pressed(Key::I),
@@ -443,6 +468,9 @@ impl FerroSchemUi {
 
         if search {
             self.toggle_command_palette();
+        }
+        if add_comp {
+            self.open_component_picker();
         }
         if box_select {
             self.set_tool(ActiveTool::BoxSelect);

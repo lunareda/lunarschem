@@ -15,6 +15,7 @@ pub mod bridge;
 pub mod file_io;
 #[cfg(target_arch = "wasm32")]
 mod file_io_wasm;
+pub mod library_web;
 pub mod pwa;
 pub mod storage;
 mod storage_schema;
@@ -127,11 +128,14 @@ mod wasm_entry {
             if self.hosts.file.pump_events(&mut self.ui) > 0 {
                 ctx.request_repaint();
             }
-            if self
-                .hosts
-                .storage
-                .pump_events(&mut self.ui, &mut self.hosts.file)
-                > 0
+            if self.hosts.library.pump_events(&mut self.ui) > 0 {
+                ctx.request_repaint();
+            }
+            if self.hosts.storage.pump_events(
+                &mut self.ui,
+                &mut self.hosts.file,
+                &mut self.hosts.library,
+            ) > 0
             {
                 ctx.request_repaint();
             }
@@ -142,11 +146,12 @@ mod wasm_entry {
             self.hosts.file.prune_closed_tabs(&self.ui);
             handle_web_platform_requests(&mut self.ui, &mut self.hosts);
             let now_secs = ctx.input(|i| i.time);
-            if let Some(wait_secs) =
-                self.hosts
-                    .storage
-                    .tick(&mut self.ui, &self.hosts.file, now_secs)
-            {
+            if let Some(wait_secs) = self.hosts.storage.tick(
+                &mut self.ui,
+                &self.hosts.file,
+                &self.hosts.library,
+                now_secs,
+            ) {
                 ctx.request_repaint_after(Duration::from_secs_f64(wait_secs));
             }
             self.ui.persistence_status =

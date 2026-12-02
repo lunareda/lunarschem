@@ -24,6 +24,7 @@ mod canvas_overlay;
 pub mod canvas_paint;
 mod canvas_snap;
 pub mod command_palette;
+pub mod component_picker;
 pub mod home;
 pub mod icons;
 pub mod inspector;
@@ -41,6 +42,7 @@ pub use app::{
 };
 pub use assistant_panel::AssistantUiState;
 pub use canvas::HitTarget;
+pub use component_picker::{ComponentPickerState, PickerFilter};
 #[cfg(not(target_arch = "wasm32"))]
 pub use ferroschem_engine::NativeLibraryProvider;
 pub use icons::IconId;

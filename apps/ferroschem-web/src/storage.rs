@@ -11,12 +11,14 @@ use ferroschem_ui_egui::{
 };
 
 use crate::file_io::{MAX_CACHED_SYMBOLS, MAX_WEB_FILE_BYTES, WebFileIoHost};
+use crate::library_web::WebLibraryHost;
 use crate::storage_schema::decode_record;
 pub use crate::storage_schema::{
-    AUTO_SAVE_DEBOUNCE_SECS, KEY_PREFS, KEY_SYMBOLS, KEY_WORKSPACE, MAX_PERSISTED_TABS,
-    MAX_SAVED_DOCS, MAX_STORAGE_RECORD_BYTES, MemoryStorageBackend, PersistedPreferences,
-    PersistedSavedDoc, PersistedSymbols, PersistedTab, PersistedWorkspace, STORAGE_SCHEMA_VERSION,
-    WebStorageBackend, WebStorageChannel, WebStorageEvent, doc_storage_key,
+    AUTO_SAVE_DEBOUNCE_SECS, KEY_LIBRARIES, KEY_PREFS, KEY_SYMBOLS, KEY_WORKSPACE,
+    MAX_PERSISTED_TABS, MAX_SAVED_DOCS, MAX_STORAGE_RECORD_BYTES, MemoryStorageBackend,
+    PersistedLibraries, PersistedPreferences, PersistedSavedDoc, PersistedSymbols, PersistedTab,
+    PersistedWorkspace, STORAGE_SCHEMA_VERSION, WebStorageBackend, WebStorageChannel,
+    WebStorageEvent, doc_storage_key,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,10 +28,15 @@ struct WorkspaceChangeKey {
     active_tab: usize,
     recent: Vec<RecentDocEntry>,
     symbol_cache_version: u64,
+    library_version: u64,
 }
 
 impl WorkspaceChangeKey {
-    fn capture(ui: &FerroSchemUi, file_host: &WebFileIoHost) -> Self {
+    fn capture(
+        ui: &FerroSchemUi,
+        file_host: &WebFileIoHost,
+        library_host: &WebLibraryHost,
+    ) -> Self {
         let tabs = ui
             .tab_summaries()
             .into_iter()
@@ -41,6 +48,7 @@ impl WorkspaceChangeKey {
             active_tab: ui.active_tab_index(),
             recent: ui.recent_docs.clone(),
             symbol_cache_version: file_host.symbol_cache_version(),
+            library_version: library_host.version(),
         }
     }
 }
@@ -151,7 +159,12 @@ impl WebStorageHost {
     }
 
     /// Drain all settled storage events and apply startup restores or `OpenRecent` loads to `ui`.
-    pub fn pump_events(&mut self, ui: &mut FerroSchemUi, file_host: &mut WebFileIoHost) -> usize {
+    pub fn pump_events(
+        &mut self,
+        ui: &mut FerroSchemUi,
+        file_host: &mut WebFileIoHost,
+        library_host: &mut WebLibraryHost,
+    ) -> usize {
         let events = self.channel.drain_events();
         let count = events.len();
         for event in events {
@@ -160,8 +173,17 @@ impl WebStorageHost {
                     prefs_json,
                     workspace_json,
                     symbols_json,
+                    libraries_json,
                 } => {
-                    self.apply_bootstrap(ui, file_host, prefs_json, workspace_json, symbols_json);
+                    self.apply_bootstrap(
+                        ui,
+                        file_host,
+                        library_host,
+                        prefs_json,
+                        workspace_json,
+                        symbols_json,
+                        libraries_json,
+                    );
                 }
                 WebStorageEvent::DocumentLoaded { doc_id, json } => {
                     self.apply_loaded_recent_doc(ui, file_host, &doc_id, json);
@@ -186,12 +208,13 @@ impl WebStorageHost {
         &mut self,
         ui: &mut FerroSchemUi,
         file_host: &WebFileIoHost,
+        library_host: &WebLibraryHost,
         now_secs: f64,
     ) -> Option<f64> {
         if !self.bootstrap_complete || !now_secs.is_finite() {
             return None;
         }
-        let current = WorkspaceChangeKey::capture(ui, file_host);
+        let current = WorkspaceChangeKey::capture(ui, file_host, library_host);
         if self.last_observed_key.as_ref() != Some(&current) {
             self.last_observed_key = Some(current);
             self.pending_save_since = Some(now_secs);
@@ -200,17 +223,22 @@ impl WebStorageHost {
         let since = self.pending_save_since?;
         let elapsed = (now_secs - since).max(0.0);
         if elapsed >= AUTO_SAVE_DEBOUNCE_SECS {
-            self.flush_now(ui, file_host);
+            self.flush_now(ui, file_host, library_host);
             None
         } else {
             Some((AUTO_SAVE_DEBOUNCE_SECS - elapsed).max(0.05))
         }
     }
 
-    /// Immediately persist all modified storage records (`prefs_v1`, `symbols_v1`, `workspace_v1`,
-    /// and individual `doc:<id>` records).
-    pub fn flush_now(&mut self, ui: &mut FerroSchemUi, file_host: &WebFileIoHost) {
-        let current = WorkspaceChangeKey::capture(ui, file_host);
+    /// Immediately persist all modified storage records (`prefs_v1`, `symbols_v1`,
+    /// `libraries_v1`, `workspace_v1`, and individual `doc:<id>` records).
+    pub fn flush_now(
+        &mut self,
+        ui: &mut FerroSchemUi,
+        file_host: &WebFileIoHost,
+        library_host: &WebLibraryHost,
+    ) {
+        let current = WorkspaceChangeKey::capture(ui, file_host, library_host);
         let prev = self.last_persisted_key.clone();
 
         let prefs_changed = prev.as_ref().is_none_or(|p| p.prefs != current.prefs);
@@ -235,6 +263,20 @@ impl WebStorageHost {
             if let Ok(json) = serde_json::to_string(&record) {
                 self.backend
                     .put_json(KEY_SYMBOLS.to_owned(), json, self.channel.clone());
+            }
+        }
+
+        let libraries_changed = prev
+            .as_ref()
+            .is_none_or(|p| p.library_version != current.library_version);
+        if libraries_changed {
+            let record = PersistedLibraries {
+                schema_version: STORAGE_SCHEMA_VERSION,
+                bundles: library_host.bundles_snapshot(),
+            };
+            if let Ok(json) = serde_json::to_string(&record) {
+                self.backend
+                    .put_json(KEY_LIBRARIES.to_owned(), json, self.channel.clone());
             }
         }
 
@@ -328,14 +370,25 @@ impl WebStorageHost {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn apply_bootstrap(
         &mut self,
         ui: &mut FerroSchemUi,
         file_host: &mut WebFileIoHost,
+        library_host: &mut WebLibraryHost,
         prefs_json: Option<String>,
         workspace_json: Option<String>,
         symbols_json: Option<String>,
+        libraries_json: Option<String>,
     ) {
+        // Capture whether the user already edited or opened anything while the async
+        // IndexedDB bootstrap was in flight (before bootstrap itself mutates `ui`).
+        let untouched_default = ui.tab_count() == 1
+            && !ui.is_active_dirty()
+            && self
+                .initial_revision
+                .is_none_or(|rev| ui.session.revision() == rev);
+
         if let Some(raw) = prefs_json {
             match decode_record::<PersistedPreferences>(&raw, |p| p.schema_version) {
                 Ok(prefs) => prefs.apply_to_ui(ui),
@@ -350,13 +403,12 @@ impl WebStorageHost {
             }
         }
 
-        // Restore workspace tabs & recent list only if the user hasn't already edited/opened
-        // something while the async IndexedDB request was in flight.
-        let untouched_default = ui.tab_count() == 1
-            && !ui.is_active_dirty()
-            && self
-                .initial_revision
-                .is_none_or(|rev| ui.session.revision() == rev);
+        if let Some(raw) = libraries_json {
+            match decode_record::<PersistedLibraries>(&raw, |l| l.schema_version) {
+                Ok(lib_record) => library_host.restore_bundles(ui, lib_record.bundles),
+                Err(_) => self.recover_corrupt_key(KEY_LIBRARIES),
+            }
+        }
 
         if let Some(raw) = workspace_json {
             match decode_record::<PersistedWorkspace>(&raw, |w| w.schema_version) {
@@ -402,7 +454,7 @@ impl WebStorageHost {
             }
         }
 
-        let baseline = WorkspaceChangeKey::capture(ui, file_host);
+        let baseline = WorkspaceChangeKey::capture(ui, file_host, library_host);
         self.last_observed_key = Some(baseline.clone());
         self.last_persisted_key = Some(baseline);
         self.pending_save_since = None;
@@ -525,10 +577,14 @@ C {custom_r.sym} 0 0 0 0 {name=R1 value=4.7k}
         let backend = MemoryStorageBackend::new();
         let mut storage = WebStorageHost::with_backend(Box::new(backend.clone()));
         let mut file_host = WebFileIoHost::new();
+        let mut lib_host = WebLibraryHost::new();
         let mut ui = FerroSchemUi::new();
 
         storage.request_bootstrap(&ui);
-        assert_eq!(storage.pump_events(&mut ui, &mut file_host), 1);
+        assert_eq!(
+            storage.pump_events(&mut ui, &mut file_host, &mut lib_host),
+            1
+        );
         assert!(storage.is_bootstrap_complete());
 
         ui.set_theme(UiThemeId::Gruvbox);
@@ -538,6 +594,16 @@ C {custom_r.sym} 0 0 0 0 {name=R1 value=4.7k}
         ui.navigation.apply_preset(NavigationPreset::ClassicCad);
         ui.navigation.scroll_zooms = false;
         ui.set_show_ai_features(true);
+        ui.component_picker.toggle_favorite("devices/res.sym");
+        lib_host.ingest_library_files(
+            &mut ui,
+            "sky130A".to_owned(),
+            vec![WebPickedFile::from_bytes(
+                "sky130_fd_pr/nfet.sym",
+                CUSTOM_SYM.as_bytes().to_vec(),
+                None,
+            )],
+        )?;
 
         file_host.ingest_dropped_files(
             &mut ui,
@@ -554,14 +620,18 @@ C {custom_r.sym} 0 0 0 0 {name=R1 value=4.7k}
         assert!(ui.is_active_dirty());
         assert_eq!(ui.tab_count(), 2);
 
-        storage.flush_now(&mut ui, &file_host);
-        let _ = storage.pump_events(&mut ui, &mut file_host);
+        storage.flush_now(&mut ui, &file_host, &lib_host);
+        let _ = storage.pump_events(&mut ui, &mut file_host, &mut lib_host);
 
         let mut ui2 = FerroSchemUi::new();
         let mut file_host2 = WebFileIoHost::new();
+        let mut lib_host2 = WebLibraryHost::new();
         let mut storage2 = WebStorageHost::with_backend(Box::new(backend));
         storage2.request_bootstrap(&ui2);
-        assert_eq!(storage2.pump_events(&mut ui2, &mut file_host2), 1);
+        assert_eq!(
+            storage2.pump_events(&mut ui2, &mut file_host2, &mut lib_host2),
+            1
+        );
 
         assert_eq!(ui2.theme_id, UiThemeId::Gruvbox);
         assert_eq!(ui2.palette_preset, PalettePreset::Paper);
@@ -570,6 +640,9 @@ C {custom_r.sym} 0 0 0 0 {name=R1 value=4.7k}
         assert_eq!(ui2.navigation.preset, NavigationPreset::ClassicCad);
         assert!(!ui2.navigation.scroll_zooms);
         assert!(ui2.show_ai_features);
+        assert!(ui2.component_picker.favorites.contains("devices/res.sym"));
+        assert_eq!(lib_host2.bundle_count(), 1);
+        assert_eq!(lib_host2.total_symbol_count(), 1);
         assert_eq!(ui2.tab_count(), 2);
         assert_eq!(ui2.active_tab_index(), 1);
         assert_eq!(ui2.session.document_name.as_deref(), Some("amp.sch"));
@@ -595,30 +668,31 @@ C {custom_r.sym} 0 0 0 0 {name=R1 value=4.7k}
         let backend = MemoryStorageBackend::new();
         let mut storage = WebStorageHost::with_backend(Box::new(backend.clone()));
         let mut file_host = WebFileIoHost::new();
+        let mut lib_host = WebLibraryHost::new();
         let mut ui = FerroSchemUi::new();
 
         storage.request_bootstrap(&ui);
-        let _ = storage.pump_events(&mut ui, &mut file_host);
+        let _ = storage.pump_events(&mut ui, &mut file_host, &mut lib_host);
         assert_eq!(backend.write_count(), 0);
 
         ui.set_theme(UiThemeId::Solarized);
-        assert!(storage.tick(&mut ui, &file_host, 1.0).is_some());
+        assert!(storage.tick(&mut ui, &file_host, &lib_host, 1.0).is_some());
         assert!(storage.has_pending_save());
         assert_eq!(backend.write_count(), 0);
 
         ui.show_grid = false;
-        assert!(storage.tick(&mut ui, &file_host, 1.5).is_some());
+        assert!(storage.tick(&mut ui, &file_host, &lib_host, 1.5).is_some());
         assert_eq!(backend.write_count(), 0);
 
-        assert!(storage.tick(&mut ui, &file_host, 2.0).is_some());
+        assert!(storage.tick(&mut ui, &file_host, &lib_host, 2.0).is_some());
         assert_eq!(backend.write_count(), 0);
 
-        assert!(storage.tick(&mut ui, &file_host, 2.30).is_none());
+        assert!(storage.tick(&mut ui, &file_host, &lib_host, 2.30).is_none());
         assert!(!storage.has_pending_save());
         assert!(backend.write_count() > 0);
         let writes_after_flush = backend.write_count();
 
-        assert!(storage.tick(&mut ui, &file_host, 5.0).is_none());
+        assert!(storage.tick(&mut ui, &file_host, &lib_host, 5.0).is_none());
         assert_eq!(backend.write_count(), writes_after_flush);
     }
 
@@ -632,7 +706,9 @@ C {custom_r.sym} 0 0 0 0 {name=R1 value=4.7k}
         let mut ui = FerroSchemUi::new();
 
         hosts.storage.request_bootstrap(&ui);
-        let _ = hosts.storage.pump_events(&mut ui, &mut hosts.file);
+        let _ = hosts
+            .storage
+            .pump_events(&mut ui, &mut hosts.file, &mut hosts.library);
 
         hosts.file.ingest_dropped_files(
             &mut ui,
@@ -641,15 +717,24 @@ C {custom_r.sym} 0 0 0 0 {name=R1 value=4.7k}
                 WebPickedFile::from_bytes("custom_r.sym", CUSTOM_SYM.as_bytes().to_vec(), None),
             ],
         );
-        hosts.storage.flush_now(&mut ui, &hosts.file);
-        let _ = hosts.storage.pump_events(&mut ui, &mut hosts.file);
+        hosts
+            .storage
+            .flush_now(&mut ui, &hosts.file, &hosts.library);
+        let _ = hosts
+            .storage
+            .pump_events(&mut ui, &mut hosts.file, &mut hosts.library);
 
         assert!(ui.close_tab(1));
         assert_eq!(ui.tab_count(), 1);
         ui.view = AppView::Home;
         ui.request_open_recent("amp.sch");
         handle_web_platform_requests(&mut ui, &mut hosts);
-        assert_eq!(hosts.storage.pump_events(&mut ui, &mut hosts.file), 1);
+        assert_eq!(
+            hosts
+                .storage
+                .pump_events(&mut ui, &mut hosts.file, &mut hosts.library),
+            1
+        );
 
         assert_eq!(ui.view, AppView::Workspace);
         assert_eq!(ui.tab_count(), 2);
@@ -665,7 +750,12 @@ C {custom_r.sym} 0 0 0 0 {name=R1 value=4.7k}
 
         ui.request_open_recent("divider.fsch");
         handle_web_platform_requests(&mut ui, &mut hosts);
-        assert_eq!(hosts.storage.pump_events(&mut ui, &mut hosts.file), 1);
+        assert_eq!(
+            hosts
+                .storage
+                .pump_events(&mut ui, &mut hosts.file, &mut hosts.library),
+            1
+        );
         assert_eq!(ui.session.document_name.as_deref(), Some("divider.fsch"));
         assert_eq!(ui.last_command_error, None);
     }
@@ -704,10 +794,14 @@ C {custom_r.sym} 0 0 0 0 {name=R1 value=4.7k}
 
         let mut storage = WebStorageHost::with_backend(Box::new(backend.clone()));
         let mut file_host = WebFileIoHost::new();
+        let mut lib_host = WebLibraryHost::new();
         let mut ui = FerroSchemUi::new();
 
         storage.request_bootstrap(&ui);
-        assert_eq!(storage.pump_events(&mut ui, &mut file_host), 1);
+        assert_eq!(
+            storage.pump_events(&mut ui, &mut file_host, &mut lib_host),
+            1
+        );
 
         assert!(storage.is_bootstrap_complete());
         assert_eq!(storage.recovered_corrupt_records(), 3);
@@ -729,7 +823,9 @@ C {custom_r.sym} 0 0 0 0 {name=R1 value=4.7k}
         let mut ui = FerroSchemUi::new();
 
         hosts.storage.request_bootstrap(&ui);
-        let _ = hosts.storage.pump_events(&mut ui, &mut hosts.file);
+        let _ = hosts
+            .storage
+            .pump_events(&mut ui, &mut hosts.file, &mut hosts.library);
 
         let secret = "sk-live-secret-must-never-hit-indexeddb";
         ui.set_show_ai_features(true);
@@ -737,8 +833,12 @@ C {custom_r.sym} 0 0 0 0 {name=R1 value=4.7k}
         handle_web_platform_requests(&mut ui, &mut hosts);
         assert!(ui.assistant.has_api_key());
 
-        hosts.storage.flush_now(&mut ui, &hosts.file);
-        let _ = hosts.storage.pump_events(&mut ui, &mut hosts.file);
+        hosts
+            .storage
+            .flush_now(&mut ui, &hosts.file, &hosts.library);
+        let _ = hosts
+            .storage
+            .pump_events(&mut ui, &mut hosts.file, &mut hosts.library);
 
         let persisted = backend.snapshot();
         assert!(persisted.contains_key(KEY_PREFS));
@@ -771,13 +871,14 @@ C {custom_r.sym} 0 0 0 0 {name=R1 value=4.7k}
 
         let mut storage = WebStorageHost::with_backend(Box::new(backend));
         let mut file_host = WebFileIoHost::new();
+        let mut lib_host = WebLibraryHost::new();
         let mut ui = FerroSchemUi::new();
         storage.request_bootstrap(&ui);
 
         ui.open_new_tab();
         assert_eq!(ui.tab_count(), 2);
 
-        let _ = storage.pump_events(&mut ui, &mut file_host);
+        let _ = storage.pump_events(&mut ui, &mut file_host, &mut lib_host);
         assert_eq!(ui.tab_count(), 2);
         assert_eq!(ui.session.document_name.as_deref(), Some("Untitled.fsch"));
     }
@@ -787,15 +888,16 @@ C {custom_r.sym} 0 0 0 0 {name=R1 value=4.7k}
         let backend = MemoryStorageBackend::new();
         let mut storage = WebStorageHost::with_backend(Box::new(backend.clone()));
         let mut file_host = WebFileIoHost::new();
+        let mut lib_host = WebLibraryHost::new();
         let mut ui = FerroSchemUi::new();
         storage.request_bootstrap(&ui);
-        let _ = storage.pump_events(&mut ui, &mut file_host);
+        let _ = storage.pump_events(&mut ui, &mut file_host, &mut lib_host);
 
         for i in 0..(MAX_SAVED_DOCS + 4) {
             let name = format!("sheet_{i}.fsch");
             let _ = ui.load_document_text(&name, "(ferroschem_sch (version 1))\n");
-            storage.flush_now(&mut ui, &file_host);
-            let _ = storage.pump_events(&mut ui, &mut file_host);
+            storage.flush_now(&mut ui, &file_host, &lib_host);
+            let _ = storage.pump_events(&mut ui, &mut file_host, &mut lib_host);
         }
 
         let snap = backend.snapshot();

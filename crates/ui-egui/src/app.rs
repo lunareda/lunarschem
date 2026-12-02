@@ -17,6 +17,7 @@ use crate::assistant_panel::{AssistantUiState, show_assistant_panel};
 use crate::browser::show_browser_card;
 use crate::canvas::{CanvasToolInput, compute_unoccluded_viewport, draw_canvas};
 use crate::command_palette::show_command_palette;
+use crate::component_picker::{ComponentPickerState, show_component_picker};
 use crate::home::show_home_page;
 use crate::inspector::show_inspector_card;
 use crate::samples::{BuiltinSample, builtin_samples};
@@ -65,6 +66,7 @@ pub struct FerroSchemUi {
     pub command_palette_open: bool,
     pub command_palette_focus_pending: bool,
     pub command_palette_query: String,
+    pub component_picker: ComponentPickerState,
     pub inspector_prop_drafts: BTreeMap<String, String>,
     pub inspector_new_key: String,
     pub inspector_new_value: String,
@@ -146,6 +148,7 @@ impl FerroSchemUi {
             command_palette_open: false,
             command_palette_focus_pending: false,
             command_palette_query: String::new(),
+            component_picker: ComponentPickerState::default(),
             inspector_prop_drafts: BTreeMap::new(),
             inspector_new_key: String::new(),
             inspector_new_value: String::new(),
@@ -181,6 +184,7 @@ impl FerroSchemUi {
                 tab.session.set_library_provider(provider.clone());
             }
         }
+        self.component_picker.invalidate_cache();
         self.cached_revision = None;
         self.sync_from_revision();
     }
@@ -536,6 +540,7 @@ impl FerroSchemUi {
         show_bottom_nav_pill(self, ctx, theme, canvas_rect_captured, layout);
         show_spice_preview_card(self, ctx, theme, canvas_rect_captured, layout);
         show_command_palette(self, ctx, theme, canvas_rect_captured, layout);
+        show_component_picker(self, ctx, theme, canvas_rect_captured, layout);
 
         let top_inset = layout
             .ribbon_rect

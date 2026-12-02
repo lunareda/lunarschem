@@ -9,9 +9,11 @@ use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use ferroschem_ui_egui::{
-    AppView, FerroSchemUi, PlatformRequest, builtin_samples, infer_export_format,
+    AppView, FerroSchemUi, NativeLibraryProvider, PlatformRequest, builtin_samples,
+    infer_export_format,
 };
 use serde_json::Value;
 
@@ -25,6 +27,7 @@ const MAX_DOC_FILE_BYTES: u64 = 16 * 1024 * 1024;
 /// unit-tested deterministically without spawning modal OS windows.
 pub(crate) trait FileDialogProvider {
     fn pick_open_file(&self) -> Option<PathBuf>;
+    fn pick_library_folder(&self) -> Option<PathBuf>;
     fn pick_save_file(&self, suggested_name: &str, is_symbol: bool) -> Option<PathBuf>;
     fn pick_export_spice(&self, suggested_name: &str) -> Option<PathBuf>;
 }
@@ -40,6 +43,12 @@ impl FileDialogProvider for NativeFileDialogs {
             .add_filter("FerroSchem Native", &["fsch", "fsym"])
             .add_filter("xschem ASCII", &["sch", "sym"])
             .pick_file()
+    }
+
+    fn pick_library_folder(&self) -> Option<PathBuf> {
+        rfd::FileDialog::new()
+            .set_title("Import Symbol / PDK Library Folder")
+            .pick_folder()
     }
 
     fn pick_save_file(&self, suggested_name: &str, is_symbol: bool) -> Option<PathBuf> {
@@ -196,7 +205,7 @@ fn write_text_file(path: &Path, text: &str) -> Result<(), String> {
 /// Returns `Some(error_message)` if any I/O operation failed.
 pub(crate) fn process_platform_requests(
     ui: &mut FerroSchemUi,
-    lib_dirs: &[PathBuf],
+    lib_dirs: &mut Vec<PathBuf>,
     dialogs: &dyn FileDialogProvider,
     assistant_host: &mut DesktopAssistantHost,
 ) -> Option<String> {
@@ -207,6 +216,18 @@ pub(crate) fn process_platform_requests(
         let outcome = match req {
             PlatformRequest::OpenFileDialog => match dialogs.pick_open_file() {
                 Some(path) => load_file_into_ui(ui, &path, lib_dirs, true),
+                None => Ok(()),
+            },
+            PlatformRequest::ImportLibraryFolder => match dialogs.pick_library_folder() {
+                Some(dir) => {
+                    if !lib_dirs.contains(&dir) {
+                        lib_dirs.push(dir);
+                    }
+                    let provider = Arc::new(NativeLibraryProvider::discover(lib_dirs));
+                    ui.set_library_provider(Some(provider));
+                    ui.component_picker.invalidate_cache();
+                    Ok(())
+                }
                 None => Ok(()),
             },
             PlatformRequest::OpenRecent { id } => {
@@ -307,6 +328,7 @@ mod tests {
 
     struct MockDialogs {
         open: Option<PathBuf>,
+        folder: Option<PathBuf>,
         save_as: Option<PathBuf>,
         export_spice: Option<PathBuf>,
     }
@@ -314,6 +336,10 @@ mod tests {
     impl FileDialogProvider for MockDialogs {
         fn pick_open_file(&self) -> Option<PathBuf> {
             self.open.clone()
+        }
+
+        fn pick_library_folder(&self) -> Option<PathBuf> {
+            self.folder.clone()
         }
 
         fn pick_save_file(&self, _suggested_name: &str, _is_symbol: bool) -> Option<PathBuf> {
@@ -348,14 +374,24 @@ mod tests {
         )
         .map_err(|e| e.to_string())?;
 
+        let lib_folder = dir.join("extra_pdk");
+        fs::create_dir_all(&lib_folder).map_err(|e| e.to_string())?;
+        fs::write(
+            lib_folder.join("custom_ind.fsym"),
+            "(ferroschem_sym (version 1) (prop \"type\" \"inductor\") (prop \"description\" \"Imported folder inductor\") (pin \"P\" (dir inout) (at 0 -10)))\n",
+        )
+        .map_err(|e| e.to_string())?;
+
         let save_as_path = dir.join("saved_copy.fsch");
         let spice_path = dir.join("saved_copy.cir");
         let dialogs = MockDialogs {
             open: Some(open_path.clone()),
+            folder: Some(lib_folder.clone()),
             save_as: Some(save_as_path.clone()),
             export_spice: Some(spice_path.clone()),
         };
 
+        let mut lib_dirs: Vec<PathBuf> = Vec::new();
         let mut ui = FerroSchemUi::new();
         let mut assistant_host = DesktopAssistantHost::with_secret_store(
             Box::new(ferroschem_assistant::MemorySecretStore::new()),
@@ -366,7 +402,7 @@ mod tests {
         // 1. Open via PlatformRequest -> opens in a new tab & autoloads sibling `res.sym`.
         ui.request_open_file();
         assert_eq!(
-            process_platform_requests(&mut ui, &[], &dialogs, &mut assistant_host),
+            process_platform_requests(&mut ui, &mut lib_dirs, &dialogs, &mut assistant_host),
             None
         );
         assert_eq!(ui.tab_count(), 2);
@@ -388,7 +424,7 @@ mod tests {
 
         ui.request_save_as();
         assert_eq!(
-            process_platform_requests(&mut ui, &[], &dialogs, &mut assistant_host),
+            process_platform_requests(&mut ui, &mut lib_dirs, &dialogs, &mut assistant_host),
             None
         );
         assert!(!ui.is_active_dirty());
@@ -406,7 +442,7 @@ mod tests {
         assert!(ui.is_active_dirty());
         ui.request_save();
         assert_eq!(
-            process_platform_requests(&mut ui, &[], &dialogs, &mut assistant_host),
+            process_platform_requests(&mut ui, &mut lib_dirs, &dialogs, &mut assistant_host),
             None
         );
         assert!(!ui.is_active_dirty());
@@ -414,7 +450,7 @@ mod tests {
         // 4. Export SPICE -> writes netlist containing R1.
         ui.request_export_spice();
         assert_eq!(
-            process_platform_requests(&mut ui, &[], &dialogs, &mut assistant_host),
+            process_platform_requests(&mut ui, &mut lib_dirs, &dialogs, &mut assistant_host),
             None
         );
         let spice_text = fs::read_to_string(&spice_path).map_err(|e| e.to_string())?;
@@ -424,7 +460,7 @@ mod tests {
         let tabs_before_recent = ui.tab_count();
         ui.request_open_recent(save_as_path.to_string_lossy().into_owned());
         assert_eq!(
-            process_platform_requests(&mut ui, &[], &dialogs, &mut assistant_host),
+            process_platform_requests(&mut ui, &mut lib_dirs, &dialogs, &mut assistant_host),
             None
         );
         assert_eq!(ui.tab_count(), tabs_before_recent + 1);
@@ -432,9 +468,22 @@ mod tests {
 
         ui.request_open_recent("/nonexistent/missing_recent.fsch");
         assert!(
-            process_platform_requests(&mut ui, &[], &dialogs, &mut assistant_host)
+            process_platform_requests(&mut ui, &mut lib_dirs, &dialogs, &mut assistant_host)
                 .is_some_and(|err| err.contains("missing_recent.fsch"))
         );
+
+        // 6. ImportLibraryFolder discovers new symbol folder into NativeLibraryProvider.
+        ui.request_import_library_folder();
+        assert_eq!(
+            process_platform_requests(&mut ui, &mut lib_dirs, &dialogs, &mut assistant_host),
+            None
+        );
+        assert_eq!(lib_dirs, vec![lib_folder]);
+        let found = ui
+            .session
+            .execute("lib.search", &json!({ "query": "custom_ind" }))
+            .map_err(|e| e.to_string())?;
+        assert_eq!(found["items"][0]["id"].as_str(), Some("custom_ind.fsym"));
 
         let _ = fs::remove_dir_all(&dir);
         Ok(())

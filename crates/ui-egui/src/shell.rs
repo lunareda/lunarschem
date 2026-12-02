@@ -553,6 +553,19 @@ fn show_edit_ribbon(
 
     if icon_label_button(
         ui,
+        IconId::Search,
+        "Components [A]",
+        ui_state.component_picker.open,
+        theme.text_primary,
+    )
+    .clicked()
+    {
+        ui_state.open_component_picker();
+    }
+    layout.register("ribbon.tool.components");
+
+    if icon_label_button(
+        ui,
         IconId::Place,
         "Place [I]",
         ui_state.active_tool == ActiveTool::Place,
@@ -586,6 +599,7 @@ fn show_edit_ribbon(
             let active = ui_state.place_tool.symbol == sym_key;
             if ui.selectable_label(active, short).clicked() {
                 ui_state.place_tool.symbol = sym_key.clone();
+                ui_state.place_tool.prop_overrides.clear();
             }
             layout.register(format!("ribbon.place.sym.{sym_key}"));
         }

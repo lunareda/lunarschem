@@ -1058,6 +1058,8 @@ dependencies = [
  "egui",
  "ferroschem-assistant",
  "ferroschem-core",
+ "ferroschem-engine",
+ "ferroschem-format",
  "ferroschem-render",
  "ferroschem-ui-egui",
  "js-sys",

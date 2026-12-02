@@ -258,7 +258,9 @@ fn bridge_m7_storage_ingest_recent_and_export_hooks_round_trip() -> Result<(), S
     };
     let mut ui = FerroSchemUi::new();
     hosts.storage.request_bootstrap(&ui);
-    let _ = hosts.storage.pump_events(&mut ui, &mut hosts.file);
+    let _ = hosts
+        .storage
+        .pump_events(&mut ui, &mut hosts.file, &mut hosts.library);
 
     // 1. Ingest a schematic + companion symbol batch, then flush to storage.
     let ingested = apply_bridge_command(
@@ -307,6 +309,55 @@ fn bridge_m7_storage_ingest_recent_and_export_hooks_round_trip() -> Result<(), S
     apply_bridge_command(&mut ui, &mut hosts, true, "save_file_as", &json!({}))?;
     assert!(!snapshot_ui(&ui, &hosts, true).dirty);
     apply_bridge_command(&mut ui, &mut hosts, true, "save_file", &json!({}))?;
+
+    // 4. Import PDK library bundle, open component picker, search & place PDK device.
+    let imported = apply_bridge_command(
+        &mut ui,
+        &mut hosts,
+        true,
+        "import_library_bundle",
+        &json!({
+            "name": "sky130A",
+            "files": [
+                {
+                    "name": "sky130_fd_pr/nfet_01v8.sym",
+                    "text": "v {xschem version=3.4.8 file_version=1.2}\nG {}\nK {type=nmos\nformat=\"@name @pinlist sky130_fd_pr__nfet_01v8 L=@L W=@W\"\ntemplate=\"name=M1 L=0.15 W=1\"}\nV {}\nS {}\nE {}\nB 5 -2.5 -2.5 2.5 2.5 {name=D dir=inout}\n"
+                }
+            ]
+        }),
+    )?;
+    assert_eq!(imported["summary"]["symbol_count"], json!(1));
+    assert_eq!(imported["snapshot"]["imported_library_count"], json!(1));
+
+    let picker_snap = apply_bridge_command(
+        &mut ui,
+        &mut hosts,
+        true,
+        "open_component_picker",
+        &json!({}),
+    )?;
+    assert_eq!(picker_snap["component_picker_open"], json!(true));
+
+    let found = apply_bridge_command(
+        &mut ui,
+        &mut hosts,
+        true,
+        "execute",
+        &json!({ "command": "lib.search", "params": { "query": "nfet_01v8" } }),
+    )?;
+    assert_eq!(found["items"][0]["id"], json!("sky130_fd_pr/nfet_01v8.sym"));
+
+    let placed = apply_bridge_command(
+        &mut ui,
+        &mut hosts,
+        true,
+        "execute",
+        &json!({
+            "command": "sch.instance.place",
+            "params": { "symbol": "sky130_fd_pr/nfet_01v8.sym", "pos": [40.0, 40.0] }
+        }),
+    )?;
+    assert_eq!(placed["name"], json!("M1"));
 
     // 4. Close the ingested tab, switch to Home, and re-open via `open_recent`.
     assert!(ui.close_tab(1));

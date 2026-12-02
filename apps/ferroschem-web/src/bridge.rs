@@ -18,6 +18,7 @@ use crate::file_io::{
     MAX_OPEN_BATCH_FILES, MAX_WEB_FILE_BYTES, WebFileEvent, WebFileIoHost, WebOpenSource,
     WebPickedFile,
 };
+use crate::library_web::{MAX_WEB_LIB_MODELS, MAX_WEB_LIB_SYMBOLS, WebLibraryHost};
 use crate::pwa::{derive_persistence_status, should_warn_before_unload};
 use crate::storage::WebStorageHost;
 
@@ -26,6 +27,7 @@ use crate::storage::WebStorageHost;
 pub struct WebHosts {
     pub assistant: WebAssistantHost,
     pub file: WebFileIoHost,
+    pub library: WebLibraryHost,
     pub storage: WebStorageHost,
 }
 
@@ -40,6 +42,7 @@ impl WebHosts {
     pub fn set_context(&self, ctx: egui::Context) {
         self.assistant.set_context(ctx.clone());
         self.file.set_context(ctx.clone());
+        self.library.set_context(ctx.clone());
         self.storage.set_context(ctx);
     }
 }
@@ -114,6 +117,9 @@ pub struct WebStatusSnapshot {
     pub storage_error: Option<String>,
     pub persistence_status: Option<String>,
     pub cached_symbol_count: usize,
+    pub imported_library_count: usize,
+    pub imported_library_symbol_count: usize,
+    pub component_picker_open: bool,
     pub recent_count: usize,
     pub before_unload_warn: bool,
     pub online: bool,
@@ -121,6 +127,7 @@ pub struct WebStatusSnapshot {
     pub unoccluded_rect: Option<WebRect>,
     pub assistant_panel_rect: Option<WebRect>,
     pub spice_preview_rect: Option<WebRect>,
+    pub component_picker_rect: Option<WebRect>,
     pub registered_controls: Vec<String>,
 }
 
@@ -202,6 +209,9 @@ pub fn snapshot_ui(ui: &FerroSchemUi, hosts: &WebHosts, online: bool) -> WebStat
             .map(PersistenceStatus::status_slug)
             .map(str::to_owned),
         cached_symbol_count: hosts.file.cached_symbol_count(),
+        imported_library_count: hosts.library.bundle_count(),
+        imported_library_symbol_count: hosts.library.total_symbol_count(),
+        component_picker_open: ui.component_picker.open,
         recent_count: ui.recent_docs.len(),
         before_unload_warn: should_warn_before_unload(ui, &hosts.storage),
         online,
@@ -209,6 +219,7 @@ pub fn snapshot_ui(ui: &FerroSchemUi, hosts: &WebHosts, online: bool) -> WebStat
         unoccluded_rect: ui.last_layout.unoccluded_rect.map(WebRect::from),
         assistant_panel_rect: ui.last_layout.assistant_panel_rect.map(WebRect::from),
         spice_preview_rect: ui.last_layout.spice_preview_rect.map(WebRect::from),
+        component_picker_rect: ui.last_layout.component_picker_rect.map(WebRect::from),
         registered_controls: ui.last_layout.registered_controls.iter().cloned().collect(),
     }
 }
@@ -238,6 +249,9 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
             }
             PlatformRequest::OpenFileDialog => {
                 hosts.file.dispatch_open_dialog();
+            }
+            PlatformRequest::ImportLibraryFolder => {
+                hosts.library.request_import_folder();
             }
             PlatformRequest::OpenRecent { id } => {
                 hosts.storage.request_open_recent(ui, id);
@@ -496,8 +510,10 @@ pub fn apply_bridge_command(
             snapshot_json(ui, hosts, online)
         }
         "storage_flush" => {
-            hosts.storage.flush_now(ui, &hosts.file);
-            let _ = hosts.storage.pump_events(ui, &mut hosts.file);
+            hosts.storage.flush_now(ui, &hosts.file, &hosts.library);
+            let _ = hosts
+                .storage
+                .pump_events(ui, &mut hosts.file, &mut hosts.library);
             snapshot_json(ui, hosts, online)
         }
         "open_recent" => {
@@ -506,8 +522,30 @@ pub fn apply_bridge_command(
                 .and_then(Value::as_str)
                 .ok_or_else(|| "missing string `id` for `open_recent`".to_owned())?;
             hosts.storage.request_open_recent(ui, id.to_owned());
-            let _ = hosts.storage.pump_events(ui, &mut hosts.file);
+            let _ = hosts
+                .storage
+                .pump_events(ui, &mut hosts.file, &mut hosts.library);
             snapshot_json(ui, hosts, online)
+        }
+        "open_component_picker" => {
+            ui.open_component_picker();
+            snapshot_json(ui, hosts, online)
+        }
+        "close_component_picker" => {
+            ui.close_component_picker();
+            snapshot_json(ui, hosts, online)
+        }
+        "import_library_bundle" => apply_import_library_bundle(ui, hosts, online, params),
+        "remove_library_bundle" => {
+            let name = params
+                .get("name")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "missing string `name` for `remove_library_bundle`".to_owned())?;
+            let removed = hosts.library.remove_bundle(ui, name);
+            Ok(json!({
+                "removed": removed,
+                "snapshot": snapshot_ui(ui, hosts, online),
+            }))
         }
         "export_spice" => {
             if ui.session.document.as_schematic().is_none() {
@@ -615,6 +653,48 @@ fn apply_ingest_files(
         }
     }
     snapshot_json(ui, hosts, online)
+}
+
+fn apply_import_library_bundle(
+    ui: &mut FerroSchemUi,
+    hosts: &mut WebHosts,
+    online: bool,
+    params: &Value,
+) -> Result<Value, String> {
+    let name = params
+        .get("name")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "missing string `name` for `import_library_bundle`".to_owned())?
+        .to_owned();
+    let arr = params
+        .get("files")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "missing array `files` for `import_library_bundle`".to_owned())?;
+    let max_files = MAX_WEB_LIB_SYMBOLS + MAX_WEB_LIB_MODELS;
+    if arr.len() > max_files {
+        return Err(format!("library bundle exceeds {max_files} file limit"));
+    }
+    let mut picked = Vec::with_capacity(arr.len());
+    for entry in arr {
+        let fname = entry
+            .get("name")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "each bundle file must have string `name`".to_owned())?;
+        let text = entry
+            .get("text")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "each bundle file must have string `text`".to_owned())?;
+        picked.push(WebPickedFile::from_bytes(
+            fname,
+            text.as_bytes().to_vec(),
+            None,
+        ));
+    }
+    let summary = hosts.library.ingest_library_files(ui, name, picked)?;
+    Ok(json!({
+        "summary": summary,
+        "snapshot": snapshot_ui(ui, hosts, online),
+    }))
 }
 
 #[derive(Debug, Default)]

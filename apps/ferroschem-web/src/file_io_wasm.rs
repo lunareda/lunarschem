@@ -13,6 +13,10 @@ use crate::file_io::{
     MAX_OPEN_BATCH_FILES, MAX_WEB_FILE_BYTES, WebFileAction, WebFileChannel, WebFileEvent,
     WebOpenSource, WebPickedFile,
 };
+use crate::library_web::{
+    MAX_WEB_LIB_FILE_BYTES, MAX_WEB_LIB_MODELS, MAX_WEB_LIB_SYMBOLS, WebLibraryChannel,
+    WebLibraryEvent,
+};
 
 #[wasm_bindgen(inline_js = r#"
 const fileHandles = new Map();
@@ -192,9 +196,113 @@ export async function ferroschem_fs_save_as(suggestedName, isSymbol, nativeText,
 export function ferroschem_fs_forget_handle(handleId) {
   fileHandles.delete(handleId);
 }
+
+function isLibraryAssetName(name) {
+  return /\.(sym|fsym|lib|spice|sp|inc|mod|cir)$/i.test(name || "");
+}
+
+async function collectDirHandle(dirHandle, prefix, depth, maxDepth, maxFiles, maxBytes, out) {
+  if (depth > maxDepth || out.length >= maxFiles) return;
+  for await (const [entryName, handle] of dirHandle.entries()) {
+    if (out.length >= maxFiles) break;
+    if (!entryName || entryName.startsWith(".")) continue;
+    const rel = prefix ? `${prefix}/${entryName}` : entryName;
+    if (handle.kind === "directory") {
+      await collectDirHandle(handle, rel, depth + 1, maxDepth, maxFiles, maxBytes, out);
+    } else if (handle.kind === "file" && isLibraryAssetName(entryName)) {
+      const file = await handle.getFile();
+      const read = await readBrowserFile(file, maxBytes, null);
+      read.name = rel;
+      out.push(read);
+    }
+  }
+}
+
+function importFolderWithInput(maxFiles, maxBytes) {
+  return new Promise((resolve, reject) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.multiple = true;
+    input.setAttribute("webkitdirectory", "");
+    input.setAttribute("directory", "");
+    input.style.display = "none";
+    document.body.appendChild(input);
+
+    let settled = false;
+    const cleanup = () => {
+      if (input.parentNode) {
+        input.parentNode.removeChild(input);
+      }
+    };
+
+    input.addEventListener("change", async () => {
+      if (settled) return;
+      settled = true;
+      try {
+        const list = Array.from(input.files || []);
+        let bundleName = "imported_library";
+        const out = [];
+        for (const f of list) {
+          if (out.length >= maxFiles) break;
+          const relRaw = (f.webkitRelativePath || f.name || "").replace(/\\/g, "/");
+          const parts = relRaw.split("/").filter(Boolean);
+          let rel = relRaw;
+          if (parts.length > 1) {
+            if (bundleName === "imported_library") {
+              bundleName = parts[0];
+            }
+            rel = parts.slice(1).join("/");
+          }
+          if (!isLibraryAssetName(rel)) continue;
+          const read = await readBrowserFile(f, maxBytes, null);
+          read.name = rel;
+          out.push(read);
+        }
+        cleanup();
+        resolve({ cancelled: out.length === 0, bundle_name: bundleName, files: out });
+      } catch (err) {
+        cleanup();
+        reject(err);
+      }
+    }, { once: true });
+
+    input.addEventListener("cancel", () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve({ cancelled: true, bundle_name: "", files: [] });
+    }, { once: true });
+
+    input.click();
+  });
+}
+
+export async function ferroschem_fs_import_folder(maxFiles, maxBytes) {
+  if (typeof window.showDirectoryPicker === "function") {
+    try {
+      const dirHandle = await window.showDirectoryPicker({ mode: "read" });
+      const out = [];
+      await collectDirHandle(dirHandle, "", 0, 6, maxFiles, maxBytes, out);
+      return {
+        cancelled: false,
+        bundle_name: dirHandle.name || "imported_library",
+        files: out,
+      };
+    } catch (err) {
+      if (isAbortError(err)) {
+        return { cancelled: true, bundle_name: "", files: [] };
+      }
+      if (!isPickerUnsupportedError(err)) {
+        throw err;
+      }
+    }
+  }
+  return importFolderWithInput(maxFiles, maxBytes);
+}
 "#)]
 extern "C" {
     fn ferroschem_fs_open(max_files: u32, max_bytes: u32) -> js_sys::Promise;
+    fn ferroschem_fs_import_folder(max_files: u32, max_bytes: u32) -> js_sys::Promise;
     fn ferroschem_fs_save_handle(
         handle_id: u32,
         fallback_name: &str,
@@ -212,6 +320,55 @@ extern "C" {
 
 pub(crate) fn forget_handle(handle_id: u32) {
     ferroschem_fs_forget_handle(handle_id);
+}
+
+pub(crate) fn trigger_import_library_folder(channel: WebLibraryChannel) {
+    spawn_local(async move {
+        let event = run_import_folder().await;
+        channel.push_event(event);
+    });
+}
+
+async fn run_import_folder() -> WebLibraryEvent {
+    let max_files = (MAX_WEB_LIB_SYMBOLS + MAX_WEB_LIB_MODELS) as u32;
+    let promise = ferroschem_fs_import_folder(max_files, MAX_WEB_LIB_FILE_BYTES as u32);
+    let val = match JsFuture::from(promise).await {
+        Ok(v) => v,
+        Err(err) => {
+            return WebLibraryEvent::Error(format!("folder import failed: {}", js_err(&err)));
+        }
+    };
+    if prop_bool(&val, "cancelled").unwrap_or(false) {
+        return WebLibraryEvent::Cancelled;
+    }
+    let bundle_name =
+        prop_string(&val, "bundle_name").unwrap_or_else(|| "imported_library".to_owned());
+    let Ok(files_val) = js_sys::Reflect::get(&val, &JsValue::from_str("files")) else {
+        return WebLibraryEvent::Error("folder picker returned invalid payload".to_owned());
+    };
+    let files_arr = js_sys::Array::from(&files_val);
+    let mut files = Vec::with_capacity(files_arr.length() as usize);
+    for item in files_arr.iter() {
+        let name = prop_string(&item, "name").unwrap_or_default();
+        let too_large = prop_bool(&item, "too_large").unwrap_or(false);
+        let declared_size_bytes = if too_large {
+            prop_f64(&item, "size").map(|n| n.max(0.0) as u64)
+        } else {
+            None
+        };
+        let bytes = js_sys::Reflect::get(&item, &JsValue::from_str("bytes"))
+            .ok()
+            .and_then(|v| v.dyn_into::<js_sys::Uint8Array>().ok())
+            .map(|arr| arr.to_vec())
+            .unwrap_or_default();
+        files.push(WebPickedFile {
+            name,
+            bytes,
+            handle_id: None,
+            declared_size_bytes,
+        });
+    }
+    WebLibraryEvent::Imported { bundle_name, files }
 }
 
 pub(crate) fn dispatch(action: WebFileAction, channel: WebFileChannel) {

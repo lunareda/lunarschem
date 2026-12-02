@@ -13,6 +13,7 @@ use ferroschem_ui_egui::{FerroSchemUi, NavigationPreset, RecentDocEntry, UiTheme
 use serde::{Deserialize, Serialize};
 
 use crate::file_io::MAX_WEB_FILE_BYTES;
+use crate::library_web::PersistedLibraryBundle;
 
 /// Current schema version for all persisted JSON records.
 pub const STORAGE_SCHEMA_VERSION: u32 = 1;
@@ -32,6 +33,8 @@ pub const KEY_PREFS: &str = "prefs_v1";
 pub const KEY_WORKSPACE: &str = "workspace_v1";
 /// Storage key for versioned companion `.sym`/`.fsym` symbol cache.
 pub const KEY_SYMBOLS: &str = "symbols_v1";
+/// Storage key for imported browser folder / PDK bundles.
+pub const KEY_LIBRARIES: &str = "libraries_v1";
 
 /// Build the storage key for an individual saved/recent document record.
 #[must_use]
@@ -50,6 +53,8 @@ pub struct PersistedPreferences {
     pub navigation_preset: String,
     pub scroll_zooms: bool,
     pub show_ai_features: bool,
+    #[serde(default)]
+    pub favorite_components: Vec<String>,
 }
 
 impl PersistedPreferences {
@@ -65,6 +70,7 @@ impl PersistedPreferences {
             navigation_preset: ui.navigation.preset.slug().to_owned(),
             scroll_zooms: ui.navigation.scroll_zooms,
             show_ai_features: ui.show_ai_features,
+            favorite_components: ui.component_picker.favorites.iter().cloned().collect(),
         }
     }
 
@@ -83,6 +89,8 @@ impl PersistedPreferences {
         }
         ui.navigation.scroll_zooms = self.scroll_zooms;
         ui.set_show_ai_features(self.show_ai_features);
+        ui.component_picker
+            .set_favorites(self.favorite_components.clone());
     }
 }
 
@@ -114,6 +122,13 @@ pub struct PersistedSymbols {
     pub symbols: BTreeMap<String, String>,
 }
 
+/// Versioned imported browser folder / PDK bundles.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PersistedLibraries {
+    pub schema_version: u32,
+    pub bundles: Vec<PersistedLibraryBundle>,
+}
+
 /// Versioned standalone document stored under `doc:<id>` so closed `Recent` items can re-open.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PersistedSavedDoc {
@@ -131,6 +146,7 @@ pub enum WebStorageEvent {
         prefs_json: Option<String>,
         workspace_json: Option<String>,
         symbols_json: Option<String>,
+        libraries_json: Option<String>,
     },
     DocumentLoaded {
         doc_id: String,
@@ -233,7 +249,7 @@ impl MemoryStorageBackend {
 
 impl WebStorageBackend for MemoryStorageBackend {
     fn load_bootstrap(&self, channel: WebStorageChannel) {
-        let (prefs_json, workspace_json, symbols_json) = self
+        let (prefs_json, workspace_json, symbols_json, libraries_json) = self
             .entries
             .lock()
             .map(|guard| {
@@ -241,13 +257,15 @@ impl WebStorageBackend for MemoryStorageBackend {
                     guard.get(KEY_PREFS).cloned(),
                     guard.get(KEY_WORKSPACE).cloned(),
                     guard.get(KEY_SYMBOLS).cloned(),
+                    guard.get(KEY_LIBRARIES).cloned(),
                 )
             })
-            .unwrap_or((None, None, None));
+            .unwrap_or((None, None, None, None));
         channel.push_event(WebStorageEvent::BootstrapLoaded {
             prefs_json,
             workspace_json,
             symbols_json,
+            libraries_json,
         });
     }
 

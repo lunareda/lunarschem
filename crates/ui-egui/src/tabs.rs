@@ -25,6 +25,8 @@ use crate::types::{AppView, UiConnectivityCache, UiNetDetails};
 pub enum PlatformRequest {
     /// Prompt the user to pick a `.sch`, `.sym`, `.fsch`, or `.fsym` file to open in a tab.
     OpenFileDialog,
+    /// Prompt the user to pick a symbol / PDK folder (or bundle) to import into the library.
+    ImportLibraryFolder,
     /// Re-open a document previously recorded in the Start/Home page `Recent` list.
     OpenRecent { id: String },
     /// Save `tab_id` directly to its known `path` with the serialized document `text`.
@@ -563,6 +565,12 @@ impl FerroSchemUi {
                 self.last_command_error = Some(err.to_string());
             }
         }
+    }
+
+    /// Enqueue [`PlatformRequest::ImportLibraryFolder`] so the host opens a folder/PDK picker.
+    pub fn request_import_library_folder(&mut self) {
+        self.platform_requests
+            .push(PlatformRequest::ImportLibraryFolder);
     }
 
     fn activate_fresh_session(&mut self, mut session: Session, source_path: Option<String>) -> u64 {

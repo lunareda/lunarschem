@@ -15,8 +15,8 @@ use web_sys::{
 };
 
 use crate::storage::{
-    KEY_PREFS, KEY_SYMBOLS, KEY_WORKSPACE, WebStorageBackend, WebStorageChannel, WebStorageEvent,
-    doc_storage_key,
+    KEY_LIBRARIES, KEY_PREFS, KEY_SYMBOLS, KEY_WORKSPACE, WebStorageBackend, WebStorageChannel,
+    WebStorageEvent, doc_storage_key,
 };
 
 const DB_NAME: &str = "ferroschem_ide";
@@ -38,11 +38,12 @@ impl WebStorageBackend for IndexedDbBackend {
     fn load_bootstrap(&self, channel: WebStorageChannel) {
         spawn_local(async move {
             match run_load_bootstrap().await {
-                Ok((prefs_json, workspace_json, symbols_json)) => {
+                Ok((prefs_json, workspace_json, symbols_json, libraries_json)) => {
                     channel.push_event(WebStorageEvent::BootstrapLoaded {
                         prefs_json,
                         workspace_json,
                         symbols_json,
+                        libraries_json,
                     });
                 }
                 Err(err) => {
@@ -51,6 +52,7 @@ impl WebStorageBackend for IndexedDbBackend {
                         prefs_json: None,
                         workspace_json: None,
                         symbols_json: None,
+                        libraries_json: None,
                     });
                     channel.push_event(WebStorageEvent::Error(format!(
                         "offline storage unavailable: {err}"
@@ -194,13 +196,21 @@ async fn get_from_store(db: &IdbDatabase, key: &str) -> Result<Option<String>, S
     Ok(val.as_string())
 }
 
-async fn run_load_bootstrap() -> Result<(Option<String>, Option<String>, Option<String>), String> {
+type BootstrapTuple = (
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
+
+async fn run_load_bootstrap() -> Result<BootstrapTuple, String> {
     let db = open_database().await?;
     let prefs = get_from_store(&db, KEY_PREFS).await;
     let workspace = get_from_store(&db, KEY_WORKSPACE).await;
     let symbols = get_from_store(&db, KEY_SYMBOLS).await;
+    let libraries = get_from_store(&db, KEY_LIBRARIES).await;
     db.close();
-    Ok((prefs?, workspace?, symbols?))
+    Ok((prefs?, workspace?, symbols?, libraries?))
 }
 
 async fn run_get(key: &str) -> Result<Option<String>, String> {

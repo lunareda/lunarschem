@@ -282,21 +282,12 @@ pub struct WireDrawState {
 }
 
 /// Transient state for interactive symbol placement (`Place [I]`).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct PlaceToolState {
     pub symbol: String,
     pub rot: Rotation,
     pub flip: bool,
-}
-
-impl Default for PlaceToolState {
-    fn default() -> Self {
-        Self {
-            symbol: String::new(),
-            rot: Rotation::Deg0,
-            flip: false,
-        }
-    }
+    pub prop_overrides: BTreeMap<String, String>,
 }
 
 /// Transient state while click-dragging selected objects before committing `edit.move`.
@@ -319,6 +310,7 @@ pub struct ShellLayoutSnapshot {
     pub assistant_panel_rect: Option<Rect>,
     pub nav_pill_rect: Option<Rect>,
     pub spice_preview_rect: Option<Rect>,
+    pub component_picker_rect: Option<Rect>,
     pub registered_controls: BTreeSet<String>,
     pub control_rects: BTreeMap<String, Rect>,
 }
