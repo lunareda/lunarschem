@@ -1,0 +1,606 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! `ferroschem-cli sim-bridge` subcommand: opt-in loopback HTTP/1.1 bridge
+//! allowing the FerroSchem Web IDE ("Local Power Mode") to invoke native
+//! `ngspice` safely with 256-bit Bearer token auth, strict CORS origin
+//! allowlisting, single-flight execution, and deck safety guards.
+
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use ferroschem_engine::base64;
+use ferroschem_mcp::control::{constant_time_eq, generate_token};
+use ferroschem_sim::{
+    DEFAULT_TIMEOUT_MS, MAX_DECK_BYTES, MAX_RAW_BYTES, NativeNgspiceBackend, SimBackend, SimError,
+    SimRequest,
+};
+use serde_json::{Value, json};
+
+use crate::print_usage;
+
+pub(crate) const DEFAULT_BRIDGE_PORT: u16 = 17410;
+const MAX_HTTP_HEADER_BYTES: usize = 32 * 1024;
+const MAX_BRIDGE_BODY_BYTES: usize = MAX_DECK_BYTES + 16 * 1024;
+const HTTP_IO_TIMEOUT: Duration = Duration::from_secs(10);
+
+#[derive(Debug, Clone)]
+pub(crate) struct SimBridgeConfig {
+    pub(crate) port: u16,
+    pub(crate) token: String,
+    pub(crate) allowed_origins: Vec<String>,
+    pub(crate) sandbox_include_dirs: Vec<PathBuf>,
+    pub(crate) timeout_ms: u64,
+    pub(crate) ngspice_bin: Option<PathBuf>,
+    pub(crate) json_startup: bool,
+}
+
+fn next_flag(args: &[String], idx: &mut usize, flag: &str) -> Result<String, String> {
+    *idx += 1;
+    args.get(*idx)
+        .cloned()
+        .ok_or_else(|| format!("missing value after `{flag}`"))
+}
+
+pub(crate) fn parse_sim_bridge_args(args: &[String]) -> Result<SimBridgeConfig, String> {
+    let mut port = DEFAULT_BRIDGE_PORT;
+    let mut token: Option<String> = None;
+    let mut allowed_origins = Vec::new();
+    let mut sandbox_include_dirs = Vec::new();
+    let mut timeout_ms = DEFAULT_TIMEOUT_MS;
+    let mut ngspice_bin: Option<PathBuf> = None;
+    let mut json_startup = false;
+
+    let mut i = 0;
+    while i < args.len() {
+        let Some(arg) = args.get(i) else {
+            break;
+        };
+        match arg.as_str() {
+            "--port" => {
+                let p = next_flag(args, &mut i, "--port")?;
+                port = p
+                    .parse::<u16>()
+                    .map_err(|_| format!("invalid `--port` `{p}`"))?;
+            }
+            "--token" => {
+                let tok = next_flag(args, &mut i, "--token")?;
+                if tok.trim().is_empty() {
+                    return Err("`--token` cannot be empty".to_owned());
+                }
+                token = Some(tok);
+            }
+            "--allow-origin" => {
+                allowed_origins.push(next_flag(args, &mut i, "--allow-origin")?);
+            }
+            "--sandbox-includes" => {
+                sandbox_include_dirs.push(PathBuf::from(next_flag(
+                    args,
+                    &mut i,
+                    "--sandbox-includes",
+                )?));
+            }
+            "--timeout" => {
+                let secs = next_flag(args, &mut i, "--timeout")?
+                    .parse::<u64>()
+                    .map_err(|_| "invalid `--timeout` seconds".to_owned())?;
+                timeout_ms = secs.saturating_mul(1_000);
+            }
+            "--ngspice" => {
+                ngspice_bin = Some(PathBuf::from(next_flag(args, &mut i, "--ngspice")?));
+            }
+            "--json" => {
+                json_startup = true;
+            }
+            "--help" | "-h" => {
+                print_usage();
+                return Err("help requested".to_owned());
+            }
+            flag => return Err(format!("unknown flag `{flag}`")),
+        }
+        i += 1;
+    }
+
+    let resolved_token = match token {
+        Some(t) => t,
+        None => generate_token()?,
+    };
+
+    Ok(SimBridgeConfig {
+        port,
+        token: resolved_token,
+        allowed_origins,
+        sandbox_include_dirs,
+        timeout_ms,
+        ngspice_bin,
+        json_startup,
+    })
+}
+
+pub(crate) fn run_sim_bridge(args: &[String]) -> Result<(), String> {
+    let cfg = parse_sim_bridge_args(args)?;
+    let mut backend = match &cfg.ngspice_bin {
+        Some(bin) => NativeNgspiceBackend::with_binary(bin),
+        None => NativeNgspiceBackend::default(),
+    };
+    backend.default_timeout_ms = cfg.timeout_ms;
+    if !cfg.sandbox_include_dirs.is_empty() {
+        backend.sandbox_include_dirs = Some(cfg.sandbox_include_dirs.clone());
+    }
+    let ngspice_version = backend.probe_version().map_err(|e| e.to_string())?;
+
+    let bind_addr = SocketAddr::from(([127, 0, 0, 1], cfg.port));
+    let listener = TcpListener::bind(bind_addr)
+        .map_err(|e| format!("failed to bind sim-bridge on {bind_addr}: {e}"))?;
+    let local_addr = listener
+        .local_addr()
+        .map_err(|e| format!("failed to inspect local_addr: {e}"))?;
+
+    if cfg.json_startup {
+        let info = json!({
+            "addr": local_addr.to_string(),
+            "token": cfg.token,
+            "ngspice_version": ngspice_version,
+            "allowed_origins": cfg.allowed_origins,
+        });
+        println!("{info}");
+        let _ = io::stdout().flush();
+    } else {
+        println!(
+            "ferroschem sim-bridge listening on http://{local_addr} ({ngspice_version})\n  token: {}",
+            cfg.token
+        );
+        let _ = io::stdout().flush();
+    }
+
+    let state = Arc::new(BridgeState {
+        backend,
+        ngspice_version,
+        token: cfg.token,
+        allowed_origins: cfg.allowed_origins,
+        run_lock: Mutex::new(()),
+    });
+
+    for stream in listener.incoming() {
+        match stream {
+            Ok(stream) => {
+                let state_ref = Arc::clone(&state);
+                std::thread::spawn(move || {
+                    let _ = handle_http_connection(stream, &state_ref);
+                });
+            }
+            Err(err) => {
+                eprintln!("sim-bridge accept error: {err}");
+            }
+        }
+    }
+    Ok(())
+}
+
+struct BridgeState {
+    backend: NativeNgspiceBackend,
+    ngspice_version: String,
+    token: String,
+    allowed_origins: Vec<String>,
+    run_lock: Mutex<()>,
+}
+
+/// Strict CORS origin check: never permits `*`, permits loopback `localhost`/`127.0.0.1`
+/// (with optional port), `https://schem.ferroeda.org`, and explicit `--allow-origin` entries.
+pub(crate) fn is_allowed_origin(origin: &str, extra_allowed: &[String]) -> bool {
+    let trimmed = origin.trim();
+    if trimmed.is_empty() || trimmed == "*" || trimmed.eq_ignore_ascii_case("null") {
+        return false;
+    }
+    if trimmed == "https://schem.ferroeda.org" {
+        return true;
+    }
+    if extra_allowed.iter().any(|allowed| allowed == trimmed) {
+        return true;
+    }
+    is_http_loopback_origin(trimmed, "http://localhost")
+        || is_http_loopback_origin(trimmed, "http://127.0.0.1")
+}
+
+fn is_http_loopback_origin(origin: &str, base: &str) -> bool {
+    let Some(rest) = origin.strip_prefix(base) else {
+        return false;
+    };
+    if rest.is_empty() {
+        return true;
+    }
+    let Some(port_str) = rest.strip_prefix(':') else {
+        return false;
+    };
+    !port_str.is_empty()
+        && port_str.bytes().all(|b| b.is_ascii_digit())
+        && port_str.parse::<u16>().is_ok()
+}
+
+struct ParsedHttpRequest {
+    method: String,
+    path: String,
+    origin: Option<String>,
+    authorization: Option<String>,
+    body: Vec<u8>,
+}
+
+fn handle_http_connection(mut stream: TcpStream, state: &BridgeState) -> io::Result<()> {
+    let _ = stream.set_read_timeout(Some(HTTP_IO_TIMEOUT));
+    let _ = stream.set_write_timeout(Some(HTTP_IO_TIMEOUT));
+
+    let req = match read_http_request(&stream) {
+        Ok(req) => req,
+        Err((status, reason, msg)) => {
+            return write_json_response(
+                &mut stream,
+                status,
+                reason,
+                None,
+                &json!({ "error": msg }),
+            );
+        }
+    };
+
+    let allowed_origin = if let Some(origin) = req.origin.as_deref() {
+        if !is_allowed_origin(origin, &state.allowed_origins) {
+            return write_json_response(
+                &mut stream,
+                403,
+                "Forbidden",
+                None,
+                &json!({ "error": "origin not in sim-bridge CORS allowlist" }),
+            );
+        }
+        Some(origin)
+    } else {
+        None
+    };
+
+    if req.method == "OPTIONS" {
+        return write_empty_response(&mut stream, 204, "No Content", allowed_origin);
+    }
+
+    if req.method == "GET" && req.path == "/health" {
+        return write_json_response(
+            &mut stream,
+            200,
+            "OK",
+            allowed_origin,
+            &json!({
+                "status": "ok",
+                "backend": state.backend.name(),
+                "ngspice_version": state.ngspice_version,
+                "max_deck_bytes": MAX_DECK_BYTES,
+                "max_raw_bytes": MAX_RAW_BYTES,
+            }),
+        );
+    }
+
+    if req.method == "POST" && req.path == "/v1/sim/run" {
+        if !verify_bearer(req.authorization.as_deref(), &state.token) {
+            return write_json_response(
+                &mut stream,
+                401,
+                "Unauthorized",
+                allowed_origin,
+                &json!({ "error": "missing or invalid Bearer token" }),
+            );
+        }
+
+        let Ok(_guard) = state.run_lock.try_lock() else {
+            return write_json_response(
+                &mut stream,
+                429,
+                "Too Many Requests",
+                allowed_origin,
+                &json!({ "error": "another simulation is already running on sim-bridge" }),
+            );
+        };
+
+        let body_json: Value = match serde_json::from_slice(&req.body) {
+            Ok(v) => v,
+            Err(e) => {
+                return write_json_response(
+                    &mut stream,
+                    400,
+                    "Bad Request",
+                    allowed_origin,
+                    &json!({ "error": format!("invalid JSON request body: {e}") }),
+                );
+            }
+        };
+        let Some(deck) = body_json.get("deck").and_then(Value::as_str) else {
+            return write_json_response(
+                &mut stream,
+                400,
+                "Bad Request",
+                allowed_origin,
+                &json!({ "error": "missing string field `deck`" }),
+            );
+        };
+        let timeout_ms = body_json
+            .get("timeout_ms")
+            .and_then(Value::as_u64)
+            .unwrap_or(state.backend.default_timeout_ms);
+
+        let sim_req = SimRequest {
+            deck: deck.to_owned(),
+            timeout_ms,
+            working_dir: None,
+        };
+        return match state.backend.run(&sim_req) {
+            Ok(out) => write_json_response(
+                &mut stream,
+                200,
+                "OK",
+                allowed_origin,
+                &json!({
+                    "raw_base64": base64::encode(&out.raw_bytes),
+                    "log": out.log,
+                    "exit_code": out.exit_code,
+                    "duration_ms": out.duration_ms,
+                    "simulator_version": out.simulator_version,
+                }),
+            ),
+            Err(SimError::UnsafeDeck(msg) | SimError::InvalidConfig(msg)) => write_json_response(
+                &mut stream,
+                400,
+                "Bad Request",
+                allowed_origin,
+                &json!({ "error": msg }),
+            ),
+            Err(SimError::LimitExceeded(msg)) => write_json_response(
+                &mut stream,
+                413,
+                "Payload Too Large",
+                allowed_origin,
+                &json!({ "error": msg }),
+            ),
+            Err(SimError::Timeout { timeout_ms }) => write_json_response(
+                &mut stream,
+                504,
+                "Gateway Timeout",
+                allowed_origin,
+                &json!({ "error": format!("simulation timed out after {timeout_ms} ms") }),
+            ),
+            Err(SimError::BackendUnavailable(msg)) => write_json_response(
+                &mut stream,
+                503,
+                "Service Unavailable",
+                allowed_origin,
+                &json!({ "error": msg }),
+            ),
+            Err(err) => write_json_response(
+                &mut stream,
+                422,
+                "Unprocessable Entity",
+                allowed_origin,
+                &json!({ "error": err.to_string() }),
+            ),
+        };
+    }
+
+    write_json_response(
+        &mut stream,
+        404,
+        "Not Found",
+        allowed_origin,
+        &json!({ "error": format!("unknown route {} {}", req.method, req.path) }),
+    )
+}
+
+fn verify_bearer(auth_header: Option<&str>, expected_token: &str) -> bool {
+    let Some(raw) = auth_header else {
+        return false;
+    };
+    let trimmed = raw.trim();
+    let Some(prefix) = trimmed.get(..7) else {
+        return false;
+    };
+    if !prefix.eq_ignore_ascii_case("bearer ") {
+        return false;
+    }
+    let provided = trimmed.get(7..).unwrap_or("").trim();
+    constant_time_eq(provided.as_bytes(), expected_token.as_bytes())
+}
+
+fn read_http_request(stream: &TcpStream) -> Result<ParsedHttpRequest, (u16, &'static str, String)> {
+    let mut reader = BufReader::new(stream);
+    let mut header_bytes = 0_usize;
+    let mut lines: Vec<String> = Vec::new();
+
+    loop {
+        let mut line = String::new();
+        let mut line_reader = reader.by_ref().take((MAX_HTTP_HEADER_BYTES + 1) as u64);
+        let n = line_reader
+            .read_line(&mut line)
+            .map_err(|e| (400, "Bad Request", format!("read failed: {e}")))?;
+        if n == 0 {
+            return Err((
+                400,
+                "Bad Request",
+                "unexpected EOF in HTTP headers".to_owned(),
+            ));
+        }
+        header_bytes = header_bytes.saturating_add(n);
+        if header_bytes > MAX_HTTP_HEADER_BYTES {
+            return Err((
+                431,
+                "Request Header Fields Too Large",
+                "HTTP headers exceed 32 KiB limit".to_owned(),
+            ));
+        }
+        let trimmed = line.trim_end_matches(['\r', '\n']);
+        if trimmed.is_empty() {
+            break;
+        }
+        lines.push(trimmed.to_owned());
+    }
+
+    let request_line = lines
+        .first()
+        .ok_or_else(|| (400, "Bad Request", "missing HTTP request line".to_owned()))?;
+    let mut req_parts = request_line.split_ascii_whitespace();
+    let method = req_parts
+        .next()
+        .ok_or_else(|| (400, "Bad Request", "missing HTTP method".to_owned()))?
+        .to_ascii_uppercase();
+    let raw_target = req_parts
+        .next()
+        .ok_or_else(|| (400, "Bad Request", "missing HTTP path".to_owned()))?;
+    let path = raw_target
+        .split('?')
+        .next()
+        .unwrap_or(raw_target)
+        .to_owned();
+
+    let mut origin: Option<String> = None;
+    let mut authorization: Option<String> = None;
+    let mut content_length: usize = 0;
+
+    for hdr in lines.iter().skip(1) {
+        let Some((name, val)) = hdr.split_once(':') else {
+            continue;
+        };
+        let key = name.trim().to_ascii_lowercase();
+        let val = val.trim();
+        if key == "origin" {
+            origin = Some(val.to_owned());
+        } else if key == "authorization" {
+            authorization = Some(val.to_owned());
+        } else if key == "content-length" {
+            content_length = val.parse::<usize>().map_err(|_| {
+                (
+                    400,
+                    "Bad Request",
+                    "invalid Content-Length header".to_owned(),
+                )
+            })?;
+        } else if key == "transfer-encoding" && val.to_ascii_lowercase().contains("chunked") {
+            return Err((
+                411,
+                "Length Required",
+                "chunked transfer-encoding is not supported".to_owned(),
+            ));
+        }
+    }
+
+    if content_length > MAX_BRIDGE_BODY_BYTES {
+        return Err((
+            413,
+            "Payload Too Large",
+            format!("request body exceeds {MAX_BRIDGE_BODY_BYTES} bytes"),
+        ));
+    }
+
+    let mut body = vec![0_u8; content_length];
+    if content_length > 0 {
+        reader
+            .read_exact(&mut body)
+            .map_err(|e| (400, "Bad Request", format!("incomplete request body: {e}")))?;
+    }
+
+    Ok(ParsedHttpRequest {
+        method,
+        path,
+        origin,
+        authorization,
+        body,
+    })
+}
+
+fn write_cors_headers(out: &mut String, allowed_origin: Option<&str>) {
+    if let Some(origin) = allowed_origin {
+        out.push_str(&format!(
+            "Access-Control-Allow-Origin: {origin}\r\n\
+             Vary: Origin\r\n\
+             Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n\
+             Access-Control-Allow-Headers: Authorization, Content-Type\r\n\
+             Access-Control-Max-Age: 600\r\n"
+        ));
+    }
+}
+
+fn write_empty_response(
+    stream: &mut TcpStream,
+    status: u16,
+    reason: &str,
+    allowed_origin: Option<&str>,
+) -> io::Result<()> {
+    let mut head = format!(
+        "HTTP/1.1 {status} {reason}\r\n\
+         Content-Length: 0\r\n\
+         Connection: close\r\n"
+    );
+    write_cors_headers(&mut head, allowed_origin);
+    head.push_str("\r\n");
+    stream.write_all(head.as_bytes())?;
+    stream.flush()
+}
+
+fn write_json_response(
+    stream: &mut TcpStream,
+    status: u16,
+    reason: &str,
+    allowed_origin: Option<&str>,
+    body: &Value,
+) -> io::Result<()> {
+    let json_bytes = serde_json::to_vec(body).unwrap_or_else(|_| b"{}".to_vec());
+    let mut head = format!(
+        "HTTP/1.1 {status} {reason}\r\n\
+         Content-Type: application/json\r\n\
+         Content-Length: {}\r\n\
+         Connection: close\r\n",
+        json_bytes.len()
+    );
+    write_cors_headers(&mut head, allowed_origin);
+    head.push_str("\r\n");
+    stream.write_all(head.as_bytes())?;
+    stream.write_all(&json_bytes)?;
+    stream.flush()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cors_allowlist_blocks_wildcard_and_evil_origins() {
+        let extra = vec!["https://preview.ferroeda.org".to_owned()];
+        assert!(is_allowed_origin("http://localhost:8080", &extra));
+        assert!(is_allowed_origin("http://localhost", &extra));
+        assert!(is_allowed_origin("http://127.0.0.1:5173", &extra));
+        assert!(is_allowed_origin("https://schem.ferroeda.org", &extra));
+        assert!(is_allowed_origin("https://preview.ferroeda.org", &extra));
+
+        assert!(!is_allowed_origin("*", &extra));
+        assert!(!is_allowed_origin("null", &extra));
+        assert!(!is_allowed_origin("https://evil.example.com", &extra));
+        assert!(!is_allowed_origin("http://localhost.evil.com", &extra));
+        assert!(!is_allowed_origin("http://127.0.0.1:99999", &extra));
+    }
+
+    #[test]
+    fn parses_sim_bridge_cli_flags() -> Result<(), String> {
+        let cfg = parse_sim_bridge_args(&[
+            "--port".into(),
+            "0".into(),
+            "--token".into(),
+            "abc123".into(),
+            "--allow-origin".into(),
+            "https://custom.local".into(),
+            "--timeout".into(),
+            "15".into(),
+            "--json".into(),
+        ])?;
+        assert_eq!(cfg.port, 0);
+        assert_eq!(cfg.token, "abc123");
+        assert_eq!(cfg.timeout_ms, 15_000);
+        assert!(cfg.json_startup);
+        assert_eq!(cfg.allowed_origins, vec!["https://custom.local".to_owned()]);
+        assert!(parse_sim_bridge_args(&["--token".into(), "".into()]).is_err());
+        Ok(())
+    }
+}

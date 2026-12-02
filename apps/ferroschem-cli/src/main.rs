@@ -16,6 +16,8 @@ mod export;
 mod mcp;
 mod netlist;
 mod render;
+mod sim;
+mod sim_bridge;
 
 use std::env;
 use std::process::ExitCode;
@@ -45,6 +47,10 @@ fn main() -> ExitCode {
         Some("exec") => run_subcommand(exec::run_exec(args.get(1..).unwrap_or(&[]))),
         Some("mcp") => run_subcommand(mcp::run_mcp(args.get(1..).unwrap_or(&[]))),
         Some("connect") => run_subcommand(connect::run_connect(args.get(1..).unwrap_or(&[]))),
+        Some("sim") => run_subcommand(sim::run_sim(args.get(1..).unwrap_or(&[]))),
+        Some("sim-bridge") => {
+            run_subcommand(sim_bridge::run_sim_bridge(args.get(1..).unwrap_or(&[])))
+        }
         Some("--help" | "-h" | "help") => {
             print_usage();
             ExitCode::SUCCESS
@@ -75,6 +81,8 @@ pub(crate) fn print_usage() {
          ferroschem-cli export <input> -o <output> [--format native|xschem] [--lib <dir>]... [--descend <inst>]... [--json]\n  \
          ferroschem-cli exec [<input> | --new] [--name <doc>] [--lib <dir>]... [--descend <inst>]... [--cmd <id> [<json>]]... [--batch <file|->] [--batch-label <label>] [-o <output>] [--format native|xschem] [--render <out>] [--palette <preset>] [--width N] [--height N] [--padding F] [--grid] [--netlist <out>] [--flat] [--json]\n  \
          ferroschem-cli mcp [--open <file>] [--lib <dir>]... [--descend <inst>]... | [--connect | --connect-session <file> | --addr <host:port> --token <tok>]\n  \
-         ferroschem-cli connect [--session <file> | --addr <host:port> --token <tok>] [--ping | <cmd-id> [<json>]]"
+         ferroschem-cli connect [--session <file> | --addr <host:port> --token <tok>] [--ping | <cmd-id> [<json>]]\n  \
+         ferroschem-cli sim [<input> | --raw <file>] [--lib <dir>]... [--descend <inst>]... [--op | --tran <step> <stop> [start] | --ac <dec|oct|lin> <pts> <f0> <f1> | --dc <src> <start> <stop> <step>] [--deck-out <file>] [--raw-out <file>] [--plot <file.svg|png>] [--signal <name>]... [--measure <name>]... [--op-summary] [--json]\n  \
+         ferroschem-cli sim-bridge [--port <N>] [--token <tok>] [--allow-origin <origin>]... [--sandbox-includes <dir>]... [--timeout <secs>] [--ngspice <bin>] [--json]"
     );
 }

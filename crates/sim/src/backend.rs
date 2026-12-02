@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Platform-agnostic [`SimBackend`] trait and bounded request/output types.
+
+use serde::{Deserialize, Serialize};
+
+use crate::SimError;
+
+/// Default simulation timeout (30 seconds).
+pub const DEFAULT_TIMEOUT_MS: u64 = 30_000;
+/// Maximum configurable simulation timeout (5 minutes).
+pub const MAX_TIMEOUT_MS: u64 = 300_000;
+/// Maximum SPICE deck size accepted by backends (2 MiB).
+pub const MAX_DECK_BYTES: usize = 2 * 1024 * 1024;
+/// Maximum combined stdout/stderr log size captured from a backend (2 MiB).
+pub const MAX_LOG_BYTES: usize = 2 * 1024 * 1024;
+
+/// Inputs sent to any [`SimBackend`] implementation (native, Web Worker, or HTTP bridge).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SimRequest {
+    pub deck: String,
+    pub timeout_ms: u64,
+    pub working_dir: Option<String>,
+}
+
+impl SimRequest {
+    /// Construct a simulation request using [`DEFAULT_TIMEOUT_MS`].
+    #[must_use]
+    pub fn new(deck: impl Into<String>) -> Self {
+        Self {
+            deck: deck.into(),
+            timeout_ms: DEFAULT_TIMEOUT_MS,
+            working_dir: None,
+        }
+    }
+}
+
+/// Raw `.raw` bytes and simulator diagnostics returned by a [`SimBackend`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SimOutput {
+    pub raw_bytes: Vec<u8>,
+    pub log: String,
+    pub exit_code: i32,
+    pub duration_ms: u64,
+    pub simulator_version: Option<String>,
+}
+
+/// Synchronous simulation execution backend (native `ngspice`, mock test runner, etc.).
+///
+/// Browser/WebAssembly hosts execute asynchronously via `sim.prepare` + Web Worker /
+/// `sim-bridge` + `sim.load_raw`, leaving `Session::sim_backend` unset when offline-async.
+pub trait SimBackend: Send + Sync + std::fmt::Debug {
+    /// Human-readable backend identifier (e.g. `"ngspice-native"`).
+    fn name(&self) -> &str;
+
+    /// Execute `request` and return `.raw` bytes plus simulator output logs.
+    fn run(&self, request: &SimRequest) -> Result<SimOutput, SimError>;
+}

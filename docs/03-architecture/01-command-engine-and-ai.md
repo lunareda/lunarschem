@@ -88,3 +88,9 @@ In M6 Phase 3, `xtask layers` adopts a clean 5-layer stack (`L0 core → L1 {for
 In M6 Phase 4, the thin host runners fulfill `PlatformRequest::Assistant*` without blocking the UI loop:
 - **Desktop (`apps/ferroschem-desktop/src/assistant_host.rs`):** `UreqTransport` (`ureq` v3, `http://`/`https://` validation, `4 MiB` response cap, `http_status_as_error(false)`) runs on bounded background worker threads (`MAX_IN_FLIGHT_HTTP = 4`) waking `egui` via `ctx.request_repaint()`, while `KeyringSecretStore` (`keyring` v3 with `apple-native`/`windows-native`/`linux-native`) stores API keys lazily in the OS keychain.
 - **Web (`apps/ferroschem-web/src/assistant_web.rs`, `bridge.rs`):** `WebAssistantHost` executes browser `fetch` via `wasm_bindgen_futures::spawn_local` + `web_sys` (`4 MiB` response cap), keeps API keys strictly in ephemeral tab RAM (`MemorySecretStore`), and exposes assistant controls (`set_ai_features`, `set_assistant_panel`, `configure_assistant`, `assistant_send`, `assistant_stop`, `assistant_clear`) on `window.ferroschem`.
+
+## SPICE Simulation & Waveform Commands (`L1 sim` + `L2 engine`, M8 Phase 2)
+
+In M8 Phase 2, `crates/sim` (`L1`, `wasm32`-clean except `native.rs`) and `crates/engine` (`sim.rs`, `sim_query.rs`) expose 11 `sim.*` verification commands (`sim.config.{get,set}`, `sim.prepare`, `sim.run`, `sim.load_raw`, `sim.clear`, `sim.signals`, `sim.sample`, `sim.measure`, `sim.plot.render`, `sim.op.summary`):
+- **Non-mutating & stale-aware:** Simulation results never mutate the active `Document` or `History`; `is_sim_stale()` compares `sim_document_revision` against `document_revision()`.
+- **Unified safety:** `validate_deck_safety` blocks `.control` shell/OS escapes (`shell`, `system`, `!`, `pipe`, `codeload`, `cshell`, backticks) everywhere (`prepare_deck`, `NativeNgspiceBackend`, `ferroschem-cli sim`, and `ferroschem-cli sim-bridge`), while `sim.plot.render` returns MCP `image/png` blocks alongside structured measurements.

@@ -938,6 +938,8 @@ version = "0.1.0"
 dependencies = [
  "ferroschem-engine",
  "ferroschem-mcp",
+ "ferroschem-sim",
+ "ferroschem-waveform",
  "serde_json",
 ]
 
@@ -972,6 +974,8 @@ dependencies = [
  "ferroschem-format",
  "ferroschem-netlist",
  "ferroschem-render",
+ "ferroschem-sim",
+ "ferroschem-waveform",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -1012,6 +1016,15 @@ dependencies = [
  "serde",
  "thiserror 2.0.21",
  "tiny-skia",
+]
+
+[[package]]
+name = "ferroschem-sim"
+version = "0.1.0"
+dependencies = [
+ "ferroschem-waveform",
+ "serde",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

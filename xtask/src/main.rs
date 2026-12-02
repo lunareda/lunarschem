@@ -12,6 +12,7 @@ const LAYERS: &[(&str, u8)] = &[
     ("format", 1),
     ("netlist", 1),
     ("render", 1),
+    ("sim", 1),
     ("engine", 2),
     ("mcp", 3),
     ("assistant", 3),

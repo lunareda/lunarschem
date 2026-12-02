@@ -23,11 +23,15 @@ mod registry;
 pub mod review;
 mod selection;
 mod sheet;
+mod sim;
+mod sim_query;
 
 use std::collections::{BTreeSet, VecDeque};
 
 use ferroschem_core::{Document, Point, Properties, Schematic};
 use ferroschem_render::MemoryLibrary;
+use ferroschem_sim::{AnalysisConfig, SimBackend};
+use ferroschem_waveform::WaveformDataset;
 use serde_json::Value;
 
 pub use diff::{
@@ -51,10 +55,14 @@ pub enum EngineError {
     Netlist(#[from] ferroschem_netlist::NetlistError),
     #[error("render error: {0}")]
     Render(#[from] ferroschem_render::RenderError),
+    #[error("simulation error: {0}")]
+    Sim(#[from] ferroschem_sim::SimError),
+    #[error("waveform error: {0}")]
+    Waveform(#[from] ferroschem_waveform::WaveformError),
 }
 
 /// An open design, its symbol/subcircuit library, canonical selection, undo history,
-/// active hierarchy stack, and review-before-apply proposal queue.
+/// active hierarchy stack, review-before-apply proposal queue, and simulation state.
 #[derive(Debug)]
 pub struct Session {
     pub document: Document,
@@ -71,6 +79,12 @@ pub struct Session {
     ai_review_before_apply: bool,
     proposals: VecDeque<StagedProposal>,
     next_proposal_id: u64,
+    sim_config: AnalysisConfig,
+    sim_dataset: Option<WaveformDataset>,
+    sim_last_deck: Option<String>,
+    sim_last_log: Option<String>,
+    sim_document_revision: Option<u64>,
+    sim_backend: Option<Box<dyn SimBackend>>,
 }
 
 impl Default for Session {
@@ -101,6 +115,12 @@ impl Default for Session {
             ai_review_before_apply: true,
             proposals: VecDeque::new(),
             next_proposal_id: 1,
+            sim_config: AnalysisConfig::default(),
+            sim_dataset: None,
+            sim_last_deck: None,
+            sim_last_log: None,
+            sim_document_revision: None,
+            sim_backend: None,
         }
     }
 }
@@ -135,6 +155,29 @@ impl Session {
     #[must_use]
     pub const fn proposals(&self) -> &VecDeque<StagedProposal> {
         &self.proposals
+    }
+
+    /// Attach or clear the synchronous simulation backend used by `sim.run`.
+    pub fn set_sim_backend(&mut self, backend: Option<Box<dyn SimBackend>>) {
+        self.sim_backend = backend;
+    }
+
+    /// Read-only view of the active simulation analysis configuration.
+    #[must_use]
+    pub const fn sim_config(&self) -> &AnalysisConfig {
+        &self.sim_config
+    }
+
+    /// Read-only view of the latest loaded simulation [`WaveformDataset`].
+    #[must_use]
+    pub const fn sim_dataset(&self) -> Option<&WaveformDataset> {
+        self.sim_dataset.as_ref()
+    }
+
+    /// Return `true` when a simulation dataset is loaded and the document was edited afterwards.
+    #[must_use]
+    pub fn is_sim_stale(&self) -> bool {
+        self.sim_dataset.is_some() && self.sim_document_revision != Some(self.document_revision)
     }
 
     pub(crate) const fn bump_revision(&mut self) {
@@ -245,6 +288,17 @@ impl Session {
             "ai.proposal.list" => Ok(self.cmd_ai_proposal_list()),
             "ai.proposal.approve" => self.cmd_ai_proposal_approve(params),
             "ai.proposal.reject" => self.cmd_ai_proposal_reject(params),
+            "sim.config.get" => self.cmd_sim_config_get(),
+            "sim.config.set" => self.cmd_sim_config_set(params),
+            "sim.prepare" => self.cmd_sim_prepare(params),
+            "sim.run" => self.cmd_sim_run(params),
+            "sim.load_raw" => self.cmd_sim_load_raw(params),
+            "sim.clear" => Ok(self.cmd_sim_clear()),
+            "sim.signals" => self.cmd_sim_signals(),
+            "sim.sample" => self.cmd_sim_sample(params),
+            "sim.measure" => self.cmd_sim_measure(params),
+            "sim.plot.render" => self.cmd_sim_plot_render(params),
+            "sim.op.summary" => self.cmd_sim_op_summary(params),
             other => Err(EngineError::UnknownCommand(other.to_owned())),
         }
     }

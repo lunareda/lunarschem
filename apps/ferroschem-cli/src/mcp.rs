@@ -8,6 +8,7 @@ use std::path::PathBuf;
 
 use ferroschem_engine::Session;
 use ferroschem_mcp::{CommandBackend, McpServer};
+use ferroschem_sim::NativeNgspiceBackend;
 use serde_json::Value;
 
 use crate::assets::{
@@ -198,7 +199,7 @@ pub(crate) fn run_mcp(args: &[String]) -> Result<(), String> {
         return server.serve_io(io::stdin().lock(), io::stdout().lock());
     }
 
-    let (session, search_dirs, loaded_files) = if let Some(path) = parsed.open.as_deref() {
+    let (mut session, search_dirs, loaded_files) = if let Some(path) = parsed.open.as_deref() {
         open_session_from_file(path, &parsed.lib_dirs, &parsed.descend_path)?
     } else {
         (
@@ -207,6 +208,7 @@ pub(crate) fn run_mcp(args: &[String]) -> Result<(), String> {
             BTreeSet::new(),
         )
     };
+    session.set_sim_backend(Some(Box::new(NativeNgspiceBackend::default())));
 
     let backend = CliMcpBackend {
         session,

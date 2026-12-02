@@ -1,0 +1,15 @@
+[package]
+name = "ferroschem-sim"
+description = "SPICE simulation deck preparation, ngspice .raw parser, and backend runner trait"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ferroschem-waveform.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

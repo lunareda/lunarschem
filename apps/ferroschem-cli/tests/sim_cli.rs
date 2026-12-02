@@ -1,0 +1,385 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! End-to-end live `ngspice` integration tests for `ferroschem-cli sim`,
+//! `ferroschem-cli exec --cmd sim.run`, and `ferroschem-cli sim-bridge`.
+
+use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+
+use ferroschem_engine::base64;
+use ferroschem_sim::{NativeNgspiceBackend, parse_raw_bytes};
+use ferroschem_waveform::{SignalData, analyze_bode};
+use serde_json::{Value, json};
+
+static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+
+struct TempDirGuard {
+    path: PathBuf,
+}
+
+impl TempDirGuard {
+    fn new(prefix: &str) -> Result<Self, Box<dyn std::error::Error>> {
+        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "ferroschem_sim_cli_{prefix}_{}_{}",
+            std::process::id(),
+            id
+        ));
+        fs::create_dir_all(&dir)?;
+        Ok(Self { path: dir })
+    }
+
+    fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+struct ChildGuard {
+    child: Child,
+}
+
+impl Drop for ChildGuard {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn cli_bin() -> &'static str {
+    env!("CARGO_BIN_EXE_ferroschem-cli")
+}
+
+fn ngspice_available() -> bool {
+    NativeNgspiceBackend::default().probe_version().is_ok()
+}
+
+fn send_http_request(
+    addr: &str,
+    method: &str,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: Option<&[u8]>,
+) -> Result<(u16, String, Vec<u8>), Box<dyn std::error::Error>> {
+    let mut stream = TcpStream::connect(addr)?;
+    stream.set_read_timeout(Some(Duration::from_secs(10)))?;
+    stream.set_write_timeout(Some(Duration::from_secs(10)))?;
+
+    let mut req = format!("{method} {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n");
+    for &(k, v) in headers {
+        req.push_str(&format!("{k}: {v}\r\n"));
+    }
+    if let Some(b) = body {
+        req.push_str(&format!(
+            "Content-Type: application/json\r\nContent-Length: {}\r\n",
+            b.len()
+        ));
+    }
+    req.push_str("\r\n");
+    stream.write_all(req.as_bytes())?;
+    if let Some(b) = body {
+        stream.write_all(b)?;
+    }
+    stream.flush()?;
+
+    let mut raw_resp = Vec::new();
+    stream.read_to_end(&mut raw_resp)?;
+    let split = raw_resp
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .ok_or("missing HTTP header terminator")?;
+    let head = std::str::from_utf8(raw_resp.get(..split).unwrap_or(&[]))?.to_owned();
+    let resp_body = raw_resp.get(split + 4..).unwrap_or(&[]).to_vec();
+
+    let status_line = head.lines().next().ok_or("empty status line")?;
+    let code_str = status_line
+        .split_ascii_whitespace()
+        .nth(1)
+        .ok_or("missing status code")?;
+    let status = code_str.parse::<u16>()?;
+    Ok((status, head, resp_body))
+}
+
+#[test]
+fn cli_sim_runs_live_ngspice_on_deck_schematic_and_exec() -> Result<(), Box<dyn std::error::Error>>
+{
+    if !ngspice_available() {
+        return Ok(());
+    }
+    let tmp = TempDirGuard::new("sim")?;
+
+    // 1. Direct .cir deck with AC + PNG plot + measurements + raw-out
+    let cir_path = tmp.path().join("rc.cir");
+    let png_path = tmp.path().join("bode.png");
+    let raw_path = tmp.path().join("rc.raw");
+    let deck_out = tmp.path().join("prepared.cir");
+    fs::write(
+        &cir_path,
+        "\
+* RC Test
+V1 in 0 DC 1 AC 1
+R1 in out 1k
+C1 out 0 1n
+.control
+ac dec 20 1k 10Meg
+plot vdb(out)
+.endc
+.end
+",
+    )?;
+
+    let out = Command::new(cli_bin())
+        .args([
+            "sim",
+            &cir_path.to_string_lossy(),
+            "--deck-out",
+            &deck_out.to_string_lossy(),
+            "--raw-out",
+            &raw_path.to_string_lossy(),
+            "--plot",
+            &png_path.to_string_lossy(),
+            "--signal",
+            "v(out)",
+            "--measure",
+            "v(out)",
+            "--json",
+        ])
+        .output()?;
+    assert!(
+        out.status.success(),
+        "cli sim failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let json_out: Value = serde_json::from_slice(&out.stdout)?;
+    let f3db = json_out["measurements"][0]["bode"]["cutoff_3db_hz"]
+        .as_f64()
+        .ok_or("missing cutoff_3db_hz")?;
+    assert!((f3db - 159_154.94).abs() / 159_154.94 < 0.03);
+    assert!(fs::read(&png_path)?.starts_with(b"\x89PNG\r\n\x1a\n"));
+    assert!(!fs::read_to_string(&deck_out)?.contains(".control"));
+    assert!(parse_raw_bytes(&fs::read(&raw_path)?)?.plots.len() == 1);
+
+    // 2. Real schematic + symbol library -> netlist -> ngspice -> SVG plot & OP summary
+    let lib_dir = tmp.path().join("sym");
+    fs::create_dir_all(&lib_dir)?;
+    fs::write(
+        lib_dir.join("res.sym"),
+        "v {xschem version=3.4.8}\nK {type=resistor format=\"@name @pinlist @value\" template=\"name=R1 value=1k\"}\nB 5 -2.5 -22.5 2.5 -17.5 {name=P dir=inout}\nB 5 -2.5 17.5 2.5 22.5 {name=M dir=inout}\n",
+    )?;
+    fs::write(
+        lib_dir.join("vsource.sym"),
+        "v {xschem version=3.4.8}\nK {type=vsource format=\"@name @pinlist @value\" template=\"name=V1 value=5\"}\nB 5 -2.5 -22.5 2.5 -17.5 {name=P dir=inout}\nB 5 -2.5 17.5 2.5 22.5 {name=M dir=inout}\n",
+    )?;
+    fs::write(
+        lib_dir.join("gnd.sym"),
+        "v {xschem version=3.4.8}\nK {type=label global=ground template=\"name=g1 lab=0\"}\nB 5 -2.5 -2.5 2.5 2.5 {name=p dir=inout}\n",
+    )?;
+    fs::write(
+        lib_dir.join("code_shown.sym"),
+        "v {xschem version=3.4.8}\nK {type=netlist_commands format=\"@value\" template=\"name=CODE1 value=\\\".op\\\"\"}\n",
+    )?;
+    let sch_path = tmp.path().join("divider.sch");
+    fs::write(
+        &sch_path,
+        "\
+v {xschem version=3.4.8}
+N 0 20 100 20 {lab=VIN}
+N 100 60 100 80 {lab=VOUT}
+N 100 120 100 140 {}
+N 0 60 0 140 {}
+N 0 140 100 140 {}
+C {vsource.sym} 0 40 0 0 {name=V1 value=\"DC 5\"}
+C {res.sym} 100 40 0 0 {name=R1 value=1k}
+C {res.sym} 100 100 0 0 {name=R2 value=1k}
+C {gnd.sym} 0 140 0 0 {name=g1}
+C {code_shown.sym} 200 0 0 0 {name=CODE1 value=\".op\"}
+",
+    )?;
+    let sch_out = Command::new(cli_bin())
+        .args([
+            "sim",
+            &sch_path.to_string_lossy(),
+            "--lib",
+            &lib_dir.to_string_lossy(),
+            "--op-summary",
+            "--json",
+        ])
+        .output()?;
+    assert!(
+        sch_out.status.success(),
+        "schematic sim failed: {}",
+        String::from_utf8_lossy(&sch_out.stderr)
+    );
+    let sch_json: Value = serde_json::from_slice(&sch_out.stdout)?;
+    let voltages = sch_json["op_summary"]["node_voltages"]
+        .as_array()
+        .ok_or("missing OP voltages")?;
+    let vout_op = voltages
+        .iter()
+        .find(|v| {
+            v["name"]
+                .as_str()
+                .is_some_and(|n| n.eq_ignore_ascii_case("v(vout)"))
+        })
+        .and_then(|v| v["value"].as_f64())
+        .ok_or("missing v(vout) OP voltage")?;
+    assert!(
+        (vout_op - 2.5).abs() < 1e-6,
+        "expected 2.5V divider, got {vout_op}"
+    );
+
+    // 3. `ferroschem-cli exec` drives `sim.run` natively
+    let exec_out = Command::new(cli_bin())
+        .args([
+            "exec",
+            "--new",
+            "--cmd",
+            "sim.run",
+            r#"{"deck":"* exec test\nV1 a 0 3.3\nR1 a b 1k\nR2 b 0 2k\n.op\n.end\n"}"#,
+            "--cmd",
+            "sim.op.summary",
+            "{}",
+            "--json",
+        ])
+        .output()?;
+    assert!(
+        exec_out.status.success(),
+        "cli exec sim.run failed: {}",
+        String::from_utf8_lossy(&exec_out.stderr)
+    );
+    let exec_json: Value = serde_json::from_slice(&exec_out.stdout)?;
+    let op_v = exec_json["steps"][1]["result"]["node_voltages"]
+        .as_array()
+        .ok_or("missing exec OP voltages")?;
+    let vb = op_v
+        .iter()
+        .find(|v| {
+            v["name"]
+                .as_str()
+                .is_some_and(|n| n.eq_ignore_ascii_case("v(b)"))
+        })
+        .and_then(|v| v["value"].as_f64())
+        .ok_or("missing v(b)")?;
+    assert!((vb - 2.2).abs() < 1e-4, "expected 2.2V, got {vb}");
+    Ok(())
+}
+
+#[test]
+fn cli_sim_bridge_serves_health_cors_auth_safety_and_live_ngspice()
+-> Result<(), Box<dyn std::error::Error>> {
+    if !ngspice_available() {
+        return Ok(());
+    }
+
+    let mut child = Command::new(cli_bin())
+        .args(["sim-bridge", "--port", "0", "--json"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+
+    let stdout = child.stdout.take().ok_or("missing child stdout")?;
+    let guard = ChildGuard { child };
+    let mut reader = BufReader::new(stdout);
+    let mut first_line = String::new();
+    reader.read_line(&mut first_line)?;
+    let startup: Value = serde_json::from_str(first_line.trim())?;
+    let addr = startup["addr"].as_str().ok_or("missing addr")?;
+    let token = startup["token"].as_str().ok_or("missing token")?;
+
+    // 1. Allowed Origin health check
+    let (status, head, body) = send_http_request(
+        addr,
+        "GET",
+        "/health",
+        &[("Origin", "http://localhost:5173")],
+        None,
+    )?;
+    assert_eq!(status, 200);
+    assert!(head.contains("Access-Control-Allow-Origin: http://localhost:5173"));
+    let health: Value = serde_json::from_slice(&body)?;
+    assert_eq!(health["status"], json!("ok"));
+
+    // 2. Disallowed Origin rejected with 403 and no ACAO header
+    let (status_bad_origin, head_bad_origin, _) = send_http_request(
+        addr,
+        "GET",
+        "/health",
+        &[("Origin", "https://evil.example.com")],
+        None,
+    )?;
+    assert_eq!(status_bad_origin, 403);
+    assert!(!head_bad_origin.contains("Access-Control-Allow-Origin"));
+
+    // 3. Unauthorized POST rejected with 401
+    let sim_payload = serde_json::to_vec(&json!({
+        "deck": "* bridge RC\nV1 in 0 DC 1 AC 1\nR1 in out 1k\nC1 out 0 1n\n.op\n.ac dec 20 1k 10Meg\n.end\n"
+    }))?;
+    let (status_unauth, _, _) = send_http_request(
+        addr,
+        "POST",
+        "/v1/sim/run",
+        &[("Authorization", "Bearer wrong-token")],
+        Some(&sim_payload),
+    )?;
+    assert_eq!(status_unauth, 401);
+
+    // 4. Dangerous `.control shell` rejected with 400
+    let auth_hdr = format!("Bearer {token}");
+    let evil_payload = serde_json::to_vec(&json!({
+        "deck": "* evil\n.control\nshell id\n.endc\n.end\n"
+    }))?;
+    let (status_evil, _, _) = send_http_request(
+        addr,
+        "POST",
+        "/v1/sim/run",
+        &[("Authorization", &auth_hdr)],
+        Some(&evil_payload),
+    )?;
+    assert_eq!(status_evil, 400);
+
+    // 5. Valid authorized simulation succeeds and returns parseable `.raw`
+    let (status_ok, _, body_ok) = send_http_request(
+        addr,
+        "POST",
+        "/v1/sim/run",
+        &[
+            ("Authorization", &auth_hdr),
+            ("Origin", "https://schem.ferroeda.org"),
+        ],
+        Some(&sim_payload),
+    )?;
+    assert_eq!(status_ok, 200);
+    let resp_json: Value = serde_json::from_slice(&body_ok)?;
+    let raw_b64 = resp_json["raw_base64"]
+        .as_str()
+        .ok_or("missing raw_base64")?;
+    let ds = parse_raw_bytes(&base64::decode(raw_b64)?)?;
+    assert_eq!(ds.plots.len(), 2);
+
+    let ac = ds
+        .plots
+        .iter()
+        .find(|p| p.plot_name.to_ascii_lowercase().contains("ac"))
+        .ok_or("missing AC plot")?;
+    let freqs = ac.x_values().ok_or("missing AC freqs")?;
+    let (_, sig) = ac.signal_by_name("v(out)").ok_or("missing v(out)")?;
+    let SignalData::Complex(vals) = &sig.data else {
+        return Err("expected complex AC samples".into());
+    };
+    let bode = analyze_bode(&freqs, vals).ok_or("bode failed")?;
+    let f3db = bode.cutoff_3db_hz.ok_or("missing cutoff")?;
+    assert!((f3db - 159_154.94).abs() / 159_154.94 < 0.03);
+
+    drop(guard);
+    Ok(())
+}

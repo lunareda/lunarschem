@@ -1,0 +1,504 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Native subprocess `ngspice` backend (`#[cfg(not(target_arch = "wasm32"))]`).
+
+use std::env;
+use std::fs::{self, File};
+use std::io::{self, Read};
+use std::path::{Component, Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use crate::SimError;
+use crate::backend::{
+    DEFAULT_TIMEOUT_MS, MAX_LOG_BYTES, MAX_TIMEOUT_MS, SimBackend, SimOutput, SimRequest,
+};
+use crate::config::validate_deck_safety;
+use crate::raw::MAX_RAW_BYTES;
+
+static RUN_SEQ: AtomicU64 = AtomicU64::new(1);
+
+/// Native `ngspice` CLI subprocess runner implementing [`SimBackend`].
+#[derive(Debug, Clone)]
+pub struct NativeNgspiceBackend {
+    pub ngspice_bin: PathBuf,
+    pub default_timeout_ms: u64,
+    pub max_raw_bytes: usize,
+    pub max_log_bytes: usize,
+    pub sandbox_include_dirs: Option<Vec<PathBuf>>,
+}
+
+impl Default for NativeNgspiceBackend {
+    fn default() -> Self {
+        let bin = env::var_os("NGSPICE_BIN")
+            .filter(|s| !s.is_empty())
+            .map_or_else(|| PathBuf::from("ngspice"), PathBuf::from);
+        Self {
+            ngspice_bin: bin,
+            default_timeout_ms: DEFAULT_TIMEOUT_MS,
+            max_raw_bytes: MAX_RAW_BYTES,
+            max_log_bytes: MAX_LOG_BYTES,
+            sandbox_include_dirs: None,
+        }
+    }
+}
+
+impl NativeNgspiceBackend {
+    /// Construct a backend pointing at an explicit `ngspice` binary path.
+    #[must_use]
+    pub fn with_binary(path: impl Into<PathBuf>) -> Self {
+        Self {
+            ngspice_bin: path.into(),
+            ..Self::default()
+        }
+    }
+
+    /// Query `ngspice --version` and return the first non-empty version banner line.
+    pub fn probe_version(&self) -> Result<String, SimError> {
+        let out = Command::new(&self.ngspice_bin)
+            .arg("--version")
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|e| {
+                SimError::BackendUnavailable(format!(
+                    "failed to launch `{}`: {e}",
+                    self.ngspice_bin.display()
+                ))
+            })?;
+        let text = String::from_utf8_lossy(&out.stdout);
+        for line in text.lines() {
+            let trimmed = line.trim();
+            if let Some(rest) = trimmed.strip_prefix("** ")
+                && !rest.is_empty()
+            {
+                return Ok(rest.trim().to_owned());
+            }
+        }
+        let first = text
+            .lines()
+            .find(|l| !l.trim().is_empty())
+            .unwrap_or("ngspice")
+            .trim()
+            .to_owned();
+        Ok(first)
+    }
+}
+
+impl SimBackend for NativeNgspiceBackend {
+    fn name(&self) -> &'static str {
+        "ngspice-native"
+    }
+
+    fn run(&self, request: &SimRequest) -> Result<SimOutput, SimError> {
+        validate_deck_safety(&request.deck)?;
+        let timeout_ms = if request.timeout_ms == 0 {
+            self.default_timeout_ms
+        } else {
+            request.timeout_ms
+        }
+        .clamp(100, MAX_TIMEOUT_MS);
+
+        let work_dir = request
+            .working_dir
+            .as_deref()
+            .map(PathBuf::from)
+            .filter(|p| p.is_dir());
+
+        if let Some(allowed_dirs) = &self.sandbox_include_dirs {
+            validate_sandbox_includes(&request.deck, allowed_dirs, work_dir.as_deref())?;
+        }
+
+        let run_dir = TempRunDir::create()?;
+        let deck_path = run_dir.path().join("deck.cir");
+        let raw_path = run_dir.path().join("out.raw");
+        fs::write(&deck_path, request.deck.as_bytes())
+            .map_err(|e| SimError::ExecutionFailed(format!("failed to write temp deck: {e}")))?;
+
+        let started = Instant::now();
+        let mut cmd = Command::new(&self.ngspice_bin);
+        cmd.arg("-n")
+            .arg("-b")
+            .arg("-r")
+            .arg(&raw_path)
+            .arg(&deck_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .current_dir(work_dir.as_deref().unwrap_or_else(|| run_dir.path()));
+
+        let mut child = cmd.spawn().map_err(|e| {
+            if e.kind() == io::ErrorKind::NotFound {
+                SimError::BackendUnavailable(format!(
+                    "ngspice executable `{}` not found",
+                    self.ngspice_bin.display()
+                ))
+            } else {
+                SimError::ExecutionFailed(format!(
+                    "failed to spawn `{}`: {e}",
+                    self.ngspice_bin.display()
+                ))
+            }
+        })?;
+
+        let per_stream_cap = self.max_log_bytes / 2;
+        let stdout_handle = child
+            .stdout
+            .take()
+            .map(|pipe| thread::spawn(move || read_bounded_pipe(pipe, per_stream_cap)));
+        let stderr_handle = child
+            .stderr
+            .take()
+            .map(|pipe| thread::spawn(move || read_bounded_pipe(pipe, per_stream_cap)));
+
+        let deadline = Duration::from_millis(timeout_ms);
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) => {
+                    if started.elapsed() >= deadline {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        join_log_thread(stdout_handle);
+                        join_log_thread(stderr_handle);
+                        return Err(SimError::Timeout { timeout_ms });
+                    }
+                    thread::sleep(Duration::from_millis(10));
+                }
+                Err(e) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(SimError::ExecutionFailed(format!(
+                        "failed while waiting on ngspice: {e}"
+                    )));
+                }
+            }
+        };
+
+        let stdout_text = join_log_thread(stdout_handle);
+        let stderr_text = join_log_thread(stderr_handle);
+        let log = combine_logs(&stdout_text, &stderr_text);
+        let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let exit_code = status.code().unwrap_or(-1);
+
+        let raw_bytes = match read_bounded_file(&raw_path, self.max_raw_bytes) {
+            Ok(bytes) if !bytes.is_empty() => bytes,
+            Ok(_) => {
+                return Err(SimError::ExecutionFailed(format!(
+                    "ngspice exited with code {exit_code} and produced an empty .raw file\n{}",
+                    log_tail(&log, 20)
+                )));
+            }
+            Err(SimError::LimitExceeded(msg)) => return Err(SimError::LimitExceeded(msg)),
+            Err(err) => {
+                return Err(SimError::ExecutionFailed(format!(
+                    "ngspice exited with code {exit_code} without readable .raw ({err})\n{}",
+                    log_tail(&log, 20)
+                )));
+            }
+        };
+
+        let simulator_version = extract_ngspice_version(&log);
+        Ok(SimOutput {
+            raw_bytes,
+            log,
+            exit_code,
+            duration_ms,
+            simulator_version,
+        })
+    }
+}
+
+/// Validate `.include` and `.lib` paths against `allowed_dirs` when sandbox mode is enabled.
+pub fn validate_sandbox_includes(
+    deck: &str,
+    allowed_dirs: &[PathBuf],
+    working_dir: Option<&Path>,
+) -> Result<(), SimError> {
+    let mut canonical_roots = Vec::with_capacity(allowed_dirs.len());
+    for dir in allowed_dirs {
+        let canon = fs::canonicalize(dir).map_err(|e| {
+            SimError::InvalidConfig(format!(
+                "invalid sandbox include dir `{}`: {e}",
+                dir.display()
+            ))
+        })?;
+        canonical_roots.push(canon);
+    }
+
+    let base_dir = working_dir
+        .map(Path::to_path_buf)
+        .or_else(|| env::current_dir().ok())
+        .unwrap_or_else(|| PathBuf::from("."));
+
+    for (idx, raw_line) in deck.lines().enumerate() {
+        let line_no = idx + 1;
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('*') || trimmed.starts_with("//") {
+            continue;
+        }
+        let mut words = trimmed.split_ascii_whitespace();
+        let first = words.next().unwrap_or("").to_ascii_lowercase();
+        if !matches!(first.as_str(), ".include" | ".inc" | ".lib") {
+            continue;
+        }
+        let rest = trimmed.get(first.len()..).unwrap_or("").trim_start();
+        let target_str = extract_include_path(rest).ok_or_else(|| {
+            SimError::UnsafeDeck(format!("missing path on `{first}` at line {line_no}"))
+        })?;
+        let candidate = Path::new(target_str);
+        if candidate
+            .components()
+            .any(|c| matches!(c, Component::ParentDir))
+        {
+            return Err(SimError::UnsafeDeck(format!(
+                "parent traversal `..` rejected in `{first}` at line {line_no}"
+            )));
+        }
+        let resolved = if candidate.is_absolute() {
+            candidate.to_path_buf()
+        } else {
+            base_dir.join(candidate)
+        };
+        let canon = fs::canonicalize(&resolved).map_err(|_| {
+            SimError::UnsafeDeck(format!(
+                "include path `{}` at line {line_no} could not be resolved inside sandbox",
+                candidate.display()
+            ))
+        })?;
+        if !canonical_roots.iter().any(|root| canon.starts_with(root)) {
+            return Err(SimError::UnsafeDeck(format!(
+                "include path `{}` at line {line_no} is outside --sandbox-includes",
+                canon.display()
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn extract_include_path(rest: &str) -> Option<&str> {
+    let trimmed = rest.trim_start();
+    if let Some(inner) = trimmed.strip_prefix('"') {
+        let end = inner.find('"')?;
+        return inner.get(..end).filter(|s| !s.is_empty());
+    }
+    if let Some(inner) = trimmed.strip_prefix('\'') {
+        let end = inner.find('\'')?;
+        return inner.get(..end).filter(|s| !s.is_empty());
+    }
+    trimmed
+        .split_ascii_whitespace()
+        .next()
+        .filter(|s| !s.is_empty())
+}
+
+struct TempRunDir {
+    path: PathBuf,
+}
+
+impl TempRunDir {
+    fn create() -> Result<Self, SimError> {
+        let seq = RUN_SEQ.fetch_add(1, Ordering::Relaxed);
+        let pid = std::process::id();
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let dir = env::temp_dir().join(format!("ferroschem-sim-{pid}-{nanos}-{seq}"));
+        fs::create_dir_all(&dir).map_err(|e| {
+            SimError::ExecutionFailed(format!("failed to create temp sim dir: {e}"))
+        })?;
+        Ok(Self { path: dir })
+    }
+
+    fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for TempRunDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+fn read_bounded_pipe<R: Read>(mut reader: R, cap: usize) -> String {
+    let mut captured = Vec::new();
+    let mut buf = [0_u8; 4096];
+    let mut truncated = false;
+    loop {
+        match reader.read(&mut buf) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => {
+                if captured.len() < cap {
+                    let take = n.min(cap - captured.len());
+                    if let Some(slice) = buf.get(..take) {
+                        captured.extend_from_slice(slice);
+                    }
+                    if take < n {
+                        truncated = true;
+                    }
+                } else {
+                    truncated = true;
+                }
+            }
+        }
+    }
+    let mut text = String::from_utf8_lossy(&captured).into_owned();
+    if truncated {
+        text.push_str("\n...[log truncated]");
+    }
+    text
+}
+
+fn join_log_thread(handle: Option<thread::JoinHandle<String>>) -> String {
+    handle.and_then(|h| h.join().ok()).unwrap_or_default()
+}
+
+fn combine_logs(stdout: &str, stderr: &str) -> String {
+    match (stdout.trim().is_empty(), stderr.trim().is_empty()) {
+        (true, true) => String::new(),
+        (false, true) => stdout.to_owned(),
+        (true, false) => stderr.to_owned(),
+        (false, false) => format!("{stdout}\n{stderr}"),
+    }
+}
+
+fn read_bounded_file(path: &Path, max_bytes: usize) -> Result<Vec<u8>, SimError> {
+    let file = File::open(path)
+        .map_err(|e| SimError::ExecutionFailed(format!("cannot open {}: {e}", path.display())))?;
+    let cap = u64::try_from(max_bytes)
+        .unwrap_or(u64::MAX)
+        .saturating_add(1);
+    let mut buf = Vec::new();
+    file.take(cap)
+        .read_to_end(&mut buf)
+        .map_err(|e| SimError::ExecutionFailed(format!("cannot read {}: {e}", path.display())))?;
+    if buf.len() > max_bytes {
+        return Err(SimError::LimitExceeded(
+            ".raw output exceeds configured max_raw_bytes",
+        ));
+    }
+    Ok(buf)
+}
+
+fn extract_ngspice_version(log: &str) -> Option<String> {
+    for line in log.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("** ")
+            && rest.to_ascii_lowercase().contains("ngspice")
+        {
+            return Some(rest.trim().to_owned());
+        }
+    }
+    None
+}
+
+fn log_tail(log: &str, max_lines: usize) -> String {
+    let lines: Vec<&str> = log.lines().collect();
+    let start = lines.len().saturating_sub(max_lines);
+    lines.get(start..).unwrap_or(&[]).join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::raw::parse_raw_bytes;
+    use ferroschem_waveform::{SignalData, TraceProjection, analyze_bode};
+
+    fn ngspice_available() -> bool {
+        NativeNgspiceBackend::default().probe_version().is_ok()
+    }
+
+    #[test]
+    fn live_ngspice_runs_rc_op_ac_and_tran() -> Result<(), Box<dyn std::error::Error>> {
+        if !ngspice_available() {
+            return Ok(());
+        }
+        let backend = NativeNgspiceBackend::default();
+        let deck = "\
+* FerroSchem RC low-pass verification
+V1 in 0 DC 1 AC 1 PULSE(0 1 0 1n 1n 5u 10u)
+R1 in out 1k
+C1 out 0 1n
+.op
+.ac dec 20 1k 10Meg
+.tran 50n 2u
+.end
+";
+        let out = backend.run(&SimRequest::new(deck))?;
+        assert_eq!(out.exit_code, 0);
+        let ds = parse_raw_bytes(&out.raw_bytes)?;
+        assert_eq!(ds.plots.len(), 3);
+
+        // AC plot: theoretical -3dB = 1 / (2*pi*1k*1n) = 159.155 kHz
+        let ac = ds
+            .plots
+            .iter()
+            .find(|p| p.plot_name.to_ascii_lowercase().contains("ac"))
+            .ok_or("missing AC plot")?;
+        let freqs = ac.x_values().ok_or("missing AC frequency axis")?;
+        let (_, vout_ac) = ac.signal_by_name("v(out)").ok_or("missing AC v(out)")?;
+        let SignalData::Complex(vals) = &vout_ac.data else {
+            return Err("expected complex AC samples".into());
+        };
+        let bode = analyze_bode(&freqs, vals).ok_or("bode analysis returned None")?;
+        let f3db = bode.cutoff_3db_hz.ok_or("missing -3dB cutoff")?;
+        let rel_err = (f3db - 159_154.94).abs() / 159_154.94;
+        assert!(
+            rel_err < 0.03,
+            "expected ~159.15 kHz -3dB cutoff, got {f3db} Hz (rel_err={rel_err})"
+        );
+        assert!(
+            bode.passband_gain_db.abs() < 0.1,
+            "expected ~0 dB passband gain, got {}",
+            bode.passband_gain_db
+        );
+
+        // OP plot: v(out) == 1.0 V
+        let op = ds
+            .plots
+            .iter()
+            .find(|p| p.plot_name.to_ascii_lowercase().contains("operating"))
+            .ok_or("missing OP plot")?;
+        let (_, vout) = op.signal_by_name("v(out)").ok_or("missing v(out) in OP")?;
+        let v_dc = vout.data.real_at(0).ok_or("missing OP sample")?;
+        assert!((v_dc - 1.0).abs() < 1e-6);
+
+        // Tran plot sanity check
+        let tran = ds
+            .plots
+            .iter()
+            .find(|p| p.plot_name.to_ascii_lowercase().contains("transient"))
+            .ok_or("missing Transient plot")?;
+        assert!(tran.point_count() > 5);
+        assert_eq!(TraceProjection::Real, TraceProjection::Real);
+        Ok(())
+    }
+
+    #[test]
+    fn native_backend_rejects_shell_escape_and_outside_sandbox_includes()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let backend = NativeNgspiceBackend::default();
+        let bad = "* unsafe\n.control\nshell id\n.endc\n.end\n";
+        assert!(matches!(
+            backend.run(&SimRequest::new(bad)),
+            Err(SimError::UnsafeDeck(_))
+        ));
+
+        let sandbox = TempRunDir::create()?;
+        let outside = TempRunDir::create()?;
+        let outside_lib = outside.path().join("secret.lib");
+        fs::write(&outside_lib, "* secret\n")?;
+        let deck = format!(
+            ".include \"{}\"\nV1 1 0 1\n.op\n.end\n",
+            outside_lib.display()
+        );
+        let err = validate_sandbox_includes(&deck, &[sandbox.path().to_path_buf()], None);
+        assert!(matches!(err, Err(SimError::UnsafeDeck(_))));
+
+        let traversal = ".include \"../secret.lib\"\n";
+        let err2 = validate_sandbox_includes(traversal, &[sandbox.path().to_path_buf()], None);
+        assert!(matches!(err2, Err(SimError::UnsafeDeck(_))));
+        Ok(())
+    }
+}

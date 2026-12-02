@@ -8,6 +8,7 @@ use std::io::{self, Read};
 use std::path::PathBuf;
 
 use ferroschem_engine::Session;
+use ferroschem_sim::NativeNgspiceBackend;
 use serde_json::{Value, json};
 
 use crate::assets::{
@@ -296,6 +297,7 @@ pub(crate) fn run_exec_with_stdin<R: Read>(args: &[String], stdin_reader: R) -> 
     } else {
         return Err("missing <input> or `--new`".to_owned());
     };
+    session.set_sim_backend(Some(Box::new(NativeNgspiceBackend::default())));
 
     preload_symbols_from_commands(&mut session, &commands, &search_dirs, &mut loaded_files)?;
 

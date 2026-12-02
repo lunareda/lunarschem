@@ -13,7 +13,11 @@ path = "src/main.rs"
 [dependencies]
 ferroschem-engine.workspace = true
 ferroschem-mcp.workspace = true
+ferroschem-sim.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+ferroschem-waveform.workspace = true
 
 [lints]
 workspace = true

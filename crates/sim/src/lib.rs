@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! SPICE simulation engine interfaces, deck preparation, hostile-input-safe
+//! `ngspice` Binary/ASCII `.raw` parser, and native subprocess runner.
+//!
+//! Layer `L1` (`wasm32`-clean except for [`native`]). Depends only on `L0`
+//! [`ferroschem_waveform`] so `L2 ferroschem-engine` can wire netlisting and
+//! simulation cleanly without any `L1 -> L1` dependency.
+#![deny(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unimplemented,
+    clippy::todo,
+    clippy::unreachable
+)]
+
+use thiserror::Error;
+
+pub mod backend;
+pub mod config;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod native;
+pub mod raw;
+
+pub use backend::{
+    DEFAULT_TIMEOUT_MS, MAX_DECK_BYTES, MAX_LOG_BYTES, MAX_TIMEOUT_MS, SimBackend, SimOutput,
+    SimRequest,
+};
+pub use config::{
+    AcConfig, AcSweepKind, AnalysisConfig, AnalysisMode, DcConfig, PrepareDiagnostic, PreparedDeck,
+    TranConfig, prepare_deck, validate_deck_safety,
+};
+#[cfg(not(target_arch = "wasm32"))]
+pub use native::{NativeNgspiceBackend, validate_sandbox_includes};
+pub use raw::{MAX_RAW_BYTES, parse_raw_bytes};
+
+/// Errors produced during deck preparation, safety validation, `.raw` parsing, or simulation.
+#[derive(Debug, Error)]
+pub enum SimError {
+    #[error("failed to parse .raw waveform data: {0}")]
+    RawParse(String),
+    #[error("simulation limit exceeded: {0}")]
+    LimitExceeded(&'static str),
+    #[error("invalid simulation configuration: {0}")]
+    InvalidConfig(String),
+    #[error("unsafe SPICE deck rejected: {0}")]
+    UnsafeDeck(String),
+    #[error("simulation backend unavailable: {0}")]
+    BackendUnavailable(String),
+    #[error("simulation execution failed: {0}")]
+    ExecutionFailed(String),
+    #[error("simulation timed out after {timeout_ms} ms")]
+    Timeout { timeout_ms: u64 },
+    #[error("waveform error: {0}")]
+    Waveform(#[from] ferroschem_waveform::WaveformError),
+}

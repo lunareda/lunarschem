@@ -504,6 +504,161 @@ pub fn command_catalog() -> Vec<CommandMeta> {
                 }
             }),
         },
+        CommandMeta {
+            id: "sim.config.get",
+            label: "Get Simulation Config",
+            category: "sim",
+            mutates_document: false,
+            params_schema: json!({ "type": "object", "properties": {} }),
+        },
+        CommandMeta {
+            id: "sim.config.set",
+            label: "Set Simulation Config",
+            category: "sim",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "mode": { "type": "string", "enum": ["auto", "op", "dc", "ac", "tran", "custom"] },
+                    "tran": { "type": "object" },
+                    "ac": { "type": "object" },
+                    "dc": { "type": "object" },
+                    "custom_directives": { "type": ["string", "null"] },
+                    "save_signals": { "type": "array", "items": { "type": "string" } },
+                    "extra_options": { "type": "array", "items": { "type": "string" } },
+                    "timeout_ms": { "type": ["integer", "null"] }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "sim.prepare",
+            label: "Prepare SPICE Simulation Deck",
+            category: "sim",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "deck": { "type": "string" },
+                    "top_name": { "type": "string" },
+                    "config": { "type": "object" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "sim.run",
+            label: "Run SPICE Simulation",
+            category: "sim",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "deck": { "type": "string" },
+                    "top_name": { "type": "string" },
+                    "working_dir": { "type": "string" },
+                    "config": { "type": "object" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "sim.load_raw",
+            label: "Load Simulation .raw Data",
+            category: "sim",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "raw_base64": { "type": "string" },
+                    "raw_ascii": { "type": "string" },
+                    "log": { "type": "string" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "sim.clear",
+            label: "Clear Simulation Results",
+            category: "sim",
+            mutates_document: false,
+            params_schema: json!({ "type": "object", "properties": {} }),
+        },
+        CommandMeta {
+            id: "sim.signals",
+            label: "List Simulation Signals",
+            category: "sim",
+            mutates_document: false,
+            params_schema: json!({ "type": "object", "properties": {} }),
+        },
+        CommandMeta {
+            id: "sim.sample",
+            label: "Sample Simulation Waveform",
+            category: "sim",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "required": ["signal"],
+                "properties": {
+                    "signal": { "type": "string" },
+                    "plot": { "type": ["integer", "string"] },
+                    "x": { "type": "number" },
+                    "x_min": { "type": "number" },
+                    "x_max": { "type": "number" },
+                    "max_points": { "type": "integer", "minimum": 1, "maximum": 4096 }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "sim.measure",
+            label: "Measure Waveform Metrics",
+            category: "sim",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "required": ["signal"],
+                "properties": {
+                    "signal": { "type": "string" },
+                    "ref_signal": { "type": "string" },
+                    "plot": { "type": ["integer", "string"] },
+                    "window": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+                    "threshold": { "type": "number" },
+                    "edge": { "type": "string", "enum": ["rising", "falling", "both"] },
+                    "cursor_a": { "type": "number" },
+                    "cursor_b": { "type": "number" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "sim.plot.render",
+            label: "Render Waveform Plot",
+            category: "sim",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "plot": { "type": ["integer", "string"] },
+                    "signals": { "type": "array", "items": { "type": "string" } },
+                    "format": { "type": "string", "enum": ["png", "svg"] },
+                    "theme": { "type": "string", "enum": ["dark", "light", "paper"] },
+                    "width": { "type": "integer", "minimum": 64, "maximum": 4096 },
+                    "height": { "type": "integer", "minimum": 64, "maximum": 4096 },
+                    "x_scale": { "type": "string", "enum": ["linear", "log10"] },
+                    "x_range": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+                    "cursors": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+                    "show_grid": { "type": "boolean" },
+                    "show_legend": { "type": "boolean" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "sim.op.summary",
+            label: "Operating Point Summary",
+            category: "sim",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "plot": { "type": ["integer", "string"] }
+                }
+            }),
+        },
     ]
 }
 
@@ -534,7 +689,11 @@ impl Session {
             | "ai.config.get"
             | "ai.config.set"
             | "ai.proposal.stage"
-            | "ai.proposal.list" => true,
+            | "ai.proposal.list"
+            | "sim.config.get"
+            | "sim.config.set"
+            | "sim.load_raw"
+            | "sim.clear" => true,
             "sch.wire.count"
             | "sch.wire.add"
             | "sch.instance.place"
@@ -543,7 +702,12 @@ impl Session {
             | "doc.instances"
             | "net.list"
             | "net.inspect"
-            | "netlist.spice" => is_schematic,
+            | "netlist.spice"
+            | "sim.prepare"
+            | "sim.run" => is_schematic,
+            "sim.signals" | "sim.sample" | "sim.measure" | "sim.plot.render" | "sim.op.summary" => {
+                self.sim_dataset.is_some()
+            }
             "sch.wire.move" | "sch.wire.delete" => has_wires,
             "sch.instance.move"
             | "sch.instance.rotate"
