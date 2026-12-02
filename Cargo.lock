@@ -1028,6 +1028,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ferroschem-waveform"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "thiserror 2.0.21",
+ "tiny-skia",
+]
+
+[[package]]
 name = "ferroschem-web"
 version = "0.1.0"
 dependencies = [

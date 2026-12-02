@@ -8,6 +8,7 @@ mod web;
 /// (crate dir, layer). A crate may only depend on ferroschem crates of a lower layer.
 const LAYERS: &[(&str, u8)] = &[
     ("core", 0),
+    ("waveform", 0),
     ("format", 1),
     ("netlist", 1),
     ("render", 1),

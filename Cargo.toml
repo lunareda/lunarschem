@@ -13,6 +13,7 @@ authors = ["FerroSchem contributors"]
 [workspace.dependencies]
 # internal
 ferroschem-core = { path = "crates/core" }
+ferroschem-waveform = { path = "crates/waveform" }
 ferroschem-format = { path = "crates/format" }
 ferroschem-netlist = { path = "crates/netlist" }
 ferroschem-render = { path = "crates/render" }

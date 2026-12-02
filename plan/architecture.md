@@ -2,6 +2,7 @@
 
 ```
 L0 core      canonical domain model (Document, Schematic, Symbol, Pin, LayerRole, Graphics)
+L0 waveform  format-agnostic waveform dataset, measurements, plot layout, SVG/PNG renderer (zero ferroschem-* deps; extract-ready for ferro-eda/ferrowave)
 L1 format    pluggable codecs: format::xschem (.sch/.sym), format::native (.fsch/.fsym S-expr)
 L1 netlist   connectivity, SPICE/Verilog/VHDL netlisters operating on L0 core
 L1 render    Camera2d, LayerPalette, symbol expansion, Scene2d, SVG/PNG offscreen rasterizer
@@ -12,7 +13,7 @@ L4 ui-egui   egui/eframe/wgpu shell (Home, floating Browser/Inspector/Assistant,
 apps         ferroschem (desktop), ferroschem-cli (headless + MCP), ferroschem-web (wasm)
 ```
 
-Planned later crates: `sim` (ngspice).
+Planned later crates: `sim` (ngspice, L1).
 
 ## Canonical Model + Pluggable Format Codecs ([ADR 0002](./adr/0002-canonical-core-and-format-codecs.md), [ADR 0003](./adr/0003-rename-to-ferroschem.md))
 - `L0 core` defines FerroSchem's format-agnostic domain model: semantic layers (`LayerRole`),

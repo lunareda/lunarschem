@@ -13,6 +13,7 @@ Learn how schematic capture tools actually work under the hood.
 1. [What is Schematic Capture?](./01-eda-and-xschem/01-what-is-schematic-capture.md) — Drawings vs. circuits, symbols vs. instances, wires vs. nets, and what a netlister does.
 2. [The Xschem `.sch` & `.sym` File Format](./01-eda-and-xschem/02-xschem-file-format.md) — How xschem stores schematics and symbols as plain ASCII records (`v`, `K`, `L`, `B`, `A`, `P`, `T`, `N`, `C`).
 3. [Connectivity Extraction and Netlisting](./01-eda-and-xschem/03-connectivity-and-netlisting.md) — Physical wire/pin touching, isolated `X`-crossings, virtual labels, globals, ports, bus taps, and flat/hierarchical SPICE netlisting.
+4. [SPICE Simulation Analyses and Waveforms](./01-eda-and-xschem/04-spice-simulation-and-waveforms.md) — `.op`, `.dc`, `.ac` complex Bode phasors, `.tran` adaptive timesteps, trapezoidal RMS, and FerroWave's unified analog + digital dataset model.
 
 ### Part 2: Rust for FerroSchem (`02-rust-for-ferroschem/`)
 Learn Rust step-by-step through the exact patterns used in this repo.
@@ -49,6 +50,7 @@ Learn Rust step-by-step through the exact patterns used in this repo.
 31. [`IndexedDB` Offline Storage, Leak-Free WASM Closures, and Debounced Auto-Save](./02-rust-for-ferroschem/31-indexeddb-offline-storage-and-debounced-autosave.md) — How `apps/ferroschem-web/src/{storage,storage_schema,storage_wasm}.rs` persists tabs, companion symbols, preferences, and clickable `Recent` designs offline via pure-Rust `web-sys` `IndexedDB` while enforcing the ADR 0007 secret boundary.
 32. [PWA Packaging, Service Worker Cache-Busting, `beforeunload` Guards & `cargo xtask web`](./02-rust-for-ferroschem/32-pwa-packaging-service-worker-and-xtask-web.md) — How `apps/ferroschem-web` packages an installable offline PWA (`manifest.webmanifest`, `sw.js`, RAII `beforeunload` guard) and how `xtask` generates deterministic `tiny-skia` PNG icons and content-hashed Service Worker builds.
 33. [Host Bundles (`WebHosts`), Status Projection, and `window.ferroschem` Hooks](./02-rust-for-ferroschem/33-web-hosts-status-projection-and-verification-hooks.md) — How `WebHosts` eliminates compatibility test wrappers, how `PersistenceStatus` projects `IndexedDB` & online state into `L4 ui-egui`, and how bounded bridge hooks + the HTML splash complete the Web IDE.
+34. [FerroWave Core: Datasets, Measurements, and Renderer-Agnostic `PlotLayout`](./02-rust-for-ferroschem/34-ferrowave-core-dataset-measurements-and-plot-layout.md) — How `crates/waveform` enforces an `L0` extract-ready boundary, computes `partition_point` interpolation and trapezoidal stats, decimates large traces cleanly, and renders SVG + `tiny-skia` PNG plots.
 
 ### Part 3: FerroSchem Architecture (`03-architecture/`)
 Learn how FerroSchem's engine, UI, and AI assistant fit together.
