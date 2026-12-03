@@ -5,19 +5,21 @@
 use egui::{Color32, CornerRadius, CursorIcon, Key, PointerButton, Rect};
 use ferroschem_core::{Document, LayerRole, Point};
 use ferroschem_engine::SelectionSet;
-use ferroschem_render::{Camera2d, DrawItem, Scene2d, SymbolResolver, ViewportRect};
+use ferroschem_render::{
+    Camera2d, DrawItem, Scene2d, SymbolResolver, ViewportRect, transform_symbol_point,
+};
 
 use crate::canvas_overlay::{
-    paint_drag_move_ghost, paint_hover_highlight, paint_marquee_preview, paint_place_ghost,
-    paint_selection_highlights, paint_snap_cursor, paint_wire_crosshairs, paint_wire_junctions,
-    paint_wire_preview,
+    paint_drag_move_ghost, paint_hover_highlight, paint_marquee_preview, paint_op_badges,
+    paint_place_ghost, paint_probed_net_highlight, paint_selection_highlights, paint_snap_cursor,
+    paint_wire_crosshairs, paint_wire_junctions, paint_wire_preview,
 };
 use crate::canvas_paint::{item_layer, paint_grid, paint_item, to_color32, to_point, to_pos2};
 pub use crate::canvas_snap::{HitTarget, hit_test_document};
 use crate::canvas_snap::{SnapKind, resolve_wire_snap};
 use crate::types::{
-    ActiveTool, DragAction, DragMoveState, NavigationConfig, PlaceToolState, WireDrawState,
-    WireElbowMode,
+    ActiveTool, DragAction, DragMoveState, NavigationConfig, OpBadge, PlaceToolState,
+    UiConnectivityCache, WireDrawState, WireElbowMode,
 };
 
 /// Interactive tool state passed into [`draw_canvas`].
@@ -31,13 +33,17 @@ pub struct CanvasToolInput<'a> {
     pub wire_draw: &'a mut WireDrawState,
     pub place_tool: &'a PlaceToolState,
     pub drag_move: &'a mut Option<DragMoveState>,
+    pub connectivity: Option<&'a UiConnectivityCache>,
+    pub op_badges: &'a [OpBadge],
+    pub show_op_badges: bool,
 }
 
 /// Frame-by-frame interaction output from [`draw_canvas`].
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct CanvasOutput {
     pub hovered_world: Option<Point>,
     pub clicked_hit: Option<(HitTarget, bool)>,
+    pub probed_net: Option<(String, bool)>,
     pub marquee_box: Option<(Point, Point, bool, bool)>,
     pub wire_commit: Option<(Point, Point, WireElbowMode)>,
     pub place_commit: Option<Point>,
@@ -305,6 +311,15 @@ pub fn draw_canvas(
                 let pt = snap_world_if(world_click, tool.snap_to_grid, tool.grid_spacing);
                 out.place_commit = Some(pt);
             }
+            ActiveTool::Probe => {
+                let tol_world = 14.0 / camera.zoom.max(0.05);
+                let hit = hit_test_document(doc, resolver, world_click, tol_world);
+                if let Some(conn) = tool.connectivity
+                    && let Some(net) = resolve_hit_net(hit, world_click, doc, resolver, conn)
+                {
+                    out.probed_net = Some((net, shift_held));
+                }
+            }
         }
     }
 
@@ -317,13 +332,24 @@ pub fn draw_canvas(
         && !bg_panning
         && tool.drag_move.is_none()
         && tool.marquee_anchor.is_none()
-        && matches!(tool.active_tool, ActiveTool::Select | ActiveTool::BoxSelect)
+        && matches!(
+            tool.active_tool,
+            ActiveTool::Select | ActiveTool::BoxSelect | ActiveTool::Probe
+        )
         && let Some(hover_world) = out.hovered_world
     {
-        let tol_world = 12.0 / camera.zoom.max(0.05);
+        let tol_world = 14.0 / camera.zoom.max(0.05);
         hit_test_document(doc, resolver, hover_world, tol_world)
     } else {
         HitTarget::None
+    };
+
+    let hovered_probe_net = if tool.active_tool == ActiveTool::Probe
+        && let (Some(hover_world), Some(conn)) = (out.hovered_world, tool.connectivity)
+    {
+        resolve_hit_net(hovered_hit, hover_world, doc, resolver, conn)
+    } else {
+        None
     };
 
     if response.hovered() || pan_drag || bg_panning || tool.drag_move.is_some() {
@@ -331,7 +357,7 @@ pub fn draw_canvas(
             CursorIcon::Grabbing
         } else if matches!(
             tool.active_tool,
-            ActiveTool::Wire | ActiveTool::Place | ActiveTool::BoxSelect
+            ActiveTool::Wire | ActiveTool::Place | ActiveTool::BoxSelect | ActiveTool::Probe
         ) || tool.marquee_anchor.is_some()
         {
             CursorIcon::Crosshair
@@ -379,10 +405,26 @@ pub fn draw_canvas(
         paint_wire_junctions(&painter, doc, camera, wire_color);
     }
 
-    if hovered_hit != HitTarget::None && !hit_is_selected(hovered_hit, tool.selection) {
+    if tool.show_op_badges
+        && !hidden_layers.contains(&LayerRole::SimAnnotation)
+        && !tool.op_badges.is_empty()
+    {
+        paint_op_badges(&painter, camera, tool.op_badges);
+    }
+
+    if hovered_hit != HitTarget::None
+        && tool.active_tool != ActiveTool::Probe
+        && !hit_is_selected(hovered_hit, tool.selection)
+    {
         paint_hover_highlight(&painter, doc, resolver, hovered_hit, camera);
     }
     paint_selection_highlights(&painter, doc, resolver, tool.selection, camera);
+
+    if let (Some(net_name), Some(conn), Some(hover_world)) =
+        (hovered_probe_net, tool.connectivity, out.hovered_world)
+    {
+        paint_probed_net_highlight(&painter, doc, conn, &net_name, hover_world, camera);
+    }
 
     let preview_accent = Color32::from_rgb(0x38, 0xbd, 0xf8);
     if tool.active_tool == ActiveTool::Wire
@@ -443,6 +485,51 @@ pub fn draw_canvas(
     }
 
     out
+}
+
+fn resolve_hit_net(
+    hit: HitTarget,
+    world_pt: Point,
+    doc: &Document,
+    resolver: &dyn SymbolResolver,
+    conn: &UiConnectivityCache,
+) -> Option<String> {
+    match hit {
+        HitTarget::Wire(idx) => conn.wire_to_net.get(&idx.to_string()).cloned(),
+        HitTarget::Instance(idx) => {
+            if let Some(port) = conn.ports.iter().find(|p| p.instance_index == idx) {
+                return Some(port.net.clone());
+            }
+            let matching: Vec<_> = conn
+                .pin_to_net
+                .iter()
+                .filter(|pn| pn.instance_index == idx)
+                .collect();
+            if matching.len() == 1 {
+                return matching.first().map(|pn| pn.net.clone());
+            }
+            let sch = doc.as_schematic()?;
+            let inst = sch.instances.get(idx)?;
+            let sym = inst
+                .embedded_symbol
+                .as_ref()
+                .or_else(|| resolver.resolve_symbol(&inst.symbol))?;
+            let mut best: Option<(f64, &str)> = None;
+            for pn in matching {
+                if let Some(pin) = sym.pins.get(pn.pin_index) {
+                    let wp = transform_symbol_point(pin.pos, inst.pos, inst.rot, inst.flip);
+                    let dx = wp.x - world_pt.x;
+                    let dy = wp.y - world_pt.y;
+                    let d2 = dx * dx + dy * dy;
+                    if best.is_none_or(|(b, _)| d2 < b) {
+                        best = Some((d2, pn.net.as_str()));
+                    }
+                }
+            }
+            best.map(|(_, net)| net.to_owned())
+        }
+        HitTarget::Pin(_) | HitTarget::None => None,
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

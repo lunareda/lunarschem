@@ -15,6 +15,7 @@ eframe.workspace = true
 egui.workspace = true
 ferroschem-assistant.workspace = true
 ferroschem-mcp.workspace = true
+ferroschem-sim.workspace = true
 ferroschem-ui-egui.workspace = true
 keyring = "3"
 rfd = "0.15"

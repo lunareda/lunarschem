@@ -11,7 +11,7 @@ use crate::canvas::HitTarget;
 use crate::types::{ActiveTool, AppView, GRID_PRESETS, RibbonTab, WireElbowMode};
 
 impl FerroSchemUi {
-    /// Switch the active canvas tool (`Select`, `BoxSelect`, `Wire`, or `Place`).
+    /// Switch the active canvas tool (`Select`, `BoxSelect`, `Wire`, `Place`, or `Probe`).
     pub fn set_tool(&mut self, tool: ActiveTool) {
         if tool != ActiveTool::Select && self.session.document.as_schematic().is_none() {
             return;
@@ -26,6 +26,8 @@ impl FerroSchemUi {
             ActiveTool::BoxSelect | ActiveTool::Wire | ActiveTool::Place
         ) {
             self.ribbon_tab = RibbonTab::Edit;
+        } else if tool == ActiveTool::Probe {
+            self.ribbon_tab = RibbonTab::Simulate;
         }
         if tool == ActiveTool::Place && self.place_tool.symbol.is_empty() {
             if let Some(first) = self.session.library.symbol_names().first() {
@@ -410,7 +412,9 @@ impl FerroSchemUi {
 
         if esc {
             if self.view == AppView::Workspace {
-                if self.wire_draw.start.is_some() {
+                if self.sim_ui.drawer_open {
+                    self.sim_ui.drawer_open = false;
+                } else if self.wire_draw.start.is_some() {
                     self.wire_draw.start = None;
                 } else if self.active_tool != ActiveTool::Select {
                     self.set_tool(ActiveTool::Select);
@@ -440,6 +444,8 @@ impl FerroSchemUi {
             box_select,
             wire,
             place,
+            probe,
+            run_sim,
             space,
             rot,
             flip_x,
@@ -458,6 +464,8 @@ impl FerroSchemUi {
                 i.key_pressed(Key::B),
                 i.key_pressed(Key::W),
                 i.key_pressed(Key::I),
+                i.key_pressed(Key::P),
+                i.key_pressed(Key::F5),
                 i.key_pressed(Key::Space),
                 i.key_pressed(Key::R),
                 i.key_pressed(Key::X),
@@ -480,6 +488,12 @@ impl FerroSchemUi {
         }
         if place {
             self.set_tool(ActiveTool::Place);
+        }
+        if probe {
+            self.set_tool(ActiveTool::Probe);
+        }
+        if run_sim {
+            self.trigger_run_sim();
         }
         if space && self.active_tool == ActiveTool::Wire {
             self.wire_draw.elbow = self.wire_draw.elbow.toggle();

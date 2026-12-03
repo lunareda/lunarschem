@@ -83,6 +83,7 @@ impl Session {
         self.sim_dataset = Some(dataset);
         self.sim_last_deck = Some(prepared.deck);
         self.sim_last_log = Some(output.log.clone());
+        self.sim_last_raw_bytes = Some(output.raw_bytes);
         self.sim_document_revision = Some(self.document_revision());
         self.bump_revision();
 
@@ -121,6 +122,7 @@ impl Session {
             .and_then(Value::as_str)
             .map(ToOwned::to_owned);
         self.sim_dataset = Some(dataset);
+        self.sim_last_raw_bytes = Some(bytes);
         if log.is_some() {
             self.sim_last_log = log;
         }
@@ -133,6 +135,7 @@ impl Session {
         self.sim_dataset = None;
         self.sim_last_deck = None;
         self.sim_last_log = None;
+        self.sim_last_raw_bytes = None;
         self.sim_document_revision = None;
         self.bump_revision();
         json!({ "cleared": true })
@@ -469,6 +472,12 @@ mod tests {
         assert_eq!(s.history().len(), initial_hist_len);
         assert_eq!(s.document_revision(), initial_doc_rev);
         assert!(!s.is_sim_stale());
+        assert_eq!(
+            s.sim_last_raw_bytes(),
+            Some(sample_ascii_multiplot().as_bytes())
+        );
+        assert!(s.sim_last_deck().is_some_and(|d| d.contains("V1 in 0 1")));
+        assert_eq!(s.sim_last_log(), Some("Mock ngspice ok"));
 
         // Editing the schematic flips `stale` to `true` without clearing the waveform.
         s.execute("sch.wire.add", &json!({ "a": [0, 0], "b": [100, 0] }))?;
@@ -478,6 +487,9 @@ mod tests {
 
         s.execute("sim.clear", &Value::Null)?;
         assert!(s.sim_dataset().is_none());
+        assert!(s.sim_last_raw_bytes().is_none());
+        assert!(s.sim_last_deck().is_none());
+        assert!(s.sim_last_log().is_none());
         Ok(())
     }
 
@@ -486,7 +498,12 @@ mod tests {
         let mut s = Session::new();
         let raw = sample_ascii_multiplot();
         let b64 = base64::encode(raw.as_bytes());
-        s.execute("sim.load_raw", &json!({ "raw_base64": b64 }))?;
+        s.execute(
+            "sim.load_raw",
+            &json!({ "raw_base64": b64, "log": "loaded raw" }),
+        )?;
+        assert_eq!(s.sim_last_raw_bytes(), Some(raw.as_bytes()));
+        assert_eq!(s.sim_last_log(), Some("loaded raw"));
         let pt = s.execute(
             "sim.sample",
             &json!({ "plot": 1, "signal": "out", "x": 100000.0 }),

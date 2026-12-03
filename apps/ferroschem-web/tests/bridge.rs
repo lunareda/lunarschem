@@ -231,6 +231,8 @@ fn bridge_m7_storage_ingest_recent_and_export_hooks_round_trip() -> Result<(), S
                 WebFileAction::DownloadSave { .. } => "download_save",
                 WebFileAction::SaveAsDialog { .. } => "save_as",
                 WebFileAction::ExportSpice { .. } => "export_spice",
+                WebFileAction::OpenRawDialog => "open_raw",
+                WebFileAction::DownloadBytes { .. } => "download_bytes",
             };
             log.push(tag.to_owned());
         }
@@ -402,4 +404,64 @@ fn bridge_m7_storage_ingest_recent_and_export_hooks_round_trip() -> Result<(), S
         .is_err()
     );
     Ok(())
+}
+
+#[test]
+fn web_platform_handles_raw_import_export_and_phase5_sim_notice() {
+    let actions: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let actions_log = Arc::clone(&actions);
+    let mut ui = FerroSchemUi::new();
+    let mut hosts = WebHosts {
+        file: WebFileIoHost::with_dispatcher(move |action, channel| {
+            if let Ok(mut guard) = actions_log.lock() {
+                match &action {
+                    WebFileAction::OpenRawDialog => {
+                        guard.push("open_raw".to_owned());
+                        let raw = b"Title: web\nDate: today\nPlotname: Transient Analysis\nFlags: real\nNo. Variables: 2\nNo. Points: 2\nVariables:\n\t0\ttime\ttime\n\t1\tv(out)\tvoltage\nValues:\n0\t0.0\n\t0.0\n1\t1.0e-3\n\t1.5\n".to_vec();
+                        channel.push_event(WebFileEvent::RawImported {
+                            file_name: "web.raw".to_owned(),
+                            bytes: raw,
+                        });
+                    }
+                    WebFileAction::DownloadBytes { filename, .. } => {
+                        guard.push(format!("download:{filename}"));
+                        channel.push_event(WebFileEvent::ExportedBytes {
+                            saved_name: filename.clone(),
+                        });
+                    }
+                    _ => {}
+                }
+            }
+        }),
+        storage: WebStorageHost::new(),
+        assistant: ferroschem_web::assistant_web::WebAssistantHost::new(),
+        library: ferroschem_web::library_web::WebLibraryHost::new(),
+    };
+
+    // Triggering RunSimulation on web surfaces a friendly Phase 5 notice rather than stalling.
+    ui.trigger_run_sim();
+    handle_web_platform_requests(&mut ui, &mut hosts);
+    assert!(
+        ui.last_command_error
+            .as_deref()
+            .is_some_and(|e| e.contains("Phase 5"))
+    );
+
+    // Import .raw + pump_events loads waveforms and opens DockedBottom viewer.
+    ui.request_import_raw();
+    handle_web_platform_requests(&mut ui, &mut hosts);
+    assert_eq!(hosts.file.pump_events(&mut ui), 1);
+    assert!(ui.session.sim_dataset().is_some());
+    assert_eq!(
+        snapshot_ui(&ui, &hosts, true).waveform_mode,
+        "docked_bottom"
+    );
+
+    // Export .raw dispatches binary Blob download.
+    ui.request_export_raw();
+    handle_web_platform_requests(&mut ui, &mut hosts);
+    let logged = actions.lock().map(|g| g.clone()).unwrap_or_default();
+    assert_eq!(logged.len(), 2);
+    assert_eq!(logged[0], "open_raw");
+    assert!(logged[1].starts_with("download:"));
 }

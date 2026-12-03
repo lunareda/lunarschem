@@ -56,6 +56,7 @@ pub enum RibbonTab {
     View,
     Edit,
     Inspect,
+    Simulate,
 }
 
 /// Active interactive canvas tool.
@@ -66,6 +67,68 @@ pub enum ActiveTool {
     BoxSelect,
     Wire,
     Place,
+    Probe,
+}
+
+/// Display layout mode for the interactive FerroWave Waveform Viewer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum WaveformViewMode {
+    #[default]
+    Closed,
+    DockedBottom,
+    Floating,
+    FullPage,
+}
+
+impl WaveformViewMode {
+    /// Machine-readable slug exported in `window.ferroschem.state()` and layout buttons.
+    #[must_use]
+    pub const fn slug(self) -> &'static str {
+        match self {
+            Self::Closed => "closed",
+            Self::DockedBottom => "docked_bottom",
+            Self::Floating => "floating",
+            Self::FullPage => "full_page",
+        }
+    }
+}
+
+/// Asynchronous simulation execution status for the active schematic tab.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum SimRunStatus {
+    #[default]
+    Idle,
+    Running {
+        run_id: u64,
+        summary: String,
+    },
+    Completed {
+        summary: String,
+        duration_ms: Option<u64>,
+    },
+    Failed {
+        message: String,
+    },
+}
+
+/// Raw simulation output delivered back to [`crate::app::FerroSchemUi`] by a host backend.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SimDelivery {
+    pub raw_bytes: Vec<u8>,
+    pub log: String,
+    pub simulator_version: Option<String>,
+    pub duration_ms: Option<u64>,
+}
+
+/// DC operating-point voltage badge anchored on `LayerRole::SimAnnotation`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OpBadge {
+    pub net: String,
+    pub world_pos: Point,
+    pub voltage: f64,
+    pub label: String,
+    pub is_unnamed: bool,
+    pub stale: bool,
 }
 
 /// Mouse/trackpad canvas navigation preset selectable in Preferences.
@@ -311,6 +374,8 @@ pub struct ShellLayoutSnapshot {
     pub nav_pill_rect: Option<Rect>,
     pub spice_preview_rect: Option<Rect>,
     pub component_picker_rect: Option<Rect>,
+    pub sim_drawer_rect: Option<Rect>,
+    pub waveform_rect: Option<Rect>,
     pub registered_controls: BTreeSet<String>,
     pub control_rects: BTreeMap<String, Rect>,
 }

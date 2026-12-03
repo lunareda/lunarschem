@@ -7,7 +7,7 @@ use ferroschem_core::Document;
 use serde_json::{Value, json};
 
 use crate::app::{FerroSchemUi, ShellLayoutSnapshot};
-use crate::icons::{IconId, icon_button};
+use crate::icons::{IconId, icon_button, icon_label_button};
 use crate::theme::UiTheme;
 
 const INSPECTOR_WIDTH: f32 = 256.0;
@@ -86,8 +86,24 @@ fn show_inspector_body(
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
 ) {
-    if let Some(net) = &ui_state.inspected_net {
-        ui.label(RichText::new("Net").strong().color(theme.accent));
+    if let Some(net) = ui_state.inspected_net.clone() {
+        let mut probe_clicked = false;
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Net").strong().color(theme.accent));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if icon_label_button(ui, IconId::Probe, "Probe", false, theme.accent)
+                    .on_hover_text("Plot V(net) in Waveform Viewer (Shift+Click for new pane)")
+                    .clicked()
+                {
+                    probe_clicked = true;
+                }
+                layout.register("inspector.net.probe");
+            });
+        });
+        if probe_clicked {
+            let new_pane = ui.input(|i| i.modifiers.shift);
+            ui_state.probe_net(&net.name, new_pane);
+        }
         ui.label(format!("Name: {}", net.name));
         ui.label(format!("Bus Width: {}", net.bus_width));
         if net.is_global {

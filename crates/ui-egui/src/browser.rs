@@ -182,6 +182,7 @@ fn show_browser_body(
                         .color(theme.text_muted),
                 );
                 let mut net_to_select: Option<String> = None;
+                let mut net_to_probe: Option<(String, bool)> = None;
                 for net in &conn.nets {
                     let selected = ui_state.selected_net.as_deref() == Some(net.name.as_str());
                     let mut tag = String::new();
@@ -194,22 +195,39 @@ fn show_browser_body(
                     if net.bus_width > 1 {
                         tag.push_str(&format!(" [{}]", net.bus_width));
                     }
-                    if icon_label_button(
-                        ui,
-                        IconId::Net,
-                        &format!("{}{tag}", net.name),
-                        selected,
-                        theme.text_primary,
-                    )
-                    .clicked()
-                    {
-                        net_to_select = Some(net.name.clone());
-                    }
+                    ui.horizontal(|ui| {
+                        if icon_label_button(
+                            ui,
+                            IconId::Net,
+                            &format!("{}{tag}", net.name),
+                            selected,
+                            theme.text_primary,
+                        )
+                        .clicked()
+                        {
+                            net_to_select = Some(net.name.clone());
+                        }
+                        if icon_button(
+                            ui,
+                            IconId::Probe,
+                            "Probe V(net) in Waveform Viewer (Shift+Click for new pane)",
+                            theme.accent,
+                            true,
+                        )
+                        .clicked()
+                        {
+                            net_to_probe = Some((net.name.clone(), shift_held));
+                        }
+                        layout.register(format!("browser.net.probe.{}", net.name));
+                    });
                     layout.register(format!("browser.net.{}", net.name));
                 }
                 if let Some(net_name) = net_to_select {
                     ui_state.clear_selection();
                     ui_state.select_net(Some(net_name));
+                }
+                if let Some((net_name, new_pane)) = net_to_probe {
+                    ui_state.probe_net(&net_name, new_pane);
                 }
 
                 if !conn.ports.is_empty() {

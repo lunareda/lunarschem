@@ -31,9 +31,12 @@ pub mod inspector;
 mod proposal_diff;
 pub mod samples;
 pub mod shell;
+pub mod sim_panel;
 pub mod tabs;
 pub mod theme;
 pub mod types;
+pub mod waveform_paint;
+pub mod waveform_viewer;
 
 pub use app::{
     ActiveTool, AppView, DragAction, FerroSchemUi, HomeSection, NavigationConfig, NavigationPreset,
@@ -47,8 +50,11 @@ pub use component_picker::{ComponentPickerState, PickerFilter};
 pub use ferroschem_engine::NativeLibraryProvider;
 pub use icons::IconId;
 pub use samples::{BuiltinSample, builtin_samples};
+pub use sim_panel::{SimUiState, analysis_mode_label};
 pub use tabs::{
     PlatformRequest, RestoredTabInput, TabSummary, WorkspaceTab, file_name_from_path,
     infer_export_format, suggested_spice_name,
 };
 pub use theme::{UiTheme, UiThemeId};
+pub use types::{OpBadge, SimDelivery, SimRunStatus, WaveformViewMode};
+pub use waveform_viewer::{WaveformPaneConfig, WaveformUiState};

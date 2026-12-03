@@ -120,6 +120,10 @@ pub struct WebStatusSnapshot {
     pub imported_library_count: usize,
     pub imported_library_symbol_count: usize,
     pub component_picker_open: bool,
+    pub waveform_mode: String,
+    pub sim_has_results: bool,
+    pub sim_stale: bool,
+    pub sim_drawer_open: bool,
     pub recent_count: usize,
     pub before_unload_warn: bool,
     pub online: bool,
@@ -128,6 +132,7 @@ pub struct WebStatusSnapshot {
     pub assistant_panel_rect: Option<WebRect>,
     pub spice_preview_rect: Option<WebRect>,
     pub component_picker_rect: Option<WebRect>,
+    pub waveform_rect: Option<WebRect>,
     pub registered_controls: Vec<String>,
 }
 
@@ -160,6 +165,7 @@ pub fn snapshot_ui(ui: &FerroSchemUi, hosts: &WebHosts, online: bool) -> WebStat
         ActiveTool::BoxSelect => "box_select",
         ActiveTool::Wire => "wire",
         ActiveTool::Place => "place",
+        ActiveTool::Probe => "probe",
     }
     .to_owned();
     let (wire_count, instance_count) = ui
@@ -212,6 +218,10 @@ pub fn snapshot_ui(ui: &FerroSchemUi, hosts: &WebHosts, online: bool) -> WebStat
         imported_library_count: hosts.library.bundle_count(),
         imported_library_symbol_count: hosts.library.total_symbol_count(),
         component_picker_open: ui.component_picker.open,
+        waveform_mode: ui.waveform_ui.mode.slug().to_owned(),
+        sim_has_results: ui.session.sim_dataset().is_some(),
+        sim_stale: ui.session.is_sim_stale(),
+        sim_drawer_open: ui.sim_ui.drawer_open,
         recent_count: ui.recent_docs.len(),
         before_unload_warn: should_warn_before_unload(ui, &hosts.storage),
         online,
@@ -220,6 +230,7 @@ pub fn snapshot_ui(ui: &FerroSchemUi, hosts: &WebHosts, online: bool) -> WebStat
         assistant_panel_rect: ui.last_layout.assistant_panel_rect.map(WebRect::from),
         spice_preview_rect: ui.last_layout.spice_preview_rect.map(WebRect::from),
         component_picker_rect: ui.last_layout.component_picker_rect.map(WebRect::from),
+        waveform_rect: ui.last_layout.waveform_rect.map(WebRect::from),
         registered_controls: ui.last_layout.registered_controls.iter().cloned().collect(),
     }
 }
@@ -294,6 +305,39 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
                 if let Err(err) = hosts.assistant.delete_secret(&slot) {
                     ui.assistant.last_error = Some(err);
                 }
+            }
+            PlatformRequest::RunSimulation { run_id, tab_id, .. } => {
+                ui.deliver_sim_result(
+                    run_id,
+                    tab_id,
+                    Err(
+                        "In-browser ngspice-wasm simulation arrives in M8 Phase 5 — use Import .raw or Desktop/CLI for now."
+                            .to_owned(),
+                    ),
+                );
+            }
+            PlatformRequest::CancelSimulation { .. } => {}
+            PlatformRequest::ImportRawFile => {
+                hosts.file.dispatch_open_raw_dialog();
+            }
+            PlatformRequest::ExportRawFile {
+                suggested_name,
+                bytes,
+            } => {
+                hosts.file.dispatch_download_bytes(
+                    suggested_name,
+                    "application/octet-stream".to_owned(),
+                    bytes,
+                );
+            }
+            PlatformRequest::ExportPlotImage {
+                suggested_name,
+                mime,
+                bytes,
+            } => {
+                hosts
+                    .file
+                    .dispatch_download_bytes(suggested_name, mime, bytes);
             }
         }
     }

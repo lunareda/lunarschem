@@ -9,10 +9,11 @@ use egui::{
 
 use crate::app::FerroSchemUi;
 use crate::icons::{IconId, icon_button, icon_label_button};
+use crate::sim_panel::{ALL_ANALYSIS_MODES, analysis_mode_label};
 use crate::theme::UiTheme;
 use crate::types::{
     ActiveTool, AppView, NavigationPreset, PersistenceStatus, RibbonTab, ShellLayoutSnapshot,
-    format_grid_spacing, primary_mod_label, shift_mod_label,
+    SimRunStatus, WaveformViewMode, format_grid_spacing, primary_mod_label, shift_mod_label,
 };
 
 const FLOATING_SIDE_WIDTH: f32 = 248.0;
@@ -429,12 +430,26 @@ pub fn show_floating_ribbon(
                     }
                     layout.register("ribbon.tab.inspect");
 
+                    if is_schematic {
+                        if ui
+                            .selectable_label(
+                                ui_state.ribbon_tab == RibbonTab::Simulate,
+                                "Simulate",
+                            )
+                            .clicked()
+                        {
+                            ui_state.ribbon_tab = RibbonTab::Simulate;
+                        }
+                        layout.register("ribbon.tab.simulate");
+                    }
+
                     ui.separator();
 
                     match ui_state.ribbon_tab {
                         RibbonTab::View => show_view_ribbon(ui_state, ui, theme, layout),
                         RibbonTab::Edit => show_edit_ribbon(ui_state, ui, theme, layout),
                         RibbonTab::Inspect => show_inspect_ribbon(ui_state, ui, theme, layout),
+                        RibbonTab::Simulate => show_simulate_ribbon(ui_state, ui, theme, layout),
                     }
 
                     ui.separator();
@@ -698,6 +713,117 @@ fn show_inspect_ribbon(
     layout.register("ribbon.inspect.path");
 }
 
+fn show_simulate_ribbon(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut egui::Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+) {
+    ui_state.sync_sim_drafts_from_session();
+
+    let is_running = matches!(ui_state.sim_ui.status, SimRunStatus::Running { .. });
+    if is_running {
+        if icon_label_button(ui, IconId::Stop, "Stop", true, theme.danger).clicked() {
+            ui_state.cancel_running_sim();
+        }
+        layout.register("ribbon.sim.stop");
+    } else {
+        if icon_label_button(ui, IconId::Play, "Run [F5]", false, theme.accent).clicked() {
+            ui_state.trigger_run_sim();
+        }
+        layout.register("ribbon.sim.run");
+    }
+
+    let prev_mode = ui_state.sim_ui.mode;
+    egui::ComboBox::from_id_salt("ribbon_sim_mode")
+        .width(68.0)
+        .selected_text(analysis_mode_label(ui_state.sim_ui.mode))
+        .show_ui(ui, |ui| {
+            for mode in ALL_ANALYSIS_MODES {
+                ui.selectable_value(&mut ui_state.sim_ui.mode, mode, analysis_mode_label(mode));
+            }
+        });
+    if ui_state.sim_ui.mode != prev_mode {
+        let _ = ui_state.apply_sim_config_drafts();
+    }
+    layout.register("ribbon.sim.mode");
+
+    if icon_label_button(
+        ui,
+        IconId::Spice,
+        "Setup & Log",
+        ui_state.sim_ui.drawer_open,
+        theme.text_primary,
+    )
+    .clicked()
+    {
+        ui_state.sim_ui.drawer_open = !ui_state.sim_ui.drawer_open;
+    }
+    layout.register("ribbon.sim.drawer");
+
+    if icon_label_button(
+        ui,
+        IconId::Probe,
+        "Probe [P]",
+        ui_state.active_tool == ActiveTool::Probe,
+        theme.text_primary,
+    )
+    .clicked()
+    {
+        ui_state.set_tool(ActiveTool::Probe);
+    }
+    layout.register("ribbon.tool.probe");
+
+    ui.separator();
+    ui.label(RichText::new("Waveforms:").small().color(theme.text_muted));
+    for (mode, label, icon, id) in [
+        (
+            WaveformViewMode::Closed,
+            "Off",
+            IconId::Close,
+            "ribbon.sim.wave.off",
+        ),
+        (
+            WaveformViewMode::DockedBottom,
+            "Docked",
+            IconId::DockBottom,
+            "ribbon.sim.wave.docked",
+        ),
+        (
+            WaveformViewMode::Floating,
+            "Float",
+            IconId::WindowFloat,
+            "ribbon.sim.wave.floating",
+        ),
+        (
+            WaveformViewMode::FullPage,
+            "Full",
+            IconId::ExpandFull,
+            "ribbon.sim.wave.full",
+        ),
+    ] {
+        let active = ui_state.waveform_ui.mode == mode;
+        if icon_label_button(ui, icon, label, active, theme.text_primary).clicked() {
+            ui_state.waveform_ui.mode = mode;
+        }
+        layout.register(id);
+    }
+
+    if ui
+        .selectable_label(ui_state.sim_ui.show_op_badges, "OP")
+        .on_hover_text("Toggle DC operating-point canvas voltage badges")
+        .clicked()
+    {
+        ui_state.sim_ui.show_op_badges = !ui_state.sim_ui.show_op_badges;
+    }
+    layout.register("ribbon.sim.op_badges");
+
+    if icon_label_button(ui, IconId::Upload, "Import .raw", false, theme.text_primary).clicked() {
+        ui_state.request_import_raw();
+    }
+    layout.register("ribbon.sim.import_raw");
+}
+
 /// Dismissible floating SPICE Netlist preview card triggered from the Inspect ribbon tab.
 pub fn show_spice_preview_card(
     ui_state: &mut FerroSchemUi,
@@ -896,6 +1022,7 @@ pub fn show_bottom_nav_pill(
                         (ActiveTool::BoxSelect, _) => "Drag: Box Select",
                         (ActiveTool::Wire, _) => "Click: Wire · Pin/Wire auto-ends · Space: Elbow",
                         (ActiveTool::Place, _) => "Click: Place · R/X/Y",
+                        (ActiveTool::Probe, _) => "Click net: Probe V(net) · Shift+Click: New Pane",
                     };
                     ui.label(RichText::new(hint).small().color(theme.text_muted));
                 });

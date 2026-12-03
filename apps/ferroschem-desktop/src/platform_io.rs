@@ -11,13 +11,15 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use ferroschem_sim::{MAX_RAW_BYTES, SimRequest};
 use ferroschem_ui_egui::{
     AppView, FerroSchemUi, NativeLibraryProvider, PlatformRequest, builtin_samples,
-    infer_export_format,
+    file_name_from_path, infer_export_format,
 };
 use serde_json::Value;
 
 use crate::assistant_host::DesktopAssistantHost;
+use crate::sim_host::DesktopSimHost;
 
 const MAX_AUTOLOAD_FILES: usize = 256;
 /// Upper bound (16 MiB) on single schematic/symbol files read from disk.
@@ -30,6 +32,9 @@ pub(crate) trait FileDialogProvider {
     fn pick_library_folder(&self) -> Option<PathBuf>;
     fn pick_save_file(&self, suggested_name: &str, is_symbol: bool) -> Option<PathBuf>;
     fn pick_export_spice(&self, suggested_name: &str) -> Option<PathBuf>;
+    fn pick_open_raw(&self) -> Option<PathBuf>;
+    fn pick_save_raw(&self, suggested_name: &str) -> Option<PathBuf>;
+    fn pick_save_plot(&self, suggested_name: &str, mime: &str) -> Option<PathBuf>;
 }
 
 /// Production desktop file-picker implementation backed by `rfd` (MIT).
@@ -74,6 +79,50 @@ impl FileDialogProvider for NativeFileDialogs {
             .add_filter("SPICE Netlist", &["cir", "spice", "sp", "net"])
             .save_file()
     }
+
+    fn pick_open_raw(&self) -> Option<PathBuf> {
+        rfd::FileDialog::new()
+            .set_title("Import SPICE .raw Waveforms")
+            .add_filter("SPICE Raw Waveforms", &["raw"])
+            .pick_file()
+    }
+
+    fn pick_save_raw(&self, suggested_name: &str) -> Option<PathBuf> {
+        rfd::FileDialog::new()
+            .set_title("Export SPICE .raw Waveforms")
+            .set_file_name(suggested_name)
+            .add_filter("SPICE Raw Waveforms", &["raw"])
+            .save_file()
+    }
+
+    fn pick_save_plot(&self, suggested_name: &str, mime: &str) -> Option<PathBuf> {
+        let ext = if mime == "image/svg+xml" {
+            "svg"
+        } else {
+            "png"
+        };
+        rfd::FileDialog::new()
+            .set_title("Export Waveform Plot")
+            .set_file_name(suggested_name)
+            .add_filter("Waveform Image", &[ext])
+            .save_file()
+    }
+}
+
+fn read_bounded_bytes(path: &Path, max_bytes: usize) -> Result<Vec<u8>, String> {
+    let file = File::open(path).map_err(|e| format!("failed to open {}: {e}", path.display()))?;
+    let mut buf = Vec::new();
+    file.take(max_bytes as u64 + 1)
+        .read_to_end(&mut buf)
+        .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
+    if buf.len() > max_bytes {
+        return Err(format!(
+            "file {} exceeds {} MiB limit",
+            path.display(),
+            max_bytes / (1024 * 1024)
+        ));
+    }
+    Ok(buf)
 }
 
 /// Read a UTF-8 file with a strict byte ceiling (`MAX_DOC_FILE_BYTES`) to prevent OOM on
@@ -208,6 +257,7 @@ pub(crate) fn process_platform_requests(
     lib_dirs: &mut Vec<PathBuf>,
     dialogs: &dyn FileDialogProvider,
     assistant_host: &mut DesktopAssistantHost,
+    sim_host: &DesktopSimHost,
 ) -> Option<String> {
     let requests = ui.drain_platform_requests();
     let mut last_err: Option<String> = None;
@@ -308,6 +358,56 @@ pub(crate) fn process_platform_requests(
                 }
                 Ok(())
             }
+            PlatformRequest::RunSimulation {
+                run_id,
+                tab_id,
+                deck,
+                timeout_ms,
+                working_dir,
+            } => {
+                sim_host.dispatch_run(
+                    run_id,
+                    tab_id,
+                    SimRequest {
+                        deck,
+                        timeout_ms,
+                        working_dir,
+                    },
+                );
+                Ok(())
+            }
+            PlatformRequest::CancelSimulation { run_id } => {
+                sim_host.cancel(run_id);
+                Ok(())
+            }
+            PlatformRequest::ImportRawFile => match dialogs.pick_open_raw() {
+                Some(path) => match read_bounded_bytes(&path, MAX_RAW_BYTES) {
+                    Ok(bytes) => {
+                        let name = file_name_from_path(&path.to_string_lossy()).to_owned();
+                        ui.deliver_raw_import(&name, &bytes);
+                        Ok(())
+                    }
+                    Err(err) => Err(err),
+                },
+                None => Ok(()),
+            },
+            PlatformRequest::ExportRawFile {
+                suggested_name,
+                bytes,
+            } => match dialogs.pick_save_raw(&suggested_name) {
+                Some(path) => fs::write(&path, bytes)
+                    .map_err(|e| format!("failed to write {}: {e}", path.display())),
+                None => Ok(()),
+            },
+            PlatformRequest::ExportPlotImage {
+                suggested_name,
+                mime,
+                bytes,
+            } => match dialogs.pick_save_plot(&suggested_name, &mime) {
+                Some(path) => fs::write(&path, bytes)
+                    .map_err(|e| format!("failed to write {}: {e}", path.display())),
+                None => Ok(()),
+            },
         };
         if let Err(err) = outcome {
             last_err = Some(err);
@@ -348,6 +448,18 @@ mod tests {
 
         fn pick_export_spice(&self, _suggested_name: &str) -> Option<PathBuf> {
             self.export_spice.clone()
+        }
+
+        fn pick_open_raw(&self) -> Option<PathBuf> {
+            None
+        }
+
+        fn pick_save_raw(&self, _suggested_name: &str) -> Option<PathBuf> {
+            None
+        }
+
+        fn pick_save_plot(&self, _suggested_name: &str, _mime: &str) -> Option<PathBuf> {
+            None
         }
     }
 
@@ -397,12 +509,19 @@ mod tests {
             Box::new(ferroschem_assistant::MemorySecretStore::new()),
             || {},
         );
+        let sim_host = DesktopSimHost::new(|| {});
         assert_eq!(ui.tab_count(), 1);
 
         // 1. Open via PlatformRequest -> opens in a new tab & autoloads sibling `res.sym`.
         ui.request_open_file();
         assert_eq!(
-            process_platform_requests(&mut ui, &mut lib_dirs, &dialogs, &mut assistant_host),
+            process_platform_requests(
+                &mut ui,
+                &mut lib_dirs,
+                &dialogs,
+                &mut assistant_host,
+                &sim_host
+            ),
             None
         );
         assert_eq!(ui.tab_count(), 2);
@@ -424,7 +543,13 @@ mod tests {
 
         ui.request_save_as();
         assert_eq!(
-            process_platform_requests(&mut ui, &mut lib_dirs, &dialogs, &mut assistant_host),
+            process_platform_requests(
+                &mut ui,
+                &mut lib_dirs,
+                &dialogs,
+                &mut assistant_host,
+                &sim_host
+            ),
             None
         );
         assert!(!ui.is_active_dirty());
@@ -442,7 +567,13 @@ mod tests {
         assert!(ui.is_active_dirty());
         ui.request_save();
         assert_eq!(
-            process_platform_requests(&mut ui, &mut lib_dirs, &dialogs, &mut assistant_host),
+            process_platform_requests(
+                &mut ui,
+                &mut lib_dirs,
+                &dialogs,
+                &mut assistant_host,
+                &sim_host
+            ),
             None
         );
         assert!(!ui.is_active_dirty());
@@ -450,7 +581,13 @@ mod tests {
         // 4. Export SPICE -> writes netlist containing R1.
         ui.request_export_spice();
         assert_eq!(
-            process_platform_requests(&mut ui, &mut lib_dirs, &dialogs, &mut assistant_host),
+            process_platform_requests(
+                &mut ui,
+                &mut lib_dirs,
+                &dialogs,
+                &mut assistant_host,
+                &sim_host
+            ),
             None
         );
         let spice_text = fs::read_to_string(&spice_path).map_err(|e| e.to_string())?;
@@ -460,7 +597,13 @@ mod tests {
         let tabs_before_recent = ui.tab_count();
         ui.request_open_recent(save_as_path.to_string_lossy().into_owned());
         assert_eq!(
-            process_platform_requests(&mut ui, &mut lib_dirs, &dialogs, &mut assistant_host),
+            process_platform_requests(
+                &mut ui,
+                &mut lib_dirs,
+                &dialogs,
+                &mut assistant_host,
+                &sim_host
+            ),
             None
         );
         assert_eq!(ui.tab_count(), tabs_before_recent + 1);
@@ -468,14 +611,26 @@ mod tests {
 
         ui.request_open_recent("/nonexistent/missing_recent.fsch");
         assert!(
-            process_platform_requests(&mut ui, &mut lib_dirs, &dialogs, &mut assistant_host)
-                .is_some_and(|err| err.contains("missing_recent.fsch"))
+            process_platform_requests(
+                &mut ui,
+                &mut lib_dirs,
+                &dialogs,
+                &mut assistant_host,
+                &sim_host
+            )
+            .is_some_and(|err| err.contains("missing_recent.fsch"))
         );
 
         // 6. ImportLibraryFolder discovers new symbol folder into NativeLibraryProvider.
         ui.request_import_library_folder();
         assert_eq!(
-            process_platform_requests(&mut ui, &mut lib_dirs, &dialogs, &mut assistant_host),
+            process_platform_requests(
+                &mut ui,
+                &mut lib_dirs,
+                &dialogs,
+                &mut assistant_host,
+                &sim_host
+            ),
             None
         );
         assert_eq!(lib_dirs, vec![lib_folder]);

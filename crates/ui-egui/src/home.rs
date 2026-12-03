@@ -275,6 +275,11 @@ fn show_home_shortcuts(ui: &mut egui::Ui, theme: &UiTheme, layout: &mut ShellLay
             "Open Component Picker (search, preview, favorites & PDKs)",
         ),
         (
+            "P".to_owned(),
+            "Probe Net tool (click net to plot V(net); Shift+Click for new pane)",
+        ),
+        ("F5".to_owned(), "Run SPICE simulation (ngspice)"),
+        (
             "B".to_owned(),
             "Box Select tool (marquee enclosure/crossing)",
         ),

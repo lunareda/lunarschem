@@ -150,6 +150,65 @@ export function ferroschem_fs_download_text(filename, text) {
   triggerDownload(filename, text);
 }
 
+export function ferroschem_fs_download_bytes(filename, mime, bytes) {
+  const blob = new Blob([bytes], { type: mime || "application/octet-stream" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename || "waveform.raw";
+  a.style.display = "none";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function ferroschem_fs_open_raw(maxBytes) {
+  return new Promise((resolve, reject) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.multiple = false;
+    input.accept = ".raw";
+    input.style.display = "none";
+    document.body.appendChild(input);
+
+    let settled = false;
+    const cleanup = () => {
+      if (input.parentNode) {
+        input.parentNode.removeChild(input);
+      }
+    };
+
+    input.addEventListener("change", async () => {
+      if (settled) return;
+      settled = true;
+      try {
+        const f = input.files && input.files[0];
+        if (!f) {
+          cleanup();
+          resolve({ cancelled: true });
+          return;
+        }
+        const read = await readBrowserFile(f, maxBytes, null);
+        cleanup();
+        resolve({ cancelled: false, file: read });
+      } catch (err) {
+        cleanup();
+        reject(err);
+      }
+    }, { once: true });
+
+    input.addEventListener("cancel", () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve({ cancelled: true });
+    }, { once: true });
+
+    input.click();
+  });
+}
+
 export async function ferroschem_fs_save_as(suggestedName, isSymbol, nativeText, xschemText) {
   const pickTextForName = (name) => /\.(sch|sym)$/i.test(name || "") ? xschemText : nativeText;
   const hasUserActivation = !navigator.userActivation || navigator.userActivation.isActive;
@@ -309,6 +368,8 @@ extern "C" {
         text: &str,
     ) -> js_sys::Promise;
     fn ferroschem_fs_download_text(filename: &str, text: &str);
+    fn ferroschem_fs_download_bytes(filename: &str, mime: &str, bytes: &[u8]);
+    fn ferroschem_fs_open_raw(max_bytes: u32) -> js_sys::Promise;
     fn ferroschem_fs_save_as(
         suggested_name: &str,
         is_symbol: bool,
@@ -435,6 +496,49 @@ pub(crate) fn dispatch(action: WebFileAction, channel: WebFileChannel) {
                 saved_name: filename,
             });
         }
+        WebFileAction::OpenRawDialog => {
+            spawn_local(async move {
+                let event = run_open_raw_dialog().await;
+                channel.push_event(event);
+            });
+        }
+        WebFileAction::DownloadBytes {
+            filename,
+            mime,
+            bytes,
+        } => {
+            ferroschem_fs_download_bytes(&filename, &mime, &bytes);
+            channel.push_event(WebFileEvent::ExportedBytes {
+                saved_name: filename,
+            });
+        }
+    }
+}
+
+async fn run_open_raw_dialog() -> WebFileEvent {
+    let promise = ferroschem_fs_open_raw(MAX_WEB_FILE_BYTES as u32);
+    let val = match JsFuture::from(promise).await {
+        Ok(v) => v,
+        Err(err) => return WebFileEvent::Error(format!("open .raw failed: {}", js_err(&err))),
+    };
+    if prop_bool(&val, "cancelled").unwrap_or(false) {
+        return WebFileEvent::Cancelled;
+    }
+    let Ok(item) = js_sys::Reflect::get(&val, &JsValue::from_str("file")) else {
+        return WebFileEvent::Error("open .raw returned invalid payload".to_owned());
+    };
+    let name = prop_string(&item, "name").unwrap_or_else(|| "sim.raw".to_owned());
+    if prop_bool(&item, "too_large").unwrap_or(false) {
+        return WebFileEvent::Error(format!("file `{name}` exceeds 16 MiB limit"));
+    }
+    let bytes = js_sys::Reflect::get(&item, &JsValue::from_str("bytes"))
+        .ok()
+        .and_then(|v| v.dyn_into::<js_sys::Uint8Array>().ok())
+        .map(|arr| arr.to_vec())
+        .unwrap_or_default();
+    WebFileEvent::RawImported {
+        file_name: name,
+        bytes,
     }
 }
 

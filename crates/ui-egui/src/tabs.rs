@@ -17,7 +17,9 @@ use serde_json::{Value, json};
 
 use crate::app::FerroSchemUi;
 use crate::samples::builtin_samples;
+use crate::sim_panel::SimUiState;
 use crate::types::{AppView, UiConnectivityCache, UiNetDetails};
+use crate::waveform_viewer::WaveformUiState;
 
 /// Platform-agnostic file I/O intent emitted by [`FerroSchemUi`] and drained by the host runner
 /// (`apps/ferroschem-desktop` via `rfd` + `std::fs`, or `apps/ferroschem-web` via browser APIs).
@@ -59,6 +61,29 @@ pub enum PlatformRequest {
     AssistantSecretSave { slot: String, secret: SecretString },
     /// Remove an assistant API key from the host's [`ferroschem_assistant::SecretStore`].
     AssistantSecretDelete { slot: String },
+    /// Run a prepared SPICE deck asynchronously on the host's `ngspice` backend.
+    RunSimulation {
+        run_id: u64,
+        tab_id: u64,
+        deck: String,
+        timeout_ms: u64,
+        working_dir: Option<String>,
+    },
+    /// Cancel an in-flight asynchronous simulation run.
+    CancelSimulation { run_id: u64 },
+    /// Prompt the user to import an external SPICE `.raw` waveform file.
+    ImportRawFile,
+    /// Save or download raw `.raw` waveform bytes.
+    ExportRawFile {
+        suggested_name: String,
+        bytes: Vec<u8>,
+    },
+    /// Save or download an exported SVG or PNG waveform plot image.
+    ExportPlotImage {
+        suggested_name: String,
+        mime: String,
+        bytes: Vec<u8>,
+    },
 }
 
 /// Complete per-document state parked for an inactive tab in [`FerroSchemUi`].
@@ -76,6 +101,8 @@ pub struct WorkspaceTab {
     pub inspected_net: Option<UiNetDetails>,
     pub spice_preview: Option<String>,
     pub show_spice_preview: bool,
+    pub sim_ui: SimUiState,
+    pub waveform_ui: WaveformUiState,
     pub cached_revision: Option<u64>,
     pub pending_fit: bool,
     pub refit_on_viewport_change: bool,
@@ -356,6 +383,8 @@ impl FerroSchemUi {
                 inspected_net: None,
                 spice_preview: None,
                 show_spice_preview: false,
+                sim_ui: SimUiState::default(),
+                waveform_ui: WaveformUiState::default(),
                 cached_revision: None,
                 pending_fit: true,
                 refit_on_viewport_change: true,
@@ -591,6 +620,8 @@ impl FerroSchemUi {
             inspected_net: None,
             spice_preview: None,
             show_spice_preview: false,
+            sim_ui: SimUiState::default(),
+            waveform_ui: WaveformUiState::default(),
             cached_revision: None,
             pending_fit: true,
             refit_on_viewport_change: true,
@@ -627,6 +658,8 @@ impl FerroSchemUi {
                 &mut self.show_spice_preview,
                 incoming.show_spice_preview,
             ),
+            sim_ui: mem::replace(&mut self.sim_ui, incoming.sim_ui),
+            waveform_ui: mem::replace(&mut self.waveform_ui, incoming.waveform_ui),
             cached_revision: mem::replace(&mut self.cached_revision, incoming.cached_revision),
             pending_fit: mem::replace(&mut self.pending_fit, incoming.pending_fit),
             refit_on_viewport_change: mem::replace(

@@ -44,6 +44,15 @@ pub enum IconId {
     Spice,
     Descend,
     Ascend,
+    Play,
+    Stop,
+    Probe,
+    Waveform,
+    DockBottom,
+    WindowFloat,
+    ExpandFull,
+    Upload,
+    Download,
 }
 
 impl IconId {
@@ -84,6 +93,15 @@ impl IconId {
             Self::Spice,
             Self::Descend,
             Self::Ascend,
+            Self::Play,
+            Self::Stop,
+            Self::Probe,
+            Self::Waveform,
+            Self::DockBottom,
+            Self::WindowFloat,
+            Self::ExpandFull,
+            Self::Upload,
+            Self::Download,
         ]
     }
 }
@@ -311,6 +329,82 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: IconId, color: Colo
         IconId::Ascend => {
             poly(&[(3.5, 12.5), (3.5, 6.5), (12.5, 6.5)]);
             poly(&[(9.5, 3.5), (12.5, 6.5), (9.5, 9.5)]);
+        }
+        IconId::Play => {
+            poly(&[(4.5, 2.8), (13.0, 8.0), (4.5, 13.2), (4.5, 2.8)]);
+        }
+        IconId::Stop => {
+            poly(&[
+                (3.5, 3.5),
+                (12.5, 3.5),
+                (12.5, 12.5),
+                (3.5, 12.5),
+                (3.5, 3.5),
+            ]);
+        }
+        IconId::Probe => {
+            // Oscilloscope probe tip + diagonal shaft + wire tail
+            line((2.5, 13.5), (5.5, 10.5));
+            poly(&[
+                (5.0, 9.0),
+                (11.0, 3.0),
+                (13.0, 5.0),
+                (7.0, 11.0),
+                (5.0, 9.0),
+            ]);
+            line((12.0, 4.0), (13.8, 2.2));
+        }
+        IconId::Waveform => {
+            poly(&[
+                (1.8, 8.5),
+                (4.2, 3.2),
+                (6.8, 12.8),
+                (9.6, 3.8),
+                (12.0, 11.5),
+                (14.2, 7.5),
+            ]);
+        }
+        IconId::DockBottom => {
+            poly(&[
+                (2.5, 2.5),
+                (13.5, 2.5),
+                (13.5, 13.5),
+                (2.5, 13.5),
+                (2.5, 2.5),
+            ]);
+            line((2.5, 9.5), (13.5, 9.5));
+        }
+        IconId::WindowFloat => {
+            poly(&[
+                (2.5, 5.5),
+                (10.5, 5.5),
+                (10.5, 13.5),
+                (2.5, 13.5),
+                (2.5, 5.5),
+            ]);
+            poly(&[
+                (5.5, 5.5),
+                (5.5, 2.5),
+                (13.5, 2.5),
+                (13.5, 10.5),
+                (10.5, 10.5),
+            ]);
+        }
+        IconId::ExpandFull => {
+            poly(&[(2.5, 6.0), (2.5, 2.5), (6.0, 2.5)]);
+            poly(&[(10.0, 2.5), (13.5, 2.5), (13.5, 6.0)]);
+            poly(&[(13.5, 10.0), (13.5, 13.5), (10.0, 13.5)]);
+            poly(&[(6.0, 13.5), (2.5, 13.5), (2.5, 10.0)]);
+        }
+        IconId::Upload => {
+            line((8.0, 11.0), (8.0, 2.8));
+            poly(&[(4.5, 6.2), (8.0, 2.8), (11.5, 6.2)]);
+            poly(&[(2.5, 10.5), (2.5, 13.5), (13.5, 13.5), (13.5, 10.5)]);
+        }
+        IconId::Download => {
+            line((8.0, 2.5), (8.0, 10.8));
+            poly(&[(4.5, 7.4), (8.0, 10.8), (11.5, 7.4)]);
+            poly(&[(2.5, 10.5), (2.5, 13.5), (13.5, 13.5), (13.5, 10.5)]);
         }
     }
 }

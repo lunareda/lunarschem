@@ -93,6 +93,7 @@ pub struct Session {
     sim_dataset: Option<WaveformDataset>,
     sim_last_deck: Option<String>,
     sim_last_log: Option<String>,
+    sim_last_raw_bytes: Option<Vec<u8>>,
     sim_document_revision: Option<u64>,
     sim_backend: Option<Box<dyn SimBackend>>,
 }
@@ -131,6 +132,7 @@ impl Default for Session {
             sim_dataset: None,
             sim_last_deck: None,
             sim_last_log: None,
+            sim_last_raw_bytes: None,
             sim_document_revision: None,
             sim_backend: None,
         }
@@ -224,6 +226,24 @@ impl Session {
     #[must_use]
     pub const fn sim_dataset(&self) -> Option<&WaveformDataset> {
         self.sim_dataset.as_ref()
+    }
+
+    /// Read-only view of the simulator stdout/stderr log from the latest run or `.raw` load.
+    #[must_use]
+    pub fn sim_last_log(&self) -> Option<&str> {
+        self.sim_last_log.as_deref()
+    }
+
+    /// Read-only view of the SPICE deck prepared/executed by the latest simulation run.
+    #[must_use]
+    pub fn sim_last_deck(&self) -> Option<&str> {
+        self.sim_last_deck.as_deref()
+    }
+
+    /// Read-only view of the raw `.raw` bytes produced or loaded in the latest simulation.
+    #[must_use]
+    pub fn sim_last_raw_bytes(&self) -> Option<&[u8]> {
+        self.sim_last_raw_bytes.as_deref()
     }
 
     /// Return `true` when a simulation dataset is loaded and the document was edited afterwards.

@@ -117,6 +117,12 @@ pub enum WebFileAction {
         suggested_name: String,
         spice: String,
     },
+    OpenRawDialog,
+    DownloadBytes {
+        filename: String,
+        mime: String,
+        bytes: Vec<u8>,
+    },
 }
 
 /// Completed asynchronous browser file I/O event delivered back to `WebApp::update`.
@@ -126,12 +132,19 @@ pub enum WebFileEvent {
         source: WebOpenSource,
         files: Vec<WebPickedFile>,
     },
+    RawImported {
+        file_name: String,
+        bytes: Vec<u8>,
+    },
     Saved {
         tab_id: u64,
         saved_name: String,
         handle_id: Option<u32>,
     },
     ExportedSpice {
+        saved_name: String,
+    },
+    ExportedBytes {
         saved_name: String,
     },
     Cancelled,
@@ -370,6 +383,20 @@ impl WebFileIoHost {
         });
     }
 
+    /// Dispatch a browser binary file picker for `.raw` SPICE waveform files.
+    pub fn dispatch_open_raw_dialog(&self) {
+        self.dispatch_action(WebFileAction::OpenRawDialog);
+    }
+
+    /// Dispatch a browser binary Blob download for `.raw`, `.svg`, or `.png` artifacts.
+    pub fn dispatch_download_bytes(&self, filename: String, mime: String, bytes: Vec<u8>) {
+        self.dispatch_action(WebFileAction::DownloadBytes {
+            filename,
+            mime,
+            bytes,
+        });
+    }
+
     /// Process a batch of files dropped onto the browser canvas (schematics and/or symbols).
     pub fn ingest_dropped_files(&mut self, ui: &mut FerroSchemUi, files: Vec<WebPickedFile>) {
         if files.is_empty() {
@@ -387,6 +414,9 @@ impl WebFileIoHost {
                 WebFileEvent::Opened { source, files } => {
                     self.apply_opened_batch(ui, source, files);
                 }
+                WebFileEvent::RawImported { file_name, bytes } => {
+                    ui.deliver_raw_import(&file_name, &bytes);
+                }
                 WebFileEvent::Saved {
                     tab_id,
                     saved_name,
@@ -398,7 +428,9 @@ impl WebFileIoHost {
                     let _ = ui.mark_tab_saved(tab_id, Some(saved_name));
                     ui.last_command_error = None;
                 }
-                WebFileEvent::ExportedSpice { .. } | WebFileEvent::Cancelled => {}
+                WebFileEvent::ExportedSpice { .. }
+                | WebFileEvent::ExportedBytes { .. }
+                | WebFileEvent::Cancelled => {}
                 WebFileEvent::Error(err) => {
                     ui.last_command_error = Some(err);
                 }
@@ -444,7 +476,14 @@ impl WebFileIoHost {
                         saved_name: suggested_name,
                     });
                 }
-                WebFileAction::OpenDialog | WebFileAction::SaveHandle { .. } => {
+                WebFileAction::DownloadBytes { filename, .. } => {
+                    self.channel.push_event(WebFileEvent::ExportedBytes {
+                        saved_name: filename,
+                    });
+                }
+                WebFileAction::OpenDialog
+                | WebFileAction::OpenRawDialog
+                | WebFileAction::SaveHandle { .. } => {
                     self.channel.push_event(WebFileEvent::Error(
                         "browser file picker is only available on wasm32 targets".to_owned(),
                     ));

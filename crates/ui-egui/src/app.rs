@@ -25,13 +25,17 @@ use crate::shell::{
     show_bottom_nav_pill, show_floating_ribbon, show_history_scrubber, show_spice_preview_card,
     show_top_app_bar,
 };
+use crate::sim_panel::{SimUiState, show_sim_drawer};
 use crate::tabs::{PlatformRequest, TabSlot};
 use crate::theme::{UiTheme, UiThemeId};
 pub use crate::types::{
     ActiveTool, AppView, DragAction, DragMoveState, HomeSection, NavigationConfig,
     NavigationPreset, PersistenceStatus, PlaceToolState, RecentDocEntry, RibbonTab,
     ShellLayoutSnapshot, UiConnectivityCache, UiNetDetails, UiNetSummary, UiPinNet, UiPinRef,
-    UiPortSummary, WireDrawState, WireElbowMode,
+    UiPortSummary, WaveformViewMode, WireDrawState, WireElbowMode,
+};
+use crate::waveform_viewer::{
+    WaveformUiState, show_waveform_docked, show_waveform_floating, show_waveform_full_page,
 };
 
 /// Complete framework-hosted `egui` viewer & editor state shared by desktop (`eframe`),
@@ -75,6 +79,8 @@ pub struct FerroSchemUi {
     pub inspected_net: Option<UiNetDetails>,
     pub spice_preview: Option<String>,
     pub show_spice_preview: bool,
+    pub sim_ui: SimUiState,
+    pub waveform_ui: WaveformUiState,
     pub recent_docs: Vec<RecentDocEntry>,
     pub persistence_status: Option<PersistenceStatus>,
     pub last_command_error: Option<String>,
@@ -157,6 +163,8 @@ impl FerroSchemUi {
             inspected_net: None,
             spice_preview: None,
             show_spice_preview: false,
+            sim_ui: SimUiState::default(),
+            waveform_ui: WaveformUiState::default(),
             recent_docs: Vec::new(),
             persistence_status: None,
             last_command_error: None,
@@ -236,6 +244,11 @@ impl FerroSchemUi {
         self.inspected_net = None;
         self.spice_preview = None;
         self.show_spice_preview = false;
+        self.sim_ui = SimUiState {
+            synced_config_rev: Some(self.session.revision()),
+            ..SimUiState::default()
+        };
+        self.waveform_ui = WaveformUiState::default();
         self.cached_revision = None;
         self.sync_from_revision();
         self.pending_fit = true;
@@ -470,8 +483,16 @@ impl FerroSchemUi {
         layout: &mut ShellLayoutSnapshot,
     ) {
         show_top_app_bar(self, ctx, theme, layout);
-        show_history_scrubber(self, ctx, theme, layout);
+        if self.waveform_ui.mode == WaveformViewMode::FullPage {
+            show_waveform_full_page(self, ctx, theme, layout);
+            return;
+        }
 
+        show_history_scrubber(self, ctx, theme, layout);
+        show_waveform_docked(self, ctx, theme, layout);
+
+        let op_badges = self.compute_op_badges();
+        let show_op_badges = self.sim_ui.show_op_badges;
         let scene = self.current_scene();
         let mut canvas_rect_captured = Rect::NOTHING;
         let mut canvas_out = crate::canvas::CanvasOutput::default();
@@ -499,6 +520,9 @@ impl FerroSchemUi {
                         wire_draw: &mut self.wire_draw,
                         place_tool: &self.place_tool,
                         drag_move: &mut self.drag_move,
+                        connectivity: self.connectivity.as_ref(),
+                        op_badges: &op_badges,
+                        show_op_badges,
                     },
                 );
                 layout.register("canvas.viewport");
@@ -510,6 +534,9 @@ impl FerroSchemUi {
         }
         if let Some((hit, shift)) = canvas_out.clicked_hit {
             self.select_hit(hit, shift);
+        }
+        if let Some((net_name, new_pane)) = canvas_out.probed_net {
+            self.probe_net(&net_name, new_pane);
         }
         if let Some((a, b, crossing, shift)) = canvas_out.marquee_box {
             self.select_box(a, b, crossing, shift);
@@ -539,8 +566,10 @@ impl FerroSchemUi {
         let right_w = inspector_w + assistant_w;
         show_bottom_nav_pill(self, ctx, theme, canvas_rect_captured, layout);
         show_spice_preview_card(self, ctx, theme, canvas_rect_captured, layout);
+        show_sim_drawer(self, ctx, theme, canvas_rect_captured, layout);
         show_command_palette(self, ctx, theme, canvas_rect_captured, layout);
         show_component_picker(self, ctx, theme, canvas_rect_captured, layout);
+        show_waveform_floating(self, ctx, theme, canvas_rect_captured, layout);
 
         let top_inset = layout
             .ribbon_rect

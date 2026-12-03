@@ -12,11 +12,10 @@ ferroschem-assistant.workspace = true
 ferroschem-core.workspace = true
 ferroschem-engine.workspace = true
 ferroschem-render.workspace = true
+ferroschem-sim.workspace = true
+ferroschem-waveform.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-
-[dev-dependencies]
-ferroschem-sim.workspace = true
 
 [lints]
 workspace = true

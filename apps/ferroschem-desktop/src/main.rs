@@ -11,6 +11,7 @@
 
 mod assistant_host;
 mod platform_io;
+mod sim_host;
 
 use std::collections::BTreeSet;
 use std::env;
@@ -21,10 +22,12 @@ use std::sync::Arc;
 use assistant_host::DesktopAssistantHost;
 use eframe::egui::{self, Align2, Area, Id, Order, RichText, Vec2};
 use ferroschem_mcp::{ControlServer, default_session_file};
+use ferroschem_sim::NativeNgspiceBackend;
 use ferroschem_ui_egui::{AppView, FerroSchemUi, NativeLibraryProvider, UiTheme};
 use platform_io::{
     NativeFileDialogs, autoload_referenced_symbols, load_file_into_ui, process_platform_requests,
 };
+use sim_host::DesktopSimHost;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct DesktopCliArgs {
@@ -102,6 +105,7 @@ struct DesktopApp {
     lib_dirs: Vec<PathBuf>,
     control_server: Option<ControlServer>,
     assistant_host: DesktopAssistantHost,
+    sim_host: DesktopSimHost,
     last_error: Option<String>,
 }
 
@@ -114,6 +118,8 @@ impl DesktopApp {
         };
         let library_provider = Arc::new(NativeLibraryProvider::discover(&args.lib_dirs));
         ui.set_library_provider(Some(library_provider));
+        ui.session
+            .set_sim_backend(Some(Box::new(NativeNgspiceBackend::default())));
         let mut last_error = None;
         if let Some(path) = args.file.as_deref()
             && let Err(err) = load_file_into_ui(&mut ui, path, &args.lib_dirs, false)
@@ -125,12 +131,17 @@ impl DesktopApp {
             lib_dirs: args.lib_dirs.clone(),
             control_server: None,
             assistant_host: DesktopAssistantHost::new_with_keychain(|| {}),
+            sim_host: DesktopSimHost::new(|| {}),
             last_error,
         }
     }
 
     fn set_assistant_wake(&mut self, ctx: egui::Context) {
         self.assistant_host.set_wake(move || ctx.request_repaint());
+    }
+
+    fn set_sim_wake(&self, ctx: egui::Context) {
+        self.sim_host.set_wake(move || ctx.request_repaint());
     }
 
     fn start_control_server(&mut self, ctx: egui::Context, discovery_path: Option<PathBuf>) {
@@ -184,6 +195,12 @@ impl DesktopApp {
 
     fn pump_assistant_responses(&mut self, ctx: &egui::Context) {
         if self.assistant_host.pump_responses(&mut self.ui) > 0 {
+            ctx.request_repaint();
+        }
+    }
+
+    fn pump_sim_results(&mut self, ctx: &egui::Context) {
+        if self.sim_host.pump(&mut self.ui) > 0 {
             ctx.request_repaint();
         }
     }
@@ -248,6 +265,7 @@ impl eframe::App for DesktopApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.pump_control_requests(ctx);
         self.pump_assistant_responses(ctx);
+        self.pump_sim_results(ctx);
         self.handle_dropped_files(ctx);
         self.ui.ui(ctx);
         if let Some(err) = process_platform_requests(
@@ -255,6 +273,7 @@ impl eframe::App for DesktopApp {
             &mut self.lib_dirs,
             &NativeFileDialogs,
             &mut self.assistant_host,
+            &self.sim_host,
         ) {
             self.last_error = Some(err);
         }
@@ -295,6 +314,7 @@ fn main() -> ExitCode {
         native_options,
         Box::new(move |cc| {
             app.set_assistant_wake(cc.egui_ctx.clone());
+            app.set_sim_wake(cc.egui_ctx.clone());
             if enable_control {
                 app.start_control_server(cc.egui_ctx.clone(), control_session);
             }

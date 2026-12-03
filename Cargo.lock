@@ -959,6 +959,7 @@ dependencies = [
  "egui",
  "ferroschem-assistant",
  "ferroschem-mcp",
+ "ferroschem-sim",
  "ferroschem-ui-egui",
  "keyring",
  "rfd",
@@ -1037,6 +1038,7 @@ dependencies = [
  "ferroschem-engine",
  "ferroschem-render",
  "ferroschem-sim",
+ "ferroschem-waveform",
  "serde",
  "serde_json",
 ]
