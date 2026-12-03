@@ -9,8 +9,9 @@ use egui::{
 };
 use ferroschem_render::PalettePreset;
 use ferroschem_waveform::{
-    MAX_PLOT_DIM, MIN_PLOT_DIM, PaneSpec, Plot, PlotColor, PlotLayout, PlotRect, PlotSpec,
-    PlotTheme, ScaleMode, SignalData, TraceSpec, build_plot_layout, format_si, value_at_x,
+    LineStyle, MAX_PLOT_DIM, MIN_PLOT_DIM, PaneSpec, Plot, PlotColor, PlotLayout, PlotRect,
+    PlotSpec, PlotTheme, ScaleMode, SignalData, TraceSpec, build_plot_layout, format_si,
+    value_at_x,
 };
 
 use crate::theme::{UiTheme, UiThemeId};
@@ -85,33 +86,24 @@ pub fn build_active_plot_spec(
 
         if !mag_traces.is_empty() {
             if !real_traces.is_empty() {
-                pane_specs.push(PaneSpec {
-                    title: pane.title.clone(),
-                    traces: real_traces,
-                    y_range: None,
-                    y_unit_override: None,
-                });
+                let mut p = PaneSpec::new(real_traces);
+                p.title = pane.title.clone();
+                pane_specs.push(p);
             }
             let base_title = pane.title.as_deref().unwrap_or("AC Bode");
-            pane_specs.push(PaneSpec {
-                title: Some(format!("{base_title} — Magnitude (dB)")),
-                traces: mag_traces,
-                y_range: None,
-                y_unit_override: Some("dB".to_owned()),
-            });
-            pane_specs.push(PaneSpec {
-                title: Some(format!("{base_title} — Phase (deg)")),
-                traces: phase_traces,
-                y_range: None,
-                y_unit_override: Some("deg".to_owned()),
-            });
+            let mut mag_pane = PaneSpec::new(mag_traces);
+            mag_pane.title = Some(format!("{base_title} — Magnitude (dB)"));
+            mag_pane.y_unit_override = Some("dB".to_owned());
+            pane_specs.push(mag_pane);
+
+            let mut phase_pane = PaneSpec::new(phase_traces);
+            phase_pane.title = Some(format!("{base_title} — Phase (deg)"));
+            phase_pane.y_unit_override = Some("deg".to_owned());
+            pane_specs.push(phase_pane);
         } else if !real_traces.is_empty() {
-            pane_specs.push(PaneSpec {
-                title: pane.title.clone(),
-                traces: real_traces,
-                y_range: None,
-                y_unit_override: None,
-            });
+            let mut p = PaneSpec::new(real_traces);
+            p.title = pane.title.clone();
+            pane_specs.push(p);
         }
     }
 
@@ -124,6 +116,7 @@ pub fn build_active_plot_spec(
         height: clamped_h,
         x_scale: state.x_scale_override,
         x_range: state.x_range,
+        x_tick_step: None,
         panes: pane_specs,
         cursors: if state.cursors_enabled {
             Some((state.cursor_a, state.cursor_b))
@@ -132,6 +125,7 @@ pub fn build_active_plot_spec(
         },
         theme,
         show_grid: state.show_grid,
+        show_minor_grid: true,
         show_legend: state.show_legend,
     })
 }
@@ -494,6 +488,33 @@ fn paint_layout_into_egui(
         painter.rect_filled(pane_rect, CornerRadius::ZERO, to_color32(pal.plot_bg));
 
         if layout.show_grid {
+            if layout.show_minor_grid {
+                let minor_stroke = Stroke::new(0.75_f32, to_color32(pal.grid_minor));
+                for &mx in &layout.x_minor_ticks {
+                    let x = origin.x + mx;
+                    if x >= pane_rect.left() && x <= pane_rect.right() {
+                        painter.line_segment(
+                            [
+                                Pos2::new(x, pane_rect.top()),
+                                Pos2::new(x, pane_rect.bottom()),
+                            ],
+                            minor_stroke,
+                        );
+                    }
+                }
+                for &my in &pane.y_minor_ticks {
+                    let y = origin.y + my;
+                    if y >= pane_rect.top() && y <= pane_rect.bottom() {
+                        painter.line_segment(
+                            [
+                                Pos2::new(pane_rect.left(), y),
+                                Pos2::new(pane_rect.right(), y),
+                            ],
+                            minor_stroke,
+                        );
+                    }
+                }
+            }
             let grid_stroke = Stroke::new(1.0_f32, to_color32(pal.grid));
             for xt in &layout.x_ticks {
                 let x = origin.x + xt.pos;
@@ -521,7 +542,7 @@ fn paint_layout_into_egui(
             }
         }
 
-        // Y-axis ticks + labels
+        // Left Y-axis ticks + labels
         for yt in &pane.y_ticks {
             let y = origin.y + yt.pos;
             painter.text(
@@ -531,6 +552,20 @@ fn paint_layout_into_egui(
                 FontId::monospace(10.0),
                 to_color32(pal.text_muted),
             );
+        }
+
+        // Right Y-axis ticks + labels (when dual-axis pane is active)
+        if let Some(right) = &pane.right_y {
+            for yt in &right.y_ticks {
+                let y = origin.y + yt.pos;
+                painter.text(
+                    Pos2::new(pane_rect.right() + 6.0, y),
+                    Align2::LEFT_CENTER,
+                    &yt.label,
+                    FontId::monospace(10.0),
+                    to_color32(pal.text_muted),
+                );
+            }
         }
 
         if let Some(title) = &pane.title {
@@ -554,10 +589,12 @@ fn paint_layout_into_egui(
                 .iter()
                 .map(|pt| Pos2::new(origin.x + pt.x, origin.y + pt.y))
                 .collect();
-            pane_painter.add(Shape::line(
-                pts,
-                Stroke::new(1.6_f32, to_color32(poly.color)),
-            ));
+            paint_styled_polyline(
+                &pane_painter,
+                &pts,
+                Stroke::new(poly.line_width.clamp(0.5, 6.0), to_color32(poly.color)),
+                poly.line_style,
+            );
         }
 
         if layout.show_legend {
@@ -726,6 +763,45 @@ fn paint_layout_into_egui(
                 StrokeKind::Inside,
             );
             painter.galley(tip_min + pad, galley, to_color32(pal.text));
+        }
+    }
+}
+
+fn paint_styled_polyline(painter: &Painter, pts: &[Pos2], stroke: Stroke, style: LineStyle) {
+    match style {
+        LineStyle::Solid => {
+            painter.add(Shape::line(pts.to_vec(), stroke));
+        }
+        LineStyle::Dashed | LineStyle::Dotted => {
+            let (dash_len, gap_len) = match style {
+                LineStyle::Dashed => (6.0_f32, 4.0_f32),
+                LineStyle::Dotted => (2.0_f32, 3.0_f32),
+                LineStyle::Solid => return,
+            };
+            let cycle = dash_len + gap_len;
+            let mut dist = 0.0_f32;
+            for win in pts.windows(2) {
+                let (a, b) = (win[0], win[1]);
+                let delta = b - a;
+                let seg_len = delta.length();
+                if seg_len <= 1e-4 {
+                    continue;
+                }
+                let dir = delta / seg_len;
+                let mut walked = 0.0_f32;
+                while walked < seg_len {
+                    let phase = (dist + walked) % cycle;
+                    if phase < dash_len {
+                        let draw_end = (walked + (dash_len - phase)).min(seg_len);
+                        painter.line_segment([a + dir * walked, a + dir * draw_end], stroke);
+                        walked = draw_end;
+                    } else {
+                        let skip_end = (walked + (cycle - phase)).min(seg_len);
+                        walked = skip_end;
+                    }
+                }
+                dist += seg_len;
+            }
         }
     }
 }

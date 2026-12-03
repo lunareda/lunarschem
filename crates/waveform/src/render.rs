@@ -11,7 +11,7 @@ use tiny_skia::{
 use crate::WaveformError;
 use crate::layout::{LayoutPane, PlotLayout, build_plot_layout};
 use crate::model::Plot;
-use crate::spec::{MAX_PLOT_DIM, PlotColor, PlotSpec};
+use crate::spec::{LineStyle, MAX_PLOT_DIM, PlotColor, PlotSpec};
 use crate::stroke_text::{layout_text_segments, measure_text_width};
 
 /// Render `plot` according to `spec` into a standalone XML `<svg>` string.
@@ -112,6 +112,26 @@ fn write_svg_pane(svg: &mut String, layout: &PlotLayout, pane: &LayoutPane, pane
     );
 
     if layout.show_grid {
+        if layout.show_minor_grid {
+            let minor_hex = pal.grid_minor.to_hex_rgb();
+            let minor_opacity = f32::from(pal.grid_minor.a) / 255.0;
+            for &x in &layout.x_minor_ticks {
+                let _ = writeln!(
+                    svg,
+                    r#"  <line x1="{x:.2}" y1="{:.2}" x2="{x:.2}" y2="{:.2}" stroke="{minor_hex}" stroke-opacity="{minor_opacity:.2}" stroke-width="0.75" />"#,
+                    r.y,
+                    r.bottom()
+                );
+            }
+            for &y in &pane.y_minor_ticks {
+                let _ = writeln!(
+                    svg,
+                    r#"  <line x1="{:.2}" y1="{y:.2}" x2="{:.2}" y2="{y:.2}" stroke="{minor_hex}" stroke-opacity="{minor_opacity:.2}" stroke-width="0.75" />"#,
+                    r.x,
+                    r.right()
+                );
+            }
+        }
         let grid_hex = pal.grid.to_hex_rgb();
         let grid_opacity = f32::from(pal.grid.a) / 255.0;
         for tick in &layout.x_ticks {
@@ -151,6 +171,19 @@ fn write_svg_pane(svg: &mut String, layout: &PlotLayout, pane: &LayoutPane, pane
         );
     }
 
+    if let Some(right) = &pane.right_y {
+        for tick in &right.y_ticks {
+            let _ = writeln!(
+                svg,
+                r#"  <text x="{:.2}" y="{:.2}" text-anchor="start" font-family="ui-monospace, monospace" font-size="10" fill="{}">{}</text>"#,
+                r.right() + 6.0,
+                tick.pos + 3.0,
+                pal.text_muted.to_hex_rgb(),
+                xml_escape(&tick.label)
+            );
+        }
+    }
+
     if let Some(title) = &pane.title {
         let _ = writeln!(
             svg,
@@ -167,10 +200,16 @@ fn write_svg_pane(svg: &mut String, layout: &PlotLayout, pane: &LayoutPane, pane
         if line.points.is_empty() {
             continue;
         }
+        let dash_attr = match line.line_style {
+            LineStyle::Solid => "",
+            LineStyle::Dashed => r#" stroke-dasharray="6 4""#,
+            LineStyle::Dotted => r#" stroke-dasharray="2 3""#,
+        };
         let _ = write!(
             svg,
-            r#"    <polyline fill="none" stroke="{}" stroke-width="1.6" stroke-linejoin="round" points=""#,
-            line.color.to_hex_rgb()
+            r#"    <polyline fill="none" stroke="{}" stroke-width="{:.2}" stroke-linejoin="round"{dash_attr} points=""#,
+            line.color.to_hex_rgb(),
+            line.line_width.clamp(0.5, 6.0),
         );
         for (i, pt) in line.points.iter().enumerate() {
             if i > 0 {
@@ -292,6 +331,19 @@ fn render_png_pane(pixmap: &mut Pixmap, layout: &PlotLayout, pane: &LayoutPane) 
     }
 
     if layout.show_grid {
+        if layout.show_minor_grid {
+            let minor_paint = make_paint(pal.grid_minor);
+            let minor_stroke = Stroke {
+                width: 0.75,
+                ..Stroke::default()
+            };
+            for &x in &layout.x_minor_ticks {
+                stroke_line(pixmap, x, r.y, x, r.bottom(), &minor_paint, &minor_stroke);
+            }
+            for &y in &pane.y_minor_ticks {
+                stroke_line(pixmap, r.x, y, r.right(), y, &minor_paint, &minor_stroke);
+            }
+        }
         let grid_paint = make_paint(pal.grid);
         let grid_stroke = Stroke {
             width: 1.0,
@@ -329,7 +381,7 @@ fn render_png_pane(pixmap: &mut Pixmap, layout: &PlotLayout, pane: &LayoutPane) 
     };
     stroke_rect(pixmap, r.x, r.y, r.w, r.h, &border_paint, &border_stroke);
 
-    // Y ticks.
+    // Left Y ticks.
     for tick in &pane.y_ticks {
         let w = measure_text_width(&tick.label, 8.5);
         draw_stroke_text(
@@ -342,17 +394,25 @@ fn render_png_pane(pixmap: &mut Pixmap, layout: &PlotLayout, pane: &LayoutPane) 
         );
     }
 
+    // Right Y ticks (when dual-axis pane is active).
+    if let Some(right) = &pane.right_y {
+        for tick in &right.y_ticks {
+            draw_stroke_text(
+                pixmap,
+                &tick.label,
+                r.right() + 6.0,
+                tick.pos - 4.0,
+                8.5,
+                pal.text_muted,
+            );
+        }
+    }
+
     if let Some(title) = &pane.title {
         draw_stroke_text(pixmap, title, r.x + 4.0, r.y - 12.0, 8.5, pal.text_muted);
     }
 
     // Trace polylines.
-    let trace_stroke = Stroke {
-        width: 1.8,
-        line_cap: LineCap::Round,
-        line_join: LineJoin::Round,
-        ..Stroke::default()
-    };
     for line in &pane.polylines {
         let mut pb = PathBuilder::new();
         let mut started = false;
@@ -367,6 +427,18 @@ fn render_png_pane(pixmap: &mut Pixmap, layout: &PlotLayout, pane: &LayoutPane) 
             }
         }
         if let Some(path) = pb.finish() {
+            let dash = match line.line_style {
+                LineStyle::Solid => None,
+                LineStyle::Dashed => StrokeDash::new(vec![6.0, 4.0], 0.0),
+                LineStyle::Dotted => StrokeDash::new(vec![2.0, 3.0], 0.0),
+            };
+            let trace_stroke = Stroke {
+                width: line.line_width.clamp(0.5, 6.0),
+                line_cap: LineCap::Round,
+                line_join: LineJoin::Round,
+                dash,
+                ..Stroke::default()
+            };
             let paint = make_paint(line.color);
             pixmap.stroke_path(
                 &path,
@@ -578,6 +650,34 @@ mod tests {
             if let Ok(bode_png) = bode_png_res {
                 assert!(bode_png.starts_with(b"\x89PNG\r\n\x1a\n"));
             }
+        }
+
+        let overlay_spec = PlotSpec {
+            width: 640,
+            height: 360,
+            x_scale: None,
+            x_range: None,
+            x_tick_step: None,
+            panes: vec![crate::spec::PaneSpec::bode_overlay(
+                Some("Overlay".to_owned()),
+                &[("v(out)", None)],
+            )],
+            cursors: None,
+            theme: crate::spec::PlotTheme::HighContrastDark,
+            show_grid: true,
+            show_minor_grid: true,
+            show_legend: true,
+        };
+        let overlay_svg = render_plot_svg(&bode_plot, &overlay_spec);
+        assert!(overlay_svg.is_ok());
+        if let Ok(overlay_svg) = overlay_svg {
+            assert!(overlay_svg.contains("stroke-dasharray=\"6 4\""));
+            assert!(overlay_svg.contains("text-anchor=\"start\""));
+        }
+        let overlay_png = render_plot_png(&bode_plot, &overlay_spec);
+        assert!(overlay_png.is_ok());
+        if let Ok(overlay_png) = overlay_png {
+            assert!(overlay_png.starts_with(b"\x89PNG\r\n\x1a\n"));
         }
     }
 }

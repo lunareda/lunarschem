@@ -270,11 +270,12 @@ impl Session {
         };
         let theme = match theme_name.to_ascii_lowercase().as_str() {
             "dark" | "dark_ic" => PlotTheme::Dark,
+            "high_contrast_dark" | "obsidian" => PlotTheme::HighContrastDark,
             "light" | "light_cad" => PlotTheme::Light,
             "paper" => PlotTheme::Paper,
             _ => {
                 return Err(EngineError::InvalidParams(format!(
-                    "unknown theme `{theme_name}` (expected dark, light, or paper)"
+                    "unknown theme `{theme_name}` (expected dark, high_contrast_dark, light, or paper)"
                 )));
             }
         };

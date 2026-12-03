@@ -2,12 +2,17 @@
 //! Renderer-agnostic waveform plot layout and min-max pixel-column decimation.
 
 use crate::WaveformError;
-use crate::model::{Plot, ScaleMode, Signal, SignalData};
-use crate::spec::{
-    MAX_PLOT_DIM, MIN_PLOT_DIM, PaneSpec, PlotColor, PlotPoint, PlotRect, PlotSpec, ThemePalette,
-    TraceProjection,
+use crate::expr::resolve_trace_signal;
+use crate::layout_project::{
+    extract_projected_y, map_x_norm, map_y_norm_for_scale, project_and_decimate, resolve_x_range,
+    resolve_y_range_for_scale,
 };
-use crate::units::{compute_linear_ticks, compute_log10_ticks};
+use crate::model::{Plot, ScaleMode};
+use crate::spec::{
+    LineStyle, MAX_PLOT_DIM, MIN_PLOT_DIM, PaneSpec, PlotColor, PlotPoint, PlotRect, PlotSpec,
+    ThemePalette, TraceProjection, YAxisSide,
+};
+use crate::units::{compute_linear_ticks_with_step, compute_log10_ticks_with_minor};
 
 /// Positioned axis tick in screen-pixel space.
 #[derive(Debug, Clone, PartialEq)]
@@ -23,7 +28,20 @@ pub struct LayoutPolyline {
     pub label: String,
     pub unit: String,
     pub color: PlotColor,
+    pub line_width: f32,
+    pub line_style: LineStyle,
+    pub y_axis: YAxisSide,
     pub points: Vec<PlotPoint>,
+}
+
+/// Right-side secondary Y axis geometry when a pane contains right-axis traces.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LayoutRightAxis {
+    pub y_min: f64,
+    pub y_max: f64,
+    pub y_scale: ScaleMode,
+    pub y_unit: String,
+    pub y_ticks: Vec<LayoutTick>,
 }
 
 /// Computed screen geometry for one pane inside [`PlotLayout`].
@@ -33,8 +51,11 @@ pub struct LayoutPane {
     pub rect: PlotRect,
     pub y_min: f64,
     pub y_max: f64,
+    pub y_scale: ScaleMode,
     pub y_unit: String,
     pub y_ticks: Vec<LayoutTick>,
+    pub y_minor_ticks: Vec<f32>,
+    pub right_y: Option<LayoutRightAxis>,
     pub polylines: Vec<LayoutPolyline>,
 }
 
@@ -59,9 +80,11 @@ pub struct PlotLayout {
     pub x_min: f64,
     pub x_max: f64,
     pub x_ticks: Vec<LayoutTick>,
+    pub x_minor_ticks: Vec<f32>,
     pub panes: Vec<LayoutPane>,
     pub cursors: Vec<LayoutCursor>,
     pub show_grid: bool,
+    pub show_minor_grid: bool,
     pub show_legend: bool,
 }
 
@@ -99,9 +122,14 @@ pub fn build_plot_layout(plot: &Plot, spec: &PlotSpec) -> Result<PlotLayout, Wav
         x_sig.unit.clone()
     };
 
+    let has_right_axis = spec.panes.iter().any(|pane| {
+        pane.traces
+            .iter()
+            .any(|t| t.visible && t.y_axis == YAxisSide::Right)
+    });
     let palette = spec.theme.palette();
     let pad_left = 74.0_f32;
-    let pad_right = 24.0_f32;
+    let pad_right = if has_right_axis { 68.0_f32 } else { 24.0_f32 };
     let pad_top = 34.0_f32;
     let pad_bottom = 36.0_f32;
     let pane_gap = 22.0_f32;
@@ -111,11 +139,15 @@ pub fn build_plot_layout(plot: &Plot, spec: &PlotSpec) -> Result<PlotLayout, Wav
     let n_panes = spec.panes.len() as f32;
     let pane_h = ((total_h - pane_gap * (n_panes - 1.0)).max(24.0)) / n_panes;
 
-    let raw_x_ticks = match x_scale {
-        ScaleMode::Linear => compute_linear_ticks(x_min, x_max, 7, &x_unit),
-        ScaleMode::Log10 => compute_log10_ticks(x_min, x_max, &x_unit),
+    let x_target = ((total_w / 85.0).round() as usize).clamp(3, 14);
+    let x_tick_set = match x_scale {
+        ScaleMode::Linear => {
+            compute_linear_ticks_with_step(x_min, x_max, x_target, spec.x_tick_step, &x_unit)
+        }
+        ScaleMode::Log10 => compute_log10_ticks_with_minor(x_min, x_max, &x_unit),
     };
-    let x_ticks = raw_x_ticks
+    let x_ticks = x_tick_set
+        .major
         .into_iter()
         .filter_map(|t| {
             let u = map_x_norm(t.value, x_min, x_max, x_scale)?;
@@ -124,6 +156,16 @@ pub fn build_plot_layout(plot: &Plot, spec: &PlotSpec) -> Result<PlotLayout, Wav
                 value: t.value,
                 label: t.label,
             })
+        })
+        .collect();
+    let x_minor_ticks = x_tick_set
+        .minor
+        .into_iter()
+        .filter_map(|v| {
+            let u = map_x_norm(v, x_min, x_max, x_scale)?;
+            (0.0..=1.0)
+                .contains(&u)
+                .then_some(pad_left + (u as f32) * total_w)
         })
         .collect();
 
@@ -174,11 +216,23 @@ pub fn build_plot_layout(plot: &Plot, spec: &PlotSpec) -> Result<PlotLayout, Wav
         x_min,
         x_max,
         x_ticks,
+        x_minor_ticks,
         panes,
         cursors,
         show_grid: spec.show_grid,
+        show_minor_grid: spec.show_minor_grid,
         show_legend: spec.show_legend,
     })
+}
+
+struct ResolvedSeries {
+    label: String,
+    unit: String,
+    color: PlotColor,
+    line_width: f32,
+    line_style: LineStyle,
+    y_axis: YAxisSide,
+    ys: Vec<f64>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -196,25 +250,70 @@ fn build_pane(
         return Err(WaveformError::InvalidRange);
     }
 
-    let mut series_list: Vec<(String, String, PlotColor, Vec<f64>)> =
-        Vec::with_capacity(pane_spec.traces.len());
-    let mut y_data_min = f64::INFINITY;
-    let mut y_data_max = f64::NEG_INFINITY;
-    let mut default_unit = String::new();
+    let visible_traces: Vec<_> = pane_spec.traces.iter().filter(|t| t.visible).collect();
+    if visible_traces.is_empty() {
+        let (y_min, y_max) = resolve_y_range_for_scale(
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            pane_spec.y_range,
+            pane_spec.y_scale,
+        )?;
+        let y_unit = pane_spec.y_unit_override.clone().unwrap_or_default();
+        let (y_ticks, y_minor_ticks) = compute_y_axis_ticks(
+            rect,
+            y_min,
+            y_max,
+            pane_spec.y_scale,
+            pane_spec.y_tick_step,
+            &y_unit,
+        );
+        return Ok(LayoutPane {
+            title: pane_spec.title.clone(),
+            rect,
+            y_min,
+            y_max,
+            y_scale: pane_spec.y_scale,
+            y_unit,
+            y_ticks,
+            y_minor_ticks,
+            right_y: None,
+            polylines: Vec::new(),
+        });
+    }
 
-    for (idx, trace_spec) in pane_spec.traces.iter().enumerate() {
-        let (_, sig) = plot
-            .signal_by_name(&trace_spec.signal)
-            .ok_or_else(|| WaveformError::SignalNotFound(trace_spec.signal.clone()))?;
-        let ys = extract_projected_y(sig, trace_spec.projection);
+    let mut series_list: Vec<ResolvedSeries> = Vec::with_capacity(visible_traces.len());
+    let mut left_min = f64::INFINITY;
+    let mut left_max = f64::NEG_INFINITY;
+    let mut right_min = f64::INFINITY;
+    let mut right_max = f64::NEG_INFINITY;
+    let mut left_unit = String::new();
+    let mut right_unit = String::new();
+    let mut has_left = false;
+    let mut has_right = false;
+
+    for (idx, trace_spec) in visible_traces.into_iter().enumerate() {
+        let sig = resolve_trace_signal(plot, &trace_spec.signal)?;
+        let ys = extract_projected_y(&sig, trace_spec.projection);
+        let scale_for_side = match trace_spec.y_axis {
+            YAxisSide::Left => pane_spec.y_scale,
+            YAxisSide::Right => pane_spec.right_y_scale,
+        };
         for (p_idx, &y) in ys.iter().enumerate() {
             let Some(&x) = xs.get(p_idx) else { break };
-            if x >= x_min && x <= x_max && y.is_finite() {
-                if y < y_data_min {
-                    y_data_min = y;
+            if x < x_min || x > x_max || !y.is_finite() {
+                continue;
+            }
+            if scale_for_side == ScaleMode::Log10 && y <= 0.0 {
+                continue;
+            }
+            match trace_spec.y_axis {
+                YAxisSide::Left => {
+                    left_min = left_min.min(y);
+                    left_max = left_max.max(y);
                 }
-                if y > y_data_max {
-                    y_data_max = y;
+                YAxisSide::Right => {
+                    right_min = right_min.min(y);
+                    right_max = right_max.max(y);
                 }
             }
         }
@@ -223,41 +322,106 @@ fn build_pane(
             TraceProjection::PhaseDeg => "deg".to_owned(),
             TraceProjection::Real => sig.unit.clone(),
         };
-        if default_unit.is_empty() {
-            default_unit.clone_from(&unit);
+        match trace_spec.y_axis {
+            YAxisSide::Left => {
+                has_left = true;
+                if left_unit.is_empty() {
+                    left_unit.clone_from(&unit);
+                }
+            }
+            YAxisSide::Right => {
+                has_right = true;
+                if right_unit.is_empty() {
+                    right_unit.clone_from(&unit);
+                }
+            }
         }
         let label = trace_spec.label.clone().unwrap_or_else(|| sig.name.clone());
         let color = trace_spec
             .color
             .unwrap_or_else(|| palette.trace_colors[idx % palette.trace_colors.len()]);
-        series_list.push((label, unit, color, ys));
-    }
-
-    let y_unit = pane_spec.y_unit_override.clone().unwrap_or(default_unit);
-
-    let (y_min, y_max) = resolve_y_range(y_data_min, y_data_max, pane_spec.y_range)?;
-    let raw_y_ticks = compute_linear_ticks(y_min, y_max, 5, &y_unit);
-    let y_ticks = raw_y_ticks
-        .into_iter()
-        .filter_map(|t| {
-            let v = map_y_norm(t.value, y_min, y_max)?;
-            Some(LayoutTick {
-                pos: rect.bottom() - (v as f32) * rect.h,
-                value: t.value,
-                label: t.label,
-            })
-        })
-        .collect();
-
-    let max_cols = (rect.w.ceil() as usize).max(64);
-    let mut polylines = Vec::with_capacity(series_list.len());
-    for (label, unit, color, ys) in series_list {
-        let points =
-            project_and_decimate(xs, &ys, x_min, x_max, x_scale, y_min, y_max, rect, max_cols);
-        polylines.push(LayoutPolyline {
+        series_list.push(ResolvedSeries {
             label,
             unit,
             color,
+            line_width: trace_spec.line_width.clamp(0.5, 6.0),
+            line_style: trace_spec.line_style,
+            y_axis: trace_spec.y_axis,
+            ys,
+        });
+    }
+
+    let y_unit = pane_spec.y_unit_override.clone().unwrap_or(left_unit);
+    let (y_min, y_max) = if has_left {
+        resolve_y_range_for_scale(left_min, left_max, pane_spec.y_range, pane_spec.y_scale)?
+    } else {
+        resolve_y_range_for_scale(right_min, right_max, pane_spec.y_range, pane_spec.y_scale)?
+    };
+    let (y_ticks, y_minor_ticks) = compute_y_axis_ticks(
+        rect,
+        y_min,
+        y_max,
+        pane_spec.y_scale,
+        pane_spec.y_tick_step,
+        &y_unit,
+    );
+
+    let right_y = if has_right {
+        let ry_unit = pane_spec
+            .right_y_unit_override
+            .clone()
+            .unwrap_or(right_unit);
+        let (ry_min, ry_max) = resolve_y_range_for_scale(
+            right_min,
+            right_max,
+            pane_spec.right_y_range,
+            pane_spec.right_y_scale,
+        )?;
+        let (ry_ticks, _) = compute_y_axis_ticks(
+            rect,
+            ry_min,
+            ry_max,
+            pane_spec.right_y_scale,
+            pane_spec.right_y_tick_step,
+            &ry_unit,
+        );
+        Some(LayoutRightAxis {
+            y_min: ry_min,
+            y_max: ry_max,
+            y_scale: pane_spec.right_y_scale,
+            y_unit: ry_unit,
+            y_ticks: ry_ticks,
+        })
+    } else {
+        None
+    };
+
+    let max_cols = (rect.w.ceil() as usize).max(64);
+    let mut polylines = Vec::with_capacity(series_list.len());
+    for series in series_list {
+        let (trace_ymin, trace_ymax, trace_yscale) = match (series.y_axis, &right_y) {
+            (YAxisSide::Right, Some(ra)) => (ra.y_min, ra.y_max, ra.y_scale),
+            _ => (y_min, y_max, pane_spec.y_scale),
+        };
+        let points = project_and_decimate(
+            xs,
+            &series.ys,
+            x_min,
+            x_max,
+            x_scale,
+            trace_ymin,
+            trace_ymax,
+            trace_yscale,
+            rect,
+            max_cols,
+        );
+        polylines.push(LayoutPolyline {
+            label: series.label,
+            unit: series.unit,
+            color: series.color,
+            line_width: series.line_width,
+            line_style: series.line_style,
+            y_axis: series.y_axis,
             points,
         });
     }
@@ -267,247 +431,60 @@ fn build_pane(
         rect,
         y_min,
         y_max,
+        y_scale: pane_spec.y_scale,
         y_unit,
         y_ticks,
+        y_minor_ticks,
+        right_y,
         polylines,
     })
 }
 
-fn extract_projected_y(sig: &Signal, projection: TraceProjection) -> Vec<f64> {
-    match (&sig.data, projection) {
-        (SignalData::Complex(cs), TraceProjection::MagnitudeDb) => {
-            cs.iter().map(|c| c.magnitude_db()).collect()
-        }
-        (SignalData::Complex(cs), TraceProjection::PhaseDeg) => {
-            cs.iter().map(|c| c.phase_deg()).collect()
-        }
-        (SignalData::Complex(cs), TraceProjection::Real) => cs.iter().map(|c| c.re).collect(),
-        (SignalData::Real(vs), TraceProjection::MagnitudeDb) => vs
-            .iter()
-            .map(|&v| crate::model::Complex64::new(v, 0.0).magnitude_db())
-            .collect(),
-        (SignalData::Real(vs), TraceProjection::PhaseDeg) => vec![0.0; vs.len()],
-        (SignalData::Real(vs), TraceProjection::Real) => vs.clone(),
-        (SignalData::Digital(_), _) => (0..sig.data.len())
-            .map(|i| sig.data.real_at(i).unwrap_or(f64::NAN))
-            .collect(),
-    }
-}
-
-fn resolve_x_range(
-    xs: &[f64],
-    explicit: Option<(f64, f64)>,
-    scale: ScaleMode,
-) -> Result<(f64, f64), WaveformError> {
-    let (mut lo, mut hi) = if let Some((a, b)) = explicit {
-        if !a.is_finite() || !b.is_finite() {
-            return Err(WaveformError::InvalidRange);
-        }
-        if a <= b { (a, b) } else { (b, a) }
-    } else {
-        let mut min_x = f64::INFINITY;
-        let mut max_x = f64::NEG_INFINITY;
-        for &x in xs {
-            if !x.is_finite() {
-                continue;
-            }
-            if scale == ScaleMode::Log10 && x <= 0.0 {
-                continue;
-            }
-            if x < min_x {
-                min_x = x;
-            }
-            if x > max_x {
-                max_x = x;
-            }
-        }
-        if !min_x.is_finite() || !max_x.is_finite() {
-            return Err(WaveformError::InvalidRange);
-        }
-        (min_x, max_x)
-    };
-
-    if scale == ScaleMode::Log10 {
-        if hi <= 0.0 {
-            return Err(WaveformError::InvalidRange);
-        }
-        if lo <= 0.0 {
-            lo = (hi * 1e-6).max(1e-12);
-        }
-        if (hi - lo).abs() <= lo * 1e-12 {
-            lo *= 0.5;
-            hi *= 2.0;
-        }
-    } else if (hi - lo).abs() <= 1e-18 {
-        let pad = (lo.abs() * 0.05).max(0.5);
-        lo -= pad;
-        hi += pad;
-    }
-    Ok((lo, hi))
-}
-
-fn resolve_y_range(
-    data_min: f64,
-    data_max: f64,
-    explicit: Option<(f64, f64)>,
-) -> Result<(f64, f64), WaveformError> {
-    if let Some((a, b)) = explicit {
-        if !a.is_finite() || !b.is_finite() {
-            return Err(WaveformError::InvalidRange);
-        }
-        let (lo, hi) = if a <= b { (a, b) } else { (b, a) };
-        if (hi - lo).abs() <= 1e-18 {
-            return Ok((lo - 0.5, hi + 0.5));
-        }
-        return Ok((lo, hi));
-    }
-
-    if !data_min.is_finite() || !data_max.is_finite() {
-        return Ok((-1.0, 1.0));
-    }
-    let span = data_max - data_min;
-    if span <= 1e-12 {
-        let pad = (data_min.abs() * 0.1).max(0.5);
-        Ok((data_min - pad, data_max + pad))
-    } else {
-        let pad = span * 0.06;
-        Ok((data_min - pad, data_max + pad))
-    }
-}
-
-fn map_x_norm(x: f64, x_min: f64, x_max: f64, scale: ScaleMode) -> Option<f64> {
-    if !x.is_finite() {
-        return None;
-    }
-    match scale {
-        ScaleMode::Linear => {
-            let span = x_max - x_min;
-            if span <= 0.0 {
-                None
-            } else {
-                Some((x - x_min) / span)
-            }
-        }
-        ScaleMode::Log10 => {
-            if x <= 0.0 || x_min <= 0.0 || x_max <= x_min {
-                return None;
-            }
-            let lmin = x_min.log10();
-            let lmax = x_max.log10();
-            let span = lmax - lmin;
-            if span <= 0.0 {
-                None
-            } else {
-                Some((x.log10() - lmin) / span)
-            }
-        }
-    }
-}
-
-fn map_y_norm(y: f64, y_min: f64, y_max: f64) -> Option<f64> {
-    if !y.is_finite() {
-        return None;
-    }
-    let span = y_max - y_min;
-    if span <= 0.0 {
-        None
-    } else {
-        Some((y - y_min) / span)
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn project_and_decimate(
-    xs: &[f64],
-    ys: &[f64],
-    x_min: f64,
-    x_max: f64,
-    x_scale: ScaleMode,
+fn compute_y_axis_ticks(
+    rect: PlotRect,
     y_min: f64,
     y_max: f64,
-    rect: PlotRect,
-    max_cols: usize,
-) -> Vec<PlotPoint> {
-    let n = xs.len().min(ys.len());
-    let mut raw_pts = Vec::new();
-    for i in 0..n {
-        let (Some(&x), Some(&y)) = (xs.get(i), ys.get(i)) else {
-            break;
-        };
-        if x < x_min || x > x_max {
-            continue;
+    y_scale: ScaleMode,
+    tick_step: Option<f64>,
+    y_unit: &str,
+) -> (Vec<LayoutTick>, Vec<f32>) {
+    let y_target = ((rect.h / 36.0).round() as usize).clamp(3, 12);
+    let set = match y_scale {
+        ScaleMode::Linear => {
+            compute_linear_ticks_with_step(y_min, y_max, y_target, tick_step, y_unit)
         }
-        let Some(ux) = map_x_norm(x, x_min, x_max, x_scale) else {
-            continue;
-        };
-        let Some(uy) = map_y_norm(y, y_min, y_max) else {
-            continue;
-        };
-        let px = rect.x + (ux.clamp(0.0, 1.0) as f32) * rect.w;
-        let py = rect.bottom() - (uy.clamp(0.0, 1.0) as f32) * rect.h;
-        raw_pts.push(PlotPoint { x: px, y: py });
-    }
-
-    let threshold = max_cols.saturating_mul(4);
-    if raw_pts.len() <= threshold || max_cols == 0 {
-        return raw_pts;
-    }
-
-    // Min-max bucket decimation preserves vertical spikes/ringing inside each pixel column.
-    #[derive(Clone, Copy)]
-    struct Bucket {
-        first: PlotPoint,
-        min: PlotPoint,
-        max: PlotPoint,
-        last: PlotPoint,
-    }
-
-    let mut buckets: Vec<Option<Bucket>> = vec![None; max_cols];
-    for pt in raw_pts {
-        let col = if rect.w <= 0.0 {
-            0
-        } else {
-            let norm = ((pt.x - rect.x) / rect.w).clamp(0.0, 0.999_999);
-            ((norm * (max_cols as f32)) as usize).min(max_cols - 1)
-        };
-        if let Some(Some(b)) = buckets.get_mut(col) {
-            if pt.y < b.min.y {
-                b.min = pt;
-            }
-            if pt.y > b.max.y {
-                b.max = pt;
-            }
-            b.last = pt;
-        } else if let Some(slot) = buckets.get_mut(col) {
-            *slot = Some(Bucket {
-                first: pt,
-                min: pt,
-                max: pt,
-                last: pt,
-            });
-        }
-    }
-
-    let mut out = Vec::with_capacity(max_cols * 4);
-    for b in buckets.into_iter().flatten() {
-        out.push(b.first);
-        if b.min.y != b.first.y {
-            out.push(b.min);
-        }
-        if b.max.y != b.first.y && b.max.y != b.min.y {
-            out.push(b.max);
-        }
-        if b.last.y != b.max.y && b.last.y != b.min.y && b.last.y != b.first.y {
-            out.push(b.last);
-        }
-    }
-    out
+        ScaleMode::Log10 => compute_log10_ticks_with_minor(y_min, y_max, y_unit),
+    };
+    let major = set
+        .major
+        .into_iter()
+        .filter_map(|t| {
+            let v = map_y_norm_for_scale(t.value, y_min, y_max, y_scale)?;
+            Some(LayoutTick {
+                pos: rect.bottom() - (v as f32) * rect.h,
+                value: t.value,
+                label: t.label,
+            })
+        })
+        .collect();
+    let minor = set
+        .minor
+        .into_iter()
+        .filter_map(|val| {
+            let v = map_y_norm_for_scale(val, y_min, y_max, y_scale)?;
+            (0.0..=1.0)
+                .contains(&v)
+                .then_some(rect.bottom() - (v as f32) * rect.h)
+        })
+        .collect();
+    (major, minor)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::model::{Complex64, Signal, SignalKind};
+    use crate::spec::{PlotTheme, TraceSpec};
 
     #[test]
     fn from_signals_auto_splits_complex_ac_sweep_into_bode_panes() {
@@ -588,6 +565,97 @@ mod tests {
                 let pane = layout.panes[0].rect;
                 assert!(min_px_y < pane.y + pane.h * 0.15);
             }
+        }
+    }
+
+    #[test]
+    fn supports_bode_overlay_log_y_expressions_hidden_traces_and_single_point_dc() {
+        let ac_plot = Plot {
+            title: "Filter".to_owned(),
+            plot_name: "AC".to_owned(),
+            date: String::new(),
+            x_index: 0,
+            default_x_scale: ScaleMode::Log10,
+            signals: vec![
+                Signal::new_complex(
+                    "frequency",
+                    SignalKind::Frequency,
+                    vec![
+                        Complex64::new(10.0, 0.0),
+                        Complex64::new(100.0, 0.0),
+                        Complex64::new(1000.0, 0.0),
+                    ],
+                ),
+                Signal::new_complex(
+                    "v(out)",
+                    SignalKind::Voltage,
+                    vec![
+                        Complex64::new(1.0, -0.01),
+                        Complex64::new(0.7, -0.3),
+                        Complex64::new(0.1, -0.5),
+                    ],
+                ),
+            ],
+        };
+        let overlay = PaneSpec::bode_overlay(Some("Bode".to_owned()), &[("v(out)", None)]);
+        let spec = PlotSpec {
+            width: 800,
+            height: 420,
+            x_scale: None,
+            x_range: None,
+            x_tick_step: None,
+            panes: vec![overlay],
+            cursors: None,
+            theme: PlotTheme::HighContrastDark,
+            show_grid: true,
+            show_minor_grid: true,
+            show_legend: true,
+        };
+        let layout = build_plot_layout(&ac_plot, &spec);
+        assert!(layout.is_ok());
+        if let Ok(layout) = layout {
+            assert_eq!(layout.panes.len(), 1);
+            assert!(layout.panes[0].right_y.is_some());
+            assert_eq!(layout.panes[0].polylines[1].line_style, LineStyle::Dashed);
+            assert_eq!(layout.panes[0].polylines[1].y_axis, YAxisSide::Right);
+            assert!(!layout.x_minor_ticks.is_empty());
+        }
+
+        let dc_plot = Plot {
+            title: "OP".to_owned(),
+            plot_name: "Operating Point".to_owned(),
+            date: String::new(),
+            x_index: 0,
+            default_x_scale: ScaleMode::Linear,
+            signals: vec![
+                Signal::new_real("op", SignalKind::Generic, vec![0.0]),
+                Signal::new_real("v(vdd)", SignalKind::Voltage, vec![3.3]),
+                Signal::new_real("v(mid)", SignalKind::Voltage, vec![1.65]),
+            ],
+        };
+        let mut hidden = TraceSpec::real("v(vdd)");
+        hidden.visible = false;
+        let mut expr_pane = PaneSpec::new(vec![hidden, TraceSpec::real("v(vdd) - v(mid)")]);
+        expr_pane.y_scale = ScaleMode::Log10;
+        let dc_spec = PlotSpec {
+            width: 640,
+            height: 300,
+            x_scale: None,
+            x_range: None,
+            x_tick_step: None,
+            panes: vec![expr_pane],
+            cursors: None,
+            theme: PlotTheme::Dark,
+            show_grid: true,
+            show_minor_grid: true,
+            show_legend: true,
+        };
+        let dc_layout = build_plot_layout(&dc_plot, &dc_spec);
+        assert!(dc_layout.is_ok());
+        if let Ok(dc_layout) = dc_layout {
+            assert_eq!(dc_layout.panes[0].polylines.len(), 1);
+            assert_eq!(dc_layout.panes[0].polylines[0].points.len(), 2);
+            assert_eq!(dc_layout.panes[0].y_scale, ScaleMode::Log10);
         }
     }
 }

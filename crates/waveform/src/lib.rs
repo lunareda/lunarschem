@@ -12,8 +12,9 @@
 //! - [`units`] — Engineering SI prefix formatting ([`format_si`]) and linear / log10 axis ticks.
 //! - [`measure`] — Non-uniform trapezoidal [`compute_stats`], [`value_at_x`], [`find_crossings`],
 //!   [`analyze_bode`], and dual-cursor evaluation ([`evaluate_cursors`]).
+//! - [`expr`] — Safe bounded trace-math expression evaluator (`v(a)-v(b)`, `db()`, `ph()`, `d()`, `integ()`).
 //! - [`spec`] — Declarative [`PlotSpec`], [`PaneSpec`], [`TraceSpec`], [`PlotTheme`], and screen geometry types.
-//! - [`layout`] — Renderer-agnostic [`PlotLayout`] builder, automatic Bode pane splitting, and min-max decimation.
+//! - [`layout`] — Renderer-agnostic [`PlotLayout`] builder, dual-axis Bode overlay, and min-max decimation.
 //! - [`render`] — Pure-Rust offscreen [`render_plot_svg`] and [`render_plot_png`] (`tiny-skia`).
 #![deny(
     clippy::unwrap_used,
@@ -26,7 +27,10 @@
 
 use thiserror::Error;
 
+pub mod expr;
+mod expr_eval;
 pub mod layout;
+mod layout_project;
 pub mod measure;
 pub mod model;
 pub mod render;
@@ -34,8 +38,10 @@ pub mod spec;
 pub mod stroke_text;
 pub mod units;
 
+pub use expr::{eval_expression, resolve_trace_signal};
 pub use layout::{
-    LayoutCursor, LayoutPane, LayoutPolyline, LayoutTick, PlotLayout, build_plot_layout,
+    LayoutCursor, LayoutPane, LayoutPolyline, LayoutRightAxis, LayoutTick, PlotLayout,
+    build_plot_layout,
 };
 pub use measure::{
     BodeSummary, CursorReadout, EdgeKind, ScalarStats, TraceCursorDelta, analyze_bode,
@@ -47,10 +53,13 @@ pub use model::{
 };
 pub use render::{render_plot_png, render_plot_svg};
 pub use spec::{
-    MAX_PLOT_DIM, MIN_PLOT_DIM, PaneSpec, PlotColor, PlotPoint, PlotRect, PlotSpec, PlotTheme,
-    ThemePalette, TraceProjection, TraceSpec,
+    LineStyle, MAX_PLOT_DIM, MIN_PLOT_DIM, PaneSpec, PlotColor, PlotPoint, PlotRect, PlotSpec,
+    PlotTheme, ThemePalette, TraceProjection, TraceSpec, YAxisSide,
 };
-pub use units::{AxisTick, MAX_TICKS, compute_linear_ticks, compute_log10_ticks, format_si};
+pub use units::{
+    AxisTick, AxisTickSet, MAX_MINOR_TICKS, MAX_TICKS, compute_linear_ticks,
+    compute_linear_ticks_with_step, compute_log10_ticks, compute_log10_ticks_with_minor, format_si,
+};
 
 /// Errors produced while validating datasets, computing plot layouts, or rendering waveforms.
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
@@ -75,6 +84,8 @@ pub enum WaveformError {
     NonFiniteAxis,
     #[error("invalid or empty axis range")]
     InvalidRange,
+    #[error("invalid trace expression: {0}")]
+    InvalidExpression(String),
     #[error("PNG encoding failed: {0}")]
     EncodeFailed(String),
 }

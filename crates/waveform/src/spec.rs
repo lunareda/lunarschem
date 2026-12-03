@@ -70,12 +70,13 @@ pub struct PlotPoint {
     pub y: f32,
 }
 
-/// Built-in color themes matching FerroSchem's decoupled canvas/UI themes.
+/// Built-in color themes for FerroWave plot rendering.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PlotTheme {
     #[default]
     Dark,
+    HighContrastDark,
     Light,
     Paper,
 }
@@ -87,6 +88,7 @@ pub struct ThemePalette {
     pub plot_bg: PlotColor,
     pub border: PlotColor,
     pub grid: PlotColor,
+    pub grid_minor: PlotColor,
     pub axis: PlotColor,
     pub text: PlotColor,
     pub text_muted: PlotColor,
@@ -105,6 +107,7 @@ impl PlotTheme {
                 plot_bg: PlotColor::rgb(26, 30, 39),
                 border: PlotColor::rgb(62, 70, 88),
                 grid: PlotColor::rgba(92, 104, 128, 70),
+                grid_minor: PlotColor::rgba(74, 84, 106, 34),
                 axis: PlotColor::rgb(138, 150, 174),
                 text: PlotColor::rgb(232, 237, 245),
                 text_muted: PlotColor::rgb(160, 170, 190),
@@ -121,11 +124,34 @@ impl PlotTheme {
                     PlotColor::rgb(255, 138, 180), // rose
                 ],
             },
+            Self::HighContrastDark => ThemePalette {
+                background: PlotColor::rgb(11, 13, 18),
+                plot_bg: PlotColor::rgb(15, 18, 25),
+                border: PlotColor::rgb(58, 66, 84),
+                grid: PlotColor::rgba(110, 126, 156, 85),
+                grid_minor: PlotColor::rgba(82, 94, 118, 38),
+                axis: PlotColor::rgb(162, 176, 202),
+                text: PlotColor::rgb(244, 247, 252),
+                text_muted: PlotColor::rgb(174, 186, 206),
+                cursor_a: PlotColor::rgb(255, 216, 89),
+                cursor_b: PlotColor::rgb(96, 224, 255),
+                trace_colors: [
+                    PlotColor::rgb(56, 217, 245),  // electric cyan
+                    PlotColor::rgb(255, 169, 77),  // vivid amber
+                    PlotColor::rgb(105, 219, 124), // bright mint
+                    PlotColor::rgb(255, 107, 107), // bright coral
+                    PlotColor::rgb(218, 119, 242), // bright orchid
+                    PlotColor::rgb(255, 224, 102), // bright gold
+                    PlotColor::rgb(116, 192, 252), // bright sky
+                    PlotColor::rgb(247, 131, 172), // bright rose
+                ],
+            },
             Self::Light => ThemePalette {
                 background: PlotColor::rgb(245, 247, 250),
                 plot_bg: PlotColor::rgb(255, 255, 255),
                 border: PlotColor::rgb(198, 206, 218),
                 grid: PlotColor::rgba(148, 163, 184, 75),
+                grid_minor: PlotColor::rgba(148, 163, 184, 34),
                 axis: PlotColor::rgb(100, 116, 139),
                 text: PlotColor::rgb(24, 32, 46),
                 text_muted: PlotColor::rgb(90, 102, 122),
@@ -147,6 +173,7 @@ impl PlotTheme {
                 plot_bg: PlotColor::rgb(255, 255, 255),
                 border: PlotColor::rgb(40, 40, 40),
                 grid: PlotColor::rgba(180, 180, 180, 110),
+                grid_minor: PlotColor::rgba(195, 195, 195, 55),
                 axis: PlotColor::rgb(30, 30, 30),
                 text: PlotColor::rgb(15, 15, 15),
                 text_muted: PlotColor::rgb(90, 90, 90),
@@ -167,6 +194,33 @@ impl PlotTheme {
     }
 }
 
+const fn default_line_width() -> f32 {
+    1.6
+}
+
+const fn default_true() -> bool {
+    true
+}
+
+/// Stroke dash pattern for a plotted trace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LineStyle {
+    #[default]
+    Solid,
+    Dashed,
+    Dotted,
+}
+
+/// Which vertical axis a trace inside a pane scales against.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum YAxisSide {
+    #[default]
+    Left,
+    Right,
+}
+
 /// Projection applied when plotting a [`Signal`] onto a Y axis.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -184,6 +238,14 @@ pub struct TraceSpec {
     pub label: Option<String>,
     pub projection: TraceProjection,
     pub color: Option<PlotColor>,
+    #[serde(default = "default_line_width")]
+    pub line_width: f32,
+    #[serde(default)]
+    pub line_style: LineStyle,
+    #[serde(default)]
+    pub y_axis: YAxisSide,
+    #[serde(default = "default_true")]
+    pub visible: bool,
 }
 
 impl TraceSpec {
@@ -195,6 +257,10 @@ impl TraceSpec {
             label: None,
             projection: TraceProjection::Real,
             color: None,
+            line_width: default_line_width(),
+            line_style: LineStyle::Solid,
+            y_axis: YAxisSide::Left,
+            visible: true,
         }
     }
 
@@ -206,10 +272,14 @@ impl TraceSpec {
             label: None,
             projection: TraceProjection::MagnitudeDb,
             color: None,
+            line_width: default_line_width(),
+            line_style: LineStyle::Solid,
+            y_axis: YAxisSide::Left,
+            visible: true,
         }
     }
 
-    /// Create a complex Bode phase (deg) trace specification.
+    /// Create a complex Bode phase (deg) trace specification on the left axis.
     #[must_use]
     pub fn phase_deg(signal: impl Into<String>) -> Self {
         Self {
@@ -217,6 +287,25 @@ impl TraceSpec {
             label: None,
             projection: TraceProjection::PhaseDeg,
             color: None,
+            line_width: default_line_width(),
+            line_style: LineStyle::Solid,
+            y_axis: YAxisSide::Left,
+            visible: true,
+        }
+    }
+
+    /// Create a complex Bode phase (deg) trace overlaid on the right Y axis with a dashed line.
+    #[must_use]
+    pub fn phase_deg_overlay(signal: impl Into<String>) -> Self {
+        Self {
+            signal: signal.into(),
+            label: None,
+            projection: TraceProjection::PhaseDeg,
+            color: None,
+            line_width: default_line_width(),
+            line_style: LineStyle::Dashed,
+            y_axis: YAxisSide::Right,
+            visible: true,
         }
     }
 }
@@ -228,6 +317,66 @@ pub struct PaneSpec {
     pub traces: Vec<TraceSpec>,
     pub y_range: Option<(f64, f64)>,
     pub y_unit_override: Option<String>,
+    #[serde(default)]
+    pub y_scale: ScaleMode,
+    #[serde(default)]
+    pub y_tick_step: Option<f64>,
+    #[serde(default)]
+    pub right_y_range: Option<(f64, f64)>,
+    #[serde(default)]
+    pub right_y_scale: ScaleMode,
+    #[serde(default)]
+    pub right_y_tick_step: Option<f64>,
+    #[serde(default)]
+    pub right_y_unit_override: Option<String>,
+}
+
+impl PaneSpec {
+    /// Construct a standard linear-Y pane with default axis settings.
+    #[must_use]
+    pub fn new(traces: Vec<TraceSpec>) -> Self {
+        Self {
+            title: None,
+            traces,
+            y_range: None,
+            y_unit_override: None,
+            y_scale: ScaleMode::Linear,
+            y_tick_step: None,
+            right_y_range: None,
+            right_y_scale: ScaleMode::Linear,
+            right_y_tick_step: None,
+            right_y_unit_override: None,
+        }
+    }
+
+    /// Construct a single dual-axis Bode overlay pane (`Magnitude dB` on left, `Phase deg` on right).
+    #[must_use]
+    pub fn bode_overlay(title: Option<String>, signals: &[(&str, Option<PlotColor>)]) -> Self {
+        let mut traces = Vec::with_capacity(signals.len().saturating_mul(2));
+        for &(sig, color) in signals {
+            let mut mag = TraceSpec::mag_db(sig);
+            mag.label = Some(format!("|{}| (dB)", sig));
+            mag.color = color;
+            traces.push(mag);
+
+            let mut phase = TraceSpec::phase_deg_overlay(sig);
+            phase.label = Some(format!("∠{} (deg)", sig));
+            phase.color = color;
+            traces.push(phase);
+        }
+        Self {
+            title,
+            traces,
+            y_range: None,
+            y_unit_override: Some("dB".to_owned()),
+            y_scale: ScaleMode::Linear,
+            y_tick_step: None,
+            right_y_range: None,
+            right_y_scale: ScaleMode::Linear,
+            right_y_tick_step: None,
+            right_y_unit_override: Some("deg".to_owned()),
+        }
+    }
 }
 
 /// Declarative plot specification shared by SVG, PNG, and interactive `egui` plotting.
@@ -237,10 +386,14 @@ pub struct PlotSpec {
     pub height: u32,
     pub x_scale: Option<ScaleMode>,
     pub x_range: Option<(f64, f64)>,
+    #[serde(default)]
+    pub x_tick_step: Option<f64>,
     pub panes: Vec<PaneSpec>,
     pub cursors: Option<(f64, f64)>,
     pub theme: PlotTheme,
     pub show_grid: bool,
+    #[serde(default = "default_true")]
+    pub show_minor_grid: bool,
     pub show_legend: bool,
 }
 
@@ -287,44 +440,28 @@ impl PlotSpec {
             let mut mag_traces = Vec::with_capacity(resolved.len());
             let mut phase_traces = Vec::with_capacity(resolved.len());
             for sig in &resolved {
-                mag_traces.push(TraceSpec {
-                    signal: sig.name.clone(),
-                    label: Some(format!("|{}| (dB)", sig.name)),
-                    projection: TraceProjection::MagnitudeDb,
-                    color: None,
-                });
-                phase_traces.push(TraceSpec {
-                    signal: sig.name.clone(),
-                    label: Some(format!("∠{} (deg)", sig.name)),
-                    projection: TraceProjection::PhaseDeg,
-                    color: None,
-                });
+                let mut mag = TraceSpec::mag_db(sig.name.clone());
+                mag.label = Some(format!("|{}| (dB)", sig.name));
+                mag_traces.push(mag);
+                let mut phase = TraceSpec::phase_deg(sig.name.clone());
+                phase.label = Some(format!("∠{} (deg)", sig.name));
+                phase_traces.push(phase);
             }
-            vec![
-                PaneSpec {
-                    title: Some("Magnitude".to_owned()),
-                    traces: mag_traces,
-                    y_range: None,
-                    y_unit_override: Some("dB".to_owned()),
-                },
-                PaneSpec {
-                    title: Some("Phase".to_owned()),
-                    traces: phase_traces,
-                    y_range: None,
-                    y_unit_override: Some("deg".to_owned()),
-                },
-            ]
+            let mut mag_pane = PaneSpec::new(mag_traces);
+            mag_pane.title = Some("Magnitude".to_owned());
+            mag_pane.y_unit_override = Some("dB".to_owned());
+
+            let mut phase_pane = PaneSpec::new(phase_traces);
+            phase_pane.title = Some("Phase".to_owned());
+            phase_pane.y_unit_override = Some("deg".to_owned());
+
+            vec![mag_pane, phase_pane]
         } else {
             let traces = resolved
                 .iter()
                 .map(|sig| TraceSpec::real(sig.name.clone()))
                 .collect();
-            vec![PaneSpec {
-                title: None,
-                traces,
-                y_range: None,
-                y_unit_override: None,
-            }]
+            vec![PaneSpec::new(traces)]
         };
 
         Ok(Self {
@@ -332,10 +469,12 @@ impl PlotSpec {
             height,
             x_scale: None,
             x_range: None,
+            x_tick_step: None,
             panes,
             cursors: None,
             theme: PlotTheme::Dark,
             show_grid: true,
+            show_minor_grid: true,
             show_legend: true,
         })
     }
