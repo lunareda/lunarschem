@@ -247,6 +247,21 @@ fn show_home_preferences(
     layout.register("prefs.nav.scroll_zooms");
 
     ui.add_space(12.0);
+    ui.label(RichText::new("Simulation").strong());
+    ui.checkbox(
+        &mut ui_state.auto_fit_on_sim,
+        "Auto-fit schematic when running simulation",
+    );
+    layout.register("prefs.sim.auto_fit_on_sim");
+    ui.label(
+        RichText::new(
+            "Frames the schematic cleanly inside the unoccluded viewport when Run [F5] or SplitRight opens.",
+        )
+        .small()
+        .color(theme.text_muted),
+    );
+
+    ui.add_space(12.0);
     let mut ai_enabled = ui_state.show_ai_features;
     if ui.checkbox(&mut ai_enabled, "Show AI features").changed() {
         ui_state.set_show_ai_features(ai_enabled);

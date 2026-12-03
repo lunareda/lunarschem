@@ -88,6 +88,23 @@ pub struct PlotLayout {
     pub show_legend: bool,
 }
 
+/// Strip SPICE comment markers (`*`) and `sch_path:` prefixes from raw plot titles.
+#[must_use]
+pub fn clean_plot_title(raw: &str) -> String {
+    let mut s = raw.trim().trim_start_matches('*').trim();
+    if s.get(..9)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("sch_path:"))
+    {
+        s = s[9..].trim();
+        if let Some(base) = s.rsplit(['/', '\\']).next()
+            && !base.is_empty()
+        {
+            s = base;
+        }
+    }
+    s.trim().to_owned()
+}
+
 /// Compute a complete [`PlotLayout`] from `plot` and `spec`.
 pub fn build_plot_layout(plot: &Plot, spec: &PlotSpec) -> Result<PlotLayout, WaveformError> {
     if spec.width < MIN_PLOT_DIM
@@ -130,7 +147,7 @@ pub fn build_plot_layout(plot: &Plot, spec: &PlotSpec) -> Result<PlotLayout, Wav
     let palette = spec.theme.palette();
     let pad_left = 74.0_f32;
     let pad_right = if has_right_axis { 68.0_f32 } else { 24.0_f32 };
-    let pad_top = 34.0_f32;
+    let pad_top = 40.0_f32;
     let pad_bottom = 36.0_f32;
     let pane_gap = 22.0_f32;
 
@@ -198,12 +215,13 @@ pub fn build_plot_layout(plot: &Plot, spec: &PlotSpec) -> Result<PlotLayout, Wav
         }
     }
 
+    let clean_title = clean_plot_title(&plot.title);
     let title = if plot.plot_name.is_empty() {
-        plot.title.clone()
-    } else if plot.title.is_empty() {
+        clean_title
+    } else if clean_title.is_empty() {
         plot.plot_name.clone()
     } else {
-        format!("{} — {}", plot.title, plot.plot_name)
+        format!("{clean_title} — {}", plot.plot_name)
     };
 
     Ok(PlotLayout {
@@ -246,10 +264,6 @@ fn build_pane(
     rect: PlotRect,
     palette: &ThemePalette,
 ) -> Result<LayoutPane, WaveformError> {
-    if pane_spec.traces.is_empty() {
-        return Err(WaveformError::InvalidRange);
-    }
-
     let visible_traces: Vec<_> = pane_spec.traces.iter().filter(|t| t.visible).collect();
     if visible_traces.is_empty() {
         let (y_min, y_max) = resolve_y_range_for_scale(
@@ -656,6 +670,55 @@ mod tests {
             assert_eq!(dc_layout.panes[0].polylines.len(), 1);
             assert_eq!(dc_layout.panes[0].polylines[0].points.len(), 2);
             assert_eq!(dc_layout.panes[0].y_scale, ScaleMode::Log10);
+        }
+    }
+
+    #[test]
+    fn clean_plot_title_strips_spice_comments_and_sch_path() {
+        assert_eq!(
+            clean_plot_title("** sch_path: rlc_bandpass.fsch"),
+            "rlc_bandpass.fsch"
+        );
+        assert_eq!(
+            clean_plot_title("** sch_path: /tmp/designs/rc_lowpass.sch"),
+            "rc_lowpass.sch"
+        );
+        assert_eq!(clean_plot_title("* Transient Test"), "Transient Test");
+    }
+
+    #[test]
+    fn empty_pane_spec_builds_valid_empty_pane() {
+        let plot = Plot {
+            title: "** sch_path: rlc_bandpass.fsch".to_owned(),
+            plot_name: "AC Analysis".to_owned(),
+            date: String::new(),
+            x_index: 0,
+            default_x_scale: ScaleMode::Linear,
+            signals: vec![
+                Signal::new_real("time", SignalKind::Time, vec![0.0, 1e-3, 2e-3]),
+                Signal::new_real("v(out)", SignalKind::Voltage, vec![0.0, 1.0, 0.0]),
+            ],
+        };
+        let spec = PlotSpec {
+            width: 640,
+            height: 360,
+            x_scale: None,
+            x_range: None,
+            x_tick_step: None,
+            panes: vec![PaneSpec::new(Vec::new())],
+            cursors: None,
+            theme: PlotTheme::Dark,
+            show_grid: true,
+            show_minor_grid: true,
+            show_legend: true,
+        };
+        let layout = build_plot_layout(&plot, &spec);
+        assert!(layout.is_ok());
+        if let Ok(layout) = layout {
+            assert_eq!(layout.title, "rlc_bandpass.fsch — AC Analysis");
+            assert_eq!(layout.panes.len(), 1);
+            assert!(layout.panes[0].polylines.is_empty());
+            assert!(!layout.panes[0].y_ticks.is_empty());
         }
     }
 }

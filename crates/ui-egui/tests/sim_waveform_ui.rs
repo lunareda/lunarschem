@@ -10,8 +10,8 @@ use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect};
 use ferroschem_core::LayerRole;
 use ferroschem_sim::{AnalysisMode, NativeNgspiceBackend, SimBackend, SimRequest};
 use ferroschem_ui_egui::{
-    ActiveTool, FerroSchemUi, PlatformRequest, RibbonTab, SimDelivery, SimRunStatus,
-    WaveformViewMode, builtin_samples,
+    ActiveTool, BodeDisplayMode, FerroSchemUi, PlatformRequest, RibbonTab, SimDelivery,
+    SimRunStatus, WaveformThemeChoice, WaveformViewMode, builtin_samples,
 };
 use ferroschem_waveform::{PlotTheme, render_plot_png, render_plot_svg};
 
@@ -217,29 +217,46 @@ fn waveform_viewer_switches_docked_floating_fullpage_and_adjusts_layout_rects()
         }),
     );
 
-    // Multi-point dataset auto-opens DockedBottom and reduces schematic canvas height.
-    assert_eq!(app.waveform_ui.mode, WaveformViewMode::DockedBottom);
-    let out_docked = run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
-    assert!(!out_docked.shapes.is_empty());
-    let docked_wave = app
+    // Multi-point dataset auto-opens SplitRight, collapses Inspector, and reduces canvas width.
+    assert_eq!(app.waveform_ui.mode, WaveformViewMode::SplitRight);
+    assert!(app.inspector_collapsed);
+    let out_split = run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    assert!(!out_split.shapes.is_empty());
+    let split_wave = app
         .last_layout
         .waveform_rect
-        .ok_or("missing docked waveform rect")?;
-    let canvas_docked = app
+        .ok_or("missing split-right waveform rect")?;
+    let canvas_split = app
         .last_layout
         .canvas_rect
-        .ok_or("missing docked canvas rect")?;
-    assert!(docked_wave.height() > 140.0);
-    assert!(canvas_docked.height() < canvas_before.height());
+        .ok_or("missing split-right canvas rect")?;
+    assert!(split_wave.width() > 260.0);
+    assert!(canvas_split.width() < canvas_before.width());
 
-    // Switch to Floating -> renders Window without shrinking canvas.
-    app.waveform_ui.mode = WaveformViewMode::Floating;
+    // Switch to SplitBottom -> restores Inspector and reduces schematic canvas height.
+    app.set_waveform_mode(WaveformViewMode::SplitBottom);
+    assert!(!app.inspector_collapsed);
+    let out_bot = run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    assert!(!out_bot.shapes.is_empty());
+    let bot_wave = app
+        .last_layout
+        .waveform_rect
+        .ok_or("missing split-bottom waveform rect")?;
+    let canvas_bot = app
+        .last_layout
+        .canvas_rect
+        .ok_or("missing split-bottom canvas rect")?;
+    assert!(bot_wave.height() > 140.0);
+    assert!(canvas_bot.height() < canvas_before.height());
+
+    // Switch to Floating -> renders Window at Foreground without shrinking canvas.
+    app.set_waveform_mode(WaveformViewMode::Floating);
     let out_float = run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!(!out_float.shapes.is_empty());
     assert!(app.last_layout.waveform_rect.is_some());
 
     // Switch to FullPage -> replaces schematic canvas below Top App Bar.
-    app.waveform_ui.mode = WaveformViewMode::FullPage;
+    app.set_waveform_mode(WaveformViewMode::FullPage);
     let out_full = run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!(!out_full.shapes.is_empty());
     let full_wave = app
@@ -250,7 +267,7 @@ fn waveform_viewer_switches_docked_floating_fullpage_and_adjusts_layout_rects()
     assert!(app.last_layout.canvas_rect.is_none());
 
     // Close -> restores full schematic canvas.
-    app.waveform_ui.mode = WaveformViewMode::Closed;
+    app.set_waveform_mode(WaveformViewMode::Closed);
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!(app.last_layout.waveform_rect.is_none());
     assert!(app.last_layout.canvas_rect.is_some());
@@ -263,13 +280,32 @@ fn ac_bode_dual_pane_cursors_measurements_and_svg_png_export() -> Result<(), Box
     let mut app = FerroSchemUi::new();
     app.deliver_raw_import("rc_ac.raw", &sample_ac_bode_raw());
     app.waveform_ui.cursors_enabled = true;
-    app.waveform_ui.show_measurements = true;
+    app.waveform_ui.show_sidebar = true;
 
     let out = run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!(!out.shapes.is_empty());
 
     let ds = app.session.sim_dataset().ok_or("missing ac dataset")?;
     let plot = &ds.plots[0];
+    let overlay_spec = ferroschem_ui_egui::waveform_paint::build_active_plot_spec(
+        plot,
+        &app.waveform_ui,
+        1024,
+        640,
+        PlotTheme::Dark,
+    )
+    .ok_or("missing overlay bode spec")?;
+    // Default BodeDisplayMode::Overlay puts Mag (left dB) + Phase (right deg) in 1 pane.
+    assert_eq!(overlay_spec.panes.len(), 1);
+    assert_eq!(overlay_spec.panes[0].y_unit_override.as_deref(), Some("dB"));
+    assert_eq!(
+        overlay_spec.panes[0].right_y_unit_override.as_deref(),
+        Some("deg")
+    );
+    assert!(overlay_spec.cursors.is_some());
+
+    // Stacked mode splits into 2 panes (Mag + Phase).
+    app.waveform_ui.panes[0].bode_mode = BodeDisplayMode::Stacked;
     let spec = ferroschem_ui_egui::waveform_paint::build_active_plot_spec(
         plot,
         &app.waveform_ui,
@@ -277,12 +313,10 @@ fn ac_bode_dual_pane_cursors_measurements_and_svg_png_export() -> Result<(), Box
         640,
         PlotTheme::Dark,
     )
-    .ok_or("missing bode plot spec")?;
-    // Complex AC signal splits automatically into Magnitude (dB) + Phase (deg) panes.
+    .ok_or("missing stacked bode spec")?;
     assert_eq!(spec.panes.len(), 2);
     assert_eq!(spec.panes[0].y_unit_override.as_deref(), Some("dB"));
     assert_eq!(spec.panes[1].y_unit_override.as_deref(), Some("deg"));
-    assert!(spec.cursors.is_some());
 
     let svg = render_plot_svg(plot, &spec)?;
     assert!(svg.contains("<svg"));
@@ -346,9 +380,9 @@ fn probe_tool_clicks_wire_on_divider_and_shift_adds_stacked_pane() -> Result<(),
     let vmid_sp = net_screen_pos(&app, "VMID")?;
     click_at(&mut app, &ctx, vmid_sp, false);
     assert_eq!(app.selected_net.as_deref(), Some("VMID"));
-    assert_eq!(app.waveform_ui.mode, WaveformViewMode::DockedBottom);
+    assert_eq!(app.waveform_ui.mode, WaveformViewMode::SplitRight);
 
-    // Recompute VIN screen coordinates after DockedBottom refits the canvas camera.
+    // Recompute VIN screen coordinates after SplitRight refits the canvas camera.
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     let vin_sp = net_screen_pos(&app, "VIN")?;
@@ -450,12 +484,178 @@ fn live_ngspice_end_to_end_into_waveform_viewer_and_op_badges() -> Result<(), Bo
         }),
     );
 
-    assert_eq!(app.waveform_ui.mode, WaveformViewMode::DockedBottom);
+    assert_eq!(app.waveform_ui.mode, WaveformViewMode::SplitRight);
     let out = run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!(!out.shapes.is_empty());
 
-    app.waveform_ui.mode = WaveformViewMode::FullPage;
+    app.set_waveform_mode(WaveformViewMode::FullPage);
     let out_full = run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!(!out_full.shapes.is_empty());
+    Ok(())
+}
+
+#[test]
+fn split_right_and_floating_do_not_shrink_on_click_or_repeated_frames() -> Result<(), Box<dyn Error>>
+{
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    app.deliver_raw_import("rc_tran.raw", &sample_tran_raw());
+    app.waveform_ui.cursors_enabled = true;
+
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    let r0 = app
+        .last_layout
+        .waveform_rect
+        .ok_or("missing split-right rect")?;
+    for _ in 0..4 {
+        run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    }
+    let r1 = app
+        .last_layout
+        .waveform_rect
+        .ok_or("missing split-right rect after frames")?;
+    assert!((r1.width() - r0.width()).abs() < 2.0);
+    assert!((r1.height() - r0.height()).abs() < 2.0);
+
+    // Floating window must not shrink when clicking inside or near its bottom-right border.
+    app.set_waveform_mode(WaveformViewMode::Floating);
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    let f0 = app
+        .last_layout
+        .waveform_rect
+        .ok_or("missing floating rect")?;
+    click_at(
+        &mut app,
+        &ctx,
+        Pos2::new(f0.right() - 4.0, f0.bottom() - 4.0),
+        false,
+    );
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    let f1 = app
+        .last_layout
+        .waveform_rect
+        .ok_or("missing floating rect after click")?;
+    assert!(f1.width() >= f0.width() - 2.0);
+    assert!(f1.height() >= f0.height() - 2.0);
+    Ok(())
+}
+
+#[test]
+fn waveforms_tab_group_prefer_tab_probing_op_table_and_zoom_pane_controls()
+-> Result<(), Box<dyn Error>> {
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    app.deliver_raw_import("rc_tran.raw", &sample_tran_raw());
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    assert!(
+        app.last_layout
+            .registered_controls
+            .contains("top.tab.waveforms")
+    );
+
+    // Enter FullPage tab, then return to schematic -> prefer_tab_probing keeps schematic open on probe.
+    app.set_waveform_mode(WaveformViewMode::FullPage);
+    assert!(app.waveform_ui.show_sidebar);
+    app.set_waveform_mode(WaveformViewMode::Closed);
+    assert!(app.waveform_ui.prefer_tab_probing);
+
+    app.probe_net("VMID", false);
+    assert_eq!(app.waveform_ui.mode, WaveformViewMode::Closed);
+    assert_eq!(app.waveform_ui.unread_probes, 1);
+    assert!(app.waveform_ui.probe_toast.is_some());
+
+    app.set_waveform_mode(WaveformViewMode::FullPage);
+    assert_eq!(app.waveform_ui.unread_probes, 0);
+
+    // Zoom undo + pane reorder/delete + HighContrastDark theme + trace expression.
+    app.waveform_ui.push_zoom_snapshot();
+    app.waveform_ui.x_range = Some((0.0, 1e-3));
+    assert!(app.waveform_ui.undo_zoom());
+    assert_eq!(app.waveform_ui.x_range, None);
+
+    app.waveform_ui.add_pane_for("v(vin) - v(vout)");
+    assert_eq!(app.waveform_ui.panes.len(), 2);
+    app.waveform_ui.move_pane(1, -1);
+    assert_eq!(app.waveform_ui.panes[0].traces[0].expr, "v(vin) - v(vout)");
+    app.waveform_ui.delete_pane(0);
+    assert_eq!(app.waveform_ui.panes.len(), 1);
+    app.waveform_ui.theme_choice = WaveformThemeChoice::HighContrastDark;
+    let out_theme = run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    assert!(!out_theme.shapes.is_empty());
+
+    // Single-point DC .op dataset renders table view and toggles Plot Lines cleanly.
+    app.deliver_raw_import("op.raw", &sample_op_divider_raw());
+    let out_op = run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    assert!(!out_op.shapes.is_empty());
+    assert!(
+        app.last_layout
+            .registered_controls
+            .contains("waveform.op.plot_lines")
+    );
+    app.waveform_ui.op_show_as_plot = true;
+    let out_op_lines = run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    assert!(!out_op_lines.shapes.is_empty());
+    Ok(())
+}
+
+#[test]
+fn empty_pane_ribbon_bounds_and_auto_fit_on_simulate() -> Result<(), Box<dyn Error>> {
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    app.deliver_raw_import("rc_tran.raw", &sample_tran_raw());
+    app.ribbon_tab = RibbonTab::Simulate;
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+
+    // 1. `+ Pane` adds an empty pane, selects it, renders cleanly, and accepts the next trace click.
+    let initial_pane0_len = app.waveform_ui.panes[0].traces.len();
+    let new_idx = app.waveform_ui.add_empty_pane();
+    assert_eq!(new_idx, 1);
+    assert_eq!(app.waveform_ui.active_pane_idx, Some(1));
+    assert!(app.waveform_ui.panes[1].traces.is_empty());
+    let out_empty = run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    assert!(!out_empty.shapes.is_empty());
+
+    app.waveform_ui.toggle_trace("v(vout)", false);
+    assert_eq!(app.waveform_ui.panes[0].traces.len(), initial_pane0_len);
+    assert_eq!(app.waveform_ui.panes[1].traces.len(), 1);
+    assert_eq!(app.waveform_ui.panes[1].traces[0].expr, "v(vout)");
+
+    // 2. Floating Simulate ribbon stays strictly inside schematic canvas in SplitRight (no overlap),
+    // and FerroWave toolbar renders cleanly even at narrower widths.
+    let canvas_rect = app.last_layout.canvas_rect.ok_or("missing canvas rect")?;
+    let ribbon_rect = app.last_layout.ribbon_rect.ok_or("missing ribbon rect")?;
+    assert!(
+        ribbon_rect.right() <= canvas_rect.right() + 1.0,
+        "floating ribbon ({}) overflowed canvas ({})",
+        ribbon_rect.right(),
+        canvas_rect.right()
+    );
+    app.set_waveform_mode(WaveformViewMode::Floating);
+    let out_narrow = run_frame(&mut app, &ctx, default_input(800.0, 600.0));
+    assert!(!out_narrow.shapes.is_empty());
+    app.set_waveform_mode(WaveformViewMode::SplitRight);
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+
+    // 3. `auto_fit_on_sim`: refits zoomed camera on Run when true; preserves manual zoom when false.
+    let baseline_zoom = app.camera.zoom;
+    app.zoom_center(4.0);
+    assert!(app.camera.zoom > baseline_zoom * 2.0);
+    app.trigger_run_sim();
+    let _ = app.drain_platform_requests();
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    assert!(
+        (app.camera.zoom - baseline_zoom).abs() < baseline_zoom * 0.25,
+        "expected camera zoom {} to refit near {}",
+        app.camera.zoom,
+        baseline_zoom
+    );
+
+    app.auto_fit_on_sim = false;
+    app.zoom_center(3.0);
+    let manual_zoom = app.camera.zoom;
+    app.trigger_run_sim();
+    let _ = app.drain_platform_requests();
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    assert!((app.camera.zoom - manual_zoom).abs() < 1e-6);
     Ok(())
 }

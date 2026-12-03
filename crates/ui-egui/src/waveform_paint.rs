@@ -1,21 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Interactive `egui::Painter` renderer and pointer navigation (pan, X-zoom,
-//! box-zoom, dual A/B cursor dragging, and hover crosshair) backed by
-//! [`ferroschem_waveform::PlotLayout`].
+//! Interactive `egui::Painter` renderer, inline pane controls, legend chips,
+//! and hover crosshair backed by [`ferroschem_waveform::PlotLayout`].
 
 use egui::{
     Align2, Color32, CornerRadius, CursorIcon, FontId, Painter, PointerButton, Pos2, Rect, Sense,
     Shape, Stroke, StrokeKind, Vec2,
 };
-use ferroschem_render::PalettePreset;
 use ferroschem_waveform::{
-    LineStyle, MAX_PLOT_DIM, MIN_PLOT_DIM, PaneSpec, Plot, PlotColor, PlotLayout, PlotRect,
-    PlotSpec, PlotTheme, ScaleMode, SignalData, TraceSpec, build_plot_layout, format_si,
-    value_at_x,
+    LineStyle, MAX_PLOT_DIM, MIN_PLOT_DIM, Plot, PlotColor, PlotLayout, PlotTheme, SignalData,
+    build_plot_layout, format_si, resolve_trace_signal, value_at_x,
 };
 
-use crate::theme::{UiTheme, UiThemeId};
-use crate::waveform_viewer::WaveformUiState;
+use crate::theme::UiTheme;
+use crate::waveform_interact::{
+    PaintHitRegions, PaneMapping, detect_context_zone, domain_x_at_screen,
+    process_waveform_interactions, to_egui_rect,
+};
+use crate::waveform_menus::{ContextZone, show_waveform_context_menu};
+use crate::waveform_spec::build_active_plot_spec_with_map;
+pub use crate::waveform_spec::{build_active_plot_spec, plot_theme_for};
+use crate::waveform_state::WaveformUiState;
 
 /// Frame-by-frame output from [`paint_waveform_canvas`].
 #[derive(Debug, Clone, Copy)]
@@ -24,187 +28,21 @@ pub struct WaveformCanvasOutput {
     pub hovered_x: Option<f64>,
 }
 
-/// Choose a [`PlotTheme`] matching the active FerroSchem UI chrome theme and canvas palette.
-#[must_use]
-pub const fn plot_theme_for(theme_id: UiThemeId, palette_preset: PalettePreset) -> PlotTheme {
-    match palette_preset {
-        PalettePreset::Paper => PlotTheme::Paper,
-        PalettePreset::LightCad => PlotTheme::Light,
-        PalettePreset::DarkIc => match theme_id {
-            UiThemeId::FerroLight => PlotTheme::Light,
-            UiThemeId::FerroDark | UiThemeId::Gruvbox | UiThemeId::Solarized => PlotTheme::Dark,
-        },
-    }
-}
-
-/// Build a [`PlotSpec`] for `plot` from `state` at pixel size `width × height`.
-///
-/// Any pane containing complex signals automatically expands into a synchronized
-/// Bode Magnitude (`dB`) + Phase (`deg`) pane pair.
-#[must_use]
-pub fn build_active_plot_spec(
-    plot: &Plot,
-    state: &WaveformUiState,
-    width: u32,
-    height: u32,
-    theme: PlotTheme,
-) -> Option<PlotSpec> {
-    let clamped_w = width.clamp(MIN_PLOT_DIM, MAX_PLOT_DIM);
-    let clamped_h = height.clamp(MIN_PLOT_DIM, MAX_PLOT_DIM);
-
-    let mut pane_specs: Vec<PaneSpec> = Vec::new();
-    let mut color_offset = 0usize;
-    let palette = theme.palette();
-
-    for pane in &state.panes {
-        let mut real_traces: Vec<TraceSpec> = Vec::new();
-        let mut mag_traces: Vec<TraceSpec> = Vec::new();
-        let mut phase_traces: Vec<TraceSpec> = Vec::new();
-
-        for sig_name in &pane.traces {
-            let Some((_, sig)) = plot.signal_by_name(sig_name) else {
-                continue;
-            };
-            let color = palette.trace_colors[color_offset % palette.trace_colors.len()];
-            color_offset = color_offset.saturating_add(1);
-            if sig.data.is_complex() {
-                let mut mag = TraceSpec::mag_db(sig.name.clone());
-                mag.label = Some(format!("|{}| (dB)", sig.name));
-                mag.color = Some(color);
-                mag_traces.push(mag);
-
-                let mut phase = TraceSpec::phase_deg(sig.name.clone());
-                phase.label = Some(format!("∠{} (deg)", sig.name));
-                phase.color = Some(color);
-                phase_traces.push(phase);
-            } else {
-                let mut tr = TraceSpec::real(sig.name.clone());
-                tr.color = Some(color);
-                real_traces.push(tr);
-            }
-        }
-
-        if !mag_traces.is_empty() {
-            if !real_traces.is_empty() {
-                let mut p = PaneSpec::new(real_traces);
-                p.title = pane.title.clone();
-                pane_specs.push(p);
-            }
-            let base_title = pane.title.as_deref().unwrap_or("AC Bode");
-            let mut mag_pane = PaneSpec::new(mag_traces);
-            mag_pane.title = Some(format!("{base_title} — Magnitude (dB)"));
-            mag_pane.y_unit_override = Some("dB".to_owned());
-            pane_specs.push(mag_pane);
-
-            let mut phase_pane = PaneSpec::new(phase_traces);
-            phase_pane.title = Some(format!("{base_title} — Phase (deg)"));
-            phase_pane.y_unit_override = Some("deg".to_owned());
-            pane_specs.push(phase_pane);
-        } else if !real_traces.is_empty() {
-            let mut p = PaneSpec::new(real_traces);
-            p.title = pane.title.clone();
-            pane_specs.push(p);
-        }
-    }
-
-    if pane_specs.is_empty() {
-        return None;
-    }
-
-    Some(PlotSpec {
-        width: clamped_w,
-        height: clamped_h,
-        x_scale: state.x_scale_override,
-        x_range: state.x_range,
-        x_tick_step: None,
-        panes: pane_specs,
-        cursors: if state.cursors_enabled {
-            Some((state.cursor_a, state.cursor_b))
-        } else {
-            None
-        },
-        theme,
-        show_grid: state.show_grid,
-        show_minor_grid: true,
-        show_legend: state.show_legend,
-    })
-}
-
 #[inline]
 fn to_color32(c: PlotColor) -> Color32 {
     Color32::from_rgba_unmultiplied(c.r, c.g, c.b, c.a)
 }
 
-#[inline]
-fn to_egui_rect(origin: Pos2, r: PlotRect) -> Rect {
-    Rect::from_min_size(
-        Pos2::new(origin.x + r.x, origin.y + r.y),
-        Vec2::new(r.w, r.h),
-    )
-}
-
-fn domain_x_at_screen(screen_x: f32, origin_x: f32, layout: &PlotLayout) -> Option<f64> {
-    let first_pane = layout.panes.first()?;
-    let left = origin_x + first_pane.rect.x;
-    let w = first_pane.rect.w;
-    if w <= 1.0 || !screen_x.is_finite() {
-        return None;
-    }
-    let u = f64::from((screen_x - left) / w).clamp(0.0, 1.0);
-    match layout.x_scale {
-        ScaleMode::Linear => {
-            let x = layout.x_min + u * (layout.x_max - layout.x_min);
-            x.is_finite().then_some(x)
-        }
-        ScaleMode::Log10 => {
-            if layout.x_min <= 0.0 || layout.x_max <= 0.0 {
-                return None;
-            }
-            let lmin = layout.x_min.log10();
-            let lmax = layout.x_max.log10();
-            let x = 10_f64.powf(lmin + u * (lmax - lmin));
-            x.is_finite().then_some(x)
-        }
-    }
-}
-
-fn full_x_bounds(plot: &Plot, scale: ScaleMode) -> Option<(f64, f64)> {
-    let xs = plot.x_values()?;
-    let mut lo = f64::INFINITY;
-    let mut hi = f64::NEG_INFINITY;
-    for &x in &xs {
-        if !x.is_finite() {
-            continue;
-        }
-        if scale == ScaleMode::Log10 && x <= 0.0 {
-            continue;
-        }
-        if x < lo {
-            lo = x;
-        }
-        if x > hi {
-            hi = x;
-        }
-    }
-    if !lo.is_finite() || !hi.is_finite() || hi <= lo {
-        None
-    } else {
-        Some((lo, hi))
-    }
-}
-
-fn clamp_x_range(lo: f64, hi: f64, scale: ScaleMode) -> Option<(f64, f64)> {
-    if !lo.is_finite() || !hi.is_finite() || hi <= lo {
-        return None;
-    }
-    if scale == ScaleMode::Log10 && (lo <= 0.0 || hi <= 0.0) {
-        return None;
-    }
-    Some((lo, hi))
+#[derive(Debug, Clone, Copy)]
+enum HeaderAction {
+    DeletePane(usize),
+    MovePane(usize, isize),
+    CycleBode(usize),
 }
 
 /// Paint an interactive waveform plot inside the available `ui` area and process
-/// pointer pan, scroll zoom, Shift+drag box zoom, cursor dragging, and hover crosshair.
+/// 2D box-zoom, pan, scroll zoom, cursor dragging, inline pane controls, and
+/// zone-aware right-click context menus.
 pub fn paint_waveform_canvas(
     ui: &mut egui::Ui,
     plot: &Plot,
@@ -222,13 +60,15 @@ pub fn paint_waveform_canvas(
     let width_px = (rect.width().round() as u32).clamp(MIN_PLOT_DIM, MAX_PLOT_DIM);
     let height_px = (rect.height().round() as u32).clamp(MIN_PLOT_DIM, MAX_PLOT_DIM);
 
-    let Some(spec) = build_active_plot_spec(plot, state, width_px, height_px, plot_theme) else {
+    let Some((spec, mappings)) =
+        build_active_plot_spec_with_map(plot, state, width_px, height_px, plot_theme)
+    else {
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, CornerRadius::same(4), ui_theme.surface_elevated);
         painter.text(
             rect.center(),
             Align2::CENTER_CENTER,
-            "Select a signal on the left (or click a net with Probe [P]) to plot.",
+            "Select a signal in Panel -> Signals (or click a net with Probe [P]) to plot.",
             FontId::proportional(13.0),
             ui_theme.text_muted,
         );
@@ -260,18 +100,83 @@ pub fn paint_waveform_canvas(
     let origin = rect.min;
     let hovered_pos = response.hover_pos();
     let hovered_x = hovered_pos.and_then(|pos| {
-        let in_any_pane = layout
+        let in_any = layout
             .panes
             .iter()
             .any(|p| to_egui_rect(origin, p.rect).contains(pos));
-        if in_any_pane {
-            domain_x_at_screen(pos.x, origin.x, &layout)
-        } else {
-            None
-        }
+        in_any
+            .then(|| domain_x_at_screen(pos.x, origin.x, &layout))
+            .flatten()
     });
 
-    process_waveform_interactions(ui, &response, origin, plot, state, &layout);
+    let mut regions = PaintHitRegions::default();
+    let mut header_buttons: Vec<(Rect, HeaderAction)> = Vec::new();
+    collect_hit_regions(
+        origin,
+        &layout,
+        state,
+        &mappings,
+        &mut regions,
+        &mut header_buttons,
+    );
+
+    let mut handled_header = false;
+    if response.clicked_by(PointerButton::Primary)
+        && let Some(pos) = response.interact_pointer_pos().or(hovered_pos)
+        && let Some(&(_, action)) = header_buttons.iter().find(|(r, _)| r.contains(pos))
+    {
+        match action {
+            HeaderAction::DeletePane(idx) => state.delete_pane(idx),
+            HeaderAction::MovePane(idx, delta) => state.move_pane(idx, delta),
+            HeaderAction::CycleBode(idx) => {
+                if let Some(p) = state.panes.get_mut(idx) {
+                    p.bode_mode = p.bode_mode.cycle();
+                    p.y_range = None;
+                    p.right_y_range = None;
+                }
+            }
+        }
+        handled_header = true;
+    }
+
+    if !handled_header {
+        process_waveform_interactions(
+            ui, &response, origin, plot, state, &layout, &mappings, &regions,
+        );
+    }
+
+    let zone_id = response.id.with("wf_ctx_zone");
+    if response.secondary_clicked()
+        && let Some(pos) = response.interact_pointer_pos().or(hovered_pos)
+    {
+        let zone = detect_context_zone(pos, origin, &layout, &mappings, &regions);
+        match zone {
+            ContextZone::Pane(idx)
+            | ContextZone::LeftYAxis(idx)
+            | ContextZone::RightYAxis(idx)
+            | ContextZone::TraceChip { pane_idx: idx, .. } => {
+                state.select_pane(idx);
+            }
+            ContextZone::XAxis => {}
+        }
+        ui.ctx().data_mut(|d| d.insert_temp(zone_id, zone));
+    }
+    response.context_menu(|ui| {
+        let zone = ui
+            .ctx()
+            .data(|d| d.get_temp::<ContextZone>(zone_id))
+            .unwrap_or(ContextZone::Pane(0));
+        show_waveform_context_menu(ui, state, plot, zone);
+    });
+
+    if response.hovered()
+        && state.box_zoom_start.is_none()
+        && state.dragging_cursor.is_none()
+        && let Some(pos) = hovered_pos
+        && regions.interactive_rects.iter().any(|r| r.contains(pos))
+    {
+        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+    }
 
     let painter = ui.painter_at(rect);
     paint_layout_into_egui(
@@ -279,6 +184,9 @@ pub fn paint_waveform_canvas(
         origin,
         &layout,
         state,
+        &mappings,
+        &regions,
+        &header_buttons,
         hovered_pos,
         hovered_x,
         plot,
@@ -290,170 +198,68 @@ pub fn paint_waveform_canvas(
     }
 }
 
-fn process_waveform_interactions(
-    ui: &egui::Ui,
-    response: &egui::Response,
+fn collect_hit_regions(
     origin: Pos2,
-    plot: &Plot,
-    state: &mut WaveformUiState,
     layout: &PlotLayout,
+    state: &WaveformUiState,
+    mappings: &[PaneMapping],
+    regions: &mut PaintHitRegions,
+    header_buttons: &mut Vec<(Rect, HeaderAction)>,
 ) {
-    if response.double_clicked() {
-        state.x_range = None;
-        state.box_zoom_start = None;
-        state.dragging_cursor = None;
-        return;
-    }
+    let mut seen_ui_panes = Vec::new();
+    for (lp_idx, pane) in layout.panes.iter().enumerate() {
+        let pane_rect = to_egui_rect(origin, pane.rect);
+        let map = mappings.get(lp_idx);
+        let ui_pane_idx = map.map_or(lp_idx, |m| m.ui_pane_idx);
 
-    let shift_held = ui.input(|i| i.modifiers.shift);
-    let pointer_pos = response
-        .interact_pointer_pos()
-        .or_else(|| response.hover_pos());
+        // Header action buttons once per UI pane
+        if !seen_ui_panes.contains(&ui_pane_idx) {
+            seen_ui_panes.push(ui_pane_idx);
+            let mut bx = pane_rect.right() - 20.0;
+            let by = pane_rect.top() - 16.0;
+            let del_r = Rect::from_min_size(Pos2::new(bx, by), Vec2::new(16.0, 14.0));
+            header_buttons.push((del_r, HeaderAction::DeletePane(ui_pane_idx)));
+            regions.interactive_rects.push(del_r);
+            bx -= 18.0;
 
-    // Start dragging cursor A/B when pressing within ±8 px of a cursor line.
-    if response.drag_started_by(PointerButton::Primary)
-        && let Some(pos) = pointer_pos
-    {
-        if state.cursors_enabled
-            && let Some(hit_cursor) = layout.cursors.iter().find_map(|c| {
-                let cx = origin.x + c.x_px;
-                ((pos.x - cx).abs() <= 8.0).then_some(c.label)
-            })
-        {
-            state.dragging_cursor = Some(hit_cursor);
-        } else if shift_held {
-            state.box_zoom_start = Some(pos);
-        }
-    }
-
-    if let Some(label) = state.dragging_cursor {
-        if response.dragged_by(PointerButton::Primary)
-            && let Some(pos) = pointer_pos
-            && let Some(x_val) = domain_x_at_screen(pos.x, origin.x, layout)
-        {
-            if label == "A" {
-                state.cursor_a = x_val;
-            } else {
-                state.cursor_b = x_val;
-            }
-            ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
-        }
-        if response.drag_stopped() {
-            state.dragging_cursor = None;
-        }
-        return;
-    }
-
-    // Shift + primary drag = X-axis box zoom.
-    if let Some(start) = state.box_zoom_start {
-        if response.drag_stopped() {
-            if let Some(end) = pointer_pos
-                && (end.x - start.x).abs() >= 6.0
-                && let (Some(x0), Some(x1)) = (
-                    domain_x_at_screen(start.x, origin.x, layout),
-                    domain_x_at_screen(end.x, origin.x, layout),
-                )
-            {
-                let (lo, hi) = if x0 <= x1 { (x0, x1) } else { (x1, x0) };
-                if let Some(range) = clamp_x_range(lo, hi, layout.x_scale) {
-                    state.x_range = Some(range);
+            if state.panes.len() > 1 {
+                if ui_pane_idx + 1 < state.panes.len() {
+                    let down_r = Rect::from_min_size(Pos2::new(bx, by), Vec2::new(15.0, 14.0));
+                    header_buttons.push((down_r, HeaderAction::MovePane(ui_pane_idx, 1)));
+                    regions.interactive_rects.push(down_r);
+                    bx -= 17.0;
+                }
+                if ui_pane_idx > 0 {
+                    let up_r = Rect::from_min_size(Pos2::new(bx, by), Vec2::new(15.0, 14.0));
+                    header_buttons.push((up_r, HeaderAction::MovePane(ui_pane_idx, -1)));
+                    regions.interactive_rects.push(up_r);
+                    bx -= 17.0;
                 }
             }
-            state.box_zoom_start = None;
-        }
-        return;
-    }
-
-    // Primary or middle drag = horizontal pan in linear or log10 space.
-    if (response.dragged_by(PointerButton::Primary) || response.dragged_by(PointerButton::Middle))
-        && let Some(first_pane) = layout.panes.first()
-    {
-        let dx_px = response.drag_delta().x;
-        let w = first_pane.rect.w;
-        if dx_px.abs() > 0.0 && w > 1.0 {
-            let frac = f64::from(-dx_px / w);
-            match layout.x_scale {
-                ScaleMode::Linear => {
-                    let span = layout.x_max - layout.x_min;
-                    let shift = frac * span;
-                    let mut lo = layout.x_min + shift;
-                    let mut hi = layout.x_max + shift;
-                    if let Some((full_lo, full_hi)) = full_x_bounds(plot, ScaleMode::Linear) {
-                        if lo < full_lo {
-                            let d = full_lo - lo;
-                            lo = full_lo;
-                            hi = (hi + d).min(full_hi);
-                        }
-                        if hi > full_hi {
-                            let d = hi - full_hi;
-                            hi = full_hi;
-                            lo = (lo - d).max(full_lo);
-                        }
-                    }
-                    if let Some(range) = clamp_x_range(lo, hi, ScaleMode::Linear) {
-                        state.x_range = Some(range);
-                    }
-                }
-                ScaleMode::Log10 if layout.x_min > 0.0 && layout.x_max > 0.0 => {
-                    let lmin = layout.x_min.log10();
-                    let lmax = layout.x_max.log10();
-                    let shift = frac * (lmax - lmin);
-                    let lo = 10_f64.powf(lmin + shift);
-                    let hi = 10_f64.powf(lmax + shift);
-                    if let Some(range) = clamp_x_range(lo, hi, ScaleMode::Log10) {
-                        state.x_range = Some(range);
-                    }
-                }
-                ScaleMode::Log10 => {}
+            if map.is_some_and(|m| m.has_complex) {
+                let bode_r = Rect::from_min_size(Pos2::new(bx - 52.0, by), Vec2::new(66.0, 14.0));
+                header_buttons.push((bode_r, HeaderAction::CycleBode(ui_pane_idx)));
+                regions.interactive_rects.push(bode_r);
             }
-            ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
         }
-    }
 
-    // Scroll wheel / trackpad pinch = X-axis zoom anchored at cursor X.
-    if response.hovered()
-        && let Some(first_pane) = layout.panes.first()
-        && let Some(hover) = response.hover_pos()
-    {
-        let (scroll_y, pinch) = ui.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta()));
-        let zoom_factor = if (pinch - 1.0).abs() > 0.002 {
-            Some((1.0 / f64::from(pinch)).clamp(0.4, 2.5))
-        } else if scroll_y.abs() > 0.5 {
-            Some((1.0 - f64::from(scroll_y) * 0.0025).clamp(0.5, 2.0))
-        } else {
-            None
-        };
-        if let Some(factor) = zoom_factor
-            && first_pane.rect.w > 1.0
-        {
-            let u = f64::from((hover.x - (origin.x + first_pane.rect.x)) / first_pane.rect.w)
-                .clamp(0.0, 1.0);
-            match layout.x_scale {
-                ScaleMode::Linear => {
-                    let anchor = layout.x_min + u * (layout.x_max - layout.x_min);
-                    let new_span = (layout.x_max - layout.x_min) * factor;
-                    if new_span > 1e-18 {
-                        let lo = anchor - u * new_span;
-                        let hi = lo + new_span;
-                        if let Some(range) = clamp_x_range(lo, hi, ScaleMode::Linear) {
-                            state.x_range = Some(range);
-                        }
-                    }
+        // Legend chip hit rects
+        if layout.show_legend {
+            let mut lx = pane_rect.right() - 8.0;
+            let ly = pane_rect.top() + 8.0;
+            for (poly_idx, poly) in pane.polylines.iter().enumerate().rev() {
+                let w = (poly.label.chars().count() as f32) * 6.2 + 20.0;
+                lx -= w;
+                if lx < pane_rect.left() + 60.0 {
+                    break;
                 }
-                ScaleMode::Log10 if layout.x_min > 0.0 && layout.x_max > 0.0 => {
-                    let lmin = layout.x_min.log10();
-                    let lmax = layout.x_max.log10();
-                    let anchor = lmin + u * (lmax - lmin);
-                    let new_span = (lmax - lmin) * factor;
-                    if new_span > 1e-6 {
-                        let lo = 10_f64.powf(anchor - u * new_span);
-                        let hi = 10_f64.powf(anchor + (1.0 - u) * new_span);
-                        if let Some(range) = clamp_x_range(lo, hi, ScaleMode::Log10) {
-                            state.x_range = Some(range);
-                        }
-                    }
-                }
-                ScaleMode::Log10 => {}
+                let chip = Rect::from_min_size(Pos2::new(lx, ly - 2.0), Vec2::new(w, 16.0));
+                let t_idx = map
+                    .and_then(|m| m.trace_indices.get(poly_idx).copied())
+                    .unwrap_or(poly_idx);
+                regions.legend_chips.push((chip, ui_pane_idx, t_idx));
+                regions.interactive_rects.push(chip);
+                lx -= 6.0;
             }
         }
     }
@@ -465,6 +271,9 @@ fn paint_layout_into_egui(
     origin: Pos2,
     layout: &PlotLayout,
     state: &WaveformUiState,
+    mappings: &[PaneMapping],
+    regions: &PaintHitRegions,
+    header_buttons: &[(Rect, HeaderAction)],
     hovered_pos: Option<Pos2>,
     hovered_x: Option<f64>,
     plot: &Plot,
@@ -475,15 +284,15 @@ fn paint_layout_into_egui(
 
     if !layout.title.is_empty() {
         painter.text(
-            Pos2::new(origin.x + 14.0, origin.y + 8.0),
+            Pos2::new(origin.x + 14.0, origin.y + 6.0),
             Align2::LEFT_TOP,
             &layout.title,
-            FontId::proportional(12.0),
+            FontId::proportional(11.5),
             to_color32(pal.text),
         );
     }
 
-    for pane in &layout.panes {
+    for (lp_idx, pane) in layout.panes.iter().enumerate() {
         let pane_rect = to_egui_rect(origin, pane.rect);
         painter.rect_filled(pane_rect, CornerRadius::ZERO, to_color32(pal.plot_bg));
 
@@ -542,7 +351,6 @@ fn paint_layout_into_egui(
             }
         }
 
-        // Left Y-axis ticks + labels
         for yt in &pane.y_ticks {
             let y = origin.y + yt.pos;
             painter.text(
@@ -553,8 +361,6 @@ fn paint_layout_into_egui(
                 to_color32(pal.text_muted),
             );
         }
-
-        // Right Y-axis ticks + labels (when dual-axis pane is active)
         if let Some(right) = &pane.right_y {
             for yt in &right.y_ticks {
                 let y = origin.y + yt.pos;
@@ -570,15 +376,14 @@ fn paint_layout_into_egui(
 
         if let Some(title) = &pane.title {
             painter.text(
-                Pos2::new(pane_rect.left() + 8.0, pane_rect.top() + 6.0),
+                Pos2::new(pane_rect.left() + 6.0, pane_rect.top() - 15.0),
                 Align2::LEFT_TOP,
                 title,
-                FontId::proportional(11.0),
+                FontId::proportional(10.5),
                 to_color32(pal.text_muted),
             );
         }
 
-        // Clipped trace polylines
         let pane_painter = painter.with_clip_rect(pane_rect);
         for poly in &pane.polylines {
             if poly.points.len() < 2 {
@@ -598,9 +403,10 @@ fn paint_layout_into_egui(
         }
 
         if layout.show_legend {
+            let ui_pane_idx = mappings.get(lp_idx).map_or(lp_idx, |m| m.ui_pane_idx);
             let mut lx = pane_rect.right() - 8.0;
             let ly = pane_rect.top() + 8.0;
-            for poly in pane.polylines.iter().rev() {
+            for (poly_idx, poly) in pane.polylines.iter().enumerate().rev() {
                 let col = to_color32(poly.color);
                 let galley = painter.layout_no_wrap(
                     poly.label.clone(),
@@ -613,10 +419,35 @@ fn paint_layout_into_egui(
                     break;
                 }
                 let chip = Rect::from_min_size(Pos2::new(lx, ly - 2.0), Vec2::new(w, 16.0));
-                painter.rect_filled(
+                let hovered = hovered_pos.is_some_and(|p| chip.contains(p));
+                let attached_expr = mappings
+                    .get(lp_idx)
+                    .and_then(|m| m.trace_indices.get(poly_idx).copied())
+                    .and_then(|ti| state.panes.get(ui_pane_idx).and_then(|p| p.traces.get(ti)))
+                    .map(|t| t.expr.as_str());
+                let is_attached = attached_expr.is_some_and(|e| {
+                    state
+                        .cursor_a_trace
+                        .as_deref()
+                        .is_some_and(|a| a.eq_ignore_ascii_case(e))
+                        || state
+                            .cursor_b_trace
+                            .as_deref()
+                            .is_some_and(|b| b.eq_ignore_ascii_case(e))
+                });
+                painter.rect(
                     chip,
                     CornerRadius::same(3),
-                    to_color32(pal.background).linear_multiply(0.85),
+                    to_color32(pal.background).linear_multiply(if hovered { 0.96 } else { 0.85 }),
+                    Stroke::new(
+                        if is_attached { 1.2_f32 } else { 0.5_f32 },
+                        if is_attached {
+                            to_color32(pal.cursor_a)
+                        } else {
+                            to_color32(pal.border)
+                        },
+                    ),
+                    StrokeKind::Inside,
                 );
                 painter.line_segment(
                     [
@@ -634,15 +465,71 @@ fn paint_layout_into_egui(
             }
         }
 
+        if pane.polylines.is_empty() {
+            let wrap_w = (pane_rect.width() - 24.0).max(120.0);
+            let galley = painter.layout(
+                "Empty pane — click a signal, probe a net, or right-click to add a trace"
+                    .to_owned(),
+                FontId::proportional(11.5),
+                to_color32(pal.text_muted),
+                wrap_w,
+            );
+            let pos = Pos2::new(
+                pane_rect.center().x - galley.size().x * 0.5,
+                pane_rect.center().y - galley.size().y * 0.5,
+            );
+            pane_painter.galley(pos, galley, to_color32(pal.text_muted));
+        }
+
+        let ui_pane_idx = mappings.get(lp_idx).map_or(lp_idx, |m| m.ui_pane_idx);
+        let is_active = state.active_pane_idx == Some(ui_pane_idx)
+            && (state.panes.len() > 1 || pane.polylines.is_empty());
+        let border_stroke = if is_active {
+            Stroke::new(1.5_f32, to_color32(pal.cursor_b))
+        } else {
+            Stroke::new(1.0_f32, to_color32(pal.border))
+        };
         painter.rect_stroke(
             pane_rect,
             CornerRadius::ZERO,
-            Stroke::new(1.0_f32, to_color32(pal.border)),
+            border_stroke,
             StrokeKind::Inside,
         );
     }
 
-    // Bottom X-axis ticks + labels under the last pane
+    // Inline pane header action pills (Delete, Up/Down, Bode mode)
+    for &(btn_rect, action) in header_buttons {
+        let hovered = hovered_pos.is_some_and(|p| btn_rect.contains(p));
+        let label = match action {
+            HeaderAction::DeletePane(_) => "×".to_owned(),
+            HeaderAction::MovePane(_, d) if d < 0 => "↑".to_owned(),
+            HeaderAction::MovePane(_, _) => "↓".to_owned(),
+            HeaderAction::CycleBode(idx) => state
+                .panes
+                .get(idx)
+                .map_or("Bode", |p| p.bode_mode.label())
+                .to_owned(),
+        };
+        painter.rect(
+            btn_rect,
+            CornerRadius::same(3),
+            if hovered {
+                to_color32(pal.border)
+            } else {
+                to_color32(pal.plot_bg)
+            },
+            Stroke::new(0.8_f32, to_color32(pal.border)),
+            StrokeKind::Inside,
+        );
+        painter.text(
+            btn_rect.center(),
+            Align2::CENTER_CENTER,
+            label,
+            FontId::monospace(9.5),
+            to_color32(pal.text),
+        );
+    }
+
     if let Some(last_pane) = layout.panes.last() {
         let bottom_y = origin.y + last_pane.rect.bottom();
         for xt in &layout.x_ticks {
@@ -661,7 +548,6 @@ fn paint_layout_into_egui(
         }
     }
 
-    // Dual A/B cursors spanning all panes
     if let (Some(first), Some(last)) = (layout.panes.first(), layout.panes.last()) {
         let top_y = origin.y + first.rect.y;
         let bot_y = origin.y + last.rect.bottom();
@@ -684,16 +570,20 @@ fn paint_layout_into_egui(
         }
     }
 
-    // Box-zoom overlay
-    if let (Some(start), Some(cur)) = (state.box_zoom_start, hovered_pos)
-        && let (Some(first), Some(last)) = (layout.panes.first(), layout.panes.last())
+    // 2D Box-zoom overlay (X + Y clamped inside the started pane)
+    if let Some((lp_idx, start)) = state.box_zoom_start
+        && let (Some(cur), Some(pane)) = (hovered_pos, layout.panes.get(lp_idx))
     {
-        let min_x = start.x.min(cur.x);
-        let max_x = start.x.max(cur.x);
-        let zrect = Rect::from_min_max(
-            Pos2::new(min_x, origin.y + first.rect.y),
-            Pos2::new(max_x, origin.y + last.rect.bottom()),
+        let pr = to_egui_rect(origin, pane.rect);
+        let clamped_cur = Pos2::new(
+            cur.x.clamp(pr.left(), pr.right()),
+            cur.y.clamp(pr.top(), pr.bottom()),
         );
+        let clamped_start = Pos2::new(
+            start.x.clamp(pr.left(), pr.right()),
+            start.y.clamp(pr.top(), pr.bottom()),
+        );
+        let zrect = Rect::from_two_pos(clamped_start, clamped_cur);
         painter.rect(
             zrect,
             CornerRadius::ZERO,
@@ -704,7 +594,11 @@ fn paint_layout_into_egui(
     }
 
     // Hover crosshair + interpolated value readout
-    if let (Some(hx), Some(pos)) = (hovered_x, hovered_pos)
+    let over_interactive =
+        hovered_pos.is_some_and(|pos| regions.interactive_rects.iter().any(|r| r.contains(pos)));
+    if !over_interactive
+        && state.box_zoom_start.is_none()
+        && let (Some(hx), Some(pos)) = (hovered_x, hovered_pos)
         && let (Some(first), Some(last)) = (layout.panes.first(), layout.panes.last())
     {
         let top_y = origin.y + first.rect.y;
@@ -716,22 +610,22 @@ fn paint_layout_into_egui(
         if let Some(xs) = plot.x_values() {
             let mut lines = vec![format!("x = {}", format_si(hx, &layout.x_unit, 3))];
             for pane in &state.panes {
-                for sig_name in pane.traces.iter().take(4) {
-                    if let Some((_, sig)) = plot.signal_by_name(sig_name) {
+                for tr in pane.traces.iter().filter(|t| t.visible).take(4) {
+                    if let Ok(sig) = resolve_trace_signal(plot, &tr.expr) {
+                        let name = tr.display_name();
                         match &sig.data {
                             SignalData::Real(ys) => {
                                 if let Some(v) = value_at_x(&xs, ys, hx) {
-                                    lines.push(format!(
-                                        "{} = {}",
-                                        sig.name,
-                                        format_si(v, &sig.unit, 3)
-                                    ));
+                                    lines.push(format!("{name} = {}", format_si(v, &sig.unit, 3)));
                                 }
                             }
                             SignalData::Complex(cs) => {
                                 let mags: Vec<f64> = cs.iter().map(|c| c.magnitude_db()).collect();
-                                if let Some(db) = value_at_x(&xs, &mags, hx) {
-                                    lines.push(format!("|{}| = {:.2} dB", sig.name, db));
+                                let phs: Vec<f64> = cs.iter().map(|c| c.phase_deg()).collect();
+                                if let (Some(db), Some(deg)) =
+                                    (value_at_x(&xs, &mags, hx), value_at_x(&xs, &phs, hx))
+                                {
+                                    lines.push(format!("|{name}| = {db:.2} dB  ({deg:.1}°)"));
                                 }
                             }
                             SignalData::Digital(_) => {}
@@ -744,7 +638,7 @@ fn paint_layout_into_egui(
                 tip_text,
                 FontId::monospace(10.0),
                 to_color32(pal.text),
-                260.0,
+                280.0,
             );
             let pad = Vec2::new(8.0, 6.0);
             let mut tip_min = Pos2::new(pos.x + 12.0, pos.y - galley.size().y - 12.0);
@@ -796,8 +690,7 @@ fn paint_styled_polyline(painter: &Painter, pts: &[Pos2], stroke: Stroke, style:
                         painter.line_segment([a + dir * walked, a + dir * draw_end], stroke);
                         walked = draw_end;
                     } else {
-                        let skip_end = (walked + (cycle - phase)).min(seg_len);
-                        walked = skip_end;
+                        walked = (walked + (cycle - phase)).min(seg_len);
                     }
                 }
                 dist += seg_len;

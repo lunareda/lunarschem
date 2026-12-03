@@ -1,0 +1,41 @@
+# Chapter 40 — FerroWave Docking, Interactions, Context Menus & DC `.op` Table
+
+> **Milestone:** M8 — Teaching Phase 4B.2 (`crates/ui-egui`)  
+> **Key files:** [`waveform_state.rs`](../../crates/ui-egui/src/waveform_state.rs), [`waveform_spec.rs`](../../crates/ui-egui/src/waveform_spec.rs), [`waveform_interact.rs`](../../crates/ui-egui/src/waveform_interact.rs), [`waveform_paint.rs`](../../crates/ui-egui/src/waveform_paint.rs), [`waveform_menus.rs`](../../crates/ui-egui/src/waveform_menus.rs), [`waveform_dialog.rs`](../../crates/ui-egui/src/waveform_dialog.rs), [`waveform_op_table.rs`](../../crates/ui-egui/src/waveform_op_table.rs), [`waveform_drawer.rs`](../../crates/ui-egui/src/waveform_drawer.rs), [`waveform_viewer.rs`](../../crates/ui-egui/src/waveform_viewer.rs)
+
+---
+
+## 1. Concept & Mental Model
+
+A schematic waveform viewer must stay out of the engineer's way while offering dense, predictable controls:
+
+1. **Flexible workspace layouts (`SplitRight` default + `SplitBottom` + `Floating` + `Waveforms` Tab):**
+   - Schematics and time/frequency plots are both wide, so `SplitRight` (`SidePanel::right`) gives the plot tall vertical room beside the schematic while auto-collapsing the right Inspector (`prev_inspector_collapsed`) and restoring it on exit.
+   - `Floating` runs at `Order::Foreground` after Browser/Inspector so it floats cleanly above side cards.
+   - A dedicated **Waveforms** tab group (`top.tab.waveforms`, `Shift+W`) in the Top App Bar lets users flip to full-screen waveforms and back to the schematic (`prefer_tab_probing`) where probing adds traces quietly with a toast and `(+N)` unread counter.
+2. **Why docked & floating panels previously fought user resizing:**
+   - Feeding `resp.response.rect.height()` back into `.default_height(...)` or subtracting an estimated `footer_h + 10.0` from `ui.available_height()` creates a frame-by-frame feedback loop with `egui`'s panel/window auto-sizer. Letting `egui::SidePanel`/`TopBottomPanel`/`Window` own their dragged size and passing `ui.available_rect_before_wrap().height()` straight to the plot body eliminates snap-back and click-shrinkage completely.
+3. **2D Box Zoom + Zoom Undo + Direct Cursors:**
+   - Primary-drag performs 2D box zoom (`X + Y` on the started pane) backed by a 32-entry `ZoomSnapshot` stack (`Undo Zoom` / `Backspace`), while Middle-drag / `Alt`+drag / 2-finger scroll pan and Scroll / `Shift+Scroll` zoom X or Y around the cursor.
+   - Clicking a legend chip attaches Cursor A (`Shift+Click` -> Cursor B); clicking a pane when cursors are active jumps the nearest cursor; dragging within `±10px` slides a cursor smoothly.
+4. **Zone-aware right-click menus & DC `.op` Table:**
+   - Right-clicking detects which region (`TraceChip`, `LeftYAxis`, `RightYAxis`, `XAxis`, `Pane`) was clicked and opens targeted styling/scale/limit/expression menus.
+   - Single-point `.op` plots auto-render as a searchable **Node Voltages / Branch & Device Currents / Power** table where clicking a voltage highlights the net on the schematic (with a `"Plot Lines"` toggle to view scalar reference lines).
+
+---
+
+## 2. Key Rust Patterns Used
+
+### A. Single-Owner Mode Transition (`apply_mode_transition`)
+Centralizing every layout switch through `FerroSchemUi::set_waveform_mode` -> `WaveformUiState::apply_mode_transition` guarantees Inspector auto-collapse/restore, `prefer_tab_probing`, unread counter clearing, and sidebar visibility (`false` in Split/Floating, `true` in `FullPage`) stay consistent regardless of whether the user clicked the Ribbon, Toolbar, Top Tab, or `Shift+W`.
+
+### B. Mapping Rendered Panes Back to UI Configs (`PaneMapping`)
+Because one `WaveformPaneConfig` in `Stacked` Bode mode expands into two `LayoutPane`s (Magnitude + Phase), `build_active_plot_spec_with_map` emits a parallel `Vec<PaneMapping>` linking every rendered `LayoutPane` index back to its `ui_pane_idx`, axis role, and `trace_indices` for 2D box zoom and right-click menus.
+
+### C. Cohesive Submodule Split
+Splitting `waveform_state`, `waveform_spec`, `waveform_interact`, `waveform_paint`, `waveform_menus`, `waveform_dialog`, `waveform_op_table`, `waveform_drawer`, and `waveform_viewer` keeps every file between ~180 and ~635 lines.
+
+---
+
+## 3. Verification
+- Tier 2 headless tests in [`crates/ui-egui/tests/sim_waveform_ui.rs`](../../crates/ui-egui/tests/sim_waveform_ui.rs) verify `SplitRight` default + Inspector auto-collapse/restore, `SplitBottom`, `Floating`, `FullPage`, resize/click stability across repeated frames, `top.tab.waveforms` + `prefer_tab_probing`, Bode `Overlay` + `Stacked`, 2D zoom snapshots, pane delete/reorder, `HighContrastDark` theme + trace expressions, and the DC `.op` table toggle.

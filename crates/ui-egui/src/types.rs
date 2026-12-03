@@ -75,7 +75,8 @@ pub enum ActiveTool {
 pub enum WaveformViewMode {
     #[default]
     Closed,
-    DockedBottom,
+    SplitRight,
+    SplitBottom,
     Floating,
     FullPage,
 }
@@ -86,7 +87,8 @@ impl WaveformViewMode {
     pub const fn slug(self) -> &'static str {
         match self {
             Self::Closed => "closed",
-            Self::DockedBottom => "docked_bottom",
+            Self::SplitRight => "split_right",
+            Self::SplitBottom => "split_bottom",
             Self::Floating => "floating",
             Self::FullPage => "full_page",
         }

@@ -1,0 +1,629 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! State model, theme/Bode options, zoom history, and pane/trace helpers for FerroWave.
+
+use ferroschem_render::PalettePreset;
+use ferroschem_waveform::{
+    LineStyle, Plot, PlotColor, PlotTheme, ScaleMode, WaveformDataset, resolve_trace_signal,
+};
+
+use crate::theme::UiThemeId;
+use crate::types::WaveformViewMode;
+use crate::waveform_dialog::AxisEditDialog;
+
+const MAX_ZOOM_HISTORY: usize = 32;
+
+/// Independent FerroWave color theme selector.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum WaveformThemeChoice {
+    #[default]
+    MatchApp,
+    HighContrastDark,
+    Dark,
+    Light,
+    Paper,
+}
+
+impl WaveformThemeChoice {
+    /// All selectable waveform theme choices.
+    #[must_use]
+    pub const fn all() -> [Self; 5] {
+        [
+            Self::MatchApp,
+            Self::HighContrastDark,
+            Self::Dark,
+            Self::Light,
+            Self::Paper,
+        ]
+    }
+
+    /// Short display label for menus.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::MatchApp => "Match App",
+            Self::HighContrastDark => "High-Contrast Dark",
+            Self::Dark => "Ferro Dark",
+            Self::Light => "Light",
+            Self::Paper => "Paper",
+        }
+    }
+
+    /// Resolve this choice into a concrete [`PlotTheme`].
+    #[must_use]
+    pub const fn resolve(self, theme_id: UiThemeId, palette_preset: PalettePreset) -> PlotTheme {
+        match self {
+            Self::MatchApp => match palette_preset {
+                PalettePreset::Paper => PlotTheme::Paper,
+                PalettePreset::LightCad => PlotTheme::Light,
+                PalettePreset::DarkIc => match theme_id {
+                    UiThemeId::FerroLight => PlotTheme::Light,
+                    UiThemeId::FerroDark | UiThemeId::Gruvbox | UiThemeId::Solarized => {
+                        PlotTheme::Dark
+                    }
+                },
+            },
+            Self::HighContrastDark => PlotTheme::HighContrastDark,
+            Self::Dark => PlotTheme::Dark,
+            Self::Light => PlotTheme::Light,
+            Self::Paper => PlotTheme::Paper,
+        }
+    }
+}
+
+/// Active tab inside the collapsible FerroWave side drawer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum WaveformSideTab {
+    #[default]
+    Signals,
+    Measurements,
+}
+
+/// How complex AC signals inside a pane are displayed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BodeDisplayMode {
+    #[default]
+    Overlay,
+    Stacked,
+    MagOnly,
+    PhaseOnly,
+}
+
+impl BodeDisplayMode {
+    /// Human-readable label for pane headers and context menus.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Overlay => "Overlay",
+            Self::Stacked => "Stacked",
+            Self::MagOnly => "Mag dB",
+            Self::PhaseOnly => "Phase deg",
+        }
+    }
+
+    /// Cycle cleanly through Bode display modes.
+    #[must_use]
+    pub const fn cycle(self) -> Self {
+        match self {
+            Self::Overlay => Self::Stacked,
+            Self::Stacked => Self::MagOnly,
+            Self::MagOnly => Self::PhaseOnly,
+            Self::PhaseOnly => Self::Overlay,
+        }
+    }
+}
+
+/// Per-trace display configuration inside a [`WaveformPaneConfig`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct WaveformTraceConfig {
+    pub expr: String,
+    pub label: Option<String>,
+    pub color: Option<PlotColor>,
+    pub line_width: f32,
+    pub line_style: LineStyle,
+    pub visible: bool,
+}
+
+impl WaveformTraceConfig {
+    /// Create a trace configuration for signal or expression `expr`.
+    #[must_use]
+    pub fn new(expr: impl Into<String>) -> Self {
+        Self {
+            expr: expr.into(),
+            label: None,
+            color: None,
+            line_width: 1.6,
+            line_style: LineStyle::Solid,
+            visible: true,
+        }
+    }
+
+    /// Effective display name used in legends, tooltips, and menus.
+    #[must_use]
+    pub fn display_name(&self) -> &str {
+        self.label.as_deref().unwrap_or(&self.expr)
+    }
+}
+
+/// One stacked vertical pane inside [`WaveformUiState`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct WaveformPaneConfig {
+    pub title: Option<String>,
+    pub traces: Vec<WaveformTraceConfig>,
+    pub y_range: Option<(f64, f64)>,
+    pub y_scale: ScaleMode,
+    pub y_tick_step: Option<f64>,
+    pub right_y_range: Option<(f64, f64)>,
+    pub right_y_tick_step: Option<f64>,
+    pub bode_mode: BodeDisplayMode,
+}
+
+impl Default for WaveformPaneConfig {
+    fn default() -> Self {
+        Self {
+            title: None,
+            traces: Vec::new(),
+            y_range: None,
+            y_scale: ScaleMode::Linear,
+            y_tick_step: None,
+            right_y_range: None,
+            right_y_tick_step: None,
+            bode_mode: BodeDisplayMode::Overlay,
+        }
+    }
+}
+
+impl WaveformPaneConfig {
+    /// Construct a pane populated with `traces`.
+    #[must_use]
+    pub fn with_traces(traces: Vec<WaveformTraceConfig>) -> Self {
+        Self {
+            traces,
+            ..Self::default()
+        }
+    }
+}
+
+/// Optional `(min, max)` axis bounds for one side of a pane.
+pub type AxisRange = Option<(f64, f64)>;
+
+/// Saved X/Y viewport ranges for Zoom Undo.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ZoomSnapshot {
+    pub x_range: AxisRange,
+    pub pane_y_ranges: Vec<(AxisRange, AxisRange)>,
+}
+
+/// Per-tab interactive waveform viewer state.
+#[derive(Debug, Clone)]
+pub struct WaveformUiState {
+    pub mode: WaveformViewMode,
+    pub active_plot_idx: usize,
+    pub panes: Vec<WaveformPaneConfig>,
+    pub active_pane_idx: Option<usize>,
+    pub x_range: Option<(f64, f64)>,
+    pub x_scale_override: Option<ScaleMode>,
+    pub x_tick_step: Option<f64>,
+    pub zoom_history: Vec<ZoomSnapshot>,
+    pub show_grid: bool,
+    pub show_minor_grid: bool,
+    pub show_legend: bool,
+    pub theme_choice: WaveformThemeChoice,
+    pub cursors_enabled: bool,
+    pub cursor_a: f64,
+    pub cursor_b: f64,
+    pub cursor_a_trace: Option<String>,
+    pub cursor_b_trace: Option<String>,
+    pub dragging_cursor: Option<&'static str>,
+    pub box_zoom_start: Option<(usize, egui::Pos2)>,
+    pub show_sidebar: bool,
+    pub sidebar_user_overridden: bool,
+    pub sidebar_tab: WaveformSideTab,
+    pub signal_filter: String,
+    pub op_filter: String,
+    pub op_show_as_plot: bool,
+    pub axis_dialog: Option<AxisEditDialog>,
+    pub prev_inspector_collapsed: Option<bool>,
+    pub prefer_tab_probing: bool,
+    pub unread_probes: usize,
+    pub probe_toast: Option<(String, u16)>,
+    pub dataset_revision: Option<u64>,
+}
+
+impl Default for WaveformUiState {
+    fn default() -> Self {
+        Self {
+            mode: WaveformViewMode::Closed,
+            active_plot_idx: 0,
+            panes: Vec::new(),
+            active_pane_idx: None,
+            x_range: None,
+            x_scale_override: None,
+            x_tick_step: None,
+            zoom_history: Vec::new(),
+            show_grid: true,
+            show_minor_grid: true,
+            show_legend: true,
+            theme_choice: WaveformThemeChoice::MatchApp,
+            cursors_enabled: false,
+            cursor_a: 0.0,
+            cursor_b: 0.0,
+            cursor_a_trace: None,
+            cursor_b_trace: None,
+            dragging_cursor: None,
+            box_zoom_start: None,
+            show_sidebar: false,
+            sidebar_user_overridden: false,
+            sidebar_tab: WaveformSideTab::Signals,
+            signal_filter: String::new(),
+            op_filter: String::new(),
+            op_show_as_plot: false,
+            axis_dialog: None,
+            prev_inspector_collapsed: None,
+            prefer_tab_probing: false,
+            unread_probes: 0,
+            probe_toast: None,
+            dataset_revision: None,
+        }
+    }
+}
+
+impl WaveformUiState {
+    /// Transition layout `mode` while auto-collapsing/restoring Inspector in `SplitRight`
+    /// and adapting default sidebar visibility.
+    pub fn apply_mode_transition(
+        &mut self,
+        next: WaveformViewMode,
+        inspector_collapsed: &mut bool,
+    ) {
+        if self.mode != WaveformViewMode::SplitRight && next == WaveformViewMode::SplitRight {
+            self.prev_inspector_collapsed = Some(*inspector_collapsed);
+            *inspector_collapsed = true;
+        } else if self.mode == WaveformViewMode::SplitRight
+            && next != WaveformViewMode::SplitRight
+            && let Some(prev) = self.prev_inspector_collapsed.take()
+        {
+            *inspector_collapsed = prev;
+        }
+
+        if matches!(
+            next,
+            WaveformViewMode::SplitRight
+                | WaveformViewMode::SplitBottom
+                | WaveformViewMode::Floating
+        ) {
+            self.prefer_tab_probing = false;
+        } else if next == WaveformViewMode::FullPage {
+            self.unread_probes = 0;
+            self.prefer_tab_probing = false;
+        } else if next == WaveformViewMode::Closed && self.mode == WaveformViewMode::FullPage {
+            self.prefer_tab_probing = true;
+        }
+
+        if !self.sidebar_user_overridden {
+            self.show_sidebar = next == WaveformViewMode::FullPage;
+        }
+        self.box_zoom_start = None;
+        self.dragging_cursor = None;
+        self.mode = next;
+    }
+
+    /// Push the current X/Y zoom ranges onto the bounded undo stack.
+    pub fn push_zoom_snapshot(&mut self) {
+        let snap = ZoomSnapshot {
+            x_range: self.x_range,
+            pane_y_ranges: self
+                .panes
+                .iter()
+                .map(|p| (p.y_range, p.right_y_range))
+                .collect(),
+        };
+        if self.zoom_history.len() >= MAX_ZOOM_HISTORY {
+            self.zoom_history.remove(0);
+        }
+        self.zoom_history.push(snap);
+    }
+
+    /// Restore the most recent zoom snapshot; returns `true` if one was popped.
+    pub fn undo_zoom(&mut self) -> bool {
+        let Some(snap) = self.zoom_history.pop() else {
+            return false;
+        };
+        self.x_range = snap.x_range;
+        for (pane, (yr, ryr)) in self.panes.iter_mut().zip(snap.pane_y_ranges) {
+            pane.y_range = yr;
+            pane.right_y_range = ryr;
+        }
+        true
+    }
+
+    /// Reset X and all pane Y ranges back to autoscale fit (recording a zoom snapshot first).
+    pub fn reset_all_zoom(&mut self) {
+        let has_manual = self.x_range.is_some()
+            || self
+                .panes
+                .iter()
+                .any(|p| p.y_range.is_some() || p.right_y_range.is_some());
+        if has_manual {
+            self.push_zoom_snapshot();
+        }
+        self.x_range = None;
+        for pane in &mut self.panes {
+            pane.y_range = None;
+            pane.right_y_range = None;
+        }
+    }
+
+    /// Reconcile panes, active plot index, and default cursors with `dataset`.
+    pub fn reconcile_dataset(&mut self, dataset: &WaveformDataset, revision: u64) {
+        if dataset.plots.is_empty() {
+            self.panes.clear();
+            self.active_pane_idx = None;
+            self.active_plot_idx = 0;
+            self.dataset_revision = Some(revision);
+            return;
+        }
+        if self.active_plot_idx >= dataset.plots.len() {
+            self.active_plot_idx = dataset
+                .plots
+                .iter()
+                .position(|p| p.point_count() > 1)
+                .unwrap_or(0);
+        }
+        let Some(plot) = dataset.plots.get(self.active_plot_idx) else {
+            return;
+        };
+
+        for pane in &mut self.panes {
+            pane.traces
+                .retain(|tr| resolve_trace_signal(plot, &tr.expr).is_ok());
+        }
+        if self.active_pane_idx.is_some_and(|i| i >= self.panes.len()) {
+            self.active_pane_idx = self.panes.len().checked_sub(1);
+        }
+
+        if self.dataset_revision != Some(revision) {
+            if self.panes.is_empty() {
+                self.seed_default_traces(plot);
+            }
+            self.x_range = None;
+            for pane in &mut self.panes {
+                pane.y_range = None;
+                pane.right_y_range = None;
+            }
+            self.zoom_history.clear();
+            self.op_show_as_plot = false;
+            self.reset_cursors_to_plot(plot);
+            self.dataset_revision = Some(revision);
+        }
+    }
+
+    /// Seed up to 3 sensible non-X voltage/first signals from `plot`.
+    pub fn seed_default_traces(&mut self, plot: &Plot) {
+        let mut selected: Vec<WaveformTraceConfig> = plot
+            .signals
+            .iter()
+            .skip(1)
+            .filter(|s| s.name.to_ascii_lowercase().starts_with("v("))
+            .take(3)
+            .map(|s| WaveformTraceConfig::new(s.name.clone()))
+            .collect();
+        if selected.is_empty() {
+            selected = plot
+                .signals
+                .iter()
+                .skip(1)
+                .take(3)
+                .map(|s| WaveformTraceConfig::new(s.name.clone()))
+                .collect();
+        }
+        self.panes.clear();
+        if !selected.is_empty() {
+            self.panes.push(WaveformPaneConfig::with_traces(selected));
+        }
+        self.active_pane_idx = (!self.panes.is_empty()).then_some(0);
+    }
+
+    /// Position dual A/B cursors at 25% and 75% of `plot`'s X axis.
+    pub fn reset_cursors_to_plot(&mut self, plot: &Plot) {
+        let Some(xs) = plot.x_values() else {
+            return;
+        };
+        let mut lo = f64::INFINITY;
+        let mut hi = f64::NEG_INFINITY;
+        for &x in &xs {
+            if x.is_finite() {
+                lo = lo.min(x);
+                hi = hi.max(x);
+            }
+        }
+        if lo.is_finite() && hi.is_finite() && hi > lo {
+            let effective_scale = self.x_scale_override.unwrap_or(plot.default_x_scale);
+            if effective_scale == ScaleMode::Log10 && lo > 0.0 {
+                let l0 = lo.log10();
+                let l1 = hi.log10();
+                self.cursor_a = 10_f64.powf(l0 + 0.25 * (l1 - l0));
+                self.cursor_b = 10_f64.powf(l0 + 0.75 * (l1 - l0));
+            } else {
+                self.cursor_a = lo + 0.25 * (hi - lo);
+                self.cursor_b = lo + 0.75 * (hi - lo);
+            }
+        }
+    }
+
+    /// Append a new empty pane, select it as active, and return its index.
+    pub fn add_empty_pane(&mut self) -> usize {
+        self.panes.push(WaveformPaneConfig::default());
+        let idx = self.panes.len() - 1;
+        self.active_pane_idx = Some(idx);
+        idx
+    }
+
+    /// Mark pane `idx` as the active target pane if in bounds.
+    pub fn select_pane(&mut self, idx: usize) {
+        if idx < self.panes.len() {
+            self.active_pane_idx = Some(idx);
+        }
+    }
+
+    /// Return the currently selected pane index, or the last pane if any exist.
+    #[must_use]
+    pub fn target_pane_index(&self) -> Option<usize> {
+        self.active_pane_idx
+            .filter(|&i| i < self.panes.len())
+            .or_else(|| self.panes.len().checked_sub(1))
+    }
+
+    /// Toggle `expr` in the active/last pane, populate an empty active pane first,
+    /// or add it into a brand-new pane when `new_pane`.
+    pub fn toggle_trace(&mut self, expr: &str, new_pane: bool) {
+        if new_pane {
+            self.panes.push(WaveformPaneConfig::with_traces(vec![
+                WaveformTraceConfig::new(expr),
+            ]));
+            self.active_pane_idx = Some(self.panes.len() - 1);
+            return;
+        }
+        if let Some(active_idx) = self.active_pane_idx
+            && let Some(active_pane) = self.panes.get_mut(active_idx)
+            && active_pane.traces.is_empty()
+        {
+            active_pane.traces.push(WaveformTraceConfig::new(expr));
+            return;
+        }
+        for pane in &mut self.panes {
+            if let Some(pos) = pane
+                .traces
+                .iter()
+                .position(|t| t.expr.eq_ignore_ascii_case(expr))
+            {
+                pane.traces.remove(pos);
+                return;
+            }
+        }
+        if let Some(target_idx) = self.target_pane_index()
+            && let Some(target_pane) = self.panes.get_mut(target_idx)
+        {
+            target_pane.traces.push(WaveformTraceConfig::new(expr));
+        } else {
+            self.panes.push(WaveformPaneConfig::with_traces(vec![
+                WaveformTraceConfig::new(expr),
+            ]));
+            self.active_pane_idx = Some(0);
+        }
+    }
+
+    /// Check whether `expr` is currently plotted in any pane.
+    #[must_use]
+    pub fn contains_trace(&self, expr: &str) -> bool {
+        self.panes
+            .iter()
+            .any(|p| p.traces.iter().any(|t| t.expr.eq_ignore_ascii_case(expr)))
+    }
+
+    /// Total number of configured traces across all panes.
+    #[must_use]
+    pub fn total_trace_count(&self) -> usize {
+        self.panes.iter().map(|p| p.traces.len()).sum()
+    }
+
+    /// Add `expr` to its own dedicated stacked pane (even if plotted elsewhere).
+    pub fn add_pane_for(&mut self, expr: &str) {
+        self.panes.push(WaveformPaneConfig::with_traces(vec![
+            WaveformTraceConfig::new(expr),
+        ]));
+        self.active_pane_idx = Some(self.panes.len() - 1);
+    }
+
+    /// Delete pane at `idx` safely while keeping `active_pane_idx` coherent.
+    pub fn delete_pane(&mut self, idx: usize) {
+        if idx < self.panes.len() {
+            self.panes.remove(idx);
+            self.active_pane_idx = if self.panes.is_empty() {
+                None
+            } else {
+                match self.active_pane_idx {
+                    Some(active) if active > idx => Some(active - 1),
+                    Some(active) => Some(active.min(self.panes.len() - 1)),
+                    None => None,
+                }
+            };
+        }
+    }
+
+    /// Reorder pane `idx` up (`delta = -1`) or down (`delta = 1`).
+    pub fn move_pane(&mut self, idx: usize, delta: isize) {
+        let Some(target) = idx.checked_add_signed(delta) else {
+            return;
+        };
+        if idx < self.panes.len() && target < self.panes.len() && idx != target {
+            self.panes.swap(idx, target);
+            if self.active_pane_idx == Some(idx) {
+                self.active_pane_idx = Some(target);
+            } else if self.active_pane_idx == Some(target) {
+                self.active_pane_idx = Some(idx);
+            }
+        }
+    }
+
+    /// Clear all traces inside pane `idx`, keeping the empty pane ready for new signals.
+    pub fn clear_pane(&mut self, idx: usize) {
+        if let Some(pane) = self.panes.get_mut(idx) {
+            pane.traces.clear();
+            pane.y_range = None;
+            pane.right_y_range = None;
+            self.active_pane_idx = Some(idx);
+        }
+    }
+
+    /// Remove trace `trace_idx` from pane `pane_idx`.
+    pub fn remove_trace(&mut self, pane_idx: usize, trace_idx: usize) {
+        if let Some(pane) = self.panes.get_mut(pane_idx)
+            && trace_idx < pane.traces.len()
+        {
+            pane.traces.remove(trace_idx);
+        }
+    }
+
+    /// Enable cursors and attach cursor `"A"` or `"B"` to `expr`.
+    pub fn attach_cursor(&mut self, cursor_label: &'static str, expr: &str) {
+        self.cursors_enabled = true;
+        if cursor_label == "A" {
+            self.cursor_a_trace = Some(expr.to_owned());
+        } else {
+            self.cursor_b_trace = Some(expr.to_owned());
+        }
+    }
+}
+
+/// Parse a user-entered number with optional SPICE SI suffix (`f`, `p`, `n`, `u`, `m`, `k`, `meg`, `g`, `t`).
+#[must_use]
+pub fn parse_si_number(raw: &str) -> Option<f64> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let (num_part, scale) = if let Some(prefix) = lower.strip_suffix("meg") {
+        (prefix, 1e6)
+    } else if let Some(last) = lower.as_bytes().last().copied()
+        && last.is_ascii_alphabetic()
+    {
+        let mult = match last {
+            b'f' => 1e-15,
+            b'p' => 1e-12,
+            b'n' => 1e-9,
+            b'u' => 1e-6,
+            b'm' => 1e-3,
+            b'k' => 1e3,
+            b'g' => 1e9,
+            b't' => 1e12,
+            _ => return None,
+        };
+        (&lower[..lower.len() - 1], mult)
+    } else {
+        (lower.as_str(), 1.0)
+    };
+    let base: f64 = num_part.trim().parse().ok()?;
+    let val = base * scale;
+    val.is_finite().then_some(val)
+}

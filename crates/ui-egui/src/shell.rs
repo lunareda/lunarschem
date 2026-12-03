@@ -124,13 +124,19 @@ pub fn show_top_app_bar(
                     } else {
                         tab.title.clone()
                     };
-                    let mut tab_resp = ui.selectable_label(tab.active, doc_label);
+                    let active_is_schematic =
+                        tab.active && ui_state.waveform_ui.mode != WaveformViewMode::FullPage;
+                    let mut tab_resp = ui.selectable_label(active_is_schematic, doc_label);
                     if let Some(path) = &tab.source_path {
                         tab_resp = tab_resp.on_hover_text(path);
                     }
                     if tab_resp.clicked() {
                         if tab.active {
-                            ui_state.clear_selection();
+                            if ui_state.waveform_ui.mode == WaveformViewMode::FullPage {
+                                ui_state.set_waveform_mode(WaveformViewMode::Closed);
+                            } else {
+                                ui_state.clear_selection();
+                            }
                         } else {
                             switch_to = Some(tab.index);
                         }
@@ -173,6 +179,41 @@ pub fn show_top_app_bar(
                     ui_state.open_new_tab();
                 }
                 layout.register("top.tab.new");
+
+                if ui_state.session.sim_dataset().is_some()
+                    || ui_state.waveform_ui.mode != WaveformViewMode::Closed
+                {
+                    ui.separator();
+                    let wf_active = ui_state.waveform_ui.mode == WaveformViewMode::FullPage;
+                    let unread = ui_state.waveform_ui.unread_probes;
+                    let wf_label = if unread > 0 && !wf_active {
+                        format!("Waveforms (+{unread})")
+                    } else {
+                        "Waveforms".to_owned()
+                    };
+                    if icon_label_button(
+                        ui,
+                        IconId::Waveform,
+                        &wf_label,
+                        wf_active,
+                        if wf_active {
+                            theme.accent
+                        } else {
+                            theme.text_primary
+                        },
+                    )
+                    .on_hover_text("Switch between Schematic and Full-Tab Waveforms [Shift+W]")
+                    .clicked()
+                    {
+                        let next = if wf_active {
+                            WaveformViewMode::Closed
+                        } else {
+                            WaveformViewMode::FullPage
+                        };
+                        ui_state.set_waveform_mode(next);
+                    }
+                    layout.register("top.tab.waveforms");
+                }
 
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if icon_button(
@@ -393,12 +434,16 @@ pub fn show_floating_ribbon(
         canvas_rect.left() + FLOATING_MARGIN,
         canvas_rect.top() + 8.0,
     );
+    let max_outer_w = (canvas_rect.width() - FLOATING_MARGIN * 2.0).max(200.0);
+    let max_inner_w = (max_outer_w - 20.0).max(180.0);
     let area = Area::new(Id::new("floating_ribbon"))
         .order(Order::Foreground)
         .fixed_pos(ribbon_pos)
         .show(ctx, |ui| {
+            ui.set_max_width(max_outer_w);
             theme.pill_frame().show(ui, |ui| {
-                ui.horizontal(|ui| {
+                ui.set_max_width(max_inner_w);
+                ui.horizontal_wrapped(|ui| {
                     let is_schematic = ui_state.session.document.as_schematic().is_some();
                     let mode = if is_schematic { "Schematic" } else { "Symbol" };
                     ui.label(RichText::new(mode).strong().color(theme.accent));
@@ -784,8 +829,14 @@ fn show_simulate_ribbon(
             "ribbon.sim.wave.off",
         ),
         (
-            WaveformViewMode::DockedBottom,
-            "Docked",
+            WaveformViewMode::SplitRight,
+            "Right",
+            IconId::SplitRight,
+            "ribbon.sim.wave.split_right",
+        ),
+        (
+            WaveformViewMode::SplitBottom,
+            "Bottom",
             IconId::DockBottom,
             "ribbon.sim.wave.docked",
         ),
@@ -797,14 +848,14 @@ fn show_simulate_ribbon(
         ),
         (
             WaveformViewMode::FullPage,
-            "Full",
+            "Tab",
             IconId::ExpandFull,
             "ribbon.sim.wave.full",
         ),
     ] {
         let active = ui_state.waveform_ui.mode == mode;
         if icon_label_button(ui, icon, label, active, theme.text_primary).clicked() {
-            ui_state.waveform_ui.mode = mode;
+            ui_state.set_waveform_mode(mode);
         }
         layout.register(id);
     }
@@ -934,6 +985,8 @@ pub fn show_bottom_nav_pill(
 ) {
     let center_x = canvas_rect.center().x;
     let bottom_y = canvas_rect.bottom() - 10.0;
+    let max_outer_w = (canvas_rect.width() - FLOATING_MARGIN * 2.0).max(200.0);
+    let max_inner_w = (max_outer_w - 20.0).max(180.0);
 
     let area = Area::new(Id::new("bottom_nav_pill"))
         .order(Order::Foreground)
@@ -945,8 +998,10 @@ pub fn show_bottom_nav_pill(
             ),
         )
         .show(ctx, |ui| {
+            ui.set_max_width(max_outer_w);
             theme.pill_frame().show(ui, |ui| {
-                ui.horizontal(|ui| {
+                ui.set_max_width(max_inner_w);
+                ui.horizontal_wrapped(|ui| {
                     if icon_button(ui, IconId::Minus, "Zoom Out [-]", theme.text_primary, true)
                         .clicked()
                     {

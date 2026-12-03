@@ -443,6 +443,7 @@ impl FerroSchemUi {
             add_comp,
             box_select,
             wire,
+            shift_held,
             place,
             probe,
             run_sim,
@@ -450,6 +451,7 @@ impl FerroSchemUi {
             rot,
             flip_x,
             flip_y,
+            backspace,
             del,
         ) = ctx.input(|i| {
             (
@@ -463,6 +465,7 @@ impl FerroSchemUi {
                 i.key_pressed(Key::A),
                 i.key_pressed(Key::B),
                 i.key_pressed(Key::W),
+                i.modifiers.shift,
                 i.key_pressed(Key::I),
                 i.key_pressed(Key::P),
                 i.key_pressed(Key::F5),
@@ -470,9 +473,36 @@ impl FerroSchemUi {
                 i.key_pressed(Key::R),
                 i.key_pressed(Key::X),
                 i.key_pressed(Key::Y),
-                i.key_pressed(Key::Delete) || i.key_pressed(Key::Backspace),
+                i.key_pressed(Key::Backspace),
+                i.key_pressed(Key::Delete),
             )
         });
+
+        if wire && shift_held {
+            let next = if self.waveform_ui.mode == crate::types::WaveformViewMode::FullPage {
+                crate::types::WaveformViewMode::Closed
+            } else {
+                crate::types::WaveformViewMode::FullPage
+            };
+            self.set_waveform_mode(next);
+            return;
+        }
+
+        if self.waveform_ui.mode == crate::types::WaveformViewMode::FullPage {
+            if fit {
+                self.waveform_ui.reset_all_zoom();
+            }
+            if backspace {
+                self.waveform_ui.undo_zoom();
+            }
+            if run_sim {
+                self.trigger_run_sim();
+            }
+            if search {
+                self.toggle_command_palette();
+            }
+            return;
+        }
 
         if search {
             self.toggle_command_palette();
@@ -542,7 +572,7 @@ impl FerroSchemUi {
                 let _ = self.flip_selected_instances("y");
             }
         }
-        if del && !self.session.selection.is_empty() {
+        if (del || backspace) && !self.session.selection.is_empty() {
             let _ = self.delete_selection();
         }
     }

@@ -35,7 +35,14 @@ pub mod sim_panel;
 pub mod tabs;
 pub mod theme;
 pub mod types;
+mod waveform_dialog;
+mod waveform_drawer;
+mod waveform_interact;
+mod waveform_menus;
+mod waveform_op_table;
 pub mod waveform_paint;
+mod waveform_spec;
+pub mod waveform_state;
 pub mod waveform_viewer;
 
 pub use app::{
@@ -57,4 +64,6 @@ pub use tabs::{
 };
 pub use theme::{UiTheme, UiThemeId};
 pub use types::{OpBadge, SimDelivery, SimRunStatus, WaveformViewMode};
-pub use waveform_viewer::{WaveformPaneConfig, WaveformUiState};
+pub use waveform_state::{
+    BodeDisplayMode, WaveformPaneConfig, WaveformThemeChoice, WaveformTraceConfig, WaveformUiState,
+};

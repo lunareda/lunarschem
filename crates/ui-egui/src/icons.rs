@@ -48,6 +48,7 @@ pub enum IconId {
     Stop,
     Probe,
     Waveform,
+    SplitRight,
     DockBottom,
     WindowFloat,
     ExpandFull,
@@ -97,6 +98,7 @@ impl IconId {
             Self::Stop,
             Self::Probe,
             Self::Waveform,
+            Self::SplitRight,
             Self::DockBottom,
             Self::WindowFloat,
             Self::ExpandFull,
@@ -364,6 +366,17 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: IconId, color: Colo
                 (14.2, 7.5),
             ]);
         }
+        IconId::SplitRight => {
+            poly(&[
+                (2.5, 2.5),
+                (13.5, 2.5),
+                (13.5, 13.5),
+                (2.5, 13.5),
+                (2.5, 2.5),
+            ]);
+            line((9.0, 2.5), (9.0, 13.5));
+            poly(&[(10.2, 8.5), (11.2, 5.5), (12.2, 10.5), (12.8, 8.0)]);
+        }
         IconId::DockBottom => {
             poly(&[
                 (2.5, 2.5),
@@ -477,6 +490,32 @@ pub fn icon_label_button(
         ui.painter().galley(text_pos, text_galley, color);
     }
     response
+}
+
+/// Compact icon-only selectable toggle button on a 16×16 grid.
+pub fn icon_toggle_button(
+    ui: &mut Ui,
+    icon: IconId,
+    tooltip: &str,
+    selected: bool,
+    color: Color32,
+) -> Response {
+    let desired = Vec2::new(24.0, 22.0);
+    let (rect, response) = ui.allocate_exact_size(desired, Sense::click());
+    if ui.is_rect_visible(rect) {
+        let visuals = ui.style().interact_selectable(&response, selected);
+        if selected || response.hovered() {
+            ui.painter().rect(
+                rect,
+                CornerRadius::same(5),
+                visuals.bg_fill,
+                visuals.bg_stroke,
+                StrokeKind::Inside,
+            );
+        }
+        paint_icon(ui.painter(), rect.shrink(4.0), icon, color);
+    }
+    response.on_hover_text(tooltip)
 }
 
 #[cfg(test)]

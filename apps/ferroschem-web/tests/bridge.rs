@@ -447,15 +447,12 @@ fn web_platform_handles_raw_import_export_and_phase5_sim_notice() {
             .is_some_and(|e| e.contains("Phase 5"))
     );
 
-    // Import .raw + pump_events loads waveforms and opens DockedBottom viewer.
+    // Import .raw + pump_events loads waveforms and opens SplitRight viewer.
     ui.request_import_raw();
     handle_web_platform_requests(&mut ui, &mut hosts);
     assert_eq!(hosts.file.pump_events(&mut ui), 1);
     assert!(ui.session.sim_dataset().is_some());
-    assert_eq!(
-        snapshot_ui(&ui, &hosts, true).waveform_mode,
-        "docked_bottom"
-    );
+    assert_eq!(snapshot_ui(&ui, &hosts, true).waveform_mode, "split_right");
 
     // Export .raw dispatches binary Blob download.
     ui.request_export_raw();

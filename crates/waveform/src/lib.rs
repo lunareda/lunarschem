@@ -41,7 +41,7 @@ pub mod units;
 pub use expr::{eval_expression, resolve_trace_signal};
 pub use layout::{
     LayoutCursor, LayoutPane, LayoutPolyline, LayoutRightAxis, LayoutTick, PlotLayout,
-    build_plot_layout,
+    build_plot_layout, clean_plot_title,
 };
 pub use measure::{
     BodeSummary, CursorReadout, EdgeKind, ScalarStats, TraceCursorDelta, analyze_bode,

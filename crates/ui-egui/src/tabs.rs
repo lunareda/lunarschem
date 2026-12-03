@@ -19,7 +19,7 @@ use crate::app::FerroSchemUi;
 use crate::samples::builtin_samples;
 use crate::sim_panel::SimUiState;
 use crate::types::{AppView, UiConnectivityCache, UiNetDetails};
-use crate::waveform_viewer::WaveformUiState;
+use crate::waveform_state::WaveformUiState;
 
 /// Platform-agnostic file I/O intent emitted by [`FerroSchemUi`] and drained by the host runner
 /// (`apps/ferroschem-desktop` via `rfd` + `std::fs`, or `apps/ferroschem-web` via browser APIs).

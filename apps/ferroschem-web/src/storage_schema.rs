@@ -42,6 +42,10 @@ pub fn doc_storage_key(doc_id: &str) -> String {
     format!("doc:{doc_id}")
 }
 
+fn default_true() -> bool {
+    true
+}
+
 /// Versioned UI preferences persisted across browser reloads (strictly no API keys).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PersistedPreferences {
@@ -53,6 +57,8 @@ pub struct PersistedPreferences {
     pub navigation_preset: String,
     pub scroll_zooms: bool,
     pub show_ai_features: bool,
+    #[serde(default = "default_true")]
+    pub auto_fit_on_sim: bool,
     #[serde(default)]
     pub favorite_components: Vec<String>,
 }
@@ -70,6 +76,7 @@ impl PersistedPreferences {
             navigation_preset: ui.navigation.preset.slug().to_owned(),
             scroll_zooms: ui.navigation.scroll_zooms,
             show_ai_features: ui.show_ai_features,
+            auto_fit_on_sim: ui.auto_fit_on_sim,
             favorite_components: ui.component_picker.favorites.iter().cloned().collect(),
         }
     }
@@ -89,6 +96,7 @@ impl PersistedPreferences {
         }
         ui.navigation.scroll_zooms = self.scroll_zooms;
         ui.set_show_ai_features(self.show_ai_features);
+        ui.auto_fit_on_sim = self.auto_fit_on_sim;
         ui.component_picker
             .set_favorites(self.favorite_components.clone());
     }

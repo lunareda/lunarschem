@@ -296,6 +296,10 @@ impl FerroSchemUi {
             timeout_ms,
             working_dir,
         });
+        if self.auto_fit_on_sim {
+            self.pending_fit = true;
+            self.refit_on_viewport_change = true;
+        }
     }
 
     /// Cancel an in-flight simulation for the active tab.
@@ -397,7 +401,7 @@ impl FerroSchemUi {
                                 if ds.plots.iter().any(|p| p.point_count() > 1)
                                     && tab.waveform_ui.mode == WaveformViewMode::Closed
                                 {
-                                    tab.waveform_ui.mode = WaveformViewMode::DockedBottom;
+                                    tab.waveform_ui.mode = WaveformViewMode::SplitRight;
                                 }
                             }
                         }
@@ -428,7 +432,7 @@ impl FerroSchemUi {
                 self.sim_ui.cached_op_rev = None;
                 self.finish_loaded_dataset();
                 if self.waveform_ui.mode == WaveformViewMode::Closed {
-                    self.waveform_ui.mode = WaveformViewMode::DockedBottom;
+                    self.set_waveform_mode(WaveformViewMode::SplitRight);
                 }
             }
             Err(err) => {
@@ -450,7 +454,11 @@ impl FerroSchemUi {
         if ds.plots.iter().any(|p| p.point_count() > 1)
             && self.waveform_ui.mode == WaveformViewMode::Closed
         {
-            self.waveform_ui.mode = WaveformViewMode::DockedBottom;
+            self.set_waveform_mode(WaveformViewMode::SplitRight);
+        }
+        if self.auto_fit_on_sim {
+            self.pending_fit = true;
+            self.refit_on_viewport_change = true;
         }
     }
 
@@ -521,7 +529,14 @@ impl FerroSchemUi {
         if let Some(sig_name) = matched {
             self.waveform_ui.toggle_trace(&sig_name, new_pane);
             if self.waveform_ui.mode == WaveformViewMode::Closed {
-                self.waveform_ui.mode = WaveformViewMode::DockedBottom;
+                if self.waveform_ui.prefer_tab_probing {
+                    self.waveform_ui.unread_probes =
+                        self.waveform_ui.unread_probes.saturating_add(1);
+                    self.waveform_ui.probe_toast =
+                        Some((format!("Probed {sig_name} in Waveforms tab"), 180));
+                } else {
+                    self.set_waveform_mode(WaveformViewMode::SplitRight);
+                }
             }
         } else {
             self.last_command_error = Some(format!(
@@ -825,6 +840,12 @@ pub fn show_sim_drawer(
                             "Show unnamed #netN OP badges",
                         );
                         layout.register("sim.show_unnamed_op");
+
+                        ui.checkbox(
+                            &mut ui_state.auto_fit_on_sim,
+                            "Auto-fit schematic on Run [F5]",
+                        );
+                        layout.register("sim.auto_fit_on_sim");
 
                         ui.add_space(4.0);
                         ui.horizontal_wrapped(|ui| {

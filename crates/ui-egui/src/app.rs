@@ -34,8 +34,9 @@ pub use crate::types::{
     ShellLayoutSnapshot, UiConnectivityCache, UiNetDetails, UiNetSummary, UiPinNet, UiPinRef,
     UiPortSummary, WaveformViewMode, WireDrawState, WireElbowMode,
 };
+use crate::waveform_state::WaveformUiState;
 use crate::waveform_viewer::{
-    WaveformUiState, show_waveform_docked, show_waveform_floating, show_waveform_full_page,
+    show_waveform_docked, show_waveform_floating, show_waveform_full_page,
 };
 
 /// Complete framework-hosted `egui` viewer & editor state shared by desktop (`eframe`),
@@ -79,6 +80,7 @@ pub struct FerroSchemUi {
     pub inspected_net: Option<UiNetDetails>,
     pub spice_preview: Option<String>,
     pub show_spice_preview: bool,
+    pub auto_fit_on_sim: bool,
     pub sim_ui: SimUiState,
     pub waveform_ui: WaveformUiState,
     pub recent_docs: Vec<RecentDocEntry>,
@@ -163,6 +165,7 @@ impl FerroSchemUi {
             inspected_net: None,
             spice_preview: None,
             show_spice_preview: false,
+            auto_fit_on_sim: true,
             sim_ui: SimUiState::default(),
             waveform_ui: WaveformUiState::default(),
             recent_docs: Vec::new(),
@@ -457,6 +460,13 @@ impl FerroSchemUi {
         }
     }
 
+    /// Transition FerroWave's layout mode (`SplitRight`, `SplitBottom`, `Floating`, `FullPage`, `Closed`)
+    /// while auto-collapsing/restoring the right Inspector in `SplitRight` mode.
+    pub fn set_waveform_mode(&mut self, mode: WaveformViewMode) {
+        self.waveform_ui
+            .apply_mode_transition(mode, &mut self.inspector_collapsed);
+    }
+
     /// Render one immediate-mode UI frame into `ctx`.
     pub fn ui(&mut self, ctx: &egui::Context) {
         self.sync_from_revision();
@@ -570,6 +580,7 @@ impl FerroSchemUi {
         show_command_palette(self, ctx, theme, canvas_rect_captured, layout);
         show_component_picker(self, ctx, theme, canvas_rect_captured, layout);
         show_waveform_floating(self, ctx, theme, canvas_rect_captured, layout);
+        show_probe_toast(self, ctx, theme, canvas_rect_captured);
 
         let top_inset = layout
             .ribbon_rect
@@ -677,6 +688,38 @@ fn show_error_toast(
                     }
                     layout.register_rect("toast.error.close", close_resp.rect);
                 });
+            });
+        });
+}
+
+fn show_probe_toast(
+    ui_state: &mut FerroSchemUi,
+    ctx: &egui::Context,
+    theme: &UiTheme,
+    bounds_rect: egui::Rect,
+) {
+    let Some((msg, ttl)) = ui_state.waveform_ui.probe_toast.clone() else {
+        return;
+    };
+    if ttl == 0 {
+        ui_state.waveform_ui.probe_toast = None;
+        return;
+    }
+    ui_state.waveform_ui.probe_toast = Some((msg.clone(), ttl.saturating_sub(1)));
+    let bottom_y = ui_state
+        .last_layout
+        .nav_pill_rect
+        .map_or(bounds_rect.bottom() - 56.0, |r| r.top() - 8.0);
+    let offset = egui::Vec2::new(
+        bounds_rect.center().x - ctx.screen_rect().center().x,
+        bottom_y - ctx.screen_rect().bottom(),
+    );
+    egui::Area::new(egui::Id::new("waveform_probe_toast"))
+        .order(egui::Order::Foreground)
+        .anchor(egui::Align2::CENTER_BOTTOM, offset)
+        .show(ctx, |ui| {
+            theme.pill_frame().show(ui, |ui| {
+                ui.label(egui::RichText::new(msg).small().color(theme.accent));
             });
         });
 }
