@@ -13,7 +13,7 @@ use ferroschem_render::{
 
 use crate::canvas_paint::{paint_dashed_or_solid_segment, to_pos2};
 use crate::canvas_snap::{HitTarget, SnapKind, point_to_segment_distance};
-use crate::types::{OpBadge, PlaceToolState, UiConnectivityCache, WireElbowMode};
+use crate::types::{OpBadge, PlaceToolState, WireElbowMode};
 
 pub(crate) fn paint_selection_highlights(
     painter: &egui::Painter,
@@ -529,49 +529,6 @@ pub(crate) fn paint_drag_move_ghost(
             }
         }
     }
-}
-
-/// Highlight all wires belonging to `net_name` and paint a probe badge next to the cursor.
-pub(crate) fn paint_probed_net_highlight(
-    painter: &egui::Painter,
-    doc: &Document,
-    conn: &UiConnectivityCache,
-    net_name: &str,
-    cursor_world: Point,
-    camera: &Camera2d,
-) {
-    let probe_col = Color32::from_rgb(0xf5, 0x9e, 0x0b);
-    if let Some(sch) = doc.as_schematic() {
-        let glow = Stroke::new(4.0_f32, probe_col.linear_multiply(0.45));
-        let core = Stroke::new(2.0_f32, probe_col);
-        for (wire_idx_str, w_net) in &conn.wire_to_net {
-            if w_net == net_name
-                && let Ok(idx) = wire_idx_str.parse::<usize>()
-                && let Some(wire) = sch.wires.get(idx)
-            {
-                let sa = to_pos2(camera.world_to_screen(wire.a));
-                let sb = to_pos2(camera.world_to_screen(wire.b));
-                painter.line_segment([sa, sb], glow);
-                painter.line_segment([sa, sb], core);
-            }
-        }
-    }
-    let sp = to_pos2(camera.world_to_screen(cursor_world));
-    let badge_text = format!("V({net_name})");
-    let galley = painter.layout_no_wrap(badge_text, FontId::monospace(11.0), Color32::WHITE);
-    let pad = Vec2::new(6.0, 3.0);
-    let rect = Rect::from_min_size(
-        Pos2::new(sp.x + 12.0, sp.y - 20.0),
-        galley.size() + pad * 2.0,
-    );
-    painter.rect(
-        rect,
-        CornerRadius::same(4),
-        Color32::from_rgba_unmultiplied(24, 28, 38, 230),
-        Stroke::new(1.0_f32, probe_col),
-        StrokeKind::Inside,
-    );
-    painter.galley(rect.min + pad, galley, Color32::from_rgb(0xfb, 0xbf, 0x24));
 }
 
 /// Render DC operating-point voltage pill badges on `LayerRole::SimAnnotation`.

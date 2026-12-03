@@ -1077,7 +1077,9 @@ pub fn show_bottom_nav_pill(
                         (ActiveTool::BoxSelect, _) => "Drag: Box Select",
                         (ActiveTool::Wire, _) => "Click: Wire · Pin/Wire auto-ends · Space: Elbow",
                         (ActiveTool::Place, _) => "Click: Place · R/X/Y",
-                        (ActiveTool::Probe, _) => "Click net: Probe V(net) · Shift+Click: New Pane",
+                        (ActiveTool::Probe, _) => {
+                            "Click Wire: V · Drag Net->Net: Vdiff · Click Part/Pin: I · Alt+Click: Power · Shift: New Pane"
+                        }
                     };
                     ui.label(RichText::new(hint).small().color(theme.text_muted));
                 });

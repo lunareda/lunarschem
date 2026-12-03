@@ -5,16 +5,18 @@
 use egui::{Color32, CornerRadius, CursorIcon, Key, PointerButton, Rect};
 use ferroschem_core::{Document, LayerRole, Point};
 use ferroschem_engine::SelectionSet;
-use ferroschem_render::{
-    Camera2d, DrawItem, Scene2d, SymbolResolver, ViewportRect, transform_symbol_point,
-};
+use ferroschem_render::{Camera2d, DrawItem, Scene2d, SymbolResolver, ViewportRect};
 
 use crate::canvas_overlay::{
     paint_drag_move_ghost, paint_hover_highlight, paint_marquee_preview, paint_op_badges,
-    paint_place_ghost, paint_probed_net_highlight, paint_selection_highlights, paint_snap_cursor,
-    paint_wire_crosshairs, paint_wire_junctions, paint_wire_preview,
+    paint_place_ghost, paint_selection_highlights, paint_snap_cursor, paint_wire_crosshairs,
+    paint_wire_junctions, paint_wire_preview,
 };
 use crate::canvas_paint::{item_layer, paint_grid, paint_item, to_color32, to_point, to_pos2};
+use crate::canvas_probe::{
+    ProbeDiffDrag, ProbeRequest, ProbeTarget, paint_probe_diff_drag_overlay,
+    paint_probe_target_overlay, probe_target_to_request, resolve_hit_net, resolve_probe_target,
+};
 pub use crate::canvas_snap::{HitTarget, hit_test_document};
 use crate::canvas_snap::{SnapKind, resolve_wire_snap};
 use crate::types::{
@@ -33,6 +35,7 @@ pub struct CanvasToolInput<'a> {
     pub wire_draw: &'a mut WireDrawState,
     pub place_tool: &'a PlaceToolState,
     pub drag_move: &'a mut Option<DragMoveState>,
+    pub probe_diff_drag: &'a mut Option<ProbeDiffDrag>,
     pub connectivity: Option<&'a UiConnectivityCache>,
     pub op_badges: &'a [OpBadge],
     pub show_op_badges: bool,
@@ -43,7 +46,7 @@ pub struct CanvasToolInput<'a> {
 pub struct CanvasOutput {
     pub hovered_world: Option<Point>,
     pub clicked_hit: Option<(HitTarget, bool)>,
-    pub probed_net: Option<(String, bool)>,
+    pub probe_request: Option<ProbeRequest>,
     pub marquee_box: Option<(Point, Point, bool, bool)>,
     pub wire_commit: Option<(Point, Point, WireElbowMode)>,
     pub place_commit: Option<Point>,
@@ -152,6 +155,8 @@ pub fn draw_canvas(
             || (response.dragged_by(PointerButton::Middle) && nav.middle_drag == DragAction::Pan)
             || (response.dragged_by(PointerButton::Secondary)
                 && nav.secondary_drag == DragAction::Pan)
+    } else if tool.active_tool == ActiveTool::Probe {
+        response.dragged_by(PointerButton::Middle) || response.dragged_by(PointerButton::Secondary)
     } else {
         response.dragged_by(PointerButton::Middle)
             || response.dragged_by(PointerButton::Secondary)
@@ -172,8 +177,10 @@ pub fn draw_canvas(
         }
         *tool.marquee_anchor = None;
         *tool.drag_move = None;
+        *tool.probe_diff_drag = None;
         bg_panning = false;
     } else if select_mode {
+        *tool.probe_diff_drag = None;
         handle_select_drag(
             ui,
             &response,
@@ -186,8 +193,23 @@ pub fn draw_canvas(
             &mut bg_panning,
             &mut out,
         );
+    } else if tool.active_tool == ActiveTool::Probe {
+        bg_panning = false;
+        handle_probe_drag(
+            ui,
+            &response,
+            canvas_rect,
+            camera,
+            doc,
+            resolver,
+            &mut tool,
+            shift_held,
+            alt_held,
+            &mut out,
+        );
     } else {
         bg_panning = false;
+        *tool.probe_diff_drag = None;
     }
     ui.ctx().data_mut(|d| d.insert_temp(bg_pan_id, bg_panning));
 
@@ -312,12 +334,18 @@ pub fn draw_canvas(
                 out.place_commit = Some(pt);
             }
             ActiveTool::Probe => {
-                let tol_world = 14.0 / camera.zoom.max(0.05);
-                let hit = hit_test_document(doc, resolver, world_click, tol_world);
+                *tool.probe_diff_drag = None;
                 if let Some(conn) = tool.connectivity
-                    && let Some(net) = resolve_hit_net(hit, world_click, doc, resolver, conn)
+                    && let Some(target) = resolve_probe_target(
+                        world_click,
+                        camera.zoom,
+                        alt_held,
+                        doc,
+                        resolver,
+                        conn,
+                    )
                 {
-                    out.probed_net = Some((net, shift_held));
+                    out.probe_request = Some(probe_target_to_request(&target, shift_held));
                 }
             }
         }
@@ -344,10 +372,11 @@ pub fn draw_canvas(
         HitTarget::None
     };
 
-    let hovered_probe_net = if tool.active_tool == ActiveTool::Probe
+    let hovered_probe_target = if tool.active_tool == ActiveTool::Probe
+        && tool.probe_diff_drag.is_none()
         && let (Some(hover_world), Some(conn)) = (out.hovered_world, tool.connectivity)
     {
-        resolve_hit_net(hovered_hit, hover_world, doc, resolver, conn)
+        resolve_probe_target(hover_world, camera.zoom, alt_held, doc, resolver, conn)
     } else {
         None
     };
@@ -420,10 +449,15 @@ pub fn draw_canvas(
     }
     paint_selection_highlights(&painter, doc, resolver, tool.selection, camera);
 
-    if let (Some(net_name), Some(conn), Some(hover_world)) =
-        (hovered_probe_net, tool.connectivity, out.hovered_world)
+    if let (Some(dd), Some(conn)) = (tool.probe_diff_drag.as_ref(), tool.connectivity) {
+        let tol_world = 14.0 / camera.zoom.max(0.05);
+        let hit_b = hit_test_document(doc, resolver, dd.current_world, tol_world);
+        let net_b = resolve_hit_net(hit_b, dd.current_world, doc, resolver, conn);
+        paint_probe_diff_drag_overlay(&painter, doc, conn, dd, net_b.as_deref(), camera);
+    } else if let (Some(target), Some(conn), Some(hover_world)) =
+        (hovered_probe_target, tool.connectivity, out.hovered_world)
     {
-        paint_probed_net_highlight(&painter, doc, conn, &net_name, hover_world, camera);
+        paint_probe_target_overlay(&painter, doc, resolver, conn, &target, hover_world, camera);
     }
 
     let preview_accent = Color32::from_rgb(0x38, 0xbd, 0xf8);
@@ -487,48 +521,72 @@ pub fn draw_canvas(
     out
 }
 
-fn resolve_hit_net(
-    hit: HitTarget,
-    world_pt: Point,
+#[allow(clippy::too_many_arguments)]
+fn handle_probe_drag(
+    ui: &egui::Ui,
+    response: &egui::Response,
+    canvas_rect: Rect,
+    camera: &Camera2d,
     doc: &Document,
     resolver: &dyn SymbolResolver,
-    conn: &UiConnectivityCache,
-) -> Option<String> {
-    match hit {
-        HitTarget::Wire(idx) => conn.wire_to_net.get(&idx.to_string()).cloned(),
-        HitTarget::Instance(idx) => {
-            if let Some(port) = conn.ports.iter().find(|p| p.instance_index == idx) {
-                return Some(port.net.clone());
-            }
-            let matching: Vec<_> = conn
-                .pin_to_net
-                .iter()
-                .filter(|pn| pn.instance_index == idx)
-                .collect();
-            if matching.len() == 1 {
-                return matching.first().map(|pn| pn.net.clone());
-            }
-            let sch = doc.as_schematic()?;
-            let inst = sch.instances.get(idx)?;
-            let sym = inst
-                .embedded_symbol
-                .as_ref()
-                .or_else(|| resolver.resolve_symbol(&inst.symbol))?;
-            let mut best: Option<(f64, &str)> = None;
-            for pn in matching {
-                if let Some(pin) = sym.pins.get(pn.pin_index) {
-                    let wp = transform_symbol_point(pin.pos, inst.pos, inst.rot, inst.flip);
-                    let dx = wp.x - world_pt.x;
-                    let dy = wp.y - world_pt.y;
-                    let d2 = dx * dx + dy * dy;
-                    if best.is_none_or(|(b, _)| d2 < b) {
-                        best = Some((d2, pn.net.as_str()));
-                    }
+    tool: &mut CanvasToolInput<'_>,
+    shift_held: bool,
+    alt_held: bool,
+    out: &mut CanvasOutput,
+) {
+    if response.drag_started_by(PointerButton::Primary) && !alt_held {
+        let start_pos = ui
+            .input(|i| i.pointer.press_origin())
+            .or_else(|| response.interact_pointer_pos())
+            .unwrap_or(canvas_rect.center());
+        let start_world = camera.screen_to_world(to_point(start_pos));
+        if let Some(conn) = tool.connectivity
+            && let Some(ProbeTarget::Voltage { net }) =
+                resolve_probe_target(start_world, camera.zoom, false, doc, resolver, conn)
+        {
+            *tool.probe_diff_drag = Some(ProbeDiffDrag {
+                net_a: net,
+                start_world,
+                current_world: start_world,
+            });
+        }
+    }
+
+    if response.dragged_by(PointerButton::Primary)
+        && let Some(dd) = tool.probe_diff_drag.as_mut()
+        && let Some(pos) = response
+            .interact_pointer_pos()
+            .or_else(|| response.hover_pos())
+    {
+        dd.current_world = camera.screen_to_world(to_point(pos));
+    }
+
+    if response.drag_stopped_by(PointerButton::Primary) {
+        if let Some(dd) = tool.probe_diff_drag.take()
+            && let Some(ep) = response
+                .interact_pointer_pos()
+                .or_else(|| ui.input(|i| i.pointer.interact_pos()))
+        {
+            let start_screen = to_pos2(camera.world_to_screen(dd.start_world));
+            if start_screen.distance(ep) >= 6.0
+                && let Some(conn) = tool.connectivity
+            {
+                let end_world = camera.screen_to_world(to_point(ep));
+                let tol_world = 14.0 / camera.zoom.max(0.05);
+                let hit = hit_test_document(doc, resolver, end_world, tol_world);
+                if let Some(net_b) = resolve_hit_net(hit, end_world, doc, resolver, conn)
+                    && !net_b.eq_ignore_ascii_case(&dd.net_a)
+                {
+                    out.probe_request = Some(ProbeRequest::Differential {
+                        net_a: dd.net_a,
+                        net_b,
+                        new_pane: shift_held,
+                    });
                 }
             }
-            best.map(|(_, net)| net.to_owned())
         }
-        HitTarget::Pin(_) | HitTarget::None => None,
+    } else if !response.dragged_by(PointerButton::Primary) {
+        *tool.probe_diff_drag = None;
     }
 }
 

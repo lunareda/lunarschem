@@ -21,6 +21,7 @@ impl FerroSchemUi {
         self.wire_draw.elbow_locked = false;
         self.drag_move = None;
         self.marquee_anchor = None;
+        self.probe_diff_drag = None;
         if matches!(
             tool,
             ActiveTool::BoxSelect | ActiveTool::Wire | ActiveTool::Place
@@ -48,6 +49,7 @@ impl FerroSchemUi {
         self.wire_draw.elbow_locked = false;
         self.drag_move = None;
         self.marquee_anchor = None;
+        self.probe_diff_drag = None;
     }
 
     /// Commit one interactive wire segment pair via `sch.wire.add`.

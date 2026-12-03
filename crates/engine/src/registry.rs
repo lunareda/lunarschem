@@ -575,6 +575,7 @@ pub fn command_catalog() -> Vec<CommandMeta> {
                     "custom_directives": { "type": ["string", "null"] },
                     "save_signals": { "type": "array", "items": { "type": "string" } },
                     "extra_options": { "type": "array", "items": { "type": "string" } },
+                    "save_currents": { "type": "boolean" },
                     "timeout_ms": { "type": ["integer", "null"] }
                 }
             }),

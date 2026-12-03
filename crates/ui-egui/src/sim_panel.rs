@@ -9,10 +9,11 @@ use egui::{Align, Area, Id, Layout, Order, Pos2, Rect, RichText};
 use ferroschem_core::Point;
 use ferroschem_engine::base64;
 use ferroschem_sim::{AcSweepKind, AnalysisMode, PrepareDiagnostic};
-use ferroschem_waveform::format_si;
+use ferroschem_waveform::{format_si, resolve_trace_signal};
 use serde_json::{Value, json};
 
 use crate::app::FerroSchemUi;
+use crate::canvas_probe::ProbeRequest;
 use crate::icons::{IconId, icon_button, icon_label_button};
 use crate::tabs::{PlatformRequest, TabSlot, suggested_spice_name};
 use crate::theme::UiTheme;
@@ -41,10 +42,11 @@ pub struct SimUiState {
     pub tran_start: String,
     pub tran_uic: bool,
     pub custom_directives: String,
+    pub save_currents: bool,
     pub timeout_ms: String,
     pub synced_config_rev: Option<u64>,
     pub last_diagnostics: Vec<PrepareDiagnostic>,
-    pub pending_probes: Vec<String>,
+    pub pending_probes: Vec<ProbeRequest>,
     pub cached_op_rev: Option<u64>,
     pub cached_op_voltages: BTreeMap<String, f64>,
     pub last_prepared_deck: Option<String>,
@@ -75,6 +77,7 @@ impl Default for SimUiState {
             tran_start: String::new(),
             tran_uic: false,
             custom_directives: String::new(),
+            save_currents: true,
             timeout_ms: "30000".to_owned(),
             synced_config_rev: None,
             last_diagnostics: Vec::new(),
@@ -141,6 +144,7 @@ impl FerroSchemUi {
         if let Some(custom) = cfg.custom_directives {
             self.sim_ui.custom_directives = custom;
         }
+        self.sim_ui.save_currents = cfg.save_currents;
         if let Some(t) = cfg.timeout_ms {
             self.sim_ui.timeout_ms = t.to_string();
         }
@@ -159,7 +163,10 @@ impl FerroSchemUi {
         };
         let timeout_ms: Option<u64> = self.sim_ui.timeout_ms.trim().parse::<u64>().ok();
 
-        let mut payload = json!({ "mode": mode_str });
+        let mut payload = json!({
+            "mode": mode_str,
+            "save_currents": self.sim_ui.save_currents,
+        });
         if let Some(t) = timeout_ms
             && let Some(obj) = payload.as_object_mut()
         {
@@ -448,8 +455,8 @@ impl FerroSchemUi {
         let rev = self.session.revision();
         self.waveform_ui.reconcile_dataset(&ds, rev);
         let pending = std::mem::take(&mut self.sim_ui.pending_probes);
-        for net in pending {
-            self.probe_net(&net, false);
+        for req in pending {
+            self.handle_probe_request(req);
         }
         if ds.plots.iter().any(|p| p.point_count() > 1)
             && self.waveform_ui.mode == WaveformViewMode::Closed
@@ -492,17 +499,133 @@ impl FerroSchemUi {
             });
     }
 
+    /// Execute a multimodal [`ProbeRequest`] (voltage, differential, current, or power).
+    pub fn handle_probe_request(&mut self, req: ProbeRequest) {
+        match req {
+            ProbeRequest::Voltage { net, new_pane } => self.probe_net(&net, new_pane),
+            ProbeRequest::Differential {
+                net_a,
+                net_b,
+                new_pane,
+            } => {
+                self.selected_net = Some(net_a.clone());
+                let expr = format!("v({net_a}) - v({net_b})");
+                let label = format!("V({net_a}, {net_b})");
+                self.probe_expression_request(
+                    ProbeRequest::Differential {
+                        net_a,
+                        net_b,
+                        new_pane,
+                    },
+                    &expr,
+                    &label,
+                    new_pane,
+                    false,
+                );
+            }
+            ProbeRequest::Current {
+                expr,
+                label,
+                new_pane,
+            } => {
+                self.probe_expression_request(
+                    ProbeRequest::Current {
+                        expr: expr.clone(),
+                        label: label.clone(),
+                        new_pane,
+                    },
+                    &expr,
+                    &label,
+                    new_pane,
+                    true,
+                );
+            }
+            ProbeRequest::Power {
+                expr,
+                label,
+                new_pane,
+            } => {
+                self.probe_expression_request(
+                    ProbeRequest::Power {
+                        expr: expr.clone(),
+                        label: label.clone(),
+                        new_pane,
+                    },
+                    &expr,
+                    &label,
+                    new_pane,
+                    true,
+                );
+            }
+        }
+    }
+
+    fn open_or_notify_probed_waveform(&mut self, display_name: &str) {
+        if self.waveform_ui.mode == WaveformViewMode::Closed {
+            if self.waveform_ui.prefer_tab_probing {
+                self.waveform_ui.unread_probes = self.waveform_ui.unread_probes.saturating_add(1);
+                self.waveform_ui.probe_toast =
+                    Some((format!("Probed {display_name} in Waveforms tab"), 180));
+            } else {
+                self.set_waveform_mode(WaveformViewMode::SplitRight);
+            }
+        }
+    }
+
+    fn probe_expression_request(
+        &mut self,
+        queued_req: ProbeRequest,
+        expr: &str,
+        label: &str,
+        new_pane: bool,
+        requires_currents: bool,
+    ) {
+        let Some(dataset) = self.session.sim_dataset().cloned() else {
+            if !self.sim_ui.pending_probes.contains(&queued_req) {
+                self.sim_ui.pending_probes.push(queued_req);
+            }
+            self.last_command_error = Some(format!(
+                "Queued probe {label} — run simulation [F5] to display waveform."
+            ));
+            return;
+        };
+
+        let plot_idx = self
+            .waveform_ui
+            .active_plot_idx
+            .min(dataset.plots.len().saturating_sub(1));
+        let Some(plot) = dataset.plots.get(plot_idx) else {
+            return;
+        };
+
+        match resolve_trace_signal(plot, expr) {
+            Ok(_) => {
+                self.waveform_ui
+                    .toggle_trace_with_label(expr, Some(label), new_pane);
+                self.open_or_notify_probed_waveform(label);
+            }
+            Err(err) => {
+                self.last_command_error = Some(if requires_currents {
+                    format!(
+                        "Unable to plot {label} (`{expr}`): {err}. Enable \"Save device currents (.option savecurrents)\" in Setup & Log and re-run [F5]."
+                    )
+                } else {
+                    format!("Unable to plot {label} (`{expr}`): {err}.")
+                });
+            }
+        }
+    }
+
     /// Probe net `net_name` (`V(net)`) in the interactive Waveform Viewer.
     pub fn probe_net(&mut self, net_name: &str, new_pane: bool) {
         self.selected_net = Some(net_name.to_owned());
         let Some(dataset) = self.session.sim_dataset().cloned() else {
-            if !self
-                .sim_ui
-                .pending_probes
-                .iter()
-                .any(|n| n.eq_ignore_ascii_case(net_name))
-            {
-                self.sim_ui.pending_probes.push(net_name.to_owned());
+            let req = ProbeRequest::Voltage {
+                net: net_name.to_owned(),
+                new_pane: false,
+            };
+            if !self.sim_ui.pending_probes.contains(&req) {
+                self.sim_ui.pending_probes.push(req);
             }
             self.last_command_error = Some(format!(
                 "Queued probe V({net_name}) — run simulation [F5] to display waveform."
@@ -528,16 +651,7 @@ impl FerroSchemUi {
 
         if let Some(sig_name) = matched {
             self.waveform_ui.toggle_trace(&sig_name, new_pane);
-            if self.waveform_ui.mode == WaveformViewMode::Closed {
-                if self.waveform_ui.prefer_tab_probing {
-                    self.waveform_ui.unread_probes =
-                        self.waveform_ui.unread_probes.saturating_add(1);
-                    self.waveform_ui.probe_toast =
-                        Some((format!("Probed {sig_name} in Waveforms tab"), 180));
-                } else {
-                    self.set_waveform_mode(WaveformViewMode::SplitRight);
-                }
-            }
+            self.open_or_notify_probed_waveform(&sig_name);
         } else {
             self.last_command_error = Some(format!(
                 "Signal V({net_name}) not found in plot `{}` (saved nodes: {}).",
@@ -834,6 +948,17 @@ pub fn show_sim_drawer(
                             }
                             layout.register("sim.drawer.apply");
                         });
+
+                        if ui
+                            .checkbox(
+                                &mut ui_state.sim_ui.save_currents,
+                                "Save device currents (.option savecurrents)",
+                            )
+                            .changed()
+                        {
+                            let _ = ui_state.apply_sim_config_drafts();
+                        }
+                        layout.register("sim.save_currents");
 
                         ui.checkbox(
                             &mut ui_state.sim_ui.show_unnamed_op_badges,

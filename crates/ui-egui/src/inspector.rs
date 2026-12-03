@@ -3,7 +3,7 @@
 //! property editing (`sch.prop.set`/`remove`) and instance transforms (`rotate`/`flip`/`delete`).
 
 use egui::{Align, Area, Id, Layout, Order, Pos2, Rect, RichText, TextEdit};
-use ferroschem_core::Document;
+use ferroschem_core::{Document, SymbolResolver};
 use serde_json::{Value, json};
 
 use crate::app::{FerroSchemUi, ShellLayoutSnapshot};
@@ -158,6 +158,38 @@ fn show_inspector_body(
                     .iter()
                     .map(|(k, v)| (k.to_owned(), v.to_owned()))
                     .collect();
+                let probe_actions = if let Some(conn) = ui_state.connectivity.as_ref() {
+                    let resolver = ui_state.session.resolver();
+                    let sym = inst
+                        .embedded_symbol
+                        .as_ref()
+                        .or_else(|| resolver.resolve_symbol(&inst.symbol));
+                    if let Some(sym) = sym
+                        && crate::canvas_probe::is_electrical_device(inst, sym, conn, idx)
+                        && let Some(name) = inst
+                            .props
+                            .get("name")
+                            .map(str::trim)
+                            .filter(|n| !n.is_empty())
+                    {
+                        let cur = if sym.pins.len() == 2 {
+                            Some((format!("i({name})"), format!("I({name})")))
+                        } else {
+                            sym.pins.first().map(|p0| {
+                                (
+                                    format!("i({name}:{})", p0.name),
+                                    format!("I({name}:{})", p0.name),
+                                )
+                            })
+                        };
+                        let pwr = crate::canvas_probe::build_power_expr(idx, name, sym, conn);
+                        Some((cur, pwr))
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
 
                 ui.label(RichText::new("Instance").strong().color(theme.accent));
                 ui.label(format!("Symbol: {symbol}"));
@@ -226,6 +258,36 @@ fn show_inspector_body(
                             ui.label(format!("pin #{} -> {}", p.pin_index, p.net));
                         }
                     }
+                }
+
+                if let Some((cur, pwr)) = probe_actions {
+                    ui.horizontal_wrapped(|ui| {
+                        let shift = ui.input(|i| i.modifiers.shift);
+                        if let Some((expr, label)) = cur {
+                            if ui.small_button(format!("Probe {label}")).clicked() {
+                                ui_state.handle_probe_request(
+                                    crate::canvas_probe::ProbeRequest::Current {
+                                        expr,
+                                        label,
+                                        new_pane: shift,
+                                    },
+                                );
+                            }
+                            layout.register("inspector.action.probe_current");
+                        }
+                        if let Some((expr, label)) = pwr {
+                            if ui.small_button(format!("Probe {label}")).clicked() {
+                                ui_state.handle_probe_request(
+                                    crate::canvas_probe::ProbeRequest::Power {
+                                        expr,
+                                        label,
+                                        new_pane: shift,
+                                    },
+                                );
+                            }
+                            layout.register("inspector.action.probe_power");
+                        }
+                    });
                 }
 
                 let target = json!({ "kind": "instance", "index": idx });

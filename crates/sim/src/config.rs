@@ -80,8 +80,12 @@ pub struct DcConfig {
     pub step: String,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 /// User or Quick-Sim simulation settings stored in `Session`.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AnalysisConfig {
     #[serde(default)]
     pub mode: AnalysisMode,
@@ -97,8 +101,26 @@ pub struct AnalysisConfig {
     pub save_signals: Vec<String>,
     #[serde(default)]
     pub extra_options: Vec<String>,
+    #[serde(default = "default_true")]
+    pub save_currents: bool,
     #[serde(default)]
     pub timeout_ms: Option<u64>,
+}
+
+impl Default for AnalysisConfig {
+    fn default() -> Self {
+        Self {
+            mode: AnalysisMode::default(),
+            tran: None,
+            ac: None,
+            dc: None,
+            custom_directives: None,
+            save_signals: Vec::new(),
+            extra_options: Vec::new(),
+            save_currents: true,
+            timeout_ms: None,
+        }
+    }
 }
 
 impl AnalysisConfig {
@@ -381,6 +403,23 @@ pub fn prepare_deck(netlist_text: &str, config: &AnalysisConfig) -> Result<Prepa
     for line in &body_lines {
         out.push_str(line);
         out.push('\n');
+    }
+
+    let has_savecurrents = body_lines.iter().any(|l| {
+        let t = l.trim();
+        !t.starts_with('*') && t.to_ascii_lowercase().contains("savecurrents")
+    }) || config
+        .extra_options
+        .iter()
+        .any(|opt| opt.to_ascii_lowercase().contains("savecurrents"))
+        || config.custom_directives.as_deref().is_some_and(|c| {
+            c.lines().any(|l| {
+                let t = l.trim();
+                !t.starts_with('*') && t.to_ascii_lowercase().contains("savecurrents")
+            })
+        });
+    if config.save_currents && !has_savecurrents {
+        out.push_str(".option savecurrents\n");
     }
 
     for opt in &config.extra_options {
@@ -765,5 +804,27 @@ echo $PDK_ROOT
         assert!(expanded.contains(".include $EVIL/bad.inc"));
         assert!(expanded.contains("echo $PDK_ROOT"));
         assert!(diags.iter().any(|d| d.contains("EVIL")));
+    }
+
+    #[test]
+    fn savecurrents_option_defaults_on_avoids_duplication_and_can_disable() -> Result<(), SimError>
+    {
+        let netlist = "* Divider\nV1 in 0 5\nR1 in out 1k\n.end\n";
+        let default_cfg = AnalysisConfig::default();
+        assert!(default_cfg.save_currents);
+        let prepared_on = prepare_deck(netlist, &default_cfg)?;
+        assert!(prepared_on.deck.contains(".option savecurrents\n"));
+
+        let disabled_cfg = AnalysisConfig {
+            save_currents: false,
+            ..AnalysisConfig::default()
+        };
+        let prepared_off = prepare_deck(netlist, &disabled_cfg)?;
+        assert!(!prepared_off.deck.contains("savecurrents"));
+
+        let already = "* Divider\nV1 in 0 5\n.option savecurrents\nR1 in out 1k\n.end\n";
+        let prepared_dup = prepare_deck(already, &default_cfg)?;
+        assert_eq!(prepared_dup.deck.matches("savecurrents").count(), 1);
+        Ok(())
     }
 }

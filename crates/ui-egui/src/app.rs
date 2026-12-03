@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 use crate::assistant_panel::{AssistantUiState, show_assistant_panel};
 use crate::browser::show_browser_card;
 use crate::canvas::{CanvasToolInput, compute_unoccluded_viewport, draw_canvas};
+use crate::canvas_probe::ProbeDiffDrag;
 use crate::command_palette::show_command_palette;
 use crate::component_picker::{ComponentPickerState, show_component_picker};
 use crate::home::show_home_page;
@@ -52,6 +53,7 @@ pub struct FerroSchemUi {
     pub wire_draw: WireDrawState,
     pub place_tool: PlaceToolState,
     pub drag_move: Option<DragMoveState>,
+    pub probe_diff_drag: Option<ProbeDiffDrag>,
     pub theme_id: UiThemeId,
     pub palette_preset: PalettePreset,
     pub camera: Camera2d,
@@ -137,6 +139,7 @@ impl FerroSchemUi {
             wire_draw: WireDrawState::default(),
             place_tool: PlaceToolState::default(),
             drag_move: None,
+            probe_diff_drag: None,
             theme_id: UiThemeId::FerroDark,
             palette_preset: PalettePreset::DarkIc,
             camera: Camera2d::default(),
@@ -530,6 +533,7 @@ impl FerroSchemUi {
                         wire_draw: &mut self.wire_draw,
                         place_tool: &self.place_tool,
                         drag_move: &mut self.drag_move,
+                        probe_diff_drag: &mut self.probe_diff_drag,
                         connectivity: self.connectivity.as_ref(),
                         op_badges: &op_badges,
                         show_op_badges,
@@ -545,8 +549,8 @@ impl FerroSchemUi {
         if let Some((hit, shift)) = canvas_out.clicked_hit {
             self.select_hit(hit, shift);
         }
-        if let Some((net_name, new_pane)) = canvas_out.probed_net {
-            self.probe_net(&net_name, new_pane);
+        if let Some(probe_req) = canvas_out.probe_request {
+            self.handle_probe_request(probe_req);
         }
         if let Some((a, b, crossing, shift)) = canvas_out.marquee_box {
             self.select_box(a, b, crossing, shift);

@@ -277,6 +277,11 @@ pub(crate) fn merge_analysis_config(
         next.extra_options = serde_json::from_value(opt_val.clone())
             .map_err(|e| EngineError::InvalidParams(format!("invalid `extra_options`: {e}")))?;
     }
+    if let Some(sc_val) = obj.get("save_currents") {
+        next.save_currents = sc_val.as_bool().ok_or_else(|| {
+            EngineError::InvalidParams("`save_currents` must be a boolean".into())
+        })?;
+    }
     if let Some(timeout_val) = obj.get("timeout_ms") {
         next.timeout_ms = if timeout_val.is_null() {
             None

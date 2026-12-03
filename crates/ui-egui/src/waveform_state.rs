@@ -476,10 +476,19 @@ impl WaveformUiState {
     /// Toggle `expr` in the active/last pane, populate an empty active pane first,
     /// or add it into a brand-new pane when `new_pane`.
     pub fn toggle_trace(&mut self, expr: &str, new_pane: bool) {
+        self.toggle_trace_with_label(expr, None, new_pane);
+    }
+
+    /// Toggle `expr` with optional display `label` into the active/last or new pane.
+    pub fn toggle_trace_with_label(&mut self, expr: &str, label: Option<&str>, new_pane: bool) {
+        let make_trace = || {
+            let mut tr = WaveformTraceConfig::new(expr);
+            tr.label = label.map(str::to_owned);
+            tr
+        };
         if new_pane {
-            self.panes.push(WaveformPaneConfig::with_traces(vec![
-                WaveformTraceConfig::new(expr),
-            ]));
+            self.panes
+                .push(WaveformPaneConfig::with_traces(vec![make_trace()]));
             self.active_pane_idx = Some(self.panes.len() - 1);
             return;
         }
@@ -487,7 +496,7 @@ impl WaveformUiState {
             && let Some(active_pane) = self.panes.get_mut(active_idx)
             && active_pane.traces.is_empty()
         {
-            active_pane.traces.push(WaveformTraceConfig::new(expr));
+            active_pane.traces.push(make_trace());
             return;
         }
         for pane in &mut self.panes {
@@ -503,11 +512,10 @@ impl WaveformUiState {
         if let Some(target_idx) = self.target_pane_index()
             && let Some(target_pane) = self.panes.get_mut(target_idx)
         {
-            target_pane.traces.push(WaveformTraceConfig::new(expr));
+            target_pane.traces.push(make_trace());
         } else {
-            self.panes.push(WaveformPaneConfig::with_traces(vec![
-                WaveformTraceConfig::new(expr),
-            ]));
+            self.panes
+                .push(WaveformPaneConfig::with_traces(vec![make_trace()]));
             self.active_pane_idx = Some(0);
         }
     }

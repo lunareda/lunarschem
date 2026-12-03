@@ -73,6 +73,61 @@ fn click_at(ui_state: &mut FerroSchemUi, ctx: &egui::Context, pos: Pos2, shift: 
     run_frame(ui_state, ctx, release);
 }
 
+fn alt_click_at(ui_state: &mut FerroSchemUi, ctx: &egui::Context, pos: Pos2) {
+    let mut press = default_input(1280.0, 800.0);
+    press.modifiers = Modifiers::ALT;
+    press.events.push(Event::PointerMoved(pos));
+    press.events.push(Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::ALT,
+    });
+    run_frame(ui_state, ctx, press);
+
+    let mut release = default_input(1280.0, 800.0);
+    release.modifiers = Modifiers::ALT;
+    release.events.push(Event::PointerMoved(pos));
+    release.events.push(Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::ALT,
+    });
+    run_frame(ui_state, ctx, release);
+}
+
+fn drag_between(ui_state: &mut FerroSchemUi, ctx: &egui::Context, from: Pos2, to: Pos2) {
+    let mid = Pos2::new((from.x + to.x) * 0.5, (from.y + to.y) * 0.5);
+    let mut press = default_input(1280.0, 800.0);
+    press.events.push(Event::PointerMoved(from));
+    press.events.push(Event::PointerButton {
+        pos: from,
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
+    run_frame(ui_state, ctx, press);
+
+    let mut drag_mid = default_input(1280.0, 800.0);
+    drag_mid.events.push(Event::PointerMoved(mid));
+    run_frame(ui_state, ctx, drag_mid);
+
+    let mut drag_end = default_input(1280.0, 800.0);
+    drag_end.events.push(Event::PointerMoved(to));
+    run_frame(ui_state, ctx, drag_end);
+
+    let mut release = default_input(1280.0, 800.0);
+    release.events.push(Event::PointerMoved(to));
+    release.events.push(Event::PointerButton {
+        pos: to,
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    run_frame(ui_state, ctx, release);
+}
+
 fn sample_tran_raw() -> Vec<u8> {
     b"Title: rc_tran
 Date: today
@@ -657,5 +712,141 @@ fn empty_pane_ribbon_bounds_and_auto_fit_on_simulate() -> Result<(), Box<dyn Err
     let _ = app.drain_platform_requests();
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!((app.camera.zoom - manual_zoom).abs() < 1e-6);
+    Ok(())
+}
+
+#[test]
+fn probe_tool_current_clamp_differential_drag_and_alt_power_live_ngspice()
+-> Result<(), Box<dyn Error>> {
+    let backend = NativeNgspiceBackend::default();
+    if backend.probe_version().is_err() {
+        return Ok(());
+    }
+
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    let rc = builtin_samples()
+        .iter()
+        .find(|s| s.id == "rc_lowpass")
+        .ok_or("missing rc_lowpass sample")?;
+    app.load_sample(rc);
+    app.sim_ui.mode = AnalysisMode::Tran;
+    app.sim_ui.tran_step = "100n".to_owned();
+    app.sim_ui.tran_stop = "10u".to_owned();
+    assert!(app.sim_ui.save_currents);
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+
+    app.trigger_run_sim();
+    let reqs = app.drain_platform_requests();
+    let PlatformRequest::RunSimulation {
+        run_id,
+        tab_id,
+        deck,
+        timeout_ms,
+        working_dir,
+    } = &reqs[0]
+    else {
+        return Err(format!("expected RunSimulation, got {:?}", reqs[0]).into());
+    };
+    assert!(deck.contains(".option savecurrents"));
+
+    let output = backend.run(&SimRequest {
+        deck: deck.clone(),
+        timeout_ms: *timeout_ms,
+        working_dir: working_dir.clone(),
+    })?;
+    app.deliver_sim_result(
+        *run_id,
+        *tab_id,
+        Ok(SimDelivery {
+            raw_bytes: output.raw_bytes,
+            log: output.log,
+            simulator_version: output.simulator_version,
+            duration_ms: Some(output.duration_ms),
+        }),
+    );
+
+    // Activate Probe tool and run frames so SplitRight camera settles before computing screen points.
+    press_key(&mut app, &ctx, Key::P);
+    assert_eq!(app.active_tool, ActiveTool::Probe);
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+
+    // Find R1 center in screen space, plus midpoints of VIN and VOUT wires.
+    let (r1_sp, vin_sp, vout_sp) = {
+        let conn = app.connectivity.as_ref().ok_or("missing connectivity")?;
+        let sch = app
+            .session
+            .document
+            .as_schematic()
+            .ok_or("missing schematic")?;
+        let r1 = sch
+            .instances
+            .iter()
+            .find(|i| i.props.get("name").is_some_and(|n| n == "R1"))
+            .ok_or("missing R1")?;
+        let r1_screen = app.camera.world_to_screen(r1.pos);
+
+        let wire_screen = |net_name: &str| -> Result<Pos2, Box<dyn Error>> {
+            let wire_idx = conn
+                .wire_to_net
+                .iter()
+                .find(|(_, net)| net.as_str() == net_name)
+                .and_then(|(idx, _)| idx.parse::<usize>().ok())
+                .ok_or_else(|| format!("missing wire for {net_name}"))?;
+            let w = &sch.wires[wire_idx];
+            let mid = ferroschem_core::Point::new((w.a.x + w.b.x) * 0.5, (w.a.y + w.b.y) * 0.5);
+            let sp = app.camera.world_to_screen(mid);
+            Ok(Pos2::new(sp.x as f32, sp.y as f32))
+        };
+
+        (
+            Pos2::new(r1_screen.x as f32, r1_screen.y as f32),
+            wire_screen("VIN")?,
+            wire_screen("VOUT")?,
+        )
+    };
+
+    // 1. Hover + Click on R1 body -> Current clamp probe `i(R1)`.
+    let mut hover_r1 = default_input(1280.0, 800.0);
+    hover_r1.events.push(Event::PointerMoved(r1_sp));
+    let out_hover_i = run_frame(&mut app, &ctx, hover_r1);
+    assert!(!out_hover_i.shapes.is_empty());
+
+    click_at(&mut app, &ctx, r1_sp, false);
+    assert!(
+        app.waveform_ui.contains_trace("i(R1)"),
+        "expected i(R1) trace after clicking R1; panes: {:?}",
+        app.waveform_ui.panes
+    );
+    assert!(app.last_command_error.is_none());
+
+    // 2. Drag from wire VIN -> wire VOUT -> Differential voltage probe `v(VIN) - v(VOUT)`.
+    drag_between(&mut app, &ctx, vin_sp, vout_sp);
+    assert!(
+        app.waveform_ui.contains_trace("v(VIN) - v(VOUT)"),
+        "expected differential trace after drag; panes: {:?}",
+        app.waveform_ui.panes
+    );
+    assert!(app.last_command_error.is_none());
+
+    // 3. Alt+Hover + Alt+Click on R1 body -> Instantaneous power probe `(v(VIN) - v(VOUT)) * i(R1)`.
+    let mut hover_pwr = default_input(1280.0, 800.0);
+    hover_pwr.modifiers = Modifiers::ALT;
+    hover_pwr.events.push(Event::PointerMoved(r1_sp));
+    let out_hover_p = run_frame(&mut app, &ctx, hover_pwr);
+    assert!(!out_hover_p.shapes.is_empty());
+
+    alt_click_at(&mut app, &ctx, r1_sp);
+    let ds = app.session.sim_dataset().ok_or("missing dataset")?;
+    let pwr_trace = app
+        .waveform_ui
+        .panes
+        .iter()
+        .flat_map(|p| p.traces.iter())
+        .find(|t| t.label.as_deref() == Some("P(R1)"))
+        .ok_or("missing P(R1) trace")?;
+    let eval_sig = ferroschem_waveform::resolve_trace_signal(&ds.plots[0], &pwr_trace.expr)?;
+    assert_eq!(eval_sig.unit, "W");
     Ok(())
 }

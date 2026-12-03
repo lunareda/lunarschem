@@ -446,21 +446,35 @@ impl<'a> Parser<'a> {
         ))
     }
 
+    fn lookup_voltage_node(&self, node: &str) -> Result<EvalValue, WaveformError> {
+        let name = format!("v({node})");
+        if let Ok(val) = self.lookup_probe_name(&name) {
+            return Ok(val);
+        }
+        if node.eq_ignore_ascii_case("0") || node.eq_ignore_ascii_case("gnd") {
+            return Ok(EvalValue::Real(vec![0.0; self.point_count], "V".to_owned()));
+        }
+        Err(WaveformError::SignalNotFound(name))
+    }
+
     fn resolve_spice_probe(&self, kind: &str, args: &[String]) -> Result<EvalValue, WaveformError> {
         if args.is_empty() || args.len() > 2 {
             return Err(WaveformError::InvalidExpression(format!(
                 "`{kind}(...)` expects 1 or 2 arguments"
             )));
         }
-        if args.len() == 2 {
-            if kind != "v" {
-                return Err(WaveformError::InvalidExpression(format!(
-                    "`{kind}(...)` takes 1 argument"
-                )));
+        if kind == "v" {
+            if args.len() == 2 {
+                let a = self.lookup_voltage_node(&args[0])?;
+                let b = self.lookup_voltage_node(&args[1])?;
+                return Ok(eval_sub(a, b));
             }
-            let a = self.lookup_probe_name(&format!("v({})", args[0]))?;
-            let b = self.lookup_probe_name(&format!("v({})", args[1]))?;
-            return Ok(eval_sub(a, b));
+            return self.lookup_voltage_node(&args[0]);
+        }
+        if args.len() != 1 {
+            return Err(WaveformError::InvalidExpression(format!(
+                "`{kind}(...)` takes 1 argument"
+            )));
         }
 
         let target = &args[0];
@@ -469,9 +483,28 @@ impl<'a> Parser<'a> {
             return Ok(val);
         }
         if kind == "i" {
-            let save_cur = format!("@{target}[i]");
-            if let Ok(val) = self.lookup_probe_name(&save_cur) {
-                return Ok(val);
+            for cand in [
+                format!("i(@{target}[i])"),
+                format!("@{target}[i]"),
+                format!("i(@{target}[id])"),
+                format!("@{target}[id]"),
+            ] {
+                if let Ok(val) = self.lookup_probe_name(&cand) {
+                    return Ok(val);
+                }
+            }
+            if let Some((dev, pin)) = target.split_once(':') {
+                let pin_l = pin.to_ascii_lowercase();
+                for cand in [
+                    format!("i(@{dev}[i{pin_l}])"),
+                    format!("@{dev}[i{pin_l}]"),
+                    format!("i(@{dev}[{pin_l}])"),
+                    format!("@{dev}[{pin_l}]"),
+                ] {
+                    if let Ok(val) = self.lookup_probe_name(&cand) {
+                        return Ok(val);
+                    }
+                }
             }
         }
         Err(WaveformError::SignalNotFound(direct))
@@ -638,5 +671,37 @@ mod tests {
             resolve_trace_signal(&plot, &deep),
             Err(WaveformError::InvalidExpression(_))
         ));
+    }
+
+    #[test]
+    fn resolves_ngspice_savecurrents_device_pin_aliases_and_ground_v0() {
+        let plot = Plot {
+            title: "SaveCurrents".to_owned(),
+            plot_name: "Transient".to_owned(),
+            date: String::new(),
+            x_index: 0,
+            default_x_scale: ScaleMode::Linear,
+            signals: vec![
+                Signal::new_real("time", SignalKind::Time, vec![0.0, 1.0]),
+                Signal::new_real("v(out)", SignalKind::Voltage, vec![2.5, 3.0]),
+                Signal::new_real("i(@r1[i])", SignalKind::Current, vec![0.2, 0.3]),
+                Signal::new_real("i(@d1[id])", SignalKind::Current, vec![0.01, 0.02]),
+                Signal::new_real("i(@q1[ic])", SignalKind::Current, vec![0.05, 0.06]),
+            ],
+        };
+        assert!(resolve_trace_signal(&plot, "i(r1)").is_ok());
+        assert!(resolve_trace_signal(&plot, "i(d1)").is_ok());
+        assert!(resolve_trace_signal(&plot, "i(q1:c)").is_ok());
+        assert!(resolve_trace_signal(&plot, "v(out, 0)").is_ok());
+        let p = resolve_trace_signal(&plot, "(v(out) - v(0)) * i(r1)");
+        assert!(p.is_ok());
+        if let Ok(sig) = p {
+            assert_eq!(sig.unit, "W");
+            assert!(matches!(sig.data, SignalData::Real(_)));
+            if let SignalData::Real(vs) = sig.data {
+                assert!((vs[0] - 0.5).abs() < 1e-12);
+                assert!((vs[1] - 0.9).abs() < 1e-12);
+            }
+        }
     }
 }

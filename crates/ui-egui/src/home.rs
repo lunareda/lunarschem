@@ -291,7 +291,7 @@ fn show_home_shortcuts(ui: &mut egui::Ui, theme: &UiTheme, layout: &mut ShellLay
         ),
         (
             "P".to_owned(),
-            "Probe Net tool (click net to plot V(net); Shift+Click for new pane)",
+            "Probe tool: Click net (V), Drag net->net (Vdiff), Click device/pin (I), Alt+Click (Power), Shift (New Pane)",
         ),
         ("F5".to_owned(), "Run SPICE simulation (ngspice)"),
         (
