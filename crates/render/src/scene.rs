@@ -5,14 +5,15 @@
 use serde::{Deserialize, Serialize};
 
 use ferroschem_core::{
-    Document, Graphics, LayerRole, Pin, Point, Properties, Rotation, Schematic, Symbol,
+    Document, EvalContext, Graphics, InlineEvaluator, LayerRole, Pin, Point, Properties, Rotation,
+    Schematic, Symbol,
 };
 
 use crate::bbox::{BoundingBox, HasBounds, symbol_body_bounds, transform_symbol_point};
 use crate::palette::{Color, LayerPalette};
 use crate::resolver::{EmptyResolver, SymbolResolver};
 use crate::stroke_font::{measure_text_height, measure_text_width, readable_text_layout};
-use crate::template::{TemplateContext, expand_template};
+use crate::template::{TemplateContext, expand_template_with_evaluator};
 use crate::transform::{Transform2d, TransformStack};
 
 /// Stroke styling attached to vector and raster [`DrawItem`]s.
@@ -119,6 +120,9 @@ impl Scene2d {
             false,
             None,
             false,
+            None,
+            None,
+            "",
             &mut items,
         );
         if opts.show_pins {
@@ -152,6 +156,29 @@ impl Scene2d {
         schematic_name: Option<&str>,
         hier_path: &str,
     ) -> Self {
+        Self::from_schematic_with_evaluator(
+            sch,
+            palette,
+            opts,
+            resolver,
+            schematic_name,
+            hier_path,
+            None,
+        )
+    }
+
+    /// Build a [`Scene2d`] display list for a [`Schematic`], evaluating inline script
+    /// expressions (such as `tcleval(...)`) via `evaluator` when provided.
+    #[must_use]
+    pub fn from_schematic_with_evaluator<'e>(
+        sch: &Schematic,
+        palette: &LayerPalette,
+        opts: &SceneOptions,
+        resolver: &dyn SymbolResolver,
+        schematic_name: Option<&str>,
+        hier_path: &str,
+        mut evaluator: Option<&mut (dyn InlineEvaluator + 'e)>,
+    ) -> Self {
         let mut items = Vec::new();
         let mut bounds = resolved_schematic_bounds(sch, resolver);
         let mut stack = TransformStack::new();
@@ -176,6 +203,9 @@ impl Scene2d {
             false,
             None,
             false,
+            evaluator.as_deref_mut(),
+            schematic_name,
+            hier_path,
             &mut items,
         );
 
@@ -199,6 +229,9 @@ impl Scene2d {
                         true,
                         Some(&template_ctx),
                         wire_text,
+                        evaluator.as_deref_mut(),
+                        schematic_name,
+                        hier_path,
                         &mut items,
                     );
                     if opts.show_pins {
@@ -246,14 +279,38 @@ impl Scene2d {
         schematic_name: Option<&str>,
         hier_path: &str,
     ) -> Self {
+        Self::from_document_with_evaluator(
+            doc,
+            palette,
+            opts,
+            resolver,
+            schematic_name,
+            hier_path,
+            None,
+        )
+    }
+
+    /// Build a [`Scene2d`] display list from either variant of [`Document`], resolving
+    /// placed instances via `resolver` and evaluating inline expressions via `evaluator`.
+    #[must_use]
+    pub fn from_document_with_evaluator<'e>(
+        doc: &Document,
+        palette: &LayerPalette,
+        opts: &SceneOptions,
+        resolver: &dyn SymbolResolver,
+        schematic_name: Option<&str>,
+        hier_path: &str,
+        evaluator: Option<&mut (dyn InlineEvaluator + 'e)>,
+    ) -> Self {
         match doc {
-            Document::Schematic(sch) => Self::from_schematic_with_resolver(
+            Document::Schematic(sch) => Self::from_schematic_with_evaluator(
                 sch,
                 palette,
                 opts,
                 resolver,
                 schematic_name,
                 hier_path,
+                evaluator,
             ),
             Document::Symbol(sym) => Self::from_symbol(sym, palette, opts),
         }
@@ -315,7 +372,7 @@ fn emit_pins(pins: &[Pin], palette: &LayerPalette, xform: Transform2d, items: &m
 }
 
 #[allow(clippy::too_many_arguments)]
-fn emit_graphics(
+fn emit_graphics<'e>(
     graphics: &Graphics,
     palette: &LayerPalette,
     opts: &SceneOptions,
@@ -323,6 +380,9 @@ fn emit_graphics(
     instantiated: bool,
     template_ctx: Option<&TemplateContext<'_>>,
     wire_text: bool,
+    mut evaluator: Option<&mut (dyn InlineEvaluator + 'e)>,
+    schematic_name: Option<&str>,
+    hier_path: &str,
     items: &mut Vec<DrawItem>,
 ) {
     for line in &graphics.lines {
@@ -398,7 +458,18 @@ fn emit_graphics(
             continue;
         }
         let content = if let Some(ctx) = template_ctx {
-            expand_template(&text.text, ctx)
+            expand_template_with_evaluator(&text.text, ctx, evaluator.as_deref_mut())
+        } else if let Some(eval) = evaluator.as_deref_mut()
+            && eval.needs_eval(&text.text)
+        {
+            let eval_ctx = EvalContext {
+                instance: None,
+                symbol: None,
+                schematic_name,
+                hier_path,
+            };
+            eval.eval_inline(&text.text, &eval_ctx)
+                .unwrap_or_else(|_| text.text.clone())
         } else {
             text.text.clone()
         };
@@ -742,5 +813,81 @@ mod tests {
         )));
         let bounds = resolved_schematic_bounds(&sch, &lib);
         assert!(bounds.is_some_and(|b| b.min.x <= 170.0 && b.max.x >= 300.0));
+    }
+
+    struct MockRenderEval;
+
+    impl InlineEvaluator for MockRenderEval {
+        fn needs_eval(&self, input: &str) -> bool {
+            input.contains("tcleval(")
+        }
+
+        fn eval_inline(&mut self, input: &str, _ctx: &EvalContext<'_>) -> Result<String, String> {
+            if input.contains("BAD") {
+                return Err("missing simulation".into());
+            }
+            Ok(input.replace("tcleval(1k)", "1.0k"))
+        }
+    }
+
+    #[test]
+    fn scene_evaluates_inline_text_and_falls_back_gracefully_on_error() {
+        let mut sym = Symbol::default();
+        sym.props.set("template", "name=R1 value=1k");
+        sym.graphics.texts.push(ferroschem_core::Text {
+            text: "@name=tcleval(@value)".into(),
+            pos: Point::new(0.0, 0.0),
+            rot: Rotation::Deg0,
+            flip: false,
+            xscale: 0.2,
+            yscale: 0.2,
+            layer: LayerRole::Text,
+            props: Properties::default(),
+        });
+
+        let mut sch = Schematic::default();
+        sch.graphics.texts.push(ferroschem_core::Text {
+            text: "tcleval(BAD)".into(),
+            pos: Point::new(10.0, 10.0),
+            rot: Rotation::Deg0,
+            flip: false,
+            xscale: 0.2,
+            yscale: 0.2,
+            layer: LayerRole::Text,
+            props: Properties::default(),
+        });
+
+        let mut lib = crate::resolver::MemoryLibrary::new();
+        lib.insert_symbol("res.sym", sym);
+        sch.instances.push(Instance {
+            symbol: "res.sym".into(),
+            pos: Point::new(0.0, 0.0),
+            rot: Rotation::Deg0,
+            flip: false,
+            props: Properties::default(),
+            embedded_symbol: None,
+        });
+
+        let palette = LayerPalette::default();
+        let mut eval = MockRenderEval;
+        let scene = Scene2d::from_schematic_with_evaluator(
+            &sch,
+            &palette,
+            &SceneOptions::default(),
+            &lib,
+            Some("top.sch"),
+            "",
+            Some(&mut eval),
+        );
+
+        assert!(scene.items.iter().any(|i| matches!(
+            i,
+            DrawItem::Text { content, .. } if content == "R1=1.0k"
+        )));
+        // Error in standalone text falls back to raw text rather than blanking.
+        assert!(scene.items.iter().any(|i| matches!(
+            i,
+            DrawItem::Text { content, .. } if content == "tcleval(BAD)"
+        )));
     }
 }

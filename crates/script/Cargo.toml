@@ -11,6 +11,7 @@ default = ["compat-xschem"]
 compat-xschem = ["dep:regex-lite"]
 
 [dependencies]
+ferroschem-core.workspace = true
 regex-lite = { workspace = true, optional = true }
 serde.workspace = true
 thiserror.workspace = true

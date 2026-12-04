@@ -1,0 +1,378 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! High-level [`ScriptRuntime`] and [`RuntimeEvaluator`] bridging [`ProjectConfig`],
+//! [`ScriptVfs`], [`ScriptHost`], and `ferroschem_core::InlineEvaluator`.
+
+use std::collections::BTreeMap;
+
+use ferroschem_core::{EvalContext, InlineEvaluator};
+#[cfg(feature = "compat-xschem")]
+use ferroschem_core::{Properties, parse_template_props};
+
+use crate::ScriptError;
+use crate::host::{ScriptHost, ScriptVfs};
+use crate::project::ProjectConfig;
+
+/// Stateful per-session scripting runtime owning canonical [`ProjectConfig`] and
+/// enabled language engines (`compat-xschem` Tcl, and future Phase 4 Lua).
+#[derive(Debug, Clone, Default)]
+pub struct ScriptRuntime {
+    pub config: ProjectConfig,
+    pub loaded_sources: Vec<String>,
+    #[cfg(feature = "compat-xschem")]
+    pub tcl: crate::tcl::TclInterp,
+}
+
+impl ScriptRuntime {
+    /// Construct a fresh, empty [`ScriptRuntime`].
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Clear all loaded configuration, source history, and interpreter globals/procs.
+    pub fn reset(&mut self) {
+        self.config = ProjectConfig::default();
+        self.loaded_sources.clear();
+        #[cfg(feature = "compat-xschem")]
+        {
+            self.tcl = crate::tcl::TclInterp::default();
+        }
+    }
+
+    /// Synchronize PDK environment variables into `config.pdk.vars` and active
+    /// interpreter globals. When `overwrite` is `false`, existing values win.
+    pub fn sync_pdk_vars(&mut self, vars: &BTreeMap<String, String>, overwrite: bool) {
+        for (k, v) in vars {
+            if v.trim().is_empty() {
+                continue;
+            }
+            if overwrite || !self.config.pdk.vars.contains_key(k) {
+                self.config.pdk.vars.insert(k.clone(), v.clone());
+            }
+        }
+        #[cfg(feature = "compat-xschem")]
+        for (k, v) in &self.config.pdk.vars {
+            if overwrite || self.tcl.get_global(k).is_none() {
+                self.tcl.set_global(k, v.clone());
+            }
+        }
+    }
+
+    /// Parse `ferroschem.toml` text and layer it on top of the current [`ProjectConfig`].
+    pub fn apply_toml(
+        &mut self,
+        toml_text: &str,
+        source_label: Option<&str>,
+    ) -> Result<(), ScriptError> {
+        let overlay = ProjectConfig::from_toml(toml_text)?;
+        self.config.merge_overlay(overlay);
+        let vars = self.config.pdk.vars.clone();
+        self.sync_pdk_vars(&vars, true);
+        if let Some(label) = source_label
+            && !label.is_empty()
+            && !self.loaded_sources.iter().any(|s| s == label)
+        {
+            self.loaded_sources.push(label.to_owned());
+        }
+        Ok(())
+    }
+
+    /// Load a legacy `xschemrc` script via `vfs` and merge its extracted settings
+    /// into [`ProjectConfig`].
+    #[cfg(feature = "compat-xschem")]
+    pub fn load_xschemrc(
+        &mut self,
+        rc_path: &str,
+        vfs: &dyn ScriptVfs,
+        host: &mut dyn ScriptHost,
+    ) -> Result<(), ScriptError> {
+        let extracted = crate::tcl::load_xschemrc(&mut self.tcl, rc_path, vfs, host)?;
+        self.config.merge_overlay(extracted);
+        let vars = self.config.pdk.vars.clone();
+        self.sync_pdk_vars(&vars, false);
+        if !rc_path.is_empty() && !self.loaded_sources.iter().any(|s| s == rc_path) {
+            self.loaded_sources.push(rc_path.to_owned());
+        }
+        Ok(())
+    }
+
+    /// Borrow a temporary [`InlineEvaluator`] bound to `vfs` and `host`.
+    #[must_use]
+    pub fn evaluator<'a>(
+        &'a mut self,
+        vfs: &'a dyn ScriptVfs,
+        host: &'a mut dyn ScriptHost,
+    ) -> RuntimeEvaluator<'a> {
+        RuntimeEvaluator {
+            runtime: self,
+            vfs,
+            host,
+        }
+    }
+}
+
+/// Borrowed adapter implementing [`ferroschem_core::InlineEvaluator`] over [`ScriptRuntime`].
+pub struct RuntimeEvaluator<'a> {
+    runtime: &'a mut ScriptRuntime,
+    vfs: &'a dyn ScriptVfs,
+    host: &'a mut dyn ScriptHost,
+}
+
+impl InlineEvaluator for RuntimeEvaluator<'_> {
+    fn needs_eval(&self, input: &str) -> bool {
+        #[cfg(feature = "compat-xschem")]
+        {
+            crate::tcl::contains_tcleval(input)
+        }
+        #[cfg(not(feature = "compat-xschem"))]
+        {
+            let _ = input;
+            false
+        }
+    }
+
+    fn eval_inline(&mut self, input: &str, ctx: &EvalContext<'_>) -> Result<String, String> {
+        #[cfg(feature = "compat-xschem")]
+        {
+            let template_props = ctx
+                .symbol
+                .and_then(|s| s.props.get("template"))
+                .map(parse_template_props)
+                .unwrap_or_default();
+            let mut ctx_host = ContextScriptHost {
+                ctx,
+                template_props,
+                outer: self.host,
+            };
+            self.runtime
+                .tcl
+                .eval_tcleval(input, self.vfs, &mut ctx_host)
+                .map_err(|e| e.to_string())
+        }
+        #[cfg(not(feature = "compat-xschem"))]
+        {
+            let _ = (ctx, &self.runtime, self.vfs, &self.host);
+            Ok(input.to_owned())
+        }
+    }
+}
+
+#[cfg(feature = "compat-xschem")]
+struct ContextScriptHost<'a, 'b> {
+    ctx: &'a EvalContext<'a>,
+    template_props: Properties,
+    outer: &'b mut dyn ScriptHost,
+}
+
+#[cfg(feature = "compat-xschem")]
+impl ContextScriptHost<'_, '_> {
+    fn matches_instance(&self, inst_name: &str) -> bool {
+        let Some(inst) = self.ctx.instance else {
+            return false;
+        };
+        if inst_name.is_empty() {
+            return true;
+        }
+        inst.instance_name() == Some(inst_name)
+    }
+
+    fn matches_symbol(&self, sym_name: &str) -> bool {
+        let Some(sym) = self.ctx.symbol else {
+            return false;
+        };
+        if sym_name.is_empty() {
+            return true;
+        }
+        if let Some(inst) = self.ctx.instance {
+            let clean = inst.symbol.trim();
+            let base = clean.rsplit(['/', '\\']).next().unwrap_or(clean);
+            if clean == sym_name || base == sym_name {
+                return true;
+            }
+        }
+        let _ = sym;
+        false
+    }
+}
+
+#[cfg(feature = "compat-xschem")]
+impl ScriptHost for ContextScriptHost<'_, '_> {
+    fn get_setting(&self, key: &str) -> Option<String> {
+        if let Some(val) = self.outer.get_setting(key) {
+            return Some(val);
+        }
+        if key == "sim_sch_path" {
+            return Some(self.ctx.hier_path.to_owned());
+        }
+        None
+    }
+
+    fn set_setting(&mut self, key: &str, value: &str) -> Result<(), ScriptError> {
+        self.outer.set_setting(key, value)
+    }
+
+    fn get_instance_prop(&self, inst_name: &str, prop: &str) -> Option<String> {
+        if self.matches_instance(inst_name)
+            && let Some(inst) = self.ctx.instance
+        {
+            if prop == "cell::name" {
+                return Some(inst.symbol.clone());
+            }
+            if let Some(v) = inst.props.get(prop) {
+                return Some(v.to_owned());
+            }
+            if let Some(v) = self.template_props.get(prop) {
+                return Some(v.to_owned());
+            }
+            if let Some(sym) = self.ctx.symbol
+                && let Some(v) = sym.props.get(prop)
+            {
+                return Some(v.to_owned());
+            }
+        }
+        self.outer.get_instance_prop(inst_name, prop)
+    }
+
+    fn get_symbol_prop(&self, sym_name: &str, prop: &str) -> Option<String> {
+        if self.matches_symbol(sym_name)
+            && let Some(sym) = self.ctx.symbol
+            && let Some(v) = sym.props.get(prop)
+        {
+            return Some(v.to_owned());
+        }
+        self.outer.get_symbol_prop(sym_name, prop)
+    }
+
+    fn translate_attr(&self, inst_name: &str, attr: &str) -> Option<String> {
+        if self.matches_instance(inst_name)
+            && let Some(inst) = self.ctx.instance
+        {
+            let key = attr.strip_prefix('@').unwrap_or(attr);
+            match key {
+                "symref" => return Some(inst.symbol.clone()),
+                "symname_ext" => {
+                    let base = inst
+                        .symbol
+                        .rsplit(['/', '\\'])
+                        .next()
+                        .unwrap_or(&inst.symbol);
+                    return Some(base.to_owned());
+                }
+                "symname" => {
+                    let base = inst
+                        .symbol
+                        .rsplit(['/', '\\'])
+                        .next()
+                        .unwrap_or(&inst.symbol);
+                    let stem = base
+                        .strip_suffix(".sym")
+                        .or_else(|| base.strip_suffix(".fsym"))
+                        .unwrap_or(base);
+                    return Some(stem.to_owned());
+                }
+                "schname" => {
+                    if let Some(s) = self.ctx.schematic_name {
+                        let base = s.rsplit(['/', '\\']).next().unwrap_or(s);
+                        let stem = base
+                            .strip_suffix(".sch")
+                            .or_else(|| base.strip_suffix(".fsch"))
+                            .unwrap_or(base);
+                        return Some(stem.to_owned());
+                    }
+                }
+                "path" => return Some(self.ctx.hier_path.to_owned()),
+                _ => {
+                    if let Some(v) = inst.props.get(key) {
+                        return Some(v.to_owned());
+                    }
+                    if let Some(v) = self.template_props.get(key) {
+                        return Some(v.to_owned());
+                    }
+                    if let Some(sym) = self.ctx.symbol
+                        && let Some(v) = sym.props.get(key)
+                    {
+                        return Some(v.to_owned());
+                    }
+                }
+            }
+        }
+        self.outer.translate_attr(inst_name, attr)
+    }
+
+    fn raw_value(&self, signal: &str, idx: i64) -> Option<String> {
+        self.outer.raw_value(signal, idx)
+    }
+
+    fn selected_instances(&self) -> Vec<String> {
+        self.outer.selected_instances()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ferroschem_core::{Instance, Point, Properties, Rotation, Symbol};
+
+    use super::*;
+    use crate::host::{MemoryVfs, NoopHost};
+
+    #[test]
+    fn runtime_evaluates_inline_with_instance_and_symbol_context() {
+        let mut rt = ScriptRuntime::new();
+        let mut vars = BTreeMap::new();
+        vars.insert(
+            "SKYWATER_MODELS".into(),
+            "/pdks/sky130A/libs.tech/ngspice".into(),
+        );
+        rt.sync_pdk_vars(&vars, false);
+
+        let mut sym = Symbol::default();
+        sym.props.set("type", "nmos");
+        sym.props.set("model", "nfet_01v8");
+        sym.props.set("template", "name=M1 W=1 L=0.15");
+
+        let mut inst = Instance {
+            symbol: "sky130_fd_pr/nfet_01v8.sym".into(),
+            pos: Point::new(0.0, 0.0),
+            rot: Rotation::Deg0,
+            flip: false,
+            props: Properties::default(),
+            embedded_symbol: None,
+        };
+        inst.props.set("name", "M1");
+        inst.props.set("model", "nfet_01v8");
+
+        let vfs = MemoryVfs::new("/work");
+        let mut host = NoopHost;
+        let mut eval = rt.evaluator(&vfs, &mut host);
+
+        let ctx = EvalContext {
+            instance: Some(&inst),
+            symbol: Some(&sym),
+            schematic_name: Some("top.sch"),
+            hier_path: "x1.",
+        };
+
+        #[cfg(feature = "compat-xschem")]
+        {
+            assert!(eval.needs_eval("tcleval(.lib $::SKYWATER_MODELS/sky130.lib.spice tt)"));
+            assert!(!eval.needs_eval("R1 in out 1k"));
+            let out = eval.eval_inline(
+                "tcleval(.lib $::SKYWATER_MODELS/sky130.lib.spice tt [xschem getprop symbol nfet_01v8.sym type] [xschem translate M1 @model])",
+                &ctx,
+            );
+            assert_eq!(
+                out,
+                Ok(
+                    ".lib /pdks/sky130A/libs.tech/ngspice/sky130.lib.spice tt nmos nfet_01v8"
+                        .into()
+                )
+            );
+        }
+
+        #[cfg(not(feature = "compat-xschem"))]
+        {
+            assert!(!eval.needs_eval("tcleval(1+1)"));
+            assert_eq!(eval.eval_inline("plain", &ctx), Ok("plain".into()));
+        }
+    }
+}

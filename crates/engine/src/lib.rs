@@ -19,6 +19,7 @@ mod edit_instance;
 mod edit_wire;
 mod history;
 pub mod library;
+mod project;
 mod query;
 mod registry;
 pub mod review;
@@ -63,6 +64,8 @@ pub enum EngineError {
     Netlist(#[from] ferroschem_netlist::NetlistError),
     #[error("render error: {0}")]
     Render(#[from] ferroschem_render::RenderError),
+    #[error("script error: {0}")]
+    Script(#[from] ferroschem_script::ScriptError),
     #[error("simulation error: {0}")]
     Sim(#[from] ferroschem_sim::SimError),
     #[error("waveform error: {0}")]
@@ -96,6 +99,7 @@ pub struct Session {
     sim_last_raw_bytes: Option<Vec<u8>>,
     sim_document_revision: Option<u64>,
     sim_backend: Option<Box<dyn SimBackend>>,
+    script_runtime: ferroschem_script::ScriptRuntime,
 }
 
 impl Default for Session {
@@ -135,6 +139,7 @@ impl Default for Session {
             sim_last_raw_bytes: None,
             sim_document_revision: None,
             sim_backend: None,
+            script_runtime: ferroschem_script::ScriptRuntime::new(),
         }
     }
 }
@@ -178,9 +183,19 @@ impl Session {
 
     /// Attach or clear an external component library provider (native PDKs or imported bundles).
     pub fn set_library_provider(&mut self, provider: Option<Arc<dyn LibraryProvider>>) {
+        if let Some(p) = &provider {
+            self.script_runtime
+                .sync_pdk_vars(&p.pdk_environment().vars, false);
+        }
         self.library_provider = provider;
         self.external_symbols = MemoryLibrary::new();
         self.bump_revision();
+    }
+
+    /// Read-only view of the active canonical [`ferroschem_script::ProjectConfig`].
+    #[must_use]
+    pub const fn project_config(&self) -> &ferroschem_script::ProjectConfig {
+        &self.script_runtime.config
     }
 
     /// Layered [`SymbolResolver`] checking `Project > External (PDK/User) > Built-in Fundamentals`.
@@ -374,6 +389,10 @@ impl Session {
             "sim.measure" => self.cmd_sim_measure(params),
             "sim.plot.render" => self.cmd_sim_plot_render(params),
             "sim.op.summary" => self.cmd_sim_op_summary(params),
+            "project.config.get" => self.cmd_project_config_get(),
+            "project.config.load_toml" => self.cmd_project_config_load_toml(params),
+            "project.config.load_xschemrc" => self.cmd_project_config_load_xschemrc(params),
+            "project.migrate_xschemrc" => self.cmd_project_migrate_xschemrc(params),
             other => Err(EngineError::UnknownCommand(other.to_owned())),
         }
     }

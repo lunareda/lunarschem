@@ -975,6 +975,7 @@ dependencies = [
  "ferroschem-format",
  "ferroschem-netlist",
  "ferroschem-render",
+ "ferroschem-script",
  "ferroschem-sim",
  "ferroschem-waveform",
  "serde",
@@ -1023,6 +1024,7 @@ dependencies = [
 name = "ferroschem-script"
 version = "0.1.0"
 dependencies = [
+ "ferroschem-core",
  "regex-lite",
  "serde",
  "thiserror 2.0.21",

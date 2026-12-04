@@ -31,7 +31,9 @@ pub use connectivity::{
     PortInfo, SymbolRole, extract_connectivity,
 };
 pub use geometry::{COORD_EPSILON, point_on_segment, points_coincident, wires_touch};
-pub use spice::{MAX_SUBCKT_DEPTH, SpiceNetlist, SpiceOptions, generate_spice};
+pub use spice::{
+    MAX_SUBCKT_DEPTH, SpiceNetlist, SpiceOptions, generate_spice, generate_spice_with_evaluator,
+};
 pub use spice_format::{
     format_spice_instance, is_pin_spice_ignored, is_spice_ignored, subcircuit_default_params,
     symbol_cell_name,
@@ -57,6 +59,8 @@ pub enum NetlistError {
     SubcircuitCycle { chain: Vec<String> },
     #[error("maximum subcircuit nesting depth ({limit}) exceeded")]
     SubcircuitDepthExceeded { limit: usize },
+    #[error("script evaluation error: {0}")]
+    ScriptEval(String),
 }
 
 /// Generate a SPICE netlist with default options and an [`EmptyResolver`].

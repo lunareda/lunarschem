@@ -6,7 +6,7 @@
 //! `History`. Instead, they update transient simulation state and track
 //! `sim_document_revision` so `stale` flips to `true` as soon as the schematic changes.
 
-use ferroschem_netlist::{SpiceOptions, generate_spice};
+use ferroschem_netlist::{SpiceOptions, generate_spice_with_evaluator};
 use ferroschem_sim::{
     AcConfig, AnalysisConfig, AnalysisMode, DcConfig, MAX_RAW_BYTES, PrepareDiagnostic,
     PreparedDeck, SimError, SimRequest, TranConfig, expand_pdk_model_vars, parse_raw_bytes,
@@ -15,6 +15,8 @@ use ferroschem_sim::{
 use ferroschem_waveform::{Plot, WaveformDataset};
 use serde_json::{Value, json};
 
+use crate::library::{SessionResolver, builtin_fundamentals};
+use crate::project::{SessionScriptHost, default_session_vfs};
 use crate::{EngineError, Session, base64};
 
 impl Session {
@@ -43,7 +45,7 @@ impl Session {
         self.cmd_sim_config_get()
     }
 
-    pub(crate) fn cmd_sim_prepare(&self, params: &Value) -> Result<Value, EngineError> {
+    pub(crate) fn cmd_sim_prepare(&mut self, params: &Value) -> Result<Value, EngineError> {
         let (prepared, cfg) = self.prepare_sim_deck(params)?;
         Ok(json!({
             "deck": prepared.deck,
@@ -151,21 +153,16 @@ impl Session {
     }
 
     fn prepare_sim_deck(
-        &self,
+        &mut self,
         params: &Value,
     ) -> Result<(PreparedDeck, AnalysisConfig), EngineError> {
         let cfg = match params.get("config") {
             None | Some(Value::Null) => self.sim_config.clone(),
             Some(patch) => merge_analysis_config(&self.sim_config, patch)?,
         };
+        let hier_path = self.hier_path();
         let raw_deck = match params.get("deck") {
             None | Some(Value::Null) => {
-                let sch = self.document.as_schematic().ok_or_else(|| {
-                    EngineError::InvalidParams(
-                        "active document is not a schematic (pass `deck` or load a schematic)"
-                            .into(),
-                    )
-                })?;
                 let top_name = match params.get("top_name") {
                     None | Some(Value::Null) => {
                         self.document_name.as_deref().unwrap_or("top").to_owned()
@@ -177,13 +174,28 @@ impl Session {
                         })?
                         .to_owned(),
                 };
-                let netlist = generate_spice(
+                let sch = self.document.as_schematic().ok_or_else(|| {
+                    EngineError::InvalidParams(
+                        "active document is not a schematic (pass `deck` or load a schematic)"
+                            .into(),
+                    )
+                })?;
+                let resolver = SessionResolver {
+                    project: &self.library,
+                    external: &self.external_symbols,
+                    builtins: &builtin_fundamentals().memory,
+                };
+                let vfs = default_session_vfs();
+                let mut host = SessionScriptHost::new(hier_path, self.sim_dataset.as_ref());
+                let mut evaluator = self.script_runtime.evaluator(&vfs, &mut host);
+                let netlist = generate_spice_with_evaluator(
                     sch,
-                    &self.resolver(),
+                    &resolver,
                     &SpiceOptions {
                         top_name,
                         ..SpiceOptions::default()
                     },
+                    Some(&mut evaluator),
                 )?;
                 netlist.text
             }
@@ -192,8 +204,11 @@ impl Session {
                 .ok_or_else(|| EngineError::InvalidParams("`deck` must be a string".into()))?
                 .to_owned(),
         };
-        let (expanded_deck, pdk_diags) =
-            expand_pdk_model_vars(&raw_deck, &self.pdk_environment().vars);
+        let mut pdk_vars = self.pdk_environment().vars;
+        for (k, v) in &self.script_runtime.config.pdk.vars {
+            pdk_vars.insert(k.clone(), v.clone());
+        }
+        let (expanded_deck, pdk_diags) = expand_pdk_model_vars(&raw_deck, &pdk_vars);
         let mut prepared = prepare_deck(&expanded_deck, &cfg)?;
         if !pdk_diags.is_empty() {
             let mut combined: Vec<PrepareDiagnostic> = pdk_diags

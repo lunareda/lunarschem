@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Integration tests for `ferroschem-cli netlist` project config discovery and
+//! `--rcfile` / `--project` / `--no-rcfile` / `--strict` flags.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static NEXT_TEST_ID: AtomicU64 = AtomicU64::new(1);
+
+struct TempDirGuard {
+    path: PathBuf,
+}
+
+impl TempDirGuard {
+    fn new(prefix: &str) -> Result<Self, Box<dyn std::error::Error>> {
+        let id = NEXT_TEST_ID.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "ferroschem_cli_proj_{prefix}_{}_{}",
+            std::process::id(),
+            id
+        ));
+        fs::create_dir_all(&dir)?;
+        Ok(Self { path: dir })
+    }
+
+    fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+fn cli_bin() -> &'static str {
+    env!("CARGO_BIN_EXE_ferroschem-cli")
+}
+
+#[test]
+fn netlist_cli_autodiscovers_xschemrc_and_respects_toml_norcfile_and_strict()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = TempDirGuard::new("discover")?;
+    let pdk_xschem = dir.path().join("pdk").join("libs.tech").join("xschem");
+    let lib_dir = pdk_xschem.join("devices");
+    let test_dir = pdk_xschem.join("tests");
+    fs::create_dir_all(&lib_dir)?;
+    fs::create_dir_all(&test_dir)?;
+
+    fs::write(
+        lib_dir.join("code.sym"),
+        "v {xschem version=3.4.8}\nK {type=netlist_commands format=\"tcleval(@value)\" template=\"name=TT\"}\n",
+    )?;
+    fs::write(
+        pdk_xschem.join("xschemrc"),
+        format!(
+            "set XSCHEM_LIBRARY_PATH {}\nset SKYWATER_MODELS /pdk/models_from_rc\n",
+            pdk_xschem.display()
+        ),
+    )?;
+
+    let sch_path = test_dir.join("tb.sch");
+    fs::write(
+        &sch_path,
+        "v {xschem version=3.4.8}\nC {devices/code.sym} 0 0 0 0 {name=LIB value=\".lib $::SKYWATER_MODELS/sky130.lib.spice tt\"}\n",
+    )?;
+
+    // 1. Upward auto-discovery picks up xschemrc (one level up) and resolves XSCHEM_LIBRARY_PATH.
+    let out = Command::new(cli_bin())
+        .arg("netlist")
+        .arg(&sch_path)
+        .output()?;
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains(".lib /pdk/models_from_rc/sky130.lib.spice tt"),
+        "stdout:\n{stdout}"
+    );
+
+    // 2. Explicit `--project` ferroschem.toml overlays and overrides xschemrc.
+    let toml_path = dir.path().join("override.toml");
+    fs::write(
+        &toml_path,
+        "[pdk.vars]\nSKYWATER_MODELS = \"/override/models\"\n",
+    )?;
+    let out_toml = Command::new(cli_bin())
+        .arg("netlist")
+        .arg(&sch_path)
+        .arg("--rcfile")
+        .arg(pdk_xschem.join("xschemrc"))
+        .arg("--project")
+        .arg(&toml_path)
+        .output()?;
+    assert!(out_toml.status.success());
+    let stdout_toml = String::from_utf8_lossy(&out_toml.stdout);
+    assert!(
+        stdout_toml.contains(".lib /override/models/sky130.lib.spice tt"),
+        "stdout:\n{stdout_toml}"
+    );
+
+    // 3. `--no-rcfile` suppresses auto-discovery; `--strict` then fails on missing var.
+    let out_strict = Command::new(cli_bin())
+        .arg("netlist")
+        .arg(&sch_path)
+        .arg("--lib")
+        .arg(&pdk_xschem)
+        .arg("--no-rcfile")
+        .arg("--strict")
+        .output()?;
+    assert!(!out_strict.status.success());
+    Ok(())
+}

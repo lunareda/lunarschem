@@ -2,12 +2,14 @@
 //! Read-only connectivity, SPICE netlist, and rendering query commands
 //! (`net.*`, `netlist.*`, `view.render`).
 
-use ferroschem_netlist::{SpiceOptions, extract_connectivity, generate_spice};
+use ferroschem_netlist::{SpiceOptions, extract_connectivity, generate_spice_with_evaluator};
 use ferroschem_render::{
     LayerPalette, PalettePreset, RenderOptions, Scene2d, SceneOptions, render_png, render_svg,
 };
 use serde_json::{Value, json};
 
+use crate::library::{SessionResolver, builtin_fundamentals};
+use crate::project::{SessionScriptHost, default_session_vfs};
 use crate::{EngineError, Session, base64, parse_bool_param, parse_f64_param, parse_u32_param};
 
 impl Session {
@@ -89,10 +91,7 @@ impl Session {
         }))
     }
 
-    pub(crate) fn cmd_netlist_spice(&self, params: &Value) -> Result<Value, EngineError> {
-        let sch = self.document.as_schematic().ok_or_else(|| {
-            EngineError::InvalidParams("active document is not a schematic".into())
-        })?;
+    pub(crate) fn cmd_netlist_spice(&mut self, params: &Value) -> Result<Value, EngineError> {
         let top_name = match params.get("top_name") {
             None | Some(Value::Null) => self.document_name.as_deref().unwrap_or("top").to_owned(),
             Some(v) => v
@@ -104,6 +103,20 @@ impl Session {
         let uppercase_subckt = parse_bool_param(params, "uppercase_subckt", false)?;
         let spiceprefix = parse_bool_param(params, "spiceprefix", true)?;
         let hierarchical = parse_bool_param(params, "hierarchical", true)?;
+        let strict_scripts = parse_bool_param(params, "strict_scripts", false)?;
+
+        let hier_path = self.hier_path();
+        let sch = self.document.as_schematic().ok_or_else(|| {
+            EngineError::InvalidParams("active document is not a schematic".into())
+        })?;
+        let resolver = SessionResolver {
+            project: &self.library,
+            external: &self.external_symbols,
+            builtins: &builtin_fundamentals().memory,
+        };
+        let vfs = default_session_vfs();
+        let mut host = SessionScriptHost::new(hier_path, self.sim_dataset.as_ref());
+        let mut evaluator = self.script_runtime.evaluator(&vfs, &mut host);
 
         let opts = SpiceOptions {
             top_name: top_name.clone(),
@@ -111,8 +124,9 @@ impl Session {
             uppercase_subckt,
             spiceprefix,
             hierarchical,
+            strict_scripts,
         };
-        let result = generate_spice(sch, &self.resolver(), &opts)?;
+        let result = generate_spice_with_evaluator(sch, &resolver, &opts, Some(&mut evaluator))?;
         Ok(json!({
             "format": "spice",
             "top_name": top_name,
@@ -123,7 +137,7 @@ impl Session {
         }))
     }
 
-    pub(crate) fn cmd_view_render(&self, params: &Value) -> Result<Value, EngineError> {
+    pub(crate) fn cmd_view_render(&mut self, params: &Value) -> Result<Value, EngineError> {
         let format = match params.get("format") {
             None | Some(Value::Null) => "svg",
             Some(v) => v.as_str().ok_or_else(|| {
@@ -152,8 +166,15 @@ impl Session {
 
         let palette = LayerPalette::from_preset(preset);
         let hier_path = self.hier_path();
-        let resolver = self.resolver();
-        let scene = Scene2d::from_document_with_resolver(
+        let resolver = SessionResolver {
+            project: &self.library,
+            external: &self.external_symbols,
+            builtins: &builtin_fundamentals().memory,
+        };
+        let vfs = default_session_vfs();
+        let mut host = SessionScriptHost::new(hier_path.clone(), self.sim_dataset.as_ref());
+        let mut evaluator = self.script_runtime.evaluator(&vfs, &mut host);
+        let scene = Scene2d::from_document_with_evaluator(
             &self.document,
             &palette,
             &SceneOptions {
@@ -163,6 +184,7 @@ impl Session {
             &resolver,
             self.document_name.as_deref(),
             &hier_path,
+            Some(&mut evaluator),
         );
         let render_opts = RenderOptions {
             width,

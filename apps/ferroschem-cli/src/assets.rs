@@ -292,6 +292,17 @@ pub(crate) fn open_session_from_file(
     lib_dirs: &[PathBuf],
     descend_path: &[String],
 ) -> Result<(Session, Vec<PathBuf>, BTreeSet<String>), String> {
+    open_session_from_file_with_project(input, lib_dirs, descend_path, None, None, false)
+}
+
+pub(crate) fn open_session_from_file_with_project(
+    input: &Path,
+    lib_dirs: &[PathBuf],
+    descend_path: &[String],
+    rc_override: Option<&Path>,
+    toml_override: Option<&Path>,
+    no_rcfile: bool,
+) -> Result<(Session, Vec<PathBuf>, BTreeSet<String>), String> {
     let text = fs::read_to_string(input)
         .map_err(|e| format!("failed to read {}: {e}", input.display()))?;
     let doc_name = input
@@ -300,12 +311,39 @@ pub(crate) fn open_session_from_file(
         .unwrap_or("design");
 
     let mut session = Session::new();
-    session.set_library_provider(Some(Arc::new(NativeLibraryProvider::discover(lib_dirs))));
     session
         .execute("doc.load", &json!({ "text": text, "name": doc_name }))
         .map_err(|e| e.to_string())?;
 
-    let search_dirs = build_search_dirs(Some(input), lib_dirs);
+    let start_dir = input
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    session
+        .discover_and_load_project_files(start_dir, rc_override, toml_override, no_rcfile)
+        .map_err(|e| e.to_string())?;
+
+    let mut effective_lib_dirs = lib_dirs.to_vec();
+    for raw_dir in &session.project_config().libraries.search_paths {
+        let candidate = PathBuf::from(raw_dir);
+        let resolved = if candidate.is_dir() {
+            Some(candidate)
+        } else {
+            let rel = start_dir.join(raw_dir);
+            rel.is_dir().then_some(rel)
+        };
+        if let Some(dir) = resolved
+            && !effective_lib_dirs.iter().any(|existing| existing == &dir)
+        {
+            effective_lib_dirs.push(dir);
+        }
+    }
+
+    session.set_library_provider(Some(Arc::new(NativeLibraryProvider::discover(
+        &effective_lib_dirs,
+    ))));
+
+    let search_dirs = build_search_dirs(Some(input), &effective_lib_dirs);
     let mut loaded_files = BTreeSet::new();
     autoload_referenced_symbols(&mut session, &search_dirs, &mut loaded_files)?;
 

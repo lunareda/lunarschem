@@ -14,6 +14,7 @@
 //!   and top-level [`Symbol`], [`Schematic`], and [`Document`] types.
 //! - [`resolver`] — Format- and I/O-agnostic [`SymbolResolver`], [`MemoryLibrary`], and
 //!   [`resolve_subcircuit_sheet`].
+//! - [`eval`] — Language-agnostic [`EvalContext`] and [`InlineEvaluator`] port.
 #![deny(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -24,6 +25,7 @@
 )]
 
 pub mod document;
+pub mod eval;
 pub mod geometry;
 pub mod graphics;
 pub mod props;
@@ -32,6 +34,7 @@ pub mod resolver;
 pub use document::{
     DEFAULT_PIN_SIZE, Document, Instance, Pin, PinDirection, Schematic, Symbol, Wire,
 };
+pub use eval::{EvalContext, InlineEvaluator};
 pub use geometry::{Point, Rotation, transform_symbol_point};
 pub use graphics::{Arc, Graphics, LayerRole, Line, Polygon, Rect, Text};
 pub use props::{Properties, Property, parse_template_props};

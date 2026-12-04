@@ -351,4 +351,35 @@ proc sky130_display_fet_params {instname} {
             Err(ScriptError::LimitExceeded(_))
         ));
     }
+
+    #[test]
+    fn expands_embedded_and_multiple_tcleval_spans_without_mangling_bus_brackets() {
+        let vfs = MemoryVfs::new("/work");
+        let mut host = NoopHost;
+        let mut interp = TclInterp::new(ScriptLimits {
+            max_eval_steps: 25,
+            ..ScriptLimits::default()
+        });
+        interp.set_global("PDK", "sky130A");
+
+        let rendered = interp.eval_tcleval(
+            "X1 BUS[3:0] R=tcleval([to_eng [ev {10 * 2}]]) pdk=tcleval($::PDK) R1[0]",
+            &vfs,
+            &mut host,
+        );
+        assert_eq!(rendered, Ok("X1 BUS[3:0] R=20 pdk=sky130A R1[0]".into()));
+
+        // Verify top-level calls reset `steps` so evaluating many instances never
+        // cumulatively hits `max_eval_steps`.
+        for _ in 0..200 {
+            let res = interp.eval_tcleval("tcleval([expr {1 + 2}])", &vfs, &mut host);
+            assert_eq!(res, Ok("3".into()));
+        }
+
+        // Unclosed `tcleval(` returns a Syntax error cleanly.
+        assert!(matches!(
+            interp.eval_tcleval("tcleval([expr {1 + 2}]", &vfs, &mut host),
+            Err(ScriptError::Syntax { .. })
+        ));
+    }
 }

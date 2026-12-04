@@ -133,6 +133,12 @@ pub enum ConnectivityDiagnostic {
         net: String,
         message: String,
     },
+    ScriptEvalError {
+        instance_index: usize,
+        instance_name: Option<String>,
+        expr: String,
+        message: String,
+    },
 }
 
 /// Deterministic connectivity graph extracted from a [`Schematic`].

@@ -85,6 +85,9 @@ impl TclInterp {
         vfs: &dyn ScriptVfs,
         host: &mut dyn ScriptHost,
     ) -> Result<String, ScriptError> {
+        if self.frames.is_empty() {
+            self.steps = 0;
+        }
         let script = parse_script_with_limits(src, &self.limits)?;
         self.eval_top(&script, vfs, host)
     }
@@ -96,9 +99,37 @@ impl TclInterp {
         vfs: &dyn ScriptVfs,
         host: &mut dyn ScriptHost,
     ) -> Result<String, ScriptError> {
-        let trimmed = input.trim();
-        let inner = strip_outer_tcleval(trimmed).unwrap_or(input);
-        self.subst_text(inner, true, true, true, vfs, host)
+        if self.frames.is_empty() {
+            self.steps = 0;
+        }
+        if contains_tcleval(input) {
+            self.expand_tcleval_spans(input, vfs, host)
+        } else {
+            self.subst_text(input, true, true, true, vfs, host)
+        }
+    }
+
+    fn expand_tcleval_spans(
+        &mut self,
+        input: &str,
+        vfs: &dyn ScriptVfs,
+        host: &mut dyn ScriptHost,
+    ) -> Result<String, ScriptError> {
+        let mut out = String::with_capacity(input.len());
+        let mut cursor = 0usize;
+        while let Some(rel_start) = input[cursor..].find("tcleval(") {
+            let start = cursor + rel_start;
+            out.push_str(&input[cursor..start]);
+            let inner_start = start + "tcleval(".len();
+            let inner_end = find_matching_tcleval_paren(&input[inner_start..])
+                .map(|rel_end| inner_start + rel_end)?;
+            let inner = &input[inner_start..inner_end];
+            let evaluated = self.subst_text(inner, true, true, true, vfs, host)?;
+            out.push_str(&evaluated);
+            cursor = inner_end + 1;
+        }
+        out.push_str(&input[cursor..]);
+        Ok(out)
     }
 
     /// Read a global or current-frame scalar/array variable.
@@ -1349,10 +1380,59 @@ fn is_level_spec(s: &str) -> bool {
     s.starts_with('#') || s.bytes().all(|b| b.is_ascii_digit())
 }
 
-fn strip_outer_tcleval(s: &str) -> Option<&str> {
-    let after = s.strip_prefix("tcleval(")?;
-    let inner = after.strip_suffix(')')?;
-    Some(inner)
+/// Return `true` when `input` contains a `tcleval(...)` inline Tcl span.
+#[must_use]
+pub fn contains_tcleval(input: &str) -> bool {
+    input.contains("tcleval(")
+}
+
+fn find_matching_tcleval_paren(rest: &str) -> Result<usize, ScriptError> {
+    let mut paren_depth = 1usize;
+    let mut brace_depth = 0usize;
+    let mut in_quote = false;
+    let mut escape = false;
+
+    for (idx, ch) in rest.char_indices() {
+        if escape {
+            escape = false;
+            continue;
+        }
+        if ch == '\\' {
+            escape = true;
+            continue;
+        }
+        if brace_depth > 0 {
+            match ch {
+                '{' => brace_depth += 1,
+                '}' => brace_depth -= 1,
+                _ => {}
+            }
+            continue;
+        }
+        if in_quote {
+            if ch == '"' {
+                in_quote = false;
+            }
+            continue;
+        }
+        match ch {
+            '{' => brace_depth += 1,
+            '"' => in_quote = true,
+            '(' => paren_depth += 1,
+            ')' => {
+                paren_depth -= 1;
+                if paren_depth == 0 {
+                    return Ok(idx);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    Err(ScriptError::Syntax {
+        line: 1,
+        message: "unclosed tcleval(...)".into(),
+    })
 }
 
 fn parse_inline_var_ref(

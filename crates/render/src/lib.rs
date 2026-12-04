@@ -50,5 +50,7 @@ pub use resolver::{
 };
 pub use scene::{DrawItem, Scene2d, SceneOptions, StrokeStyle, resolved_schematic_bounds};
 pub use svg::render_svg;
-pub use template::{TemplateContext, expand_template, parse_template_props};
+pub use template::{
+    TemplateContext, expand_template, expand_template_with_evaluator, parse_template_props,
+};
 pub use transform::{MAX_TRANSFORM_DEPTH, Transform2d, TransformStack};

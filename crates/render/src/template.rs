@@ -4,7 +4,7 @@
 //! `@prop` attribute template parser and text expander for symbol instances.
 
 pub use ferroschem_core::parse_template_props;
-use ferroschem_core::{Instance, Properties, Symbol};
+use ferroschem_core::{EvalContext, InlineEvaluator, Instance, Properties, Symbol};
 
 /// Inputs used by [`expand_template`] when rendering an instance's symbol text.
 #[derive(Debug, Clone)]
@@ -116,6 +116,31 @@ pub fn expand_template(input: &str, ctx: &TemplateContext<'_>) -> String {
     }
 
     out
+}
+
+/// Expand `@token` placeholders first, then evaluate any inline script expressions
+/// (such as `tcleval(...)`) via `evaluator`, falling back gracefully to `expanded`
+/// on error so canvas rendering never blanks schematic or symbol text.
+#[must_use]
+pub fn expand_template_with_evaluator<'e>(
+    input: &str,
+    ctx: &TemplateContext<'_>,
+    evaluator: Option<&mut (dyn InlineEvaluator + 'e)>,
+) -> String {
+    let expanded = expand_template(input, ctx);
+    let Some(eval) = evaluator else {
+        return expanded;
+    };
+    if !eval.needs_eval(&expanded) {
+        return expanded;
+    }
+    let eval_ctx = EvalContext {
+        instance: Some(ctx.instance),
+        symbol: Some(ctx.symbol),
+        schematic_name: ctx.schematic_name,
+        hier_path: ctx.hier_path,
+    };
+    eval.eval_inline(&expanded, &eval_ctx).unwrap_or(expanded)
 }
 
 fn basename_with_ext(path: &str) -> &str {

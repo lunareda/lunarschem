@@ -6,17 +6,95 @@
 
 use std::collections::BTreeSet;
 
-use ferroschem_core::{Instance, Pin, Properties, Symbol, parse_template_props};
+use ferroschem_core::{
+    EvalContext, InlineEvaluator, Instance, Pin, Properties, Symbol, parse_template_props,
+};
 
 use crate::NetlistError;
 use crate::bus::{expand_label, map_pin_bus_to_instances};
-use crate::connectivity::ConnectivityGraph;
+use crate::connectivity::{ConnectivityDiagnostic, ConnectivityGraph};
+
+/// Evaluate `text` through `evaluator` when `evaluator` is `Some` and `needs_eval(text)`.
+///
+/// In non-strict mode, evaluation errors record a [`ConnectivityDiagnostic::ScriptEvalError`]
+/// and return `text` unchanged so users still see the full netlist alongside the diagnostic.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn eval_inline_if_needed<'e>(
+    text: &str,
+    evaluator: Option<&mut (dyn InlineEvaluator + 'e)>,
+    instance_index: usize,
+    instance: Option<&Instance>,
+    symbol: Option<&Symbol>,
+    schematic_name: &str,
+    hier_path: &str,
+    strict_scripts: bool,
+    diagnostics: &mut Vec<ConnectivityDiagnostic>,
+) -> Result<String, NetlistError> {
+    let Some(eval) = evaluator else {
+        return Ok(text.to_owned());
+    };
+    if !eval.needs_eval(text) {
+        return Ok(text.to_owned());
+    }
+    let ctx = EvalContext {
+        instance,
+        symbol,
+        schematic_name: Some(schematic_name),
+        hier_path,
+    };
+    match eval.eval_inline(text, &ctx) {
+        Ok(out) => Ok(out),
+        Err(message) => {
+            if strict_scripts {
+                return Err(NetlistError::ScriptEval(message));
+            }
+            diagnostics.push(ConnectivityDiagnostic::ScriptEvalError {
+                instance_index,
+                instance_name: instance.and_then(|i| i.instance_name().map(str::to_owned)),
+                expr: text.to_owned(),
+                message,
+            });
+            Ok(text.to_owned())
+        }
+    }
+}
 
 /// Return `true` when `spice_ignore` is truthy (`"true"` or `"1"`) on `inst`, its
 /// symbol template defaults, or `sym`.
 #[must_use]
 pub fn is_spice_ignored(inst: &Instance, sym: &Symbol, template_props: &Properties) -> bool {
     resolve_prop(inst, sym, template_props, "spice_ignore").is_some_and(is_truthy)
+}
+
+/// Evaluate `spice_ignore` with an optional [`InlineEvaluator`] (supporting
+/// `spice_ignore="tcleval([if ...])"`).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn is_spice_ignored_with_eval<'e>(
+    instance_index: usize,
+    inst: &Instance,
+    sym: &Symbol,
+    template_props: &Properties,
+    schematic_name: &str,
+    hier_path: &str,
+    evaluator: Option<&mut (dyn InlineEvaluator + 'e)>,
+    strict_scripts: bool,
+    diagnostics: &mut Vec<ConnectivityDiagnostic>,
+) -> Result<bool, NetlistError> {
+    let Some(raw) = resolve_prop(inst, sym, template_props, "spice_ignore") else {
+        return Ok(false);
+    };
+    let evaluated = eval_inline_if_needed(
+        raw,
+        evaluator,
+        instance_index,
+        Some(inst),
+        Some(sym),
+        schematic_name,
+        hier_path,
+        strict_scripts,
+        diagnostics,
+    )?;
+    Ok(is_truthy(&evaluated))
 }
 
 /// Return `true` when a symbol [`Pin`] has `spice_ignore=true` (or `1`).
@@ -72,13 +150,53 @@ pub fn format_spice_instance(
     schematic_name: &str,
     spiceprefix_enabled: bool,
 ) -> Result<Vec<String>, NetlistError> {
+    let mut ignored = Vec::new();
+    format_spice_instance_with_evaluator(
+        instance_index,
+        inst,
+        sym,
+        graph,
+        schematic_name,
+        spiceprefix_enabled,
+        "",
+        None,
+        false,
+        &mut ignored,
+    )
+}
+
+/// Expand `inst` into zero or more SPICE lines, running any inline expression
+/// (such as `tcleval(...)`) through `evaluator` after `@token` substitution.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn format_spice_instance_with_evaluator<'e>(
+    instance_index: usize,
+    inst: &Instance,
+    sym: &Symbol,
+    graph: &ConnectivityGraph,
+    schematic_name: &str,
+    spiceprefix_enabled: bool,
+    hier_path: &str,
+    mut evaluator: Option<&mut (dyn InlineEvaluator + 'e)>,
+    strict_scripts: bool,
+    diagnostics: &mut Vec<ConnectivityDiagnostic>,
+) -> Result<Vec<String>, NetlistError> {
     let template_props = sym
         .props
         .get("template")
         .map(parse_template_props)
         .unwrap_or_default();
 
-    if is_spice_ignored(inst, sym, &template_props) {
+    if is_spice_ignored_with_eval(
+        instance_index,
+        inst,
+        sym,
+        &template_props,
+        schematic_name,
+        hier_path,
+        evaluator.as_deref_mut(),
+        strict_scripts,
+        diagnostics,
+    )? {
         return Ok(Vec::new());
     }
 
@@ -141,7 +259,18 @@ pub fn format_spice_instance(
             elem_idx,
             pin_signals: &pin_signals,
         };
-        let expanded = expand_format_string(format_str, &ctx);
+        let mut expanded = expand_format_string(format_str, &ctx);
+        expanded = eval_inline_if_needed(
+            &expanded,
+            evaluator.as_deref_mut(),
+            instance_index,
+            Some(inst),
+            Some(sym),
+            schematic_name,
+            hier_path,
+            strict_scripts,
+            diagnostics,
+        )?;
         if is_netlist_cmd {
             push_raw_nonempty_lines(&expanded, &mut lines);
         } else {
@@ -163,6 +292,37 @@ pub fn expand_spice_attr(
     schematic_name: &str,
     spiceprefix_enabled: bool,
 ) -> String {
+    let mut ignored = Vec::new();
+    expand_spice_attr_with_eval(
+        input,
+        instance_index,
+        inst,
+        sym,
+        graph,
+        schematic_name,
+        spiceprefix_enabled,
+        "",
+        None,
+        false,
+        &mut ignored,
+    )
+    .unwrap_or_else(|_| input.to_owned())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn expand_spice_attr_with_eval<'e>(
+    input: &str,
+    instance_index: usize,
+    inst: &Instance,
+    sym: &Symbol,
+    graph: &ConnectivityGraph,
+    schematic_name: &str,
+    spiceprefix_enabled: bool,
+    hier_path: &str,
+    evaluator: Option<&mut (dyn InlineEvaluator + 'e)>,
+    strict_scripts: bool,
+    diagnostics: &mut Vec<ConnectivityDiagnostic>,
+) -> Result<String, NetlistError> {
     let template_props = sym
         .props
         .get("template")
@@ -185,7 +345,18 @@ pub fn expand_spice_attr(
         elem_idx: 0,
         pin_signals: &empty_pins,
     };
-    expand_format_string(input, &ctx)
+    let expanded = expand_format_string(input, &ctx);
+    eval_inline_if_needed(
+        &expanded,
+        evaluator,
+        instance_index,
+        Some(inst),
+        Some(sym),
+        schematic_name,
+        hier_path,
+        strict_scripts,
+        diagnostics,
+    )
 }
 
 fn distribute_pin_nets(
@@ -683,6 +854,141 @@ mod tests {
         let graph = extract_connectivity(&sch, &lib)?;
         let lines = format_spice_instance(0, &sch.instances[0], &res, &graph, "top.sch", true)?;
         assert_eq!(lines, vec!["R5[1] DATA[1] 0 10k", "R5[0] DATA[0] 0 10k"]);
+        Ok(())
+    }
+
+    struct MockInlineEval {
+        fail_on: Option<&'static str>,
+    }
+
+    impl InlineEvaluator for MockInlineEval {
+        fn needs_eval(&self, input: &str) -> bool {
+            input.contains("tcleval(")
+        }
+
+        fn eval_inline(&mut self, input: &str, _ctx: &EvalContext<'_>) -> Result<String, String> {
+            if let Some(needle) = self.fail_on
+                && input.contains(needle)
+            {
+                return Err(format!("boom on {needle}"));
+            }
+            Ok(input
+                .replace("tcleval(2k)", "2000")
+                .replace("tcleval(IGNORE)", "true"))
+        }
+    }
+
+    #[test]
+    fn evaluates_inline_format_spice_ignore_and_strict_diagnostics() -> Result<(), NetlistError> {
+        let mut res = make_res_symbol();
+        res.props.set("format", "@name @pinlist tcleval(@value)");
+        let graph = ConnectivityGraph::default();
+
+        let mut p1 = Properties::new();
+        p1.set("name", "R1");
+        p1.set("value", "2k");
+        let inst1 = Instance {
+            symbol: "devices/res.sym".into(),
+            pos: Point::default(),
+            rot: Rotation::Deg0,
+            flip: false,
+            props: p1,
+            embedded_symbol: None,
+        };
+
+        let mut p2 = Properties::new();
+        p2.set("name", "R2");
+        p2.set("spice_ignore", "tcleval(IGNORE)");
+        let inst2 = Instance {
+            symbol: "devices/res.sym".into(),
+            pos: Point::default(),
+            rot: Rotation::Deg0,
+            flip: false,
+            props: p2,
+            embedded_symbol: None,
+        };
+
+        let mut p3 = Properties::new();
+        p3.set("name", "R3");
+        p3.set("value", "FAIL_ME");
+        let inst3 = Instance {
+            symbol: "devices/res.sym".into(),
+            pos: Point::default(),
+            rot: Rotation::Deg0,
+            flip: false,
+            props: p3,
+            embedded_symbol: None,
+        };
+
+        let mut eval = MockInlineEval {
+            fail_on: Some("FAIL_ME"),
+        };
+        let mut diags = Vec::new();
+
+        let l1 = format_spice_instance_with_evaluator(
+            0,
+            &inst1,
+            &res,
+            &graph,
+            "top.sch",
+            true,
+            "",
+            Some(&mut eval),
+            false,
+            &mut diags,
+        )?;
+        assert_eq!(l1, vec!["R1 unconn unconn 2000"]);
+
+        let l2 = format_spice_instance_with_evaluator(
+            1,
+            &inst2,
+            &res,
+            &graph,
+            "top.sch",
+            true,
+            "",
+            Some(&mut eval),
+            false,
+            &mut diags,
+        )?;
+        assert!(l2.is_empty());
+
+        // Non-strict mode records diagnostic and keeps fallback text.
+        let l3 = format_spice_instance_with_evaluator(
+            2,
+            &inst3,
+            &res,
+            &graph,
+            "top.sch",
+            true,
+            "",
+            Some(&mut eval),
+            false,
+            &mut diags,
+        )?;
+        assert_eq!(l3, vec!["R3 unconn unconn tcleval(FAIL_ME)"]);
+        assert!(matches!(
+            diags.as_slice(),
+            [ConnectivityDiagnostic::ScriptEvalError {
+                instance_index: 2,
+                ..
+            }]
+        ));
+
+        // Strict mode fails hard with NetlistError::ScriptEval.
+        let err = format_spice_instance_with_evaluator(
+            2,
+            &inst3,
+            &res,
+            &graph,
+            "top.sch",
+            true,
+            "",
+            Some(&mut eval),
+            true,
+            &mut diags,
+        );
+        assert!(matches!(err, Err(NetlistError::ScriptEval(_))));
         Ok(())
     }
 }

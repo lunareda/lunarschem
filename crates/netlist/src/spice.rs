@@ -9,8 +9,8 @@ use std::fmt::Write as _;
 use serde::{Deserialize, Serialize};
 
 use ferroschem_core::{
-    Instance, PinDirection, Schematic, Symbol, SymbolResolver, parse_template_props,
-    resolve_subcircuit_sheet,
+    InlineEvaluator, Instance, PinDirection, Schematic, Symbol, SymbolResolver,
+    parse_template_props, resolve_subcircuit_sheet,
 };
 
 use crate::NetlistError;
@@ -19,8 +19,8 @@ use crate::connectivity::{
     ConnectivityDiagnostic, ConnectivityGraph, GlobalKind, SymbolRole, extract_connectivity,
 };
 use crate::spice_format::{
-    expand_spice_attr, format_spice_instance, is_pin_spice_ignored, is_spice_ignored,
-    subcircuit_default_params, symbol_cell_name,
+    eval_inline_if_needed, expand_spice_attr_with_eval, format_spice_instance_with_evaluator,
+    is_pin_spice_ignored, is_spice_ignored_with_eval, subcircuit_default_params, symbol_cell_name,
 };
 
 /// Maximum hierarchical `.subckt` nesting depth allowed in [`generate_spice`].
@@ -34,6 +34,8 @@ pub struct SpiceOptions {
     pub uppercase_subckt: bool,
     pub spiceprefix: bool,
     pub hierarchical: bool,
+    #[serde(default)]
+    pub strict_scripts: bool,
 }
 
 impl Default for SpiceOptions {
@@ -44,6 +46,7 @@ impl Default for SpiceOptions {
             uppercase_subckt: false,
             spiceprefix: true,
             hierarchical: true,
+            strict_scripts: false,
         }
     }
 }
@@ -63,10 +66,22 @@ pub fn generate_spice(
     resolver: &dyn SymbolResolver,
     options: &SpiceOptions,
 ) -> Result<SpiceNetlist, NetlistError> {
+    generate_spice_with_evaluator(schematic, resolver, options, None)
+}
+
+/// Generate a flat or hierarchical SPICE netlist, evaluating inline script attributes
+/// (such as `tcleval(...)`) via `evaluator` when provided.
+pub fn generate_spice_with_evaluator<'e>(
+    schematic: &Schematic,
+    resolver: &dyn SymbolResolver,
+    options: &SpiceOptions,
+    evaluator: Option<&'e mut (dyn InlineEvaluator + 'e)>,
+) -> Result<SpiceNetlist, NetlistError> {
     let mut out = String::new();
     let mut state = EmitState {
         resolver,
         options,
+        evaluator,
         globals: BTreeSet::new(),
         device_models: BTreeMap::new(),
         emitted_subckts: BTreeSet::new(),
@@ -80,15 +95,12 @@ pub fn generate_spice(
     // 1. Top-level header code (`type=netlist_commands` with `place=header`).
     let empty_graph = ConnectivityGraph::default();
     emit_netlist_commands(
-        &CommandEmitCtx {
-            schematic,
-            resolver,
-            graph: &empty_graph,
-            schematic_name: &options.top_name,
-            spiceprefix: options.spiceprefix,
-            placement: CommandPlacement::Header,
-            inside_subckt: false,
-        },
+        schematic,
+        &empty_graph,
+        &options.top_name,
+        CommandPlacement::Header,
+        false,
+        &mut state,
         &mut out,
     )?;
 
@@ -123,10 +135,9 @@ pub fn generate_spice(
     // 4. Ports (`*.PININFO` when `top_is_subckt`, else `*.ipin` / `*.opin` / `*.iopin`).
     emit_ports(
         schematic,
-        resolver,
         &top_graph,
         &options.top_name,
-        options,
+        &mut state,
         &mut out,
     )?;
 
@@ -142,19 +153,27 @@ pub fn generate_spice(
     // 6. Top-level body `netlist_commands` (not `header`/`end`) + `netlist_blocks["spice"]`.
     let mut body_arch = Vec::new();
     collect_netlist_commands_lines(
-        &CommandEmitCtx {
-            schematic,
-            resolver,
-            graph: &top_graph,
-            schematic_name: &options.top_name,
-            spiceprefix: options.spiceprefix,
-            placement: CommandPlacement::Body,
-            inside_subckt: false,
-        },
+        schematic,
+        &top_graph,
+        &options.top_name,
+        CommandPlacement::Body,
+        false,
+        &mut state,
         &mut body_arch,
     )?;
     if let Some(block) = schematic.netlist_blocks.get("spice") {
-        for line in block.lines() {
+        let evaluated = eval_inline_if_needed(
+            block,
+            state.evaluator.as_deref_mut(),
+            0,
+            None,
+            None,
+            &options.top_name,
+            "",
+            options.strict_scripts,
+            &mut state.diagnostics,
+        )?;
+        for line in evaluated.lines() {
             if !line.trim().is_empty() {
                 body_arch.push(line.to_owned());
             }
@@ -186,15 +205,12 @@ pub fn generate_spice(
     // 9. Top-level `place=end` `netlist_commands` and deduplicated `device_model` entries.
     let mut end_arch = Vec::new();
     collect_netlist_commands_lines(
-        &CommandEmitCtx {
-            schematic,
-            resolver,
-            graph: &top_graph,
-            schematic_name: &options.top_name,
-            spiceprefix: options.spiceprefix,
-            placement: CommandPlacement::End,
-            inside_subckt: false,
-        },
+        schematic,
+        &top_graph,
+        &options.top_name,
+        CommandPlacement::End,
+        false,
+        &mut state,
         &mut end_arch,
     )?;
     for model_text in state.device_models.values() {
@@ -224,9 +240,10 @@ pub fn generate_spice(
     })
 }
 
-struct EmitState<'a> {
-    resolver: &'a dyn SymbolResolver,
-    options: &'a SpiceOptions,
+struct EmitState<'r, 'e> {
+    resolver: &'r dyn SymbolResolver,
+    options: &'r SpiceOptions,
+    evaluator: Option<&'e mut (dyn InlineEvaluator + 'e)>,
     globals: BTreeSet<String>,
     device_models: BTreeMap<String, String>,
     emitted_subckts: BTreeSet<String>,
@@ -235,7 +252,7 @@ struct EmitState<'a> {
     diagnostics: Vec<ConnectivityDiagnostic>,
 }
 
-impl EmitState<'_> {
+impl EmitState<'_, '_> {
     fn collect_globals(&mut self, graph: &ConnectivityGraph) {
         for net in graph.nets.values() {
             if net.global_kind == Some(GlobalKind::Global) {
@@ -248,6 +265,14 @@ impl EmitState<'_> {
         }
     }
 
+    fn hier_path(&self) -> String {
+        if self.active_stack.is_empty() {
+            String::new()
+        } else {
+            format!("{}.", self.active_stack.join("."))
+        }
+    }
+
     fn record_device_model(
         &mut self,
         inst_idx: usize,
@@ -255,15 +280,16 @@ impl EmitState<'_> {
         sym: &Symbol,
         graph: &ConnectivityGraph,
         schematic_name: &str,
-    ) {
+    ) -> Result<(), NetlistError> {
         let Some(raw) = inst
             .props
             .get("device_model")
             .or_else(|| sym.props.get("device_model"))
         else {
-            return;
+            return Ok(());
         };
-        let expanded = expand_spice_attr(
+        let hier_path = self.hier_path();
+        let expanded = expand_spice_attr_with_eval(
             raw,
             inst_idx,
             inst,
@@ -271,15 +297,20 @@ impl EmitState<'_> {
             graph,
             schematic_name,
             self.options.spiceprefix,
-        );
+            &hier_path,
+            self.evaluator.as_deref_mut(),
+            self.options.strict_scripts,
+            &mut self.diagnostics,
+        )?;
         let trimmed = expanded.trim();
         if trimmed.is_empty() {
-            return;
+            return Ok(());
         }
         let key = normalize_model_key(trimmed);
         self.device_models
             .entry(key)
             .or_insert_with(|| trimmed.to_owned());
+        Ok(())
     }
 }
 
@@ -291,28 +322,34 @@ enum CommandPlacement {
     AnyInSubckt,
 }
 
-struct CommandEmitCtx<'a> {
-    schematic: &'a Schematic,
-    resolver: &'a dyn SymbolResolver,
-    graph: &'a ConnectivityGraph,
-    schematic_name: &'a str,
-    spiceprefix: bool,
+fn emit_netlist_commands(
+    schematic: &Schematic,
+    graph: &ConnectivityGraph,
+    schematic_name: &str,
     placement: CommandPlacement,
     inside_subckt: bool,
-}
-
-fn emit_netlist_commands(ctx: &CommandEmitCtx<'_>, out: &mut String) -> Result<(), NetlistError> {
+    state: &mut EmitState<'_, '_>,
+    out: &mut String,
+) -> Result<(), NetlistError> {
     let mut lines = Vec::new();
-    collect_netlist_commands_lines(ctx, &mut lines)?;
+    collect_netlist_commands_lines(
+        schematic,
+        graph,
+        schematic_name,
+        placement,
+        inside_subckt,
+        state,
+        &mut lines,
+    )?;
     if lines.is_empty() {
         return Ok(());
     }
-    let header = if ctx.placement == CommandPlacement::Header {
+    let header = if placement == CommandPlacement::Header {
         "**** begin user header code"
     } else {
         "**** begin user architecture code"
     };
-    let footer = if ctx.placement == CommandPlacement::Header {
+    let footer = if placement == CommandPlacement::Header {
         "**** end user header code"
     } else {
         "**** end user architecture code"
@@ -326,11 +363,17 @@ fn emit_netlist_commands(ctx: &CommandEmitCtx<'_>, out: &mut String) -> Result<(
 }
 
 fn collect_netlist_commands_lines(
-    ctx: &CommandEmitCtx<'_>,
+    schematic: &Schematic,
+    graph: &ConnectivityGraph,
+    schematic_name: &str,
+    placement: CommandPlacement,
+    inside_subckt: bool,
+    state: &mut EmitState<'_, '_>,
     out: &mut Vec<String>,
 ) -> Result<(), NetlistError> {
-    for (idx, inst) in ctx.schematic.instances.iter().enumerate() {
-        let Some(sym) = resolve_inst_symbol(inst, ctx.resolver) else {
+    let hier_path = state.hier_path();
+    for (idx, inst) in schematic.instances.iter().enumerate() {
+        let Some(sym) = resolve_inst_symbol(inst, state.resolver) else {
             continue;
         };
         if sym.props.get("type").map(str::trim) != Some("netlist_commands") {
@@ -341,10 +384,20 @@ fn collect_netlist_commands_lines(
             .get("template")
             .map(parse_template_props)
             .unwrap_or_default();
-        if is_spice_ignored(inst, sym, &template_props) {
+        if is_spice_ignored_with_eval(
+            idx,
+            inst,
+            sym,
+            &template_props,
+            schematic_name,
+            &hier_path,
+            state.evaluator.as_deref_mut(),
+            state.options.strict_scripts,
+            &mut state.diagnostics,
+        )? {
             continue;
         }
-        if ctx.inside_subckt {
+        if inside_subckt {
             let only_top = inst
                 .props
                 .get("only_toplevel")
@@ -360,7 +413,7 @@ fn collect_netlist_commands_lines(
             .get("place")
             .or_else(|| inst.props.get("place"))
             .map(str::trim);
-        let matches = match ctx.placement {
+        let matches = match placement {
             CommandPlacement::Header => place == Some("header"),
             CommandPlacement::End => place == Some("end"),
             CommandPlacement::Body => !matches!(place, Some("header" | "end")),
@@ -369,13 +422,17 @@ fn collect_netlist_commands_lines(
         if !matches {
             continue;
         }
-        let lines = format_spice_instance(
+        let lines = format_spice_instance_with_evaluator(
             idx,
             inst,
             sym,
-            ctx.graph,
-            ctx.schematic_name,
-            ctx.spiceprefix,
+            graph,
+            schematic_name,
+            state.options.spiceprefix,
+            &hier_path,
+            state.evaluator.as_deref_mut(),
+            state.options.strict_scripts,
+            &mut state.diagnostics,
         )?;
         out.extend(lines);
     }
@@ -384,13 +441,12 @@ fn collect_netlist_commands_lines(
 
 fn emit_ports(
     schematic: &Schematic,
-    resolver: &dyn SymbolResolver,
     graph: &ConnectivityGraph,
     schematic_name: &str,
-    options: &SpiceOptions,
+    state: &mut EmitState<'_, '_>,
     out: &mut String,
 ) -> Result<(), NetlistError> {
-    if options.top_is_subckt {
+    if state.options.top_is_subckt {
         if !graph.ports.is_empty() {
             let _ = write!(out, "*.PININFO ");
             for port in &graph.ports {
@@ -406,16 +462,27 @@ fn emit_ports(
         return Ok(());
     }
 
+    let hier_path = state.hier_path();
     for (idx, inst) in schematic.instances.iter().enumerate() {
-        let Some(sym) = resolve_inst_symbol(inst, resolver) else {
+        let Some(sym) = resolve_inst_symbol(inst, state.resolver) else {
             continue;
         };
         let role = SymbolRole::classify(sym);
         if !role.is_port() {
             continue;
         }
-        let lines =
-            format_spice_instance(idx, inst, sym, graph, schematic_name, options.spiceprefix)?;
+        let lines = format_spice_instance_with_evaluator(
+            idx,
+            inst,
+            sym,
+            graph,
+            schematic_name,
+            state.options.spiceprefix,
+            &hier_path,
+            state.evaluator.as_deref_mut(),
+            state.options.strict_scripts,
+            &mut state.diagnostics,
+        )?;
         for line in lines {
             let _ = writeln!(out, "{line}");
         }
@@ -427,10 +494,11 @@ fn emit_sheet_instances(
     schematic: &Schematic,
     graph: &ConnectivityGraph,
     schematic_name: &str,
-    state: &mut EmitState<'_>,
+    state: &mut EmitState<'_, '_>,
     out: &mut String,
 ) -> Result<Vec<(Instance, Symbol)>, NetlistError> {
     let mut subckts = Vec::new();
+    let hier_path = state.hier_path();
     for (idx, inst) in schematic.instances.iter().enumerate() {
         let Some(sym) = resolve_inst_symbol(inst, state.resolver) else {
             continue;
@@ -448,22 +516,36 @@ fn emit_sheet_instances(
             .get("template")
             .map(parse_template_props)
             .unwrap_or_default();
-        if is_spice_ignored(inst, sym, &template_props) {
+        if is_spice_ignored_with_eval(
+            idx,
+            inst,
+            sym,
+            &template_props,
+            schematic_name,
+            &hier_path,
+            state.evaluator.as_deref_mut(),
+            state.options.strict_scripts,
+            &mut state.diagnostics,
+        )? {
             continue;
         }
 
-        let lines = format_spice_instance(
+        let lines = format_spice_instance_with_evaluator(
             idx,
             inst,
             sym,
             graph,
             schematic_name,
             state.options.spiceprefix,
+            &hier_path,
+            state.evaluator.as_deref_mut(),
+            state.options.strict_scripts,
+            &mut state.diagnostics,
         )?;
         for line in lines {
             let _ = writeln!(out, "{line}");
         }
-        state.record_device_model(idx, inst, sym, graph, schematic_name);
+        state.record_device_model(idx, inst, sym, graph, schematic_name)?;
 
         if sym_type == Some("subcircuit") {
             let is_primitive = sym
@@ -483,7 +565,7 @@ fn emit_sheet_instances(
 fn emit_subcircuit_recursive(
     inst: &Instance,
     sym: &Symbol,
-    state: &mut EmitState<'_>,
+    state: &mut EmitState<'_, '_>,
     out: &mut String,
 ) -> Result<(), NetlistError> {
     let template_props = sym
@@ -522,7 +604,8 @@ fn emit_subcircuit_recursive(
             inst.symbol,
             sym.pins.len()
         );
-        let expanded = expand_spice_attr(
+        let hier_path = state.hier_path();
+        let expanded = expand_spice_attr_with_eval(
             sym_def,
             0,
             inst,
@@ -530,7 +613,11 @@ fn emit_subcircuit_recursive(
             &ConnectivityGraph::default(),
             &inst.symbol,
             state.options.spiceprefix,
-        );
+            &hier_path,
+            state.evaluator.as_deref_mut(),
+            state.options.strict_scripts,
+            &mut state.diagnostics,
+        )?;
         let _ = writeln!(out, "{expanded}");
         return Ok(());
     }
@@ -602,19 +689,28 @@ fn emit_subcircuit_recursive(
 
     let mut sub_arch = Vec::new();
     collect_netlist_commands_lines(
-        &CommandEmitCtx {
-            schematic: target.schematic,
-            resolver: state.resolver,
-            graph: &sub_graph,
-            schematic_name: &target.name,
-            spiceprefix: state.options.spiceprefix,
-            placement: CommandPlacement::AnyInSubckt,
-            inside_subckt: true,
-        },
+        target.schematic,
+        &sub_graph,
+        &target.name,
+        CommandPlacement::AnyInSubckt,
+        true,
+        state,
         &mut sub_arch,
     )?;
     if let Some(block) = target.schematic.netlist_blocks.get("spice") {
-        for line in block.lines() {
+        let hier_path = state.hier_path();
+        let evaluated = eval_inline_if_needed(
+            block,
+            state.evaluator.as_deref_mut(),
+            0,
+            None,
+            None,
+            &target.name,
+            &hier_path,
+            state.options.strict_scripts,
+            &mut state.diagnostics,
+        )?;
+        for line in evaluated.lines() {
             if !line.trim().is_empty() {
                 sub_arch.push(line.to_owned());
             }

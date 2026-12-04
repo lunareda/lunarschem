@@ -18,17 +18,21 @@
 
 use thiserror::Error;
 
+pub mod discover;
 pub mod host;
 pub mod project;
+pub mod runtime;
 #[cfg(feature = "compat-xschem")]
 pub mod tcl;
 
+pub use discover::{DEFAULT_DISCOVERY_MAX_DEPTH, DiscoveredProjectFiles, discover_project_files};
 pub use host::{ExprEvaluator, MemoryVfs, NoopHost, ScriptHost, ScriptVfs};
 #[cfg(not(target_arch = "wasm32"))]
 pub use host::{NativeVfs, TclFallbackHost};
 pub use project::{
     LibraryConfig, NetlistConfig, PdkConfig, ProjectConfig, ProjectMeta, ScriptConfig, SimConfig,
 };
+pub use runtime::{RuntimeEvaluator, ScriptRuntime};
 
 /// Safety and resource bounds enforced across all script parsing and evaluation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

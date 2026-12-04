@@ -344,7 +344,8 @@ pub fn command_catalog() -> Vec<CommandMeta> {
                     "top_is_subckt": { "type": "boolean" },
                     "uppercase_subckt": { "type": "boolean" },
                     "spiceprefix": { "type": "boolean" },
-                    "hierarchical": { "type": "boolean" }
+                    "hierarchical": { "type": "boolean" },
+                    "strict_scripts": { "type": "boolean" }
                 }
             }),
         },
@@ -709,6 +710,61 @@ pub fn command_catalog() -> Vec<CommandMeta> {
                 }
             }),
         },
+        CommandMeta {
+            id: "project.config.get",
+            label: "Get Project Configuration",
+            category: "project",
+            mutates_document: false,
+            params_schema: json!({ "type": "object", "properties": {} }),
+        },
+        CommandMeta {
+            id: "project.config.load_toml",
+            label: "Load ferroschem.toml Configuration",
+            category: "project",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "required": ["text"],
+                "properties": {
+                    "text": { "type": "string" },
+                    "source": { "type": "string" },
+                    "reset": { "type": "boolean" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "project.config.load_xschemrc",
+            label: "Load Legacy xschemrc Configuration",
+            category: "project",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "required": ["text"],
+                "properties": {
+                    "text": { "type": "string" },
+                    "path": { "type": "string" },
+                    "env": { "type": "object" },
+                    "files": { "type": "object" },
+                    "reset": { "type": "boolean" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "project.migrate_xschemrc",
+            label: "Migrate xschemrc to ferroschem.toml",
+            category: "project",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "required": ["text"],
+                "properties": {
+                    "text": { "type": "string" },
+                    "path": { "type": "string" },
+                    "env": { "type": "object" },
+                    "files": { "type": "object" }
+                }
+            }),
+        },
     ]
 }
 
@@ -743,7 +799,11 @@ impl Session {
             | "sim.config.get"
             | "sim.config.set"
             | "sim.load_raw"
-            | "sim.clear" => true,
+            | "sim.clear"
+            | "project.config.get"
+            | "project.config.load_toml"
+            | "project.config.load_xschemrc"
+            | "project.migrate_xschemrc" => true,
             "sch.wire.count"
             | "sch.wire.add"
             | "sch.instance.place"

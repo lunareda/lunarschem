@@ -7,7 +7,9 @@ use std::path::PathBuf;
 use ferroschem_engine::Session;
 use serde_json::{Value, json};
 
-use crate::assets::{autoload_hierarchy_for_netlist, open_session_from_file, write_file_with_dirs};
+use crate::assets::{
+    autoload_hierarchy_for_netlist, open_session_from_file_with_project, write_file_with_dirs,
+};
 use crate::print_usage;
 
 pub(crate) struct SpiceExportOpts {
@@ -15,6 +17,7 @@ pub(crate) struct SpiceExportOpts {
     pub(crate) uppercase_subckt: bool,
     pub(crate) hierarchical: bool,
     pub(crate) spiceprefix: bool,
+    pub(crate) strict_scripts: bool,
 }
 
 impl Default for SpiceExportOpts {
@@ -24,6 +27,7 @@ impl Default for SpiceExportOpts {
             uppercase_subckt: false,
             hierarchical: true,
             spiceprefix: true,
+            strict_scripts: false,
         }
     }
 }
@@ -33,6 +37,9 @@ pub(crate) struct NetlistCliArgs {
     pub(crate) output: Option<PathBuf>,
     pub(crate) lib_dirs: Vec<PathBuf>,
     pub(crate) descend_path: Vec<String>,
+    pub(crate) rcfile: Option<PathBuf>,
+    pub(crate) project: Option<PathBuf>,
+    pub(crate) no_rcfile: bool,
     pub(crate) opts: SpiceExportOpts,
     pub(crate) json_output: bool,
 }
@@ -42,6 +49,9 @@ pub(crate) fn parse_netlist_args(args: &[String]) -> Result<NetlistCliArgs, Stri
     let mut output: Option<PathBuf> = None;
     let mut lib_dirs = Vec::new();
     let mut descend_path = Vec::new();
+    let mut rcfile: Option<PathBuf> = None;
+    let mut project: Option<PathBuf> = None;
+    let mut no_rcfile = false;
     let mut opts = SpiceExportOpts::default();
     let mut json_output = false;
 
@@ -72,6 +82,22 @@ pub(crate) fn parse_netlist_args(args: &[String]) -> Result<NetlistCliArgs, Stri
                     .ok_or_else(|| "missing instance name after `--descend`".to_owned())?;
                 descend_path.push(val.clone());
             }
+            "--rcfile" => {
+                i += 1;
+                let val = args
+                    .get(i)
+                    .ok_or_else(|| "missing path after `--rcfile`".to_owned())?;
+                rcfile = Some(PathBuf::from(val));
+            }
+            "--project" => {
+                i += 1;
+                let val = args
+                    .get(i)
+                    .ok_or_else(|| "missing path after `--project`".to_owned())?;
+                project = Some(PathBuf::from(val));
+            }
+            "--no-rcfile" => no_rcfile = true,
+            "--strict" => opts.strict_scripts = true,
             "--top-is-subckt" => opts.top_is_subckt = true,
             "--uppercase-subckt" => opts.uppercase_subckt = true,
             "--flat" => opts.hierarchical = false,
@@ -101,6 +127,9 @@ pub(crate) fn parse_netlist_args(args: &[String]) -> Result<NetlistCliArgs, Stri
         output,
         lib_dirs,
         descend_path,
+        rcfile,
+        project,
+        no_rcfile,
         opts,
         json_output,
     })
@@ -124,6 +153,7 @@ pub(crate) fn netlist_session(
                 "uppercase_subckt": opts.uppercase_subckt,
                 "hierarchical": opts.hierarchical,
                 "spiceprefix": opts.spiceprefix,
+                "strict_scripts": opts.strict_scripts,
             }),
         )
         .map_err(|e| e.to_string())
@@ -131,8 +161,14 @@ pub(crate) fn netlist_session(
 
 pub(crate) fn run_netlist(args: &[String]) -> Result<(), String> {
     let parsed = parse_netlist_args(args)?;
-    let (mut session, search_dirs, mut loaded_files) =
-        open_session_from_file(&parsed.input, &parsed.lib_dirs, &parsed.descend_path)?;
+    let (mut session, search_dirs, mut loaded_files) = open_session_from_file_with_project(
+        &parsed.input,
+        &parsed.lib_dirs,
+        &parsed.descend_path,
+        parsed.rcfile.as_deref(),
+        parsed.project.as_deref(),
+        parsed.no_rcfile,
+    )?;
 
     let result = netlist_session(&mut session, &search_dirs, &mut loaded_files, &parsed.opts)?;
 

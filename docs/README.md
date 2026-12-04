@@ -62,6 +62,7 @@ Learn Rust step-by-step through the exact patterns used in this repo.
 43. [Web Simulation Worker, `MEMFS` Library Models, and `sim-bridge` Local Power Mode](./02-rust-for-ferroschem/43-web-sim-worker-memfs-and-local-bridge.md) — How `ngspice_worker.js`, `WebSimHost`, `sim_web_wasm.rs`, `Option<WebSimConfig>`, and `sw.js` bring offline `ngspice-wasm` and Local Power Mode to the Web IDE.
 44. [Tcl Dodekalogue Parser, Bounded `expr`, and `xschem` Engineering Helpers](./02-rust-for-ferroschem/44-tcl-dodekalogue-parser-and-expr-engine.md) — How `L1 crates/script` parses Tcl's 12 rules into `Word::Braced`/`WordPart` ASTs, evaluates `expr` with short-circuit precedence climbing, and ports `from_eng`/`to_eng`/`ev`/`ev7`/`ev0`.
 45. [Pluggable Script Hosts, `ferroschem.toml`, and Sandboxed Tcl Runtime](./02-rust-for-ferroschem/45-pluggable-script-host-project-config-and-tcl-runtime.md) — How `ProjectConfig`, `ScriptVfs`/`ScriptHost`/`ExprEvaluator`, and the feature-gated `compat-xschem` `TclInterp` evaluate `xschemrc` and `tcleval(...)` cleanly across Desktop and `wasm32`.
+46. [The `InlineEvaluator` Port, Project Config Wiring & Diagnostics](./02-rust-for-ferroschem/46-inline-evaluator-port-and-project-config-wiring.md) — How `L0 core::eval` decouples `L1 script` from `netlist` and `render`, evaluates multi-span `tcleval(...)`, discovers `xschemrc`/`ferroschem.toml` safely, and wires `project.*` commands across `engine` and CLI.
 
 ### Part 3: FerroSchem Architecture (`03-architecture/`)
 Learn how FerroSchem's engine, UI, and AI assistant fit together.
