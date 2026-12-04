@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 use crate::icons;
+use crate::ngspice_wasm::{DEFAULT_OUT_DIR as DEFAULT_NGSPICE_DIR, has_built_artifacts};
 
 const DEFAULT_WEB_SRC_DIR: &str = "apps/ferroschem-web";
 const DEFAULT_OUT_DIR: &str = "apps/ferroschem-web/dist";
@@ -21,6 +22,7 @@ pub struct WebBuildOptions {
     pub release: bool,
     pub stage_only: bool,
     pub out_dir: PathBuf,
+    pub ngspice_dir: PathBuf,
 }
 
 impl Default for WebBuildOptions {
@@ -29,6 +31,7 @@ impl Default for WebBuildOptions {
             release: false,
             stage_only: false,
             out_dir: PathBuf::from(DEFAULT_OUT_DIR),
+            ngspice_dir: PathBuf::from(DEFAULT_NGSPICE_DIR),
         }
     }
 }
@@ -59,6 +62,16 @@ impl WebBuildOptions {
                         return Err("`--out-dir` path cannot be empty".to_owned());
                     }
                     opts.out_dir = PathBuf::from(dir);
+                }
+                "--ngspice-dir" => {
+                    idx += 1;
+                    let Some(dir) = args.get(idx) else {
+                        return Err("missing path after `--ngspice-dir`".to_owned());
+                    };
+                    if dir.is_empty() {
+                        return Err("`--ngspice-dir` path cannot be empty".to_owned());
+                    }
+                    opts.ngspice_dir = PathBuf::from(dir);
                 }
                 other => {
                     return Err(format!("unknown `xtask web` option: `{other}`"));
@@ -100,12 +113,13 @@ pub fn run_web(args: &[String]) -> ExitCode {
 
 fn print_usage() {
     eprintln!(
-        "usage: cargo xtask web [--release] [--stage-only] [--out-dir <path>]\n\
+        "usage: cargo xtask web [--release] [--stage-only] [--out-dir <path>] [--ngspice-dir <path>]\n\
          \n\
          options:\n\
-           --release       Build wasm32-unknown-unknown with --release (and run wasm-opt -Os if installed)\n\
-           --stage-only    Stage index.html, manifest, icons, and stamped sw.js without rebuilding WASM\n\
-           --out-dir PATH  Output directory (default: {DEFAULT_OUT_DIR})"
+           --release           Build wasm32-unknown-unknown with --release (and run wasm-opt -Os if installed)\n\
+           --stage-only        Stage index.html, manifest, icons, sim/, and stamped sw.js without rebuilding WASM\n\
+           --out-dir PATH      Output directory (default: {DEFAULT_OUT_DIR})\n\
+           --ngspice-dir PATH  Directory containing ngspice.js + ngspice.wasm (default: {DEFAULT_NGSPICE_DIR})"
     );
 }
 
@@ -120,7 +134,11 @@ pub fn build_and_stage_web(opts: &WebBuildOptions) -> Result<String, String> {
             maybe_run_wasm_opt(&pkg_dir.join("ferroschem_web_bg.wasm"))?;
         }
     }
-    stage_web_assets(Path::new(DEFAULT_WEB_SRC_DIR), &opts.out_dir)
+    stage_web_assets(
+        Path::new(DEFAULT_WEB_SRC_DIR),
+        &opts.ngspice_dir,
+        &opts.out_dir,
+    )
 }
 
 fn ensure_wasm_bindgen_available() -> Result<(), String> {
@@ -209,9 +227,14 @@ fn maybe_run_wasm_opt(wasm_bg_path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Stage `index.html`, `manifest.webmanifest`, icons, and content-hashed `sw.js`
-/// from `web_src_dir` into `out_dir`, returning the stamped 16-hex cache version.
-pub fn stage_web_assets(web_src_dir: &Path, out_dir: &Path) -> Result<String, String> {
+/// Stage `index.html`, `manifest.webmanifest`, icons, optional `sim/` assets,
+/// and content-hashed `sw.js` from `web_src_dir` + `ngspice_dir` into `out_dir`,
+/// returning the stamped 16-hex cache version.
+pub fn stage_web_assets(
+    web_src_dir: &Path,
+    ngspice_dir: &Path,
+    out_dir: &Path,
+) -> Result<String, String> {
     fs::create_dir_all(out_dir)
         .map_err(|err| format!("failed to create `{}`: {err}", out_dir.display()))?;
 
@@ -228,6 +251,7 @@ pub fn stage_web_assets(web_src_dir: &Path, out_dir: &Path) -> Result<String, St
     }
 
     icons::stage_icons(&web_src_dir.join("icons/icon.svg"), &out_dir.join("icons"))?;
+    stage_sim_assets(web_src_dir, ngspice_dir, out_dir)?;
 
     let cache_version = compute_bundle_hash(out_dir)?;
 
@@ -246,6 +270,68 @@ pub fn stage_web_assets(web_src_dir: &Path, out_dir: &Path) -> Result<String, St
         .map_err(|err| format!("failed to write `{}`: {err}", sw_dst.display()))?;
 
     Ok(cache_version)
+}
+
+fn stage_sim_assets(web_src_dir: &Path, ngspice_dir: &Path, out_dir: &Path) -> Result<(), String> {
+    let sim_out = out_dir.join("sim");
+    let sim_src = web_src_dir.join("sim");
+
+    if sim_src.is_dir() {
+        fs::create_dir_all(&sim_out)
+            .map_err(|err| format!("failed to create `{}`: {err}", sim_out.display()))?;
+        let entries = fs::read_dir(&sim_src)
+            .map_err(|err| format!("failed to read `{}`: {err}", sim_src.display()))?;
+        for entry in entries {
+            let entry = entry.map_err(|err| format!("failed to read sim entry: {err}"))?;
+            let path = entry.path();
+            if path.is_file()
+                && path.extension().and_then(|e| e.to_str()) == Some("js")
+                && let Some(name) = path.file_name()
+            {
+                let dst = sim_out.join(name);
+                fs::copy(&path, &dst).map_err(|err| {
+                    format!(
+                        "failed to copy `{}` to `{}`: {err}",
+                        path.display(),
+                        dst.display()
+                    )
+                })?;
+            }
+        }
+    }
+
+    if has_built_artifacts(ngspice_dir) {
+        fs::create_dir_all(&sim_out)
+            .map_err(|err| format!("failed to create `{}`: {err}", sim_out.display()))?;
+        for artifact in ["ngspice.js", "ngspice.wasm"] {
+            let src = ngspice_dir.join(artifact);
+            let dst = sim_out.join(artifact);
+            fs::copy(&src, &dst).map_err(|err| {
+                format!(
+                    "failed to copy `{}` to `{}`: {err}",
+                    src.display(),
+                    dst.display()
+                )
+            })?;
+        }
+        println!(
+            "Staged ngspice-wasm runtime from `{}` into `{}`",
+            ngspice_dir.display(),
+            sim_out.display()
+        );
+    } else {
+        for stale in ["ngspice.js", "ngspice.wasm"] {
+            let dst = sim_out.join(stale);
+            if dst.exists() {
+                let _ = fs::remove_file(&dst);
+            }
+        }
+        println!(
+            "info: ngspice-wasm artifacts not found in `{}`; skipping `dist/sim/ngspice.{{js,wasm}}` (run `cargo xtask ngspice-wasm` to enable in-browser simulation)",
+            ngspice_dir.display()
+        );
+    }
+    Ok(())
 }
 
 fn compute_bundle_hash(out_dir: &Path) -> Result<String, String> {
@@ -340,16 +426,24 @@ mod tests {
             ParseOutcome::Run(WebBuildOptions::default())
         );
 
-        let custom: Vec<String> = ["--release", "--stage-only", "--out-dir", "custom/dist"]
-            .into_iter()
-            .map(str::to_owned)
-            .collect();
+        let custom: Vec<String> = [
+            "--release",
+            "--stage-only",
+            "--out-dir",
+            "custom/dist",
+            "--ngspice-dir",
+            "custom/sim",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
         assert_eq!(
             WebBuildOptions::parse(&custom)?,
             ParseOutcome::Run(WebBuildOptions {
                 release: true,
                 stage_only: true,
                 out_dir: PathBuf::from("custom/dist"),
+                ngspice_dir: PathBuf::from("custom/sim"),
             })
         );
 
@@ -358,6 +452,9 @@ mod tests {
 
         let missing_dir = vec!["--out-dir".to_owned()];
         assert!(WebBuildOptions::parse(&missing_dir).is_err());
+
+        let missing_sim_dir = vec!["--ngspice-dir".to_owned()];
+        assert!(WebBuildOptions::parse(&missing_sim_dir).is_err());
 
         let unknown = vec!["--bogus".to_owned()];
         assert!(WebBuildOptions::parse(&unknown).is_err());
@@ -369,6 +466,7 @@ mod tests {
     -> Result<(), String> {
         let temp = TempDirGuard::new("stage")?;
         let out_dir = temp.0.join("dist");
+        let missing_sim = temp.0.join("missing-sim");
         let pkg_dir = out_dir.join("pkg");
         fs::create_dir_all(&pkg_dir).map_err(|err| err.to_string())?;
         fs::write(
@@ -383,7 +481,7 @@ mod tests {
         let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         let web_src = manifest_dir.join("..").join("apps/ferroschem-web");
 
-        let v1 = stage_web_assets(&web_src, &out_dir)?;
+        let v1 = stage_web_assets(&web_src, &missing_sim, &out_dir)?;
         assert_eq!(v1.len(), 16);
         assert!(
             v1.chars()
@@ -405,20 +503,36 @@ mod tests {
                 "missing staged file `{expected}`"
             );
         }
+        assert!(!out_dir.join("sim/ngspice.wasm").exists());
 
         let sw_text = fs::read_to_string(out_dir.join("sw.js")).map_err(|err| err.to_string())?;
         assert!(!sw_text.contains(CACHE_VERSION_PLACEHOLDER));
         assert!(sw_text.contains(&v1));
 
         // Re-running over the exact same staged directory yields the identical hash.
-        let v1_repeat = stage_web_assets(&web_src, &out_dir)?;
+        let v1_repeat = stage_web_assets(&web_src, &missing_sim, &out_dir)?;
         assert_eq!(v1, v1_repeat);
 
         // Changing the WASM artifact must bust the stamped Service Worker cache version.
         fs::write(pkg_dir.join("ferroschem_web_bg.wasm"), b"wasm-v2")
             .map_err(|err| err.to_string())?;
-        let v2 = stage_web_assets(&web_src, &out_dir)?;
+        let v2 = stage_web_assets(&web_src, &missing_sim, &out_dir)?;
         assert_ne!(v1, v2);
+
+        // Staging built ngspice-wasm artifacts copies them into `dist/sim/` and busts `sw.js`.
+        let sim_dir = temp.0.join("ngspice-wasm");
+        fs::create_dir_all(&sim_dir).map_err(|err| err.to_string())?;
+        fs::write(sim_dir.join("ngspice.js"), b"function createNgspice(){}")
+            .map_err(|err| err.to_string())?;
+        fs::write(sim_dir.join("ngspice.wasm"), b"ngspice-v1").map_err(|err| err.to_string())?;
+        let v3 = stage_web_assets(&web_src, &sim_dir, &out_dir)?;
+        assert!(out_dir.join("sim/ngspice.js").is_file());
+        assert!(out_dir.join("sim/ngspice.wasm").is_file());
+        assert_ne!(v2, v3);
+
+        fs::write(sim_dir.join("ngspice.wasm"), b"ngspice-v2").map_err(|err| err.to_string())?;
+        let v4 = stage_web_assets(&web_src, &sim_dir, &out_dir)?;
+        assert_ne!(v3, v4);
         Ok(())
     }
 }
