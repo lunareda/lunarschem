@@ -109,6 +109,38 @@ impl ScriptRuntime {
             host,
         }
     }
+
+    /// Evaluate a Tcl script in pure Rust first, optionally falling back to an
+    /// external [`crate::TclFallbackHost`] ONLY when `config.scripts.allow_tcl_fallback`
+    /// is explicitly enabled and pure-Rust evaluation fails with [`ScriptError::Eval`].
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn eval_tcl_with_fallback(
+        &mut self,
+        script: &str,
+        vfs: &dyn ScriptVfs,
+        host: &mut dyn ScriptHost,
+        fallback: Option<&dyn crate::TclFallbackHost>,
+    ) -> Result<String, ScriptError> {
+        #[cfg(feature = "compat-xschem")]
+        let pure_res = self.tcl.eval(script, vfs, host);
+        #[cfg(not(feature = "compat-xschem"))]
+        let pure_res: Result<String, ScriptError> = {
+            let _ = (vfs, host);
+            Err(ScriptError::Eval("compat-xschem feature disabled".into()))
+        };
+
+        match pure_res {
+            Ok(out) => Ok(out),
+            Err(ScriptError::Eval(_)) if self.config.scripts.allow_tcl_fallback => {
+                if let Some(fb) = fallback {
+                    fb.eval_tcl(script)
+                } else {
+                    pure_res
+                }
+            }
+            Err(err) => Err(err),
+        }
+    }
 }
 
 /// Borrowed adapter implementing [`ferroschem_core::InlineEvaluator`] over [`ScriptRuntime`].
@@ -373,6 +405,38 @@ mod tests {
         {
             assert!(!eval.needs_eval("tcleval(1+1)"));
             assert_eq!(eval.eval_inline("plain", &ctx), Ok("plain".into()));
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn tcl_fallback_is_opt_in_and_never_bypasses_step_limits() {
+        struct MockFallback;
+        impl crate::TclFallbackHost for MockFallback {
+            fn eval_tcl(&self, script: &str) -> Result<String, ScriptError> {
+                Ok(format!("fallback:{script}"))
+            }
+        }
+
+        let mut rt = ScriptRuntime::new();
+        let vfs = MemoryVfs::new("/work");
+        let mut host = NoopHost;
+        let fb = MockFallback;
+
+        // Default: `allow_tcl_fallback == false` -> never calls fallback.
+        let denied = rt.eval_tcl_with_fallback("package require Tk", &vfs, &mut host, Some(&fb));
+        assert!(matches!(denied, Err(ScriptError::Eval(_))));
+
+        // Opt-in: `allow_tcl_fallback == true` -> calls fallback on Eval error...
+        rt.config.scripts.allow_tcl_fallback = true;
+        let allowed = rt.eval_tcl_with_fallback("package require Tk", &vfs, &mut host, Some(&fb));
+        assert_eq!(allowed, Ok("fallback:package require Tk".into()));
+
+        // ...but NEVER bypasses safety/step limits!
+        #[cfg(feature = "compat-xschem")]
+        {
+            let limited = rt.eval_tcl_with_fallback("while {1} {}", &vfs, &mut host, Some(&fb));
+            assert!(matches!(limited, Err(ScriptError::LimitExceeded(_))));
         }
     }
 }

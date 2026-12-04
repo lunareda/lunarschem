@@ -518,6 +518,8 @@ fn live_ngspice_end_to_end_into_waveform_viewer_and_op_badges() -> Result<(), Bo
         deck,
         timeout_ms,
         working_dir,
+        spiceinit,
+        ..
     } = &reqs[0]
     else {
         return Err(format!("expected RunSimulation, got {:?}", reqs[0]).into());
@@ -528,6 +530,7 @@ fn live_ngspice_end_to_end_into_waveform_viewer_and_op_badges() -> Result<(), Bo
         timeout_ms: *timeout_ms,
         working_dir: working_dir.clone(),
         extra_files: Vec::new(),
+        spiceinit: spiceinit.clone(),
     })?;
 
     app.deliver_sim_result(
@@ -746,6 +749,8 @@ fn probe_tool_current_clamp_differential_drag_and_alt_power_live_ngspice()
         deck,
         timeout_ms,
         working_dir,
+        spiceinit,
+        ..
     } = &reqs[0]
     else {
         return Err(format!("expected RunSimulation, got {:?}", reqs[0]).into());
@@ -757,6 +762,7 @@ fn probe_tool_current_clamp_differential_drag_and_alt_power_live_ngspice()
         timeout_ms: *timeout_ms,
         working_dir: working_dir.clone(),
         extra_files: Vec::new(),
+        spiceinit: spiceinit.clone(),
     })?;
     app.deliver_sim_result(
         *run_id,

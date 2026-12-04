@@ -405,6 +405,39 @@ fn cli_sim_bridge_serves_health_cors_auth_safety_and_live_ngspice()
     let model_ds = parse_raw_bytes(&base64::decode(model_b64)?)?;
     assert_eq!(model_ds.plots.len(), 1);
 
+    // 7. Safe sanitized `spiceinit` succeeds over sim-bridge, while unsafe directive returns HTTP 400.
+    let safe_init_payload = serde_json::to_vec(&json!({
+        "deck": "* bridge safe spiceinit\nV1 in 0 1.5\nR1 in 0 1k\n.op\n.end\n",
+        "spiceinit": "set ngbehavior=hsa ; safe\noption klu\n",
+    }))?;
+    let (status_safe_init, _, _) = send_http_request(
+        addr,
+        "POST",
+        "/v1/sim/run",
+        &[
+            ("Authorization", &auth_hdr),
+            ("Origin", "http://127.0.0.1:8765"),
+        ],
+        Some(&safe_init_payload),
+    )?;
+    assert_eq!(status_safe_init, 200);
+
+    let unsafe_init_payload = serde_json::to_vec(&json!({
+        "deck": "* bridge unsafe spiceinit\nV1 in 0 1.5\nR1 in 0 1k\n.op\n.end\n",
+        "spiceinit": "shell whoami\n",
+    }))?;
+    let (status_unsafe_init, _, _) = send_http_request(
+        addr,
+        "POST",
+        "/v1/sim/run",
+        &[
+            ("Authorization", &auth_hdr),
+            ("Origin", "http://127.0.0.1:8765"),
+        ],
+        Some(&unsafe_init_payload),
+    )?;
+    assert_eq!(status_unsafe_init, 400);
+
     drop(guard);
     Ok(())
 }

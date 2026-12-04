@@ -26,6 +26,8 @@ pub struct SimRequest {
     pub working_dir: Option<String>,
     #[serde(default)]
     pub extra_files: Vec<(String, String)>,
+    #[serde(default)]
+    pub spiceinit: Option<String>,
 }
 
 impl SimRequest {
@@ -37,6 +39,7 @@ impl SimRequest {
             timeout_ms: DEFAULT_TIMEOUT_MS,
             working_dir: None,
             extra_files: Vec::new(),
+            spiceinit: None,
         }
     }
 }

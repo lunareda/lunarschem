@@ -15,8 +15,8 @@ use ferroschem_sim::{
 use serde_json::{Value, json};
 
 use crate::assets::{
-    autoload_hierarchy_for_netlist, infer_render_format, open_session_from_file, read_bounded_utf8,
-    write_file_with_dirs,
+    autoload_hierarchy_for_netlist, infer_render_format, open_session_from_file_with_project,
+    read_bounded_utf8, write_file_with_dirs,
 };
 use crate::print_usage;
 
@@ -25,6 +25,10 @@ pub(crate) struct SimCliArgs {
     pub(crate) raw_input: Option<PathBuf>,
     pub(crate) lib_dirs: Vec<PathBuf>,
     pub(crate) descend_path: Vec<String>,
+    pub(crate) rcfile: Option<PathBuf>,
+    pub(crate) project: Option<PathBuf>,
+    pub(crate) no_rcfile: bool,
+    pub(crate) spiceinit: Option<PathBuf>,
     pub(crate) config: AnalysisConfig,
     pub(crate) deck_out: Option<PathBuf>,
     pub(crate) raw_out: Option<PathBuf>,
@@ -51,6 +55,10 @@ pub(crate) fn parse_sim_args(args: &[String]) -> Result<SimCliArgs, String> {
     let mut raw_input: Option<PathBuf> = None;
     let mut lib_dirs = Vec::new();
     let mut descend_path = Vec::new();
+    let mut rcfile: Option<PathBuf> = None;
+    let mut project: Option<PathBuf> = None;
+    let mut no_rcfile = false;
+    let mut spiceinit: Option<PathBuf> = None;
     let mut config = AnalysisConfig::default();
     let mut deck_out: Option<PathBuf> = None;
     let mut raw_out: Option<PathBuf> = None;
@@ -78,6 +86,18 @@ pub(crate) fn parse_sim_args(args: &[String]) -> Result<SimCliArgs, String> {
             }
             "--descend" => {
                 descend_path.push(next_val(args, &mut i, "--descend")?);
+            }
+            "--rcfile" => {
+                rcfile = Some(PathBuf::from(next_val(args, &mut i, "--rcfile")?));
+            }
+            "--project" => {
+                project = Some(PathBuf::from(next_val(args, &mut i, "--project")?));
+            }
+            "--no-rcfile" => {
+                no_rcfile = true;
+            }
+            "--spiceinit" => {
+                spiceinit = Some(PathBuf::from(next_val(args, &mut i, "--spiceinit")?));
             }
             "--op" => {
                 config.mode = AnalysisMode::Op;
@@ -213,6 +233,10 @@ pub(crate) fn parse_sim_args(args: &[String]) -> Result<SimCliArgs, String> {
         raw_input,
         lib_dirs,
         descend_path,
+        rcfile,
+        project,
+        no_rcfile,
+        spiceinit,
         config,
         deck_out,
         raw_out,
@@ -262,12 +286,31 @@ pub(crate) fn run_sim(args: &[String]) -> Result<(), String> {
         run_meta = Some(loaded);
     } else if let Some(input_path) = &parsed.input {
         let direct_deck = if is_spice_deck_path(input_path) {
+            let start_dir = input_path
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new("."));
+            session
+                .discover_and_load_project_files(
+                    start_dir,
+                    parsed.rcfile.as_deref(),
+                    parsed.project.as_deref(),
+                    parsed.no_rcfile,
+                )
+                .map_err(|e| e.to_string())?;
             let file = File::open(input_path)
                 .map_err(|e| format!("failed to open {}: {e}", input_path.display()))?;
             Some(read_bounded_utf8(file, MAX_DECK_BYTES as u64)?)
         } else {
             let (loaded_session, search_dirs, mut loaded_files) =
-                open_session_from_file(input_path, &parsed.lib_dirs, &parsed.descend_path)?;
+                open_session_from_file_with_project(
+                    input_path,
+                    &parsed.lib_dirs,
+                    &parsed.descend_path,
+                    parsed.rcfile.as_deref(),
+                    parsed.project.as_deref(),
+                    parsed.no_rcfile,
+                )?;
             session = loaded_session;
             session
                 .execute("sim.config.set", &cfg_val)
@@ -293,6 +336,20 @@ pub(crate) fn run_sim(args: &[String]) -> Result<(), String> {
             write_file_with_dirs(deck_out, deck_text.as_bytes())?;
         }
 
+        let explicit_spiceinit = if let Some(sp_path) = &parsed.spiceinit {
+            let sp_str = sp_path.to_string_lossy();
+            session
+                .resolve_spiceinit(Some(sp_str.as_ref()))
+                .map_err(|e| e.to_string())?
+                .map(|s| s.text)
+                .filter(|s| !s.trim().is_empty())
+        } else {
+            prepared
+                .get("spiceinit")
+                .and_then(Value::as_str)
+                .map(ToOwned::to_owned)
+        };
+
         let backend = match &parsed.ngspice_bin {
             Some(bin) => NativeNgspiceBackend::with_binary(bin),
             None => NativeNgspiceBackend::default(),
@@ -307,6 +364,7 @@ pub(crate) fn run_sim(args: &[String]) -> Result<(), String> {
             timeout_ms: parsed.config.effective_timeout_ms(),
             working_dir,
             extra_files: Vec::new(),
+            spiceinit: explicit_spiceinit,
         };
         let sim_out = backend.run(&req).map_err(|e| e.to_string())?;
 

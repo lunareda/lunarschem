@@ -362,11 +362,20 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
                 tab_id,
                 deck,
                 timeout_ms,
+                spiceinit,
+                spiceinit_wasm,
                 ..
             } => {
-                hosts
-                    .sim
-                    .dispatch_run(ui, &hosts.library, run_id, tab_id, deck, timeout_ms);
+                hosts.sim.dispatch_run(
+                    ui,
+                    &hosts.library,
+                    run_id,
+                    tab_id,
+                    deck,
+                    timeout_ms,
+                    spiceinit,
+                    spiceinit_wasm,
+                );
             }
             PlatformRequest::CancelSimulation { run_id } => {
                 hosts.sim.dispatch_cancel(run_id);

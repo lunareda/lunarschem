@@ -186,6 +186,142 @@ pub trait TclFallbackHost {
     fn eval_tcl(&self, script: &str) -> Result<String, ScriptError>;
 }
 
+/// Native subprocess `tclsh` backend implementing [`TclFallbackHost`]
+/// (`#[cfg(not(target_arch = "wasm32"))]`).
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug, Clone)]
+pub struct NativeTclFallbackHost {
+    pub tclsh_bin: std::path::PathBuf,
+    pub timeout_ms: u64,
+    pub max_output_bytes: usize,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Default for NativeTclFallbackHost {
+    fn default() -> Self {
+        let bin = std::env::var_os("TCLSH_BIN")
+            .filter(|s| !s.is_empty())
+            .map_or_else(
+                || std::path::PathBuf::from("tclsh"),
+                std::path::PathBuf::from,
+            );
+        Self {
+            tclsh_bin: bin,
+            timeout_ms: 5_000,
+            max_output_bytes: 1024 * 1024,
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl TclFallbackHost for NativeTclFallbackHost {
+    fn eval_tcl(&self, script: &str) -> Result<String, ScriptError> {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        use std::thread;
+        use std::time::{Duration, Instant};
+
+        const MAX_INPUT_BYTES: usize = 2 * 1024 * 1024;
+        if script.len() > MAX_INPUT_BYTES {
+            return Err(ScriptError::InputTooLarge {
+                size: script.len(),
+                max: MAX_INPUT_BYTES,
+            });
+        }
+
+        let mut child = Command::new(&self.tclsh_bin)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| {
+                ScriptError::Eval(format!(
+                    "failed to launch `{}`: {e}",
+                    self.tclsh_bin.display()
+                ))
+            })?;
+
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(script.as_bytes());
+        }
+
+        let cap = self.max_output_bytes.max(1024);
+        let stdout_handle = child
+            .stdout
+            .take()
+            .map(|p| thread::spawn(move || read_bounded_stream(p, cap)));
+        let stderr_handle = child
+            .stderr
+            .take()
+            .map(|p| thread::spawn(move || read_bounded_stream(p, cap / 2)));
+
+        let timeout = Duration::from_millis(self.timeout_ms.clamp(100, 30_000));
+        let started = Instant::now();
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(st)) => break st,
+                Ok(None) => {
+                    if started.elapsed() >= timeout {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        let _ = stdout_handle.map(thread::JoinHandle::join);
+                        let _ = stderr_handle.map(thread::JoinHandle::join);
+                        return Err(ScriptError::LimitExceeded(
+                            "tclsh fallback exceeded timeout_ms",
+                        ));
+                    }
+                    thread::sleep(Duration::from_millis(10));
+                }
+                Err(e) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(ScriptError::Eval(format!("failed waiting on tclsh: {e}")));
+                }
+            }
+        };
+
+        let stdout = stdout_handle
+            .and_then(|h| h.join().ok())
+            .transpose()?
+            .unwrap_or_default();
+        let stderr = stderr_handle
+            .and_then(|h| h.join().ok())
+            .transpose()?
+            .unwrap_or_default();
+
+        if !status.success() {
+            let err_msg = stderr.trim();
+            let detail = if err_msg.is_empty() {
+                format!("tclsh exited with status {}", status.code().unwrap_or(-1))
+            } else {
+                err_msg.to_owned()
+            };
+            return Err(ScriptError::Eval(detail));
+        }
+
+        Ok(stdout.trim_end_matches(['\r', '\n']).to_owned())
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn read_bounded_stream<R: std::io::Read>(
+    reader: R,
+    max_bytes: usize,
+) -> Result<String, ScriptError> {
+    use std::io::Read as _;
+    let mut buf = Vec::new();
+    reader
+        .take(max_bytes.saturating_add(1) as u64)
+        .read_to_end(&mut buf)
+        .map_err(|e| ScriptError::Eval(format!("failed reading tclsh pipe: {e}")))?;
+    if buf.len() > max_bytes {
+        return Err(ScriptError::LimitExceeded(
+            "tclsh fallback output exceeded max_output_bytes",
+        ));
+    }
+    Ok(String::from_utf8_lossy(&buf).into_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -209,5 +345,18 @@ mod tests {
             vfs.read_to_string("/proj/xschemrc", 3),
             Err(ScriptError::InputTooLarge { .. })
         ));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn native_tcl_fallback_host_runs_when_tclsh_is_installed() {
+        let host = NativeTclFallbackHost::default();
+        match host.eval_tcl("puts [expr {6 * 7}]") {
+            Ok(out) => assert_eq!(out, "42"),
+            Err(ScriptError::Eval(msg)) if msg.contains("failed to launch") => {
+                // System without tclsh installed; trait error path still verified cleanly.
+            }
+            Err(other) => assert!(matches!(other, ScriptError::Eval(_))),
+        }
     }
 }

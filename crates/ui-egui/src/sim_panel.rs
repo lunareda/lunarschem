@@ -288,6 +288,15 @@ impl FerroSchemUi {
             summary: summary.clone(),
         };
 
+        let spiceinit = prepared
+            .get("spiceinit")
+            .and_then(Value::as_str)
+            .map(ToOwned::to_owned);
+        let spiceinit_wasm = prepared
+            .get("spiceinit_wasm")
+            .and_then(Value::as_str)
+            .map(ToOwned::to_owned);
+
         let working_dir = self
             .source_path
             .as_deref()
@@ -303,6 +312,8 @@ impl FerroSchemUi {
             deck,
             timeout_ms,
             working_dir,
+            spiceinit,
+            spiceinit_wasm,
         });
         if self.auto_fit_on_sim {
             self.pending_fit = true;

@@ -68,6 +68,8 @@ pub enum PlatformRequest {
         deck: String,
         timeout_ms: u64,
         working_dir: Option<String>,
+        spiceinit: Option<String>,
+        spiceinit_wasm: Option<String>,
     },
     /// Cancel an in-flight asynchronous simulation run.
     CancelSimulation { run_id: u64 },

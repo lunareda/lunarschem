@@ -364,6 +364,8 @@ pub(crate) fn process_platform_requests(
                 deck,
                 timeout_ms,
                 working_dir,
+                spiceinit,
+                ..
             } => {
                 sim_host.dispatch_run(
                     run_id,
@@ -373,6 +375,7 @@ pub(crate) fn process_platform_requests(
                         timeout_ms,
                         working_dir,
                         extra_files: Vec::new(),
+                        spiceinit,
                     },
                 );
                 Ok(())

@@ -171,6 +171,8 @@ mod tests {
             deck,
             timeout_ms,
             working_dir,
+            spiceinit,
+            ..
         } = &reqs[0]
         {
             host.dispatch_run(
@@ -181,6 +183,7 @@ mod tests {
                     timeout_ms: *timeout_ms,
                     working_dir: working_dir.clone(),
                     extra_files: Vec::new(),
+                    spiceinit: spiceinit.clone(),
                 },
             );
         }
@@ -201,6 +204,8 @@ mod tests {
             deck,
             timeout_ms,
             working_dir,
+            spiceinit,
+            ..
         } = &reqs2[0]
         {
             host.cancel(*run_id);
@@ -213,6 +218,7 @@ mod tests {
                     timeout_ms: *timeout_ms,
                     working_dir: working_dir.clone(),
                     extra_files: Vec::new(),
+                    spiceinit: spiceinit.clone(),
                 },
             );
         }
@@ -240,6 +246,8 @@ mod tests {
             deck,
             timeout_ms,
             working_dir,
+            spiceinit,
+            ..
         } = &reqs3[0]
         {
             fail_host.dispatch_run(
@@ -250,6 +258,7 @@ mod tests {
                     timeout_ms: *timeout_ms,
                     working_dir: working_dir.clone(),
                     extra_files: Vec::new(),
+                    spiceinit: spiceinit.clone(),
                 },
             );
         }

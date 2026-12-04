@@ -16,7 +16,7 @@ use crate::sim_web::{
 const activeWasmRuns = new Map();
 const activeFetchControllers = new Map();
 
-export function js_run_wasm_sim(runId, deck, timeoutMs, modelFilesJson) {
+export function js_run_wasm_sim(runId, deck, timeoutMs, modelFilesJson, spiceinitText) {
   return new Promise((resolve) => {
     let modelFiles = [];
     try {
@@ -94,6 +94,7 @@ export function js_run_wasm_sim(runId, deck, timeoutMs, modelFilesJson) {
       runId,
       deck,
       modelFiles,
+      spiceinit: spiceinitText || "",
     });
   });
 }
@@ -150,7 +151,7 @@ export async function js_bridge_health(bridgeUrl) {
   }
 }
 
-export async function js_bridge_run_sim(runId, bridgeUrl, token, deck, timeoutMs, modelFilesJson) {
+export async function js_bridge_run_sim(runId, bridgeUrl, token, deck, timeoutMs, modelFilesJson, spiceinitText) {
   const controller = new AbortController();
   activeFetchControllers.set(runId, controller);
   const clampedMs = Math.max(500, Math.min(Number(timeoutMs) || 30000, 300000));
@@ -163,6 +164,10 @@ export async function js_bridge_run_sim(runId, bridgeUrl, token, deck, timeoutMs
   }
 
   try {
+    const payload = { deck, timeout_ms: clampedMs, model_files: modelFiles };
+    if (spiceinitText && spiceinitText.trim().length > 0) {
+      payload.spiceinit = spiceinitText;
+    }
     const resp = await fetch(bridgeUrl + "/v1/sim/run", {
       method: "POST",
       mode: "cors",
@@ -170,7 +175,7 @@ export async function js_bridge_run_sim(runId, bridgeUrl, token, deck, timeoutMs
         "Content-Type": "application/json",
         "Authorization": "Bearer " + token,
       },
-      body: JSON.stringify({ deck, timeout_ms: clampedMs, model_files: modelFiles }),
+      body: JSON.stringify(payload),
       signal: controller.signal,
     });
     const text = await resp.text();
@@ -210,6 +215,7 @@ extern "C" {
         deck: String,
         timeout_ms: f64,
         model_files_json: String,
+        spiceinit_text: String,
     ) -> js_sys::Promise;
     fn js_cancel_sim(run_id: f64);
     fn js_bridge_health(bridge_url: String) -> js_sys::Promise;
@@ -220,6 +226,7 @@ extern "C" {
         deck: String,
         timeout_ms: f64,
         model_files_json: String,
+        spiceinit_text: String,
     ) -> js_sys::Promise;
 }
 
@@ -248,6 +255,7 @@ fn spawn_wasm_run(req: WebSimRunRequest, channel: WebSimChannel) {
         req.deck,
         req.timeout_ms as f64,
         model_json,
+        req.spiceinit.unwrap_or_default(),
     );
     spawn_local(async move {
         let outcome = match JsFuture::from(promise).await {
@@ -301,6 +309,7 @@ fn spawn_bridge_run(
         req.deck,
         req.timeout_ms as f64,
         model_json,
+        req.spiceinit.unwrap_or_default(),
     );
     spawn_local(async move {
         let outcome = match JsFuture::from(promise).await {

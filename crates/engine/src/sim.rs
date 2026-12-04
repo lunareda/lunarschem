@@ -9,9 +9,11 @@
 use ferroschem_netlist::{SpiceOptions, generate_spice_with_evaluator};
 use ferroschem_sim::{
     AcConfig, AnalysisConfig, AnalysisMode, DcConfig, MAX_RAW_BYTES, PrepareDiagnostic,
-    PreparedDeck, SimError, SimRequest, TranConfig, expand_pdk_model_vars, parse_raw_bytes,
-    prepare_deck,
+    PreparedDeck, SanitizedSpiceInit, SimError, SimRequest, TranConfig, build_spiceinit,
+    expand_pdk_model_vars, parse_raw_bytes, prepare_deck,
 };
+#[cfg(not(target_arch = "wasm32"))]
+use ferroschem_sim::{MAX_SPICEINIT_BYTES, discover_pdk_spiceinit};
 use ferroschem_waveform::{Plot, WaveformDataset};
 use serde_json::{Value, json};
 
@@ -46,17 +48,20 @@ impl Session {
     }
 
     pub(crate) fn cmd_sim_prepare(&mut self, params: &Value) -> Result<Value, EngineError> {
-        let (prepared, cfg) = self.prepare_sim_deck(params)?;
+        let (prepared, cfg, spiceinit_opt) = self.prepare_sim_deck(params)?;
         Ok(json!({
             "deck": prepared.deck,
             "analysis_summary": prepared.analysis_summary,
             "diagnostics": prepared.diagnostics,
             "timeout_ms": cfg.effective_timeout_ms(),
+            "spiceinit": spiceinit_opt.as_ref().map(|s| s.text.as_str()).filter(|s| !s.trim().is_empty()),
+            "spiceinit_wasm": spiceinit_opt.as_ref().map(|s| s.wasm_text.as_str()).filter(|s| !s.trim().is_empty()),
+            "osdi_libs": spiceinit_opt.as_ref().map(|s| &s.osdi_libs),
         }))
     }
 
     pub(crate) fn cmd_sim_run(&mut self, params: &Value) -> Result<Value, EngineError> {
-        let (prepared, cfg) = self.prepare_sim_deck(params)?;
+        let (prepared, cfg, spiceinit_opt) = self.prepare_sim_deck(params)?;
         let working_dir = match params.get("working_dir") {
             None | Some(Value::Null) => None,
             Some(v) => Some(
@@ -72,6 +77,9 @@ impl Session {
             timeout_ms: cfg.effective_timeout_ms(),
             working_dir,
             extra_files: Vec::new(),
+            spiceinit: spiceinit_opt
+                .map(|s| s.text)
+                .filter(|s| !s.trim().is_empty()),
         };
         let backend = self.sim_backend.as_deref().ok_or_else(|| {
             SimError::BackendUnavailable(
@@ -152,10 +160,88 @@ impl Session {
         })
     }
 
+    /// Resolve and sanitize PDK `.spiceinit` / `spinit`, OSDI libs, and init options
+    /// from the active [`SessionResolver`] / [`ProjectConfig`] (or `explicit_override`).
+    pub fn resolve_spiceinit(
+        &self,
+        explicit_override: Option<&str>,
+    ) -> Result<Option<SanitizedSpiceInit>, EngineError> {
+        let mut pdk_vars = self.pdk_environment().vars;
+        for (k, v) in &self.script_runtime.config.pdk.vars {
+            pdk_vars.insert(k.clone(), v.clone());
+        }
+
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let mut model_dirs = self.pdk_environment().model_dirs;
+            for key in [
+                "SKYWATER_MODELS",
+                "MODELS_NGSPICE",
+                "180MCU_MODELS",
+                "GF180MCU_MODELS",
+                "IHP_MODELS",
+                "SG13G2_MODELS",
+            ] {
+                if let Some(dir) = self.script_runtime.config.pdk.vars.get(key)
+                    && !dir.trim().is_empty()
+                    && !model_dirs.iter().any(|d| d == dir)
+                {
+                    model_dirs.push(dir.clone());
+                }
+            }
+            if let Some(root) = self.script_runtime.config.pdk.root.as_deref()
+                && let Some(name) = self.script_runtime.config.pdk.name.as_deref()
+            {
+                let candidate = format!(
+                    "{}/{}/libs.tech/ngspice",
+                    root.trim_end_matches(['/', '\\']),
+                    name
+                );
+                if !model_dirs.iter().any(|d| d == &candidate) {
+                    model_dirs.push(candidate);
+                }
+            }
+
+            let explicit =
+                explicit_override.or(self.script_runtime.config.sim.spiceinit.as_deref());
+            if let Some((init_path, base_dir)) = discover_pdk_spiceinit(&model_dirs, explicit) {
+                let raw = read_bounded_spiceinit(&init_path)?;
+                let base_str = base_dir.to_string_lossy().into_owned();
+                infer_pdk_root_and_name_from_ngspice_dir(&base_str, &mut pdk_vars);
+                return Ok(build_spiceinit(
+                    Some(&raw),
+                    Some(&base_str),
+                    &self.script_runtime.config.sim.osdi_libs,
+                    &self.script_runtime.config.sim.extra_options,
+                    &pdk_vars,
+                )?);
+            }
+
+            Ok(build_spiceinit(
+                None,
+                None,
+                &self.script_runtime.config.sim.osdi_libs,
+                &self.script_runtime.config.sim.extra_options,
+                &pdk_vars,
+            )?)
+        }
+
+        #[cfg(target_arch = "wasm32")]
+        {
+            Ok(build_spiceinit(
+                explicit_override,
+                None,
+                &self.script_runtime.config.sim.osdi_libs,
+                &self.script_runtime.config.sim.extra_options,
+                &pdk_vars,
+            )?)
+        }
+    }
+
     fn prepare_sim_deck(
         &mut self,
         params: &Value,
-    ) -> Result<(PreparedDeck, AnalysisConfig), EngineError> {
+    ) -> Result<(PreparedDeck, AnalysisConfig, Option<SanitizedSpiceInit>), EngineError> {
         let cfg = match params.get("config") {
             None | Some(Value::Null) => self.sim_config.clone(),
             Some(patch) => merge_analysis_config(&self.sim_config, patch)?,
@@ -210,19 +296,70 @@ impl Session {
         }
         let (expanded_deck, pdk_diags) = expand_pdk_model_vars(&raw_deck, &pdk_vars);
         let mut prepared = prepare_deck(&expanded_deck, &cfg)?;
-        if !pdk_diags.is_empty() {
-            let mut combined: Vec<PrepareDiagnostic> = pdk_diags
-                .into_iter()
-                .map(|message| PrepareDiagnostic {
+        let spiceinit_opt = self.resolve_spiceinit(None)?;
+
+        let mut extra_diags: Vec<PrepareDiagnostic> = pdk_diags
+            .into_iter()
+            .map(|message| PrepareDiagnostic {
+                severity: "warning".to_owned(),
+                line: None,
+                message,
+            })
+            .collect();
+        if let Some(init) = &spiceinit_opt {
+            for message in &init.diagnostics {
+                extra_diags.push(PrepareDiagnostic {
                     severity: "warning".to_owned(),
                     line: None,
-                    message,
-                })
-                .collect();
-            combined.extend(prepared.diagnostics);
-            prepared.diagnostics = combined;
+                    message: message.clone(),
+                });
+            }
         }
-        Ok((prepared, cfg))
+        if !extra_diags.is_empty() {
+            extra_diags.extend(prepared.diagnostics);
+            prepared.diagnostics = extra_diags;
+        }
+        Ok((prepared, cfg, spiceinit_opt))
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn read_bounded_spiceinit(path: &std::path::Path) -> Result<String, EngineError> {
+    use std::fs::File;
+    use std::io::Read as _;
+
+    let file = File::open(path)
+        .map_err(|e| SimError::InvalidConfig(format!("failed to open {}: {e}", path.display())))?;
+    let mut buf = Vec::new();
+    file.take(MAX_SPICEINIT_BYTES.saturating_add(1) as u64)
+        .read_to_end(&mut buf)
+        .map_err(|e| SimError::InvalidConfig(format!("failed to read {}: {e}", path.display())))?;
+    if buf.len() > MAX_SPICEINIT_BYTES {
+        return Err(SimError::LimitExceeded("spiceinit exceeds MAX_SPICEINIT_BYTES").into());
+    }
+    String::from_utf8(buf).map_err(|_| {
+        SimError::InvalidConfig(format!("{} is not valid UTF-8", path.display())).into()
+    })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn infer_pdk_root_and_name_from_ngspice_dir(
+    base_dir: &str,
+    pdk_vars: &mut std::collections::BTreeMap<String, String>,
+) {
+    let norm = base_dir.replace('\\', "/");
+    let trimmed = norm.trim_end_matches('/');
+    if let Some(prefix) = trimmed.strip_suffix("/libs.tech/ngspice")
+        && let Some((root, name)) = prefix.rsplit_once('/')
+        && !root.is_empty()
+        && !name.is_empty()
+    {
+        pdk_vars
+            .entry("PDK_ROOT".to_owned())
+            .or_insert_with(|| root.to_owned());
+        pdk_vars
+            .entry("PDK".to_owned())
+            .or_insert_with(|| name.to_owned());
     }
 }
 
@@ -511,6 +648,81 @@ mod tests {
         assert!(s.sim_last_raw_bytes().is_none());
         assert!(s.sim_last_deck().is_none());
         assert!(s.sim_last_log().is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn project_sim_config_and_osdi_libs_propagate_to_prepare_and_sim_request()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use ferroschem_sim::{SimBackend, SimOutput};
+
+        #[derive(Debug)]
+        struct CaptureSpiceInitBackend {
+            seen: std::sync::Arc<std::sync::Mutex<Option<Option<String>>>>,
+            raw: Vec<u8>,
+        }
+        impl SimBackend for CaptureSpiceInitBackend {
+            fn name(&self) -> &'static str {
+                "capture"
+            }
+            fn run(&self, request: &SimRequest) -> Result<SimOutput, SimError> {
+                if let Ok(mut guard) = self.seen.lock() {
+                    *guard = Some(request.spiceinit.clone());
+                }
+                Ok(SimOutput {
+                    raw_bytes: self.raw.clone(),
+                    log: "ok".to_owned(),
+                    exit_code: 0,
+                    duration_ms: 1,
+                    simulator_version: Some("capture".to_owned()),
+                })
+            }
+        }
+
+        let mut s = Session::new();
+        let captured = std::sync::Arc::new(std::sync::Mutex::new(None));
+        s.set_sim_backend(Some(Box::new(CaptureSpiceInitBackend {
+            seen: std::sync::Arc::clone(&captured),
+            raw: sample_ascii_multiplot().into_bytes(),
+        })));
+
+        s.execute(
+            "project.config.load_toml",
+            &json!({
+                "text": "[sim]\nextra_options = [\"set ngbehavior=hsa\", \"option klu\"]\nosdi_libs = [\"/pdk/ihp/psp103.osdi\"]\n"
+            }),
+        )?;
+
+        let prepared = s.execute(
+            "sim.prepare",
+            &json!({ "deck": "* test\nV1 in 0 1\n.op\n.end\n" }),
+        )?;
+        let native_init = prepared
+            .get("spiceinit")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let wasm_init = prepared
+            .get("spiceinit_wasm")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        assert!(native_init.contains("set ngbehavior=hsa"));
+        assert!(native_init.contains("option klu"));
+        assert!(native_init.contains("osdi /pdk/ihp/psp103.osdi"));
+        assert!(wasm_init.contains("set ngbehavior=hsa"));
+        assert!(!wasm_init.contains("osdi"));
+        assert!(prepared["diagnostics"].to_string().contains("OSDI"));
+
+        s.execute(
+            "sim.run",
+            &json!({ "deck": "* test\nV1 in 0 1\n.op\n.end\n" }),
+        )?;
+        let seen = captured
+            .lock()
+            .map_err(|_| "lock poisoned")?
+            .clone()
+            .flatten()
+            .unwrap_or_default();
+        assert!(seen.contains("osdi /pdk/ihp/psp103.osdi"));
         Ok(())
     }
 

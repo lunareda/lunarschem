@@ -21,6 +21,7 @@ pub mod config;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod native;
 pub mod raw;
+pub mod spiceinit;
 
 pub use backend::{
     DEFAULT_TIMEOUT_MS, MAX_DECK_BYTES, MAX_EXTRA_FILE_BYTES, MAX_EXTRA_FILES, MAX_LOG_BYTES,
@@ -33,6 +34,12 @@ pub use config::{
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::{NativeNgspiceBackend, validate_sandbox_includes};
 pub use raw::{MAX_RAW_BYTES, parse_raw_bytes};
+#[cfg(not(target_arch = "wasm32"))]
+pub use spiceinit::discover_pdk_spiceinit;
+pub use spiceinit::{
+    MAX_SPICEINIT_BYTES, MAX_SPICEINIT_LINES, SanitizedSpiceInit, build_spiceinit,
+    sanitize_spiceinit,
+};
 
 /// Errors produced during deck preparation, safety validation, `.raw` parsing, or simulation.
 #[derive(Debug, Error)]

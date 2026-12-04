@@ -117,8 +117,12 @@ async function runSimulation(msg) {
 
     mod.FS.mkdirTree("/work");
     mod.FS.mkdirTree("/usr/local/share/ngspice/scripts");
+    const spinitContent =
+      typeof msg.spiceinit === "string" && msg.spiceinit.trim().length > 0
+        ? msg.spiceinit
+        : "* empty batch spinit\n";
     try {
-      mod.FS.writeFile("/usr/local/share/ngspice/scripts/spinit", "* empty batch spinit\n");
+      mod.FS.writeFile("/usr/local/share/ngspice/scripts/spinit", spinitContent);
     } catch (_err) {
       // Ignore if already populated.
     }

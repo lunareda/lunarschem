@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Native subprocess `ngspice` backend (`#[cfg(not(target_arch = "wasm32"))]`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs::{self, File};
 use std::io::{self, Read};
@@ -18,6 +18,7 @@ use crate::backend::{
 };
 use crate::config::validate_deck_safety;
 use crate::raw::MAX_RAW_BYTES;
+use crate::spiceinit::sanitize_spiceinit;
 
 static RUN_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -121,6 +122,22 @@ impl SimBackend for NativeNgspiceBackend {
             validate_sandbox_includes(&request.deck, &effective_allowed, effective_work_dir)?;
         }
 
+        let staged_init = match request
+            .spiceinit
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+        {
+            Some(raw_init) => {
+                let sanitized = sanitize_spiceinit(raw_init, None, &BTreeMap::new())?;
+                if sanitized.text.trim().is_empty() {
+                    None
+                } else {
+                    Some(sanitized.text)
+                }
+            }
+            None => None,
+        };
+
         let deck_path = run_dir.path().join("deck.cir");
         let raw_path = run_dir.path().join("out.raw");
         fs::write(&deck_path, request.deck.as_bytes())
@@ -128,15 +145,41 @@ impl SimBackend for NativeNgspiceBackend {
 
         let started = Instant::now();
         let mut cmd = Command::new(&self.ngspice_bin);
-        cmd.arg("-n")
-            .arg("-b")
+        if let Some(init_text) = staged_init {
+            let init_path = run_dir.path().join(".spiceinit");
+            let mut final_init = init_text;
+            let cwd_has_init = work_dir
+                .as_ref()
+                .is_some_and(|wd| wd.join(".spiceinit").exists() || wd.join("spinit").exists());
+            let effective_cwd = if cwd_has_init {
+                if let Some(wd) = &work_dir {
+                    final_init.push_str(&format!(
+                        "\nsetcs sourcepath = ( $sourcepath \"{}\" )\n",
+                        wd.display()
+                    ));
+                }
+                run_dir.path()
+            } else {
+                work_dir.as_deref().unwrap_or_else(|| run_dir.path())
+            };
+            fs::write(&init_path, final_init.as_bytes()).map_err(|e| {
+                SimError::ExecutionFailed(format!("failed to write staged .spiceinit: {e}"))
+            })?;
+            cmd.env("HOME", run_dir.path())
+                .env("SPICE_USERINIT_DIR", run_dir.path())
+                .current_dir(effective_cwd);
+        } else {
+            cmd.arg("-n")
+                .current_dir(work_dir.as_deref().unwrap_or_else(|| run_dir.path()));
+        }
+
+        cmd.arg("-b")
             .arg("-r")
             .arg(&raw_path)
             .arg(&deck_path)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .current_dir(work_dir.as_deref().unwrap_or_else(|| run_dir.path()));
+            .stderr(Stdio::piped());
 
         let mut child = cmd.spawn().map_err(|e| {
             if e.kind() == io::ErrorKind::NotFound {
@@ -608,11 +651,26 @@ C1 out 0 1n
                     "qa-pdk/qa_models.lib".to_owned(),
                     ".model DMOD D\n".to_owned(),
                 )],
+                spiceinit: None,
             };
             let out = backend.run(&req)?;
             assert_eq!(out.exit_code, 0);
             let ds = parse_raw_bytes(&out.raw_bytes)?;
             assert_eq!(ds.plots.len(), 1);
+
+            // Staged sanitized .spiceinit executes without leaking unsafe directives.
+            let mut init_req =
+                SimRequest::new("* with staged spiceinit\nV1 in 0 1\nR1 in 0 1k\n.op\n.end\n");
+            init_req.spiceinit = Some("set ngbehavior=hsa ; comment\noption klu\n".to_owned());
+            let init_out = backend.run(&init_req)?;
+            assert_eq!(init_out.exit_code, 0);
+
+            let mut bad_init_req = SimRequest::new("* bad init\nV1 in 0 1\n.op\n.end\n");
+            bad_init_req.spiceinit = Some("shell id\n".to_owned());
+            assert!(matches!(
+                backend.run(&bad_init_req),
+                Err(SimError::UnsafeDeck(_))
+            ));
         }
         Ok(())
     }

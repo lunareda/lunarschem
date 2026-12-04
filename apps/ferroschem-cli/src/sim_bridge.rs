@@ -336,12 +336,26 @@ fn handle_http_connection(mut stream: TcpStream, state: &BridgeState) -> io::Res
                 );
             }
         };
+        let spiceinit = match body_json.get("spiceinit") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(s)) => Some(s.clone()),
+            Some(_) => {
+                return write_json_response(
+                    &mut stream,
+                    400,
+                    "Bad Request",
+                    allowed_origin,
+                    &json!({ "error": "field `spiceinit` must be a string" }),
+                );
+            }
+        };
 
         let sim_req = SimRequest {
             deck: deck.to_owned(),
             timeout_ms,
             working_dir: None,
             extra_files,
+            spiceinit,
         };
         return match state.backend.run(&sim_req) {
             Ok(out) => write_json_response(

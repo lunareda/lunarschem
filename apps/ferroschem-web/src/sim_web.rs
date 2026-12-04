@@ -79,6 +79,7 @@ pub struct WebSimRunRequest {
     pub deck: String,
     pub timeout_ms: u64,
     pub model_files: Vec<(String, String)>,
+    pub spiceinit: Option<String>,
 }
 
 /// Outbound Web simulation action consumed by `sim_web_wasm` or a host test dispatcher.
@@ -222,6 +223,7 @@ impl WebSimHost {
     }
 
     /// Route [`ferroschem_ui_egui::PlatformRequest::RunSimulation`] according to `ui.web_sim`.
+    #[allow(clippy::too_many_arguments)]
     pub fn dispatch_run(
         &mut self,
         ui: &mut FerroSchemUi,
@@ -230,6 +232,8 @@ impl WebSimHost {
         tab_id: u64,
         deck: String,
         timeout_ms: u64,
+        spiceinit: Option<String>,
+        spiceinit_wasm: Option<String>,
     ) {
         let (mode, bridge_url, bridge_token) = match ui.web_sim.as_ref() {
             Some(cfg) => (cfg.mode, cfg.bridge_url.clone(), cfg.bridge_token.clone()),
@@ -279,6 +283,7 @@ impl WebSimHost {
                         deck,
                         timeout_ms,
                         model_files,
+                        spiceinit,
                     },
                     bridge_url: clean_url,
                     token: bridge_token.trim().to_owned(),
@@ -293,6 +298,7 @@ impl WebSimHost {
                     deck,
                     timeout_ms,
                     model_files,
+                    spiceinit: spiceinit_wasm,
                 }));
             }
         }
@@ -464,12 +470,23 @@ mod tests {
             tab_id,
             deck,
             timeout_ms,
+            spiceinit,
+            spiceinit_wasm,
             ..
         } = reqs.into_iter().next().ok_or("missing RunSimulation")?
         else {
             return Err("expected RunSimulation".to_owned());
         };
-        host.dispatch_run(&mut ui, &lib, run_id, tab_id, deck, timeout_ms);
+        host.dispatch_run(
+            &mut ui,
+            &lib,
+            run_id,
+            tab_id,
+            deck,
+            timeout_ms,
+            spiceinit,
+            spiceinit_wasm,
+        );
         assert!(host.has_active_run());
         assert_eq!(host.pump_events(&mut ui), 1);
         assert!(!host.has_active_run());
@@ -528,7 +545,16 @@ mod tests {
         // Missing token fails gracefully without dispatching.
         ui.trigger_run_sim();
         let _ = ui.drain_platform_requests();
-        host.dispatch_run(&mut ui, &lib, 1, 1, "* d\n.end\n".to_owned(), 5_000);
+        host.dispatch_run(
+            &mut ui,
+            &lib,
+            1,
+            1,
+            "* d\n.end\n".to_owned(),
+            5_000,
+            None,
+            None,
+        );
         assert!(matches!(ui.sim_ui.status, SimRunStatus::Failed { .. }));
 
         // With token + health check:
@@ -547,7 +573,16 @@ mod tests {
         ui.trigger_run_sim();
         let _ = ui.drain_platform_requests();
         let run_id = ui.sim_ui.active_run_id.ok_or("missing active_run_id")?;
-        host.dispatch_run(&mut ui, &lib, run_id, 1, "* d\n.end\n".to_owned(), 5_000);
+        host.dispatch_run(
+            &mut ui,
+            &lib,
+            run_id,
+            1,
+            "* d\n.end\n".to_owned(),
+            5_000,
+            None,
+            None,
+        );
         assert_eq!(host.pump_events(&mut ui), 1);
         assert!(matches!(ui.sim_ui.status, SimRunStatus::Completed { .. }));
 
@@ -578,7 +613,16 @@ mod tests {
         ui.enable_web_sim();
         let lib = WebLibraryHost::new();
 
-        host.dispatch_run(&mut ui, &lib, 99, 1, "* d\n.end\n".to_owned(), 1_000);
+        host.dispatch_run(
+            &mut ui,
+            &lib,
+            99,
+            1,
+            "* d\n.end\n".to_owned(),
+            1_000,
+            None,
+            None,
+        );
         host.dispatch_cancel(99);
         assert!(!host.has_active_run());
         assert_eq!(host.pump_events(&mut ui), 0);
@@ -590,7 +634,16 @@ mod tests {
         ui.trigger_run_sim();
         let _ = ui.drain_platform_requests();
         if let Some(rid) = ui.sim_ui.active_run_id {
-            host.dispatch_run(&mut ui, &lib, rid, 1, "* d\n.end\n".to_owned(), 1_000);
+            host.dispatch_run(
+                &mut ui,
+                &lib,
+                rid,
+                1,
+                "* d\n.end\n".to_owned(),
+                1_000,
+                None,
+                None,
+            );
         }
         assert!(matches!(ui.sim_ui.status, SimRunStatus::Failed { .. }));
     }
