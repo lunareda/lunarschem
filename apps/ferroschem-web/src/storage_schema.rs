@@ -9,7 +9,9 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use ferroschem_render::PalettePreset;
-use ferroschem_ui_egui::{FerroSchemUi, NavigationPreset, RecentDocEntry, UiThemeId};
+use ferroschem_ui_egui::{
+    FerroSchemUi, NavigationPreset, RecentDocEntry, UiThemeId, WebSimBackendMode,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::file_io::MAX_WEB_FILE_BYTES;
@@ -61,6 +63,10 @@ pub struct PersistedPreferences {
     pub auto_fit_on_sim: bool,
     #[serde(default)]
     pub favorite_components: Vec<String>,
+    #[serde(default)]
+    pub sim_backend_mode: Option<String>,
+    #[serde(default)]
+    pub sim_bridge_url: Option<String>,
 }
 
 impl PersistedPreferences {
@@ -78,6 +84,8 @@ impl PersistedPreferences {
             show_ai_features: ui.show_ai_features,
             auto_fit_on_sim: ui.auto_fit_on_sim,
             favorite_components: ui.component_picker.favorites.iter().cloned().collect(),
+            sim_backend_mode: ui.web_sim.as_ref().map(|c| c.mode.slug().to_owned()),
+            sim_bridge_url: ui.web_sim.as_ref().map(|c| c.bridge_url.clone()),
         }
     }
 
@@ -99,6 +107,18 @@ impl PersistedPreferences {
         ui.auto_fit_on_sim = self.auto_fit_on_sim;
         ui.component_picker
             .set_favorites(self.favorite_components.clone());
+        if let Some(cfg) = ui.web_sim.as_mut() {
+            if let Some(mode_slug) = self.sim_backend_mode.as_deref()
+                && let Some(mode) = WebSimBackendMode::from_slug(mode_slug)
+            {
+                cfg.mode = mode;
+            }
+            if let Some(url) = self.sim_bridge_url.as_deref()
+                && !url.trim().is_empty()
+            {
+                cfg.bridge_url = url.to_owned();
+            }
+        }
     }
 }
 

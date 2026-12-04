@@ -595,6 +595,12 @@ C {custom_r.sym} 0 0 0 0 {name=R1 value=4.7k}
         ui.navigation.scroll_zooms = false;
         ui.set_show_ai_features(true);
         ui.component_picker.toggle_favorite("devices/res.sym");
+        ui.enable_web_sim();
+        if let Some(cfg) = ui.web_sim.as_mut() {
+            cfg.mode = ferroschem_ui_egui::WebSimBackendMode::LocalBridge;
+            cfg.bridge_url = "http://127.0.0.1:18410".to_owned();
+            cfg.bridge_token = "ephemeral-bridge-token".to_owned();
+        }
         lib_host.ingest_library_files(
             &mut ui,
             "sky130A".to_owned(),
@@ -624,6 +630,7 @@ C {custom_r.sym} 0 0 0 0 {name=R1 value=4.7k}
         let _ = storage.pump_events(&mut ui, &mut file_host, &mut lib_host);
 
         let mut ui2 = FerroSchemUi::new();
+        ui2.enable_web_sim();
         let mut file_host2 = WebFileIoHost::new();
         let mut lib_host2 = WebLibraryHost::new();
         let mut storage2 = WebStorageHost::with_backend(Box::new(backend));
@@ -641,6 +648,18 @@ C {custom_r.sym} 0 0 0 0 {name=R1 value=4.7k}
         assert!(!ui2.navigation.scroll_zooms);
         assert!(ui2.show_ai_features);
         assert!(ui2.component_picker.favorites.contains("devices/res.sym"));
+        assert_eq!(
+            ui2.web_sim.as_ref().map(|c| c.mode),
+            Some(ferroschem_ui_egui::WebSimBackendMode::LocalBridge)
+        );
+        assert_eq!(
+            ui2.web_sim.as_ref().map(|c| c.bridge_url.as_str()),
+            Some("http://127.0.0.1:18410")
+        );
+        assert_eq!(
+            ui2.web_sim.as_ref().map(|c| c.bridge_token.as_str()),
+            Some("")
+        );
         assert_eq!(lib_host2.bundle_count(), 1);
         assert_eq!(lib_host2.total_symbol_count(), 1);
         assert_eq!(ui2.tab_count(), 2);
@@ -828,8 +847,14 @@ C {custom_r.sym} 0 0 0 0 {name=R1 value=4.7k}
             .pump_events(&mut ui, &mut hosts.file, &mut hosts.library);
 
         let secret = "sk-live-secret-must-never-hit-indexeddb";
+        let bridge_secret = "bridge-bearer-token-must-never-hit-indexeddb";
         ui.set_show_ai_features(true);
         ui.save_assistant_api_key(SecretString::new(secret));
+        ui.enable_web_sim();
+        if let Some(cfg) = ui.web_sim.as_mut() {
+            cfg.mode = ferroschem_ui_egui::WebSimBackendMode::LocalBridge;
+            cfg.bridge_token = bridge_secret.to_owned();
+        }
         handle_web_platform_requests(&mut ui, &mut hosts);
         assert!(ui.assistant.has_api_key());
 
@@ -845,6 +870,14 @@ C {custom_r.sym} 0 0 0 0 {name=R1 value=4.7k}
         for (k, v) in &persisted {
             assert!(!k.contains(secret), "secret leaked in key `{k}`");
             assert!(!v.contains(secret), "secret leaked in value for `{k}`");
+            assert!(
+                !k.contains(bridge_secret),
+                "bridge token leaked in key `{k}`"
+            );
+            assert!(
+                !v.contains(bridge_secret),
+                "bridge token leaked in value for `{k}`"
+            );
         }
     }
 

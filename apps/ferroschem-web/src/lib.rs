@@ -17,6 +17,9 @@ pub mod file_io;
 mod file_io_wasm;
 pub mod library_web;
 pub mod pwa;
+pub mod sim_web;
+#[cfg(target_arch = "wasm32")]
+mod sim_web_wasm;
 pub mod storage;
 mod storage_schema;
 #[cfg(target_arch = "wasm32")]
@@ -63,6 +66,7 @@ mod wasm_entry {
             let before_unload = BeforeUnloadGuard::install();
             let online_guard = OnlineStatusGuard::install(ctx.clone());
             let mut ui = FerroSchemUi::new();
+            ui.enable_web_sim();
             hosts.storage.request_bootstrap(&ui);
             let online = is_browser_online();
             ui.persistence_status = Some(derive_persistence_status(&hosts.storage, online));
@@ -129,6 +133,9 @@ mod wasm_entry {
                 ctx.request_repaint();
             }
             if self.hosts.library.pump_events(&mut self.ui) > 0 {
+                ctx.request_repaint();
+            }
+            if self.hosts.sim.pump_events(&mut self.ui) > 0 {
                 ctx.request_repaint();
             }
             if self.hosts.storage.pump_events(

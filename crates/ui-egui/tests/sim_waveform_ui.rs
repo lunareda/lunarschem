@@ -10,8 +10,9 @@ use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect};
 use ferroschem_core::LayerRole;
 use ferroschem_sim::{AnalysisMode, NativeNgspiceBackend, SimBackend, SimRequest};
 use ferroschem_ui_egui::{
-    ActiveTool, BodeDisplayMode, FerroSchemUi, PlatformRequest, RibbonTab, SimDelivery,
-    SimRunStatus, WaveformThemeChoice, WaveformViewMode, builtin_samples,
+    ActiveTool, AppView, BodeDisplayMode, FerroSchemUi, HomeSection, PlatformRequest, RibbonTab,
+    SimDelivery, SimRunStatus, WaveformThemeChoice, WaveformViewMode, WebBridgeHealth,
+    WebSimBackendMode, builtin_samples,
 };
 use ferroschem_waveform::{PlotTheme, render_plot_png, render_plot_svg};
 
@@ -526,6 +527,7 @@ fn live_ngspice_end_to_end_into_waveform_viewer_and_op_badges() -> Result<(), Bo
         deck: deck.clone(),
         timeout_ms: *timeout_ms,
         working_dir: working_dir.clone(),
+        extra_files: Vec::new(),
     })?;
 
     app.deliver_sim_result(
@@ -754,6 +756,7 @@ fn probe_tool_current_clamp_differential_drag_and_alt_power_live_ngspice()
         deck: deck.clone(),
         timeout_ms: *timeout_ms,
         working_dir: working_dir.clone(),
+        extra_files: Vec::new(),
     })?;
     app.deliver_sim_result(
         *run_id,
@@ -848,5 +851,367 @@ fn probe_tool_current_clamp_differential_drag_and_alt_power_live_ngspice()
         .ok_or("missing P(R1) trace")?;
     let eval_sig = ferroschem_waveform::resolve_trace_signal(&ds.plots[0], &pwr_trace.expr)?;
     assert_eq!(eval_sig.unit, "W");
+    Ok(())
+}
+
+#[test]
+fn web_sim_backend_controls_hidden_on_desktop_and_wired_on_web() -> Result<(), Box<dyn Error>> {
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    assert!(app.web_sim.is_none());
+
+    // Desktop Home Preferences + Setup & Log drawer must not register Web-only backend controls.
+    app.view = AppView::Home;
+    app.home_section = HomeSection::Preferences;
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    assert!(
+        !app.last_layout
+            .registered_controls
+            .contains("prefs.sim.backend.in_browser_wasm")
+    );
+
+    app.view = AppView::Workspace;
+    app.ribbon_tab = RibbonTab::Simulate;
+    app.sim_ui.drawer_open = true;
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    assert!(
+        !app.last_layout
+            .registered_controls
+            .contains("sim.backend.in_browser_wasm")
+    );
+
+    // Enable Web simulation config -> both Preferences and Setup & Log expose backend controls.
+    app.enable_web_sim();
+    app.view = AppView::Home;
+    app.home_section = HomeSection::Preferences;
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    assert!(
+        app.last_layout
+            .registered_controls
+            .contains("prefs.sim.backend.in_browser_wasm")
+    );
+    assert!(
+        app.last_layout
+            .registered_controls
+            .contains("prefs.sim.backend.local_bridge")
+    );
+    assert!(
+        app.last_layout
+            .registered_controls
+            .contains("prefs.sim.backend.raw_only")
+    );
+
+    // Switch to LocalBridge with an ephemeral bearer token and verify Debug redaction.
+    if let Some(cfg) = app.web_sim.as_mut() {
+        cfg.mode = WebSimBackendMode::LocalBridge;
+        cfg.bridge_token = "super-secret-bridge-token".to_owned();
+    }
+    let dbg_str = format!("{:?}", app.web_sim);
+    assert!(!dbg_str.contains("super-secret-bridge-token"));
+    assert!(dbg_str.contains("[REDACTED]"));
+
+    app.view = AppView::Workspace;
+    app.sim_ui.drawer_open = true;
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    assert!(
+        app.last_layout
+            .registered_controls
+            .contains("sim.bridge_url")
+    );
+    assert!(
+        app.last_layout
+            .registered_controls
+            .contains("sim.bridge_token")
+    );
+    assert!(
+        app.last_layout
+            .registered_controls
+            .contains("sim.bridge_test")
+    );
+
+    // Trigger Test Health -> emits PlatformRequest::TestSimBridge and delivers Connected health.
+    app.request_test_sim_bridge();
+    assert_eq!(
+        app.web_sim.as_ref().map(|c| &c.bridge_health),
+        Some(&WebBridgeHealth::Checking)
+    );
+    assert_eq!(
+        app.drain_platform_requests(),
+        vec![PlatformRequest::TestSimBridge {
+            url: "http://127.0.0.1:17410".to_owned(),
+        }]
+    );
+    app.deliver_sim_bridge_health(Ok("ngspice-47".to_owned()));
+    assert_eq!(
+        app.web_sim.as_ref().map(|c| &c.bridge_health),
+        Some(&WebBridgeHealth::Connected {
+            version: "ngspice-47".to_owned()
+        })
+    );
+    Ok(())
+}
+
+fn press_key_with_modifiers(
+    ui_state: &mut FerroSchemUi,
+    ctx: &egui::Context,
+    key: Key,
+    modifiers: Modifiers,
+) {
+    let mut input = default_input(1280.0, 800.0);
+    input.modifiers = modifiers;
+    input.events.push(Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers,
+    });
+    run_frame(ui_state, ctx, input);
+}
+
+#[test]
+fn shift_w_toggles_waveforms_tab_without_activating_wire() -> Result<(), Box<dyn Error>> {
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    app.deliver_raw_import("rc_tran.raw", &sample_tran_raw());
+    app.set_waveform_mode(WaveformViewMode::SplitRight);
+    app.active_tool = ActiveTool::Select;
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+
+    press_key_with_modifiers(&mut app, &ctx, Key::W, Modifiers::SHIFT);
+    assert_eq!(
+        app.active_tool,
+        ActiveTool::Select,
+        "Shift+W must not activate Wire tool"
+    );
+    assert_eq!(
+        app.waveform_ui.mode,
+        WaveformViewMode::FullPage,
+        "Shift+W must open FullPage Waveforms view"
+    );
+
+    press_key_with_modifiers(&mut app, &ctx, Key::W, Modifiers::SHIFT);
+    assert_eq!(app.active_tool, ActiveTool::Select);
+    assert_ne!(
+        app.waveform_ui.mode,
+        WaveformViewMode::FullPage,
+        "Second Shift+W must toggle back from FullPage"
+    );
+    Ok(())
+}
+
+#[test]
+fn split_right_divider_drag_resizes_panel_without_panning_schematic() -> Result<(), Box<dyn Error>>
+{
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    app.deliver_raw_import("rc_tran.raw", &sample_tran_raw());
+    app.set_waveform_mode(WaveformViewMode::SplitRight);
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+
+    let r0 = app
+        .last_layout
+        .waveform_rect
+        .ok_or("missing SplitRight waveform_rect")?;
+    // Clear viewport-resize auto-refit (via a no-op zoom_center) to verify dragging the divider never pans the canvas.
+    app.zoom_center(1.0);
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    let initial_offset_x = app.camera.offset.x;
+
+    // Drag leftward right at the SplitRight left divider edge to widen FerroWave.
+    drag_between(
+        &mut app,
+        &ctx,
+        Pos2::new(r0.left(), 400.0),
+        Pos2::new(r0.left() - 120.0, 400.0),
+    );
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+
+    let r1 = app
+        .last_layout
+        .waveform_rect
+        .ok_or("missing resized SplitRight waveform_rect")?;
+    assert!(
+        r1.width() >= r0.width() + 60.0,
+        "dragging SplitRight seam must widen waveform panel: before={}, after={}",
+        r0.width(),
+        r1.width()
+    );
+    assert!(
+        (app.camera.offset.x - initial_offset_x).abs() < 1.0,
+        "dragging SplitRight seam must not pan schematic camera: before={}, after={}",
+        initial_offset_x,
+        app.camera.offset.x
+    );
+    Ok(())
+}
+
+#[test]
+fn setup_drawer_log_and_deck_tabs_are_mutually_exclusive() -> Result<(), Box<dyn Error>> {
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    app.view = AppView::Workspace;
+    app.sim_ui.drawer_open = true;
+    app.sim_ui.last_prepared_deck = Some("* test deck\n.op\n.end\n".to_owned());
+    let run_id = app.sim_ui.next_run_id;
+    app.sim_ui.next_run_id += 1;
+    app.sim_ui.active_run_id = Some(run_id);
+    let tab_id = app.active_tab_id();
+    app.deliver_sim_result(
+        run_id,
+        tab_id,
+        Ok(SimDelivery {
+            raw_bytes: sample_tran_raw(),
+            log: "ngspice simulated log line\n".to_owned(),
+            simulator_version: Some("ngspice-47".to_owned()),
+            duration_ms: Some(12),
+        }),
+    );
+
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    assert!(app.sim_ui.show_log_preview);
+    assert!(!app.sim_ui.show_deck_preview);
+
+    let deck_tab = app
+        .last_layout
+        .control_rects
+        .get("sim.drawer.tab.deck")
+        .copied()
+        .ok_or("missing sim.drawer.tab.deck")?;
+    click_at(&mut app, &ctx, deck_tab.center(), false);
+    assert!(
+        app.sim_ui.show_deck_preview && !app.sim_ui.show_log_preview,
+        "selecting Prepared Deck must hide ngspice Log"
+    );
+
+    let log_tab = app
+        .last_layout
+        .control_rects
+        .get("sim.drawer.tab.log")
+        .copied()
+        .ok_or("missing sim.drawer.tab.log")?;
+    click_at(&mut app, &ctx, log_tab.center(), false);
+    assert!(
+        app.sim_ui.show_log_preview && !app.sim_ui.show_deck_preview,
+        "selecting ngspice Log must hide Prepared Deck"
+    );
+    Ok(())
+}
+
+#[test]
+fn raw_only_error_clears_on_backend_switch_and_never_overlaps_probe_toast()
+-> Result<(), Box<dyn Error>> {
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    app.enable_web_sim();
+    if let Some(cfg) = app.web_sim.as_mut() {
+        cfg.mode = WebSimBackendMode::RawOnly;
+    }
+    app.view = AppView::Workspace;
+    app.sim_ui.drawer_open = true;
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+
+    // Trigger Run in RawOnly mode -> host fails the dispatched run with the RawOnly error.
+    press_key(&mut app, &ctx, Key::F5);
+    let reqs = app.drain_platform_requests();
+    let Some(PlatformRequest::RunSimulation { run_id, tab_id, .. }) = reqs.into_iter().next()
+    else {
+        return Err("F5 run must enqueue PlatformRequest::RunSimulation".into());
+    };
+    app.deliver_sim_result(
+        run_id,
+        tab_id,
+        Err("Simulation execution is disabled in `.raw File Import Only` mode.".to_owned()),
+    );
+    assert!(
+        app.last_command_error.is_some(),
+        "RawOnly F5 run must surface error toast"
+    );
+
+    // Show simultaneous probe toast and let anchored Areas settle across 2 frames.
+    app.waveform_ui.probe_toast = Some(("Probed v(VOUT) in Waveforms tab".to_owned(), 10));
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+
+    let err_rect = app
+        .last_layout
+        .error_toast_rect
+        .ok_or("missing error_toast_rect")?;
+    let probe_rect = app
+        .last_layout
+        .control_rects
+        .get("toast.probe")
+        .copied()
+        .ok_or("missing toast.probe rect")?;
+    assert!(
+        err_rect.top() > 500.0
+            && !err_rect.intersects(probe_rect)
+            && probe_rect.bottom() <= err_rect.top(),
+        "probe toast ({probe_rect:?}) must stack cleanly above bottom error toast ({err_rect:?})"
+    );
+
+    // Switching back to In-Browser clears stale RawOnly error immediately.
+    let wasm_btn = app
+        .last_layout
+        .control_rects
+        .get("sim.backend.in_browser_wasm")
+        .copied()
+        .ok_or("missing sim.backend.in_browser_wasm")?;
+    click_at(&mut app, &ctx, wasm_btn.center(), false);
+    assert_eq!(
+        app.web_sim.as_ref().map(|c| c.mode),
+        Some(WebSimBackendMode::InBrowserWasm),
+        "clicking In-Browser button ({wasm_btn:?}) must switch mode"
+    );
+    assert!(
+        app.last_command_error.is_none(),
+        "switching backend away from RawOnly must clear stale error toast (err={:?})",
+        app.last_command_error
+    );
+    Ok(())
+}
+
+#[test]
+fn narrow_split_right_stacks_signals_drawer_below_full_width_plot() -> Result<(), Box<dyn Error>> {
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    app.deliver_raw_import("rc_tran.raw", &sample_tran_raw());
+    app.set_waveform_mode(WaveformViewMode::SplitRight);
+    app.waveform_ui.show_sidebar = true;
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+
+    let split_rect = app
+        .last_layout
+        .waveform_rect
+        .ok_or("missing SplitRight waveform_rect")?;
+    assert!(split_rect.width() <= 520.0);
+
+    let plot_rect = app
+        .last_layout
+        .control_rects
+        .get("waveform.plot")
+        .copied()
+        .ok_or("missing waveform.plot rect")?;
+    let drawer_rect = app
+        .last_layout
+        .control_rects
+        .get("waveform.side_drawer")
+        .copied()
+        .ok_or("missing waveform.side_drawer rect")?;
+
+    assert!(
+        plot_rect.width() >= 400.0,
+        "narrow SplitRight must preserve full-width plot (got {})",
+        plot_rect.width()
+    );
+    assert!(
+        plot_rect.bottom() <= drawer_rect.top() + 2.0,
+        "Signals/Stats drawer ({drawer_rect:?}) must stack below plot ({plot_rect:?}) on narrow split"
+    );
     Ok(())
 }

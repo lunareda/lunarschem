@@ -13,8 +13,8 @@ use std::time::Duration;
 use ferroschem_engine::base64;
 use ferroschem_mcp::control::{constant_time_eq, generate_token};
 use ferroschem_sim::{
-    DEFAULT_TIMEOUT_MS, MAX_DECK_BYTES, MAX_RAW_BYTES, NativeNgspiceBackend, SimBackend, SimError,
-    SimRequest,
+    DEFAULT_TIMEOUT_MS, MAX_DECK_BYTES, MAX_EXTRA_FILE_BYTES, MAX_EXTRA_FILES, MAX_RAW_BYTES,
+    NativeNgspiceBackend, SimBackend, SimError, SimRequest,
 };
 use serde_json::{Value, json};
 
@@ -22,7 +22,7 @@ use crate::print_usage;
 
 pub(crate) const DEFAULT_BRIDGE_PORT: u16 = 17410;
 const MAX_HTTP_HEADER_BYTES: usize = 32 * 1024;
-const MAX_BRIDGE_BODY_BYTES: usize = MAX_DECK_BYTES + 16 * 1024;
+const MAX_BRIDGE_BODY_BYTES: usize = MAX_DECK_BYTES + MAX_EXTRA_FILE_BYTES + 64 * 1024;
 const HTTP_IO_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone)]
@@ -324,11 +324,24 @@ fn handle_http_connection(mut stream: TcpStream, state: &BridgeState) -> io::Res
             .get("timeout_ms")
             .and_then(Value::as_u64)
             .unwrap_or(state.backend.default_timeout_ms);
+        let extra_files = match parse_model_files(body_json.get("model_files")) {
+            Ok(files) => files,
+            Err((status, reason, msg)) => {
+                return write_json_response(
+                    &mut stream,
+                    status,
+                    reason,
+                    allowed_origin,
+                    &json!({ "error": msg }),
+                );
+            }
+        };
 
         let sim_req = SimRequest {
             deck: deck.to_owned(),
             timeout_ms,
             working_dir: None,
+            extra_files,
         };
         return match state.backend.run(&sim_req) {
             Ok(out) => write_json_response(
@@ -389,6 +402,64 @@ fn handle_http_connection(mut stream: TcpStream, state: &BridgeState) -> io::Res
         allowed_origin,
         &json!({ "error": format!("unknown route {} {}", req.method, req.path) }),
     )
+}
+
+type ModelFilePair = (String, String);
+type BridgeHttpError = (u16, &'static str, String);
+
+fn parse_model_files(raw: Option<&Value>) -> Result<Vec<ModelFilePair>, BridgeHttpError> {
+    let Some(val) = raw else {
+        return Ok(Vec::new());
+    };
+    let Some(arr) = val.as_array() else {
+        return Err((
+            400,
+            "Bad Request",
+            "`model_files` must be an array of [path, content] pairs".to_owned(),
+        ));
+    };
+    if arr.len() > MAX_EXTRA_FILES {
+        return Err((
+            413,
+            "Payload Too Large",
+            format!("`model_files` count exceeds {MAX_EXTRA_FILES} limit"),
+        ));
+    }
+    let mut out = Vec::with_capacity(arr.len());
+    let mut total_bytes = 0usize;
+    for entry in arr {
+        let Some(pair) = entry.as_array() else {
+            return Err((
+                400,
+                "Bad Request",
+                "each `model_files` entry must be a [path, content] pair".to_owned(),
+            ));
+        };
+        let Some(path) = pair.first().and_then(Value::as_str) else {
+            return Err((
+                400,
+                "Bad Request",
+                "each `model_files` entry must have string path".to_owned(),
+            ));
+        };
+        let Some(text) = pair.get(1).and_then(Value::as_str) else {
+            return Err((
+                400,
+                "Bad Request",
+                "each `model_files` entry must have string content".to_owned(),
+            ));
+        };
+        total_bytes = total_bytes.saturating_add(text.len());
+        if total_bytes > MAX_EXTRA_FILE_BYTES {
+            return Err((
+                413,
+                "Payload Too Large",
+                format!("`model_files` total size exceeds {MAX_EXTRA_FILE_BYTES} bytes"),
+            ));
+        }
+        out.push((path.to_owned(), text.to_owned()));
+    }
+    Ok(out)
 }
 
 fn verify_bearer(auth_header: Option<&str>, expected_token: &str) -> bool {

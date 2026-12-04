@@ -18,7 +18,7 @@ G {}
 V {}
 S {}
 E {}
-T {RC Low-Pass Filter} -80 -120 0 0 0.35 0.35 {}
+T {RC Low-Pass Filter} -140 -165 0 0 0.35 0.35 {}
 N -60 -40 10 -40 {lab=VIN}
 N 70 -40 160 -40 {lab=VOUT}
 N 120 -40 120 -10 {lab=VOUT}
@@ -31,11 +31,11 @@ C {lab_pin.sym} 160 -40 0 1 {name=l2 lab=VOUT}
 C {devices/vsource.sym} -140 20 0 0 {name=V1 value="dc 0 ac 1 pulse(0 1 0 1n 1n 5u 10u)"}
 C {devices/lab_pin.sym} -140 -10 0 0 {name=l3 lab=VIN}
 C {devices/gnd.sym} -140 50 0 0 {name=g2 lab=0}
-C {devices/code_shown.sym} -140 -120 0 0 {name=SPICE value=".ac dec 20 10 10Meg"}
+C {devices/code_shown.sym} -140 -110 0 0 {name=SPICE value=".ac dec 20 10 10Meg"}
 "#;
 
 const DIVIDER_FSCH: &str = r#"(ferroschem_sch (version 1)
-  (text "Resistive Divider (.fsch)" (at -60 -110) (rot 0) (scale 0.32 0.32) (layer text))
+  (text "Resistive Divider (.fsch)" (at -140 -160) (rot 0) (scale 0.32 0.32) (layer text))
   (wire (from -60 -60) (to 40 -60) (prop "lab" "VIN"))
   (wire (from 40 -60) (to 40 -50) (prop "lab" "VIN"))
   (wire (from 40 10) (to 40 30) (prop "lab" "VMID"))
@@ -54,7 +54,7 @@ const DIVIDER_FSCH: &str = r#"(ferroschem_sch (version 1)
 "#;
 
 const RLC_BANDPASS_FSCH: &str = r#"(ferroschem_sch (version 1)
-  (text "Series RLC Bandpass Filter (f0 = 15.9 kHz)" (at -120 -150) (rot 0) (scale 0.32 0.32) (layer text))
+  (text "Series RLC Bandpass Filter (f0 = 15.9 kHz)" (at -120 -165) (rot 0) (scale 0.32 0.32) (layer text))
   (wire (from -120 -10) (to -120 -40) (prop "lab" "VIN"))
   (wire (from -120 -40) (to -90 -40) (prop "lab" "VIN"))
   (wire (from -30 -40) (to 10 -40) (prop "lab" "VMID"))
@@ -72,7 +72,7 @@ const RLC_BANDPASS_FSCH: &str = r#"(ferroschem_sch (version 1)
 "#;
 
 const OPAMP_INVERTING_FSCH: &str = r#"(ferroschem_sch (version 1)
-  (text "Inverting Op-Amp Stage (Av = -10, 20 dB)" (at -80 -130) (rot 0) (scale 0.32 0.32) (layer text))
+  (text "Inverting Op-Amp Stage (Av = -10, 20 dB)" (at -80 -140) (rot 0) (scale 0.32 0.32) (layer text))
   (wire (from -80 20) (to -10 20) (prop "lab" "VIN"))
   (wire (from 50 20) (to 80 20) (prop "lab" "VSUM"))
   (wire (from 80 20) (to 80 80) (prop "lab" "VSUM"))
@@ -93,7 +93,7 @@ const OPAMP_INVERTING_FSCH: &str = r#"(ferroschem_sch (version 1)
 "#;
 
 const NMOS_COMMON_SOURCE_FSCH: &str = r#"(ferroschem_sch (version 1)
-  (text "NMOS Common-Source Operating Point" (at -140 -165) (rot 0) (scale 0.32 0.32) (layer text))
+  (text "NMOS Common-Source Operating Point" (at -140 -175) (rot 0) (scale 0.32 0.32) (layer text))
   (wire (from -60 -10) (to -60 0) (prop "lab" "VG"))
   (wire (from -60 0) (to 60 0) (prop "lab" "VG"))
   (wire (from 100 -50) (to 100 -30) (prop "lab" "VD"))

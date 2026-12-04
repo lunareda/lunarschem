@@ -13,6 +13,10 @@ pub const MAX_TIMEOUT_MS: u64 = 300_000;
 pub const MAX_DECK_BYTES: usize = 2 * 1024 * 1024;
 /// Maximum combined stdout/stderr log size captured from a backend (2 MiB).
 pub const MAX_LOG_BYTES: usize = 2 * 1024 * 1024;
+/// Maximum number of companion model/include files staged alongside a simulation deck.
+pub const MAX_EXTRA_FILES: usize = 256;
+/// Maximum combined byte size of companion model/include files staged per run (8 MiB).
+pub const MAX_EXTRA_FILE_BYTES: usize = 8 * 1024 * 1024;
 
 /// Inputs sent to any [`SimBackend`] implementation (native, Web Worker, or HTTP bridge).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -20,6 +24,8 @@ pub struct SimRequest {
     pub deck: String,
     pub timeout_ms: u64,
     pub working_dir: Option<String>,
+    #[serde(default)]
+    pub extra_files: Vec<(String, String)>,
 }
 
 impl SimRequest {
@@ -30,6 +36,7 @@ impl SimRequest {
             deck: deck.into(),
             timeout_ms: DEFAULT_TIMEOUT_MS,
             working_dir: None,
+            extra_files: Vec::new(),
         }
     }
 }

@@ -71,6 +71,8 @@ pub enum PlatformRequest {
     },
     /// Cancel an in-flight asynchronous simulation run.
     CancelSimulation { run_id: u64 },
+    /// Probe `GET <url>/health` on a local `ferroschem-cli sim-bridge` instance (Web only).
+    TestSimBridge { url: String },
     /// Prompt the user to import an external SPICE `.raw` waveform file.
     ImportRawFile,
     /// Save or download raw `.raw` waveform bytes.

@@ -372,6 +372,7 @@ pub(crate) fn process_platform_requests(
                         deck,
                         timeout_ms,
                         working_dir,
+                        extra_files: Vec::new(),
                     },
                 );
                 Ok(())
@@ -380,6 +381,7 @@ pub(crate) fn process_platform_requests(
                 sim_host.cancel(run_id);
                 Ok(())
             }
+            PlatformRequest::TestSimBridge { .. } => Ok(()),
             PlatformRequest::ImportRawFile => match dialogs.pick_open_raw() {
                 Some(path) => match read_bounded_bytes(&path, MAX_RAW_BYTES) {
                     Ok(bytes) => {

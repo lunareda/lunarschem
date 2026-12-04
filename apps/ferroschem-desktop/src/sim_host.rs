@@ -180,6 +180,7 @@ mod tests {
                     deck: deck.clone(),
                     timeout_ms: *timeout_ms,
                     working_dir: working_dir.clone(),
+                    extra_files: Vec::new(),
                 },
             );
         }
@@ -211,6 +212,7 @@ mod tests {
                     deck: deck.clone(),
                     timeout_ms: *timeout_ms,
                     working_dir: working_dir.clone(),
+                    extra_files: Vec::new(),
                 },
             );
         }
@@ -247,6 +249,7 @@ mod tests {
                     deck: deck.clone(),
                     timeout_ms: *timeout_ms,
                     working_dir: working_dir.clone(),
+                    extra_files: Vec::new(),
                 },
             );
         }

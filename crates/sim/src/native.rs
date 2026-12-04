@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Native subprocess `ngspice` backend (`#[cfg(not(target_arch = "wasm32"))]`).
 
+use std::collections::BTreeSet;
 use std::env;
 use std::fs::{self, File};
 use std::io::{self, Read};
@@ -12,7 +13,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::SimError;
 use crate::backend::{
-    DEFAULT_TIMEOUT_MS, MAX_LOG_BYTES, MAX_TIMEOUT_MS, SimBackend, SimOutput, SimRequest,
+    DEFAULT_TIMEOUT_MS, MAX_EXTRA_FILE_BYTES, MAX_EXTRA_FILES, MAX_LOG_BYTES, MAX_TIMEOUT_MS,
+    SimBackend, SimOutput, SimRequest,
 };
 use crate::config::validate_deck_safety;
 use crate::raw::MAX_RAW_BYTES;
@@ -105,11 +107,20 @@ impl SimBackend for NativeNgspiceBackend {
             .map(PathBuf::from)
             .filter(|p| p.is_dir());
 
+        let run_dir = TempRunDir::create()?;
+        stage_extra_files(run_dir.path(), &request.extra_files)?;
+
         if let Some(allowed_dirs) = &self.sandbox_include_dirs {
-            validate_sandbox_includes(&request.deck, allowed_dirs, work_dir.as_deref())?;
+            let mut effective_allowed = allowed_dirs.clone();
+            let effective_work_dir = if !request.extra_files.is_empty() {
+                effective_allowed.push(run_dir.path().to_path_buf());
+                Some(run_dir.path())
+            } else {
+                work_dir.as_deref()
+            };
+            validate_sandbox_includes(&request.deck, &effective_allowed, effective_work_dir)?;
         }
 
-        let run_dir = TempRunDir::create()?;
         let deck_path = run_dir.path().join("deck.cir");
         let raw_path = run_dir.path().join("out.raw");
         fs::write(&deck_path, request.deck.as_bytes())
@@ -399,6 +410,83 @@ fn log_tail(log: &str, max_lines: usize) -> String {
     lines.get(start..).unwrap_or(&[]).join("\n")
 }
 
+fn sanitize_extra_rel_path(raw: &str) -> Result<Vec<String>, SimError> {
+    if raw.contains('\0') {
+        return Err(SimError::UnsafeDeck(
+            "model file path contains NUL byte".to_owned(),
+        ));
+    }
+    let normalized = raw.replace('\\', "/");
+    let stripped = normalized.trim_start_matches('/');
+    let mut parts = Vec::new();
+    for seg in stripped.split('/') {
+        if seg.is_empty() || seg == "." {
+            continue;
+        }
+        if seg == ".." || seg.contains(':') {
+            return Err(SimError::UnsafeDeck(format!(
+                "unsafe model file path `{raw}` rejected"
+            )));
+        }
+        parts.push(seg.to_owned());
+    }
+    if parts.is_empty() {
+        return Err(SimError::UnsafeDeck(
+            "model file path cannot be empty".to_owned(),
+        ));
+    }
+    Ok(parts)
+}
+
+fn write_staged_file(dst: &Path, content: &str) -> Result<(), SimError> {
+    if let Some(parent) = dst.parent() {
+        fs::create_dir_all(parent).map_err(|e| {
+            SimError::ExecutionFailed(format!("failed to create staged model dir: {e}"))
+        })?;
+    }
+    fs::write(dst, content.as_bytes())
+        .map_err(|e| SimError::ExecutionFailed(format!("failed to write staged model file: {e}")))
+}
+
+fn stage_extra_files(run_dir: &Path, extra_files: &[(String, String)]) -> Result<(), SimError> {
+    if extra_files.len() > MAX_EXTRA_FILES {
+        return Err(SimError::LimitExceeded(
+            "extra model file count exceeds 256-file limit",
+        ));
+    }
+    let mut total_bytes = 0usize;
+    let mut claimed_basenames: BTreeSet<String> = BTreeSet::new();
+    for (rel_raw, content) in extra_files {
+        total_bytes = total_bytes.saturating_add(content.len());
+        if total_bytes > MAX_EXTRA_FILE_BYTES {
+            return Err(SimError::LimitExceeded(
+                "extra model files exceed 8 MiB limit",
+            ));
+        }
+        let parts = sanitize_extra_rel_path(rel_raw)?;
+        let mut full_dst = run_dir.to_path_buf();
+        for seg in &parts {
+            full_dst.push(seg);
+        }
+        write_staged_file(&full_dst, content)?;
+
+        if parts.len() > 1 {
+            let mut sub_dst = run_dir.to_path_buf();
+            for seg in parts.iter().skip(1) {
+                sub_dst.push(seg);
+            }
+            write_staged_file(&sub_dst, content)?;
+        }
+
+        if let Some(base) = parts.last()
+            && claimed_basenames.insert(base.clone())
+        {
+            write_staged_file(&run_dir.join(base), content)?;
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -499,6 +587,33 @@ C1 out 0 1n
         let traversal = ".include \"../secret.lib\"\n";
         let err2 = validate_sandbox_includes(traversal, &[sandbox.path().to_path_buf()], None);
         assert!(matches!(err2, Err(SimError::UnsafeDeck(_))));
+
+        // Extra files reject path traversal.
+        let stage_dir = TempRunDir::create()?;
+        let traversal_extra = vec![("../escape.lib".to_owned(), "* bad\n".to_owned())];
+        assert!(matches!(
+            stage_extra_files(stage_dir.path(), &traversal_extra),
+            Err(SimError::UnsafeDeck(_))
+        ));
+
+        // Extra files resolve `.include qa_models.lib` cleanly in native ngspice.
+        if backend.probe_version().is_ok() {
+            let req = SimRequest {
+                deck:
+                    "* include extra\n.include qa_models.lib\nV1 in 0 1\nD1 in 0 DMOD\n.op\n.end\n"
+                        .to_owned(),
+                timeout_ms: DEFAULT_TIMEOUT_MS,
+                working_dir: None,
+                extra_files: vec![(
+                    "qa-pdk/qa_models.lib".to_owned(),
+                    ".model DMOD D\n".to_owned(),
+                )],
+            };
+            let out = backend.run(&req)?;
+            assert_eq!(out.exit_code, 0);
+            let ds = parse_raw_bytes(&out.raw_bytes)?;
+            assert_eq!(ds.plots.len(), 1);
+        }
         Ok(())
     }
 }

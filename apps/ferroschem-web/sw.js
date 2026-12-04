@@ -17,6 +17,9 @@ const PRECACHE_URLS = [
   "./icons/apple-touch-icon-180.png",
   "./pkg/ferroschem_web.js",
   "./pkg/ferroschem_web_bg.wasm",
+  "./sim/ngspice_worker.js",
+  "./sim/ngspice.js",
+  "./sim/ngspice.wasm",
 ];
 
 self.addEventListener("install", (event) => {

@@ -4,7 +4,9 @@
 
 use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect};
 use ferroschem_core::LayerRole;
-use ferroschem_ui_egui::{AppView, FerroSchemUi, HomeSection, PlatformRequest};
+use ferroschem_ui_egui::{
+    AppView, FerroSchemUi, HomeSection, PlatformRequest, WaveformViewMode, builtin_samples,
+};
 
 fn run_frame(
     ui_state: &mut FerroSchemUi,
@@ -288,5 +290,76 @@ fn spice_preview_card_clears_assistant_panel_and_exposes_export_button() -> Resu
             "clicking Export .cir must emit ExportSpiceDialog, got {reqs:?}"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn spice_preview_clears_assistant_panel_at_1280x800_with_split_right() -> Result<(), &'static str> {
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    let sample_raw = b"Title: test\nDate: today\nPlotname: Transient Analysis\nFlags: real\nNo. Variables: 2\nNo. Points: 2\nVariables:\n\t0\ttime\ttime\n\t1\tv(vin)\tvoltage\nValues:\n0\t0.0\n\t0.0\n1\t1.0e-3\n\t5.0\n";
+    app.deliver_raw_import("test.raw", sample_raw);
+    app.set_waveform_mode(WaveformViewMode::SplitRight);
+    app.set_show_ai_features(true);
+    app.toggle_assistant_panel();
+    app.generate_spice_preview();
+
+    for _ in 0..3 {
+        run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    }
+
+    let assistant = app
+        .last_layout
+        .assistant_panel_rect
+        .ok_or("missing assistant_panel_rect")?;
+    let spice = app
+        .last_layout
+        .spice_preview_rect
+        .ok_or("missing spice_preview_rect")?;
+
+    let intersection = assistant.intersect(spice);
+    assert!(
+        !intersection.is_positive(),
+        "SPICE preview ({spice:?}) overlaps Assistant Panel ({assistant:?}) by {intersection:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn narrow_638x740_workspace_auto_collapses_side_panels_leaving_usable_canvas()
+-> Result<(), &'static str> {
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    let rc = builtin_samples()
+        .iter()
+        .find(|s| s.id == "rc_lowpass")
+        .ok_or("missing rc_lowpass sample")?;
+    app.load_sample(rc);
+    assert!(!app.browser_collapsed);
+    assert!(!app.inspector_collapsed);
+
+    // Run two frames at narrow 638x740 mobile/split-screen viewport.
+    run_frame(&mut app, &ctx, default_input(638.0, 740.0));
+    run_frame(&mut app, &ctx, default_input(638.0, 740.0));
+
+    assert!(
+        app.browser_collapsed,
+        "Browser must auto-collapse when workspace narrows to 638px"
+    );
+    assert!(
+        app.inspector_collapsed,
+        "Inspector must auto-collapse when workspace narrows to 638px"
+    );
+
+    let browser = app.last_layout.browser_rect.ok_or("missing browser_rect")?;
+    let inspector = app
+        .last_layout
+        .inspector_rect
+        .ok_or("missing inspector_rect")?;
+    let visible_corridor = inspector.left() - browser.right();
+    assert!(
+        visible_corridor >= 340.0,
+        "narrow workspace must leave >= 340px visible canvas corridor, got {visible_corridor} (browser={browser:?}, inspector={inspector:?})"
+    );
     Ok(())
 }

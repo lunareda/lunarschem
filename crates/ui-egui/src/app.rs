@@ -33,7 +33,8 @@ pub use crate::types::{
     ActiveTool, AppView, DragAction, DragMoveState, HomeSection, NavigationConfig,
     NavigationPreset, PersistenceStatus, PlaceToolState, RecentDocEntry, RibbonTab,
     ShellLayoutSnapshot, UiConnectivityCache, UiNetDetails, UiNetSummary, UiPinNet, UiPinRef,
-    UiPortSummary, WaveformViewMode, WireDrawState, WireElbowMode,
+    UiPortSummary, WaveformViewMode, WebBridgeHealth, WebSimBackendMode, WebSimConfig,
+    WireDrawState, WireElbowMode,
 };
 use crate::waveform_state::WaveformUiState;
 use crate::waveform_viewer::{
@@ -84,6 +85,7 @@ pub struct FerroSchemUi {
     pub show_spice_preview: bool,
     pub auto_fit_on_sim: bool,
     pub sim_ui: SimUiState,
+    pub web_sim: Option<WebSimConfig>,
     pub waveform_ui: WaveformUiState,
     pub recent_docs: Vec<RecentDocEntry>,
     pub persistence_status: Option<PersistenceStatus>,
@@ -94,6 +96,7 @@ pub struct FerroSchemUi {
     pub(crate) pending_fit: bool,
     pub(crate) refit_on_viewport_change: bool,
     pub(crate) fitted_canvas_size: Option<(f32, f32)>,
+    pub(crate) last_narrow_viewport: bool,
     pub(crate) active_tab_id: u64,
     pub(crate) tabs: Vec<TabSlot>,
     pub(crate) active_tab: usize,
@@ -170,6 +173,7 @@ impl FerroSchemUi {
             show_spice_preview: false,
             auto_fit_on_sim: true,
             sim_ui: SimUiState::default(),
+            web_sim: None,
             waveform_ui: WaveformUiState::default(),
             recent_docs: Vec::new(),
             persistence_status: None,
@@ -180,6 +184,7 @@ impl FerroSchemUi {
             pending_fit: true,
             refit_on_viewport_change: true,
             fitted_canvas_size: None,
+            last_narrow_viewport: false,
             active_tab_id: 1,
             tabs: vec![TabSlot::Active { id: 1 }],
             active_tab: 0,
@@ -470,6 +475,35 @@ impl FerroSchemUi {
             .apply_mode_transition(mode, &mut self.inspector_collapsed);
     }
 
+    /// Enable Web-specific simulation backend preferences (`ngspice-wasm` / `sim-bridge` / `.raw`).
+    ///
+    /// Called by `apps/ferroschem-web`; native desktop keeps `web_sim` as `None`.
+    pub fn enable_web_sim(&mut self) {
+        self.web_sim.get_or_insert_with(WebSimConfig::default);
+    }
+
+    /// Enqueue [`PlatformRequest::TestSimBridge`] for the configured Web `sim-bridge` URL.
+    pub fn request_test_sim_bridge(&mut self) {
+        let Some(cfg) = self.web_sim.as_mut() else {
+            return;
+        };
+        let url = cfg.bridge_url.trim().to_owned();
+        cfg.bridge_health = WebBridgeHealth::Checking;
+        self.platform_requests
+            .push(PlatformRequest::TestSimBridge { url });
+    }
+
+    /// Deliver the asynchronous `/health` probe result from [`PlatformRequest::TestSimBridge`].
+    pub fn deliver_sim_bridge_health(&mut self, result: Result<String, String>) {
+        let Some(cfg) = self.web_sim.as_mut() else {
+            return;
+        };
+        cfg.bridge_health = match result {
+            Ok(version) => WebBridgeHealth::Connected { version },
+            Err(message) => WebBridgeHealth::Failed { message },
+        };
+    }
+
     /// Render one immediate-mode UI frame into `ctx`.
     pub fn ui(&mut self, ctx: &egui::Context) {
         self.sync_from_revision();
@@ -481,11 +515,13 @@ impl FerroSchemUi {
 
         let mut layout = ShellLayoutSnapshot::default();
         match self.view {
-            AppView::Home => show_home_page(self, ctx, &theme, &mut layout),
+            AppView::Home => {
+                show_home_page(self, ctx, &theme, &mut layout);
+                let toast_bounds = layout.canvas_rect.unwrap_or_else(|| ctx.screen_rect());
+                show_error_toast(self, ctx, &theme, toast_bounds, &mut layout);
+            }
             AppView::Workspace => self.show_workspace(ctx, &theme, &mut layout),
         }
-        let toast_bounds = layout.canvas_rect.unwrap_or_else(|| ctx.screen_rect());
-        show_error_toast(self, ctx, &theme, toast_bounds, &mut layout);
         self.last_layout = layout;
     }
 
@@ -498,6 +534,8 @@ impl FerroSchemUi {
         show_top_app_bar(self, ctx, theme, layout);
         if self.waveform_ui.mode == WaveformViewMode::FullPage {
             show_waveform_full_page(self, ctx, theme, layout);
+            let toast_bounds = ctx.screen_rect();
+            show_error_toast(self, ctx, theme, toast_bounds, layout);
             return;
         }
 
@@ -510,6 +548,7 @@ impl FerroSchemUi {
         let mut canvas_rect_captured = Rect::NOTHING;
         let mut canvas_out = crate::canvas::CanvasOutput::default();
         let resolver = self.session.resolver();
+        let docked_mode = self.waveform_ui.mode;
 
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
@@ -537,10 +576,20 @@ impl FerroSchemUi {
                         connectivity: self.connectivity.as_ref(),
                         op_badges: &op_badges,
                         show_op_badges,
+                        docked_waveform_mode: docked_mode,
                     },
                 );
                 layout.register("canvas.viewport");
             });
+
+        let is_narrow = canvas_rect_captured.width() < 760.0;
+        if is_narrow && !self.last_narrow_viewport {
+            self.inspector_collapsed = true;
+            if canvas_rect_captured.width() < 680.0 {
+                self.browser_collapsed = true;
+            }
+        }
+        self.last_narrow_viewport = is_narrow;
 
         self.hovered_world = canvas_out.hovered_world;
         if canvas_out.panned || canvas_out.zoomed {
@@ -584,7 +633,8 @@ impl FerroSchemUi {
         show_command_palette(self, ctx, theme, canvas_rect_captured, layout);
         show_component_picker(self, ctx, theme, canvas_rect_captured, layout);
         show_waveform_floating(self, ctx, theme, canvas_rect_captured, layout);
-        show_probe_toast(self, ctx, theme, canvas_rect_captured);
+        show_error_toast(self, ctx, theme, canvas_rect_captured, layout);
+        show_probe_toast(self, ctx, theme, canvas_rect_captured, layout);
 
         let top_inset = layout
             .ribbon_rect
@@ -669,7 +719,7 @@ fn show_error_toast(
         bottom_y - ctx.screen_rect().bottom(),
     );
     let max_toast_w = (bounds_rect.width() - 48.0).clamp(200.0, 620.0);
-    egui::Area::new(egui::Id::new("command_error_toast"))
+    let area = egui::Area::new(egui::Id::new("command_error_toast"))
         .order(egui::Order::Foreground)
         .anchor(egui::Align2::CENTER_BOTTOM, offset)
         .show(ctx, |ui| {
@@ -694,6 +744,7 @@ fn show_error_toast(
                 });
             });
         });
+    layout.error_toast_rect = Some(area.response.rect);
 }
 
 fn show_probe_toast(
@@ -701,6 +752,7 @@ fn show_probe_toast(
     ctx: &egui::Context,
     theme: &UiTheme,
     bounds_rect: egui::Rect,
+    layout: &mut ShellLayoutSnapshot,
 ) {
     let Some((msg, ttl)) = ui_state.waveform_ui.probe_toast.clone() else {
         return;
@@ -710,15 +762,16 @@ fn show_probe_toast(
         return;
     }
     ui_state.waveform_ui.probe_toast = Some((msg.clone(), ttl.saturating_sub(1)));
-    let bottom_y = ui_state
-        .last_layout
-        .nav_pill_rect
-        .map_or(bounds_rect.bottom() - 56.0, |r| r.top() - 8.0);
+    let bottom_y = layout
+        .error_toast_rect
+        .map(|r| r.top() - 8.0)
+        .or_else(|| layout.nav_pill_rect.map(|r| r.top() - 8.0))
+        .unwrap_or(bounds_rect.bottom() - 56.0);
     let offset = egui::Vec2::new(
         bounds_rect.center().x - ctx.screen_rect().center().x,
         bottom_y - ctx.screen_rect().bottom(),
     );
-    egui::Area::new(egui::Id::new("waveform_probe_toast"))
+    let area = egui::Area::new(egui::Id::new("waveform_probe_toast"))
         .order(egui::Order::Foreground)
         .anchor(egui::Align2::CENTER_BOTTOM, offset)
         .show(ctx, |ui| {
@@ -726,4 +779,5 @@ fn show_probe_toast(
                 ui.label(egui::RichText::new(msg).small().color(theme.accent));
             });
         });
+    layout.register_rect("toast.probe", area.response.rect);
 }

@@ -3,7 +3,15 @@
 
 #![cfg(not(target_arch = "wasm32"))]
 
+use ferroschem_core::{Point, Rotation};
 use ferroschem_engine::Session;
+use ferroschem_render::stroke_font::{
+    measure_text_height, measure_text_width, readable_text_layout,
+};
+use ferroschem_render::{
+    BoundingBox, DrawItem, LayerPalette, PalettePreset, Scene2d, SceneOptions,
+    transform_symbol_point,
+};
 use ferroschem_sim::NativeNgspiceBackend;
 use ferroschem_ui_egui::builtin_samples;
 use serde_json::{Value, json};
@@ -124,6 +132,97 @@ fn all_five_builtin_schematic_samples_netlist_and_simulate_accurately() -> Resul
         .map_err(|e| e.to_string())?;
     let vd = find_node_voltage(&nmos_op, "v(vd)").ok_or("missing v(VD) operating point")?;
     assert!((vd - 2.02).abs() < 0.05, "unexpected NMOS V(VD): {vd}");
+
+    Ok(())
+}
+
+fn text_world_bounds(
+    content: &str,
+    pos: Point,
+    rot: Rotation,
+    flip: bool,
+    font_size: f64,
+) -> Option<BoundingBox> {
+    let w = measure_text_width(content, font_size);
+    let h = measure_text_height(content, font_size);
+    let (display_rot, x_shift, y_shift) = readable_text_layout(rot, flip, w, h);
+    let p0 = transform_symbol_point(Point::new(x_shift, y_shift), pos, display_rot, false);
+    let p1 = transform_symbol_point(
+        Point::new(x_shift + w, y_shift + h),
+        pos,
+        display_rot,
+        false,
+    );
+    BoundingBox::from_points(p0, p1)
+}
+
+#[test]
+fn all_builtin_samples_have_non_overlapping_title_and_spice_directive() -> Result<(), String> {
+    let circuit_samples = [
+        ("rc_lowpass", "RC Low-Pass Filter"),
+        ("divider_fsch", "Resistive Divider (.fsch)"),
+        ("rlc_bandpass", "Series RLC Bandpass Filter"),
+        ("opamp_inverting", "Inverting Op-Amp Stage"),
+        ("nmos_common_source", "NMOS Common-Source Operating Point"),
+    ];
+
+    for (id, expected_title_prefix) in circuit_samples {
+        let session = load_sample_session(id)?;
+        let sch = session
+            .document
+            .as_schematic()
+            .ok_or_else(|| format!("{id}: expected schematic"))?;
+        let resolver = session.resolver();
+        let palette = LayerPalette::from_preset(PalettePreset::DarkIc);
+        let scene = Scene2d::from_schematic_with_resolver(
+            sch,
+            &palette,
+            &SceneOptions::default(),
+            &resolver,
+            None,
+            "",
+        );
+
+        let mut title_box: Option<BoundingBox> = None;
+        let mut spice_box: Option<BoundingBox> = None;
+
+        for item in &scene.items {
+            let DrawItem::Text {
+                content,
+                pos,
+                rot,
+                flip,
+                font_size,
+                ..
+            } = item
+            else {
+                continue;
+            };
+            let Some(tb) = text_world_bounds(content, *pos, *rot, *flip, *font_size) else {
+                continue;
+            };
+            if content.starts_with(expected_title_prefix) {
+                title_box = BoundingBox::union_opt(title_box, Some(tb));
+            } else if content == "SPICE" || content.starts_with('.') {
+                spice_box = BoundingBox::union_opt(spice_box, Some(tb));
+            }
+        }
+
+        let title = title_box.ok_or_else(|| format!("{id}: missing title text in Scene2d"))?;
+        let spice = spice_box.ok_or_else(|| format!("{id}: missing SPICE directive in Scene2d"))?;
+
+        assert!(
+            !title.intersects(&spice),
+            "{id}: title {title:?} overlaps SPICE directive {spice:?}"
+        );
+        let vertical_gap = spice.min.y - title.max.y;
+        assert!(
+            vertical_gap >= 8.0,
+            "{id}: title bottom ({}) is too close to SPICE directive top ({}) (gap = {vertical_gap:.2})",
+            title.max.y,
+            spice.min.y
+        );
+    }
 
     Ok(())
 }

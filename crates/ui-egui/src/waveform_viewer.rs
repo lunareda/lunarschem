@@ -472,23 +472,56 @@ fn show_plot_body(
     let body_w = avail.width().max(160.0);
     let body_h = avail.height().max(110.0);
 
-    ui.allocate_ui_with_layout(
-        Vec2::new(body_w, body_h),
-        Layout::left_to_right(Align::Min),
-        |ui| {
-            if ui_state.waveform_ui.show_sidebar {
-                show_side_drawer(ui_state, ui, theme, layout, plot, body_h);
+    if ui_state.waveform_ui.show_sidebar && body_w < 580.0 {
+        let drawer_h = (body_h * 0.36).clamp(96.0, 172.0);
+        let plot_h = (body_h - drawer_h - 8.0).max(120.0);
+        ui.allocate_ui_with_layout(
+            Vec2::new(body_w, body_h),
+            Layout::top_down(Align::Min),
+            |ui| {
+                ui.allocate_ui_with_layout(
+                    Vec2::new(body_w, plot_h),
+                    Layout::top_down(Align::Min),
+                    |ui| {
+                        let plot_theme = ui_state
+                            .waveform_ui
+                            .theme_choice
+                            .resolve(ui_state.theme_id, ui_state.palette_preset);
+                        let canvas_out = paint_waveform_canvas(
+                            ui,
+                            plot,
+                            &mut ui_state.waveform_ui,
+                            plot_theme,
+                            theme,
+                        );
+                        layout.register_rect("waveform.plot", canvas_out.canvas_rect);
+                    },
+                );
                 ui.separator();
-            }
+                show_side_drawer(ui_state, ui, theme, layout, plot, body_w, drawer_h);
+            },
+        );
+    } else {
+        ui.allocate_ui_with_layout(
+            Vec2::new(body_w, body_h),
+            Layout::left_to_right(Align::Min),
+            |ui| {
+                if ui_state.waveform_ui.show_sidebar {
+                    let drawer_w = (body_w * 0.28).clamp(150.0, 196.0);
+                    show_side_drawer(ui_state, ui, theme, layout, plot, drawer_w, body_h);
+                    ui.separator();
+                }
 
-            let plot_theme = ui_state
-                .waveform_ui
-                .theme_choice
-                .resolve(ui_state.theme_id, ui_state.palette_preset);
-            let _canvas_out =
-                paint_waveform_canvas(ui, plot, &mut ui_state.waveform_ui, plot_theme, theme);
-        },
-    );
+                let plot_theme = ui_state
+                    .waveform_ui
+                    .theme_choice
+                    .resolve(ui_state.theme_id, ui_state.palette_preset);
+                let canvas_out =
+                    paint_waveform_canvas(ui, plot, &mut ui_state.waveform_ui, plot_theme, theme);
+                layout.register_rect("waveform.plot", canvas_out.canvas_rect);
+            },
+        );
+    }
 }
 
 fn export_active_plot_svg(ui_state: &mut FerroSchemUi) {

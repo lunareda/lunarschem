@@ -45,6 +45,7 @@ pub mod waveform_paint;
 mod waveform_spec;
 pub mod waveform_state;
 pub mod waveform_viewer;
+mod web_sim_ui;
 
 pub use app::{
     ActiveTool, AppView, DragAction, FerroSchemUi, HomeSection, NavigationConfig, NavigationPreset,
@@ -65,7 +66,10 @@ pub use tabs::{
     infer_export_format, suggested_spice_name,
 };
 pub use theme::{UiTheme, UiThemeId};
-pub use types::{OpBadge, SimDelivery, SimRunStatus, WaveformViewMode};
+pub use types::{
+    OpBadge, SimDelivery, SimRunStatus, WaveformViewMode, WebBridgeHealth, WebSimBackendMode,
+    WebSimConfig,
+};
 pub use waveform_state::{
     BodeDisplayMode, WaveformPaneConfig, WaveformThemeChoice, WaveformTraceConfig, WaveformUiState,
 };

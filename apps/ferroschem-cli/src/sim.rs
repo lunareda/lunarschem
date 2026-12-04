@@ -306,6 +306,7 @@ pub(crate) fn run_sim(args: &[String]) -> Result<(), String> {
             deck: deck_text,
             timeout_ms: parsed.config.effective_timeout_ms(),
             working_dir,
+            extra_files: Vec::new(),
         };
         let sim_out = backend.run(&req).map_err(|e| e.to_string())?;
 

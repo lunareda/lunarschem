@@ -282,6 +282,7 @@ impl FerroSchemUi {
         self.sim_ui.next_run_id = self.sim_ui.next_run_id.saturating_add(1);
         self.sim_ui.active_run_id = Some(run_id);
         self.sim_ui.last_prepared_deck = Some(deck.clone());
+        self.last_command_error = None;
         self.sim_ui.status = SimRunStatus::Running {
             run_id,
             summary: summary.clone(),
@@ -358,6 +359,7 @@ impl FerroSchemUi {
                                 summary,
                                 duration_ms: delivery.duration_ms,
                             };
+                            self.last_command_error = None;
                             self.sim_ui.cached_op_rev = None;
                             self.finish_loaded_dataset();
                         }
@@ -436,6 +438,7 @@ impl FerroSchemUi {
                     summary: format!("Loaded {file_name} ({pts} pts)"),
                     duration_ms: None,
                 };
+                self.last_command_error = None;
                 self.sim_ui.cached_op_rev = None;
                 self.finish_loaded_dataset();
                 if self.waveform_ui.mode == WaveformViewMode::Closed {
@@ -972,6 +975,14 @@ pub fn show_sim_drawer(
                         );
                         layout.register("sim.auto_fit_on_sim");
 
+                        crate::web_sim_ui::show_web_sim_backend_controls(
+                            ui_state,
+                            ui,
+                            theme,
+                            layout,
+                            "sim",
+                        );
+
                         ui.add_space(4.0);
                         ui.horizontal_wrapped(|ui| {
                             let is_running =
@@ -1089,51 +1100,70 @@ pub fn show_sim_drawer(
                         }
 
                         ui.horizontal(|ui| {
-                            ui.selectable_label(
-                                ui_state.sim_ui.show_log_preview,
-                                "ngspice Log",
-                            )
-                            .clicked()
-                            .then(|| {
-                                ui_state.sim_ui.show_log_preview =
-                                    !ui_state.sim_ui.show_log_preview;
-                            });
-                            ui.selectable_label(
+                            let log_resp = ui
+                                .selectable_label(ui_state.sim_ui.show_log_preview, "ngspice Log");
+                            if log_resp.clicked() {
+                                let next = !ui_state.sim_ui.show_log_preview;
+                                ui_state.sim_ui.show_log_preview = next;
+                                if next {
+                                    ui_state.sim_ui.show_deck_preview = false;
+                                }
+                            }
+                            layout.register_rect("sim.drawer.tab.log", log_resp.rect);
+
+                            let deck_resp = ui.selectable_label(
                                 ui_state.sim_ui.show_deck_preview,
                                 "Prepared Deck",
-                            )
-                            .clicked()
-                            .then(|| {
-                                ui_state.sim_ui.show_deck_preview =
-                                    !ui_state.sim_ui.show_deck_preview;
-                            });
+                            );
+                            if deck_resp.clicked() {
+                                let next = !ui_state.sim_ui.show_deck_preview;
+                                ui_state.sim_ui.show_deck_preview = next;
+                                if next {
+                                    ui_state.sim_ui.show_log_preview = false;
+                                }
+                            }
+                            layout.register_rect("sim.drawer.tab.deck", deck_resp.rect);
                         });
 
-                        if ui_state.sim_ui.show_log_preview
-                            && let Some(log) = ui_state.session.sim_last_log()
-                        {
-                            let mut log_str = log.to_owned();
-                            ui.add(
-                                egui::TextEdit::multiline(&mut log_str)
-                                    .desired_rows(5)
-                                    .desired_width(drawer_w - 28.0)
-                                    .font(egui::TextStyle::Monospace),
-                            );
-                        }
-                        if ui_state.sim_ui.show_deck_preview
-                            && let Some(deck) = ui_state
+                        if ui_state.sim_ui.show_log_preview {
+                            if let Some(log) = ui_state.session.sim_last_log() {
+                                let mut log_str = log.to_owned();
+                                ui.add(
+                                    egui::TextEdit::multiline(&mut log_str)
+                                        .id_salt("sim_drawer_log_text")
+                                        .desired_rows(5)
+                                        .desired_width(drawer_w - 28.0)
+                                        .font(egui::TextStyle::Monospace),
+                                );
+                            } else {
+                                ui.label(
+                                    RichText::new("No ngspice log yet — run simulation [F5].")
+                                        .small()
+                                        .color(theme.text_muted),
+                                );
+                            }
+                        } else if ui_state.sim_ui.show_deck_preview {
+                            if let Some(deck) = ui_state
                                 .sim_ui
                                 .last_prepared_deck
                                 .as_deref()
                                 .or_else(|| ui_state.session.sim_last_deck())
-                        {
-                            let mut deck_str = deck.to_owned();
-                            ui.add(
-                                egui::TextEdit::multiline(&mut deck_str)
-                                    .desired_rows(5)
-                                    .desired_width(drawer_w - 28.0)
-                                    .font(egui::TextStyle::Monospace),
-                            );
+                            {
+                                let mut deck_str = deck.to_owned();
+                                ui.add(
+                                    egui::TextEdit::multiline(&mut deck_str)
+                                        .id_salt("sim_drawer_deck_text")
+                                        .desired_rows(5)
+                                        .desired_width(drawer_w - 28.0)
+                                        .font(egui::TextStyle::Monospace),
+                                );
+                            } else {
+                                ui.label(
+                                    RichText::new("No prepared SPICE deck yet — run simulation [F5].")
+                                        .small()
+                                        .color(theme.text_muted),
+                                );
+                            }
                         }
                     });
             });

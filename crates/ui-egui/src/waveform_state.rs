@@ -48,6 +48,18 @@ impl WaveformThemeChoice {
         }
     }
 
+    /// Stable machine-readable slug for bridge snapshots.
+    #[must_use]
+    pub const fn slug(self) -> &'static str {
+        match self {
+            Self::MatchApp => "match_app",
+            Self::HighContrastDark => "high_contrast_dark",
+            Self::Dark => "dark",
+            Self::Light => "light",
+            Self::Paper => "paper",
+        }
+    }
+
     /// Resolve this choice into a concrete [`PlotTheme`].
     #[must_use]
     pub const fn resolve(self, theme_id: UiThemeId, palette_preset: PalettePreset) -> PlotTheme {

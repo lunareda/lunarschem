@@ -434,6 +434,16 @@ impl FerroSchemUi {
             return;
         }
 
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::SHIFT, Key::W)) {
+            let next = if self.waveform_ui.mode == crate::types::WaveformViewMode::FullPage {
+                crate::types::WaveformViewMode::Closed
+            } else {
+                crate::types::WaveformViewMode::FullPage
+            };
+            self.set_waveform_mode(next);
+            return;
+        }
+
         let (
             fit,
             grid,
@@ -515,7 +525,7 @@ impl FerroSchemUi {
         if box_select {
             self.set_tool(ActiveTool::BoxSelect);
         }
-        if wire {
+        if wire && !shift_held {
             self.set_tool(ActiveTool::Wire);
         }
         if place {

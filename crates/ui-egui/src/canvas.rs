@@ -2,7 +2,7 @@
 //! Interactive `egui` schematic/symbol viewport canvas handling pan, zoom,
 //! hit-testing, marquee box selection, `Wire`, `Place`, and drag-move tools.
 
-use egui::{Color32, CornerRadius, CursorIcon, Key, PointerButton, Rect};
+use egui::{Color32, CornerRadius, CursorIcon, Key, PointerButton, Pos2, Rect};
 use ferroschem_core::{Document, LayerRole, Point};
 use ferroschem_engine::SelectionSet;
 use ferroschem_render::{Camera2d, DrawItem, Scene2d, SymbolResolver, ViewportRect};
@@ -21,7 +21,7 @@ pub use crate::canvas_snap::{HitTarget, hit_test_document};
 use crate::canvas_snap::{SnapKind, resolve_wire_snap};
 use crate::types::{
     ActiveTool, DragAction, DragMoveState, NavigationConfig, OpBadge, PlaceToolState,
-    UiConnectivityCache, WireDrawState, WireElbowMode,
+    UiConnectivityCache, WaveformViewMode, WireDrawState, WireElbowMode,
 };
 
 /// Interactive tool state passed into [`draw_canvas`].
@@ -39,6 +39,7 @@ pub struct CanvasToolInput<'a> {
     pub connectivity: Option<&'a UiConnectivityCache>,
     pub op_badges: &'a [OpBadge],
     pub show_op_badges: bool,
+    pub docked_waveform_mode: WaveformViewMode,
 }
 
 /// Frame-by-frame interaction output from [`draw_canvas`].
@@ -131,8 +132,27 @@ pub fn draw_canvas(
     mut tool: CanvasToolInput<'_>,
 ) -> CanvasOutput {
     let canvas_rect = ui.available_rect_before_wrap();
+    // Leave a narrow seam strip free for docked SplitRight / SplitBottom panel resize handles
+    // so dragging the splitter resizes FerroWave instead of panning the schematic.
+    let interact_rect = match tool.docked_waveform_mode {
+        WaveformViewMode::SplitRight => Rect::from_min_max(
+            canvas_rect.min,
+            Pos2::new(
+                (canvas_rect.right() - 10.0).max(canvas_rect.left() + 16.0),
+                canvas_rect.bottom(),
+            ),
+        ),
+        WaveformViewMode::SplitBottom => Rect::from_min_max(
+            canvas_rect.min,
+            Pos2::new(
+                canvas_rect.right(),
+                (canvas_rect.bottom() - 10.0).max(canvas_rect.top() + 16.0),
+            ),
+        ),
+        _ => canvas_rect,
+    };
     let response = ui.interact(
-        canvas_rect,
+        interact_rect,
         ui.id().with("schematic_canvas"),
         egui::Sense::click_and_drag(),
     );

@@ -27,7 +27,13 @@ pub fn show_inspector_card(
         .ribbon_rect
         .map_or(canvas_rect.top() + 48.0, |r| r.bottom() + 8.0);
     let card_w = if ui_state.inspector_collapsed {
-        124.0
+        if canvas_rect.width() < 680.0 {
+            104.0
+        } else {
+            124.0
+        }
+    } else if canvas_rect.width() < 760.0 {
+        (canvas_rect.width() * 0.38).clamp(150.0, INSPECTOR_WIDTH)
     } else {
         INSPECTOR_WIDTH
     };

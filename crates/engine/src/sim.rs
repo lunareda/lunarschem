@@ -69,6 +69,7 @@ impl Session {
             deck: prepared.deck.clone(),
             timeout_ms: cfg.effective_timeout_ms(),
             working_dir,
+            extra_files: Vec::new(),
         };
         let backend = self.sim_backend.as_deref().ok_or_else(|| {
             SimError::BackendUnavailable(

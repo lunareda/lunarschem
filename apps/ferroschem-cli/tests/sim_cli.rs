@@ -380,6 +380,31 @@ fn cli_sim_bridge_serves_health_cors_auth_safety_and_live_ngspice()
     let f3db = bode.cutoff_3db_hz.ok_or("missing cutoff")?;
     assert!((f3db - 159_154.94).abs() / 159_154.94 < 0.03);
 
+    // 6. Web Local Power Mode forwarding imported `.lib` files via `model_files`
+    let model_payload = serde_json::to_vec(&json!({
+        "deck": "* bridge with web model_files\n.include qa_models.lib\nV1 in 0 2.0\nD1 in 0 DQA\n.op\n.end\n",
+        "model_files": [
+            ["qa-m8-pdk/qa_models.lib", ".model DQA D\n"]
+        ],
+    }))?;
+    let (status_model_ok, _, body_model_ok) = send_http_request(
+        addr,
+        "POST",
+        "/v1/sim/run",
+        &[
+            ("Authorization", &auth_hdr),
+            ("Origin", "http://127.0.0.1:8765"),
+        ],
+        Some(&model_payload),
+    )?;
+    assert_eq!(status_model_ok, 200);
+    let model_json: Value = serde_json::from_slice(&body_model_ok)?;
+    let model_b64 = model_json["raw_base64"]
+        .as_str()
+        .ok_or("missing raw_base64 for model_files")?;
+    let model_ds = parse_raw_bytes(&base64::decode(model_b64)?)?;
+    assert_eq!(model_ds.plots.len(), 1);
+
     drop(guard);
     Ok(())
 }

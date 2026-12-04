@@ -84,11 +84,12 @@ pub(crate) fn show_side_drawer(
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
     plot: &Plot,
-    body_h: f32,
+    drawer_w: f32,
+    drawer_h: f32,
 ) {
-    ui.vertical(|ui| {
-        ui.set_width(188.0);
-        ui.set_height(body_h);
+    let resp = ui.vertical(|ui| {
+        ui.set_width(drawer_w);
+        ui.set_height(drawer_h);
         ui.horizontal(|ui| {
             if ui
                 .selectable_label(
@@ -116,7 +117,7 @@ pub(crate) fn show_side_drawer(
                 ui.add(
                     egui::TextEdit::singleline(&mut ui_state.waveform_ui.signal_filter)
                         .hint_text("Filter signals...")
-                        .desired_width(180.0),
+                        .desired_width((drawer_w - 8.0).max(80.0)),
                 );
                 let query = ui_state
                     .waveform_ui
@@ -125,7 +126,7 @@ pub(crate) fn show_side_drawer(
                     .to_ascii_lowercase();
                 egui::ScrollArea::vertical()
                     .id_salt("waveform_signal_list")
-                    .max_height((body_h - 60.0).max(40.0))
+                    .max_height((drawer_h - 60.0).max(40.0))
                     .show(ui, |ui| {
                         for sig in plot.signals.iter().skip(1) {
                             if !query.is_empty() && !sig.name.to_ascii_lowercase().contains(&query)
@@ -151,10 +152,11 @@ pub(crate) fn show_side_drawer(
                     });
             }
             WaveformSideTab::Measurements => {
-                show_measurements_drawer(&ui_state.waveform_ui, ui, theme, plot, body_h);
+                show_measurements_drawer(&ui_state.waveform_ui, ui, theme, plot, drawer_h);
             }
         }
     });
+    layout.register_rect("waveform.side_drawer", resp.response.rect);
 }
 
 fn show_measurements_drawer(

@@ -3,6 +3,7 @@
 //! engine connectivity DTOs for [`crate::app::FerroSchemUi`].
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 
 use egui::Rect;
 use ferroschem_core::{PinDirection, Point, Rotation};
@@ -378,6 +379,7 @@ pub struct ShellLayoutSnapshot {
     pub component_picker_rect: Option<Rect>,
     pub sim_drawer_rect: Option<Rect>,
     pub waveform_rect: Option<Rect>,
+    pub error_toast_rect: Option<Rect>,
     pub registered_controls: BTreeSet<String>,
     pub control_rects: BTreeMap<String, Rect>,
 }
@@ -529,5 +531,138 @@ impl PersistenceStatus {
                 format!("{prefix}{message}")
             }
         }
+    }
+}
+
+/// Web-only simulation execution backend choice (ADR 0009 Phase 5).
+///
+/// Desktop builds leave `FerroSchemUi::web_sim` as `None` so native `ngspice`
+/// subprocess execution remains zero-config.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum WebSimBackendMode {
+    #[default]
+    InBrowserWasm,
+    LocalBridge,
+    RawOnly,
+}
+
+impl WebSimBackendMode {
+    /// All selectable Web simulation backend modes in UI order.
+    #[must_use]
+    pub const fn all() -> [Self; 3] {
+        [Self::InBrowserWasm, Self::LocalBridge, Self::RawOnly]
+    }
+
+    /// Stable machine-readable slug used in `IndexedDB` preferences and `window.ferroschem.state()`.
+    #[must_use]
+    pub const fn slug(self) -> &'static str {
+        match self {
+            Self::InBrowserWasm => "in_browser_wasm",
+            Self::LocalBridge => "local_bridge",
+            Self::RawOnly => "raw_only",
+        }
+    }
+
+    /// Parse a persisted or bridge backend mode slug.
+    #[must_use]
+    pub fn from_slug(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "in_browser_wasm" | "wasm" | "ngspice-wasm" => Some(Self::InBrowserWasm),
+            "local_bridge" | "bridge" | "sim-bridge" => Some(Self::LocalBridge),
+            "raw_only" | "raw" => Some(Self::RawOnly),
+            _ => None,
+        }
+    }
+
+    /// Human-readable chip label shown in Home → Preferences and Setup & Log.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::InBrowserWasm => "In-Browser (ngspice-wasm)",
+            Self::LocalBridge => "Local Bridge (sim-bridge)",
+            Self::RawOnly => ".raw File Import Only",
+        }
+    }
+
+    /// Concise guidance rendered below the Web backend selector.
+    #[must_use]
+    pub const fn summary(self) -> &'static str {
+        match self {
+            Self::InBrowserWasm => {
+                "Runs offline in a browser Web Worker (analog + BSIM3/4/SOI/EKV + imported Web library models)."
+            }
+            Self::LocalBridge => {
+                "Forwards SPICE runs to local `ferroschem-cli sim-bridge` (native ngspice + XSPICE + local PDKs)."
+            }
+            Self::RawOnly => "Disables in-browser execution; inspect simulations via Import .raw.",
+        }
+    }
+}
+
+/// Live health-check status for the optional Web `sim-bridge` loopback server.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum WebBridgeHealth {
+    #[default]
+    Unknown,
+    Checking,
+    Connected {
+        version: String,
+    },
+    Failed {
+        message: String,
+    },
+}
+
+impl WebBridgeHealth {
+    /// Machine-readable status string exported in `window.ferroschem.state()`.
+    #[must_use]
+    pub fn status_slug(&self) -> String {
+        match self {
+            Self::Unknown => "unknown".to_owned(),
+            Self::Checking => "checking".to_owned(),
+            Self::Connected { version } => format!("connected:{version}"),
+            Self::Failed { message } => format!("failed:{message}"),
+        }
+    }
+}
+
+/// Web-only simulation backend preferences & ephemeral bridge credentials.
+///
+/// **Security boundary (ADR 0007):** `bridge_token` lives in tab RAM only, is
+/// redacted in [`fmt::Debug`], and is never persisted to `IndexedDB`.
+#[derive(Clone, PartialEq, Eq)]
+pub struct WebSimConfig {
+    pub mode: WebSimBackendMode,
+    pub bridge_url: String,
+    pub bridge_token: String,
+    pub bridge_health: WebBridgeHealth,
+}
+
+impl Default for WebSimConfig {
+    fn default() -> Self {
+        Self {
+            mode: WebSimBackendMode::InBrowserWasm,
+            bridge_url: "http://127.0.0.1:17410".to_owned(),
+            bridge_token: String::new(),
+            bridge_health: WebBridgeHealth::Unknown,
+        }
+    }
+}
+
+impl fmt::Debug for WebSimConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WebSimConfig")
+            .field("mode", &self.mode)
+            .field("bridge_url", &self.bridge_url)
+            .field(
+                "bridge_token",
+                &if self.bridge_token.is_empty() {
+                    ""
+                } else {
+                    "[REDACTED]"
+                },
+            )
+            .field("bridge_health", &self.bridge_health)
+            .finish()
     }
 }

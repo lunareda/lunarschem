@@ -4,11 +4,12 @@
 
 use std::sync::{Arc, Mutex};
 
-use ferroschem_ui_egui::FerroSchemUi;
+use ferroschem_ui_egui::{FerroSchemUi, SimDelivery};
 use ferroschem_web::bridge::{
     SharedBridge, WebHosts, apply_bridge_command, handle_web_platform_requests, snapshot_ui,
 };
 use ferroschem_web::file_io::{MAX_OPEN_BATCH_FILES, WebFileAction, WebFileEvent, WebFileIoHost};
+use ferroschem_web::sim_web::{WebSimAction, WebSimEvent, WebSimHost};
 use ferroschem_web::storage::{MemoryStorageBackend, WebStorageHost};
 use serde_json::{Value, json};
 
@@ -407,20 +408,26 @@ fn bridge_m7_storage_ingest_recent_and_export_hooks_round_trip() -> Result<(), S
 }
 
 #[test]
-fn web_platform_handles_raw_import_export_and_phase5_sim_notice() {
+fn web_platform_handles_raw_import_export_and_web_sim_backends() -> Result<(), String> {
     let actions: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let actions_log = Arc::clone(&actions);
+    let sim_log: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let sim_log_cb = Arc::clone(&sim_log);
+    let sample_raw = b"Title: web\nDate: today\nPlotname: Transient Analysis\nFlags: real\nNo. Variables: 2\nNo. Points: 2\nVariables:\n\t0\ttime\ttime\n\t1\tv(out)\tvoltage\nValues:\n0\t0.0\n\t0.0\n1\t1.0e-3\n\t1.5\n".to_vec();
+    let raw_for_file = sample_raw.clone();
+    let raw_for_sim = sample_raw;
+
     let mut ui = FerroSchemUi::new();
+    ui.enable_web_sim();
     let mut hosts = WebHosts {
         file: WebFileIoHost::with_dispatcher(move |action, channel| {
             if let Ok(mut guard) = actions_log.lock() {
                 match &action {
                     WebFileAction::OpenRawDialog => {
                         guard.push("open_raw".to_owned());
-                        let raw = b"Title: web\nDate: today\nPlotname: Transient Analysis\nFlags: real\nNo. Variables: 2\nNo. Points: 2\nVariables:\n\t0\ttime\ttime\n\t1\tv(out)\tvoltage\nValues:\n0\t0.0\n\t0.0\n1\t1.0e-3\n\t1.5\n".to_vec();
                         channel.push_event(WebFileEvent::RawImported {
                             file_name: "web.raw".to_owned(),
-                            bytes: raw,
+                            bytes: raw_for_file.clone(),
                         });
                     }
                     WebFileAction::DownloadBytes { filename, .. } => {
@@ -433,32 +440,185 @@ fn web_platform_handles_raw_import_export_and_phase5_sim_notice() {
                 }
             }
         }),
+        sim: WebSimHost::with_dispatcher(move |action, channel| {
+            if let Ok(mut guard) = sim_log_cb.lock() {
+                match action {
+                    WebSimAction::RunWasmWorker(req) => {
+                        guard.push(format!("wasm:models={}", req.model_files.len()));
+                        channel.push_event(WebSimEvent::RunFinished {
+                            run_id: req.run_id,
+                            tab_id: req.tab_id,
+                            outcome: Ok(SimDelivery {
+                                raw_bytes: raw_for_sim.clone(),
+                                log: "ngspice-47 wasm ok".to_owned(),
+                                simulator_version: Some("ngspice-47".to_owned()),
+                                duration_ms: Some(9),
+                            }),
+                        });
+                    }
+                    WebSimAction::CheckBridgeHealth { bridge_url } => {
+                        guard.push(format!("health:{bridge_url}"));
+                        channel.push_event(WebSimEvent::BridgeHealth(Ok("ngspice-47".to_owned())));
+                    }
+                    WebSimAction::RunBridge {
+                        request,
+                        bridge_url,
+                        ..
+                    } => {
+                        guard.push(format!(
+                            "bridge:{bridge_url}:models={}",
+                            request.model_files.len()
+                        ));
+                        channel.push_event(WebSimEvent::RunFinished {
+                            run_id: request.run_id,
+                            tab_id: request.tab_id,
+                            outcome: Ok(SimDelivery {
+                                raw_bytes: raw_for_sim.clone(),
+                                log: "bridge ok".to_owned(),
+                                simulator_version: Some("ngspice-47".to_owned()),
+                                duration_ms: Some(4),
+                            }),
+                        });
+                    }
+                    WebSimAction::CancelRun { run_id } => {
+                        guard.push(format!("cancel:{run_id}"));
+                    }
+                }
+            }
+        }),
         storage: WebStorageHost::new(),
         assistant: ferroschem_web::assistant_web::WebAssistantHost::new(),
         library: ferroschem_web::library_web::WebLibraryHost::new(),
     };
 
-    // Triggering RunSimulation on web surfaces a friendly Phase 5 notice rather than stalling.
-    ui.trigger_run_sim();
-    handle_web_platform_requests(&mut ui, &mut hosts);
+    // 1. Import a library symbol + model file and run In-Browser ngspice-wasm via `run_sim`.
+    apply_bridge_command(
+        &mut ui,
+        &mut hosts,
+        true,
+        "import_library_bundle",
+        &json!({
+            "name": "lab_pdk",
+            "files": [
+                { "name": "diode.sym", "text": CUSTOM_SYM },
+                { "name": "models/diode.lib", "text": ".model D1 D\n" }
+            ]
+        }),
+    )?;
+    let wasm_snap = apply_bridge_command(&mut ui, &mut hosts, true, "run_sim", &json!({}))?;
+    assert_eq!(wasm_snap["sim_has_results"], json!(true));
+    assert_eq!(wasm_snap["sim_backend_mode"], json!("in_browser_wasm"));
+    assert_eq!(wasm_snap["sim_save_currents"], json!(true));
+    assert_eq!(wasm_snap["sim_show_op_badges"], json!(true));
+    assert_eq!(wasm_snap["waveform_theme"], json!("match_app"));
     assert!(
-        ui.last_command_error
-            .as_deref()
-            .is_some_and(|e| e.contains("Phase 5"))
+        wasm_snap["sim_status"]
+            .as_str()
+            .is_some_and(|s| s.starts_with("completed:"))
     );
 
-    // Import .raw + pump_events loads waveforms and opens SplitRight viewer.
+    let probe_snap = apply_bridge_command(
+        &mut ui,
+        &mut hosts,
+        true,
+        "set_tool",
+        &json!({ "tool": "probe" }),
+    )?;
+    assert_eq!(probe_snap["active_tool"], json!("probe"));
+    let drawer_snap = apply_bridge_command(
+        &mut ui,
+        &mut hosts,
+        true,
+        "set_sim_drawer",
+        &json!({ "open": true }),
+    )?;
+    assert_eq!(drawer_snap["sim_drawer_open"], json!(true));
+    let wf_snap = apply_bridge_command(
+        &mut ui,
+        &mut hosts,
+        true,
+        "set_waveform_mode",
+        &json!({ "mode": "full_page" }),
+    )?;
+    assert_eq!(wf_snap["waveform_mode"], json!("full_page"));
+    assert!(wf_snap["waveform_pane_count"].as_u64().unwrap_or(0) >= 1);
+
+    // Verify `cancel_sim` clears active run and dispatches `CancelRun`.
+    ui.trigger_run_sim();
+    handle_web_platform_requests(&mut ui, &mut hosts);
+    assert!(hosts.sim.has_active_run());
+    let cancel_snap = apply_bridge_command(&mut ui, &mut hosts, true, "cancel_sim", &json!({}))?;
+    assert_eq!(cancel_snap["sim_running"], json!(false));
+    assert!(!hosts.sim.has_active_run());
+
+    // 2. Switch to Local Bridge with token -> snapshot exposes `sim_bridge_has_token` but NEVER the token.
+    let secret_tok = "bridge-token-never-in-snapshot";
+    let bridge_cfg_snap = apply_bridge_command(
+        &mut ui,
+        &mut hosts,
+        true,
+        "set_sim_backend",
+        &json!({
+            "mode": "local_bridge",
+            "bridge_url": "http://127.0.0.1:17410/",
+            "bridge_token": secret_tok,
+        }),
+    )?;
+    assert_eq!(bridge_cfg_snap["sim_backend_mode"], json!("local_bridge"));
+    assert_eq!(bridge_cfg_snap["sim_bridge_has_token"], json!(true));
+    assert!(!bridge_cfg_snap.to_string().contains(secret_tok));
+
+    let health_snap =
+        apply_bridge_command(&mut ui, &mut hosts, true, "test_sim_bridge", &json!({}))?;
+    assert_eq!(
+        health_snap["sim_bridge_health"],
+        json!("connected:ngspice-47")
+    );
+
+    let bridge_run_snap = apply_bridge_command(&mut ui, &mut hosts, true, "run_sim", &json!({}))?;
+    assert_eq!(bridge_run_snap["sim_has_results"], json!(true));
+
+    // 3. RawOnly mode blocks simulation cleanly; Import .raw + Export .raw still work.
+    apply_bridge_command(
+        &mut ui,
+        &mut hosts,
+        true,
+        "set_sim_backend",
+        &json!({ "mode": "raw_only" }),
+    )?;
+    let raw_only_snap = apply_bridge_command(&mut ui, &mut hosts, true, "run_sim", &json!({}))?;
+    assert!(
+        raw_only_snap["toast_error"]
+            .as_str()
+            .is_some_and(|m| m.contains("Import Only"))
+    );
+
+    apply_bridge_command(
+        &mut ui,
+        &mut hosts,
+        true,
+        "set_waveform_mode",
+        &json!({ "mode": "off" }),
+    )?;
     ui.request_import_raw();
     handle_web_platform_requests(&mut ui, &mut hosts);
     assert_eq!(hosts.file.pump_events(&mut ui), 1);
     assert!(ui.session.sim_dataset().is_some());
     assert_eq!(snapshot_ui(&ui, &hosts, true).waveform_mode, "split_right");
 
-    // Export .raw dispatches binary Blob download.
     ui.request_export_raw();
     handle_web_platform_requests(&mut ui, &mut hosts);
     let logged = actions.lock().map(|g| g.clone()).unwrap_or_default();
     assert_eq!(logged.len(), 2);
     assert_eq!(logged[0], "open_raw");
     assert!(logged[1].starts_with("download:"));
+
+    let sim_events = sim_log.lock().map(|g| g.clone()).unwrap_or_default();
+    assert_eq!(sim_events.len(), 5);
+    assert_eq!(sim_events[0], "wasm:models=1");
+    assert_eq!(sim_events[1], "wasm:models=1");
+    assert!(sim_events[2].starts_with("cancel:"));
+    assert_eq!(sim_events[3], "health:http://127.0.0.1:17410");
+    assert_eq!(sim_events[4], "bridge:http://127.0.0.1:17410:models=1");
+    Ok(())
 }

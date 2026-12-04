@@ -260,6 +260,7 @@ fn show_home_preferences(
         .small()
         .color(theme.text_muted),
     );
+    crate::web_sim_ui::show_web_sim_backend_controls(ui_state, ui, theme, layout, "prefs.sim");
 
     ui.add_space(12.0);
     let mut ai_enabled = ui_state.show_ai_features;

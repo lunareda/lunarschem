@@ -23,8 +23,8 @@ pub mod native;
 pub mod raw;
 
 pub use backend::{
-    DEFAULT_TIMEOUT_MS, MAX_DECK_BYTES, MAX_LOG_BYTES, MAX_TIMEOUT_MS, SimBackend, SimOutput,
-    SimRequest,
+    DEFAULT_TIMEOUT_MS, MAX_DECK_BYTES, MAX_EXTRA_FILE_BYTES, MAX_EXTRA_FILES, MAX_LOG_BYTES,
+    MAX_TIMEOUT_MS, SimBackend, SimOutput, SimRequest,
 };
 pub use config::{
     AcConfig, AcSweepKind, AnalysisConfig, AnalysisMode, DcConfig, PrepareDiagnostic, PreparedDeck,

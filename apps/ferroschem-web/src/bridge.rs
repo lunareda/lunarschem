@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex};
 use ferroschem_assistant::{ProviderKind, SecretString};
 use ferroschem_render::{PalettePreset, ViewportRect};
 use ferroschem_ui_egui::{
-    ActiveTool, AppView, FerroSchemUi, PersistenceStatus, PlatformRequest, UiThemeId,
-    builtin_samples,
+    ActiveTool, AppView, FerroSchemUi, PersistenceStatus, PlatformRequest, SimRunStatus, UiThemeId,
+    WaveformViewMode, WebBridgeHealth, WebSimBackendMode, builtin_samples,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -20,6 +20,7 @@ use crate::file_io::{
 };
 use crate::library_web::{MAX_WEB_LIB_MODELS, MAX_WEB_LIB_SYMBOLS, WebLibraryHost};
 use crate::pwa::{derive_persistence_status, should_warn_before_unload};
+use crate::sim_web::{DEFAULT_SIM_BRIDGE_URL, WebSimHost};
 use crate::storage::WebStorageHost;
 
 /// Bundled platform hosts owned by the `ferroschem-web` runner and tests.
@@ -28,6 +29,7 @@ pub struct WebHosts {
     pub assistant: WebAssistantHost,
     pub file: WebFileIoHost,
     pub library: WebLibraryHost,
+    pub sim: WebSimHost,
     pub storage: WebStorageHost,
 }
 
@@ -43,6 +45,7 @@ impl WebHosts {
         self.assistant.set_context(ctx.clone());
         self.file.set_context(ctx.clone());
         self.library.set_context(ctx.clone());
+        self.sim.set_context(ctx.clone());
         self.storage.set_context(ctx);
     }
 }
@@ -124,6 +127,18 @@ pub struct WebStatusSnapshot {
     pub sim_has_results: bool,
     pub sim_stale: bool,
     pub sim_drawer_open: bool,
+    pub sim_running: bool,
+    pub sim_status: String,
+    pub sim_save_currents: bool,
+    pub sim_show_op_badges: bool,
+    pub sim_op_voltage_count: usize,
+    pub sim_backend_mode: String,
+    pub sim_bridge_url: String,
+    pub sim_bridge_has_token: bool,
+    pub sim_bridge_health: String,
+    pub waveform_pane_count: usize,
+    pub waveform_traces: Vec<String>,
+    pub waveform_theme: String,
     pub recent_count: usize,
     pub before_unload_warn: bool,
     pub online: bool,
@@ -222,6 +237,42 @@ pub fn snapshot_ui(ui: &FerroSchemUi, hosts: &WebHosts, online: bool) -> WebStat
         sim_has_results: ui.session.sim_dataset().is_some(),
         sim_stale: ui.session.is_sim_stale(),
         sim_drawer_open: ui.sim_ui.drawer_open,
+        sim_running: matches!(ui.sim_ui.status, SimRunStatus::Running { .. }),
+        sim_status: match &ui.sim_ui.status {
+            SimRunStatus::Idle => "idle".to_owned(),
+            SimRunStatus::Running { .. } => "running".to_owned(),
+            SimRunStatus::Completed { summary, .. } => format!("completed:{summary}"),
+            SimRunStatus::Failed { message } => format!("failed:{message}"),
+        },
+        sim_save_currents: ui.sim_ui.save_currents,
+        sim_show_op_badges: ui.sim_ui.show_op_badges,
+        sim_op_voltage_count: ui.sim_ui.cached_op_voltages.len(),
+        sim_backend_mode: ui
+            .web_sim
+            .as_ref()
+            .map_or(WebSimBackendMode::InBrowserWasm, |c| c.mode)
+            .slug()
+            .to_owned(),
+        sim_bridge_url: ui.web_sim.as_ref().map_or_else(
+            || DEFAULT_SIM_BRIDGE_URL.to_owned(),
+            |c| c.bridge_url.clone(),
+        ),
+        sim_bridge_has_token: ui
+            .web_sim
+            .as_ref()
+            .is_some_and(|c| !c.bridge_token.trim().is_empty()),
+        sim_bridge_health: ui.web_sim.as_ref().map_or_else(
+            || WebBridgeHealth::Unknown.status_slug(),
+            |c| c.bridge_health.status_slug(),
+        ),
+        waveform_pane_count: ui.waveform_ui.panes.len(),
+        waveform_traces: ui
+            .waveform_ui
+            .panes
+            .iter()
+            .flat_map(|p| p.traces.iter().map(|t| t.expr.clone()))
+            .collect(),
+        waveform_theme: ui.waveform_ui.theme_choice.slug().to_owned(),
         recent_count: ui.recent_docs.len(),
         before_unload_warn: should_warn_before_unload(ui, &hosts.storage),
         online,
@@ -306,17 +357,23 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
                     ui.assistant.last_error = Some(err);
                 }
             }
-            PlatformRequest::RunSimulation { run_id, tab_id, .. } => {
-                ui.deliver_sim_result(
-                    run_id,
-                    tab_id,
-                    Err(
-                        "In-browser ngspice-wasm simulation arrives in M8 Phase 5 — use Import .raw or Desktop/CLI for now."
-                            .to_owned(),
-                    ),
-                );
+            PlatformRequest::RunSimulation {
+                run_id,
+                tab_id,
+                deck,
+                timeout_ms,
+                ..
+            } => {
+                hosts
+                    .sim
+                    .dispatch_run(ui, &hosts.library, run_id, tab_id, deck, timeout_ms);
             }
-            PlatformRequest::CancelSimulation { .. } => {}
+            PlatformRequest::CancelSimulation { run_id } => {
+                hosts.sim.dispatch_cancel(run_id);
+            }
+            PlatformRequest::TestSimBridge { url } => {
+                hosts.sim.dispatch_health_check(url);
+            }
             PlatformRequest::ImportRawFile => {
                 hosts.file.dispatch_open_raw_dialog();
             }
@@ -471,9 +528,34 @@ pub fn apply_bridge_command(
                 "box" | "box_select" => ActiveTool::BoxSelect,
                 "wire" => ActiveTool::Wire,
                 "place" => ActiveTool::Place,
+                "probe" => ActiveTool::Probe,
                 other => return Err(format!("unknown tool `{other}`")),
             };
             ui.set_tool(parsed);
+            snapshot_json(ui, hosts, online)
+        }
+        "set_waveform_mode" => {
+            let mode = params
+                .get("mode")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "missing string `mode` for `set_waveform_mode`".to_owned())?;
+            let parsed = match mode.trim().to_ascii_lowercase().as_str() {
+                "off" | "closed" => WaveformViewMode::Closed,
+                "split_right" | "right" => WaveformViewMode::SplitRight,
+                "split_bottom" | "bottom" | "docked" => WaveformViewMode::SplitBottom,
+                "floating" | "float" => WaveformViewMode::Floating,
+                "full_page" | "full" | "tab" => WaveformViewMode::FullPage,
+                other => return Err(format!("unknown waveform mode `{other}`")),
+            };
+            ui.set_waveform_mode(parsed);
+            snapshot_json(ui, hosts, online)
+        }
+        "set_sim_drawer" => {
+            let open = params
+                .get("open")
+                .and_then(Value::as_bool)
+                .ok_or_else(|| "missing boolean `open` for `set_sim_drawer`".to_owned())?;
+            ui.sim_ui.drawer_open = open;
             snapshot_json(ui, hosts, online)
         }
         "set_ai_features" => {
@@ -617,6 +699,26 @@ pub fn apply_bridge_command(
             snapshot_json(ui, hosts, online)
         }
         "ingest_files" => apply_ingest_files(ui, hosts, online, params),
+        "set_sim_backend" => apply_set_sim_backend(ui, hosts, online, params),
+        "test_sim_bridge" => {
+            ui.enable_web_sim();
+            ui.request_test_sim_bridge();
+            handle_web_platform_requests(ui, hosts);
+            let _ = hosts.sim.pump_events(ui);
+            snapshot_json(ui, hosts, online)
+        }
+        "run_sim" => {
+            ui.trigger_run_sim();
+            handle_web_platform_requests(ui, hosts);
+            let _ = hosts.sim.pump_events(ui);
+            snapshot_json(ui, hosts, online)
+        }
+        "cancel_sim" => {
+            ui.cancel_running_sim();
+            handle_web_platform_requests(ui, hosts);
+            let _ = hosts.sim.pump_events(ui);
+            snapshot_json(ui, hosts, online)
+        }
         "execute" => {
             let command = params
                 .get("command")
@@ -632,6 +734,34 @@ pub fn apply_bridge_command(
         }
         other => Err(format!("unknown bridge command `{other}`")),
     }
+}
+
+fn apply_set_sim_backend(
+    ui: &mut FerroSchemUi,
+    hosts: &WebHosts,
+    online: bool,
+    params: &Value,
+) -> Result<Value, String> {
+    ui.enable_web_sim();
+    let Some(cfg) = ui.web_sim.as_mut() else {
+        return Err("failed to initialize web_sim config".to_owned());
+    };
+    if let Some(raw_mode) = params.get("mode").and_then(Value::as_str) {
+        let parsed = WebSimBackendMode::from_slug(raw_mode)
+            .ok_or_else(|| format!("unknown sim backend mode `{raw_mode}`"))?;
+        if cfg.mode != parsed {
+            cfg.mode = parsed;
+            ui.last_command_error = None;
+        }
+    }
+    if let Some(url) = params.get("bridge_url").and_then(Value::as_str) {
+        cfg.bridge_url = crate::sim_web::validate_sim_bridge_url(url)?;
+        cfg.bridge_health = WebBridgeHealth::Unknown;
+    }
+    if let Some(token) = params.get("bridge_token").and_then(Value::as_str) {
+        cfg.bridge_token = token.to_owned();
+    }
+    snapshot_json(ui, hosts, online)
 }
 
 fn apply_ingest_files(

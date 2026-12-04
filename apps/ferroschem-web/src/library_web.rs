@@ -235,6 +235,25 @@ impl WebLibraryHost {
         self.bundles.clone()
     }
 
+    /// Snapshot imported SPICE model/include files (`<bundle>/<rel_path>`, content) for MEMFS mounting.
+    #[must_use]
+    pub fn model_files_snapshot(&self) -> Vec<(String, String)> {
+        let cap = MAX_WEB_LIBRARIES.saturating_mul(MAX_WEB_LIB_MODELS);
+        let mut out = Vec::new();
+        for bundle in &self.bundles {
+            for (rel_path, text) in &bundle.models {
+                if out.len() >= cap {
+                    return out;
+                }
+                let norm = normalize_rel_path(rel_path);
+                if !norm.is_empty() {
+                    out.push((format!("{}/{norm}", bundle.name), text.clone()));
+                }
+            }
+        }
+        out
+    }
+
     /// Launch the browser folder / directory picker on `wasm32`.
     pub fn request_import_folder(&mut self) {
         #[cfg(target_arch = "wasm32")]

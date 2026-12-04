@@ -42,7 +42,13 @@ pub fn show_browser_card(
     let max_h = (canvas_rect.bottom() - top_y - 64.0).max(120.0);
 
     let card_w = if ui_state.browser_collapsed {
-        124.0
+        if canvas_rect.width() < 680.0 {
+            104.0
+        } else {
+            124.0
+        }
+    } else if canvas_rect.width() < 760.0 {
+        (canvas_rect.width() * 0.38).clamp(150.0, FLOATING_SIDE_WIDTH)
     } else {
         FLOATING_SIDE_WIDTH
     };
