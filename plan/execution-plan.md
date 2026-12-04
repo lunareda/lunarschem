@@ -10,8 +10,11 @@
 | M5 | CLI + MCP server + control channel | agent can open, edit, netlist, verify |
 | M6 | Built-in assistant panel; review-before-apply | edits grouped, reviewable, undoable |
 | M7 | Full Web IDE (wasm): editing, offline storage/PWA | full viewer + editor in the browser |
-| M8 | ngspice integration, waveform viewer | edit → simulate → inspect loop |
-| M9 | Scripting layer (Tcl compatibility decision) | `xschemrc` / `tcleval` strategy ADR |
+| M8 | ngspice integration, waveform viewer, component library | edit → simulate → inspect loop (Phase 6 validation folds into M10B after M9) |
+| M9 | Scripting layer (`crates/script`: Tcl + Lua), Python SDK, PDK `.spiceinit`/OSDI, compiled & behavioral custom components | `xschemrc` + `tcleval` + Lua macros + Python SDK + Verilog-A/OSDI + `B`-source blocks verified |
+| M10 | Power-user `xschem` parity (M10A) + Real-PDK & large-circuit break-debug-fix loop (M10B) | 100% clean netlist diff vs `xschem` & live `ngspice` across Sky130A, IHP SG13G2, GF180MCU D + Symbol Editor + Verilog/VHDL + scale |
+| M11 | Magic, KLayout, Netgen DRC/LVS/PEX & read-only GDS/Magic layout cross-probe viewer | DRC/LVS mismatches cross-probe schematic ↔ layout; PEX pre/post waveform overlay |
+| M12 | Major UI polish, packaging & v0.1 public release gate | Desktop + CLI + MCP + Web PWA live QA & full 3-PDK signoff gate green |
 
 ## Autonomous operation
 Pick the next task from `STATUS.md`, do it, run the checks in `AGENTS.md`, update `STATUS.md`.

@@ -65,6 +65,13 @@ concepts while building FerroSchem. **Never dump large black-box implementations
 - Do not pull in code from other projects unless its license is GPL-3.0-or-later compatible and
   it is recorded in `ATTRIBUTION.md`. Never copy code, icons, text or workflows from commercial
   EDA or CAD products.
+- **No commercial EDA/CAD trademarks or brand names:** Never mention commercial or closed-source
+  EDA/CAD product names or trademarks anywhere in source code, comments, ADRs, plans, docs, or UI.
+  Always use vendor-neutral engineering terms (e.g., "compiled behavioral models",
+  "Verilog-A / OSDI", "XSPICE code models"). Only nominative references to open-source tools and
+  formats that FerroSchem directly integrates or parses (e.g., `xschem`, `ngspice`, `Magic`,
+  `KLayout`, `Netgen`, `OpenVAF`, `KiCad`, `EDIF`, and literal `.sch` format record keys) are
+  allowed. Enforced by `cargo xtask brand-check`.
 
 ## Never crash
 A crash loses a user's design. This outranks feature work.
@@ -98,4 +105,4 @@ A crash loses a user's design. This outranks feature work.
   GPL-2.0-only, proprietary or non-commercial code. Check with `cargo deny` once configured.
 
 ## Checks before finishing a task
-`cargo fmt --check && cargo clippy --workspace --all-targets && cargo test --workspace && cargo xtask layers`
+`cargo fmt --check && cargo clippy --workspace --all-targets && cargo test --workspace && cargo xtask layers && cargo xtask brand-check`

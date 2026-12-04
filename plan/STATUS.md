@@ -65,7 +65,7 @@
 - **Architecture (`docs/03-architecture/01-command-engine-and-ai.md`):** Command-first engine (`Session::execute`), borrowing (`&mut self`, `&str`, `&Value`), M3 `net.list`/`net.inspect`/`netlist.spice` read commands, M4 `cmd.list`/`sel.*`/`edit.history.*`/schematic editing + atomic `edit.batch`, M6 review-before-apply staging (`ai.config.*`, `ai.proposal.*`), `L3 crates/assistant`, `L4 ui-egui` Assistant Panel, desktop/web host transports, M8 `sim.*` non-mutating simulation pipeline, and M8 Phase 3/4 component library, Component Picker, Web PDK import, and interactive FerroWave Waveform Viewer.
 
 ## Active Focus
-- **Current Milestone:** **M8 — `ngspice` Integration, FerroWave Waveform Viewer, Component Library & Open-Source PDKs (In Progress — Phase 5B & Phase 5C Complete; Next: Phase 6 Real-World Open-Source Circuit Validation Pass)**.
+- **Current Milestone:** **M9 — Scripting Layer (`crates/script`: Tcl + Lua), Python SDK, PDK `.spiceinit`/OSDI & Compiled & Behavioral Custom Components (Phase 0 Baseline PDK Audit & ADR 0010 Complete; Next: M9 Phase 1 — `L1 crates/script` Scaffold & Pure-Rust Tcl Lexer/Parser + `expr`/`ev`/`to_eng`)**.
 - **Completed Milestones & Accepted ADRs:**
   - M0 — Workspace scaffold, `xtask layers` check, `AGENTS.md` rules, and `docs/` learning handbook foundation.
   - ADR 0003 — Project renamed to **FerroSchem** under GitHub org `ferro-eda` (`https://github.com/ferro-eda/ferroschem`).
@@ -76,8 +76,13 @@
   - ADR 0007 — M6 review-before-apply staging & structural diff in `L2 engine`, UI-independent `L3 crates/assistant` BYOA connector + tool loop, platform-abstracted `SecretStore` (OS keychain desktop-only), and `show_ai_features`-gated Assistant Panel (`plan/adr/0007-assistant-panel-and-review-before-apply.md`).
   - ADR 0008 — M7 Full Web IDE: progressive-enhancement File System Access API + fallback file I/O, `IndexedDB` offline persistence (strictly excluding API keys), PWA manifest + Service Worker, and `cargo xtask web` (`plan/adr/0008-full-web-ide-file-io-storage-and-pwa.md`).
   - ADR 0009 — M8 `ngspice` simulation (native + reproducible `ngspice-wasm` Web Worker + `sim-bridge`), extract-ready `L0` FerroWave `crates/waveform`, Fundamental Component Library, open-source PDK integration, and switchable Docked/Floating/Full-Page Waveform Viewer (`plan/adr/0009-ngspice-simulation-waveform-viewer-and-component-library.md`).
+  - ADR 0010 — M9–M12 Scripting Layer (`crates/script` Tcl + Lua, Python SDK, Verilog-A/OSDI + `B`-source behavioral blocks), Power-User `xschem` Parity + Real-PDK Validation Loop, Magic/KLayout/Netgen DRC/LVS/PEX & Layout Cross-Probing, and v0.1 Release Gate (`plan/adr/0010-scripting-pdk-parity-and-signoff-roadmap.md`).
 
 ## Last Completed Slice
+- **M9 — Phase 0 (Baseline 3-PDK Audit, Golden `xschem` Diffs & ADR 0010 Master Roadmap):**
+  - Ran read-only empirical inventory of local EDA tools (`xschem 3.4.8RC`, `ngspice 47`, `magic 8.3.589`, `klayout 0.30.5`, `netgen`, `tclsh`, `python3`, `docker`) and local PDKs in `/Users/me/pdks` (`sky130A`: 684 `.sym` / 96 `.sch`, `ihp-sg13g2`: 156 `.sym` / 108 `.sch`, `gf180mcuD`: 194 `.sym` / 59 `.sch`; total **1,034 `.sym`, 263 `.sch`**).
+  - Ran baseline `ferroschem-cli netlist` break-test across all 263 schematics (`63 / 263` clean: `sky130A` 56/96, `ihp-sg13g2` 6/108, `gf180mcuD` 1/59) and golden netlist diffs against `/opt/xschem/bin/xschem` on `tb_bandgap.sch`, `test_nmos.sch`, and `test_lvs_ignore.sch`, cataloging 8 concrete root-cause compatibility gaps in [`plan/baseline-pdk-audit.md`](./baseline-pdk-audit.md).
+  - Authored [`plan/adr/0010-scripting-pdk-parity-and-signoff-roadmap.md`](./adr/0010-scripting-pdk-parity-and-signoff-roadmap.md) and updated [`plan/execution-plan.md`](./execution-plan.md) & [`plan/architecture.md`](./architecture.md) covering **M9 → M10 (M10A + M10B) → M11 → M12 (v0.1 Release Gate)**, promoting M8 Phase 6 into M10B after M9 unlocks real PDK Tcl/`xschemrc`/OSDI execution.
 - **M8 — Teaching Phase 5C (Live Chromium QA, Post-QA Fixes #2–#10 & Re-Verification Pass):**
   - Executed Tier 3 live Chromium QA against the release PWA bundle (`ferroschem-web-f3685ae8a9fd584e` on `http://127.0.0.1:8765/`), identifying and fixing all 9 confirmed issues (**#2–#10**; **#1** stayed inconclusive after `keepVisible:true` passed cleanly):
     - **#2 (P1):** Added `SimRequest::extra_files` (`MAX_EXTRA_FILES = 256`, `MAX_EXTRA_FILE_BYTES = 8 MiB`), sandbox-safe relative staging in `NativeNgspiceBackend` (`crates/sim/src/{backend,lib,native}.rs`), `model_files` forwarding in `sim-bridge` (`apps/ferroschem-cli/src/sim_bridge.rs`), and `WebLibraryHost::model_files_snapshot()` attachment for `LocalBridge` runs (`apps/ferroschem-web/src/{sim_web,sim_web_wasm}.rs`).
@@ -178,9 +183,15 @@
   - Authored `plan/adr/0007-assistant-panel-and-review-before-apply.md`, implemented `crates/engine/src/{diff.rs, review.rs}`, and added `ai.*` commands.
 
 ## Immediate Next Slice
-- **M8 — Teaching Phase 6 (Real-World Open-Source Circuit Validation Pass):**
-  - Run an end-to-end `import → netlist → simulate → measure → test → fix → repeat` validation pass across real-world open-source `.sch`/`.fsch` circuits and PDK models (Sky130 / GF180MCU / IHP SG13G2 / analog testbenches), fixing any edge cases uncovered across netlisting, `ngspice` execution, probing, and FerroWave plotting.
-- **M8 Roadmap (In Progress — per [ADR 0009](./adr/0009-ngspice-simulation-waveform-viewer-and-component-library.md)):**
+- **M9 — Teaching Phase 1 (`L1 crates/script` Scaffold & Pure-Rust Tcl Lexer/Parser + `expr`/`ev`/`to_eng`):**
+  - Register `("script", 1)` in `xtask/src/main.rs` and workspace `Cargo.toml` (`wasm32`-clean, `unsafe_code = "forbid"`, zero `unwrap`/`expect`/`panic`), implement the Tcl dodekalogue parser + `expr` evaluator + `ev`/`ev7`/`to_eng`/`from_eng` helpers with unit tests, and document in `docs/`.
+- **M9–M12 Master Roadmap (per [ADR 0010](./adr/0010-scripting-pdk-parity-and-signoff-roadmap.md)):**
+  - *M9 Phase 1–5 (Next):* Pure-Rust Tcl (`crates/script::tcl` + `xschemrc` + `xschem` bridge + opt-in Desktop `tclsh`), wire into `netlist`/`render`/`engine`/`sim` (`.spiceinit`/OSDI), pure-Rust Lua (`piccolo`), `ferroschem` Python SDK + Desktop runner, and dual-tier compiled & behavioral custom blocks (`B`-source + Verilog-A/OpenVAF/OSDI).
+  - *M10A (Power-User `xschem` Parity):* Fix Phase-0 parser/netlister gaps (`v { ... }` quotes, recursive `@token` + `expr()`, `extra=` ports, modulo array bus mapping, `@savecurrent`, `lvs_ignore`), Verilog/VHDL netlisters, Full Symbol Editor + Make Symbol from Schematic, copy/paste/rotate/flip/rubberband/cross-sheet highlight/ERC, spatial index + multi-corner FerroWave overlays.
+  - *M10B (Real-PDK Torture Loop — incorporates former M8 Phase 6):* Break → debug → fix → regression-test across all 263 PDK schematics (`sky130A`, `ihp-sg13g2`, `gf180mcuD`), `rom8k`/`xTAG`, and real large open-source circuits vs. golden `xschem` + live `ngspice` (Desktop, CLI, Web/WASM).
+  - *M11 (Magic, KLayout, Netgen DRC/LVS/PEX & Layout Preview):* Extract-ready `crates/layout-view` (`.gds`/`.mag`/`.lyrdb`), Magic/KLayout DRC, Magic/KLayout/Netgen LVS + schematic↔layout cross-probing, and pre/post PEX waveform overlay.
+  - *M12 (Major UI Polish & v0.1 Public Release Gate):* Comprehensive UI polish, Desktop/CLI/MCP/Web PWA QA, and 3-PDK + DRC/LVS release signoff.
+- **M8 Roadmap (Core Complete — per [ADR 0009](./adr/0009-ngspice-simulation-waveform-viewer-and-component-library.md); Phase 6 promoted to M10B):**
   - *Phase 1 (Done, `850ec96`):* ADR 0009 + extract-ready `L0 crates/waveform` (FerroWave Core: dataset model, SI units, trapezoidal measurements, Bode analysis, dual cursors, renderer-agnostic `PlotLayout`, SVG + `tiny-skia` PNG).
   - *Phase 2 (Done, `9348275`):* `L1 crates/sim` (Binary+ASCII `.raw` parser, `AnalysisConfig`, `SimBackend`, `NativeNgspiceBackend`), `L2 engine` `sim.*` commands, MCP `sim.plot.render` image blocks, and `ferroschem-cli sim` & `sim-bridge`.
   - *Phase 3A (Done, `369779f`):* 28 built-in Fundamental Library `.fsym` components, layered `SessionResolver`, lazy `$PDK_ROOT`/`$XSCHEM_LIBRARY_PATH` discovery, `lib.list`/`lib.search`/`lib.inspect`, safe PDK `.lib` var expansion, `ferroschem-cli lib`, and 5 ready-to-simulate samples verified against `ngspice`.
@@ -190,7 +201,7 @@
   - *Phase 4B.2 (Done, `4e2f399`):* Layout/docking/resize/interaction/context-menu/DC-table UI overhaul (`L4 ui-egui` `SplitRight` default, `Waveforms` top tab group, resize & z-order fixes, 2D Box Zoom + Undo, pane delete/reorder, zone right-click menus, `.op` table, independent themes).
   - *Phase 4B.3 (Done, `48bff3d`):* Full Voltage/Current/Differential/Power probing & `.option savecurrents` (`L1 sim`, `L2 engine`, `L4 ui-egui`).
   - *Phase 5 (Done):* Reproducible `xtask`/Emscripten `ngspice-wasm` Web Worker (`3a7524b`) + Web Local Bridge + Service Worker caching + Tier 3 live browser verification & post-QA fixes (#2–#10).
-  - *Phase 6 (Next):* Real-world open-source circuit validation pass (`import → netlist → simulate → measure → test → fix → repeat`).
+  - *Phase 6 (Promoted to M10B per ADR 0010):* Real-world open-source circuit validation pass (`import → netlist → simulate → measure → test → fix → repeat`) after M9 Tcl/`xschemrc`/OSDI support.
 - **M7 Roadmap (Complete — per [ADR 0008](./adr/0008-full-web-ide-file-io-storage-and-pwa.md)):**
   - *Phase 1 (Done):* ADR 0008 + `apps/ferroschem-web/src/{file_io,file_io_wasm}.rs` (progressive File System Access API + `<input>`/`<a download>` fallback, multi-file companion `.sym` loading, dual SPICE preview + `.cir` download, `Ctrl/Cmd+S`/`O` interception, commit `a27dbb3`).
   - *Phase 2 (Done):* `apps/ferroschem-web/src/{storage_schema,storage,storage_wasm}.rs` (`IndexedDB` offline workspace/symbol/preference persistence, debounced auto-save, startup restore, corrupt-record recovery) + clickable `Recent` items via `PlatformRequest::OpenRecent` across `ui-egui`, desktop, and web (`5458e7e`).

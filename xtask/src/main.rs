@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Workspace maintenance tasks (`cargo xtask layers`, `cargo xtask web`,
-//! `cargo xtask ngspice-wasm`).
+//! Workspace maintenance tasks (`cargo xtask layers`, `cargo xtask brand-check`,
+//! `cargo xtask web`, `cargo xtask ngspice-wasm`).
 use std::{fs, process::ExitCode};
 
+mod brand;
 mod icons;
 mod ngspice_wasm;
 mod web;
@@ -26,10 +27,11 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
         Some("layers") => layers(),
+        Some("brand-check") => brand::run_brand_check(),
         Some("web") => web::run_web(args.get(2..).unwrap_or(&[])),
         Some("ngspice-wasm") => ngspice_wasm::run_ngspice_wasm(args.get(2..).unwrap_or(&[])),
         _ => {
-            eprintln!("usage: cargo xtask <layers|web|ngspice-wasm> [options]");
+            eprintln!("usage: cargo xtask <layers|brand-check|web|ngspice-wasm> [options]");
             ExitCode::FAILURE
         }
     }

@@ -8,7 +8,7 @@ layer numbers, and using a single `Schematic` struct for both schematics and sym
 While compatible with xschem, tightly coupling `L0 ferroschem-core` to xschem's 1990s file
 format quirks would force `netlist`, `engine`, `ui-egui`, and AI commands to deal with format
 quirks and would make supporting FerroSchem's own native format or other industry formats
-(KiCad, EDIF) difficult.
+(KiCad, EDIF, and other standard schematic formats) difficult.
 
 ## Decision
 1. **100% Format-Agnostic Canonical Domain Model in `L0 ferroschem-core`:**
@@ -41,5 +41,5 @@ quirks and would make supporting FerroSchem's own native format or other industr
      forward compatibility, zero external dependencies).
    - JSON serialization remains available out of the box via `serde` on all `core` types for
      MCP, CLI, and web interchange.
-   - Future industry format parsers (KiCad, EDIF) will live as peer codec modules in
+   - Future industry format parsers (KiCad, EDIF, and other standard schematic formats) will live as peer codec modules in
      `crates/format` translating into `ferroschem_core::Document`.

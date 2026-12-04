@@ -6,7 +6,7 @@ One of the key architectural decisions in FerroSchem ([ADR 0002](../../plan/adr/
 flowchart LR
     Xschem["Xschem .sch / .sym<br/>(format::xschem)"] <--> Core["FerroSchem Canonical Model<br/>(crates/core: Symbol, Schematic, Pin, LayerRole)"]
     Native["FerroSchem Native .fsch / .fsym<br/>(format::native S-expressions)"] <--> Core
-    Future["Future Formats<br/>(KiCad, EDIF)"] <--> Core
+    Future["Future Formats<br/>(KiCad, EDIF, etc.)"] <--> Core
 ```
 
 Let's first dissect how xschem's ASCII `.sch` and `.sym` files work on disk, and then see how our `format::xschem` codec translates them into `ferroschem-core`—and how they compare to FerroSchem's native S-expression format.

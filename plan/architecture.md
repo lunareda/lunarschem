@@ -3,15 +3,18 @@
 ```
 L0 core      canonical domain model (Document, Schematic, Symbol, Pin, LayerRole, Graphics)
 L0 waveform  format-agnostic waveform dataset, measurements, plot layout, SVG/PNG renderer (zero ferroschem-* deps; extract-ready for ferro-eda/ferrowave)
+L0/L1 layout-view (planned, ADR 0010) read-only GDSII / Magic / KLayout .lyrdb parser & cross-probe display list (extract-ready for ferrolayout)
 L1 format    pluggable codecs: format::xschem (.sch/.sym), format::native (.fsch/.fsym S-expr)
 L1 netlist   connectivity, SPICE/Verilog/VHDL netlisters operating on L0 core
 L1 render    Camera2d, LayerPalette, symbol expansion, Scene2d, SVG/PNG offscreen rasterizer
-L1 sim       ngspice Binary+ASCII .raw parser, deck prep & sanitization, SimBackend trait (+ native runner)
+L1 sim       ngspice Binary+ASCII .raw parser, deck prep & sanitization, SimBackend trait (+ native runner, OSDI/OpenVAF)
+L1 script    (planned, ADR 0010) pure-Rust sandboxed Tcl (xschemrc/tcleval) & Lua (piccolo) evaluators + VFS traits
 L2 engine    command registry, session, undo, AI-edit grouping + review queue
 L3 mcp       MCP JSON-RPC 2.0 server & localhost control channel (headless, zero UI deps)
 L3 assistant BYOA LLM protocol adapters, SecretStore trait & Sans-I/O tool loop (zero UI deps)
 L4 ui-egui   egui/eframe/wgpu shell (Home, floating Browser/Inspector/Assistant, canvas, History)
 apps         ferroschem (desktop), ferroschem-cli (headless + MCP), ferroschem-web (wasm)
+python       (planned, ADR 0010) ferroschem Python SDK over CLI / control channel (Desktop/CLI only)
 ```
 
 ## Canonical Model + Pluggable Format Codecs ([ADR 0002](./adr/0002-canonical-core-and-format-codecs.md), [ADR 0003](./adr/0003-rename-to-ferroschem.md))
