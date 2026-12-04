@@ -1,0 +1,20 @@
+[package]
+name = "ferroschem-script"
+description = "Pure-Rust canonical ProjectConfig, sandboxed Lua, and pluggable xschem Tcl compatibility"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+default = ["compat-xschem"]
+compat-xschem = ["dep:regex-lite"]
+
+[dependencies]
+regex-lite = { workspace = true, optional = true }
+serde.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+
+[lints]
+workspace = true

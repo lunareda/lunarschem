@@ -18,6 +18,7 @@ ferroschem-format = { path = "crates/format" }
 ferroschem-netlist = { path = "crates/netlist" }
 ferroschem-render = { path = "crates/render" }
 ferroschem-sim = { path = "crates/sim" }
+ferroschem-script = { path = "crates/script" }
 ferroschem-engine = { path = "crates/engine" }
 ferroschem-mcp = { path = "crates/mcp" }
 ferroschem-assistant = { path = "crates/assistant" }
@@ -27,6 +28,8 @@ ferroschem-ui-egui = { path = "crates/ui-egui" }
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+toml = "0.8"
+regex-lite = "0.1"
 tiny-skia = "0.11"
 egui = "0.31"
 eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }

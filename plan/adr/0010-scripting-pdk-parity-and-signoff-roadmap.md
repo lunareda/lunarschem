@@ -18,10 +18,14 @@ To make FerroSchem's **v0.1 public release** a complete, zero-workaround `xschem
 
 ### 1. M9 — Scripting Layer (`L1 crates/script`), `xschem` Tcl Compatibility, Lua/Python & Custom Behavioral Components
 
-- **New `L1` Crate `crates/script` (`ferroschem-script`):**
+- **New `L1` Crate `crates/script` (`ferroschem-script`) — Canonical Core + Pluggable Adapters (Mirroring ADR 0002):**
   - Sits at **layer `L1`** alongside `format`, `netlist`, `render`, and `sim` (`wasm32-unknown-unknown`-clean, `unsafe_code = "forbid"`, zero `unwrap`/`expect`/`panic`, zero UI dependencies).
-  - Depends only on `L0 core` (and optional host-injected traits for filesystem/native escape hatches).
-- **Pure-Rust Sandboxed Tcl 8.x Engine (`crates/script::tcl`):**
+  - Depends only on `L0 core` (or standalone in Phase 1–2) and host-injected traits (`ScriptVfs`, `ScriptHost`, `ExprEvaluator`, and Desktop-only `TclFallbackHost`) so downstream crates (`netlist`, `render`, `engine`) never couple directly to Tcl or `xschemrc`.
+  - **Canonical Native Project Manifest (`ferroschem.toml` / `ProjectConfig`):** Declarative TOML (`[project]`, `[pdk]`, `[libraries]`, `[netlist]`, `[sim]`, `[scripts]`) that cleanly layers above legacy `xschemrc` (if both exist, `ferroschem.toml` overrides `xschemrc`).
+  - **Peer Pluggable Adapters:**
+    - *FerroSchem Native (`lua`):* Pure-Rust sandboxed Lua 5.4 (`piccolo`) supporting `lua(...)` inline expressions in `.fsch`/`.fsym` and `.lua` macro/generator scripts identically on Desktop and Web.
+    - *`xschem` Compatibility (`compat-xschem` feature, enabled by default):* Pure-Rust sandboxed Tcl 8.x (`crates/script::tcl`) handling `xschemrc` → `ProjectConfig`, `tcleval(...)`, `xschem` command bridge, and one-command `xschemrc -> ferroschem.toml` migration, plus opt-in Desktop `tclsh` fallback.
+- **Pure-Rust Sandboxed Tcl 8.x Compat Engine (`crates/script::tcl`, behind `compat-xschem`):**
   - Implements a real Tcl dodekalogue parser/evaluator (`{...}` no-subst bracing, `"..."` quoting/substitution, `[...]` command substitution, `$var` / `$arr(key)` / `$::global` / `$env(...)`, backslash escaping, `proc`, `if`/`elseif`/`else`, `foreach`/`for`/`while`/`switch`, `return`/`break`/`continue`/`catch`, `uplevel`/`upvar`, `list`/`lindex`/`llength`/`lappend`/`lsearch`/`split`/`join`, `string`/`format`/`regexp`/`regsub`/`subst`/`append`/`incr`, `expr` math/boolean evaluator).
   - Built-in `xschem` extensions & PDK helpers: `ev`, `ev7`, `to_eng`, `from_eng`, `write_data`, `xschem get`, `xschem set`, `xschem getprop`, `xschem translate`, `xschem selected_set`, `xschem raw value`, and virtualized `file`/`info`/`source` commands backed by a host-agnostic `ScriptVfs` trait (so `xschemrc` and `source` work on both native filesystems and Web `WebLibraryHost` bundles).
   - Strict execution safety budgets (`MAX_EVAL_STEPS`, `MAX_CALL_DEPTH`, `MAX_VAR_BYTES`); dangerous OS commands (`exec`, `open |...`, `socket`) are blocked in the sandbox.
