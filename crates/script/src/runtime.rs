@@ -4,19 +4,22 @@
 
 use std::collections::BTreeMap;
 
-use ferroschem_core::{EvalContext, InlineEvaluator};
 #[cfg(feature = "compat-xschem")]
-use ferroschem_core::{Properties, parse_template_props};
+use ferroschem_core::Properties;
+#[cfg(any(feature = "compat-xschem", feature = "lua"))]
+use ferroschem_core::parse_template_props;
+use ferroschem_core::{EvalContext, InlineEvaluator};
 
-use crate::ScriptError;
 use crate::host::{ScriptHost, ScriptVfs};
 use crate::project::ProjectConfig;
+use crate::{ScriptError, ScriptLimits};
 
 /// Stateful per-session scripting runtime owning canonical [`ProjectConfig`] and
-/// enabled language engines (`compat-xschem` Tcl, and future Phase 4 Lua).
+/// enabled language engines (`compat-xschem` Tcl and pure-Rust `lua`).
 #[derive(Debug, Clone, Default)]
 pub struct ScriptRuntime {
     pub config: ProjectConfig,
+    pub limits: ScriptLimits,
     pub loaded_sources: Vec<String>,
     #[cfg(feature = "compat-xschem")]
     pub tcl: crate::tcl::TclInterp,
@@ -32,10 +35,11 @@ impl ScriptRuntime {
     /// Clear all loaded configuration, source history, and interpreter globals/procs.
     pub fn reset(&mut self) {
         self.config = ProjectConfig::default();
+        self.limits = ScriptLimits::default();
         self.loaded_sources.clear();
         #[cfg(feature = "compat-xschem")]
         {
-            self.tcl = crate::tcl::TclInterp::default();
+            self.tcl = crate::tcl::TclInterp::new(self.limits);
         }
     }
 
@@ -110,6 +114,16 @@ impl ScriptRuntime {
         }
     }
 
+    /// Execute a sandboxed Lua macro script against `host` using `config.pdk.vars` and `limits`.
+    #[cfg(feature = "lua")]
+    pub fn eval_lua_macro(
+        &self,
+        code: &str,
+        host: &mut dyn ScriptHost,
+    ) -> Result<crate::lua::LuaEvalOutput, ScriptError> {
+        crate::lua::eval_lua_macro(code, &self.config.pdk.vars, &self.limits, host)
+    }
+
     /// Evaluate a Tcl script in pure Rust first, optionally falling back to an
     /// external [`crate::TclFallbackHost`] ONLY when `config.scripts.allow_tcl_fallback`
     /// is explicitly enabled and pure-Rust evaluation fails with [`ScriptError::Eval`].
@@ -153,19 +167,26 @@ pub struct RuntimeEvaluator<'a> {
 impl InlineEvaluator for RuntimeEvaluator<'_> {
     fn needs_eval(&self, input: &str) -> bool {
         #[cfg(feature = "compat-xschem")]
-        {
-            crate::tcl::contains_tcleval(input)
+        if crate::tcl::contains_tcleval(input) {
+            return true;
         }
-        #[cfg(not(feature = "compat-xschem"))]
-        {
-            let _ = input;
-            false
+        #[cfg(feature = "lua")]
+        if crate::lua::contains_lua_eval(input) {
+            return true;
         }
+        let _ = input;
+        false
     }
 
     fn eval_inline(&mut self, input: &str, ctx: &EvalContext<'_>) -> Result<String, String> {
+        #[cfg_attr(
+            not(any(feature = "compat-xschem", feature = "lua")),
+            allow(unused_mut)
+        )]
+        let mut current = input.to_owned();
+
         #[cfg(feature = "compat-xschem")]
-        {
+        if crate::tcl::contains_tcleval(&current) {
             let template_props = ctx
                 .symbol
                 .and_then(|s| s.props.get("template"))
@@ -176,16 +197,53 @@ impl InlineEvaluator for RuntimeEvaluator<'_> {
                 template_props,
                 outer: self.host,
             };
-            self.runtime
+            current = self
+                .runtime
                 .tcl
-                .eval_tcleval(input, self.vfs, &mut ctx_host)
-                .map_err(|e| e.to_string())
+                .eval_tcleval(&current, self.vfs, &mut ctx_host)
+                .map_err(|e| e.to_string())?;
         }
-        #[cfg(not(feature = "compat-xschem"))]
-        {
-            let _ = (ctx, &self.runtime, self.vfs, &self.host);
-            Ok(input.to_owned())
+
+        #[cfg(feature = "lua")]
+        if crate::lua::contains_lua_eval(&current) {
+            let lua_ctx = build_lua_inline_context(ctx, &self.runtime.config.pdk.vars);
+            current = crate::lua::expand_lua_spans(&current, &lua_ctx, &self.runtime.limits)
+                .map_err(|e| e.to_string())?;
         }
+
+        let _ = (ctx, &self.runtime, self.vfs, &self.host);
+        Ok(current)
+    }
+}
+
+#[cfg(feature = "lua")]
+fn build_lua_inline_context<'a>(
+    ctx: &'a EvalContext<'a>,
+    pdk_vars: &'a BTreeMap<String, String>,
+) -> crate::lua::LuaInlineContext<'a> {
+    let mut props = BTreeMap::new();
+    if let Some(sym) = ctx.symbol {
+        if let Some(tpl) = sym.props.get("template") {
+            for (k, v) in parse_template_props(tpl).iter() {
+                props.insert(k.to_owned(), v.to_owned());
+            }
+        }
+        for (k, v) in sym.props.iter() {
+            props.insert(k.to_owned(), v.to_owned());
+        }
+    }
+    if let Some(inst) = ctx.instance {
+        for (k, v) in inst.props.iter() {
+            props.insert(k.to_owned(), v.to_owned());
+        }
+    }
+    let symbol_name = ctx.instance.map(|i| i.symbol.as_str());
+    crate::lua::LuaInlineContext {
+        props,
+        pdk_vars,
+        schematic_name: ctx.schematic_name,
+        symbol_name,
+        hier_path: ctx.hier_path,
     }
 }
 
@@ -401,10 +459,25 @@ mod tests {
             );
         }
 
-        #[cfg(not(feature = "compat-xschem"))]
+        #[cfg(all(not(feature = "compat-xschem"), not(feature = "lua")))]
         {
             assert!(!eval.needs_eval("tcleval(1+1)"));
+            assert!(!eval.needs_eval("lua(1+1)"));
             assert_eq!(eval.eval_inline("plain", &ctx), Ok("plain".into()));
+        }
+
+        #[cfg(feature = "lua")]
+        {
+            assert!(eval.needs_eval("W=lua(W * 2)"));
+            assert!(!eval.needs_eval("plain"));
+            let lua_out = eval.eval_inline(
+                "W=lua(to_eng(W * 1e-6)) L=lua(to_eng(L * 1e-6)) lib=lua(pdk.SKYWATER_MODELS)",
+                &ctx,
+            );
+            assert_eq!(
+                lua_out,
+                Ok("W=1u L=150n lib=/pdks/sky130A/libs.tech/ngspice".into())
+            );
         }
     }
 

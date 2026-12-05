@@ -8,7 +8,7 @@ L1 format    pluggable codecs: format::xschem (.sch/.sym), format::native (.fsch
 L1 netlist   connectivity, SPICE/Verilog/VHDL netlisters operating on L0 core
 L1 render    Camera2d, LayerPalette, symbol expansion, Scene2d, SVG/PNG offscreen rasterizer
 L1 sim       ngspice Binary+ASCII .raw parser, deck prep & sanitization, SimBackend trait (+ native runner, OSDI/OpenVAF)
-L1 script    (planned, ADR 0010) pure-Rust sandboxed Tcl (xschemrc/tcleval) & Lua (piccolo) evaluators + VFS traits
+L1 script    pure-Rust sandboxed Tcl (xschemrc/tcleval) & Lua (piccolo, lua(...) + ferroschem.*) + VFS/host traits
 L2 engine    command registry, session, undo, AI-edit grouping + review queue
 L3 mcp       MCP JSON-RPC 2.0 server & localhost control channel (headless, zero UI deps)
 L3 assistant BYOA LLM protocol adapters, SecretStore trait & Sans-I/O tool loop (zero UI deps)

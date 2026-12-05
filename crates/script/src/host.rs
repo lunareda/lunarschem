@@ -162,6 +162,16 @@ pub trait ScriptHost {
     fn selected_instances(&self) -> Vec<String> {
         Vec::new()
     }
+    /// Execute a host/engine command (e.g., `sch.wire.add`, `net.list`) from a script.
+    fn exec_command(
+        &mut self,
+        _command_id: &str,
+        _params: &serde_json::Value,
+    ) -> Result<serde_json::Value, ScriptError> {
+        Err(ScriptError::Eval(
+            "command execution is not available in this context".into(),
+        ))
+    }
 }
 
 /// Default no-op [`ScriptHost`] for standalone config/expression evaluation.

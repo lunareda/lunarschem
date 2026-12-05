@@ -19,7 +19,10 @@
 use thiserror::Error;
 
 pub mod discover;
+pub mod eng;
 pub mod host;
+#[cfg(feature = "lua")]
+pub mod lua;
 pub mod project;
 pub mod runtime;
 #[cfg(feature = "compat-xschem")]

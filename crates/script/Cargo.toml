@@ -7,15 +7,22 @@ license.workspace = true
 rust-version.workspace = true
 
 [features]
-default = ["compat-xschem"]
+default = ["compat-xschem", "lua"]
 compat-xschem = ["dep:regex-lite"]
+lua = ["dep:piccolo", "dep:gc-arena"]
 
 [dependencies]
 ferroschem-core.workspace = true
+gc-arena = { workspace = true, optional = true }
+piccolo = { workspace = true, optional = true }
 regex-lite = { workspace = true, optional = true }
 serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 toml.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { version = "0.2", features = ["js"] }
 
 [lints]
 workspace = true

@@ -23,6 +23,7 @@ mod project;
 mod query;
 mod registry;
 pub mod review;
+mod script;
 mod selection;
 mod sheet;
 mod sim;
@@ -89,6 +90,7 @@ pub struct Session {
     revision: u64,
     document_revision: u64,
     in_batch: bool,
+    in_script: bool,
     ai_review_before_apply: bool,
     proposals: VecDeque<StagedProposal>,
     next_proposal_id: u64,
@@ -129,6 +131,7 @@ impl Default for Session {
             revision: 0,
             document_revision: 0,
             in_batch: false,
+            in_script: false,
             ai_review_before_apply: true,
             proposals: VecDeque::new(),
             next_proposal_id: 1,
@@ -393,6 +396,7 @@ impl Session {
             "project.config.load_toml" => self.cmd_project_config_load_toml(params),
             "project.config.load_xschemrc" => self.cmd_project_config_load_xschemrc(params),
             "project.migrate_xschemrc" => self.cmd_project_migrate_xschemrc(params),
+            "script.eval" => self.cmd_script_eval(params),
             other => Err(EngineError::UnknownCommand(other.to_owned())),
         }
     }

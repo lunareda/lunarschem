@@ -765,6 +765,23 @@ pub fn command_catalog() -> Vec<CommandMeta> {
                 }
             }),
         },
+        CommandMeta {
+            id: "script.eval",
+            label: "Evaluate Script (Lua / Tcl)",
+            category: "script",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "required": ["code"],
+                "properties": {
+                    "code": { "type": "string" },
+                    "lang": { "type": "string", "enum": ["lua", "tcl"] },
+                    "label": { "type": "string" },
+                    "source": { "type": "string" },
+                    "summary": { "type": "string" }
+                }
+            }),
+        },
     ]
 }
 
@@ -803,7 +820,8 @@ impl Session {
             | "project.config.get"
             | "project.config.load_toml"
             | "project.config.load_xschemrc"
-            | "project.migrate_xschemrc" => true,
+            | "project.migrate_xschemrc"
+            | "script.eval" => true,
             "sch.wire.count"
             | "sch.wire.add"
             | "sch.instance.place"
