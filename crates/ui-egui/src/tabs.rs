@@ -88,6 +88,9 @@ pub enum PlatformRequest {
         mime: String,
         bytes: Vec<u8>,
     },
+    /// Prompt the user to pick a `.lua` or `.tcl` script to load into the Script Console
+    /// and execute immediately via `script.eval` (Desktop + Web).
+    OpenScriptFileDialog,
     /// Run a user-selected local `.py` script on Desktop against the live control channel.
     ///
     /// Explicit user action only — never exposed to AI/MCP commands and unsupported on Web.

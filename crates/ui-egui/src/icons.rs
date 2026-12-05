@@ -54,6 +54,7 @@ pub enum IconId {
     ExpandFull,
     Upload,
     Download,
+    Terminal,
 }
 
 impl IconId {
@@ -104,6 +105,7 @@ impl IconId {
             Self::ExpandFull,
             Self::Upload,
             Self::Download,
+            Self::Terminal,
         ]
     }
 }
@@ -418,6 +420,12 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: IconId, color: Colo
             line((8.0, 2.5), (8.0, 10.8));
             poly(&[(4.5, 7.4), (8.0, 10.8), (11.5, 7.4)]);
             poly(&[(2.5, 10.5), (2.5, 13.5), (13.5, 13.5), (13.5, 10.5)]);
+        }
+        IconId::Terminal => {
+            let box_rect = Rect::from_min_max(p(2.0, 2.5), p(14.0, 13.5));
+            painter.rect_stroke(box_rect, CornerRadius::same(2), stroke, StrokeKind::Middle);
+            poly(&[(4.2, 5.5), (7.0, 8.0), (4.2, 10.5)]);
+            line((8.2, 10.5), (11.5, 10.5));
         }
     }
 }

@@ -31,6 +31,8 @@ pub mod icons;
 pub mod inspector;
 mod proposal_diff;
 pub mod samples;
+pub mod script_console;
+mod script_highlight;
 pub mod shell;
 pub mod sim_panel;
 pub mod tabs;
@@ -60,6 +62,9 @@ pub use component_picker::{ComponentPickerState, PickerFilter};
 pub use ferroschem_engine::NativeLibraryProvider;
 pub use icons::IconId;
 pub use samples::{BuiltinSample, builtin_samples};
+pub use script_console::{
+    ScriptConsoleUiState, ScriptLang, ScriptLogEntry, ScriptSnippet, starter_snippets,
+};
 pub use sim_panel::{SimUiState, analysis_mode_label};
 pub use tabs::{
     PlatformRequest, RestoredTabInput, TabSummary, WorkspaceTab, file_name_from_path,

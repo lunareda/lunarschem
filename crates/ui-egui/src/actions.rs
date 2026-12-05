@@ -324,6 +324,10 @@ impl FerroSchemUi {
                 self.open_component_picker();
                 Ok(())
             }
+            "script.eval" => {
+                self.open_script_console();
+                Ok(())
+            }
             other => self
                 .session
                 .execute(other, &Value::Null)
@@ -338,6 +342,12 @@ impl FerroSchemUi {
     }
 
     pub(crate) fn handle_keyboard_shortcuts(&mut self, ctx: &egui::Context) {
+        if self.view == AppView::Workspace
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, Key::Backtick))
+        {
+            self.toggle_script_console();
+            return;
+        }
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
             if self.component_picker.open {
                 self.close_component_picker();
@@ -346,6 +356,10 @@ impl FerroSchemUi {
             if self.command_palette_open {
                 self.command_palette_open = false;
                 self.command_palette_query.clear();
+                return;
+            }
+            if self.view == AppView::Workspace && self.script_console.open {
+                self.script_console.open = false;
                 return;
             }
         }

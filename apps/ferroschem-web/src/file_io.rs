@@ -20,6 +20,8 @@ use ferroschem_ui_egui::{AppView, FerroSchemUi};
 /// Hard cap (16 MiB) on a single schematic/symbol file loaded in the browser,
 /// matching `apps/ferroschem-desktop`.
 pub const MAX_WEB_FILE_BYTES: usize = 16 * 1024 * 1024;
+/// Hard cap (1 MiB) on `.lua`/`.tcl` script files loaded into the Script Console.
+pub const MAX_WEB_SCRIPT_BYTES: usize = 1024 * 1024;
 /// Maximum number of files accepted in a single open or drag-and-drop batch.
 pub const MAX_OPEN_BATCH_FILES: usize = 64;
 /// Maximum number of companion symbols cached across tabs in one browser session.
@@ -118,6 +120,7 @@ pub enum WebFileAction {
         spice: String,
     },
     OpenRawDialog,
+    OpenScriptDialog,
     DownloadBytes {
         filename: String,
         mime: String,
@@ -135,6 +138,9 @@ pub enum WebFileEvent {
     RawImported {
         file_name: String,
         bytes: Vec<u8>,
+    },
+    ScriptOpened {
+        file: WebPickedFile,
     },
     Saved {
         tab_id: u64,
@@ -388,6 +394,11 @@ impl WebFileIoHost {
         self.dispatch_action(WebFileAction::OpenRawDialog);
     }
 
+    /// Dispatch a browser text file picker for `.lua` or `.tcl` Script Console scripts.
+    pub fn dispatch_open_script_dialog(&self) {
+        self.dispatch_action(WebFileAction::OpenScriptDialog);
+    }
+
     /// Dispatch a browser binary Blob download for `.raw`, `.svg`, or `.png` artifacts.
     pub fn dispatch_download_bytes(&self, filename: String, mime: String, bytes: Vec<u8>) {
         self.dispatch_action(WebFileAction::DownloadBytes {
@@ -416,6 +427,29 @@ impl WebFileIoHost {
                 }
                 WebFileEvent::RawImported { file_name, bytes } => {
                     ui.deliver_raw_import(&file_name, &bytes);
+                }
+                WebFileEvent::ScriptOpened { file } => {
+                    if let Some(declared) = file.declared_size_bytes
+                        && declared > MAX_WEB_SCRIPT_BYTES as u64
+                    {
+                        ui.last_command_error = Some(format!(
+                            "script `{}` exceeds 1 MiB limit ({declared} bytes)",
+                            file.name
+                        ));
+                        continue;
+                    }
+                    if file.bytes.len() > MAX_WEB_SCRIPT_BYTES {
+                        ui.last_command_error =
+                            Some(format!("script `{}` exceeds 1 MiB limit", file.name));
+                        continue;
+                    }
+                    match String::from_utf8(file.bytes) {
+                        Ok(code) => ui.deliver_script_file_and_run(&file.name, &code),
+                        Err(e) => {
+                            ui.last_command_error =
+                                Some(format!("script `{}` is not valid UTF-8: {e}", file.name));
+                        }
+                    }
                 }
                 WebFileEvent::Saved {
                     tab_id,
@@ -483,6 +517,7 @@ impl WebFileIoHost {
                 }
                 WebFileAction::OpenDialog
                 | WebFileAction::OpenRawDialog
+                | WebFileAction::OpenScriptDialog
                 | WebFileAction::SaveHandle { .. } => {
                     self.channel.push_event(WebFileEvent::Error(
                         "browser file picker is only available on wasm32 targets".to_owned(),

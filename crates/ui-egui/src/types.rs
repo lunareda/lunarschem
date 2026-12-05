@@ -379,6 +379,7 @@ pub struct ShellLayoutSnapshot {
     pub component_picker_rect: Option<Rect>,
     pub sim_drawer_rect: Option<Rect>,
     pub waveform_rect: Option<Rect>,
+    pub script_console_rect: Option<Rect>,
     pub error_toast_rect: Option<Rect>,
     pub registered_controls: BTreeSet<String>,
     pub control_rects: BTreeMap<String, Rect>,

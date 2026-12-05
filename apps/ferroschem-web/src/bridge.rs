@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex};
 use ferroschem_assistant::{ProviderKind, SecretString};
 use ferroschem_render::{PalettePreset, ViewportRect};
 use ferroschem_ui_egui::{
-    ActiveTool, AppView, FerroSchemUi, PersistenceStatus, PlatformRequest, SimRunStatus, UiThemeId,
-    WaveformViewMode, WebBridgeHealth, WebSimBackendMode, builtin_samples,
+    ActiveTool, AppView, FerroSchemUi, PersistenceStatus, PlatformRequest, ScriptLang,
+    SimRunStatus, UiThemeId, WaveformViewMode, WebBridgeHealth, WebSimBackendMode, builtin_samples,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -148,6 +148,11 @@ pub struct WebStatusSnapshot {
     pub spice_preview_rect: Option<WebRect>,
     pub component_picker_rect: Option<WebRect>,
     pub waveform_rect: Option<WebRect>,
+    pub script_console_open: bool,
+    pub script_console_collapsed: bool,
+    pub script_console_lang: String,
+    pub script_console_log_count: usize,
+    pub script_console_rect: Option<WebRect>,
     pub registered_controls: Vec<String>,
 }
 
@@ -282,6 +287,11 @@ pub fn snapshot_ui(ui: &FerroSchemUi, hosts: &WebHosts, online: bool) -> WebStat
         spice_preview_rect: ui.last_layout.spice_preview_rect.map(WebRect::from),
         component_picker_rect: ui.last_layout.component_picker_rect.map(WebRect::from),
         waveform_rect: ui.last_layout.waveform_rect.map(WebRect::from),
+        script_console_open: ui.script_console.open,
+        script_console_collapsed: ui.script_console.collapsed,
+        script_console_lang: ui.script_console.lang.as_str().to_owned(),
+        script_console_log_count: ui.script_console.log.len(),
+        script_console_rect: ui.last_layout.script_console_rect.map(WebRect::from),
         registered_controls: ui.last_layout.registered_controls.iter().cloned().collect(),
     }
 }
@@ -404,6 +414,9 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
                 hosts
                     .file
                     .dispatch_download_bytes(suggested_name, mime, bytes);
+            }
+            PlatformRequest::OpenScriptFileDialog => {
+                hosts.file.dispatch_open_script_dialog();
             }
             PlatformRequest::RunPythonScript { run_id, .. } => {
                 ui.deliver_python_script_result(
@@ -736,6 +749,44 @@ pub fn apply_bridge_command(
             ui.cancel_running_sim();
             handle_web_platform_requests(ui, hosts);
             let _ = hosts.sim.pump_events(ui);
+            snapshot_json(ui, hosts, online)
+        }
+        "set_script_console" => {
+            if let Some(open) = params.get("open").and_then(Value::as_bool) {
+                ui.script_console.open = open;
+            }
+            if let Some(collapsed) = params.get("collapsed").and_then(Value::as_bool) {
+                ui.script_console.set_collapsed(collapsed);
+            }
+            if let Some(lang) = params.get("lang").and_then(Value::as_str) {
+                ui.script_console.lang = match lang.trim().to_ascii_lowercase().as_str() {
+                    "lua" => ScriptLang::Lua,
+                    "tcl" => ScriptLang::Tcl,
+                    other => return Err(format!("unknown script language `{other}`")),
+                };
+            }
+            snapshot_json(ui, hosts, online)
+        }
+        "eval_script" => {
+            let code = params
+                .get("code")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "missing string `code` for `eval_script`".to_owned())?;
+            let lang = match params
+                .get("lang")
+                .and_then(Value::as_str)
+                .unwrap_or("lua")
+                .trim()
+                .to_ascii_lowercase()
+                .as_str()
+            {
+                "lua" => ScriptLang::Lua,
+                "tcl" => ScriptLang::Tcl,
+                other => return Err(format!("unknown script language `{other}`")),
+            };
+            ui.open_script_console();
+            ui.script_console.load_code(lang, code);
+            ui.run_script_console();
             snapshot_json(ui, hosts, online)
         }
         "execute" => {

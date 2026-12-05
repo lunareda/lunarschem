@@ -249,6 +249,19 @@ pub fn show_top_app_bar(
                         layout.register_rect("top.ai_assistant", resp.rect);
                     }
 
+                    let console_resp = icon_label_button(
+                        ui,
+                        IconId::Terminal,
+                        "Console",
+                        ui_state.script_console.open,
+                        theme.text_primary,
+                    )
+                    .on_hover_text("Toggle Script Console [Ctrl+`]");
+                    if console_resp.clicked() {
+                        ui_state.toggle_script_console();
+                    }
+                    layout.register_rect("top.script_console", console_resp.rect);
+
                     ui.label(
                         RichText::new(ui_state.theme_id.label())
                             .small()

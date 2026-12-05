@@ -321,6 +321,14 @@ fn show_home_shortcuts(ui: &mut egui::Ui, theme: &UiTheme, layout: &mut ShellLay
         ),
         ("S".to_owned(), "Open Search commands palette"),
         (
+            "Ctrl+`".to_owned(),
+            "Toggle floating Script Console (Lua / Tcl / Python)",
+        ),
+        (
+            format!("{mod_key}Enter"),
+            "Run active Script Console buffer (when focused)",
+        ),
+        (
             "F".to_owned(),
             "Fit design inside unoccluded canvas viewport",
         ),

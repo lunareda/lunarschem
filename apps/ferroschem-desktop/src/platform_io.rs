@@ -25,6 +25,8 @@ use crate::sim_host::DesktopSimHost;
 const MAX_AUTOLOAD_FILES: usize = 256;
 /// Upper bound (16 MiB) on single schematic/symbol files read from disk.
 const MAX_DOC_FILE_BYTES: u64 = 16 * 1024 * 1024;
+/// Upper bound (1 MiB) on `.lua`/`.tcl` script files loaded into the Script Console.
+const MAX_SCRIPT_FILE_BYTES: usize = 1024 * 1024;
 
 /// Trait abstracting native OS file pickers so [`process_platform_requests`] can be
 /// unit-tested deterministically without spawning modal OS windows.
@@ -36,6 +38,7 @@ pub(crate) trait FileDialogProvider {
     fn pick_open_raw(&self) -> Option<PathBuf>;
     fn pick_save_raw(&self, suggested_name: &str) -> Option<PathBuf>;
     fn pick_save_plot(&self, suggested_name: &str, mime: &str) -> Option<PathBuf>;
+    fn pick_open_script_file(&self) -> Option<PathBuf>;
     fn pick_open_python_script(&self) -> Option<PathBuf>;
 }
 
@@ -108,6 +111,13 @@ impl FileDialogProvider for NativeFileDialogs {
             .set_file_name(suggested_name)
             .add_filter("Waveform Image", &[ext])
             .save_file()
+    }
+
+    fn pick_open_script_file(&self) -> Option<PathBuf> {
+        rfd::FileDialog::new()
+            .set_title("Run Lua or Tcl Script")
+            .add_filter("Lua / Tcl Scripts", &["lua", "tcl"])
+            .pick_file()
     }
 
     fn pick_open_python_script(&self) -> Option<PathBuf> {
@@ -424,6 +434,17 @@ pub(crate) fn process_platform_requests(
                     .map_err(|e| format!("failed to write {}: {e}", path.display())),
                 None => Ok(()),
             },
+            PlatformRequest::OpenScriptFileDialog => match dialogs.pick_open_script_file() {
+                Some(path) => read_bounded_bytes(&path, MAX_SCRIPT_FILE_BYTES).and_then(|bytes| {
+                    let code = String::from_utf8(bytes).map_err(|e| {
+                        format!("script {} is not valid UTF-8: {e}", path.display())
+                    })?;
+                    let name = file_name_from_path(&path.to_string_lossy()).to_owned();
+                    ui.deliver_script_file_and_run(&name, &code);
+                    Ok(())
+                }),
+                None => Ok(()),
+            },
             PlatformRequest::RunPythonScript {
                 run_id,
                 path,
@@ -475,6 +496,7 @@ mod tests {
         folder: Option<PathBuf>,
         save_as: Option<PathBuf>,
         export_spice: Option<PathBuf>,
+        script: Option<PathBuf>,
     }
 
     impl FileDialogProvider for MockDialogs {
@@ -504,6 +526,10 @@ mod tests {
 
         fn pick_save_plot(&self, _suggested_name: &str, _mime: &str) -> Option<PathBuf> {
             None
+        }
+
+        fn pick_open_script_file(&self) -> Option<PathBuf> {
+            self.script.clone()
         }
 
         fn pick_open_python_script(&self) -> Option<PathBuf> {
@@ -544,11 +570,18 @@ mod tests {
 
         let save_as_path = dir.join("saved_copy.fsch");
         let spice_path = dir.join("saved_copy.cir");
+        let script_path = dir.join("gen_wire.lua");
+        fs::write(
+            &script_path,
+            "ferroschem.add_wire({0, 0}, {40, 0}, { lab = \"LUA_NET\" })\nreturn \"ok\"\n",
+        )
+        .map_err(|e| e.to_string())?;
         let dialogs = MockDialogs {
             open: Some(open_path.clone()),
             folder: Some(lib_folder.clone()),
             save_as: Some(save_as_path.clone()),
             export_spice: Some(spice_path.clone()),
+            script: Some(script_path),
         };
 
         let mut lib_dirs: Vec<PathBuf> = Vec::new();
@@ -702,6 +735,34 @@ mod tests {
             .execute("lib.search", &json!({ "query": "custom_ind" }))
             .map_err(|e| e.to_string())?;
         assert_eq!(found["items"][0]["id"].as_str(), Some("custom_ind.fsym"));
+
+        // 7. OpenScriptFileDialog loads a `.lua` file into the console and executes it.
+        let wires_before = ui
+            .session
+            .document
+            .as_schematic()
+            .map_or(0, |s| s.wires.len());
+        ui.request_open_script_file();
+        assert_eq!(
+            process_platform_requests(
+                &mut ui,
+                &mut lib_dirs,
+                &dialogs,
+                &mut assistant_host,
+                &sim_host,
+                &python_host,
+                None,
+            ),
+            None
+        );
+        assert!(ui.script_console.open);
+        assert_eq!(
+            ui.session
+                .document
+                .as_schematic()
+                .map_or(0, |s| s.wires.len()),
+            wires_before + 1
+        );
 
         let _ = fs::remove_dir_all(&dir);
         Ok(())

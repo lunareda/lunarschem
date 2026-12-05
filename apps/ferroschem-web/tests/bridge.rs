@@ -8,7 +8,9 @@ use ferroschem_ui_egui::{FerroSchemUi, SimDelivery};
 use ferroschem_web::bridge::{
     SharedBridge, WebHosts, apply_bridge_command, handle_web_platform_requests, snapshot_ui,
 };
-use ferroschem_web::file_io::{MAX_OPEN_BATCH_FILES, WebFileAction, WebFileEvent, WebFileIoHost};
+use ferroschem_web::file_io::{
+    MAX_OPEN_BATCH_FILES, WebFileAction, WebFileEvent, WebFileIoHost, WebPickedFile,
+};
 use ferroschem_web::sim_web::{WebSimAction, WebSimEvent, WebSimHost};
 use ferroschem_web::storage::{MemoryStorageBackend, WebStorageHost};
 use serde_json::{Value, json};
@@ -233,6 +235,7 @@ fn bridge_m7_storage_ingest_recent_and_export_hooks_round_trip() -> Result<(), S
                 WebFileAction::SaveAsDialog { .. } => "save_as",
                 WebFileAction::ExportSpice { .. } => "export_spice",
                 WebFileAction::OpenRawDialog => "open_raw",
+                WebFileAction::OpenScriptDialog => "open_script",
                 WebFileAction::DownloadBytes { .. } => "download_bytes",
             };
             log.push(tag.to_owned());
@@ -629,5 +632,63 @@ fn web_platform_handles_raw_import_export_and_web_sim_backends() -> Result<(), S
         &ui.python_runner.status,
         ferroschem_ui_egui::PythonRunStatus::Failed { message } if message.contains("Lua")
     ));
+    Ok(())
+}
+
+#[test]
+fn web_script_console_bridge_and_lua_file_picker_round_trip() -> Result<(), String> {
+    let file_host = WebFileIoHost::with_dispatcher(|action, channel| {
+        if let WebFileAction::OpenScriptDialog = action {
+            channel.push_event(WebFileEvent::ScriptOpened {
+                file: WebPickedFile::from_bytes(
+                    "add_wire.lua",
+                    b"ferroschem.add_wire({0, 0}, {40, 0}, { lab = \"WEB_LUA\" })\nreturn 99\n"
+                        .to_vec(),
+                    None,
+                ),
+            });
+        }
+    });
+    let mut hosts = WebHosts {
+        file: file_host,
+        ..WebHosts::new()
+    };
+    let mut ui = FerroSchemUi::new();
+    ui.new_schematic();
+
+    // 1. Bridge commands toggle console, collapse, and evaluate Lua/Tcl scripts.
+    let snap = apply_bridge_command(
+        &mut ui,
+        &mut hosts,
+        true,
+        "set_script_console",
+        &json!({ "open": true, "collapsed": false, "lang": "lua" }),
+    )?;
+    assert_eq!(snap["script_console_open"], true);
+    assert_eq!(snap["script_console_lang"], "lua");
+
+    let eval_snap = apply_bridge_command(
+        &mut ui,
+        &mut hosts,
+        true,
+        "eval_script",
+        &json!({ "lang": "tcl", "code": "puts {from web}; expr {3 * 7}" }),
+    )?;
+    assert_eq!(eval_snap["script_console_lang"], "tcl");
+    assert_eq!(eval_snap["script_console_log_count"], 1);
+
+    // 2. Requesting OpenScriptFileDialog via WebFileIoHost loads & executes `.lua`.
+    ui.request_open_script_file();
+    handle_web_platform_requests(&mut ui, &mut hosts);
+    assert_eq!(hosts.file.pump_events(&mut ui), 1);
+    assert_eq!(ui.script_console.lang.as_str(), "lua");
+    assert_eq!(ui.script_console.log.len(), 2);
+    assert_eq!(
+        ui.session
+            .document
+            .as_schematic()
+            .map_or(0, |s| s.wires.len()),
+        1
+    );
     Ok(())
 }

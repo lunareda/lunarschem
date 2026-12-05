@@ -336,6 +336,10 @@ mod tests {
         fn pick_open_python_script(&self) -> Option<std::path::PathBuf> {
             None
         }
+
+        fn pick_open_script_file(&self) -> Option<std::path::PathBuf> {
+            None
+        }
     }
 
     struct CapturedRequest {

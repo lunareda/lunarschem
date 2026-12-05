@@ -10,8 +10,8 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 
 use crate::file_io::{
-    MAX_OPEN_BATCH_FILES, MAX_WEB_FILE_BYTES, WebFileAction, WebFileChannel, WebFileEvent,
-    WebOpenSource, WebPickedFile,
+    MAX_OPEN_BATCH_FILES, MAX_WEB_FILE_BYTES, MAX_WEB_SCRIPT_BYTES, WebFileAction, WebFileChannel,
+    WebFileEvent, WebOpenSource, WebPickedFile,
 };
 use crate::library_web::{
     MAX_WEB_LIB_FILE_BYTES, MAX_WEB_LIB_MODELS, MAX_WEB_LIB_SYMBOLS, WebLibraryChannel,
@@ -164,11 +164,19 @@ export function ferroschem_fs_download_bytes(filename, mime, bytes) {
 }
 
 export function ferroschem_fs_open_raw(maxBytes) {
+  return openSingleFileInput(".raw", maxBytes);
+}
+
+export function ferroschem_fs_open_script(maxBytes) {
+  return openSingleFileInput(".lua,.tcl", maxBytes);
+}
+
+function openSingleFileInput(acceptExt, maxBytes) {
   return new Promise((resolve, reject) => {
     const input = document.createElement("input");
     input.type = "file";
     input.multiple = false;
-    input.accept = ".raw";
+    input.accept = acceptExt;
     input.style.display = "none";
     document.body.appendChild(input);
 
@@ -370,6 +378,7 @@ extern "C" {
     fn ferroschem_fs_download_text(filename: &str, text: &str);
     fn ferroschem_fs_download_bytes(filename: &str, mime: &str, bytes: &[u8]);
     fn ferroschem_fs_open_raw(max_bytes: u32) -> js_sys::Promise;
+    fn ferroschem_fs_open_script(max_bytes: u32) -> js_sys::Promise;
     fn ferroschem_fs_save_as(
         suggested_name: &str,
         is_symbol: bool,
@@ -502,6 +511,12 @@ pub(crate) fn dispatch(action: WebFileAction, channel: WebFileChannel) {
                 channel.push_event(event);
             });
         }
+        WebFileAction::OpenScriptDialog => {
+            spawn_local(async move {
+                let event = run_open_script_dialog().await;
+                channel.push_event(event);
+            });
+        }
         WebFileAction::DownloadBytes {
             filename,
             mime,
@@ -539,6 +554,40 @@ async fn run_open_raw_dialog() -> WebFileEvent {
     WebFileEvent::RawImported {
         file_name: name,
         bytes,
+    }
+}
+
+async fn run_open_script_dialog() -> WebFileEvent {
+    let promise = ferroschem_fs_open_script(MAX_WEB_SCRIPT_BYTES as u32);
+    let val = match JsFuture::from(promise).await {
+        Ok(v) => v,
+        Err(err) => return WebFileEvent::Error(format!("open script failed: {}", js_err(&err))),
+    };
+    if prop_bool(&val, "cancelled").unwrap_or(false) {
+        return WebFileEvent::Cancelled;
+    }
+    let Ok(item) = js_sys::Reflect::get(&val, &JsValue::from_str("file")) else {
+        return WebFileEvent::Error("open script returned invalid payload".to_owned());
+    };
+    let name = prop_string(&item, "name").unwrap_or_else(|| "script.lua".to_owned());
+    let too_large = prop_bool(&item, "too_large").unwrap_or(false);
+    let declared_size_bytes = if too_large {
+        prop_f64(&item, "size").map(|n| n.max(0.0) as u64)
+    } else {
+        None
+    };
+    let bytes = js_sys::Reflect::get(&item, &JsValue::from_str("bytes"))
+        .ok()
+        .and_then(|v| v.dyn_into::<js_sys::Uint8Array>().ok())
+        .map(|arr| arr.to_vec())
+        .unwrap_or_default();
+    WebFileEvent::ScriptOpened {
+        file: WebPickedFile {
+            name,
+            bytes,
+            handle_id: None,
+            declared_size_bytes,
+        },
     }
 }
 

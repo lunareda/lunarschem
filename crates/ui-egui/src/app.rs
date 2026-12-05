@@ -22,6 +22,7 @@ use crate::component_picker::{ComponentPickerState, show_component_picker};
 use crate::home::show_home_page;
 use crate::inspector::show_inspector_card;
 use crate::samples::{BuiltinSample, builtin_samples};
+use crate::script_console::{ScriptConsoleUiState, show_script_console};
 use crate::shell::{
     show_bottom_nav_pill, show_floating_ribbon, show_history_scrubber, show_spice_preview_card,
     show_top_app_bar,
@@ -87,6 +88,7 @@ pub struct FerroSchemUi {
     pub sim_ui: SimUiState,
     pub web_sim: Option<WebSimConfig>,
     pub python_runner: PythonRunnerUiState,
+    pub script_console: ScriptConsoleUiState,
     pub waveform_ui: WaveformUiState,
     pub recent_docs: Vec<RecentDocEntry>,
     pub persistence_status: Option<PersistenceStatus>,
@@ -176,6 +178,7 @@ impl FerroSchemUi {
             sim_ui: SimUiState::default(),
             web_sim: None,
             python_runner: PythonRunnerUiState::default(),
+            script_console: ScriptConsoleUiState::default(),
             waveform_ui: WaveformUiState::default(),
             recent_docs: Vec::new(),
             persistence_status: None,
@@ -548,6 +551,7 @@ impl FerroSchemUi {
             return;
         }
         self.python_runner.active_run_id = None;
+        self.script_console.log_python_outcome(run_id, &outcome);
         self.python_runner.status = match outcome {
             Ok(delivery) => PythonRunStatus::Completed(delivery),
             Err(message) => PythonRunStatus::Failed { message },
@@ -680,6 +684,7 @@ impl FerroSchemUi {
         show_bottom_nav_pill(self, ctx, theme, canvas_rect_captured, layout);
         show_spice_preview_card(self, ctx, theme, canvas_rect_captured, layout);
         show_sim_drawer(self, ctx, theme, canvas_rect_captured, layout);
+        show_script_console(self, ctx, theme, canvas_rect_captured, layout);
         show_command_palette(self, ctx, theme, canvas_rect_captured, layout);
         show_component_picker(self, ctx, theme, canvas_rect_captured, layout);
         show_waveform_floating(self, ctx, theme, canvas_rect_captured, layout);
