@@ -36,8 +36,20 @@ impl Drop for TempDirGuard {
     }
 }
 
-fn cli_bin() -> &'static str {
-    env!("CARGO_BIN_EXE_ferroschem-cli")
+fn cli_cmd() -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_ferroschem-cli"));
+    for var in [
+        "PDK_ROOT",
+        "PDK",
+        "XSCHEM_LIBRARY_PATH",
+        "SKYWATER_MODELS",
+        "SKYWATER_STDCELLS",
+        "GF180MCU_MODELS",
+        "IHP_MODELS",
+    ] {
+        cmd.env_remove(var);
+    }
+    cmd
 }
 
 #[test]
@@ -69,10 +81,7 @@ fn netlist_cli_autodiscovers_xschemrc_and_respects_toml_norcfile_and_strict()
     )?;
 
     // 1. Upward auto-discovery picks up xschemrc (one level up) and resolves XSCHEM_LIBRARY_PATH.
-    let out = Command::new(cli_bin())
-        .arg("netlist")
-        .arg(&sch_path)
-        .output()?;
+    let out = cli_cmd().arg("netlist").arg(&sch_path).output()?;
     assert!(
         out.status.success(),
         "stderr: {}",
@@ -90,7 +99,7 @@ fn netlist_cli_autodiscovers_xschemrc_and_respects_toml_norcfile_and_strict()
         &toml_path,
         "[pdk.vars]\nSKYWATER_MODELS = \"/override/models\"\n",
     )?;
-    let out_toml = Command::new(cli_bin())
+    let out_toml = cli_cmd()
         .arg("netlist")
         .arg(&sch_path)
         .arg("--rcfile")
@@ -106,7 +115,7 @@ fn netlist_cli_autodiscovers_xschemrc_and_respects_toml_norcfile_and_strict()
     );
 
     // 3. `--no-rcfile` suppresses auto-discovery; `--strict` then fails on missing var.
-    let out_strict = Command::new(cli_bin())
+    let out_strict = cli_cmd()
         .arg("netlist")
         .arg(&sch_path)
         .arg("--lib")
