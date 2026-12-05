@@ -67,6 +67,7 @@ pub struct SimConfig {
 pub struct ScriptConfig {
     pub startup: Vec<String>,
     pub allow_tcl_fallback: bool,
+    pub allow_python: bool,
 }
 
 impl ProjectConfig {
@@ -131,6 +132,9 @@ impl ProjectConfig {
         extend_unique(&mut self.scripts.startup, overlay.scripts.startup);
         if overlay.scripts.allow_tcl_fallback {
             self.scripts.allow_tcl_fallback = true;
+        }
+        if overlay.scripts.allow_python {
+            self.scripts.allow_python = true;
         }
     }
 }

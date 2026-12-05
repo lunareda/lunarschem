@@ -14,7 +14,7 @@ L3 mcp       MCP JSON-RPC 2.0 server & localhost control channel (headless, zero
 L3 assistant BYOA LLM protocol adapters, SecretStore trait & Sans-I/O tool loop (zero UI deps)
 L4 ui-egui   egui/eframe/wgpu shell (Home, floating Browser/Inspector/Assistant, canvas, History)
 apps         ferroschem (desktop), ferroschem-cli (headless + MCP), ferroschem-web (wasm)
-python       (planned, ADR 0010) ferroschem Python SDK over CLI / control channel (Desktop/CLI only)
+python       ferroschem pure-Python 3.9+ SDK (connect() over control channel, headless() over ferroschem-cli rpc)
 ```
 
 ## Canonical Model + Pluggable Format Codecs ([ADR 0002](./adr/0002-canonical-core-and-format-codecs.md), [ADR 0003](./adr/0003-rename-to-ferroschem.md))

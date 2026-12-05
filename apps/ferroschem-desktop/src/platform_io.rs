@@ -19,6 +19,7 @@ use ferroschem_ui_egui::{
 use serde_json::Value;
 
 use crate::assistant_host::DesktopAssistantHost;
+use crate::python_host::DesktopPythonHost;
 use crate::sim_host::DesktopSimHost;
 
 const MAX_AUTOLOAD_FILES: usize = 256;
@@ -35,6 +36,7 @@ pub(crate) trait FileDialogProvider {
     fn pick_open_raw(&self) -> Option<PathBuf>;
     fn pick_save_raw(&self, suggested_name: &str) -> Option<PathBuf>;
     fn pick_save_plot(&self, suggested_name: &str, mime: &str) -> Option<PathBuf>;
+    fn pick_open_python_script(&self) -> Option<PathBuf>;
 }
 
 /// Production desktop file-picker implementation backed by `rfd` (MIT).
@@ -106,6 +108,13 @@ impl FileDialogProvider for NativeFileDialogs {
             .set_file_name(suggested_name)
             .add_filter("Waveform Image", &[ext])
             .save_file()
+    }
+
+    fn pick_open_python_script(&self) -> Option<PathBuf> {
+        rfd::FileDialog::new()
+            .set_title("Run Python Script")
+            .add_filter("Python Scripts", &["py"])
+            .pick_file()
     }
 }
 
@@ -258,6 +267,8 @@ pub(crate) fn process_platform_requests(
     dialogs: &dyn FileDialogProvider,
     assistant_host: &mut DesktopAssistantHost,
     sim_host: &DesktopSimHost,
+    python_host: &DesktopPythonHost,
+    control_discovery: Option<&Path>,
 ) -> Option<String> {
     let requests = ui.drain_platform_requests();
     let mut last_err: Option<String> = None;
@@ -413,6 +424,34 @@ pub(crate) fn process_platform_requests(
                     .map_err(|e| format!("failed to write {}: {e}", path.display())),
                 None => Ok(()),
             },
+            PlatformRequest::RunPythonScript {
+                run_id,
+                path,
+                timeout_ms,
+            } => {
+                let chosen = match path {
+                    Some(p) => Some(PathBuf::from(p)),
+                    None => dialogs.pick_open_python_script(),
+                };
+                if let Some(script_path) = chosen {
+                    python_host.dispatch_run(
+                        run_id,
+                        script_path,
+                        control_discovery.map(Path::to_path_buf),
+                        timeout_ms,
+                    );
+                } else {
+                    ui.deliver_python_script_result(
+                        run_id,
+                        Err("Python script selection cancelled".to_owned()),
+                    );
+                }
+                Ok(())
+            }
+            PlatformRequest::CancelPythonScript { run_id } => {
+                python_host.cancel(run_id);
+                Ok(())
+            }
         };
         if let Err(err) = outcome {
             last_err = Some(err);
@@ -466,6 +505,10 @@ mod tests {
         fn pick_save_plot(&self, _suggested_name: &str, _mime: &str) -> Option<PathBuf> {
             None
         }
+
+        fn pick_open_python_script(&self) -> Option<PathBuf> {
+            None
+        }
     }
 
     #[test]
@@ -515,6 +558,7 @@ mod tests {
             || {},
         );
         let sim_host = DesktopSimHost::new(|| {});
+        let python_host = DesktopPythonHost::new(|| {});
         assert_eq!(ui.tab_count(), 1);
 
         // 1. Open via PlatformRequest -> opens in a new tab & autoloads sibling `res.sym`.
@@ -525,7 +569,9 @@ mod tests {
                 &mut lib_dirs,
                 &dialogs,
                 &mut assistant_host,
-                &sim_host
+                &sim_host,
+                &python_host,
+                None,
             ),
             None
         );
@@ -553,7 +599,9 @@ mod tests {
                 &mut lib_dirs,
                 &dialogs,
                 &mut assistant_host,
-                &sim_host
+                &sim_host,
+                &python_host,
+                None,
             ),
             None
         );
@@ -577,7 +625,9 @@ mod tests {
                 &mut lib_dirs,
                 &dialogs,
                 &mut assistant_host,
-                &sim_host
+                &sim_host,
+                &python_host,
+                None,
             ),
             None
         );
@@ -591,7 +641,9 @@ mod tests {
                 &mut lib_dirs,
                 &dialogs,
                 &mut assistant_host,
-                &sim_host
+                &sim_host,
+                &python_host,
+                None,
             ),
             None
         );
@@ -607,7 +659,9 @@ mod tests {
                 &mut lib_dirs,
                 &dialogs,
                 &mut assistant_host,
-                &sim_host
+                &sim_host,
+                &python_host,
+                None,
             ),
             None
         );
@@ -621,7 +675,9 @@ mod tests {
                 &mut lib_dirs,
                 &dialogs,
                 &mut assistant_host,
-                &sim_host
+                &sim_host,
+                &python_host,
+                None,
             )
             .is_some_and(|err| err.contains("missing_recent.fsch"))
         );
@@ -634,7 +690,9 @@ mod tests {
                 &mut lib_dirs,
                 &dialogs,
                 &mut assistant_host,
-                &sim_host
+                &sim_host,
+                &python_host,
+                None,
             ),
             None
         );

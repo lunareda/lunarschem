@@ -67,8 +67,8 @@ pub use tabs::{
 };
 pub use theme::{UiTheme, UiThemeId};
 pub use types::{
-    OpBadge, SimDelivery, SimRunStatus, WaveformViewMode, WebBridgeHealth, WebSimBackendMode,
-    WebSimConfig,
+    OpBadge, PythonRunStatus, PythonRunnerUiState, PythonScriptDelivery, SimDelivery, SimRunStatus,
+    WaveformViewMode, WebBridgeHealth, WebSimBackendMode, WebSimConfig,
 };
 pub use waveform_state::{
     BodeDisplayMode, WaveformPaneConfig, WaveformThemeChoice, WaveformTraceConfig, WaveformUiState,

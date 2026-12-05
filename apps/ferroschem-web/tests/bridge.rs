@@ -620,5 +620,14 @@ fn web_platform_handles_raw_import_export_and_web_sim_backends() -> Result<(), S
     assert!(sim_events[2].starts_with("cancel:"));
     assert_eq!(sim_events[3], "health:http://127.0.0.1:17410");
     assert_eq!(sim_events[4], "bridge:http://127.0.0.1:17410:models=1");
+
+    // 4. Desktop-only Python execution is cleanly rejected on Web, directing users to Lua.
+    let py_run_id = ui.request_run_python_script(Some("gen.py".to_owned()), 5_000);
+    assert!(py_run_id > 0);
+    handle_web_platform_requests(&mut ui, &mut hosts);
+    assert!(matches!(
+        &ui.python_runner.status,
+        ferroschem_ui_egui::PythonRunStatus::Failed { message } if message.contains("Lua")
+    ));
     Ok(())
 }

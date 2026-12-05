@@ -11,6 +11,7 @@
 
 mod assistant_host;
 mod platform_io;
+mod python_host;
 mod sim_host;
 
 use std::collections::BTreeSet;
@@ -27,6 +28,7 @@ use ferroschem_ui_egui::{AppView, FerroSchemUi, NativeLibraryProvider, UiTheme};
 use platform_io::{
     NativeFileDialogs, autoload_referenced_symbols, load_file_into_ui, process_platform_requests,
 };
+use python_host::DesktopPythonHost;
 use sim_host::DesktopSimHost;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -106,6 +108,7 @@ struct DesktopApp {
     control_server: Option<ControlServer>,
     assistant_host: DesktopAssistantHost,
     sim_host: DesktopSimHost,
+    python_host: DesktopPythonHost,
     last_error: Option<String>,
 }
 
@@ -132,6 +135,7 @@ impl DesktopApp {
             control_server: None,
             assistant_host: DesktopAssistantHost::new_with_keychain(|| {}),
             sim_host: DesktopSimHost::new(|| {}),
+            python_host: DesktopPythonHost::new(|| {}),
             last_error,
         }
     }
@@ -142,6 +146,10 @@ impl DesktopApp {
 
     fn set_sim_wake(&self, ctx: egui::Context) {
         self.sim_host.set_wake(move || ctx.request_repaint());
+    }
+
+    fn set_python_wake(&self, ctx: egui::Context) {
+        self.python_host.set_wake(move || ctx.request_repaint());
     }
 
     fn start_control_server(&mut self, ctx: egui::Context, discovery_path: Option<PathBuf>) {
@@ -175,6 +183,7 @@ impl DesktopApp {
                     "doc.load"
                         | "sch.instance.place"
                         | "edit.batch"
+                        | "script.eval"
                         | "ai.proposal.approve"
                         | "hier.descend"
                 ) {
@@ -201,6 +210,12 @@ impl DesktopApp {
 
     fn pump_sim_results(&mut self, ctx: &egui::Context) {
         if self.sim_host.pump(&mut self.ui) > 0 {
+            ctx.request_repaint();
+        }
+    }
+
+    fn pump_python_results(&mut self, ctx: &egui::Context) {
+        if self.python_host.pump(&mut self.ui) > 0 {
             ctx.request_repaint();
         }
     }
@@ -266,14 +281,22 @@ impl eframe::App for DesktopApp {
         self.pump_control_requests(ctx);
         self.pump_assistant_responses(ctx);
         self.pump_sim_results(ctx);
+        self.pump_python_results(ctx);
         self.handle_dropped_files(ctx);
         self.ui.ui(ctx);
+        let control_discovery = self
+            .control_server
+            .as_ref()
+            .and_then(ControlServer::discovery_path)
+            .map(PathBuf::from);
         if let Some(err) = process_platform_requests(
             &mut self.ui,
             &mut self.lib_dirs,
             &NativeFileDialogs,
             &mut self.assistant_host,
             &self.sim_host,
+            &self.python_host,
+            control_discovery.as_deref(),
         ) {
             self.last_error = Some(err);
         }
@@ -315,6 +338,7 @@ fn main() -> ExitCode {
         Box::new(move |cc| {
             app.set_assistant_wake(cc.egui_ctx.clone());
             app.set_sim_wake(cc.egui_ctx.clone());
+            app.set_python_wake(cc.egui_ctx.clone());
             if enable_control {
                 app.start_control_server(cc.egui_ctx.clone(), control_session);
             }

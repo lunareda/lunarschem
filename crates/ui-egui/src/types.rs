@@ -666,3 +666,46 @@ impl fmt::Debug for WebSimConfig {
             .finish()
     }
 }
+
+/// Output delivered by [`PlatformRequest::RunPythonScript`] on Desktop.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PythonScriptDelivery {
+    pub exit_code: Option<i32>,
+    pub stdout: String,
+    pub stderr: String,
+    pub duration_ms: u64,
+    pub cancelled: bool,
+}
+
+/// Execution state for the opt-in Desktop Python script runner.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum PythonRunStatus {
+    #[default]
+    Idle,
+    Running {
+        run_id: u64,
+        script_name: String,
+    },
+    Completed(PythonScriptDelivery),
+    Failed {
+        message: String,
+    },
+}
+
+/// UI-level state tracking opt-in Desktop `.py` script runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PythonRunnerUiState {
+    pub status: PythonRunStatus,
+    pub active_run_id: Option<u64>,
+    pub next_run_id: u64,
+}
+
+impl Default for PythonRunnerUiState {
+    fn default() -> Self {
+        Self {
+            status: PythonRunStatus::Idle,
+            active_run_id: None,
+            next_run_id: 1,
+        }
+    }
+}

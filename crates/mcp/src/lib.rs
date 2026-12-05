@@ -28,4 +28,4 @@ pub use protocol::{
     MAX_RPC_LINE_BYTES, MCP_PROTOCOL_VERSION, command_id_to_tool_name, mcp_tools_from_catalog,
     tool_name_to_command_id,
 };
-pub use server::{CommandBackend, McpServer};
+pub use server::{CommandBackend, LineRead, McpServer, read_bounded_line, write_json_line};

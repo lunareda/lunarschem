@@ -405,6 +405,16 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
                     .file
                     .dispatch_download_bytes(suggested_name, mime, bytes);
             }
+            PlatformRequest::RunPythonScript { run_id, .. } => {
+                ui.deliver_python_script_result(
+                    run_id,
+                    Err(
+                        "Python scripts are not supported in the Web IDE; use sandboxed Lua instead"
+                            .to_owned(),
+                    ),
+                );
+            }
+            PlatformRequest::CancelPythonScript { .. } => {}
         }
     }
 }

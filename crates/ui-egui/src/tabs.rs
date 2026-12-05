@@ -88,6 +88,16 @@ pub enum PlatformRequest {
         mime: String,
         bytes: Vec<u8>,
     },
+    /// Run a user-selected local `.py` script on Desktop against the live control channel.
+    ///
+    /// Explicit user action only — never exposed to AI/MCP commands and unsupported on Web.
+    RunPythonScript {
+        run_id: u64,
+        path: Option<String>,
+        timeout_ms: u64,
+    },
+    /// Cancel an in-flight Desktop `.py` script subprocess.
+    CancelPythonScript { run_id: u64 },
 }
 
 /// Complete per-document state parked for an inactive tab in [`FerroSchemUi`].

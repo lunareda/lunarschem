@@ -31,10 +31,10 @@ use crate::tabs::{PlatformRequest, TabSlot};
 use crate::theme::{UiTheme, UiThemeId};
 pub use crate::types::{
     ActiveTool, AppView, DragAction, DragMoveState, HomeSection, NavigationConfig,
-    NavigationPreset, PersistenceStatus, PlaceToolState, RecentDocEntry, RibbonTab,
-    ShellLayoutSnapshot, UiConnectivityCache, UiNetDetails, UiNetSummary, UiPinNet, UiPinRef,
-    UiPortSummary, WaveformViewMode, WebBridgeHealth, WebSimBackendMode, WebSimConfig,
-    WireDrawState, WireElbowMode,
+    NavigationPreset, PersistenceStatus, PlaceToolState, PythonRunStatus, PythonRunnerUiState,
+    PythonScriptDelivery, RecentDocEntry, RibbonTab, ShellLayoutSnapshot, UiConnectivityCache,
+    UiNetDetails, UiNetSummary, UiPinNet, UiPinRef, UiPortSummary, WaveformViewMode,
+    WebBridgeHealth, WebSimBackendMode, WebSimConfig, WireDrawState, WireElbowMode,
 };
 use crate::waveform_state::WaveformUiState;
 use crate::waveform_viewer::{
@@ -86,6 +86,7 @@ pub struct FerroSchemUi {
     pub auto_fit_on_sim: bool,
     pub sim_ui: SimUiState,
     pub web_sim: Option<WebSimConfig>,
+    pub python_runner: PythonRunnerUiState,
     pub waveform_ui: WaveformUiState,
     pub recent_docs: Vec<RecentDocEntry>,
     pub persistence_status: Option<PersistenceStatus>,
@@ -174,6 +175,7 @@ impl FerroSchemUi {
             auto_fit_on_sim: true,
             sim_ui: SimUiState::default(),
             web_sim: None,
+            python_runner: PythonRunnerUiState::default(),
             waveform_ui: WaveformUiState::default(),
             recent_docs: Vec::new(),
             persistence_status: None,
@@ -501,6 +503,54 @@ impl FerroSchemUi {
         cfg.bridge_health = match result {
             Ok(version) => WebBridgeHealth::Connected { version },
             Err(message) => WebBridgeHealth::Failed { message },
+        };
+    }
+
+    /// Request the host to run an opt-in local Python script (`path: None` prompts on Desktop).
+    pub fn request_run_python_script(&mut self, path: Option<String>, timeout_ms: u64) -> u64 {
+        let run_id = self.python_runner.next_run_id;
+        self.python_runner.next_run_id = self.python_runner.next_run_id.saturating_add(1);
+        self.python_runner.active_run_id = Some(run_id);
+        let script_name = path
+            .as_deref()
+            .map(crate::tabs::file_name_from_path)
+            .unwrap_or("script.py")
+            .to_owned();
+        self.python_runner.status = PythonRunStatus::Running {
+            run_id,
+            script_name,
+        };
+        self.platform_requests
+            .push(PlatformRequest::RunPythonScript {
+                run_id,
+                path,
+                timeout_ms,
+            });
+        run_id
+    }
+
+    /// Cancel an in-flight Desktop `.py` script run, if any.
+    pub fn request_cancel_python_script(&mut self) {
+        if let Some(run_id) = self.python_runner.active_run_id.take() {
+            self.platform_requests
+                .push(PlatformRequest::CancelPythonScript { run_id });
+            self.python_runner.status = PythonRunStatus::Idle;
+        }
+    }
+
+    /// Deliver the asynchronous result of [`PlatformRequest::RunPythonScript`].
+    pub fn deliver_python_script_result(
+        &mut self,
+        run_id: u64,
+        outcome: Result<PythonScriptDelivery, String>,
+    ) {
+        if self.python_runner.active_run_id != Some(run_id) {
+            return;
+        }
+        self.python_runner.active_run_id = None;
+        self.python_runner.status = match outcome {
+            Ok(delivery) => PythonRunStatus::Completed(delivery),
+            Err(message) => PythonRunStatus::Failed { message },
         };
     }
 

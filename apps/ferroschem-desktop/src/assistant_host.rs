@@ -295,6 +295,7 @@ mod tests {
 
     use super::*;
     use crate::platform_io::{FileDialogProvider, process_platform_requests};
+    use crate::python_host::DesktopPythonHost;
     use crate::sim_host::DesktopSimHost;
 
     struct NoopDialogs;
@@ -329,6 +330,10 @@ mod tests {
         }
 
         fn pick_save_plot(&self, _suggested_name: &str, _mime: &str) -> Option<std::path::PathBuf> {
+            None
+        }
+
+        fn pick_open_python_script(&self) -> Option<std::path::PathBuf> {
             None
         }
     }
@@ -492,8 +497,17 @@ mod tests {
         ));
         let mut lib_dirs = Vec::new();
         let sim_host = DesktopSimHost::new(|| {});
+        let python_host = DesktopPythonHost::new(|| {});
         assert_eq!(
-            process_platform_requests(&mut ui, &mut lib_dirs, &NoopDialogs, &mut host, &sim_host),
+            process_platform_requests(
+                &mut ui,
+                &mut lib_dirs,
+                &NoopDialogs,
+                &mut host,
+                &sim_host,
+                &python_host,
+                None,
+            ),
             None
         );
 
@@ -512,6 +526,8 @@ mod tests {
                 &NoopDialogs,
                 &mut host,
                 &sim_host,
+                &python_host,
+                None,
             ),
             None
         );
@@ -521,7 +537,15 @@ mod tests {
         ui.assistant.prompt_draft = "Add a wire named VOUT from (0,0) to (60,0).".to_owned();
         let _req_id = ui.send_assistant_prompt()?;
         assert_eq!(
-            process_platform_requests(&mut ui, &mut lib_dirs, &NoopDialogs, &mut host, &sim_host),
+            process_platform_requests(
+                &mut ui,
+                &mut lib_dirs,
+                &NoopDialogs,
+                &mut host,
+                &sim_host,
+                &python_host,
+                None,
+            ),
             None
         );
 
@@ -535,6 +559,8 @@ mod tests {
                         &NoopDialogs,
                         &mut host,
                         &sim_host,
+                        &python_host,
+                        None,
                     ),
                     None
                 );
@@ -615,15 +641,32 @@ mod tests {
         ui.save_assistant_api_key(SecretString::new("sk-top-secret-never-log"));
         let mut lib_dirs = Vec::new();
         let sim_host = DesktopSimHost::new(|| {});
+        let python_host = DesktopPythonHost::new(|| {});
         assert_eq!(
-            process_platform_requests(&mut ui, &mut lib_dirs, &NoopDialogs, &mut host, &sim_host),
+            process_platform_requests(
+                &mut ui,
+                &mut lib_dirs,
+                &NoopDialogs,
+                &mut host,
+                &sim_host,
+                &python_host,
+                None,
+            ),
             None
         );
 
         ui.assistant.prompt_draft = "List nets".to_owned();
         let _ = ui.send_assistant_prompt()?;
         assert_eq!(
-            process_platform_requests(&mut ui, &mut lib_dirs, &NoopDialogs, &mut host, &sim_host),
+            process_platform_requests(
+                &mut ui,
+                &mut lib_dirs,
+                &NoopDialogs,
+                &mut host,
+                &sim_host,
+                &python_host,
+                None,
+            ),
             None
         );
 
