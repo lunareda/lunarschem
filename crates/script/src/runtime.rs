@@ -512,4 +512,37 @@ mod tests {
             assert!(matches!(limited, Err(ScriptError::LimitExceeded(_))));
         }
     }
+
+    #[cfg(feature = "compat-xschem")]
+    #[test]
+    fn tcl_enforces_step_limit_with_nested_expr_and_var_bytes_and_tcleval_edges() {
+        let limits = ScriptLimits {
+            max_eval_steps: 500,
+            max_var_bytes: 4096,
+            ..Default::default()
+        };
+        let mut interp = crate::tcl::TclInterp::new(limits);
+        let vfs = MemoryVfs::new("/work");
+        let mut host = NoopHost;
+
+        let loop_res = interp.eval("while {[expr 1]} {}", &vfs, &mut host);
+        assert!(matches!(loop_res, Err(ScriptError::LimitExceeded(_))));
+
+        let oom_res = interp.eval(
+            "set a x; for {set i 0} {$i < 25} {incr i} { append a $a }",
+            &vfs,
+            &mut host,
+        );
+        assert!(matches!(oom_res, Err(ScriptError::LimitExceeded(_))));
+
+        assert!(!crate::tcl::contains_tcleval("my_tcleval(x)"));
+        assert_eq!(
+            interp.eval_tcleval("my_tcleval(x)", &vfs, &mut host),
+            Ok("my_tcleval(x)".into())
+        );
+        assert_eq!(
+            interp.eval_tcleval("tcleval(tcleval([expr {1 + 2}]))", &vfs, &mut host),
+            Ok("3".into())
+        );
+    }
 }

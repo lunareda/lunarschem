@@ -22,7 +22,8 @@ use crate::{ScriptError, ScriptLimits};
 use self::convert::lua_value_to_inline_string;
 pub use self::macro_host::{LuaEvalOutput, eval_lua_macro};
 
-pub(super) const FUEL_SLICE: i32 = 4096;
+pub(super) const FUEL_SLICE: i32 = 256;
+pub(super) const MAX_INLINE_LUA_SPANS: usize = 64;
 
 /// Read-only circuit context exposed to inline `lua(...)` expressions.
 #[derive(Debug, Clone)]
@@ -58,17 +59,44 @@ pub fn expand_lua_spans(
 
     let mut out = String::with_capacity(input.len());
     let mut cursor = 0usize;
+    let mut span_count = 0usize;
+    let mut remaining_steps = limits.max_eval_steps;
     while let Some(start) = find_next_lua_span_start(input, cursor) {
-        out.push_str(&input[cursor..start]);
+        span_count += 1;
+        if span_count > MAX_INLINE_LUA_SPANS {
+            return Err(ScriptError::LimitExceeded(
+                "inline lua(...) span count exceeded limit",
+            ));
+        }
+        out.push_str(input.get(cursor..start).unwrap_or(""));
         let inner_start = start + "lua(".len();
-        let inner_end =
-            find_matching_lua_paren(&input[inner_start..]).map(|rel_end| inner_start + rel_end)?;
-        let body = &input[inner_start..inner_end];
-        let evaluated = eval_lua_inline(body, ctx, limits)?;
+        let inner_end = find_matching_lua_paren(input.get(inner_start..).unwrap_or(""))
+            .map(|rel_end| inner_start + rel_end)?;
+        let body = input.get(inner_start..inner_end).unwrap_or("");
+        let span_limits = ScriptLimits {
+            max_eval_steps: remaining_steps.max(1),
+            ..*limits
+        };
+        let (evaluated, spent) = eval_lua_inline_tracked(body, ctx, &span_limits)?;
+        remaining_steps = remaining_steps.saturating_sub(spent);
+        if out.len().saturating_add(evaluated.len()) > limits.max_script_bytes {
+            return Err(ScriptError::LimitExceeded(
+                "inline lua(...) output exceeded max_script_bytes",
+            ));
+        }
         out.push_str(&evaluated);
         cursor = inner_end + 1;
+        if remaining_steps == 0 && find_next_lua_span_start(input, cursor).is_some() {
+            return Err(ScriptError::LimitExceeded("lua script exceeded fuel limit"));
+        }
     }
-    out.push_str(&input[cursor..]);
+    let tail = input.get(cursor..).unwrap_or("");
+    if out.len().saturating_add(tail.len()) > limits.max_script_bytes {
+        return Err(ScriptError::LimitExceeded(
+            "inline lua(...) output exceeded max_script_bytes",
+        ));
+    }
+    out.push_str(tail);
     Ok(out)
 }
 
@@ -79,6 +107,14 @@ pub fn eval_lua_inline(
     ctx: &LuaInlineContext<'_>,
     limits: &ScriptLimits,
 ) -> Result<String, ScriptError> {
+    eval_lua_inline_tracked(body, ctx, limits).map(|(s, _)| s)
+}
+
+fn eval_lua_inline_tracked(
+    body: &str,
+    ctx: &LuaInlineContext<'_>,
+    limits: &ScriptLimits,
+) -> Result<(String, usize), ScriptError> {
     if body.len() > limits.max_script_bytes {
         return Err(ScriptError::InputTooLarge {
             size: body.len(),
@@ -150,9 +186,14 @@ pub fn eval_lua_inline(
     });
     let exec_handle = setup_res?;
 
-    run_fuel_only(&mut lua, &exec_handle, limits.max_eval_steps)?;
+    let total_spent = run_fuel_only(
+        &mut lua,
+        &exec_handle,
+        limits.max_eval_steps,
+        limits.max_lua_memory_bytes,
+    )?;
 
-    lua.enter(|lua_ctx| {
+    let text = lua.enter(|lua_ctx| {
         match lua_ctx
             .fetch(&exec_handle)
             .take_result::<Value<'_>>(lua_ctx)
@@ -161,23 +202,32 @@ pub fn eval_lua_inline(
             Ok(Err(err)) => Err(ScriptError::Eval(err.into_static().to_string())),
             Err(mode) => Err(ScriptError::Eval(mode.to_string())),
         }
-    })
+    })?;
+    Ok((text, total_spent))
 }
 
 pub(super) fn run_fuel_only(
     lua: &mut Lua,
     exec_handle: &StashedExecutor,
     max_steps: usize,
-) -> Result<(), ScriptError> {
+    max_memory_bytes: usize,
+) -> Result<usize, ScriptError> {
     let mut remaining_fuel = i32::try_from(max_steps).unwrap_or(i32::MAX).max(1);
+    let mut total_spent = 0usize;
     loop {
         let budget = remaining_fuel.min(FUEL_SLICE);
         let mut fuel = Fuel::with(budget);
         let finished = lua.enter(|ctx| ctx.fetch(exec_handle).step(ctx, &mut fuel));
+        if lua.total_memory() > max_memory_bytes {
+            return Err(ScriptError::LimitExceeded(
+                "lua script exceeded memory limit",
+            ));
+        }
         let spent = budget.saturating_sub(fuel.remaining()).max(1);
+        total_spent = total_spent.saturating_add(usize::try_from(spent).unwrap_or(0));
         remaining_fuel = remaining_fuel.saturating_sub(spent);
         if finished {
-            return Ok(());
+            return Ok(total_spent);
         }
         if remaining_fuel <= 0 {
             return Err(ScriptError::LimitExceeded("lua script exceeded fuel limit"));
@@ -394,6 +444,11 @@ fn is_safe_lua_shortcut_ident(name: &str) -> bool {
             | "collectgarbage"
             | "print"
             | "ferroschem"
+            | "_G"
+            | "xpcall"
+            | "rawequal"
+            | "rawlen"
+            | "utf8"
     )
 }
 
@@ -550,5 +605,11 @@ mod tests {
             expand_lua_spans("sq=lua(math.floor(W * 1.5))", &ctx, &limits),
             Ok("sq=3".to_owned())
         );
+
+        let too_many_spans = "lua(1)".repeat(MAX_INLINE_LUA_SPANS + 1);
+        assert!(matches!(
+            expand_lua_spans(&too_many_spans, &ctx, &limits),
+            Err(ScriptError::LimitExceeded(_))
+        ));
     }
 }

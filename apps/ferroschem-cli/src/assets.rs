@@ -13,6 +13,13 @@ use serde_json::{Value, json};
 
 pub(crate) const MAX_AUTOLOAD_FILES: usize = 256;
 pub(crate) const MAX_BATCH_INPUT_BYTES: u64 = 4 * 1024 * 1024;
+pub(crate) const MAX_ASSET_FILE_BYTES: u64 = 16 * 1024 * 1024;
+
+fn read_bounded_asset_file(path: &Path) -> Result<String, String> {
+    let file = fs::File::open(path)
+        .map_err(|e| format!("failed to open asset {}: {e}", path.display()))?;
+    read_bounded_utf8(file, MAX_ASSET_FILE_BYTES)
+}
 
 pub(crate) fn build_search_dirs(input: Option<&Path>, lib_dirs: &[PathBuf]) -> Vec<PathBuf> {
     let mut search_dirs = Vec::new();
@@ -29,7 +36,17 @@ pub(crate) fn build_search_dirs(input: Option<&Path>, lib_dirs: &[PathBuf]) -> V
 pub(crate) fn find_asset_file(search_dirs: &[PathBuf], rel_ref: &str) -> Option<PathBuf> {
     let norm = rel_ref.trim().replace('\\', "/");
     let clean = norm.strip_prefix("./").unwrap_or(&norm);
+    if clean.is_empty()
+        || Path::new(clean)
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return None;
+    }
     let base = clean.rsplit('/').next().unwrap_or(clean);
+    if base.is_empty() || base == "." || base == ".." {
+        return None;
+    }
 
     for dir in search_dirs {
         let exact = dir.join(clean);
@@ -59,7 +76,7 @@ pub(crate) fn autoload_symbol_ref(
     let Some(path) = find_asset_file(search_dirs, sym_ref) else {
         return Ok(());
     };
-    let Ok(text) = fs::read_to_string(&path) else {
+    let Ok(text) = read_bounded_asset_file(&path) else {
         return Ok(());
     };
     session
@@ -168,7 +185,7 @@ pub(crate) fn autoload_subcircuit_for_instance(
         }
         if let Some(path) = find_asset_file(search_dirs, &candidate)
             && loaded_files.insert(format!("sch:{candidate}"))
-            && let Ok(text) = fs::read_to_string(&path)
+            && let Ok(text) = read_bounded_asset_file(&path)
         {
             session
                 .execute(
@@ -278,7 +295,7 @@ fn queue_subcircuit_candidates(
         for candidate in candidates {
             if let Some(path) = find_asset_file(search_dirs, &candidate)
                 && loaded_files.insert(format!("sch:{candidate}"))
-                && let Ok(text) = fs::read_to_string(&path)
+                && let Ok(text) = read_bounded_asset_file(&path)
             {
                 pending.push((candidate, text));
                 break;
@@ -303,7 +320,7 @@ pub(crate) fn open_session_from_file_with_project(
     toml_override: Option<&Path>,
     no_rcfile: bool,
 ) -> Result<(Session, Vec<PathBuf>, BTreeSet<String>), String> {
-    let text = fs::read_to_string(input)
+    let text = read_bounded_asset_file(input)
         .map_err(|e| format!("failed to read {}: {e}", input.display()))?;
     let doc_name = input
         .file_name()
@@ -324,17 +341,8 @@ pub(crate) fn open_session_from_file_with_project(
         .map_err(|e| e.to_string())?;
 
     let mut effective_lib_dirs = lib_dirs.to_vec();
-    for raw_dir in &session.project_config().libraries.search_paths {
-        let candidate = PathBuf::from(raw_dir);
-        let resolved = if candidate.is_dir() {
-            Some(candidate)
-        } else {
-            let rel = start_dir.join(raw_dir);
-            rel.is_dir().then_some(rel)
-        };
-        if let Some(dir) = resolved
-            && !effective_lib_dirs.iter().any(|existing| existing == &dir)
-        {
+    for dir in session.resolve_project_lib_dirs(start_dir) {
+        if !effective_lib_dirs.iter().any(|existing| existing == &dir) {
             effective_lib_dirs.push(dir);
         }
     }

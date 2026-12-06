@@ -591,7 +591,9 @@ pub fn command_catalog() -> Vec<CommandMeta> {
                 "properties": {
                     "deck": { "type": "string" },
                     "top_name": { "type": "string" },
-                    "config": { "type": "object" }
+                    "config": { "type": "object" },
+                    "spiceinit": { "type": "string" },
+                    "strict_scripts": { "type": "boolean" }
                 }
             }),
         },
@@ -777,7 +779,7 @@ pub fn command_catalog() -> Vec<CommandMeta> {
                     "code": { "type": "string" },
                     "lang": { "type": "string", "enum": ["lua", "tcl"] },
                     "label": { "type": "string" },
-                    "source": { "type": "string" },
+                    "source": { "type": "string", "enum": ["user", "ai", "assistant", "agent"] },
                     "summary": { "type": "string" }
                 }
             }),

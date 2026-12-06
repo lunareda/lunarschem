@@ -17,6 +17,7 @@
 use thiserror::Error;
 
 pub mod backend;
+pub mod behavioral;
 pub mod config;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod native;
@@ -27,6 +28,12 @@ pub use backend::{
     DEFAULT_TIMEOUT_MS, MAX_DECK_BYTES, MAX_EXTRA_FILE_BYTES, MAX_EXTRA_FILES, MAX_LOG_BYTES,
     MAX_TIMEOUT_MS, SimBackend, SimOutput, SimRequest,
 };
+pub use behavioral::{
+    BehavioralDiagnostic, BehavioralKind, BehavioralPreset, BehavioralSeverity,
+    BehavioralValidation, MAX_BEHAVIORAL_EXPR_BYTES, MAX_BEHAVIORAL_LINES, behavioral_presets,
+    find_behavioral_preset, format_behavioral_summary, format_bsource_spice_continuation,
+    validate_bsource_expr, validate_deck_behavioral_lines,
+};
 pub use config::{
     AcConfig, AcSweepKind, AnalysisConfig, AnalysisMode, DcConfig, PrepareDiagnostic, PreparedDeck,
     TranConfig, expand_pdk_model_vars, prepare_deck, validate_deck_safety,
@@ -34,12 +41,12 @@ pub use config::{
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::{NativeNgspiceBackend, validate_sandbox_includes};
 pub use raw::{MAX_RAW_BYTES, parse_raw_bytes};
-#[cfg(not(target_arch = "wasm32"))]
-pub use spiceinit::discover_pdk_spiceinit;
 pub use spiceinit::{
     MAX_SPICEINIT_BYTES, MAX_SPICEINIT_LINES, SanitizedSpiceInit, build_spiceinit,
     sanitize_spiceinit,
 };
+#[cfg(not(target_arch = "wasm32"))]
+pub use spiceinit::{discover_pdk_spiceinit, discover_pdk_spiceinit_checked};
 
 /// Errors produced during deck preparation, safety validation, `.raw` parsing, or simulation.
 #[derive(Debug, Error)]

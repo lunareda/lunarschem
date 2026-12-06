@@ -20,8 +20,8 @@ use ferroschem_sim::NativeNgspiceBackend;
 use serde_json::{Value, json};
 
 use crate::assets::{
-    autoload_hierarchy_for_netlist, autoload_referenced_symbols, build_search_dirs,
-    open_session_from_file_with_project, preload_symbols_from_commands,
+    autoload_hierarchy_for_netlist, autoload_referenced_symbols, autoload_subcircuit_for_instance,
+    build_search_dirs, open_session_from_file_with_project, preload_symbols_from_commands,
 };
 use crate::print_usage;
 
@@ -33,6 +33,7 @@ pub(crate) struct RpcCliArgs {
     pub(crate) rcfile: Option<PathBuf>,
     pub(crate) project: Option<PathBuf>,
     pub(crate) no_rcfile: bool,
+    pub(crate) help_only: bool,
 }
 
 fn next_flag_value(args: &[String], index: &mut usize, flag: &str) -> Result<String, String> {
@@ -72,7 +73,16 @@ pub(crate) fn parse_rpc_args(args: &[String]) -> Result<RpcCliArgs, String> {
             "--no-rcfile" => no_rcfile = true,
             "--help" | "-h" => {
                 print_usage();
-                return Err("help requested".to_owned());
+                return Ok(RpcCliArgs {
+                    open_file: None,
+                    doc_name: None,
+                    lib_dirs: Vec::new(),
+                    descend_path: Vec::new(),
+                    rcfile: None,
+                    project: None,
+                    no_rcfile: false,
+                    help_only: true,
+                });
             }
             flag if flag.starts_with('-') => {
                 return Err(format!("unknown flag `{flag}`"));
@@ -96,11 +106,15 @@ pub(crate) fn parse_rpc_args(args: &[String]) -> Result<RpcCliArgs, String> {
         rcfile,
         project,
         no_rcfile,
+        help_only: false,
     })
 }
 
 pub(crate) fn run_rpc(args: &[String]) -> Result<(), String> {
     let parsed = parse_rpc_args(args)?;
+    if parsed.help_only {
+        return Ok(());
+    }
 
     let (mut session, search_dirs, mut loaded_files) =
         if let Some(input) = parsed.open_file.as_deref() {
@@ -122,8 +136,14 @@ pub(crate) fn run_rpc(args: &[String]) -> Result<(), String> {
                     parsed.no_rcfile,
                 )
                 .map_err(|e| e.to_string())?;
+            let mut effective_lib_dirs = parsed.lib_dirs.clone();
+            for dir in session.resolve_project_lib_dirs(Path::new(".")) {
+                if !effective_lib_dirs.iter().any(|existing| existing == &dir) {
+                    effective_lib_dirs.push(dir);
+                }
+            }
             session.set_library_provider(Some(Arc::new(NativeLibraryProvider::discover(
-                &parsed.lib_dirs,
+                &effective_lib_dirs,
             ))));
             let name = parsed
                 .doc_name
@@ -135,7 +155,7 @@ pub(crate) fn run_rpc(args: &[String]) -> Result<(), String> {
                     &json!({ "text": "(ferroschem_sch (version 1))\n", "name": name }),
                 )
                 .map_err(|e| e.to_string())?;
-            let search_dirs = build_search_dirs(None, &parsed.lib_dirs);
+            let search_dirs = build_search_dirs(None, &effective_lib_dirs);
             (session, search_dirs, BTreeSet::new())
         };
 
@@ -169,6 +189,15 @@ pub(crate) fn serve_rpc_io<R: BufRead, W: Write>(
                     Value::Null,
                     ERR_INVALID_REQUEST,
                     format!("JSON-RPC line exceeds maximum size ({max_line_bytes} bytes)"),
+                    None,
+                );
+                write_json_line(&mut writer, &resp)?;
+            }
+            LineRead::InvalidUtf8 => {
+                let resp = jsonrpc_err(
+                    Value::Null,
+                    ERR_PARSE,
+                    "JSON-RPC line is not valid UTF-8",
                     None,
                 );
                 write_json_line(&mut writer, &resp)?;
@@ -287,6 +316,16 @@ fn handle_rpc_line(
                 ) {
                     return (jsonrpc_err(req_id, ERR_COMMAND_FAILED, err, None), false);
                 }
+                if command_id == "hier.descend"
+                    && let Some(inst_name) = cmd_params.get("instance").and_then(Value::as_str)
+                {
+                    let _ = autoload_subcircuit_for_instance(
+                        session,
+                        search_dirs,
+                        inst_name,
+                        loaded_files,
+                    );
+                }
                 if matches!(command_id, "netlist.spice" | "sim.prepare" | "sim.run")
                     && let Err(err) =
                         autoload_hierarchy_for_netlist(session, search_dirs, loaded_files)
@@ -303,6 +342,7 @@ fn handle_rpc_line(
                             "doc.load"
                                 | "sch.instance.place"
                                 | "edit.batch"
+                                | "ai.proposal.approve"
                                 | "script.eval"
                                 | "hier.descend"
                         )

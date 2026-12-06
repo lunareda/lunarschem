@@ -205,7 +205,12 @@ pub fn eval_lua_macro(
         Ok::<StashedExecutor, ScriptError>(ctx.stash(Executor::start(ctx, prelude.into(), ())))
     })?;
 
-    run_fuel_only(&mut lua, &prelude_handle, 65_536)?;
+    run_fuel_only(
+        &mut lua,
+        &prelude_handle,
+        65_536,
+        limits.max_lua_memory_bytes,
+    )?;
     lua.enter(
         |ctx| match ctx.fetch(&prelude_handle).take_result::<Value<'_>>(ctx) {
             Ok(Ok(_)) => Ok(()),
@@ -236,6 +241,11 @@ pub fn eval_lua_macro(
         let budget = remaining_fuel.min(FUEL_SLICE);
         let mut fuel = Fuel::with(budget);
         let finished = lua.enter(|ctx| ctx.fetch(&user_handle).step(ctx, &mut fuel));
+        if lua.total_memory() > limits.max_lua_memory_bytes {
+            return Err(ScriptError::LimitExceeded(
+                "lua script exceeded memory limit",
+            ));
+        }
         let spent = budget.saturating_sub(fuel.remaining()).max(1);
         remaining_fuel = remaining_fuel.saturating_sub(spent);
 
@@ -253,6 +263,9 @@ pub fn eval_lua_macro(
         };
 
         if let Some(req) = pending {
+            if !finished && remaining_fuel <= 0 {
+                return Err(ScriptError::LimitExceeded("lua script exceeded fuel limit"));
+            }
             if commands_run >= MAX_SCRIPT_COMMANDS {
                 return Err(ScriptError::LimitExceeded(
                     "lua script exceeded maximum host command count",
@@ -545,5 +558,45 @@ mod tests {
         );
         assert_eq!(out.result["nets_count"], 0);
         assert_eq!(host.calls.len(), 6);
+    }
+
+    #[test]
+    fn enforces_memory_dag_and_print_safety_caps() {
+        let pdk_vars = BTreeMap::new();
+        let limits = ScriptLimits {
+            max_lua_memory_bytes: 2 * 1024 * 1024,
+            ..Default::default()
+        };
+        let mut host = NoopHost;
+
+        // String-doubling OOM loop must abort via memory cap without crashing.
+        let oom_res = eval_lua_macro(
+            r#"local s = "x"; for i = 1, 30 do s = s .. s end; return #s"#,
+            &pdk_vars,
+            &limits,
+            &mut host,
+        );
+        assert!(matches!(oom_res, Err(ScriptError::LimitExceeded(_))));
+
+        // Shared DAG blowup in lua_to_json must abort via node/byte cap.
+        let dag_res = eval_lua_macro(
+            r#"local t = {"payload"}; for i = 1, 25 do t = {t, t} end; return t"#,
+            &pdk_vars,
+            &limits,
+            &mut host,
+        );
+        assert!(matches!(dag_res, Err(ScriptError::LimitExceeded(_))));
+
+        // print() formats tables and non-finite numbers cleanly instead of failing.
+        let print_res = eval_lua_macro(
+            r#"print({1, 2}, 0/0, 1/0, -1/0); return 1"#,
+            &pdk_vars,
+            &limits,
+            &mut host,
+        );
+        assert_eq!(
+            print_res.map(|o| o.stdout),
+            Ok(vec!["<table>\tnan\tinf\t-inf".to_owned()])
+        );
     }
 }

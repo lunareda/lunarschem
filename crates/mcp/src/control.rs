@@ -226,6 +226,9 @@ impl ControlClient {
             LineRead::TooLong => {
                 return Err("control channel response exceeded maximum line size".to_owned());
             }
+            LineRead::InvalidUtf8 => {
+                return Err("control channel response was not valid UTF-8".to_owned());
+            }
         };
 
         let resp: Value = serde_json::from_str(&line)

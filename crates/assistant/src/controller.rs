@@ -321,8 +321,39 @@ fn run_coalesced_mutating_group(
     results: &mut [Option<ToolResult>],
     staged_ids: &mut Vec<u64>,
 ) {
+    // Special case: execute `script.eval` directly with source="ai" (it manages its own
+    // rollback, undo grouping, and review-before-apply staging without wrapping in edit.batch).
+    let mut non_script_group: Vec<(usize, &'static str, &ToolCall)> = Vec::new();
+    for &(slot_idx, cmd_id, call) in group {
+        if cmd_id == "script.eval" {
+            let mut params = if call.arguments.is_object() {
+                call.arguments.clone()
+            } else {
+                json!({})
+            };
+            if let Some(obj) = params.as_object_mut() {
+                obj.insert("source".to_owned(), Value::String("ai".to_owned()));
+            }
+            let res = match session.execute("script.eval", &params) {
+                Ok(val) => {
+                    if let Some(id) = val.pointer("/proposal/id").and_then(Value::as_u64) {
+                        staged_ids.push(id);
+                    }
+                    ok_result(call, sanitize_tool_output(val))
+                }
+                Err(err) => error_result(call, err.to_string()),
+            };
+            set_slot(results, slot_idx, res);
+        } else {
+            non_script_group.push((slot_idx, cmd_id, call));
+        }
+    }
+    if non_script_group.is_empty() {
+        return;
+    }
+
     // Special case: a single explicit `edit.batch` call keeps its label/summary and gets source="ai".
-    if let [(slot_idx, "edit.batch", call)] = group {
+    if let [(slot_idx, "edit.batch", call)] = non_script_group.as_slice() {
         let mut params = call.arguments.clone();
         if let Some(obj) = params.as_object_mut() {
             obj.insert("source".to_owned(), Value::String("ai".to_owned()));
@@ -341,17 +372,17 @@ fn run_coalesced_mutating_group(
     }
 
     // Coalesce individual mutating calls (and flatten any nested `edit.batch`) into one AI batch.
-    let mut batch_commands: Vec<Value> = Vec::with_capacity(group.len());
-    let mut label = if group.len() == 1 {
-        group
+    let mut batch_commands: Vec<Value> = Vec::with_capacity(non_script_group.len());
+    let mut label = if non_script_group.len() == 1 {
+        non_script_group
             .first()
             .map_or_else(|| "AI edit".to_owned(), |(_, id, _)| format!("AI: {id}"))
     } else {
-        format!("AI edit ({} steps)", group.len())
+        format!("AI edit ({} steps)", non_script_group.len())
     };
     let mut summary: Option<String> = None;
 
-    for (_, cmd_id, call) in group {
+    for (_, cmd_id, call) in &non_script_group {
         if *cmd_id == "edit.batch" {
             if let Some(lbl) = call.arguments.get("label").and_then(Value::as_str) {
                 label = lbl.to_owned();
@@ -385,13 +416,13 @@ fn run_coalesced_mutating_group(
                 staged_ids.push(id);
             }
             let sanitized = sanitize_tool_output(val);
-            for (slot_idx, _, call) in group {
+            for (slot_idx, _, call) in &non_script_group {
                 set_slot(results, *slot_idx, ok_result(call, sanitized.clone()));
             }
         }
         Err(err) => {
             let msg = err.to_string();
-            for (slot_idx, _, call) in group {
+            for (slot_idx, _, call) in &non_script_group {
                 set_slot(results, *slot_idx, error_result(call, msg.clone()));
             }
         }
@@ -697,5 +728,58 @@ mod tests {
         let err =
             assistant.send_user_message("Loop forever", &mut engine, &mut transport, &secrets);
         assert!(matches!(err, Err(AssistantError::TurnLimitExceeded(2))));
+    }
+
+    #[test]
+    fn script_eval_tool_stages_directly_with_ai_source() -> Result<(), Box<dyn std::error::Error>> {
+        let mut engine = Session::new();
+        let secrets = MemorySecretStore::new();
+        let mut assistant = AssistantSession::new(AssistantConfig {
+            model: "test-model".to_owned(),
+            ..AssistantConfig::default()
+        });
+        let mut transport = MockTransport::new(vec![
+            HttpResponse {
+                status: 200,
+                body: json!({
+                    "choices": [{
+                        "finish_reason": "tool_calls",
+                        "message": {
+                            "role": "assistant",
+                            "content": null,
+                            "tool_calls": [{
+                                "id": "call_lua",
+                                "type": "function",
+                                "function": {
+                                    "name": "script_eval",
+                                    "arguments": r#"{"code":"ferroschem.add_wire({0,0},{40,0},{lab='IN'})"}"#
+                                }
+                            }]
+                        }
+                    }]
+                })
+                .to_string(),
+            },
+            HttpResponse {
+                status: 200,
+                body: json!({
+                    "choices": [{
+                        "finish_reason": "stop",
+                        "message": { "role": "assistant", "content": "Staged script edit." }
+                    }]
+                })
+                .to_string(),
+            },
+        ]);
+
+        let outcome = assistant.send_user_message(
+            "Add wire via Lua",
+            &mut engine,
+            &mut transport,
+            &secrets,
+        )?;
+        assert_eq!(outcome.staged_proposal_ids.len(), 1);
+        assert_eq!(engine.execute("sch.wire.count", &Value::Null)?, json!(0));
+        Ok(())
     }
 }

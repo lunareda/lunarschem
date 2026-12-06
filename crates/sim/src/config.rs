@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::SimError;
 use crate::backend::{DEFAULT_TIMEOUT_MS, MAX_DECK_BYTES, MAX_TIMEOUT_MS};
+use crate::behavioral::validate_deck_behavioral_safety_and_lines;
 
 const MAX_AC_POINTS: u32 = 100_000;
 const MAX_SAVE_SIGNALS: usize = 512;
@@ -517,6 +518,7 @@ pub fn prepare_deck(netlist_text: &str, config: &AnalysisConfig) -> Result<Prepa
 
     out.push_str(".end\n");
     validate_deck_safety(&out)?;
+    diagnostics.extend(validate_deck_behavioral_safety_and_lines(&out)?);
 
     Ok(PreparedDeck {
         deck: out,
@@ -825,6 +827,25 @@ echo $PDK_ROOT
         let already = "* Divider\nV1 in 0 5\n.option savecurrents\nR1 in out 1k\n.end\n";
         let prepared_dup = prepare_deck(already, &default_cfg)?;
         assert_eq!(prepared_dup.deck.matches("savecurrents").count(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn prepare_deck_reports_malformed_bsource_equations_as_diagnostics() -> Result<(), SimError> {
+        let bad = "* Behavioral test\nB1 out 0 V = (V(in) + 1\n.op\n.end\n";
+        let prepared = prepare_deck(bad, &AnalysisConfig::default())?;
+        assert!(
+            prepared
+                .diagnostics
+                .iter()
+                .any(|d| d.severity == "error" && d.message.contains("unclosed `(`"))
+        );
+
+        let unsafe_bsource = "* Behavioral test\nB1 out 0 V = `id`\n.op\n.end\n";
+        assert!(matches!(
+            prepare_deck(unsafe_bsource, &AnalysisConfig::default()),
+            Err(SimError::UnsafeDeck(_))
+        ));
         Ok(())
     }
 }

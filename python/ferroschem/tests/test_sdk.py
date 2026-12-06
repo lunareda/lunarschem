@@ -158,6 +158,29 @@ class PythonSdkTests(unittest.TestCase):
                 self.assertGreater(len(wf.x), 1)
                 self.assertAlmostEqual(wf.ys["v(vout)"][-1], 2.5, places=2)
 
+    def test_transport_and_session_validation_guards(self) -> None:
+        from ferroschem.transport import (
+            MAX_DISCOVERY_BYTES,
+            _read_bounded_discovery,
+            _unwrap_rpc_response,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            oversized = Path(tmp) / "big_session.json"
+            oversized.write_bytes(b"{" + b"x" * (MAX_DISCOVERY_BYTES + 16) + b"}")
+            with self.assertRaises(FerroSchemError):
+                _read_bounded_discovery(oversized)
+
+        with self.assertRaises(FerroSchemError):
+            _unwrap_rpc_response(
+                json.dumps({"jsonrpc": "2.0", "id": 99, "result": {}}),
+                expected_id=1,
+            )
+
+        with ferroschem.headless(name="bool_guard.fsch") as s:
+            with self.assertRaises(TypeError):
+                s.set_prop(True, "value", "1k")
+
 
 if __name__ == "__main__":
     unittest.main()

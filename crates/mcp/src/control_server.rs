@@ -240,6 +240,17 @@ fn handle_control_io<R: BufRead, W: Write>(
                     break;
                 }
             }
+            Ok(LineRead::InvalidUtf8) => {
+                let err = jsonrpc_err(
+                    Value::Null,
+                    crate::protocol::ERR_PARSE,
+                    "control line is not valid UTF-8",
+                    None,
+                );
+                if write_json_line(writer, &err).is_err() {
+                    break;
+                }
+            }
             Ok(LineRead::Line(line)) => {
                 if line.trim().is_empty() {
                     continue;

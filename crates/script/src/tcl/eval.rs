@@ -49,6 +49,8 @@ struct Frame {
 pub struct TclInterp {
     pub limits: ScriptLimits,
     pub steps: usize,
+    eval_depth: usize,
+    var_bytes: usize,
     pub current_script: String,
     pub output: Vec<String>,
     pub(super) globals: BTreeMap<String, String>,
@@ -69,6 +71,8 @@ impl TclInterp {
         Self {
             limits,
             steps: 0,
+            eval_depth: 0,
+            var_bytes: 0,
             current_script: String::new(),
             output: Vec::new(),
             globals: BTreeMap::new(),
@@ -85,11 +89,16 @@ impl TclInterp {
         vfs: &dyn ScriptVfs,
         host: &mut dyn ScriptHost,
     ) -> Result<String, ScriptError> {
-        if self.frames.is_empty() {
+        if self.eval_depth == 0 {
             self.steps = 0;
         }
-        let script = parse_script_with_limits(src, &self.limits)?;
-        self.eval_top(&script, vfs, host)
+        self.eval_depth += 1;
+        let res = (|| {
+            let script = parse_script_with_limits(src, &self.limits)?;
+            self.eval_top(&script, vfs, host)
+        })();
+        self.eval_depth = self.eval_depth.saturating_sub(1);
+        res
     }
 
     /// Evaluate a `tcleval(...)` inline schematic/symbol attribute expression.
@@ -99,14 +108,32 @@ impl TclInterp {
         vfs: &dyn ScriptVfs,
         host: &mut dyn ScriptHost,
     ) -> Result<String, ScriptError> {
-        if self.frames.is_empty() {
+        if self.eval_depth == 0 {
             self.steps = 0;
         }
-        if contains_tcleval(input) {
-            self.expand_tcleval_spans(input, vfs, host)
-        } else {
-            self.subst_text(input, true, true, true, vfs, host)
-        }
+        self.eval_depth += 1;
+        let res = (|| {
+            let mut current = input.to_owned();
+            for _ in 0..4 {
+                let next = if contains_tcleval(&current) {
+                    self.expand_tcleval_spans(&current, vfs, host)?
+                } else if current == input {
+                    self.subst_text(&current, true, true, true, vfs, host)?
+                } else {
+                    break;
+                };
+                if next == current {
+                    break;
+                }
+                current = next;
+                if !contains_tcleval(&current) {
+                    break;
+                }
+            }
+            Ok(current)
+        })();
+        self.eval_depth = self.eval_depth.saturating_sub(1);
+        res
     }
 
     fn expand_tcleval_spans(
@@ -117,18 +144,23 @@ impl TclInterp {
     ) -> Result<String, ScriptError> {
         let mut out = String::with_capacity(input.len());
         let mut cursor = 0usize;
-        while let Some(rel_start) = input[cursor..].find("tcleval(") {
-            let start = cursor + rel_start;
-            out.push_str(&input[cursor..start]);
+        while let Some(start) = find_next_tcleval_start(input, cursor) {
+            out.push_str(input.get(cursor..start).unwrap_or(""));
             let inner_start = start + "tcleval(".len();
-            let inner_end = find_matching_tcleval_paren(&input[inner_start..])
-                .map(|rel_end| inner_start + rel_end)?;
-            let inner = &input[inner_start..inner_end];
+            let rest = input.get(inner_start..).unwrap_or("");
+            let inner_end =
+                find_matching_tcleval_paren(rest).map(|rel_end| inner_start + rel_end)?;
+            let inner = input.get(inner_start..inner_end).unwrap_or("");
             let evaluated = self.subst_text(inner, true, true, true, vfs, host)?;
+            if out.len().saturating_add(evaluated.len()) > self.limits.max_script_bytes {
+                return Err(ScriptError::LimitExceeded(
+                    "tcleval output exceeded max_script_bytes",
+                ));
+            }
             out.push_str(&evaluated);
             cursor = inner_end + 1;
         }
-        out.push_str(&input[cursor..]);
+        out.push_str(input.get(cursor..).unwrap_or(""));
         Ok(out)
     }
 
@@ -165,28 +197,83 @@ impl TclInterp {
 
     /// Set a global or current-frame scalar/array variable.
     pub fn set_var(&mut self, name: &str, index: Option<&str>, value: String) {
+        let _ = self.try_set_var(name, index, value);
+    }
+
+    /// Set a global or current-frame scalar/array variable, enforcing `limits.max_var_bytes`.
+    pub(super) fn try_set_var(
+        &mut self,
+        name: &str,
+        index: Option<&str>,
+        value: String,
+    ) -> Result<(), ScriptError> {
         let (is_global, norm) = normalize_var_name(name);
         if !is_global && !self.frames.is_empty() {
-            self.set_in_frame(self.frames.len() - 1, norm, index, value);
-            return;
+            return self.set_in_frame(self.frames.len() - 1, norm, index, value);
         }
+        let max_bytes = self.limits.max_var_bytes;
         match index {
             Some(k) => {
+                let is_new_arr = !self.global_arrays.contains_key(norm);
+                let arr_name_cost = if is_new_arr { norm.len() } else { 0 };
+                let old_entry = self
+                    .global_arrays
+                    .get(norm)
+                    .and_then(|arr| arr.get(k))
+                    .map(String::len);
+                let delta_add = arr_name_cost
+                    .saturating_add(if old_entry.is_some() { 0 } else { k.len() })
+                    .saturating_add(value.len());
+                let delta_sub = old_entry.unwrap_or(0);
+                let next_total = self
+                    .var_bytes
+                    .saturating_sub(delta_sub)
+                    .saturating_add(delta_add);
+                if next_total > max_bytes {
+                    return Err(ScriptError::LimitExceeded(
+                        "tcl variable memory exceeded max_var_bytes",
+                    ));
+                }
+                self.var_bytes = next_total;
                 self.global_arrays
                     .entry(norm.to_owned())
                     .or_default()
                     .insert(k.to_owned(), value);
             }
             None => {
+                let old_len = self.globals.get(norm).map(String::len);
+                let delta_add =
+                    if old_len.is_some() { 0 } else { norm.len() }.saturating_add(value.len());
+                let next_total = self
+                    .var_bytes
+                    .saturating_sub(old_len.unwrap_or(0))
+                    .saturating_add(delta_add);
+                if next_total > max_bytes {
+                    return Err(ScriptError::LimitExceeded(
+                        "tcl variable memory exceeded max_var_bytes",
+                    ));
+                }
+                self.var_bytes = next_total;
                 self.globals.insert(norm.to_owned(), value);
             }
         }
+        Ok(())
     }
 
     /// Set a global scalar variable directly.
     pub fn set_global(&mut self, name: &str, value: impl Into<String>) {
         let (_, norm) = normalize_var_name(name);
-        self.globals.insert(norm.to_owned(), value.into());
+        let value = value.into();
+        let old_len = self.globals.get(norm).map(String::len);
+        let delta_add = if old_len.is_some() { 0 } else { norm.len() }.saturating_add(value.len());
+        let next_total = self
+            .var_bytes
+            .saturating_sub(old_len.unwrap_or(0))
+            .saturating_add(delta_add);
+        if next_total <= self.limits.max_var_bytes {
+            self.var_bytes = next_total;
+            self.globals.insert(norm.to_owned(), value);
+        }
     }
 
     /// Read a global scalar variable directly.
@@ -530,14 +617,13 @@ impl TclInterp {
                 ));
             }
         };
-        match args.len() {
-            1 => self.get_var(var_name, idx, vfs).ok_or_else(|| {
+        match args {
+            [_] => self.get_var(var_name, idx, vfs).ok_or_else(|| {
                 ScriptError::Eval(format!("can't read \"{var_name}\": no such variable"))
             }),
-            2 => {
-                let val = args[1].clone();
-                self.set_var(var_name, idx, val.clone());
-                Ok(val)
+            [_, val] => {
+                self.try_set_var(var_name, idx, val.clone())?;
+                Ok(val.clone())
             }
             _ => Err(ScriptError::Eval(
                 "wrong # args: should be \"set varName ?newValue?\"".into(),
@@ -579,20 +665,30 @@ impl TclInterp {
         };
         let (name, idx) = split_var_spec(spec);
         let mut cur = self.get_var(name, idx, vfs).unwrap_or_default();
-        for piece in &args[1..] {
+        for piece in args.get(1..).unwrap_or(&[]) {
+            if cur.len().saturating_add(piece.len()) > self.limits.max_var_bytes {
+                return Err(ScriptError::LimitExceeded(
+                    "tcl variable memory exceeded max_var_bytes",
+                ));
+            }
             cur.push_str(piece);
         }
-        self.set_var(name, idx, cur.clone());
+        self.try_set_var(name, idx, cur.clone())?;
         Ok(cur)
     }
 
     fn cmd_incr(&mut self, args: &[String], vfs: &dyn ScriptVfs) -> Result<String, ScriptError> {
-        if args.is_empty() || args.len() > 2 {
+        let [spec, rest @ ..] = args else {
+            return Err(ScriptError::Eval(
+                "wrong # args: should be \"incr varName ?increment?\"".into(),
+            ));
+        };
+        if rest.len() > 1 {
             return Err(ScriptError::Eval(
                 "wrong # args: should be \"incr varName ?increment?\"".into(),
             ));
         }
-        let (name, idx) = split_var_spec(&args[0]);
+        let (name, idx) = split_var_spec(spec);
         let cur = match self.get_var(name, idx, vfs) {
             Some(s) => s
                 .trim()
@@ -600,7 +696,7 @@ impl TclInterp {
                 .map_err(|_| ScriptError::Eval(format!("expected integer but got \"{s}\"")))?,
             None => 0,
         };
-        let delta = if let Some(d) = args.get(1) {
+        let delta = if let Some(d) = rest.first() {
             d.trim()
                 .parse::<i64>()
                 .map_err(|_| ScriptError::Eval(format!("expected integer but got \"{d}\"")))?
@@ -611,7 +707,7 @@ impl TclInterp {
             .checked_add(delta)
             .ok_or_else(|| ScriptError::Eval("integer overflow in incr".into()))?;
         let s = next.to_string();
-        self.set_var(name, idx, s.clone());
+        self.try_set_var(name, idx, s.clone())?;
         Ok(s)
     }
 
@@ -734,7 +830,9 @@ impl TclInterp {
                     ));
                 }
                 for pair in items.chunks_exact(2) {
-                    self.set_var(raw_name, Some(&pair[0]), pair[1].clone());
+                    if let [k, v] = pair {
+                        self.try_set_var(raw_name, Some(k), v.clone())?;
+                    }
                 }
                 Ok(String::new())
             }
@@ -818,9 +916,19 @@ impl TclInterp {
             )));
         }
 
+        let added_bytes = frame_byte_size(&frame);
+        let next_total = self.var_bytes.saturating_add(added_bytes);
+        if next_total > self.limits.max_var_bytes {
+            return Err(ScriptError::LimitExceeded(
+                "tcl variable memory exceeded max_var_bytes",
+            ));
+        }
+        self.var_bytes = next_total;
         self.frames.push(frame);
         let res = self.eval_body_flow(&proc_def.body, vfs, host);
-        self.frames.pop();
+        if let Some(popped) = self.frames.pop() {
+            self.var_bytes = self.var_bytes.saturating_sub(frame_byte_size(&popped));
+        }
         match res? {
             Flow::Normal(v) | Flow::Return(v) => Ok(v),
             Flow::Break => Err(ScriptError::Eval(
@@ -916,7 +1024,7 @@ impl TclInterp {
                         .cloned()
                         .unwrap_or_default();
                     let (name, idx) = split_var_spec(var_spec);
-                    self.set_var(name, idx, val);
+                    self.try_set_var(name, idx, val)?;
                 }
             }
             match self.eval_body_flow(body, vfs, host)? {
@@ -962,14 +1070,14 @@ impl TclInterp {
         vfs: &dyn ScriptVfs,
         host: &mut dyn ScriptHost,
     ) -> Result<Flow, ScriptError> {
-        if args.len() != 2 {
+        let [test_expr, body] = args else {
             return Err(ScriptError::Eval(
                 "wrong # args: should be \"while test command\"".into(),
             ));
-        }
-        while self.eval_bool_expr(&args[0], vfs, host)? {
+        };
+        while self.eval_bool_expr(test_expr, vfs, host)? {
             self.tick()?;
-            match self.eval_body_flow(&args[1], vfs, host)? {
+            match self.eval_body_flow(body, vfs, host)? {
                 Flow::Normal(_) | Flow::Continue => {}
                 Flow::Break => break,
                 ret @ Flow::Return(_) => return Ok(ret),
@@ -1050,18 +1158,18 @@ impl TclInterp {
                 "wrong # args: should be \"catch script ?resultVarName?\"".into(),
             ));
         }
-        match self.eval_body_flow(&args[0], vfs, host) {
+        match self.eval_body_flow(args.first().map_or("", String::as_str), vfs, host) {
             Ok(Flow::Normal(v)) => {
                 if let Some(var) = args.get(1) {
                     let (name, idx) = split_var_spec(var);
-                    self.set_var(name, idx, v);
+                    self.try_set_var(name, idx, v)?;
                 }
                 Ok("0".into())
             }
             Ok(Flow::Return(v)) => {
                 if let Some(var) = args.get(1) {
                     let (name, idx) = split_var_spec(var);
-                    self.set_var(name, idx, v);
+                    self.try_set_var(name, idx, v)?;
                 }
                 Ok("2".into())
             }
@@ -1071,7 +1179,7 @@ impl TclInterp {
             Err(err) => {
                 if let Some(var) = args.get(1) {
                     let (name, idx) = split_var_spec(var);
-                    self.set_var(name, idx, err.to_string());
+                    self.try_set_var(name, idx, err.to_string())?;
                 }
                 Ok("1".into())
             }
@@ -1115,6 +1223,12 @@ impl TclInterp {
             ["stdout" | "stderr", s] => (*s).to_owned(),
             _ => String::new(),
         };
+        let out_bytes: usize = self.output.iter().map(String::len).sum();
+        if out_bytes.saturating_add(msg.len()) > self.limits.max_var_bytes {
+            return Err(ScriptError::LimitExceeded(
+                "tcl output buffer exceeded max_var_bytes",
+            ));
+        }
         if self.output.len() < 1024 {
             self.output.push(msg);
         }
@@ -1141,30 +1255,109 @@ impl TclInterp {
         }
     }
 
-    fn set_in_frame(&mut self, frame_idx: usize, name: &str, index: Option<&str>, value: String) {
+    fn set_in_frame(
+        &mut self,
+        frame_idx: usize,
+        name: &str,
+        index: Option<&str>,
+        value: String,
+    ) -> Result<(), ScriptError> {
         let upvar = self
             .frames
             .get(frame_idx)
             .and_then(|f| f.upvars.get(name).cloned());
         if let Some(target) = upvar {
             match target {
-                UpvarTarget::Global(g) => match index {
-                    Some(k) => {
-                        self.global_arrays
-                            .entry(g)
-                            .or_default()
-                            .insert(k.to_owned(), value);
+                UpvarTarget::Global(g) => {
+                    let max_bytes = self.limits.max_var_bytes;
+                    match index {
+                        Some(k) => {
+                            let is_new_arr = !self.global_arrays.contains_key(&g);
+                            let arr_name_cost = if is_new_arr { g.len() } else { 0 };
+                            let old_entry = self
+                                .global_arrays
+                                .get(&g)
+                                .and_then(|arr| arr.get(k))
+                                .map(String::len);
+                            let delta_add = arr_name_cost
+                                .saturating_add(if old_entry.is_some() { 0 } else { k.len() })
+                                .saturating_add(value.len());
+                            let next_total = self
+                                .var_bytes
+                                .saturating_sub(old_entry.unwrap_or(0))
+                                .saturating_add(delta_add);
+                            if next_total > max_bytes {
+                                return Err(ScriptError::LimitExceeded(
+                                    "tcl variable memory exceeded max_var_bytes",
+                                ));
+                            }
+                            self.var_bytes = next_total;
+                            self.global_arrays
+                                .entry(g)
+                                .or_default()
+                                .insert(k.to_owned(), value);
+                        }
+                        None => {
+                            let old_len = self.globals.get(&g).map(String::len);
+                            let delta_add = if old_len.is_some() { 0 } else { g.len() }
+                                .saturating_add(value.len());
+                            let next_total = self
+                                .var_bytes
+                                .saturating_sub(old_len.unwrap_or(0))
+                                .saturating_add(delta_add);
+                            if next_total > max_bytes {
+                                return Err(ScriptError::LimitExceeded(
+                                    "tcl variable memory exceeded max_var_bytes",
+                                ));
+                            }
+                            self.var_bytes = next_total;
+                            self.globals.insert(g, value);
+                        }
                     }
-                    None => {
-                        self.globals.insert(g, value);
-                    }
-                },
+                    return Ok(());
+                }
                 UpvarTarget::Frame {
                     frame_idx: target_idx,
                     name: target_name,
-                } => self.set_in_frame(target_idx, &target_name, index, value),
+                } => return self.set_in_frame(target_idx, &target_name, index, value),
             }
-            return;
+        }
+        let max_bytes = self.limits.max_var_bytes;
+        if let Some(frame) = self.frames.get(frame_idx) {
+            let (delta_add, delta_sub) = match index {
+                Some(k) => {
+                    let is_new_arr = !frame.local_arrays.contains_key(name);
+                    let arr_name_cost = if is_new_arr { name.len() } else { 0 };
+                    let old_entry = frame
+                        .local_arrays
+                        .get(name)
+                        .and_then(|a| a.get(k))
+                        .map(String::len);
+                    (
+                        arr_name_cost
+                            .saturating_add(if old_entry.is_some() { 0 } else { k.len() })
+                            .saturating_add(value.len()),
+                        old_entry.unwrap_or(0),
+                    )
+                }
+                None => {
+                    let old_len = frame.locals.get(name).map(String::len);
+                    (
+                        if old_len.is_some() { 0 } else { name.len() }.saturating_add(value.len()),
+                        old_len.unwrap_or(0),
+                    )
+                }
+            };
+            let next_total = self
+                .var_bytes
+                .saturating_sub(delta_sub)
+                .saturating_add(delta_add);
+            if next_total > max_bytes {
+                return Err(ScriptError::LimitExceeded(
+                    "tcl variable memory exceeded max_var_bytes",
+                ));
+            }
+            self.var_bytes = next_total;
         }
         if let Some(frame) = self.frames.get_mut(frame_idx) {
             match index {
@@ -1180,6 +1373,7 @@ impl TclInterp {
                 }
             }
         }
+        Ok(())
     }
 
     fn unset_var(&mut self, name: &str, index: Option<&str>) -> bool {
@@ -1188,13 +1382,28 @@ impl TclInterp {
             return self.unset_in_frame(idx, norm, index);
         }
         match index {
-            Some(k) => self
-                .global_arrays
-                .get_mut(norm)
-                .and_then(|a| a.remove(k))
-                .is_some(),
+            Some(k) => {
+                if let Some(old) = self.global_arrays.get_mut(norm).and_then(|a| a.remove(k)) {
+                    self.var_bytes = self
+                        .var_bytes
+                        .saturating_sub(k.len().saturating_add(old.len()));
+                    true
+                } else {
+                    false
+                }
+            }
             None => {
-                self.globals.remove(norm).is_some() || self.global_arrays.remove(norm).is_some()
+                let removed_scalar = self.globals.remove(norm).map(|v| {
+                    self.var_bytes = self
+                        .var_bytes
+                        .saturating_sub(norm.len().saturating_add(v.len()));
+                });
+                let removed_arr = self.global_arrays.remove(norm).map(|arr| {
+                    self.var_bytes = self
+                        .var_bytes
+                        .saturating_sub(norm.len().saturating_add(array_byte_size(&arr)));
+                });
+                removed_scalar.is_some() || removed_arr.is_some()
             }
         }
     }
@@ -1207,13 +1416,29 @@ impl TclInterp {
         if let Some(target) = upvar {
             return match target {
                 UpvarTarget::Global(g) => match index {
-                    Some(k) => self
-                        .global_arrays
-                        .get_mut(&g)
-                        .and_then(|a| a.remove(k))
-                        .is_some(),
+                    Some(k) => {
+                        if let Some(old) = self.global_arrays.get_mut(&g).and_then(|a| a.remove(k))
+                        {
+                            self.var_bytes = self
+                                .var_bytes
+                                .saturating_sub(k.len().saturating_add(old.len()));
+                            true
+                        } else {
+                            false
+                        }
+                    }
                     None => {
-                        self.globals.remove(&g).is_some() || self.global_arrays.remove(&g).is_some()
+                        let removed_scalar = self.globals.remove(&g).map(|v| {
+                            self.var_bytes = self
+                                .var_bytes
+                                .saturating_sub(g.len().saturating_add(v.len()));
+                        });
+                        let removed_arr = self.global_arrays.remove(&g).map(|arr| {
+                            self.var_bytes = self
+                                .var_bytes
+                                .saturating_sub(g.len().saturating_add(array_byte_size(&arr)));
+                        });
+                        removed_scalar.is_some() || removed_arr.is_some()
                     }
                 },
                 UpvarTarget::Frame {
@@ -1226,23 +1451,47 @@ impl TclInterp {
             return false;
         };
         match index {
-            Some(k) => frame
-                .local_arrays
-                .get_mut(name)
-                .and_then(|a| a.remove(k))
-                .is_some(),
+            Some(k) => {
+                if let Some(old) = frame.local_arrays.get_mut(name).and_then(|a| a.remove(k)) {
+                    self.var_bytes = self
+                        .var_bytes
+                        .saturating_sub(k.len().saturating_add(old.len()));
+                    true
+                } else {
+                    false
+                }
+            }
             None => {
-                frame.locals.remove(name).is_some() || frame.local_arrays.remove(name).is_some()
+                let removed_scalar = frame.locals.remove(name).map(|v| {
+                    self.var_bytes = self
+                        .var_bytes
+                        .saturating_sub(name.len().saturating_add(v.len()));
+                });
+                let removed_arr = frame.local_arrays.remove(name).map(|arr| {
+                    self.var_bytes = self
+                        .var_bytes
+                        .saturating_sub(name.len().saturating_add(array_byte_size(&arr)));
+                });
+                removed_scalar.is_some() || removed_arr.is_some()
             }
         }
     }
 
     fn unset_array(&mut self, name: &str) {
         let (is_global, norm) = normalize_var_name(name);
-        if !is_global && let Some(frame) = self.frames.last_mut() {
-            frame.local_arrays.remove(norm);
+        if !is_global
+            && let Some(frame) = self.frames.last_mut()
+            && let Some(arr) = frame.local_arrays.remove(norm)
+        {
+            self.var_bytes = self
+                .var_bytes
+                .saturating_sub(norm.len().saturating_add(array_byte_size(&arr)));
         }
-        self.global_arrays.remove(norm);
+        if let Some(arr) = self.global_arrays.remove(norm) {
+            self.var_bytes = self
+                .var_bytes
+                .saturating_sub(norm.len().saturating_add(array_byte_size(&arr)));
+        }
     }
 
     fn get_array_map(&self, name: &str, vfs: &dyn ScriptVfs) -> Option<BTreeMap<String, String>> {
@@ -1383,13 +1632,44 @@ fn is_level_spec(s: &str) -> bool {
 /// Return `true` when `input` contains a `tcleval(...)` inline Tcl span.
 #[must_use]
 pub fn contains_tcleval(input: &str) -> bool {
-    input.contains("tcleval(")
+    find_next_tcleval_start(input, 0).is_some()
+}
+
+fn find_next_tcleval_start(input: &str, from: usize) -> Option<usize> {
+    let mut cursor = from;
+    while let Some(rel) = input.get(cursor..)?.find("tcleval(") {
+        let abs = cursor + rel;
+        let preceded_by_ident = abs > 0
+            && input
+                .get(..abs)
+                .and_then(|prefix| prefix.chars().next_back())
+                .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
+        if !preceded_by_ident {
+            return Some(abs);
+        }
+        cursor = abs + "tcleval(".len();
+    }
+    None
+}
+
+fn array_byte_size(arr: &BTreeMap<String, String>) -> usize {
+    arr.iter().fold(0usize, |acc, (k, v)| {
+        acc.saturating_add(k.len()).saturating_add(v.len())
+    })
+}
+
+fn frame_byte_size(frame: &Frame) -> usize {
+    let locals = array_byte_size(&frame.locals);
+    let arrays = frame.local_arrays.iter().fold(0usize, |acc, (k, v)| {
+        acc.saturating_add(k.len())
+            .saturating_add(array_byte_size(v))
+    });
+    locals.saturating_add(arrays)
 }
 
 fn find_matching_tcleval_paren(rest: &str) -> Result<usize, ScriptError> {
     let mut paren_depth = 1usize;
     let mut brace_depth = 0usize;
-    let mut in_quote = false;
     let mut escape = false;
 
     for (idx, ch) in rest.char_indices() {
@@ -1409,15 +1689,8 @@ fn find_matching_tcleval_paren(rest: &str) -> Result<usize, ScriptError> {
             }
             continue;
         }
-        if in_quote {
-            if ch == '"' {
-                in_quote = false;
-            }
-            continue;
-        }
         match ch {
             '{' => brace_depth += 1,
-            '"' => in_quote = true,
             '(' => paren_depth += 1,
             ')' => {
                 paren_depth -= 1;

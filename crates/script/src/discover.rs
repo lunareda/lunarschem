@@ -24,11 +24,13 @@ pub fn discover_project_files(
     vfs: &dyn ScriptVfs,
     max_depth: usize,
 ) -> DiscoveredProjectFiles {
-    let mut dir = normalize_dir(start_dir);
+    let mut dir = resolve_start_dir(start_dir, vfs);
     if dir.is_empty() {
         return DiscoveredProjectFiles::default();
     }
-    let home = vfs.env_var("HOME").map(|h| normalize_dir(&h));
+    let home = vfs
+        .env_var("HOME")
+        .map(|h| collapse_dot_segments(&normalize_dir(&h)));
 
     for _ in 0..=max_depth {
         if home.as_deref() == Some(dir.as_str()) {
@@ -66,6 +68,79 @@ fn normalize_dir(raw: &str) -> String {
         norm
     } else {
         norm.trim_end_matches('/').to_owned()
+    }
+}
+
+fn is_absolute_vfs_path(norm: &str) -> bool {
+    norm.starts_with('/')
+        || (norm.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+            && norm.as_bytes().get(1) == Some(&b':'))
+}
+
+fn resolve_start_dir(start_dir: &str, vfs: &dyn ScriptVfs) -> String {
+    let norm = normalize_dir(start_dir);
+    if norm.is_empty() {
+        return String::new();
+    }
+    let combined = if is_absolute_vfs_path(&norm) {
+        norm
+    } else {
+        let cwd = normalize_dir(&vfs.current_dir());
+        if cwd.is_empty() || cwd == "." {
+            norm
+        } else if norm == "." {
+            cwd
+        } else {
+            join_path(&cwd, &norm)
+        }
+    };
+    collapse_dot_segments(&combined)
+}
+
+fn collapse_dot_segments(path: &str) -> String {
+    let is_abs = path.starts_with('/');
+    let mut parts: Vec<&str> = Vec::new();
+    let mut drive: Option<&str> = None;
+    for (idx, seg) in path.split('/').enumerate() {
+        if idx == 0
+            && !is_abs
+            && seg.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+            && seg.as_bytes().get(1) == Some(&b':')
+            && seg.len() == 2
+        {
+            drive = Some(seg);
+            continue;
+        }
+        match seg {
+            "" | "." => {}
+            ".." => {
+                if let Some(&last) = parts.last()
+                    && last != ".."
+                {
+                    parts.pop();
+                } else if !is_abs && drive.is_none() {
+                    parts.push("..");
+                }
+            }
+            other => parts.push(other),
+        }
+    }
+    if let Some(d) = drive {
+        if parts.is_empty() {
+            format!("{d}/")
+        } else {
+            format!("{d}/{}", parts.join("/"))
+        }
+    } else if is_abs {
+        if parts.is_empty() {
+            "/".to_owned()
+        } else {
+            format!("/{}", parts.join("/"))
+        }
+    } else if parts.is_empty() {
+        ".".to_owned()
+    } else {
+        parts.join("/")
     }
 }
 
@@ -155,5 +230,25 @@ mod tests {
         let home_found =
             discover_project_files("/home/dev/scratch", &vfs, DEFAULT_DISCOVERY_MAX_DEPTH);
         assert_eq!(home_found, DiscoveredProjectFiles::default());
+    }
+
+    #[test]
+    fn resolves_relative_start_dir_against_vfs_cwd() {
+        let mut vfs = MemoryVfs::new("/pdks/sky130A/libs.tech/xschem/sky130_tests");
+        vfs.insert_file("/pdks/sky130A/libs.tech/xschem/xschemrc", "set PDK sky130A");
+        vfs.env.insert("HOME".into(), "/home/dev".into());
+
+        let from_dot = discover_project_files(".", &vfs, DEFAULT_DISCOVERY_MAX_DEPTH);
+        assert_eq!(
+            from_dot.xschemrc.as_deref(),
+            Some("/pdks/sky130A/libs.tech/xschem/xschemrc")
+        );
+
+        vfs.cwd = "/pdks/sky130A/libs.tech/xschem".into();
+        let from_sub = discover_project_files("sky130_tests", &vfs, DEFAULT_DISCOVERY_MAX_DEPTH);
+        assert_eq!(
+            from_sub.xschemrc.as_deref(),
+            Some("/pdks/sky130A/libs.tech/xschem/xschemrc")
+        );
     }
 }

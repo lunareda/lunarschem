@@ -262,9 +262,9 @@ fn cmd_lappend(
         Some(existing) if !existing.trim().is_empty() => parse_tcl_list(&existing)?,
         _ => Vec::new(),
     };
-    items.extend(args[1..].iter().cloned());
+    items.extend(args.get(1..).unwrap_or(&[]).iter().cloned());
     let formatted = format_tcl_list(&items);
-    interp.set_var(name, idx, formatted.clone());
+    interp.try_set_var(name, idx, formatted.clone())?;
     Ok(formatted)
 }
 
@@ -376,10 +376,10 @@ fn cmd_lassign(interp: &mut TclInterp, args: &[String]) -> Result<String, Script
         ));
     };
     let items = parse_tcl_list(list_str)?;
-    let vars = &args[1..];
+    let vars = args.get(1..).unwrap_or(&[]);
     for (idx, var_spec) in vars.iter().enumerate() {
         let (name, arr_idx) = split_var_spec(var_spec);
-        interp.set_var(name, arr_idx, items.get(idx).cloned().unwrap_or_default());
+        interp.try_set_var(name, arr_idx, items.get(idx).cloned().unwrap_or_default())?;
     }
     if vars.len() < items.len() {
         Ok(format_tcl_list(&items[vars.len()..]))
@@ -714,7 +714,7 @@ fn cmd_regexp(interp: &mut TclInterp, args: &[String]) -> Result<String, ScriptE
             .get(idx)
             .map_or_else(String::new, |m| m.as_str().to_owned());
         let (name, arr_idx) = split_var_spec(var_spec);
-        interp.set_var(name, arr_idx, val);
+        interp.try_set_var(name, arr_idx, val)?;
     }
     Ok("1".into())
 }
@@ -755,7 +755,7 @@ fn cmd_regsub(interp: &mut TclInterp, args: &[String]) -> Result<String, ScriptE
     };
     if let Some(var_spec) = args.get(i + 3) {
         let (name, arr_idx) = split_var_spec(var_spec);
-        interp.set_var(name, arr_idx, replaced);
+        interp.try_set_var(name, arr_idx, replaced)?;
         Ok(i64::from(re.is_match(text)).to_string())
     } else {
         Ok(replaced)

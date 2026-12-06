@@ -201,6 +201,12 @@ impl Session {
         &self.script_runtime.config
     }
 
+    /// Source file paths loaded into the active [`ferroschem_script::ProjectConfig`].
+    #[must_use]
+    pub fn project_loaded_sources(&self) -> &[String] {
+        &self.script_runtime.loaded_sources
+    }
+
     /// Layered [`SymbolResolver`] checking `Project > External (PDK/User) > Built-in Fundamentals`.
     #[must_use]
     pub fn resolver(&self) -> SessionResolver<'_> {

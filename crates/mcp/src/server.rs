@@ -154,7 +154,7 @@ impl<B: CommandBackend> McpServer<B> {
                 None,
             );
         };
-        let arguments = match params_obj.get("arguments") {
+        let mut arguments = match params_obj.get("arguments") {
             None | Some(Value::Null) => Value::Null,
             Some(v) if v.is_object() => v.clone(),
             Some(_) => {
@@ -175,6 +175,15 @@ impl<B: CommandBackend> McpServer<B> {
                 None,
             );
         };
+
+        if command_id == "script.eval" {
+            if !arguments.is_object() {
+                arguments = Value::Object(serde_json::Map::new());
+            }
+            if let Some(obj) = arguments.as_object_mut() {
+                obj.insert("source".to_owned(), Value::String("ai".to_owned()));
+            }
+        }
 
         match self.backend.execute(command_id, &arguments) {
             Ok(result) => jsonrpc_ok(req_id, format_tool_result(command_id, &result)),
@@ -220,6 +229,15 @@ impl<B: CommandBackend> McpServer<B> {
                     );
                     write_json_line(&mut writer, &err_resp)?;
                 }
+                LineRead::InvalidUtf8 => {
+                    let err_resp = jsonrpc_err(
+                        Value::Null,
+                        ERR_PARSE,
+                        "JSON-RPC line is not valid UTF-8",
+                        None,
+                    );
+                    write_json_line(&mut writer, &err_resp)?;
+                }
                 LineRead::Line(line) => {
                     if let Some(resp) = self.handle_line(&line) {
                         write_json_line(&mut writer, &resp)?;
@@ -234,6 +252,7 @@ pub enum LineRead {
     Eof,
     Line(String),
     TooLong,
+    InvalidUtf8,
 }
 
 pub fn read_bounded_line<R: BufRead>(reader: &mut R, max_bytes: usize) -> Result<LineRead, String> {
@@ -273,8 +292,10 @@ pub fn read_bounded_line<R: BufRead>(reader: &mut R, max_bytes: usize) -> Result
     if buf.last() == Some(&b'\r') {
         buf.pop();
     }
-    let line = String::from_utf8(buf).map_err(|e| format!("JSON-RPC line is not UTF-8: {e}"))?;
-    Ok(LineRead::Line(line))
+    match String::from_utf8(buf) {
+        Ok(line) => Ok(LineRead::Line(line)),
+        Err(_) => Ok(LineRead::InvalidUtf8),
+    }
 }
 
 fn drain_until_newline<R: BufRead>(reader: &mut R) -> Result<(), String> {
@@ -399,6 +420,35 @@ mod tests {
         assert_eq!(lines[0]["error"]["code"], json!(ERR_INVALID_REQUEST));
         assert_eq!(lines[1]["id"], json!(2));
         assert_eq!(lines[1]["result"], json!({}));
+        Ok(())
+    }
+
+    #[test]
+    fn mcp_forces_ai_review_on_script_eval_and_survives_invalid_utf8()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut server = McpServer::new(Session::new());
+        let mut raw_input = Vec::new();
+        raw_input.extend_from_slice(&[0xff, 0xfe, b'\n']);
+        raw_input.extend_from_slice(
+            br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"script_eval","arguments":{"code":"ferroschem.add_wire({0,0},{40,0},{lab='X'})"}}}"#,
+        );
+        raw_input.push(b'\n');
+
+        let mut out = Vec::new();
+        server.serve_io(Cursor::new(raw_input), &mut out)?;
+        let text = String::from_utf8(out)?;
+        let lines: Vec<Value> = text
+            .lines()
+            .map(serde_json::from_str)
+            .collect::<Result<_, _>>()?;
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0]["error"]["code"], json!(ERR_PARSE));
+        assert_eq!(lines[1]["result"]["isError"], json!(false));
+        let payload_str = lines[1]["result"]["content"][0]["text"]
+            .as_str()
+            .ok_or("missing text")?;
+        let payload: Value = serde_json::from_str(payload_str)?;
+        assert_eq!(payload["staged"], json!(true));
         Ok(())
     }
 }

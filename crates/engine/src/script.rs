@@ -6,7 +6,7 @@ use ferroschem_script::{ScriptError, ScriptHost};
 use serde_json::{Value, json};
 
 use crate::diff::compute_document_diff;
-use crate::project::{SessionScriptHost, default_session_vfs};
+use crate::project::SessionScriptHost;
 use crate::registry::{CommandMeta, command_catalog};
 use crate::review::{BatchStep, is_ai_source};
 use crate::{EngineError, Session};
@@ -34,6 +34,21 @@ impl SessionCommandHost<'_> {
                 | "ai.proposal.approve"
                 | "ai.proposal.reject"
                 | "script.eval"
+                | "project.config.load_toml"
+                | "project.config.load_xschemrc"
+                | "lib.register_symbol"
+                | "lib.register_schematic"
+                | "sim.config.set"
+                | "sim.run"
+                | "sim.load_raw"
+                | "sim.clear"
+        )
+    }
+
+    fn is_recorded_state_command(command_id: &str) -> bool {
+        matches!(
+            command_id,
+            "sel.set" | "sel.all" | "sel.clear" | "sel.box" | "doc.grid.set"
         )
     }
 }
@@ -62,7 +77,7 @@ impl ScriptHost for SessionCommandHost<'_> {
             .execute(command_id, params)
             .map_err(|e| ScriptError::Eval(e.to_string()))?;
         self.total_commands = self.total_commands.saturating_add(1);
-        if mutates {
+        if mutates || Self::is_recorded_state_command(command_id) {
             self.recorded_mutating_steps.push(BatchStep {
                 id: command_id.to_owned(),
                 params: params.clone(),
@@ -105,7 +120,7 @@ impl Session {
                     .unwrap_or_else(|| "Lua script".to_owned());
                 self.eval_lua_in_session(code, label, source, summary)
             }
-            "tcl" => self.eval_tcl_in_session(code),
+            "tcl" => self.eval_tcl_in_session(code, &source),
             other => Err(EngineError::InvalidParams(format!(
                 "unsupported script language `{other}` (expected `lua` or `tcl`)"
             ))),
@@ -174,6 +189,14 @@ impl Session {
             self.revision = prev_rev;
             self.document_revision = prev_doc_rev;
 
+            if recorded_steps.len() > crate::edit::MAX_BATCH_COMMANDS {
+                return Err(EngineError::InvalidParams(format!(
+                    "AI script produced {} steps, exceeding limit ({})",
+                    recorded_steps.len(),
+                    crate::edit::MAX_BATCH_COMMANDS
+                )));
+            }
+
             let mut staged =
                 self.stage_proposal_from_steps(label, summary, source, recorded_steps)?;
             if let Some(obj) = staged.as_object_mut() {
@@ -205,17 +228,44 @@ impl Session {
         }))
     }
 
-    fn eval_tcl_in_session(&mut self, code: &str) -> Result<Value, EngineError> {
+    fn eval_tcl_in_session(&mut self, code: &str, source: &str) -> Result<Value, EngineError> {
         let hier_path = self.hier_path();
-        let vfs = default_session_vfs();
+        let vfs = ferroschem_script::MemoryVfs {
+            env: self.script_runtime.config.pdk.vars.clone(),
+            ..Default::default()
+        };
         let mut host = SessionScriptHost::new(hier_path, self.sim_dataset.as_ref());
-        let start_out = self.script_runtime.tcl.output.len();
 
+        if is_ai_source(source) {
+            let mut isolated = self.script_runtime.tcl.clone();
+            let start_out = isolated.output.len();
+            self.in_script = true;
+            let eval_res = isolated.eval(code, &vfs, &mut host);
+            self.in_script = false;
+            let result = eval_res?;
+            let stdout: Vec<String> = isolated.output.drain(start_out..).collect();
+            return Ok(json!({
+                "lang": "tcl",
+                "result": result,
+                "stdout": stdout,
+                "commands_executed": 0,
+                "mutated": false,
+                "revision": self.revision(),
+            }));
+        }
+
+        let start_out = self.script_runtime.tcl.output.len();
         self.in_script = true;
         let eval_res = self.script_runtime.tcl.eval(code, &vfs, &mut host);
         self.in_script = false;
 
-        let result = eval_res?;
+        let result = match eval_res {
+            Ok(v) => v,
+            Err(err) => {
+                self.script_runtime.tcl.output.truncate(start_out);
+                return Err(err.into());
+            }
+        };
         let stdout: Vec<String> = self.script_runtime.tcl.output.drain(start_out..).collect();
 
         Ok(json!({
@@ -387,6 +437,90 @@ mod tests {
         assert_eq!(res["lang"], "tcl");
         assert_eq!(res["result"], "42");
         assert_eq!(res["stdout"], json!(["hello from tcl"]));
+        Ok(())
+    }
+
+    #[test]
+    fn script_eval_blocks_config_sim_and_replays_sel_set_in_ai_proposals() -> Result<(), EngineError>
+    {
+        let mut s = Session::new();
+        s.execute(
+            "sch.wire.add",
+            &json!({ "a": [0, 0], "b": [40, 0], "lab": "KEEP" }),
+        )?;
+        s.execute(
+            "sch.wire.add",
+            &json!({ "a": [0, 20], "b": [40, 20], "lab": "DROP" }),
+        )?;
+        // Pre-select wire 0 ("KEEP") before running AI script that deletes wire 1 ("DROP").
+        s.execute("sel.set", &json!({ "wires": [0] }))?;
+
+        let blocked = s.execute(
+            "script.eval",
+            &json!({
+                "code": r#"
+                    local o1, _ = pcall(function() return ferroschem.exec("project.config.load_toml", { text = "" }) end)
+                    local o2, _ = pcall(function() return ferroschem.exec("lib.register_symbol", { name = "x.sym", text = "v {}" }) end)
+                    local o3, _ = pcall(function() return ferroschem.exec("sim.run", {}) end)
+                    return { o1 = o1, o2 = o2, o3 = o3 }
+                "#
+            }),
+        )?;
+        assert_eq!(
+            blocked["result"],
+            json!({ "o1": false, "o2": false, "o3": false })
+        );
+
+        let staged = s.execute(
+            "script.eval",
+            &json!({
+                "source": "ai",
+                "label": "Delete DROP wire",
+                "code": r#"
+                    ferroschem.exec("sel.set", { wires = { 1 } })
+                    ferroschem.exec("edit.delete", {})
+                "#
+            }),
+        )?;
+        assert_eq!(staged["staged"], true);
+        let proposal_id = staged["proposal"]["id"].as_u64().unwrap_or(0);
+        s.execute("ai.proposal.approve", &json!({ "id": proposal_id }))?;
+
+        // Wire 0 ("KEEP") remains; wire 1 ("DROP") was deleted.
+        assert_eq!(s.execute("sch.wire.count", &json!({}))?, json!(1));
+        let remaining_lab = s
+            .document
+            .as_schematic()
+            .and_then(|sch| sch.wires.first())
+            .and_then(|w| w.props.get("lab"));
+        assert_eq!(remaining_lab, Some("KEEP"));
+
+        // Tcl script.eval uses sandboxed MemoryVfs (no host $env or files) and cleans output on error.
+        let tcl_err = s.execute(
+            "script.eval",
+            &json!({ "lang": "tcl", "code": "puts {leaked}; error boom" }),
+        );
+        assert!(tcl_err.is_err());
+        let tcl_ok = s.execute("script.eval", &json!({ "lang": "tcl", "code": "expr 1+1" }))?;
+        assert_eq!(tcl_ok["stdout"], json!([]));
+
+        let env_probe = s.execute(
+            "script.eval",
+            &json!({ "lang": "tcl", "code": "info exists env(PATH)" }),
+        )?;
+        assert_eq!(env_probe["result"], "0");
+
+        // Every built-in behavioral preset resolves to an existing fundamental symbol.
+        use ferroschem_core::SymbolResolver;
+        let builtins = crate::builtin_fundamentals();
+        for preset in ferroschem_sim::behavioral_presets() {
+            assert!(
+                builtins.memory.resolve_symbol(preset.symbol_id).is_some(),
+                "missing fundamental symbol `{}` for behavioral preset `{}`",
+                preset.symbol_id,
+                preset.id
+            );
+        }
         Ok(())
     }
 }

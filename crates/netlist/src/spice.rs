@@ -19,7 +19,7 @@ use crate::connectivity::{
     ConnectivityDiagnostic, ConnectivityGraph, GlobalKind, SymbolRole, extract_connectivity,
 };
 use crate::spice_format::{
-    eval_inline_if_needed, expand_spice_attr_with_eval, format_spice_instance_with_evaluator,
+    eval_inline_if_needed, expand_spice_attr_with_eval, format_spice_instance_already_checked,
     is_pin_spice_ignored, is_spice_ignored_with_eval, subcircuit_default_params, symbol_cell_name,
 };
 
@@ -422,7 +422,7 @@ fn collect_netlist_commands_lines(
         if !matches {
             continue;
         }
-        let lines = format_spice_instance_with_evaluator(
+        let lines = format_spice_instance_already_checked(
             idx,
             inst,
             sym,
@@ -471,7 +471,7 @@ fn emit_ports(
         if !role.is_port() {
             continue;
         }
-        let lines = format_spice_instance_with_evaluator(
+        let lines = format_spice_instance_already_checked(
             idx,
             inst,
             sym,
@@ -530,7 +530,7 @@ fn emit_sheet_instances(
             continue;
         }
 
-        let lines = format_spice_instance_with_evaluator(
+        let lines = format_spice_instance_already_checked(
             idx,
             inst,
             sym,
@@ -1023,5 +1023,52 @@ mod tests {
 
         let err = generate_spice(&top, &lib, &SpiceOptions::default());
         assert!(matches!(err, Err(NetlistError::SubcircuitCycle { .. })));
+    }
+
+    #[test]
+    fn broken_spice_ignore_eval_emits_single_diagnostic_per_instance() -> Result<(), NetlistError> {
+        struct FailingEval;
+        impl InlineEvaluator for FailingEval {
+            fn needs_eval(&self, input: &str) -> bool {
+                input.contains("tcleval(")
+            }
+            fn eval_inline(
+                &mut self,
+                _input: &str,
+                _ctx: &ferroschem_core::EvalContext<'_>,
+            ) -> Result<String, String> {
+                Err("bad_cmd".to_owned())
+            }
+        }
+
+        let mut lib = MemoryLibrary::new();
+        let mut r_sym = Symbol::default();
+        r_sym.props.set("type", "resistor");
+        r_sym.props.set("format", "@name @pinlist 1k");
+        r_sym
+            .pins
+            .push(Pin::new("P", PinDirection::InOut, Point::new(0.0, 0.0)));
+        r_sym
+            .pins
+            .push(Pin::new("M", PinDirection::InOut, Point::new(0.0, 20.0)));
+        lib.insert_symbol("res.sym", r_sym);
+
+        let mut top = Schematic::default();
+        top.instances.push(make_inst(
+            "res.sym",
+            Point::new(0.0, 0.0),
+            &[("name", "R1"), ("spice_ignore", "tcleval([bad_cmd])")],
+        ));
+
+        let mut eval = FailingEval;
+        let out =
+            generate_spice_with_evaluator(&top, &lib, &SpiceOptions::default(), Some(&mut eval))?;
+        let script_diags = out
+            .diagnostics
+            .iter()
+            .filter(|d| matches!(d, ConnectivityDiagnostic::ScriptEvalError { .. }))
+            .count();
+        assert_eq!(script_diags, 1);
+        Ok(())
     }
 }

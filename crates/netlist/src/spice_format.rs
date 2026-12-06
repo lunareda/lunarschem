@@ -176,6 +176,65 @@ pub(crate) fn format_spice_instance_with_evaluator<'e>(
     schematic_name: &str,
     spiceprefix_enabled: bool,
     hier_path: &str,
+    evaluator: Option<&mut (dyn InlineEvaluator + 'e)>,
+    strict_scripts: bool,
+    diagnostics: &mut Vec<ConnectivityDiagnostic>,
+) -> Result<Vec<String>, NetlistError> {
+    format_spice_instance_inner(
+        true,
+        instance_index,
+        inst,
+        sym,
+        graph,
+        schematic_name,
+        spiceprefix_enabled,
+        hier_path,
+        evaluator,
+        strict_scripts,
+        diagnostics,
+    )
+}
+
+/// Same as [`format_spice_instance_with_evaluator`], when the caller has already
+/// checked [`is_spice_ignored_with_eval`].
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn format_spice_instance_already_checked<'e>(
+    instance_index: usize,
+    inst: &Instance,
+    sym: &Symbol,
+    graph: &ConnectivityGraph,
+    schematic_name: &str,
+    spiceprefix_enabled: bool,
+    hier_path: &str,
+    evaluator: Option<&mut (dyn InlineEvaluator + 'e)>,
+    strict_scripts: bool,
+    diagnostics: &mut Vec<ConnectivityDiagnostic>,
+) -> Result<Vec<String>, NetlistError> {
+    format_spice_instance_inner(
+        false,
+        instance_index,
+        inst,
+        sym,
+        graph,
+        schematic_name,
+        spiceprefix_enabled,
+        hier_path,
+        evaluator,
+        strict_scripts,
+        diagnostics,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn format_spice_instance_inner<'e>(
+    check_ignore: bool,
+    instance_index: usize,
+    inst: &Instance,
+    sym: &Symbol,
+    graph: &ConnectivityGraph,
+    schematic_name: &str,
+    spiceprefix_enabled: bool,
+    hier_path: &str,
     mut evaluator: Option<&mut (dyn InlineEvaluator + 'e)>,
     strict_scripts: bool,
     diagnostics: &mut Vec<ConnectivityDiagnostic>,
@@ -186,17 +245,19 @@ pub(crate) fn format_spice_instance_with_evaluator<'e>(
         .map(parse_template_props)
         .unwrap_or_default();
 
-    if is_spice_ignored_with_eval(
-        instance_index,
-        inst,
-        sym,
-        &template_props,
-        schematic_name,
-        hier_path,
-        evaluator.as_deref_mut(),
-        strict_scripts,
-        diagnostics,
-    )? {
+    if check_ignore
+        && is_spice_ignored_with_eval(
+            instance_index,
+            inst,
+            sym,
+            &template_props,
+            schematic_name,
+            hier_path,
+            evaluator.as_deref_mut(),
+            strict_scripts,
+            diagnostics,
+        )?
+    {
         return Ok(Vec::new());
     }
 

@@ -4,11 +4,12 @@
 from __future__ import annotations
 
 import base64
+import binascii
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
-from .transport import ControlChannelTransport, HeadlessRpcTransport
+from .transport import ControlChannelTransport, FerroSchemError, HeadlessRpcTransport
 
 PointLike = Union[Tuple[float, float], Sequence[float], Dict[str, float]]
 
@@ -210,13 +211,15 @@ class Session:
         resolved: Dict[str, Any]
         if isinstance(target, dict):
             resolved = target
-        elif isinstance(target, int):
+        elif isinstance(target, int) and not isinstance(target, bool):
             resolved = {"kind": "instance", "index": target}
-        else:
+        elif isinstance(target, str):
             matches = [inst for inst in self.instances() if inst.get("name") == target]
             if not matches:
                 raise KeyError(f"instance `{target}` not found")
             resolved = {"kind": "instance", "index": int(matches[0]["index"])}
+        else:
+            raise TypeError("`target` must be an int index, instance name string, or dict")
         return dict(
             self.execute(
                 "sch.prop.set",
@@ -255,7 +258,10 @@ class Session:
         params.update(opts)
         res = dict(self.execute("view.render", params))
         if fmt.lower() == "png" and "png_base64" in res:
-            res["bytes"] = base64.b64decode(res["png_base64"])
+            try:
+                res["bytes"] = base64.b64decode(res["png_base64"], validate=True)
+            except (binascii.Error, ValueError) as exc:
+                raise FerroSchemError(f"invalid base64 PNG payload: {exc}") from exc
         return res
 
     def render_png_bytes(self, **opts: Any) -> bytes:
@@ -320,7 +326,10 @@ class Session:
         params.update(opts)
         res = dict(self.execute("sim.plot.render", params))
         if fmt.lower() == "png" and "png_base64" in res:
-            res["bytes"] = base64.b64decode(res["png_base64"])
+            try:
+                res["bytes"] = base64.b64decode(res["png_base64"], validate=True)
+            except (binascii.Error, ValueError) as exc:
+                raise FerroSchemError(f"invalid base64 PNG payload: {exc}") from exc
         return res
 
     def waveform(self, signals: Sequence[str], **opts: Any) -> Waveform:

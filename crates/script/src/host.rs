@@ -228,6 +228,7 @@ impl TclFallbackHost for NativeTclFallbackHost {
     fn eval_tcl(&self, script: &str) -> Result<String, ScriptError> {
         use std::io::Write;
         use std::process::{Command, Stdio};
+        use std::sync::mpsc;
         use std::thread;
         use std::time::{Duration, Instant};
 
@@ -251,19 +252,26 @@ impl TclFallbackHost for NativeTclFallbackHost {
                 ))
             })?;
 
-        if let Some(mut stdin) = child.stdin.take() {
-            let _ = stdin.write_all(script.as_bytes());
-        }
-
         let cap = self.max_output_bytes.max(1024);
-        let stdout_handle = child
-            .stdout
-            .take()
-            .map(|p| thread::spawn(move || read_bounded_stream(p, cap)));
-        let stderr_handle = child
-            .stderr
-            .take()
-            .map(|p| thread::spawn(move || read_bounded_stream(p, cap / 2)));
+        let (out_tx, out_rx) = mpsc::channel();
+        let (err_tx, err_rx) = mpsc::channel();
+        let stdout_handle = child.stdout.take().map(|p| {
+            thread::spawn(move || {
+                let _ = out_tx.send(read_bounded_stream(p, cap));
+            })
+        });
+        let stderr_handle = child.stderr.take().map(|p| {
+            thread::spawn(move || {
+                let _ = err_tx.send(read_bounded_stream(p, cap / 2));
+            })
+        });
+
+        let stdin_handle = child.stdin.take().map(|mut stdin| {
+            let bytes = script.as_bytes().to_vec();
+            thread::spawn(move || {
+                let _ = stdin.write_all(&bytes);
+            })
+        });
 
         let timeout = Duration::from_millis(self.timeout_ms.clamp(100, 30_000));
         let started = Instant::now();
@@ -274,8 +282,11 @@ impl TclFallbackHost for NativeTclFallbackHost {
                     if started.elapsed() >= timeout {
                         let _ = child.kill();
                         let _ = child.wait();
-                        let _ = stdout_handle.map(thread::JoinHandle::join);
-                        let _ = stderr_handle.map(thread::JoinHandle::join);
+                        let _ = out_rx.recv_timeout(Duration::from_millis(250));
+                        let _ = err_rx.recv_timeout(Duration::from_millis(250));
+                        drop(stdin_handle);
+                        drop(stdout_handle);
+                        drop(stderr_handle);
                         return Err(ScriptError::LimitExceeded(
                             "tclsh fallback exceeded timeout_ms",
                         ));
@@ -285,19 +296,39 @@ impl TclFallbackHost for NativeTclFallbackHost {
                 Err(e) => {
                     let _ = child.kill();
                     let _ = child.wait();
+                    let _ = out_rx.recv_timeout(Duration::from_millis(250));
+                    let _ = err_rx.recv_timeout(Duration::from_millis(250));
+                    drop(stdin_handle);
+                    drop(stdout_handle);
+                    drop(stderr_handle);
                     return Err(ScriptError::Eval(format!("failed waiting on tclsh: {e}")));
                 }
             }
         };
 
-        let stdout = stdout_handle
-            .and_then(|h| h.join().ok())
-            .transpose()?
-            .unwrap_or_default();
-        let stderr = stderr_handle
-            .and_then(|h| h.join().ok())
-            .transpose()?
-            .unwrap_or_default();
+        if let Some(h) = stdin_handle {
+            let _ = h.join();
+        }
+        let stdout = if stdout_handle.is_some() {
+            out_rx
+                .recv_timeout(Duration::from_millis(500))
+                .unwrap_or_else(|_| Ok(String::new()))?
+        } else {
+            String::new()
+        };
+        let stderr = if stderr_handle.is_some() {
+            err_rx
+                .recv_timeout(Duration::from_millis(500))
+                .unwrap_or_else(|_| Ok(String::new()))?
+        } else {
+            String::new()
+        };
+        if let Some(h) = stdout_handle {
+            let _ = h.join();
+        }
+        if let Some(h) = stderr_handle {
+            let _ = h.join();
+        }
 
         if !status.success() {
             let err_msg = stderr.trim();

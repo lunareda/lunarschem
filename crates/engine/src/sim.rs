@@ -13,7 +13,7 @@ use ferroschem_sim::{
     expand_pdk_model_vars, parse_raw_bytes, prepare_deck,
 };
 #[cfg(not(target_arch = "wasm32"))]
-use ferroschem_sim::{MAX_SPICEINIT_BYTES, discover_pdk_spiceinit};
+use ferroschem_sim::{MAX_SPICEINIT_BYTES, discover_pdk_spiceinit_checked};
 use ferroschem_waveform::{Plot, WaveformDataset};
 use serde_json::{Value, json};
 
@@ -204,7 +204,9 @@ impl Session {
 
             let explicit =
                 explicit_override.or(self.script_runtime.config.sim.spiceinit.as_deref());
-            if let Some((init_path, base_dir)) = discover_pdk_spiceinit(&model_dirs, explicit) {
+            if let Some((init_path, base_dir)) =
+                discover_pdk_spiceinit_checked(&model_dirs, explicit)?
+            {
                 let raw = read_bounded_spiceinit(&init_path)?;
                 let base_str = base_dir.to_string_lossy().into_owned();
                 infer_pdk_root_and_name_from_ngspice_dir(&base_str, &mut pdk_vars);
@@ -228,8 +230,15 @@ impl Session {
 
         #[cfg(target_arch = "wasm32")]
         {
+            let raw_init = explicit_override
+                .or(self.script_runtime.config.sim.spiceinit.as_deref())
+                .filter(|s| {
+                    s.contains('\n')
+                        || s.trim_start().starts_with("set")
+                        || s.trim_start().starts_with("option")
+                });
             Ok(build_spiceinit(
-                explicit_override,
+                raw_init,
                 None,
                 &self.script_runtime.config.sim.osdi_libs,
                 &self.script_runtime.config.sim.extra_options,
@@ -296,7 +305,8 @@ impl Session {
         }
         let (expanded_deck, pdk_diags) = expand_pdk_model_vars(&raw_deck, &pdk_vars);
         let mut prepared = prepare_deck(&expanded_deck, &cfg)?;
-        let spiceinit_opt = self.resolve_spiceinit(None)?;
+        let explicit_spiceinit = params.get("spiceinit").and_then(Value::as_str);
+        let spiceinit_opt = self.resolve_spiceinit(explicit_spiceinit)?;
 
         let mut extra_diags: Vec<PrepareDiagnostic> = pdk_diags
             .into_iter()

@@ -95,6 +95,7 @@ pub struct FerroSchemUi {
     pub last_command_error: Option<String>,
     pub last_layout: ShellLayoutSnapshot,
     pub(crate) cached_revision: Option<u64>,
+    pub(crate) scene_cache: Option<((u64, PalettePreset, bool, bool), Scene2d)>,
     pub(crate) inspector_draft_key: Option<(u64, SelectionSet)>,
     pub(crate) pending_fit: bool,
     pub(crate) refit_on_viewport_change: bool,
@@ -185,6 +186,7 @@ impl FerroSchemUi {
             last_command_error: None,
             last_layout: ShellLayoutSnapshot::default(),
             cached_revision: None,
+            scene_cache: None,
             inspector_draft_key: None,
             pending_fit: true,
             refit_on_viewport_change: true,
@@ -203,6 +205,7 @@ impl FerroSchemUi {
     pub fn set_library_provider(&mut self, provider: Option<Arc<dyn LibraryProvider>>) {
         self.library_provider = provider.clone();
         self.session.set_library_provider(provider.clone());
+        self.scene_cache = None;
         for slot in &mut self.tabs {
             if let TabSlot::Inactive(tab) = slot {
                 tab.session.set_library_provider(provider.clone());
@@ -415,23 +418,31 @@ impl FerroSchemUi {
         self.palette_preset = preset;
     }
 
-    /// Build the current [`Scene2d`] display list using the active document, library, and palette.
+    /// Build the current [`Scene2d`] display list using the active document, library, and palette,
+    /// evaluating inline `tcleval(...)` / `lua(...)` expressions and caching by revision + view flags.
     #[must_use]
-    pub fn current_scene(&self) -> Scene2d {
+    pub fn current_scene(&mut self) -> Scene2d {
+        let key = (
+            self.session.revision(),
+            self.palette_preset,
+            self.show_hidden_text,
+            self.show_pins,
+        );
+        if let Some((cached_key, cached_scene)) = &self.scene_cache
+            && *cached_key == key
+        {
+            return cached_scene.clone();
+        }
         let palette = LayerPalette::from_preset(self.palette_preset);
-        let hier_path = self.session.hier_path();
-        let resolver = self.session.resolver();
-        Scene2d::from_document_with_resolver(
-            &self.session.document,
+        let scene = self.session.build_evaluated_scene(
             &palette,
             &SceneOptions {
                 show_hidden_text: self.show_hidden_text,
                 show_pins: self.show_pins,
             },
-            &resolver,
-            self.session.document_name.as_deref(),
-            &hier_path,
-        )
+        );
+        self.scene_cache = Some((key, scene.clone()));
+        scene
     }
 
     /// Fit the active design inside the latest unoccluded canvas rectangle (or full viewport).
@@ -511,6 +522,10 @@ impl FerroSchemUi {
 
     /// Request the host to run an opt-in local Python script (`path: None` prompts on Desktop).
     pub fn request_run_python_script(&mut self, path: Option<String>, timeout_ms: u64) -> u64 {
+        if let Some(prev_id) = self.python_runner.active_run_id.take() {
+            self.platform_requests
+                .push(PlatformRequest::CancelPythonScript { run_id: prev_id });
+        }
         let run_id = self.python_runner.next_run_id;
         self.python_runner.next_run_id = self.python_runner.next_run_id.saturating_add(1);
         self.python_runner.active_run_id = Some(run_id);
@@ -530,6 +545,26 @@ impl FerroSchemUi {
                 timeout_ms,
             });
         run_id
+    }
+
+    /// Update the displayed script name once the host OS file dialog picks a `.py` file.
+    pub fn update_python_run_script_name(&mut self, run_id: u64, name: &str) {
+        if let PythonRunStatus::Running {
+            run_id: active_id,
+            script_name,
+        } = &mut self.python_runner.status
+            && *active_id == run_id
+        {
+            *script_name = name.to_owned();
+        }
+    }
+
+    /// Reset Python runner state back to `Idle` when the user cancels the OS file picker.
+    pub fn cancel_python_script_selection(&mut self, run_id: u64) {
+        if self.python_runner.active_run_id == Some(run_id) {
+            self.python_runner.active_run_id = None;
+            self.python_runner.status = PythonRunStatus::Idle;
+        }
     }
 
     /// Cancel an in-flight Desktop `.py` script run, if any.

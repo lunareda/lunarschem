@@ -10,11 +10,15 @@ import shutil
 import socket
 import subprocess
 import tempfile
+import threading
+import weakref
+from collections import deque
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 MAX_DISCOVERY_BYTES = 64 * 1024
-MAX_RPC_LINE_BYTES = 16 * 1024 * 1024
+MAX_RPC_LINE_BYTES = 4 * 1024 * 1024
+MAX_STDERR_BYTES = 64 * 1024
 DEFAULT_TIMEOUT_SECS = 15.0
 
 
@@ -101,7 +105,8 @@ def _ensure_loopback(host: str) -> None:
 
 def _read_bounded_discovery(path: Path) -> Dict[str, Any]:
     try:
-        raw = path.read_bytes()
+        with path.open("rb") as f:
+            raw = f.read(MAX_DISCOVERY_BYTES + 1)
     except OSError as exc:
         raise FerroSchemError(
             f"cannot open control session file {path}: {exc} (is ferroschem-desktop running?)"
@@ -135,7 +140,10 @@ def _read_bounded_line_from_bytes(stream: Any, max_bytes: int) -> str:
             break
     if not buf:
         raise FerroSchemError("FerroSchem closed connection without response")
-    return bytes(buf).decode("utf-8").rstrip("\r\n")
+    try:
+        return bytes(buf).decode("utf-8").rstrip("\r\n")
+    except UnicodeDecodeError as exc:
+        raise FerroSchemError(f"JSON-RPC response is not valid UTF-8: {exc}") from exc
 
 
 class ControlChannelTransport:
@@ -195,7 +203,7 @@ class ControlChannelTransport:
                 f"failed communicating with control channel {self.addr}: {exc}"
             ) from exc
 
-        return _unwrap_rpc_response(resp_line)
+        return _unwrap_rpc_response(resp_line, expected_id=req_id)
 
     def close(self) -> None:
         """No persistent socket is held open across calls."""
@@ -246,20 +254,49 @@ class HeadlessRpcTransport:
             raise FerroSchemError(f"failed to launch `{exe} rpc`: {exc}") from exc
 
         self._next_id = 1
+        self._stderr_chunks: deque[bytes] = deque()
+        self._stderr_bytes = 0
+        self._stderr_lock = threading.Lock()
+        self._stderr_thread: Optional[threading.Thread] = None
+        if self._proc is not None and self._proc.stderr is not None:
+            t = threading.Thread(
+                target=self._drain_stderr,
+                args=(self._proc.stderr,),
+                daemon=True,
+            )
+            t.start()
+            self._stderr_thread = t
+        self._finalizer = weakref.finalize(self, _terminate_proc, self._proc)
+
         # Verify the child process came up cleanly (e.g., valid `--open` / `--rcfile`).
         try:
             self.request("ping", {})
         except Exception:
-            stderr_msg = ""
-            if self._proc is not None and self._proc.stderr is not None:
-                try:
-                    stderr_msg = self._proc.stderr.read().decode("utf-8", errors="replace").strip()
-                except OSError:
-                    pass
             self.close()
+            stderr_msg = self._buffered_stderr()
             if stderr_msg:
                 raise FerroSchemError(f"`ferroschem-cli rpc` startup failed: {stderr_msg}")
             raise
+
+    def _drain_stderr(self, stream: Any) -> None:
+        try:
+            while True:
+                chunk = stream.read(4096)
+                if not chunk:
+                    break
+                with self._stderr_lock:
+                    self._stderr_chunks.append(chunk)
+                    self._stderr_bytes += len(chunk)
+                    while self._stderr_bytes > MAX_STDERR_BYTES and self._stderr_chunks:
+                        dropped = self._stderr_chunks.popleft()
+                        self._stderr_bytes -= len(dropped)
+        except OSError:
+            pass
+
+    def _buffered_stderr(self) -> str:
+        with self._stderr_lock:
+            raw = b"".join(self._stderr_chunks)
+        return raw.decode("utf-8", errors="replace").strip()
 
     def request(self, method: str, params: Optional[Dict[str, Any]] = None) -> Any:
         proc = self._proc
@@ -282,44 +319,58 @@ class HeadlessRpcTransport:
             proc.stdin.write(line)
             proc.stdin.flush()
             resp_line = _read_bounded_line_from_bytes(proc.stdout, MAX_RPC_LINE_BYTES)
+        except FerroSchemError:
+            self.close()
+            raise
         except OSError as exc:
+            self.close()
             raise FerroSchemError(f"stdio RPC error: {exc}") from exc
 
-        return _unwrap_rpc_response(resp_line)
+        return _unwrap_rpc_response(resp_line, expected_id=req_id)
 
     def close(self) -> None:
         proc = self._proc
         if proc is None:
             return
         self._proc = None
-        if proc.poll() is None:
-            try:
-                if proc.stdin is not None and not proc.stdin.closed:
-                    shutdown = (
-                        json.dumps({"jsonrpc": "2.0", "id": 0, "method": "shutdown"}) + "\n"
-                    ).encode("utf-8")
-                    proc.stdin.write(shutdown)
-                    proc.stdin.flush()
-            except OSError:
-                pass
+        if getattr(self, "_finalizer", None) is not None:
+            self._finalizer.detach()
+        _terminate_proc(proc)
+        if self._stderr_thread is not None and self._stderr_thread.is_alive():
+            self._stderr_thread.join(timeout=0.5)
+
+
+def _terminate_proc(proc: Optional[subprocess.Popen[bytes]]) -> None:
+    if proc is None:
+        return
+    if proc.poll() is None:
+        try:
+            if proc.stdin is not None and not proc.stdin.closed:
+                shutdown = (
+                    json.dumps({"jsonrpc": "2.0", "id": 0, "method": "shutdown"}) + "\n"
+                ).encode("utf-8")
+                proc.stdin.write(shutdown)
+                proc.stdin.flush()
+        except OSError:
+            pass
+        try:
+            proc.wait(timeout=2.0)
+        except subprocess.TimeoutExpired:
+            proc.terminate()
             try:
                 proc.wait(timeout=2.0)
             except subprocess.TimeoutExpired:
-                proc.terminate()
-                try:
-                    proc.wait(timeout=2.0)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                    proc.wait()
-        for stream in (proc.stdin, proc.stdout, proc.stderr):
-            if stream is not None and not stream.closed:
-                try:
-                    stream.close()
-                except OSError:
-                    pass
+                proc.kill()
+                proc.wait()
+    for stream in (proc.stdin, proc.stdout, proc.stderr):
+        if stream is not None and not stream.closed:
+            try:
+                stream.close()
+            except OSError:
+                pass
 
 
-def _unwrap_rpc_response(resp_line: str) -> Any:
+def _unwrap_rpc_response(resp_line: str, expected_id: Optional[int] = None) -> Any:
     try:
         resp = json.loads(resp_line)
     except json.JSONDecodeError as exc:
@@ -328,13 +379,23 @@ def _unwrap_rpc_response(resp_line: str) -> Any:
     if not isinstance(resp, dict):
         raise FerroSchemError("JSON-RPC response must be an object")
 
+    resp_id = resp.get("id")
     if "error" in resp and resp["error"] is not None:
+        if expected_id is not None and resp_id is not None and resp_id != expected_id:
+            raise FerroSchemError(
+                f"JSON-RPC response id mismatch: expected {expected_id}, got {resp_id}"
+            )
         err = resp["error"]
         if isinstance(err, dict):
             msg = str(err.get("message", "RPC error"))
             code = err.get("code")
             raise FerroSchemError(msg, code=code if isinstance(code, int) else None)
         raise FerroSchemError(str(err))
+
+    if expected_id is not None and resp_id != expected_id:
+        raise FerroSchemError(
+            f"JSON-RPC response id mismatch: expected {expected_id}, got {resp_id}"
+        )
 
     if "result" not in resp:
         raise FerroSchemError("missing `result` in JSON-RPC response")

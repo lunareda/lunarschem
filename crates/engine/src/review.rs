@@ -81,6 +81,7 @@ pub(crate) fn parse_batch_steps(
                 | "ai.proposal.stage"
                 | "ai.proposal.approve"
                 | "ai.proposal.reject"
+                | "script.eval"
         ) || (!allow_library
             && matches!(cmd_id, "lib.register_symbol" | "lib.register_schematic"));
         if forbidden {

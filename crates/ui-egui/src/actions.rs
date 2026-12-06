@@ -50,6 +50,7 @@ impl FerroSchemUi {
         self.drag_move = None;
         self.marquee_anchor = None;
         self.probe_diff_drag = None;
+        self.scene_cache = None;
     }
 
     /// Commit one interactive wire segment pair via `sch.wire.add`.
@@ -343,6 +344,7 @@ impl FerroSchemUi {
 
     pub(crate) fn handle_keyboard_shortcuts(&mut self, ctx: &egui::Context) {
         if self.view == AppView::Workspace
+            && self.waveform_ui.mode != crate::types::WaveformViewMode::FullPage
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, Key::Backtick))
         {
             self.toggle_script_console();
@@ -358,8 +360,13 @@ impl FerroSchemUi {
                 self.command_palette_query.clear();
                 return;
             }
-            if self.view == AppView::Workspace && self.script_console.open {
+            if self.view == AppView::Workspace
+                && self.script_console.open
+                && !self.script_console.collapsed
+                && self.script_console.editor_has_focus
+            {
                 self.script_console.open = false;
+                self.script_console.editor_has_focus = false;
                 return;
             }
         }
@@ -437,6 +444,9 @@ impl FerroSchemUi {
                 } else if !self.session.selection.is_empty() || self.selected_net.is_some() {
                     self.clear_selection();
                     self.select_net(None);
+                } else if self.script_console.open && !self.script_console.collapsed {
+                    self.script_console.open = false;
+                    self.script_console.editor_has_focus = false;
                 }
             } else {
                 self.view = AppView::Workspace;

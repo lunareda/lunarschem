@@ -266,18 +266,18 @@ fn is_spice_deck_path(path: &Path) -> bool {
 pub(crate) fn run_sim(args: &[String]) -> Result<(), String> {
     let parsed = parse_sim_args(args)?;
     let mut session = Session::new();
-    session.set_library_provider(Some(std::sync::Arc::new(NativeLibraryProvider::discover(
-        &parsed.lib_dirs,
-    ))));
 
     let cfg_val = serde_json::to_value(&parsed.config).map_err(|e| e.to_string())?;
-    session
-        .execute("sim.config.set", &cfg_val)
-        .map_err(|e| e.to_string())?;
 
     let mut run_meta: Option<Value> = None;
 
     if let Some(raw_path) = &parsed.raw_input {
+        session.set_library_provider(Some(std::sync::Arc::new(NativeLibraryProvider::discover(
+            &parsed.lib_dirs,
+        ))));
+        session
+            .execute("sim.config.set", &cfg_val)
+            .map_err(|e| e.to_string())?;
         let raw_bytes = read_bounded_bytes(raw_path, MAX_RAW_BYTES)?;
         let raw_b64 = base64::encode(&raw_bytes);
         let loaded = session
@@ -286,6 +286,12 @@ pub(crate) fn run_sim(args: &[String]) -> Result<(), String> {
         run_meta = Some(loaded);
     } else if let Some(input_path) = &parsed.input {
         let direct_deck = if is_spice_deck_path(input_path) {
+            session.set_library_provider(Some(std::sync::Arc::new(
+                NativeLibraryProvider::discover(&parsed.lib_dirs),
+            )));
+            session
+                .execute("sim.config.set", &cfg_val)
+                .map_err(|e| e.to_string())?;
             let start_dir = input_path
                 .parent()
                 .filter(|p| !p.as_os_str().is_empty())
@@ -319,9 +325,20 @@ pub(crate) fn run_sim(args: &[String]) -> Result<(), String> {
             None
         };
 
-        let prep_params = match &direct_deck {
-            Some(deck) => json!({ "deck": deck }),
-            None => Value::Null,
+        let mut prep_map = serde_json::Map::new();
+        if let Some(deck) = &direct_deck {
+            prep_map.insert("deck".to_owned(), Value::String(deck.clone()));
+        }
+        if let Some(sp_path) = &parsed.spiceinit {
+            prep_map.insert(
+                "spiceinit".to_owned(),
+                Value::String(sp_path.to_string_lossy().into_owned()),
+            );
+        }
+        let prep_params = if prep_map.is_empty() {
+            Value::Null
+        } else {
+            Value::Object(prep_map)
         };
         let prepared = session
             .execute("sim.prepare", &prep_params)
@@ -336,19 +353,10 @@ pub(crate) fn run_sim(args: &[String]) -> Result<(), String> {
             write_file_with_dirs(deck_out, deck_text.as_bytes())?;
         }
 
-        let explicit_spiceinit = if let Some(sp_path) = &parsed.spiceinit {
-            let sp_str = sp_path.to_string_lossy();
-            session
-                .resolve_spiceinit(Some(sp_str.as_ref()))
-                .map_err(|e| e.to_string())?
-                .map(|s| s.text)
-                .filter(|s| !s.trim().is_empty())
-        } else {
-            prepared
-                .get("spiceinit")
-                .and_then(Value::as_str)
-                .map(ToOwned::to_owned)
-        };
+        let explicit_spiceinit = prepared
+            .get("spiceinit")
+            .and_then(Value::as_str)
+            .map(ToOwned::to_owned);
 
         let backend = match &parsed.ngspice_bin {
             Some(bin) => NativeNgspiceBackend::with_binary(bin),

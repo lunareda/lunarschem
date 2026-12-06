@@ -62,11 +62,28 @@ function openWithInputElement(maxFiles, maxBytes) {
     document.body.appendChild(input);
 
     let settled = false;
+    let focusTimer = null;
+    const onFocus = () => {
+      if (settled || focusTimer !== null) return;
+      focusTimer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve({ cancelled: true });
+      }, 500);
+    };
     const cleanup = () => {
+      if (focusTimer !== null) {
+        clearTimeout(focusTimer);
+        focusTimer = null;
+      }
+      window.removeEventListener("focus", onFocus);
       if (input.parentNode) {
         input.parentNode.removeChild(input);
       }
     };
+
+    window.addEventListener("focus", onFocus);
 
     input.addEventListener("change", async () => {
       if (settled) return;
@@ -181,11 +198,28 @@ function openSingleFileInput(acceptExt, maxBytes) {
     document.body.appendChild(input);
 
     let settled = false;
+    let focusTimer = null;
+    const onFocus = () => {
+      if (settled || focusTimer !== null) return;
+      focusTimer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve({ cancelled: true });
+      }, 500);
+    };
     const cleanup = () => {
+      if (focusTimer !== null) {
+        clearTimeout(focusTimer);
+        focusTimer = null;
+      }
+      window.removeEventListener("focus", onFocus);
       if (input.parentNode) {
         input.parentNode.removeChild(input);
       }
     };
+
+    window.addEventListener("focus", onFocus);
 
     input.addEventListener("change", async () => {
       if (settled) return;
@@ -296,11 +330,28 @@ function importFolderWithInput(maxFiles, maxBytes) {
     document.body.appendChild(input);
 
     let settled = false;
+    let focusTimer = null;
+    const onFocus = () => {
+      if (settled || focusTimer !== null) return;
+      focusTimer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve({ cancelled: true });
+      }, 500);
+    };
     const cleanup = () => {
+      if (focusTimer !== null) {
+        clearTimeout(focusTimer);
+        focusTimer = null;
+      }
+      window.removeEventListener("focus", onFocus);
       if (input.parentNode) {
         input.parentNode.removeChild(input);
       }
     };
+
+    window.addEventListener("focus", onFocus);
 
     input.addEventListener("change", async () => {
       if (settled) return;

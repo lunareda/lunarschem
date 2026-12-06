@@ -159,18 +159,21 @@ fn append_span(job: &mut LayoutJob, slice: &str, font_id: &FontId, color: Color3
     );
 }
 
+/// Maximum script buffer size syntax-highlighted per frame (256 KiB).
+pub const MAX_HIGHLIGHT_BYTES: usize = 256 * 1024;
+
 fn scan_quoted(text: &str, start: usize, quote: u8) -> usize {
     let bytes = text.as_bytes();
     let mut i = start + 1;
-    while i < bytes.len() {
-        if bytes[i] == b'\\' && i + 1 < bytes.len() {
+    while let Some(&b) = bytes.get(i) {
+        if b == b'\\' && i + 1 < bytes.len() {
             i += 2;
             continue;
         }
-        if bytes[i] == quote {
+        if b == quote {
             return i + 1;
         }
-        if bytes[i] == b'\n' {
+        if b == b'\n' {
             return i;
         }
         i += 1;
@@ -181,7 +184,10 @@ fn scan_quoted(text: &str, start: usize, quote: u8) -> usize {
 fn scan_ident(text: &str, start: usize) -> usize {
     let bytes = text.as_bytes();
     let mut i = start;
-    while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+    while bytes
+        .get(i)
+        .is_some_and(|&b| b.is_ascii_alphanumeric() || b == b'_')
+    {
         i += 1;
     }
     i
@@ -190,18 +196,19 @@ fn scan_ident(text: &str, start: usize) -> usize {
 fn scan_tcl_var(text: &str, start: usize) -> usize {
     let bytes = text.as_bytes();
     let mut i = start + 1;
-    if i < bytes.len() && bytes[i] == b'{' {
+    if bytes.get(i) == Some(&b'{') {
         i += 1;
-        while i < bytes.len() && bytes[i] != b'}' && bytes[i] != b'\n' {
+        while bytes.get(i).is_some_and(|&b| b != b'}' && b != b'\n') {
             i += 1;
         }
-        if i < bytes.len() && bytes[i] == b'}' {
+        if bytes.get(i) == Some(&b'}') {
             i += 1;
         }
         return i;
     }
-    while i < bytes.len()
-        && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_' || bytes[i] == b':')
+    while bytes
+        .get(i)
+        .is_some_and(|&b| b.is_ascii_alphanumeric() || b == b'_' || b == b':')
     {
         i += 1;
     }
@@ -211,7 +218,10 @@ fn scan_tcl_var(text: &str, start: usize) -> usize {
 fn scan_number(text: &str, start: usize) -> usize {
     let bytes = text.as_bytes();
     let mut i = start;
-    while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'.') {
+    while bytes
+        .get(i)
+        .is_some_and(|&b| b.is_ascii_alphanumeric() || b == b'.')
+    {
         i += 1;
     }
     i
@@ -233,33 +243,61 @@ pub fn highlight_script_layout_job(
     let mut job = LayoutJob::default();
     job.wrap.max_width = wrap_width;
 
+    if text.len() > MAX_HIGHLIGHT_BYTES {
+        append_span(&mut job, text, &font_id, pal.plain, false);
+        return job;
+    }
+
     let bytes = text.as_bytes();
     let mut i = 0usize;
     let mut plain_start = 0usize;
     let mut at_tcl_line_start = true;
 
-    while i < bytes.len() {
-        let b = bytes[i];
+    while let Some(&b) = bytes.get(i) {
         let is_lua_comment =
             lang == ScriptLang::Lua && b == b'-' && bytes.get(i + 1) == Some(&b'-');
         let is_tcl_comment = lang == ScriptLang::Tcl && b == b'#' && at_tcl_line_start;
 
         if is_lua_comment || is_tcl_comment {
-            append_span(&mut job, &text[plain_start..i], &font_id, pal.plain, false);
-            let end = bytes[i..]
-                .iter()
-                .position(|&c| c == b'\n')
+            append_span(
+                &mut job,
+                text.get(plain_start..i).unwrap_or(""),
+                &font_id,
+                pal.plain,
+                false,
+            );
+            let end = bytes
+                .get(i..)
+                .and_then(|s| s.iter().position(|&c| c == b'\n'))
                 .map_or(bytes.len(), |rel| i + rel);
-            append_span(&mut job, &text[i..end], &font_id, pal.comment, true);
+            append_span(
+                &mut job,
+                text.get(i..end).unwrap_or(""),
+                &font_id,
+                pal.comment,
+                true,
+            );
             i = end;
             plain_start = i;
             continue;
         }
 
         if b == b'"' || (lang == ScriptLang::Lua && b == b'\'') {
-            append_span(&mut job, &text[plain_start..i], &font_id, pal.plain, false);
+            append_span(
+                &mut job,
+                text.get(plain_start..i).unwrap_or(""),
+                &font_id,
+                pal.plain,
+                false,
+            );
             let end = scan_quoted(text, i, b);
-            append_span(&mut job, &text[i..end], &font_id, pal.string, false);
+            append_span(
+                &mut job,
+                text.get(i..end).unwrap_or(""),
+                &font_id,
+                pal.string,
+                false,
+            );
             i = end;
             plain_start = i;
             at_tcl_line_start = false;
@@ -267,9 +305,21 @@ pub fn highlight_script_layout_job(
         }
 
         if lang == ScriptLang::Tcl && b == b'$' {
-            append_span(&mut job, &text[plain_start..i], &font_id, pal.plain, false);
+            append_span(
+                &mut job,
+                text.get(plain_start..i).unwrap_or(""),
+                &font_id,
+                pal.plain,
+                false,
+            );
             let end = scan_tcl_var(text, i);
-            append_span(&mut job, &text[i..end], &font_id, pal.variable, false);
+            append_span(
+                &mut job,
+                text.get(i..end).unwrap_or(""),
+                &font_id,
+                pal.variable,
+                false,
+            );
             i = end;
             plain_start = i;
             at_tcl_line_start = false;
@@ -277,12 +327,26 @@ pub fn highlight_script_layout_job(
         }
 
         if b.is_ascii_digit() {
-            let prev_is_ident =
-                i > 0 && (bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_');
+            let prev_is_ident = i > 0
+                && bytes
+                    .get(i - 1)
+                    .is_some_and(|&prev| prev.is_ascii_alphanumeric() || prev == b'_');
             if !prev_is_ident {
-                append_span(&mut job, &text[plain_start..i], &font_id, pal.plain, false);
+                append_span(
+                    &mut job,
+                    text.get(plain_start..i).unwrap_or(""),
+                    &font_id,
+                    pal.plain,
+                    false,
+                );
                 let end = scan_number(text, i);
-                append_span(&mut job, &text[i..end], &font_id, pal.number, false);
+                append_span(
+                    &mut job,
+                    text.get(i..end).unwrap_or(""),
+                    &font_id,
+                    pal.number,
+                    false,
+                );
                 i = end;
                 plain_start = i;
                 at_tcl_line_start = false;
@@ -291,9 +355,15 @@ pub fn highlight_script_layout_job(
         }
 
         if b.is_ascii_alphabetic() || b == b'_' {
-            append_span(&mut job, &text[plain_start..i], &font_id, pal.plain, false);
+            append_span(
+                &mut job,
+                text.get(plain_start..i).unwrap_or(""),
+                &font_id,
+                pal.plain,
+                false,
+            );
             let end = scan_ident(text, i);
-            let word = &text[i..end];
+            let word = text.get(i..end).unwrap_or("");
             let color = match lang {
                 ScriptLang::Lua => {
                     if is_lua_keyword(word) {
@@ -328,11 +398,20 @@ pub fn highlight_script_layout_job(
         }
 
         // Advance by one valid UTF-8 codepoint so multi-byte characters never split mid-char.
-        let ch_len = text[i..].chars().next().map_or(1, char::len_utf8);
+        let ch_len = text
+            .get(i..)
+            .and_then(|s| s.chars().next())
+            .map_or(1, char::len_utf8);
         i += ch_len;
     }
 
-    append_span(&mut job, &text[plain_start..], &font_id, pal.plain, false);
+    append_span(
+        &mut job,
+        text.get(plain_start..).unwrap_or(""),
+        &font_id,
+        pal.plain,
+        false,
+    );
     job
 }
 
@@ -400,5 +479,10 @@ mod tests {
             assert_eq!(nums, vec![1, 2, 3]);
             assert!(offsets[2].1 > offsets[1].1);
         });
+
+        let huge = "x".repeat(MAX_HIGHLIGHT_BYTES + 32);
+        let huge_job = highlight_script_layout_job(ScriptLang::Lua, &huge, 500.0, font, &theme);
+        assert_eq!(huge_job.text.len(), huge.len());
+        assert_eq!(huge_job.sections.len(), 1);
     }
 }

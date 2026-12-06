@@ -523,3 +523,42 @@ fn title_drag_moves_window_and_collapsed_bar_remembers_its_own_location() -> Res
     );
     Ok(())
 }
+
+#[test]
+fn live_canvas_evaluates_lua_and_tcleval_text_expressions() -> Result<(), String> {
+    let mut app = FerroSchemUi::new();
+    app.new_schematic();
+    app.session
+        .execute(
+            "project.config.load_toml",
+            &json!({ "text": "[pdk.vars]\nCORNER = \"ff\"\n" }),
+        )
+        .map_err(|e| e.to_string())?;
+    app.session
+        .execute(
+            "lib.register_symbol",
+            &json!({
+                "name": "eval_res.sym",
+                "text": "v {xschem version=3.4.8}\nK {type=resistor template=\"name=R1 val=2000\"}\nT {lua(name .. '=' .. to_eng(val)) / tcleval($::CORNER)} 0 0 0 0 0.2 0.2 {}\n"
+            }),
+        )
+        .map_err(|e| e.to_string())?;
+    app.session
+        .execute(
+            "sch.instance.place",
+            &json!({ "symbol": "eval_res.sym", "pos": [0, 0], "props": { "name": "R9", "val": "4000" } }),
+        )
+        .map_err(|e| e.to_string())?;
+
+    let scene = app.current_scene();
+    let has_evaluated_label = scene.items.iter().any(|item| match item {
+        ferroschem_render::DrawItem::Text { content, .. } => content == "R9=4k / ff",
+        _ => false,
+    });
+    assert!(
+        has_evaluated_label,
+        "expected evaluated `R9=4k / ff` label in live canvas scene: {:?}",
+        scene.items
+    );
+    Ok(())
+}

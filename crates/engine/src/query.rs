@@ -13,6 +13,45 @@ use crate::project::{SessionScriptHost, default_session_vfs};
 use crate::{EngineError, Session, base64, parse_bool_param, parse_f64_param, parse_u32_param};
 
 impl Session {
+    /// Build a resolved [`Scene2d`] with inline `tcleval(...)` / `lua(...)` expressions
+    /// evaluated against a sandboxed session VFS and host (no host filesystem or env access).
+    #[must_use]
+    pub fn build_evaluated_scene(
+        &mut self,
+        palette: &LayerPalette,
+        options: &SceneOptions,
+    ) -> Scene2d {
+        let vfs = ferroschem_script::MemoryVfs {
+            env: self.script_runtime.config.pdk.vars.clone(),
+            ..Default::default()
+        };
+        self.build_scene_with_vfs(palette, options, &vfs)
+    }
+
+    fn build_scene_with_vfs(
+        &mut self,
+        palette: &LayerPalette,
+        options: &SceneOptions,
+        vfs: &dyn ferroschem_script::ScriptVfs,
+    ) -> Scene2d {
+        let hier_path = self.hier_path();
+        let resolver = SessionResolver {
+            project: &self.library,
+            external: &self.external_symbols,
+            builtins: &builtin_fundamentals().memory,
+        };
+        let mut host = SessionScriptHost::new(hier_path.clone(), self.sim_dataset.as_ref());
+        let mut evaluator = self.script_runtime.evaluator(vfs, &mut host);
+        Scene2d::from_document_with_evaluator(
+            &self.document,
+            palette,
+            options,
+            &resolver,
+            self.document_name.as_deref(),
+            &hier_path,
+            Some(&mut evaluator),
+        )
+    }
     pub(crate) fn cmd_net_list(&self) -> Result<Value, EngineError> {
         let sch = self.document.as_schematic().ok_or_else(|| {
             EngineError::InvalidParams("active document is not a schematic".into())
@@ -165,26 +204,14 @@ impl Session {
         let show_pins = parse_bool_param(params, "show_pins", true)?;
 
         let palette = LayerPalette::from_preset(preset);
-        let hier_path = self.hier_path();
-        let resolver = SessionResolver {
-            project: &self.library,
-            external: &self.external_symbols,
-            builtins: &builtin_fundamentals().memory,
-        };
         let vfs = default_session_vfs();
-        let mut host = SessionScriptHost::new(hier_path.clone(), self.sim_dataset.as_ref());
-        let mut evaluator = self.script_runtime.evaluator(&vfs, &mut host);
-        let scene = Scene2d::from_document_with_evaluator(
-            &self.document,
+        let scene = self.build_scene_with_vfs(
             &palette,
             &SceneOptions {
                 show_hidden_text,
                 show_pins,
             },
-            &resolver,
-            self.document_name.as_deref(),
-            &hier_path,
-            Some(&mut evaluator),
+            &vfs,
         );
         let render_opts = RenderOptions {
             width,

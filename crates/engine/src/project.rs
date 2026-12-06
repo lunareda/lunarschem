@@ -103,6 +103,15 @@ impl Session {
             .get("text")
             .and_then(Value::as_str)
             .ok_or_else(|| EngineError::InvalidParams("missing string parameter `text`".into()))?;
+        let max_bytes = self.script_runtime.limits.max_script_bytes;
+        if text.len() > max_bytes {
+            return Err(EngineError::Script(
+                ferroschem_script::ScriptError::InputTooLarge {
+                    size: text.len(),
+                    max: max_bytes,
+                },
+            ));
+        }
         let source =
             match params.get("source") {
                 None | Some(Value::Null) => Some("inline:ferroschem.toml"),
@@ -118,6 +127,7 @@ impl Session {
             self.script_runtime.reset();
         }
         self.script_runtime.apply_toml(text, source)?;
+        self.script_runtime.config.strip_privileged_flags();
         if let Some(provider) = &self.library_provider {
             self.script_runtime
                 .sync_pdk_vars(&provider.pdk_environment().vars, false);
@@ -134,6 +144,15 @@ impl Session {
             .get("text")
             .and_then(Value::as_str)
             .ok_or_else(|| EngineError::InvalidParams("missing string parameter `text`".into()))?;
+        let max_bytes = self.script_runtime.limits.max_script_bytes;
+        if text.len() > max_bytes {
+            return Err(EngineError::Script(
+                ferroschem_script::ScriptError::InputTooLarge {
+                    size: text.len(),
+                    max: max_bytes,
+                },
+            ));
+        }
         let path = match params.get("path") {
             None | Some(Value::Null) => "/project/xschemrc",
             Some(v) => v
@@ -145,13 +164,14 @@ impl Session {
             .and_then(Value::as_bool)
             .unwrap_or(false);
 
-        let vfs = build_memory_vfs_from_params(path, text, params)?;
+        let vfs = build_memory_vfs_from_params(path, text, params, max_bytes)?;
         if reset {
             self.script_runtime.reset();
         }
         let hier_path = self.hier_path();
         let mut host = SessionScriptHost::new(hier_path, self.sim_dataset.as_ref());
         self.script_runtime.load_xschemrc(path, &vfs, &mut host)?;
+        self.script_runtime.config.strip_privileged_flags();
         if let Some(provider) = &self.library_provider {
             self.script_runtime
                 .sync_pdk_vars(&provider.pdk_environment().vars, false);
@@ -174,7 +194,16 @@ impl Session {
                 .as_str()
                 .ok_or_else(|| EngineError::InvalidParams("`path` must be a string".into()))?,
         };
-        let vfs = build_memory_vfs_from_params(path, text, params)?;
+        let max_bytes = self.script_runtime.limits.max_script_bytes;
+        if text.len() > max_bytes {
+            return Err(EngineError::Script(
+                ferroschem_script::ScriptError::InputTooLarge {
+                    size: text.len(),
+                    max: max_bytes,
+                },
+            ));
+        }
+        let vfs = build_memory_vfs_from_params(path, text, params, max_bytes)?;
         let toml_text = ferroschem_script::tcl::migrate_xschemrc_to_toml(path, &vfs)?;
         let cfg = ferroschem_script::ProjectConfig::from_toml(&toml_text)?;
         Ok(json!({
@@ -203,11 +232,12 @@ impl Session {
             let toml_str = toml_file.to_string_lossy();
             let content = vfs.read_to_string(
                 toml_str.as_ref(),
-                self.script_runtime.tcl.limits.max_script_bytes,
+                self.script_runtime.limits.max_script_bytes,
             )?;
             self.script_runtime
                 .apply_toml(&content, Some(toml_str.as_ref()))?;
         }
+        self.script_runtime.config.strip_privileged_flags();
         if let Some(provider) = &self.library_provider {
             self.script_runtime
                 .sync_pdk_vars(&provider.pdk_environment().vars, false);
@@ -234,9 +264,17 @@ impl Session {
         }
 
         let vfs = NativeVfs;
+        let resolved_start = std::fs::canonicalize(start_dir).unwrap_or_else(|_| {
+            if start_dir.is_relative() {
+                std::env::current_dir()
+                    .map_or_else(|_| start_dir.to_path_buf(), |cwd| cwd.join(start_dir))
+            } else {
+                start_dir.to_path_buf()
+            }
+        });
         let discovered = if rc_override.is_none() && toml_override.is_none() && !no_rcfile {
             discover_project_files(
-                start_dir.to_string_lossy().as_ref(),
+                resolved_start.to_string_lossy().as_ref(),
                 &vfs,
                 DEFAULT_DISCOVERY_MAX_DEPTH,
             )
@@ -256,18 +294,61 @@ impl Session {
 
         self.load_project_files_from_disk(rc_buf.as_deref(), toml_buf.as_deref())
     }
+
+    /// Resolve `libraries.search_paths` from the active project config, checking
+    /// relative paths against loaded config directories first, then `fallback_dir`.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[must_use]
+    pub fn resolve_project_lib_dirs(&self, fallback_dir: &Path) -> Vec<std::path::PathBuf> {
+        let mut bases: Vec<std::path::PathBuf> = self
+            .script_runtime
+            .loaded_sources
+            .iter()
+            .filter_map(|src| {
+                Path::new(src)
+                    .parent()
+                    .filter(|p| !p.as_os_str().is_empty())
+            })
+            .map(Path::to_path_buf)
+            .collect();
+        bases.push(fallback_dir.to_path_buf());
+
+        let mut out = Vec::new();
+        for raw_dir in &self.script_runtime.config.libraries.search_paths {
+            let candidate = std::path::PathBuf::from(raw_dir);
+            let resolved = if candidate.is_absolute() && candidate.is_dir() {
+                Some(candidate)
+            } else {
+                bases
+                    .iter()
+                    .map(|b| b.join(raw_dir))
+                    .find(|p| p.is_dir())
+                    .or_else(|| candidate.is_dir().then_some(candidate))
+            };
+            if let Some(dir) = resolved
+                && !out.iter().any(|existing| existing == &dir)
+            {
+                out.push(dir);
+            }
+        }
+        out
+    }
 }
+
+const MAX_PARAM_VFS_ENTRIES: usize = 256;
 
 fn build_memory_vfs_from_params(
     rc_path: &str,
     rc_text: &str,
     params: &Value,
+    max_total_bytes: usize,
 ) -> Result<MemoryVfs, EngineError> {
     let cwd = rc_path.rsplit_once('/').map_or(
         "/",
         |(parent, _)| if parent.is_empty() { "/" } else { parent },
     );
     let mut vfs = MemoryVfs::new(cwd);
+    let mut total_bytes = rc_text.len();
     vfs.insert_file(rc_path, rc_text);
 
     if let Some(env_val) = params.get("env")
@@ -276,10 +357,26 @@ fn build_memory_vfs_from_params(
         let obj = env_val.as_object().ok_or_else(|| {
             EngineError::InvalidParams("`env` must be an object mapping strings to strings".into())
         })?;
+        if obj.len() > MAX_PARAM_VFS_ENTRIES {
+            return Err(EngineError::InvalidParams(format!(
+                "`env` exceeds max {MAX_PARAM_VFS_ENTRIES} entries"
+            )));
+        }
         for (k, v) in obj {
             let val_str = v
                 .as_str()
                 .ok_or_else(|| EngineError::InvalidParams(format!("`env.{k}` must be a string")))?;
+            total_bytes = total_bytes
+                .saturating_add(k.len())
+                .saturating_add(val_str.len());
+            if total_bytes > max_total_bytes {
+                return Err(EngineError::Script(
+                    ferroschem_script::ScriptError::InputTooLarge {
+                        size: total_bytes,
+                        max: max_total_bytes,
+                    },
+                ));
+            }
             vfs.env.insert(k.clone(), val_str.to_owned());
         }
     }
@@ -292,10 +389,26 @@ fn build_memory_vfs_from_params(
                 "`files` must be an object mapping virtual paths to text".into(),
             )
         })?;
+        if obj.len() > MAX_PARAM_VFS_ENTRIES {
+            return Err(EngineError::InvalidParams(format!(
+                "`files` exceeds max {MAX_PARAM_VFS_ENTRIES} entries"
+            )));
+        }
         for (p, v) in obj {
             let content = v.as_str().ok_or_else(|| {
                 EngineError::InvalidParams(format!("`files.{p}` must be a string"))
             })?;
+            total_bytes = total_bytes
+                .saturating_add(p.len())
+                .saturating_add(content.len());
+            if total_bytes > max_total_bytes {
+                return Err(EngineError::Script(
+                    ferroschem_script::ScriptError::InputTooLarge {
+                        size: total_bytes,
+                        max: max_total_bytes,
+                    },
+                ));
+            }
             vfs.insert_file(p.clone(), content.to_owned());
         }
     }

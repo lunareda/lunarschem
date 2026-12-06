@@ -148,20 +148,34 @@ impl SimBackend for NativeNgspiceBackend {
         if let Some(init_text) = staged_init {
             let init_path = run_dir.path().join(".spiceinit");
             let mut final_init = init_text;
-            let cwd_has_init = work_dir
-                .as_ref()
-                .is_some_and(|wd| wd.join(".spiceinit").exists() || wd.join("spinit").exists());
-            let effective_cwd = if cwd_has_init {
+            let cwd_has_init = work_dir.as_ref().is_some_and(|wd| {
+                wd.join(".spiceinit").exists()
+                    || wd.join("spinit").exists()
+                    || wd.join("spice.rc").exists()
+            });
+            let effective_cwd = if cwd_has_init || !request.extra_files.is_empty() {
                 if let Some(wd) = &work_dir {
+                    let wd_str = wd.to_string_lossy();
+                    if wd_str.contains(['\n', '\r', '\0', '"', '\'', ';', '`', '|', '>', '<', '$'])
+                    {
+                        return Err(SimError::UnsafeDeck(
+                            "working_dir contains unsafe characters for staged .spiceinit"
+                                .to_owned(),
+                        ));
+                    }
                     final_init.push_str(&format!(
-                        "\nsetcs sourcepath = ( $sourcepath \"{}\" )\n",
-                        wd.display()
+                        "\nsetcs sourcepath = ( $sourcepath \"{wd_str}\" )\n"
                     ));
                 }
                 run_dir.path()
             } else {
                 work_dir.as_deref().unwrap_or_else(|| run_dir.path())
             };
+            if let Some(allowed_dirs) = &self.sandbox_include_dirs {
+                let mut effective_allowed = allowed_dirs.clone();
+                effective_allowed.push(run_dir.path().to_path_buf());
+                validate_sandbox_spiceinit(&final_init, &effective_allowed, Some(effective_cwd))?;
+            }
             fs::write(&init_path, final_init.as_bytes()).map_err(|e| {
                 SimError::ExecutionFailed(format!("failed to write staged .spiceinit: {e}"))
             })?;
@@ -169,8 +183,12 @@ impl SimBackend for NativeNgspiceBackend {
                 .env("SPICE_USERINIT_DIR", run_dir.path())
                 .current_dir(effective_cwd);
         } else {
-            cmd.arg("-n")
-                .current_dir(work_dir.as_deref().unwrap_or_else(|| run_dir.path()));
+            let effective_cwd = if !request.extra_files.is_empty() {
+                run_dir.path()
+            } else {
+                work_dir.as_deref().unwrap_or_else(|| run_dir.path())
+            };
+            cmd.arg("-n").current_dir(effective_cwd);
         }
 
         cmd.arg("-b")
@@ -326,6 +344,113 @@ pub fn validate_sandbox_includes(
                 canon.display()
             )));
         }
+    }
+    Ok(())
+}
+
+/// Validate `osdi`, `pre_osdi`, `codemodel`, and `sourcepath` directories inside a
+/// sanitized `.spiceinit` against `allowed_dirs` when sandbox mode is active.
+pub fn validate_sandbox_spiceinit(
+    spiceinit_text: &str,
+    allowed_dirs: &[PathBuf],
+    working_dir: Option<&Path>,
+) -> Result<(), SimError> {
+    let mut canonical_roots = Vec::with_capacity(allowed_dirs.len());
+    for dir in allowed_dirs {
+        let canon = fs::canonicalize(dir).map_err(|e| {
+            SimError::InvalidConfig(format!(
+                "invalid sandbox include dir `{}`: {e}",
+                dir.display()
+            ))
+        })?;
+        canonical_roots.push(canon);
+    }
+
+    let base_dir = working_dir
+        .map(Path::to_path_buf)
+        .or_else(|| env::current_dir().ok())
+        .unwrap_or_else(|| PathBuf::from("."));
+
+    for (idx, raw_line) in spiceinit_text.lines().enumerate() {
+        let line_no = idx + 1;
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('*') {
+            continue;
+        }
+        let mut words = trimmed.split_ascii_whitespace();
+        let first = words.next().unwrap_or("").to_ascii_lowercase();
+        let rest = trimmed.get(first.len()..).unwrap_or("").trim_start();
+        match first.as_str() {
+            "osdi" | "pre_osdi" | "codemodel" => {
+                let target_str = extract_include_path(rest).ok_or_else(|| {
+                    SimError::UnsafeDeck(format!(
+                        "missing path on `{first}` in spiceinit line {line_no}"
+                    ))
+                })?;
+                check_sandbox_path(target_str, &base_dir, &canonical_roots, &first, line_no)?;
+            }
+            "set" | "setcs" => {
+                let Some(rhs) = rest
+                    .strip_prefix("sourcepath")
+                    .map(str::trim_start)
+                    .and_then(|s| s.strip_prefix('='))
+                    .map(str::trim)
+                else {
+                    continue;
+                };
+                let inner = rhs
+                    .strip_prefix('(')
+                    .and_then(|s| s.strip_suffix(')'))
+                    .unwrap_or(rhs);
+                for item in inner.split_ascii_whitespace() {
+                    let clean = item
+                        .strip_prefix('"')
+                        .and_then(|s| s.strip_suffix('"'))
+                        .unwrap_or(item);
+                    if clean == "$sourcepath" || clean.is_empty() {
+                        continue;
+                    }
+                    check_sandbox_path(clean, &base_dir, &canonical_roots, "sourcepath", line_no)?;
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn check_sandbox_path(
+    target_str: &str,
+    base_dir: &Path,
+    canonical_roots: &[PathBuf],
+    directive: &str,
+    line_no: usize,
+) -> Result<(), SimError> {
+    let candidate = Path::new(target_str);
+    if candidate
+        .components()
+        .any(|c| matches!(c, Component::ParentDir))
+    {
+        return Err(SimError::UnsafeDeck(format!(
+            "parent traversal `..` rejected in `{directive}` at spiceinit line {line_no}"
+        )));
+    }
+    let resolved = if candidate.is_absolute() {
+        candidate.to_path_buf()
+    } else {
+        base_dir.join(candidate)
+    };
+    let canon = fs::canonicalize(&resolved).map_err(|_| {
+        SimError::UnsafeDeck(format!(
+            "`{directive}` path `{}` at spiceinit line {line_no} could not be resolved inside sandbox",
+            candidate.display()
+        ))
+    })?;
+    if !canonical_roots.iter().any(|root| canon.starts_with(root)) {
+        return Err(SimError::UnsafeDeck(format!(
+            "`{directive}` path `{}` at spiceinit line {line_no} is outside --sandbox-includes",
+            canon.display()
+        )));
     }
     Ok(())
 }
@@ -669,6 +794,32 @@ C1 out 0 1n
             bad_init_req.spiceinit = Some("shell id\n".to_owned());
             assert!(matches!(
                 backend.run(&bad_init_req),
+                Err(SimError::UnsafeDeck(_))
+            ));
+        }
+
+        // Sandbox rejects spiceinit OSDI/sourcepath escapes and unsafe working_dir chars.
+        let outside_osdi = outside.path().join("evil.osdi");
+        fs::write(&outside_osdi, "fake")?;
+        let sandbox_backend = NativeNgspiceBackend {
+            sandbox_include_dirs: Some(vec![sandbox.path().to_path_buf()]),
+            ..Default::default()
+        };
+        let mut osdi_escape_req = SimRequest::new("* osdi escape\nV1 1 0 1\n.op\n.end\n");
+        osdi_escape_req.spiceinit = Some(format!("osdi \"{}\"\n", outside_osdi.display()));
+        assert!(matches!(
+            sandbox_backend.run(&osdi_escape_req),
+            Err(SimError::UnsafeDeck(_))
+        ));
+
+        let evil_dir = outside.path().join("bad\"dir");
+        if fs::create_dir_all(&evil_dir).is_ok() {
+            let mut wd_escape_req = SimRequest::new("* wd escape\nV1 1 0 1\n.op\n.end\n");
+            wd_escape_req.working_dir = Some(evil_dir.to_string_lossy().into_owned());
+            wd_escape_req.extra_files = vec![("m.lib".into(), "* ok\n".into())];
+            wd_escape_req.spiceinit = Some("option klu\n".to_owned());
+            assert!(matches!(
+                backend.run(&wd_escape_req),
                 Err(SimError::UnsafeDeck(_))
             ));
         }

@@ -50,6 +50,10 @@ pub struct ScriptLimits {
     pub max_eval_steps: usize,
     /// Maximum tokens allowed in a single `expr` invocation.
     pub max_expr_tokens: usize,
+    /// Maximum aggregate bytes stored in Tcl interpreter variables/output.
+    pub max_var_bytes: usize,
+    /// Maximum Lua VM heap allocation allowed per run in bytes.
+    pub max_lua_memory_bytes: usize,
 }
 
 impl Default for ScriptLimits {
@@ -60,6 +64,8 @@ impl Default for ScriptLimits {
             max_nesting_depth: 64,
             max_eval_steps: 200_000,
             max_expr_tokens: 2048,
+            max_var_bytes: 8 * 1024 * 1024,
+            max_lua_memory_bytes: 32 * 1024 * 1024,
         }
     }
 }

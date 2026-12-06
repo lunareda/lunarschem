@@ -43,13 +43,12 @@ const SAFE_SET_VARS: &[&str] = &[
     "ngdebug",
     "maxwarns",
     "warn",
-    "ng_spinit_dir",
     "xspice_enabled",
     "osdi_enabled",
 ];
 
 const FORBIDDEN_INIT_TOKENS: &[&str] = &[
-    "`", "$(", "&&", "||", "|", "shell", "system", "cshell", "pipe", "codeload",
+    "`", "$(", "&&", "||", "|", ">", "<", "shell", "system", "cshell", "pipe", "codeload",
 ];
 
 /// Sanitized `.spiceinit` outputs for both native `ngspice` and `ngspice-wasm`.
@@ -134,13 +133,15 @@ pub fn sanitize_spiceinit(
                     )));
                 }
                 let expanded = expand_safe_vars(opt_rest, pdk_vars, line_no)?;
+                reject_dangerous_tokens(&expanded, line_no)?;
+                validate_option_tokens(&expanded, line_no)?;
                 let _ = writeln!(native_out, "{kw_lower} {expanded}");
                 let _ = writeln!(wasm_out, "{kw_lower} {expanded}");
             }
             "osdi" | "pre_osdi" => {
                 let resolved =
                     sanitize_binary_lib_path(rest, "osdi", osdi_base_dir, pdk_vars, line_no)?;
-                let _ = writeln!(native_out, "osdi {}", format_ngspice_arg(&resolved));
+                let _ = writeln!(native_out, "{kw_lower} {}", format_ngspice_arg(&resolved));
                 osdi_libs.push(resolved.clone());
                 diagnostics.push(format!(
                     "native OSDI library `{resolved}` requires Desktop or Local Bridge (omitted from ngspice-wasm)"
@@ -230,13 +231,13 @@ pub fn build_spiceinit(
     Ok(Some(sanitized))
 }
 
-/// Discover an explicit or PDK-directory `.spiceinit` / `spinit` file on native targets.
+/// Discover an explicit or PDK-directory `.spiceinit` / `spinit` file on native targets,
+/// returning `Err` if an explicit path was supplied and does not exist.
 #[cfg(not(target_arch = "wasm32"))]
-#[must_use]
-pub fn discover_pdk_spiceinit(
+pub fn discover_pdk_spiceinit_checked(
     model_dirs: &[String],
     explicit_path: Option<&str>,
-) -> Option<(std::path::PathBuf, std::path::PathBuf)> {
+) -> Result<Option<(std::path::PathBuf, std::path::PathBuf)>, SimError> {
     use std::path::{Path, PathBuf};
 
     if let Some(explicit) = explicit_path.map(str::trim).filter(|s| !s.is_empty()) {
@@ -246,8 +247,11 @@ pub fn discover_pdk_spiceinit(
                 .parent()
                 .map(Path::to_path_buf)
                 .unwrap_or_else(|| PathBuf::from("."));
-            return Some((path, base));
+            return Ok(Some((path, base)));
         }
+        return Err(SimError::InvalidConfig(format!(
+            "explicit spiceinit file `{explicit}` was not found"
+        )));
     }
 
     for dir_str in model_dirs {
@@ -258,11 +262,23 @@ pub fn discover_pdk_spiceinit(
         for candidate in [".spiceinit", "spinit"] {
             let path = dir.join(candidate);
             if path.is_file() {
-                return Some((path, dir.to_path_buf()));
+                return Ok(Some((path, dir.to_path_buf())));
             }
         }
     }
-    None
+    Ok(None)
+}
+
+/// Discover an explicit or PDK-directory `.spiceinit` / `spinit` file on native targets.
+#[cfg(not(target_arch = "wasm32"))]
+#[must_use]
+pub fn discover_pdk_spiceinit(
+    model_dirs: &[String],
+    explicit_path: Option<&str>,
+) -> Option<(std::path::PathBuf, std::path::PathBuf)> {
+    discover_pdk_spiceinit_checked(model_dirs, explicit_path)
+        .ok()
+        .flatten()
 }
 
 fn strip_inline_semicolon_comment(line: &str) -> &str {
@@ -353,16 +369,149 @@ fn sanitize_set_directive(
         )));
     }
 
-    let var_name = trimmed.split(['=', ' ', '\t']).next().unwrap_or("").trim();
-    let var_lower = var_name.to_ascii_lowercase();
-    if !SAFE_SET_VARS.contains(&var_lower.as_str()) {
-        return Err(SimError::UnsafeDeck(format!(
-            "spiceinit line {line_no}: variable `{var_name}` is not in the safe set allowlist"
-        )));
+    let first_var = trimmed.split(['=', ' ', '\t']).next().unwrap_or("").trim();
+    if first_var.eq_ignore_ascii_case("sourcepath") {
+        let expanded = expand_safe_vars(trimmed, pdk_vars, line_no)?;
+        reject_dangerous_tokens(&expanded, line_no)?;
+        validate_sourcepath_rhs(&expanded, line_no)?;
+        return Ok(format!("{kw} {expanded}"));
+    }
+
+    let tokens = split_set_tokens(trimmed, line_no)?;
+    let mut i = 0usize;
+    while let Some(tok) = tokens.get(i) {
+        if let Some((lhs, rhs)) = tok.split_once('=') {
+            let var_lower = lhs.to_ascii_lowercase();
+            if !SAFE_SET_VARS.contains(&var_lower.as_str()) {
+                return Err(SimError::UnsafeDeck(format!(
+                    "spiceinit line {line_no}: variable `{lhs}` is not in the safe set allowlist"
+                )));
+            }
+            if rhs.is_empty() {
+                // `var= value`
+                i += 1;
+                if tokens.get(i).is_none() {
+                    return Err(SimError::InvalidConfig(format!(
+                        "spiceinit line {line_no}: missing value after `{lhs}=`"
+                    )));
+                }
+            }
+            i += 1;
+            continue;
+        }
+
+        let var_lower = tok.to_ascii_lowercase();
+        if !SAFE_SET_VARS.contains(&var_lower.as_str()) {
+            return Err(SimError::UnsafeDeck(format!(
+                "spiceinit line {line_no}: variable `{tok}` is not in the safe set allowlist"
+            )));
+        }
+        i += 1;
+        if let Some(next_tok) = tokens.get(i) {
+            if next_tok == "=" {
+                i += 1;
+                if tokens.get(i).is_none() {
+                    return Err(SimError::InvalidConfig(format!(
+                        "spiceinit line {line_no}: missing value after `{tok} =`"
+                    )));
+                }
+                i += 1;
+            } else if next_tok.starts_with('=') {
+                i += 1;
+            }
+        }
     }
 
     let expanded = expand_safe_vars(trimmed, pdk_vars, line_no)?;
+    reject_dangerous_tokens(&expanded, line_no)?;
     Ok(format!("{kw} {expanded}"))
+}
+
+fn validate_sourcepath_rhs(expanded: &str, line_no: usize) -> Result<(), SimError> {
+    let after_name = expanded
+        .get("sourcepath".len()..)
+        .unwrap_or("")
+        .trim_start();
+    let Some(rhs) = after_name.strip_prefix('=') else {
+        return Err(SimError::InvalidConfig(format!(
+            "spiceinit line {line_no}: expected `sourcepath = ...`"
+        )));
+    };
+    let rhs = rhs.trim();
+    if let Some(inner) = rhs.strip_prefix('(').and_then(|s| s.strip_suffix(')')) {
+        for item in inner.split_ascii_whitespace() {
+            if item.contains(['(', ')', ';', '`', '|', '>', '<', '"', '\'']) {
+                return Err(SimError::UnsafeDeck(format!(
+                    "spiceinit line {line_no}: unsafe token `{item}` in sourcepath"
+                )));
+            }
+        }
+        return Ok(());
+    }
+    if rhs.is_empty() || rhs.contains(['(', ')', ';', '`', '|', '>', '<']) {
+        return Err(SimError::UnsafeDeck(format!(
+            "spiceinit line {line_no}: invalid sourcepath assignment"
+        )));
+    }
+    Ok(())
+}
+
+fn split_set_tokens(input: &str, line_no: usize) -> Result<Vec<String>, SimError> {
+    let mut tokens = Vec::new();
+    let mut cur = String::new();
+    let mut quote: Option<char> = None;
+
+    for ch in input.chars() {
+        if let Some(q) = quote {
+            if ch == q {
+                quote = None;
+            } else {
+                cur.push(ch);
+            }
+            continue;
+        }
+        if ch == '"' || ch == '\'' {
+            quote = Some(ch);
+        } else if ch.is_ascii_whitespace() {
+            if !cur.is_empty() {
+                tokens.push(std::mem::take(&mut cur));
+            }
+        } else if matches!(ch, '(' | ')' | '{' | '}') {
+            return Err(SimError::UnsafeDeck(format!(
+                "spiceinit line {line_no}: unsupported delimiter `{ch}` in `set` directive"
+            )));
+        } else {
+            cur.push(ch);
+        }
+    }
+    if quote.is_some() {
+        return Err(SimError::InvalidConfig(format!(
+            "spiceinit line {line_no}: unclosed quote in `set` directive"
+        )));
+    }
+    if !cur.is_empty() {
+        tokens.push(cur);
+    }
+    if tokens.is_empty() {
+        return Err(SimError::InvalidConfig(format!(
+            "spiceinit line {line_no}: empty `set` directive"
+        )));
+    }
+    Ok(tokens)
+}
+
+fn validate_option_tokens(expanded: &str, line_no: usize) -> Result<(), SimError> {
+    for tok in expanded.split_ascii_whitespace() {
+        let valid = tok
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '=' | '.' | '+' | '-' | ','));
+        if !valid {
+            return Err(SimError::UnsafeDeck(format!(
+                "spiceinit line {line_no}: unsafe option token `{tok}`"
+            )));
+        }
+    }
+    Ok(())
 }
 
 fn sanitize_binary_lib_path(
@@ -372,16 +521,33 @@ fn sanitize_binary_lib_path(
     pdk_vars: &BTreeMap<String, String>,
     line_no: usize,
 ) -> Result<String, SimError> {
-    let unquoted = strip_matching_quotes(rest.trim());
+    let trimmed = rest.trim();
+    let (unquoted, was_quoted) = strip_matching_quotes_info(trimmed);
     if unquoted.is_empty() {
         return Err(SimError::InvalidConfig(format!(
             "spiceinit line {line_no}: missing .{expected_ext} library path"
         )));
     }
+    if unquoted.contains(['"', '\'']) || unquoted.chars().any(char::is_control) {
+        return Err(SimError::UnsafeDeck(format!(
+            "spiceinit line {line_no}: embedded quotes or control chars rejected in .{expected_ext} path"
+        )));
+    }
+    if !was_quoted && unquoted.chars().any(char::is_whitespace) {
+        return Err(SimError::UnsafeDeck(format!(
+            "spiceinit line {line_no}: multiple arguments rejected in .{expected_ext} directive"
+        )));
+    }
     let expanded = expand_safe_vars(unquoted, pdk_vars, line_no)?;
-    if expanded.contains('$') {
+    reject_dangerous_tokens(&expanded, line_no)?;
+    if expanded.contains('$') || expanded.contains(['"', '\'']) {
         return Err(SimError::InvalidConfig(format!(
-            "spiceinit line {line_no}: unresolved variable in .{expected_ext} path `{expanded}`"
+            "spiceinit line {line_no}: unresolved or unsafe token in .{expected_ext} path `{expanded}`"
+        )));
+    }
+    if expanded.split(['/', '\\']).any(|seg| seg == "..") {
+        return Err(SimError::UnsafeDeck(format!(
+            "spiceinit line {line_no}: parent traversal `..` rejected in .{expected_ext} path"
         )));
     }
 
@@ -408,20 +574,21 @@ fn sanitize_binary_lib_path(
     Ok(resolved)
 }
 
-fn strip_matching_quotes(s: &str) -> &str {
+fn strip_matching_quotes_info(s: &str) -> (&str, bool) {
     if s.len() >= 2
         && ((s.starts_with('\'') && s.ends_with('\'')) || (s.starts_with('"') && s.ends_with('"')))
     {
-        &s[1..s.len() - 1]
+        (&s[1..s.len() - 1], true)
     } else {
-        s
+        (s, false)
     }
 }
 
 fn is_absolute_path(path: &str) -> bool {
     path.starts_with('/')
         || path.starts_with('\\')
-        || (path.len() >= 3 && path.as_bytes()[1] == b':')
+        || (path.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+            && path.as_bytes().get(1) == Some(&b':'))
 }
 
 fn format_ngspice_arg(arg: &str) -> String {
@@ -473,7 +640,9 @@ fn expand_safe_vars(
             out.push('$');
             out.push_str(var_name);
         } else if let Some(val) = pdk_vars.get(var_name) {
-            if val.contains(['\n', '\r', '\0', ';', '`', '|']) {
+            if val.contains(['\n', '\r', '\0', ';', '`', '|', '>', '<', '"', '\''])
+                || val.contains("$(")
+            {
                 return Err(SimError::UnsafeDeck(format!(
                     "spiceinit line {line_no}: unsafe characters in variable `{var_name}`"
                 )));
@@ -560,5 +729,35 @@ osdi 'rel/r3_cmc.osdi'
             sanitize_spiceinit("set ngbehavior=`id`\n", None, &vars),
             Err(SimError::UnsafeDeck(_))
         ));
+        assert!(matches!(
+            sanitize_spiceinit("osdi \"evil.so\" \"fake.osdi\"\n", None, &vars),
+            Err(SimError::UnsafeDeck(_))
+        ));
+        assert!(matches!(
+            sanitize_spiceinit("osdi ../evil.osdi\n", Some("/pdks/safe"), &vars),
+            Err(SimError::UnsafeDeck(_))
+        ));
+        assert!(matches!(
+            sanitize_spiceinit("set ngbehavior=hsa evil=1\n", None, &vars),
+            Err(SimError::UnsafeDeck(_))
+        ));
+        assert!(matches!(
+            sanitize_spiceinit("set ngbehavior=hsa > /tmp/pwn\n", None, &vars),
+            Err(SimError::UnsafeDeck(_))
+        ));
+
+        let pre = sanitize_spiceinit("pre_osdi /pdks/a.osdi\n", None, &vars);
+        assert!(
+            pre.as_ref()
+                .is_ok_and(|s| s.text.contains("pre_osdi /pdks/a.osdi"))
+        );
+
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            assert!(matches!(
+                discover_pdk_spiceinit_checked(&[], Some("/definitely/missing/spiceinit_xyz")),
+                Err(SimError::InvalidConfig(_))
+            ));
+        }
     }
 }

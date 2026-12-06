@@ -10,7 +10,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::ffi::{OsStr, OsString};
-use std::io::Read;
+use std::fs;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -95,6 +96,14 @@ impl DesktopPythonHost {
             self.notify_wake();
             return;
         }
+        let resolved_script = fs::canonicalize(&script_path).unwrap_or_else(|_| {
+            if script_path.is_relative() {
+                env::current_dir()
+                    .map_or_else(|_| script_path.clone(), |cwd| cwd.join(&script_path))
+            } else {
+                script_path.clone()
+            }
+        });
 
         let cancel_flag = Arc::new(AtomicBool::new(false));
         if let Ok(mut guard) = self.cancel_flags.lock() {
@@ -112,7 +121,7 @@ impl DesktopPythonHost {
             let outcome = run_python_subprocess(
                 &python_bin,
                 sdk_dir.as_deref(),
-                &script_path,
+                &resolved_script,
                 &disc_path,
                 timeout,
                 &cancel_flag,
@@ -161,6 +170,16 @@ impl DesktopPythonHost {
     }
 }
 
+impl Drop for DesktopPythonHost {
+    fn drop(&mut self) {
+        if let Ok(guard) = self.cancel_flags.lock() {
+            for flag in guard.values() {
+                flag.store(true, Ordering::SeqCst);
+            }
+        }
+    }
+}
+
 fn discover_python_sdk_dir() -> Option<PathBuf> {
     if let Some(env_dir) = env::var_os("FERROSCHEM_PYTHON_SDK").filter(|v| !v.is_empty()) {
         let p = PathBuf::from(env_dir);
@@ -178,9 +197,12 @@ fn discover_python_sdk_dir() -> Option<PathBuf> {
             }
         }
     }
-    let manifest_sdk = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../python");
-    if manifest_sdk.join("ferroschem").is_dir() {
-        return Some(manifest_sdk);
+    #[cfg(debug_assertions)]
+    {
+        let manifest_sdk = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../python");
+        if manifest_sdk.join("ferroschem").is_dir() {
+            return Some(manifest_sdk);
+        }
     }
     None
 }
@@ -232,21 +254,39 @@ fn run_python_subprocess(
         .spawn()
         .map_err(|e| format!("failed to launch `{}`: {e}", python_bin.display()))?;
 
-    let stdout_handle = child
-        .stdout
-        .take()
-        .map(|p| thread::spawn(move || read_bounded_pipe(p, MAX_PYTHON_OUTPUT_BYTES)));
-    let stderr_handle = child
-        .stderr
-        .take()
-        .map(|p| thread::spawn(move || read_bounded_pipe(p, MAX_PYTHON_OUTPUT_BYTES)));
+    let (out_tx, out_rx) = mpsc::channel();
+    let (err_tx, err_rx) = mpsc::channel();
+    let stdout_handle = child.stdout.take().map(|p| {
+        thread::spawn(move || {
+            let _ = out_tx.send(read_bounded_pipe(p, MAX_PYTHON_OUTPUT_BYTES));
+        })
+    });
+    let stderr_handle = child.stderr.take().map(|p| {
+        thread::spawn(move || {
+            let _ = err_tx.send(read_bounded_pipe(p, MAX_PYTHON_OUTPUT_BYTES));
+        })
+    });
 
     let status = loop {
         if cancel_flag.load(Ordering::SeqCst) {
             let _ = child.kill();
             let _ = child.wait();
-            let stdout = join_pipe_reader(stdout_handle);
-            let stderr = join_pipe_reader(stderr_handle);
+            let stdout = if stdout_handle.is_some() {
+                out_rx
+                    .recv_timeout(Duration::from_millis(250))
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            };
+            let stderr = if stderr_handle.is_some() {
+                err_rx
+                    .recv_timeout(Duration::from_millis(250))
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            };
+            drop(stdout_handle);
+            drop(stderr_handle);
             return Ok(PythonScriptDelivery {
                 exit_code: None,
                 stdout,
@@ -261,8 +301,10 @@ fn run_python_subprocess(
                 if started.elapsed() >= timeout {
                     let _ = child.kill();
                     let _ = child.wait();
-                    let _ = join_pipe_reader(stdout_handle);
-                    let _ = join_pipe_reader(stderr_handle);
+                    let _ = out_rx.recv_timeout(Duration::from_millis(250));
+                    let _ = err_rx.recv_timeout(Duration::from_millis(250));
+                    drop(stdout_handle);
+                    drop(stderr_handle);
                     return Err(format!(
                         "Python script exceeded {} ms timeout",
                         timeout.as_millis()
@@ -273,15 +315,35 @@ fn run_python_subprocess(
             Err(e) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                let _ = join_pipe_reader(stdout_handle);
-                let _ = join_pipe_reader(stderr_handle);
+                let _ = out_rx.recv_timeout(Duration::from_millis(250));
+                let _ = err_rx.recv_timeout(Duration::from_millis(250));
+                drop(stdout_handle);
+                drop(stderr_handle);
                 return Err(format!("failed waiting on python3: {e}"));
             }
         }
     };
 
-    let stdout = join_pipe_reader(stdout_handle);
-    let stderr = join_pipe_reader(stderr_handle);
+    let stdout = if stdout_handle.is_some() {
+        out_rx
+            .recv_timeout(Duration::from_millis(500))
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
+    let stderr = if stderr_handle.is_some() {
+        err_rx
+            .recv_timeout(Duration::from_millis(500))
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
+    if let Some(h) = stdout_handle {
+        let _ = h.join();
+    }
+    if let Some(h) = stderr_handle {
+        let _ = h.join();
+    }
     let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
 
     Ok(PythonScriptDelivery {
@@ -293,24 +355,22 @@ fn run_python_subprocess(
     })
 }
 
-fn read_bounded_pipe<R: Read>(reader: R, max_bytes: usize) -> String {
+fn read_bounded_pipe<R: Read>(mut reader: R, max_bytes: usize) -> String {
     let mut buf = Vec::new();
-    let _ = reader
+    let _ = (&mut reader)
         .take(max_bytes.saturating_add(1) as u64)
         .read_to_end(&mut buf);
     let truncated = buf.len() > max_bytes;
     if truncated {
         buf.truncate(max_bytes);
+        // Drain excess bytes so the child process does not receive SIGPIPE.
+        let _ = io::copy(&mut reader, &mut io::sink());
     }
     let mut text = String::from_utf8_lossy(&buf).into_owned();
     if truncated {
         text.push_str("\n[output truncated at 1 MiB]");
     }
     text
-}
-
-fn join_pipe_reader(handle: Option<thread::JoinHandle<String>>) -> String {
-    handle.and_then(|h| h.join().ok()).unwrap_or_default()
 }
 
 #[cfg(test)]

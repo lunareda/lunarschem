@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "ferroschem"
 version = "0.1.0"
 description = "Pure-Python automation, parametric generation, and waveform SDK for FerroSchem"
-license = "GPL-3.0-or-later"
+license = { text = "GPL-3.0-or-later" }
 requires-python = ">=3.9"
 dependencies = []
 

@@ -164,6 +164,12 @@ pub(crate) fn read_bounded_utf8(path: &Path) -> Result<String, String> {
 
 fn find_asset_file(search_dirs: &[PathBuf], reference: &str) -> Option<PathBuf> {
     let rel = Path::new(reference);
+    if rel
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return None;
+    }
     let file_name = rel.file_name();
     let stem = rel.file_stem();
 
@@ -249,12 +255,24 @@ pub(crate) fn load_file_into_ui(
         ui.set_active_source_path(Some(source_path));
     }
 
+    let start_dir = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    if let Err(err) = ui
+        .session
+        .discover_and_load_project_files(start_dir, None, None, false)
+    {
+        ui.last_command_error = Some(format!("project config warning: {err}"));
+    }
+
     let mut search_dirs = Vec::new();
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
     {
         search_dirs.push(parent.to_path_buf());
     }
+    search_dirs.extend(ui.session.resolve_project_lib_dirs(start_dir));
     search_dirs.extend(lib_dirs.iter().cloned());
 
     let mut loaded = BTreeSet::new();
@@ -441,6 +459,24 @@ pub(crate) fn process_platform_requests(
                     })?;
                     let name = file_name_from_path(&path.to_string_lossy()).to_owned();
                     ui.deliver_script_file_and_run(&name, &code);
+                    let mut search_dirs = Vec::new();
+                    if let Some(parent) = path.parent()
+                        && !parent.as_os_str().is_empty()
+                    {
+                        search_dirs.push(parent.to_path_buf());
+                    }
+                    if let Some(doc_parent) = ui
+                        .source_path
+                        .as_deref()
+                        .and_then(|p| Path::new(p).parent())
+                        .filter(|p| !p.as_os_str().is_empty())
+                    {
+                        search_dirs.push(doc_parent.to_path_buf());
+                        search_dirs.extend(ui.session.resolve_project_lib_dirs(doc_parent));
+                    }
+                    search_dirs.extend(lib_dirs.iter().cloned());
+                    let mut loaded = BTreeSet::new();
+                    autoload_referenced_symbols(ui, &search_dirs, &mut loaded)?;
                     Ok(())
                 }),
                 None => Ok(()),
@@ -455,6 +491,8 @@ pub(crate) fn process_platform_requests(
                     None => dialogs.pick_open_python_script(),
                 };
                 if let Some(script_path) = chosen {
+                    let name = file_name_from_path(&script_path.to_string_lossy()).to_owned();
+                    ui.update_python_run_script_name(run_id, &name);
                     python_host.dispatch_run(
                         run_id,
                         script_path,
@@ -462,10 +500,7 @@ pub(crate) fn process_platform_requests(
                         timeout_ms,
                     );
                 } else {
-                    ui.deliver_python_script_result(
-                        run_id,
-                        Err("Python script selection cancelled".to_owned()),
-                    );
+                    ui.cancel_python_script_selection(run_id);
                 }
                 Ok(())
             }

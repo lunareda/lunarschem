@@ -137,6 +137,13 @@ impl ProjectConfig {
             self.scripts.allow_python = true;
         }
     }
+
+    /// Clear host-execution privilege flags (`allow_tcl_fallback` / `allow_python`) so
+    /// auto-discovered or untrusted project configs cannot silently enable subprocesses.
+    pub fn strip_privileged_flags(&mut self) {
+        self.scripts.allow_tcl_fallback = false;
+        self.scripts.allow_python = false;
+    }
 }
 
 fn extend_unique(dst: &mut Vec<String>, src: Vec<String>) {
