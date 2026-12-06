@@ -42,6 +42,8 @@ impl SessionCommandHost<'_> {
                 | "sim.run"
                 | "sim.load_raw"
                 | "sim.clear"
+                | "sim.veriloga.compile"
+                | "sim.xspice.compile"
         )
     }
 

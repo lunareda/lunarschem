@@ -9,8 +9,8 @@
 use ferroschem_netlist::{SpiceOptions, generate_spice_with_evaluator};
 use ferroschem_sim::{
     AcConfig, AnalysisConfig, AnalysisMode, DcConfig, MAX_RAW_BYTES, PrepareDiagnostic,
-    PreparedDeck, SanitizedSpiceInit, SimError, SimRequest, TranConfig, build_spiceinit,
-    expand_pdk_model_vars, parse_raw_bytes, prepare_deck,
+    PreparedDeck, SanitizedSpiceInit, SimError, SimRequest, TranConfig,
+    build_spiceinit_with_models, expand_pdk_model_vars, parse_raw_bytes, prepare_deck,
 };
 #[cfg(not(target_arch = "wasm32"))]
 use ferroschem_sim::{MAX_SPICEINIT_BYTES, discover_pdk_spiceinit_checked};
@@ -57,6 +57,7 @@ impl Session {
             "spiceinit": spiceinit_opt.as_ref().map(|s| s.text.as_str()).filter(|s| !s.trim().is_empty()),
             "spiceinit_wasm": spiceinit_opt.as_ref().map(|s| s.wasm_text.as_str()).filter(|s| !s.trim().is_empty()),
             "osdi_libs": spiceinit_opt.as_ref().map(|s| &s.osdi_libs),
+            "codemodels": spiceinit_opt.as_ref().map(|s| &s.codemodels),
         }))
     }
 
@@ -210,19 +211,21 @@ impl Session {
                 let raw = read_bounded_spiceinit(&init_path)?;
                 let base_str = base_dir.to_string_lossy().into_owned();
                 infer_pdk_root_and_name_from_ngspice_dir(&base_str, &mut pdk_vars);
-                return Ok(build_spiceinit(
+                return Ok(build_spiceinit_with_models(
                     Some(&raw),
                     Some(&base_str),
                     &self.script_runtime.config.sim.osdi_libs,
+                    &self.script_runtime.config.sim.codemodels,
                     &self.script_runtime.config.sim.extra_options,
                     &pdk_vars,
                 )?);
             }
 
-            Ok(build_spiceinit(
+            Ok(build_spiceinit_with_models(
                 None,
                 None,
                 &self.script_runtime.config.sim.osdi_libs,
+                &self.script_runtime.config.sim.codemodels,
                 &self.script_runtime.config.sim.extra_options,
                 &pdk_vars,
             )?)
@@ -237,10 +240,11 @@ impl Session {
                         || s.trim_start().starts_with("set")
                         || s.trim_start().starts_with("option")
                 });
-            Ok(build_spiceinit(
+            Ok(build_spiceinit_with_models(
                 raw_init,
                 None,
                 &self.script_runtime.config.sim.osdi_libs,
+                &self.script_runtime.config.sim.codemodels,
                 &self.script_runtime.config.sim.extra_options,
                 &pdk_vars,
             )?)

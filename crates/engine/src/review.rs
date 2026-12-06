@@ -82,6 +82,8 @@ pub(crate) fn parse_batch_steps(
                 | "ai.proposal.approve"
                 | "ai.proposal.reject"
                 | "script.eval"
+                | "sim.veriloga.compile"
+                | "sim.xspice.compile"
         ) || (!allow_library
             && matches!(cmd_id, "lib.register_symbol" | "lib.register_schematic"));
         if forbidden {

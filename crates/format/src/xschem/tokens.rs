@@ -146,7 +146,7 @@ pub fn parse_properties(raw: &str) -> Result<Properties, FormatError> {
             state = State::Begin;
         }
 
-        if ch == '"' && !escape {
+        if state == State::Value && ch == '"' && !escape {
             quote = !quote;
         }
 
@@ -275,5 +275,14 @@ mod tests {
     #[test]
     fn properties_reject_unclosed_quotes() {
         assert!(parse_properties("name=\"unclosed").is_err());
+    }
+
+    #[test]
+    fn properties_ignore_stray_bare_quote_token_matching_xschem() -> Result<(), FormatError> {
+        let props = parse_properties("name=Simulator\nvalue=\"\n.op\n\"\n\"")?;
+        assert_eq!(props.get("name"), Some("Simulator"));
+        assert_eq!(props.get("value"), Some("\n.op\n"));
+        assert!(parse_properties("name=\"unclosed").is_err());
+        Ok(())
     }
 }

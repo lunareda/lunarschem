@@ -60,6 +60,8 @@ pub struct SanitizedSpiceInit {
     pub wasm_text: String,
     /// Resolved native `.osdi` library paths referenced by `osdi` / `pre_osdi` directives.
     pub osdi_libs: Vec<String>,
+    /// Resolved native XSPICE `.cm` codemodel paths referenced by `codemodel` directives.
+    pub codemodels: Vec<String>,
     /// Non-fatal warnings (for example when `.osdi` is stripped from `wasm_text`).
     pub diagnostics: Vec<String>,
 }
@@ -85,6 +87,7 @@ pub fn sanitize_spiceinit(
     let mut native_out = String::new();
     let mut wasm_out = String::new();
     let mut osdi_libs = Vec::new();
+    let mut codemodels = Vec::new();
     let mut diagnostics = Vec::new();
 
     for (idx, raw_line) in raw.lines().enumerate() {
@@ -151,6 +154,7 @@ pub fn sanitize_spiceinit(
                 let resolved =
                     sanitize_binary_lib_path(rest, "cm", osdi_base_dir, pdk_vars, line_no)?;
                 let _ = writeln!(native_out, "codemodel {}", format_ngspice_arg(&resolved));
+                codemodels.push(resolved.clone());
                 diagnostics.push(format!(
                     "native XSPICE codemodel `{resolved}` requires Desktop or Local Bridge (omitted from ngspice-wasm)"
                 ));
@@ -170,6 +174,7 @@ pub fn sanitize_spiceinit(
         text: native_out,
         wasm_text: wasm_out,
         osdi_libs,
+        codemodels,
         diagnostics,
     })
 }
@@ -181,6 +186,25 @@ pub fn build_spiceinit(
     raw_file: Option<&str>,
     osdi_base_dir: Option<&str>,
     extra_osdi_libs: &[String],
+    extra_options: &[String],
+    pdk_vars: &BTreeMap<String, String>,
+) -> Result<Option<SanitizedSpiceInit>, SimError> {
+    build_spiceinit_with_models(
+        raw_file,
+        osdi_base_dir,
+        extra_osdi_libs,
+        &[],
+        extra_options,
+        pdk_vars,
+    )
+}
+
+/// Like [`build_spiceinit`], also staging extra compiled XSPICE `.cm` `codemodel` paths.
+pub fn build_spiceinit_with_models(
+    raw_file: Option<&str>,
+    osdi_base_dir: Option<&str>,
+    extra_osdi_libs: &[String],
+    extra_codemodels: &[String],
     extra_options: &[String],
     pdk_vars: &BTreeMap<String, String>,
 ) -> Result<Option<SanitizedSpiceInit>, SimError> {
@@ -216,7 +240,13 @@ pub fn build_spiceinit(
     for osdi in extra_osdi_libs {
         let trimmed = osdi.trim();
         if !trimmed.is_empty() {
-            let _ = writeln!(combined, "osdi {trimmed}");
+            let _ = writeln!(combined, "pre_osdi {trimmed}");
+        }
+    }
+    for cm in extra_codemodels {
+        let trimmed = cm.trim();
+        if !trimmed.is_empty() {
+            let _ = writeln!(combined, "codemodel {trimmed}");
         }
     }
 

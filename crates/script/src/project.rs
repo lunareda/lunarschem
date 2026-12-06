@@ -59,6 +59,7 @@ pub struct NetlistConfig {
 pub struct SimConfig {
     pub spiceinit: Option<String>,
     pub osdi_libs: Vec<String>,
+    pub codemodels: Vec<String>,
     pub extra_options: Vec<String>,
 }
 
@@ -127,6 +128,7 @@ impl ProjectConfig {
             self.sim.spiceinit = overlay.sim.spiceinit;
         }
         extend_unique(&mut self.sim.osdi_libs, overlay.sim.osdi_libs);
+        extend_unique(&mut self.sim.codemodels, overlay.sim.codemodels);
         extend_unique(&mut self.sim.extra_options, overlay.sim.extra_options);
 
         extend_unique(&mut self.scripts.startup, overlay.scripts.startup);

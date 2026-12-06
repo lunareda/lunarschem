@@ -137,9 +137,13 @@ export async function js_bridge_health(bridgeUrl) {
         error: json.error || ("HTTP " + resp.status),
       };
     }
+    const baseVersion = json.ngspice_version || json.backend || "connected";
+    const version = json.openvaf_version
+      ? (baseVersion + " + " + json.openvaf_version)
+      : baseVersion;
     return {
       ok: true,
-      version: json.ngspice_version || json.backend || "connected",
+      version,
     };
   } catch (err) {
     const msg = err && err.name === "AbortError"

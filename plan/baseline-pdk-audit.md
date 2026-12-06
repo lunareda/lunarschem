@@ -80,5 +80,5 @@ Golden diffs compared `/opt/xschem/bin/xschem -n -s -q -x --rcfile <sky130A>/xsc
 |---|---:|---:|---:|---|
 | **Phase 0 Baseline (2026-12-04)** | `56 / 96` (58.3%) | `6 / 108` (5.6%) | `1 / 59` (1.7%) | Baseline prior to M9 (`63 / 263`, 24.0%); 8 root-cause gaps logged above |
 | **Post-M9 Phase 3A (2026-12-04)** | `86 / 96` (89.6%) | `80 / 108` (74.1%) | `59 / 59` (100.0%) | **225 / 263 (85.6%)** with `--strict`; remaining: 28 `v { ... }` quote parse errors (`ihp-sg13g2`), 1 bus width (`C3[255:0]`), 9 `sky130A` missing `env(PDK_ROOT)`/`IGNORE` |
-| **Post-M10A** | *TBD* | *TBD* | *TBD* | Parser, recursive `@token`/`expr()`, `extra=`, bus modulo, LVS mode |
+| **Post-M10A Phase 1 (2026-12-06)** | `95 / 96` (99.0%) `--strict`; `96 / 96` (100.0%) default | `108 / 108` (100.0%) | `59 / 59` (100.0%) | **262 / 263 (99.6%)** `--strict` (`263 / 263` default): fixed stray `"` property quotes, modulo bus mapping (`C3[255:0]`), recursive `@token` + `expr()`, `extra=`/`m=` filtering, `.save`/`@savecurrent` casing/spacing, `spice_sym_def`, `lvs_netlist`/`lvs_ignore`/`short`; only GUI-interactive `sky130_tests/test_short_option.sch` fails `--strict` on unset `$IGNORE` |
 | **Post-M10B (Release Gate)** | **Target: 96 / 96** | **Target: 108 / 108** | **Target: 59 / 59** | Golden `xschem` netlist parity + live `ngspice` + Desktop/CLI/Web |

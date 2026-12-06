@@ -297,6 +297,15 @@ fn show_inspector_body(
                 }
 
                 let target = json!({ "kind": "instance", "index": idx });
+                crate::behavioral_inspector::show_behavioral_inspector_section(
+                    ui_state,
+                    ui,
+                    theme,
+                    layout,
+                    idx,
+                    &symbol,
+                    &prop_pairs,
+                );
                 show_editable_properties(ui_state, ui, theme, layout, target, &prop_pairs);
             }
         }

@@ -13,6 +13,8 @@
 )]
 
 pub mod base64;
+mod behavioral;
+mod compiled_models;
 pub mod diff;
 mod edit;
 mod edit_instance;
@@ -398,6 +400,12 @@ impl Session {
             "sim.measure" => self.cmd_sim_measure(params),
             "sim.plot.render" => self.cmd_sim_plot_render(params),
             "sim.op.summary" => self.cmd_sim_op_summary(params),
+            "sim.behavioral.presets" => self.cmd_sim_behavioral_presets(params),
+            "sim.behavioral.validate" => self.cmd_sim_behavioral_validate(params),
+            "sim.behavioral.place" => self.cmd_sim_behavioral_place(params),
+            "sim.veriloga.inspect" => self.cmd_sim_veriloga_inspect(params),
+            "sim.veriloga.compile" => self.cmd_sim_veriloga_compile(params),
+            "sim.xspice.compile" => self.cmd_sim_xspice_compile(params),
             "project.config.get" => self.cmd_project_config_get(),
             "project.config.load_toml" => self.cmd_project_config_load_toml(params),
             "project.config.load_xschemrc" => self.cmd_project_config_load_xschemrc(params),

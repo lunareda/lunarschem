@@ -9,18 +9,20 @@ use std::fmt::Write as _;
 use serde::{Deserialize, Serialize};
 
 use ferroschem_core::{
-    InlineEvaluator, Instance, PinDirection, Schematic, Symbol, SymbolResolver,
+    InlineEvaluator, Instance, PinDirection, Properties, Schematic, Symbol, SymbolResolver,
     parse_template_props, resolve_subcircuit_sheet,
 };
 
 use crate::NetlistError;
 use crate::bus::expand_label;
 use crate::connectivity::{
-    ConnectivityDiagnostic, ConnectivityGraph, GlobalKind, SymbolRole, extract_connectivity,
+    ConnectivityDiagnostic, ConnectivityGraph, ConnectivityOptions, GlobalKind, InstanceIgnoreMode,
+    SymbolRole, extract_connectivity_with_options,
 };
 use crate::spice_format::{
-    eval_inline_if_needed, expand_spice_attr_with_eval, format_spice_instance_already_checked,
-    is_pin_spice_ignored, is_spice_ignored_with_eval, subcircuit_default_params, symbol_cell_name,
+    SpiceFormatEnv, eval_inline_if_needed, expand_spice_attr_with_eval,
+    format_spice_instance_already_checked, subcircuit_default_params, subcircuit_port_names,
+    symbol_cell_name,
 };
 
 /// Maximum hierarchical `.subckt` nesting depth allowed in [`generate_spice`].
@@ -36,6 +38,10 @@ pub struct SpiceOptions {
     pub hierarchical: bool,
     #[serde(default)]
     pub strict_scripts: bool,
+    #[serde(default)]
+    pub lvs_netlist: bool,
+    #[serde(default)]
+    pub lvs_ignore: bool,
 }
 
 impl Default for SpiceOptions {
@@ -47,6 +53,8 @@ impl Default for SpiceOptions {
             spiceprefix: true,
             hierarchical: true,
             strict_scripts: false,
+            lvs_netlist: false,
+            lvs_ignore: false,
         }
     }
 }
@@ -77,20 +85,30 @@ pub fn generate_spice_with_evaluator<'e>(
     options: &SpiceOptions,
     evaluator: Option<&'e mut (dyn InlineEvaluator + 'e)>,
 ) -> Result<SpiceNetlist, NetlistError> {
+    let (effective_top_is_subckt, effective_lvs_netlist, effective_lvs_ignore) =
+        resolve_netlist_options(schematic, resolver, options);
+    let top_sub = effective_top_is_subckt || effective_lvs_netlist;
+
     let mut out = String::new();
     let mut state = EmitState {
         resolver,
         options,
+        effective_lvs_netlist,
+        effective_lvs_ignore,
+        top_sub,
         evaluator,
         globals: BTreeSet::new(),
         device_models: BTreeMap::new(),
         emitted_subckts: BTreeSet::new(),
         subcircuits: Vec::new(),
         active_stack: Vec::new(),
+        parent_stack: Vec::new(),
         diagnostics: Vec::new(),
     };
 
     let _ = writeln!(out, "** sch_path: {}", options.top_name);
+
+    let top_ignore_modes = classify_sheet_instances(schematic, &options.top_name, &mut state)?;
 
     // 1. Top-level header code (`type=netlist_commands` with `place=header`).
     let empty_graph = ConnectivityGraph::default();
@@ -100,18 +118,27 @@ pub fn generate_spice_with_evaluator<'e>(
         &options.top_name,
         CommandPlacement::Header,
         false,
+        &top_ignore_modes,
         &mut state,
         &mut out,
     )?;
 
-    // 2. Connectivity extraction for the top sheet.
-    let top_graph = extract_connectivity(schematic, resolver)?;
+    // 2. Connectivity extraction for the top sheet (reusing pre-evaluated ignore/short modes).
+    let top_graph = extract_connectivity_with_options(
+        schematic,
+        resolver,
+        &ConnectivityOptions {
+            lvs_ignore: effective_lvs_ignore,
+            respect_spice_ignore: true,
+            instance_overrides: Some(&top_ignore_modes),
+        },
+    )?;
     state.collect_globals(&top_graph);
     state
         .diagnostics
         .extend(top_graph.diagnostics.iter().cloned());
 
-    // 3. Top `.subckt` wrapper (commented unless `top_is_subckt` is true).
+    // 3. Top `.subckt` wrapper (commented unless `top_is_subckt` or `lvs_netlist` is true).
     let top_cell = symbol_cell_name(&options.top_name);
     let subckt_kw = if options.uppercase_subckt {
         ".SUBCKT"
@@ -123,7 +150,7 @@ pub fn generate_spice_with_evaluator<'e>(
     } else {
         ".ends"
     };
-    let top_prefix = if options.top_is_subckt { "" } else { "**" };
+    let top_prefix = if top_sub { "" } else { "**" };
     let _ = write!(out, "{top_prefix}{subckt_kw} {top_cell}");
     for port in &top_graph.ports {
         for sig in expand_signal_list(&port.name) {
@@ -132,11 +159,12 @@ pub fn generate_spice_with_evaluator<'e>(
     }
     let _ = writeln!(out);
 
-    // 4. Ports (`*.PININFO` when `top_is_subckt`, else `*.ipin` / `*.opin` / `*.iopin`).
+    // 4. Ports (`*.PININFO` when `top_sub`, else `*.ipin` / `*.opin` / `*.iopin`).
     emit_ports(
         schematic,
         &top_graph,
         &options.top_name,
+        &top_ignore_modes,
         &mut state,
         &mut out,
     )?;
@@ -146,6 +174,7 @@ pub fn generate_spice_with_evaluator<'e>(
         schematic,
         &top_graph,
         &options.top_name,
+        &top_ignore_modes,
         &mut state,
         &mut out,
     )?;
@@ -158,6 +187,7 @@ pub fn generate_spice_with_evaluator<'e>(
         &options.top_name,
         CommandPlacement::Body,
         false,
+        &top_ignore_modes,
         &mut state,
         &mut body_arch,
     )?;
@@ -210,6 +240,7 @@ pub fn generate_spice_with_evaluator<'e>(
         &options.top_name,
         CommandPlacement::End,
         false,
+        &top_ignore_modes,
         &mut state,
         &mut end_arch,
     )?;
@@ -228,7 +259,7 @@ pub fn generate_spice_with_evaluator<'e>(
         let _ = writeln!(out, "**** end user architecture code");
     }
 
-    if !options.top_is_subckt {
+    if !top_sub {
         let _ = writeln!(out, ".end");
     }
 
@@ -240,15 +271,57 @@ pub fn generate_spice_with_evaluator<'e>(
     })
 }
 
+fn resolve_netlist_options(
+    schematic: &Schematic,
+    resolver: &dyn SymbolResolver,
+    options: &SpiceOptions,
+) -> (bool, bool, bool) {
+    let mut top_is_subckt = options.top_is_subckt;
+    let mut lvs_netlist = options.lvs_netlist;
+    let mut lvs_ignore = options.lvs_ignore;
+
+    for inst in &schematic.instances {
+        let Some(sym) = resolve_inst_symbol(inst, resolver) else {
+            continue;
+        };
+        if sym.props.get("type").map(str::trim) != Some("netlist_options") {
+            continue;
+        }
+        if inst
+            .props
+            .get("spice_ignore")
+            .or_else(|| sym.props.get("spice_ignore"))
+            .is_some_and(is_truthy)
+        {
+            continue;
+        }
+        if inst.props.get("top_is_subckt").is_some_and(is_truthy) {
+            top_is_subckt = true;
+        }
+        if inst.props.get("lvs_netlist").is_some_and(is_truthy) {
+            lvs_netlist = true;
+        }
+        if inst.props.get("lvs_ignore").is_some_and(is_truthy) {
+            lvs_ignore = true;
+        }
+    }
+
+    (top_is_subckt, lvs_netlist, lvs_ignore)
+}
+
 struct EmitState<'r, 'e> {
     resolver: &'r dyn SymbolResolver,
     options: &'r SpiceOptions,
+    effective_lvs_netlist: bool,
+    effective_lvs_ignore: bool,
+    top_sub: bool,
     evaluator: Option<&'e mut (dyn InlineEvaluator + 'e)>,
     globals: BTreeSet<String>,
     device_models: BTreeMap<String, String>,
     emitted_subckts: BTreeSet<String>,
     subcircuits: Vec<String>,
     active_stack: Vec<String>,
+    parent_stack: Vec<(Properties, Properties)>,
     diagnostics: Vec<ConnectivityDiagnostic>,
 }
 
@@ -314,6 +387,88 @@ impl EmitState<'_, '_> {
     }
 }
 
+fn classify_sheet_instances(
+    schematic: &Schematic,
+    schematic_name: &str,
+    state: &mut EmitState<'_, '_>,
+) -> Result<Vec<InstanceIgnoreMode>, NetlistError> {
+    let hier_path = state.hier_path();
+    let mut modes = Vec::with_capacity(schematic.instances.len());
+    for (idx, inst) in schematic.instances.iter().enumerate() {
+        let Some(sym) = resolve_inst_symbol(inst, state.resolver) else {
+            modes.push(InstanceIgnoreMode::Emit);
+            continue;
+        };
+        let template_props = sym
+            .props
+            .get("template")
+            .map(parse_template_props)
+            .unwrap_or_default();
+
+        let mut mode = InstanceIgnoreMode::Emit;
+        if let Some(raw_spice) = inst
+            .props
+            .get("spice_ignore")
+            .or_else(|| template_props.get("spice_ignore"))
+            .or_else(|| sym.props.get("spice_ignore"))
+        {
+            let eval = eval_inline_if_needed(
+                raw_spice,
+                state.evaluator.as_deref_mut(),
+                idx,
+                Some(inst),
+                Some(sym),
+                schematic_name,
+                &hier_path,
+                state.options.strict_scripts,
+                &mut state.diagnostics,
+            )?;
+            mode = parse_ignore_mode(&eval);
+        }
+
+        if mode == InstanceIgnoreMode::Emit
+            && state.effective_lvs_ignore
+            && let Some(raw_lvs) = inst
+                .props
+                .get("lvs_ignore")
+                .or_else(|| template_props.get("lvs_ignore"))
+                .or_else(|| sym.props.get("lvs_ignore"))
+        {
+            let eval = eval_inline_if_needed(
+                raw_lvs,
+                state.evaluator.as_deref_mut(),
+                idx,
+                Some(inst),
+                Some(sym),
+                schematic_name,
+                &hier_path,
+                state.options.strict_scripts,
+                &mut state.diagnostics,
+            )?;
+            mode = parse_ignore_mode(&eval);
+        }
+
+        modes.push(mode);
+    }
+    Ok(modes)
+}
+
+fn parse_ignore_mode(raw: &str) -> InstanceIgnoreMode {
+    let t = raw.trim();
+    if t.eq_ignore_ascii_case("short") {
+        InstanceIgnoreMode::Short
+    } else if is_truthy(t) {
+        InstanceIgnoreMode::Skip
+    } else {
+        InstanceIgnoreMode::Emit
+    }
+}
+
+fn is_truthy(raw: &str) -> bool {
+    let t = raw.trim();
+    t.eq_ignore_ascii_case("true") || t == "1"
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CommandPlacement {
     Header,
@@ -322,12 +477,14 @@ enum CommandPlacement {
     AnyInSubckt,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn emit_netlist_commands(
     schematic: &Schematic,
     graph: &ConnectivityGraph,
     schematic_name: &str,
     placement: CommandPlacement,
     inside_subckt: bool,
+    ignore_modes: &[InstanceIgnoreMode],
     state: &mut EmitState<'_, '_>,
     out: &mut String,
 ) -> Result<(), NetlistError> {
@@ -338,6 +495,7 @@ fn emit_netlist_commands(
         schematic_name,
         placement,
         inside_subckt,
+        ignore_modes,
         state,
         &mut lines,
     )?;
@@ -362,17 +520,30 @@ fn emit_netlist_commands(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn collect_netlist_commands_lines(
     schematic: &Schematic,
     graph: &ConnectivityGraph,
     schematic_name: &str,
     placement: CommandPlacement,
     inside_subckt: bool,
+    ignore_modes: &[InstanceIgnoreMode],
     state: &mut EmitState<'_, '_>,
     out: &mut Vec<String>,
 ) -> Result<(), NetlistError> {
     let hier_path = state.hier_path();
+    let spiceprefix_enabled = state.options.spiceprefix;
+    let strict_scripts = state.options.strict_scripts;
+    let env = SpiceFormatEnv {
+        lvs_netlist: state.effective_lvs_netlist,
+        lvs_ignore: state.effective_lvs_ignore,
+        parent_inst_props: state.parent_stack.last().map(|(inst_p, _)| inst_p),
+        parent_template_props: state.parent_stack.last().map(|(_, tmpl_p)| tmpl_p),
+    };
     for (idx, inst) in schematic.instances.iter().enumerate() {
+        if ignore_modes.get(idx).copied().unwrap_or_default() != InstanceIgnoreMode::Emit {
+            continue;
+        }
         let Some(sym) = resolve_inst_symbol(inst, state.resolver) else {
             continue;
         };
@@ -384,26 +555,13 @@ fn collect_netlist_commands_lines(
             .get("template")
             .map(parse_template_props)
             .unwrap_or_default();
-        if is_spice_ignored_with_eval(
-            idx,
-            inst,
-            sym,
-            &template_props,
-            schematic_name,
-            &hier_path,
-            state.evaluator.as_deref_mut(),
-            state.options.strict_scripts,
-            &mut state.diagnostics,
-        )? {
-            continue;
-        }
         if inside_subckt {
             let only_top = inst
                 .props
                 .get("only_toplevel")
                 .or_else(|| template_props.get("only_toplevel"))
                 .or_else(|| sym.props.get("only_toplevel"))
-                .is_some_and(|v| v.trim().eq_ignore_ascii_case("true") || v.trim() == "1");
+                .is_some_and(is_truthy);
             if only_top {
                 continue;
             }
@@ -428,10 +586,11 @@ fn collect_netlist_commands_lines(
             sym,
             graph,
             schematic_name,
-            state.options.spiceprefix,
+            spiceprefix_enabled,
             &hier_path,
+            env,
             state.evaluator.as_deref_mut(),
-            state.options.strict_scripts,
+            strict_scripts,
             &mut state.diagnostics,
         )?;
         out.extend(lines);
@@ -443,10 +602,11 @@ fn emit_ports(
     schematic: &Schematic,
     graph: &ConnectivityGraph,
     schematic_name: &str,
+    ignore_modes: &[InstanceIgnoreMode],
     state: &mut EmitState<'_, '_>,
     out: &mut String,
 ) -> Result<(), NetlistError> {
-    if state.options.top_is_subckt {
+    if state.top_sub {
         if !graph.ports.is_empty() {
             let _ = write!(out, "*.PININFO ");
             for port in &graph.ports {
@@ -463,7 +623,18 @@ fn emit_ports(
     }
 
     let hier_path = state.hier_path();
+    let spiceprefix_enabled = state.options.spiceprefix;
+    let strict_scripts = state.options.strict_scripts;
+    let env = SpiceFormatEnv {
+        lvs_netlist: state.effective_lvs_netlist,
+        lvs_ignore: state.effective_lvs_ignore,
+        parent_inst_props: state.parent_stack.last().map(|(inst_p, _)| inst_p),
+        parent_template_props: state.parent_stack.last().map(|(_, tmpl_p)| tmpl_p),
+    };
     for (idx, inst) in schematic.instances.iter().enumerate() {
+        if ignore_modes.get(idx).copied().unwrap_or_default() != InstanceIgnoreMode::Emit {
+            continue;
+        }
         let Some(sym) = resolve_inst_symbol(inst, state.resolver) else {
             continue;
         };
@@ -477,10 +648,11 @@ fn emit_ports(
             sym,
             graph,
             schematic_name,
-            state.options.spiceprefix,
+            spiceprefix_enabled,
             &hier_path,
+            env,
             state.evaluator.as_deref_mut(),
-            state.options.strict_scripts,
+            strict_scripts,
             &mut state.diagnostics,
         )?;
         for line in lines {
@@ -494,12 +666,20 @@ fn emit_sheet_instances(
     schematic: &Schematic,
     graph: &ConnectivityGraph,
     schematic_name: &str,
+    ignore_modes: &[InstanceIgnoreMode],
     state: &mut EmitState<'_, '_>,
     out: &mut String,
 ) -> Result<Vec<(Instance, Symbol)>, NetlistError> {
     let mut subckts = Vec::new();
     let hier_path = state.hier_path();
+    let spiceprefix_enabled = state.options.spiceprefix;
+    let strict_scripts = state.options.strict_scripts;
+    let effective_lvs_netlist = state.effective_lvs_netlist;
+    let effective_lvs_ignore = state.effective_lvs_ignore;
     for (idx, inst) in schematic.instances.iter().enumerate() {
+        if ignore_modes.get(idx).copied().unwrap_or_default() != InstanceIgnoreMode::Emit {
+            continue;
+        }
         let Some(sym) = resolve_inst_symbol(inst, state.resolver) else {
             continue;
         };
@@ -511,35 +691,24 @@ fn emit_sheet_instances(
         if sym_type == Some("netlist_commands") {
             continue;
         }
-        let template_props = sym
-            .props
-            .get("template")
-            .map(parse_template_props)
-            .unwrap_or_default();
-        if is_spice_ignored_with_eval(
-            idx,
-            inst,
-            sym,
-            &template_props,
-            schematic_name,
-            &hier_path,
-            state.evaluator.as_deref_mut(),
-            state.options.strict_scripts,
-            &mut state.diagnostics,
-        )? {
-            continue;
-        }
 
+        let env = SpiceFormatEnv {
+            lvs_netlist: effective_lvs_netlist,
+            lvs_ignore: effective_lvs_ignore,
+            parent_inst_props: state.parent_stack.last().map(|(inst_p, _)| inst_p),
+            parent_template_props: state.parent_stack.last().map(|(_, tmpl_p)| tmpl_p),
+        };
         let lines = format_spice_instance_already_checked(
             idx,
             inst,
             sym,
             graph,
             schematic_name,
-            state.options.spiceprefix,
+            spiceprefix_enabled,
             &hier_path,
+            env,
             state.evaluator.as_deref_mut(),
-            state.options.strict_scripts,
+            strict_scripts,
             &mut state.diagnostics,
         )?;
         for line in lines {
@@ -547,14 +716,18 @@ fn emit_sheet_instances(
         }
         state.record_device_model(idx, inst, sym, graph, schematic_name)?;
 
-        if sym_type == Some("subcircuit") {
-            let is_primitive = sym
-                .props
-                .get("spice_primitive")
-                .is_some_and(|v| v.trim().eq_ignore_ascii_case("true") || v.trim() == "1");
+        let has_sym_def = inst
+            .props
+            .get("spice_sym_def")
+            .or_else(|| sym.props.get("spice_sym_def"))
+            .is_some_and(|s| !s.trim().is_empty());
+        if sym_type == Some("subcircuit") || has_sym_def {
+            let is_primitive = sym.props.get("spice_primitive").is_some_and(is_truthy);
+            let is_lvs_primitive =
+                effective_lvs_netlist && sym.props.get("lvs_primitive").is_some_and(is_truthy);
             let ignore_default_sch =
                 sym.props.get("default_schematic").map(str::trim) == Some("ignore");
-            if !is_primitive && !ignore_default_sch {
+            if !is_primitive && !is_lvs_primitive && (!ignore_default_sch || has_sym_def) {
                 subckts.push((inst.clone(), sym.clone()));
             }
         }
@@ -593,8 +766,11 @@ fn emit_subcircuit_recursive(
         });
     }
 
-    if let Some(sym_def) = sym.props.get("spice_sym_def")
-        && !sym_def.trim().is_empty()
+    if let Some(sym_def) = inst
+        .props
+        .get("spice_sym_def")
+        .or_else(|| sym.props.get("spice_sym_def"))
+        .filter(|s| !s.trim().is_empty())
     {
         state.emitted_subckts.insert(subckt_name.clone());
         state.subcircuits.push(subckt_name);
@@ -635,8 +811,20 @@ fn emit_subcircuit_recursive(
 
     state.emitted_subckts.insert(subckt_name.clone());
     state.active_stack.push(subckt_name.clone());
+    state
+        .parent_stack
+        .push((inst.props.clone(), template_props));
 
-    let sub_graph = extract_connectivity(target.schematic, state.resolver)?;
+    let sub_ignore_modes = classify_sheet_instances(target.schematic, &target.name, state)?;
+    let sub_graph = extract_connectivity_with_options(
+        target.schematic,
+        state.resolver,
+        &ConnectivityOptions {
+            lvs_ignore: state.effective_lvs_ignore,
+            respect_spice_ignore: true,
+            instance_overrides: Some(&sub_ignore_modes),
+        },
+    )?;
     state.collect_globals(&sub_graph);
     state
         .diagnostics
@@ -662,15 +850,10 @@ fn emit_subcircuit_recursive(
     };
 
     let _ = write!(out, "{subckt_kw} {subckt_name}");
-    if !sym.pins.is_empty() {
-        let mut seen_pins = BTreeSet::new();
-        for pin in &sym.pins {
-            if is_pin_spice_ignored(pin) || !seen_pins.insert(pin.name.as_str()) {
-                continue;
-            }
-            for sig in expand_signal_list(&pin.name) {
-                let _ = write!(out, " {sig}");
-            }
+    let header_ports = subcircuit_port_names(sym, state.effective_lvs_netlist);
+    if !header_ports.is_empty() {
+        for sig in header_ports {
+            let _ = write!(out, " {sig}");
         }
     } else {
         for port in &sub_graph.ports {
@@ -684,8 +867,23 @@ fn emit_subcircuit_recursive(
     }
     let _ = writeln!(out);
 
-    let child_subckts =
-        emit_sheet_instances(target.schematic, &sub_graph, &target.name, state, out)?;
+    emit_ports(
+        target.schematic,
+        &sub_graph,
+        &target.name,
+        &sub_ignore_modes,
+        state,
+        out,
+    )?;
+
+    let child_subckts = emit_sheet_instances(
+        target.schematic,
+        &sub_graph,
+        &target.name,
+        &sub_ignore_modes,
+        state,
+        out,
+    )?;
 
     let mut sub_arch = Vec::new();
     collect_netlist_commands_lines(
@@ -694,6 +892,7 @@ fn emit_subcircuit_recursive(
         &target.name,
         CommandPlacement::AnyInSubckt,
         true,
+        &sub_ignore_modes,
         state,
         &mut sub_arch,
     )?;
@@ -726,6 +925,7 @@ fn emit_subcircuit_recursive(
 
     let _ = writeln!(out, "{ends_kw}");
     state.subcircuits.push(subckt_name);
+    state.parent_stack.pop();
 
     for (child_inst, child_sym) in child_subckts {
         emit_subcircuit_recursive(&child_inst, &child_sym, state, out)?;
@@ -1069,6 +1269,194 @@ mod tests {
             .filter(|d| matches!(d, ConnectivityDiagnostic::ScriptEvalError { .. }))
             .count();
         assert_eq!(script_diags, 1);
+        Ok(())
+    }
+
+    #[test]
+    fn emits_extra_ports_filters_m_evaluates_expr_lvs_modes_and_sym_def() -> Result<(), NetlistError>
+    {
+        let mut lib = MemoryLibrary::new();
+
+        let mut mos = Symbol::default();
+        mos.props.set("type", "nmos");
+        mos.props.set(
+            "format",
+            "@spiceprefix@name @pinlist @model L=@L W=@W nf=@nf ad=@ad m=@m",
+        );
+        mos.props.set(
+            "lvs_format",
+            "@spiceprefix@name @pinlist @model L=@L W=@W m=@m",
+        );
+        mos.props.set(
+            "template",
+            "name=M1 model=nfet W=1 L=0.15 nf=1 ad=\"expr('int((@nf + 1)/2) * @W / @nf * 0.29')\" m=1 spiceprefix=X",
+        );
+        for (idx, name) in ["d", "g", "s", "b"].iter().enumerate() {
+            mos.pins.push(Pin::new(
+                *name,
+                PinDirection::InOut,
+                Point::new(0.0, (idx as f64) * 10.0),
+            ));
+        }
+        lib.insert_symbol("nfet.sym", mos);
+
+        lib.insert_symbol(
+            "devices/ipin.sym",
+            pin_sym("ipin", PinDirection::Out, None, None),
+        );
+        lib.insert_symbol(
+            "devices/opin.sym",
+            pin_sym("opin", PinDirection::In, None, None),
+        );
+        lib.insert_symbol(
+            "devices/res.sym",
+            two_pin_sym("resistor", "@name @pinlist @value", "name=R1 value=1k"),
+        );
+
+        let mut not_sym = Symbol::default();
+        not_sym.props.set("type", "subcircuit");
+        not_sym.props.set(
+            "format",
+            "@name @pinlist @VCCPIN @VSSPIN @symname W_N=@W_N L_N=@L_N m=@m",
+        );
+        not_sym.props.set("extra", "VCCPIN VSSPIN");
+        not_sym.props.set(
+            "template",
+            "name=x1 VCCPIN=VCC VSSPIN=VSS W_N=1 L_N=0.15 m=1",
+        );
+        not_sym
+            .pins
+            .push(Pin::new("y", PinDirection::Out, Point::new(20.0, 0.0)));
+        not_sym
+            .pins
+            .push(Pin::new("a", PinDirection::In, Point::new(-20.0, 0.0)));
+        lib.insert_symbol("not.sym", not_sym);
+
+        let mut not_sch = Schematic::default();
+        not_sch.wires.push(make_wire(
+            Point::new(0.0, 0.0),
+            Point::new(20.0, 0.0),
+            Some("y"),
+        ));
+        not_sch.wires.push(make_wire(
+            Point::new(0.0, 10.0),
+            Point::new(20.0, 10.0),
+            Some("a"),
+        ));
+        not_sch.wires.push(make_wire(
+            Point::new(0.0, 20.0),
+            Point::new(20.0, 20.0),
+            Some("VSSPIN"),
+        ));
+        not_sch.instances.push(make_inst(
+            "devices/opin.sym",
+            Point::new(20.0, 0.0),
+            &[("name", "p1"), ("lab", "y")],
+        ));
+        not_sch.instances.push(make_inst(
+            "devices/ipin.sym",
+            Point::new(20.0, 10.0),
+            &[("name", "p2"), ("lab", "a")],
+        ));
+        not_sch.instances.push(make_inst(
+            "nfet.sym",
+            Point::new(0.0, 0.0),
+            &[("name", "M1"), ("W", "W_N"), ("L", "L_N")],
+        ));
+        // LVS-ignored dummy resistor (shorted in LVS mode)
+        not_sch.instances.push(make_inst(
+            "devices/res.sym",
+            Point::new(100.0, 0.0),
+            &[("name", "Rdum"), ("lvs_ignore", "short")],
+        ));
+        lib.insert_schematic("not.sch", not_sch);
+
+        let mut ext_sym = Symbol::default();
+        ext_sym.props.set("type", "subcircuit");
+        ext_sym.props.set("format", "@name @pinlist @symname");
+        ext_sym.props.set(
+            "spice_sym_def",
+            ".subckt @symname OUT IN\nRext IN OUT 4.7k\n.ends",
+        );
+        ext_sym
+            .pins
+            .push(Pin::new("IN", PinDirection::In, Point::new(-20.0, 0.0)));
+        ext_sym
+            .pins
+            .push(Pin::new("OUT", PinDirection::Out, Point::new(20.0, 0.0)));
+        lib.insert_symbol("ext.sym", ext_sym);
+
+        let mut top = Schematic::default();
+        top.wires.push(make_wire(
+            Point::new(60.0, 0.0),
+            Point::new(80.0, 0.0),
+            Some("A"),
+        ));
+        top.wires.push(make_wire(
+            Point::new(120.0, 0.0),
+            Point::new(140.0, 0.0),
+            Some("Y"),
+        ));
+        top.instances.push(make_inst(
+            "not.sym",
+            Point::new(100.0, 0.0),
+            &[("name", "x1"), ("W_N", "0.5"), ("L_N", "1")],
+        ));
+        top.instances.push(make_inst(
+            "ext.sym",
+            Point::new(100.0, 0.0),
+            &[("name", "x2")],
+        ));
+
+        let sim_net = generate_spice(
+            &top,
+            &lib,
+            &SpiceOptions {
+                top_name: "top.sch".into(),
+                ..SpiceOptions::default()
+            },
+        )?;
+        assert!(
+            sim_net
+                .text
+                .contains(".subckt not y a VCCPIN VSSPIN W_N=1 L_N=0.15\n"),
+            "got:\n{}",
+            sim_net.text
+        );
+        assert!(
+            sim_net
+                .text
+                .contains("ad='int((1 + 1)/2) * W_N / 1 * 0.29'"),
+            "got:\n{}",
+            sim_net.text
+        );
+        assert!(sim_net.text.contains("Rdum"));
+        // `ext` call site pins reordered to match `spice_sym_def`'s `OUT IN` header!
+        assert!(
+            sim_net.text.contains("x2 Y A ext"),
+            "got:\n{}",
+            sim_net.text
+        );
+        assert!(
+            sim_net
+                .text
+                .contains(".subckt ext OUT IN\nRext IN OUT 4.7k\n.ends")
+        );
+
+        let lvs_net = generate_spice(
+            &top,
+            &lib,
+            &SpiceOptions {
+                top_name: "top.sch".into(),
+                lvs_netlist: true,
+                lvs_ignore: true,
+                ..SpiceOptions::default()
+            },
+        )?;
+        assert!(lvs_net.text.contains(".subckt top\n"));
+        assert!(!lvs_net.text.contains("Rdum"));
+        assert!(!lvs_net.text.contains("ad="));
+        assert!(!lvs_net.text.trim_end().ends_with(".end"));
         Ok(())
     }
 }

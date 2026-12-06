@@ -124,6 +124,8 @@ pub fn is_assistant_allowed_command(command_id: &str) -> bool {
             | "edit.undo"
             | "edit.redo"
             | "edit.history.goto"
+            | "sim.veriloga.compile"
+            | "sim.xspice.compile"
     )
 }
 
@@ -568,6 +570,8 @@ mod tests {
             "ai.proposal.reject",
             "doc.load",
             "edit.undo",
+            "sim.veriloga.compile",
+            "sim.xspice.compile",
         ] {
             assert!(
                 !tools.iter().any(|t| t.command_id == forbidden),

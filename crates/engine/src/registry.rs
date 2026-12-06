@@ -345,7 +345,9 @@ pub fn command_catalog() -> Vec<CommandMeta> {
                     "uppercase_subckt": { "type": "boolean" },
                     "spiceprefix": { "type": "boolean" },
                     "hierarchical": { "type": "boolean" },
-                    "strict_scripts": { "type": "boolean" }
+                    "strict_scripts": { "type": "boolean" },
+                    "lvs_netlist": { "type": "boolean" },
+                    "lvs_ignore": { "type": "boolean" }
                 }
             }),
         },
@@ -713,6 +715,101 @@ pub fn command_catalog() -> Vec<CommandMeta> {
             }),
         },
         CommandMeta {
+            id: "sim.behavioral.presets",
+            label: "List Behavioral B-Source Presets",
+            category: "simulation",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "category": { "type": "string" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "sim.behavioral.validate",
+            label: "Validate Behavioral B-Source Equation",
+            category: "simulation",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "required": ["expr"],
+                "properties": {
+                    "expr": { "type": "string" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "sim.behavioral.place",
+            label: "Place Behavioral Block",
+            category: "simulation",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "required": ["pos"],
+                "properties": {
+                    "pos": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+                    "preset": { "type": "string" },
+                    "symbol": { "type": "string" },
+                    "func": { "type": "string" },
+                    "name": { "type": "string" },
+                    "rot": { "type": "integer", "minimum": 0, "maximum": 3 },
+                    "flip": { "type": "boolean" },
+                    "snap": { "type": "boolean" },
+                    "props": { "type": "object" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "sim.veriloga.inspect",
+            label: "Inspect Verilog-A Module & Generate OSDI Symbol",
+            category: "simulation",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "source": { "type": "string" },
+                    "path": { "type": "string" },
+                    "osdi_path": { "type": "string" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "sim.veriloga.compile",
+            label: "Compile Verilog-A (.va) via OpenVAF to OSDI",
+            category: "simulation",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "source": { "type": "string" },
+                    "path": { "type": "string" },
+                    "filename": { "type": "string" },
+                    "cache_dir": { "type": "string" },
+                    "openvaf_bin": { "type": "string" },
+                    "register_symbol": { "type": "boolean" },
+                    "symbol_name": { "type": "string" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "sim.xspice.compile",
+            label: "Compile XSPICE Code Model (.cm)",
+            category: "simulation",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "required": ["path", "name", "allowed_dirs"],
+                "properties": {
+                    "path": { "type": "string" },
+                    "name": { "type": "string" },
+                    "allowed_dirs": { "type": "array", "items": { "type": "string" } },
+                    "cache_dir": { "type": "string" },
+                    "compiler": { "type": "string" }
+                }
+            }),
+        },
+        CommandMeta {
             id: "project.config.get",
             label: "Get Project Configuration",
             category: "project",
@@ -819,6 +916,11 @@ impl Session {
             | "sim.config.set"
             | "sim.load_raw"
             | "sim.clear"
+            | "sim.behavioral.presets"
+            | "sim.behavioral.validate"
+            | "sim.veriloga.inspect"
+            | "sim.veriloga.compile"
+            | "sim.xspice.compile"
             | "project.config.get"
             | "project.config.load_toml"
             | "project.config.load_xschemrc"
@@ -834,7 +936,8 @@ impl Session {
             | "net.inspect"
             | "netlist.spice"
             | "sim.prepare"
-            | "sim.run" => is_schematic,
+            | "sim.run"
+            | "sim.behavioral.place" => is_schematic,
             "sim.signals" | "sim.sample" | "sim.measure" | "sim.plot.render" | "sim.op.summary" => {
                 self.sim_dataset.is_some()
             }

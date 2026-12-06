@@ -21,8 +21,14 @@ pub mod behavioral;
 pub mod config;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod native;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod openvaf;
+pub mod osdi_fsym;
 pub mod raw;
 pub mod spiceinit;
+pub mod veriloga;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod xspice_cm;
 
 pub use backend::{
     DEFAULT_TIMEOUT_MS, MAX_DECK_BYTES, MAX_EXTRA_FILE_BYTES, MAX_EXTRA_FILES, MAX_LOG_BYTES,
@@ -40,13 +46,26 @@ pub use config::{
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::{NativeNgspiceBackend, validate_sandbox_includes};
+#[cfg(not(target_arch = "wasm32"))]
+pub use openvaf::{CompiledOsdi, OpenVafCompiler, OpenVafConfig};
+pub use osdi_fsym::{generate_osdi_fsym, sha256_hex, veriloga_cache_key};
 pub use raw::{MAX_RAW_BYTES, parse_raw_bytes};
 pub use spiceinit::{
     MAX_SPICEINIT_BYTES, MAX_SPICEINIT_LINES, SanitizedSpiceInit, build_spiceinit,
-    sanitize_spiceinit,
+    build_spiceinit_with_models, sanitize_spiceinit,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use spiceinit::{discover_pdk_spiceinit, discover_pdk_spiceinit_checked};
+pub use veriloga::{
+    MAX_VERILOGA_BYTES, MAX_VERILOGA_PARAMS, MAX_VERILOGA_PORTS, VerilogAModule, VerilogAParam,
+    VerilogAPort, VerilogAPortDir, is_safe_va_ident, parse_veriloga_module,
+    strip_veriloga_comments,
+};
+#[cfg(not(target_arch = "wasm32"))]
+pub use xspice_cm::{
+    CompiledCodeModel, DEFAULT_XSPICE_TIMEOUT_MS, MAX_XSPICE_SOURCE_BYTES, XspiceCmCompiler,
+    XspiceCmConfig,
+};
 
 /// Errors produced during deck preparation, safety validation, `.raw` parsing, or simulation.
 #[derive(Debug, Error)]

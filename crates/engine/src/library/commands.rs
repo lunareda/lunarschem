@@ -394,7 +394,7 @@ mod tests {
     fn lib_commands_list_search_inspect_with_precedence_and_png() -> Result<(), EngineError> {
         let mut s = Session::new();
 
-        // 1. Default session exposes all 28 built-in fundamentals cleanly.
+        // 1. Default session exposes all 31 built-in fundamentals cleanly.
         let list = s.execute("lib.list", &json!({ "category": "passives" }))?;
         assert_eq!(list["total"].as_u64(), Some(3));
 

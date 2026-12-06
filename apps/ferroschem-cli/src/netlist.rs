@@ -18,6 +18,8 @@ pub(crate) struct SpiceExportOpts {
     pub(crate) hierarchical: bool,
     pub(crate) spiceprefix: bool,
     pub(crate) strict_scripts: bool,
+    pub(crate) lvs_netlist: bool,
+    pub(crate) lvs_ignore: bool,
 }
 
 impl Default for SpiceExportOpts {
@@ -28,6 +30,8 @@ impl Default for SpiceExportOpts {
             hierarchical: true,
             spiceprefix: true,
             strict_scripts: false,
+            lvs_netlist: false,
+            lvs_ignore: false,
         }
     }
 }
@@ -102,6 +106,8 @@ pub(crate) fn parse_netlist_args(args: &[String]) -> Result<NetlistCliArgs, Stri
             "--uppercase-subckt" => opts.uppercase_subckt = true,
             "--flat" => opts.hierarchical = false,
             "--no-spiceprefix" => opts.spiceprefix = false,
+            "--lvs-netlist" => opts.lvs_netlist = true,
+            "--lvs-ignore" => opts.lvs_ignore = true,
             "--json" => json_output = true,
             "--help" | "-h" => {
                 print_usage();
@@ -154,6 +160,8 @@ pub(crate) fn netlist_session(
                 "hierarchical": opts.hierarchical,
                 "spiceprefix": opts.spiceprefix,
                 "strict_scripts": opts.strict_scripts,
+                "lvs_netlist": opts.lvs_netlist,
+                "lvs_ignore": opts.lvs_ignore,
             }),
         )
         .map_err(|e| e.to_string())
@@ -209,6 +217,8 @@ mod tests {
             "--uppercase-subckt".into(),
             "--flat".into(),
             "--no-spiceprefix".into(),
+            "--lvs-netlist".into(),
+            "--lvs-ignore".into(),
             "--json".into(),
             "-o".into(),
             "cmos.spice".into(),
@@ -220,6 +230,8 @@ mod tests {
         assert!(n.opts.uppercase_subckt);
         assert!(!n.opts.hierarchical);
         assert!(!n.opts.spiceprefix);
+        assert!(n.opts.lvs_netlist);
+        assert!(n.opts.lvs_ignore);
         assert!(n.json_output);
 
         assert!(parse_netlist_args(&["--unknown".into()]).is_err());

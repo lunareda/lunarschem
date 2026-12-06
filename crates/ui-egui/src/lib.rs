@@ -18,6 +18,7 @@
 pub mod actions;
 pub mod app;
 pub mod assistant_panel;
+mod behavioral_inspector;
 pub mod browser;
 pub mod canvas;
 mod canvas_overlay;

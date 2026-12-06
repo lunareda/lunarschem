@@ -143,6 +143,8 @@ impl Session {
         let spiceprefix = parse_bool_param(params, "spiceprefix", true)?;
         let hierarchical = parse_bool_param(params, "hierarchical", true)?;
         let strict_scripts = parse_bool_param(params, "strict_scripts", false)?;
+        let lvs_netlist = parse_bool_param(params, "lvs_netlist", false)?;
+        let lvs_ignore = parse_bool_param(params, "lvs_ignore", false)?;
 
         let hier_path = self.hier_path();
         let sch = self.document.as_schematic().ok_or_else(|| {
@@ -164,6 +166,8 @@ impl Session {
             spiceprefix,
             hierarchical,
             strict_scripts,
+            lvs_netlist,
+            lvs_ignore,
         };
         let result = generate_spice_with_evaluator(sch, &resolver, &opts, Some(&mut evaluator))?;
         Ok(json!({

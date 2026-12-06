@@ -636,4 +636,31 @@ B 5 -2.5 -32.5 2.5 -27.5 {name=P dir=inout}
             })
         );
     }
+
+    #[test]
+    fn parses_apache_header_quotes_and_stray_trailing_property_quote() -> Result<(), FormatError> {
+        let sch_text = r#"v {xschem version=3.4.8RC file_version=1.3
+* Licensed under the Apache License, Version 2.0 (the "License");
+* distributed under the License is distributed on an "AS IS" BASIS,
+}
+G {}
+K {}
+V {}
+S {}
+F {}
+E {}
+C {simulator_commands_shown.sym} 1120 -970 0 0 {name=Simulator
+simulator=xyce
+value="
+.op
+"
+"}
+"#;
+        let sch = parse_schematic(sch_text)?;
+        assert!(sch.comment.contains(r#""AS IS""#));
+        assert_eq!(sch.instances.len(), 1);
+        assert_eq!(sch.instances[0].instance_name(), Some("Simulator"));
+        assert_eq!(sch.instances[0].props.get("value"), Some("\n.op\n"));
+        Ok(())
+    }
 }

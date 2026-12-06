@@ -13,6 +13,10 @@ use ferroschem_core::{
 use crate::NetlistError;
 use crate::bus::{expand_label, map_pin_bus_to_instances};
 use crate::connectivity::{ConnectivityDiagnostic, ConnectivityGraph};
+use crate::expr::eval_expr;
+
+/// Maximum depth for recursive `@token` / `%token` expansion inside property values.
+const MAX_TOKEN_RECURSION: usize = 8;
 
 /// Evaluate `text` through `evaluator` when `evaluator` is `Some` and `needs_eval(text)`.
 ///
@@ -116,7 +120,8 @@ pub fn symbol_cell_name(symbol_ref: &str) -> &str {
 }
 
 /// Return default subcircuit parameter `(key, value)` pairs from `sym.props["template"]`,
-/// excluding `"name"`, `"model"`, and any parameter names listed in `sym.props["extra"]`.
+/// excluding `"name"`, `"model"`, `"spiceprefix"`, `"m"`, and any parameter names listed in
+/// `sym.props["extra"]`.
 #[must_use]
 pub fn subcircuit_default_params(sym: &Symbol) -> Vec<(String, String)> {
     let template_props = sym
@@ -132,12 +137,194 @@ pub fn subcircuit_default_params(sym: &Symbol) -> Vec<(String, String)> {
 
     let mut out = Vec::new();
     for (k, v) in template_props.iter() {
-        if k == "name" || k == "model" || extra_keys.contains(k) || v.is_empty() {
+        if matches!(k, "name" | "model" | "spiceprefix" | "m")
+            || extra_keys.contains(k)
+            || v.is_empty()
+        {
             continue;
         }
         out.push((k.to_owned(), v.to_owned()));
     }
     out
+}
+
+/// Extract ordered `.subckt` port names for `sym` from its `format` (or `lvs_format` when
+/// `lvs_netlist` is true), including `@pinlist`, `@@pin`, `@#n`, and trailing extra node tokens
+/// (such as `@VCCPIN @VSSPIN`), matching `reference/xschem/src/token.c::print_spice_subckt_nodes`.
+#[must_use]
+pub fn subcircuit_port_names(sym: &Symbol, lvs_netlist: bool) -> Vec<String> {
+    let fmt = if lvs_netlist {
+        sym.props
+            .get("lvs_format")
+            .or_else(|| sym.props.get("format"))
+    } else {
+        sym.props.get("format")
+    };
+
+    let mut ports = Vec::new();
+    if let Some(format_str) = fmt {
+        let mut chars = format_str.char_indices().peekable();
+        while let Some((idx, ch)) = chars.next() {
+            if ch == '\\' {
+                chars.next();
+                continue;
+            }
+            if ch != '@' && ch != '%' {
+                continue;
+            }
+
+            let mut token_end = idx + ch.len_utf8();
+            let mut paren_depth = 0usize;
+            let mut followed_by_boundary = false;
+
+            while let Some(&(next_idx, next_ch)) = chars.peek() {
+                if next_ch == '\\' {
+                    chars.next();
+                    break;
+                }
+                if next_ch == '(' {
+                    paren_depth += 1;
+                    token_end = next_idx + 1;
+                    chars.next();
+                    continue;
+                }
+                if next_ch == ')' {
+                    if paren_depth == 0 {
+                        break;
+                    }
+                    paren_depth -= 1;
+                    token_end = next_idx + 1;
+                    chars.next();
+                    continue;
+                }
+                if paren_depth == 0 {
+                    let is_second_at = token_end == idx + ch.len_utf8() && next_ch == '@';
+                    let is_token_char =
+                        next_ch.is_ascii_alphanumeric() || matches!(next_ch, '_' | '#' | ':');
+                    if !is_second_at && !is_token_char {
+                        followed_by_boundary = next_ch.is_ascii_whitespace()
+                            || next_ch == '@'
+                            || next_ch == '%'
+                            || next_ch == ';';
+                        break;
+                    }
+                }
+                token_end = next_idx + next_ch.len_utf8();
+                chars.next();
+            }
+            if chars.peek().is_none() {
+                followed_by_boundary = true;
+            }
+
+            let raw_token = format_str.get(idx..token_end).unwrap_or("");
+            let Some(name) = raw_token.get(1..) else {
+                continue;
+            };
+            if name.is_empty() {
+                continue;
+            }
+            match name {
+                "spiceprefix" | "name" => {}
+                "symname" | "model" => break,
+                "pinlist" => append_all_symbol_pins(sym, &mut ports),
+                _ if name.starts_with('@') => {
+                    let pin_name = name.get(1..).unwrap_or("");
+                    if let Some(pin) = sym
+                        .pins
+                        .iter()
+                        .find(|p| p.name == pin_name && !is_pin_spice_ignored(p))
+                    {
+                        append_expanded_signal(&pin.name, &mut ports);
+                    }
+                }
+                _ if name.starts_with('#') => {
+                    let pin_expr = name.get(1..).unwrap_or("");
+                    let pin_ref = pin_expr.split(':').next().unwrap_or(pin_expr);
+                    let pin = if let Ok(pidx) = pin_ref.parse::<usize>() {
+                        sym.pins.get(pidx)
+                    } else {
+                        sym.pins.iter().find(|p| p.name == pin_ref)
+                    };
+                    if let Some(p) = pin
+                        && !is_pin_spice_ignored(p)
+                    {
+                        append_expanded_signal(&p.name, &mut ports);
+                    }
+                }
+                _ if followed_by_boundary => {
+                    append_expanded_signal(name, &mut ports);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    if ports.is_empty() {
+        append_all_symbol_pins(sym, &mut ports);
+        if let Some(extra) = sym.props.get("extra") {
+            for tok in extra.split_whitespace() {
+                append_expanded_signal(tok, &mut ports);
+            }
+        }
+    }
+
+    ports
+}
+
+fn append_all_symbol_pins(sym: &Symbol, out: &mut Vec<String>) {
+    let mut seen_pins = BTreeSet::new();
+    for pin in &sym.pins {
+        if is_pin_spice_ignored(pin) || !seen_pins.insert(pin.name.as_str()) {
+            continue;
+        }
+        append_expanded_signal(&pin.name, out);
+    }
+}
+
+fn append_expanded_signal(raw: &str, out: &mut Vec<String>) {
+    match expand_label(raw) {
+        Ok(exp) if !exp.is_empty() => out.extend(exp.items),
+        _ => {
+            let trimmed = raw.trim();
+            if !trimmed.is_empty() {
+                out.push(trimmed.to_owned());
+            }
+        }
+    }
+}
+
+/// Extract ordered port names from an inline `.subckt <cell_name> <p1> <p2> ...` definition
+/// inside `spice_sym_def`, stopping before `key=value` parameters.
+#[must_use]
+pub fn extract_sym_def_subckt_ports(sym_def: &str, cell_name: &str) -> Option<Vec<String>> {
+    for line in sym_def.lines() {
+        let trimmed = line.trim();
+        let mut parts = trimmed.split_whitespace();
+        let Some(kw) = parts.next() else {
+            continue;
+        };
+        if !kw.eq_ignore_ascii_case(".subckt") {
+            continue;
+        }
+        let Some(name) = parts.next() else {
+            continue;
+        };
+        if !name.eq_ignore_ascii_case(cell_name) && !name.eq_ignore_ascii_case("@symname") {
+            continue;
+        }
+        let mut ports = Vec::new();
+        for tok in parts {
+            if tok.starts_with('*') || tok.starts_with(';') {
+                break;
+            }
+            if tok.contains('=') {
+                break;
+            }
+            ports.push(tok.to_owned());
+        }
+        return Some(ports);
+    }
+    None
 }
 
 /// Expand `inst` into zero or more SPICE lines using `format=` (or default subcircuit
@@ -165,8 +352,18 @@ pub fn format_spice_instance(
     )
 }
 
+/// Ambient LVS & parent-hierarchy flags passed when formatting SPICE instances.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct SpiceFormatEnv<'a> {
+    pub(crate) lvs_netlist: bool,
+    pub(crate) lvs_ignore: bool,
+    pub(crate) parent_inst_props: Option<&'a Properties>,
+    pub(crate) parent_template_props: Option<&'a Properties>,
+}
+
 /// Expand `inst` into zero or more SPICE lines, running any inline expression
 /// (such as `tcleval(...)`) through `evaluator` after `@token` substitution.
+#[cfg_attr(not(test), allow(dead_code))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn format_spice_instance_with_evaluator<'e>(
     instance_index: usize,
@@ -189,6 +386,7 @@ pub(crate) fn format_spice_instance_with_evaluator<'e>(
         schematic_name,
         spiceprefix_enabled,
         hier_path,
+        SpiceFormatEnv::default(),
         evaluator,
         strict_scripts,
         diagnostics,
@@ -196,7 +394,7 @@ pub(crate) fn format_spice_instance_with_evaluator<'e>(
 }
 
 /// Same as [`format_spice_instance_with_evaluator`], when the caller has already
-/// checked [`is_spice_ignored_with_eval`].
+/// checked [`is_spice_ignored_with_eval`], with explicit [`SpiceFormatEnv`].
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn format_spice_instance_already_checked<'e>(
     instance_index: usize,
@@ -206,6 +404,7 @@ pub(crate) fn format_spice_instance_already_checked<'e>(
     schematic_name: &str,
     spiceprefix_enabled: bool,
     hier_path: &str,
+    env: SpiceFormatEnv<'_>,
     evaluator: Option<&mut (dyn InlineEvaluator + 'e)>,
     strict_scripts: bool,
     diagnostics: &mut Vec<ConnectivityDiagnostic>,
@@ -219,6 +418,7 @@ pub(crate) fn format_spice_instance_already_checked<'e>(
         schematic_name,
         spiceprefix_enabled,
         hier_path,
+        env,
         evaluator,
         strict_scripts,
         diagnostics,
@@ -235,6 +435,7 @@ fn format_spice_instance_inner<'e>(
     schematic_name: &str,
     spiceprefix_enabled: bool,
     hier_path: &str,
+    env: SpiceFormatEnv<'_>,
     mut evaluator: Option<&mut (dyn InlineEvaluator + 'e)>,
     strict_scripts: bool,
     diagnostics: &mut Vec<ConnectivityDiagnostic>,
@@ -262,15 +463,20 @@ fn format_spice_instance_inner<'e>(
     }
 
     let sym_type = sym.props.get("type").map(str::trim);
-    let raw_format = inst
-        .props
-        .get("format")
-        .or_else(|| sym.props.get("format"))
-        .or(if sym_type == Some("subcircuit") {
-            Some("@name @pinlist @symname")
-        } else {
-            None
-        });
+    let raw_format = if env.lvs_netlist {
+        inst.props
+            .get("lvs_format")
+            .or_else(|| sym.props.get("lvs_format"))
+            .or_else(|| inst.props.get("format"))
+            .or_else(|| sym.props.get("format"))
+    } else {
+        inst.props.get("format").or_else(|| sym.props.get("format"))
+    }
+    .or(if sym_type == Some("subcircuit") {
+        Some("@name @pinlist @symname")
+    } else {
+        None
+    });
     let Some(format_str) = raw_format else {
         return Ok(Vec::new());
     };
@@ -305,6 +511,20 @@ fn format_spice_instance_inner<'e>(
         pin_signals.push(Some(per_elem));
     }
 
+    let sym_def_raw = inst
+        .props
+        .get("spice_sym_def")
+        .or_else(|| sym.props.get("spice_sym_def"))
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let model_or_cell = resolve_prop(inst, sym, &template_props, "model")
+        .filter(|m| !m.trim().is_empty())
+        .unwrap_or_else(|| symbol_cell_name(&inst.symbol));
+    let sym_def_ports = sym_def_raw.and_then(|def| {
+        extract_sym_def_subckt_ports(def, model_or_cell)
+            .or_else(|| extract_sym_def_subckt_ports(def, symbol_cell_name(&inst.symbol)))
+    });
+
     let is_netlist_cmd = sym_type == Some("netlist_commands");
     let mut lines = Vec::new();
     for (elem_idx, scalar_name) in inst_names.iter().enumerate() {
@@ -319,6 +539,8 @@ fn format_spice_instance_inner<'e>(
             scalar_name,
             elem_idx,
             pin_signals: &pin_signals,
+            env,
+            sym_def_ports: sym_def_ports.as_deref(),
         };
         let mut expanded = expand_format_string(format_str, &ctx);
         expanded = eval_inline_if_needed(
@@ -335,6 +557,7 @@ fn format_spice_instance_inner<'e>(
         if is_netlist_cmd {
             push_raw_nonempty_lines(&expanded, &mut lines);
         } else {
+            expanded = eval_expr(&expanded);
             push_normalized_lines(&expanded, &mut lines);
         }
     }
@@ -405,9 +628,11 @@ pub(crate) fn expand_spice_attr_with_eval<'e>(
         scalar_name,
         elem_idx: 0,
         pin_signals: &empty_pins,
+        env: SpiceFormatEnv::default(),
+        sym_def_ports: None,
     };
     let expanded = expand_format_string(input, &ctx);
-    eval_inline_if_needed(
+    let evaluated = eval_inline_if_needed(
         &expanded,
         evaluator,
         instance_index,
@@ -417,7 +642,8 @@ pub(crate) fn expand_spice_attr_with_eval<'e>(
         hier_path,
         strict_scripts,
         diagnostics,
-    )
+    )?;
+    Ok(eval_expr(&evaluated))
 }
 
 fn distribute_pin_nets(
@@ -458,9 +684,21 @@ struct FormatContext<'a> {
     scalar_name: &'a str,
     elem_idx: usize,
     pin_signals: &'a [Option<Vec<Vec<String>>>],
+    env: SpiceFormatEnv<'a>,
+    sym_def_ports: Option<&'a [String]>,
 }
 
 fn expand_format_string(input: &str, ctx: &FormatContext<'_>) -> String {
+    let mut active_tokens = Vec::new();
+    expand_format_string_inner(input, ctx, 0, &mut active_tokens)
+}
+
+fn expand_format_string_inner(
+    input: &str,
+    ctx: &FormatContext<'_>,
+    depth: usize,
+    active_tokens: &mut Vec<String>,
+) -> String {
     let mut out = String::with_capacity(input.len());
     let mut chars = input.char_indices().peekable();
 
@@ -519,37 +757,27 @@ fn expand_format_string(input: &str, ctx: &FormatContext<'_>) -> String {
             continue;
         }
         let name = raw_token.get(1..).unwrap_or("");
-        resolve_spice_token(name, ctx, &mut out);
+        resolve_spice_token(ch, name, ctx, depth, active_tokens, &mut out);
     }
 
     out
 }
 
-fn resolve_spice_token(name: &str, ctx: &FormatContext<'_>, out: &mut String) {
+fn resolve_spice_token(
+    prefix: char,
+    name: &str,
+    ctx: &FormatContext<'_>,
+    depth: usize,
+    active_tokens: &mut Vec<String>,
+    out: &mut String,
+) {
     match name {
         "name" => {
             out.push_str(ctx.scalar_name);
             return;
         }
         "pinlist" => {
-            let mut seen_pins = BTreeSet::new();
-            let mut first = true;
-            for (pin_index, pin) in ctx.sym.pins.iter().enumerate() {
-                if is_pin_spice_ignored(pin) || !seen_pins.insert(pin.name.as_str()) {
-                    continue;
-                }
-                if let Some(Some(per_elem)) = ctx.pin_signals.get(pin_index)
-                    && let Some(signals) = per_elem.get(ctx.elem_idx)
-                {
-                    for sig in signals {
-                        if !first {
-                            out.push(' ');
-                        }
-                        out.push_str(sig);
-                        first = false;
-                    }
-                }
-            }
+            emit_pinlist(ctx, out);
             return;
         }
         "savecurrent" => {
@@ -557,18 +785,22 @@ fn resolve_spice_token(name: &str, ctx: &FormatContext<'_>, out: &mut String) {
                 .is_some_and(is_truthy)
                 && !ctx.scalar_name.is_empty()
             {
-                out.push_str("\n.save I(");
-                out.push_str(ctx.scalar_name);
+                out.push_str("\n.save i(");
+                out.push_str(&ctx.scalar_name.to_ascii_lowercase());
                 out.push(')');
             }
             return;
         }
+        "lvs_ignore" => {
+            out.push(if ctx.env.lvs_ignore { '1' } else { '0' });
+            return;
+        }
         "spiceprefix" => {
             if ctx.spiceprefix_enabled
-                && let Some(prefix) =
+                && let Some(prefix_val) =
                     resolve_prop(ctx.inst, ctx.sym, ctx.template_props, "spiceprefix")
             {
-                out.push_str(prefix);
+                out.push_str(prefix_val);
             }
             return;
         }
@@ -615,8 +847,103 @@ fn resolve_spice_token(name: &str, ctx: &FormatContext<'_>, out: &mut String) {
         return;
     }
 
-    if let Some(val) = resolve_prop(ctx.inst, ctx.sym, ctx.template_props, name) {
-        out.push_str(val);
+    if let Some(val) = resolve_prop_for_depth(ctx, name, depth) {
+        if (val.contains('@') || val.contains('%'))
+            && depth < MAX_TOKEN_RECURSION
+            && !active_tokens.iter().any(|t| t == name)
+        {
+            active_tokens.push(name.to_owned());
+            let nested = expand_format_string_inner(val, ctx, depth + 1, active_tokens);
+            active_tokens.pop();
+            out.push_str(&nested);
+        } else {
+            out.push_str(val);
+        }
+    } else if prefix == '%' {
+        out.push_str(name);
+    }
+}
+
+fn emit_pinlist(ctx: &FormatContext<'_>, out: &mut String) {
+    if let Some(reordered) = try_reorder_pinlist_from_sym_def(ctx) {
+        out.push_str(&reordered.join(" "));
+        return;
+    }
+
+    let mut seen_pins = BTreeSet::new();
+    let mut first = true;
+    for (pin_index, pin) in ctx.sym.pins.iter().enumerate() {
+        if is_pin_spice_ignored(pin) || !seen_pins.insert(pin.name.as_str()) {
+            continue;
+        }
+        if let Some(Some(per_elem)) = ctx.pin_signals.get(pin_index)
+            && let Some(signals) = per_elem.get(ctx.elem_idx)
+        {
+            for sig in signals {
+                if !first {
+                    out.push(' ');
+                }
+                out.push_str(sig);
+                first = false;
+            }
+        }
+    }
+}
+
+fn try_reorder_pinlist_from_sym_def(ctx: &FormatContext<'_>) -> Option<Vec<String>> {
+    let target_ports = ctx.sym_def_ports?;
+    let mut pin_map: Vec<(String, String)> = Vec::new();
+    let mut seen_pins = BTreeSet::new();
+
+    for (pin_index, pin) in ctx.sym.pins.iter().enumerate() {
+        if is_pin_spice_ignored(pin) || !seen_pins.insert(pin.name.as_str()) {
+            continue;
+        }
+        let expanded_pins = match expand_label(&pin.name) {
+            Ok(exp) if !exp.is_empty() => exp.items,
+            _ => vec![pin.name.clone()],
+        };
+        let signals = ctx
+            .pin_signals
+            .get(pin_index)
+            .and_then(Option::as_ref)
+            .and_then(|per_elem| per_elem.get(ctx.elem_idx))?;
+        if expanded_pins.len() != signals.len() {
+            return None;
+        }
+        for (pname, sig) in expanded_pins.into_iter().zip(signals.iter()) {
+            pin_map.push((pname.to_ascii_lowercase(), sig.clone()));
+        }
+    }
+
+    if target_ports.len() != pin_map.len() {
+        return None;
+    }
+
+    let mut ordered = Vec::with_capacity(target_ports.len());
+    for port in target_ports {
+        let lower = port.to_ascii_lowercase();
+        let (_, net) = pin_map.iter().find(|(p, _)| *p == lower)?;
+        ordered.push(net.clone());
+    }
+    Some(ordered)
+}
+
+fn resolve_prop_for_depth<'a>(
+    ctx: &'a FormatContext<'a>,
+    key: &str,
+    depth: usize,
+) -> Option<&'a str> {
+    if depth == 0 {
+        resolve_prop(ctx.inst, ctx.sym, ctx.template_props, key)
+    } else {
+        ctx.inst
+            .props
+            .get(key)
+            .or_else(|| ctx.env.parent_inst_props.and_then(|p| p.get(key)))
+            .or_else(|| ctx.template_props.get(key))
+            .or_else(|| ctx.sym.props.get(key))
+            .or_else(|| ctx.env.parent_template_props.and_then(|p| p.get(key)))
     }
 }
 
@@ -720,10 +1047,107 @@ fn push_normalized_lines(expanded: &str, out: &mut Vec<String>) {
             }
         }
         let trimmed = normalized.trim_end();
-        if !trimmed.is_empty() {
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let Some(save_lines) = normalize_save_or_print_line(trimmed) {
+            out.extend(save_lines);
+        } else {
             out.push(trimmed.to_owned());
         }
     }
+}
+
+fn normalize_save_or_print_line(line: &str) -> Option<Vec<String>> {
+    let mut parts = line.splitn(2, char::is_whitespace);
+    let directive = parts.next()?.trim();
+    if !directive.eq_ignore_ascii_case(".save") && !directive.eq_ignore_ascii_case(".print") {
+        return None;
+    }
+    let rest = parts.next()?.trim();
+    let lower = rest.to_ascii_lowercase();
+    if !lower.contains("v(") && !lower.contains("i(") {
+        return None;
+    }
+
+    // If `.save` only lists `v(...)` / `i(...)` probe expressions, normalize spacing,
+    // lowercase, and split any comma-separated bus signals into separate `.save` lines
+    // matching `reference/xschem/src/spice.awk:267-285`.
+    if directive.eq_ignore_ascii_case(".save")
+        && let Some(split_probes) = try_split_save_probes(&lower)
+    {
+        return Some(split_probes);
+    }
+
+    // Fallback (e.g. `.print tran v( OUT )`): lowercase and strip whitespace inside parens.
+    Some(vec![format!(
+        "{} {}",
+        directive.to_ascii_lowercase(),
+        compact_paren_whitespace(&lower)
+    )])
+}
+
+fn try_split_save_probes(lower_rest: &str) -> Option<Vec<String>> {
+    let mut out = Vec::new();
+    let mut pos = 0usize;
+    let bytes = lower_rest.as_bytes();
+    while pos < bytes.len() {
+        while pos < bytes.len() && bytes.get(pos).is_some_and(u8::is_ascii_whitespace) {
+            pos += 1;
+        }
+        if pos >= bytes.len() {
+            break;
+        }
+        let kind = match bytes.get(pos) {
+            Some(b'v') if bytes.get(pos + 1) == Some(&b'(') => 'v',
+            Some(b'i') if bytes.get(pos + 1) == Some(&b'(') => 'i',
+            _ => return None,
+        };
+        let open_idx = pos + 1;
+        let mut depth = 1usize;
+        let mut cursor = open_idx + 1;
+        while cursor < bytes.len() && depth > 0 {
+            match bytes.get(cursor) {
+                Some(b'(') => depth += 1,
+                Some(b')') => depth -= 1,
+                _ => {}
+            }
+            cursor += 1;
+        }
+        if depth != 0 {
+            return None;
+        }
+        let inner = lower_rest.get(open_idx + 1..cursor - 1)?;
+        for sig in inner.split(',') {
+            let clean: String = sig.chars().filter(|c| !c.is_whitespace()).collect();
+            if !clean.is_empty() {
+                out.push(format!(".save {kind}({clean})"));
+            }
+        }
+        pos = cursor;
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+fn compact_paren_whitespace(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '(' {
+            out.push('(');
+            while chars.peek().is_some_and(|c| c.is_whitespace()) {
+                chars.next();
+            }
+        } else if ch.is_whitespace() {
+            let next_is_close = chars.peek().copied() == Some(')');
+            if !next_is_close {
+                out.push(ch);
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    out
 }
 
 fn push_raw_nonempty_lines(expanded: &str, out: &mut Vec<String>) {
@@ -869,7 +1293,7 @@ mod tests {
         );
         assert_eq!(
             format_spice_instance(1, &sch.instances[1], &amm, &graph, "top.sch", true)?,
-            vec!["Vmeas net1 net2 0", ".save I(Vmeas)"]
+            vec!["Vmeas net1 net2 0", ".save i(vmeas)"]
         );
         assert!(
             format_spice_instance(2, &sch.instances[2], &res, &graph, "top.sch", true)?.is_empty()
@@ -1050,6 +1474,140 @@ mod tests {
             &mut diags,
         );
         assert!(matches!(err, Err(NetlistError::ScriptEval(_))));
+        Ok(())
+    }
+
+    #[test]
+    fn expands_recursive_tokens_expr_save_probes_extra_ports_and_lvs_format()
+    -> Result<(), NetlistError> {
+        let mut mos = make_mos_symbol();
+        mos.props.set(
+            "format",
+            "@spiceprefix@name @pinlist @model w=@w l=@l nf=@nf ad=@ad",
+        );
+        mos.props.set(
+            "lvs_format",
+            "@spiceprefix@name @pinlist @model w=@w l=@l m=@m",
+        );
+        mos.props.set(
+            "template",
+            "name=M1 model=nfet w=1 l=0.15 nf=1 ad=\"expr('int((@nf + 1)/2) * @w / @nf * 0.29')\" spiceprefix=X",
+        );
+
+        let mut p_inst = Properties::new();
+        p_inst.set("name", "M1");
+        p_inst.set("w", "W_N");
+        p_inst.set("nf", "1");
+        let inst = Instance {
+            symbol: "nfet.sym".into(),
+            pos: Point::default(),
+            rot: Rotation::Deg0,
+            flip: false,
+            props: p_inst,
+            embedded_symbol: None,
+        };
+        let graph = ConnectivityGraph::default();
+        let mut diags = Vec::new();
+
+        let sim_lines = format_spice_instance_already_checked(
+            0,
+            &inst,
+            &mos,
+            &graph,
+            "top.sch",
+            true,
+            "",
+            SpiceFormatEnv::default(),
+            None,
+            false,
+            &mut diags,
+        )?;
+        assert_eq!(
+            sim_lines,
+            vec![
+                "XM1 unconn unconn unconn unconn nfet w=W_N l=0.15 nf=1 ad='int((1 + 1)/2) * W_N / 1 * 0.29'"
+            ]
+        );
+
+        let lvs_lines = format_spice_instance_already_checked(
+            0,
+            &inst,
+            &mos,
+            &graph,
+            "top.sch",
+            true,
+            "",
+            SpiceFormatEnv {
+                lvs_netlist: true,
+                lvs_ignore: true,
+                ..SpiceFormatEnv::default()
+            },
+            None,
+            false,
+            &mut diags,
+        )?;
+        assert_eq!(
+            lvs_lines,
+            vec!["XM1 unconn unconn unconn unconn nfet w=W_N l=0.15 m="]
+        );
+
+        let mut probe = Symbol::default();
+        probe.props.set("type", "probe");
+        probe.props.set("format", ".save v( @#0:net_name )");
+        probe
+            .pins
+            .push(Pin::new("p", PinDirection::InOut, Point::new(0.0, 0.0)));
+        let mut lib = MemoryLibrary::new();
+        lib.insert_symbol("probe.sym", probe.clone());
+        let mut sch = Schematic::default();
+        let mut wp = Properties::new();
+        wp.set("lab", "DP");
+        sch.wires.push(Wire {
+            a: Point::new(0.0, 0.0),
+            b: Point::new(20.0, 0.0),
+            props: wp,
+        });
+        sch.instances.push(Instance {
+            symbol: "probe.sym".into(),
+            pos: Point::new(0.0, 0.0),
+            rot: Rotation::Deg0,
+            flip: false,
+            props: Properties::new(),
+            embedded_symbol: None,
+        });
+        let probe_graph = extract_connectivity(&sch, &lib)?;
+        let probe_lines =
+            format_spice_instance(0, &sch.instances[0], &probe, &probe_graph, "top.sch", true)?;
+        assert_eq!(probe_lines, vec![".save v(dp)"]);
+
+        let mut sub_sym = Symbol::default();
+        sub_sym.props.set("type", "subcircuit");
+        sub_sym.props.set(
+            "format",
+            "@name @pinlist @VCCPIN @VSSPIN @symname W_N=@W_N L_N=@L_N m=@m",
+        );
+        sub_sym.props.set("extra", "VCCPIN VSSPIN");
+        sub_sym.props.set(
+            "template",
+            "name=x1 W_N=1 L_N=0.15 m=1 VCCPIN=VCC VSSPIN=VSS",
+        );
+        sub_sym
+            .pins
+            .push(Pin::new("y", PinDirection::Out, Point::new(20.0, 0.0)));
+        sub_sym
+            .pins
+            .push(Pin::new("a", PinDirection::In, Point::new(-20.0, 0.0)));
+        assert_eq!(
+            subcircuit_port_names(&sub_sym, false),
+            vec!["y", "a", "VCCPIN", "VSSPIN"]
+        );
+        assert_eq!(
+            subcircuit_default_params(&sub_sym),
+            vec![
+                ("W_N".to_owned(), "1".to_owned()),
+                ("L_N".to_owned(), "0.15".to_owned()),
+            ]
+        );
         Ok(())
     }
 }

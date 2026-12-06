@@ -13,6 +13,22 @@ use crate::library_web::WebLibraryHost;
 
 /// Default loopback endpoint for `ferroschem-cli sim-bridge`.
 pub const DEFAULT_SIM_BRIDGE_URL: &str = "http://127.0.0.1:17410";
+
+/// Format a combined `sim-bridge` health version string including optional OpenVAF availability.
+#[must_use]
+pub fn format_bridge_health_version(
+    ngspice_version: Option<&str>,
+    openvaf_version: Option<&str>,
+) -> String {
+    let base = ngspice_version
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("connected");
+    match openvaf_version.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(opv) => format!("{base} + {opv}"),
+        None => base.to_owned(),
+    }
+}
 /// Hard cap (64 MiB) on `.raw` waveform payloads accepted from Web Worker or `sim-bridge`.
 pub const MAX_WEB_RAW_BYTES: usize = 64 * 1024 * 1024;
 const MAX_PENDING_SIM_EVENTS: usize = 32;

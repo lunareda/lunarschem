@@ -15,6 +15,7 @@
 
 pub mod bus;
 pub mod connectivity;
+pub mod expr;
 pub mod geometry;
 pub mod spice;
 pub mod spice_format;
@@ -27,16 +28,18 @@ pub use bus::{
     expand_label, map_pin_bus_to_instances,
 };
 pub use connectivity::{
-    ConnectivityDiagnostic, ConnectivityGraph, GlobalKind, MAX_CONNECTIVITY_ENTITIES, Net, PinRef,
-    PortInfo, SymbolRole, extract_connectivity,
+    ConnectivityDiagnostic, ConnectivityGraph, ConnectivityOptions, GlobalKind, InstanceIgnoreMode,
+    MAX_CONNECTIVITY_ENTITIES, Net, PinRef, PortInfo, SymbolRole, extract_connectivity,
+    extract_connectivity_with_options,
 };
+pub use expr::eval_expr;
 pub use geometry::{COORD_EPSILON, point_on_segment, points_coincident, wires_touch};
 pub use spice::{
     MAX_SUBCKT_DEPTH, SpiceNetlist, SpiceOptions, generate_spice, generate_spice_with_evaluator,
 };
 pub use spice_format::{
     format_spice_instance, is_pin_spice_ignored, is_spice_ignored, subcircuit_default_params,
-    symbol_cell_name,
+    subcircuit_port_names, symbol_cell_name,
 };
 pub use union_find::DisjointSet;
 

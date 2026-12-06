@@ -351,7 +351,7 @@ fn generates_spice_netlists_for_parsed_hierarchy_and_xschem_cmos_inv()
         assert!(flat.text.contains("R1 net2 D 10 m=1"));
         assert!(flat.text.contains("V1 net1 D 0"));
         assert!(flat.text.contains("Vmeas net2 Z 0"));
-        assert!(flat.text.contains(".save I(Vmeas)"));
+        assert!(flat.text.contains(".save i(vmeas)"));
         assert!(flat.text.contains(".global VDD"));
         assert!(!flat.text.contains("title"));
         assert!(flat.text.ends_with(".end\n"));

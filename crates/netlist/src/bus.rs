@@ -117,7 +117,9 @@ pub fn derive_bus_tap_label(bus_net: &str, tap_lab: &str) -> Option<String> {
 }
 
 /// Distribute `net_expr` signals across `instance_expr` × `pin_expr` following xschem's
-/// vectorized instance pin rules (`N == M * P`, `N == P`, or `N == 1`).
+/// vectorized instance pin rules (`(idx * P + l) % N` when `M * P` is an integer
+/// multiple of `N`, covering 1-to-1, per-instance pin bus, scalar broadcast, and
+/// modulo array-instance distribution).
 pub fn map_pin_bus_to_instances(
     instance_expr: &str,
     pin_expr: &str,
@@ -136,7 +138,7 @@ pub fn map_pin_bus_to_instances(
         actual: usize::MAX,
     })?;
 
-    if m == 0 || p == 0 || n == 0 {
+    if m == 0 || p == 0 || n == 0 || expected % n != 0 {
         return Err(NetlistError::BusWidthMismatch {
             instance: instance_expr.to_owned(),
             pin: pin_expr.to_owned(),
@@ -146,50 +148,26 @@ pub fn map_pin_bus_to_instances(
     }
 
     let mut out = Vec::with_capacity(m);
-    if n == expected {
-        for (idx, inst_name) in instances.into_iter().enumerate() {
-            let start = idx * p;
-            let end = start + p;
-            let slice = nets.get(start..end).unwrap_or(&[]);
-            out.push(InstanceBusPin {
-                instance_name: inst_name,
-                signals: slice.to_vec(),
-            });
+    for (idx, inst_name) in instances.into_iter().enumerate() {
+        let mut signals = Vec::with_capacity(p);
+        let base = idx * p;
+        for l in 0..p {
+            let sig = nets.get((base + l) % n).cloned().ok_or_else(|| {
+                NetlistError::BusWidthMismatch {
+                    instance: instance_expr.to_owned(),
+                    pin: pin_expr.to_owned(),
+                    expected,
+                    actual: n,
+                }
+            })?;
+            signals.push(sig);
         }
-        Ok(out)
-    } else if n == p {
-        for inst_name in instances {
-            out.push(InstanceBusPin {
-                instance_name: inst_name,
-                signals: nets.clone(),
-            });
-        }
-        Ok(out)
-    } else if n == 1 {
-        let Some(scalar) = nets.first() else {
-            return Err(NetlistError::BusWidthMismatch {
-                instance: instance_expr.to_owned(),
-                pin: pin_expr.to_owned(),
-                expected,
-                actual: n,
-            });
-        };
-        let broadcast = vec![scalar.clone(); p];
-        for inst_name in instances {
-            out.push(InstanceBusPin {
-                instance_name: inst_name,
-                signals: broadcast.clone(),
-            });
-        }
-        Ok(out)
-    } else {
-        Err(NetlistError::BusWidthMismatch {
-            instance: instance_expr.to_owned(),
-            pin: pin_expr.to_owned(),
-            expected,
-            actual: n,
-        })
+        out.push(InstanceBusPin {
+            instance_name: inst_name,
+            signals,
+        });
     }
+    Ok(out)
 }
 
 struct Parser<'a> {
@@ -884,6 +862,22 @@ mod tests {
                 ..
             })
         ));
+
+        let modulo_array = map_pin_bus_to_instances("C3[255:0]", "p", "NET[31:0]")?;
+        assert_eq!(modulo_array.len(), 256);
+        assert_eq!(modulo_array[0].instance_name, "C3[255]");
+        assert_eq!(modulo_array[0].signals, vec!["NET[31]"]);
+        assert_eq!(modulo_array[31].signals, vec!["NET[0]"]);
+        assert_eq!(modulo_array[32].signals, vec!["NET[31]"]);
+        assert_eq!(modulo_array[255].instance_name, "C3[0]");
+        assert_eq!(modulo_array[255].signals, vec!["NET[0]"]);
+
+        let multi_pin_modulo = map_pin_bus_to_instances("X[3:0]", "D[1:0]", "B[3:0]")?;
+        assert_eq!(multi_pin_modulo.len(), 4);
+        assert_eq!(multi_pin_modulo[0].signals, vec!["B[3]", "B[2]"]);
+        assert_eq!(multi_pin_modulo[1].signals, vec!["B[1]", "B[0]"]);
+        assert_eq!(multi_pin_modulo[2].signals, vec!["B[3]", "B[2]"]);
+        assert_eq!(multi_pin_modulo[3].signals, vec!["B[1]", "B[0]"]);
         Ok(())
     }
 }

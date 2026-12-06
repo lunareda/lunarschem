@@ -14,7 +14,7 @@ use ferroschem_engine::base64;
 use ferroschem_mcp::control::{constant_time_eq, generate_token};
 use ferroschem_sim::{
     DEFAULT_TIMEOUT_MS, MAX_DECK_BYTES, MAX_EXTRA_FILE_BYTES, MAX_EXTRA_FILES, MAX_RAW_BYTES,
-    NativeNgspiceBackend, SimBackend, SimError, SimRequest,
+    NativeNgspiceBackend, OpenVafCompiler, OpenVafConfig, SimBackend, SimError, SimRequest,
 };
 use serde_json::{Value, json};
 
@@ -33,6 +33,8 @@ pub(crate) struct SimBridgeConfig {
     pub(crate) sandbox_include_dirs: Vec<PathBuf>,
     pub(crate) timeout_ms: u64,
     pub(crate) ngspice_bin: Option<PathBuf>,
+    pub(crate) openvaf_bin: Option<PathBuf>,
+    pub(crate) osdi_cache_dir: Option<PathBuf>,
     pub(crate) json_startup: bool,
 }
 
@@ -50,6 +52,8 @@ pub(crate) fn parse_sim_bridge_args(args: &[String]) -> Result<SimBridgeConfig, 
     let mut sandbox_include_dirs = Vec::new();
     let mut timeout_ms = DEFAULT_TIMEOUT_MS;
     let mut ngspice_bin: Option<PathBuf> = None;
+    let mut openvaf_bin: Option<PathBuf> = None;
+    let mut osdi_cache_dir: Option<PathBuf> = None;
     let mut json_startup = false;
 
     let mut i = 0;
@@ -90,6 +94,12 @@ pub(crate) fn parse_sim_bridge_args(args: &[String]) -> Result<SimBridgeConfig, 
             "--ngspice" => {
                 ngspice_bin = Some(PathBuf::from(next_flag(args, &mut i, "--ngspice")?));
             }
+            "--openvaf" => {
+                openvaf_bin = Some(PathBuf::from(next_flag(args, &mut i, "--openvaf")?));
+            }
+            "--osdi-cache" => {
+                osdi_cache_dir = Some(PathBuf::from(next_flag(args, &mut i, "--osdi-cache")?));
+            }
             "--json" => {
                 json_startup = true;
             }
@@ -114,6 +124,8 @@ pub(crate) fn parse_sim_bridge_args(args: &[String]) -> Result<SimBridgeConfig, 
         sandbox_include_dirs,
         timeout_ms,
         ngspice_bin,
+        openvaf_bin,
+        osdi_cache_dir,
         json_startup,
     })
 }
@@ -125,8 +137,26 @@ pub(crate) fn run_sim_bridge(args: &[String]) -> Result<(), String> {
         None => NativeNgspiceBackend::default(),
     };
     backend.default_timeout_ms = cfg.timeout_ms;
+
+    let mut opv_cfg = OpenVafConfig {
+        timeout_ms: cfg.timeout_ms,
+        allowed_source_dirs: None,
+        ..OpenVafConfig::default()
+    };
+    if let Some(bin) = &cfg.openvaf_bin {
+        opv_cfg.binary = bin.clone();
+    }
+    if let Some(cache) = &cfg.osdi_cache_dir {
+        opv_cfg.cache_dir = cache.clone();
+    }
+    let openvaf = OpenVafCompiler::with_config(opv_cfg);
+    let openvaf_version = openvaf.probe_version().ok();
+
     if !cfg.sandbox_include_dirs.is_empty() {
-        backend.sandbox_include_dirs = Some(cfg.sandbox_include_dirs.clone());
+        let mut dirs = cfg.sandbox_include_dirs.clone();
+        let _ = std::fs::create_dir_all(&openvaf.config.cache_dir);
+        dirs.push(openvaf.config.cache_dir.clone());
+        backend.sandbox_include_dirs = Some(dirs);
     }
     let ngspice_version = backend.probe_version().map_err(|e| e.to_string())?;
 
@@ -142,6 +172,7 @@ pub(crate) fn run_sim_bridge(args: &[String]) -> Result<(), String> {
             "addr": local_addr.to_string(),
             "token": cfg.token,
             "ngspice_version": ngspice_version,
+            "openvaf_version": openvaf_version,
             "allowed_origins": cfg.allowed_origins,
         });
         println!("{info}");
@@ -156,7 +187,9 @@ pub(crate) fn run_sim_bridge(args: &[String]) -> Result<(), String> {
 
     let state = Arc::new(BridgeState {
         backend,
+        openvaf,
         ngspice_version,
+        openvaf_version,
         token: cfg.token,
         allowed_origins: cfg.allowed_origins,
         run_lock: Mutex::new(()),
@@ -180,7 +213,9 @@ pub(crate) fn run_sim_bridge(args: &[String]) -> Result<(), String> {
 
 struct BridgeState {
     backend: NativeNgspiceBackend,
+    openvaf: OpenVafCompiler,
     ngspice_version: String,
+    openvaf_version: Option<String>,
     token: String,
     allowed_origins: Vec<String>,
     run_lock: Mutex<()>,
@@ -272,10 +307,36 @@ fn handle_http_connection(mut stream: TcpStream, state: &BridgeState) -> io::Res
                 "status": "ok",
                 "backend": state.backend.name(),
                 "ngspice_version": state.ngspice_version,
+                "openvaf_available": state.openvaf_version.is_some(),
+                "openvaf_version": state.openvaf_version,
                 "max_deck_bytes": MAX_DECK_BYTES,
                 "max_raw_bytes": MAX_RAW_BYTES,
             }),
         );
+    }
+
+    if req.method == "POST" && req.path == "/v1/veriloga/compile" {
+        if !verify_bearer(req.authorization.as_deref(), &state.token) {
+            return write_json_response(
+                &mut stream,
+                401,
+                "Unauthorized",
+                allowed_origin,
+                &json!({ "error": "missing or invalid Bearer token" }),
+            );
+        }
+        let Ok(_guard) = state.run_lock.try_lock() else {
+            return write_json_response(
+                &mut stream,
+                429,
+                "Too Many Requests",
+                allowed_origin,
+                &json!({ "error": "another job is already running on sim-bridge" }),
+            );
+        };
+        let (status, reason, body) =
+            crate::sim_bridge_veriloga::handle_veriloga_compile_request(&state.openvaf, &req.body);
+        return write_json_response(&mut stream, status, reason, allowed_origin, &body);
     }
 
     if req.method == "POST" && req.path == "/v1/sim/run" {
@@ -678,11 +739,23 @@ mod tests {
             "https://custom.local".into(),
             "--timeout".into(),
             "15".into(),
+            "--openvaf".into(),
+            "/opt/openvaf/bin/openvaf".into(),
+            "--osdi-cache".into(),
+            "/tmp/osdi-cache".into(),
             "--json".into(),
         ])?;
         assert_eq!(cfg.port, 0);
         assert_eq!(cfg.token, "abc123");
         assert_eq!(cfg.timeout_ms, 15_000);
+        assert_eq!(
+            cfg.openvaf_bin.as_deref(),
+            Some(std::path::Path::new("/opt/openvaf/bin/openvaf"))
+        );
+        assert_eq!(
+            cfg.osdi_cache_dir.as_deref(),
+            Some(std::path::Path::new("/tmp/osdi-cache"))
+        );
         assert!(cfg.json_startup);
         assert_eq!(cfg.allowed_origins, vec!["https://custom.local".to_owned()]);
         assert!(parse_sim_bridge_args(&["--token".into(), "".into()]).is_err());

@@ -20,6 +20,7 @@ mod render;
 mod rpc;
 mod sim;
 mod sim_bridge;
+mod sim_bridge_veriloga;
 
 use std::env;
 use std::process::ExitCode;
@@ -81,14 +82,14 @@ pub(crate) fn print_usage() {
     println!(
         "usage:\n  \
          ferroschem-cli render <input> -o <output> [--lib <dir>]... [--descend <inst>]... [--format svg|png] [--palette dark_ic|light_cad|paper] [--width N] [--height N] [--padding F] [--grid]\n  \
-         ferroschem-cli netlist <input> [-o <output>] [--lib <dir>]... [--descend <inst>]... [--rcfile <path>] [--project <path>] [--no-rcfile] [--strict] [--top-is-subckt] [--uppercase-subckt] [--flat] [--no-spiceprefix] [--json]\n  \
+         ferroschem-cli netlist <input> [-o <output>] [--lib <dir>]... [--descend <inst>]... [--rcfile <path>] [--project <path>] [--no-rcfile] [--strict] [--top-is-subckt] [--uppercase-subckt] [--flat] [--no-spiceprefix] [--lvs-netlist] [--lvs-ignore] [--json]\n  \
          ferroschem-cli export <input> -o <output> [--format native|xschem] [--lib <dir>]... [--descend <inst>]... [--json]\n  \
          ferroschem-cli exec [<input> | --new] [--name <doc>] [--lib <dir>]... [--descend <inst>]... [--cmd <id> [<json>]]... [--batch <file|->] [--batch-label <label>] [-o <output>] [--format native|xschem] [--render <out>] [--palette <preset>] [--width N] [--height N] [--padding F] [--grid] [--netlist <out>] [--flat] [--json]\n  \
          ferroschem-cli mcp [--open <file>] [--lib <dir>]... [--descend <inst>]... | [--connect | --connect-session <file> | --addr <host:port> --token <tok>]\n  \
          ferroschem-cli rpc [--open <file> | --new] [--name <doc>] [--lib <dir>]... [--descend <inst>]... [--rcfile <path>] [--project <path>] [--no-rcfile]\n  \
          ferroschem-cli connect [--session <file> | --addr <host:port> --token <tok>] [--ping | <cmd-id> [<json>]]\n  \
          ferroschem-cli sim [<input> | --raw <file>] [--lib <dir>]... [--descend <inst>]... [--rcfile <path>] [--project <path>] [--no-rcfile] [--spiceinit <path>] [--op | --tran <step> <stop> [start] | --ac <dec|oct|lin> <pts> <f0> <f1> | --dc <src> <start> <stop> <step>] [--deck-out <file>] [--raw-out <file>] [--plot <file.svg|png>] [--signal <name>]... [--measure <name>]... [--op-summary] [--json]\n  \
-         ferroschem-cli sim-bridge [--port <N>] [--token <tok>] [--allow-origin <origin>]... [--sandbox-includes <dir>]... [--timeout <secs>] [--ngspice <bin>] [--json]\n  \
+         ferroschem-cli sim-bridge [--port <N>] [--token <tok>] [--allow-origin <origin>]... [--sandbox-includes <dir>]... [--timeout <secs>] [--ngspice <bin>] [--openvaf <bin>] [--osdi-cache <dir>] [--json]\n  \
          ferroschem-cli lib <list|search <query>|inspect <id>> [--lib <dir>]... [--library <name>] [--category <cat>] [--kind <project|pdk|user|builtin>] [--limit <N>] [--png <out.png>] [--palette <preset>] [--json]"
     );
 }

@@ -272,6 +272,23 @@ impl Default for ComponentGroup {
     }
 }
 
+/// Per-instance ignore/short override passed to [`extract_connectivity_with_options`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum InstanceIgnoreMode {
+    #[default]
+    Emit,
+    Skip,
+    Short,
+}
+
+/// Options controlling wire/instance filtering during [`extract_connectivity_with_options`].
+#[derive(Debug, Clone, Default)]
+pub struct ConnectivityOptions<'a> {
+    pub lvs_ignore: bool,
+    pub respect_spice_ignore: bool,
+    pub instance_overrides: Option<&'a [InstanceIgnoreMode]>,
+}
+
 /// Extract the spatial and named [`ConnectivityGraph`] from `schematic`, resolving
 /// external symbols via `resolver`.
 ///
@@ -285,6 +302,16 @@ impl Default for ComponentGroup {
 pub fn extract_connectivity(
     schematic: &Schematic,
     resolver: &dyn SymbolResolver,
+) -> Result<ConnectivityGraph, NetlistError> {
+    extract_connectivity_with_options(schematic, resolver, &ConnectivityOptions::default())
+}
+
+/// Extract the spatial and named [`ConnectivityGraph`] from `schematic` while honoring
+/// `lvs_ignore`, `spice_ignore`, `type=short`, and optional pre-evaluated instance overrides.
+pub fn extract_connectivity_with_options(
+    schematic: &Schematic,
+    resolver: &dyn SymbolResolver,
+    options: &ConnectivityOptions<'_>,
 ) -> Result<ConnectivityGraph, NetlistError> {
     if schematic.wires.len() > MAX_CONNECTIVITY_ENTITIES {
         return Err(NetlistError::LimitExceeded {
@@ -301,6 +328,9 @@ pub fn extract_connectivity(
     let mut bus_taps: Vec<BusTapLink> = Vec::new();
 
     for (wire_index, wire) in schematic.wires.iter().enumerate() {
+        if wire_is_ignored(wire, options) {
+            continue;
+        }
         if !wire.a.is_finite() || !wire.b.is_finite() {
             diagnostics.push(ConnectivityDiagnostic::NonFiniteGeometry {
                 kind: "wire".to_owned(),
@@ -338,6 +368,20 @@ pub fn extract_connectivity(
         if role == SymbolRole::Ignored {
             continue;
         }
+        let template_props = sym
+            .props
+            .get("template")
+            .map(parse_template_props)
+            .unwrap_or_default();
+
+        let ignore_mode = options
+            .instance_overrides
+            .and_then(|overrides| overrides.get(instance_index).copied())
+            .unwrap_or_else(|| static_instance_ignore_mode(inst, sym, &template_props, options));
+        if ignore_mode == InstanceIgnoreMode::Skip {
+            continue;
+        }
+
         if !inst.pos.is_finite() {
             diagnostics.push(ConnectivityDiagnostic::NonFiniteGeometry {
                 kind: "instance".to_owned(),
@@ -346,11 +390,6 @@ pub fn extract_connectivity(
             continue;
         }
 
-        let template_props = sym
-            .props
-            .get("template")
-            .map(parse_template_props)
-            .unwrap_or_default();
         let explicit_label = if role == SymbolRole::Label || role.is_port() {
             resolve_label(inst, sym, &template_props)
         } else {
@@ -374,6 +413,9 @@ pub fn extract_connectivity(
 
         let mut bus_tap_slot: Option<(usize, usize)> = None;
         let mut bus_bus_node: Option<usize> = None;
+        let is_short = ignore_mode == InstanceIgnoreMode::Short
+            || sym.props.get("type").map(str::trim) == Some("short");
+        let mut first_short_node: Option<usize> = None;
 
         for (pin_index, pin) in sym.pins.iter().enumerate() {
             let world_pos = transform_symbol_point(pin.pos, inst.pos, inst.rot, inst.flip);
@@ -392,6 +434,13 @@ pub fn extract_connectivity(
             }
 
             let node_id = dsu.push();
+            if is_short {
+                if let Some(root_node) = first_short_node {
+                    dsu.union(root_node, node_id);
+                } else {
+                    first_short_node = Some(node_id);
+                }
+            }
             if let Some(direction) = role.port_direction()
                 && pin_index == 0
             {
@@ -838,6 +887,65 @@ fn resolve_label(inst: &Instance, sym: &Symbol, template_props: &Properties) -> 
             .or_else(|| template_props.get("lab"))
             .or_else(|| sym.props.get("lab")),
     )
+}
+
+fn is_truthy_flag(raw: &str) -> bool {
+    let t = raw.trim();
+    t.eq_ignore_ascii_case("true") || t == "1"
+}
+
+fn wire_is_ignored(wire: &ferroschem_core::Wire, options: &ConnectivityOptions<'_>) -> bool {
+    if options.respect_spice_ignore && wire.props.get("spice_ignore").is_some_and(is_truthy_flag) {
+        return true;
+    }
+    if options.lvs_ignore && wire.props.get("lvs_ignore").is_some_and(is_truthy_flag) {
+        return true;
+    }
+    false
+}
+
+fn parse_ignore_mode(raw: &str) -> InstanceIgnoreMode {
+    let t = raw.trim();
+    if t.eq_ignore_ascii_case("short") {
+        InstanceIgnoreMode::Short
+    } else if is_truthy_flag(t) {
+        InstanceIgnoreMode::Skip
+    } else {
+        InstanceIgnoreMode::Emit
+    }
+}
+
+fn static_instance_ignore_mode(
+    inst: &Instance,
+    sym: &Symbol,
+    template_props: &Properties,
+    options: &ConnectivityOptions<'_>,
+) -> InstanceIgnoreMode {
+    if options.respect_spice_ignore
+        && let Some(raw) = inst
+            .props
+            .get("spice_ignore")
+            .or_else(|| template_props.get("spice_ignore"))
+            .or_else(|| sym.props.get("spice_ignore"))
+    {
+        let mode = parse_ignore_mode(raw);
+        if mode != InstanceIgnoreMode::Emit {
+            return mode;
+        }
+    }
+    if options.lvs_ignore
+        && let Some(raw) = inst
+            .props
+            .get("lvs_ignore")
+            .or_else(|| template_props.get("lvs_ignore"))
+            .or_else(|| sym.props.get("lvs_ignore"))
+    {
+        let mode = parse_ignore_mode(raw);
+        if mode != InstanceIgnoreMode::Emit {
+            return mode;
+        }
+    }
+    InstanceIgnoreMode::Emit
 }
 
 fn resolve_global_kind(
@@ -1335,6 +1443,100 @@ mod tests {
             d,
             ConnectivityDiagnostic::InvalidBusLabel { net, .. } if net == "BAD[3:]"
         )));
+        Ok(())
+    }
+
+    #[test]
+    fn honors_ignore_and_short_options_for_wires_and_instances() -> Result<(), NetlistError> {
+        let mut lib = MemoryLibrary::new();
+        let res = make_resistor_symbol();
+        lib.insert_symbol("res.sym", res);
+
+        let mut short_sym = Symbol::default();
+        short_sym.props.set("type", "short");
+        short_sym
+            .pins
+            .push(Pin::new("A", PinDirection::InOut, Point::new(0.0, -30.0)));
+        short_sym
+            .pins
+            .push(Pin::new("B", PinDirection::InOut, Point::new(0.0, 30.0)));
+        lib.insert_symbol("short.sym", short_sym);
+
+        let mut sch = Schematic::default();
+        // Wire 0: node A
+        sch.wires.push(make_wire(
+            Point::new(0.0, 0.0),
+            Point::new(40.0, 0.0),
+            Some("A"),
+        ));
+        // Wire 1: node B
+        sch.wires.push(make_wire(
+            Point::new(0.0, 60.0),
+            Point::new(40.0, 60.0),
+            Some("B"),
+        ));
+        // Wire 2: ignored in LVS
+        let mut lvs_wire = make_wire(
+            Point::new(100.0, 0.0),
+            Point::new(140.0, 0.0),
+            Some("IGN_W"),
+        );
+        lvs_wire.props.set("lvs_ignore", "true");
+        sch.wires.push(lvs_wire);
+
+        // Instance 0: resistor with lvs_ignore=short connecting A (0,0) and B (0,60)
+        sch.instances.push(make_inst(
+            "res.sym",
+            Point::new(0.0, 30.0),
+            Rotation::Deg0,
+            false,
+            &[("name", "Rshort"), ("lvs_ignore", "short")],
+        ));
+        // Instance 1: resistor with spice_ignore=true (should be skipped when respect_spice_ignore=true)
+        sch.instances.push(make_inst(
+            "res.sym",
+            Point::new(200.0, 30.0),
+            Rotation::Deg0,
+            false,
+            &[("name", "Rskip"), ("spice_ignore", "true")],
+        ));
+
+        let lvs_graph = extract_connectivity_with_options(
+            &sch,
+            &lib,
+            &ConnectivityOptions {
+                lvs_ignore: true,
+                respect_spice_ignore: true,
+                instance_overrides: None,
+            },
+        )?;
+        assert_eq!(lvs_graph.net_for_wire(0), lvs_graph.net_for_wire(1));
+        assert_eq!(lvs_graph.net_for_wire(2), None);
+        assert_eq!(lvs_graph.net_for_pin(1, 0), None);
+        assert!(lvs_graph.has_shorts());
+
+        // Plain `type=short` symbol also shorts its pins in default connectivity.
+        let mut short_sch = Schematic::default();
+        short_sch.wires.push(make_wire(
+            Point::new(0.0, 0.0),
+            Point::new(40.0, 0.0),
+            Some("X"),
+        ));
+        short_sch.wires.push(make_wire(
+            Point::new(0.0, 60.0),
+            Point::new(40.0, 60.0),
+            None,
+        ));
+        short_sch.instances.push(make_inst(
+            "short.sym",
+            Point::new(0.0, 30.0),
+            Rotation::Deg0,
+            false,
+            &[("name", "s1")],
+        ));
+        let sg = extract_connectivity(&short_sch, &lib)?;
+        assert_eq!(sg.net_for_wire(0), Some("X"));
+        assert_eq!(sg.net_for_wire(1), Some("X"));
         Ok(())
     }
 }

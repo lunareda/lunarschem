@@ -91,6 +91,27 @@ const BUILTIN_SPECS: &[BuiltinSpec] = &[
         fsym_text: include_str!("../../assets/fundamentals/bsource.fsym"),
     },
     BuiltinSpec {
+        id: "devices/bsource_diff.sym",
+        name: "bsource_diff",
+        category: "sources",
+        keywords: &["behavioral", "differential", "amplifier", "gain", "b"],
+        fsym_text: include_str!("../../assets/fundamentals/bsource_diff.fsym"),
+    },
+    BuiltinSpec {
+        id: "devices/comparator_ideal.sym",
+        name: "comparator_ideal",
+        category: "sources",
+        keywords: &["behavioral", "comparator", "tanh", "mixed-signal", "b"],
+        fsym_text: include_str!("../../assets/fundamentals/comparator_ideal.fsym"),
+    },
+    BuiltinSpec {
+        id: "devices/bsource_limiter.sym",
+        name: "bsource_limiter",
+        category: "sources",
+        keywords: &["behavioral", "limiter", "tanh", "saturation", "clamp", "b"],
+        fsym_text: include_str!("../../assets/fundamentals/bsource_limiter.fsym"),
+    },
+    BuiltinSpec {
         id: "devices/diode.sym",
         name: "diode",
         category: "actives",
@@ -290,15 +311,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_all_28_builtin_fundamentals_with_bounds_and_xschem_roundtrip() -> Result<(), String> {
+    fn parses_all_31_builtin_fundamentals_with_bounds_and_xschem_roundtrip() -> Result<(), String> {
         let builtins = builtin_fundamentals();
         assert!(
             builtins.parse_errors.is_empty(),
             "builtin parse errors: {:?}",
             builtins.parse_errors
         );
-        assert_eq!(builtins.entries.len(), 28);
-        assert_eq!(builtins.memory.symbol_count(), 28);
+        assert_eq!(builtins.entries.len(), 31);
+        assert_eq!(builtins.memory.symbol_count(), 31);
 
         for entry in &builtins.entries {
             let sym = builtins
