@@ -57,9 +57,19 @@ impl SymbolRole {
             Some("iopin") => Self::InOutPort,
             Some("noconn") => Self::NoConn,
             Some(
-                "title" | "netlist_commands" | "netlist_options" | "architecture"
-                | "arch_declarations" | "attributes" | "package" | "port_attributes" | "use"
-                | "logo",
+                "title"
+                | "netlist_commands"
+                | "netlist_options"
+                | "architecture"
+                | "arch_declarations"
+                | "attributes"
+                | "package"
+                | "port_attributes"
+                | "use"
+                | "logo"
+                | "timescale"
+                | "verilog_preprocessor"
+                | "generic",
             ) => Self::Ignored,
             _ if sym.pins.is_empty() => Self::Ignored,
             _ => Self::Device,

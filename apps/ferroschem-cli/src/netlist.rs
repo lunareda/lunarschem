@@ -12,7 +12,15 @@ use crate::assets::{
 };
 use crate::print_usage;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum NetlistFormat {
+    #[default]
+    Spice,
+    Verilog,
+}
+
 pub(crate) struct SpiceExportOpts {
+    pub(crate) format: NetlistFormat,
     pub(crate) top_is_subckt: bool,
     pub(crate) uppercase_subckt: bool,
     pub(crate) hierarchical: bool,
@@ -20,11 +28,15 @@ pub(crate) struct SpiceExportOpts {
     pub(crate) strict_scripts: bool,
     pub(crate) lvs_netlist: bool,
     pub(crate) lvs_ignore: bool,
+    pub(crate) verilog_2001: bool,
+    pub(crate) bitblast: bool,
+    pub(crate) split_files: bool,
 }
 
 impl Default for SpiceExportOpts {
     fn default() -> Self {
         Self {
+            format: NetlistFormat::Spice,
             top_is_subckt: false,
             uppercase_subckt: false,
             hierarchical: true,
@@ -32,6 +44,9 @@ impl Default for SpiceExportOpts {
             strict_scripts: false,
             lvs_netlist: false,
             lvs_ignore: false,
+            verilog_2001: false,
+            bitblast: false,
+            split_files: false,
         }
     }
 }
@@ -57,6 +72,7 @@ pub(crate) fn parse_netlist_args(args: &[String]) -> Result<NetlistCliArgs, Stri
     let mut project: Option<PathBuf> = None;
     let mut no_rcfile = false;
     let mut opts = SpiceExportOpts::default();
+    let mut explicit_format: Option<NetlistFormat> = None;
     let mut json_output = false;
 
     let mut i = 0;
@@ -101,6 +117,24 @@ pub(crate) fn parse_netlist_args(args: &[String]) -> Result<NetlistCliArgs, Stri
                 project = Some(PathBuf::from(val));
             }
             "--no-rcfile" => no_rcfile = true,
+            "--format" => {
+                i += 1;
+                let val = args
+                    .get(i)
+                    .ok_or_else(|| "missing format after `--format`".to_owned())?;
+                explicit_format = Some(match val.to_ascii_lowercase().as_str() {
+                    "spice" => NetlistFormat::Spice,
+                    "verilog" => NetlistFormat::Verilog,
+                    other => {
+                        return Err(format!(
+                            "unknown netlist format `{other}` (expected `spice` or `verilog`)"
+                        ));
+                    }
+                });
+            }
+            "--verilog-2001" => opts.verilog_2001 = true,
+            "--bitblast" => opts.bitblast = true,
+            "--split-files" => opts.split_files = true,
             "--strict" => opts.strict_scripts = true,
             "--top-is-subckt" => opts.top_is_subckt = true,
             "--uppercase-subckt" => opts.uppercase_subckt = true,
@@ -128,6 +162,15 @@ pub(crate) fn parse_netlist_args(args: &[String]) -> Result<NetlistCliArgs, Stri
     }
 
     let input = input.ok_or_else(|| "missing <input> file path".to_owned())?;
+    opts.format = explicit_format.unwrap_or_else(|| {
+        if let Some(out) = output.as_ref()
+            && let Some(ext) = out.extension().and_then(|e| e.to_str())
+            && matches!(ext.to_ascii_lowercase().as_str(), "v" | "sv")
+        {
+            return NetlistFormat::Verilog;
+        }
+        NetlistFormat::Spice
+    });
     Ok(NetlistCliArgs {
         input,
         output,
@@ -151,20 +194,42 @@ pub(crate) fn netlist_session(
         autoload_hierarchy_for_netlist(session, search_dirs, loaded_files)?;
     }
 
-    session
-        .execute(
-            "netlist.spice",
-            &json!({
-                "top_is_subckt": opts.top_is_subckt,
-                "uppercase_subckt": opts.uppercase_subckt,
-                "hierarchical": opts.hierarchical,
-                "spiceprefix": opts.spiceprefix,
-                "strict_scripts": opts.strict_scripts,
-                "lvs_netlist": opts.lvs_netlist,
-                "lvs_ignore": opts.lvs_ignore,
-            }),
-        )
-        .map_err(|e| e.to_string())
+    match opts.format {
+        NetlistFormat::Spice => session
+            .execute(
+                "netlist.spice",
+                &json!({
+                    "top_is_subckt": opts.top_is_subckt,
+                    "uppercase_subckt": opts.uppercase_subckt,
+                    "hierarchical": opts.hierarchical,
+                    "spiceprefix": opts.spiceprefix,
+                    "strict_scripts": opts.strict_scripts,
+                    "lvs_netlist": opts.lvs_netlist,
+                    "lvs_ignore": opts.lvs_ignore,
+                }),
+            )
+            .map_err(|e| e.to_string()),
+        NetlistFormat::Verilog => session
+            .execute(
+                "netlist.verilog",
+                &json!({
+                    "hierarchical": opts.hierarchical,
+                    "verilog_2001": opts.verilog_2001,
+                    "bitblast": opts.bitblast,
+                    "split_files": opts.split_files,
+                    "strict_scripts": opts.strict_scripts,
+                    "lvs_ignore": opts.lvs_ignore,
+                }),
+            )
+            .map_err(|e| e.to_string()),
+    }
+}
+
+fn validate_split_filename(name: &str) -> Result<(), String> {
+    if name.is_empty() || name.contains('/') || name.contains('\\') || name.contains("..") {
+        return Err(format!("unsafe split output filename `{name}`"));
+    }
+    Ok(())
 }
 
 pub(crate) fn run_netlist(args: &[String]) -> Result<(), String> {
@@ -180,13 +245,43 @@ pub(crate) fn run_netlist(args: &[String]) -> Result<(), String> {
 
     let result = netlist_session(&mut session, &search_dirs, &mut loaded_files, &parsed.opts)?;
 
+    if parsed.opts.split_files
+        && parsed.opts.format == NetlistFormat::Verilog
+        && !parsed.json_output
+        && let Some(out_dir) = &parsed.output
+    {
+        let files = result
+            .get("files")
+            .and_then(Value::as_object)
+            .ok_or_else(|| "missing `files` in split verilog output".to_owned())?;
+        for (filename, content_val) in files {
+            validate_split_filename(filename)?;
+            let content = content_val
+                .as_str()
+                .ok_or_else(|| format!("non-string content for split file `{filename}`"))?;
+            write_file_with_dirs(&out_dir.join(filename), content.as_bytes())?;
+        }
+        println!(
+            "netlisted {} -> {} ({} files)",
+            parsed.input.display(),
+            out_dir.display(),
+            files.len()
+        );
+        return Ok(());
+    }
+
+    let text_field = match parsed.opts.format {
+        NetlistFormat::Spice => "spice",
+        NetlistFormat::Verilog => "verilog",
+    };
+
     let output_text = if parsed.json_output {
         serde_json::to_string_pretty(&result).map_err(|e| e.to_string())?
     } else {
         result
-            .get("spice")
+            .get(text_field)
             .and_then(Value::as_str)
-            .ok_or_else(|| "missing `spice` in netlist output".to_owned())?
+            .ok_or_else(|| format!("missing `{text_field}` in netlist output"))?
             .to_owned()
     };
 
@@ -233,7 +328,32 @@ mod tests {
         assert!(n.opts.lvs_netlist);
         assert!(n.opts.lvs_ignore);
         assert!(n.json_output);
+        assert_eq!(n.opts.format, NetlistFormat::Spice);
 
+        let v_args = vec![
+            "top.sch".into(),
+            "--verilog-2001".into(),
+            "--bitblast".into(),
+            "--split-files".into(),
+            "-o".into(),
+            "top.v".into(),
+        ];
+        let v = parse_netlist_args(&v_args)?;
+        assert_eq!(v.opts.format, NetlistFormat::Verilog);
+        assert!(v.opts.verilog_2001);
+        assert!(v.opts.bitblast);
+        assert!(v.opts.split_files);
+
+        let v_explicit =
+            parse_netlist_args(&["top.sch".into(), "--format".into(), "verilog".into()])?;
+        assert_eq!(v_explicit.opts.format, NetlistFormat::Verilog);
+
+        assert!(validate_split_filename("top.v").is_ok());
+        assert!(validate_split_filename("../evil.v").is_err());
+        assert!(validate_split_filename("dir/evil.v").is_err());
+        assert!(
+            parse_netlist_args(&["--format".into(), "bogus".into(), "top.sch".into()]).is_err()
+        );
         assert!(parse_netlist_args(&["--unknown".into()]).is_err());
         assert!(parse_netlist_args(&[]).is_err());
         Ok(())

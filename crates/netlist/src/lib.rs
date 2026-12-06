@@ -17,9 +17,12 @@ pub mod bus;
 pub mod connectivity;
 pub mod expr;
 pub mod geometry;
+pub mod hdl;
 pub mod spice;
 pub mod spice_format;
 pub mod union_find;
+pub mod verilog;
+pub mod verilog_format;
 
 use ferroschem_core::{EmptyResolver, Schematic};
 
@@ -42,6 +45,13 @@ pub use spice_format::{
     subcircuit_port_names, symbol_cell_name,
 };
 pub use union_find::DisjointSet;
+pub use verilog::{
+    VerilogNetlist, VerilogOptions, generate_verilog, generate_verilog_with_evaluator,
+};
+pub use verilog_format::{
+    VerilogFormatConfig, VerilogParamDecl, VerilogPortDecl, extract_verilog_params,
+    format_verilog_instance, is_pin_verilog_ignored,
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum NetlistError {
@@ -69,4 +79,9 @@ pub enum NetlistError {
 /// Generate a SPICE netlist with default options and an [`EmptyResolver`].
 pub fn spice(schematic: &Schematic) -> Result<String, NetlistError> {
     generate_spice(schematic, &EmptyResolver, &SpiceOptions::default()).map(|n| n.text)
+}
+
+/// Generate a Verilog netlist with default options and an [`EmptyResolver`].
+pub fn verilog(schematic: &Schematic) -> Result<String, NetlistError> {
+    generate_verilog(schematic, &EmptyResolver, &VerilogOptions::default()).map(|n| n.text)
 }

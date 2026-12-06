@@ -1010,7 +1010,7 @@ fn resolve_hash_pin_token(pin_expr: &str, ctx: &FormatContext<'_>, out: &mut Str
     }
 }
 
-fn resolve_prop<'a>(
+pub(crate) fn resolve_prop<'a>(
     inst: &'a Instance,
     sym: &'a Symbol,
     template_props: &'a Properties,
@@ -1022,12 +1022,12 @@ fn resolve_prop<'a>(
         .or_else(|| sym.props.get(key))
 }
 
-fn is_truthy(raw: &str) -> bool {
+pub(crate) fn is_truthy(raw: &str) -> bool {
     let t = raw.trim();
     t.eq_ignore_ascii_case("true") || t == "1"
 }
 
-fn basename(path: &str) -> &str {
+pub(crate) fn basename(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 

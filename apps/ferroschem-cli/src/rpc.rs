@@ -326,9 +326,11 @@ fn handle_rpc_line(
                         loaded_files,
                     );
                 }
-                if matches!(command_id, "netlist.spice" | "sim.prepare" | "sim.run")
-                    && let Err(err) =
-                        autoload_hierarchy_for_netlist(session, search_dirs, loaded_files)
+                if matches!(
+                    command_id,
+                    "netlist.spice" | "netlist.verilog" | "sim.prepare" | "sim.run"
+                ) && let Err(err) =
+                    autoload_hierarchy_for_netlist(session, search_dirs, loaded_files)
                 {
                     return (jsonrpc_err(req_id, ERR_COMMAND_FAILED, err, None), false);
                 }

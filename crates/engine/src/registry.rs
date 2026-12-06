@@ -352,6 +352,24 @@ pub fn command_catalog() -> Vec<CommandMeta> {
             }),
         },
         CommandMeta {
+            id: "netlist.verilog",
+            label: "Generate Verilog Netlist",
+            category: "netlist",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "top_name": { "type": "string" },
+                    "hierarchical": { "type": "boolean" },
+                    "verilog_2001": { "type": "boolean" },
+                    "bitblast": { "type": "boolean" },
+                    "split_files": { "type": "boolean" },
+                    "strict_scripts": { "type": "boolean" },
+                    "lvs_ignore": { "type": "boolean" }
+                }
+            }),
+        },
+        CommandMeta {
             id: "view.render",
             label: "Render SVG / PNG",
             category: "view",
@@ -935,6 +953,7 @@ impl Session {
             | "net.list"
             | "net.inspect"
             | "netlist.spice"
+            | "netlist.verilog"
             | "sim.prepare"
             | "sim.run"
             | "sim.behavioral.place" => is_schematic,
@@ -1035,6 +1054,7 @@ mod tests {
         s.execute("doc.load", &json!({ "text": sym_text }))?;
         assert!(!s.is_enabled("net.list"));
         assert!(!s.is_enabled("netlist.spice"));
+        assert!(!s.is_enabled("netlist.verilog"));
         assert!(!s.is_enabled("sch.wire.add"));
         assert!(s.is_enabled("view.render"));
 

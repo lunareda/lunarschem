@@ -2,7 +2,10 @@
 //! Read-only connectivity, SPICE netlist, and rendering query commands
 //! (`net.*`, `netlist.*`, `view.render`).
 
-use ferroschem_netlist::{SpiceOptions, extract_connectivity, generate_spice_with_evaluator};
+use ferroschem_netlist::{
+    SpiceOptions, VerilogOptions, extract_connectivity, generate_spice_with_evaluator,
+    generate_verilog_with_evaluator,
+};
 use ferroschem_render::{
     LayerPalette, PalettePreset, RenderOptions, Scene2d, SceneOptions, render_png, render_svg,
 };
@@ -176,6 +179,54 @@ impl Session {
             "spice": result.text,
             "subcircuits": result.subcircuits,
             "globals": result.globals,
+            "diagnostics": result.diagnostics,
+        }))
+    }
+
+    pub(crate) fn cmd_netlist_verilog(&mut self, params: &Value) -> Result<Value, EngineError> {
+        let top_name = match params.get("top_name") {
+            None | Some(Value::Null) => self.document_name.as_deref().unwrap_or("top").to_owned(),
+            Some(v) => v
+                .as_str()
+                .ok_or_else(|| EngineError::InvalidParams("`top_name` must be a string".into()))?
+                .to_owned(),
+        };
+        let hierarchical = parse_bool_param(params, "hierarchical", true)?;
+        let verilog_2001 = parse_bool_param(params, "verilog_2001", false)?;
+        let bitblast = parse_bool_param(params, "bitblast", false)?;
+        let split_files = parse_bool_param(params, "split_files", false)?;
+        let strict_scripts = parse_bool_param(params, "strict_scripts", false)?;
+        let lvs_ignore = parse_bool_param(params, "lvs_ignore", false)?;
+
+        let hier_path = self.hier_path();
+        let sch = self.document.as_schematic().ok_or_else(|| {
+            EngineError::InvalidParams("active document is not a schematic".into())
+        })?;
+        let resolver = SessionResolver {
+            project: &self.library,
+            external: &self.external_symbols,
+            builtins: &builtin_fundamentals().memory,
+        };
+        let vfs = default_session_vfs();
+        let mut host = SessionScriptHost::new(hier_path, self.sim_dataset.as_ref());
+        let mut evaluator = self.script_runtime.evaluator(&vfs, &mut host);
+
+        let opts = VerilogOptions {
+            top_name: top_name.clone(),
+            hierarchical,
+            verilog_2001,
+            bitblast,
+            split_files,
+            strict_scripts,
+            lvs_ignore,
+        };
+        let result = generate_verilog_with_evaluator(sch, &resolver, &opts, Some(&mut evaluator))?;
+        Ok(json!({
+            "format": "verilog",
+            "top_name": top_name,
+            "verilog": result.text,
+            "modules": result.modules,
+            "files": result.files,
             "diagnostics": result.diagnostics,
         }))
     }
@@ -358,6 +409,77 @@ mod tests {
             s.execute("net.list", &Value::Null),
             Err(EngineError::InvalidParams(_))
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn executes_netlist_verilog_command_in_1995_2001_bitblast_and_split_modes()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut s = Session::new();
+        s.execute(
+            "lib.register_symbol",
+            &json!({
+                "name": "devices/ipin.sym",
+                "text": "v {xschem version=3.4.8}\nK {type=ipin template=\"name=p1 lab=xxx\"}\nB 5 -1.25 -1.25 1.25 1.25 {name=p dir=out}\n"
+            }),
+        )?;
+        s.execute(
+            "lib.register_symbol",
+            &json!({
+                "name": "devices/opin.sym",
+                "text": "v {xschem version=3.4.8}\nK {type=opin template=\"name=p1 lab=xxx\"}\nB 5 -1.25 -1.25 1.25 1.25 {name=p dir=in}\n"
+            }),
+        )?;
+        s.execute(
+            "lib.register_symbol",
+            &json!({
+                "name": "logic/inv.sym",
+                "text": "v {xschem version=3.4.8}\nK {type=subcircuit verilog_stop=true template=\"name=x1 del=50\"}\nB 5 -22.5 -2.5 -17.5 2.5 {name=A dir=in}\nB 5 17.5 -2.5 22.5 2.5 {name=Y dir=out}\n"
+            }),
+        )?;
+        s.execute(
+            "lib.register_schematic",
+            &json!({
+                "name": "logic/inv.sch",
+                "text": "v {xschem version=3.4.8}\nV {assign #del Y = ~A;}\n"
+            }),
+        )?;
+        s.execute(
+            "doc.load",
+            &json!({
+                "name": "top_v.sch",
+                "text": "v {xschem version=3.4.8}\n\
+                    C {devices/ipin.sym} -20 0 0 0 {name=p1 lab=IN[1:0]}\n\
+                    C {devices/opin.sym} 20 0 0 0 {name=p2 lab=OUT[1:0]}\n\
+                    C {logic/inv.sym} 0 0 0 0 {name=U[1:0] del=100}\n"
+            }),
+        )?;
+
+        let v95 = s.execute("netlist.verilog", &json!({ "split_files": true }))?;
+        let text = v95
+            .get("verilog")
+            .and_then(Value::as_str)
+            .ok_or("missing verilog text")?;
+        assert!(text.contains("module top_v ("));
+        assert!(text.contains("U_1 ("));
+        assert_eq!(v95.get("modules"), Some(&json!(["top_v", "inv"])));
+        let files = v95
+            .get("files")
+            .and_then(Value::as_object)
+            .ok_or("missing files map")?;
+        assert!(files.contains_key("top_v.v"));
+        assert!(files.contains_key("inv.v"));
+
+        let v2001 = s.execute(
+            "netlist.verilog",
+            &json!({ "verilog_2001": true, "bitblast": true }),
+        )?;
+        let text2001 = v2001
+            .get("verilog")
+            .and_then(Value::as_str)
+            .ok_or("missing verilog 2001 text")?;
+        assert!(text2001.contains("output wire [1:0] OUT,"));
+        assert!(text2001.contains("input wire [1:0] IN"));
         Ok(())
     }
 }

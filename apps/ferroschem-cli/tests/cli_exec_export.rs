@@ -282,3 +282,72 @@ fn exec_failing_batch_exits_nonzero_without_writing_output()
     assert!(!should_not_exist.exists());
     Ok(())
 }
+
+#[test]
+fn netlist_verilog_and_split_files_cli() -> Result<(), Box<dyn std::error::Error>> {
+    let tmp = TempDirGuard::new("verilog_netlist")?;
+    let lib_dir = tmp.path().join("lib");
+    write_rc_symbol_lib(&lib_dir)?;
+
+    fs::write(
+        lib_dir.join("buf_cell.sym"),
+        "v {xschem version=3.4.8 file_version=1.2}\nG {}\nK {type=subcircuit verilog_stop=true template=\"name=x1 del=10\"}\nV {}\nS {}\nE {}\nB 5 -22.5 -2.5 -17.5 2.5 {name=A dir=in}\nB 5 17.5 -2.5 22.5 2.5 {name=Y dir=out}\n",
+    )?;
+    fs::write(
+        lib_dir.join("buf_cell.sch"),
+        "v {xschem version=3.4.8 file_version=1.2}\nG {}\nK {}\nV {assign #del Y = A;}\nS {}\nE {}\n",
+    )?;
+
+    let top_sch = tmp.path().join("chip_top.sch");
+    fs::write(
+        &top_sch,
+        "v {xschem version=3.4.8 file_version=1.2}\nG {}\nK {}\nV {}\nS {}\nE {}\n\
+         C {devices/ipin.sym} -20 0 0 0 {name=p1 lab=D[1:0]}\n\
+         C {devices/opin.sym} 20 0 0 0 {name=p2 lab=Q[1:0]}\n\
+         C {buf_cell.sym} 0 0 0 0 {name=U[1:0] del=25}\n",
+    )?;
+
+    let out_v = tmp.path().join("chip_top.v");
+    let single = Command::new(cli_bin())
+        .args([
+            "netlist",
+            &top_sch.to_string_lossy(),
+            "--lib",
+            &lib_dir.to_string_lossy(),
+            "--verilog-2001",
+            "-o",
+            &out_v.to_string_lossy(),
+        ])
+        .output()?;
+    assert!(
+        single.status.success(),
+        "netlist verilog failed: {}",
+        String::from_utf8_lossy(&single.stderr)
+    );
+    let v_text = fs::read_to_string(&out_v)?;
+    assert!(v_text.contains("output wire [1:0] Q,"));
+    assert!(v_text.contains("module buf_cell"));
+
+    let split_dir = tmp.path().join("split_out");
+    let split = Command::new(cli_bin())
+        .args([
+            "netlist",
+            &top_sch.to_string_lossy(),
+            "--lib",
+            &lib_dir.to_string_lossy(),
+            "--format",
+            "verilog",
+            "--split-files",
+            "-o",
+            &split_dir.to_string_lossy(),
+        ])
+        .output()?;
+    assert!(
+        split.status.success(),
+        "netlist verilog split failed: {}",
+        String::from_utf8_lossy(&split.stderr)
+    );
+    assert!(split_dir.join("chip_top.v").exists());
+    assert!(split_dir.join("buf_cell.v").exists());
+    Ok(())
+}

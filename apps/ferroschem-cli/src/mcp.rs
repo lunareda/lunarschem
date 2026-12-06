@@ -154,7 +154,7 @@ impl CommandBackend for CliMcpBackend {
             )?;
         }
 
-        if command_id == "netlist.spice"
+        if matches!(command_id, "netlist.spice" | "netlist.verilog")
             && params
                 .get("hierarchical")
                 .and_then(Value::as_bool)

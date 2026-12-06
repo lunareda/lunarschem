@@ -3,7 +3,8 @@
 
 use ferroschem_core::{MemoryLibrary, PinDirection};
 use ferroschem_netlist::{
-    GlobalKind, SpiceOptions, extract_connectivity, generate_spice, map_pin_bus_to_instances,
+    GlobalKind, SpiceOptions, VerilogOptions, extract_connectivity, generate_spice,
+    generate_verilog, map_pin_bus_to_instances,
 };
 
 #[test]
@@ -369,6 +370,50 @@ fn generates_spice_netlists_for_parsed_hierarchy_and_xschem_cmos_inv()
         assert!(sub.text.contains("*.PININFO Z:O A:I"));
         assert!(sub.text.contains(".ends\n"));
         assert!(!sub.text.ends_with(".end\n"));
+    }
+
+    let binto7seg_path = repo_root.join("reference/xschem/xschem_library/binto7seg/top.sch");
+    if binto7seg_path.exists() {
+        let binto_dir = repo_root.join("reference/xschem/xschem_library/binto7seg");
+        let devices_dir = repo_root.join("reference/xschem/xschem_library/devices");
+        let mut xlib = MemoryLibrary::new();
+        for dir in [&devices_dir, &binto_dir] {
+            for entry in std::fs::read_dir(dir)? {
+                let path = entry?.path();
+                let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                    continue;
+                };
+                if name.ends_with(".sym") {
+                    let sym = ferroschem_format::parse_symbol(&std::fs::read_to_string(&path)?)?;
+                    xlib.insert_symbol(name, sym);
+                } else if name.ends_with(".sch") {
+                    let sch = ferroschem_format::parse_schematic(&std::fs::read_to_string(&path)?)?;
+                    xlib.insert_schematic(name, sch);
+                }
+            }
+        }
+        let top_sch =
+            ferroschem_format::parse_schematic(&std::fs::read_to_string(&binto7seg_path)?)?;
+        let verilog = generate_verilog(
+            &top_sch,
+            &xlib,
+            &VerilogOptions {
+                top_name: "top".into(),
+                verilog_2001: true,
+                ..VerilogOptions::default()
+            },
+        )?;
+        assert_eq!(
+            verilog.modules,
+            vec!["top", "sevenseg", "sevenseg012", "bcd"]
+        );
+        assert!(verilog.text.contains("`timescale 1ns / 1ps"));
+        assert!(verilog.text.contains("output reg [6:0] oseg2,"));
+        assert!(
+            verilog
+                .text
+                .contains("sevenseg\nx1 (\n .oseg( oseg1t ),\n .ibcd( bcd1 )\n);")
+        );
     }
 
     Ok(())

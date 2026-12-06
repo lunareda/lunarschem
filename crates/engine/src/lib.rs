@@ -370,6 +370,7 @@ impl Session {
             "net.list" => self.cmd_net_list(),
             "net.inspect" => self.cmd_net_inspect(params),
             "netlist.spice" => self.cmd_netlist_spice(params),
+            "netlist.verilog" => self.cmd_netlist_verilog(params),
             "view.render" => self.cmd_view_render(params),
             "sel.get" => Ok(self.cmd_sel_get()),
             "sel.set" => self.cmd_sel_set(params),
