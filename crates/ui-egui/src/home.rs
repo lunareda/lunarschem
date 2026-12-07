@@ -347,8 +347,24 @@ fn show_home_shortcuts(ui: &mut egui::Ui, theme: &UiTheme, layout: &mut ShellLay
         ),
         ("Shift + Click".to_owned(), "Toggle object in selection"),
         (
-            "R / X / Y".to_owned(),
-            "Rotate 90° / Flip Horizontal / Flip Vertical",
+            "R / X / Y / Shift+F".to_owned(),
+            "Rotate 90° / Flip Horizontal / Flip Vertical (live during Place, Paste & Move)",
+        ),
+        (
+            "M".to_owned(),
+            "Modal Move selection (with orthogonal rubberband wires)",
+        ),
+        (
+            format!("{mod_key}C / X / V / D"),
+            "Copy / Cut / Paste (at cursor) / Duplicate selection",
+        ),
+        (
+            "K / Shift+K".to_owned(),
+            "Highlight net across hierarchy / Clear all highlights",
+        ),
+        (
+            format!("{mod_key}F / {mod_key}H"),
+            "Find / Find & Replace across active sheet or hierarchy",
         ),
         (
             "Del / Backspace".to_owned(),

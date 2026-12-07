@@ -189,8 +189,14 @@ fn show_browser_body(
                 );
                 let mut net_to_select: Option<String> = None;
                 let mut net_to_probe: Option<(String, bool)> = None;
+                let mut net_to_highlight: Option<String> = None;
+                let hl_map = ui_state.session.highlighted_nets().clone();
                 for net in &conn.nets {
                     let selected = ui_state.selected_net.as_deref() == Some(net.name.as_str());
+                    let hl_color = hl_map
+                        .get(&net.name)
+                        .copied()
+                        .map(crate::canvas_overlay::highlight_color);
                     let mut tag = String::new();
                     if net.is_port {
                         tag.push_str(" [P]");
@@ -202,12 +208,31 @@ fn show_browser_body(
                         tag.push_str(&format!(" [{}]", net.bus_width));
                     }
                     ui.horizontal(|ui| {
+                        let swatch_col = hl_color.unwrap_or(theme.text_muted);
+                        let (swatch_rect, swatch_resp) =
+                            ui.allocate_exact_size(egui::Vec2::splat(12.0), egui::Sense::click());
+                        if hl_color.is_some() {
+                            ui.painter()
+                                .circle_filled(swatch_rect.center(), 4.5, swatch_col);
+                        } else {
+                            ui.painter().circle_stroke(
+                                swatch_rect.center(),
+                                4.0,
+                                egui::Stroke::new(1.2_f32, swatch_col),
+                            );
+                        }
+                        if swatch_resp
+                            .on_hover_text("Toggle persistent cross-sheet net highlight [K]")
+                            .clicked()
+                        {
+                            net_to_highlight = Some(net.name.clone());
+                        }
                         if icon_label_button(
                             ui,
                             IconId::Net,
                             &format!("{}{tag}", net.name),
-                            selected,
-                            theme.text_primary,
+                            selected || hl_color.is_some(),
+                            hl_color.unwrap_or(theme.text_primary),
                         )
                         .clicked()
                         {
@@ -227,6 +252,9 @@ fn show_browser_body(
                         layout.register(format!("browser.net.probe.{}", net.name));
                     });
                     layout.register(format!("browser.net.{}", net.name));
+                }
+                if let Some(net_name) = net_to_highlight {
+                    ui_state.toggle_highlight_net(&net_name);
                 }
                 if let Some(net_name) = net_to_select {
                     ui_state.clear_selection();

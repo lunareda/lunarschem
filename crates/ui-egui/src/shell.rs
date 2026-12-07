@@ -729,6 +729,73 @@ fn show_edit_ribbon(
 
     crate::canvas_draw::show_symbol_draw_ribbon(ui_state, ui, theme, layout, !is_schematic);
 
+    ui.separator();
+    let has_sel = !ui_state.session.selection.is_empty();
+    if ui
+        .add_enabled(has_sel, egui::Button::new("Copy").small())
+        .on_hover_text("Copy selection [Ctrl/Cmd+C]")
+        .clicked()
+    {
+        let _ = ui_state.copy_selection(Some(ui.ctx()));
+    }
+    layout.register("ribbon.edit.copy");
+
+    if ui
+        .add_enabled(has_sel, egui::Button::new("Cut").small())
+        .on_hover_text("Cut selection [Ctrl/Cmd+X]")
+        .clicked()
+    {
+        let _ = ui_state.cut_selection(Some(ui.ctx()));
+    }
+    layout.register("ribbon.edit.cut");
+
+    let has_clip =
+        ui_state.clipboard_snippet.is_some() || ui_state.session.clipboard_snippet().is_some();
+    if ui
+        .add_enabled(has_clip, egui::Button::new("Paste").small())
+        .on_hover_text("Paste clipboard [Ctrl/Cmd+V]")
+        .clicked()
+    {
+        let _ = ui_state.begin_paste(None);
+    }
+    layout.register("ribbon.edit.paste");
+
+    if ui
+        .add_enabled(has_sel, egui::Button::new("Dup").small())
+        .on_hover_text("Duplicate selection [Ctrl/Cmd+D]")
+        .clicked()
+    {
+        let _ = ui_state.duplicate_selection();
+    }
+    layout.register("ribbon.edit.duplicate");
+
+    if ui
+        .add_enabled(
+            has_sel,
+            egui::Button::new("Move [M]")
+                .small()
+                .selected(ui_state.active_tool == ActiveTool::Move),
+        )
+        .on_hover_text("Modal Move with R/X/Y transform [M]")
+        .clicked()
+    {
+        ui_state.begin_modal_move();
+    }
+    layout.register("ribbon.edit.move");
+
+    if is_schematic {
+        if ui
+            .small_button(ui_state.rubberband_mode.short_label())
+            .on_hover_text("Cycle rubberband wire mode (Orthogonal / Straight / Off)")
+            .clicked()
+        {
+            ui_state.rubberband_mode = ui_state.rubberband_mode.cycle();
+        }
+        layout.register("ribbon.edit.rubberband");
+    }
+
+    ui.separator();
+
     if icon_label_button(
         ui,
         IconId::Grid,
@@ -817,6 +884,66 @@ fn show_inspect_ribbon(
             let _ = ui_state.make_symbol_from_active_schematic("classic");
         }
         layout.register("ribbon.inspect.make_symbol");
+
+        let hl_count = ui_state.session.highlighted_nets().len();
+        let hl_target = ui_state.resolve_highlight_net_target();
+        if ui
+            .add_enabled(
+                hl_target.is_some(),
+                egui::Button::new(if hl_count > 0 {
+                    format!("Highlight ({hl_count})")
+                } else {
+                    "Highlight [K]".to_owned()
+                })
+                .small(),
+            )
+            .on_hover_text("Toggle net highlight (propagates across hierarchy) [K]")
+            .clicked()
+            && let Some(net_name) = hl_target
+        {
+            ui_state.toggle_highlight_net(&net_name);
+        }
+        layout.register("ribbon.inspect.highlight");
+
+        if hl_count > 0
+            && ui
+                .small_button("Clear HL")
+                .on_hover_text("Clear all highlighted nets [Shift+K]")
+                .clicked()
+        {
+            ui_state.clear_highlighted_nets();
+        }
+        layout.register("ribbon.inspect.clear_highlight");
+    }
+
+    if icon_label_button(
+        ui,
+        IconId::Search,
+        "Find",
+        ui_state.find_replace.open,
+        theme.text_primary,
+    )
+    .on_hover_text("Find & Replace across sheet or hierarchy [Ctrl/Cmd+F / H]")
+    .clicked()
+    {
+        ui_state.open_find_replace(false);
+    }
+    layout.register("ribbon.inspect.find");
+
+    if ui_state.session.document.as_schematic().is_some() {
+        let erc_label = match ui_state.erc_panel.counts() {
+            Some((0, 0)) => "ERC (OK)".to_owned(),
+            Some((e, w)) => format!("ERC ({e}E/{w}W)"),
+            None => "Run ERC".to_owned(),
+        };
+        if ui
+            .button(RichText::new(erc_label).small())
+            .on_hover_text("Run Electrical Rule Check (erc.run)")
+            .clicked()
+        {
+            ui_state.run_erc();
+        }
+        layout.register("ribbon.inspect.erc");
     }
     if !path.is_empty()
         && icon_label_button(ui, IconId::Ascend, "Ascend", false, theme.text_primary).clicked()
@@ -1045,6 +1172,8 @@ pub fn show_bottom_nav_pill(
                         (ActiveTool::BoxSelect, _) => "Drag: Box Select",
                         (ActiveTool::Wire, _) => "Click: Wire · Pin/Wire auto-ends · Space: Elbow",
                         (ActiveTool::Place, _) => "Click: Place · R/X/Y",
+                        (ActiveTool::Paste, _) => "Click: Paste · Shift+Click: Stamp · R/X/Y · Esc: Cancel",
+                        (ActiveTool::Move, _) => "Move Cursor & Click: Commit · R/X/Y · Esc: Cancel",
                         (ActiveTool::Probe, _) => {
                             "Click Wire: V · Drag Net->Net: Vdiff · Click Part/Pin: I · Alt+Click: Power · Shift: New Pane"
                         }

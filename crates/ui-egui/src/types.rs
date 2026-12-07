@@ -68,6 +68,8 @@ pub enum ActiveTool {
     BoxSelect,
     Wire,
     Place,
+    Paste,
+    Move,
     Probe,
     DrawPin,
     DrawLine,
@@ -362,11 +364,14 @@ pub struct PlaceToolState {
     pub prop_overrides: BTreeMap<String, String>,
 }
 
-/// Transient state while click-dragging selected objects before committing `edit.move`.
+/// Transient state while click-dragging or modal-moving selected objects before committing `edit.move`.
 #[derive(Debug, Clone, Copy)]
 pub struct DragMoveState {
     pub start_world: Point,
     pub current_world: Point,
+    pub rot: Rotation,
+    pub flip: bool,
+    pub modal: bool,
 }
 
 /// Interactive drawing tool parameters and in-progress anchors for the Symbol Editor

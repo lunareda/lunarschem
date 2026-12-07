@@ -3,11 +3,11 @@
 //! `edit.move`), atomic grouped batches (`edit.batch`), and document export/grid
 //! commands (`doc.export`, `doc.grid.set`).
 
-use ferroschem_core::{Document, Point, Properties};
+use ferroschem_core::{Document, Properties};
 use serde_json::{Value, json};
 
 use crate::review::{is_ai_source, parse_batch_steps};
-use crate::{EngineError, Session, parse_bool_param, parse_required_f64_param};
+use crate::{EngineError, Session};
 
 /// Maximum number of sub-commands allowed in a single `edit.batch` invocation.
 pub const MAX_BATCH_COMMANDS: usize = 1_000;
@@ -290,132 +290,7 @@ impl Session {
     }
 
     pub(crate) fn cmd_edit_move(&mut self, params: &Value) -> Result<Value, EngineError> {
-        if self.selection.is_empty() {
-            return Err(EngineError::InvalidParams(
-                "nothing selected to move".into(),
-            ));
-        }
-
-        let dx = parse_required_f64_param(params, "dx")?;
-        let dy = parse_required_f64_param(params, "dy")?;
-        let snap = parse_bool_param(params, "snap", false)?;
-        let shift = |pt: Point| self.snap_point(Point::new(pt.x + dx, pt.y + dy), snap);
-
-        let mut wire_updates = Vec::with_capacity(self.selection.wires.len());
-        let mut inst_updates = Vec::with_capacity(self.selection.instances.len());
-        let mut pin_updates = Vec::with_capacity(self.selection.pins.len());
-
-        let graphics = match &self.document {
-            Document::Schematic(sch) => {
-                wire_updates = plan_pair_moves(
-                    &self.selection.wires,
-                    &sch.wires,
-                    "wire",
-                    |w| (w.a, w.b),
-                    &shift,
-                )?;
-                inst_updates = plan_single_moves(
-                    &self.selection.instances,
-                    &sch.instances,
-                    "instance",
-                    |i| i.pos,
-                    &shift,
-                )?;
-                &sch.graphics
-            }
-            Document::Symbol(sym) => {
-                pin_updates =
-                    plan_single_moves(&self.selection.pins, &sym.pins, "pin", |p| p.pos, &shift)?;
-                &sym.graphics
-            }
-        };
-
-        let line_updates = plan_pair_moves(
-            &self.selection.lines,
-            &graphics.lines,
-            "line",
-            |l| (l.a, l.b),
-            &shift,
-        )?;
-        let rect_updates = plan_pair_moves(
-            &self.selection.rects,
-            &graphics.rects,
-            "rect",
-            |r| (r.a, r.b),
-            &shift,
-        )?;
-        let arc_updates = plan_single_moves(
-            &self.selection.arcs,
-            &graphics.arcs,
-            "arc",
-            |a| a.center,
-            &shift,
-        )?;
-        let text_updates = plan_single_moves(
-            &self.selection.texts,
-            &graphics.texts,
-            "text",
-            |t| t.pos,
-            &shift,
-        )?;
-
-        let mut polygon_updates = Vec::with_capacity(self.selection.polygons.len());
-        for &idx in &self.selection.polygons {
-            let poly = graphics.polygons.get(idx).ok_or_else(|| {
-                EngineError::InvalidParams("selected polygon out of bounds".into())
-            })?;
-            let pts = poly
-                .points
-                .iter()
-                .map(|&pt| shift(pt))
-                .collect::<Result<Vec<_>, _>>()?;
-            polygon_updates.push((idx, pts));
-        }
-
-        let graphics_mut = match &mut self.document {
-            Document::Schematic(sch) => {
-                apply_pair_moves(&mut sch.wires, &wire_updates, |w, a, b| {
-                    w.a = a;
-                    w.b = b;
-                });
-                apply_single_moves(&mut sch.instances, &inst_updates, |i, p| i.pos = p);
-                &mut sch.graphics
-            }
-            Document::Symbol(sym) => {
-                apply_single_moves(&mut sym.pins, &pin_updates, |pin, p| pin.pos = p);
-                &mut sym.graphics
-            }
-        };
-
-        apply_pair_moves(&mut graphics_mut.lines, &line_updates, |l, a, b| {
-            l.a = a;
-            l.b = b;
-        });
-        apply_pair_moves(&mut graphics_mut.rects, &rect_updates, |r, a, b| {
-            r.a = a;
-            r.b = b;
-        });
-        apply_single_moves(&mut graphics_mut.arcs, &arc_updates, |a, p| a.center = p);
-        apply_single_moves(&mut graphics_mut.texts, &text_updates, |t, p| t.pos = p);
-        for (idx, pts) in &polygon_updates {
-            if let Some(poly) = graphics_mut.polygons.get_mut(*idx) {
-                poly.points = pts.clone();
-            }
-        }
-
-        self.commit_edit("Move selection", "edit.move", false, 1);
-
-        Ok(json!({
-            "moved_wires": wire_updates.len(),
-            "moved_instances": inst_updates.len(),
-            "moved_pins": pin_updates.len(),
-            "moved_lines": line_updates.len(),
-            "moved_rects": rect_updates.len(),
-            "moved_arcs": arc_updates.len(),
-            "moved_polygons": polygon_updates.len(),
-            "moved_texts": text_updates.len(),
-            "revision": self.revision(),
-        }))
+        self.cmd_edit_move_full(params)
     }
 
     pub(crate) fn cmd_edit_batch(&mut self, params: &Value) -> Result<Value, EngineError> {
@@ -543,67 +418,10 @@ fn remove_desc<T>(items: &mut Vec<T>, desc_indices: &[usize]) -> usize {
     removed
 }
 
-fn plan_pair_moves<T>(
-    indices: &std::collections::BTreeSet<usize>,
-    items: &[T],
-    kind: &str,
-    endpoints: impl Fn(&T) -> (Point, Point),
-    shift: &dyn Fn(Point) -> Result<Point, EngineError>,
-) -> Result<Vec<(usize, Point, Point)>, EngineError> {
-    let mut out = Vec::with_capacity(indices.len());
-    for &idx in indices {
-        let item = items
-            .get(idx)
-            .ok_or_else(|| EngineError::InvalidParams(format!("selected {kind} out of bounds")))?;
-        let (a, b) = endpoints(item);
-        out.push((idx, shift(a)?, shift(b)?));
-    }
-    Ok(out)
-}
-
-fn plan_single_moves<T>(
-    indices: &std::collections::BTreeSet<usize>,
-    items: &[T],
-    kind: &str,
-    point: impl Fn(&T) -> Point,
-    shift: &dyn Fn(Point) -> Result<Point, EngineError>,
-) -> Result<Vec<(usize, Point)>, EngineError> {
-    let mut out = Vec::with_capacity(indices.len());
-    for &idx in indices {
-        let item = items
-            .get(idx)
-            .ok_or_else(|| EngineError::InvalidParams(format!("selected {kind} out of bounds")))?;
-        out.push((idx, shift(point(item))?));
-    }
-    Ok(out)
-}
-
-fn apply_pair_moves<T>(
-    items: &mut [T],
-    updates: &[(usize, Point, Point)],
-    assign: impl Fn(&mut T, Point, Point),
-) {
-    for &(idx, a, b) in updates {
-        if let Some(item) = items.get_mut(idx) {
-            assign(item, a, b);
-        }
-    }
-}
-
-fn apply_single_moves<T>(
-    items: &mut [T],
-    updates: &[(usize, Point)],
-    assign: impl Fn(&mut T, Point),
-) {
-    for &(idx, p) in updates {
-        if let Some(item) = items.get_mut(idx) {
-            assign(item, p);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use ferroschem_core::Point;
+
     use super::*;
 
     fn register_rc_library(s: &mut Session) -> Result<(), EngineError> {

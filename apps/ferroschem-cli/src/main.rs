@@ -11,6 +11,7 @@
 
 mod assets;
 mod connect;
+mod erc;
 mod exec;
 mod export;
 mod lib_cmd;
@@ -47,6 +48,7 @@ fn main() -> ExitCode {
         }
         Some("render") => run_subcommand(render::run_render(args.get(1..).unwrap_or(&[]))),
         Some("netlist") => run_subcommand(netlist::run_netlist(args.get(1..).unwrap_or(&[]))),
+        Some("erc") => run_subcommand(erc::run_erc_cli(args.get(1..).unwrap_or(&[]))),
         Some("export") => run_subcommand(export::run_export(args.get(1..).unwrap_or(&[]))),
         Some("make-symbol") => {
             run_subcommand(make_symbol::run_make_symbol(args.get(1..).unwrap_or(&[])))
@@ -87,6 +89,7 @@ pub(crate) fn print_usage() {
         "usage:\n  \
          ferroschem-cli render <input> -o <output> [--lib <dir>]... [--descend <inst>]... [--format svg|png] [--palette dark_ic|light_cad|paper] [--width N] [--height N] [--padding F] [--grid]\n  \
          ferroschem-cli netlist <input> [-o <output>] [--format spice|verilog|vhdl] [--lib <dir>]... [--descend <inst>]... [--rcfile <path>] [--project <path>] [--no-rcfile] [--strict] [--top-is-subckt] [--uppercase-subckt] [--flat] [--no-spiceprefix] [--lvs-netlist] [--lvs-ignore] [--verilog-2001] [--bitblast] [--split-files] [--json]\n  \
+         ferroschem-cli erc <input> [--lib <dir>]... [--descend <inst>]... [--rcfile <path>] [--project <path>] [--no-rcfile] [--hierarchy] [--check-grid <step>] [--strict] [--json]\n  \
          ferroschem-cli export <input> -o <output> [--format native|xschem] [--lib <dir>]... [--descend <inst>]... [--json]\n  \
          ferroschem-cli make-symbol <input> [-o <output>] [--lib <dir>]... [--descend <inst>]... [--layout classic|power-tb] [--width N] [--spacing N] [--format native|xschem] [--no-preserve-props] [--json]\n  \
          ferroschem-cli exec [<input> | --new] [--name <doc>] [--lib <dir>]... [--descend <inst>]... [--cmd <id> [<json>]]... [--batch <file|->] [--batch-label <label>] [-o <output>] [--format native|xschem] [--render <out>] [--palette <preset>] [--width N] [--height N] [--padding F] [--grid] [--netlist <out>] [--flat] [--json]\n  \

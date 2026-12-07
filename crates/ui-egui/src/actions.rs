@@ -18,6 +18,8 @@ impl FerroSchemUi {
         let allowed = match tool {
             ActiveTool::Select
             | ActiveTool::BoxSelect
+            | ActiveTool::Paste
+            | ActiveTool::Move
             | ActiveTool::DrawLine
             | ActiveTool::DrawRect
             | ActiveTool::DrawArc
@@ -33,7 +35,12 @@ impl FerroSchemUi {
         self.wire_draw.start = None;
         self.wire_draw.elbow_locked = false;
         self.symbol_draw.clear_in_progress();
-        self.drag_move = None;
+        if tool != ActiveTool::Move {
+            self.drag_move = None;
+        }
+        if tool != ActiveTool::Paste {
+            self.paste_tool = None;
+        }
         self.marquee_anchor = None;
         self.probe_diff_drag = None;
         if matches!(
@@ -41,6 +48,8 @@ impl FerroSchemUi {
             ActiveTool::BoxSelect
                 | ActiveTool::Wire
                 | ActiveTool::Place
+                | ActiveTool::Paste
+                | ActiveTool::Move
                 | ActiveTool::DrawPin
                 | ActiveTool::DrawLine
                 | ActiveTool::DrawRect
@@ -70,6 +79,7 @@ impl FerroSchemUi {
         self.wire_draw.start = None;
         self.wire_draw.elbow_locked = false;
         self.symbol_draw.clear_in_progress();
+        self.paste_tool = None;
         self.drag_move = None;
         self.marquee_anchor = None;
         self.probe_diff_drag = None;
@@ -222,14 +232,7 @@ impl FerroSchemUi {
 
     /// Commit a drag-move of the current selection via `edit.move`.
     pub fn commit_move_selection(&mut self, dx: f64, dy: f64) {
-        let res = self
-            .session
-            .execute("edit.move", &json!({ "dx": dx, "dy": dy, "snap": false }));
-        if let Err(err) = res {
-            self.last_command_error = Some(err.to_string());
-        } else {
-            self.sync_from_revision();
-        }
+        self.commit_move_transform(dx, dy, Rotation::Deg0, false);
     }
 
     /// Toggle grid snap via `doc.grid.set`.
@@ -467,8 +470,30 @@ impl FerroSchemUi {
                 self.open_netlist_preview(crate::types::NetlistExportFormat::Vhdl);
                 Ok(())
             }
-            "sch.instance.rotate" => self.rotate_selected_instances(1),
-            "sch.instance.flip" => self.flip_selected_instances("x"),
+            "sch.instance.rotate" | "edit.rotate" => {
+                self.rotate_active_op_or_selection(1);
+                Ok(())
+            }
+            "sch.instance.flip" | "edit.flip" => {
+                self.flip_active_op_or_selection("x");
+                Ok(())
+            }
+            "edit.copy" => self.copy_selection(None),
+            "edit.cut" => self.cut_selection(None),
+            "edit.paste" => self.begin_paste(None),
+            "edit.duplicate" => self.duplicate_selection(),
+            "doc.find" | "doc.replace" => {
+                self.open_find_replace(id == "doc.replace");
+                Ok(())
+            }
+            "erc.run" => {
+                self.run_erc();
+                Ok(())
+            }
+            "net.highlight.clear" => {
+                self.clear_highlighted_nets();
+                Ok(())
+            }
             "lib.list" | "lib.search" => {
                 self.open_component_picker();
                 Ok(())
@@ -521,6 +546,14 @@ impl FerroSchemUi {
                 self.netlist_preview.open = false;
                 return;
             }
+            if self.view == AppView::Workspace && self.find_replace.open {
+                self.find_replace.open = false;
+                return;
+            }
+            if self.view == AppView::Workspace && self.erc_panel.open {
+                self.erc_panel.open = false;
+                return;
+            }
         }
         if ctx.wants_keyboard_input() {
             return;
@@ -546,6 +579,36 @@ impl FerroSchemUi {
         }
 
         if self.view == AppView::Workspace && cmd {
+            if ctx.input(|i| i.key_pressed(Key::C)) && !self.session.selection.is_empty() {
+                let _ = self.copy_selection(Some(ctx));
+                return;
+            }
+            if ctx.input(|i| i.key_pressed(Key::X)) && !self.session.selection.is_empty() {
+                let _ = self.cut_selection(Some(ctx));
+                return;
+            }
+            if ctx.input(|i| i.key_pressed(Key::V)) {
+                let pasted = ctx.input(|i| {
+                    i.events.iter().find_map(|ev| match ev {
+                        egui::Event::Paste(text) => Some(text.clone()),
+                        _ => None,
+                    })
+                });
+                let _ = self.begin_paste(pasted.as_deref());
+                return;
+            }
+            if ctx.input(|i| i.key_pressed(Key::D)) && !self.session.selection.is_empty() {
+                let _ = self.duplicate_selection();
+                return;
+            }
+            if ctx.input(|i| i.key_pressed(Key::F)) {
+                self.open_find_replace(false);
+                return;
+            }
+            if ctx.input(|i| i.key_pressed(Key::H)) {
+                self.open_find_replace(true);
+                return;
+            }
             if ctx.input(|i| i.key_pressed(Key::S)) {
                 if shift {
                     self.request_save_as();
@@ -638,6 +701,9 @@ impl FerroSchemUi {
             probe,
             draw_line,
             draw_text,
+            modal_move,
+            highlight_key,
+            flip_shift_f,
             run_sim,
             space,
             rot,
@@ -662,6 +728,9 @@ impl FerroSchemUi {
                 i.key_pressed(Key::P),
                 i.key_pressed(Key::L),
                 i.key_pressed(Key::T),
+                i.key_pressed(Key::M),
+                i.key_pressed(Key::K),
+                i.key_pressed(Key::F) && i.modifiers.shift,
                 i.key_pressed(Key::F5),
                 i.key_pressed(Key::Space),
                 i.key_pressed(Key::R),
@@ -733,8 +802,18 @@ impl FerroSchemUi {
             self.wire_draw.elbow = self.wire_draw.elbow.toggle();
             self.wire_draw.elbow_locked = true;
         }
-        if fit {
+        if fit && !shift_held {
             self.fit_to_view();
+        }
+        if modal_move {
+            self.begin_modal_move();
+        }
+        if highlight_key {
+            if shift_held {
+                self.clear_highlighted_nets();
+            } else if let Some(net_name) = self.resolve_highlight_net_target() {
+                self.toggle_highlight_net(&net_name);
+            }
         }
         if grid {
             self.show_grid = !self.show_grid;
@@ -752,33 +831,38 @@ impl FerroSchemUi {
             self.zoom_center(0.8);
         }
         if rot {
-            if self.active_tool == ActiveTool::Place {
-                self.place_tool.rot = self.place_tool.rot.rotate_quarter_turns(1);
-            } else if !self.session.selection.instances.is_empty() {
-                let _ = self.rotate_selected_instances(1);
-            }
+            self.rotate_active_op_or_selection(1);
         }
-        if flip_x {
-            if self.active_tool == ActiveTool::Place {
-                let q = (4 - self.place_tool.rot.quarter_turns()) % 4;
-                self.place_tool.rot = Rotation::from_quarter_turns(q).unwrap_or(Rotation::Deg0);
-                self.place_tool.flip = !self.place_tool.flip;
-            } else if !self.session.selection.instances.is_empty() {
-                let _ = self.flip_selected_instances("x");
-            }
+        if flip_x || flip_shift_f {
+            self.flip_active_op_or_selection("x");
         }
         if flip_y {
-            if self.active_tool == ActiveTool::Place {
-                let q = (6 - self.place_tool.rot.quarter_turns()) % 4;
-                self.place_tool.rot = Rotation::from_quarter_turns(q).unwrap_or(Rotation::Deg0);
-                self.place_tool.flip = !self.place_tool.flip;
-            } else if !self.session.selection.instances.is_empty() {
-                let _ = self.flip_selected_instances("y");
-            }
+            self.flip_active_op_or_selection("y");
         }
         if (del || backspace) && !self.session.selection.is_empty() {
             let _ = self.delete_selection();
         }
+    }
+    pub(crate) fn resolve_highlight_net_target(&self) -> Option<String> {
+        let conn = self.connectivity.as_ref()?;
+        if self.hovered_hit != HitTarget::None {
+            let resolver = self.session.resolver();
+            if let Some(net) = crate::canvas_probe::resolve_hit_net(
+                self.hovered_hit,
+                self.hovered_world.unwrap_or_else(|| Point::new(0.0, 0.0)),
+                &self.session.document,
+                &resolver,
+                conn,
+            ) {
+                return Some(net);
+            }
+        }
+        if let Some(&wi) = self.session.selection.wires.first()
+            && let Some(net) = conn.wire_to_net.get(&wi.to_string())
+        {
+            return Some(net.clone());
+        }
+        self.selected_net.clone()
     }
 }
 

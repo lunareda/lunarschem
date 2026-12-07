@@ -78,6 +78,7 @@ pub(crate) fn parse_batch_steps(
                 | "doc.new"
                 | "hier.descend"
                 | "hier.ascend"
+                | "hier.navigate"
                 | "ai.config.set"
                 | "ai.proposal.stage"
                 | "ai.proposal.approve"
@@ -93,6 +94,15 @@ pub(crate) fn parse_batch_steps(
             )));
         }
         let step_params = item.get("params").cloned().unwrap_or(Value::Null);
+        if !allow_library
+            && cmd_id == "doc.replace"
+            && step_params.get("scope").and_then(Value::as_str) == Some("hierarchy")
+        {
+            return Err(EngineError::InvalidParams(
+                "`doc.replace` with `scope: \"hierarchy\"` is not allowed in staged AI proposals"
+                    .into(),
+            ));
+        }
         steps.push(BatchStep {
             id: cmd_id.to_owned(),
             params: step_params,

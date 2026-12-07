@@ -2,12 +2,13 @@
 //! Document loading, symbol/schematic library registration, and hierarchy
 //! navigation commands (`doc.*`, `lib.*`, `hier.*`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ferroschem_core::{Document, Schematic, Symbol};
 use ferroschem_render::{MAX_TRANSFORM_DEPTH, resolve_subcircuit_sheet};
 use serde_json::{Value, json};
 
+use crate::highlight::{propagate_highlights_on_ascend, propagate_highlights_on_descend};
 use crate::history::{History, HistoryEntry};
 use crate::selection::SelectionSet;
 use crate::{EngineError, Session};
@@ -16,9 +17,11 @@ use crate::{EngineError, Session};
 pub(crate) struct HierarchyEntry {
     pub(crate) document: Document,
     pub(crate) document_name: Option<String>,
+    pub(crate) instance_index: usize,
     pub(crate) instance_name: String,
     pub(crate) selection: SelectionSet,
     pub(crate) history: History,
+    pub(crate) highlighted_nets: BTreeMap<String, u8>,
     pub(crate) child_library_key: String,
 }
 
@@ -55,6 +58,7 @@ impl Session {
         self.document_name = name.clone();
         self.hierarchy_stack.clear();
         self.selection.clear();
+        self.highlighted_nets.clear();
         self.proposals.clear();
         self.history.reset(HistoryEntry {
             label,
@@ -64,6 +68,7 @@ impl Session {
             document: self.document.clone(),
             document_name: self.document_name.clone(),
             selection: self.selection.clone(),
+            library_deltas: BTreeMap::new(),
         });
         self.bump_document_revision();
 
@@ -183,6 +188,7 @@ impl Session {
         self.document_name = name;
         self.hierarchy_stack.clear();
         self.selection.clear();
+        self.highlighted_nets.clear();
         self.proposals.clear();
         for sym_ref in referenced {
             self.ensure_symbol_loaded(&sym_ref);
@@ -195,6 +201,7 @@ impl Session {
             document: self.document.clone(),
             document_name: self.document_name.clone(),
             selection: self.selection.clone(),
+            library_deltas: BTreeMap::new(),
         });
         self.bump_document_revision();
         Ok(summary)
@@ -326,6 +333,13 @@ impl Session {
             .instance_name()
             .map_or_else(|| format!("inst{inst_idx}"), str::to_owned);
         let child_library_key = target.name.clone();
+        let child_highlights = propagate_highlights_on_descend(
+            sch,
+            &resolver,
+            &self.highlighted_nets,
+            inst_idx,
+            target.schematic,
+        );
         let next_doc = Document::Schematic(target.schematic.clone());
         let next_name = target.name;
         let child_selection = SelectionSet::default();
@@ -337,18 +351,22 @@ impl Session {
             document: next_doc.clone(),
             document_name: Some(next_name.clone()),
             selection: child_selection.clone(),
+            library_deltas: BTreeMap::new(),
         });
 
         let prev_doc = std::mem::replace(&mut self.document, next_doc);
         let prev_name = self.document_name.replace(next_name);
         let prev_sel = std::mem::replace(&mut self.selection, child_selection);
         let prev_hist = std::mem::replace(&mut self.history, child_history);
+        let prev_hl = std::mem::replace(&mut self.highlighted_nets, child_highlights);
         self.hierarchy_stack.push(HierarchyEntry {
             document: prev_doc,
             document_name: prev_name,
+            instance_index: inst_idx,
             instance_name: inst_label,
             selection: prev_sel,
             history: prev_hist,
+            highlighted_nets: prev_hl,
             child_library_key,
         });
         self.bump_document_revision();
@@ -365,20 +383,63 @@ impl Session {
             .hierarchy_stack
             .pop()
             .ok_or_else(|| EngineError::InvalidParams("already at root schematic sheet".into()))?;
-        if let Document::Schematic(child_sch) = &self.document {
+        let child_sch_opt = self.document.as_schematic().cloned();
+        if let Some(child_sch) = &child_sch_opt {
             self.library
-                .insert_schematic(parent.child_library_key, child_sch.clone());
+                .insert_schematic(parent.child_library_key.clone(), child_sch.clone());
         }
+        let next_highlights = if let (Document::Schematic(parent_sch), Some(child_sch)) =
+            (&parent.document, &child_sch_opt)
+        {
+            let resolver = self.resolver();
+            propagate_highlights_on_ascend(
+                parent_sch,
+                &resolver,
+                parent.instance_index,
+                child_sch,
+                &self.highlighted_nets,
+                parent.highlighted_nets,
+            )
+        } else {
+            parent.highlighted_nets
+        };
         self.document = parent.document;
         self.document_name = parent.document_name;
         parent.selection.sanitize(&self.document);
         self.selection = parent.selection;
         self.history = parent.history;
+        self.highlighted_nets = next_highlights;
         self.bump_document_revision();
         Ok(json!({
             "path": self.hier_path(),
             "document": self.document_name,
             "depth": self.hierarchy_stack.len(),
+        }))
+    }
+
+    pub(crate) fn cmd_hier_navigate(&mut self, params: &Value) -> Result<Value, EngineError> {
+        let path_arr = params
+            .get("path")
+            .and_then(Value::as_array)
+            .ok_or_else(|| EngineError::InvalidParams("missing array parameter `path`".into()))?;
+        let mut steps = Vec::with_capacity(path_arr.len());
+        for item in path_arr {
+            let name = item.as_str().ok_or_else(|| {
+                EngineError::InvalidParams("`path` elements must be strings".into())
+            })?;
+            steps.push(name.to_owned());
+        }
+        while !self.hierarchy_stack.is_empty() {
+            self.cmd_hier_ascend()?;
+        }
+        for inst_name in steps {
+            self.cmd_hier_descend(&json!({ "instance": inst_name }))?;
+        }
+        Ok(json!({
+            "path": self.hier_path(),
+            "document": self.document_name,
+            "depth": self.hierarchy_stack.len(),
+            "revision": self.revision(),
         }))
     }
 }

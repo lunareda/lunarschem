@@ -781,3 +781,58 @@ C {opin.sym} 0 40 0 0 {name=p3 lab=OUT}
     assert_eq!(edited["pin_count"], 2);
     Ok(())
 }
+
+#[test]
+fn bridge_supports_phase4_clipboard_rubberband_highlight_find_and_erc() -> Result<(), String> {
+    let mut ui = FerroSchemUi::new();
+    let mut hosts = WebHosts::new();
+
+    apply_bridge_command(
+        &mut ui,
+        &mut hosts,
+        true,
+        "set_rubberband",
+        &json!({ "mode": "straight" }),
+    )?;
+    assert_eq!(snapshot_ui(&ui, &hosts, true).rubberband_mode, "straight");
+
+    ui.select_all();
+    let copied = apply_bridge_command(&mut ui, &mut hosts, true, "copy", &json!({}))?;
+    assert_eq!(copied["clipboard_present"], json!(true));
+
+    let pasted = apply_bridge_command(&mut ui, &mut hosts, true, "paste", &json!({}))?;
+    assert_eq!(pasted["active_tool"], json!("paste"));
+
+    ui.set_tool(ferroschem_ui_egui::ActiveTool::Select);
+    let hl = apply_bridge_command(
+        &mut ui,
+        &mut hosts,
+        true,
+        "highlight_net",
+        &json!({ "net": "VOUT" }),
+    )?;
+    assert_eq!(hl["highlighted_nets"], json!(["VOUT"]));
+
+    let cleared = apply_bridge_command(&mut ui, &mut hosts, true, "clear_highlights", &json!({}))?;
+    assert_eq!(cleared["highlighted_nets"], json!([]));
+
+    let found = apply_bridge_command(
+        &mut ui,
+        &mut hosts,
+        true,
+        "find",
+        &json!({ "query": "R1", "hierarchy": false }),
+    )?;
+    assert!(!found["matches"].as_array().is_none_or(Vec::is_empty));
+
+    let erc = apply_bridge_command(
+        &mut ui,
+        &mut hosts,
+        true,
+        "erc_run",
+        &json!({ "hierarchy": true }),
+    )?;
+    assert!(erc["report"]["sheets_checked"].as_u64().unwrap_or(0) >= 1);
+    assert!(erc["snapshot"]["erc_error_count"].is_number());
+    Ok(())
+}

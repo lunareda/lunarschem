@@ -2,9 +2,9 @@
 //! Bounded document-snapshot history unifying `edit.undo`, `edit.redo`, and
 //! non-destructive `edit.history.goto` timeline scrubbing (ADR 0005).
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 
-use ferroschem_core::Document;
+use ferroschem_core::{Document, Schematic};
 use serde_json::{Value, json};
 
 use crate::selection::SelectionSet;
@@ -26,6 +26,7 @@ pub struct HistoryEntry {
     pub document: Document,
     pub document_name: Option<String>,
     pub selection: SelectionSet,
+    pub library_deltas: BTreeMap<String, (Schematic, Schematic)>,
 }
 
 /// Bounded snapshot stack supporting linear undo/redo and non-destructive timeline scrubbing.
@@ -179,6 +180,23 @@ impl Session {
         is_group: bool,
         step_count: usize,
     ) {
+        self.record_history_with_library_deltas(
+            label,
+            command_id,
+            is_group,
+            step_count,
+            BTreeMap::new(),
+        );
+    }
+
+    pub(crate) fn record_history_with_library_deltas(
+        &mut self,
+        label: impl Into<String>,
+        command_id: impl Into<String>,
+        is_group: bool,
+        step_count: usize,
+        library_deltas: BTreeMap<String, (Schematic, Schematic)>,
+    ) {
         self.history.push(HistoryEntry {
             label: label.into(),
             command_id: command_id.into(),
@@ -187,26 +205,31 @@ impl Session {
             document: self.document.clone(),
             document_name: self.document_name.clone(),
             selection: self.selection.clone(),
+            library_deltas,
         });
         self.bump_document_revision();
     }
 
     pub(crate) fn cmd_edit_undo(&mut self) -> Result<Value, EngineError> {
+        let old_cursor = self.history.cursor();
         let snap = self
             .history
             .undo()
             .cloned()
             .ok_or_else(|| EngineError::InvalidParams("nothing to undo".into()))?;
-        Ok(self.restore_from_history(snap))
+        let new_cursor = self.history.cursor();
+        Ok(self.restore_from_history(old_cursor, new_cursor, snap))
     }
 
     pub(crate) fn cmd_edit_redo(&mut self) -> Result<Value, EngineError> {
+        let old_cursor = self.history.cursor();
         let snap = self
             .history
             .redo()
             .cloned()
             .ok_or_else(|| EngineError::InvalidParams("nothing to redo".into()))?;
-        Ok(self.restore_from_history(snap))
+        let new_cursor = self.history.cursor();
+        Ok(self.restore_from_history(old_cursor, new_cursor, snap))
     }
 
     pub(crate) fn cmd_edit_history_list(&self) -> Value {
@@ -244,16 +267,48 @@ impl Session {
         })?;
         let index = usize::try_from(idx_u64)
             .map_err(|_| EngineError::InvalidParams("history index overflow".into()))?;
+        let old_cursor = self.history.cursor();
         let snap = self.history.goto(index).cloned().ok_or_else(|| {
             EngineError::InvalidParams(format!(
                 "history index {index} out of bounds (len {})",
                 self.history.len()
             ))
         })?;
-        Ok(self.restore_from_history(snap))
+        let new_cursor = self.history.cursor();
+        Ok(self.restore_from_history(old_cursor, new_cursor, snap))
     }
 
-    fn restore_from_history(&mut self, snap: HistoryEntry) -> Value {
+    fn restore_from_history(
+        &mut self,
+        old_cursor: usize,
+        new_cursor: usize,
+        snap: HistoryEntry,
+    ) -> Value {
+        if new_cursor < old_cursor {
+            let mut restores = Vec::new();
+            for idx in (new_cursor + 1..=old_cursor).rev() {
+                if let Some(entry) = self.history.entries().get(idx) {
+                    for (key, (before, _)) in &entry.library_deltas {
+                        restores.push((key.clone(), before.clone()));
+                    }
+                }
+            }
+            for (key, sch) in restores {
+                self.library.insert_schematic(key, sch);
+            }
+        } else if new_cursor > old_cursor {
+            let mut restores = Vec::new();
+            for idx in (old_cursor + 1)..=new_cursor {
+                if let Some(entry) = self.history.entries().get(idx) {
+                    for (key, (_, after)) in &entry.library_deltas {
+                        restores.push((key.clone(), after.clone()));
+                    }
+                }
+            }
+            for (key, sch) in restores {
+                self.library.insert_schematic(key, sch);
+            }
+        }
         self.document = snap.document;
         self.document_name = snap.document_name;
         self.selection = snap.selection;
@@ -296,6 +351,7 @@ mod tests {
             document: Document::Schematic(sch),
             document_name: Some("test.sch".to_owned()),
             selection: SelectionSet::default(),
+            library_deltas: BTreeMap::new(),
         }
     }
 

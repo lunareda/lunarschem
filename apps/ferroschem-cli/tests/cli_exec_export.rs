@@ -498,3 +498,59 @@ fn make_symbol_cli_generates_fsym_sym_and_preserves_existing_props()
     assert!(fsym_text.contains("\"note\" \"preserved\""));
     Ok(())
 }
+
+#[test]
+fn erc_cli_reports_clean_and_failing_schematics() -> Result<(), Box<dyn std::error::Error>> {
+    let tmp = TempDirGuard::new("erc_cli")?;
+    let lib_dir = tmp.path().join("lib");
+    write_rc_symbol_lib(&lib_dir)?;
+
+    let clean_sch = tmp.path().join("clean.sch");
+    fs::write(
+        &clean_sch,
+        "v {xschem version=3.4.8 file_version=1.2}\nG {}\nK {}\nV {}\nS {}\nE {}\n\
+         C {devices/ipin.sym} 0 0 0 0 {name=p1 lab=VIN}\n\
+         C {devices/res.sym} 40 30 0 0 {name=R1 value=1k}\n\
+         C {devices/opin.sym} 80 60 0 0 {name=p2 lab=VOUT}\n\
+         N 0 0 40 0 {}\n\
+         N 40 60 80 60 {}\n",
+    )?;
+
+    let clean_out = Command::new(cli_bin())
+        .args([
+            "erc",
+            &clean_sch.to_string_lossy(),
+            "--lib",
+            &lib_dir.to_string_lossy(),
+            "--json",
+        ])
+        .output()?;
+    assert!(
+        clean_out.status.success(),
+        "expected clean ERC to exit 0, stderr: {}",
+        String::from_utf8_lossy(&clean_out.stderr)
+    );
+    let clean_json: Value = serde_json::from_slice(&clean_out.stdout)?;
+    assert_eq!(clean_json["error_count"], json!(0));
+
+    let bad_sch = tmp.path().join("bad.sch");
+    fs::write(
+        &bad_sch,
+        "v {xschem version=3.4.8 file_version=1.2}\nG {}\nK {}\nV {}\nS {}\nE {}\n\
+         C {devices/res.sym} 0 30 0 0 {name=R1 value=1k}\n\
+         C {devices/res.sym} 80 30 0 0 {name=R1 value=2k}\n",
+    )?;
+    let bad_out = Command::new(cli_bin())
+        .args([
+            "erc",
+            &bad_sch.to_string_lossy(),
+            "--lib",
+            &lib_dir.to_string_lossy(),
+            "--json",
+        ])
+        .output()?;
+    assert!(!bad_out.status.success());
+    let bad_json: Value = serde_json::from_slice(&bad_out.stdout)?;
+    assert_eq!(bad_json["error_count"], json!(1));
+    Ok(())
+}

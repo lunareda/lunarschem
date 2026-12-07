@@ -26,8 +26,11 @@ mod canvas_overlay;
 pub mod canvas_paint;
 pub mod canvas_probe;
 mod canvas_snap;
+mod clipboard_ui;
 pub mod command_palette;
 pub mod component_picker;
+mod erc_panel;
+mod find_replace;
 pub mod home;
 pub mod icons;
 pub mod inspector;
@@ -64,9 +67,12 @@ pub use app::{
 pub use assistant_panel::AssistantUiState;
 pub use canvas::HitTarget;
 pub use canvas_probe::{ProbeDiffDrag, ProbeRequest, ProbeTarget};
+pub use clipboard_ui::{PasteToolState, UiRubberbandMode};
 pub use component_picker::{ComponentPickerState, PickerFilter};
+pub use erc_panel::ErcPanelState;
 #[cfg(not(target_arch = "wasm32"))]
 pub use ferroschem_engine::NativeLibraryProvider;
+pub use find_replace::FindReplaceState;
 pub use icons::IconId;
 pub use samples::{BuiltinSample, builtin_samples};
 pub use script_console::{

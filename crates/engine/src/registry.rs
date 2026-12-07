@@ -245,6 +245,47 @@ pub fn command_catalog() -> Vec<CommandMeta> {
             }),
         },
         CommandMeta {
+            id: "doc.find",
+            label: "Find Across Sheet / Hierarchy",
+            category: "document",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "required": ["query"],
+                "properties": {
+                    "query": { "type": "string" },
+                    "scope": { "type": "string", "enum": ["sheet", "hierarchy"] },
+                    "regex": { "type": "boolean" },
+                    "case_sensitive": { "type": "boolean" },
+                    "whole_word": { "type": "boolean" },
+                    "prop_key": { "type": "string" },
+                    "targets": { "type": "array", "items": { "type": "string" } },
+                    "max_results": { "type": "integer", "minimum": 1, "maximum": 5000 }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "doc.replace",
+            label: "Find & Replace Across Sheet / Hierarchy",
+            category: "document",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "required": ["query", "replacement"],
+                "properties": {
+                    "query": { "type": "string" },
+                    "replacement": { "type": "string" },
+                    "scope": { "type": "string", "enum": ["sheet", "hierarchy"] },
+                    "regex": { "type": "boolean" },
+                    "case_sensitive": { "type": "boolean" },
+                    "whole_word": { "type": "boolean" },
+                    "prop_key": { "type": "string" },
+                    "targets": { "type": "array", "items": { "type": "string" } },
+                    "dry_run": { "type": "boolean" }
+                }
+            }),
+        },
+        CommandMeta {
             id: "doc.referenced_symbols",
             label: "List Referenced Symbols",
             category: "document",
@@ -350,6 +391,17 @@ pub fn command_catalog() -> Vec<CommandMeta> {
             params_schema: json!({ "type": "object", "properties": {} }),
         },
         CommandMeta {
+            id: "hier.navigate",
+            label: "Navigate To Hierarchy Path",
+            category: "hierarchy",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "required": ["path"],
+                "properties": { "path": { "type": "array", "items": { "type": "string" } } }
+            }),
+        },
+        CommandMeta {
             id: "net.list",
             label: "List Nets & Ports",
             category: "netlist",
@@ -365,6 +417,60 @@ pub fn command_catalog() -> Vec<CommandMeta> {
                 "type": "object",
                 "required": ["name"],
                 "properties": { "name": { "type": "string" } }
+            }),
+        },
+        CommandMeta {
+            id: "net.highlight.add",
+            label: "Highlight Net",
+            category: "netlist",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "required": ["net"],
+                "properties": {
+                    "net": { "type": "string" },
+                    "color": { "type": "integer", "minimum": 0, "maximum": 7 }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "net.highlight.remove",
+            label: "Unhighlight Net",
+            category: "netlist",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "required": ["net"],
+                "properties": { "net": { "type": "string" } }
+            }),
+        },
+        CommandMeta {
+            id: "net.highlight.clear",
+            label: "Clear Net Highlights",
+            category: "netlist",
+            mutates_document: false,
+            params_schema: json!({ "type": "object", "properties": {} }),
+        },
+        CommandMeta {
+            id: "net.highlight.list",
+            label: "List Highlighted Nets",
+            category: "netlist",
+            mutates_document: false,
+            params_schema: json!({ "type": "object", "properties": {} }),
+        },
+        CommandMeta {
+            id: "erc.run",
+            label: "Run Electrical Rule Check (ERC)",
+            category: "netlist",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "hierarchy": { "type": "boolean" },
+                    "check_grid": { "type": "boolean" },
+                    "grid_spacing": { "type": "number", "exclusiveMinimum": 0 },
+                    "strict_drivers": { "type": "boolean" }
+                }
             }),
         },
         CommandMeta {
@@ -504,6 +610,82 @@ pub fn command_catalog() -> Vec<CommandMeta> {
             params_schema: json!({ "type": "object", "properties": {} }),
         },
         CommandMeta {
+            id: "edit.copy",
+            label: "Copy Selection",
+            category: "edit",
+            mutates_document: false,
+            params_schema: json!({ "type": "object", "properties": {} }),
+        },
+        CommandMeta {
+            id: "edit.cut",
+            label: "Cut Selection",
+            category: "edit",
+            mutates_document: true,
+            params_schema: json!({ "type": "object", "properties": {} }),
+        },
+        CommandMeta {
+            id: "edit.paste",
+            label: "Paste Clipboard Snippet",
+            category: "edit",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "snippet": { "type": "string" },
+                    "pos": { "description": "Point [x, y] or { x, y }" },
+                    "dx": { "type": "number" },
+                    "dy": { "type": "number" },
+                    "rot": { "type": "integer" },
+                    "flip": { "type": "boolean" },
+                    "renumber": { "type": "boolean" },
+                    "snap": { "type": "boolean" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "edit.duplicate",
+            label: "Duplicate Selection",
+            category: "edit",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "dx": { "type": "number" },
+                    "dy": { "type": "number" },
+                    "renumber": { "type": "boolean" },
+                    "snap": { "type": "boolean" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "edit.rotate",
+            label: "Rotate Selection",
+            category: "edit",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "quarter_turns": { "type": "integer" },
+                    "pivot": { "description": "Point [x, y] or { x, y }" },
+                    "snap": { "type": "boolean" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "edit.flip",
+            label: "Flip Selection",
+            category: "edit",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "axis": { "type": "string", "enum": ["x", "y"] },
+                    "pivot": { "description": "Point [x, y] or { x, y }" },
+                    "snap": { "type": "boolean" }
+                }
+            }),
+        },
+        CommandMeta {
             id: "edit.move",
             label: "Move Selection",
             category: "edit",
@@ -511,7 +693,16 @@ pub fn command_catalog() -> Vec<CommandMeta> {
             params_schema: json!({
                 "type": "object",
                 "required": ["dx", "dy"],
-                "properties": { "dx": { "type": "number" }, "dy": { "type": "number" }, "snap": { "type": "boolean" } }
+                "properties": {
+                    "dx": { "type": "number" },
+                    "dy": { "type": "number" },
+                    "snap": { "type": "boolean" },
+                    "rubberband": { "type": "string", "enum": ["off", "straight", "orthogonal"] },
+                    "rot": { "type": "integer" },
+                    "flip_x": { "type": "boolean" },
+                    "flip_y": { "type": "boolean" },
+                    "pivot": { "description": "Point [x, y] or { x, y }" }
+                }
             }),
         },
         CommandMeta {
@@ -1336,6 +1527,8 @@ impl Session {
             | "doc.load"
             | "doc.export"
             | "doc.grid.set"
+            | "doc.find"
+            | "doc.replace"
             | "doc.netlist_block.set"
             | "doc.netlist_block.remove"
             | "lib.register_symbol"
@@ -1355,6 +1548,7 @@ impl Session {
             | "gfx.arc.add"
             | "gfx.polygon.add"
             | "gfx.text.add"
+            | "edit.paste"
             | "edit.batch"
             | "edit.history.list"
             | "ai.config.get"
@@ -1382,9 +1576,14 @@ impl Session {
             | "doc.instances"
             | "net.list"
             | "net.inspect"
+            | "net.highlight.add"
+            | "net.highlight.remove"
+            | "net.highlight.list"
             | "netlist.spice"
             | "netlist.verilog"
             | "netlist.vhdl"
+            | "erc.run"
+            | "hier.navigate"
             | "sim.prepare"
             | "sim.run"
             | "sim.behavioral.place"
@@ -1406,8 +1605,10 @@ impl Session {
             | "sch.instance.delete"
             | "hier.descend" => has_instances,
             "hier.ascend" => !self.hierarchy_stack.is_empty(),
+            "net.highlight.clear" => is_schematic && !self.highlighted_nets.is_empty(),
             "sel.clear" => !self.selection.is_empty(),
-            "edit.delete" | "edit.move" => !self.selection.is_empty(),
+            "edit.copy" | "edit.cut" | "edit.duplicate" | "edit.rotate" | "edit.flip"
+            | "edit.delete" | "edit.move" => !self.selection.is_empty(),
             "edit.undo" => self.history.can_undo(),
             "edit.redo" => self.history.can_redo(),
             "edit.history.goto" => self.history.len() > 1,

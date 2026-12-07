@@ -29,7 +29,7 @@ fn split_designator_prefix(seed: &str) -> (&str, u64) {
     (&seed[..digit_start], num)
 }
 
-fn next_auto_designator(seed: &str, existing: &[Instance]) -> String {
+pub(crate) fn next_auto_designator(seed: &str, existing: &[Instance]) -> String {
     let used: BTreeSet<&str> = existing
         .iter()
         .filter_map(Instance::instance_name)

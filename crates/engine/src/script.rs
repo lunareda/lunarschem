@@ -30,6 +30,7 @@ impl SessionCommandHost<'_> {
                 | "doc.new"
                 | "hier.descend"
                 | "hier.ascend"
+                | "hier.navigate"
                 | "ai.config.set"
                 | "ai.proposal.stage"
                 | "ai.proposal.approve"
@@ -51,7 +52,7 @@ impl SessionCommandHost<'_> {
     fn is_recorded_state_command(command_id: &str) -> bool {
         matches!(
             command_id,
-            "sel.set" | "sel.all" | "sel.clear" | "sel.box" | "doc.grid.set"
+            "sel.set" | "sel.all" | "sel.clear" | "sel.box" | "doc.grid.set" | "edit.copy"
         )
     }
 }

@@ -17,10 +17,14 @@ mod behavioral;
 mod compiled_models;
 pub mod diff;
 mod edit;
+mod edit_clipboard;
 mod edit_gfx;
 mod edit_instance;
 mod edit_sym;
+mod edit_transform;
 mod edit_wire;
+mod erc;
+mod highlight;
 mod history;
 pub mod library;
 mod make_symbol;
@@ -29,12 +33,13 @@ mod query;
 mod registry;
 pub mod review;
 mod script;
+mod search;
 mod selection;
 mod sheet;
 mod sim;
 mod sim_query;
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
 use ferroschem_core::{Document, Point, Properties, Schematic};
@@ -47,6 +52,12 @@ pub use diff::{
     DocumentDiff, GraphicMod, GraphicSummary, InstanceMod, InstanceSummary, PinMod, PinSummary,
     PropChange, WireMod, WireSummary, compute_document_diff,
 };
+pub use edit_clipboard::{MAX_CLIPBOARD_BYTES, document_snippet_anchor, parse_clipboard_snippet};
+pub use edit_transform::{
+    RubberbandMode, compose_group_transform, default_selection_pivot, preview_rubberband_wires,
+};
+pub use ferroschem_netlist::{ErcIssue, ErcReport, ErcSeverity};
+pub use highlight::HIGHLIGHT_PALETTE_LEN;
 pub use history::{History, HistoryEntry, MAX_HISTORY_ENTRIES, MAX_HISTORY_OBJECTS};
 #[cfg(not(target_arch = "wasm32"))]
 pub use library::NativeLibraryProvider;
@@ -59,6 +70,7 @@ pub use make_symbol::{
 };
 pub use registry::{CommandMeta, command_catalog};
 pub use review::{BatchStep, MAX_STAGED_PROPOSALS, StagedProposal};
+pub use search::FindMatch;
 pub use selection::{SelectionMode, SelectionSet};
 
 #[derive(Debug, thiserror::Error)]
@@ -93,6 +105,9 @@ pub struct Session {
     pub selection: SelectionSet,
     pub grid_spacing: f64,
     pub snap_to_grid: bool,
+    clipboard: Option<String>,
+    highlighted_nets: BTreeMap<String, u8>,
+    next_highlight_color: u8,
     history: History,
     hierarchy_stack: Vec<sheet::HierarchyEntry>,
     revision: u64,
@@ -124,6 +139,7 @@ impl Default for Session {
             document: document.clone(),
             document_name: None,
             selection: selection.clone(),
+            library_deltas: BTreeMap::new(),
         };
         Self {
             document,
@@ -134,6 +150,9 @@ impl Default for Session {
             selection,
             grid_spacing: 10.0,
             snap_to_grid: true,
+            clipboard: None,
+            highlighted_nets: BTreeMap::new(),
+            next_highlight_color: 0,
             history: History::new(initial_entry),
             hierarchy_stack: Vec::new(),
             revision: 0,
@@ -388,6 +407,8 @@ impl Session {
             "doc.netlist_block.remove" => self.cmd_doc_netlist_block_remove(params),
             "doc.export" => self.cmd_doc_export(params),
             "doc.grid.set" => self.cmd_doc_grid_set(params),
+            "doc.find" => self.cmd_doc_find(params),
+            "doc.replace" => self.cmd_doc_replace(params),
             "doc.referenced_symbols" => Ok(self.cmd_doc_referenced_symbols()),
             "doc.instances" => Ok(self.cmd_doc_instances()),
             "lib.register_symbol" => self.cmd_lib_register_symbol(params),
@@ -397,17 +418,29 @@ impl Session {
             "lib.inspect" => self.cmd_lib_inspect(params),
             "hier.descend" => self.cmd_hier_descend(params),
             "hier.ascend" => self.cmd_hier_ascend(),
+            "hier.navigate" => self.cmd_hier_navigate(params),
             "net.list" => self.cmd_net_list(),
             "net.inspect" => self.cmd_net_inspect(params),
+            "net.highlight.add" => self.cmd_net_highlight_add(params),
+            "net.highlight.remove" => self.cmd_net_highlight_remove(params),
+            "net.highlight.clear" => Ok(self.cmd_net_highlight_clear()),
+            "net.highlight.list" => Ok(self.cmd_net_highlight_list()),
             "netlist.spice" => self.cmd_netlist_spice(params),
             "netlist.verilog" => self.cmd_netlist_verilog(params),
             "netlist.vhdl" => self.cmd_netlist_vhdl(params),
+            "erc.run" => self.cmd_erc_run(params),
             "view.render" => self.cmd_view_render(params),
             "sel.get" => Ok(self.cmd_sel_get()),
             "sel.set" => self.cmd_sel_set(params),
             "sel.clear" => Ok(self.cmd_sel_clear()),
             "sel.all" => Ok(self.cmd_sel_all()),
             "sel.box" => self.cmd_sel_box(params),
+            "edit.copy" => self.cmd_edit_copy(),
+            "edit.cut" => self.cmd_edit_cut(),
+            "edit.paste" => self.cmd_edit_paste(params),
+            "edit.duplicate" => self.cmd_edit_duplicate(params),
+            "edit.rotate" => self.cmd_edit_rotate(params),
+            "edit.flip" => self.cmd_edit_flip(params),
             "edit.delete" => self.cmd_edit_delete(),
             "edit.move" => self.cmd_edit_move(params),
             "edit.batch" => self.cmd_edit_batch(params),

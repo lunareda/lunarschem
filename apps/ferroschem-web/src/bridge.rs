@@ -8,7 +8,8 @@ use ferroschem_assistant::{ProviderKind, SecretString};
 use ferroschem_render::{PalettePreset, ViewportRect};
 use ferroschem_ui_egui::{
     ActiveTool, AppView, FerroSchemUi, PersistenceStatus, PlatformRequest, ScriptLang,
-    SimRunStatus, UiThemeId, WaveformViewMode, WebBridgeHealth, WebSimBackendMode, builtin_samples,
+    SimRunStatus, UiRubberbandMode, UiThemeId, WaveformViewMode, WebBridgeHealth,
+    WebSimBackendMode, builtin_samples,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -155,6 +156,11 @@ pub struct WebStatusSnapshot {
     pub script_console_lang: String,
     pub script_console_log_count: usize,
     pub script_console_rect: Option<WebRect>,
+    pub highlighted_nets: Vec<String>,
+    pub rubberband_mode: String,
+    pub clipboard_present: bool,
+    pub erc_error_count: Option<usize>,
+    pub erc_warning_count: Option<usize>,
     pub registered_controls: Vec<String>,
 }
 
@@ -197,6 +203,8 @@ pub fn snapshot_ui(ui: &FerroSchemUi, hosts: &WebHosts, online: bool) -> WebStat
         ActiveTool::BoxSelect => "box_select",
         ActiveTool::Wire => "wire",
         ActiveTool::Place => "place",
+        ActiveTool::Paste => "paste",
+        ActiveTool::Move => "move",
         ActiveTool::Probe => "probe",
         ActiveTool::DrawPin => "draw_pin",
         ActiveTool::DrawLine => "draw_line",
@@ -319,6 +327,12 @@ pub fn snapshot_ui(ui: &FerroSchemUi, hosts: &WebHosts, online: bool) -> WebStat
         script_console_lang: ui.script_console.lang.as_str().to_owned(),
         script_console_log_count: ui.script_console.log.len(),
         script_console_rect: ui.last_layout.script_console_rect.map(WebRect::from),
+        highlighted_nets: ui.session.highlighted_nets().keys().cloned().collect(),
+        rubberband_mode: ui.rubberband_mode.as_str().to_owned(),
+        clipboard_present: ui.clipboard_snippet.is_some()
+            || ui.session.clipboard_snippet().is_some(),
+        erc_error_count: ui.erc_panel.report.as_ref().map(|r| r.error_count),
+        erc_warning_count: ui.erc_panel.report.as_ref().map(|r| r.warning_count),
         registered_controls: ui.last_layout.registered_controls.iter().cloned().collect(),
     }
 }
@@ -593,6 +607,8 @@ pub fn apply_bridge_command(
                 "box" | "box_select" => ActiveTool::BoxSelect,
                 "wire" => ActiveTool::Wire,
                 "place" => ActiveTool::Place,
+                "paste" => ActiveTool::Paste,
+                "move" => ActiveTool::Move,
                 "probe" => ActiveTool::Probe,
                 "draw_pin" | "pin" => ActiveTool::DrawPin,
                 "draw_line" | "line" => ActiveTool::DrawLine,
@@ -873,6 +889,80 @@ pub fn apply_bridge_command(
             ui.script_console.load_code(lang, code);
             ui.run_script_console();
             snapshot_json(ui, hosts, online)
+        }
+        "copy" => {
+            ui.copy_selection(None)?;
+            snapshot_json(ui, hosts, online)
+        }
+        "cut" => {
+            ui.cut_selection(None)?;
+            snapshot_json(ui, hosts, online)
+        }
+        "paste" => {
+            let snippet = params.get("snippet").and_then(Value::as_str);
+            ui.begin_paste(snippet)?;
+            snapshot_json(ui, hosts, online)
+        }
+        "duplicate" => {
+            ui.duplicate_selection()?;
+            snapshot_json(ui, hosts, online)
+        }
+        "set_rubberband" => {
+            let mode = params
+                .get("mode")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "missing string `mode` for `set_rubberband`".to_owned())?;
+            ui.rubberband_mode = UiRubberbandMode::from_slug(mode)
+                .ok_or_else(|| format!("unknown rubberband mode `{mode}`"))?;
+            snapshot_json(ui, hosts, online)
+        }
+        "highlight_net" => {
+            let net = params
+                .get("net")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "missing string `net` for `highlight_net`".to_owned())?;
+            ui.toggle_highlight_net(net);
+            snapshot_json(ui, hosts, online)
+        }
+        "clear_highlights" => {
+            ui.clear_highlighted_nets();
+            snapshot_json(ui, hosts, online)
+        }
+        "find" => {
+            let query = params
+                .get("query")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "missing string `query` for `find`".to_owned())?;
+            let replace_mode = params
+                .get("replace")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            ui.open_find_replace(replace_mode);
+            ui.find_replace.query = query.to_owned();
+            ui.find_replace.scope_hierarchy = params
+                .get("hierarchy")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            ui.run_find_query();
+            Ok(json!({
+                "matches": ui.find_replace.results,
+                "snapshot": snapshot_ui(ui, hosts, online),
+            }))
+        }
+        "erc_run" => {
+            ui.erc_panel.hierarchy = params
+                .get("hierarchy")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            ui.erc_panel.check_grid = params
+                .get("check_grid")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            ui.run_erc();
+            Ok(json!({
+                "report": ui.erc_panel.report,
+                "snapshot": snapshot_ui(ui, hosts, online),
+            }))
         }
         "execute" => {
             let command = params

@@ -990,6 +990,7 @@ dependencies = [
  "ferroschem-script",
  "ferroschem-sim",
  "ferroschem-waveform",
+ "regex-lite",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

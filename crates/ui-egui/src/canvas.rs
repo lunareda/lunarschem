@@ -2,8 +2,10 @@
 //! Interactive `egui` schematic/symbol viewport canvas handling pan, zoom,
 //! hit-testing, marquee box selection, `Wire`, `Place`, and drag-move tools.
 
+use std::collections::BTreeMap;
+
 use egui::{Color32, CornerRadius, CursorIcon, Key, PointerButton, Pos2, Rect};
-use ferroschem_core::{Document, LayerRole, Point};
+use ferroschem_core::{Document, LayerRole, Point, Rotation};
 use ferroschem_engine::SelectionSet;
 use ferroschem_render::{Camera2d, DrawItem, Scene2d, SymbolResolver, ViewportRect};
 
@@ -12,9 +14,9 @@ use crate::canvas_draw::{
     paint_symbol_tool_preview,
 };
 use crate::canvas_overlay::{
-    paint_drag_move_ghost, paint_hover_highlight, paint_marquee_preview, paint_op_badges,
-    paint_place_ghost, paint_selection_highlights, paint_snap_cursor, paint_wire_crosshairs,
-    paint_wire_junctions, paint_wire_preview,
+    paint_drag_move_ghost, paint_highlighted_nets, paint_hover_highlight, paint_marquee_preview,
+    paint_op_badges, paint_paste_ghost, paint_place_ghost, paint_selection_highlights,
+    paint_snap_cursor, paint_wire_crosshairs, paint_wire_junctions, paint_wire_preview,
 };
 use crate::canvas_paint::{item_layer, paint_grid, paint_item, to_color32, to_point, to_pos2};
 use crate::canvas_probe::{
@@ -23,6 +25,8 @@ use crate::canvas_probe::{
 };
 pub use crate::canvas_snap::{HitTarget, hit_test_document};
 use crate::canvas_snap::{SnapKind, resolve_wire_snap};
+use crate::clipboard_ui::{PasteToolState, UiRubberbandMode};
+use crate::erc_panel::{ErcPanelState, paint_erc_markers};
 use crate::types::{
     ActiveTool, DragAction, DragMoveState, NavigationConfig, OpBadge, PlaceToolState,
     SymbolDrawState, UiConnectivityCache, WaveformViewMode, WireDrawState, WireElbowMode,
@@ -38,12 +42,18 @@ pub struct CanvasToolInput<'a> {
     pub marquee_anchor: &'a mut Option<Point>,
     pub wire_draw: &'a mut WireDrawState,
     pub place_tool: &'a PlaceToolState,
+    pub paste_tool: Option<&'a PasteToolState>,
+    pub rubberband_mode: UiRubberbandMode,
     pub symbol_draw: &'a mut SymbolDrawState,
     pub drag_move: &'a mut Option<DragMoveState>,
     pub probe_diff_drag: &'a mut Option<ProbeDiffDrag>,
     pub connectivity: Option<&'a UiConnectivityCache>,
+    pub highlighted_nets: &'a BTreeMap<String, u8>,
+    pub selected_net: Option<&'a str>,
     pub op_badges: &'a [OpBadge],
     pub show_op_badges: bool,
+    pub erc_panel: &'a ErcPanelState,
+    pub active_hier_path: &'a str,
     pub docked_waveform_mode: WaveformViewMode,
 }
 
@@ -51,13 +61,15 @@ pub struct CanvasToolInput<'a> {
 #[derive(Debug, Clone, Default)]
 pub struct CanvasOutput {
     pub hovered_world: Option<Point>,
+    pub hovered_hit: HitTarget,
     pub clicked_hit: Option<(HitTarget, bool)>,
     pub probe_request: Option<ProbeRequest>,
     pub marquee_box: Option<(Point, Point, bool, bool)>,
     pub wire_commit: Option<(Point, Point, WireElbowMode)>,
     pub place_commit: Option<Point>,
+    pub paste_commit: Option<(Point, bool)>,
     pub draw_commits: SymbolDrawCommits,
-    pub move_commit: Option<(f64, f64)>,
+    pub move_commit: Option<(f64, f64, Rotation, bool)>,
     pub cancel_tool_step: bool,
     pub panned: bool,
     pub zoomed: bool,
@@ -320,83 +332,113 @@ pub fn draw_canvas(
         };
     }
 
+    if tool.active_tool == ActiveTool::Move
+        && let Some(dm) = tool.drag_move.as_mut()
+        && dm.modal
+        && let Some(hover_pos) = response
+            .hover_pos()
+            .or_else(|| response.interact_pointer_pos())
+    {
+        dm.current_world = camera.screen_to_world(to_point(hover_pos));
+    }
+
     if response.clicked_by(PointerButton::Primary)
         && let Some(click_pos) = response.interact_pointer_pos()
     {
         *tool.marquee_anchor = None;
-        *tool.drag_move = None;
-        ui.ctx().data_mut(|d| d.insert_temp(bg_pan_id, false));
         let world_click = camera.screen_to_world(to_point(click_pos));
-        match tool.active_tool {
-            ActiveTool::Select | ActiveTool::BoxSelect => {
-                let tol_world = 12.0 / camera.zoom.max(0.05);
-                out.clicked_hit = Some((
-                    hit_test_document(doc, resolver, world_click, tol_world),
-                    shift_held,
-                ));
-            }
-            ActiveTool::Wire => {
-                let (pt, kind) = resolve_wire_snap(
-                    doc,
-                    resolver,
+        if tool.active_tool == ActiveTool::Move {
+            if let Some(dm) = tool.drag_move.take() {
+                let (dx, dy) = compute_drag_delta(
+                    dm.start_world,
                     world_click,
-                    camera.zoom,
                     tool.snap_to_grid,
                     tool.grid_spacing,
-                    tool.wire_draw.start,
                 );
-                out.hovered_world = Some(pt);
-                if let Some(start) = tool.wire_draw.start {
-                    if (pt.x - start.x).abs() > 1e-6 || (pt.y - start.y).abs() > 1e-6 {
-                        let elbow = if tool.wire_draw.elbow_locked {
-                            tool.wire_draw.elbow
-                        } else if (pt.x - start.x).abs() >= (pt.y - start.y).abs() {
-                            WireElbowMode::HorizontalFirst
-                        } else {
-                            WireElbowMode::VerticalFirst
-                        };
-                        tool.wire_draw.elbow = elbow;
-                        out.wire_commit = Some((start, pt, elbow));
-                        if matches!(
-                            kind,
-                            SnapKind::Pin | SnapKind::WireEndpoint | SnapKind::WireBody
-                        ) {
-                            tool.wire_draw.start = None;
-                        } else {
-                            tool.wire_draw.start = Some(pt);
-                        }
-                        tool.wire_draw.elbow_locked = false;
-                    }
-                } else {
-                    tool.wire_draw.start = Some(pt);
-                    tool.wire_draw.elbow_locked = false;
+                if dx.hypot(dy) > 1e-6 || dm.rot != Rotation::Deg0 || dm.flip {
+                    out.move_commit = Some((dx, dy, dm.rot, dm.flip));
                 }
+                out.cancel_tool_step = true;
             }
-            ActiveTool::Place => {
-                let pt = snap_world_if(world_click, tool.snap_to_grid, tool.grid_spacing);
-                out.place_commit = Some(pt);
-            }
-            ActiveTool::Probe => {
-                *tool.probe_diff_drag = None;
-                if let Some(conn) = tool.connectivity
-                    && let Some(target) = resolve_probe_target(
-                        world_click,
-                        camera.zoom,
-                        alt_held,
+        } else {
+            *tool.drag_move = None;
+            ui.ctx().data_mut(|d| d.insert_temp(bg_pan_id, false));
+            match tool.active_tool {
+                ActiveTool::Select | ActiveTool::BoxSelect => {
+                    let tol_world = 12.0 / camera.zoom.max(0.05);
+                    out.clicked_hit = Some((
+                        hit_test_document(doc, resolver, world_click, tol_world),
+                        shift_held,
+                    ));
+                }
+                ActiveTool::Wire => {
+                    let (pt, kind) = resolve_wire_snap(
                         doc,
                         resolver,
-                        conn,
-                    )
-                {
-                    out.probe_request = Some(probe_target_to_request(&target, shift_held));
+                        world_click,
+                        camera.zoom,
+                        tool.snap_to_grid,
+                        tool.grid_spacing,
+                        tool.wire_draw.start,
+                    );
+                    out.hovered_world = Some(pt);
+                    if let Some(start) = tool.wire_draw.start {
+                        if (pt.x - start.x).abs() > 1e-6 || (pt.y - start.y).abs() > 1e-6 {
+                            let elbow = if tool.wire_draw.elbow_locked {
+                                tool.wire_draw.elbow
+                            } else if (pt.x - start.x).abs() >= (pt.y - start.y).abs() {
+                                WireElbowMode::HorizontalFirst
+                            } else {
+                                WireElbowMode::VerticalFirst
+                            };
+                            tool.wire_draw.elbow = elbow;
+                            out.wire_commit = Some((start, pt, elbow));
+                            if matches!(
+                                kind,
+                                SnapKind::Pin | SnapKind::WireEndpoint | SnapKind::WireBody
+                            ) {
+                                tool.wire_draw.start = None;
+                            } else {
+                                tool.wire_draw.start = Some(pt);
+                            }
+                            tool.wire_draw.elbow_locked = false;
+                        }
+                    } else {
+                        tool.wire_draw.start = Some(pt);
+                        tool.wire_draw.elbow_locked = false;
+                    }
                 }
+                ActiveTool::Place => {
+                    let pt = snap_world_if(world_click, tool.snap_to_grid, tool.grid_spacing);
+                    out.place_commit = Some(pt);
+                }
+                ActiveTool::Paste => {
+                    let pt = snap_world_if(world_click, tool.snap_to_grid, tool.grid_spacing);
+                    out.paste_commit = Some((pt, shift_held));
+                }
+                ActiveTool::Move => {}
+                ActiveTool::Probe => {
+                    *tool.probe_diff_drag = None;
+                    if let Some(conn) = tool.connectivity
+                        && let Some(target) = resolve_probe_target(
+                            world_click,
+                            camera.zoom,
+                            alt_held,
+                            doc,
+                            resolver,
+                            conn,
+                        )
+                    {
+                        out.probe_request = Some(probe_target_to_request(&target, shift_held));
+                    }
+                }
+                ActiveTool::DrawPin
+                | ActiveTool::DrawLine
+                | ActiveTool::DrawRect
+                | ActiveTool::DrawArc
+                | ActiveTool::DrawPolygon
+                | ActiveTool::DrawText => {}
             }
-            ActiveTool::DrawPin
-            | ActiveTool::DrawLine
-            | ActiveTool::DrawRect
-            | ActiveTool::DrawArc
-            | ActiveTool::DrawPolygon
-            | ActiveTool::DrawText => {}
         }
     }
 
@@ -443,6 +485,7 @@ pub fn draw_canvas(
     } else {
         HitTarget::None
     };
+    out.hovered_hit = hovered_hit;
 
     let hovered_probe_target = if tool.active_tool == ActiveTool::Probe
         && tool.probe_diff_drag.is_none()
@@ -460,6 +503,8 @@ pub fn draw_canvas(
             tool.active_tool,
             ActiveTool::Wire
                 | ActiveTool::Place
+                | ActiveTool::Paste
+                | ActiveTool::Move
                 | ActiveTool::BoxSelect
                 | ActiveTool::Probe
                 | ActiveTool::DrawPin
@@ -526,6 +571,16 @@ pub fn draw_canvas(
         paint_op_badges(&painter, camera, tool.op_badges);
     }
 
+    paint_highlighted_nets(
+        &painter,
+        doc,
+        resolver,
+        camera,
+        tool.connectivity,
+        tool.highlighted_nets,
+        tool.selected_net,
+    );
+
     if hovered_hit != HitTarget::None
         && tool.active_tool != ActiveTool::Probe
         && !hit_is_selected(hovered_hit, tool.selection)
@@ -533,6 +588,7 @@ pub fn draw_canvas(
         paint_hover_highlight(&painter, doc, resolver, hovered_hit, camera);
     }
     paint_selection_highlights(&painter, doc, resolver, tool.selection, camera);
+    paint_erc_markers(&painter, camera, tool.erc_panel, tool.active_hier_path);
 
     if let (Some(dd), Some(conn)) = (tool.probe_diff_drag.as_ref(), tool.connectivity) {
         let tol_world = 14.0 / camera.zoom.max(0.05);
@@ -579,6 +635,30 @@ pub fn draw_canvas(
             SnapKind::Free
         };
         paint_snap_cursor(&painter, camera, hover_pt, place_snap, preview_accent);
+    } else if tool.active_tool == ActiveTool::Paste
+        && let Some(paste_state) = tool.paste_tool
+        && let Some(hover_pt) = out.hovered_world
+    {
+        paint_paste_ghost(
+            &painter,
+            doc,
+            camera,
+            resolver,
+            paste_state,
+            hover_pt,
+            preview_accent,
+        );
+        paint_snap_cursor(
+            &painter,
+            camera,
+            hover_pt,
+            if tool.snap_to_grid {
+                SnapKind::Grid
+            } else {
+                SnapKind::Free
+            },
+            preview_accent,
+        );
     } else if is_draw_tool(tool.active_tool)
         && let Some(hover_pt) = out.hovered_world
     {
@@ -616,6 +696,10 @@ pub fn draw_canvas(
             tool.selection,
             camera,
             Point::new(dx, dy),
+            dm.rot,
+            dm.flip,
+            tool.snap_to_grid.then_some(tool.grid_spacing),
+            tool.rubberband_mode,
             preview_accent,
         );
     }
@@ -735,6 +819,9 @@ fn handle_select_drag(
                 *tool.drag_move = Some(DragMoveState {
                     start_world,
                     current_world: start_world,
+                    rot: Rotation::Deg0,
+                    flip: false,
+                    modal: false,
                 });
             } else if tool.navigation.primary_empty_drag == DragAction::MarqueeSelect {
                 *tool.marquee_anchor = Some(start_world);
@@ -770,7 +857,7 @@ fn handle_select_drag(
         if stopped_primary && let Some(dm) = tool.drag_move.take() {
             let start_screen = to_pos2(camera.world_to_screen(dm.start_world));
             if let Some(ep) = end_pos
-                && start_screen.distance(ep) >= 4.0
+                && (start_screen.distance(ep) >= 4.0 || dm.rot != Rotation::Deg0 || dm.flip)
             {
                 let end_world = camera.screen_to_world(to_point(ep));
                 let (dx, dy) = compute_drag_delta(
@@ -779,8 +866,8 @@ fn handle_select_drag(
                     tool.snap_to_grid,
                     tool.grid_spacing,
                 );
-                if dx.hypot(dy) > 1e-6 {
-                    out.move_commit = Some((dx, dy));
+                if dx.hypot(dy) > 1e-6 || dm.rot != Rotation::Deg0 || dm.flip {
+                    out.move_commit = Some((dx, dy, dm.rot, dm.flip));
                 }
             }
         } else if let Some(start_world) = tool.marquee_anchor.take()

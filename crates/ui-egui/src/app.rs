@@ -15,10 +15,13 @@ use serde_json::{Value, json};
 
 use crate::assistant_panel::{AssistantUiState, show_assistant_panel};
 use crate::browser::show_browser_card;
-use crate::canvas::{CanvasToolInput, compute_unoccluded_viewport, draw_canvas};
+use crate::canvas::{CanvasToolInput, HitTarget, compute_unoccluded_viewport, draw_canvas};
 use crate::canvas_probe::ProbeDiffDrag;
+use crate::clipboard_ui::{PasteToolState, UiRubberbandMode};
 use crate::command_palette::show_command_palette;
 use crate::component_picker::{ComponentPickerState, show_component_picker};
+use crate::erc_panel::{ErcPanelState, show_erc_panel};
+use crate::find_replace::{FindReplaceState, show_find_replace_window};
 use crate::home::show_home_page;
 use crate::inspector::show_inspector_card;
 use crate::netlist_preview::show_netlist_preview;
@@ -56,6 +59,9 @@ pub struct FerroSchemUi {
     pub active_tool: ActiveTool,
     pub wire_draw: WireDrawState,
     pub place_tool: PlaceToolState,
+    pub paste_tool: Option<PasteToolState>,
+    pub clipboard_snippet: Option<String>,
+    pub rubberband_mode: UiRubberbandMode,
     pub symbol_draw: SymbolDrawState,
     pub drag_move: Option<DragMoveState>,
     pub probe_diff_drag: Option<ProbeDiffDrag>,
@@ -74,7 +80,10 @@ pub struct FerroSchemUi {
     pub show_ai_features: bool,
     pub assistant: AssistantUiState,
     pub hovered_world: Option<Point>,
+    pub hovered_hit: HitTarget,
     pub marquee_anchor: Option<Point>,
+    pub find_replace: FindReplaceState,
+    pub erc_panel: ErcPanelState,
     pub command_palette_open: bool,
     pub command_palette_focus_pending: bool,
     pub command_palette_query: String,
@@ -149,6 +158,9 @@ impl FerroSchemUi {
             active_tool: ActiveTool::Select,
             wire_draw: WireDrawState::default(),
             place_tool: PlaceToolState::default(),
+            paste_tool: None,
+            clipboard_snippet: None,
+            rubberband_mode: UiRubberbandMode::Orthogonal,
             symbol_draw: SymbolDrawState::default(),
             drag_move: None,
             probe_diff_drag: None,
@@ -167,7 +179,10 @@ impl FerroSchemUi {
             show_ai_features: false,
             assistant: AssistantUiState::default(),
             hovered_world: None,
+            hovered_hit: HitTarget::None,
             marquee_anchor: None,
+            find_replace: FindReplaceState::default(),
+            erc_panel: ErcPanelState::default(),
             command_palette_open: false,
             command_palette_focus_pending: false,
             command_palette_query: String::new(),
@@ -270,6 +285,8 @@ impl FerroSchemUi {
         self.netlist_preview.text = None;
         self.netlist_preview.open = false;
         self.netlist_preview.collapsed = false;
+        self.erc_panel.report = None;
+        self.erc_panel.report_doc_revision = None;
         self.sim_ui = SimUiState {
             synced_config_rev: Some(self.session.revision()),
             ..SimUiState::default()
@@ -294,6 +311,8 @@ impl FerroSchemUi {
         self.netlist_preview.text = None;
         self.netlist_preview.open = false;
         self.netlist_preview.collapsed = false;
+        self.erc_panel.report = None;
+        self.erc_panel.report_doc_revision = None;
         self.sync_from_revision();
         self.pending_fit = true;
         self.refit_on_viewport_change = true;
@@ -311,6 +330,8 @@ impl FerroSchemUi {
         self.netlist_preview.text = None;
         self.netlist_preview.open = false;
         self.netlist_preview.collapsed = false;
+        self.erc_panel.report = None;
+        self.erc_panel.report_doc_revision = None;
         self.sync_from_revision();
         self.pending_fit = true;
         self.refit_on_viewport_change = true;
@@ -716,6 +737,7 @@ impl FerroSchemUi {
         let mut canvas_out = crate::canvas::CanvasOutput::default();
         let resolver = self.session.resolver();
         let docked_mode = self.waveform_ui.mode;
+        let active_hier_path = self.session.hier_path();
 
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
@@ -738,12 +760,18 @@ impl FerroSchemUi {
                         marquee_anchor: &mut self.marquee_anchor,
                         wire_draw: &mut self.wire_draw,
                         place_tool: &self.place_tool,
+                        paste_tool: self.paste_tool.as_ref(),
+                        rubberband_mode: self.rubberband_mode,
                         symbol_draw: &mut self.symbol_draw,
                         drag_move: &mut self.drag_move,
                         probe_diff_drag: &mut self.probe_diff_drag,
                         connectivity: self.connectivity.as_ref(),
+                        highlighted_nets: self.session.highlighted_nets(),
+                        selected_net: self.selected_net.as_deref(),
                         op_badges: &op_badges,
                         show_op_badges,
+                        erc_panel: &self.erc_panel,
+                        active_hier_path: &active_hier_path,
                         docked_waveform_mode: docked_mode,
                     },
                 );
@@ -760,6 +788,7 @@ impl FerroSchemUi {
         self.last_narrow_viewport = is_narrow;
 
         self.hovered_world = canvas_out.hovered_world;
+        self.hovered_hit = canvas_out.hovered_hit;
         if canvas_out.panned || canvas_out.zoomed {
             self.refit_on_viewport_change = false;
         }
@@ -778,9 +807,12 @@ impl FerroSchemUi {
         if let Some(pos) = canvas_out.place_commit {
             self.commit_place(pos);
         }
+        if let Some((pos, keep_tool)) = canvas_out.paste_commit {
+            self.commit_paste_at(pos, keep_tool);
+        }
         self.commit_draw_commits(canvas_out.draw_commits);
-        if let Some((dx, dy)) = canvas_out.move_commit {
-            self.commit_move_selection(dx, dy);
+        if let Some((dx, dy, rot, flip)) = canvas_out.move_commit {
+            self.commit_move_transform(dx, dy, rot, flip);
         }
         if canvas_out.cancel_tool_step {
             if self.wire_draw.start.is_some() {
@@ -800,6 +832,8 @@ impl FerroSchemUi {
         let right_w = inspector_w + assistant_w;
         show_bottom_nav_pill(self, ctx, theme, canvas_rect_captured, layout);
         show_netlist_preview(self, ctx, theme, canvas_rect_captured, layout);
+        show_find_replace_window(self, ctx, theme, canvas_rect_captured, layout);
+        show_erc_panel(self, ctx, theme, canvas_rect_captured, layout);
         show_sim_drawer(self, ctx, theme, canvas_rect_captured, layout);
         show_script_console(self, ctx, theme, canvas_rect_captured, layout);
         show_command_palette(self, ctx, theme, canvas_rect_captured, layout);

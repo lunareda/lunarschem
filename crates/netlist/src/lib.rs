@@ -15,6 +15,7 @@
 
 pub mod bus;
 pub mod connectivity;
+pub mod erc;
 pub mod expr;
 pub mod geometry;
 pub mod hdl;
@@ -36,6 +37,10 @@ pub use connectivity::{
     ConnectivityDiagnostic, ConnectivityGraph, ConnectivityOptions, GlobalKind, InstanceIgnoreMode,
     MAX_CONNECTIVITY_ENTITIES, Net, PinRef, PortInfo, SymbolRole, extract_connectivity,
     extract_connectivity_with_options,
+};
+pub use erc::{
+    DEFAULT_MAX_ERC_ISSUES, ErcIssue, ErcOptions, ErcReport, ErcRule, ErcSeverity, run_erc,
+    run_erc_hierarchical,
 };
 pub use expr::eval_expr;
 pub use geometry::{COORD_EPSILON, point_on_segment, points_coincident, wires_touch};
