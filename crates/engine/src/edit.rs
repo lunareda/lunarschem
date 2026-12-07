@@ -17,7 +17,26 @@ enum PropTarget {
     Wire(usize),
     Instance(usize),
     Pin(usize),
+    Line(usize),
+    Rect(usize),
+    Arc(usize),
+    Polygon(usize),
+    Text(usize),
     Document,
+}
+
+fn doc_graphics(doc: &Document) -> &ferroschem_core::Graphics {
+    match doc {
+        Document::Schematic(sch) => &sch.graphics,
+        Document::Symbol(sym) => &sym.graphics,
+    }
+}
+
+fn doc_graphics_mut(doc: &mut Document) -> &mut ferroschem_core::Graphics {
+    match doc {
+        Document::Schematic(sch) => &mut sch.graphics,
+        Document::Symbol(sym) => &mut sym.graphics,
+    }
 }
 
 impl Session {
@@ -37,6 +56,21 @@ impl Session {
             if let Some(&idx) = self.selection.pins.first() {
                 return Ok(PropTarget::Pin(idx));
             }
+            if let Some(&idx) = self.selection.lines.first() {
+                return Ok(PropTarget::Line(idx));
+            }
+            if let Some(&idx) = self.selection.rects.first() {
+                return Ok(PropTarget::Rect(idx));
+            }
+            if let Some(&idx) = self.selection.arcs.first() {
+                return Ok(PropTarget::Arc(idx));
+            }
+            if let Some(&idx) = self.selection.polygons.first() {
+                return Ok(PropTarget::Polygon(idx));
+            }
+            if let Some(&idx) = self.selection.texts.first() {
+                return Ok(PropTarget::Text(idx));
+            }
             return Err(EngineError::InvalidParams(
                 "missing `target` (or select exactly one object)".into(),
             ));
@@ -52,12 +86,13 @@ impl Session {
 
         match kind {
             "document" => Ok(PropTarget::Document),
-            "wire" | "instance" | "pin" => {
+            "wire" | "instance" | "pin" | "line" | "rect" | "arc" | "polygon" | "text" => {
                 let idx_u64 = obj.get("index").and_then(Value::as_u64).ok_or_else(|| {
                     EngineError::InvalidParams("missing non-negative `target.index`".into())
                 })?;
                 let idx = usize::try_from(idx_u64)
                     .map_err(|_| EngineError::InvalidParams("`target.index` overflow".into()))?;
+                let graphics = doc_graphics(&self.document);
                 match (kind, &self.document) {
                     ("wire", Document::Schematic(sch)) if idx < sch.wires.len() => {
                         Ok(PropTarget::Wire(idx))
@@ -68,13 +103,18 @@ impl Session {
                     ("pin", Document::Symbol(sym)) if idx < sym.pins.len() => {
                         Ok(PropTarget::Pin(idx))
                     }
+                    ("line", _) if idx < graphics.lines.len() => Ok(PropTarget::Line(idx)),
+                    ("rect", _) if idx < graphics.rects.len() => Ok(PropTarget::Rect(idx)),
+                    ("arc", _) if idx < graphics.arcs.len() => Ok(PropTarget::Arc(idx)),
+                    ("polygon", _) if idx < graphics.polygons.len() => Ok(PropTarget::Polygon(idx)),
+                    ("text", _) if idx < graphics.texts.len() => Ok(PropTarget::Text(idx)),
                     _ => Err(EngineError::InvalidParams(format!(
                         "`target` ({kind} #{idx}) is out of bounds or invalid for active document"
                     ))),
                 }
             }
             other => Err(EngineError::InvalidParams(format!(
-                "unknown target kind `{other}` (expected wire, instance, pin, or document)"
+                "unknown target kind `{other}` (expected wire, instance, pin, line, rect, arc, polygon, text, or document)"
             ))),
         }
     }
@@ -96,6 +136,31 @@ impl Session {
                 .get_mut(idx)
                 .map(|p| &mut p.props)
                 .ok_or_else(|| EngineError::InvalidParams("pin target out of bounds".into())),
+            (PropTarget::Line(idx), doc) => doc_graphics_mut(doc)
+                .lines
+                .get_mut(idx)
+                .map(|l| &mut l.props)
+                .ok_or_else(|| EngineError::InvalidParams("line target out of bounds".into())),
+            (PropTarget::Rect(idx), doc) => doc_graphics_mut(doc)
+                .rects
+                .get_mut(idx)
+                .map(|r| &mut r.props)
+                .ok_or_else(|| EngineError::InvalidParams("rect target out of bounds".into())),
+            (PropTarget::Arc(idx), doc) => doc_graphics_mut(doc)
+                .arcs
+                .get_mut(idx)
+                .map(|a| &mut a.props)
+                .ok_or_else(|| EngineError::InvalidParams("arc target out of bounds".into())),
+            (PropTarget::Polygon(idx), doc) => doc_graphics_mut(doc)
+                .polygons
+                .get_mut(idx)
+                .map(|p| &mut p.props)
+                .ok_or_else(|| EngineError::InvalidParams("polygon target out of bounds".into())),
+            (PropTarget::Text(idx), doc) => doc_graphics_mut(doc)
+                .texts
+                .get_mut(idx)
+                .map(|t| &mut t.props)
+                .ok_or_else(|| EngineError::InvalidParams("text target out of bounds".into())),
             (PropTarget::Document, Document::Schematic(sch)) => Ok(&mut sch.props),
             (PropTarget::Document, Document::Symbol(sym)) => Ok(&mut sym.props),
             _ => Err(EngineError::InvalidParams(
@@ -157,12 +222,7 @@ impl Session {
     }
 
     pub(crate) fn cmd_edit_delete(&mut self) -> Result<Value, EngineError> {
-        if self.document.as_schematic().is_none() {
-            return Err(EngineError::InvalidParams(
-                "active document is not a schematic".into(),
-            ));
-        }
-        if self.selection.wires.is_empty() && self.selection.instances.is_empty() {
+        if self.selection.is_empty() {
             return Err(EngineError::InvalidParams(
                 "nothing selected to delete".into(),
             ));
@@ -170,36 +230,67 @@ impl Session {
 
         let wires_to_del: Vec<usize> = self.selection.wires.iter().copied().rev().collect();
         let insts_to_del: Vec<usize> = self.selection.instances.iter().copied().rev().collect();
+        let pins_to_del: Vec<usize> = self.selection.pins.iter().copied().rev().collect();
+        let lines_to_del: Vec<usize> = self.selection.lines.iter().copied().rev().collect();
+        let rects_to_del: Vec<usize> = self.selection.rects.iter().copied().rev().collect();
+        let arcs_to_del: Vec<usize> = self.selection.arcs.iter().copied().rev().collect();
+        let polygons_to_del: Vec<usize> = self.selection.polygons.iter().copied().rev().collect();
+        let texts_to_del: Vec<usize> = self.selection.texts.iter().copied().rev().collect();
 
-        let sch_mut = self.document.as_schematic_mut().ok_or_else(|| {
-            EngineError::InvalidParams("active document is not a schematic".into())
-        })?;
-        for &idx in &wires_to_del {
-            if idx < sch_mut.wires.len() {
-                sch_mut.wires.remove(idx);
+        let mut deleted_wires = 0usize;
+        let mut deleted_instances = 0usize;
+        let mut deleted_pins = 0usize;
+        let graphics = match &mut self.document {
+            Document::Schematic(sch) => {
+                for &idx in &wires_to_del {
+                    if idx < sch.wires.len() {
+                        sch.wires.remove(idx);
+                        deleted_wires += 1;
+                    }
+                }
+                for &idx in &insts_to_del {
+                    if idx < sch.instances.len() {
+                        sch.instances.remove(idx);
+                        deleted_instances += 1;
+                    }
+                }
+                &mut sch.graphics
             }
-        }
-        for &idx in &insts_to_del {
-            if idx < sch_mut.instances.len() {
-                sch_mut.instances.remove(idx);
+            Document::Symbol(sym) => {
+                for &idx in &pins_to_del {
+                    if idx < sym.pins.len() {
+                        sym.pins.remove(idx);
+                        deleted_pins += 1;
+                    }
+                }
+                &mut sym.graphics
             }
-        }
+        };
+
+        let deleted_lines = remove_desc(&mut graphics.lines, &lines_to_del);
+        let deleted_rects = remove_desc(&mut graphics.rects, &rects_to_del);
+        let deleted_arcs = remove_desc(&mut graphics.arcs, &arcs_to_del);
+        let deleted_polygons = remove_desc(&mut graphics.polygons, &polygons_to_del);
+        let deleted_texts = remove_desc(&mut graphics.texts, &texts_to_del);
 
         self.selection.clear();
         self.commit_edit("Delete selection", "edit.delete", false, 1);
 
         Ok(json!({
-            "deleted_wires": wires_to_del.len(),
-            "deleted_instances": insts_to_del.len(),
+            "deleted_wires": deleted_wires,
+            "deleted_instances": deleted_instances,
+            "deleted_pins": deleted_pins,
+            "deleted_lines": deleted_lines,
+            "deleted_rects": deleted_rects,
+            "deleted_arcs": deleted_arcs,
+            "deleted_polygons": deleted_polygons,
+            "deleted_texts": deleted_texts,
             "revision": self.revision(),
         }))
     }
 
     pub(crate) fn cmd_edit_move(&mut self, params: &Value) -> Result<Value, EngineError> {
-        let sch = self.document.as_schematic().ok_or_else(|| {
-            EngineError::InvalidParams("active document is not a schematic".into())
-        })?;
-        if self.selection.wires.is_empty() && self.selection.instances.is_empty() {
+        if self.selection.is_empty() {
             return Err(EngineError::InvalidParams(
                 "nothing selected to move".into(),
             ));
@@ -208,38 +299,107 @@ impl Session {
         let dx = parse_required_f64_param(params, "dx")?;
         let dy = parse_required_f64_param(params, "dy")?;
         let snap = parse_bool_param(params, "snap", false)?;
+        let shift = |pt: Point| self.snap_point(Point::new(pt.x + dx, pt.y + dy), snap);
 
         let mut wire_updates = Vec::with_capacity(self.selection.wires.len());
-        for &idx in &self.selection.wires {
-            let w = sch
-                .wires
-                .get(idx)
-                .ok_or_else(|| EngineError::InvalidParams("selected wire out of bounds".into()))?;
-            let na = self.snap_point(Point::new(w.a.x + dx, w.a.y + dy), snap)?;
-            let nb = self.snap_point(Point::new(w.b.x + dx, w.b.y + dy), snap)?;
-            wire_updates.push((idx, na, nb));
-        }
         let mut inst_updates = Vec::with_capacity(self.selection.instances.len());
-        for &idx in &self.selection.instances {
-            let inst = sch.instances.get(idx).ok_or_else(|| {
-                EngineError::InvalidParams("selected instance out of bounds".into())
+        let mut pin_updates = Vec::with_capacity(self.selection.pins.len());
+
+        let graphics = match &self.document {
+            Document::Schematic(sch) => {
+                wire_updates = plan_pair_moves(
+                    &self.selection.wires,
+                    &sch.wires,
+                    "wire",
+                    |w| (w.a, w.b),
+                    &shift,
+                )?;
+                inst_updates = plan_single_moves(
+                    &self.selection.instances,
+                    &sch.instances,
+                    "instance",
+                    |i| i.pos,
+                    &shift,
+                )?;
+                &sch.graphics
+            }
+            Document::Symbol(sym) => {
+                pin_updates =
+                    plan_single_moves(&self.selection.pins, &sym.pins, "pin", |p| p.pos, &shift)?;
+                &sym.graphics
+            }
+        };
+
+        let line_updates = plan_pair_moves(
+            &self.selection.lines,
+            &graphics.lines,
+            "line",
+            |l| (l.a, l.b),
+            &shift,
+        )?;
+        let rect_updates = plan_pair_moves(
+            &self.selection.rects,
+            &graphics.rects,
+            "rect",
+            |r| (r.a, r.b),
+            &shift,
+        )?;
+        let arc_updates = plan_single_moves(
+            &self.selection.arcs,
+            &graphics.arcs,
+            "arc",
+            |a| a.center,
+            &shift,
+        )?;
+        let text_updates = plan_single_moves(
+            &self.selection.texts,
+            &graphics.texts,
+            "text",
+            |t| t.pos,
+            &shift,
+        )?;
+
+        let mut polygon_updates = Vec::with_capacity(self.selection.polygons.len());
+        for &idx in &self.selection.polygons {
+            let poly = graphics.polygons.get(idx).ok_or_else(|| {
+                EngineError::InvalidParams("selected polygon out of bounds".into())
             })?;
-            let np = self.snap_point(Point::new(inst.pos.x + dx, inst.pos.y + dy), snap)?;
-            inst_updates.push((idx, np));
+            let pts = poly
+                .points
+                .iter()
+                .map(|&pt| shift(pt))
+                .collect::<Result<Vec<_>, _>>()?;
+            polygon_updates.push((idx, pts));
         }
 
-        let sch_mut = self.document.as_schematic_mut().ok_or_else(|| {
-            EngineError::InvalidParams("active document is not a schematic".into())
-        })?;
-        for (idx, na, nb) in &wire_updates {
-            if let Some(w) = sch_mut.wires.get_mut(*idx) {
-                w.a = *na;
-                w.b = *nb;
+        let graphics_mut = match &mut self.document {
+            Document::Schematic(sch) => {
+                apply_pair_moves(&mut sch.wires, &wire_updates, |w, a, b| {
+                    w.a = a;
+                    w.b = b;
+                });
+                apply_single_moves(&mut sch.instances, &inst_updates, |i, p| i.pos = p);
+                &mut sch.graphics
             }
-        }
-        for (idx, np) in &inst_updates {
-            if let Some(inst) = sch_mut.instances.get_mut(*idx) {
-                inst.pos = *np;
+            Document::Symbol(sym) => {
+                apply_single_moves(&mut sym.pins, &pin_updates, |pin, p| pin.pos = p);
+                &mut sym.graphics
+            }
+        };
+
+        apply_pair_moves(&mut graphics_mut.lines, &line_updates, |l, a, b| {
+            l.a = a;
+            l.b = b;
+        });
+        apply_pair_moves(&mut graphics_mut.rects, &rect_updates, |r, a, b| {
+            r.a = a;
+            r.b = b;
+        });
+        apply_single_moves(&mut graphics_mut.arcs, &arc_updates, |a, p| a.center = p);
+        apply_single_moves(&mut graphics_mut.texts, &text_updates, |t, p| t.pos = p);
+        for (idx, pts) in &polygon_updates {
+            if let Some(poly) = graphics_mut.polygons.get_mut(*idx) {
+                poly.points = pts.clone();
             }
         }
 
@@ -248,6 +408,12 @@ impl Session {
         Ok(json!({
             "moved_wires": wire_updates.len(),
             "moved_instances": inst_updates.len(),
+            "moved_pins": pin_updates.len(),
+            "moved_lines": line_updates.len(),
+            "moved_rects": rect_updates.len(),
+            "moved_arcs": arc_updates.len(),
+            "moved_polygons": polygon_updates.len(),
+            "moved_texts": text_updates.len(),
             "revision": self.revision(),
         }))
     }
@@ -363,6 +529,76 @@ impl Session {
             "snap": self.snap_to_grid,
             "revision": self.revision(),
         }))
+    }
+}
+
+fn remove_desc<T>(items: &mut Vec<T>, desc_indices: &[usize]) -> usize {
+    let mut removed = 0usize;
+    for &idx in desc_indices {
+        if idx < items.len() {
+            items.remove(idx);
+            removed += 1;
+        }
+    }
+    removed
+}
+
+fn plan_pair_moves<T>(
+    indices: &std::collections::BTreeSet<usize>,
+    items: &[T],
+    kind: &str,
+    endpoints: impl Fn(&T) -> (Point, Point),
+    shift: &dyn Fn(Point) -> Result<Point, EngineError>,
+) -> Result<Vec<(usize, Point, Point)>, EngineError> {
+    let mut out = Vec::with_capacity(indices.len());
+    for &idx in indices {
+        let item = items
+            .get(idx)
+            .ok_or_else(|| EngineError::InvalidParams(format!("selected {kind} out of bounds")))?;
+        let (a, b) = endpoints(item);
+        out.push((idx, shift(a)?, shift(b)?));
+    }
+    Ok(out)
+}
+
+fn plan_single_moves<T>(
+    indices: &std::collections::BTreeSet<usize>,
+    items: &[T],
+    kind: &str,
+    point: impl Fn(&T) -> Point,
+    shift: &dyn Fn(Point) -> Result<Point, EngineError>,
+) -> Result<Vec<(usize, Point)>, EngineError> {
+    let mut out = Vec::with_capacity(indices.len());
+    for &idx in indices {
+        let item = items
+            .get(idx)
+            .ok_or_else(|| EngineError::InvalidParams(format!("selected {kind} out of bounds")))?;
+        out.push((idx, shift(point(item))?));
+    }
+    Ok(out)
+}
+
+fn apply_pair_moves<T>(
+    items: &mut [T],
+    updates: &[(usize, Point, Point)],
+    assign: impl Fn(&mut T, Point, Point),
+) {
+    for &(idx, a, b) in updates {
+        if let Some(item) = items.get_mut(idx) {
+            assign(item, a, b);
+        }
+    }
+}
+
+fn apply_single_moves<T>(
+    items: &mut [T],
+    updates: &[(usize, Point)],
+    assign: impl Fn(&mut T, Point),
+) {
+    for &(idx, p) in updates {
+        if let Some(item) = items.get_mut(idx) {
+            assign(item, p);
+        }
     }
 }
 

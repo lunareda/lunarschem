@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 static NEXT_TEST_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -418,5 +418,83 @@ fn netlist_vhdl_and_split_files_cli() -> Result<(), Box<dyn std::error::Error>> 
     );
     assert!(split_dir.join("vhdl_top.vhdl").exists());
     assert!(split_dir.join("vhdl_buf.vhdl").exists());
+    Ok(())
+}
+
+#[test]
+fn make_symbol_cli_generates_fsym_sym_and_preserves_existing_props()
+-> Result<(), Box<dyn std::error::Error>> {
+    let tmp = TempDirGuard::new("make_symbol")?;
+    let lib_dir = tmp.path().join("lib");
+    write_rc_symbol_lib(&lib_dir)?;
+
+    let sch_path = tmp.path().join("gain_stage.sch");
+    fs::write(
+        &sch_path,
+        "v {xschem version=3.4.8 file_version=1.2}\nG {}\nK {}\nV {}\nS {}\nE {}\n\
+         C {devices/ipin.sym} -40 -20 0 0 {name=p1 lab=INP}\n\
+         C {devices/ipin.sym} -40 20 0 0 {name=p2 lab=INM}\n\
+         C {devices/opin.sym} 60 0 0 0 {name=p3 lab=OUT}\n\
+         C {devices/iopin.sym} 0 -60 0 0 {name=p4 lab=VDD}\n\
+         C {devices/iopin.sym} 0 60 0 0 {name=p5 lab=GND}\n",
+    )?;
+
+    // 1. Default xschem .sym output from .sch input + power-tb layout.
+    let out_sym = tmp.path().join("gain_stage.sym");
+    let sym_run = Command::new(cli_bin())
+        .args([
+            "make-symbol",
+            &sch_path.to_string_lossy(),
+            "--lib",
+            &lib_dir.to_string_lossy(),
+            "--layout",
+            "power-tb",
+            "-o",
+            &out_sym.to_string_lossy(),
+            "--json",
+        ])
+        .output()?;
+    assert!(
+        sym_run.status.success(),
+        "make-symbol .sym failed: {}",
+        String::from_utf8_lossy(&sym_run.stderr)
+    );
+    let summary: Value = serde_json::from_slice(&sym_run.stdout)?;
+    assert_eq!(summary["format"], json!("xschem"));
+    assert_eq!(summary["pin_layout"], json!("power_tb"));
+    assert_eq!(summary["pin_count"], json!(5));
+    let sym_text = fs::read_to_string(&out_sym)?;
+    assert!(sym_text.contains("type=subcircuit"));
+    assert!(sym_text.contains("name=VDD"));
+    assert!(sym_text.contains("name=GND"));
+
+    // 2. Native .fsym output preserving existing props when regenerating over an existing .fsym.
+    let out_fsym = tmp.path().join("gain_stage.fsym");
+    fs::write(
+        &out_fsym,
+        "(ferroschem_sym\n  (version 1)\n  (prop \"type\" \"subcircuit\")\n  (prop \"format\" \"@name @pinlist @symname\")\n  (prop \"template\" \"name=x1 gain=10\")\n  (prop \"note\" \"preserved\")\n)\n",
+    )?;
+    let fsym_run = Command::new(cli_bin())
+        .args([
+            "make-symbol",
+            &sch_path.to_string_lossy(),
+            "--lib",
+            &lib_dir.to_string_lossy(),
+            "-o",
+            &out_fsym.to_string_lossy(),
+            "--json",
+        ])
+        .output()?;
+    assert!(
+        fsym_run.status.success(),
+        "make-symbol .fsym failed: {}",
+        String::from_utf8_lossy(&fsym_run.stderr)
+    );
+    let fsym_summary: Value = serde_json::from_slice(&fsym_run.stdout)?;
+    assert_eq!(fsym_summary["format"], json!("native"));
+    assert_eq!(fsym_summary["preserved_existing_props"], json!(true));
+    let fsym_text = fs::read_to_string(&out_fsym)?;
+    assert!(fsym_text.contains("(ferroschem_sym"));
+    assert!(fsym_text.contains("\"note\" \"preserved\""));
     Ok(())
 }

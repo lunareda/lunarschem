@@ -262,8 +262,23 @@ pub(crate) fn format_diff_lines(
     for pin in &diff.modified_pins {
         lines.push((modified_color, format!("~ pin {}", pin.name)));
     }
+    for g in &diff.added_graphics {
+        lines.push((added_color, format!("+ {} {}", g.kind, g.summary)));
+    }
+    for g in &diff.removed_graphics {
+        lines.push((removed_color, format!("- {} {}", g.kind, g.summary)));
+    }
+    for g in &diff.modified_graphics {
+        lines.push((modified_color, format!("~ {} {}", g.kind, g.summary)));
+    }
     for pc in &diff.doc_prop_changes {
         lines.push((modified_color, format!("~ doc {}", format_prop_change(pc))));
+    }
+    for pc in &diff.netlist_block_changes {
+        lines.push((
+            modified_color,
+            format!("~ netlist_block {}", format_prop_change(pc)),
+        ));
     }
 
     lines

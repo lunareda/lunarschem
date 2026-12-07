@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use ferroschem_core::Document;
+use ferroschem_core::{Document, Schematic, Symbol};
 use ferroschem_render::{MAX_TRANSFORM_DEPTH, resolve_subcircuit_sheet};
 use serde_json::{Value, json};
 
@@ -23,6 +23,128 @@ pub(crate) struct HierarchyEntry {
 }
 
 impl Session {
+    pub(crate) fn cmd_doc_new(&mut self, params: &Value) -> Result<Value, EngineError> {
+        let kind = match params.get("kind") {
+            None | Some(Value::Null) => "schematic",
+            Some(v) => v
+                .as_str()
+                .ok_or_else(|| EngineError::InvalidParams("`kind` must be a string".into()))?,
+        };
+        let doc = match kind {
+            "schematic" => Document::Schematic(Schematic::default()),
+            "symbol" => Document::Symbol(Symbol::default()),
+            other => {
+                return Err(EngineError::InvalidParams(format!(
+                    "unsupported document kind `{other}` (expected schematic or symbol)"
+                )));
+            }
+        };
+        let name = match params.get("name") {
+            None | Some(Value::Null) => None,
+            Some(v) => Some(
+                v.as_str()
+                    .ok_or_else(|| EngineError::InvalidParams("`name` must be a string".into()))?
+                    .to_owned(),
+            ),
+        };
+
+        let label = name
+            .as_deref()
+            .map_or_else(|| format!("New {kind}"), |n| format!("New {n}"));
+        self.document = doc;
+        self.document_name = name.clone();
+        self.hierarchy_stack.clear();
+        self.selection.clear();
+        self.proposals.clear();
+        self.history.reset(HistoryEntry {
+            label,
+            command_id: "doc.new".to_owned(),
+            is_group: false,
+            step_count: 1,
+            document: self.document.clone(),
+            document_name: self.document_name.clone(),
+            selection: self.selection.clone(),
+        });
+        self.bump_document_revision();
+
+        Ok(json!({
+            "kind": kind,
+            "name": name,
+            "revision": self.revision(),
+        }))
+    }
+
+    pub(crate) fn cmd_doc_netlist_block_set(
+        &mut self,
+        params: &Value,
+    ) -> Result<Value, EngineError> {
+        let key = params
+            .get("key")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| {
+                EngineError::InvalidParams("missing non-empty string parameter `key`".into())
+            })?
+            .to_owned();
+        let value = params
+            .get("value")
+            .and_then(Value::as_str)
+            .ok_or_else(|| EngineError::InvalidParams("missing string parameter `value`".into()))?
+            .to_owned();
+
+        let blocks = match &mut self.document {
+            Document::Schematic(sch) => &mut sch.netlist_blocks,
+            Document::Symbol(sym) => &mut sym.netlist_blocks,
+        };
+        blocks.set(&key, &value);
+        self.commit_edit(
+            format!("Set netlist block {key}"),
+            "doc.netlist_block.set",
+            false,
+            1,
+        );
+
+        Ok(json!({
+            "key": key,
+            "value": value,
+            "revision": self.revision(),
+        }))
+    }
+
+    pub(crate) fn cmd_doc_netlist_block_remove(
+        &mut self,
+        params: &Value,
+    ) -> Result<Value, EngineError> {
+        let key = params
+            .get("key")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| {
+                EngineError::InvalidParams("missing non-empty string parameter `key`".into())
+            })?
+            .to_owned();
+
+        let blocks = match &mut self.document {
+            Document::Schematic(sch) => &mut sch.netlist_blocks,
+            Document::Symbol(sym) => &mut sym.netlist_blocks,
+        };
+        let previous = blocks.remove(&key).ok_or_else(|| {
+            EngineError::InvalidParams(format!("netlist block `{key}` not found"))
+        })?;
+        self.commit_edit(
+            format!("Remove netlist block {key}"),
+            "doc.netlist_block.remove",
+            false,
+            1,
+        );
+
+        Ok(json!({
+            "key": key,
+            "previous": previous,
+            "revision": self.revision(),
+        }))
+    }
+
     pub(crate) fn cmd_doc_load(&mut self, params: &Value) -> Result<Value, EngineError> {
         let text = params
             .get("text")

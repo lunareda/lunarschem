@@ -16,6 +16,11 @@ pub struct SelectionSet {
     pub wires: BTreeSet<usize>,
     pub instances: BTreeSet<usize>,
     pub pins: BTreeSet<usize>,
+    pub lines: BTreeSet<usize>,
+    pub rects: BTreeSet<usize>,
+    pub arcs: BTreeSet<usize>,
+    pub polygons: BTreeSet<usize>,
+    pub texts: BTreeSet<usize>,
 }
 
 /// How incoming indices combine with the existing [`SelectionSet`].
@@ -45,34 +50,60 @@ impl SelectionMode {
 impl SelectionSet {
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.wires.is_empty() && self.instances.is_empty() && self.pins.is_empty()
+        self.wires.is_empty()
+            && self.instances.is_empty()
+            && self.pins.is_empty()
+            && self.lines.is_empty()
+            && self.rects.is_empty()
+            && self.arcs.is_empty()
+            && self.polygons.is_empty()
+            && self.texts.is_empty()
     }
 
     #[must_use]
     pub fn len(&self) -> usize {
-        self.wires.len() + self.instances.len() + self.pins.len()
+        self.wires.len()
+            + self.instances.len()
+            + self.pins.len()
+            + self.lines.len()
+            + self.rects.len()
+            + self.arcs.len()
+            + self.polygons.len()
+            + self.texts.len()
     }
 
     pub fn clear(&mut self) {
         self.wires.clear();
         self.instances.clear();
         self.pins.clear();
+        self.lines.clear();
+        self.rects.clear();
+        self.arcs.clear();
+        self.polygons.clear();
+        self.texts.clear();
     }
 
     /// Prune any out-of-bounds indices or object kinds incompatible with `doc`.
     pub fn sanitize(&mut self, doc: &Document) {
-        match doc {
+        let graphics = match doc {
             Document::Schematic(sch) => {
                 self.wires.retain(|&idx| idx < sch.wires.len());
                 self.instances.retain(|&idx| idx < sch.instances.len());
                 self.pins.clear();
+                &sch.graphics
             }
             Document::Symbol(sym) => {
                 self.wires.clear();
                 self.instances.clear();
                 self.pins.retain(|&idx| idx < sym.pins.len());
+                &sym.graphics
             }
-        }
+        };
+        self.lines.retain(|&idx| idx < graphics.lines.len());
+        self.rects.retain(|&idx| idx < graphics.rects.len());
+        self.arcs.retain(|&idx| idx < graphics.arcs.len());
+        self.polygons.retain(|&idx| idx < graphics.polygons.len());
+        self.texts.retain(|&idx| idx < graphics.texts.len());
     }
 
     /// Combine `incoming` into `self` according to `mode`.
@@ -85,22 +116,31 @@ impl SelectionSet {
                 self.wires.extend(&incoming.wires);
                 self.instances.extend(&incoming.instances);
                 self.pins.extend(&incoming.pins);
+                self.lines.extend(&incoming.lines);
+                self.rects.extend(&incoming.rects);
+                self.arcs.extend(&incoming.arcs);
+                self.polygons.extend(&incoming.polygons);
+                self.texts.extend(&incoming.texts);
             }
             SelectionMode::Remove => {
-                for idx in &incoming.wires {
-                    self.wires.remove(idx);
-                }
-                for idx in &incoming.instances {
-                    self.instances.remove(idx);
-                }
-                for idx in &incoming.pins {
-                    self.pins.remove(idx);
-                }
+                remove_set(&mut self.wires, &incoming.wires);
+                remove_set(&mut self.instances, &incoming.instances);
+                remove_set(&mut self.pins, &incoming.pins);
+                remove_set(&mut self.lines, &incoming.lines);
+                remove_set(&mut self.rects, &incoming.rects);
+                remove_set(&mut self.arcs, &incoming.arcs);
+                remove_set(&mut self.polygons, &incoming.polygons);
+                remove_set(&mut self.texts, &incoming.texts);
             }
             SelectionMode::Toggle => {
                 toggle_set(&mut self.wires, &incoming.wires);
                 toggle_set(&mut self.instances, &incoming.instances);
                 toggle_set(&mut self.pins, &incoming.pins);
+                toggle_set(&mut self.lines, &incoming.lines);
+                toggle_set(&mut self.rects, &incoming.rects);
+                toggle_set(&mut self.arcs, &incoming.arcs);
+                toggle_set(&mut self.polygons, &incoming.polygons);
+                toggle_set(&mut self.texts, &incoming.texts);
             }
         }
     }
@@ -111,8 +151,19 @@ impl SelectionSet {
             "wires": self.wires.iter().copied().collect::<Vec<_>>(),
             "instances": self.instances.iter().copied().collect::<Vec<_>>(),
             "pins": self.pins.iter().copied().collect::<Vec<_>>(),
+            "lines": self.lines.iter().copied().collect::<Vec<_>>(),
+            "rects": self.rects.iter().copied().collect::<Vec<_>>(),
+            "arcs": self.arcs.iter().copied().collect::<Vec<_>>(),
+            "polygons": self.polygons.iter().copied().collect::<Vec<_>>(),
+            "texts": self.texts.iter().copied().collect::<Vec<_>>(),
             "count": self.len(),
         })
+    }
+}
+
+fn remove_set(target: &mut BTreeSet<usize>, incoming: &BTreeSet<usize>) {
+    for idx in incoming {
+        target.remove(idx);
     }
 }
 
@@ -164,6 +215,49 @@ fn segment_intersects_box(a: Point, b: Point, rect: BoundingBox) -> bool {
     t0 <= t1
 }
 
+fn select_bounds_in_box<T: HasBounds>(
+    items: &[T],
+    rect: BoundingBox,
+    crossing: bool,
+    out: &mut BTreeSet<usize>,
+) {
+    for (idx, item) in items.iter().enumerate() {
+        let Some(b) = item.bounds() else {
+            continue;
+        };
+        let hit = if crossing {
+            rect.intersects(&b)
+        } else {
+            rect.contains(b.min) && rect.contains(b.max)
+        };
+        if hit {
+            out.insert(idx);
+        }
+    }
+}
+
+fn select_graphics_in_box(
+    graphics: &ferroschem_core::Graphics,
+    rect: BoundingBox,
+    crossing: bool,
+    out: &mut SelectionSet,
+) {
+    for (idx, line) in graphics.lines.iter().enumerate() {
+        let hit = if crossing {
+            segment_intersects_box(line.a, line.b, rect)
+        } else {
+            rect.contains(line.a) && rect.contains(line.b)
+        };
+        if hit {
+            out.lines.insert(idx);
+        }
+    }
+    select_bounds_in_box(&graphics.rects, rect, crossing, &mut out.rects);
+    select_bounds_in_box(&graphics.arcs, rect, crossing, &mut out.arcs);
+    select_bounds_in_box(&graphics.polygons, rect, crossing, &mut out.polygons);
+    select_bounds_in_box(&graphics.texts, rect, crossing, &mut out.texts);
+}
+
 /// Select all objects inside `rect` (or touching `rect` when `crossing` is `true`).
 #[must_use]
 pub(crate) fn select_in_box(
@@ -205,21 +299,11 @@ pub(crate) fn select_in_box(
                     result.instances.insert(idx);
                 }
             }
+            select_graphics_in_box(&sch.graphics, rect, crossing, &mut result);
         }
         Document::Symbol(sym) => {
-            for (idx, pin) in sym.pins.iter().enumerate() {
-                let Some(b) = HasBounds::bounds(pin) else {
-                    continue;
-                };
-                let hit = if crossing {
-                    rect.intersects(&b)
-                } else {
-                    rect.contains(b.min) && rect.contains(b.max)
-                };
-                if hit {
-                    result.pins.insert(idx);
-                }
-            }
+            select_bounds_in_box(&sym.pins, rect, crossing, &mut result.pins);
+            select_graphics_in_box(&sym.graphics, rect, crossing, &mut result);
         }
     }
     result
@@ -234,7 +318,7 @@ impl Session {
         let mode = parse_mode_param(params)?;
         let mut incoming = SelectionSet::default();
 
-        match &self.document {
+        let graphics = match &self.document {
             Document::Schematic(sch) => {
                 incoming.wires = parse_index_array(params, "wires", sch.wires.len(), "wire")?;
                 incoming.instances =
@@ -245,6 +329,7 @@ impl Session {
                         "cannot select pins in a schematic document".into(),
                     ));
                 }
+                &sch.graphics
             }
             Document::Symbol(sym) => {
                 let wires = parse_index_array(params, "wires", 0, "wire")?;
@@ -255,8 +340,15 @@ impl Session {
                     ));
                 }
                 incoming.pins = parse_index_array(params, "pins", sym.pins.len(), "pin")?;
+                &sym.graphics
             }
-        }
+        };
+        incoming.lines = parse_index_array(params, "lines", graphics.lines.len(), "line")?;
+        incoming.rects = parse_index_array(params, "rects", graphics.rects.len(), "rect")?;
+        incoming.arcs = parse_index_array(params, "arcs", graphics.arcs.len(), "arc")?;
+        incoming.polygons =
+            parse_index_array(params, "polygons", graphics.polygons.len(), "polygon")?;
+        incoming.texts = parse_index_array(params, "texts", graphics.texts.len(), "text")?;
 
         self.selection.apply(&incoming, mode);
         self.selection.sanitize(&self.document);
@@ -270,15 +362,22 @@ impl Session {
 
     pub(crate) fn cmd_sel_all(&mut self) -> Value {
         self.selection.clear();
-        match &self.document {
+        let graphics = match &self.document {
             Document::Schematic(sch) => {
                 self.selection.wires.extend(0..sch.wires.len());
                 self.selection.instances.extend(0..sch.instances.len());
+                &sch.graphics
             }
             Document::Symbol(sym) => {
                 self.selection.pins.extend(0..sym.pins.len());
+                &sym.graphics
             }
-        }
+        };
+        self.selection.lines.extend(0..graphics.lines.len());
+        self.selection.rects.extend(0..graphics.rects.len());
+        self.selection.arcs.extend(0..graphics.arcs.len());
+        self.selection.polygons.extend(0..graphics.polygons.len());
+        self.selection.texts.extend(0..graphics.texts.len());
         self.selection.to_json()
     }
 
@@ -450,6 +549,8 @@ mod tests {
             wires: [0, 5].into_iter().collect(),
             instances: [0, 3].into_iter().collect(),
             pins: [0].into_iter().collect(),
+            lines: [0, 4].into_iter().collect(),
+            ..SelectionSet::default()
         };
         let mut sch = Schematic::default();
         sch.wires.push(Wire {

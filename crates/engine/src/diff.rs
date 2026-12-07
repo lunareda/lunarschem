@@ -7,7 +7,9 @@
 
 use std::collections::BTreeMap;
 
-use ferroschem_core::{Document, Instance, Pin, Point, Properties, Wire};
+use ferroschem_core::{
+    Arc, Document, Graphics, Instance, Line, Pin, Point, Polygon, Properties, Rect, Text, Wire,
+};
 use serde::Serialize;
 
 /// Change to a single `key=value` property entry.
@@ -82,6 +84,23 @@ pub struct PinMod {
     pub prop_changes: Vec<PropChange>,
 }
 
+/// Summary of an added or removed 2D graphic primitive.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct GraphicSummary {
+    pub kind: String,
+    pub index: usize,
+    pub summary: String,
+}
+
+/// Summary of a modified 2D graphic primitive.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct GraphicMod {
+    pub kind: String,
+    pub before_index: usize,
+    pub after_index: usize,
+    pub summary: String,
+}
+
 /// Structured diff between two [`Document`] snapshots.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct DocumentDiff {
@@ -95,7 +114,11 @@ pub struct DocumentDiff {
     pub added_pins: Vec<PinSummary>,
     pub removed_pins: Vec<PinSummary>,
     pub modified_pins: Vec<PinMod>,
+    pub added_graphics: Vec<GraphicSummary>,
+    pub removed_graphics: Vec<GraphicSummary>,
+    pub modified_graphics: Vec<GraphicMod>,
     pub doc_prop_changes: Vec<PropChange>,
+    pub netlist_block_changes: Vec<PropChange>,
 }
 
 impl DocumentDiff {
@@ -112,7 +135,11 @@ impl DocumentDiff {
             && self.added_pins.is_empty()
             && self.removed_pins.is_empty()
             && self.modified_pins.is_empty()
+            && self.added_graphics.is_empty()
+            && self.removed_graphics.is_empty()
+            && self.modified_graphics.is_empty()
             && self.doc_prop_changes.is_empty()
+            && self.netlist_block_changes.is_empty()
     }
 
     /// Compact one-line human summary (e.g. `"+2 instances, +3 wires, ~1 property"`).
@@ -131,7 +158,16 @@ impl DocumentDiff {
         push_count(&mut parts, "+", self.added_pins.len(), "pin");
         push_count(&mut parts, "-", self.removed_pins.len(), "pin");
         push_count(&mut parts, "~", self.modified_pins.len(), "pin");
+        push_count(&mut parts, "+", self.added_graphics.len(), "graphic");
+        push_count(&mut parts, "-", self.removed_graphics.len(), "graphic");
+        push_count(&mut parts, "~", self.modified_graphics.len(), "graphic");
         push_count(&mut parts, "~", self.doc_prop_changes.len(), "doc property");
+        push_count(
+            &mut parts,
+            "~",
+            self.netlist_block_changes.len(),
+            "netlist block",
+        );
         if parts.is_empty() {
             "no changes".to_owned()
         } else {
@@ -161,11 +197,15 @@ pub fn compute_document_diff(before: &Document, after: &Document) -> DocumentDif
         (Document::Schematic(b), Document::Schematic(a)) => {
             diff_wires(&b.wires, &a.wires, &mut diff);
             diff_instances(&b.instances, &a.instances, &mut diff);
+            diff_graphics(&b.graphics, &a.graphics, &mut diff);
             diff.doc_prop_changes = diff_properties(&b.props, &a.props);
+            diff.netlist_block_changes = diff_properties(&b.netlist_blocks, &a.netlist_blocks);
         }
         (Document::Symbol(b), Document::Symbol(a)) => {
             diff_pins(&b.pins, &a.pins, &mut diff);
+            diff_graphics(&b.graphics, &a.graphics, &mut diff);
             diff.doc_prop_changes = diff_properties(&b.props, &a.props);
+            diff.netlist_block_changes = diff_properties(&b.netlist_blocks, &a.netlist_blocks);
         }
         _ => {
             diff.kind_changed = true;
@@ -432,6 +472,140 @@ fn diff_pins(before: &[Pin], after: &[Pin], diff: &mut DocumentDiff) {
             });
         }
     }
+}
+
+fn diff_graphics(before: &Graphics, after: &Graphics, diff: &mut DocumentDiff) {
+    diff_graphic_slice(
+        "line",
+        &before.lines,
+        &after.lines,
+        |b, a| b.a == a.a && b.b == a.b,
+        summarize_line,
+        diff,
+    );
+    diff_graphic_slice(
+        "rect",
+        &before.rects,
+        &after.rects,
+        |b, a| b.a == a.a && b.b == a.b,
+        summarize_rect,
+        diff,
+    );
+    diff_graphic_slice(
+        "arc",
+        &before.arcs,
+        &after.arcs,
+        |b, a| b.center == a.center,
+        summarize_arc,
+        diff,
+    );
+    diff_graphic_slice(
+        "polygon",
+        &before.polygons,
+        &after.polygons,
+        |b, a| b.points == a.points,
+        summarize_polygon,
+        diff,
+    );
+    diff_graphic_slice(
+        "text",
+        &before.texts,
+        &after.texts,
+        |b, a| b.pos == a.pos,
+        summarize_text,
+        diff,
+    );
+}
+
+fn diff_graphic_slice<T: PartialEq>(
+    kind: &str,
+    before: &[T],
+    after: &[T],
+    same_anchor: impl Fn(&T, &T) -> bool,
+    summarize: impl Fn(&T) -> String,
+    diff: &mut DocumentDiff,
+) {
+    let mut used_before = vec![false; before.len()];
+    let mut used_after = vec![false; after.len()];
+
+    for (bi, b_item) in before.iter().enumerate() {
+        if let Some((ai, _)) = after
+            .iter()
+            .enumerate()
+            .find(|(ai, a_item)| !is_used(&used_after, *ai) && *a_item == b_item)
+        {
+            mark_used(&mut used_before, bi);
+            mark_used(&mut used_after, ai);
+        }
+    }
+
+    for (bi, b_item) in before.iter().enumerate() {
+        if is_used(&used_before, bi) {
+            continue;
+        }
+        if let Some((ai, a_item)) = after
+            .iter()
+            .enumerate()
+            .find(|(ai, a_item)| !is_used(&used_after, *ai) && same_anchor(b_item, a_item))
+        {
+            mark_used(&mut used_before, bi);
+            mark_used(&mut used_after, ai);
+            diff.modified_graphics.push(GraphicMod {
+                kind: kind.to_owned(),
+                before_index: bi,
+                after_index: ai,
+                summary: summarize(a_item),
+            });
+        }
+    }
+
+    for (bi, b_item) in before.iter().enumerate() {
+        if !is_used(&used_before, bi) {
+            diff.removed_graphics.push(GraphicSummary {
+                kind: kind.to_owned(),
+                index: bi,
+                summary: summarize(b_item),
+            });
+        }
+    }
+    for (ai, a_item) in after.iter().enumerate() {
+        if !is_used(&used_after, ai) {
+            diff.added_graphics.push(GraphicSummary {
+                kind: kind.to_owned(),
+                index: ai,
+                summary: summarize(a_item),
+            });
+        }
+    }
+}
+
+fn summarize_line(line: &Line) -> String {
+    format!(
+        "({:.0},{:.0})->({:.0},{:.0})",
+        line.a.x, line.a.y, line.b.x, line.b.y
+    )
+}
+
+fn summarize_rect(rect: &Rect) -> String {
+    format!(
+        "({:.0},{:.0})..({:.0},{:.0})",
+        rect.a.x, rect.a.y, rect.b.x, rect.b.y
+    )
+}
+
+fn summarize_arc(arc: &Arc) -> String {
+    format!(
+        "@({:.0},{:.0}) r={:.0}",
+        arc.center.x, arc.center.y, arc.radius
+    )
+}
+
+fn summarize_polygon(poly: &Polygon) -> String {
+    format!("{} pts", poly.points.len())
+}
+
+fn summarize_text(text: &Text) -> String {
+    format!("\"{}\" @ ({:.0},{:.0})", text.text, text.pos.x, text.pos.y)
 }
 
 #[cfg(test)]

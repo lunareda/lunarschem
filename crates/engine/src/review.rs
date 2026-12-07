@@ -75,6 +75,7 @@ pub(crate) fn parse_batch_steps(
                 | "edit.redo"
                 | "edit.history.goto"
                 | "doc.load"
+                | "doc.new"
                 | "hier.descend"
                 | "hier.ascend"
                 | "ai.config.set"

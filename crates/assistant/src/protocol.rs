@@ -121,6 +121,7 @@ pub fn is_assistant_allowed_command(command_id: &str) -> bool {
             | "ai.proposal.approve"
             | "ai.proposal.reject"
             | "doc.load"
+            | "doc.new"
             | "edit.undo"
             | "edit.redo"
             | "edit.history.goto"

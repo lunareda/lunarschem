@@ -17,10 +17,13 @@ mod behavioral;
 mod compiled_models;
 pub mod diff;
 mod edit;
+mod edit_gfx;
 mod edit_instance;
+mod edit_sym;
 mod edit_wire;
 mod history;
 pub mod library;
+mod make_symbol;
 mod project;
 mod query;
 mod registry;
@@ -41,8 +44,8 @@ use ferroschem_waveform::WaveformDataset;
 use serde_json::Value;
 
 pub use diff::{
-    DocumentDiff, InstanceMod, InstanceSummary, PinMod, PinSummary, PropChange, WireMod,
-    WireSummary, compute_document_diff,
+    DocumentDiff, GraphicMod, GraphicSummary, InstanceMod, InstanceSummary, PinMod, PinSummary,
+    PropChange, WireMod, WireSummary, compute_document_diff,
 };
 pub use history::{History, HistoryEntry, MAX_HISTORY_ENTRIES, MAX_HISTORY_OBJECTS};
 #[cfg(not(target_arch = "wasm32"))]
@@ -50,6 +53,9 @@ pub use library::NativeLibraryProvider;
 pub use library::{
     CatalogEntry, LibraryInfo, LibraryKind, LibraryProvider, PdkEnvironment, SessionResolver,
     builtin_fundamentals,
+};
+pub use make_symbol::{
+    GeneratedSymbolResult, MakeSymbolOptions, PinLayoutMode, generate_symbol_from_schematic,
 };
 pub use registry::{CommandMeta, command_catalog};
 pub use review::{BatchStep, MAX_STAGED_PROPOSALS, StagedProposal};
@@ -355,7 +361,31 @@ impl Session {
             "sch.instance.delete" => self.cmd_sch_instance_delete(params),
             "sch.prop.set" => self.cmd_sch_prop_set(params),
             "sch.prop.remove" => self.cmd_sch_prop_remove(params),
+            "gfx.line.add" => self.cmd_gfx_line_add(params),
+            "gfx.line.update" => self.cmd_gfx_line_update(params),
+            "gfx.line.delete" => self.cmd_gfx_line_delete(params),
+            "gfx.rect.add" => self.cmd_gfx_rect_add(params),
+            "gfx.rect.update" => self.cmd_gfx_rect_update(params),
+            "gfx.rect.delete" => self.cmd_gfx_rect_delete(params),
+            "gfx.arc.add" => self.cmd_gfx_arc_add(params),
+            "gfx.arc.update" => self.cmd_gfx_arc_update(params),
+            "gfx.arc.delete" => self.cmd_gfx_arc_delete(params),
+            "gfx.polygon.add" => self.cmd_gfx_polygon_add(params),
+            "gfx.polygon.update" => self.cmd_gfx_polygon_update(params),
+            "gfx.polygon.delete" => self.cmd_gfx_polygon_delete(params),
+            "gfx.text.add" => self.cmd_gfx_text_add(params),
+            "gfx.text.update" => self.cmd_gfx_text_update(params),
+            "gfx.text.delete" => self.cmd_gfx_text_delete(params),
+            "sym.pin.add" => self.cmd_sym_pin_add(params),
+            "sym.pin.update" => self.cmd_sym_pin_update(params),
+            "sym.pin.move" => self.cmd_sym_pin_move(params),
+            "sym.pin.delete" => self.cmd_sym_pin_delete(params),
+            "sym.pin.reorder" => self.cmd_sym_pin_reorder(params),
+            "sym.generate_from_schematic" => self.cmd_sym_generate_from_schematic(params),
+            "doc.new" => self.cmd_doc_new(params),
             "doc.load" => self.cmd_doc_load(params),
+            "doc.netlist_block.set" => self.cmd_doc_netlist_block_set(params),
+            "doc.netlist_block.remove" => self.cmd_doc_netlist_block_remove(params),
             "doc.export" => self.cmd_doc_export(params),
             "doc.grid.set" => self.cmd_doc_grid_set(params),
             "doc.referenced_symbols" => Ok(self.cmd_doc_referenced_symbols()),

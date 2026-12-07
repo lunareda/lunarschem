@@ -27,6 +27,7 @@ impl SessionCommandHost<'_> {
                 | "edit.redo"
                 | "edit.history.goto"
                 | "doc.load"
+                | "doc.new"
                 | "hier.descend"
                 | "hier.ascend"
                 | "ai.config.set"

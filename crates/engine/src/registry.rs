@@ -176,6 +176,19 @@ pub fn command_catalog() -> Vec<CommandMeta> {
             }),
         },
         CommandMeta {
+            id: "doc.new",
+            label: "New Blank Document",
+            category: "document",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "kind": { "type": "string", "enum": ["schematic", "symbol"] },
+                    "name": { "type": "string" }
+                }
+            }),
+        },
+        CommandMeta {
             id: "doc.load",
             label: "Load Document",
             category: "document",
@@ -184,6 +197,28 @@ pub fn command_catalog() -> Vec<CommandMeta> {
                 "type": "object",
                 "required": ["text"],
                 "properties": { "text": { "type": "string" }, "name": { "type": "string" } }
+            }),
+        },
+        CommandMeta {
+            id: "doc.netlist_block.set",
+            label: "Set Document Netlist Block",
+            category: "document",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "required": ["key", "value"],
+                "properties": { "key": { "type": "string" }, "value": { "type": "string" } }
+            }),
+        },
+        CommandMeta {
+            id: "doc.netlist_block.remove",
+            label: "Remove Document Netlist Block",
+            category: "document",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "required": ["key"],
+                "properties": { "key": { "type": "string" } }
             }),
         },
         CommandMeta {
@@ -422,6 +457,11 @@ pub fn command_catalog() -> Vec<CommandMeta> {
                     "wires": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
                     "instances": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
                     "pins": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+                    "lines": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+                    "rects": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+                    "arcs": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+                    "polygons": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+                    "texts": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
                     "mode": { "type": "string", "enum": ["replace", "add", "remove", "toggle"] }
                 }
             }),
@@ -915,6 +955,357 @@ pub fn command_catalog() -> Vec<CommandMeta> {
                 }
             }),
         },
+        CommandMeta {
+            id: "gfx.line.add",
+            label: "Add Graphic Line",
+            category: "graphics",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "required": ["a", "b"],
+                "properties": {
+                    "a": { "description": "Point [x, y] or { x, y }" },
+                    "b": { "description": "Point [x, y] or { x, y }" },
+                    "layer": { "description": "LayerRole string or custom integer" },
+                    "snap": { "type": "boolean" },
+                    "props": { "type": "object" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "gfx.line.update",
+            label: "Update Graphic Line",
+            category: "graphics",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "required": ["index"],
+                "properties": {
+                    "index": { "type": "integer", "minimum": 0 },
+                    "a": { "description": "Point [x, y] or { x, y }" },
+                    "b": { "description": "Point [x, y] or { x, y }" },
+                    "layer": { "description": "LayerRole string or custom integer" },
+                    "snap": { "type": "boolean" },
+                    "props": { "type": "object" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "gfx.line.delete",
+            label: "Delete Graphic Lines",
+            category: "graphics",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "index": { "type": "integer", "minimum": 0 },
+                    "indices": { "type": "array", "items": { "type": "integer", "minimum": 0 } }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "gfx.rect.add",
+            label: "Add Graphic Rectangle",
+            category: "graphics",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "required": ["a", "b"],
+                "properties": {
+                    "a": { "description": "Point [x, y] or { x, y }" },
+                    "b": { "description": "Point [x, y] or { x, y }" },
+                    "layer": { "description": "LayerRole string or custom integer" },
+                    "snap": { "type": "boolean" },
+                    "props": { "type": "object" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "gfx.rect.update",
+            label: "Update Graphic Rectangle",
+            category: "graphics",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "required": ["index"],
+                "properties": {
+                    "index": { "type": "integer", "minimum": 0 },
+                    "a": { "description": "Point [x, y] or { x, y }" },
+                    "b": { "description": "Point [x, y] or { x, y }" },
+                    "layer": { "description": "LayerRole string or custom integer" },
+                    "snap": { "type": "boolean" },
+                    "props": { "type": "object" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "gfx.rect.delete",
+            label: "Delete Graphic Rectangles",
+            category: "graphics",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "index": { "type": "integer", "minimum": 0 },
+                    "indices": { "type": "array", "items": { "type": "integer", "minimum": 0 } }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "gfx.arc.add",
+            label: "Add Graphic Arc / Circle",
+            category: "graphics",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "required": ["center", "radius"],
+                "properties": {
+                    "center": { "description": "Point [x, y] or { x, y }" },
+                    "radius": { "type": "number", "exclusiveMinimum": 0 },
+                    "start_angle": { "type": "number" },
+                    "arc_angle": { "type": "number" },
+                    "layer": { "description": "LayerRole string or custom integer" },
+                    "snap": { "type": "boolean" },
+                    "props": { "type": "object" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "gfx.arc.update",
+            label: "Update Graphic Arc / Circle",
+            category: "graphics",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "required": ["index"],
+                "properties": {
+                    "index": { "type": "integer", "minimum": 0 },
+                    "center": { "description": "Point [x, y] or { x, y }" },
+                    "radius": { "type": "number", "exclusiveMinimum": 0 },
+                    "start_angle": { "type": "number" },
+                    "arc_angle": { "type": "number" },
+                    "layer": { "description": "LayerRole string or custom integer" },
+                    "snap": { "type": "boolean" },
+                    "props": { "type": "object" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "gfx.arc.delete",
+            label: "Delete Graphic Arcs",
+            category: "graphics",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "index": { "type": "integer", "minimum": 0 },
+                    "indices": { "type": "array", "items": { "type": "integer", "minimum": 0 } }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "gfx.polygon.add",
+            label: "Add Graphic Polygon / Polyline",
+            category: "graphics",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "required": ["points"],
+                "properties": {
+                    "points": { "type": "array", "minItems": 2 },
+                    "closed": { "type": "boolean" },
+                    "layer": { "description": "LayerRole string or custom integer" },
+                    "snap": { "type": "boolean" },
+                    "props": { "type": "object" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "gfx.polygon.update",
+            label: "Update Graphic Polygon / Polyline",
+            category: "graphics",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "required": ["index"],
+                "properties": {
+                    "index": { "type": "integer", "minimum": 0 },
+                    "points": { "type": "array", "minItems": 2 },
+                    "closed": { "type": "boolean" },
+                    "layer": { "description": "LayerRole string or custom integer" },
+                    "snap": { "type": "boolean" },
+                    "props": { "type": "object" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "gfx.polygon.delete",
+            label: "Delete Graphic Polygons",
+            category: "graphics",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "index": { "type": "integer", "minimum": 0 },
+                    "indices": { "type": "array", "items": { "type": "integer", "minimum": 0 } }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "gfx.text.add",
+            label: "Add Graphic Text",
+            category: "graphics",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "required": ["text", "pos"],
+                "properties": {
+                    "text": { "type": "string" },
+                    "pos": { "description": "Point [x, y] or { x, y }" },
+                    "rot": { "type": "integer", "enum": [0, 90, 180, 270] },
+                    "flip": { "type": "boolean" },
+                    "xscale": { "type": "number", "exclusiveMinimum": 0 },
+                    "yscale": { "type": "number", "exclusiveMinimum": 0 },
+                    "layer": { "description": "LayerRole string or custom integer" },
+                    "snap": { "type": "boolean" },
+                    "props": { "type": "object" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "gfx.text.update",
+            label: "Update Graphic Text",
+            category: "graphics",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "required": ["index"],
+                "properties": {
+                    "index": { "type": "integer", "minimum": 0 },
+                    "text": { "type": "string" },
+                    "pos": { "description": "Point [x, y] or { x, y }" },
+                    "rot": { "type": "integer", "enum": [0, 90, 180, 270] },
+                    "flip": { "type": "boolean" },
+                    "xscale": { "type": "number", "exclusiveMinimum": 0 },
+                    "yscale": { "type": "number", "exclusiveMinimum": 0 },
+                    "layer": { "description": "LayerRole string or custom integer" },
+                    "snap": { "type": "boolean" },
+                    "props": { "type": "object" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "gfx.text.delete",
+            label: "Delete Graphic Texts",
+            category: "graphics",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "index": { "type": "integer", "minimum": 0 },
+                    "indices": { "type": "array", "items": { "type": "integer", "minimum": 0 } }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "sym.pin.add",
+            label: "Add Symbol Pin",
+            category: "symbol",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "required": ["name", "pos"],
+                "properties": {
+                    "name": { "type": "string" },
+                    "dir": { "type": "string" },
+                    "pos": { "description": "Point [x, y] or { x, y }" },
+                    "size": { "description": "Point [w, h] or { x, y }" },
+                    "snap": { "type": "boolean" },
+                    "props": { "type": "object" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "sym.pin.update",
+            label: "Update Symbol Pin",
+            category: "symbol",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "required": ["index"],
+                "properties": {
+                    "index": { "type": "integer", "minimum": 0 },
+                    "name": { "type": "string" },
+                    "dir": { "type": "string" },
+                    "pos": { "description": "Point [x, y] or { x, y }" },
+                    "size": { "description": "Point [w, h] or { x, y }" },
+                    "snap": { "type": "boolean" },
+                    "props": { "type": "object" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "sym.pin.move",
+            label: "Move Symbol Pins",
+            category: "symbol",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "required": ["dx", "dy"],
+                "properties": {
+                    "indices": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+                    "dx": { "type": "number" },
+                    "dy": { "type": "number" },
+                    "snap": { "type": "boolean" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "sym.pin.delete",
+            label: "Delete Symbol Pins",
+            category: "symbol",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "index": { "type": "integer", "minimum": 0 },
+                    "indices": { "type": "array", "items": { "type": "integer", "minimum": 0 } }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "sym.pin.reorder",
+            label: "Reorder Symbol Pins",
+            category: "symbol",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "from": { "type": "integer", "minimum": 0 },
+                    "to": { "type": "integer", "minimum": 0 },
+                    "order": { "type": "array", "items": { "type": "integer", "minimum": 0 } }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "sym.generate_from_schematic",
+            label: "Make Symbol from Schematic",
+            category: "symbol",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "symbol_name": { "type": "string" },
+                    "format": { "type": "string", "enum": ["native", "xschem"] },
+                    "pin_layout": { "type": "string", "enum": ["classic", "power_tb"] },
+                    "width": { "type": "number", "minimum": 40 },
+                    "spacing": { "type": "number", "minimum": 10 },
+                    "preserve_existing_props": { "type": "boolean" },
+                    "existing_symbol_text": { "type": "string" },
+                    "register": { "type": "boolean" }
+                }
+            }),
+        },
     ]
 }
 
@@ -923,17 +1314,35 @@ impl Session {
     #[must_use]
     pub fn is_enabled(&self, id: &str) -> bool {
         let sch_opt = self.document.as_schematic();
+        let sym_opt = self.document.as_symbol();
         let is_schematic = sch_opt.is_some();
+        let is_symbol = sym_opt.is_some();
         let has_wires = sch_opt.is_some_and(|s| !s.wires.is_empty());
         let has_instances = sch_opt.is_some_and(|s| !s.instances.is_empty());
+        let has_pins = sym_opt.is_some_and(|s| !s.pins.is_empty());
+        let graphics = match &self.document {
+            ferroschem_core::Document::Schematic(s) => &s.graphics,
+            ferroschem_core::Document::Symbol(s) => &s.graphics,
+        };
+        let has_lines = !graphics.lines.is_empty();
+        let has_rects = !graphics.rects.is_empty();
+        let has_arcs = !graphics.arcs.is_empty();
+        let has_polygons = !graphics.polygons.is_empty();
+        let has_texts = !graphics.texts.is_empty();
 
         match id {
             "cmd.list"
+            | "doc.new"
             | "doc.load"
             | "doc.export"
             | "doc.grid.set"
+            | "doc.netlist_block.set"
+            | "doc.netlist_block.remove"
             | "lib.register_symbol"
             | "lib.register_schematic"
+            | "lib.list"
+            | "lib.search"
+            | "lib.inspect"
             | "view.render"
             | "sel.get"
             | "sel.set"
@@ -941,6 +1350,12 @@ impl Session {
             | "sel.box"
             | "sch.prop.set"
             | "sch.prop.remove"
+            | "gfx.line.add"
+            | "gfx.rect.add"
+            | "gfx.arc.add"
+            | "gfx.polygon.add"
+            | "gfx.text.add"
+            | "edit.batch"
             | "edit.history.list"
             | "ai.config.get"
             | "ai.config.set"
@@ -963,7 +1378,6 @@ impl Session {
             "sch.wire.count"
             | "sch.wire.add"
             | "sch.instance.place"
-            | "edit.batch"
             | "doc.referenced_symbols"
             | "doc.instances"
             | "net.list"
@@ -973,7 +1387,15 @@ impl Session {
             | "netlist.vhdl"
             | "sim.prepare"
             | "sim.run"
-            | "sim.behavioral.place" => is_schematic,
+            | "sim.behavioral.place"
+            | "sym.generate_from_schematic" => is_schematic,
+            "sym.pin.add" => is_symbol,
+            "sym.pin.update" | "sym.pin.move" | "sym.pin.delete" | "sym.pin.reorder" => has_pins,
+            "gfx.line.update" | "gfx.line.delete" => has_lines,
+            "gfx.rect.update" | "gfx.rect.delete" => has_rects,
+            "gfx.arc.update" | "gfx.arc.delete" => has_arcs,
+            "gfx.polygon.update" | "gfx.polygon.delete" => has_polygons,
+            "gfx.text.update" | "gfx.text.delete" => has_texts,
             "sim.signals" | "sim.sample" | "sim.measure" | "sim.plot.render" | "sim.op.summary" => {
                 self.sim_dataset.is_some()
             }
@@ -985,10 +1407,7 @@ impl Session {
             | "hier.descend" => has_instances,
             "hier.ascend" => !self.hierarchy_stack.is_empty(),
             "sel.clear" => !self.selection.is_empty(),
-            "edit.delete" | "edit.move" => {
-                is_schematic
-                    && (!self.selection.wires.is_empty() || !self.selection.instances.is_empty())
-            }
+            "edit.delete" | "edit.move" => !self.selection.is_empty(),
             "edit.undo" => self.history.can_undo(),
             "edit.redo" => self.history.can_redo(),
             "edit.history.goto" => self.history.len() > 1,
