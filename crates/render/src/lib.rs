@@ -15,6 +15,7 @@
 //! - [`transform`] — Hierarchical 2D orient/mirror [`Transform2d`] and bounded [`TransformStack`].
 //! - [`template`] — `@prop` attribute template parser and expander ([`expand_template`]).
 //! - [`resolver`] — [`SymbolResolver`], [`MemoryLibrary`], and multi-sheet subcircuit lookup.
+//! - [`spatial`] — Static flat 2D BVH ([`Bvh2d`]) and pre-indexed [`IndexedScene`] for culling & snap.
 //! - [`svg`] — Pure-Rust SVG vector exporter (`render_svg`).
 //! - [`raster`] — Pure-Rust PNG offscreen rasterizer via `tiny-skia` (`render_png`).
 #![deny(
@@ -33,6 +34,7 @@ pub mod palette;
 pub mod raster;
 pub mod resolver;
 pub mod scene;
+pub mod spatial;
 pub mod stroke_font;
 pub mod svg;
 pub mod template;
@@ -48,7 +50,10 @@ pub use raster::render_png;
 pub use resolver::{
     EmptyResolver, MemoryLibrary, SubcircuitTarget, SymbolResolver, resolve_subcircuit_sheet,
 };
-pub use scene::{DrawItem, Scene2d, SceneOptions, StrokeStyle, resolved_schematic_bounds};
+pub use scene::{
+    DrawItem, Scene2d, SceneOptions, StrokeStyle, draw_item_bounds, resolved_schematic_bounds,
+};
+pub use spatial::{Bvh2d, IndexedEntity, IndexedScene, WorldPinEntry, instance_world_bounds};
 pub use svg::render_svg;
 pub use template::{
     TemplateContext, expand_template, expand_template_with_evaluator, parse_template_props,

@@ -534,18 +534,42 @@ pub fn text_font_size(xscale: f64, yscale: f64) -> f64 {
     }
 }
 
-fn items_bounds(initial: Option<BoundingBox>, items: &[DrawItem]) -> Option<BoundingBox> {
-    let mut acc = initial;
-    for item in items {
-        if let DrawItem::Text {
+/// Compute the tight world-space [`BoundingBox`] of a single [`DrawItem`], or `None` if it has
+/// non-finite or empty geometry.
+#[must_use]
+pub fn draw_item_bounds(item: &DrawItem) -> Option<BoundingBox> {
+    match item {
+        DrawItem::Line { a, b, .. } => BoundingBox::from_points(*a, *b),
+        DrawItem::Rect { min, max, .. } | DrawItem::PinMarker { min, max, .. } => {
+            BoundingBox::from_points(*min, *max)
+        }
+        DrawItem::Arc {
+            center,
+            radius,
+            start_angle_deg,
+            sweep_angle_deg,
+            layer,
+            ..
+        } => {
+            let arc = ferroschem_core::Arc {
+                layer: *layer,
+                center: *center,
+                radius: *radius,
+                start_angle: *start_angle_deg,
+                arc_angle: *sweep_angle_deg,
+                props: Properties::default(),
+            };
+            HasBounds::bounds(&arc)
+        }
+        DrawItem::Polygon { points, .. } => BoundingBox::from_points_iter(points.iter().copied()),
+        DrawItem::Text {
             content,
             pos,
             rot,
             flip,
             font_size,
             ..
-        } = item
-        {
+        } => {
             let width = measure_text_width(content, *font_size);
             let height = measure_text_height(content, *font_size);
             let (display_rot, x_shift, y_shift) = readable_text_layout(*rot, *flip, width, height);
@@ -556,7 +580,19 @@ fn items_bounds(initial: Option<BoundingBox>, items: &[DrawItem]) -> Option<Boun
                 display_rot,
                 false,
             );
-            acc = BoundingBox::union_opt(acc, BoundingBox::from_points(p0, p1));
+            BoundingBox::from_points(p0, p1)
+        }
+        DrawItem::InstancePlaceholder { pos, .. } => {
+            BoundingBox::from_point(*pos).map(|b| b.pad(24.0))
+        }
+    }
+}
+
+fn items_bounds(initial: Option<BoundingBox>, items: &[DrawItem]) -> Option<BoundingBox> {
+    let mut acc = initial;
+    for item in items {
+        if matches!(item, DrawItem::Text { .. }) {
+            acc = BoundingBox::union_opt(acc, draw_item_bounds(item));
         }
     }
     acc

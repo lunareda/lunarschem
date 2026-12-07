@@ -39,6 +39,32 @@ pub(crate) const fn item_layer(item: &DrawItem) -> Option<LayerRole> {
     }
 }
 
+/// Interactive canvas Level-of-Detail (LOD) check: skip unreadable sub-pixel details when
+/// zoomed far out while keeping wires and instance placeholders visible.
+pub(crate) fn should_skip_lod(
+    item: &DrawItem,
+    item_bounds: Option<BoundingBox>,
+    zoom: f64,
+) -> bool {
+    match item {
+        DrawItem::InstancePlaceholder { .. } => false,
+        DrawItem::Text { font_size, .. } => font_size * zoom < 3.5,
+        DrawItem::PinMarker { .. } => {
+            item_bounds.is_some_and(|b| b.width().max(b.height()) * zoom < 1.5)
+        }
+        DrawItem::Line { layer, .. }
+        | DrawItem::Rect { layer, .. }
+        | DrawItem::Arc { layer, .. }
+        | DrawItem::Polygon { layer, .. } => {
+            if *layer == LayerRole::Wire {
+                false
+            } else {
+                item_bounds.is_some_and(|b| b.width().max(b.height()) * zoom < 1.0)
+            }
+        }
+    }
+}
+
 pub(crate) fn paint_grid(
     painter: &egui::Painter,
     color: Color,

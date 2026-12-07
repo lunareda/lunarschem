@@ -85,9 +85,9 @@ pub use tabs::{
 };
 pub use theme::{UiTheme, UiThemeId};
 pub use types::{
-    NetlistExportFormat, NetlistPreviewState, OpBadge, PythonRunStatus, PythonRunnerUiState,
-    PythonScriptDelivery, SimDelivery, SimRunStatus, SymbolDrawState, WaveformViewMode,
-    WebBridgeHealth, WebSimBackendMode, WebSimConfig,
+    CanvasPerfStats, NetlistExportFormat, NetlistPreviewState, OpBadge, PythonRunStatus,
+    PythonRunnerUiState, PythonScriptDelivery, SimDelivery, SimRunStatus, SymbolDrawState,
+    WaveformViewMode, WebBridgeHealth, WebSimBackendMode, WebSimConfig,
 };
 pub use waveform_state::{
     BodeDisplayMode, WaveformPaneConfig, WaveformThemeChoice, WaveformTraceConfig, WaveformUiState,

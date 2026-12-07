@@ -2,8 +2,11 @@
 //! Geometric hit-testing and magnetic wire snapping (`Pin`,
 //! `WireEndpoint`, `WireBody`, `Grid`, and orthogonal alignment assist).
 
-use ferroschem_core::{Document, Graphics, Instance, Point, transform_symbol_point};
-use ferroschem_render::{BoundingBox, HasBounds, SymbolResolver, symbol_body_bounds};
+use ferroschem_core::{Document, Graphics, Instance, Point};
+use ferroschem_render::{
+    BoundingBox, HasBounds, IndexedEntity, IndexedScene, SymbolResolver, instance_world_bounds,
+    symbol_body_bounds,
+};
 
 /// Single geometric hit result from clicking on the canvas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -60,6 +63,7 @@ fn snap_world_if(pt: Point, snap: bool, step: f64) -> Point {
 /// 3. Existing wire body (T-junction snap) within `8.0 / zoom`
 /// 4. Grid point (when `snap_to_grid` is enabled)
 /// 5. Freehand orthogonal alignment assist (`6.0 / zoom` against `active_start`)
+#[cfg(test)]
 pub(crate) fn resolve_wire_snap(
     doc: &Document,
     resolver: &dyn SymbolResolver,
@@ -69,6 +73,7 @@ pub(crate) fn resolve_wire_snap(
     grid_spacing: f64,
     active_start: Option<Point>,
 ) -> (Point, SnapKind) {
+    use ferroschem_core::transform_symbol_point;
     let z = zoom.max(0.05);
     if let Document::Schematic(sch) = doc {
         let pin_tol = 14.0 / z;
@@ -124,6 +129,107 @@ pub(crate) fn resolve_wire_snap(
                 active_start,
             );
             return (projected, SnapKind::WireBody);
+        }
+    }
+
+    if snap_to_grid {
+        return (snap_world_if(world_pt, true, grid_spacing), SnapKind::Grid);
+    }
+
+    if let Some(start) = active_start {
+        let align_tol = 6.0 / z;
+        let dx = (world_pt.x - start.x).abs();
+        let dy = (world_pt.y - start.y).abs();
+        if dx <= align_tol && dx <= dy {
+            return (Point::new(start.x, world_pt.y), SnapKind::Free);
+        }
+        if dy <= align_tol {
+            return (Point::new(world_pt.x, start.y), SnapKind::Free);
+        }
+    }
+
+    (world_pt, SnapKind::Free)
+}
+
+/// BVH-accelerated equivalent of [`resolve_wire_snap`] using [`IndexedScene::pin_bvh`] and
+/// [`IndexedScene::wire_bvh`].
+pub(crate) fn resolve_wire_snap_indexed(
+    indexed: &IndexedScene,
+    doc: &Document,
+    world_pt: Point,
+    zoom: f64,
+    snap_to_grid: bool,
+    grid_spacing: f64,
+    active_start: Option<Point>,
+) -> (Point, SnapKind) {
+    let z = zoom.max(0.05);
+    if let Document::Schematic(sch) = doc {
+        let pin_tol = 14.0 / z;
+        if let Some(pin_query) = BoundingBox::from_point(world_pt).map(|b| b.pad(pin_tol)) {
+            let mut best_pin: Option<(Point, f64, usize, usize)> = None;
+            indexed.pin_bvh.query_box(pin_query, |_, entry| {
+                let dist = (world_pt.x - entry.pos.x).hypot(world_pt.y - entry.pos.y);
+                if dist <= pin_tol
+                    && best_pin.is_none_or(|(_, d, bi, bp)| {
+                        dist < d || (dist == d && (entry.instance_idx, entry.pin_idx) < (bi, bp))
+                    })
+                {
+                    best_pin = Some((entry.pos, dist, entry.instance_idx, entry.pin_idx));
+                }
+            });
+            if let Some((pin_pt, _, _, _)) = best_pin {
+                return (pin_pt, SnapKind::Pin);
+            }
+        }
+
+        let ep_tol = 12.0 / z;
+        if let Some(ep_query) = BoundingBox::from_point(world_pt).map(|b| b.pad(ep_tol)) {
+            let mut best_ep: Option<(Point, f64, usize, usize)> = None;
+            indexed.wire_bvh.query_box(ep_query, |_, &wire_idx| {
+                if let Some(wire) = sch.wires.get(wire_idx) {
+                    for (ep_idx, ep) in [wire.a, wire.b].into_iter().enumerate() {
+                        let dist = (world_pt.x - ep.x).hypot(world_pt.y - ep.y);
+                        if dist <= ep_tol
+                            && best_ep.is_none_or(|(_, d, bw, be)| {
+                                dist < d || (dist == d && (wire_idx, ep_idx) < (bw, be))
+                            })
+                        {
+                            best_ep = Some((ep, dist, wire_idx, ep_idx));
+                        }
+                    }
+                }
+            });
+            if let Some((ep, _, _, _)) = best_ep {
+                return (ep, SnapKind::WireEndpoint);
+            }
+        }
+
+        let body_tol = 8.0 / z;
+        if let Some(body_query) = BoundingBox::from_point(world_pt).map(|b| b.pad(body_tol)) {
+            let mut best_wire: Option<(Point, Point, f64, usize)> = None;
+            indexed.wire_bvh.query_box(body_query, |_, &wire_idx| {
+                if let Some(wire) = sch.wires.get(wire_idx) {
+                    let dist = point_to_segment_distance(world_pt, wire.a, wire.b);
+                    if dist <= body_tol
+                        && best_wire
+                            .is_none_or(|(_, _, d, bw)| dist < d || (dist == d && wire_idx < bw))
+                    {
+                        best_wire = Some((wire.a, wire.b, dist, wire_idx));
+                    }
+                }
+            });
+            if let Some((a, b, _, _)) = best_wire {
+                let projected = project_onto_wire(
+                    a,
+                    b,
+                    world_pt,
+                    body_tol,
+                    snap_to_grid,
+                    grid_spacing,
+                    active_start,
+                );
+                return (projected, SnapKind::WireBody);
+            }
         }
     }
 
@@ -280,6 +386,255 @@ pub fn hit_test_document(
     }
 }
 
+/// BVH-accelerated equivalent of [`hit_test_document`] using [`IndexedScene::entity_bvh`].
+#[must_use]
+pub fn hit_test_indexed(
+    indexed: &IndexedScene,
+    doc: &Document,
+    resolver: &dyn SymbolResolver,
+    world_pt: Point,
+    tolerance_world: f64,
+) -> HitTarget {
+    let query_pad = tolerance_world.max(8.0);
+    let Some(query) = BoundingBox::from_point(world_pt).map(|b| b.pad(query_pad)) else {
+        return HitTarget::None;
+    };
+
+    match doc {
+        Document::Schematic(sch) => {
+            let wire_tight = tolerance_world * (7.0 / 12.0);
+            let wire_loose = tolerance_world * (10.0 / 12.0);
+            let inst_pad = tolerance_world * 0.5;
+            let text_pad = query_pad;
+
+            let mut best_wire: Option<(usize, f64)> = None;
+            let mut strict_inst: Option<usize> = None;
+            let mut padded_inst: Option<usize> = None;
+            let mut best_text: Option<usize> = None;
+            let mut best_line: Option<usize> = None;
+            let mut best_arc: Option<usize> = None;
+            let mut best_polygon: Option<usize> = None;
+            let mut best_rect: Option<usize> = None;
+
+            indexed
+                .entity_bvh
+                .query_box(query, |_, entity| match *entity {
+                    IndexedEntity::Wire(idx) => {
+                        if let Some(wire) = sch.wires.get(idx) {
+                            let dist = point_to_segment_distance(world_pt, wire.a, wire.b);
+                            if dist <= wire_loose
+                                && best_wire
+                                    .is_none_or(|(bi, bd)| dist < bd || (dist == bd && idx < bi))
+                            {
+                                best_wire = Some((idx, dist));
+                            }
+                        }
+                    }
+                    IndexedEntity::Instance(idx) => {
+                        if let Some(inst) = sch.instances.get(idx)
+                            && let Some(b) = instance_world_bounds(inst, resolver)
+                        {
+                            if b.contains(world_pt) && strict_inst.is_none_or(|bi| idx < bi) {
+                                strict_inst = Some(idx);
+                            }
+                            if b.pad(inst_pad).contains(world_pt)
+                                && padded_inst.is_none_or(|bi| idx < bi)
+                            {
+                                padded_inst = Some(idx);
+                            }
+                        }
+                    }
+                    IndexedEntity::Text(idx) => {
+                        if let Some(text) = sch.graphics.texts.get(idx)
+                            && HasBounds::bounds(text)
+                                .is_some_and(|b| b.pad(text_pad).contains(world_pt))
+                            && best_text.is_none_or(|bi| idx < bi)
+                        {
+                            best_text = Some(idx);
+                        }
+                    }
+                    IndexedEntity::Line(idx) => {
+                        if let Some(line) = sch.graphics.lines.get(idx)
+                            && point_to_segment_distance(world_pt, line.a, line.b)
+                                <= tolerance_world
+                            && best_line.is_none_or(|bi| idx < bi)
+                        {
+                            best_line = Some(idx);
+                        }
+                    }
+                    IndexedEntity::Arc(idx) => {
+                        if let Some(arc) = sch.graphics.arcs.get(idx)
+                            && hit_test_arc(arc, world_pt, tolerance_world)
+                            && best_arc.is_none_or(|bi| idx < bi)
+                        {
+                            best_arc = Some(idx);
+                        }
+                    }
+                    IndexedEntity::Polygon(idx) => {
+                        if let Some(poly) = sch.graphics.polygons.get(idx)
+                            && hit_test_polygon(poly, world_pt, tolerance_world)
+                            && best_polygon.is_none_or(|bi| idx < bi)
+                        {
+                            best_polygon = Some(idx);
+                        }
+                    }
+                    IndexedEntity::Rect(idx) => {
+                        if let Some(rect) = sch.graphics.rects.get(idx)
+                            && hit_test_rect(rect, world_pt, tolerance_world)
+                            && best_rect.is_none_or(|bi| idx < bi)
+                        {
+                            best_rect = Some(idx);
+                        }
+                    }
+                    IndexedEntity::Pin(_) => {}
+                });
+
+            if let Some((wire_idx, dist)) = best_wire
+                && dist <= wire_tight
+                && strict_inst.is_none()
+            {
+                return HitTarget::Wire(wire_idx);
+            }
+            if let Some(inst_idx) = strict_inst {
+                return HitTarget::Instance(inst_idx);
+            }
+            if let Some((wire_idx, _)) = best_wire {
+                return HitTarget::Wire(wire_idx);
+            }
+            if let Some(inst_idx) = padded_inst {
+                return HitTarget::Instance(inst_idx);
+            }
+            first_graphic_hit(best_text, best_line, best_arc, best_polygon, best_rect)
+        }
+        Document::Symbol(sym) => {
+            let text_pad = query_pad;
+            let mut best_pin: Option<usize> = None;
+            let mut best_text: Option<usize> = None;
+            let mut best_line: Option<usize> = None;
+            let mut best_arc: Option<usize> = None;
+            let mut best_polygon: Option<usize> = None;
+            let mut best_rect: Option<usize> = None;
+
+            indexed
+                .entity_bvh
+                .query_box(query, |_, entity| match *entity {
+                    IndexedEntity::Pin(idx) => {
+                        if let Some(pin) = sym.pins.get(idx)
+                            && HasBounds::bounds(pin)
+                                .is_some_and(|b| b.pad(tolerance_world).contains(world_pt))
+                            && best_pin.is_none_or(|bi| idx < bi)
+                        {
+                            best_pin = Some(idx);
+                        }
+                    }
+                    IndexedEntity::Text(idx) => {
+                        if let Some(text) = sym.graphics.texts.get(idx)
+                            && HasBounds::bounds(text)
+                                .is_some_and(|b| b.pad(text_pad).contains(world_pt))
+                            && best_text.is_none_or(|bi| idx < bi)
+                        {
+                            best_text = Some(idx);
+                        }
+                    }
+                    IndexedEntity::Line(idx) => {
+                        if let Some(line) = sym.graphics.lines.get(idx)
+                            && point_to_segment_distance(world_pt, line.a, line.b)
+                                <= tolerance_world
+                            && best_line.is_none_or(|bi| idx < bi)
+                        {
+                            best_line = Some(idx);
+                        }
+                    }
+                    IndexedEntity::Arc(idx) => {
+                        if let Some(arc) = sym.graphics.arcs.get(idx)
+                            && hit_test_arc(arc, world_pt, tolerance_world)
+                            && best_arc.is_none_or(|bi| idx < bi)
+                        {
+                            best_arc = Some(idx);
+                        }
+                    }
+                    IndexedEntity::Polygon(idx) => {
+                        if let Some(poly) = sym.graphics.polygons.get(idx)
+                            && hit_test_polygon(poly, world_pt, tolerance_world)
+                            && best_polygon.is_none_or(|bi| idx < bi)
+                        {
+                            best_polygon = Some(idx);
+                        }
+                    }
+                    IndexedEntity::Rect(idx) => {
+                        if let Some(rect) = sym.graphics.rects.get(idx)
+                            && hit_test_rect(rect, world_pt, tolerance_world)
+                            && best_rect.is_none_or(|bi| idx < bi)
+                        {
+                            best_rect = Some(idx);
+                        }
+                    }
+                    IndexedEntity::Instance(_) | IndexedEntity::Wire(_) => {}
+                });
+
+            if let Some(pin_idx) = best_pin {
+                return HitTarget::Pin(pin_idx);
+            }
+            first_graphic_hit(best_text, best_line, best_arc, best_polygon, best_rect)
+        }
+    }
+}
+
+const fn first_graphic_hit(
+    text: Option<usize>,
+    line: Option<usize>,
+    arc: Option<usize>,
+    polygon: Option<usize>,
+    rect: Option<usize>,
+) -> HitTarget {
+    if let Some(i) = text {
+        return HitTarget::Text(i);
+    }
+    if let Some(i) = line {
+        return HitTarget::Line(i);
+    }
+    if let Some(i) = arc {
+        return HitTarget::Arc(i);
+    }
+    if let Some(i) = polygon {
+        return HitTarget::Polygon(i);
+    }
+    if let Some(i) = rect {
+        return HitTarget::Rect(i);
+    }
+    HitTarget::None
+}
+
+fn hit_test_arc(arc: &ferroschem_core::Arc, world_pt: Point, tol: f64) -> bool {
+    let dist = (world_pt.x - arc.center.x).hypot(world_pt.y - arc.center.y);
+    (dist - arc.radius).abs() <= tol && angle_in_arc(world_pt, arc)
+}
+
+fn hit_test_polygon(poly: &ferroschem_core::Polygon, world_pt: Point, tol: f64) -> bool {
+    let edge_hit = poly
+        .points
+        .windows(2)
+        .any(|seg| point_to_segment_distance(world_pt, seg[0], seg[1]) <= tol);
+    if edge_hit {
+        return true;
+    }
+    poly.props.get("fill").is_some_and(|v| v == "true")
+        && HasBounds::bounds(poly).is_some_and(|b| b.contains(world_pt))
+}
+
+fn hit_test_rect(rect: &ferroschem_core::Rect, world_pt: Point, tol: f64) -> bool {
+    if let Some(b) = BoundingBox::from_points(rect.a, rect.b)
+        && b.pad(tol).contains(world_pt)
+    {
+        let on_edge = (world_pt.x - b.min.x).abs() <= tol
+            || (world_pt.x - b.max.x).abs() <= tol
+            || (world_pt.y - b.min.y).abs() <= tol
+            || (world_pt.y - b.max.y).abs() <= tol;
+        return on_edge || b.contains(world_pt);
+    }
+    false
+}
+
 fn hit_test_graphics(graphics: &Graphics, world_pt: Point, tol: f64) -> HitTarget {
     let text_pad = tol.max(8.0);
     for (idx, text) in graphics.texts.iter().enumerate() {
@@ -293,36 +648,18 @@ fn hit_test_graphics(graphics: &Graphics, world_pt: Point, tol: f64) -> HitTarge
         }
     }
     for (idx, arc) in graphics.arcs.iter().enumerate() {
-        let dist = (world_pt.x - arc.center.x).hypot(world_pt.y - arc.center.y);
-        if (dist - arc.radius).abs() <= tol && angle_in_arc(world_pt, arc) {
+        if hit_test_arc(arc, world_pt, tol) {
             return HitTarget::Arc(idx);
         }
     }
     for (idx, poly) in graphics.polygons.iter().enumerate() {
-        let edge_hit = poly
-            .points
-            .windows(2)
-            .any(|seg| point_to_segment_distance(world_pt, seg[0], seg[1]) <= tol);
-        if edge_hit {
-            return HitTarget::Polygon(idx);
-        }
-        if poly.props.get("fill").is_some_and(|v| v == "true")
-            && HasBounds::bounds(poly).is_some_and(|b| b.contains(world_pt))
-        {
+        if hit_test_polygon(poly, world_pt, tol) {
             return HitTarget::Polygon(idx);
         }
     }
     for (idx, rect) in graphics.rects.iter().enumerate() {
-        if let Some(b) = BoundingBox::from_points(rect.a, rect.b)
-            && b.pad(tol).contains(world_pt)
-        {
-            let on_edge = (world_pt.x - b.min.x).abs() <= tol
-                || (world_pt.x - b.max.x).abs() <= tol
-                || (world_pt.y - b.min.y).abs() <= tol
-                || (world_pt.y - b.max.y).abs() <= tol;
-            if on_edge || b.contains(world_pt) {
-                return HitTarget::Rect(idx);
-            }
+        if hit_test_rect(rect, world_pt, tol) {
+            return HitTarget::Rect(idx);
         }
     }
     HitTarget::None
@@ -472,5 +809,247 @@ mod tests {
             ),
             (Point::new(200.0, 80.0), SnapKind::Free)
         );
+    }
+
+    fn make_snap_test_symbol() -> Symbol {
+        let mut sym = Symbol::default();
+        sym.graphics.lines.push(ferroschem_core::Line {
+            layer: ferroschem_core::LayerRole::SymbolBody,
+            a: Point::new(0.0, -20.0),
+            b: Point::new(0.0, 20.0),
+            props: Properties::default(),
+        });
+        sym.graphics.rects.push(ferroschem_core::Rect {
+            layer: ferroschem_core::LayerRole::SymbolBody,
+            a: Point::new(-8.0, -12.0),
+            b: Point::new(8.0, 12.0),
+            props: Properties::default(),
+        });
+        sym.pins.push(Pin {
+            name: "P".to_owned(),
+            dir: PinDirection::InOut,
+            pos: Point::new(0.0, -20.0),
+            size: Point::new(5.0, 5.0),
+            props: Properties::default(),
+        });
+        sym.pins.push(Pin {
+            name: "M".to_owned(),
+            dir: PinDirection::InOut,
+            pos: Point::new(0.0, 20.0),
+            size: Point::new(5.0, 5.0),
+            props: Properties::default(),
+        });
+        sym
+    }
+
+    #[test]
+    fn indexed_hit_test_and_wire_snap_match_linear_reference_across_grid_and_200_instances() {
+        let mut lib = MemoryLibrary::new();
+        lib.insert_symbol("devices/res.sym", make_snap_test_symbol());
+
+        let mut sch = Schematic::default();
+        // Instances (including rotated & flipped)
+        sch.instances.push(Instance {
+            symbol: "devices/res.sym".to_owned(),
+            pos: Point::new(40.0, 40.0),
+            rot: Rotation::Deg0,
+            flip: false,
+            props: Properties::default(),
+            raw_text: None,
+            embedded_symbol: None,
+        });
+        sch.instances.push(Instance {
+            symbol: "devices/res.sym".to_owned(),
+            pos: Point::new(140.0, 40.0),
+            rot: Rotation::Deg90,
+            flip: true,
+            props: Properties::default(),
+            raw_text: None,
+            embedded_symbol: None,
+        });
+
+        // Wires forming a T-junction at (90, 20) and an abutting pin wire at (40, 20)
+        sch.wires.push(Wire {
+            a: Point::new(40.0, 0.0),
+            b: Point::new(40.0, 20.0),
+            props: Properties::default(),
+        });
+        sch.wires.push(Wire {
+            a: Point::new(40.0, 0.0),
+            b: Point::new(160.0, 0.0),
+            props: Properties::default(),
+        });
+        sch.wires.push(Wire {
+            a: Point::new(90.0, 0.0),
+            b: Point::new(90.0, 60.0),
+            props: Properties::default(),
+        });
+
+        // Graphics of every variant: Text, Line, Arc, Polygon, Rect
+        sch.graphics.texts.push(ferroschem_core::Text {
+            text: "NOTE".to_owned(),
+            pos: Point::new(220.0, 20.0),
+            rot: Rotation::Deg0,
+            flip: false,
+            xscale: 0.3,
+            yscale: 0.3,
+            layer: ferroschem_core::LayerRole::Text,
+            props: Properties::default(),
+        });
+        sch.graphics.lines.push(ferroschem_core::Line {
+            layer: ferroschem_core::LayerRole::SymbolBody,
+            a: Point::new(220.0, 80.0),
+            b: Point::new(260.0, 80.0),
+            props: Properties::default(),
+        });
+        sch.graphics.arcs.push(ferroschem_core::Arc {
+            layer: ferroschem_core::LayerRole::SymbolBody,
+            center: Point::new(240.0, 140.0),
+            radius: 20.0,
+            start_angle: 0.0,
+            arc_angle: 180.0,
+            props: Properties::default(),
+        });
+        sch.graphics.polygons.push(ferroschem_core::Polygon {
+            layer: ferroschem_core::LayerRole::SymbolBody,
+            points: vec![
+                Point::new(300.0, 40.0),
+                Point::new(330.0, 40.0),
+                Point::new(315.0, 70.0),
+            ],
+            props: Properties::default(),
+        });
+        sch.graphics.rects.push(ferroschem_core::Rect {
+            layer: ferroschem_core::LayerRole::SymbolBody,
+            a: Point::new(300.0, 100.0),
+            b: Point::new(340.0, 130.0),
+            props: Properties::default(),
+        });
+
+        let doc = Document::Schematic(sch.clone());
+        let scene = ferroschem_render::Scene2d::from_schematic_with_resolver(
+            &sch,
+            &ferroschem_render::LayerPalette::default(),
+            &ferroschem_render::SceneOptions::default(),
+            &lib,
+            None,
+            "",
+        );
+        let indexed = IndexedScene::build(scene, &doc, &lib);
+
+        // Dense grid + targeted probes covering instances, pins, wires, T-junctions,
+        // every graphic primitive, and empty space.
+        let mut probe_points = vec![
+            Point::new(40.0, 40.0),   // instance 0 center
+            Point::new(40.0, 20.0),   // instance 0 pin P + wire 0 endpoint
+            Point::new(40.0, 60.0),   // instance 0 pin M
+            Point::new(140.0, 40.0),  // instance 1 center
+            Point::new(40.0, 10.0),   // wire 0 body near pin
+            Point::new(90.0, 0.0),    // T-junction
+            Point::new(90.0, 30.0),   // vertical wire body
+            Point::new(222.0, 22.0),  // text
+            Point::new(240.0, 81.0),  // line
+            Point::new(240.0, 120.0), // arc
+            Point::new(315.0, 41.0),  // polygon edge
+            Point::new(320.0, 115.0), // rect
+            Point::new(500.0, 500.0), // empty space
+        ];
+        for gx in (0..=360).step_by(20) {
+            for gy in (-10..=160).step_by(20) {
+                probe_points.push(Point::new(f64::from(gx), f64::from(gy)));
+            }
+        }
+
+        for pt in &probe_points {
+            for tol in [6.0, 10.0, 14.0] {
+                let expected_hit = hit_test_document(&doc, &lib, *pt, tol);
+                let actual_hit = hit_test_indexed(&indexed, &doc, &lib, *pt, tol);
+                assert_eq!(
+                    actual_hit, expected_hit,
+                    "hit_test mismatch at {pt:?} tol={tol}"
+                );
+            }
+            for (snap_grid, active_start) in [(true, None), (false, Some(Point::new(90.0, -40.0)))]
+            {
+                let expected_snap =
+                    resolve_wire_snap(&doc, &lib, *pt, 1.0, snap_grid, 10.0, active_start);
+                let actual_snap = resolve_wire_snap_indexed(
+                    &indexed,
+                    &doc,
+                    *pt,
+                    1.0,
+                    snap_grid,
+                    10.0,
+                    active_start,
+                );
+                assert_eq!(
+                    actual_snap, expected_snap,
+                    "wire_snap mismatch at {pt:?} snap_grid={snap_grid}"
+                );
+            }
+        }
+
+        // 200-instance + 200-wire schematic parity check.
+        let mut large_sch = Schematic::default();
+        for i in 0..200usize {
+            let x = (i % 20) as f64 * 80.0;
+            let y = (i / 20) as f64 * 80.0;
+            large_sch.instances.push(Instance {
+                symbol: "devices/res.sym".to_owned(),
+                pos: Point::new(x, y),
+                rot: Rotation::Deg0,
+                flip: false,
+                props: Properties::default(),
+                raw_text: None,
+                embedded_symbol: None,
+            });
+            large_sch.wires.push(Wire {
+                a: Point::new(x, y - 40.0),
+                b: Point::new(x, y - 20.0),
+                props: Properties::default(),
+            });
+        }
+        let large_doc = Document::Schematic(large_sch.clone());
+        let large_scene = ferroschem_render::Scene2d::from_schematic_with_resolver(
+            &large_sch,
+            &ferroschem_render::LayerPalette::default(),
+            &ferroschem_render::SceneOptions::default(),
+            &lib,
+            None,
+            "",
+        );
+        let large_indexed = IndexedScene::build(large_scene, &large_doc, &lib);
+
+        for row in 0..10 {
+            for col in 0..10 {
+                let cx = f64::from(col * 160);
+                let cy = f64::from(row * 80);
+                for probe in [
+                    Point::new(cx, cy),
+                    Point::new(cx, cy - 20.0),
+                    Point::new(cx, cy - 30.0),
+                    Point::new(cx + 35.0, cy + 35.0),
+                ] {
+                    assert_eq!(
+                        hit_test_indexed(&large_indexed, &large_doc, &lib, probe, 10.0),
+                        hit_test_document(&large_doc, &lib, probe, 10.0),
+                        "200-instance hit_test mismatch at {probe:?}"
+                    );
+                    assert_eq!(
+                        resolve_wire_snap_indexed(
+                            &large_indexed,
+                            &large_doc,
+                            probe,
+                            1.0,
+                            true,
+                            10.0,
+                            None
+                        ),
+                        resolve_wire_snap(&large_doc, &lib, probe, 1.0, true, 10.0, None),
+                        "200-instance wire_snap mismatch at {probe:?}"
+                    );
+                }
+            }
+        }
     }
 }

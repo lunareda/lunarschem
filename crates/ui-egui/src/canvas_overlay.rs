@@ -8,8 +8,8 @@ use egui::{Color32, CornerRadius, FontId, Pos2, Rect, Shape, Stroke, StrokeKind,
 use ferroschem_core::{Document, Graphics, Point, Rotation, Schematic, Symbol};
 use ferroschem_engine::{SelectionSet, default_selection_pivot, preview_rubberband_wires};
 use ferroschem_render::{
-    BoundingBox, Camera2d, HasBounds, SymbolResolver, Transform2d, symbol_body_bounds,
-    transform_symbol_point,
+    BoundingBox, Camera2d, HasBounds, IndexedScene, SymbolResolver, Transform2d,
+    symbol_body_bounds, transform_symbol_point,
 };
 
 use crate::canvas_paint::{paint_dashed_or_solid_segment, to_pos2};
@@ -440,47 +440,29 @@ pub(crate) fn paint_snap_cursor(
 
 pub(crate) fn paint_wire_junctions(
     painter: &egui::Painter,
-    doc: &Document,
+    indexed: &IndexedScene,
+    visible_world: Option<BoundingBox>,
     camera: &Camera2d,
     color: Color32,
-) {
-    let Document::Schematic(sch) = doc else {
-        return;
-    };
-    if sch.wires.len() < 2 {
-        return;
-    }
-
-    let quant = |p: Point| ((p.x * 1000.0).round() as i64, (p.y * 1000.0).round() as i64);
-    let mut counts: BTreeMap<(i64, i64), (Point, usize)> = BTreeMap::new();
-    for wire in &sch.wires {
-        for pt in [wire.a, wire.b] {
-            if !pt.is_finite() {
-                continue;
-            }
-            let entry = counts.entry(quant(pt)).or_insert((pt, 0));
-            entry.1 += 1;
-        }
+) -> usize {
+    if indexed.wire_junctions.is_empty() {
+        return 0;
     }
 
     let radius = (2.8 * camera.zoom.sqrt()).clamp(2.5, 5.5) as f32;
-    for &(pt, count) in counts.values() {
-        let mut is_junction = count >= 3;
-        if !is_junction {
-            for wire in &sch.wires {
-                let da = (pt.x - wire.a.x).hypot(pt.y - wire.a.y);
-                let db = (pt.x - wire.b.x).hypot(pt.y - wire.b.y);
-                if da > 1e-4 && db > 1e-4 && point_to_segment_distance(pt, wire.a, wire.b) <= 1e-4 {
-                    is_junction = true;
-                    break;
-                }
-            }
-        }
-        if is_junction {
-            let sc = to_pos2(camera.world_to_screen(pt));
-            painter.circle_filled(sc, radius, color);
-        }
+    let mut visible_pts: Vec<Point> = Vec::new();
+    let points: &[Point] = if let Some(vis) = visible_world {
+        indexed.query_visible_junctions(vis, &mut visible_pts);
+        &visible_pts
+    } else {
+        &indexed.wire_junctions
+    };
+
+    for &pt in points {
+        let sc = to_pos2(camera.world_to_screen(pt));
+        painter.circle_filled(sc, radius, color);
     }
+    points.len()
 }
 
 pub(crate) fn paint_wire_preview(

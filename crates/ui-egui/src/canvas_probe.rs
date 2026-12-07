@@ -7,11 +7,12 @@
 use egui::{Align2, Color32, CornerRadius, FontId, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
 use ferroschem_core::{Document, Instance, Point, Symbol};
 use ferroschem_render::{
-    BoundingBox, Camera2d, HasBounds, SymbolResolver, symbol_body_bounds, transform_symbol_point,
+    BoundingBox, Camera2d, HasBounds, IndexedScene, SymbolResolver, symbol_body_bounds,
+    transform_symbol_point,
 };
 
 use crate::canvas_paint::{paint_dashed_or_solid_segment, to_pos2};
-use crate::canvas_snap::{HitTarget, hit_test_document};
+use crate::canvas_snap::{HitTarget, hit_test_indexed};
 use crate::types::UiConnectivityCache;
 
 /// High-level probe action emitted by interactive `Probe [P]` canvas gestures or Inspector buttons.
@@ -242,6 +243,7 @@ pub(crate) fn resolve_hit_net(
 /// Resolve what object under `world_pt` would be probed in `Probe [P]` mode.
 #[must_use]
 pub fn resolve_probe_target(
+    indexed: &IndexedScene,
     world_pt: Point,
     zoom: f64,
     alt_held: bool,
@@ -253,7 +255,7 @@ pub fn resolve_probe_target(
         return None;
     };
     let tol_world = 14.0 / zoom.max(0.05);
-    let hit = hit_test_document(doc, resolver, world_pt, tol_world);
+    let hit = hit_test_indexed(indexed, doc, resolver, world_pt, tol_world);
 
     if alt_held {
         if let HitTarget::Instance(idx) = hit
@@ -282,45 +284,56 @@ pub fn resolve_probe_target(
     }
 
     // 1. Prefer snapping onto a pin of a 3+ terminal device so terminal current is easy to grab.
-    let mut best_pin: Option<(f64, ProbeTarget)> = None;
-    for (idx, inst) in sch.instances.iter().enumerate() {
-        let Some(sym) = inst
-            .embedded_symbol
-            .as_ref()
-            .or_else(|| resolver.resolve_symbol(&inst.symbol))
-        else {
-            continue;
-        };
-        if sym.pins.len() < 3 || !is_electrical_device(inst, sym, conn, idx) {
-            continue;
-        }
-        let Some(name) = inst
-            .props
-            .get("name")
-            .map(str::trim)
-            .filter(|n| !n.is_empty())
-        else {
-            continue;
-        };
-        let center = device_center(inst, sym);
-        for pin in &sym.pins {
-            let wp = transform_symbol_point(pin.pos, inst.pos, inst.rot, inst.flip);
-            let dist = (wp.x - world_pt.x).hypot(wp.y - world_pt.y);
-            if dist <= tol_world && best_pin.as_ref().is_none_or(|(d, _)| dist < *d) {
+    let mut best_pin: Option<(f64, usize, usize, ProbeTarget)> = None;
+    if let Some(pin_query) = BoundingBox::from_point(world_pt).map(|b| b.pad(tol_world)) {
+        indexed.pin_bvh.query_box(pin_query, |_, entry| {
+            let Some(inst) = sch.instances.get(entry.instance_idx) else {
+                return;
+            };
+            let Some(sym) = inst
+                .embedded_symbol
+                .as_ref()
+                .or_else(|| resolver.resolve_symbol(&inst.symbol))
+            else {
+                return;
+            };
+            if sym.pins.len() < 3 || !is_electrical_device(inst, sym, conn, entry.instance_idx) {
+                return;
+            }
+            let Some(pin) = sym.pins.get(entry.pin_idx) else {
+                return;
+            };
+            let Some(name) = inst
+                .props
+                .get("name")
+                .map(str::trim)
+                .filter(|n| !n.is_empty())
+            else {
+                return;
+            };
+            let dist = (entry.pos.x - world_pt.x).hypot(entry.pos.y - world_pt.y);
+            if dist <= tol_world
+                && best_pin.as_ref().is_none_or(|(d, bi, bp, _)| {
+                    dist < *d || (dist == *d && (entry.instance_idx, entry.pin_idx) < (*bi, *bp))
+                })
+            {
+                let center = device_center(inst, sym);
                 best_pin = Some((
                     dist,
+                    entry.instance_idx,
+                    entry.pin_idx,
                     ProbeTarget::CurrentPin {
-                        instance_idx: idx,
+                        instance_idx: entry.instance_idx,
                         name: name.to_owned(),
                         pin_name: pin.name.clone(),
-                        pin_world: wp,
+                        pin_world: entry.pos,
                         body_center: center,
                     },
                 ));
             }
-        }
+        });
     }
-    if let Some((_, target)) = best_pin {
+    if let Some((_, _, _, target)) = best_pin {
         return Some(target);
     }
 

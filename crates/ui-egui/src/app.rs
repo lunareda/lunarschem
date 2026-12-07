@@ -9,7 +9,8 @@ use egui::Rect;
 use ferroschem_core::{Document, LayerRole, Point, Symbol};
 use ferroschem_engine::{LibraryProvider, SelectionSet, Session};
 use ferroschem_render::{
-    BoundingBox, Camera2d, LayerPalette, PalettePreset, Scene2d, SceneOptions, ViewportRect,
+    BoundingBox, Camera2d, IndexedScene, LayerPalette, PalettePreset, Scene2d, SceneOptions,
+    ViewportRect,
 };
 use serde_json::{Value, json};
 
@@ -35,7 +36,7 @@ use crate::symbol_inspector::{SymbolInspectorDrafts, sync_symbol_inspector_draft
 use crate::tabs::{PlatformRequest, TabSlot};
 use crate::theme::{UiTheme, UiThemeId};
 pub use crate::types::{
-    ActiveTool, AppView, DragAction, DragMoveState, HomeSection, NavigationConfig,
+    ActiveTool, AppView, CanvasPerfStats, DragAction, DragMoveState, HomeSection, NavigationConfig,
     NavigationPreset, NetlistExportFormat, NetlistPreviewState, PersistenceStatus, PlaceToolState,
     PythonRunStatus, PythonRunnerUiState, PythonScriptDelivery, RecentDocEntry, RibbonTab,
     ShellLayoutSnapshot, SymbolDrawState, UiConnectivityCache, UiNetDetails, UiNetSummary,
@@ -46,6 +47,8 @@ use crate::waveform_state::WaveformUiState;
 use crate::waveform_viewer::{
     show_waveform_docked, show_waveform_floating, show_waveform_full_page,
 };
+
+type SceneCacheKey = (u64, PalettePreset, bool, bool);
 
 /// Complete framework-hosted `egui` viewer & editor state shared by desktop (`eframe`),
 /// web (`wasm32`), and Tier 2 headless `egui::Context` tests.
@@ -105,8 +108,9 @@ pub struct FerroSchemUi {
     pub persistence_status: Option<PersistenceStatus>,
     pub last_command_error: Option<String>,
     pub last_layout: ShellLayoutSnapshot,
+    pub last_canvas_stats: CanvasPerfStats,
     pub(crate) cached_revision: Option<u64>,
-    pub(crate) scene_cache: Option<((u64, PalettePreset, bool, bool), Scene2d)>,
+    pub(crate) scene_cache: Option<(SceneCacheKey, Arc<IndexedScene>)>,
     pub(crate) inspector_draft_key: Option<(u64, SelectionSet)>,
     pub(crate) symbol_inspector_drafts: SymbolInspectorDrafts,
     pub(crate) edited_symbols: BTreeMap<String, Symbol>,
@@ -204,6 +208,7 @@ impl FerroSchemUi {
             persistence_status: None,
             last_command_error: None,
             last_layout: ShellLayoutSnapshot::default(),
+            last_canvas_stats: CanvasPerfStats::default(),
             cached_revision: None,
             scene_cache: None,
             inspector_draft_key: None,
@@ -515,20 +520,20 @@ impl FerroSchemUi {
         self.palette_preset = preset;
     }
 
-    /// Build the current [`Scene2d`] display list using the active document, library, and palette,
-    /// evaluating inline `tcleval(...)` / `lua(...)` expressions and caching by revision + view flags.
+    /// Build and cache the spatially-indexed [`IndexedScene`] using the active document,
+    /// library, and palette, returning a cheap `Arc` clone with zero display-list copying.
     #[must_use]
-    pub fn current_scene(&mut self) -> Scene2d {
+    pub fn current_indexed_scene(&mut self) -> Arc<IndexedScene> {
         let key = (
             self.session.revision(),
             self.palette_preset,
             self.show_hidden_text,
             self.show_pins,
         );
-        if let Some((cached_key, cached_scene)) = &self.scene_cache
+        if let Some((cached_key, cached_indexed)) = &self.scene_cache
             && *cached_key == key
         {
-            return cached_scene.clone();
+            return Arc::clone(cached_indexed);
         }
         let palette = LayerPalette::from_preset(self.palette_preset);
         let scene = self.session.build_evaluated_scene(
@@ -538,14 +543,27 @@ impl FerroSchemUi {
                 show_pins: self.show_pins,
             },
         );
-        self.scene_cache = Some((key, scene.clone()));
-        scene
+        let resolver = self.session.resolver();
+        let indexed = Arc::new(IndexedScene::build(
+            scene,
+            &self.session.document,
+            &resolver,
+        ));
+        self.scene_cache = Some((key, Arc::clone(&indexed)));
+        indexed
+    }
+
+    /// Build the current [`Scene2d`] display list using the active document, library, and palette,
+    /// evaluating inline `tcleval(...)` / `lua(...)` expressions and caching by revision + view flags.
+    #[must_use]
+    pub fn current_scene(&mut self) -> Scene2d {
+        self.current_indexed_scene().scene.clone()
     }
 
     /// Fit the active design inside the latest unoccluded canvas rectangle (or full viewport).
     pub fn fit_to_view(&mut self) {
-        let scene = self.current_scene();
-        let Some(bounds) = scene.bounds.or_else(|| {
+        let indexed = self.current_indexed_scene();
+        let Some(bounds) = indexed.scene.bounds.or_else(|| {
             BoundingBox::from_points(Point::new(-160.0, -120.0), Point::new(160.0, 120.0))
         }) else {
             return;
@@ -732,7 +750,7 @@ impl FerroSchemUi {
 
         let op_badges = self.compute_op_badges();
         let show_op_badges = self.sim_ui.show_op_badges;
-        let scene = self.current_scene();
+        let indexed = self.current_indexed_scene();
         let mut canvas_rect_captured = Rect::NOTHING;
         let mut canvas_out = crate::canvas::CanvasOutput::default();
         let resolver = self.session.resolver();
@@ -745,7 +763,7 @@ impl FerroSchemUi {
                 canvas_rect_captured = ui.available_rect_before_wrap();
                 canvas_out = draw_canvas(
                     ui,
-                    &scene,
+                    &indexed,
                     &mut self.camera,
                     &self.session.document,
                     &resolver,
@@ -789,6 +807,7 @@ impl FerroSchemUi {
 
         self.hovered_world = canvas_out.hovered_world;
         self.hovered_hit = canvas_out.hovered_hit;
+        self.last_canvas_stats = canvas_out.perf_stats;
         if canvas_out.panned || canvas_out.zoomed {
             self.refit_on_viewport_change = false;
         }
@@ -864,7 +883,7 @@ impl FerroSchemUi {
             None => true,
         };
 
-        let fit_bounds = scene.bounds.or_else(|| {
+        let fit_bounds = indexed.scene.bounds.or_else(|| {
             BoundingBox::from_points(Point::new(-160.0, -120.0), Point::new(160.0, 120.0))
         });
         if (self.pending_fit || (self.refit_on_viewport_change && canvas_resized))

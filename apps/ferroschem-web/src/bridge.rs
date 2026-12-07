@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex};
 use ferroschem_assistant::{ProviderKind, SecretString};
 use ferroschem_render::{PalettePreset, ViewportRect};
 use ferroschem_ui_egui::{
-    ActiveTool, AppView, FerroSchemUi, PersistenceStatus, PlatformRequest, ScriptLang,
-    SimRunStatus, UiRubberbandMode, UiThemeId, WaveformViewMode, WebBridgeHealth,
+    ActiveTool, AppView, CanvasPerfStats, FerroSchemUi, PersistenceStatus, PlatformRequest,
+    ScriptLang, SimRunStatus, UiRubberbandMode, UiThemeId, WaveformViewMode, WebBridgeHealth,
     WebSimBackendMode, builtin_samples,
 };
 use serde::{Deserialize, Serialize};
@@ -161,6 +161,7 @@ pub struct WebStatusSnapshot {
     pub clipboard_present: bool,
     pub erc_error_count: Option<usize>,
     pub erc_warning_count: Option<usize>,
+    pub canvas_stats: CanvasPerfStats,
     pub registered_controls: Vec<String>,
 }
 
@@ -333,6 +334,7 @@ pub fn snapshot_ui(ui: &FerroSchemUi, hosts: &WebHosts, online: bool) -> WebStat
             || ui.session.clipboard_snippet().is_some(),
         erc_error_count: ui.erc_panel.report.as_ref().map(|r| r.error_count),
         erc_warning_count: ui.erc_panel.report.as_ref().map(|r| r.warning_count),
+        canvas_stats: ui.last_canvas_stats,
         registered_controls: ui.last_layout.registered_controls.iter().cloned().collect(),
     }
 }

@@ -836,3 +836,31 @@ fn bridge_supports_phase4_clipboard_rubberband_highlight_find_and_erc() -> Resul
     assert!(erc["snapshot"]["erc_error_count"].is_number());
     Ok(())
 }
+
+#[test]
+fn bridge_snapshot_populates_canvas_stats_after_frame() {
+    let ctx = egui::Context::default();
+    let mut ui = FerroSchemUi::new();
+    let hosts = WebHosts::new();
+
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_max(
+            egui::Pos2::ZERO,
+            egui::Pos2::new(1280.0, 800.0),
+        )),
+        ..egui::RawInput::default()
+    };
+    let _ = ctx.run(input, |ctx| {
+        ui.ui(ctx);
+    });
+
+    let snap = snapshot_ui(&ui, &hosts, true);
+    assert!(snap.canvas_stats.total_items > 0);
+    assert!(snap.canvas_stats.drawn_items > 0);
+    assert_eq!(
+        snap.canvas_stats.total_items,
+        snap.canvas_stats.culled_items
+            + snap.canvas_stats.drawn_items
+            + snap.canvas_stats.lod_skipped
+    );
+}

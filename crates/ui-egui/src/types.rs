@@ -907,3 +907,14 @@ impl Default for PythonRunnerUiState {
         }
     }
 }
+
+/// Per-frame schematic/symbol canvas rendering & culling telemetry.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CanvasPerfStats {
+    pub total_items: usize,
+    pub visible_items: usize,
+    pub drawn_items: usize,
+    pub culled_items: usize,
+    pub lod_skipped: usize,
+    pub junctions_drawn: usize,
+}

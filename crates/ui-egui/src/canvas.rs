@@ -7,7 +7,9 @@ use std::collections::BTreeMap;
 use egui::{Color32, CornerRadius, CursorIcon, Key, PointerButton, Pos2, Rect};
 use ferroschem_core::{Document, LayerRole, Point, Rotation};
 use ferroschem_engine::SelectionSet;
-use ferroschem_render::{Camera2d, DrawItem, Scene2d, SymbolResolver, ViewportRect};
+use ferroschem_render::{
+    BoundingBox, Camera2d, DrawItem, IndexedScene, SymbolResolver, ViewportRect,
+};
 
 use crate::canvas_draw::{
     SymbolDrawCommits, handle_symbol_draw_input, paint_symbol_origin_crosshair,
@@ -18,18 +20,21 @@ use crate::canvas_overlay::{
     paint_op_badges, paint_paste_ghost, paint_place_ghost, paint_selection_highlights,
     paint_snap_cursor, paint_wire_crosshairs, paint_wire_junctions, paint_wire_preview,
 };
-use crate::canvas_paint::{item_layer, paint_grid, paint_item, to_color32, to_point, to_pos2};
+use crate::canvas_paint::{
+    item_layer, paint_grid, paint_item, should_skip_lod, to_color32, to_point, to_pos2,
+};
 use crate::canvas_probe::{
     ProbeDiffDrag, ProbeRequest, ProbeTarget, paint_probe_diff_drag_overlay,
     paint_probe_target_overlay, probe_target_to_request, resolve_hit_net, resolve_probe_target,
 };
-pub use crate::canvas_snap::{HitTarget, hit_test_document};
-use crate::canvas_snap::{SnapKind, resolve_wire_snap};
+pub use crate::canvas_snap::{HitTarget, hit_test_document, hit_test_indexed};
+use crate::canvas_snap::{SnapKind, resolve_wire_snap_indexed};
 use crate::clipboard_ui::{PasteToolState, UiRubberbandMode};
 use crate::erc_panel::{ErcPanelState, paint_erc_markers};
 use crate::types::{
-    ActiveTool, DragAction, DragMoveState, NavigationConfig, OpBadge, PlaceToolState,
-    SymbolDrawState, UiConnectivityCache, WaveformViewMode, WireDrawState, WireElbowMode,
+    ActiveTool, CanvasPerfStats, DragAction, DragMoveState, NavigationConfig, OpBadge,
+    PlaceToolState, SymbolDrawState, UiConnectivityCache, WaveformViewMode, WireDrawState,
+    WireElbowMode,
 };
 
 /// Interactive tool state passed into [`draw_canvas`].
@@ -73,6 +78,7 @@ pub struct CanvasOutput {
     pub cancel_tool_step: bool,
     pub panned: bool,
     pub zoomed: bool,
+    pub perf_stats: CanvasPerfStats,
 }
 
 /// Compute the unoccluded central canvas [`ViewportRect`] inside `canvas_rect` after
@@ -158,7 +164,7 @@ fn compute_drag_delta(
 #[allow(clippy::too_many_arguments)]
 pub fn draw_canvas(
     ui: &mut egui::Ui,
-    scene: &Scene2d,
+    indexed: &IndexedScene,
     camera: &mut Camera2d,
     doc: &Document,
     resolver: &dyn SymbolResolver,
@@ -166,6 +172,7 @@ pub fn draw_canvas(
     show_grid: bool,
     mut tool: CanvasToolInput<'_>,
 ) -> CanvasOutput {
+    let scene = &indexed.scene;
     let canvas_rect = ui.available_rect_before_wrap();
     // Leave a narrow seam strip free for docked SplitRight / SplitBottom panel resize handles
     // so dragging the splitter resizes FerroWave instead of panning the schematic.
@@ -241,6 +248,7 @@ pub fn draw_canvas(
             &response,
             canvas_rect,
             camera,
+            indexed,
             doc,
             resolver,
             &mut tool,
@@ -255,6 +263,7 @@ pub fn draw_canvas(
             &response,
             canvas_rect,
             camera,
+            indexed,
             doc,
             resolver,
             &mut tool,
@@ -297,9 +306,9 @@ pub fn draw_canvas(
         && let Some(hover_pos) = response.hover_pos()
     {
         let raw = camera.screen_to_world(to_point(hover_pos));
-        Some(resolve_wire_snap(
+        Some(resolve_wire_snap_indexed(
+            indexed,
             doc,
-            resolver,
             raw,
             camera.zoom,
             tool.snap_to_grid,
@@ -367,14 +376,14 @@ pub fn draw_canvas(
                 ActiveTool::Select | ActiveTool::BoxSelect => {
                     let tol_world = 12.0 / camera.zoom.max(0.05);
                     out.clicked_hit = Some((
-                        hit_test_document(doc, resolver, world_click, tol_world),
+                        hit_test_indexed(indexed, doc, resolver, world_click, tol_world),
                         shift_held,
                     ));
                 }
                 ActiveTool::Wire => {
-                    let (pt, kind) = resolve_wire_snap(
+                    let (pt, kind) = resolve_wire_snap_indexed(
+                        indexed,
                         doc,
-                        resolver,
                         world_click,
                         camera.zoom,
                         tool.snap_to_grid,
@@ -421,6 +430,7 @@ pub fn draw_canvas(
                     *tool.probe_diff_drag = None;
                     if let Some(conn) = tool.connectivity
                         && let Some(target) = resolve_probe_target(
+                            indexed,
                             world_click,
                             camera.zoom,
                             alt_held,
@@ -481,7 +491,7 @@ pub fn draw_canvas(
         && let Some(hover_world) = out.hovered_world
     {
         let tol_world = 14.0 / camera.zoom.max(0.05);
-        hit_test_document(doc, resolver, hover_world, tol_world)
+        hit_test_indexed(indexed, doc, resolver, hover_world, tol_world)
     } else {
         HitTarget::None
     };
@@ -491,7 +501,15 @@ pub fn draw_canvas(
         && tool.probe_diff_drag.is_none()
         && let (Some(hover_world), Some(conn)) = (out.hovered_world, tool.connectivity)
     {
-        resolve_probe_target(hover_world, camera.zoom, alt_held, doc, resolver, conn)
+        resolve_probe_target(
+            indexed,
+            hover_world,
+            camera.zoom,
+            alt_held,
+            doc,
+            resolver,
+            conn,
+        )
     } else {
         None
     };
@@ -526,14 +544,13 @@ pub fn draw_canvas(
         ui.ctx().set_cursor_icon(cursor);
     }
 
-    if show_grid
-        && let Some(vp) = ViewportRect::new(
-            f64::from(canvas_rect.left()),
-            f64::from(canvas_rect.top()),
-            f64::from(canvas_rect.width().max(1.0)),
-            f64::from(canvas_rect.height().max(1.0)),
-        )
-    {
+    let canvas_vp = ViewportRect::new(
+        f64::from(canvas_rect.left()),
+        f64::from(canvas_rect.top()),
+        f64::from(canvas_rect.width().max(1.0)),
+        f64::from(canvas_rect.height().max(1.0)),
+    );
+    if show_grid && let Some(vp) = canvas_vp {
         paint_grid(&painter, scene.grid_color, vp, camera, tool.grid_spacing);
     }
 
@@ -541,11 +558,38 @@ pub fn draw_canvas(
         paint_symbol_origin_crosshair(&painter, canvas_rect, camera);
     }
 
-    for item in &scene.items {
+    let visible_world: Option<BoundingBox> = canvas_vp
+        .and_then(|vp| camera.visible_world_bounds(vp))
+        .map(|b| b.pad(16.0 / camera.zoom.max(0.05)));
+    let total_items = scene.items.len();
+    let mut visible_indices: Vec<usize> = Vec::new();
+    if let Some(vis) = visible_world {
+        indexed.query_visible_items(vis, &mut visible_indices);
+    } else {
+        visible_indices.extend(0..total_items);
+    }
+
+    let mut perf_stats = CanvasPerfStats {
+        total_items,
+        visible_items: visible_indices.len(),
+        culled_items: total_items.saturating_sub(visible_indices.len()),
+        ..CanvasPerfStats::default()
+    };
+
+    for &idx in &visible_indices {
+        let Some(item) = scene.items.get(idx) else {
+            continue;
+        };
         if item_layer(item).is_some_and(|layer| hidden_layers.contains(&layer)) {
             continue;
         }
+        let bounds = indexed.item_bounds.get(idx).copied().flatten();
+        if should_skip_lod(item, bounds, camera.zoom) {
+            perf_stats.lod_skipped += 1;
+            continue;
+        }
         paint_item(&painter, item, camera);
+        perf_stats.drawn_items += 1;
     }
 
     if !hidden_layers.contains(&LayerRole::Wire) {
@@ -561,8 +605,10 @@ pub fn draw_canvas(
                 _ => None,
             })
             .unwrap_or_else(|| Color32::from_rgb(0x38, 0xbd, 0xf8));
-        paint_wire_junctions(&painter, doc, camera, wire_color);
+        perf_stats.junctions_drawn =
+            paint_wire_junctions(&painter, indexed, visible_world, camera, wire_color);
     }
+    out.perf_stats = perf_stats;
 
     if tool.show_op_badges
         && !hidden_layers.contains(&LayerRole::SimAnnotation)
@@ -592,7 +638,7 @@ pub fn draw_canvas(
 
     if let (Some(dd), Some(conn)) = (tool.probe_diff_drag.as_ref(), tool.connectivity) {
         let tol_world = 14.0 / camera.zoom.max(0.05);
-        let hit_b = hit_test_document(doc, resolver, dd.current_world, tol_world);
+        let hit_b = hit_test_indexed(indexed, doc, resolver, dd.current_world, tol_world);
         let net_b = resolve_hit_net(hit_b, dd.current_world, doc, resolver, conn);
         paint_probe_diff_drag_overlay(&painter, doc, conn, dd, net_b.as_deref(), camera);
     } else if let (Some(target), Some(conn), Some(hover_world)) =
@@ -713,6 +759,7 @@ fn handle_probe_drag(
     response: &egui::Response,
     canvas_rect: Rect,
     camera: &Camera2d,
+    indexed: &IndexedScene,
     doc: &Document,
     resolver: &dyn SymbolResolver,
     tool: &mut CanvasToolInput<'_>,
@@ -727,8 +774,15 @@ fn handle_probe_drag(
             .unwrap_or(canvas_rect.center());
         let start_world = camera.screen_to_world(to_point(start_pos));
         if let Some(conn) = tool.connectivity
-            && let Some(ProbeTarget::Voltage { net }) =
-                resolve_probe_target(start_world, camera.zoom, false, doc, resolver, conn)
+            && let Some(ProbeTarget::Voltage { net }) = resolve_probe_target(
+                indexed,
+                start_world,
+                camera.zoom,
+                false,
+                doc,
+                resolver,
+                conn,
+            )
         {
             *tool.probe_diff_drag = Some(ProbeDiffDrag {
                 net_a: net,
@@ -759,7 +813,7 @@ fn handle_probe_drag(
             {
                 let end_world = camera.screen_to_world(to_point(ep));
                 let tol_world = 14.0 / camera.zoom.max(0.05);
-                let hit = hit_test_document(doc, resolver, end_world, tol_world);
+                let hit = hit_test_indexed(indexed, doc, resolver, end_world, tol_world);
                 if let Some(net_b) = resolve_hit_net(hit, end_world, doc, resolver, conn)
                     && !net_b.eq_ignore_ascii_case(&dd.net_a)
                 {
@@ -782,6 +836,7 @@ fn handle_select_drag(
     response: &egui::Response,
     canvas_rect: Rect,
     camera: &mut Camera2d,
+    indexed: &IndexedScene,
     doc: &Document,
     resolver: &dyn SymbolResolver,
     tool: &mut CanvasToolInput<'_>,
@@ -812,7 +867,7 @@ fn handle_select_drag(
                 .unwrap_or(canvas_rect.center());
             let start_world = camera.screen_to_world(to_point(start_pos));
             let tol_world = 12.0 / camera.zoom.max(0.05);
-            let hit = hit_test_document(doc, resolver, start_world, tol_world);
+            let hit = hit_test_indexed(indexed, doc, resolver, start_world, tol_world);
             if tool.active_tool == ActiveTool::BoxSelect || shift_held {
                 *tool.marquee_anchor = Some(start_world);
             } else if hit_is_selected(hit, tool.selection) {
