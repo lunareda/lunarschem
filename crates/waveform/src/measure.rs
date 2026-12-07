@@ -332,6 +332,49 @@ pub struct CursorReadout {
     pub traces: Vec<TraceCursorDelta>,
 }
 
+fn build_cursor_readout(
+    cursor_a: f64,
+    cursor_b: f64,
+    traces: Vec<TraceCursorDelta>,
+) -> CursorReadout {
+    let delta_x = cursor_b - cursor_a;
+    let inv_delta_x = if delta_x.is_finite() && delta_x.abs() > 1e-18 {
+        Some(1.0 / delta_x)
+    } else {
+        None
+    };
+    CursorReadout {
+        cursor_a,
+        cursor_b,
+        delta_x,
+        inv_delta_x,
+        traces,
+    }
+}
+
+fn eval_single_cursor_trace(
+    name: &str,
+    unit: &str,
+    xs: &[f64],
+    ys: &[f64],
+    cursor_a: f64,
+    cursor_b: f64,
+) -> TraceCursorDelta {
+    let value_a = value_at_x(xs, ys, cursor_a);
+    let value_b = value_at_x(xs, ys, cursor_b);
+    let delta_y = match (value_a, value_b) {
+        (Some(a), Some(b)) => Some(b - a),
+        _ => None,
+    };
+    TraceCursorDelta {
+        name: name.to_owned(),
+        unit: unit.to_owned(),
+        value_a,
+        value_b,
+        delta_y,
+    }
+}
+
 /// Evaluate dual A/B cursors across `(name, unit, ys)` traces sharing axis `xs`.
 #[must_use]
 pub fn evaluate_cursors(
@@ -340,37 +383,28 @@ pub fn evaluate_cursors(
     cursor_a: f64,
     cursor_b: f64,
 ) -> CursorReadout {
-    let delta_x = cursor_b - cursor_a;
-    let inv_delta_x = if delta_x.is_finite() && delta_x.abs() > 1e-18 {
-        Some(1.0 / delta_x)
-    } else {
-        None
-    };
+    let out = traces
+        .iter()
+        .map(|&(name, unit, ys)| eval_single_cursor_trace(name, unit, xs, ys, cursor_a, cursor_b))
+        .collect();
+    build_cursor_readout(cursor_a, cursor_b, out)
+}
 
-    let mut out = Vec::with_capacity(traces.len());
-    for &(name, unit, ys) in traces {
-        let value_a = value_at_x(xs, ys, cursor_a);
-        let value_b = value_at_x(xs, ys, cursor_b);
-        let delta_y = match (value_a, value_b) {
-            (Some(a), Some(b)) => Some(b - a),
-            _ => None,
-        };
-        out.push(TraceCursorDelta {
-            name: name.to_owned(),
-            unit: unit.to_owned(),
-            value_a,
-            value_b,
-            delta_y,
-        });
-    }
-
-    CursorReadout {
-        cursor_a,
-        cursor_b,
-        delta_x,
-        inv_delta_x,
-        traces: out,
-    }
+/// Evaluate dual A/B cursors across `(name, unit, xs, ys)` traces where each overlaid
+/// corner/plot supplies its own adaptive `xs` axis.
+#[must_use]
+pub fn evaluate_multi_plot_cursors(
+    traces: &[(&str, &str, &[f64], &[f64])],
+    cursor_a: f64,
+    cursor_b: f64,
+) -> CursorReadout {
+    let out = traces
+        .iter()
+        .map(|&(name, unit, xs, ys)| {
+            eval_single_cursor_trace(name, unit, xs, ys, cursor_a, cursor_b)
+        })
+        .collect();
+    build_cursor_readout(cursor_a, cursor_b, out)
 }
 
 #[cfg(test)]

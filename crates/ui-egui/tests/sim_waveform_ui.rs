@@ -344,7 +344,7 @@ fn ac_bode_dual_pane_cursors_measurements_and_svg_png_export() -> Result<(), Box
     let ds = app.session.sim_dataset().ok_or("missing ac dataset")?;
     let plot = &ds.plots[0];
     let overlay_spec = ferroschem_ui_egui::waveform_paint::build_active_plot_spec(
-        plot,
+        ds,
         &app.waveform_ui,
         1024,
         640,
@@ -363,7 +363,7 @@ fn ac_bode_dual_pane_cursors_measurements_and_svg_png_export() -> Result<(), Box
     // Stacked mode splits into 2 panes (Mag + Phase).
     app.waveform_ui.panes[0].bode_mode = BodeDisplayMode::Stacked;
     let spec = ferroschem_ui_egui::waveform_paint::build_active_plot_spec(
-        plot,
+        ds,
         &app.waveform_ui,
         1024,
         640,

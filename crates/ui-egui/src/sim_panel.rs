@@ -2,19 +2,21 @@
 //! Quick-Sim configuration & log drawer, async simulation request/delivery
 //! helpers, click-net probing, and DC operating-point canvas badge synthesis.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
+use std::io::BufRead;
 use std::path::Path;
 
 use egui::{Align, Area, Id, Layout, Order, Pos2, Rect, RichText};
 use ferroschem_core::Point;
 use ferroschem_engine::base64;
-use ferroschem_sim::{AcSweepKind, AnalysisMode, PrepareDiagnostic};
+use ferroschem_sim::{AcSweepKind, AnalysisMode, CornerSpec, PrepareDiagnostic, RawLoadOptions};
 use ferroschem_waveform::{format_si, resolve_trace_signal};
 use serde_json::{Value, json};
 
 use crate::app::FerroSchemUi;
 use crate::canvas_probe::ProbeRequest;
 use crate::icons::{IconId, icon_button, icon_label_button};
+use crate::sim_corners::{ActiveCornerRun, PendingCornerRun, corner_stem_from_filename};
 use crate::tabs::{PlatformRequest, TabSlot, suggested_netlist_name};
 use crate::theme::UiTheme;
 use crate::types::{
@@ -54,6 +56,10 @@ pub struct SimUiState {
     pub last_prepared_deck: Option<String>,
     pub show_deck_preview: bool,
     pub show_log_preview: bool,
+    pub corners: Vec<CornerSpec>,
+    pub show_corners_section: bool,
+    pub(crate) corner_queue: VecDeque<PendingCornerRun>,
+    pub(crate) active_corner: Option<ActiveCornerRun>,
 }
 
 impl Default for SimUiState {
@@ -89,6 +95,10 @@ impl Default for SimUiState {
             last_prepared_deck: None,
             show_deck_preview: false,
             show_log_preview: true,
+            corners: Vec::new(),
+            show_corners_section: false,
+            corner_queue: VecDeque::new(),
+            active_corner: None,
         }
     }
 }
@@ -149,6 +159,9 @@ impl FerroSchemUi {
         self.sim_ui.save_currents = cfg.save_currents;
         if let Some(t) = cfg.timeout_ms {
             self.sim_ui.timeout_ms = t.to_string();
+        }
+        if !self.session.sim_corners().is_empty() {
+            self.sim_ui.corners = self.session.sim_corners().to_vec();
         }
         self.sim_ui.synced_config_rev = Some(self.session.revision());
     }
@@ -227,12 +240,17 @@ impl FerroSchemUi {
         self.session
             .execute("sim.config.set", &payload)
             .map_err(|e| e.to_string())?;
+        if !self.session.sim_corners().is_empty() {
+            self.sim_ui.corners = self.session.sim_corners().to_vec();
+        }
         self.sim_ui.synced_config_rev = Some(self.session.revision());
         Ok(())
     }
 
     /// Prepare the batch SPICE deck via `sim.prepare` and enqueue [`PlatformRequest::RunSimulation`].
     pub fn trigger_run_sim(&mut self) {
+        self.sim_ui.corner_queue.clear();
+        self.sim_ui.active_corner = None;
         if self.session.document.as_schematic().is_none() {
             self.last_command_error =
                 Some("Simulation is only available on schematic documents.".to_owned());
@@ -325,6 +343,8 @@ impl FerroSchemUi {
 
     /// Cancel an in-flight simulation for the active tab.
     pub fn cancel_running_sim(&mut self) {
+        self.sim_ui.corner_queue.clear();
+        self.sim_ui.active_corner = None;
         if let Some(run_id) = self.sim_ui.active_run_id.take() {
             self.platform_requests
                 .push(PlatformRequest::CancelSimulation { run_id });
@@ -346,37 +366,69 @@ impl FerroSchemUi {
                 return;
             }
             self.sim_ui.active_run_id = None;
+            let active_corner = self.sim_ui.active_corner.take();
             match outcome {
                 Err(msg) => {
-                    self.sim_ui.status = SimRunStatus::Failed {
-                        message: msg.clone(),
+                    self.sim_ui.corner_queue.clear();
+                    let full_msg = if let Some(ac) = active_corner {
+                        format!("Corner `{}` failed: {msg}", ac.corner)
+                    } else {
+                        msg
                     };
-                    self.last_command_error = Some(msg);
+                    self.sim_ui.status = SimRunStatus::Failed {
+                        message: full_msg.clone(),
+                    };
+                    self.last_command_error = Some(full_msg);
                 }
                 Ok(delivery) => {
                     let b64 = base64::encode(&delivery.raw_bytes);
-                    match self.session.execute(
-                        "sim.load_raw",
-                        &json!({ "raw_base64": b64, "log": delivery.log }),
-                    ) {
+                    let mut params = json!({ "raw_base64": b64, "log": delivery.log });
+                    if let Some(ac) = &active_corner
+                        && let Some(obj) = params.as_object_mut()
+                    {
+                        obj.insert("append".to_owned(), json!(ac.append));
+                        obj.insert("corner".to_owned(), json!(ac.corner));
+                    }
+                    match self.session.execute("sim.load_raw", &params) {
                         Ok(_) => {
-                            let summary = self
-                                .session
-                                .sim_dataset()
-                                .and_then(|d| d.plots.first())
-                                .map_or_else(
-                                    || "completed".to_owned(),
-                                    |p| format!("{} ({} pts)", p.plot_name, p.point_count()),
-                                );
-                            self.sim_ui.status = SimRunStatus::Completed {
-                                summary,
-                                duration_ms: delivery.duration_ms,
-                            };
                             self.last_command_error = None;
                             self.sim_ui.cached_op_rev = None;
-                            self.finish_loaded_dataset();
+                            if let Some(ac) = active_corner {
+                                let rev = self.session.revision();
+                                if let Some(ds) = self.session.sim_dataset().cloned() {
+                                    self.waveform_ui.reconcile_dataset(&ds, rev);
+                                    if ds.plots.iter().any(|p| p.point_count() > 1)
+                                        && self.waveform_ui.mode == WaveformViewMode::Closed
+                                    {
+                                        self.set_waveform_mode(WaveformViewMode::SplitRight);
+                                    }
+                                }
+                                if self.dispatch_next_corner_run(ac.index_1based + 1, ac.total) {
+                                    return;
+                                }
+                                self.sim_ui.status = SimRunStatus::Completed {
+                                    summary: format!("Completed {} corners", ac.total),
+                                    duration_ms: delivery.duration_ms,
+                                };
+                                self.finish_loaded_dataset();
+                            } else {
+                                let summary = self
+                                    .session
+                                    .sim_dataset()
+                                    .and_then(|d| d.plots.first())
+                                    .map_or_else(
+                                        || "completed".to_owned(),
+                                        |p| format!("{} ({} pts)", p.plot_name, p.point_count()),
+                                    );
+                                self.sim_ui.status = SimRunStatus::Completed {
+                                    summary,
+                                    duration_ms: delivery.duration_ms,
+                                };
+                                self.finish_loaded_dataset();
+                            }
                         }
                         Err(err) => {
+                            self.sim_ui.corner_queue.clear();
                             let msg = format!("failed to parse simulation output: {err}");
                             self.sim_ui.status = SimRunStatus::Failed {
                                 message: msg.clone(),
@@ -436,19 +488,42 @@ impl FerroSchemUi {
 
     /// Load external `.raw` file bytes into the active tab and open the Waveform Viewer.
     pub fn deliver_raw_import(&mut self, file_name: &str, bytes: &[u8]) {
+        self.deliver_raw_import_with_options(file_name, bytes, false, None);
+    }
+
+    /// Load external `.raw` bytes with optional corner overlay (`append`) and explicit label.
+    pub fn deliver_raw_import_with_options(
+        &mut self,
+        file_name: &str,
+        bytes: &[u8],
+        append: bool,
+        corner: Option<String>,
+    ) {
+        let corner_label = corner.or_else(|| append.then(|| corner_stem_from_filename(file_name)));
         let b64 = base64::encode(bytes);
-        match self.session.execute(
-            "sim.load_raw",
-            &json!({ "raw_base64": b64, "log": format!("Imported {file_name}") }),
-        ) {
+        let mut params = json!({
+            "raw_base64": b64,
+            "log": format!("Imported {file_name}"),
+            "append": append,
+        });
+        if let Some(c) = corner_label
+            && let Some(obj) = params.as_object_mut()
+        {
+            obj.insert("corner".to_owned(), json!(c));
+        }
+        match self.session.execute("sim.load_raw", &params) {
             Ok(_) => {
                 let pts = self
                     .session
                     .sim_dataset()
-                    .and_then(|d| d.plots.first())
+                    .and_then(|d| d.plots.last())
                     .map_or(0, |p| p.point_count());
                 self.sim_ui.status = SimRunStatus::Completed {
-                    summary: format!("Loaded {file_name} ({pts} pts)"),
+                    summary: if append {
+                        format!("Overlaid {file_name} ({pts} pts)")
+                    } else {
+                        format!("Loaded {file_name} ({pts} pts)")
+                    },
                     duration_ms: None,
                 };
                 self.last_command_error = None;
@@ -460,6 +535,50 @@ impl FerroSchemUi {
             }
             Err(err) => {
                 self.last_command_error = Some(format!("Failed to import `{file_name}`: {err}"));
+            }
+        }
+    }
+
+    /// Stream an external `.raw` waveform file from any bounded [`BufRead`] source
+    /// using online min-max envelope decimation when the dataset is large.
+    pub fn deliver_raw_stream<R: BufRead>(
+        &mut self,
+        file_name: &str,
+        reader: R,
+        append: bool,
+        corner: Option<String>,
+    ) {
+        let mut opts = RawLoadOptions::streaming_default();
+        opts.corner_label = corner.or_else(|| append.then(|| corner_stem_from_filename(file_name)));
+        match self.session.load_raw_reader(
+            reader,
+            &opts,
+            append,
+            Some(format!("Imported {file_name}")),
+        ) {
+            Ok(_) => {
+                let pts = self
+                    .session
+                    .sim_dataset()
+                    .and_then(|d| d.plots.last())
+                    .map_or(0, |p| p.point_count());
+                self.sim_ui.status = SimRunStatus::Completed {
+                    summary: if append {
+                        format!("Overlaid {file_name} ({pts} pts)")
+                    } else {
+                        format!("Streamed {file_name} ({pts} pts)")
+                    },
+                    duration_ms: None,
+                };
+                self.last_command_error = None;
+                self.sim_ui.cached_op_rev = None;
+                self.finish_loaded_dataset();
+                if self.waveform_ui.mode == WaveformViewMode::Closed {
+                    self.set_waveform_mode(WaveformViewMode::SplitRight);
+                }
+            }
+            Err(err) => {
+                self.last_command_error = Some(format!("Failed to stream `{file_name}`: {err}"));
             }
         }
     }
@@ -485,9 +604,16 @@ impl FerroSchemUi {
         }
     }
 
-    /// Enqueue [`PlatformRequest::ImportRawFile`].
+    /// Enqueue [`PlatformRequest::ImportRawFile`] to replace the current waveform dataset.
     pub fn request_import_raw(&mut self) {
-        self.platform_requests.push(PlatformRequest::ImportRawFile);
+        self.platform_requests
+            .push(PlatformRequest::ImportRawFile { append: false });
+    }
+
+    /// Enqueue [`PlatformRequest::ImportRawFile`] to overlay a `.raw` file onto existing plots.
+    pub fn request_overlay_raw(&mut self) {
+        self.platform_requests
+            .push(PlatformRequest::ImportRawFile { append: true });
     }
 
     /// Enqueue [`PlatformRequest::ExportRawFile`] with the current session's raw `.raw` bytes.
@@ -990,6 +1116,8 @@ pub fn show_sim_drawer(
                             "Auto-fit schematic on Run [F5]",
                         );
                         layout.register("sim.auto_fit_on_sim");
+
+                        crate::sim_corners::show_corners_section(ui_state, ui, theme, layout);
 
                         crate::web_sim_ui::show_web_sim_backend_controls(
                             ui_state,

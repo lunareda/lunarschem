@@ -78,8 +78,8 @@ pub enum PlatformRequest {
     CancelSimulation { run_id: u64 },
     /// Probe `GET <url>/health` on a local `ferroschem-cli sim-bridge` instance (Web only).
     TestSimBridge { url: String },
-    /// Prompt the user to import an external SPICE `.raw` waveform file.
-    ImportRawFile,
+    /// Prompt the user to import an external SPICE `.raw` waveform file (`append = true` overlays onto existing plots).
+    ImportRawFile { append: bool },
     /// Save or download raw `.raw` waveform bytes.
     ExportRawFile {
         suggested_name: String,

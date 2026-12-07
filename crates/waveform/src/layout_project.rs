@@ -26,12 +26,42 @@ pub(crate) fn extract_projected_y(sig: &Signal, projection: TraceProjection) -> 
     }
 }
 
+pub(crate) fn finalize_x_range(
+    mut lo: f64,
+    mut hi: f64,
+    scale: ScaleMode,
+) -> Result<(f64, f64), WaveformError> {
+    if !lo.is_finite() || !hi.is_finite() {
+        return Err(WaveformError::InvalidRange);
+    }
+    if lo > hi {
+        std::mem::swap(&mut lo, &mut hi);
+    }
+    if scale == ScaleMode::Log10 {
+        if hi <= 0.0 {
+            return Err(WaveformError::InvalidRange);
+        }
+        if lo <= 0.0 {
+            lo = (hi * 1e-6).max(1e-12);
+        }
+        if (hi - lo).abs() <= lo * 1e-12 {
+            lo *= 0.5;
+            hi *= 2.0;
+        }
+    } else if (hi - lo).abs() <= 1e-18 {
+        let pad = (lo.abs() * 0.05).max(0.5);
+        lo -= pad;
+        hi += pad;
+    }
+    Ok((lo, hi))
+}
+
 pub(crate) fn resolve_x_range(
     xs: &[f64],
     explicit: Option<(f64, f64)>,
     scale: ScaleMode,
 ) -> Result<(f64, f64), WaveformError> {
-    let (mut lo, mut hi) = if let Some((a, b)) = explicit {
+    let (lo, hi) = if let Some((a, b)) = explicit {
         if !a.is_finite() || !b.is_finite() {
             return Err(WaveformError::InvalidRange);
         }
@@ -58,24 +88,7 @@ pub(crate) fn resolve_x_range(
         }
         (min_x, max_x)
     };
-
-    if scale == ScaleMode::Log10 {
-        if hi <= 0.0 {
-            return Err(WaveformError::InvalidRange);
-        }
-        if lo <= 0.0 {
-            lo = (hi * 1e-6).max(1e-12);
-        }
-        if (hi - lo).abs() <= lo * 1e-12 {
-            lo *= 0.5;
-            hi *= 2.0;
-        }
-    } else if (hi - lo).abs() <= 1e-18 {
-        let pad = (lo.abs() * 0.05).max(0.5);
-        lo -= pad;
-        hi += pad;
-    }
-    Ok((lo, hi))
+    finalize_x_range(lo, hi, scale)
 }
 
 pub(crate) fn resolve_y_range_for_scale(

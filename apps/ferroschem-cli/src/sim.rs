@@ -4,13 +4,13 @@
 //! inspecting `.raw` files, computing measurements, and rendering SVG/PNG plots.
 
 use std::fs::File;
-use std::io::Read as _;
+use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
 use ferroschem_engine::{NativeLibraryProvider, Session, base64};
 use ferroschem_sim::{
-    AcConfig, AcSweepKind, AnalysisConfig, AnalysisMode, DcConfig, MAX_DECK_BYTES, MAX_RAW_BYTES,
-    NativeNgspiceBackend, SimBackend, SimRequest, TranConfig,
+    AcConfig, AcSweepKind, AnalysisConfig, AnalysisMode, CornerSpec, DcConfig, MAX_DECK_BYTES,
+    NativeNgspiceBackend, RawLoadOptions, SimBackend, SimRequest, TranConfig, validate_corners,
 };
 use serde_json::{Value, json};
 
@@ -41,6 +41,10 @@ pub(crate) struct SimCliArgs {
     pub(crate) op_summary: bool,
     pub(crate) ngspice_bin: Option<PathBuf>,
     pub(crate) json_output: bool,
+    pub(crate) overlay_raws: Vec<PathBuf>,
+    pub(crate) max_points: Option<usize>,
+    pub(crate) signals_filter: Vec<String>,
+    pub(crate) corners: Vec<CornerSpec>,
 }
 
 fn next_val(args: &[String], idx: &mut usize, flag: &str) -> Result<String, String> {
@@ -71,6 +75,10 @@ pub(crate) fn parse_sim_args(args: &[String]) -> Result<SimCliArgs, String> {
     let mut op_summary = false;
     let mut ngspice_bin: Option<PathBuf> = None;
     let mut json_output = false;
+    let mut overlay_raws = Vec::new();
+    let mut max_points: Option<usize> = None;
+    let mut signals_filter = Vec::new();
+    let mut corners = Vec::new();
 
     let mut i = 0;
     while i < args.len() {
@@ -80,6 +88,32 @@ pub(crate) fn parse_sim_args(args: &[String]) -> Result<SimCliArgs, String> {
         match arg.as_str() {
             "--raw" => {
                 raw_input = Some(PathBuf::from(next_val(args, &mut i, "--raw")?));
+            }
+            "--overlay-raw" => {
+                overlay_raws.push(PathBuf::from(next_val(args, &mut i, "--overlay-raw")?));
+            }
+            "--max-points" => {
+                let raw = next_val(args, &mut i, "--max-points")?;
+                let parsed_pts = raw
+                    .parse::<usize>()
+                    .map_err(|_| format!("invalid `--max-points` integer `{raw}`"))?;
+                if parsed_pts == 0 {
+                    return Err("`--max-points` must be >= 1".to_owned());
+                }
+                max_points = Some(parsed_pts);
+            }
+            "--signals" => {
+                let raw = next_val(args, &mut i, "--signals")?;
+                for tok in raw.split(',') {
+                    let trimmed = tok.trim();
+                    if !trimmed.is_empty() {
+                        signals_filter.push(trimmed.to_owned());
+                    }
+                }
+            }
+            "--corner" => {
+                let spec_str = next_val(args, &mut i, "--corner")?;
+                corners.push(parse_corner_flag(&spec_str)?);
             }
             "--lib" => {
                 lib_dirs.push(PathBuf::from(next_val(args, &mut i, "--lib")?));
@@ -226,6 +260,12 @@ pub(crate) fn parse_sim_args(args: &[String]) -> Result<SimCliArgs, String> {
     if input.is_some() && raw_input.is_some() {
         return Err("cannot pass both <input> and `--raw`".to_owned());
     }
+    if !corners.is_empty() && raw_input.is_some() {
+        return Err("cannot pass both `--corner` and `--raw`".to_owned());
+    }
+    if !corners.is_empty() {
+        validate_corners(&corners).map_err(|e| e.to_string())?;
+    }
     config.validate().map_err(|e| e.to_string())?;
 
     Ok(SimCliArgs {
@@ -249,7 +289,37 @@ pub(crate) fn parse_sim_args(args: &[String]) -> Result<SimCliArgs, String> {
         op_summary,
         ngspice_bin,
         json_output,
+        overlay_raws,
+        max_points,
+        signals_filter,
+        corners,
     })
+}
+
+fn parse_corner_flag(raw: &str) -> Result<CornerSpec, String> {
+    let mut parts = raw.splitn(3, ':');
+    let name = parts
+        .next()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| format!("invalid `--corner` `{raw}`: expected <name[:temp[:lib_sec]]>`"))?;
+    let mut spec = CornerSpec::new(name);
+    if let Some(temp_raw) = parts.next() {
+        let t = temp_raw.trim();
+        if !t.is_empty() {
+            let temp_c = t
+                .parse::<f64>()
+                .map_err(|_| format!("invalid temperature `{t}` in `--corner {raw}`"))?;
+            spec.temp_c = Some(temp_c);
+        }
+    }
+    if let Some(sec_raw) = parts.next() {
+        let s = sec_raw.trim();
+        if !s.is_empty() {
+            spec.lib_section = Some(s.to_owned());
+        }
+    }
+    Ok(spec)
 }
 
 fn is_spice_deck_path(path: &Path) -> bool {
@@ -278,11 +348,25 @@ pub(crate) fn run_sim(args: &[String]) -> Result<(), String> {
         session
             .execute("sim.config.set", &cfg_val)
             .map_err(|e| e.to_string())?;
-        let raw_bytes = read_bounded_bytes(raw_path, MAX_RAW_BYTES)?;
-        let raw_b64 = base64::encode(&raw_bytes);
-        let loaded = session
-            .execute("sim.load_raw", &json!({ "raw_base64": raw_b64 }))
-            .map_err(|e| e.to_string())?;
+        let primary_corner = (!parsed.overlay_raws.is_empty()).then(|| stem_label(raw_path));
+        let mut loaded = stream_raw_path(
+            &mut session,
+            raw_path,
+            false,
+            primary_corner,
+            parsed.max_points,
+            &parsed.signals_filter,
+        )?;
+        for ov_path in &parsed.overlay_raws {
+            loaded = stream_raw_path(
+                &mut session,
+                ov_path,
+                true,
+                Some(stem_label(ov_path)),
+                parsed.max_points,
+                &parsed.signals_filter,
+            )?;
+        }
         run_meta = Some(loaded);
     } else if let Some(input_path) = &parsed.input {
         let direct_deck = if is_spice_deck_path(input_path) {
@@ -335,28 +419,6 @@ pub(crate) fn run_sim(args: &[String]) -> Result<(), String> {
                 Value::String(sp_path.to_string_lossy().into_owned()),
             );
         }
-        let prep_params = if prep_map.is_empty() {
-            Value::Null
-        } else {
-            Value::Object(prep_map)
-        };
-        let prepared = session
-            .execute("sim.prepare", &prep_params)
-            .map_err(|e| e.to_string())?;
-        let deck_text = prepared
-            .get("deck")
-            .and_then(Value::as_str)
-            .ok_or_else(|| "missing `deck` in sim.prepare result".to_owned())?
-            .to_owned();
-
-        if let Some(deck_out) = &parsed.deck_out {
-            write_file_with_dirs(deck_out, deck_text.as_bytes())?;
-        }
-
-        let explicit_spiceinit = prepared
-            .get("spiceinit")
-            .and_then(Value::as_str)
-            .map(ToOwned::to_owned);
 
         let backend = match &parsed.ngspice_bin {
             Some(bin) => NativeNgspiceBackend::with_binary(bin),
@@ -367,45 +429,108 @@ pub(crate) fn run_sim(args: &[String]) -> Result<(), String> {
             .filter(|p| !p.as_os_str().is_empty())
             .map(|p| p.display().to_string());
 
-        let req = SimRequest {
-            deck: deck_text,
-            timeout_ms: parsed.config.effective_timeout_ms(),
-            working_dir,
-            extra_files: Vec::new(),
-            spiceinit: explicit_spiceinit,
-        };
-        let sim_out = backend.run(&req).map_err(|e| e.to_string())?;
+        if !parsed.corners.is_empty() {
+            session.set_sim_backend(Some(Box::new(backend)));
+            session
+                .execute("sim.corners.set", &json!({ "corners": parsed.corners }))
+                .map_err(|e| e.to_string())?;
+            if let Some(wd) = &working_dir {
+                prep_map.insert("working_dir".to_owned(), Value::String(wd.clone()));
+            }
+            let corner_params = if prep_map.is_empty() {
+                Value::Null
+            } else {
+                Value::Object(prep_map)
+            };
+            let corner_res = session
+                .execute("sim.corners.run", &corner_params)
+                .map_err(|e| e.to_string())?;
+            for ov_path in &parsed.overlay_raws {
+                stream_raw_path(
+                    &mut session,
+                    ov_path,
+                    true,
+                    Some(stem_label(ov_path)),
+                    parsed.max_points,
+                    &parsed.signals_filter,
+                )?;
+            }
+            run_meta = Some(corner_res);
+        } else {
+            let prep_params = if prep_map.is_empty() {
+                Value::Null
+            } else {
+                Value::Object(prep_map)
+            };
+            let prepared = session
+                .execute("sim.prepare", &prep_params)
+                .map_err(|e| e.to_string())?;
+            let deck_text = prepared
+                .get("deck")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "missing `deck` in sim.prepare result".to_owned())?
+                .to_owned();
 
-        if let Some(raw_out) = &parsed.raw_out {
-            write_file_with_dirs(raw_out, &sim_out.raw_bytes)?;
+            if let Some(deck_out) = &parsed.deck_out {
+                write_file_with_dirs(deck_out, deck_text.as_bytes())?;
+            }
+
+            let explicit_spiceinit = prepared
+                .get("spiceinit")
+                .and_then(Value::as_str)
+                .map(ToOwned::to_owned);
+
+            let req = SimRequest {
+                deck: deck_text,
+                timeout_ms: parsed.config.effective_timeout_ms(),
+                working_dir,
+                extra_files: Vec::new(),
+                spiceinit: explicit_spiceinit,
+            };
+            let sim_out = backend.run(&req).map_err(|e| e.to_string())?;
+
+            if let Some(raw_out) = &parsed.raw_out {
+                write_file_with_dirs(raw_out, &sim_out.raw_bytes)?;
+            }
+
+            let raw_b64 = base64::encode(&sim_out.raw_bytes);
+            let loaded = session
+                .execute(
+                    "sim.load_raw",
+                    &json!({ "raw_base64": raw_b64, "log": sim_out.log }),
+                )
+                .map_err(|e| e.to_string())?;
+            for ov_path in &parsed.overlay_raws {
+                stream_raw_path(
+                    &mut session,
+                    ov_path,
+                    true,
+                    Some(stem_label(ov_path)),
+                    parsed.max_points,
+                    &parsed.signals_filter,
+                )?;
+            }
+
+            run_meta = Some(json!({
+                "simulator_version": sim_out.simulator_version,
+                "duration_ms": sim_out.duration_ms,
+                "exit_code": sim_out.exit_code,
+                "analysis_summary": prepared.get("analysis_summary"),
+                "diagnostics": prepared.get("diagnostics"),
+                "plots": loaded.get("plots"),
+            }));
         }
-
-        let raw_b64 = base64::encode(&sim_out.raw_bytes);
-        let loaded = session
-            .execute(
-                "sim.load_raw",
-                &json!({ "raw_base64": raw_b64, "log": sim_out.log }),
-            )
-            .map_err(|e| e.to_string())?;
-
-        run_meta = Some(json!({
-            "simulator_version": sim_out.simulator_version,
-            "duration_ms": sim_out.duration_ms,
-            "exit_code": sim_out.exit_code,
-            "analysis_summary": prepared.get("analysis_summary"),
-            "diagnostics": prepared.get("diagnostics"),
-            "plots": loaded.get("plots"),
-        }));
     }
 
     let mut measure_results = Vec::new();
     for sig_name in &parsed.measures {
-        let plot_sel = choose_measure_plot(&session, sig_name);
+        let (plot_sel, has_multi) = choose_measure_plot_with_compat(&session, sig_name);
+        let mut meas_params = json!({ "signal": sig_name, "plot": plot_sel });
+        if has_multi && let Some(obj) = meas_params.as_object_mut() {
+            obj.insert("all_corners".to_owned(), json!(true));
+        }
         let meas = session
-            .execute(
-                "sim.measure",
-                &json!({ "signal": sig_name, "plot": plot_sel }),
-            )
+            .execute("sim.measure", &meas_params)
             .map_err(|e| e.to_string())?;
         measure_results.push(meas);
     }
@@ -422,19 +547,22 @@ pub(crate) fn run_sim(args: &[String]) -> Result<(), String> {
 
     let plot_info = if let Some(plot_path) = &parsed.plot_out {
         let fmt = infer_render_format(plot_path);
-        let plot_sel = choose_default_plot(&session);
+        let (plot_sel, compat_plots) = choose_default_plot_with_compat(&session);
+        let mut render_params = json!({
+            "plot": plot_sel,
+            "signals": parsed.plot_signals,
+            "format": fmt,
+            "theme": parsed.theme,
+            "width": parsed.width,
+            "height": parsed.height,
+        });
+        if compat_plots.len() > 1
+            && let Some(obj) = render_params.as_object_mut()
+        {
+            obj.insert("plots".to_owned(), json!(compat_plots));
+        }
         let rendered = session
-            .execute(
-                "sim.plot.render",
-                &json!({
-                    "plot": plot_sel,
-                    "signals": parsed.plot_signals,
-                    "format": fmt,
-                    "theme": parsed.theme,
-                    "width": parsed.width,
-                    "height": parsed.height,
-                }),
-            )
+            .execute("sim.plot.render", &render_params)
             .map_err(|e| e.to_string())?;
         if fmt == "png" {
             let b64 = rendered
@@ -502,60 +630,72 @@ pub(crate) fn run_sim(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-fn choose_default_plot(session: &Session) -> Value {
-    let Some(ds) = session.sim_dataset() else {
-        return Value::Null;
-    };
-    if let Some((idx, _)) = ds
-        .plots
-        .iter()
-        .enumerate()
-        .find(|(_, p)| p.point_count() > 1)
-    {
-        return json!(idx);
-    }
-    json!(0)
+fn stem_label(path: &Path) -> String {
+    path.file_stem()
+        .and_then(|s| s.to_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("corner")
+        .to_owned()
 }
 
-fn choose_measure_plot(session: &Session, signal: &str) -> Value {
-    let Some(ds) = session.sim_dataset() else {
-        return Value::Null;
-    };
-    if let Some((idx, _)) = ds
-        .plots
-        .iter()
-        .enumerate()
-        .find(|(_, p)| p.point_count() > 1 && p.signal_by_name(signal).is_some())
-    {
-        return json!(idx);
-    }
-    if let Some((idx, _)) = ds
-        .plots
-        .iter()
-        .enumerate()
-        .find(|(_, p)| p.signal_by_name(signal).is_some())
-    {
-        return json!(idx);
-    }
-    json!(0)
-}
-
-fn read_bounded_bytes(path: &Path, max_bytes: usize) -> Result<Vec<u8>, String> {
+fn stream_raw_path(
+    session: &mut Session,
+    path: &Path,
+    append: bool,
+    corner_label: Option<String>,
+    max_points: Option<usize>,
+    signals_filter: &[String],
+) -> Result<Value, String> {
     let file = File::open(path).map_err(|e| format!("failed to open {}: {e}", path.display()))?;
-    let cap = u64::try_from(max_bytes)
-        .unwrap_or(u64::MAX)
-        .saturating_add(1);
-    let mut buf = Vec::new();
-    file.take(cap)
-        .read_to_end(&mut buf)
-        .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
-    if buf.len() > max_bytes {
-        return Err(format!(
-            "{} exceeds maximum size ({max_bytes} bytes)",
-            path.display()
-        ));
+    let reader = BufReader::with_capacity(64 * 1024, file);
+    let mut opts = RawLoadOptions::streaming_default();
+    opts.corner_label = corner_label;
+    if let Some(m) = max_points {
+        opts.max_points_per_signal = Some(m);
     }
-    Ok(buf)
+    if !signals_filter.is_empty() {
+        opts.signal_filter = Some(signals_filter.to_vec());
+    }
+    session
+        .load_raw_reader(
+            reader,
+            &opts,
+            append,
+            Some(format!("Loaded {}", path.display())),
+        )
+        .map_err(|e| e.to_string())
+}
+
+fn choose_default_plot_with_compat(session: &Session) -> (Value, Vec<usize>) {
+    let Some(ds) = session.sim_dataset() else {
+        return (Value::Null, Vec::new());
+    };
+    let idx = ds
+        .plots
+        .iter()
+        .position(|p| p.point_count() > 1)
+        .unwrap_or(0);
+    let compat = ds.compatible_plot_indices(idx);
+    (json!(idx), compat)
+}
+
+fn choose_measure_plot_with_compat(session: &Session, signal: &str) -> (Value, bool) {
+    let Some(ds) = session.sim_dataset() else {
+        return (Value::Null, false);
+    };
+    let idx = ds
+        .plots
+        .iter()
+        .position(|p| p.point_count() > 1 && p.signal_by_name(signal).is_some())
+        .or_else(|| {
+            ds.plots
+                .iter()
+                .position(|p| p.signal_by_name(signal).is_some())
+        })
+        .unwrap_or(0);
+    let compat = ds.compatible_plot_indices(idx);
+    (json!(idx), compat.len() > 1)
 }
 
 #[cfg(test)]
@@ -587,6 +727,84 @@ mod tests {
 
         assert!(parse_sim_args(&["a.cir".into(), "--raw".into(), "b.raw".into()]).is_err());
         assert!(parse_sim_args(&[]).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn parses_multi_corner_streaming_and_validates_corner_flags() -> Result<(), String> {
+        let corners_parsed = parse_sim_args(&[
+            "amp.cir".into(),
+            "--corner".into(),
+            "tt:27:tt".into(),
+            "--corner".into(),
+            "ff:-40:ff".into(),
+            "--corner".into(),
+            "ss:125:ss".into(),
+            "--plot".into(),
+            "corners.svg".into(),
+            "--measure".into(),
+            "v(out)".into(),
+            "--json".into(),
+        ])?;
+        assert_eq!(corners_parsed.corners.len(), 3);
+        assert_eq!(corners_parsed.corners[0].name, "tt");
+        assert_eq!(corners_parsed.corners[0].temp_c, Some(27.0));
+        assert_eq!(corners_parsed.corners[0].lib_section.as_deref(), Some("tt"));
+        assert_eq!(corners_parsed.corners[1].name, "ff");
+        assert_eq!(corners_parsed.corners[1].temp_c, Some(-40.0));
+        assert_eq!(corners_parsed.corners[1].lib_section.as_deref(), Some("ff"));
+        assert_eq!(corners_parsed.corners[2].name, "ss");
+        assert_eq!(corners_parsed.corners[2].temp_c, Some(125.0));
+        assert_eq!(corners_parsed.corners[2].lib_section.as_deref(), Some("ss"));
+
+        let stream_parsed = parse_sim_args(&[
+            "--raw".into(),
+            "tt.raw".into(),
+            "--max-points".into(),
+            "16".into(),
+            "--signals".into(),
+            "v(out), i(r1)".into(),
+            "--overlay-raw".into(),
+            "ff.raw".into(),
+            "--plot".into(),
+            "overlay.svg".into(),
+            "--measure".into(),
+            "v(out)".into(),
+            "--json".into(),
+        ])?;
+        assert_eq!(stream_parsed.raw_input, Some(PathBuf::from("tt.raw")));
+        assert_eq!(stream_parsed.max_points, Some(16));
+        assert_eq!(
+            stream_parsed.signals_filter,
+            vec!["v(out)".to_owned(), "i(r1)".to_owned()]
+        );
+        assert_eq!(stream_parsed.overlay_raws, vec![PathBuf::from("ff.raw")]);
+
+        // Reject combining `--corner` and `--raw`, `--max-points 0`, and invalid corners.
+        assert!(
+            parse_sim_args(&[
+                "--raw".into(),
+                "tt.raw".into(),
+                "--corner".into(),
+                "tt:27:tt".into(),
+            ])
+            .is_err()
+        );
+        assert!(
+            parse_sim_args(&[
+                "--raw".into(),
+                "tt.raw".into(),
+                "--max-points".into(),
+                "0".into()
+            ])
+            .is_err()
+        );
+        assert!(
+            parse_sim_args(&["amp.cir".into(), "--corner".into(), "tt:abc:tt".into()]).is_err()
+        );
+        assert!(
+            parse_sim_args(&["amp.cir".into(), "--corner".into(), "tt:-500:tt".into()]).is_err()
+        );
         Ok(())
     }
 }

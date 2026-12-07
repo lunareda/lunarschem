@@ -4,9 +4,10 @@
 //! `sim.plot.render`, `sim.op.summary`).
 
 use ferroschem_waveform::{
-    Complex64, EdgeKind, Plot, PlotSpec, PlotTheme, ScaleMode, Signal, SignalData, SignalKind,
-    analyze_bode, compute_stats, evaluate_cursors, find_crossings, render_plot_png,
-    render_plot_svg, value_at_x,
+    Complex64, EdgeKind, LineStyle, PaneSpec, Plot, PlotSpec, PlotTheme, ScaleMode, Signal,
+    SignalData, SignalKind, TraceSpec, WaveformDataset, analyze_bode, compute_stats,
+    evaluate_cursors, find_crossings, render_multi_plot_png, render_multi_plot_svg,
+    render_plot_png, render_plot_svg, value_at_x,
 };
 use serde_json::{Value, json};
 
@@ -118,13 +119,7 @@ impl Session {
             .ok_or_else(|| {
                 EngineError::InvalidParams("missing string parameter `signal`".into())
             })?;
-        let (_, sig) = plot.signal_by_name(sig_name).ok_or_else(|| {
-            EngineError::InvalidParams(format!("signal `{sig_name}` not found in plot {plot_idx}"))
-        })?;
-        let xs = plot
-            .x_values()
-            .ok_or_else(|| EngineError::InvalidParams("plot has no numeric X axis".into()))?;
-
+        let all_corners = parse_bool_param(params, "all_corners", false)?;
         let window = parse_range_param(params.get("window"), "window")?;
         let cursors_pair = match (
             params.get("cursor_a").and_then(Value::as_f64),
@@ -139,122 +134,47 @@ impl Session {
             }
         };
 
-        match &sig.data {
-            SignalData::Real(ys) => {
-                let stats = compute_stats(&xs, ys, window);
-                let crossings =
-                    if let Some(threshold) = params.get("threshold").and_then(Value::as_f64) {
-                        if !threshold.is_finite() {
-                            return Err(EngineError::InvalidParams(
-                                "`threshold` must be finite".into(),
-                            ));
-                        }
-                        let edge = match params.get("edge").and_then(Value::as_str) {
-                            None | Some("both") => EdgeKind::Both,
-                            Some("rising") => EdgeKind::Rising,
-                            Some("falling") => EdgeKind::Falling,
-                            Some(other) => {
-                                return Err(EngineError::InvalidParams(format!(
-                                    "invalid `edge` `{other}` (expected rising, falling, or both)"
-                                )));
-                            }
-                        };
-                        Some(find_crossings(&xs, ys, threshold, edge, 256))
-                    } else {
-                        None
-                    };
-                let cursors = cursors_pair.map(|(a, b)| {
-                    evaluate_cursors(&xs, &[(&sig.name, &sig.unit, ys.as_slice())], a, b)
-                });
-                Ok(json!({
-                    "plot_index": plot_idx,
-                    "plot_name": plot.plot_name,
-                    "signal": sig.name,
-                    "kind": sig.kind,
-                    "unit": sig.unit,
-                    "is_complex": false,
-                    "stale": self.is_sim_stale(),
-                    "stats": stats,
-                    "crossings": crossings,
-                    "cursors": cursors,
-                }))
-            }
-            SignalData::Complex(cs) => {
-                let ratio_storage: Vec<Complex64>;
-                let values: &[Complex64] =
-                    if let Some(ref_name) = params.get("ref_signal").and_then(Value::as_str) {
-                        let (_, ref_sig) = plot.signal_by_name(ref_name).ok_or_else(|| {
-                            EngineError::InvalidParams(format!(
-                                "ref_signal `{ref_name}` not found in plot {plot_idx}"
-                            ))
-                        })?;
-                        let SignalData::Complex(ref_cs) = &ref_sig.data else {
-                            return Err(EngineError::InvalidParams(format!(
-                                "ref_signal `{ref_name}` is not complex"
-                            )));
-                        };
-                        ratio_storage = cs
-                            .iter()
-                            .zip(ref_cs.iter())
-                            .map(|(&num, &den)| complex_div(num, den))
-                            .collect();
-                        &ratio_storage
-                    } else {
-                        cs.as_slice()
-                    };
+        let mut primary = measure_single_plot(
+            plot_idx,
+            plot,
+            sig_name,
+            params,
+            window,
+            cursors_pair,
+            self.is_sim_stale(),
+        )?;
 
-                let bode = analyze_bode(&xs, values);
-                let mag_db: Vec<f64> = values.iter().map(|c| c.magnitude_db()).collect();
-                let phase_deg: Vec<f64> = values.iter().map(|c| c.phase_deg()).collect();
-                let mag_db_stats = compute_stats(&xs, &mag_db, window);
-                let cursors = cursors_pair.map(|(a, b)| {
-                    let mag_name = format!("|{}| (dB)", sig.name);
-                    let ph_name = format!("∠{} (deg)", sig.name);
-                    evaluate_cursors(
-                        &xs,
-                        &[
-                            (&mag_name, "dB", mag_db.as_slice()),
-                            (&ph_name, "deg", phase_deg.as_slice()),
-                        ],
-                        a,
-                        b,
+        if all_corners {
+            let compatible = dataset.compatible_plot_indices(plot_idx);
+            let mut per_corner = Vec::with_capacity(compatible.len());
+            for c_idx in compatible {
+                if let Some(c_plot) = dataset.plots.get(c_idx)
+                    && let Ok(mut m) = measure_single_plot(
+                        c_idx,
+                        c_plot,
+                        sig_name,
+                        params,
+                        window,
+                        cursors_pair,
+                        self.is_sim_stale(),
                     )
-                });
-                Ok(json!({
-                    "plot_index": plot_idx,
-                    "plot_name": plot.plot_name,
-                    "signal": sig.name,
-                    "kind": sig.kind,
-                    "unit": sig.unit,
-                    "is_complex": true,
-                    "stale": self.is_sim_stale(),
-                    "bode": bode,
-                    "mag_db_stats": mag_db_stats,
-                    "cursors": cursors,
-                }))
+                    && let Some(obj) = m.as_object_mut()
+                {
+                    obj.insert("corner".to_owned(), json!(c_plot.display_label(c_idx)));
+                    per_corner.push(m);
+                }
             }
-            SignalData::Digital(_) => {
-                let ys: Vec<f64> = (0..xs.len())
-                    .map(|idx| sig.data.real_at(idx).unwrap_or(f64::NAN))
-                    .collect();
-                let stats = compute_stats(&xs, &ys, window);
-                Ok(json!({
-                    "plot_index": plot_idx,
-                    "plot_name": plot.plot_name,
-                    "signal": sig.name,
-                    "kind": sig.kind,
-                    "unit": sig.unit,
-                    "is_complex": false,
-                    "stale": self.is_sim_stale(),
-                    "stats": stats,
-                }))
+            if let Some(obj) = primary.as_object_mut() {
+                obj.insert("corners".to_owned(), Value::Array(per_corner));
             }
         }
+        Ok(primary)
     }
 
     pub(crate) fn cmd_sim_plot_render(&self, params: &Value) -> Result<Value, EngineError> {
         let dataset = self.require_sim_dataset()?;
         let (plot_idx, plot) = resolve_plot(dataset, params.get("plot"))?;
+        let overlay_indices = resolve_overlay_plot_indices(dataset, plot_idx, params)?;
 
         let format = match params.get("format") {
             None | Some(Value::Null) => "png",
@@ -303,6 +223,11 @@ impl Session {
         spec.show_grid = parse_bool_param(params, "show_grid", true)?;
         spec.show_legend = parse_bool_param(params, "show_legend", true)?;
 
+        if overlay_indices.len() > 1 {
+            let pal = theme.palette();
+            spec.panes = expand_panes_for_corners(dataset, &spec.panes, &overlay_indices, &pal);
+        }
+
         if let Some(scale_val) = params.get("x_scale").and_then(Value::as_str) {
             spec.x_scale = Some(match scale_val.to_ascii_lowercase().as_str() {
                 "linear" => ScaleMode::Linear,
@@ -318,10 +243,15 @@ impl Session {
         spec.cursors = parse_range_param(params.get("cursors"), "cursors")?;
 
         if format.eq_ignore_ascii_case("svg") {
-            let svg = render_plot_svg(plot, &spec)?;
+            let svg = if overlay_indices.len() > 1 {
+                render_multi_plot_svg(dataset, plot_idx, &spec)?
+            } else {
+                render_plot_svg(plot, &spec)?
+            };
             Ok(json!({
                 "format": "svg",
                 "plot_index": plot_idx,
+                "plots": overlay_indices,
                 "plot_name": plot.plot_name,
                 "width": width,
                 "height": height,
@@ -330,11 +260,16 @@ impl Session {
                 "svg": svg,
             }))
         } else if format.eq_ignore_ascii_case("png") {
-            let png = render_plot_png(plot, &spec)?;
+            let png = if overlay_indices.len() > 1 {
+                render_multi_plot_png(dataset, plot_idx, &spec)?
+            } else {
+                render_plot_png(plot, &spec)?
+            };
             let png_base64 = base64::encode(&png);
             Ok(json!({
                 "format": "png",
                 "plot_index": plot_idx,
+                "plots": overlay_indices,
                 "plot_name": plot.plot_name,
                 "width": width,
                 "height": height,
@@ -513,6 +448,259 @@ fn parse_range_param(raw: Option<&Value>, key: &str) -> Result<Option<(f64, f64)
     let a = parse_required_f64_param(&json!({ "v": arr.first() }), "v")?;
     let b = parse_required_f64_param(&json!({ "v": arr.get(1) }), "v")?;
     Ok(Some((a, b)))
+}
+
+fn measure_single_plot(
+    plot_idx: usize,
+    plot: &Plot,
+    sig_name: &str,
+    params: &Value,
+    window: Option<(f64, f64)>,
+    cursors_pair: Option<(f64, f64)>,
+    stale: bool,
+) -> Result<Value, EngineError> {
+    let (_, sig) = plot.signal_by_name(sig_name).ok_or_else(|| {
+        EngineError::InvalidParams(format!("signal `{sig_name}` not found in plot {plot_idx}"))
+    })?;
+    let xs = plot
+        .x_values()
+        .ok_or_else(|| EngineError::InvalidParams("plot has no numeric X axis".into()))?;
+
+    match &sig.data {
+        SignalData::Real(ys) => {
+            let stats = compute_stats(&xs, ys, window);
+            let crossings = if let Some(threshold) = params.get("threshold").and_then(Value::as_f64)
+            {
+                if !threshold.is_finite() {
+                    return Err(EngineError::InvalidParams(
+                        "`threshold` must be finite".into(),
+                    ));
+                }
+                let edge = match params.get("edge").and_then(Value::as_str) {
+                    None | Some("both") => EdgeKind::Both,
+                    Some("rising") => EdgeKind::Rising,
+                    Some("falling") => EdgeKind::Falling,
+                    Some(other) => {
+                        return Err(EngineError::InvalidParams(format!(
+                            "invalid `edge` `{other}` (expected rising, falling, or both)"
+                        )));
+                    }
+                };
+                Some(find_crossings(&xs, ys, threshold, edge, 256))
+            } else {
+                None
+            };
+            let cursors = cursors_pair.map(|(a, b)| {
+                evaluate_cursors(&xs, &[(&sig.name, &sig.unit, ys.as_slice())], a, b)
+            });
+            Ok(json!({
+                "plot_index": plot_idx,
+                "plot_name": plot.plot_name,
+                "signal": sig.name,
+                "kind": sig.kind,
+                "unit": sig.unit,
+                "is_complex": false,
+                "stale": stale,
+                "stats": stats,
+                "crossings": crossings,
+                "cursors": cursors,
+            }))
+        }
+        SignalData::Complex(cs) => {
+            let ratio_storage: Vec<Complex64>;
+            let values: &[Complex64] =
+                if let Some(ref_name) = params.get("ref_signal").and_then(Value::as_str) {
+                    let (_, ref_sig) = plot.signal_by_name(ref_name).ok_or_else(|| {
+                        EngineError::InvalidParams(format!(
+                            "ref_signal `{ref_name}` not found in plot {plot_idx}"
+                        ))
+                    })?;
+                    let SignalData::Complex(ref_cs) = &ref_sig.data else {
+                        return Err(EngineError::InvalidParams(format!(
+                            "ref_signal `{ref_name}` is not complex"
+                        )));
+                    };
+                    ratio_storage = cs
+                        .iter()
+                        .zip(ref_cs.iter())
+                        .map(|(&num, &den)| complex_div(num, den))
+                        .collect();
+                    &ratio_storage
+                } else {
+                    cs.as_slice()
+                };
+
+            let bode = analyze_bode(&xs, values);
+            let mag_db: Vec<f64> = values.iter().map(|c| c.magnitude_db()).collect();
+            let phase_deg: Vec<f64> = values.iter().map(|c| c.phase_deg()).collect();
+            let mag_db_stats = compute_stats(&xs, &mag_db, window);
+            let cursors = cursors_pair.map(|(a, b)| {
+                let mag_name = format!("|{}| (dB)", sig.name);
+                let ph_name = format!("∠{} (deg)", sig.name);
+                evaluate_cursors(
+                    &xs,
+                    &[
+                        (&mag_name, "dB", mag_db.as_slice()),
+                        (&ph_name, "deg", phase_deg.as_slice()),
+                    ],
+                    a,
+                    b,
+                )
+            });
+            Ok(json!({
+                "plot_index": plot_idx,
+                "plot_name": plot.plot_name,
+                "signal": sig.name,
+                "kind": sig.kind,
+                "unit": sig.unit,
+                "is_complex": true,
+                "stale": stale,
+                "bode": bode,
+                "mag_db_stats": mag_db_stats,
+                "cursors": cursors,
+            }))
+        }
+        SignalData::Digital(_) => {
+            let ys: Vec<f64> = (0..xs.len())
+                .map(|idx| sig.data.real_at(idx).unwrap_or(f64::NAN))
+                .collect();
+            let stats = compute_stats(&xs, &ys, window);
+            Ok(json!({
+                "plot_index": plot_idx,
+                "plot_name": plot.plot_name,
+                "signal": sig.name,
+                "kind": sig.kind,
+                "unit": sig.unit,
+                "is_complex": false,
+                "stale": stale,
+                "stats": stats,
+            }))
+        }
+    }
+}
+
+fn resolve_overlay_plot_indices(
+    dataset: &WaveformDataset,
+    primary_idx: usize,
+    params: &Value,
+) -> Result<Vec<usize>, EngineError> {
+    let compatible = dataset.compatible_plot_indices(primary_idx);
+    let mut selected: Vec<usize> = Vec::new();
+
+    if let Some(plots_val) = params.get("plots")
+        && !plots_val.is_null()
+    {
+        let arr = plots_val.as_array().ok_or_else(|| {
+            EngineError::InvalidParams("`plots` must be an array of plot indices".into())
+        })?;
+        for item in arr {
+            let idx = item
+                .as_u64()
+                .and_then(|u| usize::try_from(u).ok())
+                .ok_or_else(|| {
+                    EngineError::InvalidParams(
+                        "`plots` entries must be non-negative integers".into(),
+                    )
+                })?;
+            if idx >= dataset.plots.len() {
+                return Err(EngineError::InvalidParams(format!(
+                    "plot index {idx} out of bounds"
+                )));
+            }
+            if !compatible.contains(&idx) {
+                return Err(EngineError::InvalidParams(format!(
+                    "plot {idx} has incompatible X axis for overlay with plot {primary_idx}"
+                )));
+            }
+            if !selected.contains(&idx) {
+                selected.push(idx);
+            }
+        }
+    }
+
+    if let Some(corners_val) = params.get("corners")
+        && !corners_val.is_null()
+    {
+        let arr = corners_val.as_array().ok_or_else(|| {
+            EngineError::InvalidParams("`corners` must be an array of corner names".into())
+        })?;
+        for item in arr {
+            let name = item.as_str().map(str::trim).ok_or_else(|| {
+                EngineError::InvalidParams("`corners` entries must be strings".into())
+            })?;
+            let found = compatible
+                .iter()
+                .copied()
+                .find(|&idx| {
+                    dataset.plots.get(idx).is_some_and(|p| {
+                        p.corner
+                            .as_deref()
+                            .is_some_and(|c| c.eq_ignore_ascii_case(name))
+                            || p.display_label(idx).eq_ignore_ascii_case(name)
+                    })
+                })
+                .ok_or_else(|| {
+                    EngineError::InvalidParams(format!("no compatible plot for corner `{name}`"))
+                })?;
+            if !selected.contains(&found) {
+                selected.push(found);
+            }
+        }
+    }
+
+    if selected.is_empty() {
+        selected.push(primary_idx);
+    }
+    Ok(selected)
+}
+
+fn expand_panes_for_corners(
+    dataset: &WaveformDataset,
+    base_panes: &[PaneSpec],
+    overlay_indices: &[usize],
+    palette: &ferroschem_waveform::ThemePalette,
+) -> Vec<PaneSpec> {
+    const STYLES: [LineStyle; 3] = [LineStyle::Solid, LineStyle::Dashed, LineStyle::Dotted];
+    base_panes
+        .iter()
+        .map(|pane| {
+            let visible_count = pane.traces.iter().filter(|t| t.visible).count();
+            let single_signal = visible_count <= 1;
+            let mut next_traces: Vec<TraceSpec> = Vec::new();
+            for (sig_idx, base_tr) in pane.traces.iter().enumerate() {
+                if !base_tr.visible {
+                    continue;
+                }
+                for (c_pos, &p_idx) in overlay_indices.iter().enumerate() {
+                    let Some(c_plot) = dataset.plots.get(p_idx) else {
+                        continue;
+                    };
+                    if ferroschem_waveform::resolve_trace_signal(c_plot, &base_tr.signal).is_err() {
+                        continue;
+                    }
+                    let mut tr = base_tr.clone().with_plot_index(p_idx);
+                    let tag = c_plot.display_label(p_idx);
+                    let base_label = base_tr.label.as_deref().unwrap_or(&base_tr.signal);
+                    tr.label = Some(format!("{base_label} [{tag}]"));
+                    if single_signal {
+                        tr.color = Some(palette.trace_colors[c_pos % palette.trace_colors.len()]);
+                    } else {
+                        tr.color =
+                            Some(base_tr.color.unwrap_or(
+                                palette.trace_colors[sig_idx % palette.trace_colors.len()],
+                            ));
+                        tr.line_style = STYLES[c_pos % STYLES.len()];
+                    }
+                    next_traces.push(tr);
+                }
+            }
+            let mut next = pane.clone();
+            if !next_traces.is_empty() {
+                next.traces = next_traces;
+            }
+            next
+        })
+        .collect()
 }
 
 fn complex_div(a: Complex64, b: Complex64) -> Complex64 {

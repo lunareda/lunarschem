@@ -142,6 +142,8 @@ pub struct WebStatusSnapshot {
     pub waveform_pane_count: usize,
     pub waveform_traces: Vec<String>,
     pub waveform_theme: String,
+    pub waveform_overlay_count: usize,
+    pub sim_corner_count: usize,
     pub recent_count: usize,
     pub before_unload_warn: bool,
     pub online: bool,
@@ -314,6 +316,11 @@ pub fn snapshot_ui(ui: &FerroSchemUi, hosts: &WebHosts, online: bool) -> WebStat
             .flat_map(|p| p.traces.iter().map(|t| t.expr.clone()))
             .collect(),
         waveform_theme: ui.waveform_ui.theme_choice.slug().to_owned(),
+        waveform_overlay_count: ui
+            .session
+            .sim_dataset()
+            .map_or(0, |ds| ui.waveform_ui.effective_overlay_plots(ds).len()),
+        sim_corner_count: ui.sim_ui.corners.len(),
         recent_count: ui.recent_docs.len(),
         before_unload_warn: should_warn_before_unload(ui, &hosts.storage),
         online,
@@ -442,8 +449,8 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
             PlatformRequest::TestSimBridge { url } => {
                 hosts.sim.dispatch_health_check(url);
             }
-            PlatformRequest::ImportRawFile => {
-                hosts.file.dispatch_open_raw_dialog();
+            PlatformRequest::ImportRawFile { append } => {
+                hosts.file.dispatch_open_raw_dialog(append);
             }
             PlatformRequest::ExportRawFile {
                 suggested_name,

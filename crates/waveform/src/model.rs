@@ -230,9 +230,40 @@ pub struct Plot {
     pub x_index: usize,
     pub default_x_scale: ScaleMode,
     pub signals: Vec<Signal>,
+    #[serde(default)]
+    pub corner: Option<String>,
+    #[serde(default)]
+    pub source_points: Option<usize>,
+    #[serde(default)]
+    pub downsampled: bool,
 }
 
 impl Plot {
+    /// Human-readable short label for corner/plot chips (`corner` -> `plot_name` -> `plot_<idx>`).
+    #[must_use]
+    pub fn display_label(&self, idx: usize) -> String {
+        if let Some(corner) = self
+            .corner
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            return corner.to_owned();
+        }
+        let name = self.plot_name.trim();
+        if !name.is_empty() {
+            name.to_owned()
+        } else {
+            format!("plot_{idx}")
+        }
+    }
+
+    /// Physical quantity kind of the independent X axis, when present.
+    #[must_use]
+    pub fn x_kind(&self) -> Option<SignalKind> {
+        self.x_signal().map(|s| s.kind)
+    }
+
     /// Return the independent X-axis [`Signal`].
     #[must_use]
     pub fn x_signal(&self) -> Option<&Signal> {
@@ -366,6 +397,23 @@ impl WaveformDataset {
         self.plots.get(idx)
     }
 
+    /// Return all plot indices compatible for overlay with `primary_idx` (matching `x_kind`
+    /// and matching single-point vs. multi-point sweep nature).
+    #[must_use]
+    pub fn compatible_plot_indices(&self, primary_idx: usize) -> Vec<usize> {
+        let Some(primary) = self.plots.get(primary_idx) else {
+            return Vec::new();
+        };
+        let primary_kind = primary.x_kind();
+        let primary_multi = primary.point_count() > 1;
+        self.plots
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.x_kind() == primary_kind && (p.point_count() > 1) == primary_multi)
+            .map(|(i, _)| i)
+            .collect()
+    }
+
     /// Find the first plot matching `name` (case-insensitive substring on `plot_name` or `title`).
     #[must_use]
     pub fn find_plot(&self, name: &str) -> Option<(usize, &Plot)> {
@@ -442,6 +490,9 @@ mod tests {
                 Signal::new_real("time", SignalKind::Time, vec![0.0, 1e-3]),
                 Signal::new_real("v(out)", SignalKind::Voltage, vec![1.0]),
             ],
+            corner: None,
+            source_points: None,
+            downsampled: false,
         };
         assert!(matches!(
             bad_len.validate(),
@@ -458,6 +509,9 @@ mod tests {
                 Signal::new_real("time", SignalKind::Time, vec![0.0, f64::NAN]),
                 Signal::new_real("v(out)", SignalKind::Voltage, vec![0.0, 1.0]),
             ],
+            corner: None,
+            source_points: None,
+            downsampled: false,
         };
         assert_eq!(bad_axis.validate(), Err(WaveformError::NonFiniteAxis));
     }
@@ -482,6 +536,9 @@ mod tests {
                     vec![Complex64::new(0.9, -0.1)],
                 ),
             ],
+            corner: None,
+            source_points: None,
+            downsampled: false,
         };
         assert!(plot.validate().is_ok());
         assert_eq!(plot.x_values(), Some(vec![100.0]));

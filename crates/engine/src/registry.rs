@@ -889,7 +889,11 @@ pub fn command_catalog() -> Vec<CommandMeta> {
                 "properties": {
                     "raw_base64": { "type": "string" },
                     "raw_ascii": { "type": "string" },
-                    "log": { "type": "string" }
+                    "log": { "type": "string" },
+                    "append": { "type": "boolean" },
+                    "corner": { "type": "string" },
+                    "max_points": { "type": "integer", "minimum": 2 },
+                    "signals": { "type": "array", "items": { "type": "string" } }
                 }
             }),
         },
@@ -899,6 +903,55 @@ pub fn command_catalog() -> Vec<CommandMeta> {
             category: "sim",
             mutates_document: false,
             params_schema: json!({ "type": "object", "properties": {} }),
+        },
+        CommandMeta {
+            id: "sim.corners.list",
+            label: "List Simulation Corners",
+            category: "sim",
+            mutates_document: false,
+            params_schema: json!({ "type": "object", "properties": {} }),
+        },
+        CommandMeta {
+            id: "sim.corners.set",
+            label: "Set Simulation Corners",
+            category: "sim",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "preset": { "type": "string", "enum": ["pvt"] },
+                    "corners": { "type": "array", "items": { "type": "object" } }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "sim.corners.prepare",
+            label: "Prepare Multi-Corner SPICE Decks",
+            category: "sim",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "deck": { "type": "string" },
+                    "top_name": { "type": "string" },
+                    "spiceinit": { "type": "string" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "sim.corners.run",
+            label: "Run Multi-Corner Simulation",
+            category: "sim",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "deck": { "type": "string" },
+                    "top_name": { "type": "string" },
+                    "spiceinit": { "type": "string" },
+                    "working_dir": { "type": "string" }
+                }
+            }),
         },
         CommandMeta {
             id: "sim.signals",
@@ -941,7 +994,8 @@ pub fn command_catalog() -> Vec<CommandMeta> {
                     "threshold": { "type": "number" },
                     "edge": { "type": "string", "enum": ["rising", "falling", "both"] },
                     "cursor_a": { "type": "number" },
-                    "cursor_b": { "type": "number" }
+                    "cursor_b": { "type": "number" },
+                    "all_corners": { "type": "boolean" }
                 }
             }),
         },
@@ -954,6 +1008,8 @@ pub fn command_catalog() -> Vec<CommandMeta> {
                 "type": "object",
                 "properties": {
                     "plot": { "type": ["integer", "string"] },
+                    "plots": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+                    "corners": { "type": "array", "items": { "type": "string" } },
                     "signals": { "type": "array", "items": { "type": "string" } },
                     "format": { "type": "string", "enum": ["png", "svg"] },
                     "theme": { "type": "string", "enum": ["dark", "light", "paper"] },
@@ -1559,6 +1615,8 @@ impl Session {
             | "sim.config.set"
             | "sim.load_raw"
             | "sim.clear"
+            | "sim.corners.list"
+            | "sim.corners.set"
             | "sim.behavioral.presets"
             | "sim.behavioral.validate"
             | "sim.veriloga.inspect"
@@ -1586,6 +1644,8 @@ impl Session {
             | "hier.navigate"
             | "sim.prepare"
             | "sim.run"
+            | "sim.corners.prepare"
+            | "sim.corners.run"
             | "sim.behavioral.place"
             | "sym.generate_from_schematic" => is_schematic,
             "sym.pin.add" => is_symbol,

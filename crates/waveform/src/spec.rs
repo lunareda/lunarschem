@@ -246,6 +246,8 @@ pub struct TraceSpec {
     pub y_axis: YAxisSide,
     #[serde(default = "default_true")]
     pub visible: bool,
+    #[serde(default)]
+    pub plot_index: Option<usize>,
 }
 
 impl TraceSpec {
@@ -261,6 +263,7 @@ impl TraceSpec {
             line_style: LineStyle::Solid,
             y_axis: YAxisSide::Left,
             visible: true,
+            plot_index: None,
         }
     }
 
@@ -276,6 +279,7 @@ impl TraceSpec {
             line_style: LineStyle::Solid,
             y_axis: YAxisSide::Left,
             visible: true,
+            plot_index: None,
         }
     }
 
@@ -291,6 +295,7 @@ impl TraceSpec {
             line_style: LineStyle::Solid,
             y_axis: YAxisSide::Left,
             visible: true,
+            plot_index: None,
         }
     }
 
@@ -306,7 +311,15 @@ impl TraceSpec {
             line_style: LineStyle::Dashed,
             y_axis: YAxisSide::Right,
             visible: true,
+            plot_index: None,
         }
+    }
+
+    /// Bind this trace specification to a specific source plot index in a multi-corner [`crate::WaveformDataset`].
+    #[must_use]
+    pub const fn with_plot_index(mut self, plot_index: usize) -> Self {
+        self.plot_index = Some(plot_index);
+        self
     }
 }
 

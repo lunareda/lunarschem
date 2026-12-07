@@ -9,14 +9,28 @@ use tiny_skia::{
 };
 
 use crate::WaveformError;
-use crate::layout::{LayoutPane, PlotLayout, build_plot_layout};
-use crate::model::Plot;
+use crate::layout::{LayoutPane, PlotLayout, build_multi_plot_layout, build_plot_layout};
+use crate::model::{Plot, WaveformDataset};
 use crate::spec::{LineStyle, MAX_PLOT_DIM, PlotColor, PlotSpec};
 use crate::stroke_text::{layout_text_segments, measure_text_width};
 
 /// Render `plot` according to `spec` into a standalone XML `<svg>` string.
 pub fn render_plot_svg(plot: &Plot, spec: &PlotSpec) -> Result<String, WaveformError> {
     let layout = build_plot_layout(plot, spec)?;
+    Ok(render_layout_svg(&layout))
+}
+
+/// Render an overlaid multi-corner / multi-plot [`WaveformDataset`] into `<svg>` text.
+pub fn render_multi_plot_svg(
+    dataset: &WaveformDataset,
+    primary_plot_index: usize,
+    spec: &PlotSpec,
+) -> Result<String, WaveformError> {
+    let layout = build_multi_plot_layout(dataset, primary_plot_index, spec)?;
+    Ok(render_layout_svg(&layout))
+}
+
+fn render_layout_svg(layout: &PlotLayout) -> String {
     let mut svg = String::with_capacity(4096);
     let pal = &layout.palette;
 
@@ -44,7 +58,7 @@ pub fn render_plot_svg(plot: &Plot, spec: &PlotSpec) -> Result<String, WaveformE
     }
 
     for (pane_idx, pane) in layout.panes.iter().enumerate() {
-        write_svg_pane(&mut svg, &layout, pane, pane_idx);
+        write_svg_pane(&mut svg, layout, pane, pane_idx);
     }
 
     for cursor in &layout.cursors {
@@ -88,7 +102,7 @@ pub fn render_plot_svg(plot: &Plot, spec: &PlotSpec) -> Result<String, WaveformE
     }
 
     let _ = writeln!(svg, "</svg>");
-    Ok(svg)
+    svg
 }
 
 fn write_svg_pane(svg: &mut String, layout: &PlotLayout, pane: &LayoutPane, pane_idx: usize) {
@@ -251,6 +265,20 @@ fn write_svg_pane(svg: &mut String, layout: &PlotLayout, pane: &LayoutPane, pane
 /// Render `plot` according to `spec` into PNG-encoded bytes using `tiny-skia`.
 pub fn render_plot_png(plot: &Plot, spec: &PlotSpec) -> Result<Vec<u8>, WaveformError> {
     let layout = build_plot_layout(plot, spec)?;
+    render_layout_png(&layout)
+}
+
+/// Render an overlaid multi-corner / multi-plot [`WaveformDataset`] into PNG-encoded bytes.
+pub fn render_multi_plot_png(
+    dataset: &WaveformDataset,
+    primary_plot_index: usize,
+    spec: &PlotSpec,
+) -> Result<Vec<u8>, WaveformError> {
+    let layout = build_multi_plot_layout(dataset, primary_plot_index, spec)?;
+    render_layout_png(&layout)
+}
+
+fn render_layout_png(layout: &PlotLayout) -> Result<Vec<u8>, WaveformError> {
     let Some(mut pixmap) = Pixmap::new(layout.width, layout.height) else {
         return Err(WaveformError::InvalidDimensions {
             width: layout.width,
@@ -267,7 +295,7 @@ pub fn render_plot_png(plot: &Plot, spec: &PlotSpec) -> Result<Vec<u8>, Waveform
     }
 
     for pane in &layout.panes {
-        render_png_pane(&mut pixmap, &layout, pane);
+        render_png_pane(&mut pixmap, layout, pane);
     }
 
     for cursor in &layout.cursors {
@@ -587,6 +615,9 @@ mod tests {
                 Signal::new_real("time", SignalKind::Time, xs),
                 Signal::new_real("v(out)", SignalKind::Voltage, ys),
             ],
+            corner: None,
+            source_points: None,
+            downsampled: false,
         }
     }
 
@@ -641,6 +672,9 @@ mod tests {
                     ],
                 ),
             ],
+            corner: None,
+            source_points: None,
+            downsampled: false,
         };
         let bode_spec_res = PlotSpec::from_signals(&bode_plot, &[], 640, 420);
         assert!(bode_spec_res.is_ok());

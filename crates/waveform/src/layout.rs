@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Renderer-agnostic waveform plot layout and min-max pixel-column decimation.
 
+use std::collections::BTreeMap;
+
 use crate::WaveformError;
 use crate::expr::resolve_trace_signal;
 use crate::layout_project::{
-    extract_projected_y, map_x_norm, map_y_norm_for_scale, project_and_decimate, resolve_x_range,
-    resolve_y_range_for_scale,
+    extract_projected_y, finalize_x_range, map_x_norm, map_y_norm_for_scale, project_and_decimate,
+    resolve_x_range, resolve_y_range_for_scale,
 };
-use crate::model::{Plot, ScaleMode};
+use crate::model::{Plot, ScaleMode, WaveformDataset};
 use crate::spec::{
     LineStyle, MAX_PLOT_DIM, MIN_PLOT_DIM, PaneSpec, PlotColor, PlotPoint, PlotRect, PlotSpec,
     ThemePalette, TraceProjection, YAxisSide,
@@ -105,8 +107,27 @@ pub fn clean_plot_title(raw: &str) -> String {
     s.trim().to_owned()
 }
 
-/// Compute a complete [`PlotLayout`] from `plot` and `spec`.
+/// Compute a complete [`PlotLayout`] from a single `plot` and `spec`.
 pub fn build_plot_layout(plot: &Plot, spec: &PlotSpec) -> Result<PlotLayout, WaveformError> {
+    build_layout_inner(|idx| (idx == 0).then_some(plot), 0, spec)
+}
+
+/// Compute a complete [`PlotLayout`] overlaying traces from one or more compatible plots
+/// inside `dataset` (each trace projects against its own `TraceSpec::plot_index`, defaulting to
+/// `primary_plot_index`, onto a shared union X range).
+pub fn build_multi_plot_layout(
+    dataset: &WaveformDataset,
+    primary_plot_index: usize,
+    spec: &PlotSpec,
+) -> Result<PlotLayout, WaveformError> {
+    build_layout_inner(|idx| dataset.plots.get(idx), primary_plot_index, spec)
+}
+
+fn build_layout_inner<'a>(
+    get_plot: impl Fn(usize) -> Option<&'a Plot>,
+    primary_plot_index: usize,
+    spec: &PlotSpec,
+) -> Result<PlotLayout, WaveformError> {
     if spec.width < MIN_PLOT_DIM
         || spec.height < MIN_PLOT_DIM
         || spec.width > MAX_PLOT_DIM
@@ -122,17 +143,63 @@ pub fn build_plot_layout(plot: &Plot, spec: &PlotSpec) -> Result<PlotLayout, Wav
         return Err(WaveformError::InvalidRange);
     }
 
-    plot.validate()?;
-    let x_sig = plot
-        .x_signal()
-        .ok_or_else(|| WaveformError::SignalNotFound("x_axis".to_owned()))?;
-    let xs = plot.x_values().ok_or(WaveformError::NonFiniteAxis)?;
-    if xs.is_empty() {
+    let primary_plot = get_plot(primary_plot_index).ok_or(WaveformError::PlotNotFound)?;
+    primary_plot.validate()?;
+
+    let mut plot_cache: BTreeMap<usize, (&'a Plot, Vec<f64>)> = BTreeMap::new();
+    let primary_xs = primary_plot
+        .x_values()
+        .ok_or(WaveformError::NonFiniteAxis)?;
+    if primary_xs.is_empty() {
         return Err(WaveformError::InvalidRange);
     }
+    plot_cache.insert(primary_plot_index, (primary_plot, primary_xs));
 
-    let x_scale = spec.x_scale.unwrap_or(plot.default_x_scale);
-    let (x_min, x_max) = resolve_x_range(&xs, spec.x_range, x_scale)?;
+    for pane in &spec.panes {
+        for tr in &pane.traces {
+            if !tr.visible {
+                continue;
+            }
+            let src_idx = tr.plot_index.unwrap_or(primary_plot_index);
+            if let std::collections::btree_map::Entry::Vacant(entry) = plot_cache.entry(src_idx) {
+                let p = get_plot(src_idx).ok_or(WaveformError::PlotNotFound)?;
+                p.validate()?;
+                let p_xs = p.x_values().ok_or(WaveformError::NonFiniteAxis)?;
+                if p_xs.is_empty() {
+                    return Err(WaveformError::InvalidRange);
+                }
+                entry.insert((p, p_xs));
+            }
+        }
+    }
+
+    let x_sig = primary_plot
+        .x_signal()
+        .ok_or_else(|| WaveformError::SignalNotFound("x_axis".to_owned()))?;
+    let x_scale = spec.x_scale.unwrap_or(primary_plot.default_x_scale);
+    let (x_min, x_max) = if let Some(explicit) = spec.x_range {
+        resolve_x_range(&[], Some(explicit), x_scale)?
+    } else if plot_cache.len() == 1
+        && let Some((_, xs)) = plot_cache.get(&primary_plot_index)
+    {
+        resolve_x_range(xs, None, x_scale)?
+    } else {
+        let mut min_x = f64::INFINITY;
+        let mut max_x = f64::NEG_INFINITY;
+        for (_, xs) in plot_cache.values() {
+            for &x in xs {
+                if !x.is_finite() {
+                    continue;
+                }
+                if x_scale == ScaleMode::Log10 && x <= 0.0 {
+                    continue;
+                }
+                min_x = min_x.min(x);
+                max_x = max_x.max(x);
+            }
+        }
+        finalize_x_range(min_x, max_x, x_scale)?
+    };
     let x_unit = if x_sig.unit.is_empty() {
         x_sig.kind.default_unit().to_owned()
     } else {
@@ -195,7 +262,16 @@ pub fn build_plot_layout(plot: &Plot, spec: &PlotSpec) -> Result<PlotLayout, Wav
             w: total_w,
             h: pane_h,
         };
-        let pane = build_pane(plot, &xs, x_min, x_max, x_scale, pane_spec, rect, &palette)?;
+        let pane = build_pane(
+            &plot_cache,
+            primary_plot_index,
+            x_min,
+            x_max,
+            x_scale,
+            pane_spec,
+            rect,
+            &palette,
+        )?;
         panes.push(pane);
     }
 
@@ -215,14 +291,27 @@ pub fn build_plot_layout(plot: &Plot, spec: &PlotSpec) -> Result<PlotLayout, Wav
         }
     }
 
-    let clean_title = clean_plot_title(&plot.title);
-    let title = if plot.plot_name.is_empty() {
+    let clean_title = clean_plot_title(&primary_plot.title);
+    let mut title = if primary_plot.plot_name.is_empty() {
         clean_title
     } else if clean_title.is_empty() {
-        plot.plot_name.clone()
+        primary_plot.plot_name.clone()
     } else {
-        format!("{clean_title} — {}", plot.plot_name)
+        format!("{clean_title} — {}", primary_plot.plot_name)
     };
+    if plot_cache.len() > 1 {
+        let tags: Vec<String> = plot_cache
+            .iter()
+            .map(|(&idx, (p, _))| p.display_label(idx))
+            .collect();
+        if !tags.is_empty() {
+            title = if title.is_empty() {
+                format!("[{}]", tags.join(", "))
+            } else {
+                format!("{title} [{}]", tags.join(", "))
+            };
+        }
+    }
 
     Ok(PlotLayout {
         width: spec.width,
@@ -244,6 +333,7 @@ pub fn build_plot_layout(plot: &Plot, spec: &PlotSpec) -> Result<PlotLayout, Wav
 }
 
 struct ResolvedSeries {
+    plot_idx: usize,
     label: String,
     unit: String,
     color: PlotColor,
@@ -255,8 +345,8 @@ struct ResolvedSeries {
 
 #[allow(clippy::too_many_arguments)]
 fn build_pane(
-    plot: &Plot,
-    xs: &[f64],
+    plot_cache: &BTreeMap<usize, (&Plot, Vec<f64>)>,
+    primary_plot_index: usize,
     x_min: f64,
     x_max: f64,
     x_scale: ScaleMode,
@@ -306,14 +396,18 @@ fn build_pane(
     let mut has_right = false;
 
     for (idx, trace_spec) in visible_traces.into_iter().enumerate() {
-        let sig = resolve_trace_signal(plot, &trace_spec.signal)?;
+        let src_idx = trace_spec.plot_index.unwrap_or(primary_plot_index);
+        let (src_plot, src_xs) = plot_cache
+            .get(&src_idx)
+            .ok_or(WaveformError::PlotNotFound)?;
+        let sig = resolve_trace_signal(src_plot, &trace_spec.signal)?;
         let ys = extract_projected_y(&sig, trace_spec.projection);
         let scale_for_side = match trace_spec.y_axis {
             YAxisSide::Left => pane_spec.y_scale,
             YAxisSide::Right => pane_spec.right_y_scale,
         };
         for (p_idx, &y) in ys.iter().enumerate() {
-            let Some(&x) = xs.get(p_idx) else { break };
+            let Some(&x) = src_xs.get(p_idx) else { break };
             if x < x_min || x > x_max || !y.is_finite() {
                 continue;
             }
@@ -355,6 +449,7 @@ fn build_pane(
             .color
             .unwrap_or_else(|| palette.trace_colors[idx % palette.trace_colors.len()]);
         series_list.push(ResolvedSeries {
+            plot_idx: src_idx,
             label,
             unit,
             color,
@@ -413,12 +508,15 @@ fn build_pane(
     let max_cols = (rect.w.ceil() as usize).max(64);
     let mut polylines = Vec::with_capacity(series_list.len());
     for series in series_list {
+        let (_, series_xs) = plot_cache
+            .get(&series.plot_idx)
+            .ok_or(WaveformError::PlotNotFound)?;
         let (trace_ymin, trace_ymax, trace_yscale) = match (series.y_axis, &right_y) {
             (YAxisSide::Right, Some(ra)) => (ra.y_min, ra.y_max, ra.y_scale),
             _ => (y_min, y_max, pane_spec.y_scale),
         };
         let points = project_and_decimate(
-            xs,
+            series_xs,
             &series.ys,
             x_min,
             x_max,
@@ -528,6 +626,9 @@ mod tests {
                     ],
                 ),
             ],
+            corner: None,
+            source_points: None,
+            downsampled: false,
         };
 
         let spec = PlotSpec::from_signals(&plot, &[], 800, 480);
@@ -565,6 +666,9 @@ mod tests {
                 Signal::new_real("time", SignalKind::Time, xs),
                 Signal::new_real("v(spike)", SignalKind::Voltage, ys),
             ],
+            corner: None,
+            source_points: None,
+            downsampled: false,
         };
         let spec = PlotSpec::from_signals(&plot, &["v(spike)"], 640, 360);
         assert!(spec.is_ok());
@@ -610,6 +714,9 @@ mod tests {
                     ],
                 ),
             ],
+            corner: None,
+            source_points: None,
+            downsampled: false,
         };
         let overlay = PaneSpec::bode_overlay(Some("Bode".to_owned()), &[("v(out)", None)]);
         let spec = PlotSpec {
@@ -646,6 +753,9 @@ mod tests {
                 Signal::new_real("v(vdd)", SignalKind::Voltage, vec![3.3]),
                 Signal::new_real("v(mid)", SignalKind::Voltage, vec![1.65]),
             ],
+            corner: None,
+            source_points: None,
+            downsampled: false,
         };
         let mut hidden = TraceSpec::real("v(vdd)");
         hidden.visible = false;
@@ -698,6 +808,9 @@ mod tests {
                 Signal::new_real("time", SignalKind::Time, vec![0.0, 1e-3, 2e-3]),
                 Signal::new_real("v(out)", SignalKind::Voltage, vec![0.0, 1.0, 0.0]),
             ],
+            corner: None,
+            source_points: None,
+            downsampled: false,
         };
         let spec = PlotSpec {
             width: 640,

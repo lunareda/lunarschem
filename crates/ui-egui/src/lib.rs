@@ -43,6 +43,7 @@ mod script_console_ui;
 mod script_highlight;
 pub mod script_snippets;
 pub mod shell;
+mod sim_corners;
 pub mod sim_panel;
 mod symbol_inspector;
 pub mod tabs;

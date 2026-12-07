@@ -235,7 +235,7 @@ fn bridge_m7_storage_ingest_recent_and_export_hooks_round_trip() -> Result<(), S
                 WebFileAction::DownloadSave { .. } => "download_save",
                 WebFileAction::SaveAsDialog { .. } => "save_as",
                 WebFileAction::ExportNetlist { .. } => "export_netlist",
-                WebFileAction::OpenRawDialog => "open_raw",
+                WebFileAction::OpenRawDialog { .. } => "open_raw",
                 WebFileAction::OpenScriptDialog => "open_script",
                 WebFileAction::DownloadBytes { .. } => "download_bytes",
             };
@@ -452,11 +452,12 @@ fn web_platform_handles_raw_import_export_and_web_sim_backends() -> Result<(), S
         file: WebFileIoHost::with_dispatcher(move |action, channel| {
             if let Ok(mut guard) = actions_log.lock() {
                 match &action {
-                    WebFileAction::OpenRawDialog => {
+                    WebFileAction::OpenRawDialog { append } => {
                         guard.push("open_raw".to_owned());
                         channel.push_event(WebFileEvent::RawImported {
                             file_name: "web.raw".to_owned(),
                             bytes: raw_for_file.clone(),
+                            append: *append,
                         });
                     }
                     WebFileAction::DownloadBytes { filename, .. } => {

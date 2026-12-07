@@ -556,6 +556,9 @@ mod tests {
                 Signal::new_real("v(vout)", SignalKind::Voltage, vec![0.0, 1.0, 2.0, 3.0]),
                 Signal::new_real("@r1[i]", SignalKind::Current, vec![0.5, 0.4, 0.3, 0.2]),
             ],
+            corner: None,
+            source_points: None,
+            downsampled: false,
         }
     }
 
@@ -635,6 +638,9 @@ mod tests {
                     vec![Complex64::new(2.0, 0.0), Complex64::new(0.0, -2.0)],
                 ),
             ],
+            corner: None,
+            source_points: None,
+            downsampled: false,
         };
 
         let ratio = resolve_trace_signal(&plot, "db(v(vout) / v(vin))");
@@ -688,6 +694,9 @@ mod tests {
                 Signal::new_real("i(@d1[id])", SignalKind::Current, vec![0.01, 0.02]),
                 Signal::new_real("i(@q1[ic])", SignalKind::Current, vec![0.05, 0.06]),
             ],
+            corner: None,
+            source_points: None,
+            downsampled: false,
         };
         assert!(resolve_trace_signal(&plot, "i(r1)").is_ok());
         assert!(resolve_trace_signal(&plot, "i(d1)").is_ok());

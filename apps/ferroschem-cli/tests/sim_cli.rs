@@ -491,3 +491,97 @@ fn cli_lib_lists_searches_and_inspects_with_png() -> Result<(), Box<dyn std::err
     assert!(fs::metadata(&out_png)?.len() > 100);
     Ok(())
 }
+
+#[test]
+fn cli_sim_streams_raw_overlays_multi_corner_svg_and_measures()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::fmt::Write as _;
+
+    let tmp = TempDirGuard::new("raw_overlay")?;
+    let tt_raw = tmp.path().join("tt.raw");
+    let ff_raw = tmp.path().join("ff.raw");
+    let svg_out = tmp.path().join("overlay.svg");
+
+    let build_tran = |npts: usize, v_scale: f64, dt: f64| -> String {
+        let mut s = format!(
+            "Title: * Stream CLI\nPlotname: Transient Analysis\nFlags: real\nNo. Variables: 3\nNo. Points: {npts}\nVariables:\n\t0\ttime\ttime\n\t1\tv(in)\tvoltage\n\t2\tv(out)\tvoltage\nValues:\n"
+        );
+        for i in 0..npts {
+            let t = (i as f64) * dt;
+            let vin = 3.3;
+            let vout = v_scale * (1.0 - (-t / 1.5e-3).exp());
+            let _ = writeln!(s, "{i}\t{t:.6e}\n\t{vin:.6e}\n\t{vout:.6e}");
+        }
+        s
+    };
+
+    fs::write(&tt_raw, build_tran(64, 3.0, 1e-4))?;
+    fs::write(&ff_raw, build_tran(48, 3.8, 1.2e-4))?;
+
+    let out = Command::new(cli_bin())
+        .args([
+            "sim",
+            "--raw",
+            tt_raw.to_str().ok_or("utf8")?,
+            "--max-points",
+            "16",
+            "--signals",
+            "v(out)",
+            "--overlay-raw",
+            ff_raw.to_str().ok_or("utf8")?,
+            "--plot",
+            svg_out.to_str().ok_or("utf8")?,
+            "--measure",
+            "v(out)",
+            "--json",
+        ])
+        .output()?;
+    assert!(
+        out.status.success(),
+        "cli sim --raw overlay failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let json_out: Value = serde_json::from_slice(&out.stdout)?;
+    let plots = json_out["signals"]["plots"]
+        .as_array()
+        .ok_or("missing signals.plots")?;
+    assert_eq!(plots.len(), 2);
+    assert_eq!(plots[0]["corner"], json!("tt"));
+    assert_eq!(plots[0]["downsampled"], json!(true));
+    assert_eq!(plots[0]["source_points"], json!(64));
+    assert!(plots[0]["point_count"].as_u64().is_some_and(|n| n <= 16));
+    assert_eq!(plots[0]["signals"].as_array().map(Vec::len), Some(2));
+
+    assert_eq!(plots[1]["corner"], json!("ff"));
+    assert_eq!(plots[1]["downsampled"], json!(true));
+    assert_eq!(plots[1]["source_points"], json!(48));
+    assert!(plots[1]["point_count"].as_u64().is_some_and(|n| n <= 16));
+    assert_eq!(plots[1]["signals"].as_array().map(Vec::len), Some(2));
+
+    let corners_meas = json_out["measurements"][0]["corners"]
+        .as_array()
+        .ok_or("missing multi-corner measurements")?;
+    assert_eq!(corners_meas.len(), 2);
+    assert_eq!(corners_meas[0]["corner"], json!("tt"));
+    assert_eq!(corners_meas[1]["corner"], json!("ff"));
+
+    let svg_text = fs::read_to_string(&svg_out)?;
+    assert!(svg_text.starts_with("<svg"));
+    assert!(svg_text.contains("[tt, ff]"));
+    assert!(svg_text.contains("v(out) [tt]"));
+    assert!(svg_text.contains("v(out) [ff]"));
+
+    // Verify `--corner` combined with `--raw` exits with a clean validation error.
+    let bad_corner = Command::new(cli_bin())
+        .args([
+            "sim",
+            "--raw",
+            tt_raw.to_str().ok_or("utf8")?,
+            "--corner",
+            "tt:27:tt",
+        ])
+        .output()?;
+    assert!(!bad_corner.status.success());
+    Ok(())
+}

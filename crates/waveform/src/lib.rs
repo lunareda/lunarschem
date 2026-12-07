@@ -41,17 +41,17 @@ pub mod units;
 pub use expr::{eval_expression, resolve_trace_signal};
 pub use layout::{
     LayoutCursor, LayoutPane, LayoutPolyline, LayoutRightAxis, LayoutTick, PlotLayout,
-    build_plot_layout, clean_plot_title,
+    build_multi_plot_layout, build_plot_layout, clean_plot_title,
 };
 pub use measure::{
     BodeSummary, CursorReadout, EdgeKind, ScalarStats, TraceCursorDelta, analyze_bode,
-    compute_stats, evaluate_cursors, find_crossings, value_at_x,
+    compute_stats, evaluate_cursors, evaluate_multi_plot_cursors, find_crossings, value_at_x,
 };
 pub use model::{
     Complex64, DigitalLevel, MAX_PLOTS_PER_DATASET, MAX_POINTS_PER_SIGNAL, MAX_SIGNALS_PER_PLOT,
     Plot, ScaleMode, Signal, SignalData, SignalKind, WaveformDataset,
 };
-pub use render::{render_plot_png, render_plot_svg};
+pub use render::{render_multi_plot_png, render_multi_plot_svg, render_plot_png, render_plot_svg};
 pub use spec::{
     LineStyle, MAX_PLOT_DIM, MIN_PLOT_DIM, PaneSpec, PlotColor, PlotPoint, PlotRect, PlotSpec,
     PlotTheme, ThemePalette, TraceProjection, TraceSpec, YAxisSide,

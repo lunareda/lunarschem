@@ -239,6 +239,8 @@ pub struct WaveformUiState {
     pub unread_probes: usize,
     pub probe_toast: Option<(String, u16)>,
     pub dataset_revision: Option<u64>,
+    pub overlay_plot_indices: Vec<usize>,
+    pub color_by_corner: bool,
 }
 
 impl Default for WaveformUiState {
@@ -275,6 +277,8 @@ impl Default for WaveformUiState {
             unread_probes: 0,
             probe_toast: None,
             dataset_revision: None,
+            overlay_plot_indices: Vec::new(),
+            color_by_corner: false,
         }
     }
 }
@@ -365,12 +369,56 @@ impl WaveformUiState {
         }
     }
 
+    /// Resolve the ordered list of plot indices overlaid in FerroWave, starting
+    /// with the active plot followed by any additional compatible overlay plots.
+    #[must_use]
+    pub fn effective_overlay_plots(&self, dataset: &WaveformDataset) -> Vec<usize> {
+        if dataset.plots.is_empty() {
+            return Vec::new();
+        }
+        let active_idx = self.active_plot_idx.min(dataset.plots.len() - 1);
+        let compatible = dataset.compatible_plot_indices(active_idx);
+        let mut out = vec![active_idx];
+        for &idx in &self.overlay_plot_indices {
+            if idx != active_idx && compatible.contains(&idx) && !out.contains(&idx) {
+                out.push(idx);
+            }
+        }
+        out
+    }
+
+    /// Toggle whether `plot_idx` participates in the multi-corner overlay strip.
+    pub fn toggle_overlay_plot(&mut self, plot_idx: usize) {
+        if let Some(pos) = self
+            .overlay_plot_indices
+            .iter()
+            .position(|&i| i == plot_idx)
+        {
+            if plot_idx == self.active_plot_idx {
+                if let Some(&replacement) =
+                    self.overlay_plot_indices.iter().find(|&&i| i != plot_idx)
+                {
+                    self.overlay_plot_indices.remove(pos);
+                    self.active_plot_idx = replacement;
+                }
+            } else {
+                self.overlay_plot_indices.remove(pos);
+            }
+        } else {
+            if !self.overlay_plot_indices.contains(&self.active_plot_idx) {
+                self.overlay_plot_indices.push(self.active_plot_idx);
+            }
+            self.overlay_plot_indices.push(plot_idx);
+        }
+    }
+
     /// Reconcile panes, active plot index, and default cursors with `dataset`.
     pub fn reconcile_dataset(&mut self, dataset: &WaveformDataset, revision: u64) {
         if dataset.plots.is_empty() {
             self.panes.clear();
             self.active_pane_idx = None;
             self.active_plot_idx = 0;
+            self.overlay_plot_indices.clear();
             self.dataset_revision = Some(revision);
             return;
         }
@@ -393,9 +441,21 @@ impl WaveformUiState {
             self.active_pane_idx = self.panes.len().checked_sub(1);
         }
 
+        let compatible = dataset.compatible_plot_indices(self.active_plot_idx);
+        self.overlay_plot_indices
+            .retain(|idx| compatible.contains(idx));
+
         if self.dataset_revision != Some(revision) {
             if self.panes.is_empty() {
                 self.seed_default_traces(plot);
+            }
+            let has_multi_corner = compatible.len() > 1
+                && compatible
+                    .iter()
+                    .filter_map(|&idx| dataset.plots.get(idx))
+                    .any(|p| p.corner.is_some());
+            if has_multi_corner {
+                self.overlay_plot_indices = compatible;
             }
             self.x_range = None;
             for pane in &mut self.panes {

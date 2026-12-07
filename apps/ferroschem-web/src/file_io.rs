@@ -120,7 +120,9 @@ pub enum WebFileAction {
         suggested_name: String,
         content: String,
     },
-    OpenRawDialog,
+    OpenRawDialog {
+        append: bool,
+    },
     OpenScriptDialog,
     DownloadBytes {
         filename: String,
@@ -139,6 +141,7 @@ pub enum WebFileEvent {
     RawImported {
         file_name: String,
         bytes: Vec<u8>,
+        append: bool,
     },
     ScriptOpened {
         file: WebPickedFile,
@@ -398,8 +401,8 @@ impl WebFileIoHost {
     }
 
     /// Dispatch a browser binary file picker for `.raw` SPICE waveform files.
-    pub fn dispatch_open_raw_dialog(&self) {
-        self.dispatch_action(WebFileAction::OpenRawDialog);
+    pub fn dispatch_open_raw_dialog(&self, append: bool) {
+        self.dispatch_action(WebFileAction::OpenRawDialog { append });
     }
 
     /// Dispatch a browser text file picker for `.lua` or `.tcl` Script Console scripts.
@@ -433,8 +436,12 @@ impl WebFileIoHost {
                 WebFileEvent::Opened { source, files } => {
                     self.apply_opened_batch(ui, source, files);
                 }
-                WebFileEvent::RawImported { file_name, bytes } => {
-                    ui.deliver_raw_import(&file_name, &bytes);
+                WebFileEvent::RawImported {
+                    file_name,
+                    bytes,
+                    append,
+                } => {
+                    ui.deliver_raw_import_with_options(&file_name, &bytes, append, None);
                 }
                 WebFileEvent::ScriptOpened { file } => {
                     if let Some(declared) = file.declared_size_bytes
@@ -529,7 +536,7 @@ impl WebFileIoHost {
                     });
                 }
                 WebFileAction::OpenDialog
-                | WebFileAction::OpenRawDialog
+                | WebFileAction::OpenRawDialog { .. }
                 | WebFileAction::OpenScriptDialog
                 | WebFileAction::SaveHandle { .. } => {
                     self.channel.push_event(WebFileEvent::Error(

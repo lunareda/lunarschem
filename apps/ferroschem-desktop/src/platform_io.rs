@@ -7,11 +7,11 @@
 
 use std::collections::BTreeSet;
 use std::fs::{self, File};
-use std::io::Read;
+use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ferroschem_sim::{MAX_RAW_BYTES, SimRequest};
+use ferroschem_sim::SimRequest;
 use ferroschem_ui_egui::{
     AppView, FerroSchemUi, NativeLibraryProvider, NetlistExportFormat, PlatformRequest,
     builtin_samples, file_name_from_path, infer_export_format,
@@ -444,14 +444,15 @@ pub(crate) fn process_platform_requests(
                 Ok(())
             }
             PlatformRequest::TestSimBridge { .. } => Ok(()),
-            PlatformRequest::ImportRawFile => match dialogs.pick_open_raw() {
-                Some(path) => match read_bounded_bytes(&path, MAX_RAW_BYTES) {
-                    Ok(bytes) => {
+            PlatformRequest::ImportRawFile { append } => match dialogs.pick_open_raw() {
+                Some(path) => match File::open(&path) {
+                    Ok(file) => {
                         let name = file_name_from_path(&path.to_string_lossy()).to_owned();
-                        ui.deliver_raw_import(&name, &bytes);
+                        let reader = BufReader::with_capacity(64 * 1024, file);
+                        ui.deliver_raw_stream(&name, reader, append, None);
                         Ok(())
                     }
-                    Err(err) => Err(err),
+                    Err(e) => Err(format!("failed to open {}: {e}", path.display())),
                 },
                 None => Ok(()),
             },

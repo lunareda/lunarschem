@@ -7,8 +7,8 @@ use egui::{
     Shape, Stroke, StrokeKind, Vec2,
 };
 use ferroschem_waveform::{
-    LineStyle, MAX_PLOT_DIM, MIN_PLOT_DIM, Plot, PlotColor, PlotLayout, PlotTheme, SignalData,
-    build_plot_layout, format_si, resolve_trace_signal, value_at_x,
+    LineStyle, MAX_PLOT_DIM, MIN_PLOT_DIM, PlotColor, PlotLayout, PlotTheme, SignalData,
+    WaveformDataset, build_multi_plot_layout, format_si, resolve_trace_signal, value_at_x,
 };
 
 use crate::theme::UiTheme;
@@ -45,7 +45,7 @@ enum HeaderAction {
 /// zone-aware right-click context menus.
 pub fn paint_waveform_canvas(
     ui: &mut egui::Ui,
-    plot: &Plot,
+    dataset: &WaveformDataset,
     state: &mut WaveformUiState,
     plot_theme: PlotTheme,
     ui_theme: &UiTheme,
@@ -57,11 +57,23 @@ pub fn paint_waveform_canvas(
     );
     let response = ui.allocate_rect(rect, Sense::click_and_drag());
 
+    let active_idx = state
+        .active_plot_idx
+        .min(dataset.plots.len().saturating_sub(1));
+    let Some(plot) = dataset.plots.get(active_idx) else {
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(rect, CornerRadius::same(4), ui_theme.surface_elevated);
+        return WaveformCanvasOutput {
+            canvas_rect: rect,
+            hovered_x: None,
+        };
+    };
+
     let width_px = (rect.width().round() as u32).clamp(MIN_PLOT_DIM, MAX_PLOT_DIM);
     let height_px = (rect.height().round() as u32).clamp(MIN_PLOT_DIM, MAX_PLOT_DIM);
 
     let Some((spec, mappings)) =
-        build_active_plot_spec_with_map(plot, state, width_px, height_px, plot_theme)
+        build_active_plot_spec_with_map(dataset, state, width_px, height_px, plot_theme)
     else {
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, CornerRadius::same(4), ui_theme.surface_elevated);
@@ -78,7 +90,7 @@ pub fn paint_waveform_canvas(
         };
     };
 
-    let layout = match build_plot_layout(plot, &spec) {
+    let layout = match build_multi_plot_layout(dataset, active_idx, &spec) {
         Ok(l) => l,
         Err(err) => {
             let painter = ui.painter_at(rect);
@@ -189,7 +201,7 @@ pub fn paint_waveform_canvas(
         &header_buttons,
         hovered_pos,
         hovered_x,
-        plot,
+        dataset,
     );
 
     WaveformCanvasOutput {
@@ -276,7 +288,7 @@ fn paint_layout_into_egui(
     header_buttons: &[(Rect, HeaderAction)],
     hovered_pos: Option<Pos2>,
     hovered_x: Option<f64>,
-    plot: &Plot,
+    dataset: &WaveformDataset,
 ) {
     let pal = layout.palette;
     let outer = Rect::from_min_size(origin, Vec2::new(layout.width as f32, layout.height as f32));
@@ -449,13 +461,11 @@ fn paint_layout_into_egui(
                     ),
                     StrokeKind::Inside,
                 );
-                painter.line_segment(
-                    [
-                        Pos2::new(chip.left() + 4.0, chip.center().y),
-                        Pos2::new(chip.left() + 12.0, chip.center().y),
-                    ],
-                    Stroke::new(2.0_f32, col),
-                );
+                let swatch = [
+                    Pos2::new(chip.left() + 4.0, chip.center().y),
+                    Pos2::new(chip.left() + 12.0, chip.center().y),
+                ];
+                paint_styled_polyline(painter, &swatch, Stroke::new(2.0_f32, col), poly.line_style);
                 painter.galley(
                     Pos2::new(chip.left() + 15.0, ly),
                     galley,
@@ -607,32 +617,53 @@ fn paint_layout_into_egui(
             [Pos2::new(pos.x, top_y), Pos2::new(pos.x, bot_y)],
             Stroke::new(1.0_f32, to_color32(pal.text_muted).linear_multiply(0.6)),
         );
-        if let Some(xs) = plot.x_values() {
-            let mut lines = vec![format!("x = {}", format_si(hx, &layout.x_unit, 3))];
-            for pane in &state.panes {
-                for tr in pane.traces.iter().filter(|t| t.visible).take(4) {
-                    if let Ok(sig) = resolve_trace_signal(plot, &tr.expr) {
-                        let name = tr.display_name();
-                        match &sig.data {
-                            SignalData::Real(ys) => {
-                                if let Some(v) = value_at_x(&xs, ys, hx) {
-                                    lines.push(format!("{name} = {}", format_si(v, &sig.unit, 3)));
-                                }
+        let overlay_plots = state.effective_overlay_plots(dataset);
+        let multi_corner = overlay_plots.len() > 1;
+        let mut lines = vec![format!("x = {}", format_si(hx, &layout.x_unit, 3))];
+        let mut entry_count = 0usize;
+        'outer: for pane in &state.panes {
+            for tr in pane.traces.iter().filter(|t| t.visible) {
+                for &p_idx in &overlay_plots {
+                    let Some(src_plot) = dataset.plots.get(p_idx) else {
+                        continue;
+                    };
+                    let Some(xs) = src_plot.x_values() else {
+                        continue;
+                    };
+                    let Ok(sig) = resolve_trace_signal(src_plot, &tr.expr) else {
+                        continue;
+                    };
+                    let name = if multi_corner {
+                        format!("{} [{}]", tr.display_name(), src_plot.display_label(p_idx))
+                    } else {
+                        tr.display_name().to_owned()
+                    };
+                    match &sig.data {
+                        SignalData::Real(ys) => {
+                            if let Some(v) = value_at_x(&xs, ys, hx) {
+                                lines.push(format!("{name} = {}", format_si(v, &sig.unit, 3)));
+                                entry_count += 1;
                             }
-                            SignalData::Complex(cs) => {
-                                let mags: Vec<f64> = cs.iter().map(|c| c.magnitude_db()).collect();
-                                let phs: Vec<f64> = cs.iter().map(|c| c.phase_deg()).collect();
-                                if let (Some(db), Some(deg)) =
-                                    (value_at_x(&xs, &mags, hx), value_at_x(&xs, &phs, hx))
-                                {
-                                    lines.push(format!("|{name}| = {db:.2} dB  ({deg:.1}°)"));
-                                }
-                            }
-                            SignalData::Digital(_) => {}
                         }
+                        SignalData::Complex(cs) => {
+                            let mags: Vec<f64> = cs.iter().map(|c| c.magnitude_db()).collect();
+                            let phs: Vec<f64> = cs.iter().map(|c| c.phase_deg()).collect();
+                            if let (Some(db), Some(deg)) =
+                                (value_at_x(&xs, &mags, hx), value_at_x(&xs, &phs, hx))
+                            {
+                                lines.push(format!("|{name}| = {db:.2} dB  ({deg:.1}°)"));
+                                entry_count += 1;
+                            }
+                        }
+                        SignalData::Digital(_) => {}
+                    }
+                    if entry_count >= 6 {
+                        break 'outer;
                     }
                 }
             }
+        }
+        if lines.len() > 1 {
             let tip_text = lines.join("\n");
             let galley = painter.layout(
                 tip_text,

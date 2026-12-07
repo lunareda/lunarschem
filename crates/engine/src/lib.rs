@@ -44,7 +44,7 @@ use std::sync::Arc;
 
 use ferroschem_core::{Document, Point, Properties, Schematic};
 use ferroschem_render::MemoryLibrary;
-use ferroschem_sim::{AnalysisConfig, SimBackend};
+use ferroschem_sim::{AnalysisConfig, CornerSpec, SimBackend};
 use ferroschem_waveform::WaveformDataset;
 use serde_json::Value;
 
@@ -118,6 +118,7 @@ pub struct Session {
     proposals: VecDeque<StagedProposal>,
     next_proposal_id: u64,
     sim_config: AnalysisConfig,
+    sim_corners: Vec<CornerSpec>,
     sim_dataset: Option<WaveformDataset>,
     sim_last_deck: Option<String>,
     sim_last_log: Option<String>,
@@ -163,6 +164,7 @@ impl Default for Session {
             proposals: VecDeque::new(),
             next_proposal_id: 1,
             sim_config: AnalysisConfig::default(),
+            sim_corners: Vec::new(),
             sim_dataset: None,
             sim_last_deck: None,
             sim_last_log: None,
@@ -271,6 +273,12 @@ impl Session {
     #[must_use]
     pub const fn sim_config(&self) -> &AnalysisConfig {
         &self.sim_config
+    }
+
+    /// Read-only view of the configured PVT / sweep corners.
+    #[must_use]
+    pub fn sim_corners(&self) -> &[CornerSpec] {
+        &self.sim_corners
     }
 
     /// Read-only view of the latest loaded simulation [`WaveformDataset`].
@@ -460,6 +468,10 @@ impl Session {
             "sim.run" => self.cmd_sim_run(params),
             "sim.load_raw" => self.cmd_sim_load_raw(params),
             "sim.clear" => Ok(self.cmd_sim_clear()),
+            "sim.corners.list" => self.cmd_sim_corners_list(),
+            "sim.corners.set" => self.cmd_sim_corners_set(params),
+            "sim.corners.prepare" => self.cmd_sim_corners_prepare(params),
+            "sim.corners.run" => self.cmd_sim_corners_run(params),
             "sim.signals" => self.cmd_sim_signals(),
             "sim.sample" => self.cmd_sim_sample(params),
             "sim.measure" => self.cmd_sim_measure(params),
