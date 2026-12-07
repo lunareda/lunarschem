@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use egui::{Color32, CornerRadius, FontId, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
-use ferroschem_core::{Document, Point, Rotation, Schematic, Symbol};
+use ferroschem_core::{Document, Graphics, Point, Rotation, Schematic, Symbol};
 use ferroschem_engine::SelectionSet;
 use ferroschem_render::{
     BoundingBox, Camera2d, HasBounds, SymbolResolver, symbol_body_bounds, transform_symbol_point,
@@ -37,7 +37,7 @@ pub(crate) fn paint_selection_highlights(
         );
     };
 
-    match doc {
+    let doc_graphics = match doc {
         Document::Schematic(sch) => {
             for &idx in &selection.instances {
                 if let Some(inst) = sch.instances.get(idx) {
@@ -63,6 +63,7 @@ pub(crate) fn paint_selection_highlights(
                     paint_box(wb);
                 }
             }
+            &sch.graphics
         }
         Document::Symbol(sym) => {
             for &idx in &selection.pins {
@@ -74,6 +75,61 @@ pub(crate) fn paint_selection_highlights(
                     paint_box(wb);
                 }
             }
+            &sym.graphics
+        }
+    };
+
+    paint_graphic_boxes(doc_graphics, selection, &paint_box);
+}
+
+fn paint_graphic_boxes(
+    graphics: &Graphics,
+    selection: &SelectionSet,
+    paint_box: &dyn Fn(BoundingBox),
+) {
+    for &idx in &selection.lines {
+        if let Some(wb) = graphics
+            .lines
+            .get(idx)
+            .and_then(|item| item.bounds().map(|b| b.pad(4.0)))
+        {
+            paint_box(wb);
+        }
+    }
+    for &idx in &selection.rects {
+        if let Some(wb) = graphics
+            .rects
+            .get(idx)
+            .and_then(|item| item.bounds().map(|b| b.pad(4.0)))
+        {
+            paint_box(wb);
+        }
+    }
+    for &idx in &selection.arcs {
+        if let Some(wb) = graphics
+            .arcs
+            .get(idx)
+            .and_then(|item| item.bounds().map(|b| b.pad(4.0)))
+        {
+            paint_box(wb);
+        }
+    }
+    for &idx in &selection.polygons {
+        if let Some(wb) = graphics
+            .polygons
+            .get(idx)
+            .and_then(|item| item.bounds().map(|b| b.pad(4.0)))
+        {
+            paint_box(wb);
+        }
+    }
+    for &idx in &selection.texts {
+        if let Some(wb) = graphics
+            .texts
+            .get(idx)
+            .and_then(|item| item.bounds().map(|b| b.pad(6.0)))
+        {
+            paint_box(wb);
         }
     }
 }
@@ -134,7 +190,59 @@ pub(crate) fn paint_hover_highlight(
                 paint_box(wb);
             }
         }
+        (doc, HitTarget::Line(idx)) => {
+            if let Some(wb) = doc_graphics(doc)
+                .lines
+                .get(idx)
+                .and_then(|item| item.bounds().map(|b| b.pad(4.0)))
+            {
+                paint_box(wb);
+            }
+        }
+        (doc, HitTarget::Rect(idx)) => {
+            if let Some(wb) = doc_graphics(doc)
+                .rects
+                .get(idx)
+                .and_then(|item| item.bounds().map(|b| b.pad(4.0)))
+            {
+                paint_box(wb);
+            }
+        }
+        (doc, HitTarget::Arc(idx)) => {
+            if let Some(wb) = doc_graphics(doc)
+                .arcs
+                .get(idx)
+                .and_then(|item| item.bounds().map(|b| b.pad(4.0)))
+            {
+                paint_box(wb);
+            }
+        }
+        (doc, HitTarget::Polygon(idx)) => {
+            if let Some(wb) = doc_graphics(doc)
+                .polygons
+                .get(idx)
+                .and_then(|item| item.bounds().map(|b| b.pad(4.0)))
+            {
+                paint_box(wb);
+            }
+        }
+        (doc, HitTarget::Text(idx)) => {
+            if let Some(wb) = doc_graphics(doc)
+                .texts
+                .get(idx)
+                .and_then(|item| item.bounds().map(|b| b.pad(6.0)))
+            {
+                paint_box(wb);
+            }
+        }
         _ => {}
+    }
+}
+
+fn doc_graphics(doc: &Document) -> &Graphics {
+    match doc {
+        Document::Schematic(sch) => &sch.graphics,
+        Document::Symbol(sym) => &sym.graphics,
     }
 }
 
@@ -487,46 +595,120 @@ pub(crate) fn paint_drag_move_ghost(
     delta: Point,
     color: Color32,
 ) {
-    let Some(sch) = doc.as_schematic() else {
-        return;
-    };
     let wire_stroke = Stroke::new(1.8_f32, color);
     let outline_stroke = Stroke::new(1.0_f32, color.linear_multiply(0.6));
-    for &idx in &selection.wires {
-        if let Some(w) = sch.wires.get(idx) {
-            let sa = to_pos2(camera.world_to_screen(Point::new(w.a.x + delta.x, w.a.y + delta.y)));
-            let sb = to_pos2(camera.world_to_screen(Point::new(w.b.x + delta.x, w.b.y + delta.y)));
+    let graphics = match doc {
+        Document::Schematic(sch) => {
+            for &idx in &selection.wires {
+                if let Some(w) = sch.wires.get(idx) {
+                    let sa = to_pos2(
+                        camera.world_to_screen(Point::new(w.a.x + delta.x, w.a.y + delta.y)),
+                    );
+                    let sb = to_pos2(
+                        camera.world_to_screen(Point::new(w.b.x + delta.x, w.b.y + delta.y)),
+                    );
+                    paint_dashed_or_solid_segment(painter, sa, sb, wire_stroke, Some(6.0), 1.0);
+                }
+            }
+            let sch_ctx = Some((sch, resolver, Some(selection)));
+            for &idx in &selection.instances {
+                if let Some(inst) = sch.instances.get(idx) {
+                    let shifted = Point::new(inst.pos.x + delta.x, inst.pos.y + delta.y);
+                    let sym = inst
+                        .embedded_symbol
+                        .as_ref()
+                        .or_else(|| resolver.resolve_symbol(&inst.symbol));
+                    if let Some(sym) = sym {
+                        paint_symbol_ghost(
+                            painter, camera, sym, shifted, inst.rot, inst.flip, color, sch_ctx,
+                        );
+                    }
+                    if let Some(wb) = sym
+                        .and_then(|s| symbol_body_bounds(s).or_else(|| s.bounds()))
+                        .and_then(|b| b.transform(shifted, inst.rot, inst.flip))
+                        .or_else(|| BoundingBox::from_point(shifted).map(|b| b.pad(10.0)))
+                        && let Some(sb) = camera.world_to_screen_bounds(&wb)
+                    {
+                        let rect = Rect::from_min_max(to_pos2(sb.min), to_pos2(sb.max)).expand(3.0);
+                        painter.rect(
+                            rect,
+                            CornerRadius::same(4),
+                            color.linear_multiply(0.06),
+                            outline_stroke,
+                            StrokeKind::Outside,
+                        );
+                    }
+                }
+            }
+            &sch.graphics
+        }
+        Document::Symbol(sym) => {
+            for &idx in &selection.pins {
+                if let Some(pin) = sym.pins.get(idx) {
+                    let sp = to_pos2(
+                        camera
+                            .world_to_screen(Point::new(pin.pos.x + delta.x, pin.pos.y + delta.y)),
+                    );
+                    let side = (pin.size.x.max(pin.size.y) * camera.zoom).clamp(6.0, 14.0) as f32;
+                    painter.rect_stroke(
+                        Rect::from_center_size(sp, Vec2::splat(side)),
+                        CornerRadius::ZERO,
+                        wire_stroke,
+                        StrokeKind::Middle,
+                    );
+                }
+            }
+            &sym.graphics
+        }
+    };
+
+    for &idx in &selection.lines {
+        if let Some(line) = graphics.lines.get(idx) {
+            let sa =
+                to_pos2(camera.world_to_screen(Point::new(line.a.x + delta.x, line.a.y + delta.y)));
+            let sb =
+                to_pos2(camera.world_to_screen(Point::new(line.b.x + delta.x, line.b.y + delta.y)));
             paint_dashed_or_solid_segment(painter, sa, sb, wire_stroke, Some(6.0), 1.0);
         }
     }
-    let sch_ctx = Some((sch, resolver, Some(selection)));
-    for &idx in &selection.instances {
-        if let Some(inst) = sch.instances.get(idx) {
-            let shifted = Point::new(inst.pos.x + delta.x, inst.pos.y + delta.y);
-            let sym = inst
-                .embedded_symbol
-                .as_ref()
-                .or_else(|| resolver.resolve_symbol(&inst.symbol));
-            if let Some(sym) = sym {
-                paint_symbol_ghost(
-                    painter, camera, sym, shifted, inst.rot, inst.flip, color, sch_ctx,
-                );
-            }
-            if let Some(wb) = sym
-                .and_then(|s| symbol_body_bounds(s).or_else(|| s.bounds()))
-                .and_then(|b| b.transform(shifted, inst.rot, inst.flip))
-                .or_else(|| BoundingBox::from_point(shifted).map(|b| b.pad(10.0)))
-                && let Some(sb) = camera.world_to_screen_bounds(&wb)
-            {
-                let rect = Rect::from_min_max(to_pos2(sb.min), to_pos2(sb.max)).expand(3.0);
-                painter.rect(
-                    rect,
-                    CornerRadius::same(4),
-                    color.linear_multiply(0.06),
-                    outline_stroke,
-                    StrokeKind::Outside,
-                );
-            }
+    for &idx in &selection.rects {
+        if let Some(r) = graphics.rects.get(idx) {
+            let sa = to_pos2(camera.world_to_screen(Point::new(r.a.x + delta.x, r.a.y + delta.y)));
+            let sb = to_pos2(camera.world_to_screen(Point::new(r.b.x + delta.x, r.b.y + delta.y)));
+            painter.rect_stroke(
+                Rect::from_two_pos(sa, sb),
+                CornerRadius::ZERO,
+                wire_stroke,
+                StrokeKind::Middle,
+            );
+        }
+    }
+    for &idx in &selection.arcs {
+        if let Some(arc) = graphics.arcs.get(idx) {
+            let sc = to_pos2(
+                camera.world_to_screen(Point::new(arc.center.x + delta.x, arc.center.y + delta.y)),
+            );
+            let r_px = (arc.radius * camera.zoom) as f32;
+            painter.circle_stroke(sc, r_px.max(2.0), wire_stroke);
+        }
+    }
+    for &idx in &selection.polygons {
+        if let Some(poly) = graphics.polygons.get(idx)
+            && poly.points.len() >= 2
+        {
+            let pts: Vec<Pos2> = poly
+                .points
+                .iter()
+                .map(|p| to_pos2(camera.world_to_screen(Point::new(p.x + delta.x, p.y + delta.y))))
+                .collect();
+            painter.add(Shape::line(pts, wire_stroke));
+        }
+    }
+    for &idx in &selection.texts {
+        if let Some(t) = graphics.texts.get(idx) {
+            let sp =
+                to_pos2(camera.world_to_screen(Point::new(t.pos.x + delta.x, t.pos.y + delta.y)));
+            painter.circle_stroke(sp, 5.0, outline_stroke);
         }
     }
 }

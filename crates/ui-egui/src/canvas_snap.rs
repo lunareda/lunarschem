@@ -2,7 +2,7 @@
 //! Geometric hit-testing and magnetic wire snapping (`Pin`,
 //! `WireEndpoint`, `WireBody`, `Grid`, and orthogonal alignment assist).
 
-use ferroschem_core::{Document, Instance, Point, transform_symbol_point};
+use ferroschem_core::{Document, Graphics, Instance, Point, transform_symbol_point};
 use ferroschem_render::{BoundingBox, HasBounds, SymbolResolver, symbol_body_bounds};
 
 /// Single geometric hit result from clicking on the canvas.
@@ -13,6 +13,11 @@ pub enum HitTarget {
     Instance(usize),
     Wire(usize),
     Pin(usize),
+    Line(usize),
+    Rect(usize),
+    Arc(usize),
+    Polygon(usize),
+    Text(usize),
 }
 
 /// Magnetic snap target category during wire drawing and placement.
@@ -261,7 +266,7 @@ pub fn hit_test_document(
                     return HitTarget::Instance(idx);
                 }
             }
-            HitTarget::None
+            hit_test_graphics(&sch.graphics, world_pt, tolerance_world)
         }
         Document::Symbol(sym) => {
             for (idx, pin) in sym.pins.iter().enumerate() {
@@ -270,9 +275,77 @@ pub fn hit_test_document(
                     return HitTarget::Pin(idx);
                 }
             }
-            HitTarget::None
+            hit_test_graphics(&sym.graphics, world_pt, tolerance_world)
         }
     }
+}
+
+fn hit_test_graphics(graphics: &Graphics, world_pt: Point, tol: f64) -> HitTarget {
+    let text_pad = tol.max(8.0);
+    for (idx, text) in graphics.texts.iter().enumerate() {
+        if HasBounds::bounds(text).is_some_and(|b| b.pad(text_pad).contains(world_pt)) {
+            return HitTarget::Text(idx);
+        }
+    }
+    for (idx, line) in graphics.lines.iter().enumerate() {
+        if point_to_segment_distance(world_pt, line.a, line.b) <= tol {
+            return HitTarget::Line(idx);
+        }
+    }
+    for (idx, arc) in graphics.arcs.iter().enumerate() {
+        let dist = (world_pt.x - arc.center.x).hypot(world_pt.y - arc.center.y);
+        if (dist - arc.radius).abs() <= tol && angle_in_arc(world_pt, arc) {
+            return HitTarget::Arc(idx);
+        }
+    }
+    for (idx, poly) in graphics.polygons.iter().enumerate() {
+        let edge_hit = poly
+            .points
+            .windows(2)
+            .any(|seg| point_to_segment_distance(world_pt, seg[0], seg[1]) <= tol);
+        if edge_hit {
+            return HitTarget::Polygon(idx);
+        }
+        if poly.props.get("fill").is_some_and(|v| v == "true")
+            && HasBounds::bounds(poly).is_some_and(|b| b.contains(world_pt))
+        {
+            return HitTarget::Polygon(idx);
+        }
+    }
+    for (idx, rect) in graphics.rects.iter().enumerate() {
+        if let Some(b) = BoundingBox::from_points(rect.a, rect.b)
+            && b.pad(tol).contains(world_pt)
+        {
+            let on_edge = (world_pt.x - b.min.x).abs() <= tol
+                || (world_pt.x - b.max.x).abs() <= tol
+                || (world_pt.y - b.min.y).abs() <= tol
+                || (world_pt.y - b.max.y).abs() <= tol;
+            if on_edge || b.contains(world_pt) {
+                return HitTarget::Rect(idx);
+            }
+        }
+    }
+    HitTarget::None
+}
+
+fn angle_in_arc(pt: Point, arc: &ferroschem_core::Arc) -> bool {
+    if arc.arc_angle.abs() >= 360.0 {
+        return true;
+    }
+    let dx = pt.x - arc.center.x;
+    let dy = -(pt.y - arc.center.y);
+    if dx.hypot(dy) <= 1e-6 {
+        return false;
+    }
+    let angle = dy.atan2(dx).to_degrees().rem_euclid(360.0);
+    let (start, sweep) = if arc.arc_angle < 0.0 {
+        (arc.start_angle + arc.arc_angle, -arc.arc_angle)
+    } else {
+        (arc.start_angle, arc.arc_angle)
+    };
+    let s = start.rem_euclid(360.0);
+    let rel = (angle - s).rem_euclid(360.0);
+    rel <= sweep + 8.0 || (360.0 - rel) <= 8.0
 }
 
 #[cfg(test)]

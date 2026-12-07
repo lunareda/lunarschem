@@ -46,6 +46,12 @@ pub fn show_top_app_bar(
                     }
                     layout.register("file.new");
 
+                    if ui.button("New Symbol").clicked() {
+                        ui_state.open_new_symbol_tab();
+                        ui.close_menu();
+                    }
+                    layout.register("file.new_symbol");
+
                     if ui.button(format!("Open...   [{mod_key}O]")).clicked() {
                         ui_state.request_open_file();
                         ui.close_menu();
@@ -93,6 +99,21 @@ pub fn show_top_app_bar(
                         ui.close_menu();
                     }
                     layout.register("file.export_vhdl");
+
+                    if can_export_netlist {
+                        ui.separator();
+                        if ui.button("Make Symbol from Schematic").clicked() {
+                            let _ = ui_state.make_symbol_from_active_schematic("classic");
+                            ui.close_menu();
+                        }
+                        layout.register("file.make_symbol");
+
+                        if ui.button("Make Symbol (Power Top/Bottom)").clicked() {
+                            let _ = ui_state.make_symbol_from_active_schematic("power_tb");
+                            ui.close_menu();
+                        }
+                        layout.register("file.make_symbol_power_tb");
+                    }
 
                     ui.separator();
 
@@ -488,15 +509,13 @@ pub fn show_floating_ribbon(
                     }
                     layout.register("ribbon.tab.view");
 
-                    if is_schematic {
-                        if ui
-                            .selectable_label(ui_state.ribbon_tab == RibbonTab::Edit, "Edit")
-                            .clicked()
-                        {
-                            ui_state.ribbon_tab = RibbonTab::Edit;
-                        }
-                        layout.register("ribbon.tab.edit");
+                    if ui
+                        .selectable_label(ui_state.ribbon_tab == RibbonTab::Edit, "Edit")
+                        .clicked()
+                    {
+                        ui_state.ribbon_tab = RibbonTab::Edit;
                     }
+                    layout.register("ribbon.tab.edit");
 
                     if ui
                         .selectable_label(ui_state.ribbon_tab == RibbonTab::Inspect, "Inspect")
@@ -617,93 +636,98 @@ fn show_edit_ribbon(
     }
     layout.register("ribbon.tool.box_select");
 
-    if icon_label_button(
-        ui,
-        IconId::Wire,
-        "Wire [W]",
-        ui_state.active_tool == ActiveTool::Wire,
-        theme.text_primary,
-    )
-    .clicked()
-    {
-        ui_state.set_tool(ActiveTool::Wire);
-    }
-    layout.register("ribbon.tool.wire");
-
-    if ui_state.active_tool == ActiveTool::Wire {
-        if ui
-            .small_button(ui_state.wire_draw.elbow.short_label())
-            .on_hover_text("Flip Manhattan elbow [Space]")
-            .clicked()
+    let is_schematic = ui_state.session.document.as_schematic().is_some();
+    if is_schematic {
+        if icon_label_button(
+            ui,
+            IconId::Wire,
+            "Wire [W]",
+            ui_state.active_tool == ActiveTool::Wire,
+            theme.text_primary,
+        )
+        .clicked()
         {
-            ui_state.wire_draw.elbow = ui_state.wire_draw.elbow.toggle();
-            ui_state.wire_draw.elbow_locked = true;
+            ui_state.set_tool(ActiveTool::Wire);
         }
-        layout.register("ribbon.wire.elbow");
-    }
+        layout.register("ribbon.tool.wire");
 
-    if icon_label_button(
-        ui,
-        IconId::Search,
-        "Components [A]",
-        ui_state.component_picker.open,
-        theme.text_primary,
-    )
-    .clicked()
-    {
-        ui_state.open_component_picker();
-    }
-    layout.register("ribbon.tool.components");
-
-    if icon_label_button(
-        ui,
-        IconId::Place,
-        "Place [I]",
-        ui_state.active_tool == ActiveTool::Place,
-        theme.text_primary,
-    )
-    .clicked()
-    {
-        ui_state.set_tool(ActiveTool::Place);
-    }
-    layout.register("ribbon.tool.place");
-
-    if ui_state.active_tool == ActiveTool::Place {
-        let mut symbols: Vec<String> = ui_state
-            .session
-            .library
-            .symbol_names()
-            .into_iter()
-            .take(5)
-            .map(str::to_owned)
-            .collect();
-        if symbols.is_empty() {
-            symbols = ferroschem_engine::builtin_fundamentals()
-                .entries
-                .iter()
-                .take(5)
-                .map(|e| e.id.clone())
-                .collect();
-        }
-        for sym_key in symbols {
-            let short = sym_key.rsplit('/').next().unwrap_or(sym_key.as_str());
-            let active = ui_state.place_tool.symbol == sym_key;
-            if ui.selectable_label(active, short).clicked() {
-                ui_state.place_tool.symbol = sym_key.clone();
-                ui_state.place_tool.prop_overrides.clear();
+        if ui_state.active_tool == ActiveTool::Wire {
+            if ui
+                .small_button(ui_state.wire_draw.elbow.short_label())
+                .on_hover_text("Flip Manhattan elbow [Space]")
+                .clicked()
+            {
+                ui_state.wire_draw.elbow = ui_state.wire_draw.elbow.toggle();
+                ui_state.wire_draw.elbow_locked = true;
             }
-            layout.register(format!("ribbon.place.sym.{sym_key}"));
+            layout.register("ribbon.wire.elbow");
         }
-        ui.label(
-            RichText::new(format!(
-                "{}°{}",
-                ui_state.place_tool.rot.degrees(),
-                if ui_state.place_tool.flip { " F" } else { "" }
-            ))
-            .small()
-            .color(theme.text_muted),
-        );
+
+        if icon_label_button(
+            ui,
+            IconId::Search,
+            "Components [A]",
+            ui_state.component_picker.open,
+            theme.text_primary,
+        )
+        .clicked()
+        {
+            ui_state.open_component_picker();
+        }
+        layout.register("ribbon.tool.components");
+
+        if icon_label_button(
+            ui,
+            IconId::Place,
+            "Place [I]",
+            ui_state.active_tool == ActiveTool::Place,
+            theme.text_primary,
+        )
+        .clicked()
+        {
+            ui_state.set_tool(ActiveTool::Place);
+        }
+        layout.register("ribbon.tool.place");
+
+        if ui_state.active_tool == ActiveTool::Place {
+            let mut symbols: Vec<String> = ui_state
+                .session
+                .library
+                .symbol_names()
+                .into_iter()
+                .take(5)
+                .map(str::to_owned)
+                .collect();
+            if symbols.is_empty() {
+                symbols = ferroschem_engine::builtin_fundamentals()
+                    .entries
+                    .iter()
+                    .take(5)
+                    .map(|e| e.id.clone())
+                    .collect();
+            }
+            for sym_key in symbols {
+                let short = sym_key.rsplit('/').next().unwrap_or(sym_key.as_str());
+                let active = ui_state.place_tool.symbol == sym_key;
+                if ui.selectable_label(active, short).clicked() {
+                    ui_state.place_tool.symbol = sym_key.clone();
+                    ui_state.place_tool.prop_overrides.clear();
+                }
+                layout.register(format!("ribbon.place.sym.{sym_key}"));
+            }
+            ui.label(
+                RichText::new(format!(
+                    "{}°{}",
+                    ui_state.place_tool.rot.degrees(),
+                    if ui_state.place_tool.flip { " F" } else { "" }
+                ))
+                .small()
+                .color(theme.text_muted),
+            );
+        }
     }
+
+    crate::canvas_draw::show_symbol_draw_ribbon(ui_state, ui, theme, layout, !is_schematic);
 
     if icon_label_button(
         ui,
@@ -780,6 +804,19 @@ fn show_inspect_ribbon(
             }
         }
         layout.register("ribbon.inspect.netlist");
+
+        if icon_label_button(
+            ui,
+            IconId::EditSymbol,
+            "Make Symbol",
+            false,
+            theme.text_primary,
+        )
+        .clicked()
+        {
+            let _ = ui_state.make_symbol_from_active_schematic("classic");
+        }
+        layout.register("ribbon.inspect.make_symbol");
     }
     if !path.is_empty()
         && icon_label_button(ui, IconId::Ascend, "Ascend", false, theme.text_primary).clicked()
@@ -1011,6 +1048,14 @@ pub fn show_bottom_nav_pill(
                         (ActiveTool::Probe, _) => {
                             "Click Wire: V · Drag Net->Net: Vdiff · Click Part/Pin: I · Alt+Click: Power · Shift: New Pane"
                         }
+                        (ActiveTool::DrawPin, _) => "Click: Place Pin · Esc: Exit",
+                        (ActiveTool::DrawLine, _) => "Click Start -> Click End · Esc: Cancel",
+                        (ActiveTool::DrawRect, _) => "Click Corner 1 -> Click Corner 2 · Esc: Cancel",
+                        (ActiveTool::DrawArc, _) => "Click Center -> Click Radius Point · Esc: Cancel",
+                        (ActiveTool::DrawPolygon, _) => {
+                            "Click Vertices · Double-Click/Enter: Finish · Esc: Cancel"
+                        }
+                        (ActiveTool::DrawText, _) => "Click: Place Text Label · Esc: Exit",
                     };
                     ui.label(RichText::new(hint).small().color(theme.text_muted));
                 });

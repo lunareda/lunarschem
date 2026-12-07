@@ -149,6 +149,9 @@ fn show_inspector_body(
         show_multi_selection(ui_state, ui, theme, layout, &sel);
         return;
     }
+    if crate::symbol_inspector::show_selected_graphic_inspector(ui_state, ui, theme, layout, &sel) {
+        return;
+    }
 
     match &ui_state.session.document {
         Document::Schematic(sch) if sel.instances.len() == 1 => {
@@ -240,6 +243,18 @@ fn show_inspector_body(
                         let _ = ui_state.flip_selected_instances("y");
                     }
                     layout.register("inspector.action.flip_y");
+                    if icon_button(
+                        ui,
+                        IconId::EditSymbol,
+                        "Edit Symbol in Tab",
+                        theme.text_primary,
+                        true,
+                    )
+                    .clicked()
+                    {
+                        let _ = ui_state.open_selected_instance_symbol();
+                    }
+                    layout.register("inspector.action.edit_symbol");
                     if icon_button(ui, IconId::Trash, "Delete [Del]", theme.danger, true).clicked()
                     {
                         let _ = ui_state.delete_selection();
@@ -346,25 +361,11 @@ fn show_inspector_body(
                 show_editable_properties(ui_state, ui, theme, layout, target, &prop_pairs);
             }
         }
-        Document::Symbol(sym) if sel.pins.len() == 1 => {
-            if let Some(&idx) = sel.pins.first()
-                && let Some(pin) = sym.pins.get(idx)
-            {
-                let name = pin.name.clone();
-                let dir = pin.dir.as_str().to_owned();
-                let pos = pin.pos;
-                let prop_pairs: Vec<(String, String)> = pin
-                    .props
-                    .iter()
-                    .map(|(k, v)| (k.to_owned(), v.to_owned()))
-                    .collect();
-
-                ui.label(RichText::new("Pin").strong().color(theme.accent));
-                ui.label(format!("Name: {name}"));
-                ui.label(format!("Dir: {dir}"));
-                ui.label(format!("Pos: ({:.1}, {:.1})", pos.x, pos.y));
-                let target = json!({ "kind": "pin", "index": idx });
-                show_editable_properties(ui_state, ui, theme, layout, target, &prop_pairs);
+        Document::Symbol(_) if sel.pins.len() == 1 => {
+            if let Some(&idx) = sel.pins.first() {
+                crate::symbol_inspector::show_selected_pin_inspector(
+                    ui_state, ui, theme, layout, idx,
+                );
             }
         }
         Document::Schematic(sch) => {
@@ -375,7 +376,12 @@ fn show_inspector_body(
             );
             ui.label(format!("Wires: {}", sch.wires.len()));
             ui.label(format!("Instances: {}", sch.instances.len()));
-            ui.label(format!("Graphics: {}", sch.graphics.lines.len()));
+            let gfx_count = sch.graphics.lines.len()
+                + sch.graphics.rects.len()
+                + sch.graphics.arcs.len()
+                + sch.graphics.polygons.len()
+                + sch.graphics.texts.len();
+            ui.label(format!("Graphics: {gfx_count}"));
             if let Some(conn) = &ui_state.connectivity {
                 ui.label(format!("Nets: {}", conn.nets.len()));
                 ui.label(format!("Ports: {}", conn.ports.len()));
@@ -388,11 +394,8 @@ fn show_inspector_body(
                 }
             }
         }
-        Document::Symbol(sym) => {
-            ui.label(RichText::new("Symbol Summary").strong().color(theme.accent));
-            ui.label(format!("Pins: {}", sym.pins.len()));
-            ui.label(format!("Lines: {}", sym.graphics.lines.len()));
-            ui.label(format!("Texts: {}", sym.graphics.texts.len()));
+        Document::Symbol(_) => {
+            crate::symbol_inspector::show_symbol_overview_inspector(ui_state, ui, theme, layout);
         }
     }
 }
@@ -414,6 +417,18 @@ fn show_multi_selection(
     ui.label(format!("Wires: {}", sel.wires.len()));
     if !sel.pins.is_empty() {
         ui.label(format!("Pins: {}", sel.pins.len()));
+    }
+    let gfx_total =
+        sel.lines.len() + sel.rects.len() + sel.arcs.len() + sel.polygons.len() + sel.texts.len();
+    if gfx_total > 0 {
+        ui.label(format!(
+            "Graphics: {gfx_total} (L:{} R:{} A:{} P:{} T:{})",
+            sel.lines.len(),
+            sel.rects.len(),
+            sel.arcs.len(),
+            sel.polygons.len(),
+            sel.texts.len()
+        ));
     }
     ui.add_space(4.0);
     ui.horizontal(|ui| {
@@ -454,7 +469,7 @@ fn show_multi_selection(
     });
 }
 
-fn show_editable_properties(
+pub(crate) fn show_editable_properties(
     ui_state: &mut FerroSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,

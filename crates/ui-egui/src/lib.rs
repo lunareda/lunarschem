@@ -21,6 +21,7 @@ pub mod assistant_panel;
 mod behavioral_inspector;
 pub mod browser;
 pub mod canvas;
+mod canvas_draw;
 mod canvas_overlay;
 pub mod canvas_paint;
 pub mod canvas_probe;
@@ -40,6 +41,7 @@ mod script_highlight;
 pub mod script_snippets;
 pub mod shell;
 pub mod sim_panel;
+mod symbol_inspector;
 pub mod tabs;
 pub mod theme;
 pub mod types;
@@ -78,8 +80,8 @@ pub use tabs::{
 pub use theme::{UiTheme, UiThemeId};
 pub use types::{
     NetlistExportFormat, NetlistPreviewState, OpBadge, PythonRunStatus, PythonRunnerUiState,
-    PythonScriptDelivery, SimDelivery, SimRunStatus, WaveformViewMode, WebBridgeHealth,
-    WebSimBackendMode, WebSimConfig,
+    PythonScriptDelivery, SimDelivery, SimRunStatus, SymbolDrawState, WaveformViewMode,
+    WebBridgeHealth, WebSimBackendMode, WebSimConfig,
 };
 pub use waveform_state::{
     BodeDisplayMode, WaveformPaneConfig, WaveformThemeChoice, WaveformTraceConfig, WaveformUiState,

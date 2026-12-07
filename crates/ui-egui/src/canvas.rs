@@ -7,6 +7,10 @@ use ferroschem_core::{Document, LayerRole, Point};
 use ferroschem_engine::SelectionSet;
 use ferroschem_render::{Camera2d, DrawItem, Scene2d, SymbolResolver, ViewportRect};
 
+use crate::canvas_draw::{
+    SymbolDrawCommits, handle_symbol_draw_input, paint_symbol_origin_crosshair,
+    paint_symbol_tool_preview,
+};
 use crate::canvas_overlay::{
     paint_drag_move_ghost, paint_hover_highlight, paint_marquee_preview, paint_op_badges,
     paint_place_ghost, paint_selection_highlights, paint_snap_cursor, paint_wire_crosshairs,
@@ -21,7 +25,7 @@ pub use crate::canvas_snap::{HitTarget, hit_test_document};
 use crate::canvas_snap::{SnapKind, resolve_wire_snap};
 use crate::types::{
     ActiveTool, DragAction, DragMoveState, NavigationConfig, OpBadge, PlaceToolState,
-    UiConnectivityCache, WaveformViewMode, WireDrawState, WireElbowMode,
+    SymbolDrawState, UiConnectivityCache, WaveformViewMode, WireDrawState, WireElbowMode,
 };
 
 /// Interactive tool state passed into [`draw_canvas`].
@@ -34,6 +38,7 @@ pub struct CanvasToolInput<'a> {
     pub marquee_anchor: &'a mut Option<Point>,
     pub wire_draw: &'a mut WireDrawState,
     pub place_tool: &'a PlaceToolState,
+    pub symbol_draw: &'a mut SymbolDrawState,
     pub drag_move: &'a mut Option<DragMoveState>,
     pub probe_diff_drag: &'a mut Option<ProbeDiffDrag>,
     pub connectivity: Option<&'a UiConnectivityCache>,
@@ -51,6 +56,7 @@ pub struct CanvasOutput {
     pub marquee_box: Option<(Point, Point, bool, bool)>,
     pub wire_commit: Option<(Point, Point, WireElbowMode)>,
     pub place_commit: Option<Point>,
+    pub draw_commits: SymbolDrawCommits,
     pub move_commit: Option<(f64, f64)>,
     pub cancel_tool_step: bool,
     pub panned: bool,
@@ -104,8 +110,25 @@ fn hit_is_selected(hit: HitTarget, selection: &SelectionSet) -> bool {
         HitTarget::Instance(idx) => selection.instances.contains(&idx),
         HitTarget::Wire(idx) => selection.wires.contains(&idx),
         HitTarget::Pin(idx) => selection.pins.contains(&idx),
+        HitTarget::Line(idx) => selection.lines.contains(&idx),
+        HitTarget::Rect(idx) => selection.rects.contains(&idx),
+        HitTarget::Arc(idx) => selection.arcs.contains(&idx),
+        HitTarget::Polygon(idx) => selection.polygons.contains(&idx),
+        HitTarget::Text(idx) => selection.texts.contains(&idx),
         HitTarget::None => false,
     }
+}
+
+fn is_draw_tool(tool: ActiveTool) -> bool {
+    matches!(
+        tool,
+        ActiveTool::DrawPin
+            | ActiveTool::DrawLine
+            | ActiveTool::DrawRect
+            | ActiveTool::DrawArc
+            | ActiveTool::DrawPolygon
+            | ActiveTool::DrawText
+    )
 }
 
 fn compute_drag_delta(
@@ -368,6 +391,35 @@ pub fn draw_canvas(
                     out.probe_request = Some(probe_target_to_request(&target, shift_held));
                 }
             }
+            ActiveTool::DrawPin
+            | ActiveTool::DrawLine
+            | ActiveTool::DrawRect
+            | ActiveTool::DrawArc
+            | ActiveTool::DrawPolygon
+            | ActiveTool::DrawText => {}
+        }
+    }
+
+    if is_draw_tool(tool.active_tool) {
+        let draw_world = out.hovered_world.or_else(|| {
+            response.interact_pointer_pos().map(|p| {
+                snap_world_if(
+                    camera.screen_to_world(to_point(p)),
+                    tool.snap_to_grid,
+                    tool.grid_spacing,
+                )
+            })
+        });
+        if let Some(pt) = draw_world {
+            handle_symbol_draw_input(
+                ui,
+                &response,
+                camera,
+                tool.active_tool,
+                tool.symbol_draw,
+                pt,
+                &mut out.draw_commits,
+            );
         }
     }
 
@@ -406,7 +458,16 @@ pub fn draw_canvas(
             CursorIcon::Grabbing
         } else if matches!(
             tool.active_tool,
-            ActiveTool::Wire | ActiveTool::Place | ActiveTool::BoxSelect | ActiveTool::Probe
+            ActiveTool::Wire
+                | ActiveTool::Place
+                | ActiveTool::BoxSelect
+                | ActiveTool::Probe
+                | ActiveTool::DrawPin
+                | ActiveTool::DrawLine
+                | ActiveTool::DrawRect
+                | ActiveTool::DrawArc
+                | ActiveTool::DrawPolygon
+                | ActiveTool::DrawText
         ) || tool.marquee_anchor.is_some()
         {
             CursorIcon::Crosshair
@@ -429,6 +490,10 @@ pub fn draw_canvas(
         )
     {
         paint_grid(&painter, scene.grid_color, vp, camera, tool.grid_spacing);
+    }
+
+    if matches!(doc, Document::Symbol(_)) {
+        paint_symbol_origin_crosshair(&painter, canvas_rect, camera);
     }
 
     for item in &scene.items {
@@ -514,6 +579,23 @@ pub fn draw_canvas(
             SnapKind::Free
         };
         paint_snap_cursor(&painter, camera, hover_pt, place_snap, preview_accent);
+    } else if is_draw_tool(tool.active_tool)
+        && let Some(hover_pt) = out.hovered_world
+    {
+        let draw_snap = if tool.snap_to_grid {
+            SnapKind::Grid
+        } else {
+            SnapKind::Free
+        };
+        paint_symbol_tool_preview(
+            &painter,
+            camera,
+            tool.active_tool,
+            tool.symbol_draw,
+            hover_pt,
+            draw_snap,
+            preview_accent,
+        );
     } else if let Some(anchor_world) = *tool.marquee_anchor
         && let Some(curr_pos) = response
             .hover_pos()

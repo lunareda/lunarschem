@@ -55,6 +55,12 @@ pub enum IconId {
     Upload,
     Download,
     Terminal,
+    Line,
+    Rect,
+    Arc,
+    Polygon,
+    Text,
+    EditSymbol,
 }
 
 impl IconId {
@@ -106,6 +112,12 @@ impl IconId {
             Self::Upload,
             Self::Download,
             Self::Terminal,
+            Self::Line,
+            Self::Rect,
+            Self::Arc,
+            Self::Polygon,
+            Self::Text,
+            Self::EditSymbol,
         ]
     }
 }
@@ -426,6 +438,53 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: IconId, color: Colo
             painter.rect_stroke(box_rect, CornerRadius::same(2), stroke, StrokeKind::Middle);
             poly(&[(4.2, 5.5), (7.0, 8.0), (4.2, 10.5)]);
             line((8.2, 10.5), (11.5, 10.5));
+        }
+        IconId::Line => {
+            line((3.0, 13.0), (13.0, 3.0));
+            painter.circle_stroke(p(3.0, 13.0), 1.4 * scale, stroke);
+            painter.circle_stroke(p(13.0, 3.0), 1.4 * scale, stroke);
+        }
+        IconId::Rect => {
+            let box_rect = Rect::from_min_max(p(2.5, 3.5), p(13.5, 12.5));
+            painter.rect_stroke(box_rect, CornerRadius::ZERO, stroke, StrokeKind::Middle);
+        }
+        IconId::Arc => {
+            let pts: Vec<Pos2> = (0..=12)
+                .map(|i| {
+                    let angle = (i as f32 / 12.0) * std::f32::consts::PI * 1.35 - 0.3;
+                    p(8.0 + 5.0 * angle.cos(), 8.5 - 5.0 * angle.sin())
+                })
+                .collect();
+            painter.add(Shape::line(pts, stroke));
+            painter.circle_filled(p(8.0, 8.5), 1.2 * scale, color);
+        }
+        IconId::Polygon => {
+            poly(&[
+                (8.0, 2.5),
+                (13.5, 6.5),
+                (11.5, 13.0),
+                (4.5, 13.0),
+                (2.5, 6.5),
+                (8.0, 2.5),
+            ]);
+        }
+        IconId::Text => {
+            line((3.0, 3.5), (13.0, 3.5));
+            line((8.0, 3.5), (8.0, 13.5));
+            line((5.5, 13.5), (10.5, 13.5));
+        }
+        IconId::EditSymbol => {
+            let box_rect = Rect::from_min_max(p(2.5, 3.5), p(10.5, 12.5));
+            painter.rect_stroke(box_rect, CornerRadius::same(1), stroke, StrokeKind::Middle);
+            line((1.5, 6.0), (2.5, 6.0));
+            line((1.5, 10.0), (2.5, 10.0));
+            poly(&[
+                (9.5, 11.5),
+                (13.5, 4.5),
+                (14.5, 5.2),
+                (10.5, 12.2),
+                (9.5, 11.5),
+            ]);
         }
     }
 }

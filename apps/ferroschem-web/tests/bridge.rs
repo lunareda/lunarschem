@@ -718,3 +718,66 @@ fn web_script_console_bridge_and_lua_file_picker_round_trip() -> Result<(), Stri
     );
     Ok(())
 }
+
+#[test]
+fn bridge_supports_symbol_editor_make_symbol_and_edit_symbol() -> Result<(), String> {
+    let mut ui = FerroSchemUi::new();
+    let mut hosts = WebHosts::new();
+
+    // 1. Create blank symbol & switch drawing tools via bridge.
+    let new_sym = apply_bridge_command(&mut ui, &mut hosts, true, "new_symbol", &json!({}))?;
+    assert_eq!(new_sym["document_kind"], "symbol");
+    assert_eq!(new_sym["document_name"], "Untitled.fsym");
+
+    let pin_tool = apply_bridge_command(
+        &mut ui,
+        &mut hosts,
+        true,
+        "set_tool",
+        &json!({ "tool": "draw_pin" }),
+    )?;
+    assert_eq!(pin_tool["active_tool"], "draw_pin");
+
+    // 2. Load a schematic with ports and run Make Symbol (`power_tb`), opening a symbol tab.
+    let block_sch = "\
+v {xschem version=3.4.5 file_version=1.2}
+G {}
+K {}
+V {}
+S {}
+E {}
+C {ipin.sym} 0 -40 0 0 {name=p1 lab=VDD}
+C {ipin.sym} 0 0 0 0 {name=p2 lab=IN}
+C {opin.sym} 0 40 0 0 {name=p3 lab=OUT}
+";
+    apply_bridge_command(
+        &mut ui,
+        &mut hosts,
+        true,
+        "load_document",
+        &json!({ "name": "amp_block.sch", "text": block_sch }),
+    )?;
+    let made = apply_bridge_command(
+        &mut ui,
+        &mut hosts,
+        true,
+        "make_symbol",
+        &json!({ "pin_layout": "power_tb" }),
+    )?;
+    assert_eq!(made["document_kind"], "symbol");
+    assert_eq!(made["document_name"], "amp_block.sym");
+    assert_eq!(made["pin_count"], 3);
+
+    // 3. Edit a symbol referenced by name via `edit_symbol`.
+    let edited = apply_bridge_command(
+        &mut ui,
+        &mut hosts,
+        true,
+        "edit_symbol",
+        &json!({ "symbol": "res.sym" }),
+    )?;
+    assert_eq!(edited["document_kind"], "symbol");
+    assert_eq!(edited["document_name"], "res.sym");
+    assert_eq!(edited["pin_count"], 2);
+    Ok(())
+}

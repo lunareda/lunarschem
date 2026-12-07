@@ -10,7 +10,7 @@
 use std::mem;
 
 use ferroschem_assistant::{HttpRequest, SecretString};
-use ferroschem_core::Document;
+use ferroschem_core::{Document, Symbol, SymbolResolver};
 use ferroschem_engine::Session;
 use ferroschem_render::Camera2d;
 use serde_json::{Value, json};
@@ -19,7 +19,7 @@ use crate::app::FerroSchemUi;
 use crate::samples::builtin_samples;
 use crate::sim_panel::SimUiState;
 use crate::types::{
-    AppView, NetlistExportFormat, NetlistPreviewState, UiConnectivityCache, UiNetDetails,
+    AppView, NetlistExportFormat, NetlistPreviewState, RibbonTab, UiConnectivityCache, UiNetDetails,
 };
 use crate::waveform_state::WaveformUiState;
 
@@ -132,10 +132,13 @@ impl WorkspaceTab {
     /// Human-visible tab title derived from `session.document_name`.
     #[must_use]
     pub fn title(&self) -> &str {
-        self.session
-            .document_name
-            .as_deref()
-            .unwrap_or("Untitled.fsch")
+        self.session.document_name.as_deref().unwrap_or(
+            if matches!(self.session.document, Document::Symbol(_)) {
+                "Untitled.fsym"
+            } else {
+                "Untitled.fsch"
+            },
+        )
     }
 
     /// True when the sheet's active history cursor differs from the last saved cursor.
@@ -205,6 +208,10 @@ pub fn file_name_from_path(path: &str) -> &str {
         .unwrap_or(path)
 }
 
+fn normalize_symbol_key(raw: &str) -> String {
+    raw.trim().replace('\\', "/")
+}
+
 impl FerroSchemUi {
     /// Stable identifier of the currently active workspace tab.
     #[must_use]
@@ -237,11 +244,16 @@ impl FerroSchemUi {
         for (index, slot) in self.tabs.iter().enumerate() {
             match slot {
                 TabSlot::Active { id } => {
+                    let default_title = if matches!(self.session.document, Document::Symbol(_)) {
+                        "Untitled.fsym"
+                    } else {
+                        "Untitled.fsch"
+                    };
                     let title = self
                         .session
                         .document_name
                         .as_deref()
-                        .unwrap_or("Untitled.fsch")
+                        .unwrap_or(default_title)
                         .to_owned();
                     out.push(TabSummary {
                         index,
@@ -312,11 +324,131 @@ impl FerroSchemUi {
     pub fn open_new_tab(&mut self) -> u64 {
         let mut session = Session::new();
         session.set_library_provider(self.library_provider.clone());
+        self.seed_edited_symbols(&mut session);
         let _ = session.execute(
             "doc.load",
             &json!({ "name": "Untitled.fsch", "text": "(ferroschem_sch (version 1))\n" }),
         );
         self.activate_fresh_session(session, None)
+    }
+
+    /// Open a fresh blank symbol in a new tab and switch to the workspace Edit ribbon.
+    pub fn open_new_symbol_tab(&mut self) -> u64 {
+        let mut session = Session::new();
+        session.set_library_provider(self.library_provider.clone());
+        self.seed_edited_symbols(&mut session);
+        let _ = session.execute(
+            "doc.new",
+            &json!({ "kind": "symbol", "name": "Untitled.fsym" }),
+        );
+        let id = self.activate_fresh_session(session, None);
+        self.view = AppView::Workspace;
+        self.ribbon_tab = RibbonTab::Edit;
+        id
+    }
+
+    /// Generate a symbol from the active schematic (`"classic"` or `"power_tb"`) and open it
+    /// in a new editable symbol tab while registering it for live cross-tab schematic preview.
+    pub fn make_symbol_from_active_schematic(&mut self, pin_layout: &str) -> Result<u64, String> {
+        let result = self
+            .session
+            .execute(
+                "sym.generate_from_schematic",
+                &json!({
+                    "pin_layout": pin_layout,
+                    "preserve_existing_props": true,
+                    "register": true,
+                }),
+            )
+            .map_err(|e| {
+                self.last_command_error = Some(e.to_string());
+                e.to_string()
+            })?;
+        let symbol_name = result
+            .get("symbol_name")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "sym.generate_from_schematic returned no `symbol_name`".to_owned())?;
+        let text = result
+            .get("text")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "sym.generate_from_schematic returned no `text`".to_owned())?;
+        let id = self.open_document_in_new_tab(symbol_name, text, None)?;
+        self.sync_active_symbol_to_other_tabs();
+        self.view = AppView::Workspace;
+        self.ribbon_tab = RibbonTab::Edit;
+        Ok(id)
+    }
+
+    /// Focus an already-open symbol tab matching `symbol_ref`, or resolve and open it in a new tab.
+    pub fn open_symbol_for_editing(&mut self, symbol_ref: &str) -> Result<u64, String> {
+        let norm_ref = normalize_symbol_key(symbol_ref);
+        if norm_ref.is_empty() {
+            let err = "symbol reference cannot be empty".to_owned();
+            self.last_command_error = Some(err.clone());
+            return Err(err);
+        }
+        let target_base = file_name_from_path(&norm_ref);
+
+        if let Some(existing_id) = self.find_open_symbol_tab_id(&norm_ref, target_base)
+            && let Some(idx) = self.find_tab_index_by_id(existing_id)
+        {
+            if self.active_tab_id != existing_id {
+                let _ = self.switch_tab(idx);
+            }
+            self.view = AppView::Workspace;
+            self.ribbon_tab = RibbonTab::Edit;
+            return Ok(existing_id);
+        }
+
+        let resolved = self
+            .edited_symbols
+            .get(&norm_ref)
+            .cloned()
+            .or_else(|| self.edited_symbols.get(target_base).cloned())
+            .or_else(|| {
+                let _ = self.session.ensure_symbol_loaded(&norm_ref);
+                self.session.resolver().resolve_symbol(&norm_ref).cloned()
+            })
+            .ok_or_else(|| {
+                let msg = format!("symbol `{norm_ref}` not found in active libraries");
+                self.last_command_error = Some(msg.clone());
+                msg
+            })?;
+
+        self.open_symbol_value(&norm_ref, resolved)
+    }
+
+    /// Open the symbol referenced by the currently selected schematic instance in an editor tab.
+    pub fn open_selected_instance_symbol(&mut self) -> Result<u64, String> {
+        let (sym_ref, embedded) = {
+            let Some(sch) = self.session.document.as_schematic() else {
+                let msg = "active document is not a schematic".to_owned();
+                self.last_command_error = Some(msg.clone());
+                return Err(msg);
+            };
+            let Some(&idx) = self.session.selection.instances.first() else {
+                let msg = "select an instance to edit its symbol".to_owned();
+                self.last_command_error = Some(msg.clone());
+                return Err(msg);
+            };
+            let Some(inst) = sch.instances.get(idx) else {
+                let msg = "selected instance out of bounds".to_owned();
+                self.last_command_error = Some(msg.clone());
+                return Err(msg);
+            };
+            (inst.symbol.clone(), inst.embedded_symbol.clone())
+        };
+        match self.open_symbol_for_editing(&sym_ref) {
+            Ok(id) => Ok(id),
+            Err(err) => {
+                if let Some(sym) = embedded {
+                    self.last_command_error = None;
+                    self.open_symbol_value(&normalize_symbol_key(&sym_ref), sym)
+                } else {
+                    Err(err)
+                }
+            }
+        }
     }
 
     /// Parse and open a schematic/symbol document in a brand-new tab (validate-before-mutate).
@@ -331,6 +463,7 @@ impl FerroSchemUi {
     ) -> Result<u64, String> {
         let mut session = Session::new();
         session.set_library_provider(self.library_provider.clone());
+        self.seed_edited_symbols(&mut session);
         session
             .execute("doc.load", &json!({ "name": name, "text": text }))
             .map_err(|e| e.to_string())?;
@@ -376,6 +509,7 @@ impl FerroSchemUi {
                     &json!({ "name": sym_name, "text": sym_text }),
                 );
             }
+            self.seed_edited_symbols(&mut session);
             if session
                 .execute(
                     "doc.load",
@@ -632,10 +766,120 @@ impl FerroSchemUi {
             .push(PlatformRequest::ImportLibraryFolder);
     }
 
+    pub(crate) fn sync_active_symbol_to_other_tabs(&mut self) {
+        let Document::Symbol(sym) = &self.session.document else {
+            return;
+        };
+        let Some(raw_name) = self.session.document_name.as_deref() else {
+            return;
+        };
+        let key = normalize_symbol_key(raw_name);
+        if key.is_empty() {
+            return;
+        }
+        let sym_clone = sym.clone();
+        self.edited_symbols.insert(key.clone(), sym_clone.clone());
+        self.session
+            .library
+            .insert_symbol(key.clone(), sym_clone.clone());
+        let base = file_name_from_path(&key);
+        if !base.is_empty() && base != key {
+            self.edited_symbols
+                .insert(base.to_owned(), sym_clone.clone());
+            self.session
+                .library
+                .insert_symbol(base.to_owned(), sym_clone.clone());
+        }
+        for slot in &mut self.tabs {
+            if let TabSlot::Inactive(tab) = slot {
+                tab.session
+                    .library
+                    .insert_symbol(key.clone(), sym_clone.clone());
+                if !base.is_empty() && base != key {
+                    tab.session
+                        .library
+                        .insert_symbol(base.to_owned(), sym_clone.clone());
+                }
+                tab.cached_revision = None;
+            }
+        }
+    }
+
+    fn seed_edited_symbols(&self, session: &mut Session) {
+        for (name, sym) in &self.edited_symbols {
+            session.library.insert_symbol(name.clone(), sym.clone());
+        }
+    }
+
+    fn open_symbol_value(&mut self, sym_ref: &str, sym: Symbol) -> Result<u64, String> {
+        let export_fmt = if sym_ref.trim().to_ascii_lowercase().ends_with(".sym") {
+            "xschem"
+        } else {
+            "native"
+        };
+        let mut temp = Session::new();
+        temp.document = Document::Symbol(sym);
+        let exported = temp
+            .execute("doc.export", &json!({ "format": export_fmt }))
+            .map_err(|e| {
+                self.last_command_error = Some(e.to_string());
+                e.to_string()
+            })?;
+        let text = exported
+            .get("text")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "doc.export returned no `text` field".to_owned())?;
+        let id = self.open_document_in_new_tab(sym_ref, text, None)?;
+        self.sync_active_symbol_to_other_tabs();
+        self.view = AppView::Workspace;
+        self.ribbon_tab = RibbonTab::Edit;
+        Ok(id)
+    }
+
+    fn find_open_symbol_tab_id(&self, norm_ref: &str, target_base: &str) -> Option<u64> {
+        let matches_symbol = |doc: &Document, doc_name: Option<&str>| -> bool {
+            if !matches!(doc, Document::Symbol(_)) {
+                return false;
+            }
+            let Some(name) = doc_name else {
+                return false;
+            };
+            let candidate = normalize_symbol_key(name);
+            let candidate_base = file_name_from_path(&candidate);
+            candidate == norm_ref || (!target_base.is_empty() && candidate_base == target_base)
+        };
+        for slot in &self.tabs {
+            match slot {
+                TabSlot::Active { id } => {
+                    if matches_symbol(
+                        &self.session.document,
+                        self.session.document_name.as_deref(),
+                    ) {
+                        return Some(*id);
+                    }
+                }
+                TabSlot::Inactive(tab) => {
+                    if matches_symbol(&tab.session.document, tab.session.document_name.as_deref()) {
+                        return Some(tab.id);
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    fn find_tab_index_by_id(&self, tab_id: u64) -> Option<usize> {
+        self.tabs.iter().position(|slot| match slot {
+            TabSlot::Active { id } => *id == tab_id,
+            TabSlot::Inactive(tab) => tab.id == tab_id,
+        })
+    }
+
     fn activate_fresh_session(&mut self, mut session: Session, source_path: Option<String>) -> u64 {
         if self.library_provider.is_some() {
             session.set_library_provider(self.library_provider.clone());
         }
+        self.seed_edited_symbols(&mut session);
         let new_id = self.next_tab_id;
         self.next_tab_id = self.next_tab_id.saturating_add(1);
         let saved_cursor = session.history().cursor();

@@ -229,7 +229,13 @@ pub(crate) fn resolve_hit_net(
             }
             best.map(|(_, net)| net.to_owned())
         }
-        HitTarget::Pin(_) | HitTarget::None => None,
+        HitTarget::Pin(_)
+        | HitTarget::Line(_)
+        | HitTarget::Rect(_)
+        | HitTarget::Arc(_)
+        | HitTarget::Polygon(_)
+        | HitTarget::Text(_)
+        | HitTarget::None => None,
     }
 }
 
@@ -375,7 +381,13 @@ pub fn resolve_probe_target(
                 })
             }
         }
-        HitTarget::Pin(_) | HitTarget::None => None,
+        HitTarget::Pin(_)
+        | HitTarget::Line(_)
+        | HitTarget::Rect(_)
+        | HitTarget::Arc(_)
+        | HitTarget::Polygon(_)
+        | HitTarget::Text(_)
+        | HitTarget::None => None,
     }
 }
 

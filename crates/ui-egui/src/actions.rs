@@ -11,20 +11,42 @@ use crate::canvas::HitTarget;
 use crate::types::{ActiveTool, AppView, GRID_PRESETS, RibbonTab, WireElbowMode};
 
 impl FerroSchemUi {
-    /// Switch the active canvas tool (`Select`, `BoxSelect`, `Wire`, `Place`, or `Probe`).
+    /// Switch the active canvas tool (`Select`, `BoxSelect`, `Wire`, `Place`, `Probe`, or `Draw*`).
     pub fn set_tool(&mut self, tool: ActiveTool) {
-        if tool != ActiveTool::Select && self.session.document.as_schematic().is_none() {
+        let is_schematic = self.session.document.as_schematic().is_some();
+        let is_symbol = self.session.document.as_symbol().is_some();
+        let allowed = match tool {
+            ActiveTool::Select
+            | ActiveTool::BoxSelect
+            | ActiveTool::DrawLine
+            | ActiveTool::DrawRect
+            | ActiveTool::DrawArc
+            | ActiveTool::DrawPolygon
+            | ActiveTool::DrawText => is_schematic || is_symbol,
+            ActiveTool::DrawPin => is_symbol,
+            ActiveTool::Wire | ActiveTool::Place | ActiveTool::Probe => is_schematic,
+        };
+        if !allowed {
             return;
         }
         self.active_tool = tool;
         self.wire_draw.start = None;
         self.wire_draw.elbow_locked = false;
+        self.symbol_draw.clear_in_progress();
         self.drag_move = None;
         self.marquee_anchor = None;
         self.probe_diff_drag = None;
         if matches!(
             tool,
-            ActiveTool::BoxSelect | ActiveTool::Wire | ActiveTool::Place
+            ActiveTool::BoxSelect
+                | ActiveTool::Wire
+                | ActiveTool::Place
+                | ActiveTool::DrawPin
+                | ActiveTool::DrawLine
+                | ActiveTool::DrawRect
+                | ActiveTool::DrawArc
+                | ActiveTool::DrawPolygon
+                | ActiveTool::DrawText
         ) {
             self.ribbon_tab = RibbonTab::Edit;
         } else if tool == ActiveTool::Probe {
@@ -47,10 +69,98 @@ impl FerroSchemUi {
         self.active_tool = ActiveTool::Select;
         self.wire_draw.start = None;
         self.wire_draw.elbow_locked = false;
+        self.symbol_draw.clear_in_progress();
         self.drag_move = None;
         self.marquee_anchor = None;
         self.probe_diff_drag = None;
         self.scene_cache = None;
+    }
+
+    /// Execute a symbol/graphic mutating command via `Session::execute`, toast errors,
+    /// and trigger revision sync (which also pushes symbol edits to other open tabs).
+    pub(crate) fn exec_symbol_command(&mut self, id: &str, params: &Value) -> Result<(), String> {
+        self.exec_mutating(id, params)
+    }
+
+    /// Commit any pin or graphic primitive creation emitted in the current frame.
+    pub(crate) fn commit_draw_commits(&mut self, commits: crate::canvas_draw::SymbolDrawCommits) {
+        if let Some((pos, dir)) = commits.pin {
+            let name = crate::symbol_inspector::next_unique_pin_name(self);
+            let _ = self.exec_symbol_command(
+                "sym.pin.add",
+                &json!({
+                    "name": name,
+                    "dir": dir.as_str(),
+                    "pos": [pos.x, pos.y],
+                    "snap": false,
+                }),
+            );
+        }
+        if let Some((a, b, layer)) = commits.line {
+            let _ = self.exec_symbol_command(
+                "gfx.line.add",
+                &json!({
+                    "a": [a.x, a.y],
+                    "b": [b.x, b.y],
+                    "layer": layer_role_param(layer),
+                    "snap": false,
+                }),
+            );
+        }
+        if let Some((a, b, layer)) = commits.rect {
+            let _ = self.exec_symbol_command(
+                "gfx.rect.add",
+                &json!({
+                    "a": [a.x, a.y],
+                    "b": [b.x, b.y],
+                    "layer": layer_role_param(layer),
+                    "snap": false,
+                }),
+            );
+        }
+        if let Some((center, radius, start_angle, arc_angle, layer)) = commits.arc {
+            let _ = self.exec_symbol_command(
+                "gfx.arc.add",
+                &json!({
+                    "center": [center.x, center.y],
+                    "radius": radius,
+                    "start_angle": start_angle,
+                    "arc_angle": arc_angle,
+                    "layer": layer_role_param(layer),
+                    "snap": false,
+                }),
+            );
+        }
+        if let Some((points, closed, layer)) = commits.polygon {
+            let pts_json: Vec<Value> = points.iter().map(|p| json!([p.x, p.y])).collect();
+            let _ = self.exec_symbol_command(
+                "gfx.polygon.add",
+                &json!({
+                    "points": pts_json,
+                    "closed": closed,
+                    "layer": layer_role_param(layer),
+                    "snap": false,
+                }),
+            );
+        }
+        if let Some((text, pos, scale, layer)) = commits.text {
+            let final_text = if text.trim().is_empty() {
+                "TEXT".to_owned()
+            } else {
+                text
+            };
+            let _ = self.exec_symbol_command(
+                "gfx.text.add",
+                &json!({
+                    "text": final_text,
+                    "pos": [pos.x, pos.y],
+                    "xscale": scale,
+                    "yscale": scale,
+                    "layer": layer_role_param(layer),
+                    "snap": false,
+                }),
+            );
+        }
     }
 
     /// Commit one interactive wire segment pair via `sch.wire.add`.
@@ -230,6 +340,36 @@ impl FerroSchemUi {
                 let _ = self
                     .session
                     .execute("sel.set", &json!({ "pins": [idx], "mode": mode }));
+                self.select_net(None);
+            }
+            HitTarget::Line(idx) => {
+                let _ = self
+                    .session
+                    .execute("sel.set", &json!({ "lines": [idx], "mode": mode }));
+                self.select_net(None);
+            }
+            HitTarget::Rect(idx) => {
+                let _ = self
+                    .session
+                    .execute("sel.set", &json!({ "rects": [idx], "mode": mode }));
+                self.select_net(None);
+            }
+            HitTarget::Arc(idx) => {
+                let _ = self
+                    .session
+                    .execute("sel.set", &json!({ "arcs": [idx], "mode": mode }));
+                self.select_net(None);
+            }
+            HitTarget::Polygon(idx) => {
+                let _ = self
+                    .session
+                    .execute("sel.set", &json!({ "polygons": [idx], "mode": mode }));
+                self.select_net(None);
+            }
+            HitTarget::Text(idx) => {
+                let _ = self
+                    .session
+                    .execute("sel.set", &json!({ "texts": [idx], "mode": mode }));
                 self.select_net(None);
             }
         }
@@ -451,6 +591,8 @@ impl FerroSchemUi {
                     self.sim_ui.drawer_open = false;
                 } else if self.wire_draw.start.is_some() {
                     self.wire_draw.start = None;
+                } else if self.symbol_draw.has_in_progress() {
+                    self.symbol_draw.clear_in_progress();
                 } else if self.active_tool != ActiveTool::Select {
                     self.set_tool(ActiveTool::Select);
                 } else if !self.session.selection.is_empty() || self.selected_net.is_some() {
@@ -494,6 +636,8 @@ impl FerroSchemUi {
             shift_held,
             place,
             probe,
+            draw_line,
+            draw_text,
             run_sim,
             space,
             rot,
@@ -516,6 +660,8 @@ impl FerroSchemUi {
                 i.modifiers.shift,
                 i.key_pressed(Key::I),
                 i.key_pressed(Key::P),
+                i.key_pressed(Key::L),
+                i.key_pressed(Key::T),
                 i.key_pressed(Key::F5),
                 i.key_pressed(Key::Space),
                 i.key_pressed(Key::R),
@@ -568,7 +714,17 @@ impl FerroSchemUi {
             self.set_tool(ActiveTool::Place);
         }
         if probe {
-            self.set_tool(ActiveTool::Probe);
+            if self.session.document.as_symbol().is_some() {
+                self.set_tool(ActiveTool::DrawPin);
+            } else {
+                self.set_tool(ActiveTool::Probe);
+            }
+        }
+        if draw_line {
+            self.set_tool(ActiveTool::DrawLine);
+        }
+        if draw_text {
+            self.set_tool(ActiveTool::DrawText);
         }
         if run_sim {
             self.trigger_run_sim();
@@ -623,5 +779,18 @@ impl FerroSchemUi {
         if (del || backspace) && !self.session.selection.is_empty() {
             let _ = self.delete_selection();
         }
+    }
+}
+
+fn layer_role_param(layer: ferroschem_core::LayerRole) -> String {
+    match layer {
+        ferroschem_core::LayerRole::Wire => "wire".to_owned(),
+        ferroschem_core::LayerRole::Text => "text".to_owned(),
+        ferroschem_core::LayerRole::SymbolBody => "symbol_body".to_owned(),
+        ferroschem_core::LayerRole::Pin => "pin".to_owned(),
+        ferroschem_core::LayerRole::PinAnnotation => "pin_annotation".to_owned(),
+        ferroschem_core::LayerRole::NetAnnotation => "net_annotation".to_owned(),
+        ferroschem_core::LayerRole::SimAnnotation => "sim_annotation".to_owned(),
+        ferroschem_core::LayerRole::Custom(n) => format!("custom:{n}"),
     }
 }

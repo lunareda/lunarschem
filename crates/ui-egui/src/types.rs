@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use egui::{Pos2, Rect};
-use ferroschem_core::{PinDirection, Point, Rotation};
+use ferroschem_core::{LayerRole, PinDirection, Point, Rotation};
 use ferroschem_render::ViewportRect;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -69,6 +69,12 @@ pub enum ActiveTool {
     Wire,
     Place,
     Probe,
+    DrawPin,
+    DrawLine,
+    DrawRect,
+    DrawArc,
+    DrawPolygon,
+    DrawText,
 }
 
 /// Display layout mode for the interactive FerroWave Waveform Viewer.
@@ -361,6 +367,60 @@ pub struct PlaceToolState {
 pub struct DragMoveState {
     pub start_world: Point,
     pub current_world: Point,
+}
+
+/// Interactive drawing tool parameters and in-progress anchors for the Symbol Editor
+/// and schematic cosmetic graphic tools.
+#[derive(Debug, Clone)]
+pub struct SymbolDrawState {
+    pub layer: LayerRole,
+    pub pin_dir: PinDirection,
+    pub pin_prefix: String,
+    pub line_start: Option<Point>,
+    pub rect_start: Option<Point>,
+    pub arc_center: Option<Point>,
+    pub arc_sweep_deg: f64,
+    pub polygon_points: Vec<Point>,
+    pub polygon_closed: bool,
+    pub text_draft: String,
+    pub text_scale: f64,
+}
+
+impl Default for SymbolDrawState {
+    fn default() -> Self {
+        Self {
+            layer: LayerRole::SymbolBody,
+            pin_dir: PinDirection::InOut,
+            pin_prefix: "P".to_owned(),
+            line_start: None,
+            rect_start: None,
+            arc_center: None,
+            arc_sweep_deg: 360.0,
+            polygon_points: Vec::new(),
+            polygon_closed: true,
+            text_draft: "@name".to_owned(),
+            text_scale: 0.2,
+        }
+    }
+}
+
+impl SymbolDrawState {
+    /// Clear any in-progress multi-click drawing anchors without changing tool presets.
+    pub fn clear_in_progress(&mut self) {
+        self.line_start = None;
+        self.rect_start = None;
+        self.arc_center = None;
+        self.polygon_points.clear();
+    }
+
+    /// Return `true` when a multi-click shape (`Line`, `Rect`, `Arc`, `Polygon`) is mid-draw.
+    #[must_use]
+    pub fn has_in_progress(&self) -> bool {
+        self.line_start.is_some()
+            || self.rect_start.is_some()
+            || self.arc_center.is_some()
+            || !self.polygon_points.is_empty()
+    }
 }
 
 /// Target HDL / circuit netlist format for preview and export.

@@ -86,6 +86,7 @@ impl From<ViewportRect> for WebRect {
 pub struct WebStatusSnapshot {
     pub view: String,
     pub document_name: Option<String>,
+    pub document_kind: String,
     pub theme: String,
     pub palette: String,
     pub zoom: f64,
@@ -108,6 +109,7 @@ pub struct WebStatusSnapshot {
     pub wire_elbow: String,
     pub wire_count: usize,
     pub instance_count: usize,
+    pub pin_count: usize,
     pub revision: u64,
     pub history_len: usize,
     pub history_cursor: usize,
@@ -176,6 +178,16 @@ pub fn snapshot_ui(ui: &FerroSchemUi, hosts: &WebHosts, online: bool) -> WebStat
         format!("wire:{idx}")
     } else if let Some(idx) = sel.pins.first() {
         format!("pin:{idx}")
+    } else if let Some(idx) = sel.lines.first() {
+        format!("line:{idx}")
+    } else if let Some(idx) = sel.rects.first() {
+        format!("rect:{idx}")
+    } else if let Some(idx) = sel.arcs.first() {
+        format!("arc:{idx}")
+    } else if let Some(idx) = sel.polygons.first() {
+        format!("polygon:{idx}")
+    } else if let Some(idx) = sel.texts.first() {
+        format!("text:{idx}")
     } else {
         "none".to_owned()
     };
@@ -186,6 +198,18 @@ pub fn snapshot_ui(ui: &FerroSchemUi, hosts: &WebHosts, online: bool) -> WebStat
         ActiveTool::Wire => "wire",
         ActiveTool::Place => "place",
         ActiveTool::Probe => "probe",
+        ActiveTool::DrawPin => "draw_pin",
+        ActiveTool::DrawLine => "draw_line",
+        ActiveTool::DrawRect => "draw_rect",
+        ActiveTool::DrawArc => "draw_arc",
+        ActiveTool::DrawPolygon => "draw_polygon",
+        ActiveTool::DrawText => "draw_text",
+    }
+    .to_owned();
+    let document_kind = if ui.session.document.as_symbol().is_some() {
+        "symbol"
+    } else {
+        "schematic"
     }
     .to_owned();
     let (wire_count, instance_count) = ui
@@ -193,10 +217,12 @@ pub fn snapshot_ui(ui: &FerroSchemUi, hosts: &WebHosts, online: bool) -> WebStat
         .document
         .as_schematic()
         .map_or((0, 0), |s| (s.wires.len(), s.instances.len()));
+    let pin_count = ui.session.document.as_symbol().map_or(0, |s| s.pins.len());
 
     WebStatusSnapshot {
         view,
         document_name: ui.session.document_name.clone(),
+        document_kind,
         theme: ui.theme_id.slug().to_owned(),
         palette: ui.palette_preset.as_str().to_owned(),
         zoom: ui.camera.zoom,
@@ -219,6 +245,7 @@ pub fn snapshot_ui(ui: &FerroSchemUi, hosts: &WebHosts, online: bool) -> WebStat
         wire_elbow: ui.wire_draw.elbow.short_label().to_owned(),
         wire_count,
         instance_count,
+        pin_count,
         revision: ui.session.revision(),
         history_len: hist.len(),
         history_cursor: hist.cursor(),
@@ -567,6 +594,12 @@ pub fn apply_bridge_command(
                 "wire" => ActiveTool::Wire,
                 "place" => ActiveTool::Place,
                 "probe" => ActiveTool::Probe,
+                "draw_pin" | "pin" => ActiveTool::DrawPin,
+                "draw_line" | "line" => ActiveTool::DrawLine,
+                "draw_rect" | "rect" => ActiveTool::DrawRect,
+                "draw_arc" | "arc" => ActiveTool::DrawArc,
+                "draw_polygon" | "polygon" => ActiveTool::DrawPolygon,
+                "draw_text" | "text" => ActiveTool::DrawText,
                 other => return Err(format!("unknown tool `{other}`")),
             };
             ui.set_tool(parsed);
@@ -758,6 +791,28 @@ pub fn apply_bridge_command(
             ui.request_save_as();
             handle_web_platform_requests(ui, hosts);
             let _ = hosts.file.pump_events(ui);
+            snapshot_json(ui, hosts, online)
+        }
+        "new_symbol" => {
+            ui.open_new_symbol_tab();
+            snapshot_json(ui, hosts, online)
+        }
+        "make_symbol" => {
+            let layout = params
+                .get("pin_layout")
+                .and_then(Value::as_str)
+                .unwrap_or("classic");
+            ui.make_symbol_from_active_schematic(layout)?;
+            ui.fit_to_view();
+            snapshot_json(ui, hosts, online)
+        }
+        "edit_symbol" => {
+            if let Some(sym_ref) = params.get("symbol").and_then(Value::as_str) {
+                ui.open_symbol_for_editing(sym_ref)?;
+            } else {
+                ui.open_selected_instance_symbol()?;
+            }
+            ui.fit_to_view();
             snapshot_json(ui, hosts, online)
         }
         "ingest_files" => apply_ingest_files(ui, hosts, online, params),

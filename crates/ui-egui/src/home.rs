@@ -101,6 +101,11 @@ fn show_home_start_content(
         }
         layout.register("home.new_schematic");
 
+        if ui.button("+ New Blank Symbol").clicked() {
+            ui_state.open_new_symbol_tab();
+        }
+        layout.register("home.new_symbol");
+
         if ui.button("Open File...").clicked() {
             ui_state.request_open_file();
         }
@@ -292,8 +297,10 @@ fn show_home_shortcuts(ui: &mut egui::Ui, theme: &UiTheme, layout: &mut ShellLay
         ),
         (
             "P".to_owned(),
-            "Probe tool: Click net (V), Drag net->net (Vdiff), Click device/pin (I), Alt+Click (Power), Shift (New Pane)",
+            "Probe tool in Schematic (or Draw Pin tool in Symbol Editor)",
         ),
+        ("L".to_owned(), "Draw Line tool (Symbol & Schematic)"),
+        ("T".to_owned(), "Draw Text tool (Symbol & Schematic)"),
         ("F5".to_owned(), "Run SPICE simulation (ngspice)"),
         (
             "B".to_owned(),

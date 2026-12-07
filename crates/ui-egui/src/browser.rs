@@ -258,19 +258,103 @@ fn show_browser_body(
                     .small()
                     .color(theme.text_muted),
             );
-            let mut selected_pin: Option<usize> = None;
+            let mut selected_hit: Option<HitTarget> = None;
             for (idx, pin) in sym.pins.iter().enumerate() {
                 let selected = ui_state.session.selection.pins.contains(&idx);
                 if ui
                     .selectable_label(selected, format!("{} ({})", pin.name, pin.dir.as_str()))
                     .clicked()
                 {
-                    selected_pin = Some(idx);
+                    selected_hit = Some(HitTarget::Pin(idx));
                 }
                 layout.register(format!("browser.pin.{idx}"));
             }
-            if let Some(idx) = selected_pin {
-                ui_state.select_hit(HitTarget::Pin(idx), shift_held);
+
+            let shape_total = sym.graphics.lines.len()
+                + sym.graphics.rects.len()
+                + sym.graphics.arcs.len()
+                + sym.graphics.polygons.len()
+                + sym.graphics.texts.len();
+            if shape_total > 0 {
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new(format!("Shapes ({shape_total})"))
+                        .small()
+                        .color(theme.text_muted),
+                );
+                for (idx, l) in sym.graphics.lines.iter().enumerate() {
+                    let selected = ui_state.session.selection.lines.contains(&idx);
+                    if ui
+                        .selectable_label(
+                            selected,
+                            format!(
+                                "Line #{idx} ({:.0},{:.0})->({:.0},{:.0})",
+                                l.a.x, l.a.y, l.b.x, l.b.y
+                            ),
+                        )
+                        .clicked()
+                    {
+                        selected_hit = Some(HitTarget::Line(idx));
+                    }
+                    layout.register(format!("browser.shape.line.{idx}"));
+                }
+                for (idx, r) in sym.graphics.rects.iter().enumerate() {
+                    let selected = ui_state.session.selection.rects.contains(&idx);
+                    if ui
+                        .selectable_label(
+                            selected,
+                            format!(
+                                "Rect #{idx} ({:.0},{:.0})..({:.0},{:.0})",
+                                r.a.x, r.a.y, r.b.x, r.b.y
+                            ),
+                        )
+                        .clicked()
+                    {
+                        selected_hit = Some(HitTarget::Rect(idx));
+                    }
+                    layout.register(format!("browser.shape.rect.{idx}"));
+                }
+                for (idx, a) in sym.graphics.arcs.iter().enumerate() {
+                    let selected = ui_state.session.selection.arcs.contains(&idx);
+                    if ui
+                        .selectable_label(
+                            selected,
+                            format!(
+                                "Arc #{idx} ({:.0},{:.0}) r={:.0}",
+                                a.center.x, a.center.y, a.radius
+                            ),
+                        )
+                        .clicked()
+                    {
+                        selected_hit = Some(HitTarget::Arc(idx));
+                    }
+                    layout.register(format!("browser.shape.arc.{idx}"));
+                }
+                for (idx, p) in sym.graphics.polygons.iter().enumerate() {
+                    let selected = ui_state.session.selection.polygons.contains(&idx);
+                    if ui
+                        .selectable_label(selected, format!("Poly #{idx} ({} pts)", p.points.len()))
+                        .clicked()
+                    {
+                        selected_hit = Some(HitTarget::Polygon(idx));
+                    }
+                    layout.register(format!("browser.shape.polygon.{idx}"));
+                }
+                for (idx, t) in sym.graphics.texts.iter().enumerate() {
+                    let selected = ui_state.session.selection.texts.contains(&idx);
+                    let preview: String = t.text.chars().take(18).collect();
+                    if ui
+                        .selectable_label(selected, format!("Text #{idx} \"{preview}\""))
+                        .clicked()
+                    {
+                        selected_hit = Some(HitTarget::Text(idx));
+                    }
+                    layout.register(format!("browser.shape.text.{idx}"));
+                }
+            }
+
+            if let Some(hit) = selected_hit {
+                ui_state.select_hit(hit, shift_held);
             }
         }
     }

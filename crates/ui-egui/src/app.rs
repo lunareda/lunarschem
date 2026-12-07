@@ -6,10 +6,10 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use egui::Rect;
-use ferroschem_core::{Document, LayerRole, Point};
+use ferroschem_core::{Document, LayerRole, Point, Symbol};
 use ferroschem_engine::{LibraryProvider, SelectionSet, Session};
 use ferroschem_render::{
-    Camera2d, LayerPalette, PalettePreset, Scene2d, SceneOptions, ViewportRect,
+    BoundingBox, Camera2d, LayerPalette, PalettePreset, Scene2d, SceneOptions, ViewportRect,
 };
 use serde_json::{Value, json};
 
@@ -28,15 +28,16 @@ use crate::shell::{
     show_bottom_nav_pill, show_floating_ribbon, show_history_scrubber, show_top_app_bar,
 };
 use crate::sim_panel::{SimUiState, show_sim_drawer};
+use crate::symbol_inspector::{SymbolInspectorDrafts, sync_symbol_inspector_drafts};
 use crate::tabs::{PlatformRequest, TabSlot};
 use crate::theme::{UiTheme, UiThemeId};
 pub use crate::types::{
     ActiveTool, AppView, DragAction, DragMoveState, HomeSection, NavigationConfig,
     NavigationPreset, NetlistExportFormat, NetlistPreviewState, PersistenceStatus, PlaceToolState,
     PythonRunStatus, PythonRunnerUiState, PythonScriptDelivery, RecentDocEntry, RibbonTab,
-    ShellLayoutSnapshot, UiConnectivityCache, UiNetDetails, UiNetSummary, UiPinNet, UiPinRef,
-    UiPortSummary, WaveformViewMode, WebBridgeHealth, WebSimBackendMode, WebSimConfig,
-    WireDrawState, WireElbowMode,
+    ShellLayoutSnapshot, SymbolDrawState, UiConnectivityCache, UiNetDetails, UiNetSummary,
+    UiPinNet, UiPinRef, UiPortSummary, WaveformViewMode, WebBridgeHealth, WebSimBackendMode,
+    WebSimConfig, WireDrawState, WireElbowMode,
 };
 use crate::waveform_state::WaveformUiState;
 use crate::waveform_viewer::{
@@ -55,6 +56,7 @@ pub struct FerroSchemUi {
     pub active_tool: ActiveTool,
     pub wire_draw: WireDrawState,
     pub place_tool: PlaceToolState,
+    pub symbol_draw: SymbolDrawState,
     pub drag_move: Option<DragMoveState>,
     pub probe_diff_drag: Option<ProbeDiffDrag>,
     pub theme_id: UiThemeId,
@@ -97,6 +99,8 @@ pub struct FerroSchemUi {
     pub(crate) cached_revision: Option<u64>,
     pub(crate) scene_cache: Option<((u64, PalettePreset, bool, bool), Scene2d)>,
     pub(crate) inspector_draft_key: Option<(u64, SelectionSet)>,
+    pub(crate) symbol_inspector_drafts: SymbolInspectorDrafts,
+    pub(crate) edited_symbols: BTreeMap<String, Symbol>,
     pub(crate) pending_fit: bool,
     pub(crate) refit_on_viewport_change: bool,
     pub(crate) fitted_canvas_size: Option<(f32, f32)>,
@@ -145,6 +149,7 @@ impl FerroSchemUi {
             active_tool: ActiveTool::Select,
             wire_draw: WireDrawState::default(),
             place_tool: PlaceToolState::default(),
+            symbol_draw: SymbolDrawState::default(),
             drag_move: None,
             probe_diff_drag: None,
             theme_id: UiThemeId::FerroDark,
@@ -187,6 +192,8 @@ impl FerroSchemUi {
             cached_revision: None,
             scene_cache: None,
             inspector_draft_key: None,
+            symbol_inspector_drafts: SymbolInspectorDrafts::default(),
+            edited_symbols: BTreeMap::new(),
             pending_fit: true,
             refit_on_viewport_change: true,
             fitted_canvas_size: None,
@@ -318,22 +325,49 @@ impl FerroSchemUi {
         }
         self.inspector_draft_key = Some(key);
         self.inspector_prop_drafts.clear();
+        sync_symbol_inspector_drafts(self);
 
-        let props = match (&self.session.document, &self.session.selection) {
-            (Document::Schematic(sch), sel) if sel.len() == 1 => {
-                if let Some(&idx) = sel.instances.first() {
-                    sch.instances.get(idx).map(|i| &i.props)
-                } else if let Some(&idx) = sel.wires.first() {
-                    sch.wires.get(idx).map(|w| &w.props)
-                } else {
-                    None
+        let sel = &self.session.selection;
+        let graphics = match &self.session.document {
+            Document::Schematic(sch) => &sch.graphics,
+            Document::Symbol(sym) => &sym.graphics,
+        };
+
+        let props = if sel.is_empty() {
+            match &self.session.document {
+                Document::Symbol(sym) => Some(&sym.props),
+                Document::Schematic(_) => None,
+            }
+        } else if sel.len() == 1 {
+            if let Some(&idx) = sel.lines.first() {
+                graphics.lines.get(idx).map(|l| &l.props)
+            } else if let Some(&idx) = sel.rects.first() {
+                graphics.rects.get(idx).map(|r| &r.props)
+            } else if let Some(&idx) = sel.arcs.first() {
+                graphics.arcs.get(idx).map(|a| &a.props)
+            } else if let Some(&idx) = sel.polygons.first() {
+                graphics.polygons.get(idx).map(|p| &p.props)
+            } else if let Some(&idx) = sel.texts.first() {
+                graphics.texts.get(idx).map(|t| &t.props)
+            } else {
+                match (&self.session.document, sel) {
+                    (Document::Schematic(sch), sel) => {
+                        if let Some(&idx) = sel.instances.first() {
+                            sch.instances.get(idx).map(|i| &i.props)
+                        } else if let Some(&idx) = sel.wires.first() {
+                            sch.wires.get(idx).map(|w| &w.props)
+                        } else {
+                            None
+                        }
+                    }
+                    (Document::Symbol(sym), sel) => sel
+                        .pins
+                        .first()
+                        .and_then(|&idx| sym.pins.get(idx).map(|p| &p.props)),
                 }
             }
-            (Document::Symbol(sym), sel) if sel.len() == 1 => sel
-                .pins
-                .first()
-                .and_then(|&idx| sym.pins.get(idx).map(|p| &p.props)),
-            _ => None,
+        } else {
+            None
         };
         if let Some(p) = props {
             for (k, v) in p.iter() {
@@ -351,6 +385,7 @@ impl FerroSchemUi {
         }
         self.cached_revision = Some(rev);
         self.grid_spacing = self.session.grid_spacing;
+        self.sync_active_symbol_to_other_tabs();
         self.refresh_connectivity();
         if let Some(net_name) = self.selected_net.clone() {
             self.select_net(Some(net_name));
@@ -489,7 +524,9 @@ impl FerroSchemUi {
     /// Fit the active design inside the latest unoccluded canvas rectangle (or full viewport).
     pub fn fit_to_view(&mut self) {
         let scene = self.current_scene();
-        let Some(bounds) = scene.bounds else {
+        let Some(bounds) = scene.bounds.or_else(|| {
+            BoundingBox::from_points(Point::new(-160.0, -120.0), Point::new(160.0, 120.0))
+        }) else {
             return;
         };
         let Some(vp) = self.last_layout.unoccluded_rect.or_else(|| {
@@ -701,6 +738,7 @@ impl FerroSchemUi {
                         marquee_anchor: &mut self.marquee_anchor,
                         wire_draw: &mut self.wire_draw,
                         place_tool: &self.place_tool,
+                        symbol_draw: &mut self.symbol_draw,
                         drag_move: &mut self.drag_move,
                         probe_diff_drag: &mut self.probe_diff_drag,
                         connectivity: self.connectivity.as_ref(),
@@ -740,12 +778,15 @@ impl FerroSchemUi {
         if let Some(pos) = canvas_out.place_commit {
             self.commit_place(pos);
         }
+        self.commit_draw_commits(canvas_out.draw_commits);
         if let Some((dx, dy)) = canvas_out.move_commit {
             self.commit_move_selection(dx, dy);
         }
         if canvas_out.cancel_tool_step {
             if self.wire_draw.start.is_some() {
                 self.wire_draw.start = None;
+            } else if self.symbol_draw.has_in_progress() {
+                self.symbol_draw.clear_in_progress();
             } else {
                 self.set_tool(ActiveTool::Select);
             }
@@ -789,10 +830,13 @@ impl FerroSchemUi {
             None => true,
         };
 
+        let fit_bounds = scene.bounds.or_else(|| {
+            BoundingBox::from_points(Point::new(-160.0, -120.0), Point::new(160.0, 120.0))
+        });
         if (self.pending_fit || (self.refit_on_viewport_change && canvas_resized))
-            && let (Some(bounds), Some(vp)) = (scene.bounds, layout.unoccluded_rect)
+            && let (Some(fit_bounds), Some(vp)) = (fit_bounds, layout.unoccluded_rect)
         {
-            self.camera.fit_to_bounds(&bounds, vp, 36.0);
+            self.camera.fit_to_bounds(&fit_bounds, vp, 36.0);
             self.pending_fit = false;
             self.fitted_canvas_size = Some(curr_canvas_size);
             ctx.request_repaint();
