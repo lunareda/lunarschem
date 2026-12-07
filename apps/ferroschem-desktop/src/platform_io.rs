@@ -13,8 +13,8 @@ use std::sync::Arc;
 
 use ferroschem_sim::{MAX_RAW_BYTES, SimRequest};
 use ferroschem_ui_egui::{
-    AppView, FerroSchemUi, NativeLibraryProvider, PlatformRequest, builtin_samples,
-    file_name_from_path, infer_export_format,
+    AppView, FerroSchemUi, NativeLibraryProvider, NetlistExportFormat, PlatformRequest,
+    builtin_samples, file_name_from_path, infer_export_format,
 };
 use serde_json::Value;
 
@@ -34,7 +34,11 @@ pub(crate) trait FileDialogProvider {
     fn pick_open_file(&self) -> Option<PathBuf>;
     fn pick_library_folder(&self) -> Option<PathBuf>;
     fn pick_save_file(&self, suggested_name: &str, is_symbol: bool) -> Option<PathBuf>;
-    fn pick_export_spice(&self, suggested_name: &str) -> Option<PathBuf>;
+    fn pick_export_netlist(
+        &self,
+        format: NetlistExportFormat,
+        suggested_name: &str,
+    ) -> Option<PathBuf>;
     fn pick_open_raw(&self) -> Option<PathBuf>;
     fn pick_save_raw(&self, suggested_name: &str) -> Option<PathBuf>;
     fn pick_save_plot(&self, suggested_name: &str, mime: &str) -> Option<PathBuf>;
@@ -77,11 +81,26 @@ impl FileDialogProvider for NativeFileDialogs {
         dialog.save_file()
     }
 
-    fn pick_export_spice(&self, suggested_name: &str) -> Option<PathBuf> {
+    fn pick_export_netlist(
+        &self,
+        format: NetlistExportFormat,
+        suggested_name: &str,
+    ) -> Option<PathBuf> {
+        let (title, filter_label, exts): (&str, &str, &[&str]) = match format {
+            NetlistExportFormat::Spice => (
+                "Export SPICE Netlist",
+                "SPICE Netlist",
+                &["cir", "spice", "sp", "net"],
+            ),
+            NetlistExportFormat::Verilog => {
+                ("Export Verilog Netlist", "Verilog Netlist", &["v", "sv"])
+            }
+            NetlistExportFormat::Vhdl => ("Export VHDL Netlist", "VHDL Netlist", &["vhdl", "vhd"]),
+        };
         rfd::FileDialog::new()
-            .set_title("Export SPICE Netlist")
+            .set_title(title)
             .set_file_name(suggested_name)
-            .add_filter("SPICE Netlist", &["cir", "spice", "sp", "net"])
+            .add_filter(filter_label, exts)
             .save_file()
     }
 
@@ -359,11 +378,12 @@ pub(crate) fn process_platform_requests(
                 }
                 None => Ok(()),
             },
-            PlatformRequest::ExportSpiceDialog {
+            PlatformRequest::ExportNetlistDialog {
+                format,
                 suggested_name,
-                spice,
-            } => match dialogs.pick_export_spice(&suggested_name) {
-                Some(path) => write_text_file(&path, &spice),
+                content,
+            } => match dialogs.pick_export_netlist(format, &suggested_name) {
+                Some(path) => write_text_file(&path, &content),
                 None => Ok(()),
             },
             PlatformRequest::AssistantHttp {
@@ -547,7 +567,11 @@ mod tests {
             self.save_as.clone()
         }
 
-        fn pick_export_spice(&self, _suggested_name: &str) -> Option<PathBuf> {
+        fn pick_export_netlist(
+            &self,
+            _format: NetlistExportFormat,
+            _suggested_name: &str,
+        ) -> Option<PathBuf> {
             self.export_spice.clone()
         }
 
@@ -702,7 +726,7 @@ mod tests {
         assert!(!ui.is_active_dirty());
 
         // 4. Export SPICE -> writes netlist containing R1.
-        ui.request_export_spice();
+        ui.request_export_netlist(NetlistExportFormat::Spice);
         assert_eq!(
             process_platform_requests(
                 &mut ui,

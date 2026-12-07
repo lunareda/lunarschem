@@ -3,8 +3,8 @@
 
 use ferroschem_core::{MemoryLibrary, PinDirection};
 use ferroschem_netlist::{
-    GlobalKind, SpiceOptions, VerilogOptions, extract_connectivity, generate_spice,
-    generate_verilog, map_pin_bus_to_instances,
+    GlobalKind, SpiceOptions, VerilogOptions, VhdlOptions, extract_connectivity, generate_spice,
+    generate_verilog, generate_vhdl, map_pin_bus_to_instances,
 };
 
 #[test]
@@ -414,6 +414,46 @@ fn generates_spice_netlists_for_parsed_hierarchy_and_xschem_cmos_inv()
                 .text
                 .contains("sevenseg\nx1 (\n .oseg( oseg1t ),\n .ibcd( bcd1 )\n);")
         );
+    }
+
+    let ram_tb_path = repo_root.join("reference/xschem/xschem_library/logic/ram_tb.sch");
+    if ram_tb_path.exists() {
+        let logic_dir = repo_root.join("reference/xschem/xschem_library/logic");
+        let devices_dir = repo_root.join("reference/xschem/xschem_library/devices");
+        let mut xlib = MemoryLibrary::new();
+        for dir in [&devices_dir, &logic_dir] {
+            for entry in std::fs::read_dir(dir)? {
+                let path = entry?.path();
+                let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                    continue;
+                };
+                if name.ends_with(".sym") {
+                    let sym = ferroschem_format::parse_symbol(&std::fs::read_to_string(&path)?)?;
+                    xlib.insert_symbol(name, sym);
+                } else if name.ends_with(".sch") {
+                    let sch = ferroschem_format::parse_schematic(&std::fs::read_to_string(&path)?)?;
+                    xlib.insert_schematic(name, sch);
+                }
+            }
+        }
+        let ram_tb = ferroschem_format::parse_schematic(&std::fs::read_to_string(&ram_tb_path)?)?;
+        let vhdl = generate_vhdl(
+            &ram_tb,
+            &xlib,
+            &VhdlOptions {
+                top_name: "ram_tb".into(),
+                ..VhdlOptions::default()
+            },
+        )?;
+        assert_eq!(vhdl.entities, vec!["ram_tb", "ram"]);
+        assert!(vhdl.text.contains("entity ram_tb is"));
+        assert!(vhdl.text.contains("entity ram is"));
+        assert!(
+            vhdl.text
+                .to_ascii_lowercase()
+                .contains("use ieee.std_logic_1164.all;")
+        );
+        assert!(vhdl.text.contains("architecture arch_ram of ram is"));
     }
 
     Ok(())

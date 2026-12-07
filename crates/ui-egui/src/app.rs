@@ -21,21 +21,22 @@ use crate::command_palette::show_command_palette;
 use crate::component_picker::{ComponentPickerState, show_component_picker};
 use crate::home::show_home_page;
 use crate::inspector::show_inspector_card;
+use crate::netlist_preview::show_netlist_preview;
 use crate::samples::{BuiltinSample, builtin_samples};
 use crate::script_console::{ScriptConsoleUiState, show_script_console};
 use crate::shell::{
-    show_bottom_nav_pill, show_floating_ribbon, show_history_scrubber, show_spice_preview_card,
-    show_top_app_bar,
+    show_bottom_nav_pill, show_floating_ribbon, show_history_scrubber, show_top_app_bar,
 };
 use crate::sim_panel::{SimUiState, show_sim_drawer};
 use crate::tabs::{PlatformRequest, TabSlot};
 use crate::theme::{UiTheme, UiThemeId};
 pub use crate::types::{
     ActiveTool, AppView, DragAction, DragMoveState, HomeSection, NavigationConfig,
-    NavigationPreset, PersistenceStatus, PlaceToolState, PythonRunStatus, PythonRunnerUiState,
-    PythonScriptDelivery, RecentDocEntry, RibbonTab, ShellLayoutSnapshot, UiConnectivityCache,
-    UiNetDetails, UiNetSummary, UiPinNet, UiPinRef, UiPortSummary, WaveformViewMode,
-    WebBridgeHealth, WebSimBackendMode, WebSimConfig, WireDrawState, WireElbowMode,
+    NavigationPreset, NetlistExportFormat, NetlistPreviewState, PersistenceStatus, PlaceToolState,
+    PythonRunStatus, PythonRunnerUiState, PythonScriptDelivery, RecentDocEntry, RibbonTab,
+    ShellLayoutSnapshot, UiConnectivityCache, UiNetDetails, UiNetSummary, UiPinNet, UiPinRef,
+    UiPortSummary, WaveformViewMode, WebBridgeHealth, WebSimBackendMode, WebSimConfig,
+    WireDrawState, WireElbowMode,
 };
 use crate::waveform_state::WaveformUiState;
 use crate::waveform_viewer::{
@@ -82,8 +83,7 @@ pub struct FerroSchemUi {
     pub connectivity: Option<UiConnectivityCache>,
     pub selected_net: Option<String>,
     pub inspected_net: Option<UiNetDetails>,
-    pub spice_preview: Option<String>,
-    pub show_spice_preview: bool,
+    pub netlist_preview: NetlistPreviewState,
     pub auto_fit_on_sim: bool,
     pub sim_ui: SimUiState,
     pub web_sim: Option<WebSimConfig>,
@@ -173,8 +173,7 @@ impl FerroSchemUi {
             connectivity: None,
             selected_net: None,
             inspected_net: None,
-            spice_preview: None,
-            show_spice_preview: false,
+            netlist_preview: NetlistPreviewState::default(),
             auto_fit_on_sim: true,
             sim_ui: SimUiState::default(),
             web_sim: None,
@@ -261,8 +260,9 @@ impl FerroSchemUi {
         self.saved_cursor = self.session.history().cursor();
         self.selected_net = None;
         self.inspected_net = None;
-        self.spice_preview = None;
-        self.show_spice_preview = false;
+        self.netlist_preview.text = None;
+        self.netlist_preview.open = false;
+        self.netlist_preview.collapsed = false;
         self.sim_ui = SimUiState {
             synced_config_rev: Some(self.session.revision()),
             ..SimUiState::default()
@@ -284,8 +284,9 @@ impl FerroSchemUi {
         self.reset_transient_state();
         self.selected_net = None;
         self.inspected_net = None;
-        self.spice_preview = None;
-        self.show_spice_preview = false;
+        self.netlist_preview.text = None;
+        self.netlist_preview.open = false;
+        self.netlist_preview.collapsed = false;
         self.sync_from_revision();
         self.pending_fit = true;
         self.refit_on_viewport_change = true;
@@ -300,8 +301,9 @@ impl FerroSchemUi {
         self.reset_transient_state();
         self.selected_net = None;
         self.inspected_net = None;
-        self.spice_preview = None;
-        self.show_spice_preview = false;
+        self.netlist_preview.text = None;
+        self.netlist_preview.open = false;
+        self.netlist_preview.collapsed = false;
         self.sync_from_revision();
         self.pending_fit = true;
         self.refit_on_viewport_change = true;
@@ -353,8 +355,8 @@ impl FerroSchemUi {
         if let Some(net_name) = self.selected_net.clone() {
             self.select_net(Some(net_name));
         }
-        if self.show_spice_preview {
-            self.generate_spice_preview();
+        if self.netlist_preview.open {
+            self.refresh_netlist_preview();
         }
     }
 
@@ -387,17 +389,56 @@ impl FerroSchemUi {
         }
     }
 
-    /// Generate a SPICE netlist preview via `Session::execute("netlist.spice", ...)`.
-    pub fn generate_spice_preview(&mut self) {
-        match self.session.execute("netlist.spice", &json!({})) {
+    /// Open the floating Netlist Preview window on `format` and refresh its contents.
+    pub fn open_netlist_preview(&mut self, format: NetlistExportFormat) {
+        self.netlist_preview.format = format;
+        self.netlist_preview.open = true;
+        self.netlist_preview.collapsed = false;
+        self.refresh_netlist_preview();
+    }
+
+    /// Re-execute the active netlist generator (`netlist.spice`, `netlist.verilog`, or
+    /// `netlist.vhdl`) with current format options and update [`NetlistPreviewState`].
+    pub fn refresh_netlist_preview(&mut self) {
+        let format = self.netlist_preview.format;
+        let params = match format {
+            NetlistExportFormat::Spice => json!({ "lvs_ignore": self.netlist_preview.spice_lvs }),
+            NetlistExportFormat::Verilog => {
+                json!({ "verilog_2001": self.netlist_preview.verilog_2001 })
+            }
+            NetlistExportFormat::Vhdl => json!({}),
+        };
+        match self.session.execute(format.command_id(), &params) {
             Ok(val) => {
-                self.spice_preview = val.get("spice").and_then(Value::as_str).map(str::to_owned);
+                self.netlist_preview.text = val
+                    .get(format.json_text_key())
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+                self.netlist_preview.top_name = val
+                    .get("top_name")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+                self.netlist_preview.unit_count = val
+                    .get(format.json_units_key())
+                    .and_then(Value::as_array)
+                    .map_or(0, Vec::len);
+                self.netlist_preview.diagnostic_count = val
+                    .get("diagnostics")
+                    .and_then(Value::as_array)
+                    .map_or(0, Vec::len);
+                self.netlist_preview.is_error = false;
             }
             Err(err) => {
-                self.spice_preview = Some(format!("* Error generating SPICE netlist:\n* {err}"));
+                let prefix = format.comment_prefix();
+                self.netlist_preview.text = Some(format!(
+                    "{prefix} Error generating {} netlist:\n{prefix} {err}",
+                    format.label()
+                ));
+                self.netlist_preview.unit_count = 0;
+                self.netlist_preview.diagnostic_count = 0;
+                self.netlist_preview.is_error = true;
             }
         }
-        self.show_spice_preview = true;
     }
 
     /// Switch the outer UI chrome theme without altering the schematic canvas palette.
@@ -717,7 +758,7 @@ impl FerroSchemUi {
         let assistant_w = show_assistant_panel(self, ctx, theme, canvas_rect_captured, layout);
         let right_w = inspector_w + assistant_w;
         show_bottom_nav_pill(self, ctx, theme, canvas_rect_captured, layout);
-        show_spice_preview_card(self, ctx, theme, canvas_rect_captured, layout);
+        show_netlist_preview(self, ctx, theme, canvas_rect_captured, layout);
         show_sim_drawer(self, ctx, theme, canvas_rect_captured, layout);
         show_script_console(self, ctx, theme, canvas_rect_captured, layout);
         show_command_palette(self, ctx, theme, canvas_rect_captured, layout);

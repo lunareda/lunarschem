@@ -317,7 +317,11 @@ mod tests {
             None
         }
 
-        fn pick_export_spice(&self, _suggested_name: &str) -> Option<std::path::PathBuf> {
+        fn pick_export_netlist(
+            &self,
+            _format: ferroschem_ui_egui::NetlistExportFormat,
+            _suggested_name: &str,
+        ) -> Option<std::path::PathBuf> {
             None
         }
 

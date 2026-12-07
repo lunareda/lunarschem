@@ -5,7 +5,8 @@
 use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect};
 use ferroschem_core::LayerRole;
 use ferroschem_ui_egui::{
-    AppView, FerroSchemUi, HomeSection, PlatformRequest, WaveformViewMode, builtin_samples,
+    AppView, FerroSchemUi, HomeSection, NetlistExportFormat, PlatformRequest, WaveformViewMode,
+    builtin_samples,
 };
 
 fn run_frame(
@@ -26,6 +27,10 @@ fn default_input(width: f32, height: f32) -> RawInput {
 }
 
 fn click_at(ui_state: &mut FerroSchemUi, ctx: &egui::Context, width: f32, height: f32, pos: Pos2) {
+    let mut hover = default_input(width, height);
+    hover.events.push(Event::PointerMoved(pos));
+    run_frame(ui_state, ctx, hover);
+
     let mut press = default_input(width, height);
     press.events.push(Event::PointerMoved(pos));
     press.events.push(Event::PointerButton {
@@ -147,9 +152,9 @@ fn spice_preview_card_clears_browser_and_inspector_panels() -> Result<(), &'stat
     for (w, h) in [(928.0_f32, 740.0_f32), (1280.0_f32, 800.0_f32)] {
         let ctx = egui::Context::default();
         let mut app = FerroSchemUi::new();
-        app.generate_spice_preview();
+        app.open_netlist_preview(NetlistExportFormat::Spice);
 
-        // Two frames so floating `Area` panels converge to final rects.
+        // Two frames so floating `Window` panels converge to final rects.
         run_frame(&mut app, &ctx, default_input(w, h));
         run_frame(&mut app, &ctx, default_input(w, h));
 
@@ -160,8 +165,8 @@ fn spice_preview_card_clears_browser_and_inspector_panels() -> Result<(), &'stat
             .ok_or("missing inspector_rect")?;
         let spice = app
             .last_layout
-            .spice_preview_rect
-            .ok_or("missing spice_preview_rect")?;
+            .netlist_preview_rect
+            .ok_or("missing netlist_preview_rect")?;
 
         assert!(
             spice.left() >= browser.right() - 1.0,
@@ -243,9 +248,9 @@ fn spice_preview_card_clears_assistant_panel_and_exposes_export_button() -> Resu
         let mut app = FerroSchemUi::new();
         app.set_show_ai_features(true);
         app.toggle_assistant_panel();
-        app.generate_spice_preview();
+        app.open_netlist_preview(NetlistExportFormat::Spice);
 
-        // Two frames so floating `Area` panels converge to final rects.
+        // Two frames so floating `Window` panels converge to final rects.
         run_frame(&mut app, &ctx, default_input(w, h));
         run_frame(&mut app, &ctx, default_input(w, h));
 
@@ -256,8 +261,8 @@ fn spice_preview_card_clears_assistant_panel_and_exposes_export_button() -> Resu
             .ok_or("missing assistant_panel_rect")?;
         let spice = app
             .last_layout
-            .spice_preview_rect
-            .ok_or("missing spice_preview_rect")?;
+            .netlist_preview_rect
+            .ok_or("missing netlist_preview_rect")?;
 
         assert!(
             spice.left() >= browser.right() - 1.0,
@@ -275,19 +280,19 @@ fn spice_preview_card_clears_assistant_panel_and_exposes_export_button() -> Resu
         let export_rect = app
             .last_layout
             .control_rects
-            .get("spice_preview.export")
+            .get("netlist_preview.export")
             .copied()
-            .ok_or("missing spice_preview.export rect")?;
+            .ok_or("missing netlist_preview.export rect")?;
         let _ = app.drain_platform_requests();
         click_at(&mut app, &ctx, w, h, export_rect.center());
         let reqs = app.drain_platform_requests();
         assert!(
             matches!(
                 reqs.as_slice(),
-                [PlatformRequest::ExportSpiceDialog { suggested_name, .. }]
+                [PlatformRequest::ExportNetlistDialog { format: NetlistExportFormat::Spice, suggested_name, .. }]
                     if suggested_name.ends_with(".cir")
             ),
-            "clicking Export .cir must emit ExportSpiceDialog, got {reqs:?}"
+            "clicking Export .cir must emit ExportNetlistDialog, got {reqs:?}"
         );
     }
     Ok(())
@@ -302,7 +307,7 @@ fn spice_preview_clears_assistant_panel_at_1280x800_with_split_right() -> Result
     app.set_waveform_mode(WaveformViewMode::SplitRight);
     app.set_show_ai_features(true);
     app.toggle_assistant_panel();
-    app.generate_spice_preview();
+    app.open_netlist_preview(NetlistExportFormat::Spice);
 
     for _ in 0..3 {
         run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
@@ -314,8 +319,8 @@ fn spice_preview_clears_assistant_panel_at_1280x800_with_split_right() -> Result
         .ok_or("missing assistant_panel_rect")?;
     let spice = app
         .last_layout
-        .spice_preview_rect
-        .ok_or("missing spice_preview_rect")?;
+        .netlist_preview_rect
+        .ok_or("missing netlist_preview_rect")?;
 
     let intersection = assistant.intersect(spice);
     assert!(

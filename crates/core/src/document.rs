@@ -114,6 +114,10 @@ pub struct Instance {
     pub rot: Rotation,
     pub flip: bool,
     pub props: Properties,
+    /// Optional raw verbatim `{...}` text for non-KV directive instances
+    /// (`use.sym`, `package.sym`, `arch_declarations.sym`, `attributes.sym`, `port_attributes.sym`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw_text: Option<String>,
     /// Optional inline symbol definition embedded directly inside the instance.
     pub embedded_symbol: Option<Symbol>,
 }

@@ -8,9 +8,9 @@ use ferroschem_waveform::{Plot, ScaleMode, WaveformDataset, render_plot_png, ren
 
 use crate::app::FerroSchemUi;
 use crate::icons::{IconId, icon_button, icon_label_button, icon_toggle_button};
-use crate::tabs::suggested_spice_name;
+use crate::tabs::suggested_netlist_name;
 use crate::theme::UiTheme;
-use crate::types::{ShellLayoutSnapshot, WaveformViewMode};
+use crate::types::{NetlistExportFormat, ShellLayoutSnapshot, WaveformViewMode};
 use crate::waveform_dialog::{AxisEditDialog, show_axis_edit_dialog};
 use crate::waveform_drawer::{show_compact_cursor_hud, show_side_drawer};
 use crate::waveform_op_table::show_op_table_view;
@@ -547,7 +547,10 @@ fn export_active_plot_svg(ui_state: &mut FerroSchemUi) {
     };
     match render_plot_svg(plot, &spec) {
         Ok(svg) => {
-            let base = suggested_spice_name(ui_state.session.document_name.as_deref());
+            let base = suggested_netlist_name(
+                ui_state.session.document_name.as_deref(),
+                NetlistExportFormat::Spice,
+            );
             let stem = base.strip_suffix(".cir").unwrap_or(&base);
             ui_state.queue_export_plot_image(
                 format!("{stem}.svg"),
@@ -584,7 +587,10 @@ fn export_active_plot_png(ui_state: &mut FerroSchemUi) {
     };
     match render_plot_png(plot, &spec) {
         Ok(png) => {
-            let base = suggested_spice_name(ui_state.session.document_name.as_deref());
+            let base = suggested_netlist_name(
+                ui_state.session.document_name.as_deref(),
+                NetlistExportFormat::Spice,
+            );
             let stem = base.strip_suffix(".cir").unwrap_or(&base);
             ui_state.queue_export_plot_image(format!("{stem}.png"), "image/png", png);
         }

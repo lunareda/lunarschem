@@ -542,17 +542,19 @@ pub(crate) fn dispatch(action: WebFileAction, channel: WebFileChannel) {
                 channel.push_event(event);
             });
         }
-        WebFileAction::ExportSpice {
+        WebFileAction::ExportNetlist {
+            format,
             suggested_name,
-            spice,
+            content,
         } => {
             let filename = if suggested_name.trim().is_empty() {
-                "design.cir".to_owned()
+                format!("design.{}", format.extension())
             } else {
                 suggested_name
             };
-            ferroschem_fs_download_text(&filename, &spice);
-            channel.push_event(WebFileEvent::ExportedSpice {
+            ferroschem_fs_download_text(&filename, &content);
+            channel.push_event(WebFileEvent::ExportedNetlist {
+                format,
                 saved_name: filename,
             });
         }

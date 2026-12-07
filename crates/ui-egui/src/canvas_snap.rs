@@ -298,6 +298,7 @@ mod tests {
             rot: Rotation::Deg0,
             flip: false,
             props: Properties::default(),
+            raw_text: None,
             embedded_symbol: None,
         });
         let doc = Document::Schematic(sch);
@@ -329,6 +330,7 @@ mod tests {
             rot: Rotation::Deg0,
             flip: false,
             props: Properties::default(),
+            raw_text: None,
             embedded_symbol: None,
         });
         let doc = Document::Schematic(sch);
@@ -362,6 +364,7 @@ mod tests {
             rot: Rotation::Deg0,
             flip: false,
             props: Properties::default(),
+            raw_text: None,
             embedded_symbol: None,
         });
         sch.wires.push(Wire {

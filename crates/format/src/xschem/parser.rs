@@ -420,13 +420,19 @@ fn parse_records(cursor: &mut Cursor<'_>, depth: usize) -> Result<RawRecordSet, 
                 let y = cursor.read_f64()?;
                 let rot = cursor.read_rotation()?;
                 let flip = cursor.read_flip()?;
-                let props = cursor.read_props()?;
+                let raw_props = cursor.read_braced()?;
+                let (props, raw_text) = if is_raw_instance_block(&symbol, &raw_props) {
+                    (Properties::new(), Some(raw_props))
+                } else {
+                    (parse_properties(&raw_props)?, None)
+                };
                 out.instances.push(Instance {
                     symbol,
                     pos: Point::new(x, y),
                     rot,
                     flip,
                     props,
+                    raw_text,
                     embedded_symbol: None,
                 });
             }
@@ -466,6 +472,30 @@ fn parse_records(cursor: &mut Cursor<'_>, depth: usize) -> Result<RawRecordSet, 
     }
 
     Ok(out)
+}
+
+fn is_raw_instance_block(symbol: &str, raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let stem = symbol.rsplit(['/', '\\']).next().unwrap_or(symbol);
+    let stem = stem
+        .strip_suffix(".sym")
+        .or_else(|| stem.strip_suffix(".fsym"))
+        .unwrap_or(stem);
+    if matches!(
+        stem,
+        "use"
+            | "package"
+            | "package_not_shown"
+            | "arch_declarations"
+            | "attributes"
+            | "port_attributes"
+    ) {
+        return true;
+    }
+    matches!(parse_properties(raw), Ok(p) if p.is_empty())
 }
 
 /// Parse an xschem `.sym` text buffer into a canonical [`Symbol`].
@@ -661,6 +691,31 @@ value="
         assert_eq!(sch.instances.len(), 1);
         assert_eq!(sch.instances[0].instance_name(), Some("Simulator"));
         assert_eq!(sch.instances[0].props.get("value"), Some("\n.op\n"));
+        Ok(())
+    }
+
+    #[test]
+    fn preserves_raw_verbatim_vhdl_directive_blocks_on_round_trip() -> Result<(), FormatError> {
+        let sch_text = "v {xschem version=3.4.8}\n\
+G {}\nK {}\nV {}\nS {}\nE {}\n\
+C {use.sym} 360 -130 0 0 {library ieee;\n  use ieee.std_logic_1164.all;}\n\
+C {arch_declarations.sym} 750 -630 0 0 {constant RAM_DEPTH :integer := 2**dim;\nsignal data : std_logic_vector(width-1 downto 0);}\n";
+        let sch = parse_schematic(sch_text)?;
+        assert_eq!(sch.instances.len(), 2);
+        assert!(sch.instances[0].props.is_empty());
+        assert_eq!(
+            sch.instances[0].raw_text.as_deref(),
+            Some("library ieee;\n  use ieee.std_logic_1164.all;")
+        );
+        assert_eq!(
+            sch.instances[1].raw_text.as_deref(),
+            Some(
+                "constant RAM_DEPTH :integer := 2**dim;\nsignal data : std_logic_vector(width-1 downto 0);"
+            )
+        );
+        let rewritten = crate::xschem::write_schematic(&sch);
+        let reparsed = parse_schematic(&rewritten)?;
+        assert_eq!(sch, reparsed);
         Ok(())
     }
 }

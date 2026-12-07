@@ -370,6 +370,22 @@ pub fn command_catalog() -> Vec<CommandMeta> {
             }),
         },
         CommandMeta {
+            id: "netlist.vhdl",
+            label: "Generate VHDL Netlist",
+            category: "netlist",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "top_name": { "type": "string" },
+                    "hierarchical": { "type": "boolean" },
+                    "split_files": { "type": "boolean" },
+                    "strict_scripts": { "type": "boolean" },
+                    "lvs_ignore": { "type": "boolean" }
+                }
+            }),
+        },
+        CommandMeta {
             id: "view.render",
             label: "Render SVG / PNG",
             category: "view",
@@ -954,6 +970,7 @@ impl Session {
             | "net.inspect"
             | "netlist.spice"
             | "netlist.verilog"
+            | "netlist.vhdl"
             | "sim.prepare"
             | "sim.run"
             | "sim.behavioral.place" => is_schematic,
@@ -1055,6 +1072,7 @@ mod tests {
         assert!(!s.is_enabled("net.list"));
         assert!(!s.is_enabled("netlist.spice"));
         assert!(!s.is_enabled("netlist.verilog"));
+        assert!(!s.is_enabled("netlist.vhdl"));
         assert!(!s.is_enabled("sch.wire.add"));
         assert!(s.is_enabled("view.render"));
 

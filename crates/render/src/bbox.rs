@@ -495,6 +495,7 @@ mod tests {
             rot: Rotation::Deg0,
             flip: false,
             props: Properties::default(),
+            raw_text: None,
             embedded_symbol: None,
         };
         assert_eq!(
@@ -585,6 +586,7 @@ mod tests {
             rot: Rotation::Deg90,
             flip: false,
             props: Properties::default(),
+            raw_text: None,
             embedded_symbol: Some(sym),
         });
 
@@ -627,6 +629,7 @@ mod tests {
             rot: Rotation::Deg270,
             flip: true,
             props: Properties::default(),
+            raw_text: None,
             embedded_symbol: Some(asym),
         };
         // flip: x in [0,10] -> [-10,0], y in [0,20]; rot 270: (y, -fx) -> x_local in [0,20], y_local in [0,10].

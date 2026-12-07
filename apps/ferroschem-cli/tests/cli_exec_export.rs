@@ -351,3 +351,72 @@ fn netlist_verilog_and_split_files_cli() -> Result<(), Box<dyn std::error::Error
     assert!(split_dir.join("buf_cell.v").exists());
     Ok(())
 }
+
+#[test]
+fn netlist_vhdl_and_split_files_cli() -> Result<(), Box<dyn std::error::Error>> {
+    let tmp = TempDirGuard::new("vhdl_netlist")?;
+    let lib_dir = tmp.path().join("lib");
+    write_rc_symbol_lib(&lib_dir)?;
+
+    fs::write(
+        lib_dir.join("vhdl_buf.sym"),
+        "v {xschem version=3.4.8 file_version=1.2}\nG {}\nK {type=subcircuit template=\"name=x1\"}\nV {}\nS {}\nE {}\nB 5 -22.5 -2.5 -17.5 2.5 {name=A dir=in}\nB 5 17.5 -2.5 22.5 2.5 {name=Y dir=out}\n",
+    )?;
+    fs::write(
+        lib_dir.join("vhdl_buf.sch"),
+        "v {xschem version=3.4.8 file_version=1.2}\nG {Y <= A;}\nK {}\nV {}\nS {}\nE {}\n",
+    )?;
+
+    let top_sch = tmp.path().join("vhdl_top.sch");
+    fs::write(
+        &top_sch,
+        "v {xschem version=3.4.8 file_version=1.2}\nG {}\nK {}\nV {}\nS {}\nE {}\n\
+         C {devices/ipin.sym} -20 0 0 0 {name=p1 lab=D[1:0]}\n\
+         C {devices/opin.sym} 20 0 0 0 {name=p2 lab=Q[1:0]}\n\
+         C {vhdl_buf.sym} 0 0 0 0 {name=U[1:0]}\n",
+    )?;
+
+    let out_vhdl = tmp.path().join("vhdl_top.vhdl");
+    let single = Command::new(cli_bin())
+        .args([
+            "netlist",
+            &top_sch.to_string_lossy(),
+            "--lib",
+            &lib_dir.to_string_lossy(),
+            "-o",
+            &out_vhdl.to_string_lossy(),
+        ])
+        .output()?;
+    assert!(
+        single.status.success(),
+        "netlist vhdl failed: {}",
+        String::from_utf8_lossy(&single.stderr)
+    );
+    let vhdl_text = fs::read_to_string(&out_vhdl)?;
+    assert!(vhdl_text.contains("entity vhdl_top is"));
+    assert!(vhdl_text.contains("Q : out std_logic_vector (1 downto 0)"));
+    assert!(vhdl_text.contains("entity vhdl_buf is"));
+
+    let split_dir = tmp.path().join("split_vhdl");
+    let split = Command::new(cli_bin())
+        .args([
+            "netlist",
+            &top_sch.to_string_lossy(),
+            "--lib",
+            &lib_dir.to_string_lossy(),
+            "--format",
+            "vhdl",
+            "--split-files",
+            "-o",
+            &split_dir.to_string_lossy(),
+        ])
+        .output()?;
+    assert!(
+        split.status.success(),
+        "netlist vhdl split failed: {}",
+        String::from_utf8_lossy(&split.stderr)
+    );
+    assert!(split_dir.join("vhdl_top.vhdl").exists());
+    assert!(split_dir.join("vhdl_buf.vhdl").exists());
+    Ok(())
+}

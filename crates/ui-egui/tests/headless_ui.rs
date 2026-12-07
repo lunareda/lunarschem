@@ -4,7 +4,7 @@
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect};
 use ferroschem_core::{Point, Rotation};
 use ferroschem_render::{LayerPalette, PalettePreset};
-use ferroschem_ui_egui::{AppView, FerroSchemUi, UiThemeId, builtin_samples};
+use ferroschem_ui_egui::{AppView, FerroSchemUi, NetlistExportFormat, UiThemeId, builtin_samples};
 use serde_json::json;
 
 fn run_frame(
@@ -417,11 +417,11 @@ fn inspector_edit_undo_redo_refresh_connectivity_and_spice_preview() -> Result<(
             .contains("inspector.prop.value")
     );
 
-    app.generate_spice_preview();
+    app.open_netlist_preview(NetlistExportFormat::Spice);
     app.set_property(json!({ "kind": "instance", "index": 1 }), "value", "47k")?;
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
-    let spice_47k = app.spice_preview.as_deref().ok_or("missing spice")?;
+    let spice_47k = app.netlist_preview.text.as_deref().ok_or("missing spice")?;
     assert!(spice_47k.contains("R1 VIN VOUT 47k m=1"));
 
     // Rotating R1 updates its orientation and refreshes connectivity live.
@@ -440,13 +440,13 @@ fn inspector_edit_undo_redo_refresh_connectivity_and_spice_preview() -> Result<(
     app.undo()?;
     app.undo()?;
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
-    let spice_10k = app.spice_preview.as_deref().ok_or("missing spice")?;
+    let spice_10k = app.netlist_preview.text.as_deref().ok_or("missing spice")?;
     assert!(spice_10k.contains("R1 VIN VOUT 10k m=1"));
 
     // Redo restores 47k.
     app.redo()?;
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
-    let spice_redo = app.spice_preview.as_deref().ok_or("missing spice")?;
+    let spice_redo = app.netlist_preview.text.as_deref().ok_or("missing spice")?;
     assert!(spice_redo.contains("R1 VIN VOUT 47k m=1"));
     Ok(())
 }
@@ -493,7 +493,7 @@ fn command_palette_opens_filters_and_dispatches_commands() -> Result<(), &'stati
     );
 
     app.execute_palette_command("netlist.spice");
-    assert!(app.show_spice_preview);
+    assert!(app.netlist_preview.open);
     Ok(())
 }
 

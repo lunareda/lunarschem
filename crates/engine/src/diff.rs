@@ -333,7 +333,17 @@ fn diff_instances(before: &[Instance], after: &[Instance], diff: &mut DocumentDi
                 rotated: (b_inst.rot != a_inst.rot)
                     .then_some((b_inst.rot.quarter_turns(), a_inst.rot.quarter_turns())),
                 flipped: (b_inst.flip != a_inst.flip).then_some((b_inst.flip, a_inst.flip)),
-                prop_changes: diff_properties(&b_inst.props, &a_inst.props),
+                prop_changes: {
+                    let mut changes = diff_properties(&b_inst.props, &a_inst.props);
+                    if b_inst.raw_text != a_inst.raw_text {
+                        changes.push(PropChange {
+                            key: "(raw)".to_owned(),
+                            before: b_inst.raw_text.clone(),
+                            after: a_inst.raw_text.clone(),
+                        });
+                    }
+                    changes
+                },
             });
         }
     }
@@ -440,6 +450,7 @@ mod tests {
             rot: Rotation::Deg0,
             flip: false,
             props,
+            raw_text: None,
             embedded_symbol: None,
         }
     }

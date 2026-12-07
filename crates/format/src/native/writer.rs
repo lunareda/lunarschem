@@ -208,6 +208,11 @@ fn write_instance(out: &mut String, inst: &Instance) {
         inst.flip
     );
     write_inline_props(out, &inst.props);
+    if let Some(raw) = &inst.raw_text {
+        out.push_str(" (raw ");
+        write_quoted(out, raw);
+        out.push(')');
+    }
     if let Some(embedded) = &inst.embedded_symbol {
         out.push_str(" (embedded_sym ");
         write_symbol_form(out, embedded, false);
@@ -436,6 +441,7 @@ mod tests {
                     p.set("W", "10u");
                     p
                 },
+                raw_text: None,
                 embedded_symbol: Some(embedded),
             }],
             graphics: Graphics::default(),
@@ -510,6 +516,7 @@ B 5 -2.5 -32.5 2.5 -27.5 {name=P dir=inout}
             "devices/npn.sym",
             "devices/vsource.sym",
             "examples/Q1.sch",
+            "logic/ram.sch",
         ];
 
         for rel in files {

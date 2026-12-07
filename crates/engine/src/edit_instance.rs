@@ -156,6 +156,7 @@ impl Session {
             rot,
             flip,
             props,
+            raw_text: None,
             embedded_symbol: None,
         });
 

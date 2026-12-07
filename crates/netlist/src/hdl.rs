@@ -289,9 +289,10 @@ pub fn collect_verilog_signals(
             continue;
         }
 
-        let (raw_type, raw_value) = extract_net_hdl_attrs(net, sch, resolver);
-        let (sig_type, delay) = split_verilog_type_and_delay(raw_type.as_deref().unwrap_or("wire"));
-        let clean_value = raw_value.filter(|v| !v.trim().is_empty());
+        let attrs = extract_net_hdl_attrs(net, sch, resolver);
+        let (sig_type, delay) =
+            split_verilog_type_and_delay(attrs.verilog_type.as_deref().unwrap_or("wire"));
+        let clean_value = attrs.value.filter(|v| !v.trim().is_empty());
 
         if net.is_unnamed {
             let base = net.name.strip_prefix('#').unwrap_or(&net.name).to_owned();
@@ -413,12 +414,21 @@ pub fn collect_verilog_signals(
     (decls, widths)
 }
 
-fn extract_net_hdl_attrs(
+pub(crate) struct NetHdlAttrs {
+    pub(crate) verilog_type: Option<String>,
+    pub(crate) sig_type: Option<String>,
+    pub(crate) class: Option<String>,
+    pub(crate) value: Option<String>,
+}
+
+pub(crate) fn extract_net_hdl_attrs(
     net: &crate::connectivity::Net,
     sch: &Schematic,
     resolver: &dyn SymbolResolver,
-) -> (Option<String>, Option<String>) {
+) -> NetHdlAttrs {
     let mut verilog_type: Option<String> = None;
+    let mut sig_type: Option<String> = None;
+    let mut class: Option<String> = None;
     let mut value: Option<String> = None;
 
     for &inst_idx in &net.label_instances {
@@ -440,6 +450,26 @@ fn extract_net_hdl_attrs(
                 .get("verilog_type")
                 .or_else(|| tmpl.get("verilog_type"))
                 .or_else(|| sym.and_then(|s| s.props.get("verilog_type")))
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+        }
+        if sig_type.is_none() {
+            sig_type = inst
+                .props
+                .get("sig_type")
+                .or_else(|| tmpl.get("sig_type"))
+                .or_else(|| sym.and_then(|s| s.props.get("sig_type")))
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+        }
+        if class.is_none() {
+            class = inst
+                .props
+                .get("class")
+                .or_else(|| tmpl.get("class"))
+                .or_else(|| sym.and_then(|s| s.props.get("class")))
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .map(str::to_owned);
@@ -467,6 +497,22 @@ fn extract_net_hdl_attrs(
                 .filter(|s| !s.is_empty())
                 .map(str::to_owned);
         }
+        if sig_type.is_none() {
+            sig_type = wire
+                .props
+                .get("sig_type")
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+        }
+        if class.is_none() {
+            class = wire
+                .props
+                .get("class")
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+        }
         if value.is_none() {
             value = wire
                 .props
@@ -477,7 +523,12 @@ fn extract_net_hdl_attrs(
         }
     }
 
-    (verilog_type, value)
+    NetHdlAttrs {
+        verilog_type,
+        sig_type,
+        class,
+        value,
+    }
 }
 
 /// Analyze and collapse a list of scalar signal names into a structured [`BusExprKind`],
@@ -830,6 +881,7 @@ mod tests {
             rot: ferroschem_core::Rotation::default(),
             flip: false,
             props: p_in.take(),
+            raw_text: None,
             embedded_symbol: None,
         });
 
@@ -843,6 +895,7 @@ mod tests {
             rot: ferroschem_core::Rotation::default(),
             flip: false,
             props: reg_lab.take(),
+            raw_text: None,
             embedded_symbol: None,
         });
         sch.wires.push(Wire {
@@ -879,6 +932,7 @@ mod tests {
             rot: ferroschem_core::Rotation::default(),
             flip: false,
             props: reg_only.take(),
+            raw_text: None,
             embedded_symbol: None,
         });
         sch2.instances.push(Instance {
@@ -887,6 +941,7 @@ mod tests {
             rot: ferroschem_core::Rotation::default(),
             flip: false,
             props: Properties::default(),
+            raw_text: None,
             embedded_symbol: None,
         });
         let g2 = crate::extract_connectivity(&sch2, &lib)?;

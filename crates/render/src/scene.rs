@@ -680,6 +680,7 @@ mod tests {
             rot: Rotation::Deg90,
             flip: false,
             props: Properties::default(),
+            raw_text: None,
             embedded_symbol: Some(embedded),
         });
         let mut ext_props = Properties::default();
@@ -690,6 +691,7 @@ mod tests {
             rot: Rotation::Deg0,
             flip: false,
             props: ext_props,
+            raw_text: None,
             embedded_symbol: None,
         });
 
@@ -776,6 +778,7 @@ mod tests {
             rot: Rotation::Deg90,
             flip: false,
             props: r_props,
+            raw_text: None,
             embedded_symbol: None,
         });
         let mut l_props = Properties::default();
@@ -786,6 +789,7 @@ mod tests {
             rot: Rotation::Deg0,
             flip: false,
             props: l_props,
+            raw_text: None,
             embedded_symbol: None,
         });
 
@@ -865,6 +869,7 @@ mod tests {
             rot: Rotation::Deg0,
             flip: false,
             props: Properties::default(),
+            raw_text: None,
             embedded_symbol: None,
         });
 

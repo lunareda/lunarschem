@@ -15,9 +15,11 @@ use serde_json::{Value, json};
 use crate::app::FerroSchemUi;
 use crate::canvas_probe::ProbeRequest;
 use crate::icons::{IconId, icon_button, icon_label_button};
-use crate::tabs::{PlatformRequest, TabSlot, suggested_spice_name};
+use crate::tabs::{PlatformRequest, TabSlot, suggested_netlist_name};
 use crate::theme::UiTheme;
-use crate::types::{OpBadge, ShellLayoutSnapshot, SimDelivery, SimRunStatus, WaveformViewMode};
+use crate::types::{
+    NetlistExportFormat, OpBadge, ShellLayoutSnapshot, SimDelivery, SimRunStatus, WaveformViewMode,
+};
 
 /// Per-tab Quick-Sim UI state, parameter draft buffers, and cached DC operating point.
 #[derive(Debug, Clone)]
@@ -495,7 +497,10 @@ impl FerroSchemUi {
                 Some("No raw simulation bytes available to export.".to_owned());
             return;
         };
-        let base = suggested_spice_name(self.session.document_name.as_deref());
+        let base = suggested_netlist_name(
+            self.session.document_name.as_deref(),
+            NetlistExportFormat::Spice,
+        );
         let stem = base.strip_suffix(".cir").unwrap_or(&base);
         self.platform_requests.push(PlatformRequest::ExportRawFile {
             suggested_name: format!("{stem}.raw"),

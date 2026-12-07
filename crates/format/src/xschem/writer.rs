@@ -194,6 +194,10 @@ pub fn write_schematic(sch: &Schematic) -> String {
     }
 
     for inst in &sch.instances {
+        let prop_str = match &inst.raw_text {
+            Some(raw) => write_braced_string(raw),
+            None => write_braced_string(&format_properties(&inst.props)),
+        };
         let _ = writeln!(
             out,
             "C {} {} {} {} {} {}",
@@ -202,7 +206,7 @@ pub fn write_schematic(sch: &Schematic) -> String {
             norm(inst.pos.y),
             inst.rot.quarter_turns(),
             u8::from(inst.flip),
-            write_braced_string(&format_properties(&inst.props))
+            prop_str
         );
         if let Some(embedded) = &inst.embedded_symbol {
             let _ = writeln!(out, "[");

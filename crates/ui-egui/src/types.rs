@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use egui::Rect;
+use egui::{Pos2, Rect};
 use ferroschem_core::{PinDirection, Point, Rotation};
 use ferroschem_render::ViewportRect;
 use serde::{Deserialize, Serialize};
@@ -363,6 +363,138 @@ pub struct DragMoveState {
     pub current_world: Point,
 }
 
+/// Target HDL / circuit netlist format for preview and export.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NetlistExportFormat {
+    #[default]
+    Spice,
+    Verilog,
+    Vhdl,
+}
+
+impl NetlistExportFormat {
+    /// Human-visible label shown in UI tabs and tooltips.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Spice => "SPICE",
+            Self::Verilog => "Verilog",
+            Self::Vhdl => "VHDL",
+        }
+    }
+
+    /// Default filename extension (without leading dot).
+    #[must_use]
+    pub const fn extension(self) -> &'static str {
+        match self {
+            Self::Spice => "cir",
+            Self::Verilog => "v",
+            Self::Vhdl => "vhdl",
+        }
+    }
+
+    /// Engine command ID executing netlist generation for this format.
+    #[must_use]
+    pub const fn command_id(self) -> &'static str {
+        match self {
+            Self::Spice => "netlist.spice",
+            Self::Verilog => "netlist.verilog",
+            Self::Vhdl => "netlist.vhdl",
+        }
+    }
+
+    /// JSON field name carrying the generated netlist text in command output.
+    #[must_use]
+    pub const fn json_text_key(self) -> &'static str {
+        match self {
+            Self::Spice => "spice",
+            Self::Verilog => "verilog",
+            Self::Vhdl => "vhdl",
+        }
+    }
+
+    /// JSON field name carrying the emitted unit list (`subcircuits` / `modules` / `entities`).
+    #[must_use]
+    pub const fn json_units_key(self) -> &'static str {
+        match self {
+            Self::Spice => "subcircuits",
+            Self::Verilog => "modules",
+            Self::Vhdl => "entities",
+        }
+    }
+
+    /// Unit noun used in metadata summaries.
+    #[must_use]
+    pub const fn unit_noun(self, count: usize) -> &'static str {
+        match (self, count) {
+            (Self::Spice, 1) => "subckt",
+            (Self::Spice, _) => "subckts",
+            (Self::Verilog, 1) => "module",
+            (Self::Verilog, _) => "modules",
+            (Self::Vhdl, 1) => "entity",
+            (Self::Vhdl, _) => "entities",
+        }
+    }
+
+    /// Single-line comment prefix for error placeholders or headers.
+    #[must_use]
+    pub const fn comment_prefix(self) -> &'static str {
+        match self {
+            Self::Spice => "*",
+            Self::Verilog => "//",
+            Self::Vhdl => "--",
+        }
+    }
+
+    /// Parse a format or extension string case-insensitively.
+    #[must_use]
+    pub fn from_str_name(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "spice" | "cir" => Some(Self::Spice),
+            "verilog" | "v" => Some(Self::Verilog),
+            "vhdl" | "vhd" => Some(Self::Vhdl),
+            _ => None,
+        }
+    }
+}
+
+/// Persistent per-tab state for the floating Netlist Preview window (`SPICE | Verilog | VHDL`).
+#[derive(Debug, Clone)]
+pub struct NetlistPreviewState {
+    pub open: bool,
+    pub collapsed: bool,
+    pub format: NetlistExportFormat,
+    pub spice_lvs: bool,
+    pub verilog_2001: bool,
+    pub text: Option<String>,
+    pub top_name: Option<String>,
+    pub unit_count: usize,
+    pub diagnostic_count: usize,
+    pub is_error: bool,
+    pub(crate) expanded_pos: Option<Pos2>,
+    pub(crate) collapsed_pos: Option<Pos2>,
+}
+
+impl Default for NetlistPreviewState {
+    fn default() -> Self {
+        Self {
+            open: false,
+            collapsed: false,
+            format: NetlistExportFormat::Spice,
+            spice_lvs: false,
+            verilog_2001: true,
+            text: None,
+            top_name: None,
+            unit_count: 0,
+            diagnostic_count: 0,
+            is_error: false,
+            expanded_pos: None,
+            collapsed_pos: None,
+        }
+    }
+}
+
 /// Layout rects and registered interactive widget IDs captured on the latest `ui()` frame.
 #[derive(Debug, Clone, Default)]
 pub struct ShellLayoutSnapshot {
@@ -375,7 +507,7 @@ pub struct ShellLayoutSnapshot {
     pub inspector_rect: Option<Rect>,
     pub assistant_panel_rect: Option<Rect>,
     pub nav_pill_rect: Option<Rect>,
-    pub spice_preview_rect: Option<Rect>,
+    pub netlist_preview_rect: Option<Rect>,
     pub component_picker_rect: Option<Rect>,
     pub sim_drawer_rect: Option<Rect>,
     pub waveform_rect: Option<Rect>,

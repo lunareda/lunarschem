@@ -30,6 +30,8 @@ pub mod component_picker;
 pub mod home;
 pub mod icons;
 pub mod inspector;
+pub mod netlist_highlight;
+pub mod netlist_preview;
 mod proposal_diff;
 pub mod samples;
 pub mod script_console;
@@ -71,12 +73,13 @@ pub use script_console::{
 pub use sim_panel::{SimUiState, analysis_mode_label};
 pub use tabs::{
     PlatformRequest, RestoredTabInput, TabSummary, WorkspaceTab, file_name_from_path,
-    infer_export_format, suggested_spice_name,
+    infer_export_format, suggested_netlist_name,
 };
 pub use theme::{UiTheme, UiThemeId};
 pub use types::{
-    OpBadge, PythonRunStatus, PythonRunnerUiState, PythonScriptDelivery, SimDelivery, SimRunStatus,
-    WaveformViewMode, WebBridgeHealth, WebSimBackendMode, WebSimConfig,
+    NetlistExportFormat, NetlistPreviewState, OpBadge, PythonRunStatus, PythonRunnerUiState,
+    PythonScriptDelivery, SimDelivery, SimRunStatus, WaveformViewMode, WebBridgeHealth,
+    WebSimBackendMode, WebSimConfig,
 };
 pub use waveform_state::{
     BodeDisplayMode, WaveformPaneConfig, WaveformThemeChoice, WaveformTraceConfig, WaveformUiState,

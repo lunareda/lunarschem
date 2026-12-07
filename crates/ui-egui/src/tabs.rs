@@ -18,7 +18,9 @@ use serde_json::{Value, json};
 use crate::app::FerroSchemUi;
 use crate::samples::builtin_samples;
 use crate::sim_panel::SimUiState;
-use crate::types::{AppView, UiConnectivityCache, UiNetDetails};
+use crate::types::{
+    AppView, NetlistExportFormat, NetlistPreviewState, UiConnectivityCache, UiNetDetails,
+};
 use crate::waveform_state::WaveformUiState;
 
 /// Platform-agnostic file I/O intent emitted by [`FerroSchemUi`] and drained by the host runner
@@ -45,10 +47,11 @@ pub enum PlatformRequest {
         suggested_name: String,
         is_symbol: bool,
     },
-    /// Prompt the user for a destination path and write the generated SPICE netlist.
-    ExportSpiceDialog {
+    /// Prompt the user for a destination path and write the generated netlist (`SPICE`, `Verilog`, or `VHDL`).
+    ExportNetlistDialog {
+        format: NetlistExportFormat,
         suggested_name: String,
-        spice: String,
+        content: String,
     },
     /// Dispatch an outgoing BYOA assistant HTTP POST request on a background worker / browser `fetch`.
     AssistantHttp {
@@ -116,8 +119,7 @@ pub struct WorkspaceTab {
     pub connectivity: Option<UiConnectivityCache>,
     pub selected_net: Option<String>,
     pub inspected_net: Option<UiNetDetails>,
-    pub spice_preview: Option<String>,
-    pub show_spice_preview: bool,
+    pub netlist_preview: NetlistPreviewState,
     pub sim_ui: SimUiState,
     pub waveform_ui: WaveformUiState,
     pub cached_revision: Option<u64>,
@@ -182,15 +184,16 @@ pub fn infer_export_format(path_or_name: &str) -> &'static str {
     }
 }
 
-/// Suggest a `.cir` filename for SPICE netlist export from the active document name.
+/// Suggest a netlist export filename (`<stem>.cir`, `<stem>.v`, or `<stem>.vhdl`) from the
+/// active document name.
 #[must_use]
-pub fn suggested_spice_name(doc_name: Option<&str>) -> String {
+pub fn suggested_netlist_name(doc_name: Option<&str>, format: NetlistExportFormat) -> String {
     let raw = doc_name.unwrap_or("design");
     let file_part = raw.rsplit(['/', '\\']).next().unwrap_or(raw);
     let stem = file_part
         .rsplit_once('.')
         .map_or(file_part, |(s, _)| if s.is_empty() { file_part } else { s });
-    format!("{stem}.cir")
+    format!("{stem}.{}", format.extension())
 }
 
 /// Extract the terminal filename component from a slash- or backslash-delimited path string.
@@ -398,8 +401,7 @@ impl FerroSchemUi {
                 connectivity: None,
                 selected_net: None,
                 inspected_net: None,
-                spice_preview: None,
-                show_spice_preview: false,
+                netlist_preview: NetlistPreviewState::default(),
                 sim_ui: SimUiState::default(),
                 waveform_ui: WaveformUiState::default(),
                 cached_revision: None,
@@ -589,22 +591,33 @@ impl FerroSchemUi {
             });
     }
 
-    /// Generate SPICE via `Session::execute("netlist.spice", ...)` and enqueue
-    /// [`PlatformRequest::ExportSpiceDialog`].
-    pub fn request_export_spice(&mut self) {
-        match self.session.execute("netlist.spice", &json!({})) {
+    /// Generate a netlist via `Session::execute(format.command_id(), ...)` and enqueue
+    /// [`PlatformRequest::ExportNetlistDialog`].
+    pub fn request_export_netlist(&mut self, format: NetlistExportFormat) {
+        let params = match format {
+            NetlistExportFormat::Spice => json!({ "lvs_ignore": self.netlist_preview.spice_lvs }),
+            NetlistExportFormat::Verilog => {
+                json!({ "verilog_2001": self.netlist_preview.verilog_2001 })
+            }
+            NetlistExportFormat::Vhdl => json!({}),
+        };
+        match self.session.execute(format.command_id(), &params) {
             Ok(val) => {
-                if let Some(spice) = val.get("spice").and_then(Value::as_str) {
+                if let Some(content) = val.get(format.json_text_key()).and_then(Value::as_str) {
                     let suggested_name =
-                        suggested_spice_name(self.session.document_name.as_deref());
+                        suggested_netlist_name(self.session.document_name.as_deref(), format);
                     self.platform_requests
-                        .push(PlatformRequest::ExportSpiceDialog {
+                        .push(PlatformRequest::ExportNetlistDialog {
+                            format,
                             suggested_name,
-                            spice: spice.to_owned(),
+                            content: content.to_owned(),
                         });
                 } else {
-                    self.last_command_error =
-                        Some("netlist.spice returned no `spice` payload".to_owned());
+                    self.last_command_error = Some(format!(
+                        "{} returned no `{}` payload",
+                        format.command_id(),
+                        format.json_text_key()
+                    ));
                 }
             }
             Err(err) => {
@@ -635,8 +648,7 @@ impl FerroSchemUi {
             connectivity: None,
             selected_net: None,
             inspected_net: None,
-            spice_preview: None,
-            show_spice_preview: false,
+            netlist_preview: NetlistPreviewState::default(),
             sim_ui: SimUiState::default(),
             waveform_ui: WaveformUiState::default(),
             cached_revision: None,
@@ -670,11 +682,7 @@ impl FerroSchemUi {
             connectivity: mem::replace(&mut self.connectivity, incoming.connectivity),
             selected_net: mem::replace(&mut self.selected_net, incoming.selected_net),
             inspected_net: mem::replace(&mut self.inspected_net, incoming.inspected_net),
-            spice_preview: mem::replace(&mut self.spice_preview, incoming.spice_preview),
-            show_spice_preview: mem::replace(
-                &mut self.show_spice_preview,
-                incoming.show_spice_preview,
-            ),
+            netlist_preview: mem::replace(&mut self.netlist_preview, incoming.netlist_preview),
             sim_ui: mem::replace(&mut self.sim_ui, incoming.sim_ui),
             waveform_ui: mem::replace(&mut self.waveform_ui, incoming.waveform_ui),
             cached_revision: mem::replace(&mut self.cached_revision, incoming.cached_revision),
@@ -698,16 +706,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn infers_export_format_and_spice_filenames() {
+    fn infers_export_format_and_netlist_filenames() {
         assert_eq!(infer_export_format("amp.sch"), "xschem");
         assert_eq!(infer_export_format("/tmp/RES.SYM"), "xschem");
         assert_eq!(infer_export_format("amp.fsch"), "native");
         assert_eq!(infer_export_format("res.fsym"), "native");
         assert_eq!(
-            suggested_spice_name(Some("dir/rc_lowpass.fsch")),
+            suggested_netlist_name(Some("dir/rc_lowpass.fsch"), NetlistExportFormat::Spice),
             "rc_lowpass.cir"
         );
-        assert_eq!(suggested_spice_name(None), "design.cir");
+        assert_eq!(
+            suggested_netlist_name(Some("dir/rc_lowpass.fsch"), NetlistExportFormat::Verilog),
+            "rc_lowpass.v"
+        );
+        assert_eq!(
+            suggested_netlist_name(Some("dir/rc_lowpass.fsch"), NetlistExportFormat::Vhdl),
+            "rc_lowpass.vhdl"
+        );
+        assert_eq!(
+            suggested_netlist_name(None, NetlistExportFormat::Spice),
+            "design.cir"
+        );
         assert_eq!(file_name_from_path("/a/b/top.sch"), "top.sch");
     }
 

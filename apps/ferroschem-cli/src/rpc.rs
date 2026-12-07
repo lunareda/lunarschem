@@ -328,7 +328,11 @@ fn handle_rpc_line(
                 }
                 if matches!(
                     command_id,
-                    "netlist.spice" | "netlist.verilog" | "sim.prepare" | "sim.run"
+                    "netlist.spice"
+                        | "netlist.verilog"
+                        | "netlist.vhdl"
+                        | "sim.prepare"
+                        | "sim.run"
                 ) && let Err(err) =
                     autoload_hierarchy_for_netlist(session, search_dirs, loaded_files)
                 {

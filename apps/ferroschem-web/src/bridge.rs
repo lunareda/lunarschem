@@ -145,7 +145,7 @@ pub struct WebStatusSnapshot {
     pub canvas_rect: Option<WebRect>,
     pub unoccluded_rect: Option<WebRect>,
     pub assistant_panel_rect: Option<WebRect>,
-    pub spice_preview_rect: Option<WebRect>,
+    pub netlist_preview_rect: Option<WebRect>,
     pub component_picker_rect: Option<WebRect>,
     pub waveform_rect: Option<WebRect>,
     pub script_console_open: bool,
@@ -284,7 +284,7 @@ pub fn snapshot_ui(ui: &FerroSchemUi, hosts: &WebHosts, online: bool) -> WebStat
         canvas_rect: ui.last_layout.canvas_rect.map(WebRect::from),
         unoccluded_rect: ui.last_layout.unoccluded_rect.map(WebRect::from),
         assistant_panel_rect: ui.last_layout.assistant_panel_rect.map(WebRect::from),
-        spice_preview_rect: ui.last_layout.spice_preview_rect.map(WebRect::from),
+        netlist_preview_rect: ui.last_layout.netlist_preview_rect.map(WebRect::from),
         component_picker_rect: ui.last_layout.component_picker_rect.map(WebRect::from),
         waveform_rect: ui.last_layout.waveform_rect.map(WebRect::from),
         script_console_open: ui.script_console.open,
@@ -311,13 +311,19 @@ fn parse_palette(raw: &str) -> Option<PalettePreset> {
 pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts) {
     for req in ui.drain_platform_requests() {
         match req {
-            PlatformRequest::ExportSpiceDialog {
+            PlatformRequest::ExportNetlistDialog {
+                format,
                 suggested_name,
-                spice,
+                content,
             } => {
-                ui.spice_preview = Some(spice.clone());
-                ui.show_spice_preview = true;
-                hosts.file.dispatch_export_spice(suggested_name, spice);
+                ui.netlist_preview.format = format;
+                ui.netlist_preview.text = Some(content.clone());
+                ui.netlist_preview.open = true;
+                ui.netlist_preview.collapsed = false;
+                ui.netlist_preview.is_error = false;
+                hosts
+                    .file
+                    .dispatch_export_netlist(format, suggested_name, content);
             }
             PlatformRequest::OpenFileDialog => {
                 hosts.file.dispatch_open_dialog();
@@ -709,13 +715,37 @@ pub fn apply_bridge_command(
             if ui.session.document.as_schematic().is_none() {
                 return Err("SPICE export requires an open schematic".to_owned());
             }
-            ui.request_export_spice();
+            ui.request_export_netlist(ferroschem_ui_egui::NetlistExportFormat::Spice);
             handle_web_platform_requests(ui, hosts);
             let _ = hosts.file.pump_events(ui);
             ui.persistence_status = Some(derive_persistence_status(&hosts.storage, online));
             Ok(json!({
                 "snapshot": snapshot_ui(ui, hosts, online),
-                "spice": ui.spice_preview,
+                "spice": ui.netlist_preview.text,
+            }))
+        }
+        "export_netlist" => {
+            if ui.session.document.as_schematic().is_none() {
+                return Err("Netlist export requires an open schematic".to_owned());
+            }
+            let fmt = params
+                .get("format")
+                .and_then(Value::as_str)
+                .map_or(
+                    Some(ferroschem_ui_egui::NetlistExportFormat::Spice),
+                    ferroschem_ui_egui::NetlistExportFormat::from_str_name,
+                )
+                .ok_or_else(|| {
+                    "unsupported `format` (expected spice, verilog, or vhdl)".to_owned()
+                })?;
+            ui.request_export_netlist(fmt);
+            handle_web_platform_requests(ui, hosts);
+            let _ = hosts.file.pump_events(ui);
+            ui.persistence_status = Some(derive_persistence_status(&hosts.storage, online));
+            Ok(json!({
+                "snapshot": snapshot_ui(ui, hosts, online),
+                "format": fmt,
+                "content": ui.netlist_preview.text,
             }))
         }
         "save_file" => {

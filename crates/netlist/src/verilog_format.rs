@@ -527,7 +527,7 @@ fn format_verilog_module_inst<'e>(
     Ok(out.lines().map(str::to_owned).collect::<Vec<String>>())
 }
 
-fn expand_instance_names(raw_name: &str) -> Vec<String> {
+pub(crate) fn expand_instance_names(raw_name: &str) -> Vec<String> {
     if raw_name.trim().is_empty() {
         vec![String::new()]
     } else {
@@ -539,7 +539,7 @@ fn expand_instance_names(raw_name: &str) -> Vec<String> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn resolve_pin_name_with_eval<'e>(
+pub(crate) fn resolve_pin_name_with_eval<'e>(
     raw_pin: &str,
     instance_index: usize,
     inst: &Instance,
@@ -595,7 +595,7 @@ fn resolve_pin_name_with_eval<'e>(
     Ok(eval_expr(&evaluated))
 }
 
-fn distribute_hdl_pin_nets(
+pub(crate) fn distribute_hdl_pin_nets(
     inst_name_expr: &str,
     pin_name_expr: &str,
     raw_net: &str,
@@ -989,6 +989,7 @@ mod tests {
             rot: Rotation::default(),
             flip: false,
             props,
+            raw_text: None,
             embedded_symbol: None,
         });
         for (y, lab) in [(0.0, "Y_NAND"), (-20.0, "A"), (20.0, "B")] {
@@ -1047,6 +1048,7 @@ mod tests {
             rot: Rotation::default(),
             flip: false,
             props,
+            raw_text: None,
             embedded_symbol: None,
         });
         let mut wa = Properties::default();

@@ -17,6 +17,7 @@ pub(crate) enum NetlistFormat {
     #[default]
     Spice,
     Verilog,
+    Vhdl,
 }
 
 pub(crate) struct SpiceExportOpts {
@@ -125,9 +126,10 @@ pub(crate) fn parse_netlist_args(args: &[String]) -> Result<NetlistCliArgs, Stri
                 explicit_format = Some(match val.to_ascii_lowercase().as_str() {
                     "spice" => NetlistFormat::Spice,
                     "verilog" => NetlistFormat::Verilog,
+                    "vhdl" => NetlistFormat::Vhdl,
                     other => {
                         return Err(format!(
-                            "unknown netlist format `{other}` (expected `spice` or `verilog`)"
+                            "unknown netlist format `{other}` (expected `spice`, `verilog`, or `vhdl`)"
                         ));
                     }
                 });
@@ -165,9 +167,12 @@ pub(crate) fn parse_netlist_args(args: &[String]) -> Result<NetlistCliArgs, Stri
     opts.format = explicit_format.unwrap_or_else(|| {
         if let Some(out) = output.as_ref()
             && let Some(ext) = out.extension().and_then(|e| e.to_str())
-            && matches!(ext.to_ascii_lowercase().as_str(), "v" | "sv")
         {
-            return NetlistFormat::Verilog;
+            match ext.to_ascii_lowercase().as_str() {
+                "v" | "sv" => return NetlistFormat::Verilog,
+                "vhdl" | "vhd" => return NetlistFormat::Vhdl,
+                _ => {}
+            }
         }
         NetlistFormat::Spice
     });
@@ -222,6 +227,17 @@ pub(crate) fn netlist_session(
                 }),
             )
             .map_err(|e| e.to_string()),
+        NetlistFormat::Vhdl => session
+            .execute(
+                "netlist.vhdl",
+                &json!({
+                    "hierarchical": opts.hierarchical,
+                    "split_files": opts.split_files,
+                    "strict_scripts": opts.strict_scripts,
+                    "lvs_ignore": opts.lvs_ignore,
+                }),
+            )
+            .map_err(|e| e.to_string()),
     }
 }
 
@@ -246,14 +262,17 @@ pub(crate) fn run_netlist(args: &[String]) -> Result<(), String> {
     let result = netlist_session(&mut session, &search_dirs, &mut loaded_files, &parsed.opts)?;
 
     if parsed.opts.split_files
-        && parsed.opts.format == NetlistFormat::Verilog
+        && matches!(
+            parsed.opts.format,
+            NetlistFormat::Verilog | NetlistFormat::Vhdl
+        )
         && !parsed.json_output
         && let Some(out_dir) = &parsed.output
     {
         let files = result
             .get("files")
             .and_then(Value::as_object)
-            .ok_or_else(|| "missing `files` in split verilog output".to_owned())?;
+            .ok_or_else(|| "missing `files` in split HDL netlist output".to_owned())?;
         for (filename, content_val) in files {
             validate_split_filename(filename)?;
             let content = content_val
@@ -273,6 +292,7 @@ pub(crate) fn run_netlist(args: &[String]) -> Result<(), String> {
     let text_field = match parsed.opts.format {
         NetlistFormat::Spice => "spice",
         NetlistFormat::Verilog => "verilog",
+        NetlistFormat::Vhdl => "vhdl",
     };
 
     let output_text = if parsed.json_output {
@@ -347,6 +367,13 @@ mod tests {
         let v_explicit =
             parse_netlist_args(&["top.sch".into(), "--format".into(), "verilog".into()])?;
         assert_eq!(v_explicit.opts.format, NetlistFormat::Verilog);
+
+        let vhdl_inferred =
+            parse_netlist_args(&["top.sch".into(), "-o".into(), "top.vhdl".into()])?;
+        assert_eq!(vhdl_inferred.opts.format, NetlistFormat::Vhdl);
+        let vhdl_explicit =
+            parse_netlist_args(&["top.sch".into(), "--format".into(), "vhdl".into()])?;
+        assert_eq!(vhdl_explicit.opts.format, NetlistFormat::Vhdl);
 
         assert!(validate_split_filename("top.v").is_ok());
         assert!(validate_split_filename("../evil.v").is_err());

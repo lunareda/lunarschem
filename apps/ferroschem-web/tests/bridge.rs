@@ -129,17 +129,18 @@ fn shared_bridge_queues_and_drains_commands_without_panicking() {
 }
 
 #[test]
-fn web_platform_handler_opens_spice_preview_and_drains_file_intents() {
+fn web_platform_handler_opens_netlist_preview_and_drains_file_intents() {
     let mut ui = FerroSchemUi::new();
     let mut hosts = WebHosts::new();
 
-    ui.request_export_spice();
+    ui.request_export_netlist(ferroschem_ui_egui::NetlistExportFormat::Spice);
     handle_web_platform_requests(&mut ui, &mut hosts);
     assert!(ui.pending_platform_requests().is_empty());
     assert_eq!(hosts.file.pump_events(&mut ui), 1);
-    assert!(ui.show_spice_preview);
+    assert!(ui.netlist_preview.open);
     assert!(
-        ui.spice_preview
+        ui.netlist_preview
+            .text
             .as_deref()
             .is_some_and(|s| s.contains("R1"))
     );
@@ -233,7 +234,7 @@ fn bridge_m7_storage_ingest_recent_and_export_hooks_round_trip() -> Result<(), S
                 WebFileAction::SaveHandle { .. } => "save_handle",
                 WebFileAction::DownloadSave { .. } => "download_save",
                 WebFileAction::SaveAsDialog { .. } => "save_as",
-                WebFileAction::ExportSpice { .. } => "export_spice",
+                WebFileAction::ExportNetlist { .. } => "export_netlist",
                 WebFileAction::OpenRawDialog => "open_raw",
                 WebFileAction::OpenScriptDialog => "open_script",
                 WebFileAction::DownloadBytes { .. } => "download_bytes",
@@ -248,8 +249,13 @@ fn bridge_m7_storage_ingest_recent_and_export_hooks_round_trip() -> Result<(), S
                     handle_id: Some(9),
                 });
             }
-            WebFileAction::ExportSpice { suggested_name, .. } => {
-                channel.push_event(WebFileEvent::ExportedSpice {
+            WebFileAction::ExportNetlist {
+                format,
+                suggested_name,
+                ..
+            } => {
+                channel.push_event(WebFileEvent::ExportedNetlist {
+                    format,
                     saved_name: suggested_name,
                 });
             }
@@ -302,13 +308,30 @@ fn bridge_m7_storage_ingest_recent_and_export_hooks_round_trip() -> Result<(), S
     );
     assert_eq!(flushed.get("online").and_then(Value::as_bool), Some(false));
 
-    // 2. Export SPICE verifies both preview payload and download dispatch.
+    // 2. Export SPICE & VHDL verifies preview payload and download dispatch.
     let exported = apply_bridge_command(&mut ui, &mut hosts, true, "export_spice", &json!({}))?;
     assert!(
         exported
             .get("spice")
             .and_then(Value::as_str)
             .is_some_and(|s| s.contains("R1 VIN GND 3.3k"))
+    );
+    let exported_vhdl = apply_bridge_command(
+        &mut ui,
+        &mut hosts,
+        true,
+        "export_netlist",
+        &json!({ "format": "vhdl" }),
+    )?;
+    assert_eq!(
+        exported_vhdl.get("format").and_then(Value::as_str),
+        Some("vhdl")
+    );
+    assert!(
+        exported_vhdl
+            .get("content")
+            .and_then(Value::as_str)
+            .is_some_and(|s| s.contains("entity amp is"))
     );
 
     // 3. Save As binds handle -> subsequent Save uses handle in-place.
@@ -391,7 +414,10 @@ fn bridge_m7_storage_ingest_recent_and_export_hooks_round_trip() -> Result<(), S
     );
 
     let log = actions.lock().map_err(|e| e.to_string())?;
-    assert_eq!(log.as_slice(), ["export_spice", "save_as", "save_handle"]);
+    assert_eq!(
+        log.as_slice(),
+        ["export_netlist", "export_netlist", "save_as", "save_handle"]
+    );
 
     // 5. Reject oversize batch input cleanly without panicking.
     let too_many: Vec<Value> = (0..=MAX_OPEN_BATCH_FILES)

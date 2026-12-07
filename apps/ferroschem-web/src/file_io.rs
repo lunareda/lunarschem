@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use ferroschem_core::Document;
-use ferroschem_ui_egui::{AppView, FerroSchemUi};
+use ferroschem_ui_egui::{AppView, FerroSchemUi, NetlistExportFormat};
 
 /// Hard cap (16 MiB) on a single schematic/symbol file loaded in the browser,
 /// matching `apps/ferroschem-desktop`.
@@ -115,9 +115,10 @@ pub enum WebFileAction {
         native_text: String,
         xschem_text: String,
     },
-    ExportSpice {
+    ExportNetlist {
+        format: NetlistExportFormat,
         suggested_name: String,
-        spice: String,
+        content: String,
     },
     OpenRawDialog,
     OpenScriptDialog,
@@ -147,7 +148,8 @@ pub enum WebFileEvent {
         saved_name: String,
         handle_id: Option<u32>,
     },
-    ExportedSpice {
+    ExportedNetlist {
+        format: NetlistExportFormat,
         saved_name: String,
     },
     ExportedBytes {
@@ -381,11 +383,17 @@ impl WebFileIoHost {
         });
     }
 
-    /// Dispatch SPICE netlist download / Save File Picker for `suggested_name`.
-    pub fn dispatch_export_spice(&self, suggested_name: String, spice: String) {
-        self.dispatch_action(WebFileAction::ExportSpice {
+    /// Dispatch netlist download / Save File Picker for `suggested_name` and `format`.
+    pub fn dispatch_export_netlist(
+        &self,
+        format: NetlistExportFormat,
+        suggested_name: String,
+        content: String,
+    ) {
+        self.dispatch_action(WebFileAction::ExportNetlist {
+            format,
             suggested_name,
-            spice,
+            content,
         });
     }
 
@@ -462,7 +470,7 @@ impl WebFileIoHost {
                     let _ = ui.mark_tab_saved(tab_id, Some(saved_name));
                     ui.last_command_error = None;
                 }
-                WebFileEvent::ExportedSpice { .. }
+                WebFileEvent::ExportedNetlist { .. }
                 | WebFileEvent::ExportedBytes { .. }
                 | WebFileEvent::Cancelled => {}
                 WebFileEvent::Error(err) => {
@@ -505,8 +513,13 @@ impl WebFileIoHost {
                         handle_id: None,
                     });
                 }
-                WebFileAction::ExportSpice { suggested_name, .. } => {
-                    self.channel.push_event(WebFileEvent::ExportedSpice {
+                WebFileAction::ExportNetlist {
+                    format,
+                    suggested_name,
+                    ..
+                } => {
+                    self.channel.push_event(WebFileEvent::ExportedNetlist {
+                        format,
                         saved_name: suggested_name,
                     });
                 }
@@ -865,21 +878,24 @@ C {res.sym} 0 0 0 0 {name=R1 value=10k}
     }
 
     #[test]
-    fn export_spice_opens_preview_and_dispatches_download() {
-        let exported: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    fn export_netlist_opens_preview_and_dispatches_download() {
+        let exported: Arc<Mutex<Vec<(NetlistExportFormat, String)>>> =
+            Arc::new(Mutex::new(Vec::new()));
         let exported_clone = Arc::clone(&exported);
 
         let file_host = WebFileIoHost::with_dispatcher(move |action, channel| {
-            if let WebFileAction::ExportSpice {
+            if let WebFileAction::ExportNetlist {
+                format,
                 suggested_name,
-                spice,
+                content,
             } = action
             {
-                assert!(spice.contains("R1"));
+                assert!(content.contains("R1"));
                 if let Ok(mut list) = exported_clone.lock() {
-                    list.push(suggested_name.clone());
+                    list.push((format, suggested_name.clone()));
                 }
-                channel.push_event(WebFileEvent::ExportedSpice {
+                channel.push_event(WebFileEvent::ExportedNetlist {
+                    format,
                     saved_name: suggested_name,
                 });
             }
@@ -890,12 +906,13 @@ C {res.sym} 0 0 0 0 {name=R1 value=10k}
         };
 
         let mut ui = FerroSchemUi::new();
-        ui.request_export_spice();
+        ui.request_export_netlist(NetlistExportFormat::Spice);
         handle_web_platform_requests(&mut ui, &mut hosts);
         assert_eq!(hosts.file.pump_events(&mut ui), 1);
-        assert!(ui.show_spice_preview);
+        assert!(ui.netlist_preview.open);
         assert!(
-            ui.spice_preview
+            ui.netlist_preview
+                .text
                 .as_deref()
                 .is_some_and(|s| s.contains("R1"))
         );

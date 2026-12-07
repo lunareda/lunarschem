@@ -245,6 +245,7 @@ fn parse_instance(tail: &[SExp], limits: &ParseLimits) -> Result<Instance, Forma
     let mut rot = Rotation::Deg0;
     let mut flip = false;
     let mut props = Properties::default();
+    let mut raw_text = None;
     let mut embedded_symbol = None;
 
     for clause in clauses {
@@ -259,6 +260,14 @@ fn parse_instance(tail: &[SExp], limits: &ParseLimits) -> Result<Instance, Forma
                 let (k, v) = parse_kv_pair(args, "prop")?;
                 props.set(k, v);
             }
+            "raw" => match args {
+                [atom] => raw_text = Some(parse_atom_str(atom, "raw")?.to_owned()),
+                _ => {
+                    return Err(FormatError::Syntax(
+                        "expected single string inside (raw ...)".into(),
+                    ));
+                }
+            },
             "embedded_sym" => match args {
                 [nested] => embedded_symbol = Some(parse_symbol_node(nested, limits)?),
                 _ => {
@@ -282,6 +291,7 @@ fn parse_instance(tail: &[SExp], limits: &ParseLimits) -> Result<Instance, Forma
         rot,
         flip,
         props,
+        raw_text,
         embedded_symbol,
     })
 }

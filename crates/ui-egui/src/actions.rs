@@ -316,7 +316,15 @@ impl FerroSchemUi {
             }
             "hier.ascend" => self.ascend_hierarchy(),
             "netlist.spice" => {
-                self.generate_spice_preview();
+                self.open_netlist_preview(crate::types::NetlistExportFormat::Spice);
+                Ok(())
+            }
+            "netlist.verilog" => {
+                self.open_netlist_preview(crate::types::NetlistExportFormat::Verilog);
+                Ok(())
+            }
+            "netlist.vhdl" => {
+                self.open_netlist_preview(crate::types::NetlistExportFormat::Vhdl);
                 Ok(())
             }
             "sch.instance.rotate" => self.rotate_selected_instances(1),
@@ -367,6 +375,10 @@ impl FerroSchemUi {
             {
                 self.script_console.open = false;
                 self.script_console.editor_has_focus = false;
+                return;
+            }
+            if self.view == AppView::Workspace && self.netlist_preview.open {
+                self.netlist_preview.open = false;
                 return;
             }
         }

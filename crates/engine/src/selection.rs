@@ -463,6 +463,7 @@ mod tests {
             rot: Rotation::Deg0,
             flip: false,
             props: Properties::default(),
+            raw_text: None,
             embedded_symbol: None,
         });
         sel.sanitize(&Document::Schematic(sch));

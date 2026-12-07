@@ -837,6 +837,7 @@ mod tests {
             rot: Rotation::default(),
             flip: false,
             props: p_in,
+            raw_text: None,
             embedded_symbol: None,
         });
         let mut p_out = Properties::default();
@@ -848,6 +849,7 @@ mod tests {
             rot: Rotation::default(),
             flip: false,
             props: p_out,
+            raw_text: None,
             embedded_symbol: None,
         });
         let mut x1 = Properties::default();
@@ -859,6 +861,7 @@ mod tests {
             rot: Rotation::default(),
             flip: false,
             props: x1,
+            raw_text: None,
             embedded_symbol: None,
         });
 
@@ -932,6 +935,7 @@ mod tests {
             rot: Rotation::default(),
             flip: false,
             props: p_bb,
+            raw_text: None,
             embedded_symbol: None,
         });
         let mut p_skip = Properties::default();
@@ -942,6 +946,7 @@ mod tests {
             rot: Rotation::default(),
             flip: false,
             props: p_skip,
+            raw_text: None,
             embedded_symbol: None,
         });
         let mut wa = Properties::default();
@@ -972,6 +977,7 @@ mod tests {
             rot: Rotation::default(),
             flip: false,
             props: cp,
+            raw_text: None,
             embedded_symbol: None,
         });
         lib.insert_schematic("cyc.sch", cyc_sch);
@@ -985,6 +991,7 @@ mod tests {
             rot: Rotation::default(),
             flip: false,
             props: tp,
+            raw_text: None,
             embedded_symbol: None,
         });
         let Err(err) = generate_verilog(&top_cyc, &lib, &VerilogOptions::default()) else {

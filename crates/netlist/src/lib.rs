@@ -23,6 +23,8 @@ pub mod spice_format;
 pub mod union_find;
 pub mod verilog;
 pub mod verilog_format;
+pub mod vhdl;
+pub mod vhdl_format;
 
 use ferroschem_core::{EmptyResolver, Schematic};
 
@@ -51,6 +53,12 @@ pub use verilog::{
 pub use verilog_format::{
     VerilogFormatConfig, VerilogParamDecl, VerilogPortDecl, extract_verilog_params,
     format_verilog_instance, is_pin_verilog_ignored,
+};
+pub use vhdl::{VhdlNetlist, VhdlOptions, generate_vhdl, generate_vhdl_with_evaluator};
+pub use vhdl_format::{
+    VhdlGenericDecl, VhdlPortDecl, VhdlSignalDecl, collapse_vhdl_bus, collect_vhdl_signals,
+    emit_vhdl_header, extract_vhdl_generics, format_vhdl_instance, format_vhdl_vector_type,
+    is_pin_vhdl_ignored, to_vhdl_round_brackets,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -84,4 +92,9 @@ pub fn spice(schematic: &Schematic) -> Result<String, NetlistError> {
 /// Generate a Verilog netlist with default options and an [`EmptyResolver`].
 pub fn verilog(schematic: &Schematic) -> Result<String, NetlistError> {
     generate_verilog(schematic, &EmptyResolver, &VerilogOptions::default()).map(|n| n.text)
+}
+
+/// Generate a VHDL netlist with default options and an [`EmptyResolver`].
+pub fn vhdl(schematic: &Schematic) -> Result<String, NetlistError> {
+    generate_vhdl(schematic, &EmptyResolver, &VhdlOptions::default()).map(|n| n.text)
 }

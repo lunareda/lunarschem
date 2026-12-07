@@ -12,11 +12,11 @@ use crate::icons::{IconId, icon_button, icon_label_button};
 use crate::sim_panel::{ALL_ANALYSIS_MODES, analysis_mode_label};
 use crate::theme::UiTheme;
 use crate::types::{
-    ActiveTool, AppView, NavigationPreset, PersistenceStatus, RibbonTab, ShellLayoutSnapshot,
-    SimRunStatus, WaveformViewMode, format_grid_spacing, primary_mod_label, shift_mod_label,
+    ActiveTool, AppView, NavigationPreset, NetlistExportFormat, PersistenceStatus, RibbonTab,
+    ShellLayoutSnapshot, SimRunStatus, WaveformViewMode, format_grid_spacing, primary_mod_label,
+    shift_mod_label,
 };
 
-const FLOATING_SIDE_WIDTH: f32 = 248.0;
 const FLOATING_MARGIN: f32 = 12.0;
 
 /// Top Application Bar: Home, File menu, Save, Undo/Redo, multi-doc tab strip, New Tab, AI, Theme.
@@ -66,15 +66,33 @@ pub fn show_top_app_bar(
                     }
                     layout.register("file.save_as");
 
-                    let can_export_spice = ui_state.session.document.as_schematic().is_some();
+                    let can_export_netlist = ui_state.session.document.as_schematic().is_some();
                     if ui
-                        .add_enabled(can_export_spice, egui::Button::new("Export SPICE..."))
+                        .add_enabled(can_export_netlist, egui::Button::new("Export SPICE..."))
                         .clicked()
                     {
-                        ui_state.request_export_spice();
+                        ui_state.request_export_netlist(NetlistExportFormat::Spice);
                         ui.close_menu();
                     }
                     layout.register("file.export_spice");
+
+                    if ui
+                        .add_enabled(can_export_netlist, egui::Button::new("Export Verilog..."))
+                        .clicked()
+                    {
+                        ui_state.request_export_netlist(NetlistExportFormat::Verilog);
+                        ui.close_menu();
+                    }
+                    layout.register("file.export_verilog");
+
+                    if ui
+                        .add_enabled(can_export_netlist, egui::Button::new("Export VHDL..."))
+                        .clicked()
+                    {
+                        ui_state.request_export_netlist(NetlistExportFormat::Vhdl);
+                        ui.close_menu();
+                    }
+                    layout.register("file.export_vhdl");
 
                     ui.separator();
 
@@ -749,19 +767,19 @@ fn show_inspect_ribbon(
         if icon_label_button(
             ui,
             IconId::Spice,
-            "SPICE Netlist",
-            ui_state.show_spice_preview,
+            "Netlist",
+            ui_state.netlist_preview.open,
             theme.text_primary,
         )
         .clicked()
         {
-            if ui_state.show_spice_preview {
-                ui_state.show_spice_preview = false;
+            if ui_state.netlist_preview.open {
+                ui_state.netlist_preview.open = false;
             } else {
-                ui_state.generate_spice_preview();
+                ui_state.open_netlist_preview(ui_state.netlist_preview.format);
             }
         }
-        layout.register("ribbon.inspect.spice");
+        layout.register("ribbon.inspect.netlist");
     }
     if !path.is_empty()
         && icon_label_button(ui, IconId::Ascend, "Ascend", false, theme.text_primary).clicked()
@@ -886,129 +904,6 @@ fn show_simulate_ribbon(
         ui_state.request_import_raw();
     }
     layout.register("ribbon.sim.import_raw");
-}
-
-/// Dismissible floating SPICE Netlist preview card triggered from the Inspect ribbon tab.
-pub fn show_spice_preview_card(
-    ui_state: &mut FerroSchemUi,
-    ctx: &egui::Context,
-    theme: &UiTheme,
-    canvas_rect: Rect,
-    layout: &mut ShellLayoutSnapshot,
-) {
-    if !ui_state.show_spice_preview {
-        return;
-    }
-    let Some(spice_text) = ui_state.spice_preview.as_deref() else {
-        return;
-    };
-
-    // Frame horizontal chrome: `inner_margin` (10 * 2) + 1px stroke each side.
-    const CARD_CHROME_X: f32 = 22.0;
-
-    let left_edge = layout.browser_rect.map_or(
-        canvas_rect.left() + FLOATING_SIDE_WIDTH + FLOATING_MARGIN * 2.0,
-        |r| r.right() + FLOATING_MARGIN,
-    );
-    let mut right_edge = layout
-        .inspector_rect
-        .map_or(canvas_rect.right() - FLOATING_MARGIN, |r| {
-            r.left() - FLOATING_MARGIN
-        });
-    if let Some(assistant_rect) = layout.assistant_panel_rect {
-        right_edge = right_edge.min(assistant_rect.left() - FLOATING_MARGIN);
-    }
-    let top_y = layout
-        .ribbon_rect
-        .map_or(canvas_rect.top() + 56.0, |r| r.bottom() + 8.0);
-    let bottom_y = layout
-        .nav_pill_rect
-        .map_or(canvas_rect.bottom() - 56.0, |r| r.top() - 8.0);
-
-    let corridor_w = right_edge - left_edge;
-    let (pos_x, pos_y, outer_w, max_h) = if corridor_w >= 200.0 {
-        let w = corridor_w.min(520.0);
-        // Center neatly inside the unoccluded corridor between Browser and Inspector.
-        (
-            left_edge + (corridor_w - w) * 0.5,
-            top_y,
-            w,
-            (bottom_y - top_y - 22.0).max(140.0),
-        )
-    } else if let Some(ar) = layout.assistant_panel_rect
-        && bottom_y - (ar.bottom() + FLOATING_MARGIN) >= 120.0
-    {
-        // Tight viewport with Assistant Panel open: stack cleanly below Assistant Panel
-        // rather than overlapping it.
-        let w = ar
-            .width()
-            .min(canvas_rect.width() - FLOATING_MARGIN * 2.0)
-            .max(200.0);
-        let max_x =
-            (canvas_rect.right() - w - FLOATING_MARGIN).max(canvas_rect.left() + FLOATING_MARGIN);
-        let x = ar.left().clamp(canvas_rect.left() + FLOATING_MARGIN, max_x);
-        let y = ar.bottom() + FLOATING_MARGIN;
-        (x, y, w, (bottom_y - y - 22.0).max(100.0))
-    } else {
-        // Very narrow viewport fallback: center over the canvas without clipping off-screen.
-        let w = (canvas_rect.width() - FLOATING_MARGIN * 2.0).clamp(180.0, 360.0);
-        (
-            canvas_rect.center().x - w * 0.5,
-            top_y,
-            w,
-            (bottom_y - top_y - 22.0).max(140.0),
-        )
-    };
-    let inner_w = (outer_w - CARD_CHROME_X).max(150.0);
-    let pos = Pos2::new(pos_x, pos_y);
-    let mut export_clicked = false;
-
-    let area = Area::new(Id::new("spice_preview_card"))
-        .order(Order::Foreground)
-        .fixed_pos(pos)
-        .show(ctx, |ui| {
-            theme.card_frame().show(ui, |ui| {
-                ui.set_width(inner_w);
-                ui.set_max_width(inner_w);
-                ui.set_max_height(max_h);
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("SPICE Netlist").strong().color(theme.accent));
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let close_resp =
-                            icon_button(ui, IconId::Close, "Close", theme.text_muted, true);
-                        if close_resp.clicked() {
-                            ui_state.show_spice_preview = false;
-                        }
-                        layout.register_rect("spice_preview.close", close_resp.rect);
-
-                        let export_resp = icon_label_button(
-                            ui,
-                            IconId::Save,
-                            "Export .cir",
-                            false,
-                            theme.text_primary,
-                        )
-                        .on_hover_text("Download SPICE netlist (.cir)");
-                        if export_resp.clicked() {
-                            export_clicked = true;
-                        }
-                        layout.register_rect("spice_preview.export", export_resp.rect);
-                    });
-                });
-                ui.separator();
-                egui::ScrollArea::both()
-                    .id_salt("spice_preview_scroll")
-                    .max_width(inner_w)
-                    .max_height((max_h - 48.0).max(90.0))
-                    .show(ui, |ui| {
-                        ui.label(RichText::new(spice_text).monospace().small());
-                    });
-            });
-        });
-    layout.spice_preview_rect = Some(area.response.rect);
-    if export_clicked {
-        ui_state.request_export_spice();
-    }
 }
 
 /// Centered floating Bottom 2D Navigation Pill (Zoom, Fit `F`, Grid `G`, world coords).

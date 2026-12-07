@@ -1259,6 +1259,7 @@ mod tests {
             rot: Rotation::Deg0,
             flip: false,
             props: m_props,
+            raw_text: None,
             embedded_symbol: None,
         });
 
@@ -1271,6 +1272,7 @@ mod tests {
             rot: Rotation::Deg0,
             flip: false,
             props: a_props,
+            raw_text: None,
             embedded_symbol: None,
         });
 
@@ -1283,6 +1285,7 @@ mod tests {
             rot: Rotation::Deg0,
             flip: false,
             props: ig_props,
+            raw_text: None,
             embedded_symbol: None,
         });
 
@@ -1333,6 +1336,7 @@ mod tests {
             rot: Rotation::Deg0,
             flip: false,
             props,
+            raw_text: None,
             embedded_symbol: None,
         });
 
@@ -1378,6 +1382,7 @@ mod tests {
             rot: Rotation::Deg0,
             flip: false,
             props: p1,
+            raw_text: None,
             embedded_symbol: None,
         };
 
@@ -1390,6 +1395,7 @@ mod tests {
             rot: Rotation::Deg0,
             flip: false,
             props: p2,
+            raw_text: None,
             embedded_symbol: None,
         };
 
@@ -1402,6 +1408,7 @@ mod tests {
             rot: Rotation::Deg0,
             flip: false,
             props: p3,
+            raw_text: None,
             embedded_symbol: None,
         };
 
@@ -1504,6 +1511,7 @@ mod tests {
             rot: Rotation::Deg0,
             flip: false,
             props: p_inst,
+            raw_text: None,
             embedded_symbol: None,
         };
         let graph = ConnectivityGraph::default();
@@ -1573,6 +1581,7 @@ mod tests {
             rot: Rotation::Deg0,
             flip: false,
             props: Properties::new(),
+            raw_text: None,
             embedded_symbol: None,
         });
         let probe_graph = extract_connectivity(&sch, &lib)?;

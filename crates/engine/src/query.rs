@@ -3,8 +3,8 @@
 //! (`net.*`, `netlist.*`, `view.render`).
 
 use ferroschem_netlist::{
-    SpiceOptions, VerilogOptions, extract_connectivity, generate_spice_with_evaluator,
-    generate_verilog_with_evaluator,
+    SpiceOptions, VerilogOptions, VhdlOptions, extract_connectivity, generate_spice_with_evaluator,
+    generate_verilog_with_evaluator, generate_vhdl_with_evaluator,
 };
 use ferroschem_render::{
     LayerPalette, PalettePreset, RenderOptions, Scene2d, SceneOptions, render_png, render_svg,
@@ -226,6 +226,50 @@ impl Session {
             "top_name": top_name,
             "verilog": result.text,
             "modules": result.modules,
+            "files": result.files,
+            "diagnostics": result.diagnostics,
+        }))
+    }
+
+    pub(crate) fn cmd_netlist_vhdl(&mut self, params: &Value) -> Result<Value, EngineError> {
+        let top_name = match params.get("top_name") {
+            None | Some(Value::Null) => self.document_name.as_deref().unwrap_or("top").to_owned(),
+            Some(v) => v
+                .as_str()
+                .ok_or_else(|| EngineError::InvalidParams("`top_name` must be a string".into()))?
+                .to_owned(),
+        };
+        let hierarchical = parse_bool_param(params, "hierarchical", true)?;
+        let split_files = parse_bool_param(params, "split_files", false)?;
+        let strict_scripts = parse_bool_param(params, "strict_scripts", false)?;
+        let lvs_ignore = parse_bool_param(params, "lvs_ignore", false)?;
+
+        let hier_path = self.hier_path();
+        let sch = self.document.as_schematic().ok_or_else(|| {
+            EngineError::InvalidParams("active document is not a schematic".into())
+        })?;
+        let resolver = SessionResolver {
+            project: &self.library,
+            external: &self.external_symbols,
+            builtins: &builtin_fundamentals().memory,
+        };
+        let vfs = default_session_vfs();
+        let mut host = SessionScriptHost::new(hier_path, self.sim_dataset.as_ref());
+        let mut evaluator = self.script_runtime.evaluator(&vfs, &mut host);
+
+        let opts = VhdlOptions {
+            top_name: top_name.clone(),
+            hierarchical,
+            split_files,
+            strict_scripts,
+            lvs_ignore,
+        };
+        let result = generate_vhdl_with_evaluator(sch, &resolver, &opts, Some(&mut evaluator))?;
+        Ok(json!({
+            "format": "vhdl",
+            "top_name": top_name,
+            "vhdl": result.text,
+            "entities": result.entities,
             "files": result.files,
             "diagnostics": result.diagnostics,
         }))
@@ -480,6 +524,66 @@ mod tests {
             .ok_or("missing verilog 2001 text")?;
         assert!(text2001.contains("output wire [1:0] OUT,"));
         assert!(text2001.contains("input wire [1:0] IN"));
+        Ok(())
+    }
+
+    #[test]
+    fn executes_netlist_vhdl_command_with_split_files() -> Result<(), Box<dyn std::error::Error>> {
+        let mut s = Session::new();
+        s.execute(
+            "lib.register_symbol",
+            &json!({
+                "name": "devices/ipin.sym",
+                "text": "v {xschem version=3.4.8}\nK {type=ipin template=\"name=p1 lab=xxx\"}\nB 5 -1.25 -1.25 1.25 1.25 {name=p dir=out}\n"
+            }),
+        )?;
+        s.execute(
+            "lib.register_symbol",
+            &json!({
+                "name": "devices/opin.sym",
+                "text": "v {xschem version=3.4.8}\nK {type=opin template=\"name=p1 lab=xxx\"}\nB 5 -1.25 -1.25 1.25 1.25 {name=p dir=in}\n"
+            }),
+        )?;
+        s.execute(
+            "lib.register_symbol",
+            &json!({
+                "name": "logic/inv.sym",
+                "text": "v {xschem version=3.4.8}\nK {type=subcircuit vhdl_stop=true template=\"name=x1 del=50\"}\nB 5 -22.5 -2.5 -17.5 2.5 {name=A dir=in}\nB 5 17.5 -2.5 22.5 2.5 {name=Y dir=out}\n"
+            }),
+        )?;
+        s.execute(
+            "lib.register_schematic",
+            &json!({
+                "name": "logic/inv.sch",
+                "text": "v {xschem version=3.4.8}\nG {Y <= not A;}\n"
+            }),
+        )?;
+        s.execute(
+            "doc.load",
+            &json!({
+                "name": "top_vhdl.sch",
+                "text": "v {xschem version=3.4.8}\n\
+                    C {devices/ipin.sym} -20 0 0 0 {name=p1 lab=IN[1:0]}\n\
+                    C {devices/opin.sym} 20 0 0 0 {name=p2 lab=OUT[1:0]}\n\
+                    C {logic/inv.sym} 0 0 0 0 {name=U1 del=100}\n"
+            }),
+        )?;
+
+        let res = s.execute("netlist.vhdl", &json!({ "split_files": true }))?;
+        let text = res
+            .get("vhdl")
+            .and_then(Value::as_str)
+            .ok_or("missing vhdl text")?;
+        assert!(text.contains("entity top_vhdl is"));
+        assert!(text.contains("OUT : out std_logic_vector (1 downto 0) ;"));
+        assert!(text.contains("U1 : inv"));
+        assert_eq!(res.get("entities"), Some(&json!(["top_vhdl", "inv"])));
+        let files = res
+            .get("files")
+            .and_then(Value::as_object)
+            .ok_or("missing files map")?;
+        assert!(files.contains_key("top_vhdl.vhdl"));
+        assert!(files.contains_key("inv.vhdl"));
         Ok(())
     }
 }

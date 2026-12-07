@@ -245,6 +245,7 @@ mod tests {
             rot: Rotation::Deg0,
             flip: false,
             props: Properties::default(),
+            raw_text: None,
             embedded_symbol: None,
         };
         let resolved = resolve_subcircuit_sheet(&inst_sibling, &lib);
@@ -262,6 +263,7 @@ mod tests {
             rot: Rotation::Deg0,
             flip: false,
             props: explicit_props,
+            raw_text: None,
             embedded_symbol: None,
         };
         let resolved_explicit = resolve_subcircuit_sheet(&inst_explicit, &lib);

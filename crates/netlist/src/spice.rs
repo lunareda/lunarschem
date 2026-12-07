@@ -1009,6 +1009,7 @@ mod tests {
             rot: Rotation::Deg0,
             flip: false,
             props,
+            raw_text: None,
             embedded_symbol: None,
         }
     }

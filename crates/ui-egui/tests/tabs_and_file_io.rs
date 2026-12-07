@@ -5,7 +5,7 @@
 use egui::{Event, Key, Modifiers, Pos2, RawInput, Rect};
 use ferroschem_core::Point;
 use ferroschem_ui_egui::{
-    AppView, FerroSchemUi, PersistenceStatus, PlatformRequest, WireElbowMode,
+    AppView, FerroSchemUi, NetlistExportFormat, PersistenceStatus, PlatformRequest, WireElbowMode,
 };
 
 fn run_frame(
@@ -139,12 +139,15 @@ fn file_shortcuts_and_export_spice_emit_platform_requests_without_dialogs() -> R
     ));
 
     // Export SPICE generates a real SPICE payload and suggests `<stem>.cir`.
-    app.request_export_spice();
+    app.request_export_netlist(NetlistExportFormat::Spice);
     let spice_reqs = app.drain_platform_requests();
     assert!(matches!(
         spice_reqs.as_slice(),
-        [PlatformRequest::ExportSpiceDialog { suggested_name, spice }]
-            if suggested_name == "filter.cir" && spice.contains("R1")
+        [PlatformRequest::ExportNetlistDialog {
+            format: NetlistExportFormat::Spice,
+            suggested_name,
+            content
+        }] if suggested_name == "filter.cir" && content.contains("R1")
     ));
 
     // Open a second document in a new tab, then close it with Cmd/Ctrl+W -> returns to tab 1.

@@ -154,11 +154,13 @@ impl CommandBackend for CliMcpBackend {
             )?;
         }
 
-        if matches!(command_id, "netlist.spice" | "netlist.verilog")
-            && params
-                .get("hierarchical")
-                .and_then(Value::as_bool)
-                .unwrap_or(true)
+        if matches!(
+            command_id,
+            "netlist.spice" | "netlist.verilog" | "netlist.vhdl"
+        ) && params
+            .get("hierarchical")
+            .and_then(Value::as_bool)
+            .unwrap_or(true)
         {
             autoload_hierarchy_for_netlist(
                 &mut self.session,
