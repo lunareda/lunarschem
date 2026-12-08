@@ -39,5 +39,6 @@ pub use geometry::{Point, Rotation, transform_symbol_point};
 pub use graphics::{Arc, Graphics, LayerRole, Line, Polygon, Rect, Text};
 pub use props::{Properties, Property, parse_template_props};
 pub use resolver::{
-    EmptyResolver, MemoryLibrary, SubcircuitTarget, SymbolResolver, resolve_subcircuit_sheet,
+    EmptyResolver, MemoryLibrary, SubcircuitTarget, SymbolResolver, expand_generator_ref,
+    is_generator_ref, parse_generator_ref, resolve_instance_symbol, resolve_subcircuit_sheet,
 };

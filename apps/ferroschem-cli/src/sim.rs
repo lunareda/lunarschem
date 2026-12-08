@@ -430,32 +430,13 @@ pub(crate) fn run_sim(args: &[String]) -> Result<(), String> {
             .map(|p| p.display().to_string());
 
         if !parsed.corners.is_empty() {
-            session.set_sim_backend(Some(Box::new(backend)));
-            session
-                .execute("sim.corners.set", &json!({ "corners": parsed.corners }))
-                .map_err(|e| e.to_string())?;
-            if let Some(wd) = &working_dir {
-                prep_map.insert("working_dir".to_owned(), Value::String(wd.clone()));
-            }
-            let corner_params = if prep_map.is_empty() {
-                Value::Null
-            } else {
-                Value::Object(prep_map)
-            };
-            let corner_res = session
-                .execute("sim.corners.run", &corner_params)
-                .map_err(|e| e.to_string())?;
-            for ov_path in &parsed.overlay_raws {
-                stream_raw_path(
-                    &mut session,
-                    ov_path,
-                    true,
-                    Some(stem_label(ov_path)),
-                    parsed.max_points,
-                    &parsed.signals_filter,
-                )?;
-            }
-            run_meta = Some(corner_res);
+            run_meta = Some(run_corners_and_write_outputs(
+                &mut session,
+                &backend,
+                &parsed,
+                &prep_map,
+                working_dir,
+            )?);
         } else {
             let prep_params = if prep_map.is_empty() {
                 Value::Null
@@ -698,6 +679,216 @@ fn choose_measure_plot_with_compat(session: &Session, signal: &str) -> (Value, b
     (json!(idx), compat.len() > 1)
 }
 
+fn sanitize_corner_filename(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    let mut prev_underscore = true;
+    for ch in name.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
+            if ch == '_' {
+                if !prev_underscore {
+                    out.push('_');
+                    prev_underscore = true;
+                }
+            } else {
+                out.push(ch);
+                prev_underscore = false;
+            }
+        } else if !prev_underscore {
+            out.push('_');
+            prev_underscore = true;
+        }
+    }
+    while out.ends_with('_') {
+        out.pop();
+    }
+    if out.is_empty() {
+        "corner".to_owned()
+    } else {
+        out
+    }
+}
+
+fn resolve_corner_output_path(
+    base: &Path,
+    corner_name: &str,
+    corner_count: usize,
+    default_ext: &str,
+) -> PathBuf {
+    let sanitized = sanitize_corner_filename(corner_name);
+    let raw_str = base.to_string_lossy();
+    let is_dir_target = base.is_dir() || raw_str.ends_with('/') || raw_str.ends_with('\\');
+    if is_dir_target {
+        return base.join(format!("{sanitized}.{default_ext}"));
+    }
+    if corner_count <= 1 {
+        return base.to_path_buf();
+    }
+    let stem = base
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("out");
+    let ext = base
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or(default_ext);
+    let file_name = if ext.is_empty() {
+        format!("{stem}_{sanitized}")
+    } else {
+        format!("{stem}_{sanitized}.{ext}")
+    };
+    match base.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent.join(file_name),
+        _ => PathBuf::from(file_name),
+    }
+}
+
+fn run_corners_and_write_outputs(
+    session: &mut Session,
+    backend: &NativeNgspiceBackend,
+    parsed: &SimCliArgs,
+    prep_map: &serde_json::Map<String, Value>,
+    working_dir: Option<String>,
+) -> Result<Value, String> {
+    session
+        .execute("sim.corners.set", &json!({ "corners": parsed.corners }))
+        .map_err(|e| e.to_string())?;
+    let corner_params = if prep_map.is_empty() {
+        Value::Null
+    } else {
+        Value::Object(prep_map.clone())
+    };
+    let prepared = session
+        .execute("sim.corners.prepare", &corner_params)
+        .map_err(|e| e.to_string())?;
+    let corners = prepared
+        .get("corners")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "missing `corners` in sim.corners.prepare result".to_owned())?;
+    let corner_count = corners.len();
+
+    let mut corner_reports = Vec::with_capacity(corner_count);
+    let mut combined_log = String::new();
+    let mut total_plots = 0usize;
+    let mut last_plots = Value::Array(Vec::new());
+
+    for (idx, item) in corners.iter().enumerate() {
+        let corner_name = item
+            .get("corner")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "missing `corner` name in sim.corners.prepare item".to_owned())?;
+        let deck_text = item
+            .get("deck")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "missing `deck` in sim.corners.prepare item".to_owned())?;
+        let timeout_ms = item
+            .get("timeout_ms")
+            .and_then(Value::as_u64)
+            .unwrap_or_else(|| parsed.config.effective_timeout_ms());
+        let explicit_spiceinit = item
+            .get("spiceinit")
+            .and_then(Value::as_str)
+            .map(ToOwned::to_owned);
+
+        let deck_written = if let Some(deck_base) = &parsed.deck_out {
+            let out_path = resolve_corner_output_path(deck_base, corner_name, corner_count, "cir");
+            write_file_with_dirs(&out_path, deck_text.as_bytes())?;
+            Some(out_path.display().to_string())
+        } else {
+            None
+        };
+
+        let req = SimRequest {
+            deck: deck_text.to_owned(),
+            timeout_ms,
+            working_dir: working_dir.clone(),
+            extra_files: Vec::new(),
+            spiceinit: explicit_spiceinit,
+        };
+        let sim_out = backend.run(&req).map_err(|e| e.to_string())?;
+
+        let raw_written = if let Some(raw_base) = &parsed.raw_out {
+            let out_path = resolve_corner_output_path(raw_base, corner_name, corner_count, "raw");
+            write_file_with_dirs(&out_path, &sim_out.raw_bytes)?;
+            Some(out_path.display().to_string())
+        } else {
+            None
+        };
+
+        if !sim_out.log.trim().is_empty() {
+            if !combined_log.is_empty() {
+                combined_log.push('\n');
+            }
+            combined_log.push_str(&format!("=== Corner: {corner_name} ===\n{}", sim_out.log));
+        }
+
+        let mut load_map = serde_json::Map::new();
+        load_map.insert(
+            "raw_base64".to_owned(),
+            Value::String(base64::encode(&sim_out.raw_bytes)),
+        );
+        load_map.insert("append".to_owned(), Value::Bool(idx > 0));
+        load_map.insert("corner".to_owned(), Value::String(corner_name.to_owned()));
+        if let Some(mp) = parsed.max_points {
+            load_map.insert("max_points".to_owned(), json!(mp));
+        }
+        if !parsed.signals_filter.is_empty() {
+            load_map.insert("signals".to_owned(), json!(parsed.signals_filter));
+        }
+        if idx + 1 == corner_count && !combined_log.is_empty() {
+            load_map.insert("log".to_owned(), Value::String(combined_log.clone()));
+        }
+
+        let loaded = session
+            .execute("sim.load_raw", &Value::Object(load_map))
+            .map_err(|e| e.to_string())?;
+        if let Some(plots_val) = loaded.get("plots") {
+            let new_total = plots_val.as_array().map_or(total_plots, Vec::len);
+            let corner_plots = new_total.saturating_sub(total_plots);
+            total_plots = new_total;
+            last_plots = plots_val.clone();
+
+            let mut report = json!({
+                "corner": corner_name,
+                "duration_ms": sim_out.duration_ms,
+                "plots": corner_plots,
+                "simulator_version": sim_out.simulator_version,
+            });
+            if let Some(obj) = report.as_object_mut() {
+                if let Some(path) = deck_written {
+                    obj.insert("deck_out".to_owned(), Value::String(path));
+                }
+                if let Some(path) = raw_written {
+                    obj.insert("raw_out".to_owned(), Value::String(path));
+                }
+            }
+            corner_reports.push(report);
+        } else {
+            return Err("missing `plots` in sim.load_raw result".to_owned());
+        }
+    }
+
+    for ov_path in &parsed.overlay_raws {
+        stream_raw_path(
+            session,
+            ov_path,
+            true,
+            Some(stem_label(ov_path)),
+            parsed.max_points,
+            &parsed.signals_filter,
+        )?;
+    }
+
+    Ok(json!({
+        "backend": backend.name(),
+        "analysis_summary": prepared.get("analysis_summary"),
+        "diagnostics": prepared.get("diagnostics"),
+        "corners": corner_reports,
+        "stale": false,
+        "plots": last_plots,
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -806,5 +997,31 @@ mod tests {
             parse_sim_args(&["amp.cir".into(), "--corner".into(), "tt:-500:tt".into()]).is_err()
         );
         Ok(())
+    }
+
+    #[test]
+    fn sanitizes_corner_names_and_resolves_corner_output_paths() {
+        assert_eq!(sanitize_corner_filename("../../etc/passwd"), "etc_passwd");
+        assert_eq!(sanitize_corner_filename("tt; !whoami"), "tt_whoami");
+        assert_eq!(sanitize_corner_filename(""), "corner");
+        assert_eq!(sanitize_corner_filename("tt-27C_fast"), "tt-27C_fast");
+
+        let dir_target = Path::new("/tmp/corner_out/");
+        assert_eq!(
+            resolve_corner_output_path(dir_target, "tt:27", 3, "raw"),
+            PathBuf::from("/tmp/corner_out/tt_27.raw")
+        );
+
+        let single_file = Path::new("/tmp/single.cir");
+        assert_eq!(
+            resolve_corner_output_path(single_file, "tt", 1, "cir"),
+            PathBuf::from("/tmp/single.cir")
+        );
+
+        let multi_file = Path::new("/tmp/decks/run.cir");
+        assert_eq!(
+            resolve_corner_output_path(multi_file, "ff_high", 3, "cir"),
+            PathBuf::from("/tmp/decks/run_ff_high.cir")
+        );
     }
 }

@@ -53,6 +53,8 @@ pub struct TclInterp {
     var_bytes: usize,
     pub current_script: String,
     pub output: Vec<String>,
+    stdout_buf: String,
+    stderr_buf: String,
     pub(super) globals: BTreeMap<String, String>,
     pub(super) global_arrays: BTreeMap<String, BTreeMap<String, String>>,
     frames: Vec<Frame>,
@@ -75,11 +77,51 @@ impl TclInterp {
             var_bytes: 0,
             current_script: String::new(),
             output: Vec::new(),
+            stdout_buf: String::new(),
+            stderr_buf: String::new(),
             globals: BTreeMap::new(),
             global_arrays: BTreeMap::new(),
             frames: Vec::new(),
             procs: BTreeMap::new(),
         }
+    }
+
+    /// Captured `stdout` text emitted by `puts` commands.
+    #[must_use]
+    pub fn stdout(&self) -> &str {
+        &self.stdout_buf
+    }
+
+    /// Captured `stderr` text emitted by `puts stderr` commands.
+    #[must_use]
+    pub fn stderr(&self) -> &str {
+        &self.stderr_buf
+    }
+
+    /// Clear captured `puts` stdout/stderr/log buffers.
+    pub fn clear_output(&mut self) {
+        self.output.clear();
+        self.stdout_buf.clear();
+        self.stderr_buf.clear();
+    }
+
+    /// Execute an `xschem` Tcl generator script (e.g. `res.tcl`, `tier.tcl`) in a fresh
+    /// sandboxed interpreter seeded with `argv`, `argc`, and `argv0`, returning `stdout`.
+    pub fn eval_generator_script(
+        limits: ScriptLimits,
+        script_name: &str,
+        script_source: &str,
+        args: &[String],
+        vfs: &dyn ScriptVfs,
+        host: &mut dyn ScriptHost,
+    ) -> Result<String, ScriptError> {
+        let mut interp = Self::new(limits);
+        interp.current_script = script_name.to_owned();
+        interp.set_global("argv", format_tcl_list(args));
+        interp.set_global("argc", args.len().to_string());
+        interp.set_global("argv0", script_name);
+        let _ = interp.eval(script_source, vfs, host)?;
+        Ok(interp.stdout_buf)
     }
 
     /// Evaluate a raw Tcl script string.
@@ -273,6 +315,24 @@ impl TclInterp {
         if next_total <= self.limits.max_var_bytes {
             self.var_bytes = next_total;
             self.globals.insert(norm.to_owned(), value);
+        }
+    }
+
+    /// Remove a global variable directly (used for temporary session overrides).
+    pub fn unset_global(&mut self, name: &str) {
+        let (_, norm) = normalize_var_name(name);
+        if let Some(old) = self.globals.remove(norm) {
+            self.var_bytes = self
+                .var_bytes
+                .saturating_sub(norm.len().saturating_add(old.len()));
+        }
+    }
+
+    /// Set or clear the active SPICE simulator override used by built-in `sim_is_*` procs.
+    pub fn set_spice_simulator(&mut self, simulator: Option<&str>) {
+        match simulator.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(sim) => self.set_global("ferroschem_spice_simulator", sim),
+            None => self.unset_global("ferroschem_spice_simulator"),
         }
     }
 
@@ -1213,24 +1273,53 @@ impl TclInterp {
     }
 
     fn cmd_puts(&mut self, args: &[String]) -> Result<String, ScriptError> {
-        let filtered: Vec<&str> = args
-            .iter()
-            .filter(|a| *a != "-nonewline")
-            .map(String::as_str)
-            .collect();
-        let msg = match filtered.as_slice() {
-            [s] => (*s).to_owned(),
-            ["stdout" | "stderr", s] => (*s).to_owned(),
-            _ => String::new(),
+        let mut idx = 0usize;
+        let mut nonewline = false;
+        if args.get(idx).map(String::as_str) == Some("-nonewline") {
+            nonewline = true;
+            idx += 1;
+        }
+        let rest = args.get(idx..).unwrap_or(&[]);
+        let (is_stderr, msg) = match rest {
+            [s] => (false, s.as_str()),
+            [chan, s] => match chan.as_str() {
+                "stdout" => (false, s.as_str()),
+                "stderr" => (true, s.as_str()),
+                other => {
+                    return Err(ScriptError::Eval(format!(
+                        "can not find channel named \"{other}\""
+                    )));
+                }
+            },
+            _ => {
+                return Err(ScriptError::Eval(
+                    "wrong # args: should be \"puts ?-nonewline? ?channelId? string\"".into(),
+                ));
+            }
         };
-        let out_bytes: usize = self.output.iter().map(String::len).sum();
-        if out_bytes.saturating_add(msg.len()) > self.limits.max_var_bytes {
+        let extra_nl = usize::from(!nonewline);
+        let total_bytes = self
+            .stdout_buf
+            .len()
+            .saturating_add(self.stderr_buf.len())
+            .saturating_add(msg.len())
+            .saturating_add(extra_nl);
+        if total_bytes > self.limits.max_var_bytes {
             return Err(ScriptError::LimitExceeded(
                 "tcl output buffer exceeded max_var_bytes",
             ));
         }
+        let target = if is_stderr {
+            &mut self.stderr_buf
+        } else {
+            &mut self.stdout_buf
+        };
+        target.push_str(msg);
+        if !nonewline {
+            target.push('\n');
+        }
         if self.output.len() < 1024 {
-            self.output.push(msg);
+            self.output.push(msg.to_owned());
         }
         Ok(String::new())
     }

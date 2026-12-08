@@ -88,7 +88,7 @@ pub(crate) fn print_usage() {
     println!(
         "usage:\n  \
          ferroschem-cli render <input> -o <output> [--lib <dir>]... [--descend <inst>]... [--format svg|png] [--palette dark_ic|light_cad|paper] [--width N] [--height N] [--padding F] [--grid]\n  \
-         ferroschem-cli netlist <input> [-o <output>] [--format spice|verilog|vhdl] [--lib <dir>]... [--descend <inst>]... [--rcfile <path>] [--project <path>] [--no-rcfile] [--strict] [--top-is-subckt] [--uppercase-subckt] [--flat] [--no-spiceprefix] [--lvs-netlist] [--lvs-ignore] [--verilog-2001] [--bitblast] [--split-files] [--json]\n  \
+         ferroschem-cli netlist <input> [-o <output>] [--format spice|verilog|vhdl] [--lib <dir>]... [--descend <inst>]... [--rcfile <path>] [--project <path>] [--no-rcfile] [--strict] [--top-is-subckt] [--uppercase-subckt] [--flat] [--no-spiceprefix] [--lvs-netlist] [--lvs-ignore] [--simulator <name>] [--verilog-1995] [--verilog-2001] [--bitblast] [--split-files] [--json]\n  \
          ferroschem-cli erc <input> [--lib <dir>]... [--descend <inst>]... [--rcfile <path>] [--project <path>] [--no-rcfile] [--hierarchy] [--check-grid <step>] [--strict] [--json]\n  \
          ferroschem-cli export <input> -o <output> [--format native|xschem] [--lib <dir>]... [--descend <inst>]... [--json]\n  \
          ferroschem-cli make-symbol <input> [-o <output>] [--lib <dir>]... [--descend <inst>]... [--layout classic|power-tb] [--width N] [--spacing N] [--format native|xschem] [--no-preserve-props] [--json]\n  \

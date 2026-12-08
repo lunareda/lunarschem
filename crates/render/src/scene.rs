@@ -210,10 +210,7 @@ impl Scene2d {
         );
 
         for inst in &sch.instances {
-            let resolved_sym = inst
-                .embedded_symbol
-                .as_ref()
-                .or_else(|| resolver.resolve_symbol(&inst.symbol));
+            let resolved_sym = ferroschem_core::resolve_instance_symbol(inst, resolver);
 
             if let Some(sym) = resolved_sym {
                 let local = Transform2d::new(inst.pos, inst.rot, inst.flip);
@@ -325,10 +322,7 @@ pub fn resolved_schematic_bounds(
 ) -> Option<BoundingBox> {
     let mut acc = sch.bounds();
     for inst in &sch.instances {
-        let resolved = inst
-            .embedded_symbol
-            .as_ref()
-            .or_else(|| resolver.resolve_symbol(&inst.symbol));
+        let resolved = ferroschem_core::resolve_instance_symbol(inst, resolver);
         if let Some(sym) = resolved
             && let Some(sym_box) = symbol_body_bounds(sym).or_else(|| sym.bounds())
         {

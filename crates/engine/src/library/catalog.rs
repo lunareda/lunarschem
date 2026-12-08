@@ -79,6 +79,9 @@ pub trait LibraryProvider: Send + Sync + std::fmt::Debug {
     fn libraries(&self) -> &[LibraryInfo];
     fn entries(&self) -> &[CatalogEntry];
     fn load_symbol(&self, symbol_ref: &str) -> Result<Option<(String, Symbol)>, String>;
+    fn load_script(&self, _script_ref: &str) -> Result<Option<(String, String)>, String> {
+        Ok(None)
+    }
     fn pdk_environment(&self) -> PdkEnvironment {
         PdkEnvironment::default()
     }

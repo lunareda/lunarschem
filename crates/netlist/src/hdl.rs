@@ -435,10 +435,7 @@ pub(crate) fn extract_net_hdl_attrs(
         let Some(inst) = sch.instances.get(inst_idx) else {
             continue;
         };
-        let sym = inst
-            .embedded_symbol
-            .as_ref()
-            .or_else(|| resolver.resolve_symbol(&inst.symbol));
+        let sym = ferroschem_core::resolve_instance_symbol(inst, resolver);
         let tmpl = sym
             .and_then(|s| s.props.get("template"))
             .map(parse_template_props)
@@ -680,11 +677,7 @@ pub fn classify_hdl_sheet_instances<'e>(
 
     let mut modes = Vec::with_capacity(schematic.instances.len());
     for (idx, inst) in schematic.instances.iter().enumerate() {
-        let Some(sym) = inst
-            .embedded_symbol
-            .as_ref()
-            .or_else(|| resolver.resolve_symbol(&inst.symbol))
-        else {
+        let Some(sym) = ferroschem_core::resolve_instance_symbol(inst, resolver) else {
             modes.push(InstanceIgnoreMode::Emit);
             continue;
         };

@@ -103,6 +103,7 @@ pub fn generate_spice_with_evaluator<'e>(
         emitted_subckts: BTreeSet::new(),
         subcircuits: Vec::new(),
         active_stack: Vec::new(),
+        active_sheet_stack: vec![crate::sheet_cycle_key(&options.top_name)],
         parent_stack: Vec::new(),
         diagnostics: Vec::new(),
     };
@@ -330,6 +331,7 @@ struct EmitState<'r, 'e> {
     emitted_subckts: BTreeSet<String>,
     subcircuits: Vec<String>,
     active_stack: Vec<String>,
+    active_sheet_stack: Vec<String>,
     parent_stack: Vec<(Properties, Properties)>,
     diagnostics: Vec<ConnectivityDiagnostic>,
 }
@@ -821,8 +823,16 @@ fn emit_subcircuit_recursive(
         return Ok(());
     };
 
+    let sheet_key = crate::sheet_cycle_key(&target.name);
+    if state.active_sheet_stack.iter().any(|s| s == &sheet_key) {
+        let mut chain = state.active_sheet_stack.clone();
+        chain.push(sheet_key);
+        return Err(NetlistError::SubcircuitCycle { chain });
+    }
+
     state.emitted_subckts.insert(subckt_name.clone());
     state.active_stack.push(subckt_name.clone());
+    state.active_sheet_stack.push(sheet_key);
     state
         .parent_stack
         .push((inst.props.clone(), template_props));
@@ -943,6 +953,7 @@ fn emit_subcircuit_recursive(
         emit_subcircuit_recursive(&child_inst, &child_sym, state, out)?;
     }
 
+    state.active_sheet_stack.pop();
     state.active_stack.pop();
     Ok(())
 }
@@ -951,9 +962,7 @@ fn resolve_inst_symbol<'a>(
     inst: &'a Instance,
     resolver: &'a dyn SymbolResolver,
 ) -> Option<&'a Symbol> {
-    inst.embedded_symbol
-        .as_ref()
-        .or_else(|| resolver.resolve_symbol(&inst.symbol))
+    ferroschem_core::resolve_instance_symbol(inst, resolver)
 }
 
 fn expand_signal_list(raw: &str) -> Vec<String> {
@@ -1573,6 +1582,135 @@ mod tests {
         assert!(!lvs_net.text.contains("Rdum"));
         assert!(!lvs_net.text.contains("ad="));
         assert!(!lvs_net.text.trim_end().ends_with(".end"));
+        Ok(())
+    }
+
+    #[test]
+    fn expands_unnamed_bus_between_vectorized_subcircuits_and_honors_short_mode()
+    -> Result<(), NetlistError> {
+        let mut lib = MemoryLibrary::new();
+        let mut reg_sym = Symbol::default();
+        reg_sym.props.set("type", "subcircuit");
+        reg_sym.props.set("format", "@name @pinlist @symname");
+        reg_sym
+            .pins
+            .push(Pin::new("D", PinDirection::In, Point::new(-20.0, 0.0)));
+        reg_sym
+            .pins
+            .push(Pin::new("Q", PinDirection::Out, Point::new(20.0, 0.0)));
+        lib.insert_symbol("reg.sym", reg_sym);
+        lib.insert_schematic("reg.sch", Schematic::default());
+
+        let mut short_sym = Symbol::default();
+        short_sym.props.set("type", "short");
+        short_sym
+            .props
+            .set("format", "* short @name : @#0:net_name <--> @#1:net_name");
+        short_sym
+            .pins
+            .push(Pin::new("A", PinDirection::InOut, Point::new(-10.0, 0.0)));
+        short_sym
+            .pins
+            .push(Pin::new("A", PinDirection::InOut, Point::new(10.0, 0.0)));
+        lib.insert_symbol("short.sym", short_sym);
+
+        let mut sch = Schematic::default();
+        sch.wires.push(make_wire(
+            Point::new(-40.0, 0.0),
+            Point::new(-20.0, 0.0),
+            Some("IN[2:0]"),
+        ));
+        sch.wires.push(make_wire(
+            Point::new(20.0, 0.0),
+            Point::new(80.0, 0.0),
+            None,
+        ));
+        sch.wires.push(make_wire(
+            Point::new(120.0, 0.0),
+            Point::new(140.0, 0.0),
+            Some("OUT[2:0]"),
+        ));
+        sch.wires.push(make_wire(
+            Point::new(160.0, 0.0),
+            Point::new(180.0, 0.0),
+            None,
+        ));
+        sch.instances.push(make_inst(
+            "reg.sym",
+            Point::new(0.0, 0.0),
+            &[("name", "x0[2:0]")],
+        ));
+        sch.instances.push(make_inst(
+            "reg.sym",
+            Point::new(100.0, 0.0),
+            &[("name", "x1[2:0]")],
+        ));
+        sch.instances.push(make_inst(
+            "short.sym",
+            Point::new(150.0, 0.0),
+            &[("name", "xs")],
+        ));
+
+        let res = generate_spice(
+            &sch,
+            &lib,
+            &SpiceOptions {
+                top_name: "top.sch".into(),
+                ..SpiceOptions::default()
+            },
+        )?;
+        assert!(
+            res.text.contains("x0[2] IN[2] net1[2] reg")
+                && res.text.contains("x1[2] net1[2] OUT[2] reg"),
+            "expected bit-for-bit unnamed bus net1[2..0], got:\n{}",
+            res.text
+        );
+        assert!(
+            res.text.contains("* short xs : OUT[2:0] <--> OUT[2:0]"),
+            "got:\n{}",
+            res.text
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn detects_cycles_back_to_top_sheet() -> Result<(), NetlistError> {
+        let mut lib = MemoryLibrary::new();
+        for name in ["cyc_a", "cyc_b"] {
+            let mut sym = Symbol::default();
+            sym.props.set("type", "subcircuit");
+            sym.props.set("format", "@name @symname");
+            lib.insert_symbol(format!("{name}.sym"), sym);
+        }
+
+        let mut sch_a = Schematic::default();
+        sch_a.instances.push(make_inst(
+            "cyc_b.sym",
+            Point::new(0.0, 0.0),
+            &[("name", "xb")],
+        ));
+        let mut sch_b = Schematic::default();
+        sch_b.instances.push(make_inst(
+            "cyc_a.sym",
+            Point::new(0.0, 0.0),
+            &[("name", "xa")],
+        ));
+        lib.insert_schematic("cyc_a.sch", sch_a.clone());
+        lib.insert_schematic("cyc_b.sch", sch_b);
+
+        let err = generate_spice(
+            &sch_a,
+            &lib,
+            &SpiceOptions {
+                top_name: "cyc_a.sch".into(),
+                ..SpiceOptions::default()
+            },
+        );
+        assert!(matches!(
+            err,
+            Err(NetlistError::SubcircuitCycle { chain })
+                if chain == vec!["cyc_a", "cyc_b", "cyc_a"]
+        ));
         Ok(())
     }
 }

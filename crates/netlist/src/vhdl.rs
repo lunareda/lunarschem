@@ -89,6 +89,7 @@ pub fn generate_vhdl_with_evaluator<'e>(
         entities: Vec::new(),
         files: BTreeMap::new(),
         active_stack: Vec::new(),
+        active_sheet_stack: vec![crate::sheet_cycle_key(&options.top_name)],
         parent_stack: Vec::new(),
         diagnostics: Vec::new(),
     };
@@ -225,6 +226,7 @@ struct VhdlEmitState<'r, 'e> {
     entities: Vec<String>,
     files: BTreeMap<String, String>,
     active_stack: Vec<String>,
+    active_sheet_stack: Vec<String>,
     parent_stack: Vec<(Properties, Properties)>,
     diagnostics: Vec<ConnectivityDiagnostic>,
 }
@@ -659,8 +661,16 @@ fn emit_vhdl_subcircuit_recursive(
         return Ok(());
     };
 
+    let sheet_key = crate::sheet_cycle_key(&target.name);
+    if state.active_sheet_stack.iter().any(|s| s == &sheet_key) {
+        let mut chain = state.active_sheet_stack.clone();
+        chain.push(sheet_key);
+        return Err(NetlistError::SubcircuitCycle { chain });
+    }
+
     state.emitted_entities.insert(ent_name.clone());
     state.active_stack.push(ent_name.clone());
+    state.active_sheet_stack.push(sheet_key);
     state
         .parent_stack
         .push((inst.props.clone(), template_props));
@@ -805,6 +815,7 @@ fn emit_vhdl_subcircuit_recursive(
         emit_vhdl_subcircuit_recursive(&child_inst, &child_sym, state, combined_out)?;
     }
 
+    state.active_sheet_stack.pop();
     state.active_stack.pop();
     Ok(())
 }
@@ -828,9 +839,7 @@ fn resolve_inst_symbol<'a>(
     inst: &'a Instance,
     resolver: &'a dyn SymbolResolver,
 ) -> Option<&'a Symbol> {
-    inst.embedded_symbol
-        .as_ref()
-        .or_else(|| resolver.resolve_symbol(&inst.symbol))
+    ferroschem_core::resolve_instance_symbol(inst, resolver)
 }
 
 #[cfg(test)]
@@ -1009,5 +1018,52 @@ mod tests {
 
         let err = generate_vhdl(&top, &lib, &VhdlOptions::default());
         assert!(matches!(err, Err(NetlistError::SubcircuitCycle { .. })));
+
+        // Cycle back to top sheet (cyc_a -> cyc_b -> cyc_a).
+        let mut cyc_lib = MemoryLibrary::new();
+        for name in ["cyc_a", "cyc_b"] {
+            let mut sym = Symbol::default();
+            sym.props.set("type", "subcircuit");
+            cyc_lib.insert_symbol(format!("{name}.sym"), sym);
+        }
+        let mut cyc_a = Schematic::default();
+        let mut pb = Properties::new();
+        pb.set("name", "xb");
+        cyc_a.instances.push(Instance {
+            symbol: "cyc_b.sym".into(),
+            pos: Point::default(),
+            rot: Rotation::default(),
+            flip: false,
+            props: pb,
+            raw_text: None,
+            embedded_symbol: None,
+        });
+        let mut cyc_b = Schematic::default();
+        let mut pa = Properties::new();
+        pa.set("name", "xa");
+        cyc_b.instances.push(Instance {
+            symbol: "cyc_a.sym".into(),
+            pos: Point::default(),
+            rot: Rotation::default(),
+            flip: false,
+            props: pa,
+            raw_text: None,
+            embedded_symbol: None,
+        });
+        cyc_lib.insert_schematic("cyc_a.sch", cyc_a.clone());
+        cyc_lib.insert_schematic("cyc_b.sch", cyc_b);
+        let top_err = generate_vhdl(
+            &cyc_a,
+            &cyc_lib,
+            &VhdlOptions {
+                top_name: "cyc_a.sch".into(),
+                ..VhdlOptions::default()
+            },
+        );
+        assert!(matches!(
+            top_err,
+            Err(NetlistError::SubcircuitCycle { chain })
+                if chain == vec!["cyc_a", "cyc_b", "cyc_a"]
+        ));
     }
 }

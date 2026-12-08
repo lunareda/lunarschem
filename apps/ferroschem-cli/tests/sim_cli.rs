@@ -585,3 +585,126 @@ fn cli_sim_streams_raw_overlays_multi_corner_svg_and_measures()
     assert!(!bad_corner.status.success());
     Ok(())
 }
+
+#[test]
+fn cli_sim_corners_write_per_corner_deck_and_raw_outputs_and_overlay_merge()
+-> Result<(), Box<dyn std::error::Error>> {
+    if !ngspice_available() {
+        return Ok(());
+    }
+    let tmp = TempDirGuard::new("corner_outputs")?;
+    let cir_path = tmp.path().join("rc.cir");
+    fs::write(
+        &cir_path,
+        "\
+* RC Corner Output Test
+V1 in 0 PULSE(0 1 0 1n 1n 5u 10u)
+R1 in out 1k
+C1 out 0 1n
+.tran 50n 5u
+.end
+",
+    )?;
+
+    let deck_base = tmp.path().join("deck.cir");
+    let raw_base = tmp.path().join("out.raw");
+    let out = Command::new(cli_bin())
+        .args([
+            "sim",
+            &cir_path.to_string_lossy(),
+            "--corner",
+            "tt:27",
+            "--corner",
+            "ff:-40",
+            "--corner",
+            "ss:125",
+            "--deck-out",
+            &deck_base.to_string_lossy(),
+            "--raw-out",
+            &raw_base.to_string_lossy(),
+            "--measure",
+            "v(out)",
+            "--json",
+        ])
+        .output()?;
+    assert!(
+        out.status.success(),
+        "cli sim multi-corner failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let json_out: Value = serde_json::from_slice(&out.stdout)?;
+    let corner_reports = json_out["run"]["corners"]
+        .as_array()
+        .ok_or("missing run.corners")?;
+    assert_eq!(corner_reports.len(), 3);
+    for label in ["tt", "ff", "ss"] {
+        let d = tmp.path().join(format!("deck_{label}.cir"));
+        let r = tmp.path().join(format!("out_{label}.raw"));
+        assert!(d.exists(), "missing per-corner deck {}", d.display());
+        assert!(r.exists(), "missing per-corner raw {}", r.display());
+    }
+    assert_eq!(
+        corner_reports[0]["deck_out"].as_str(),
+        Some(tmp.path().join("deck_tt.cir").to_string_lossy().as_ref())
+    );
+    assert_eq!(
+        corner_reports[2]["raw_out"].as_str(),
+        Some(tmp.path().join("out_ss.raw").to_string_lossy().as_ref())
+    );
+
+    // Overlay merge of the 3 per-corner .raw files (`RQ-009` parity check).
+    let svg_out = tmp.path().join("merged.svg");
+    let overlay = Command::new(cli_bin())
+        .args([
+            "sim",
+            "--raw",
+            &tmp.path().join("out_tt.raw").to_string_lossy(),
+            "--overlay-raw",
+            &tmp.path().join("out_ff.raw").to_string_lossy(),
+            "--overlay-raw",
+            &tmp.path().join("out_ss.raw").to_string_lossy(),
+            "--plot",
+            &svg_out.to_string_lossy(),
+            "--measure",
+            "v(out)",
+            "--json",
+        ])
+        .output()?;
+    assert!(
+        overlay.status.success(),
+        "overlay merge failed: {}",
+        String::from_utf8_lossy(&overlay.stderr)
+    );
+    let ov_json: Value = serde_json::from_slice(&overlay.stdout)?;
+    let ov_plots = ov_json["signals"]["plots"]
+        .as_array()
+        .ok_or("missing overlay plots")?;
+    assert_eq!(ov_plots.len(), 3);
+    let svg_text = fs::read_to_string(&svg_out)?;
+    assert!(svg_text.contains("[out_tt, out_ff, out_ss]"));
+
+    // Directory targets + 1-corner exact path test.
+    let dir_decks = tmp.path().join("dir_decks");
+    let dir_raws = tmp.path().join("dir_raws");
+    fs::create_dir_all(&dir_decks)?;
+    fs::create_dir_all(&dir_raws)?;
+    let single_out = Command::new(cli_bin())
+        .args([
+            "sim",
+            &cir_path.to_string_lossy(),
+            "--corner",
+            "tt:27",
+            "--deck-out",
+            &dir_decks.to_string_lossy(),
+            "--raw-out",
+            &dir_raws.to_string_lossy(),
+            "--json",
+        ])
+        .output()?;
+    assert!(single_out.status.success());
+    assert!(dir_decks.join("tt.cir").exists());
+    assert!(dir_raws.join("tt.raw").exists());
+
+    Ok(())
+}

@@ -14,7 +14,7 @@ use std::sync::Arc;
 use ferroschem_sim::SimRequest;
 use ferroschem_ui_egui::{
     AppView, FerroSchemUi, NativeLibraryProvider, NetlistExportFormat, PlatformRequest,
-    builtin_samples, file_name_from_path, infer_export_format,
+    builtin_samples, file_name_from_path, infer_export_format, parse_generator_ref,
 };
 use serde_json::Value;
 
@@ -260,6 +260,24 @@ pub(crate) fn autoload_referenced_symbols(
         let Some(sym_ref) = item.as_str() else {
             continue;
         };
+        if let Some((script_path, _)) = parse_generator_ref(sym_ref) {
+            if !loaded_files.insert(format!("gen:{script_path}")) {
+                continue;
+            }
+            let Some(path) = find_asset_file(search_dirs, &script_path) else {
+                continue;
+            };
+            let Ok(text) = read_bounded_utf8(&path) else {
+                continue;
+            };
+            ui.session
+                .execute(
+                    "lib.register_generator",
+                    &serde_json::json!({ "name": script_path, "text": text }),
+                )
+                .map_err(|e| format!("failed to register generator `{}`: {e}", path.display()))?;
+            continue;
+        }
         if !loaded_files.insert(format!("sym:{sym_ref}")) {
             continue;
         }

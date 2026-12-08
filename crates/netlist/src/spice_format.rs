@@ -507,7 +507,14 @@ fn format_spice_instance_inner<'e>(
         let raw_net = graph
             .net_for_pin(instance_index, pin_index)
             .unwrap_or("unconn");
-        let per_elem = distribute_pin_nets(raw_name, &pin.name, raw_net, elem_count)?;
+        let resolved_pin_name = resolve_symbolic_pin_expr(&pin.name, inst, &template_props, env);
+        let per_elem = distribute_pin_nets(
+            raw_name,
+            &resolved_pin_name,
+            raw_net,
+            elem_count,
+            diagnostics,
+        )?;
         pin_signals.push(Some(per_elem));
     }
 
@@ -646,17 +653,169 @@ pub(crate) fn expand_spice_attr_with_eval<'e>(
     Ok(eval_expr(&evaluated))
 }
 
+fn resolve_symbolic_pin_expr(
+    pin_name: &str,
+    inst: &Instance,
+    template_props: &Properties,
+    env: SpiceFormatEnv<'_>,
+) -> String {
+    if expand_label(pin_name).is_ok() {
+        return pin_name.to_owned();
+    }
+    let Some(open_idx) = pin_name.find('[') else {
+        return pin_name.to_owned();
+    };
+    let Some(close_rel) = pin_name.get(open_idx + 1..).and_then(|s| s.rfind(']')) else {
+        return pin_name.to_owned();
+    };
+    let close_idx = open_idx + 1 + close_rel;
+    let prefix = pin_name.get(..open_idx).unwrap_or("");
+    let inner = pin_name.get(open_idx + 1..close_idx).unwrap_or("");
+    let suffix = pin_name.get(close_idx + 1..).unwrap_or("");
+
+    let (sep, parts): (&str, Vec<&str>) = if inner.contains("..") {
+        ("..", inner.split("..").collect())
+    } else if inner.contains(':') {
+        (":", inner.split(':').collect())
+    } else {
+        return pin_name.to_owned();
+    };
+    if parts.len() != 2 && parts.len() != 3 {
+        return pin_name.to_owned();
+    }
+
+    let mut evaluated_parts = Vec::with_capacity(parts.len());
+    for part in parts {
+        let Some(val) = eval_symbolic_bound(part, inst, template_props, env) else {
+            return pin_name.to_owned();
+        };
+        evaluated_parts.push(val.to_string());
+    }
+    format!("{prefix}[{}]{suffix}", evaluated_parts.join(sep))
+}
+
+fn eval_symbolic_bound(
+    expr: &str,
+    inst: &Instance,
+    template_props: &Properties,
+    env: SpiceFormatEnv<'_>,
+) -> Option<isize> {
+    let mut substituted = String::with_capacity(expr.len());
+    let mut chars = expr.char_indices().peekable();
+    while let Some((idx, ch)) = chars.next() {
+        if ch.is_ascii_alphabetic() || ch == '_' {
+            let mut end = idx + ch.len_utf8();
+            while let Some(&(nidx, nch)) = chars.peek() {
+                if nch.is_ascii_alphanumeric() || nch == '_' {
+                    end = nidx + nch.len_utf8();
+                    chars.next();
+                } else {
+                    break;
+                }
+            }
+            let ident = expr.get(idx..end).unwrap_or("");
+            let raw_val = inst
+                .props
+                .get(ident)
+                .or_else(|| template_props.get(ident))
+                .or_else(|| env.parent_inst_props.and_then(|p| p.get(ident)))
+                .or_else(|| env.parent_template_props.and_then(|p| p.get(ident)))?;
+            let num = raw_val.trim().parse::<isize>().ok()?;
+            substituted.push_str(&num.to_string());
+        } else {
+            substituted.push(ch);
+        }
+    }
+    parse_bound_add_sub(substituted.trim(), 0)
+        .filter(|(_, rest)| rest.trim().is_empty())
+        .map(|(v, _)| v)
+}
+
+fn parse_bound_add_sub(input: &str, depth: usize) -> Option<(isize, &str)> {
+    if depth > 16 {
+        return None;
+    }
+    let (mut lhs, mut rest) = parse_bound_mul_div(input, depth + 1)?;
+    loop {
+        let trimmed = rest.trim_start();
+        if let Some(after) = trimmed.strip_prefix('+') {
+            let (rhs, next) = parse_bound_mul_div(after, depth + 1)?;
+            lhs = lhs.checked_add(rhs)?;
+            rest = next;
+        } else if let Some(after) = trimmed.strip_prefix('-') {
+            let (rhs, next) = parse_bound_mul_div(after, depth + 1)?;
+            lhs = lhs.checked_sub(rhs)?;
+            rest = next;
+        } else {
+            break;
+        }
+    }
+    Some((lhs, rest))
+}
+
+fn parse_bound_mul_div(input: &str, depth: usize) -> Option<(isize, &str)> {
+    let (mut lhs, mut rest) = parse_bound_atom(input, depth + 1)?;
+    loop {
+        let trimmed = rest.trim_start();
+        if let Some(after) = trimmed.strip_prefix('*') {
+            let (rhs, next) = parse_bound_atom(after, depth + 1)?;
+            lhs = lhs.checked_mul(rhs)?;
+            rest = next;
+        } else if let Some(after) = trimmed.strip_prefix('/') {
+            let (rhs, next) = parse_bound_atom(after, depth + 1)?;
+            if rhs == 0 {
+                return None;
+            }
+            lhs = lhs.checked_div(rhs)?;
+            rest = next;
+        } else {
+            break;
+        }
+    }
+    Some((lhs, rest))
+}
+
+fn parse_bound_atom(input: &str, depth: usize) -> Option<(isize, &str)> {
+    if depth > 16 {
+        return None;
+    }
+    let trimmed = input.trim_start();
+    if let Some(after) = trimmed.strip_prefix('-') {
+        let (v, rest) = parse_bound_atom(after, depth + 1)?;
+        return Some((v.checked_neg()?, rest));
+    }
+    if let Some(after) = trimmed.strip_prefix('(') {
+        let (v, rest) = parse_bound_add_sub(after, depth + 1)?;
+        let close = rest.trim_start().strip_prefix(')')?;
+        return Some((v, close));
+    }
+    let len = trimmed
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(trimmed.len());
+    if len == 0 {
+        return None;
+    }
+    let val = trimmed.get(..len)?.parse::<isize>().ok()?;
+    Some((val, trimmed.get(len..).unwrap_or("")))
+}
+
 fn distribute_pin_nets(
     inst_name_expr: &str,
     pin_name_expr: &str,
     raw_net: &str,
     elem_count: usize,
+    diagnostics: &mut Vec<ConnectivityDiagnostic>,
 ) -> Result<Vec<Vec<String>>, NetlistError> {
-    let pin_width = expand_label(pin_name_expr).map_or(1, |e| e.items.len().max(1));
-    match expand_label(raw_net) {
-        Ok(net_exp) if !net_exp.is_empty() => {
-            if elem_count == 1 && pin_width == 1 && net_exp.items.len() > 1 {
-                return Ok(vec![net_exp.items]);
+    let net_items = match expand_label(raw_net) {
+        Ok(exp) if !exp.is_empty() => exp.items,
+        _ => vec![raw_net.to_owned()],
+    };
+
+    match expand_label(pin_name_expr) {
+        Ok(pin_exp) if !pin_exp.is_empty() => {
+            let pin_width = pin_exp.items.len();
+            if elem_count == 1 && pin_width == 1 && net_items.len() > 1 {
+                return Ok(vec![net_items]);
             }
             let mapped = map_pin_bus_to_instances(
                 if inst_name_expr.trim().is_empty() {
@@ -669,7 +828,27 @@ fn distribute_pin_nets(
             )?;
             Ok(mapped.into_iter().map(|m| m.signals).collect())
         }
-        Ok(_) | Err(_) => Ok(vec![vec![raw_net.to_owned()]; elem_count]),
+        // Unresolved symbolic pin range (e.g. `A[max:0]`, `DOUT[width-1:0]`): emit a diagnostic
+        // and pass connected net bits directly instead of hard-failing, matching HDL netlisters.
+        Err(err) => {
+            diagnostics.push(ConnectivityDiagnostic::InvalidBusLabel {
+                net: pin_name_expr.to_owned(),
+                message: err.to_string(),
+            });
+            if elem_count <= 1 {
+                return Ok(vec![net_items]);
+            }
+            let mut per_elem = Vec::with_capacity(elem_count);
+            for idx in 0..elem_count {
+                let sig = net_items
+                    .get(idx % net_items.len().max(1))
+                    .cloned()
+                    .unwrap_or_else(|| raw_net.to_owned());
+                per_elem.push(vec![sig]);
+            }
+            Ok(per_elem)
+        }
+        Ok(_) => Ok(vec![vec![raw_net.to_owned()]; elem_count]),
     }
 }
 
@@ -716,7 +895,12 @@ fn expand_format_string_inner(
 
         let mut token_end = idx + ch.len_utf8();
         let mut paren_depth = 0usize;
+        let mut bracket_depth = 0usize;
         let mut consumed_delim = false;
+        let is_double_at = ch == '@'
+            && input
+                .get(idx + 1..)
+                .is_some_and(|rest| rest.starts_with('@'));
 
         while let Some(&(next_idx, next_ch)) = chars.peek() {
             if next_ch == '\\' {
@@ -740,6 +924,31 @@ fn expand_format_string_inner(
                 continue;
             }
             if paren_depth == 0 {
+                if is_double_at && next_ch == '[' {
+                    bracket_depth += 1;
+                    token_end = next_idx + 1;
+                    chars.next();
+                    continue;
+                }
+                if bracket_depth > 0 {
+                    if next_ch == ']' {
+                        bracket_depth -= 1;
+                        token_end = next_idx + 1;
+                        chars.next();
+                        if bracket_depth == 0 {
+                            break;
+                        }
+                        continue;
+                    }
+                    let is_bracket_char = next_ch.is_ascii_alphanumeric()
+                        || matches!(next_ch, '_' | ':' | '-' | '+' | '*' | ',' | '.' | ' ');
+                    if !is_bracket_char {
+                        break;
+                    }
+                    token_end = next_idx + next_ch.len_utf8();
+                    chars.next();
+                    continue;
+                }
                 let is_second_at = token_end == idx + ch.len_utf8() && next_ch == '@';
                 let is_token_char =
                     next_ch.is_ascii_alphanumeric() || matches!(next_ch, '_' | '#' | ':');
@@ -1118,8 +1327,8 @@ fn try_split_save_probes(lower_rest: &str) -> Option<Vec<String>> {
             return None;
         }
         let inner = lower_rest.get(open_idx + 1..cursor - 1)?;
-        for sig in inner.split(',') {
-            let clean: String = sig.chars().filter(|c| !c.is_whitespace()).collect();
+        for sig in inner.split(|c: char| c == ',' || c.is_ascii_whitespace()) {
+            let clean = sig.trim();
             if !clean.is_empty() {
                 out.push(format!(".save {kind}({clean})"));
             }
@@ -1617,6 +1826,176 @@ mod tests {
                 ("L_N".to_owned(), "0.15".to_owned()),
             ]
         );
+        Ok(())
+    }
+
+    #[test]
+    fn splits_space_and_comma_separated_bus_save_probes() -> Result<(), NetlistError> {
+        let mut probe = Symbol::default();
+        probe.props.set("type", "probe");
+        probe.props.set("format", ".save v( @@p )");
+        probe
+            .pins
+            .push(Pin::new("p", PinDirection::InOut, Point::new(0.0, 0.0)));
+        let mut lib = MemoryLibrary::new();
+        lib.insert_symbol("spice_probe.sym", probe.clone());
+        let mut sch = Schematic::default();
+        let mut wp = Properties::new();
+        wp.set("lab", "A[3:0]");
+        sch.wires.push(Wire {
+            a: Point::new(0.0, 0.0),
+            b: Point::new(20.0, 0.0),
+            props: wp,
+        });
+        sch.instances.push(Instance {
+            symbol: "spice_probe.sym".into(),
+            pos: Point::new(0.0, 0.0),
+            rot: Rotation::Deg0,
+            flip: false,
+            props: Properties::new(),
+            raw_text: None,
+            embedded_symbol: None,
+        });
+        let graph = extract_connectivity(&sch, &lib)?;
+        let lines = format_spice_instance(0, &sch.instances[0], &probe, &graph, "top.sch", true)?;
+        assert_eq!(
+            lines,
+            vec![
+                ".save v(a[3])",
+                ".save v(a[2])",
+                ".save v(a[1])",
+                ".save v(a[0])",
+            ]
+        );
+        assert_eq!(
+            normalize_save_or_print_line(".save v(a) i(v1)"),
+            Some(vec![".save v(a)".to_owned(), ".save i(v1)".to_owned()])
+        );
+        assert_eq!(normalize_save_or_print_line(".save all"), None);
+        Ok(())
+    }
+
+    #[test]
+    fn handles_symbolic_and_unresolved_parametric_bus_pins_in_spice() -> Result<(), NetlistError> {
+        // 1. Unresolved `A[max:0]` with `@@A[max:0]` degrades gracefully with diagnostic.
+        let mut nd2 = Symbol::default();
+        nd2.props.set("type", "primitive");
+        nd2.props
+            .set("format", "@name [ @@A[max:0] @@B[max:0] ] @@Y nand");
+        nd2.pins.push(Pin::new(
+            "A[max:0]",
+            PinDirection::In,
+            Point::new(-20.0, -10.0),
+        ));
+        nd2.pins.push(Pin::new(
+            "B[max:0]",
+            PinDirection::In,
+            Point::new(-20.0, 10.0),
+        ));
+        nd2.pins
+            .push(Pin::new("Y", PinDirection::Out, Point::new(20.0, 0.0)));
+
+        // 2. Resolvable `DOUT[width-1:0]` using `width=4` in template/instance props.
+        let mut reg = Symbol::default();
+        reg.props.set("type", "subcircuit");
+        reg.props.set("format", "@name @pinlist @symname");
+        reg.props.set("template", "name=xreg width=4");
+        reg.pins.push(Pin::new(
+            "DOUT[width-1:0]",
+            PinDirection::Out,
+            Point::new(20.0, 20.0),
+        ));
+
+        let mut lib = MemoryLibrary::new();
+        lib.insert_symbol("nd2.sym", nd2.clone());
+        lib.insert_symbol("reg.sym", reg.clone());
+
+        let mut sch = Schematic::default();
+        for (y, lab) in [(-10.0, "A"), (10.0, "B")] {
+            let mut wp = Properties::new();
+            wp.set("lab", lab);
+            sch.wires.push(Wire {
+                a: Point::new(-40.0, y),
+                b: Point::new(-20.0, y),
+                props: wp,
+            });
+        }
+        let mut wy = Properties::new();
+        wy.set("lab", "Y_NAND");
+        sch.wires.push(Wire {
+            a: Point::new(20.0, 0.0),
+            b: Point::new(40.0, 0.0),
+            props: wy,
+        });
+        let mut wout = Properties::new();
+        wout.set("lab", "DATA[3:0]");
+        sch.wires.push(Wire {
+            a: Point::new(20.0, 20.0),
+            b: Point::new(40.0, 20.0),
+            props: wout,
+        });
+
+        let mut p_nd2 = Properties::new();
+        p_nd2.set("name", "x2");
+        sch.instances.push(Instance {
+            symbol: "nd2.sym".into(),
+            pos: Point::new(0.0, 0.0),
+            rot: Rotation::Deg0,
+            flip: false,
+            props: p_nd2,
+            raw_text: None,
+            embedded_symbol: None,
+        });
+        let mut p_reg = Properties::new();
+        p_reg.set("name", "xreg");
+        sch.instances.push(Instance {
+            symbol: "reg.sym".into(),
+            pos: Point::new(0.0, 0.0),
+            rot: Rotation::Deg0,
+            flip: false,
+            props: p_reg,
+            raw_text: None,
+            embedded_symbol: None,
+        });
+
+        let graph = extract_connectivity(&sch, &lib)?;
+        let mut diags = Vec::new();
+        let nd2_lines = format_spice_instance_already_checked(
+            0,
+            &sch.instances[0],
+            &nd2,
+            &graph,
+            "top.sch",
+            true,
+            "",
+            SpiceFormatEnv::default(),
+            None,
+            false,
+            &mut diags,
+        )?;
+        assert_eq!(nd2_lines, vec!["x2 [ A B ] Y_NAND nand"]);
+        assert!(
+            diags
+                .iter()
+                .any(|d| matches!(d, ConnectivityDiagnostic::InvalidBusLabel { net, .. } if net == "A[max:0]"))
+        );
+
+        let mut reg_diags = Vec::new();
+        let reg_lines = format_spice_instance_already_checked(
+            1,
+            &sch.instances[1],
+            &reg,
+            &graph,
+            "top.sch",
+            true,
+            "",
+            SpiceFormatEnv::default(),
+            None,
+            false,
+            &mut reg_diags,
+        )?;
+        assert_eq!(reg_lines, vec!["xreg DATA[3] DATA[2] DATA[1] DATA[0] reg"]);
+        assert!(reg_diags.is_empty());
         Ok(())
     }
 }

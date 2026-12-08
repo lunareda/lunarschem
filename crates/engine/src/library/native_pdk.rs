@@ -27,6 +27,7 @@ pub struct NativeLibraryProvider {
     libraries: Vec<LibraryInfo>,
     entries: Vec<CatalogEntry>,
     entry_paths: BTreeMap<String, PathBuf>,
+    script_paths: BTreeMap<String, PathBuf>,
     pdk_env: PdkEnvironment,
 }
 
@@ -94,6 +95,7 @@ impl NativeLibraryProvider {
                 &mut BTreeSet::new(),
                 &mut provider.entries,
                 &mut provider.entry_paths,
+                &mut provider.script_paths,
             );
             let added = provider.entries.len().saturating_sub(before);
             provider.libraries.push(LibraryInfo {
@@ -135,6 +137,15 @@ impl LibraryProvider for NativeLibraryProvider {
             }
         };
         Ok(Some((canonical_key, sym)))
+    }
+
+    fn load_script(&self, script_ref: &str) -> Result<Option<(String, String)>, String> {
+        let Some((canonical_key, path)) = resolve_script_path(&self.script_paths, script_ref)
+        else {
+            return Ok(None);
+        };
+        let text = read_bounded_utf8(&path, MAX_SYM_BYTES)?;
+        Ok(Some((canonical_key, text)))
     }
 
     fn pdk_environment(&self) -> PdkEnvironment {
@@ -225,6 +236,7 @@ fn scan_library_dir(
     visited_dirs: &mut BTreeSet<PathBuf>,
     entries: &mut Vec<CatalogEntry>,
     entry_paths: &mut BTreeMap<String, PathBuf>,
+    script_paths: &mut BTreeMap<String, PathBuf>,
 ) {
     if depth > MAX_SCAN_DEPTH || entries.len() >= MAX_INDEXED_SYMBOLS {
         return;
@@ -261,6 +273,7 @@ fn scan_library_dir(
                 visited_dirs,
                 entries,
                 entry_paths,
+                script_paths,
             );
             continue;
         }
@@ -272,6 +285,16 @@ fn scan_library_dir(
             .extension()
             .and_then(|e| e.to_str())
             .map(str::to_ascii_lowercase);
+        if ext.as_deref() == Some("tcl") {
+            if let Ok(meta) = fs::metadata(&path)
+                && meta.len() <= MAX_SYM_BYTES
+                && let Ok(rel) = path.strip_prefix(root)
+            {
+                let rel_key = rel.to_string_lossy().replace('\\', "/");
+                script_paths.entry(rel_key).or_insert(path);
+            }
+            continue;
+        }
         if !matches!(ext.as_deref(), Some("sym" | "fsym")) {
             continue;
         }
@@ -368,6 +391,28 @@ fn resolve_entry_path(map: &BTreeMap<String, PathBuf>, raw_ref: &str) -> Option<
     for (key, path) in map {
         let key_base = key.rsplit('/').next().unwrap_or(key);
         if key_base == target_base || target_variants.iter().any(|v| v == key_base) {
+            return Some((key.clone(), path.clone()));
+        }
+    }
+    None
+}
+
+fn resolve_script_path(
+    map: &BTreeMap<String, PathBuf>,
+    raw_ref: &str,
+) -> Option<(String, PathBuf)> {
+    let norm = raw_ref.trim().replace('\\', "/");
+    let clean = norm.strip_prefix("./").unwrap_or(&norm);
+    if clean.is_empty() {
+        return None;
+    }
+    if let Some(path) = map.get(clean) {
+        return Some((clean.to_owned(), path.clone()));
+    }
+    let target_base = clean.rsplit('/').next().unwrap_or(clean);
+    for (key, path) in map {
+        let key_base = key.rsplit('/').next().unwrap_or(key);
+        if key_base == target_base {
             return Some((key.clone(), path.clone()));
         }
     }

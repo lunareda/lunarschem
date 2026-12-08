@@ -43,6 +43,30 @@ impl ScriptRuntime {
         }
     }
 
+    /// Set or clear the active SPICE simulator override (`ngspice`, `xyce`, `vacask`)
+    /// used by built-in `sim_is_*` predicates.
+    pub fn set_spice_simulator(&mut self, simulator: Option<&str>) {
+        #[cfg(feature = "compat-xschem")]
+        self.tcl.set_spice_simulator(simulator);
+        #[cfg(not(feature = "compat-xschem"))]
+        let _ = simulator;
+    }
+
+    /// Return the currently configured explicit SPICE simulator override, if any.
+    #[must_use]
+    pub fn spice_simulator(&self) -> Option<String> {
+        #[cfg(feature = "compat-xschem")]
+        {
+            self.tcl
+                .get_global("ferroschem_spice_simulator")
+                .map(str::to_owned)
+        }
+        #[cfg(not(feature = "compat-xschem"))]
+        {
+            None
+        }
+    }
+
     /// Synchronize PDK environment variables into `config.pdk.vars` and active
     /// interpreter globals. When `overwrite` is `false`, existing values win.
     pub fn sync_pdk_vars(&mut self, vars: &BTreeMap<String, String>, overwrite: bool) {
@@ -122,6 +146,77 @@ impl ScriptRuntime {
         host: &mut dyn ScriptHost,
     ) -> Result<crate::lua::LuaEvalOutput, ScriptError> {
         crate::lua::eval_lua_macro(code, &self.config.pdk.vars, &self.limits, host)
+    }
+
+    /// Evaluate a Tcl generator script (e.g. `res.tcl`, `tier.tcl`) in a fresh sandboxed
+    /// interpreter seeded with `argv`, `argc`, and `argv0`, returning captured `stdout`.
+    #[cfg(feature = "compat-xschem")]
+    pub fn eval_generator_script(
+        &self,
+        script_name: &str,
+        script_source: &str,
+        args: &[String],
+        vfs: &dyn ScriptVfs,
+        host: &mut dyn ScriptHost,
+    ) -> Result<String, ScriptError> {
+        crate::tcl::TclInterp::eval_generator_script(
+            self.limits,
+            script_name,
+            script_source,
+            args,
+            vfs,
+            host,
+        )
+    }
+
+    /// Evaluate a Tcl generator script in pure Rust first, optionally falling back to
+    /// an external [`crate::TclFallbackHost`] when `config.scripts.allow_tcl_fallback` is true.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn eval_generator_script_with_fallback(
+        &self,
+        script_name: &str,
+        script_source: &str,
+        args: &[String],
+        vfs: &dyn ScriptVfs,
+        host: &mut dyn ScriptHost,
+        fallback: Option<&dyn crate::TclFallbackHost>,
+    ) -> Result<String, ScriptError> {
+        #[cfg(feature = "compat-xschem")]
+        let pure_res = crate::tcl::TclInterp::eval_generator_script(
+            self.limits,
+            script_name,
+            script_source,
+            args,
+            vfs,
+            host,
+        );
+        #[cfg(not(feature = "compat-xschem"))]
+        let pure_res: Result<String, ScriptError> = {
+            let _ = (vfs, host);
+            Err(ScriptError::Eval("compat-xschem feature disabled".into()))
+        };
+
+        match pure_res {
+            Ok(out) => Ok(out),
+            Err(ScriptError::Eval(_)) if self.config.scripts.allow_tcl_fallback => {
+                if let Some(fb) = fallback {
+                    let wrapped = format!(
+                        "set argv0 {{{}}}\nset argc {}\nset argv [list {}]\n{}",
+                        script_name.replace(['{', '}'], ""),
+                        args.len(),
+                        args.iter()
+                            .map(|a| format!("{{{}}}", a.replace(['{', '}'], "")))
+                            .collect::<Vec<_>>()
+                            .join(" "),
+                        script_source
+                    );
+                    fb.eval_tcl(&wrapped)
+                } else {
+                    pure_res
+                }
+            }
+            Err(err) => Err(err),
+        }
     }
 
     /// Evaluate a Tcl script in pure Rust first, optionally falling back to an
@@ -545,5 +640,67 @@ mod tests {
             interp.eval_tcleval("tcleval(tcleval([expr {1 + 2}]))", &vfs, &mut host),
             Ok("3".into())
         );
+    }
+
+    #[cfg(feature = "compat-xschem")]
+    #[test]
+    fn sim_is_predicates_default_to_ngspice_and_honor_overrides() {
+        let mut rt = ScriptRuntime::new();
+        let vfs = MemoryVfs::new("/work");
+        let mut host = NoopHost;
+
+        assert_eq!(
+            rt.tcl.eval("sim_is_ngspice", &vfs, &mut host),
+            Ok("1".into())
+        );
+        assert_eq!(rt.tcl.eval("sim_is_xyce", &vfs, &mut host), Ok("0".into()));
+        assert_eq!(rt.tcl.eval("sim_is_Xyce", &vfs, &mut host), Ok("0".into()));
+        assert_eq!(
+            rt.tcl.eval("sim_is_vacask", &vfs, &mut host),
+            Ok("0".into())
+        );
+
+        rt.set_spice_simulator(Some("xyce"));
+        assert_eq!(
+            rt.tcl.eval("sim_is_ngspice", &vfs, &mut host),
+            Ok("0".into())
+        );
+        assert_eq!(rt.tcl.eval("sim_is_xyce", &vfs, &mut host), Ok("1".into()));
+        assert_eq!(rt.tcl.eval("sim_is_Xyce", &vfs, &mut host), Ok("1".into()));
+
+        rt.set_spice_simulator(None);
+        assert_eq!(
+            rt.tcl.eval("sim_is_ngspice", &vfs, &mut host),
+            Ok("1".into())
+        );
+    }
+
+    #[cfg(feature = "compat-xschem")]
+    #[test]
+    fn generator_scripts_execute_tier_and_res_in_pure_rust_tcl() -> Result<(), ScriptError> {
+        let rt = ScriptRuntime::new();
+        let vfs = MemoryVfs::new("/work");
+        let mut host = NoopHost;
+
+        let tier_tcl = include_str!("../../../reference/xschem/xschem_library/generators/tier.tcl");
+        let vdd_sym =
+            rt.eval_generator_script("tier.tcl", tier_tcl, &["VDD".into()], &vfs, &mut host)?;
+        assert!(vdd_sym.contains("type=label"));
+        assert!(vdd_sym.contains("L 4 -20 -40 20 -40 {}"));
+        assert!(!vdd_sym.contains("tier node=VDD"));
+
+        let vss_sym =
+            rt.eval_generator_script("tier.tcl", tier_tcl, &["VSS".into()], &vfs, &mut host)?;
+        assert!(vss_sym.contains("P 4 7 0 0 0 20 -10 20 0 40 10 20 0 20 0 0 {fill=true}"));
+
+        let res_tcl = include_str!("../../../reference/xschem/xschem_library/generators/res.tcl");
+        let res_100 =
+            rt.eval_generator_script("res.tcl", res_tcl, &["100".into()], &vfs, &mut host)?;
+        assert!(res_100.contains("type=resistor"));
+
+        let res_short =
+            rt.eval_generator_script("res.tcl", res_tcl, &["0.1".into()], &vfs, &mut host)?;
+        assert!(res_short.contains("type=show_label"));
+        Ok(())
     }
 }

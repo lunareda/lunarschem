@@ -83,6 +83,7 @@ pub(super) fn dispatch_builtin(
             .join(" ")),
         "string" => cmd_string(args),
         "format" => cmd_format(args),
+        "scan" => cmd_scan(interp, args),
         "regexp" => cmd_regexp(interp, args),
         "regsub" => cmd_regsub(interp, args),
         "file" => cmd_file(args, vfs),
@@ -91,6 +92,9 @@ pub(super) fn dispatch_builtin(
         "source" => cmd_source(interp, args, vfs, host),
         "rename" => cmd_rename(interp, args),
         "xschem" => cmd_xschem(interp, args, host),
+        "sim_is_ngspice" => cmd_sim_is(interp, "ngspice", vfs),
+        "sim_is_xyce" | "sim_is_Xyce" => cmd_sim_is(interp, "xyce", vfs),
+        "sim_is_vacask" => cmd_sim_is(interp, "vacask", vfs),
         "write_data" => Ok(String::new()),
         // Ignore Tk/GUI-only widget commands gracefully when `has_x` is unset.
         "menu" | "textwindow" | "tk_messageBox" => Ok(String::new()),
@@ -98,6 +102,41 @@ pub(super) fn dispatch_builtin(
             "invalid command name \"{other}\""
         ))),
     }
+}
+
+fn cmd_sim_is(
+    interp: &TclInterp,
+    target: &str,
+    vfs: &dyn ScriptVfs,
+) -> Result<String, ScriptError> {
+    let active = active_spice_simulator(interp, vfs);
+    let matches = active.to_ascii_lowercase().contains(target);
+    Ok(if matches { "1" } else { "0" }.to_owned())
+}
+
+fn active_spice_simulator(interp: &TclInterp, vfs: &dyn ScriptVfs) -> String {
+    if let Some(explicit) = interp
+        .get_global("ferroschem_spice_simulator")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        return explicit.to_owned();
+    }
+    if let Some(sim_arr) = interp.get_global_array("sim")
+        && let Some(idx) = sim_arr.get("spice,default").map(|s| s.trim())
+        && let Some(cmd) = sim_arr.get(&format!("spice,{idx},cmd"))
+        && !cmd.trim().is_empty()
+    {
+        return cmd.trim().to_owned();
+    }
+    if let Some(val) = interp
+        .get_var("sim", Some("spice,default"), vfs)
+        .and_then(|idx| interp.get_var("sim", Some(&format!("spice,{idx},cmd")), vfs))
+        && !val.trim().is_empty()
+    {
+        return val.trim().to_owned();
+    }
+    "ngspice".to_owned()
 }
 
 fn ev_precision(interp: &TclInterp) -> usize {
@@ -656,6 +695,372 @@ fn cmd_format(args: &[String]) -> Result<String, ScriptError> {
         i += j;
     }
     Ok(out)
+}
+
+fn cmd_scan(interp: &mut TclInterp, args: &[String]) -> Result<String, ScriptError> {
+    let [input, fmt, var_names @ ..] = args else {
+        return Err(ScriptError::Eval(
+            "wrong # args: should be \"scan string format ?varName ...?\"".into(),
+        ));
+    };
+    let mut in_pos = 0usize;
+    let mut fmt_pos = 0usize;
+    let mut matched = 0usize;
+    let mut values: Vec<Option<String>> = Vec::new();
+    let mut assign_targets: Vec<Option<&str>> = Vec::new();
+    let mut var_idx = 0usize;
+
+    while fmt_pos < fmt.len() {
+        let f_rest = fmt.get(fmt_pos..).unwrap_or("");
+        let Some(f_ch) = f_rest.chars().next() else {
+            break;
+        };
+        if f_ch.is_ascii_whitespace() {
+            while let Some(c) = fmt.get(fmt_pos..).and_then(|s| s.chars().next()) {
+                if c.is_ascii_whitespace() {
+                    fmt_pos += c.len_utf8();
+                } else {
+                    break;
+                }
+            }
+            in_pos = skip_ws(input, in_pos);
+            continue;
+        }
+        if f_ch != '%' {
+            let Some(i_ch) = input.get(in_pos..).and_then(|s| s.chars().next()) else {
+                break;
+            };
+            if i_ch != f_ch {
+                break;
+            }
+            in_pos += i_ch.len_utf8();
+            fmt_pos += f_ch.len_utf8();
+            continue;
+        }
+        fmt_pos += 1;
+        if fmt.get(fmt_pos..).is_some_and(|s| s.starts_with('%')) {
+            let Some(i_ch) = input.get(in_pos..).and_then(|s| s.chars().next()) else {
+                break;
+            };
+            if i_ch != '%' {
+                break;
+            }
+            in_pos += 1;
+            fmt_pos += 1;
+            continue;
+        }
+
+        let mut suppress = false;
+        if fmt.get(fmt_pos..).is_some_and(|s| s.starts_with('*')) {
+            suppress = true;
+            fmt_pos += 1;
+        }
+        let w_start = fmt_pos;
+        while let Some(b) = fmt.as_bytes().get(fmt_pos) {
+            if b.is_ascii_digit() {
+                fmt_pos += 1;
+            } else {
+                break;
+            }
+        }
+        let width = if fmt_pos > w_start {
+            fmt.get(w_start..fmt_pos)
+                .and_then(|s| s.parse::<usize>().ok())
+        } else {
+            None
+        };
+        if let Some(b'l' | b'h') = fmt.as_bytes().get(fmt_pos) {
+            fmt_pos += 1;
+        }
+        let Some(spec) = fmt.get(fmt_pos..).and_then(|s| s.chars().next()) else {
+            return Err(ScriptError::Eval("incomplete scan specifier".into()));
+        };
+        fmt_pos += spec.len_utf8();
+
+        let captured = match spec {
+            'n' => Some(in_pos.to_string()),
+            'c' => {
+                let count = width.unwrap_or(1).max(1);
+                let mut end = in_pos;
+                let mut taken = 0usize;
+                for c in input.get(in_pos..).unwrap_or("").chars() {
+                    if taken >= count {
+                        break;
+                    }
+                    end += c.len_utf8();
+                    taken += 1;
+                }
+                if taken == 0 {
+                    None
+                } else {
+                    let s = input.get(in_pos..end).unwrap_or("").to_owned();
+                    in_pos = end;
+                    Some(s)
+                }
+            }
+            's' => {
+                in_pos = skip_ws(input, in_pos);
+                let mut end = in_pos;
+                for (taken, c) in input.get(in_pos..).unwrap_or("").chars().enumerate() {
+                    if c.is_ascii_whitespace() || width.is_some_and(|w| taken >= w) {
+                        break;
+                    }
+                    end += c.len_utf8();
+                }
+                if end == in_pos {
+                    None
+                } else {
+                    let s = input.get(in_pos..end).unwrap_or("").to_owned();
+                    in_pos = end;
+                    Some(s)
+                }
+            }
+            'd' | 'i' | 'u' | 'x' => {
+                in_pos = skip_ws(input, in_pos);
+                let slice = input.get(in_pos..).unwrap_or("");
+                let (len, parsed) = scan_int_token(slice, spec, width);
+                if len == 0 {
+                    None
+                } else {
+                    in_pos += len;
+                    parsed
+                }
+            }
+            'f' | 'e' | 'g' => {
+                in_pos = skip_ws(input, in_pos);
+                let slice = input.get(in_pos..).unwrap_or("");
+                let (len, parsed) = scan_float_token(slice, width);
+                if len == 0 {
+                    None
+                } else {
+                    in_pos += len;
+                    parsed
+                }
+            }
+            '[' => {
+                let Some((negate, set_spec, new_fmt_pos)) = parse_scanset(fmt, fmt_pos) else {
+                    return Err(ScriptError::Eval("unmatched '[' in scan format".into()));
+                };
+                fmt_pos = new_fmt_pos;
+                let mut end = in_pos;
+                for (taken, c) in input.get(in_pos..).unwrap_or("").chars().enumerate() {
+                    if width.is_some_and(|w| taken >= w) {
+                        break;
+                    }
+                    let in_set = scanset_contains(set_spec, c);
+                    if in_set == negate {
+                        break;
+                    }
+                    end += c.len_utf8();
+                }
+                if end == in_pos {
+                    None
+                } else {
+                    let s = input.get(in_pos..end).unwrap_or("").to_owned();
+                    in_pos = end;
+                    Some(s)
+                }
+            }
+            other => {
+                return Err(ScriptError::Eval(format!(
+                    "bad scan conversion character \"{other}\""
+                )));
+            }
+        };
+
+        let Some(val) = captured else {
+            break;
+        };
+        if !suppress {
+            if spec != 'n' {
+                matched += 1;
+            }
+            if var_names.is_empty() {
+                values.push(Some(val));
+            } else {
+                let target = var_names.get(var_idx).map(String::as_str);
+                var_idx += 1;
+                values.push(Some(val));
+                assign_targets.push(target);
+            }
+        }
+    }
+
+    if var_names.is_empty() {
+        let out_items: Vec<String> = values.into_iter().flatten().collect();
+        return Ok(format_tcl_list(&out_items));
+    }
+
+    for (val_opt, target_opt) in values.into_iter().zip(assign_targets) {
+        if let (Some(val), Some(var_spec)) = (val_opt, target_opt) {
+            let (name, arr_idx) = split_var_spec(var_spec);
+            interp.try_set_var(name, arr_idx, val)?;
+        }
+    }
+    Ok(matched.to_string())
+}
+
+fn skip_ws(s: &str, mut pos: usize) -> usize {
+    while let Some(c) = s.get(pos..).and_then(|r| r.chars().next()) {
+        if c.is_ascii_whitespace() {
+            pos += c.len_utf8();
+        } else {
+            break;
+        }
+    }
+    pos
+}
+
+fn scan_int_token(s: &str, spec: char, width: Option<usize>) -> (usize, Option<String>) {
+    let mut end = 0usize;
+    let limit = width.unwrap_or(usize::MAX);
+    let bytes = s.as_bytes();
+    if end < bytes.len() && end < limit && matches!(bytes[end], b'+' | b'-') {
+        end += 1;
+    }
+    let sign_end = end;
+    let radix = match spec {
+        'x' => {
+            if end + 2 <= bytes.len()
+                && end + 2 <= limit
+                && bytes[end] == b'0'
+                && matches!(bytes[end + 1], b'x' | b'X')
+            {
+                end += 2;
+            }
+            16
+        }
+        'i' => {
+            if end + 2 <= bytes.len()
+                && end + 2 <= limit
+                && bytes[end] == b'0'
+                && matches!(bytes[end + 1], b'x' | b'X')
+            {
+                end += 2;
+                16
+            } else if end < bytes.len() && end < limit && bytes[end] == b'0' {
+                8
+            } else {
+                10
+            }
+        }
+        _ => 10,
+    };
+    let digits_start = end;
+    while end < bytes.len() && end < limit {
+        let b = bytes[end];
+        let ok = match radix {
+            16 => b.is_ascii_hexdigit(),
+            8 => matches!(b, b'0'..=b'7'),
+            _ => b.is_ascii_digit(),
+        };
+        if ok {
+            end += 1;
+        } else {
+            break;
+        }
+    }
+    if end == digits_start && !(radix == 16 && digits_start > sign_end) {
+        return (0, None);
+    }
+    let raw = s.get(..end).unwrap_or("");
+    let negative = raw.starts_with('-');
+    let unsigned = raw.trim_start_matches(['+', '-']);
+    let body = if radix == 16 {
+        unsigned
+            .strip_prefix("0x")
+            .or_else(|| unsigned.strip_prefix("0X"))
+            .unwrap_or(unsigned)
+    } else {
+        unsigned
+    };
+    let Ok(mag) = i64::from_str_radix(body, radix) else {
+        return (0, None);
+    };
+    let val = if negative { -mag } else { mag };
+    (end, Some(val.to_string()))
+}
+
+fn scan_float_token(s: &str, width: Option<usize>) -> (usize, Option<String>) {
+    let bytes = s.as_bytes();
+    let limit = width.unwrap_or(usize::MAX);
+    let mut end = 0usize;
+    if end < bytes.len() && end < limit && matches!(bytes[end], b'+' | b'-') {
+        end += 1;
+    }
+    let mut has_digits = false;
+    while end < bytes.len() && end < limit && bytes[end].is_ascii_digit() {
+        end += 1;
+        has_digits = true;
+    }
+    if end < bytes.len() && end < limit && bytes[end] == b'.' {
+        end += 1;
+        while end < bytes.len() && end < limit && bytes[end].is_ascii_digit() {
+            end += 1;
+            has_digits = true;
+        }
+    }
+    if !has_digits {
+        return (0, None);
+    }
+    let saved_before_exp = end;
+    if end < bytes.len() && end < limit && matches!(bytes[end], b'e' | b'E') {
+        end += 1;
+        if end < bytes.len() && end < limit && matches!(bytes[end], b'+' | b'-') {
+            end += 1;
+        }
+        let exp_digits_start = end;
+        while end < bytes.len() && end < limit && bytes[end].is_ascii_digit() {
+            end += 1;
+        }
+        if end == exp_digits_start {
+            end = saved_before_exp;
+        }
+    }
+    let raw = s.get(..end).unwrap_or("");
+    let Ok(num) = raw.parse::<f64>() else {
+        return (0, None);
+    };
+    if !num.is_finite() {
+        return (0, None);
+    }
+    (end, Some(format_sig_figs(num, 12)))
+}
+
+fn parse_scanset(fmt: &str, mut pos: usize) -> Option<(bool, &str, usize)> {
+    let mut negate = false;
+    if fmt.get(pos..).is_some_and(|s| s.starts_with('^')) {
+        negate = true;
+        pos += 1;
+    }
+    let start = pos;
+    if fmt.get(pos..).is_some_and(|s| s.starts_with(']')) {
+        pos += 1;
+    }
+    let rel_end = fmt.get(pos..)?.find(']')?;
+    let end = pos + rel_end;
+    Some((negate, fmt.get(start..end)?, end + 1))
+}
+
+fn scanset_contains(spec: &str, target: char) -> bool {
+    let chars: Vec<char> = spec.chars().collect();
+    let mut i = 0usize;
+    while i < chars.len() {
+        if i + 2 < chars.len() && chars[i + 1] == '-' {
+            let lo = chars[i];
+            let hi = chars[i + 2];
+            if lo <= target && target <= hi {
+                return true;
+            }
+            i += 3;
+        } else {
+            if chars[i] == target {
+                return true;
+            }
+            i += 1;
+        }
+    }
+    false
 }
 
 fn cmd_regexp(interp: &mut TclInterp, args: &[String]) -> Result<String, ScriptError> {

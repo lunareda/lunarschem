@@ -105,3 +105,15 @@ pub fn verilog(schematic: &Schematic) -> Result<String, NetlistError> {
 pub fn vhdl(schematic: &Schematic) -> Result<String, NetlistError> {
     generate_vhdl(schematic, &EmptyResolver, &VhdlOptions::default()).map(|n| n.text)
 }
+
+/// Normalize a schematic sheet reference into a cycle-detection key while preserving
+/// directory components so `top.sch` and `sub/top.sch` stay distinct.
+pub(crate) fn sheet_cycle_key(raw: &str) -> String {
+    let norm = raw.trim().replace('\\', "/");
+    let stripped = norm.strip_prefix("./").unwrap_or(&norm);
+    stripped
+        .strip_suffix(".sch")
+        .or_else(|| stripped.strip_suffix(".fsch"))
+        .unwrap_or(stripped)
+        .to_owned()
+}

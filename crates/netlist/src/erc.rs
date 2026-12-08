@@ -57,6 +57,7 @@ pub enum ErcRule {
     DuplicatePort,
     BusWidthMismatch,
     OffGridEndpoint,
+    SubcircuitCycle,
 }
 
 /// Configuration options for [`run_erc`] and [`run_erc_hierarchical`].
@@ -150,9 +151,7 @@ fn resolve_inst_symbol<'a>(
     inst: &'a Instance,
     resolver: &'a dyn SymbolResolver,
 ) -> Option<&'a Symbol> {
-    inst.embedded_symbol
-        .as_ref()
-        .or_else(|| resolver.resolve_symbol(&inst.symbol))
+    ferroschem_core::resolve_instance_symbol(inst, resolver)
 }
 
 fn pin_world_pos(
@@ -315,11 +314,26 @@ fn check_recursive(
             limit: options.max_depth,
         });
     }
-    let key = sheet_name.to_owned();
+    let key = crate::sheet_cycle_key(sheet_name);
     if active_stack.contains(&key) {
         let mut chain = active_stack.clone();
         chain.push(key);
-        return Err(NetlistError::SubcircuitCycle { chain });
+        report.push(
+            ErcIssue {
+                severity: ErcSeverity::Error,
+                rule: ErcRule::SubcircuitCycle,
+                message: format!("cyclic subcircuit reference: {}", chain.join(" -> ")),
+                sheet: sheet_name.to_owned(),
+                hier_path: hier_path.to_vec(),
+                net: None,
+                instance_index: None,
+                wire_index: None,
+                pin_index: None,
+                pos: None,
+            },
+            options.max_issues,
+        );
+        return Ok(());
     }
     if !checked_sheets.insert(key.clone()) {
         return Ok(());
@@ -1269,6 +1283,43 @@ mod tests {
             sub_issue.map(|i| i.hier_path.clone()),
             Some(vec!["Xsub".to_owned()])
         );
+        Ok(())
+    }
+
+    #[test]
+    fn hierarchical_erc_reports_subcircuit_cycle_as_error_without_aborting()
+    -> Result<(), NetlistError> {
+        let mut lib = base_library();
+        for name in ["cyc_a", "cyc_b"] {
+            let sym = make_symbol("subcircuit", &[], Some("name=X1"));
+            lib.insert_symbol(format!("{name}.sym"), sym);
+        }
+        let mut sch_a = Schematic::default();
+        sch_a.instances.push(make_inst(
+            "cyc_b.sym",
+            Point::new(0.0, 0.0),
+            &[("name", "xb")],
+        ));
+        let mut sch_b = Schematic::default();
+        sch_b.instances.push(make_inst(
+            "cyc_a.sym",
+            Point::new(0.0, 0.0),
+            &[("name", "xa")],
+        ));
+        lib.insert_schematic("cyc_a.sch", sch_a.clone());
+        lib.insert_schematic("cyc_b.sch", sch_b);
+
+        let opts = ErcOptions {
+            hierarchy: true,
+            ..ErcOptions::default()
+        };
+        let report = run_erc_hierarchical(&sch_a, &lib, None, "cyc_a.sch", &opts)?;
+        assert_eq!(report.error_count, 1);
+        assert!(report.issues.iter().any(|i| {
+            i.severity == ErcSeverity::Error
+                && i.rule == ErcRule::SubcircuitCycle
+                && i.message.contains("cyc_a -> cyc_b -> cyc_a")
+        }));
         Ok(())
     }
 }

@@ -99,10 +99,7 @@ pub fn default_selection_pivot(
             }
             for &idx in &selection.instances {
                 if let Some(inst) = sch.instances.get(idx) {
-                    let ib = inst
-                        .embedded_symbol
-                        .as_ref()
-                        .or_else(|| resolver.resolve_symbol(&inst.symbol))
+                    let ib = ferroschem_core::resolve_instance_symbol(inst, resolver)
                         .and_then(|s| s.bounds())
                         .and_then(|sb| sb.transform(inst.pos, inst.rot, inst.flip))
                         .or_else(|| BoundingBox::from_point(inst.pos));
@@ -193,10 +190,7 @@ fn collect_selection_anchors(
     }
     for &idx in &selection.instances {
         if let Some(inst) = sch.instances.get(idx)
-            && let Some(sym) = inst
-                .embedded_symbol
-                .as_ref()
-                .or_else(|| resolver.resolve_symbol(&inst.symbol))
+            && let Some(sym) = ferroschem_core::resolve_instance_symbol(inst, resolver)
         {
             for pin in &sym.pins {
                 let wp = transform_symbol_point(pin.pos, inst.pos, inst.rot, inst.flip);

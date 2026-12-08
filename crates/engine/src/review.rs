@@ -87,7 +87,10 @@ pub(crate) fn parse_batch_steps(
                 | "sim.veriloga.compile"
                 | "sim.xspice.compile"
         ) || (!allow_library
-            && matches!(cmd_id, "lib.register_symbol" | "lib.register_schematic"));
+            && matches!(
+                cmd_id,
+                "lib.register_symbol" | "lib.register_schematic" | "lib.register_generator"
+            ));
         if forbidden {
             return Err(EngineError::InvalidParams(format!(
                 "command `{cmd_id}` is not allowed inside a batch or staged proposal"

@@ -9,11 +9,11 @@ use serde::{Deserialize, Serialize};
 
 use ferroschem_core::{
     Instance, PinDirection, Point, Properties, Schematic, Symbol, SymbolResolver,
-    parse_template_props, transform_symbol_point,
+    parse_template_props, resolve_instance_symbol, transform_symbol_point,
 };
 
 use crate::NetlistError;
-use crate::bus::{ExpandedLabel, derive_bus_tap_label, expand_label};
+use crate::bus::{ExpandedLabel, MAX_BUS_WIDTH, derive_bus_tap_label, expand_label};
 use crate::geometry::{COORD_EPSILON, point_on_segment, points_coincident, wires_touch};
 use crate::union_find::DisjointSet;
 
@@ -366,11 +366,7 @@ pub fn extract_connectivity_with_options(
     }
 
     for (instance_index, inst) in schematic.instances.iter().enumerate() {
-        let Some(sym) = inst
-            .embedded_symbol
-            .as_ref()
-            .or_else(|| resolver.resolve_symbol(&inst.symbol))
-        else {
+        let Some(sym) = resolve_instance_symbol(inst, resolver) else {
             diagnostics.push(ConnectivityDiagnostic::UnresolvedSymbol {
                 instance_index,
                 instance_name: inst.instance_name().map(str::to_owned),
@@ -431,6 +427,7 @@ pub fn extract_connectivity_with_options(
         let is_short = ignore_mode == InstanceIgnoreMode::Short
             || sym.props.get("type").map(str::trim) == Some("short");
         let mut first_short_node: Option<usize> = None;
+        let mut seen_pin_names: BTreeMap<&str, usize> = BTreeMap::new();
 
         for (pin_index, pin) in sym.pins.iter().enumerate() {
             let world_pos = transform_symbol_point(pin.pos, inst.pos, inst.rot, inst.flip);
@@ -454,6 +451,14 @@ pub fn extract_connectivity_with_options(
                     dsu.union(root_node, node_id);
                 } else {
                     first_short_node = Some(node_id);
+                }
+            } else if role == SymbolRole::Device && !pin.name.is_empty() {
+                // Mirror xschem's `find_pass_through_symbols`: device pins sharing the
+                // same pin name (e.g. `type=show_label` with two `P` pins) are shorted.
+                if let Some(&first_same_pin) = seen_pin_names.get(pin.name.as_str()) {
+                    dsu.union(first_same_pin, node_id);
+                } else {
+                    seen_pin_names.insert(pin.name.as_str(), node_id);
                 }
             }
             if let Some(direction) = role.port_direction()
@@ -561,6 +566,7 @@ pub fn extract_connectivity_with_options(
     }
 
     let mut claimed_names = BTreeSet::new();
+    let mut claimed_bases = BTreeSet::new();
     let mut named_entries: Vec<(usize, String, bool)> = Vec::new();
     let mut unnamed_roots: Vec<(usize, (usize, usize, usize))> = Vec::new();
 
@@ -586,21 +592,32 @@ pub fn extract_connectivity_with_options(
                 shorted_labels,
             });
         }
-        claimed_names.insert(canonical.clone());
+        record_claimed_net_name(&canonical, &mut claimed_names, &mut claimed_bases);
         named_entries.push((root, canonical, false));
     }
 
     unnamed_roots.sort_by_key(|&(_, order_key)| order_key);
     let mut next_unnamed = 1usize;
     for (root, _) in unnamed_roots {
-        let mut candidate = format!("net{next_unnamed}");
-        while claimed_names.contains(&candidate) {
+        let inferred_width = groups
+            .get(&root)
+            .map_or(1, infer_unnamed_bus_width)
+            .clamp(1, MAX_BUS_WIDTH);
+        loop {
+            let base = format!("net{next_unnamed}");
+            let candidate = if inferred_width > 1 {
+                format!("{base}[{}:0]", inferred_width - 1)
+            } else {
+                base.clone()
+            };
             next_unnamed += 1;
-            candidate = format!("net{next_unnamed}");
+            if !claimed_names.contains(&candidate) && !claimed_bases.contains(&base) {
+                claimed_names.insert(candidate.clone());
+                claimed_bases.insert(base);
+                named_entries.push((root, candidate, true));
+                break;
+            }
         }
-        next_unnamed += 1;
-        claimed_names.insert(candidate.clone());
-        named_entries.push((root, candidate, true));
     }
 
     let mut root_to_name: BTreeMap<usize, String> = BTreeMap::new();
@@ -617,7 +634,9 @@ pub fn extract_connectivity_with_options(
         group.label_instances.dedup();
 
         let bus_width = if is_unnamed {
-            1
+            expand_label(&name)
+                .map(|expanded| expanded.width().max(1))
+                .unwrap_or(1)
         } else {
             match expand_label(&name) {
                 Ok(expanded) => expanded.width().max(1),
@@ -766,6 +785,37 @@ fn union_virtual_labels(wires: &[WireNode], pins: &[PinNode], dsu: &mut Disjoint
             }
         }
     }
+}
+
+fn record_claimed_net_name(
+    name: &str,
+    claimed_names: &mut BTreeSet<String>,
+    claimed_bases: &mut BTreeSet<String>,
+) {
+    claimed_names.insert(name.to_owned());
+    let base = name.split('[').next().unwrap_or(name).trim();
+    if !base.is_empty() {
+        claimed_bases.insert(base.to_owned());
+    }
+}
+
+fn infer_unnamed_bus_width(group: &ComponentGroup) -> usize {
+    let mut max_width = 1usize;
+    for pin_ref in &group.device_pins {
+        let inst_width = pin_ref
+            .instance_name
+            .as_deref()
+            .and_then(|n| expand_label(n).ok())
+            .map_or(1, |e| e.items.len().max(1));
+        let pin_width = expand_label(&pin_ref.pin_name)
+            .ok()
+            .map_or(1, |e| e.items.len().max(1));
+        let total = inst_width.saturating_mul(pin_width).min(MAX_BUS_WIDTH);
+        if total > max_width {
+            max_width = total;
+        }
+    }
+    max_width
 }
 
 fn pin_label_priority(pin: &PinNode) -> LabelPriority {
@@ -1553,6 +1603,55 @@ mod tests {
         let sg = extract_connectivity(&short_sch, &lib)?;
         assert_eq!(sg.net_for_wire(0), Some("X"));
         assert_eq!(sg.net_for_wire(1), Some("X"));
+        Ok(())
+    }
+
+    #[test]
+    fn infers_vectorized_unnamed_bus_width_without_colliding() -> Result<(), NetlistError> {
+        let mut lib = MemoryLibrary::new();
+        let mut reg_sym = Symbol::default();
+        reg_sym.props.set("type", "subcircuit");
+        reg_sym
+            .pins
+            .push(Pin::new("D", PinDirection::In, Point::new(-20.0, 0.0)));
+        reg_sym
+            .pins
+            .push(Pin::new("Q", PinDirection::Out, Point::new(20.0, 0.0)));
+        lib.insert_symbol("reg.sym", reg_sym);
+
+        let mut sch = Schematic::default();
+        sch.wires.push(make_wire(
+            Point::new(20.0, 0.0),
+            Point::new(80.0, 0.0),
+            Some("#net2"),
+        ));
+        sch.wires.push(make_wire(
+            Point::new(120.0, 0.0),
+            Point::new(180.0, 0.0),
+            Some("net1"),
+        ));
+        sch.instances.push(make_inst(
+            "reg.sym",
+            Point::new(0.0, 0.0),
+            Rotation::Deg0,
+            false,
+            &[("name", "x0[12:0]")],
+        ));
+        sch.instances.push(make_inst(
+            "reg.sym",
+            Point::new(100.0, 0.0),
+            Rotation::Deg0,
+            false,
+            &[("name", "x1[12:0]")],
+        ));
+
+        let graph = extract_connectivity(&sch, &lib)?;
+        assert_eq!(graph.net_for_wire(0), Some("net2[12:0]"));
+        assert!(graph.nets.contains_key("net2[12:0]"));
+        if let Some(net) = graph.nets.get("net2[12:0]") {
+            assert_eq!(net.bus_width, 13);
+            assert!(net.is_unnamed);
+        }
         Ok(())
     }
 }

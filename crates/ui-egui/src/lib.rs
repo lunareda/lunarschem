@@ -73,6 +73,7 @@ pub use component_picker::{ComponentPickerState, PickerFilter};
 pub use erc_panel::ErcPanelState;
 #[cfg(not(target_arch = "wasm32"))]
 pub use ferroschem_engine::NativeLibraryProvider;
+pub use ferroschem_engine::parse_generator_ref;
 pub use find_replace::FindReplaceState;
 pub use icons::IconId;
 pub use samples::{BuiltinSample, builtin_samples};

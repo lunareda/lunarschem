@@ -29,12 +29,17 @@ use crate::verilog_format::{
     format_verilog_instance, is_pin_verilog_ignored,
 };
 
+fn default_true() -> bool {
+    true
+}
+
 /// Configuration options controlling Verilog netlist generation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VerilogOptions {
     pub top_name: String,
     pub hierarchical: bool,
-    #[serde(default)]
+    /// Emit Verilog-2001 ANSI module port/parameter headers (default `true`, matching `xschem -w`).
+    #[serde(default = "default_true")]
     pub verilog_2001: bool,
     #[serde(default)]
     pub bitblast: bool,
@@ -51,7 +56,7 @@ impl Default for VerilogOptions {
         Self {
             top_name: "top".to_owned(),
             hierarchical: true,
-            verilog_2001: false,
+            verilog_2001: true,
             bitblast: false,
             split_files: false,
             strict_scripts: false,
@@ -94,6 +99,7 @@ pub fn generate_verilog_with_evaluator<'e>(
         modules: Vec::new(),
         files: BTreeMap::new(),
         active_stack: Vec::new(),
+        active_sheet_stack: vec![crate::sheet_cycle_key(&options.top_name)],
         parent_stack: Vec::new(),
         diagnostics: Vec::new(),
     };
@@ -204,6 +210,7 @@ struct VerilogEmitState<'r, 'e> {
     modules: Vec<String>,
     files: BTreeMap<String, String>,
     active_stack: Vec<String>,
+    active_sheet_stack: Vec<String>,
     parent_stack: Vec<(Properties, Properties)>,
     diagnostics: Vec<ConnectivityDiagnostic>,
 }
@@ -608,8 +615,16 @@ fn emit_subcircuit_recursive(
         return Ok(());
     };
 
+    let sheet_key = crate::sheet_cycle_key(&target.name);
+    if state.active_sheet_stack.iter().any(|s| s == &sheet_key) {
+        let mut chain = state.active_sheet_stack.clone();
+        chain.push(sheet_key);
+        return Err(NetlistError::SubcircuitCycle { chain });
+    }
+
     state.emitted_modules.insert(mod_name.clone());
     state.active_stack.push(mod_name.clone());
+    state.active_sheet_stack.push(sheet_key);
     state
         .parent_stack
         .push((inst.props.clone(), template_props));
@@ -702,6 +717,7 @@ fn emit_subcircuit_recursive(
         emit_subcircuit_recursive(&child_inst, &child_sym, state, combined_out)?;
     }
 
+    state.active_sheet_stack.pop();
     state.active_stack.pop();
     Ok(())
 }
@@ -787,9 +803,7 @@ fn resolve_inst_symbol<'a>(
     inst: &'a Instance,
     resolver: &'a dyn SymbolResolver,
 ) -> Option<&'a Symbol> {
-    inst.embedded_symbol
-        .as_ref()
-        .or_else(|| resolver.resolve_symbol(&inst.symbol))
+    ferroschem_core::resolve_instance_symbol(inst, resolver)
 }
 
 #[cfg(test)]
@@ -870,6 +884,7 @@ mod tests {
             &lib,
             &VerilogOptions {
                 top_name: "top_chip".into(),
+                verilog_2001: false,
                 split_files: true,
                 ..Default::default()
             },
@@ -888,7 +903,6 @@ mod tests {
             &lib,
             &VerilogOptions {
                 top_name: "top_chip".into(),
-                verilog_2001: true,
                 ..Default::default()
             },
         )?;
@@ -998,6 +1012,55 @@ mod tests {
             return Err(NetlistError::Unsupported("expected cycle error".to_owned()));
         };
         assert!(matches!(err, NetlistError::SubcircuitCycle { .. }));
+
+        // Cycle back to top sheet (cyc_a -> cyc_b -> cyc_a).
+        let mut cyc_lib = MemoryLibrary::new();
+        for name in ["cyc_a", "cyc_b"] {
+            let mut sym = Symbol::default();
+            sym.props.set("type", "subcircuit");
+            cyc_lib.insert_symbol(format!("{name}.sym"), sym);
+        }
+        let mut cyc_a = Schematic::default();
+        let mut pb = Properties::new();
+        pb.set("name", "xb");
+        cyc_a.instances.push(Instance {
+            symbol: "cyc_b.sym".into(),
+            pos: Point::new(0.0, 0.0),
+            rot: Rotation::default(),
+            flip: false,
+            props: pb,
+            raw_text: None,
+            embedded_symbol: None,
+        });
+        let mut cyc_b = Schematic::default();
+        let mut pa = Properties::new();
+        pa.set("name", "xa");
+        cyc_b.instances.push(Instance {
+            symbol: "cyc_a.sym".into(),
+            pos: Point::new(0.0, 0.0),
+            rot: Rotation::default(),
+            flip: false,
+            props: pa,
+            raw_text: None,
+            embedded_symbol: None,
+        });
+        cyc_lib.insert_schematic("cyc_a.sch", cyc_a.clone());
+        cyc_lib.insert_schematic("cyc_b.sch", cyc_b);
+        let Err(top_err) = generate_verilog(
+            &cyc_a,
+            &cyc_lib,
+            &VerilogOptions {
+                top_name: "cyc_a.sch".into(),
+                ..VerilogOptions::default()
+            },
+        ) else {
+            return Err(NetlistError::Unsupported("expected cycle error".to_owned()));
+        };
+        assert!(matches!(
+            top_err,
+            NetlistError::SubcircuitCycle { chain }
+                if chain == vec!["cyc_a", "cyc_b", "cyc_a"]
+        ));
         Ok(())
     }
 }

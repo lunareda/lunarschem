@@ -101,6 +101,24 @@ pub(crate) fn autoload_symbol_ref(
     if sym_ref.is_empty() || loaded_files.len() >= MAX_AUTOLOAD_FILES {
         return Ok(());
     }
+    if let Some((script_path, _)) = ferroschem_engine::parse_generator_ref(sym_ref) {
+        if !loaded_files.insert(format!("gen:{script_path}")) {
+            return Ok(());
+        }
+        let Some(path) = find_asset_file(search_dirs, &script_path) else {
+            return Ok(());
+        };
+        let Ok(text) = read_bounded_asset_file(&path) else {
+            return Ok(());
+        };
+        session
+            .execute(
+                "lib.register_generator",
+                &json!({ "name": script_path, "text": text }),
+            )
+            .map_err(|e| format!("failed to register generator `{}`: {e}", path.display()))?;
+        return Ok(());
+    }
     if !loaded_files.insert(format!("sym:{sym_ref}")) {
         return Ok(());
     }

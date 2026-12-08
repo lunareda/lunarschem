@@ -322,6 +322,17 @@ pub fn command_catalog() -> Vec<CommandMeta> {
             }),
         },
         CommandMeta {
+            id: "lib.register_generator",
+            label: "Register Generator Script",
+            category: "library",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "required": ["name", "text"],
+                "properties": { "name": { "type": "string" }, "text": { "type": "string" } }
+            }),
+        },
+        CommandMeta {
             id: "lib.list",
             label: "List Component Libraries",
             category: "library",
@@ -488,7 +499,8 @@ pub fn command_catalog() -> Vec<CommandMeta> {
                     "hierarchical": { "type": "boolean" },
                     "strict_scripts": { "type": "boolean" },
                     "lvs_netlist": { "type": "boolean" },
-                    "lvs_ignore": { "type": "boolean" }
+                    "lvs_ignore": { "type": "boolean" },
+                    "simulator": { "type": "string" }
                 }
             }),
         },
@@ -1589,6 +1601,7 @@ impl Session {
             | "doc.netlist_block.remove"
             | "lib.register_symbol"
             | "lib.register_schematic"
+            | "lib.register_generator"
             | "lib.list"
             | "lib.search"
             | "lib.inspect"

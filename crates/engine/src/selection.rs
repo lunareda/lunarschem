@@ -280,10 +280,7 @@ pub(crate) fn select_in_box(
                 }
             }
             for (idx, inst) in sch.instances.iter().enumerate() {
-                let inst_box = inst
-                    .embedded_symbol
-                    .as_ref()
-                    .or_else(|| resolver.resolve_symbol(&inst.symbol))
+                let inst_box = ferroschem_core::resolve_instance_symbol(inst, resolver)
                     .and_then(|s| symbol_body_bounds(s).or_else(|| s.bounds()))
                     .and_then(|b| b.transform(inst.pos, inst.rot, inst.flip))
                     .or_else(|| BoundingBox::from_point(inst.pos).map(|b| b.pad(10.0)));

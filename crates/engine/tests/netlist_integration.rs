@@ -458,3 +458,72 @@ fn generates_spice_netlists_for_parsed_hierarchy_and_xschem_cmos_inv()
 
     Ok(())
 }
+
+#[test]
+fn materializes_tcl_generator_symbols_for_netlist_and_render()
+-> Result<(), Box<dyn std::error::Error>> {
+    let repo_root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(|p| p.parent())
+        .ok_or("missing repo root")?
+        .to_path_buf();
+    let gen_sch_path =
+        repo_root.join("reference/xschem/xschem_library/generators/test_generators.sch");
+    if !gen_sch_path.exists() {
+        return Ok(());
+    }
+    let tier_tcl = std::fs::read_to_string(
+        repo_root.join("reference/xschem/xschem_library/generators/tier.tcl"),
+    )?;
+    let res_tcl = std::fs::read_to_string(
+        repo_root.join("reference/xschem/xschem_library/generators/res.tcl"),
+    )?;
+    let lab_show = std::fs::read_to_string(
+        repo_root.join("reference/xschem/xschem_library/devices/lab_show.sym"),
+    )?;
+    let sch_text = std::fs::read_to_string(&gen_sch_path)?;
+
+    let mut session = ferroschem_engine::Session::new();
+    session.execute(
+        "lib.register_symbol",
+        &serde_json::json!({ "name": "lab_show.sym", "text": lab_show }),
+    )?;
+    session.execute(
+        "lib.register_generator",
+        &serde_json::json!({ "name": "tier.tcl", "text": tier_tcl }),
+    )?;
+    session.execute(
+        "lib.register_generator",
+        &serde_json::json!({ "name": "res.tcl", "text": res_tcl }),
+    )?;
+    session.execute(
+        "doc.load",
+        &serde_json::json!({ "name": "test_generators.sch", "text": sch_text }),
+    )?;
+
+    let net = session.execute("netlist.spice", &serde_json::json!({}))?;
+    let spice = net
+        .get("spice")
+        .and_then(|v| v.as_str())
+        .ok_or("missing spice")?;
+    assert!(spice.contains("R1 VDD VSS 1k m=1"), "got:\n{spice}");
+    assert!(spice.contains("R2 VDD net1 100 m=1"), "got:\n{spice}");
+    assert!(
+        spice.contains("* shorted: R3 VDD <--> VDD 0.1"),
+        "got:\n{spice}"
+    );
+    assert_eq!(
+        net.get("diagnostics")
+            .and_then(|v| v.as_array())
+            .map(Vec::len),
+        Some(0)
+    );
+
+    let svg = session.execute("view.render", &serde_json::json!({ "format": "svg" }))?;
+    assert!(
+        svg.get("svg")
+            .and_then(|v| v.as_str())
+            .is_some_and(|s| s.contains("<svg"))
+    );
+    Ok(())
+}

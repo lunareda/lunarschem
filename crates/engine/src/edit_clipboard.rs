@@ -133,10 +133,7 @@ pub fn document_snippet_anchor(
                 }
             }
             for inst in &sch.instances {
-                let ib = inst
-                    .embedded_symbol
-                    .as_ref()
-                    .or_else(|| resolver.resolve_symbol(&inst.symbol))
+                let ib = ferroschem_core::resolve_instance_symbol(inst, resolver)
                     .and_then(|s| s.bounds())
                     .and_then(|sb| sb.transform(inst.pos, inst.rot, inst.flip))
                     .or_else(|| BoundingBox::from_point(inst.pos));

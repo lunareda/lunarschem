@@ -29,6 +29,7 @@ pub(crate) struct SpiceExportOpts {
     pub(crate) strict_scripts: bool,
     pub(crate) lvs_netlist: bool,
     pub(crate) lvs_ignore: bool,
+    pub(crate) simulator: Option<String>,
     pub(crate) verilog_2001: bool,
     pub(crate) bitblast: bool,
     pub(crate) split_files: bool,
@@ -45,7 +46,8 @@ impl Default for SpiceExportOpts {
             strict_scripts: false,
             lvs_netlist: false,
             lvs_ignore: false,
-            verilog_2001: false,
+            simulator: None,
+            verilog_2001: true,
             bitblast: false,
             split_files: false,
         }
@@ -134,6 +136,7 @@ pub(crate) fn parse_netlist_args(args: &[String]) -> Result<NetlistCliArgs, Stri
                     }
                 });
             }
+            "--verilog-1995" => opts.verilog_2001 = false,
             "--verilog-2001" => opts.verilog_2001 = true,
             "--bitblast" => opts.bitblast = true,
             "--split-files" => opts.split_files = true,
@@ -144,6 +147,16 @@ pub(crate) fn parse_netlist_args(args: &[String]) -> Result<NetlistCliArgs, Stri
             "--no-spiceprefix" => opts.spiceprefix = false,
             "--lvs-netlist" => opts.lvs_netlist = true,
             "--lvs-ignore" => opts.lvs_ignore = true,
+            "--simulator" => {
+                i += 1;
+                let val = args
+                    .get(i)
+                    .ok_or_else(|| "missing simulator name after `--simulator`".to_owned())?;
+                if val.trim().is_empty() {
+                    return Err("`--simulator` must not be empty".to_owned());
+                }
+                opts.simulator = Some(val.trim().to_owned());
+            }
             "--json" => json_output = true,
             "--help" | "-h" => {
                 print_usage();
@@ -200,20 +213,25 @@ pub(crate) fn netlist_session(
     }
 
     match opts.format {
-        NetlistFormat::Spice => session
-            .execute(
-                "netlist.spice",
-                &json!({
-                    "top_is_subckt": opts.top_is_subckt,
-                    "uppercase_subckt": opts.uppercase_subckt,
-                    "hierarchical": opts.hierarchical,
-                    "spiceprefix": opts.spiceprefix,
-                    "strict_scripts": opts.strict_scripts,
-                    "lvs_netlist": opts.lvs_netlist,
-                    "lvs_ignore": opts.lvs_ignore,
-                }),
-            )
-            .map_err(|e| e.to_string()),
+        NetlistFormat::Spice => {
+            let mut params = json!({
+                "top_is_subckt": opts.top_is_subckt,
+                "uppercase_subckt": opts.uppercase_subckt,
+                "hierarchical": opts.hierarchical,
+                "spiceprefix": opts.spiceprefix,
+                "strict_scripts": opts.strict_scripts,
+                "lvs_netlist": opts.lvs_netlist,
+                "lvs_ignore": opts.lvs_ignore,
+            });
+            if let Some(sim) = &opts.simulator
+                && let Some(obj) = params.as_object_mut()
+            {
+                obj.insert("simulator".to_owned(), Value::String(sim.clone()));
+            }
+            session
+                .execute("netlist.spice", &params)
+                .map_err(|e| e.to_string())
+        }
         NetlistFormat::Verilog => session
             .execute(
                 "netlist.verilog",
@@ -364,9 +382,19 @@ mod tests {
         assert!(v.opts.bitblast);
         assert!(v.opts.split_files);
 
+        let v95 = parse_netlist_args(&[
+            "top.sch".into(),
+            "--format".into(),
+            "verilog".into(),
+            "--verilog-1995".into(),
+        ])?;
+        assert_eq!(v95.opts.format, NetlistFormat::Verilog);
+        assert!(!v95.opts.verilog_2001);
+
         let v_explicit =
             parse_netlist_args(&["top.sch".into(), "--format".into(), "verilog".into()])?;
         assert_eq!(v_explicit.opts.format, NetlistFormat::Verilog);
+        assert!(v_explicit.opts.verilog_2001);
 
         let vhdl_inferred =
             parse_netlist_args(&["top.sch".into(), "-o".into(), "top.vhdl".into()])?;

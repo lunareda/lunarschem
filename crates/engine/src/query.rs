@@ -37,6 +37,7 @@ impl Session {
         options: &SceneOptions,
         vfs: &dyn ferroschem_script::ScriptVfs,
     ) -> Scene2d {
+        self.ensure_all_sheet_symbols_loaded();
         let hier_path = self.hier_path();
         let resolver = SessionResolver {
             project: &self.library,
@@ -55,7 +56,8 @@ impl Session {
             Some(&mut evaluator),
         )
     }
-    pub(crate) fn cmd_net_list(&self) -> Result<Value, EngineError> {
+    pub(crate) fn cmd_net_list(&mut self) -> Result<Value, EngineError> {
+        self.ensure_all_sheet_symbols_loaded();
         let sch = self.document.as_schematic().ok_or_else(|| {
             EngineError::InvalidParams("active document is not a schematic".into())
         })?;
@@ -100,7 +102,8 @@ impl Session {
         }))
     }
 
-    pub(crate) fn cmd_net_inspect(&self, params: &Value) -> Result<Value, EngineError> {
+    pub(crate) fn cmd_net_inspect(&mut self, params: &Value) -> Result<Value, EngineError> {
+        self.ensure_all_sheet_symbols_loaded();
         let sch = self.document.as_schematic().ok_or_else(|| {
             EngineError::InvalidParams("active document is not a schematic".into())
         })?;
@@ -148,6 +151,23 @@ impl Session {
         let strict_scripts = parse_bool_param(params, "strict_scripts", false)?;
         let lvs_netlist = parse_bool_param(params, "lvs_netlist", false)?;
         let lvs_ignore = parse_bool_param(params, "lvs_ignore", false)?;
+        let simulator_override = match params.get("simulator") {
+            None | Some(Value::Null) => None,
+            Some(v) => {
+                let raw = v
+                    .as_str()
+                    .ok_or_else(|| {
+                        EngineError::InvalidParams("`simulator` must be a string".into())
+                    })?
+                    .trim();
+                if raw.is_empty() {
+                    return Err(EngineError::InvalidParams(
+                        "`simulator` must not be empty".into(),
+                    ));
+                }
+                Some(raw.to_owned())
+            }
+        };
 
         self.ensure_all_sheet_symbols_loaded();
         let hier_path = self.hier_path();
@@ -159,10 +179,12 @@ impl Session {
             external: &self.external_symbols,
             builtins: &builtin_fundamentals().memory,
         };
+        let prev_simulator = self.script_runtime.spice_simulator();
+        if let Some(sim) = simulator_override.as_deref() {
+            self.script_runtime.set_spice_simulator(Some(sim));
+        }
         let vfs = default_session_vfs();
         let mut host = SessionScriptHost::new(hier_path, self.sim_dataset.as_ref());
-        let mut evaluator = self.script_runtime.evaluator(&vfs, &mut host);
-
         let opts = SpiceOptions {
             top_name: top_name.clone(),
             top_is_subckt,
@@ -173,7 +195,15 @@ impl Session {
             lvs_netlist,
             lvs_ignore,
         };
-        let result = generate_spice_with_evaluator(sch, &resolver, &opts, Some(&mut evaluator))?;
+        let result = {
+            let mut evaluator = self.script_runtime.evaluator(&vfs, &mut host);
+            generate_spice_with_evaluator(sch, &resolver, &opts, Some(&mut evaluator))
+        };
+        if simulator_override.is_some() {
+            self.script_runtime
+                .set_spice_simulator(prev_simulator.as_deref());
+        }
+        let result = result?;
         Ok(json!({
             "format": "spice",
             "top_name": top_name,
@@ -193,7 +223,7 @@ impl Session {
                 .to_owned(),
         };
         let hierarchical = parse_bool_param(params, "hierarchical", true)?;
-        let verilog_2001 = parse_bool_param(params, "verilog_2001", false)?;
+        let verilog_2001 = parse_bool_param(params, "verilog_2001", true)?;
         let bitblast = parse_bool_param(params, "bitblast", false)?;
         let split_files = parse_bool_param(params, "split_files", false)?;
         let strict_scripts = parse_bool_param(params, "strict_scripts", false)?;
@@ -502,7 +532,10 @@ mod tests {
             }),
         )?;
 
-        let v95 = s.execute("netlist.verilog", &json!({ "split_files": true }))?;
+        let v95 = s.execute(
+            "netlist.verilog",
+            &json!({ "verilog_2001": false, "split_files": true }),
+        )?;
         let text = v95
             .get("verilog")
             .and_then(Value::as_str)
@@ -517,10 +550,7 @@ mod tests {
         assert!(files.contains_key("top_v.v"));
         assert!(files.contains_key("inv.v"));
 
-        let v2001 = s.execute(
-            "netlist.verilog",
-            &json!({ "verilog_2001": true, "bitblast": true }),
-        )?;
+        let v2001 = s.execute("netlist.verilog", &json!({ "bitblast": true }))?;
         let text2001 = v2001
             .get("verilog")
             .and_then(Value::as_str)

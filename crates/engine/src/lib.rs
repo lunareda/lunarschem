@@ -56,6 +56,7 @@ pub use edit_clipboard::{MAX_CLIPBOARD_BYTES, document_snippet_anchor, parse_cli
 pub use edit_transform::{
     RubberbandMode, compose_group_transform, default_selection_pivot, preview_rubberband_wires,
 };
+pub use ferroschem_core::{expand_generator_ref, is_generator_ref, parse_generator_ref};
 pub use ferroschem_netlist::{ErcIssue, ErcReport, ErcSeverity};
 pub use highlight::HIGHLIGHT_PALETTE_LEN;
 pub use history::{History, HistoryEntry, MAX_HISTORY_ENTRIES, MAX_HISTORY_OBJECTS};
@@ -101,6 +102,7 @@ pub struct Session {
     pub document_name: Option<String>,
     pub library: MemoryLibrary,
     external_symbols: MemoryLibrary,
+    generator_scripts: BTreeMap<String, String>,
     library_provider: Option<Arc<dyn LibraryProvider>>,
     pub selection: SelectionSet,
     pub grid_spacing: f64,
@@ -147,6 +149,7 @@ impl Default for Session {
             document_name: None,
             library: MemoryLibrary::new(),
             external_symbols: MemoryLibrary::new(),
+            generator_scripts: BTreeMap::new(),
             library_provider: None,
             selection,
             grid_spacing: 10.0,
@@ -262,36 +265,148 @@ impl Session {
     }
 
     /// Ensure all symbols referenced by the active schematic and any loaded subcircuit
-    /// sheets in `self.library` are materialized from the attached [`LibraryProvider`].
+    /// sheets in `self.library` are materialized from the attached [`LibraryProvider`],
+    /// and evaluate any `*.tcl(@param\)` generator symbols.
     pub(crate) fn ensure_all_sheet_symbols_loaded(&mut self) {
         const MAX_LAZY_SHEET_SYMBOLS: usize = 4_096;
-        if self.library_provider.is_none() {
-            return;
+        if self.library_provider.is_some() {
+            let mut refs = BTreeSet::new();
+            if let Some(sch) = self.document.as_schematic() {
+                for inst in &sch.instances {
+                    if refs.len() >= MAX_LAZY_SHEET_SYMBOLS {
+                        break;
+                    }
+                    if inst.embedded_symbol.is_none()
+                        && !ferroschem_core::is_generator_ref(&inst.symbol)
+                    {
+                        refs.insert(inst.symbol.clone());
+                    }
+                }
+            }
+            for (_, sub_sch) in self.library.schematics() {
+                for inst in &sub_sch.instances {
+                    if refs.len() >= MAX_LAZY_SHEET_SYMBOLS {
+                        break;
+                    }
+                    if inst.embedded_symbol.is_none()
+                        && !ferroschem_core::is_generator_ref(&inst.symbol)
+                    {
+                        refs.insert(inst.symbol.clone());
+                    }
+                }
+            }
+            for sym_ref in refs {
+                let _ = self.ensure_symbol_loaded(&sym_ref);
+            }
         }
-        let mut refs = BTreeSet::new();
+        self.materialize_generator_symbols();
+    }
+
+    pub(crate) fn materialize_generator_symbols(&mut self) {
+        const MAX_GENERATOR_INVOCATIONS: usize = 512;
+        let mut pending: Vec<(String, ferroschem_core::Properties)> = Vec::new();
         if let Some(sch) = self.document.as_schematic() {
             for inst in &sch.instances {
-                if refs.len() >= MAX_LAZY_SHEET_SYMBOLS {
-                    break;
-                }
-                if inst.embedded_symbol.is_none() {
-                    refs.insert(inst.symbol.clone());
+                if inst.embedded_symbol.is_none() && ferroschem_core::is_generator_ref(&inst.symbol)
+                {
+                    pending.push((inst.symbol.clone(), inst.props.clone()));
                 }
             }
         }
         for (_, sub_sch) in self.library.schematics() {
             for inst in &sub_sch.instances {
-                if refs.len() >= MAX_LAZY_SHEET_SYMBOLS {
-                    break;
-                }
-                if inst.embedded_symbol.is_none() {
-                    refs.insert(inst.symbol.clone());
+                if inst.embedded_symbol.is_none() && ferroschem_core::is_generator_ref(&inst.symbol)
+                {
+                    pending.push((inst.symbol.clone(), inst.props.clone()));
                 }
             }
         }
-        for sym_ref in refs {
-            let _ = self.ensure_symbol_loaded(&sym_ref);
+        if pending.is_empty() {
+            return;
         }
+
+        let mut invocations = 0usize;
+        let hier_path = self.hier_path();
+        for (sym_ref, props) in pending {
+            if invocations >= MAX_GENERATOR_INVOCATIONS {
+                break;
+            }
+            let Some(expanded_ref) = ferroschem_core::expand_generator_ref(&sym_ref, &props) else {
+                continue;
+            };
+            if self.library.contains_symbol(&expanded_ref)
+                || self.external_symbols.contains_symbol(&expanded_ref)
+            {
+                continue;
+            }
+            let Some((script_path, args)) = ferroschem_core::parse_generator_ref(&expanded_ref)
+            else {
+                continue;
+            };
+            if script_path.split('/').any(|seg| seg == "..") {
+                continue;
+            }
+            let Some(script_source) = self.resolve_generator_script(&script_path) else {
+                continue;
+            };
+            invocations += 1;
+            let vfs = crate::project::default_session_vfs();
+            let mut host = crate::project::SessionScriptHost::new(
+                hier_path.clone(),
+                self.sim_dataset.as_ref(),
+            );
+            let stdout = {
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    let fb = ferroschem_script::NativeTclFallbackHost::default();
+                    self.script_runtime.eval_generator_script_with_fallback(
+                        &script_path,
+                        &script_source,
+                        &args,
+                        &vfs,
+                        &mut host,
+                        Some(&fb),
+                    )
+                }
+                #[cfg(target_arch = "wasm32")]
+                {
+                    self.script_runtime.eval_generator_script(
+                        &script_path,
+                        &script_source,
+                        &args,
+                        &vfs,
+                        &mut host,
+                    )
+                }
+            };
+            let Ok(sym_text) = stdout else {
+                continue;
+            };
+            if let Ok(sym) = ferroschem_format::parse_symbol(&sym_text) {
+                self.external_symbols.insert_symbol(expanded_ref, sym);
+            }
+        }
+    }
+
+    fn resolve_generator_script(&self, script_ref: &str) -> Option<String> {
+        let norm = script_ref.trim().replace('\\', "/");
+        let clean = norm.strip_prefix("./").unwrap_or(&norm);
+        if let Some(src) = self.generator_scripts.get(clean) {
+            return Some(src.clone());
+        }
+        let target_base = clean.rsplit('/').next().unwrap_or(clean);
+        for (k, v) in &self.generator_scripts {
+            let key_base = k.rsplit('/').next().unwrap_or(k);
+            if key_base == target_base {
+                return Some(v.clone());
+            }
+        }
+        if let Some(provider) = &self.library_provider
+            && let Ok(Some((_, src))) = provider.load_script(clean)
+        {
+            return Some(src);
+        }
+        None
     }
 
     /// Active PDK environment variables and SPICE model directories from the attached provider.
@@ -454,6 +569,7 @@ impl Session {
             "doc.instances" => Ok(self.cmd_doc_instances()),
             "lib.register_symbol" => self.cmd_lib_register_symbol(params),
             "lib.register_schematic" => self.cmd_lib_register_schematic(params),
+            "lib.register_generator" => self.cmd_lib_register_generator(params),
             "lib.list" => self.cmd_lib_list(params),
             "lib.search" => self.cmd_lib_search(params),
             "lib.inspect" => self.cmd_lib_inspect(params),

@@ -48,7 +48,8 @@ pub use options::{MAX_RENDER_DIM, RenderError, RenderOptions};
 pub use palette::{Color, LayerPalette, PalettePreset};
 pub use raster::render_png;
 pub use resolver::{
-    EmptyResolver, MemoryLibrary, SubcircuitTarget, SymbolResolver, resolve_subcircuit_sheet,
+    EmptyResolver, MemoryLibrary, SubcircuitTarget, SymbolResolver, expand_generator_ref,
+    is_generator_ref, parse_generator_ref, resolve_instance_symbol, resolve_subcircuit_sheet,
 };
 pub use scene::{
     DrawItem, Scene2d, SceneOptions, StrokeStyle, draw_item_bounds, resolved_schematic_bounds,

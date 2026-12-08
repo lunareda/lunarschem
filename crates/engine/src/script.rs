@@ -40,6 +40,7 @@ impl SessionCommandHost<'_> {
                 | "project.config.load_xschemrc"
                 | "lib.register_symbol"
                 | "lib.register_schematic"
+                | "lib.register_generator"
                 | "sim.config.set"
                 | "sim.run"
                 | "sim.load_raw"

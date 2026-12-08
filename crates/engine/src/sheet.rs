@@ -284,6 +284,35 @@ impl Session {
         }))
     }
 
+    pub(crate) fn cmd_lib_register_generator(
+        &mut self,
+        params: &Value,
+    ) -> Result<Value, EngineError> {
+        let raw_name = params
+            .get("name")
+            .and_then(Value::as_str)
+            .ok_or_else(|| EngineError::InvalidParams("missing string parameter `name`".into()))?;
+        let text = params
+            .get("text")
+            .and_then(Value::as_str)
+            .ok_or_else(|| EngineError::InvalidParams("missing string parameter `text`".into()))?;
+        let norm = raw_name.trim().replace('\\', "/");
+        let clean = norm.strip_prefix("./").unwrap_or(&norm);
+        if clean.is_empty() || clean.split('/').any(|seg| seg == "..") {
+            return Err(EngineError::InvalidParams(format!(
+                "invalid generator script name `{raw_name}`"
+            )));
+        }
+        self.generator_scripts
+            .insert(clean.to_owned(), text.to_owned());
+        self.external_symbols = ferroschem_core::MemoryLibrary::new();
+        self.bump_revision();
+        Ok(json!({
+            "registered": clean,
+            "bytes": text.len(),
+        }))
+    }
+
     pub(crate) fn cmd_hier_descend(&mut self, params: &Value) -> Result<Value, EngineError> {
         if self.hierarchy_stack.len() >= MAX_TRANSFORM_DEPTH {
             return Err(EngineError::InvalidParams(format!(
