@@ -149,6 +149,7 @@ impl Session {
         let lvs_netlist = parse_bool_param(params, "lvs_netlist", false)?;
         let lvs_ignore = parse_bool_param(params, "lvs_ignore", false)?;
 
+        self.ensure_all_sheet_symbols_loaded();
         let hier_path = self.hier_path();
         let sch = self.document.as_schematic().ok_or_else(|| {
             EngineError::InvalidParams("active document is not a schematic".into())
@@ -198,6 +199,7 @@ impl Session {
         let strict_scripts = parse_bool_param(params, "strict_scripts", false)?;
         let lvs_ignore = parse_bool_param(params, "lvs_ignore", false)?;
 
+        self.ensure_all_sheet_symbols_loaded();
         let hier_path = self.hier_path();
         let sch = self.document.as_schematic().ok_or_else(|| {
             EngineError::InvalidParams("active document is not a schematic".into())
@@ -244,6 +246,7 @@ impl Session {
         let strict_scripts = parse_bool_param(params, "strict_scripts", false)?;
         let lvs_ignore = parse_bool_param(params, "lvs_ignore", false)?;
 
+        self.ensure_all_sheet_symbols_loaded();
         let hier_path = self.hier_path();
         let sch = self.document.as_schematic().ok_or_else(|| {
             EngineError::InvalidParams("active document is not a schematic".into())

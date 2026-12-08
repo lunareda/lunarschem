@@ -350,8 +350,13 @@ pub fn prepare_deck(netlist_text: &str, config: &AnalysisConfig) -> Result<Prepa
                         message: format!("promoted .control analysis `{s}` to `{promoted}`"),
                     });
                     body_lines.push(promoted);
-                } else if !override_mode && cmd == "save" {
+                } else if cmd == "save" && config.save_signals.is_empty() {
                     let promoted = format!(".{s}");
+                    diagnostics.push(PrepareDiagnostic {
+                        severity: "info".to_owned(),
+                        line: Some(line_no),
+                        message: format!("promoted .control save `{s}` to `{promoted}`"),
+                    });
                     body_lines.push(promoted);
                 } else {
                     diagnostics.push(PrepareDiagnostic {
@@ -742,6 +747,44 @@ V1 in 0 1
         assert!(prepared.deck.contains(".ac dec 20 10 10Meg"));
         assert!(!prepared.deck.contains("\n.op\n"));
         assert!(!prepared.deck.contains("\n.tran"));
+        Ok(())
+    }
+
+    #[test]
+    fn quick_sim_override_preserves_control_save_unless_save_signals_overridden()
+    -> Result<(), SimError> {
+        let netlist = "\
+* Bandgap TB
+V1 in 0 1.8
+R1 in out 1k
+.control
+save v(out)
+save all
+tran 10n 1u
+.endc
+.end
+";
+        let tran_cfg = AnalysisConfig {
+            mode: AnalysisMode::Tran,
+            tran: Some(TranConfig {
+                step: "1n".to_owned(),
+                stop: "100n".to_owned(),
+                start: None,
+                max_step: None,
+                uic: false,
+            }),
+            ..AnalysisConfig::default()
+        };
+        let preserved = prepare_deck(netlist, &tran_cfg)?;
+        assert!(preserved.deck.contains(".save v(out)"));
+        assert!(preserved.deck.contains(".save all"));
+        assert!(preserved.deck.contains(".tran 1n 100n"));
+
+        let mut override_save = tran_cfg;
+        override_save.save_signals = vec!["v(in)".to_owned()];
+        let stripped = prepare_deck(netlist, &override_save)?;
+        assert!(!stripped.deck.contains(".save v(out)"));
+        assert!(stripped.deck.contains(".save v(in)"));
         Ok(())
     }
 

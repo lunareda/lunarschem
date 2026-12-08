@@ -135,7 +135,18 @@
           return JSON.parse(ferroschem_state_json());
         },
         dispatch(cmd, params = {}) {
-          return JSON.parse(ferroschem_dispatch(cmd, JSON.stringify(params)));
+          if (typeof cmd !== "string" || cmd.trim().length === 0) {
+            return { ok: false, error: "invalid command: expected non-empty string" };
+          }
+          let paramsJson;
+          try {
+            const encoded = JSON.stringify(params === undefined ? null : params);
+            paramsJson = encoded === undefined ? "null" : encoded;
+          } catch (err) {
+            const message = err instanceof Error ? err.message : String(err);
+            return { ok: false, error: "invalid params: " + message };
+          }
+          return JSON.parse(ferroschem_dispatch(cmd, paramsJson));
         },
         lastResult() {
           return JSON.parse(ferroschem_last_result_json());

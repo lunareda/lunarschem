@@ -308,7 +308,7 @@ fn generates_spice_netlists_for_parsed_hierarchy_and_xschem_cmos_inv()
     assert!(sp.text.contains("X1 IN OUT inv RVAL=3.3k"));
     assert!(sp.text.contains(".subckt inv A Z RVAL=1k"));
     assert!(sp.text.contains("R1 A Z RVAL m=1"));
-    assert!(sp.text.contains(".global VDD"));
+    assert!(sp.text.contains(".GLOBAL VDD"));
     assert!(sp.text.contains(".tran 1n 5n"));
     assert!(sp.text.ends_with(".end\n"));
 
@@ -353,7 +353,7 @@ fn generates_spice_netlists_for_parsed_hierarchy_and_xschem_cmos_inv()
         assert!(flat.text.contains("V1 net1 D 0"));
         assert!(flat.text.contains("Vmeas net2 Z 0"));
         assert!(flat.text.contains(".save i(vmeas)"));
-        assert!(flat.text.contains(".global VDD"));
+        assert!(flat.text.contains(".GLOBAL VDD"));
         assert!(!flat.text.contains("title"));
         assert!(flat.text.ends_with(".end\n"));
 

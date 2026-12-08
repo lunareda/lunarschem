@@ -718,4 +718,23 @@ C {arch_declarations.sym} 750 -630 0 0 {constant RAM_DEPTH :integer := 2**dim;\n
         assert_eq!(sch, reparsed);
         Ok(())
     }
+
+    #[test]
+    fn parses_legacy_pinless_g_type_subcircuit_symbol_without_k_record() -> Result<(), FormatError>
+    {
+        let sym_text = "\
+v {xschem version=2.9.8 file_version=1.2}
+G {type=subcircuit
+format=\"@name @pinlist @symname\"
+template=\"name=x1\"
+}
+L 4 -130 -10 130 -10 {}
+";
+        let sym = parse_symbol(sym_text)?;
+        assert_eq!(sym.props.get("type"), Some("subcircuit"));
+        assert_eq!(sym.props.get("format"), Some("@name @pinlist @symname"));
+        assert!(sym.pins.is_empty());
+        assert!(sym.netlist_blocks.get("vhdl").is_none());
+        Ok(())
+    }
 }

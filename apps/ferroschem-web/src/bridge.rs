@@ -1196,3 +1196,27 @@ impl SharedBridge {
             .and_then(|guard| guard.last_result.clone())
     }
 }
+
+/// Validate raw JS bridge dispatch arguments before queueing onto [`SharedBridge`].
+///
+/// Rejects missing, non-string, or empty commands as well as malformed JSON parameter
+/// strings so invalid automation calls return structured errors instead of trapping WASM.
+pub fn parse_dispatch_inputs(
+    cmd: Option<&str>,
+    params_json: Option<&str>,
+) -> Result<(String, Value), String> {
+    let trimmed_cmd = cmd
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "invalid command: expected non-empty string".to_owned())?;
+
+    let params = match params_json {
+        None => Value::Null,
+        Some(raw) if raw.trim().is_empty() => Value::Null,
+        Some(raw) => {
+            serde_json::from_str(raw).map_err(|err| format!("invalid params JSON: {err}"))?
+        }
+    };
+
+    Ok((trimmed_cmd.to_owned(), params))
+}

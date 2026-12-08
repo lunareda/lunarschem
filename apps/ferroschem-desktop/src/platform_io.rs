@@ -22,7 +22,7 @@ use crate::assistant_host::DesktopAssistantHost;
 use crate::python_host::DesktopPythonHost;
 use crate::sim_host::DesktopSimHost;
 
-const MAX_AUTOLOAD_FILES: usize = 256;
+const MAX_AUTOLOAD_FILES: usize = 4_096;
 /// Upper bound (16 MiB) on single schematic/symbol files read from disk.
 const MAX_DOC_FILE_BYTES: u64 = 16 * 1024 * 1024;
 /// Upper bound (1 MiB) on `.lua`/`.tcl` script files loaded into the Script Console.
@@ -181,35 +181,58 @@ pub(crate) fn read_bounded_utf8(path: &Path) -> Result<String, String> {
     String::from_utf8(buf).map_err(|e| format!("file {} is not valid UTF-8: {e}", path.display()))
 }
 
+fn sym_extension_variants(path: &str) -> Vec<String> {
+    if let Some(stem) = path.strip_suffix(".sym") {
+        vec![format!("{stem}.fsym")]
+    } else if let Some(stem) = path.strip_suffix(".fsym") {
+        vec![format!("{stem}.sym")]
+    } else {
+        vec![format!("{path}.sym"), format!("{path}.fsym")]
+    }
+}
+
 fn find_asset_file(search_dirs: &[PathBuf], reference: &str) -> Option<PathBuf> {
-    let rel = Path::new(reference);
-    if rel
-        .components()
-        .any(|c| matches!(c, std::path::Component::ParentDir))
+    let norm = reference.trim().replace('\\', "/");
+    let clean = norm.strip_prefix("./").unwrap_or(&norm);
+    if clean.is_empty()
+        || Path::new(clean)
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
     {
         return None;
     }
-    let file_name = rel.file_name();
-    let stem = rel.file_stem();
+    let base = clean.rsplit('/').next().unwrap_or(clean);
+    if base.is_empty() || base == "." || base == ".." {
+        return None;
+    }
 
+    let rel_variants = sym_extension_variants(clean);
+    let base_variants = sym_extension_variants(base);
+
+    // Pass 1: exact relative path (plus extension variants) across all search directories.
     for dir in search_dirs {
-        let direct = dir.join(rel);
+        let direct = dir.join(clean);
         if direct.is_file() {
             return Some(direct);
         }
-        if let Some(name) = file_name {
-            let flat = dir.join(name);
-            if flat.is_file() {
-                return Some(flat);
+        for variant in &rel_variants {
+            let candidate = dir.join(variant);
+            if candidate.is_file() {
+                return Some(candidate);
             }
         }
-        if let Some(stem) = stem {
-            for ext in ["sym", "fsym"] {
-                let mut candidate = dir.join(stem);
-                candidate.set_extension(ext);
-                if candidate.is_file() {
-                    return Some(candidate);
-                }
+    }
+
+    // Pass 2: basename fallback across all search directories.
+    for dir in search_dirs {
+        let flat = dir.join(base);
+        if flat.is_file() {
+            return Some(flat);
+        }
+        for variant in &base_variants {
+            let candidate = dir.join(variant);
+            if candidate.is_file() {
+                return Some(candidate);
             }
         }
     }

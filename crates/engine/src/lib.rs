@@ -261,6 +261,39 @@ impl Session {
         builtin_fundamentals().memory.contains_symbol(sym_ref)
     }
 
+    /// Ensure all symbols referenced by the active schematic and any loaded subcircuit
+    /// sheets in `self.library` are materialized from the attached [`LibraryProvider`].
+    pub(crate) fn ensure_all_sheet_symbols_loaded(&mut self) {
+        const MAX_LAZY_SHEET_SYMBOLS: usize = 4_096;
+        if self.library_provider.is_none() {
+            return;
+        }
+        let mut refs = BTreeSet::new();
+        if let Some(sch) = self.document.as_schematic() {
+            for inst in &sch.instances {
+                if refs.len() >= MAX_LAZY_SHEET_SYMBOLS {
+                    break;
+                }
+                if inst.embedded_symbol.is_none() {
+                    refs.insert(inst.symbol.clone());
+                }
+            }
+        }
+        for (_, sub_sch) in self.library.schematics() {
+            for inst in &sub_sch.instances {
+                if refs.len() >= MAX_LAZY_SHEET_SYMBOLS {
+                    break;
+                }
+                if inst.embedded_symbol.is_none() {
+                    refs.insert(inst.symbol.clone());
+                }
+            }
+        }
+        for sym_ref in refs {
+            let _ = self.ensure_symbol_loaded(&sym_ref);
+        }
+    }
+
     /// Active PDK environment variables and SPICE model directories from the attached provider.
     #[must_use]
     pub fn pdk_environment(&self) -> PdkEnvironment {

@@ -195,7 +195,7 @@ pub(crate) fn netlist_session(
     loaded_files: &mut BTreeSet<String>,
     opts: &SpiceExportOpts,
 ) -> Result<Value, String> {
-    if opts.hierarchical {
+    if opts.hierarchical || opts.format == NetlistFormat::Spice {
         autoload_hierarchy_for_netlist(session, search_dirs, loaded_files)?;
     }
 

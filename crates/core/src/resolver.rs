@@ -80,6 +80,11 @@ impl MemoryLibrary {
     pub fn symbol_names(&self) -> Vec<&str> {
         self.symbols.keys().map(String::as_str).collect()
     }
+
+    /// Iterate over all registered subcircuit `(name, schematic)` pairs in sorted order.
+    pub fn schematics(&self) -> impl Iterator<Item = (&str, &Schematic)> {
+        self.schematics.iter().map(|(k, v)| (k.as_str(), v))
+    }
 }
 
 impl SymbolResolver for MemoryLibrary {

@@ -19,6 +19,7 @@ use crate::connectivity::{
     ConnectivityDiagnostic, ConnectivityGraph, ConnectivityOptions, GlobalKind, InstanceIgnoreMode,
     SymbolRole, extract_connectivity_with_options,
 };
+use crate::spice_flatten::flatten_spice_netlist;
 use crate::spice_format::{
     SpiceFormatEnv, eval_inline_if_needed, expand_spice_attr_with_eval,
     format_spice_instance_already_checked, subcircuit_default_params, subcircuit_port_names,
@@ -219,17 +220,15 @@ pub fn generate_spice_with_evaluator<'e>(
 
     let _ = writeln!(out, "{top_prefix}{ends_kw}");
 
-    // 7. Hierarchical `.subckt` definitions.
-    if options.hierarchical {
-        for (inst, sym) in queued {
-            emit_subcircuit_recursive(&inst, &sym, &mut state, &mut out)?;
-        }
+    // 7. Hierarchical `.subckt` definitions (also emitted transiently for `--flat` expansion).
+    for (inst, sym) in queued {
+        emit_subcircuit_recursive(&inst, &sym, &mut state, &mut out)?;
     }
 
-    // 8. `.global` declarations (excluding ground `"0"`).
+    // 8. `.GLOBAL` declarations (both `global=1` and `global=ground`, excluding ground `"0"`).
     let globals: Vec<String> = state.globals.iter().cloned().collect();
-    if !globals.is_empty() {
-        let _ = writeln!(out, ".global {}", globals.join(" "));
+    for sig in &globals {
+        let _ = writeln!(out, ".GLOBAL {sig}");
     }
 
     // 9. Top-level `place=end` `netlist_commands` and deduplicated `device_model` entries.
@@ -261,6 +260,16 @@ pub fn generate_spice_with_evaluator<'e>(
 
     if !top_sub {
         let _ = writeln!(out, ".end");
+    }
+
+    if !options.hierarchical {
+        let flattened = flatten_spice_netlist(&out, top_cell, top_sub)?;
+        return Ok(SpiceNetlist {
+            text: flattened,
+            subcircuits: Vec::new(),
+            globals,
+            diagnostics: state.diagnostics,
+        });
     }
 
     Ok(SpiceNetlist {
@@ -328,7 +337,10 @@ struct EmitState<'r, 'e> {
 impl EmitState<'_, '_> {
     fn collect_globals(&mut self, graph: &ConnectivityGraph) {
         for net in graph.nets.values() {
-            if net.global_kind == Some(GlobalKind::Global) {
+            if matches!(
+                net.global_kind,
+                Some(GlobalKind::Global | GlobalKind::Ground)
+            ) {
                 for sig in expand_signal_list(&net.name) {
                     if sig != "0" {
                         self.globals.insert(sig);
@@ -1193,9 +1205,112 @@ mod tests {
         );
         assert!(netlist.text.contains("Rsub IN OUT RVAL m=1"));
         assert!(!netlist.text.contains(".tran 1n 10n"));
-        assert!(netlist.text.contains(".global VDD"));
+        assert!(netlist.text.contains(".GLOBAL VDD"));
         assert!(netlist.text.contains(".op"));
         assert!(netlist.text.ends_with(".end\n"));
+
+        let flat = generate_spice(
+            &top,
+            &lib,
+            &SpiceOptions {
+                top_name: "top.sch".into(),
+                hierarchical: false,
+                ..SpiceOptions::default()
+            },
+        )?;
+        assert!(flat.subcircuits.is_empty());
+        assert!(!flat.text.contains(".subckt buf"));
+        assert!(!flat.text.contains("X1 A B buf"));
+        assert!(flat.text.contains("Rsub_X1 A B 4.7k m=1"));
+        assert!(flat.text.contains("Rsub_X2 B Y 10k m=1"));
+        assert!(flat.text.contains(".GLOBAL VDD"));
+        Ok(())
+    }
+
+    #[test]
+    fn emits_pinless_subcircuit_pinless_primitive_and_global_ground() -> Result<(), NetlistError> {
+        let mut lib = MemoryLibrary::new();
+
+        // Pinless `type=subcircuit` symbol (like sky130_tests/test_nmos.sym) backed by `.sch`.
+        let mut runner_sym = Symbol::default();
+        runner_sym.props.set("type", "subcircuit");
+        runner_sym.props.set("format", "@name @pinlist @symname");
+        runner_sym.props.set("template", "name=x1");
+        lib.insert_symbol("sky130_tests/test_nmos.sym", runner_sym);
+
+        let mut runner_sch = Schematic::default();
+        runner_sch.instances.push(make_inst(
+            "devices/res.sym",
+            Point::new(0.0, 0.0),
+            &[("name", "Rinner"), ("value", "2.2k")],
+        ));
+        lib.insert_schematic("sky130_tests/test_nmos.sch", runner_sch);
+
+        lib.insert_symbol(
+            "devices/res.sym",
+            two_pin_sym("resistor", "@name @pinlist @value", "name=R1 value=1k"),
+        );
+
+        // Pinless `type=primitive` stdcell symbol (like sky130_stdcells/decap_8.sym).
+        let mut decap_sym = Symbol::default();
+        decap_sym.props.set("type", "primitive");
+        decap_sym
+            .props
+            .set("format", "@name @VGND @VNB @VPB @VPWR @prefix\\decap_8");
+        decap_sym.props.set(
+            "template",
+            "name=x1 VGND=VGND VNB=VNB VPB=VPB VPWR=VPWR prefix=sky130_fd_sc_hd__",
+        );
+        lib.insert_symbol("sky130_stdcells/decap_8.sym", decap_sym);
+
+        // `global=ground` symbols: `GND` must emit `.GLOBAL GND`, while `"0"` must not.
+        lib.insert_symbol(
+            "devices/gnd.sym",
+            pin_sym("label", PinDirection::InOut, Some("ground"), Some("0")),
+        );
+
+        let mut top = Schematic::default();
+        top.instances.push(make_inst(
+            "sky130_tests/test_nmos.sym",
+            Point::new(0.0, 0.0),
+            &[("name", "x1")],
+        ));
+        top.instances.push(make_inst(
+            "sky130_stdcells/decap_8.sym",
+            Point::new(100.0, 0.0),
+            &[("name", "XFILL_1")],
+        ));
+        top.instances.push(make_inst(
+            "devices/gnd.sym",
+            Point::new(200.0, 0.0),
+            &[("name", "g1"), ("lab", "GND")],
+        ));
+        top.instances.push(make_inst(
+            "devices/gnd.sym",
+            Point::new(220.0, 0.0),
+            &[("name", "g2"), ("lab", "0")],
+        ));
+
+        let netlist = generate_spice(
+            &top,
+            &lib,
+            &SpiceOptions {
+                top_name: "top.sch".into(),
+                ..SpiceOptions::default()
+            },
+        )?;
+        assert!(netlist.diagnostics.is_empty(), "{:?}", netlist.diagnostics);
+        assert!(netlist.text.contains("x1 test_nmos\n"));
+        assert!(netlist.text.contains(".subckt test_nmos\n"));
+        assert!(netlist.text.contains("Rinner "));
+        assert!(
+            netlist
+                .text
+                .contains("XFILL_1 VGND VNB VPB VPWR sky130_fd_sc_hd__decap_8")
+        );
+        assert_eq!(netlist.globals, vec!["GND"]);
+        assert!(netlist.text.contains(".GLOBAL GND\n"));
+        assert!(!netlist.text.contains(".GLOBAL 0"));
         Ok(())
     }
 

@@ -34,7 +34,18 @@ pub fn load_xschemrc(
     let prev_script = std::mem::replace(&mut interp.current_script, rc_path.to_owned());
     let eval_res = interp.eval(&src, vfs, host);
     interp.current_script = prev_script;
-    eval_res?;
+    if let Err(err) = eval_res {
+        if let Some((_, inferred_pdk)) = infer_pdk_from_rc_path(rc_path)
+            && let Some(env_pdk) = vfs.env_var("PDK")
+            && !env_pdk.is_empty()
+            && env_pdk != inferred_pdk
+        {
+            return Err(ScriptError::Eval(format!(
+                "{err} (hint: env PDK='{env_pdk}' does not match rcfile PDK '{inferred_pdk}'; try setting PDK={inferred_pdk})"
+            )));
+        }
+        return Err(err);
+    }
 
     Ok(extract_project_config(interp, vfs))
 }
@@ -381,5 +392,27 @@ proc sky130_display_fet_params {instname} {
             interp.eval_tcleval("tcleval([expr {1 + 2}]", &vfs, &mut host),
             Err(ScriptError::Syntax { .. })
         ));
+    }
+
+    #[test]
+    fn xschemrc_source_failure_includes_pdk_mismatch_hint() {
+        let mut vfs = MemoryVfs::new("/work");
+        vfs.env.insert("PDK_ROOT".into(), "/pdks".into());
+        vfs.env.insert("PDK".into(), "sky130A".into());
+        let rc_path = "/pdks/gf180mcuD/libs.tech/xschem/xschemrc";
+        vfs.insert_file(
+            rc_path,
+            "source $env(PDK_ROOT)/$env(PDK)/libs.tech/xschem/xschem-menu\n",
+        );
+
+        let mut interp = TclInterp::default();
+        let mut host = NoopHost;
+        let res = load_xschemrc(&mut interp, rc_path, &vfs, &mut host);
+        assert!(res.is_err(), "broken source in xschemrc must still fail");
+        if let Err(err) = res {
+            let msg = err.to_string();
+            assert!(msg.contains("env PDK='sky130A'"), "got: {msg}");
+            assert!(msg.contains("PDK=gf180mcuD"), "got: {msg}");
+        }
     }
 }

@@ -58,6 +58,7 @@ impl SymbolRole {
             Some("noconn") => Self::NoConn,
             Some(
                 "title"
+                | "launcher"
                 | "netlist_commands"
                 | "netlist_options"
                 | "architecture"
@@ -71,6 +72,10 @@ impl SymbolRole {
                 | "verilog_preprocessor"
                 | "generic",
             ) => Self::Ignored,
+            // Pinless subcircuits (e.g. test-runner sheets) and pinless `type=primitive` cells
+            // (e.g. open_pdks stdcell `decap_*`/`fill_*` using `extra=` power pins) still emit
+            // electrical netlist elements and/or descend into their backing `.sch`.
+            Some("subcircuit" | "primitive") => Self::Device,
             _ if sym.pins.is_empty() => Self::Ignored,
             _ => Self::Device,
         }

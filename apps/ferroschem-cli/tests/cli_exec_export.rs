@@ -554,3 +554,107 @@ fn erc_cli_reports_clean_and_failing_schematics() -> Result<(), Box<dyn std::err
     assert_eq!(bad_json["error_count"], json!(1));
     Ok(())
 }
+
+#[test]
+fn netlist_cli_resolves_extensionless_and_over_256_symbols()
+-> Result<(), Box<dyn std::error::Error>> {
+    let tmp = TempDirGuard::new("many_syms")?;
+    let lib_dir = tmp.path().join("lib");
+    let sub_dir = lib_dir.join("stdcells");
+    fs::create_dir_all(&sub_dir)?;
+
+    let mut sch =
+        String::from("v {xschem version=3.4.8 file_version=1.2}\nG {}\nK {}\nV {}\nS {}\nE {}\n");
+    for idx in 0..270 {
+        let sym_name = format!("cell_{idx:03}.sym");
+        fs::write(
+            sub_dir.join(&sym_name),
+            format!(
+                "v {{xschem version=3.4.8 file_version=1.2}}\nG {{}}\nK {{type=primitive format=\"@name @VGND @VPWR cell_{idx:03}\" template=\"name=x1 VGND=GND VPWR=VDD\"}}\nV {{}}\nS {{}}\nE {{}}\n"
+            ),
+        )?;
+        // Reference without `.sym` extension to test extensionless path fallback too.
+        sch.push_str(&format!(
+            "C {{stdcells/cell_{idx:03}}} {} 0 0 0 {{name=X{idx}}}\n",
+            idx * 20
+        ));
+    }
+
+    let top_sch = tmp.path().join("many.sch");
+    fs::write(&top_sch, sch)?;
+
+    let out = Command::new(cli_bin())
+        .args([
+            "netlist",
+            &top_sch.to_string_lossy(),
+            "--lib",
+            &lib_dir.to_string_lossy(),
+            "--json",
+        ])
+        .output()?;
+    assert!(
+        out.status.success(),
+        "netlist failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let json_val: Value = serde_json::from_slice(&out.stdout)?;
+    assert_eq!(json_val["diagnostics"], json!([]));
+    let spice = json_val["spice"]
+        .as_str()
+        .ok_or("missing spice string in json output")?;
+    assert!(spice.contains("X0 GND VDD cell_000"));
+    assert!(spice.contains("X269 GND VDD cell_269"));
+    Ok(())
+}
+
+#[test]
+fn netlist_cli_prefers_relative_subcircuit_paths_over_same_dir_basename()
+-> Result<(), Box<dyn std::error::Error>> {
+    let tmp = TempDirGuard::new("rel_subckt_path")?;
+    let top_dir = tmp.path().join("top_dir");
+    let lib_dir = tmp.path().join("lib_dir");
+    let sub_dir = lib_dir.join("sub");
+    fs::create_dir_all(&top_dir)?;
+    fs::create_dir_all(&sub_dir)?;
+
+    fs::write(
+        sub_dir.join("tb.sym"),
+        "v {xschem version=3.4.8 file_version=1.2}\nG {}\nK {type=subcircuit format=\"@name @symname\" template=\"name=x1\"}\nV {}\nS {}\nE {}\n",
+    )?;
+    fs::write(
+        sub_dir.join("tb.sch"),
+        "v {xschem version=3.4.8 file_version=1.2}\nG {}\nK {}\nV {}\nS {}\nE {}\nC {sub/top.sym} 0 0 0 0 {name=xuut}\n",
+    )?;
+    fs::write(
+        sub_dir.join("top.sym"),
+        "v {xschem version=3.4.8 file_version=1.2}\nG {}\nK {type=subcircuit format=\"@name @symname\" template=\"name=x1\"}\nV {}\nS {}\nE {}\n",
+    )?;
+    fs::write(
+        sub_dir.join("top.sch"),
+        "v {xschem version=3.4.8 file_version=1.2}\nG {}\nK {}\nV {}\nS {}\nE {}\n",
+    )?;
+
+    let top_sch = top_dir.join("top.sch");
+    fs::write(
+        &top_sch,
+        "v {xschem version=3.4.8 file_version=1.2}\nG {}\nK {}\nV {}\nS {}\nE {}\nC {sub/tb.sym} 0 0 0 0 {name=xtb}\n",
+    )?;
+
+    let out = Command::new(cli_bin())
+        .args([
+            "netlist",
+            &top_sch.to_string_lossy(),
+            "--lib",
+            &lib_dir.to_string_lossy(),
+            "--json",
+        ])
+        .output()?;
+    assert!(
+        out.status.success(),
+        "netlist failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let json_val: Value = serde_json::from_slice(&out.stdout)?;
+    assert_eq!(json_val["subcircuits"], json!(["tb", "top"]));
+    Ok(())
+}

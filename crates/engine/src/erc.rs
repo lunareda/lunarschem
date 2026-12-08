@@ -8,6 +8,12 @@ use crate::{EngineError, Session, parse_bool_param, parse_f64_param};
 
 impl Session {
     pub(crate) fn cmd_erc_run(&mut self, params: &Value) -> Result<Value, EngineError> {
+        if self.document.as_schematic().is_none() {
+            return Err(EngineError::InvalidParams(
+                "`erc.run` requires an active schematic document".into(),
+            ));
+        }
+        self.ensure_all_sheet_symbols_loaded();
         let Some(sch) = self.document.as_schematic() else {
             return Err(EngineError::InvalidParams(
                 "`erc.run` requires an active schematic document".into(),

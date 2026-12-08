@@ -6,7 +6,8 @@ use std::sync::{Arc, Mutex};
 
 use ferroschem_ui_egui::{FerroSchemUi, SimDelivery};
 use ferroschem_web::bridge::{
-    SharedBridge, WebHosts, apply_bridge_command, handle_web_platform_requests, snapshot_ui,
+    SharedBridge, WebHosts, apply_bridge_command, handle_web_platform_requests,
+    parse_dispatch_inputs, snapshot_ui,
 };
 use ferroschem_web::file_io::{
     MAX_OPEN_BATCH_FILES, WebFileAction, WebFileEvent, WebFileIoHost, WebPickedFile,
@@ -863,5 +864,34 @@ fn bridge_snapshot_populates_canvas_stats_after_frame() {
         snap.canvas_stats.culled_items
             + snap.canvas_stats.drawn_items
             + snap.canvas_stats.lod_skipped
+    );
+}
+
+#[test]
+fn parse_dispatch_inputs_rejects_non_string_or_empty_cmd_and_bad_json() {
+    assert_eq!(
+        parse_dispatch_inputs(None, Some("{}")),
+        Err("invalid command: expected non-empty string".to_owned())
+    );
+    assert_eq!(
+        parse_dispatch_inputs(Some("   "), Some("{}")),
+        Err("invalid command: expected non-empty string".to_owned())
+    );
+    assert_eq!(
+        parse_dispatch_inputs(Some("fit"), None),
+        Ok(("fit".to_owned(), Value::Null))
+    );
+    assert_eq!(
+        parse_dispatch_inputs(Some(" fit "), Some("")),
+        Ok(("fit".to_owned(), Value::Null))
+    );
+    assert_eq!(
+        parse_dispatch_inputs(Some("set_view"), Some("{\"view\":\"home\"}")),
+        Ok(("set_view".to_owned(), json!({ "view": "home" })))
+    );
+    let res = parse_dispatch_inputs(Some("set_view"), Some("{bad json"));
+    assert!(
+        matches!(&res, Err(err) if err.contains("invalid params JSON")),
+        "malformed JSON must return Err, got: {res:?}"
     );
 }

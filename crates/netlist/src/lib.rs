@@ -20,6 +20,7 @@ pub mod expr;
 pub mod geometry;
 pub mod hdl;
 pub mod spice;
+pub mod spice_flatten;
 pub mod spice_format;
 pub mod union_find;
 pub mod verilog;
@@ -47,6 +48,7 @@ pub use geometry::{COORD_EPSILON, point_on_segment, points_coincident, wires_tou
 pub use spice::{
     MAX_SUBCKT_DEPTH, SpiceNetlist, SpiceOptions, generate_spice, generate_spice_with_evaluator,
 };
+pub use spice_flatten::{MAX_FLAT_LINES, flatten_spice_netlist};
 pub use spice_format::{
     format_spice_instance, is_pin_spice_ignored, is_spice_ignored, subcircuit_default_params,
     subcircuit_port_names, symbol_cell_name,

@@ -31,12 +31,13 @@ mod wasm_entry {
     use std::time::Duration;
 
     use ferroschem_ui_egui::FerroSchemUi;
-    use serde_json::{Value, json};
+    use serde_json::json;
     use wasm_bindgen::JsCast;
     use wasm_bindgen::prelude::*;
 
     use crate::bridge::{
-        SharedBridge, WebHosts, apply_bridge_command, handle_web_platform_requests, snapshot_ui,
+        SharedBridge, WebHosts, apply_bridge_command, handle_web_platform_requests,
+        parse_dispatch_inputs, snapshot_ui,
     };
     use crate::file_io::WebPickedFile;
     use crate::pwa::{
@@ -215,22 +216,37 @@ mod wasm_entry {
 
     /// Queue a JSON command for execution on the next frame (`window.ferroschem.dispatch`).
     #[wasm_bindgen]
-    pub fn ferroschem_dispatch(cmd: String, params_json: String) -> String {
-        let params: Value = if params_json.trim().is_empty() {
-            Value::Null
+    pub fn ferroschem_dispatch(cmd: JsValue, params_json: JsValue) -> String {
+        let Some(cmd_str) = cmd.as_string() else {
+            return json!({
+                "ok": false,
+                "error": "invalid command: expected non-empty string"
+            })
+            .to_string();
+        };
+        let params_str = if params_json.is_null() || params_json.is_undefined() {
+            None
+        } else if let Some(s) = params_json.as_string() {
+            Some(s)
         } else {
-            match serde_json::from_str(&params_json) {
-                Ok(v) => v,
+            return json!({
+                "ok": false,
+                "error": "invalid params: expected JSON string"
+            })
+            .to_string();
+        };
+        let (parsed_cmd, parsed_params) =
+            match parse_dispatch_inputs(Some(&cmd_str), params_str.as_deref()) {
+                Ok(pair) => pair,
                 Err(err) => {
                     return json!({
                         "ok": false,
-                        "error": format!("invalid params JSON: {err}")
+                        "error": err
                     })
                     .to_string();
                 }
-            }
-        };
-        shared_bridge().enqueue(cmd, params);
+            };
+        shared_bridge().enqueue(parsed_cmd, parsed_params);
         json!({ "ok": true }).to_string()
     }
 }

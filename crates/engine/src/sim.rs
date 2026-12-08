@@ -8,7 +8,7 @@
 
 use std::io::BufRead;
 
-use ferroschem_netlist::{SpiceOptions, generate_spice_with_evaluator};
+use ferroschem_netlist::{ConnectivityDiagnostic, SpiceOptions, generate_spice_with_evaluator};
 use ferroschem_sim::{
     AcConfig, AnalysisConfig, AnalysisMode, CornerSpec, DcConfig, MAX_RAW_BYTES, PrepareDiagnostic,
     PreparedDeck, RawLoadOptions, SanitizedSpiceInit, SimError, SimRequest, TranConfig,
@@ -522,7 +522,7 @@ impl Session {
             Some(patch) => merge_analysis_config(&self.sim_config, patch)?,
         };
         let hier_path = self.hier_path();
-        let raw_deck = match params.get("deck") {
+        let (raw_deck, netlist_diags) = match params.get("deck") {
             None | Some(Value::Null) => {
                 let top_name = match params.get("top_name") {
                     None | Some(Value::Null) => {
@@ -535,6 +535,13 @@ impl Session {
                         })?
                         .to_owned(),
                 };
+                if self.document.as_schematic().is_none() {
+                    return Err(EngineError::InvalidParams(
+                        "active document is not a schematic (pass `deck` or load a schematic)"
+                            .into(),
+                    ));
+                }
+                self.ensure_all_sheet_symbols_loaded();
                 let sch = self.document.as_schematic().ok_or_else(|| {
                     EngineError::InvalidParams(
                         "active document is not a schematic (pass `deck` or load a schematic)"
@@ -558,12 +565,14 @@ impl Session {
                     },
                     Some(&mut evaluator),
                 )?;
-                netlist.text
+                (netlist.text, netlist.diagnostics)
             }
-            Some(v) => v
-                .as_str()
-                .ok_or_else(|| EngineError::InvalidParams("`deck` must be a string".into()))?
-                .to_owned(),
+            Some(v) => (
+                v.as_str()
+                    .ok_or_else(|| EngineError::InvalidParams("`deck` must be a string".into()))?
+                    .to_owned(),
+                Vec::new(),
+            ),
         };
         let mut pdk_vars = self.pdk_environment().vars;
         for (k, v) in &self.script_runtime.config.pdk.vars {
@@ -574,14 +583,21 @@ impl Session {
         let explicit_spiceinit = params.get("spiceinit").and_then(Value::as_str);
         let spiceinit_opt = self.resolve_spiceinit(explicit_spiceinit)?;
 
-        let mut extra_diags: Vec<PrepareDiagnostic> = pdk_diags
+        let mut extra_diags: Vec<PrepareDiagnostic> = netlist_diags
             .into_iter()
-            .map(|message| PrepareDiagnostic {
+            .map(|diag| PrepareDiagnostic {
+                severity: "warning".to_owned(),
+                line: None,
+                message: format_connectivity_diag(&diag),
+            })
+            .collect();
+        for message in pdk_diags {
+            extra_diags.push(PrepareDiagnostic {
                 severity: "warning".to_owned(),
                 line: None,
                 message,
-            })
-            .collect();
+            });
+        }
         if let Some(init) = &spiceinit_opt {
             for message in &init.diagnostics {
                 extra_diags.push(PrepareDiagnostic {
@@ -596,6 +612,41 @@ impl Session {
             prepared.diagnostics = extra_diags;
         }
         Ok((prepared, cfg, spiceinit_opt))
+    }
+}
+
+fn format_connectivity_diag(diag: &ConnectivityDiagnostic) -> String {
+    match diag {
+        ConnectivityDiagnostic::UnresolvedSymbol {
+            instance_index,
+            instance_name,
+            symbol,
+        } => {
+            let label = instance_name.as_deref().unwrap_or("<unnamed>");
+            format!("unresolved symbol `{symbol}` on instance #{instance_index} (`{label}`)")
+        }
+        ConnectivityDiagnostic::NetShort {
+            canonical_net,
+            shorted_labels,
+        } => format!(
+            "net short on `{canonical_net}` across labels [{}]",
+            shorted_labels.join(", ")
+        ),
+        ConnectivityDiagnostic::NonFiniteGeometry { kind, index } => {
+            format!("non-finite geometry on {kind} #{index}")
+        }
+        ConnectivityDiagnostic::InvalidBusLabel { net, message } => {
+            format!("invalid bus label `{net}`: {message}")
+        }
+        ConnectivityDiagnostic::ScriptEvalError {
+            instance_index,
+            instance_name,
+            message,
+            ..
+        } => {
+            let label = instance_name.as_deref().unwrap_or("<unnamed>");
+            format!("script evaluation error on instance #{instance_index} (`{label}`): {message}")
+        }
     }
 }
 
@@ -1024,6 +1075,48 @@ mod tests {
         assert_eq!(pt.get("is_complex").and_then(Value::as_bool), Some(true));
         let re = pt.get("re").and_then(Value::as_f64).ok_or("missing re")?;
         assert!((re - 0.5).abs() < 1e-6);
+        Ok(())
+    }
+
+    #[test]
+    fn sim_prepare_resolves_builtin_spice_probe_vsource_arith_and_forwards_diagnostics()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut s = Session::new();
+        let sch_text = "\
+v {xschem version=3.4.8 file_version=1.2}
+G {}
+K {}
+V {}
+S {}
+E {}
+N 0 -50 0 -30 {lab=IN}
+N 0 30 80 30 {lab=OUT}
+C {devices/vsource_arith.sym} 0 0 0 0 {name=E5 VOL=temper}
+C {devices/spice_probe.sym} 80 30 0 0 {name=p1 attrs=\"\"}
+C {missing_part.sym} 120 0 0 0 {name=X9}
+";
+        s.execute("doc.load", &json!({ "name": "tb.sch", "text": sch_text }))?;
+
+        let prepared = s.execute("sim.prepare", &Value::Null)?;
+        let deck = prepared
+            .get("deck")
+            .and_then(Value::as_str)
+            .ok_or("missing deck")?;
+        assert!(deck.contains("E5 IN OUT VOL=' temper '"), "deck:\n{deck}");
+        assert!(deck.contains(".save v(out)"), "deck:\n{deck}");
+
+        let diags = prepared
+            .get("diagnostics")
+            .and_then(Value::as_array)
+            .ok_or("missing diagnostics")?;
+        assert!(
+            diags.iter().any(|d| {
+                d.get("message")
+                    .and_then(Value::as_str)
+                    .is_some_and(|m| m.contains("unresolved symbol `missing_part.sym`"))
+            }),
+            "expected UnresolvedSymbol in sim.prepare diagnostics: {diags:?}"
+        );
         Ok(())
     }
 }

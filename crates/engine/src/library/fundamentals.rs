@@ -217,6 +217,20 @@ const BUILTIN_SPECS: &[BuiltinSpec] = &[
         fsym_text: include_str!("../../assets/fundamentals/ammeter.fsym"),
     },
     BuiltinSpec {
+        id: "devices/spice_probe.sym",
+        name: "spice_probe",
+        category: "simulation",
+        keywords: &["voltage", "probe", "save", "measure"],
+        fsym_text: include_str!("../../assets/fundamentals/spice_probe.fsym"),
+    },
+    BuiltinSpec {
+        id: "devices/vsource_arith.sym",
+        name: "vsource_arith",
+        category: "sources",
+        keywords: &["behavioral", "arithmetic", "vsource", "e", "vol"],
+        fsym_text: include_str!("../../assets/fundamentals/vsource_arith.fsym"),
+    },
+    BuiltinSpec {
         id: "devices/code_shown.sym",
         name: "code_shown",
         category: "simulation",
@@ -311,15 +325,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_all_31_builtin_fundamentals_with_bounds_and_xschem_roundtrip() -> Result<(), String> {
+    fn parses_all_33_builtin_fundamentals_with_bounds_and_xschem_roundtrip() -> Result<(), String> {
         let builtins = builtin_fundamentals();
         assert!(
             builtins.parse_errors.is_empty(),
             "builtin parse errors: {:?}",
             builtins.parse_errors
         );
-        assert_eq!(builtins.entries.len(), 31);
-        assert_eq!(builtins.memory.symbol_count(), 31);
+        assert_eq!(builtins.entries.len(), 33);
+        assert_eq!(builtins.memory.symbol_count(), 33);
 
         for entry in &builtins.entries {
             let sym = builtins

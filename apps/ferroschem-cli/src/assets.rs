@@ -11,7 +11,7 @@ use std::sync::Arc;
 use ferroschem_engine::{NativeLibraryProvider, Session};
 use serde_json::{Value, json};
 
-pub(crate) const MAX_AUTOLOAD_FILES: usize = 256;
+pub(crate) const MAX_AUTOLOAD_FILES: usize = 4_096;
 pub(crate) const MAX_BATCH_INPUT_BYTES: u64 = 4 * 1024 * 1024;
 pub(crate) const MAX_ASSET_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
@@ -33,6 +33,16 @@ pub(crate) fn build_search_dirs(input: Option<&Path>, lib_dirs: &[PathBuf]) -> V
     search_dirs
 }
 
+fn sym_extension_variants(path: &str) -> Vec<String> {
+    if let Some(stem) = path.strip_suffix(".sym") {
+        vec![format!("{stem}.fsym")]
+    } else if let Some(stem) = path.strip_suffix(".fsym") {
+        vec![format!("{stem}.sym")]
+    } else {
+        vec![format!("{path}.sym"), format!("{path}.fsym")]
+    }
+}
+
 pub(crate) fn find_asset_file(search_dirs: &[PathBuf], rel_ref: &str) -> Option<PathBuf> {
     let norm = rel_ref.trim().replace('\\', "/");
     let clean = norm.strip_prefix("./").unwrap_or(&norm);
@@ -48,14 +58,35 @@ pub(crate) fn find_asset_file(search_dirs: &[PathBuf], rel_ref: &str) -> Option<
         return None;
     }
 
+    let rel_variants = sym_extension_variants(clean);
+    let base_variants = sym_extension_variants(base);
+
+    // Pass 1: exact relative path (plus extension variants) across all search directories
+    // so `mips_cpu/top.sch` never collides with an unrelated `top.sch` in an earlier dir.
     for dir in search_dirs {
         let exact = dir.join(clean);
         if exact.is_file() {
             return Some(exact);
         }
+        for variant in &rel_variants {
+            let candidate = dir.join(variant);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+
+    // Pass 2: basename fallback across all search directories when no relative path matched.
+    for dir in search_dirs {
         let by_base = dir.join(base);
         if by_base.is_file() {
             return Some(by_base);
+        }
+        for variant in &base_variants {
+            let candidate = dir.join(variant);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
         }
     }
     None
