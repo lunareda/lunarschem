@@ -895,3 +895,54 @@ fn parse_dispatch_inputs_rejects_non_string_or_empty_cmd_and_bad_json() {
         "malformed JSON must return Err, got: {res:?}"
     );
 }
+
+#[test]
+fn bridge_controls_multi_corner_waveform_overlays_and_active_plot() -> Result<(), String> {
+    let ctx = egui::Context::default();
+    let mut ui = FerroSchemUi::new();
+    let mut hosts = WebHosts::new();
+
+    for (corner, scale) in [("tt", 1.0_f64), ("ff", 1.2), ("ss", 0.8)] {
+        let asc = format!(
+            "Title: corner_test\nPlotname: Transient Analysis\nFlags: real\nNo. Variables: 2\nNo. Points: 2\nVariables:\n\t0\ttime\ttime\n\t1\tv(out)\tvoltage\nValues:\n0\t0.0\n\t0.0\n1\t1.0e-3\n\t{scale}\n"
+        );
+        let _ = apply_bridge_command(
+            &mut ui,
+            &mut hosts,
+            true,
+            "execute",
+            &json!({
+                "command": "sim.load_raw",
+                "params": {
+                    "raw_ascii": asc,
+                    "append": corner != "tt",
+                    "corner": corner,
+                }
+            }),
+        )?;
+    }
+
+    let snap_all = apply_bridge_command(
+        &mut ui,
+        &mut hosts,
+        true,
+        "set_waveform_overlays",
+        &json!({ "all": true }),
+    )?;
+    assert_eq!(snap_all["waveform_overlay_count"], json!(3));
+    assert_eq!(snap_all["waveform_overlay_plots"], json!([0, 1, 2]));
+
+    let snap_plot1 = apply_bridge_command(
+        &mut ui,
+        &mut hosts,
+        true,
+        "set_waveform_plot",
+        &json!({ "index": 1 }),
+    )?;
+    assert_eq!(snap_plot1["waveform_active_plot"], json!(1));
+    assert_eq!(snap_plot1["waveform_overlay_count"], json!(3));
+
+    // Also render one frame so UI state syncs cleanly.
+    let _ = ctx.run(egui::RawInput::default(), |ctx| ui.ui(ctx));
+    Ok(())
+}

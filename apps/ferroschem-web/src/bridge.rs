@@ -142,6 +142,8 @@ pub struct WebStatusSnapshot {
     pub waveform_pane_count: usize,
     pub waveform_traces: Vec<String>,
     pub waveform_theme: String,
+    pub waveform_active_plot: usize,
+    pub waveform_overlay_plots: Vec<usize>,
     pub waveform_overlay_count: usize,
     pub sim_corner_count: usize,
     pub recent_count: usize,
@@ -316,6 +318,11 @@ pub fn snapshot_ui(ui: &FerroSchemUi, hosts: &WebHosts, online: bool) -> WebStat
             .flat_map(|p| p.traces.iter().map(|t| t.expr.clone()))
             .collect(),
         waveform_theme: ui.waveform_ui.theme_choice.slug().to_owned(),
+        waveform_active_plot: ui.waveform_ui.active_plot_idx,
+        waveform_overlay_plots: ui
+            .session
+            .sim_dataset()
+            .map_or_else(Vec::new, |ds| ui.waveform_ui.effective_overlay_plots(ds)),
         waveform_overlay_count: ui
             .session
             .sim_dataset()
@@ -644,6 +651,55 @@ pub fn apply_bridge_command(
                 other => return Err(format!("unknown waveform mode `{other}`")),
             };
             ui.set_waveform_mode(parsed);
+            snapshot_json(ui, hosts, online)
+        }
+        "set_waveform_plot" => {
+            let idx_u64 = params
+                .get("index")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| "missing non-negative `index` for `set_waveform_plot`".to_owned())?;
+            let idx = usize::try_from(idx_u64)
+                .map_err(|_| "`index` overflow for `set_waveform_plot`".to_owned())?;
+            let Some(ds) = ui.session.sim_dataset() else {
+                return Err("no simulation dataset loaded".to_owned());
+            };
+            ui.waveform_ui.select_plot(idx, ds)?;
+            snapshot_json(ui, hosts, online)
+        }
+        "set_waveform_overlays" => {
+            let Some(ds) = ui.session.sim_dataset() else {
+                return Err("no simulation dataset loaded".to_owned());
+            };
+            if params.get("all").and_then(Value::as_bool) == Some(true) {
+                let compatible = ds.compatible_plot_indices(ui.waveform_ui.active_plot_idx);
+                ui.waveform_ui.set_overlay_plots(&compatible, ds)?;
+            } else if let Some(arr) = params.get("plots").and_then(Value::as_array) {
+                let mut indices = Vec::with_capacity(arr.len());
+                for item in arr {
+                    let u = item.as_u64().ok_or_else(|| {
+                        "`plots` entries must be non-negative integers".to_owned()
+                    })?;
+                    let idx = usize::try_from(u)
+                        .map_err(|_| "plot index overflow in `plots`".to_owned())?;
+                    indices.push(idx);
+                }
+                ui.waveform_ui.set_overlay_plots(&indices, ds)?;
+            } else if let Some(toggle_u64) = params.get("toggle").and_then(Value::as_u64) {
+                let idx = usize::try_from(toggle_u64)
+                    .map_err(|_| "`toggle` index overflow".to_owned())?;
+                if idx >= ds.plots.len() {
+                    return Err(format!(
+                        "plot index {idx} out of range ({} plot(s) loaded)",
+                        ds.plots.len()
+                    ));
+                }
+                ui.waveform_ui.toggle_overlay_plot(idx);
+            } else {
+                return Err(
+                    "expected `all: true`, `plots: [...]`, or `toggle: <index>` for `set_waveform_overlays`"
+                        .to_owned(),
+                );
+            }
             snapshot_json(ui, hosts, online)
         }
         "set_sim_drawer" => {

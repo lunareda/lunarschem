@@ -572,6 +572,47 @@ pub const fn glyph_strokes(ch: char) -> &'static [u8] {
             pt!(1, 6),
         ],
         '~' => &[pt!(0, 3), pt!(1, 2), pt!(3, 4), pt!(4, 3)],
+        '—' => &[pt!(0, 3), pt!(4, 3)],
+        '–' => &[pt!(0, 3), pt!(3, 3)],
+        '•' => &[pt!(1, 3), pt!(2, 2), pt!(3, 3), pt!(2, 4), pt!(1, 3)],
+        '·' => &[pt!(2, 2), pt!(2, 4)],
+        '°' => &[pt!(1, 0), pt!(3, 0), pt!(3, 2), pt!(1, 2), pt!(1, 0)],
+        '±' => &[
+            pt!(2, 0),
+            pt!(2, 4),
+            B,
+            pt!(0, 2),
+            pt!(4, 2),
+            B,
+            pt!(0, 5),
+            pt!(4, 5),
+        ],
+        'µ' | 'μ' => &[
+            pt!(0, 2),
+            pt!(0, 6),
+            B,
+            pt!(0, 4),
+            pt!(1, 5),
+            pt!(3, 5),
+            pt!(3, 2),
+            B,
+            pt!(3, 5),
+            pt!(4, 5),
+        ],
+        'Ω' => &[
+            pt!(0, 6),
+            pt!(1, 6),
+            pt!(1, 5),
+            pt!(0, 4),
+            pt!(0, 1),
+            pt!(1, 0),
+            pt!(3, 0),
+            pt!(4, 1),
+            pt!(4, 4),
+            pt!(3, 5),
+            pt!(3, 6),
+            pt!(4, 6),
+        ],
         _ => &[pt!(0, 1), pt!(4, 1), pt!(4, 5), pt!(0, 5), pt!(0, 1)],
     }
 }
@@ -630,5 +671,14 @@ mod tests {
         let segs = layout_text_segments("1kHz -3dB", 10.0, 20.0, 12.0);
         assert!(!segs.is_empty());
         assert!(measure_text_width("1kHz", 10.0) > 20.0);
+
+        let fallback = glyph_strokes('\u{FFFD}');
+        for ch in ['—', '–', '•', '·', '°', '±', 'µ', 'μ', 'Ω'] {
+            assert_ne!(
+                glyph_strokes(ch),
+                fallback,
+                "expected bespoke glyph for {ch:?}"
+            );
+        }
     }
 }

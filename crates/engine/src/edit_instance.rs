@@ -119,7 +119,26 @@ impl Session {
         };
         let flip = parse_bool_param(params, "flip", false)?;
         let auto_name = parse_bool_param(params, "auto_name", true)?;
-        let user_props = parse_props_object(params, "props")?;
+        let mut user_props = parse_props_object(params, "props")?;
+        if let Some(name_val) = params.get("name").filter(|v| !v.is_null()) {
+            let explicit_name = name_val
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| {
+                    EngineError::InvalidParams("`name` must be a non-empty string".into())
+                })?;
+            if let Some(existing) = user_props.as_ref().and_then(|p| p.get("name"))
+                && existing != explicit_name
+            {
+                return Err(EngineError::InvalidParams(format!(
+                    "conflicting instance names in `name` (`{explicit_name}`) and `props.name` (`{existing}`)"
+                )));
+            }
+            user_props
+                .get_or_insert_with(Properties::default)
+                .set("name", explicit_name);
+        }
 
         let existing_len = self
             .document
@@ -428,6 +447,12 @@ mod tests {
             &json!({ "symbol": "devices/res.sym", "pos": [160.0, 20.0], "props": { "name": "R_LOAD" } }),
         )?;
         assert_eq!(custom["name"], json!("R_LOAD"));
+
+        let top_name = s.execute(
+            "sch.instance.place",
+            &json!({ "symbol": "devices/res.sym", "pos": [220.0, 20.0], "name": "QR1" }),
+        )?;
+        assert_eq!(top_name["name"], json!("QR1"));
 
         let sch = s
             .document

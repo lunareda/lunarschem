@@ -32,12 +32,33 @@ pub fn show_top_app_bar(
         .exact_height(36.0)
         .frame(theme.bar_frame())
         .show(ctx, |ui| {
+            let bar_width = ui.available_width();
+            let compact = bar_width < 840.0;
+            let ultra_compact = bar_width < 760.0;
+
+            let mut right_reserve = 36.0; // Theme icon + margin
+            if !compact {
+                right_reserve += 88.0; // Theme label
+            }
+            if ui_state.show_ai_features {
+                right_reserve += if compact { 32.0 } else { 118.0 };
+            }
+            right_reserve += if compact { 32.0 } else { 90.0 }; // Console button
+            if ui_state.persistence_status.is_some() {
+                right_reserve += if ultra_compact { 34.0 } else { 112.0 };
+            }
+
             ui.horizontal_centered(|ui| {
-                if icon_label_button(ui, IconId::Home, "Home", false, theme.text_primary).clicked()
-                {
+                let left_start_x = ui.cursor().left();
+                let home_resp = if ultra_compact {
+                    icon_button(ui, IconId::Home, "Home", theme.text_primary, true)
+                } else {
+                    icon_label_button(ui, IconId::Home, "Home", false, theme.text_primary)
+                };
+                if home_resp.clicked() {
                     ui_state.view = AppView::Home;
                 }
-                layout.register("top.home");
+                layout.register_rect("top.home", home_resp.rect);
 
                 ui.menu_button("File", |ui| {
                     if ui.button(format!("New Schematic   [{mod_key}N]")).clicked() {
@@ -152,121 +173,157 @@ pub fn show_top_app_bar(
 
                 ui.separator();
 
-                let tabs = ui_state.tab_summaries();
-                let show_close = tabs.len() > 1;
-                let mut switch_to: Option<usize> = None;
-                let mut close_idx: Option<usize> = None;
+                let used_prefix = (ui.cursor().left() - left_start_x).max(0.0);
+                let tabs_max_width = (bar_width - used_prefix - right_reserve - 12.0).max(96.0);
+                let row_h = ui.available_height();
 
-                for tab in &tabs {
-                    let doc_label = if tab.dirty {
-                        format!("{}*", tab.title)
-                    } else {
-                        tab.title.clone()
-                    };
-                    let active_is_schematic =
-                        tab.active && ui_state.waveform_ui.mode != WaveformViewMode::FullPage;
-                    let mut tab_resp = ui.selectable_label(active_is_schematic, doc_label);
-                    if let Some(path) = &tab.source_path {
-                        tab_resp = tab_resp.on_hover_text(path);
-                    }
-                    if tab_resp.clicked() {
-                        if tab.active {
-                            if ui_state.waveform_ui.mode == WaveformViewMode::FullPage {
-                                ui_state.set_waveform_mode(WaveformViewMode::Closed);
-                            } else {
-                                ui_state.clear_selection();
-                            }
-                        } else {
-                            switch_to = Some(tab.index);
-                        }
-                    }
-                    layout.register(format!("top.tab.{}", tab.index));
-                    if tab.active {
-                        layout.register("top.tab.active");
-                    }
-                    if show_close {
-                        if icon_button(
-                            ui,
-                            IconId::Close,
-                            &format!("Close {} [{mod_key}W]", tab.title),
-                            theme.text_muted,
-                            true,
-                        )
-                        .clicked()
-                        {
-                            close_idx = Some(tab.index);
-                        }
-                        layout.register(format!("top.tab.close.{}", tab.index));
-                    }
-                }
-                if let Some(target) = switch_to {
-                    let _ = ui_state.switch_tab(target);
-                }
-                if let Some(target) = close_idx {
-                    let _ = ui_state.close_tab(target);
-                }
+                ui.allocate_ui_with_layout(
+                    Vec2::new(tabs_max_width, row_h),
+                    Layout::left_to_right(Align::Center),
+                    |ui| {
+                        ui.set_clip_rect(ui.max_rect().intersect(ui.clip_rect()));
+                        egui::ScrollArea::horizontal()
+                            .id_salt("top_tabs_scroll")
+                            .scroll_bar_visibility(
+                                egui::scroll_area::ScrollBarVisibility::AlwaysHidden,
+                            )
+                            .max_width(tabs_max_width)
+                            .show(ui, |ui| {
+                                ui.horizontal_centered(|ui| {
+                                    let tabs = ui_state.tab_summaries();
+                                    let show_close = tabs.len() > 1;
+                                    let mut switch_to: Option<usize> = None;
+                                    let mut close_idx: Option<usize> = None;
 
-                if icon_button(
-                    ui,
-                    IconId::Plus,
-                    &format!("New Tab [{mod_key}N]"),
-                    theme.text_primary,
-                    true,
-                )
-                .clicked()
-                {
-                    ui_state.open_new_tab();
-                }
-                layout.register("top.tab.new");
+                                    for tab in &tabs {
+                                        let doc_label = if tab.dirty {
+                                            format!("{}*", tab.title)
+                                        } else {
+                                            tab.title.clone()
+                                        };
+                                        let active_is_schematic = tab.active
+                                            && ui_state.waveform_ui.mode
+                                                != WaveformViewMode::FullPage;
+                                        let mut tab_resp =
+                                            ui.selectable_label(active_is_schematic, doc_label);
+                                        if let Some(path) = &tab.source_path {
+                                            tab_resp = tab_resp.on_hover_text(path);
+                                        }
+                                        if tab_resp.clicked() {
+                                            if tab.active {
+                                                if ui_state.waveform_ui.mode
+                                                    == WaveformViewMode::FullPage
+                                                {
+                                                    ui_state
+                                                        .set_waveform_mode(WaveformViewMode::Closed);
+                                                } else {
+                                                    ui_state.clear_selection();
+                                                }
+                                            } else {
+                                                switch_to = Some(tab.index);
+                                            }
+                                        }
+                                        let clipped_tab_rect =
+                                            tab_resp.rect.intersect(ui.clip_rect());
+                                        layout.register_rect(
+                                            format!("top.tab.{}", tab.index),
+                                            clipped_tab_rect,
+                                        );
+                                        if tab.active {
+                                            layout.register_rect(
+                                                "top.tab.active",
+                                                clipped_tab_rect,
+                                            );
+                                        }
+                                        if show_close {
+                                            let close_resp = icon_button(
+                                                ui,
+                                                IconId::Close,
+                                                &format!("Close {} [{mod_key}W]", tab.title),
+                                                theme.text_muted,
+                                                true,
+                                            );
+                                            if close_resp.clicked() {
+                                                close_idx = Some(tab.index);
+                                            }
+                                            layout.register_rect(
+                                                format!("top.tab.close.{}", tab.index),
+                                                close_resp.rect,
+                                            );
+                                        }
+                                    }
+                                    if let Some(target) = switch_to {
+                                        let _ = ui_state.switch_tab(target);
+                                    }
+                                    if let Some(target) = close_idx {
+                                        let _ = ui_state.close_tab(target);
+                                    }
 
-                if ui_state.session.sim_dataset().is_some()
-                    || ui_state.waveform_ui.mode != WaveformViewMode::Closed
-                {
-                    ui.separator();
-                    let wf_active = ui_state.waveform_ui.mode == WaveformViewMode::FullPage;
-                    let unread = ui_state.waveform_ui.unread_probes;
-                    let wf_label = if unread > 0 && !wf_active {
-                        format!("Waveforms (+{unread})")
-                    } else {
-                        "Waveforms".to_owned()
-                    };
-                    if icon_label_button(
-                        ui,
-                        IconId::Waveform,
-                        &wf_label,
-                        wf_active,
-                        if wf_active {
-                            theme.accent
-                        } else {
-                            theme.text_primary
-                        },
-                    )
-                    .on_hover_text("Switch between Schematic and Full-Tab Waveforms [Shift+W]")
-                    .clicked()
-                    {
-                        let next = if wf_active {
-                            WaveformViewMode::Closed
-                        } else {
-                            WaveformViewMode::FullPage
-                        };
-                        ui_state.set_waveform_mode(next);
-                    }
-                    layout.register("top.tab.waveforms");
-                }
+                                    let plus_resp = icon_button(
+                                        ui,
+                                        IconId::Plus,
+                                        &format!("New Tab [{mod_key}N]"),
+                                        theme.text_primary,
+                                        true,
+                                    );
+                                    if plus_resp.clicked() {
+                                        ui_state.open_new_tab();
+                                    }
+                                    layout.register_rect("top.tab.new", plus_resp.rect);
+
+                                    if ui_state.session.sim_dataset().is_some()
+                                        || ui_state.waveform_ui.mode != WaveformViewMode::Closed
+                                    {
+                                        ui.separator();
+                                        let wf_active =
+                                            ui_state.waveform_ui.mode == WaveformViewMode::FullPage;
+                                        let unread = ui_state.waveform_ui.unread_probes;
+                                        let wf_label = if unread > 0 && !wf_active {
+                                            format!("Waveforms (+{unread})")
+                                        } else {
+                                            "Waveforms".to_owned()
+                                        };
+                                        let wf_resp = icon_label_button(
+                                            ui,
+                                            IconId::Waveform,
+                                            &wf_label,
+                                            wf_active,
+                                            if wf_active {
+                                                theme.accent
+                                            } else {
+                                                theme.text_primary
+                                            },
+                                        )
+                                        .on_hover_text(
+                                            "Switch between Schematic and Full-Tab Waveforms [Shift+W]",
+                                        );
+                                        if wf_resp.clicked() {
+                                            let next = if wf_active {
+                                                WaveformViewMode::Closed
+                                            } else {
+                                                WaveformViewMode::FullPage
+                                            };
+                                            ui_state.set_waveform_mode(next);
+                                        }
+                                        layout.register_rect("top.tab.waveforms", wf_resp.rect);
+                                    }
+                                });
+                            });
+                    },
+                );
 
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if icon_button(
+                    let theme_resp = icon_button(
                         ui,
                         IconId::Palette,
                         "Cycle UI Theme",
                         theme.text_primary,
                         true,
-                    )
-                    .clicked()
-                    {
+                    );
+                    if theme_resp.clicked() {
                         ui_state.cycle_theme();
                     }
-                    layout.register("top.theme");
+                    layout.register_rect("top.theme", theme_resp.rect);
 
                     if ui_state.show_ai_features {
                         let pending = ui_state.session.proposals().len();
@@ -275,40 +332,57 @@ pub fn show_top_app_bar(
                         } else {
                             "AI Assistant".to_owned()
                         };
-                        let resp = icon_label_button(
-                            ui,
-                            IconId::Sparkles,
-                            &label,
-                            ui_state.assistant.panel_open,
-                            theme.accent,
-                        );
+                        let resp = if compact {
+                            icon_button(ui, IconId::Sparkles, &label, theme.accent, true)
+                        } else {
+                            icon_label_button(
+                                ui,
+                                IconId::Sparkles,
+                                &label,
+                                ui_state.assistant.panel_open,
+                                theme.accent,
+                            )
+                        };
                         if resp.clicked() {
                             ui_state.toggle_assistant_panel();
                         }
                         layout.register_rect("top.ai_assistant", resp.rect);
                     }
 
-                    let console_resp = icon_label_button(
-                        ui,
-                        IconId::Terminal,
-                        "Console",
-                        ui_state.script_console.open,
-                        theme.text_primary,
-                    )
-                    .on_hover_text("Toggle Script Console [Ctrl+`]");
+                    let console_resp = if compact {
+                        icon_button(
+                            ui,
+                            IconId::Terminal,
+                            "Toggle Script Console [Ctrl+`]",
+                            theme.text_primary,
+                            true,
+                        )
+                    } else {
+                        icon_label_button(
+                            ui,
+                            IconId::Terminal,
+                            "Console",
+                            ui_state.script_console.open,
+                            theme.text_primary,
+                        )
+                        .on_hover_text("Toggle Script Console [Ctrl+`]")
+                    };
                     if console_resp.clicked() {
                         ui_state.toggle_script_console();
                     }
                     layout.register_rect("top.script_console", console_resp.rect);
 
-                    ui.label(
-                        RichText::new(ui_state.theme_id.label())
-                            .small()
-                            .color(theme.text_muted),
-                    );
+                    if !compact {
+                        ui.label(
+                            RichText::new(ui_state.theme_id.label())
+                                .small()
+                                .color(theme.text_muted),
+                        );
+                    }
 
                     if let Some(status) = ui_state.persistence_status.as_ref() {
-                        let resp = render_persistence_badge(ui, status, theme);
+                        let resp =
+                            render_persistence_badge(ui, status, theme, ultra_compact);
                         layout.register_rect("top.persistence_status", resp.rect);
                     }
                 });
@@ -322,6 +396,7 @@ pub(crate) fn render_persistence_badge(
     ui: &mut egui::Ui,
     status: &PersistenceStatus,
     theme: &UiTheme,
+    compact_dot_only: bool,
 ) -> egui::Response {
     let (dot_color, text_color) = match status {
         PersistenceStatus::Loading => (theme.text_muted, theme.text_muted),
@@ -336,18 +411,20 @@ pub(crate) fn render_persistence_badge(
         .fill(theme.surface_elevated)
         .stroke(Stroke::new(1.0_f32, theme.border_subtle))
         .corner_radius(CornerRadius::same(theme.pill_rounding))
-        .inner_margin(Margin::symmetric(8, 2))
+        .inner_margin(Margin::symmetric(if compact_dot_only { 6 } else { 8 }, 2))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 5.0;
                 let (dot_rect, _) = ui.allocate_exact_size(Vec2::splat(6.0), egui::Sense::hover());
                 ui.painter()
                     .circle_filled(dot_rect.center(), 3.0, dot_color);
-                ui.label(
-                    RichText::new(status.short_label())
-                        .small()
-                        .color(text_color),
-                );
+                if !compact_dot_only {
+                    ui.label(
+                        RichText::new(status.short_label())
+                            .small()
+                            .color(text_color),
+                    );
+                }
             });
         });
     inner.response.on_hover_text(status.detail_tooltip())

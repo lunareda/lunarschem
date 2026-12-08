@@ -87,11 +87,84 @@ impl Session {
         match kind {
             "document" => Ok(PropTarget::Document),
             "wire" | "instance" | "pin" | "line" | "rect" | "arc" | "polygon" | "text" => {
-                let idx_u64 = obj.get("index").and_then(Value::as_u64).ok_or_else(|| {
-                    EngineError::InvalidParams("missing non-negative `target.index`".into())
-                })?;
-                let idx = usize::try_from(idx_u64)
-                    .map_err(|_| EngineError::InvalidParams("`target.index` overflow".into()))?;
+                let idx = if let Some(idx_val) = obj.get("index").filter(|v| !v.is_null()) {
+                    let idx_u64 = idx_val.as_u64().ok_or_else(|| {
+                        EngineError::InvalidParams(
+                            "`target.index` must be a non-negative integer".into(),
+                        )
+                    })?;
+                    usize::try_from(idx_u64)
+                        .map_err(|_| EngineError::InvalidParams("`target.index` overflow".into()))?
+                } else if matches!(kind, "instance" | "pin")
+                    && let Some(name_val) = obj.get("name").filter(|v| !v.is_null())
+                {
+                    let target_name = name_val
+                        .as_str()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .ok_or_else(|| {
+                            EngineError::InvalidParams(
+                                "`target.name` must be a non-empty string".into(),
+                            )
+                        })?;
+                    match (kind, &self.document) {
+                        ("instance", Document::Schematic(sch)) => {
+                            let matches: Vec<usize> = sch
+                                .instances
+                                .iter()
+                                .enumerate()
+                                .filter_map(|(idx, inst)| {
+                                    (inst.instance_name() == Some(target_name)).then_some(idx)
+                                })
+                                .collect();
+                            match matches.as_slice() {
+                                [] => {
+                                    return Err(EngineError::InvalidParams(format!(
+                                        "instance `{target_name}` not found"
+                                    )));
+                                }
+                                [single] => *single,
+                                many => {
+                                    return Err(EngineError::InvalidParams(format!(
+                                        "instance name `{target_name}` is ambiguous ({} matches); pass `target.index`",
+                                        many.len()
+                                    )));
+                                }
+                            }
+                        }
+                        ("pin", Document::Symbol(sym)) => {
+                            let matches: Vec<usize> = sym
+                                .pins
+                                .iter()
+                                .enumerate()
+                                .filter_map(|(idx, pin)| (pin.name == target_name).then_some(idx))
+                                .collect();
+                            match matches.as_slice() {
+                                [] => {
+                                    return Err(EngineError::InvalidParams(format!(
+                                        "pin `{target_name}` not found"
+                                    )));
+                                }
+                                [single] => *single,
+                                many => {
+                                    return Err(EngineError::InvalidParams(format!(
+                                        "pin name `{target_name}` is ambiguous ({} matches); pass `target.index`",
+                                        many.len()
+                                    )));
+                                }
+                            }
+                        }
+                        _ => {
+                            return Err(EngineError::InvalidParams(format!(
+                                "`target` ({kind} `{target_name}`) is invalid for active document"
+                            )));
+                        }
+                    }
+                } else {
+                    return Err(EngineError::InvalidParams(
+                        "missing non-negative `target.index`".into(),
+                    ));
+                };
                 let graphics = doc_graphics(&self.document);
                 match (kind, &self.document) {
                     ("wire", Document::Schematic(sch)) if idx < sch.wires.len() => {
@@ -620,6 +693,43 @@ mod tests {
         assert_eq!(
             s.document.as_schematic().map(|d| d.instances.len()),
             Some(5)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn resolves_prop_targets_by_instance_or_pin_name_and_rejects_ambiguity()
+    -> Result<(), EngineError> {
+        let mut s = Session::new();
+        register_rc_library(&mut s)?;
+        s.execute(
+            "edit.batch",
+            &json!({
+                "label": "Place and update by name",
+                "commands": [
+                    { "id": "sch.instance.place", "params": { "symbol": "devices/res.sym", "pos": [0.0, 0.0], "name": "QR1" } },
+                    { "id": "sch.prop.set", "params": { "target": { "kind": "instance", "name": "QR1" }, "key": "value", "value": "2.2k" } }
+                ]
+            }),
+        )?;
+        let sch = s
+            .document
+            .as_schematic()
+            .ok_or_else(|| EngineError::InvalidParams("expected schematic".into()))?;
+        assert_eq!(sch.instances[0].instance_name(), Some("QR1"));
+        assert_eq!(sch.instances[0].props.get("value"), Some("2.2k"));
+
+        // Duplicate instance name -> ambiguous error.
+        s.execute(
+            "sch.instance.place",
+            &json!({ "symbol": "devices/res.sym", "pos": [80.0, 0.0], "name": "QR1" }),
+        )?;
+        let ambig = s.execute(
+            "sch.prop.set",
+            &json!({ "target": { "kind": "instance", "name": "QR1" }, "key": "value", "value": "5k" }),
+        );
+        assert!(
+            matches!(ambig, Err(EngineError::InvalidParams(ref msg)) if msg.contains("ambiguous"))
         );
         Ok(())
     }

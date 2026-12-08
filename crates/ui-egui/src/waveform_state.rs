@@ -412,6 +412,61 @@ impl WaveformUiState {
         }
     }
 
+    /// Switch the active plot index and prune incompatible overlays.
+    pub fn select_plot(
+        &mut self,
+        plot_idx: usize,
+        dataset: &WaveformDataset,
+    ) -> Result<(), String> {
+        if plot_idx >= dataset.plots.len() {
+            return Err(format!(
+                "plot index {plot_idx} out of range ({} plot(s) loaded)",
+                dataset.plots.len()
+            ));
+        }
+        self.active_plot_idx = plot_idx;
+        let compatible = dataset.compatible_plot_indices(plot_idx);
+        self.overlay_plot_indices
+            .retain(|idx| compatible.contains(idx));
+        if !self.overlay_plot_indices.is_empty() && !self.overlay_plot_indices.contains(&plot_idx) {
+            self.overlay_plot_indices.insert(0, plot_idx);
+        }
+        self.reset_all_zoom();
+        Ok(())
+    }
+
+    /// Replace the multi-corner overlay strip with an explicit set of compatible plot indices.
+    pub fn set_overlay_plots(
+        &mut self,
+        indices: &[usize],
+        dataset: &WaveformDataset,
+    ) -> Result<(), String> {
+        if dataset.plots.is_empty() {
+            return Err("no simulation dataset loaded".to_owned());
+        }
+        let active_idx = self.active_plot_idx.min(dataset.plots.len() - 1);
+        let compatible = dataset.compatible_plot_indices(active_idx);
+        let mut next = vec![active_idx];
+        for &idx in indices {
+            if idx >= dataset.plots.len() {
+                return Err(format!(
+                    "overlay plot index {idx} out of range ({} plot(s) loaded)",
+                    dataset.plots.len()
+                ));
+            }
+            if !compatible.contains(&idx) {
+                return Err(format!(
+                    "plot {idx} has incompatible axis kind/domain for active plot {active_idx}"
+                ));
+            }
+            if !next.contains(&idx) {
+                next.push(idx);
+            }
+        }
+        self.overlay_plot_indices = next;
+        Ok(())
+    }
+
     /// Reconcile panes, active plot index, and default cursors with `dataset`.
     pub fn reconcile_dataset(&mut self, dataset: &WaveformDataset, revision: u64) {
         if dataset.plots.is_empty() {

@@ -368,3 +368,60 @@ fn narrow_638x740_workspace_auto_collapses_side_panels_leaving_usable_canvas()
     );
     Ok(())
 }
+
+#[test]
+fn narrow_640x740_top_bar_controls_and_tabs_do_not_overlap() -> Result<(), &'static str> {
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    let rc = builtin_samples()
+        .iter()
+        .find(|s| s.id == "rc_lowpass")
+        .ok_or("missing rc_lowpass sample")?;
+    app.load_sample(rc);
+    app.open_new_tab();
+    app.load_sample(rc);
+    app.persistence_status =
+        Some(ferroschem_ui_egui::PersistenceStatus::SavedLocal { offline: false });
+    app.set_show_ai_features(true);
+
+    run_frame(&mut app, &ctx, default_input(640.0, 740.0));
+    run_frame(&mut app, &ctx, default_input(640.0, 740.0));
+
+    let keys = [
+        "top.tab.0",
+        "top.tab.1",
+        "top.persistence_status",
+        "top.script_console",
+        "top.ai_assistant",
+        "top.theme",
+    ];
+    let rects: Vec<(&str, egui::Rect)> = keys
+        .iter()
+        .filter_map(|&k| {
+            app.last_layout
+                .control_rects
+                .get(k)
+                .copied()
+                .map(|r| (k, r))
+        })
+        .collect();
+    assert_eq!(
+        rects.len(),
+        keys.len(),
+        "expected all top bar rects at 640x740, got {:?}",
+        app.last_layout.control_rects.keys().collect::<Vec<_>>()
+    );
+
+    for i in 0..rects.len() {
+        for j in (i + 1)..rects.len() {
+            let (ka, ra) = rects[i];
+            let (kb, rb) = rects[j];
+            let overlap = ra.intersect(rb);
+            assert!(
+                !overlap.is_positive(),
+                "top bar controls `{ka}` ({ra:?}) and `{kb}` ({rb:?}) overlap by {overlap:?}"
+            );
+        }
+    }
+    Ok(())
+}

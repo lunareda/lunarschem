@@ -50,7 +50,7 @@ pub fn show_home_page(
             if let Some(status) = ui_state.persistence_status.as_ref() {
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
                     ui.add_space(6.0);
-                    let resp = crate::shell::render_persistence_badge(ui, status, theme);
+                    let resp = crate::shell::render_persistence_badge(ui, status, theme, false);
                     layout.register_rect("home.persistence_status", resp.rect);
                     ui.separator();
                 });

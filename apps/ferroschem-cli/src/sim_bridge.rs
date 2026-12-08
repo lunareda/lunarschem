@@ -411,6 +411,16 @@ fn handle_http_connection(mut stream: TcpStream, state: &BridgeState) -> io::Res
             }
         };
 
+        if let Err(err) = ferroschem_sim::validate_bridge_control_safety(deck) {
+            return write_json_response(
+                &mut stream,
+                400,
+                "Bad Request",
+                allowed_origin,
+                &json!({ "error": err.to_string() }),
+            );
+        }
+
         let sim_req = SimRequest {
             deck: deck.to_owned(),
             timeout_ms,

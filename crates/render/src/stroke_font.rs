@@ -581,6 +581,57 @@ pub const fn glyph_strokes(ch: char) -> &'static [u8] {
             pt!(1, 6),
         ],
         '~' => &[pt!(0, 3), pt!(1, 2), pt!(3, 4), pt!(4, 3)],
+        '—' => &[pt!(0, 3), pt!(4, 3)],
+        '–' => &[pt!(0, 3), pt!(3, 3)],
+        '•' => &[pt!(1, 3), pt!(2, 2), pt!(3, 3), pt!(2, 4), pt!(1, 3)],
+        '·' => &[pt!(2, 2), pt!(2, 4)],
+        '…' => &[
+            pt!(0, 5),
+            pt!(0, 6),
+            B,
+            pt!(2, 5),
+            pt!(2, 6),
+            B,
+            pt!(4, 5),
+            pt!(4, 6),
+        ],
+        '°' => &[pt!(1, 0), pt!(3, 0), pt!(3, 2), pt!(1, 2), pt!(1, 0)],
+        '±' => &[
+            pt!(2, 0),
+            pt!(2, 4),
+            B,
+            pt!(0, 2),
+            pt!(4, 2),
+            B,
+            pt!(0, 5),
+            pt!(4, 5),
+        ],
+        'µ' | 'μ' => &[
+            pt!(0, 2),
+            pt!(0, 6),
+            B,
+            pt!(0, 4),
+            pt!(1, 5),
+            pt!(3, 5),
+            pt!(3, 2),
+            B,
+            pt!(3, 5),
+            pt!(4, 5),
+        ],
+        'Ω' => &[
+            pt!(0, 6),
+            pt!(1, 6),
+            pt!(1, 5),
+            pt!(0, 4),
+            pt!(0, 1),
+            pt!(1, 0),
+            pt!(3, 0),
+            pt!(4, 1),
+            pt!(4, 4),
+            pt!(3, 5),
+            pt!(3, 6),
+            pt!(4, 6),
+        ],
         _ => &[pt!(0, 1), pt!(4, 1), pt!(4, 5), pt!(0, 5), pt!(0, 1)],
     }
 }
@@ -605,7 +656,7 @@ pub fn measure_text_width(text: &str, font_size: f64) -> f64 {
 #[must_use]
 pub fn measure_text_height(text: &str, font_size: f64) -> f64 {
     let lines = text.split('\n').count().max(1) as f64;
-    font_size * (1.0 + (lines - 1.0) * 1.15)
+    font_size * (1.0 + (lines - 1.0) * 1.45)
 }
 
 /// Compute xschem's readable text orientation (`Deg0` or `Deg270` — never upside-down)
@@ -638,7 +689,7 @@ pub fn layout_text_segments(text: &str, font_size: f64, mut emit: impl FnMut(Poi
     }
     let glyph_w = font_size * 0.48;
     let char_advance = font_size * 0.62;
-    let line_advance = font_size * 1.15;
+    let line_advance = font_size * 1.45;
 
     for (line_idx, line) in text.split('\n').enumerate() {
         let base_y = (line_idx as f64) * line_advance;
@@ -685,7 +736,11 @@ mod tests {
         let mut segments = Vec::new();
         layout_text_segments("R1\n1k", 10.0, |a, b| segments.push((a, b)));
         assert!(!segments.is_empty());
-        assert!(segments.iter().any(|(a, _)| a.y >= 12.0));
+        assert!(segments.iter().any(|(a, _)| a.y >= 14.5));
+        assert!((measure_text_height("R1\n1k", 10.0) - 24.5).abs() < 1e-9);
         assert!((measure_text_width("R1\n100k", 10.0) - 4.0 * 6.2).abs() < 1e-9);
+        assert_eq!(glyph_strokes('•').len(), 5);
+        assert_eq!(glyph_strokes('—').len(), 2);
+        assert!(glyph_strokes('Ω').len() > 5);
     }
 }

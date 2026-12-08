@@ -217,14 +217,24 @@ fn format_clean_hdl_float(val: f64) -> String {
     if val == 0.0 {
         return "0".to_owned();
     }
-    let abs = val.abs();
-    if (1e-4..1e9).contains(&abs) {
-        if (val - val.trunc()).abs() < 1e-12 * abs.max(1.0) {
-            return format!("{:.0}", val);
-        }
-        return format!("{val}");
+    let sci = format!("{val:.11e}");
+    let rounded: f64 = sci.parse().unwrap_or(val);
+    if rounded == 0.0 {
+        return "0".to_owned();
     }
-    format!("{val:e}")
+    let abs = rounded.abs();
+    if (1e-4..1e9).contains(&abs) {
+        if (rounded - rounded.trunc()).abs() < 1e-12 * abs.max(1.0) {
+            return format!("{rounded:.0}");
+        }
+        return format!("{rounded}");
+    }
+    if let Some((mantissa, exp)) = sci.split_once('e') {
+        let trimmed = mantissa.trim_end_matches('0').trim_end_matches('.');
+        format!("{trimmed}e{exp}")
+    } else {
+        sci
+    }
 }
 
 /// Separate an optional leading `#delay` token from a `verilog_type` declaration
@@ -819,6 +829,9 @@ mod tests {
         assert_eq!(parse_spice_eng_number("10k").as_deref(), Some("10000"));
         assert_eq!(parse_spice_eng_number("1.5meg").as_deref(), Some("1500000"));
         assert_eq!(parse_spice_eng_number("100p").as_deref(), Some("1e-10"));
+        assert_eq!(parse_spice_eng_number("5u").as_deref(), Some("5e-6"));
+        assert_eq!(parse_spice_eng_number("0.18u").as_deref(), Some("1.8e-7"));
+        assert_eq!(parse_spice_eng_number("3.3m").as_deref(), Some("0.0033"));
         assert_eq!(parse_spice_eng_number("4'b1010"), None);
         assert_eq!(parse_spice_eng_number("200"), None);
         assert_eq!(parse_spice_eng_number("width"), None);

@@ -302,6 +302,16 @@ impl eframe::App for DesktopApp {
         }
         self.show_error_toast(ctx);
     }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.control_server = None;
+    }
+}
+
+impl Drop for DesktopApp {
+    fn drop(&mut self) {
+        self.control_server = None;
+    }
 }
 
 fn main() -> ExitCode {
@@ -455,6 +465,32 @@ mod tests {
 
         let (_add, count) = worker.join().map_err(|_| "client thread panicked")??;
         assert_eq!(count, json!(1));
+        Ok(())
+    }
+
+    #[test]
+    fn on_exit_cleans_up_control_session_discovery_file() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let args = parse_cli_args(&[])?;
+        let mut app = DesktopApp::from_cli(&args);
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let disc_path = std::env::temp_dir().join(format!(
+            "ferroschem_desktop_exit_{}_{nonce}.json",
+            std::process::id()
+        ));
+        let _ = fs::remove_file(&disc_path);
+
+        let ctx = egui::Context::default();
+        app.start_control_server(ctx, Some(disc_path.clone()));
+        assert!(disc_path.exists(), "discovery file should exist on start");
+
+        eframe::App::on_exit(&mut app, None);
+        assert!(
+            !disc_path.exists(),
+            "discovery file should be removed on clean exit"
+        );
         Ok(())
     }
 }

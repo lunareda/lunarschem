@@ -529,9 +529,15 @@ pub(crate) fn run_sim(args: &[String]) -> Result<(), String> {
     let plot_info = if let Some(plot_path) = &parsed.plot_out {
         let fmt = infer_render_format(plot_path);
         let (plot_sel, compat_plots) = choose_default_plot_with_compat(&session);
+        let plot_signals: &[String] =
+            if parsed.plot_signals.is_empty() && !parsed.measures.is_empty() {
+                &parsed.measures
+            } else {
+                &parsed.plot_signals
+            };
         let mut render_params = json!({
             "plot": plot_sel,
-            "signals": parsed.plot_signals,
+            "signals": plot_signals,
             "format": fmt,
             "theme": parsed.theme,
             "width": parsed.width,

@@ -180,6 +180,20 @@ class PythonSdkTests(unittest.TestCase):
         with ferroschem.headless(name="bool_guard.fsch") as s:
             with self.assertRaises(TypeError):
                 s.set_prop(True, "value", "1k")
+            with self.assertRaises(TypeError):
+                s.place("fundamentals/res.fsym", (0, 0), bogus_opt=123)
+            with s.atomic("Named placement and target resolution") as b:
+                b.place("fundamentals/res.fsym", (0, 0), name="QR1")
+                b.set_prop("QR1", "value", "3.3k")
+                b.set_prop({"kind": "instance", "name": "QR1"}, "m", "2")
+            insts = s.instances()
+            self.assertEqual(insts[0]["name"], "QR1")
+            spice = s.netlist_spice()["spice"]
+            self.assertIn("QR1 ", spice)
+            self.assertIn("3.3k", spice)
+            self.assertIn("m=2", spice)
+            with self.assertRaises(KeyError):
+                s.set_prop("DOES_NOT_EXIST", "value", "1k")
 
 
 if __name__ == "__main__":

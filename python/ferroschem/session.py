@@ -39,6 +39,38 @@ class Waveform:
         return arrays
 
 
+_ALLOWED_PLACE_OPTS = frozenset({"name", "props", "rot", "flip", "snap", "auto_name"})
+
+
+def _validate_place_opts(opts: Dict[str, Any]) -> None:
+    unknown = set(opts.keys()) - _ALLOWED_PLACE_OPTS
+    if unknown:
+        bad = ", ".join(sorted(unknown))
+        raise TypeError(
+            f"unsupported place() option(s): {bad} "
+            f"(allowed: {', '.join(sorted(_ALLOWED_PLACE_OPTS))})"
+        )
+
+
+def _resolve_prop_target(target: Union[int, str, Dict[str, Any]]) -> Dict[str, Any]:
+    if isinstance(target, dict):
+        kind = target.get("kind")
+        if not isinstance(kind, str) or not kind:
+            raise ValueError("prop target dict must include a non-empty string `kind`")
+        if kind != "document" and "index" not in target and "name" not in target:
+            raise ValueError(
+                "prop target dict must specify `index` or `name` (or use kind='document')"
+            )
+        return target
+    if isinstance(target, int) and not isinstance(target, bool):
+        return {"kind": "instance", "index": target}
+    if isinstance(target, str):
+        if not target.strip():
+            raise ValueError("instance name target must be non-empty")
+        return {"kind": "instance", "name": target}
+    raise TypeError("`target` must be an int index, instance name string, or dict")
+
+
 class BatchBuilder:
     """Context manager queuing edits and committing them atomically via `edit.batch`."""
 
@@ -59,14 +91,21 @@ class BatchBuilder:
         return self.execute("sch.wire.add", params)
 
     def place(self, symbol: str, pos: PointLike, **opts: Any) -> "BatchBuilder":
+        _validate_place_opts(opts)
         params: Dict[str, Any] = {"symbol": symbol, "pos": _norm_point(pos)}
         params.update(opts)
         return self.execute("sch.instance.place", params)
 
-    def set_prop(self, target: Dict[str, Any], key: str, value: str) -> "BatchBuilder":
+    def set_prop(
+        self,
+        target: Union[int, str, Dict[str, Any]],
+        key: str,
+        value: str,
+    ) -> "BatchBuilder":
+        resolved = _resolve_prop_target(target)
         return self.execute(
             "sch.prop.set",
-            {"target": target, "key": key, "value": str(value)},
+            {"target": resolved, "key": key, "value": str(value)},
         )
 
     def __enter__(self) -> "BatchBuilder":
@@ -154,6 +193,7 @@ class Session:
         return dict(self.execute("sch.wire.add", params))
 
     def place(self, symbol: str, pos: PointLike, **opts: Any) -> Dict[str, Any]:
+        _validate_place_opts(opts)
         params: Dict[str, Any] = {"symbol": symbol, "pos": _norm_point(pos)}
         params.update(opts)
         return dict(self.execute("sch.instance.place", params))
@@ -208,24 +248,18 @@ class Session:
         key: str,
         value: str,
     ) -> Dict[str, Any]:
-        resolved: Dict[str, Any]
-        if isinstance(target, dict):
-            resolved = target
-        elif isinstance(target, int) and not isinstance(target, bool):
-            resolved = {"kind": "instance", "index": target}
-        elif isinstance(target, str):
-            matches = [inst for inst in self.instances() if inst.get("name") == target]
-            if not matches:
-                raise KeyError(f"instance `{target}` not found")
-            resolved = {"kind": "instance", "index": int(matches[0]["index"])}
-        else:
-            raise TypeError("`target` must be an int index, instance name string, or dict")
-        return dict(
-            self.execute(
-                "sch.prop.set",
-                {"target": resolved, "key": key, "value": str(value)},
+        resolved = _resolve_prop_target(target)
+        try:
+            return dict(
+                self.execute(
+                    "sch.prop.set",
+                    {"target": resolved, "key": key, "value": str(value)},
+                )
             )
-        )
+        except FerroSchemError as exc:
+            if isinstance(target, str) and "not found" in str(exc):
+                raise KeyError(f"instance `{target}` not found") from exc
+            raise
 
     def undo(self) -> Dict[str, Any]:
         return dict(self.execute("edit.undo", {}))

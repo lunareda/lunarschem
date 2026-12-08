@@ -256,16 +256,16 @@ impl SimBackend for NativeNgspiceBackend {
         let raw_bytes = match read_bounded_file(&raw_path, self.max_raw_bytes) {
             Ok(bytes) if !bytes.is_empty() => bytes,
             Ok(_) => {
+                let excerpt = format_ngspice_failure_log(&stdout_text, &stderr_text, 30);
                 return Err(SimError::ExecutionFailed(format!(
-                    "ngspice exited with code {exit_code} and produced an empty .raw file\n{}",
-                    log_tail(&log, 20)
+                    "ngspice exited with code {exit_code} and produced an empty .raw file\n{excerpt}"
                 )));
             }
             Err(SimError::LimitExceeded(msg)) => return Err(SimError::LimitExceeded(msg)),
             Err(err) => {
+                let excerpt = format_ngspice_failure_log(&stdout_text, &stderr_text, 30);
                 return Err(SimError::ExecutionFailed(format!(
-                    "ngspice exited with code {exit_code} without readable .raw ({err})\n{}",
-                    log_tail(&log, 20)
+                    "ngspice exited with code {exit_code} without readable .raw ({err})\n{excerpt}"
                 )));
             }
         };
@@ -572,10 +572,60 @@ fn extract_ngspice_version(log: &str) -> Option<String> {
     None
 }
 
-fn log_tail(log: &str, max_lines: usize) -> String {
-    let lines: Vec<&str> = log.lines().collect();
-    let start = lines.len().saturating_sub(max_lines);
-    lines.get(start..).unwrap_or(&[]).join("\n")
+fn is_diagnostic_error_line(line: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    [
+        "error",
+        "fatal",
+        "undefined",
+        "cannot",
+        "unknown",
+        "could not",
+        "no such",
+        "abort",
+        "singular",
+        "failed",
+    ]
+    .iter()
+    .any(|kw| lower.contains(kw))
+}
+
+fn format_ngspice_failure_log(stdout: &str, stderr: &str, max_lines: usize) -> String {
+    let mut selected: Vec<String> = Vec::new();
+    let mut push_unique = |line: &str| {
+        if selected.len() >= max_lines {
+            return;
+        }
+        if !selected.iter().any(|existing| existing == line) {
+            selected.push(line.to_owned());
+        }
+    };
+
+    for src in [stderr, stdout] {
+        for raw in src.lines() {
+            let trimmed = raw.trim();
+            if !trimmed.is_empty() && is_diagnostic_error_line(trimmed) {
+                push_unique(trimmed);
+            }
+        }
+    }
+
+    let tail_src = if stderr.lines().any(|l| !l.trim().is_empty()) {
+        stderr
+    } else {
+        stdout
+    };
+    let tail_lines: Vec<&str> = tail_src
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    let start = tail_lines.len().saturating_sub(max_lines);
+    for line in tail_lines.get(start..).unwrap_or(&[]) {
+        push_unique(line);
+    }
+
+    selected.join("\n")
 }
 
 fn sanitize_extra_rel_path(raw: &str) -> Result<Vec<String>, SimError> {
@@ -824,5 +874,18 @@ C1 out 0 1n
             ));
         }
         Ok(())
+    }
+
+    #[test]
+    fn failure_log_surfaces_stderr_diagnostics_past_blank_lines() {
+        let mut stdout = String::new();
+        for _ in 0..50 {
+            stdout.push_str("\n\n");
+        }
+        stdout.push_str("Note: No compatibility mode selected!\n");
+        let stderr = "\n\nUndefined parameter [vcc]\nCannot compute substitute\n\n";
+        let excerpt = format_ngspice_failure_log(&stdout, stderr, 30);
+        assert!(excerpt.contains("Undefined parameter [vcc]"));
+        assert!(excerpt.contains("Cannot compute substitute"));
     }
 }

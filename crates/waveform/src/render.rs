@@ -238,7 +238,20 @@ fn write_svg_pane(svg: &mut String, layout: &PlotLayout, pane: &LayoutPane, pane
     if layout.show_legend {
         let mut lx = r.x + 8.0;
         let ly = r.y + 14.0;
-        for line in &pane.polylines {
+        let max_legend_x = r.right() - 78.0;
+        for (idx, line) in pane.polylines.iter().enumerate() {
+            let item_w = 20.0 + (line.label.chars().count() as f32) * 6.5;
+            if idx > 0 && lx + item_w > max_legend_x {
+                let remaining = pane.polylines.len() - idx;
+                let _ = writeln!(
+                    svg,
+                    r#"  <text x="{:.2}" y="{:.2}" font-family="ui-monospace, monospace" font-size="10" fill="{}">+{remaining} more</text>"#,
+                    lx,
+                    ly,
+                    pal.text_muted.to_hex_rgb(),
+                );
+                break;
+            }
             let _ = writeln!(
                 svg,
                 r#"  <rect x="{:.2}" y="{:.2}" width="8" height="3" fill="{}" />"#,
@@ -254,10 +267,7 @@ fn write_svg_pane(svg: &mut String, layout: &PlotLayout, pane: &LayoutPane, pane
                 pal.text.to_hex_rgb(),
                 xml_escape(&line.label)
             );
-            lx += 20.0 + (line.label.chars().count() as f32) * 6.5;
-            if lx > r.right() - 40.0 {
-                break;
-            }
+            lx += item_w;
         }
     }
 }
@@ -481,7 +491,15 @@ fn render_png_pane(pixmap: &mut Pixmap, layout: &PlotLayout, pane: &LayoutPane) 
     if layout.show_legend {
         let mut lx = r.x + 8.0;
         let ly = r.y + 8.0;
-        for line in &pane.polylines {
+        let max_legend_x = r.right() - 78.0;
+        for (idx, line) in pane.polylines.iter().enumerate() {
+            let item_w = 22.0 + measure_text_width(&line.label, 8.5);
+            if idx > 0 && lx + item_w > max_legend_x {
+                let remaining = pane.polylines.len() - idx;
+                let more = format!("+{remaining} more");
+                draw_stroke_text(pixmap, &more, lx, ly, 8.5, pal.text_muted);
+                break;
+            }
             if let Some(swatch) = SkiaRect::from_xywh(lx, ly + 2.5, 9.0, 3.0) {
                 let swatch_paint = make_paint(line.color);
                 pixmap.fill_rect(
@@ -492,10 +510,7 @@ fn render_png_pane(pixmap: &mut Pixmap, layout: &PlotLayout, pane: &LayoutPane) 
                 );
             }
             draw_stroke_text(pixmap, &line.label, lx + 12.0, ly, 8.5, pal.text);
-            lx += 22.0 + measure_text_width(&line.label, 8.5);
-            if lx > r.right() - 40.0 {
-                break;
-            }
+            lx += item_w;
         }
     }
 }
@@ -712,6 +727,57 @@ mod tests {
         assert!(overlay_png.is_ok());
         if let Ok(overlay_png) = overlay_png {
             assert!(overlay_png.starts_with(b"\x89PNG\r\n\x1a\n"));
+        }
+
+        // Many traces trigger explicit `+N more` legend overflow indicator.
+        let mut many_signals = vec![Signal::new_real(
+            "time",
+            SignalKind::Time,
+            vec![0.0, 1e-3, 2e-3],
+        )];
+        let mut trace_specs = Vec::new();
+        for i in 0..20 {
+            let name = format!("v(net_{i:02})");
+            many_signals.push(Signal::new_real(
+                name.clone(),
+                SignalKind::Voltage,
+                vec![0.0, (i as f64) * 0.1, (i as f64) * 0.2],
+            ));
+            trace_specs.push(crate::spec::TraceSpec::real(name));
+        }
+        let many_plot = Plot {
+            title: "** sch_path: top.sch".to_owned(),
+            plot_name: "Transient Analysis".to_owned(),
+            date: String::new(),
+            x_index: 0,
+            default_x_scale: ScaleMode::Linear,
+            signals: many_signals,
+            corner: None,
+            source_points: None,
+            downsampled: false,
+        };
+        let many_spec = PlotSpec {
+            width: 480,
+            height: 260,
+            x_scale: None,
+            x_range: None,
+            x_tick_step: None,
+            panes: vec![crate::spec::PaneSpec::new(trace_specs)],
+            cursors: None,
+            theme: crate::spec::PlotTheme::Dark,
+            show_grid: true,
+            show_minor_grid: false,
+            show_legend: true,
+        };
+        let many_svg = render_plot_svg(&many_plot, &many_spec);
+        assert!(many_svg.is_ok());
+        if let Ok(svg_text) = many_svg {
+            assert!(svg_text.contains("more</text>"), "got:\n{svg_text}");
+        }
+        let many_png = render_plot_png(&many_plot, &many_spec);
+        assert!(many_png.is_ok());
+        if let Ok(png_bytes) = many_png {
+            assert!(png_bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
         }
     }
 }

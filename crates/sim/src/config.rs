@@ -225,11 +225,45 @@ pub struct PreparedDeck {
     pub diagnostics: Vec<PrepareDiagnostic>,
 }
 
+fn is_constant_truthy_condition(cond: &str) -> bool {
+    let mut inner = cond.trim();
+    while inner.starts_with('(') && inner.ends_with(')') && inner.len() >= 2 {
+        inner = inner[1..inner.len() - 1].trim();
+    }
+    let lower: String = inner
+        .chars()
+        .filter(|c| !c.is_ascii_whitespace())
+        .collect::<String>()
+        .to_ascii_lowercase();
+    if matches!(
+        lower.as_str(),
+        "" | "true" | "1" | "1=1" | "1==1" | "true=true" | "true==true"
+    ) {
+        return true;
+    }
+    lower.parse::<i64>().is_ok_and(|n| n != 0)
+}
+
 /// Hard security guard enforced before preparing or executing any SPICE deck.
 ///
-/// Rejects NUL bytes, oversized decks, and dangerous `.control` shell/OS commands
-/// (`shell`, `system`, `!`, `pipe`, `codeload`, `cshell`, backtick expansion).
+/// Rejects NUL bytes, oversized decks, dangerous `.control` shell/OS commands
+/// (`shell`, `system`, `!`, `pipe`, `codeload`, `cshell`, backtick expansion),
+/// and unconditionally infinite `.control` loops/jumps (`while true`, `dowhile 1`, `goto`).
 pub fn validate_deck_safety(deck: &str) -> Result<(), SimError> {
+    validate_deck_safety_with_mode(deck, false)
+}
+
+/// Stricter safety guard for `sim-bridge` HTTP workers: rejects all `.control` loop/jump
+/// constructs (`while`, `dowhile`, `repeat`, `foreach`, `goto`) in addition to
+/// [`validate_deck_safety`] so single-slot bridge locks cannot be held across timeouts.
+pub fn validate_bridge_control_safety(deck: &str) -> Result<(), SimError> {
+    validate_deck_safety_with_mode(deck, true)
+}
+
+fn validate_deck_safety_with_mode(
+    deck: &str,
+    reject_all_control_loops: bool,
+) -> Result<(), SimError> {
     if deck.len() > MAX_DECK_BYTES {
         return Err(SimError::LimitExceeded("SPICE deck exceeds MAX_DECK_BYTES"));
     }
@@ -280,6 +314,7 @@ pub fn validate_deck_safety(deck: &str) -> Result<(), SimError> {
                 .next()
                 .unwrap_or("")
                 .to_ascii_lowercase();
+            let rest = s.get(cmd.len()..).unwrap_or("").trim();
             if matches!(
                 cmd.as_str(),
                 "shell" | "system" | "pipe" | "codeload" | "cshell"
@@ -287,6 +322,38 @@ pub fn validate_deck_safety(deck: &str) -> Result<(), SimError> {
                 return Err(SimError::UnsafeDeck(format!(
                     "dangerous .control command `{cmd}` rejected at line {line_no}"
                 )));
+            }
+            match cmd.as_str() {
+                "goto" => {
+                    return Err(SimError::UnsafeDeck(format!(
+                        "unbounded .control loop/jump `{cmd}` rejected at line {line_no}"
+                    )));
+                }
+                "while" | "dowhile" => {
+                    if reject_all_control_loops || is_constant_truthy_condition(rest) {
+                        return Err(SimError::UnsafeDeck(format!(
+                            "unbounded .control loop `{s}` rejected at line {line_no}"
+                        )));
+                    }
+                }
+                "repeat" => {
+                    let count_bad = rest.is_empty()
+                        || rest
+                            .split_ascii_whitespace()
+                            .next()
+                            .is_some_and(|tok| tok.parse::<f64>().is_ok_and(|n| n <= 0.0));
+                    if reject_all_control_loops || count_bad {
+                        return Err(SimError::UnsafeDeck(format!(
+                            "unbounded .control loop `{s}` rejected at line {line_no}"
+                        )));
+                    }
+                }
+                "foreach" if reject_all_control_loops => {
+                    return Err(SimError::UnsafeDeck(format!(
+                        "unbounded .control loop `{s}` rejected at line {line_no}"
+                    )));
+                }
+                _ => {}
             }
         }
     }
@@ -890,5 +957,31 @@ echo $PDK_ROOT
             Err(SimError::UnsafeDeck(_))
         ));
         Ok(())
+    }
+
+    #[test]
+    fn rejects_unbounded_control_loops_and_bridge_control_loops() {
+        for bad in [
+            ".control\nwhile true\nop\nend\n.endc\n",
+            ".control\ndowhile 1\nop\nend\n.endc\n",
+            ".control\nrepeat\nop\nend\n.endc\n",
+            ".control\ngoto loop\n.endc\n",
+        ] {
+            assert!(
+                matches!(validate_deck_safety(bad), Err(SimError::UnsafeDeck(_))),
+                "expected UnsafeDeck for {bad}"
+            );
+            assert!(matches!(
+                validate_bridge_control_safety(bad),
+                Err(SimError::UnsafeDeck(_))
+            ));
+        }
+
+        let bounded = ".control\nlet run = 0\ndowhile run <= 10\nlet run = run + 1\nend\n.endc\n";
+        assert!(validate_deck_safety(bounded).is_ok());
+        assert!(matches!(
+            validate_bridge_control_safety(bounded),
+            Err(SimError::UnsafeDeck(_))
+        ));
     }
 }

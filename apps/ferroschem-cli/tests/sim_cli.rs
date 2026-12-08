@@ -438,6 +438,21 @@ fn cli_sim_bridge_serves_health_cors_auth_safety_and_live_ngspice()
     )?;
     assert_eq!(status_unsafe_init, 400);
 
+    let loop_payload = serde_json::to_vec(&json!({
+        "deck": "* bridge control loop\nV1 in 0 1.5\nR1 in 0 1k\n.control\nwhile true\nop\nend\n.endc\n.end\n",
+    }))?;
+    let (status_loop, _, _) = send_http_request(
+        addr,
+        "POST",
+        "/v1/sim/run",
+        &[
+            ("Authorization", &auth_hdr),
+            ("Origin", "http://127.0.0.1:8765"),
+        ],
+        Some(&loop_payload),
+    )?;
+    assert_eq!(status_loop, 400);
+
     drop(guard);
     Ok(())
 }

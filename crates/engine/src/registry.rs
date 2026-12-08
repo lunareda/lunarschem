@@ -89,6 +89,7 @@ pub fn command_catalog() -> Vec<CommandMeta> {
                 "properties": {
                     "symbol": { "type": "string" },
                     "pos": { "description": "Origin [x, y] or { x, y }" },
+                    "name": { "type": "string", "description": "Optional instance designator alias for props.name" },
                     "rot": { "type": "integer", "minimum": 0, "maximum": 3 },
                     "flip": { "type": "boolean" },
                     "props": { "type": "object" },
@@ -158,7 +159,10 @@ pub fn command_catalog() -> Vec<CommandMeta> {
                 "type": "object",
                 "required": ["key", "value"],
                 "properties": {
-                    "target": { "type": "object" },
+                    "target": {
+                        "type": "object",
+                        "description": "{ kind, index } or { kind: 'instance'|'pin', name }"
+                    },
                     "key": { "type": "string" },
                     "value": { "type": "string" }
                 }
@@ -172,7 +176,13 @@ pub fn command_catalog() -> Vec<CommandMeta> {
             params_schema: json!({
                 "type": "object",
                 "required": ["key"],
-                "properties": { "target": { "type": "object" }, "key": { "type": "string" } }
+                "properties": {
+                    "target": {
+                        "type": "object",
+                        "description": "{ kind, index } or { kind: 'instance'|'pin', name }"
+                    },
+                    "key": { "type": "string" }
+                }
             }),
         },
         CommandMeta {

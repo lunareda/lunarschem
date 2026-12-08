@@ -298,15 +298,37 @@ fn write_item(out: &mut String, item: &DrawItem, camera: &Camera2d) {
             let (display_rot, x_shift, y_shift) =
                 readable_text_layout(*rot, *flip, width_px, height_px);
             let angle = display_rot.degrees();
-            let _ = write!(
-                out,
-                "  <text x=\"{x_shift:.2}\" y=\"{y_shift:.2}\" transform=\"translate({:.2} {:.2}) rotate({angle})\" fill=\"{}\" font-family=\"ui-monospace, SFMono-Regular, Menlo, monospace\" font-size=\"{px_size:.2}\" text-anchor=\"start\" dominant-baseline=\"hanging\">",
-                sp.x,
-                sp.y,
-                color.to_svg_hex()
-            );
-            write_xml_escaped(out, content);
-            let _ = writeln!(out, "</text>");
+            if content.contains('\n') {
+                let _ = write!(
+                    out,
+                    "  <text x=\"{x_shift:.2}\" y=\"{y_shift:.2}\" transform=\"translate({:.2} {:.2}) rotate({angle})\" fill=\"{}\" font-family=\"ui-monospace, SFMono-Regular, Menlo, monospace\" font-size=\"{px_size:.2}\" text-anchor=\"start\" dominant-baseline=\"hanging\">",
+                    sp.x,
+                    sp.y,
+                    color.to_svg_hex()
+                );
+                let mut lines = content.split('\n');
+                if let Some(first_line) = lines.next() {
+                    let _ = write!(out, "<tspan x=\"{x_shift:.2}\" dy=\"0\">");
+                    write_xml_escaped(out, first_line);
+                    let _ = write!(out, "</tspan>");
+                    for line in lines {
+                        let _ = write!(out, "<tspan x=\"{x_shift:.2}\" dy=\"1.45em\">");
+                        write_xml_escaped(out, line);
+                        let _ = write!(out, "</tspan>");
+                    }
+                }
+                let _ = writeln!(out, "</text>");
+            } else {
+                let _ = write!(
+                    out,
+                    "  <text x=\"{x_shift:.2}\" y=\"{y_shift:.2}\" transform=\"translate({:.2} {:.2}) rotate({angle})\" fill=\"{}\" font-family=\"ui-monospace, SFMono-Regular, Menlo, monospace\" font-size=\"{px_size:.2}\" text-anchor=\"start\" dominant-baseline=\"hanging\">",
+                    sp.x,
+                    sp.y,
+                    color.to_svg_hex()
+                );
+                write_xml_escaped(out, content);
+                let _ = writeln!(out, "</text>");
+            }
         }
         DrawItem::InstancePlaceholder {
             symbol,
@@ -413,6 +435,16 @@ mod tests {
             layer: LayerRole::Text,
             props: Properties::default(),
         });
+        sym.graphics.texts.push(Text {
+            text: "Line One\nLine Two".to_owned(),
+            pos: Point::new(10.0, 20.0),
+            rot: Rotation::Deg0,
+            flip: false,
+            xscale: 0.2,
+            yscale: 0.2,
+            layer: LayerRole::Text,
+            props: Properties::default(),
+        });
 
         let palette = LayerPalette::from_preset(PalettePreset::LightCad);
         let scene = Scene2d::from_symbol(&sym, &palette, &SceneOptions::default());
@@ -435,6 +467,7 @@ mod tests {
         assert!(svg.contains("#f8fafc"));
         assert!(svg.contains("<path d=\"M "));
         assert!(svg.contains("R1 &lt;1k &amp; 5%&gt;"));
+        assert!(svg.contains("dy=\"1.45em\""));
         assert!(svg.contains("opacity=\"0.55\""));
         Ok(())
     }
