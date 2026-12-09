@@ -251,6 +251,13 @@ const BUILTIN_SPECS: &[BuiltinSpec] = &[
         keywords: &["titleblock", "banner", "annotation"],
         fsym_text: include_str!("../../assets/fundamentals/title.fsym"),
     },
+    BuiltinSpec {
+        id: "devices/launcher.sym",
+        name: "launcher",
+        category: "simulation",
+        keywords: &["launcher", "annotation", "doc", "link"],
+        fsym_text: include_str!("../../assets/fundamentals/launcher.fsym"),
+    },
 ];
 
 /// Parsed process-wide Fundamental Component Library stored inside a [`OnceLock`].
@@ -325,15 +332,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_all_33_builtin_fundamentals_with_bounds_and_xschem_roundtrip() -> Result<(), String> {
+    fn parses_all_builtin_fundamentals_with_bounds_and_xschem_roundtrip() -> Result<(), String> {
         let builtins = builtin_fundamentals();
         assert!(
             builtins.parse_errors.is_empty(),
             "builtin parse errors: {:?}",
             builtins.parse_errors
         );
-        assert_eq!(builtins.entries.len(), 33);
-        assert_eq!(builtins.memory.symbol_count(), 33);
+        assert_eq!(builtins.entries.len(), 34);
+        assert_eq!(builtins.memory.symbol_count(), 34);
 
         for entry in &builtins.entries {
             let sym = builtins

@@ -116,6 +116,7 @@ pub struct WebStatusSnapshot {
     pub history_cursor: usize,
     pub tab_count: usize,
     pub dirty: bool,
+    pub pending_close_tab: Option<String>,
     pub toast_error: Option<String>,
     pub storage_bootstrap_complete: bool,
     pub storage_pending_save: bool,
@@ -264,6 +265,7 @@ pub fn snapshot_ui(ui: &FerroSchemUi, hosts: &WebHosts, online: bool) -> WebStat
         history_cursor: hist.cursor(),
         tab_count: ui.tab_count(),
         dirty: ui.is_active_dirty(),
+        pending_close_tab: ui.pending_tab_close.as_ref().map(|p| p.title.clone()),
         toast_error: ui.last_command_error.clone(),
         storage_bootstrap_complete: hosts.storage.is_bootstrap_complete(),
         storage_pending_save: hosts.storage.has_pending_save(),
@@ -548,6 +550,18 @@ pub fn apply_bridge_command(
                 .and_then(Value::as_str)
                 .ok_or_else(|| "missing string `text` for `register_symbol`".to_owned())?;
             ui.register_symbol_text(name, text)?;
+            Ok(json!({ "registered": name }))
+        }
+        "register_schematic" => {
+            let name = params
+                .get("name")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "missing string `name` for `register_schematic`".to_owned())?;
+            let text = params
+                .get("text")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "missing string `text` for `register_schematic`".to_owned())?;
+            ui.register_schematic_text(name, text)?;
             Ok(json!({ "registered": name }))
         }
         "set_view" => {

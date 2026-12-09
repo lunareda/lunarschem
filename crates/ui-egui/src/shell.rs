@@ -140,7 +140,7 @@ pub fn show_top_app_bar(
 
                     if ui.button(format!("Close Tab   [{mod_key}W]")).clicked() {
                         let idx = ui_state.active_tab_index();
-                        let _ = ui_state.close_tab(idx);
+                        let _ = ui_state.request_close_tab(idx);
                         ui.close_menu();
                     }
                     layout.register("file.close_tab");
@@ -256,7 +256,7 @@ pub fn show_top_app_bar(
                                         let _ = ui_state.switch_tab(target);
                                     }
                                     if let Some(target) = close_idx {
-                                        let _ = ui_state.close_tab(target);
+                                        let _ = ui_state.request_close_tab(target);
                                     }
 
                                     let plus_resp = icon_button(
@@ -1269,4 +1269,67 @@ pub fn show_bottom_nav_pill(
         });
 
     layout.nav_pill_rect = Some(area.response.rect);
+}
+
+/// Modal confirmation dialog when closing a workspace tab with unsaved changes.
+pub fn show_pending_tab_close_modal(
+    ui_state: &mut FerroSchemUi,
+    ctx: &egui::Context,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+) {
+    let Some(pending) = ui_state.pending_tab_close.clone() else {
+        return;
+    };
+    egui::Area::new(egui::Id::new("pending_tab_close_modal"))
+        .order(Order::Foreground)
+        .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+        .show(ctx, |ui| {
+            theme.card_frame().show(ui, |ui| {
+                ui.set_min_width(300.0);
+                ui.set_max_width(400.0);
+                ui.label(RichText::new("Unsaved Changes").strong());
+                ui.separator();
+                ui.label(
+                    RichText::new(format!(
+                        "Save changes to \"{}\" before closing?",
+                        pending.title
+                    ))
+                    .strong(),
+                );
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new("Your unsaved edits will be lost if you discard them.")
+                        .small()
+                        .color(theme.text_muted),
+                );
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    let cancel_resp = ui.button("Cancel");
+                    if cancel_resp.clicked() {
+                        ui_state.cancel_pending_tab_close();
+                    }
+                    layout.register_rect("modal.close_tab.cancel", cancel_resp.rect);
+
+                    let save_resp = ui.button("Save");
+                    if save_resp.clicked() {
+                        if let Some(idx) = ui_state.find_tab_index_by_id(pending.tab_id) {
+                            if ui_state.active_tab_id() != pending.tab_id {
+                                let _ = ui_state.switch_tab(idx);
+                            }
+                            ui_state.request_save();
+                        }
+                        ui_state.cancel_pending_tab_close();
+                    }
+                    layout.register_rect("modal.close_tab.save", save_resp.rect);
+
+                    let discard_resp =
+                        ui.button(RichText::new("Discard Changes").color(theme.danger));
+                    if discard_resp.clicked() {
+                        let _ = ui_state.confirm_discard_pending_tab_close();
+                    }
+                    layout.register_rect("modal.close_tab.discard", discard_resp.rect);
+                });
+            });
+        });
 }

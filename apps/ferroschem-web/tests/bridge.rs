@@ -12,7 +12,7 @@ use ferroschem_web::bridge::{
 use ferroschem_web::file_io::{
     MAX_OPEN_BATCH_FILES, WebFileAction, WebFileEvent, WebFileIoHost, WebPickedFile,
 };
-use ferroschem_web::sim_web::{WebSimAction, WebSimEvent, WebSimHost};
+use ferroschem_web::sim_web::{BridgeHealthInfo, WebSimAction, WebSimEvent, WebSimHost};
 use ferroschem_web::storage::{MemoryStorageBackend, WebStorageHost};
 use serde_json::{Value, json};
 
@@ -489,7 +489,10 @@ fn web_platform_handles_raw_import_export_and_web_sim_backends() -> Result<(), S
                     }
                     WebSimAction::CheckBridgeHealth { bridge_url } => {
                         guard.push(format!("health:{bridge_url}"));
-                        channel.push_event(WebSimEvent::BridgeHealth(Ok("ngspice-47".to_owned())));
+                        channel.push_event(WebSimEvent::BridgeHealth(Ok(BridgeHealthInfo {
+                            version: "ngspice-47".to_owned(),
+                            pdk_vars: Default::default(),
+                        })));
                     }
                     WebSimAction::RunBridge {
                         request,
@@ -944,5 +947,34 @@ fn bridge_controls_multi_corner_waveform_overlays_and_active_plot() -> Result<()
 
     // Also render one frame so UI state syncs cleanly.
     let _ = ctx.run(egui::RawInput::default(), |ctx| ui.ui(ctx));
+    Ok(())
+}
+
+#[test]
+fn bridge_registers_subcircuit_schematics_and_reports_pending_close_tab() -> Result<(), String> {
+    let mut ui = FerroSchemUi::new();
+    let mut hosts = WebHosts::new();
+
+    let reg = apply_bridge_command(
+        &mut ui,
+        &mut hosts,
+        true,
+        "register_schematic",
+        &json!({
+            "name": "sub_block.sch",
+            "text": "v {xschem version=3.4.8 file_version=1.2}\nC {devices/res.sym} 0 0 0 0 {name=R1 value=1k m=1}\n"
+        }),
+    )?;
+    assert_eq!(reg["registered"], json!("sub_block.sch"));
+    assert!(ui.session.library.contains_schematic("sub_block.sch"));
+
+    ui.commit_wire(
+        ferroschem_core::Point::new(0.0, 0.0),
+        ferroschem_core::Point::new(40.0, 0.0),
+        ferroschem_ui_egui::WireElbowMode::HorizontalFirst,
+    );
+    assert!(!ui.request_close_tab(0));
+    let snap = snapshot_ui(&ui, &hosts, true);
+    assert_eq!(snap.pending_close_tab, snap.document_name);
     Ok(())
 }

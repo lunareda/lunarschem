@@ -4,9 +4,10 @@
 //! `ngspice` safely with 256-bit Bearer token auth, strict CORS origin
 //! allowlisting, single-flight execution, and deck safety guards.
 
+use std::collections::BTreeMap;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -167,6 +168,8 @@ pub(crate) fn run_sim_bridge(args: &[String]) -> Result<(), String> {
         .local_addr()
         .map_err(|e| format!("failed to inspect local_addr: {e}"))?;
 
+    let (pdk_vars, pdk_model_dirs) = derive_pdk_env_from_sandbox_dirs(&cfg.sandbox_include_dirs);
+
     if cfg.json_startup {
         let info = json!({
             "addr": local_addr.to_string(),
@@ -174,6 +177,7 @@ pub(crate) fn run_sim_bridge(args: &[String]) -> Result<(), String> {
             "ngspice_version": ngspice_version,
             "openvaf_version": openvaf_version,
             "allowed_origins": cfg.allowed_origins,
+            "pdk_vars": pdk_vars,
         });
         println!("{info}");
         let _ = io::stdout().flush();
@@ -192,6 +196,8 @@ pub(crate) fn run_sim_bridge(args: &[String]) -> Result<(), String> {
         openvaf_version,
         token: cfg.token,
         allowed_origins: cfg.allowed_origins,
+        pdk_vars,
+        pdk_model_dirs,
         run_lock: Mutex::new(()),
     });
 
@@ -218,7 +224,138 @@ struct BridgeState {
     openvaf_version: Option<String>,
     token: String,
     allowed_origins: Vec<String>,
+    pdk_vars: BTreeMap<String, String>,
+    pdk_model_dirs: Vec<String>,
     run_lock: Mutex<()>,
+}
+
+fn record_pdk_dir(
+    pdk_dir: &Path,
+    vars: &mut BTreeMap<String, String>,
+    model_dirs: &mut Vec<String>,
+) {
+    let Some(pdk_name) = pdk_dir.file_name().and_then(|s| s.to_str()) else {
+        return;
+    };
+    let ngspice_dir = pdk_dir.join("libs.tech").join("ngspice");
+    if !ngspice_dir.is_dir() {
+        return;
+    }
+    let ng_str = ngspice_dir.to_string_lossy().into_owned();
+    if !model_dirs.contains(&ng_str) {
+        model_dirs.push(ng_str.clone());
+    }
+    if let Some(parent) = pdk_dir.parent() {
+        vars.entry("PDK_ROOT".to_owned())
+            .or_insert_with(|| parent.to_string_lossy().into_owned());
+    }
+    let lower = pdk_name.to_ascii_lowercase();
+    if lower.starts_with("sky130") {
+        vars.entry("SKYWATER_MODELS".to_owned())
+            .or_insert_with(|| ng_str.clone());
+        let stdcells = pdk_dir
+            .join("libs.ref")
+            .join("sky130_fd_sc_hd")
+            .join("spice");
+        if stdcells.is_dir() {
+            vars.entry("SKYWATER_STDCELLS".to_owned())
+                .or_insert_with(|| stdcells.to_string_lossy().into_owned());
+        }
+    } else if lower.starts_with("gf180mcu") {
+        vars.entry("GF180MCU_MODELS".to_owned())
+            .or_insert_with(|| ng_str.clone());
+        vars.entry("180MCU_MODELS".to_owned()).or_insert(ng_str);
+    } else if lower.contains("sg13g2") {
+        let models_sub = ngspice_dir.join("models");
+        let chosen = if models_sub.is_dir() {
+            models_sub.to_string_lossy().into_owned()
+        } else {
+            ng_str
+        };
+        vars.entry("IHP_MODELS".to_owned())
+            .or_insert_with(|| chosen.clone());
+        vars.entry("SG13G2_MODELS".to_owned())
+            .or_insert_with(|| chosen.clone());
+        vars.entry("MODELS_NGSPICE".to_owned()).or_insert(chosen);
+    }
+}
+
+pub(crate) fn derive_pdk_env_from_sandbox_dirs(
+    dirs: &[PathBuf],
+) -> (BTreeMap<String, String>, Vec<String>) {
+    let mut vars = BTreeMap::new();
+    let mut model_dirs = Vec::new();
+    for dir in dirs {
+        if dir.join("libs.tech").join("ngspice").is_dir() {
+            record_pdk_dir(dir, &mut vars, &mut model_dirs);
+            continue;
+        }
+        if dir.file_name().and_then(|s| s.to_str()) == Some("xschem")
+            && let Some(tech) = dir.parent()
+            && tech.file_name().and_then(|s| s.to_str()) == Some("libs.tech")
+            && let Some(pdk_dir) = tech.parent()
+        {
+            record_pdk_dir(pdk_dir, &mut vars, &mut model_dirs);
+            continue;
+        }
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            let mut subdirs: Vec<PathBuf> = entries
+                .filter_map(Result::ok)
+                .map(|e| e.path())
+                .filter(|p| p.is_dir())
+                .collect();
+            subdirs.sort();
+            for sub in subdirs {
+                if sub.join("libs.tech").join("ngspice").is_dir() {
+                    record_pdk_dir(&sub, &mut vars, &mut model_dirs);
+                }
+            }
+        }
+    }
+    (vars, model_dirs)
+}
+
+fn auto_stage_bridge_spiceinit(
+    deck: &str,
+    pdk_model_dirs: &[String],
+    pdk_vars: &BTreeMap<String, String>,
+) -> Option<String> {
+    if pdk_model_dirs.is_empty() {
+        return None;
+    }
+    let matched: Vec<String> = pdk_model_dirs
+        .iter()
+        .filter(|dir| {
+            if deck.contains(dir.as_str()) {
+                return true;
+            }
+            Path::new(dir.as_str())
+                .parent()
+                .and_then(Path::parent)
+                .and_then(|p| p.to_str())
+                .is_some_and(|pdk_root| deck.contains(pdk_root))
+        })
+        .cloned()
+        .collect();
+    if matched.is_empty() {
+        return None;
+    }
+    let (init_path, base_dir) = ferroschem_sim::discover_pdk_spiceinit_checked(&matched, None)
+        .ok()
+        .flatten()?;
+    let file = std::fs::File::open(&init_path).ok()?;
+    let mut buf = Vec::new();
+    file.take((ferroschem_sim::MAX_SPICEINIT_BYTES + 1) as u64)
+        .read_to_end(&mut buf)
+        .ok()?;
+    if buf.len() > ferroschem_sim::MAX_SPICEINIT_BYTES {
+        return None;
+    }
+    let raw = String::from_utf8(buf).ok()?;
+    let sanitized =
+        ferroschem_sim::sanitize_spiceinit(&raw, Some(&base_dir.to_string_lossy()), pdk_vars)
+            .ok()?;
+    (!sanitized.text.trim().is_empty()).then_some(sanitized.text)
 }
 
 /// Strict CORS origin check: never permits `*`, permits loopback `localhost`/`127.0.0.1`
@@ -311,6 +448,7 @@ fn handle_http_connection(mut stream: TcpStream, state: &BridgeState) -> io::Res
                 "openvaf_version": state.openvaf_version,
                 "max_deck_bytes": MAX_DECK_BYTES,
                 "max_raw_bytes": MAX_RAW_BYTES,
+                "pdk_vars": state.pdk_vars,
             }),
         );
     }
@@ -398,7 +536,12 @@ fn handle_http_connection(mut stream: TcpStream, state: &BridgeState) -> io::Res
             }
         };
         let spiceinit = match body_json.get("spiceinit") {
-            None | Some(Value::Null) => None,
+            None | Some(Value::Null) => {
+                auto_stage_bridge_spiceinit(deck, &state.pdk_model_dirs, &state.pdk_vars)
+            }
+            Some(Value::String(s)) if s.trim().is_empty() => {
+                auto_stage_bridge_spiceinit(deck, &state.pdk_model_dirs, &state.pdk_vars)
+            }
             Some(Value::String(s)) => Some(s.clone()),
             Some(_) => {
                 return write_json_response(
@@ -769,6 +912,28 @@ mod tests {
         assert!(cfg.json_startup);
         assert_eq!(cfg.allowed_origins, vec!["https://custom.local".to_owned()]);
         assert!(parse_sim_bridge_args(&["--token".into(), "".into()]).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn derives_pdk_vars_and_model_dirs_from_sandbox_includes() -> Result<(), String> {
+        let tmp = std::env::temp_dir().join(format!(
+            "ferroschem-sim-bridge-pdk-test-{}",
+            std::process::id()
+        ));
+        let ngspice_dir = tmp.join("sky130A").join("libs.tech").join("ngspice");
+        let xschem_dir = tmp.join("sky130A").join("libs.tech").join("xschem");
+        std::fs::create_dir_all(&ngspice_dir).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(&xschem_dir).map_err(|e| e.to_string())?;
+
+        let (vars, model_dirs) = derive_pdk_env_from_sandbox_dirs(&[xschem_dir]);
+        assert_eq!(
+            vars.get("SKYWATER_MODELS").map(String::as_str),
+            Some(ngspice_dir.to_string_lossy().as_ref())
+        );
+        assert_eq!(model_dirs, vec![ngspice_dir.to_string_lossy().into_owned()]);
+
+        let _ = std::fs::remove_dir_all(&tmp);
         Ok(())
     }
 }

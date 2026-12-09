@@ -425,3 +425,92 @@ fn narrow_640x740_top_bar_controls_and_tabs_do_not_overlap() -> Result<(), &'sta
     }
     Ok(())
 }
+
+#[test]
+fn home_sample_preserves_dirty_tab_in_new_tab() -> Result<(), &'static str> {
+    let mut app = FerroSchemUi::new();
+    let divider = builtin_samples()
+        .iter()
+        .find(|s| s.id == "divider_fsch")
+        .ok_or("missing divider_fsch sample")?;
+
+    // Make the initial active tab dirty.
+    app.commit_wire(
+        ferroschem_core::Point::new(0.0, 0.0),
+        ferroschem_core::Point::new(40.0, 0.0),
+        ferroschem_ui_egui::WireElbowMode::HorizontalFirst,
+    );
+    assert!(app.is_active_dirty());
+    let dirty_tab_id = app.active_tab_id();
+    let initial_tabs = app.tab_count();
+
+    // Opening a sample safely must preserve the dirty tab and open the sample in a new tab.
+    app.open_sample_safely(divider);
+    assert_eq!(app.tab_count(), initial_tabs + 1);
+    assert_ne!(app.active_tab_id(), dirty_tab_id);
+    assert!(!app.is_active_dirty());
+    let summaries = app.tab_summaries();
+    assert!(
+        summaries.iter().any(|t| t.id == dirty_tab_id && t.dirty),
+        "original dirty tab must stay open and dirty"
+    );
+
+    // Opening another sample while the active tab is clean reuses the clean tab.
+    let rc = builtin_samples()
+        .iter()
+        .find(|s| s.id == "rc_lowpass")
+        .ok_or("missing rc_lowpass sample")?;
+    app.open_sample_safely(rc);
+    assert_eq!(app.tab_count(), initial_tabs + 1);
+    Ok(())
+}
+
+#[test]
+fn closing_dirty_tab_prompts_confirmation_and_discard_or_cancel_works() -> Result<(), &'static str>
+{
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    let tab1_id = app.active_tab_id();
+    let tab2_id = app.open_new_tab();
+    app.commit_wire(
+        ferroschem_core::Point::new(0.0, 0.0),
+        ferroschem_core::Point::new(40.0, 0.0),
+        ferroschem_ui_egui::WireElbowMode::HorizontalFirst,
+    );
+    assert!(app.is_active_dirty());
+    assert_eq!(app.tab_count(), 2);
+
+    // Requesting close on a dirty tab opens the modal without discarding edits.
+    assert!(!app.request_close_tab(1));
+    assert_eq!(app.tab_count(), 2);
+    let pending = app
+        .pending_tab_close
+        .as_ref()
+        .ok_or("expected pending_tab_close modal state")?;
+    assert_eq!(pending.tab_id, tab2_id);
+
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    assert!(
+        app.last_layout
+            .control_rects
+            .contains_key("modal.close_tab.discard")
+    );
+    assert!(
+        app.last_layout
+            .control_rects
+            .contains_key("modal.close_tab.cancel")
+    );
+
+    // Cancel keeps the dirty tab intact.
+    app.cancel_pending_tab_close();
+    assert!(app.pending_tab_close.is_none());
+    assert_eq!(app.tab_count(), 2);
+
+    // Re-request and confirm discard removes the dirty tab and restores tab 1.
+    assert!(!app.request_close_tab(1));
+    assert!(app.confirm_discard_pending_tab_close());
+    assert!(app.pending_tab_close.is_none());
+    assert_eq!(app.tab_count(), 1);
+    assert_eq!(app.active_tab_id(), tab1_id);
+    Ok(())
+}

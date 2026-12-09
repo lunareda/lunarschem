@@ -502,7 +502,7 @@ impl WebStorageHost {
             .iter()
             .find(|s| s.id == doc_id || s.doc_name == doc_id)
         {
-            ui.load_sample(sample);
+            ui.open_sample_safely(sample);
             ui.view = AppView::Workspace;
             ui.fit_to_view();
             ui.last_command_error = None;

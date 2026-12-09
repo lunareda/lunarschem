@@ -134,6 +134,10 @@
         state() {
           return JSON.parse(ferroschem_state_json());
         },
+        // Queues `cmd` for execution on the next animation frame and returns
+        // `{ ok: true, queued: true }` (or `{ ok: false, error }` for invalid
+        // input). Inspect `lastResult()` after the frame drains for the
+        // command's actual execution outcome.
         dispatch(cmd, params = {}) {
           if (typeof cmd !== "string" || cmd.trim().length === 0) {
             return { ok: false, error: "invalid command: expected non-empty string" };

@@ -29,11 +29,12 @@ use crate::netlist_preview::show_netlist_preview;
 use crate::samples::{BuiltinSample, builtin_samples};
 use crate::script_console::{ScriptConsoleUiState, show_script_console};
 use crate::shell::{
-    show_bottom_nav_pill, show_floating_ribbon, show_history_scrubber, show_top_app_bar,
+    show_bottom_nav_pill, show_floating_ribbon, show_history_scrubber,
+    show_pending_tab_close_modal, show_top_app_bar,
 };
 use crate::sim_panel::{SimUiState, show_sim_drawer};
 use crate::symbol_inspector::{SymbolInspectorDrafts, sync_symbol_inspector_drafts};
-use crate::tabs::{PlatformRequest, TabSlot};
+use crate::tabs::{PendingTabClose, PlatformRequest, TabSlot};
 use crate::theme::{UiTheme, UiThemeId};
 pub use crate::types::{
     ActiveTool, AppView, CanvasPerfStats, DragAction, DragMoveState, HomeSection, NavigationConfig,
@@ -122,8 +123,10 @@ pub struct FerroSchemUi {
     pub(crate) tabs: Vec<TabSlot>,
     pub(crate) active_tab: usize,
     pub(crate) next_tab_id: u64,
+    pub pending_tab_close: Option<PendingTabClose>,
     pub(crate) platform_requests: Vec<PlatformRequest>,
     pub(crate) library_provider: Option<Arc<dyn LibraryProvider>>,
+    pub(crate) pdk_vars_override: BTreeMap<String, String>,
 }
 
 impl Default for FerroSchemUi {
@@ -222,8 +225,10 @@ impl FerroSchemUi {
             tabs: vec![TabSlot::Active { id: 1 }],
             active_tab: 0,
             next_tab_id: 2,
+            pending_tab_close: None,
             platform_requests: Vec::new(),
             library_provider: None,
+            pdk_vars_override: BTreeMap::new(),
         }
     }
 
@@ -231,13 +236,40 @@ impl FerroSchemUi {
     pub fn set_library_provider(&mut self, provider: Option<Arc<dyn LibraryProvider>>) {
         self.library_provider = provider.clone();
         self.session.set_library_provider(provider.clone());
+        if !self.pdk_vars_override.is_empty() {
+            self.session.sync_pdk_vars(&self.pdk_vars_override, true);
+        }
         self.scene_cache = None;
         for slot in &mut self.tabs {
             if let TabSlot::Inactive(tab) = slot {
                 tab.session.set_library_provider(provider.clone());
+                if !self.pdk_vars_override.is_empty() {
+                    tab.session.sync_pdk_vars(&self.pdk_vars_override, true);
+                }
             }
         }
         self.component_picker.invalidate_cache();
+        self.cached_revision = None;
+        self.sync_from_revision();
+    }
+
+    /// Synchronize host-discovered PDK variables (for example from `sim-bridge` `/health`)
+    /// across all open and future workspace tabs.
+    pub fn sync_pdk_vars(&mut self, vars: &BTreeMap<String, String>, override_existing: bool) {
+        if vars.is_empty() {
+            return;
+        }
+        for (k, v) in vars {
+            if override_existing || !self.pdk_vars_override.contains_key(k) {
+                self.pdk_vars_override.insert(k.clone(), v.clone());
+            }
+        }
+        self.session.sync_pdk_vars(vars, override_existing);
+        for slot in &mut self.tabs {
+            if let TabSlot::Inactive(tab) = slot {
+                tab.session.sync_pdk_vars(vars, override_existing);
+            }
+        }
         self.cached_revision = None;
         self.sync_from_revision();
     }
@@ -248,6 +280,14 @@ impl FerroSchemUi {
             let _ = self.register_symbol_text(sym_name, sym_text);
         }
         let _ = self.load_document_text(sample.doc_name, sample.text);
+    }
+
+    /// Open a built-in [`BuiltinSample`] without discarding unsaved edits in the active tab.
+    pub fn open_sample_safely(&mut self, sample: &BuiltinSample) {
+        if self.is_active_dirty() {
+            self.open_new_tab();
+        }
+        self.load_sample(sample);
     }
 
     /// Create a fresh empty schematic document via `doc.load`.
@@ -728,6 +768,7 @@ impl FerroSchemUi {
             }
             AppView::Workspace => self.show_workspace(ctx, &theme, &mut layout),
         }
+        show_pending_tab_close_modal(self, ctx, &theme, &mut layout);
         self.last_layout = layout;
     }
 

@@ -42,7 +42,7 @@ mod sim_query;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
-use ferroschem_core::{Document, Point, Properties, Schematic};
+use ferroschem_core::{Document, Point, Properties, Schematic, SymbolResolver};
 use ferroschem_render::MemoryLibrary;
 use ferroschem_sim::{AnalysisConfig, CornerSpec, SimBackend};
 use ferroschem_waveform::WaveformDataset;
@@ -249,6 +249,16 @@ impl Session {
         }
     }
 
+    /// Merge PDK environment variables into the active `ScriptRuntime` (e.g. from `sim-bridge`
+    /// `/health` or host configuration) and bump revision so netlists re-evaluate.
+    pub fn sync_pdk_vars(&mut self, vars: &BTreeMap<String, String>, override_existing: bool) {
+        if vars.is_empty() {
+            return;
+        }
+        self.script_runtime.sync_pdk_vars(vars, override_existing);
+        self.bump_revision();
+    }
+
     /// Materialize a lazy external symbol from the attached [`LibraryProvider`] into
     /// `external_symbols` if not already resolved by project, cache, or built-ins.
     pub fn ensure_symbol_loaded(&mut self, sym_ref: &str) -> bool {
@@ -264,39 +274,142 @@ impl Session {
         builtin_fundamentals().memory.contains_symbol(sym_ref)
     }
 
-    /// Ensure all symbols referenced by the active schematic and any loaded subcircuit
-    /// sheets in `self.library` are materialized from the attached [`LibraryProvider`],
-    /// and evaluate any `*.tcl(@param\)` generator symbols.
+    /// Materialize a lazy external subcircuit schematic from the attached [`LibraryProvider`]
+    /// into `external_symbols` if not already loaded in `project` or `external_symbols`.
+    pub fn ensure_schematic_loaded(&mut self, schematic_ref: &str) -> bool {
+        if schematic_ref.trim().is_empty() {
+            return false;
+        }
+        if self.library.contains_schematic(schematic_ref)
+            || self.external_symbols.contains_schematic(schematic_ref)
+        {
+            return true;
+        }
+        if let Some(provider) = &self.library_provider
+            && let Ok(Some((canonical_key, sch))) = provider.load_schematic(schematic_ref)
+        {
+            self.external_symbols.insert_schematic(canonical_key, sch);
+            return true;
+        }
+        false
+    }
+
+    /// Materialize the symbol and any matching subcircuit schematic for one placed instance.
+    pub(crate) fn ensure_instance_subcircuit_loaded(
+        &mut self,
+        inst_symbol: &str,
+        inst_props: &ferroschem_core::Properties,
+        attempted_schs: &mut BTreeSet<String>,
+    ) -> bool {
+        let mut loaded_any = false;
+        if let Some(explicit) = inst_props.get("schematic") {
+            if let Some(expanded) = ferroschem_core::expand_generator_ref(explicit, inst_props)
+                && attempted_schs.insert(expanded.clone())
+                && self.ensure_schematic_loaded(&expanded)
+            {
+                loaded_any = true;
+            }
+            if attempted_schs.insert(explicit.to_owned()) && self.ensure_schematic_loaded(explicit)
+            {
+                loaded_any = true;
+            }
+        }
+        if let Some(sym_sch) = self
+            .resolver()
+            .resolve_symbol(inst_symbol)
+            .and_then(|sym| sym.props.get("schematic").map(str::to_owned))
+        {
+            if let Some(expanded) = ferroschem_core::expand_generator_ref(&sym_sch, inst_props)
+                && attempted_schs.insert(expanded.clone())
+                && self.ensure_schematic_loaded(&expanded)
+            {
+                loaded_any = true;
+            }
+            if attempted_schs.insert(sym_sch.clone()) && self.ensure_schematic_loaded(&sym_sch) {
+                loaded_any = true;
+            }
+        }
+        let norm = inst_symbol.trim().replace('\\', "/");
+        let clean = norm.strip_prefix("./").unwrap_or(&norm);
+        if !clean.is_empty() && !ferroschem_core::is_generator_ref(clean) {
+            let stem = clean
+                .strip_suffix(".sym")
+                .or_else(|| clean.strip_suffix(".fsym"))
+                .unwrap_or(clean);
+            for ext in [".sch", ".fsch"] {
+                let candidate = format!("{stem}{ext}");
+                if attempted_schs.insert(candidate.clone())
+                    && self.ensure_schematic_loaded(&candidate)
+                {
+                    loaded_any = true;
+                }
+            }
+        }
+        loaded_any
+    }
+
+    /// Ensure all symbols and subcircuit schematics referenced by the active schematic and any
+    /// loaded subcircuit sheets are materialized from the attached [`LibraryProvider`], and
+    /// evaluate any `*.tcl(@param)` generator symbols.
     pub(crate) fn ensure_all_sheet_symbols_loaded(&mut self) {
         const MAX_LAZY_SHEET_SYMBOLS: usize = 4_096;
+        const MAX_HIERARCHY_PASSES: usize = 16;
         if self.library_provider.is_some() {
-            let mut refs = BTreeSet::new();
-            if let Some(sch) = self.document.as_schematic() {
-                for inst in &sch.instances {
-                    if refs.len() >= MAX_LAZY_SHEET_SYMBOLS {
-                        break;
-                    }
-                    if inst.embedded_symbol.is_none()
-                        && !ferroschem_core::is_generator_ref(&inst.symbol)
-                    {
-                        refs.insert(inst.symbol.clone());
-                    }
-                }
-            }
-            for (_, sub_sch) in self.library.schematics() {
-                for inst in &sub_sch.instances {
-                    if refs.len() >= MAX_LAZY_SHEET_SYMBOLS {
-                        break;
-                    }
-                    if inst.embedded_symbol.is_none()
-                        && !ferroschem_core::is_generator_ref(&inst.symbol)
-                    {
-                        refs.insert(inst.symbol.clone());
+            let mut attempted_syms = BTreeSet::new();
+            let mut attempted_schs = BTreeSet::new();
+            for _pass in 0..MAX_HIERARCHY_PASSES {
+                let mut pending_insts: Vec<(String, ferroschem_core::Properties)> = Vec::new();
+                if let Some(sch) = self.document.as_schematic() {
+                    for inst in &sch.instances {
+                        if pending_insts.len() >= MAX_LAZY_SHEET_SYMBOLS {
+                            break;
+                        }
+                        if inst.embedded_symbol.is_none()
+                            && !ferroschem_core::is_generator_ref(&inst.symbol)
+                        {
+                            pending_insts.push((inst.symbol.clone(), inst.props.clone()));
+                        }
                     }
                 }
-            }
-            for sym_ref in refs {
-                let _ = self.ensure_symbol_loaded(&sym_ref);
+                for (_, sub_sch) in self.library.schematics() {
+                    for inst in &sub_sch.instances {
+                        if pending_insts.len() >= MAX_LAZY_SHEET_SYMBOLS {
+                            break;
+                        }
+                        if inst.embedded_symbol.is_none()
+                            && !ferroschem_core::is_generator_ref(&inst.symbol)
+                        {
+                            pending_insts.push((inst.symbol.clone(), inst.props.clone()));
+                        }
+                    }
+                }
+                for (_, sub_sch) in self.external_symbols.schematics() {
+                    for inst in &sub_sch.instances {
+                        if pending_insts.len() >= MAX_LAZY_SHEET_SYMBOLS {
+                            break;
+                        }
+                        if inst.embedded_symbol.is_none()
+                            && !ferroschem_core::is_generator_ref(&inst.symbol)
+                        {
+                            pending_insts.push((inst.symbol.clone(), inst.props.clone()));
+                        }
+                    }
+                }
+
+                let mut loaded_this_pass = false;
+                for (sym_ref, props) in pending_insts {
+                    if attempted_syms.insert(sym_ref.clone()) && self.ensure_symbol_loaded(&sym_ref)
+                    {
+                        loaded_this_pass = true;
+                    }
+                    if self.ensure_instance_subcircuit_loaded(&sym_ref, &props, &mut attempted_schs)
+                    {
+                        loaded_this_pass = true;
+                    }
+                }
+                if !loaded_this_pass {
+                    break;
+                }
             }
         }
         self.materialize_generator_symbols();
@@ -314,6 +427,14 @@ impl Session {
             }
         }
         for (_, sub_sch) in self.library.schematics() {
+            for inst in &sub_sch.instances {
+                if inst.embedded_symbol.is_none() && ferroschem_core::is_generator_ref(&inst.symbol)
+                {
+                    pending.push((inst.symbol.clone(), inst.props.clone()));
+                }
+            }
+        }
+        for (_, sub_sch) in self.external_symbols.schematics() {
             for inst in &sub_sch.instances {
                 if inst.embedded_symbol.is_none() && ferroschem_core::is_generator_ref(&inst.symbol)
                 {

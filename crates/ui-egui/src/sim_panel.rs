@@ -415,11 +415,7 @@ impl FerroSchemUi {
                                 let summary = self
                                     .session
                                     .sim_dataset()
-                                    .and_then(|d| d.plots.first())
-                                    .map_or_else(
-                                        || "completed".to_owned(),
-                                        |p| format!("{} ({} pts)", p.plot_name, p.point_count()),
-                                    );
+                                    .map_or_else(|| "completed".to_owned(), format_dataset_status);
                                 self.sim_ui.status = SimRunStatus::Completed {
                                     summary,
                                     duration_ms: delivery.duration_ms,
@@ -879,6 +875,26 @@ impl FerroSchemUi {
     }
 }
 
+fn format_dataset_status(dataset: &ferroschem_waveform::WaveformDataset) -> String {
+    match dataset.plots.as_slice() {
+        [] => "completed".to_owned(),
+        [only] => format!("{} ({} pts)", only.plot_name, only.point_count()),
+        [first, second] => format!(
+            "{} ({} pts), {} ({} pts)",
+            first.plot_name,
+            first.point_count(),
+            second.plot_name,
+            second.point_count()
+        ),
+        [first, rest @ ..] => format!(
+            "{} ({} pts) + {} more",
+            first.plot_name,
+            first.point_count(),
+            rest.len()
+        ),
+    }
+}
+
 fn find_net_anchor_point(
     net_name: &str,
     sch: &ferroschem_core::Schematic,
@@ -1272,13 +1288,18 @@ pub fn show_sim_drawer(
                         if ui_state.sim_ui.show_log_preview {
                             if let Some(log) = ui_state.session.sim_last_log() {
                                 let mut log_str = log.to_owned();
-                                ui.add(
-                                    egui::TextEdit::multiline(&mut log_str)
-                                        .id_salt("sim_drawer_log_text")
-                                        .desired_rows(5)
-                                        .desired_width(drawer_w - 28.0)
-                                        .font(egui::TextStyle::Monospace),
-                                );
+                                egui::ScrollArea::vertical()
+                                    .id_salt("sim_drawer_log_scroll")
+                                    .max_height(130.0)
+                                    .show(ui, |ui| {
+                                        ui.add(
+                                            egui::TextEdit::multiline(&mut log_str)
+                                                .id_salt("sim_drawer_log_text")
+                                                .desired_rows(5)
+                                                .desired_width(drawer_w - 36.0)
+                                                .font(egui::TextStyle::Monospace),
+                                        );
+                                    });
                             } else {
                                 ui.label(
                                     RichText::new("No ngspice log yet — run simulation [F5].")
@@ -1294,13 +1315,18 @@ pub fn show_sim_drawer(
                                 .or_else(|| ui_state.session.sim_last_deck())
                             {
                                 let mut deck_str = deck.to_owned();
-                                ui.add(
-                                    egui::TextEdit::multiline(&mut deck_str)
-                                        .id_salt("sim_drawer_deck_text")
-                                        .desired_rows(5)
-                                        .desired_width(drawer_w - 28.0)
-                                        .font(egui::TextStyle::Monospace),
-                                );
+                                egui::ScrollArea::vertical()
+                                    .id_salt("sim_drawer_deck_scroll")
+                                    .max_height(130.0)
+                                    .show(ui, |ui| {
+                                        ui.add(
+                                            egui::TextEdit::multiline(&mut deck_str)
+                                                .id_salt("sim_drawer_deck_text")
+                                                .desired_rows(5)
+                                                .desired_width(drawer_w - 36.0)
+                                                .font(egui::TextStyle::Monospace),
+                                        );
+                                    });
                             } else {
                                 ui.label(
                                     RichText::new("No prepared SPICE deck yet — run simulation [F5].")

@@ -3,7 +3,7 @@
 //! supporting lazy `ngspice-wasm` Web Worker runs (with `MEMFS` library models)
 //! and opt-in Local Power Mode (`ferroschem-cli sim-bridge`) `fetch` runs.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::{Arc, Mutex};
 
@@ -140,6 +140,13 @@ impl fmt::Debug for WebSimAction {
     }
 }
 
+/// Health check payload returned by `ferroschem-cli sim-bridge` `GET /health`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BridgeHealthInfo {
+    pub version: String,
+    pub pdk_vars: BTreeMap<String, String>,
+}
+
 /// Asynchronous Web simulation or bridge health event delivered back to `WebApp::update`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WebSimEvent {
@@ -148,7 +155,7 @@ pub enum WebSimEvent {
         tab_id: u64,
         outcome: Result<SimDelivery, String>,
     },
-    BridgeHealth(Result<String, String>),
+    BridgeHealth(Result<BridgeHealthInfo, String>),
 }
 
 #[derive(Debug, Default)]
@@ -394,7 +401,15 @@ impl WebSimHost {
                     applied = applied.saturating_add(1);
                 }
                 WebSimEvent::BridgeHealth(result) => {
-                    ui.deliver_sim_bridge_health(result);
+                    match result {
+                        Ok(info) => {
+                            ui.deliver_sim_bridge_health(Ok(info.version));
+                            if !info.pdk_vars.is_empty() {
+                                ui.sync_pdk_vars(&info.pdk_vars, true);
+                            }
+                        }
+                        Err(err) => ui.deliver_sim_bridge_health(Err(err)),
+                    }
                     applied = applied.saturating_add(1);
                 }
             }
@@ -533,7 +548,15 @@ mod tests {
             }
             match action {
                 WebSimAction::CheckBridgeHealth { .. } => {
-                    channel.push_event(WebSimEvent::BridgeHealth(Ok("ngspice-47".to_owned())));
+                    let mut pdk_vars = BTreeMap::new();
+                    pdk_vars.insert(
+                        "SKYWATER_MODELS".to_owned(),
+                        "/pdk/sky130A/libs.tech/ngspice".to_owned(),
+                    );
+                    channel.push_event(WebSimEvent::BridgeHealth(Ok(BridgeHealthInfo {
+                        version: "ngspice-47".to_owned(),
+                        pdk_vars,
+                    })));
                 }
                 WebSimAction::RunBridge { request, .. } => {
                     channel.push_event(WebSimEvent::RunFinished {
@@ -584,6 +607,15 @@ mod tests {
             Some(&WebBridgeHealth::Connected {
                 version: "ngspice-47".to_owned()
             })
+        );
+        assert_eq!(
+            ui.session
+                .project_config()
+                .pdk
+                .vars
+                .get("SKYWATER_MODELS")
+                .map(String::as_str),
+            Some("/pdk/sky130A/libs.tech/ngspice")
         );
 
         ui.trigger_run_sim();

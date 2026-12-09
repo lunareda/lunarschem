@@ -82,8 +82,8 @@ pub use script_console::{
 };
 pub use sim_panel::{SimUiState, analysis_mode_label};
 pub use tabs::{
-    PlatformRequest, RestoredTabInput, TabSummary, WorkspaceTab, file_name_from_path,
-    infer_export_format, suggested_netlist_name,
+    PendingTabClose, PlatformRequest, RestoredTabInput, TabSummary, WorkspaceTab,
+    file_name_from_path, infer_export_format, suggested_netlist_name,
 };
 pub use theme::{UiTheme, UiThemeId};
 pub use types::{

@@ -524,6 +524,10 @@ impl FerroSchemUi {
             return;
         }
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
+            if self.pending_tab_close.is_some() {
+                self.cancel_pending_tab_close();
+                return;
+            }
             if self.component_picker.open {
                 self.close_component_picker();
                 return;
@@ -619,7 +623,7 @@ impl FerroSchemUi {
             }
             if ctx.input(|i| i.key_pressed(Key::W)) {
                 let idx = self.active_tab_index();
-                let _ = self.close_tab(idx);
+                let _ = self.request_close_tab(idx);
                 return;
             }
             if ctx.input(|i| i.key_pressed(Key::Z)) {

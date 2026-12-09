@@ -79,6 +79,9 @@ pub trait LibraryProvider: Send + Sync + std::fmt::Debug {
     fn libraries(&self) -> &[LibraryInfo];
     fn entries(&self) -> &[CatalogEntry];
     fn load_symbol(&self, symbol_ref: &str) -> Result<Option<(String, Symbol)>, String>;
+    fn load_schematic(&self, _schematic_ref: &str) -> Result<Option<(String, Schematic)>, String> {
+        Ok(None)
+    }
     fn load_script(&self, _script_ref: &str) -> Result<Option<(String, String)>, String> {
         Ok(None)
     }
@@ -107,7 +110,9 @@ impl SymbolResolver for SessionResolver<'_> {
     }
 
     fn resolve_subcircuit(&self, schematic_ref: &str) -> Option<&Schematic> {
-        self.project.resolve_subcircuit(schematic_ref)
+        self.project
+            .resolve_subcircuit(schematic_ref)
+            .or_else(|| self.external.resolve_subcircuit(schematic_ref))
     }
 }
 

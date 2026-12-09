@@ -346,6 +346,21 @@ impl Session {
             ));
         };
 
+        let (inst_symbol, inst_props) = {
+            let inst = sch
+                .instances
+                .get(inst_idx)
+                .ok_or_else(|| EngineError::InvalidParams("instance index out of bounds".into()))?;
+            (inst.symbol.clone(), inst.props.clone())
+        };
+        let _ = self.ensure_symbol_loaded(&inst_symbol);
+        let mut attempted_schs = BTreeSet::new();
+        let _ =
+            self.ensure_instance_subcircuit_loaded(&inst_symbol, &inst_props, &mut attempted_schs);
+
+        let sch = self.document.as_schematic().ok_or_else(|| {
+            EngineError::InvalidParams("cannot descend into a standalone symbol".into())
+        })?;
         let inst = sch
             .instances
             .get(inst_idx)

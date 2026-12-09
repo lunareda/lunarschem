@@ -431,6 +431,16 @@ impl WaveformUiState {
         if !self.overlay_plot_indices.is_empty() && !self.overlay_plot_indices.contains(&plot_idx) {
             self.overlay_plot_indices.insert(0, plot_idx);
         }
+        if let Some(plot) = dataset.plots.get(plot_idx) {
+            for pane in &mut self.panes {
+                pane.traces
+                    .retain(|tr| resolve_trace_signal(plot, &tr.expr).is_ok());
+            }
+            if self.panes.is_empty() || self.total_trace_count() == 0 {
+                self.seed_default_traces(plot);
+            }
+            self.reset_cursors_to_plot(plot);
+        }
         self.reset_all_zoom();
         Ok(())
     }
@@ -501,7 +511,7 @@ impl WaveformUiState {
             .retain(|idx| compatible.contains(idx));
 
         if self.dataset_revision != Some(revision) {
-            if self.panes.is_empty() {
+            if self.panes.is_empty() || self.total_trace_count() == 0 {
                 self.seed_default_traces(plot);
             }
             let has_multi_corner = compatible.len() > 1

@@ -527,3 +527,116 @@ fn materializes_tcl_generator_symbols_for_netlist_and_render()
     );
     Ok(())
 }
+
+#[test]
+fn library_provider_loads_subcircuits_and_builtin_launcher_resolves()
+-> Result<(), Box<dyn std::error::Error>> {
+    use ferroschem_engine::{CatalogEntry, LibraryInfo, LibraryKind, LibraryProvider};
+    use std::sync::Arc;
+
+    #[derive(Debug)]
+    struct MockSubcktProvider {
+        libs: Vec<LibraryInfo>,
+        entries: Vec<CatalogEntry>,
+        sym_text: String,
+        sch_text: String,
+    }
+
+    impl LibraryProvider for MockSubcktProvider {
+        fn libraries(&self) -> &[LibraryInfo] {
+            &self.libs
+        }
+        fn entries(&self) -> &[CatalogEntry] {
+            &self.entries
+        }
+        fn load_symbol(
+            &self,
+            symbol_ref: &str,
+        ) -> Result<Option<(String, ferroschem_core::Symbol)>, String> {
+            if symbol_ref.ends_with("sub_block.sym") || symbol_ref == "sub_block" {
+                Ok(Some((
+                    "sub_block.sym".to_owned(),
+                    ferroschem_format::parse_symbol(&self.sym_text).map_err(|e| e.to_string())?,
+                )))
+            } else {
+                Ok(None)
+            }
+        }
+        fn load_schematic(
+            &self,
+            schematic_ref: &str,
+        ) -> Result<Option<(String, ferroschem_core::Schematic)>, String> {
+            if schematic_ref.ends_with("sub_block.sch") || schematic_ref == "sub_block" {
+                Ok(Some((
+                    "sub_block.sch".to_owned(),
+                    ferroschem_format::parse_schematic(&self.sch_text)
+                        .map_err(|e| e.to_string())?,
+                )))
+            } else {
+                Ok(None)
+            }
+        }
+    }
+
+    let sub_sym = r#"v {xschem version=3.4.8 file_version=1.2}
+K {type=subcircuit
+format="@name @pinlist @symname"
+template="name=X1"}
+B 5 -42.5 -2.5 -37.5 2.5 {name=A dir=in}
+B 5 37.5 -2.5 42.5 2.5 {name=Y dir=out}
+L 4 -40 0 -20 0 {}
+L 4 20 0 40 0 {}
+"#;
+    let sub_sch = r#"v {xschem version=3.4.8 file_version=1.2}
+C {devices/ipin.sym} -40 0 0 0 {name=pA lab=A}
+C {devices/opin.sym} 40 0 0 0 {name=pY lab=Y}
+C {devices/res.sym} 0 0 1 0 {name=R1 value=1k m=1}
+N -40 0 -30 0 {lab=A}
+N 30 0 40 0 {lab=Y}
+"#;
+    let top_sch = r#"v {xschem version=3.4.8 file_version=1.2}
+C {devices/launcher.sym} -100 -80 0 0 {name=h1 descr="Docs"}
+C {sub_block.sym} 0 0 0 0 {name=X1}
+C {devices/vsource.sym} -80 40 0 0 {name=V1 value="dc 1"}
+N -80 10 -40 0 {lab=VIN}
+N -80 70 -80 90 {lab=0}
+C {devices/gnd.sym} -80 90 0 0 {name=g1 lab=0}
+N 40 0 80 0 {lab=VOUT}
+"#;
+
+    let mut session = ferroschem_engine::Session::new();
+    let provider = Arc::new(MockSubcktProvider {
+        libs: vec![LibraryInfo {
+            name: "mock".to_owned(),
+            kind: LibraryKind::User,
+            root_path: None,
+            symbol_count: 1,
+            model_dirs: Vec::new(),
+        }],
+        entries: Vec::new(),
+        sym_text: sub_sym.to_owned(),
+        sch_text: sub_sch.to_owned(),
+    });
+    session.set_library_provider(Some(provider));
+    session.execute(
+        "doc.load",
+        &serde_json::json!({ "name": "top.sch", "text": top_sch }),
+    )?;
+
+    let net = session.execute("netlist.spice", &serde_json::json!({}))?;
+    let spice = net["spice"].as_str().ok_or("missing spice")?;
+    assert!(spice.contains(".subckt sub_block A Y"), "got:\n{spice}");
+    assert!(spice.contains("X1 VIN VOUT sub_block"), "got:\n{spice}");
+    assert_eq!(
+        net["diagnostics"].as_array().map(Vec::len),
+        Some(0),
+        "unexpected diagnostics: {:?}",
+        net["diagnostics"]
+    );
+
+    let descended = session.execute("hier.descend", &serde_json::json!({ "instance": "X1" }))?;
+    assert_eq!(descended["depth"], serde_json::json!(1));
+    assert_eq!(descended["document"], serde_json::json!("sub_block.sch"));
+    session.execute("hier.ascend", &serde_json::json!({}))?;
+    Ok(())
+}

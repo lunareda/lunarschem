@@ -247,6 +247,6 @@ mod wasm_entry {
                 }
             };
         shared_bridge().enqueue(parsed_cmd, parsed_params);
-        json!({ "ok": true }).to_string()
+        json!({ "ok": true, "queued": true }).to_string()
     }
 }

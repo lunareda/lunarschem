@@ -35,6 +35,13 @@ pub fn is_symbol_filename(filename: &str) -> bool {
     lower.ends_with(".sym") || lower.ends_with(".fsym")
 }
 
+/// Returns `true` when `filename` uses a schematic extension (`.sch` or `.fsch`).
+#[must_use]
+pub fn is_schematic_filename(filename: &str) -> bool {
+    let lower = filename.trim().to_ascii_lowercase();
+    lower.ends_with(".sch") || lower.ends_with(".fsch")
+}
+
 /// Origin of a batch of incoming browser files (determines how standalone `.sym`
 /// files are handled when a schematic is already open).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -215,6 +222,7 @@ pub struct WebFileIoHost {
     channel: WebFileChannel,
     tab_handles: BTreeMap<u64, u32>,
     symbol_cache: BTreeMap<String, String>,
+    schematic_cache: BTreeMap<String, String>,
     symbol_cache_version: u64,
     custom_dispatcher: Option<CustomFileDispatcher>,
 }
@@ -232,6 +240,7 @@ impl WebFileIoHost {
             channel: WebFileChannel::new(),
             tab_handles: BTreeMap::new(),
             symbol_cache: BTreeMap::new(),
+            schematic_cache: BTreeMap::new(),
             symbol_cache_version: 0,
             custom_dispatcher: None,
         }
@@ -244,6 +253,7 @@ impl WebFileIoHost {
             channel: WebFileChannel::new(),
             tab_handles: BTreeMap::new(),
             symbol_cache: BTreeMap::new(),
+            schematic_cache: BTreeMap::new(),
             symbol_cache_version: 0,
             custom_dispatcher: Some(Box::new(dispatcher)),
         }
@@ -600,6 +610,14 @@ impl WebFileIoHost {
         if cache_mutated {
             self.symbol_cache_version = self.symbol_cache_version.saturating_add(1);
         }
+        for (sch_name, sch_text, _) in &decoded_schematics {
+            if self.schematic_cache.len() < MAX_CACHED_SYMBOLS
+                || self.schematic_cache.contains_key(sch_name)
+            {
+                self.schematic_cache
+                    .insert(sch_name.clone(), sch_text.clone());
+            }
+        }
 
         let mut last_err: Option<String> = None;
 
@@ -610,7 +628,7 @@ impl WebFileIoHost {
                         if let Some(hid) = handle_id {
                             self.tab_handles.insert(tab_id, hid);
                         }
-                        self.register_cached_symbols_into_active(ui, &mut last_err);
+                        self.register_cached_assets_into_active(ui, &mut last_err);
                         ui.view = AppView::Workspace;
                         ui.fit_to_view();
                     }
@@ -659,7 +677,7 @@ impl WebFileIoHost {
         }
     }
 
-    fn register_cached_symbols_into_active(
+    fn register_cached_assets_into_active(
         &self,
         ui: &mut FerroSchemUi,
         last_err: &mut Option<String>,
@@ -667,6 +685,11 @@ impl WebFileIoHost {
         for (sym_name, sym_text) in &self.symbol_cache {
             if let Err(err) = ui.register_symbol_text(sym_name, sym_text) {
                 *last_err = Some(format!("failed to register symbol `{sym_name}`: {err}"));
+            }
+        }
+        for (sch_name, sch_text) in &self.schematic_cache {
+            if let Err(err) = ui.register_schematic_text(sch_name, sch_text) {
+                *last_err = Some(format!("failed to register schematic `{sch_name}`: {err}"));
             }
         }
         ui.sync_from_revision();
@@ -1009,5 +1032,29 @@ C {res.sym} 0 0 0 0 {name=R1 value=10k}
         }
         file_host.prune_closed_tabs(&ui);
         assert!(!file_host.has_file_handle(sym_tab_id));
+    }
+
+    #[test]
+    fn batch_drop_registers_companion_subcircuit_schematics_for_hierarchy() {
+        let sub_sym = "v {xschem version=3.4.8 file_version=1.2}\nK {type=subcircuit\nformat=\"@name @pinlist @symname\"\ntemplate=\"name=X1\"}\nB 5 -2.5 -2.5 2.5 2.5 {name=A dir=inout}\n";
+        let sub_sch = "v {xschem version=3.4.8 file_version=1.2}\nC {devices/iopin.sym} -20 0 0 0 {name=pA lab=A}\nC {devices/res.sym} 0 0 0 0 {name=R1 value=1k m=1}\nN -20 0 0 0 {lab=A}\n";
+        let top_sch =
+            "v {xschem version=3.4.8 file_version=1.2}\nC {sub_cell.sym} 0 0 0 0 {name=X1}\n";
+
+        let mut file_host = WebFileIoHost::new();
+        let mut ui = FerroSchemUi::new();
+        file_host.ingest_dropped_files(
+            &mut ui,
+            vec![
+                WebPickedFile::from_bytes("sub_cell.sym", sub_sym.as_bytes().to_vec(), None),
+                WebPickedFile::from_bytes("sub_cell.sch", sub_sch.as_bytes().to_vec(), None),
+                WebPickedFile::from_bytes("top.sch", top_sch.as_bytes().to_vec(), None),
+            ],
+        );
+        assert_eq!(ui.session.document_name.as_deref(), Some("top.sch"));
+        assert!(ui.session.library.contains_symbol("sub_cell.sym"));
+        assert!(ui.session.library.contains_schematic("sub_cell.sch"));
+        assert!(ui.descend_hierarchy("X1").is_ok());
+        assert_eq!(ui.session.document_name.as_deref(), Some("sub_cell.sch"));
     }
 }

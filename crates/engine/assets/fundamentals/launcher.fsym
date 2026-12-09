@@ -1,0 +1,9 @@
+(ferroschem_sym
+  (version 1)
+  (comment "SPDX-License-Identifier: GPL-3.0-or-later")
+  (prop "type" "launcher")
+  (prop "template" "name=h1 descr=\"Launcher\"")
+  (prop "description" "Schematic documentation / interactive action launcher (ignored during netlisting)")
+  (rect (layer symbol_body) (from -60 -15) (to 60 15))
+  (text "@descr" (layer text) (at -52 -4) (rot 0) (flip false) (scale 0.22 0.22))
+)

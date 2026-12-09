@@ -170,6 +170,14 @@ pub struct RestoredTabInput {
     pub dirty: bool,
 }
 
+/// Pending confirmation prompt when closing a tab with unsaved edits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingTabClose {
+    pub index: usize,
+    pub tab_id: u64,
+    pub title: String,
+}
+
 /// Slot inside [`FerroSchemUi`]'s tab vector: exactly one slot is [`TabSlot::Active`],
 /// whose live fields sit directly on [`FerroSchemUi`].
 pub(crate) enum TabSlot {
@@ -325,6 +333,9 @@ impl FerroSchemUi {
     pub fn open_new_tab(&mut self) -> u64 {
         let mut session = Session::new();
         session.set_library_provider(self.library_provider.clone());
+        if !self.pdk_vars_override.is_empty() {
+            session.sync_pdk_vars(&self.pdk_vars_override, true);
+        }
         self.seed_edited_symbols(&mut session);
         let _ = session.execute(
             "doc.load",
@@ -337,6 +348,9 @@ impl FerroSchemUi {
     pub fn open_new_symbol_tab(&mut self) -> u64 {
         let mut session = Session::new();
         session.set_library_provider(self.library_provider.clone());
+        if !self.pdk_vars_override.is_empty() {
+            session.sync_pdk_vars(&self.pdk_vars_override, true);
+        }
         self.seed_edited_symbols(&mut session);
         let _ = session.execute(
             "doc.new",
@@ -464,6 +478,9 @@ impl FerroSchemUi {
     ) -> Result<u64, String> {
         let mut session = Session::new();
         session.set_library_provider(self.library_provider.clone());
+        if !self.pdk_vars_override.is_empty() {
+            session.sync_pdk_vars(&self.pdk_vars_override, true);
+        }
         self.seed_edited_symbols(&mut session);
         session
             .execute("doc.load", &json!({ "name": name, "text": text }))
@@ -495,6 +512,9 @@ impl FerroSchemUi {
         for item in tabs {
             let mut session = Session::new();
             session.set_library_provider(self.library_provider.clone());
+            if !self.pdk_vars_override.is_empty() {
+                session.sync_pdk_vars(&self.pdk_vars_override, true);
+            }
             // Seed built-in sample symbols so restored built-in schematics keep full graphics.
             for sample in builtin_samples() {
                 for &(sym_name, sym_text) in sample.symbols {
@@ -568,6 +588,7 @@ impl FerroSchemUi {
             let _ = self.swap_active_tab(active);
             self.tabs = new_slots;
             self.active_tab = target_active;
+            self.pending_tab_close = None;
             self.reset_transient_state();
             self.inspector_draft_key = None;
             self.sync_from_revision();
@@ -604,6 +625,42 @@ impl FerroSchemUi {
         true
     }
 
+    /// Request closing the tab at `index`, prompting for confirmation if it has unsaved edits.
+    ///
+    /// Returns `true` when the tab was closed immediately, or `false` when confirmation is pending
+    /// or `index` is out of range.
+    pub fn request_close_tab(&mut self, index: usize) -> bool {
+        let summaries = self.tab_summaries();
+        let Some(summary) = summaries.get(index) else {
+            return false;
+        };
+        if !summary.dirty {
+            return self.close_tab(index);
+        }
+        self.pending_tab_close = Some(PendingTabClose {
+            index,
+            tab_id: summary.id,
+            title: summary.title.clone(),
+        });
+        false
+    }
+
+    /// Confirm discarding unsaved edits for [`FerroSchemUi::pending_tab_close`].
+    pub fn confirm_discard_pending_tab_close(&mut self) -> bool {
+        let Some(pending) = self.pending_tab_close.take() else {
+            return false;
+        };
+        let idx = self
+            .find_tab_index_by_id(pending.tab_id)
+            .unwrap_or(pending.index);
+        self.close_tab(idx)
+    }
+
+    /// Cancel [`FerroSchemUi::pending_tab_close`] without closing any tab.
+    pub fn cancel_pending_tab_close(&mut self) {
+        self.pending_tab_close = None;
+    }
+
     /// Close the tab at `index`. Closing the last remaining tab resets it to a clean blank
     /// schematic so the workspace always maintains a valid active tab.
     pub fn close_tab(&mut self, index: usize) -> bool {
@@ -611,10 +668,21 @@ impl FerroSchemUi {
             return false;
         }
         if self.tabs.len() == 1 {
+            self.pending_tab_close = None;
             self.new_schematic();
             self.source_path = None;
             self.saved_cursor = self.session.history().cursor();
             return true;
+        }
+        if let Some(pending) = &self.pending_tab_close {
+            let target_id = match self.tabs.get(index) {
+                Some(TabSlot::Active { id }) => Some(*id),
+                Some(TabSlot::Inactive(tab)) => Some(tab.id),
+                None => None,
+            };
+            if target_id == Some(pending.tab_id) {
+                self.pending_tab_close = None;
+            }
         }
         if index == self.active_tab {
             let neighbor = if index + 1 < self.tabs.len() {
@@ -870,7 +938,7 @@ impl FerroSchemUi {
         None
     }
 
-    fn find_tab_index_by_id(&self, tab_id: u64) -> Option<usize> {
+    pub(crate) fn find_tab_index_by_id(&self, tab_id: u64) -> Option<usize> {
         self.tabs.iter().position(|slot| match slot {
             TabSlot::Active { id } => *id == tab_id,
             TabSlot::Inactive(tab) => tab.id == tab_id,

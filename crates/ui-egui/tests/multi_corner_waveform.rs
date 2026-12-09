@@ -598,3 +598,50 @@ fn multi_corner_cursor_hud_and_stats_drawer_render_cleanly_in_headless_frames()
     assert!(!stacked_out.shapes.is_empty());
     Ok(())
 }
+
+#[test]
+fn reconcile_reseeds_traces_on_disjoint_dataset_and_formats_multi_plot_status()
+-> Result<(), Box<dyn Error>> {
+    let mut app = FerroSchemUi::new();
+    // Dataset A has `v(vout)`.
+    app.deliver_raw_import("a.raw", &make_tran_raw(6, 3.3, 1e-3));
+    assert_eq!(app.waveform_ui.panes.len(), 1);
+    assert!(app.waveform_ui.total_trace_count() > 0);
+
+    // Dataset B has a completely different node name `v(qa_sig)` -> must re-seed instead of leaving empty panes.
+    let raw_b = b"Title: disjoint\nPlotname: Transient Analysis\nFlags: real\nNo. Variables: 2\nNo. Points: 2\nVariables:\n\t0\ttime\ttime\n\t1\tv(qa_sig)\tvoltage\nValues:\n0\t0.0\n\t0.0\n1\t1.0e-3\n\t1.5\n";
+    app.deliver_raw_import("b.raw", raw_b);
+    assert_eq!(app.waveform_ui.panes.len(), 1);
+    assert_eq!(app.waveform_ui.panes[0].traces.len(), 1);
+    assert_eq!(app.waveform_ui.panes[0].traces[0].expr, "v(qa_sig)");
+
+    // Multi-plot delivery formats both plot names in `sim_ui.status`.
+    let mut multi_raw = Vec::new();
+    multi_raw.extend_from_slice(&make_ac_bode_raw(1_000.0));
+    multi_raw.extend_from_slice(&make_tran_raw(5, 2.5, 1e-3));
+    app.trigger_run_sim();
+    let reqs = app.drain_platform_requests();
+    let PlatformRequest::RunSimulation { run_id, tab_id, .. } = reqs[0] else {
+        return Err("expected RunSimulation".into());
+    };
+    app.deliver_sim_result(
+        run_id,
+        tab_id,
+        Ok(SimDelivery {
+            raw_bytes: multi_raw,
+            log: "ok".to_owned(),
+            simulator_version: Some("47".to_owned()),
+            duration_ms: Some(4),
+        }),
+    );
+    match &app.sim_ui.status {
+        SimRunStatus::Completed { summary, .. } => {
+            assert!(
+                summary.contains("AC Analysis") && summary.contains("Transient Analysis"),
+                "expected both plots in status summary, got `{summary}`"
+            );
+        }
+        other => return Err(format!("expected Completed status, got {other:?}").into()),
+    }
+    Ok(())
+}

@@ -387,7 +387,7 @@ pub(crate) fn process_platform_requests(
                     .iter()
                     .find(|s| s.id == id || s.doc_name == id)
                 {
-                    ui.load_sample(sample);
+                    ui.open_sample_safely(sample);
                     ui.view = AppView::Workspace;
                     ui.fit_to_view();
                     Ok(())

@@ -5,14 +5,17 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use ferroschem_core::{Document, Symbol};
+use ferroschem_core::{Document, Schematic, Symbol};
 use ferroschem_engine::library::symbol_display_name;
-use ferroschem_engine::{CatalogEntry, LibraryInfo, LibraryKind, LibraryProvider};
+use ferroschem_engine::{
+    CatalogEntry, LibraryInfo, LibraryKind, LibraryProvider, PdkEnvironment, Session,
+};
 use ferroschem_format::parse_document;
 use ferroschem_ui_egui::FerroSchemUi;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 
-use crate::file_io::{WebPickedFile, is_symbol_filename};
+use crate::file_io::{WebPickedFile, is_schematic_filename, is_symbol_filename};
 
 /// Maximum number of imported library/PDK bundles stored in one browser workspace.
 pub const MAX_WEB_LIBRARIES: usize = 8;
@@ -24,14 +27,18 @@ pub const MAX_WEB_LIB_MODELS: usize = 256;
 pub const MAX_WEB_LIB_FILE_BYTES: usize = 2 * 1024 * 1024;
 const MAX_PENDING_LIB_EVENTS: usize = 16;
 
-/// Serializable symbol + SPICE model bundle persisted in `IndexedDB` (`libraries_v1`).
+/// Serializable symbol, schematic, script, and SPICE model bundle persisted in `IndexedDB` (`libraries_v1`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PersistedLibraryBundle {
     pub name: String,
     pub kind: LibraryKind,
     pub symbols: BTreeMap<String, String>,
     #[serde(default)]
+    pub schematics: BTreeMap<String, String>,
+    #[serde(default)]
     pub models: BTreeMap<String, String>,
+    #[serde(default)]
+    pub scripts: BTreeMap<String, String>,
 }
 
 /// Summary returned after ingesting a browser folder or JSON bundle.
@@ -40,7 +47,11 @@ pub struct WebLibraryImportSummary {
     pub bundle_name: String,
     pub kind: LibraryKind,
     pub symbol_count: usize,
+    #[serde(default)]
+    pub schematic_count: usize,
     pub model_count: usize,
+    #[serde(default)]
+    pub script_count: usize,
     pub skipped_count: usize,
 }
 
@@ -106,7 +117,10 @@ pub struct WebLibraryProvider {
     libraries: Vec<LibraryInfo>,
     entries: Vec<CatalogEntry>,
     raw_symbols: BTreeMap<String, String>,
+    raw_schematics: BTreeMap<String, String>,
+    raw_scripts: BTreeMap<String, String>,
     models: BTreeMap<String, String>,
+    pdk_env: PdkEnvironment,
 }
 
 impl WebLibraryProvider {
@@ -114,6 +128,7 @@ impl WebLibraryProvider {
     #[must_use]
     pub fn from_bundles(bundles: &[PersistedLibraryBundle]) -> Self {
         let mut out = Self::default();
+        let mut rc_files: Vec<(String, String, bool)> = Vec::new();
         for bundle in bundles {
             let mut count = 0usize;
             for (rel_key, text) in &bundle.symbols {
@@ -143,6 +158,26 @@ impl WebLibraryProvider {
                 out.raw_symbols.insert(norm, text.clone());
                 count += 1;
             }
+            for (rel_key, text) in &bundle.schematics {
+                let norm = normalize_rel_path(rel_key);
+                if !norm.is_empty() && !out.raw_schematics.contains_key(&norm) {
+                    out.raw_schematics.insert(norm, text.clone());
+                }
+            }
+            for (rel_key, text) in &bundle.scripts {
+                let norm = normalize_rel_path(rel_key);
+                if norm.is_empty() {
+                    continue;
+                }
+                let base = norm.rsplit('/').next().unwrap_or(&norm);
+                if base.eq_ignore_ascii_case("xschemrc") || base.eq_ignore_ascii_case(".xschemrc") {
+                    rc_files.push((format!("/{}/{norm}", bundle.name), text.clone(), false));
+                } else if base.eq_ignore_ascii_case("ferroschem.toml") {
+                    rc_files.push((format!("/{}/{norm}", bundle.name), text.clone(), true));
+                } else {
+                    out.raw_scripts.entry(norm).or_insert_with(|| text.clone());
+                }
+            }
             for (rel_key, text) in &bundle.models {
                 let norm = normalize_rel_path(rel_key);
                 if !norm.is_empty() {
@@ -157,6 +192,18 @@ impl WebLibraryProvider {
                 symbol_count: count,
                 model_dirs: Vec::new(),
             });
+        }
+        if !rc_files.is_empty() {
+            let mut probe = Session::new();
+            for (path, text, is_toml) in &rc_files {
+                let cmd = if *is_toml {
+                    "project.config.load_toml"
+                } else {
+                    "project.config.load_xschemrc"
+                };
+                let _ = probe.execute(cmd, &json!({ "path": path, "text": text, "source": path }));
+            }
+            out.pdk_env.vars = probe.project_config().pdk.vars.clone();
         }
         out
     }
@@ -178,7 +225,9 @@ impl LibraryProvider for WebLibraryProvider {
     }
 
     fn load_symbol(&self, symbol_ref: &str) -> Result<Option<(String, Symbol)>, String> {
-        let Some((key, text)) = resolve_raw_symbol(&self.raw_symbols, symbol_ref) else {
+        let Some((key, text)) =
+            resolve_with_exts(&self.raw_symbols, symbol_ref, &[".sym", ".fsym"])
+        else {
             return Ok(None);
         };
         let doc = parse_document(text)
@@ -189,6 +238,31 @@ impl LibraryProvider for WebLibraryProvider {
                 "web library entry `{key}` is a schematic, expected a symbol"
             )),
         }
+    }
+
+    fn load_schematic(&self, schematic_ref: &str) -> Result<Option<(String, Schematic)>, String> {
+        let Some((key, text)) =
+            resolve_with_exts(&self.raw_schematics, schematic_ref, &[".sch", ".fsch"])
+        else {
+            return Ok(None);
+        };
+        let doc = parse_document(text)
+            .map_err(|e| format!("failed to parse web library schematic `{key}`: {e}"))?;
+        match doc {
+            Document::Schematic(sch) => Ok(Some((key, sch))),
+            Document::Symbol(_) => Err(format!(
+                "web library entry `{key}` is a symbol, expected a schematic"
+            )),
+        }
+    }
+
+    fn load_script(&self, script_ref: &str) -> Result<Option<(String, String)>, String> {
+        Ok(resolve_raw_script(&self.raw_scripts, script_ref)
+            .map(|(key, text)| (key, text.to_owned())))
+    }
+
+    fn pdk_environment(&self) -> PdkEnvironment {
+        self.pdk_env.clone()
     }
 }
 
@@ -292,7 +366,9 @@ impl WebLibraryHost {
         }
 
         let mut symbols = BTreeMap::new();
+        let mut schematics = BTreeMap::new();
         let mut models = BTreeMap::new();
+        let mut scripts = BTreeMap::new();
         let mut skipped_count = 0usize;
 
         for file in files {
@@ -321,9 +397,21 @@ impl WebLibraryHost {
                 } else {
                     skipped_count += 1;
                 }
+            } else if is_schematic_filename(&rel) {
+                if schematics.len() < MAX_WEB_LIB_SYMBOLS {
+                    schematics.insert(rel, text);
+                } else {
+                    skipped_count += 1;
+                }
             } else if is_model_filename(&rel) {
                 if models.len() < MAX_WEB_LIB_MODELS {
                     models.insert(rel, text);
+                } else {
+                    skipped_count += 1;
+                }
+            } else if is_script_filename(&rel) {
+                if scripts.len() < MAX_WEB_LIB_MODELS {
+                    scripts.insert(rel, text);
                 } else {
                     skipped_count += 1;
                 }
@@ -332,9 +420,9 @@ impl WebLibraryHost {
             }
         }
 
-        if symbols.is_empty() {
+        if symbols.is_empty() && schematics.is_empty() && scripts.is_empty() {
             return Err(format!(
-                "folder `{clean_name}` contained no valid `.sym`/`.fsym` symbol files"
+                "folder `{clean_name}` contained no valid `.sym`/`.fsym`, `.sch`/`.fsch`, or script files"
             ));
         }
 
@@ -343,7 +431,9 @@ impl WebLibraryHost {
             bundle_name: clean_name.clone(),
             kind,
             symbol_count: symbols.len(),
+            schematic_count: schematics.len(),
             model_count: models.len(),
+            script_count: scripts.len(),
             skipped_count,
         };
 
@@ -351,7 +441,9 @@ impl WebLibraryHost {
             name: clean_name.clone(),
             kind,
             symbols,
+            schematics,
             models,
+            scripts,
         };
         if let Some(existing) = self.bundles.iter_mut().find(|b| b.name == clean_name) {
             *existing = bundle;
@@ -410,6 +502,16 @@ fn normalize_rel_path(raw: &str) -> String {
     stripped.trim_start_matches('/').to_owned()
 }
 
+fn is_script_filename(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    let base = lower.rsplit('/').next().unwrap_or(&lower);
+    lower.ends_with(".tcl")
+        || lower.ends_with(".lua")
+        || base == "xschemrc"
+        || base == ".xschemrc"
+        || base == "ferroschem.toml"
+}
+
 fn is_model_filename(path: &str) -> bool {
     let lower = path.to_ascii_lowercase();
     lower.ends_with(".lib")
@@ -466,7 +568,35 @@ fn probe_header_meta(text: &str) -> (Option<String>, String) {
     (device_type, description)
 }
 
-fn resolve_raw_symbol<'a>(
+fn resolve_with_exts<'a>(
+    map: &'a BTreeMap<String, String>,
+    raw_ref: &str,
+    exts: &[&str; 2],
+) -> Option<(String, &'a str)> {
+    let clean = normalize_rel_path(raw_ref);
+    if clean.is_empty() {
+        return None;
+    }
+    if let Some(text) = map.get(&clean) {
+        return Some((clean, text.as_str()));
+    }
+    for variant in ext_variants(&clean, exts) {
+        if let Some(text) = map.get(&variant) {
+            return Some((variant, text.as_str()));
+        }
+    }
+    let target_base = clean.rsplit('/').next().unwrap_or(&clean);
+    let target_variants = ext_variants(target_base, exts);
+    for (key, text) in map {
+        let key_base = key.rsplit('/').next().unwrap_or(key);
+        if key_base == target_base || target_variants.iter().any(|v| v == key_base) {
+            return Some((key.clone(), text.as_str()));
+        }
+    }
+    None
+}
+
+fn resolve_raw_script<'a>(
     map: &'a BTreeMap<String, String>,
     raw_ref: &str,
 ) -> Option<(String, &'a str)> {
@@ -477,29 +607,23 @@ fn resolve_raw_symbol<'a>(
     if let Some(text) = map.get(&clean) {
         return Some((clean, text.as_str()));
     }
-    for variant in ext_variants(&clean) {
-        if let Some(text) = map.get(&variant) {
-            return Some((variant, text.as_str()));
-        }
-    }
     let target_base = clean.rsplit('/').next().unwrap_or(&clean);
-    let target_variants = ext_variants(target_base);
     for (key, text) in map {
         let key_base = key.rsplit('/').next().unwrap_or(key);
-        if key_base == target_base || target_variants.iter().any(|v| v == key_base) {
+        if key_base == target_base {
             return Some((key.clone(), text.as_str()));
         }
     }
     None
 }
 
-fn ext_variants(path: &str) -> Vec<String> {
-    if let Some(stem) = path.strip_suffix(".sym") {
-        vec![format!("{stem}.fsym")]
-    } else if let Some(stem) = path.strip_suffix(".fsym") {
-        vec![format!("{stem}.sym")]
+fn ext_variants(path: &str, exts: &[&str; 2]) -> Vec<String> {
+    if let Some(stem) = path.strip_suffix(exts[0]) {
+        vec![format!("{stem}{}", exts[1])]
+    } else if let Some(stem) = path.strip_suffix(exts[1]) {
+        vec![format!("{stem}{}", exts[0])]
     } else {
-        vec![format!("{path}.sym"), format!("{path}.fsym")]
+        vec![format!("{path}{}", exts[0]), format!("{path}{}", exts[1])]
     }
 }
 
@@ -562,6 +686,50 @@ mod tests {
                 )
                 .is_err()
         );
+        Ok(())
+    }
+
+    #[test]
+    fn bundle_registers_subcircuit_schematics_scripts_and_xschemrc() -> Result<(), String> {
+        let mut ui = FerroSchemUi::new();
+        let mut host = WebLibraryHost::new();
+
+        let sub_sym = b"v {xschem version=3.4.8 file_version=1.2}\nK {type=subcircuit\nformat=\"@name @pinlist @symname\"\ntemplate=\"name=X1\"}\nB 5 -2.5 -2.5 2.5 2.5 {name=A dir=in}\n";
+        let sub_sch = b"v {xschem version=3.4.8 file_version=1.2}\nC {devices/ipin.sym} -20 0 0 0 {name=pA lab=A}\nC {devices/res.sym} 0 0 0 0 {name=R1 value=1k m=1}\nN -20 0 0 0 {lab=A}\n";
+        let xschemrc = b"set SKYWATER_MODELS /pdk/sky130A/libs.tech/ngspice\n";
+        let gen_tcl = b"puts \"v {xschem version=3.4.8 file_version=1.2}\\nK {type=resistor\\nformat=\\\"@name @pinlist @value\\\"\\ntemplate=\\\"name=R1 value=1k\\\"}\"\n";
+
+        let summary = host.ingest_library_files(
+            &mut ui,
+            "sky130A".to_owned(),
+            vec![
+                WebPickedFile::from_bytes("sub/block.sym", sub_sym.to_vec(), None),
+                WebPickedFile::from_bytes("sub/block.sch", sub_sch.to_vec(), None),
+                WebPickedFile::from_bytes("xschemrc", xschemrc.to_vec(), None),
+                WebPickedFile::from_bytes("generators/gen.tcl", gen_tcl.to_vec(), None),
+            ],
+        )?;
+        assert_eq!(summary.symbol_count, 1);
+        assert_eq!(summary.schematic_count, 1);
+        assert_eq!(summary.script_count, 2);
+
+        let top = "v {xschem version=3.4.8 file_version=1.2}\nC {sub/block.sym} 0 0 0 0 {name=X1}\nC {devices/code.sym} 40 0 0 0 {name=LIB value=\"tcleval(.lib $::SKYWATER_MODELS/sky130.lib.spice tt)\"}\n";
+        ui.load_document_text("top.sch", top)?;
+        let net = ui
+            .session
+            .execute("netlist.spice", &json!({}))
+            .map_err(|e| e.to_string())?;
+        let spice = net["spice"].as_str().ok_or("missing spice")?;
+        assert!(spice.contains(".subckt block A"), "got:\n{spice}");
+        assert!(
+            spice.contains(".lib /pdk/sky130A/libs.tech/ngspice/sky130.lib.spice tt"),
+            "got:\n{spice}"
+        );
+        let desc = ui
+            .session
+            .execute("hier.descend", &json!({ "instance": "X1" }))
+            .map_err(|e| e.to_string())?;
+        assert_eq!(desc["depth"], json!(1));
         Ok(())
     }
 }

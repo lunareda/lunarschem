@@ -2,6 +2,8 @@
 //! `wasm32` browser Web Worker (`./sim/ngspice_worker.js`) and `sim-bridge`
 //! `fetch` transport bindings for [`crate::sim_web`].
 
+use std::collections::BTreeMap;
+
 use ferroschem_engine::base64;
 use ferroschem_ui_egui::SimDelivery;
 use js_sys::{Reflect, Uint8Array};
@@ -9,7 +11,7 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 
 use crate::sim_web::{
-    MAX_WEB_RAW_BYTES, WebSimAction, WebSimChannel, WebSimEvent, WebSimRunRequest,
+    BridgeHealthInfo, MAX_WEB_RAW_BYTES, WebSimAction, WebSimChannel, WebSimEvent, WebSimRunRequest,
 };
 
 #[wasm_bindgen(inline_js = r#"
@@ -141,9 +143,13 @@ export async function js_bridge_health(bridgeUrl) {
     const version = json.openvaf_version
       ? (baseVersion + " + " + json.openvaf_version)
       : baseVersion;
+    const pdkVarsJson = JSON.stringify(
+      json && json.pdk_vars && typeof json.pdk_vars === "object" ? json.pdk_vars : {}
+    );
     return {
       ok: true,
       version,
+      pdkVarsJson,
     };
   } catch (err) {
     const msg = err && err.name === "AbortError"
@@ -286,7 +292,10 @@ fn spawn_bridge_health(bridge_url: String, channel: WebSimChannel) {
                 if ok {
                     let version =
                         get_string(&val, "version").unwrap_or_else(|| "connected".to_owned());
-                    Ok(version)
+                    let pdk_vars: BTreeMap<String, String> = get_string(&val, "pdkVarsJson")
+                        .and_then(|s| serde_json::from_str(&s).ok())
+                        .unwrap_or_default();
+                    Ok(BridgeHealthInfo { version, pdk_vars })
                 } else {
                     let msg = get_string(&val, "error")
                         .unwrap_or_else(|| "sim-bridge health check failed".to_owned());

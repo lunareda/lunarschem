@@ -158,7 +158,7 @@ fn show_home_start_content(
         ui.add_space(6.0);
     }
     if let Some(sample) = chosen_sample {
-        ui_state.load_sample(sample);
+        ui_state.open_sample_safely(sample);
         ui_state.view = AppView::Workspace;
     }
 
