@@ -72,6 +72,8 @@ pub fn paint_waveform_canvas(
     let width_px = (rect.width().round() as u32).clamp(MIN_PLOT_DIM, MAX_PLOT_DIM);
     let height_px = (rect.height().round() as u32).clamp(MIN_PLOT_DIM, MAX_PLOT_DIM);
 
+    let body_sz = egui::TextStyle::Body.resolve(ui.style()).size;
+
     let Some((spec, mappings)) =
         build_active_plot_spec_with_map(dataset, state, width_px, height_px, plot_theme)
     else {
@@ -81,7 +83,7 @@ pub fn paint_waveform_canvas(
             rect.center(),
             Align2::CENTER_CENTER,
             "Select a signal in Panel -> Signals (or click a net with Probe [P]) to plot.",
-            FontId::proportional(13.0),
+            FontId::proportional(body_sz),
             ui_theme.text_muted,
         );
         return WaveformCanvasOutput {
@@ -99,7 +101,7 @@ pub fn paint_waveform_canvas(
                 rect.center(),
                 Align2::CENTER_CENTER,
                 format!("Unable to lay out plot: {err}"),
-                FontId::proportional(12.0),
+                FontId::proportional(body_sz * 0.92),
                 ui_theme.danger,
             );
             return WaveformCanvasOutput {
@@ -290,6 +292,14 @@ fn paint_layout_into_egui(
     hovered_x: Option<f64>,
     dataset: &WaveformDataset,
 ) {
+    let style = painter.ctx().style();
+    let body_sz = egui::TextStyle::Body.resolve(&style).size;
+    let mono_sz = egui::TextStyle::Monospace.resolve(&style).size;
+    let plot_title_sz = (body_sz * 0.90).clamp(11.5, 16.0);
+    let plot_pane_title_sz = (body_sz * 0.85).clamp(11.0, 15.0);
+    let plot_axis_sz = (mono_sz * 0.82).clamp(10.0, 14.0);
+    let plot_chip_sz = (mono_sz * 0.78).clamp(9.5, 13.0);
+
     let pal = layout.palette;
     let outer = Rect::from_min_size(origin, Vec2::new(layout.width as f32, layout.height as f32));
     painter.rect_filled(outer, CornerRadius::same(4), to_color32(pal.background));
@@ -299,7 +309,7 @@ fn paint_layout_into_egui(
             Pos2::new(origin.x + 14.0, origin.y + 6.0),
             Align2::LEFT_TOP,
             &layout.title,
-            FontId::proportional(11.5),
+            FontId::proportional(plot_title_sz),
             to_color32(pal.text),
         );
     }
@@ -369,7 +379,7 @@ fn paint_layout_into_egui(
                 Pos2::new(pane_rect.left() - 6.0, y),
                 Align2::RIGHT_CENTER,
                 &yt.label,
-                FontId::monospace(10.0),
+                FontId::monospace(plot_axis_sz),
                 to_color32(pal.text_muted),
             );
         }
@@ -380,7 +390,7 @@ fn paint_layout_into_egui(
                     Pos2::new(pane_rect.right() + 6.0, y),
                     Align2::LEFT_CENTER,
                     &yt.label,
-                    FontId::monospace(10.0),
+                    FontId::monospace(plot_axis_sz),
                     to_color32(pal.text_muted),
                 );
             }
@@ -391,7 +401,7 @@ fn paint_layout_into_egui(
                 Pos2::new(pane_rect.left() + 6.0, pane_rect.top() - 15.0),
                 Align2::LEFT_TOP,
                 title,
-                FontId::proportional(10.5),
+                FontId::proportional(plot_pane_title_sz),
                 to_color32(pal.text_muted),
             );
         }
@@ -422,7 +432,7 @@ fn paint_layout_into_egui(
                 let col = to_color32(poly.color);
                 let galley = painter.layout_no_wrap(
                     poly.label.clone(),
-                    FontId::monospace(10.0),
+                    FontId::monospace(plot_axis_sz),
                     to_color32(pal.text),
                 );
                 let w = galley.size().x + 18.0;
@@ -535,7 +545,7 @@ fn paint_layout_into_egui(
             btn_rect.center(),
             Align2::CENTER_CENTER,
             label,
-            FontId::monospace(9.5),
+            FontId::monospace(plot_chip_sz),
             to_color32(pal.text),
         );
     }
@@ -552,7 +562,7 @@ fn paint_layout_into_egui(
                 Pos2::new(x, bottom_y + 6.0),
                 Align2::CENTER_TOP,
                 &xt.label,
-                FontId::monospace(10.0),
+                FontId::monospace(plot_axis_sz),
                 to_color32(pal.text_muted),
             );
         }
@@ -574,7 +584,7 @@ fn paint_layout_into_egui(
                 pill.center(),
                 Align2::CENTER_CENTER,
                 cursor.label,
-                FontId::monospace(10.0),
+                FontId::monospace(plot_axis_sz),
                 Color32::from_rgb(16, 18, 24),
             );
         }
@@ -667,7 +677,7 @@ fn paint_layout_into_egui(
             let tip_text = lines.join("\n");
             let galley = painter.layout(
                 tip_text,
-                FontId::monospace(10.0),
+                FontId::monospace(plot_axis_sz),
                 to_color32(pal.text),
                 280.0,
             );

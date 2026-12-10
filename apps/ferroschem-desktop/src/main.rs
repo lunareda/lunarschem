@@ -11,6 +11,7 @@
 
 mod assistant_host;
 mod platform_io;
+mod prefs;
 mod python_host;
 mod sim_host;
 
@@ -28,6 +29,7 @@ use ferroschem_ui_egui::{AppView, FerroSchemUi, NativeLibraryProvider, UiTheme};
 use platform_io::{
     NativeFileDialogs, autoload_referenced_symbols, load_file_into_ui, process_platform_requests,
 };
+use prefs::{DesktopPreferences, default_prefs_path};
 use python_host::DesktopPythonHost;
 use sim_host::DesktopSimHost;
 
@@ -105,6 +107,8 @@ fn print_usage() {
 struct DesktopApp {
     ui: FerroSchemUi,
     lib_dirs: Vec<PathBuf>,
+    prefs_path: Option<PathBuf>,
+    last_saved_prefs: DesktopPreferences,
     control_server: Option<ControlServer>,
     assistant_host: DesktopAssistantHost,
     sim_host: DesktopSimHost,
@@ -113,12 +117,23 @@ struct DesktopApp {
 }
 
 impl DesktopApp {
+    #[cfg(test)]
     fn from_cli(args: &DesktopCliArgs) -> Self {
+        Self::from_cli_with_prefs(args, None)
+    }
+
+    fn from_cli_with_prefs(args: &DesktopCliArgs, prefs_path: Option<PathBuf>) -> Self {
         let mut ui = if args.start_home && args.file.is_none() {
             FerroSchemUi::new_on_home()
         } else {
             FerroSchemUi::new()
         };
+        if let Some(path) = prefs_path.as_deref()
+            && let Some(loaded) = DesktopPreferences::load_from_path(path)
+        {
+            loaded.apply_to_ui(&mut ui);
+        }
+        let last_saved_prefs = DesktopPreferences::from_ui(&ui);
         let library_provider = Arc::new(NativeLibraryProvider::discover(&args.lib_dirs));
         ui.set_library_provider(Some(library_provider));
         ui.session
@@ -132,11 +147,23 @@ impl DesktopApp {
         Self {
             ui,
             lib_dirs: args.lib_dirs.clone(),
+            prefs_path,
+            last_saved_prefs,
             control_server: None,
             assistant_host: DesktopAssistantHost::new_with_keychain(|| {}),
             sim_host: DesktopSimHost::new(|| {}),
             python_host: DesktopPythonHost::new(|| {}),
             last_error,
+        }
+    }
+
+    fn sync_persisted_prefs(&mut self) {
+        let Some(path) = self.prefs_path.as_deref() else {
+            return;
+        };
+        let current = DesktopPreferences::from_ui(&self.ui);
+        if current != self.last_saved_prefs && current.save_to_path(path).is_ok() {
+            self.last_saved_prefs = current;
         }
     }
 
@@ -301,9 +328,11 @@ impl eframe::App for DesktopApp {
             self.last_error = Some(err);
         }
         self.show_error_toast(ctx);
+        self.sync_persisted_prefs();
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.sync_persisted_prefs();
         self.control_server = None;
     }
 }
@@ -334,7 +363,7 @@ fn main() -> ExitCode {
         .control_session
         .clone()
         .or_else(|| Some(default_session_file()));
-    let mut app = DesktopApp::from_cli(&parsed);
+    let mut app = DesktopApp::from_cli_with_prefs(&parsed, default_prefs_path());
     let native_options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1280.0, 800.0])
@@ -346,6 +375,7 @@ fn main() -> ExitCode {
         "FerroSchem",
         native_options,
         Box::new(move |cc| {
+            app.ui.typography.apply(&cc.egui_ctx);
             app.set_assistant_wake(cc.egui_ctx.clone());
             app.set_sim_wake(cc.egui_ctx.clone());
             app.set_python_wake(cc.egui_ctx.clone());

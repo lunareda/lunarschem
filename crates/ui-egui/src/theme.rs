@@ -69,6 +69,7 @@ pub struct UiTheme {
     pub is_dark: bool,
     pub surface_base: Color32,
     pub surface_card: Color32,
+    pub surface_modal: Color32,
     pub surface_elevated: Color32,
     pub border_subtle: Color32,
     pub border_active: Color32,
@@ -97,6 +98,7 @@ impl UiTheme {
                 is_dark: true,
                 surface_base: Color32::from_rgb(0x16, 0x1a, 0x22),
                 surface_card: Color32::from_rgba_premultiplied(0x1e, 0x24, 0x30, 0xeb),
+                surface_modal: Color32::from_rgb(0x1c, 0x22, 0x2e),
                 surface_elevated: Color32::from_rgb(0x27, 0x2e, 0x3d),
                 border_subtle: Color32::from_rgb(0x32, 0x3b, 0x4d),
                 border_active: Color32::from_rgb(0x4c, 0xc9, 0xf0),
@@ -113,6 +115,7 @@ impl UiTheme {
                 is_dark: false,
                 surface_base: Color32::from_rgb(0xf1, 0xf5, 0xf9),
                 surface_card: Color32::from_rgba_premultiplied(0xff, 0xff, 0xff, 0xeb),
+                surface_modal: Color32::from_rgb(0xfc, 0xfd, 0xff),
                 surface_elevated: Color32::from_rgb(0xe2, 0xe8, 0xf0),
                 border_subtle: Color32::from_rgb(0xcb, 0xd5, 0xe1),
                 border_active: Color32::from_rgb(0x02, 0x84, 0xc7),
@@ -129,6 +132,7 @@ impl UiTheme {
                 is_dark: true,
                 surface_base: Color32::from_rgb(0x28, 0x28, 0x28),
                 surface_card: Color32::from_rgba_premultiplied(0x32, 0x30, 0x2f, 0xeb),
+                surface_modal: Color32::from_rgb(0x2e, 0x2c, 0x2b),
                 surface_elevated: Color32::from_rgb(0x3c, 0x38, 0x36),
                 border_subtle: Color32::from_rgb(0x50, 0x49, 0x45),
                 border_active: Color32::from_rgb(0xfa, 0xbd, 0x2f),
@@ -145,6 +149,7 @@ impl UiTheme {
                 is_dark: true,
                 surface_base: Color32::from_rgb(0x00, 0x2b, 0x36),
                 surface_card: Color32::from_rgba_premultiplied(0x07, 0x36, 0x42, 0xeb),
+                surface_modal: Color32::from_rgb(0x06, 0x31, 0x3c),
                 surface_elevated: Color32::from_rgb(0x0c, 0x43, 0x52),
                 border_subtle: Color32::from_rgb(0x24, 0x53, 0x61),
                 border_active: Color32::from_rgb(0x2a, 0xa1, 0x98),
@@ -169,7 +174,7 @@ impl UiTheme {
 
         visuals.dark_mode = self.is_dark;
         visuals.panel_fill = self.surface_base;
-        visuals.window_fill = self.surface_card;
+        visuals.window_fill = self.surface_modal;
         visuals.faint_bg_color = self.surface_elevated;
         visuals.extreme_bg_color = self.surface_base;
         visuals.override_text_color = Some(self.text_primary);
@@ -212,6 +217,16 @@ impl UiTheme {
             .stroke(Stroke::new(1.0_f32, self.border_subtle))
             .corner_radius(CornerRadius::same(self.card_rounding))
             .inner_margin(Margin::same(10))
+    }
+
+    /// Nearly opaque floating frame for dialogs, drawers, and overlays so canvas strokes
+    /// never bleed through dialog text.
+    pub fn modal_frame(&self) -> Frame {
+        Frame::new()
+            .fill(self.surface_modal)
+            .stroke(Stroke::new(1.0_f32, self.border_subtle))
+            .corner_radius(CornerRadius::same(self.card_rounding))
+            .inner_margin(Margin::same(12))
     }
 
     /// Rounded pill frame for the floating 2D navigation pill.

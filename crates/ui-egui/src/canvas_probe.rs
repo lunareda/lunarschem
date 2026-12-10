@@ -425,6 +425,11 @@ fn device_center(inst: &Instance, sym: &Symbol) -> Point {
     Point::new(sx / n, sy / n)
 }
 
+fn scaled_badge_font_size(painter: &egui::Painter) -> f32 {
+    let style = painter.ctx().style();
+    (egui::TextStyle::Monospace.resolve(&style).size * 0.80).clamp(10.0, 14.0)
+}
+
 /// Paint voltage/current-clamp/power hover indicators for `target`.
 pub(crate) fn paint_probe_target_overlay(
     painter: &egui::Painter,
@@ -435,6 +440,7 @@ pub(crate) fn paint_probe_target_overlay(
     cursor_world: Point,
     camera: &Camera2d,
 ) {
+    let font_size = scaled_badge_font_size(painter);
     let sp = to_pos2(camera.world_to_screen(cursor_world));
     match target {
         ProbeTarget::Voltage { net } => {
@@ -446,6 +452,7 @@ pub(crate) fn paint_probe_target_overlay(
                 &format!("V({net})"),
                 probe_col,
                 Color32::from_rgb(0xfb, 0xbf, 0x24),
+                font_size,
             );
         }
         ProbeTarget::CurrentDevice {
@@ -468,6 +475,7 @@ pub(crate) fn paint_probe_target_overlay(
                 &format!("I({name})"),
                 emerald,
                 Color32::from_rgb(0x6e, 0xe7, 0xb7),
+                font_size,
             );
         }
         ProbeTarget::CurrentPin {
@@ -489,6 +497,7 @@ pub(crate) fn paint_probe_target_overlay(
                 &format!("I({name}:{pin_name})"),
                 emerald,
                 Color32::from_rgb(0x6e, 0xe7, 0xb7),
+                font_size,
             );
         }
         ProbeTarget::PowerDevice {
@@ -504,6 +513,7 @@ pub(crate) fn paint_probe_target_overlay(
                 label,
                 rose,
                 Color32::from_rgb(0xfd, 0xa4, 0xaf),
+                font_size,
             );
         }
     }
@@ -518,6 +528,7 @@ pub(crate) fn paint_probe_diff_drag_overlay(
     hovered_net_b: Option<&str>,
     camera: &Camera2d,
 ) {
+    let font_size = scaled_badge_font_size(painter);
     let col_pos = Color32::from_rgb(0xef, 0x44, 0x44);
     let col_neg = Color32::from_rgb(0x38, 0xbd, 0xf8);
     let col_muted = Color32::from_rgb(0x94, 0xa3, 0xb8);
@@ -533,28 +544,30 @@ pub(crate) fn paint_probe_diff_drag_overlay(
         Some(6.0),
         1.0,
     );
-    paint_polarity_marker(painter, s_start, "+", col_pos);
+    paint_polarity_marker(painter, s_start, "+", col_pos, font_size);
 
     if let Some(nb) = hovered_net_b
         && !nb.eq_ignore_ascii_case(&drag.net_a)
     {
         paint_net_wires(painter, doc, conn, nb, camera, col_neg);
-        paint_polarity_marker(painter, s_curr, "-", col_neg);
+        paint_polarity_marker(painter, s_curr, "-", col_neg, font_size);
         paint_probe_pill(
             painter,
             Pos2::new(s_curr.x + 14.0, s_curr.y - 24.0),
             &format!("V({}) - V({nb})", drag.net_a),
             col_neg,
             Color32::from_rgb(0xba, 0xe6, 0xfd),
+            font_size,
         );
     } else {
-        paint_polarity_marker(painter, s_curr, "-", col_muted);
+        paint_polarity_marker(painter, s_curr, "-", col_muted, font_size);
         paint_probe_pill(
             painter,
             Pos2::new(s_curr.x + 14.0, s_curr.y - 24.0),
             &format!("V({}) - ? (drag to ref net)", drag.net_a),
             col_pos,
             Color32::from_rgb(0xfe, 0xca, 0xca),
+            font_size,
         );
     }
 }
@@ -665,7 +678,13 @@ fn paint_direction_arrow(
     painter.line_segment([tip, tip - dir * 5.0 - perp * 3.5], stroke);
 }
 
-fn paint_polarity_marker(painter: &egui::Painter, center: Pos2, symbol: &str, color: Color32) {
+fn paint_polarity_marker(
+    painter: &egui::Painter,
+    center: Pos2,
+    symbol: &str,
+    color: Color32,
+    font_size: f32,
+) {
     painter.circle_filled(
         center,
         8.0,
@@ -676,7 +695,7 @@ fn paint_polarity_marker(painter: &egui::Painter, center: Pos2, symbol: &str, co
         center,
         Align2::CENTER_CENTER,
         symbol,
-        FontId::monospace(11.0),
+        FontId::monospace(font_size),
         color,
     );
 }
@@ -687,8 +706,13 @@ fn paint_probe_pill(
     text: &str,
     border_col: Color32,
     text_col: Color32,
+    font_size: f32,
 ) {
-    let galley = painter.layout_no_wrap(text.to_owned(), FontId::monospace(11.0), Color32::WHITE);
+    let galley = painter.layout_no_wrap(
+        text.to_owned(),
+        FontId::monospace(font_size),
+        Color32::WHITE,
+    );
     let pad = Vec2::new(6.0, 3.0);
     let rect = Rect::from_min_size(min_pos, galley.size() + pad * 2.0);
     painter.rect(

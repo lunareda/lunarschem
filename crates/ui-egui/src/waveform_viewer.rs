@@ -103,7 +103,7 @@ pub fn show_waveform_floating(
             canvas_rect.center().x - default_w * 0.5,
             canvas_rect.bottom() - default_h - 16.0,
         ))
-        .frame(theme.card_frame())
+        .frame(theme.modal_frame())
         .show(ctx, |ui| {
             show_waveform_contents(ui_state, ui, theme, layout);
         });
@@ -178,11 +178,10 @@ fn show_waveform_contents(
         ui.centered_and_justified(|ui| {
             ui.vertical_centered(|ui| {
                 ui.add_space(16.0);
-                ui.label(
-                    RichText::new("No simulation waveforms loaded")
-                        .strong()
-                        .color(theme.text_primary),
-                );
+                ui.label(crate::typography::section_heading(
+                    "No simulation waveforms loaded",
+                    theme,
+                ));
                 ui.label(
                     RichText::new(
                         "Run ngspice on this schematic [F5] or import an existing SPICE .raw file.",
@@ -235,7 +234,10 @@ fn show_waveform_toolbar(
 
     // Row 1: Title + optional stale/plot selector on left, layout switcher on right.
     ui.horizontal(|ui| {
-        ui.label(RichText::new("FerroWave").strong().color(theme.accent));
+        ui.label(crate::typography::panel_title_accent(
+            "FerroWave",
+            theme.accent,
+        ));
         if stale {
             ui.label(RichText::new("Stale").small().color(theme.danger))
                 .on_hover_text("Schematic edited since last simulation run");
@@ -353,7 +355,7 @@ fn show_waveform_toolbar(
 
         let can_undo_zoom = !ui_state.waveform_ui.zoom_history.is_empty();
         if ui
-            .add_enabled(can_undo_zoom, egui::Button::new("Undo Zoom").small())
+            .add_enabled(can_undo_zoom, egui::Button::new("Undo Zoom"))
             .clicked()
         {
             ui_state.waveform_ui.undo_zoom();
@@ -423,14 +425,14 @@ fn show_waveform_toolbar(
         }
         layout.register("waveform.sidebar");
 
-        if dataset.is_some() && ui.small_button("+ Expr").clicked() {
+        if dataset.is_some() && ui.button("+ Expr").clicked() {
             let target = ui_state.waveform_ui.target_pane_index();
             ui_state.waveform_ui.axis_dialog = Some(AxisEditDialog::for_add_expr(target));
         }
         layout.register("waveform.add_expr");
 
         if ui
-            .add_enabled(dataset.is_some(), egui::Button::new("+ Pane").small())
+            .add_enabled(dataset.is_some(), egui::Button::new("+ Pane"))
             .on_hover_text("Add an empty plot pane")
             .clicked()
         {
@@ -500,7 +502,7 @@ fn show_corner_overlay_strip(
 
     ui.horizontal_wrapped(|ui| {
         if compatible.len() > 1 {
-            ui.label(RichText::new("Corners:").small().color(theme.text_muted));
+            ui.label(RichText::new("Corners:").color(theme.text_muted));
             let active_overlays = ui_state.waveform_ui.effective_overlay_plots(dataset);
             for &p_idx in &compatible {
                 let Some(src_plot) = dataset.plots.get(p_idx) else {

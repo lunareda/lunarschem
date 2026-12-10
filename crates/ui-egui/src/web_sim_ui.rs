@@ -22,7 +22,10 @@ pub(crate) fn show_web_sim_backend_controls(
     };
 
     ui.add_space(6.0);
-    ui.label(RichText::new("Web Simulation Backend").strong());
+    ui.label(crate::typography::section_heading(
+        "Web Simulation Backend",
+        theme,
+    ));
     let mut mode_changed = false;
     ui.horizontal_wrapped(|ui| {
         for mode in WebSimBackendMode::all() {
@@ -45,14 +48,21 @@ pub(crate) fn show_web_sim_backend_controls(
     let mut trigger_health_test = false;
     if cfg.mode == WebSimBackendMode::LocalBridge {
         ui.add_space(4.0);
+        let row_w = ui.available_width();
+        let url_w = (row_w - 118.0).clamp(140.0, 250.0);
+        let tok_w = if cfg.bridge_token.is_empty() {
+            url_w
+        } else {
+            (url_w - 52.0).clamp(120.0, 210.0)
+        };
         egui::Grid::new(format!("{id_prefix}_web_bridge_grid"))
             .num_columns(2)
             .spacing([8.0, 4.0])
             .show(ui, |ui| {
-                ui.label(RichText::new("Bridge URL:").small());
+                ui.label("Bridge URL:");
                 let url_resp = ui.add(
                     egui::TextEdit::singleline(&mut cfg.bridge_url)
-                        .desired_width(220.0)
+                        .desired_width(url_w)
                         .hint_text("http://127.0.0.1:17410"),
                 );
                 if url_resp.changed() {
@@ -61,13 +71,13 @@ pub(crate) fn show_web_sim_backend_controls(
                 layout.register(format!("{id_prefix}.bridge_url"));
                 ui.end_row();
 
-                ui.label(RichText::new("Bearer Token:").small());
+                ui.label("Bearer Token:");
                 ui.horizontal(|ui| {
                     ui.add(
                         egui::TextEdit::singleline(&mut cfg.bridge_token)
                             .password(true)
-                            .desired_width(176.0)
-                            .hint_text("Tab RAM only (never saved)"),
+                            .desired_width(tok_w)
+                            .hint_text("Session RAM only"),
                     );
                     layout.register(format!("{id_prefix}.bridge_token"));
                     if !cfg.bridge_token.is_empty() && ui.small_button("Clear").clicked() {
@@ -78,7 +88,7 @@ pub(crate) fn show_web_sim_backend_controls(
             });
 
         ui.horizontal_wrapped(|ui| {
-            if ui.small_button("Test Health").clicked() {
+            if ui.button("Test Health").clicked() {
                 trigger_health_test = true;
             }
             layout.register(format!("{id_prefix}.bridge_test"));

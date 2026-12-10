@@ -179,9 +179,9 @@ pub(crate) fn show_axis_edit_dialog(
         .collapsible(false)
         .resizable(false)
         .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
-        .frame(theme.card_frame())
+        .frame(theme.modal_frame())
         .show(ctx, |ui| {
-            ui.set_width(320.0);
+            ui.set_width(340.0);
             match dlg.kind {
                 AxisDialogKind::AddExpression { .. } | AxisDialogKind::EditTrace { .. } => {
                     ui.label(
@@ -194,14 +194,14 @@ pub(crate) fn show_axis_edit_dialog(
                     ui.add(
                         egui::TextEdit::singleline(&mut dlg.expr_draft)
                             .hint_text("v(vin) - v(vout)")
-                            .desired_width(300.0),
+                            .desired_width(320.0),
                     );
                     ui.add_space(4.0);
-                    ui.label(RichText::new("Custom Label (optional)").small());
+                    ui.label("Custom Label (optional)");
                     ui.add(
                         egui::TextEdit::singleline(&mut dlg.label_draft)
                             .hint_text("Auto from expression")
-                            .desired_width(300.0),
+                            .desired_width(320.0),
                     );
                 }
                 AxisDialogKind::XAxis

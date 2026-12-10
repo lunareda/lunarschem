@@ -72,6 +72,18 @@ fn bridge_commands_switch_samples_themes_palettes_panels_and_export_state() -> R
         &mut ui,
         &mut hosts,
         true,
+        "set_typography",
+        &json!({
+            "ui_font": "ibm_plex_sans",
+            "code_font": "hack",
+            "ui_size": 17.0,
+            "code_size": 15.0
+        }),
+    )?;
+    apply_bridge_command(
+        &mut ui,
+        &mut hosts,
+        true,
         "set_panels",
         &json!({ "browser_collapsed": true, "inspector_collapsed": true }),
     )?;
@@ -87,6 +99,10 @@ fn bridge_commands_switch_samples_themes_palettes_panels_and_export_state() -> R
     assert_eq!(snap.document_name.as_deref(), Some("divider.fsch"));
     assert_eq!(snap.theme, "ferro_light");
     assert_eq!(snap.palette, "paper");
+    assert_eq!(snap.ui_font, "ibm_plex_sans");
+    assert_eq!(snap.code_font, "hack");
+    assert!((snap.ui_font_size - 17.0).abs() < 1e-4);
+    assert!((snap.code_font_size - 15.0).abs() < 1e-4);
     assert!(snap.browser_collapsed);
     assert!(snap.inspector_collapsed);
     assert!(!snap.show_grid);

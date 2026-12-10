@@ -184,7 +184,7 @@ pub fn show_erc_panel(
                 (canvas_rect.bottom() - 56.0) - ctx.screen_rect().bottom(),
             ),
         )
-        .frame(theme.card_frame());
+        .frame(theme.modal_frame());
 
     let resp = win.show(ctx, |ui| {
         ui.horizontal(|ui| {
@@ -196,16 +196,12 @@ pub fn show_erc_panel(
             ui.checkbox(&mut ui_state.erc_panel.check_grid, "Grid");
             ui.checkbox(&mut ui_state.erc_panel.show_canvas_markers, "Markers");
             if stale {
-                ui.label(
-                    RichText::new("Stale")
-                        .small()
-                        .color(Color32::from_rgb(0xfb, 0xbf, 0x24)),
-                );
+                ui.label(RichText::new("Stale").color(Color32::from_rgb(0xfb, 0xbf, 0x24)));
             }
         });
 
         if let Some(err) = &ui_state.erc_panel.last_error {
-            ui.label(RichText::new(err).small().color(theme.danger));
+            ui.label(RichText::new(err).color(theme.danger));
         }
 
         if let Some(report) = ui_state.erc_panel.report.clone() {
@@ -213,19 +209,16 @@ pub fn show_erc_panel(
                 ui.toggle_value(
                     &mut ui_state.erc_panel.show_errors,
                     RichText::new(format!("Errors ({})", report.error_count))
-                        .small()
                         .color(severity_color(ErcSeverity::Error)),
                 );
                 ui.toggle_value(
                     &mut ui_state.erc_panel.show_warnings,
                     RichText::new(format!("Warnings ({})", report.warning_count))
-                        .small()
                         .color(severity_color(ErcSeverity::Warning)),
                 );
                 ui.toggle_value(
                     &mut ui_state.erc_panel.show_info,
                     RichText::new(format!("Info ({})", report.info_count))
-                        .small()
                         .color(severity_color(ErcSeverity::Info)),
                 );
                 ui.label(

@@ -610,11 +610,13 @@ pub fn draw_canvas(
     }
     out.perf_stats = perf_stats;
 
+    let badge_font_sz =
+        (egui::TextStyle::Monospace.resolve(ui.style()).size * 0.80).clamp(10.0, 14.0);
     if tool.show_op_badges
         && !hidden_layers.contains(&LayerRole::SimAnnotation)
         && !tool.op_badges.is_empty()
     {
-        paint_op_badges(&painter, camera, tool.op_badges);
+        paint_op_badges(&painter, camera, tool.op_badges, badge_font_sz);
     }
 
     paint_highlighted_nets(

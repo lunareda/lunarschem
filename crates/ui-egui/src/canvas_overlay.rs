@@ -957,7 +957,12 @@ fn paint_paste_graphics(
 }
 
 /// Render DC operating-point voltage pill badges on `LayerRole::SimAnnotation`.
-pub(crate) fn paint_op_badges(painter: &egui::Painter, camera: &Camera2d, badges: &[OpBadge]) {
+pub(crate) fn paint_op_badges(
+    painter: &egui::Painter,
+    camera: &Camera2d,
+    badges: &[OpBadge],
+    font_size: f32,
+) {
     for badge in badges {
         let sp = to_pos2(camera.world_to_screen(badge.world_pos));
         let (bg, border, fg) = if badge.stale {
@@ -973,7 +978,7 @@ pub(crate) fn paint_op_badges(painter: &egui::Painter, camera: &Camera2d, badges
                 Color32::from_rgb(186, 230, 253),
             )
         };
-        let galley = painter.layout_no_wrap(badge.label.clone(), FontId::monospace(10.0), fg);
+        let galley = painter.layout_no_wrap(badge.label.clone(), FontId::monospace(font_size), fg);
         let pad = Vec2::new(5.0, 2.0);
         let rect = Rect::from_center_size(sp, galley.size() + pad * 2.0);
         painter.rect(

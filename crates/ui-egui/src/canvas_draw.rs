@@ -398,12 +398,12 @@ pub(crate) fn show_symbol_draw_ribbon(
                     ui_state.symbol_draw.pin_dir = dir;
                 }
             }
-            ui.label(RichText::new("Prefix").small().color(theme.text_muted));
+            ui.label(RichText::new("Prefix").color(theme.text_muted));
             ui.add(TextEdit::singleline(&mut ui_state.symbol_draw.pin_prefix).desired_width(36.0));
         }
         ActiveTool::DrawArc => {
             ui.separator();
-            ui.label(RichText::new("Sweep").small().color(theme.text_muted));
+            ui.label(RichText::new("Sweep").color(theme.text_muted));
             for deg in [360.0_f64, 180.0, 90.0, -90.0] {
                 let selected = (ui_state.symbol_draw.arc_sweep_deg - deg).abs() < 1e-3;
                 if ui

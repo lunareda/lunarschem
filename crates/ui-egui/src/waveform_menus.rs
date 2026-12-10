@@ -4,6 +4,7 @@
 use egui::{Color32, CornerRadius, RichText, Stroke, Vec2};
 use ferroschem_waveform::{LineStyle, Plot, PlotTheme, ScaleMode, resolve_trace_signal};
 
+use crate::typography::section_heading_style;
 use crate::waveform_dialog::AxisEditDialog;
 use crate::waveform_state::{BodeDisplayMode, WaveformPaneConfig, WaveformUiState};
 
@@ -33,7 +34,10 @@ pub fn show_waveform_context_menu(
         }
         ContextZone::LeftYAxis(pane_idx) => {
             if let Some(pane) = state.panes.get(pane_idx).cloned() {
-                ui.label(RichText::new(format!("Left Y Axis (Pane {})", pane_idx + 1)).strong());
+                ui.label(
+                    RichText::new(format!("Left Y Axis (Pane {})", pane_idx + 1))
+                        .text_style(section_heading_style()),
+                );
                 ui.separator();
                 if ui.button("Edit Y-Axis Limits & Tick Step...").clicked() {
                     state.axis_dialog = Some(AxisEditDialog::for_left_y(
@@ -68,7 +72,10 @@ pub fn show_waveform_context_menu(
         }
         ContextZone::RightYAxis(pane_idx) => {
             if let Some(pane) = state.panes.get(pane_idx).cloned() {
-                ui.label(RichText::new(format!("Right Y Axis (Pane {})", pane_idx + 1)).strong());
+                ui.label(
+                    RichText::new(format!("Right Y Axis (Pane {})", pane_idx + 1))
+                        .text_style(section_heading_style()),
+                );
                 ui.separator();
                 if ui.button("Edit Right Y-Axis Limits & Step...").clicked() {
                     state.axis_dialog = Some(AxisEditDialog::for_right_y(
@@ -89,7 +96,7 @@ pub fn show_waveform_context_menu(
             }
         }
         ContextZone::XAxis => {
-            ui.label(RichText::new("X Axis").strong());
+            ui.label(RichText::new("X Axis").text_style(section_heading_style()));
             ui.separator();
             let eff_scale = state.x_scale_override.unwrap_or(plot.default_x_scale);
             if ui.button("Edit X-Axis Limits & Tick Step...").clicked() {
@@ -137,7 +144,7 @@ fn show_trace_context_menu(
     else {
         return;
     };
-    ui.label(RichText::new(trace.display_name()).strong());
+    ui.label(RichText::new(trace.display_name()).text_style(section_heading_style()));
     ui.separator();
 
     if ui.button("Attach Cursor A").clicked() {
@@ -150,7 +157,7 @@ fn show_trace_context_menu(
     }
     ui.separator();
 
-    ui.label(RichText::new("Trace Color").small());
+    ui.label("Trace Color");
     ui.horizontal(|ui| {
         let palette = PlotTheme::HighContrastDark.palette().trace_colors;
         for c in palette {
@@ -282,7 +289,7 @@ fn show_pane_context_menu(
     plot: &Plot,
     pane_idx: usize,
 ) {
-    ui.label(RichText::new(format!("Pane {}", pane_idx + 1)).strong());
+    ui.label(RichText::new(format!("Pane {}", pane_idx + 1)).text_style(section_heading_style()));
     ui.separator();
 
     if ui.button("Add Trace / Expression...").clicked() {

@@ -217,7 +217,7 @@ pub(crate) fn show_corners_section(
 
     let is_running = matches!(ui_state.sim_ui.status, SimRunStatus::Running { .. });
     ui.horizontal_wrapped(|ui| {
-        if ui.small_button("Preset: tt/ff/ss").clicked() {
+        if ui.button("Preset: tt/ff/ss").clicked() {
             ui_state.sim_ui.corners = default_pvt_corners();
             let _ = ui_state
                 .session
@@ -227,7 +227,7 @@ pub(crate) fn show_corners_section(
 
         let can_add = ui_state.sim_ui.corners.len() < MAX_CORNERS;
         if ui
-            .add_enabled(can_add, egui::Button::new("+ Add").small())
+            .add_enabled(can_add, egui::Button::new("+ Add"))
             .clicked()
         {
             let mut idx = ui_state.sim_ui.corners.len() + 1;
@@ -249,10 +249,7 @@ pub(crate) fn show_corners_section(
 
         let has_enabled = ui_state.sim_ui.corners.iter().any(|c| c.enabled);
         if ui
-            .add_enabled(
-                !is_running && has_enabled,
-                egui::Button::new("Run Corners").small(),
-            )
+            .add_enabled(!is_running && has_enabled, egui::Button::new("Run Corners"))
             .clicked()
         {
             ui_state.trigger_run_corners();
@@ -274,10 +271,10 @@ pub(crate) fn show_corners_section(
         .num_columns(5)
         .spacing([4.0, 4.0])
         .show(ui, |ui| {
-            ui.label(RichText::new("On").small().color(theme.text_muted));
-            ui.label(RichText::new("Name").small().color(theme.text_muted));
-            ui.label(RichText::new("Temp °C").small().color(theme.text_muted));
-            ui.label(RichText::new(".lib sec").small().color(theme.text_muted));
+            ui.label(RichText::new("On").color(theme.text_muted));
+            ui.label(RichText::new("Name").color(theme.text_muted));
+            ui.label(RichText::new("Temp °C").color(theme.text_muted));
+            ui.label(RichText::new(".lib sec").color(theme.text_muted));
             ui.label("");
             ui.end_row();
 

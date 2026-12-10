@@ -49,6 +49,7 @@ mod symbol_inspector;
 pub mod tabs;
 pub mod theme;
 pub mod types;
+pub mod typography;
 mod waveform_dialog;
 mod waveform_drawer;
 mod waveform_interact;
@@ -90,6 +91,12 @@ pub use types::{
     CanvasPerfStats, NetlistExportFormat, NetlistPreviewState, OpBadge, PythonRunStatus,
     PythonRunnerUiState, PythonScriptDelivery, SimDelivery, SimRunStatus, SymbolDrawState,
     WaveformViewMode, WebBridgeHealth, WebSimBackendMode, WebSimConfig,
+};
+pub use typography::{
+    CodeFontFamily, DEFAULT_CODE_FONT_SIZE, DEFAULT_UI_FONT_SIZE, MAX_CODE_FONT_SIZE,
+    MAX_UI_FONT_SIZE, MIN_CODE_FONT_SIZE, MIN_UI_FONT_SIZE, TypographyConfig, UiFontFamily,
+    UiMetrics, code_font_id, muted_caption, page_heading, panel_title, panel_title_accent,
+    panel_title_style, section_heading, section_heading_style, small_mono_font_id, ui_bold_family,
 };
 pub use waveform_state::{
     BodeDisplayMode, WaveformPaneConfig, WaveformThemeChoice, WaveformTraceConfig, WaveformUiState,

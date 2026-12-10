@@ -4,8 +4,8 @@
 
 use egui::text::{CCursor, CCursorRange};
 use egui::{
-    Align, Align2, CursorIcon, FontId, Frame, Id, Key, Layout, Margin, Modifiers, Order, Pos2,
-    Rect, RichText, Sense, Stroke, TextEdit, Vec2,
+    Align, Align2, CursorIcon, Frame, Id, Key, Layout, Margin, Modifiers, Order, Pos2, Rect,
+    RichText, Sense, Stroke, TextEdit, Vec2,
 };
 
 use crate::app::FerroSchemUi;
@@ -14,10 +14,9 @@ use crate::script_highlight::{highlight_script_layout_job, wrapped_line_number_o
 use crate::script_snippets::{ScriptLang, starter_snippets};
 use crate::theme::UiTheme;
 use crate::types::{PythonRunStatus, ShellLayoutSnapshot, primary_mod_label};
+use crate::typography::{code_font_id, muted_caption, panel_title, small_mono_font_id};
 
 const TAB_SPACES: &str = "    ";
-const EDITOR_FONT_SIZE: f32 = 13.0;
-const LOG_FONT_SIZE: f32 = 12.5;
 
 fn clamp_pos_in_canvas(pos: Pos2, canvas_rect: Rect, width: f32, height: f32) -> Pos2 {
     let max_x = (canvas_rect.right() - width - 8.0).max(canvas_rect.left() + 8.0);
@@ -112,7 +111,7 @@ fn show_collapsed_title_card(
         .constrain_to(canvas_rect)
         .default_pos(default_pos)
         .fixed_size(Vec2::new(COLLAPSED_W, COLLAPSED_H))
-        .frame(theme.card_frame());
+        .frame(theme.modal_frame());
     if let Some(pos) = ui_state.script_console.collapsed_pos {
         win = win.current_pos(clamp_pos_in_canvas(
             pos,
@@ -130,17 +129,13 @@ fn show_collapsed_title_card(
             icon_resp.on_hover_cursor(CursorIcon::Grab);
 
             let title_resp = ui
-                .add(egui::Label::new(RichText::new("Script Console").strong()).selectable(false))
+                .add(egui::Label::new(panel_title("Script Console", theme)).selectable(false))
                 .on_hover_cursor(CursorIcon::Grab);
             layout.register_rect("script_console.title", title_resp.rect);
 
             ui.add(
-                egui::Label::new(
-                    RichText::new(ui_state.script_console.lang.label())
-                        .small()
-                        .color(theme.text_muted),
-                )
-                .selectable(false),
+                egui::Label::new(muted_caption(ui_state.script_console.lang.label(), theme))
+                    .selectable(false),
             )
             .on_hover_cursor(CursorIcon::Grab);
 
@@ -201,13 +196,14 @@ fn show_expanded_console_window(
         .map_or(canvas_rect.right(), |r| (r.x + r.width) as f32);
     let unoccluded_w = (span_right - span_left).max(360.0);
     let default_w = (unoccluded_w * 0.88).clamp(360.0, 620.0);
-    let default_h = (canvas_rect.height() * 0.48).clamp(260.0, 440.0);
     let top_limit = layout
         .ribbon_rect
         .map_or(canvas_rect.top() + 56.0, |r| r.bottom() + 8.0);
     let bottom_y = layout
         .nav_pill_rect
         .map_or(canvas_rect.bottom() - 56.0, |r| r.top() - 10.0);
+    let max_fit_h = (bottom_y - top_limit).max(220.0);
+    let default_h = (canvas_rect.height() * 0.46).clamp(240.0, max_fit_h.min(440.0));
     let center_x = (span_left + span_right) * 0.5;
     let fallback_pos = clamp_pos_in_canvas(
         Pos2::new(
@@ -257,7 +253,7 @@ fn show_expanded_console_window(
             (canvas_rect.width() - 16.0).max(360.0),
             (canvas_rect.height() - 16.0).max(240.0),
         ))
-        .frame(theme.card_frame())
+        .frame(theme.modal_frame())
         .show(ctx, |ui| {
             ui.set_min_width(316.0);
 
@@ -265,10 +261,7 @@ fn show_expanded_console_window(
                 let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
                 paint_icon(ui.painter(), icon_rect, IconId::Terminal, theme.accent);
                 let title_resp = ui
-                    .add(
-                        egui::Label::new(RichText::new("Script Console").strong())
-                            .selectable(false),
-                    )
+                    .add(egui::Label::new(panel_title("Script Console", theme)).selectable(false))
                     .on_hover_cursor(CursorIcon::Grab);
                 layout.register_rect("script_console.title", title_resp.rect);
 
@@ -324,14 +317,16 @@ fn show_expanded_console_window(
             ui.separator();
 
             let avail_h = ui.available_height().max(168.0);
-            let split_avail = (avail_h - 68.0).max(100.0);
+            let chrome_h = (ui.spacing().interact_size.y * 3.0 + 30.0).max(88.0);
+            let split_avail = (avail_h - chrome_h).max(96.0);
             let min_editor = 60.0_f32.min(split_avail * 0.4);
             let max_editor = (split_avail - 48.0).max(min_editor);
             let editor_h = (split_avail * ui_state.script_console.editor_fraction)
                 .clamp(min_editor, max_editor);
             let log_h = (split_avail - editor_h).max(48.0);
 
-            let editor_font = FontId::monospace(EDITOR_FONT_SIZE);
+            let editor_font = code_font_id(ui);
+            let editor_font_size = editor_font.size;
             let active_lang = ui_state.script_console.lang;
             let theme_snapshot = *theme;
 
@@ -357,7 +352,7 @@ fn show_expanded_console_window(
                                 .to_string()
                                 .len()
                                 .max(2);
-                            let gutter_w = (digits as f32) * (EDITOR_FONT_SIZE * 0.62) + 8.0;
+                            let gutter_w = (digits as f32) * (editor_font_size * 0.62) + 8.0;
                             let mut layouter = |ui: &egui::Ui, buf: &str, wrap_width: f32| {
                                 let job = highlight_script_layout_job(
                                     active_lang,
@@ -526,7 +521,7 @@ fn show_expanded_console_window(
                     (next_editor_h / split_avail).clamp(0.20, 0.80);
             }
 
-            let log_font = FontId::monospace(LOG_FONT_SIZE);
+            let log_font = small_mono_font_id(ui);
             egui::ScrollArea::vertical()
                 .id_salt("script_console_log_scroll")
                 .auto_shrink([false, false])

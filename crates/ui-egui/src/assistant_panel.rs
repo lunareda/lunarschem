@@ -21,6 +21,7 @@ use crate::proposal_diff::show_pending_proposals;
 use crate::tabs::PlatformRequest;
 use crate::theme::UiTheme;
 use crate::types::ShellLayoutSnapshot;
+use crate::typography::{panel_title_accent, section_heading};
 
 const ASSISTANT_PANEL_WIDTH: f32 = 320.0;
 const CARD_FRAME_HORIZONTAL_PAD: f32 = 22.0;
@@ -359,7 +360,7 @@ pub fn show_assistant_panel(
         .order(Order::Foreground)
         .fixed_pos(pos)
         .show(ctx, |ui| {
-            theme.card_frame().show(ui, |ui| {
+            theme.modal_frame().show(ui, |ui| {
                 ui.set_width(inner_w);
                 ui.set_max_height(max_h);
 
@@ -423,11 +424,10 @@ fn show_panel_header(
 ) {
     let pending_count = ui_state.session.proposals().len();
     ui.horizontal(|ui| {
-        ui.label(RichText::new("AI Assistant").strong().color(theme.accent));
+        ui.label(panel_title_accent("AI Assistant", theme.accent));
         if pending_count > 0 {
             ui.label(
                 RichText::new(format!("{pending_count} pending"))
-                    .small()
                     .strong()
                     .color(theme.accent),
             );
@@ -496,9 +496,9 @@ fn show_settings_section(
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
 ) {
-    ui.label(RichText::new("BYOA Endpoint").small().strong());
+    ui.label(section_heading("BYOA Endpoint", theme));
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Provider:").small().color(theme.text_muted));
+        ui.label(RichText::new("Provider:").color(theme.text_muted));
         let mut provider = ui_state.assistant.session.config.provider;
         egui::ComboBox::from_id_salt("ai_provider_combo")
             .selected_text(provider_label(provider))
@@ -519,7 +519,7 @@ fn show_settings_section(
     });
 
     ui.horizontal(|ui| {
-        ui.label(RichText::new("URL:").small().color(theme.text_muted));
+        ui.label(RichText::new("URL:").color(theme.text_muted));
         ui.add(
             TextEdit::singleline(&mut ui_state.assistant.session.config.endpoint_url)
                 .desired_width(f32::INFINITY)
@@ -529,7 +529,7 @@ fn show_settings_section(
     });
 
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Model:").small().color(theme.text_muted));
+        ui.label(RichText::new("Model:").color(theme.text_muted));
         ui.add(
             TextEdit::singleline(&mut ui_state.assistant.session.config.model)
                 .desired_width(f32::INFINITY)
@@ -539,7 +539,7 @@ fn show_settings_section(
     });
 
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Key:").small().color(theme.text_muted));
+        ui.label(RichText::new("Key:").color(theme.text_muted));
         ui.add(
             TextEdit::singleline(&mut ui_state.assistant.api_key_draft)
                 .password(true)
@@ -588,21 +588,11 @@ fn show_chat_messages(
     for msg in messages {
         match msg.role {
             Role::User => {
-                ui.label(
-                    RichText::new("You")
-                        .small()
-                        .strong()
-                        .color(theme.text_muted),
-                );
+                ui.label(RichText::new("You").strong().color(theme.text_muted));
                 ui.label(RichText::new(&msg.text).color(theme.text_primary));
             }
             Role::Assistant => {
-                ui.label(
-                    RichText::new("Assistant")
-                        .small()
-                        .strong()
-                        .color(theme.accent),
-                );
+                ui.label(RichText::new("Assistant").strong().color(theme.accent));
                 if !msg.text.is_empty() {
                     ui.label(RichText::new(&msg.text).color(theme.text_primary));
                 }

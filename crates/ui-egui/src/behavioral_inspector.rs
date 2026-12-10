@@ -43,16 +43,14 @@ pub(crate) fn show_behavioral_inspector_section(
 
     ui.separator();
     ui.horizontal(|ui| {
-        ui.label(
-            RichText::new("Behavioral Block")
-                .strong()
-                .color(theme.accent),
-        );
-        ui.label(
-            RichText::new("Tier 1 (Desktop + Web)")
-                .small()
-                .color(theme.text_muted),
-        );
+        ui.label(crate::typography::section_heading(
+            "Behavioral Block",
+            theme,
+        ));
+        ui.label(crate::typography::muted_caption(
+            "Tier 1 (Desktop + Web)",
+            theme,
+        ));
     });
     layout.register("inspector.behavioral.card");
 
@@ -124,7 +122,7 @@ pub(crate) fn show_behavioral_inspector_section(
             .map_or("Custom equation", |p| p.label);
 
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Preset:").small());
+            ui.label("Preset:");
             ComboBox::from_id_salt(("behavioral_preset", instance_idx))
                 .selected_text(active_preset_label)
                 .width(150.0)
@@ -161,7 +159,7 @@ pub(crate) fn show_behavioral_inspector_section(
         let mut chip_append: Option<String> = None;
         if !net_names.is_empty() {
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new("Probes:").small().color(theme.text_muted));
+                ui.label(RichText::new("Probes:").color(theme.text_muted));
                 for net_name in &net_names {
                     let probe = format!("V({net_name})");
                     if ui.small_button(&probe).clicked() {

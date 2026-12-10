@@ -17,6 +17,7 @@ use crate::canvas_paint::{paint_item, to_color32};
 use crate::icons::{IconId, icon_button, paint_icon};
 use crate::theme::UiTheme;
 use crate::types::{ActiveTool, AppView, ShellLayoutSnapshot};
+use crate::typography::{muted_caption, section_heading};
 
 const MAX_RECENT_COMPONENTS: usize = 12;
 
@@ -191,7 +192,7 @@ pub fn show_component_picker(
         .order(Order::Foreground)
         .fixed_pos(pos)
         .show(ctx, |ui| {
-            theme.card_frame().show(ui, |ui| {
+            theme.modal_frame().show(ui, |ui| {
                 ui.set_width(width);
                 ui.set_height(height);
 
@@ -200,7 +201,7 @@ pub fn show_component_picker(
                     let (icon_rect, _) =
                         ui.allocate_exact_size(Vec2::splat(16.0), egui::Sense::hover());
                     paint_icon(ui.painter(), icon_rect, IconId::Search, theme.accent);
-                    let search_w = (width - 245.0).max(120.0);
+                    let search_w = (width - 270.0).max(110.0);
                     let search_resp = ui.add(
                         TextEdit::singleline(&mut ui_state.component_picker.query)
                             .hint_text("Search components (res, nmos, sky130, opamp)...")
@@ -241,7 +242,7 @@ pub fn show_component_picker(
                 handle_picker_keyboard(ui, &mut ui_state.component_picker, &mut place_symbol);
                 ui.separator();
 
-                let body_h = (height - 46.0).max(200.0);
+                let body_h = (height - 54.0).max(200.0);
                 ui.horizontal_top(|ui| {
                     render_filter_column(ui, &mut ui_state.component_picker, theme, layout, body_h);
                     ui.separator();
@@ -346,7 +347,7 @@ fn render_filter_column(
                     layout.register_rect("picker.filter.recent", rec_resp.rect);
 
                     ui.add_space(6.0);
-                    ui.label(RichText::new("Categories").small().color(theme.text_muted));
+                    ui.label(section_heading("Categories", theme));
                     for cat in picker.cached_categories.clone() {
                         let active = picker.filter == PickerFilter::Category(cat.clone());
                         let resp = ui.selectable_label(active, &cat);
@@ -357,7 +358,7 @@ fn render_filter_column(
                     }
 
                     ui.add_space(6.0);
-                    ui.label(RichText::new("Libraries").small().color(theme.text_muted));
+                    ui.label(section_heading("Libraries", theme));
                     for lib in picker.cached_libraries.clone() {
                         let active = picker.filter == PickerFilter::Library(lib.name.clone());
                         let label = format!("{} ({})", lib.name, lib.symbol_count);
@@ -385,22 +386,17 @@ fn render_list_column(
         Vec2::new(220.0, body_h),
         Layout::top_down(Align::LEFT),
         |ui| {
-            ui.label(
-                RichText::new(format!("Results ({})", picker.cached_items.len()))
-                    .small()
-                    .color(theme.text_muted),
-            );
+            ui.label(section_heading(
+                format!("Results ({})", picker.cached_items.len()),
+                theme,
+            ));
             egui::ScrollArea::vertical()
                 .id_salt("picker_items_scroll")
-                .max_height((body_h - 22.0).max(100.0))
+                .max_height((body_h - 28.0).max(100.0))
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     if picker.cached_items.is_empty() {
-                        ui.label(
-                            RichText::new("No matching components.")
-                                .small()
-                                .color(theme.text_muted),
-                        );
+                        ui.label(muted_caption("No matching components.", theme));
                         return;
                     }
                     for entry in &picker.cached_items {
@@ -455,11 +451,10 @@ fn render_preview_column(
         Layout::top_down(Align::LEFT),
         |ui| {
             let Some(inspect) = ui_state.component_picker.cached_inspect.clone() else {
-                ui.label(
-                    RichText::new("Select a component to inspect & place.")
-                        .small()
-                        .color(theme.text_muted),
-                );
+                ui.label(muted_caption(
+                    "Select a component to inspect & place.",
+                    theme,
+                ));
                 return;
             };
 
@@ -509,19 +504,14 @@ fn render_preview_column(
 
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(&inspect.name).strong());
-                ui.label(
-                    RichText::new(format!("{} · {}", inspect.library, inspect.library_kind))
-                        .small()
-                        .color(theme.text_muted),
-                );
+                ui.label(section_heading(&inspect.name, theme));
+                ui.label(muted_caption(
+                    format!("{} · {}", inspect.library, inspect.library_kind),
+                    theme,
+                ));
             });
             if !inspect.description.is_empty() {
-                ui.label(
-                    RichText::new(&inspect.description)
-                        .small()
-                        .color(theme.text_muted),
-                );
+                ui.label(muted_caption(&inspect.description, theme));
             }
             if let Some(fmt) = &inspect.format {
                 ui.label(
@@ -537,19 +527,14 @@ fn render_preview_column(
                     .iter()
                     .map(|p| format!("{} ({})", p.name, p.dir))
                     .collect();
-                ui.label(
-                    RichText::new(format!(
-                        "Pins ({}): {}",
-                        inspect.pins.len(),
-                        pin_names.join(", ")
-                    ))
-                    .small()
-                    .color(theme.text_muted),
-                );
+                ui.label(muted_caption(
+                    format!("Pins ({}): {}", inspect.pins.len(), pin_names.join(", ")),
+                    theme,
+                ));
             }
 
             ui.separator();
-            ui.label(RichText::new("Pre-placement Parameters").small().strong());
+            ui.label(section_heading("Pre-placement Parameters", theme));
             let param_h = (body_h - 280.0).max(56.0);
             egui::ScrollArea::vertical()
                 .id_salt("picker_params_scroll")
@@ -570,7 +555,7 @@ fn render_preview_column(
                                 } else {
                                     key.clone()
                                 };
-                                ui.label(RichText::new(label).small().color(theme.text_muted));
+                                ui.label(RichText::new(label).color(theme.text_muted));
                                 let resp = ui.add(
                                     TextEdit::singleline(val)
                                         .desired_width((preview_w - 110.0).max(80.0)),

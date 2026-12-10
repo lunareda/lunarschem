@@ -211,13 +211,14 @@ pub fn show_find_replace_window(
     let mut trigger_replace = false;
     let mut jump_idx: Option<usize> = None;
 
+    let scale = (ui_state.typography.ui_size / 15.0).max(1.0);
     let win = egui::Window::new("Find & Replace")
         .id(egui::Id::new("find_replace_window"))
         .open(&mut open)
         .resizable(true)
         .collapsible(true)
-        .default_width(360.0)
-        .default_height(280.0)
+        .default_width((440.0 * scale).round())
+        .default_height((290.0 * scale).round())
         .anchor(
             Align2::CENTER_TOP,
             egui::Vec2::new(
@@ -225,15 +226,15 @@ pub fn show_find_replace_window(
                 (canvas_rect.top() + 58.0) - ctx.screen_rect().top(),
             ),
         )
-        .frame(theme.card_frame());
+        .frame(theme.modal_frame());
 
     let resp = win.show(ctx, |ui| {
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Find:").small());
+            ui.label("Find:");
             let edit = ui.add(
                 egui::TextEdit::singleline(&mut ui_state.find_replace.query)
                     .hint_text("Name, value, symbol, or regex...")
-                    .desired_width(180.0),
+                    .desired_width((270.0 * scale).round()),
             );
             if ui_state.find_replace.focus_pending {
                 edit.request_focus();
@@ -242,7 +243,7 @@ pub fn show_find_replace_window(
             if edit.changed() || (edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))) {
                 trigger_find = true;
             }
-            if ui.small_button("Find").clicked() {
+            if ui.button("Find").clicked() {
                 trigger_find = true;
             }
             layout.register("find.run");
@@ -269,13 +270,13 @@ pub fn show_find_replace_window(
 
         if ui_state.find_replace.replace_mode {
             ui.horizontal(|ui| {
-                ui.label(RichText::new("With:").small());
+                ui.label("With:");
                 ui.add(
                     egui::TextEdit::singleline(&mut ui_state.find_replace.replacement)
                         .hint_text("Replacement text")
-                        .desired_width(180.0),
+                        .desired_width((240.0 * scale).round()),
                 );
-                if ui.small_button("Replace All").clicked() {
+                if ui.button("Replace All").clicked() {
                     trigger_replace = true;
                 }
                 layout.register("find.replace_all");
@@ -283,17 +284,17 @@ pub fn show_find_replace_window(
         }
 
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Prop:").small().color(theme.text_muted));
+            ui.label(RichText::new("Prop:").color(theme.text_muted));
             let pk_resp = ui.add(
                 egui::TextEdit::singleline(&mut ui_state.find_replace.prop_key)
                     .hint_text("optional key (e.g. value)")
-                    .desired_width(120.0),
+                    .desired_width((220.0 * scale).round()),
             );
             if pk_resp.changed() {
                 trigger_find = true;
             }
             if let Some(msg) = &ui_state.find_replace.status_msg {
-                ui.label(RichText::new(msg).small().color(theme.text_muted));
+                ui.label(RichText::new(msg).color(theme.text_muted));
             }
         });
 
@@ -301,21 +302,19 @@ pub fn show_find_replace_window(
         let count = ui_state.find_replace.results.len();
         if count > 0 {
             ui.horizontal(|ui| {
-                if ui.small_button("Prev").clicked() {
+                if ui.button("Prev").clicked() {
                     let cur = ui_state.find_replace.active_match.unwrap_or(0);
                     let next = if cur == 0 { count - 1 } else { cur - 1 };
                     jump_idx = Some(next);
                 }
-                if ui.small_button("Next").clicked() {
+                if ui.button("Next").clicked() {
                     let cur = ui_state.find_replace.active_match.unwrap_or(0);
                     let next = (cur + 1) % count;
                     jump_idx = Some(next);
                 }
                 if let Some(active) = ui_state.find_replace.active_match {
                     ui.label(
-                        RichText::new(format!("{} / {count}", active + 1))
-                            .small()
-                            .color(theme.accent),
+                        RichText::new(format!("{} / {count}", active + 1)).color(theme.accent),
                     );
                 }
             });

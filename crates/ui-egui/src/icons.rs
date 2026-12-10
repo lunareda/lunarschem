@@ -532,7 +532,10 @@ pub fn icon_label_button(
         egui::TextStyle::Button.resolve(ui.style()),
         color,
     );
-    let desired = Vec2::new(text_galley.size().x + 28.0, 22.0);
+    let desired = Vec2::new(
+        text_galley.size().x + 28.0,
+        (text_galley.size().y + 6.0).max(22.0),
+    );
     let (rect, response) = ui.allocate_exact_size(desired, Sense::click());
     if ui.is_rect_visible(rect) {
         let visuals = ui.style().interact_selectable(&response, selected);

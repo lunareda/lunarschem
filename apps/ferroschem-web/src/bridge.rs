@@ -7,9 +7,9 @@ use std::sync::{Arc, Mutex};
 use ferroschem_assistant::{ProviderKind, SecretString};
 use ferroschem_render::{PalettePreset, ViewportRect};
 use ferroschem_ui_egui::{
-    ActiveTool, AppView, CanvasPerfStats, FerroSchemUi, PersistenceStatus, PlatformRequest,
-    ScriptLang, SimRunStatus, UiRubberbandMode, UiThemeId, WaveformViewMode, WebBridgeHealth,
-    WebSimBackendMode, builtin_samples,
+    ActiveTool, AppView, CanvasPerfStats, CodeFontFamily, FerroSchemUi, PersistenceStatus,
+    PlatformRequest, ScriptLang, SimRunStatus, UiFontFamily, UiRubberbandMode, UiThemeId,
+    WaveformViewMode, WebBridgeHealth, WebSimBackendMode, builtin_samples,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -90,6 +90,10 @@ pub struct WebStatusSnapshot {
     pub document_kind: String,
     pub theme: String,
     pub palette: String,
+    pub ui_font: String,
+    pub code_font: String,
+    pub ui_font_size: f32,
+    pub code_font_size: f32,
     pub zoom: f64,
     pub offset_x: f64,
     pub offset_y: f64,
@@ -233,12 +237,17 @@ pub fn snapshot_ui(ui: &FerroSchemUi, hosts: &WebHosts, online: bool) -> WebStat
         .map_or((0, 0), |s| (s.wires.len(), s.instances.len()));
     let pin_count = ui.session.document.as_symbol().map_or(0, |s| s.pins.len());
 
+    let typo = ui.typography.sanitized();
     WebStatusSnapshot {
         view,
         document_name: ui.session.document_name.clone(),
         document_kind,
         theme: ui.theme_id.slug().to_owned(),
         palette: ui.palette_preset.as_str().to_owned(),
+        ui_font: typo.ui_font.slug().to_owned(),
+        code_font: typo.code_font.slug().to_owned(),
+        ui_font_size: typo.ui_size,
+        code_font_size: typo.code_size,
         zoom: ui.camera.zoom,
         offset_x: ui.camera.offset.x,
         offset_y: ui.camera.offset.y,
@@ -594,6 +603,38 @@ pub fn apply_bridge_command(
             let parsed = parse_palette(palette)
                 .ok_or_else(|| format!("unknown canvas palette `{palette}`"))?;
             ui.set_palette(parsed);
+            snapshot_json(ui, hosts, online)
+        }
+        "set_typography" => {
+            if params
+                .get("reset")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+            {
+                ui.reset_typography();
+            }
+            if let Some(raw_font) = params.get("ui_font").and_then(Value::as_str) {
+                let parsed = UiFontFamily::from_slug(raw_font)
+                    .ok_or_else(|| format!("unknown UI font `{raw_font}`"))?;
+                ui.set_ui_font(parsed);
+            }
+            if let Some(raw_code) = params.get("code_font").and_then(Value::as_str) {
+                let parsed = CodeFontFamily::from_slug(raw_code)
+                    .ok_or_else(|| format!("unknown code font `{raw_code}`"))?;
+                ui.set_code_font(parsed);
+            }
+            if let Some(ui_size) = params.get("ui_size").and_then(Value::as_f64) {
+                if !ui_size.is_finite() {
+                    return Err("`ui_size` must be finite".to_owned());
+                }
+                ui.set_ui_font_size(ui_size as f32);
+            }
+            if let Some(code_size) = params.get("code_size").and_then(Value::as_f64) {
+                if !code_size.is_finite() {
+                    return Err("`code_size` must be finite".to_owned());
+                }
+                ui.set_code_font_size(code_size as f32);
+            }
             snapshot_json(ui, hosts, online)
         }
         "set_panels" => {

@@ -10,7 +10,8 @@ use std::sync::{Arc, Mutex};
 
 use ferroschem_render::PalettePreset;
 use ferroschem_ui_egui::{
-    FerroSchemUi, NavigationPreset, RecentDocEntry, UiThemeId, WebSimBackendMode,
+    CodeFontFamily, DEFAULT_CODE_FONT_SIZE, DEFAULT_UI_FONT_SIZE, FerroSchemUi, NavigationPreset,
+    RecentDocEntry, UiFontFamily, UiThemeId, WebSimBackendMode,
 };
 use serde::{Deserialize, Serialize};
 
@@ -48,8 +49,24 @@ fn default_true() -> bool {
     true
 }
 
+fn default_ui_font_slug() -> String {
+    UiFontFamily::default().slug().to_owned()
+}
+
+fn default_code_font_slug() -> String {
+    CodeFontFamily::default().slug().to_owned()
+}
+
+fn default_ui_font_size() -> f32 {
+    DEFAULT_UI_FONT_SIZE
+}
+
+fn default_code_font_size() -> f32 {
+    DEFAULT_CODE_FONT_SIZE
+}
+
 /// Versioned UI preferences persisted across browser reloads (strictly no API keys).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PersistedPreferences {
     pub schema_version: u32,
     pub theme: String,
@@ -67,12 +84,21 @@ pub struct PersistedPreferences {
     pub sim_backend_mode: Option<String>,
     #[serde(default)]
     pub sim_bridge_url: Option<String>,
+    #[serde(default = "default_ui_font_slug")]
+    pub ui_font: String,
+    #[serde(default = "default_code_font_slug")]
+    pub code_font: String,
+    #[serde(default = "default_ui_font_size")]
+    pub ui_font_size: f32,
+    #[serde(default = "default_code_font_size")]
+    pub code_font_size: f32,
 }
 
 impl PersistedPreferences {
     /// Capture current UI preferences from [`FerroSchemUi`].
     #[must_use]
     pub fn from_ui(ui: &FerroSchemUi) -> Self {
+        let typo = ui.typography.sanitized();
         Self {
             schema_version: STORAGE_SCHEMA_VERSION,
             theme: ui.theme_id.slug().to_owned(),
@@ -86,6 +112,10 @@ impl PersistedPreferences {
             favorite_components: ui.component_picker.favorites.iter().cloned().collect(),
             sim_backend_mode: ui.web_sim.as_ref().map(|c| c.mode.slug().to_owned()),
             sim_bridge_url: ui.web_sim.as_ref().map(|c| c.bridge_url.clone()),
+            ui_font: typo.ui_font.slug().to_owned(),
+            code_font: typo.code_font.slug().to_owned(),
+            ui_font_size: typo.ui_size,
+            code_font_size: typo.code_size,
         }
     }
 
@@ -107,6 +137,14 @@ impl PersistedPreferences {
         ui.auto_fit_on_sim = self.auto_fit_on_sim;
         ui.component_picker
             .set_favorites(self.favorite_components.clone());
+        if let Some(font) = UiFontFamily::from_slug(&self.ui_font) {
+            ui.set_ui_font(font);
+        }
+        if let Some(code_font) = CodeFontFamily::from_slug(&self.code_font) {
+            ui.set_code_font(code_font);
+        }
+        ui.set_ui_font_size(self.ui_font_size);
+        ui.set_code_font_size(self.code_font_size);
         if let Some(cfg) = ui.web_sim.as_mut() {
             if let Some(mode_slug) = self.sim_backend_mode.as_deref()
                 && let Some(mode) = WebSimBackendMode::from_slug(mode_slug)

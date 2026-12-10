@@ -16,6 +16,7 @@ use crate::types::{
     ShellLayoutSnapshot, SimRunStatus, WaveformViewMode, format_grid_spacing, primary_mod_label,
     shift_mod_label,
 };
+use crate::typography::{muted_caption, panel_title, section_heading};
 
 const FLOATING_MARGIN: f32 = 12.0;
 
@@ -28,8 +29,9 @@ pub fn show_top_app_bar(
 ) {
     let mod_key = primary_mod_label();
     let shift_mod = shift_mod_label();
+    let metrics = ui_state.typography.metrics();
     let resp = egui::TopBottomPanel::top("top_app_bar")
-        .exact_height(36.0)
+        .exact_height(metrics.top_bar_height)
         .frame(theme.bar_frame())
         .show(ctx, |ui| {
             let bar_width = ui.available_width();
@@ -47,6 +49,8 @@ pub fn show_top_app_bar(
             if ui_state.persistence_status.is_some() {
                 right_reserve += if ultra_compact { 34.0 } else { 112.0 };
             }
+            let font_scale = (ui_state.typography.ui_size / 15.0).max(1.0);
+            right_reserve = right_reserve * font_scale + 10.0;
 
             ui.horizontal_centered(|ui| {
                 let left_start_x = ui.cursor().left();
@@ -437,12 +441,13 @@ pub fn show_history_scrubber(
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
 ) {
+    let metrics = ui_state.typography.metrics();
     let resp = egui::TopBottomPanel::bottom("history_scrubber_bar")
-        .exact_height(36.0)
+        .exact_height(metrics.history_bar_height)
         .frame(theme.bar_frame())
         .show(ctx, |ui| {
             ui.horizontal_centered(|ui| {
-                ui.label(RichText::new("History").strong().small());
+                ui.label(section_heading("History", theme));
 
                 let (len, cursor, markers): (usize, usize, Vec<(String, bool, usize)>) = {
                     let hist = ui_state.session.history();
@@ -809,7 +814,7 @@ fn show_edit_ribbon(
     ui.separator();
     let has_sel = !ui_state.session.selection.is_empty();
     if ui
-        .add_enabled(has_sel, egui::Button::new("Copy").small())
+        .add_enabled(has_sel, egui::Button::new("Copy"))
         .on_hover_text("Copy selection [Ctrl/Cmd+C]")
         .clicked()
     {
@@ -818,7 +823,7 @@ fn show_edit_ribbon(
     layout.register("ribbon.edit.copy");
 
     if ui
-        .add_enabled(has_sel, egui::Button::new("Cut").small())
+        .add_enabled(has_sel, egui::Button::new("Cut"))
         .on_hover_text("Cut selection [Ctrl/Cmd+X]")
         .clicked()
     {
@@ -829,7 +834,7 @@ fn show_edit_ribbon(
     let has_clip =
         ui_state.clipboard_snippet.is_some() || ui_state.session.clipboard_snippet().is_some();
     if ui
-        .add_enabled(has_clip, egui::Button::new("Paste").small())
+        .add_enabled(has_clip, egui::Button::new("Paste"))
         .on_hover_text("Paste clipboard [Ctrl/Cmd+V]")
         .clicked()
     {
@@ -838,7 +843,7 @@ fn show_edit_ribbon(
     layout.register("ribbon.edit.paste");
 
     if ui
-        .add_enabled(has_sel, egui::Button::new("Dup").small())
+        .add_enabled(has_sel, egui::Button::new("Dup"))
         .on_hover_text("Duplicate selection [Ctrl/Cmd+D]")
         .clicked()
     {
@@ -849,9 +854,7 @@ fn show_edit_ribbon(
     if ui
         .add_enabled(
             has_sel,
-            egui::Button::new("Move [M]")
-                .small()
-                .selected(ui_state.active_tool == ActiveTool::Move),
+            egui::Button::new("Move [M]").selected(ui_state.active_tool == ActiveTool::Move),
         )
         .on_hover_text("Modal Move with R/X/Y transform [M]")
         .clicked()
@@ -926,10 +929,10 @@ fn show_inspect_ribbon(
     } else {
         path.as_str()
     };
-    ui.label(RichText::new(format!("Path: {path_label}")).small());
+    ui.label(format!("Path: {path_label}"));
     if let Some(conn) = &ui_state.connectivity {
         ui.separator();
-        ui.label(RichText::new(format!("Nets: {}", conn.nets.len())).small());
+        ui.label(format!("Nets: {}", conn.nets.len()));
     }
     if ui_state.session.document.as_schematic().is_some() {
         if icon_label_button(
@@ -971,8 +974,7 @@ fn show_inspect_ribbon(
                     format!("Highlight ({hl_count})")
                 } else {
                     "Highlight [K]".to_owned()
-                })
-                .small(),
+                }),
             )
             .on_hover_text("Toggle net highlight (propagates across hierarchy) [K]")
             .clicked()
@@ -1014,7 +1016,7 @@ fn show_inspect_ribbon(
             None => "Run ERC".to_owned(),
         };
         if ui
-            .button(RichText::new(erc_label).small())
+            .button(erc_label)
             .on_hover_text("Run Electrical Rule Check (erc.run)")
             .clicked()
         {
@@ -1092,7 +1094,7 @@ fn show_simulate_ribbon(
     layout.register("ribbon.tool.probe");
 
     ui.separator();
-    ui.label(RichText::new("Waveforms:").small().color(theme.text_muted));
+    ui.label(RichText::new("Waveforms:").color(theme.text_muted));
     for (mode, label, icon, id) in [
         (
             WaveformViewMode::Closed,
@@ -1285,10 +1287,10 @@ pub fn show_pending_tab_close_modal(
         .order(Order::Foreground)
         .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
         .show(ctx, |ui| {
-            theme.card_frame().show(ui, |ui| {
-                ui.set_min_width(300.0);
-                ui.set_max_width(400.0);
-                ui.label(RichText::new("Unsaved Changes").strong());
+            theme.modal_frame().show(ui, |ui| {
+                ui.set_min_width(320.0);
+                ui.set_max_width(440.0);
+                ui.label(panel_title("Unsaved Changes", theme));
                 ui.separator();
                 ui.label(
                     RichText::new(format!(
@@ -1298,11 +1300,10 @@ pub fn show_pending_tab_close_modal(
                     .strong(),
                 );
                 ui.add_space(4.0);
-                ui.label(
-                    RichText::new("Your unsaved edits will be lost if you discard them.")
-                        .small()
-                        .color(theme.text_muted),
-                );
+                ui.label(muted_caption(
+                    "Your unsaved edits will be lost if you discard them.",
+                    theme,
+                ));
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
                     let cancel_resp = ui.button("Cancel");

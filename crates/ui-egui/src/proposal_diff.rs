@@ -12,6 +12,7 @@ use ferroschem_engine::{DocumentDiff, PropChange, StagedProposal};
 use crate::app::FerroSchemUi;
 use crate::theme::UiTheme;
 use crate::types::ShellLayoutSnapshot;
+use crate::typography::section_heading;
 
 const MAX_DIFF_LINES: usize = 12;
 
@@ -35,12 +36,10 @@ pub(crate) fn show_pending_proposals(
     let hier_path = ui_state.session.hier_path();
     let proposals: Vec<StagedProposal> = ui_state.session.proposals().iter().cloned().collect();
 
-    ui.label(
-        RichText::new(format!("Pending Proposals ({})", proposals.len()))
-            .small()
-            .strong()
-            .color(theme.accent),
-    );
+    ui.label(section_heading(
+        format!("Pending Proposals ({})", proposals.len()),
+        theme,
+    ));
     layout.register("ai.proposals.list");
 
     let mut action: Option<ProposalAction> = None;

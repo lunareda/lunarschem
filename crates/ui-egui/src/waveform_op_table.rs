@@ -7,6 +7,7 @@ use ferroschem_waveform::{Plot, Signal, SignalData, format_si};
 use crate::app::FerroSchemUi;
 use crate::theme::UiTheme;
 use crate::types::ShellLayoutSnapshot;
+use crate::typography::{muted_caption, panel_title, section_heading_style};
 
 /// Render a searchable, grouped DC Operating Point (`.op`) table with schematic highlight.
 pub(crate) fn show_op_table_view(
@@ -37,16 +38,8 @@ pub(crate) fn show_op_table_view(
 
     let total_shown = voltages.len() + currents.len() + others.len();
     ui.horizontal(|ui| {
-        ui.label(
-            RichText::new("DC Operating Point")
-                .strong()
-                .color(theme.text_primary),
-        );
-        ui.label(
-            RichText::new(format!("({total_shown} signals)"))
-                .small()
-                .color(theme.text_muted),
-        );
+        ui.label(panel_title("DC Operating Point", theme));
+        ui.label(muted_caption(format!("({total_shown} signals)"), theme));
         ui.separator();
         ui.add(
             egui::TextEdit::singleline(&mut ui_state.waveform_ui.op_filter)
@@ -55,7 +48,7 @@ pub(crate) fn show_op_table_view(
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if ui
-                .small_button("Plot Lines")
+                .button("Plot Lines")
                 .on_hover_text("View DC levels as horizontal reference lines")
                 .clicked()
             {
@@ -125,7 +118,11 @@ fn render_op_group(
         return;
     }
     ui.add_space(4.0);
-    ui.label(RichText::new(heading).strong().small().color(theme.accent));
+    ui.label(
+        RichText::new(heading)
+            .text_style(section_heading_style())
+            .color(theme.accent),
+    );
     egui::Grid::new(heading)
         .num_columns(2)
         .striped(true)

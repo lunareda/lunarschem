@@ -44,6 +44,7 @@ pub use crate::types::{
     UiPinNet, UiPinRef, UiPortSummary, WaveformViewMode, WebBridgeHealth, WebSimBackendMode,
     WebSimConfig, WireDrawState, WireElbowMode,
 };
+use crate::typography::{CodeFontFamily, TypographyConfig, UiFontFamily};
 use crate::waveform_state::WaveformUiState;
 use crate::waveform_viewer::{
     show_waveform_docked, show_waveform_floating, show_waveform_full_page,
@@ -71,6 +72,7 @@ pub struct FerroSchemUi {
     pub probe_diff_drag: Option<ProbeDiffDrag>,
     pub theme_id: UiThemeId,
     pub palette_preset: PalettePreset,
+    pub typography: TypographyConfig,
     pub camera: Camera2d,
     pub show_grid: bool,
     pub show_pins: bool,
@@ -173,6 +175,7 @@ impl FerroSchemUi {
             probe_diff_drag: None,
             theme_id: UiThemeId::FerroDark,
             palette_preset: PalettePreset::DarkIc,
+            typography: TypographyConfig::default(),
             camera: Camera2d::default(),
             show_grid: true,
             show_pins: true,
@@ -560,6 +563,47 @@ impl FerroSchemUi {
         self.palette_preset = preset;
     }
 
+    /// Parse a persisted palette slug (`dark_ic`, `light_cad`, `paper`) and apply it.
+    pub fn set_palette_slug(&mut self, raw: &str) -> bool {
+        let parsed = match raw.trim().to_ascii_lowercase().as_str() {
+            "dark_ic" | "dark ic" | "dark" => Some(PalettePreset::DarkIc),
+            "light_cad" | "light cad" | "light" => Some(PalettePreset::LightCad),
+            "paper" => Some(PalettePreset::Paper),
+            _ => None,
+        };
+        if let Some(preset) = parsed {
+            self.set_palette(preset);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Set the active UI font family.
+    pub fn set_ui_font(&mut self, font: UiFontFamily) {
+        self.typography.ui_font = font;
+    }
+
+    /// Set the active monospace code font family.
+    pub fn set_code_font(&mut self, font: CodeFontFamily) {
+        self.typography.code_font = font;
+    }
+
+    /// Set the base UI font size (clamped to `[12.0, 20.0]`).
+    pub fn set_ui_font_size(&mut self, size: f32) {
+        self.typography.set_ui_size(size);
+    }
+
+    /// Set the monospace code font size (clamped to `[11.0, 18.0]`).
+    pub fn set_code_font_size(&mut self, size: f32) {
+        self.typography.set_code_size(size);
+    }
+
+    /// Reset all typography preferences back to defaults.
+    pub fn reset_typography(&mut self) {
+        self.typography.reset();
+    }
+
     /// Build and cache the spatially-indexed [`IndexedScene`] using the active document,
     /// library, and palette, returning a cheap `Arc` clone with zero display-list copying.
     #[must_use]
@@ -756,6 +800,7 @@ impl FerroSchemUi {
 
         let theme = UiTheme::from_id(self.theme_id);
         theme.apply(ctx);
+        self.typography.apply(ctx);
 
         self.handle_keyboard_shortcuts(ctx);
 
@@ -995,10 +1040,7 @@ fn show_error_toast(
             theme.pill_frame().show(ui, |ui| {
                 ui.set_max_width(max_toast_w);
                 ui.horizontal(|ui| {
-                    ui.add(
-                        egui::Label::new(egui::RichText::new(msg).small().color(theme.danger))
-                            .wrap(),
-                    );
+                    ui.add(egui::Label::new(egui::RichText::new(msg).color(theme.danger)).wrap());
                     let close_resp = crate::icons::icon_button(
                         ui,
                         crate::icons::IconId::Close,
@@ -1045,7 +1087,7 @@ fn show_probe_toast(
         .anchor(egui::Align2::CENTER_BOTTOM, offset)
         .show(ctx, |ui| {
             theme.pill_frame().show(ui, |ui| {
-                ui.label(egui::RichText::new(msg).small().color(theme.accent));
+                ui.label(egui::RichText::new(msg).color(theme.accent));
             });
         });
     layout.register_rect("toast.probe", area.response.rect);

@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Floating `Search commands [S]` command palette backed by `Session::execute("cmd.list", ...)`.
 
-use egui::{Align, Area, Id, Key, Layout, Order, Pos2, Rect, RichText, TextEdit, Vec2};
+use egui::{Align, Area, Id, Key, Layout, Order, Pos2, Rect, TextEdit, Vec2};
 use serde::Deserialize;
 use serde_json::Value;
 
 use crate::app::{FerroSchemUi, ShellLayoutSnapshot};
 use crate::icons::{IconId, icon_button, paint_icon};
 use crate::theme::UiTheme;
+use crate::typography::muted_caption;
 
 #[derive(Debug, Clone, Deserialize)]
 struct PaletteEntry {
@@ -59,7 +60,7 @@ pub fn show_command_palette(
         .order(Order::Foreground)
         .fixed_pos(pos)
         .show(ctx, |ui| {
-            theme.card_frame().show(ui, |ui| {
+            theme.modal_frame().show(ui, |ui| {
                 ui.set_width(width);
                 ui.horizontal(|ui| {
                     let (icon_rect, _) =
@@ -98,11 +99,7 @@ pub fn show_command_palette(
                     .max_height(280.0)
                     .show(ui, |ui| {
                         if filtered.is_empty() {
-                            ui.label(
-                                RichText::new("No matching commands.")
-                                    .small()
-                                    .color(theme.text_muted),
-                            );
+                            ui.label(muted_caption("No matching commands.", theme));
                             return;
                         }
                         for entry in &filtered {
@@ -116,11 +113,7 @@ pub fn show_command_palette(
                                         run_id = Some(entry.id.clone());
                                     }
                                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                        ui.label(
-                                            RichText::new(&entry.category)
-                                                .small()
-                                                .color(theme.text_muted),
-                                        );
+                                        ui.label(muted_caption(&entry.category, theme));
                                     });
                                 });
                             });

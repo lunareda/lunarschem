@@ -13,6 +13,7 @@ use crate::icons::{IconId, icon_button};
 use crate::inspector::show_editable_properties;
 use crate::theme::UiTheme;
 use crate::types::ShellLayoutSnapshot;
+use crate::typography::{muted_caption, panel_title_accent, section_heading};
 
 const SYMBOL_TYPE_PRESETS: &[&str] = &[
     "subcircuit",
@@ -209,13 +210,9 @@ pub(crate) fn show_symbol_overview_inspector(
         sym.graphics.texts.len(),
     );
 
-    ui.label(
-        RichText::new("Symbol Metadata")
-            .strong()
-            .color(theme.accent),
-    );
-    ui.label(
-        RichText::new(format!(
+    ui.label(panel_title_accent("Symbol Metadata", theme.accent));
+    ui.label(muted_caption(
+        format!(
             "Pins: {}  L:{} R:{} A:{} P:{} T:{}",
             pin_summaries.len(),
             shape_counts.0,
@@ -223,14 +220,13 @@ pub(crate) fn show_symbol_overview_inspector(
             shape_counts.2,
             shape_counts.3,
             shape_counts.4
-        ))
-        .small()
-        .color(theme.text_muted),
-    );
+        ),
+        theme,
+    ));
 
     let mut commit_doc_prop: Option<(&str, String)> = None;
     ui.horizontal(|ui| {
-        ui.label(RichText::new("type").small());
+        ui.label("type");
         let mut chosen_preset: Option<&str> = None;
         ComboBox::from_id_salt("sym_type_preset")
             .width(96.0)
@@ -286,7 +282,7 @@ pub(crate) fn show_symbol_overview_inspector(
             &orig_vhdl,
         ),
     ] {
-        ui.label(RichText::new(label).small().color(theme.text_muted));
+        ui.label(RichText::new(label).color(theme.text_muted));
         let resp = ui.add(TextEdit::singleline(draft).desired_width(222.0));
         if resp.lost_focus() && draft != orig {
             commit_doc_prop = Some((id, draft.clone()));
@@ -294,7 +290,7 @@ pub(crate) fn show_symbol_overview_inspector(
         layout.register(format!("inspector.sym.{id}"));
     }
 
-    ui.label(RichText::new("template").small().color(theme.text_muted));
+    ui.label(RichText::new("template").color(theme.text_muted));
     let tpl_resp = ui.add(
         TextEdit::multiline(&mut ui_state.symbol_inspector_drafts.sym_template)
             .desired_rows(2)
@@ -319,7 +315,7 @@ pub(crate) fn show_symbol_overview_inspector(
 
     ui.separator();
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Ordered Pins (@pinlist)").strong());
+        ui.label(section_heading("Ordered Pins (@pinlist)", theme));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if icon_button(ui, IconId::Plus, "Add Pin", theme.accent, true).clicked() {
                 let idx = pin_summaries.len();
@@ -405,16 +401,12 @@ fn show_netlist_blocks_editor(
     block_pairs: &[(String, String)],
 ) {
     ui.separator();
-    ui.label(
-        RichText::new("Netlist Blocks")
-            .small()
-            .color(theme.text_muted),
-    );
+    ui.label(section_heading("Netlist Blocks", theme));
     let mut remove_key: Option<String> = None;
     for (k, v) in block_pairs {
         let preview: String = v.lines().next().unwrap_or("").chars().take(24).collect();
         ui.horizontal(|ui| {
-            ui.label(RichText::new(format!("{k}: {preview}")).small());
+            ui.label(format!("{k}: {preview}"));
             if icon_button(ui, IconId::Trash, "Remove block", theme.text_muted, true).clicked() {
                 remove_key = Some(k.clone());
             }
@@ -424,16 +416,19 @@ fn show_netlist_blocks_editor(
         let _ = ui_state.exec_symbol_command("doc.netlist_block.remove", &json!({ "key": k }));
     }
 
+    let row_w = ui.available_width();
+    let key_w = (row_w * 0.38).clamp(96.0, 128.0);
+    let val_w = (row_w - key_w - 40.0).clamp(72.0, 160.0);
     ui.horizontal(|ui| {
         ui.add(
             TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.block_key)
                 .hint_text("spice/verilog")
-                .desired_width(72.0),
+                .desired_width(key_w),
         );
         ui.add(
             TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.block_value)
                 .hint_text("block text")
-                .desired_width(104.0),
+                .desired_width(val_w),
         );
         let can_set = !ui_state.symbol_inspector_drafts.block_key.trim().is_empty();
         if icon_button(ui, IconId::Plus, "Set Netlist Block", theme.accent, can_set).clicked() {
@@ -471,20 +466,16 @@ pub(crate) fn show_selected_pin_inspector(
         .map(|(k, v)| (k.to_owned(), v.to_owned()))
         .collect();
 
-    ui.label(
-        RichText::new(format!("Pin #{idx}"))
-            .strong()
-            .color(theme.accent),
-    );
+    ui.label(panel_title_accent(format!("Pin #{idx}"), theme.accent));
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Name").small());
+        ui.label("Name");
         ui.add(
             TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.pin_name)
                 .desired_width(140.0),
         );
     });
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Dir").small());
+        ui.label("Dir");
         ComboBox::from_id_salt("pin_dir_combo")
             .width(80.0)
             .selected_text(ui_state.symbol_inspector_drafts.pin_dir.as_str())
@@ -503,7 +494,7 @@ pub(crate) fn show_selected_pin_inspector(
         );
     });
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Pos").small());
+        ui.label("Pos");
         ui.add(
             TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.pin_x).desired_width(64.0),
         );
@@ -512,7 +503,7 @@ pub(crate) fn show_selected_pin_inspector(
         );
     });
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Size").small());
+        ui.label("Size");
         ui.add(
             TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.pin_w).desired_width(64.0),
         );
@@ -618,11 +609,10 @@ pub(crate) fn show_selected_graphic_inspector(
         return false;
     };
 
-    ui.label(
-        RichText::new(format!("{} #{idx}", target_kind.to_ascii_uppercase()))
-            .strong()
-            .color(theme.accent),
-    );
+    ui.label(panel_title_accent(
+        format!("{} #{idx}", target_kind.to_ascii_uppercase()),
+        theme.accent,
+    ));
     show_layer_combo(ui, &mut ui_state.symbol_inspector_drafts.gfx_layer);
 
     match target_kind {
@@ -648,17 +638,17 @@ pub(crate) fn show_selected_graphic_inspector(
                 &mut ui_state.symbol_inspector_drafts.gfx_ay,
             );
             ui.horizontal(|ui| {
-                ui.label(RichText::new("R").small());
+                ui.label("R");
                 ui.add(
                     TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.gfx_radius)
                         .desired_width(50.0),
                 );
-                ui.label(RichText::new("Start").small());
+                ui.label("Start");
                 ui.add(
                     TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.gfx_start_deg)
                         .desired_width(40.0),
                 );
-                ui.label(RichText::new("Swp").small());
+                ui.label("Swp");
                 ui.add(
                     TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.gfx_sweep_deg)
                         .desired_width(40.0),
@@ -680,7 +670,7 @@ pub(crate) fn show_selected_graphic_inspector(
                 &mut ui_state.symbol_inspector_drafts.gfx_ay,
             );
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Scale").small());
+                ui.label("Scale");
                 ui.add(
                     TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.gfx_xscale)
                         .desired_width(44.0),
@@ -805,7 +795,7 @@ fn show_layer_combo(ui: &mut egui::Ui, layer: &mut LayerRole) {
         (LayerRole::Custom(7), "Accent (7)"),
     ];
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Layer").small());
+        ui.label("Layer");
         ComboBox::from_id_salt("gfx_layer_combo")
             .width(120.0)
             .selected_text(layer_label(*layer))
@@ -821,7 +811,7 @@ fn show_layer_combo(ui: &mut egui::Ui, layer: &mut LayerRole) {
 
 fn show_xy_pair(ui: &mut egui::Ui, label: &str, x: &mut String, y: &mut String) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new(label).small());
+        ui.label(label);
         ui.add(TextEdit::singleline(x).desired_width(64.0));
         ui.add(TextEdit::singleline(y).desired_width(64.0));
     });

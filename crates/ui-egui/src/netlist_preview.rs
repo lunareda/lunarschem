@@ -3,8 +3,8 @@
 //! Netlist Preview window (`SPICE | Verilog | VHDL`) and its collapsed title card.
 
 use egui::{
-    Align, CursorIcon, FontId, Frame, Id, Layout, Margin, Order, Pos2, Rect, RichText, Sense,
-    Stroke, TextWrapMode, Vec2,
+    Align, CursorIcon, Frame, Id, Layout, Margin, Order, Pos2, Rect, RichText, Sense, Stroke,
+    TextWrapMode, Vec2,
 };
 
 use crate::app::FerroSchemUi;
@@ -12,8 +12,7 @@ use crate::icons::{IconId, icon_button, paint_icon};
 use crate::netlist_highlight::{format_line_numbers, highlight_netlist_layout_job};
 use crate::theme::UiTheme;
 use crate::types::{NetlistExportFormat, ShellLayoutSnapshot};
-
-const CODE_FONT_SIZE: f32 = 12.5;
+use crate::typography::{code_font_id, muted_caption, panel_title};
 
 fn clamp_pos_in_canvas(pos: Pos2, canvas_rect: Rect, width: f32, height: f32) -> Pos2 {
     let max_x = (canvas_rect.right() - width - 8.0).max(canvas_rect.left() + 8.0);
@@ -129,7 +128,7 @@ fn show_collapsed_preview_card(
         .constrain_to(canvas_rect)
         .default_pos(default_pos)
         .fixed_size(Vec2::new(COLLAPSED_W, COLLAPSED_H))
-        .frame(theme.card_frame());
+        .frame(theme.modal_frame());
     if let Some(pos) = ui_state.netlist_preview.collapsed_pos {
         win = win.current_pos(clamp_pos_in_canvas(
             pos,
@@ -148,19 +147,12 @@ fn show_collapsed_preview_card(
             icon_resp.on_hover_cursor(CursorIcon::Grab);
 
             let title_resp = ui
-                .add(egui::Label::new(RichText::new("Netlist Preview").strong()).selectable(false))
+                .add(egui::Label::new(panel_title("Netlist Preview", theme)).selectable(false))
                 .on_hover_cursor(CursorIcon::Grab);
             layout.register_rect("netlist_preview.title", title_resp.rect);
 
-            ui.add(
-                egui::Label::new(
-                    RichText::new(format.label())
-                        .small()
-                        .color(theme.text_muted),
-                )
-                .selectable(false),
-            )
-            .on_hover_cursor(CursorIcon::Grab);
+            ui.add(egui::Label::new(muted_caption(format.label(), theme)).selectable(false))
+                .on_hover_cursor(CursorIcon::Grab);
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let close_resp =
@@ -239,7 +231,7 @@ fn show_expanded_preview_window(
         .default_size(default_size)
         .min_size(Vec2::new(200.0, 120.0))
         .max_size(Vec2::new(max_w.max(200.0), max_h))
-        .frame(theme.card_frame());
+        .frame(theme.modal_frame());
     let anchor_pos = ui_state.netlist_preview.expanded_pos.unwrap_or(default_pos);
     win = win.current_pos(clamp_pos_in_canvas(
         anchor_pos,
@@ -257,7 +249,7 @@ fn show_expanded_preview_window(
             let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
             paint_icon(ui.painter(), icon_rect, IconId::Spice, theme.accent);
             let title_resp = ui
-                .add(egui::Label::new(RichText::new("Netlist").strong()).selectable(false))
+                .add(egui::Label::new(panel_title("Netlist", theme)).selectable(false))
                 .on_hover_cursor(CursorIcon::Grab);
             layout.register_rect("netlist_preview.title", title_resp.rect);
 
@@ -282,13 +274,13 @@ fn show_expanded_preview_window(
                 layout.register_rect("netlist_preview.collapse", collapse_resp.rect);
 
                 let export_label = format!("Export .{}", active_format.extension());
-                let export_resp = ui.small_button(export_label);
+                let export_resp = ui.button(export_label);
                 if export_resp.clicked() {
                     export_clicked = true;
                 }
                 layout.register_rect("netlist_preview.export", export_resp.rect);
 
-                let copy_resp = ui.small_button("Copy");
+                let copy_resp = ui.button("Copy");
                 if copy_resp.clicked() {
                     copy_clicked = true;
                 }
@@ -340,12 +332,13 @@ fn show_expanded_preview_window(
         ui.separator();
 
         // Highlighted monospace code body with synced line-number gutter
-        let body_h = (ui.available_height() - 28.0).max(120.0);
-        let code_font = FontId::monospace(CODE_FONT_SIZE);
+        let body_h = (ui.available_height() - 32.0).max(120.0);
+        let code_font = code_font_id(ui);
+        let code_size = code_font.size;
         let gutter_text = format_line_numbers(line_count);
         let digits = line_count.max(1).to_string().len().max(2);
-        let gutter_w = (digits as f32) * (CODE_FONT_SIZE * 0.62) + 8.0;
-        let job = highlight_netlist_layout_job(display_text, active_format, theme, CODE_FONT_SIZE);
+        let gutter_w = (digits as f32) * (code_size * 0.62) + 8.0;
+        let job = highlight_netlist_layout_job(display_text, active_format, theme, code_size);
 
         Frame::new()
             .fill(theme.surface_base)

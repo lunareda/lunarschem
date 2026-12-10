@@ -10,6 +10,7 @@ use ferroschem_waveform::{
 use crate::app::FerroSchemUi;
 use crate::theme::UiTheme;
 use crate::types::ShellLayoutSnapshot;
+use crate::typography::{section_heading_style, small_mono_font_id};
 use crate::waveform_state::{WaveformSideTab, WaveformUiState};
 
 pub(crate) fn show_compact_cursor_hud(
@@ -70,6 +71,7 @@ pub(crate) fn show_compact_cursor_hud(
         }
         evaluate_cursors(&xs, &real_traces, wf.cursor_a, wf.cursor_b)
     };
+    let hud_font = small_mono_font_id(ui);
     ui.horizontal_wrapped(|ui| {
         ui.label(
             RichText::new(format!(
@@ -78,8 +80,7 @@ pub(crate) fn show_compact_cursor_hud(
                 format_si(readout.cursor_b, x_unit, 3),
                 format_si(readout.delta_x, x_unit, 3),
             ))
-            .small()
-            .monospace()
+            .font(hud_font.clone())
             .color(theme.text_primary),
         );
         if let Some(inv) = readout.inv_delta_x
@@ -87,8 +88,7 @@ pub(crate) fn show_compact_cursor_hud(
         {
             ui.label(
                 RichText::new(format!("1/ΔX: {}", format_si(inv, "Hz", 3)))
-                    .small()
-                    .monospace()
+                    .font(hud_font.clone())
                     .color(theme.accent),
             );
         }
@@ -103,8 +103,7 @@ pub(crate) fn show_compact_cursor_hud(
                         format_si(vb, &tr.unit, 3),
                         format_si(dy, &tr.unit, 3),
                     ))
-                    .small()
-                    .monospace()
+                    .font(hud_font.clone())
                     .color(theme.text_muted),
                 );
             }
@@ -230,7 +229,12 @@ fn show_measurements_drawer(
                         } else {
                             tr.display_name().to_owned()
                         };
-                        ui.label(RichText::new(label).strong().small().color(theme.accent));
+                        ui.label(
+                            RichText::new(label)
+                                .text_style(section_heading_style())
+                                .color(theme.accent),
+                        );
+                        let stats_font = small_mono_font_id(ui);
                         match &sig.data {
                             SignalData::Real(ys) => {
                                 if let Some(stats) = compute_stats(&xs, ys, wf.x_range) {
@@ -243,8 +247,7 @@ fn show_measurements_drawer(
                                             format_si(stats.mean, &sig.unit, 3),
                                             format_si(stats.rms, &sig.unit, 3),
                                         ))
-                                        .small()
-                                        .monospace()
+                                        .font(stats_font.clone())
                                         .color(theme.text_muted),
                                     );
                                 }
@@ -265,8 +268,7 @@ fn show_measurements_drawer(
                                             "DC:   {:.2} dB\n-3dB: {}\nUGBW: {}\nPM:   {}",
                                             bode.passband_gain_db, bw, ug, pm,
                                         ))
-                                        .small()
-                                        .monospace()
+                                        .font(stats_font.clone())
                                         .color(theme.text_muted),
                                     );
                                 }

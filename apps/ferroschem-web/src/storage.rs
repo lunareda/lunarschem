@@ -21,7 +21,7 @@ pub use crate::storage_schema::{
     WebStorageEvent, doc_storage_key,
 };
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 struct WorkspaceChangeKey {
     prefs: PersistedPreferences,
     tabs: Vec<(u64, u64, String, Option<String>, bool)>,
@@ -589,6 +589,10 @@ C {custom_r.sym} 0 0 0 0 {name=R1 value=4.7k}
 
         ui.set_theme(UiThemeId::Gruvbox);
         ui.set_palette(PalettePreset::Paper);
+        ui.set_ui_font(ferroschem_ui_egui::UiFontFamily::IbmPlexSans);
+        ui.set_code_font(ferroschem_ui_egui::CodeFontFamily::Hack);
+        ui.set_ui_font_size(17.5);
+        ui.set_code_font_size(15.0);
         ui.show_grid = false;
         ui.show_pins = false;
         ui.navigation.apply_preset(NavigationPreset::ClassicCad);
@@ -642,6 +646,16 @@ C {custom_r.sym} 0 0 0 0 {name=R1 value=4.7k}
 
         assert_eq!(ui2.theme_id, UiThemeId::Gruvbox);
         assert_eq!(ui2.palette_preset, PalettePreset::Paper);
+        assert_eq!(
+            ui2.typography.ui_font,
+            ferroschem_ui_egui::UiFontFamily::IbmPlexSans
+        );
+        assert_eq!(
+            ui2.typography.code_font,
+            ferroschem_ui_egui::CodeFontFamily::Hack
+        );
+        assert!((ui2.typography.ui_size - 17.5).abs() < 1e-4);
+        assert!((ui2.typography.code_size - 15.0).abs() < 1e-4);
         assert!(!ui2.show_grid);
         assert!(!ui2.show_pins);
         assert_eq!(ui2.navigation.preset, NavigationPreset::ClassicCad);

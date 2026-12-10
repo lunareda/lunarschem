@@ -955,19 +955,19 @@ pub fn show_sim_drawer(
     .into_iter()
     .flatten()
     .fold(canvas_rect.right() - 12.0, f32::min);
-    let drawer_w = (right_limit - left_x).clamp(280.0, 440.0);
-    let max_h = (canvas_rect.bottom() - top_y - 60.0).clamp(180.0, 460.0);
+    let drawer_w = (right_limit - left_x - 24.0).clamp(260.0, 440.0);
+    let max_h = (canvas_rect.bottom() - top_y - 84.0).clamp(180.0, 580.0);
 
     let area = Area::new(Id::new("quick_sim_drawer"))
         .order(Order::Foreground)
         .fixed_pos(Pos2::new(left_x, top_y))
         .show(ctx, |ui| {
-            theme.card_frame().show(ui, |ui| {
+            theme.modal_frame().show(ui, |ui| {
                 ui.set_width(drawer_w);
                 ui.set_max_height(max_h);
 
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Simulation Setup & Log").strong());
+                    ui.label(crate::typography::panel_title("Simulation Setup & Log", theme));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if icon_button(ui, IconId::Close, "Close", theme.text_muted, true).clicked()
                         {
@@ -984,7 +984,7 @@ pub fn show_sim_drawer(
                     .show(ui, |ui| {
                         // Analysis mode selector
                         ui.horizontal_wrapped(|ui| {
-                            ui.label(RichText::new("Mode:").small().color(theme.text_muted));
+                            ui.label(RichText::new("Mode:").color(theme.text_muted));
                             for mode in ALL_ANALYSIS_MODES {
                                 let selected = ui_state.sim_ui.mode == mode;
                                 if ui
@@ -1084,7 +1084,7 @@ pub fn show_sim_drawer(
                                 });
                             }
                             AnalysisMode::Custom => {
-                                ui.label(RichText::new("Custom SPICE directives:").small());
+                                ui.label("Custom SPICE directives:");
                                 ui.add(
                                     egui::TextEdit::multiline(
                                         &mut ui_state.sim_ui.custom_directives,
@@ -1097,12 +1097,12 @@ pub fn show_sim_drawer(
                         }
 
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new("Timeout (ms):").small());
+                            ui.label("Timeout (ms):");
                             ui.add(
                                 egui::TextEdit::singleline(&mut ui_state.sim_ui.timeout_ms)
                                     .desired_width(72.0),
                             );
-                            if ui.small_button("Apply").clicked()
+                            if ui.button("Apply").clicked()
                                 && let Err(err) = ui_state.apply_sim_config_drafts()
                             {
                                 ui_state.last_command_error = Some(err);

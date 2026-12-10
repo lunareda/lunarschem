@@ -2,13 +2,14 @@
 //! Collapsible, non-focus-stealing Right Context `Inspector` card with live
 //! property editing (`sch.prop.set`/`remove`) and instance transforms (`rotate`/`flip`/`delete`).
 
-use egui::{Align, Area, Id, Layout, Order, Pos2, Rect, RichText, TextEdit};
+use egui::{Align, Area, Id, Layout, Order, Pos2, Rect, TextEdit};
 use ferroschem_core::{Document, SymbolResolver};
 use serde_json::{Value, json};
 
 use crate::app::{FerroSchemUi, ShellLayoutSnapshot};
 use crate::icons::{IconId, icon_button, icon_label_button};
 use crate::theme::UiTheme;
+use crate::typography::{panel_title, panel_title_accent, section_heading};
 
 const INSPECTOR_WIDTH: f32 = 256.0;
 const FLOATING_MARGIN: f32 = 12.0;
@@ -26,16 +27,17 @@ pub fn show_inspector_card(
     let top_y = layout
         .ribbon_rect
         .map_or(canvas_rect.top() + 48.0, |r| r.bottom() + 8.0);
+    let target_side_w = (ui_state.typography.ui_size * 17.5).max(INSPECTOR_WIDTH);
     let card_w = if ui_state.inspector_collapsed {
         if canvas_rect.width() < 680.0 {
-            104.0
+            108.0
         } else {
-            124.0
+            (ui_state.typography.ui_size * 8.8).max(124.0)
         }
     } else if canvas_rect.width() < 760.0 {
-        (canvas_rect.width() * 0.38).clamp(150.0, INSPECTOR_WIDTH)
+        (canvas_rect.width() * 0.38).clamp(150.0, target_side_w)
     } else {
-        INSPECTOR_WIDTH
+        target_side_w
     };
     let pos = Pos2::new(canvas_rect.right() - card_w - FLOATING_MARGIN - 20.0, top_y);
     let max_h = (canvas_rect.bottom() - top_y - 64.0).max(120.0);
@@ -49,7 +51,7 @@ pub fn show_inspector_card(
                 ui.set_max_height(max_h);
 
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Inspector").strong());
+                    ui.label(panel_title("Inspector", theme));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let icon = if ui_state.inspector_collapsed {
                             IconId::ChevronDown
@@ -95,7 +97,7 @@ fn show_inspector_body(
     if let Some(net) = ui_state.inspected_net.clone() {
         let mut probe_clicked = false;
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Net").strong().color(theme.accent));
+            ui.label(panel_title_accent("Net", theme.accent));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if icon_label_button(ui, IconId::Probe, "Probe", false, theme.accent)
                     .on_hover_text("Plot V(net) in Waveform Viewer (Shift+Click for new pane)")
@@ -130,11 +132,10 @@ fn show_inspector_body(
         }
         if !net.device_pins.is_empty() {
             ui.separator();
-            ui.label(
-                RichText::new(format!("Device Pins ({})", net.device_pins.len()))
-                    .small()
-                    .color(theme.text_muted),
-            );
+            ui.label(section_heading(
+                format!("Device Pins ({})", net.device_pins.len()),
+                theme,
+            ));
             for pin in &net.device_pins {
                 let inst_lbl = pin.instance_name.as_deref().unwrap_or("inst");
                 ui.label(format!("{inst_lbl}.{}", pin.pin_name));
@@ -200,7 +201,7 @@ fn show_inspector_body(
                     None
                 };
 
-                ui.label(RichText::new("Instance").strong().color(theme.accent));
+                ui.label(panel_title_accent("Instance", theme.accent));
                 ui.label(format!("Symbol: {symbol}"));
                 ui.label(format!(
                     "Pos: ({:.1}, {:.1})  Rot: {rot_deg}°  Flip: {flip}",
@@ -270,11 +271,7 @@ fn show_inspector_body(
                         .collect();
                     if !inst_pins.is_empty() {
                         ui.separator();
-                        ui.label(
-                            RichText::new("Connected Pins")
-                                .small()
-                                .color(theme.text_muted),
-                        );
+                        ui.label(section_heading("Connected Pins", theme));
                         for p in inst_pins {
                             ui.label(format!("pin #{} -> {}", p.pin_index, p.net));
                         }
@@ -337,7 +334,7 @@ fn show_inspector_body(
                     .collect();
 
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Wire").strong().color(theme.accent));
+                    ui.label(panel_title_accent("Wire", theme.accent));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if icon_button(ui, IconId::Trash, "Delete Wire [Del]", theme.danger, true)
                             .clicked()
@@ -369,11 +366,7 @@ fn show_inspector_body(
             }
         }
         Document::Schematic(sch) => {
-            ui.label(
-                RichText::new("Schematic Summary")
-                    .strong()
-                    .color(theme.accent),
-            );
+            ui.label(panel_title_accent("Schematic Summary", theme.accent));
             ui.label(format!("Wires: {}", sch.wires.len()));
             ui.label(format!("Instances: {}", sch.instances.len()));
             let gfx_count = sch.graphics.lines.len()
@@ -407,11 +400,7 @@ fn show_multi_selection(
     layout: &mut ShellLayoutSnapshot,
     sel: &ferroschem_engine::SelectionSet,
 ) {
-    ui.label(
-        RichText::new("Multi-Selection")
-            .strong()
-            .color(theme.accent),
-    );
+    ui.label(panel_title_accent("Multi-Selection", theme.accent));
     ui.label(format!("Total Selected: {}", sel.len()));
     ui.label(format!("Instances: {}", sel.instances.len()));
     ui.label(format!("Wires: {}", sel.wires.len()));
@@ -478,7 +467,7 @@ pub(crate) fn show_editable_properties(
     prop_pairs: &[(String, String)],
 ) {
     ui.separator();
-    ui.label(RichText::new("Properties").small().color(theme.text_muted));
+    ui.label(section_heading("Properties", theme));
 
     let mut commit_prop: Option<(String, String)> = None;
     let mut remove_prop: Option<String> = None;
@@ -490,7 +479,7 @@ pub(crate) fn show_editable_properties(
             .or_insert_with(|| orig_val.clone());
 
         ui.horizontal(|ui| {
-            ui.label(RichText::new(format!("{key} =")).small());
+            ui.label(format!("{key} ="));
             let resp = ui.add(TextEdit::singleline(draft).desired_width(116.0));
             if resp.lost_focus() && draft != orig_val {
                 commit_prop = Some((key.clone(), draft.clone()));

@@ -514,3 +514,52 @@ fn closing_dirty_tab_prompts_confirmation_and_discard_or_cancel_works() -> Resul
     assert_eq!(app.active_tab_id(), tab1_id);
     Ok(())
 }
+
+#[test]
+fn preferences_typography_controls_register_and_scale_workspace_chrome() -> Result<(), &'static str>
+{
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new_on_home();
+    app.home_section = ferroschem_ui_egui::HomeSection::Preferences;
+
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+
+    for key in [
+        "prefs.font.ui.inter",
+        "prefs.font.ui.ibm_plex_sans",
+        "prefs.font.code.jetbrains_mono",
+        "prefs.font.code.hack",
+        "prefs.font.ui_size",
+        "prefs.font.code_size",
+        "prefs.font.reset",
+    ] {
+        assert!(
+            app.last_layout.registered_controls.contains(key),
+            "missing preferences font control `{key}`"
+        );
+    }
+
+    app.set_ui_font(ferroschem_ui_egui::UiFontFamily::IbmPlexSans);
+    app.set_ui_font_size(19.0);
+    app.view = ferroschem_ui_egui::AppView::Workspace;
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+
+    let top_rect = app.last_layout.top_bar_rect.ok_or("missing top_bar_rect")?;
+    let hist_rect = app
+        .last_layout
+        .history_bar_rect
+        .ok_or("missing history_bar_rect")?;
+    assert!(
+        top_rect.height() >= 44.0,
+        "expected top bar to grow cleanly for 19pt UI font, got {}",
+        top_rect.height()
+    );
+    assert!(
+        hist_rect.height() >= 44.0,
+        "expected history bar to grow cleanly for 19pt UI font, got {}",
+        hist_rect.height()
+    );
+    Ok(())
+}

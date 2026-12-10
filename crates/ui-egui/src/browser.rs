@@ -2,7 +2,7 @@
 //! Collapsible floating Left `Browser` card (Canvas Palette, press-and-drag Layers,
 //! Instances with subcircuit descent, Nets, Ports, and Symbol Pins).
 
-use egui::{Align, Area, Id, Layout, Order, Pos2, Rect, RichText};
+use egui::{Align, Area, Id, Layout, Order, Pos2, Rect};
 use ferroschem_core::{Document, LayerRole};
 use ferroschem_render::PalettePreset;
 
@@ -11,6 +11,7 @@ use crate::canvas::HitTarget;
 use crate::icons::{IconId, icon_button, icon_label_button};
 use crate::theme::UiTheme;
 use crate::types::ShellLayoutSnapshot;
+use crate::typography::{panel_title, section_heading};
 
 const FLOATING_SIDE_WIDTH: f32 = 248.0;
 const FLOATING_MARGIN: f32 = 12.0;
@@ -41,16 +42,17 @@ pub fn show_browser_card(
     let pos = Pos2::new(canvas_rect.left() + FLOATING_MARGIN, top_y);
     let max_h = (canvas_rect.bottom() - top_y - 64.0).max(120.0);
 
+    let target_side_w = (ui_state.typography.ui_size * 17.0).max(FLOATING_SIDE_WIDTH);
     let card_w = if ui_state.browser_collapsed {
         if canvas_rect.width() < 680.0 {
-            104.0
+            108.0
         } else {
-            124.0
+            (ui_state.typography.ui_size * 8.6).max(124.0)
         }
     } else if canvas_rect.width() < 760.0 {
-        (canvas_rect.width() * 0.38).clamp(150.0, FLOATING_SIDE_WIDTH)
+        (canvas_rect.width() * 0.38).clamp(150.0, target_side_w)
     } else {
-        FLOATING_SIDE_WIDTH
+        target_side_w
     };
     let area = Area::new(Id::new("floating_browser"))
         .order(Order::Foreground)
@@ -61,7 +63,7 @@ pub fn show_browser_card(
                 ui.set_max_height(max_h);
 
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Browser").strong());
+                    ui.label(panel_title("Browser", theme));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let icon = if ui_state.browser_collapsed {
                             IconId::ChevronDown
@@ -105,11 +107,7 @@ fn show_browser_body(
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
 ) {
-    ui.label(
-        RichText::new("Canvas Palette")
-            .small()
-            .color(theme.text_muted),
-    );
+    ui.label(section_heading("Canvas Palette", theme));
     ui.horizontal(|ui| {
         for (preset, short) in [
             (PalettePreset::DarkIc, "Dark"),
@@ -127,7 +125,7 @@ fn show_browser_body(
     });
 
     ui.add_space(6.0);
-    ui.label(RichText::new("Layers").small().color(theme.text_muted));
+    ui.label(section_heading("Layers", theme));
     show_layer_toggles(
         &mut ui_state.hidden_layers,
         &mut ui_state.layer_drag_target,
@@ -140,11 +138,10 @@ fn show_browser_body(
     let shift_held = ui.input(|i| i.modifiers.shift);
     match &ui_state.session.document {
         Document::Schematic(sch) => {
-            ui.label(
-                RichText::new(format!("Instances ({})", sch.instances.len()))
-                    .small()
-                    .color(theme.text_muted),
-            );
+            ui.label(section_heading(
+                format!("Instances ({})", sch.instances.len()),
+                theme,
+            ));
             let mut selected_inst: Option<usize> = None;
             let mut descend_name: Option<String> = None;
             for (idx, inst) in sch.instances.iter().enumerate() {
@@ -182,11 +179,10 @@ fn show_browser_body(
 
             if let Some(conn) = ui_state.connectivity.clone() {
                 ui.add_space(6.0);
-                ui.label(
-                    RichText::new(format!("Nets ({})", conn.nets.len()))
-                        .small()
-                        .color(theme.text_muted),
-                );
+                ui.label(section_heading(
+                    format!("Nets ({})", conn.nets.len()),
+                    theme,
+                ));
                 let mut net_to_select: Option<String> = None;
                 let mut net_to_probe: Option<(String, bool)> = None;
                 let mut net_to_highlight: Option<String> = None;
@@ -266,26 +262,18 @@ fn show_browser_body(
 
                 if !conn.ports.is_empty() {
                     ui.add_space(4.0);
-                    ui.label(
-                        RichText::new(format!("Ports ({})", conn.ports.len()))
-                            .small()
-                            .color(theme.text_muted),
-                    );
+                    ui.label(section_heading(
+                        format!("Ports ({})", conn.ports.len()),
+                        theme,
+                    ));
                     for port in &conn.ports {
-                        ui.label(
-                            RichText::new(format!("{} ({})", port.name, port.direction.as_str()))
-                                .small(),
-                        );
+                        ui.label(format!("{} ({})", port.name, port.direction.as_str()));
                     }
                 }
             }
         }
         Document::Symbol(sym) => {
-            ui.label(
-                RichText::new(format!("Pins ({})", sym.pins.len()))
-                    .small()
-                    .color(theme.text_muted),
-            );
+            ui.label(section_heading(format!("Pins ({})", sym.pins.len()), theme));
             let mut selected_hit: Option<HitTarget> = None;
             for (idx, pin) in sym.pins.iter().enumerate() {
                 let selected = ui_state.session.selection.pins.contains(&idx);
@@ -305,11 +293,7 @@ fn show_browser_body(
                 + sym.graphics.texts.len();
             if shape_total > 0 {
                 ui.add_space(6.0);
-                ui.label(
-                    RichText::new(format!("Shapes ({shape_total})"))
-                        .small()
-                        .color(theme.text_muted),
-                );
+                ui.label(section_heading(format!("Shapes ({shape_total})"), theme));
                 for (idx, l) in sym.graphics.lines.iter().enumerate() {
                     let selected = ui_state.session.selection.lines.contains(&idx);
                     if ui

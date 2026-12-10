@@ -7,6 +7,10 @@ use ferroschem_render::PalettePreset;
 use crate::app::{AppView, FerroSchemUi, HomeSection, NavigationPreset, ShellLayoutSnapshot};
 use crate::samples::builtin_samples;
 use crate::theme::{UiTheme, UiThemeId};
+use crate::typography::{
+    CodeFontFamily, MAX_CODE_FONT_SIZE, MAX_UI_FONT_SIZE, MIN_CODE_FONT_SIZE, MIN_UI_FONT_SIZE,
+    UiFontFamily, muted_caption, page_heading, panel_title, section_heading,
+};
 
 /// Render the full-screen Start / Home page (ADR 0004).
 pub fn show_home_page(
@@ -15,9 +19,10 @@ pub fn show_home_page(
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
 ) {
+    let metrics = ui_state.typography.metrics();
     egui::SidePanel::left("home_nav_sidebar")
         .resizable(false)
-        .exact_width(220.0)
+        .exact_width(metrics.home_sidebar_width)
         .frame(theme.bar_frame())
         .show(ctx, |ui| {
             ui.add_space(6.0);
@@ -26,12 +31,8 @@ pub fn show_home_page(
             }
             layout.register("home.back");
             ui.add_space(12.0);
-            ui.label(RichText::new("FerroSchem").strong().size(18.0));
-            ui.label(
-                RichText::new("Schematic Capture & Netlister")
-                    .small()
-                    .color(theme.text_muted),
-            );
+            ui.label(panel_title("FerroSchem", theme));
+            ui.label(muted_caption("Schematic Capture & Netlister", theme));
             ui.separator();
 
             for (section, label) in [
@@ -87,7 +88,7 @@ fn show_home_start_content(
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
 ) {
-    ui.heading("Start");
+    ui.label(page_heading("Start", theme));
     ui.label(
         RichText::new("Create a blank schematic, open a curated sample, or inspect recent files.")
             .color(theme.text_muted),
@@ -113,21 +114,21 @@ fn show_home_start_content(
     });
 
     ui.add_space(14.0);
-    ui.label(RichText::new("Curated Samples").strong());
+    ui.label(section_heading("Curated Samples", theme));
     ui.add_space(6.0);
 
     // Lay out sample cards in explicit rows sized to `ui.available_width()`.
     // `ui.horizontal_wrapped` only wraps inline widgets in egui; nested `Frame`/`vertical`
     // containers do not wrap reliably and previously overflowed narrow/split viewports.
     const CARD_CHROME_X: f32 = 22.0;
-    const TARGET_CARD_OUTER: f32 = 250.0;
+    let target_card_outer = (ui_state.typography.ui_size * 17.0).max(250.0);
     let samples = builtin_samples();
     let avail_w = ui.available_width().max(180.0);
     let spacing = ui.spacing().item_spacing.x;
-    let cols = (((avail_w + spacing) / (TARGET_CARD_OUTER + spacing)).floor() as usize)
+    let cols = (((avail_w + spacing) / (target_card_outer + spacing)).floor() as usize)
         .clamp(1, samples.len().max(1));
     let card_outer_w =
-        ((avail_w - spacing * (cols.saturating_sub(1) as f32)) / (cols as f32)).clamp(160.0, 260.0);
+        ((avail_w - spacing * (cols.saturating_sub(1) as f32)) / (cols as f32)).clamp(160.0, 320.0);
     let card_inner_w = (card_outer_w - CARD_CHROME_X).max(138.0);
 
     let mut chosen_sample = None;
@@ -137,15 +138,8 @@ fn show_home_start_content(
                 let card = theme.card_frame().show(ui, |ui| {
                     ui.vertical(|ui| {
                         ui.set_width(card_inner_w);
-                        ui.label(RichText::new(sample.title).strong());
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(sample.subtitle)
-                                    .small()
-                                    .color(theme.text_muted),
-                            )
-                            .wrap(),
-                        );
+                        ui.label(section_heading(sample.title, theme));
+                        ui.add(egui::Label::new(muted_caption(sample.subtitle, theme)).wrap());
                         ui.add_space(6.0);
                         if ui.button(format!("Open {}", sample.doc_name)).clicked() {
                             chosen_sample = Some(sample);
@@ -163,7 +157,7 @@ fn show_home_start_content(
     }
 
     ui.add_space(12.0);
-    ui.label(RichText::new("Recent").strong());
+    ui.label(section_heading("Recent", theme));
     ui.add_space(4.0);
     if ui_state.recent_docs.is_empty() {
         ui.label(RichText::new("No recent files yet.").color(theme.text_muted));
@@ -191,9 +185,12 @@ fn show_home_preferences(
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
 ) {
-    ui.heading("Preferences");
+    ui.label(page_heading("Preferences", theme));
     ui.add_space(10.0);
-    ui.label(RichText::new("UI Chrome Theme (decoupled from canvas palette)").strong());
+    ui.label(section_heading(
+        "UI Chrome Theme (decoupled from canvas palette)",
+        theme,
+    ));
     ui.horizontal_wrapped(|ui| {
         for id in UiThemeId::all() {
             if ui
@@ -206,8 +203,92 @@ fn show_home_preferences(
         }
     });
 
+    ui.add_space(14.0);
+    ui.label(section_heading("Typography & Font Size", theme));
+    ui.add_space(4.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.label("UI Font:");
+        for font in UiFontFamily::all() {
+            if ui
+                .selectable_label(ui_state.typography.ui_font == font, font.label())
+                .clicked()
+            {
+                ui_state.set_ui_font(font);
+            }
+            layout.register(format!("prefs.font.ui.{}", font.slug()));
+        }
+    });
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Code Font:");
+        for font in CodeFontFamily::all() {
+            if ui
+                .selectable_label(ui_state.typography.code_font == font, font.label())
+                .clicked()
+            {
+                ui_state.set_code_font(font);
+            }
+            layout.register(format!("prefs.font.code.{}", font.slug()));
+        }
+    });
+    ui.horizontal_wrapped(|ui| {
+        ui.label("UI Base Size:");
+        for (preset_label, preset_size) in [
+            ("Compact (13)", 13.0_f32),
+            ("Default (14)", 14.0_f32),
+            ("Medium (16)", 16.0_f32),
+            ("Large (18)", 18.0_f32),
+        ] {
+            let selected = (ui_state.typography.ui_size - preset_size).abs() < 0.25;
+            if ui.selectable_label(selected, preset_label).clicked() {
+                ui_state.set_ui_font_size(preset_size);
+            }
+        }
+        let mut ui_size = ui_state.typography.ui_size;
+        if ui
+            .add(
+                egui::Slider::new(&mut ui_size, MIN_UI_FONT_SIZE..=MAX_UI_FONT_SIZE)
+                    .step_by(0.5)
+                    .suffix(" pt"),
+            )
+            .changed()
+        {
+            ui_state.set_ui_font_size(ui_size);
+        }
+        layout.register("prefs.font.ui_size");
+    });
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Code Font Size:");
+        let mut code_size = ui_state.typography.code_size;
+        if ui
+            .add(
+                egui::Slider::new(&mut code_size, MIN_CODE_FONT_SIZE..=MAX_CODE_FONT_SIZE)
+                    .step_by(0.5)
+                    .suffix(" pt"),
+            )
+            .changed()
+        {
+            ui_state.set_code_font_size(code_size);
+        }
+        layout.register("prefs.font.code_size");
+        if ui.button("Reset Fonts").clicked() {
+            ui_state.reset_typography();
+        }
+        layout.register("prefs.font.reset");
+    });
+    theme.card_frame().show(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(panel_title("Panel Title", theme));
+            ui.label(muted_caption(">", theme));
+            ui.label(section_heading("Section Heading", theme));
+            ui.label(muted_caption(">", theme));
+            ui.label("Body & Field Label");
+            ui.label(muted_caption("|", theme));
+            ui.label(RichText::new("M1 out in 0 sky130_nfet").monospace());
+        });
+    });
+
     ui.add_space(12.0);
-    ui.label(RichText::new("Schematic Canvas Palette").strong());
+    ui.label(section_heading("Schematic Canvas Palette", theme));
     ui.horizontal_wrapped(|ui| {
         for (preset, label) in [
             (PalettePreset::DarkIc, "Dark IC"),
@@ -225,7 +306,7 @@ fn show_home_preferences(
     });
 
     ui.add_space(12.0);
-    ui.label(RichText::new("Canvas Navigation Preset").strong());
+    ui.label(section_heading("Canvas Navigation Preset", theme));
     ui.horizontal_wrapped(|ui| {
         for preset in NavigationPreset::all() {
             if ui
@@ -237,11 +318,7 @@ fn show_home_preferences(
             layout.register(format!("prefs.nav.{}", preset.slug()));
         }
     });
-    ui.label(
-        RichText::new(ui_state.navigation.preset.summary())
-            .small()
-            .color(theme.text_muted),
-    );
+    ui.label(muted_caption(ui_state.navigation.preset.summary(), theme));
 
     ui.add_space(6.0);
     let mod_key = crate::types::primary_mod_label();
@@ -252,19 +329,16 @@ fn show_home_preferences(
     layout.register("prefs.nav.scroll_zooms");
 
     ui.add_space(12.0);
-    ui.label(RichText::new("Simulation").strong());
+    ui.label(section_heading("Simulation", theme));
     ui.checkbox(
         &mut ui_state.auto_fit_on_sim,
         "Auto-fit schematic when running simulation",
     );
     layout.register("prefs.sim.auto_fit_on_sim");
-    ui.label(
-        RichText::new(
-            "Frames the schematic cleanly inside the unoccluded viewport when Run [F5] or SplitRight opens.",
-        )
-        .small()
-        .color(theme.text_muted),
-    );
+    ui.label(muted_caption(
+        "Frames the schematic cleanly inside the unoccluded viewport when Run [F5] or SplitRight opens.",
+        theme,
+    ));
     crate::web_sim_ui::show_web_sim_backend_controls(ui_state, ui, theme, layout, "prefs.sim");
 
     ui.add_space(12.0);
@@ -273,17 +347,16 @@ fn show_home_preferences(
         ui_state.set_show_ai_features(ai_enabled);
     }
     layout.register("prefs.show_ai_features");
-    ui.label(
-        RichText::new("When off, all AI UI controls are completely hidden.")
-            .small()
-            .color(theme.text_muted),
-    );
+    ui.label(muted_caption(
+        "When off, all AI UI controls are completely hidden.",
+        theme,
+    ));
 }
 
 fn show_home_shortcuts(ui: &mut egui::Ui, theme: &UiTheme, layout: &mut ShellLayoutSnapshot) {
     let mod_key = crate::types::primary_mod_label();
     let shift_mod = crate::types::shift_mod_label();
-    ui.heading("Keyboard Shortcuts");
+    ui.label(page_heading("Keyboard Shortcuts", theme));
     ui.add_space(8.0);
     let rows: Vec<(String, &'static str)> = vec![
         (
@@ -398,14 +471,11 @@ fn show_home_shortcuts(ui: &mut egui::Ui, theme: &UiTheme, layout: &mut ShellLay
 }
 
 fn show_home_about(ui: &mut egui::Ui, theme: &UiTheme) {
-    ui.heading("About FerroSchem");
+    ui.label(page_heading("About FerroSchem", theme));
     ui.add_space(6.0);
     ui.label("Open-source pure-Rust schematic capture and netlisting tool (GPL-3.0-or-later).");
-    ui.label(
-        RichText::new(
-            "Pure-Rust schematic editor, xschem & native (.fsch/.fsym) codecs, SPICE netlister, BYOA assistant, CLI/MCP, and offline Web IDE (L0 core -> L4 ui-egui).",
-        )
-        .small()
-        .color(theme.text_muted),
-    );
+    ui.label(muted_caption(
+        "Pure-Rust schematic editor, xschem & native (.fsch/.fsym) codecs, SPICE netlister, BYOA assistant, CLI/MCP, and offline Web IDE (L0 core -> L4 ui-egui).",
+        theme,
+    ));
 }

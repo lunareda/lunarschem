@@ -1,0 +1,240 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Lightweight JSON preferences persistence (`prefs.json`) for `ferroschem-desktop`.
+//!
+//! **Secret boundary (ADR 0007):** API keys and bearer tokens are never stored here.
+
+use std::env;
+use std::fs::{self, File};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+use ferroschem_ui_egui::{
+    CodeFontFamily, DEFAULT_CODE_FONT_SIZE, DEFAULT_UI_FONT_SIZE, FerroSchemUi, NavigationPreset,
+    UiFontFamily, UiThemeId,
+};
+use serde_json::{Value, json};
+
+const MAX_PREFS_BYTES: u64 = 64 * 1024;
+const PREFS_SCHEMA_VERSION: u64 = 1;
+
+/// Persisted UI and typography preferences for the native desktop app.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DesktopPreferences {
+    pub theme: String,
+    pub palette: String,
+    pub navigation_preset: String,
+    pub scroll_zooms: bool,
+    pub show_ai_features: bool,
+    pub auto_fit_on_sim: bool,
+    pub ui_font: String,
+    pub code_font: String,
+    pub ui_font_size: f32,
+    pub code_font_size: f32,
+}
+
+impl Default for DesktopPreferences {
+    fn default() -> Self {
+        Self {
+            theme: UiThemeId::default().slug().to_owned(),
+            palette: "dark_ic".to_owned(),
+            navigation_preset: NavigationPreset::default().slug().to_owned(),
+            scroll_zooms: true,
+            show_ai_features: false,
+            auto_fit_on_sim: true,
+            ui_font: UiFontFamily::default().slug().to_owned(),
+            code_font: CodeFontFamily::default().slug().to_owned(),
+            ui_font_size: DEFAULT_UI_FONT_SIZE,
+            code_font_size: DEFAULT_CODE_FONT_SIZE,
+        }
+    }
+}
+
+impl DesktopPreferences {
+    /// Capture current preferences from [`FerroSchemUi`].
+    #[must_use]
+    pub fn from_ui(ui: &FerroSchemUi) -> Self {
+        let typo = ui.typography.sanitized();
+        Self {
+            theme: ui.theme_id.slug().to_owned(),
+            palette: ui.palette_preset.as_str().to_owned(),
+            navigation_preset: ui.navigation.preset.slug().to_owned(),
+            scroll_zooms: ui.navigation.scroll_zooms,
+            show_ai_features: ui.show_ai_features,
+            auto_fit_on_sim: ui.auto_fit_on_sim,
+            ui_font: typo.ui_font.slug().to_owned(),
+            code_font: typo.code_font.slug().to_owned(),
+            ui_font_size: typo.ui_size,
+            code_font_size: typo.code_size,
+        }
+    }
+
+    /// Apply loaded preferences onto [`FerroSchemUi`], ignoring unrecognized slugs safely.
+    pub fn apply_to_ui(&self, ui: &mut FerroSchemUi) {
+        if let Some(theme) = UiThemeId::from_slug(&self.theme) {
+            ui.set_theme(theme);
+        }
+        let _ = ui.set_palette_slug(&self.palette);
+        if let Some(nav) = NavigationPreset::from_slug(&self.navigation_preset) {
+            ui.navigation.apply_preset(nav);
+        }
+        ui.navigation.scroll_zooms = self.scroll_zooms;
+        ui.set_show_ai_features(self.show_ai_features);
+        ui.auto_fit_on_sim = self.auto_fit_on_sim;
+        if let Some(ui_font) = UiFontFamily::from_slug(&self.ui_font) {
+            ui.set_ui_font(ui_font);
+        }
+        if let Some(code_font) = CodeFontFamily::from_slug(&self.code_font) {
+            ui.set_code_font(code_font);
+        }
+        ui.set_ui_font_size(self.ui_font_size);
+        ui.set_code_font_size(self.code_font_size);
+    }
+
+    /// Encode as formatted JSON.
+    #[must_use]
+    pub fn to_json_value(&self) -> Value {
+        json!({
+            "schema_version": PREFS_SCHEMA_VERSION,
+            "theme": self.theme,
+            "palette": self.palette,
+            "navigation_preset": self.navigation_preset,
+            "scroll_zooms": self.scroll_zooms,
+            "show_ai_features": self.show_ai_features,
+            "auto_fit_on_sim": self.auto_fit_on_sim,
+            "ui_font": self.ui_font,
+            "code_font": self.code_font,
+            "ui_font_size": self.ui_font_size,
+            "code_font_size": self.code_font_size,
+        })
+    }
+
+    /// Decode from JSON, filling missing/invalid fields with safe defaults.
+    #[must_use]
+    pub fn from_json_value(val: &Value) -> Option<Self> {
+        let obj = val.as_object()?;
+        let mut prefs = Self::default();
+        if let Some(s) = obj.get("theme").and_then(Value::as_str) {
+            prefs.theme = s.to_owned();
+        }
+        if let Some(s) = obj.get("palette").and_then(Value::as_str) {
+            prefs.palette = s.to_owned();
+        }
+        if let Some(s) = obj.get("navigation_preset").and_then(Value::as_str) {
+            prefs.navigation_preset = s.to_owned();
+        }
+        if let Some(b) = obj.get("scroll_zooms").and_then(Value::as_bool) {
+            prefs.scroll_zooms = b;
+        }
+        if let Some(b) = obj.get("show_ai_features").and_then(Value::as_bool) {
+            prefs.show_ai_features = b;
+        }
+        if let Some(b) = obj.get("auto_fit_on_sim").and_then(Value::as_bool) {
+            prefs.auto_fit_on_sim = b;
+        }
+        if let Some(s) = obj.get("ui_font").and_then(Value::as_str) {
+            prefs.ui_font = s.to_owned();
+        }
+        if let Some(s) = obj.get("code_font").and_then(Value::as_str) {
+            prefs.code_font = s.to_owned();
+        }
+        if let Some(n) = obj.get("ui_font_size").and_then(Value::as_f64)
+            && n.is_finite()
+        {
+            prefs.ui_font_size = n as f32;
+        }
+        if let Some(n) = obj.get("code_font_size").and_then(Value::as_f64)
+            && n.is_finite()
+        {
+            prefs.code_font_size = n as f32;
+        }
+        Some(prefs)
+    }
+
+    /// Bounded read from `path`, returning `None` if absent, oversized, or malformed.
+    #[must_use]
+    pub fn load_from_path(path: &Path) -> Option<Self> {
+        let file = File::open(path).ok()?;
+        let mut buf = Vec::new();
+        file.take(MAX_PREFS_BYTES + 1).read_to_end(&mut buf).ok()?;
+        if (buf.len() as u64) > MAX_PREFS_BYTES {
+            return None;
+        }
+        let val: Value = serde_json::from_slice(&buf).ok()?;
+        Self::from_json_value(&val)
+    }
+
+    /// Persist preferences cleanly to `path`, creating parent directories as needed.
+    pub fn save_to_path(&self, path: &Path) -> Result<(), String> {
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            fs::create_dir_all(parent).map_err(|e| format!("create prefs dir: {e}"))?;
+        }
+        let bytes = serde_json::to_vec_pretty(&self.to_json_value())
+            .map_err(|e| format!("serialize prefs: {e}"))?;
+        fs::write(path, bytes).map_err(|e| format!("write prefs: {e}"))
+    }
+}
+
+/// Default OS config path (`$XDG_CONFIG_HOME/ferroschem/prefs.json` or `~/.config/ferroschem/prefs.json`).
+#[must_use]
+pub fn default_prefs_path() -> Option<PathBuf> {
+    if cfg!(target_os = "windows") {
+        env::var_os("APPDATA")
+            .filter(|v| !v.is_empty())
+            .map(|dir| PathBuf::from(dir).join("ferroschem").join("prefs.json"))
+    } else if let Some(xdg) = env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
+        Some(PathBuf::from(xdg).join("ferroschem").join("prefs.json"))
+    } else {
+        env::var_os("HOME").filter(|v| !v.is_empty()).map(|home| {
+            PathBuf::from(home)
+                .join(".config")
+                .join("ferroschem")
+                .join("prefs.json")
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn round_trips_preferences_and_recovers_safely_from_corrupt_json() -> Result<(), String> {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let dir = env::temp_dir().join(format!("ferroschem_prefs_test_{nanos}"));
+        let path = dir.join("prefs.json");
+
+        let mut ui = FerroSchemUi::new();
+        ui.set_theme(UiThemeId::Solarized);
+        ui.set_palette_slug("paper");
+        ui.set_ui_font(UiFontFamily::IbmPlexSans);
+        ui.set_code_font(CodeFontFamily::Hack);
+        ui.set_ui_font_size(18.0);
+        ui.set_code_font_size(16.0);
+        ui.set_show_ai_features(true);
+
+        let captured = DesktopPreferences::from_ui(&ui);
+        captured.save_to_path(&path)?;
+
+        let loaded = DesktopPreferences::load_from_path(&path)
+            .ok_or_else(|| "expected saved preferences to reload".to_owned())?;
+        let mut ui2 = FerroSchemUi::new();
+        loaded.apply_to_ui(&mut ui2);
+        assert_eq!(ui2.theme_id, UiThemeId::Solarized);
+        assert_eq!(ui2.typography.ui_font, UiFontFamily::IbmPlexSans);
+        assert_eq!(ui2.typography.code_font, CodeFontFamily::Hack);
+        assert!((ui2.typography.ui_size - 18.0).abs() < 1e-4);
+        assert!((ui2.typography.code_size - 16.0).abs() < 1e-4);
+        assert!(ui2.show_ai_features);
+
+        fs::write(&path, b"{not valid json").map_err(|e| e.to_string())?;
+        assert!(DesktopPreferences::load_from_path(&path).is_none());
+
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
+    }
+}
