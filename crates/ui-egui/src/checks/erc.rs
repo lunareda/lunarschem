@@ -84,7 +84,7 @@ impl FerroSchemUi {
             }
             Err(err) => {
                 self.erc_panel.last_error = Some(err.to_string());
-                self.last_command_error = Some(err.to_string());
+                self.report_error(err.to_string());
             }
         }
     }

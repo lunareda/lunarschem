@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! [`Overlay`]: the surface under dialogs, the command palette and pickers.
+
+use egui::{Area, Context, Id, Modal, Order, Pos2, Rect, Sense, Ui, UiKind, pos2};
+
+use crate::style::theme::UiTheme;
+
+/// Where the surface goes inside its bounds.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Place {
+    Centre,
+    /// `top` below the top edge, centred for a body `width` wide.
+    TopCentre {
+        top: f32,
+        width: f32,
+    },
+}
+
+/// A framed surface above everything else.
+#[derive(Debug, Clone, Copy)]
+#[must_use]
+pub struct Overlay {
+    id: Id,
+    bounds: Rect,
+    place: Place,
+    backdrop: bool,
+}
+
+/// What became of one frame of an [`Overlay`].
+pub struct OverlayResponse<R> {
+    pub inner: R,
+    /// The framed surface, without the backdrop.
+    pub rect: Rect,
+    /// The backdrop was clicked. The click reached nothing else.
+    pub clicked_outside: bool,
+}
+
+impl Overlay {
+    pub fn centred(id: Id, bounds: Rect) -> Self {
+        Self {
+            id,
+            bounds,
+            place: Place::Centre,
+            backdrop: false,
+        }
+    }
+
+    pub fn top_centre(id: Id, bounds: Rect, top: f32, width: f32) -> Self {
+        Self {
+            place: Place::TopCentre { top, width },
+            ..Self::centred(id, bounds)
+        }
+    }
+
+    /// Dim everything behind, and give it no pointer input or keyboard focus.
+    pub fn backdrop(mut self, backdrop: bool) -> Self {
+        self.backdrop = backdrop;
+        self
+    }
+
+    pub fn show<R>(
+        self,
+        ctx: &Context,
+        theme: &UiTheme,
+        body: impl FnOnce(&mut Ui) -> R,
+    ) -> OverlayResponse<R> {
+        let screen = ctx.screen_rect();
+        let usable = |r: Rect| r.is_finite() && r.is_positive();
+        let bounds = if usable(self.bounds) {
+            self.bounds
+        } else {
+            screen
+        };
+        let area = Area::new(self.id)
+            .kind(UiKind::Modal)
+            .sense(Sense::hover())
+            .order(Order::Foreground)
+            .interactable(true);
+        let area = match self.place {
+            Place::Centre => area
+                .pivot(egui::Align2::CENTER_CENTER)
+                .fixed_pos(finite_or(bounds.center(), Pos2::ZERO)),
+            Place::TopCentre { top, width } => {
+                let pos = pos2(bounds.center().x - width * 0.5, bounds.top() + top);
+                area.fixed_pos(finite_or(pos, bounds.min))
+            }
+        };
+        let frame = theme.modal_frame();
+
+        if !self.backdrop {
+            let shown = area.show(ctx, |ui| frame.show(ui, body).inner);
+            return OverlayResponse {
+                inner: shown.inner,
+                rect: shown.response.rect,
+                clicked_outside: false,
+            };
+        }
+
+        let shown = Modal::new(self.id)
+            .area(area)
+            .frame(frame)
+            .backdrop_color(theme.backdrop)
+            .show(ctx, body);
+        // Windows opened or raised later must not end up above the backdrop.
+        // Not while a popup is open: it shares this order and must stay on top.
+        if !ctx.memory(egui::Memory::any_popup_open) {
+            ctx.move_to_top(shown.response.layer_id);
+        }
+        OverlayResponse {
+            clicked_outside: shown.backdrop_response.clicked(),
+            rect: shown.response.rect,
+            inner: shown.inner,
+        }
+    }
+}
+
+fn finite_or(pos: Pos2, fallback: Pos2) -> Pos2 {
+    if pos.x.is_finite() && pos.y.is_finite() {
+        pos
+    } else {
+        fallback
+    }
+}

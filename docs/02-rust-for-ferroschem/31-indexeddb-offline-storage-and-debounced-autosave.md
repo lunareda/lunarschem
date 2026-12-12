@@ -84,7 +84,7 @@ Three real-world browser edge cases are handled explicitly:
   default tab if the user hasn't already opened a tab or edited the schematic (`tab_count == 1 &&
   !is_active_dirty() && revision == initial_revision`).
 - **Preserving dirty `*` across reload:** In `crates/ui-egui/src/app/tabs.rs`,
-  `replace_workspace_tabs` sets `saved_cursor = usize::MAX` for restored dirty tabs (since a fresh
+  `replace_workspace_tabs` sets `saved_entry = None` for restored dirty tabs (since a fresh
   `doc.load` starts at history cursor `0`). That keeps the dirty `*` indicator accurate until the
   user explicitly saves.
 - **Corrupt-record recovery:** Every stored record carries `schema_version: 1` and is checked

@@ -104,5 +104,23 @@ A crash loses a user's design. This outranks feature work.
 - **Dependencies** must be GPL-3.0-or-later compatible (MIT/Apache-2.0/BSD/MPL). Never add
   GPL-2.0-only, proprietary or non-commercial code. Check with `cargo deny` once configured.
 
+## Tests: few and meaningful (strict)
+Every test is code someone has to maintain. This applies to all agents, including test agents, and
+overrides any brief that asks for more.
+- **Add a test only if it** protects user data, prevents a crash, guards a bug that really happened,
+  or checks the main behaviour of a feature, command, file format or netlist.
+- **Never test** exact colours, contrast, fades, fonts, pixel positions, spacing, icons, tooltips or
+  wording. Check looks with a screenshot or by eye.
+- **No sweeps** over window sizes, font sizes, themes or ribbon tabs. One normal and one small window
+  are enough, and only where the layout itself is the feature.
+- **No unrealistic cases** (a 240 px high window, a font size no setting allows) and no tests of
+  private details or of what `egui` does. Hostile files and input from outside are realistic.
+- **One behaviour, one test.** Search the existing tests first and extend one where possible. Do not
+  repeat a unit test at UI level.
+- **Budget:** normally 3-6 new tests per slice, 1 per bug fix, in the existing test file for the area.
+  More tests or a new test file need a reason in the report. Coverage is not a goal.
+- A change that only affects looks needs no new test. Remove tests that a change makes pointless.
+- These rules never justify deleting, ignoring or weakening a test because it fails.
+
 ## Checks before finishing a task
 `cargo fmt --check && cargo clippy --workspace --all-targets && cargo test --workspace && cargo xtask layers && cargo xtask brand-check`

@@ -24,6 +24,8 @@ pub enum IconId {
     Grid,
     ChevronUp,
     ChevronDown,
+    ChevronLeft,
+    ChevronRight,
     SkipBack,
     StepBack,
     StepForward,
@@ -56,6 +58,7 @@ pub enum IconId {
     Stop,
     Probe,
     Waveform,
+    SplitLeft,
     SplitRight,
     DockBottom,
     WindowFloat,
@@ -91,6 +94,8 @@ impl IconId {
             Self::Grid,
             Self::ChevronUp,
             Self::ChevronDown,
+            Self::ChevronLeft,
+            Self::ChevronRight,
             Self::SkipBack,
             Self::StepBack,
             Self::StepForward,
@@ -122,6 +127,7 @@ impl IconId {
             Self::Stop,
             Self::Probe,
             Self::Waveform,
+            Self::SplitLeft,
             Self::SplitRight,
             Self::DockBottom,
             Self::WindowFloat,
@@ -253,6 +259,8 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: IconId, color: Colo
         }
         IconId::ChevronUp => poly(&[(3.5, 10.0), (8.0, 5.5), (12.5, 10.0)]),
         IconId::ChevronDown => poly(&[(3.5, 6.0), (8.0, 10.5), (12.5, 6.0)]),
+        IconId::ChevronLeft => poly(&[(10.0, 3.5), (5.5, 8.0), (10.0, 12.5)]),
+        IconId::ChevronRight => poly(&[(6.0, 3.5), (10.5, 8.0), (6.0, 12.5)]),
         IconId::SkipBack => {
             line((3.5, 3.5), (3.5, 12.5));
             poly(&[(12.5, 3.5), (6.5, 8.0), (12.5, 12.5), (12.5, 3.5)]);
@@ -459,6 +467,17 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: IconId, color: Colo
                 (12.0, 11.5),
                 (14.2, 7.5),
             ]);
+        }
+        IconId::SplitLeft => {
+            poly(&[
+                (2.5, 2.5),
+                (13.5, 2.5),
+                (13.5, 13.5),
+                (2.5, 13.5),
+                (2.5, 2.5),
+            ]);
+            line((7.0, 2.5), (7.0, 13.5));
+            poly(&[(5.8, 8.5), (4.8, 5.5), (3.8, 10.5), (3.2, 8.0)]);
         }
         IconId::SplitRight => {
             poly(&[

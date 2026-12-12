@@ -18,6 +18,7 @@ use crate::canvas::probe::ProbeRequest;
 use crate::components::button::{ButtonVariant, UiButton};
 use crate::components::panel::PanelPlacement;
 use crate::components::panel::{PanelFrame, PanelId, PanelView};
+use crate::components::toast::Severity;
 use crate::sim::corners::{ActiveCornerRun, PendingCornerRun};
 use crate::style::icons::{IconId, icon_label_button};
 use crate::style::theme::UiTheme;
@@ -253,15 +254,14 @@ impl FerroSchemUi {
         self.sim_ui.corner_queue.clear();
         self.sim_ui.active_corner = None;
         if self.session.document.as_schematic().is_none() {
-            self.last_command_error =
-                Some("Simulation is only available on schematic documents.".to_owned());
+            self.report_error("Simulation is only available on schematic documents.".to_owned());
             return;
         }
         if let Err(err) = self.apply_sim_config_drafts() {
             self.sim_ui.status = SimRunStatus::Failed {
                 message: err.clone(),
             };
-            self.last_command_error = Some(err);
+            self.report_error(err);
             return;
         }
 
@@ -272,7 +272,7 @@ impl FerroSchemUi {
                 self.sim_ui.status = SimRunStatus::Failed {
                     message: msg.clone(),
                 };
-                self.last_command_error = Some(msg);
+                self.report_error(msg);
                 return;
             }
         };
@@ -302,7 +302,7 @@ impl FerroSchemUi {
         let run_id = self.take_sim_run_id();
         self.sim_ui.active_run_id = Some(run_id);
         self.sim_ui.last_prepared_deck = Some(deck.clone());
-        self.last_command_error = None;
+        self.clear_error();
         self.sim_ui.status = SimRunStatus::Running {
             run_id,
             summary: summary.clone(),
@@ -362,6 +362,7 @@ impl FerroSchemUi {
             ..SimUiState::default()
         };
         self.waveform_ui = WaveformUiState::default();
+        self.toasts.clear_scope(self.active_tab_id);
         self.waveform_ui.apply_sidebar_default(self.waveform_mode());
     }
 
@@ -415,8 +416,7 @@ impl FerroSchemUi {
     /// Enqueue [`PlatformRequest::ExportRawFile`] with the current session's raw `.raw` bytes.
     pub fn request_export_raw(&mut self) {
         let Some(bytes) = self.session.sim_last_raw_bytes() else {
-            self.last_command_error =
-                Some("No raw simulation bytes available to export.".to_owned());
+            self.report_error("No raw simulation bytes available to export.".to_owned());
             return;
         };
         let base = suggested_netlist_name(
@@ -465,12 +465,12 @@ impl FerroSchemUi {
                     } else {
                         format!("Added {name} to the Waveforms window")
                     };
-                    self.waveform_ui.probe_toast = Some((done, 180));
+                    self.notify_probe(Severity::Info, done);
                 }
                 self.open_or_notify_probed_waveform(&name);
             }
             Ok(None) => {}
-            Err(message) => self.last_command_error = Some(message),
+            Err(message) => self.report_error(message),
         }
     }
 
@@ -481,7 +481,7 @@ impl FerroSchemUi {
         if self.waveforms_minimized() {
             self.waveform_ui.unread_probes = self.waveform_ui.unread_probes.saturating_add(1);
             let notice = format!("Probed {display_name} in the Waveforms window");
-            self.waveform_ui.probe_toast = Some((notice, 180));
+            self.notify_probe(Severity::Info, notice);
             return;
         }
         let open = self.panel_open_here(PanelId::Waveforms);
@@ -490,8 +490,10 @@ impl FerroSchemUi {
         // tab not in view, or a user who last left one, only gets a notice.
         if tab || (!open && self.waveform_ui.prefer_tab_probing) {
             self.waveform_ui.unread_probes = self.waveform_ui.unread_probes.saturating_add(1);
-            self.waveform_ui.probe_toast =
-                Some((format!("Probed {display_name} in Waveforms tab"), 180));
+            self.notify_probe(
+                Severity::Info,
+                format!("Probed {display_name} in Waveforms tab"),
+            );
         } else {
             self.open_waveforms_for_results();
         }
@@ -793,7 +795,7 @@ fn show_settings_and_status(
         if ui.button("Apply").clicked()
             && let Err(err) = ui_state.apply_sim_config_drafts()
         {
-            ui_state.last_command_error = Some(err);
+            ui_state.report_error(err);
         }
         layout.register("sim.drawer.apply");
     });

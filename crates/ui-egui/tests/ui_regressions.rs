@@ -122,7 +122,7 @@ fn browser_layer_single_click_and_press_drag_toggle_reliably() -> Result<(), &'s
 fn toast_notice_renders_and_dismisses_on_home_view() -> Result<(), &'static str> {
     let ctx = egui::Context::default();
     let mut app = FerroSchemUi::new_on_home();
-    app.last_command_error = Some("Browser file picker arrives in M7.".to_owned());
+    app.report_error("Browser file picker arrives in M7.".to_owned());
 
     run_frame(&mut app, &ctx, default_input(928.0, 740.0));
     run_frame(&mut app, &ctx, default_input(928.0, 740.0));
@@ -141,7 +141,7 @@ fn toast_notice_renders_and_dismisses_on_home_view() -> Result<(), &'static str>
 
     click_at(&mut app, &ctx, 928.0, 740.0, close_rect.center());
     assert!(
-        app.last_command_error.is_none(),
+        app.last_error().is_none(),
         "clicking toast close on Home must dismiss the notice"
     );
     Ok(())
@@ -340,19 +340,19 @@ fn narrow_638x740_workspace_auto_collapses_side_panels_leaving_usable_canvas()
         .find(|s| s.id == "rc_lowpass")
         .ok_or("missing rc_lowpass sample")?;
     app.load_sample(rc);
-    assert!(!app.browser_collapsed);
-    assert!(!app.inspector_collapsed);
+    assert!(!app.panels.browser.collapsed);
+    assert!(!app.panels.inspector.collapsed);
 
     // Run two frames at narrow 638x740 mobile/split-screen viewport.
     run_frame(&mut app, &ctx, default_input(638.0, 740.0));
     run_frame(&mut app, &ctx, default_input(638.0, 740.0));
 
     assert!(
-        app.browser_collapsed,
+        app.panels.browser.collapsed,
         "Browser must auto-collapse when workspace narrows to 638px"
     );
     assert!(
-        app.inspector_collapsed,
+        app.panels.inspector.collapsed,
         "Inspector must auto-collapse when workspace narrows to 638px"
     );
 
@@ -555,5 +555,35 @@ fn preferences_typography_controls_register_and_scale_workspace_chrome() -> Resu
         "expected history bar to grow cleanly for 19pt UI font, got {}",
         hist_rect.height()
     );
+    Ok(())
+}
+
+/// At 640 points and wider the toolbars keep their labels, hint and coordinates.
+#[test]
+fn toolbars_at_640_points_and_wider_keep_labels_and_readout() -> Result<(), &'static str> {
+    for width in [640.0_f32, 700.0, 900.0, 1280.0] {
+        let ctx = egui::Context::default();
+        let mut app = FerroSchemUi::new();
+        run_frame(&mut app, &ctx, default_input(width, 740.0));
+        let out = run_frame(&mut app, &ctx, default_input(width, 740.0));
+        let rects = &app.last_layout.control_rects;
+        let fit = rects.get("nav.fit").ok_or("no nav.fit")?;
+        assert!(fit.width() > 40.0, "{width}: Fit lost its label");
+        assert!(
+            rects.contains_key("nav.grid.spacing"),
+            "{width}: no grid step"
+        );
+        assert!(
+            rects.contains_key("ribbon.search_commands"),
+            "{width}: no search"
+        );
+        let readout = out.shapes.iter().any(|clipped| match &clipped.shape {
+            egui::Shape::Text(t) => {
+                t.galley.job.text.contains('·') || t.galley.job.text.contains("---")
+            }
+            _ => false,
+        });
+        assert!(readout, "{width}: the hint and coordinates are gone");
+    }
     Ok(())
 }

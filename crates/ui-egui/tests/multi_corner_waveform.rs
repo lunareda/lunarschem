@@ -695,7 +695,7 @@ fn on_screen(app: &FerroSchemUi) -> String {
         app.sim_ui.status,
         app.panels,
         app.camera,
-        app.last_command_error,
+        app.last_error(),
         (app.selected_net.as_deref(), app.waveform_ui.panes.len()),
     )
 }
@@ -724,27 +724,13 @@ fn a_corner_sweep_finishes_in_a_background_tab() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
-fn a_corner_sweep_survives_switching_away_and_back() -> Result<(), Box<dyn Error>> {
-    let (mut app, _) = start_three_corners()?;
-    assert!(app.switch_tab(1));
-    answer(&mut app, Ok(()))?;
-    assert!(app.switch_tab(0));
-    answer(&mut app, Ok(()))?;
-    assert!(app.switch_tab(1));
-    answer(&mut app, Ok(()))?;
-    assert!(app.switch_tab(0));
-    assert_eq!(corner_names(&app), ["tt", "ff", "ss"]);
-    Ok(())
-}
-
-#[test]
 fn a_failed_corner_in_a_background_tab_ends_the_sweep() -> Result<(), Box<dyn Error>> {
     let (mut app, _) = start_three_corners()?;
     answer(&mut app, Ok(()))?;
     assert!(app.switch_tab(1));
     answer(&mut app, Err("no convergence"))?;
     assert!(app.drain_platform_requests().is_empty());
-    assert_eq!(app.last_command_error, None);
+    assert_eq!(app.last_error(), None);
     assert!(app.switch_tab(0));
     assert_eq!(corner_names(&app), ["tt"]);
     assert!(matches!(

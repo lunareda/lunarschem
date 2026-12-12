@@ -14,9 +14,11 @@ use ferroschem_waveform::resolve_trace_signal;
 use serde_json::json;
 
 use crate::app::FerroSchemUi;
+use crate::app::notices::{PROBE_SLOT, RESULTS_READY};
 use crate::app::tabs::{PlatformRequest, TabSlot};
 use crate::app::types::{SimDelivery, SimRunStatus};
 use crate::canvas::probe::ProbeRequest;
+use crate::components::toast::{Severity, ToastStack};
 use crate::sim::corners::{ActiveCornerRun, PendingCornerRun, corner_stem_from_filename};
 use crate::sim::panel::{SimUiState, format_dataset_status};
 use crate::waveform::state::WaveformUiState;
@@ -33,6 +35,7 @@ pub(crate) struct SimTab<'a> {
     selected_net: &'a mut Option<String>,
     next_run_id: &'a mut u64,
     requests: &'a mut Vec<PlatformRequest>,
+    toasts: &'a mut ToastStack,
 }
 
 /// How far a delivered result took its run.
@@ -53,6 +56,7 @@ impl FerroSchemUi {
     pub(crate) fn sim_tab(&mut self, tab_id: u64) -> Option<SimTab<'_>> {
         let next_run_id = &mut self.next_sim_run_id;
         let requests = &mut self.platform_requests;
+        let toasts = &mut self.toasts;
         if tab_id == self.active_tab_id {
             return Some(SimTab {
                 id: tab_id,
@@ -62,6 +66,7 @@ impl FerroSchemUi {
                 selected_net: &mut self.selected_net,
                 next_run_id,
                 requests,
+                toasts,
             });
         }
         for slot in &mut self.tabs {
@@ -76,6 +81,7 @@ impl FerroSchemUi {
                     selected_net: &mut tab.selected_net,
                     next_run_id,
                     requests,
+                    toasts,
                 });
             }
         }
@@ -106,9 +112,9 @@ impl FerroSchemUi {
         }
         match step {
             RunStep::Stale => {}
-            RunStep::Failed(message) => self.last_command_error = Some(message),
+            RunStep::Failed(message) => self.report_error(message),
             RunStep::NextCorner => {
-                self.last_command_error = None;
+                self.clear_error();
                 let has_plot = self
                     .session
                     .sim_dataset()
@@ -118,7 +124,7 @@ impl FerroSchemUi {
                 }
             }
             RunStep::Finished => {
-                self.last_command_error = None;
+                self.clear_error();
                 self.finish_loaded_dataset();
             }
         }
@@ -218,9 +224,9 @@ impl FerroSchemUi {
             return;
         }
         match step {
-            RunStep::Failed(message) => self.last_command_error = Some(message),
+            RunStep::Failed(message) => self.report_error(message),
             RunStep::Finished => {
-                self.last_command_error = None;
+                self.clear_error();
                 self.finish_loaded_dataset();
                 self.open_waveforms_for_results();
             }
@@ -246,6 +252,7 @@ impl SimTab<'_> {
             ..SimUiState::default()
         };
         *self.waveform_ui = WaveformUiState::default();
+        self.toasts.clear_scope(self.id);
     }
 
     /// Note a loaded `.raw` file.
@@ -369,18 +376,22 @@ impl SimTab<'_> {
         RunStep::Failed(message)
     }
 
+    fn notify(&mut self, severity: Severity, text: impl Into<String>) {
+        self.toasts.push_in(self.id, PROBE_SLOT, severity, text);
+    }
+
     /// Leave a notice and the queued traces for when the user gets to the tab.
     fn finish_in_background(&mut self, step: &RunStep) {
         match step {
             RunStep::Stale | RunStep::NextCorner => {}
             RunStep::Failed(message) => {
-                self.waveform_ui.probe_toast = Some((message.clone(), 180));
+                self.notify(Severity::Warning, message.clone());
             }
             RunStep::Finished => {
-                self.waveform_ui.announce_results();
+                self.notify(Severity::Success, RESULTS_READY);
                 for req in std::mem::take(&mut self.sim_ui.pending_probes) {
                     if let Err(message) = self.probe(req, false) {
-                        self.waveform_ui.probe_toast = Some((message, 180));
+                        self.notify(Severity::Warning, message);
                     }
                 }
             }
@@ -522,34 +533,4 @@ impl SimTab<'_> {
 /// An overlay is labelled after its file unless told otherwise.
 fn corner_label(file_name: &str, append: bool, corner: Option<String>) -> Option<String> {
     corner.or_else(|| append.then(|| corner_stem_from_filename(file_name)))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_replaced_background_document_drops_its_run_and_queue() -> Result<(), String> {
-        let mut app = FerroSchemUi::new();
-        let first = app.active_tab_id();
-        app.sim_ui.corners = ferroschem_sim::default_pvt_corners();
-        app.trigger_run_corners();
-        let run_id = app.sim_ui.active_run_id.ok_or("no run")?;
-        app.open_new_tab();
-        app.drain_platform_requests();
-
-        let tab = app.sim_tab(first).ok_or("tab closed")?;
-        assert_eq!(tab.sim_ui.corner_queue.len(), 2);
-        tab.session
-            .execute("doc.new", &json!({ "kind": "schematic" }))
-            .map_err(|e| e.to_string())?;
-        app.deliver_sim_result(run_id, first, Err("late".to_owned()));
-
-        assert!(app.drain_platform_requests().is_empty());
-        let tab = app.sim_tab(first).ok_or("tab closed")?;
-        assert!(tab.sim_ui.corner_queue.is_empty());
-        assert_eq!(tab.sim_ui.status, SimRunStatus::Idle);
-        assert!(tab.session.sim_dataset().is_none());
-        Ok(())
-    }
 }

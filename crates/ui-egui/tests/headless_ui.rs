@@ -4,7 +4,9 @@
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect};
 use ferroschem_core::{Point, Rotation};
 use ferroschem_render::{LayerPalette, PalettePreset};
-use ferroschem_ui_egui::{AppView, FerroSchemUi, NetlistExportFormat, UiThemeId, builtin_samples};
+use ferroschem_ui_egui::{
+    AppView, FerroSchemUi, NetlistExportFormat, PanelId, UiThemeId, builtin_samples,
+};
 use serde_json::json;
 
 fn run_frame(
@@ -118,8 +120,8 @@ fn toggling_floating_browser_and_inspector_never_resizes_canvas() {
     let rect_open = app.last_layout.canvas_rect;
     let unoccluded_open = app.last_layout.unoccluded_rect;
 
-    app.browser_collapsed = true;
-    app.inspector_collapsed = true;
+    app.panels.set_collapsed(PanelId::Browser, true);
+    app.panels.set_collapsed(PanelId::Inspector, true);
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     let rect_collapsed = app.last_layout.canvas_rect;
     let unoccluded_collapsed = app.last_layout.unoccluded_rect;

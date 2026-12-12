@@ -14,6 +14,7 @@ fn the_wheel_brings_the_log_into_view() -> Result<(), String> {
     for web in [false, true] {
         for placement in [
             PanelPlacement::Floating,
+            PanelPlacement::DockLeft,
             PanelPlacement::DockRight,
             PanelPlacement::DockBottom,
         ] {
@@ -55,7 +56,10 @@ fn the_wheel_brings_the_log_into_view() -> Result<(), String> {
                             }
                             _ => {
                                 let dock = h.rect(PanelId::SimSetup).ok_or("no dock")?;
-                                let (from, to) = if placement == PanelPlacement::DockRight {
+                                let (from, to) = if placement == PanelPlacement::DockLeft {
+                                    let from = egui::pos2(dock.right(), dock.center().y);
+                                    (from, egui::pos2(0.0, from.y))
+                                } else if placement == PanelPlacement::DockRight {
                                     let from = egui::pos2(dock.left(), dock.center().y);
                                     (from, egui::pos2(1376.0, from.y))
                                 } else {

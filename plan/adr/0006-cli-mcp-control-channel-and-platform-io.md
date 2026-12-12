@@ -26,7 +26,7 @@ Milestone M5 connects FerroSchem's headless `L2 ferroschem-engine` (`Session::ex
 - `exec` and `export` never open dialogs, cap batch/stdin reads at 4 MiB, preload referenced symbols before executing batches, validate before writing outputs, and support deterministic `--json` summaries.
 
 ### 4. Platform-Abstracted File I/O & Multi-Doc Tabs (Phase 4)
-- `crates/ui-egui` introduces `WorkspaceTab` (owning per-tab `Session`, `source_path`, `saved_cursor` dirty tracking, `Camera2d`, and connectivity cache), a Top App Bar `File` menu, and multi-document tabs.
+- `crates/ui-egui` introduces `WorkspaceTab` (owning per-tab `Session`, `source_path`, `saved_entry` dirty tracking, `Camera2d`, and connectivity cache), a Top App Bar `File` menu, and multi-document tabs.
 - `FerroSchemUi` emits platform-agnostic `PlatformRequest` intents (`OpenFileDialog`, `SaveFile`, `SaveFileAsDialog`, `ExportSpiceDialog`) so `L0`–`L3` remain 100% `wasm32`-clean.
 - Native file dialogs use `rfd` (MIT) strictly inside `apps/ferroschem-desktop` only. Phases 1–3 add zero new external dependencies (`getrandom` is already in `Cargo.lock`).
 

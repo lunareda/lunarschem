@@ -505,7 +505,7 @@ fn export_active_plot_svg(ui_state: &mut FerroSchemUi) {
         EXPORT_HEIGHT,
         plot_theme,
     ) else {
-        ui_state.last_command_error = Some("No traces selected to export.".to_owned());
+        ui_state.report_error("No traces selected to export.".to_owned());
         return;
     };
     match render_multi_plot_svg(dataset, active_idx, &spec) {
@@ -522,7 +522,7 @@ fn export_active_plot_svg(ui_state: &mut FerroSchemUi) {
             );
         }
         Err(err) => {
-            ui_state.last_command_error = Some(format!("Failed to export SVG: {err}"));
+            ui_state.report_error(format!("Failed to export SVG: {err}"));
         }
     }
 }
@@ -549,7 +549,7 @@ fn export_active_plot_png(ui_state: &mut FerroSchemUi) {
         EXPORT_HEIGHT,
         plot_theme,
     ) else {
-        ui_state.last_command_error = Some("No traces selected to export.".to_owned());
+        ui_state.report_error("No traces selected to export.".to_owned());
         return;
     };
     match render_multi_plot_png(dataset, active_idx, &spec) {
@@ -562,7 +562,7 @@ fn export_active_plot_png(ui_state: &mut FerroSchemUi) {
             ui_state.queue_export_plot_image(format!("{stem}.png"), "image/png", png);
         }
         Err(err) => {
-            ui_state.last_command_error = Some(format!("Failed to export PNG: {err}"));
+            ui_state.report_error(format!("Failed to export PNG: {err}"));
         }
     }
 }

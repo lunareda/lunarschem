@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use egui::{Align, Area, Id, Key, Layout, Order, Pos2, Rect, RichText, Stroke, TextEdit, Vec2};
+use egui::{Align, Id, Key, Layout, Rect, RichText, Stroke, TextEdit, Vec2};
 use ferroschem_core::{Document, EmptyResolver, SymbolResolver};
 use ferroschem_engine::{CatalogEntry, LibraryInfo};
 use ferroschem_render::{Camera2d, LayerPalette, Scene2d, SceneOptions, ViewportRect};
@@ -15,6 +15,7 @@ use serde_json::json;
 use crate::app::FerroSchemUi;
 use crate::app::types::{ActiveTool, AppView, ShellLayoutSnapshot};
 use crate::canvas::paint::{paint_item, to_color32};
+use crate::components::overlay::Overlay;
 use crate::style::icons::{IconId, icon_button, paint_icon};
 use crate::style::theme::UiTheme;
 use crate::style::typography::{muted_caption, section_heading};
@@ -124,9 +125,11 @@ impl ComponentPickerState {
 impl FerroSchemUi {
     /// Open and focus the searchable Component Picker modal.
     pub fn open_component_picker(&mut self) {
-        if self.session.document.as_schematic().is_none() {
+        if self.session.document.as_schematic().is_none() || self.pending_tab_close.is_some() {
             return;
         }
+        self.command_palette_open = false;
+        self.command_palette_query.clear();
         self.view = AppView::Workspace;
         self.show_document_view();
         self.component_picker.open = true;
@@ -179,90 +182,84 @@ pub fn show_component_picker(
 
     let width = (canvas_rect.width() - 32.0).clamp(320.0, 740.0);
     let height = (canvas_rect.height() - 96.0).clamp(300.0, 480.0);
-    let pos = Pos2::new(
-        canvas_rect.center().x - width * 0.5,
-        canvas_rect.top() + 54.0,
-    );
-
     let mut close_requested = false;
     let mut place_symbol: Option<String> = None;
     let mut toggle_fav: Option<String> = None;
     let mut import_requested = false;
 
-    let area_resp = Area::new(Id::new("component_picker_modal"))
-        .order(Order::Foreground)
-        .fixed_pos(pos)
-        .show(ctx, |ui| {
-            theme.modal_frame().show(ui, |ui| {
-                ui.set_width(width);
-                ui.set_height(height);
+    // A pinned picker stays open while parts are placed, so it leaves the
+    // canvas usable: no backdrop, and clicks outside it do not close it.
+    let overlay = Overlay::top_centre(Id::new("component_picker_modal"), canvas_rect, 54.0, width)
+        .backdrop(!ui_state.component_picker.pinned)
+        .show(ctx, theme, |ui| {
+            ui.set_width(width);
+            ui.set_height(height);
 
-                // Top bar: Search + Import Library + Pin + Close.
-                ui.horizontal(|ui| {
-                    let (icon_rect, _) =
-                        ui.allocate_exact_size(Vec2::splat(16.0), egui::Sense::hover());
-                    paint_icon(ui.painter(), icon_rect, IconId::Search, theme.accent);
-                    let search_w = (width - 270.0).max(110.0);
-                    let search_resp = ui.add(
-                        TextEdit::singleline(&mut ui_state.component_picker.query)
-                            .hint_text("Search components (res, nmos, sky130, opamp)...")
-                            .desired_width(search_w),
-                    );
-                    if ui_state.component_picker.focus_search_pending {
-                        search_resp.request_focus();
-                        ui_state.component_picker.focus_search_pending = false;
+            // Top bar: Search + Import Library + Pin + Close.
+            ui.horizontal(|ui| {
+                let (icon_rect, _) =
+                    ui.allocate_exact_size(Vec2::splat(16.0), egui::Sense::hover());
+                paint_icon(ui.painter(), icon_rect, IconId::Search, theme.accent);
+                let search_w = (width - 270.0).max(110.0);
+                let search_resp = ui.add(
+                    TextEdit::singleline(&mut ui_state.component_picker.query)
+                        .hint_text("Search components (res, nmos, sky130, opamp)...")
+                        .desired_width(search_w),
+                );
+                if ui_state.component_picker.focus_search_pending {
+                    search_resp.request_focus();
+                    ui_state.component_picker.focus_search_pending = false;
+                }
+                layout.register_rect("picker.search", search_resp.rect);
+
+                let import_resp = ui
+                    .button("Import Library...")
+                    .on_hover_text("Import a symbol or PDK folder");
+                if import_resp.clicked() {
+                    import_requested = true;
+                }
+                layout.register_rect("picker.import_library", import_resp.rect);
+
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let close_resp =
+                        icon_button(ui, IconId::Close, "Close [Esc]", theme.text_muted, true);
+                    if close_resp.clicked() {
+                        close_requested = true;
                     }
-                    layout.register_rect("picker.search", search_resp.rect);
+                    layout.register_rect("picker.close", close_resp.rect);
 
-                    let import_resp = ui
-                        .button("Import Library...")
-                        .on_hover_text("Import a symbol or PDK folder");
-                    if import_resp.clicked() {
-                        import_requested = true;
+                    let pin_resp = ui
+                        .selectable_label(ui_state.component_picker.pinned, "Pin")
+                        .on_hover_text("Keep Component Picker open after selecting Place");
+                    if pin_resp.clicked() {
+                        ui_state.component_picker.pinned = !ui_state.component_picker.pinned;
                     }
-                    layout.register_rect("picker.import_library", import_resp.rect);
-
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let close_resp =
-                            icon_button(ui, IconId::Close, "Close [Esc]", theme.text_muted, true);
-                        if close_resp.clicked() {
-                            close_requested = true;
-                        }
-                        layout.register_rect("picker.close", close_resp.rect);
-
-                        let pin_resp = ui
-                            .selectable_label(ui_state.component_picker.pinned, "Pin")
-                            .on_hover_text("Keep Component Picker open after selecting Place");
-                        if pin_resp.clicked() {
-                            ui_state.component_picker.pinned = !ui_state.component_picker.pinned;
-                        }
-                        layout.register_rect("picker.pin", pin_resp.rect);
-                    });
+                    layout.register_rect("picker.pin", pin_resp.rect);
                 });
+            });
 
-                handle_picker_keyboard(ui, &mut ui_state.component_picker, &mut place_symbol);
+            handle_picker_keyboard(ui, &mut ui_state.component_picker, &mut place_symbol);
+            ui.separator();
+
+            let body_h = (height - 54.0).max(200.0);
+            ui.horizontal_top(|ui| {
+                render_filter_column(ui, &mut ui_state.component_picker, theme, layout, body_h);
                 ui.separator();
-
-                let body_h = (height - 54.0).max(200.0);
-                ui.horizontal_top(|ui| {
-                    render_filter_column(ui, &mut ui_state.component_picker, theme, layout, body_h);
-                    ui.separator();
-                    render_list_column(
-                        ui,
-                        &mut ui_state.component_picker,
-                        theme,
-                        layout,
-                        body_h,
-                        &mut toggle_fav,
-                        &mut place_symbol,
-                    );
-                    ui.separator();
-                    render_preview_column(ui, ui_state, theme, layout, body_h, &mut place_symbol);
-                });
+                render_list_column(
+                    ui,
+                    &mut ui_state.component_picker,
+                    theme,
+                    layout,
+                    body_h,
+                    &mut toggle_fav,
+                    &mut place_symbol,
+                );
+                ui.separator();
+                render_preview_column(ui, ui_state, theme, layout, body_h, &mut place_symbol);
             });
         });
 
-    layout.component_picker_rect = Some(area_resp.response.rect);
+    layout.component_picker_rect = Some(overlay.rect);
 
     if let Some(fav_id) = toggle_fav {
         ui_state.component_picker.toggle_favorite(&fav_id);
@@ -275,7 +272,7 @@ pub fn show_component_picker(
         let overrides = ui_state.component_picker.build_placement_overrides();
         ui_state.activate_component_placement(&sym_id, &overrides);
     }
-    if close_requested {
+    if close_requested || overlay.clicked_outside {
         ui_state.close_component_picker();
     }
 }

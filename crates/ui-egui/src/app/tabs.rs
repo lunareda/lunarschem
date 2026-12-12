@@ -11,7 +11,7 @@ use std::mem;
 
 use ferroschem_assistant::{HttpRequest, SecretString};
 use ferroschem_core::{Document, Symbol, SymbolResolver};
-use ferroschem_engine::Session;
+use ferroschem_engine::{EntryId, Session};
 use ferroschem_render::Camera2d;
 use serde_json::{Value, json};
 
@@ -35,7 +35,11 @@ pub enum PlatformRequest {
     /// Re-open a document previously recorded in the Start/Home page `Recent` list.
     OpenRecent { id: String },
     /// Save `tab_id` directly to its known `path` with the serialized document `text`.
+    ///
+    /// The host answers this and [`Self::SaveFileAsDialog`] with
+    /// [`FerroSchemUi::finish_save`] or [`FerroSchemUi::abandon_save`].
     SaveFile {
+        save_id: u64,
         tab_id: u64,
         path: String,
         format: String,
@@ -44,6 +48,7 @@ pub enum PlatformRequest {
     /// Prompt the user for a destination path for `tab_id`; the host resolves the format from
     /// the chosen extension and calls [`FerroSchemUi::export_tab_text`] before writing.
     SaveFileAsDialog {
+        save_id: u64,
         tab_id: u64,
         suggested_name: String,
         is_symbol: bool,
@@ -120,7 +125,7 @@ pub struct WorkspaceTab {
     pub id: u64,
     pub session: Session,
     pub source_path: Option<String>,
-    pub saved_cursor: usize,
+    pub saved_entry: Option<EntryId>,
     pub camera: Camera2d,
     pub connectivity: Option<UiConnectivityCache>,
     pub selected_net: Option<String>,
@@ -132,7 +137,7 @@ pub struct WorkspaceTab {
     pub cached_revision: Option<u64>,
     pub pending_fit: bool,
     pub refit_on_viewport_change: bool,
-    pub fitted_canvas_size: Option<(f32, f32)>,
+    pub fitted_canvas: Option<egui::Rect>,
 }
 
 impl WorkspaceTab {
@@ -148,10 +153,10 @@ impl WorkspaceTab {
         )
     }
 
-    /// True when the sheet's active history cursor differs from the last saved cursor.
+    /// True when the document is not as it was last loaded or saved.
     #[must_use]
     pub fn is_dirty(&self) -> bool {
-        self.session.history().cursor() != self.saved_cursor
+        differs_from_saved(&self.session, self.saved_entry)
     }
 }
 
@@ -182,6 +187,10 @@ pub struct PendingTabClose {
     pub index: usize,
     pub tab_id: u64,
     pub title: String,
+}
+
+fn differs_from_saved(session: &Session, saved: Option<EntryId>) -> bool {
+    !saved.is_some_and(|id| session.matches_history_entry(id))
 }
 
 /// Slot inside [`FerroSchemUi`]'s tab vector: exactly one slot is [`TabSlot::Active`],
@@ -246,10 +255,10 @@ impl FerroSchemUi {
         self.active_tab
     }
 
-    /// True when the active tab has unsaved edits relative to `saved_cursor`.
+    /// True when the active tab has unsaved edits relative to `saved_entry`.
     #[must_use]
     pub fn is_active_dirty(&self) -> bool {
-        self.session.history().cursor() != self.saved_cursor
+        differs_from_saved(&self.session, self.saved_entry)
     }
 
     /// Snapshot metadata for every open tab in display order.
@@ -303,36 +312,7 @@ impl FerroSchemUi {
             self.record_recent(p.clone(), name);
         }
         self.source_path = path;
-        self.saved_cursor = self.session.history().cursor();
-    }
-
-    /// Mark `tab_id` as cleanly saved (optionally updating its path and display filename).
-    pub fn mark_tab_saved(&mut self, tab_id: u64, path: Option<String>) -> bool {
-        if self.active_tab_id == tab_id {
-            self.saved_cursor = self.session.history().cursor();
-            if let Some(p) = path {
-                let name = file_name_from_path(&p).to_owned();
-                self.session.document_name = Some(name.clone());
-                self.source_path = Some(p.clone());
-                self.record_recent(p, name);
-            }
-            return true;
-        }
-        for slot in &mut self.tabs {
-            if let TabSlot::Inactive(tab) = slot
-                && tab.id == tab_id
-            {
-                tab.saved_cursor = tab.session.history().cursor();
-                if let Some(p) = path {
-                    let name = file_name_from_path(&p).to_owned();
-                    tab.session.document_name = Some(name.clone());
-                    tab.source_path = Some(p.clone());
-                    self.record_recent(p, name);
-                }
-                return true;
-            }
-        }
-        false
+        self.saved_entry = self.session.history().current_id();
     }
 
     /// Open a fresh blank schematic in a new tab and make it active.
@@ -382,7 +362,7 @@ impl FerroSchemUi {
                 }),
             )
             .map_err(|e| {
-                self.last_command_error = Some(e.to_string());
+                self.report_error(e.to_string());
                 e.to_string()
             })?;
         let symbol_name = result
@@ -405,7 +385,7 @@ impl FerroSchemUi {
         let norm_ref = normalize_symbol_key(symbol_ref);
         if norm_ref.is_empty() {
             let err = "symbol reference cannot be empty".to_owned();
-            self.last_command_error = Some(err.clone());
+            self.report_error(err.clone());
             return Err(err);
         }
         let target_base = file_name_from_path(&norm_ref);
@@ -432,7 +412,7 @@ impl FerroSchemUi {
             })
             .ok_or_else(|| {
                 let msg = format!("symbol `{norm_ref}` not found in active libraries");
-                self.last_command_error = Some(msg.clone());
+                self.report_error(msg.clone());
                 msg
             })?;
 
@@ -444,17 +424,17 @@ impl FerroSchemUi {
         let (sym_ref, embedded) = {
             let Some(sch) = self.session.document.as_schematic() else {
                 let msg = "active document is not a schematic".to_owned();
-                self.last_command_error = Some(msg.clone());
+                self.report_error(msg.clone());
                 return Err(msg);
             };
             let Some(&idx) = self.session.selection.instances.first() else {
                 let msg = "select an instance to edit its symbol".to_owned();
-                self.last_command_error = Some(msg.clone());
+                self.report_error(msg.clone());
                 return Err(msg);
             };
             let Some(inst) = sch.instances.get(idx) else {
                 let msg = "selected instance out of bounds".to_owned();
-                self.last_command_error = Some(msg.clone());
+                self.report_error(msg.clone());
                 return Err(msg);
             };
             (inst.symbol.clone(), inst.embedded_symbol.clone())
@@ -463,7 +443,7 @@ impl FerroSchemUi {
             Ok(id) => Ok(id),
             Err(err) => {
                 if let Some(sym) = embedded {
-                    self.last_command_error = None;
+                    self.clear_error();
                     self.open_symbol_value(&normalize_symbol_key(&sym_ref), sym)
                 } else {
                     Err(err)
@@ -548,16 +528,16 @@ impl FerroSchemUi {
             }
             let id = self.next_tab_id;
             self.next_tab_id = self.next_tab_id.saturating_add(1);
-            let saved_cursor = if item.dirty {
-                usize::MAX
+            let saved_entry = if item.dirty {
+                None
             } else {
-                session.history().cursor()
+                session.history().current_id()
             };
             built.push(WorkspaceTab {
                 id,
                 session,
                 source_path: item.source_path,
-                saved_cursor,
+                saved_entry,
                 camera: Camera2d::default(),
                 connectivity: None,
                 selected_net: None,
@@ -569,7 +549,7 @@ impl FerroSchemUi {
                 cached_revision: None,
                 pending_fit: true,
                 refit_on_viewport_change: true,
-                fitted_canvas_size: None,
+                fitted_canvas: None,
             });
         }
 
@@ -598,6 +578,7 @@ impl FerroSchemUi {
             self.tabs = new_slots;
             self.active_tab = target_active;
             self.pending_tab_close = None;
+            self.pending_saves.clear();
             self.reset_transient_state();
             self.inspector_draft_key = None;
             self.sync_from_revision();
@@ -628,6 +609,7 @@ impl FerroSchemUi {
         self.waveform_ui.apply_sidebar_default(self.waveform_mode());
         self.reset_transient_state();
         self.inspector_draft_key = None;
+        self.fit_settle = None;
         // The incoming document may be unchanged yet never netlisted, or netlisted
         // before an edit to a shared symbol.
         self.cached_revision = None;
@@ -670,6 +652,10 @@ impl FerroSchemUi {
         if !summary.dirty {
             return self.close_tab(index);
         }
+        // Only the question is answered while it is asked.
+        self.command_palette_open = false;
+        self.command_palette_query.clear();
+        self.close_component_picker();
         self.pending_tab_close = Some(PendingTabClose {
             index,
             tab_id: summary.id,
@@ -683,15 +669,19 @@ impl FerroSchemUi {
         let Some(pending) = self.pending_tab_close.take() else {
             return false;
         };
-        let idx = self
-            .find_tab_index_by_id(pending.tab_id)
-            .unwrap_or(pending.index);
-        self.close_tab(idx)
+        // Never close by position: that could be another document.
+        self.find_tab_index_by_id(pending.tab_id)
+            .is_some_and(|index| self.close_tab(index))
     }
 
     /// Cancel [`FerroSchemUi::pending_tab_close`] without closing any tab.
     pub fn cancel_pending_tab_close(&mut self) {
-        self.pending_tab_close = None;
+        // Refusing to close also withdraws an earlier Save that was to close it.
+        if let Some(pending) = self.pending_tab_close.take()
+            && let Some(save) = self.pending_saves.get_mut(&pending.tab_id)
+        {
+            save.close = false;
+        }
     }
 
     /// Close the tab at `index`. Closing the last remaining tab resets it to a clean blank
@@ -701,13 +691,15 @@ impl FerroSchemUi {
             return false;
         }
         if let Some(tab_id) = self.tab_id_at(index) {
+            self.pending_saves.remove(&tab_id);
             self.close_pinned_of(tab_id);
+            self.toasts.clear_scope(tab_id);
         }
         if self.tabs.len() == 1 {
             self.pending_tab_close = None;
             self.new_schematic();
             self.source_path = None;
-            self.saved_cursor = self.session.history().cursor();
+            self.saved_entry = self.session.history().current_id();
             // A new id, so that work still pending for the closed document is dropped.
             self.active_tab_id = self.next_tab_id;
             self.next_tab_id = self.next_tab_id.saturating_add(1);
@@ -794,50 +786,6 @@ impl FerroSchemUi {
             .push(PlatformRequest::OpenRecent { id: id.into() });
     }
 
-    /// Save the active tab to its existing `source_path`, or fall back to [`Self::request_save_as`].
-    pub fn request_save(&mut self) {
-        let Some(path) = self.source_path.clone() else {
-            self.request_save_as();
-            return;
-        };
-        let format = infer_export_format(&path).to_owned();
-        let tab_id = self.active_tab_id;
-        match self.export_tab_text(tab_id, &format) {
-            Ok(text) => {
-                self.platform_requests.push(PlatformRequest::SaveFile {
-                    tab_id,
-                    path,
-                    format,
-                    text,
-                });
-            }
-            Err(err) => {
-                self.last_command_error = Some(err);
-            }
-        }
-    }
-
-    /// Enqueue [`PlatformRequest::SaveFileAsDialog`] for the active tab.
-    pub fn request_save_as(&mut self) {
-        let is_symbol = matches!(self.session.document, Document::Symbol(_));
-        let default_name = if is_symbol {
-            "Untitled.fsym"
-        } else {
-            "Untitled.fsch"
-        };
-        let suggested_name = self
-            .session
-            .document_name
-            .clone()
-            .unwrap_or_else(|| default_name.to_owned());
-        self.platform_requests
-            .push(PlatformRequest::SaveFileAsDialog {
-                tab_id: self.active_tab_id,
-                suggested_name,
-                is_symbol,
-            });
-    }
-
     /// Generate a netlist via `Session::execute(format.command_id(), ...)` and enqueue
     /// [`PlatformRequest::ExportNetlistDialog`].
     pub fn request_export_netlist(&mut self, format: NetlistExportFormat) {
@@ -860,7 +808,7 @@ impl FerroSchemUi {
                             content: content.to_owned(),
                         });
                 } else {
-                    self.last_command_error = Some(format!(
+                    self.report_error(format!(
                         "{} returned no `{}` payload",
                         format.command_id(),
                         format.json_text_key()
@@ -868,7 +816,7 @@ impl FerroSchemUi {
                 }
             }
             Err(err) => {
-                self.last_command_error = Some(err.to_string());
+                self.report_error(err.to_string());
             }
         }
     }
@@ -935,7 +883,7 @@ impl FerroSchemUi {
         let exported = temp
             .execute("doc.export", &json!({ "format": export_fmt }))
             .map_err(|e| {
-                self.last_command_error = Some(e.to_string());
+                self.report_error(e.to_string());
                 e.to_string()
             })?;
         let text = exported
@@ -1002,12 +950,12 @@ impl FerroSchemUi {
         self.seed_edited_symbols(&mut session);
         let new_id = self.next_tab_id;
         self.next_tab_id = self.next_tab_id.saturating_add(1);
-        let saved_cursor = session.history().cursor();
+        let saved_entry = session.history().current_id();
         let incoming = WorkspaceTab {
             id: new_id,
             session,
             source_path,
-            saved_cursor,
+            saved_entry,
             camera: Camera2d::default(),
             connectivity: None,
             selected_net: None,
@@ -1019,7 +967,7 @@ impl FerroSchemUi {
             cached_revision: None,
             pending_fit: true,
             refit_on_viewport_change: true,
-            fitted_canvas_size: None,
+            fitted_canvas: None,
         };
 
         let old_index = self.active_tab;
@@ -1044,7 +992,7 @@ impl FerroSchemUi {
             id: mem::replace(&mut self.active_tab_id, incoming.id),
             session: mem::replace(&mut self.session, incoming.session),
             source_path: mem::replace(&mut self.source_path, incoming.source_path),
-            saved_cursor: mem::replace(&mut self.saved_cursor, incoming.saved_cursor),
+            saved_entry: mem::replace(&mut self.saved_entry, incoming.saved_entry),
             camera: mem::replace(&mut self.camera, incoming.camera),
             connectivity: mem::replace(&mut self.connectivity, incoming.connectivity),
             selected_net: mem::replace(&mut self.selected_net, incoming.selected_net),
@@ -1059,10 +1007,7 @@ impl FerroSchemUi {
                 &mut self.refit_on_viewport_change,
                 incoming.refit_on_viewport_change,
             ),
-            fitted_canvas_size: mem::replace(
-                &mut self.fitted_canvas_size,
-                incoming.fitted_canvas_size,
-            ),
+            fitted_canvas: mem::replace(&mut self.fitted_canvas, incoming.fitted_canvas),
         };
         self.sync_window_cover();
         parked
@@ -1150,7 +1095,7 @@ mod tests {
         let reqs = ui.drain_platform_requests();
         assert!(matches!(
             reqs.as_slice(),
-            [PlatformRequest::SaveFile { tab_id, path, format, text }]
+            [PlatformRequest::SaveFile { tab_id, path, format, text, .. }]
                 if *tab_id == tab1_id
                     && path == "/tmp/sample.fsch"
                     && format == "native"
@@ -1166,3 +1111,6 @@ mod tests {
         assert_eq!(ui.session.document_name.as_deref(), Some("Untitled.fsch"));
     }
 }
+
+#[cfg(test)]
+mod tabs_tests;

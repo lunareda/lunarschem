@@ -10,11 +10,14 @@ use egui::{Pos2, Vec2};
 use super::cover::Cover;
 use super::geometry::WindowGeometry;
 use super::host::{PanelEvent, PanelOutput};
+use super::saved::{Sides, dock_size};
 use super::spec::spec;
 
 /// Panels drawn by the panel host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum PanelId {
+    Browser,
+    Inspector,
     ScriptConsole,
     Netlist,
     Waveforms,
@@ -26,7 +29,9 @@ pub enum PanelId {
 
 impl PanelId {
     /// Every panel, in tab order.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 9] = [
+        Self::Browser,
+        Self::Inspector,
         Self::ScriptConsole,
         Self::Netlist,
         Self::Waveforms,
@@ -40,7 +45,7 @@ impl PanelId {
 /// One floating window in the stacking order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum FloatingId {
-    /// One of the seven main panels.
+    /// One of the main panels.
     Main(PanelId),
     /// A pinned panel, by its key.
     Pinned(u64),
@@ -50,6 +55,7 @@ pub enum FloatingId {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PanelPlacement {
     Floating,
+    DockLeft,
     DockRight,
     DockBottom,
     /// A view of its own, reached from the top bar.
@@ -60,7 +66,8 @@ pub enum PanelPlacement {
 }
 
 impl PanelPlacement {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
+        Self::DockLeft,
         Self::DockRight,
         Self::DockBottom,
         Self::Floating,
@@ -72,6 +79,7 @@ impl PanelPlacement {
     #[must_use]
     pub const fn slug(self) -> &'static str {
         match self {
+            Self::DockLeft => "left",
             Self::DockRight => "right",
             Self::DockBottom => "bottom",
             Self::Floating => "float",
@@ -84,6 +92,7 @@ impl PanelPlacement {
 /// A side of the workspace that panels dock to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DockSide {
+    Left,
     Right,
     Bottom,
 }
@@ -92,8 +101,19 @@ impl DockSide {
     #[must_use]
     pub const fn placement(self) -> PanelPlacement {
         match self {
+            Self::Left => PanelPlacement::DockLeft,
             Self::Right => PanelPlacement::DockRight,
             Self::Bottom => PanelPlacement::DockBottom,
+        }
+    }
+
+    /// The side across the canvas, which shares the width with this one.
+    #[must_use]
+    pub const fn opposite(self) -> Option<Self> {
+        match self {
+            Self::Left => Some(Self::Right),
+            Self::Right => Some(Self::Left),
+            Self::Bottom => None,
         }
     }
 }
@@ -108,12 +128,18 @@ pub struct PanelState {
     /// Only floating panels collapse.
     pub collapsed: bool,
     pub placement: PanelPlacement,
+    /// The last docked or floating placement, which is what a restart keeps.
+    pub resting: PanelPlacement,
     /// Top-left of the floating window once the user has moved it.
     pub floating_pos: Option<Pos2>,
     /// Outer size of the floating window once the user has resized it.
     pub floating_size: Option<Vec2>,
-    /// Top-left of the collapsed title card once the user has moved it.
+    /// Top-left of the collapsed title card once the user has moved it. Side
+    /// cards collapse to edge tabs, which do not move.
     pub collapsed_pos: Option<Pos2>,
+    /// The canvas edge a side card belongs to, once the user has placed it at
+    /// one; `None` is where it first stood.
+    pub edge: Option<DockSide>,
     /// Where the OS window was last seen.
     pub window: WindowGeometry,
 }
@@ -124,9 +150,11 @@ impl PanelState {
             open: false,
             collapsed: false,
             placement,
+            resting: placement,
             floating_pos: None,
             floating_size: None,
             collapsed_pos: None,
+            edge: None,
             window: WindowGeometry {
                 pos: None,
                 size: None,
@@ -138,6 +166,8 @@ impl PanelState {
 /// State of every panel, shared by all open documents.
 #[derive(Debug, Clone)]
 pub struct PanelLayout {
+    pub browser: PanelState,
+    pub inspector: PanelState,
     pub script_console: PanelState,
     pub netlist: PanelState,
     pub waveforms: PanelState,
@@ -149,9 +179,14 @@ pub struct PanelLayout {
     recent: Vec<FloatingId>,
     /// Set when `recent` changed and the windows need restacking.
     restack: bool,
+    active_left: Option<PanelId>,
     active_right: Option<PanelId>,
     active_bottom: Option<PanelId>,
     active_tab: Option<PanelId>,
+    /// Width of the side docks and height of the bottom one, where known.
+    pub(super) dock_sizes: Sides<f32>,
+    /// The sizes egui remembers for the docks no longer hold.
+    forget_dock_sizes: bool,
     /// The host can open OS windows.
     os_windows: bool,
     /// The host offered to open windows and then did not.
@@ -165,7 +200,14 @@ pub struct PanelLayout {
 impl Default for PanelLayout {
     fn default() -> Self {
         let state = |id| PanelState::new(spec(id).default_placement);
+        // Panels that cannot be closed are there from the start.
+        let standing = |id| PanelState {
+            open: true,
+            ..state(id)
+        };
         Self {
+            browser: standing(PanelId::Browser),
+            inspector: standing(PanelId::Inspector),
             script_console: state(PanelId::ScriptConsole),
             netlist: state(PanelId::Netlist),
             waveforms: state(PanelId::Waveforms),
@@ -175,9 +217,12 @@ impl Default for PanelLayout {
             assistant: state(PanelId::Assistant),
             recent: PanelId::ALL.map(FloatingId::Main).to_vec(),
             restack: false,
+            active_left: None,
             active_right: None,
             active_bottom: None,
             active_tab: None,
+            dock_sizes: Sides::default(),
+            forget_dock_sizes: false,
             os_windows: false,
             os_windows_refused: false,
             focus_requests: Vec::new(),
@@ -190,6 +235,8 @@ impl PanelLayout {
     #[must_use]
     pub const fn get(&self, id: PanelId) -> &PanelState {
         match id {
+            PanelId::Browser => &self.browser,
+            PanelId::Inspector => &self.inspector,
             PanelId::ScriptConsole => &self.script_console,
             PanelId::Netlist => &self.netlist,
             PanelId::Waveforms => &self.waveforms,
@@ -202,6 +249,8 @@ impl PanelLayout {
 
     pub const fn get_mut(&mut self, id: PanelId) -> &mut PanelState {
         match id {
+            PanelId::Browser => &mut self.browser,
+            PanelId::Inspector => &mut self.inspector,
             PanelId::ScriptConsole => &mut self.script_console,
             PanelId::Netlist => &mut self.netlist,
             PanelId::Waveforms => &mut self.waveforms,
@@ -279,13 +328,48 @@ impl PanelLayout {
     /// The panel whose content `side` shows.
     #[must_use]
     pub fn active(&self, side: DockSide, has_schematic: bool) -> Option<PanelId> {
-        let chosen = match side {
-            DockSide::Right => self.active_right,
-            DockSide::Bottom => self.active_bottom,
-        };
-        chosen
+        self.chosen(side)
             .filter(|&id| self.docked(side, has_schematic).any(|other| other == id))
             .or_else(|| self.docked(side, has_schematic).next())
+    }
+
+    /// The dock tab last picked on `side`.
+    pub(super) const fn chosen(&self, side: DockSide) -> Option<PanelId> {
+        match side {
+            DockSide::Left => self.active_left,
+            DockSide::Right => self.active_right,
+            DockSide::Bottom => self.active_bottom,
+        }
+    }
+
+    /// Size of the dock on `side`, if it was shown or restored.
+    pub(crate) fn dock_size(&self, side: DockSide) -> Option<f32> {
+        self.dock_sizes.get(side)
+    }
+
+    pub(crate) fn set_dock_size(&mut self, side: DockSide, size: f32) {
+        if let Some(size) = dock_size(size) {
+            self.dock_sizes.set(side, Some(size));
+        }
+    }
+
+    /// Whether the docks have to be sized afresh; asking clears the request.
+    pub(crate) fn take_dock_reset(&mut self) -> bool {
+        std::mem::take(&mut self.forget_dock_sizes)
+    }
+
+    /// Finish replacing the panel states: stacking, dock sizes and tabs.
+    pub(super) fn restart(&mut self, sizes: Sides<f32>, active: Sides<PanelId>) {
+        self.recent = Self::default().recent;
+        self.restack = true;
+        self.focus_requests.clear();
+        // A document's own tab stays in view.
+        self.active_tab = self.active_tab.filter(|&id| self.cover.is_tabbed(id));
+        self.active_left = active.left;
+        self.active_right = active.right;
+        self.active_bottom = active.bottom;
+        self.dock_sizes = sizes;
+        self.forget_dock_sizes = true;
     }
 
     /// Open panels that have a tab of their own in the top bar.
@@ -317,6 +401,9 @@ impl PanelLayout {
         match self.placement(id) {
             PanelPlacement::Window => true,
             PanelPlacement::Floating => tab.is_none() || spec(id).floats_over_tabs,
+            PanelPlacement::DockLeft => {
+                tab.is_none() && self.active(DockSide::Left, has_schematic) == Some(id)
+            }
             PanelPlacement::DockRight => {
                 tab.is_none() && self.active(DockSide::Right, has_schematic) == Some(id)
             }
@@ -368,7 +455,8 @@ impl PanelLayout {
         std::mem::take(&mut self.restack)
     }
 
-    /// The expanded floating panel used most recently: the one Esc closes.
+    /// The expanded floating panel used most recently, among those that can be
+    /// closed: the one Esc closes.
     /// `pinned` says whether the pinned panel with a key is expanded on screen.
     #[must_use]
     pub fn front_floating(
@@ -378,7 +466,8 @@ impl PanelLayout {
     ) -> Option<FloatingId> {
         self.stacking().rev().find(|&id| match id {
             FloatingId::Main(id) => {
-                self.placement(id) == PanelPlacement::Floating
+                spec(id).closable
+                    && self.placement(id) == PanelPlacement::Floating
                     && !self.is_covered(id)
                     && self.is_expanded(id, has_schematic)
             }
@@ -403,6 +492,10 @@ impl PanelLayout {
                     self.active_tab = None;
                 }
             }
+            PanelPlacement::DockLeft => {
+                self.active_left = Some(id);
+                self.active_tab = None;
+            }
             PanelPlacement::DockRight => {
                 self.active_right = Some(id);
                 self.active_tab = None;
@@ -423,13 +516,18 @@ impl PanelLayout {
         state.open = true;
         state.collapsed = false;
         match state.placement {
+            PanelPlacement::DockLeft => self.active_left = Some(id),
             PanelPlacement::DockRight => self.active_right = Some(id),
             PanelPlacement::DockBottom => self.active_bottom = Some(id),
             PanelPlacement::Floating | PanelPlacement::FullTab | PanelPlacement::Window => {}
         }
     }
 
+    /// Close a panel. One that cannot be closed stays.
     pub fn close(&mut self, id: PanelId) {
+        if !spec(id).closable {
+            return;
+        }
         self.get_mut(id).open = false;
         self.hand_over(id);
     }
@@ -445,7 +543,10 @@ impl PanelLayout {
                 other != id && self.get(other).open && self.get(other).placement == side.placement()
             })
         };
-        let (right, bottom) = (next(DockSide::Right), next(DockSide::Bottom));
+        let [left, right, bottom] = [DockSide::Left, DockSide::Right, DockSide::Bottom].map(next);
+        if self.active_left == Some(id) {
+            self.active_left = left;
+        }
         if self.active_right == Some(id) {
             self.active_right = right;
         }
@@ -467,6 +568,9 @@ impl PanelLayout {
         self.hand_over(id);
         let state = self.get_mut(id);
         state.placement = placement;
+        if !matches!(placement, PanelPlacement::Window | PanelPlacement::FullTab) {
+            state.resting = placement;
+        }
         state.collapsed = false;
         // Sending a panel to a window again places it afresh, which is the way
         // back for one that was left out of reach.
@@ -478,7 +582,22 @@ impl PanelLayout {
         }
     }
 
+    /// Collapse or expand a floating panel. Collapsing a docked panel that
+    /// cannot be closed returns it to the edge it was docked at.
     pub fn set_collapsed(&mut self, id: PanelId, collapsed: bool) {
+        if collapsed && !spec(id).closable && self.placement(id) != PanelPlacement::Floating {
+            let side = match self.placement(id) {
+                PanelPlacement::DockLeft => Some(DockSide::Left),
+                PanelPlacement::DockRight => Some(DockSide::Right),
+                _ => None,
+            };
+            self.set_placement(id, PanelPlacement::Floating);
+            if spec(id).side.is_some() && side.is_some() {
+                let state = self.get_mut(id);
+                state.edge = side;
+                state.floating_pos = None;
+            }
+        }
         let floating = self.placement(id) == PanelPlacement::Floating;
         self.get_mut(id).collapsed = collapsed && floating;
     }
@@ -505,6 +624,7 @@ impl PanelLayout {
         state.floating_pos = output.floating_pos;
         state.floating_size = output.floating_size;
         state.collapsed_pos = output.collapsed_pos;
+        state.edge = output.edge;
         if output.pressed {
             self.touch(id);
         }
@@ -512,179 +632,4 @@ impl PanelLayout {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    use PanelId::{Netlist, ScriptConsole, Waveforms};
-    use PanelPlacement::{DockBottom, DockRight, Floating, FullTab, Window};
-
-    #[derive(Debug, Clone, Copy)]
-    enum Op {
-        Open(PanelId),
-        Close(PanelId),
-        Move(PanelId, PanelPlacement),
-        Documents,
-    }
-
-    fn check(layout: &PanelLayout, step: &str) {
-        for (side, stored) in [
-            (DockSide::Right, layout.active_right),
-            (DockSide::Bottom, layout.active_bottom),
-        ] {
-            if let Some(id) = stored {
-                let state = layout.get(id);
-                assert!(
-                    state.open && state.placement == side.placement(),
-                    "{step}: {id:?} active on {side:?}"
-                );
-            }
-            assert_eq!(
-                stored.is_some(),
-                layout.docked(side, true).next().is_some(),
-                "{step}: {side:?}"
-            );
-        }
-        if let Some(id) = layout.active_tab {
-            let state = layout.get(id);
-            assert!(state.open && state.placement == FullTab, "{step}: {id:?}");
-        }
-    }
-
-    #[test]
-    fn invariants_hold_over_open_close_move_and_activate_sequences() {
-        use Op::{Close, Documents, Move, Open};
-        let sequences: [&[Op]; 7] = [
-            &[
-                Move(Netlist, Window),
-                Open(Netlist),
-                Open(Waveforms),
-                Move(Waveforms, Window),
-                Move(Waveforms, DockRight),
-                Move(Netlist, DockRight),
-                Move(Netlist, Window),
-                Close(Netlist),
-            ],
-            &[
-                Move(ScriptConsole, DockBottom),
-                Open(ScriptConsole),
-                Move(Netlist, FullTab),
-                Open(Netlist),
-                Move(ScriptConsole, Window),
-                Documents,
-                Move(Netlist, Window),
-                Open(Netlist),
-                Move(Netlist, Floating),
-            ],
-            &[Open(Waveforms), Open(Netlist), Close(Waveforms)],
-            &[
-                Move(ScriptConsole, DockRight),
-                Move(Netlist, DockRight),
-                Open(ScriptConsole),
-                Open(Netlist),
-                Open(Waveforms),
-                Open(Netlist),
-                Close(Netlist),
-                Close(ScriptConsole),
-                Close(Waveforms),
-            ],
-            &[
-                Open(Waveforms),
-                Open(Netlist),
-                Move(Netlist, DockBottom),
-                Move(Waveforms, DockBottom),
-                Move(Netlist, FullTab),
-                Move(Waveforms, FullTab),
-                Documents,
-                Open(Netlist),
-                Close(Netlist),
-                Move(Waveforms, Floating),
-            ],
-            &[
-                Move(Netlist, FullTab),
-                Open(Netlist),
-                Move(Netlist, DockRight),
-            ],
-            &[
-                Close(ScriptConsole),
-                Documents,
-                Move(ScriptConsole, DockBottom),
-            ],
-        ];
-        for (n, sequence) in sequences
-            .iter()
-            .enumerate()
-            .flat_map(|item| [(item, false), (item, true)])
-            .map(|((n, s), windows)| ((n, windows), s))
-        {
-            let mut layout = PanelLayout::default();
-            layout.set_os_windows(n.1);
-            for (i, op) in sequence.iter().enumerate() {
-                match *op {
-                    Open(id) => layout.open(id),
-                    Close(id) => layout.close(id),
-                    Move(id, placement) => layout.set_placement(id, placement),
-                    Documents => layout.show_documents(),
-                }
-                check(&layout, &format!("sequence {n:?} step {i} {op:?}"));
-            }
-        }
-    }
-
-    #[test]
-    fn closing_the_active_dock_panel_activates_its_neighbour() {
-        let mut layout = PanelLayout::default();
-        layout.set_placement(ScriptConsole, DockRight);
-        layout.open(ScriptConsole);
-        layout.open(Waveforms);
-        assert_eq!(layout.active(DockSide::Right, true), Some(Waveforms));
-        assert!(!layout.is_shown(ScriptConsole, true));
-        layout.close(Waveforms);
-        assert_eq!(layout.active(DockSide::Right, true), Some(ScriptConsole));
-        layout.close(ScriptConsole);
-        assert_eq!(layout.active(DockSide::Right, true), None);
-    }
-
-    #[test]
-    fn the_front_floating_panel_is_the_one_used_last() {
-        let main = |id| Some(FloatingId::Main(id));
-        let front = |layout: &PanelLayout, sch| layout.front_floating(sch, |_| false);
-        let mut layout = PanelLayout::default();
-        layout.open(ScriptConsole);
-        layout.open(Netlist);
-        assert_eq!(front(&layout, true), main(Netlist));
-        layout.touch(ScriptConsole);
-        assert_eq!(front(&layout, true), main(ScriptConsole));
-        layout.set_collapsed(ScriptConsole, true);
-        assert_eq!(front(&layout, true), main(Netlist));
-        assert_eq!(front(&layout, false), None);
-        layout.raise(FloatingId::Pinned(3));
-        assert_eq!(
-            layout.front_floating(false, |key| key == 3),
-            Some(FloatingId::Pinned(3))
-        );
-        layout.forget_pinned(3);
-        assert_eq!(layout.front_floating(false, |_| true), None);
-    }
-
-    #[test]
-    fn opening_in_the_background_keeps_the_current_tab() {
-        let mut layout = PanelLayout::default();
-        layout.set_placement(Netlist, FullTab);
-        layout.open(Netlist);
-        layout.open_in_background(Waveforms);
-        assert_eq!(layout.active_tab(true), Some(Netlist));
-        assert_eq!(layout.waveforms.placement, DockRight);
-        assert_eq!(layout.active(DockSide::Right, true), Some(Waveforms));
-        check(&layout, "background");
-    }
-
-    #[test]
-    fn hidden_netlist_gives_up_its_dock_without_closing() {
-        let mut layout = PanelLayout::default();
-        layout.set_placement(Netlist, DockBottom);
-        layout.open(Netlist);
-        assert_eq!(layout.active(DockSide::Bottom, false), None);
-        assert!(layout.netlist.open);
-        assert_eq!(layout.active(DockSide::Bottom, true), Some(Netlist));
-    }
-}
+mod tests;

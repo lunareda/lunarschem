@@ -87,7 +87,14 @@
 
 ## Active Focus
 - **Current Milestone:** **M10B Complete + UI Typography & Home Dashboard Polish Verified (Ready for M11 — Layout Integration & Physical Verification)**.
-- **In progress before M11: UI component library** on branch `refactor/ui-components` ([plan](./ui-components-plan.md), [ADR 0011](./adr/0011-ui-component-library-and-panel-host.md)). Phase 1, the small session and phase 1.5 are done. Next: phase 2 (side panels and overlays), then schematic windows, each in its own session. The user asked for normal phases, not Teaching Phases, for this refactor.
+- **In progress before M11: UI component library** on branch `refactor/ui-components` ([plan](./ui-components-plan.md), [ADR 0011](./adr/0011-ui-component-library-and-panel-host.md)). Phases 1, 1.5 and 2 are done; phase 2 is committed and pushed, but not yet checked by the user. Next: the data loss bug below, then schematic windows, each in its own session. The user asked for normal phases, not Teaching Phases, for this refactor.
+
+- **KNOWN DATA LOSS BUG, fix directly after phase 2 and before merging the branch (user's decision, 2026-12-12).** Reproduced with real files; older than phase 2:
+  - Save (or the close prompt's Save) inside a descended subcircuit writes the child sheet over the **parent's** file. Save As there, then going up and saving, overwrites the child copy with the parent.
+  - Child edits are only in memory after going up: Save writes nothing for them, and the tab closes without asking. A changed parent reads as unchanged while inside a child.
+  - Web auto-save stores the child under the parent's path.
+  - Causes: `app/saving.rs` exports the sheet on screen but uses the tab's path; `app/tabs.rs` compares one saved position with the current level's history; `engine/src/sheet.rs` swaps history per level; `ferroschem-web/src/storage.rs` stores the sheet on screen.
+  - Step 1 (small): refuse Save / Save As below the top sheet with "go up to save", count parent and child edits as changed, keep web auto-save on the top sheet. Step 2: save each sheet to its own file as xschem does (`reference/xschem/src/actions.c`), and load sibling child sheets on desktop.
 
 ## Completed Milestones & Accepted ADRs
   - M0 — Workspace scaffold, `xtask layers` check, `AGENTS.md` rules, and `docs/` learning handbook foundation.
@@ -102,6 +109,16 @@
   - ADR 0010 — M9–M12 Scripting Layer (`crates/script` Tcl + Lua, Python SDK, Verilog-A/OSDI + `B`-source behavioral blocks), Power-User `xschem` Parity + Real-PDK Validation Loop, Magic/KLayout/Netgen DRC/LVS/PEX & Layout Cross-Probing, and v0.1 Release Gate (`plan/adr/0010-scripting-pdk-parity-and-signoff-roadmap.md`).
 
 ## Last Completed Slice
+- **UI Component Library, Phase 2 (798 tests pass, 2 ignored for the known data loss bug; not yet checked by the user):**
+  - **Side panels:** Browser and Inspector run on the panel host and dock left or right; collapsed they are vertical edge tabs (ADR 0013). Canvas toolbars stay inside a narrow canvas.
+  - **Dialogs and messages:** one dialog, overlay and toast component. "Save" in the unsaved-changes question closes the tab only once the host reports the file written (`app/saving.rs`).
+  - **Saved layout (ADR 0014):** `SavedLayout` in desktop `prefs.json` and web IndexedDB, plus "Reset Layout" in Preferences and the command palette.
+  - **Unsaved changes:** the saved state is a history entry (`EntryId`), not a position. Before, save + undo + another edit, edits at the history cap, and `doc.load` read as saved.
+  - **First automatic fit** waits until the toolbars are measured (`app/auto_fit.rs`).
+  - **Desktop saving** goes through a temporary file and a rename (`atomic_write.rs`). Finder tags and other extended attributes of the file are lost on save.
+  - **Tests:** strict rule in `AGENTS.md` ("few and meaningful"). UI and web bridge test files went from 474 to 323 tests.
+  - **Left for later:** `ferroschem-cli` still writes designs directly (`assets.rs write_file_with_dirs`); `ui.layout.reset` is not a `Session` command; long files (`storage.rs`, `file_io.rs`, `app/mod.rs`, `platform_io.rs`); with 20 pt text on a canvas under 400 pt high, edge tabs and toolbars can overlap; a lone tab has no close button; a drag at the very top of a floating panel's header resizes it.
+  - **Not checked by hand:** the desktop app, including Reset Layout with panels in their own OS windows.
 - **UI Component Library, small session + Phase 1.5 (703 tests pass, verified by the user):**
   - **Folders:** `crates/ui-egui/src` is grouped by feature (`app`, `shell`, `canvas`, `waveform`, `sim`, ...). Older paths in this file predate that (`d4ce390`).
   - **Opening documents:** one rule in `app/open.rs` for desktop and web: switch to an open document, else use a new tab; only an untouched blank tab is reused.

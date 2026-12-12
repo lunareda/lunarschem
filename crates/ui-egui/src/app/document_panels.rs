@@ -86,7 +86,7 @@ impl FerroSchemUi {
                     PanelId::Erc => "ERC diagnostics",
                     _ => "simulation setup",
                 };
-                self.last_command_error = Some(format!("Open a schematic to use the {name}."));
+                self.report_error(format!("Open a schematic to use the {name}."));
                 return;
             }
             // It is in one place only.
@@ -212,7 +212,7 @@ impl FerroSchemUi {
         let preferred = self.window_preferences();
         self.move_to_document_panels(&preferred);
         self.sync_window_cover();
-        self.sync_dock_inspector();
+        self.sync_side_docks();
     }
 
     /// The kinds that have the `Window` preference.

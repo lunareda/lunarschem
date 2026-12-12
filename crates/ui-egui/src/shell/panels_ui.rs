@@ -8,14 +8,18 @@ use egui::{Rect, RichText};
 
 use crate::app::FerroSchemUi;
 use crate::app::document_panels::document_bound;
+use crate::app::notices::RESULTS_READY;
 use crate::app::types::{ShellLayoutSnapshot, WaveformViewMode};
 use crate::assistant;
 use crate::checks;
 use crate::components::panel::{
-    DockSide, DockSides, DockTab, FloatingId, PanelEnv, PanelEvent, PanelId, PanelInstance,
-    PanelLayout, PanelPlacement, PanelSpec, PanelView, show_dock, show_floating_panel,
-    show_full_panel, spec,
+    Dock, DockSide, DockSides, DockTab, FloatingId, PanelEnv, PanelEvent, PanelId, PanelInstance,
+    PanelLayout, PanelPlacement, PanelSpec, PanelView, min_side_width, show_dock,
+    show_floating_panel, show_full_panel, spec,
 };
+use crate::components::toast::Severity;
+use crate::inspector;
+use crate::library;
 use crate::netlist;
 use crate::script;
 use crate::sim;
@@ -52,6 +56,8 @@ pub(super) fn panel_content(
 
 pub(super) const fn view(id: PanelId) -> &'static PanelView<FerroSchemUi> {
     match id {
+        PanelId::Browser => &library::browser::VIEW,
+        PanelId::Inspector => &inspector::VIEW,
         PanelId::ScriptConsole => &script::console_ui::VIEW,
         PanelId::Netlist => &netlist::preview::VIEW,
         PanelId::Waveforms => &waveform::viewer::VIEW,
@@ -79,6 +85,8 @@ pub(super) fn record_rect(layout: &mut ShellLayoutSnapshot, id: PanelId, rect: O
         layout.register_rect(alias, rect);
     }
     match id {
+        PanelId::Browser => layout.browser_rect = Some(rect),
+        PanelId::Inspector => layout.inspector_rect = Some(rect),
         PanelId::ScriptConsole => layout.script_console_rect = Some(rect),
         PanelId::Netlist => layout.netlist_preview_rect = Some(rect),
         PanelId::Waveforms => layout.waveform_rect = Some(rect),
@@ -116,12 +124,16 @@ impl FerroSchemUi {
         if next != previous {
             self.waveform_ui.enter_mode(previous, next);
         }
-        self.sync_dock_inspector();
+        self.sync_side_docks();
     }
 
     /// Open, expand and bring a panel to the front, or the window or tab the
     /// active document has for it.
     pub fn open_panel(&mut self, id: PanelId) {
+        if id == PanelId::Assistant {
+            // Asked for by name, so its key may be read now.
+            self.assistant.defer_secret = false;
+        }
         if !self.show_document_panel(id) {
             self.change_panels(|panels| panels.open(id));
         }
@@ -151,7 +163,7 @@ impl FerroSchemUi {
             self.waveform_ui
                 .enter_mode(previous, WaveformViewMode::Closed);
         }
-        self.sync_dock_inspector();
+        self.sync_side_docks();
     }
 
     pub fn set_panel_open(&mut self, id: PanelId, open: bool) {
@@ -164,6 +176,8 @@ impl FerroSchemUi {
 
     /// Switch a panel between its floating window and its collapsed title card.
     pub fn set_panel_collapsed(&mut self, id: PanelId, collapsed: bool) {
+        // Saying what is already so is still the user's choice.
+        self.note_collapse_choice(id, collapsed);
         if self.panels.get(id).collapsed == collapsed {
             return;
         }
@@ -212,6 +226,15 @@ impl FerroSchemUi {
             // A refusal is shown by the error toast.
             let _ = self.pin_panel(id);
             return;
+        }
+        if id == PanelId::Assistant {
+            // A restored panel the user now turns to.
+            self.assistant.defer_secret = false;
+        }
+        match event {
+            PanelEvent::Collapse => self.note_collapse_choice(id, true),
+            PanelEvent::Expand => self.note_collapse_choice(id, false),
+            _ => {}
         }
         match event {
             PanelEvent::Close if document_bound(id) => self.close_panel(id),
@@ -371,75 +394,13 @@ impl FerroSchemUi {
     }
 
     fn announce_results(&mut self) {
-        self.waveform_ui.announce_results();
+        self.notify_probe(Severity::Success, RESULTS_READY);
     }
 
     /// Leave a panel tab, before showing something only the document view draws.
     pub(crate) fn show_document_view(&mut self) {
         self.change_panels(PanelLayout::show_documents);
     }
-
-    /// The user's own choice to collapse or expand the Inspector.
-    pub fn set_inspector_collapsed(&mut self, collapsed: bool) {
-        self.inspector_collapsed = collapsed;
-        match &mut self.inspector_dock {
-            Some(dock) if dock.on_screen => dock.choice = Some(collapsed),
-            Some(dock) => {
-                dock.before = collapsed;
-                dock.choice = None;
-            }
-            None => {}
-        }
-    }
-
-    /// Collapse the Inspector while the right dock is on screen and restore it
-    /// afterwards. A choice the user made while docked wins over both.
-    pub(crate) fn sync_dock_inspector(&mut self) {
-        if self.drawing_other_document() {
-            return;
-        }
-        // A dock hidden behind a symbol, or by a document's own window, is still
-        // in use, just not on screen.
-        let in_use = PanelId::ALL.into_iter().any(|id| {
-            let state = self.panels.get(id);
-            state.open && state.placement == PanelPlacement::DockRight
-        });
-        let on_screen = self
-            .panels
-            .docked(DockSide::Right, self.has_schematic())
-            .next()
-            .is_some();
-        let Some(mut dock) = self.inspector_dock else {
-            if in_use {
-                self.inspector_dock = Some(InspectorDock {
-                    before: self.inspector_collapsed,
-                    choice: None,
-                    on_screen,
-                });
-                self.inspector_collapsed |= on_screen;
-            }
-            return;
-        };
-        if !in_use {
-            self.inspector_collapsed = dock.choice.unwrap_or(dock.before);
-            self.inspector_dock = None;
-        } else if dock.on_screen != on_screen {
-            dock.on_screen = on_screen;
-            let otherwise = on_screen || dock.before;
-            self.inspector_collapsed = dock.choice.unwrap_or(otherwise);
-            self.inspector_dock = Some(dock);
-        }
-    }
-}
-
-/// What the Inspector should be while, and after, the right dock is in use.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct InspectorDock {
-    /// The state to return to.
-    before: bool,
-    /// The user's toggle while the dock was on screen.
-    choice: Option<bool>,
-    on_screen: bool,
 }
 
 /// A panel moved part-way through a frame has already been drawn; drawing it
@@ -448,7 +409,7 @@ pub(super) fn drawn(layout: &ShellLayoutSnapshot, id: PanelId) -> bool {
     layout.panel_rects.contains_key(spec(id).id_prefix)
 }
 
-/// Draw the right and bottom docks. Call before the central canvas.
+/// Draw the side and bottom docks. Call before the central canvas.
 pub(crate) fn show_docks(
     ui_state: &mut FerroSchemUi,
     ctx: &egui::Context,
@@ -459,9 +420,9 @@ pub(crate) fn show_docks(
     // The dock drawn first spans the window; a narrow window gives that to the
     // bottom one, whose header needs the width.
     let order = if ctx.screen_rect().width() < 900.0 {
-        [DockSide::Bottom, DockSide::Right]
+        [DockSide::Bottom, DockSide::Left, DockSide::Right]
     } else {
-        [DockSide::Right, DockSide::Bottom]
+        [DockSide::Left, DockSide::Right, DockSide::Bottom]
     };
     for side in order {
         let has_schematic = ui_state.has_schematic();
@@ -477,14 +438,28 @@ pub(crate) fn show_docks(
             .docked(side, has_schematic)
             .map(dock_tab)
             .collect();
-        let Some(output) = show_dock(ui_state, ctx, theme, side, &tabs, active, layout) else {
+        let opposite_min = side.opposite().map_or(0.0, |other| {
+            min_side_width(ui_state.panels.docked(other, has_schematic))
+        });
+        let dock = Dock {
+            side,
+            tabs: &tabs,
+            active,
+            opposite_min,
+            size: ui_state.panels.dock_size(side),
+        };
+        let Some(output) = show_dock(ui_state, ctx, theme, &dock, layout) else {
             continue;
         };
         match side {
+            DockSide::Left => sides.left = true,
             DockSide::Right => sides.right = true,
             DockSide::Bottom => sides.bottom = true,
         }
         record_rect(layout, active, Some(output.rect));
+        if let Some(size) = output.keep_size {
+            ui_state.panels.set_dock_size(side, size);
+        }
         if let Some((id, event)) = output.event {
             ui_state.handle_panel_event(id, event);
         }
@@ -501,6 +476,7 @@ pub(crate) fn restack_floating(ui_state: &mut FerroSchemUi, ctx: &egui::Context)
     // Overlays stay on top; the request is kept until they are gone.
     if ui_state.command_palette_open
         || ui_state.component_picker.open
+        || ui_state.pending_tab_close.is_some()
         || !ui_state.panels.take_restack()
     {
         return;
@@ -567,7 +543,12 @@ pub(crate) fn show_floating(
         ctx.request_repaint();
         return;
     }
-    let env = PanelEnv::new(canvas, layout, ui_state.has_schematic());
+    // Last frame's toolbar: this frame's may not be drawn yet.
+    let env = PanelEnv::new(canvas, layout, ui_state.has_schematic()).with_edge_tabs(
+        ctx,
+        &ui_state.panels,
+        ui_state.last_layout.nav_pill_rect,
+    );
     let output = show_floating_panel(
         ui_state,
         ctx,

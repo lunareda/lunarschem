@@ -11,9 +11,10 @@ use std::sync::{Arc, Mutex};
 use ferroschem_render::PalettePreset;
 use ferroschem_ui_egui::{
     CodeFontFamily, DEFAULT_CODE_FONT_SIZE, DEFAULT_UI_FONT_SIZE, FerroSchemUi, NavigationPreset,
-    RecentDocEntry, UiFontFamily, UiThemeId, WebSimBackendMode,
+    RecentDocEntry, SavedLayout, UiFontFamily, UiThemeId, WebSimBackendMode,
 };
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::file_io::MAX_WEB_FILE_BYTES;
 use crate::library_web::PersistedLibraryBundle;
@@ -92,9 +93,71 @@ pub struct PersistedPreferences {
     pub ui_font_size: f32,
     #[serde(default = "default_code_font_size")]
     pub code_font_size: f32,
+    /// Panel layout (ADR 0014). Reading it never fails.
+    #[serde(default)]
+    pub layout: Option<SavedLayout>,
+}
+
+impl Default for PersistedPreferences {
+    fn default() -> Self {
+        Self {
+            schema_version: STORAGE_SCHEMA_VERSION,
+            theme: UiThemeId::default().slug().to_owned(),
+            palette: PalettePreset::DarkIc.as_str().to_owned(),
+            show_grid: true,
+            show_pins: true,
+            navigation_preset: NavigationPreset::default().slug().to_owned(),
+            scroll_zooms: true,
+            show_ai_features: false,
+            auto_fit_on_sim: true,
+            favorite_components: Vec::new(),
+            sim_backend_mode: None,
+            sim_bridge_url: None,
+            ui_font: default_ui_font_slug(),
+            code_font: default_code_font_slug(),
+            ui_font_size: DEFAULT_UI_FONT_SIZE,
+            code_font_size: DEFAULT_CODE_FONT_SIZE,
+            layout: None,
+        }
+    }
 }
 
 impl PersistedPreferences {
+    /// Read a stored record field by field, so that one bad value costs only
+    /// itself. A record that does not parse, or of another version, is refused.
+    pub(crate) fn decode(raw: &str) -> Result<Self, String> {
+        if raw.len() > MAX_STORAGE_RECORD_BYTES {
+            return Err("storage record exceeds maximum byte size".to_owned());
+        }
+        let stored: Value =
+            serde_json::from_str(raw).map_err(|e| format!("corrupt JSON record: {e}"))?;
+        let Value::Object(stored) = stored else {
+            return Err("preferences are not a JSON object".to_owned());
+        };
+        let version = stored.get("schema_version").and_then(Value::as_u64);
+        if version != Some(u64::from(STORAGE_SCHEMA_VERSION)) {
+            return Err(format!("unsupported storage schema_version {version:?}"));
+        }
+        let mut merged = serde_json::to_value(Self::default()).map_err(|e| e.to_string())?;
+        let mut decoded = Self::default();
+        for (key, value) in stored {
+            // Unknown keys are skipped before the copy below, so that a record
+            // full of them costs next to nothing.
+            if merged.get(&key).is_none() {
+                continue;
+            }
+            let mut trial = merged.clone();
+            if let Some(fields) = trial.as_object_mut() {
+                fields.insert(key, value);
+            }
+            if let Ok(prefs) = Self::deserialize(&trial) {
+                decoded = prefs;
+                merged = trial;
+            }
+        }
+        Ok(decoded)
+    }
+
     /// Capture current UI preferences from [`FerroSchemUi`].
     #[must_use]
     pub fn from_ui(ui: &FerroSchemUi) -> Self {
@@ -116,6 +179,7 @@ impl PersistedPreferences {
             code_font: typo.code_font.slug().to_owned(),
             ui_font_size: typo.ui_size,
             code_font_size: typo.code_size,
+            layout: Some(ui.saved_layout()),
         }
     }
 
@@ -156,6 +220,10 @@ impl PersistedPreferences {
             {
                 cfg.bridge_url = url.to_owned();
             }
+        }
+        // Last: whether the Assistant may open depends on the settings above.
+        if let Some(layout) = &self.layout {
+            ui.apply_saved_layout(layout);
         }
     }
 }

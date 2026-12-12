@@ -38,15 +38,14 @@ impl FerroSchemUi {
     pub fn trigger_run_corners(&mut self) {
         self.sync_document_generation();
         if self.session.document.as_schematic().is_none() {
-            self.last_command_error =
-                Some("Simulation is only available on schematic documents.".to_owned());
+            self.report_error("Simulation is only available on schematic documents.".to_owned());
             return;
         }
         if let Err(err) = self.apply_sim_config_drafts() {
             self.sim_ui.status = SimRunStatus::Failed {
                 message: err.clone(),
             };
-            self.last_command_error = Some(err);
+            self.report_error(err);
             return;
         }
 
@@ -58,7 +57,7 @@ impl FerroSchemUi {
             self.sim_ui.status = SimRunStatus::Failed {
                 message: msg.clone(),
             };
-            self.last_command_error = Some(msg);
+            self.report_error(msg);
             return;
         }
 
@@ -69,7 +68,7 @@ impl FerroSchemUi {
                 self.sim_ui.status = SimRunStatus::Failed {
                     message: msg.clone(),
                 };
-                self.last_command_error = Some(msg);
+                self.report_error(msg);
                 return;
             }
         };
@@ -133,12 +132,12 @@ impl FerroSchemUi {
             self.sim_ui.status = SimRunStatus::Failed {
                 message: msg.clone(),
             };
-            self.last_command_error = Some(msg);
+            self.report_error(msg);
             return;
         };
 
         self.sim_ui.corner_queue = queue;
-        self.last_command_error = None;
+        self.clear_error();
         if let Some(mut tab) = self.sim_tab(self.active_tab_id) {
             tab.dispatch_corner(first, false, 1, total);
         }

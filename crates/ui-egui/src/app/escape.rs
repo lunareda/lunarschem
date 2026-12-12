@@ -187,7 +187,8 @@ impl FerroSchemUi {
             let layer = ctx.read_response(id).map(|r| r.layer_id);
             let on = |window| layer == Some(LayerId::new(Order::Foreground, window));
             let main = PanelId::ALL.into_iter().find(|&panel| {
-                self.panels.placement(panel) == PanelPlacement::Floating
+                spec(panel).closable
+                    && self.panels.placement(panel) == PanelPlacement::Floating
                     && self.document_placement(panel).is_none()
                     && on(Id::new(spec(panel).window_id))
             });
@@ -245,7 +246,7 @@ mod tests {
     #[test]
     fn the_first_item_in_the_order_wins() {
         type Step = (fn(&mut EscapeContext), EscapeAction);
-        let steps: [Step; 12] = [
+        let steps: [Step; 13] = [
             (|c| c.home = true, A::ShowWorkspace),
             (|c| c.selection = true, A::ClearSelection),
             (|c| c.full_tab = true, A::ShowDocument),
@@ -265,6 +266,8 @@ mod tests {
             ),
             (|c| c.palette = true, A::ClosePalette),
             (|c| c.picker = true, A::ClosePicker),
+            // An open menu takes the press before the picker under it.
+            (|c| c.popup = true, A::LeaveToEgui),
             (|c| c.axis_dialog = true, A::CloseAxisDialog),
             (|c| c.tab_close_dialog = true, A::CancelTabClose),
         ];
@@ -274,16 +277,6 @@ mod tests {
             switch_on(&mut cx);
             assert_eq!(escape_action(&cx), Some(expected), "{cx:?}");
         }
-    }
-
-    #[test]
-    fn an_open_menu_takes_the_press_before_the_picker() {
-        let cx = EscapeContext {
-            popup: true,
-            picker: true,
-            ..EscapeContext::default()
-        };
-        assert_eq!(escape_action(&cx), Some(A::LeaveToEgui));
     }
 
     #[test]

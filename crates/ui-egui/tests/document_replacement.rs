@@ -66,7 +66,7 @@ fn assert_untouched(h: &Harness, case: &str) {
     assert!(h.app.session.sim_dataset().is_none(), "{case}: results");
     assert!(h.app.session.sim_last_log().is_none(), "{case}: log");
     assert_eq!(h.app.sim_ui.status, SimRunStatus::Idle, "{case}");
-    assert!(h.app.last_command_error.is_none(), "{case}: error");
+    assert!(h.app.last_error().is_none(), "{case}: error");
 }
 
 #[test]
@@ -148,20 +148,20 @@ fn a_background_result_is_announced_once_on_arrival_at_its_tab() -> Result<(), S
     h.app.deliver_sim_result(run, tab, good());
     // Not on this document, however long it stays in front.
     h.idle(200);
-    assert!(h.app.waveform_ui.probe_toast.is_none());
+    assert!(h.app.probe_notice().is_none());
     let states = |h: &Harness| PanelId::ALL.map(|id| *h.app.panels.get(id));
     let panels = states(&h);
 
     assert!(h.app.switch_tab(0));
     h.idle(3);
-    let notice = h.app.waveform_ui.probe_toast.clone().ok_or("no notice")?;
-    assert!(notice.0.contains("results are ready"), "{notice:?}");
+    let notice = h.app.probe_notice().ok_or("no notice")?.to_owned();
+    assert!(notice.contains("results are ready"), "{notice:?}");
     assert_eq!(states(&h), panels);
 
     h.idle(200);
     assert!(h.app.switch_tab(1));
     assert!(h.app.switch_tab(0));
     h.idle(3);
-    assert!(h.app.waveform_ui.probe_toast.is_none());
+    assert!(h.app.probe_notice().is_none());
     Ok(())
 }

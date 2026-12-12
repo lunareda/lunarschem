@@ -185,6 +185,14 @@ mod wasm_entry {
             ) {
                 ctx.request_repaint_after(Duration::from_secs_f64(wait_secs));
             }
+            // The user may be about to leave the page.
+            if ctx.input(|i| i.events.contains(&egui::Event::WindowFocused(false))) {
+                self.hosts.storage.flush_pending(
+                    &mut self.ui,
+                    &self.hosts.file,
+                    &self.hosts.library,
+                );
+            }
             self.ui.persistence_status =
                 Some(derive_persistence_status(&self.hosts.storage, online));
             let env = derive_web_environment_status(
@@ -203,6 +211,12 @@ mod wasm_entry {
                 .sync(should_warn_before_unload(&self.ui, &self.hosts.storage));
             self.bridge
                 .publish_snapshot(snapshot_ui(&self.ui, &self.hosts, online));
+        }
+
+        fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+            self.hosts
+                .storage
+                .flush_pending(&mut self.ui, &self.hosts.file, &self.hosts.library);
         }
     }
 

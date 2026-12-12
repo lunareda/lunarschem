@@ -281,8 +281,8 @@ pub fn snapshot_ui(ui: &FerroSchemUi, hosts: &WebHosts, online: bool) -> WebStat
         show_grid: ui.show_grid,
         show_pins: ui.show_pins,
         hidden_layers: ui.hidden_layers.iter().map(|r| format!("{r:?}")).collect(),
-        browser_collapsed: ui.browser_collapsed,
-        inspector_collapsed: ui.inspector_collapsed,
+        browser_collapsed: ui.panels.browser.collapsed,
+        inspector_collapsed: ui.panels.inspector.collapsed,
         show_ai_features: ui.show_ai_features,
         assistant_panel_open: ui.panels.assistant.open,
         assistant_busy: ui.assistant.is_busy(),
@@ -302,7 +302,7 @@ pub fn snapshot_ui(ui: &FerroSchemUi, hosts: &WebHosts, online: bool) -> WebStat
         tab_count: ui.tab_count(),
         dirty: ui.is_active_dirty(),
         pending_close_tab: ui.pending_tab_close.as_ref().map(|p| p.title.clone()),
-        toast_error: ui.last_command_error.clone(),
+        toast_error: ui.last_error().map(str::to_owned),
         storage_bootstrap_complete: hosts.storage.is_bootstrap_complete(),
         storage_pending_save: hosts.storage.has_pending_save(),
         storage_recovered_corrupt: hosts.storage.recovered_corrupt_records(),
@@ -435,18 +435,23 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
                 hosts.storage.request_open_recent(ui, id);
             }
             PlatformRequest::SaveFile {
-                tab_id, path, text, ..
+                save_id,
+                tab_id,
+                path,
+                text,
+                ..
             } => {
-                hosts.file.dispatch_save_file(tab_id, path, text);
+                hosts.file.dispatch_save_file(tab_id, save_id, path, text);
             }
             PlatformRequest::SaveFileAsDialog {
+                save_id,
                 tab_id,
                 suggested_name,
                 is_symbol,
             } => {
                 hosts
                     .file
-                    .dispatch_save_as(ui, tab_id, suggested_name, is_symbol);
+                    .dispatch_save_as(ui, tab_id, save_id, suggested_name, is_symbol);
             }
             PlatformRequest::AssistantHttp {
                 request_id,
@@ -710,10 +715,10 @@ pub fn apply_bridge_command(
         }
         "set_panels" => {
             if let Some(browser) = params.get("browser_collapsed").and_then(Value::as_bool) {
-                ui.browser_collapsed = browser;
+                ui.set_panel_collapsed(PanelId::Browser, browser);
             }
             if let Some(inspector) = params.get("inspector_collapsed").and_then(Value::as_bool) {
-                ui.set_inspector_collapsed(inspector);
+                ui.set_panel_collapsed(PanelId::Inspector, inspector);
             }
             snapshot_json(ui, hosts, online)
         }
@@ -1200,7 +1205,7 @@ fn apply_set_sim_backend(
             .ok_or_else(|| format!("unknown sim backend mode `{raw_mode}`"))?;
         if cfg.mode != parsed {
             cfg.mode = parsed;
-            ui.last_command_error = None;
+            ui.toasts.clear_errors();
         }
     }
     if let Some(url) = params.get("bridge_url").and_then(Value::as_str) {

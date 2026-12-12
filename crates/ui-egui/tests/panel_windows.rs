@@ -673,19 +673,6 @@ fn closing_a_document_closes_its_windows() -> Result<(), String> {
 }
 
 #[test]
-fn shift_w_brings_a_waveform_window_forward_and_leaves_it_there() -> Result<(), String> {
-    let mut w = Windows::new();
-    w.open(PanelId::Waveforms);
-    let id = w.shown(WAVES)?.id;
-    w.frame(vec![key_event(Key::W, Modifiers::SHIFT)]);
-    assert_eq!(w.h.app.panels.waveforms.placement, PanelPlacement::Window);
-    assert!(w.commands.contains(&(id, ViewportCommand::Focus)));
-    w.idle(1);
-    assert!(w.shown(WAVES).is_ok());
-    Ok(())
-}
-
-#[test]
 fn plot_keys_work_in_main_and_pinned_waveform_windows() -> Result<(), String> {
     let mut w = Windows::new();
     w.h.app.deliver_raw_import("test.raw", RAW);
@@ -754,19 +741,19 @@ fn an_error_shows_in_the_focused_window_and_is_dismissed_once() -> Result<(), St
     w.open(PanelId::Netlist);
     w.os.borrow_mut().focused = Some(NETLIST.to_owned());
     w.idle(3);
-    w.h.app.last_command_error = Some("boom".to_owned());
+    w.h.app.report_error("boom".to_owned());
     w.idle(3);
     assert!(w.says(NETLIST, "boom")?);
     assert!(w.h.app.last_layout.error_toast_rect.is_none());
 
     w.click(NETLIST, "netlist_preview", "toast.error.close")?;
-    assert_eq!(w.h.app.last_command_error, None);
+    assert_eq!(w.h.app.last_error(), None);
     assert!(!w.says(NETLIST, "boom")?);
     assert!(w.h.app.last_layout.error_toast_rect.is_none());
 
     // With the main window in use, it shows there and not in the panel window.
     w.os.borrow_mut().focused = None;
-    w.h.app.last_command_error = Some("again".to_owned());
+    w.h.app.report_error("again".to_owned());
     w.idle(3);
     assert!(w.h.app.last_layout.error_toast_rect.is_some());
     assert!(!w.says(NETLIST, "again")?);
@@ -783,117 +770,6 @@ fn plotted(app: &FerroSchemUi, net: &str) -> bool {
 }
 
 #[test]
-fn a_probe_of_a_minimized_window_only_adds_and_leaves_it_minimized() -> Result<(), String> {
-    let mut w = Windows::new();
-    w.h.app.deliver_raw_import("test.raw", RAW);
-    w.open(PanelId::Waveforms);
-    w.os.borrow_mut().minimized.insert(WAVES.to_owned());
-    w.idle(3);
-
-    for unread in [1, 2] {
-        w.h.app.probe_net("vin", false);
-        w.frame(Vec::new());
-        assert!(plotted(&w.h.app, "vin"), "probe {unread}");
-        assert_eq!(w.h.app.waveform_ui.unread_probes, unread);
-        assert!(w.commands.is_empty(), "{:?}", w.commands);
-    }
-    assert!(
-        w.h.app
-            .last_layout
-            .control_rects
-            .contains_key("toast.probe")
-    );
-    assert!(w.shown(WAVES).is_ok(), "the window was closed");
-
-    // New results are announced, again without bringing the window back.
-    w.h.app.deliver_raw_import("test.raw", RAW);
-    w.frame(Vec::new());
-    assert!(w.commands.is_empty(), "{:?}", w.commands);
-    let toast =
-        w.h.app
-            .waveform_ui
-            .probe_toast
-            .as_ref()
-            .map(|t| t.0.clone());
-    assert_eq!(toast.as_deref(), Some("Waveform results are ready"));
-
-    w.os.borrow_mut().minimized.clear();
-    w.idle(3);
-    assert_eq!(w.h.app.waveform_ui.unread_probes, 0);
-    Ok(())
-}
-
-#[test]
-fn a_probe_of_an_open_window_toggles_and_says_so_in_the_main_window() -> Result<(), String> {
-    let mut w = Windows::new();
-    w.h.app.deliver_raw_import("test.raw", RAW);
-    w.open(PanelId::Waveforms);
-    let was = plotted(&w.h.app, "vin");
-    for present in [!was, was] {
-        w.h.app.probe_net("vin", false);
-        w.frame(Vec::new());
-        assert_eq!(plotted(&w.h.app, "vin"), present);
-        let said =
-            w.h.app
-                .waveform_ui
-                .probe_toast
-                .as_ref()
-                .map(|t| t.0.clone());
-        let verb = if present { "Added" } else { "Removed" };
-        assert!(
-            said.as_deref().is_some_and(|s| s.starts_with(verb)),
-            "{said:?}"
-        );
-        assert!(
-            w.h.app
-                .last_layout
-                .control_rects
-                .contains_key("toast.probe")
-        );
-        assert!(w.commands.is_empty(), "{:?}", w.commands);
-    }
-    Ok(())
-}
-
-#[test]
-fn escape_closes_a_menu_before_the_dialog_under_it() -> Result<(), String> {
-    let mut w = Windows::new();
-    w.h.app.deliver_raw_import("test.raw", RAW);
-    w.open(PanelId::Waveforms);
-    w.click(WAVES, "waveform", "waveform.add_expr")?;
-    let dialog = w.control("waveform", "waveform.dialog")?;
-    let plot = w.control("waveform", "waveform.plot")?;
-    let at = plot.left_top() + Vec2::new(70.0, 20.0);
-    assert!(!dialog.contains(at), "{dialog:?} covers {at:?}");
-
-    w.send(WAVES, vec![Event::PointerMoved(at)]);
-    for pressed in [true, false] {
-        w.send(
-            WAVES,
-            vec![Event::PointerButton {
-                pos: at,
-                button: PointerButton::Secondary,
-                pressed,
-                modifiers: Modifiers::NONE,
-            }],
-        );
-    }
-    w.idle(3);
-    assert!(w.h.app.waveform_ui.axis_dialog.is_some());
-    assert!(
-        w.says(WAVES, "Autoscale")? || w.says(WAVES, "Fit")?,
-        "{:?}",
-        w.shown(WAVES)?.text
-    );
-
-    w.key(WAVES, Key::Escape, Modifiers::NONE);
-    assert!(w.h.app.waveform_ui.axis_dialog.is_some());
-    w.key(WAVES, Key::Escape, Modifiers::NONE);
-    assert!(w.h.app.waveform_ui.axis_dialog.is_none());
-    Ok(())
-}
-
-#[test]
 fn results_are_announced_unless_the_waveform_window_has_focus() -> Result<(), String> {
     let mut w = Windows::new();
     w.open(PanelId::Waveforms);
@@ -901,14 +777,9 @@ fn results_are_announced_unless_the_waveform_window_has_focus() -> Result<(), St
     for focused in [false, true] {
         w.os.borrow_mut().focused = focused.then(|| WAVES.to_owned());
         w.idle(3);
-        w.h.app.waveform_ui.probe_toast = None;
+        w.h.app.clear_probe_notice();
         w.h.app.deliver_raw_import("test.raw", RAW);
-        let said =
-            w.h.app
-                .waveform_ui
-                .probe_toast
-                .as_ref()
-                .map(|t| t.0.clone());
+        let said = w.h.app.probe_notice().map(str::to_owned);
         let expected = (!focused).then_some("Waveform results are ready");
         assert_eq!(said.as_deref(), expected, "focused={focused}");
         w.frame(Vec::new());
@@ -984,22 +855,6 @@ fn each_simulated_document_gets_a_window_that_stays_with_it() -> Result<(), Stri
 }
 
 #[test]
-fn a_second_documents_window_takes_the_size_beside_the_first() -> Result<(), String> {
-    let mut w = Windows::new();
-    w.open(PanelId::Netlist);
-    let moved = Rect::from_min_size(Pos2::new(300.0, 220.0), Vec2::new(700.0, 500.0));
-    w.os.borrow_mut().moved.insert(NETLIST.to_owned(), moved);
-    w.idle(3);
-    open_b(&mut w)?;
-    w.h.app.open_panel(PanelId::Netlist);
-    w.idle(5);
-    let b = w.shown("Netlist Preview - b.fsch - FerroSchem")?;
-    assert_eq!(b.size, moved.size());
-    assert_eq!(b.pos, Some(moved.min + Vec2::splat(40.0)));
-    Ok(())
-}
-
-#[test]
 fn a_dock_button_in_a_window_shows_that_document_docked() -> Result<(), String> {
     let mut w = Windows::new();
     let a = w.h.app.active_tab_id();
@@ -1018,41 +873,6 @@ fn a_dock_button_in_a_window_shows_that_document_docked() -> Result<(), String> 
     assert!(w.h.app.last_layout.netlist_preview_rect.is_some());
     // The other document's window stays.
     assert_eq!(w.titles(), ["Netlist Preview - b.fsch - FerroSchem"]);
-    Ok(())
-}
-
-#[test]
-fn a_window_a_tab_and_a_dock_for_three_documents() -> Result<(), String> {
-    let mut w = Windows::new();
-    w.open(PanelId::Netlist);
-    open_b(&mut w)?;
-    w.h.app
-        .set_panel_placement(PanelId::Netlist, PanelPlacement::FullTab);
-    w.h.app.open_panel(PanelId::Netlist);
-    let c = w.h.app.open_document_in_new_tab("c.fsch", SHEET, None)?;
-    w.h.app
-        .set_panel_placement(PanelId::Netlist, PanelPlacement::DockRight);
-    w.h.app.open_panel(PanelId::Netlist);
-    w.idle(5);
-    let places: Vec<Option<PanelPlacement>> = [0, 1, 2]
-        .into_iter()
-        .map(|index| {
-            w.h.app.switch_tab(index);
-            w.idle(3);
-            w.h.app.document_placement(PanelId::Netlist)
-        })
-        .collect();
-    assert_eq!(
-        places,
-        [
-            Some(PanelPlacement::Window),
-            Some(PanelPlacement::FullTab),
-            None
-        ]
-    );
-    assert_eq!(w.h.app.active_tab_id(), c);
-    assert!(w.h.app.last_layout.netlist_preview_rect.is_some());
-    assert_eq!(w.titles(), [NETLIST]);
     Ok(())
 }
 

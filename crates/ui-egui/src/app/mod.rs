@@ -3,10 +3,14 @@
 //! `L2` `SelectionSet`, bounded `History`, and `Session::revision()`.
 
 pub mod actions;
+mod auto_fit;
 pub(crate) mod document_panels;
 pub(crate) mod escape;
+mod layout;
+pub(crate) mod notices;
 mod open;
 pub mod pinned;
+pub mod saving;
 pub(crate) mod shortcuts;
 pub mod tabs;
 pub mod types;
@@ -16,7 +20,7 @@ use std::sync::Arc;
 
 use egui::Rect;
 use ferroschem_core::{Document, LayerRole, Point, Symbol};
-use ferroschem_engine::{LibraryProvider, SelectionSet, Session};
+use ferroschem_engine::{EntryId, LibraryProvider, SelectionSet, Session};
 use ferroschem_render::{
     BoundingBox, Camera2d, IndexedScene, LayerPalette, PalettePreset, Scene2d, SceneOptions,
     ViewportRect,
@@ -25,6 +29,7 @@ use serde_json::{Value, json};
 
 use crate::app::escape::TextFocus;
 use crate::app::pinned::{Loan, PinnedPanel};
+use crate::app::saving::PendingSave;
 use crate::app::tabs::{PendingTabClose, PlatformRequest, TabSlot};
 pub use crate::app::types::{
     ActiveTool, AppView, CanvasPerfStats, DragAction, DragMoveState, HomeSection,
@@ -42,23 +47,21 @@ use crate::canvas::{CanvasToolInput, HitTarget, compute_unoccluded_viewport, dra
 use crate::checks::erc::ErcPanelState;
 use crate::checks::find_replace::FindReplaceState;
 use crate::components::panel::{FloatingId, PanelId, PanelLayout, WindowGeometry};
+use crate::components::toast::ToastStack;
 use crate::home::samples::{BuiltinSample, builtin_samples};
 use crate::home::show_home_page;
 use crate::home::thumbs::HomeUiState;
-use crate::inspector::show_inspector_card;
 use crate::inspector::symbol::{SymbolInspectorDrafts, sync_symbol_inspector_drafts};
-use crate::library::browser::show_browser_card;
 use crate::library::component_picker::{ComponentPickerState, show_component_picker};
 use crate::script::console::ScriptConsoleUiState;
+use crate::shell::auto_collapse::SideDocks;
+use crate::shell::close_prompt::show_close_prompt;
 use crate::shell::command_palette::show_command_palette;
-use crate::shell::panels_ui::{
-    InspectorDock, restack_floating, show_docks, show_floating, show_panel_tab,
-};
+use crate::shell::panels_ui::{restack_floating, show_docks, show_floating, show_panel_tab};
 use crate::shell::pinned_ui::show_pinned;
 use crate::shell::windows_ui::show_panel_windows;
 use crate::shell::{
-    show_bottom_nav_pill, show_floating_ribbon, show_history_scrubber,
-    show_pending_tab_close_modal, show_top_app_bar,
+    show_bottom_nav_pill, show_floating_ribbon, show_history_scrubber, show_top_app_bar,
 };
 use crate::sim::panel::SimUiState;
 use crate::style::theme::{UiTheme, UiThemeId};
@@ -72,7 +75,8 @@ type SceneCacheKey = (u64, PalettePreset, bool, bool);
 pub struct FerroSchemUi {
     pub session: Session,
     pub source_path: Option<String>,
-    pub saved_cursor: usize,
+    /// History entry the file holds; `None` when no entry does.
+    pub saved_entry: Option<EntryId>,
     pub view: AppView,
     pub home_section: HomeSection,
     pub ribbon_tab: RibbonTab,
@@ -96,8 +100,6 @@ pub struct FerroSchemUi {
     pub navigation: NavigationConfig,
     pub hidden_layers: Vec<LayerRole>,
     pub layer_drag_target: Option<bool>,
-    pub browser_collapsed: bool,
-    pub inspector_collapsed: bool,
     pub show_ai_features: bool,
     pub assistant: AssistantUiState,
     pub hovered_world: Option<Point>,
@@ -108,6 +110,8 @@ pub struct FerroSchemUi {
     pub(crate) text_focus: Option<TextFocus>,
     /// A menu was open when the last frame ended.
     pub(crate) menu_open: bool,
+    /// A pointer button was down in the last frame.
+    pub(crate) pointer_held: bool,
     pub command_palette_open: bool,
     pub command_palette_focus_pending: bool,
     pub command_palette_query: String,
@@ -137,8 +141,8 @@ pub struct FerroSchemUi {
     pub(crate) minimized_windows: BTreeSet<FloatingId>,
     /// Panel windows that drew an open menu or popup in their last frame.
     pub(crate) popup_windows: BTreeSet<FloatingId>,
-    /// Set while the right dock is in use.
-    pub(crate) inspector_dock: Option<InspectorDock>,
+    /// What collapsing side cards for the docks has to undo.
+    pub(crate) side_docks: SideDocks,
     pub netlist_preview: NetlistPreviewState,
     pub auto_fit_on_sim: bool,
     pub sim_ui: SimUiState,
@@ -152,7 +156,8 @@ pub struct FerroSchemUi {
     pub persistence_status: Option<PersistenceStatus>,
     pub env_status: HostEnvironmentStatus,
     pub(crate) home_ui: HomeUiState,
-    pub last_command_error: Option<String>,
+    /// Every message shown to the user.
+    pub toasts: ToastStack,
     pub last_layout: ShellLayoutSnapshot,
     pub last_canvas_stats: CanvasPerfStats,
     pub(crate) cached_revision: Option<u64>,
@@ -161,14 +166,21 @@ pub struct FerroSchemUi {
     pub(crate) symbol_inspector_drafts: SymbolInspectorDrafts,
     pub(crate) edited_symbols: BTreeMap<String, Symbol>,
     pub(crate) pending_fit: bool,
+    pub(crate) fit_settle: Option<auto_fit::FitSettle>,
     pub(crate) refit_on_viewport_change: bool,
-    pub(crate) fitted_canvas_size: Option<(f32, f32)>,
+    /// The canvas the schematic was last fitted to.
+    pub(crate) fitted_canvas: Option<Rect>,
     pub(crate) last_narrow_viewport: bool,
     pub(crate) active_tab_id: u64,
     pub(crate) tabs: Vec<TabSlot>,
     pub(crate) active_tab: usize,
     pub(crate) next_tab_id: u64,
     pub pending_tab_close: Option<PendingTabClose>,
+    /// Saves the host has not answered yet, by tab id.
+    pub(crate) pending_saves: BTreeMap<u64, PendingSave>,
+    pub(crate) next_save_id: u64,
+    /// Enter was pressed for the blocking dialog this frame.
+    pub(crate) dialog_enter: bool,
     pub(crate) platform_requests: Vec<PlatformRequest>,
     pub(crate) library_provider: Option<Arc<dyn LibraryProvider>>,
     pub(crate) pdk_vars_override: BTreeMap<String, String>,
@@ -200,10 +212,12 @@ impl FerroSchemUi {
     }
 
     fn empty() -> Self {
+        let session = Session::new();
+        let saved_entry = session.history().current_id();
         Self {
-            session: Session::new(),
+            session,
             source_path: None,
-            saved_cursor: 0,
+            saved_entry,
             view: AppView::Workspace,
             home_section: HomeSection::Start,
             ribbon_tab: RibbonTab::View,
@@ -227,8 +241,6 @@ impl FerroSchemUi {
             navigation: NavigationConfig::default(),
             hidden_layers: Vec::new(),
             layer_drag_target: None,
-            browser_collapsed: false,
-            inspector_collapsed: false,
             show_ai_features: false,
             assistant: AssistantUiState::default(),
             hovered_world: None,
@@ -238,6 +250,7 @@ impl FerroSchemUi {
             erc_panel: ErcPanelState::default(),
             text_focus: None,
             menu_open: false,
+            pointer_held: false,
             command_palette_open: false,
             command_palette_focus_pending: false,
             command_palette_query: String::new(),
@@ -258,7 +271,7 @@ impl FerroSchemUi {
             minimized_windows: BTreeSet::new(),
             popup_windows: BTreeSet::new(),
             focused_window: None,
-            inspector_dock: None,
+            side_docks: SideDocks::default(),
             netlist_preview: NetlistPreviewState::default(),
             auto_fit_on_sim: true,
             sim_ui: SimUiState::default(),
@@ -271,7 +284,7 @@ impl FerroSchemUi {
             persistence_status: None,
             env_status: HostEnvironmentStatus::desktop_initial(),
             home_ui: HomeUiState::default(),
-            last_command_error: None,
+            toasts: ToastStack::default(),
             last_layout: ShellLayoutSnapshot::default(),
             last_canvas_stats: CanvasPerfStats::default(),
             cached_revision: None,
@@ -280,14 +293,18 @@ impl FerroSchemUi {
             symbol_inspector_drafts: SymbolInspectorDrafts::default(),
             edited_symbols: BTreeMap::new(),
             pending_fit: true,
+            fit_settle: None,
             refit_on_viewport_change: true,
-            fitted_canvas_size: None,
+            fitted_canvas: None,
             last_narrow_viewport: false,
             active_tab_id: 1,
             tabs: vec![TabSlot::Active { id: 1 }],
             active_tab: 0,
             next_tab_id: 2,
             pending_tab_close: None,
+            pending_saves: BTreeMap::new(),
+            next_save_id: 1,
+            dialog_enter: false,
             platform_requests: Vec::new(),
             library_provider: None,
             pdk_vars_override: BTreeMap::new(),
@@ -379,7 +396,9 @@ impl FerroSchemUi {
             .map_err(|e| e.to_string())?;
         self.reset_transient_state();
         self.source_path = None;
-        self.saved_cursor = self.session.history().cursor();
+        self.saved_entry = self.session.history().current_id();
+        // A save still running belongs to the replaced document.
+        self.pending_saves.remove(&self.active_tab_id);
         self.selected_net = None;
         self.inspected_net = None;
         self.netlist_preview.text = None;
@@ -714,17 +733,16 @@ impl FerroSchemUi {
             self.refit_on_viewport_change = true;
             return;
         };
+        // A pending automatic fit goes on: the rectangle used here may be one
+        // measured before the overlays settled.
         self.camera.fit_to_bounds(&bounds, vp, 36.0);
-        self.pending_fit = false;
         self.refit_on_viewport_change = true;
-        self.fitted_canvas_size = self
-            .last_layout
-            .canvas_rect
-            .map(|r| (r.width(), r.height()));
+        self.fitted_canvas = self.last_layout.canvas_rect;
     }
 
     /// Zoom around the center of the unoccluded viewport.
     pub fn zoom_center(&mut self, factor: f64) {
+        self.pending_fit = false;
         self.refit_on_viewport_change = false;
         if let Some(vp) = self.last_layout.unoccluded_rect {
             self.camera.zoom_at_screen_point(factor, vp.center());
@@ -851,28 +869,39 @@ impl FerroSchemUi {
     /// Render one immediate-mode UI frame into `ctx`.
     pub fn ui(&mut self, ctx: &egui::Context) {
         self.panels.set_os_windows(!ctx.embed_viewports());
+        self.begin_layout_frame(ctx);
         self.settle_document_panels();
         self.sync_from_revision();
 
         let theme = UiTheme::from_id(self.theme_id);
         theme.apply(ctx);
         self.typography.apply(ctx);
+        // egui does not paint the part of a bar's frame that is taller than the
+        // bar; without this the window's dark clear colour shows there.
+        ctx.layer_painter(egui::LayerId::background()).rect_filled(
+            ctx.screen_rect(),
+            0.0,
+            theme.surface_base,
+        );
 
         self.handle_keyboard_shortcuts(ctx);
         // Decided before drawing, so that closing one dialog does not pass the
         // same press of Enter on to the next.
-        self.front_dialog = self.front_axis_dialog();
+        let covered = self.pending_tab_close.is_some()
+            || self.command_palette_open
+            || (self.component_picker.open && !self.component_picker.pinned);
+        self.front_dialog = self.front_axis_dialog().filter(|_| !covered);
 
         let mut layout = ShellLayoutSnapshot::default();
         match self.view {
             AppView::Home => {
                 show_home_page(self, ctx, &theme, &mut layout);
                 let toast_bounds = layout.canvas_rect.unwrap_or_else(|| ctx.screen_rect());
-                self.show_main_error_toast(ctx, &theme, toast_bounds, &mut layout);
+                self.show_main_toasts(ctx, &theme, toast_bounds, &mut layout);
             }
             AppView::Workspace => self.show_workspace(ctx, &theme, &mut layout),
         }
-        show_pending_tab_close_modal(self, ctx, &theme, &mut layout);
+        show_close_prompt(self, ctx, &theme, &mut layout);
         self.remember_for_escape(ctx);
         self.last_layout = layout;
         // Last, so that their bodies see this frame's main window.
@@ -885,7 +914,7 @@ impl FerroSchemUi {
         theme: &UiTheme,
         layout: &mut ShellLayoutSnapshot,
     ) {
-        self.sync_dock_inspector();
+        self.sync_side_docks();
         show_top_app_bar(self, ctx, theme, layout);
         if let Some(id) = self.active_panel_tab() {
             // Overlays drawn over the tab are kept inside the space below the top bar.
@@ -894,8 +923,7 @@ impl FerroSchemUi {
             show_pinned(self, ctx, theme, bounds, layout);
             restack_floating(self, ctx);
             show_command_palette(self, ctx, theme, bounds, layout);
-            self.show_main_error_toast(ctx, theme, bounds, layout);
-            show_probe_toast(self, ctx, theme, bounds, layout);
+            self.show_main_toasts(ctx, theme, bounds, layout);
             return;
         }
 
@@ -949,19 +977,13 @@ impl FerroSchemUi {
                 layout.register("canvas.viewport");
             });
 
-        let is_narrow = canvas_rect_captured.width() < 760.0;
-        if is_narrow && !self.last_narrow_viewport {
-            self.inspector_collapsed = true;
-            if canvas_rect_captured.width() < 680.0 {
-                self.browser_collapsed = true;
-            }
-        }
-        self.last_narrow_viewport = is_narrow;
+        self.collapse_side_cards_when_narrow(canvas_rect_captured.width());
 
         self.hovered_world = canvas_out.hovered_world;
         self.hovered_hit = canvas_out.hovered_hit;
         self.last_canvas_stats = canvas_out.perf_stats;
         if canvas_out.panned || canvas_out.zoomed {
+            self.pending_fit = false;
             self.refit_on_viewport_change = false;
         }
         if let Some((hit, shift)) = canvas_out.clicked_hit {
@@ -998,8 +1020,11 @@ impl FerroSchemUi {
         layout.canvas_rect = Some(canvas_rect_captured);
 
         show_floating_ribbon(self, ctx, theme, canvas_rect_captured, layout);
-        let left_w = show_browser_card(self, ctx, theme, canvas_rect_captured, layout);
-        let inspector_w = show_inspector_card(self, ctx, theme, canvas_rect_captured, layout);
+        // Drafts follow the selection even while the Inspector is collapsed.
+        self.sync_inspector_drafts();
+        for id in [PanelId::Browser, PanelId::Inspector] {
+            show_floating(self, ctx, theme, id, canvas_rect_captured, layout);
+        }
         // The Assistant comes first so that other panels can keep clear of it.
         show_floating(
             self,
@@ -1009,7 +1034,6 @@ impl FerroSchemUi {
             canvas_rect_captured,
             layout,
         );
-        let right_w = inspector_w + self.assistant_inset(layout);
         show_bottom_nav_pill(self, ctx, theme, canvas_rect_captured, layout);
         let canvas = canvas_rect_captured;
         show_floating(self, ctx, theme, PanelId::Netlist, canvas, layout);
@@ -1022,9 +1046,10 @@ impl FerroSchemUi {
         show_component_picker(self, ctx, theme, canvas_rect_captured, layout);
         show_floating(self, ctx, theme, PanelId::Waveforms, canvas, layout);
         restack_floating(self, ctx);
-        self.show_main_error_toast(ctx, theme, canvas_rect_captured, layout);
-        show_probe_toast(self, ctx, theme, canvas_rect_captured, layout);
+        self.show_main_toasts(ctx, theme, canvas_rect_captured, layout);
 
+        let (left_w, side_w) = self.side_card_insets(canvas_rect_captured, layout);
+        let right_w = side_w + self.assistant_inset(layout);
         let top_inset = layout
             .ribbon_rect
             .map_or(52.0, |r| (r.bottom() - canvas_rect_captured.top()) + 8.0);
@@ -1039,38 +1064,11 @@ impl FerroSchemUi {
             right_w,
         );
 
-        let curr_canvas_size = (canvas_rect_captured.width(), canvas_rect_captured.height());
-        let canvas_resized = match self.fitted_canvas_size {
-            Some((pw, ph)) => {
-                (pw - curr_canvas_size.0).abs() > 8.0 || (ph - curr_canvas_size.1).abs() > 8.0
-            }
-            None => true,
-        };
-
         let fit_bounds = indexed.scene.bounds.or_else(|| {
             BoundingBox::from_points(Point::new(-160.0, -120.0), Point::new(160.0, 120.0))
         });
-        if (self.pending_fit || (self.refit_on_viewport_change && canvas_resized))
-            && let (Some(fit_bounds), Some(vp)) = (fit_bounds, layout.unoccluded_rect)
-        {
-            self.camera.fit_to_bounds(&fit_bounds, vp, 36.0);
-            self.pending_fit = false;
-            self.fitted_canvas_size = Some(curr_canvas_size);
-            ctx.request_repaint();
-        }
-    }
-
-    /// The error toast, unless the panel window in use is showing it.
-    fn show_main_error_toast(
-        &mut self,
-        ctx: &egui::Context,
-        theme: &UiTheme,
-        bounds: Rect,
-        layout: &mut ShellLayoutSnapshot,
-    ) {
-        let main_focused = ctx.input(|i| i.viewport().focused) == Some(true);
-        if main_focused || self.focused_window.is_none() {
-            show_error_toast(self, ctx, theme, bounds, layout);
+        if let (Some(fit_bounds), Some(vp)) = (fit_bounds, layout.unoccluded_rect) {
+            self.auto_fit(ctx, fit_bounds, canvas_rect_captured, vp);
         }
     }
 
@@ -1124,82 +1122,4 @@ impl FerroSchemUi {
             }
         }
     }
-}
-
-pub(crate) fn show_error_toast(
-    ui_state: &mut FerroSchemUi,
-    ctx: &egui::Context,
-    theme: &UiTheme,
-    bounds_rect: egui::Rect,
-    layout: &mut ShellLayoutSnapshot,
-) {
-    let Some(msg) = ui_state.last_command_error.clone() else {
-        return;
-    };
-    let bottom_y = layout
-        .nav_pill_rect
-        .map_or(bounds_rect.bottom() - 20.0, |r| r.top() - 8.0);
-    let offset = egui::Vec2::new(
-        bounds_rect.center().x - ctx.screen_rect().center().x,
-        bottom_y - ctx.screen_rect().bottom(),
-    );
-    let max_toast_w = (bounds_rect.width() - 48.0).clamp(200.0, 620.0);
-    let area = egui::Area::new(egui::Id::new("command_error_toast"))
-        .order(egui::Order::Foreground)
-        .anchor(egui::Align2::CENTER_BOTTOM, offset)
-        .show(ctx, |ui| {
-            theme.pill_frame().show(ui, |ui| {
-                ui.set_max_width(max_toast_w);
-                ui.horizontal(|ui| {
-                    ui.add(egui::Label::new(egui::RichText::new(msg).color(theme.danger)).wrap());
-                    let close_resp = crate::style::icons::icon_button(
-                        ui,
-                        crate::style::icons::IconId::Close,
-                        "Dismiss error",
-                        theme.text_muted,
-                        true,
-                    );
-                    if close_resp.clicked() {
-                        ui_state.last_command_error = None;
-                    }
-                    layout.register_rect("toast.error.close", close_resp.rect);
-                });
-            });
-        });
-    layout.error_toast_rect = Some(area.response.rect);
-}
-
-fn show_probe_toast(
-    ui_state: &mut FerroSchemUi,
-    ctx: &egui::Context,
-    theme: &UiTheme,
-    bounds_rect: egui::Rect,
-    layout: &mut ShellLayoutSnapshot,
-) {
-    let Some((msg, ttl)) = ui_state.waveform_ui.probe_toast.clone() else {
-        return;
-    };
-    if ttl == 0 {
-        ui_state.waveform_ui.probe_toast = None;
-        return;
-    }
-    ui_state.waveform_ui.probe_toast = Some((msg.clone(), ttl.saturating_sub(1)));
-    let bottom_y = layout
-        .error_toast_rect
-        .map(|r| r.top() - 8.0)
-        .or_else(|| layout.nav_pill_rect.map(|r| r.top() - 8.0))
-        .unwrap_or(bounds_rect.bottom() - 56.0);
-    let offset = egui::Vec2::new(
-        bounds_rect.center().x - ctx.screen_rect().center().x,
-        bottom_y - ctx.screen_rect().bottom(),
-    );
-    let area = egui::Area::new(egui::Id::new("waveform_probe_toast"))
-        .order(egui::Order::Foreground)
-        .anchor(egui::Align2::CENTER_BOTTOM, offset)
-        .show(ctx, |ui| {
-            theme.pill_frame().show(ui, |ui| {
-                ui.label(egui::RichText::new(msg).color(theme.accent));
-            });
-        });
-    layout.register_rect("toast.probe", area.response.rect);
 }

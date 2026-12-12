@@ -9,7 +9,7 @@ use ferroschem_render::{MAX_TRANSFORM_DEPTH, resolve_subcircuit_sheet};
 use serde_json::{Value, json};
 
 use crate::highlight::{propagate_highlights_on_ascend, propagate_highlights_on_descend};
-use crate::history::{History, HistoryEntry};
+use crate::history::{EntryId, History, HistoryEntry};
 use crate::selection::SelectionSet;
 use crate::{EngineError, Session};
 
@@ -26,9 +26,32 @@ pub(crate) struct HierarchyEntry {
 }
 
 impl Session {
+    /// Whether history reads as it did when the entry `id` was current:
+    /// either `id` is current now, or the root sheet's current entry is `id`,
+    /// no level below it has been edited, and no edited child has been left
+    /// by ascending since the document was loaded.
+    ///
+    /// Known bug (`plan/STATUS.md`): each sheet has its own history, so after
+    /// ascending, child edits kept in the library are not noticed and this
+    /// answers `true` for the root's entry although they are in no file.
+    #[must_use]
+    pub fn matches_history_entry(&self, id: EntryId) -> bool {
+        if self.history.current_id() == Some(id) {
+            return true;
+        }
+        let Some((root, between)) = self.hierarchy_stack.split_first() else {
+            return false;
+        };
+        !self.child_edits_kept
+            && self.history.is_at_origin()
+            && between.iter().all(|level| level.history.is_at_origin())
+            && root.history.current_id() == Some(id)
+    }
+
     /// The document was replaced: nothing that belonged to the old one survives.
     fn start_new_generation(&mut self) {
         self.document_generation = self.document_generation.saturating_add(1);
+        self.child_edits_kept = false;
         // Results belong to the document that was simulated.
         self.drop_sim_results();
     }
@@ -69,6 +92,7 @@ impl Session {
         self.proposals.clear();
         self.start_new_generation();
         self.history.reset(HistoryEntry {
+            id: EntryId::fresh(),
             label,
             command_id: "doc.new".to_owned(),
             is_group: false,
@@ -203,6 +227,7 @@ impl Session {
             self.ensure_symbol_loaded(&sym_ref);
         }
         self.history.reset(HistoryEntry {
+            id: EntryId::fresh(),
             label: format!("Load {label_name}"),
             command_id: "doc.load".to_owned(),
             is_group: false,
@@ -397,6 +422,7 @@ impl Session {
         let next_name = target.name;
         let child_selection = SelectionSet::default();
         let child_history = History::new(HistoryEntry {
+            id: EntryId::fresh(),
             label: format!("Descend {inst_label}"),
             command_id: "hier.descend".to_owned(),
             is_group: false,
@@ -436,6 +462,7 @@ impl Session {
             .hierarchy_stack
             .pop()
             .ok_or_else(|| EngineError::InvalidParams("already at root schematic sheet".into()))?;
+        self.child_edits_kept |= !self.history.is_at_origin();
         let child_sch_opt = self.document.as_schematic().cloned();
         if let Some(child_sch) = &child_sch_opt {
             self.library
@@ -640,3 +667,6 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod sheet_tests;

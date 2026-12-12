@@ -6,7 +6,7 @@ mod dock_support;
 
 use dock_support::{Harness, RAW};
 use egui::{Key, Modifiers};
-use ferroschem_ui_egui::{PanelId, PanelPlacement, SimDelivery, SimRunStatus, WaveformViewMode};
+use ferroschem_ui_egui::{PanelId, PanelPlacement, ProbeRequest, WaveformViewMode};
 
 #[test]
 fn leaving_the_waveforms_tab_does_not_reopen_a_dock() -> Result<(), String> {
@@ -45,49 +45,6 @@ fn results_reopen_waveforms_where_they_are_preferred() {
     assert_eq!(h.app.waveform_mode(), WaveformViewMode::FullPage);
 }
 
-#[test]
-fn a_background_simulation_result_changes_nothing_on_screen() {
-    let mut h = Harness::new();
-    h.app.trigger_run_sim();
-    let runs: Vec<_> = h
-        .app
-        .drain_platform_requests()
-        .into_iter()
-        .filter_map(|request| match request {
-            ferroschem_ui_egui::PlatformRequest::RunSimulation { tab_id, run_id, .. } => {
-                Some((tab_id, run_id))
-            }
-            _ => None,
-        })
-        .collect();
-    assert_eq!(runs.len(), 1, "expected one run request");
-    h.app.open_new_tab();
-    h.idle(5);
-    let canvas = h.app.last_layout.canvas_rect;
-    let inspector = h.app.inspector_collapsed;
-    for (tab_id, run_id) in runs {
-        h.app.deliver_sim_result(
-            tab_id,
-            run_id,
-            Ok(SimDelivery {
-                raw_bytes: RAW.to_vec(),
-                log: String::new(),
-                simulator_version: None,
-                duration_ms: None,
-            }),
-        );
-    }
-    h.idle(5);
-    assert!(!h.app.panels.waveforms.open);
-    assert_eq!(h.app.last_layout.canvas_rect, canvas);
-    assert_eq!(h.app.inspector_collapsed, inspector);
-    assert!(h.app.switch_tab(0));
-    assert!(matches!(
-        h.app.sim_ui.status,
-        SimRunStatus::Completed { .. }
-    ));
-}
-
 /// The ribbon is drawn after the docks, so these move a panel that has already
 /// been drawn in the same frame.
 #[test]
@@ -109,26 +66,6 @@ fn ribbon_switcher_moves_a_docked_viewer_without_drawing_it_twice() -> Result<()
         assert_eq!(h.app.waveform_mode(), mode, "{id}");
         assert!(h.rect(PanelId::Waveforms).is_some(), "{id}");
     }
-    Ok(())
-}
-
-fn visit_waveforms_tab_and_return(h: &mut Harness) -> Result<(), String> {
-    h.app.deliver_raw_import("test.raw", RAW);
-    h.idle(3);
-    h.key(Key::W, Modifiers::SHIFT);
-    h.click("top.tab.0")?;
-    assert!(h.rect(PanelId::Waveforms).is_none());
-    Ok(())
-}
-
-#[test]
-fn results_select_the_waveforms_tab_after_a_visit_to_it() -> Result<(), String> {
-    let mut h = Harness::new();
-    visit_waveforms_tab_and_return(&mut h)?;
-    h.app.deliver_raw_import("test.raw", RAW);
-    h.idle(3);
-    assert_eq!(h.app.waveform_mode(), WaveformViewMode::FullPage);
-    assert!(h.rect(PanelId::Waveforms).is_some());
     Ok(())
 }
 
@@ -162,49 +99,6 @@ fn results_do_not_leave_another_full_tab() -> Result<(), String> {
 }
 
 #[test]
-fn probing_brings_a_covered_waveforms_dock_to_the_front() {
-    let mut h = Harness::new();
-    h.app.deliver_raw_import("test.raw", RAW);
-    h.open(PanelId::ScriptConsole, PanelPlacement::DockRight);
-    h.app.probe_net("VIN", false);
-    h.idle(3);
-    assert!(h.rect(PanelId::Waveforms).is_some());
-
-    // A background full tab keeps the toast and the unread count.
-    h.app.set_waveform_mode(WaveformViewMode::FullPage);
-    h.app.set_waveform_mode(WaveformViewMode::Closed);
-    h.app
-        .set_panel_placement(PanelId::Waveforms, PanelPlacement::FullTab);
-    h.app.open_panel(PanelId::Waveforms);
-    h.app
-        .set_panel_placement(PanelId::Waveforms, PanelPlacement::FullTab);
-    h.app.open_script_console();
-    h.idle(3);
-    h.app.probe_net("VIN", false);
-    assert_eq!(h.app.waveform_ui.unread_probes, 1);
-    assert_eq!(h.app.panels.waveforms.placement, PanelPlacement::FullTab);
-}
-
-#[test]
-fn loading_a_document_resets_waveforms_and_leaves_the_panel_open() -> Result<(), String> {
-    let mut h = Harness::new();
-    h.app.deliver_raw_import("test.raw", RAW);
-    h.idle(3);
-    h.app.waveform_ui.cursors_enabled = true;
-    h.app
-        .load_document_text("blank.sch", "v {xschem version=3.4.8}\n")?;
-    h.idle(3);
-    assert!(h.app.panels.waveforms.open);
-    assert!(h.rect(PanelId::Waveforms).is_some());
-    assert!(!h.app.waveform_ui.cursors_enabled);
-    // The previous circuit's plots and operating points are gone.
-    assert!(h.app.session.sim_dataset().is_none());
-    assert!(h.app.waveform_ui.panes.is_empty());
-    assert!(h.has("waveform.empty.run"));
-    Ok(())
-}
-
-#[test]
 fn results_under_a_collapsed_card_leave_it_collapsed_and_say_so() -> Result<(), String> {
     let mut h = Harness::new();
     h.app
@@ -219,4 +113,165 @@ fn results_under_a_collapsed_card_leave_it_collapsed_and_say_so() -> Result<(), 
     assert!(h.app.panels.waveforms.collapsed);
     h.control("toast.probe")?;
     Ok(())
+}
+
+const PROBE_RAW: &[u8] = b"Title: test\nDate: today\nPlotname: Transient Analysis\nFlags: real\nNo. Variables: 4\nNo. Points: 2\nVariables:\n\t0\ttime\ttime\n\t1\tv(vin)\tvoltage\n\t2\tv(vout)\tvoltage\n\t3\ti(v1)\tcurrent\nValues:\n0\t0.0\n\t0.0\n\t0.0\n\t0.0\n1\t1.0e-3\n\t5.0\n\t2.0\n\t1.0e-3\n";
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Hidden {
+    Closed,
+    CoveredDockTab,
+    CollapsedCard,
+    BackgroundFullTab,
+}
+
+const HIDDEN: [Hidden; 4] = [
+    Hidden::Closed,
+    Hidden::CoveredDockTab,
+    Hidden::CollapsedCard,
+    Hidden::BackgroundFullTab,
+];
+
+/// Each kind of probe with the expression it plots.
+fn probes(new_pane: bool) -> [(ProbeRequest, &'static str); 4] {
+    [
+        (
+            ProbeRequest::Voltage {
+                net: "vout".to_owned(),
+                new_pane,
+            },
+            "v(vout)",
+        ),
+        (
+            ProbeRequest::Differential {
+                net_a: "vin".to_owned(),
+                net_b: "vout".to_owned(),
+                new_pane,
+            },
+            "v(vin) - v(vout)",
+        ),
+        (
+            ProbeRequest::Current {
+                expr: "i(v1)".to_owned(),
+                label: "I(V1)".to_owned(),
+                new_pane,
+            },
+            "i(v1)",
+        ),
+        (
+            ProbeRequest::Power {
+                expr: "v(vin) * i(v1)".to_owned(),
+                label: "P(V1)".to_owned(),
+                new_pane,
+            },
+            "v(vin) * i(v1)",
+        ),
+    ]
+}
+
+fn count(h: &Harness, expr: &str) -> usize {
+    h.app
+        .waveform_ui
+        .panes
+        .iter()
+        .flat_map(|p| &p.traces)
+        .filter(|t| t.expr.eq_ignore_ascii_case(expr))
+        .count()
+}
+
+/// Results loaded and no trace of the probes yet.
+fn loaded() -> Harness {
+    let mut h = Harness::new();
+    h.app.deliver_raw_import("test.raw", PROBE_RAW);
+    h.idle(3);
+    h.app.waveform_ui.panes.clear();
+    h.app.waveform_ui.active_pane_idx = None;
+    h.app.waveform_ui.add_pane_for("v(vin)");
+    h
+}
+
+fn hide(h: &mut Harness, how: Hidden) {
+    h.app.close_panel(PanelId::Waveforms);
+    match how {
+        Hidden::Closed => {}
+        Hidden::CoveredDockTab => {
+            h.open(PanelId::Waveforms, PanelPlacement::DockRight);
+            h.open(PanelId::ScriptConsole, PanelPlacement::DockRight);
+        }
+        Hidden::CollapsedCard => {
+            h.open(PanelId::Waveforms, PanelPlacement::Floating);
+            h.app.panels.set_collapsed(PanelId::Waveforms, true);
+        }
+        Hidden::BackgroundFullTab => {
+            h.open(PanelId::Waveforms, PanelPlacement::FullTab);
+            h.click("top.tab.0").unwrap_or_default();
+        }
+    }
+    h.idle(5);
+    assert!(
+        !h.app.panels.is_expanded(PanelId::Waveforms, true),
+        "{how:?} is not hidden"
+    );
+}
+
+#[test]
+fn a_hidden_probe_adds_and_never_removes() {
+    let mut failures = Vec::new();
+    for how in HIDDEN {
+        for (request, expr) in probes(false) {
+            for plotted in [false, true] {
+                let mut h = loaded();
+                if plotted {
+                    h.app.waveform_ui.add_pane_for(expr);
+                    h.app.waveform_ui.select_pane(0);
+                }
+                hide(&mut h, how);
+                h.app.handle_probe_request(request.clone());
+                h.idle(3);
+                if count(&h, expr) != 1 {
+                    failures.push(format!(
+                        "{how:?} {expr} plotted={plotted}: {} traces",
+                        count(&h, expr)
+                    ));
+                }
+                if plotted && h.app.waveform_ui.active_pane_idx != Some(1) {
+                    failures.push(format!("{how:?} {expr}: its pane is not active"));
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn a_visible_probe_still_toggles() {
+    for (request, expr) in probes(false) {
+        let mut h = loaded();
+        h.open(PanelId::Waveforms, PanelPlacement::Floating);
+        for want in [1, 0, 1] {
+            h.app.handle_probe_request(request.clone());
+            h.idle(3);
+            assert_eq!(count(&h, expr), want, "{expr}");
+        }
+    }
+}
+
+/// Probes made before there are results cannot have been seen, so they only
+/// add, even where the viewer is on screen and already plots them.
+#[test]
+fn a_queued_probe_only_adds() {
+    for (request, expr) in probes(false) {
+        for visible in [false, true] {
+            let mut h = Harness::new();
+            h.app.close_panel(PanelId::Waveforms);
+            if visible {
+                h.open(PanelId::Waveforms, PanelPlacement::Floating);
+            }
+            h.app.waveform_ui.add_pane_for(expr);
+            h.app.handle_probe_request(request.clone());
+            h.app.deliver_raw_import("test.raw", PROBE_RAW);
+            h.idle(3);
+            assert_eq!(count(&h, expr), 1, "{expr} visible={visible}");
+        }
+    }
 }

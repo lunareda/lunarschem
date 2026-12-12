@@ -212,10 +212,28 @@ impl WebStorageHost {
         let since = self.pending_save_since?;
         let elapsed = (now_secs - since).max(0.0);
         if elapsed >= AUTO_SAVE_DEBOUNCE_SECS {
+            // Not in the middle of a drag or resize; look again shortly.
+            if ui.pointer_held() {
+                return Some(AUTO_SAVE_DEBOUNCE_SECS);
+            }
             self.flush_now(ui, file_host, library_host);
             None
         } else {
             Some((AUTO_SAVE_DEBOUNCE_SECS - elapsed).max(0.05))
+        }
+    }
+
+    /// Write what still waits for the debounce, when the page loses focus or the
+    /// app shuts down. Nothing is written before the startup load has settled,
+    /// which would replace the stored records by defaults.
+    pub fn flush_pending(
+        &mut self,
+        ui: &mut FerroSchemUi,
+        file_host: &WebFileIoHost,
+        library_host: &WebLibraryHost,
+    ) {
+        if self.bootstrap_complete && self.has_pending_save() {
+            self.flush_now(ui, file_host, library_host);
         }
     }
 
@@ -379,7 +397,7 @@ impl WebStorageHost {
                 .is_none_or(|rev| ui.session.revision() == rev);
 
         if let Some(raw) = prefs_json {
-            match decode_record::<PersistedPreferences>(&raw, |p| p.schema_version) {
+            match PersistedPreferences::decode(&raw) {
                 Ok(prefs) => prefs.apply_to_ui(ui),
                 Err(_) => self.recover_corrupt_key(KEY_PREFS),
             }
@@ -465,12 +483,12 @@ impl WebStorageHost {
                             seed_symbols_into_active(ui, file_host);
                             ui.view = AppView::Workspace;
                             ui.fit_to_view();
-                            ui.last_command_error = None;
+                            ui.clear_error();
                             return;
                         }
                         Err(err) => {
                             self.recover_corrupt_key(&doc_storage_key(doc_id));
-                            ui.last_command_error = Some(format!(
+                            ui.report_error(format!(
                                 "stored recent document `{doc_id}` was unreadable and removed: {err}"
                             ));
                             return;
@@ -489,11 +507,11 @@ impl WebStorageHost {
         {
             ui.open_sample(sample);
             ui.fit_to_view();
-            ui.last_command_error = None;
+            ui.clear_error();
             return;
         }
 
-        ui.last_command_error = Some(format!(
+        ui.report_error(format!(
             "recent document `{doc_id}` is not stored in offline browser storage"
         ));
     }
@@ -522,7 +540,7 @@ mod tests {
     use ferroschem_assistant::SecretString;
     use ferroschem_core::Point;
     use ferroschem_render::PalettePreset;
-    use ferroschem_ui_egui::{NavigationPreset, UiThemeId, WireElbowMode};
+    use ferroschem_ui_egui::{NavigationPreset, PanelId, PanelPlacement, UiThemeId, WireElbowMode};
     use serde_json::json;
 
     use super::*;
@@ -757,7 +775,7 @@ C {custom_r.sym} 0 0 0 0 {name=R1 value=4.7k}
         assert_eq!(ui.tab_count(), 2);
         assert_eq!(ui.session.document_name.as_deref(), Some("amp.sch"));
         assert!(ui.session.library.contains_symbol("custom_r.sym"));
-        assert_eq!(ui.last_command_error, None);
+        assert_eq!(ui.last_error(), None);
 
         assert!(ui.switch_tab(0));
         ui.request_open_recent("amp.sch");
@@ -774,7 +792,7 @@ C {custom_r.sym} 0 0 0 0 {name=R1 value=4.7k}
             1
         );
         assert_eq!(ui.session.document_name.as_deref(), Some("divider.fsch"));
-        assert_eq!(ui.last_command_error, None);
+        assert_eq!(ui.last_error(), None);
     }
 
     #[test]
@@ -937,5 +955,184 @@ C {custom_r.sym} 0 0 0 0 {name=R1 value=4.7k}
             doc_keys <= MAX_SAVED_DOCS,
             "expected <= {MAX_SAVED_DOCS} stored docs, found {doc_keys}"
         );
+    }
+
+    /// A host that has loaded what `backend` holds, as after a reload.
+    fn booted_from(backend: &MemoryStorageBackend) -> (WebStorageHost, FerroSchemUi) {
+        let mut storage = WebStorageHost::with_backend(Box::new(backend.clone()));
+        let mut file_host = WebFileIoHost::new();
+        let mut lib_host = WebLibraryHost::new();
+        let mut ui = FerroSchemUi::new();
+        storage.request_bootstrap(&ui);
+        let _ = storage.pump_events(&mut ui, &mut file_host, &mut lib_host);
+        (storage, ui)
+    }
+
+    #[test]
+    fn the_panel_layout_survives_a_simulated_reload() -> Result<(), String> {
+        let backend = MemoryStorageBackend::new();
+        let mut storage = WebStorageHost::with_backend(Box::new(backend.clone()));
+        let mut file_host = WebFileIoHost::new();
+        let mut lib_host = WebLibraryHost::new();
+        let mut ui = FerroSchemUi::new();
+        storage.request_bootstrap(&ui);
+        let _ = storage.pump_events(&mut ui, &mut file_host, &mut lib_host);
+
+        ui.set_panel_placement(PanelId::Erc, PanelPlacement::DockBottom);
+        ui.open_panel(PanelId::Erc);
+        ui.set_panel_placement(PanelId::FindReplace, PanelPlacement::Floating);
+        ui.open_panel(PanelId::FindReplace);
+        ui.panels.get_mut(PanelId::FindReplace).floating_pos = Some(egui::Pos2::new(200.0, 150.0));
+        ui.set_panel_placement(PanelId::Waveforms, PanelPlacement::DockRight);
+        ui.open_panel(PanelId::Waveforms);
+        storage.flush_now(&mut ui, &file_host, &lib_host);
+        let _ = storage.pump_events(&mut ui, &mut file_host, &mut lib_host);
+
+        let (_, reloaded) = booted_from(&backend);
+        assert_eq!(reloaded.saved_layout(), ui.saved_layout());
+        assert_eq!(
+            reloaded.panels.get(PanelId::Erc).placement,
+            PanelPlacement::DockBottom
+        );
+        assert!(reloaded.panels.get(PanelId::Erc).open);
+        assert_eq!(
+            reloaded.panels.get(PanelId::FindReplace).floating_pos,
+            Some(egui::Pos2::new(200.0, 150.0))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_damaged_layout_keeps_the_other_preferences_and_a_damaged_preference_keeps_the_layout() {
+        let backend = MemoryStorageBackend::new();
+        backend.insert_raw(
+            KEY_PREFS,
+            json!({
+                "schema_version": 1,
+                "theme": "gruvbox",
+                "ui_font_size": 17.5,
+                "layout": "garbage"
+            })
+            .to_string(),
+        );
+        let (_, ui) = booted_from(&backend);
+        assert_eq!(ui.theme_id, UiThemeId::Gruvbox);
+        assert!((ui.typography.ui_size - 17.5).abs() < 1e-4);
+        assert_eq!(ui.saved_layout(), FerroSchemUi::new().saved_layout());
+
+        let backend = MemoryStorageBackend::new();
+        backend.insert_raw(
+            KEY_PREFS,
+            json!({
+                "schema_version": 1,
+                "theme": 5,
+                "ui_font_size": "big",
+                "layout": { "version": 1,
+                    "panels": [{ "panel": "erc", "open": true, "placement": "right" }] }
+            })
+            .to_string(),
+        );
+        let (_, ui) = booted_from(&backend);
+        assert!(ui.panels.get(PanelId::Erc).open);
+        assert_eq!(
+            ui.panels.get(PanelId::Erc).placement,
+            PanelPlacement::DockRight
+        );
+    }
+
+    #[test]
+    fn the_api_key_stays_out_of_storage_with_the_assistant_open_in_the_layout() {
+        let backend = MemoryStorageBackend::new();
+        let mut hosts = WebHosts {
+            storage: WebStorageHost::with_backend(Box::new(backend.clone())),
+            ..WebHosts::new()
+        };
+        let mut ui = FerroSchemUi::new();
+        hosts.storage.request_bootstrap(&ui);
+        let _ = hosts
+            .storage
+            .pump_events(&mut ui, &mut hosts.file, &mut hosts.library);
+
+        let secret = "sk-open-assistant-secret-must-not-reach-storage";
+        ui.set_show_ai_features(true);
+        ui.set_panel_placement(PanelId::Assistant, PanelPlacement::DockLeft);
+        ui.open_panel(PanelId::Assistant);
+        ui.save_assistant_api_key(SecretString::new(secret));
+        handle_web_platform_requests(&mut ui, &mut hosts);
+        assert!(ui.panels.assistant.open);
+
+        hosts
+            .storage
+            .flush_now(&mut ui, &hosts.file, &hosts.library);
+        let _ = hosts
+            .storage
+            .pump_events(&mut ui, &mut hosts.file, &mut hosts.library);
+
+        let persisted = backend.snapshot();
+        assert!(
+            persisted
+                .get(KEY_PREFS)
+                .is_some_and(|v| v.contains("\"layout\""))
+        );
+        for (k, v) in &persisted {
+            assert!(!k.contains(secret), "secret leaked in key `{k}`");
+            assert!(!v.contains(secret), "secret leaked in value for `{k}`");
+        }
+    }
+
+    #[test]
+    fn flush_pending_writes_a_waiting_change_at_once_and_writes_nothing_when_nothing_changed() {
+        let backend = MemoryStorageBackend::new();
+        let mut storage = WebStorageHost::with_backend(Box::new(backend.clone()));
+        let mut file_host = WebFileIoHost::new();
+        let mut lib_host = WebLibraryHost::new();
+        let mut ui = FerroSchemUi::new();
+
+        storage.flush_pending(&mut ui, &file_host, &lib_host);
+        assert_eq!(
+            backend.write_count(),
+            0,
+            "nothing before the startup load settles"
+        );
+
+        storage.request_bootstrap(&ui);
+        let _ = storage.pump_events(&mut ui, &mut file_host, &mut lib_host);
+        storage.flush_pending(&mut ui, &file_host, &lib_host);
+        assert_eq!(backend.write_count(), 0, "nothing changed");
+
+        ui.set_theme(UiThemeId::Solarized);
+        assert!(storage.tick(&mut ui, &file_host, &lib_host, 1.0).is_some());
+        assert_eq!(backend.write_count(), 0, "still waiting for the debounce");
+        storage.flush_pending(&mut ui, &file_host, &lib_host);
+        assert!(!storage.has_pending_save());
+        assert!(backend.write_count() > 0, "written without waiting");
+
+        let writes = backend.write_count();
+        storage.flush_pending(&mut ui, &file_host, &lib_host);
+        assert_eq!(
+            backend.write_count(),
+            writes,
+            "nothing pending, nothing written"
+        );
+    }
+
+    #[test]
+    fn a_preferences_record_full_of_unknown_keys_loads_quickly_and_keeps_its_values() {
+        let mut record = serde_json::Map::new();
+        record.insert("schema_version".to_owned(), json!(1));
+        record.insert("theme".to_owned(), json!("gruvbox"));
+        record.insert("ui_font_size".to_owned(), json!(17.5));
+        for i in 0..20_000 {
+            record.insert(format!("unknown_key_{i}"), json!(i));
+        }
+        let backend = MemoryStorageBackend::new();
+        backend.insert_raw(KEY_PREFS, serde_json::Value::Object(record).to_string());
+
+        let started = std::time::Instant::now();
+        let (_, ui) = booted_from(&backend);
+        let took = started.elapsed();
+        assert!(took < std::time::Duration::from_secs(5), "took {took:?}");
+        assert_eq!(ui.theme_id, UiThemeId::Gruvbox);
+        assert!((ui.typography.ui_size - 17.5).abs() < 1e-4);
     }
 }

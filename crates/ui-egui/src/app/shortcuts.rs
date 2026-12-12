@@ -10,6 +10,7 @@ use egui::{Context, Event, Key, Modifiers};
 use crate::app::FerroSchemUi;
 use crate::app::escape::popup_drawn;
 use crate::app::types::{ActiveTool, AppView};
+use crate::components::dialog::take_keys;
 use crate::components::panel::{FloatingId, PanelId};
 
 /// The keys pressed this frame, each with the modifiers it was pressed with.
@@ -86,6 +87,10 @@ impl FerroSchemUi {
     /// Keys of a panel's own OS window: those of the document and the window,
     /// never those of the canvas tools. Returns whether the window is to close.
     pub(crate) fn handle_window_keys(&mut self, ctx: &Context, window: FloatingId) -> bool {
+        // The dialog in the main window blocks these too.
+        if self.pending_tab_close.is_some() {
+            return false;
+        }
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, Key::Backtick)) {
             self.toggle_script_console();
             return false;
@@ -139,6 +144,17 @@ impl FerroSchemUi {
     }
 
     pub(crate) fn handle_keyboard_shortcuts(&mut self, ctx: &egui::Context) {
+        self.dialog_enter = false;
+        if self.pending_tab_close.is_some() {
+            // Nothing behind a blocking dialog sees the keyboard.
+            let keys = take_keys(ctx);
+            if keys.escape {
+                self.press_escape(ctx);
+            } else {
+                self.dialog_enter = keys.enter;
+            }
+            return;
+        }
         let panel_tab = self.active_panel_tab();
         if self.view == AppView::Workspace
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, Key::Backtick))

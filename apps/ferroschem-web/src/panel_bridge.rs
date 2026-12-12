@@ -36,6 +36,8 @@ pub struct WebPinnedPanel {
 /// Stable bridge name of a panel.
 const fn panel_slug(id: PanelId) -> &'static str {
     match id {
+        PanelId::Browser => "browser",
+        PanelId::Inspector => "inspector",
         PanelId::ScriptConsole => "script_console",
         PanelId::Netlist => "netlist",
         PanelId::Waveforms => "waveforms",
@@ -170,6 +172,9 @@ pub(crate) fn set_panel(ui: &mut FerroSchemUi, params: &Value) -> Result<(), Str
     };
     let open = optional_bool(params, "set_panel", "open")?;
     let collapsed = optional_bool(params, "set_panel", "collapsed")?;
+    if open == Some(false) && !spec(id).closable {
+        return Err(format!("panel `{name}` cannot be closed"));
+    }
 
     if let Some(placement) = placement {
         ui.set_panel_placement(id, placement);

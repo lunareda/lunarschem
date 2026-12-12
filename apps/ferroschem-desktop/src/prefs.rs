@@ -10,9 +10,11 @@ use std::path::{Path, PathBuf};
 
 use ferroschem_ui_egui::{
     CodeFontFamily, DEFAULT_CODE_FONT_SIZE, DEFAULT_UI_FONT_SIZE, FerroSchemUi, NavigationPreset,
-    UiFontFamily, UiThemeId,
+    SavedLayout, UiFontFamily, UiThemeId,
 };
 use serde_json::{Value, json};
+
+use crate::atomic_write::write_file;
 
 const MAX_PREFS_BYTES: u64 = 64 * 1024;
 const PREFS_SCHEMA_VERSION: u64 = 1;
@@ -30,6 +32,8 @@ pub struct DesktopPreferences {
     pub code_font: String,
     pub ui_font_size: f32,
     pub code_font_size: f32,
+    /// Panel layout (ADR 0014); absent in older files.
+    pub layout: Option<SavedLayout>,
 }
 
 impl Default for DesktopPreferences {
@@ -45,6 +49,7 @@ impl Default for DesktopPreferences {
             code_font: CodeFontFamily::default().slug().to_owned(),
             ui_font_size: DEFAULT_UI_FONT_SIZE,
             code_font_size: DEFAULT_CODE_FONT_SIZE,
+            layout: None,
         }
     }
 }
@@ -65,6 +70,7 @@ impl DesktopPreferences {
             code_font: typo.code_font.slug().to_owned(),
             ui_font_size: typo.ui_size,
             code_font_size: typo.code_size,
+            layout: Some(ui.saved_layout()),
         }
     }
 
@@ -88,6 +94,10 @@ impl DesktopPreferences {
         }
         ui.set_ui_font_size(self.ui_font_size);
         ui.set_code_font_size(self.code_font_size);
+        // Last: whether the Assistant may open depends on the settings above.
+        if let Some(layout) = &self.layout {
+            ui.apply_saved_layout(layout);
+        }
     }
 
     /// Encode as formatted JSON.
@@ -105,6 +115,7 @@ impl DesktopPreferences {
             "code_font": self.code_font,
             "ui_font_size": self.ui_font_size,
             "code_font_size": self.code_font_size,
+            "layout": self.layout,
         })
     }
 
@@ -147,6 +158,10 @@ impl DesktopPreferences {
         {
             prefs.code_font_size = n as f32;
         }
+        prefs.layout = obj
+            .get("layout")
+            .filter(|v| !v.is_null())
+            .map(SavedLayout::from_value);
         Some(prefs)
     }
 
@@ -163,7 +178,8 @@ impl DesktopPreferences {
         Self::from_json_value(&val)
     }
 
-    /// Persist preferences cleanly to `path`, creating parent directories as needed.
+    /// Persist preferences to `path`, creating parent directories as needed.
+    /// The file is replaced whole (see [`write_file`]).
     pub fn save_to_path(&self, path: &Path) -> Result<(), String> {
         if let Some(parent) = path.parent()
             && !parent.as_os_str().is_empty()
@@ -172,7 +188,7 @@ impl DesktopPreferences {
         }
         let bytes = serde_json::to_vec_pretty(&self.to_json_value())
             .map_err(|e| format!("serialize prefs: {e}"))?;
-        fs::write(path, bytes).map_err(|e| format!("write prefs: {e}"))
+        write_file(path, &bytes).map_err(|e| format!("write prefs: {e}"))
     }
 }
 
@@ -198,6 +214,7 @@ pub fn default_prefs_path() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ferroschem_ui_egui::PanelPlacement;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     #[test]
@@ -235,6 +252,70 @@ mod tests {
         assert!(DesktopPreferences::load_from_path(&path).is_none());
 
         let _ = fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn an_old_file_without_a_layout_keeps_every_other_preference() -> Result<(), String> {
+        let old = json!({
+            "schema_version": 1,
+            "theme": "solarized",
+            "palette": "paper",
+            "scroll_zooms": false,
+            "ui_font_size": 18.0,
+        });
+        let loaded = DesktopPreferences::from_json_value(&old).ok_or("old file")?;
+        assert_eq!(loaded.layout, None);
+        assert_eq!(loaded.palette, "paper");
+        assert!(!loaded.scroll_zooms);
+
+        let mut ui = FerroSchemUi::new();
+        loaded.apply_to_ui(&mut ui);
+        assert_eq!(ui.theme_id, UiThemeId::Solarized);
+        assert!(!ui.navigation.scroll_zooms);
+        assert!((ui.typography.ui_size - 18.0).abs() < 1e-4);
+        // Without a stored layout the panels are as a new app has them.
+        assert_eq!(ui.saved_layout(), FerroSchemUi::new().saved_layout());
+        Ok(())
+    }
+
+    #[test]
+    fn a_damaged_layout_keeps_every_other_preference() -> Result<(), String> {
+        let damaged = [
+            json!({ "version": 1, "panels": [{ "panel": 3 }, "junk"], "active": 5 }),
+            json!({ "version": 1, "panels": "many", "dock_size": "wide" }),
+            json!({ "version": 1, "panels": [{ "panel": "erc", "pos": "x", "size": {} }] }),
+            json!([1, 2]),
+        ];
+        for layout in damaged {
+            let file = json!({
+                "theme": "solarized",
+                "ui_font_size": 18.0,
+                "scroll_zooms": false,
+                "layout": layout.clone(),
+            });
+            let loaded = DesktopPreferences::from_json_value(&file).ok_or("damaged layout")?;
+            assert!(loaded.layout.is_some(), "{layout}: a layout is read");
+            let mut ui = FerroSchemUi::new();
+            loaded.apply_to_ui(&mut ui);
+            assert_eq!(ui.theme_id, UiThemeId::Solarized, "{layout}");
+            assert!(!ui.navigation.scroll_zooms, "{layout}");
+            assert!((ui.typography.ui_size - 18.0).abs() < 1e-4, "{layout}");
+        }
+
+        // The other way round: bad values beside a good layout.
+        let file = json!({
+            "theme": 5,
+            "ui_font_size": "big",
+            "palette": 7,
+            "layout": { "version": 1,
+                "panels": [{ "panel": "erc", "open": true, "placement": "right" }] },
+        });
+        let loaded = DesktopPreferences::from_json_value(&file).ok_or("bad preferences")?;
+        let mut ui = FerroSchemUi::new();
+        loaded.apply_to_ui(&mut ui);
+        assert!(ui.panels.erc.open);
+        assert_eq!(ui.panels.erc.placement, PanelPlacement::DockRight);
         Ok(())
     }
 }

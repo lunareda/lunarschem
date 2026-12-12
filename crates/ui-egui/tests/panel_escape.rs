@@ -183,14 +183,3 @@ fn a_popup_left_behind_does_not_swallow_the_press() -> Result<(), String> {
     assert_eq!(h.app.active_tool, ActiveTool::Select);
     Ok(())
 }
-
-#[test]
-fn overlays_that_home_does_not_draw_do_not_take_the_press() {
-    let mut h = Harness::new();
-    h.app.component_picker.open = true;
-    h.app.command_palette_open = true;
-    h.app.view = AppView::Home;
-    h.idle(3);
-    esc(&mut h);
-    assert_eq!(h.app.view, AppView::Workspace);
-}

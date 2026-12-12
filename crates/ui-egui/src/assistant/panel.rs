@@ -33,6 +33,8 @@ pub struct AssistantUiState {
     pub status_note: Option<String>,
     pub last_error: Option<String>,
     pub(crate) secret_loaded_slot: Option<String>,
+    /// Set for a panel a saved layout opened, until the user turns to it.
+    pub(crate) defer_secret: bool,
     pub(crate) in_flight_request_id: Option<u64>,
     pub(crate) next_request_id: u64,
 }
@@ -48,6 +50,7 @@ impl Default for AssistantUiState {
             status_note: None,
             last_error: None,
             secret_loaded_slot: None,
+            defer_secret: false,
             in_flight_request_id: None,
             next_request_id: 1,
         }
@@ -96,7 +99,7 @@ impl FerroSchemUi {
     /// Emit [`PlatformRequest::AssistantSecretLoad`] at most once per secret slot while
     /// AI features are enabled.
     pub(crate) fn ensure_assistant_secret_requested(&mut self) {
-        if !self.show_ai_features {
+        if !self.show_ai_features || self.assistant.defer_secret {
             return;
         }
         let slot = self.assistant.session.config.api_key_slot.clone();
@@ -171,12 +174,26 @@ impl FerroSchemUi {
         if !self.show_ai_features {
             return Err("AI features are disabled".to_owned());
         }
+        self.assistant.defer_secret = false;
+        self.ensure_assistant_secret_requested();
         if self.assistant.is_busy() {
             return Err("assistant turn is already in progress".to_owned());
         }
         let prompt = self.assistant.prompt_draft.trim().to_owned();
         if prompt.is_empty() {
             return Err("prompt must not be empty".to_owned());
+        }
+        // A read the host has not answered yet would send this without the key.
+        let slot = &self.assistant.session.config.api_key_slot;
+        if !self.assistant.has_api_key()
+            && self
+                .platform_requests
+                .iter()
+                .any(|r| matches!(r, PlatformRequest::AssistantSecretLoad { slot: s } if s == slot))
+        {
+            let msg = "API key is still loading; send again".to_owned();
+            self.assistant.last_error = Some(msg.clone());
+            return Err(msg);
         }
 
         let request = self
@@ -283,7 +300,7 @@ impl FerroSchemUi {
             .map_err(|e| {
                 let msg = e.to_string();
                 self.assistant.last_error = Some(msg.clone());
-                self.last_command_error = Some(msg.clone());
+                self.report_error(msg.clone());
                 msg
             })?;
         self.assistant.last_error = None;
@@ -299,7 +316,7 @@ impl FerroSchemUi {
             .map_err(|e| {
                 let msg = e.to_string();
                 self.assistant.last_error = Some(msg.clone());
-                self.last_command_error = Some(msg.clone());
+                self.report_error(msg.clone());
                 msg
             })?;
         self.assistant.last_error = None;

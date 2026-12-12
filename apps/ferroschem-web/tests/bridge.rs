@@ -166,7 +166,7 @@ fn web_platform_handler_opens_netlist_preview_and_drains_file_intents() {
     handle_web_platform_requests(&mut ui, &mut hosts);
     assert!(ui.pending_platform_requests().is_empty());
     assert_eq!(hosts.file.pump_events(&mut ui), 1);
-    assert!(ui.last_command_error.is_some());
+    assert!(ui.last_error().is_some());
 }
 
 #[test]
@@ -259,9 +259,12 @@ fn bridge_m7_storage_ingest_recent_and_export_hooks_round_trip() -> Result<(), S
             log.push(tag.to_owned());
         }
         match action {
-            WebFileAction::SaveAsDialog { tab_id, .. } => {
+            WebFileAction::SaveAsDialog {
+                tab_id, save_id, ..
+            } => {
                 channel.push_event(WebFileEvent::Saved {
                     tab_id,
+                    save_id,
                     saved_name: "saved_amp.sch".to_owned(),
                     handle_id: Some(9),
                 });
@@ -1000,33 +1003,6 @@ fn bridge_registers_subcircuit_schematics_and_reports_pending_close_tab() -> Res
 }
 
 #[test]
-fn set_script_console_open_brings_a_covered_console_to_the_front() -> Result<(), String> {
-    use ferroschem_ui_egui::{DockSide, PanelId, PanelPlacement};
-
-    let mut hosts = WebHosts::new();
-    let mut ui = FerroSchemUi::new();
-    ui.set_panel_placement(PanelId::ScriptConsole, PanelPlacement::DockRight);
-    ui.open_script_console();
-    ui.open_panel(PanelId::Waveforms);
-    assert_eq!(
-        ui.panels.active(DockSide::Right, true),
-        Some(PanelId::Waveforms)
-    );
-    apply_bridge_command(
-        &mut ui,
-        &mut hosts,
-        true,
-        "set_script_console",
-        &json!({ "open": true }),
-    )?;
-    assert_eq!(
-        ui.panels.active(DockSide::Right, true),
-        Some(PanelId::ScriptConsole)
-    );
-    Ok(())
-}
-
-#[test]
 fn set_panel_drives_every_panel_and_the_snapshot_reports_it() -> Result<(), String> {
     let mut ui = FerroSchemUi::new();
     let mut hosts = WebHosts::new();
@@ -1101,6 +1077,15 @@ fn set_panel_rejects_bad_requests_without_changing_anything() -> Result<(), Stri
             json!({ "panel": "assistant", "open": true }),
             "AI features are off",
         ),
+        (
+            json!({ "panel": "sim_setup", "placement": 1, "open": true }),
+            "must be a string",
+        ),
+        // A valid placement is not applied when another parameter is invalid.
+        (
+            json!({ "panel": "sim_setup", "placement": "left", "open": "yes" }),
+            "must be a boolean",
+        ),
     ] {
         match apply_bridge_command(&mut ui, &mut hosts, true, "set_panel", &params) {
             Err(err) => assert!(err.contains(message), "{params}: {err}"),
@@ -1108,24 +1093,6 @@ fn set_panel_rejects_bad_requests_without_changing_anything() -> Result<(), Stri
         }
     }
     assert_eq!(snapshot_ui(&ui, &hosts, true).panels, before);
-    Ok(())
-}
-
-#[test]
-fn set_assistant_panel_closes_one_hidden_behind_a_full_tab() -> Result<(), String> {
-    let mut ui = FerroSchemUi::new();
-    let mut hosts = WebHosts::new();
-    let mut send =
-        |cmd: &str, params: Value| apply_bridge_command(&mut ui, &mut hosts, true, cmd, &params);
-    send("set_ai_features", json!({ "enabled": true }))?;
-    send("set_assistant_panel", json!({ "open": true }))?;
-    let state = send(
-        "set_panel",
-        json!({ "panel": "netlist", "open": true, "placement": "tab" }),
-    )?;
-    assert_eq!(state["panels"]["assistant"]["shown"], false);
-    let state = send("set_assistant_panel", json!({ "open": false }))?;
-    assert_eq!(state["assistant_panel_open"], false);
     Ok(())
 }
 
@@ -1200,7 +1167,7 @@ fn an_imported_raw_file_goes_to_the_tab_that_asked() -> Result<(), String> {
     hosts.file.channel().push_event(imported(asked));
     hosts.file.pump_events(&mut ui);
     assert!(ui.session.sim_dataset().is_none());
-    assert!(ui.last_command_error.is_none());
+    assert!(ui.last_error().is_none());
     Ok(())
 }
 
@@ -1243,17 +1210,135 @@ fn a_panel_tab_belongs_to_its_document_over_the_bridge() -> Result<(), String> {
 }
 
 #[test]
-fn sim_drawer_open_describes_the_active_document() -> Result<(), String> {
+fn hostile_browser_and_inspector_requests_change_nothing() -> Result<(), String> {
     let mut ui = FerroSchemUi::new();
     let mut hosts = WebHosts::new();
-    let mut send = |ui: &mut FerroSchemUi, cmd: &str, params: Value| {
-        apply_bridge_command(ui, &mut hosts, true, cmd, &params)
+    let mut send = |ui: &mut FerroSchemUi, command: &str, params: Value| {
+        apply_bridge_command(ui, &mut hosts, true, command, &params)
     };
-    let tab = json!({ "panel": "sim_setup", "placement": "tab", "open": true });
-    let state = send(&mut ui, "set_panel", tab)?;
-    assert_eq!(state["sim_drawer_open"], true);
+    let before = snapshot_ui(&ui, &WebHosts::new(), true).panels;
+    let long = "b".repeat(10_000);
+    for name in ["browser", "inspector"] {
+        let raws = [
+            json!("Left"),
+            json!("dock_left"),
+            json!("left "),
+            json!(""),
+            json!(1),
+            json!(true),
+            json!(["left"]),
+            json!("bottom"),
+            json!("tab"),
+            json!("window"),
+        ];
+        for raw in raws {
+            let params = json!({ "panel": name, "placement": raw, "open": true });
+            assert!(send(&mut ui, "set_panel", params).is_err(), "{name} {raw}");
+        }
+        for params in [
+            json!({ "panel": name, "placement": "left", "open": false }),
+            json!({ "panel": name, "placement": "left", "collapsed": "yes" }),
+            json!({ "panel": name, "open": "no" }),
+            json!({ "panel": name.to_uppercase(), "placement": "left" }),
+            json!({ "panel": format!("{name}\u{0}"), "placement": "left" }),
+            json!({ "panel": long.clone(), "placement": "left" }),
+            json!({ "placement": "left" }),
+        ] {
+            assert!(
+                send(&mut ui, "set_panel", params.clone()).is_err(),
+                "{params}"
+            );
+        }
+        assert!(send(&mut ui, "pin_panel", json!({ "panel": name })).is_err());
+    }
+    assert!(send(&mut ui, "pin_panel", json!({ "panel": 3 })).is_err());
+    // `set_panels` takes booleans only; other values are not applied.
+    let _ = send(
+        &mut ui,
+        "set_panels",
+        json!({ "browser_collapsed": "yes", "inspector_collapsed": 1 }),
+    );
+    let after = snapshot_ui(&ui, &WebHosts::new(), true).panels;
+    assert_eq!(after, before);
+    for name in ["browser", "inspector"] {
+        let panel = after.get(name).ok_or("missing panel")?;
+        assert_eq!(
+            (panel.placement.as_str(), panel.open),
+            ("float", true),
+            "{name}"
+        );
+    }
+    Ok(())
+}
+
+// ---- Save, then close: web answers (slice 2b2) ----------------------------
+
+/// A host whose browser answers every Save As with `answer`.
+fn save_as_host(answer: impl Fn(u64, u64) -> WebFileEvent + 'static) -> WebHosts {
+    let file_host = WebFileIoHost::with_dispatcher(move |action, channel| {
+        if let WebFileAction::SaveAsDialog {
+            tab_id, save_id, ..
+        } = action
+        {
+            channel.push_event(answer(tab_id, save_id));
+        }
+    });
+    WebHosts {
+        file: file_host,
+        ..WebHosts::new()
+    }
+}
+
+/// An untitled tab with a wire, and the shown tab's Save As sent to the host.
+fn untitled_save_as(hosts: &mut WebHosts) -> Result<(FerroSchemUi, u64), String> {
+    let mut ui = FerroSchemUi::new();
     ui.open_new_tab();
-    let state = send(&mut ui, "state", Value::Null)?;
-    assert_eq!(state["sim_drawer_open"], false);
+    ui.session
+        .execute("sch.wire.add", &json!({ "a": [0, 0], "b": [40, 0] }))
+        .map_err(|e| e.to_string())?;
+    let tab = ui.active_tab_id();
+    ui.request_save_as();
+    handle_web_platform_requests(&mut ui, hosts);
+    Ok((ui, tab))
+}
+
+#[test]
+fn a_download_answer_for_a_tab_closed_meanwhile_is_ignored() -> Result<(), String> {
+    // A download (no handle) and a written file (a handle) for a closed tab.
+    for handle_id in [None, Some(7)] {
+        let mut hosts = save_as_host(move |tab_id, save_id| WebFileEvent::Saved {
+            tab_id,
+            save_id,
+            saved_name: "gone.fsch".to_owned(),
+            handle_id,
+        });
+        let (mut ui, tab) = untitled_save_as(&mut hosts)?;
+        assert!(ui.close_tab(1));
+        assert_eq!(hosts.file.pump_events(&mut ui), 1);
+        assert_eq!(ui.tab_count(), 1);
+        assert_ne!(ui.active_tab_id(), tab);
+        assert!(ui.tab_summaries().iter().all(|t| t.id != tab));
+        assert!(!hosts.file.has_file_handle(tab), "{handle_id:?}: bound");
+        assert_eq!(ui.toasts.texts().count(), 0, "no notice for a closed tab");
+        assert_eq!(ui.last_error(), None);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_download_of_the_asked_tab_keeps_it_open_and_clean() -> Result<(), String> {
+    let mut hosts = save_as_host(|tab_id, save_id| WebFileEvent::Saved {
+        tab_id,
+        save_id,
+        saved_name: "kept.fsch".to_owned(),
+        handle_id: None,
+    });
+    let (mut ui, tab) = untitled_save_as(&mut hosts)?;
+    // The question is open and a bridge save answers it through the browser.
+    assert!(!ui.request_close_tab(1));
+    apply_bridge_command(&mut ui, &mut hosts, true, "save_file", &json!({}))?;
+    assert_eq!(ui.tab_count(), 2);
+    assert!(ui.tab_summaries().iter().any(|t| t.id == tab && !t.dirty));
+    assert_eq!(ui.last_error(), None);
     Ok(())
 }

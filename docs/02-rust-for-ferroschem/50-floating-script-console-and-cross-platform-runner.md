@@ -36,3 +36,20 @@ In addition to inline `tcleval(...)` / `lua(...)` expressions and external `pyth
 - `cargo test -p ferroschem-ui-egui`: unit test verifying exact `job.text == src` preservation and `wrapped_line_number_offsets` alignment for Lua, Tcl, and UTF-8 + 7 Tier 2 headless `egui::Context` tests in [`crates/ui-egui/tests/script_console.rs`](file:///Users/me/Workspace/GitHub_Repos/ferro-eda/ferroschem/crates/ui-egui/tests/script_console.rs).
 - `cargo test -p ferroschem-desktop` & `cargo test -p ferroschem-web`: Desktop `OpenScriptFileDialog` test + [`web_script_console_bridge_and_lua_file_picker_round_trip`](file:///Users/me/Workspace/GitHub_Repos/ferro-eda/ferroschem/apps/ferroschem-web/tests/bridge.rs).
 - `cargo check --target wasm32-unknown-unknown -p ferroschem-web` & `cargo xtask layers`: clean `wasm32` compile and strict 5-layer boundary.
+
+## The left dock
+
+Simulation Setup and the AI Assistant can also dock on the **left** (`<panel>.placement.left`, or
+`set_panel` with `"placement": "left"` from the web bridge). The allowed list in each `PanelSpec`
+decides this, so every other panel refuses it.
+
+Two side docks have to share one window width. `egui` lays side panels out one after the other, so
+the first one drawn must keep room for the second. `side_width_range` in
+`components/panel/dock.rs` is a pure function of the window width, the width still free and both
+minimums. It always leaves the canvas its minimum width, and in a very narrow window it shrinks both
+dock minimums in proportion instead of letting one dock starve the other. It returns a
+`RangeInclusive<f32>` (`min..=max`), the type `egui`'s `width_range` accepts, and never yields
+`min > max`, which would make `clamp` panic.
+
+The right dock collapses the Inspector and a left dock collapses the Browser (ADR 0013). Because a left dock moves the canvas without
+necessarily resizing it, the automatic re-fit compares the canvas position as well as its size.

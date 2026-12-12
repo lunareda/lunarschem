@@ -118,7 +118,7 @@ impl FerroSchemUi {
     /// Copy the active selection to the workspace clipboard (and OS clipboard if `ctx` provided).
     pub fn copy_selection(&mut self, ctx: Option<&egui::Context>) -> Result<(), String> {
         let res = self.session.execute("edit.copy", &json!({})).map_err(|e| {
-            self.last_command_error = Some(e.to_string());
+            self.report_error(e.to_string());
             e.to_string()
         })?;
         if let Some(snippet) = res.get("snippet").and_then(|v| v.as_str()) {
@@ -134,7 +134,7 @@ impl FerroSchemUi {
     /// Cut the active selection to the workspace clipboard (and OS clipboard if `ctx` provided).
     pub fn cut_selection(&mut self, ctx: Option<&egui::Context>) -> Result<(), String> {
         let res = self.session.execute("edit.cut", &json!({})).map_err(|e| {
-            self.last_command_error = Some(e.to_string());
+            self.report_error(e.to_string());
             e.to_string()
         })?;
         if let Some(snippet) = res.get("snippet").and_then(|v| v.as_str()) {
@@ -155,13 +155,13 @@ impl FerroSchemUi {
             .or_else(|| self.session.clipboard_snippet().map(str::to_owned))
             .ok_or_else(|| {
                 let msg = "Clipboard is empty".to_owned();
-                self.last_command_error = Some(msg.clone());
+                self.report_error(msg.clone());
                 msg
             })?;
 
         let parsed = ferroschem_engine::parse_clipboard_snippet(&snippet).map_err(|e| {
             let msg = format!("Clipboard does not contain a valid FerroSchem snippet: {e}");
-            self.last_command_error = Some(msg.clone());
+            self.report_error(msg.clone());
             msg
         })?;
 
@@ -172,7 +172,7 @@ impl FerroSchemUi {
         );
         if !kinds_match {
             let msg = "Clipboard snippet kind does not match active document".to_owned();
-            self.last_command_error = Some(msg.clone());
+            self.report_error(msg.clone());
             return Err(msg);
         }
 
@@ -219,7 +219,7 @@ impl FerroSchemUi {
                 }
             }
             Err(err) => {
-                self.last_command_error = Some(err.to_string());
+                self.report_error(err.to_string());
             }
         }
     }
@@ -235,7 +235,7 @@ impl FerroSchemUi {
                 }),
             )
             .map_err(|e| {
-                self.last_command_error = Some(e.to_string());
+                self.report_error(e.to_string());
                 e.to_string()
             })?;
         self.sync_from_revision();
@@ -289,7 +289,7 @@ impl FerroSchemUi {
             }),
         );
         if let Err(err) = res {
-            self.last_command_error = Some(err.to_string());
+            self.report_error(err.to_string());
         } else {
             self.sync_from_revision();
         }
@@ -314,7 +314,7 @@ impl FerroSchemUi {
                 .session
                 .execute("edit.rotate", &json!({ "quarter_turns": turns }))
             {
-                self.last_command_error = Some(err.to_string());
+                self.report_error(err.to_string());
             } else {
                 self.sync_from_revision();
             }
@@ -345,7 +345,7 @@ impl FerroSchemUi {
             dm.flip = nf;
         } else if !self.session.selection.is_empty() {
             if let Err(err) = self.session.execute("edit.flip", &json!({ "axis": axis })) {
-                self.last_command_error = Some(err.to_string());
+                self.report_error(err.to_string());
             } else {
                 self.sync_from_revision();
             }
@@ -363,7 +363,7 @@ impl FerroSchemUi {
                 .execute("net.highlight.add", &json!({ "net": net_name }))
         };
         if let Err(err) = res {
-            self.last_command_error = Some(err.to_string());
+            self.report_error(err.to_string());
         } else {
             self.sync_from_revision();
         }

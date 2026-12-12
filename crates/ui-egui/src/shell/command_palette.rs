@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Floating `Search commands [S]` command palette backed by `Session::execute("cmd.list", ...)`.
 
-use egui::{Align, Area, Id, Key, Layout, Order, Pos2, Rect, TextEdit, Vec2};
+use egui::{Align, Id, Key, Layout, Rect, TextEdit, Vec2};
 use serde::Deserialize;
 use serde_json::Value;
 
 use crate::app::{FerroSchemUi, ShellLayoutSnapshot};
+use crate::components::overlay::Overlay;
 use crate::style::icons::{IconId, icon_button, paint_icon};
 use crate::style::theme::UiTheme;
 use crate::style::typography::muted_caption;
@@ -49,97 +50,99 @@ pub fn show_command_palette(
         .collect();
 
     let width = (canvas_rect.width() * 0.48).clamp(320.0, 520.0);
-    let pos = Pos2::new(
-        canvas_rect.center().x - width * 0.5,
-        canvas_rect.top() + 58.0,
-    );
-
     let mut run_id: Option<String> = None;
     let mut close = false;
 
-    Area::new(Id::new("command_palette_modal"))
-        .order(Order::Foreground)
-        .fixed_pos(pos)
-        .show(ctx, |ui| {
-            theme.modal_frame().show(ui, |ui| {
-                ui.set_width(width);
-                ui.horizontal(|ui| {
-                    let (icon_rect, _) =
-                        ui.allocate_exact_size(Vec2::splat(16.0), egui::Sense::hover());
-                    paint_icon(ui.painter(), icon_rect, IconId::Search, theme.accent);
-                    let input_resp = ui.add(
-                        TextEdit::singleline(&mut ui_state.command_palette_query)
-                            .hint_text("Type a command id, label, or category...")
-                            .desired_width(width - 68.0),
-                    );
-                    if ui_state.command_palette_focus_pending {
-                        input_resp.request_focus();
-                        ui_state.command_palette_focus_pending = false;
-                    }
-                    layout.register("palette.input");
+    let overlay = Overlay::top_centre(Id::new("command_palette_modal"), canvas_rect, 58.0, width)
+        .backdrop(true)
+        .show(ctx, theme, |ui| {
+            ui.set_width(width);
+            ui.horizontal(|ui| {
+                let (icon_rect, _) =
+                    ui.allocate_exact_size(Vec2::splat(16.0), egui::Sense::hover());
+                paint_icon(ui.painter(), icon_rect, IconId::Search, theme.accent);
+                let input_resp = ui.add(
+                    TextEdit::singleline(&mut ui_state.command_palette_query)
+                        .hint_text("Type a command id, label, or category...")
+                        .desired_width(width - 68.0),
+                );
+                if ui_state.command_palette_focus_pending {
+                    input_resp.request_focus();
+                    ui_state.command_palette_focus_pending = false;
+                }
+                layout.register("palette.input");
 
-                    if ui.input(|i| i.key_pressed(Key::Enter))
-                        && let Some(first_enabled) = filtered.iter().find(|e| e.enabled)
+                if ui.input(|i| i.key_pressed(Key::Enter))
+                    && let Some(first_enabled) = filtered.iter().find(|e| e.enabled)
+                {
+                    run_id = Some(first_enabled.id.clone());
+                }
+
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if icon_button(ui, IconId::Close, "Close [Esc]", theme.text_muted, true)
+                        .clicked()
                     {
-                        run_id = Some(first_enabled.id.clone());
+                        close = true;
                     }
-
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if icon_button(ui, IconId::Close, "Close [Esc]", theme.text_muted, true)
-                            .clicked()
-                        {
-                            close = true;
-                        }
-                        layout.register("palette.close");
-                    });
+                    layout.register("palette.close");
                 });
+            });
 
-                ui.separator();
-                egui::ScrollArea::vertical()
-                    .id_salt("command_palette_scroll")
-                    .max_height(280.0)
-                    .show(ui, |ui| {
-                        if filtered.is_empty() {
-                            ui.label(muted_caption("No matching commands.", theme));
-                            return;
-                        }
-                        for entry in &filtered {
-                            ui.add_enabled_ui(entry.enabled, |ui| {
-                                ui.horizontal(|ui| {
-                                    let row_resp = ui.selectable_label(
-                                        false,
-                                        format!("{}  [{}]", entry.label, entry.id),
-                                    );
-                                    if row_resp.clicked() {
-                                        run_id = Some(entry.id.clone());
-                                    }
-                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                        ui.label(muted_caption(&entry.category, theme));
-                                    });
+            ui.separator();
+            egui::ScrollArea::vertical()
+                .id_salt("command_palette_scroll")
+                .max_height(280.0)
+                .show(ui, |ui| {
+                    if filtered.is_empty() {
+                        ui.label(muted_caption("No matching commands.", theme));
+                        return;
+                    }
+                    for entry in &filtered {
+                        ui.add_enabled_ui(entry.enabled, |ui| {
+                            ui.horizontal(|ui| {
+                                let row_resp = ui.selectable_label(
+                                    false,
+                                    format!("{}  [{}]", entry.label, entry.id),
+                                );
+                                if row_resp.clicked() {
+                                    run_id = Some(entry.id.clone());
+                                }
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    ui.label(muted_caption(&entry.category, theme));
                                 });
                             });
-                            layout.register(format!("palette.item.{}", entry.id));
-                        }
-                    });
-            });
+                        });
+                        layout.register(format!("palette.item.{}", entry.id));
+                    }
+                });
         });
 
     if let Some(id) = run_id {
         ui_state.execute_palette_command(&id);
         ui_state.command_palette_open = false;
         ui_state.command_palette_query.clear();
-    } else if close {
+    } else if close || overlay.clicked_outside {
         ui_state.command_palette_open = false;
         ui_state.command_palette_query.clear();
     }
 }
 
+/// The one entry that is not an engine command: the engine has no layout.
+pub(crate) const RESET_LAYOUT_ID: &str = "ui.layout.reset";
+
 fn query_commands(ui_state: &mut FerroSchemUi) -> Vec<PaletteEntry> {
-    ui_state
+    let mut entries = ui_state
         .session
         .execute("cmd.list", &Value::Null)
         .ok()
         .and_then(|val| serde_json::from_value::<CmdListPayload>(val).ok())
         .map(|p| p.commands)
-        .unwrap_or_default()
+        .unwrap_or_default();
+    entries.push(PaletteEntry {
+        id: RESET_LAYOUT_ID.to_owned(),
+        label: "Reset Layout".to_owned(),
+        category: "View".to_owned(),
+        enabled: true,
+    });
+    entries
 }

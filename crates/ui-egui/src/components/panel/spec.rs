@@ -14,17 +14,34 @@ pub enum PanelAnchor {
     BottomRight,
     /// Against the right of the corridor, using its height.
     RightSide,
+    /// Against the left edge of the canvas, as tall as the content needs.
+    LeftEdge,
+    /// Against the right edge of the canvas, as tall as the content needs.
+    RightEdge,
     /// Above the navigation pill, using this fraction of the canvas height.
     BottomCenter {
         height_fraction_percent: u8,
     },
 }
 
-/// Size of a dock showing this panel: width on the right, height at the bottom.
+/// Size of a dock showing this panel: width at a side, height at the bottom.
 #[derive(Debug, Clone, Copy)]
 pub struct DockSize {
     pub default: f32,
     pub min: f32,
+}
+
+/// A card standing at a side of the canvas: its width follows the UI font and
+/// its height the content, and the hosts scroll its body. Collapsed, it is a
+/// vertical tab at the canvas edge.
+#[derive(Debug, Clone, Copy)]
+pub struct SideCard {
+    /// Content width in UI font sizes, and the least it may come to.
+    pub width_ems: f32,
+    pub min_width: f32,
+    /// The id of the collapse and expand control.
+    pub toggle_alias: &'static str,
+    pub toggle_tooltip: &'static str,
 }
 
 /// Everything the panel hosts need to know about one panel.
@@ -51,8 +68,13 @@ pub struct PanelSpec {
     /// Hidden (but kept open) while a symbol is the active document.
     pub requires_schematic: bool,
     pub default_placement: PanelPlacement,
+    /// `false` for a panel that is always there: it has no close button and Esc
+    /// leaves it alone.
+    pub closable: bool,
+    /// `Some` for a panel drawn as a side card.
+    pub side: Option<SideCard>,
     pub allowed: &'static [PanelPlacement],
-    pub dock_right: DockSize,
+    pub dock_side: DockSize,
     pub dock_bottom: DockSize,
     /// Still drawn, when floating, over another panel's full tab.
     pub floats_over_tabs: bool,
@@ -74,6 +96,23 @@ const ANY_PLACEMENT: &[PanelPlacement] = &[
     PanelPlacement::Floating,
     PanelPlacement::FullTab,
     PanelPlacement::Window,
+];
+
+/// [`ANY_PLACEMENT`] and the left dock.
+const ANY_PLACEMENT_OR_LEFT: &[PanelPlacement] = &[
+    PanelPlacement::DockLeft,
+    PanelPlacement::DockRight,
+    PanelPlacement::DockBottom,
+    PanelPlacement::Floating,
+    PanelPlacement::FullTab,
+    PanelPlacement::Window,
+];
+
+/// Docks at the sides, or floating.
+const SIDE_PLACEMENTS: &[PanelPlacement] = &[
+    PanelPlacement::DockLeft,
+    PanelPlacement::DockRight,
+    PanelPlacement::Floating,
 ];
 
 const NOT_FULL_TAB: &[PanelPlacement] = &[
@@ -100,8 +139,10 @@ pub const SCRIPT_CONSOLE: PanelSpec = PanelSpec {
     },
     requires_schematic: false,
     default_placement: PanelPlacement::Floating,
+    closable: true,
+    side: None,
     allowed: ANY_PLACEMENT,
-    dock_right: DockSize {
+    dock_side: DockSize {
         default: 440.0,
         min: 340.0,
     },
@@ -133,8 +174,10 @@ pub const NETLIST: PanelSpec = PanelSpec {
     anchor: PanelAnchor::TopCenter,
     requires_schematic: true,
     default_placement: PanelPlacement::Floating,
+    closable: true,
+    side: None,
     allowed: ANY_PLACEMENT,
-    dock_right: DockSize {
+    dock_side: DockSize {
         default: 420.0,
         min: 240.0,
     },
@@ -168,8 +211,10 @@ pub const WAVEFORMS: PanelSpec = PanelSpec {
     },
     requires_schematic: false,
     default_placement: PanelPlacement::DockRight,
+    closable: true,
+    side: None,
     allowed: ANY_PLACEMENT,
-    dock_right: DockSize {
+    dock_side: DockSize {
         default: 500.0,
         min: 280.0,
     },
@@ -206,8 +251,10 @@ pub const ERC: PanelSpec = PanelSpec {
     anchor: PanelAnchor::BottomRight,
     requires_schematic: true,
     default_placement: PanelPlacement::Floating,
+    closable: true,
+    side: None,
     allowed: ANY_PLACEMENT,
-    dock_right: DockSize {
+    dock_side: DockSize {
         default: 380.0,
         min: 300.0,
     },
@@ -239,8 +286,10 @@ pub const FIND: PanelSpec = PanelSpec {
     anchor: PanelAnchor::TopCenter,
     requires_schematic: false,
     default_placement: PanelPlacement::Floating,
+    closable: true,
+    side: None,
     allowed: NOT_FULL_TAB,
-    dock_right: DockSize {
+    dock_side: DockSize {
         default: 380.0,
         min: 320.0,
     },
@@ -272,8 +321,10 @@ pub const SIM_SETUP: PanelSpec = PanelSpec {
     anchor: PanelAnchor::TopLeft,
     requires_schematic: true,
     default_placement: PanelPlacement::Floating,
-    allowed: ANY_PLACEMENT,
-    dock_right: DockSize {
+    closable: true,
+    side: None,
+    allowed: ANY_PLACEMENT_OR_LEFT,
+    dock_side: DockSize {
         default: 400.0,
         min: 300.0,
     },
@@ -305,8 +356,10 @@ pub const ASSISTANT: PanelSpec = PanelSpec {
     anchor: PanelAnchor::RightSide,
     requires_schematic: false,
     default_placement: PanelPlacement::Floating,
-    allowed: ANY_PLACEMENT,
-    dock_right: DockSize {
+    closable: true,
+    side: None,
+    allowed: ANY_PLACEMENT_OR_LEFT,
+    dock_side: DockSize {
         default: 360.0,
         min: 280.0,
     },
@@ -322,9 +375,93 @@ pub const ASSISTANT: PanelSpec = PanelSpec {
     placement_aliases: &[],
 };
 
+pub const BROWSER: PanelSpec = PanelSpec {
+    id: PanelId::Browser,
+    window_title: "Browser",
+    header_title: "Browser",
+    short_title: "Browser",
+    icon: IconId::LayoutGrid,
+    id_prefix: "browser",
+    window_id: "floating_browser",
+    collapsed_window_id: "floating_browser_collapsed",
+    close_shortcut: None,
+    expand_tooltip: "Expand Browser",
+    min_size: Vec2::new(150.0, 80.0),
+    // The width of a side card comes from [`SideCard`].
+    default_size: Vec2::new(248.0, 600.0),
+    anchor: PanelAnchor::LeftEdge,
+    requires_schematic: false,
+    default_placement: PanelPlacement::Floating,
+    closable: false,
+    side: Some(SideCard {
+        width_ems: 17.0,
+        min_width: 248.0,
+        toggle_alias: "browser.toggle",
+        toggle_tooltip: "Toggle Browser",
+    }),
+    allowed: SIDE_PLACEMENTS,
+    dock_side: DockSize {
+        default: 280.0,
+        min: 220.0,
+    },
+    dock_bottom: DockSize {
+        default: 260.0,
+        min: 180.0,
+    },
+    floats_over_tabs: false,
+    scale_default_with_font: false,
+    pinnable: false,
+    window_alias: None,
+    close_alias: None,
+    placement_aliases: &[],
+};
+
+pub const INSPECTOR: PanelSpec = PanelSpec {
+    id: PanelId::Inspector,
+    window_title: "Inspector",
+    header_title: "Inspector",
+    short_title: "Inspector",
+    icon: IconId::BoxSelect,
+    id_prefix: "inspector",
+    window_id: "floating_inspector",
+    collapsed_window_id: "floating_inspector_collapsed",
+    close_shortcut: None,
+    expand_tooltip: "Expand Inspector",
+    min_size: Vec2::new(150.0, 80.0),
+    // The width of a side card comes from [`SideCard`].
+    default_size: Vec2::new(256.0, 600.0),
+    anchor: PanelAnchor::RightEdge,
+    requires_schematic: false,
+    default_placement: PanelPlacement::Floating,
+    closable: false,
+    side: Some(SideCard {
+        width_ems: 17.5,
+        min_width: 256.0,
+        toggle_alias: "inspector.toggle",
+        toggle_tooltip: "Toggle Inspector",
+    }),
+    allowed: SIDE_PLACEMENTS,
+    dock_side: DockSize {
+        default: 300.0,
+        min: 240.0,
+    },
+    dock_bottom: DockSize {
+        default: 260.0,
+        min: 180.0,
+    },
+    floats_over_tabs: false,
+    scale_default_with_font: false,
+    pinnable: false,
+    window_alias: None,
+    close_alias: None,
+    placement_aliases: &[],
+};
+
 #[must_use]
 pub const fn spec(id: PanelId) -> &'static PanelSpec {
     match id {
+        PanelId::Browser => &BROWSER,
+        PanelId::Inspector => &INSPECTOR,
         PanelId::ScriptConsole => &SCRIPT_CONSOLE,
         PanelId::Netlist => &NETLIST,
         PanelId::Waveforms => &WAVEFORMS,

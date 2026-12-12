@@ -11,11 +11,24 @@ use ferroschem_ui_egui::{FerroSchemUi, NetlistExportFormat, PanelId, PanelPlacem
 pub const W: f32 = 1280.0;
 pub const H: f32 = 800.0;
 
-pub const PLACEMENTS: [(PanelPlacement, &str); 4] = [
+pub const PLACEMENTS: [(PanelPlacement, &str); 5] = [
+    (PanelPlacement::DockLeft, "left"),
     (PanelPlacement::DockRight, "right"),
     (PanelPlacement::DockBottom, "bottom"),
     (PanelPlacement::Floating, "float"),
     (PanelPlacement::FullTab, "tab"),
+];
+
+/// The panels that open, close and go to any of their places. The two side
+/// panels, always there, have tests of their own in `side_panels.rs`.
+pub const WORKSPACE: [PanelId; 7] = [
+    PanelId::ScriptConsole,
+    PanelId::Netlist,
+    PanelId::Waveforms,
+    PanelId::Erc,
+    PanelId::FindReplace,
+    PanelId::SimSetup,
+    PanelId::Assistant,
 ];
 
 pub const RAW: &[u8] = b"Title: test\nDate: today\nPlotname: Transient Analysis\nFlags: real\nNo. Variables: 2\nNo. Points: 2\nVariables:\n\t0\ttime\ttime\n\t1\tv(vin)\tvoltage\nValues:\n0\t0.0\n\t0.0\n1\t1.0e-3\n\t5.0\n";
@@ -151,6 +164,9 @@ pub fn placements(id: PanelId) -> impl Iterator<Item = (PanelPlacement, &'static
 /// A control each panel's body always draws.
 pub const fn body_control(id: PanelId) -> &'static str {
     match id {
+        PanelId::Browser => "browser.palette.dark_ic",
+        // Drawn for a fresh document.
+        PanelId::Inspector => "inspector.toggle",
         PanelId::ScriptConsole => "script_console.editor",
         PanelId::Netlist => "netlist_preview.format.spice",
         PanelId::Waveforms => "waveform.plot",

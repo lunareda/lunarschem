@@ -1,95 +1,31 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Collapsible, non-focus-stealing Right Context `Inspector` card with live
+//! Content of the context `Inspector` panel, with live
 //! property editing (`sch.prop.set`/`remove`) and instance transforms (`rotate`/`flip`/`delete`).
 
 pub(crate) mod behavioral;
 pub(crate) mod symbol;
 
-use egui::{Align, Area, Id, Layout, Order, Pos2, Rect, TextEdit};
+use egui::{Align, Layout, TextEdit};
 use ferroschem_core::{Document, SymbolResolver};
 use serde_json::{Value, json};
 
 use crate::app::{FerroSchemUi, ShellLayoutSnapshot};
+use crate::components::panel::PanelView;
 use crate::style::icons::{IconId, icon_button, icon_label_button};
 use crate::style::theme::UiTheme;
-use crate::style::typography::{panel_title, panel_title_accent, section_heading};
+use crate::style::typography::{panel_title_accent, section_heading};
 
-const INSPECTOR_WIDTH: f32 = 256.0;
-const FLOATING_MARGIN: f32 = 12.0;
-
-/// Render the floating right Context Inspector card.
-pub fn show_inspector_card(
-    ui_state: &mut FerroSchemUi,
-    ctx: &egui::Context,
-    theme: &UiTheme,
-    canvas_rect: Rect,
-    layout: &mut ShellLayoutSnapshot,
-) -> f32 {
-    ui_state.sync_inspector_drafts();
-
-    let top_y = layout
-        .ribbon_rect
-        .map_or(canvas_rect.top() + 48.0, |r| r.bottom() + 8.0);
-    let target_side_w = (ui_state.typography.ui_size * 17.5).max(INSPECTOR_WIDTH);
-    let card_w = if ui_state.inspector_collapsed {
-        if canvas_rect.width() < 680.0 {
-            108.0
-        } else {
-            (ui_state.typography.ui_size * 8.8).max(124.0)
-        }
-    } else if canvas_rect.width() < 760.0 {
-        (canvas_rect.width() * 0.38).clamp(150.0, target_side_w)
-    } else {
-        target_side_w
-    };
-    let pos = Pos2::new(canvas_rect.right() - card_w - FLOATING_MARGIN - 20.0, top_y);
-    let max_h = (canvas_rect.bottom() - top_y - 64.0).max(120.0);
-
-    let area = Area::new(Id::new("floating_inspector"))
-        .order(Order::Foreground)
-        .fixed_pos(pos)
-        .show(ctx, |ui| {
-            theme.card_frame().show(ui, |ui| {
-                ui.set_width(card_w);
-                ui.set_max_height(max_h);
-
-                ui.horizontal(|ui| {
-                    ui.label(panel_title("Inspector", theme));
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let icon = if ui_state.inspector_collapsed {
-                            IconId::ChevronDown
-                        } else {
-                            IconId::ChevronUp
-                        };
-                        if icon_button(ui, icon, "Toggle Inspector", theme.text_primary, true)
-                            .clicked()
-                        {
-                            ui_state.set_inspector_collapsed(!ui_state.inspector_collapsed);
-                        }
-                        layout.register("inspector.toggle");
-                    });
-                });
-
-                if ui_state.inspector_collapsed {
-                    return;
-                }
-                ui.separator();
-                egui::ScrollArea::vertical()
-                    .id_salt("inspector_scroll")
-                    .max_height((max_h - 42.0).max(80.0))
-                    .show(ui, |ui| {
-                        show_inspector_body(ui_state, ui, theme, layout);
-                    });
-            });
-        });
-
-    layout.inspector_rect = Some(area.response.rect);
-    if ui_state.inspector_collapsed {
-        0.0
-    } else {
-        area.response.rect.width() + FLOATING_MARGIN * 2.0
-    }
-}
+/// Body of the context `Inspector` panel.
+pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
+    caption: |_| String::new(),
+    document: |_| String::new(),
+    header_lead: |_, _, _| {},
+    header_actions: |_, _, _| {},
+    body: |cx, ui, frame| {
+        cx.sync_inspector_drafts();
+        show_inspector_body(cx, ui, frame.theme, frame.layout);
+    },
+};
 
 fn show_inspector_body(
     ui_state: &mut FerroSchemUi,
@@ -497,11 +433,12 @@ pub(crate) fn show_editable_properties(
 
     ui.add_space(4.0);
     ui.horizontal(|ui| {
-        ui.add(
+        let key = ui.add(
             TextEdit::singleline(&mut ui_state.inspector_new_key)
                 .hint_text("key")
                 .desired_width(68.0),
         );
+        layout.register_rect("inspector.prop.new_key", key.rect);
         ui.add(
             TextEdit::singleline(&mut ui_state.inspector_new_value)
                 .hint_text("value")

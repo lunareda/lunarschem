@@ -143,7 +143,7 @@ impl FerroSchemUi {
     /// A refusal is also shown to the user.
     pub fn pin_panel(&mut self, kind: PanelId) -> Result<u64, String> {
         self.try_pin_panel(kind).inspect_err(|message| {
-            self.last_command_error = Some(message.clone());
+            self.report_error(message.clone());
         })
     }
 
@@ -171,7 +171,6 @@ impl FerroSchemUi {
                 ui.axis_dialog = None;
                 ui.dragging_cursor = None;
                 ui.box_zoom_start = None;
-                ui.probe_toast = None;
                 ui.unread_probes = 0;
                 ui.apply_sidebar_default(WaveformViewMode::Floating);
                 PinnedView::Waveforms(Box::new(ui))
@@ -196,11 +195,13 @@ impl FerroSchemUi {
             open: true,
             collapsed: false,
             placement,
+            resting: placement,
             window: WindowGeometry::default(),
             floating_pos: self.beside_source(kind, slot),
             // Small enough that several can be told apart.
             floating_size: Some(spec.default_size.min(egui::vec2(560.0, 580.0))),
             collapsed_pos: None,
+            edge: None,
         };
         Ok(self.push_panel(kind, state, view, slot, true))
     }

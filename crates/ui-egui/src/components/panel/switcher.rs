@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The one `Right | Bottom | Float | Tab` placement switcher.
+//! The one `Left | Right | Bottom | Float | Tab` placement switcher.
 
 use egui::{Rect, TextStyle, Ui};
 
@@ -11,8 +11,14 @@ use crate::style::theme::UiTheme;
 /// A switcher entry; `None` is "Off".
 pub type PlacementChoice = Option<PanelPlacement>;
 
-const ENTRIES: [(PlacementChoice, &str, &str, IconId); 6] = [
+const ENTRIES: [(PlacementChoice, &str, &str, IconId); 7] = [
     (None, "Off", "Close", IconId::Close),
+    (
+        Some(PanelPlacement::DockLeft),
+        "Left",
+        "Dock Left",
+        IconId::SplitLeft,
+    ),
     (
         Some(PanelPlacement::DockRight),
         "Right",

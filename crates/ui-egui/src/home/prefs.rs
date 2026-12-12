@@ -77,6 +77,8 @@ pub(crate) fn show_home_preferences(
                             restore_preference_defaults(ui_state);
                         }
                         layout.register_rect("prefs.restore_defaults", restore_resp.rect);
+                        ui.add_space(4.0);
+                        reset_layout_button(ui_state, ui, layout);
                     });
                 });
 
@@ -107,6 +109,8 @@ pub(crate) fn show_home_preferences(
             ui.separator();
             ui.add_space(8.0);
             render_prefs_detail(ui_state, ui, theme, layout, inner_w);
+            ui.add_space(12.0);
+            reset_layout_button(ui_state, ui, layout);
         }
     });
 }
@@ -365,6 +369,21 @@ fn render_prefs_simulation(
         "When off, all AI UI controls are completely hidden and no keys or endpoints are accessed.",
         theme,
     ));
+}
+
+fn reset_layout_button(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut egui::Ui,
+    layout: &mut ShellLayoutSnapshot,
+) {
+    let response = ui
+        .button("Reset Layout")
+        .on_hover_text("Panels, dock sizes and positions back to their defaults")
+        .on_hover_cursor(CursorIcon::PointingHand);
+    if response.clicked() {
+        ui_state.reset_panel_layout();
+    }
+    layout.register_rect("prefs.reset_layout", response.rect);
 }
 
 fn restore_preference_defaults(ui_state: &mut FerroSchemUi) {

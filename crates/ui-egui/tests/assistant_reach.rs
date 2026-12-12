@@ -130,7 +130,7 @@ fn the_palette_offers_no_ai_commands_while_ai_features_are_off() -> Result<(), S
 
     let review = h.app.session.ai_review_before_apply();
     h.app.execute_palette_command("ai.config.set");
-    let error = h.app.last_command_error.clone().ok_or("not refused")?;
+    let error = h.app.last_error().map(str::to_owned).ok_or("not refused")?;
     assert!(error.contains("AI features are off"), "{error}");
     assert_eq!(h.app.session.ai_review_before_apply(), review);
 

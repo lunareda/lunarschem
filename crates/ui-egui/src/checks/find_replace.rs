@@ -135,7 +135,7 @@ impl FerroSchemUi {
             }
             Err(err) => {
                 self.find_replace.status_msg = Some(err.to_string());
-                self.last_command_error = Some(err.to_string());
+                self.report_error(err.to_string());
             }
         }
     }
@@ -158,7 +158,7 @@ impl FerroSchemUi {
             .session
             .execute("hier.navigate", &json!({ "path": hier_path }))
         {
-            self.last_command_error = Some(err.to_string());
+            self.report_error(err.to_string());
             return;
         }
         self.reset_transient_state();

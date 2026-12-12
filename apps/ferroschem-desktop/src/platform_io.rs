@@ -19,6 +19,7 @@ use ferroschem_ui_egui::{
 use serde_json::Value;
 
 use crate::assistant_host::DesktopAssistantHost;
+use crate::atomic_write::write_file;
 use crate::env_probe::{DesktopEnvProbeHost, DesktopProbeConfig};
 use crate::python_host::DesktopPythonHost;
 use crate::sim_host::DesktopSimHost;
@@ -345,7 +346,7 @@ pub(crate) fn load_file_into_ui(
         .session
         .discover_and_load_project_files(start_dir, None, None, false)
     {
-        ui.last_command_error = Some(format!("project config warning: {err}"));
+        ui.report_error(format!("project config warning: {err}"));
     }
 
     let mut search_dirs = Vec::new();
@@ -365,8 +366,9 @@ pub(crate) fn load_file_into_ui(
     Ok(())
 }
 
-fn write_text_file(path: &Path, text: &str) -> Result<(), String> {
-    fs::write(path, text).map_err(|e| format!("failed to write {}: {e}", path.display()))
+/// Replace the file at `path`, leaving the old one if that fails.
+fn write_output_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    write_file(path, bytes).map_err(|e| format!("failed to write {}: {e}", path.display()))
 }
 
 /// Drain and fulfill all queued [`PlatformRequest`] intents from `ui`.
@@ -447,14 +449,23 @@ pub(crate) fn process_platform_requests_with_env(
                 }
             }
             PlatformRequest::SaveFile {
-                tab_id, path, text, ..
-            } => {
-                let target = Path::new(&path);
-                write_text_file(target, &text).map(|()| {
-                    let _ = ui.mark_tab_saved(tab_id, None);
-                })
-            }
+                save_id,
+                tab_id,
+                path,
+                text,
+                ..
+            } => match write_output_file(Path::new(&path), text.as_bytes()) {
+                Ok(()) => {
+                    ui.finish_save(tab_id, save_id, None);
+                    Ok(())
+                }
+                Err(err) => {
+                    ui.abandon_save(tab_id, save_id);
+                    Err(err)
+                }
+            },
             PlatformRequest::SaveFileAsDialog {
+                save_id,
                 tab_id,
                 suggested_name,
                 is_symbol,
@@ -462,20 +473,31 @@ pub(crate) fn process_platform_requests_with_env(
                 Some(path) => {
                     let path_str = path.to_string_lossy().into_owned();
                     let format = infer_export_format(&path_str);
-                    ui.export_tab_text(tab_id, format).and_then(|text| {
-                        write_text_file(&path, &text)?;
-                        let _ = ui.mark_tab_saved(tab_id, Some(path_str));
-                        Ok(())
-                    })
+                    let written = ui
+                        .export_tab_text(tab_id, format)
+                        .and_then(|text| write_output_file(&path, text.as_bytes()));
+                    match written {
+                        Ok(()) => {
+                            ui.finish_save(tab_id, save_id, Some(path_str));
+                            Ok(())
+                        }
+                        Err(err) => {
+                            ui.abandon_save(tab_id, save_id);
+                            Err(err)
+                        }
+                    }
                 }
-                None => Ok(()),
+                None => {
+                    ui.abandon_save(tab_id, save_id);
+                    Ok(())
+                }
             },
             PlatformRequest::ExportNetlistDialog {
                 format,
                 suggested_name,
                 content,
             } => match dialogs.pick_export_netlist(format, &suggested_name) {
-                Some(path) => write_text_file(&path, &content),
+                Some(path) => write_output_file(&path, content.as_bytes()),
                 None => Ok(()),
             },
             PlatformRequest::AssistantHttp {
@@ -552,8 +574,7 @@ pub(crate) fn process_platform_requests_with_env(
                 suggested_name,
                 bytes,
             } => match dialogs.pick_save_raw(&suggested_name) {
-                Some(path) => fs::write(&path, bytes)
-                    .map_err(|e| format!("failed to write {}: {e}", path.display())),
+                Some(path) => write_output_file(&path, &bytes),
                 None => Ok(()),
             },
             PlatformRequest::ExportPlotImage {
@@ -561,8 +582,7 @@ pub(crate) fn process_platform_requests_with_env(
                 mime,
                 bytes,
             } => match dialogs.pick_save_plot(&suggested_name, &mime) {
-                Some(path) => fs::write(&path, bytes)
-                    .map_err(|e| format!("failed to write {}: {e}", path.display())),
+                Some(path) => write_output_file(&path, &bytes),
                 None => Ok(()),
             },
             PlatformRequest::OpenScriptFileDialog => match dialogs.pick_open_script_file() {
@@ -961,5 +981,77 @@ mod tests {
 
         let _ = fs::remove_dir_all(&dir);
         Ok(())
+    }
+
+    #[test]
+    fn save_then_close_closes_only_after_the_file_is_written() -> Result<(), String> {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let dir = env::temp_dir().join(format!("ferroschem_save_close_{nanos}"));
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let saved = dir.join("kept.fsch");
+
+        let mut ui = FerroSchemUi::new();
+        let mut assistant_host = DesktopAssistantHost::with_secret_store(
+            Box::new(ferroschem_assistant::MemorySecretStore::new()),
+            || {},
+        );
+        let sim_host = DesktopSimHost::new(|| {});
+        let python_host = DesktopPythonHost::new(|| {});
+        // Cancelled dialog, then a write into a missing folder, then success.
+        for (save_as, tabs, fails) in [
+            (None, 2, false),
+            (Some(dir.join("missing").join("a.fsch")), 2, true),
+            (Some(saved.clone()), 1, false),
+        ] {
+            if ui.tab_count() == 1 {
+                ui.open_new_tab();
+                ui.session
+                    .execute("sch.wire.add", &json!({ "a": [0, 0], "b": [40, 0] }))
+                    .map_err(|e| e.to_string())?;
+            }
+            let ctx = egui::Context::default();
+            assert!(!ui.request_close_tab(1));
+            // Enter answers the question with Save.
+            for events in [Vec::new(), vec![enter()]] {
+                let input = egui::RawInput {
+                    events,
+                    ..egui::RawInput::default()
+                };
+                let _ = ctx.run(input, |ctx| ui.ui(ctx));
+            }
+            let dialogs = MockDialogs {
+                open: None,
+                folder: None,
+                save_as,
+                export_spice: None,
+                script: None,
+            };
+            let error = process_platform_requests(
+                &mut ui,
+                &mut Vec::new(),
+                &dialogs,
+                &mut assistant_host,
+                &sim_host,
+                &python_host,
+                None,
+            );
+            assert_eq!(error.is_some(), fails, "{error:?}");
+            assert_eq!(ui.tab_count(), tabs);
+        }
+        assert!(saved.is_file());
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    fn enter() -> egui::Event {
+        egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }
     }
 }

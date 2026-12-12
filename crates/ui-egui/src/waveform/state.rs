@@ -235,7 +235,6 @@ pub struct WaveformUiState {
     pub axis_dialog: Option<AxisEditDialog>,
     pub prefer_tab_probing: bool,
     pub unread_probes: usize,
-    pub probe_toast: Option<(String, u16)>,
     pub dataset_revision: Option<u64>,
     pub overlay_plot_indices: Vec<usize>,
     pub color_by_corner: bool,
@@ -271,7 +270,6 @@ impl Default for WaveformUiState {
             axis_dialog: None,
             prefer_tab_probing: false,
             unread_probes: 0,
-            probe_toast: None,
             dataset_revision: None,
             overlay_plot_indices: Vec::new(),
             color_by_corner: false,
@@ -280,11 +278,6 @@ impl Default for WaveformUiState {
 }
 
 impl WaveformUiState {
-    /// Show the notice that new plots can be looked at.
-    pub(crate) fn announce_results(&mut self) {
-        self.probe_toast = Some(("Waveform results are ready".to_owned(), 180));
-    }
-
     /// Adapt to the viewer moving from `previous` to `next`.
     pub fn enter_mode(&mut self, previous: WaveformViewMode, next: WaveformViewMode) {
         if matches!(

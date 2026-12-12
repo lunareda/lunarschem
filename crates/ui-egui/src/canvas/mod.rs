@@ -188,6 +188,11 @@ pub fn draw_canvas(
     if tool.docked.right {
         interact_rect.max.x = (canvas_rect.right() - 10.0).max(canvas_rect.left() + 16.0);
     }
+    if tool.docked.left {
+        interact_rect.min.x = (canvas_rect.left() + 10.0)
+            .min(interact_rect.max.x - 16.0)
+            .max(canvas_rect.left());
+    }
     if tool.docked.bottom {
         interact_rect.max.y = (canvas_rect.bottom() - 10.0).max(canvas_rect.top() + 16.0);
     }

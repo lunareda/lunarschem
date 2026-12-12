@@ -59,7 +59,7 @@ pub use edit_transform::{
 pub use ferroschem_core::{expand_generator_ref, is_generator_ref, parse_generator_ref};
 pub use ferroschem_netlist::{ErcIssue, ErcReport, ErcSeverity};
 pub use highlight::HIGHLIGHT_PALETTE_LEN;
-pub use history::{History, HistoryEntry, MAX_HISTORY_ENTRIES, MAX_HISTORY_OBJECTS};
+pub use history::{EntryId, History, HistoryEntry, MAX_HISTORY_ENTRIES, MAX_HISTORY_OBJECTS};
 #[cfg(not(target_arch = "wasm32"))]
 pub use library::NativeLibraryProvider;
 pub use library::{
@@ -112,6 +112,8 @@ pub struct Session {
     next_highlight_color: u8,
     history: History,
     hierarchy_stack: Vec<sheet::HierarchyEntry>,
+    /// An edited subcircuit sheet was kept in the library on the way up.
+    child_edits_kept: bool,
     revision: u64,
     document_revision: u64,
     document_generation: u64,
@@ -136,6 +138,7 @@ impl Default for Session {
         let document = Document::Schematic(Schematic::default());
         let selection = SelectionSet::default();
         let initial_entry = HistoryEntry {
+            id: EntryId::fresh(),
             label: "Empty".to_owned(),
             command_id: "session.init".to_owned(),
             is_group: false,
@@ -160,6 +163,7 @@ impl Default for Session {
             next_highlight_color: 0,
             history: History::new(initial_entry),
             hierarchy_stack: Vec::new(),
+            child_edits_kept: false,
             revision: 0,
             document_revision: 0,
             document_generation: 0,

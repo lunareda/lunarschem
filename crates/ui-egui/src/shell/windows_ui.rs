@@ -8,9 +8,9 @@
 
 use egui::{Event, Vec2, ViewportBuilder, ViewportClass, ViewportCommand, ViewportId};
 
+use crate::app::FerroSchemUi;
 use crate::app::escape::popup_drawn;
 use crate::app::types::{AppView, ShellLayoutSnapshot};
-use crate::app::{FerroSchemUi, show_error_toast};
 use crate::components::menu::take_menu_open;
 use crate::components::panel::{
     FloatingId, InstanceTitle, PanelEvent, PanelId, PanelPlacement, WindowGeometry, font_scale,
@@ -265,8 +265,7 @@ fn draw(
     if info.focused == Some(true) {
         ui_state.focused_window = Some(id);
         // After the body, so that what it just reported is seen at once.
-        let bounds = ctx.screen_rect();
-        show_error_toast(ui_state, ctx, theme, bounds, &mut layout);
+        ui_state.show_window_toasts(ctx, theme, &mut layout);
     }
     let menu = take_menu_open(ctx);
     if menu || popup_drawn(ctx) {

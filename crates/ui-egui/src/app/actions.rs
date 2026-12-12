@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use crate::app::FerroSchemUi;
 use crate::app::types::{ActiveTool, GRID_PRESETS, RibbonTab, WireElbowMode};
 use crate::canvas::HitTarget;
+use crate::shell::command_palette::RESET_LAYOUT_ID;
 
 impl FerroSchemUi {
     /// Switch the active canvas tool (`Select`, `BoxSelect`, `Wire`, `Place`, `Probe`, or `Draw*`).
@@ -188,7 +189,7 @@ impl FerroSchemUi {
             }),
         );
         if let Err(err) = res {
-            self.last_command_error = Some(err.to_string());
+            self.report_error(err.to_string());
         } else {
             self.sync_from_revision();
         }
@@ -222,7 +223,7 @@ impl FerroSchemUi {
 
         let res = self.session.execute("sch.instance.place", &params);
         if let Err(err) = res {
-            self.last_command_error = Some(err.to_string());
+            self.report_error(err.to_string());
         } else {
             self.component_picker.record_recent(&self.place_tool.symbol);
             self.sync_from_revision();
@@ -249,7 +250,7 @@ impl FerroSchemUi {
             .session
             .execute("doc.grid.set", &json!({ "spacing": spacing }));
         if let Err(err) = res {
-            self.last_command_error = Some(err.to_string());
+            self.report_error(err.to_string());
         } else {
             self.sync_from_revision();
         }
@@ -426,7 +427,7 @@ impl FerroSchemUi {
 
     fn exec_mutating(&mut self, id: &str, params: &Value) -> Result<(), String> {
         self.session.execute(id, params).map(|_| ()).map_err(|e| {
-            self.last_command_error = Some(e.to_string());
+            self.report_error(e.to_string());
             e.to_string()
         })?;
         self.sync_from_revision();
@@ -435,8 +436,12 @@ impl FerroSchemUi {
 
     /// Toggle the `Search commands [S]` palette.
     pub fn toggle_command_palette(&mut self) {
+        if self.pending_tab_close.is_some() {
+            return;
+        }
         self.command_palette_open = !self.command_palette_open;
         if self.command_palette_open {
+            self.close_component_picker();
             self.command_palette_focus_pending = true;
             self.command_palette_query.clear();
         }
@@ -451,8 +456,11 @@ impl FerroSchemUi {
     /// Execute a command chosen from `Search commands [S]`.
     pub fn execute_palette_command(&mut self, id: &str) {
         if !self.offers_command(id) {
-            self.last_command_error =
-                Some(format!("AI features are off: `{id}` is not available."));
+            self.report_error(format!("AI features are off: `{id}` is not available."));
+            return;
+        }
+        if id == RESET_LAYOUT_ID {
+            self.reset_panel_layout();
             return;
         }
         // These work from a panel tab. Anything else acts on, or opens over, the
@@ -528,7 +536,7 @@ impl FerroSchemUi {
                 .map_err(|e| e.to_string()),
         };
         if let Err(err) = res {
-            self.last_command_error = Some(err);
+            self.report_error(err);
         } else {
             self.sync_from_revision();
         }

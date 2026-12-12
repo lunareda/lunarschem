@@ -12,7 +12,7 @@ use super::switcher::PlacementSwitcher;
 use crate::app::types::primary_mod_label;
 use crate::components::button::UiButton;
 use crate::style::icons::{IconId, paint_icon};
-use crate::style::typography::panel_title;
+use crate::style::typography::{panel_title, panel_title_style};
 
 /// Which parts a header has. Dock tabs supply their own title and close button.
 #[derive(Debug, Clone, Copy)]
@@ -46,9 +46,16 @@ pub(super) fn show_header<C>(
     let spacing = ui.spacing().item_spacing.x;
 
     let title_w = if parts.title {
+        // A side card is too narrow for a generous estimate: measure the title
+        // in the size it is drawn in.
+        let style = if spec.side.is_some() {
+            panel_title_style()
+        } else {
+            TextStyle::Heading
+        };
         let galley = ui.painter().layout_no_wrap(
             spec.header_title.to_owned(),
-            TextStyle::Heading.resolve(ui.style()),
+            style.resolve(ui.style()),
             theme.text_primary,
         );
         16.0 + galley.size().x + spacing * 2.0
@@ -190,8 +197,14 @@ pub(super) fn show_header<C>(
                     if parts.collapse {
                         let chevron = UiButton::new()
                             .icon(IconId::ChevronUp)
-                            .tooltip("Collapse to Title Card")
+                            .tooltip(
+                                spec.side
+                                    .map_or("Collapse to Title Card", |card| card.toggle_tooltip),
+                            )
                             .show(ui, theme);
+                        if let Some(card) = spec.side {
+                            frame.layout.register_rect(card.toggle_alias, chevron.rect);
+                        }
                         frame
                             .layout
                             .register_rect(format!("{prefix}.collapse"), chevron.rect);

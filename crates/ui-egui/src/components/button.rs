@@ -6,12 +6,14 @@ use egui::{
     Ui, Vec2, WidgetInfo, WidgetType,
 };
 
-use crate::style::icons::{IconId, paint_icon};
+use crate::style::icons::{IconId, icon_label_button, paint_icon};
 use crate::style::theme::UiTheme;
 
 /// Visual weight of a [`UiButton`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ButtonVariant {
+    /// The default action: filled with the selection colour.
+    Primary,
     /// Filled and outlined even when idle.
     Secondary,
     /// Background only on hover, press or selection.
@@ -72,7 +74,9 @@ impl<'a> UiButton<'a> {
     /// Draw the button with colours taken from `theme`.
     pub fn show(self, ui: &mut Ui, theme: &UiTheme) -> Response {
         let color = match self.variant {
-            ButtonVariant::Secondary | ButtonVariant::Ghost => theme.text_primary,
+            ButtonVariant::Primary | ButtonVariant::Secondary | ButtonVariant::Ghost => {
+                theme.text_primary
+            }
             ButtonVariant::Danger => theme.danger,
         };
         self.paint(ui, color)
@@ -124,7 +128,8 @@ impl<'a> UiButton<'a> {
             }
         });
         if ui.is_rect_visible(rect) {
-            let selected = self.selected.unwrap_or(false);
+            let primary = self.variant == ButtonVariant::Primary;
+            let selected = self.selected.unwrap_or(primary);
             let active = response.hovered() || response.is_pointer_button_down_on();
             let filled = self.variant == ButtonVariant::Secondary;
             let square = galley.is_none() && self.selected.is_none();
@@ -145,31 +150,27 @@ impl<'a> UiButton<'a> {
                     StrokeKind::Inside,
                 );
             }
-            let tint = if self.disabled {
-                color.linear_multiply(0.4)
-            } else {
-                color
-            };
+            // egui fades what a disabled widget paints, icon and label alike.
             match (galley, self.icon) {
                 (None, Some(icon)) => {
                     let inset = if square { 3.0 } else { 4.0 };
-                    paint_icon(ui.painter(), rect.shrink(inset), icon, tint);
+                    paint_icon(ui.painter(), rect.shrink(inset), icon, color);
                 }
                 (Some(text), Some(icon)) => {
                     let icon_rect = Rect::from_min_size(
                         Pos2::new(rect.left() + 5.0, rect.center().y - 7.0),
                         Vec2::splat(14.0),
                     );
-                    paint_icon(ui.painter(), icon_rect, icon, tint);
+                    paint_icon(ui.painter(), icon_rect, icon, color);
                     let pos = Pos2::new(
                         icon_rect.right() + 5.0,
                         rect.center().y - text.size().y * 0.5,
                     );
-                    ui.painter().galley(pos, text, tint);
+                    ui.painter().galley(pos, text, color);
                 }
                 (Some(text), None) => {
                     let pos = rect.center() - text.size() * 0.5;
-                    ui.painter().galley(pos, text, tint);
+                    ui.painter().galley(pos, text, color);
                 }
                 (None, None) => {}
             }
@@ -179,6 +180,26 @@ impl<'a> UiButton<'a> {
             Some(tip) => response.on_hover_text(tip).on_disabled_hover_text(tip),
             None => response,
         }
+    }
+}
+
+/// An icon button with its label, or with the label as its tooltip.
+pub(crate) fn tool_button(
+    ui: &mut Ui,
+    icons_only: bool,
+    icon: IconId,
+    label: &str,
+    selected: bool,
+    theme: &UiTheme,
+) -> Response {
+    if icons_only {
+        UiButton::new()
+            .icon(icon)
+            .tooltip(label)
+            .selected(selected)
+            .paint(ui, theme.text_primary)
+    } else {
+        icon_label_button(ui, icon, label, selected, theme.text_primary)
     }
 }
 
@@ -226,32 +247,6 @@ mod tests {
                 OutputEvent::Clicked(info) => Some(info),
                 _ => None,
             })
-    }
-
-    #[test]
-    fn a_selected_button_draws_its_label_in_the_text_colour() {
-        let ctx = egui::Context::default();
-        let theme = UiTheme::default();
-        theme.apply(&ctx);
-        for (selected, expected) in [(true, theme.text_primary), (false, theme.accent)] {
-            let out = ctx.run(RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    UiButton::new()
-                        .label("Grid")
-                        .selected(selected)
-                        .paint(ui, theme.accent);
-                });
-            });
-            let colors: Vec<Color32> = out
-                .shapes
-                .iter()
-                .filter_map(|s| match &s.shape {
-                    egui::Shape::Text(t) => t.galley.job.sections.first().map(|s| s.format.color),
-                    _ => None,
-                })
-                .collect();
-            assert_eq!(colors, [expected], "selected: {selected}");
-        }
     }
 
     #[test]

@@ -113,7 +113,8 @@ impl WaveformViewMode {
     #[must_use]
     pub const fn from_placement(placement: Option<PanelPlacement>) -> Self {
         match placement {
-            None => Self::Closed,
+            // The viewer does not offer the left dock.
+            None | Some(PanelPlacement::DockLeft) => Self::Closed,
             Some(PanelPlacement::DockRight) => Self::SplitRight,
             Some(PanelPlacement::DockBottom) => Self::SplitBottom,
             Some(PanelPlacement::Floating) => Self::Floating,

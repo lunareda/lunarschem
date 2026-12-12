@@ -342,12 +342,12 @@ impl WebLibraryHost {
             match ev {
                 WebLibraryEvent::Imported { bundle_name, files } => {
                     match self.ingest_library_files(ui, bundle_name, files) {
-                        Ok(_) => ui.last_command_error = None,
-                        Err(err) => ui.last_command_error = Some(err),
+                        Ok(_) => ui.clear_error(),
+                        Err(err) => ui.report_error(err),
                     }
                 }
                 WebLibraryEvent::Cancelled => {}
-                WebLibraryEvent::Error(err) => ui.last_command_error = Some(err),
+                WebLibraryEvent::Error(err) => ui.report_error(err),
             }
         }
         count

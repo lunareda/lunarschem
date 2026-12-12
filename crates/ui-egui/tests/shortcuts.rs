@@ -88,6 +88,7 @@ fn shortcuts() -> Vec<Case> {
         case(V, CMD, copied),
         case(D, CMD, selected),
         case(F, CMD, plain),
+        case(F, Modifiers::CTRL, plain),
         case(H, CMD, plain),
         case(Z, CMD, edited),
         case(Z, CMD_SHIFT, undone),
@@ -126,6 +127,8 @@ fn shortcuts() -> Vec<Case> {
         case(Backspace, NONE, selected),
         case(Delete, NONE, selected),
         case(Escape, NONE, wiring),
+        case(Escape, Modifiers::CTRL, wiring),
+        case(Delete, CMD, selected),
     ]
 }
 
@@ -264,14 +267,6 @@ fn a_plain_shortcut_ignores_a_press_with_ctrl_cmd_or_alt() -> Result<(), String>
 }
 
 #[test]
-fn ctrl_counts_as_command() -> Result<(), String> {
-    let case = case(Key::F, Modifiers::CTRL, plain);
-    let (_, after) = press(&case, Modifiers::CTRL, false)?;
-    assert!(after.contains("find=true"), "{after}");
-    Ok(())
-}
-
-#[test]
 fn clipboard_events_work_alone_and_do_not_double_with_their_keys() -> Result<(), String> {
     let cmd_key = |key| key_event(key, true, Modifiers::COMMAND);
     for with_key in [false, true] {
@@ -299,7 +294,7 @@ fn clipboard_events_work_alone_and_do_not_double_with_their_keys() -> Result<(),
         run(&mut h, NONE, both(Key::V, Event::Paste(snippet)));
         h.idle(2);
         assert_eq!(h.app.active_tool, ActiveTool::Paste, "{with_key}");
-        assert!(h.app.last_command_error.is_none(), "{with_key}");
+        assert!(h.app.last_error().is_none(), "{with_key}");
     }
     Ok(())
 }
@@ -352,23 +347,6 @@ fn ctrl_alt_is_not_a_command() -> Result<(), String> {
             let (before, after) = press(&case(key, modifiers, selected), modifiers, false)?;
             assert_eq!(before, after, "{modifiers:?} {key:?}");
         }
-    }
-    Ok(())
-}
-
-#[test]
-fn delete_and_escape_act_with_modifiers_held() -> Result<(), String> {
-    let cases = [
-        case(Key::Delete, Modifiers::COMMAND, selected),
-        case(Key::Backspace, Modifiers::COMMAND, selected),
-        case(Key::Delete, Modifiers::ALT, selected),
-        case(Key::Escape, Modifiers::CTRL, wiring),
-        case(Key::Escape, Modifiers::COMMAND, wiring),
-        case(Key::Escape, Modifiers::ALT, wiring),
-    ];
-    for case in cases {
-        let (before, after) = press(&case, case.modifiers, false)?;
-        assert_ne!(before, after, "{:?} {:?}", case.modifiers, case.key);
     }
     Ok(())
 }

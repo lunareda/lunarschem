@@ -114,7 +114,7 @@ pub(crate) fn show_web_sim_backend_controls(
 
     ui_state.web_sim = Some(cfg);
     if mode_changed {
-        ui_state.last_command_error = None;
+        ui_state.clear_error();
     }
     if trigger_health_test {
         ui_state.request_test_sim_bridge();

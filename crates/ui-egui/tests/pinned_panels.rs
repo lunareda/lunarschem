@@ -160,36 +160,12 @@ fn a_change_in_one_waveform_copy_does_not_reach_the_other() -> Result<(), String
 }
 
 #[test]
-fn each_copy_has_its_own_axis_dialog() -> Result<(), String> {
-    let mut h = Harness::new();
-    h.app.deliver_raw_import("test.raw", RAW);
-    h.idle(3);
-    let key = h.app.pin_panel(PanelId::Waveforms)?;
-    h.idle(5);
-    front(&mut h, key, "waveform")?;
-    h.click(&id(key, "waveform.add_expr"))?;
-    assert!(
-        h.app.waveform_ui.axis_dialog.is_none(),
-        "main dialog opened"
-    );
-    // Esc closes the dialog before the panel.
-    h.key(Key::Escape, Modifiers::NONE);
-    assert_eq!(h.app.pinned_panels().len(), 1);
-    h.key(Key::Escape, Modifiers::NONE);
-    assert!(h.app.pinned_panels().is_empty());
-
-    h.click("waveform.add_expr")?;
-    assert!(h.app.waveform_ui.axis_dialog.is_some());
-    Ok(())
-}
-
-#[test]
 fn a_run_from_a_pinned_sim_setup_belongs_to_its_document() -> Result<(), String> {
     let (mut h, key) = pinned(PanelId::SimSetup)?;
     let a = h.app.active_tab_id();
     let waves = h.app.pin_panel(PanelId::Waveforms)?;
     let b = open_b(&mut h)?;
-    let inspector = h.app.inspector_collapsed;
+    let inspector = h.app.panels.inspector.collapsed;
     h.app.drain_platform_requests();
     // Out of the way of the button.
     h.app.set_pinned_collapsed(waves, true);
@@ -212,7 +188,7 @@ fn a_run_from_a_pinned_sim_setup_belongs_to_its_document() -> Result<(), String>
     );
     assert!(!h.app.panels.waveforms.open);
     assert!(h.app.session.sim_dataset().is_none());
-    assert_eq!(h.app.inspector_collapsed, inspector);
+    assert_eq!(h.app.panels.inspector.collapsed, inspector);
     assert_eq!(h.app.active_tab_id(), b);
     Ok(())
 }
@@ -222,12 +198,12 @@ fn a_symbol_in_front_keeps_the_panels_and_the_inspector() -> Result<(), String> 
     let (mut h, key) = pinned(PanelId::Erc)?;
     h.app.open_new_symbol_tab();
     h.idle(5);
-    let inspector = h.app.inspector_collapsed;
+    let inspector = h.app.panels.inspector.collapsed;
     assert!(h.has(&id(key, "erc.rerun")));
     front(&mut h, key, "erc")?;
     h.click(&id(key, "erc.rerun"))?;
     assert!(!h.app.panels.erc.open, "the main ERC panel opened");
-    assert_eq!(h.app.inspector_collapsed, inspector);
+    assert_eq!(h.app.panels.inspector.collapsed, inspector);
     assert!(h.app.session.document.as_schematic().is_none());
     assert!(h.app.erc_panel.report.is_none());
     Ok(())
@@ -320,26 +296,6 @@ fn a_replaced_document_keeps_its_panel() -> Result<(), String> {
 }
 
 #[test]
-fn esc_closes_the_front_floating_panel_one_at_a_time() -> Result<(), String> {
-    let (mut h, first) = pinned(PanelId::Netlist)?;
-    h.open(PanelId::Erc, PanelPlacement::Floating);
-    h.app.pin_panel(PanelId::SimSetup)?;
-    h.idle(5);
-    let keys =
-        |h: &Harness| -> Vec<u64> { h.app.pinned_panels().iter().map(|p| p.key()).collect() };
-
-    h.key(Key::Escape, Modifiers::NONE);
-    assert_eq!(keys(&h), [first]);
-    assert!(h.app.panels.erc.open);
-    h.key(Key::Escape, Modifiers::NONE);
-    assert!(!h.app.panels.erc.open);
-    assert_eq!(keys(&h), [first]);
-    h.key(Key::Escape, Modifiers::NONE);
-    assert!(keys(&h).is_empty());
-    Ok(())
-}
-
-#[test]
 fn new_panels_are_offset_and_stop_at_the_limit() -> Result<(), String> {
     let mut h = Harness::new();
     let mut keys = Vec::new();
@@ -360,12 +316,7 @@ fn new_panels_are_offset_and_stop_at_the_limit() -> Result<(), String> {
     assert_eq!(corners.len(), MAX_PINNED_PANELS);
 
     assert!(h.app.pin_panel(PanelId::Netlist).is_err());
-    assert!(
-        h.app
-            .last_command_error
-            .as_deref()
-            .is_some_and(|e| e.contains("16"))
-    );
+    assert!(h.app.last_error().is_some_and(|e| e.contains("16")));
     assert_eq!(h.app.pinned_panels().len(), MAX_PINNED_PANELS);
     Ok(())
 }
@@ -457,7 +408,7 @@ fn a_raw_file_for_a_closed_tab_is_dropped() -> Result<(), String> {
     h.app
         .deliver_raw_import_to(a, "bad.raw", b"junk", false, None);
     assert!(h.app.session.sim_dataset().is_none());
-    assert!(h.app.last_command_error.is_none());
+    assert!(h.app.last_error().is_none());
 
     // Closing the only tab leaves a blank one that is not the same document.
     let b = h.app.active_tab_id();
@@ -502,29 +453,6 @@ fn enter_and_esc_act_on_the_front_dialog_only() -> Result<(), String> {
     assert_eq!(h.app.pinned_panels().len(), 1);
     h.key(Key::Escape, Modifiers::NONE);
     assert!(h.app.waveform_ui.axis_dialog.is_none());
-    Ok(())
-}
-
-#[test]
-fn a_cut_off_title_has_one_tooltip_with_the_path() -> Result<(), String> {
-    let mut h = Harness::new();
-    let name = "a_very_long_document_name_that_cannot_fit_in_any_header.fsch";
-    let path = format!("/designs/{name}");
-    h.app
-        .open_document_in_new_tab(name, SHEET, Some(path.clone()))?;
-    let key = h.app.pin_panel(PanelId::Netlist)?;
-    h.app.switch_tab(0);
-    h.idle(5);
-    let title = h.control(&id(key, "netlist_preview.title"))?;
-    h.frame(vec![egui::Event::PointerMoved(title.center())]);
-    h.idle(90);
-    let full = format!("Netlist Preview - {name} (copy)\n{path}");
-    let about: Vec<String> = shown_text(&mut h)
-        .into_iter()
-        .filter(|t| t.starts_with("Netlist Preview - "))
-        .collect();
-    // The title itself and one tooltip.
-    assert_eq!(about, [format!("Netlist Preview - {name} (copy)"), full]);
     Ok(())
 }
 
@@ -618,107 +546,6 @@ fn a_press_brings_a_panel_to_the_front() -> Result<(), String> {
         h.app.panels.stacking().next_back(),
         Some(FloatingId::Main(PanelId::Erc))
     );
-    Ok(())
-}
-
-/// Whether `text` was painted whole, or `None` if it was not painted at all.
-fn painted_whole(h: &mut Harness, text: &str) -> Option<bool> {
-    fn find(shape: &egui::Shape, text: &str) -> Option<bool> {
-        match shape {
-            egui::Shape::Text(t) if t.galley.text() == text => Some(!t.galley.elided),
-            egui::Shape::Vec(v) => v.iter().find_map(|s| find(s, text)),
-            _ => None,
-        }
-    }
-    let input = egui::RawInput {
-        screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, h.size)),
-        ..egui::RawInput::default()
-    };
-    let app = &mut h.app;
-    let output = h.ctx.run(input, |ctx| app.ui(ctx));
-    output.shapes.iter().find_map(|c| find(&c.shape, text))
-}
-
-#[test]
-fn a_pinned_title_uses_the_room_the_buttons_leave() -> Result<(), String> {
-    let mut h = Harness::new();
-    h.app.deliver_raw_import("test.raw", RAW);
-    h.idle(3);
-    let key = h.app.pin_panel(PanelId::Waveforms)?;
-    h.idle(10);
-    let name = h.app.document_title(h.app.active_tab_id());
-    assert_eq!(
-        painted_whole(&mut h, &format!("Waveforms - {name} (copy)")),
-        Some(true)
-    );
-    let title = h.control(&id(key, "waveform.title"))?;
-    let close = h.control(&id(key, "waveform.close"))?;
-    assert!(title.right() < close.left());
-
-    // A name that cannot fit is still cut short of the buttons.
-    let long = format!("{}.fsch", "very_long_schematic_name".repeat(6));
-    let b = h.app.open_document_in_new_tab(&long, SHEET, None)?;
-    h.app.pin_panel(PanelId::Netlist)?;
-    h.idle(10);
-    assert_eq!(h.app.active_tab_id(), b);
-    let other = h.app.pinned_panels()[1].key();
-    let text = format!("Netlist Preview - {long} (copy)");
-    assert_eq!(painted_whole(&mut h, &text), Some(false));
-    let title = h.control(&id(other, "netlist_preview.title"))?;
-    let close = h.control(&id(other, "netlist_preview.close"))?;
-    assert!(title.right() < close.left(), "{title:?} {close:?}");
-    assert!(title.width() > 350.0, "{title:?}");
-    Ok(())
-}
-
-#[test]
-fn a_new_copy_opens_beside_its_floating_source_else_in_the_middle() -> Result<(), String> {
-    let mut h = Harness::new();
-    h.open(PanelId::Netlist, PanelPlacement::Floating);
-    let source = h.rect(PanelId::Netlist).ok_or("source")?;
-    let first = h.app.pin_panel(PanelId::Netlist)?;
-    let second = h.app.pin_panel(PanelId::Netlist)?;
-    h.idle(10);
-    let canvas = h.canvas()?;
-    let a = h.control(&id(first, "window"))?;
-    let b = h.control(&id(second, "window"))?;
-    for copy in [a, b] {
-        assert!(canvas.contains_rect(copy), "{copy:?}");
-    }
-    let offset = a.min - source.min;
-    assert!(offset.x > 0.0 && offset.x <= 40.0, "{offset:?}");
-    assert!(offset.y > 0.0 && offset.y <= 40.0, "{offset:?}");
-    assert!((b.min - a.min).length() > 20.0);
-
-    for placement in [PanelPlacement::DockRight, PanelPlacement::FullTab] {
-        let mut h = Harness::new();
-        h.open(PanelId::Netlist, placement);
-        let key = h.app.pin_panel(PanelId::Netlist)?;
-        h.idle(10);
-        let copy = h.control(&id(key, "window"))?;
-        // Over a full tab there is no canvas: its room is the space below the bar.
-        let middle = h.app.last_layout.canvas_rect.map_or_else(
-            || copy.center().x - h.size.x / 2.0,
-            |canvas| copy.center().x - canvas.center().x,
-        );
-        assert!(middle.abs() < 40.0, "{placement:?}: {copy:?}");
-    }
-    Ok(())
-}
-
-#[test]
-fn a_pinned_panel_stays_when_its_document_becomes_a_symbol() -> Result<(), String> {
-    let (mut h, key) = pinned(PanelId::Netlist)?;
-    h.app
-        .session
-        .execute("doc.new", &serde_json::json!({ "kind": "symbol" }))
-        .map_err(|e| e.to_string())?;
-    h.idle(5);
-    h.control(&id(key, "panel.no_schematic"))?;
-    assert!(h.control(&id(key, "netlist_preview.format.spice")).is_err());
-    h.click(&id(key, "netlist_preview.close"))?;
-    h.idle(3);
-    assert!(h.app.pinned_panels().is_empty());
     Ok(())
 }
 

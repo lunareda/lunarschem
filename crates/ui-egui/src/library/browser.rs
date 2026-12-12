@@ -1,20 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Collapsible floating Left `Browser` card (Canvas Palette, press-and-drag Layers,
+//! Content of the `Browser` panel (Canvas Palette, press-and-drag Layers,
 //! Instances with subcircuit descent, Nets, Ports, and Symbol Pins).
 
-use egui::{Align, Area, Id, Layout, Order, Pos2, Rect};
 use ferroschem_core::{Document, LayerRole};
 use ferroschem_render::PalettePreset;
 
 use crate::app::FerroSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::canvas::HitTarget;
+use crate::components::panel::PanelView;
 use crate::style::icons::{IconId, icon_button, icon_label_button};
 use crate::style::theme::UiTheme;
-use crate::style::typography::{panel_title, section_heading};
-
-const FLOATING_SIDE_WIDTH: f32 = 248.0;
-const FLOATING_MARGIN: f32 = 12.0;
+use crate::style::typography::section_heading;
 
 fn layer_list() -> [(LayerRole, &'static str); 7] {
     [
@@ -28,78 +25,14 @@ fn layer_list() -> [(LayerRole, &'static str); 7] {
     ]
 }
 
-/// Collapsible floating Left `Browser` card (Palette, Layers, Instances, Nets, Ports).
-pub fn show_browser_card(
-    ui_state: &mut FerroSchemUi,
-    ctx: &egui::Context,
-    theme: &UiTheme,
-    canvas_rect: Rect,
-    layout: &mut ShellLayoutSnapshot,
-) -> f32 {
-    let top_y = layout
-        .ribbon_rect
-        .map_or(canvas_rect.top() + 48.0, |r| r.bottom() + 8.0);
-    let pos = Pos2::new(canvas_rect.left() + FLOATING_MARGIN, top_y);
-    let max_h = (canvas_rect.bottom() - top_y - 64.0).max(120.0);
-
-    let target_side_w = (ui_state.typography.ui_size * 17.0).max(FLOATING_SIDE_WIDTH);
-    let card_w = if ui_state.browser_collapsed {
-        if canvas_rect.width() < 680.0 {
-            108.0
-        } else {
-            (ui_state.typography.ui_size * 8.6).max(124.0)
-        }
-    } else if canvas_rect.width() < 760.0 {
-        (canvas_rect.width() * 0.38).clamp(150.0, target_side_w)
-    } else {
-        target_side_w
-    };
-    let area = Area::new(Id::new("floating_browser"))
-        .order(Order::Foreground)
-        .fixed_pos(pos)
-        .show(ctx, |ui| {
-            theme.card_frame().show(ui, |ui| {
-                ui.set_width(card_w);
-                ui.set_max_height(max_h);
-
-                ui.horizontal(|ui| {
-                    ui.label(panel_title("Browser", theme));
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let icon = if ui_state.browser_collapsed {
-                            IconId::ChevronDown
-                        } else {
-                            IconId::ChevronUp
-                        };
-                        if icon_button(ui, icon, "Toggle Browser", theme.text_primary, true)
-                            .clicked()
-                        {
-                            ui_state.browser_collapsed = !ui_state.browser_collapsed;
-                        }
-                        layout.register("browser.toggle");
-                    });
-                });
-
-                if ui_state.browser_collapsed {
-                    return;
-                }
-
-                ui.separator();
-                egui::ScrollArea::vertical()
-                    .id_salt("browser_scroll")
-                    .max_height((max_h - 40.0).max(80.0))
-                    .show(ui, |ui| {
-                        show_browser_body(ui_state, ui, theme, layout);
-                    });
-            });
-        });
-
-    layout.browser_rect = Some(area.response.rect);
-    if ui_state.browser_collapsed {
-        0.0
-    } else {
-        area.response.rect.width() + FLOATING_MARGIN * 2.0
-    }
-}
+/// Body of the `Browser` panel (Palette, Layers, Instances, Nets, Ports).
+pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
+    caption: |_| String::new(),
+    document: |_| String::new(),
+    header_lead: |_, _, _| {},
+    header_actions: |_, _, _| {},
+    body: |cx, ui, frame| show_browser_body(cx, ui, frame.theme, frame.layout),
+};
 
 fn show_browser_body(
     ui_state: &mut FerroSchemUi,

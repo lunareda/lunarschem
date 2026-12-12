@@ -53,8 +53,10 @@ pub use canvas::probe::{ProbeDiffDrag, ProbeRequest, ProbeTarget};
 pub use checks::erc::ErcPanelState;
 pub use checks::find_replace::FindReplaceState;
 pub use components::panel::{
-    DockSide, FloatingId, PanelId, PanelLayout, PanelPlacement, PanelState, WindowGeometry,
+    DockSide, FloatingId, PanelId, PanelLayout, PanelPlacement, PanelState, SavedLayout,
+    WindowGeometry,
 };
+pub use components::toast::{MAX_TOASTS, Severity, ToastStack};
 #[cfg(not(target_arch = "wasm32"))]
 pub use ferroschem_engine::NativeLibraryProvider;
 pub use ferroschem_engine::parse_generator_ref;

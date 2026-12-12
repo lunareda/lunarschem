@@ -31,16 +31,18 @@ impl FerroSchemUi {
     /// A tab descended into a subcircuit answers for the sheet it shows.
     #[must_use]
     pub fn tab_holds_text(&self, index: usize, name: &str, text: &str) -> bool {
-        let (session, saved_cursor) = match self.tabs.get(index) {
-            Some(TabSlot::Active { .. }) => (&self.session, self.saved_cursor),
-            Some(TabSlot::Inactive(tab)) => (&tab.session, tab.saved_cursor),
+        let (session, saved_entry) = match self.tabs.get(index) {
+            Some(TabSlot::Active { .. }) => (&self.session, self.saved_entry),
+            Some(TabSlot::Inactive(tab)) => (&tab.session, tab.saved_entry),
             None => return false,
         };
-        // A tab restored with unsaved edits has no saved snapshot.
+        // A tab restored with unsaved edits has no saved snapshot, and history
+        // may have dropped the one there was.
         let saved = session
             .history()
             .entries()
-            .get(saved_cursor)
+            .iter()
+            .find(|entry| Some(entry.id) == saved_entry)
             .map_or(&session.document, |entry| &entry.document);
         let format = json!({ "format": infer_export_format(name) });
         let export = |session: &mut Session| session.execute("doc.export", &format).ok();
@@ -96,7 +98,7 @@ impl FerroSchemUi {
         let _ = self.switch_tab(index);
         self.show_document_view();
         self.view = AppView::Workspace;
-        self.last_command_error = None;
+        self.clear_error();
     }
 
     /// Open a document read by the host. If `source_path` is already open, that
@@ -169,3 +171,6 @@ impl FerroSchemUi {
             && self.session.sim_dataset().is_none()
     }
 }
+
+#[cfg(test)]
+mod tests;

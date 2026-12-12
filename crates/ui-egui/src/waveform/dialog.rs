@@ -6,6 +6,7 @@ use ferroschem_waveform::{Plot, ScaleMode, resolve_trace_signal};
 
 use crate::app::FerroSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
+use crate::components::dialog::{Dialog, DialogButton, DialogOutcome};
 use crate::components::panel::{FloatingId, PanelId};
 use crate::style::theme::UiTheme;
 use crate::waveform::state::{
@@ -249,7 +250,7 @@ pub(crate) fn show_axis_edit_dialog(
     };
 
     let mut open = true;
-    let mut keep_open = true;
+    let mut outcome = None;
     let enter_pressed =
         ui_state.front_dialog == Some(owner) && ctx.input(|i| i.key_pressed(Key::Enter));
 
@@ -337,35 +338,38 @@ pub(crate) fn show_axis_edit_dialog(
             }
         }
 
-        if let Some(err) = &dlg.error {
-            ui.add_space(4.0);
-            ui.label(RichText::new(err).small().color(theme.danger));
+        let ranged = matches!(
+            dlg.kind,
+            AxisDialogKind::XAxis
+                | AxisDialogKind::LeftYAxis { .. }
+                | AxisDialogKind::RightYAxis { .. }
+        );
+        let mut buttons = Dialog::new(DialogButton::new("Apply"), DialogButton::new("Cancel"))
+            .error(dlg.error.as_deref())
+            .enter(enter_pressed);
+        if ranged {
+            buttons = buttons.extra(DialogButton::new("Auto"));
         }
-
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            if ui.button("Apply").clicked() || enter_pressed {
-                match apply_axis_dialog(&mut ui_state.waveform_ui, plot, &dlg) {
-                    Ok(()) => keep_open = false,
-                    Err(msg) => dlg.error = Some(msg),
-                }
-            }
-            if ui.button("Cancel").clicked() {
-                keep_open = false;
-            }
-            if matches!(
-                dlg.kind,
-                AxisDialogKind::XAxis
-                    | AxisDialogKind::LeftYAxis { .. }
-                    | AxisDialogKind::RightYAxis { .. }
-            ) && ui.button("Auto").clicked()
-            {
-                dlg.min_draft.clear();
-                dlg.max_draft.clear();
-                dlg.step_draft.clear();
-            }
-        });
+        outcome = buttons.footer(ui, theme, layout);
     });
+
+    let mut keep_open = true;
+    match outcome {
+        Some(DialogOutcome::Primary) => {
+            match apply_axis_dialog(&mut ui_state.waveform_ui, plot, &dlg) {
+                Ok(()) => keep_open = false,
+                Err(msg) => dlg.error = Some(msg),
+            }
+            ctx.request_repaint();
+        }
+        Some(DialogOutcome::Cancel) => keep_open = false,
+        Some(DialogOutcome::Extra) => {
+            dlg.min_draft.clear();
+            dlg.max_draft.clear();
+            dlg.step_draft.clear();
+        }
+        None => {}
+    }
 
     if let Some(shown) = shown {
         let rect = shown.response.rect;

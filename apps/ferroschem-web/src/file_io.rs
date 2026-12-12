@@ -106,17 +106,20 @@ pub enum WebFileAction {
     OpenDialog,
     SaveHandle {
         tab_id: u64,
+        save_id: u64,
         handle_id: u32,
         fallback_name: String,
         text: String,
     },
     DownloadSave {
         tab_id: u64,
+        save_id: u64,
         filename: String,
         text: String,
     },
     SaveAsDialog {
         tab_id: u64,
+        save_id: u64,
         suggested_name: String,
         is_symbol: bool,
         native_text: String,
@@ -155,10 +158,21 @@ pub enum WebFileEvent {
     ScriptOpened {
         file: WebPickedFile,
     },
+    /// `handle_id` is `None` when the file was downloaded, not written.
     Saved {
         tab_id: u64,
+        save_id: u64,
         saved_name: String,
         handle_id: Option<u32>,
+    },
+    SaveCancelled {
+        tab_id: u64,
+        save_id: u64,
+    },
+    SaveFailed {
+        tab_id: u64,
+        save_id: u64,
+        message: String,
     },
     ExportedNetlist {
         format: NetlistExportFormat,
@@ -348,10 +362,11 @@ impl WebFileIoHost {
 
     /// Dispatch a Save operation for `tab_id`: writes directly to its bound
     /// `FileSystemFileHandle` when available, otherwise triggers a browser download.
-    pub fn dispatch_save_file(&self, tab_id: u64, path: String, text: String) {
+    pub fn dispatch_save_file(&self, tab_id: u64, save_id: u64, path: String, text: String) {
         if let Some(&handle_id) = self.tab_handles.get(&tab_id) {
             self.dispatch_action(WebFileAction::SaveHandle {
                 tab_id,
+                save_id,
                 handle_id,
                 fallback_name: path,
                 text,
@@ -359,6 +374,7 @@ impl WebFileIoHost {
         } else {
             self.dispatch_action(WebFileAction::DownloadSave {
                 tab_id,
+                save_id,
                 filename: path,
                 text,
             });
@@ -372,25 +388,24 @@ impl WebFileIoHost {
         &self,
         ui: &mut FerroSchemUi,
         tab_id: u64,
+        save_id: u64,
         suggested_name: String,
         is_symbol: bool,
     ) {
-        let native_text = match ui.export_tab_text(tab_id, "native") {
-            Ok(text) => text,
+        let texts = ui
+            .export_tab_text(tab_id, "native")
+            .and_then(|native| Ok((native, ui.export_tab_text(tab_id, "xschem")?)));
+        let (native_text, xschem_text) = match texts {
+            Ok(texts) => texts,
             Err(err) => {
-                ui.last_command_error = Some(err);
-                return;
-            }
-        };
-        let xschem_text = match ui.export_tab_text(tab_id, "xschem") {
-            Ok(text) => text,
-            Err(err) => {
-                ui.last_command_error = Some(err);
+                ui.abandon_save(tab_id, save_id);
+                ui.report_error(err);
                 return;
             }
         };
         self.dispatch_action(WebFileAction::SaveAsDialog {
             tab_id,
+            save_id,
             suggested_name,
             is_symbol,
             native_text,
@@ -460,41 +475,64 @@ impl WebFileIoHost {
                     if let Some(declared) = file.declared_size_bytes
                         && declared > MAX_WEB_SCRIPT_BYTES as u64
                     {
-                        ui.last_command_error = Some(format!(
+                        ui.report_error(format!(
                             "script `{}` exceeds 1 MiB limit ({declared} bytes)",
                             file.name
                         ));
                         continue;
                     }
                     if file.bytes.len() > MAX_WEB_SCRIPT_BYTES {
-                        ui.last_command_error =
-                            Some(format!("script `{}` exceeds 1 MiB limit", file.name));
+                        ui.report_error(format!("script `{}` exceeds 1 MiB limit", file.name));
                         continue;
                     }
                     match String::from_utf8(file.bytes) {
                         Ok(code) => ui.deliver_script_file_and_run(&file.name, &code),
                         Err(e) => {
-                            ui.last_command_error =
-                                Some(format!("script `{}` is not valid UTF-8: {e}", file.name));
+                            ui.report_error(format!(
+                                "script `{}` is not valid UTF-8: {e}",
+                                file.name
+                            ));
                         }
                     }
                 }
                 WebFileEvent::Saved {
                     tab_id,
+                    save_id,
                     saved_name,
                     handle_id,
                 } => {
-                    if let Some(hid) = handle_id {
-                        self.tab_handles.insert(tab_id, hid);
+                    // Without a handle the file was only downloaded.
+                    let applied = match handle_id {
+                        Some(hid) => {
+                            let applied = ui.finish_save(tab_id, save_id, Some(saved_name));
+                            // An outdated answer must not rebind the tab to its file.
+                            if applied {
+                                self.tab_handles.insert(tab_id, hid);
+                            }
+                            applied
+                        }
+                        None => ui.finish_download(tab_id, save_id, saved_name),
+                    };
+                    if applied {
+                        ui.clear_error();
                     }
-                    let _ = ui.mark_tab_saved(tab_id, Some(saved_name));
-                    ui.last_command_error = None;
+                }
+                WebFileEvent::SaveCancelled { tab_id, save_id } => {
+                    ui.abandon_save(tab_id, save_id);
+                }
+                WebFileEvent::SaveFailed {
+                    tab_id,
+                    save_id,
+                    message,
+                } => {
+                    ui.abandon_save(tab_id, save_id);
+                    ui.report_error(message);
                 }
                 WebFileEvent::ExportedNetlist { .. }
                 | WebFileEvent::ExportedBytes { .. }
                 | WebFileEvent::Cancelled => {}
                 WebFileEvent::Error(err) => {
-                    ui.last_command_error = Some(err);
+                    ui.report_error(err);
                 }
             }
         }
@@ -514,21 +552,27 @@ impl WebFileIoHost {
         {
             match action {
                 WebFileAction::DownloadSave {
-                    tab_id, filename, ..
+                    tab_id,
+                    save_id,
+                    filename,
+                    ..
                 } => {
                     self.channel.push_event(WebFileEvent::Saved {
                         tab_id,
+                        save_id,
                         saved_name: filename,
                         handle_id: None,
                     });
                 }
                 WebFileAction::SaveAsDialog {
                     tab_id,
+                    save_id,
                     suggested_name,
                     ..
                 } => {
                     self.channel.push_event(WebFileEvent::Saved {
                         tab_id,
+                        save_id,
                         saved_name: suggested_name,
                         handle_id: None,
                     });
@@ -548,10 +592,19 @@ impl WebFileIoHost {
                         saved_name: filename,
                     });
                 }
+                WebFileAction::SaveHandle {
+                    tab_id, save_id, ..
+                } => {
+                    self.channel.push_event(WebFileEvent::SaveFailed {
+                        tab_id,
+                        save_id,
+                        message: "browser file picker is only available on wasm32 targets"
+                            .to_owned(),
+                    });
+                }
                 WebFileAction::OpenDialog
                 | WebFileAction::OpenRawDialog { .. }
-                | WebFileAction::OpenScriptDialog
-                | WebFileAction::SaveHandle { .. } => {
+                | WebFileAction::OpenScriptDialog => {
                     self.channel.push_event(WebFileEvent::Error(
                         "browser file picker is only available on wasm32 targets".to_owned(),
                     ));
@@ -570,7 +623,7 @@ impl WebFileIoHost {
             return;
         }
         if files.len() > MAX_OPEN_BATCH_FILES {
-            ui.last_command_error = Some(format!(
+            ui.report_error(format!(
                 "cannot open more than {MAX_OPEN_BATCH_FILES} files at once"
             ));
             return;
@@ -583,7 +636,7 @@ impl WebFileIoHost {
             let text = match validate_picked_utf8(file) {
                 Ok(t) => t,
                 Err(err) => {
-                    ui.last_command_error = Some(err);
+                    ui.report_error(err);
                     return;
                 }
             };
@@ -700,10 +753,9 @@ impl WebFileIoHost {
             }
         }
 
-        if last_err.is_some() {
-            ui.last_command_error = last_err;
-        } else {
-            ui.last_command_error = None;
+        match last_err {
+            Some(err) => ui.report_error(err),
+            None => ui.clear_error(),
         }
     }
 
@@ -812,7 +864,7 @@ C {res.sym} 0 0 0 0 {name=R1 value=10k}
         assert!(hosts.file.has_file_handle(ui.active_tab_id()));
         assert_eq!(hosts.file.cached_symbol_count(), 1);
         assert!(ui.session.library.contains_symbol("res.sym"));
-        assert_eq!(ui.last_command_error, None);
+        assert_eq!(ui.last_error(), None);
         assert!(!ui.is_active_dirty());
 
         // Verify companion symbol resolved properly for SPICE netlisting.
@@ -847,7 +899,7 @@ C {res.sym} 0 0 0 0 {name=R1 value=10k}
         );
         assert_eq!(ui.session.document_name.as_deref(), Some("board.sch"));
         assert!(ui.session.library.contains_symbol("res.sym"));
-        assert_eq!(ui.last_command_error, None);
+        assert_eq!(ui.last_error(), None);
     }
 
     #[test]
@@ -877,7 +929,7 @@ C {res.sym} 0 0 0 0 {name=R1 value=10k}
             // The same file again, despite the unsaved edit: just switch.
             file_host.apply_opened_batch(&mut ui, source, pick(SAMPLE_SCH));
             assert_eq!((ui.tab_count(), ui.active_tab_id()), (tabs, amp));
-            assert_eq!(ui.last_command_error, None, "{source:?}");
+            assert_eq!(ui.last_error(), None, "{source:?}");
 
             assert!(ui.switch_tab(0));
             let other = "v {xschem version=3.4.8}\nN 0 0 90 0 {lab=OTHER}\n";
@@ -886,7 +938,7 @@ C {res.sym} 0 0 0 0 {name=R1 value=10k}
             assert_eq!(ui.export_tab_text(amp, "xschem")?, edited);
             assert!(ui.is_active_dirty());
             assert_eq!(
-                ui.last_command_error.as_deref(),
+                ui.last_error(),
                 Some(
                     "`amp.sch` is already open. Close that tab to open another file with this name."
                 ),
@@ -908,6 +960,7 @@ C {res.sym} 0 0 0 0 {name=R1 value=10k}
             match action {
                 WebFileAction::SaveAsDialog {
                     tab_id,
+                    save_id,
                     native_text,
                     xschem_text,
                     ..
@@ -916,12 +969,14 @@ C {res.sym} 0 0 0 0 {name=R1 value=10k}
                     assert!(xschem_text.contains("xschem"));
                     channel.push_event(WebFileEvent::Saved {
                         tab_id,
+                        save_id,
                         saved_name: "edited.sch".to_owned(),
                         handle_id: Some(42),
                     });
                 }
                 WebFileAction::SaveHandle {
                     tab_id,
+                    save_id,
                     handle_id,
                     fallback_name,
                     ..
@@ -929,6 +984,7 @@ C {res.sym} 0 0 0 0 {name=R1 value=10k}
                     assert_eq!(handle_id, 42);
                     channel.push_event(WebFileEvent::Saved {
                         tab_id,
+                        save_id,
                         saved_name: fallback_name,
                         handle_id: Some(handle_id),
                     });
@@ -980,6 +1036,103 @@ C {res.sym} 0 0 0 0 {name=R1 value=10k}
             log[1],
             WebFileAction::SaveHandle { handle_id: 42, .. }
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn save_then_close_closes_for_a_written_file_but_not_for_a_download() -> Result<(), String> {
+        for handle_id in [Some(5), None] {
+            let file_host = WebFileIoHost::with_dispatcher(move |action, channel| {
+                if let WebFileAction::SaveAsDialog {
+                    tab_id, save_id, ..
+                } = action
+                {
+                    channel.push_event(WebFileEvent::Saved {
+                        tab_id,
+                        save_id,
+                        saved_name: "kept.fsch".to_owned(),
+                        handle_id,
+                    });
+                }
+            });
+            let mut hosts = WebHosts {
+                file: file_host,
+                ..WebHosts::new()
+            };
+            let mut ui = FerroSchemUi::new();
+            ui.open_new_tab();
+            ui.session
+                .execute("sch.wire.add", &json!({ "a": [0, 0], "b": [40, 0] }))
+                .map_err(|e| e.to_string())?;
+            assert!(!ui.request_close_tab(1));
+            // Enter answers the question with Save.
+            let ctx = egui::Context::default();
+            let enter = egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            };
+            for events in [Vec::new(), vec![enter]] {
+                let input = egui::RawInput {
+                    events,
+                    ..egui::RawInput::default()
+                };
+                let _ = ctx.run(input, |ctx| ui.ui(ctx));
+            }
+            handle_web_platform_requests(&mut ui, &mut hosts);
+            assert_eq!(hosts.file.pump_events(&mut ui), 1);
+            let notices = ui.toasts.texts().collect::<Vec<_>>();
+            if handle_id.is_some() {
+                assert_eq!(ui.tab_count(), 1);
+                assert!(notices.is_empty(), "{notices:?}");
+            } else {
+                assert_eq!(ui.tab_count(), 2);
+                assert!(!ui.is_active_dirty());
+                assert_eq!(
+                    notices,
+                    ["Downloaded kept.fsch. Check the file, then close the tab."]
+                );
+                // Saved, so closing now asks nothing.
+                assert!(ui.request_close_tab(1));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn save_as_that_is_cancelled_or_fails_leaves_the_tab_changed() -> Result<(), String> {
+        for failure in [None, Some("disk full")] {
+            let file_host = WebFileIoHost::with_dispatcher(move |action, channel| {
+                if let WebFileAction::SaveAsDialog {
+                    tab_id, save_id, ..
+                } = action
+                {
+                    channel.push_event(match failure {
+                        None => WebFileEvent::SaveCancelled { tab_id, save_id },
+                        Some(message) => WebFileEvent::SaveFailed {
+                            tab_id,
+                            save_id,
+                            message: message.to_owned(),
+                        },
+                    });
+                }
+            });
+            let mut hosts = WebHosts {
+                file: file_host,
+                ..WebHosts::new()
+            };
+            let mut ui = FerroSchemUi::new();
+            ui.session
+                .execute("sch.wire.add", &json!({ "a": [0, 0], "b": [40, 0] }))
+                .map_err(|e| e.to_string())?;
+            ui.request_save();
+            handle_web_platform_requests(&mut ui, &mut hosts);
+            assert_eq!(hosts.file.pump_events(&mut ui), 1);
+            assert!(ui.is_active_dirty());
+            assert_eq!(ui.last_error(), failure);
+        }
         Ok(())
     }
 
@@ -1038,7 +1191,7 @@ C {res.sym} 0 0 0 0 {name=R1 value=10k}
         ui.request_open_file();
         handle_web_platform_requests(&mut ui, &mut hosts);
         assert_eq!(hosts.file.pump_events(&mut ui), 1);
-        assert_eq!(ui.last_command_error, None);
+        assert_eq!(ui.last_error(), None);
     }
 
     #[test]
@@ -1059,8 +1212,7 @@ C {res.sym} 0 0 0 0 {name=R1 value=10k}
         assert_eq!(ui.tab_count(), initial_tabs);
         assert_eq!(ui.session.document_name, initial_doc);
         assert!(
-            ui.last_command_error
-                .as_deref()
+            ui.last_error()
                 .is_some_and(|msg| msg.contains("corrupt.sch"))
         );
     }

@@ -60,7 +60,11 @@ fn show_one(
     // describing the main panels.
     let mut own = ShellLayoutSnapshot::default();
     let output: Option<PanelOutput> = ui_state.with_pinned(key, |ui_state| {
-        let env = PanelEnv::new(canvas, layout, ui_state.has_schematic());
+        let env = PanelEnv::new(canvas, layout, ui_state.has_schematic()).with_edge_tabs(
+            ctx,
+            &ui_state.panels,
+            ui_state.last_layout.nav_pill_rect,
+        );
         let (mut shown, content) = panel_content(kind, ui_state.has_schematic());
         // The fallback body must be drawn without the schematic it stands for.
         shown.requires_schematic &= ui_state.has_schematic();

@@ -1,8 +1,8 @@
 # UI Component Library Plan (`crates/ui-egui`)
 
-Status: **Phase 1, the small session and phase 1.5 done (2026-12-12)**. Next: phase 2.
+Status: **Phases 1, 1.5 and 2 and the small session done (2026-12-12)**. Next: the data loss bug in `STATUS.md`, then schematic windows.
 Branch: `refactor/ui-components`.
-Input: `plan/briefs/ui-components-00-scout.md` and a direct read of all panel containers.
+Input: a scout report and a direct read of all panel containers.
 
 ## Goal
 One implementation per UI pattern, reused everywhere. When scattered versions merge, the shared

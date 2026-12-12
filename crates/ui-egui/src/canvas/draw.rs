@@ -13,8 +13,9 @@ use crate::app::FerroSchemUi;
 use crate::app::types::{ActiveTool, ShellLayoutSnapshot, SymbolDrawState};
 use crate::canvas::paint::{paint_dashed_or_solid_segment, to_pos2};
 use crate::canvas::snap::SnapKind;
+use crate::components::button::tool_button;
 use crate::inspector::symbol::layer_label;
-use crate::style::icons::{IconId, icon_label_button};
+use crate::style::icons::IconId;
 use crate::style::theme::UiTheme;
 
 /// Pending interactive shape/pin creation emitted by `canvas_draw` in one frame.
@@ -304,88 +305,89 @@ pub(crate) fn show_symbol_draw_ribbon(
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
     is_symbol: bool,
+    icons_only: bool,
 ) {
     if is_symbol {
-        if icon_label_button(
+        let response = tool_button(
             ui,
+            icons_only,
             IconId::Pin,
             "Pin [P]",
             ui_state.active_tool == ActiveTool::DrawPin,
-            theme.text_primary,
-        )
-        .clicked()
-        {
+            theme,
+        );
+        if response.clicked() {
             ui_state.set_tool(ActiveTool::DrawPin);
         }
-        layout.register("ribbon.tool.draw_pin");
+        layout.register_rect("ribbon.tool.draw_pin", response.rect);
     }
 
-    if icon_label_button(
+    let response = tool_button(
         ui,
+        icons_only,
         IconId::Line,
         "Line [L]",
         ui_state.active_tool == ActiveTool::DrawLine,
-        theme.text_primary,
-    )
-    .clicked()
-    {
+        theme,
+    );
+    if response.clicked() {
         ui_state.set_tool(ActiveTool::DrawLine);
     }
-    layout.register("ribbon.tool.draw_line");
+    layout.register_rect("ribbon.tool.draw_line", response.rect);
 
-    if icon_label_button(
+    let response = tool_button(
         ui,
+        icons_only,
         IconId::Rect,
         "Rect",
         ui_state.active_tool == ActiveTool::DrawRect,
-        theme.text_primary,
-    )
-    .clicked()
-    {
+        theme,
+    );
+    if response.clicked() {
         ui_state.set_tool(ActiveTool::DrawRect);
     }
-    layout.register("ribbon.tool.draw_rect");
+    layout.register_rect("ribbon.tool.draw_rect", response.rect);
 
     if is_symbol {
-        if icon_label_button(
+        let response = tool_button(
             ui,
+            icons_only,
             IconId::Arc,
             "Arc",
             ui_state.active_tool == ActiveTool::DrawArc,
-            theme.text_primary,
-        )
-        .clicked()
-        {
+            theme,
+        );
+        if response.clicked() {
             ui_state.set_tool(ActiveTool::DrawArc);
         }
-        layout.register("ribbon.tool.draw_arc");
+        layout.register_rect("ribbon.tool.draw_arc", response.rect);
 
-        if icon_label_button(
+        let response = tool_button(
             ui,
+            icons_only,
             IconId::Polygon,
             "Poly",
             ui_state.active_tool == ActiveTool::DrawPolygon,
-            theme.text_primary,
-        )
-        .clicked()
-        {
+            theme,
+        );
+        if response.clicked() {
             ui_state.set_tool(ActiveTool::DrawPolygon);
         }
-        layout.register("ribbon.tool.draw_polygon");
+        layout.register_rect("ribbon.tool.draw_polygon", response.rect);
     }
 
-    if icon_label_button(
+    let response = tool_button(
         ui,
+        icons_only,
         IconId::Text,
         "Text [T]",
         ui_state.active_tool == ActiveTool::DrawText,
-        theme.text_primary,
-    )
-    .clicked()
-    {
+        theme,
+    );
+    if response.clicked() {
         ui_state.set_tool(ActiveTool::DrawText);
     }
-    layout.register("ribbon.tool.draw_text");
+    layout.register_rect("ribbon.tool.draw_text", response.rect);
 
     match ui_state.active_tool {
         ActiveTool::DrawPin => {

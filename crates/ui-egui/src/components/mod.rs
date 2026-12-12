@@ -5,5 +5,8 @@
 //! `Session::execute` and never name a feature module.
 
 pub mod button;
+pub mod dialog;
 pub(crate) mod menu;
+pub mod overlay;
 pub mod panel;
+pub mod toast;

@@ -11,7 +11,7 @@ use ferroschem_core::LayerRole;
 use ferroschem_sim::{AnalysisMode, NativeNgspiceBackend, SimBackend, SimRequest};
 use ferroschem_ui_egui::{
     ActiveTool, AppView, BodeDisplayMode, FerroSchemUi, HomeSection, PlatformRequest, RibbonTab,
-    SimDelivery, SimRunStatus, WaveformThemeChoice, WaveformViewMode, WebBridgeHealth,
+    Severity, SimDelivery, SimRunStatus, WaveformThemeChoice, WaveformViewMode, WebBridgeHealth,
     WebSimBackendMode, builtin_samples,
 };
 use ferroschem_waveform::{PlotTheme, render_plot_png, render_plot_svg};
@@ -275,7 +275,7 @@ fn waveform_viewer_switches_docked_floating_fullpage_and_adjusts_layout_rects()
 
     // Multi-point dataset auto-opens SplitRight, collapses Inspector, and reduces canvas width.
     assert_eq!(app.waveform_mode(), WaveformViewMode::SplitRight);
-    assert!(app.inspector_collapsed);
+    assert!(app.panels.inspector.collapsed);
     let out_split = run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!(!out_split.shapes.is_empty());
     let split_wave = app
@@ -291,7 +291,7 @@ fn waveform_viewer_switches_docked_floating_fullpage_and_adjusts_layout_rects()
 
     // Switch to SplitBottom -> restores Inspector and reduces schematic canvas height.
     app.set_waveform_mode(WaveformViewMode::SplitBottom);
-    assert!(!app.inspector_collapsed);
+    assert!(!app.panels.inspector.collapsed);
     let out_bot = run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!(!out_bot.shapes.is_empty());
     let bot_wave = app
@@ -623,7 +623,7 @@ fn waveforms_tab_group_prefer_tab_probing_op_table_and_zoom_pane_controls()
     app.probe_net("VMID", false);
     assert_eq!(app.waveform_mode(), WaveformViewMode::Closed);
     assert_eq!(app.waveform_ui.unread_probes, 1);
-    assert!(app.waveform_ui.probe_toast.is_some());
+    assert!(app.probe_notice().is_some());
 
     app.set_waveform_mode(WaveformViewMode::FullPage);
     assert_eq!(app.waveform_ui.unread_probes, 0);
@@ -829,7 +829,7 @@ fn probe_tool_current_clamp_differential_drag_and_alt_power_live_ngspice()
         "expected i(R1) trace after clicking R1; panes: {:?}",
         app.waveform_ui.panes
     );
-    assert!(app.last_command_error.is_none());
+    assert!(app.last_error().is_none());
 
     // 2. Drag from wire VIN -> wire VOUT -> Differential voltage probe `v(VIN) - v(VOUT)`.
     drag_between(&mut app, &ctx, vin_sp, vout_sp);
@@ -838,7 +838,7 @@ fn probe_tool_current_clamp_differential_drag_and_alt_power_live_ngspice()
         "expected differential trace after drag; panes: {:?}",
         app.waveform_ui.panes
     );
-    assert!(app.last_command_error.is_none());
+    assert!(app.last_error().is_none());
 
     // 3. Alt+Hover + Alt+Click on R1 body -> Instantaneous power probe `(v(VIN) - v(VOUT)) * i(R1)`.
     let mut hover_pwr = default_input(1280.0, 800.0);
@@ -1137,12 +1137,17 @@ fn raw_only_error_clears_on_backend_switch_and_never_overlaps_probe_toast()
         Err("Simulation execution is disabled in `.raw File Import Only` mode.".to_owned()),
     );
     assert!(
-        app.last_command_error.is_some(),
+        app.last_error().is_some(),
         "RawOnly F5 run must surface error toast"
     );
 
     // Show simultaneous probe toast and let anchored Areas settle across 2 frames.
-    app.waveform_ui.probe_toast = Some(("Probed v(VOUT) in Waveforms tab".to_owned(), 10));
+    app.toasts.push_in(
+        app.active_tab_id(),
+        "probe",
+        Severity::Info,
+        "Probed v(VOUT) in Waveforms tab",
+    );
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
@@ -1156,11 +1161,12 @@ fn raw_only_error_clears_on_backend_switch_and_never_overlaps_probe_toast()
         .get("toast.probe")
         .copied()
         .ok_or("missing toast.probe rect")?;
+    // The newest message is nearest the bottom, and the two do not overlap.
     assert!(
         err_rect.top() > 500.0
             && !err_rect.intersects(probe_rect)
-            && probe_rect.bottom() <= err_rect.top(),
-        "probe toast ({probe_rect:?}) must stack cleanly above bottom error toast ({err_rect:?})"
+            && err_rect.bottom() <= probe_rect.top(),
+        "newer probe toast ({probe_rect:?}) must stack below the older error toast ({err_rect:?})"
     );
 
     // Switching back to In-Browser clears stale RawOnly error immediately.
@@ -1177,9 +1183,9 @@ fn raw_only_error_clears_on_backend_switch_and_never_overlaps_probe_toast()
         "clicking In-Browser button ({wasm_btn:?}) must switch mode"
     );
     assert!(
-        app.last_command_error.is_none(),
+        app.last_error().is_none(),
         "switching backend away from RawOnly must clear stale error toast (err={:?})",
-        app.last_command_error
+        app.last_error()
     );
     Ok(())
 }

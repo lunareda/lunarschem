@@ -4,7 +4,7 @@
 mod dock_support;
 
 use dock_support::{Harness, RAW};
-use egui::{Key, Modifiers, Vec2};
+use egui::{Key, Modifiers};
 use ferroschem_ui_egui::{
     PanelId, PanelPlacement, PlatformRequest, ProbeRequest, RibbonTab, SimDelivery,
     WaveformViewMode,
@@ -289,42 +289,6 @@ fn only_switching_among_documents_opens_and_closes_nothing() -> Result<(), Strin
     Ok(())
 }
 
-#[test]
-fn a_tab_of_a_document_that_became_a_symbol_can_be_closed() -> Result<(), String> {
-    let mut h = Harness::new();
-    open_tab(&mut h, PanelId::Netlist);
-    h.app
-        .session
-        .execute("doc.new", &serde_json::json!({ "kind": "symbol" }))
-        .map_err(|e| e.to_string())?;
-    h.idle(5);
-    assert!(h.has("panel.no_schematic"));
-    h.click("netlist_preview.top_tab.close")?;
-    assert!(h.app.pinned_panels().is_empty());
-    Ok(())
-}
-
-#[test]
-fn panel_tabs_fit_a_narrow_window() -> Result<(), String> {
-    let mut h = Harness::new();
-    open_tab(&mut h, WAVES);
-    let b = open(&mut h, "a_rather_long_schematic_name.fsch")?;
-    open_tab(&mut h, WAVES);
-    open_tab(&mut h, PanelId::Netlist);
-    h.size = Vec2::new(640.0, 740.0);
-    h.idle(60);
-    // The selected tab is scrolled into view, clear of the New Tab button.
-    let shown = h.control("netlist_preview.top_tab")?;
-    let plus = h.control("top.tab.new")?;
-    assert!(
-        shown.width() > 10.0 && shown.right() <= plus.left(),
-        "{shown:?} {plus:?}"
-    );
-    assert!(plus.right() <= 640.0);
-    assert_eq!(h.app.active_tab_id(), b);
-    Ok(())
-}
-
 /// A has a Waveforms tab, B uses the shared dock. Returns A with B active.
 fn tab_on_a_dock_on_b(h: &mut Harness) -> Result<u64, String> {
     let a = h.app.active_tab_id();
@@ -392,10 +356,10 @@ fn a_symbol_says_why_it_has_no_panel_tab() -> Result<(), String> {
         ),
         (PanelId::Erc, "Open a schematic to use the ERC diagnostics."),
     ] {
-        h.app.last_command_error = None;
+        h.app.clear_error();
         h.app.set_panel_placement(kind, PanelPlacement::FullTab);
         h.app.open_panel(kind);
-        assert_eq!(h.app.last_command_error.as_deref(), Some(message));
+        assert_eq!(h.app.last_error(), Some(message));
     }
     Ok(())
 }
