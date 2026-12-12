@@ -21,27 +21,15 @@ struct HighlightPalette {
 
 impl HighlightPalette {
     fn from_theme(theme: &UiTheme) -> Self {
-        let is_dark = theme.surface_base.r() < 128;
-        if is_dark {
-            Self {
-                plain: theme.text_primary,
-                keyword: Color32::from_rgb(0x93, 0xc5, 0xfd),
-                builtin: theme.accent,
-                string: Color32::from_rgb(0x86, 0xef, 0xac),
-                comment: theme.text_muted,
-                number: Color32::from_rgb(0xfd, 0xba, 0x74),
-                variable: Color32::from_rgb(0x67, 0xe8, 0xf9),
-            }
-        } else {
-            Self {
-                plain: theme.text_primary,
-                keyword: Color32::from_rgb(0x1d, 0x4e, 0xd8),
-                builtin: theme.accent,
-                string: Color32::from_rgb(0x15, 0x80, 0x3d),
-                comment: theme.text_muted,
-                number: Color32::from_rgb(0xc2, 0x41, 0x0c),
-                variable: Color32::from_rgb(0x0f, 0x76, 0x6e),
-            }
+        let syntax = theme.syntax();
+        Self {
+            plain: theme.text_primary,
+            keyword: syntax.keyword,
+            builtin: theme.accent,
+            string: syntax.string,
+            comment: theme.text_muted,
+            number: syntax.number,
+            variable: syntax.type_name,
         }
     }
 }
@@ -415,26 +403,6 @@ pub fn highlight_script_layout_job(
     job
 }
 
-/// Compute `(1-based logical line number, local galley Y offset)` pairs for every
-/// logical line start in `galley`, skipping soft-wrapped continuation rows.
-#[must_use]
-pub fn wrapped_line_number_offsets(galley: &egui::Galley) -> Vec<(usize, f32)> {
-    let mut out = Vec::new();
-    let mut line_no = 1usize;
-    for (idx, row) in galley.rows.iter().enumerate() {
-        let is_new_logical_line = idx == 0
-            || galley
-                .rows
-                .get(idx - 1)
-                .is_some_and(|prev| prev.ends_with_newline);
-        if is_new_logical_line {
-            out.push((line_no, row.rect.min.y));
-            line_no += 1;
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -474,7 +442,7 @@ mod tests {
                 "expected soft wrap, got {} rows",
                 galley.rows.len()
             );
-            let offsets = wrapped_line_number_offsets(&galley);
+            let offsets = crate::components::code_view::line_starts(&galley);
             let nums: Vec<usize> = offsets.iter().map(|(n, _)| *n).collect();
             assert_eq!(nums, vec![1, 2, 3]);
             assert!(offsets[2].1 > offsets[1].1);

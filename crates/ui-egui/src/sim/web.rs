@@ -7,6 +7,7 @@ use egui::RichText;
 
 use crate::app::FerroSchemUi;
 use crate::app::types::{ShellLayoutSnapshot, WebBridgeHealth, WebSimBackendMode};
+use crate::components::segmented::Segmented;
 use crate::style::theme::UiTheme;
 
 /// Render Web simulation backend selector + Local Bridge health/token controls.
@@ -27,18 +28,20 @@ pub(crate) fn show_web_sim_backend_controls(
         theme,
     ));
     let mut mode_changed = false;
-    ui.horizontal_wrapped(|ui| {
-        for mode in WebSimBackendMode::all() {
-            let resp = ui.selectable_label(cfg.mode == mode, mode.label());
-            if resp.clicked() {
-                if cfg.mode != mode {
-                    mode_changed = true;
-                }
-                cfg.mode = mode;
-            }
-            layout.register_rect(format!("{id_prefix}.backend.{}", mode.slug()), resp.rect);
-        }
-    });
+    let modes = Segmented::new(Some(cfg.mode))
+        .options(
+            WebSimBackendMode::all()
+                .into_iter()
+                .map(|mode| (mode, mode.label())),
+        )
+        .show(ui, theme);
+    if let Some(mode) = modes.picked {
+        mode_changed = cfg.mode != mode;
+        cfg.mode = mode;
+    }
+    for (mode, resp) in &modes.options {
+        layout.register_rect(format!("{id_prefix}.backend.{}", mode.slug()), resp.rect);
+    }
     ui.label(
         RichText::new(cfg.mode.summary())
             .small()

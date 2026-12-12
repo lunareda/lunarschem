@@ -9,21 +9,12 @@ use crate::app::FerroSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::canvas::HitTarget;
 use crate::components::panel::PanelView;
+use crate::components::segmented::Segmented;
+use crate::components::select::LAYERS;
+use crate::components::select_list::{ListRow, list_row};
 use crate::style::icons::{IconId, icon_button, icon_label_button};
 use crate::style::theme::UiTheme;
 use crate::style::typography::section_heading;
-
-fn layer_list() -> [(LayerRole, &'static str); 7] {
-    [
-        (LayerRole::Wire, "Wires"),
-        (LayerRole::SymbolBody, "Symbol Body"),
-        (LayerRole::Pin, "Pins"),
-        (LayerRole::Text, "Text"),
-        (LayerRole::PinAnnotation, "Pin Numbers"),
-        (LayerRole::NetAnnotation, "Net Labels"),
-        (LayerRole::SimAnnotation, "Sim Back-Annotation"),
-    ]
-}
 
 /// Body of the `Browser` panel (Palette, Layers, Instances, Nets, Ports).
 pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
@@ -41,21 +32,20 @@ fn show_browser_body(
     layout: &mut ShellLayoutSnapshot,
 ) {
     ui.label(section_heading("Canvas Palette", theme));
-    ui.horizontal(|ui| {
-        for (preset, short) in [
+    let palettes = Segmented::new(Some(ui_state.palette_preset))
+        .single_line()
+        .options([
             (PalettePreset::DarkIc, "Dark"),
             (PalettePreset::LightCad, "Light"),
             (PalettePreset::Paper, "Paper"),
-        ] {
-            if ui
-                .selectable_label(ui_state.palette_preset == preset, short)
-                .clicked()
-            {
-                ui_state.set_palette(preset);
-            }
-            layout.register(format!("browser.palette.{}", preset.as_str()));
-        }
-    });
+        ])
+        .show(ui, theme);
+    if let Some(preset) = palettes.picked {
+        ui_state.set_palette(preset);
+    }
+    for (preset, resp) in &palettes.options {
+        layout.register_rect(format!("browser.palette.{}", preset.as_str()), resp.rect);
+    }
 
     ui.add_space(6.0);
     ui.label(section_heading("Layers", theme));
@@ -94,17 +84,21 @@ fn show_browser_body(
                     .trim_end_matches(".sym");
                 let selected = ui_state.session.selection.instances.contains(&idx);
                 ui.horizontal(|ui| {
-                    if ui.selectable_label(selected, name).clicked() {
+                    let mut row = ListRow::new(name);
+                    if sym_short != name {
+                        row = row.trailing(sym_short);
+                    }
+                    let descend_room = 26.0;
+                    let row_ui_w = (ui.available_width() - descend_room).max(60.0);
+                    let resp = ui
+                        .allocate_ui(egui::vec2(row_ui_w, ui.spacing().interact_size.y), |ui| {
+                            list_row(ui, &row, selected, theme)
+                        })
+                        .inner;
+                    if resp.clicked() {
                         selected_inst = Some(idx);
                     }
-                    layout.register(format!("browser.instance.{idx}"));
-                    if sym_short != name {
-                        ui.label(
-                            egui::RichText::new(sym_short)
-                                .font(crate::style::typography::small_mono_font_id(ui))
-                                .color(theme.text_muted),
-                        );
-                    }
+                    layout.register_rect(format!("browser.instance.{idx}"), resp.rect);
                     if ferroschem_render::resolve_subcircuit_sheet(
                         inst,
                         &ui_state.session.resolver(),
@@ -230,9 +224,13 @@ fn show_browser_body(
             let mut selected_hit: Option<HitTarget> = None;
             for (idx, pin) in sym.pins.iter().enumerate() {
                 let selected = ui_state.session.selection.pins.contains(&idx);
-                if ui
-                    .selectable_label(selected, format!("{} ({})", pin.name, pin.dir.as_str()))
-                    .clicked()
+                if list_row(
+                    ui,
+                    &ListRow::new(&format!("{} ({})", pin.name, pin.dir.as_str())),
+                    selected,
+                    theme,
+                )
+                .clicked()
                 {
                     selected_hit = Some(HitTarget::Pin(idx));
                 }
@@ -249,15 +247,16 @@ fn show_browser_body(
                 ui.label(section_heading(format!("Shapes ({shape_total})"), theme));
                 for (idx, l) in sym.graphics.lines.iter().enumerate() {
                     let selected = ui_state.session.selection.lines.contains(&idx);
-                    if ui
-                        .selectable_label(
-                            selected,
-                            format!(
-                                "Line #{idx} ({:.0},{:.0})->({:.0},{:.0})",
-                                l.a.x, l.a.y, l.b.x, l.b.y
-                            ),
-                        )
-                        .clicked()
+                    if list_row(
+                        ui,
+                        &ListRow::new(&format!(
+                            "Line #{idx} ({:.0},{:.0})->({:.0},{:.0})",
+                            l.a.x, l.a.y, l.b.x, l.b.y
+                        )),
+                        selected,
+                        theme,
+                    )
+                    .clicked()
                     {
                         selected_hit = Some(HitTarget::Line(idx));
                     }
@@ -265,15 +264,16 @@ fn show_browser_body(
                 }
                 for (idx, r) in sym.graphics.rects.iter().enumerate() {
                     let selected = ui_state.session.selection.rects.contains(&idx);
-                    if ui
-                        .selectable_label(
-                            selected,
-                            format!(
-                                "Rect #{idx} ({:.0},{:.0})..({:.0},{:.0})",
-                                r.a.x, r.a.y, r.b.x, r.b.y
-                            ),
-                        )
-                        .clicked()
+                    if list_row(
+                        ui,
+                        &ListRow::new(&format!(
+                            "Rect #{idx} ({:.0},{:.0})..({:.0},{:.0})",
+                            r.a.x, r.a.y, r.b.x, r.b.y
+                        )),
+                        selected,
+                        theme,
+                    )
+                    .clicked()
                     {
                         selected_hit = Some(HitTarget::Rect(idx));
                     }
@@ -281,15 +281,16 @@ fn show_browser_body(
                 }
                 for (idx, a) in sym.graphics.arcs.iter().enumerate() {
                     let selected = ui_state.session.selection.arcs.contains(&idx);
-                    if ui
-                        .selectable_label(
-                            selected,
-                            format!(
-                                "Arc #{idx} ({:.0},{:.0}) r={:.0}",
-                                a.center.x, a.center.y, a.radius
-                            ),
-                        )
-                        .clicked()
+                    if list_row(
+                        ui,
+                        &ListRow::new(&format!(
+                            "Arc #{idx} ({:.0},{:.0}) r={:.0}",
+                            a.center.x, a.center.y, a.radius
+                        )),
+                        selected,
+                        theme,
+                    )
+                    .clicked()
                     {
                         selected_hit = Some(HitTarget::Arc(idx));
                     }
@@ -297,9 +298,13 @@ fn show_browser_body(
                 }
                 for (idx, p) in sym.graphics.polygons.iter().enumerate() {
                     let selected = ui_state.session.selection.polygons.contains(&idx);
-                    if ui
-                        .selectable_label(selected, format!("Poly #{idx} ({} pts)", p.points.len()))
-                        .clicked()
+                    if list_row(
+                        ui,
+                        &ListRow::new(&format!("Poly #{idx} ({} pts)", p.points.len())),
+                        selected,
+                        theme,
+                    )
+                    .clicked()
                     {
                         selected_hit = Some(HitTarget::Polygon(idx));
                     }
@@ -308,9 +313,13 @@ fn show_browser_body(
                 for (idx, t) in sym.graphics.texts.iter().enumerate() {
                     let selected = ui_state.session.selection.texts.contains(&idx);
                     let preview: String = t.text.chars().take(18).collect();
-                    if ui
-                        .selectable_label(selected, format!("Text #{idx} \"{preview}\""))
-                        .clicked()
+                    if list_row(
+                        ui,
+                        &ListRow::new(&format!("Text #{idx} \"{preview}\"")),
+                        selected,
+                        theme,
+                    )
+                    .clicked()
                     {
                         selected_hit = Some(HitTarget::Text(idx));
                     }
@@ -341,7 +350,11 @@ fn show_layer_toggles(
         *drag_target = None;
     }
 
-    for (role, label) in layer_list() {
+    for (role, label) in LAYERS
+        .iter()
+        .filter(|info| info.hideable)
+        .map(|info| (info.role, info.name))
+    {
         let visible = !hidden_layers.contains(&role);
         let icon = if visible { IconId::Eye } else { IconId::EyeOff };
         let color = if visible {

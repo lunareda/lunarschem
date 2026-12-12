@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Workspace maintenance tasks (`cargo xtask layers`, `cargo xtask brand-check`,
+//! `cargo xtask ui-components`,
 //! `cargo xtask web`, `cargo xtask ngspice-wasm`).
 use std::{fs, process::ExitCode};
 
@@ -7,6 +8,7 @@ mod brand;
 mod brand_git;
 mod icons;
 mod ngspice_wasm;
+mod ui_guard;
 mod web;
 
 /// (crate dir, layer). A crate may only depend on ferroschem crates of a lower layer.
@@ -33,10 +35,13 @@ fn main() -> ExitCode {
     match args.get(1).map(String::as_str) {
         Some("layers") => layers(),
         Some("brand-check") => brand::run_brand_check(args.get(2..).unwrap_or(&[])),
+        Some("ui-components") => ui_guard::run_ui_guard(),
         Some("web") => web::run_web(args.get(2..).unwrap_or(&[])),
         Some("ngspice-wasm") => ngspice_wasm::run_ngspice_wasm(args.get(2..).unwrap_or(&[])),
         _ => {
-            eprintln!("usage: cargo xtask <layers|brand-check|web|ngspice-wasm> [options]");
+            eprintln!(
+                "usage: cargo xtask <layers|brand-check|ui-components|web|ngspice-wasm> [options]"
+            );
             ExitCode::FAILURE
         }
     }

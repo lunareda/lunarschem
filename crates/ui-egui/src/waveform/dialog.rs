@@ -254,6 +254,7 @@ pub(crate) fn show_axis_edit_dialog(
     let enter_pressed =
         ui_state.front_dialog == Some(owner) && ctx.input(|i| i.key_pressed(Key::Enter));
 
+    // ui-components: allow: the axis dialog is a movable, non-modal window
     let mut window = egui::Window::new(title)
         .id(window_id)
         .order(Order::Foreground)

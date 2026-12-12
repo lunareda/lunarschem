@@ -520,8 +520,7 @@ fn preferences_typography_controls_register_and_scale_workspace_chrome() -> Resu
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
     for key in [
-        "prefs.font.ui.inter",
-        "prefs.font.ui.ibm_plex_sans",
+        "prefs.font.ui",
         "prefs.font.code.jetbrains_mono",
         "prefs.font.code.hack",
         "prefs.font.ui_size",

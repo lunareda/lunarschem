@@ -93,7 +93,37 @@ impl Default for UiTheme {
     }
 }
 
+/// Colours for code views (netlist, script console). Plain text, comments and
+/// directives use the theme's text and accent tokens; these four add the rest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SyntaxColors {
+    pub keyword: Color32,
+    pub type_name: Color32,
+    pub string: Color32,
+    pub number: Color32,
+}
+
 impl UiTheme {
+    /// Syntax colours for code views, light or dark to match the theme.
+    #[must_use]
+    pub fn syntax(&self) -> SyntaxColors {
+        if self.is_dark {
+            SyntaxColors {
+                keyword: Color32::from_rgb(0x93, 0xc5, 0xfd),
+                type_name: Color32::from_rgb(0x67, 0xe8, 0xf9),
+                string: Color32::from_rgb(0x86, 0xef, 0xac),
+                number: Color32::from_rgb(0xfd, 0xba, 0x74),
+            }
+        } else {
+            SyntaxColors {
+                keyword: Color32::from_rgb(0x1d, 0x4e, 0xd8),
+                type_name: Color32::from_rgb(0x0f, 0x76, 0x6e),
+                string: Color32::from_rgb(0x15, 0x80, 0x3d),
+                number: Color32::from_rgb(0xc2, 0x41, 0x0c),
+            }
+        }
+    }
+
     /// Resolve design tokens for a [`UiThemeId`].
     #[must_use]
     pub const fn from_id(id: UiThemeId) -> Self {
@@ -272,27 +302,6 @@ impl UiTheme {
             .fill(self.surface_base)
             .stroke(Stroke::new(1.0_f32, self.border_subtle))
             .inner_margin(Margin::symmetric(10, 6))
-    }
-
-    /// Grounded charcoal sidebar frame for the Home navigation rail.
-    pub fn rail_frame(&self) -> Frame {
-        let fill = if self.is_dark {
-            Color32::from_rgb(
-                self.surface_base.r().saturating_sub(4),
-                self.surface_base.g().saturating_sub(4),
-                self.surface_base.b().saturating_sub(5),
-            )
-        } else {
-            Color32::from_rgb(
-                self.surface_base.r().saturating_sub(8),
-                self.surface_base.g().saturating_sub(7),
-                self.surface_base.b().saturating_sub(5),
-            )
-        };
-        Frame::new()
-            .fill(fill)
-            .stroke(Stroke::new(1.0_f32, self.border_subtle))
-            .inner_margin(Margin::symmetric(14, 12))
     }
 }
 

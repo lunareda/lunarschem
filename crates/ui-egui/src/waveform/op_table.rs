@@ -6,6 +6,7 @@ use ferroschem_waveform::{Plot, Signal, SignalData, format_si};
 
 use crate::app::FerroSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
+use crate::components::search_box::SearchBox;
 use crate::style::theme::UiTheme;
 use crate::style::typography::{muted_caption, panel_title, section_heading_style};
 
@@ -41,11 +42,10 @@ pub(crate) fn show_op_table_view(
         ui.label(panel_title("DC Operating Point", theme));
         ui.label(muted_caption(format!("({total_shown} signals)"), theme));
         ui.separator();
-        ui.add(
-            egui::TextEdit::singleline(&mut ui_state.waveform_ui.op_filter)
-                .hint_text("Filter nodes / devices...")
-                .desired_width(160.0),
-        );
+        SearchBox::new(&mut ui_state.waveform_ui.op_filter)
+            .hint("Filter nodes / devices...")
+            .width(160.0)
+            .show(ui, theme);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if ui
                 .button("Plot Lines")

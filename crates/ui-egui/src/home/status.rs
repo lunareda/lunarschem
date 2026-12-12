@@ -20,8 +20,8 @@ use crate::style::icons::{IconId, icon_label_button};
 use crate::style::theme::UiTheme;
 use crate::style::typography::{muted_caption, section_heading, small_mono_font_id};
 
-/// Render the full-width bottom Environment & Tools multi-column grid + detailed PDKs row.
-pub(crate) fn show_environment_status_panel(
+/// The Environment page: the tool status cards with Refresh and the last-checked time.
+pub(crate) fn show_environment_page(
     ui_state: &mut FerroSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
@@ -50,6 +50,7 @@ pub(crate) fn show_environment_status_panel(
             .inner;
         if refresh_resp.clicked() {
             ui_state.request_refresh_environment_status();
+            ui_state.home_ui.request_missing_check();
         }
         layout.register_rect("home.status.refresh", refresh_resp.rect);
 
@@ -250,8 +251,16 @@ pub(crate) fn show_environment_status_panel(
         ui_state.open_panel(crate::PanelId::Assistant);
         ui_state.view = AppView::Workspace;
     }
+}
 
-    ui.add_space(6.0);
+/// The Libraries page: PDKs and symbol libraries, Import Library and PDK variables.
+pub(crate) fn show_libraries_page(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut egui::Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+) {
+    let avail_w = ui.available_width().max(180.0);
     show_pdk_libraries_row(ui_state, ui, theme, layout, avail_w);
 }
 
@@ -491,7 +500,7 @@ const fn library_kind_label(kind: LibraryKind) -> &'static str {
     }
 }
 
-fn derive_ai_status(ui_state: &FerroSchemUi) -> ToolProbeStatus {
+pub(crate) fn derive_ai_status(ui_state: &FerroSchemUi) -> ToolProbeStatus {
     if !ui_state.show_ai_features {
         return ToolProbeStatus::Disabled {
             detail: "Hidden (enable in Preferences -> Show AI features)".to_owned(),
@@ -518,7 +527,12 @@ fn derive_ai_status(ui_state: &FerroSchemUi) -> ToolProbeStatus {
     }
 }
 
-fn render_tool_row(ui: &mut egui::Ui, name: &str, status: &ToolProbeStatus, theme: &UiTheme) {
+pub(crate) fn render_tool_row(
+    ui: &mut egui::Ui,
+    name: &str,
+    status: &ToolProbeStatus,
+    theme: &UiTheme,
+) {
     let color = status_color(status, theme);
     ui.horizontal(|ui| {
         let (dot_rect, _) = ui.allocate_exact_size(Vec2::splat(8.0), egui::Sense::hover());

@@ -5,8 +5,17 @@
 //! `Session::execute` and never name a feature module.
 
 pub mod button;
+pub mod card_header;
+pub mod code_view;
 pub mod dialog;
+pub mod form;
 pub(crate) mod menu;
 pub mod overlay;
 pub mod panel;
+pub mod search_box;
+pub mod section;
+pub mod segmented;
+pub mod select;
+pub mod select_list;
+pub mod status;
 pub mod toast;

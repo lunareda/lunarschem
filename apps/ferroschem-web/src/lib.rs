@@ -68,6 +68,7 @@ mod wasm_entry {
             let before_unload = BeforeUnloadGuard::install();
             let online_guard = OnlineStatusGuard::install(ctx.clone());
             let mut ui = FerroSchemUi::new();
+            ui.clock = || (js_sys::Date::now() / 1000.0) as u64;
             ui.enable_web_sim();
             hosts.storage.request_bootstrap(&ui);
             hosts.runtime_probe.trigger_probe();

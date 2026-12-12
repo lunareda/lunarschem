@@ -61,13 +61,13 @@ with `SPDX-License-Identifier: GPL-3.0-or-later`. Not affiliated with xschem or 
   use egui/eframe/winit/wgpu/rfd. The UI crate is swappable.
 - Apps: `apps/ferroschem-desktop` (native, `rfd` file dialogs, `platform_io.rs`),
   `apps/ferroschem-web` (wasm32, browser storage and downloads), `apps/ferroschem-cli`.
-- `xtask/`: `layers`, `brand-check`, `web`, `ngspice-wasm`. `python/`: Python package.
+- `xtask/`: `layers`, `brand-check`, `ui-components`, `web`, `ngspice-wasm`. `python/`: Python package.
   `docs/`: the learning handbook. `plan/`: status, plans, ADRs.
 
 ## Commands
 ```sh
 # full check before finishing any task
-cargo fmt --check && cargo clippy --workspace --all-targets && cargo test --workspace && cargo xtask layers && cargo xtask brand-check
+cargo fmt --check && cargo clippy --workspace --all-targets && cargo test --workspace && cargo xtask layers && cargo xtask brand-check && cargo xtask ui-components
 
 cargo xtask brand-check --message .git/COMMIT_EDITMSG   # a commit message
 cargo xtask brand-check --commits origin/main..HEAD     # commits about to be pushed
@@ -114,6 +114,12 @@ A crash loses a user's design and outranks feature work.
   file (ADR 0015).
 - Compatibility first: xschem `.sch`/`.sym` files round-trip, and netlists are diffed against
   xschem output in tests.
+
+## UI components
+- In `crates/ui-egui`, build on `components/` and theme tokens from `style/`; no raw `egui::Window`,
+  `egui::Area` or hard-coded colours elsewhere (`cargo xtask ui-components` fails on them). The
+  canvas and waveform plot painter are allowed; other exceptions carry
+  `// ui-components: allow: <reason>`. Keep control ids when moving a widget onto a component.
 
 ## Tests: few and meaningful
 - Add a test only if it protects user data, prevents a crash, guards a bug that really happened,

@@ -51,7 +51,7 @@ fn results_reopen_waveforms_where_they_are_preferred() {
 fn ribbon_switcher_moves_a_docked_viewer_without_drawing_it_twice() -> Result<(), String> {
     let mut h = Harness::new();
     h.app.deliver_raw_import("test.raw", RAW);
-    h.app.ribbon_tab = ferroschem_ui_egui::RibbonTab::Simulate;
+    h.app.toolbar_menu.open = Some(ferroschem_ui_egui::ToolMenu::Simulate);
     h.idle(5);
     for (id, mode) in [
         ("ribbon.sim.wave.floating", WaveformViewMode::Floating),

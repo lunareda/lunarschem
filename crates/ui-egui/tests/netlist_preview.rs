@@ -5,7 +5,7 @@
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect};
 use ferroschem_ui_egui::{
     FerroSchemUi, NetlistExportFormat, PlatformRequest, UiTheme, UiThemeId,
-    netlist::highlight::{format_line_numbers, highlight_netlist_layout_job},
+    netlist::highlight::highlight_netlist_layout_job,
 };
 
 fn run_frame(
@@ -209,5 +209,4 @@ fn netlist_highlight_preserves_text_and_line_numbers() {
     let job = highlight_netlist_layout_job(sample, NetlistExportFormat::Vhdl, &dark, 12.5);
     assert_eq!(job.text, sample);
     assert!(job.sections.len() >= 4);
-    assert_eq!(format_line_numbers(4), "1\n2\n3\n4");
 }

@@ -3,16 +3,18 @@
 
 use egui::text::{CCursor, CCursorRange};
 use egui::{
-    Align, Align2, CursorIcon, Frame, Id, Key, Layout, Margin, Modifiers, Pos2, RichText, Sense,
-    Stroke, TextEdit, Ui, Vec2,
+    Align, CursorIcon, Id, Key, Layout, Modifiers, Pos2, RichText, Sense, Stroke, TextEdit, Ui,
+    Vec2,
 };
 
 use crate::app::FerroSchemUi;
 use crate::app::types::{PythonRunStatus, primary_mod_label};
 use crate::components::button::{ButtonVariant, UiButton};
+use crate::components::code_view::CodeView;
 use crate::components::menu::menu_button;
 use crate::components::panel::{PanelFrame, PanelView, SlotRoom, slots_fit_header};
-use crate::script::highlight::{highlight_script_layout_job, wrapped_line_number_offsets};
+use crate::components::segmented::Segmented;
+use crate::script::highlight::highlight_script_layout_job;
 use crate::script::snippets::{ScriptLang, starter_snippets};
 use crate::style::icons::{IconId, icon_label_button};
 use crate::style::typography::{code_font_id, small_mono_font_id};
@@ -67,12 +69,14 @@ fn header_lead(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<
 /// `Lua | Tcl` pills and the starter snippet menu.
 fn language_controls(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     let mut picked: Option<(ScriptLang, &'static str)> = None;
-    for lang in [ScriptLang::Lua, ScriptLang::Tcl] {
-        let selected = ui_state.script_console.lang == lang;
-        let resp = ui.selectable_label(selected, lang.label());
-        if resp.clicked() {
-            ui_state.script_console.lang = lang;
-        }
+    let langs = Segmented::new(Some(ui_state.script_console.lang))
+        .single_line()
+        .options([ScriptLang::Lua, ScriptLang::Tcl].map(|lang| (lang, lang.label())))
+        .show(ui, frame.theme);
+    if let Some(lang) = langs.picked {
+        ui_state.script_console.lang = lang;
+    }
+    for (lang, resp) in &langs.options {
         frame
             .layout
             .register_rect(format!("script_console.lang.{}", lang.as_str()), resp.rect);
@@ -132,7 +136,6 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     let mut cancel_py_clicked = false;
     let mut clear_clicked = false;
     let is_web = ui_state.web_sim.is_some();
-    let mut next_editor_focus = false;
 
     ui.separator();
 
@@ -145,89 +148,36 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
         (split_avail * ui_state.script_console.editor_fraction).clamp(min_editor, max_editor);
 
     let editor_font = code_font_id(ui);
-    let editor_font_size = editor_font.size;
     let active_lang = ui_state.script_console.lang;
     let theme_snapshot = *theme;
 
-    Frame::new()
-        .fill(theme.surface_base)
-        .stroke(Stroke::new(1.0_f32, theme.border_subtle))
-        .corner_radius(egui::CornerRadius::same(4))
-        .inner_margin(Margin::symmetric(6, 4))
-        .show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            egui::ScrollArea::vertical()
-                .id_salt("script_console_editor_scroll")
-                .auto_shrink([false, false])
-                .min_scrolled_height(editor_h)
-                .max_height(editor_h)
-                .show(ui, |ui| {
-                    let digits = ui_state
-                        .script_console
-                        .active_draft()
-                        .split('\n')
-                        .count()
-                        .max(1)
-                        .to_string()
-                        .len()
-                        .max(2);
-                    let gutter_w = (digits as f32) * (editor_font_size * 0.62) + 8.0;
-                    let mut layouter = |ui: &egui::Ui, buf: &str, wrap_width: f32| {
-                        let job = highlight_script_layout_job(
-                            active_lang,
-                            buf,
-                            wrap_width,
-                            editor_font.clone(),
-                            &theme_snapshot,
-                        );
-                        ui.fonts(|f| f.layout_job(job))
-                    };
-
-                    ui.horizontal_top(|ui| {
-                        ui.spacing_mut().item_spacing.x = 6.0;
-                        let (gutter_rect, _) =
-                            ui.allocate_exact_size(Vec2::new(gutter_w, 1.0), Sense::hover());
-                        let draft = ui_state.script_console.active_draft_mut();
-                        let output = TextEdit::multiline(draft)
-                            .id(editor_id)
-                            .frame(false)
-                            .font(editor_font.clone())
-                            .desired_width(f32::INFINITY)
-                            .desired_rows(1)
-                            .layouter(&mut layouter)
-                            .show(ui);
-                        if ui_state.script_console.focus_editor_pending {
-                            output.response.request_focus();
-                            ui_state.script_console.focus_editor_pending = false;
-                        }
-                        next_editor_focus = output.response.has_focus();
-                        // Register what can be seen and clicked, not the scrolled-away rows.
-                        layout.register_rect(
-                            "script_console.editor",
-                            output.response.rect.intersect(ui.clip_rect()),
-                        );
-
-                        let line_top = gutter_rect.top();
-                        let line_bottom = output.response.rect.bottom().max(gutter_rect.bottom());
-                        ui.painter().line_segment(
-                            [
-                                Pos2::new(gutter_rect.right() - 1.0, line_top),
-                                Pos2::new(gutter_rect.right() - 1.0, line_bottom),
-                            ],
-                            Stroke::new(1.0_f32, theme.border_subtle),
-                        );
-                        for (line_no, rel_y) in wrapped_line_number_offsets(&output.galley) {
-                            ui.painter().text(
-                                Pos2::new(gutter_rect.right() - 5.0, output.galley_pos.y + rel_y),
-                                Align2::RIGHT_TOP,
-                                line_no.to_string(),
-                                editor_font.clone(),
-                                theme.text_muted,
-                            );
-                        }
-                    });
-                });
-        });
+    let mut layouter = |ui: &egui::Ui, buf: &str, wrap_width: f32| {
+        let job = highlight_script_layout_job(
+            active_lang,
+            buf,
+            wrap_width,
+            editor_font.clone(),
+            &theme_snapshot,
+        );
+        ui.fonts(|f| f.layout_job(job))
+    };
+    let editor = CodeView::new("script_console_editor_scroll", editor_font.clone())
+        .height(editor_h)
+        .wrap(true)
+        .show_editable(
+            ui,
+            theme,
+            ui_state.script_console.active_draft_mut(),
+            editor_id,
+            Some(&mut layouter),
+        );
+    if ui_state.script_console.focus_editor_pending {
+        editor.response.request_focus();
+        ui_state.script_console.focus_editor_pending = false;
+    }
+    let next_editor_focus = editor.response.has_focus();
+    // Register what can be seen and clicked, not the scrolled-away rows.
+    layout.register_rect("script_console.editor", editor.visible_rect);
 
     ui.add_space(4.0);
 

@@ -2,7 +2,7 @@
 //! Content of the Find & Replace panel (`Ctrl/Cmd+F`, `Ctrl/Cmd+H`) supporting sheet &
 //! hierarchical search, regex/case/whole-word filters, and click-to-descend jump.
 
-use egui::{Key, RichText, ScrollArea, Ui};
+use egui::{RichText, ScrollArea, Ui};
 use ferroschem_core::Point;
 use ferroschem_engine::FindMatch;
 use serde_json::json;
@@ -10,6 +10,8 @@ use serde_json::json;
 use crate::app::FerroSchemUi;
 use crate::app::types::AppView;
 use crate::components::panel::{PanelFrame, PanelId, PanelView};
+use crate::components::search_box::SearchBox;
+use crate::components::select_list::{ListRow, list_row};
 
 /// Content of the Find & Replace panel.
 #[derive(Debug, Clone, Default)]
@@ -226,6 +228,7 @@ fn text_width(ui: &Ui, text: &str) -> f32 {
     let font = egui::TextStyle::Button.resolve(ui.style());
     let galley = ui
         .painter()
+        // ui-components: allow: measures text width only, never painted
         .layout_no_wrap(text.to_owned(), font, egui::Color32::WHITE);
     galley.size().x + ui.spacing().button_padding.x * 2.0 + ui.spacing().item_spacing.x
 }
@@ -240,18 +243,15 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     ui.horizontal(|ui| {
         ui.label("Find:");
         let width = field_width(ui, (270.0 * scale).round(), text_width(ui, "Find") + 8.0);
-        let edit = ui.add(
-            egui::TextEdit::singleline(&mut ui_state.find_replace.query)
-                .id_salt("find_query")
-                .hint_text("Name, value, symbol, or regex...")
-                .desired_width(width),
-        );
-        if ui_state.find_replace.focus_pending {
-            edit.request_focus();
-            ui_state.find_replace.focus_pending = false;
-        }
+        let fr = &mut ui_state.find_replace;
+        let edit = SearchBox::new(&mut fr.query)
+            .hint("Name, value, symbol, or regex...")
+            .width(width)
+            .focus_pending(&mut fr.focus_pending)
+            .keep_text_on_escape()
+            .show(ui, theme);
         frame.layout.register_rect("find.query", edit.rect);
-        if edit.changed() || (edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))) {
+        if edit.changed || edit.submitted {
             trigger_find = true;
         }
         let run = ui.button("Find");
@@ -341,7 +341,7 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
                     "{path_prefix}{} #{} [{}]: {}",
                     m.target_kind, m.index, m.field, m.matched_text
                 );
-                if ui.selectable_label(selected, label).clicked() {
+                if list_row(ui, &ListRow::new(&label), selected, theme).clicked() {
                     jump_idx = Some(idx);
                 }
                 frame.layout.register(format!("find.match.{idx}"));

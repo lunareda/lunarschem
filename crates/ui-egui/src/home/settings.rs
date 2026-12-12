@@ -3,8 +3,10 @@
 
 use egui::{CornerRadius, Frame, Margin, RichText, Stroke};
 
-use crate::app::{FerroSchemUi, HomeSection, ShellLayoutSnapshot};
+use crate::app::{FerroSchemUi, HomeSection, ShellLayoutSnapshot, ToolMenu};
+use crate::components::search_box::SearchBox;
 use crate::home::status::muted_tag;
+use crate::shell::tools::TOOLS;
 use crate::style::theme::UiTheme;
 use crate::style::typography::{
     muted_caption, page_heading, panel_title, section_heading, small_mono_font_id,
@@ -28,36 +30,35 @@ pub(crate) fn show_home_shortcuts(
 
     ui.horizontal_wrapped(|ui| {
         let search_w = (ui.available_width() - 90.0).clamp(160.0, 320.0);
-        ui.add(
-            egui::TextEdit::singleline(&mut ui_state.home_ui.shortcuts_query)
-                .desired_width(search_w)
-                .hint_text("Filter shortcuts (wire, probe, zoom, undo...)"),
-        );
-        if !ui_state.home_ui.shortcuts_query.is_empty() && ui.button("Clear").clicked() {
-            ui_state.home_ui.shortcuts_query.clear();
-        }
+        SearchBox::new(&mut ui_state.home_ui.shortcuts_query)
+            .hint("Filter shortcuts (wire, probe, zoom, undo...)")
+            .width(search_w)
+            .show(ui, theme);
     });
     ui.add_space(10.0);
 
-    let categories: Vec<(&'static str, Vec<(String, &'static str)>)> = vec![
+    // Toolbar tools come from the tool table, so names and keys match the toolbar.
+    let mut categories: Vec<(&'static str, Vec<(String, &'static str)>)> = [
+        (ToolMenu::Document, "Toolbar: Schematic and Symbol"),
+        (ToolMenu::View, "Toolbar: View"),
+        (ToolMenu::Edit, "Toolbar: Edit"),
+        (ToolMenu::Inspect, "Toolbar: Inspect"),
+        (ToolMenu::Simulate, "Toolbar: Simulate"),
+    ]
+    .into_iter()
+    .map(|(menu, title)| {
+        let rows = TOOLS
+            .iter()
+            .filter(|t| t.menu == menu && !t.shortcut.is_empty())
+            .map(|t| (t.shortcut.replace("Ctrl/Cmd+", mod_key), t.label))
+            .collect();
+        (title, rows)
+    })
+    .collect();
+    categories.extend([
         (
-            "Drawing & Tools",
+            "Canvas",
             vec![
-                (
-                    "W".to_owned(),
-                    "Wire tool (magnetic pin/wire snap, auto-finish on pin/wire)",
-                ),
-                ("I".to_owned(), "Place symbol tool"),
-                (
-                    "A".to_owned(),
-                    "Open Component Picker (search, preview, favorites & PDKs)",
-                ),
-                (
-                    "P".to_owned(),
-                    "Probe tool in Schematic (or Draw Pin tool in Symbol Editor)",
-                ),
-                ("L".to_owned(), "Draw Line tool (Symbol & Schematic)"),
-                ("T".to_owned(), "Draw Text tool (Symbol & Schematic)"),
                 (
                     "Space".to_owned(),
                     "Flip wire Manhattan elbow (or Pan in Select)",
@@ -66,46 +67,21 @@ pub(crate) fn show_home_shortcuts(
                     "Esc".to_owned(),
                     "Cancel wire / return to Select / clear selection",
                 ),
-            ],
-        ),
-        (
-            "Selection & Editing",
-            vec![
-                (
-                    "B".to_owned(),
-                    "Box Select tool (marquee enclosure/crossing)",
-                ),
                 ("Shift + Click".to_owned(), "Toggle object in selection"),
                 (
-                    "R / X / Y / Shift+F".to_owned(),
-                    "Rotate 90° / Flip Horizontal / Flip Vertical (live during Place, Paste & Move)",
-                ),
-                (
-                    "M".to_owned(),
-                    "Modal Move selection (with orthogonal rubberband wires)",
-                ),
-                (
-                    format!("{mod_key}C / X / V / D"),
-                    "Copy / Cut / Paste (at cursor) / Duplicate selection",
-                ),
-                (
-                    "Del / Backspace".to_owned(),
-                    "Delete selected wires & instances",
+                    "Shift+F".to_owned(),
+                    "Flip vertical while placing or moving",
                 ),
                 (format!("{mod_key}Z"), "Undo"),
                 (format!("{shift_mod}Z"), "Redo"),
                 (format!("{mod_key}A"), "Select all"),
+                ("F10".to_owned(), "Open the toolbar menus with the keyboard"),
             ],
         ),
         (
             "Navigation & View",
             vec![
-                (
-                    "F".to_owned(),
-                    "Fit design inside unoccluded canvas viewport",
-                ),
                 (format!("{mod_key}0"), "Fit design inside viewport"),
-                ("G".to_owned(), "Toggle background alignment grid"),
                 (
                     "[ / ]".to_owned(),
                     "Finer / coarser grid spacing (2.5 / 5 / 10 / 20 / 40)",
@@ -126,16 +102,11 @@ pub(crate) fn show_home_shortcuts(
                     "Mid / Right / Alt+Drag".to_owned(),
                     "Pan canvas while in Wire/Place (short Right-click cancels)",
                 ),
-                (
-                    "K / Shift+K".to_owned(),
-                    "Highlight net across hierarchy / Clear all highlights",
-                ),
             ],
         ),
         (
             "Simulation, Scripting & Search",
             vec![
-                ("F5".to_owned(), "Run SPICE simulation (ngspice)"),
                 ("S".to_owned(), "Open Search commands palette"),
                 (
                     "Ctrl+`".to_owned(),
@@ -146,8 +117,8 @@ pub(crate) fn show_home_shortcuts(
                     "Run active Script Console buffer (when focused)",
                 ),
                 (
-                    format!("{mod_key}F / {mod_key}H"),
-                    "Find / Find & Replace across active sheet or hierarchy",
+                    format!("{mod_key}H"),
+                    "Find & Replace across active sheet or hierarchy",
                 ),
             ],
         ),
@@ -161,7 +132,7 @@ pub(crate) fn show_home_shortcuts(
                 (format!("{mod_key}W"), "Close active tab"),
             ],
         ),
-    ];
+    ]);
 
     let query = ui_state.home_ui.shortcuts_query.trim().to_ascii_lowercase();
     let card_inner_w = (ui.available_width().min(880.0) - 22.0).max(180.0);

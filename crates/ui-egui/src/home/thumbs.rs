@@ -3,7 +3,7 @@
 //! and the shared clickable `PreviewCard` multi-column flex grid used by both
 //! `Recents` and `Examples`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use egui::{Color32, CornerRadius, CursorIcon, Pos2, Rect, Sense, Stroke, Vec2};
@@ -128,9 +128,48 @@ pub struct HomeUiState {
     recent_doc_snapshots: BTreeMap<String, (u64, Document)>,
     recent_scene_cache: BTreeMap<(String, u64, &'static str), Arc<Scene2d>>,
     next_snapshot_seq: u64,
+    /// Under 720 pt the menu starts folded; this unfolds it until the window widens.
+    pub menu_open_narrow: bool,
+    /// The Start page's tool rows are shown under the status line.
+    pub status_expanded: bool,
+    /// Home was drawn last frame (to notice it opening).
+    pub(crate) visible: bool,
+    missing_check_due: bool,
+    preview_requests: BTreeSet<String>,
+    preview_asked: BTreeSet<String>,
 }
 
 impl HomeUiState {
+    /// Ask the host to check which recent files are missing (on opening Home and on Refresh).
+    pub fn request_missing_check(&mut self) {
+        self.missing_check_due = true;
+    }
+
+    /// For the host: whether a missing-file check is due. Clears the request.
+    pub(crate) fn take_missing_check(&mut self) -> bool {
+        std::mem::take(&mut self.missing_check_due)
+    }
+
+    /// For the host: recent files whose card has no preview yet. Each id is asked
+    /// for once; the host reads the file (off the UI thread on desktop) and passes
+    /// the text to [`HomeUiState::provide_recent_preview`].
+    pub(crate) fn take_preview_requests(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.preview_requests)
+            .into_iter()
+            .collect()
+    }
+
+    /// Build a recent file's preview from its text. Text that does not load is ignored.
+    pub(crate) fn provide_recent_preview(&mut self, id: &str, name: &str, text: &str) {
+        let mut temp = Session::new();
+        if temp
+            .execute("doc.load", &json!({ "name": name, "text": text }))
+            .is_ok()
+        {
+            self.record_recent_document(id, temp.document);
+        }
+    }
+
     /// Snapshot `doc` for a recent file so its `Scene2d` thumbnail persists after tab close.
     pub fn record_recent_document(&mut self, id: &str, doc: Document) {
         let trimmed = id.trim();
@@ -295,6 +334,10 @@ impl HomeUiState {
             return Some(scene);
         }
 
+        // 5. Ask the host to read the file, once.
+        if self.preview_asked.insert(entry.id.clone()) {
+            self.preview_requests.insert(entry.id.clone());
+        }
         None
     }
 }
@@ -308,6 +351,23 @@ pub(crate) struct PreviewCardSpec<'a> {
     pub(crate) is_symbol: bool,
     pub(crate) scene: Option<Arc<Scene2d>>,
     pub(crate) hover_text: Option<&'a str>,
+    /// `Some` for a recent file: pin and remove on hover and in a right-click menu.
+    pub(crate) recent: Option<RecentFlags>,
+}
+
+/// Pin and missing state of a recent file's card.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct RecentFlags {
+    pub(crate) pinned: bool,
+    pub(crate) missing: bool,
+}
+
+/// What a click on a preview card asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CardAction {
+    Open,
+    TogglePin,
+    Remove,
 }
 
 /// Render a clickable [`UiTheme::card_frame`] with hover border highlight and `PointingHand` cursor.
@@ -361,14 +421,14 @@ pub(crate) fn clickable_card_with_emphasis<R>(
 
 /// Shared multi-column flex grid for both `Curated Examples` and `Recent Files`.
 ///
-/// Returns the index into `items` of the clicked card, if any.
+/// Returns the index into `items` of the clicked card, with what was asked.
 pub(crate) fn render_preview_card_grid(
     ui: &mut egui::Ui,
     theme: &UiTheme,
     palette_preset: PalettePreset,
     layout: &mut ShellLayoutSnapshot,
     items: &[PreviewCardSpec<'_>],
-) -> Option<usize> {
+) -> Option<(usize, CardAction)> {
     if items.is_empty() {
         return None;
     }
@@ -426,14 +486,110 @@ pub(crate) fn render_preview_card_grid(
                     card_resp = card_resp.on_hover_text(tip);
                 }
                 layout.register_rect(item.reg_id.clone(), card_resp.rect);
-                if card_resp.clicked() {
-                    clicked_idx = Some(global_idx);
+                let mut action = card_resp.clicked().then_some(CardAction::Open);
+                if let Some(flags) = item.recent {
+                    if let Some(picked) =
+                        recent_card_controls(ui, theme, &card_resp, &item.reg_id, flags, layout)
+                    {
+                        action = Some(picked);
+                    }
+                    card_resp.context_menu(|ui| {
+                        let pin = if flags.pinned { "Unpin" } else { "Pin to top" };
+                        if ui.button(pin).clicked() {
+                            action = Some(CardAction::TogglePin);
+                            ui.close_menu();
+                        }
+                        if ui.button("Remove from Recent").clicked() {
+                            action = Some(CardAction::Remove);
+                            ui.close_menu();
+                        }
+                    });
+                }
+                if let Some(action) = action {
+                    clicked_idx = Some((global_idx, action));
                 }
             }
         });
         ui.add_space(6.0);
     }
     clicked_idx
+}
+
+/// Pin and remove buttons over a recent card's corner, shown while the card is
+/// hovered (and always for a pinned card's pin), plus the missing-file marker.
+/// Added after the card, so they take the click.
+fn recent_card_controls(
+    ui: &mut egui::Ui,
+    theme: &UiTheme,
+    card: &egui::Response,
+    reg_id: &str,
+    flags: RecentFlags,
+    layout: &mut ShellLayoutSnapshot,
+) -> Option<CardAction> {
+    let hovered = ui.rect_contains_pointer(card.rect);
+    let size = Vec2::splat(22.0);
+    let top_right = card.rect.right_top() + Vec2::new(-12.0, 12.0);
+    let remove_rect = Rect::from_min_size(top_right - Vec2::new(size.x, 0.0), size);
+    let pin_rect = remove_rect.translate(Vec2::new(-size.x - 4.0, 0.0));
+    let mut picked = None;
+    let mut button = |rect: Rect, icon: IconId, tip: &str, suffix: &str, on: bool| {
+        let resp = ui
+            .interact(rect, ui.id().with((reg_id, suffix)), Sense::click())
+            .on_hover_text(tip)
+            .on_hover_cursor(CursorIcon::PointingHand);
+        let fill = if resp.hovered() {
+            theme.surface_elevated
+        } else {
+            theme.surface_card
+        };
+        ui.painter().rect(
+            rect,
+            CornerRadius::same(5),
+            fill,
+            Stroke::new(1.0_f32, theme.border_subtle),
+            egui::StrokeKind::Inside,
+        );
+        let color = if on { theme.accent } else { theme.text_muted };
+        paint_icon(ui.painter(), rect.shrink(4.0), icon, color);
+        layout.register_rect(format!("{reg_id}.{suffix}"), rect);
+        resp.clicked()
+    };
+    if hovered || flags.pinned {
+        let tip = if flags.pinned { "Unpin" } else { "Pin to top" };
+        if button(pin_rect, IconId::Pin, tip, "pin", flags.pinned) {
+            picked = Some(CardAction::TogglePin);
+        }
+    }
+    if hovered
+        && button(
+            remove_rect,
+            IconId::Close,
+            "Remove from Recent",
+            "remove",
+            false,
+        )
+    {
+        picked = Some(CardAction::Remove);
+    }
+    if flags.missing {
+        let galley = ui.painter().layout_no_wrap(
+            "File not found".to_owned(),
+            egui::TextStyle::Small.resolve(ui.style()),
+            theme.warning,
+        );
+        let at = card.rect.left_top() + Vec2::new(18.0, 16.0);
+        let back = Rect::from_min_size(at, galley.size() + Vec2::new(10.0, 4.0));
+        ui.painter().rect(
+            back,
+            CornerRadius::same(4),
+            theme.surface_card,
+            Stroke::new(1.0_f32, theme.warning),
+            egui::StrokeKind::Inside,
+        );
+        ui.painter()
+            .galley(back.min + Vec2::new(5.0, 2.0), galley, theme.warning);
+    }
+    picked
 }
 
 fn paint_card_thumbnail(

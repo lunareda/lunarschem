@@ -20,6 +20,15 @@ pub struct RecentDocEntry {
     pub id: String,
     /// Short human-friendly display label rendered in the Start page list.
     pub name: String,
+    /// When it was last opened or saved, in Unix seconds; 0 when unknown.
+    #[serde(default)]
+    pub opened_at: u64,
+    /// Pinned entries come first and are never dropped for newer ones.
+    #[serde(default)]
+    pub pinned: bool,
+    /// The host found no file at `id` when Home last checked. Not stored.
+    #[serde(skip)]
+    pub missing: bool,
 }
 
 impl RecentDocEntry {
@@ -29,6 +38,9 @@ impl RecentDocEntry {
         Self {
             id: id.into(),
             name: name.into(),
+            opened_at: 0,
+            pinned: false,
+            missing: false,
         }
     }
 }
@@ -48,19 +60,35 @@ pub enum HomeSection {
     Start,
     Recents,
     Examples,
+    Libraries,
+    Environment,
     Preferences,
     Shortcuts,
     About,
 }
 
-/// Active command tab in the floating workspace ribbon.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum RibbonTab {
-    #[default]
+/// A menu in the floating toolbar's menu row (ADR 0015).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolMenu {
+    /// `Schematic`, or `Symbol` in a symbol document.
+    Document,
     View,
     Edit,
     Inspect,
     Simulate,
+}
+
+/// Which toolbar menu is open and which item has the keyboard. Each canvas
+/// window keeps its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ToolbarMenuState {
+    pub open: Option<ToolMenu>,
+    /// Index of the item the arrow keys moved to.
+    pub cursor: Option<usize>,
+    /// The customise popover is open.
+    pub customise: bool,
+    /// The quick bar's overflow menu is open.
+    pub overflow: bool,
 }
 
 /// Active interactive canvas tool.

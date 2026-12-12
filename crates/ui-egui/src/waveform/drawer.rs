@@ -9,6 +9,7 @@ use ferroschem_waveform::{
 
 use crate::app::FerroSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
+use crate::components::search_box::SearchBox;
 use crate::style::theme::UiTheme;
 use crate::style::typography::{section_heading_style, small_mono_font_id};
 use crate::waveform::state::{WaveformSideTab, WaveformUiState};
@@ -154,11 +155,10 @@ pub(crate) fn show_side_drawer(
 
         match ui_state.waveform_ui.sidebar_tab {
             WaveformSideTab::Signals => {
-                ui.add(
-                    egui::TextEdit::singleline(&mut ui_state.waveform_ui.signal_filter)
-                        .hint_text("Filter signals...")
-                        .desired_width((drawer_w - 8.0).max(80.0)),
-                );
+                SearchBox::new(&mut ui_state.waveform_ui.signal_filter)
+                    .hint("Filter signals...")
+                    .width((drawer_w - 8.0).max(80.0))
+                    .show(ui, theme);
                 let query = ui_state
                     .waveform_ui
                     .signal_filter

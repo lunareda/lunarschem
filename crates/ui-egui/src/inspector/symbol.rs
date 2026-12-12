@@ -2,7 +2,7 @@
 //! Symbol metadata, ordered pin list, typed Pin fields, and typed Graphic
 //! primitive Inspector sections (`L4 ui-egui`).
 
-use egui::{ComboBox, RichText, TextEdit};
+use egui::{RichText, TextEdit};
 use ferroschem_core::{Document, Graphics, LayerRole, Rotation};
 use ferroschem_engine::SelectionSet;
 use serde_json::json;
@@ -10,6 +10,7 @@ use serde_json::json;
 use crate::app::FerroSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::canvas::HitTarget;
+use crate::components::select::{Select, layer_picker};
 use crate::inspector::show_editable_properties;
 use crate::style::icons::{IconId, icon_button};
 use crate::style::theme::UiTheme;
@@ -227,30 +228,20 @@ pub(crate) fn show_symbol_overview_inspector(
     let mut commit_doc_prop: Option<(&str, String)> = None;
     ui.horizontal(|ui| {
         ui.label("type");
-        let mut chosen_preset: Option<&str> = None;
-        ComboBox::from_id_salt("sym_type_preset")
+        let mut sym_type = ui_state.symbol_inspector_drafts.sym_type.clone();
+        let fallback = if sym_type.is_empty() {
+            "(none)".to_owned()
+        } else {
+            sym_type.clone()
+        };
+        let picked = Select::new("sym_type_preset", &mut sym_type)
+            .options(SYMBOL_TYPE_PRESETS.iter().map(|&p| (p.to_owned(), p)))
+            .fallback_text(fallback)
             .width(96.0)
-            .selected_text(if ui_state.symbol_inspector_drafts.sym_type.is_empty() {
-                "(none)"
-            } else {
-                ui_state.symbol_inspector_drafts.sym_type.as_str()
-            })
-            .show_ui(ui, |ui| {
-                for &preset in SYMBOL_TYPE_PRESETS {
-                    if ui
-                        .selectable_label(
-                            ui_state.symbol_inspector_drafts.sym_type == preset,
-                            preset,
-                        )
-                        .clicked()
-                    {
-                        chosen_preset = Some(preset);
-                    }
-                }
-            });
-        if let Some(p) = chosen_preset {
-            ui_state.symbol_inspector_drafts.sym_type = p.to_owned();
-            commit_doc_prop = Some(("type", p.to_owned()));
+            .show(ui);
+        if picked.changed {
+            ui_state.symbol_inspector_drafts.sym_type = sym_type.clone();
+            commit_doc_prop = Some(("type", sym_type));
         }
         let resp = ui.add(
             TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.sym_type)
@@ -476,19 +467,15 @@ pub(crate) fn show_selected_pin_inspector(
     });
     ui.horizontal(|ui| {
         ui.label("Dir");
-        ComboBox::from_id_salt("pin_dir_combo")
-            .width(80.0)
-            .selected_text(ui_state.symbol_inspector_drafts.pin_dir.as_str())
-            .show_ui(ui, |ui| {
-                for &d in PIN_DIR_OPTIONS {
-                    if ui
-                        .selectable_label(ui_state.symbol_inspector_drafts.pin_dir == d, d)
-                        .clicked()
-                    {
-                        ui_state.symbol_inspector_drafts.pin_dir = d.to_owned();
-                    }
-                }
-            });
+        let fallback = ui_state.symbol_inspector_drafts.pin_dir.clone();
+        Select::new(
+            "pin_dir_combo",
+            &mut ui_state.symbol_inspector_drafts.pin_dir,
+        )
+        .options(PIN_DIR_OPTIONS.iter().map(|&d| (d.to_owned(), d)))
+        .fallback_text(fallback)
+        .width(80.0)
+        .show(ui);
         ui.add(
             TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.pin_dir).desired_width(64.0),
         );
@@ -786,26 +773,9 @@ fn apply_graphic_inspector(ui_state: &mut FerroSchemUi, kind: &str, idx: usize) 
 }
 
 fn show_layer_combo(ui: &mut egui::Ui, layer: &mut LayerRole) {
-    let options = [
-        (LayerRole::SymbolBody, "Symbol Body"),
-        (LayerRole::Text, "Text"),
-        (LayerRole::Wire, "Wire"),
-        (LayerRole::Pin, "Pin"),
-        (LayerRole::Custom(3), "Generic (3)"),
-        (LayerRole::Custom(7), "Accent (7)"),
-    ];
     ui.horizontal(|ui| {
         ui.label("Layer");
-        ComboBox::from_id_salt("gfx_layer_combo")
-            .width(120.0)
-            .selected_text(layer_label(*layer))
-            .show_ui(ui, |ui| {
-                for (role, label) in options {
-                    if ui.selectable_label(*layer == role, label).clicked() {
-                        *layer = role;
-                    }
-                }
-            });
+        layer_picker(ui, "gfx_layer_combo", layer, 120.0);
     });
 }
 

@@ -7,6 +7,9 @@ use egui::{
 use ferroschem_render::PalettePreset;
 
 use crate::app::{FerroSchemUi, NavigationPreset, ShellLayoutSnapshot};
+use crate::components::form::Form;
+use crate::components::segmented::Segmented;
+use crate::components::select::Select;
 use crate::home::thumbs::PrefsCategory;
 use crate::style::theme::{UiTheme, UiThemeId};
 use crate::style::typography::{
@@ -95,16 +98,15 @@ pub(crate) fn show_home_preferences(
                 });
             });
         } else {
-            ui.horizontal_wrapped(|ui| {
-                for cat in PrefsCategory::all() {
-                    let selected = active_cat == cat;
-                    let resp = ui.selectable_label(selected, cat.label());
-                    if resp.clicked() {
-                        ui_state.home_ui.prefs_category = cat;
-                    }
-                    layout.register_rect(format!("prefs.cat.{}", cat.label()), resp.rect);
-                }
-            });
+            let cats = Segmented::new(Some(active_cat))
+                .options(PrefsCategory::all().map(|cat| (cat, cat.label())))
+                .show(ui, theme);
+            if let Some(cat) = cats.picked {
+                ui_state.home_ui.prefs_category = cat;
+            }
+            for (cat, resp) in &cats.options {
+                layout.register_rect(format!("prefs.cat.{}", cat.label()), resp.rect);
+            }
             ui.add_space(8.0);
             ui.separator();
             ui.add_space(8.0);
@@ -149,17 +151,15 @@ fn render_prefs_appearance(
         theme,
     ));
     ui.add_space(6.0);
-    ui.horizontal_wrapped(|ui| {
-        for id in UiThemeId::all() {
-            if ui
-                .selectable_label(ui_state.theme_id == id, id.label())
-                .clicked()
-            {
-                ui_state.set_theme(id);
-            }
-            layout.register(format!("prefs.theme.{}", id.label()));
-        }
-    });
+    let mut theme_id = ui_state.theme_id;
+    let picked = Select::new("prefs_theme", &mut theme_id)
+        .options(UiThemeId::all().map(|id| (id, id.label())))
+        .width(180.0)
+        .show(ui);
+    if picked.changed {
+        ui_state.set_theme(theme_id);
+    }
+    layout.register_rect("prefs.theme", picked.response.rect);
 
     ui.add_space(12.0);
     ui.separator();
@@ -171,21 +171,19 @@ fn render_prefs_appearance(
         theme,
     ));
     ui.add_space(6.0);
-    ui.horizontal_wrapped(|ui| {
-        for (preset, label) in [
+    let palettes = Segmented::new(Some(ui_state.palette_preset))
+        .options([
             (PalettePreset::DarkIc, "Dark IC"),
             (PalettePreset::LightCad, "Light CAD"),
             (PalettePreset::Paper, "Paper"),
-        ] {
-            if ui
-                .selectable_label(ui_state.palette_preset == preset, label)
-                .clicked()
-            {
-                ui_state.set_palette(preset);
-            }
-            layout.register(format!("prefs.palette.{}", preset.as_str()));
-        }
-    });
+        ])
+        .show(ui, theme);
+    if let Some(preset) = palettes.picked {
+        ui_state.set_palette(preset);
+    }
+    for (preset, resp) in &palettes.options {
+        layout.register_rect(format!("prefs.palette.{}", preset.as_str()), resp.rect);
+    }
 }
 
 fn render_prefs_typography(
@@ -197,30 +195,29 @@ fn render_prefs_typography(
 ) {
     ui.label(section_heading("Font Families", theme));
     ui.add_space(6.0);
-    ui.horizontal_wrapped(|ui| {
-        ui.label("UI Font:");
-        for font in UiFontFamily::all() {
-            if ui
-                .selectable_label(ui_state.typography.ui_font == font, font.label())
-                .clicked()
-            {
+    Form::new("prefs_fonts").show(ui, |form| {
+        form.row("UI Font:", |ui| {
+            let mut font = ui_state.typography.ui_font;
+            let picked = Select::new("prefs_ui_font", &mut font)
+                .options(UiFontFamily::all().map(|f| (f, f.label())))
+                .width(200.0)
+                .show(ui);
+            if picked.changed {
                 ui_state.set_ui_font(font);
             }
-            layout.register(format!("prefs.font.ui.{}", font.slug()));
-        }
-    });
-    ui.add_space(4.0);
-    ui.horizontal_wrapped(|ui| {
-        ui.label("Code Font:");
-        for font in CodeFontFamily::all() {
-            if ui
-                .selectable_label(ui_state.typography.code_font == font, font.label())
-                .clicked()
-            {
+            layout.register_rect("prefs.font.ui", picked.response.rect);
+        });
+        form.row("Code Font:", |ui| {
+            let fonts = Segmented::new(Some(ui_state.typography.code_font))
+                .options(CodeFontFamily::all().map(|f| (f, f.label())))
+                .show(ui, theme);
+            if let Some(font) = fonts.picked {
                 ui_state.set_code_font(font);
             }
-            layout.register(format!("prefs.font.code.{}", font.slug()));
-        }
+            for (font, resp) in &fonts.options {
+                layout.register_rect(format!("prefs.font.code.{}", font.slug()), resp.rect);
+            }
+        });
     });
 
     ui.add_space(12.0);
@@ -304,17 +301,15 @@ fn render_prefs_navigation(
 ) {
     ui.label(section_heading("Canvas Navigation Preset", theme));
     ui.add_space(6.0);
-    ui.horizontal_wrapped(|ui| {
-        for preset in NavigationPreset::all() {
-            if ui
-                .selectable_label(ui_state.navigation.preset == preset, preset.label())
-                .clicked()
-            {
-                ui_state.navigation.apply_preset(preset);
-            }
-            layout.register(format!("prefs.nav.{}", preset.slug()));
-        }
-    });
+    let presets = Segmented::new(Some(ui_state.navigation.preset))
+        .options(NavigationPreset::all().map(|preset| (preset, preset.label())))
+        .show(ui, theme);
+    if let Some(preset) = presets.picked {
+        ui_state.navigation.apply_preset(preset);
+    }
+    for (preset, resp) in &presets.options {
+        layout.register_rect(format!("prefs.nav.{}", preset.slug()), resp.rect);
+    }
     ui.add_space(4.0);
     ui.label(muted_caption(ui_state.navigation.preset.summary(), theme));
     ui.add_space(8.0);

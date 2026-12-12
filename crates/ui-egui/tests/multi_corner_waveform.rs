@@ -11,7 +11,7 @@ use std::io::Cursor;
 use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect, Shape};
 use ferroschem_sim::{AnalysisMode, DEFAULT_DOWNSAMPLE_MAX_POINTS};
 use ferroschem_ui_egui::{
-    AppView, BodeDisplayMode, FerroSchemUi, PlatformRequest, RibbonTab, SimDelivery, SimRunStatus,
+    AppView, BodeDisplayMode, FerroSchemUi, PlatformRequest, SimDelivery, SimRunStatus,
     WaveformTraceConfig, WaveformViewMode, builtin_samples,
 };
 use ferroschem_waveform::{LineStyle, PlotTheme};
@@ -145,7 +145,7 @@ fn preset_pvt_and_trigger_run_corners_dispatch_sequentially_and_complete()
         .ok_or("missing divider_fsch sample")?;
     app.load_sample(divider);
     app.view = AppView::Workspace;
-    app.ribbon_tab = RibbonTab::Simulate;
+    app.toolbar_menu.open = Some(ferroschem_ui_egui::ToolMenu::Simulate);
     app.open_panel(ferroschem_ui_egui::PanelId::SimSetup);
     app.sim_ui.show_corners_section = true;
     app.sim_ui.mode = AnalysisMode::Tran;

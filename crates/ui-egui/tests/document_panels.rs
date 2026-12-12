@@ -6,8 +6,7 @@ mod dock_support;
 use dock_support::{Harness, RAW};
 use egui::{Key, Modifiers};
 use ferroschem_ui_egui::{
-    PanelId, PanelPlacement, PlatformRequest, ProbeRequest, RibbonTab, SimDelivery,
-    WaveformViewMode,
+    PanelId, PanelPlacement, PlatformRequest, ProbeRequest, SimDelivery, WaveformViewMode,
 };
 
 const SHEET: &str = "(ferroschem_sch (version 1))\n";
@@ -258,7 +257,7 @@ fn the_ribbon_marks_and_closes_only_the_active_documents_tab() -> Result<(), Str
     open_tab(&mut h, WAVES);
     open(&mut h, "b.fsch")?;
     open_tab(&mut h, WAVES);
-    h.app.ribbon_tab = RibbonTab::Simulate;
+    h.app.toolbar_menu.open = Some(ferroschem_ui_egui::ToolMenu::Simulate);
     h.click("waveform.top_tab")?;
     assert!(h.app.switch_tab(0));
     h.idle(3);

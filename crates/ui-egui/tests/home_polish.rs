@@ -92,6 +92,58 @@ fn recents_page_uses_multi_col_preview_cards_and_opens_on_click() -> Result<(), 
 }
 
 #[test]
+fn a_pinned_recent_comes_first_and_remove_takes_only_that_entry() -> Result<(), String> {
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new_on_home();
+    for name in ["a.fsch", "b.fsch", "c.fsch"] {
+        app.record_recent(format!("/d/{name}"), name);
+    }
+    app.home_section = HomeSection::Recents;
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+
+    // Hovering the oldest card shows its pin button; pinning moves it to the top.
+    let oldest = app
+        .last_layout
+        .control_rects
+        .get("home.recent.2")
+        .copied()
+        .ok_or("missing home.recent.2")?;
+    let mut hover = default_input(1280.0, 800.0);
+    hover.events.push(Event::PointerMoved(oldest.center()));
+    run_frame(&mut app, &ctx, hover);
+    let pin = app
+        .last_layout
+        .control_rects
+        .get("home.recent.2.pin")
+        .copied()
+        .ok_or("missing pin button")?;
+    click_at(&mut app, &ctx, 1280.0, 800.0, pin.center());
+    assert!(
+        app.drain_platform_requests().is_empty(),
+        "pinning opens nothing"
+    );
+    let order: Vec<String> = app
+        .recents_in_display_order()
+        .into_iter()
+        .map(|(_, e)| e.name)
+        .collect();
+    assert_eq!(order[..3], ["a.fsch", "c.fsch", "b.fsch"]);
+
+    // A pin survives opening the file again; a newer file goes under it.
+    app.record_recent("/d/a.fsch", "a.fsch");
+    app.record_recent("/d/e.fsch", "e.fsch");
+    app.remove_recent("/d/b.fsch");
+    let order: Vec<String> = app
+        .recents_in_display_order()
+        .into_iter()
+        .map(|(_, e)| e.name)
+        .collect();
+    assert_eq!(order[..3], ["a.fsch", "e.fsch", "c.fsch"]);
+    assert!(!order.iter().any(|n| n == "b.fsch"));
+    Ok(())
+}
+
+#[test]
 fn preferences_two_pane_switches_categories_and_restores_defaults() -> Result<(), String> {
     let ctx = egui::Context::default();
     let mut app = FerroSchemUi::new_on_home();
@@ -120,7 +172,7 @@ fn preferences_two_pane_switches_categories_and_restores_defaults() -> Result<()
     assert!(
         app.last_layout
             .registered_controls
-            .contains("prefs.font.ui.inter"),
+            .contains("prefs.font.ui"),
         "expected Typography detail controls after clicking category"
     );
 

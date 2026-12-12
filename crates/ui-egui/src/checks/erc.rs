@@ -101,9 +101,9 @@ fn severity_color(sev: ErcSeverity, theme: &UiTheme) -> Color32 {
 /// Marker colours on the schematic canvas, independent of the chrome theme.
 fn canvas_marker_color(sev: ErcSeverity) -> Color32 {
     match sev {
-        ErcSeverity::Error => Color32::from_rgb(0xf8, 0x71, 0x71),
-        ErcSeverity::Warning => Color32::from_rgb(0xfb, 0xbf, 0x24),
-        ErcSeverity::Info => Color32::from_rgb(0x60, 0xa5, 0xfa),
+        ErcSeverity::Error => Color32::from_rgb(0xf8, 0x71, 0x71), // ui-components: allow: canvas marker
+        ErcSeverity::Warning => Color32::from_rgb(0xfb, 0xbf, 0x24), // ui-components: allow: canvas marker
+        ErcSeverity::Info => Color32::from_rgb(0x60, 0xa5, 0xfa), // ui-components: allow: canvas marker
     }
 }
 

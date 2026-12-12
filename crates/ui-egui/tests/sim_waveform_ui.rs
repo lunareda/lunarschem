@@ -10,8 +10,8 @@ use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect};
 use ferroschem_core::LayerRole;
 use ferroschem_sim::{AnalysisMode, NativeNgspiceBackend, SimBackend, SimRequest};
 use ferroschem_ui_egui::{
-    ActiveTool, AppView, BodeDisplayMode, FerroSchemUi, HomeSection, PlatformRequest, RibbonTab,
-    Severity, SimDelivery, SimRunStatus, WaveformThemeChoice, WaveformViewMode, WebBridgeHealth,
+    ActiveTool, AppView, BodeDisplayMode, FerroSchemUi, HomeSection, PlatformRequest, Severity,
+    SimDelivery, SimRunStatus, WaveformThemeChoice, WaveformViewMode, WebBridgeHealth,
     WebSimBackendMode, builtin_samples,
 };
 use ferroschem_waveform::{PlotTheme, render_plot_png, render_plot_svg};
@@ -208,7 +208,7 @@ Values:
 fn simulate_ribbon_drawer_and_f5_run_cancel_flow() -> Result<(), Box<dyn Error>> {
     let ctx = egui::Context::default();
     let mut app = FerroSchemUi::new();
-    app.ribbon_tab = RibbonTab::Simulate;
+    app.toolbar_menu.open = Some(ferroschem_ui_egui::ToolMenu::Simulate);
     app.open_panel(ferroschem_ui_egui::PanelId::SimSetup);
     app.sim_ui.mode = AnalysisMode::Tran;
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
@@ -217,7 +217,7 @@ fn simulate_ribbon_drawer_and_f5_run_cancel_flow() -> Result<(), Box<dyn Error>>
     assert!(
         app.last_layout
             .registered_controls
-            .contains("ribbon.tab.simulate")
+            .contains("toolbar.menu.simulate")
     );
     assert!(
         app.last_layout
@@ -410,7 +410,6 @@ fn probe_tool_clicks_wire_on_divider_and_shift_adds_stacked_pane() -> Result<(),
     // Activate Probe tool via P shortcut.
     press_key(&mut app, &ctx, Key::P);
     assert_eq!(app.active_tool, ActiveTool::Probe);
-    assert_eq!(app.ribbon_tab, RibbonTab::Simulate);
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
     let net_screen_pos = |app: &FerroSchemUi, net_name: &str| -> Result<Pos2, Box<dyn Error>> {
@@ -664,7 +663,7 @@ fn empty_pane_ribbon_bounds_and_auto_fit_on_simulate() -> Result<(), Box<dyn Err
     let ctx = egui::Context::default();
     let mut app = FerroSchemUi::new();
     app.deliver_raw_import("rc_tran.raw", &sample_tran_raw());
-    app.ribbon_tab = RibbonTab::Simulate;
+    app.toolbar_menu.open = Some(ferroschem_ui_egui::ToolMenu::Simulate);
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
     // 1. `+ Pane` adds an empty pane, selects it, renders cleanly, and accepts the next trace click.
@@ -879,7 +878,7 @@ fn web_sim_backend_controls_hidden_on_desktop_and_wired_on_web() -> Result<(), B
     );
 
     app.view = AppView::Workspace;
-    app.ribbon_tab = RibbonTab::Simulate;
+    app.toolbar_menu.open = Some(ferroschem_ui_egui::ToolMenu::Simulate);
     app.open_panel(ferroschem_ui_egui::PanelId::SimSetup);
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!(

@@ -121,7 +121,7 @@ overrides any brief that asks for more.
   or checks the main behaviour of a feature, command, file format or netlist.
 - **Never test** exact colours, contrast, fades, fonts, pixel positions, spacing, icons, tooltips or
   wording. Check looks with a screenshot or by eye.
-- **No sweeps** over window sizes, font sizes, themes or ribbon tabs. One normal and one small window
+- **No sweeps** over window sizes, font sizes, themes or toolbar menus. One normal and one small window
   are enough, and only where the layout itself is the feature.
 - **No unrealistic cases** (a 240 px high window, a font size no setting allows) and no tests of
   private details or of what `egui` does. Hostile files and input from outside are realistic.
@@ -132,5 +132,13 @@ overrides any brief that asks for more.
 - A change that only affects looks needs no new test. Remove tests that a change makes pointless.
 - These rules never justify deleting, ignoring or weakening a test because it fails.
 
+## UI components
+- UI code in `crates/ui-egui` builds on `components/` (panels, dialogs, toasts, menus, `Segmented`,
+  `SearchBox`, `Select`, `SelectList`, `Form`, `Section`, `CodeView`, badges) and theme tokens from
+  `style/`. Do not add raw `egui::Window`, `egui::Area` or hard-coded colours elsewhere;
+  `cargo xtask ui-components` fails on them. The canvas and the waveform plot painter are allowed;
+  any other exception carries `// ui-components: allow: <reason>`. Keep existing control ids when
+  moving a widget onto a component. See handbook chapter 67.
+
 ## Checks before finishing a task
-`cargo fmt --check && cargo clippy --workspace --all-targets && cargo test --workspace && cargo xtask layers && cargo xtask brand-check`
+`cargo fmt --check && cargo clippy --workspace --all-targets && cargo test --workspace && cargo xtask layers && cargo xtask brand-check && cargo xtask ui-components`

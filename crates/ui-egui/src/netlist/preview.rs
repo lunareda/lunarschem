@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Content of the Netlist Preview panel (`SPICE | Verilog | VHDL`).
 
-use egui::{Align, Frame, Layout, Margin, RichText, Stroke, TextWrapMode, Ui, Vec2};
+use egui::{Align, Layout, RichText, Ui};
 
 use crate::app::FerroSchemUi;
 use crate::app::types::NetlistExportFormat;
 use crate::components::button::{ButtonVariant, UiButton};
+use crate::components::code_view::CodeView;
 use crate::components::panel::{PanelFrame, PanelView};
-use crate::netlist::highlight::{format_line_numbers, highlight_netlist_layout_job};
+use crate::components::segmented::Segmented;
+use crate::netlist::highlight::highlight_netlist_layout_job;
 use crate::style::typography::code_font_id;
 
 pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
@@ -70,16 +72,19 @@ fn format_row(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'
     let mut next_format = None;
     let mut toggle_changed = false;
     ui.horizontal_wrapped(|ui| {
-        for fmt in [
-            NetlistExportFormat::Spice,
-            NetlistExportFormat::Verilog,
-            NetlistExportFormat::Vhdl,
-        ] {
-            let selected = active == fmt;
-            let resp = ui.selectable_label(selected, fmt.label());
-            if resp.clicked() && !selected {
-                next_format = Some(fmt);
-            }
+        let formats = Segmented::new(Some(active))
+            .single_line()
+            .options(
+                [
+                    NetlistExportFormat::Spice,
+                    NetlistExportFormat::Verilog,
+                    NetlistExportFormat::Vhdl,
+                ]
+                .map(|fmt| (fmt, fmt.label())),
+            )
+            .show(ui, frame.theme);
+        next_format = formats.changed_from(&active).copied();
+        for (fmt, resp) in &formats.options {
             frame.layout.register_rect(
                 format!(
                     "netlist_preview.format.{}",
@@ -142,7 +147,6 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
         display_text.split('\n').count()
     };
 
-    // Highlighted monospace code body with synced line-number gutter
     let footer_h = ui
         .spacing()
         .interact_size
@@ -151,49 +155,10 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
         + ui.spacing().item_spacing.y;
     let body_h = (ui.available_height() - footer_h - 12.0).max(40.0);
     let code_font = code_font_id(ui);
-    let code_size = code_font.size;
-    let gutter_text = format_line_numbers(line_count);
-    let digits = line_count.max(1).to_string().len().max(2);
-    let gutter_w = (digits as f32) * (code_size * 0.62) + 8.0;
-    let job = highlight_netlist_layout_job(display_text, active_format, theme, code_size);
-
-    Frame::new()
-        .fill(theme.surface_base)
-        .stroke(Stroke::new(1.0_f32, theme.border_subtle))
-        .corner_radius(egui::CornerRadius::same(4))
-        .inner_margin(Margin::symmetric(6, 4))
-        .show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            egui::ScrollArea::both()
-                .id_salt("netlist_preview_scroll")
-                .auto_shrink([false, false])
-                .min_scrolled_height(body_h)
-                .max_height(body_h)
-                .show(ui, |ui| {
-                    ui.horizontal_top(|ui| {
-                        ui.allocate_ui_with_layout(
-                            Vec2::new(gutter_w, ui.available_height().max(body_h)),
-                            Layout::top_down(Align::RIGHT),
-                            |ui| {
-                                ui.add(
-                                    egui::Label::new(
-                                        RichText::new(&gutter_text)
-                                            .font(code_font.clone())
-                                            .color(theme.text_muted),
-                                    )
-                                    .wrap_mode(TextWrapMode::Extend)
-                                    .selectable(false),
-                                );
-                            },
-                        );
-                        ui.add(
-                            egui::Label::new(job)
-                                .wrap_mode(TextWrapMode::Extend)
-                                .selectable(true),
-                        );
-                    });
-                });
-        });
+    let job = highlight_netlist_layout_job(display_text, active_format, theme, code_font.size);
+    CodeView::new("netlist_preview_scroll", code_font)
+        .height(body_h)
+        .show_read_only(ui, theme, display_text, Some(job));
 
     // Compact footer metadata row
     ui.horizontal(|ui| {

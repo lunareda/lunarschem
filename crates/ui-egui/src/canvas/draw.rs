@@ -3,19 +3,18 @@
 //! crosshair, and click/multi-vertex drawing input handlers.
 
 use egui::{
-    Color32, ComboBox, CornerRadius, FontId, Key, PointerButton, Pos2, Rect, RichText, Shape,
-    Stroke, StrokeKind, TextEdit,
+    Color32, CornerRadius, FontId, Key, PointerButton, Pos2, Rect, RichText, Shape, Stroke,
+    StrokeKind, TextEdit,
 };
 use ferroschem_core::{LayerRole, PinDirection, Point};
 use ferroschem_render::Camera2d;
 
 use crate::app::FerroSchemUi;
-use crate::app::types::{ActiveTool, ShellLayoutSnapshot, SymbolDrawState};
+use crate::app::types::{ActiveTool, SymbolDrawState};
 use crate::canvas::paint::{paint_dashed_or_solid_segment, to_pos2};
 use crate::canvas::snap::SnapKind;
-use crate::components::button::tool_button;
-use crate::inspector::symbol::layer_label;
-use crate::style::icons::IconId;
+use crate::components::segmented::Segmented;
+use crate::components::select::layer_picker;
 use crate::style::theme::UiTheme;
 
 /// Pending interactive shape/pin creation emitted by `canvas_draw` in one frame.
@@ -298,127 +297,41 @@ pub(crate) fn paint_symbol_tool_preview(
     }
 }
 
-/// Shared Edit-ribbon tools for Symbol Editor (`DrawPin` + `Draw*`) and Schematic annotations.
-pub(crate) fn show_symbol_draw_ribbon(
+/// Options of the active drawing tool, shown in the toolbar's context strip.
+pub(crate) fn show_draw_tool_options(
     ui_state: &mut FerroSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
-    layout: &mut ShellLayoutSnapshot,
-    is_symbol: bool,
-    icons_only: bool,
 ) {
-    if is_symbol {
-        let response = tool_button(
-            ui,
-            icons_only,
-            IconId::Pin,
-            "Pin [P]",
-            ui_state.active_tool == ActiveTool::DrawPin,
-            theme,
-        );
-        if response.clicked() {
-            ui_state.set_tool(ActiveTool::DrawPin);
-        }
-        layout.register_rect("ribbon.tool.draw_pin", response.rect);
-    }
-
-    let response = tool_button(
-        ui,
-        icons_only,
-        IconId::Line,
-        "Line [L]",
-        ui_state.active_tool == ActiveTool::DrawLine,
-        theme,
-    );
-    if response.clicked() {
-        ui_state.set_tool(ActiveTool::DrawLine);
-    }
-    layout.register_rect("ribbon.tool.draw_line", response.rect);
-
-    let response = tool_button(
-        ui,
-        icons_only,
-        IconId::Rect,
-        "Rect",
-        ui_state.active_tool == ActiveTool::DrawRect,
-        theme,
-    );
-    if response.clicked() {
-        ui_state.set_tool(ActiveTool::DrawRect);
-    }
-    layout.register_rect("ribbon.tool.draw_rect", response.rect);
-
-    if is_symbol {
-        let response = tool_button(
-            ui,
-            icons_only,
-            IconId::Arc,
-            "Arc",
-            ui_state.active_tool == ActiveTool::DrawArc,
-            theme,
-        );
-        if response.clicked() {
-            ui_state.set_tool(ActiveTool::DrawArc);
-        }
-        layout.register_rect("ribbon.tool.draw_arc", response.rect);
-
-        let response = tool_button(
-            ui,
-            icons_only,
-            IconId::Polygon,
-            "Poly",
-            ui_state.active_tool == ActiveTool::DrawPolygon,
-            theme,
-        );
-        if response.clicked() {
-            ui_state.set_tool(ActiveTool::DrawPolygon);
-        }
-        layout.register_rect("ribbon.tool.draw_polygon", response.rect);
-    }
-
-    let response = tool_button(
-        ui,
-        icons_only,
-        IconId::Text,
-        "Text [T]",
-        ui_state.active_tool == ActiveTool::DrawText,
-        theme,
-    );
-    if response.clicked() {
-        ui_state.set_tool(ActiveTool::DrawText);
-    }
-    layout.register_rect("ribbon.tool.draw_text", response.rect);
-
     match ui_state.active_tool {
         ActiveTool::DrawPin => {
-            ui.separator();
-            for dir in [PinDirection::In, PinDirection::Out, PinDirection::InOut] {
-                if ui
-                    .selectable_label(ui_state.symbol_draw.pin_dir == dir, dir.as_str())
-                    .clicked()
-                {
-                    ui_state.symbol_draw.pin_dir = dir;
-                }
+            let dirs = Segmented::new(Some(ui_state.symbol_draw.pin_dir.clone()))
+                .single_line()
+                .options(
+                    [PinDirection::In, PinDirection::Out, PinDirection::InOut]
+                        .map(|dir| (dir.clone(), dir.as_str().to_owned())),
+                )
+                .show(ui, theme);
+            if let Some(dir) = dirs.picked {
+                ui_state.symbol_draw.pin_dir = dir;
             }
             ui.label(RichText::new("Prefix").color(theme.text_muted));
             ui.add(TextEdit::singleline(&mut ui_state.symbol_draw.pin_prefix).desired_width(36.0));
         }
         ActiveTool::DrawArc => {
-            ui.separator();
             ui.label(RichText::new("Sweep").color(theme.text_muted));
-            for deg in [360.0_f64, 180.0, 90.0, -90.0] {
-                let selected = (ui_state.symbol_draw.arc_sweep_deg - deg).abs() < 1e-3;
-                if ui
-                    .selectable_label(selected, format!("{deg:.0}°"))
-                    .clicked()
-                {
-                    ui_state.symbol_draw.arc_sweep_deg = deg;
-                }
+            let sweeps = [360.0_f64, 180.0, 90.0, -90.0];
+            let current = nearest_preset(&sweeps, ui_state.symbol_draw.arc_sweep_deg);
+            let picked = Segmented::new(current)
+                .single_line()
+                .options(sweeps.map(|deg| (deg, format!("{deg:.0}°"))))
+                .show(ui, theme);
+            if let Some(deg) = picked.picked {
+                ui_state.symbol_draw.arc_sweep_deg = deg;
             }
             show_draw_layer_combo(ui, &mut ui_state.symbol_draw.layer);
         }
         ActiveTool::DrawPolygon => {
-            ui.separator();
             ui.checkbox(&mut ui_state.symbol_draw.polygon_closed, "Closed");
             show_draw_layer_combo(ui, &mut ui_state.symbol_draw.layer);
             if ui_state.symbol_draw.polygon_points.len() >= 2 && ui.small_button("Finish").clicked()
@@ -441,20 +354,18 @@ pub(crate) fn show_symbol_draw_ribbon(
             }
         }
         ActiveTool::DrawText => {
-            ui.separator();
             ui.add(TextEdit::singleline(&mut ui_state.symbol_draw.text_draft).desired_width(84.0));
-            for scale in [0.15_f64, 0.2, 0.3, 0.4] {
-                let selected = (ui_state.symbol_draw.text_scale - scale).abs() < 1e-3;
-                if ui
-                    .selectable_label(selected, format!("{scale:.2}"))
-                    .clicked()
-                {
-                    ui_state.symbol_draw.text_scale = scale;
-                }
+            let scales = [0.15_f64, 0.2, 0.3, 0.4];
+            let current = nearest_preset(&scales, ui_state.symbol_draw.text_scale);
+            let picked = Segmented::new(current)
+                .single_line()
+                .options(scales.map(|scale| (scale, format!("{scale:.2}"))))
+                .show(ui, theme);
+            if let Some(scale) = picked.picked {
+                ui_state.symbol_draw.text_scale = scale;
             }
         }
         ActiveTool::DrawLine | ActiveTool::DrawRect => {
-            ui.separator();
             show_draw_layer_combo(ui, &mut ui_state.symbol_draw.layer);
         }
         _ => {}
@@ -462,21 +373,10 @@ pub(crate) fn show_symbol_draw_ribbon(
 }
 
 fn show_draw_layer_combo(ui: &mut egui::Ui, layer: &mut LayerRole) {
-    let options = [
-        (LayerRole::SymbolBody, "Body"),
-        (LayerRole::Text, "Text"),
-        (LayerRole::Wire, "Wire"),
-        (LayerRole::Pin, "Pin"),
-        (LayerRole::Custom(3), "Custom(3)"),
-    ];
-    ComboBox::from_id_salt("draw_layer_combo")
-        .width(74.0)
-        .selected_text(layer_label(*layer))
-        .show_ui(ui, |ui| {
-            for (role, label) in options {
-                if ui.selectable_label(*layer == role, label).clicked() {
-                    *layer = role;
-                }
-            }
-        });
+    layer_picker(ui, "draw_layer_combo", layer, 96.0);
+}
+
+/// The preset `value` stands for, if it is one of them.
+fn nearest_preset(presets: &[f64], value: f64) -> Option<f64> {
+    presets.iter().copied().find(|p| (p - value).abs() < 1e-3)
 }

@@ -3,7 +3,7 @@
 //! live equation validation, preset switcher, net probe helpers, and
 //! parameterized multi-pin equation summaries.
 
-use egui::{ComboBox, RichText};
+use egui::RichText;
 use ferroschem_sim::{
     BehavioralKind, BehavioralSeverity, behavioral_presets, format_behavioral_summary,
     validate_bsource_expr,
@@ -11,6 +11,7 @@ use ferroschem_sim::{
 use serde_json::json;
 
 use crate::app::{FerroSchemUi, ShellLayoutSnapshot};
+use crate::components::select::Select;
 use crate::style::theme::UiTheme;
 
 const MAX_NET_CHIPS: usize = 8;
@@ -119,24 +120,20 @@ pub(crate) fn show_behavioral_inspector_section(
 
         ui.horizontal(|ui| {
             ui.label("Preset:");
-            ComboBox::from_id_salt(("behavioral_preset", instance_idx))
-                .selected_text(active_preset_label)
-                .width(150.0)
-                .show_ui(ui, |ui| {
-                    for preset in behavioral_presets() {
-                        let is_selected = preset.func == current_func.trim();
-                        if ui
-                            .selectable_label(
-                                is_selected,
-                                format!("{} ({})", preset.label, preset.category),
-                            )
-                            .on_hover_text(preset.description)
-                            .clicked()
-                        {
-                            selected_preset_func = Some(preset.func.to_owned());
-                        }
-                    }
-                });
+            let mut func = current_func.trim().to_owned();
+            let mut select = Select::new(("behavioral_preset", instance_idx), &mut func)
+                .fallback_text(active_preset_label)
+                .width(150.0);
+            for preset in behavioral_presets() {
+                select = select.option_with_tooltip(
+                    preset.func.to_owned(),
+                    format!("{} ({})", preset.label, preset.category),
+                    preset.description,
+                );
+            }
+            if select.show(ui).changed {
+                selected_preset_func = Some(func);
+            }
         });
         layout.register("inspector.behavioral.preset");
 

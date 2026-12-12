@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 use crate::app::FerroSchemUi;
 use crate::app::types::{ShellLayoutSnapshot, SimRunStatus};
+use crate::components::section::Section;
 use crate::style::theme::UiTheme;
 
 /// One queued corner simulation deck awaiting asynchronous host execution.
@@ -157,16 +158,13 @@ pub(crate) fn show_corners_section(
 ) {
     ui.separator();
     let corner_count = ui_state.sim_ui.corners.len();
-    let header_label = if corner_count == 0 {
-        "Corners (PVT)".to_owned()
+    let section = if corner_count == 0 {
+        Section::new("Corners (PVT)", &mut ui_state.sim_ui.show_corners_section)
     } else {
-        format!("Corners ({corner_count})")
+        Section::new("Corners", &mut ui_state.sim_ui.show_corners_section).count(corner_count)
     };
-    let toggle_resp = ui.selectable_label(ui_state.sim_ui.show_corners_section, header_label);
-    if toggle_resp.clicked() {
-        ui_state.sim_ui.show_corners_section = !ui_state.sim_ui.show_corners_section;
-    }
-    layout.register("sim.corners.toggle");
+    let header = section.show_header(ui, theme, |_| {});
+    layout.register_rect("sim.corners.toggle", header.header.rect);
 
     if !ui_state.sim_ui.show_corners_section {
         return;

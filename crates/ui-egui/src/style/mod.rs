@@ -2,5 +2,6 @@
 //! Theme, typography and icons.
 
 pub mod icons;
+mod icons_parts;
 pub mod theme;
 pub mod typography;

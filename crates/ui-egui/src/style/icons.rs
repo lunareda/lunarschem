@@ -73,6 +73,22 @@ pub enum IconId {
     Polygon,
     Text,
     EditSymbol,
+    // Quick bar glyphs (`icons_parts.rs`)
+    Resistor,
+    Capacitor,
+    Inductor,
+    Diode,
+    Nmos,
+    Pmos,
+    Npn,
+    Ground,
+    Supply,
+    Port,
+    NetLabel,
+    ZoomIn,
+    ZoomOut,
+    Gear,
+    Duplicate,
 }
 
 impl IconId {
@@ -142,6 +158,21 @@ impl IconId {
             Self::Polygon,
             Self::Text,
             Self::EditSymbol,
+            Self::Resistor,
+            Self::Capacitor,
+            Self::Inductor,
+            Self::Diode,
+            Self::Nmos,
+            Self::Pmos,
+            Self::Npn,
+            Self::Ground,
+            Self::Supply,
+            Self::Port,
+            Self::NetLabel,
+            Self::ZoomIn,
+            Self::ZoomOut,
+            Self::Gear,
+            Self::Duplicate,
         ]
     }
 }
@@ -150,6 +181,9 @@ impl IconId {
 pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: IconId, color: Color32) {
     let side = rect.width().min(rect.height());
     if !side.is_finite() || side <= 1.0 {
+        return;
+    }
+    if super::icons_parts::paint(painter, rect, icon, color) {
         return;
     }
     let scale = side / 16.0;
@@ -596,6 +630,22 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: IconId, color: Colo
                 (9.5, 11.5),
             ]);
         }
+        // Drawn by `icons_parts` above.
+        IconId::Resistor
+        | IconId::Capacitor
+        | IconId::Inductor
+        | IconId::Diode
+        | IconId::Nmos
+        | IconId::Pmos
+        | IconId::Npn
+        | IconId::Ground
+        | IconId::Supply
+        | IconId::Port
+        | IconId::NetLabel
+        | IconId::ZoomIn
+        | IconId::ZoomOut
+        | IconId::Gear
+        | IconId::Duplicate => {}
     }
 }
 

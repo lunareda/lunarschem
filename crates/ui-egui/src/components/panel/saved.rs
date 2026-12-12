@@ -224,6 +224,12 @@ pub struct SavedLayout {
     dock_size: Sides<f32>,
     #[serde(serialize_with = "active_keys")]
     active: Sides<PanelId>,
+    /// The toolbar's stored choices (ADR 0015), read by the app.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    toolbar: Option<Value>,
+    /// The Home menu is folded to icons (phase 6), read by the app.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    home_menu_collapsed: Option<bool>,
 }
 
 fn active_keys<S: Serializer>(active: &Sides<PanelId>, serializer: S) -> Result<S::Ok, S::Error> {
@@ -266,7 +272,31 @@ impl SavedLayout {
                 .and_then(parse_id);
             saved.active.set(side, active);
         }
+        saved.toolbar = value.get("toolbar").filter(|v| v.is_object()).cloned();
+        saved.home_menu_collapsed = value.get("home_menu_collapsed").and_then(Value::as_bool);
         saved
+    }
+
+    /// Whether the Home menu was folded, if stored.
+    #[must_use]
+    pub fn home_menu_collapsed(&self) -> Option<bool> {
+        self.home_menu_collapsed
+    }
+
+    /// Store whether the Home menu is folded.
+    pub fn set_home_menu_collapsed(&mut self, collapsed: bool) {
+        self.home_menu_collapsed = Some(collapsed);
+    }
+
+    /// The toolbar's stored choices, if any.
+    #[must_use]
+    pub fn toolbar(&self) -> Option<&Value> {
+        self.toolbar.as_ref()
+    }
+
+    /// Store the toolbar's choices with the layout.
+    pub fn set_toolbar(&mut self, toolbar: Value) {
+        self.toolbar = Some(toolbar);
     }
 
     pub(crate) fn panel(&self, id: PanelId) -> Option<&SavedPanel> {
@@ -304,6 +334,8 @@ impl PanelLayout {
                 .collect(),
             dock_size: self.dock_sizes,
             active,
+            toolbar: None,
+            home_menu_collapsed: None,
         }
     }
 
