@@ -371,6 +371,25 @@ fn queue_subcircuit_candidates(
     }
 }
 
+/// Load the start-up files of a project. A file that the user named must load. One that was only
+/// found next to the design must not keep the design from opening.
+pub(crate) fn load_project_files(
+    session: &mut Session,
+    start_dir: &Path,
+    rc_override: Option<&Path>,
+    toml_override: Option<&Path>,
+    no_rcfile: bool,
+) -> Result<(), String> {
+    match session.discover_and_load_project_files(start_dir, rc_override, toml_override, no_rcfile)
+    {
+        Err(error) if rc_override.is_none() && toml_override.is_none() => {
+            eprintln!("warning: the project's start-up file was not used: {error}");
+            Ok(())
+        }
+        other => other.map_err(|e| e.to_string()),
+    }
+}
+
 pub(crate) fn open_session_from_file(
     input: &Path,
     lib_dirs: &[PathBuf],
@@ -403,9 +422,13 @@ pub(crate) fn open_session_from_file_with_project(
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    session
-        .discover_and_load_project_files(start_dir, rc_override, toml_override, no_rcfile)
-        .map_err(|e| e.to_string())?;
+    load_project_files(
+        &mut session,
+        start_dir,
+        rc_override,
+        toml_override,
+        no_rcfile,
+    )?;
 
     let mut effective_lib_dirs = lib_dirs.to_vec();
     for dir in session.resolve_project_lib_dirs(start_dir) {

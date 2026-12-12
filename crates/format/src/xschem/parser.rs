@@ -195,6 +195,25 @@ fn is_written_by_xschem(header: &str) -> bool {
     }
 }
 
+/// Files of version 1.0, and files without a version, leave `.sym` off the symbol names. We save
+/// a newer version, where the name must be complete.
+fn complete_symbol_names(records: &mut RawRecordSet) {
+    let first = records.comment.lines().next().unwrap_or_default();
+    let version = first
+        .split_whitespace()
+        .find_map(|w| w.strip_prefix("file_version="));
+    if !matches!(version, None | Some("1.0")) {
+        return;
+    }
+    for inst in &mut records.instances {
+        let name = inst.symbol.trim();
+        let base = name.rsplit('/').next().unwrap_or(name);
+        if !base.is_empty() && !base.contains(['.', '(', '[', '$', '@']) {
+            inst.symbol = format!("{name}.sym");
+        }
+    }
+}
+
 /// Intermediate accumulator capable of collecting records for either a [`Symbol`]
 /// or a [`Schematic`].
 #[derive(Default)]
@@ -573,7 +592,8 @@ pub fn parse_symbol(input: &str) -> Result<Symbol, FormatError> {
 /// Parse an xschem `.sch` text buffer into a canonical [`Schematic`].
 pub fn parse_schematic(input: &str) -> Result<Schematic, FormatError> {
     let mut cursor = Cursor::new(input);
-    let records = parse_records(&mut cursor, 0)?;
+    let mut records = parse_records(&mut cursor, 0)?;
+    complete_symbol_names(&mut records);
     Ok(records.into_schematic())
 }
 
@@ -581,7 +601,8 @@ pub fn parse_schematic(input: &str) -> Result<Schematic, FormatError> {
 /// [`Document::Symbol`] or [`Document::Schematic`] based on its records.
 pub fn parse_document(input: &str) -> Result<Document, FormatError> {
     let mut cursor = Cursor::new(input);
-    let records = parse_records(&mut cursor, 0)?;
+    let mut records = parse_records(&mut cursor, 0)?;
+    complete_symbol_names(&mut records);
     let is_symbol = records.wires.is_empty()
         && records.instances.is_empty()
         && (!records.pins.is_empty() || records.props.get("type").is_some());
@@ -769,6 +790,9 @@ value="
         assert!(sch.wire_labels_cached);
         let again = parse_schematic(&crate::xschem::write_schematic(&sch))?;
         assert_eq!(again, sch);
+        // Files of the first version leave `.sym` off, and the version we save does not.
+        let old = parse_schematic("V {}\nC {devices/ipin} 0 0 0 0 {name=p1 lab=A}\n")?;
+        assert_eq!(old.instances[0].symbol, "devices/ipin.sym");
         assert!(parse_schematic("* not a schematic\n").is_err());
         assert!(parse_schematic("v {xschem version=3.4.7}\nN 0 0 x 0 {}\n").is_err());
         Ok(())

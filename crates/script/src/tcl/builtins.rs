@@ -1245,6 +1245,9 @@ fn cmd_file(args: &[String], vfs: &dyn ScriptVfs) -> Result<String, ScriptError>
         "isdirectory" | "isdir" => {
             Ok(i64::from(args.get(1).is_some_and(|p| vfs.is_dir(p))).to_string())
         }
+        // Start-up files often make their output folder. FerroSchem makes its own when it needs
+        // one, and a script never writes to the disk.
+        "mkdir" => Ok(String::new()),
         "isfile" => Ok(i64::from(args.get(1).is_some_and(|p| vfs.is_file(p))).to_string()),
         _ => Err(ScriptError::Eval(format!(
             "unsupported file subcommand `{sub}`"

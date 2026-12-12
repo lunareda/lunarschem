@@ -380,14 +380,13 @@ pub(crate) fn run_sim(args: &[String]) -> Result<(), String> {
                 .parent()
                 .filter(|p| !p.as_os_str().is_empty())
                 .unwrap_or_else(|| Path::new("."));
-            session
-                .discover_and_load_project_files(
-                    start_dir,
-                    parsed.rcfile.as_deref(),
-                    parsed.project.as_deref(),
-                    parsed.no_rcfile,
-                )
-                .map_err(|e| e.to_string())?;
+            crate::assets::load_project_files(
+                &mut session,
+                start_dir,
+                parsed.rcfile.as_deref(),
+                parsed.project.as_deref(),
+                parsed.no_rcfile,
+            )?;
             let file = File::open(input_path)
                 .map_err(|e| format!("failed to open {}: {e}", input_path.display()))?;
             Some(read_bounded_utf8(file, MAX_DECK_BYTES as u64)?)

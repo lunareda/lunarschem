@@ -128,14 +128,13 @@ pub(crate) fn run_rpc(args: &[String]) -> Result<(), String> {
             )?
         } else {
             let mut session = Session::new();
-            session
-                .discover_and_load_project_files(
-                    Path::new("."),
-                    parsed.rcfile.as_deref(),
-                    parsed.project.as_deref(),
-                    parsed.no_rcfile,
-                )
-                .map_err(|e| e.to_string())?;
+            crate::assets::load_project_files(
+                &mut session,
+                Path::new("."),
+                parsed.rcfile.as_deref(),
+                parsed.project.as_deref(),
+                parsed.no_rcfile,
+            )?;
             let mut effective_lib_dirs = parsed.lib_dirs.clone();
             for dir in session.resolve_project_lib_dirs(Path::new(".")) {
                 if !effective_lib_dirs.iter().any(|existing| existing == &dir) {

@@ -124,5 +124,19 @@ fn netlist_cli_autodiscovers_xschemrc_and_respects_toml_norcfile_and_strict()
         .arg("--strict")
         .output()?;
     assert!(!out_strict.status.success());
+
+    // 4. A start-up file that cannot run must not lock the design, unless the user named it.
+    let rc = pdk_xschem.join("xschemrc");
+    fs::write(&rc, "no_such_command 1\n")?;
+    let found = cli_cmd().arg("netlist").arg(&sch_path).output()?;
+    assert!(found.status.success());
+    assert!(String::from_utf8_lossy(&found.stderr).contains("no_such_command"));
+    let named = cli_cmd()
+        .arg("netlist")
+        .arg(&sch_path)
+        .arg("--rcfile")
+        .arg(&rc)
+        .output()?;
+    assert!(!named.status.success());
     Ok(())
 }
