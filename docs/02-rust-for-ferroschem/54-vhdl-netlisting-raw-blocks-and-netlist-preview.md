@@ -90,15 +90,15 @@ cohesive modules under [`crates/netlist/src/`](file:///Users/me/Workspace/GitHub
 Instead of keeping a separate SPICE-only card, Phase 2B replaces `ExportSpiceDialog` and
 `spice_preview` across `ui-egui`, Desktop, and Web with one unified design:
 
-- **`NetlistExportFormat` & `NetlistPreviewState` (`crates/ui-egui/src/types.rs`):** One enum
+- **`NetlistExportFormat` & `NetlistPreviewState` (`crates/ui-egui/src/app/types.rs`):** One enum
   (`Spice | Verilog | VHDL`) provides each format's label, extension (`.cir` / `.v` / `.vhdl`),
   command ID, JSON payload key, unit noun, and comment prefix.
-- **Pure-Rust Syntax Highlighting (`crates/ui-egui/src/netlist_highlight.rs`):** Builds a
+- **Pure-Rust Syntax Highlighting (`crates/ui-egui/src/netlist/highlight.rs`):** Builds a
   theme-aware `egui::text::LayoutJob` for SPICE directives/devices/numbers, Verilog keywords/types/
   macros, and case-insensitive VHDL keywords/`std_logic*` types, paired with a monospace line-number
   gutter (`format_line_numbers`). Exact string identity (`job.text == input`) is guaranteed and
   verified by unit tests.
-- **Floating Resizable/Collapsible Window (`crates/ui-egui/src/netlist_preview.rs`):** Mirrors the
+- **Floating Resizable/Collapsible Window (`crates/ui-egui/src/netlist/preview.rs`):** Mirrors the
   floating Script Console (`Collapse` to single-line card, `Copy`, `Export .{ext}`, `Esc` to close),
   auto-clears Browser, Inspector, and Assistant Panel on narrow viewports, offers one-click
   `SPICE | Verilog | VHDL` switching + inline `LVS` / `V2001` toggles, and displays a compact

@@ -5,8 +5,8 @@ use egui::{Rect, TextStyle, Ui};
 
 use super::state::PanelPlacement;
 use crate::components::button::UiButton;
-use crate::icons::IconId;
-use crate::theme::UiTheme;
+use crate::style::icons::IconId;
+use crate::style::theme::UiTheme;
 
 /// A switcher entry; `None` is "Off".
 pub type PlacementChoice = Option<PanelPlacement>;

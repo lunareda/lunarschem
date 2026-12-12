@@ -21,9 +21,9 @@ Because `ngspice` omits reference ground `0` from `.raw` files, FerroWave also r
 
 ---
 
-## 2. Architecture: Resolving Gestures in `canvas_probe.rs`
+## 2. Architecture: Resolving Gestures in `canvas/probe.rs`
 
-To keep `crates/ui-egui/src/canvas.rs` focused and well within file-size limits, all `Probe [P]` hit resolution and overlay painting live in [`canvas_probe.rs`](file:///Users/me/Workspace/GitHub_Repos/ferro-eda/ferroschem/crates/ui-egui/src/canvas_probe.rs):
+To keep `crates/ui-egui/src/canvas/mod.rs` focused and well within file-size limits, all `Probe [P]` hit resolution and overlay painting live in [`canvas/probe.rs`](file:///Users/me/Workspace/GitHub_Repos/ferro-eda/ferroschem/crates/ui-egui/src/canvas/probe.rs):
 
 1. **`ProbeTarget` (Hover State):**
    - `Voltage { net }` — hovering a wire, net label, or single-pin symbol (`vdd`, `gnd`, port) highlights the net wires in amber (`V(net)`).
@@ -32,5 +32,5 @@ To keep `crates/ui-egui/src/canvas.rs` focused and well within file-size limits,
    - `PowerDevice { instance_idx, name, center_world, expr, label }` — holding `Alt` over an electrical component displays a coral-rose `P(name)` overlay and synthesizes `(v(a) - v(b)) * i(dev)` (or summed $\sum V_k I_k$ for multi-terminal devices).
 2. **`ProbeDiffDrag` (Differential Net → Net Drag):**
    - Starting a primary drag on a net anchors `+` (`net_a`) and tracks the pointer to `-` (`net_b`), rendering live dual-net wire highlights and a dashed lead. Releasing on a second net emits `ProbeRequest::Differential { net_a, net_b, new_pane }`.
-3. **`ProbeRequest` Dispatch (`sim_panel.rs`):**
-   - [`FerroSchemUi::handle_probe_request`](file:///Users/me/Workspace/GitHub_Repos/ferro-eda/ferroschem/crates/ui-egui/src/sim_panel.rs#L502) handles all four variants uniformly: validating expressions with `resolve_trace_signal`, queueing probes onto `pending_probes` if no `.raw` dataset exists yet, toggling the labeled trace into the active/new pane, and surfacing actionable guidance if `save_currents` was turned off.
+3. **`ProbeRequest` Dispatch (`sim/panel.rs`):**
+   - [`FerroSchemUi::handle_probe_request`](file:///Users/me/Workspace/GitHub_Repos/ferro-eda/ferroschem/crates/ui-egui/src/sim/panel.rs#L502) handles all four variants uniformly: validating expressions with `resolve_trace_signal`, queueing probes onto `pending_probes` if no `.raw` dataset exists yet, toggling the labeled trace into the active/new pane, and surfacing actionable guidance if `save_currents` was turned off.

@@ -1,7 +1,7 @@
 # Chapter 40 — FerroWave Docking, Interactions, Context Menus & DC `.op` Table
 
 > **Milestone:** M8 — Teaching Phase 4B.2 (`crates/ui-egui`)  
-> **Key files:** [`waveform_state.rs`](../../crates/ui-egui/src/waveform_state.rs), [`waveform_spec.rs`](../../crates/ui-egui/src/waveform_spec.rs), [`waveform_interact.rs`](../../crates/ui-egui/src/waveform_interact.rs), [`waveform_paint.rs`](../../crates/ui-egui/src/waveform_paint.rs), [`waveform_menus.rs`](../../crates/ui-egui/src/waveform_menus.rs), [`waveform_dialog.rs`](../../crates/ui-egui/src/waveform_dialog.rs), [`waveform_op_table.rs`](../../crates/ui-egui/src/waveform_op_table.rs), [`waveform_drawer.rs`](../../crates/ui-egui/src/waveform_drawer.rs), [`waveform_viewer.rs`](../../crates/ui-egui/src/waveform_viewer.rs)
+> **Key files:** [`waveform/state.rs`](../../crates/ui-egui/src/waveform/state.rs), [`waveform/spec.rs`](../../crates/ui-egui/src/waveform/spec.rs), [`waveform/interact.rs`](../../crates/ui-egui/src/waveform/interact.rs), [`waveform/paint.rs`](../../crates/ui-egui/src/waveform/paint.rs), [`waveform/menus.rs`](../../crates/ui-egui/src/waveform/menus.rs), [`waveform/dialog.rs`](../../crates/ui-egui/src/waveform/dialog.rs), [`waveform/op_table.rs`](../../crates/ui-egui/src/waveform/op_table.rs), [`waveform/drawer.rs`](../../crates/ui-egui/src/waveform/drawer.rs), [`waveform/viewer.rs`](../../crates/ui-egui/src/waveform/viewer.rs)
 
 ---
 

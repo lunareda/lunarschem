@@ -8,8 +8,8 @@ use super::spec::PanelSpec;
 use super::state::PanelPlacement;
 use super::switcher::PlacementSwitcher;
 use crate::components::button::UiButton;
-use crate::icons::{IconId, paint_icon};
-use crate::typography::panel_title;
+use crate::style::icons::{IconId, paint_icon};
+use crate::style::typography::panel_title;
 
 /// Which parts a header has. Dock tabs supply their own title and close button.
 #[derive(Debug, Clone, Copy)]

@@ -5,7 +5,7 @@
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect};
 use ferroschem_ui_egui::{
     FerroSchemUi, NetlistExportFormat, PlatformRequest, UiTheme, UiThemeId,
-    netlist_highlight::{format_line_numbers, highlight_netlist_layout_job},
+    netlist::highlight::{format_line_numbers, highlight_netlist_layout_job},
 };
 
 fn run_frame(

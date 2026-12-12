@@ -6,7 +6,7 @@ In M5 Phase 4 ([ADR 0006](../../plan/adr/0006-cli-mcp-control-channel-and-platfo
 
 ## 1. Zero-Clone Multi-Doc Tabs: The Active-Slot Zipper (`TabSlot`)
 
-Each open document needs its own independent `Session` (document, symbol library, canonical selection, undo history), `source_path`, `saved_cursor`, `Camera2d`, and connectivity/SPICE caches (`WorkspaceTab` in `crates/ui-egui/src/tabs.rs`).
+Each open document needs its own independent `Session` (document, symbol library, canonical selection, undo history), `source_path`, `saved_cursor`, `Camera2d`, and connectivity/SPICE caches (`WorkspaceTab` in `crates/ui-egui/src/app/tabs.rs`).
 
 Cloning a `Session` whenever the user clicks a tab would be slow, while threading `ui.active_tab_mut().session` through every single panel adds noisy boilerplate. Instead, `FerroSchemUi` uses an **Active-Slot Zipper**:
 
@@ -45,7 +45,7 @@ fn swap_active_tab(&mut self, incoming: WorkspaceTab) -> WorkspaceTab {
 
 `crates/ui-egui` must stay 100% `wasm32`-clean (`cargo xtask layers` forbids `rfd` below `apps/`), and Tier 2 headless `egui::Context::run` tests must never block on OS modal dialogs.
 
-Instead of calling file dialogs inside UI callbacks, `FerroSchemUi` queues plain data intents in `crates/ui-egui/src/tabs.rs`:
+Instead of calling file dialogs inside UI callbacks, `FerroSchemUi` queues plain data intents in `crates/ui-egui/src/app/tabs.rs`:
 
 ```rust
 pub enum PlatformRequest {

@@ -7,10 +7,10 @@ use super::header::{HeaderParts, show_header};
 use super::host::{PanelEvent, PanelFrame, PanelView, close_tooltip, font_scale};
 use super::spec::PanelSpec;
 use super::state::{DockSide, PanelId, PanelPlacement};
+use crate::app::types::ShellLayoutSnapshot;
 use crate::components::button::UiButton;
-use crate::icons::{IconId, paint_icon};
-use crate::theme::UiTheme;
-use crate::types::ShellLayoutSnapshot;
+use crate::style::icons::{IconId, paint_icon};
+use crate::style::theme::UiTheme;
 
 /// Canvas width that a right dock always leaves.
 const MIN_CANVAS_WIDTH: f32 = 130.0;

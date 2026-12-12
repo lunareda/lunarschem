@@ -21,7 +21,7 @@ Desktop FerroSchem spawns native `ngspice` via [`DesktopSimHost`](file:///Users/
 
 ## 2. Rust Patterns: Optional Platform UI & Host-Testable Async Dispatch
 
-- **`Option<WebSimConfig>` Keeps Desktop Clean:** [`FerroSchemUi::web_sim`](file:///Users/me/Workspace/GitHub_Repos/ferro-eda/ferroschem/crates/ui-egui/src/app.rs) defaults to `None` on Desktop so native users never see browser-only backend pickers, while `apps/ferroschem-web` calls `ui.enable_web_sim()` at startup to surface [`show_web_sim_backend_controls`](file:///Users/me/Workspace/GitHub_Repos/ferro-eda/ferroschem/crates/ui-egui/src/web_sim_ui.rs) in both Home → Preferences and Setup & Log.
+- **`Option<WebSimConfig>` Keeps Desktop Clean:** [`FerroSchemUi::web_sim`](file:///Users/me/Workspace/GitHub_Repos/ferro-eda/ferroschem/crates/ui-egui/src/app/mod.rs) defaults to `None` on Desktop so native users never see browser-only backend pickers, while `apps/ferroschem-web` calls `ui.enable_web_sim()` at startup to surface [`show_web_sim_backend_controls`](file:///Users/me/Workspace/GitHub_Repos/ferro-eda/ferroschem/crates/ui-egui/src/sim/web.rs) in both Home → Preferences and Setup & Log.
 - **ADR 0007 Secret Boundary (`bridge_token`):**
   - `WebSimConfig` implements a custom `fmt::Debug` printing `[REDACTED]` for non-empty `bridge_token`s.
   - `PersistedPreferences` saves `sim_backend_mode` and `sim_bridge_url` to `IndexedDB`, **never** `bridge_token`.

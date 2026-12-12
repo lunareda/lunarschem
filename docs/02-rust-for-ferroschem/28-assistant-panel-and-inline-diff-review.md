@@ -44,7 +44,7 @@ The rule stays strictly `dep_layer < layer`, and the special-case crate name che
 
 ## 3. Platform-Agnostic I/O via `PlatformRequest`
 
-Just like native file dialogs stay out of `ui-egui`, assistant networking and OS keychain storage stay behind four new [`PlatformRequest`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/ui-egui/src/tabs.rs) variants:
+Just like native file dialogs stay out of `ui-egui`, assistant networking and OS keychain storage stay behind four new [`PlatformRequest`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/ui-egui/src/app/tabs.rs) variants:
 - `AssistantHttp { request_id, request }` — host dispatches the POST request on a background thread (desktop) or browser `fetch` (web) and feeds back `handle_assistant_http_response(request_id, result)`.
 - `AssistantSecretLoad { slot }` — emitted at most once when the user opens the panel while `show_ai_features == true`.
 - `AssistantSecretSave { slot, secret }` / `AssistantSecretDelete { slot }` — because `SecretString` redacts its `Debug` output, even logging the `PlatformRequest` queue prints `SecretString([REDACTED])`.
@@ -53,7 +53,7 @@ Just like native file dialogs stay out of `ui-egui`, assistant networking and OS
 
 ## 4. Non-Overlapping Floating Layout & Inline Proposal Diff Cards
 
-In [`crates/ui-egui/src/assistant_panel.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/ui-egui/src/assistant_panel.rs) and [`crates/ui-egui/src/proposal_diff.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/ui-egui/src/proposal_diff.rs):
+In [`crates/ui-egui/src/assistant/panel.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/ui-egui/src/assistant/panel.rs) and [`crates/ui-egui/src/assistant/proposal_diff.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/ui-egui/src/assistant/proposal_diff.rs):
 - **Placed by the panel host:** the panel floats against the right of the free space between the side panels by default, and can be moved, resized, collapsed, docked or made a full tab like any other. While it floats in its default place it also narrows the area `Fit [F]` frames.
 - **Everything above the composer scrolls together:** Setup, status, Pending Proposals and the chat share one `ScrollArea`, proposals ahead of the chat, so Approve and Reject can be reached at any panel height. It sticks to the bottom only while there is nothing but chat. The composer stays in view, and a long prompt scrolls inside it.
 - **Stale & sheet-mismatch feedback:** Each proposal card compares `base_document_revision` and `base_hier_path` against `Session::document_revision()` / `Session::hier_path()`, showing a red stale badge (`Force Apply` for revision drift; disabled on sheet mismatch) alongside itemized `+` / `-` / `~` instance, wire, pin, and property diffs.

@@ -406,7 +406,7 @@ fn smart_visual_encoding_distinguishes_single_vs_multi_trace_and_color_by_corner
     // 1 visible trace -> distinct palette colors per corner, Solid style.
     app.waveform_ui.panes[0].traces = vec![WaveformTraceConfig::new("v(vout)")];
     app.waveform_ui.color_by_corner = false;
-    let spec_single = ferroschem_ui_egui::waveform_paint::build_active_plot_spec(
+    let spec_single = ferroschem_ui_egui::waveform::paint::build_active_plot_spec(
         &ds,
         &app.waveform_ui,
         800,
@@ -430,7 +430,7 @@ fn smart_visual_encoding_distinguishes_single_vs_multi_trace_and_color_by_corner
         WaveformTraceConfig::new("v(vin)"),
         WaveformTraceConfig::new("v(vout)"),
     ];
-    let spec_multi = ferroschem_ui_egui::waveform_paint::build_active_plot_spec(
+    let spec_multi = ferroschem_ui_egui::waveform::paint::build_active_plot_spec(
         &ds,
         &app.waveform_ui,
         800,
@@ -457,7 +457,7 @@ fn smart_visual_encoding_distinguishes_single_vs_multi_trace_and_color_by_corner
 
     // Toggling `color_by_corner = true` switches 2+ traces to per-corner palette colors.
     app.waveform_ui.color_by_corner = true;
-    let spec_by_corner = ferroschem_ui_egui::waveform_paint::build_active_plot_spec(
+    let spec_by_corner = ferroschem_ui_egui::waveform::paint::build_active_plot_spec(
         &ds,
         &app.waveform_ui,
         800,

@@ -6,8 +6,8 @@ use egui::{
     Ui, Vec2, WidgetInfo, WidgetType,
 };
 
-use crate::icons::{IconId, paint_icon};
-use crate::theme::UiTheme;
+use crate::style::icons::{IconId, paint_icon};
+use crate::style::theme::UiTheme;
 
 /// Visual weight of a [`UiButton`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

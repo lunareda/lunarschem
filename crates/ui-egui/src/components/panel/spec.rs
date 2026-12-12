@@ -4,7 +4,7 @@
 use egui::Vec2;
 
 use super::state::{PanelId, PanelPlacement};
-use crate::icons::IconId;
+use crate::style::icons::IconId;
 
 /// Where a floating panel appears until the user moves it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

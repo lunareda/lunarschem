@@ -11,11 +11,11 @@ use super::geometry::{PanelEnv, clamp_pos_in_canvas, default_collapsed_pos, defa
 use super::header::{HeaderParts, show_header};
 use super::spec::PanelSpec;
 use super::state::{PanelPlacement, PanelState};
+use crate::app::types::ShellLayoutSnapshot;
 use crate::components::button::UiButton;
-use crate::icons::{IconId, paint_icon};
-use crate::theme::UiTheme;
-use crate::types::ShellLayoutSnapshot;
-use crate::typography::{DEFAULT_UI_FONT_SIZE, muted_caption, panel_title};
+use crate::style::icons::{IconId, paint_icon};
+use crate::style::theme::UiTheme;
+use crate::style::typography::{DEFAULT_UI_FONT_SIZE, muted_caption, panel_title};
 
 /// Something the user asked of a panel. Apply with `PanelLayout::apply_event`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -1,0 +1,320 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Keyboard shortcuts.
+//!
+//! Modifiers are read from each key event, not from the state at frame time: a
+//! quick press and release can both arrive in one frame, and by then Ctrl is up
+//! again.
+
+use egui::{Context, Event, Key, Modifiers};
+
+use crate::app::FerroSchemUi;
+use crate::app::types::{ActiveTool, AppView};
+use crate::components::panel::PanelId;
+
+/// The keys pressed this frame, each with the modifiers it was pressed with.
+struct Presses(Vec<(Key, Modifiers)>);
+
+impl Presses {
+    fn of(ctx: &Context) -> Self {
+        Self(ctx.input(|i| {
+            i.events
+                .iter()
+                .filter_map(|event| match event {
+                    Event::Key {
+                        key,
+                        pressed: true,
+                        modifiers,
+                        ..
+                    } => Some((*key, *modifiers)),
+                    _ => None,
+                })
+                .collect()
+        }))
+    }
+
+    /// Shift of a press of `key` with Ctrl or Cmd, if there was one.
+    fn command(&self, key: Key) -> Option<bool> {
+        self.find(key, true)
+    }
+
+    /// Shift of a press of `key` without Ctrl, Cmd or Alt, if there was one.
+    fn bare(&self, key: Key) -> Option<bool> {
+        self.find(key, false)
+    }
+
+    /// A press of `key` as a character: some layouts need AltGr or Option to
+    /// type it, so Alt is allowed, with or without the Ctrl that AltGr adds.
+    fn typed(&self, key: Key) -> bool {
+        self.0
+            .iter()
+            .any(|(k, m)| *k == key && !m.mac_cmd && (m.alt || !(m.ctrl || m.command)))
+    }
+
+    /// A press of `key` whatever is held.
+    fn any(&self, key: Key) -> bool {
+        self.0.iter().any(|(k, _)| *k == key)
+    }
+
+    fn find(&self, key: Key, command: bool) -> Option<bool> {
+        self.0
+            .iter()
+            .find(|(k, m)| {
+                // Windows reports AltGr as Ctrl+Alt, which is not a command.
+                let alt_gr = m.ctrl && m.alt && !m.mac_cmd;
+                let with_command = !alt_gr && (m.command || m.ctrl || m.mac_cmd);
+                *k == key && with_command == command && (command || !m.alt)
+            })
+            .map(|(_, m)| m.shift)
+    }
+
+    /// A plain shortcut, where Shift makes no difference.
+    fn plain(&self, key: Key) -> bool {
+        self.bare(key).is_some()
+    }
+
+    fn shifted(&self, key: Key) -> bool {
+        self.bare(key) == Some(true)
+    }
+
+    fn unshifted(&self, key: Key) -> bool {
+        self.bare(key) == Some(false)
+    }
+}
+
+impl FerroSchemUi {
+    pub(crate) fn handle_keyboard_shortcuts(&mut self, ctx: &egui::Context) {
+        let panel_tab = self.active_panel_tab();
+        if self.view == AppView::Workspace
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, Key::Backtick))
+        {
+            self.toggle_script_console();
+            return;
+        }
+        let keys = Presses::of(ctx);
+        if keys.any(Key::Escape) {
+            self.press_escape(ctx);
+            return;
+        }
+        if ctx.wants_keyboard_input() {
+            return;
+        }
+
+        if keys.command(Key::N).is_some() {
+            self.open_new_tab();
+            return;
+        }
+        if keys.command(Key::O).is_some() {
+            self.request_open_file();
+            return;
+        }
+
+        if self.view == AppView::Workspace {
+            if let Some(shift) = keys.command(Key::S) {
+                if shift {
+                    self.request_save_as();
+                } else {
+                    self.request_save();
+                }
+                return;
+            }
+            if keys.command(Key::W).is_some() {
+                let idx = self.active_tab_index();
+                let _ = self.request_close_tab(idx);
+                return;
+            }
+        }
+
+        // The schematic is hidden behind a panel tab: nothing below may edit it.
+        if self.view == AppView::Workspace && panel_tab.is_none() {
+            // Desktop sends the clipboard shortcuts as events instead of keys;
+            // the web sends both in one frame.
+            let (mut copy, mut cut, mut pasted) = (false, false, None);
+            ctx.input(|i| {
+                for event in &i.events {
+                    match event {
+                        egui::Event::Copy => copy = true,
+                        egui::Event::Cut => cut = true,
+                        egui::Event::Paste(text) => pasted = Some(text.clone()),
+                        _ => {}
+                    }
+                }
+            });
+            if (copy || keys.command(Key::C).is_some()) && !self.session.selection.is_empty() {
+                let _ = self.copy_selection(Some(ctx));
+                return;
+            }
+            if (cut || keys.command(Key::X).is_some()) && !self.session.selection.is_empty() {
+                let _ = self.cut_selection(Some(ctx));
+                return;
+            }
+            if pasted.is_some() || keys.command(Key::V).is_some() {
+                let _ = self.begin_paste(pasted.as_deref());
+                return;
+            }
+            if keys.command(Key::D).is_some() && !self.session.selection.is_empty() {
+                let _ = self.duplicate_selection();
+                return;
+            }
+            if keys.command(Key::F).is_some() {
+                self.open_find_replace(false);
+                return;
+            }
+            if keys.command(Key::H).is_some() {
+                self.open_find_replace(true);
+                return;
+            }
+            if let Some(shift) = keys.command(Key::Z) {
+                let _ = if shift { self.redo() } else { self.undo() };
+                return;
+            }
+            if keys.command(Key::Y).is_some() {
+                let _ = self.redo();
+                return;
+            }
+            if keys.command(Key::A).is_some() {
+                self.select_all();
+                return;
+            }
+            if keys.command(Key::Num0).is_some() {
+                self.fit_to_view();
+                return;
+            }
+            if keys.command(Key::Plus).is_some() || keys.command(Key::Equals).is_some() {
+                self.zoom_center(1.25);
+                return;
+            }
+            if keys.command(Key::Minus).is_some() {
+                self.zoom_center(0.8);
+                return;
+            }
+        }
+
+        if self.view != AppView::Workspace {
+            return;
+        }
+
+        if keys.shifted(Key::W) {
+            self.toggle_waveform_tab();
+            return;
+        }
+
+        let fit = keys.unshifted(Key::F);
+        let flip_shift_f = keys.shifted(Key::F);
+        let wire = keys.unshifted(Key::W);
+        let highlight = keys.unshifted(Key::K);
+        let clear_highlights = keys.shifted(Key::K);
+        let grid = keys.plain(Key::G);
+        let grid_finer = keys.typed(Key::OpenBracket);
+        let grid_coarser = keys.typed(Key::CloseBracket);
+        let zoom_in = keys.plain(Key::Plus) || keys.plain(Key::Equals);
+        let zoom_out = keys.plain(Key::Minus);
+        let search = keys.plain(Key::S);
+        let add_comp = keys.plain(Key::A);
+        let box_select = keys.plain(Key::B);
+        let place = keys.plain(Key::I);
+        let probe = keys.plain(Key::P);
+        let draw_line = keys.plain(Key::L);
+        let draw_text = keys.plain(Key::T);
+        let modal_move = keys.plain(Key::M);
+        let run_sim = keys.plain(Key::F5);
+        let space = keys.plain(Key::Space);
+        let rot = keys.plain(Key::R);
+        let flip_x = keys.plain(Key::X);
+        let flip_y = keys.plain(Key::Y);
+        let backspace = keys.any(Key::Backspace);
+        let del = keys.any(Key::Delete);
+
+        if let Some(tab) = panel_tab {
+            if tab == PanelId::Waveforms {
+                if fit {
+                    self.waveform_ui.reset_all_zoom();
+                }
+                if backspace {
+                    self.waveform_ui.undo_zoom();
+                }
+            }
+            if run_sim {
+                self.trigger_run_sim();
+            }
+            if search {
+                self.toggle_command_palette();
+            }
+            return;
+        }
+
+        if search {
+            self.toggle_command_palette();
+        }
+        if add_comp {
+            self.open_component_picker();
+        }
+        if box_select {
+            self.set_tool(ActiveTool::BoxSelect);
+        }
+        if wire {
+            self.set_tool(ActiveTool::Wire);
+        }
+        if place {
+            self.set_tool(ActiveTool::Place);
+        }
+        if probe {
+            if self.session.document.as_symbol().is_some() {
+                self.set_tool(ActiveTool::DrawPin);
+            } else {
+                self.set_tool(ActiveTool::Probe);
+            }
+        }
+        if draw_line {
+            self.set_tool(ActiveTool::DrawLine);
+        }
+        if draw_text {
+            self.set_tool(ActiveTool::DrawText);
+        }
+        if run_sim {
+            self.trigger_run_sim();
+        }
+        if space && self.active_tool == ActiveTool::Wire {
+            self.wire_draw.elbow = self.wire_draw.elbow.toggle();
+            self.wire_draw.elbow_locked = true;
+        }
+        if fit {
+            self.fit_to_view();
+        }
+        if modal_move {
+            self.begin_modal_move();
+        }
+        if clear_highlights {
+            self.clear_highlighted_nets();
+        }
+        if highlight && let Some(net_name) = self.resolve_highlight_net_target() {
+            self.toggle_highlight_net(&net_name);
+        }
+        if grid {
+            self.show_grid = !self.show_grid;
+        }
+        if grid_finer {
+            self.step_grid_spacing(false);
+        }
+        if grid_coarser {
+            self.step_grid_spacing(true);
+        }
+        if zoom_in {
+            self.zoom_center(1.25);
+        }
+        if zoom_out {
+            self.zoom_center(0.8);
+        }
+        if rot {
+            self.rotate_active_op_or_selection(1);
+        }
+        if flip_x || flip_shift_f {
+            self.flip_active_op_or_selection("x");
+        }
+        if flip_y {
+            self.flip_active_op_or_selection("y");
+        }
+        if (del || backspace) && !self.session.selection.is_empty() {
+            let _ = self.delete_selection();
+        }
+    }
+}

@@ -7,7 +7,7 @@
 use egui::{Pos2, Rect, Vec2};
 
 use super::spec::{PanelAnchor, PanelSpec};
-use crate::types::ShellLayoutSnapshot;
+use crate::app::types::ShellLayoutSnapshot;
 
 /// Gap kept between a panel and the canvas edge.
 const CANVAS_MARGIN: f32 = 8.0;
@@ -339,7 +339,7 @@ mod tests {
 
     #[test]
     fn frame_margins_match_the_panel_window_frame() {
-        let frame = crate::theme::UiTheme::default().modal_frame();
+        let frame = crate::style::theme::UiTheme::default().modal_frame();
         assert_eq!(frame.total_margin().sum(), FRAME_MARGINS);
     }
 
