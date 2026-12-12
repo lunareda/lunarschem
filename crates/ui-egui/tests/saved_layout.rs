@@ -243,7 +243,11 @@ fn reset_restores_the_default_rects_and_keeps_pinned_copies_and_document_tabs() 
     let pinned_before = h.app.pinned_panels().len();
     assert_eq!(h.app.document_placement(Netlist), Some(FullTab));
 
-    h.app.reset_panel_layout();
+    // As an agent asks for it: the app takes the request on its next frame.
+    h.app
+        .session
+        .execute("ui.layout.reset", &Value::Null)
+        .map_err(|e| e.to_string())?;
     h.idle(20);
 
     let shown: Vec<PanelId> = drawn(&h)

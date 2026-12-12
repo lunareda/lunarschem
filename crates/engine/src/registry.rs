@@ -598,6 +598,13 @@ pub fn command_catalog() -> Vec<CommandMeta> {
             }),
         },
         CommandMeta {
+            id: "ui.layout.reset",
+            label: "Reset Layout",
+            category: "view",
+            mutates_document: false,
+            params_schema: json!({ "type": "object", "properties": {} }),
+        },
+        CommandMeta {
             id: "sel.get",
             label: "Get Selection",
             category: "selection",
@@ -1646,6 +1653,7 @@ impl Session {
             | "lib.search"
             | "lib.inspect"
             | "view.render"
+            | "ui.layout.reset"
             | "sel.get"
             | "sel.set"
             | "sel.all"

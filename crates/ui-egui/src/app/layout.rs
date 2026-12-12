@@ -5,6 +5,7 @@ use crate::app::FerroSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::components::panel::{PanelId, SavedLayout, forget_dock_sizes};
 use crate::shell::auto_collapse::SideDocks;
+use ferroschem_engine::HostRequest;
 
 impl FerroSchemUi {
     /// The layout to store. What a dock or a narrow window collapsed is stored
@@ -69,6 +70,12 @@ impl FerroSchemUi {
             && rect.contains(pos)
         {
             self.assistant.defer_secret = false;
+        }
+        // An agent asked through `ui.layout.reset` (engine `host.rs`).
+        for request in self.session.take_host_requests() {
+            if request == HostRequest::ResetLayout {
+                self.reset_panel_layout();
+            }
         }
         if self.panels.take_dock_reset() {
             forget_dock_sizes(ctx);

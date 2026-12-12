@@ -26,6 +26,7 @@ mod edit_wire;
 mod erc;
 mod highlight;
 mod history;
+mod host;
 pub mod library;
 mod make_symbol;
 mod project;
@@ -60,6 +61,7 @@ pub use ferroschem_core::{expand_generator_ref, is_generator_ref, parse_generato
 pub use ferroschem_netlist::{ErcIssue, ErcReport, ErcSeverity};
 pub use highlight::HIGHLIGHT_PALETTE_LEN;
 pub use history::{EntryId, History, HistoryEntry, MAX_HISTORY_ENTRIES, MAX_HISTORY_OBJECTS};
+pub use host::HostRequest;
 #[cfg(not(target_arch = "wasm32"))]
 pub use library::NativeLibraryProvider;
 pub use library::{
@@ -134,6 +136,8 @@ pub struct Session {
     sim_document_revision: Option<u64>,
     sim_backend: Option<Box<dyn SimBackend>>,
     script_runtime: ferroschem_script::ScriptRuntime,
+    /// Work left for the host, such as a layout reset (`host.rs`).
+    host_requests: Vec<HostRequest>,
 }
 
 impl Default for Session {
@@ -185,6 +189,7 @@ impl Default for Session {
             sim_document_revision: None,
             sim_backend: None,
             script_runtime: ferroschem_script::ScriptRuntime::new(),
+            host_requests: Vec::new(),
         }
     }
 }
@@ -692,6 +697,7 @@ impl Session {
             "netlist.vhdl" => self.cmd_netlist_vhdl(params),
             "erc.run" => self.cmd_erc_run(params),
             "view.render" => self.cmd_view_render(params),
+            "ui.layout.reset" => Ok(self.cmd_ui_layout_reset()),
             "sel.get" => Ok(self.cmd_sel_get()),
             "sel.set" => self.cmd_sel_set(params),
             "sel.clear" => Ok(self.cmd_sel_clear()),

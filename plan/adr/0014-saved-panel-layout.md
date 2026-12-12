@@ -22,10 +22,11 @@ layout is also input: it can be damaged, edited by hand, or come from a larger s
 7. **Writing:** 0.75 s after the last change and never while a pointer button is down; also on exit. Desktop
    writes a temporary file and renames it over the old one.
 8. **Reset Layout** (Home > Preferences `prefs.reset_layout`, command palette `ui.layout.reset`) restores main
-   panels and docks only. It is a UI action: the engine owns no layout.
+   panels and docks only. The engine owns no layout: its `ui.layout.reset` command leaves a `HostRequest`
+   (`crates/engine/src/host.rs`) that the app takes on its next frame, so agents can ask for it too.
 
 ## Consequences
 - A new panel needs no format change; a change of meaning needs a new version, which drops stored layouts.
 - A browser does not let a closing page finish a write, so the web build also writes when the page loses focus;
   a change made within 0.75 s of closing the tab can still be lost.
-- `ui.layout.reset` is not reachable through `Session::execute`, so agents cannot call it.
+- A host without a layout (CLI, MCP server) leaves the request unread; each kind is kept once.

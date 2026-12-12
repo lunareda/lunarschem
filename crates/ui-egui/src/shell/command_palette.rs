@@ -127,22 +127,15 @@ pub fn show_command_palette(
     }
 }
 
-/// The one entry that is not an engine command: the engine has no layout.
+/// Run here at once: through the engine it would wait for the next frame.
 pub(crate) const RESET_LAYOUT_ID: &str = "ui.layout.reset";
 
 fn query_commands(ui_state: &mut FerroSchemUi) -> Vec<PaletteEntry> {
-    let mut entries = ui_state
+    ui_state
         .session
         .execute("cmd.list", &Value::Null)
         .ok()
         .and_then(|val| serde_json::from_value::<CmdListPayload>(val).ok())
         .map(|p| p.commands)
-        .unwrap_or_default();
-    entries.push(PaletteEntry {
-        id: RESET_LAYOUT_ID.to_owned(),
-        label: "Reset Layout".to_owned(),
-        category: "View".to_owned(),
-        enabled: true,
-    });
-    entries
+        .unwrap_or_default()
 }
