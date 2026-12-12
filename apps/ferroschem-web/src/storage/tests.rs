@@ -54,7 +54,7 @@ fn round_trips_preferences_tabs_symbols_and_recent_across_simulated_reload() -> 
     ui.set_palette(PalettePreset::Paper);
     ui.set_ui_font(ferroschem_ui_egui::UiFontFamily::IbmPlexSans);
     ui.set_code_font(ferroschem_ui_egui::CodeFontFamily::Hack);
-    ui.set_ui_font_size(17.5);
+    ui.set_ui_font_size(14.5);
     ui.set_code_font_size(15.0);
     ui.show_grid = false;
     ui.show_pins = false;
@@ -117,7 +117,7 @@ fn round_trips_preferences_tabs_symbols_and_recent_across_simulated_reload() -> 
         ui2.typography.code_font,
         ferroschem_ui_egui::CodeFontFamily::Hack
     );
-    assert!((ui2.typography.ui_size - 17.5).abs() < 1e-4);
+    assert!((ui2.typography.ui_size - 14.5).abs() < 1e-4);
     assert!((ui2.typography.code_size - 15.0).abs() < 1e-4);
     assert!(!ui2.show_grid);
     assert!(!ui2.show_pins);
@@ -506,14 +506,14 @@ fn a_damaged_layout_keeps_the_other_preferences_and_a_damaged_preference_keeps_t
         json!({
             "schema_version": 1,
             "theme": "gruvbox",
-            "ui_font_size": 17.5,
+            "ui_font_size": 14.5,
             "layout": "garbage"
         })
         .to_string(),
     );
     let (_, ui) = booted_from(&backend);
     assert_eq!(ui.theme_id, UiThemeId::Gruvbox);
-    assert!((ui.typography.ui_size - 17.5).abs() < 1e-4);
+    assert!((ui.typography.ui_size - 14.5).abs() < 1e-4);
     assert_eq!(ui.saved_layout(), FerroSchemUi::new().saved_layout());
 
     let backend = MemoryStorageBackend::new();
@@ -617,7 +617,7 @@ fn a_preferences_record_full_of_unknown_keys_loads_quickly_and_keeps_its_values(
     let mut record = serde_json::Map::new();
     record.insert("schema_version".to_owned(), json!(1));
     record.insert("theme".to_owned(), json!("gruvbox"));
-    record.insert("ui_font_size".to_owned(), json!(17.5));
+    record.insert("ui_font_size".to_owned(), json!(14.5));
     for i in 0..20_000 {
         record.insert(format!("unknown_key_{i}"), json!(i));
     }
@@ -629,5 +629,5 @@ fn a_preferences_record_full_of_unknown_keys_loads_quickly_and_keeps_its_values(
     let took = started.elapsed();
     assert!(took < std::time::Duration::from_secs(5), "took {took:?}");
     assert_eq!(ui.theme_id, UiThemeId::Gruvbox);
-    assert!((ui.typography.ui_size - 17.5).abs() < 1e-4);
+    assert!((ui.typography.ui_size - 14.5).abs() < 1e-4);
 }

@@ -534,7 +534,7 @@ fn preferences_typography_controls_register_and_scale_workspace_chrome() -> Resu
     }
 
     app.set_ui_font(ferroschem_ui_egui::UiFontFamily::IbmPlexSans);
-    app.set_ui_font_size(19.0);
+    app.set_ui_font_size(15.0);
     app.view = ferroschem_ui_egui::AppView::Workspace;
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
@@ -545,13 +545,13 @@ fn preferences_typography_controls_register_and_scale_workspace_chrome() -> Resu
         .history_bar_rect
         .ok_or("missing history_bar_rect")?;
     assert!(
-        top_rect.height() >= 44.0,
-        "expected top bar to grow cleanly for 19pt UI font, got {}",
+        top_rect.height() >= 36.0,
+        "expected top bar to grow cleanly for 15pt UI font, got {}",
         top_rect.height()
     );
     assert!(
-        hist_rect.height() >= 44.0,
-        "expected history bar to grow cleanly for 19pt UI font, got {}",
+        hist_rect.height() >= 36.0,
+        "expected history bar to grow cleanly for 15pt UI font, got {}",
         hist_rect.height()
     );
     Ok(())

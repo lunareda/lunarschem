@@ -449,6 +449,10 @@ impl FerroSchemUi {
             self.reset_panel_layout();
             return;
         }
+        if id == crate::shell::command_palette::PREFERENCES_ID {
+            self.preferences_open = true;
+            return;
+        }
         // These work from a panel tab. Anything else acts on, or opens over, the
         // document, so show it first.
         let works_in_tab = ["sim.", "script.", "netlist.", "ai.", "project."]

@@ -6,9 +6,11 @@ pub(crate) mod auto_collapse;
 pub(crate) mod canvas_windows_ui;
 pub(crate) mod close_prompt;
 pub mod command_palette;
+pub(crate) mod empty_hint;
 mod nav_pill;
 pub(crate) mod panels_ui;
 pub(crate) mod pinned_ui;
+pub(crate) mod preferences_panel;
 mod ribbon;
 mod ribbon_context;
 mod ribbon_menus;
@@ -16,6 +18,7 @@ pub(crate) mod tool_actions;
 pub(crate) mod toolbar;
 pub mod toolbar_prefs;
 pub mod tools;
+pub(crate) mod top_sim;
 pub(crate) mod top_tabs;
 pub(crate) mod windows_ui;
 
@@ -192,6 +195,18 @@ pub fn show_top_app_bar(
                 ui.separator();
 
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let gear = icon_button(
+                        ui,
+                        IconId::Gear,
+                        &format!("Preferences [{mod_key},]"),
+                        theme.text_primary,
+                        true,
+                    );
+                    if gear.clicked() {
+                        preferences_panel::toggle_preferences(ui_state);
+                    }
+                    layout.register_rect("top.preferences", gear.rect);
+
                     let theme_resp = if compact {
                         icon_button(
                             ui,
@@ -263,6 +278,10 @@ pub fn show_top_app_bar(
                     if let Some(status) = ui_state.persistence_status.as_ref() {
                         let resp = render_persistence_badge(ui, status, theme, ultra_compact);
                         layout.register_rect("top.persistence_status", resp.rect);
+                    }
+
+                    if !on_home {
+                        top_sim::show_top_sim(ui_state, ui, theme, layout, compact);
                     }
 
                     // The buttons on the right are placed first, so the tabs

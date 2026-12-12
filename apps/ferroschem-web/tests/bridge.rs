@@ -76,7 +76,7 @@ fn bridge_commands_switch_samples_themes_palettes_panels_and_export_state() -> R
         &json!({
             "ui_font": "ibm_plex_sans",
             "code_font": "hack",
-            "ui_size": 17.0,
+            "ui_size": 14.0,
             "code_size": 15.0
         }),
     )?;
@@ -101,7 +101,7 @@ fn bridge_commands_switch_samples_themes_palettes_panels_and_export_state() -> R
     assert_eq!(snap.palette, "paper");
     assert_eq!(snap.ui_font, "ibm_plex_sans");
     assert_eq!(snap.code_font, "hack");
-    assert!((snap.ui_font_size - 17.0).abs() < 1e-4);
+    assert!((snap.ui_font_size - 14.0).abs() < 1e-4);
     assert!((snap.code_font_size - 15.0).abs() < 1e-4);
     assert!(snap.browser_collapsed);
     assert!(snap.inspector_collapsed);

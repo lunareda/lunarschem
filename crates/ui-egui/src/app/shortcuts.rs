@@ -179,6 +179,10 @@ impl FerroSchemUi {
             self.request_open_file();
             return;
         }
+        if keys.command(Key::Comma).is_some() {
+            crate::shell::preferences_panel::toggle_preferences(self);
+            return;
+        }
 
         if self.view == AppView::Workspace {
             if let Some(shift) = keys.command(Key::S) {

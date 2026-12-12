@@ -89,6 +89,7 @@ Learn Rust step-by-step through the exact patterns used in this repo.
 89. [The Start Page, Its Menu Card and Recent Files](./02-rust-for-ferroschem/69-start-page-menu-card-and-recent-files.md) — One top bar on Home and in the workspace, a menu card that folds to icons, a status line from a pure summary function, recent files with pins kept by the host, and asking the host instead of the disk.
 90. [Themes That Carry Their Canvas Palette](./02-rust-for-ferroschem/70-themes-that-carry-their-canvas-palette.md) — A `const fn` that links each theme to its canvas palette, `Option` as "follow the theme", one function that writes a derived field, moving stored settings forward, and colours that belong to the palette.
 91. [Waveform Analysis, Cached Results and Saved Views](./02-rust-for-ferroschem/71-waveform-analysis-cached-results-and-saved-views.md) — Measurements as pure functions over slices, a cache keyed by everything a result depends on, resampling an uneven time step for an FFT, notes anchored to a trace, and a saved view that survives damage.
+92. [Text Roles, One Preferences Body and a Palette That Remembers](./02-rust-for-ferroschem/72-text-roles-one-preferences-body-and-a-palette-that-remembers.md) — `Option<f32>` as "follow the base size", moving stored settings forward exactly once, one Preferences body drawn in two frames, list rows with icons and group labels, and buttons that act through the tool table.
 
 ### Part 3: FerroSchem Architecture (`03-architecture/`)
 Learn how FerroSchem's engine, UI, and AI assistant fit together.

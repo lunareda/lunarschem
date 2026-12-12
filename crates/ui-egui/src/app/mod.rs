@@ -117,6 +117,10 @@ pub struct FerroSchemUi {
     /// Row picked with the arrow keys in the command palette.
     pub command_palette_selected: Option<usize>,
     pub command_palette_query: String,
+    /// The floating Preferences panel over the workspace is open.
+    pub preferences_open: bool,
+    /// Commands run from the palette this session, newest first.
+    pub command_palette_recent: Vec<String>,
     pub component_picker: ComponentPickerState,
     pub inspector_prop_drafts: BTreeMap<String, String>,
     pub inspector_new_key: String,
@@ -153,6 +157,8 @@ pub struct FerroSchemUi {
     pub(crate) side_docks: SideDocks,
     pub netlist_preview: NetlistPreviewState,
     pub auto_fit_on_sim: bool,
+    /// Show the hint with first actions over an empty document.
+    pub empty_canvas_hint: bool,
     pub sim_ui: SimUiState,
     /// Shared by every tab.
     pub(crate) next_sim_run_id: u64,
@@ -271,6 +277,8 @@ impl FerroSchemUi {
             command_palette_open: false,
             command_palette_focus_pending: false,
             command_palette_selected: None,
+            command_palette_recent: Vec::new(),
+            preferences_open: false,
             command_palette_query: String::new(),
             component_picker: ComponentPickerState::default(),
             inspector_prop_drafts: BTreeMap::new(),
@@ -295,6 +303,7 @@ impl FerroSchemUi {
             side_docks: SideDocks::default(),
             netlist_preview: NetlistPreviewState::default(),
             auto_fit_on_sim: true,
+            empty_canvas_hint: true,
             sim_ui: SimUiState::default(),
             next_sim_run_id: 1,
             web_sim: None,

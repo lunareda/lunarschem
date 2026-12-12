@@ -9,12 +9,29 @@ use serde::{Deserialize, Serialize};
 
 use crate::style::theme::UiTheme;
 
+pub use crate::style::text_roles::{
+    code_font_id, header_font, label_font, label_mono_font, small_mono_font_id, sub_header_font,
+};
+
 /// Minimum allowed UI base font size (points).
-pub const MIN_UI_FONT_SIZE: f32 = 12.0;
+pub const MIN_UI_FONT_SIZE: f32 = 10.0;
 /// Maximum allowed UI base font size (points).
-pub const MAX_UI_FONT_SIZE: f32 = 20.0;
+pub const MAX_UI_FONT_SIZE: f32 = 15.0;
 /// Default UI base font size (points).
-pub const DEFAULT_UI_FONT_SIZE: f32 = 14.0;
+pub const DEFAULT_UI_FONT_SIZE: f32 = 13.0;
+/// The base size used while Compact is on (points).
+pub const COMPACT_UI_FONT_SIZE: f32 = 12.0;
+/// Slider ranges for the shared size roles (points).
+pub const HEADER_SIZE_RANGE: (f32, f32) = (12.0, 22.0);
+pub const SUB_HEADER_SIZE_RANGE: (f32, f32) = (11.0, 18.0);
+pub const LABEL_SIZE_RANGE: (f32, f32) = (10.0, 15.0);
+/// Panel and dialog titles relative to the base size.
+const HEADER_SCALE: f32 = 1.12;
+/// Start page headings relative to the header size.
+const PAGE_HEADING_SCALE: f32 = 1.43;
+const SUB_HEADER_SCALE: f32 = 1.07;
+const LABEL_SCALE: f32 = 0.85;
+const LABEL_FLOOR: f32 = 9.5;
 
 /// Minimum allowed monospace code font size (points).
 pub const MIN_CODE_FONT_SIZE: f32 = 11.0;
@@ -22,6 +39,24 @@ pub const MIN_CODE_FONT_SIZE: f32 = 11.0;
 pub const MAX_CODE_FONT_SIZE: f32 = 18.0;
 /// Default monospace code font size (points).
 pub const DEFAULT_CODE_FONT_SIZE: f32 = 14.0;
+
+/// Version of the stored font settings. Version 1 (phase 9) moved the old defaults forward once.
+pub const TYPOGRAPHY_VERSION: u32 = 1;
+
+/// Move font settings stored before [`TYPOGRAPHY_VERSION`] forward once: the old 14 pt default
+/// becomes 13 pt and the old default font, Inter, becomes egui's built-in font. Other values are
+/// kept (sizes are clamped when applied).
+pub fn migrate_typography(stored_version: u32, ui_font: &mut String, ui_size: &mut f32) {
+    if stored_version >= 1 {
+        return;
+    }
+    if (*ui_size - 14.0).abs() < 0.01 {
+        *ui_size = DEFAULT_UI_FONT_SIZE;
+    }
+    if ui_font.eq_ignore_ascii_case("inter") {
+        *ui_font = UiFontFamily::ClassicEgui.slug().to_owned();
+    }
+}
 
 const UI_BOLD_FAMILY_NAME: &str = "ui_bold";
 const PANEL_TITLE_STYLE_NAME: &str = "panel_title";
@@ -36,14 +71,17 @@ const JETBRAINS_MONO_REGULAR_BYTES: &[u8] =
     include_bytes!("../../assets/fonts/JetBrainsMono-Regular.ttf");
 const JETBRAINS_MONO_SEMIBOLD_BYTES: &[u8] =
     include_bytes!("../../assets/fonts/JetBrainsMono-SemiBold.ttf");
+/// The heavier weight of egui's built-in Ubuntu Light, for headings (Ubuntu Font Licence 1.0).
+const UBUNTU_MEDIUM_BYTES: &[u8] = include_bytes!("../../assets/fonts/Ubuntu-Medium.ttf");
 
 /// Selectable UI chrome font families (Desktop & Web parity via embedded SIL OFL-1.1 TTFs).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub enum UiFontFamily {
-    #[default]
     Inter,
     IbmPlexSans,
     JetBrainsMono,
+    /// egui's built-in Ubuntu Light, with Ubuntu Medium for headings; the default.
+    #[default]
     ClassicEgui,
 }
 
@@ -55,7 +93,7 @@ impl UiFontFamily {
             Self::Inter => "Inter (Clean Sans)",
             Self::IbmPlexSans => "IBM Plex Sans (Technical)",
             Self::JetBrainsMono => "JetBrains Mono (Fixed UI)",
-            Self::ClassicEgui => "Classic egui (Ubuntu)",
+            Self::ClassicEgui => "egui default (Ubuntu Light)",
         }
     }
 
@@ -81,9 +119,13 @@ impl UiFontFamily {
             "jetbrains_mono" | "jetbrains mono" | "jetbrains mono (fixed ui)" | "mono" => {
                 Some(Self::JetBrainsMono)
             }
-            "classic_egui" | "classic egui" | "classic egui (ubuntu)" | "ubuntu" | "classic" => {
-                Some(Self::ClassicEgui)
-            }
+            "classic_egui"
+            | "classic egui"
+            | "classic egui (ubuntu)"
+            | "egui default (ubuntu light)"
+            | "egui"
+            | "ubuntu"
+            | "classic" => Some(Self::ClassicEgui),
             _ => None,
         }
     }
@@ -92,10 +134,10 @@ impl UiFontFamily {
     #[must_use]
     pub const fn all() -> [Self; 4] {
         [
+            Self::ClassicEgui,
             Self::Inter,
             Self::IbmPlexSans,
             Self::JetBrainsMono,
-            Self::ClassicEgui,
         ]
     }
 }
@@ -149,8 +191,30 @@ impl CodeFontFamily {
 pub struct TypographyConfig {
     pub ui_font: UiFontFamily,
     pub code_font: CodeFontFamily,
+    /// Body size: ordinary text, buttons, menu items and form values.
     pub ui_size: f32,
     pub code_size: f32,
+    /// 12 pt with tighter spacing and bars, whatever `ui_size` says.
+    #[serde(default)]
+    pub compact: bool,
+    /// Panel and dialog titles, plot titles; `None` follows the base size.
+    #[serde(default)]
+    pub header_size: Option<f32>,
+    /// Section headings, pane titles and menu group labels; `None` follows the base size.
+    #[serde(default)]
+    pub sub_header_size: Option<f32>,
+    /// Captions, form labels, badges, hints, legend chips and axis labels; `None` follows the base.
+    #[serde(default)]
+    pub label_size: Option<f32>,
+}
+
+/// The four shared text sizes every part of the UI reads, in points.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TextRoles {
+    pub header: f32,
+    pub sub_header: f32,
+    pub body: f32,
+    pub label: f32,
 }
 
 impl Default for TypographyConfig {
@@ -160,8 +224,17 @@ impl Default for TypographyConfig {
             code_font: CodeFontFamily::default(),
             ui_size: DEFAULT_UI_FONT_SIZE,
             code_size: DEFAULT_CODE_FONT_SIZE,
+            compact: false,
+            header_size: None,
+            sub_header_size: None,
+            label_size: None,
         }
     }
+}
+
+fn role_size(raw: Option<f32>, range: (f32, f32)) -> Option<f32> {
+    raw.filter(|v| v.is_finite())
+        .map(|v| v.clamp(range.0, range.1))
 }
 
 impl TypographyConfig {
@@ -183,6 +256,37 @@ impl TypographyConfig {
                 MAX_CODE_FONT_SIZE,
                 DEFAULT_CODE_FONT_SIZE,
             ),
+            compact: self.compact,
+            header_size: role_size(self.header_size, HEADER_SIZE_RANGE),
+            sub_header_size: role_size(self.sub_header_size, SUB_HEADER_SIZE_RANGE),
+            label_size: role_size(self.label_size, LABEL_SIZE_RANGE),
+        }
+    }
+
+    /// The base size in use: 12 pt while Compact is on.
+    #[must_use]
+    pub fn base_size(&self) -> f32 {
+        if self.compact {
+            COMPACT_UI_FONT_SIZE
+        } else {
+            self.sanitized().ui_size
+        }
+    }
+
+    /// The shared sizes, each from its own setting or from the base size.
+    #[must_use]
+    pub fn roles(&self) -> TextRoles {
+        let cfg = self.sanitized();
+        let body = cfg.base_size();
+        TextRoles {
+            header: cfg.header_size.unwrap_or((body * HEADER_SCALE).round()),
+            sub_header: cfg
+                .sub_header_size
+                .unwrap_or((body * SUB_HEADER_SCALE).round()),
+            body,
+            label: cfg
+                .label_size
+                .unwrap_or((body * LABEL_SCALE).max(LABEL_FLOOR).round()),
         }
     }
 
@@ -214,7 +318,16 @@ impl TypographyConfig {
     /// Derived adaptive layout metrics so chrome heights/widths never clip larger fonts.
     #[must_use]
     pub fn metrics(&self) -> UiMetrics {
-        UiMetrics::from_ui_size(self.sanitized().ui_size)
+        let roles = self.roles();
+        let mut metrics = UiMetrics::from_ui_size(roles.body);
+        metrics.caption_size = roles.label;
+        metrics.badge_font_size = (roles.label * 0.92).round();
+        if self.compact {
+            metrics.top_bar_height = (roles.body * 2.2).max(30.0).round();
+            metrics.history_bar_height = metrics.top_bar_height;
+            metrics.icon_button_height = (roles.body + 6.0).round();
+        }
+        metrics
     }
 
     /// Apply font definitions (cached per family pair) and the semantic `text_styles` scale.
@@ -238,7 +351,8 @@ impl TypographyConfig {
         let queued_pass = ctx
             .data(|d| d.get_temp::<u64>(ready_pass_id))
             .unwrap_or(cur_pass);
-        let ui_base = cfg.ui_size;
+        let roles = cfg.roles();
+        let ui_base = roles.body;
         let code_base = cfg.code_size;
         // `ctx.set_fonts` takes effect at the next `begin_pass`; use `Proportional` on the
         // frame that queued the change and switch to `ui_bold` once `cumulative_pass_nr` advances.
@@ -251,15 +365,18 @@ impl TypographyConfig {
         ctx.style_mut(|style| {
             style.text_styles.insert(
                 TextStyle::Heading,
-                FontId::new((ui_base * 1.60).round(), heading_family.clone()),
+                FontId::new(
+                    (roles.header * PAGE_HEADING_SCALE).round(),
+                    heading_family.clone(),
+                ),
             );
             style.text_styles.insert(
                 panel_title_style(),
-                FontId::new((ui_base * 1.20).round(), heading_family.clone()),
+                FontId::new(roles.header, heading_family.clone()),
             );
             style.text_styles.insert(
                 section_heading_style(),
-                FontId::new((ui_base * 1.07).round(), heading_family),
+                FontId::new(roles.sub_header, heading_family),
             );
             style.text_styles.insert(
                 TextStyle::Body,
@@ -275,9 +392,17 @@ impl TypographyConfig {
             );
             style.text_styles.insert(
                 TextStyle::Small,
-                FontId::new((ui_base * 0.85).max(11.5).round(), FontFamily::Proportional),
+                FontId::new(roles.label, FontFamily::Proportional),
             );
-            style.spacing.interact_size.y = (ui_base + 8.0).max(22.0);
+            if cfg.compact {
+                style.spacing.interact_size.y = (ui_base + 6.0).max(18.0);
+                style.spacing.item_spacing = egui::vec2(6.0, 3.0);
+                style.spacing.button_padding = egui::vec2(4.0, 1.0);
+            } else {
+                style.spacing.interact_size.y = (ui_base + 8.0).max(20.0);
+                style.spacing.item_spacing = egui::vec2(8.0, 3.0);
+                style.spacing.button_padding = egui::vec2(4.0, 1.0);
+            }
         });
     }
 }
@@ -307,9 +432,9 @@ impl UiMetrics {
             top_bar_height: (base * 2.4).max(36.0).round(),
             history_bar_height: (base * 2.4).max(36.0).round(),
             home_sidebar_width: (base * 15.5).max(220.0).round(),
-            icon_button_height: (base + 8.0).max(22.0).round(),
-            caption_size: (base * 0.85).max(11.5).round(),
-            badge_font_size: (base * 0.78).max(10.5).round(),
+            icon_button_height: (base + 8.0).max(20.0).round(),
+            caption_size: (base * LABEL_SCALE).max(LABEL_FLOOR).round(),
+            badge_font_size: (base * 0.78).max(9.0).round(),
         }
     }
 }
@@ -372,19 +497,6 @@ pub fn muted_caption(text: impl Into<String>, theme: &UiTheme) -> RichText {
         .color(theme.text_muted)
 }
 
-/// Resolve the active monospace code font from `ui.style()`.
-#[must_use]
-pub fn code_font_id(ui: &egui::Ui) -> FontId {
-    TextStyle::Monospace.resolve(ui.style())
-}
-
-/// Resolve a slightly smaller monospace font (e.g., for compact diffs/readouts) that still scales with user preferences.
-#[must_use]
-pub fn small_mono_font_id(ui: &egui::Ui) -> FontId {
-    let base = TextStyle::Monospace.resolve(ui.style()).size;
-    FontId::monospace((base * 0.88).max(11.0).round())
-}
-
 fn sanitize_font_size(raw: f32, min: f32, max: f32, default: f32) -> f32 {
     if raw.is_finite() {
         raw.clamp(min, max)
@@ -433,7 +545,13 @@ pub fn build_font_definitions(ui_font: UiFontFamily, code_font: CodeFontFamily) 
             );
             ("JetBrainsMono-Regular", "JetBrainsMono-SemiBold")
         }
-        UiFontFamily::ClassicEgui => ("Ubuntu-Light", "Ubuntu-Light"),
+        UiFontFamily::ClassicEgui => {
+            defs.font_data.insert(
+                "Ubuntu-Medium".to_owned(),
+                Arc::new(FontData::from_static(UBUNTU_MEDIUM_BYTES)),
+            );
+            ("Ubuntu-Light", "Ubuntu-Medium")
+        }
     };
 
     let code_key: &str = match code_font {

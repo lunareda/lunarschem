@@ -10,7 +10,8 @@ use std::sync::{Arc, Mutex};
 
 use ferroschem_ui_egui::{
     CodeFontFamily, DEFAULT_CODE_FONT_SIZE, DEFAULT_UI_FONT_SIZE, FerroSchemUi, NavigationPreset,
-    RecentDocEntry, SavedLayout, UiFontFamily, UiThemeId, WaveformView, WebSimBackendMode,
+    RecentDocEntry, SavedLayout, TYPOGRAPHY_VERSION, UiFontFamily, UiThemeId, WaveformView,
+    WebSimBackendMode, migrate_typography,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -78,6 +79,8 @@ pub struct PersistedPreferences {
     pub show_ai_features: bool,
     #[serde(default = "default_true")]
     pub auto_fit_on_sim: bool,
+    #[serde(default = "default_true")]
+    pub empty_canvas_hint: bool,
     #[serde(default)]
     pub favorite_components: Vec<String>,
     #[serde(default)]
@@ -92,6 +95,17 @@ pub struct PersistedPreferences {
     pub ui_font_size: f32,
     #[serde(default = "default_code_font_size")]
     pub code_font_size: f32,
+    /// 0 for settings stored before phase 9; see `migrate_typography`.
+    #[serde(default)]
+    pub typography_version: u32,
+    #[serde(default)]
+    pub compact: bool,
+    #[serde(default)]
+    pub header_font_size: Option<f32>,
+    #[serde(default)]
+    pub sub_header_font_size: Option<f32>,
+    #[serde(default)]
+    pub label_font_size: Option<f32>,
     /// Panel layout (ADR 0014). Reading it never fails.
     #[serde(default)]
     pub layout: Option<SavedLayout>,
@@ -112,6 +126,7 @@ impl Default for PersistedPreferences {
             scroll_zooms: true,
             show_ai_features: false,
             auto_fit_on_sim: true,
+            empty_canvas_hint: true,
             favorite_components: Vec::new(),
             sim_backend_mode: None,
             sim_bridge_url: None,
@@ -119,6 +134,11 @@ impl Default for PersistedPreferences {
             code_font: default_code_font_slug(),
             ui_font_size: DEFAULT_UI_FONT_SIZE,
             code_font_size: DEFAULT_CODE_FONT_SIZE,
+            typography_version: TYPOGRAPHY_VERSION,
+            compact: false,
+            header_font_size: None,
+            sub_header_font_size: None,
+            label_font_size: None,
             layout: None,
             waveform_views: BTreeMap::new(),
         }
@@ -175,6 +195,7 @@ impl PersistedPreferences {
             scroll_zooms: ui.navigation.scroll_zooms,
             show_ai_features: ui.show_ai_features,
             auto_fit_on_sim: ui.auto_fit_on_sim,
+            empty_canvas_hint: ui.empty_canvas_hint,
             favorite_components: ui.component_picker.favorites.iter().cloned().collect(),
             sim_backend_mode: ui.web_sim.as_ref().map(|c| c.mode.slug().to_owned()),
             sim_bridge_url: ui.web_sim.as_ref().map(|c| c.bridge_url.clone()),
@@ -182,6 +203,11 @@ impl PersistedPreferences {
             code_font: typo.code_font.slug().to_owned(),
             ui_font_size: typo.ui_size,
             code_font_size: typo.code_size,
+            typography_version: TYPOGRAPHY_VERSION,
+            compact: typo.compact,
+            header_font_size: typo.header_size,
+            sub_header_font_size: typo.sub_header_size,
+            label_font_size: typo.label_size,
             layout: Some(ui.saved_layout()),
             waveform_views: ui.waveform_views.clone(),
         }
@@ -201,16 +227,25 @@ impl PersistedPreferences {
         ui.navigation.scroll_zooms = self.scroll_zooms;
         ui.set_show_ai_features(self.show_ai_features);
         ui.auto_fit_on_sim = self.auto_fit_on_sim;
+        ui.empty_canvas_hint = self.empty_canvas_hint;
         ui.component_picker
             .set_favorites(self.favorite_components.clone());
-        if let Some(font) = UiFontFamily::from_slug(&self.ui_font) {
+        let mut ui_font = self.ui_font.clone();
+        let mut ui_size = self.ui_font_size;
+        migrate_typography(self.typography_version, &mut ui_font, &mut ui_size);
+        if let Some(font) = UiFontFamily::from_slug(&ui_font) {
             ui.set_ui_font(font);
         }
         if let Some(code_font) = CodeFontFamily::from_slug(&self.code_font) {
             ui.set_code_font(code_font);
         }
-        ui.set_ui_font_size(self.ui_font_size);
+        ui.set_ui_font_size(ui_size);
         ui.set_code_font_size(self.code_font_size);
+        ui.typography.compact = self.compact;
+        ui.typography.header_size = self.header_font_size;
+        ui.typography.sub_header_size = self.sub_header_font_size;
+        ui.typography.label_size = self.label_font_size;
+        ui.typography = ui.typography.sanitized();
         if let Some(cfg) = ui.web_sim.as_mut() {
             if let Some(mode_slug) = self.sim_backend_mode.as_deref()
                 && let Some(mode) = WebSimBackendMode::from_slug(mode_slug)

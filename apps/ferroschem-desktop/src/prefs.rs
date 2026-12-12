@@ -11,7 +11,8 @@ use std::path::{Path, PathBuf};
 
 use ferroschem_ui_egui::{
     CodeFontFamily, DEFAULT_CODE_FONT_SIZE, DEFAULT_UI_FONT_SIZE, FerroSchemUi, NavigationPreset,
-    RecentDocEntry, SavedLayout, UiFontFamily, UiThemeId, WaveformView,
+    RecentDocEntry, SavedLayout, TYPOGRAPHY_VERSION, UiFontFamily, UiThemeId, WaveformView,
+    migrate_typography,
 };
 use serde_json::{Value, json};
 
@@ -29,10 +30,16 @@ pub struct DesktopPreferences {
     pub scroll_zooms: bool,
     pub show_ai_features: bool,
     pub auto_fit_on_sim: bool,
+    pub empty_canvas_hint: bool,
     pub ui_font: String,
     pub code_font: String,
     pub ui_font_size: f32,
     pub code_font_size: f32,
+    /// Compact text and spacing, and the shared size roles (`None` follows the base size).
+    pub compact: bool,
+    pub header_font_size: Option<f32>,
+    pub sub_header_font_size: Option<f32>,
+    pub label_font_size: Option<f32>,
     /// Panel layout (ADR 0014); absent in older files.
     pub layout: Option<SavedLayout>,
     /// The Start page's recent files; a damaged entry costs that entry only.
@@ -50,10 +57,15 @@ impl Default for DesktopPreferences {
             scroll_zooms: true,
             show_ai_features: false,
             auto_fit_on_sim: true,
+            empty_canvas_hint: true,
             ui_font: UiFontFamily::default().slug().to_owned(),
             code_font: CodeFontFamily::default().slug().to_owned(),
             ui_font_size: DEFAULT_UI_FONT_SIZE,
             code_font_size: DEFAULT_CODE_FONT_SIZE,
+            compact: false,
+            header_font_size: None,
+            sub_header_font_size: None,
+            label_font_size: None,
             layout: None,
             recent: Vec::new(),
             waveform_views: BTreeMap::new(),
@@ -73,10 +85,15 @@ impl DesktopPreferences {
             scroll_zooms: ui.navigation.scroll_zooms,
             show_ai_features: ui.show_ai_features,
             auto_fit_on_sim: ui.auto_fit_on_sim,
+            empty_canvas_hint: ui.empty_canvas_hint,
             ui_font: typo.ui_font.slug().to_owned(),
             code_font: typo.code_font.slug().to_owned(),
             ui_font_size: typo.ui_size,
             code_font_size: typo.code_size,
+            compact: typo.compact,
+            header_font_size: typo.header_size,
+            sub_header_font_size: typo.sub_header_size,
+            label_font_size: typo.label_size,
             layout: Some(ui.saved_layout()),
             recent: ui.recent_docs.clone(),
             waveform_views: ui.waveform_views.clone(),
@@ -95,6 +112,7 @@ impl DesktopPreferences {
         ui.navigation.scroll_zooms = self.scroll_zooms;
         ui.set_show_ai_features(self.show_ai_features);
         ui.auto_fit_on_sim = self.auto_fit_on_sim;
+        ui.empty_canvas_hint = self.empty_canvas_hint;
         if let Some(ui_font) = UiFontFamily::from_slug(&self.ui_font) {
             ui.set_ui_font(ui_font);
         }
@@ -103,6 +121,11 @@ impl DesktopPreferences {
         }
         ui.set_ui_font_size(self.ui_font_size);
         ui.set_code_font_size(self.code_font_size);
+        ui.typography.compact = self.compact;
+        ui.typography.header_size = self.header_font_size;
+        ui.typography.sub_header_size = self.sub_header_font_size;
+        ui.typography.label_size = self.label_font_size;
+        ui.typography = ui.typography.sanitized();
         // Last: whether the Assistant may open depends on the settings above.
         if let Some(layout) = &self.layout {
             ui.apply_saved_layout(layout);
@@ -124,10 +147,16 @@ impl DesktopPreferences {
             "scroll_zooms": self.scroll_zooms,
             "show_ai_features": self.show_ai_features,
             "auto_fit_on_sim": self.auto_fit_on_sim,
+            "empty_canvas_hint": self.empty_canvas_hint,
             "ui_font": self.ui_font,
             "code_font": self.code_font,
             "ui_font_size": self.ui_font_size,
             "code_font_size": self.code_font_size,
+            "typography_version": TYPOGRAPHY_VERSION,
+            "compact": self.compact,
+            "header_font_size": self.header_font_size,
+            "sub_header_font_size": self.sub_header_font_size,
+            "label_font_size": self.label_font_size,
             "layout": self.layout,
             "recent": self.recent,
             "waveform_views": self.waveform_views,
@@ -157,6 +186,9 @@ impl DesktopPreferences {
         if let Some(b) = obj.get("auto_fit_on_sim").and_then(Value::as_bool) {
             prefs.auto_fit_on_sim = b;
         }
+        if let Some(b) = obj.get("empty_canvas_hint").and_then(Value::as_bool) {
+            prefs.empty_canvas_hint = b;
+        }
         if let Some(s) = obj.get("ui_font").and_then(Value::as_str) {
             prefs.ui_font = s.to_owned();
         }
@@ -173,6 +205,21 @@ impl DesktopPreferences {
         {
             prefs.code_font_size = n as f32;
         }
+        let size = |key: &str| {
+            obj.get(key)
+                .and_then(Value::as_f64)
+                .filter(|n| n.is_finite())
+                .map(|n| n as f32)
+        };
+        prefs.compact = obj.get("compact").and_then(Value::as_bool).unwrap_or(false);
+        prefs.header_font_size = size("header_font_size");
+        prefs.sub_header_font_size = size("sub_header_font_size");
+        prefs.label_font_size = size("label_font_size");
+        let version = obj
+            .get("typography_version")
+            .and_then(Value::as_u64)
+            .map_or(0, |v| u32::try_from(v).unwrap_or(u32::MAX));
+        migrate_typography(version, &mut prefs.ui_font, &mut prefs.ui_font_size);
         prefs.layout = obj
             .get("layout")
             .filter(|v| !v.is_null())
@@ -253,7 +300,7 @@ mod tests {
         ui.set_palette_slug("paper");
         ui.set_ui_font(UiFontFamily::IbmPlexSans);
         ui.set_code_font(CodeFontFamily::Hack);
-        ui.set_ui_font_size(18.0);
+        ui.set_ui_font_size(15.0);
         ui.set_code_font_size(16.0);
         ui.set_show_ai_features(true);
 
@@ -267,7 +314,7 @@ mod tests {
         assert_eq!(ui2.theme_id, UiThemeId::Solarized);
         assert_eq!(ui2.typography.ui_font, UiFontFamily::IbmPlexSans);
         assert_eq!(ui2.typography.code_font, CodeFontFamily::Hack);
-        assert!((ui2.typography.ui_size - 18.0).abs() < 1e-4);
+        assert!((ui2.typography.ui_size - 15.0).abs() < 1e-4);
         assert!((ui2.typography.code_size - 16.0).abs() < 1e-4);
         assert!(ui2.show_ai_features);
 
@@ -285,7 +332,7 @@ mod tests {
             "theme": "solarized",
             "palette": "paper",
             "scroll_zooms": false,
-            "ui_font_size": 18.0,
+            "ui_font_size": 15.0,
         });
         let loaded = DesktopPreferences::from_json_value(&old).ok_or("old file")?;
         assert_eq!(loaded.layout, None);
@@ -296,7 +343,7 @@ mod tests {
         loaded.apply_to_ui(&mut ui);
         assert_eq!(ui.theme_id, UiThemeId::Solarized);
         assert!(!ui.navigation.scroll_zooms);
-        assert!((ui.typography.ui_size - 18.0).abs() < 1e-4);
+        assert!((ui.typography.ui_size - 15.0).abs() < 1e-4);
         // Without a stored layout the panels are as a new app has them.
         assert_eq!(ui.saved_layout(), FerroSchemUi::new().saved_layout());
         Ok(())
@@ -330,6 +377,37 @@ mod tests {
     }
 
     #[test]
+    fn old_font_defaults_move_forward_once_and_other_sizes_are_clamped() -> Result<(), String> {
+        let old = json!({ "ui_font": "inter", "ui_font_size": 14.0 });
+        let mut ui = FerroSchemUi::new();
+        DesktopPreferences::from_json_value(&old)
+            .ok_or("old defaults")?
+            .apply_to_ui(&mut ui);
+        assert_eq!(ui.typography.ui_font, UiFontFamily::ClassicEgui);
+        assert!((ui.typography.ui_size - 13.0).abs() < f32::EPSILON);
+
+        let large = json!({ "ui_font": "ibm_plex_sans", "ui_font_size": 15.0 });
+        let mut ui = FerroSchemUi::new();
+        DesktopPreferences::from_json_value(&large)
+            .ok_or("large")?
+            .apply_to_ui(&mut ui);
+        assert_eq!(ui.typography.ui_font, UiFontFamily::IbmPlexSans);
+        assert!((ui.typography.ui_size - 15.0).abs() < f32::EPSILON);
+
+        // Saved again, the file carries the version, so a later 14 pt choice stays 14.
+        ui.set_ui_font_size(14.0);
+        ui.set_ui_font(UiFontFamily::Inter);
+        let saved = DesktopPreferences::from_ui(&ui).to_json_value();
+        let mut again = FerroSchemUi::new();
+        DesktopPreferences::from_json_value(&saved)
+            .ok_or("saved")?
+            .apply_to_ui(&mut again);
+        assert_eq!(again.typography.ui_font, UiFontFamily::Inter);
+        assert!((again.typography.ui_size - 14.0).abs() < f32::EPSILON);
+        Ok(())
+    }
+
+    #[test]
     fn a_damaged_layout_keeps_every_other_preference() -> Result<(), String> {
         let damaged = [
             json!({ "version": 1, "panels": [{ "panel": 3 }, "junk"], "active": 5 }),
@@ -340,7 +418,7 @@ mod tests {
         for layout in damaged {
             let file = json!({
                 "theme": "solarized",
-                "ui_font_size": 18.0,
+                "ui_font_size": 15.0,
                 "scroll_zooms": false,
                 "layout": layout.clone(),
             });
@@ -350,7 +428,7 @@ mod tests {
             loaded.apply_to_ui(&mut ui);
             assert_eq!(ui.theme_id, UiThemeId::Solarized, "{layout}");
             assert!(!ui.navigation.scroll_zooms, "{layout}");
-            assert!((ui.typography.ui_size - 18.0).abs() < 1e-4, "{layout}");
+            assert!((ui.typography.ui_size - 15.0).abs() < 1e-4, "{layout}");
         }
 
         // The other way round: bad values beside a good layout.
