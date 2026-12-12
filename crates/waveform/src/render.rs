@@ -10,6 +10,7 @@ use tiny_skia::{
 
 use crate::WaveformError;
 use crate::layout::{LayoutPane, PlotLayout, build_multi_plot_layout, build_plot_layout};
+use crate::layout_notes::write_svg_notes;
 use crate::model::{Plot, WaveformDataset};
 use crate::spec::{LineStyle, MAX_PLOT_DIM, PlotColor, PlotSpec};
 use crate::stroke_text::{layout_text_segments, measure_text_width};
@@ -85,6 +86,8 @@ fn render_layout_svg(layout: &PlotLayout) -> String {
             cursor.label
         );
     }
+
+    write_svg_notes(&mut svg, layout);
 
     // X-axis tick labels under the bottom pane.
     if let Some(last_pane) = layout.panes.last() {
@@ -336,6 +339,33 @@ fn render_layout_png(layout: &PlotLayout) -> Result<Vec<u8>, WaveformError> {
             top + 4.0,
             9.0,
             cursor.color,
+        );
+    }
+
+    for note in &layout.notes {
+        if note.arrow {
+            let paint = make_paint(layout.palette.text);
+            let stroke = Stroke {
+                width: 1.0,
+                ..Stroke::default()
+            };
+            stroke_line(
+                &mut pixmap,
+                note.text_x,
+                note.text_y,
+                note.x_px,
+                note.y_px,
+                &paint,
+                &stroke,
+            );
+        }
+        draw_stroke_text(
+            &mut pixmap,
+            &note.text,
+            note.text_x,
+            note.text_y - 9.0,
+            9.5,
+            layout.palette.text,
         );
     }
 
@@ -594,7 +624,7 @@ fn draw_stroke_text(
     }
 }
 
-fn xml_escape(raw: &str) -> String {
+pub(crate) fn xml_escape(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     for ch in raw.chars() {
         match ch {
@@ -711,6 +741,7 @@ mod tests {
                 Some("Overlay".to_owned()),
                 &[("v(out)", None)],
             )],
+            notes: Vec::new(),
             cursors: None,
             theme: crate::spec::PlotTheme::HighContrastDark,
             show_grid: true,
@@ -763,6 +794,7 @@ mod tests {
             x_range: None,
             x_tick_step: None,
             panes: vec![crate::spec::PaneSpec::new(trace_specs)],
+            notes: Vec::new(),
             cursors: None,
             theme: crate::spec::PlotTheme::Dark,
             show_grid: true,

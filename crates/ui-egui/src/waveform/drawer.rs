@@ -12,6 +12,9 @@ use crate::app::types::ShellLayoutSnapshot;
 use crate::components::search_box::SearchBox;
 use crate::style::theme::UiTheme;
 use crate::style::typography::{section_heading_style, small_mono_font_id};
+use crate::waveform::drawer_analysis::{
+    TabCtx, show_cursors_tab, show_measure_tab, show_notes_tab, show_spectrum_tab,
+};
 use crate::waveform::state::{WaveformSideTab, WaveformUiState};
 
 pub(crate) fn show_compact_cursor_hud(
@@ -98,11 +101,15 @@ pub(crate) fn show_compact_cursor_hud(
             if let (Some(va), Some(vb), Some(dy)) = (tr.value_a, tr.value_b, tr.delta_y) {
                 ui.label(
                     RichText::new(format!(
-                        "{} [A={} B={} Δ={}]",
+                        "{} [A={} B={} Δ={}{}]",
                         tr.name,
                         format_si(va, &tr.unit, 3),
                         format_si(vb, &tr.unit, 3),
                         format_si(dy, &tr.unit, 3),
+                        tr.slope.map_or_else(String::new, |m| format!(
+                            " slope={}",
+                            format_si(m, &format!("{}/{x_unit}", tr.unit), 3)
+                        )),
                     ))
                     .font(hud_font.clone())
                     .color(theme.text_muted),
@@ -131,24 +138,21 @@ pub(crate) fn show_side_drawer(
     let resp = ui.vertical(|ui| {
         ui.set_width(drawer_w);
         ui.set_height(drawer_h);
-        ui.horizontal(|ui| {
-            if ui
-                .selectable_label(
-                    ui_state.waveform_ui.sidebar_tab == WaveformSideTab::Signals,
-                    "Signals",
-                )
-                .clicked()
-            {
-                ui_state.waveform_ui.sidebar_tab = WaveformSideTab::Signals;
-            }
-            if ui
-                .selectable_label(
-                    ui_state.waveform_ui.sidebar_tab == WaveformSideTab::Measurements,
-                    "Stats",
-                )
-                .clicked()
-            {
-                ui_state.waveform_ui.sidebar_tab = WaveformSideTab::Measurements;
+        ui.horizontal_wrapped(|ui| {
+            for (tab, label) in [
+                (WaveformSideTab::Signals, "Signals"),
+                (WaveformSideTab::Measurements, "Stats"),
+                (WaveformSideTab::Cursors, "Cursors"),
+                (WaveformSideTab::Measure, "Measure"),
+                (WaveformSideTab::Spectrum, "Spectrum"),
+                (WaveformSideTab::Notes, "Notes"),
+            ] {
+                if ui
+                    .selectable_label(ui_state.waveform_ui.sidebar_tab == tab, label)
+                    .clicked()
+                {
+                    ui_state.waveform_ui.sidebar_tab = tab;
+                }
             }
         });
         ui.separator();
@@ -168,31 +172,48 @@ pub(crate) fn show_side_drawer(
                     .id_salt("waveform_signal_list")
                     .max_height((drawer_h - 60.0).max(40.0))
                     .show(ui, |ui| {
-                        for sig in plot.signals.iter().skip(1) {
-                            if !query.is_empty() && !sig.name.to_ascii_lowercase().contains(&query)
-                            {
-                                continue;
+                        let names: Vec<&str> = plot
+                            .signals
+                            .iter()
+                            .skip(1)
+                            .map(|s| s.name.as_str())
+                            .filter(|n| query.is_empty() || n.to_ascii_lowercase().contains(&query))
+                            .collect();
+                        for (group, members) in group_by_hierarchy(&names) {
+                            if group.is_empty() {
+                                for name in members {
+                                    signal_row(&mut ui_state.waveform_ui, ui, layout, name);
+                                }
+                            } else {
+                                egui::CollapsingHeader::new(group)
+                                    .id_salt(("waveform_sig_group", group))
+                                    .default_open(true)
+                                    .show(ui, |ui| {
+                                        for name in members {
+                                            signal_row(&mut ui_state.waveform_ui, ui, layout, name);
+                                        }
+                                    });
                             }
-                            let active = ui_state.waveform_ui.contains_trace(&sig.name);
-                            ui.horizontal(|ui| {
-                                if ui.selectable_label(active, &sig.name).clicked() {
-                                    let shift = ui.input(|i| i.modifiers.shift);
-                                    ui_state.waveform_ui.toggle_trace(&sig.name, shift);
-                                }
-                                if ui
-                                    .small_button("+")
-                                    .on_hover_text("Add to new stacked pane")
-                                    .clicked()
-                                {
-                                    ui_state.waveform_ui.add_pane_for(&sig.name);
-                                }
-                            });
-                            layout.register(format!("waveform.sig.{}", sig.name));
                         }
                     });
             }
             WaveformSideTab::Measurements => {
                 show_measurements_drawer(&ui_state.waveform_ui, ui, theme, dataset, drawer_h);
+            }
+            tab => {
+                let ctx = TabCtx {
+                    theme,
+                    dataset,
+                    width: drawer_w,
+                    height: drawer_h,
+                };
+                let wf = &mut ui_state.waveform_ui;
+                match tab {
+                    WaveformSideTab::Cursors => show_cursors_tab(wf, ui, &ctx, layout),
+                    WaveformSideTab::Measure => show_measure_tab(wf, ui, &ctx, layout),
+                    WaveformSideTab::Spectrum => show_spectrum_tab(wf, ui, &ctx, layout),
+                    _ => show_notes_tab(wf, ui, &ctx, layout),
+                }
             }
         }
     });
@@ -280,4 +301,57 @@ fn show_measurements_drawer(
                 }
             }
         });
+}
+
+fn signal_row(
+    wf: &mut WaveformUiState,
+    ui: &mut egui::Ui,
+    layout: &mut ShellLayoutSnapshot,
+    name: &str,
+) {
+    let active = wf.contains_trace(name);
+    ui.horizontal(|ui| {
+        if ui
+            .selectable_label(active, leaf_name(name))
+            .on_hover_text(name)
+            .clicked()
+        {
+            let shift = ui.input(|i| i.modifiers.shift);
+            wf.toggle_trace(name, shift);
+        }
+        if ui
+            .small_button("+")
+            .on_hover_text("Add to new stacked pane")
+            .clicked()
+        {
+            wf.add_pane_for(name);
+        }
+    });
+    layout.register(format!("waveform.sig.{name}"));
+}
+
+/// The hierarchy path of a simulator signal name: `v(x1.x2.out)` sits under `x1.x2`.
+fn hierarchy_of(name: &str) -> &str {
+    let inner = name
+        .find('(')
+        .and_then(|open| name.strip_suffix(')').map(|n| &n[open + 1..]))
+        .unwrap_or(name);
+    inner.rfind('.').map_or("", |dot| &inner[..dot])
+}
+
+fn leaf_name(name: &str) -> String {
+    let group = hierarchy_of(name);
+    if group.is_empty() {
+        return name.to_owned();
+    }
+    name.replacen(&format!("{group}."), "", 1)
+}
+
+/// Signals grouped by their hierarchy path, top-level signals first, groups in name order.
+pub(crate) fn group_by_hierarchy<'a>(names: &[&'a str]) -> Vec<(&'a str, Vec<&'a str>)> {
+    let mut groups: std::collections::BTreeMap<&str, Vec<&str>> = std::collections::BTreeMap::new();
+    for &name in names {
+        groups.entry(hierarchy_of(name)).or_default().push(name);
+    }
+    groups.into_iter().collect()
 }

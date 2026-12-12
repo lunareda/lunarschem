@@ -89,6 +89,10 @@ pub enum IconId {
     ZoomOut,
     Gear,
     Duplicate,
+    Cursors,
+    Ruler,
+    Spectrum,
+    Note,
 }
 
 impl IconId {
@@ -173,6 +177,10 @@ impl IconId {
             Self::ZoomOut,
             Self::Gear,
             Self::Duplicate,
+            Self::Cursors,
+            Self::Ruler,
+            Self::Spectrum,
+            Self::Note,
         ]
     }
 }
@@ -645,7 +653,11 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: IconId, color: Colo
         | IconId::ZoomIn
         | IconId::ZoomOut
         | IconId::Gear
-        | IconId::Duplicate => {}
+        | IconId::Duplicate
+        | IconId::Cursors
+        | IconId::Ruler
+        | IconId::Spectrum
+        | IconId::Note => {}
     }
 }
 

@@ -3,22 +3,21 @@
 //! drawer, DC `.op` table, theme/export menus, and `.raw` / SVG / PNG export.
 
 use egui::{Align, Layout, RichText, Vec2};
-use ferroschem_waveform::{
-    ScaleMode, WaveformDataset, render_multi_plot_png, render_multi_plot_svg,
-};
+use ferroschem_waveform::{WaveformDataset, render_multi_plot_png, render_multi_plot_svg};
 
 use crate::app::FerroSchemUi;
 use crate::app::tabs::suggested_netlist_name;
 use crate::app::types::{NetlistExportFormat, ShellLayoutSnapshot};
-use crate::components::menu::menu_button;
 use crate::components::panel::{PanelFrame, PanelView, SlotRoom, slots_fit_header};
 use crate::style::icons::{IconId, icon_label_button};
 use crate::style::theme::UiTheme;
-use crate::waveform::dialog::{AxisEditDialog, show_axis_edit_dialog};
+use crate::waveform::dialog::show_axis_edit_dialog;
 use crate::waveform::drawer::{show_compact_cursor_hud, show_side_drawer};
 use crate::waveform::op_table::show_op_table_view;
+use crate::waveform::overview::show_overview_strip;
 use crate::waveform::paint::{build_active_plot_spec, paint_waveform_canvas};
-use crate::waveform::state::WaveformThemeChoice;
+use crate::waveform::toolbar::show_waveform_toolbar;
+use crate::waveform::view::sync_saved_view;
 
 const EXPORT_WIDTH: u32 = 1280;
 const EXPORT_HEIGHT: u32 = 720;
@@ -126,6 +125,13 @@ fn show_waveform_contents(
     if let Some(dataset) = ui_state.session.sim_dataset().cloned() {
         let rev = ui_state.session.revision();
         ui_state.waveform_ui.reconcile_dataset(&dataset, rev);
+        let active = dataset.plots.get(ui_state.waveform_ui.active_plot_idx);
+        sync_saved_view(
+            &mut ui_state.waveform_views,
+            ui_state.source_path.as_deref(),
+            &mut ui_state.waveform_ui,
+            active,
+        );
         show_waveform_toolbar(ui_state, ui, theme, layout, Some(&dataset));
         ui.separator();
 
@@ -196,156 +202,6 @@ fn show_waveform_contents(
             });
         });
     }
-}
-
-fn show_waveform_toolbar(
-    ui_state: &mut FerroSchemUi,
-    ui: &mut egui::Ui,
-    theme: &UiTheme,
-    layout: &mut ShellLayoutSnapshot,
-    dataset: Option<&WaveformDataset>,
-) {
-    // Plot actions wrap left to right.
-    ui.horizontal_wrapped(|ui| {
-        if icon_label_button(ui, IconId::Maximize, "Fit", false, theme.text_primary).clicked() {
-            ui_state.waveform_ui.reset_all_zoom();
-        }
-        layout.register("waveform.fit");
-
-        let can_undo_zoom = !ui_state.waveform_ui.zoom_history.is_empty();
-        if ui
-            .add_enabled(can_undo_zoom, egui::Button::new("Undo Zoom"))
-            .clicked()
-        {
-            ui_state.waveform_ui.undo_zoom();
-        }
-        layout.register("waveform.undo_zoom");
-
-        let cur_log = match ui_state.waveform_ui.x_scale_override {
-            Some(ScaleMode::Log10) => true,
-            Some(ScaleMode::Linear) => false,
-            None => dataset
-                .and_then(|ds| ds.plots.get(ui_state.waveform_ui.active_plot_idx))
-                .is_some_and(|p| p.default_x_scale == ScaleMode::Log10),
-        };
-        let log_x = ui.selectable_label(cur_log, "Log X");
-        if log_x.clicked() {
-            ui_state.waveform_ui.x_scale_override = Some(if cur_log {
-                ScaleMode::Linear
-            } else {
-                ScaleMode::Log10
-            });
-            ui_state.waveform_ui.x_range = None;
-        }
-        layout.register_rect("waveform.log_x", log_x.rect);
-
-        menu_button(ui, "Grid", |ui| {
-            if ui
-                .selectable_label(ui_state.waveform_ui.show_grid, "Major Grid")
-                .clicked()
-            {
-                ui_state.waveform_ui.show_grid = !ui_state.waveform_ui.show_grid;
-            }
-            if ui
-                .selectable_label(ui_state.waveform_ui.show_minor_grid, "Minor Grid")
-                .clicked()
-            {
-                ui_state.waveform_ui.show_minor_grid = !ui_state.waveform_ui.show_minor_grid;
-            }
-            if ui
-                .selectable_label(ui_state.waveform_ui.show_legend, "Legend")
-                .clicked()
-            {
-                ui_state.waveform_ui.show_legend = !ui_state.waveform_ui.show_legend;
-            }
-        });
-        layout.register("waveform.grid");
-
-        if ui
-            .selectable_label(ui_state.waveform_ui.cursors_enabled, "Cursors")
-            .clicked()
-        {
-            ui_state.waveform_ui.cursors_enabled = !ui_state.waveform_ui.cursors_enabled;
-            if ui_state.waveform_ui.cursors_enabled
-                && let Some(ds) = dataset
-                && let Some(plot) = ds.plots.get(ui_state.waveform_ui.active_plot_idx)
-            {
-                ui_state.waveform_ui.reset_cursors_to_plot(plot);
-            }
-        }
-        layout.register("waveform.cursors");
-
-        if ui
-            .selectable_label(ui_state.waveform_ui.show_sidebar, "Panel")
-            .on_hover_text("Toggle Signals & Measurements side drawer")
-            .clicked()
-        {
-            ui_state.waveform_ui.show_sidebar = !ui_state.waveform_ui.show_sidebar;
-            ui_state.waveform_ui.sidebar_user_overridden = true;
-        }
-        layout.register("waveform.sidebar");
-
-        if dataset.is_some() {
-            let add_expr = ui.button("+ Expr");
-            if add_expr.clicked() {
-                let target = ui_state.waveform_ui.target_pane_index();
-                ui_state.waveform_ui.axis_dialog = Some(AxisEditDialog::for_add_expr(target));
-            }
-            layout.register_rect("waveform.add_expr", add_expr.rect);
-        }
-
-        let add_pane = ui
-            .add_enabled(dataset.is_some(), egui::Button::new("+ Pane"))
-            .on_hover_text("Add an empty plot pane");
-        if add_pane.clicked() {
-            ui_state.waveform_ui.add_empty_pane();
-        }
-        layout.register_rect("waveform.add_pane", add_pane.rect);
-
-        menu_button(ui, "Theme", |ui| {
-            for choice in WaveformThemeChoice::all() {
-                if ui
-                    .selectable_label(ui_state.waveform_ui.theme_choice == choice, choice.label())
-                    .clicked()
-                {
-                    ui_state.waveform_ui.theme_choice = choice;
-                    ui.close_menu();
-                }
-            }
-        });
-        layout.register("waveform.theme");
-
-        if dataset.is_some() {
-            let ov_resp = icon_label_button(
-                ui,
-                IconId::Upload,
-                "Overlay .raw...",
-                false,
-                theme.text_primary,
-            )
-            .on_hover_text("Append an external .raw file as a corner overlay");
-            if ov_resp.clicked() {
-                ui_state.request_overlay_raw();
-            }
-            layout.register_rect("waveform.overlay_raw", ov_resp.rect);
-
-            menu_button(ui, "Export", |ui| {
-                if ui.button("Export SVG...").clicked() {
-                    export_active_plot_svg(ui_state);
-                    ui.close_menu();
-                }
-                if ui.button("Export PNG...").clicked() {
-                    export_active_plot_png(ui_state);
-                    ui.close_menu();
-                }
-                if ui.button("Export .raw...").clicked() {
-                    ui_state.request_export_raw();
-                    ui.close_menu();
-                }
-            });
-            layout.register("waveform.export");
-        }
-    });
 }
 
 fn show_corner_overlay_strip(
@@ -422,6 +278,10 @@ fn show_plot_body(
         ui.separator();
     }
 
+    if ui_state.waveform_ui.analysis.show_overview {
+        show_overview_strip(&mut ui_state.waveform_ui, ui, theme, layout, dataset);
+    }
+
     let avail = ui.available_rect_before_wrap();
     let body_w = avail.width().max(160.0);
     let body_h = avail.height().max(110.0);
@@ -483,7 +343,7 @@ fn show_plot_body(
     }
 }
 
-fn export_active_plot_svg(ui_state: &mut FerroSchemUi) {
+pub(crate) fn export_active_plot_svg(ui_state: &mut FerroSchemUi) {
     let Some(dataset) = ui_state.session.sim_dataset() else {
         return;
     };
@@ -498,7 +358,7 @@ fn export_active_plot_svg(ui_state: &mut FerroSchemUi) {
         .waveform_ui
         .theme_choice
         .resolve(ui_state.theme_id, ui_state.palette_preset);
-    let Some(spec) = build_active_plot_spec(
+    let Some(mut spec) = build_active_plot_spec(
         dataset,
         &ui_state.waveform_ui,
         EXPORT_WIDTH,
@@ -508,6 +368,7 @@ fn export_active_plot_svg(ui_state: &mut FerroSchemUi) {
         ui_state.report_error("No traces selected to export.".to_owned());
         return;
     };
+    drop_reference_traces(&mut spec, dataset.plots.len());
     match render_multi_plot_svg(dataset, active_idx, &spec) {
         Ok(svg) => {
             let base = suggested_netlist_name(
@@ -527,7 +388,7 @@ fn export_active_plot_svg(ui_state: &mut FerroSchemUi) {
     }
 }
 
-fn export_active_plot_png(ui_state: &mut FerroSchemUi) {
+pub(crate) fn export_active_plot_png(ui_state: &mut FerroSchemUi) {
     let Some(dataset) = ui_state.session.sim_dataset() else {
         return;
     };
@@ -542,7 +403,7 @@ fn export_active_plot_png(ui_state: &mut FerroSchemUi) {
         .waveform_ui
         .theme_choice
         .resolve(ui_state.theme_id, ui_state.palette_preset);
-    let Some(spec) = build_active_plot_spec(
+    let Some(mut spec) = build_active_plot_spec(
         dataset,
         &ui_state.waveform_ui,
         EXPORT_WIDTH,
@@ -552,6 +413,7 @@ fn export_active_plot_png(ui_state: &mut FerroSchemUi) {
         ui_state.report_error("No traces selected to export.".to_owned());
         return;
     };
+    drop_reference_traces(&mut spec, dataset.plots.len());
     match render_multi_plot_png(dataset, active_idx, &spec) {
         Ok(png) => {
             let base = suggested_netlist_name(
@@ -564,5 +426,13 @@ fn export_active_plot_png(ui_state: &mut FerroSchemUi) {
         Err(err) => {
             ui_state.report_error(format!("Failed to export PNG: {err}"));
         }
+    }
+}
+
+/// The previous-run reference lives outside the dataset, so exports leave it out.
+fn drop_reference_traces(spec: &mut ferroschem_waveform::PlotSpec, plot_count: usize) {
+    for pane in &mut spec.panes {
+        pane.traces
+            .retain(|t| t.plot_index.is_none_or(|idx| idx < plot_count));
     }
 }

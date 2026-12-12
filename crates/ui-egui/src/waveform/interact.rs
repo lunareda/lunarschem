@@ -6,6 +6,7 @@
 use egui::{CursorIcon, PointerButton, Pos2, Rect, Vec2};
 use ferroschem_waveform::{Plot, PlotLayout, PlotRect, ScaleMode};
 
+use crate::waveform::keys::{place_note, snap_cursor};
 use crate::waveform::menus::ContextZone;
 use crate::waveform::state::WaveformUiState;
 
@@ -191,6 +192,20 @@ pub(crate) fn process_waveform_interactions(
         {
             let ui_pane_idx = mappings.get(lp_idx).map_or(lp_idx, |m| m.ui_pane_idx);
             state.select_pane(ui_pane_idx);
+            if state.analysis.placing_note
+                && let Some(pane) = layout.panes.get(lp_idx)
+                && let Some(x_val) = domain_x_at_screen(pos.x, origin.x, layout)
+                && let Some(y_val) = domain_y_at_screen(
+                    pos.y,
+                    to_egui_rect(origin, pane.rect),
+                    pane.y_min,
+                    pane.y_max,
+                    pane.y_scale,
+                )
+            {
+                place_note(state, lp_idx, ui_pane_idx, x_val, y_val);
+                return;
+            }
         }
 
         for &(chip_rect, ui_pane_idx, trace_idx) in &regions.legend_chips {
@@ -211,17 +226,21 @@ pub(crate) fn process_waveform_interactions(
             && !regions.interactive_rects.iter().any(|r| r.contains(pos))
             && let Some(x_val) = domain_x_at_screen(pos.x, origin.x, layout)
         {
-            if shift_held {
+            let label = if shift_held {
                 state.cursor_b = x_val;
+                "B"
             } else {
                 let da = (x_val - state.cursor_a).abs();
                 let db = (x_val - state.cursor_b).abs();
                 if da <= db {
                     state.cursor_a = x_val;
+                    "A"
                 } else {
                     state.cursor_b = x_val;
+                    "B"
                 }
-            }
+            };
+            snap_cursor(state, plot, label);
             return;
         }
     }
@@ -262,6 +281,7 @@ pub(crate) fn process_waveform_interactions(
         }
         if response.drag_stopped() {
             state.dragging_cursor = None;
+            snap_cursor(state, plot, label);
         }
         return;
     }

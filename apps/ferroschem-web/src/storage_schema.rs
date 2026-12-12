@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use ferroschem_ui_egui::{
     CodeFontFamily, DEFAULT_CODE_FONT_SIZE, DEFAULT_UI_FONT_SIZE, FerroSchemUi, NavigationPreset,
-    RecentDocEntry, SavedLayout, UiFontFamily, UiThemeId, WebSimBackendMode,
+    RecentDocEntry, SavedLayout, UiFontFamily, UiThemeId, WaveformView, WebSimBackendMode,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -95,6 +95,9 @@ pub struct PersistedPreferences {
     /// Panel layout (ADR 0014). Reading it never fails.
     #[serde(default)]
     pub layout: Option<SavedLayout>,
+    /// Saved waveform views per design path; a damaged view costs that view only.
+    #[serde(default)]
+    pub waveform_views: BTreeMap<String, WaveformView>,
 }
 
 impl Default for PersistedPreferences {
@@ -117,6 +120,7 @@ impl Default for PersistedPreferences {
             ui_font_size: DEFAULT_UI_FONT_SIZE,
             code_font_size: DEFAULT_CODE_FONT_SIZE,
             layout: None,
+            waveform_views: BTreeMap::new(),
         }
     }
 }
@@ -179,6 +183,7 @@ impl PersistedPreferences {
             ui_font_size: typo.ui_size,
             code_font_size: typo.code_size,
             layout: Some(ui.saved_layout()),
+            waveform_views: ui.waveform_views.clone(),
         }
     }
 
@@ -222,6 +227,7 @@ impl PersistedPreferences {
         if let Some(layout) = &self.layout {
             ui.apply_saved_layout(layout);
         }
+        ui.waveform_views.clone_from(&self.waveform_views);
     }
 }
 
