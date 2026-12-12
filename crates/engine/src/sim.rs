@@ -465,9 +465,9 @@ impl Session {
                     root.trim_end_matches(['/', '\\']),
                     name
                 );
-                if !model_dirs.iter().any(|d| d == &candidate) {
-                    model_dirs.push(candidate);
-                }
+                // The project's own PDK comes before the others that are installed.
+                model_dirs.retain(|d| d != &candidate);
+                model_dirs.insert(0, candidate);
             }
 
             let explicit =
@@ -518,7 +518,7 @@ impl Session {
         }
     }
 
-    fn prepare_sim_deck(
+    pub(crate) fn prepare_sim_deck(
         &mut self,
         params: &Value,
     ) -> Result<(PreparedDeck, AnalysisConfig, Option<SanitizedSpiceInit>), EngineError> {

@@ -25,9 +25,13 @@ pub(crate) fn build_search_dirs(input: Option<&Path>, lib_dirs: &[PathBuf]) -> V
     let mut search_dirs = Vec::new();
     if let Some(path) = input
         && let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
     {
-        search_dirs.push(parent.to_path_buf());
+        // `tb.sch` without a folder is in the current one.
+        search_dirs.push(if parent.as_os_str().is_empty() {
+            PathBuf::from(".")
+        } else {
+            parent.to_path_buf()
+        });
     }
     search_dirs.extend(lib_dirs.iter().cloned());
     search_dirs

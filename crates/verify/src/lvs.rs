@@ -332,13 +332,22 @@ fn key(name: &str) -> String {
 /// The first subcircuit of a netlist, which in ours is the top.
 #[must_use]
 pub fn first_subckt(spice: &str) -> Option<String> {
-    spice.lines().find_map(|l| {
-        let mut words = l.split_whitespace();
-        words
-            .next()
-            .filter(|w| w.eq_ignore_ascii_case(".subckt"))
-            .and_then(|_| words.next().map(str::to_owned))
-    })
+    subckt_names(spice).into_iter().next()
+}
+
+/// The subcircuits a netlist defines, in its own order.
+#[must_use]
+pub fn subckt_names(spice: &str) -> Vec<String> {
+    spice
+        .lines()
+        .filter_map(|l| {
+            let mut words = l.split_whitespace();
+            words
+                .next()
+                .filter(|w| w.eq_ignore_ascii_case(".subckt"))
+                .and_then(|_| words.next().map(str::to_owned))
+        })
+        .collect()
 }
 
 /// The subcircuits a netlist defines and those it uses.

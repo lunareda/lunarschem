@@ -166,7 +166,9 @@ fn collect_pdk_root_libs(
         .map(|e| e.path())
         .filter(|p| p.is_dir())
         .collect();
-    subdirs.sort();
+    // The PDK in use comes first: its models and its ngspice start-up file are the ones meant.
+    let active = std::env::var_os("PDK");
+    subdirs.sort_by_key(|dir| (dir.file_name() != active.as_deref(), dir.clone()));
 
     for pdk_dir in subdirs {
         let Some(pdk_name) = pdk_dir.file_name().and_then(|s| s.to_str()) else {

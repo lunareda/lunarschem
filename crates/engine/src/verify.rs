@@ -50,7 +50,7 @@ pub(crate) fn catalog() -> Vec<CommandMeta> {
     };
     let listed =
         json!({ "type": "integer", "minimum": 0, "description": "Most violations to list" });
-    vec![
+    let mut all = vec![
         meta(
             "verify.drc.klayout",
             "Run DRC with KLayout",
@@ -66,7 +66,9 @@ pub(crate) fn catalog() -> Vec<CommandMeta> {
             schema(json!({ "max_markers": listed })),
         ),
         crate::lvs::catalog(),
-    ]
+    ];
+    all.extend(crate::pex::catalog());
+    all
 }
 
 pub(crate) fn invalid(message: impl Into<String>) -> EngineError {
@@ -105,6 +107,8 @@ impl Session {
                 self.cmd_verify_drc(params, id == "verify.drc.klayout")
             }
             "verify.lvs.run" => self.cmd_verify_lvs(params),
+            "verify.pex.extract" => self.cmd_verify_pex_extract(params),
+            "verify.pex.simulate" => self.cmd_verify_pex_simulate(params),
             other => Err(EngineError::UnknownCommand(other.to_owned())),
         }
     }
@@ -295,6 +299,7 @@ pub(crate) fn tail(log: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sim::test_fixtures::{MockSimBackend, sample_ascii_multiplot};
     use ferroschem_verify::{Tool, ToolOutput, ToolRequest, VerifyError};
 
     /// A PDK, a layout with a cell `sub` placed at (1, 0) um, and a Magic that finds one violation.
@@ -347,7 +352,10 @@ mod tests {
                 ],
                 _ if request.outputs.iter().any(|o| o == "layout.spice") => vec![
                     ("ferroschem_result.txt", "done\n"),
-                    ("layout.spice", ".subckt top a b\nR0 a b 1k\n.ends\n"),
+                    (
+                        "layout.spice",
+                        ".subckt top a b\nR0 a b rpoly w=1 l=2\n.ends\n",
+                    ),
                 ],
                 _ => vec![(
                     "ferroschem_result.txt",
@@ -415,6 +423,41 @@ mod tests {
         )?;
         let report = s.execute("verify.lvs.run", &json!({ "layout": "/d/top.mag" }))?;
         assert!(report.to_string().contains("ghost.sym"), "{report}");
+        Ok(())
+    }
+
+    #[test]
+    fn extraction_runs_the_testbench_with_and_without_the_wires() -> Result<(), EngineError> {
+        let mut s = Session::new();
+        s.set_tool_host(Some(Arc::new(FakeTools)));
+        let extracted = s.execute("verify.pex.extract", &json!({ "layout": "/d/top.mag" }))?;
+        assert_eq!(extracted.get("complete"), Some(&json!(true)), "{extracted}");
+        assert!(
+            s.layout_netlist()
+                .is_some_and(|n| n.contains("R0 a b rpoly"))
+        );
+
+        let deck = "* tb\n.subckt top b a\nR1 a b 1k\n.ends\nV1 in 0 1\nX1 0 in top\n.op\n.end\n";
+        let params = json!({ "layout": "/d/top.mag", "deck": deck });
+        assert!(
+            s.execute("verify.pex.simulate", &params).is_err(),
+            "no simulator"
+        );
+        s.set_sim_backend(Some(Box::new(MockSimBackend {
+            raw: sample_ascii_multiplot().into_bytes(),
+        })));
+        let report = s.execute("verify.pex.simulate", &params)?;
+        assert_eq!(report.pointer("/runs/1/run"), Some(&json!("layout")));
+        let labels: Vec<_> = s
+            .sim_dataset()
+            .map(|d| d.plots.iter().map(|p| p.corner.clone()).collect())
+            .unwrap_or_default();
+        assert_eq!(labels.len(), 4);
+        assert!(labels.contains(&Some("schematic".to_owned())), "{labels:?}");
+
+        // A testbench that never uses the cell would give two equal results.
+        let other = json!({ "layout": "/d/top.mag", "deck": "* tb\nV1 in 0 1\n.op\n.end\n" });
+        assert!(s.execute("verify.pex.simulate", &other).is_err());
         Ok(())
     }
 }

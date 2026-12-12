@@ -1,6 +1,6 @@
 # M11 plan: layout files, DRC, LVS and parasitic extraction
 
-Status: **steps 1 to 3 done (2026-12-13); step 4 next.** Branch: `feat/m11-layout-verification`, created from
+Status: **steps 1 to 4 done (2026-12-13); step 5 next.** Branch: `feat/m11-layout-verification`, created from
 `refactor/ui-components` at `2891085`.
 Scope (user, 2026-12-13): steps 1 to 4, then step 5, an end-to-end stress test with the locally installed
 tools, the PDKs and open-source designs. Decisions: [ADR 0010](./adr/0010-scripting-pdk-parity-and-signoff-roadmap.md)
@@ -70,7 +70,16 @@ which is not connected yet.
 `verify.pex.extract` (C, then R and C), and a simulation of the same testbench before and after layout,
 with both results in one overlay through the existing multi-dataset support.
 
-Proof: the extracted netlist simulates in ngspice and the overlay shows both runs.
+Done (2026-12-13). A Sky130 ring oscillator of a downloaded chip design runs at a period of 22.48 ns before
+and 30.16 ns after layout; the same extraction and simulation by hand gives the same numbers. Pins are joined
+by name. The simulation showed three older faults, now fixed:
+- `schematic=` on an instance did not make a cell of its own, so an instance meant to use the extracted
+  netlist silently used the schematic one.
+- `netlist tb.sch` from its own folder did not find the neighbouring symbols.
+- With several PDKs installed, an empty ngspice start-up file of one hid the file of the PDK in use.
+
+Limit on this machine: the IHP PDK ships its compiled models for Linux, so IHP circuits with transistors
+cannot be simulated here. Extraction works.
 
 ### Step 5: Stress test (break, debug, fix, repeat)
 Runs through `ferroschem-cli`, so it needs no UI. For every design:
@@ -121,4 +130,4 @@ The layout viewer, the DRC and LVS panels and click-to-probe in the UI. They fol
 `refactor/ui-components` is merged. Steps 2 and 3 already return the nets, instances and positions they need.
 
 ## Next slice
-Step 4: parasitic extraction.
+Step 5: the stress test.

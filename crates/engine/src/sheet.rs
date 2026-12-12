@@ -291,7 +291,7 @@ impl Session {
                     "index": index,
                     "name": inst.instance_name(),
                     "symbol": inst.symbol,
-                    "schematic": inst.props.get("schematic"),
+                    "schematic": ferroschem_core::instance_schematic_ref(&inst.symbol, &inst.props),
                 })
             })
             .collect();

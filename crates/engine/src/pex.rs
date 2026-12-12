@@ -1,0 +1,194 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! `verify.pex.extract` and `verify.pex.simulate`: the wires of the layout, and what they change.
+
+use std::collections::BTreeMap;
+
+use ferroschem_sim::{RawLoadOptions, SimError, SimRequest, parse_raw_bytes_with_options};
+use ferroschem_verify::{
+    PexOptions, PexReport, has_subckt, lvs::subckt_names, run_pex, splice_extracted,
+};
+use ferroschem_waveform::WaveformDataset;
+use serde_json::{Value, json};
+
+use crate::layout::optional_str;
+use crate::registry::CommandMeta;
+use crate::sim::summarize_dataset;
+use crate::verify::{Job, invalid, schema, tail};
+use crate::{EngineError, Session, parse_bool_param};
+
+/// Labels of the two runs in an overlay.
+const BEFORE: &str = "schematic";
+const AFTER: &str = "layout";
+
+pub(crate) fn catalog() -> Vec<CommandMeta> {
+    let resistance =
+        json!({ "type": "boolean", "description": "Wire resistance as well as capacitance" });
+    vec![
+        CommandMeta {
+            id: "verify.pex.extract",
+            label: "Extract Parasitics with Magic",
+            category: "verify",
+            mutates_document: false,
+            params_schema: schema(json!({ "resistance": resistance })),
+        },
+        CommandMeta {
+            id: "verify.pex.simulate",
+            label: "Simulate With and Without the Layout's Wires",
+            category: "verify",
+            mutates_document: false,
+            params_schema: schema(json!({
+                "resistance": resistance,
+                "port_map": { "type": "object", "description": "Schematic pin for layout pins with another name" },
+                "deck": { "type": "string", "description": "A SPICE testbench instead of the open schematic" },
+                "config": { "type": "object", "description": "Analyses, as in sim.run" },
+                "working_dir": { "type": "string" }
+            })),
+        },
+    ]
+}
+
+impl Session {
+    pub(crate) fn cmd_verify_pex_extract(&mut self, params: &Value) -> Result<Value, EngineError> {
+        let resistance = parse_bool_param(params, "resistance", false)?;
+        let job = self.verify_job(params, None)?;
+        let report = self.extract_wires(&job, resistance)?;
+        let mut out = self.pex_result(&report, &job)?;
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("netlist".to_owned(), json!(report.netlist));
+        }
+        Ok(out)
+    }
+
+    fn extract_wires(&mut self, job: &Job, resistance: bool) -> Result<PexReport, EngineError> {
+        let report = run_pex(
+            job.host.as_ref(),
+            &job.source,
+            &job.pdk,
+            &job.cell,
+            PexOptions {
+                timeout_ms: job.timeout_ms,
+                resistance,
+            },
+        )?;
+        self.verify_log = Some(report.log.clone());
+        self.layout_netlist = Some(report.netlist.clone());
+        Ok(report)
+    }
+
+    fn pex_result(&self, report: &PexReport, job: &Job) -> Result<Value, EngineError> {
+        let mut out = serde_json::to_value(report).map_err(|e| invalid(e.to_string()))?;
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("pdk".to_owned(), json!(job.pdk.name));
+            obj.insert("layout".to_owned(), json!(job.source.path));
+            obj.insert(
+                "layout_warnings".to_owned(),
+                json!(self.loaded_layout().map(|l| &l.layout.warnings)),
+            );
+            obj.insert("log_tail".to_owned(), json!(tail(&report.log)));
+        }
+        Ok(out)
+    }
+
+    /// Run the testbench twice, with the schematic's subcircuit and with the layout's, and keep both
+    /// results as one overlay.
+    pub(crate) fn cmd_verify_pex_simulate(&mut self, params: &Value) -> Result<Value, EngineError> {
+        if self.sim_backend.is_none() {
+            return Err(SimError::BackendUnavailable(
+                "no simulator is attached to this session".to_owned(),
+            )
+            .into());
+        }
+        let resistance = parse_bool_param(params, "resistance", false)?;
+        let port_map = port_map(params)?;
+        let working_dir = optional_str(params, "working_dir")?.map(str::to_owned);
+        let (prepared, cfg, spiceinit) = self.prepare_sim_deck(params)?;
+        let used = subckt_names(&prepared.deck);
+        let job = self.verify_job(params, None)?;
+        let job = if optional_str(params, "cell")?.is_none()
+            && !has_subckt(&prepared.deck, &job.cell)
+        {
+            // The top of the layout is not in the testbench; take a cell that is.
+            let layout = &self
+                .loaded_layout()
+                .ok_or_else(|| invalid("no layout"))?
+                .layout;
+            let cell = used
+                .iter()
+                .find_map(|u| layout.cells.iter().find(|c| c.name.eq_ignore_ascii_case(u)))
+                .map(|c| c.name.clone())
+                .ok_or_else(|| {
+                    invalid("no subcircuit of the testbench is a cell of the layout; pass `cell`")
+                })?;
+            Job { cell, ..job }
+        } else {
+            job
+        };
+        if !has_subckt(&prepared.deck, &job.cell) {
+            return Err(invalid(format!(
+                "the testbench does not use `{}` as a subcircuit",
+                job.cell
+            )));
+        }
+        let pex = self.extract_wires(&job, resistance)?;
+        let mut out = self.pex_result(&pex, &job)?;
+        if !pex.complete {
+            return Ok(out);
+        }
+        let after = splice_extracted(&prepared.deck, &pex, &port_map)?;
+
+        let spiceinit = spiceinit.map(|s| s.text).filter(|s| !s.trim().is_empty());
+        let mut merged = WaveformDataset::new();
+        let mut log = String::new();
+        let mut runs = Vec::new();
+        for (label, deck) in [(BEFORE, &prepared.deck), (AFTER, &after)] {
+            let backend = self.sim_backend.as_deref().ok_or_else(|| {
+                SimError::BackendUnavailable("simulation backend missing".to_owned())
+            })?;
+            let run = backend.run(&SimRequest {
+                deck: deck.clone(),
+                timeout_ms: cfg.effective_timeout_ms(),
+                working_dir: working_dir.clone(),
+                extra_files: Vec::new(),
+                spiceinit: spiceinit.clone(),
+            })?;
+            let options = RawLoadOptions {
+                corner_label: Some(label.to_owned()),
+                ..RawLoadOptions::in_memory()
+            };
+            for plot in parse_raw_bytes_with_options(&run.raw_bytes, &options)?.plots {
+                merged.push_plot(plot)?;
+            }
+            log.push_str(&format!("=== {label} ===\n{}\n", run.log));
+            runs.push(json!({ "run": label, "duration_ms": run.duration_ms }));
+        }
+        let summary = summarize_dataset(&merged, false);
+        self.sim_dataset = Some(merged);
+        self.sim_last_deck = Some(after);
+        self.sim_last_log = Some(log);
+        self.sim_last_raw_bytes = None;
+        self.sim_document_revision = Some(self.document_revision());
+        self.bump_revision();
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("runs".to_owned(), json!(runs));
+            obj.insert(
+                "plots".to_owned(),
+                summary.get("plots").cloned().unwrap_or_default(),
+            );
+            obj.insert("diagnostics".to_owned(), json!(prepared.diagnostics));
+        }
+        Ok(out)
+    }
+}
+
+fn port_map(params: &Value) -> Result<BTreeMap<String, String>, EngineError> {
+    let Some(raw) = params.get("port_map").filter(|v| !v.is_null()) else {
+        return Ok(BTreeMap::new());
+    };
+    raw.as_object()
+        .and_then(|m| {
+            m.iter()
+                .map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
+                .collect()
+        })
+        .ok_or_else(|| invalid("`port_map` must be an object of names"))
+}

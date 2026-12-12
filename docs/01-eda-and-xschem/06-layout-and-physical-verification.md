@@ -95,3 +95,41 @@ result is a known good one, both top cells were compared, there are devices, and
 
 **Parts that are not in the layout.** Estimated wire capacitors and 0-ohm links belong to the simulation only.
 Give them `lvs_ignore=open` (leave out) or `lvs_ignore=short` (join the pins).
+
+## 4. Parasitic extraction (PEX)
+
+A schematic's wires are ideal. Real ones have capacitance to everything near them, and resistance along
+their length. Extraction adds both to the netlist found in the layout, so the same testbench can be run again:
+
+```sh
+ferroschem-cli pex ringosc.mag -o ringosc_pex.spice                  # capacitors only
+ferroschem-cli pex ringosc.mag --resistance                          # and resistors
+ferroschem-cli pex ringosc.mag --testbench tb.sch --tran 10p,120n \
+    --signals "v(out)" --plot before_after.svg                       # simulate both
+```
+
+A 21-stage Sky130 ring oscillator from an open chip design, 46 transistors and 114 wire capacitors:
+
+| | Period |
+|---|---|
+| schematic | 22.5 ns |
+| layout | 30.2 ns |
+
+The layout passes DRC and LVS and is still a third slower. That is what this step is for.
+
+**How the testbench is changed.** The cell's subcircuit keeps its name and its pins, but its body becomes one
+instance of the extracted circuit. Pins are connected *by name*, because Magic writes them in its own order;
+by position, supply and output could swap without an error. `--port layout=schematic` joins two names that
+differ.
+
+**Wires or devices?** In the netlist both are `R` or `C` lines. A plain value (`C3 a b 1.2f`) is a wire, a model
+name (`R0 a b sky130_fd_pr__res_high_po w=...`) is a drawn part.
+
+**Reading the result.** Capacitance slows edges and couples nets that run side by side. Resistance matters on long
+thin wires and supplies; it makes the simulation slower, so start without it.
+
+## 5. One symbol, several contents
+
+An instance may name its own sheet: `schematic=comparator_pex.sch`. It keeps the symbol's pins but is netlisted
+as a cell of its own (`comparator_pex`), so a testbench can hold the drawn and the extracted version
+side by side. If that sheet cannot be found, FerroSchem uses the symbol's own sheet, as xschem does, and says so.

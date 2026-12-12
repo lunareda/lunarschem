@@ -154,9 +154,7 @@ impl Session {
             }
             out.push(reference.to_owned());
         };
-        if let Some(explicit) = props.get("schematic") {
-            push_ref(&mut out, explicit);
-        }
+        out.extend(ferroschem_core::instance_schematic_ref(symbol, props));
         if let Some(sym_sch) = self
             .resolver()
             .resolve_symbol(symbol)

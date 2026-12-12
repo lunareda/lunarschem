@@ -50,8 +50,8 @@ pub use spice::{
 };
 pub use spice_flatten::{MAX_FLAT_LINES, flatten_spice_netlist};
 pub use spice_format::{
-    format_spice_instance, is_pin_spice_ignored, is_spice_ignored, subcircuit_default_params,
-    subcircuit_port_names, symbol_cell_name,
+    format_spice_instance, instance_symbol_ref, is_pin_spice_ignored, is_spice_ignored,
+    subcircuit_default_params, subcircuit_port_names, symbol_cell_name,
 };
 pub use union_find::DisjointSet;
 pub use verilog::{

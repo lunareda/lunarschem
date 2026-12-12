@@ -21,6 +21,7 @@ mod lvs_cmd;
 mod make_symbol;
 mod mcp;
 mod netlist;
+mod pex_cmd;
 mod render;
 mod rpc;
 mod sim;
@@ -67,6 +68,7 @@ fn main() -> ExitCode {
         }
         Some("layout") => run_subcommand(layout_cmd::run_layout(args.get(1..).unwrap_or(&[]))),
         Some("lvs") => lvs_cmd::run_lvs(args.get(1..).unwrap_or(&[])),
+        Some("pex") => pex_cmd::run_pex(args.get(1..).unwrap_or(&[])),
         Some("drc") => verify_cmd::run_drc(args.get(1..).unwrap_or(&[])),
         Some("lib") => run_subcommand(lib_cmd::run_lib(args.get(1..).unwrap_or(&[]))),
         Some("--help" | "-h" | "help") => {
@@ -109,6 +111,7 @@ pub(crate) fn print_usage() {
          ferroschem-cli layout render <file.gds|file.mag> -o <out.png|out.svg> [--cell <name>] [--pdk <name>] [--view <x0,y0,x1,y1>] [--layer <name>]... [--width N] [--height N]\n  \
          ferroschem-cli drc <file.gds|file.mag> [--tool klayout|magic] [--cell <name>] [--pdk <name>] [--pdk-root <dir>] [--timeout <secs>] [--deck <file>] [--deck-option <name=value>]... [--max-markers <N>] [--render <out.png|out.svg>] [--log <file>] [--json]\n  \
          ferroschem-cli lvs <file.gds|file.mag> <design.sch|netlist.spice> [--cell <layout cell>] [--schematic-cell <name>] [--include <file.spice>]... [--black-box <cell>]... [--pdk <name>] [--pdk-root <dir>] [--lib <dir>]... [--rcfile <file>] [--timeout <secs>] [--max-differences <N>] [--layout-netlist <out.spice>] [--log <file>] [--json]\n  \
+         ferroschem-cli pex <file.gds|file.mag> [--cell <name>] [--resistance] [-o <out.spice>] [--testbench <tb.sch|tb.spice> [--tran <step,stop>] [--signals <a,b,...>] [--plot <out.png|out.svg>] [--port <layout=schematic>]... [--lib <dir>]... [--rcfile <file>]] [--pdk <name>] [--pdk-root <dir>] [--timeout <secs>] [--log <file>] [--json]\n  \
          ferroschem-cli lib <list|search <query>|inspect <id>> [--lib <dir>]... [--library <name>] [--category <cat>] [--kind <project|pdk|user|builtin>] [--limit <N>] [--png <out.png>] [--palette <preset>] [--json]"
     );
 }

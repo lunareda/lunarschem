@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use ferroschem_core::{
     InlineEvaluator, Instance, PinDirection, Properties, Schematic, Symbol, SymbolResolver,
-    parse_template_props, resolve_subcircuit_sheet,
+    instance_schematic_ref, parse_template_props, resolve_subcircuit_sheet,
 };
 
 use crate::NetlistError;
@@ -22,8 +22,8 @@ use crate::connectivity::{
 use crate::spice_flatten::flatten_spice_netlist;
 use crate::spice_format::{
     SpiceFormatEnv, eval_inline_if_needed, expand_spice_attr_with_eval,
-    format_spice_instance_already_checked, subcircuit_default_params, subcircuit_port_names,
-    symbol_cell_name,
+    format_spice_instance_already_checked, instance_symbol_ref, subcircuit_default_params,
+    subcircuit_port_names, symbol_cell_name,
 };
 
 /// Maximum hierarchical `.subckt` nesting depth allowed in [`generate_spice`].
@@ -728,8 +728,10 @@ fn emit_sheet_instances(
             let is_primitive = sym.props.get("spice_primitive").is_some_and(is_truthy);
             let is_lvs_primitive =
                 effective_lvs_netlist && sym.props.get("lvs_primitive").is_some_and(is_truthy);
-            let ignore_default_sch =
-                sym.props.get("default_schematic").map(str::trim) == Some("ignore");
+            // An instance with its own sheet does not use the default one.
+            let ignore_default_sch = sym.props.get("default_schematic").map(str::trim)
+                == Some("ignore")
+                && instance_schematic_ref(&inst.symbol, &inst.props).is_none();
             if !is_primitive && !is_lvs_primitive && (!ignore_default_sch || has_sym_def) {
                 subckts.push((inst.clone(), sym.clone()));
             }
@@ -749,10 +751,12 @@ fn emit_subcircuit_recursive(
         .get("template")
         .map(parse_template_props)
         .unwrap_or_default();
+    let own_sheet = instance_schematic_ref(&inst.symbol, &inst.props);
+    let symbol_ref = instance_symbol_ref(inst);
     let subckt_name = template_props
         .get("model")
-        .filter(|m| !m.trim().is_empty())
-        .unwrap_or_else(|| symbol_cell_name(&inst.symbol))
+        .filter(|m| !m.trim().is_empty() && own_sheet.is_none())
+        .unwrap_or_else(|| symbol_cell_name(&symbol_ref))
         .to_owned();
 
     if state.active_stack.iter().any(|s| s == &subckt_name) {
@@ -780,7 +784,7 @@ fn emit_subcircuit_recursive(
         let _ = writeln!(
             out,
             "\n* expanding   symbol:  {} # of pins={}",
-            inst.symbol,
+            symbol_ref,
             sym.pins.len()
         );
         let hier_path = state.hier_path();
@@ -811,6 +815,17 @@ fn emit_subcircuit_recursive(
             });
         return Ok(());
     };
+
+    if let Some(wanted) = own_sheet.filter(|s| *s != target.name) {
+        // xschem falls back to the symbol's sheet too, but it must not go unnoticed.
+        state
+            .diagnostics
+            .push(ConnectivityDiagnostic::UnresolvedSymbol {
+                instance_index: 0,
+                instance_name: inst.instance_name().map(str::to_owned),
+                symbol: format!("schematic `{wanted}` (`{}` used instead)", target.name),
+            });
+    }
 
     let sheet_key = crate::sheet_cycle_key(&target.name);
     if state.active_sheet_stack.iter().any(|s| s == &sheet_key) {
@@ -844,7 +859,7 @@ fn emit_subcircuit_recursive(
     let _ = writeln!(
         out,
         "\n* expanding   symbol:  {} # of pins={}",
-        inst.symbol,
+        symbol_ref,
         sym.pins.len()
     );
     let _ = writeln!(out, "** sch_path: {}", target.name);

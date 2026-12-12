@@ -31,6 +31,7 @@ mod layout;
 pub mod library;
 mod lvs;
 mod make_symbol;
+mod pex;
 mod project;
 mod query;
 mod registry;

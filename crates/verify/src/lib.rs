@@ -27,6 +27,7 @@ mod magic;
 pub mod native;
 pub mod netgen;
 pub mod pdk;
+pub mod pex;
 
 pub use drc::{DrcOptions, DrcReport, DrcRule, DrcStatus, run_klayout_drc, run_magic_drc};
 pub use files::{LayoutSource, load_layout};
@@ -40,6 +41,7 @@ pub use lvs::{
 pub use native::NativeToolHost;
 pub use netgen::{Difference, DifferenceKind};
 pub use pdk::{Pdk, find_pdk};
+pub use pex::{PexOptions, PexReport, has_subckt, run_pex, splice_extracted};
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum VerifyError {

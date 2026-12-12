@@ -4,10 +4,12 @@
 //! SPICE instance `format=` string and `@token` expander (`@name`, `@pinlist`,
 //! `@@pin`, `@#n:attr`, `@spiceprefix`, `@savecurrent`, and vectorized instances).
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use ferroschem_core::{
-    EvalContext, InlineEvaluator, Instance, Pin, Properties, Symbol, parse_template_props,
+    EvalContext, InlineEvaluator, Instance, Pin, Properties, Symbol, instance_schematic_ref,
+    is_generator_ref, parse_template_props,
 };
 
 use crate::NetlistError;
@@ -117,6 +119,37 @@ pub fn symbol_cell_name(symbol_ref: &str) -> &str {
         }
     }
     base
+}
+
+/// The symbol reference an instance is netlisted under: its symbol, or, when the instance
+/// has its own `schematic=`, that name with `.sym`, as xschem does. Two instances of one
+/// symbol with different contents must not share one subcircuit.
+#[must_use]
+pub fn instance_symbol_ref(inst: &Instance) -> Cow<'_, str> {
+    let Some(sheet) = instance_schematic_ref(&inst.symbol, &inst.props) else {
+        return Cow::Borrowed(&inst.symbol);
+    };
+    if is_generator_ref(&sheet) {
+        // `gen.tcl(buf,4)` is the cell `gen_tcl_buf_4`.
+        let mut cell = String::new();
+        for part in basename(&sheet)
+            .split(['.', '(', ')', ','])
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+        {
+            if !cell.is_empty() {
+                cell.push('_');
+            }
+            cell.push_str(part);
+        }
+        return Cow::Owned(cell);
+    }
+    let base = basename(&sheet);
+    let stem = base.rsplit_once('.').map_or(base, |(stem, _)| stem);
+    if stem.is_empty() || stem.contains(char::is_whitespace) || stem.contains(['(', '[', '{']) {
+        return Cow::Borrowed(&inst.symbol);
+    }
+    Cow::Owned(format!("{stem}.sym"))
 }
 
 /// Return default subcircuit parameter `(key, value)` pairs from `sym.props["template"]`,
@@ -524,12 +557,13 @@ fn format_spice_instance_inner<'e>(
         .or_else(|| sym.props.get("spice_sym_def"))
         .map(str::trim)
         .filter(|s| !s.is_empty());
+    let symbol_ref = instance_symbol_ref(inst);
     let model_or_cell = resolve_prop(inst, sym, &template_props, "model")
         .filter(|m| !m.trim().is_empty())
-        .unwrap_or_else(|| symbol_cell_name(&inst.symbol));
+        .unwrap_or_else(|| symbol_cell_name(&symbol_ref));
     let sym_def_ports = sym_def_raw.and_then(|def| {
         extract_sym_def_subckt_ports(def, model_or_cell)
-            .or_else(|| extract_sym_def_subckt_ports(def, symbol_cell_name(&inst.symbol)))
+            .or_else(|| extract_sym_def_subckt_ports(def, symbol_cell_name(&symbol_ref)))
     });
 
     let is_netlist_cmd = sym_type == Some("netlist_commands");
@@ -1014,11 +1048,11 @@ fn resolve_spice_token(
             return;
         }
         "symname" => {
-            out.push_str(symbol_cell_name(&ctx.inst.symbol));
+            out.push_str(symbol_cell_name(&instance_symbol_ref(ctx.inst)));
             return;
         }
         "symname_ext" => {
-            out.push_str(basename(&ctx.inst.symbol));
+            out.push_str(basename(&instance_symbol_ref(ctx.inst)));
             return;
         }
         "schname" => {
