@@ -87,7 +87,7 @@
 
 ## Active Focus
 - **Current Milestone:** **M10B Complete + UI Typography & Home Dashboard Polish Verified (Ready for M11 — Layout Integration & Physical Verification)**.
-- **In progress before M11: UI component library** on branch `refactor/ui-components` ([plan](./ui-components-plan.md), [ADR 0011](./adr/0011-ui-component-library-and-panel-host.md)). Phases 1, 1.5 and 2 are done; phase 2 is committed and pushed, but not yet checked by the user. Next: the data loss bug below, then schematic windows, each in its own session. The user asked for normal phases, not Teaching Phases, for this refactor.
+- **In progress before M11: UI component library** on branch `refactor/ui-components` ([plan](./ui-components-plan.md), [ADR 0011](./adr/0011-ui-component-library-and-panel-host.md)). Phases 1, 1.5 and 2 are done; phase 2 is committed and pushed, but not yet checked by the user. Next: the data loss bug below, then the list in Immediate Next Slice through phase 5 (toolbar redesign). M11 is out of scope for this branch. The user asked for normal phases, not Teaching Phases, for this refactor.
 
 - **KNOWN DATA LOSS BUG, fix directly after phase 2 and before merging the branch (user's decision, 2026-12-12).** Reproduced with real files; older than phase 2:
   - Save (or the close prompt's Save) inside a descended subcircuit writes the child sheet over the **parent's** file. Save As there, then going up and saving, overwrites the child copy with the parent.
@@ -362,8 +362,15 @@
   - Authored `plan/adr/0007-assistant-panel-and-review-before-apply.md`, implemented `crates/engine/src/{diff.rs, review.rs}`, and added `ai.*` commands.
 
 ## Immediate Next Slice
-- **UI component library (before M11):** (1) the user tries phase 1 and decides on the commit; (2) fix multi-corner runs and queued probes in background documents; (3) phase 2: Browser/Inspector, dialogs, toasts, overlays and saved layout on shared components; then phases 3 and 4 of [the plan](./ui-components-plan.md).
-- **M11 — Magic, KLayout, Netgen DRC/LVS/PEX & Read-Only Layout Cross-Probe Viewer (per [ADR 0010](./adr/0010-scripting-pdk-parity-and-signoff-roadmap.md)):**
+- **UI component library, branch `refactor/ui-components` (scope set by the user, 2026-12-12):** every open item below, through phase 4, then phase 5. M11 is out of scope for this branch. The user checks the result once phase 5 is done. In this order:
+  1. Fix the known data loss bug in descended subcircuits (see Active Focus; in progress in its own session).
+  2. Schematic windows: a schematic canvas in its own OS window ([plan](./ui-components-plan.md), "After phase 2").
+  3. Left for later from phase 2: `ferroschem-cli` writes designs directly (`assets.rs write_file_with_dirs`) instead of the atomic save; make `ui.layout.reset` reachable for agents; split long files (`storage.rs`, `file_io.rs`, `app/mod.rs`, `platform_io.rs`); edge tabs and toolbars overlap with 20 pt text on a canvas under 400 pt high; a lone tab has no close button; a drag at the very top of a floating panel's header resizes it.
+  4. Known from phase 1.5: in the main window Esc closes the axis dialog before an open menu; two `crates/script` tests need the gitignored `reference/xschem`, so a fresh clone cannot run them; docs use absolute `file:///` links.
+  5. Phase 3 of [the plan](./ui-components-plan.md): content widgets.
+  6. Phase 4: `cargo xtask ui-components` guard, full regression pass and handbook chapter. Include the hand checks never done on desktop: panel dragging, Ctrl/Cmd+C, X, V, and Reset Layout with panels in their own OS windows.
+  7. Phase 5: toolbar redesign, menus and a quick bar (full spec in [the plan](./ui-components-plan.md#phase-5-toolbar-redesign-menus-and-a-quick-bar)).
+- **M11 — Magic, KLayout, Netgen DRC/LVS/PEX & Read-Only Layout Cross-Probe Viewer (per [ADR 0010](./adr/0010-scripting-pdk-parity-and-signoff-roadmap.md)). Not on `refactor/ui-components`; starts after that branch is merged:**
   - **Next: M11 Phase 1 — Extract-ready `crates/layout-view`:** Pure-Rust, `wasm32`-clean parsers for GDSII (`.gds`), Magic (`.mag`), and KLayout `.lyrdb` DRC/LVS violation databases, pan/zoom/layer-toggled display list (designed for reuse with `ferrolayout`), and `cargo xtask layers` update.
   - *M11 Phase 2:* Command-first DRC orchestration (`verify.drc.magic` / `verify.drc.klayout`), clickable DRC browser, and layout marker overlay.
   - *M11 Phase 3:* LVS signoff (`verify.lvs.run` via `lvs_netlist` + Magic `ext2spice lvs` / KLayout `.lvs` + Netgen `comp.out` parsing) and bidirectional schematic↔layout cross-probing.

@@ -1,6 +1,8 @@
 # UI Component Library Plan (`crates/ui-egui`)
 
 Status: **Phases 1, 1.5 and 2 and the small session done (2026-12-12)**. Next: the data loss bug in `STATUS.md`, then schematic windows.
+Branch scope (user, 2026-12-12): every open item in `STATUS.md` up to and including phase 4, then phase 5
+(toolbar redesign). M11 (layout viewer, DRC/LVS/PEX) is out of scope for this branch.
 Branch: `refactor/ui-components`.
 Input: a scout report and a direct read of all panel containers.
 
@@ -114,6 +116,9 @@ working and can be committed on its own. Coder briefs may split a phase into sma
 4. **Guard and docs.** `cargo xtask ui-components` fails on raw `Window::new`, `Area::new` or
    hard-coded UI colours outside `components/` and an explicit canvas/plot allow-list. Full
    regression pass and handbook chapter.
+5. **Toolbar redesign.** The top ribbon becomes a floating card with dropdown menus and a static,
+   customisable quick bar. Full spec in [Phase 5](#phase-5-toolbar-redesign-menus-and-a-quick-bar) below.
+   After phase 4, so it is built on the finished content widgets and the guard.
 
 ### Small session, after phase 1 (approved 2026-12-12)
 In this order:
@@ -143,6 +148,110 @@ In this order:
   the run finished in the background.
 - To check on Windows desktop (found by code reading, not tried): egui may turn AltGr+C / X / V into
   copy, cut or paste on layouts that type characters with those combinations.
+
+## Phase 5: Toolbar redesign, menus and a quick bar (agreed with the user 2026-12-12)
+Status: planned, starts after phase 4. This section is the full brief; it needs nothing else from the chat. Code read for this section: `shell/ribbon.rs`, `shell/toolbar.rs`,
+`shell/nav_pill.rs`, `app/shortcuts.rs`, `app/types.rs` (`RibbonTab`), `components/menu.rs`.
+
+### Today
+- `show_floating_ribbon` draws one pill (`theme.pill_frame()`) at the top left of the canvas: a
+  `Schematic`/`Symbol` label (`show_mode`, a label only), then `View | Edit | Inspect | Simulate` as a
+  mode switch (`show_tabs`, `ui_state.ribbon_tab: RibbonTab`), then that tab's groups, then `Search [S]`.
+- The tools change with the tab: View (Fit, Grid, Pins); Edit (Select, Box, Wire, Components, Place,
+  Copy, Cut, Paste, Dup, Move, rubberband mode, Snap, grid spacing, symbol drawing tools); Inspect
+  (path, net count, Netlist, Make Symbol, Highlight, Clear, Find, ERC, Ascend); Simulate (Run/Stop,
+  analysis mode, Setup & Log, Probe, Waveforms layout, OP, Import .raw).
+- Code switches the tab for the user (`ribbon_tab = Edit` on paste, place and new documents in
+  `app/tabs.rs`, `canvas/clipboard.rs`, `app/actions.rs`; `Simulate` on run).
+- Rotate (`R`), mirror (`X`/`Y`, `Shift+F`) and delete exist only as keys. There is no Pan tool (middle
+  mouse / `Alt` drag), no Bus tool, and ground, supply, ports and net labels are placed through
+  Components or Place with `devices/gnd.sym`, `vdd.sym`, `ipin`/`opin`/`iopin.sym`, `lab_pin.sym`.
+- `shell/toolbar.rs` already fits groups to a narrow canvas (extras, then labels, then groups by rank).
+
+### Goals
+- One floating card that looks like the Browser and Inspector cards and collapses like them.
+- Every tool reachable from a menu; the most used ones one click away, always in the same place.
+- The user chooses the quick-bar tools and can hide the quick bar.
+- Usable by keyboard, with names and shortcuts on every icon.
+
+### Layout
+- **Row 1, menus:** `Schematic` (`Symbol` in a symbol document), `View`, `Edit`, `Inspect`, `Simulate`,
+  then `Search [S]` and the customise (gear) and collapse buttons on the right. Menus are no longer a
+  mode switch: each opens a dropdown of its tools, with icon, name and shortcut.
+- **Row 2, quick bar:** static, dense icon buttons in groups with thin dividers and a small group label.
+  Default set, from tools that exist or are cheap to add (new marked *):
+  - View: Select, Box select, Pan*, Zoom in, Zoom out, Fit
+  - Parts: Resistor*, Capacitor*, Inductor*, Diode*, NMOS*, PMOS*, NPN*, Part search (Components)
+  - Power: Ground*, Supply*, Port*
+  - Wire: Wire, Net label*, Bus*
+  - Modify: Rotate*, Mirror*, Duplicate, Delete*
+  - Simulate: Probe, Run/Stop
+  Starred tools are one-click presets of existing actions (`set_tool(Place)` with `place_tool.symbol`
+  set to the built-in symbol, `rotate_active_op_or_selection`, `flip_active_op_or_selection`,
+  `delete_selection`), except Pan and Bus (open questions). New icons are needed for the parts, power,
+  label, bus, pan and gear; `RotateCw`, `FlipH`, `Trash`, `Probe`, `Play` already exist.
+- **Menus are the full set** (quick bar tools included):
+  - Schematic: Make Symbol, Make Symbol (power top/bottom), Descend/Ascend, export SPICE/Verilog/VHDL.
+    In a symbol document: Pin, Line, Rect, Arc, Polygon, Text.
+  - View: Fit, zoom, Grid, Pins, grid spacing, panels (Browser, Inspector, Netlist, Waveforms, Console).
+  - Edit: tools, parts, power, wire, clipboard, Move, Rotate, Mirror, Delete, rubberband mode, Snap.
+  - Inspect: Netlist, Highlight, Clear highlights, Find & Replace, ERC, path and net count readout.
+  - Simulate: Run/Stop, analysis mode, Setup & Log, Probe, Waveforms layout, OP badges, Import .raw.
+- **Readouts and tool options** (wire elbow, place symbol and rotation, grid spacing, ERC count) move to
+  a thin context strip under the quick bar that shows only while they apply (open question 4).
+- The bottom navigation pill stays as it is.
+
+### Behaviour
+- Clicking a menu opens its dropdown; hovering across the row moves between open menus. Esc closes the
+  menu only (`components/menu.rs` already does this).
+- Picking a tool runs it and closes the menu. Selected tools show the selected state in the menu and on
+  the quick bar; disabled tools are greyed with the reason in the tooltip (as Netlist does now).
+- Nothing switches the toolbar for the user any more: the `ribbon_tab = ...` lines go away.
+- Three states: full, menus only (quick bar hidden), collapsed to a small card at the top edge like the
+  side panels' edge tabs. The canvas fit keeps using `layout.ribbon_rect`.
+- Narrow canvas: the quick bar uses the `toolbar.rs` fitting; groups that do not fit go into a `»`
+  overflow menu instead of disappearing. Menus never drop.
+
+### Configuration and persistence
+- One tool table, `shell/tools.rs`: `ToolId` (stable string key such as `place.resistor`), label, icon,
+  shortcut, menu, group, `enabled`, `selected`, `run`. Menus, quick bar, overflow and the customise list
+  all draw from it, so a tool is defined once. Rects keep the existing `ribbon.*` ids for tools that have
+  one (tests and the web bridge use them); new tools register `toolbar.<tool_id>`, menus `toolbar.menu.<name>`.
+- The gear opens a popover: tick tools on or off per group, move groups up or down, "Hide quick bar",
+  "Restore defaults".
+- Stored as `ToolbarPrefs { version, quick_bar: Vec<String>, quick_bar_shown, collapsed }` next to
+  `SavedLayout` in desktop `prefs.json` and web `prefs_v1`, written with the same 0.75 s debounce.
+  Read like `SavedLayout`: never fails, unknown tool ids are dropped, an empty or bad list gives the
+  defaults, a new version gives the defaults.
+
+### Accessibility
+- Every icon has a tooltip `Name [Shortcut]` through `UiButton::tooltip`; group labels are text, not icons.
+- Keyboard: `F10` or `Alt` focuses the menu row, arrows move between menus and items, Enter runs, Esc
+  closes. egui menus need help for this; check early (step 3).
+- Theme tokens only, normal text on the selection highlight (S3 rule), hit targets at least 24 pt.
+
+### Steps
+1. ADR 0015 (it changes "canvas toolbars are overlays" in this plan), reference screenshots dark/light at
+   1440x900 and 640x740.
+2. `shell/tools.rs` table built from the current ribbon functions, no visible change. Test: every
+   quick-bar default and every tool is reachable from a menu.
+3. Menu row: replace `show_tabs` and `RibbonTab` with menu dropdowns from the table; remove the
+   automatic tab switching; update tests that click `ribbon.tab.*`. Keyboard navigation here.
+4. Quick bar: static groups with dividers and labels, the starred presets, overflow menu, context strip.
+5. Floating card frame and the three states, matching the side panel cards.
+6. Customise popover and `ToolbarPrefs` persistence. Test: a damaged stored config gives defaults.
+7. Live check on desktop and web, `STATUS.md`, handbook chapter.
+
+Tests stay within the `AGENTS.md` budget: steps 2 and 6 add one each; looks are checked by screenshot.
+
+### Open questions
+1. Should the `Schematic` menu hold document tools (above) or replace the `File` menu in the top bar?
+2. Pan: a real hand tool, or keep middle mouse / `Alt` drag and leave it off the quick bar?
+3. Bus: a new tool (wire with a bus label), or out of scope for now?
+4. Context strip under the quick bar, or tool options only inside the menus?
+5. Does Reset Layout also reset the quick bar?
+6. One quick bar for schematics and symbols, or one each (symbols need Pin, Line, Rect, Arc, Text)?
+7. Show `Simulate` for symbol documents (hidden today)?
 
 ## Compatibility rules
 - Control ids used by tests and the web bridge stay the same. New ids follow `<panel>.placement.<mode>`.
