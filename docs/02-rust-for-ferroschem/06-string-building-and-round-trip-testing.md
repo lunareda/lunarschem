@@ -1,8 +1,8 @@
 # 6. In-Memory Formatting (`std::fmt::Write`) and Round-Trip Laws in `writer.rs`
 
-In **M1 — Teaching Phase 3B**, we built the xschem `.sym` and `.sch` record writer in [`crates/format/src/xschem/writer.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/format/src/xschem/writer.rs) and verified it against real `xschem_library` designs.
+In **M1 — Teaching Phase 3B**, we built the xschem `.sym` and `.sch` record writer in [`crates/format/src/xschem/writer.rs`](../../crates/format/src/xschem/writer.rs) and verified it against real `xschem_library` designs.
 
-Let's unpack the four patterns used in [`writer.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/format/src/xschem/writer.rs).
+Let's unpack the four patterns used in [`writer.rs`](../../crates/format/src/xschem/writer.rs).
 
 ---
 
@@ -14,7 +14,7 @@ out.push_str(&format!("L 4 {} {} {} {} {{}}\n", x1, y1, x2, y2));
 ```
 every single line allocates a temporary heap `String`, copies text into it, appends it to `out`, and drops the temporary buffer.
 
-Instead, [`writer.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/format/src/xschem/writer.rs#L9) imports the `std::fmt::Write` trait, which `String` implements directly:
+Instead, [`writer.rs`](../../crates/format/src/xschem/writer.rs#L9) imports the `std::fmt::Write` trait, which `String` implements directly:
 
 ```rust
 use std::fmt::Write;
@@ -47,20 +47,20 @@ However, formatting primitive numbers and `&str` slices into an in-memory growab
 
 ## 3. Reconstructing Xschem Quirks at the Codec Boundary
 
-Notice how `crates/core` stays 100% format-agnostic while [`writer.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/format/src/xschem/writer.rs) reconstructs xschem's file conventions cleanly:
+Notice how `crates/core` stays 100% format-agnostic while [`writer.rs`](../../crates/format/src/xschem/writer.rs) reconstructs xschem's file conventions cleanly:
 
-1. **First-Class `Pin` $\rightarrow$ `B 5` Box ([`write_pin`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/format/src/xschem/writer.rs#L58-L78)):**
+1. **First-Class `Pin` $\rightarrow$ `B 5` Box ([`write_pin`](../../crates/format/src/xschem/writer.rs#L58-L78)):**
    - Calls `let (min_pt, max_pt) = pin.bounds();` to compute the `-2.5 -32.5 2.5 -27.5` corners from `pin.pos` and `pin.size`.
-   - Re-attaches `name` and `dir` at the front of a temporary [`Properties`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/core/src/props.rs#L20) map followed by `pin.props`, emitting `B 5 ...`.
-2. **Semantic `Text::layer` $\rightarrow$ `{layer=N}` ([`write_graphics`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/format/src/xschem/writer.rs#L142-L163)):**
-   - If `text.layer` is [`LayerRole::Text`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/core/src/graphics.rs#L18) (xschem's default layer `3`), no `layer=` attribute is needed.
+   - Re-attaches `name` and `dir` at the front of a temporary [`Properties`](../../crates/core/src/props.rs#L20) map followed by `pin.props`, emitting `B 5 ...`.
+2. **Semantic `Text::layer` $\rightarrow$ `{layer=N}` ([`write_graphics`](../../crates/format/src/xschem/writer.rs#L142-L163)):**
+   - If `text.layer` is [`LayerRole::Text`](../../crates/core/src/graphics.rs#L18) (xschem's default layer `3`), no `layer=` attribute is needed.
    - Otherwise, `layer_to_xschem(text.layer)` emits `layer=13`, `layer=15`, `layer=17`, etc., at the front of the text's `{...}` block.
 
 ---
 
 ## 4. The Canonical Round-Trip Law (`parse -> write -> parse`)
 
-In [`round_trips_local_xschem_library_files_if_present`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/format/src/xschem/writer.rs#L313-L342), we test every file against **two** invariants:
+In [`round_trips_local_xschem_library_files_if_present`](../../crates/format/src/xschem/writer.rs#L313-L342), we test every file against **two** invariants:
 
 1. **Structural Round-Trip (`doc1 == doc2`):**
    ```rust

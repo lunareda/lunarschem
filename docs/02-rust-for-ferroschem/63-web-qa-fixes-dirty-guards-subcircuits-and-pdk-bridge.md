@@ -1,10 +1,10 @@
 # Web E2E QA Fixes: Dirty-Tab Guards, Lazy Subcircuit Loading, and Real-PDK Bridge Sync
 
 > **Where in the repo:**
-> - [`crates/ui-egui/src/{app/tabs,app/open,app/mod,home/mod,shell/mod,app/actions}.rs`](file:///Users/me/Workspace/GitHub_Repos/ferro-eda/ferroschem/crates/ui-egui/src/app/tabs.rs) — `PendingTabClose`, `open_document`, `open_sample`, `request_close_tab`, and `show_pending_tab_close_modal`
-> - [`crates/engine/src/{lib,sheet,library/catalog,library/fundamentals}.rs`](file:///Users/me/Workspace/GitHub_Repos/ferro-eda/ferroschem/crates/engine/src/library/catalog.rs) — built-in `devices/launcher.sym`, `LibraryProvider::load_schematic`, `SessionResolver::resolve_subcircuit`, and iterative lazy hierarchy expansion
-> - [`apps/ferroschem-cli/src/sim_bridge.rs`](file:///Users/me/Workspace/GitHub_Repos/ferro-eda/ferroschem/apps/ferroschem-cli/src/sim_bridge.rs) & [`apps/ferroschem-web/src/{library_web,file_io,sim_web,sim_web_wasm,bridge,lib}.rs`](file:///Users/me/Workspace/GitHub_Repos/ferro-eda/ferroschem/apps/ferroschem-web/src/library_web.rs) — `pdk_vars` + `.spiceinit` auto-staging, `.sch`/`.tcl`/`xschemrc` bundle support, companion subcircuit caching, and `register_schematic`
-> - [`crates/ui-egui/src/{waveform/state,sim/panel}.rs`](file:///Users/me/Workspace/GitHub_Repos/ferro-eda/ferroschem/crates/ui-egui/src/waveform/state.rs) — trace re-seeding on disjoint datasets, multi-plot status formatting, and bounded Sim drawer log/deck scroll areas
+> - [`crates/ui-egui/src/{app/tabs,app/open,app/mod,home/mod,shell/mod,app/actions}.rs`](../../crates/ui-egui/src/app/tabs.rs) — `PendingTabClose`, `open_document`, `open_sample`, `request_close_tab`, and `show_pending_tab_close_modal`
+> - [`crates/engine/src/{lib,sheet,library/catalog,library/fundamentals}.rs`](../../crates/engine/src/library/catalog.rs) — built-in `devices/launcher.sym`, `LibraryProvider::load_schematic`, `SessionResolver::resolve_subcircuit`, and iterative lazy hierarchy expansion
+> - [`apps/ferroschem-cli/src/sim_bridge.rs`](../../apps/ferroschem-cli/src/sim_bridge.rs) & [`apps/ferroschem-web/src/{library_web,file_io,sim_web,sim_web_wasm,bridge,lib}.rs`](../../apps/ferroschem-web/src/library_web.rs) — `pdk_vars` + `.spiceinit` auto-staging, `.sch`/`.tcl`/`xschemrc` bundle support, companion subcircuit caching, and `register_schematic`
+> - [`crates/ui-egui/src/{waveform/state,sim/panel}.rs`](../../crates/ui-egui/src/waveform/state.rs) — trace re-seeding on disjoint datasets, multi-plot status formatting, and bounded Sim drawer log/deck scroll areas
 
 ---
 

@@ -1,20 +1,20 @@
 # 5. Lifetimes (`'a`), Turbofish Parsing (`.parse::<T>()`), and Recursive Descent in `parser.rs`
 
-In **M1 — Teaching Phase 3A**, we built the xschem `.sym` and `.sch` record parser in [`crates/format/src/xschem/parser.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/format/src/xschem/parser.rs).
+In **M1 — Teaching Phase 3A**, we built the xschem `.sym` and `.sch` record parser in [`crates/format/src/xschem/parser.rs`](../../crates/format/src/xschem/parser.rs).
 
-Let's examine the four Rust patterns that make [`parser.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/format/src/xschem/parser.rs) concise, zero-copy on numeric tokens, and immune to crashes on malformed files.
+Let's examine the four Rust patterns that make [`parser.rs`](../../crates/format/src/xschem/parser.rs) concise, zero-copy on numeric tokens, and immune to crashes on malformed files.
 
 ---
 
 ## 1. Struct Lifetimes: `struct Cursor<'a>`
 
-In [Chapter 4](./04-strings-and-lexing.md), we saw how [`read_braced_string`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/format/src/xschem/tokens.rs#L21) took `input: &str` and returned `(String, &str)`—the parsed string plus the remaining unparsed slice.
+In [Chapter 4](./04-strings-and-lexing.md), we saw how [`read_braced_string`](../../crates/format/src/xschem/tokens.rs#L21) took `input: &str` and returned `(String, &str)`—the parsed string plus the remaining unparsed slice.
 
 When parsing an entire record with 7 fields in a row—like a `T` (Text) record:
 ```text
 T {@#0:net_name} 10 -28.75 0 0 0.15 0.15 {layer=15 hide=instance}
 ```
-manually threading `(val, rest)` through 7 calls would be noisy. Instead, we wrap the remaining `&str` slice inside a tiny `Cursor<'a>` struct ([`parser.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/format/src/xschem/parser.rs#L21-L32)):
+manually threading `(val, rest)` through 7 calls would be noisy. Instead, we wrap the remaining `&str` slice inside a tiny `Cursor<'a>` struct ([`parser.rs`](../../crates/format/src/xschem/parser.rs#L21-L32)):
 
 ```rust
 struct Cursor<'a> {
@@ -43,7 +43,7 @@ impl<'a> Cursor<'a> {
 
 ## 2. The Turbofish (`.parse::<T>()`) and `.map_err(...)`
 
-Look at how [`Cursor::read_f64`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/format/src/xschem/parser.rs#L76-L88) parses a coordinate from a `&str` word:
+Look at how [`Cursor::read_f64`](../../crates/format/src/xschem/parser.rs#L76-L88) parses a coordinate from a `&str` word:
 
 ```rust
 fn read_f64(&mut self) -> Result<f64, FormatError> {
@@ -65,15 +65,15 @@ fn read_f64(&mut self) -> Result<f64, FormatError> {
    - Writing `::<f64>` tells the compiler which target type we want to parse into.
 2. **`.map_err(|_| ...)?`:**
    - `word.parse::<f64>()` returns `Result<f64, ParseFloatError>`.
-   - Because our function returns `Result<f64, FormatError>`, `.map_err(|_| ...)` converts the standard library's `ParseFloatError` into our descriptive [`FormatError::Syntax`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/format/src/lib.rs#L52), and `?` returns early if parsing failed.
+   - Because our function returns `Result<f64, FormatError>`, `.map_err(|_| ...)` converts the standard library's `ParseFloatError` into our descriptive [`FormatError::Syntax`](../../crates/format/src/lib.rs#L52), and `?` returns early if parsing failed.
 3. **Hostile-Input Guard (`!val.is_finite()`):**
-   - In Rust, `"NaN".parse::<f64>()` and `"inf".parse::<f64>()` succeed! Checking `!val.is_finite()` at the parser boundary guarantees that `NaN` or `±Infinity` can never enter [`Point`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/core/src/geometry.rs#L11) and corrupt bounding-box or rendering math downstream.
+   - In Rust, `"NaN".parse::<f64>()` and `"inf".parse::<f64>()` succeed! Checking `!val.is_finite()` at the parser boundary guarantees that `NaN` or `±Infinity` can never enter [`Point`](../../crates/core/src/geometry.rs#L11) and corrupt bounding-box or rendering math downstream.
 
 ---
 
 ## 3. Rust 2024 `let`-Chains (`if cond && let Some(x) = ...`)
 
-Look at how [`RawRecordSet::into_symbol`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/format/src/xschem/parser.rs#L174-L181) handles legacy pre-1.2 xschem symbol files (which stored symbol properties in `G {...}` when `K` was empty):
+Look at how [`RawRecordSet::into_symbol`](../../crates/format/src/xschem/parser.rs#L174-L181) handles legacy pre-1.2 xschem symbol files (which stored symbol properties in `G {...}` when `K` was empty):
 
 ```rust
 if self.props.is_empty()
@@ -94,7 +94,7 @@ Because FerroSchem uses **Rust Edition 2024**, we can chain regular boolean cond
 
 In xschem, a component instance `C` in a `.sch` file can optionally be followed by a `[` ... `]` block containing an inline `.sym` definition.
 
-Instead of duplicating the record parser for embedded symbols, [`parse_records`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/format/src/xschem/parser.rs#L220) takes `depth: usize` (`0` at the top level, `> 0` inside `[...]`) and calls itself recursively when `'['` is encountered ([`parser.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/format/src/xschem/parser.rs#L431-L449)):
+Instead of duplicating the record parser for embedded symbols, [`parse_records`](../../crates/format/src/xschem/parser.rs#L220) takes `depth: usize` (`0` at the top level, `> 0` inside `[...]`) and calls itself recursively when `'['` is encountered ([`parser.rs`](../../crates/format/src/xschem/parser.rs#L431-L449)):
 
 ```rust
 '[' => {
@@ -121,5 +121,5 @@ Instead of duplicating the record parser for embedded symbols, [`parse_records`]
 When the recursive call sees `']'` (`if depth > 0`), it returns `Ok(embedded_records)`, which is converted via `.into_symbol()` and attached directly to `last_inst.embedded_symbol`.
 
 ### Two Security Rules for Recursive Parsers on Hostile Input
-1. **Shared Document-Wide Counters Live on `Cursor`, Not Local Variables:** If `records_read` were a local variable inside `parse_records`, each recursive `[` frame would reset the counter back to `0`. Keeping `records_read` on `Cursor<'a>` ensures [`ParseLimits::max_records`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/format/src/lib.rs#L26) counts across the entire document.
-2. **Always Bound Recursion Depth (`max_nesting_depth`):** Without an explicit depth limit, an attacker-crafted file with thousands of nested `C ...\n[\nC ...\n[\n...` lines would exhaust the call stack and crash the process (violating FerroSchem's *Never crash* rule). Checking `next_depth > ParseLimits::DEFAULT.max_nesting_depth` turns unbounded recursion into a clean [`FormatError::InputTooLarge`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/format/src/lib.rs#L54).
+1. **Shared Document-Wide Counters Live on `Cursor`, Not Local Variables:** If `records_read` were a local variable inside `parse_records`, each recursive `[` frame would reset the counter back to `0`. Keeping `records_read` on `Cursor<'a>` ensures [`ParseLimits::max_records`](../../crates/format/src/lib.rs#L26) counts across the entire document.
+2. **Always Bound Recursion Depth (`max_nesting_depth`):** Without an explicit depth limit, an attacker-crafted file with thousands of nested `C ...\n[\nC ...\n[\n...` lines would exhaust the call stack and crash the process (violating FerroSchem's *Never crash* rule). Checking `next_depth > ParseLimits::DEFAULT.max_nesting_depth` turns unbounded recursion into a clean [`FormatError::InputTooLarge`](../../crates/format/src/lib.rs#L54).

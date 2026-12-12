@@ -1,6 +1,6 @@
 # 1. Workspaces, Crates, Modules, and Layering in Rust
 
-If you are new to Rust, the first thing you notice in FerroSchem is that we don't have just one `src/` folder. Instead, we have a root [`Cargo.toml`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/Cargo.toml), several crates under `crates/` and `apps/`, and small focused module files inside each crate.
+If you are new to Rust, the first thing you notice in FerroSchem is that we don't have just one `src/` folder. Instead, we have a root [`Cargo.toml`](../../Cargo.toml), several crates under `crates/` and `apps/`, and small focused module files inside each crate.
 
 Here is why, and how to read it.
 
@@ -9,12 +9,12 @@ Here is why, and how to read it.
 ## 1. What is a Crate?
 In Rust, the unit of compilation is called a **crate** (similar to a package or library in other languages). There are two kinds:
 - **Library crate (`src/lib.rs`):** Reusable code that does not have a `main()` function. All our folders in `crates/*` are library crates.
-- **Binary crate (`src/main.rs`):** An executable program with a `fn main()` entry point. Our folders in `apps/*` (like [`apps/ferroschem-cli`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/apps/ferroschem-cli/src/main.rs)) and [`xtask`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/xtask/src/main.rs) are binary crates.
+- **Binary crate (`src/main.rs`):** An executable program with a `fn main()` entry point. Our folders in `apps/*` (like [`apps/ferroschem-cli`](../../apps/ferroschem-cli/src/main.rs)) and [`xtask`](../../xtask/src/main.rs) are binary crates.
 
 ## 2. How Multi-File Modules Work Inside a Crate (`pub mod` and `pub use`)
-Unlike C or Python, Rust does **not** automatically compile every `.rs` file sitting in `src/`. Instead, [`src/lib.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/core/src/lib.rs) is the **table of contents** of the crate.
+Unlike C or Python, Rust does **not** automatically compile every `.rs` file sitting in `src/`. Instead, [`src/lib.rs`](../../crates/core/src/lib.rs) is the **table of contents** of the crate.
 
-Look at [`crates/core/src/lib.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/core/src/lib.rs):
+Look at [`crates/core/src/lib.rs`](../../crates/core/src/lib.rs):
 ```rust
 pub mod document;
 pub mod geometry;
@@ -28,8 +28,8 @@ pub use geometry::{Point, Rotation};
 pub use graphics::{Arc, Graphics, LayerRole, Line, Polygon, Rect, Text};
 pub use props::{Properties, Property};
 ```
-1. **`pub mod geometry;`** tells the compiler: *"Look for [`crates/core/src/geometry.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/core/src/geometry.rs) (or `geometry/mod.rs`), compile it as a submodule, and make it public."*
-2. **Inside submodules, `crate::` refers to the crate root:** For example, [`graphics.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/core/src/graphics.rs) imports `Point` from its sibling module by writing `use crate::geometry::{Point, Rotation};`.
+1. **`pub mod geometry;`** tells the compiler: *"Look for [`crates/core/src/geometry.rs`](../../crates/core/src/geometry.rs) (or `geometry/mod.rs`), compile it as a submodule, and make it public."*
+2. **Inside submodules, `crate::` refers to the crate root:** For example, [`graphics.rs`](../../crates/core/src/graphics.rs) imports `Point` from its sibling module by writing `use crate::geometry::{Point, Rotation};`.
 3. **`pub use ...` (The Facade Pattern):** By re-exporting key types at the root of `lib.rs`, each source file stays small and focused (~60–150 lines), while downstream crates can still write a short, ergonomic import like `use ferroschem_core::{Schematic, Symbol, Pin, Point};`!
 
 ---
@@ -37,7 +37,7 @@ pub use props::{Properties, Property};
 ## 3. What is a Cargo Workspace?
 A **Cargo Workspace** lets multiple crates live in one Git repository, share a single `Cargo.lock` (so everyone uses the exact same dependency versions), and share a single `target/` build directory (so dependencies are compiled only once).
 
-Look at the top of [`Cargo.toml`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/Cargo.toml):
+Look at the top of [`Cargo.toml`](../../Cargo.toml):
 ```toml
 [workspace]
 resolver = "3"

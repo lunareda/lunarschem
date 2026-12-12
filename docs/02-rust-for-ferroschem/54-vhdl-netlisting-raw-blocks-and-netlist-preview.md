@@ -45,7 +45,7 @@ Unlike normal instance attributes (`name=R1 value=10k`), those blocks contain se
 quotes, and indentation that must **not** be tokenized as `key=value` `Properties` (otherwise
 re-serialization would insert `=` or alter whitespace and quotes).
 
-In [`crates/core/src/document.rs`](file:///Users/me/Workspace/GitHub_Repos/ferro-eda/ferroschem/crates/core/src/document.rs),
+In [`crates/core/src/document.rs`](../../crates/core/src/document.rs),
 we model this cleanly as an explicit optional field on `Instance`:
 
 ```rust
@@ -66,7 +66,7 @@ pub raw_text: Option<String>,
 ## 3. VHDL Formatter & Generator (`L1 crates/netlist`)
 
 Extending Phase 2A's shared `L1 netlist::hdl` helpers, VHDL netlisting is cleanly split into two
-cohesive modules under [`crates/netlist/src/`](file:///Users/me/Workspace/GitHub_Repos/ferro-eda/ferroschem/crates/netlist/src/):
+cohesive modules under [`crates/netlist/src/`](../../crates/netlist/src/):
 
 - **`vhdl_format.rs`:**
   - `to_vhdl_round_brackets` maps `Q[7:0]` bus slices to VHDL round indexing `Q(7 downto 0)` or
@@ -80,7 +80,7 @@ cohesive modules under [`crates/netlist/src/`](file:///Users/me/Workspace/GitHub
   - Emits top-level + recursive subcircuit entities (cycle/depth-guarded via `active_stack` and
     `MAX_SUBCKT_DEPTH`), supporting `vhdl_stop`, `vhdl_sym_def`, per-sheet `netlist_blocks["vhdl"]`,
     and `wasm32`-clean `VhdlNetlist { text, entities, files, diagnostics }` for `--split-files`.
-- **`L2 engine` + CLI:** Exposes [`netlist.vhdl`](file:///Users/me/Workspace/GitHub_Repos/ferro-eda/ferroschem/crates/engine/src/query.rs)
+- **`L2 engine` + CLI:** Exposes [`netlist.vhdl`](../../crates/engine/src/query.rs)
   and `ferroschem-cli netlist --format vhdl` (with automatic `.vhdl` / `.vhd` extension inference).
 
 ---

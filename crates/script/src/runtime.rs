@@ -682,7 +682,7 @@ mod tests {
         let vfs = MemoryVfs::new("/work");
         let mut host = NoopHost;
 
-        let tier_tcl = include_str!("../../../reference/xschem/xschem_library/generators/tier.tcl");
+        let tier_tcl = include_str!("../tests/fixtures/xschem-generators/tier.tcl");
         let vdd_sym =
             rt.eval_generator_script("tier.tcl", tier_tcl, &["VDD".into()], &vfs, &mut host)?;
         assert!(vdd_sym.contains("type=label"));
@@ -693,7 +693,7 @@ mod tests {
             rt.eval_generator_script("tier.tcl", tier_tcl, &["VSS".into()], &vfs, &mut host)?;
         assert!(vss_sym.contains("P 4 7 0 0 0 20 -10 20 0 40 10 20 0 20 0 0 {fill=true}"));
 
-        let res_tcl = include_str!("../../../reference/xschem/xschem_library/generators/res.tcl");
+        let res_tcl = include_str!("../tests/fixtures/xschem-generators/res.tcl");
         let res_100 =
             rt.eval_generator_script("res.tcl", res_tcl, &["100".into()], &vfs, &mut host)?;
         assert!(res_100.contains("type=resistor"));

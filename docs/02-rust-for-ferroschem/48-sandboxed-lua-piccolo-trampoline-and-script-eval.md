@@ -42,19 +42,19 @@ Two details make this completely safe under `unsafe_code = "forbid"`:
 ## Code Walkthrough
 
 ### 1. Feature-Independent Engineering Helpers (`crates/script/src/eng.rs`)
-Previously `from_eng` and `format_sig_figs` lived inside `tcl/eng.rs` behind `#[cfg(feature = "compat-xschem")]`. Moving the pure number parser/formatter into [`crates/script/src/eng.rs`](file:///Users/me/Workspace/GitHub_Repos/ferro-eda/ferroschem/crates/script/src/eng.rs) lets both `compat-xschem` Tcl and `lua` share one canonical implementation even when compiled independently (`--no-default-features --features lua`).
+Previously `from_eng` and `format_sig_figs` lived inside `tcl/eng.rs` behind `#[cfg(feature = "compat-xschem")]`. Moving the pure number parser/formatter into [`crates/script/src/eng.rs`](../../crates/script/src/eng.rs) lets both `compat-xschem` Tcl and `lua` share one canonical implementation even when compiled independently (`--no-default-features --features lua`).
 
 ### 2. Bounded JSON ↔ Lua Conversion (`crates/script/src/lua/convert.rs`)
-[`lua_to_json`](file:///Users/me/Workspace/GitHub_Repos/ferro-eda/ferroschem/crates/script/src/lua/convert.rs#L48-L83) enforces `MAX_CONVERT_DEPTH = 32`, `MAX_TABLE_ENTRIES = 8192`, non-finite float rejection (`NaN`/`Inf`), and table cycle detection via an ancestor pointer-identity stack (`Gc::as_ptr(table.into_inner()) as usize`):
+[`lua_to_json`](../../crates/script/src/lua/convert.rs#L48-L83) enforces `MAX_CONVERT_DEPTH = 32`, `MAX_TABLE_ENTRIES = 8192`, non-finite float rejection (`NaN`/`Inf`), and table cycle detection via an ancestor pointer-identity stack (`Gc::as_ptr(table.into_inner()) as usize`):
 - Empty Lua tables `{}` map to JSON `{}` (needed for empty command parameter tables like `ferroschem.exec("net.list", {})`).
 - Dense `1..=len` integer tables `{10, 20}` map to JSON arrays `[10, 20]`.
 - String-keyed tables map to JSON objects.
 
 ### 3. Multi-Span `lua(...)` Inline Evaluation (`crates/script/src/lua/mod.rs`)
-[`expand_lua_spans`](file:///Users/me/Workspace/GitHub_Repos/ferro-eda/ferroschem/crates/script/src/lua/mod.rs#L41-L67) scans for word-boundary `lua(` spans while respecting Lua quotes (`"..."`, `'...'`), long brackets (`[[...]]`, `[=[...]=]`), and `--` comments, preserving adjacent SPICE bus brackets like `BUS[3:0]`. [`eval_lua_inline`](file:///Users/me/Workspace/GitHub_Repos/ferro-eda/ferroschem/crates/script/src/lua/mod.rs#L71-L154) tries `return ({body})` first so both `lua(W * 2)` and multi-statement `lua(local a = ...; return a)` work seamlessly inside a fresh sandboxed `Lua::core()` (`io`, `os`, `debug`, `loadfile`, and `dofile` are all `nil`), and plugs into [`RuntimeEvaluator`](file:///Users/me/Workspace/GitHub_Repos/ferro-eda/ferroschem/crates/script/src/runtime.rs#L172-L209).
+[`expand_lua_spans`](../../crates/script/src/lua/mod.rs#L41-L67) scans for word-boundary `lua(` spans while respecting Lua quotes (`"..."`, `'...'`), long brackets (`[[...]]`, `[=[...]=]`), and `--` comments, preserving adjacent SPICE bus brackets like `BUS[3:0]`. [`eval_lua_inline`](../../crates/script/src/lua/mod.rs#L71-L154) tries `return ({body})` first so both `lua(W * 2)` and multi-statement `lua(local a = ...; return a)` work seamlessly inside a fresh sandboxed `Lua::core()` (`io`, `os`, `debug`, `loadfile`, and `dofile` are all `nil`), and plugs into [`RuntimeEvaluator`](../../crates/script/src/runtime.rs#L172-L209).
 
 ### 4. Atomic `script.eval` Command (`crates/engine/src/script.rs`)
-[`Session::cmd_script_eval`](file:///Users/me/Workspace/GitHub_Repos/ferro-eda/ferroschem/crates/engine/src/script.rs#L78-L102) supports `"lang": "lua"` (default) and `"lang": "tcl"`:
+[`Session::cmd_script_eval`](../../crates/engine/src/script.rs#L78-L102) supports `"lang": "lua"` (default) and `"lang": "tcl"`:
 - **Borrow split:** `pdk_vars` and `limits` are copied from `self.script_runtime` before constructing `SessionCommandHost { session: self, ... }`.
 - **Forbidden commands:** Blocks re-entrant `script.eval`, `edit.batch`, `edit.{undo,redo,history.goto}`, `doc.load`, `hier.{descend,ascend}`, and `ai.*` mutation commands inside scripts.
 - **Atomic rollback & grouped undo:** Snapshots session state before execution and sets `self.in_batch = true` + `self.in_script = true`. Any Lua syntax error, runtime error, or fuel exhaustion restores the exact pre-script document, selection, and history. On success, all mutating steps commit as **one grouped undo step** (or stage as one AI `StagedProposal` when `source` is `"ai"` and `ai_review_before_apply` is enabled).

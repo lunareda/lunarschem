@@ -5,7 +5,7 @@ Let's walk through the actual Rust code in our M0 scaffold so every keyword and 
 ---
 
 ## 1. `struct` and `#[derive(...)]` — Modeling Data
-Open [`crates/core/src/lib.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/core/src/lib.rs):
+Open [`crates/core/src/lib.rs`](../../crates/core/src/lib.rs):
 
 ```rust
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
@@ -26,7 +26,7 @@ pub struct Point {
 ---
 
 ## 2. `Option<T>` — Replacing `null` Safely
-Look at [`Properties::get`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/core/src/props.rs#L31-L37) and [`Wire::label`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/core/src/document.rs#L99-L105):
+Look at [`Properties::get`](../../crates/core/src/props.rs#L31-L37) and [`Wire::label`](../../crates/core/src/document.rs#L99-L105):
 
 ```rust
 impl Properties {
@@ -69,7 +69,7 @@ It applies to the method's **return value**, not to the `Wire` object. It does n
 ---
 
 ## 3. `Result<T, E>` and Why We Ban `unwrap()`
-Look at the top of [`crates/core/src/lib.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/core/src/lib.rs) and [`crates/format/src/lib.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/format/src/lib.rs):
+Look at the top of [`crates/core/src/lib.rs`](../../crates/core/src/lib.rs) and [`crates/format/src/lib.rs`](../../crates/format/src/lib.rs):
 
 ```rust
 #![deny(
@@ -87,7 +87,7 @@ In EDA software, **a crash destroys the user's unsaved circuit design**. In Rust
 
 Beginners often write `.unwrap()` on a `Result` or `Option`, which means *"give me the value inside `Ok`/`Some`, or crash the whole program if it's `Err`/`None`"*. By adding `#![deny(clippy::unwrap_used, ...)]`, our build fails if anyone (human or AI) ever writes `.unwrap()`.
 
-Instead, we define structured errors with `thiserror` in [`crates/format/src/lib.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/format/src/lib.rs):
+Instead, we define structured errors with `thiserror` in [`crates/format/src/lib.rs`](../../crates/format/src/lib.rs):
 ```rust
 #[derive(Debug, thiserror::Error)]
 pub enum FormatError {

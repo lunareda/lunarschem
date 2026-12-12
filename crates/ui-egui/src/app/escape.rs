@@ -63,8 +63,9 @@ fn escape_action(cx: &EscapeContext) -> Option<EscapeAction> {
     };
     [
         cx.tab_close_dialog.then_some(A::CancelTabClose),
-        cx.axis_dialog.then_some(A::CloseAxisDialog),
+        // A menu opened over the axis dialog closes before the dialog.
         cx.popup.then_some(A::LeaveToEgui),
+        cx.axis_dialog.then_some(A::CloseAxisDialog),
         cx.picker.then_some(A::ClosePicker),
         cx.palette.then_some(A::ClosePalette),
         focused_panel.map(A::ClosePanel),
@@ -266,9 +267,10 @@ mod tests {
             ),
             (|c| c.palette = true, A::ClosePalette),
             (|c| c.picker = true, A::ClosePicker),
-            // An open menu takes the press before the picker under it.
-            (|c| c.popup = true, A::LeaveToEgui),
             (|c| c.axis_dialog = true, A::CloseAxisDialog),
+            // An open menu takes the press before the axis dialog and the
+            // picker under it.
+            (|c| c.popup = true, A::LeaveToEgui),
             (|c| c.tab_close_dialog = true, A::CancelTabClose),
         ];
         let mut cx = EscapeContext::default();

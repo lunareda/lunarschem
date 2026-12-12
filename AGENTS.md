@@ -50,6 +50,8 @@ concepts while building FerroSchem. **Never dump large black-box implementations
   - `docs/01-eda-and-xschem/` — schematic capture, symbols, pins, wires, nets, netlisting, xschem format.
   - `docs/02-rust-for-ferroschem/` — Rust concepts taught directly through FerroSchem's own code.
   - `docs/03-architecture/` — layering, command engine, AI safety, rendering.
+  - Link to repo files with relative paths (`../../Cargo.toml`), never absolute `file:///` links,
+    so the links work in any clone and on the web.
 
 ## Reference material (`reference/`, gitignored, never committed)
 - `reference/xschem` (GPL-2.0-or-later): **may be read and ported** (file formats, netlisting,

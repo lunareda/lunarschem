@@ -39,7 +39,7 @@ that happens to be a product name may carry `// brand-check: allow (xschem forma
 Developers here may be learning Rust and schematic capture. No large black-box drops: work in
 phases (concept and Rust pattern, one small tested slice with doc comments, walkthrough and an
 update to `docs/`). `docs/` is a deliverable: `01-eda-and-xschem/`, `02-rust-for-ferroschem/`,
-`03-architecture/`, indexed in `docs/README.md`. Keep files roughly 150-650 lines including tests;
+`03-architecture/`, indexed in `docs/README.md`. Link repo files with relative paths, never `file:///`. Keep files roughly 150-650 lines including tests;
 split along domain lines past 700, and do not scatter one concept over many tiny files.
 
 ## What FerroSchem is
