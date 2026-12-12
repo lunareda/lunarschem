@@ -1,6 +1,6 @@
 # UI Component Library Plan (`crates/ui-egui`)
 
-Status: **Phases 1 to 4, the small session, the data loss bug and schematic windows done (2026-12-12)**. Next: phase 5.
+Status: **Phases 1 to 5, the small session, the data loss bug and schematic windows done (2026-12-12)**. Next: phase 6.
 Branch scope (user, 2026-12-12): every open item in `STATUS.md` up to and including phase 4, then phase 5
 (toolbar redesign), phase 6 (start page), phase 7 (default theme), phase 8 (advanced waveform viewer) and phase 9 (UI polish). M11 (layout viewer, DRC/LVS/PEX) is out of scope for this branch.
 Branch: `refactor/ui-components`.
@@ -162,7 +162,7 @@ In this order:
   copy, cut or paste on layouts that type characters with those combinations.
 
 ## Phase 5: Toolbar redesign, menus and a quick bar (agreed with the user 2026-12-12)
-Status: planned, starts after phase 4. This section is the full brief; it needs nothing else from the chat. Code read for this section: `shell/ribbon.rs`, `shell/toolbar.rs`,
+Status: done (2026-12-12), see [ADR 0017](./adr/0017-toolbar-card-with-menus-and-a-quick-bar.md). Open questions took the defaults listed in `STATUS.md` item 7. This section is the full brief; it needs nothing else from the chat. Code read for this section: `shell/ribbon.rs`, `shell/toolbar.rs`,
 `shell/nav_pill.rs`, `app/shortcuts.rs`, `app/types.rs` (`RibbonTab`), `components/menu.rs`.
 
 ### Today

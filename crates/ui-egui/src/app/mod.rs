@@ -37,10 +37,10 @@ pub use crate::app::types::{
     ActiveTool, AppView, CanvasPerfStats, DragAction, DragMoveState, HomeSection,
     HostEnvironmentStatus, HostRuntimeKind, NavigationConfig, NavigationPreset,
     NetlistExportFormat, NetlistPreviewState, PersistenceStatus, PlaceToolState, PythonRunStatus,
-    PythonRunnerUiState, PythonScriptDelivery, RecentDocEntry, RibbonTab, ShellLayoutSnapshot,
-    SymbolDrawState, ToolProbeStatus, UiConnectivityCache, UiNetDetails, UiNetSummary, UiPinNet,
-    UiPinRef, UiPortSummary, WaveformViewMode, WebBridgeHealth, WebSimBackendMode, WebSimConfig,
-    WireDrawState, WireElbowMode,
+    PythonRunnerUiState, PythonScriptDelivery, RecentDocEntry, ShellLayoutSnapshot,
+    SymbolDrawState, ToolMenu, ToolProbeStatus, ToolbarMenuState, UiConnectivityCache,
+    UiNetDetails, UiNetSummary, UiPinNet, UiPinRef, UiPortSummary, WaveformViewMode,
+    WebBridgeHealth, WebSimBackendMode, WebSimConfig, WireDrawState, WireElbowMode,
 };
 use crate::assistant::panel::AssistantUiState;
 use crate::canvas::HitTarget;
@@ -72,7 +72,10 @@ pub struct FerroSchemUi {
     pub saved_entry: Option<EntryId>,
     pub view: AppView,
     pub home_section: HomeSection,
-    pub ribbon_tab: RibbonTab,
+    /// Open toolbar menu, for this window.
+    pub toolbar_menu: ToolbarMenuState,
+    /// Quick bar tools and toolbar state, kept with the saved layout.
+    pub toolbar_prefs: crate::shell::toolbar_prefs::ToolbarPrefs,
     pub active_tool: ActiveTool,
     pub wire_draw: WireDrawState,
     pub place_tool: PlaceToolState,
@@ -221,7 +224,8 @@ impl FerroSchemUi {
             saved_entry,
             view: AppView::Workspace,
             home_section: HomeSection::Start,
-            ribbon_tab: RibbonTab::View,
+            toolbar_menu: ToolbarMenuState::default(),
+            toolbar_prefs: crate::shell::toolbar_prefs::ToolbarPrefs::default(),
             active_tool: ActiveTool::Select,
             wire_draw: WireDrawState::default(),
             place_tool: PlaceToolState::default(),

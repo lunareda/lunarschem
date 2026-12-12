@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use crate::app::FerroSchemUi;
 use crate::app::saving::SheetFile;
 use crate::app::types::{
-    AppView, NetlistExportFormat, NetlistPreviewState, RibbonTab, UiConnectivityCache, UiNetDetails,
+    AppView, NetlistExportFormat, NetlistPreviewState, UiConnectivityCache, UiNetDetails,
 };
 use crate::components::panel::PanelLayout;
 use crate::home::samples::builtin_samples;
@@ -365,7 +365,6 @@ impl FerroSchemUi {
         );
         let id = self.activate_fresh_session(session, None);
         self.view = AppView::Workspace;
-        self.ribbon_tab = RibbonTab::Edit;
         id
     }
 
@@ -397,7 +396,6 @@ impl FerroSchemUi {
         let id = self.open_document_in_new_tab(symbol_name, text, None)?;
         self.sync_active_symbol_to_other_tabs();
         self.view = AppView::Workspace;
-        self.ribbon_tab = RibbonTab::Edit;
         Ok(id)
     }
 
@@ -418,7 +416,6 @@ impl FerroSchemUi {
                 let _ = self.switch_tab(idx);
             }
             self.view = AppView::Workspace;
-            self.ribbon_tab = RibbonTab::Edit;
             return Ok(existing_id);
         }
 
@@ -934,7 +931,6 @@ impl FerroSchemUi {
         let id = self.open_document_in_new_tab(sym_ref, text, None)?;
         self.sync_active_symbol_to_other_tabs();
         self.view = AppView::Workspace;
-        self.ribbon_tab = RibbonTab::Edit;
         Ok(id)
     }
 

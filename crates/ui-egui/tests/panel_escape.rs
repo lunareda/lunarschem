@@ -5,7 +5,7 @@ mod dock_support;
 
 use dock_support::{Harness, RAW};
 use egui::{Key, Modifiers, Pos2};
-use ferroschem_ui_egui::{ActiveTool, AppView, PanelId, PanelPlacement, RibbonTab};
+use ferroschem_ui_egui::{ActiveTool, AppView, PanelId, PanelPlacement};
 
 fn esc(h: &mut Harness) {
     h.key(Key::Escape, Modifiers::NONE);
@@ -153,8 +153,7 @@ fn a_menu_takes_the_press_and_nothing_else_happens() -> Result<(), String> {
 fn a_popup_on_screen_takes_the_press() -> Result<(), String> {
     let mut h = Harness::new();
     h.app.set_tool(ActiveTool::Wire);
-    // Picking a tool switches ribbon tabs, so choose the tab afterwards.
-    h.app.ribbon_tab = RibbonTab::Simulate;
+    h.app.toolbar_menu.open = Some(ferroschem_ui_egui::ToolMenu::Simulate);
     h.idle(5);
     h.click("ribbon.sim.mode")?;
     assert!(h.ctx.memory(|m| m.any_popup_open()));
@@ -168,11 +167,11 @@ fn a_popup_on_screen_takes_the_press() -> Result<(), String> {
 fn a_popup_left_behind_does_not_swallow_the_press() -> Result<(), String> {
     let mut h = Harness::new();
     h.app.set_tool(ActiveTool::Wire);
-    // Picking a tool switches ribbon tabs, so choose the tab afterwards.
-    h.app.ribbon_tab = RibbonTab::Simulate;
+    h.app.toolbar_menu.open = Some(ferroschem_ui_egui::ToolMenu::Simulate);
     h.idle(5);
     h.click("ribbon.sim.mode")?;
-    h.app.ribbon_tab = RibbonTab::Edit;
+    // The menu goes away and leaves the list's popup behind.
+    h.app.toolbar_menu.open = None;
     h.idle(5);
     assert!(
         h.ctx.memory(|m| m.any_popup_open()),

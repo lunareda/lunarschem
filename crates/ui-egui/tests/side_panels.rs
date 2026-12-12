@@ -7,7 +7,7 @@ mod dock_support;
 use dock_support::{Harness, WORKSPACE};
 use egui::{Event, Key, Modifiers, Pos2, Rect, Vec2};
 use ferroschem_ui_egui::components::panel::FloatingId;
-use ferroschem_ui_egui::{FerroSchemUi, NetlistExportFormat, PanelId, PanelPlacement, RibbonTab};
+use ferroschem_ui_egui::{FerroSchemUi, NetlistExportFormat, PanelId, PanelPlacement};
 
 use PanelId::{Browser, Inspector, Netlist};
 use PanelPlacement::{DockBottom, DockLeft, DockRight, Floating, FullTab, Window};
@@ -332,12 +332,17 @@ fn tabs_clear_the_toolbars_on_normal_and_low_canvases() {
     // canvas about 220 points high at the largest, where the tabs give up their
     // titles and chevrons and use the room beside the ribbon.
     for (width, height, font, ribbon) in [
-        (1440.0, 900.0, 13.0, RibbonTab::View),
-        (640.0, 740.0, 20.0, RibbonTab::Simulate),
-        (640.0, 320.0, 20.0, RibbonTab::View),
+        (1440.0, 900.0, 13.0, None),
+        (
+            640.0,
+            740.0,
+            20.0,
+            Some(ferroschem_ui_egui::ToolMenu::Simulate),
+        ),
+        (640.0, 320.0, 20.0, None),
     ] {
         let mut h = tabs(width, height, font);
-        h.app.ribbon_tab = ribbon;
+        h.app.toolbar_menu.open = ribbon;
         h.idle(6);
         let bad = meets_toolbar(&h);
         assert!(

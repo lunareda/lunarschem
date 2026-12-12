@@ -35,3 +35,29 @@ pub(crate) fn menu_button<R>(
         add_contents(ui)
     })
 }
+
+/// A dropdown card under `anchor`, above everything else, for menus whose
+/// open state the caller keeps (the toolbar's menus and popovers).
+pub(crate) fn dropdown<R>(
+    ctx: &Context,
+    id: Id,
+    anchor: egui::Rect,
+    theme: &crate::style::theme::UiTheme,
+    add_contents: impl FnOnce(&mut Ui) -> R,
+) -> InnerResponse<R> {
+    mark_menu_open(ctx);
+    egui::Area::new(id)
+        .order(egui::Order::Foreground)
+        .fixed_pos(anchor.left_bottom() + egui::vec2(0.0, 4.0))
+        .constrain(true)
+        .show(ctx, |ui| {
+            theme
+                .card_frame()
+                .inner_margin(egui::Margin::same(6))
+                .show(ui, |ui| {
+                    ui.set_min_width(200.0);
+                    add_contents(ui)
+                })
+                .inner
+        })
+}

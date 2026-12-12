@@ -6,7 +6,7 @@ use ferroschem_core::{Point, Rotation};
 use serde_json::{Value, json};
 
 use crate::app::FerroSchemUi;
-use crate::app::types::{ActiveTool, GRID_PRESETS, RibbonTab, WireElbowMode};
+use crate::app::types::{ActiveTool, GRID_PRESETS, WireElbowMode};
 use crate::canvas::HitTarget;
 use crate::shell::command_palette::RESET_LAYOUT_ID;
 
@@ -43,24 +43,6 @@ impl FerroSchemUi {
         }
         self.marquee_anchor = None;
         self.probe_diff_drag = None;
-        if matches!(
-            tool,
-            ActiveTool::BoxSelect
-                | ActiveTool::Wire
-                | ActiveTool::Place
-                | ActiveTool::Paste
-                | ActiveTool::Move
-                | ActiveTool::DrawPin
-                | ActiveTool::DrawLine
-                | ActiveTool::DrawRect
-                | ActiveTool::DrawArc
-                | ActiveTool::DrawPolygon
-                | ActiveTool::DrawText
-        ) {
-            self.ribbon_tab = RibbonTab::Edit;
-        } else if tool == ActiveTool::Probe {
-            self.ribbon_tab = RibbonTab::Simulate;
-        }
         if tool == ActiveTool::Place && self.place_tool.symbol.is_empty() {
             if let Some(first) = self.session.library.symbol_names().first() {
                 self.place_tool.symbol = (*first).to_owned();

@@ -1,646 +1,516 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The ribbon floating at the top of the canvas: `View`, `Edit`, `Inspect`,
-//! `Simulate` and the command search.
+//! The floating toolbar card at the top of the canvas (ADR 0015): a row of
+//! menus, a quick bar of the tools the user chose, and a context strip with
+//! the active tool's options. It folds to menus only or to a small card.
 
-use egui::{Area, Id, Order, Pos2, Rect, RichText, Ui};
+use egui::{Area, Context, Id, Key, Margin, Modifiers, Order, Pos2, Rect, RichText, Ui};
 
 use crate::app::FerroSchemUi;
-use crate::app::types::{
-    ActiveTool, RibbonTab, ShellLayoutSnapshot, SimRunStatus, WaveformViewMode, format_grid_spacing,
-};
-use crate::canvas::draw::show_symbol_draw_ribbon;
-use crate::components::button::tool_button;
+use crate::app::types::{ShellLayoutSnapshot, SimRunStatus, ToolMenu};
 use crate::components::button::{ButtonVariant, UiButton};
-use crate::components::panel::{PanelId, PlacementSwitcher, spec as panel_spec};
-use crate::shell::toolbar::{Bar, Group, SIDE_GAP, show_toolbar, side_gap};
-use crate::sim::panel::{ALL_ANALYSIS_MODES, analysis_mode_label};
-use crate::style::icons::{IconId, icon_label_button};
+use crate::components::menu::dropdown;
+use crate::shell::ribbon_context::{has_context, show_context};
+use crate::shell::ribbon_menus::{items, pick, show_customise, show_menu, show_overflow};
+use crate::shell::tool_actions::{enabled, selected, toggles};
+use crate::shell::toolbar::side_gap;
+use crate::shell::tools::{Tool, ToolGroup, tool};
+use crate::style::icons::IconId;
 use crate::style::theme::UiTheme;
 
-/// Floating Ribbon card anchored below Top App Bar (`View`, `Edit`, `Inspect`, `Search [S]`).
+/// Below this room the menu row and context strip wrap.
+const NARROW: f32 = 480.0;
+/// Widest quick bar button (a toggle).
+const BUTTON: f32 = 24.0;
+/// Width egui gives a separator in a row, its own spacing included.
+const SEPARATOR: f32 = 6.0;
+
+/// Where the dropdowns hang from, found while drawing the card.
+#[derive(Default)]
+struct Anchors {
+    menus: Vec<(ToolMenu, Rect)>,
+    row: Option<Rect>,
+    gear: Option<Rect>,
+    overflow: Option<Rect>,
+    overflow_tools: Vec<&'static Tool>,
+}
+
+fn menu_title(menu: ToolMenu, schematic: bool) -> &'static str {
+    match menu {
+        ToolMenu::Document if schematic => "Schematic",
+        ToolMenu::Document => "Symbol",
+        ToolMenu::View => "View",
+        ToolMenu::Edit => "Edit",
+        ToolMenu::Inspect => "Inspect",
+        ToolMenu::Simulate => "Simulate",
+    }
+}
+
+fn menu_slug(menu: ToolMenu) -> &'static str {
+    match menu {
+        ToolMenu::Document => "document",
+        ToolMenu::View => "view",
+        ToolMenu::Edit => "edit",
+        ToolMenu::Inspect => "inspect",
+        ToolMenu::Simulate => "simulate",
+    }
+}
+
+/// Menus shown for the active document. Symbols have no `Simulate`.
+fn menus(schematic: bool) -> Vec<ToolMenu> {
+    let mut all = vec![
+        ToolMenu::Document,
+        ToolMenu::View,
+        ToolMenu::Edit,
+        ToolMenu::Inspect,
+    ];
+    if schematic {
+        all.push(ToolMenu::Simulate);
+    }
+    all
+}
+
+/// Floating toolbar card anchored below the top app bar.
 pub fn show_floating_ribbon(
     ui_state: &mut FerroSchemUi,
-    ctx: &egui::Context,
+    ctx: &Context,
     theme: &UiTheme,
     canvas_rect: Rect,
     layout: &mut ShellLayoutSnapshot,
 ) {
-    let ribbon_pos = Pos2::new(
-        canvas_rect.left() + side_gap(canvas_rect),
-        canvas_rect.top() + 8.0,
-    );
-    let groups = groups(ui_state.ribbon_tab);
+    let popup_was_open = ctx.memory(|m| m.any_popup_open());
+    handle_keys(ui_state, ctx);
+    let gap = side_gap(canvas_rect);
+    let pos = Pos2::new(canvas_rect.left() + gap, canvas_rect.top() + 8.0);
+    let max_outer = (canvas_rect.width() - gap * 2.0).max(0.0);
+    let mut anchors = Anchors::default();
     // ui-components: allow: the floating toolbar card owns its own area
     let area = Area::new(Id::new("floating_ribbon"))
         .order(Order::Foreground)
-        .fixed_pos(ribbon_pos)
+        .fixed_pos(pos)
         .show(ctx, |ui| {
-            let mut bar = Bar {
-                ui_state,
-                theme,
-                layout,
-            };
-            show_toolbar(&mut bar, ui, canvas_rect, &groups);
+            ui.set_max_width(max_outer);
+            ui.set_clip_rect(ui.clip_rect().intersect(canvas_rect));
+            if ui_state.toolbar_prefs.collapsed {
+                show_collapsed(ui, ui_state, theme, layout);
+            } else {
+                show_card(ui, ui_state, theme, layout, max_outer, &mut anchors);
+            }
         });
     layout.ribbon_rect = Some(area.response.rect);
+    show_dropdowns(ui_state, ctx, theme, layout, &anchors, popup_was_open);
 }
 
-/// Mode, tab picker, the groups of the shown tab, and search.
-fn groups(tab: RibbonTab) -> Vec<Group> {
-    let group = |section, rank, draw| Group {
-        section,
-        rank,
-        extra: false,
-        draw,
-    };
-    let mut groups = vec![group(0, 5, show_mode), group(1, 1, show_tabs)];
-    match tab {
-        RibbonTab::View => groups.push(group(2, 2, show_view_ribbon)),
-        RibbonTab::Edit => groups.extend([
-            group(2, 2, show_edit_tools),
-            group(3, 3, show_edit_clipboard),
-            group(4, 4, show_edit_grid),
-        ]),
-        RibbonTab::Inspect => groups.push(group(2, 2, show_inspect_ribbon)),
-        RibbonTab::Simulate => {
-            groups.extend([group(2, 2, show_sim_run), group(3, 3, show_sim_waves)]);
-        }
-    }
-    groups.push(group(5, 0, show_search));
-    groups
-}
-
-fn show_mode(bar: &mut Bar<'_>, ui: &mut Ui, _icons: bool) {
-    let is_schematic = bar.ui_state.session.document.as_schematic().is_some();
-    let mode = if is_schematic { "Schematic" } else { "Symbol" };
-    ui.label(RichText::new(mode).strong().color(bar.theme.accent));
-}
-
-fn show_tabs(bar: &mut Bar<'_>, ui: &mut Ui, _icons: bool) {
-    let is_schematic = bar.ui_state.session.document.as_schematic().is_some();
-    let tabs = [
-        (RibbonTab::View, "View", "ribbon.tab.view"),
-        (RibbonTab::Edit, "Edit", "ribbon.tab.edit"),
-        (RibbonTab::Inspect, "Inspect", "ribbon.tab.inspect"),
-        (RibbonTab::Simulate, "Simulate", "ribbon.tab.simulate"),
-    ];
-    for (tab, label, id) in tabs {
-        if tab == RibbonTab::Simulate && !is_schematic {
-            continue;
-        }
-        let response = ui.selectable_label(bar.ui_state.ribbon_tab == tab, label);
-        if response.clicked() {
-            bar.ui_state.ribbon_tab = tab;
-        }
-        bar.layout.register_rect(id, response.rect);
-    }
-}
-
-fn show_search(bar: &mut Bar<'_>, ui: &mut Ui, icons: bool) {
-    let response = tool_button(
-        ui,
-        icons,
-        IconId::Search,
-        "Search [S]",
-        bar.ui_state.command_palette_open,
-        bar.theme,
-    );
-    if response.clicked() {
-        bar.ui_state.toggle_command_palette();
-    }
-    bar.layout
-        .register_rect("ribbon.search_commands", response.rect);
-}
-
-fn run_button(ui: &mut Ui, icons: bool, theme: &UiTheme) -> egui::Response {
-    if icons {
-        UiButton::new()
-            .icon(IconId::Play)
-            .tooltip("Run [F5]")
-            .paint(ui, theme.accent)
-    } else {
-        icon_label_button(ui, IconId::Play, "Run [F5]", false, theme.accent)
-    }
-}
-
-fn show_view_ribbon(bar: &mut Bar<'_>, ui: &mut Ui, icons: bool) {
-    let Bar {
-        ui_state,
-        theme,
-        layout,
-    } = bar;
-    let response = tool_button(ui, icons, IconId::Maximize, "Fit [F]", false, theme);
-    if response.clicked() {
-        ui_state.fit_to_view();
-    }
-    layout.register_rect("ribbon.fit", response.rect);
-
-    let response = tool_button(
-        ui,
-        icons,
-        IconId::Grid,
-        "Grid [G]",
-        ui_state.show_grid,
-        theme,
-    );
-    if response.clicked() {
-        ui_state.show_grid = !ui_state.show_grid;
-    }
-    layout.register_rect("ribbon.grid", response.rect);
-
-    let response = tool_button(ui, icons, IconId::Pin, "Pins", ui_state.show_pins, theme);
-    if response.clicked() {
-        ui_state.show_pins = !ui_state.show_pins;
-    }
-    layout.register_rect("ribbon.pins", response.rect);
-}
-
-fn show_edit_tools(bar: &mut Bar<'_>, ui: &mut Ui, icons: bool) {
-    let Bar {
-        ui_state,
-        theme,
-        layout,
-    } = bar;
-    let response = tool_button(
-        ui,
-        icons,
-        IconId::Select,
-        "Select",
-        ui_state.active_tool == ActiveTool::Select,
-        theme,
-    );
-    if response.clicked() {
-        ui_state.set_tool(ActiveTool::Select);
-    }
-    layout.register_rect("ribbon.tool.select", response.rect);
-
-    let response = tool_button(
-        ui,
-        icons,
-        IconId::BoxSelect,
-        "Box [B]",
-        ui_state.active_tool == ActiveTool::BoxSelect,
-        theme,
-    );
-    if response.clicked() {
-        ui_state.set_tool(ActiveTool::BoxSelect);
-    }
-    layout.register_rect("ribbon.tool.box_select", response.rect);
-
-    let is_schematic = ui_state.session.document.as_schematic().is_some();
-    if is_schematic {
-        let response = tool_button(
-            ui,
-            icons,
-            IconId::Wire,
-            "Wire [W]",
-            ui_state.active_tool == ActiveTool::Wire,
-            theme,
-        );
-        if response.clicked() {
-            ui_state.set_tool(ActiveTool::Wire);
-        }
-        layout.register_rect("ribbon.tool.wire", response.rect);
-
-        if ui_state.active_tool == ActiveTool::Wire {
-            let response = ui
-                .small_button(ui_state.wire_draw.elbow.short_label())
-                .on_hover_text("Flip Manhattan elbow [Space]");
-            if response.clicked() {
-                ui_state.wire_draw.elbow = ui_state.wire_draw.elbow.toggle();
-                ui_state.wire_draw.elbow_locked = true;
+fn show_collapsed(
+    ui: &mut Ui,
+    ui_state: &mut FerroSchemUi,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+) {
+    theme
+        .card_frame()
+        .inner_margin(Margin::symmetric(6, 4))
+        .show(ui, |ui| {
+            let expand = UiButton::new()
+                .icon(IconId::ChevronDown)
+                .label("Tools")
+                .show(ui, theme)
+                .on_hover_text("Show the toolbar");
+            if expand.clicked() {
+                ui_state.toolbar_prefs.collapsed = false;
             }
-            layout.register_rect("ribbon.wire.elbow", response.rect);
-        }
-
-        let response = tool_button(
-            ui,
-            icons,
-            IconId::Search,
-            "Components [A]",
-            ui_state.component_picker.open,
-            theme,
-        );
-        if response.clicked() {
-            ui_state.open_component_picker();
-        }
-        layout.register_rect("ribbon.tool.components", response.rect);
-
-        let response = tool_button(
-            ui,
-            icons,
-            IconId::Place,
-            "Place [I]",
-            ui_state.active_tool == ActiveTool::Place,
-            theme,
-        );
-        if response.clicked() {
-            ui_state.set_tool(ActiveTool::Place);
-        }
-        layout.register_rect("ribbon.tool.place", response.rect);
-
-        if ui_state.active_tool == ActiveTool::Place {
-            let mut symbols: Vec<String> = ui_state
-                .session
-                .library
-                .symbol_names()
-                .into_iter()
-                .take(5)
-                .map(str::to_owned)
-                .collect();
-            if symbols.is_empty() {
-                symbols = ferroschem_engine::builtin_fundamentals()
-                    .entries
-                    .iter()
-                    .take(5)
-                    .map(|e| e.id.clone())
-                    .collect();
-            }
-            for sym_key in symbols {
-                let short = sym_key.rsplit('/').next().unwrap_or(sym_key.as_str());
-                let active = ui_state.place_tool.symbol == sym_key;
-                let response = ui.selectable_label(active, short);
-                if response.clicked() {
-                    ui_state.place_tool.symbol = sym_key.clone();
-                    ui_state.place_tool.prop_overrides.clear();
-                }
-                layout.register_rect(format!("ribbon.place.sym.{sym_key}"), response.rect);
-            }
-            ui.label(
-                RichText::new(format!(
-                    "{}°{}",
-                    ui_state.place_tool.rot.degrees(),
-                    if ui_state.place_tool.flip { " F" } else { "" }
-                ))
-                .small()
-                .color(theme.text_muted),
-            );
-        }
-    }
-
-    show_symbol_draw_ribbon(ui_state, ui, theme, layout, !is_schematic, icons);
+            layout.register_rect("toolbar.expand", expand.rect);
+        });
 }
 
-fn show_edit_clipboard(bar: &mut Bar<'_>, ui: &mut Ui, _icons: bool) {
-    let Bar {
-        ui_state, layout, ..
-    } = bar;
-    let is_schematic = ui_state.session.document.as_schematic().is_some();
-    let has_sel = !ui_state.session.selection.is_empty();
-    let response = ui
-        .add_enabled(has_sel, egui::Button::new("Copy"))
-        .on_hover_text("Copy selection [Ctrl/Cmd+C]");
-    if response.clicked() {
-        let _ = ui_state.copy_selection(Some(ui.ctx()));
-    }
-    layout.register_rect("ribbon.edit.copy", response.rect);
-
-    let response = ui
-        .add_enabled(has_sel, egui::Button::new("Cut"))
-        .on_hover_text("Cut selection [Ctrl/Cmd+X]");
-    if response.clicked() {
-        let _ = ui_state.cut_selection(Some(ui.ctx()));
-    }
-    layout.register_rect("ribbon.edit.cut", response.rect);
-
-    let has_clip =
-        ui_state.clipboard_snippet.is_some() || ui_state.session.clipboard_snippet().is_some();
-    let response = ui
-        .add_enabled(has_clip, egui::Button::new("Paste"))
-        .on_hover_text("Paste clipboard [Ctrl/Cmd+V]");
-    if response.clicked() {
-        let _ = ui_state.begin_paste(None);
-    }
-    layout.register_rect("ribbon.edit.paste", response.rect);
-
-    let response = ui
-        .add_enabled(has_sel, egui::Button::new("Dup"))
-        .on_hover_text("Duplicate selection [Ctrl/Cmd+D]");
-    if response.clicked() {
-        let _ = ui_state.duplicate_selection();
-    }
-    layout.register_rect("ribbon.edit.duplicate", response.rect);
-
-    let response = ui
-        .add_enabled(
-            has_sel,
-            egui::Button::new("Move [M]").selected(ui_state.active_tool == ActiveTool::Move),
-        )
-        .on_hover_text("Modal Move with R/X/Y transform [M]");
-    if response.clicked() {
-        ui_state.begin_modal_move();
-    }
-    layout.register_rect("ribbon.edit.move", response.rect);
-
-    if is_schematic {
-        let response = ui
-            .small_button(ui_state.rubberband_mode.short_label())
-            .on_hover_text("Cycle rubberband wire mode (Orthogonal / Straight / Off)");
-        if response.clicked() {
-            ui_state.rubberband_mode = ui_state.rubberband_mode.cycle();
-        }
-        layout.register_rect("ribbon.edit.rubberband", response.rect);
-    }
-}
-
-fn show_edit_grid(bar: &mut Bar<'_>, ui: &mut Ui, icons: bool) {
-    let Bar {
-        ui_state,
-        theme,
-        layout,
-    } = bar;
-    let response = tool_button(
-        ui,
-        icons,
-        IconId::Grid,
-        "Snap",
-        ui_state.session.snap_to_grid,
-        theme,
-    );
-    if response.clicked() {
-        ui_state.toggle_grid_snap();
-    }
-    layout.register_rect("ribbon.edit.snap", response.rect);
-
-    let response = ui.small_button("-").on_hover_text("Finer grid spacing [");
-    if response.clicked() {
-        ui_state.step_grid_spacing(false);
-    }
-    layout.register_rect("ribbon.grid.finer", response.rect);
-
-    let response = ui
-        .small_button(format_grid_spacing(ui_state.grid_spacing))
-        .on_hover_text("Grid spacing [ / ] (click to cycle)");
-    if response.clicked() {
-        ui_state.cycle_grid_spacing();
-    }
-    layout.register_rect("ribbon.grid.spacing", response.rect);
-
-    let response = ui.small_button("+").on_hover_text("Coarser grid spacing ]");
-    if response.clicked() {
-        ui_state.step_grid_spacing(true);
-    }
-    layout.register_rect("ribbon.grid.coarser", response.rect);
-}
-
-fn show_inspect_ribbon(bar: &mut Bar<'_>, ui: &mut Ui, icons: bool) {
-    let Bar {
-        ui_state,
-        theme,
-        layout,
-    } = bar;
-    let path = ui_state.session.hier_path();
-    let path_label = if path.is_empty() {
-        "root"
-    } else {
-        path.as_str()
-    };
-    ui.label(format!("Path: {path_label}"));
-    if let Some(conn) = &ui_state.connectivity {
-        ui.separator();
-        ui.label(format!("Nets: {}", conn.nets.len()));
-    }
-    let is_schematic = ui_state.session.document.as_schematic().is_some();
-    let mut netlist = UiButton::new().icon(IconId::Spice);
-    netlist = if icons {
-        netlist.tooltip("Netlist")
-    } else {
-        netlist.label("Netlist")
-    };
-    netlist = netlist
-        .selected(ui_state.panel_open_here(PanelId::Netlist))
-        .enabled(is_schematic);
-    if !is_schematic {
-        netlist = netlist.tooltip("Netlist preview needs a schematic");
-    }
-    let netlist = netlist.show(ui, theme);
-    if netlist.clicked() {
-        ui_state.toggle_panel(PanelId::Netlist);
-    }
-    layout.register_rect("ribbon.inspect.netlist", netlist.rect);
-
-    if is_schematic {
-        let response = tool_button(ui, icons, IconId::EditSymbol, "Make Symbol", false, theme);
-        if response.clicked() {
-            let _ = ui_state.make_symbol_from_active_schematic("classic");
-        }
-        layout.register_rect("ribbon.inspect.make_symbol", response.rect);
-
-        let hl_count = ui_state.session.highlighted_nets().len();
-        let hl_target = ui_state.resolve_highlight_net_target();
-        let response = ui
-            .add_enabled(
-                hl_target.is_some(),
-                egui::Button::new(if hl_count > 0 {
-                    format!("Highlight ({hl_count})")
-                } else {
-                    "Highlight [K]".to_owned()
-                }),
-            )
-            .on_hover_text("Toggle net highlight (propagates across hierarchy) [K]");
-        if response.clicked()
-            && let Some(net_name) = hl_target
-        {
-            ui_state.toggle_highlight_net(&net_name);
-        }
-        layout.register_rect("ribbon.inspect.highlight", response.rect);
-
-        if hl_count > 0 {
-            let response = ui
-                .small_button("Clear HL")
-                .on_hover_text("Clear all highlighted nets [Shift+K]");
-            if response.clicked() {
-                ui_state.clear_highlighted_nets();
-            }
-            layout.register_rect("ribbon.inspect.clear_highlight", response.rect);
-        }
-    }
-
-    let response = tool_button(
-        ui,
-        icons,
-        IconId::Search,
-        "Find",
-        ui_state.panels.find.open,
-        theme,
-    )
-    .on_hover_text("Find & Replace across sheet or hierarchy [Ctrl/Cmd+F / H]");
-    if response.clicked() {
-        ui_state.open_find_replace(false);
-    }
-    layout.register_rect("ribbon.inspect.find", response.rect);
-
-    if ui_state.session.document.as_schematic().is_some() {
-        let erc_label = match ui_state.erc_panel.counts() {
-            Some((0, 0)) => "ERC (OK)".to_owned(),
-            Some((e, w)) => format!("ERC ({e}E/{w}W)"),
-            None => "Run ERC".to_owned(),
+fn show_card(
+    ui: &mut Ui,
+    ui_state: &mut FerroSchemUi,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+    max_outer: f32,
+    anchors: &mut Anchors,
+) {
+    let frame = theme.card_frame().inner_margin(Margin::symmetric(8, 6));
+    let room = (max_outer - frame.inner_margin.sum().x - 2.0).max(0.0);
+    frame.show(ui, |ui| {
+        ui.set_max_width(room);
+        // Rows hug their content; they wrap only where the canvas is narrow.
+        let narrow = room < NARROW;
+        let row = if narrow {
+            ui.horizontal_wrapped(|ui| show_menu_row(ui, ui_state, theme, layout, anchors))
+        } else {
+            ui.horizontal(|ui| show_menu_row(ui, ui_state, theme, layout, anchors))
         };
-        let response = ui
-            .button(erc_label)
-            .on_hover_text("Run Electrical Rule Check (erc.run)");
-        if response.clicked() {
-            ui_state.run_erc();
+        anchors.row = Some(row.response.rect);
+        if ui_state.toolbar_prefs.quick_bar_shown {
+            ui.add_space(2.0);
+            ui.horizontal(|ui| show_quick_bar(ui, ui_state, theme, layout, room, anchors));
         }
-        layout.register_rect("ribbon.inspect.erc", response.rect);
+        if has_context(ui_state) {
+            ui.add_space(2.0);
+            if narrow {
+                ui.horizontal_wrapped(|ui| show_context(ui, ui_state, theme, layout));
+            } else {
+                ui.horizontal(|ui| show_context(ui, ui_state, theme, layout));
+            }
+        }
+    });
+}
+
+fn show_menu_row(
+    ui: &mut Ui,
+    ui_state: &mut FerroSchemUi,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+    anchors: &mut Anchors,
+) {
+    let schematic = ui_state.session.document.as_schematic().is_some();
+    for menu in menus(schematic) {
+        let open = ui_state.toolbar_menu.open == Some(menu);
+        let mut title = RichText::new(menu_title(menu, schematic));
+        if menu == ToolMenu::Simulate && ui_state.waveform_ui.unread_probes > 0 {
+            title = title.color(theme.accent);
+        }
+        let response = ui.selectable_label(open, title);
+        if response.clicked() {
+            let menu_state = &mut ui_state.toolbar_menu;
+            menu_state.open = if open { None } else { Some(menu) };
+            menu_state.cursor = None;
+            menu_state.customise = false;
+            menu_state.overflow = false;
+        } else if response.hovered() && ui_state.toolbar_menu.open.is_some() && !open {
+            ui_state.toolbar_menu.open = Some(menu);
+            ui_state.toolbar_menu.cursor = None;
+        }
+        layout.register_rect(format!("toolbar.menu.{}", menu_slug(menu)), response.rect);
+        anchors.menus.push((menu, response.rect));
     }
-    if !path.is_empty() {
-        let response = tool_button(ui, icons, IconId::Ascend, "Ascend", false, theme);
-        if response.clicked() {
-            let _ = ui_state.ascend_hierarchy();
+    ui.separator();
+    let search = UiButton::new()
+        .icon(IconId::Search)
+        .tooltip("Search commands [S]")
+        .selected(ui_state.command_palette_open)
+        .show(ui, theme);
+    if search.clicked() {
+        ui_state.toggle_command_palette();
+    }
+    layout.register_rect("ribbon.search_commands", search.rect);
+    let gear = UiButton::new()
+        .icon(IconId::Gear)
+        .tooltip("Customise the quick bar")
+        .selected(ui_state.toolbar_menu.customise)
+        .show(ui, theme);
+    if gear.clicked() {
+        let menu_state = &mut ui_state.toolbar_menu;
+        menu_state.customise = !menu_state.customise;
+        menu_state.open = None;
+        menu_state.overflow = false;
+    }
+    layout.register_rect("toolbar.customise", gear.rect);
+    anchors.gear = Some(gear.rect);
+    let fold = UiButton::new()
+        .icon(IconId::ChevronUp)
+        .tooltip("Fold the toolbar")
+        .show(ui, theme);
+    if fold.clicked() {
+        ui_state.toolbar_prefs.collapsed = true;
+        ui_state.toolbar_menu = Default::default();
+    }
+    layout.register_rect("toolbar.collapse", fold.rect);
+}
+
+/// The quick bar's groups for the active document, in the user's order.
+fn quick_groups(ui_state: &FerroSchemUi) -> Vec<(ToolGroup, Vec<&'static Tool>)> {
+    let schematic = ui_state.session.document.as_schematic().is_some();
+    let prefs = &ui_state.toolbar_prefs;
+    prefs
+        .group_order()
+        .into_iter()
+        .map(|group| {
+            let tools = prefs
+                .quick_bar
+                .iter()
+                .filter_map(|id| tool(id))
+                .filter(|t| t.group == group && t.applies(schematic))
+                // Drawing tools sit on the quick bar of symbols only; in a
+                // schematic they stay in the Schematic menu.
+                .filter(|t| !(schematic && t.group == ToolGroup::Draw))
+                .collect::<Vec<_>>();
+            (group, tools)
+        })
+        .filter(|(_, tools)| !tools.is_empty())
+        .collect()
+}
+
+fn show_quick_bar(
+    ui: &mut Ui,
+    ui_state: &mut FerroSchemUi,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+    room: f32,
+    anchors: &mut Anchors,
+) {
+    let groups = quick_groups(ui_state);
+    let spacing = ui.spacing().item_spacing.x;
+    let button = BUTTON + spacing;
+    let divider = SEPARATOR + spacing;
+    let font = egui::TextStyle::Small.resolve(ui.style());
+    let label_width = |group: ToolGroup| {
+        ui.fonts(|f| {
+            f.layout_no_wrap(group.label().to_owned(), font.clone(), theme.text_muted)
+                .size()
+                .x
+        }) + ui.spacing().item_spacing.x
+    };
+    let width = |labels: bool, group: &(ToolGroup, Vec<&Tool>)| {
+        group.1.len() as f32 * button + if labels { label_width(group.0) } else { 0.0 }
+    };
+    let total = |labels: bool| -> f32 {
+        groups.iter().map(|g| width(labels, g)).sum::<f32>()
+            + divider * groups.len().saturating_sub(1) as f32
+    };
+    let labels = total(true) <= room;
+    // Groups that do not fit go into the overflow menu, never off the bar.
+    let mut used = 0.0;
+    let mut kept = Vec::new();
+    for (index, group) in groups.iter().enumerate() {
+        let gap = if kept.is_empty() { 0.0 } else { divider };
+        let rest_needs_overflow = index + 1 < groups.len();
+        let reserve = if rest_needs_overflow {
+            button + divider
+        } else {
+            0.0
+        };
+        let need = used + gap + width(labels, group);
+        let fits = need + reserve <= room || (!rest_needs_overflow && need <= room);
+        if fits && anchors.overflow_tools.is_empty() {
+            used = need;
+            kept.push(group);
+        } else {
+            anchors.overflow_tools.extend(group.1.iter().copied());
         }
-        layout.register_rect("ribbon.inspect.path", response.rect);
+    }
+    for (index, (group, tools)) in kept.iter().enumerate() {
+        if index > 0 {
+            ui.separator();
+        }
+        if labels {
+            ui.label(RichText::new(group.label()).small().color(theme.text_muted));
+        }
+        for t in tools {
+            quick_button(ui, ui_state, t, theme, layout);
+        }
+    }
+    if !anchors.overflow_tools.is_empty() {
+        if !kept.is_empty() {
+            ui.separator();
+        }
+        let more = ui
+            .selectable_label(ui_state.toolbar_menu.overflow, "»")
+            .on_hover_text("More tools");
+        if more.clicked() {
+            let menu_state = &mut ui_state.toolbar_menu;
+            menu_state.overflow = !menu_state.overflow;
+            menu_state.open = None;
+            menu_state.customise = false;
+        }
+        layout.register_rect("toolbar.overflow", more.rect);
+        anchors.overflow = Some(more.rect);
     }
 }
 
-/// Smallest width of the analysis mode box.
-const MODE_WIDTH: f32 = 68.0;
+fn quick_button(
+    ui: &mut Ui,
+    ui_state: &mut FerroSchemUi,
+    t: &Tool,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+) {
+    let Some(mut icon) = t.icon else {
+        return;
+    };
+    let running = matches!(ui_state.sim_ui.status, SimRunStatus::Running { .. });
+    let stop = t.id == "sim.run" && running;
+    let mut name = t.tooltip(t.label);
+    if stop {
+        icon = IconId::Stop;
+        name = "Stop".to_owned();
+    }
+    let state = enabled(ui_state, t);
+    let mut button = UiButton::new().icon(icon).enabled(state.is_ok());
+    if toggles(t) {
+        button = button.selected(selected(ui_state, t));
+    }
+    if stop {
+        button = button.variant(ButtonVariant::Danger).selected(true);
+    }
+    let tip = match state {
+        Ok(()) => name,
+        Err(reason) => format!("{name}: {reason}"),
+    };
+    let response = if t.id == "sim.run" && !stop {
+        button.tooltip(&tip).paint(ui, theme.accent)
+    } else {
+        button.tooltip(&tip).show(ui, theme)
+    };
+    let id = if stop {
+        "ribbon.sim.stop".to_owned()
+    } else {
+        t.control_id()
+    };
+    layout.register_rect(id, response.rect);
+    if response.clicked() {
+        pick(ui_state, ui.ctx(), t);
+    }
+}
 
-/// Start a new row if a combo box showing `text` would leave the canvas.
-///
-/// `ComboBox` draws inside its own `ui.horizontal`, so a wrapping row never
-/// moves it down by itself.
-fn wrap_before_combo(ui: &mut Ui, text: &str, min_width: f32) {
-    if !ui.layout().main_wrap() {
+fn show_dropdowns(
+    ui_state: &mut FerroSchemUi,
+    ctx: &Context,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+    anchors: &Anchors,
+    popup_was_open: bool,
+) {
+    let mut drop_rect = None;
+    let menu_state = ui_state.toolbar_menu;
+    if let Some(menu) = menu_state.open {
+        match anchors.menus.iter().find(|(m, _)| *m == menu) {
+            Some((_, anchor)) => {
+                let shown = dropdown(
+                    ctx,
+                    Id::new("toolbar_menu_dropdown"),
+                    *anchor,
+                    theme,
+                    |ui| show_menu(ui, ui_state, menu, theme, layout),
+                );
+                drop_rect = Some(shown.response.rect);
+                if let Some(t) = shown.inner {
+                    pick(ui_state, ctx, t);
+                }
+            }
+            None => ui_state.toolbar_menu.open = None,
+        }
+    } else if menu_state.customise {
+        if let Some(anchor) = anchors.gear {
+            let shown = dropdown(ctx, Id::new("toolbar_customise"), anchor, theme, |ui| {
+                show_customise(ui, ui_state, theme, layout);
+            });
+            drop_rect = Some(shown.response.rect);
+        }
+    } else if menu_state.overflow {
+        match anchors.overflow {
+            Some(anchor) => {
+                let shown = dropdown(ctx, Id::new("toolbar_overflow"), anchor, theme, |ui| {
+                    show_overflow(ui, ui_state, &anchors.overflow_tools, theme, layout)
+                });
+                drop_rect = Some(shown.response.rect);
+                if let Some(t) = shown.inner {
+                    pick(ui_state, ctx, t);
+                }
+            }
+            None => ui_state.toolbar_menu.overflow = false,
+        }
+    }
+    // A press anywhere else closes what is open; a press in a list that a
+    // dropdown opened (the analysis mode) does not.
+    let Some(drop_rect) = drop_rect else {
+        return;
+    };
+    let pressed = ctx.input(|i| {
+        i.pointer
+            .interact_pos()
+            .filter(|_| i.pointer.primary_clicked())
+    });
+    let on_toolbar = |pos: Pos2| {
+        drop_rect.contains(pos)
+            || anchors.row.is_some_and(|r| r.contains(pos))
+            || anchors.overflow.is_some_and(|r| r.contains(pos))
+    };
+    if let Some(pos) = pressed
+        && !on_toolbar(pos)
+        && !popup_was_open
+    {
+        let menu_state = &mut ui_state.toolbar_menu;
+        menu_state.open = None;
+        menu_state.cursor = None;
+        menu_state.customise = false;
+        menu_state.overflow = false;
+    }
+}
+
+/// `F10` opens the first menu; arrows move between menus and items, Enter
+/// runs the item, Esc closes.
+fn handle_keys(ui_state: &mut FerroSchemUi, ctx: &Context) {
+    let schematic = ui_state.session.document.as_schematic().is_some();
+    if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F10)) {
+        let menu_state = &mut ui_state.toolbar_menu;
+        if menu_state.open.is_some() {
+            menu_state.open = None;
+            menu_state.cursor = None;
+        } else {
+            ui_state.toolbar_prefs.collapsed = false;
+            menu_state.open = Some(ToolMenu::Document);
+            menu_state.cursor = Some(0);
+            menu_state.customise = false;
+            menu_state.overflow = false;
+        }
         return;
     }
-    let font = egui::TextStyle::Button.resolve(ui.style());
-    let text_width = ui
-        .painter()
-        .layout_no_wrap(text.to_owned(), font, ui.visuals().text_color())
-        .size()
-        .x;
-    let spacing = ui.spacing();
-    let width =
-        (text_width + spacing.icon_spacing + spacing.icon_width + spacing.button_padding.x * 2.0)
-            .max(min_width);
-    // The row may run into the gap kept on each side of the pill.
-    if width > ui.available_size_before_wrap().x + SIDE_GAP * 2.0 {
-        ui.end_row();
-    }
-}
-
-fn show_sim_run(bar: &mut Bar<'_>, ui: &mut Ui, icons: bool) {
-    let Bar {
-        ui_state,
-        theme,
-        layout,
-    } = bar;
-    ui_state.sync_sim_drafts_from_session();
-
-    let is_running = matches!(ui_state.sim_ui.status, SimRunStatus::Running { .. });
-    if is_running {
-        let mut stop = UiButton::new()
-            .icon(IconId::Stop)
-            .variant(ButtonVariant::Danger)
-            .selected(true);
-        stop = if icons {
-            stop.tooltip("Stop")
-        } else {
-            stop.label("Stop")
-        };
-        let response = stop.show(ui, theme);
-        if response.clicked() {
-            ui_state.cancel_running_sim();
+    let Some(menu) = ui_state.toolbar_menu.open else {
+        if (ui_state.toolbar_menu.customise || ui_state.toolbar_menu.overflow)
+            && ctx.input(|i| i.key_pressed(Key::Escape))
+        {
+            ui_state.toolbar_menu.customise = false;
+            ui_state.toolbar_menu.overflow = false;
         }
-        layout.register_rect("ribbon.sim.stop", response.rect);
-    } else {
-        let response = run_button(ui, icons, theme);
-        if response.clicked() {
-            ui_state.trigger_run_sim();
-        }
-        layout.register_rect("ribbon.sim.run", response.rect);
-    }
-
-    let prev_mode = ui_state.sim_ui.mode;
-    wrap_before_combo(ui, analysis_mode_label(prev_mode), MODE_WIDTH);
-    let mode = egui::ComboBox::from_id_salt("ribbon_sim_mode")
-        .width(MODE_WIDTH)
-        .selected_text(analysis_mode_label(ui_state.sim_ui.mode))
-        .show_ui(ui, |ui| {
-            for mode in ALL_ANALYSIS_MODES {
-                ui.selectable_value(&mut ui_state.sim_ui.mode, mode, analysis_mode_label(mode));
-            }
-        });
-    if ui_state.sim_ui.mode != prev_mode {
-        let _ = ui_state.apply_sim_config_drafts();
-    }
-    layout.register_rect("ribbon.sim.mode", mode.response.rect);
-
-    let response = tool_button(
-        ui,
-        icons,
-        IconId::Spice,
-        "Setup & Log",
-        ui_state.panel_open_here(PanelId::SimSetup),
-        theme,
-    );
-    if response.clicked() {
-        ui_state.toggle_panel(PanelId::SimSetup);
-    }
-    layout.register_rect("ribbon.sim.drawer", response.rect);
-
-    let response = tool_button(
-        ui,
-        icons,
-        IconId::Probe,
-        "Probe [P]",
-        ui_state.active_tool == ActiveTool::Probe,
-        theme,
-    );
-    if response.clicked() {
-        ui_state.set_tool(ActiveTool::Probe);
-    }
-    layout.register_rect("ribbon.tool.probe", response.rect);
-}
-
-fn show_sim_waves(bar: &mut Bar<'_>, ui: &mut Ui, icons: bool) {
-    let Bar {
-        ui_state,
-        theme,
-        layout,
-    } = bar;
-    // Probes made while the plot was out of sight.
-    let unread = ui_state.waveform_ui.unread_probes;
-    let heading = if unread > 0 {
-        format!("Waveforms (+{unread}):")
-    } else {
-        "Waveforms:".to_owned()
+        return;
     };
-    ui.label(RichText::new(heading).color(theme.text_muted));
-    let switched = PlacementSwitcher {
-        allowed: panel_spec(PanelId::Waveforms).allowed,
-        selected: ui_state.waveform_choice(),
-        off: true,
-        labelled: !icons,
+    // A list opened inside the menu closes first.
+    if ctx.input(|i| i.key_pressed(Key::Escape)) && !ctx.memory(|m| m.any_popup_open()) {
+        ui_state.toolbar_menu.open = None;
+        ui_state.toolbar_menu.cursor = None;
+        return;
     }
-    .show(ui, theme);
-    for (choice, rect) in switched.rects {
-        let id = match WaveformViewMode::from_placement(choice) {
-            WaveformViewMode::Closed => "ribbon.sim.wave.off",
-            WaveformViewMode::SplitRight => "ribbon.sim.wave.split_right",
-            WaveformViewMode::SplitBottom => "ribbon.sim.wave.docked",
-            WaveformViewMode::Floating => "ribbon.sim.wave.floating",
-            WaveformViewMode::FullPage => "ribbon.sim.wave.full",
-            WaveformViewMode::Window => "ribbon.sim.wave.window",
-        };
-        layout.register_rect(id, rect);
+    let all = menus(schematic);
+    let at = all.iter().position(|m| *m == menu).unwrap_or(0);
+    let take = |key| ctx.input_mut(|i| i.consume_key(Modifiers::NONE, key));
+    if take(Key::ArrowRight) {
+        ui_state.toolbar_menu.open = all.get((at + 1) % all.len()).copied();
+        ui_state.toolbar_menu.cursor = Some(0);
+        return;
     }
-    if let Some(choice) = switched.clicked {
-        ui_state.set_waveform_mode(WaveformViewMode::from_placement(choice));
+    if take(Key::ArrowLeft) {
+        ui_state.toolbar_menu.open = all.get((at + all.len() - 1) % all.len()).copied();
+        ui_state.toolbar_menu.cursor = Some(0);
+        return;
     }
-
-    let response = ui
-        .selectable_label(ui_state.sim_ui.show_op_badges, "OP")
-        .on_hover_text("Toggle DC operating-point canvas voltage badges");
-    if response.clicked() {
-        ui_state.sim_ui.show_op_badges = !ui_state.sim_ui.show_op_badges;
+    let list = items(ui_state, menu);
+    if list.is_empty() {
+        return;
     }
-    layout.register_rect("ribbon.sim.op_badges", response.rect);
-
-    let response = tool_button(ui, icons, IconId::Upload, "Import .raw", false, theme);
-    if response.clicked() {
-        ui_state.request_import_raw();
+    let last = list.len() - 1;
+    if take(Key::ArrowDown) {
+        let next = ui_state
+            .toolbar_menu
+            .cursor
+            .map_or(0, |c| (c + 1).min(last));
+        ui_state.toolbar_menu.cursor = Some(next);
     }
-    layout.register_rect("ribbon.sim.import_raw", response.rect);
+    if take(Key::ArrowUp) {
+        let next = ui_state
+            .toolbar_menu
+            .cursor
+            .map_or(0, |c| c.saturating_sub(1));
+        ui_state.toolbar_menu.cursor = Some(next);
+    }
+    if take(Key::Enter)
+        && let Some(t) = ui_state
+            .toolbar_menu
+            .cursor
+            .and_then(|c| list.get(c).copied())
+        && enabled(ui_state, t).is_ok()
+    {
+        pick(ui_state, ctx, t);
+    }
 }

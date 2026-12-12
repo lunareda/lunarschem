@@ -1,0 +1,249 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! What each toolbar tool does, and when it is on, chosen or named otherwise.
+
+use std::borrow::Cow;
+
+use egui::Context;
+
+use crate::app::FerroSchemUi;
+use crate::app::types::{ActiveTool, NetlistExportFormat, SimRunStatus};
+use crate::components::panel::PanelId;
+use crate::shell::tools::Tool;
+
+/// Built-in symbol each one-click part or power tool places.
+fn preset_symbol(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "place.resistor" => "devices/res.sym",
+        "place.capacitor" => "devices/capa.sym",
+        "place.inductor" => "devices/ind.sym",
+        "place.diode" => "devices/diode.sym",
+        "place.nmos" => "devices/nmos.sym",
+        "place.pmos" => "devices/pmos.sym",
+        "place.npn" => "devices/npn.sym",
+        "place.ground" => "devices/gnd.sym",
+        "place.supply" => "devices/vdd.sym",
+        "place.port" => "devices/ipin.sym",
+        "place.net_label" => "devices/lab_pin.sym",
+        _ => return None,
+    })
+}
+
+fn draw_tool(id: &str) -> Option<ActiveTool> {
+    Some(match id {
+        "tool.select" => ActiveTool::Select,
+        "tool.box_select" => ActiveTool::BoxSelect,
+        "tool.wire" => ActiveTool::Wire,
+        "tool.place" => ActiveTool::Place,
+        "tool.probe" => ActiveTool::Probe,
+        "draw.pin" => ActiveTool::DrawPin,
+        "draw.line" => ActiveTool::DrawLine,
+        "draw.rect" => ActiveTool::DrawRect,
+        "draw.arc" => ActiveTool::DrawArc,
+        "draw.polygon" => ActiveTool::DrawPolygon,
+        "draw.text" => ActiveTool::DrawText,
+        _ => return None,
+    })
+}
+
+fn panel(id: &str) -> Option<PanelId> {
+    Some(match id {
+        "panel.browser" => PanelId::Browser,
+        "panel.inspector" => PanelId::Inspector,
+        "panel.waveforms" => PanelId::Waveforms,
+        "panel.console" => PanelId::ScriptConsole,
+        "inspect.netlist" => PanelId::Netlist,
+        "sim.setup" => PanelId::SimSetup,
+        _ => return None,
+    })
+}
+
+fn is_running(ui: &FerroSchemUi) -> bool {
+    matches!(ui.sim_ui.status, SimRunStatus::Running { .. })
+}
+
+/// The label to show now: some tools name their state.
+#[must_use]
+pub fn label(ui: &FerroSchemUi, tool: &Tool) -> Cow<'static, str> {
+    match tool.id {
+        "sim.run" if is_running(ui) => Cow::Borrowed("Stop"),
+        "edit.rubberband" => {
+            Cow::Owned(format!("Rubberband: {}", ui.rubberband_mode.short_label()))
+        }
+        "inspect.erc" => match ui.erc_panel.counts() {
+            Some((0, 0)) => Cow::Borrowed("ERC (OK)"),
+            Some((e, w)) => Cow::Owned(format!("ERC ({e}E/{w}W)")),
+            None => Cow::Borrowed(tool.label),
+        },
+        "inspect.highlight" => match ui.session.highlighted_nets().len() {
+            0 => Cow::Borrowed(tool.label),
+            n => Cow::Owned(format!("Highlight Net ({n})")),
+        },
+        _ => Cow::Borrowed(tool.label),
+    }
+}
+
+/// `Err(reason)` while a tool cannot run.
+pub fn enabled(ui: &FerroSchemUi, tool: &Tool) -> Result<(), &'static str> {
+    let has_sel = !ui.session.selection.is_empty();
+    let modal = matches!(
+        ui.active_tool,
+        ActiveTool::Place | ActiveTool::Paste | ActiveTool::Move
+    );
+    let ok = |cond: bool, reason| if cond { Ok(()) } else { Err(reason) };
+    match tool.id {
+        "edit.copy" | "edit.cut" | "edit.duplicate" | "edit.move" | "edit.delete" => {
+            ok(has_sel, "Select something first")
+        }
+        "edit.rotate" | "edit.mirror" | "edit.mirror_y" => {
+            ok(has_sel || modal, "Select something first")
+        }
+        "edit.paste" => ok(
+            ui.clipboard_snippet.is_some() || ui.session.clipboard_snippet().is_some(),
+            "The clipboard is empty",
+        ),
+        "inspect.highlight" => ok(
+            ui.resolve_highlight_net_target().is_some(),
+            "Select a wire, pin or label first",
+        ),
+        "inspect.clear_highlight" => ok(
+            !ui.session.highlighted_nets().is_empty(),
+            "No nets are highlighted",
+        ),
+        "doc.ascend" => ok(!ui.session.hier_path().is_empty(), "Already at the top"),
+        _ => Ok(()),
+    }
+}
+
+/// Whether the tool shows as chosen.
+#[must_use]
+pub fn selected(ui: &FerroSchemUi, tool: &Tool) -> bool {
+    if let Some(sym) = preset_symbol(tool.id) {
+        return ui.active_tool == ActiveTool::Place && ui.place_tool.symbol == sym;
+    }
+    if let Some(active) = draw_tool(tool.id) {
+        // A preset part is chosen instead of the plain Place tool.
+        if active == ActiveTool::Place {
+            let preset = crate::shell::tools::TOOLS
+                .iter()
+                .filter_map(|t| preset_symbol(t.id))
+                .any(|sym| sym == ui.place_tool.symbol);
+            return ui.active_tool == ActiveTool::Place && !preset;
+        }
+        return ui.active_tool == active;
+    }
+    if let Some(id) = panel(tool.id) {
+        return ui.panel_open_here(id);
+    }
+    match tool.id {
+        "view.grid" => ui.show_grid,
+        "view.pins" => ui.show_pins,
+        "edit.move" => ui.active_tool == ActiveTool::Move,
+        "edit.snap" => ui.session.snap_to_grid,
+        "tool.components" => ui.component_picker.open,
+        "inspect.find" => ui.panels.find.open,
+        "sim.run" => is_running(ui),
+        "sim.op_badges" => ui.sim_ui.show_op_badges,
+        _ => false,
+    }
+}
+
+/// Whether picking the tool toggles something on and off (drawn as a toggle).
+#[must_use]
+pub fn toggles(tool: &Tool) -> bool {
+    draw_tool(tool.id).is_some()
+        || preset_symbol(tool.id).is_some()
+        || panel(tool.id).is_some()
+        || matches!(
+            tool.id,
+            "view.grid"
+                | "view.pins"
+                | "edit.snap"
+                | "tool.components"
+                | "inspect.find"
+                | "sim.op_badges"
+        )
+}
+
+/// Run the tool. Disabled tools do nothing.
+pub fn run(ui: &mut FerroSchemUi, ctx: &Context, tool: &Tool) {
+    if enabled(ui, tool).is_err() {
+        return;
+    }
+    if let Some(sym) = preset_symbol(tool.id) {
+        ui.set_tool(ActiveTool::Place);
+        if ui.active_tool == ActiveTool::Place {
+            sym.clone_into(&mut ui.place_tool.symbol);
+            ui.place_tool.prop_overrides.clear();
+        }
+        return;
+    }
+    if let Some(active) = draw_tool(tool.id) {
+        ui.set_tool(active);
+        return;
+    }
+    if let Some(id) = panel(tool.id) {
+        ui.toggle_panel(id);
+        return;
+    }
+    match tool.id {
+        "doc.make_symbol" => {
+            let _ = ui.make_symbol_from_active_schematic("classic");
+        }
+        "doc.make_symbol_power" => {
+            let _ = ui.make_symbol_from_active_schematic("power_tb");
+        }
+        "doc.ascend" => {
+            let _ = ui.ascend_hierarchy();
+        }
+        "doc.export_spice" => ui.request_export_netlist(NetlistExportFormat::Spice),
+        "doc.export_verilog" => ui.request_export_netlist(NetlistExportFormat::Verilog),
+        "doc.export_vhdl" => ui.request_export_netlist(NetlistExportFormat::Vhdl),
+        "view.fit" => ui.fit_to_view(),
+        "view.zoom_in" => ui.zoom_center(1.25),
+        "view.zoom_out" => ui.zoom_center(0.8),
+        "view.grid" => ui.show_grid = !ui.show_grid,
+        "view.pins" => ui.show_pins = !ui.show_pins,
+        "tool.components" => ui.open_component_picker(),
+        "edit.copy" => {
+            let _ = ui.copy_selection(Some(ctx));
+        }
+        "edit.cut" => {
+            let _ = ui.cut_selection(Some(ctx));
+        }
+        "edit.paste" => {
+            let _ = ui.begin_paste(None);
+        }
+        "edit.duplicate" => {
+            let _ = ui.duplicate_selection();
+        }
+        "edit.move" => {
+            ui.begin_modal_move();
+        }
+        "edit.rotate" => ui.rotate_active_op_or_selection(1),
+        "edit.mirror" => ui.flip_active_op_or_selection("x"),
+        "edit.mirror_y" => ui.flip_active_op_or_selection("y"),
+        "edit.delete" => {
+            let _ = ui.delete_selection();
+        }
+        "edit.rubberband" => ui.rubberband_mode = ui.rubberband_mode.cycle(),
+        "edit.snap" => ui.toggle_grid_snap(),
+        "inspect.highlight" => {
+            if let Some(net) = ui.resolve_highlight_net_target() {
+                ui.toggle_highlight_net(&net);
+            }
+        }
+        "inspect.clear_highlight" => ui.clear_highlighted_nets(),
+        "inspect.find" => ui.open_find_replace(false),
+        "inspect.erc" => ui.run_erc(),
+        "sim.run" => {
+            if is_running(ui) {
+                ui.cancel_running_sim();
+            } else {
+                ui.trigger_run_sim();
+            }
+        }
+        "sim.op_badges" => ui.sim_ui.show_op_badges = !ui.sim_ui.show_op_badges,
+        "sim.import_raw" => ui.request_import_raw(),
+        _ => {}
+    }
+}

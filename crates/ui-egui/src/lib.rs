@@ -44,8 +44,8 @@ pub use app::types::{
 };
 pub use app::{
     ActiveTool, AppView, DragAction, FerroSchemUi, HomeSection, NavigationConfig, NavigationPreset,
-    PersistenceStatus, PlaceToolState, RecentDocEntry, RibbonTab, ShellLayoutSnapshot,
-    WireDrawState, WireElbowMode,
+    PersistenceStatus, PlaceToolState, RecentDocEntry, ShellLayoutSnapshot, ToolMenu,
+    ToolbarMenuState, WireDrawState, WireElbowMode,
 };
 pub use assistant::panel::AssistantUiState;
 pub use canvas::HitTarget;

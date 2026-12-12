@@ -53,14 +53,28 @@ pub enum HomeSection {
     About,
 }
 
-/// Active command tab in the floating workspace ribbon.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum RibbonTab {
-    #[default]
+/// A menu in the floating toolbar's menu row (ADR 0015).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolMenu {
+    /// `Schematic`, or `Symbol` in a symbol document.
+    Document,
     View,
     Edit,
     Inspect,
     Simulate,
+}
+
+/// Which toolbar menu is open and which item has the keyboard. Each canvas
+/// window keeps its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ToolbarMenuState {
+    pub open: Option<ToolMenu>,
+    /// Index of the item the arrow keys moved to.
+    pub cursor: Option<usize>,
+    /// The customise popover is open.
+    pub customise: bool,
+    /// The quick bar's overflow menu is open.
+    pub overflow: bool,
 }
 
 /// Active interactive canvas tool.

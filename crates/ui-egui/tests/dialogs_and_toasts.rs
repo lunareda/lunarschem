@@ -355,13 +355,13 @@ fn nothing_behind_the_question_sees_the_keyboard_or_the_pointer() -> Result<(), 
     assert!(asking(&h));
     // Neither are the ribbon and navigation controls behind it.
     let camera = h.app.camera;
-    let grid = h.app.show_grid;
-    for id in ["nav.zoom_in", "nav.fit", "ribbon.fit", "ribbon.grid"] {
+    let tool = h.app.active_tool;
+    for id in ["nav.zoom_in", "nav.fit", "ribbon.fit", "ribbon.tool.wire"] {
         h.click(id)?;
         assert!(asking(&h), "{id}");
     }
     assert_eq!(h.app.camera, camera);
-    assert_eq!(h.app.show_grid, grid);
+    assert_eq!(h.app.active_tool, tool);
     // Neither do the programmatic ways to open an overlay.
     h.app.toggle_command_palette();
     h.app.open_component_picker();

@@ -3,7 +3,7 @@
 //! migrated panel.
 
 use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect, Vec2};
-use ferroschem_ui_egui::{FerroSchemUi, NetlistExportFormat, PanelId, RibbonTab, ScriptLang};
+use ferroschem_ui_egui::{FerroSchemUi, NetlistExportFormat, PanelId, ScriptLang};
 
 const W: f32 = 1280.0;
 const H: f32 = 800.0;
@@ -430,17 +430,17 @@ fn double_click_collapse_releases_the_console_editor() -> Result<(), String> {
 }
 
 #[test]
-fn netlist_on_a_symbol_is_disabled_in_the_ribbon_and_silent_from_the_palette() -> Result<(), String>
-{
+fn netlist_on_a_symbol_is_not_offered_in_the_toolbar_and_silent_from_the_palette()
+-> Result<(), String> {
     let mut h = Harness::new();
     h.app.load_document_text(
         "part.sym",
         "v {xschem version=3.4.8}\nK {type=resistor template=\"name=R1\"}\n",
     )?;
-    h.app.ribbon_tab = RibbonTab::Inspect;
+    h.app.toolbar_menu.open = Some(ferroschem_ui_egui::ToolMenu::Inspect);
     h.idle(5);
-    let button = h.control("ribbon.inspect.netlist")?;
-    h.click(button.center());
+    assert!(h.control("toolbar.menu.inspect").is_ok());
+    assert!(h.control("ribbon.inspect.netlist").is_err());
     assert!(!h.app.panels.netlist.open);
 
     h.app.execute_palette_command("netlist.spice");

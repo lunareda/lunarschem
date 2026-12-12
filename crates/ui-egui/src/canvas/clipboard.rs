@@ -8,7 +8,7 @@ use ferroschem_render::Transform2d;
 use serde_json::json;
 
 use crate::app::FerroSchemUi;
-use crate::app::types::{ActiveTool, DragMoveState, RibbonTab};
+use crate::app::types::{ActiveTool, DragMoveState};
 
 /// UI wrapper over [`ferroschem_engine::RubberbandMode`] with ribbon labels & cycling.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -189,7 +189,6 @@ impl FerroSchemUi {
         self.drag_move = None;
         self.marquee_anchor = None;
         self.active_tool = ActiveTool::Paste;
-        self.ribbon_tab = RibbonTab::Edit;
         Ok(())
     }
 
@@ -269,7 +268,6 @@ impl FerroSchemUi {
             modal: true,
         });
         self.active_tool = ActiveTool::Move;
-        self.ribbon_tab = RibbonTab::Edit;
         true
     }
 

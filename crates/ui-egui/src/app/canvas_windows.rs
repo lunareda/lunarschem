@@ -22,8 +22,8 @@ use crate::app::FerroSchemUi;
 use crate::app::SceneCacheKey;
 use crate::app::auto_fit::FitSettle;
 use crate::app::types::{
-    ActiveTool, AppView, DragMoveState, PlaceToolState, RibbonTab, ShellLayoutSnapshot,
-    SymbolDrawState, WireDrawState,
+    ActiveTool, AppView, DragMoveState, PlaceToolState, ShellLayoutSnapshot, SymbolDrawState,
+    ToolbarMenuState, WireDrawState,
 };
 use crate::canvas::clipboard::PasteToolState;
 use crate::canvas::probe::ProbeDiffDrag;
@@ -43,7 +43,7 @@ pub(crate) const CANVAS_WINDOW_MIN: Vec2 = Vec2::new(480.0, 360.0);
 /// What a window draws with in place of the main window's canvas state.
 #[derive(Default)]
 pub(crate) struct CanvasTools {
-    ribbon_tab: RibbonTab,
+    toolbar_menu: ToolbarMenuState,
     active_tool: ActiveTool,
     wire_draw: WireDrawState,
     place_tool: PlaceToolState,
@@ -61,7 +61,7 @@ pub(crate) struct CanvasTools {
 
 impl CanvasTools {
     fn swap(&mut self, ui: &mut FerroSchemUi) {
-        mem::swap(&mut self.ribbon_tab, &mut ui.ribbon_tab);
+        mem::swap(&mut self.toolbar_menu, &mut ui.toolbar_menu);
         mem::swap(&mut self.active_tool, &mut ui.active_tool);
         mem::swap(&mut self.wire_draw, &mut ui.wire_draw);
         mem::swap(&mut self.place_tool, &mut ui.place_tool);
@@ -145,10 +145,7 @@ impl FerroSchemUi {
                 return false;
             }
         }
-        let tools = CanvasTools {
-            ribbon_tab: self.ribbon_tab,
-            ..CanvasTools::default()
-        };
+        let tools = CanvasTools::default();
         let opening = WindowGeometry {
             pos: None,
             size: Some(CANVAS_WINDOW_SIZE),

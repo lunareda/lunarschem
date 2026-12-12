@@ -5,6 +5,7 @@ use crate::app::FerroSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::components::panel::{PanelId, SavedLayout, forget_dock_sizes};
 use crate::shell::auto_collapse::SideDocks;
+use crate::shell::toolbar_prefs::ToolbarPrefs;
 use ferroschem_engine::HostRequest;
 
 impl FerroSchemUi {
@@ -14,6 +15,7 @@ impl FerroSchemUi {
     pub fn saved_layout(&self) -> SavedLayout {
         let mut saved = self.panels.to_saved();
         self.save_side_choices(&mut saved);
+        saved.set_toolbar(self.toolbar_prefs.to_value());
         saved
     }
 
@@ -27,6 +29,9 @@ impl FerroSchemUi {
             self.assistant.defer_secret = true;
         }
         self.replace_layout(saved);
+        if let Some(toolbar) = saved.toolbar() {
+            self.toolbar_prefs = ToolbarPrefs::from_value(toolbar);
+        }
         // Nothing measured so far says where the canvas will be.
         self.last_layout = ShellLayoutSnapshot::default();
         self.pending_fit = true;

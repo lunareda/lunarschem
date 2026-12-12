@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Independent checks of the toolbars on a narrow canvas: the ribbon when its
-//! row wraps (slice 2e, brief ui-2e-test point 3), the analysis mode box after
-//! it moves to a new row, the zoom and fit controls at 120 points, and the
+//! Independent checks of the toolbars on a narrow canvas: the toolbar card in
+//! each of its states, the analysis mode list in the Simulate menu, the zoom and fit controls at 120 points, and the
 //! toolbars under hostile font sizes with docks on both sides.
 
 mod dock_support;
@@ -9,17 +8,10 @@ mod dock_support;
 use dock_support::Harness;
 use egui::{Pos2, Rect, Shape, Vec2};
 use ferroschem_sim::AnalysisMode;
-use ferroschem_ui_egui::{PanelId, PanelPlacement, RibbonTab};
+use ferroschem_ui_egui::{PanelId, PanelPlacement};
 
-const RIBBON_TABS: [RibbonTab; 4] = [
-    RibbonTab::View,
-    RibbonTab::Edit,
-    RibbonTab::Inspect,
-    RibbonTab::Simulate,
-];
-
-/// The font sizes named in the brief.
-const FONTS: [f32; 4] = [13.0, 15.0, 17.0, 20.0];
+/// Toolbar states: (quick bar shown, folded).
+const STATES: [(bool, bool); 3] = [(true, false), (false, false), (false, true)];
 
 /// How the Browser and the Inspector stand beside the canvas.
 #[derive(Clone, Copy, Debug)]
@@ -48,7 +40,7 @@ fn simulate(font: f32, width: f32, sides: Sides) -> Harness {
             h.open(PanelId::Assistant, PanelPlacement::DockLeft);
         }
     }
-    h.app.ribbon_tab = RibbonTab::Simulate;
+    h.app.toolbar_menu.open = Some(ferroschem_ui_egui::ToolMenu::Simulate);
     h.idle(6);
     h
 }
@@ -72,14 +64,6 @@ fn bar_outside_canvas(h: &Harness) -> Result<Option<String>, String> {
         }
     }
     Ok(None)
-}
-
-/// Whether the analysis mode box sits on a row other than its neighbour, the
-/// Run button that is laid out just before it.
-fn mode_on_new_row(h: &Harness) -> Result<bool, String> {
-    let run = h.control("ribbon.sim.run")?;
-    let mode = h.control("ribbon.sim.mode")?;
-    Ok((mode.center().y - run.center().y).abs() > run.height() * 0.5)
 }
 
 /// One frame with no input, returning what it painted.
@@ -118,15 +102,17 @@ fn text_centre(out: &egui::FullOutput, text: &str) -> Option<Pos2> {
 }
 
 #[test]
-fn the_ribbon_stays_inside_the_canvas_for_every_tab_from_640_to_1000_points() -> Result<(), String>
+fn the_toolbar_stays_inside_the_canvas_in_every_state_from_640_to_1000_points() -> Result<(), String>
 {
     let mut failures = Vec::new();
     // The narrow and the wide ends, with the two larger fonts.
     for (width, font) in [(640.0, 15.0), (640.0, 20.0), (1000.0, 15.0), (1000.0, 20.0)] {
         for sides in [Sides::Open, Sides::Folded, Sides::Docked] {
-            for tab in RIBBON_TABS {
+            for tab in STATES {
                 let mut h = simulate(font, width, sides);
-                h.app.ribbon_tab = tab;
+                h.app.toolbar_menu.open = None;
+                h.app.toolbar_prefs.quick_bar_shown = tab.0;
+                h.app.toolbar_prefs.collapsed = tab.1;
                 h.idle(6);
                 if let Some(bad) = bar_outside_canvas(&h)? {
                     failures.push(format!("{sides:?}, {font} pt {width} {tab:?}: {bad}"));
@@ -144,35 +130,16 @@ fn the_ribbon_stays_inside_the_canvas_for_every_tab_from_640_to_1000_points() ->
 }
 
 #[test]
-fn the_analysis_mode_box_opens_and_takes_a_choice_after_it_moves_to_a_new_row() -> Result<(), String>
-{
-    let cases = FONTS.into_iter().flat_map(|font| {
-        (640..=1000_u32).step_by(20).flat_map(move |width| {
-            [Sides::Open, Sides::Folded].map(move |s| (font, width as f32, s))
-        })
-    });
-    let mut wrapped = None;
-    for (font, width, sides) in cases {
-        if mode_on_new_row(&simulate(font, width, sides))? {
-            wrapped = Some((font, width, sides));
-            break;
-        }
-    }
-    let (font, width, sides) =
-        wrapped.ok_or("no case from 640 to 1000 points moves the mode box to a new row")?;
-
-    let mut h = simulate(font, width, sides);
+fn the_analysis_mode_list_in_the_simulate_menu_takes_a_choice_on_a_narrow_canvas()
+-> Result<(), String> {
+    let mut h = simulate(20.0, 640.0, Sides::Docked);
     h.click("ribbon.sim.mode")?;
     let out = frame_out(&mut h);
     let entry = text_centre(&out, ".tran").ok_or("the .tran entry is not in the open list")?;
     h.button(entry, true);
     h.button(entry, false);
     h.idle(5);
-    assert_eq!(
-        h.app.sim_ui.mode,
-        AnalysisMode::Tran,
-        "{font} pt {width} {sides:?}: the choice did not take"
-    );
+    assert_eq!(h.app.sim_ui.mode, AnalysisMode::Tran);
     Ok(())
 }
 

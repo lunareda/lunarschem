@@ -10,7 +10,12 @@ mod nav_pill;
 pub(crate) mod panels_ui;
 pub(crate) mod pinned_ui;
 mod ribbon;
+mod ribbon_context;
+mod ribbon_menus;
+pub(crate) mod tool_actions;
 pub(crate) mod toolbar;
+pub mod toolbar_prefs;
+pub mod tools;
 pub(crate) mod top_tabs;
 pub(crate) mod windows_ui;
 

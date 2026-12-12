@@ -93,8 +93,9 @@ fn workspace_shell_registers_controls_and_emits_non_empty_shapes() {
         "top.redo",
         "top.tab.active",
         "top.theme",
-        "ribbon.tab.view",
-        "ribbon.tab.inspect",
+        "toolbar.menu.view",
+        "toolbar.menu.inspect",
+        "toolbar.customise",
         "ribbon.search_commands",
         "browser.toggle",
         "inspector.toggle",
@@ -608,6 +609,8 @@ fn place_tool_pre_rotates_places_auto_named_instance_and_renders_png()
     // Press `I` to enter Place tool, ensure resistor symbol selected, press `R` to pre-rotate.
     press_key(&mut app, &ctx, Key::I);
     assert_eq!(app.active_tool, ActiveTool::Place);
+    app.toolbar_menu.open = Some(ferroschem_ui_egui::ToolMenu::Edit);
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!(
         app.last_layout
             .registered_controls
@@ -845,6 +848,8 @@ fn wire_tool_magnetically_snaps_to_pins_auto_finishes_chain_and_adjusts_grid() {
     // Enter Wire tool -> verify Edit grid controls and bottom nav spacing chip register.
     press_key(&mut app, &ctx, Key::W);
     assert_eq!(app.active_tool, ActiveTool::Wire);
+    app.toolbar_menu.open = Some(ferroschem_ui_egui::ToolMenu::View);
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!(
         app.last_layout
             .registered_controls

@@ -121,7 +121,7 @@ overrides any brief that asks for more.
   or checks the main behaviour of a feature, command, file format or netlist.
 - **Never test** exact colours, contrast, fades, fonts, pixel positions, spacing, icons, tooltips or
   wording. Check looks with a screenshot or by eye.
-- **No sweeps** over window sizes, font sizes, themes or ribbon tabs. One normal and one small window
+- **No sweeps** over window sizes, font sizes, themes or toolbar menus. One normal and one small window
   are enough, and only where the layout itself is the feature.
 - **No unrealistic cases** (a 240 px high window, a font size no setting allows) and no tests of
   private details or of what `egui` does. Hostile files and input from outside are realistic.
