@@ -2,7 +2,7 @@
 
 Status: **Phases 1, 1.5 and 2 and the small session done (2026-12-12)**. Next: the data loss bug in `STATUS.md`, then schematic windows.
 Branch scope (user, 2026-12-12): every open item in `STATUS.md` up to and including phase 4, then phase 5
-(toolbar redesign). M11 (layout viewer, DRC/LVS/PEX) is out of scope for this branch.
+(toolbar redesign) and phase 6 (start page). M11 (layout viewer, DRC/LVS/PEX) is out of scope for this branch.
 Branch: `refactor/ui-components`.
 Input: a scout report and a direct read of all panel containers.
 
@@ -119,6 +119,9 @@ working and can be committed on its own. Coder briefs may split a phase into sma
 5. **Toolbar redesign.** The top ribbon becomes a floating card with dropdown menus and a static,
    customisable quick bar. Full spec in [Phase 5](#phase-5-toolbar-redesign-menus-and-a-quick-bar) below.
    After phase 4, so it is built on the finished content widgets and the guard.
+6. **Start page in the panel style.** Home's menu and cards use the schematic view's panel frame,
+   header and colours; the menu folds to an icon rail; a one-line status summary; richer recent cards
+   kept across desktop restarts. Full spec in [Phase 6](#phase-6-start-page-in-the-panel-style-agreed-with-the-user-2026-12-12) below.
 
 ### Small session, after phase 1 (approved 2026-12-12)
 In this order:
@@ -253,6 +256,92 @@ Tests stay within the `AGENTS.md` budget: steps 2 and 6 add one each; looks are 
 5. Does Reset Layout also reset the quick bar?
 6. One quick bar for schematics and symbols, or one each (symbols need Pin, Line, Rect, Arc, Text)?
 7. Show `Simulate` for symbol documents (hidden today)?
+
+## Phase 6: Start page in the panel style (agreed with the user 2026-12-12)
+Status: planned, starts after phase 5. This section is the full brief; it needs nothing else from the chat.
+
+### Today (`crates/ui-egui/src/home/`)
+- `mod.rs` `show_home_page`: a solid `egui::SidePanel` rail (`theme.rail_frame()`, square, fixed to the
+  window edge, width `metrics.home_sidebar_width`) with a back row, Start, Recents, Examples, a divider,
+  Preferences, Keyboard shortcuts, About; under 720 pt it becomes a top bar (`theme.bar_frame()`). The
+  content is a flat `CentralPanel` on `surface_base`.
+- Start page order: three action cards (New Blank Schematic, New Blank Symbol, Open File), up to 4
+  recent cards with "View all", featured examples (4 of 6 in `samples.rs`) with "Browse all 6", then
+  `status.rs` `show_environment_status_panel`: four tall cards (Simulation & Compilers, Scripting &
+  Automation, AI Assistant, Storage) plus PDKs & Symbol Libraries.
+- Recent cards (`pages.rs` `render_recent_card_grid`, `thumbs.rs`): thumbnail, name, extension badge,
+  "Open tab"; the path only on hover. `RecentDocEntry` holds `id` and `name` only; 12 entries.
+- Desktop never stores recents (`DesktopPreferences` in `apps/ferroschem-desktop/src/prefs.rs` has no
+  field for them); web stores them in IndexedDB (`apps/ferroschem-web/src/storage.rs`). Thumbnails are an
+  in-memory cache (`HomeUiState::recent_scene_cache`), lost on restart.
+
+### Goals
+- The start page looks like the schematic view: the same panel frame, header, colours and icons.
+- Keep today's order and content; make it shorter and more useful.
+- Not a canvas: no grid, no dragging, no docking (the floating-on-grid version was rejected).
+
+### Layout
+- **Left menu:** a card (`card_frame`, 8 px corners, 10 px padding, inset from the window edge like the
+  Browser) with a shared panel header. Entries: Start, Recents, Examples, Libraries, Environment, divider,
+  Preferences, Shortcuts, About. Back to the open document stays at the top.
+- **Collapsible to an icon rail**, as on websites: a chevron in the header folds the menu to icons only and
+  unfolds it again; every icon has a tooltip with its name; the content widens when folded; the state is
+  remembered. Under 720 pt the menu starts folded instead of becoming a top bar.
+- **Start page, top to bottom:**
+  1. Three action cards: New schematic, New symbol, Open file.
+  2. One status line card, e.g. "8 of 9 tools ready · OpenVAF missing", with a chevron that expands the
+     tool rows in place and a link to the Environment page. Problems use `theme.warning` / `danger`.
+  3. Recent cards: thumbnail, name, folder, last-opened time, extension badge, "Open tab"; pin and remove
+     on hover and in a right-click menu; a missing file shows a marker and can be removed or located.
+     Pinned entries come first. "View all" goes to Recents.
+  4. Examples row with "Browse all".
+- **Libraries page:** today's PDKs & Symbol Libraries row, Import Library and PDK variables.
+- **Environment page:** today's four status cards, Refresh and the last-checked time.
+- **Shortcuts page:** built from the phase 5 tool table (`shell/tools.rs`), so names and keys match the
+  toolbar.
+- Every section is a card with the shared header: icon, title, optional actions (View all, Refresh).
+
+### Look
+Theme tokens only (`style/theme.rs`): page background `surface_base`, cards `card_frame()` with
+`surface_card` and `border_subtle`, hover border `border_active`, `text_primary` / `text_muted`, accent
+`accent` / `accent_hover`, 16x16 stroke icons. Ferro Dark, Ferro Light, Gruvbox and Solarized all follow.
+`theme.rail_frame()` is no longer used by Home; remove it if nothing else uses it.
+
+### Persistence
+- `RecentDocEntry` gains `opened_at` (Unix seconds) and `pinned`. Old stored entries without them still load.
+- Desktop: recents (at most 12, plus pinned) go into `prefs.json` as `recent`, read like `SavedLayout`:
+  a bad entry costs that entry only.
+- Thumbnails: on desktop, re-render a recent file lazily when its card first shows, off the UI thread,
+  with a size cap; on web keep today's storage. No thumbnail images are written to disk (open question 2).
+- Menu folded state: `home_menu_collapsed` in desktop `prefs.json` and web `prefs_v1`.
+- Missing file: checked when Home opens and on Refresh, never every frame.
+
+### Steps
+1. **Shared card header:** make `components/panel/header.rs` usable outside the panel host as a public
+   `CardHeader` (icon, title, actions slot, optional chevron), used by the panel host and by Home. No visible
+   change in the workspace.
+2. **Menu card and icon rail** (`home/mod.rs`): replace the `SidePanel` rail with a menu card using
+   `CardHeader`, the folded icon-only state with tooltips, the narrow-window rule, and persistence of the
+   folded state. Add the Libraries and Environment sections to `HomeSection` (`app/types.rs`).
+3. **Status line and Environment page** (`home/status.rs`): a summary of `HostEnvironmentStatus` (count of
+   ready tools, names of the missing ones) with an expandable row list; move the four cards to the
+   Environment page and the libraries row to the Libraries page.
+4. **Recent cards** (`home/pages.rs`, `home/thumbs.rs`, `app/mod.rs` `record_recent`): folder and time
+   always shown, pin, remove, missing-file marker, pinned first.
+5. **Desktop recents across restarts** (`apps/ferroschem-desktop/src/prefs.rs`, `platform_io.rs`):
+   store and load recents; lazy thumbnails. Test: a damaged stored recent list loads what is valid.
+6. **Cards everywhere:** action, recent, example and section cards on `card_frame` with `CardHeader`;
+   Shortcuts from the tool table; `theme.rs` clean-up.
+7. Live check desktop and web, dark and light, 1440x900 and 640x740; `STATUS.md`; handbook chapter.
+
+Tests stay within the `AGENTS.md` budget: step 5 adds one, step 4 one for pin/remove order; looks are
+checked by screenshot.
+
+### Open questions
+1. Should Preferences, Shortcuts and About sit at the bottom of the menu card or in a second small card?
+2. Desktop thumbnails: re-render from the file (planned) or store small PNGs next to `prefs.json`?
+3. Does Reset Layout also unfold the menu?
+4. Locate for a missing file: a file dialog, or only Remove?
 
 ## Compatibility rules
 - Control ids used by tests and the web bridge stay the same. New ids follow `<panel>.placement.<mode>`.
