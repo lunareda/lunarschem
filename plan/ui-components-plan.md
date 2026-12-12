@@ -630,9 +630,22 @@ The waveform toolbar with icons and menus, also agreed in this round, is
   - Default base size 13 pt, plus a "Compact" option at 12 pt that also tightens spacing and bar heights.
   - A slider for the base size from 10 to 15 pt in 0.5 pt steps, with the value shown, replacing the
     presets. The caption floor drops so 10 pt still reads as smaller than labels.
-  - Individual sizes for labels (body text), headers (page headings and panel titles) and sub-headers
-    (section headings). Each is "Auto" (follows the base and the scales above) or a size the user sets
-    with its own slider. Sizes only, no colours. "Reset to defaults" goes back to Auto at 13 pt.
+  - **Shared size roles, set once and used everywhere (user, 2026-12-12):** four roles, each "Auto"
+    (follows the base size and the scales above) or a size the user sets with its own slider in
+    Preferences > Typography. Changing a role changes every place that uses it, across panels, the start
+    page, menus, dialogs, the inspector, the component picker and the waveform viewer. Sizes only, no
+    colours. "Reset to defaults" goes back to Auto at 13 pt.
+    - **Header:** panel and dialog titles (today `panel_title_style`, `TextStyle::Heading` in the panel
+      header), waveform plot titles. Start page headings (`page_heading`) follow the header role at a
+      fixed ratio, so they stay larger and still change with it.
+    - **Sub-header:** section headings (`section_heading_style`), waveform pane titles, group labels in
+      menus and the quick bar.
+    - **Body:** ordinary text, buttons, menu items, form values (`TextStyle::Body`, `Button`); this is the
+      base size.
+    - **Label:** captions, form labels, badges, hints, legend chips and axis labels (`TextStyle::Small`,
+      `muted_caption`, `caption_size`, `badge_font_size`).
+    Code text keeps its own code font size. Text drawn on the schematic canvas is part of the drawing and
+    scales with zoom, so it is not a role.
   - Default UI font (user, typed 2026-12-12: "egui font face"): egui's own built-in proportional font,
     today's "Classic egui (Ubuntu)" option (`UiFontFamily::ClassicEgui`, the `Ubuntu-Light` face that
     egui 0.31 ships in `epaint_default_fonts`), replaces Inter (`UiFontFamily::Inter`, today's
@@ -646,7 +659,7 @@ The waveform toolbar with icons and menus, also agreed in this round, is
     Vera licence), Noto Emoji (SIL OFL 1.1) and the emoji icon font (MIT), and ship the Ubuntu Font
     Licence text with the other font notices; About credits it with the bundled fonts.
 - **Persistence and migration:** new fields `label_font_size`, `header_font_size`,
-  `sub_header_font_size` (absent or invalid means Auto) and `compact`, next to `ui_font_size`. A stored
+  `sub_header_font_size` (body is `ui_font_size`; absent or invalid means Auto) and `compact`, next to `ui_font_size`. A stored
   `ui_font_size` of 14, the old default, becomes 13 once (a prefs version number marks it done); other
   stored sizes are clamped into 10 to 15. In the same one-time step a stored UI font of `inter`, the old
   default, becomes `classic_egui`; any other stored font is kept.
@@ -655,7 +668,15 @@ The waveform toolbar with icons and menus, also agreed in this round, is
   start page at 10, 13 and 15 pt. 2. `TypographyConfig` gains the three overrides and `compact`;
   `apply` and `UiMetrics` use them. 3. Preferences > Typography: base slider, Compact toggle, three size
   rows with Auto and a slider (phase 9.3 row style). 4. Desktop and web prefs fields and the one-time
-  migration.
+  migration. 5. **Replace hard-coded sizes with the roles:** every font size in the UI comes from a role
+  helper in `typography.rs` (for example `header_font`, `sub_header_font`, `label_font`), never a literal or
+  a private multiple. Known places today: `waveform/paint.rs` (`plot_title_sz`, `plot_pane_title_sz`,
+  axis and chip sizes as multiples of body, a literal 11.5), `script/highlight.rs` (a literal 13 for code,
+  which moves to the code font size), `components/panel/header.rs` and `host.rs` (`TextStyle::Heading`),
+  and the `UiMetrics` caption and badge sizes. A grep for `FontId::proportional(`, `FontId::monospace(`
+  and `.size(` outside `typography.rs` and the canvas drawing code should find nothing afterwards; add it
+  to the `cargo xtask` checks if cheap. Live check: set each role to its smallest and largest value and
+  look at every panel, the start page, menus, dialogs and the waveform viewer.
 - **Open questions:**
   1. Slider ranges for the individual sizes: labels 10 to 15, sub-headers 11 to 18, headers 12 to 22?
   2. Should the code font size get the same slider (11 to 18 today)?
