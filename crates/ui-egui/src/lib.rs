@@ -72,9 +72,10 @@ pub use style::icons::IconId;
 pub use style::theme::{UiTheme, UiThemeId};
 pub use style::typography::{
     CodeFontFamily, DEFAULT_CODE_FONT_SIZE, DEFAULT_UI_FONT_SIZE, MAX_CODE_FONT_SIZE,
-    MAX_UI_FONT_SIZE, MIN_CODE_FONT_SIZE, MIN_UI_FONT_SIZE, TypographyConfig, UiFontFamily,
-    UiMetrics, code_font_id, muted_caption, page_heading, panel_title, panel_title_accent,
-    panel_title_style, section_heading, section_heading_style, small_mono_font_id, ui_bold_family,
+    MAX_UI_FONT_SIZE, MIN_CODE_FONT_SIZE, MIN_UI_FONT_SIZE, TYPOGRAPHY_VERSION, TypographyConfig,
+    UiFontFamily, UiMetrics, code_font_id, migrate_typography, muted_caption, page_heading,
+    panel_title, panel_title_accent, panel_title_style, section_heading, section_heading_style,
+    small_mono_font_id, ui_bold_family,
 };
 pub use waveform::state::{
     BodeDisplayMode, WaveformPaneConfig, WaveformThemeChoice, WaveformTraceConfig, WaveformUiState,

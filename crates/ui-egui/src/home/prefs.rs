@@ -13,8 +13,9 @@ use crate::components::select::Select;
 use crate::home::thumbs::PrefsCategory;
 use crate::style::theme::{UiTheme, UiThemeId};
 use crate::style::typography::{
-    CodeFontFamily, MAX_CODE_FONT_SIZE, MAX_UI_FONT_SIZE, MIN_CODE_FONT_SIZE, MIN_UI_FONT_SIZE,
-    UiFontFamily, muted_caption, page_heading, panel_title, section_heading, small_mono_font_id,
+    CodeFontFamily, HEADER_SIZE_RANGE, LABEL_SIZE_RANGE, MAX_CODE_FONT_SIZE, MAX_UI_FONT_SIZE,
+    MIN_CODE_FONT_SIZE, MIN_UI_FONT_SIZE, SUB_HEADER_SIZE_RANGE, UiFontFamily, muted_caption,
+    page_heading, panel_title, section_heading, small_mono_font_id,
 };
 
 /// Categorized 2-pane `Preferences` view (`LOOK` / `WORK` / `RUNTIME`).
@@ -30,7 +31,17 @@ pub(crate) fn show_home_preferences(
         theme,
     ));
     ui.add_space(12.0);
+    preferences_body(ui_state, ui, theme, layout);
+}
 
+/// The categories and their settings, shared by the Home page and the
+/// floating panel that the top bar's gear opens over a document.
+pub(crate) fn preferences_body(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut egui::Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+) {
     let avail_w = ui.available_width().clamp(240.0, 960.0);
     let two_pane = avail_w >= 620.0;
     let active_cat = ui_state.home_ui.prefs_category;
@@ -182,6 +193,19 @@ fn render_prefs_appearance(
         ui_state.set_canvas_follows_theme(follow);
     }
     layout.register_rect("prefs.palette.follow", follow_resp.rect);
+
+    ui.add_space(12.0);
+    ui.separator();
+    ui.add_space(10.0);
+    ui.label(section_heading("Canvas", theme));
+    ui.add_space(6.0);
+    let hint = ui
+        .checkbox(
+            &mut ui_state.empty_canvas_hint,
+            "Show first steps on an empty document",
+        )
+        .on_hover_text("Place part, Wire and Open example while nothing is drawn");
+    layout.register_rect("prefs.empty_canvas_hint", hint.rect);
 }
 
 fn render_prefs_typography(
@@ -224,52 +248,85 @@ fn render_prefs_typography(
 
     ui.label(section_heading("Scale & Sizing", theme));
     ui.add_space(6.0);
-    ui.horizontal_wrapped(|ui| {
-        ui.label("UI Base Size:");
-        for (preset_label, preset_size) in [
-            ("Compact (13)", 13.0_f32),
-            ("Default (14)", 14.0_f32),
-            ("Medium (16)", 16.0_f32),
-            ("Large (18)", 18.0_f32),
-        ] {
-            let selected = (ui_state.typography.ui_size - preset_size).abs() < 0.25;
-            if ui.selectable_label(selected, preset_label).clicked() {
-                ui_state.set_ui_font_size(preset_size);
-            }
-        }
-        let mut ui_size = ui_state.typography.ui_size;
-        if ui
-            .add(
+    Form::new("prefs_sizes").show(ui, |form| {
+        form.row("UI Base Size:", |ui| {
+            let mut ui_size = ui_state.typography.ui_size;
+            let slider = ui.add_enabled(
+                !ui_state.typography.compact,
                 egui::Slider::new(&mut ui_size, MIN_UI_FONT_SIZE..=MAX_UI_FONT_SIZE)
                     .step_by(0.5)
                     .suffix(" pt"),
-            )
-            .changed()
-        {
-            ui_state.set_ui_font_size(ui_size);
+            );
+            if slider.changed() {
+                ui_state.set_ui_font_size(ui_size);
+            }
+            layout.register("prefs.font.ui_size");
+            let compact = ui
+                .checkbox(&mut ui_state.typography.compact, "Compact (12 pt)")
+                .on_hover_text("Smaller text with tighter spacing and bars");
+            layout.register_rect("prefs.font.compact", compact.rect);
+        });
+        for (label, id, range, which) in [
+            ("Headers:", "prefs.font.header", HEADER_SIZE_RANGE, 0),
+            (
+                "Sub-headers:",
+                "prefs.font.sub_header",
+                SUB_HEADER_SIZE_RANGE,
+                1,
+            ),
+            ("Labels:", "prefs.font.label", LABEL_SIZE_RANGE, 2),
+        ] {
+            let roles = ui_state.typography.roles();
+            let typo = &mut ui_state.typography;
+            let (slot, current) = match which {
+                0 => (&mut typo.header_size, roles.header),
+                1 => (&mut typo.sub_header_size, roles.sub_header),
+                _ => (&mut typo.label_size, roles.label),
+            };
+            form.row(label, |ui| {
+                let mut auto = slot.is_none();
+                if ui
+                    .checkbox(&mut auto, "Auto")
+                    .on_hover_text("Follow the base size")
+                    .changed()
+                {
+                    *slot = (!auto).then_some(current);
+                }
+                let mut size = slot.unwrap_or(current);
+                if ui
+                    .add_enabled(
+                        !auto,
+                        egui::Slider::new(&mut size, range.0..=range.1)
+                            .step_by(0.5)
+                            .suffix(" pt"),
+                    )
+                    .changed()
+                {
+                    *slot = Some(size);
+                }
+            });
+            layout.register(id);
         }
-        layout.register("prefs.font.ui_size");
+        form.row("Code Font Size:", |ui| {
+            let mut code_size = ui_state.typography.code_size;
+            if ui
+                .add(
+                    egui::Slider::new(&mut code_size, MIN_CODE_FONT_SIZE..=MAX_CODE_FONT_SIZE)
+                        .step_by(0.5)
+                        .suffix(" pt"),
+                )
+                .changed()
+            {
+                ui_state.set_code_font_size(code_size);
+            }
+            layout.register("prefs.font.code_size");
+        });
     });
     ui.add_space(4.0);
-    ui.horizontal_wrapped(|ui| {
-        ui.label("Code Font Size:");
-        let mut code_size = ui_state.typography.code_size;
-        if ui
-            .add(
-                egui::Slider::new(&mut code_size, MIN_CODE_FONT_SIZE..=MAX_CODE_FONT_SIZE)
-                    .step_by(0.5)
-                    .suffix(" pt"),
-            )
-            .changed()
-        {
-            ui_state.set_code_font_size(code_size);
-        }
-        layout.register("prefs.font.code_size");
-        if ui.button("Reset Fonts").clicked() {
-            ui_state.reset_typography();
-        }
-        layout.register("prefs.font.reset");
-    });
+    if ui.button("Reset Fonts").clicked() {
+        ui_state.reset_typography();
+    }
+    layout.register("prefs.font.reset");
 
     ui.add_space(10.0);
     Frame::new()
@@ -297,17 +354,21 @@ fn render_prefs_navigation(
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
 ) {
-    ui.label(section_heading("Canvas Navigation Preset", theme));
+    ui.label(section_heading("Canvas Navigation", theme));
     ui.add_space(6.0);
-    let presets = Segmented::new(Some(ui_state.navigation.preset))
-        .options(NavigationPreset::all().map(|preset| (preset, preset.label())))
-        .show(ui, theme);
-    if let Some(preset) = presets.picked {
-        ui_state.navigation.apply_preset(preset);
-    }
-    for (preset, resp) in &presets.options {
-        layout.register_rect(format!("prefs.nav.{}", preset.slug()), resp.rect);
-    }
+    Form::new("prefs_nav").show(ui, |form| {
+        form.row("Preset:", |ui| {
+            let presets = Segmented::new(Some(ui_state.navigation.preset))
+                .options(NavigationPreset::all().map(|preset| (preset, preset.label())))
+                .show(ui, theme);
+            if let Some(preset) = presets.picked {
+                ui_state.navigation.apply_preset(preset);
+            }
+            for (preset, resp) in &presets.options {
+                layout.register_rect(format!("prefs.nav.{}", preset.slug()), resp.rect);
+            }
+        });
+    });
     ui.add_space(4.0);
     ui.label(muted_caption(ui_state.navigation.preset.summary(), theme));
     ui.add_space(8.0);
@@ -387,6 +448,7 @@ fn restore_preference_defaults(ui_state: &mut FerroSchemUi) {
         .navigation
         .apply_preset(NavigationPreset::default());
     ui_state.auto_fit_on_sim = true;
+    ui_state.empty_canvas_hint = true;
     ui_state.set_show_ai_features(false);
 }
 

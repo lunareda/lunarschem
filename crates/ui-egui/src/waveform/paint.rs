@@ -13,6 +13,7 @@ use ferroschem_waveform::{
 
 use crate::components::menu::mark_menu_open;
 use crate::style::theme::UiTheme;
+use crate::style::typography::{panel_title_style, section_heading_style};
 use crate::waveform::interact::{
     PaintHitRegions, PaneMapping, detect_context_zone, domain_x_at_screen,
     process_waveform_interactions, to_egui_rect,
@@ -305,12 +306,12 @@ fn paint_layout_into_egui(
     dataset: &WaveformDataset,
 ) {
     let style = painter.ctx().style();
-    let body_sz = egui::TextStyle::Body.resolve(&style).size;
-    let mono_sz = egui::TextStyle::Monospace.resolve(&style).size;
-    let plot_title_sz = (body_sz * 0.90).clamp(11.5, 16.0);
-    let plot_pane_title_sz = (body_sz * 0.85).clamp(11.0, 15.0);
-    let plot_axis_sz = (mono_sz * 0.82).clamp(10.0, 14.0);
-    let plot_chip_sz = (mono_sz * 0.78).clamp(9.5, 13.0);
+    // Shared size roles (phase 9): header for the plot title, sub-header for pane titles,
+    // label for axes and legend chips.
+    let plot_title_sz = panel_title_style().resolve(&style).size;
+    let plot_pane_title_sz = section_heading_style().resolve(&style).size;
+    let plot_axis_sz = egui::TextStyle::Small.resolve(&style).size;
+    let plot_chip_sz = plot_axis_sz;
 
     let pal = layout.palette;
     let outer = Rect::from_min_size(origin, Vec2::new(layout.width as f32, layout.height as f32));
@@ -500,9 +501,8 @@ fn paint_layout_into_egui(
         if pane.polylines.is_empty() {
             let wrap_w = (pane_rect.width() - 24.0).max(120.0);
             let galley = painter.layout(
-                "Empty pane — click a signal, probe a net, or right-click to add a trace"
-                    .to_owned(),
-                FontId::proportional(11.5),
+                "Empty pane: click a signal, probe a net, or right-click to add a trace".to_owned(),
+                FontId::proportional(plot_axis_sz),
                 to_color32(pal.text_muted),
                 wrap_w,
             );

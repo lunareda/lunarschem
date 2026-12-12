@@ -19,8 +19,10 @@ use crate::library::component_picker::show_component_picker;
 use crate::shell::canvas_windows_ui::show_canvas_windows;
 use crate::shell::close_prompt::show_close_prompt;
 use crate::shell::command_palette::show_command_palette;
+use crate::shell::empty_hint::show_empty_canvas_hint;
 use crate::shell::panels_ui::{restack_floating, show_docks, show_floating, show_panel_tab};
 use crate::shell::pinned_ui::show_pinned;
+use crate::shell::preferences_panel::show_preferences_panel;
 use crate::shell::windows_ui::show_panel_windows;
 use crate::shell::{
     show_bottom_nav_pill, show_floating_ribbon, show_history_scrubber, show_top_app_bar,
@@ -171,6 +173,7 @@ impl FerroSchemUi {
             show_pinned(self, ctx, theme, bounds, layout);
             restack_floating(self, ctx);
             show_command_palette(self, ctx, theme, bounds, layout);
+            show_preferences_panel(self, ctx, theme, bounds, layout);
             self.show_main_toasts(ctx, theme, bounds, layout);
             return;
         }
@@ -181,6 +184,7 @@ impl FerroSchemUi {
         let (canvas_rect_captured, indexed) = self.show_canvas(ctx, docked, layout);
         self.collapse_side_cards_when_narrow(canvas_rect_captured.width());
 
+        show_empty_canvas_hint(self, ctx, theme, canvas_rect_captured, layout);
         show_floating_ribbon(self, ctx, theme, canvas_rect_captured, layout);
         // Drafts follow the selection even while the Inspector is collapsed.
         self.sync_inspector_drafts();
@@ -205,6 +209,7 @@ impl FerroSchemUi {
         show_floating(self, ctx, theme, PanelId::ScriptConsole, canvas, layout);
         show_pinned(self, ctx, theme, canvas, layout);
         show_command_palette(self, ctx, theme, canvas_rect_captured, layout);
+        show_preferences_panel(self, ctx, theme, canvas_rect_captured, layout);
         show_component_picker(self, ctx, theme, canvas_rect_captured, layout);
         show_floating(self, ctx, theme, PanelId::Waveforms, canvas, layout);
         restack_floating(self, ctx);

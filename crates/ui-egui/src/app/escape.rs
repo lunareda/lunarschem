@@ -27,6 +27,7 @@ enum EscapeAction {
     CloseAxisDialog,
     ClosePicker,
     ClosePalette,
+    ClosePreferences,
     ClosePanel(FloatingId),
     /// egui has already closed a menu or taken focus from a field.
     LeaveToEgui,
@@ -46,6 +47,7 @@ struct EscapeContext {
     popup: bool,
     picker: bool,
     palette: bool,
+    preferences: bool,
     text_focus: Option<TextFocus>,
     canvas_work: bool,
     tool_active: bool,
@@ -70,6 +72,7 @@ fn escape_action(cx: &EscapeContext) -> Option<EscapeAction> {
         cx.palette.then_some(A::ClosePalette),
         focused_panel.map(A::ClosePanel),
         cx.text_focus.map(|_| A::LeaveToEgui),
+        cx.preferences.then_some(A::ClosePreferences),
         cx.canvas_work.then_some(A::CancelCanvasWork),
         cx.tool_active.then_some(A::SelectTool),
         cx.front_floating.map(A::ClosePanel),
@@ -104,6 +107,7 @@ impl FerroSchemUi {
             popup,
             picker: canvas && self.component_picker.open,
             palette: workspace && self.command_palette_open,
+            preferences: workspace && self.preferences_open,
             text_focus: self.text_focus.filter(|focus| match *focus {
                 TextFocus::FloatingPanel(id) => expanded(id),
                 TextFocus::Elsewhere => true,
@@ -161,6 +165,7 @@ impl FerroSchemUi {
                 self.command_palette_open = false;
                 self.command_palette_query.clear();
             }
+            EscapeAction::ClosePreferences => self.preferences_open = false,
             EscapeAction::ClosePanel(FloatingId::Main(id)) => self.close_panel(id),
             EscapeAction::ClosePanel(FloatingId::Pinned(key)) => {
                 self.close_pinned(key);

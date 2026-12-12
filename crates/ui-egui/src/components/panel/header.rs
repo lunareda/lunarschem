@@ -48,11 +48,7 @@ pub(super) fn show_header<C>(
     let title_w = if parts.title {
         // A side card is too narrow for a generous estimate: measure the title
         // in the size it is drawn in.
-        let style = if spec.side.is_some() {
-            panel_title_style()
-        } else {
-            TextStyle::Heading
-        };
+        let style = panel_title_style();
         let galley = ui.painter().layout_no_wrap(
             spec.header_title.to_owned(),
             style.resolve(ui.style()),
@@ -82,7 +78,7 @@ pub(super) fn show_header<C>(
                 ui.painter()
                     .layout_no_wrap(
                         text.to_owned(),
-                        TextStyle::Heading.resolve(ui.style()),
+                        panel_title_style().resolve(ui.style()),
                         theme.text_primary,
                     )
                     .size()

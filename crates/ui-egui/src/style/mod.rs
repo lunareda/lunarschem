@@ -3,5 +3,6 @@
 
 pub mod icons;
 mod icons_parts;
+pub mod text_roles;
 pub mod theme;
 pub mod typography;

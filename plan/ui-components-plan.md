@@ -1,6 +1,6 @@
 # UI Component Library Plan (`crates/ui-egui`)
 
-Status: **Phases 1 to 7, most of phase 8, the small session, the data loss bug and schematic windows done (2026-12-12)**. Next: phase 9.
+Status: **Phases 1 to 7, most of phases 8 and 9, the small session, the data loss bug and schematic windows done (2026-12-12)**. Next: the user's hand check, then what phases 8 and 9 left for later.
 Branch scope (user, 2026-12-12): every open item in `STATUS.md` up to and including phase 4, then phase 5
 (toolbar redesign), phase 6 (start page), phase 7 (default theme), phase 8 (advanced waveform viewer) and phase 9 (UI polish). M11 (layout viewer, DRC/LVS/PEX) is out of scope for this branch.
 Branch: `refactor/ui-components`.
@@ -542,7 +542,8 @@ the FFT on a pure tone, and loading a damaged saved view.
 4. Should digital lanes and buses (step 6) come before sweeps and comparison (step 5)?
 
 ## Phase 9: UI polish (agreed with the user 2026-12-12)
-Status: planned, starts after phase 8. This section is the full brief; it needs nothing else from the chat.
+Status: done in part (2026-12-12): 9.1 to 9.4, 9.6 and 9.7 built; 9.5, the optional status bar, is left for
+later. Defaults taken for the open questions are listed in `STATUS.md` item 11. This section is the full brief; it needs nothing else from the chat.
 Describe features only: no product names in this plan, the code or commit messages (`cargo xtask brand-check`).
 The waveform toolbar with icons and menus, also agreed in this round, is
 [phase 8 step 1](#phase-8-advanced-waveform-viewer-agreed-with-the-user-2026-12-12) and is not repeated here.
@@ -684,7 +685,8 @@ The waveform toolbar with icons and menus, also agreed in this round, is
   4. Saved prefs cannot tell a user who picked Inter from one who kept the default: move everyone on
      Inter to the new default (planned), or only new installs?
   5. With egui's single Light weight, are headers distinct enough, or should the app bundle the
-     matching Ubuntu Medium (same licence) for headings?
+     matching Ubuntu Medium (same licence) for headings? **Answered (user, 2026-12-12): bundle Ubuntu
+     Medium for bold headings.**
 
 ### Order and tests
 Do 9.1 to 9.7 in order; each is one or two commits. Tests stay within the `AGENTS.md` budget: one for the

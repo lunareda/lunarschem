@@ -12,6 +12,7 @@ use egui::{
     WidgetType,
 };
 
+use crate::style::icons::{IconId, paint_icon};
 use crate::style::theme::UiTheme;
 
 /// One row of a [`SelectList`].
@@ -21,6 +22,11 @@ pub struct ListRow<'a> {
     /// Muted text on the right, such as a category or a shortcut.
     pub trailing: Option<&'a str>,
     pub enabled: bool,
+    /// Leave room for an icon before the label, and draw this one if set.
+    pub icon_slot: bool,
+    pub icon: Option<IconId>,
+    /// A muted group label drawn above the first row of each group.
+    pub section: Option<&'a str>,
 }
 
 impl<'a> ListRow<'a> {
@@ -29,7 +35,24 @@ impl<'a> ListRow<'a> {
             label,
             trailing: None,
             enabled: true,
+            icon_slot: false,
+            icon: None,
+            section: None,
         }
+    }
+
+    /// An icon before the label. `None` keeps the space, so labels line up.
+    #[must_use]
+    pub fn icon(mut self, icon: Option<IconId>) -> Self {
+        self.icon_slot = true;
+        self.icon = icon;
+        self
+    }
+
+    #[must_use]
+    pub fn section(mut self, label: &'a str) -> Self {
+        self.section = Some(label);
+        self
     }
 
     #[must_use]
@@ -124,7 +147,19 @@ impl SelectList {
             }
         }
         let scroll_to = out.selected;
+        let mut last_section = None;
         for (index, row) in rows.iter().enumerate() {
+            if row.section.is_some() && row.section != last_section {
+                if let Some(section) = row.section {
+                    ui.add_space(if index == 0 { 0.0 } else { 4.0 });
+                    ui.label(
+                        egui::RichText::new(section)
+                            .text_style(TextStyle::Small)
+                            .color(theme.text_muted),
+                    );
+                }
+                last_section = row.section;
+            }
             let is_selected = current == Some(index);
             let response = ui
                 .add_enabled_ui(row.enabled, |ui| {
@@ -209,8 +244,20 @@ fn paint_row(ui: &mut Ui, row: &ListRow<'_>, selected: bool, theme: &UiTheme) ->
         };
         let font = TextStyle::Button.resolve(ui.style());
         let painter = ui.painter_at(rect);
+        let mut label_x = 6.0;
+        if row.icon_slot {
+            let side = (height - 6.0).max(8.0);
+            if let Some(icon) = row.icon {
+                let icon_rect = egui::Rect::from_center_size(
+                    rect.left_center() + Vec2::new(6.0 + side / 2.0, 0.0),
+                    Vec2::splat(side),
+                );
+                paint_icon(&painter, icon_rect, icon, text_color);
+            }
+            label_x += side + 6.0;
+        }
         painter.text(
-            rect.left_center() + Vec2::new(6.0, 0.0),
+            rect.left_center() + Vec2::new(label_x, 0.0),
             Align2::LEFT_CENTER,
             row.label,
             font.clone(),

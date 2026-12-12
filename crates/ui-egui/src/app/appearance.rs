@@ -122,7 +122,7 @@ impl FerroSchemUi {
         self.typography.code_font = font;
     }
 
-    /// Set the base UI font size (clamped to `[12.0, 20.0]`).
+    /// Set the base UI font size (clamped to `[10.0, 15.0]`).
     pub fn set_ui_font_size(&mut self, size: f32) {
         self.typography.set_ui_size(size);
     }

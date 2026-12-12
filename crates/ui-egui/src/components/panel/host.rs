@@ -17,7 +17,7 @@ use super::spec::{PanelAnchor, PanelSpec};
 use super::state::{DockSide, PanelPlacement, PanelState};
 use crate::app::types::ShellLayoutSnapshot;
 use crate::style::theme::UiTheme;
-use crate::style::typography::{DEFAULT_UI_FONT_SIZE, panel_title};
+use crate::style::typography::{DEFAULT_UI_FONT_SIZE, panel_title, panel_title_style};
 
 /// Something the user asked of a panel. Apply with `PanelLayout::apply_event`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -432,7 +432,7 @@ pub(super) fn show_instance_title(
         ui,
         Some(TextWrapMode::Truncate),
         max_width,
-        TextStyle::Heading,
+        panel_title_style(),
     );
     let size = Vec2::new(galley.size().x, ui.spacing().interact_size.y);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
