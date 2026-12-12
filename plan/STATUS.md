@@ -362,7 +362,7 @@
 
 ## Immediate Next Slice
 - **UI component library, branch `refactor/ui-components` (scope set by the user, 2026-12-12):** every open item below, through phase 4, then phase 5. M11 is out of scope for this branch. The user checks the result once phase 5 is done. In this order:
-  1. Fix the known data loss bug in descended subcircuits (see Active Focus; in progress in its own session).
+  1. ~~Fix the known data loss bug in descended subcircuits~~ Done (steps 1 and 2, see Active Focus).
   2. Schematic windows: a schematic canvas in its own OS window ([plan](./ui-components-plan.md), "After phase 2").
   3. Left for later from phase 2: `ferroschem-cli` writes designs directly (`assets.rs write_file_with_dirs`) instead of the atomic save; make `ui.layout.reset` reachable for agents; split long files (`storage.rs`, `file_io.rs`, `app/mod.rs`, `platform_io.rs`); edge tabs and toolbars overlap with 20 pt text on a canvas under 400 pt high; a lone tab has no close button; a drag at the very top of a floating panel's header resizes it.
   4. Known from phase 1.5: in the main window Esc closes the axis dialog before an open menu; two `crates/script` tests need the gitignored `reference/xschem`, so a fresh clone cannot run them; docs use absolute `file:///` links.
