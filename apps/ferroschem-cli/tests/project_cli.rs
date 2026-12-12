@@ -140,3 +140,54 @@ fn netlist_cli_autodiscovers_xschemrc_and_respects_toml_norcfile_and_strict()
     assert!(!named.status.success());
     Ok(())
 }
+
+/// Some PDKs compute the type of a cell and keep its sheet in `sch/` beside `sym/`. Without both,
+/// the netlist calls a cell that it never defines.
+#[test]
+fn a_cell_with_a_computed_type_and_its_sheet_in_another_folder_is_defined()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = TempDirGuard::new("cells")?;
+    let symbols = dir.path().join("cells").join("sym").join("xschem");
+    let sheets = dir.path().join("cells").join("sch").join("xschem");
+    let design = dir.path().join("design");
+    for folder in [&symbols, &sheets, &design] {
+        fs::create_dir_all(folder)?;
+    }
+    fs::write(
+        symbols.join("inv.sym"),
+        "v {xschem version=3.4.8 file_version=1.2}\nK {type=\"tcleval([symtype])\" format=\"@name @pinlist @symname\" template=\"name=x1\"}\n",
+    )?;
+    fs::write(
+        sheets.join("inv.sch"),
+        "v {xschem version=3.4.8 file_version=1.2}\n",
+    )?;
+    let rc = dir.path().join("rc");
+    fs::write(
+        &rc,
+        format!(
+            "append XSCHEM_LIBRARY_PATH :{}\nproc symtype {{}} {{ return subcircuit }}\n",
+            symbols.display()
+        ),
+    )?;
+    let sheet = design.join("top.sch");
+    fs::write(
+        &sheet,
+        "v {xschem version=3.4.8 file_version=1.2}\nC {inv.sym} 0 0 0 0 {name=x1}\n",
+    )?;
+    let run = || {
+        cli_cmd()
+            .arg("netlist")
+            .arg(&sheet)
+            .arg("--rcfile")
+            .arg(&rc)
+            .output()
+    };
+    let out = run()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains(".subckt inv"), "{text}");
+
+    // A sheet that is really missing is reported.
+    fs::remove_file(sheets.join("inv.sch"))?;
+    assert!(String::from_utf8_lossy(&run()?.stderr).contains("inv.sym"));
+    Ok(())
+}

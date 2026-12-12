@@ -112,6 +112,12 @@ pub fn parse_template_props(template: &str) -> Properties {
             continue;
         }
         rest = &rest[1..];
+        // `key= value` is allowed, as in a property block. `key=` before another pair is empty.
+        let next = rest.trim_start_matches(char::is_whitespace);
+        let word_end = next.find(char::is_whitespace).unwrap_or(next.len());
+        if next.starts_with('"') || !next[..word_end].contains('=') {
+            rest = next;
+        }
 
         let (value, after) = if let Some(quoted_rest) = rest.strip_prefix('"') {
             read_quoted_template_value(quoted_rest)
@@ -177,9 +183,11 @@ mod tests {
     #[test]
     fn parses_template_props_with_newlines_and_quotes() {
         let props = parse_template_props(
-            "name=l1 name=l2 author=\"Stefan Schippers\"\nvalue=\"6.386\n+ TC1=0.1\"",
+            "name=l1 model= dac_buff empty=\nname=l2 author=\"Stefan Schippers\"\nvalue=\"6.386\n+ TC1=0.1\"",
         );
         assert_eq!(props.get("name"), Some("l1"));
+        assert_eq!(props.get("model"), Some("dac_buff"));
+        assert_eq!(props.get("empty"), Some(""));
         assert_eq!(props.get("author"), Some("Stefan Schippers"));
         assert_eq!(props.get("value"), Some("6.386\n+ TC1=0.1"));
     }

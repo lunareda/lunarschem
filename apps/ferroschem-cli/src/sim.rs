@@ -190,6 +190,9 @@ pub(crate) fn parse_sim_args(args: &[String]) -> Result<SimCliArgs, String> {
                     step,
                 });
             }
+            "--no-currents" => {
+                config.save_currents = false;
+            }
             "--timeout" => {
                 let secs_str = next_val(args, &mut i, "--timeout")?;
                 let secs = secs_str

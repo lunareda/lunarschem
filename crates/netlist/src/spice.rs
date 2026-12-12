@@ -770,6 +770,23 @@ fn emit_sheet_instances(
             .get("spice_sym_def")
             .or_else(|| sym.props.get("spice_sym_def"))
             .is_some_and(|s| !s.trim().is_empty());
+        // A PDK may compute the type (`type=tcleval([symtype])`). When that fails, the cell would
+        // be called but never defined, so the failure is reported.
+        let computed_type = match sym_type {
+            Some(raw) if raw.starts_with("tcleval(") => Some(eval_inline_if_needed(
+                raw,
+                state.evaluator.as_deref_mut(),
+                idx,
+                Some(inst),
+                Some(sym),
+                schematic_name,
+                &hier_path,
+                strict_scripts,
+                &mut state.diagnostics,
+            )?),
+            _ => None,
+        };
+        let sym_type = computed_type.as_deref().map(str::trim).or(sym_type);
         if sym_type == Some("subcircuit") || has_sym_def {
             let is_primitive = sym.props.get("spice_primitive").is_some_and(is_truthy);
             let is_lvs_primitive =
@@ -925,7 +942,8 @@ fn emit_subcircuit_recursive(
 
     let _ = write!(out, "{subckt_kw} {subckt_name}");
     let header_ports = subcircuit_port_names(sym, state.effective_lvs_netlist);
-    if !header_ports.is_empty() {
+    if !header_ports.is_empty() || sym.pins.is_empty() {
+        // Without pins on the symbol its instances connect nothing, so the cell has no ports.
         for sig in header_ports {
             let _ = write!(out, " {sig}");
         }

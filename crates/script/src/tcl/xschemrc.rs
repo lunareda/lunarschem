@@ -346,6 +346,10 @@ proc sky130_display_fet_params {instname} {
         );
         assert_eq!(res_val, Ok("R=0.625".into()));
 
+        // A formula that only the simulator can calculate keeps the braces it needs there.
+        let formula = interp.eval_inline("tcleval(a=[ev7 { 1.0u * 2.0u }])", &vfs, &mut host);
+        assert_eq!(formula, Ok("a={ 1.0u * 2.0u }".into()));
+
         let cond = interp.eval_inline(
             "tcleval([if {$IGNORE == 1} {return {true}} else {return {false}}])",
             &vfs,

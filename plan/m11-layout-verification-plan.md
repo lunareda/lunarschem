@@ -1,7 +1,7 @@
 # M11 plan: layout files, DRC, LVS and parasitic extraction
 
-Status: **steps 1 to 4 done (2026-12-13); step 5 next.** Branch: `feat/m11-layout-verification`, created from
-`refactor/ui-components` at `2891085`.
+Status: **steps 1 to 5 done (2026-12-13).** Results of step 5: [stress report](./m11-stress-report.md).
+Branch: `feat/m11-layout-verification`, created from `refactor/ui-components` at `2891085`.
 Scope (user, 2026-12-13): steps 1 to 4, then step 5, an end-to-end stress test with the locally installed
 tools, the PDKs and open-source designs. Decisions: [ADR 0010](./adr/0010-scripting-pdk-parity-and-signoff-roadmap.md)
 section 3 and [ADR 0020](./adr/0020-layout-view-and-verify-crates.md).
@@ -123,11 +123,12 @@ Magic 8.3.589 and KLayout 0.30.5, so a tool version difference is a possible cau
 | IHP SG13G2 | yes | yes | yes | yes |
 | GF180MCU D | yes | yes | yes | yes |
 
-The files exist; none of the decks has been run yet.
+All were run except the KLayout LVS decks. The GF180MCU DRC deck does not finish in KLayout.
 
 ## Not in this plan
 The layout viewer, the DRC and LVS panels and click-to-probe in the UI. They follow once
 `refactor/ui-components` is merged. Steps 2 and 3 already return the nets, instances and positions they need.
 
 ## Next slice
-Step 5: the stress test.
+The user decides open points 1 and 2 of the [stress report](./m11-stress-report.md). Then the layout UI,
+once `refactor/ui-components` is merged.

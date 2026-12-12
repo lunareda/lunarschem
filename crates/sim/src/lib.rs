@@ -94,7 +94,7 @@ pub enum SimError {
     BackendUnavailable(String),
     #[error("simulation execution failed: {0}")]
     ExecutionFailed(String),
-    #[error("simulation timed out after {timeout_ms} ms")]
+    #[error("simulation stopped at its time limit of {} s; a higher limit lets it finish", *timeout_ms as f64 / 1000.0)]
     Timeout { timeout_ms: u64 },
     #[error("waveform error: {0}")]
     Waveform(#[from] ferroschem_waveform::WaveformError),

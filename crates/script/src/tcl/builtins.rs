@@ -43,16 +43,18 @@ pub(super) fn dispatch_builtin(
             let expr_str = args.join(" ");
             let pr = ev_precision(interp);
             let limits = interp.limits;
-            Ok(ev_with_vars(&expr_str, pr, &limits, &mut |k, idx| {
+            let value = ev_with_vars(&expr_str, pr, &limits, &mut |k, idx| {
                 interp.get_var(k, idx, vfs)
-            }))
+            });
+            Ok(formula_or_value(value, &expr_str, args))
         }
         "ev7" => {
             let expr_str = args.join(" ");
             let limits = interp.limits;
-            Ok(ev7_with_vars(&expr_str, &limits, &mut |k, idx| {
+            let value = ev7_with_vars(&expr_str, &limits, &mut |k, idx| {
                 interp.get_var(k, idx, vfs)
-            }))
+            });
+            Ok(formula_or_value(value, &expr_str, args))
         }
         "ev0" => {
             let expr_str = args.join(" ");
@@ -1174,6 +1176,16 @@ fn cmd_regsub(interp: &mut TclInterp, args: &[String]) -> Result<String, ScriptE
         Ok(i64::from(re.is_match(text)).to_string())
     } else {
         Ok(replaced)
+    }
+}
+
+/// What cannot be calculated comes back the way xschem gives it, as a Tcl list. The braces matter:
+/// `a={ 1.0u * 2.0u }` is a formula for ngspice, and without them it is three words.
+fn formula_or_value(value: String, formula: &str, args: &[String]) -> String {
+    if value == formula {
+        format_tcl_list(args)
+    } else {
+        value
     }
 }
 

@@ -34,6 +34,17 @@ pub(crate) fn build_search_dirs(input: Option<&Path>, lib_dirs: &[PathBuf]) -> V
         });
     }
     search_dirs.extend(lib_dirs.iter().cloned());
+    // A PDK may keep the sheets of its cells apart: `<cells>/sym/xschem` and `<cells>/sch/xschem`.
+    for dir in lib_dirs {
+        if let (Some(tool), Some(sym)) = (dir.file_name(), dir.parent())
+            && sym.file_name().is_some_and(|name| name == "sym")
+        {
+            let sheets = sym.with_file_name("sch").join(tool);
+            if sheets.is_dir() {
+                search_dirs.push(sheets);
+            }
+        }
+    }
     search_dirs
 }
 

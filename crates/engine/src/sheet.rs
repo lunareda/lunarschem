@@ -586,9 +586,12 @@ mod tests {
             K {type=subcircuit format=\"@name @pinlist @symname\"}\n\
             B 5 -22.5 -2.5 -17.5 2.5 {name=A dir=in name=p2}\n\
             B 5 17.5 -2.5 22.5 2.5 {name=Y dir=out}\n";
+        let no_pins = "v {xschem version=3.4.8 file_version=1.2}\n\
+            K {type=subcircuit format=\"@name @pinlist @symname\"}\n";
         let top = "v {xschem version=3.4.8 file_version=1.2}\n\
             C {amp.sch} 0 0 0 0 {name=x1}\n\
             C {tcleval([file join $here amp.sym])} 20 300 0 0 {name=x2}\n\
+            C {bare.sym} 0 600 0 0 {name=x3}\n\
             N -150 0 -100 0 {lab=IN}\nN 100 0 150 0 {lab=OUT}\n\
             N -50 300 0 300 {lab=IN}\nN 40 300 90 300 {lab=OUT}\n";
         let mut s = Session::new();
@@ -597,12 +600,19 @@ mod tests {
             ("lib.register_symbol", "amp.sym", symbol),
             ("lib.register_symbol", "amp.sch", sheet),
             ("lib.register_schematic", "amp.sch", sheet),
+            ("lib.register_symbol", "bare.sym", no_pins),
+            ("lib.register_schematic", "bare.sch", sheet),
         ] {
             s.execute(cmd, &json!({ "name": name, "text": text }))?;
         }
         let out = s.execute("netlist.spice", &json!({}))?;
         let text = out.get("spice").and_then(Value::as_str).unwrap_or_default();
-        for line in ["x1 IN OUT amp\n", "x2 IN OUT amp\n", ".subckt amp A Y\n"] {
+        for line in [
+            "x1 IN OUT amp\n",
+            "x2 IN OUT amp\n",
+            ".subckt amp A Y\n",
+            ".subckt bare\n",
+        ] {
             assert!(text.contains(line), "{line}{text}");
         }
         Ok(())

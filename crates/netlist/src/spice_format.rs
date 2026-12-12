@@ -669,7 +669,7 @@ fn format_spice_instance_inner<'e>(
             push_raw_nonempty_lines(&expanded, &mut lines);
         } else {
             expanded = eval_expr(&expanded);
-            push_normalized_lines(&expanded, &mut lines);
+            push_normalized_lines(&expanded, elem_idx, &mut lines);
         }
     }
 
@@ -1282,6 +1282,15 @@ fn resolve_prop_for_depth<'a>(
     key: &str,
     depth: usize,
 ) -> Option<&'a str> {
+    if key == "extra" {
+        // On the symbol itself `extra` lists its additional pins. Only a value that the instance
+        // or the template gives belongs in the line.
+        return ctx
+            .inst
+            .props
+            .get(key)
+            .or_else(|| ctx.template_props.get(key));
+    }
     if depth == 0 {
         resolve_prop(ctx.inst, ctx.sym, ctx.template_props, key)
     } else {
@@ -1398,7 +1407,51 @@ fn join_word_prefix(line: &str) -> Cow<'_, str> {
     }
 }
 
-fn push_normalized_lines(expanded: &str, out: &mut Vec<String>) {
+/// The number in `?1` or `C=?1`, with the text before it. It says how many entries of the comma
+/// separated list that follows belong to each element of a vector instance; `?-1` is all of them.
+fn list_count(word: &str) -> Option<(&str, i64)> {
+    let (head, count) = word.rsplit_once('?')?;
+    if !(head.is_empty() || head.ends_with('=')) {
+        return None;
+    }
+    Some((head, count.parse().ok()?))
+}
+
+/// Give element `elem` its entries of every list marked with `?N`, as `spice.awk` of xschem does.
+fn share_out_lists(line: &str, elem: usize) -> Cow<'_, str> {
+    if !line.contains('?') || line.starts_with('*') {
+        return Cow::Borrowed(line);
+    }
+    let is_probe = line.starts_with('.');
+    let mut out: Vec<String> = Vec::new();
+    let mut words = line.split(' ');
+    while let Some(word) = words.next() {
+        let Some((head, count)) = list_count(word) else {
+            out.push(word.to_owned());
+            continue;
+        };
+        if is_probe {
+            continue;
+        }
+        let list: Vec<&str> = words.next().unwrap_or("").split(',').collect();
+        let count = usize::try_from(count)
+            .unwrap_or(list.len())
+            .min(MAX_LIST_SHARE);
+        let picked: Vec<&str> = (0..count)
+            .filter_map(|i| {
+                let at = elem.checked_mul(count)?.checked_add(i)?;
+                list.get(at % list.len()).copied()
+            })
+            .collect();
+        out.push(format!("{head}{}", picked.join(" ")));
+    }
+    Cow::Owned(out.join(" "))
+}
+
+/// Most entries of a list that one element can take.
+const MAX_LIST_SHARE: usize = 4096;
+
+fn push_normalized_lines(expanded: &str, elem: usize, out: &mut Vec<String>) {
     for line in expanded.lines() {
         let mut normalized = String::with_capacity(line.len());
         let mut prev_space = true;
@@ -1414,7 +1467,8 @@ fn push_normalized_lines(expanded: &str, out: &mut Vec<String>) {
             }
         }
         let prefixed = join_name_prefix(normalized.trim_end());
-        let trimmed = prefixed.as_ref();
+        let shared = share_out_lists(prefixed.as_ref(), elem);
+        let trimmed = shared.as_ref();
         if trimmed.is_empty() {
             continue;
         }
@@ -1728,7 +1782,8 @@ mod tests {
         }
         let mut coupling = Symbol::default();
         coupling.props.set("type", "coupler");
-        coupling.props.set("format", "@name @L1 @L2 @K");
+        coupling.props.set("format", "@name @L1 @L2 ?1 @K @extra");
+        coupling.props.set("extra", "VSSB"); // names a pin of the symbol, not a value for the line
         let mut lib = MemoryLibrary::new();
         lib.insert_symbol("clamp.sym", clamp);
         lib.insert_symbol("k.sym", coupling);
@@ -1747,7 +1802,12 @@ mod tests {
             (
                 "k.sym",
                 500.0,
-                vec![("name", "K1"), ("L1", "La"), ("L2", "Lb"), ("K", "0.9")],
+                vec![
+                    ("name", "K[1:0]"),
+                    ("L1", "La"),
+                    ("L2", "Lb"),
+                    ("K", "0.9,0.8"),
+                ],
             ),
         ] {
             let mut props = Properties::new();
@@ -1769,7 +1829,8 @@ mod tests {
             text.contains("X1 VDD gnd(0v) 600@100\nDX1 VDD 0 dx\n"),
             "{text}"
         );
-        assert!(text.contains("K1 La Lb 0.9\n"), "{text}");
+        // `?1` hands out one value of the list to each element.
+        assert!(text.contains("K[1] La Lb 0.9\nK[0] La Lb 0.8\n"), "{text}");
         Ok(())
     }
 
