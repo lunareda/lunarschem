@@ -3,12 +3,13 @@
 ```
 L0 core      canonical domain model (Document, Schematic, Symbol, Pin, LayerRole, Graphics)
 L0 waveform  format-agnostic waveform dataset, measurements, plot layout, SVG/PNG renderer (zero ferroschem-* deps; extract-ready for ferro-eda/ferrowave)
-L0/L1 layout-view (planned, ADR 0010) read-only GDSII / Magic / KLayout .lyrdb parser & cross-probe display list (extract-ready for ferrolayout)
+L0 layout-view read-only GDSII / Magic / KLayout .lyrdb readers & bounded display list (ADR 0020; extract-ready for ferrolayout)
 L1 format    pluggable codecs: format::xschem (.sch/.sym), format::native (.fsch/.fsym S-expr)
 L1 netlist   connectivity, SPICE/Verilog/VHDL netlisters operating on L0 core
 L1 render    Camera2d, LayerPalette, symbol expansion, Scene2d, SVG/PNG offscreen rasterizer
 L1 sim       ngspice Binary+ASCII .raw parser, deck prep & sanitization, SimBackend trait (+ native runner, OSDI/OpenVAF)
 L1 script    pure-Rust sandboxed Tcl (xschemrc/tcleval) & Lua (piccolo, lua(...) + ferroschem.*) + VFS/host traits
+L1 verify    DRC, LVS and extraction through Magic, KLayout and Netgen behind the ToolHost trait (ADR 0020)
 L2 engine    command registry, session, undo, AI-edit grouping + review queue
 L3 mcp       MCP JSON-RPC 2.0 server & localhost control channel (headless, zero UI deps)
 L3 assistant BYOA LLM protocol adapters, SecretStore trait & Sans-I/O tool loop (zero UI deps)

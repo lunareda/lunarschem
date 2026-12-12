@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Reading a layout file, and for Magic every cell file it needs.
+
+use ferroschem_layout_view::{Layout, MAX_GDS_BYTES, load_mag, parse_gds, parse_mag};
+
+use crate::{Pdk, ToolHost, VerifyError};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LayoutFormat {
+    Gds,
+    Mag,
+}
+
+/// A layout file on disk, split into the parts the tools ask for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LayoutSource {
+    pub path: String,
+    pub dir: String,
+    /// File name without its extension; for Magic this is also the cell's name.
+    pub stem: String,
+    pub format: LayoutFormat,
+}
+
+impl LayoutSource {
+    /// # Errors
+    /// When the file does not exist or is neither GDSII nor `.mag`.
+    pub fn find(host: &dyn ToolHost, path: &str) -> Result<Self, VerifyError> {
+        let full = host.resolve(path).ok_or_else(|| VerifyError::File {
+            path: path.to_owned(),
+            reason: "no such file".to_owned(),
+        })?;
+        let full = full.replace('\\', "/");
+        let (dir, file) = full.rsplit_once('/').unwrap_or((".", &full));
+        let (stem, ext) = file.rsplit_once('.').unwrap_or((file, ""));
+        let format = match ext.to_ascii_lowercase().as_str() {
+            "gds" | "gds2" | "gdsii" => LayoutFormat::Gds,
+            "mag" => LayoutFormat::Mag,
+            other => {
+                return Err(VerifyError::Invalid(format!(
+                    "not supported yet: layout file type `.{other}` (use .gds or .mag)"
+                )));
+            }
+        };
+        Ok(Self {
+            dir: dir.to_owned(),
+            stem: stem.to_owned(),
+            format,
+            path: full,
+        })
+    }
+}
+
+/// Read a layout with everything it refers to.
+///
+/// # Errors
+/// When the file is missing or broken.
+pub fn load_layout(
+    host: &dyn ToolHost,
+    source: &LayoutSource,
+    pdk: Option<&Pdk>,
+) -> Result<Layout, VerifyError> {
+    if source.format == LayoutFormat::Gds {
+        return Ok(parse_gds(&host.read_file(&source.path, MAX_GDS_BYTES)?)?);
+    }
+    let read = |path: &str| {
+        host.read_file(path, ferroschem_layout_view::mag::MAX_MAG_BYTES)
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
+    };
+    // Read the top file on its own first, so that a missing or unreadable file gets its real reason.
+    let top = read(&source.path)?;
+    let tech = parse_mag(&top)?.tech;
+    if let Some(pdk) = pdk
+        && !tech.is_empty()
+        && tech != pdk.tech
+    {
+        return Err(VerifyError::Invalid(format!(
+            "the layout is drawn for `{tech}`, not for PDK `{}`",
+            pdk.name
+        )));
+    }
+    let lambda = pdk.map_or(
+        if tech.starts_with("gf180") {
+            0.05
+        } else {
+            0.01
+        },
+        |p| p.lambda_um,
+    );
+    let mut fetch = |cell: &str, hint: Option<&str>| {
+        if cell == source.stem {
+            return Some(top.clone());
+        }
+        // A cell name becomes part of a path here, so it must not climb out of the folder.
+        if cell.contains(['/', '\\']) {
+            return None;
+        }
+        let hinted = hint.map(|h| folder(h, source, pdk));
+        hinted
+            .iter()
+            .chain(std::iter::once(&source.dir))
+            .chain(pdk.map(|p| p.mag_dirs.as_slice()).unwrap_or_default())
+            .find_map(|dir| read(&host.resolve(&format!("{dir}/{cell}.mag"))?).ok())
+    };
+    Ok(load_mag(&source.stem, lambda, &mut fetch)?)
+}
+
+/// A folder named in a `use` line: absolute, relative to the design, or starting at the PDK.
+fn folder(hint: &str, source: &LayoutSource, pdk: Option<&Pdk>) -> String {
+    if let Some(rest) = hint.strip_prefix("$PDKPATH")
+        && let Some(pdk) = pdk
+    {
+        return format!("{}/{}{rest}", pdk.root, pdk.name);
+    }
+    if hint.starts_with('/') {
+        hint.to_owned()
+    } else {
+        format!("{}/{hint}", source.dir)
+    }
+}

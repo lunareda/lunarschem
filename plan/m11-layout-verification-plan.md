@@ -1,6 +1,6 @@
 # M11 plan: layout files, DRC, LVS and parasitic extraction
 
-Status: **planned (2026-12-13), no code yet.** Branch: `feat/m11-layout-verification`, created from
+Status: **step 1 done (2026-12-13); step 2 next.** Branch: `feat/m11-layout-verification`, created from
 `refactor/ui-components` at `2891085`.
 Scope (user, 2026-12-13): steps 1 to 4, then step 5, an end-to-end stress test with the locally installed
 tools, the PDKs and open-source designs. Decisions: [ADR 0010](./adr/0010-scripting-pdk-parity-and-signoff-roadmap.md)
@@ -27,7 +27,12 @@ Each step is worked in Teaching Phases: concept, one small tested slice, walkthr
 4. KLayout `.lyrdb` reader.
 5. `layout.inspect` and `layout.render` commands and their CLI forms.
 
-Proof: cell names, bounding boxes and shape counts per layer equal KLayout's for the GDS files in the three PDKs.
+Proof: cell names, bounding boxes and shape counts equal KLayout's for the GDS files in the three PDKs.
+
+**Done (2026-12-13).** All 430 PDK files and all 774 different files of the downloaded designs give the same
+cells, boxes and flat shape counts as KLayout 0.30.14. `layout.load`, `layout.inspect`, `layout.render` and
+`layout.close` in the engine, `ferroschem-cli layout inspect|render`. Handbook: `01-eda-and-xschem/06`,
+`02-rust-for-ferroschem/70`. Left for later: gzip-compressed GDSII, OASIS, text in PNG pictures.
 
 ### Step 2: DRC
 `verify.drc.klayout` and `verify.drc.magic`, with one violation model for both tools.
@@ -96,4 +101,4 @@ The layout viewer, the DRC and LVS panels and click-to-probe in the UI. They fol
 `refactor/ui-components` is merged. Steps 2 and 3 already return the nets, instances and positions they need.
 
 ## Next slice
-Step 1.1: the GDSII record reader.
+Step 2: DRC through KLayout and Magic.

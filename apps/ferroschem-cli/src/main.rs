@@ -14,6 +14,8 @@ mod connect;
 mod erc;
 mod exec;
 mod export;
+mod flags;
+mod layout_cmd;
 mod lib_cmd;
 mod make_symbol;
 mod mcp;
@@ -61,6 +63,7 @@ fn main() -> ExitCode {
         Some("sim-bridge") => {
             run_subcommand(sim_bridge::run_sim_bridge(args.get(1..).unwrap_or(&[])))
         }
+        Some("layout") => run_subcommand(layout_cmd::run_layout(args.get(1..).unwrap_or(&[]))),
         Some("lib") => run_subcommand(lib_cmd::run_lib(args.get(1..).unwrap_or(&[]))),
         Some("--help" | "-h" | "help") => {
             print_usage();
@@ -98,6 +101,8 @@ pub(crate) fn print_usage() {
          ferroschem-cli connect [--session <file> | --addr <host:port> --token <tok>] [--ping | <cmd-id> [<json>]]\n  \
          ferroschem-cli sim [<input> | --raw <file>] [--overlay-raw <file>]... [--max-points <N>] [--signals <csv>] [--corner <name[:temp[:lib_sec]]>]... [--lib <dir>]... [--descend <inst>]... [--rcfile <path>] [--project <path>] [--no-rcfile] [--spiceinit <path>] [--op | --tran <step> <stop> [start] | --ac <dec|oct|lin> <pts> <f0> <f1> | --dc <src> <start> <stop> <step>] [--deck-out <file>] [--raw-out <file>] [--plot <file.svg|png>] [--signal <name>]... [--measure <name>]... [--op-summary] [--json]\n  \
          ferroschem-cli sim-bridge [--port <N>] [--token <tok>] [--allow-origin <origin>]... [--sandbox-includes <dir>]... [--timeout <secs>] [--ngspice <bin>] [--openvaf <bin>] [--osdi-cache <dir>] [--json]\n  \
+         ferroschem-cli layout inspect <file.gds|file.mag> [--cell <name>] [--pdk <name>] [--pdk-root <dir>] [--layer-properties <file.lyp>] [--cells] [--json]\n  \
+         ferroschem-cli layout render <file.gds|file.mag> -o <out.png|out.svg> [--cell <name>] [--pdk <name>] [--view <x0,y0,x1,y1>] [--layer <name>]... [--width N] [--height N]\n  \
          ferroschem-cli lib <list|search <query>|inspect <id>> [--lib <dir>]... [--library <name>] [--category <cat>] [--kind <project|pdk|user|builtin>] [--limit <N>] [--png <out.png>] [--palette <preset>] [--json]"
     );
 }

@@ -952,6 +952,7 @@ dependencies = [
  "ferroschem-files",
  "ferroschem-mcp",
  "ferroschem-sim",
+ "ferroschem-verify",
  "ferroschem-waveform",
  "serde_json",
 ]
@@ -987,10 +988,12 @@ version = "0.1.0"
 dependencies = [
  "ferroschem-core",
  "ferroschem-format",
+ "ferroschem-layout-view",
  "ferroschem-netlist",
  "ferroschem-render",
  "ferroschem-script",
  "ferroschem-sim",
+ "ferroschem-verify",
  "ferroschem-waveform",
  "regex-lite",
  "serde",
@@ -1008,6 +1011,15 @@ version = "0.1.0"
 dependencies = [
  "ferroschem-core",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ferroschem-layout-view"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "thiserror 2.0.21",
+ "tiny-skia",
 ]
 
 [[package]]
@@ -1076,6 +1088,15 @@ dependencies = [
  "ferroschem-waveform",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "ferroschem-verify"
+version = "0.1.0"
+dependencies = [
+ "ferroschem-layout-view",
+ "serde",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

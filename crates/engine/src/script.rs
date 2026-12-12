@@ -49,6 +49,8 @@ impl SessionCommandHost<'_> {
                 | "sim.corners.run"
                 | "sim.veriloga.compile"
                 | "sim.xspice.compile"
+                | "layout.load"
+                | "layout.close"
         )
     }
 

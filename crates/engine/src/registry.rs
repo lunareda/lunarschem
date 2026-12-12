@@ -18,6 +18,12 @@ pub struct CommandMeta {
 /// Return metadata and JSON parameter schemas for every command supported by [`Session::execute`].
 #[must_use]
 pub fn command_catalog() -> Vec<CommandMeta> {
+    let mut all = schematic_catalog();
+    all.extend(crate::layout::catalog());
+    all
+}
+
+fn schematic_catalog() -> Vec<CommandMeta> {
     vec![
         CommandMeta {
             id: "cmd.list",
@@ -1737,6 +1743,8 @@ impl Session {
             "edit.redo" => self.history.can_redo(),
             "edit.history.goto" => self.history.len() > 1,
             "ai.proposal.approve" | "ai.proposal.reject" => !self.proposals.is_empty(),
+            "layout.load" => true,
+            "layout.inspect" | "layout.render" | "layout.close" => self.layout.is_some(),
             _ => false,
         }
     }

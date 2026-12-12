@@ -101,7 +101,7 @@ pub fn jsonrpc_err(id: Value, code: i64, message: impl Into<String>, data: Optio
 pub fn format_tool_result(command_id: &str, result: &Value) -> Value {
     if matches!(
         command_id,
-        "view.render" | "sim.plot.render" | "lib.inspect"
+        "view.render" | "sim.plot.render" | "lib.inspect" | "layout.render"
     ) && let Some(b64) = result.get("png_base64").and_then(Value::as_str)
     {
         let mut meta = result.clone();

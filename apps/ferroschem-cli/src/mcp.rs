@@ -215,6 +215,7 @@ pub(crate) fn run_mcp(args: &[String]) -> Result<(), String> {
         )
     };
     session.set_sim_backend(Some(Box::new(NativeNgspiceBackend::default())));
+    session.set_tool_host(Some(std::sync::Arc::new(ferroschem_verify::NativeToolHost)));
 
     let backend = CliMcpBackend {
         session,

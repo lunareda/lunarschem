@@ -86,6 +86,8 @@ pub(crate) fn parse_batch_steps(
                 | "script.eval"
                 | "sim.veriloga.compile"
                 | "sim.xspice.compile"
+                | "layout.load"
+                | "layout.close"
         ) || (!allow_library
             && matches!(
                 cmd_id,

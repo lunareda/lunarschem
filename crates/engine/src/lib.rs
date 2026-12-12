@@ -27,6 +27,7 @@ mod erc;
 mod highlight;
 mod history;
 mod host;
+mod layout;
 pub mod library;
 mod make_symbol;
 mod project;
@@ -62,6 +63,7 @@ pub use ferroschem_netlist::{ErcIssue, ErcReport, ErcSeverity};
 pub use highlight::HIGHLIGHT_PALETTE_LEN;
 pub use history::{EntryId, History, HistoryEntry, MAX_HISTORY_ENTRIES, MAX_HISTORY_OBJECTS};
 pub use host::HostRequest;
+pub use layout::LoadedLayout;
 #[cfg(not(target_arch = "wasm32"))]
 pub use library::NativeLibraryProvider;
 pub use library::{
@@ -92,6 +94,8 @@ pub enum EngineError {
     Script(#[from] ferroschem_script::ScriptError),
     #[error("simulation error: {0}")]
     Sim(#[from] ferroschem_sim::SimError),
+    #[error("layout error: {0}")]
+    Verify(#[from] ferroschem_verify::VerifyError),
     #[error("waveform error: {0}")]
     Waveform(#[from] ferroschem_waveform::WaveformError),
 }
@@ -136,6 +140,9 @@ pub struct Session {
     sim_document_revision: Option<u64>,
     sim_backend: Option<Box<dyn SimBackend>>,
     script_runtime: ferroschem_script::ScriptRuntime,
+    /// Files and tools for `layout.*` and `verify.*`.
+    tool_host: Option<Arc<dyn ferroschem_verify::ToolHost>>,
+    layout: Option<LoadedLayout>,
     /// Work left for the host, such as a layout reset (`host.rs`).
     host_requests: Vec<HostRequest>,
 }
@@ -189,6 +196,8 @@ impl Default for Session {
             sim_document_revision: None,
             sim_backend: None,
             script_runtime: ferroschem_script::ScriptRuntime::new(),
+            tool_host: None,
+            layout: None,
             host_requests: Vec::new(),
         }
     }
@@ -748,6 +757,7 @@ impl Session {
             "project.config.load_xschemrc" => self.cmd_project_config_load_xschemrc(params),
             "project.migrate_xschemrc" => self.cmd_project_migrate_xschemrc(params),
             "script.eval" => self.cmd_script_eval(params),
+            id if id.starts_with("layout.") => self.execute_layout(id, params),
             other => Err(EngineError::UnknownCommand(other.to_owned())),
         }
     }
