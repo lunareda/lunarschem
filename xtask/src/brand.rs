@@ -9,7 +9,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 const SCAN_DIRS: &[&str] = &["crates", "apps", "xtask", "plan", "docs"];
-const SCAN_ROOT_FILES: &[&str] = &["README.md", "AGENTS.md", "ATTRIBUTION.md"];
+const SCAN_ROOT_FILES: &[&str] = &["README.md", "AGENTS.md", "ATTRIBUTION.md", "CLAUDE.md"];
 
 const SKIP_DIR_NAMES: &[&str] = &[
     ".git",

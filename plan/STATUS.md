@@ -116,7 +116,7 @@
   - **Saved layout (ADR 0014):** `SavedLayout` in desktop `prefs.json` and web IndexedDB, plus "Reset Layout" in Preferences and the command palette.
   - **Unsaved changes:** the saved state is a history entry (`EntryId`), not a position. Before, save + undo + another edit, edits at the history cap, and `doc.load` read as saved.
   - **First automatic fit** waits until the toolbars are measured (`app/auto_fit.rs`).
-  - **Desktop saving** goes through a temporary file and a rename (now `crates/files`, shared with the CLI). Finder tags and other extended attributes of the file are lost on save.
+  - **Desktop saving** goes through a temporary file and a rename (now `crates/files`, shared with the CLI). Extended file attributes, such as macOS file tags, are lost on save.
   - **Tests:** strict rule in `AGENTS.md` ("few and meaningful"). UI and web bridge test files went from 474 to 323 tests.
   - **Left for later:** `ferroschem-cli` still writes designs directly (`assets.rs write_file_with_dirs`); ~~`ui.layout.reset` is not a `Session` command~~ (now one); long files (`storage.rs`, `file_io.rs`, `app/mod.rs`, `platform_io.rs`); with 20 pt text on a canvas under 400 pt high, edge tabs and toolbars can overlap; a lone tab has no close button; a drag at the very top of a floating panel's header resizes it.
   - **Not checked by hand:** the desktop app, including Reset Layout with panels in their own OS windows.

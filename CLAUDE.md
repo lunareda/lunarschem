@@ -54,6 +54,9 @@ before running the whole test suite; see `AGENTS.md` for how reference code may 
 - Tests are few and meaningful: 1 per bug fix, 3-6 per slice, in the existing file for the area.
   Never test colours, pixels, fonts or wording.
 - Keep files roughly 150-650 lines; split along domain lines past 700.
-- No commercial EDA or CAD brand names anywhere (`cargo xtask brand-check`).
+- Never name a commercial tool anywhere that goes into the repo: code, comments, test names, Markdown
+  (this file included) and commit messages. Describe the feature instead ("a commercial simulator's
+  netlist format"). Open-source projects such as xschem, ngspice and Gruvbox are fine. File format keys
+  that xschem itself uses stay as they are. `cargo xtask brand-check` catches some names, not all.
 - Never commit, push or rewrite history without the user's approval in the current turn, and never
   commit `python/**/__pycache__`.
