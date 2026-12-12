@@ -521,6 +521,7 @@ fn preferences_typography_controls_register_and_scale_workspace_chrome() -> Resu
     let ctx = egui::Context::default();
     let mut app = FerroSchemUi::new_on_home();
     app.home_section = ferroschem_ui_egui::HomeSection::Preferences;
+    app.set_prefs_category(ferroschem_ui_egui::PrefsCategory::Typography);
 
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));

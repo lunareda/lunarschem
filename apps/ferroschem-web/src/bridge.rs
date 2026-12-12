@@ -7,9 +7,9 @@ use std::sync::{Arc, Mutex};
 use ferroschem_assistant::{ProviderKind, SecretString};
 use ferroschem_render::{PalettePreset, ViewportRect};
 use ferroschem_ui_egui::{
-    ActiveTool, AppView, CanvasPerfStats, CodeFontFamily, FerroSchemUi, PersistenceStatus,
-    PlatformRequest, ScriptLang, SimRunStatus, UiFontFamily, UiRubberbandMode, UiThemeId,
-    WaveformViewMode, WebBridgeHealth, WebSimBackendMode, builtin_samples,
+    ActiveTool, AppView, CanvasPerfStats, CodeFontFamily, FerroSchemUi, HomeSection,
+    PersistenceStatus, PlatformRequest, ScriptLang, SimRunStatus, UiFontFamily, UiRubberbandMode,
+    UiThemeId, WaveformViewMode, WebBridgeHealth, WebSimBackendMode, builtin_samples,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -20,7 +20,10 @@ use crate::file_io::{
     WebPickedFile,
 };
 use crate::library_web::{MAX_WEB_LIB_MODELS, MAX_WEB_LIB_SYMBOLS, WebLibraryHost};
-use crate::pwa::{derive_persistence_status, should_warn_before_unload};
+use crate::pwa::{
+    WebRuntimeProbe, derive_persistence_status, derive_web_environment_status,
+    should_warn_before_unload,
+};
 use crate::sim_web::{DEFAULT_SIM_BRIDGE_URL, WebSimHost};
 use crate::storage::WebStorageHost;
 
@@ -32,6 +35,7 @@ pub struct WebHosts {
     pub library: WebLibraryHost,
     pub sim: WebSimHost,
     pub storage: WebStorageHost,
+    pub runtime_probe: WebRuntimeProbe,
 }
 
 impl WebHosts {
@@ -47,7 +51,8 @@ impl WebHosts {
         self.file.set_context(ctx.clone());
         self.library.set_context(ctx.clone());
         self.sim.set_context(ctx.clone());
-        self.storage.set_context(ctx);
+        self.storage.set_context(ctx.clone());
+        self.runtime_probe.set_context(ctx);
     }
 }
 
@@ -86,6 +91,7 @@ impl From<ViewportRect> for WebRect {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WebStatusSnapshot {
     pub view: String,
+    pub home_section: String,
     pub document_name: Option<String>,
     pub document_kind: String,
     pub theme: String,
@@ -127,6 +133,9 @@ pub struct WebStatusSnapshot {
     pub storage_recovered_corrupt: usize,
     pub storage_error: Option<String>,
     pub persistence_status: Option<String>,
+    pub env_runtime: String,
+    pub env_ngspice_status: String,
+    pub env_openvaf_status: String,
     pub cached_symbol_count: usize,
     pub imported_library_count: usize,
     pub imported_library_symbol_count: usize,
@@ -180,6 +189,16 @@ pub fn snapshot_ui(ui: &FerroSchemUi, hosts: &WebHosts, online: bool) -> WebStat
     let view = match ui.view {
         AppView::Home => "home",
         AppView::Workspace => "workspace",
+    }
+    .to_owned();
+
+    let home_section = match ui.home_section {
+        HomeSection::Start => "start",
+        HomeSection::Recents => "recents",
+        HomeSection::Examples => "examples",
+        HomeSection::Preferences => "preferences",
+        HomeSection::Shortcuts => "shortcuts",
+        HomeSection::About => "about",
     }
     .to_owned();
 
@@ -240,6 +259,7 @@ pub fn snapshot_ui(ui: &FerroSchemUi, hosts: &WebHosts, online: bool) -> WebStat
     let typo = ui.typography.sanitized();
     WebStatusSnapshot {
         view,
+        home_section,
         document_name: ui.session.document_name.clone(),
         document_kind,
         theme: ui.theme_id.slug().to_owned(),
@@ -285,6 +305,9 @@ pub fn snapshot_ui(ui: &FerroSchemUi, hosts: &WebHosts, online: bool) -> WebStat
             .as_ref()
             .map(PersistenceStatus::status_slug)
             .map(str::to_owned),
+        env_runtime: ui.env_status.runtime.slug().to_owned(),
+        env_ngspice_status: ui.env_status.ngspice.slug().to_owned(),
+        env_openvaf_status: ui.env_status.openvaf.slug().to_owned(),
         cached_symbol_count: hosts.file.cached_symbol_count(),
         imported_library_count: hosts.library.bundle_count(),
         imported_library_symbol_count: hosts.library.total_symbol_count(),
@@ -502,12 +525,34 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
                 );
             }
             PlatformRequest::CancelPythonScript { .. } => {}
+            PlatformRequest::RefreshEnvironmentStatus => {
+                hosts.runtime_probe.trigger_probe();
+                if let Some(cfg) = ui.web_sim.as_ref()
+                    && cfg.mode == WebSimBackendMode::LocalBridge
+                {
+                    ui.request_test_sim_bridge();
+                } else {
+                    ui.env_status.probing = hosts.runtime_probe.is_probing();
+                }
+            }
         }
     }
 }
 
 fn snapshot_json(ui: &mut FerroSchemUi, hosts: &WebHosts, online: bool) -> Result<Value, String> {
     ui.persistence_status = Some(derive_persistence_status(&hosts.storage, online));
+    let env = derive_web_environment_status(
+        ui,
+        &hosts.storage,
+        &hosts.sim,
+        online,
+        hosts.runtime_probe.sw_active(),
+        hosts.runtime_probe.worker_staged(),
+        hosts.runtime_probe.is_probing(),
+    );
+    if env != ui.env_status {
+        ui.set_environment_status(env);
+    }
     serde_json::to_value(snapshot_ui(ui, hosts, online)).map_err(|e| e.to_string())
 }
 
@@ -583,6 +628,23 @@ pub fn apply_bridge_command(
                 "workspace" => AppView::Workspace,
                 other => return Err(format!("unknown view `{other}`")),
             };
+            snapshot_json(ui, hosts, online)
+        }
+        "set_home_section" => {
+            let section = params
+                .get("section")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "missing string `section` for `set_home_section`".to_owned())?;
+            ui.home_section = match section.trim().to_ascii_lowercase().as_str() {
+                "start" => HomeSection::Start,
+                "recents" => HomeSection::Recents,
+                "examples" => HomeSection::Examples,
+                "preferences" => HomeSection::Preferences,
+                "shortcuts" => HomeSection::Shortcuts,
+                "about" => HomeSection::About,
+                other => return Err(format!("unknown home section `{other}`")),
+            };
+            ui.view = AppView::Home;
             snapshot_json(ui, hosts, online)
         }
         "set_theme" => {

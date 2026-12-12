@@ -1,0 +1,440 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Categorized 2-pane `Preferences` subpage (`LOOK` / `WORK` / `RUNTIME`) for Home.
+
+use egui::{
+    CornerRadius, CursorIcon, Frame, Margin, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Vec2,
+};
+use ferroschem_render::PalettePreset;
+
+use crate::app::{FerroSchemUi, NavigationPreset, ShellLayoutSnapshot};
+use crate::home_thumbs::PrefsCategory;
+use crate::theme::{UiTheme, UiThemeId};
+use crate::typography::{
+    CodeFontFamily, MAX_CODE_FONT_SIZE, MAX_UI_FONT_SIZE, MIN_CODE_FONT_SIZE, MIN_UI_FONT_SIZE,
+    UiFontFamily, muted_caption, page_heading, panel_title, section_heading, small_mono_font_id,
+};
+
+/// Categorized 2-pane `Preferences` view (`LOOK` / `WORK` / `RUNTIME`).
+pub(crate) fn show_home_preferences(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut egui::Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+) {
+    ui.label(page_heading("Preferences", theme));
+    ui.label(muted_caption(
+        "Customize appearance, typography, canvas navigation, simulation runtime, and AI controls.",
+        theme,
+    ));
+    ui.add_space(12.0);
+
+    let avail_w = ui.available_width().clamp(240.0, 960.0);
+    let two_pane = avail_w >= 620.0;
+    let active_cat = ui_state.home_ui.prefs_category;
+
+    theme.card_frame().show(ui, |ui| {
+        let inner_w = (avail_w - 22.0).max(200.0);
+        ui.set_width(inner_w);
+        ui.set_max_width(inner_w);
+
+        if two_pane {
+            let nav_w = 186.0_f32;
+            let detail_w = (inner_w - nav_w - 24.0).max(220.0);
+            ui.horizontal_top(|ui| {
+                ui.allocate_ui(Vec2::new(nav_w, 0.0), |ui| {
+                    ui.vertical(|ui| {
+                        ui.set_width(nav_w);
+                        ui.set_max_width(nav_w);
+                        let mut prev_group = "";
+                        for cat in PrefsCategory::all() {
+                            if cat.group() != prev_group {
+                                if !prev_group.is_empty() {
+                                    ui.add_space(10.0);
+                                }
+                                ui.label(
+                                    RichText::new(cat.group())
+                                        .font(small_mono_font_id(ui))
+                                        .color(theme.text_muted),
+                                );
+                                ui.add_space(4.0);
+                                prev_group = cat.group();
+                            }
+                            let selected = active_cat == cat;
+                            let resp = prefs_cat_row(ui, cat.label(), selected, nav_w, theme);
+                            if resp.clicked() {
+                                ui_state.home_ui.prefs_category = cat;
+                            }
+                            layout.register_rect(format!("prefs.cat.{}", cat.label()), resp.rect);
+                            ui.add_space(2.0);
+                        }
+                        ui.add_space(12.0);
+                        ui.separator();
+                        ui.add_space(8.0);
+                        let restore_resp = ui
+                            .button("Restore Defaults")
+                            .on_hover_cursor(CursorIcon::PointingHand);
+                        if restore_resp.clicked() {
+                            restore_preference_defaults(ui_state);
+                        }
+                        layout.register_rect("prefs.restore_defaults", restore_resp.rect);
+                    });
+                });
+
+                ui.add_space(4.0);
+                ui.separator();
+                ui.add_space(8.0);
+
+                ui.allocate_ui(Vec2::new(detail_w, 0.0), |ui| {
+                    ui.vertical(|ui| {
+                        ui.set_width(detail_w);
+                        ui.set_max_width(detail_w);
+                        render_prefs_detail(ui_state, ui, theme, layout, detail_w);
+                    });
+                });
+            });
+        } else {
+            ui.horizontal_wrapped(|ui| {
+                for cat in PrefsCategory::all() {
+                    let selected = active_cat == cat;
+                    let resp = ui.selectable_label(selected, cat.label());
+                    if resp.clicked() {
+                        ui_state.home_ui.prefs_category = cat;
+                    }
+                    layout.register_rect(format!("prefs.cat.{}", cat.label()), resp.rect);
+                }
+            });
+            ui.add_space(8.0);
+            ui.separator();
+            ui.add_space(8.0);
+            render_prefs_detail(ui_state, ui, theme, layout, inner_w);
+        }
+    });
+}
+
+fn render_prefs_detail(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut egui::Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+    pane_w: f32,
+) {
+    let cat = ui_state.home_ui.prefs_category;
+    ui.label(panel_title(cat.label(), theme));
+    ui.label(muted_caption(cat.subtitle(), theme));
+    ui.add_space(8.0);
+    ui.separator();
+    ui.add_space(10.0);
+
+    match cat {
+        PrefsCategory::Appearance => render_prefs_appearance(ui_state, ui, theme, layout),
+        PrefsCategory::Typography => render_prefs_typography(ui_state, ui, theme, layout, pane_w),
+        PrefsCategory::Navigation => render_prefs_navigation(ui_state, ui, theme, layout),
+        PrefsCategory::Simulation => render_prefs_simulation(ui_state, ui, theme, layout),
+    }
+}
+
+fn render_prefs_appearance(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut egui::Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+) {
+    ui.label(section_heading("UI Chrome Theme", theme));
+    ui.label(muted_caption(
+        "Applies to toolbars, rails, dialogs, and cards (decoupled from canvas palette).",
+        theme,
+    ));
+    ui.add_space(6.0);
+    ui.horizontal_wrapped(|ui| {
+        for id in UiThemeId::all() {
+            if ui
+                .selectable_label(ui_state.theme_id == id, id.label())
+                .clicked()
+            {
+                ui_state.set_theme(id);
+            }
+            layout.register(format!("prefs.theme.{}", id.label()));
+        }
+    });
+
+    ui.add_space(12.0);
+    ui.separator();
+    ui.add_space(10.0);
+
+    ui.label(section_heading("Schematic Canvas Palette", theme));
+    ui.label(muted_caption(
+        "Controls schematic wires, pins, gridlines, and symbol artwork colors.",
+        theme,
+    ));
+    ui.add_space(6.0);
+    ui.horizontal_wrapped(|ui| {
+        for (preset, label) in [
+            (PalettePreset::DarkIc, "Dark IC"),
+            (PalettePreset::LightCad, "Light CAD"),
+            (PalettePreset::Paper, "Paper"),
+        ] {
+            if ui
+                .selectable_label(ui_state.palette_preset == preset, label)
+                .clicked()
+            {
+                ui_state.set_palette(preset);
+            }
+            layout.register(format!("prefs.palette.{}", preset.as_str()));
+        }
+    });
+}
+
+fn render_prefs_typography(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut egui::Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+    pane_w: f32,
+) {
+    ui.label(section_heading("Font Families", theme));
+    ui.add_space(6.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.label("UI Font:");
+        for font in UiFontFamily::all() {
+            if ui
+                .selectable_label(ui_state.typography.ui_font == font, font.label())
+                .clicked()
+            {
+                ui_state.set_ui_font(font);
+            }
+            layout.register(format!("prefs.font.ui.{}", font.slug()));
+        }
+    });
+    ui.add_space(4.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Code Font:");
+        for font in CodeFontFamily::all() {
+            if ui
+                .selectable_label(ui_state.typography.code_font == font, font.label())
+                .clicked()
+            {
+                ui_state.set_code_font(font);
+            }
+            layout.register(format!("prefs.font.code.{}", font.slug()));
+        }
+    });
+
+    ui.add_space(12.0);
+    ui.separator();
+    ui.add_space(10.0);
+
+    ui.label(section_heading("Scale & Sizing", theme));
+    ui.add_space(6.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.label("UI Base Size:");
+        for (preset_label, preset_size) in [
+            ("Compact (13)", 13.0_f32),
+            ("Default (14)", 14.0_f32),
+            ("Medium (16)", 16.0_f32),
+            ("Large (18)", 18.0_f32),
+        ] {
+            let selected = (ui_state.typography.ui_size - preset_size).abs() < 0.25;
+            if ui.selectable_label(selected, preset_label).clicked() {
+                ui_state.set_ui_font_size(preset_size);
+            }
+        }
+        let mut ui_size = ui_state.typography.ui_size;
+        if ui
+            .add(
+                egui::Slider::new(&mut ui_size, MIN_UI_FONT_SIZE..=MAX_UI_FONT_SIZE)
+                    .step_by(0.5)
+                    .suffix(" pt"),
+            )
+            .changed()
+        {
+            ui_state.set_ui_font_size(ui_size);
+        }
+        layout.register("prefs.font.ui_size");
+    });
+    ui.add_space(4.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Code Font Size:");
+        let mut code_size = ui_state.typography.code_size;
+        if ui
+            .add(
+                egui::Slider::new(&mut code_size, MIN_CODE_FONT_SIZE..=MAX_CODE_FONT_SIZE)
+                    .step_by(0.5)
+                    .suffix(" pt"),
+            )
+            .changed()
+        {
+            ui_state.set_code_font_size(code_size);
+        }
+        layout.register("prefs.font.code_size");
+        if ui.button("Reset Fonts").clicked() {
+            ui_state.reset_typography();
+        }
+        layout.register("prefs.font.reset");
+    });
+
+    ui.add_space(10.0);
+    Frame::new()
+        .fill(theme.surface_elevated)
+        .stroke(Stroke::new(1.0_f32, theme.border_subtle))
+        .corner_radius(CornerRadius::same(6))
+        .inner_margin(Margin::symmetric(10, 8))
+        .show(ui, |ui| {
+            ui.set_max_width((pane_w - 22.0).max(160.0));
+            ui.horizontal_wrapped(|ui| {
+                ui.label(panel_title("Panel Title", theme));
+                ui.label(muted_caption(">", theme));
+                ui.label(section_heading("Section Heading", theme));
+                ui.label(muted_caption(">", theme));
+                ui.label("Body & Field Label");
+                ui.label(muted_caption("|", theme));
+                ui.label(RichText::new("M1 out in 0 sky130_nfet").monospace());
+            });
+        });
+}
+
+fn render_prefs_navigation(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut egui::Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+) {
+    ui.label(section_heading("Canvas Navigation Preset", theme));
+    ui.add_space(6.0);
+    ui.horizontal_wrapped(|ui| {
+        for preset in NavigationPreset::all() {
+            if ui
+                .selectable_label(ui_state.navigation.preset == preset, preset.label())
+                .clicked()
+            {
+                ui_state.navigation.apply_preset(preset);
+            }
+            layout.register(format!("prefs.nav.{}", preset.slug()));
+        }
+    });
+    ui.add_space(4.0);
+    ui.label(muted_caption(ui_state.navigation.preset.summary(), theme));
+    ui.add_space(8.0);
+    let mod_key = crate::types::primary_mod_label();
+    ui.checkbox(
+        &mut ui_state.navigation.scroll_zooms,
+        RichText::new(format!(
+            "Scroll wheel zooms (off = 2D scroll pans, {mod_key}Scroll zooms)"
+        ))
+        .color(theme.text_primary),
+    );
+    layout.register("prefs.nav.scroll_zooms");
+}
+
+fn render_prefs_simulation(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut egui::Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+) {
+    ui.label(section_heading("Simulation Workflow", theme));
+    ui.add_space(6.0);
+    ui.checkbox(
+        &mut ui_state.auto_fit_on_sim,
+        RichText::new("Auto-fit schematic when running simulation").color(theme.text_primary),
+    );
+    layout.register("prefs.sim.auto_fit_on_sim");
+    ui.label(muted_caption(
+        "Frames the schematic cleanly inside the unoccluded viewport when Run [F5] or SplitRight opens.",
+        theme,
+    ));
+    crate::web_sim_ui::show_web_sim_backend_controls(ui_state, ui, theme, layout, "prefs.sim");
+
+    ui.add_space(12.0);
+    ui.separator();
+    ui.add_space(10.0);
+
+    ui.label(section_heading("AI Assistant & Privacy", theme));
+    ui.add_space(6.0);
+    let mut ai_enabled = ui_state.show_ai_features;
+    if ui
+        .checkbox(
+            &mut ai_enabled,
+            RichText::new("Show AI features").color(theme.text_primary),
+        )
+        .changed()
+    {
+        ui_state.set_show_ai_features(ai_enabled);
+    }
+    layout.register("prefs.show_ai_features");
+    ui.label(muted_caption(
+        "When off, all AI UI controls are completely hidden and no keys or endpoints are accessed.",
+        theme,
+    ));
+}
+
+fn restore_preference_defaults(ui_state: &mut FerroSchemUi) {
+    ui_state.set_theme(UiThemeId::FerroDark);
+    ui_state.set_palette(PalettePreset::DarkIc);
+    ui_state.reset_typography();
+    ui_state
+        .navigation
+        .apply_preset(NavigationPreset::default());
+    ui_state.auto_fit_on_sim = true;
+    ui_state.set_show_ai_features(false);
+}
+
+fn prefs_cat_row(
+    ui: &mut egui::Ui,
+    label: &str,
+    selected: bool,
+    width: f32,
+    theme: &UiTheme,
+) -> egui::Response {
+    let fg = if selected {
+        theme.text_primary
+    } else {
+        theme.text_muted
+    };
+    let galley = ui.painter().layout_no_wrap(
+        label.to_owned(),
+        egui::TextStyle::Button.resolve(ui.style()),
+        fg,
+    );
+    let height = (galley.size().y + 10.0).max(28.0);
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
+    if ui.is_rect_visible(rect) {
+        let row_fg = if selected || response.hovered() {
+            theme.text_primary
+        } else {
+            theme.text_muted
+        };
+        let bg = if selected {
+            theme.surface_elevated
+        } else if response.hovered() {
+            theme.surface_elevated.linear_multiply(0.65)
+        } else {
+            egui::Color32::TRANSPARENT
+        };
+        let stroke = if selected {
+            Stroke::new(1.0_f32, theme.border_subtle)
+        } else {
+            Stroke::NONE
+        };
+        ui.painter()
+            .rect(rect, CornerRadius::same(6), bg, stroke, StrokeKind::Inside);
+        if selected {
+            let accent_bar = Rect::from_min_size(
+                Pos2::new(rect.left() + 2.0, rect.top() + 5.0),
+                Vec2::new(3.0, rect.height() - 10.0),
+            );
+            ui.painter()
+                .rect_filled(accent_bar, CornerRadius::same(2), theme.accent);
+        }
+        let galley = ui.painter().layout_no_wrap(
+            label.to_owned(),
+            egui::TextStyle::Button.resolve(ui.style()),
+            row_fg,
+        );
+        ui.painter().galley(
+            Pos2::new(rect.left() + 12.0, rect.center().y - galley.size().y * 0.5),
+            galley,
+            row_fg,
+        );
+    }
+    response.on_hover_cursor(CursorIcon::PointingHand)
+}

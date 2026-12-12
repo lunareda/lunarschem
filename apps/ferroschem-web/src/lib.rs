@@ -41,8 +41,8 @@ mod wasm_entry {
     };
     use crate::file_io::WebPickedFile;
     use crate::pwa::{
-        BeforeUnloadGuard, OnlineStatusGuard, derive_persistence_status, is_browser_online,
-        should_warn_before_unload,
+        BeforeUnloadGuard, OnlineStatusGuard, derive_persistence_status,
+        derive_web_environment_status, is_browser_online, should_warn_before_unload,
     };
 
     static BRIDGE: OnceLock<SharedBridge> = OnceLock::new();
@@ -69,8 +69,18 @@ mod wasm_entry {
             let mut ui = FerroSchemUi::new();
             ui.enable_web_sim();
             hosts.storage.request_bootstrap(&ui);
+            hosts.runtime_probe.trigger_probe();
             let online = is_browser_online();
             ui.persistence_status = Some(derive_persistence_status(&hosts.storage, online));
+            ui.set_environment_status(derive_web_environment_status(
+                &ui,
+                &hosts.storage,
+                &hosts.sim,
+                online,
+                hosts.runtime_probe.sw_active(),
+                hosts.runtime_probe.worker_staged(),
+                hosts.runtime_probe.is_probing(),
+            ));
             before_unload.sync(false);
             bridge.publish_snapshot(snapshot_ui(&ui, &hosts, online));
             Self {
@@ -150,6 +160,18 @@ mod wasm_entry {
             self.handle_dropped_files(ctx);
             self.ui.persistence_status =
                 Some(derive_persistence_status(&self.hosts.storage, online));
+            let env = derive_web_environment_status(
+                &self.ui,
+                &self.hosts.storage,
+                &self.hosts.sim,
+                online,
+                self.hosts.runtime_probe.sw_active(),
+                self.hosts.runtime_probe.worker_staged(),
+                self.hosts.runtime_probe.is_probing(),
+            );
+            if env != self.ui.env_status {
+                self.ui.set_environment_status(env);
+            }
             self.ui.ui(ctx);
             self.hosts.file.prune_closed_tabs(&self.ui);
             handle_web_platform_requests(&mut self.ui, &mut self.hosts);
@@ -164,6 +186,18 @@ mod wasm_entry {
             }
             self.ui.persistence_status =
                 Some(derive_persistence_status(&self.hosts.storage, online));
+            let env = derive_web_environment_status(
+                &self.ui,
+                &self.hosts.storage,
+                &self.hosts.sim,
+                online,
+                self.hosts.runtime_probe.sw_active(),
+                self.hosts.runtime_probe.worker_staged(),
+                self.hosts.runtime_probe.is_probing(),
+            );
+            if env != self.ui.env_status {
+                self.ui.set_environment_status(env);
+            }
             self.before_unload
                 .sync(should_warn_before_unload(&self.ui, &self.hosts.storage));
             self.bridge

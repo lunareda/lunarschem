@@ -144,6 +144,7 @@ impl fmt::Debug for WebSimAction {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BridgeHealthInfo {
     pub version: String,
+    pub openvaf_version: Option<String>,
     pub pdk_vars: BTreeMap<String, String>,
 }
 
@@ -211,6 +212,7 @@ pub struct WebSimHost {
     channel: WebSimChannel,
     cancelled_runs: BTreeSet<u64>,
     active_run: Option<(u64, u64)>,
+    last_bridge_openvaf: Option<String>,
     custom_dispatcher: Option<CustomSimDispatcher>,
 }
 
@@ -220,6 +222,12 @@ impl WebSimHost {
         Self::default()
     }
 
+    /// Return the OpenVAF version reported by the last successful `sim-bridge` health check.
+    #[must_use]
+    pub fn bridge_openvaf_version(&self) -> Option<&str> {
+        self.last_bridge_openvaf.as_deref()
+    }
+
     /// Construct a host with an injected async dispatcher (used in host-side unit tests).
     #[must_use]
     pub fn with_dispatcher(dispatcher: impl Fn(WebSimAction, WebSimChannel) + 'static) -> Self {
@@ -227,6 +235,7 @@ impl WebSimHost {
             channel: WebSimChannel::new(),
             cancelled_runs: BTreeSet::new(),
             active_run: None,
+            last_bridge_openvaf: None,
             custom_dispatcher: Some(Box::new(dispatcher)),
         }
     }
@@ -403,12 +412,17 @@ impl WebSimHost {
                 WebSimEvent::BridgeHealth(result) => {
                     match result {
                         Ok(info) => {
+                            self.last_bridge_openvaf =
+                                info.openvaf_version.filter(|v| !v.trim().is_empty());
                             ui.deliver_sim_bridge_health(Ok(info.version));
                             if !info.pdk_vars.is_empty() {
                                 ui.sync_pdk_vars(&info.pdk_vars, true);
                             }
                         }
-                        Err(err) => ui.deliver_sim_bridge_health(Err(err)),
+                        Err(err) => {
+                            self.last_bridge_openvaf = None;
+                            ui.deliver_sim_bridge_health(Err(err));
+                        }
                     }
                     applied = applied.saturating_add(1);
                 }
@@ -555,6 +569,7 @@ mod tests {
                     );
                     channel.push_event(WebSimEvent::BridgeHealth(Ok(BridgeHealthInfo {
                         version: "ngspice-47".to_owned(),
+                        openvaf_version: None,
                         pdk_vars,
                     })));
                 }

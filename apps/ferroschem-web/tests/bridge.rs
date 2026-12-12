@@ -507,6 +507,7 @@ fn web_platform_handles_raw_import_export_and_web_sim_backends() -> Result<(), S
                         guard.push(format!("health:{bridge_url}"));
                         channel.push_event(WebSimEvent::BridgeHealth(Ok(BridgeHealthInfo {
                             version: "ngspice-47".to_owned(),
+                            openvaf_version: None,
                             pdk_vars: Default::default(),
                         })));
                     }
@@ -539,6 +540,7 @@ fn web_platform_handles_raw_import_export_and_web_sim_backends() -> Result<(), S
         storage: WebStorageHost::new(),
         assistant: ferroschem_web::assistant_web::WebAssistantHost::new(),
         library: ferroschem_web::library_web::WebLibraryHost::new(),
+        runtime_probe: Default::default(),
     };
 
     // 1. Import a library symbol + model file and run In-Browser ngspice-wasm via `run_sim`.

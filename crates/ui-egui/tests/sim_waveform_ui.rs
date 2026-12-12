@@ -869,6 +869,7 @@ fn web_sim_backend_controls_hidden_on_desktop_and_wired_on_web() -> Result<(), B
     // Desktop Home Preferences + Setup & Log drawer must not register Web-only backend controls.
     app.view = AppView::Home;
     app.home_section = HomeSection::Preferences;
+    app.set_prefs_category(ferroschem_ui_egui::PrefsCategory::Simulation);
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!(
         !app.last_layout
@@ -890,6 +891,7 @@ fn web_sim_backend_controls_hidden_on_desktop_and_wired_on_web() -> Result<(), B
     app.enable_web_sim();
     app.view = AppView::Home;
     app.home_section = HomeSection::Preferences;
+    app.set_prefs_category(ferroschem_ui_egui::PrefsCategory::Simulation);
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!(
         app.last_layout

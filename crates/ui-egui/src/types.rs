@@ -45,6 +45,8 @@ pub enum AppView {
 pub enum HomeSection {
     #[default]
     Start,
+    Recents,
+    Examples,
     Preferences,
     Shortcuts,
     About,
@@ -917,4 +919,170 @@ pub struct CanvasPerfStats {
     pub culled_items: usize,
     pub lod_skipped: usize,
     pub junctions_drawn: usize,
+}
+
+/// Target host environment projected into `L4 ferroschem-ui-egui` without OS/browser coupling.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum HostRuntimeKind {
+    #[default]
+    Desktop,
+    WebWasm,
+}
+
+impl HostRuntimeKind {
+    /// Human-readable host runtime badge label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Desktop => "Native Desktop",
+            Self::WebWasm => "Web IDE (WASM)",
+        }
+    }
+
+    /// Machine-readable slug exported in `window.ferroschem.state()`.
+    #[must_use]
+    pub const fn slug(self) -> &'static str {
+        match self {
+            Self::Desktop => "desktop",
+            Self::WebWasm => "web_wasm",
+        }
+    }
+}
+
+/// Live readiness state for a single simulation, compiler, scripting, or storage capability.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ToolProbeStatus {
+    Checking,
+    Ready { detail: String },
+    Available { detail: String },
+    Unavailable { detail: String },
+    Disabled { detail: String },
+    Error { detail: String },
+}
+
+impl ToolProbeStatus {
+    /// Short badge label for UI pills.
+    #[must_use]
+    pub const fn label(&self) -> &'static str {
+        match self {
+            Self::Checking => "Checking...",
+            Self::Ready { .. } => "Ready",
+            Self::Available { .. } => "Available",
+            Self::Unavailable { .. } => "Unavailable",
+            Self::Disabled { .. } => "Off",
+            Self::Error { .. } => "Error",
+        }
+    }
+
+    /// Detailed diagnostic/version string shown beneath the tool name.
+    #[must_use]
+    pub fn detail(&self) -> &str {
+        match self {
+            Self::Checking => "Probing host capability...",
+            Self::Ready { detail }
+            | Self::Available { detail }
+            | Self::Unavailable { detail }
+            | Self::Disabled { detail }
+            | Self::Error { detail } => detail.as_str(),
+        }
+    }
+
+    /// Machine-readable status slug for tests and bridge snapshots.
+    #[must_use]
+    pub const fn slug(&self) -> &'static str {
+        match self {
+            Self::Checking => "checking",
+            Self::Ready { .. } => "ready",
+            Self::Available { .. } => "available",
+            Self::Unavailable { .. } => "unavailable",
+            Self::Disabled { .. } => "disabled",
+            Self::Error { .. } => "error",
+        }
+    }
+}
+
+/// Pure-data host environment & toolchain telemetry projected into [`crate::app::FerroSchemUi`].
+///
+/// Desktop (`apps/ferroschem-desktop`) populates this asynchronously on a background thread;
+/// Web (`apps/ferroschem-web`) projects browser worker, `sim-bridge`, `IndexedDB`, and PWA state.
+/// `L4 ui-egui` never spawns processes, touches `std::fs`, or makes network calls directly.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HostEnvironmentStatus {
+    pub runtime: HostRuntimeKind,
+    pub ngspice: ToolProbeStatus,
+    pub openvaf: ToolProbeStatus,
+    pub xspice_cc: ToolProbeStatus,
+    pub lua_sandbox: ToolProbeStatus,
+    pub tcl_runtime: ToolProbeStatus,
+    pub python_runtime: ToolProbeStatus,
+    pub control_channel: ToolProbeStatus,
+    pub storage_sync: ToolProbeStatus,
+    pub probing: bool,
+    pub last_checked_label: Option<String>,
+}
+
+impl Default for HostEnvironmentStatus {
+    fn default() -> Self {
+        Self::desktop_initial()
+    }
+}
+
+impl HostEnvironmentStatus {
+    /// Initial pure-data snapshot for a native desktop host before async probes complete.
+    #[must_use]
+    pub fn desktop_initial() -> Self {
+        Self {
+            runtime: HostRuntimeKind::Desktop,
+            ngspice: ToolProbeStatus::Checking,
+            openvaf: ToolProbeStatus::Checking,
+            xspice_cc: ToolProbeStatus::Checking,
+            lua_sandbox: ToolProbeStatus::Ready {
+                detail: "Built-in piccolo Lua 5.4 sandbox".to_owned(),
+            },
+            tcl_runtime: ToolProbeStatus::Ready {
+                detail: "Built-in Tcl (xschemrc / tcleval)".to_owned(),
+            },
+            python_runtime: ToolProbeStatus::Checking,
+            control_channel: ToolProbeStatus::Disabled {
+                detail: "Starting loopback control channel...".to_owned(),
+            },
+            storage_sync: ToolProbeStatus::Ready {
+                detail: "Local filesystem".to_owned(),
+            },
+            probing: false,
+            last_checked_label: None,
+        }
+    }
+
+    /// Initial pure-data snapshot for the `wasm32` Web IDE before browser state settles.
+    #[must_use]
+    pub fn web_initial() -> Self {
+        Self {
+            runtime: HostRuntimeKind::WebWasm,
+            ngspice: ToolProbeStatus::Available {
+                detail: "ngspice-wasm Web Worker (lazy load)".to_owned(),
+            },
+            openvaf: ToolProbeStatus::Unavailable {
+                detail: "Desktop / Local Bridge (sim-bridge) only".to_owned(),
+            },
+            xspice_cc: ToolProbeStatus::Unavailable {
+                detail: "Desktop native C compiler only".to_owned(),
+            },
+            lua_sandbox: ToolProbeStatus::Ready {
+                detail: "Built-in piccolo Lua 5.4 (in-browser)".to_owned(),
+            },
+            tcl_runtime: ToolProbeStatus::Ready {
+                detail: "Built-in Tcl sandbox (xschemrc / tcleval)".to_owned(),
+            },
+            python_runtime: ToolProbeStatus::Unavailable {
+                detail: "Desktop / ferroschem-cli rpc only".to_owned(),
+            },
+            control_channel: ToolProbeStatus::Ready {
+                detail: "Browser JS bridge (window.ferroschem)".to_owned(),
+            },
+            storage_sync: ToolProbeStatus::Checking,
+            probing: false,
+            last_checked_label: None,
+        }
+    }
 }

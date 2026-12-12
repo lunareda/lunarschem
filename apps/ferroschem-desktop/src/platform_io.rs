@@ -19,6 +19,7 @@ use ferroschem_ui_egui::{
 use serde_json::Value;
 
 use crate::assistant_host::DesktopAssistantHost;
+use crate::env_probe::{DesktopEnvProbeHost, DesktopProbeConfig};
 use crate::python_host::DesktopPythonHost;
 use crate::sim_host::DesktopSimHost;
 
@@ -337,6 +338,7 @@ pub(crate) fn load_file_into_ui(
 
     let mut loaded = BTreeSet::new();
     autoload_referenced_symbols(ui, &search_dirs, &mut loaded)?;
+    ui.cache_active_recent_preview();
     ui.view = AppView::Workspace;
     ui.fit_to_view();
     Ok(())
@@ -349,6 +351,7 @@ fn write_text_file(path: &Path, text: &str) -> Result<(), String> {
 /// Drain and fulfill all queued [`PlatformRequest`] intents from `ui`.
 ///
 /// Returns `Some(error_message)` if any I/O operation failed.
+#[cfg(test)]
 pub(crate) fn process_platform_requests(
     ui: &mut FerroSchemUi,
     lib_dirs: &mut Vec<PathBuf>,
@@ -356,6 +359,31 @@ pub(crate) fn process_platform_requests(
     assistant_host: &mut DesktopAssistantHost,
     sim_host: &DesktopSimHost,
     python_host: &DesktopPythonHost,
+    control_discovery: Option<&Path>,
+) -> Option<String> {
+    process_platform_requests_with_env(
+        ui,
+        lib_dirs,
+        dialogs,
+        assistant_host,
+        sim_host,
+        python_host,
+        None,
+        None,
+        control_discovery,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn process_platform_requests_with_env(
+    ui: &mut FerroSchemUi,
+    lib_dirs: &mut Vec<PathBuf>,
+    dialogs: &dyn FileDialogProvider,
+    assistant_host: &mut DesktopAssistantHost,
+    sim_host: &DesktopSimHost,
+    python_host: &DesktopPythonHost,
+    env_probe: Option<&DesktopEnvProbeHost>,
+    prefs_path: Option<&Path>,
     control_discovery: Option<&Path>,
 ) -> Option<String> {
     let requests = ui.drain_platform_requests();
@@ -568,6 +596,18 @@ pub(crate) fn process_platform_requests(
             }
             PlatformRequest::CancelPythonScript { run_id } => {
                 python_host.cancel(run_id);
+                Ok(())
+            }
+            PlatformRequest::RefreshEnvironmentStatus => {
+                if let Some(probe) = env_probe {
+                    probe.trigger_probe(DesktopProbeConfig::from_paths(
+                        control_discovery,
+                        prefs_path,
+                        "Refreshed",
+                    ));
+                } else {
+                    ui.env_status.probing = false;
+                }
                 Ok(())
             }
         };

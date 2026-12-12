@@ -317,13 +317,24 @@ pub fn show_top_app_bar(
                 );
 
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let theme_resp = icon_button(
-                        ui,
-                        IconId::Palette,
-                        "Cycle UI Theme",
-                        theme.text_primary,
-                        true,
-                    );
+                    let theme_resp = if compact {
+                        icon_button(
+                            ui,
+                            IconId::Palette,
+                            &format!("Cycle UI Theme ({})", ui_state.theme_id.label()),
+                            theme.text_primary,
+                            true,
+                        )
+                    } else {
+                        icon_label_button(
+                            ui,
+                            IconId::Palette,
+                            ui_state.theme_id.label(),
+                            false,
+                            theme.text_primary,
+                        )
+                        .on_hover_text("Cycle UI Theme")
+                    };
                     if theme_resp.clicked() {
                         ui_state.cycle_theme();
                     }
@@ -376,14 +387,6 @@ pub fn show_top_app_bar(
                     }
                     layout.register_rect("top.script_console", console_resp.rect);
 
-                    if !compact {
-                        ui.label(
-                            RichText::new(ui_state.theme_id.label())
-                                .small()
-                                .color(theme.text_muted),
-                        );
-                    }
-
                     if let Some(status) = ui_state.persistence_status.as_ref() {
                         let resp =
                             render_persistence_badge(ui, status, theme, ultra_compact);
@@ -404,9 +407,14 @@ pub(crate) fn render_persistence_badge(
 ) -> egui::Response {
     let (dot_color, text_color) = match status {
         PersistenceStatus::Loading => (theme.text_muted, theme.text_muted),
-        PersistenceStatus::SavedLocal { offline: false } => {
-            (Color32::from_rgb(0x4a, 0xde, 0x80), theme.text_muted)
-        }
+        PersistenceStatus::SavedLocal { offline: false } => (
+            if theme.is_dark {
+                Color32::from_rgb(0x4a, 0xde, 0x80)
+            } else {
+                Color32::from_rgb(0x15, 0x80, 0x3d)
+            },
+            theme.text_muted,
+        ),
         PersistenceStatus::SavedLocal { offline: true } => (theme.accent, theme.text_primary),
         PersistenceStatus::Saving { .. } => (theme.accent, theme.accent),
         PersistenceStatus::Error { .. } => (theme.danger, theme.danger),

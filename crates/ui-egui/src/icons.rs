@@ -3,7 +3,8 @@
 //! Lucide UI stroke geometries with custom in-house EDA glyphs.
 
 use egui::{
-    Color32, CornerRadius, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui, Vec2,
+    Color32, CornerRadius, CursorIcon, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui,
+    Vec2,
 };
 
 /// All general UI (Lucide) and EDA-specific icons rendered by the FerroSchem shell.
@@ -31,6 +32,14 @@ pub enum IconId {
     Palette,
     Sparkles,
     Close,
+    ArrowLeft,
+    Clock,
+    LayoutGrid,
+    Sliders,
+    Keyboard,
+    Info,
+    Refresh,
+    FileText,
     // Custom in-house EDA glyphs (same 16x16, 1.5px stroke language)
     Select,
     BoxSelect,
@@ -89,6 +98,14 @@ impl IconId {
             Self::Palette,
             Self::Sparkles,
             Self::Close,
+            Self::ArrowLeft,
+            Self::Clock,
+            Self::LayoutGrid,
+            Self::Sliders,
+            Self::Keyboard,
+            Self::Info,
+            Self::Refresh,
+            Self::FileText,
             Self::Select,
             Self::BoxSelect,
             Self::Wire,
@@ -267,6 +284,68 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: IconId, color: Colo
         IconId::Close => {
             line((4.0, 4.0), (12.0, 12.0));
             line((12.0, 4.0), (4.0, 12.0));
+        }
+        IconId::ArrowLeft => {
+            line((3.0, 8.0), (13.0, 8.0));
+            poly(&[(7.5, 3.5), (3.0, 8.0), (7.5, 12.5)]);
+        }
+        IconId::Clock => {
+            painter.circle_stroke(p(8.0, 8.0), 5.5 * scale, stroke);
+            poly(&[(8.0, 4.8), (8.0, 8.0), (10.5, 9.5)]);
+        }
+        IconId::LayoutGrid => {
+            for (x, y) in [(2.8, 2.8), (9.2, 2.8), (2.8, 9.2), (9.2, 9.2)] {
+                let tile = Rect::from_min_max(p(x, y), p(x + 4.0, y + 4.0));
+                painter.rect_stroke(tile, CornerRadius::same(1), stroke, StrokeKind::Middle);
+            }
+        }
+        IconId::Sliders => {
+            line((2.5, 4.5), (13.5, 4.5));
+            painter.circle_filled(p(6.0, 4.5), 1.4 * scale, color);
+            line((2.5, 8.0), (13.5, 8.0));
+            painter.circle_filled(p(10.5, 8.0), 1.4 * scale, color);
+            line((2.5, 11.5), (13.5, 11.5));
+            painter.circle_filled(p(5.0, 11.5), 1.4 * scale, color);
+        }
+        IconId::Keyboard => {
+            let body = Rect::from_min_max(p(2.0, 4.0), p(14.0, 12.0));
+            painter.rect_stroke(body, CornerRadius::same(1), stroke, StrokeKind::Middle);
+            line((4.2, 6.5), (5.5, 6.5));
+            line((7.3, 6.5), (8.7, 6.5));
+            line((10.5, 6.5), (11.8, 6.5));
+            line((5.0, 9.5), (11.0, 9.5));
+        }
+        IconId::Info => {
+            painter.circle_stroke(p(8.0, 8.0), 5.5 * scale, stroke);
+            painter.circle_filled(p(8.0, 5.2), 0.9 * scale, color);
+            line((8.0, 7.5), (8.0, 11.2));
+        }
+        IconId::Refresh => {
+            poly(&[
+                (13.0, 7.0),
+                (12.2, 4.2),
+                (9.2, 2.8),
+                (5.8, 3.2),
+                (3.2, 5.8),
+                (3.0, 9.4),
+                (5.2, 12.4),
+                (8.8, 13.0),
+                (12.0, 11.2),
+            ]);
+            poly(&[(10.2, 7.2), (13.2, 7.2), (13.2, 4.2)]);
+        }
+        IconId::FileText => {
+            poly(&[
+                (3.5, 2.0),
+                (10.0, 2.0),
+                (12.5, 4.5),
+                (12.5, 14.0),
+                (3.5, 14.0),
+                (3.5, 2.0),
+            ]);
+            poly(&[(9.5, 2.0), (9.5, 5.0), (12.5, 5.0)]);
+            line((5.5, 8.0), (10.5, 8.0));
+            line((5.5, 10.8), (9.0, 10.8));
         }
         // Custom EDA glyphs
         IconId::Select => {
@@ -514,7 +593,9 @@ pub fn icon_button(
             };
             paint_icon(ui.painter(), icon_rect, icon, tint);
         }
-        response.on_hover_text(tooltip)
+        response
+            .on_hover_cursor(CursorIcon::PointingHand)
+            .on_hover_text(tooltip)
     })
     .inner
 }
@@ -559,7 +640,7 @@ pub fn icon_label_button(
         );
         ui.painter().galley(text_pos, text_galley, color);
     }
-    response
+    response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
 /// Compact icon-only selectable toggle button on a 16×16 grid.
@@ -585,7 +666,9 @@ pub fn icon_toggle_button(
         }
         paint_icon(ui.painter(), rect.shrink(4.0), icon, color);
     }
-    response.on_hover_text(tooltip)
+    response
+        .on_hover_cursor(CursorIcon::PointingHand)
+        .on_hover_text(tooltip)
 }
 
 #[cfg(test)]

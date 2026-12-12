@@ -24,6 +24,7 @@ use crate::component_picker::{ComponentPickerState, show_component_picker};
 use crate::erc_panel::{ErcPanelState, show_erc_panel};
 use crate::find_replace::{FindReplaceState, show_find_replace_window};
 use crate::home::show_home_page;
+use crate::home_thumbs::HomeUiState;
 use crate::inspector::show_inspector_card;
 use crate::netlist_preview::show_netlist_preview;
 use crate::samples::{BuiltinSample, builtin_samples};
@@ -37,12 +38,13 @@ use crate::symbol_inspector::{SymbolInspectorDrafts, sync_symbol_inspector_draft
 use crate::tabs::{PendingTabClose, PlatformRequest, TabSlot};
 use crate::theme::{UiTheme, UiThemeId};
 pub use crate::types::{
-    ActiveTool, AppView, CanvasPerfStats, DragAction, DragMoveState, HomeSection, NavigationConfig,
-    NavigationPreset, NetlistExportFormat, NetlistPreviewState, PersistenceStatus, PlaceToolState,
-    PythonRunStatus, PythonRunnerUiState, PythonScriptDelivery, RecentDocEntry, RibbonTab,
-    ShellLayoutSnapshot, SymbolDrawState, UiConnectivityCache, UiNetDetails, UiNetSummary,
-    UiPinNet, UiPinRef, UiPortSummary, WaveformViewMode, WebBridgeHealth, WebSimBackendMode,
-    WebSimConfig, WireDrawState, WireElbowMode,
+    ActiveTool, AppView, CanvasPerfStats, DragAction, DragMoveState, HomeSection,
+    HostEnvironmentStatus, HostRuntimeKind, NavigationConfig, NavigationPreset,
+    NetlistExportFormat, NetlistPreviewState, PersistenceStatus, PlaceToolState, PythonRunStatus,
+    PythonRunnerUiState, PythonScriptDelivery, RecentDocEntry, RibbonTab, ShellLayoutSnapshot,
+    SymbolDrawState, ToolProbeStatus, UiConnectivityCache, UiNetDetails, UiNetSummary, UiPinNet,
+    UiPinRef, UiPortSummary, WaveformViewMode, WebBridgeHealth, WebSimBackendMode, WebSimConfig,
+    WireDrawState, WireElbowMode,
 };
 use crate::typography::{CodeFontFamily, TypographyConfig, UiFontFamily};
 use crate::waveform_state::WaveformUiState;
@@ -109,6 +111,8 @@ pub struct FerroSchemUi {
     pub waveform_ui: WaveformUiState,
     pub recent_docs: Vec<RecentDocEntry>,
     pub persistence_status: Option<PersistenceStatus>,
+    pub env_status: HostEnvironmentStatus,
+    pub(crate) home_ui: HomeUiState,
     pub last_command_error: Option<String>,
     pub last_layout: ShellLayoutSnapshot,
     pub last_canvas_stats: CanvasPerfStats,
@@ -212,6 +216,8 @@ impl FerroSchemUi {
             waveform_ui: WaveformUiState::default(),
             recent_docs: Vec::new(),
             persistence_status: None,
+            env_status: HostEnvironmentStatus::desktop_initial(),
+            home_ui: HomeUiState::default(),
             last_command_error: None,
             last_layout: ShellLayoutSnapshot::default(),
             last_canvas_stats: CanvasPerfStats::default(),
@@ -283,6 +289,7 @@ impl FerroSchemUi {
             let _ = self.register_symbol_text(sym_name, sym_text);
         }
         let _ = self.load_document_text(sample.doc_name, sample.text);
+        self.cache_active_recent_preview();
     }
 
     /// Open a built-in [`BuiltinSample`] without discarding unsaved edits in the active tab.
@@ -697,6 +704,19 @@ impl FerroSchemUi {
     /// Called by `apps/ferroschem-web`; native desktop keeps `web_sim` as `None`.
     pub fn enable_web_sim(&mut self) {
         self.web_sim.get_or_insert_with(WebSimConfig::default);
+        self.env_status = HostEnvironmentStatus::web_initial();
+    }
+
+    /// Update the host-projected [`HostEnvironmentStatus`] snapshot.
+    pub fn set_environment_status(&mut self, status: HostEnvironmentStatus) {
+        self.env_status = status;
+    }
+
+    /// Ask the host runner to refresh live toolchain & connection telemetry asynchronously.
+    pub fn request_refresh_environment_status(&mut self) {
+        self.env_status.probing = true;
+        self.platform_requests
+            .push(PlatformRequest::RefreshEnvironmentStatus);
     }
 
     /// Enqueue [`PlatformRequest::TestSimBridge`] for the configured Web `sim-bridge` URL.
@@ -982,6 +1002,23 @@ impl FerroSchemUi {
         }
     }
 
+    /// Select the active category inside `Home -> Preferences`.
+    pub fn set_prefs_category(&mut self, category: crate::PrefsCategory) {
+        self.home_ui.prefs_category = category;
+    }
+
+    /// Cache the active document's snapshot under its recent ID so `Recents` keeps a live thumbnail.
+    pub fn cache_active_recent_preview(&mut self) {
+        let key = self
+            .source_path
+            .as_deref()
+            .or(self.session.document_name.as_deref());
+        if let Some(id) = key {
+            self.home_ui
+                .record_recent_document(id, self.session.document.clone());
+        }
+    }
+
     /// Record a document at the front of the Start/Home page `Recent` list (deduplicated, max 12).
     pub fn record_recent(&mut self, id: impl Into<String>, name: impl Into<String>) {
         let id = id.into();
@@ -993,6 +1030,8 @@ impl FerroSchemUi {
         // avoid keeping a duplicate bare entry underneath the full path.
         self.recent_docs
             .retain(|existing| existing.id != id && !(existing.id == name && id != name));
+        self.home_ui
+            .record_recent_document(&id, self.session.document.clone());
         self.recent_docs.insert(0, RecentDocEntry::new(id, name));
         self.recent_docs.truncate(12);
     }

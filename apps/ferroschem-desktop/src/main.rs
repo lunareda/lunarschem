@@ -10,6 +10,7 @@
 )]
 
 mod assistant_host;
+mod env_probe;
 mod platform_io;
 mod prefs;
 mod python_host;
@@ -23,11 +24,13 @@ use std::sync::Arc;
 
 use assistant_host::DesktopAssistantHost;
 use eframe::egui::{self, Align2, Area, Id, Order, RichText, Vec2};
+use env_probe::{DesktopEnvProbeHost, DesktopProbeConfig};
 use ferroschem_mcp::{ControlServer, default_session_file};
 use ferroschem_sim::NativeNgspiceBackend;
 use ferroschem_ui_egui::{AppView, FerroSchemUi, NativeLibraryProvider, UiTheme};
 use platform_io::{
-    NativeFileDialogs, autoload_referenced_symbols, load_file_into_ui, process_platform_requests,
+    NativeFileDialogs, autoload_referenced_symbols, load_file_into_ui,
+    process_platform_requests_with_env,
 };
 use prefs::{DesktopPreferences, default_prefs_path};
 use python_host::DesktopPythonHost;
@@ -111,6 +114,7 @@ struct DesktopApp {
     last_saved_prefs: DesktopPreferences,
     control_server: Option<ControlServer>,
     assistant_host: DesktopAssistantHost,
+    env_probe: DesktopEnvProbeHost,
     sim_host: DesktopSimHost,
     python_host: DesktopPythonHost,
     last_error: Option<String>,
@@ -151,6 +155,7 @@ impl DesktopApp {
             last_saved_prefs,
             control_server: None,
             assistant_host: DesktopAssistantHost::new_with_keychain(|| {}),
+            env_probe: DesktopEnvProbeHost::new(|| {}),
             sim_host: DesktopSimHost::new(|| {}),
             python_host: DesktopPythonHost::new(|| {}),
             last_error,
@@ -177,6 +182,25 @@ impl DesktopApp {
 
     fn set_python_wake(&self, ctx: egui::Context) {
         self.python_host.set_wake(move || ctx.request_repaint());
+    }
+
+    fn set_env_probe_wake(&self, ctx: egui::Context) {
+        self.env_probe.set_wake(move || ctx.request_repaint());
+    }
+
+    fn trigger_env_probe(&mut self, reason: &str) {
+        self.ui.env_status.probing = true;
+        let control_discovery = self
+            .control_server
+            .as_ref()
+            .and_then(ControlServer::discovery_path)
+            .map(PathBuf::from);
+        let cfg = DesktopProbeConfig::from_paths(
+            control_discovery.as_deref(),
+            self.prefs_path.as_deref(),
+            reason,
+        );
+        self.env_probe.trigger_probe(cfg);
     }
 
     fn start_control_server(&mut self, ctx: egui::Context, discovery_path: Option<PathBuf>) {
@@ -247,6 +271,12 @@ impl DesktopApp {
         }
     }
 
+    fn pump_env_probes(&mut self, ctx: &egui::Context) {
+        if self.env_probe.pump(&mut self.ui) > 0 {
+            ctx.request_repaint();
+        }
+    }
+
     fn handle_dropped_files(&mut self, ctx: &egui::Context) {
         let dropped = ctx.input(|i| i.raw.dropped_files.clone());
         let Some(first) = dropped.into_iter().next() else {
@@ -309,6 +339,7 @@ impl eframe::App for DesktopApp {
         self.pump_assistant_responses(ctx);
         self.pump_sim_results(ctx);
         self.pump_python_results(ctx);
+        self.pump_env_probes(ctx);
         self.handle_dropped_files(ctx);
         self.ui.ui(ctx);
         let control_discovery = self
@@ -316,13 +347,15 @@ impl eframe::App for DesktopApp {
             .as_ref()
             .and_then(ControlServer::discovery_path)
             .map(PathBuf::from);
-        if let Some(err) = process_platform_requests(
+        if let Some(err) = process_platform_requests_with_env(
             &mut self.ui,
             &mut self.lib_dirs,
             &NativeFileDialogs,
             &mut self.assistant_host,
             &self.sim_host,
             &self.python_host,
+            Some(&self.env_probe),
+            self.prefs_path.as_deref(),
             control_discovery.as_deref(),
         ) {
             self.last_error = Some(err);
@@ -379,9 +412,11 @@ fn main() -> ExitCode {
             app.set_assistant_wake(cc.egui_ctx.clone());
             app.set_sim_wake(cc.egui_ctx.clone());
             app.set_python_wake(cc.egui_ctx.clone());
+            app.set_env_probe_wake(cc.egui_ctx.clone());
             if enable_control {
                 app.start_control_server(cc.egui_ctx.clone(), control_session);
             }
+            app.trigger_env_probe("At startup");
             Ok(Box::new(app))
         }),
     ) {

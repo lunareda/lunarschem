@@ -140,8 +140,9 @@ export async function js_bridge_health(bridgeUrl) {
       };
     }
     const baseVersion = json.ngspice_version || json.backend || "connected";
-    const version = json.openvaf_version
-      ? (baseVersion + " + " + json.openvaf_version)
+    const openvafVersion = typeof json.openvaf_version === "string" ? json.openvaf_version : "";
+    const version = openvafVersion
+      ? (baseVersion + " + " + openvafVersion)
       : baseVersion;
     const pdkVarsJson = JSON.stringify(
       json && json.pdk_vars && typeof json.pdk_vars === "object" ? json.pdk_vars : {}
@@ -149,6 +150,7 @@ export async function js_bridge_health(bridgeUrl) {
     return {
       ok: true,
       version,
+      openvafVersion,
       pdkVarsJson,
     };
   } catch (err) {
@@ -292,10 +294,16 @@ fn spawn_bridge_health(bridge_url: String, channel: WebSimChannel) {
                 if ok {
                     let version =
                         get_string(&val, "version").unwrap_or_else(|| "connected".to_owned());
+                    let openvaf_version =
+                        get_string(&val, "openvafVersion").filter(|s| !s.trim().is_empty());
                     let pdk_vars: BTreeMap<String, String> = get_string(&val, "pdkVarsJson")
                         .and_then(|s| serde_json::from_str(&s).ok())
                         .unwrap_or_default();
-                    Ok(BridgeHealthInfo { version, pdk_vars })
+                    Ok(BridgeHealthInfo {
+                        version,
+                        openvaf_version,
+                        pdk_vars,
+                    })
                 } else {
                     let msg = get_string(&val, "error")
                         .unwrap_or_else(|| "sim-bridge health check failed".to_owned());

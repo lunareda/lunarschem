@@ -2,6 +2,24 @@
 //! Self-contained built-in schematic and symbol samples for the Start/Home gallery,
 //! headless tests, desktop, and `wasm32` web targets (zero disk I/O).
 
+/// High-level sample category for Examples filtering.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SampleCategory {
+    Schematic,
+    Symbol,
+}
+
+impl SampleCategory {
+    /// Human-readable category label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Schematic => "Schematic",
+            Self::Symbol => "Symbol",
+        }
+    }
+}
+
 /// A self-contained schematic or symbol sample along with any optional project-local symbols.
 #[derive(Debug, Clone, Copy)]
 pub struct BuiltinSample {
@@ -9,6 +27,9 @@ pub struct BuiltinSample {
     pub title: &'static str,
     pub subtitle: &'static str,
     pub doc_name: &'static str,
+    pub category: SampleCategory,
+    pub analysis_tag: &'static str,
+    pub featured: bool,
     pub text: &'static str,
     pub symbols: &'static [(&'static str, &'static str)],
 }
@@ -121,6 +142,9 @@ const SAMPLES: &[BuiltinSample] = &[
         title: "RC Low-Pass Filter",
         subtitle: "First-order AC/Tran testbench (fc = 159 kHz)",
         doc_name: "rc_lowpass.sch",
+        category: SampleCategory::Schematic,
+        analysis_tag: "AC / Tran · xschem .sch",
+        featured: true,
         text: RC_LOWPASS_SCH,
         symbols: &[],
     },
@@ -129,6 +153,9 @@ const SAMPLES: &[BuiltinSample] = &[
         title: "Voltage Divider (.op)",
         subtitle: "3.3 V resistive divider (Native .fsch)",
         doc_name: "divider.fsch",
+        category: SampleCategory::Schematic,
+        analysis_tag: "DC .op · Native .fsch",
+        featured: true,
         text: DIVIDER_FSCH,
         symbols: &[],
     },
@@ -137,6 +164,9 @@ const SAMPLES: &[BuiltinSample] = &[
         title: "RLC Bandpass Filter",
         subtitle: "Series L-C-R resonator (f0 = 15.9 kHz)",
         doc_name: "rlc_bandpass.fsch",
+        category: SampleCategory::Schematic,
+        analysis_tag: "AC Sweep · Native .fsch",
+        featured: false,
         text: RLC_BANDPASS_FSCH,
         symbols: &[],
     },
@@ -145,6 +175,9 @@ const SAMPLES: &[BuiltinSample] = &[
         title: "Inverting Op-Amp Stage",
         subtitle: "Ideal op-amp gain stage (Av = -10 / 20 dB)",
         doc_name: "opamp_inverting.fsch",
+        category: SampleCategory::Schematic,
+        analysis_tag: "AC Gain · Native .fsch",
+        featured: true,
         text: OPAMP_INVERTING_FSCH,
         symbols: &[],
     },
@@ -153,6 +186,9 @@ const SAMPLES: &[BuiltinSample] = &[
         title: "NMOS Common-Source Amp",
         subtitle: "Level-1 MOSFET DC operating point (.op)",
         doc_name: "nmos_common_source.fsch",
+        category: SampleCategory::Schematic,
+        analysis_tag: "DC .op · Native .fsch",
+        featured: false,
         text: NMOS_COMMON_SOURCE_FSCH,
         symbols: &[],
     },
@@ -161,6 +197,9 @@ const SAMPLES: &[BuiltinSample] = &[
         title: "Resistor Symbol Blueprint",
         subtitle: "Standalone native .fsym with pins & template props",
         doc_name: "res.fsym",
+        category: SampleCategory::Symbol,
+        analysis_tag: "Symbol · Native .fsym",
+        featured: true,
         text: RES_FSYM,
         symbols: &[],
     },

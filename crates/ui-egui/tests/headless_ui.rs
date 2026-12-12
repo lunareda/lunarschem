@@ -1096,9 +1096,10 @@ fn navigation_presets_drive_secondary_middle_marquee_and_scroll_pan() {
     run_frame(&mut app, &ctx, scroll_zoom);
     assert!(app.camera.zoom > zoom_before_scroll);
 
-    // 5. Home -> Preferences registers all navigation controls.
+    // 5. Home -> Preferences (Navigation category) registers all navigation controls.
     app.view = AppView::Home;
     app.home_section = HomeSection::Preferences;
+    app.set_prefs_category(ferroschem_ui_egui::PrefsCategory::Navigation);
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     for control in [
         "prefs.nav.pan_first_trackpad",

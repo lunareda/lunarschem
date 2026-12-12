@@ -2,7 +2,7 @@
 //! Token-driven UI chrome themes ([`UiTheme`], [`UiThemeId`]) decoupled from schematic
 //! canvas palettes (`ferroschem_render::LayerPalette`).
 
-use egui::{Color32, CornerRadius, Frame, Margin, Stroke, Visuals};
+use egui::{Color32, CornerRadius, CursorIcon, Frame, Margin, Stroke, Visuals};
 use serde::{Deserialize, Serialize};
 
 /// Built-in FerroSchem UI chrome themes (independent of canvas palettes).
@@ -96,36 +96,36 @@ impl UiTheme {
             UiThemeId::FerroDark => Self {
                 id,
                 is_dark: true,
-                surface_base: Color32::from_rgb(0x16, 0x1a, 0x22),
-                surface_card: Color32::from_rgba_premultiplied(0x1e, 0x24, 0x30, 0xeb),
-                surface_modal: Color32::from_rgb(0x1c, 0x22, 0x2e),
-                surface_elevated: Color32::from_rgb(0x27, 0x2e, 0x3d),
-                border_subtle: Color32::from_rgb(0x32, 0x3b, 0x4d),
-                border_active: Color32::from_rgb(0x4c, 0xc9, 0xf0),
+                surface_base: Color32::from_rgb(0x14, 0x18, 0x20),
+                surface_card: Color32::from_rgba_premultiplied(0x1b, 0x20, 0x2a, 0xf5),
+                surface_modal: Color32::from_rgb(0x19, 0x1e, 0x27),
+                surface_elevated: Color32::from_rgb(0x22, 0x28, 0x35),
+                border_subtle: Color32::from_rgb(0x2b, 0x33, 0x42),
+                border_active: Color32::from_rgb(0x4d, 0x82, 0xc4),
                 text_primary: Color32::from_rgb(0xe6, 0xed, 0xf3),
-                text_muted: Color32::from_rgb(0x94, 0xa3, 0xb8),
-                accent: Color32::from_rgb(0x38, 0xbd, 0xf8),
-                accent_hover: Color32::from_rgb(0x7d, 0xd3, 0xfc),
-                danger: Color32::from_rgb(0xf8, 0x71, 0x71),
-                card_rounding: 10,
-                pill_rounding: 16,
+                text_muted: Color32::from_rgb(0x8e, 0x9a, 0xab),
+                accent: Color32::from_rgb(0x4a, 0x82, 0xc8),
+                accent_hover: Color32::from_rgb(0x6c, 0xa2, 0xe8),
+                danger: Color32::from_rgb(0xe0, 0x6c, 0x75),
+                card_rounding: 8,
+                pill_rounding: 14,
             },
             UiThemeId::FerroLight => Self {
                 id,
                 is_dark: false,
-                surface_base: Color32::from_rgb(0xf1, 0xf5, 0xf9),
-                surface_card: Color32::from_rgba_premultiplied(0xff, 0xff, 0xff, 0xeb),
+                surface_base: Color32::from_rgb(0xf2, 0xf5, 0xf9),
+                surface_card: Color32::from_rgba_premultiplied(0xff, 0xff, 0xff, 0xf5),
                 surface_modal: Color32::from_rgb(0xfc, 0xfd, 0xff),
-                surface_elevated: Color32::from_rgb(0xe2, 0xe8, 0xf0),
-                border_subtle: Color32::from_rgb(0xcb, 0xd5, 0xe1),
-                border_active: Color32::from_rgb(0x02, 0x84, 0xc7),
+                surface_elevated: Color32::from_rgb(0xe6, 0xec, 0xf3),
+                border_subtle: Color32::from_rgb(0xd2, 0xda, 0xe4),
+                border_active: Color32::from_rgb(0x25, 0x6b, 0xc4),
                 text_primary: Color32::from_rgb(0x0f, 0x17, 0x2a),
-                text_muted: Color32::from_rgb(0x47, 0x55, 0x69),
-                accent: Color32::from_rgb(0x02, 0x84, 0xc7),
-                accent_hover: Color32::from_rgb(0x03, 0x69, 0xa1),
-                danger: Color32::from_rgb(0xdc, 0x26, 0x26),
-                card_rounding: 10,
-                pill_rounding: 16,
+                text_muted: Color32::from_rgb(0x52, 0x60, 0x75),
+                accent: Color32::from_rgb(0x1d, 0x63, 0xb8),
+                accent_hover: Color32::from_rgb(0x14, 0x4e, 0x96),
+                danger: Color32::from_rgb(0xc8, 0x28, 0x29),
+                card_rounding: 8,
+                pill_rounding: 14,
             },
             UiThemeId::Gruvbox => Self {
                 id,
@@ -179,10 +179,11 @@ impl UiTheme {
         visuals.extreme_bg_color = self.surface_base;
         visuals.override_text_color = Some(self.text_primary);
         visuals.hyperlink_color = self.accent;
+        visuals.interact_cursor = Some(CursorIcon::PointingHand);
         visuals.window_corner_radius = CornerRadius::same(self.card_rounding);
         visuals.window_stroke = Stroke::new(1.0_f32, self.border_subtle);
-        visuals.selection.bg_fill = self.accent.linear_multiply(0.35);
-        visuals.selection.stroke = Stroke::new(1.0_f32, self.accent);
+        visuals.selection.bg_fill = self.accent.linear_multiply(0.24);
+        visuals.selection.stroke = Stroke::new(1.0_f32, self.border_active);
 
         visuals.widgets.noninteractive.bg_fill = self.surface_card;
         visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, self.border_subtle);
@@ -244,6 +245,27 @@ impl UiTheme {
             .fill(self.surface_base)
             .stroke(Stroke::new(1.0_f32, self.border_subtle))
             .inner_margin(Margin::symmetric(10, 6))
+    }
+
+    /// Grounded charcoal sidebar frame for the Home navigation rail.
+    pub fn rail_frame(&self) -> Frame {
+        let fill = if self.is_dark {
+            Color32::from_rgb(
+                self.surface_base.r().saturating_sub(4),
+                self.surface_base.g().saturating_sub(4),
+                self.surface_base.b().saturating_sub(5),
+            )
+        } else {
+            Color32::from_rgb(
+                self.surface_base.r().saturating_sub(8),
+                self.surface_base.g().saturating_sub(7),
+                self.surface_base.b().saturating_sub(5),
+            )
+        };
+        Frame::new()
+            .fill(fill)
+            .stroke(Stroke::new(1.0_f32, self.border_subtle))
+            .inner_margin(Margin::symmetric(14, 12))
     }
 }
 

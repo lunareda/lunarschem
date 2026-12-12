@@ -32,6 +32,11 @@ pub mod component_picker;
 mod erc_panel;
 mod find_replace;
 pub mod home;
+mod home_pages;
+mod home_prefs;
+mod home_settings;
+mod home_status;
+mod home_thumbs;
 pub mod icons;
 pub mod inspector;
 pub mod netlist_highlight;
@@ -76,8 +81,9 @@ pub use erc_panel::ErcPanelState;
 pub use ferroschem_engine::NativeLibraryProvider;
 pub use ferroschem_engine::parse_generator_ref;
 pub use find_replace::FindReplaceState;
+pub use home_thumbs::PrefsCategory;
 pub use icons::IconId;
-pub use samples::{BuiltinSample, builtin_samples};
+pub use samples::{BuiltinSample, SampleCategory, builtin_samples};
 pub use script_console::{
     ScriptConsoleUiState, ScriptLang, ScriptLogEntry, ScriptSnippet, starter_snippets,
 };
@@ -88,9 +94,10 @@ pub use tabs::{
 };
 pub use theme::{UiTheme, UiThemeId};
 pub use types::{
-    CanvasPerfStats, NetlistExportFormat, NetlistPreviewState, OpBadge, PythonRunStatus,
-    PythonRunnerUiState, PythonScriptDelivery, SimDelivery, SimRunStatus, SymbolDrawState,
-    WaveformViewMode, WebBridgeHealth, WebSimBackendMode, WebSimConfig,
+    CanvasPerfStats, HostEnvironmentStatus, HostRuntimeKind, NetlistExportFormat,
+    NetlistPreviewState, OpBadge, PythonRunStatus, PythonRunnerUiState, PythonScriptDelivery,
+    SimDelivery, SimRunStatus, SymbolDrawState, ToolProbeStatus, WaveformViewMode, WebBridgeHealth,
+    WebSimBackendMode, WebSimConfig,
 };
 pub use typography::{
     CodeFontFamily, DEFAULT_CODE_FONT_SIZE, DEFAULT_UI_FONT_SIZE, MAX_CODE_FONT_SIZE,

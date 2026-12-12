@@ -142,16 +142,36 @@ fn show_browser_body(
                 format!("Instances ({})", sch.instances.len()),
                 theme,
             ));
+            if sch.instances.is_empty() {
+                ui.label(crate::typography::muted_caption(
+                    "No instances yet — press [I] or [A]",
+                    theme,
+                ));
+            }
             let mut selected_inst: Option<usize> = None;
             let mut descend_name: Option<String> = None;
             for (idx, inst) in sch.instances.iter().enumerate() {
                 let name = inst.instance_name().unwrap_or(inst.symbol.as_str());
+                let sym_short = inst
+                    .symbol
+                    .rsplit(['/', '\\'])
+                    .next()
+                    .unwrap_or(inst.symbol.as_str())
+                    .trim_end_matches(".fsym")
+                    .trim_end_matches(".sym");
                 let selected = ui_state.session.selection.instances.contains(&idx);
                 ui.horizontal(|ui| {
                     if ui.selectable_label(selected, name).clicked() {
                         selected_inst = Some(idx);
                     }
                     layout.register(format!("browser.instance.{idx}"));
+                    if sym_short != name {
+                        ui.label(
+                            egui::RichText::new(sym_short)
+                                .font(crate::typography::small_mono_font_id(ui))
+                                .color(theme.text_muted),
+                        );
+                    }
                     if ferroschem_render::resolve_subcircuit_sheet(
                         inst,
                         &ui_state.session.resolver(),

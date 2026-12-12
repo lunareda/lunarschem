@@ -104,6 +104,8 @@ pub enum PlatformRequest {
     },
     /// Cancel an in-flight Desktop `.py` script subprocess.
     CancelPythonScript { run_id: u64 },
+    /// Ask the host to refresh live environment/toolchain telemetry (non-blocking).
+    RefreshEnvironmentStatus,
 }
 
 /// Complete per-document state parked for an inactive tab in [`FerroSchemUi`].
