@@ -63,6 +63,11 @@ pub enum ToastFilter {
     NoErrors,
     /// For a window other than the main one; it does not age the others.
     ErrorsOnly,
+    /// For a document's own window: that document's messages, and the
+    /// errors when `errors`. It does not age the others.
+    Document {
+        errors: bool,
+    },
 }
 
 /// Where and what to draw.
@@ -80,6 +85,8 @@ pub struct ToastView {
 pub struct ToastStack {
     items: Vec<Toast>,
     next_seq: u64,
+    /// Views drawn in a window of their own, whose messages age there.
+    elsewhere: Vec<u64>,
 }
 
 impl ToastStack {
@@ -171,11 +178,19 @@ impl ToastStack {
         self.items.retain(|t| t.scope != Some(scope));
     }
 
+    /// Name the views drawn in windows of their own: the main window does not
+    /// stop their messages from ageing.
+    pub fn set_elsewhere(&mut self, scopes: Vec<u64>) {
+        self.elsewhere = scopes;
+    }
+
     /// Age the messages that `view` shows and drop those whose time is up.
     fn age(&mut self, now: f64, view: &ToastView) {
+        let main = matches!(view.filter, ToastFilter::All | ToastFilter::NoErrors);
         for toast in &mut self.items {
             if !shows(view, toast) {
-                if view.filter != ToastFilter::ErrorsOnly {
+                let elsewhere = toast.scope.is_some_and(|s| self.elsewhere.contains(&s));
+                if main && !elsewhere {
                     toast.seen = None;
                 }
                 continue;
@@ -262,6 +277,12 @@ fn shows(view: &ToastView, toast: &Toast) -> bool {
         ToastFilter::All => true,
         ToastFilter::NoErrors => !error,
         ToastFilter::ErrorsOnly => error,
+        ToastFilter::Document { errors } => {
+            return match toast.scope {
+                Some(scope) => view.scope == Some(scope),
+                None => errors && error,
+            };
+        }
     };
     kind && toast.scope.is_none_or(|scope| view.scope == Some(scope))
 }

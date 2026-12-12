@@ -129,7 +129,7 @@ impl FerroSchemUi {
             || self.paste_tool.is_some()
     }
 
-    fn cancel_canvas_work(&mut self) {
+    pub(crate) fn cancel_canvas_work(&mut self) {
         self.wire_draw.start = None;
         self.wire_draw.elbow_locked = false;
         self.symbol_draw.clear_in_progress();

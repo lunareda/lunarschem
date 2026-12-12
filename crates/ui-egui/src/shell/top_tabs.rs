@@ -97,7 +97,11 @@ fn show_document_tabs(
     let show_close = tabs.len() > 1;
     let mut switch_to: Option<usize> = None;
     let mut close_idx: Option<usize> = None;
+    let mut to_window: Option<u64> = None;
+    let mut to_main: Option<u64> = None;
+    let windows = ui_state.panels.os_windows();
     for tab in tabs {
+        let in_window = ui_state.in_canvas_window(tab.id);
         let doc_label = if tab.dirty {
             format!("{}*", tab.title)
         } else {
@@ -108,6 +112,20 @@ fn show_document_tabs(
         if let Some(path) = &tab.source_path {
             tab_resp = tab_resp.on_hover_text(path);
         }
+        tab_resp.context_menu(|ui| {
+            if in_window {
+                if ui.button("Back to Main Window").clicked() {
+                    to_main = Some(tab.id);
+                    ui.close_menu();
+                }
+            } else if ui
+                .add_enabled(windows, egui::Button::new("Move to New Window"))
+                .clicked()
+            {
+                to_window = Some(tab.id);
+                ui.close_menu();
+            }
+        });
         if tab_resp.clicked() {
             if !tab.active {
                 switch_to = Some(tab.index);
@@ -123,6 +141,20 @@ fn show_document_tabs(
             layout.register_rect("top.tab.active", visible);
         }
         let mut whole = tab_resp.rect;
+        if in_window {
+            let front = icon_button(
+                ui,
+                IconId::NewWindow,
+                &format!("{} is in its own window: bring it to the front", tab.title),
+                theme.accent,
+                true,
+            );
+            if front.clicked() {
+                switch_to = Some(tab.index);
+            }
+            layout.register_rect(format!("top.tab.window.{}", tab.index), front.rect);
+            whole = whole.union(front.rect);
+        }
         if show_close {
             let close = icon_button(
                 ui,
@@ -149,6 +181,12 @@ fn show_document_tabs(
     }
     if let Some(target) = close_idx {
         let _ = ui_state.request_close_tab(target);
+    }
+    if let Some(tab_id) = to_window {
+        let _ = ui_state.move_tab_to_window(tab_id);
+    }
+    if let Some(tab_id) = to_main {
+        let _ = ui_state.return_tab_to_main(tab_id);
     }
 }
 

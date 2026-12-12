@@ -195,72 +195,11 @@ impl FerroSchemUi {
             }
         }
 
-        // The schematic is hidden behind a panel tab: nothing below may edit it.
-        if self.view == AppView::Workspace && panel_tab.is_none() {
-            // Desktop sends the clipboard shortcuts as events instead of keys;
-            // the web sends both in one frame.
-            let (mut copy, mut cut, mut pasted) = (false, false, None);
-            ctx.input(|i| {
-                for event in &i.events {
-                    match event {
-                        egui::Event::Copy => copy = true,
-                        egui::Event::Cut => cut = true,
-                        egui::Event::Paste(text) => pasted = Some(text.clone()),
-                        _ => {}
-                    }
-                }
-            });
-            if (copy || keys.command(Key::C).is_some()) && !self.session.selection.is_empty() {
-                let _ = self.copy_selection(Some(ctx));
-                return;
-            }
-            if (cut || keys.command(Key::X).is_some()) && !self.session.selection.is_empty() {
-                let _ = self.cut_selection(Some(ctx));
-                return;
-            }
-            if pasted.is_some() || keys.command(Key::V).is_some() {
-                let _ = self.begin_paste(pasted.as_deref());
-                return;
-            }
-            if keys.command(Key::D).is_some() && !self.session.selection.is_empty() {
-                let _ = self.duplicate_selection();
-                return;
-            }
-            if keys.command(Key::F).is_some() {
-                self.open_find_replace(false);
-                return;
-            }
-            if keys.command(Key::H).is_some() {
-                self.open_find_replace(true);
-                return;
-            }
-            if let Some(shift) = keys.command(Key::Z) {
-                let _ = if shift { self.redo() } else { self.undo() };
-                return;
-            }
-            if keys.command(Key::Y).is_some() {
-                let _ = self.redo();
-                return;
-            }
-            if keys.command(Key::A).is_some() {
-                self.select_all();
-                return;
-            }
-            if keys.command(Key::Num0).is_some() {
-                self.fit_to_view();
-                return;
-            }
-            if keys.command(Key::Plus).is_some() || keys.command(Key::Equals).is_some() {
-                self.zoom_center(1.25);
-                return;
-            }
-            if keys.command(Key::Minus).is_some() {
-                self.zoom_center(0.8);
-                return;
-            }
-        }
-
         if self.view != AppView::Workspace {
+            return;
+        }
+        // The schematic is hidden behind a panel tab: nothing below may edit it.
+        if panel_tab.is_none() && self.canvas_command_keys(ctx, &keys) {
             return;
         }
 
@@ -269,6 +208,129 @@ impl FerroSchemUi {
             return;
         }
 
+        if let Some(tab) = panel_tab {
+            if tab == PanelId::Waveforms {
+                if keys.unshifted(Key::F) {
+                    self.waveform_ui.reset_all_zoom();
+                }
+                if keys.any(Key::Backspace) {
+                    self.waveform_ui.undo_zoom();
+                }
+            }
+            if keys.plain(Key::F5) {
+                self.trigger_run_sim();
+            }
+            if keys.plain(Key::S) {
+                self.toggle_command_palette();
+            }
+            return;
+        }
+        self.canvas_keys(&keys);
+    }
+
+    /// Keys of a schematic window: those of its document and its canvas.
+    /// Returns whether the window is to close.
+    pub(crate) fn handle_canvas_window_keys(&mut self, ctx: &Context) -> bool {
+        // The dialog in the main window blocks these too.
+        if self.pending_tab_close.is_some() {
+            return false;
+        }
+        let keys = Presses::of(ctx);
+        if keys.any(Key::Escape) {
+            // egui closes menus and leaves text fields by itself.
+            if !popup_drawn(ctx) && !ctx.wants_keyboard_input() {
+                self.escape_on_canvas();
+            }
+            return false;
+        }
+        if keys.command(Key::W).is_some() {
+            return true;
+        }
+        if ctx.wants_keyboard_input() {
+            return false;
+        }
+        if let Some(shift) = keys.command(Key::S) {
+            if shift {
+                self.request_save_as();
+            } else {
+                self.request_save();
+            }
+            return false;
+        }
+        if !self.canvas_command_keys(ctx, &keys) {
+            self.canvas_keys(&keys);
+        }
+        false
+    }
+
+    /// Esc on a canvas with no menu or field open: end the work in hand,
+    /// else the tool, else the selection.
+    fn escape_on_canvas(&mut self) {
+        let working = self.wire_draw.start.is_some()
+            || self.symbol_draw.has_in_progress()
+            || self.probe_diff_drag.is_some()
+            || self.marquee_anchor.is_some()
+            || self.paste_tool.is_some()
+            || self.drag_move.is_some();
+        if working {
+            self.cancel_canvas_work();
+        } else if self.active_tool != ActiveTool::Select {
+            self.set_tool(ActiveTool::Select);
+        } else {
+            self.clear_selection();
+            self.select_net(None);
+        }
+    }
+
+    /// Ctrl or Cmd shortcuts that edit or move the schematic on screen.
+    /// Returns whether one was used.
+    fn canvas_command_keys(&mut self, ctx: &Context, keys: &Presses) -> bool {
+        // Desktop sends the clipboard shortcuts as events instead of keys;
+        // the web sends both in one frame.
+        let (mut copy, mut cut, mut pasted) = (false, false, None);
+        ctx.input(|i| {
+            for event in &i.events {
+                match event {
+                    egui::Event::Copy => copy = true,
+                    egui::Event::Cut => cut = true,
+                    egui::Event::Paste(text) => pasted = Some(text.clone()),
+                    _ => {}
+                }
+            }
+        });
+        let selected = !self.session.selection.is_empty();
+        if (copy || keys.command(Key::C).is_some()) && selected {
+            let _ = self.copy_selection(Some(ctx));
+        } else if (cut || keys.command(Key::X).is_some()) && selected {
+            let _ = self.cut_selection(Some(ctx));
+        } else if pasted.is_some() || keys.command(Key::V).is_some() {
+            let _ = self.begin_paste(pasted.as_deref());
+        } else if keys.command(Key::D).is_some() && selected {
+            let _ = self.duplicate_selection();
+        } else if keys.command(Key::F).is_some() {
+            self.open_find_replace(false);
+        } else if keys.command(Key::H).is_some() {
+            self.open_find_replace(true);
+        } else if let Some(shift) = keys.command(Key::Z) {
+            let _ = if shift { self.redo() } else { self.undo() };
+        } else if keys.command(Key::Y).is_some() {
+            let _ = self.redo();
+        } else if keys.command(Key::A).is_some() {
+            self.select_all();
+        } else if keys.command(Key::Num0).is_some() {
+            self.fit_to_view();
+        } else if keys.command(Key::Plus).is_some() || keys.command(Key::Equals).is_some() {
+            self.zoom_center(1.25);
+        } else if keys.command(Key::Minus).is_some() {
+            self.zoom_center(0.8);
+        } else {
+            return false;
+        }
+        true
+    }
+
+    /// Single keys of the canvas tools.
+    fn canvas_keys(&mut self, keys: &Presses) {
         let fit = keys.unshifted(Key::F);
         let flip_shift_f = keys.shifted(Key::F);
         let wire = keys.unshifted(Key::W);
@@ -294,24 +356,6 @@ impl FerroSchemUi {
         let flip_y = keys.plain(Key::Y);
         let backspace = keys.any(Key::Backspace);
         let del = keys.any(Key::Delete);
-
-        if let Some(tab) = panel_tab {
-            if tab == PanelId::Waveforms {
-                if fit {
-                    self.waveform_ui.reset_all_zoom();
-                }
-                if backspace {
-                    self.waveform_ui.undo_zoom();
-                }
-            }
-            if run_sim {
-                self.trigger_run_sim();
-            }
-            if search {
-                self.toggle_command_palette();
-            }
-            return;
-        }
 
         if search {
             self.toggle_command_palette();

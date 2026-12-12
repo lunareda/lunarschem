@@ -527,6 +527,16 @@ impl FerroSchemUi {
         act: impl FnOnce(&mut Self) -> R,
     ) -> Option<R> {
         let tab_id = self.pinned_panel(key)?.tab_id;
+        self.with_tab(tab_id, act)
+    }
+
+    /// Run `act` with the document of `tab_id` swapped in like a tab switch
+    /// with none of its side effects.
+    pub(crate) fn with_tab<R>(
+        &mut self,
+        tab_id: u64,
+        act: impl FnOnce(&mut Self) -> R,
+    ) -> Option<R> {
         let home = self.active_tab_id;
         if tab_id != home {
             let index = self.find_tab_index_by_id(tab_id)?;
@@ -609,7 +619,8 @@ impl FerroSchemUi {
     /// Called by a panel body before acting on what is on screen: if it is
     /// drawn for a document that is not active, switch to that document.
     pub(crate) fn adopt_drawn_document(&mut self) {
-        if !self.drawing_other_document() {
+        // A schematic window's document never moves to the main window.
+        if !self.drawing_other_document() || self.canvas_window.is_some() {
             return;
         }
         let drawn = self.active_tab_id;

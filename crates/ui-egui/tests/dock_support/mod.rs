@@ -4,6 +4,8 @@
 // Each test binary uses its own part of the harness.
 #![allow(dead_code)]
 
+pub mod os_windows;
+
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, Vec2};
 use ferroschem_ui_egui::components::panel::spec;
 use ferroschem_ui_egui::{FerroSchemUi, NetlistExportFormat, PanelId, PanelPlacement};

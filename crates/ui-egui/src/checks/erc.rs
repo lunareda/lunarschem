@@ -63,7 +63,7 @@ impl FerroSchemUi {
     /// Execute `erc.run` with the active [`ErcPanelState`] options and open the ERC panel.
     pub fn run_erc(&mut self) {
         // A pinned panel is already showing the report.
-        if self.loan.is_none() {
+        if self.loan.is_none() || self.canvas_window.is_some() {
             self.open_panel(PanelId::Erc);
         }
         let params = json!({

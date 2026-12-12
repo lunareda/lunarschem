@@ -597,6 +597,7 @@ impl FerroSchemUi {
             self.waveform_ui.apply_sidebar_default(self.waveform_mode());
             self.close_all_pinned();
             self.tabs = new_slots;
+            self.canvas_windows.clear();
             self.active_tab = target_active;
             self.pending_tab_close = None;
             self.pending_saves.clear();
@@ -611,6 +612,7 @@ impl FerroSchemUi {
     pub(crate) fn discard_replaced_tab(&mut self, index: usize) {
         if index < self.active_tab && self.active_tab == self.tabs.len().saturating_sub(1) {
             if let Some(blank) = self.tab_id_at(index) {
+                self.forget_canvas_window(blank);
                 self.move_pinned(blank, self.active_tab_id);
             }
             self.tabs.swap_remove(index);
@@ -621,6 +623,14 @@ impl FerroSchemUi {
     /// Switch the active tab to `index` (zero-clone swap via [`std::mem::replace`]).
     pub fn switch_tab(&mut self, index: usize) -> bool {
         if index >= self.tabs.len() || index == self.active_tab {
+            return false;
+        }
+        // A document with a window of its own is shown there instead.
+        if let Some(id) = self
+            .tab_id_at(index)
+            .filter(|&id| self.in_canvas_window(id))
+        {
+            self.focus_canvas_window(id);
             return false;
         }
         self.change_panels(PanelLayout::show_documents);
@@ -712,6 +722,7 @@ impl FerroSchemUi {
             return false;
         }
         if let Some(tab_id) = self.tab_id_at(index) {
+            self.forget_canvas_window(tab_id);
             self.pending_saves.remove(&tab_id);
             self.close_pinned_of(tab_id);
             self.toasts.clear_scope(tab_id);
@@ -736,11 +747,18 @@ impl FerroSchemUi {
             self.pending_tab_close = None;
         }
         if index == self.active_tab {
-            let neighbor = if index + 1 < self.tabs.len() {
-                index + 1
-            } else {
-                index.saturating_sub(1)
-            };
+            let neighbor = self.main_window_neighbor(index).unwrap_or_else(|| {
+                // Every other document has a window: one comes back.
+                let neighbor = if index + 1 < self.tabs.len() {
+                    index + 1
+                } else {
+                    index.saturating_sub(1)
+                };
+                if let Some(id) = self.tab_id_at(neighbor) {
+                    self.forget_canvas_window(id);
+                }
+                neighbor
+            });
             let _ = self.switch_tab(neighbor);
         }
         if let TabSlot::Inactive(tab) = self.tabs.remove(index)
@@ -952,7 +970,7 @@ impl FerroSchemUi {
         None
     }
 
-    fn tab_id_at(&self, index: usize) -> Option<u64> {
+    pub(crate) fn tab_id_at(&self, index: usize) -> Option<u64> {
         self.tabs.get(index).map(|slot| match slot {
             TabSlot::Active { id } => *id,
             TabSlot::Inactive(tab) => tab.id,

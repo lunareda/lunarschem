@@ -128,6 +128,10 @@ impl FerroSchemUi {
         if self.session.document.as_schematic().is_none() || self.pending_tab_close.is_some() {
             return;
         }
+        if self.canvas_window.is_some() {
+            self.note_main_window_only("The component picker");
+            return;
+        }
         self.command_palette_open = false;
         self.command_palette_query.clear();
         self.view = AppView::Workspace;

@@ -78,7 +78,7 @@ impl FerroSchemUi {
 
     /// Give the active document its own `kind` in `placement`, which is
     /// `Window` or `FullTab`, or bring the one it has to the front.
-    fn open_document_panel(&mut self, kind: PanelId, placement: PanelPlacement) {
+    pub(crate) fn open_document_panel(&mut self, kind: PanelId, placement: PanelPlacement) {
         if self.document_placement(kind) != Some(placement) {
             if spec(kind).requires_schematic && !self.has_schematic() {
                 let name = match kind {

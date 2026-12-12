@@ -4,6 +4,7 @@
 
 pub mod actions;
 mod auto_fit;
+pub(crate) mod canvas_windows;
 pub(crate) mod document_panels;
 pub(crate) mod escape;
 mod layout;
@@ -27,6 +28,7 @@ use ferroschem_render::{
 };
 use serde_json::{Value, json};
 
+use crate::app::canvas_windows::CanvasWindow;
 use crate::app::escape::TextFocus;
 use crate::app::pinned::{Loan, PinnedPanel};
 use crate::app::saving::PendingSave;
@@ -46,7 +48,7 @@ use crate::canvas::probe::ProbeDiffDrag;
 use crate::canvas::{CanvasToolInput, HitTarget, compute_unoccluded_viewport, draw_canvas};
 use crate::checks::erc::ErcPanelState;
 use crate::checks::find_replace::FindReplaceState;
-use crate::components::panel::{FloatingId, PanelId, PanelLayout, WindowGeometry};
+use crate::components::panel::{DockSides, FloatingId, PanelId, PanelLayout, WindowGeometry};
 use crate::components::toast::ToastStack;
 use crate::home::samples::{BuiltinSample, builtin_samples};
 use crate::home::show_home_page;
@@ -55,6 +57,7 @@ use crate::inspector::symbol::{SymbolInspectorDrafts, sync_symbol_inspector_draf
 use crate::library::component_picker::{ComponentPickerState, show_component_picker};
 use crate::script::console::ScriptConsoleUiState;
 use crate::shell::auto_collapse::SideDocks;
+use crate::shell::canvas_windows_ui::show_canvas_windows;
 use crate::shell::close_prompt::show_close_prompt;
 use crate::shell::command_palette::show_command_palette;
 use crate::shell::panels_ui::{restack_floating, show_docks, show_floating, show_panel_tab};
@@ -68,7 +71,7 @@ use crate::style::theme::{UiTheme, UiThemeId};
 use crate::style::typography::{CodeFontFamily, TypographyConfig, UiFontFamily};
 use crate::waveform::state::WaveformUiState;
 
-type SceneCacheKey = (u64, PalettePreset, bool, bool);
+pub(crate) type SceneCacheKey = (u64, PalettePreset, bool, bool);
 
 /// Complete framework-hosted `egui` viewer & editor state shared by desktop (`eframe`),
 /// web (`wasm32`), and Tier 2 headless `egui::Context` tests.
@@ -129,6 +132,12 @@ pub struct FerroSchemUi {
     pub(crate) next_pinned_key: u64,
     /// Set while a pinned panel is being drawn.
     pub(crate) loan: Option<Loan>,
+    /// Documents shown in OS windows of their own.
+    pub(crate) canvas_windows: Vec<CanvasWindow>,
+    /// The tab whose schematic window is being drawn.
+    pub(crate) canvas_window: Option<u64>,
+    /// The schematic window that had keyboard focus when last drawn.
+    pub(crate) focused_canvas_window: Option<u64>,
     /// The axis dialog that takes Enter this frame.
     pub(crate) front_dialog: Option<FloatingId>,
     /// The OS windows of panels now open, with what each was created with.
@@ -265,6 +274,9 @@ impl FerroSchemUi {
             pinned: Vec::new(),
             next_pinned_key: 1,
             loan: None,
+            canvas_windows: Vec::new(),
+            canvas_window: None,
+            focused_canvas_window: None,
             front_dialog: None,
             open_windows: BTreeMap::new(),
             document_geometry: BTreeMap::new(),
@@ -906,6 +918,7 @@ impl FerroSchemUi {
         self.last_layout = layout;
         // Last, so that their bodies see this frame's main window.
         show_panel_windows(self, ctx, &theme);
+        show_canvas_windows(self, ctx, &theme);
     }
 
     fn show_workspace(
@@ -930,6 +943,51 @@ impl FerroSchemUi {
         show_history_scrubber(self, ctx, theme, layout);
         let docked = show_docks(self, ctx, theme, layout);
 
+        let (canvas_rect_captured, indexed) = self.show_canvas(ctx, docked, layout);
+        self.collapse_side_cards_when_narrow(canvas_rect_captured.width());
+
+        show_floating_ribbon(self, ctx, theme, canvas_rect_captured, layout);
+        // Drafts follow the selection even while the Inspector is collapsed.
+        self.sync_inspector_drafts();
+        for id in [PanelId::Browser, PanelId::Inspector] {
+            show_floating(self, ctx, theme, id, canvas_rect_captured, layout);
+        }
+        // The Assistant comes first so that other panels can keep clear of it.
+        show_floating(
+            self,
+            ctx,
+            theme,
+            PanelId::Assistant,
+            canvas_rect_captured,
+            layout,
+        );
+        show_bottom_nav_pill(self, ctx, theme, canvas_rect_captured, layout);
+        let canvas = canvas_rect_captured;
+        show_floating(self, ctx, theme, PanelId::Netlist, canvas, layout);
+        show_floating(self, ctx, theme, PanelId::FindReplace, canvas, layout);
+        show_floating(self, ctx, theme, PanelId::Erc, canvas, layout);
+        show_floating(self, ctx, theme, PanelId::SimSetup, canvas, layout);
+        show_floating(self, ctx, theme, PanelId::ScriptConsole, canvas, layout);
+        show_pinned(self, ctx, theme, canvas, layout);
+        show_command_palette(self, ctx, theme, canvas_rect_captured, layout);
+        show_component_picker(self, ctx, theme, canvas_rect_captured, layout);
+        show_floating(self, ctx, theme, PanelId::Waveforms, canvas, layout);
+        restack_floating(self, ctx);
+        self.show_main_toasts(ctx, theme, canvas_rect_captured, layout);
+
+        let (left_w, side_w) = self.side_card_insets(canvas_rect_captured, layout);
+        let right_w = side_w + self.assistant_inset(layout);
+        self.fit_canvas(ctx, layout, canvas_rect_captured, &indexed, left_w, right_w);
+    }
+
+    /// Draw the active document's canvas into the rest of the window and carry
+    /// out what was done on it. Returns the canvas and the scene drawn.
+    pub(crate) fn show_canvas(
+        &mut self,
+        ctx: &egui::Context,
+        docked: DockSides,
+        layout: &mut ShellLayoutSnapshot,
+    ) -> (Rect, Arc<IndexedScene>) {
         let op_badges = self.compute_op_badges();
         let show_op_badges = self.sim_ui.show_op_badges;
         let indexed = self.current_indexed_scene();
@@ -977,8 +1035,6 @@ impl FerroSchemUi {
                 layout.register("canvas.viewport");
             });
 
-        self.collapse_side_cards_when_narrow(canvas_rect_captured.width());
-
         self.hovered_world = canvas_out.hovered_world;
         self.hovered_hit = canvas_out.hovered_hit;
         self.last_canvas_stats = canvas_out.perf_stats;
@@ -1018,38 +1074,20 @@ impl FerroSchemUi {
             }
         }
         layout.canvas_rect = Some(canvas_rect_captured);
+        (canvas_rect_captured, indexed)
+    }
 
-        show_floating_ribbon(self, ctx, theme, canvas_rect_captured, layout);
-        // Drafts follow the selection even while the Inspector is collapsed.
-        self.sync_inspector_drafts();
-        for id in [PanelId::Browser, PanelId::Inspector] {
-            show_floating(self, ctx, theme, id, canvas_rect_captured, layout);
-        }
-        // The Assistant comes first so that other panels can keep clear of it.
-        show_floating(
-            self,
-            ctx,
-            theme,
-            PanelId::Assistant,
-            canvas_rect_captured,
-            layout,
-        );
-        show_bottom_nav_pill(self, ctx, theme, canvas_rect_captured, layout);
-        let canvas = canvas_rect_captured;
-        show_floating(self, ctx, theme, PanelId::Netlist, canvas, layout);
-        show_floating(self, ctx, theme, PanelId::FindReplace, canvas, layout);
-        show_floating(self, ctx, theme, PanelId::Erc, canvas, layout);
-        show_floating(self, ctx, theme, PanelId::SimSetup, canvas, layout);
-        show_floating(self, ctx, theme, PanelId::ScriptConsole, canvas, layout);
-        show_pinned(self, ctx, theme, canvas, layout);
-        show_command_palette(self, ctx, theme, canvas_rect_captured, layout);
-        show_component_picker(self, ctx, theme, canvas_rect_captured, layout);
-        show_floating(self, ctx, theme, PanelId::Waveforms, canvas, layout);
-        restack_floating(self, ctx);
-        self.show_main_toasts(ctx, theme, canvas_rect_captured, layout);
-
-        let (left_w, side_w) = self.side_card_insets(canvas_rect_captured, layout);
-        let right_w = side_w + self.assistant_inset(layout);
+    /// Fit the document into the part of the canvas the overlays leave free,
+    /// if a fit is due. Call after the overlays are drawn.
+    pub(crate) fn fit_canvas(
+        &mut self,
+        ctx: &egui::Context,
+        layout: &mut ShellLayoutSnapshot,
+        canvas_rect_captured: Rect,
+        indexed: &IndexedScene,
+        left_w: f32,
+        right_w: f32,
+    ) {
         let top_inset = layout
             .ribbon_rect
             .map_or(52.0, |r| (r.bottom() - canvas_rect_captured.top()) + 8.0);

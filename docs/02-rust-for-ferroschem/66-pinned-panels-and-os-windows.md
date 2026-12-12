@@ -117,3 +117,16 @@ a panel is on screen.
 `Context::set_immediate_viewport_renderer`. It runs each window with a `RawInput` of its own, so a
 test can click, type and close windows headlessly. Rectangles of a window are in that window's
 coordinates and are kept apart, in `last_layout.windows`.
+
+## 6. Schematic windows
+
+A whole document can move to a window of its own (ADR 0016). It is drawn the same way, by a loan
+(`with_canvas_window` in `app/canvas_windows.rs`), with one addition: the canvas tools are not kept
+per document, so each window owns a `CanvasTools` that is swapped with the live fields around the
+draw (`mem::swap` field by field). The swap also covers the scene cache: its key holds the
+document's revision, and two documents can be at the same revision. `shell/canvas_windows_ui.rs`
+draws the window from the same pieces as the main window (`show_canvas`, `show_floating_ribbon`,
+`show_bottom_nav_pill`, `fit_canvas`), so there is no second canvas code path. Requests for panels go
+through `panel_from_canvas_window`: a document's own panel opens as its window, and anything that
+would act on the main window's document is refused with a note. Tests:
+`crates/ui-egui/tests/canvas_windows.rs`, on the stand-in renderer in `tests/dock_support/os_windows.rs`.

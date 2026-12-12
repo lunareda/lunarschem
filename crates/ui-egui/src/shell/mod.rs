@@ -3,6 +3,7 @@
 //! Scrubber. The canvas toolbars are in `ribbon` and `nav_pill`.
 
 pub(crate) mod auto_collapse;
+pub(crate) mod canvas_windows_ui;
 pub(crate) mod close_prompt;
 pub mod command_palette;
 mod nav_pill;
@@ -135,6 +136,17 @@ pub fn show_top_app_bar(
                     }
 
                     ui.separator();
+
+                    let windows = ui_state.panels.os_windows();
+                    if ui
+                        .add_enabled(windows, egui::Button::new("Move Tab to New Window"))
+                        .on_disabled_hover_text("Needs the desktop app")
+                        .clicked()
+                    {
+                        let _ = ui_state.move_tab_to_window(ui_state.active_tab_id());
+                        ui.close_menu();
+                    }
+                    layout.register("file.move_to_window");
 
                     if ui.button(format!("Close Tab   [{mod_key}W]")).clicked() {
                         ui_state.close_active_tab();

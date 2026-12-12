@@ -130,6 +130,9 @@ impl FerroSchemUi {
     /// Open, expand and bring a panel to the front, or the window or tab the
     /// active document has for it.
     pub fn open_panel(&mut self, id: PanelId) {
+        if self.panel_from_canvas_window(id, false) {
+            return;
+        }
         if id == PanelId::Assistant {
             // Asked for by name, so its key may be read now.
             self.assistant.defer_secret = false;
@@ -191,6 +194,12 @@ impl FerroSchemUi {
 
     /// Close a panel that is on screen, otherwise open it and bring it there.
     pub fn toggle_panel(&mut self, id: PanelId) {
+        if self.panel_from_canvas_window(id, true) {
+            if id == PanelId::Netlist && self.document_window(id).is_some() {
+                self.refresh_netlist_preview();
+            }
+            return;
+        }
         // Asking again for an open window brings it to the front instead.
         let in_window = self.document_window(id).is_some() || self.panels.in_window(id);
         if self.panels.is_shown(id, self.has_schematic()) && !in_window {

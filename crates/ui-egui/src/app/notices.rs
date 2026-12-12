@@ -55,7 +55,9 @@ impl FerroSchemUi {
         layout: &mut ShellLayoutSnapshot,
     ) {
         let main_focused = ctx.input(|i| i.viewport().focused) == Some(true);
-        let filter = if main_focused || self.focused_window.is_none() {
+        self.toasts.set_elsewhere(self.canvas_window_tabs());
+        let elsewhere = self.focused_window.is_some() || self.focused_canvas_window.is_some();
+        let filter = if main_focused || !elsewhere {
             ToastFilter::All
         } else {
             ToastFilter::NoErrors
@@ -68,6 +70,28 @@ impl FerroSchemUi {
             bottom,
             scope: (self.view == AppView::Workspace).then_some(self.active_tab_id),
             filter,
+        };
+        self.toasts.show(ctx, theme, view, layout);
+    }
+
+    /// Draw the messages of a schematic window's document above its bottom
+    /// toolbar, and the errors while it has focus.
+    pub(crate) fn show_canvas_window_toasts(
+        &mut self,
+        ctx: &Context,
+        theme: &UiTheme,
+        bounds: Rect,
+        layout: &mut ShellLayoutSnapshot,
+    ) {
+        let focused = ctx.input(|i| i.viewport().focused) == Some(true);
+        let bottom = layout
+            .nav_pill_rect
+            .map_or(bounds.bottom() - 20.0, |r| r.top() - 8.0);
+        let view = ToastView {
+            bounds,
+            bottom,
+            scope: Some(self.active_tab_id),
+            filter: ToastFilter::Document { errors: focused },
         };
         self.toasts.show(ctx, theme, view, layout);
     }

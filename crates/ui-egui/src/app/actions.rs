@@ -439,6 +439,10 @@ impl FerroSchemUi {
         if self.pending_tab_close.is_some() {
             return;
         }
+        if self.canvas_window.is_some() {
+            self.note_main_window_only("Command search");
+            return;
+        }
         self.command_palette_open = !self.command_palette_open;
         if self.command_palette_open {
             self.close_component_picker();

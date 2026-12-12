@@ -138,8 +138,9 @@ In this order:
 - Before phase 2, because phase 2 saves the panel layout and this changes what is saved.
 
 ### After phase 2: schematic windows (approved 2026-12-12)
-- C. A schematic canvas in its own OS window. Separate session; needs Browser and Inspector on the
-  panel host first.
+- C. A schematic canvas in its own OS window. Done (2026-12-12, [ADR 0016](./adr/0016-schematic-windows.md)):
+  a document moves to a window with the canvas, ribbon and bottom toolbar. Browser and Inspector stay in
+  the main window for now.
 
 ### Details for S4 and open checks
 - Corner runs in a background document: switching documents during a multi-corner run loads the first
