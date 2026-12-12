@@ -62,7 +62,10 @@ impl ErcPanelState {
 impl FerroSchemUi {
     /// Execute `erc.run` with the active [`ErcPanelState`] options and open the ERC panel.
     pub fn run_erc(&mut self) {
-        self.open_panel(PanelId::Erc);
+        // A pinned panel is already showing the report.
+        if self.loan.is_none() {
+            self.open_panel(PanelId::Erc);
+        }
         let params = json!({
             "hierarchy": self.erc_panel.hierarchy,
             "check_grid": self.erc_panel.check_grid,
@@ -159,6 +162,7 @@ pub(crate) fn paint_erc_markers(
 }
 
 pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
+    document: FerroSchemUi::active_document_title,
     caption,
     header_lead,
     header_actions,

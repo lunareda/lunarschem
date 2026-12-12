@@ -607,8 +607,9 @@ fn waveforms_tab_group_prefer_tab_probing_op_table_and_zoom_pane_controls()
     let mut app = FerroSchemUi::new();
     app.deliver_raw_import("rc_tran.raw", &sample_tran_raw());
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    // Results alone open no top bar tab.
     assert!(
-        app.last_layout
+        !app.last_layout
             .registered_controls
             .contains("top.tab.waveforms")
     );

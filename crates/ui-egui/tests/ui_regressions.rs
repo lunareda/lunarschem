@@ -445,7 +445,7 @@ fn home_sample_preserves_dirty_tab_in_new_tab() -> Result<(), &'static str> {
     let initial_tabs = app.tab_count();
 
     // Opening a sample safely must preserve the dirty tab and open the sample in a new tab.
-    app.open_sample_safely(divider);
+    app.open_sample(divider);
     assert_eq!(app.tab_count(), initial_tabs + 1);
     assert_ne!(app.active_tab_id(), dirty_tab_id);
     assert!(!app.is_active_dirty());
@@ -455,13 +455,6 @@ fn home_sample_preserves_dirty_tab_in_new_tab() -> Result<(), &'static str> {
         "original dirty tab must stay open and dirty"
     );
 
-    // Opening another sample while the active tab is clean reuses the clean tab.
-    let rc = builtin_samples()
-        .iter()
-        .find(|s| s.id == "rc_lowpass")
-        .ok_or("missing rc_lowpass sample")?;
-    app.open_sample_safely(rc);
-    assert_eq!(app.tab_count(), initial_tabs + 1);
     Ok(())
 }
 

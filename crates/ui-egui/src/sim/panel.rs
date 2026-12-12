@@ -3,25 +3,22 @@
 //! helpers, click-net probing, and DC operating-point canvas badge synthesis.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::io::BufRead;
 use std::path::Path;
 
 use egui::{RichText, Ui};
 use ferroschem_core::Point;
-use ferroschem_engine::base64;
-use ferroschem_sim::{AcSweepKind, AnalysisMode, CornerSpec, PrepareDiagnostic, RawLoadOptions};
-use ferroschem_waveform::{format_si, resolve_trace_signal};
+use ferroschem_sim::{AcSweepKind, AnalysisMode, CornerSpec, PrepareDiagnostic};
+use ferroschem_waveform::format_si;
 use serde_json::{Value, json};
 
 use crate::app::FerroSchemUi;
-use crate::app::tabs::{PlatformRequest, TabSlot, suggested_netlist_name};
-use crate::app::types::{
-    NetlistExportFormat, OpBadge, ShellLayoutSnapshot, SimDelivery, SimRunStatus,
-};
+use crate::app::tabs::{PlatformRequest, suggested_netlist_name};
+use crate::app::types::{NetlistExportFormat, OpBadge, ShellLayoutSnapshot, SimRunStatus};
 use crate::canvas::probe::ProbeRequest;
+use crate::components::button::{ButtonVariant, UiButton};
 use crate::components::panel::PanelPlacement;
 use crate::components::panel::{PanelFrame, PanelId, PanelView};
-use crate::sim::corners::{ActiveCornerRun, PendingCornerRun, corner_stem_from_filename};
+use crate::sim::corners::{ActiveCornerRun, PendingCornerRun};
 use crate::style::icons::{IconId, icon_label_button};
 use crate::style::theme::UiTheme;
 use crate::waveform::state::WaveformUiState;
@@ -379,234 +376,7 @@ impl FerroSchemUi {
         }
     }
 
-    /// Deliver an asynchronous simulation outcome for `(run_id, tab_id)`.
-    ///
-    /// Stale or cancelled `run_id` results or closed tabs are safely ignored.
-    pub fn deliver_sim_result(
-        &mut self,
-        run_id: u64,
-        tab_id: u64,
-        outcome: Result<SimDelivery, String>,
-    ) {
-        if self.active_tab_id == tab_id {
-            // A replaced document takes its run with it.
-            self.sync_document_generation();
-            if self.sim_ui.active_run_id != Some(run_id) {
-                return;
-            }
-            self.sim_ui.active_run_id = None;
-            let active_corner = self.sim_ui.active_corner.take();
-            match outcome {
-                Err(msg) => {
-                    self.sim_ui.corner_queue.clear();
-                    let full_msg = if let Some(ac) = active_corner {
-                        format!("Corner `{}` failed: {msg}", ac.corner)
-                    } else {
-                        msg
-                    };
-                    self.sim_ui.status = SimRunStatus::Failed {
-                        message: full_msg.clone(),
-                    };
-                    self.last_command_error = Some(full_msg);
-                }
-                Ok(delivery) => {
-                    let b64 = base64::encode(&delivery.raw_bytes);
-                    let mut params = json!({ "raw_base64": b64, "log": delivery.log });
-                    if let Some(ac) = &active_corner
-                        && let Some(obj) = params.as_object_mut()
-                    {
-                        obj.insert("append".to_owned(), json!(ac.append));
-                        obj.insert("corner".to_owned(), json!(ac.corner));
-                    }
-                    match self.session.execute("sim.load_raw", &params) {
-                        Ok(_) => {
-                            self.last_command_error = None;
-                            self.sim_ui.cached_op_rev = None;
-                            if let Some(ac) = active_corner {
-                                let rev = self.session.revision();
-                                if let Some(ds) = self.session.sim_dataset().cloned() {
-                                    self.waveform_ui.reconcile_dataset(&ds, rev);
-                                    if ds.plots.iter().any(|p| p.point_count() > 1) {
-                                        self.open_waveforms_for_results();
-                                    }
-                                }
-                                if self.dispatch_next_corner_run(ac.index_1based + 1, ac.total) {
-                                    return;
-                                }
-                                self.sim_ui.status = SimRunStatus::Completed {
-                                    summary: format!("Completed {} corners", ac.total),
-                                    duration_ms: delivery.duration_ms,
-                                };
-                                self.finish_loaded_dataset();
-                            } else {
-                                let summary = self
-                                    .session
-                                    .sim_dataset()
-                                    .map_or_else(|| "completed".to_owned(), format_dataset_status);
-                                self.sim_ui.status = SimRunStatus::Completed {
-                                    summary,
-                                    duration_ms: delivery.duration_ms,
-                                };
-                                self.finish_loaded_dataset();
-                            }
-                        }
-                        Err(err) => {
-                            self.sim_ui.corner_queue.clear();
-                            let msg = format!("failed to parse simulation output: {err}");
-                            self.sim_ui.status = SimRunStatus::Failed {
-                                message: msg.clone(),
-                            };
-                            self.last_command_error = Some(msg);
-                        }
-                    }
-                }
-            }
-            return;
-        }
-
-        // Handle delivery into an inactive parked tab.
-        for slot in &mut self.tabs {
-            if let TabSlot::Inactive(tab) = slot
-                && tab.id == tab_id
-            {
-                if tab.sim_ui.active_run_id != Some(run_id) {
-                    return;
-                }
-                tab.sim_ui.active_run_id = None;
-                if tab.sim_ui.document_generation != tab.session.document_generation() {
-                    // Reset when the tab is next shown.
-                    tab.sim_ui.status = SimRunStatus::Idle;
-                    return;
-                }
-                match outcome {
-                    Err(msg) => {
-                        tab.sim_ui.status = SimRunStatus::Failed { message: msg };
-                    }
-                    Ok(delivery) => {
-                        let b64 = base64::encode(&delivery.raw_bytes);
-                        if tab
-                            .session
-                            .execute(
-                                "sim.load_raw",
-                                &json!({ "raw_base64": b64, "log": delivery.log }),
-                            )
-                            .is_ok()
-                        {
-                            tab.sim_ui.status = SimRunStatus::Completed {
-                                summary: "completed".to_owned(),
-                                duration_ms: delivery.duration_ms,
-                            };
-                            tab.sim_ui.cached_op_rev = None;
-                            if let Some(ds) = tab.session.sim_dataset().cloned() {
-                                tab.waveform_ui
-                                    .reconcile_dataset(&ds, tab.session.revision());
-                                // Shown when the user gets there; nothing moves.
-                                tab.waveform_ui.announce_results();
-                            }
-                        }
-                    }
-                }
-                return;
-            }
-        }
-    }
-
-    /// Load external `.raw` file bytes into the active tab and open the Waveform Viewer.
-    pub fn deliver_raw_import(&mut self, file_name: &str, bytes: &[u8]) {
-        self.deliver_raw_import_with_options(file_name, bytes, false, None);
-    }
-
-    /// Load external `.raw` bytes with optional corner overlay (`append`) and explicit label.
-    pub fn deliver_raw_import_with_options(
-        &mut self,
-        file_name: &str,
-        bytes: &[u8],
-        append: bool,
-        corner: Option<String>,
-    ) {
-        self.sync_document_generation();
-        let corner_label = corner.or_else(|| append.then(|| corner_stem_from_filename(file_name)));
-        let b64 = base64::encode(bytes);
-        let mut params = json!({
-            "raw_base64": b64,
-            "log": format!("Imported {file_name}"),
-            "append": append,
-        });
-        if let Some(c) = corner_label
-            && let Some(obj) = params.as_object_mut()
-        {
-            obj.insert("corner".to_owned(), json!(c));
-        }
-        match self.session.execute("sim.load_raw", &params) {
-            Ok(_) => {
-                let pts = self
-                    .session
-                    .sim_dataset()
-                    .and_then(|d| d.plots.last())
-                    .map_or(0, |p| p.point_count());
-                self.sim_ui.status = SimRunStatus::Completed {
-                    summary: if append {
-                        format!("Overlaid {file_name} ({pts} pts)")
-                    } else {
-                        format!("Loaded {file_name} ({pts} pts)")
-                    },
-                    duration_ms: None,
-                };
-                self.last_command_error = None;
-                self.sim_ui.cached_op_rev = None;
-                self.finish_loaded_dataset();
-                self.open_waveforms_for_results();
-            }
-            Err(err) => {
-                self.last_command_error = Some(format!("Failed to import `{file_name}`: {err}"));
-            }
-        }
-    }
-
-    /// Stream an external `.raw` waveform file from any bounded [`BufRead`] source
-    /// using online min-max envelope decimation when the dataset is large.
-    pub fn deliver_raw_stream<R: BufRead>(
-        &mut self,
-        file_name: &str,
-        reader: R,
-        append: bool,
-        corner: Option<String>,
-    ) {
-        self.sync_document_generation();
-        let mut opts = RawLoadOptions::streaming_default();
-        opts.corner_label = corner.or_else(|| append.then(|| corner_stem_from_filename(file_name)));
-        match self.session.load_raw_reader(
-            reader,
-            &opts,
-            append,
-            Some(format!("Imported {file_name}")),
-        ) {
-            Ok(_) => {
-                let pts = self
-                    .session
-                    .sim_dataset()
-                    .and_then(|d| d.plots.last())
-                    .map_or(0, |p| p.point_count());
-                self.sim_ui.status = SimRunStatus::Completed {
-                    summary: if append {
-                        format!("Overlaid {file_name} ({pts} pts)")
-                    } else {
-                        format!("Streamed {file_name} ({pts} pts)")
-                    },
-                    duration_ms: None,
-                };
-                self.last_command_error = None;
-                self.sim_ui.cached_op_rev = None;
-                self.finish_loaded_dataset();
-                self.open_waveforms_for_results();
-            }
-            Err(err) => {
-                self.last_command_error = Some(format!("Failed to stream `{file_name}`: {err}"));
-            }
-        }
-    }
-
-    fn finish_loaded_dataset(&mut self) {
+    pub(crate) fn finish_loaded_dataset(&mut self) {
         let Some(ds) = self.session.sim_dataset().cloned() else {
             return;
         };
@@ -628,14 +398,18 @@ impl FerroSchemUi {
 
     /// Enqueue [`PlatformRequest::ImportRawFile`] to replace the current waveform dataset.
     pub fn request_import_raw(&mut self) {
-        self.platform_requests
-            .push(PlatformRequest::ImportRawFile { append: false });
+        self.platform_requests.push(PlatformRequest::ImportRawFile {
+            tab_id: self.active_tab_id,
+            append: false,
+        });
     }
 
     /// Enqueue [`PlatformRequest::ImportRawFile`] to overlay a `.raw` file onto existing plots.
     pub fn request_overlay_raw(&mut self) {
-        self.platform_requests
-            .push(PlatformRequest::ImportRawFile { append: true });
+        self.platform_requests.push(PlatformRequest::ImportRawFile {
+            tab_id: self.active_tab_id,
+            append: true,
+        });
     }
 
     /// Enqueue [`PlatformRequest::ExportRawFile`] with the current session's raw `.raw` bytes.
@@ -673,78 +447,30 @@ impl FerroSchemUi {
 
     /// A probe toggles its trace when the user can see the plot, and otherwise
     /// only adds: clicking a net to look at it must never remove it.
-    fn plot_probed(&mut self, expr: &str, label: Option<&str>, new_pane: bool, queued: bool) {
-        let visible = self
-            .panels
-            .is_expanded(PanelId::Waveforms, self.has_schematic());
-        if visible && !queued {
-            self.waveform_ui
-                .toggle_trace_with_label(expr, label, new_pane);
-        } else {
-            self.waveform_ui.add_trace_with_label(expr, label, new_pane);
-        }
-    }
-
     fn apply_probe(&mut self, req: ProbeRequest, queued: bool) {
-        match req {
-            ProbeRequest::Voltage { net, new_pane } => self.probe_voltage(&net, new_pane, queued),
-            ProbeRequest::Differential {
-                net_a,
-                net_b,
-                new_pane,
-            } => {
-                self.selected_net = Some(net_a.clone());
-                let expr = format!("v({net_a}) - v({net_b})");
-                let label = format!("V({net_a}, {net_b})");
-                self.probe_expression_request(
-                    ProbeRequest::Differential {
-                        net_a,
-                        net_b,
-                        new_pane,
-                    },
-                    &expr,
-                    &label,
-                    new_pane,
-                    false,
-                    queued,
-                );
+        let window = self.document_window(PanelId::Waveforms).is_some();
+        let toggle =
+            !queued && self.waveforms_shown() && (window || !self.panels.waveforms.collapsed);
+        // It may be on another monitor, so the main window says what happened.
+        let report = !queued && window;
+        let before = self.waveform_ui.total_trace_count();
+        let Some(mut tab) = self.sim_tab(self.active_tab_id) else {
+            return;
+        };
+        match tab.probe(req, toggle) {
+            Ok(Some(name)) => {
+                if report && self.waveforms_shown() {
+                    let done = if self.waveform_ui.total_trace_count() < before {
+                        format!("Removed {name} from the Waveforms window")
+                    } else {
+                        format!("Added {name} to the Waveforms window")
+                    };
+                    self.waveform_ui.probe_toast = Some((done, 180));
+                }
+                self.open_or_notify_probed_waveform(&name);
             }
-            ProbeRequest::Current {
-                expr,
-                label,
-                new_pane,
-            } => {
-                self.probe_expression_request(
-                    ProbeRequest::Current {
-                        expr: expr.clone(),
-                        label: label.clone(),
-                        new_pane,
-                    },
-                    &expr,
-                    &label,
-                    new_pane,
-                    true,
-                    queued,
-                );
-            }
-            ProbeRequest::Power {
-                expr,
-                label,
-                new_pane,
-            } => {
-                self.probe_expression_request(
-                    ProbeRequest::Power {
-                        expr: expr.clone(),
-                        label: label.clone(),
-                        new_pane,
-                    },
-                    &expr,
-                    &label,
-                    new_pane,
-                    true,
-                    queued,
-                );
-            }
+            Ok(None) => {}
+            Err(message) => self.last_command_error = Some(message),
         }
     }
 
@@ -752,11 +478,17 @@ impl FerroSchemUi {
         if self.waveforms_shown() {
             return;
         }
-        let state = self.panels.waveforms;
-        // A probe asks for a plot: bring a covered dock or window forward. A
-        // background tab, or a user who last left the tab, only gets a notice.
-        let covered = state.open && state.placement != PanelPlacement::FullTab;
-        if !covered && (state.open || self.waveform_ui.prefer_tab_probing) {
+        if self.waveforms_minimized() {
+            self.waveform_ui.unread_probes = self.waveform_ui.unread_probes.saturating_add(1);
+            let notice = format!("Probed {display_name} in the Waveforms window");
+            self.waveform_ui.probe_toast = Some((notice, 180));
+            return;
+        }
+        let open = self.panel_open_here(PanelId::Waveforms);
+        let tab = self.document_placement(PanelId::Waveforms) == Some(PanelPlacement::FullTab);
+        // A probe asks for a plot: bring a covered dock or a window forward. A
+        // tab not in view, or a user who last left one, only gets a notice.
+        if tab || (!open && self.waveform_ui.prefer_tab_probing) {
             self.waveform_ui.unread_probes = self.waveform_ui.unread_probes.saturating_add(1);
             self.waveform_ui.probe_toast =
                 Some((format!("Probed {display_name} in Waveforms tab"), 180));
@@ -765,97 +497,10 @@ impl FerroSchemUi {
         }
     }
 
-    fn probe_expression_request(
-        &mut self,
-        queued_req: ProbeRequest,
-        expr: &str,
-        label: &str,
-        new_pane: bool,
-        requires_currents: bool,
-        queued: bool,
-    ) {
-        let Some(dataset) = self.session.sim_dataset().cloned() else {
-            if !self.sim_ui.pending_probes.contains(&queued_req) {
-                self.sim_ui.pending_probes.push(queued_req);
-            }
-            self.last_command_error = Some(format!(
-                "Queued probe {label} — run simulation [F5] to display waveform."
-            ));
-            return;
-        };
-
-        let plot_idx = self
-            .waveform_ui
-            .active_plot_idx
-            .min(dataset.plots.len().saturating_sub(1));
-        let Some(plot) = dataset.plots.get(plot_idx) else {
-            return;
-        };
-
-        match resolve_trace_signal(plot, expr) {
-            Ok(_) => {
-                self.plot_probed(expr, Some(label), new_pane, queued);
-                self.open_or_notify_probed_waveform(label);
-            }
-            Err(err) => {
-                self.last_command_error = Some(if requires_currents {
-                    format!(
-                        "Unable to plot {label} (`{expr}`): {err}. Enable \"Save device currents (.option savecurrents)\" in Setup & Log and re-run [F5]."
-                    )
-                } else {
-                    format!("Unable to plot {label} (`{expr}`): {err}.")
-                });
-            }
-        }
-    }
-
     /// Probe net `net_name` (`V(net)`) in the interactive Waveform Viewer.
     pub fn probe_net(&mut self, net_name: &str, new_pane: bool) {
-        self.probe_voltage(net_name, new_pane, false);
-    }
-
-    fn probe_voltage(&mut self, net_name: &str, new_pane: bool, queued: bool) {
-        self.selected_net = Some(net_name.to_owned());
-        let Some(dataset) = self.session.sim_dataset().cloned() else {
-            let req = ProbeRequest::Voltage {
-                net: net_name.to_owned(),
-                new_pane: false,
-            };
-            if !self.sim_ui.pending_probes.contains(&req) {
-                self.sim_ui.pending_probes.push(req);
-            }
-            self.last_command_error = Some(format!(
-                "Queued probe V({net_name}) — run simulation [F5] to display waveform."
-            ));
-            return;
-        };
-
-        let plot_idx = self
-            .waveform_ui
-            .active_plot_idx
-            .min(dataset.plots.len().saturating_sub(1));
-        let Some(plot) = dataset.plots.get(plot_idx) else {
-            return;
-        };
-        let v_target = format!("v({net_name})");
-        let matched = plot
-            .signals
-            .iter()
-            .find(|s| {
-                s.name.eq_ignore_ascii_case(&v_target) || s.name.eq_ignore_ascii_case(net_name)
-            })
-            .map(|s| s.name.clone());
-
-        if let Some(sig_name) = matched {
-            self.plot_probed(&sig_name, None, new_pane, queued);
-            self.open_or_notify_probed_waveform(&sig_name);
-        } else {
-            self.last_command_error = Some(format!(
-                "Signal V({net_name}) not found in plot `{}` (saved nodes: {}).",
-                plot.plot_name,
-                plot.signals.len().saturating_sub(1)
-            ));
-        }
+        let net = net_name.to_owned();
+        self.apply_probe(ProbeRequest::Voltage { net, new_pane }, false);
     }
 
     /// Compute DC operating-point voltage badges anchored to schematic net positions.
@@ -931,7 +576,7 @@ impl FerroSchemUi {
     }
 }
 
-fn format_dataset_status(dataset: &ferroschem_waveform::WaveformDataset) -> String {
+pub(crate) fn format_dataset_status(dataset: &ferroschem_waveform::WaveformDataset) -> String {
     match dataset.plots.as_slice() {
         [] => "completed".to_owned(),
         [only] => format!("{} ({} pts)", only.plot_name, only.point_count()),
@@ -986,6 +631,7 @@ fn find_net_anchor_point(
 }
 
 pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
+    document: FerroSchemUi::active_document_title,
     caption: |ui_state| status_word(&ui_state.sim_ui.status).to_owned(),
     header_lead,
     header_actions: |_, _, _| {},
@@ -1183,15 +829,23 @@ fn show_settings_and_status(
     ui.horizontal_wrapped(|ui| {
         let is_running = matches!(ui_state.sim_ui.status, SimRunStatus::Running { .. });
         if is_running {
-            if icon_label_button(ui, IconId::Stop, "Stop", true, theme.danger).clicked() {
+            if UiButton::new()
+                .icon(IconId::Stop)
+                .label("Stop")
+                .variant(ButtonVariant::Danger)
+                .selected(true)
+                .show(ui, theme)
+                .clicked()
+            {
                 ui_state.cancel_running_sim();
             }
             layout.register("sim.stop");
         } else {
-            if icon_label_button(ui, IconId::Play, "Run [F5]", false, theme.accent).clicked() {
+            let run = icon_label_button(ui, IconId::Play, "Run [F5]", false, theme.accent);
+            if run.clicked() {
                 ui_state.trigger_run_sim();
             }
-            layout.register("sim.run");
+            layout.register_rect("sim.run", run.rect);
         }
 
         if icon_label_button(ui, IconId::Upload, "Import .raw", false, theme.text_primary).clicked()

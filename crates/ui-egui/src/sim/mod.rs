@@ -2,5 +2,6 @@
 //! Simulation setup, corner runs and web simulation backend controls.
 
 pub(crate) mod corners;
+mod delivery;
 pub mod panel;
 pub(crate) mod web;

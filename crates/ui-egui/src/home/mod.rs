@@ -93,17 +93,8 @@ pub fn show_home_page(
                     ui.separator();
                     for (section, icon, full_label, short_label) in NAV_ITEMS {
                         let selected = ui_state.home_section == section;
-                        let resp = icon_label_button(
-                            ui,
-                            icon,
-                            short_label,
-                            selected,
-                            if selected {
-                                theme.accent
-                            } else {
-                                theme.text_primary
-                            },
-                        );
+                        let resp =
+                            icon_label_button(ui, icon, short_label, selected, theme.text_primary);
                         if resp.clicked() {
                             ui_state.home_section = section;
                         }
@@ -520,12 +511,11 @@ fn nav_rail_item(
                 .rect_filled(accent_bar, CornerRadius::same(2), theme.accent);
         }
 
-        let icon_tint = if selected { theme.accent_hover } else { fg };
         let icon_rect = Rect::from_min_size(
             Pos2::new(rect.left() + 10.0, rect.center().y - 7.5),
             Vec2::splat(15.0),
         );
-        paint_icon(ui.painter(), icon_rect, icon, icon_tint);
+        paint_icon(ui.painter(), icon_rect, icon, fg);
 
         let galley = ui.painter().layout_no_wrap(
             label.to_owned(),

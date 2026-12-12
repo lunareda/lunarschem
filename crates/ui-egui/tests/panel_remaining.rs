@@ -47,7 +47,7 @@ fn an_erc_result_in_a_full_tab_jumps_back_to_the_schematic() -> Result<(), Strin
 
     h.click("erc.issue.0")?;
     assert!(h.app.last_layout.canvas_rect.is_some());
-    assert!(h.app.panels.erc.open);
+    assert!(h.app.panel_open_here(PanelId::Erc));
     assert!(h.has("erc.top_tab"));
     Ok(())
 }

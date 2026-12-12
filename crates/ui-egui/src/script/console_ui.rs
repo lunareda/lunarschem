@@ -20,6 +20,7 @@ use crate::style::typography::{code_font_id, small_mono_font_id};
 const TAB_SPACES: &str = "    ";
 
 pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
+    document: FerroSchemUi::active_document_title,
     caption,
     header_lead,
     header_actions: |_, _, _| {},

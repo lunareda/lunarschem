@@ -140,19 +140,8 @@ impl WebStorageHost {
     /// Fulfill [`ferroschem_ui_egui::PlatformRequest::OpenRecent`]: switch immediately if the
     /// document is already open in a tab, otherwise load it asynchronously from offline storage.
     pub fn request_open_recent(&mut self, ui: &mut FerroSchemUi, doc_id: String) {
-        let already_open_idx = ui.tab_summaries().into_iter().find_map(|tab| {
-            let matches_path = tab.source_path.as_deref() == Some(doc_id.as_str());
-            let matches_title = tab.title == doc_id;
-            if matches_path || matches_title {
-                Some(tab.index)
-            } else {
-                None
-            }
-        });
-        if let Some(idx) = already_open_idx {
-            let _ = ui.switch_tab(idx);
-            ui.view = AppView::Workspace;
-            ui.last_command_error = None;
+        if let Some(index) = ui.find_open_recent(&doc_id) {
+            ui.reveal_tab(index);
             return;
         }
         self.backend.load_document(doc_id, self.channel.clone());
@@ -471,11 +460,7 @@ impl WebStorageHost {
         if let Some(raw) = json {
             match decode_record::<PersistedSavedDoc>(&raw, |d| d.schema_version) {
                 Ok(saved) => {
-                    match ui.open_document_in_new_tab(
-                        &saved.name,
-                        &saved.text,
-                        Some(saved.id.clone()),
-                    ) {
+                    match ui.open_document(&saved.name, &saved.text, Some(saved.id.clone())) {
                         Ok(_) => {
                             seed_symbols_into_active(ui, file_host);
                             ui.view = AppView::Workspace;
@@ -502,8 +487,7 @@ impl WebStorageHost {
             .iter()
             .find(|s| s.id == doc_id || s.doc_name == doc_id)
         {
-            ui.open_sample_safely(sample);
-            ui.view = AppView::Workspace;
+            ui.open_sample(sample);
             ui.fit_to_view();
             ui.last_command_error = None;
             return;

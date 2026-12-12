@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Modal foreground dialog for manual X/Y axis limits, tick steps, and trace expressions.
 
-use egui::{Id, Key, Order, RichText, Vec2};
+use egui::{Id, Key, LayerId, Order, Pos2, Rect, RichText, Vec2};
 use ferroschem_waveform::{Plot, ScaleMode, resolve_trace_signal};
 
 use crate::app::FerroSchemUi;
+use crate::app::types::ShellLayoutSnapshot;
+use crate::components::panel::{FloatingId, PanelId};
 use crate::style::theme::UiTheme;
 use crate::waveform::state::{
     WaveformPaneConfig, WaveformTraceConfig, WaveformUiState, parse_si_number,
@@ -31,6 +33,8 @@ pub struct AxisEditDialog {
     pub label_draft: String,
     pub scale_draft: ScaleMode,
     pub error: Option<String>,
+    /// Set once the window has been put beside its viewer.
+    pub placed: bool,
 }
 
 impl AxisEditDialog {
@@ -46,6 +50,7 @@ impl AxisEditDialog {
             label_draft: String::new(),
             scale_draft: scale,
             error: None,
+            placed: false,
         }
     }
 
@@ -66,6 +71,7 @@ impl AxisEditDialog {
             label_draft: String::new(),
             scale_draft: scale,
             error: None,
+            placed: false,
         }
     }
 
@@ -81,6 +87,7 @@ impl AxisEditDialog {
             label_draft: String::new(),
             scale_draft: ScaleMode::Linear,
             error: None,
+            placed: false,
         }
     }
 
@@ -96,6 +103,7 @@ impl AxisEditDialog {
             label_draft: String::new(),
             scale_draft: ScaleMode::Linear,
             error: None,
+            placed: false,
         }
     }
 
@@ -114,6 +122,7 @@ impl AxisEditDialog {
             label_draft: trace.label.clone().unwrap_or_default(),
             scale_draft: ScaleMode::Linear,
             error: None,
+            placed: false,
         }
     }
 }
@@ -142,16 +151,88 @@ fn format_plain_num(v: f64) -> String {
     }
 }
 
-/// Modal foreground window for manual X/Y axis bounds, tick steps, and trace expressions.
+/// Room a dialog is assumed to take, to keep dialogs off each other.
+const DIALOG_SIZE: Vec2 = Vec2::new(370.0, 250.0);
+const DIALOG_GAP: f32 = 8.0;
+
+fn dialog_id(owner: FloatingId) -> Id {
+    match owner {
+        FloatingId::Main(_) => Id::new("waveform_axis_edit_dialog"),
+        FloatingId::Pinned(key) => Id::new(("waveform_axis_edit_dialog", key)),
+    }
+}
+
+/// The dialogs of other viewers on screen.
+fn other_dialogs(ui_state: &FerroSchemUi, ctx: &egui::Context, owner: FloatingId) -> Vec<Rect> {
+    let visible = ctx.memory(|m| m.areas().visible_layer_ids());
+    let pinned = ui_state
+        .pinned_panels()
+        .iter()
+        .map(|p| FloatingId::Pinned(p.key()));
+    std::iter::once(FloatingId::Main(PanelId::Waveforms))
+        .chain(pinned)
+        .filter(|&other| other != owner)
+        .map(dialog_id)
+        .filter(|&id| visible.contains(&LayerId::new(Order::Foreground, id)))
+        .filter_map(|id| ctx.memory(|m| m.area_rect(id)))
+        .collect()
+}
+
+/// The free place nearest the middle of `panel`.
+fn dialog_position(screen: Rect, panel: Rect, taken: &[Rect]) -> Pos2 {
+    let max = (screen.max - DIALOG_SIZE).max(screen.min);
+    let middle = (panel.center() - DIALOG_SIZE / 2.0).clamp(screen.min, max);
+    // Flush against the sides of the dialogs already there.
+    let mut xs = vec![middle.x];
+    let mut ys = vec![middle.y];
+    for other in taken {
+        xs.push(other.right() + DIALOG_GAP);
+        xs.push(other.left() - DIALOG_GAP - DIALOG_SIZE.x);
+        ys.push(other.bottom() + DIALOG_GAP);
+        ys.push(other.top() - DIALOG_GAP - DIALOG_SIZE.y);
+    }
+    xs.iter()
+        .flat_map(|&x| {
+            ys.iter()
+                .map(move |&y| Pos2::new(x, y).clamp(screen.min, max))
+        })
+        .filter(|&pos| {
+            let rect = Rect::from_min_size(pos, DIALOG_SIZE);
+            taken.iter().all(|other| !other.intersects(rect))
+        })
+        .min_by(|a, b| a.distance_sq(middle).total_cmp(&b.distance_sq(middle)))
+        .unwrap_or(middle)
+}
+
+/// Foreground window for manual X/Y axis bounds, tick steps, and trace
+/// expressions. Each viewer has its own, opened near it.
 pub(crate) fn show_axis_edit_dialog(
     ui_state: &mut FerroSchemUi,
-    ctx: &egui::Context,
+    ui: &egui::Ui,
     theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
     plot: &Plot,
 ) {
     let Some(mut dlg) = ui_state.waveform_ui.axis_dialog.take() else {
         return;
     };
+    let ctx = ui.ctx();
+    let owner = ui_state.drawn_viewer();
+    let window_id = dialog_id(owner);
+    let layer = LayerId::new(Order::Foreground, window_id);
+    let position = (!dlg.placed).then(|| {
+        let taken = other_dialogs(ui_state, ctx, owner);
+        dialog_position(ctx.screen_rect(), ui.max_rect(), &taken)
+    });
+    if position.is_some() {
+        dlg.placed = true;
+        // The newest dialog is the one in front.
+        ui_state.panels.raise(owner);
+    }
+    // It stays just above its viewer in the stacking order.
+    if let Some(window) = ui_state.viewer_window(owner) {
+        ctx.set_sublayer(LayerId::new(Order::Foreground, window), layer);
+    }
 
     let title = match dlg.kind {
         AxisDialogKind::XAxis => "X Axis Settings",
@@ -169,118 +250,135 @@ pub(crate) fn show_axis_edit_dialog(
 
     let mut open = true;
     let mut keep_open = true;
-    let enter_pressed = ctx.input(|i| i.key_pressed(Key::Enter));
+    let enter_pressed =
+        ui_state.front_dialog == Some(owner) && ctx.input(|i| i.key_pressed(Key::Enter));
 
-    egui::Window::new(title)
-        .id(Id::new("waveform_axis_edit_dialog"))
+    let mut window = egui::Window::new(title)
+        .id(window_id)
         .order(Order::Foreground)
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
-        .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
-        .frame(theme.modal_frame())
-        .show(ctx, |ui| {
-            ui.set_width(340.0);
-            match dlg.kind {
-                AxisDialogKind::AddExpression { .. } | AxisDialogKind::EditTrace { .. } => {
-                    ui.label(
-                        RichText::new(
-                            "Expression (e.g. v(vin)-v(vout), v(out)/v(in), db(v(out)), v(out)*i(r1))",
-                        )
-                        .small()
-                        .color(theme.text_muted),
-                    );
-                    ui.add(
-                        egui::TextEdit::singleline(&mut dlg.expr_draft)
-                            .hint_text("v(vin) - v(vout)")
-                            .desired_width(320.0),
-                    );
-                    ui.add_space(4.0);
-                    ui.label("Custom Label (optional)");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut dlg.label_draft)
-                            .hint_text("Auto from expression")
-                            .desired_width(320.0),
-                    );
-                }
-                AxisDialogKind::XAxis
-                | AxisDialogKind::LeftYAxis { .. }
-                | AxisDialogKind::RightYAxis { .. } => {
-                    ui.label(
-                        RichText::new(
-                            "Leave blank for autoscale. Supports SI suffixes (e.g. 100u, 2.5k, 1meg).",
-                        )
-                        .small()
-                        .color(theme.text_muted),
-                    );
-                    egui::Grid::new("axis_edit_grid")
-                        .num_columns(2)
-                        .spacing([10.0, 6.0])
-                        .show(ui, |ui| {
-                            ui.label("Min / Bottom:");
-                            ui.add(
-                                egui::TextEdit::singleline(&mut dlg.min_draft)
-                                    .hint_text("auto")
-                                    .desired_width(180.0),
-                            );
-                            ui.end_row();
-
-                            ui.label("Max / Top:");
-                            ui.add(
-                                egui::TextEdit::singleline(&mut dlg.max_draft)
-                                    .hint_text("auto")
-                                    .desired_width(180.0),
-                            );
-                            ui.end_row();
-
-                            ui.label("Tick Step:");
-                            ui.add(
-                                egui::TextEdit::singleline(&mut dlg.step_draft)
-                                    .hint_text("auto")
-                                    .desired_width(180.0),
-                            );
-                            ui.end_row();
-                        });
-
-                    if !matches!(dlg.kind, AxisDialogKind::RightYAxis { .. }) {
-                        ui.horizontal(|ui| {
-                            ui.label("Scale:");
-                            ui.selectable_value(&mut dlg.scale_draft, ScaleMode::Linear, "Linear");
-                            ui.selectable_value(&mut dlg.scale_draft, ScaleMode::Log10, "Log10");
-                        });
-                    }
-                }
-            }
-
-            if let Some(err) = &dlg.error {
+        .frame(theme.modal_frame());
+    if let Some(position) = position {
+        window = window.current_pos(position);
+    }
+    let shown = window.show(ctx, |ui| {
+        ui.set_width(340.0);
+        match dlg.kind {
+            AxisDialogKind::AddExpression { .. } | AxisDialogKind::EditTrace { .. } => {
+                ui.label(
+                    RichText::new(
+                        "Expression (e.g. v(vin)-v(vout), v(out)/v(in), db(v(out)), v(out)*i(r1))",
+                    )
+                    .small()
+                    .color(theme.text_muted),
+                );
+                let expr = ui.add(
+                    egui::TextEdit::singleline(&mut dlg.expr_draft)
+                        .hint_text("v(vin) - v(vout)")
+                        .desired_width(320.0),
+                );
+                layout.register_rect("waveform.dialog.expr", expr.rect);
                 ui.add_space(4.0);
-                ui.label(RichText::new(err).small().color(theme.danger));
+                ui.label("Custom Label (optional)");
+                ui.add(
+                    egui::TextEdit::singleline(&mut dlg.label_draft)
+                        .hint_text("Auto from expression")
+                        .desired_width(320.0),
+                );
             }
+            AxisDialogKind::XAxis
+            | AxisDialogKind::LeftYAxis { .. }
+            | AxisDialogKind::RightYAxis { .. } => {
+                ui.label(
+                    RichText::new(
+                        "Leave blank for autoscale. Supports SI suffixes (e.g. 100u, 2.5k, 1meg).",
+                    )
+                    .small()
+                    .color(theme.text_muted),
+                );
+                egui::Grid::new("axis_edit_grid")
+                    .num_columns(2)
+                    .spacing([10.0, 6.0])
+                    .show(ui, |ui| {
+                        ui.label("Min / Bottom:");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut dlg.min_draft)
+                                .hint_text("auto")
+                                .desired_width(180.0),
+                        );
+                        ui.end_row();
 
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                if ui.button("Apply").clicked() || enter_pressed {
-                    match apply_axis_dialog(&mut ui_state.waveform_ui, plot, &dlg) {
-                        Ok(()) => keep_open = false,
-                        Err(msg) => dlg.error = Some(msg),
-                    }
+                        ui.label("Max / Top:");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut dlg.max_draft)
+                                .hint_text("auto")
+                                .desired_width(180.0),
+                        );
+                        ui.end_row();
+
+                        ui.label("Tick Step:");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut dlg.step_draft)
+                                .hint_text("auto")
+                                .desired_width(180.0),
+                        );
+                        ui.end_row();
+                    });
+
+                if !matches!(dlg.kind, AxisDialogKind::RightYAxis { .. }) {
+                    ui.horizontal(|ui| {
+                        ui.label("Scale:");
+                        ui.selectable_value(&mut dlg.scale_draft, ScaleMode::Linear, "Linear");
+                        ui.selectable_value(&mut dlg.scale_draft, ScaleMode::Log10, "Log10");
+                    });
                 }
-                if ui.button("Cancel").clicked() {
-                    keep_open = false;
+            }
+        }
+
+        if let Some(err) = &dlg.error {
+            ui.add_space(4.0);
+            ui.label(RichText::new(err).small().color(theme.danger));
+        }
+
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            if ui.button("Apply").clicked() || enter_pressed {
+                match apply_axis_dialog(&mut ui_state.waveform_ui, plot, &dlg) {
+                    Ok(()) => keep_open = false,
+                    Err(msg) => dlg.error = Some(msg),
                 }
-                if matches!(
-                    dlg.kind,
-                    AxisDialogKind::XAxis
-                        | AxisDialogKind::LeftYAxis { .. }
-                        | AxisDialogKind::RightYAxis { .. }
-                ) && ui.button("Auto").clicked()
-                {
-                    dlg.min_draft.clear();
-                    dlg.max_draft.clear();
-                    dlg.step_draft.clear();
-                }
-            });
+            }
+            if ui.button("Cancel").clicked() {
+                keep_open = false;
+            }
+            if matches!(
+                dlg.kind,
+                AxisDialogKind::XAxis
+                    | AxisDialogKind::LeftYAxis { .. }
+                    | AxisDialogKind::RightYAxis { .. }
+            ) && ui.button("Auto").clicked()
+            {
+                dlg.min_draft.clear();
+                dlg.max_draft.clear();
+                dlg.step_draft.clear();
+            }
         });
+    });
+
+    if let Some(shown) = shown {
+        let rect = shown.response.rect;
+        layout.register_rect("waveform.dialog", rect);
+        let pressed = ctx.input(|i| {
+            i.pointer
+                .press_origin()
+                .filter(|_| i.pointer.primary_pressed())
+        });
+        if pressed.is_some_and(|at| ctx.layer_id_at(at) == Some(layer)) {
+            ui_state.panels.raise(owner);
+        }
+    }
 
     if open && keep_open {
         ui_state.waveform_ui.axis_dialog = Some(dlg);

@@ -11,6 +11,7 @@ use crate::netlist::highlight::{format_line_numbers, highlight_netlist_layout_jo
 use crate::style::typography::code_font_id;
 
 pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
+    document: FerroSchemUi::active_document_title,
     caption,
     header_lead: |_, _, _| {},
     header_actions,

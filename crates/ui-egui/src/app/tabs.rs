@@ -80,7 +80,10 @@ pub enum PlatformRequest {
     /// Probe `GET <url>/health` on a local `ferroschem-cli sim-bridge` instance (Web only).
     TestSimBridge { url: String },
     /// Prompt the user to import an external SPICE `.raw` waveform file (`append = true` overlays onto existing plots).
-    ImportRawFile { append: bool },
+    ///
+    /// The host answers with [`FerroSchemUi::deliver_raw_import_to`] or
+    /// [`FerroSchemUi::deliver_raw_stream_to`], naming `tab_id`.
+    ImportRawFile { tab_id: u64, append: bool },
     /// Save or download raw `.raw` waveform bytes.
     ExportRawFile {
         suggested_name: String,
@@ -591,6 +594,7 @@ impl FerroSchemUi {
             self.change_panels(PanelLayout::show_documents);
             let _ = self.swap_active_tab(active);
             self.waveform_ui.apply_sidebar_default(self.waveform_mode());
+            self.close_all_pinned();
             self.tabs = new_slots;
             self.active_tab = target_active;
             self.pending_tab_close = None;
@@ -601,11 +605,39 @@ impl FerroSchemUi {
         count
     }
 
+    /// Drop a blank tab that the tab just appended takes the place of.
+    pub(crate) fn discard_replaced_tab(&mut self, index: usize) {
+        if index < self.active_tab && self.active_tab == self.tabs.len().saturating_sub(1) {
+            if let Some(blank) = self.tab_id_at(index) {
+                self.move_pinned(blank, self.active_tab_id);
+            }
+            self.tabs.swap_remove(index);
+            self.active_tab = index;
+        }
+    }
+
     /// Switch the active tab to `index` (zero-clone swap via [`std::mem::replace`]).
     pub fn switch_tab(&mut self, index: usize) -> bool {
         if index >= self.tabs.len() || index == self.active_tab {
             return false;
         }
+        self.change_panels(PanelLayout::show_documents);
+        if !self.swap_tabs(index) {
+            return false;
+        }
+        self.waveform_ui.apply_sidebar_default(self.waveform_mode());
+        self.reset_transient_state();
+        self.inspector_draft_key = None;
+        // The incoming document may be unchanged yet never netlisted, or netlisted
+        // before an edit to a shared symbol.
+        self.cached_revision = None;
+        self.sync_from_revision();
+        true
+    }
+
+    /// Make the parked tab at `index` the live one, with none of the other
+    /// effects of switching to it.
+    pub(crate) fn swap_tabs(&mut self, index: usize) -> bool {
         let old_index = self.active_tab;
         let Some(target_slot) = self.tabs.get_mut(index) else {
             return false;
@@ -618,20 +650,11 @@ impl FerroSchemUi {
         let TabSlot::Inactive(incoming) = previous_target else {
             return false;
         };
-
-        self.change_panels(PanelLayout::show_documents);
         let parked = self.swap_active_tab(*incoming);
         if let Some(old_slot) = self.tabs.get_mut(old_index) {
             *old_slot = TabSlot::Inactive(Box::new(parked));
         }
-        self.waveform_ui.apply_sidebar_default(self.waveform_mode());
         self.active_tab = index;
-        self.reset_transient_state();
-        self.inspector_draft_key = None;
-        // The incoming document may be unchanged yet never netlisted, or netlisted
-        // before an edit to a shared symbol.
-        self.cached_revision = None;
-        self.sync_from_revision();
         true
     }
 
@@ -677,22 +700,27 @@ impl FerroSchemUi {
         if index >= self.tabs.len() {
             return false;
         }
+        if let Some(tab_id) = self.tab_id_at(index) {
+            self.close_pinned_of(tab_id);
+        }
         if self.tabs.len() == 1 {
             self.pending_tab_close = None;
             self.new_schematic();
             self.source_path = None;
             self.saved_cursor = self.session.history().cursor();
+            // A new id, so that work still pending for the closed document is dropped.
+            self.active_tab_id = self.next_tab_id;
+            self.next_tab_id = self.next_tab_id.saturating_add(1);
+            self.tabs = vec![TabSlot::Active {
+                id: self.active_tab_id,
+            }];
+            self.sync_window_cover();
             return true;
         }
-        if let Some(pending) = &self.pending_tab_close {
-            let target_id = match self.tabs.get(index) {
-                Some(TabSlot::Active { id }) => Some(*id),
-                Some(TabSlot::Inactive(tab)) => Some(tab.id),
-                None => None,
-            };
-            if target_id == Some(pending.tab_id) {
-                self.pending_tab_close = None;
-            }
+        if let Some(pending) = &self.pending_tab_close
+            && self.tab_id_at(index) == Some(pending.tab_id)
+        {
+            self.pending_tab_close = None;
         }
         if index == self.active_tab {
             let neighbor = if index + 1 < self.tabs.len() {
@@ -702,7 +730,12 @@ impl FerroSchemUi {
             };
             let _ = self.switch_tab(neighbor);
         }
-        self.tabs.remove(index);
+        if let TabSlot::Inactive(tab) = self.tabs.remove(index)
+            && let Some(run_id) = tab.sim_ui.active_run_id
+        {
+            self.platform_requests
+                .push(PlatformRequest::CancelSimulation { run_id });
+        }
         if index < self.active_tab {
             self.active_tab = self.active_tab.saturating_sub(1);
         }
@@ -948,6 +981,13 @@ impl FerroSchemUi {
         None
     }
 
+    fn tab_id_at(&self, index: usize) -> Option<u64> {
+        self.tabs.get(index).map(|slot| match slot {
+            TabSlot::Active { id } => *id,
+            TabSlot::Inactive(tab) => tab.id,
+        })
+    }
+
     pub(crate) fn find_tab_index_by_id(&self, tab_id: u64) -> Option<usize> {
         self.tabs.iter().position(|slot| match slot {
             TabSlot::Active { id } => *id == tab_id,
@@ -1000,7 +1040,7 @@ impl FerroSchemUi {
 
     /// Swap `incoming` into the active fields of `self` and return the previously active tab.
     fn swap_active_tab(&mut self, incoming: WorkspaceTab) -> WorkspaceTab {
-        WorkspaceTab {
+        let parked = WorkspaceTab {
             id: mem::replace(&mut self.active_tab_id, incoming.id),
             session: mem::replace(&mut self.session, incoming.session),
             source_path: mem::replace(&mut self.source_path, incoming.source_path),
@@ -1023,7 +1063,9 @@ impl FerroSchemUi {
                 &mut self.fitted_canvas_size,
                 incoming.fitted_canvas_size,
             ),
-        }
+        };
+        self.sync_window_cover();
+        parked
     }
 }
 

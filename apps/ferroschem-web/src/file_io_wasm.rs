@@ -558,9 +558,9 @@ pub(crate) fn dispatch(action: WebFileAction, channel: WebFileChannel) {
                 saved_name: filename,
             });
         }
-        WebFileAction::OpenRawDialog { append } => {
+        WebFileAction::OpenRawDialog { tab_id, append } => {
             spawn_local(async move {
-                let event = run_open_raw_dialog(append).await;
+                let event = run_open_raw_dialog(tab_id, append).await;
                 channel.push_event(event);
             });
         }
@@ -583,7 +583,7 @@ pub(crate) fn dispatch(action: WebFileAction, channel: WebFileChannel) {
     }
 }
 
-async fn run_open_raw_dialog(append: bool) -> WebFileEvent {
+async fn run_open_raw_dialog(tab_id: u64, append: bool) -> WebFileEvent {
     let promise = ferroschem_fs_open_raw(MAX_WEB_FILE_BYTES as u32);
     let val = match JsFuture::from(promise).await {
         Ok(v) => v,
@@ -605,6 +605,7 @@ async fn run_open_raw_dialog(append: bool) -> WebFileEvent {
         .map(|arr| arr.to_vec())
         .unwrap_or_default();
     WebFileEvent::RawImported {
+        tab_id,
         file_name: name,
         bytes,
         append,

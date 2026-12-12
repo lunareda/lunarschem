@@ -1,0 +1,555 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! What a run's results, imported `.raw` files and probes do to one document
+//! tab, shown or not.
+//!
+//! Everything here works on a [`SimTab`], so a run that finishes in a
+//! background tab goes the same way as one in front of the user. Anything on
+//! screen (panels, the canvas view, the error toast) is left to the caller.
+
+use std::io::BufRead;
+
+use ferroschem_engine::{Session, base64};
+use ferroschem_sim::RawLoadOptions;
+use ferroschem_waveform::resolve_trace_signal;
+use serde_json::json;
+
+use crate::app::FerroSchemUi;
+use crate::app::tabs::{PlatformRequest, TabSlot};
+use crate::app::types::{SimDelivery, SimRunStatus};
+use crate::canvas::probe::ProbeRequest;
+use crate::sim::corners::{ActiveCornerRun, PendingCornerRun, corner_stem_from_filename};
+use crate::sim::panel::{SimUiState, format_dataset_status};
+use crate::waveform::state::WaveformUiState;
+
+/// The parts of one tab that simulating it changes.
+///
+/// A struct of `&mut` borrows: it points either at the live fields of
+/// [`FerroSchemUi`] or at a parked tab, and the methods cannot tell which.
+pub(crate) struct SimTab<'a> {
+    id: u64,
+    session: &'a mut Session,
+    pub(crate) sim_ui: &'a mut SimUiState,
+    pub(crate) waveform_ui: &'a mut WaveformUiState,
+    selected_net: &'a mut Option<String>,
+    next_run_id: &'a mut u64,
+    requests: &'a mut Vec<PlatformRequest>,
+}
+
+/// How far a delivered result took its run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum RunStep {
+    /// Not the run this tab is waiting for.
+    Stale,
+    /// The run is over; its corner queue is dropped.
+    Failed(String),
+    /// A corner was loaded and the next one started.
+    NextCorner,
+    /// The last result is loaded.
+    Finished,
+}
+
+impl FerroSchemUi {
+    /// The tab `tab_id`, if it is still open.
+    pub(crate) fn sim_tab(&mut self, tab_id: u64) -> Option<SimTab<'_>> {
+        let next_run_id = &mut self.next_sim_run_id;
+        let requests = &mut self.platform_requests;
+        if tab_id == self.active_tab_id {
+            return Some(SimTab {
+                id: tab_id,
+                session: &mut self.session,
+                sim_ui: &mut self.sim_ui,
+                waveform_ui: &mut self.waveform_ui,
+                selected_net: &mut self.selected_net,
+                next_run_id,
+                requests,
+            });
+        }
+        for slot in &mut self.tabs {
+            if let TabSlot::Inactive(tab) = slot
+                && tab.id == tab_id
+            {
+                return Some(SimTab {
+                    id: tab_id,
+                    session: &mut tab.session,
+                    sim_ui: &mut tab.sim_ui,
+                    waveform_ui: &mut tab.waveform_ui,
+                    selected_net: &mut tab.selected_net,
+                    next_run_id,
+                    requests,
+                });
+            }
+        }
+        None
+    }
+
+    /// Deliver an asynchronous simulation outcome for `(run_id, tab_id)`.
+    ///
+    /// Stale or cancelled `run_id` results or closed tabs are safely ignored.
+    pub fn deliver_sim_result(
+        &mut self,
+        run_id: u64,
+        tab_id: u64,
+        outcome: Result<SimDelivery, String>,
+    ) {
+        let active = self.active_tab_id == tab_id;
+        if active {
+            // A replaced document takes its run with it.
+            self.sync_document_generation();
+        }
+        let Some(mut tab) = self.sim_tab(tab_id) else {
+            return;
+        };
+        let step = tab.deliver(run_id, outcome);
+        if !active {
+            tab.finish_in_background(&step);
+            return;
+        }
+        match step {
+            RunStep::Stale => {}
+            RunStep::Failed(message) => self.last_command_error = Some(message),
+            RunStep::NextCorner => {
+                self.last_command_error = None;
+                let has_plot = self
+                    .session
+                    .sim_dataset()
+                    .is_some_and(|ds| ds.plots.iter().any(|p| p.point_count() > 1));
+                if has_plot {
+                    self.open_waveforms_for_results();
+                }
+            }
+            RunStep::Finished => {
+                self.last_command_error = None;
+                self.finish_loaded_dataset();
+            }
+        }
+    }
+
+    /// Load external `.raw` file bytes into the active tab and open the Waveform Viewer.
+    pub fn deliver_raw_import(&mut self, file_name: &str, bytes: &[u8]) {
+        self.deliver_raw_import_with_options(file_name, bytes, false, None);
+    }
+
+    /// Load external `.raw` bytes with optional corner overlay (`append`) and explicit label.
+    pub fn deliver_raw_import_with_options(
+        &mut self,
+        file_name: &str,
+        bytes: &[u8],
+        append: bool,
+        corner: Option<String>,
+    ) {
+        self.deliver_raw_import_to(self.active_tab_id, file_name, bytes, append, corner);
+    }
+
+    /// Stream an external `.raw` file into the active tab.
+    pub fn deliver_raw_stream<R: BufRead>(
+        &mut self,
+        file_name: &str,
+        reader: R,
+        append: bool,
+        corner: Option<String>,
+    ) {
+        self.deliver_raw_stream_to(self.active_tab_id, file_name, reader, append, corner);
+    }
+
+    /// Load `.raw` bytes into the tab that asked for them, shown or not.
+    /// Ignored if that tab has been closed.
+    pub fn deliver_raw_import_to(
+        &mut self,
+        tab_id: u64,
+        file_name: &str,
+        bytes: &[u8],
+        append: bool,
+        corner: Option<String>,
+    ) {
+        self.import_raw(tab_id, |tab| {
+            let corner = corner_label(file_name, append, corner);
+            let mut params = json!({
+                "raw_base64": base64::encode(bytes),
+                "log": format!("Imported {file_name}"),
+                "append": append,
+            });
+            if let Some(c) = corner
+                && let Some(obj) = params.as_object_mut()
+            {
+                obj.insert("corner".to_owned(), json!(c));
+            }
+            match tab.session.execute("sim.load_raw", &params) {
+                Ok(_) => tab.imported(file_name, append, "Loaded"),
+                Err(err) => RunStep::Failed(format!("Failed to import `{file_name}`: {err}")),
+            }
+        });
+    }
+
+    /// Like [`Self::deliver_raw_import_to`] from any bounded [`BufRead`] source,
+    /// using online min-max envelope decimation when the dataset is large.
+    pub fn deliver_raw_stream_to<R: BufRead>(
+        &mut self,
+        tab_id: u64,
+        file_name: &str,
+        reader: R,
+        append: bool,
+        corner: Option<String>,
+    ) {
+        self.import_raw(tab_id, |tab| {
+            let mut opts = RawLoadOptions::streaming_default();
+            opts.corner_label = corner_label(file_name, append, corner);
+            let log = Some(format!("Imported {file_name}"));
+            match tab.session.load_raw_reader(reader, &opts, append, log) {
+                Ok(_) => tab.imported(file_name, append, "Streamed"),
+                Err(err) => RunStep::Failed(format!("Failed to stream `{file_name}`: {err}")),
+            }
+        });
+    }
+
+    fn import_raw(&mut self, tab_id: u64, load: impl FnOnce(&mut SimTab<'_>) -> RunStep) {
+        let active = self.active_tab_id == tab_id;
+        if active {
+            self.sync_document_generation();
+        }
+        let Some(mut tab) = self.sim_tab(tab_id) else {
+            return;
+        };
+        if !active {
+            tab.sync_generation();
+        }
+        let step = load(&mut tab);
+        if !active {
+            tab.finish_in_background(&step);
+            return;
+        }
+        match step {
+            RunStep::Failed(message) => self.last_command_error = Some(message),
+            RunStep::Finished => {
+                self.last_command_error = None;
+                self.finish_loaded_dataset();
+                self.open_waveforms_for_results();
+            }
+            RunStep::Stale | RunStep::NextCorner => {}
+        }
+    }
+}
+
+impl SimTab<'_> {
+    /// Forget what belonged to a replaced document, before loading into it.
+    fn sync_generation(&mut self) {
+        let generation = self.session.document_generation();
+        if self.sim_ui.document_generation == generation {
+            return;
+        }
+        if let Some(run_id) = self.sim_ui.active_run_id {
+            self.requests
+                .push(PlatformRequest::CancelSimulation { run_id });
+        }
+        *self.sim_ui = SimUiState {
+            document_generation: generation,
+            synced_config_rev: Some(self.session.revision()),
+            ..SimUiState::default()
+        };
+        *self.waveform_ui = WaveformUiState::default();
+    }
+
+    /// Note a loaded `.raw` file.
+    fn imported(&mut self, file_name: &str, append: bool, verb: &str) -> RunStep {
+        let points = self
+            .session
+            .sim_dataset()
+            .and_then(|d| d.plots.last())
+            .map_or(0, |p| p.point_count());
+        let verb = if append { "Overlaid" } else { verb };
+        self.sim_ui.status = SimRunStatus::Completed {
+            summary: format!("{verb} {file_name} ({points} pts)"),
+            duration_ms: None,
+        };
+        self.sim_ui.cached_op_rev = None;
+        if let Some(ds) = self.session.sim_dataset() {
+            self.waveform_ui
+                .reconcile_dataset(ds, self.session.revision());
+        }
+        RunStep::Finished
+    }
+
+    /// Start one corner of a sweep on this tab.
+    pub(crate) fn dispatch_corner(
+        &mut self,
+        pending: PendingCornerRun,
+        append: bool,
+        index_1based: usize,
+        total: usize,
+    ) {
+        let run_id = *self.next_run_id;
+        *self.next_run_id = run_id.saturating_add(1);
+        self.sim_ui.active_run_id = Some(run_id);
+        self.sim_ui.last_prepared_deck = Some(pending.deck.clone());
+        self.sim_ui.status = SimRunStatus::Running {
+            run_id,
+            summary: format!("Corner {index_1based}/{total} ({})", pending.corner),
+        };
+        self.sim_ui.active_corner = Some(ActiveCornerRun {
+            corner: pending.corner,
+            append,
+            index_1based,
+            total,
+        });
+        self.requests.push(PlatformRequest::RunSimulation {
+            run_id,
+            tab_id: self.id,
+            deck: pending.deck,
+            timeout_ms: pending.timeout_ms,
+            working_dir: pending.working_dir,
+            spiceinit: pending.spiceinit,
+            spiceinit_wasm: pending.spiceinit_wasm,
+        });
+    }
+
+    fn deliver(&mut self, run_id: u64, outcome: Result<SimDelivery, String>) -> RunStep {
+        if self.sim_ui.active_run_id != Some(run_id) {
+            return RunStep::Stale;
+        }
+        self.sim_ui.active_run_id = None;
+        let corner = self.sim_ui.active_corner.take();
+        if self.sim_ui.document_generation != self.session.document_generation() {
+            // The rest is reset when the tab is next shown.
+            self.sim_ui.corner_queue.clear();
+            self.sim_ui.pending_probes.clear();
+            self.sim_ui.status = SimRunStatus::Idle;
+            return RunStep::Stale;
+        }
+        let delivery = match outcome {
+            Ok(delivery) => delivery,
+            Err(msg) => {
+                return self.fail(match corner {
+                    Some(c) => format!("Corner `{}` failed: {msg}", c.corner),
+                    None => msg,
+                });
+            }
+        };
+        let mut params = json!({
+            "raw_base64": base64::encode(&delivery.raw_bytes),
+            "log": delivery.log,
+        });
+        if let Some(c) = &corner
+            && let Some(obj) = params.as_object_mut()
+        {
+            obj.insert("append".to_owned(), json!(c.append));
+            obj.insert("corner".to_owned(), json!(c.corner));
+        }
+        if let Err(err) = self.session.execute("sim.load_raw", &params) {
+            return self.fail(format!("failed to parse simulation output: {err}"));
+        }
+        self.sim_ui.cached_op_rev = None;
+        if let Some(ds) = self.session.sim_dataset() {
+            self.waveform_ui
+                .reconcile_dataset(ds, self.session.revision());
+        }
+        if let Some(c) = &corner
+            && let Some(next) = self.sim_ui.corner_queue.pop_front()
+        {
+            self.dispatch_corner(next, true, c.index_1based + 1, c.total);
+            return RunStep::NextCorner;
+        }
+        let summary = match corner {
+            Some(c) => format!("Completed {} corners", c.total),
+            None => self
+                .session
+                .sim_dataset()
+                .map_or_else(|| "completed".to_owned(), format_dataset_status),
+        };
+        self.sim_ui.status = SimRunStatus::Completed {
+            summary,
+            duration_ms: delivery.duration_ms,
+        };
+        RunStep::Finished
+    }
+
+    fn fail(&mut self, message: String) -> RunStep {
+        self.sim_ui.corner_queue.clear();
+        self.sim_ui.status = SimRunStatus::Failed {
+            message: message.clone(),
+        };
+        RunStep::Failed(message)
+    }
+
+    /// Leave a notice and the queued traces for when the user gets to the tab.
+    fn finish_in_background(&mut self, step: &RunStep) {
+        match step {
+            RunStep::Stale | RunStep::NextCorner => {}
+            RunStep::Failed(message) => {
+                self.waveform_ui.probe_toast = Some((message.clone(), 180));
+            }
+            RunStep::Finished => {
+                self.waveform_ui.announce_results();
+                for req in std::mem::take(&mut self.sim_ui.pending_probes) {
+                    if let Err(message) = self.probe(req, false) {
+                        self.waveform_ui.probe_toast = Some((message, 180));
+                    }
+                }
+            }
+        }
+    }
+
+    /// Carry out a probe. `toggle` removes a trace already plotted; otherwise
+    /// it is only added, so that clicking a net never removes it unseen.
+    ///
+    /// Returns the name of the plotted signal, or why nothing was plotted.
+    pub(crate) fn probe(
+        &mut self,
+        req: ProbeRequest,
+        toggle: bool,
+    ) -> Result<Option<String>, String> {
+        match &req {
+            ProbeRequest::Voltage { net, new_pane } => self.probe_voltage(net, *new_pane, toggle),
+            ProbeRequest::Differential {
+                net_a,
+                net_b,
+                new_pane,
+            } => {
+                *self.selected_net = Some(net_a.clone());
+                let expr = format!("v({net_a}) - v({net_b})");
+                let label = format!("V({net_a}, {net_b})");
+                let new_pane = *new_pane;
+                self.probe_expression(req, &expr, &label, new_pane, false, toggle)
+            }
+            ProbeRequest::Current {
+                expr,
+                label,
+                new_pane,
+            }
+            | ProbeRequest::Power {
+                expr,
+                label,
+                new_pane,
+            } => {
+                let (expr, label, new_pane) = (expr.clone(), label.clone(), *new_pane);
+                self.probe_expression(req, &expr, &label, new_pane, true, toggle)
+            }
+        }
+    }
+
+    fn plot(&mut self, expr: &str, label: Option<&str>, new_pane: bool, toggle: bool) {
+        if toggle {
+            self.waveform_ui
+                .toggle_trace_with_label(expr, label, new_pane);
+        } else {
+            self.waveform_ui.add_trace_with_label(expr, label, new_pane);
+        }
+    }
+
+    /// Keep a probe for the next results, once.
+    fn queue(&mut self, req: ProbeRequest) {
+        if !self.sim_ui.pending_probes.contains(&req) {
+            self.sim_ui.pending_probes.push(req);
+        }
+    }
+
+    fn probe_expression(
+        &mut self,
+        req: ProbeRequest,
+        expr: &str,
+        label: &str,
+        new_pane: bool,
+        requires_currents: bool,
+        toggle: bool,
+    ) -> Result<Option<String>, String> {
+        let Some(dataset) = self.session.sim_dataset() else {
+            self.queue(req);
+            return Err(format!(
+                "Queued probe {label} — run simulation [F5] to display waveform."
+            ));
+        };
+        let plot_idx = self
+            .waveform_ui
+            .active_plot_idx
+            .min(dataset.plots.len().saturating_sub(1));
+        let Some(plot) = dataset.plots.get(plot_idx) else {
+            return Ok(None);
+        };
+        if let Err(err) = resolve_trace_signal(plot, expr) {
+            return Err(if requires_currents {
+                format!(
+                    "Unable to plot {label} (`{expr}`): {err}. Enable \"Save device currents (.option savecurrents)\" in Setup & Log and re-run [F5]."
+                )
+            } else {
+                format!("Unable to plot {label} (`{expr}`): {err}.")
+            });
+        }
+        self.plot(expr, Some(label), new_pane, toggle);
+        Ok(Some(label.to_owned()))
+    }
+
+    fn probe_voltage(
+        &mut self,
+        net_name: &str,
+        new_pane: bool,
+        toggle: bool,
+    ) -> Result<Option<String>, String> {
+        *self.selected_net = Some(net_name.to_owned());
+        let Some(dataset) = self.session.sim_dataset() else {
+            self.queue(ProbeRequest::Voltage {
+                net: net_name.to_owned(),
+                new_pane: false,
+            });
+            return Err(format!(
+                "Queued probe V({net_name}) — run simulation [F5] to display waveform."
+            ));
+        };
+        let plot_idx = self
+            .waveform_ui
+            .active_plot_idx
+            .min(dataset.plots.len().saturating_sub(1));
+        let Some(plot) = dataset.plots.get(plot_idx) else {
+            return Ok(None);
+        };
+        let v_target = format!("v({net_name})");
+        let matched = plot
+            .signals
+            .iter()
+            .find(|s| {
+                s.name.eq_ignore_ascii_case(&v_target) || s.name.eq_ignore_ascii_case(net_name)
+            })
+            .map(|s| s.name.clone());
+        let Some(signal) = matched else {
+            return Err(format!(
+                "Signal V({net_name}) not found in plot `{}` (saved nodes: {}).",
+                plot.plot_name,
+                plot.signals.len().saturating_sub(1)
+            ));
+        };
+        self.plot(&signal, None, new_pane, toggle);
+        Ok(Some(signal))
+    }
+}
+
+/// An overlay is labelled after its file unless told otherwise.
+fn corner_label(file_name: &str, append: bool, corner: Option<String>) -> Option<String> {
+    corner.or_else(|| append.then(|| corner_stem_from_filename(file_name)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_replaced_background_document_drops_its_run_and_queue() -> Result<(), String> {
+        let mut app = FerroSchemUi::new();
+        let first = app.active_tab_id();
+        app.sim_ui.corners = ferroschem_sim::default_pvt_corners();
+        app.trigger_run_corners();
+        let run_id = app.sim_ui.active_run_id.ok_or("no run")?;
+        app.open_new_tab();
+        app.drain_platform_requests();
+
+        let tab = app.sim_tab(first).ok_or("tab closed")?;
+        assert_eq!(tab.sim_ui.corner_queue.len(), 2);
+        tab.session
+            .execute("doc.new", &json!({ "kind": "schematic" }))
+            .map_err(|e| e.to_string())?;
+        app.deliver_sim_result(run_id, first, Err("late".to_owned()));
+
+        assert!(app.drain_platform_requests().is_empty());
+        let tab = app.sim_tab(first).ok_or("tab closed")?;
+        assert!(tab.sim_ui.corner_queue.is_empty());
+        assert_eq!(tab.sim_ui.status, SimRunStatus::Idle);
+        assert!(tab.session.sim_dataset().is_none());
+        Ok(())
+    }
+}

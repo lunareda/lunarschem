@@ -310,6 +310,7 @@ impl FerroSchemUi {
 }
 
 pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
+    document: FerroSchemUi::active_document_title,
     caption,
     header_lead,
     header_actions,

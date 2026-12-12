@@ -166,9 +166,11 @@ impl FerroSchemUi {
     /// focus; showing -> close.
     pub fn toggle_script_console(&mut self) {
         let has_schematic = self.session.document.as_schematic().is_some();
+        // An open window is brought to the front, not closed.
         if self
             .panels
             .is_expanded(PanelId::ScriptConsole, has_schematic)
+            && !self.panels.in_window(PanelId::ScriptConsole)
         {
             self.close_script_console();
         } else {

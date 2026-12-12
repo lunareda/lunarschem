@@ -4,7 +4,7 @@
 use egui::emath::GuiRounding as _;
 use egui::{
     Align, CursorIcon, Id, Label, LayerId, Layout, Order, Pos2, Rect, Sense, TextStyle,
-    TextWrapMode, Ui, UiBuilder, Vec2,
+    TextWrapMode, Ui, UiBuilder, Vec2, WidgetInfo, WidgetText, WidgetType,
 };
 
 use super::geometry::{PanelEnv, clamp_pos_in_canvas, default_collapsed_pos, default_geometry};
@@ -26,6 +26,40 @@ pub enum PanelEvent {
     Place(PanelPlacement),
     /// A dock tab was picked.
     Activate,
+    /// Pin a copy of the panel for the document it shows.
+    Pin,
+}
+
+/// The title of a panel that belongs to one document and is named after it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstanceTitle {
+    pub text: String,
+    /// Shown on hover, for example the document's full path.
+    pub tooltip: String,
+    /// A pinned copy, which cannot be moved to a dock or a tab, or pinned
+    /// again. A document's own window can.
+    pub copy: bool,
+}
+
+/// What tells one floating window of a panel from another.
+#[derive(Debug, Clone)]
+pub struct PanelInstance {
+    pub window_id: Id,
+    pub collapsed_window_id: Id,
+    /// `Some` for a pinned panel: it replaces the panel's titles.
+    pub title: Option<InstanceTitle>,
+}
+
+impl PanelInstance {
+    /// The main window of the panel `spec` describes.
+    #[must_use]
+    pub fn main(spec: &PanelSpec) -> Self {
+        Self {
+            window_id: Id::new(spec.window_id),
+            collapsed_window_id: Id::new(spec.collapsed_window_id),
+            title: None,
+        }
+    }
 }
 
 /// What happened to a floating panel this frame.
@@ -56,6 +90,8 @@ pub type PanelSlot<C> = fn(&mut C, &mut Ui, &mut PanelFrame<'_>);
 pub struct PanelView<C> {
     /// Short state shown on the collapsed card.
     pub caption: fn(&C) -> String,
+    /// Name of the document shown, for the pin button's tooltip.
+    pub document: fn(&C) -> String,
     /// Left of the header after the title.
     pub header_lead: PanelSlot<C>,
     /// Right of the header, laid out right to left.
@@ -72,6 +108,7 @@ pub fn show_floating_panel<C>(
     ctx: &egui::Context,
     theme: &UiTheme,
     spec: &PanelSpec,
+    instance: &PanelInstance,
     state: &PanelState,
     env: &PanelEnv,
     layout: &mut ShellLayoutSnapshot,
@@ -90,10 +127,10 @@ pub fn show_floating_panel<C>(
         && (!spec.requires_schematic || env.has_schematic);
     // A window that goes away mid-drag must not resume it when it comes back.
     if !visible || state.collapsed {
-        forget_press(ctx, Id::new(spec.window_id));
+        forget_press(ctx, instance.window_id);
     }
     if !visible || !state.collapsed {
-        forget_press(ctx, Id::new(spec.collapsed_window_id));
+        forget_press(ctx, instance.collapsed_window_id);
     }
     if !visible {
         return output;
@@ -116,9 +153,29 @@ pub fn show_floating_panel<C>(
         width: 0.0,
     };
     if state.collapsed {
-        show_card(cx, ctx, spec, state, env, view, &mut frame, &mut output);
+        show_card(
+            cx,
+            ctx,
+            spec,
+            instance,
+            state,
+            env,
+            view,
+            &mut frame,
+            &mut output,
+        );
     } else {
-        show_window(cx, ctx, spec, state, env, view, &mut frame, &mut output);
+        show_window(
+            cx,
+            ctx,
+            spec,
+            instance,
+            state,
+            env,
+            view,
+            &mut frame,
+            &mut output,
+        );
     }
     output
 }
@@ -128,13 +185,14 @@ fn show_window<C>(
     cx: &mut C,
     ctx: &egui::Context,
     spec: &PanelSpec,
+    instance: &PanelInstance,
     state: &PanelState,
     env: &PanelEnv,
     view: &PanelView<C>,
     frame: &mut PanelFrame<'_>,
     output: &mut PanelOutput,
 ) {
-    let id = Id::new(spec.window_id);
+    let id = instance.window_id;
     let window_frame = frame.theme.modal_frame();
     let margins = window_frame.total_margin().sum();
     let default_rect = default_geometry(spec, env);
@@ -196,6 +254,7 @@ fn show_window<C>(
                 collapse: true,
                 close: true,
                 placement: PanelPlacement::Floating,
+                instance: instance.title.as_ref(),
             };
             output.event = show_header(cx, &mut child, spec, view, frame, parts);
             (view.body)(cx, &mut child, frame);
@@ -238,13 +297,14 @@ fn show_card<C>(
     cx: &mut C,
     ctx: &egui::Context,
     spec: &PanelSpec,
+    instance: &PanelInstance,
     state: &PanelState,
     env: &PanelEnv,
     view: &PanelView<C>,
     frame: &mut PanelFrame<'_>,
     output: &mut PanelOutput,
 ) {
-    let id = Id::new(spec.collapsed_window_id);
+    let id = instance.collapsed_window_id;
     let previous = ctx.memory(|m| m.area_rect(id));
     let size = previous.map_or(Vec2::new(240.0, 48.0), |r| r.size());
     let fallback = state
@@ -265,7 +325,9 @@ fn show_card<C>(
         .constrain_to(env.canvas)
         .current_pos(before_egui_moves(ctx, id, moved_to.unwrap_or(requested)))
         .frame(frame.theme.modal_frame())
-        .show(ctx, |ui| show_card_row(cx, ui, spec, view, frame, output));
+        .show(ctx, |ui| {
+            show_card_row(cx, ui, spec, instance.title.as_ref(), view, frame, output);
+        });
 
     if let Some(shown) = shown {
         if let Some(pos) = moved_to {
@@ -288,7 +350,7 @@ pub(crate) fn slots_fit_header(ui: &Ui, width: f32, room: SlotRoom) -> bool {
     width >= font_size * room.ems + room.points
 }
 
-pub(super) fn font_scale(ctx: &egui::Context) -> f32 {
+pub(crate) fn font_scale(ctx: &egui::Context) -> f32 {
     ctx.style()
         .text_styles
         .get(&TextStyle::Body)
@@ -467,11 +529,39 @@ pub(super) fn close_tooltip(spec: &PanelSpec, esc_closes: bool) -> String {
     }
 }
 
+/// Widest a document title gets on a collapsed card.
+const CARD_TITLE_WIDTH: f32 = 220.0;
+
+/// A document title, cut off with an ellipsis at `max_width`.
+pub(super) fn show_instance_title(
+    ui: &mut Ui,
+    theme: &UiTheme,
+    title: &InstanceTitle,
+    max_width: f32,
+) -> egui::Response {
+    // Painted here: a truncating `Label` adds a tooltip of its own.
+    let galley = WidgetText::from(panel_title(&title.text, theme)).into_galley(
+        ui,
+        Some(TextWrapMode::Truncate),
+        max_width,
+        TextStyle::Heading,
+    );
+    let size = Vec2::new(galley.size().x, ui.spacing().interact_size.y);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, &title.text));
+    if ui.is_rect_visible(rect) {
+        let pos = Pos2::new(rect.left(), rect.center().y - galley.size().y / 2.0);
+        ui.painter().galley(pos, galley, theme.text_primary);
+    }
+    response.on_hover_text(&title.tooltip)
+}
+
 /// Icon, title, caption, expand and close. The card is as wide as these are.
 fn show_card_row<C>(
     cx: &mut C,
     ui: &mut Ui,
     spec: &PanelSpec,
+    instance: Option<&InstanceTitle>,
     view: &PanelView<C>,
     frame: &mut PanelFrame<'_>,
     output: &mut PanelOutput,
@@ -489,13 +579,15 @@ fn show_card_row<C>(
                 paint_icon(ui.painter(), icon_rect, spec.icon, theme.accent);
                 icon.on_hover_cursor(CursorIcon::Grab);
 
-                let title = ui
-                    .add(
+                let title = match instance {
+                    Some(instance) => show_instance_title(ui, theme, instance, CARD_TITLE_WIDTH),
+                    None => ui.add(
                         Label::new(panel_title(spec.short_title, theme))
                             .selectable(false)
                             .sense(Sense::click()),
-                    )
-                    .on_hover_cursor(CursorIcon::Grab);
+                    ),
+                }
+                .on_hover_cursor(CursorIcon::Grab);
                 frame
                     .layout
                     .register_rect(format!("{prefix}.title"), title.rect);

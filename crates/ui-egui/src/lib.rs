@@ -30,6 +30,7 @@ pub mod sim;
 pub mod style;
 pub mod waveform;
 
+pub use app::pinned::{MAX_PINNED_PANELS, PinnedPanel};
 pub use app::tabs::{
     PendingTabClose, PlatformRequest, RestoredTabInput, TabSummary, WorkspaceTab,
     file_name_from_path, infer_export_format, suggested_netlist_name,
@@ -51,7 +52,9 @@ pub use canvas::clipboard::{PasteToolState, UiRubberbandMode};
 pub use canvas::probe::{ProbeDiffDrag, ProbeRequest, ProbeTarget};
 pub use checks::erc::ErcPanelState;
 pub use checks::find_replace::FindReplaceState;
-pub use components::panel::{DockSide, PanelId, PanelLayout, PanelPlacement, PanelState};
+pub use components::panel::{
+    DockSide, FloatingId, PanelId, PanelLayout, PanelPlacement, PanelState, WindowGeometry,
+};
 #[cfg(not(target_arch = "wasm32"))]
 pub use ferroschem_engine::NativeLibraryProvider;
 pub use ferroschem_engine::parse_generator_ref;

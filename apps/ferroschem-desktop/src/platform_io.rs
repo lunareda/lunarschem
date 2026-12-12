@@ -294,6 +294,22 @@ pub(crate) fn autoload_referenced_symbols(
     Ok(())
 }
 
+/// The tab holding the file at `path`, however either path is spelled.
+fn find_open_file(ui: &FerroSchemUi, path: &Path) -> Option<usize> {
+    let target = fs::canonicalize(path).ok();
+    ui.find_open_path(&path.to_string_lossy()).or_else(|| {
+        let target = target?;
+        ui.tab_summaries()
+            .into_iter()
+            .find(|tab| {
+                tab.source_path
+                    .as_deref()
+                    .is_some_and(|p| fs::canonicalize(p).is_ok_and(|c| c == target))
+            })
+            .map(|tab| tab.index)
+    })
+}
+
 /// Open `path` into either the active tab (`open_in_new_tab == false`) or a new tab
 /// (`open_in_new_tab == true`), recording `source_path` and autoloading sibling symbols.
 pub(crate) fn load_file_into_ui(
@@ -302,6 +318,11 @@ pub(crate) fn load_file_into_ui(
     lib_dirs: &[PathBuf],
     open_in_new_tab: bool,
 ) -> Result<(), String> {
+    // An open file is not read again: that would drop its unsaved edits.
+    if open_in_new_tab && let Some(index) = find_open_file(ui, path) {
+        ui.reveal_tab(index);
+        return Ok(());
+    }
     let text = read_bounded_utf8(path)?;
     let doc_name = path
         .file_name()
@@ -310,7 +331,7 @@ pub(crate) fn load_file_into_ui(
     let source_path = path.to_string_lossy().into_owned();
 
     if open_in_new_tab {
-        let _ = ui.open_document_in_new_tab(doc_name, &text, Some(source_path))?;
+        let _ = ui.open_document(doc_name, &text, Some(source_path))?;
     } else {
         ui.load_document_text(doc_name, &text)?;
         ui.set_active_source_path(Some(source_path));
@@ -411,12 +432,14 @@ pub(crate) fn process_platform_requests_with_env(
                 let candidate = Path::new(&id);
                 if candidate.is_file() {
                     load_file_into_ui(ui, candidate, lib_dirs, true)
+                } else if let Some(index) = ui.find_open_recent(&id) {
+                    ui.reveal_tab(index);
+                    Ok(())
                 } else if let Some(sample) = builtin_samples()
                     .iter()
                     .find(|s| s.id == id || s.doc_name == id)
                 {
-                    ui.open_sample_safely(sample);
-                    ui.view = AppView::Workspace;
+                    ui.open_sample(sample);
                     ui.fit_to_view();
                     Ok(())
                 } else {
@@ -513,12 +536,12 @@ pub(crate) fn process_platform_requests_with_env(
                 Ok(())
             }
             PlatformRequest::TestSimBridge { .. } => Ok(()),
-            PlatformRequest::ImportRawFile { append } => match dialogs.pick_open_raw() {
+            PlatformRequest::ImportRawFile { tab_id, append } => match dialogs.pick_open_raw() {
                 Some(path) => match File::open(&path) {
                     Ok(file) => {
                         let name = file_name_from_path(&path.to_string_lossy()).to_owned();
                         let reader = BufReader::with_capacity(64 * 1024, file);
-                        ui.deliver_raw_stream(&name, reader, append, None);
+                        ui.deliver_raw_stream_to(tab_id, &name, reader, append, None);
                         Ok(())
                     }
                     Err(e) => Err(format!("failed to open {}: {e}", path.display())),
@@ -824,8 +847,38 @@ mod tests {
         let spice_text = fs::read_to_string(&spice_path).map_err(|e| e.to_string())?;
         assert!(spice_text.contains("R1"), "unexpected SPICE:\n{spice_text}");
 
-        // 5. OpenRecent re-opens a saved file from disk and reports an error for missing files.
+        // 5. OpenRecent of an open file switches to it: no second tab, and unsaved
+        // edits are kept however the path is spelled. A closed file is read again.
+        ui.session
+            .execute(
+                "sch.wire.add",
+                &json!({ "a": [100, -10], "b": [120, -10], "route": "direct" }),
+            )
+            .map_err(|e| e.to_string())?;
+        let edited_tab = ui.active_tab_id();
         let tabs_before_recent = ui.tab_count();
+        let other_spelling = dir.join(".").join("saved_copy.fsch");
+        for spelling in [&save_as_path, &other_spelling] {
+            assert!(ui.switch_tab(0));
+            ui.request_open_recent(spelling.to_string_lossy().into_owned());
+            assert_eq!(
+                process_platform_requests(
+                    &mut ui,
+                    &mut lib_dirs,
+                    &dialogs,
+                    &mut assistant_host,
+                    &sim_host,
+                    &python_host,
+                    None,
+                ),
+                None
+            );
+            assert_eq!(ui.tab_count(), tabs_before_recent);
+            assert_eq!(ui.active_tab_id(), edited_tab);
+            assert!(ui.is_active_dirty());
+        }
+
+        assert!(ui.close_tab(ui.active_tab_index()));
         ui.request_open_recent(save_as_path.to_string_lossy().into_owned());
         assert_eq!(
             process_platform_requests(
@@ -839,8 +892,9 @@ mod tests {
             ),
             None
         );
-        assert_eq!(ui.tab_count(), tabs_before_recent + 1);
+        assert_eq!(ui.tab_count(), tabs_before_recent);
         assert_eq!(ui.session.document_name.as_deref(), Some("saved_copy.fsch"));
+        assert!(!ui.is_active_dirty());
 
         ui.request_open_recent("/nonexistent/missing_recent.fsch");
         assert!(

@@ -8,8 +8,9 @@
 use egui::{Context, Event, Key, Modifiers};
 
 use crate::app::FerroSchemUi;
+use crate::app::escape::popup_drawn;
 use crate::app::types::{ActiveTool, AppView};
-use crate::components::panel::PanelId;
+use crate::components::panel::{FloatingId, PanelId};
 
 /// The keys pressed this frame, each with the modifiers it was pressed with.
 struct Presses(Vec<(Key, Modifiers)>);
@@ -82,6 +83,61 @@ impl Presses {
 }
 
 impl FerroSchemUi {
+    /// Keys of a panel's own OS window: those of the document and the window,
+    /// never those of the canvas tools. Returns whether the window is to close.
+    pub(crate) fn handle_window_keys(&mut self, ctx: &Context, window: FloatingId) -> bool {
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, Key::Backtick)) {
+            self.toggle_script_console();
+            return false;
+        }
+        let keys = Presses::of(ctx);
+        if keys.any(Key::Escape) {
+            // egui closes menus and leaves text fields by itself. A press that
+            // closes a menu does nothing else.
+            let menu = self.popup_windows.contains(&window) || popup_drawn(ctx);
+            if !menu && let Some(viewer) = self.viewer_mut(window) {
+                viewer.axis_dialog = None;
+            }
+            return false;
+        }
+        if keys.command(Key::W).is_some() {
+            return true;
+        }
+        if ctx.wants_keyboard_input() {
+            return false;
+        }
+        // Save and undo act on the document the window shows.
+        let document_key = |ui: &mut Self| {
+            if let Some(shift) = keys.command(Key::S) {
+                if shift {
+                    ui.request_save_as();
+                } else {
+                    ui.request_save();
+                }
+            } else if let Some(shift) = keys.command(Key::Z) {
+                let _ = if shift { ui.redo() } else { ui.undo() };
+            } else if keys.command(Key::Y).is_some() {
+                let _ = ui.redo();
+            } else {
+                return false;
+            }
+            true
+        };
+        let handled = match window {
+            FloatingId::Pinned(key) => self.with_document_of(key, document_key) == Some(true),
+            FloatingId::Main(_) => document_key(self),
+        };
+        if !handled && let Some(viewer) = self.viewer_mut(window) {
+            if keys.unshifted(Key::F) {
+                viewer.reset_all_zoom();
+            }
+            if keys.any(Key::Backspace) {
+                viewer.undo_zoom();
+            }
+        }
+        false
+    }
+
     pub(crate) fn handle_keyboard_shortcuts(&mut self, ctx: &egui::Context) {
         let panel_tab = self.active_panel_tab();
         if self.view == AppView::Workspace
@@ -118,8 +174,7 @@ impl FerroSchemUi {
                 return;
             }
             if keys.command(Key::W).is_some() {
-                let idx = self.active_tab_index();
-                let _ = self.request_close_tab(idx);
+                self.close_active_tab();
                 return;
             }
         }

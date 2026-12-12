@@ -24,6 +24,7 @@ const EXPORT_WIDTH: u32 = 1280;
 const EXPORT_HEIGHT: u32 = 720;
 
 pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
+    document: FerroSchemUi::active_document_title,
     caption,
     header_lead,
     header_actions: |_, _, _| {},
@@ -152,7 +153,7 @@ fn show_waveform_contents(
                 }
                 show_plot_body(ui_state, ui, theme, layout, &dataset);
             }
-            show_axis_edit_dialog(ui_state, ui.ctx(), theme, plot);
+            show_axis_edit_dialog(ui_state, ui, theme, layout, plot);
         }
     } else {
         show_waveform_toolbar(ui_state, ui, theme, layout, None);
@@ -227,7 +228,8 @@ fn show_waveform_toolbar(
                 .and_then(|ds| ds.plots.get(ui_state.waveform_ui.active_plot_idx))
                 .is_some_and(|p| p.default_x_scale == ScaleMode::Log10),
         };
-        if ui.selectable_label(cur_log, "Log X").clicked() {
+        let log_x = ui.selectable_label(cur_log, "Log X");
+        if log_x.clicked() {
             ui_state.waveform_ui.x_scale_override = Some(if cur_log {
                 ScaleMode::Linear
             } else {
@@ -235,7 +237,7 @@ fn show_waveform_toolbar(
             });
             ui_state.waveform_ui.x_range = None;
         }
-        layout.register("waveform.log_x");
+        layout.register_rect("waveform.log_x", log_x.rect);
 
         menu_button(ui, "Grid", |ui| {
             if ui
@@ -283,20 +285,22 @@ fn show_waveform_toolbar(
         }
         layout.register("waveform.sidebar");
 
-        if dataset.is_some() && ui.button("+ Expr").clicked() {
-            let target = ui_state.waveform_ui.target_pane_index();
-            ui_state.waveform_ui.axis_dialog = Some(AxisEditDialog::for_add_expr(target));
+        if dataset.is_some() {
+            let add_expr = ui.button("+ Expr");
+            if add_expr.clicked() {
+                let target = ui_state.waveform_ui.target_pane_index();
+                ui_state.waveform_ui.axis_dialog = Some(AxisEditDialog::for_add_expr(target));
+            }
+            layout.register_rect("waveform.add_expr", add_expr.rect);
         }
-        layout.register("waveform.add_expr");
 
-        if ui
+        let add_pane = ui
             .add_enabled(dataset.is_some(), egui::Button::new("+ Pane"))
-            .on_hover_text("Add an empty plot pane")
-            .clicked()
-        {
+            .on_hover_text("Add an empty plot pane");
+        if add_pane.clicked() {
             ui_state.waveform_ui.add_empty_pane();
         }
-        layout.register("waveform.add_pane");
+        layout.register_rect("waveform.add_pane", add_pane.rect);
 
         menu_button(ui, "Theme", |ui| {
             for choice in WaveformThemeChoice::all() {

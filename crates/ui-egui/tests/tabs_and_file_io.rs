@@ -3,9 +3,11 @@
 //! Top App Bar `File` menu, keyboard shortcuts, dirty `*` tracking, and `PlatformRequest`s.
 
 use egui::{Event, Key, Modifiers, Pos2, RawInput, Rect};
+use ferroschem_core::Document;
 use ferroschem_core::Point;
 use ferroschem_ui_egui::{
-    AppView, FerroSchemUi, NetlistExportFormat, PersistenceStatus, PlatformRequest, WireElbowMode,
+    AppView, BuiltinSample, FerroSchemUi, NetlistExportFormat, PersistenceStatus, PlatformRequest,
+    WireElbowMode, builtin_samples,
 };
 
 fn run_frame(
@@ -262,4 +264,105 @@ fn persistence_status_badge_renders_only_when_host_provides_it() {
             .registered_controls
             .contains("top.persistence_status")
     );
+}
+
+fn sample(id: &str) -> Result<&'static BuiltinSample, String> {
+    builtin_samples()
+        .iter()
+        .find(|s| s.id == id)
+        .ok_or_else(|| format!("missing sample `{id}`"))
+}
+
+#[test]
+fn opening_an_example_keeps_the_open_schematic_and_reopening_switches() -> Result<(), String> {
+    let mut app = FerroSchemUi::new();
+    let first = app.active_tab_id();
+    let title = app.tab_summaries()[0].title.clone();
+
+    app.open_sample(sample("divider_fsch")?);
+    let second = app.active_tab_id();
+    assert_eq!(app.tab_count(), 2);
+    assert_eq!(app.tab_summaries()[0].id, first);
+    assert_eq!(app.tab_summaries()[0].title, title);
+
+    app.commit_wire(
+        Point::new(0.0, 0.0),
+        Point::new(40.0, 0.0),
+        WireElbowMode::HorizontalFirst,
+    );
+    assert!(app.switch_tab(0));
+    app.open_sample(sample("divider_fsch")?);
+    assert_eq!(app.tab_count(), 2);
+    assert_eq!(app.active_tab_id(), second);
+    assert!(app.is_active_dirty(), "edits of the open sample were lost");
+    Ok(())
+}
+
+#[test]
+fn only_a_blank_untitled_tab_is_reused() -> Result<(), String> {
+    let mut app = FerroSchemUi::new();
+    app.open_new_tab();
+    app.open_sample(sample("divider_fsch")?);
+    assert_eq!(app.tab_count(), 2, "blank tab not reused by an example");
+
+    app.open_new_tab();
+    app.open_document("a.sch", "v {xschem version=3.4.8}\n", None)?;
+    assert_eq!(app.tab_count(), 3, "blank tab not reused by a file");
+    assert_eq!(app.active_tab_index(), 2);
+    assert_eq!(app.tab_summaries()[2].title, "a.sch");
+
+    // Drawn on and undone, the tab is no longer untouched.
+    app.open_new_tab();
+    app.commit_wire(
+        Point::new(0.0, 0.0),
+        Point::new(40.0, 0.0),
+        WireElbowMode::HorizontalFirst,
+    );
+    app.undo()?;
+    app.open_document("b.sch", "v {xschem version=3.4.8}\n", None)?;
+    assert_eq!(app.tab_count(), 5);
+
+    // A parse error leaves a blank tab as it was.
+    let blank = app.open_new_tab();
+    assert!(app.open_document("bad.fsch", "(nonsense", None).is_err());
+    assert_eq!((app.tab_count(), app.active_tab_id()), (6, blank));
+    Ok(())
+}
+
+#[test]
+fn a_user_file_named_like_a_sample_is_not_the_sample() -> Result<(), String> {
+    let divider = sample("divider_fsch")?;
+    let mut app = FerroSchemUi::new();
+    let path = "/home/me/divider.fsch".to_owned();
+    app.open_document(divider.doc_name, divider.text, Some(path.clone()))?;
+    let user = app.active_tab_id();
+    app.open_sample(divider);
+    assert_eq!(app.tab_count(), 3);
+    assert_ne!(app.active_tab_id(), user);
+
+    // And each is found again by what it is.
+    app.open_document(divider.doc_name, "ignored: already open", Some(path))?;
+    assert_eq!((app.tab_count(), app.active_tab_id()), (3, user));
+    assert_eq!(app.find_open_recent(divider.id), Some(2));
+    Ok(())
+}
+
+#[test]
+fn an_untitled_tab_with_only_properties_or_text_is_not_blank() -> Result<(), String> {
+    for part in ["props", "netlist_blocks", "comment"] {
+        let mut app = FerroSchemUi::new();
+        app.open_new_tab();
+        let Document::Schematic(sch) = &mut app.session.document else {
+            return Err("not a schematic".to_owned());
+        };
+        match part {
+            "comment" => sch.comment = "mine".to_owned(),
+            "props" => sch.props.set("k", "v"),
+            _ => sch.netlist_blocks.set("spice", ".op"),
+        }
+        let before = app.tab_count();
+        app.open_sample(sample("divider_fsch")?);
+        assert_eq!(app.tab_count(), before + 1, "{part} was lost");
+    }
+    Ok(())
 }

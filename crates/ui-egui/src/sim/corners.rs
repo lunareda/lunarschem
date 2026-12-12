@@ -9,7 +9,6 @@ use ferroschem_sim::{CornerSpec, MAX_CORNERS, PrepareDiagnostic, default_pvt_cor
 use serde_json::{Value, json};
 
 use crate::app::FerroSchemUi;
-use crate::app::tabs::PlatformRequest;
 use crate::app::types::{ShellLayoutSnapshot, SimRunStatus};
 use crate::style::theme::UiTheme;
 
@@ -139,52 +138,11 @@ impl FerroSchemUi {
         };
 
         self.sim_ui.corner_queue = queue;
-        self.dispatch_corner_run(first, false, 1, total);
-    }
-
-    pub(crate) fn dispatch_next_corner_run(
-        &mut self,
-        next_index_1based: usize,
-        total: usize,
-    ) -> bool {
-        let Some(next) = self.sim_ui.corner_queue.pop_front() else {
-            return false;
-        };
-        self.dispatch_corner_run(next, true, next_index_1based, total);
-        true
-    }
-
-    fn dispatch_corner_run(
-        &mut self,
-        pending: PendingCornerRun,
-        append: bool,
-        index_1based: usize,
-        total: usize,
-    ) {
-        let run_id = self.take_sim_run_id();
-        self.sim_ui.active_run_id = Some(run_id);
-        self.sim_ui.last_prepared_deck = Some(pending.deck.clone());
         self.last_command_error = None;
-        self.sim_ui.status = SimRunStatus::Running {
-            run_id,
-            summary: format!("Corner {index_1based}/{total} ({})", pending.corner),
-        };
-        self.sim_ui.active_corner = Some(ActiveCornerRun {
-            corner: pending.corner,
-            append,
-            index_1based,
-            total,
-        });
-        self.platform_requests.push(PlatformRequest::RunSimulation {
-            run_id,
-            tab_id: self.active_tab_id,
-            deck: pending.deck,
-            timeout_ms: pending.timeout_ms,
-            working_dir: pending.working_dir,
-            spiceinit: pending.spiceinit,
-            spiceinit_wasm: pending.spiceinit_wasm,
-        });
-        if self.auto_fit_on_sim && !append {
+        if let Some(mut tab) = self.sim_tab(self.active_tab_id) {
+            tab.dispatch_corner(first, false, 1, total);
+        }
+        if self.auto_fit_on_sim {
             self.pending_fit = true;
             self.refit_on_viewport_change = true;
         }

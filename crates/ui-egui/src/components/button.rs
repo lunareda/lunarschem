@@ -87,6 +87,13 @@ impl<'a> UiButton<'a> {
     }
 
     fn paint_enabled_state(self, ui: &mut Ui, color: Color32) -> Response {
+        // A selected button sits on an accent tint, where only the primary text
+        // colour stays readable. Danger buttons keep their warning colour.
+        let color = if self.selected == Some(true) && self.variant != ButtonVariant::Danger {
+            ui.visuals().text_color()
+        } else {
+            color
+        };
         let galley = self.label.map(|label| {
             ui.painter().layout_no_wrap(
                 label.to_owned(),
@@ -219,6 +226,32 @@ mod tests {
                 OutputEvent::Clicked(info) => Some(info),
                 _ => None,
             })
+    }
+
+    #[test]
+    fn a_selected_button_draws_its_label_in_the_text_colour() {
+        let ctx = egui::Context::default();
+        let theme = UiTheme::default();
+        theme.apply(&ctx);
+        for (selected, expected) in [(true, theme.text_primary), (false, theme.accent)] {
+            let out = ctx.run(RawInput::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    UiButton::new()
+                        .label("Grid")
+                        .selected(selected)
+                        .paint(ui, theme.accent);
+                });
+            });
+            let colors: Vec<Color32> = out
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Text(t) => t.galley.job.sections.first().map(|s| s.format.color),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(colors, [expected], "selected: {selected}");
+        }
     }
 
     #[test]

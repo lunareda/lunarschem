@@ -58,6 +58,8 @@ pub struct PanelSpec {
     pub floats_over_tabs: bool,
     /// The default size grows with the UI font.
     pub scale_default_with_font: bool,
+    /// The header offers to pin a copy for the shown document.
+    pub pinnable: bool,
     /// An id registered on the whole panel.
     pub window_alias: Option<&'static str>,
     /// A second id registered on the header close button.
@@ -71,6 +73,7 @@ const ANY_PLACEMENT: &[PanelPlacement] = &[
     PanelPlacement::DockBottom,
     PanelPlacement::Floating,
     PanelPlacement::FullTab,
+    PanelPlacement::Window,
 ];
 
 const NOT_FULL_TAB: &[PanelPlacement] = &[
@@ -108,6 +111,7 @@ pub const SCRIPT_CONSOLE: PanelSpec = PanelSpec {
     },
     floats_over_tabs: true,
     scale_default_with_font: false,
+    pinnable: false,
     window_alias: None,
     close_alias: None,
     placement_aliases: &[],
@@ -140,6 +144,7 @@ pub const NETLIST: PanelSpec = PanelSpec {
     },
     floats_over_tabs: false,
     scale_default_with_font: false,
+    pinnable: true,
     window_alias: None,
     close_alias: None,
     placement_aliases: &[],
@@ -174,6 +179,7 @@ pub const WAVEFORMS: PanelSpec = PanelSpec {
     },
     floats_over_tabs: false,
     scale_default_with_font: false,
+    pinnable: true,
     window_alias: None,
     close_alias: Some("waveform.close"),
     placement_aliases: &[
@@ -211,6 +217,7 @@ pub const ERC: PanelSpec = PanelSpec {
     },
     floats_over_tabs: false,
     scale_default_with_font: false,
+    pinnable: true,
     window_alias: Some("erc.window"),
     close_alias: None,
     placement_aliases: &[],
@@ -243,6 +250,7 @@ pub const FIND: PanelSpec = PanelSpec {
     },
     floats_over_tabs: false,
     scale_default_with_font: true,
+    pinnable: false,
     window_alias: Some("find.window"),
     close_alias: None,
     placement_aliases: &[],
@@ -275,6 +283,7 @@ pub const SIM_SETUP: PanelSpec = PanelSpec {
     },
     floats_over_tabs: false,
     scale_default_with_font: false,
+    pinnable: true,
     window_alias: None,
     close_alias: None,
     placement_aliases: &[],
@@ -307,6 +316,7 @@ pub const ASSISTANT: PanelSpec = PanelSpec {
     },
     floats_over_tabs: false,
     scale_default_with_font: false,
+    pinnable: false,
     window_alias: Some("ai.panel"),
     close_alias: None,
     placement_aliases: &[],

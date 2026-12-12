@@ -91,6 +91,8 @@ pub enum WaveformViewMode {
     SplitBottom,
     Floating,
     FullPage,
+    /// In an OS window of its own.
+    Window,
 }
 
 impl WaveformViewMode {
@@ -103,6 +105,7 @@ impl WaveformViewMode {
             Self::SplitBottom => Some(PanelPlacement::DockBottom),
             Self::Floating => Some(PanelPlacement::Floating),
             Self::FullPage => Some(PanelPlacement::FullTab),
+            Self::Window => Some(PanelPlacement::Window),
         }
     }
 
@@ -115,6 +118,7 @@ impl WaveformViewMode {
             Some(PanelPlacement::DockBottom) => Self::SplitBottom,
             Some(PanelPlacement::Floating) => Self::Floating,
             Some(PanelPlacement::FullTab) => Self::FullPage,
+            Some(PanelPlacement::Window) => Self::Window,
         }
     }
 
@@ -127,6 +131,7 @@ impl WaveformViewMode {
             Self::SplitBottom => "split_bottom",
             Self::Floating => "floating",
             Self::FullPage => "full_page",
+            Self::Window => "window",
         }
     }
 }
@@ -582,6 +587,9 @@ impl Default for NetlistPreviewState {
 /// Layout rects and registered interactive widget IDs captured on the latest `ui()` frame.
 #[derive(Debug, Clone, Default)]
 pub struct ShellLayoutSnapshot {
+    /// The layout inside each panel's OS window, in that window's own
+    /// coordinates, by control id prefix (`pinned.<key>` for pinned panels).
+    pub windows: std::collections::BTreeMap<String, ShellLayoutSnapshot>,
     pub top_bar_rect: Option<Rect>,
     pub history_bar_rect: Option<Rect>,
     pub canvas_rect: Option<Rect>,

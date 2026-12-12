@@ -60,6 +60,7 @@ pub enum IconId {
     DockBottom,
     WindowFloat,
     ExpandFull,
+    NewWindow,
     Upload,
     Download,
     Terminal,
@@ -125,6 +126,7 @@ impl IconId {
             Self::DockBottom,
             Self::WindowFloat,
             Self::ExpandFull,
+            Self::NewWindow,
             Self::Upload,
             Self::Download,
             Self::Terminal,
@@ -501,6 +503,17 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: IconId, color: Colo
             poly(&[(13.5, 10.0), (13.5, 13.5), (10.0, 13.5)]);
             poly(&[(6.0, 13.5), (2.5, 13.5), (2.5, 10.0)]);
         }
+        IconId::NewWindow => {
+            poly(&[
+                (7.0, 3.5),
+                (2.5, 3.5),
+                (2.5, 13.5),
+                (12.5, 13.5),
+                (12.5, 9.0),
+            ]);
+            line((8.0, 8.0), (13.5, 2.5));
+            poly(&[(9.5, 2.5), (13.5, 2.5), (13.5, 6.5)]);
+        }
         IconId::Upload => {
             line((8.0, 11.0), (8.0, 2.8));
             poly(&[(4.5, 6.2), (8.0, 2.8), (11.5, 6.2)]);
@@ -593,21 +606,6 @@ pub fn icon_label_button(
     UiButton::new()
         .icon(icon)
         .label(label)
-        .selected(selected)
-        .paint(ui, color)
-}
-
-/// Compact icon-only selectable toggle button on a 16×16 grid.
-pub fn icon_toggle_button(
-    ui: &mut Ui,
-    icon: IconId,
-    tooltip: &str,
-    selected: bool,
-    color: Color32,
-) -> Response {
-    UiButton::new()
-        .icon(icon)
-        .tooltip(tooltip)
         .selected(selected)
         .paint(ui, color)
 }

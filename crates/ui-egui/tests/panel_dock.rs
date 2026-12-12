@@ -77,7 +77,8 @@ fn every_panel_renders_in_every_placement_and_marks_it() -> Result<(), String> {
                 PanelPlacement::FullTab => {
                     assert!(h.app.last_layout.canvas_rect.is_none(), "{id:?}");
                 }
-                PanelPlacement::Floating => {}
+                // `placements` offers no window here.
+                PanelPlacement::Floating | PanelPlacement::Window => {}
             }
         }
 
@@ -281,11 +282,11 @@ fn full_tab_shortcuts_leave_the_schematic_alone() -> Result<(), String> {
     // A document tab returns to the schematic and keeps the panel tab.
     h.click("top.tab.0")?;
     assert!(h.rect(PanelId::Netlist).is_none());
-    assert!(h.app.panels.netlist.open);
+    assert!(h.app.panel_open_here(PanelId::Netlist));
     h.click("netlist_preview.top_tab")?;
     assert!(h.rect(PanelId::Netlist).is_some());
     h.click("netlist_preview.top_tab.close")?;
-    assert!(!h.app.panels.netlist.open);
+    assert!(!h.app.panel_open_here(PanelId::Netlist));
     Ok(())
 }
 
@@ -539,7 +540,7 @@ fn escape_leaves_a_full_tab_and_keeps_it_open() {
     let mut h = Harness::new();
     h.open(PanelId::Netlist, PanelPlacement::FullTab);
     h.key(Key::Escape, Modifiers::NONE);
-    assert!(h.app.panels.netlist.open);
+    assert!(h.app.panel_open_here(PanelId::Netlist));
     assert!(h.rect(PanelId::Netlist).is_none());
     assert!(h.app.last_layout.canvas_rect.is_some());
 }
@@ -561,5 +562,7 @@ fn restoring_the_workspace_returns_to_the_documents() {
     assert_eq!(restored, 1);
     h.idle(3);
     assert!(h.rect(PanelId::Netlist).is_none());
-    assert!(h.app.panels.netlist.open);
+    // The tab went with the document it belonged to.
+    assert!(!h.app.panel_open_here(PanelId::Netlist));
+    assert!(!h.has("netlist_preview.top_tab"));
 }

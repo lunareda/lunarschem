@@ -5,6 +5,7 @@
 mod dock_support;
 
 use dock_support::{Harness, RAW};
+use egui::{Key, Modifiers};
 use ferroschem_ui_egui::{PanelId, PanelPlacement, SimDelivery, SimRunStatus, WaveformViewMode};
 
 #[test]
@@ -12,9 +13,12 @@ fn leaving_the_waveforms_tab_does_not_reopen_a_dock() -> Result<(), String> {
     let mut h = Harness::new();
     h.app.deliver_raw_import("test.raw", RAW);
     h.idle(3);
+    h.key(Key::W, Modifiers::SHIFT);
+    assert_eq!(h.app.waveform_mode(), WaveformViewMode::FullPage);
+    // The selected tab is not a toggle.
     h.click("top.tab.waveforms")?;
     assert_eq!(h.app.waveform_mode(), WaveformViewMode::FullPage);
-    h.click("top.tab.waveforms")?;
+    h.click("waveform.top_tab.close")?;
     assert_eq!(h.app.waveform_mode(), WaveformViewMode::Closed);
     assert!(h.rect(PanelId::Waveforms).is_none());
     assert!(h.app.waveform_ui.prefer_tab_probing);
@@ -25,7 +29,7 @@ fn leaving_the_waveforms_tab_does_not_reopen_a_dock() -> Result<(), String> {
 }
 
 #[test]
-fn results_reopen_waveforms_where_they_last_were() {
+fn results_reopen_waveforms_where_they_are_preferred() {
     let mut h = Harness::new();
     h.app.deliver_raw_import("test.raw", RAW);
     assert_eq!(h.app.waveform_mode(), WaveformViewMode::SplitRight);
@@ -37,7 +41,8 @@ fn results_reopen_waveforms_where_they_last_were() {
     h.app
         .set_panel_placement(PanelId::Waveforms, PanelPlacement::FullTab);
     h.app.deliver_raw_import("test.raw", RAW);
-    assert_eq!(h.app.waveform_mode(), WaveformViewMode::Floating);
+    // A preference for a tab has no fallback to the last dock.
+    assert_eq!(h.app.waveform_mode(), WaveformViewMode::FullPage);
 }
 
 #[test]
@@ -110,19 +115,19 @@ fn ribbon_switcher_moves_a_docked_viewer_without_drawing_it_twice() -> Result<()
 fn visit_waveforms_tab_and_return(h: &mut Harness) -> Result<(), String> {
     h.app.deliver_raw_import("test.raw", RAW);
     h.idle(3);
-    h.click("top.tab.waveforms")?;
+    h.key(Key::W, Modifiers::SHIFT);
     h.click("top.tab.0")?;
     assert!(h.rect(PanelId::Waveforms).is_none());
     Ok(())
 }
 
 #[test]
-fn results_show_again_after_a_visit_to_the_waveforms_tab() -> Result<(), String> {
+fn results_select_the_waveforms_tab_after_a_visit_to_it() -> Result<(), String> {
     let mut h = Harness::new();
     visit_waveforms_tab_and_return(&mut h)?;
     h.app.deliver_raw_import("test.raw", RAW);
     h.idle(3);
-    assert_eq!(h.app.waveform_mode(), WaveformViewMode::SplitRight);
+    assert_eq!(h.app.waveform_mode(), WaveformViewMode::FullPage);
     assert!(h.rect(PanelId::Waveforms).is_some());
     Ok(())
 }

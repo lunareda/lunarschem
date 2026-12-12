@@ -292,6 +292,7 @@ impl WaveformUiState {
             WaveformViewMode::SplitRight
                 | WaveformViewMode::SplitBottom
                 | WaveformViewMode::Floating
+                | WaveformViewMode::Window
         ) {
             self.prefer_tab_probing = false;
         } else if next == WaveformViewMode::FullPage {

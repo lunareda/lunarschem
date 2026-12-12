@@ -21,7 +21,10 @@ use crate::file_io::{
     WebPickedFile,
 };
 use crate::library_web::{MAX_WEB_LIB_MODELS, MAX_WEB_LIB_SYMBOLS, WebLibraryHost};
-use crate::panel_bridge::{WebPanelState, panel_states, set_open, set_panel};
+use crate::panel_bridge::{
+    WebPanelState, WebPinnedPanel, panel_states, pin_panel, pinned_states, set_open, set_panel,
+    set_pinned_panel,
+};
 use crate::pwa::{
     WebRuntimeProbe, derive_persistence_status, derive_web_environment_status,
     should_warn_before_unload,
@@ -177,6 +180,7 @@ pub struct WebStatusSnapshot {
     pub script_console_log_count: usize,
     pub script_console_rect: Option<WebRect>,
     pub panels: BTreeMap<String, WebPanelState>,
+    pub pinned_panels: Vec<WebPinnedPanel>,
     pub highlighted_nets: Vec<String>,
     pub rubberband_mode: String,
     pub clipboard_present: bool,
@@ -318,7 +322,8 @@ pub fn snapshot_ui(ui: &FerroSchemUi, hosts: &WebHosts, online: bool) -> WebStat
         waveform_mode: ui.waveform_mode().slug().to_owned(),
         sim_has_results: ui.session.sim_dataset().is_some(),
         sim_stale: ui.session.is_sim_stale(),
-        sim_drawer_open: ui.panels.sim_setup.open,
+        // For the active document, wherever its Sim Setup is.
+        sim_drawer_open: ui.panel_open_here(PanelId::SimSetup),
         sim_running: matches!(ui.sim_ui.status, SimRunStatus::Running { .. }),
         sim_status: match &ui.sim_ui.status {
             SimRunStatus::Idle => "idle".to_owned(),
@@ -380,6 +385,7 @@ pub fn snapshot_ui(ui: &FerroSchemUi, hosts: &WebHosts, online: bool) -> WebStat
         script_console_log_count: ui.script_console.log.len(),
         script_console_rect: ui.last_layout.script_console_rect.map(WebRect::from),
         panels: panel_states(ui),
+        pinned_panels: pinned_states(ui),
         highlighted_nets: ui.session.highlighted_nets().keys().cloned().collect(),
         rubberband_mode: ui.rubberband_mode.as_str().to_owned(),
         clipboard_present: ui.clipboard_snippet.is_some()
@@ -493,8 +499,8 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
             PlatformRequest::TestSimBridge { url } => {
                 hosts.sim.dispatch_health_check(url);
             }
-            PlatformRequest::ImportRawFile { append } => {
-                hosts.file.dispatch_open_raw_dialog(append);
+            PlatformRequest::ImportRawFile { tab_id, append } => {
+                hosts.file.dispatch_open_raw_dialog(tab_id, append);
             }
             PlatformRequest::ExportRawFile {
                 suggested_name,
@@ -824,6 +830,14 @@ pub fn apply_bridge_command(
         }
         "set_panel" => {
             set_panel(ui, params)?;
+            snapshot_json(ui, hosts, online)
+        }
+        "pin_panel" => {
+            pin_panel(ui, params)?;
+            snapshot_json(ui, hosts, online)
+        }
+        "set_pinned_panel" => {
+            set_pinned_panel(ui, params)?;
             snapshot_json(ui, hosts, online)
         }
         "set_sim_drawer" => {

@@ -49,8 +49,7 @@ pub(crate) fn render_sample_card_grid(
     if let Some(idx) = render_preview_card_grid(ui, theme, palette, layout, &specs)
         && let Some(&sample) = samples.get(idx)
     {
-        ui_state.open_sample_safely(sample);
-        ui_state.view = AppView::Workspace;
+        ui_state.open_sample(sample);
     }
 }
 

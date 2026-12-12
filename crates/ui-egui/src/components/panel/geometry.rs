@@ -33,6 +33,54 @@ fn finite_rect(rect: Rect) -> Rect {
     )
 }
 
+/// Smallest and largest window size worth remembering.
+const WINDOW_SIZE_LIMITS: (Vec2, f32) = (Vec2::new(120.0, 80.0), 1.0e5);
+
+/// Where an OS window was last seen, in the desktop's coordinates.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct WindowGeometry {
+    /// Top-left of the window with its title bar.
+    pub pos: Option<Pos2>,
+    /// Size of the content.
+    pub size: Option<Vec2>,
+}
+
+impl WindowGeometry {
+    /// What to remember after a frame that reported `info`. A window that is
+    /// minimized or fills the screen, or reports nonsense, keeps what it had.
+    #[must_use]
+    pub fn observed(self, info: &egui::ViewportInfo) -> Self {
+        let special = [info.minimized, info.maximized, info.fullscreen].contains(&Some(true));
+        let (smallest, largest) = WINDOW_SIZE_LIMITS;
+        let size = info
+            .inner_rect
+            .map(|r| r.size())
+            .filter(|s| s.x >= smallest.x && s.y >= smallest.y && s.x <= largest && s.y <= largest);
+        if special || (info.inner_rect.is_some() && size.is_none()) {
+            return self;
+        }
+        let pos = info
+            .outer_rect
+            .map(|r| r.min)
+            .filter(|p| p.x.abs() <= COORD_LIMIT && p.y.abs() <= COORD_LIMIT);
+        Self {
+            pos: pos.or(self.pos),
+            size: size.or(self.size),
+        }
+    }
+
+    /// Size and position to create a window with. The remembered position is
+    /// used as it is: one on a second monitor lies outside the only monitor
+    /// size known here.
+    #[must_use]
+    pub fn opening(self, default: Vec2, min: Vec2) -> Self {
+        Self {
+            pos: self.pos,
+            size: Some(self.size.unwrap_or(default).max(min)),
+        }
+    }
+}
+
 /// Move `pos` so a panel of `size` stays inside `canvas`. A panel larger than
 /// the canvas is pinned to its top-left corner.
 #[must_use]

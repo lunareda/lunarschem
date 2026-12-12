@@ -3,12 +3,15 @@
 //! `L2` `SelectionSet`, bounded `History`, and `Session::revision()`.
 
 pub mod actions;
+pub(crate) mod document_panels;
 pub(crate) mod escape;
+mod open;
+pub mod pinned;
 pub(crate) mod shortcuts;
 pub mod tabs;
 pub mod types;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use egui::Rect;
@@ -21,6 +24,7 @@ use ferroschem_render::{
 use serde_json::{Value, json};
 
 use crate::app::escape::TextFocus;
+use crate::app::pinned::{Loan, PinnedPanel};
 use crate::app::tabs::{PendingTabClose, PlatformRequest, TabSlot};
 pub use crate::app::types::{
     ActiveTool, AppView, CanvasPerfStats, DragAction, DragMoveState, HomeSection,
@@ -37,7 +41,7 @@ use crate::canvas::probe::ProbeDiffDrag;
 use crate::canvas::{CanvasToolInput, HitTarget, compute_unoccluded_viewport, draw_canvas};
 use crate::checks::erc::ErcPanelState;
 use crate::checks::find_replace::FindReplaceState;
-use crate::components::panel::{PanelId, PanelLayout};
+use crate::components::panel::{FloatingId, PanelId, PanelLayout, WindowGeometry};
 use crate::home::samples::{BuiltinSample, builtin_samples};
 use crate::home::show_home_page;
 use crate::home::thumbs::HomeUiState;
@@ -50,6 +54,8 @@ use crate::shell::command_palette::show_command_palette;
 use crate::shell::panels_ui::{
     InspectorDock, restack_floating, show_docks, show_floating, show_panel_tab,
 };
+use crate::shell::pinned_ui::show_pinned;
+use crate::shell::windows_ui::show_panel_windows;
 use crate::shell::{
     show_bottom_nav_pill, show_floating_ribbon, show_history_scrubber,
     show_pending_tab_close_modal, show_top_app_bar,
@@ -114,6 +120,23 @@ pub struct FerroSchemUi {
     pub inspected_net: Option<UiNetDetails>,
     /// Open / collapsed / position of every workspace panel.
     pub panels: PanelLayout,
+    /// Copies of panels that stay with one document each.
+    pub(crate) pinned: Vec<PinnedPanel>,
+    pub(crate) next_pinned_key: u64,
+    /// Set while a pinned panel is being drawn.
+    pub(crate) loan: Option<Loan>,
+    /// The axis dialog that takes Enter this frame.
+    pub(crate) front_dialog: Option<FloatingId>,
+    /// The OS windows of panels now open, with what each was created with.
+    pub(crate) open_windows: BTreeMap<FloatingId, WindowGeometry>,
+    /// Where each document's own panel window was last seen.
+    pub(crate) document_geometry: BTreeMap<(u64, PanelId), WindowGeometry>,
+    /// The panel window that had keyboard focus when last drawn.
+    pub(crate) focused_window: Option<FloatingId>,
+    /// Panel windows that were minimized when last drawn.
+    pub(crate) minimized_windows: BTreeSet<FloatingId>,
+    /// Panel windows that drew an open menu or popup in their last frame.
+    pub(crate) popup_windows: BTreeSet<FloatingId>,
     /// Set while the right dock is in use.
     pub(crate) inspector_dock: Option<InspectorDock>,
     pub netlist_preview: NetlistPreviewState,
@@ -226,6 +249,15 @@ impl FerroSchemUi {
             selected_net: None,
             inspected_net: None,
             panels: PanelLayout::default(),
+            pinned: Vec::new(),
+            next_pinned_key: 1,
+            loan: None,
+            front_dialog: None,
+            open_windows: BTreeMap::new(),
+            document_geometry: BTreeMap::new(),
+            minimized_windows: BTreeSet::new(),
+            popup_windows: BTreeSet::new(),
+            focused_window: None,
             inspector_dock: None,
             netlist_preview: NetlistPreviewState::default(),
             auto_fit_on_sim: true,
@@ -311,14 +343,6 @@ impl FerroSchemUi {
         }
         let _ = self.load_document_text(sample.doc_name, sample.text);
         self.cache_active_recent_preview();
-    }
-
-    /// Open a built-in [`BuiltinSample`] without discarding unsaved edits in the active tab.
-    pub fn open_sample_safely(&mut self, sample: &BuiltinSample) {
-        if self.is_active_dirty() {
-            self.open_new_tab();
-        }
-        self.load_sample(sample);
     }
 
     /// Create a fresh empty schematic document via `doc.load`.
@@ -477,13 +501,14 @@ impl FerroSchemUi {
             return;
         }
         self.cached_revision = Some(rev);
+        self.invalidate_pinned_netlists();
         self.grid_spacing = self.session.grid_spacing;
         self.sync_active_symbol_to_other_tabs();
         self.refresh_connectivity();
         if let Some(net_name) = self.selected_net.clone() {
             self.select_net(Some(net_name));
         }
-        if self.panels.netlist.open {
+        if self.panel_open_here(PanelId::Netlist) {
             self.refresh_netlist_preview();
         }
     }
@@ -825,6 +850,8 @@ impl FerroSchemUi {
 
     /// Render one immediate-mode UI frame into `ctx`.
     pub fn ui(&mut self, ctx: &egui::Context) {
+        self.panels.set_os_windows(!ctx.embed_viewports());
+        self.settle_document_panels();
         self.sync_from_revision();
 
         let theme = UiTheme::from_id(self.theme_id);
@@ -832,19 +859,24 @@ impl FerroSchemUi {
         self.typography.apply(ctx);
 
         self.handle_keyboard_shortcuts(ctx);
+        // Decided before drawing, so that closing one dialog does not pass the
+        // same press of Enter on to the next.
+        self.front_dialog = self.front_axis_dialog();
 
         let mut layout = ShellLayoutSnapshot::default();
         match self.view {
             AppView::Home => {
                 show_home_page(self, ctx, &theme, &mut layout);
                 let toast_bounds = layout.canvas_rect.unwrap_or_else(|| ctx.screen_rect());
-                show_error_toast(self, ctx, &theme, toast_bounds, &mut layout);
+                self.show_main_error_toast(ctx, &theme, toast_bounds, &mut layout);
             }
             AppView::Workspace => self.show_workspace(ctx, &theme, &mut layout),
         }
         show_pending_tab_close_modal(self, ctx, &theme, &mut layout);
         self.remember_for_escape(ctx);
         self.last_layout = layout;
+        // Last, so that their bodies see this frame's main window.
+        show_panel_windows(self, ctx, &theme);
     }
 
     fn show_workspace(
@@ -859,8 +891,10 @@ impl FerroSchemUi {
             // Overlays drawn over the tab are kept inside the space below the top bar.
             let bounds = show_panel_tab(self, ctx, theme, id, layout);
             show_floating(self, ctx, theme, PanelId::ScriptConsole, bounds, layout);
+            show_pinned(self, ctx, theme, bounds, layout);
+            restack_floating(self, ctx);
             show_command_palette(self, ctx, theme, bounds, layout);
-            show_error_toast(self, ctx, theme, bounds, layout);
+            self.show_main_error_toast(ctx, theme, bounds, layout);
             show_probe_toast(self, ctx, theme, bounds, layout);
             return;
         }
@@ -983,11 +1017,12 @@ impl FerroSchemUi {
         show_floating(self, ctx, theme, PanelId::Erc, canvas, layout);
         show_floating(self, ctx, theme, PanelId::SimSetup, canvas, layout);
         show_floating(self, ctx, theme, PanelId::ScriptConsole, canvas, layout);
+        show_pinned(self, ctx, theme, canvas, layout);
         show_command_palette(self, ctx, theme, canvas_rect_captured, layout);
         show_component_picker(self, ctx, theme, canvas_rect_captured, layout);
         show_floating(self, ctx, theme, PanelId::Waveforms, canvas, layout);
         restack_floating(self, ctx);
-        show_error_toast(self, ctx, theme, canvas_rect_captured, layout);
+        self.show_main_error_toast(ctx, theme, canvas_rect_captured, layout);
         show_probe_toast(self, ctx, theme, canvas_rect_captured, layout);
 
         let top_inset = layout
@@ -1022,6 +1057,20 @@ impl FerroSchemUi {
             self.pending_fit = false;
             self.fitted_canvas_size = Some(curr_canvas_size);
             ctx.request_repaint();
+        }
+    }
+
+    /// The error toast, unless the panel window in use is showing it.
+    fn show_main_error_toast(
+        &mut self,
+        ctx: &egui::Context,
+        theme: &UiTheme,
+        bounds: Rect,
+        layout: &mut ShellLayoutSnapshot,
+    ) {
+        let main_focused = ctx.input(|i| i.viewport().focused) == Some(true);
+        if main_focused || self.focused_window.is_none() {
+            show_error_toast(self, ctx, theme, bounds, layout);
         }
     }
 
@@ -1077,7 +1126,7 @@ impl FerroSchemUi {
     }
 }
 
-fn show_error_toast(
+pub(crate) fn show_error_toast(
     ui_state: &mut FerroSchemUi,
     ctx: &egui::Context,
     theme: &UiTheme,

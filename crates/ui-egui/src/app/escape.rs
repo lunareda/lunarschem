@@ -9,14 +9,14 @@ use egui::{Id, LayerId, Order};
 use crate::app::FerroSchemUi;
 use crate::app::types::{ActiveTool, AppView};
 use crate::components::menu::take_menu_open;
-use crate::components::panel::{PanelId, PanelPlacement, spec};
+use crate::components::panel::{FloatingId, PanelId, PanelPlacement, spec};
 
 /// The text field that had keyboard focus when the last frame ended.
 ///
 /// egui drops focus on Esc before the app sees the key, so it is remembered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TextFocus {
-    FloatingPanel(PanelId),
+    FloatingPanel(FloatingId),
     Elsewhere,
 }
 
@@ -27,7 +27,7 @@ enum EscapeAction {
     CloseAxisDialog,
     ClosePicker,
     ClosePalette,
-    ClosePanel(PanelId),
+    ClosePanel(FloatingId),
     /// egui has already closed a menu or taken focus from a field.
     LeaveToEgui,
     CancelCanvasWork,
@@ -49,7 +49,7 @@ struct EscapeContext {
     text_focus: Option<TextFocus>,
     canvas_work: bool,
     tool_active: bool,
-    front_floating: Option<PanelId>,
+    front_floating: Option<FloatingId>,
     full_tab: bool,
     selection: bool,
     home: bool,
@@ -87,13 +87,19 @@ impl FerroSchemUi {
         let has_schematic = self.session.document.as_schematic().is_some();
         let full_tab = workspace && self.active_panel_tab().is_some();
         let canvas = workspace && !full_tab;
-        let expanded = |id| workspace && self.panels.is_expanded(id, has_schematic);
+        let expanded = |id| {
+            workspace
+                && match id {
+                    FloatingId::Main(id) => self.panels.is_expanded(id, has_schematic),
+                    FloatingId::Pinned(key) => self.is_pinned_expanded(key),
+                }
+        };
         // A menu or combo list: egui closes it on this press.
-        let popup = self.menu_open || popup_on_screen(ctx);
+        let popup = self.menu_open || popup_on_screen(ctx, !self.popup_windows.is_empty());
         // Overlays are drawn only over the workspace, the picker only over the canvas.
         EscapeContext {
             tab_close_dialog: self.pending_tab_close.is_some(),
-            axis_dialog: self.waveform_ui.axis_dialog.is_some() && expanded(PanelId::Waveforms),
+            axis_dialog: workspace && self.front_axis_dialog().is_some(),
             popup,
             picker: canvas && self.component_picker.open,
             palette: workspace && self.command_palette_open,
@@ -105,7 +111,7 @@ impl FerroSchemUi {
             tool_active: canvas && self.active_tool != ActiveTool::Select,
             front_floating: self
                 .panels
-                .front_floating(has_schematic)
+                .front_floating(has_schematic, |key| self.is_pinned_expanded(key))
                 .filter(|_| workspace),
             full_tab,
             selection: canvas
@@ -148,13 +154,16 @@ impl FerroSchemUi {
         self.text_focus = None;
         match action {
             EscapeAction::CancelTabClose => self.cancel_pending_tab_close(),
-            EscapeAction::CloseAxisDialog => self.waveform_ui.axis_dialog = None,
+            EscapeAction::CloseAxisDialog => self.close_front_axis_dialog(),
             EscapeAction::ClosePicker => self.close_component_picker(),
             EscapeAction::ClosePalette => {
                 self.command_palette_open = false;
                 self.command_palette_query.clear();
             }
-            EscapeAction::ClosePanel(id) => self.close_panel(id),
+            EscapeAction::ClosePanel(FloatingId::Main(id)) => self.close_panel(id),
+            EscapeAction::ClosePanel(FloatingId::Pinned(key)) => {
+                self.close_pinned(key);
+            }
             EscapeAction::LeaveToEgui => {}
             EscapeAction::CancelCanvasWork => self.cancel_canvas_work(),
             EscapeAction::SelectTool => self.set_tool(ActiveTool::Select),
@@ -176,41 +185,50 @@ impl FerroSchemUi {
             .filter(|&id| egui::TextEdit::load_state(ctx, id).is_some());
         self.text_focus = field.map(|id| {
             let layer = ctx.read_response(id).map(|r| r.layer_id);
-            PanelId::ALL
-                .into_iter()
-                .find(|&panel| {
-                    self.panels.get(panel).placement == PanelPlacement::Floating
-                        && layer
-                            == Some(LayerId::new(
-                                Order::Foreground,
-                                Id::new(spec(panel).window_id),
-                            ))
-                })
+            let on = |window| layer == Some(LayerId::new(Order::Foreground, window));
+            let main = PanelId::ALL.into_iter().find(|&panel| {
+                self.panels.placement(panel) == PanelPlacement::Floating
+                    && self.document_placement(panel).is_none()
+                    && on(Id::new(spec(panel).window_id))
+            });
+            let pinned = || {
+                self.pinned
+                    .iter()
+                    .find(|panel| on(panel.instance().window_id))
+                    .map(|panel| FloatingId::Pinned(panel.key()))
+            };
+            main.map(FloatingId::Main)
+                .or_else(pinned)
                 .map_or(TextFocus::Elsewhere, TextFocus::FloatingPanel)
         });
     }
+}
+
+/// Whether an open popup is drawn in the window `ctx` is drawing.
+pub(crate) fn popup_drawn(ctx: &egui::Context) -> bool {
+    ctx.memory(|m| {
+        m.any_popup_open()
+            && m.areas()
+                .visible_layer_ids()
+                .iter()
+                .any(|layer| m.is_popup_open(layer.id))
+    })
 }
 
 /// Whether an open popup is really being drawn.
 ///
 /// egui keeps a combo list "open" after the widget that owns it has gone, for
 /// example on another ribbon tab. Such a leftover is closed here, so that it
-/// cannot swallow Esc.
-fn popup_on_screen(ctx: &egui::Context) -> bool {
-    ctx.memory_mut(|m| {
-        if !m.any_popup_open() {
-            return false;
-        }
-        let drawn = m
-            .areas()
-            .visible_layer_ids()
-            .iter()
-            .any(|layer| m.is_popup_open(layer.id));
-        if !drawn {
-            m.close_popup();
-        }
-        drawn
-    })
+/// cannot swallow Esc. `elsewhere` says that a panel window has the popup, which
+/// is then left alone.
+fn popup_on_screen(ctx: &egui::Context, elsewhere: bool) -> bool {
+    if popup_drawn(ctx) {
+        return true;
+    }
+    if !elsewhere {
+        ctx.memory_mut(egui::Memory::close_popup);
+    }
+    false
 }
 
 #[cfg(test)]
@@ -232,8 +250,8 @@ mod tests {
             (|c| c.selection = true, A::ClearSelection),
             (|c| c.full_tab = true, A::ShowDocument),
             (
-                |c| c.front_floating = Some(PanelId::Erc),
-                A::ClosePanel(PanelId::Erc),
+                |c| c.front_floating = Some(FloatingId::Main(PanelId::Erc)),
+                A::ClosePanel(FloatingId::Main(PanelId::Erc)),
             ),
             (|c| c.tool_active = true, A::SelectTool),
             (|c| c.canvas_work = true, A::CancelCanvasWork),
@@ -242,8 +260,8 @@ mod tests {
                 A::LeaveToEgui,
             ),
             (
-                |c| c.text_focus = Some(TextFocus::FloatingPanel(PanelId::FindReplace)),
-                A::ClosePanel(PanelId::FindReplace),
+                |c| c.text_focus = Some(TextFocus::FloatingPanel(FloatingId::Pinned(1))),
+                A::ClosePanel(FloatingId::Pinned(1)),
             ),
             (|c| c.palette = true, A::ClosePalette),
             (|c| c.picker = true, A::ClosePicker),

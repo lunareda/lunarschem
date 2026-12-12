@@ -295,7 +295,7 @@ impl DesktopApp {
                     } else {
                         first.name
                     };
-                    self.last_error = self.ui.open_document_in_new_tab(&name, text, None).err();
+                    self.last_error = self.ui.open_document(&name, text, None).err();
                     if self.last_error.is_none() {
                         self.ui.view = AppView::Workspace;
                         self.ui.fit_to_view();
@@ -358,7 +358,9 @@ impl eframe::App for DesktopApp {
             self.prefs_path.as_deref(),
             control_discovery.as_deref(),
         ) {
-            self.last_error = Some(err);
+            // Shown by the UI, in the panel window that asked if it has focus.
+            self.ui.last_command_error = Some(err);
+            ctx.request_repaint();
         }
         self.show_error_toast(ctx);
         self.sync_persisted_prefs();

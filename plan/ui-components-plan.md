@@ -1,6 +1,6 @@
 # UI Component Library Plan (`crates/ui-egui`)
 
-Status: **Phase 1 of 4 done (2026-12-12) and reviewed by the user**.
+Status: **Phase 1, the small session and phase 1.5 done (2026-12-12)**. Next: phase 2.
 Branch: `refactor/ui-components`.
 Input: `plan/briefs/ui-components-00-scout.md` and a direct read of all panel containers.
 
@@ -115,7 +115,28 @@ working and can be committed on its own. Coder briefs may split a phase into sma
    hard-coded UI colours outside `components/` and an explicit canvas/plot allow-list. Full
    regression pass and handbook chapter.
 
-### After phase 1, before phase 2 (approved 2026-12-12)
+### Small session, after phase 1 (approved 2026-12-12)
+In this order:
+- S1. Group the files of `crates/ui-egui/src` into feature folders. Moves only, as its own commit.
+- S2. Opening a document never replaces another one: switch to its tab if it is already open, else use
+  a new tab; only an untouched blank "Untitled" tab is reused. Same rule for examples, recents, files.
+- S3. Selected items use normal text colour on the highlight, with a contrast test for all themes.
+- S4. The corner-run fix below.
+- S5. One tab group in the top bar: documents, then panel tabs, then `+`. Panel tabs exist only while the
+  panel is opened as a tab, and all of them can be closed (Waveforms was always shown with results).
+
+### Phase 1.5: several panels and separate windows (approved 2026-12-12)
+- A. Desktop: "Open in new window" shows a panel in its own OS window. On the web it stays floating.
+- B. Several panels of one kind. Docked and floating panels follow the active document. Tabs and windows
+  of Waveforms, Netlist, ERC and Simulation Setup belong to their document, and so do pinned copies. Closing a document closes its pinned
+  panels, after the usual unsaved-changes prompt.
+- Before phase 2, because phase 2 saves the panel layout and this changes what is saved.
+
+### After phase 2: schematic windows (approved 2026-12-12)
+- C. A schematic canvas in its own OS window. Separate session; needs Browser and Inspector on the
+  panel host first.
+
+### Details for S4 and open checks
 - Corner runs in a background document: switching documents during a multi-corner run loads the first
   result without its corner name, shows the run as completed and never runs the remaining corners.
   Older than this refactor; separate fix with its own tests. Also apply probes that were queued while

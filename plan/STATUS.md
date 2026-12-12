@@ -87,7 +87,7 @@
 
 ## Active Focus
 - **Current Milestone:** **M10B Complete + UI Typography & Home Dashboard Polish Verified (Ready for M11 — Layout Integration & Physical Verification)**.
-- **In progress before M11: UI component library** on branch `refactor/ui-components` ([plan](./ui-components-plan.md), [ADR 0011](./adr/0011-ui-component-library-and-panel-host.md)). Phase 1 of 4 is done and reviewed by the user. The user asked for normal phases, not Teaching Phases, for this refactor.
+- **In progress before M11: UI component library** on branch `refactor/ui-components` ([plan](./ui-components-plan.md), [ADR 0011](./adr/0011-ui-component-library-and-panel-host.md)). Phase 1, the small session and phase 1.5 are done. Next: phase 2 (side panels and overlays), then schematic windows, each in its own session. The user asked for normal phases, not Teaching Phases, for this refactor.
 
 ## Completed Milestones & Accepted ADRs
   - M0 — Workspace scaffold, `xtask layers` check, `AGENTS.md` rules, and `docs/` learning handbook foundation.
@@ -102,6 +102,13 @@
   - ADR 0010 — M9–M12 Scripting Layer (`crates/script` Tcl + Lua, Python SDK, Verilog-A/OSDI + `B`-source behavioral blocks), Power-User `xschem` Parity + Real-PDK Validation Loop, Magic/KLayout/Netgen DRC/LVS/PEX & Layout Cross-Probing, and v0.1 Release Gate (`plan/adr/0010-scripting-pdk-parity-and-signoff-roadmap.md`).
 
 ## Last Completed Slice
+- **UI Component Library, small session + Phase 1.5 (703 tests pass, verified by the user):**
+  - **Folders:** `crates/ui-egui/src` is grouped by feature (`app`, `shell`, `canvas`, `waveform`, `sim`, ...). Older paths in this file predate that (`d4ce390`).
+  - **Opening documents:** one rule in `app/open.rs` for desktop and web: switch to an open document, else use a new tab; only an untouched blank tab is reused.
+  - **Top bar:** one tab group. Panel tabs exist only while a panel is opened as a tab, and all can be closed. Selected items use normal text colour.
+  - **Simulation results:** `sim/delivery.rs` delivers to any tab, so corner runs and queued probes finish in the background.
+  - **Pinned panels and OS windows ([ADR 0012](./adr/0012-pinned-panels-and-os-windows.md)):** Waveforms, Netlist, ERC and Simulation Setup opened as a tab or in their own window (desktop, `shell/windows_ui.rs`) belong to their document; docked and floating panels follow the active one. Extra copies can be pinned (`app/pinned.rs`). Handbook chapter 66.
+  - **Known, left for later:** in the main window Esc closes the axis dialog before an open menu; two `crates/script` tests need the gitignored `reference/xschem`, so a fresh clone cannot run the tests; docs use absolute `file:///` links.
 - **UI Component Library, Phase 1: shared panel system (624 tests pass):**
   - **One panel host** in `crates/ui-egui/src/components/panel/` for Script Console, Netlist, Waveforms, ERC, Find & Replace, Simulation Setup and AI Assistant: drag, resize, collapse, right/bottom docks with shared tabs, and full tab (all except Find & Replace). `panels_ui.rs` connects panels to features; all layout changes go through `change_panels`.
   - **Input:** `escape.rs` (one action per Esc; docked panels stay open), `shortcuts.rs` (modifiers come from the key event, so quick presses work), `components/menu.rs` (Esc with a menu open only closes the menu), `top_tabs.rs` (pinned `+` and panel tabs).

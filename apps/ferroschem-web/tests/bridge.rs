@@ -469,9 +469,10 @@ fn web_platform_handles_raw_import_export_and_web_sim_backends() -> Result<(), S
         file: WebFileIoHost::with_dispatcher(move |action, channel| {
             if let Ok(mut guard) = actions_log.lock() {
                 match &action {
-                    WebFileAction::OpenRawDialog { append } => {
+                    WebFileAction::OpenRawDialog { tab_id, append } => {
                         guard.push("open_raw".to_owned());
                         channel.push_event(WebFileEvent::RawImported {
+                            tab_id: *tab_id,
                             file_name: "web.raw".to_owned(),
                             bytes: raw_for_file.clone(),
                             append: *append,
@@ -656,7 +657,8 @@ fn web_platform_handles_raw_import_export_and_web_sim_backends() -> Result<(), S
     handle_web_platform_requests(&mut ui, &mut hosts);
     assert_eq!(hosts.file.pump_events(&mut ui), 1);
     assert!(ui.session.sim_dataset().is_some());
-    assert_eq!(snapshot_ui(&ui, &hosts, true).waveform_mode, "split_right");
+    // A tab was preferred above, so the results open the document's tab.
+    assert_eq!(snapshot_ui(&ui, &hosts, true).waveform_mode, "full_page");
 
     ui.request_export_raw();
     handle_web_platform_requests(&mut ui, &mut hosts);
@@ -1092,6 +1094,10 @@ fn set_panel_rejects_bad_requests_without_changing_anything() -> Result<(), Stri
             "must be a boolean",
         ),
         (
+            json!({ "panel": "erc", "placement": "window", "open": true }),
+            "not supported",
+        ),
+        (
             json!({ "panel": "assistant", "open": true }),
             "AI features are off",
         ),
@@ -1120,5 +1126,134 @@ fn set_assistant_panel_closes_one_hidden_behind_a_full_tab() -> Result<(), Strin
     assert_eq!(state["panels"]["assistant"]["shown"], false);
     let state = send("set_assistant_panel", json!({ "open": false }))?;
     assert_eq!(state["assistant_panel_open"], false);
+    Ok(())
+}
+
+#[test]
+fn pinned_panels_are_driven_over_the_bridge() -> Result<(), String> {
+    let mut ui = FerroSchemUi::new();
+    let mut hosts = WebHosts::new();
+    let mut send =
+        |cmd: &str, params: Value| apply_bridge_command(&mut ui, &mut hosts, true, cmd, &params);
+
+    let state = send("pin_panel", json!({ "panel": "netlist" }))?;
+    let entry = state["pinned_panels"][0].clone();
+    assert_eq!(entry["panel"], "netlist");
+    assert_eq!(entry["collapsed"], false);
+    assert_eq!(entry["document"], state["document_name"]);
+    let key = entry["key"].clone();
+
+    for (cmd, params, message) in [
+        ("pin_panel", json!({}), "missing string `panel`"),
+        ("pin_panel", json!({ "panel": "nope" }), "unknown panel"),
+        ("pin_panel", json!({ "panel": "find" }), "cannot be pinned"),
+        ("set_pinned_panel", json!({}), "`key`"),
+        (
+            "set_pinned_panel",
+            json!({ "key": 999, "open": false }),
+            "no pinned panel",
+        ),
+        (
+            "set_pinned_panel",
+            json!({ "key": key, "collapsed": true, "open": 1 }),
+            "must be a boolean",
+        ),
+    ] {
+        match send(cmd, params.clone()) {
+            Err(err) => assert!(err.contains(message), "{params}: {err}"),
+            Ok(_) => return Err(format!("{cmd} {params} was accepted")),
+        }
+    }
+    let state = send("state", Value::Null)?;
+    assert_eq!(state["pinned_panels"].as_array().map(Vec::len), Some(1));
+    assert_eq!(state["pinned_panels"][0]["collapsed"], false);
+
+    let state = send("set_pinned_panel", json!({ "key": key, "collapsed": true }))?;
+    assert_eq!(state["pinned_panels"][0]["collapsed"], true);
+    let state = send("set_pinned_panel", json!({ "key": key, "open": false }))?;
+    assert_eq!(state["pinned_panels"], json!([]));
+    Ok(())
+}
+
+#[test]
+fn an_imported_raw_file_goes_to_the_tab_that_asked() -> Result<(), String> {
+    let raw: &[u8] = b"Title: web\nDate: today\nPlotname: Transient Analysis\nFlags: real\nNo. Variables: 2\nNo. Points: 2\nVariables:\n\t0\ttime\ttime\n\t1\tv(out)\tvoltage\nValues:\n0\t0.0\n\t0.0\n1\t1.0e-3\n\t1.5\n";
+    let mut ui = FerroSchemUi::new();
+    let mut hosts = WebHosts::new();
+    let asked = ui.active_tab_id();
+    ui.open_new_tab();
+
+    let imported = |tab_id| WebFileEvent::RawImported {
+        tab_id,
+        file_name: "web.raw".to_owned(),
+        bytes: raw.to_vec(),
+        append: false,
+    };
+    hosts.file.channel().push_event(imported(asked));
+    hosts.file.pump_events(&mut ui);
+    assert!(ui.session.sim_dataset().is_none());
+    assert!(ui.switch_tab(0));
+    assert!(ui.session.sim_dataset().is_some());
+
+    // A result for a closed tab is dropped.
+    assert!(ui.close_tab(0));
+    hosts.file.channel().push_event(imported(asked));
+    hosts.file.pump_events(&mut ui);
+    assert!(ui.session.sim_dataset().is_none());
+    assert!(ui.last_command_error.is_none());
+    Ok(())
+}
+
+#[test]
+fn a_panel_tab_belongs_to_its_document_over_the_bridge() -> Result<(), String> {
+    let mut ui = FerroSchemUi::new();
+    let mut hosts = WebHosts::new();
+    let mut send = |ui: &mut FerroSchemUi, cmd: &str, params: Value| {
+        apply_bridge_command(ui, &mut hosts, true, cmd, &params)
+    };
+    let tab = json!({ "panel": "netlist", "placement": "tab", "open": true });
+    let state = send(&mut ui, "set_panel", tab)?;
+    assert_eq!(state["panels"]["netlist"]["open"], true);
+    assert_eq!(state["panels"]["netlist"]["shown"], true);
+    assert_eq!(state["panels"]["netlist"]["placement"], "tab");
+    assert_eq!(state["pinned_panels"][0]["role"], "tab");
+    send(&mut ui, "pin_panel", json!({ "panel": "netlist" }))?;
+
+    // Another document has none, though a tab is preferred.
+    ui.open_new_tab();
+    let state = send(&mut ui, "state", Value::Null)?;
+    assert_eq!(state["panels"]["netlist"]["open"], false);
+    assert_eq!(state["panels"]["netlist"]["placement"], "tab");
+    let roles: Vec<&str> = state["pinned_panels"]
+        .as_array()
+        .ok_or("no list")?
+        .iter()
+        .filter_map(|p| p["role"].as_str())
+        .collect();
+    assert_eq!(roles, ["tab", "copy"]);
+
+    // Closing through the bridge leaves the other document's tab.
+    let state = send(
+        &mut ui,
+        "set_panel",
+        json!({ "panel": "netlist", "open": false }),
+    )?;
+    assert_eq!(state["pinned_panels"].as_array().map(Vec::len), Some(2));
+    Ok(())
+}
+
+#[test]
+fn sim_drawer_open_describes_the_active_document() -> Result<(), String> {
+    let mut ui = FerroSchemUi::new();
+    let mut hosts = WebHosts::new();
+    let mut send = |ui: &mut FerroSchemUi, cmd: &str, params: Value| {
+        apply_bridge_command(ui, &mut hosts, true, cmd, &params)
+    };
+    let tab = json!({ "panel": "sim_setup", "placement": "tab", "open": true });
+    let state = send(&mut ui, "set_panel", tab)?;
+    assert_eq!(state["sim_drawer_open"], true);
+    ui.open_new_tab();
+    let state = send(&mut ui, "state", Value::Null)?;
+    assert_eq!(state["sim_drawer_open"], false);
     Ok(())
 }

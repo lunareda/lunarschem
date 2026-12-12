@@ -4,7 +4,7 @@
 use egui::{Align, Frame, Layout, Margin, Rect, Sense, Stroke, Ui, UiBuilder, Vec2};
 
 use super::header::{HeaderParts, show_header};
-use super::host::{PanelEvent, PanelFrame, PanelView, close_tooltip, font_scale};
+use super::host::{InstanceTitle, PanelEvent, PanelFrame, PanelView, close_tooltip, font_scale};
 use super::spec::PanelSpec;
 use super::state::{DockSide, PanelId, PanelPlacement};
 use crate::app::types::ShellLayoutSnapshot;
@@ -87,6 +87,7 @@ pub fn show_dock<C>(
             collapse: false,
             close: tabs.len() == 1,
             placement: side.placement(),
+            instance: None,
         };
         let shown = show_content(cx, &mut ui, theme, current, layout, parts);
         event = event.or(shown.map(|e| (active, e)));
@@ -144,12 +145,48 @@ pub fn show_full_panel<C>(
                 collapse: false,
                 close: true,
                 placement: PanelPlacement::FullTab,
+                instance: None,
             };
             event = show_content(cx, &mut ui, theme, tab, layout, parts).map(|e| (tab.spec.id, e));
         })
         .response
         .rect;
     DockOutput { event, rect }
+}
+
+/// Draw a panel as the whole content of its OS window. `ctx` is that window's.
+pub fn show_window_panel<C>(
+    cx: &mut C,
+    ctx: &egui::Context,
+    theme: &UiTheme,
+    spec: &PanelSpec,
+    view: &PanelView<C>,
+    instance: Option<&InstanceTitle>,
+    layout: &mut ShellLayoutSnapshot,
+) -> (Option<PanelEvent>, Rect) {
+    let mut event = None;
+    let rect = egui::CentralPanel::default()
+        .frame(dock_frame(theme, 10))
+        .show(ctx, |ui| {
+            let mut ui = fixed_child(ui);
+            let parts = HeaderParts {
+                title: true,
+                collapse: false,
+                close: true,
+                placement: PanelPlacement::Window,
+                instance,
+            };
+            let mut frame = PanelFrame {
+                theme,
+                layout,
+                width: ui.available_width(),
+            };
+            event = show_header(cx, &mut ui, spec, view, &mut frame, parts);
+            (view.body)(cx, &mut ui, &mut frame);
+        })
+        .response
+        .rect;
+    (event, rect)
 }
 
 fn show_content<C>(
@@ -185,7 +222,7 @@ fn show_tab_strip<C>(
             let selected = spec.id == active;
             let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
             let tint = if selected {
-                theme.accent
+                theme.text_primary
             } else {
                 theme.text_muted
             };

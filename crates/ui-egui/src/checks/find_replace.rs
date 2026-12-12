@@ -8,6 +8,7 @@ use ferroschem_engine::FindMatch;
 use serde_json::json;
 
 use crate::app::FerroSchemUi;
+use crate::app::types::AppView;
 use crate::components::panel::{PanelFrame, PanelId, PanelView};
 
 /// Content of the Find & Replace panel.
@@ -147,8 +148,12 @@ impl FerroSchemUi {
         index: Option<usize>,
         pos: Option<Point>,
     ) {
+        // From a pinned panel the target may be in another document.
+        self.adopt_drawn_document();
         // The target is on the schematic, which a full tab hides.
         self.show_document_view();
+        // Asked from a panel window while Home was shown.
+        self.view = AppView::Workspace;
         if let Err(err) = self
             .session
             .execute("hier.navigate", &json!({ "path": hier_path }))
@@ -195,6 +200,7 @@ impl FerroSchemUi {
 }
 
 pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
+    document: FerroSchemUi::active_document_title,
     caption,
     header_lead: |_, _, _| {},
     header_actions: |_, _, _| {},

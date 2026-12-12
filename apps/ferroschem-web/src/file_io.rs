@@ -128,6 +128,7 @@ pub enum WebFileAction {
         content: String,
     },
     OpenRawDialog {
+        tab_id: u64,
         append: bool,
     },
     OpenScriptDialog,
@@ -146,6 +147,7 @@ pub enum WebFileEvent {
         files: Vec<WebPickedFile>,
     },
     RawImported {
+        tab_id: u64,
         file_name: String,
         bytes: Vec<u8>,
         append: bool,
@@ -411,8 +413,8 @@ impl WebFileIoHost {
     }
 
     /// Dispatch a browser binary file picker for `.raw` SPICE waveform files.
-    pub fn dispatch_open_raw_dialog(&self, append: bool) {
-        self.dispatch_action(WebFileAction::OpenRawDialog { append });
+    pub fn dispatch_open_raw_dialog(&self, tab_id: u64, append: bool) {
+        self.dispatch_action(WebFileAction::OpenRawDialog { tab_id, append });
     }
 
     /// Dispatch a browser text file picker for `.lua` or `.tcl` Script Console scripts.
@@ -447,11 +449,12 @@ impl WebFileIoHost {
                     self.apply_opened_batch(ui, source, files);
                 }
                 WebFileEvent::RawImported {
+                    tab_id,
                     file_name,
                     bytes,
                     append,
                 } => {
-                    ui.deliver_raw_import_with_options(&file_name, &bytes, append, None);
+                    ui.deliver_raw_import_to(tab_id, &file_name, &bytes, append, None);
                 }
                 WebFileEvent::ScriptOpened { file } => {
                     if let Some(declared) = file.declared_size_bytes
@@ -596,6 +599,33 @@ impl WebFileIoHost {
             }
         }
 
+        // Dropping symbols onto an open schematic registers them rather than
+        // opening them.
+        let symbols_only = decoded_schematics.is_empty();
+        let register_onto_active_schematic = source == WebOpenSource::DragDrop
+            && ui.view == AppView::Workspace
+            && matches!(ui.session.document, Document::Schematic(_));
+
+        // A file that would open a tab, but whose name is taken by a tab with
+        // other content, is reported and left out, caches included.
+        let mut conflict: Option<String> = None;
+        let mut refuse_taken_names = |files: &mut Vec<(String, String, Option<u32>)>| {
+            files.retain(|(name, text, _)| match ui.find_open_path(name) {
+                Some(index) if !ui.tab_holds_text(index, name, text) => {
+                    ui.reveal_tab(index);
+                    conflict = Some(format!(
+                        "`{name}` is already open. Close that tab to open another file with this name."
+                    ));
+                    false
+                }
+                _ => true,
+            });
+        };
+        refuse_taken_names(&mut decoded_schematics);
+        if symbols_only && decoded_symbols.len() == 1 && !register_onto_active_schematic {
+            refuse_taken_names(&mut decoded_symbols);
+        }
+
         // Cache all incoming symbols first (bounded at MAX_CACHED_SYMBOLS).
         let mut cache_mutated = false;
         for (sym_name, sym_text, _) in &decoded_symbols {
@@ -619,13 +649,16 @@ impl WebFileIoHost {
             }
         }
 
-        let mut last_err: Option<String> = None;
+        let mut last_err = conflict;
 
-        if !decoded_schematics.is_empty() {
+        if !symbols_only {
             for (doc_name, doc_text, handle_id) in decoded_schematics {
-                match ui.open_document_in_new_tab(&doc_name, &doc_text, Some(doc_name.clone())) {
+                // A tab already open keeps its own handle: this may be another
+                // file of the same name, which saving must not overwrite.
+                let was_open = ui.find_open_path(&doc_name).is_some();
+                match ui.open_document(&doc_name, &doc_text, Some(doc_name.clone())) {
                     Ok(tab_id) => {
-                        if let Some(hid) = handle_id {
+                        if let Some(hid) = handle_id.filter(|_| !was_open) {
                             self.tab_handles.insert(tab_id, hid);
                         }
                         self.register_cached_assets_into_active(ui, &mut last_err);
@@ -642,10 +675,6 @@ impl WebFileIoHost {
             // - Drag-and-drop onto an open schematic registers them as companion symbols.
             // - Explicit File -> Open of a single `.sym`/`.fsym` opens it in a tab so the
             //   user can inspect/view the symbol directly (matching desktop behavior).
-            let register_onto_active_schematic = source == WebOpenSource::DragDrop
-                && ui.view == AppView::Workspace
-                && matches!(ui.session.document, Document::Schematic(_));
-
             if register_onto_active_schematic || decoded_symbols.len() > 1 {
                 for (sym_name, sym_text, _) in decoded_symbols {
                     if let Err(err) = ui.register_symbol_text(&sym_name, &sym_text) {
@@ -655,9 +684,10 @@ impl WebFileIoHost {
                 ui.sync_from_revision();
             } else if let Some((sym_name, sym_text, handle_id)) = decoded_symbols.into_iter().next()
             {
-                match ui.open_document_in_new_tab(&sym_name, &sym_text, Some(sym_name.clone())) {
+                let was_open = ui.find_open_path(&sym_name).is_some();
+                match ui.open_document(&sym_name, &sym_text, Some(sym_name.clone())) {
                     Ok(tab_id) => {
-                        if let Some(hid) = handle_id {
+                        if let Some(hid) = handle_id.filter(|_| !was_open) {
                             self.tab_handles.insert(tab_id, hid);
                         }
                         ui.view = AppView::Workspace;
@@ -818,6 +848,52 @@ C {res.sym} 0 0 0 0 {name=R1 value=10k}
         assert_eq!(ui.session.document_name.as_deref(), Some("board.sch"));
         assert!(ui.session.library.contains_symbol("res.sym"));
         assert_eq!(ui.last_command_error, None);
+    }
+
+    #[test]
+    fn a_second_file_of_an_open_name_is_reported_not_shown_as_the_first() -> Result<(), String> {
+        for source in [WebOpenSource::FilePicker, WebOpenSource::DragDrop] {
+            let mut file_host = WebFileIoHost::new();
+            let mut ui = FerroSchemUi::new();
+            let pick = |text: &str| {
+                vec![WebPickedFile::from_bytes(
+                    "amp.sch",
+                    text.as_bytes().to_vec(),
+                    None,
+                )]
+            };
+            file_host.apply_opened_batch(&mut ui, source, pick(SAMPLE_SCH));
+            let amp = ui.active_tab_id();
+            ui.session
+                .execute(
+                    "sch.wire.add",
+                    &json!({ "a": [0, 100], "b": [40, 100], "route": "direct" }),
+                )
+                .map_err(|e| e.to_string())?;
+            let edited = ui.export_tab_text(amp, "xschem")?;
+            assert!(ui.switch_tab(0));
+            let tabs = ui.tab_count();
+
+            // The same file again, despite the unsaved edit: just switch.
+            file_host.apply_opened_batch(&mut ui, source, pick(SAMPLE_SCH));
+            assert_eq!((ui.tab_count(), ui.active_tab_id()), (tabs, amp));
+            assert_eq!(ui.last_command_error, None, "{source:?}");
+
+            assert!(ui.switch_tab(0));
+            let other = "v {xschem version=3.4.8}\nN 0 0 90 0 {lab=OTHER}\n";
+            file_host.apply_opened_batch(&mut ui, source, pick(other));
+            assert_eq!((ui.tab_count(), ui.active_tab_id()), (tabs, amp));
+            assert_eq!(ui.export_tab_text(amp, "xschem")?, edited);
+            assert!(ui.is_active_dirty());
+            assert_eq!(
+                ui.last_command_error.as_deref(),
+                Some(
+                    "`amp.sch` is already open. Close that tab to open another file with this name."
+                ),
+                "{source:?}"
+            );
+        }
+        Ok(())
     }
 
     #[test]

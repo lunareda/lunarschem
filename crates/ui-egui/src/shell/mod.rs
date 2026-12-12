@@ -4,7 +4,9 @@
 
 pub mod command_palette;
 pub(crate) mod panels_ui;
+pub(crate) mod pinned_ui;
 pub(crate) mod top_tabs;
+pub(crate) mod windows_ui;
 
 use egui::{
     Align, Align2, Area, CornerRadius, Frame, Id, Layout, Margin, Order, Pos2, Rect, RichText,
@@ -17,7 +19,7 @@ use crate::app::types::{
     ShellLayoutSnapshot, SimRunStatus, WaveformViewMode, format_grid_spacing, primary_mod_label,
     shift_mod_label,
 };
-use crate::components::button::UiButton;
+use crate::components::button::{ButtonVariant, UiButton};
 use crate::components::menu::menu_button;
 use crate::components::panel::{PanelId, PlacementSwitcher, spec as panel_spec};
 use crate::shell::top_tabs::show_tab_strip;
@@ -136,8 +138,7 @@ pub fn show_top_app_bar(
                     ui.separator();
 
                     if ui.button(format!("Close Tab   [{mod_key}W]")).clicked() {
-                        let idx = ui_state.active_tab_index();
-                        let _ = ui_state.request_close_tab(idx);
+                        ui_state.close_active_tab();
                         ui.close_menu();
                     }
                     layout.register("file.close_tab");
@@ -804,7 +805,7 @@ fn show_inspect_ribbon(
     let mut netlist = UiButton::new()
         .icon(IconId::Spice)
         .label("Netlist")
-        .selected(ui_state.panels.netlist.open)
+        .selected(ui_state.panel_open_here(PanelId::Netlist))
         .enabled(is_schematic);
     if !is_schematic {
         netlist = netlist.tooltip("Netlist preview needs a schematic");
@@ -906,7 +907,14 @@ fn show_simulate_ribbon(
 
     let is_running = matches!(ui_state.sim_ui.status, SimRunStatus::Running { .. });
     if is_running {
-        if icon_label_button(ui, IconId::Stop, "Stop", true, theme.danger).clicked() {
+        if UiButton::new()
+            .icon(IconId::Stop)
+            .label("Stop")
+            .variant(ButtonVariant::Danger)
+            .selected(true)
+            .show(ui, theme)
+            .clicked()
+        {
             ui_state.cancel_running_sim();
         }
         layout.register("ribbon.sim.stop");
@@ -935,7 +943,7 @@ fn show_simulate_ribbon(
         ui,
         IconId::Spice,
         "Setup & Log",
-        ui_state.panels.sim_setup.open,
+        ui_state.panel_open_here(PanelId::SimSetup),
         theme.text_primary,
     )
     .clicked()
@@ -958,10 +966,17 @@ fn show_simulate_ribbon(
     layout.register("ribbon.tool.probe");
 
     ui.separator();
-    ui.label(RichText::new("Waveforms:").color(theme.text_muted));
+    // Probes made while the plot was out of sight.
+    let unread = ui_state.waveform_ui.unread_probes;
+    let heading = if unread > 0 {
+        format!("Waveforms (+{unread}):")
+    } else {
+        "Waveforms:".to_owned()
+    };
+    ui.label(RichText::new(heading).color(theme.text_muted));
     let switched = PlacementSwitcher {
         allowed: panel_spec(PanelId::Waveforms).allowed,
-        selected: ui_state.waveform_mode().placement(),
+        selected: ui_state.waveform_choice(),
         off: true,
         labelled: true,
     }
@@ -973,6 +988,7 @@ fn show_simulate_ribbon(
             WaveformViewMode::SplitBottom => "ribbon.sim.wave.docked",
             WaveformViewMode::Floating => "ribbon.sim.wave.floating",
             WaveformViewMode::FullPage => "ribbon.sim.wave.full",
+            WaveformViewMode::Window => "ribbon.sim.wave.window",
         };
         layout.register_rect(id, rect);
     }
