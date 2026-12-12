@@ -137,6 +137,8 @@ pub struct PanelEnv {
     pub bottom: f32,
     pub assistant: Option<Rect>,
     pub has_schematic: bool,
+    /// The ribbon, where it was drawn last frame.
+    ribbon: Option<Rect>,
     /// Edge tabs of the collapsed side cards.
     pub(super) tabs: EdgeTabs,
 }
@@ -183,6 +185,7 @@ impl PanelEnv {
             bottom,
             assistant,
             has_schematic,
+            ribbon: layout.ribbon_rect.map(finite_rect),
             tabs: EdgeTabs::default(),
         }
     }
@@ -199,13 +202,24 @@ impl PanelEnv {
         let bottom = toolbar.map_or(self.canvas.bottom() - 56.0, |r| {
             finite(r.top(), self.canvas.bottom()) - 8.0
         });
+        // Where the toolbars are, so that a canvas too low for the tabs between
+        // them can still use the room beside them.
+        let canvas = self.canvas;
+        let bars = [
+            self.ribbon.unwrap_or_else(|| {
+                Rect::from_min_max(canvas.min, Pos2::new(canvas.right(), self.top - 8.0))
+            }),
+            toolbar.map(finite_rect).unwrap_or_else(|| {
+                Rect::from_min_max(Pos2::new(canvas.left(), bottom + 8.0), canvas.max)
+            }),
+        ];
         self.tabs = EdgeTabs::plan(
             ctx,
             panels,
             self.has_schematic,
             self.canvas,
-            self.top,
-            bottom,
+            (self.top, bottom),
+            &bars,
         );
         let free = self.tabs.free(self.canvas);
         if free.left() > self.canvas.left() {

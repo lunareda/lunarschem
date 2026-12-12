@@ -11,7 +11,7 @@ use super::card::show_card;
 use super::edge_tab::{home_side, show_edge_tab};
 use super::geometry::{PanelEnv, clamp_pos_in_canvas, default_geometry};
 use super::header::{HeaderParts, show_header};
-use super::press::{before_egui_moves, dragged_to, forget_press, latched_press};
+use super::press::{before_egui_moves, dragged_to, forget_press, latched_press, on_header_edge};
 use super::side;
 use super::spec::{PanelAnchor, PanelSpec};
 use super::state::{DockSide, PanelPlacement, PanelState};
@@ -261,7 +261,15 @@ fn show_window<C>(
     let size = previous.map_or(content + margins, |r| r.size());
     let moved_to = press.and_then(|press| dragged_to(ctx, id, press, env.canvas, size));
     let position = moved_to.unwrap_or(requested);
-    let drag = press.filter(|p| p.dragging);
+    // On the header's top edge egui would resize the window. With no resize
+    // edges there, the press falls to the window itself and moves it.
+    let header_edge = match press {
+        Some(press) => press.on_header_edge(ctx),
+        None => previous
+            .zip(ctx.input(|i| i.pointer.hover_pos()))
+            .is_some_and(|(rect, pos)| on_header_edge(ctx, rect, pos)),
+    };
+    let drag = press.filter(|p| p.dragging && !header_edge);
     let (min_limit, max_limit) = match drag {
         Some(press) => {
             let room = press.room(ctx, env.canvas, position) - margins;
@@ -278,7 +286,7 @@ fn show_window<C>(
         .title_bar(false)
         .order(Order::Foreground)
         .collapsible(false)
-        .resizable(true)
+        .resizable(!header_edge)
         .movable(true)
         .constrain_to(env.canvas)
         .current_pos(before_egui_moves(ctx, id, position))

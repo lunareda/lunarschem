@@ -23,6 +23,8 @@ FerroSchem is an independent project, not affiliated with or endorsed by xschem 
 ## Git & Version Control (No Auto-Commit)
 - **NEVER run `git commit`, `git push`, `git tag`, or any history-rewriting git command without the
   user's explicit approval in the current turn.**
+- **No minor commits:** group related changes into one meaningful commit per finished item or
+  phase step, rather than many small fixups. Never squash or rewrite history that is already pushed.
 - You may run read-only git commands (`git status`, `git diff`, `git log`) freely to inspect state.
 - When a teaching phase or slice is complete and checks pass, leave the changes in the working tree
   and ask the user if they would like to commit (or let them commit themselves).

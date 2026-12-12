@@ -27,6 +27,12 @@ impl Press {
         )
     }
 
+    /// Whether the press landed on the window's top edge from inside, away
+    /// from its corners: that is the header, so it moves the window.
+    pub(super) fn on_header_edge(&self, ctx: &egui::Context) -> bool {
+        on_header_edge(ctx, self.window, self.origin)
+    }
+
     /// The largest outer size a resize from this press can reach on the canvas.
     pub(super) fn room(&self, ctx: &egui::Context, canvas: Rect, position: Pos2) -> Vec2 {
         let (left, top) = self.near_left_top(ctx);
@@ -44,6 +50,19 @@ impl Press {
             },
         )
     }
+}
+
+/// Whether `pos` lies inside `window` where egui would resize it from the top
+/// edge but not from a corner. The header is drawn there, so a drag there moves
+/// the window instead; above the edge it still resizes.
+pub(super) fn on_header_edge(ctx: &egui::Context, window: Rect, pos: Pos2) -> bool {
+    let interaction = &ctx.style().interaction;
+    let side = interaction.resize_grab_radius_side;
+    let corner = interaction.resize_grab_radius_corner;
+    window.contains(pos)
+        && pos.y <= window.top() + side
+        && pos.x > window.left() + corner
+        && pos.x < window.right() - corner
 }
 
 /// egui's own id for moving a window by its background.

@@ -265,6 +265,23 @@ fn dragging_edges_resizes_and_the_size_stays_put() -> Result<(), String> {
         h.drag(edge, edge - Vec2::new(40.0, 0.0));
         let pos = h.app.panels.get(panel.id).floating_pos;
         assert_eq!(pos, Some(h.rect(panel)?.min), "{name}");
+
+        // The very top of the header moves the window and keeps its size.
+        let before = h.rect(panel)?;
+        let top = Pos2::new(before.center().x, before.top() + 1.0);
+        h.idle(2);
+        h.drag(top, top + Vec2::new(30.0, 40.0));
+        let after = h.rect(panel)?;
+        assert_eq!(
+            after.size(),
+            before.size(),
+            "{name}: resized from the header"
+        );
+        let travel = after.min - before.min;
+        assert!(
+            (travel - Vec2::new(30.0, 40.0)).length() < 2.0,
+            "{name}: moved by {travel:?}"
+        );
     }
     Ok(())
 }

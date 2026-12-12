@@ -94,7 +94,9 @@ fn show_document_tabs(
 ) {
     let mod_key = primary_mod_label();
     let panel_tab = ui_state.active_panel_tab();
-    let show_close = tabs.len() > 1;
+    // A lone blank tab has nothing to close; any other tab can be closed,
+    // and closing the last one leaves a blank schematic.
+    let show_close = tabs.len() > 1 || !ui_state.is_active_blank();
     let mut switch_to: Option<usize> = None;
     let mut close_idx: Option<usize> = None;
     let mut to_window: Option<u64> = None;

@@ -62,6 +62,17 @@ fn top_bar_registers_file_menu_save_and_multi_doc_tabs() {
             "missing top bar control `{control}`"
         );
     }
+    // The lone tab holds a sample, so it can be closed; closing it leaves a
+    // blank schematic, which has nothing to close.
+    assert!(
+        app.last_layout
+            .registered_controls
+            .contains("top.tab.close.0")
+    );
+    assert!(app.close_tab(0));
+    app.last_layout = Default::default();
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    assert_eq!(app.tab_count(), 1);
     assert!(
         !app.last_layout
             .registered_controls

@@ -35,6 +35,16 @@ pub(super) struct EdgeTab {
     rect: Rect,
     /// `false` where the canvas is too low for the titles.
     titled: bool,
+    /// `false` where it is too low even for the chevron.
+    chevron: bool,
+}
+
+/// How much of a tab is drawn, most first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Fill {
+    Titled,
+    Chevron,
+    Icon,
 }
 
 /// The tabs of all collapsed side cards, so that those sharing an edge stack
@@ -71,11 +81,14 @@ fn title_font(ctx: &Context) -> FontId {
     TextStyle::Button.resolve(&ctx.style())
 }
 
-/// Height of the tab of `spec`, with or without its title.
-fn length(ctx: &Context, spec: &PanelSpec, titled: bool) -> f32 {
+/// Height of the tab of `spec` drawn with `fill`.
+fn length(ctx: &Context, spec: &PanelSpec, fill: Fill) -> f32 {
     let scale = scale(ctx);
+    if fill == Fill::Icon {
+        return (PADDING * 2.0 + ICON * scale).ceil();
+    }
     let ends = PADDING * 2.0 + (ICON + CHEVRON) * scale + GAP;
-    if !titled {
+    if fill == Fill::Chevron {
         return ends.ceil();
     }
     let font = title_font(ctx);
@@ -89,15 +102,18 @@ fn length(ctx: &Context, spec: &PanelSpec, titled: bool) -> f32 {
 }
 
 impl EdgeTabs {
-    /// Lay the tabs out down the edges of `canvas`, between `top` and `bottom`.
-    /// Panels on one edge stack in [`PanelId::ALL`] order.
+    /// Lay the tabs out down the edges of `canvas`, between `rows` (below the
+    /// ribbon, above the bottom toolbar). Panels on one edge stack in
+    /// [`PanelId::ALL`] order. Where they do not fit there, they lose their
+    /// titles, may use the room beside `bars` that does not reach their edge,
+    /// and at last lose their chevrons.
     pub(super) fn plan(
         ctx: &Context,
         panels: &PanelLayout,
         has_schematic: bool,
         canvas: Rect,
-        top: f32,
-        bottom: f32,
+        rows: (f32, f32),
+        bars: &[Rect],
     ) -> Self {
         let mut tabs = Self::default();
         let width = (WIDTH * scale(ctx)).round();
@@ -112,19 +128,39 @@ impl EdgeTabs {
                         && home_side(spec(id), state) == side
                 })
             };
-            let needed: f32 = here().map(|id| length(ctx, spec(id), true) + GAP).sum();
-            let titled = needed - GAP <= bottom - top;
             let x = if side == DockSide::Left {
                 canvas.left()
             } else {
                 canvas.right() - width
             };
+            let wide = beside_bars(canvas, x, width, bars);
+            let needed = |fill| -> f32 {
+                here()
+                    .map(|id| length(ctx, spec(id), fill) + GAP)
+                    .sum::<f32>()
+                    - GAP
+            };
+            let fits = |fill, (top, bottom): (f32, f32)| needed(fill) <= bottom - top;
+            let (fill, (top, _)) = [
+                (Fill::Titled, rows),
+                (Fill::Chevron, rows),
+                (Fill::Chevron, wide),
+                (Fill::Icon, wide),
+            ]
+            .into_iter()
+            .find(|&(fill, room)| fits(fill, room))
+            .unwrap_or((Fill::Icon, wide));
             let mut y = top;
             for id in here() {
-                let height = length(ctx, spec(id), titled);
+                let height = length(ctx, spec(id), fill);
                 let rect = Rect::from_min_size(Pos2::new(x, y), Vec2::new(width, height));
                 if let Some(slot) = tabs.0.get_mut(id as usize) {
-                    *slot = Some(EdgeTab { side, rect, titled });
+                    *slot = Some(EdgeTab {
+                        side,
+                        rect,
+                        titled: fill == Fill::Titled,
+                        chevron: fill != Fill::Icon,
+                    });
                 }
                 y += height + GAP;
             }
@@ -148,6 +184,24 @@ impl EdgeTabs {
         }
         free
     }
+}
+
+/// The rows free for tabs in the column at `x`, `width` wide: the whole edge
+/// but for the toolbars in `bars` that reach the column.
+fn beside_bars(canvas: Rect, x: f32, width: f32, bars: &[Rect]) -> (f32, f32) {
+    const MARGIN: f32 = 8.0;
+    let (mut top, mut bottom) = (canvas.top() + MARGIN, canvas.bottom() - MARGIN);
+    for bar in bars {
+        if bar.right() <= x || bar.left() >= x + width {
+            continue;
+        }
+        if bar.center().y < canvas.center().y {
+            top = top.max(bar.bottom() + MARGIN);
+        } else {
+            bottom = bottom.min(bar.top() - MARGIN);
+        }
+    }
+    (top, bottom)
 }
 
 /// Text turned a quarter, centred on `center`: read from bottom to top on the
@@ -232,7 +286,9 @@ pub(super) fn show_edge_tab(
             } else {
                 IconId::ChevronLeft
             };
-            paint_icon(ui.painter(), chevron, arrow, theme.text_muted);
+            if tab.chevron {
+                paint_icon(ui.painter(), chevron, arrow, theme.text_muted);
+            }
             if tab.titled {
                 let middle = Pos2::new(x, (icon.bottom() + chevron.top()) / 2.0);
                 paint_title(ui, middle, spec.short_title, tab.side, theme.text_primary);

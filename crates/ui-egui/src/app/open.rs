@@ -138,7 +138,7 @@ impl FerroSchemUi {
     }
 
     /// An "Untitled" document that nothing has happened to.
-    fn is_active_blank(&self) -> bool {
+    pub(crate) fn is_active_blank(&self) -> bool {
         let untitled = self
             .session
             .document_name

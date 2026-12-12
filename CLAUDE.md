@@ -22,6 +22,8 @@ here; this file restates its rules briefly and adds a map of the code. Keep the 
 - Before every commit, run `cargo xtask brand-check` and check the message with
   `cargo xtask brand-check --message <file>`; before a push, run
   `cargo xtask brand-check --commits <range>`. Never commit anything that fails.
+- No minor commits: group related changes into one meaningful commit per finished item or phase
+  step, and push after each. Never squash or rewrite what is already pushed.
 - Never commit `python/**/__pycache__`.
 
 ## No commercial names
