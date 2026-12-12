@@ -79,3 +79,4 @@ pub use style::typography::{
 pub use waveform::state::{
     BodeDisplayMode, WaveformPaneConfig, WaveformThemeChoice, WaveformTraceConfig, WaveformUiState,
 };
+pub use waveform::view::WaveformView;

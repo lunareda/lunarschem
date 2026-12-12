@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 
 use crate::WaveformError;
 use crate::expr::resolve_trace_signal;
+pub use crate::layout_notes::LayoutNote;
+use crate::layout_notes::layout_notes;
 use crate::layout_project::{
     extract_projected_y, finalize_x_range, map_x_norm, map_y_norm_for_scale, project_and_decimate,
     resolve_x_range, resolve_y_range_for_scale,
@@ -85,6 +87,7 @@ pub struct PlotLayout {
     pub x_minor_ticks: Vec<f32>,
     pub panes: Vec<LayoutPane>,
     pub cursors: Vec<LayoutCursor>,
+    pub notes: Vec<LayoutNote>,
     pub show_grid: bool,
     pub show_minor_grid: bool,
     pub show_legend: bool,
@@ -121,6 +124,28 @@ pub fn build_multi_plot_layout(
     spec: &PlotSpec,
 ) -> Result<PlotLayout, WaveformError> {
     build_layout_inner(|idx| dataset.plots.get(idx), primary_plot_index, spec)
+}
+
+/// [`build_multi_plot_layout`] with one more plot after the dataset's own:
+/// traces whose `plot_index` is `dataset.plots.len()` read from `extra`, such
+/// as the previous run kept as a reference.
+pub fn build_layout_with_extra(
+    dataset: &WaveformDataset,
+    extra: Option<&Plot>,
+    primary_plot_index: usize,
+    spec: &PlotSpec,
+) -> Result<PlotLayout, WaveformError> {
+    let len = dataset.plots.len();
+    build_layout_inner(
+        |idx| {
+            dataset
+                .plots
+                .get(idx)
+                .or_else(|| extra.filter(|_| idx == len))
+        },
+        primary_plot_index,
+        spec,
+    )
 }
 
 fn build_layout_inner<'a>(
@@ -291,6 +316,16 @@ fn build_layout_inner<'a>(
         }
     }
 
+    let notes = layout_notes(
+        &spec.notes,
+        &panes,
+        x_min,
+        x_max,
+        x_scale,
+        pad_left,
+        total_w,
+    );
+
     let clean_title = clean_plot_title(&primary_plot.title);
     let mut title = if primary_plot.plot_name.is_empty() {
         clean_title
@@ -326,6 +361,7 @@ fn build_layout_inner<'a>(
         x_minor_ticks,
         panes,
         cursors,
+        notes,
         show_grid: spec.show_grid,
         show_minor_grid: spec.show_minor_grid,
         show_legend: spec.show_legend,
@@ -726,6 +762,7 @@ mod tests {
             x_range: None,
             x_tick_step: None,
             panes: vec![overlay],
+            notes: Vec::new(),
             cursors: None,
             theme: PlotTheme::HighContrastDark,
             show_grid: true,
@@ -768,6 +805,7 @@ mod tests {
             x_range: None,
             x_tick_step: None,
             panes: vec![expr_pane],
+            notes: Vec::new(),
             cursors: None,
             theme: PlotTheme::Dark,
             show_grid: true,
@@ -819,6 +857,7 @@ mod tests {
             x_range: None,
             x_tick_step: None,
             panes: vec![PaneSpec::new(Vec::new())],
+            notes: Vec::new(),
             cursors: None,
             theme: PlotTheme::Dark,
             show_grid: true,

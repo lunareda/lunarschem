@@ -2,7 +2,7 @@
 //! Zone-aware right-click context menus for FerroWave panes, axes, and trace chips.
 
 use egui::{Color32, CornerRadius, RichText, Stroke, Vec2};
-use ferroschem_waveform::{LineStyle, Plot, PlotTheme, ScaleMode, resolve_trace_signal};
+use ferroschem_waveform::{LineStyle, Plot, PlotColor, PlotTheme, ScaleMode, resolve_trace_signal};
 
 use crate::components::menu::menu_button;
 use crate::style::typography::section_heading_style;
@@ -188,7 +188,23 @@ fn show_trace_context_menu(
                 ui.close_menu();
             }
         }
-        if ui.small_button("Auto").clicked()
+        let current = trace.color.unwrap_or(PlotColor::rgb(200, 200, 200));
+        let mut rgb = [current.r, current.g, current.b];
+        if ui
+            .color_edit_button_srgb(&mut rgb)
+            .on_hover_text("Any colour")
+            .changed()
+            && let Some(tr) = state
+                .panes
+                .get_mut(pane_idx)
+                .and_then(|p| p.traces.get_mut(trace_idx))
+        {
+            tr.color = Some(PlotColor::rgb(rgb[0], rgb[1], rgb[2]));
+        }
+        if ui
+            .small_button("Auto")
+            .on_hover_text("Reset to the theme's colour")
+            .clicked()
             && let Some(tr) = state
                 .panes
                 .get_mut(pane_idx)

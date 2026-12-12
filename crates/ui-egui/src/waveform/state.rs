@@ -79,6 +79,10 @@ pub enum WaveformSideTab {
     #[default]
     Signals,
     Measurements,
+    Cursors,
+    Measure,
+    Spectrum,
+    Notes,
 }
 
 /// How complex AC signals inside a pane are displayed.
@@ -229,6 +233,8 @@ pub struct WaveformUiState {
     pub dataset_revision: Option<u64>,
     pub overlay_plot_indices: Vec<usize>,
     pub color_by_corner: bool,
+    /// Snapping, saved measurements, notes, spectrum and the reference run.
+    pub analysis: crate::waveform::analysis::WaveformAnalysis,
 }
 
 impl Default for WaveformUiState {
@@ -264,6 +270,7 @@ impl Default for WaveformUiState {
             dataset_revision: None,
             overlay_plot_indices: Vec::new(),
             color_by_corner: false,
+            analysis: crate::waveform::analysis::WaveformAnalysis::default(),
         }
     }
 }
@@ -486,6 +493,7 @@ impl WaveformUiState {
             .retain(|idx| compatible.contains(idx));
 
         if self.dataset_revision != Some(revision) {
+            self.analysis.rotate_runs(plot);
             if self.panes.is_empty() || self.total_trace_count() == 0 {
                 self.seed_default_traces(plot);
             }

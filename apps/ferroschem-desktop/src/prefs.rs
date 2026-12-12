@@ -3,6 +3,7 @@
 //!
 //! **Secret boundary (ADR 0007):** API keys and bearer tokens are never stored here.
 
+use std::collections::BTreeMap;
 use std::env;
 use std::fs::{self, File};
 use std::io::Read;
@@ -10,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use ferroschem_ui_egui::{
     CodeFontFamily, DEFAULT_CODE_FONT_SIZE, DEFAULT_UI_FONT_SIZE, FerroSchemUi, NavigationPreset,
-    RecentDocEntry, SavedLayout, UiFontFamily, UiThemeId,
+    RecentDocEntry, SavedLayout, UiFontFamily, UiThemeId, WaveformView,
 };
 use serde_json::{Value, json};
 
@@ -36,6 +37,8 @@ pub struct DesktopPreferences {
     pub layout: Option<SavedLayout>,
     /// The Start page's recent files; a damaged entry costs that entry only.
     pub recent: Vec<RecentDocEntry>,
+    /// Saved waveform views per design path; a damaged view costs that view only.
+    pub waveform_views: BTreeMap<String, WaveformView>,
 }
 
 impl Default for DesktopPreferences {
@@ -53,6 +56,7 @@ impl Default for DesktopPreferences {
             code_font_size: DEFAULT_CODE_FONT_SIZE,
             layout: None,
             recent: Vec::new(),
+            waveform_views: BTreeMap::new(),
         }
     }
 }
@@ -75,6 +79,7 @@ impl DesktopPreferences {
             code_font_size: typo.code_size,
             layout: Some(ui.saved_layout()),
             recent: ui.recent_docs.clone(),
+            waveform_views: ui.waveform_views.clone(),
         }
     }
 
@@ -105,6 +110,7 @@ impl DesktopPreferences {
         if !self.recent.is_empty() {
             ui.set_recent_docs(self.recent.clone());
         }
+        ui.waveform_views.clone_from(&self.waveform_views);
     }
 
     /// Encode as formatted JSON.
@@ -124,6 +130,7 @@ impl DesktopPreferences {
             "code_font_size": self.code_font_size,
             "layout": self.layout,
             "recent": self.recent,
+            "waveform_views": self.waveform_views,
         })
     }
 
@@ -177,6 +184,7 @@ impl DesktopPreferences {
             .flatten()
             .filter_map(|entry| serde_json::from_value(entry.clone()).ok())
             .collect();
+        prefs.waveform_views = WaveformView::map_from_value(obj.get("waveform_views"));
         Some(prefs)
     }
 

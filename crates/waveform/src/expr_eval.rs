@@ -357,6 +357,23 @@ pub(crate) fn apply_unary_func(
                 String::new(),
             )),
         },
+        "exp" => match arg {
+            EvalValue::Real(vs, _) => Ok(EvalValue::Real(
+                vs.into_iter().map(f64::exp).collect(),
+                String::new(),
+            )),
+            EvalValue::Complex(cs, _) => Ok(EvalValue::Complex(
+                cs.into_iter()
+                    .map(|c| {
+                        let r = c.re.exp();
+                        Complex64::new(r * c.im.cos(), r * c.im.sin())
+                    })
+                    .collect(),
+                String::new(),
+            )),
+        },
+        "avg" | "mean" | "rms" | "min" | "max" => eval_whole_run(name, arg, plot),
+        "gd" | "group_delay" => eval_group_delay(arg, plot),
         "d" => eval_derivative(arg, plot),
         "integ" => eval_integral(arg, plot),
         _ => Err(WaveformError::InvalidExpression(format!(
@@ -425,4 +442,63 @@ fn eval_integral(arg: EvalValue, plot: &Plot) -> Result<EvalValue, WaveformError
         out.push(acc);
     }
     Ok(EvalValue::Real(out, String::new()))
+}
+
+/// A statistic of the whole run, repeated at every point so it plots as a line.
+fn eval_whole_run(name: &str, arg: EvalValue, plot: &Plot) -> Result<EvalValue, WaveformError> {
+    let xs = plot.x_values().ok_or(WaveformError::NonFiniteAxis)?;
+    let EvalValue::Real(ys, unit) = arg else {
+        return Err(WaveformError::InvalidExpression(format!(
+            "`{name}(...)` requires a real-valued trace"
+        )));
+    };
+    let stats = crate::measure::compute_stats(&xs, &ys, None);
+    let value = stats.map_or(f64::NAN, |s| match name {
+        "rms" => s.rms,
+        "min" => s.min,
+        "max" => s.max,
+        _ => s.mean,
+    });
+    Ok(EvalValue::Real(vec![value; ys.len()], unit))
+}
+
+/// Group delay of a complex response: minus the slope of the unwrapped phase
+/// against angular frequency, in seconds.
+fn eval_group_delay(arg: EvalValue, plot: &Plot) -> Result<EvalValue, WaveformError> {
+    let freqs = plot.x_values().ok_or(WaveformError::NonFiniteAxis)?;
+    let EvalValue::Complex(cs, _) = arg else {
+        return Err(WaveformError::InvalidExpression(
+            "`gd(...)` requires a complex AC trace".to_owned(),
+        ));
+    };
+    let mut phase = Vec::with_capacity(cs.len());
+    let mut offset = 0.0;
+    let mut prev: Option<f64> = None;
+    for c in &cs {
+        let raw = c.im.atan2(c.re);
+        if let Some(p) = prev {
+            let jump = raw + offset - p;
+            if jump > std::f64::consts::PI {
+                offset -= std::f64::consts::TAU;
+            } else if jump < -std::f64::consts::PI {
+                offset += std::f64::consts::TAU;
+            }
+        }
+        let unwrapped = raw + offset;
+        prev = Some(unwrapped);
+        phase.push(unwrapped);
+    }
+    let n = freqs.len().min(phase.len());
+    let out = (0..n)
+        .map(|i| {
+            let (i0, i1) = (i.saturating_sub(1), (i + 1).min(n.saturating_sub(1)));
+            match (freqs.get(i0), freqs.get(i1), phase.get(i0), phase.get(i1)) {
+                (Some(f0), Some(f1), Some(p0), Some(p1)) if (f1 - f0).abs() > 0.0 => {
+                    -(p1 - p0) / (std::f64::consts::TAU * (f1 - f0))
+                }
+                _ => f64::NAN,
+            }
+        })
+        .collect();
+    Ok(EvalValue::Real(out, "s".to_owned()))
 }

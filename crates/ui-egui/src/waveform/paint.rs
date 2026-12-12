@@ -8,7 +8,7 @@ use egui::{
 };
 use ferroschem_waveform::{
     LineStyle, MAX_PLOT_DIM, MIN_PLOT_DIM, PlotColor, PlotLayout, PlotTheme, SignalData,
-    WaveformDataset, build_multi_plot_layout, format_si, resolve_trace_signal, value_at_x,
+    WaveformDataset, build_layout_with_extra, format_si, resolve_trace_signal, value_at_x,
 };
 
 use crate::components::menu::mark_menu_open;
@@ -17,6 +17,7 @@ use crate::waveform::interact::{
     PaintHitRegions, PaneMapping, detect_context_zone, domain_x_at_screen,
     process_waveform_interactions, to_egui_rect,
 };
+use crate::waveform::keys::handle_plot_keys;
 use crate::waveform::menus::{ContextZone, show_waveform_context_menu};
 use crate::waveform::spec::build_active_plot_spec_with_map;
 pub use crate::waveform::spec::{build_active_plot_spec, plot_theme_for};
@@ -93,7 +94,12 @@ pub fn paint_waveform_canvas(
         };
     };
 
-    let layout = match build_multi_plot_layout(dataset, active_idx, &spec) {
+    let layout = match build_layout_with_extra(
+        dataset,
+        state.analysis.reference.as_ref(),
+        active_idx,
+        &spec,
+    ) {
         Ok(l) => l,
         Err(err) => {
             let painter = ui.painter_at(rect);
@@ -158,6 +164,10 @@ pub fn paint_waveform_canvas(
         process_waveform_interactions(
             ui, &response, origin, plot, state, &layout, &mappings, &regions,
         );
+    }
+    handle_plot_keys(ui, response.hovered(), state, plot);
+    if state.analysis.placing_note && response.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Text);
     }
 
     let zone_id = response.id.with("wf_ctx_zone");
@@ -590,6 +600,23 @@ fn paint_layout_into_egui(
                 Color32::from_rgb(16, 18, 24),
             );
         }
+    }
+
+    for note in &layout.notes {
+        let col = to_color32(pal.text);
+        let point = Pos2::new(origin.x + note.x_px, origin.y + note.y_px);
+        let text_pos = Pos2::new(origin.x + note.text_x, origin.y + note.text_y);
+        if note.arrow {
+            painter.line_segment([text_pos, point], Stroke::new(1.0_f32, col));
+            painter.circle_filled(point, 2.5, col);
+        }
+        painter.text(
+            text_pos,
+            Align2::LEFT_BOTTOM,
+            &note.text,
+            FontId::proportional(plot_axis_sz + 1.0),
+            col,
+        );
     }
 
     // 2D Box-zoom overlay (X + Y clamped inside the started pane)

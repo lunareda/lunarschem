@@ -30,18 +30,21 @@ use thiserror::Error;
 pub mod expr;
 mod expr_eval;
 pub mod layout;
+mod layout_notes;
 mod layout_project;
 pub mod measure;
 pub mod model;
 pub mod render;
 pub mod spec;
+pub mod spectrum;
 pub mod stroke_text;
+pub mod timing;
 pub mod units;
 
 pub use expr::{eval_expression, resolve_trace_signal};
 pub use layout::{
-    LayoutCursor, LayoutPane, LayoutPolyline, LayoutRightAxis, LayoutTick, PlotLayout,
-    build_multi_plot_layout, build_plot_layout, clean_plot_title,
+    LayoutCursor, LayoutNote, LayoutPane, LayoutPolyline, LayoutRightAxis, LayoutTick, PlotLayout,
+    build_layout_with_extra, build_multi_plot_layout, build_plot_layout, clean_plot_title,
 };
 pub use measure::{
     BodeSummary, CursorReadout, EdgeKind, ScalarStats, TraceCursorDelta, analyze_bode,
@@ -53,8 +56,13 @@ pub use model::{
 };
 pub use render::{render_multi_plot_png, render_multi_plot_svg, render_plot_png, render_plot_svg};
 pub use spec::{
-    LineStyle, MAX_PLOT_DIM, MIN_PLOT_DIM, PaneSpec, PlotColor, PlotPoint, PlotRect, PlotSpec,
-    PlotTheme, ThemePalette, TraceProjection, TraceSpec, YAxisSide,
+    LineStyle, MAX_PLOT_DIM, MIN_PLOT_DIM, NoteSpec, PaneSpec, PlotColor, PlotPoint, PlotRect,
+    PlotSpec, PlotTheme, ThemePalette, TraceProjection, TraceSpec, YAxisSide,
+};
+pub use spectrum::{Harmonic, Spectrum, SpectrumWindow, compute_spectrum};
+pub use timing::{
+    MeasureKind, MeasureParams, MeasureUnit, measure, nearest_sample, next_crossing, next_extremum,
+    step_sample, window_samples,
 };
 pub use units::{
     AxisTick, AxisTickSet, MAX_MINOR_TICKS, MAX_TICKS, compute_linear_ticks,

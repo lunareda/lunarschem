@@ -3,11 +3,12 @@
 
 use ferroschem_render::PalettePreset;
 use ferroschem_waveform::{
-    LineStyle, MAX_PLOT_DIM, MIN_PLOT_DIM, PaneSpec, PlotColor, PlotSpec, PlotTheme, TraceSpec,
-    WaveformDataset, resolve_trace_signal,
+    LineStyle, MAX_PLOT_DIM, MIN_PLOT_DIM, NoteSpec, PaneSpec, Plot, PlotColor, PlotSpec,
+    PlotTheme, TraceSpec, WaveformDataset, resolve_trace_signal, value_at_x,
 };
 
 use crate::style::theme::{UiTheme, UiThemeId};
+use crate::waveform::analysis::{NoteAnchor, real_trace};
 use crate::waveform::interact::PaneMapping;
 use crate::waveform::state::{BodeDisplayMode, WaveformUiState};
 
@@ -157,10 +158,15 @@ pub(crate) fn build_active_plot_spec_with_map(
             }
         }
 
+        if !multi_corner && let Some(reference) = state.analysis.reference.as_ref() {
+            let extra = reference_traces(&real_traces, reference, dataset.plots.len());
+            real_traces.extend(extra.into_iter().map(|t| (usize::MAX, t)));
+        }
+
         if complex_entries.is_empty() {
             let trace_indices = real_traces
                 .iter()
-                .filter(|(_, t)| t.visible)
+                .filter(|(i, t)| t.visible && *i != usize::MAX)
                 .map(|(i, _)| *i)
                 .collect();
             let mut ps = PaneSpec::new(real_traces.into_iter().map(|(_, t)| t).collect());
@@ -182,7 +188,7 @@ pub(crate) fn build_active_plot_spec_with_map(
         if !real_traces.is_empty() {
             let trace_indices = real_traces
                 .iter()
-                .filter(|(_, t)| t.visible)
+                .filter(|(i, t)| t.visible && *i != usize::MAX)
                 .map(|(i, _)| *i)
                 .collect();
             let mut ps = PaneSpec::new(real_traces.into_iter().map(|(_, t)| t).collect());
@@ -360,6 +366,11 @@ pub(crate) fn build_active_plot_spec_with_map(
         return None;
     }
 
+    let notes = note_specs(
+        state,
+        overlay_plots.first().and_then(|&i| dataset.plots.get(i)),
+        &pane_specs,
+    );
     let spec = PlotSpec {
         width: clamped_w,
         height: clamped_h,
@@ -367,6 +378,7 @@ pub(crate) fn build_active_plot_spec_with_map(
         x_range: state.x_range,
         x_tick_step: state.x_tick_step,
         panes: pane_specs,
+        notes,
         cursors: if state.cursors_enabled {
             Some((state.cursor_a, state.cursor_b))
         } else {
@@ -378,4 +390,65 @@ pub(crate) fn build_active_plot_spec_with_map(
         show_legend: state.show_legend,
     };
     Some((spec, mappings))
+}
+
+/// Faint dashed copies of `traces` drawn from the previous run, which sits
+/// after the dataset's own plots at `index`.
+fn reference_traces(
+    traces: &[(usize, TraceSpec)],
+    reference: &Plot,
+    index: usize,
+) -> Vec<TraceSpec> {
+    traces
+        .iter()
+        .filter(|(_, t)| t.visible && resolve_trace_signal(reference, &t.signal).is_ok())
+        .map(|(_, t)| {
+            let mut faint = t.clone();
+            let name = t.label.clone().unwrap_or_else(|| t.signal.clone());
+            faint.label = Some(format!("{name} (previous run)"));
+            faint.color = t.color.map(|c| PlotColor { a: 110, ..c });
+            faint.line_style = LineStyle::Dashed;
+            faint.line_width = (t.line_width * 0.8).max(1.0);
+            faint.plot_index = Some(index);
+            faint
+        })
+        .collect()
+}
+
+/// Notes placed on the panes. A note on a trace follows the pane that shows the trace and reads its
+/// Y value at the note's X, so it stays on the curve after a zoom or a rerun.
+fn note_specs(state: &WaveformUiState, plot: Option<&Plot>, panes: &[PaneSpec]) -> Vec<NoteSpec> {
+    let mut out = Vec::new();
+    for note in &state.analysis.notes {
+        match &note.anchor {
+            NoteAnchor::Point { pane, x, y } => out.push(NoteSpec {
+                text: note.text.clone(),
+                pane: *pane,
+                x: *x,
+                y: *y,
+                arrow: note.arrow,
+            }),
+            NoteAnchor::Trace { expr, x } => {
+                let Some(pane) = panes
+                    .iter()
+                    .position(|p| p.traces.iter().any(|t| t.visible && t.signal == *expr))
+                else {
+                    continue;
+                };
+                let Some((xs, ys, _)) = plot.and_then(|p| real_trace(p, expr)) else {
+                    continue;
+                };
+                if let Some(y) = value_at_x(&xs, &ys, *x) {
+                    out.push(NoteSpec {
+                        text: note.text.clone(),
+                        pane,
+                        x: *x,
+                        y,
+                        arrow: true,
+                    });
+                }
+            }
+        }
+    }
+    out
 }

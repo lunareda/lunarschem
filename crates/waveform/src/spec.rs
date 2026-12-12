@@ -408,6 +408,22 @@ pub struct PlotSpec {
     #[serde(default = "default_true")]
     pub show_minor_grid: bool,
     pub show_legend: bool,
+    /// Text notes and markers drawn on the plot.
+    #[serde(default)]
+    pub notes: Vec<NoteSpec>,
+}
+
+/// A note at a point in a pane's data coordinates (left Y axis).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NoteSpec {
+    pub text: String,
+    /// Index into [`PlotSpec::panes`].
+    pub pane: usize,
+    pub x: f64,
+    pub y: f64,
+    /// Draw a short arrow from the text down to the point.
+    #[serde(default)]
+    pub arrow: bool,
 }
 
 impl PlotSpec {
@@ -489,6 +505,7 @@ impl PlotSpec {
             show_grid: true,
             show_minor_grid: true,
             show_legend: true,
+            notes: Vec::new(),
         })
     }
 }

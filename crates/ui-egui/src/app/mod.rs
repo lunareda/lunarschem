@@ -160,6 +160,8 @@ pub struct FerroSchemUi {
     pub python_runner: PythonRunnerUiState,
     pub script_console: ScriptConsoleUiState,
     pub waveform_ui: WaveformUiState,
+    /// Saved waveform views per design path (phase 8), kept in the app's settings.
+    pub waveform_views: std::collections::BTreeMap<String, crate::waveform::view::WaveformView>,
     pub recent_docs: Vec<RecentDocEntry>,
     /// The host's clock in Unix seconds, for when a recent file was opened.
     /// The default returns 0 (unknown); hosts set their own.
@@ -299,6 +301,7 @@ impl FerroSchemUi {
             python_runner: PythonRunnerUiState::default(),
             script_console: ScriptConsoleUiState::default(),
             waveform_ui: WaveformUiState::default(),
+            waveform_views: std::collections::BTreeMap::new(),
             recent_docs: Vec::new(),
             clock: || 0,
             home_menu_collapsed: false,

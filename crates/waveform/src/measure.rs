@@ -320,6 +320,9 @@ pub struct TraceCursorDelta {
     pub value_a: Option<f64>,
     pub value_b: Option<f64>,
     pub delta_y: Option<f64>,
+    /// Delta Y over delta X.
+    #[serde(default)]
+    pub slope: Option<f64>,
 }
 
 /// Full dual-cursor readout across a set of traces.
@@ -366,12 +369,17 @@ fn eval_single_cursor_trace(
         (Some(a), Some(b)) => Some(b - a),
         _ => None,
     };
+    let dx = cursor_b - cursor_a;
+    let slope = delta_y
+        .filter(|_| dx.is_finite() && dx.abs() > 1e-30)
+        .map(|dy| dy / dx);
     TraceCursorDelta {
         name: name.to_owned(),
         unit: unit.to_owned(),
         value_a,
         value_b,
         delta_y,
+        slope,
     }
 }
 
