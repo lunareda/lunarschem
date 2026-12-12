@@ -1,6 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Replacing a file so that a crash or a full disk leaves either the old
-//! content or the new one.
+//! content or the new one. Used by the native hosts (desktop and CLI) for
+//! every design file they write; the web build has no file system.
+#![deny(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unimplemented,
+    clippy::todo,
+    clippy::unreachable
+)]
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
@@ -13,10 +22,13 @@ const MAX_TEMPORARY_NAMES: u32 = 100;
 
 /// Write `bytes` to `path` through a temporary file that is renamed over it.
 ///
+/// # Errors
+/// The error of the write, or of the rename that puts the file in place.
+///
 /// An existing file keeps its permissions and a symbolic link stays a link.
 /// Where no temporary file can be made beside the target, the file is written
 /// directly.
-pub(crate) fn write_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub fn write_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let Some(target) = follow_links(path) else {
         return fs::write(path, bytes);
     };

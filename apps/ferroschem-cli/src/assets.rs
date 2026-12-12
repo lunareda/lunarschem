@@ -422,7 +422,9 @@ pub(crate) fn write_file_with_dirs(path: &Path, bytes: &[u8]) -> Result<(), Stri
         fs::create_dir_all(parent)
             .map_err(|e| format!("failed to create directory {}: {e}", parent.display()))?;
     }
-    fs::write(path, bytes).map_err(|e| format!("failed to write {}: {e}", path.display()))
+    // Through a temporary file, so that a failed write never leaves half a design.
+    ferroschem_files::write_file(path, bytes)
+        .map_err(|e| format!("failed to write {}: {e}", path.display()))
 }
 
 pub(crate) fn infer_doc_format(path: &Path) -> &'static str {

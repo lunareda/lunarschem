@@ -949,6 +949,7 @@ name = "ferroschem-cli"
 version = "0.1.0"
 dependencies = [
  "ferroschem-engine",
+ "ferroschem-files",
  "ferroschem-mcp",
  "ferroschem-sim",
  "ferroschem-waveform",
@@ -970,6 +971,7 @@ dependencies = [
  "eframe",
  "egui",
  "ferroschem-assistant",
+ "ferroschem-files",
  "ferroschem-mcp",
  "ferroschem-sim",
  "ferroschem-ui-egui",
@@ -995,6 +997,10 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
 ]
+
+[[package]]
+name = "ferroschem-files"
+version = "0.1.0"
 
 [[package]]
 name = "ferroschem-format"

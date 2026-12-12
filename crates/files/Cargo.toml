@@ -1,0 +1,12 @@
+[package]
+name = "ferroschem-files"
+description = "Safe file replacement for the native hosts: a crash or a full disk leaves the old file or the new one"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

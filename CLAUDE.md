@@ -16,9 +16,10 @@ S-expression format, round-trip `.sch`/`.sym`, an egui UI, a wasm web build, a C
 server so agents can do anything a person can. License GPL-3.0-or-later (SPDX header in every file).
 
 ## Layout (layers enforced by `cargo xtask layers`)
-- L0 `crates/core`: data model (documents, symbols, geometry).
+- L0 `crates/core`: data model (documents, symbols, geometry). Also L0: `crates/waveform`,
+  `crates/files` (safe file replacement for the native hosts).
 - L1 `crates/format` (xschem and native readers/writers), `crates/netlist`, `crates/render`;
-  also `crates/waveform`, `crates/sim`, `crates/script`.
+  also `crates/sim`, `crates/script`.
 - L2 `crates/engine`: `Session`, the command registry (`registry.rs`) and dispatch (`lib.rs`),
   history/undo, hierarchy (`sheet.rs`).
 - L3 `crates/mcp`, `crates/assistant`: headless adapters over the engine.

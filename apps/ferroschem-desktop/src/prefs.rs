@@ -14,7 +14,7 @@ use ferroschem_ui_egui::{
 };
 use serde_json::{Value, json};
 
-use crate::atomic_write::write_file;
+use ferroschem_files::write_file;
 
 const MAX_PREFS_BYTES: u64 = 64 * 1024;
 const PREFS_SCHEMA_VERSION: u64 = 1;

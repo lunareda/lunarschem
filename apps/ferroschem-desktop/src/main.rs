@@ -10,7 +10,6 @@
 )]
 
 mod assistant_host;
-mod atomic_write;
 mod env_probe;
 mod platform_io;
 mod prefs;

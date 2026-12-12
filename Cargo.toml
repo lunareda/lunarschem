@@ -14,6 +14,7 @@ authors = ["FerroSchem contributors"]
 # internal
 ferroschem-core = { path = "crates/core" }
 ferroschem-waveform = { path = "crates/waveform" }
+ferroschem-files = { path = "crates/files" }
 ferroschem-format = { path = "crates/format" }
 ferroschem-netlist = { path = "crates/netlist" }
 ferroschem-render = { path = "crates/render" }

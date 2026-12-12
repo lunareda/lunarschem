@@ -19,10 +19,10 @@ use ferroschem_ui_egui::{
 use serde_json::Value;
 
 use crate::assistant_host::DesktopAssistantHost;
-use crate::atomic_write::write_file;
 use crate::env_probe::{DesktopEnvProbeHost, DesktopProbeConfig};
 use crate::python_host::DesktopPythonHost;
 use crate::sim_host::DesktopSimHost;
+use ferroschem_files::write_file;
 
 const MAX_AUTOLOAD_FILES: usize = 4_096;
 /// Upper bound (16 MiB) on single schematic/symbol files read from disk.
