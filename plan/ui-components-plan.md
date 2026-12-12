@@ -2,7 +2,7 @@
 
 Status: **Phases 1, 1.5 and 2 and the small session done (2026-12-12)**. Next: the data loss bug in `STATUS.md`, then schematic windows.
 Branch scope (user, 2026-12-12): every open item in `STATUS.md` up to and including phase 4, then phase 5
-(toolbar redesign), phase 6 (start page) and phase 7 (default theme). M11 (layout viewer, DRC/LVS/PEX) is out of scope for this branch.
+(toolbar redesign), phase 6 (start page), phase 7 (default theme) and phase 8 (advanced waveform viewer). M11 (layout viewer, DRC/LVS/PEX) is out of scope for this branch.
 Branch: `refactor/ui-components`.
 Input: a scout report and a direct read of all panel containers.
 
@@ -124,6 +124,9 @@ working and can be committed on its own. Coder briefs may split a phase into sma
    kept across desktop restarts. Full spec in [Phase 6](#phase-6-start-page-in-the-panel-style-agreed-with-the-user-2026-12-12) below.
 7. **Default theme.** A tweaked Gruvbox Dark becomes FerroSchem's default UI theme with a matching
    canvas palette; today's blue theme stays as Ferro Blue. Full spec in [Phase 7](#phase-7-default-theme-agreed-with-the-user-2026-12-12) below.
+8. **Advanced waveform viewer.** Panel-style toolbar, stronger cursors, a saved measurement table,
+   spectrum and X-Y views, sweep families, digital lanes and buses, a saved view and live updates. Full
+   spec in [Phase 8](#phase-8-advanced-waveform-viewer-agreed-with-the-user-2026-12-12) below.
 
 ### Small session, after phase 1 (approved 2026-12-12)
 In this order:
@@ -454,6 +457,77 @@ Status: planned, starts after phase 6. This section is the full brief; it needs 
 3. Users who chose the blue theme on purpose are also stored as `ferro_dark`: is moving them to the new
    default acceptable?
 4. Keep a separate "Gruvbox" entry, now nearly the same as the default, or drop it?
+
+## Phase 8: Advanced waveform viewer (agreed with the user 2026-12-12)
+Status: planned, starts after phase 7. This section is the full brief; it needs nothing else from the chat.
+Describe features only: no product names in this plan, the code or commit messages (`cargo xtask brand-check`).
+
+### Today (`crates/ui-egui/src/waveform/`, `crates/waveform/`)
+- Stacked panes (`WaveformPaneConfig`), left and right Y axes, log X and Y, axis limit and tick dialogs
+  (`dialog.rs`), major and minor grid, legend, waveform theme menu (`WaveformThemeChoice`).
+- A and B cursors (`cursor_a`, `cursor_b`), attachable to a trace from its context menu, with a compact
+  readout (`drawer.rs` `show_compact_cursor_hud`, `measure.rs` `evaluate_cursors`). Hover readout of up to
+  six traces (`paint.rs`).
+- Box zoom, scroll and pinch zoom on X (Shift for Y), pan, double-click to fit, bounded zoom undo
+  (`interact.rs`, `ZoomSnapshot`).
+- Expressions (`expr.rs`, `expr_eval.rs`): arithmetic plus `abs`/`mag`, `db`, `ph`, `re`, `im`, `sqrt`,
+  `ln`, `d()` and `integ()`.
+- Measurements drawer (`drawer.rs` `show_measurements_drawer`): min, max, peak to peak, average and RMS over
+  the visible window; for AC traces DC gain, -3 dB point, unity-gain frequency and phase margin
+  (`analyze_bode`). Threshold crossings exist in `measure.rs` (`find_crossings`) but are not shown.
+- Corner overlays of compatible plots with colour by corner, overlay of an external `.raw`, OP table
+  (`op_table.rs`), export SVG, PNG and `.raw`, streaming min-max decimation for large files.
+- Gaps: the toolbar (`viewer.rs` `show_waveform_toolbar`) is text buttons ("Fit", "Undo Zoom", "Log X",
+  "Cursors", "Panel", "+ Expr", "+ Pane") unlike the rest of the app; cursors give no delta, slope or snap;
+  measurements are a fixed list, not saved; no spectrum, X-Y or sweep-family views; digital signals
+  (`SignalData::Digital`) get no hover readout or measurements; traces cannot be dragged between panes;
+  the view is not saved with the design.
+
+### Goals
+- A viewer good enough for daily analog and mixed-signal work without exporting data elsewhere.
+- Same look as the rest of the app: panel frame, icons, menus with shortcuts, theme tokens.
+- Everything measurable by hand (cursors) is also available as a saved measurement that updates on rerun.
+
+### Steps
+1. **Look and toolbar.** Icon buttons in the phase 5 style, grouped: View (Fit, Undo zoom, Log X, Grid),
+   Cursors, Traces (+ Expression, + Pane), Analyze, Export. Menus list every action with its shortcut;
+   new shortcuts for fit, zoom undo, cursors on/off and next/previous trace. Uses `components/menu.rs`.
+2. **Cursors.** Readout of each cursor's X and Y per trace, delta X, 1/delta X, delta Y and slope; snap
+   modes (free, nearest sample, next peak or valley, next rising or falling crossing of a level) using
+   `find_crossings`; horizontal Y cursors; a cursor table in the drawer; arrow keys nudge the active
+   cursor by one sample; pinned markers that label a point on a trace and stay until removed.
+3. **Measurement table.** Saved rows, each a measurement on a trace over the whole run or the cursor
+   window: rise and fall time (10-90 % by default), delay between two traces at a level, period,
+   frequency, duty cycle, overshoot, settling time to a band, slew rate, plus today's stats and AC
+   readouts. Rows recompute when the dataset changes (`dataset_revision`), show per corner when overlays
+   are on, and can be copied or exported as CSV. Computation lives in `crates/waveform` (`measure.rs`).
+4. **Analysis views.** Spectrum of a transient trace (FFT over the cursor window or the whole run, window
+   choice, resampling of the uneven timestep onto a uniform grid first) with THD and the harmonic list;
+   an X-Y pane mode that plots one trace against another; more expression functions (`exp`, `log10`,
+   `min`, `max`, `avg`, `rms` over a window, group delay).
+5. **Sweeps and comparison.** Stepped or parametric runs drawn as a family with a colour scale and a
+   legend of the swept value; click a curve to pick and highlight it; keep the previous run as a faint
+   reference trace to compare against after a change.
+6. **Digital and buses.** Logic lanes for digital signals with unknown and high-impedance states shown
+   in their own colour, hover readout, edge snapping for cursors; group signals into a bus shown as
+   hexadecimal, binary or decimal values.
+7. **Navigation and data.** An overview strip of the whole X range with the current view marked;
+   drag traces between panes and reorder or resize panes; a signal tree grouped by hierarchy with
+   search; CSV export of visible traces; copy the plot as an image; save the viewer layout (panes,
+   traces, axes, cursors, measurements) with the design (open question 1).
+8. **Live updates.** Traces fill in while a long simulation runs, where the simulator delivers partial
+   results; the view keeps its zoom while data arrives.
+9. Live check on desktop and web, dark and light themes; `STATUS.md`; handbook chapter.
+
+Tests stay within the `AGENTS.md` budget: one each for the new measurements (against a known waveform),
+the FFT on a pure tone, and loading a damaged saved view.
+
+### Open questions
+1. Saved view: inside the schematic file, or in a file next to it?
+2. Should saved measurements also be written as `.meas` lines in the netlist, so the simulator computes
+   them too?
+3. Is an eye diagram view in scope for this phase?
+4. Should digital lanes and buses (step 6) come before sweeps and comparison (step 5)?
 
 ## Compatibility rules
 - Control ids used by tests and the web bridge stay the same. New ids follow `<panel>.placement.<mode>`.
