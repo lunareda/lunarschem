@@ -238,7 +238,10 @@ pub fn command_catalog() -> Vec<CommandMeta> {
             mutates_document: false,
             params_schema: json!({
                 "type": "object",
-                "properties": { "format": { "type": "string", "enum": ["native", "xschem"] } }
+                "properties": {
+                    "format": { "type": "string", "enum": ["native", "xschem"] },
+                    "sheet": { "type": "string", "enum": ["shown", "top"] }
+                }
             }),
         },
         CommandMeta {

@@ -40,7 +40,7 @@ impl WorkspaceChangeKey {
         let tabs = ui
             .tab_summaries()
             .into_iter()
-            .map(|t| (t.id, t.revision, t.title, t.source_path, t.dirty))
+            .map(|t| (t.id, t.revision, t.file_title, t.source_path, t.dirty))
             .collect();
         Self {
             prefs: PersistedPreferences::from_ui(ui),
@@ -306,11 +306,16 @@ impl WebStorageHost {
         let mut persisted_tabs: Vec<PersistedTab> =
             Vec::with_capacity(summaries.len().min(MAX_PERSISTED_TABS));
 
+        // A tab's file holds its top sheet, also while a subcircuit is shown:
+        // `export_tab_text` exports that sheet, and `file_title` names it.
         for summary in summaries.into_iter().take(MAX_PERSISTED_TABS) {
             let format = summary
                 .source_path
                 .as_deref()
-                .map_or_else(|| infer_export_format(&summary.title), infer_export_format)
+                .map_or_else(
+                    || infer_export_format(&summary.file_title),
+                    infer_export_format,
+                )
                 .to_owned();
             let Ok(text) = ui.export_tab_text(summary.id, &format) else {
                 continue;
@@ -322,7 +327,7 @@ impl WebStorageHost {
                 .source_path
                 .as_deref()
                 .filter(|s| !s.trim().is_empty())
-                .unwrap_or(&summary.title)
+                .unwrap_or(&summary.file_title)
                 .to_owned();
 
             // Persist individual document so clicking it later in `Recent` restores it even
@@ -331,7 +336,7 @@ impl WebStorageHost {
                 let saved_doc = PersistedSavedDoc {
                     schema_version: STORAGE_SCHEMA_VERSION,
                     id: doc_id.clone(),
-                    name: summary.title.clone(),
+                    name: summary.file_title.clone(),
                     format: format.clone(),
                     text: text.clone(),
                 };
@@ -343,7 +348,7 @@ impl WebStorageHost {
             }
 
             persisted_tabs.push(PersistedTab {
-                title: summary.title,
+                title: summary.file_title,
                 source_path: summary.source_path,
                 format,
                 text,
@@ -966,6 +971,42 @@ C {custom_r.sym} 0 0 0 0 {name=R1 value=4.7k}
         storage.request_bootstrap(&ui);
         let _ = storage.pump_events(&mut ui, &mut file_host, &mut lib_host);
         (storage, ui)
+    }
+
+    #[test]
+    fn auto_save_inside_a_subcircuit_keeps_the_top_sheet_under_its_own_name() -> Result<(), String>
+    {
+        // Auto-save used to store the child sheet shown under the parent's path.
+        let backend = MemoryStorageBackend::new();
+        let (mut storage, mut ui) = booted_from(&backend);
+        let mut file_host = WebFileIoHost::new();
+        let mut lib_host = WebLibraryHost::new();
+        let top = "v {xschem version=3.4.8}\nC {subcell.sym} 100 100 0 0 {name=x1}\n";
+        ui.open_document("top.sch", top, Some("top.sch".to_owned()))?;
+        ui.register_schematic_text(
+            "subcell.sch",
+            "v {xschem version=3.4.8}\nN 0 0 40 0 {lab=SUB}\n",
+        )?;
+        ui.descend_hierarchy("x1")?;
+        ui.commit_wire(
+            Point::new(0.0, 200.0),
+            Point::new(40.0, 200.0),
+            WireElbowMode::HorizontalFirst,
+        );
+        storage.flush_now(&mut ui, &file_host, &lib_host);
+        let _ = storage.pump_events(&mut ui, &mut file_host, &mut lib_host);
+
+        let (_, mut reloaded) = booted_from(&backend);
+        let restored = reloaded
+            .tab_summaries()
+            .into_iter()
+            .find(|t| t.source_path.as_deref() == Some("top.sch"))
+            .ok_or("the tab of top.sch was not restored")?;
+        assert_eq!(restored.title, "top.sch");
+        let text = reloaded.export_tab_text(restored.id, "xschem")?;
+        assert!(text.contains("subcell.sym"), "the top sheet: {text}");
+        assert!(!text.contains("lab=SUB"), "not the child sheet: {text}");
+        Ok(())
     }
 
     #[test]

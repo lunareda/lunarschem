@@ -43,7 +43,7 @@ impl FerroSchemUi {
     /// Mark `tab_id` as cleanly saved (optionally updating its path and display filename).
     pub fn mark_tab_saved(&mut self, tab_id: u64, path: Option<String>) -> bool {
         if self.active_tab_id == tab_id {
-            self.saved_entry = self.session.history().current_id();
+            self.saved_entry = self.session.top_history_id();
             if let Some(p) = path {
                 let name = file_name_from_path(&p).to_owned();
                 self.session.document_name = Some(name.clone());
@@ -56,7 +56,7 @@ impl FerroSchemUi {
             if let TabSlot::Inactive(tab) = slot
                 && tab.id == tab_id
             {
-                tab.saved_entry = tab.session.history().current_id();
+                tab.saved_entry = tab.session.top_history_id();
                 if let Some(p) = path {
                     let name = file_name_from_path(&p).to_owned();
                     tab.session.document_name = Some(name.clone());
@@ -82,6 +82,9 @@ impl FerroSchemUi {
     /// Save `tab_id` without switching to it, and close it if `close` and the
     /// host reports that the file was written.
     pub(crate) fn save_tab(&mut self, tab_id: u64, close: bool) {
+        if self.refuse_save_below_top(tab_id) {
+            return;
+        }
         let Some((_, source_path)) = self.tab_document(tab_id) else {
             return;
         };
@@ -111,6 +114,9 @@ impl FerroSchemUi {
     }
 
     fn save_tab_as(&mut self, tab_id: u64, close: bool) {
+        if self.refuse_save_below_top(tab_id) {
+            return;
+        }
         let Some((session, _)) = self.tab_document(tab_id) else {
             return;
         };
@@ -133,6 +139,25 @@ impl FerroSchemUi {
                     is_symbol,
                 });
         }
+    }
+
+    /// Refuse to save `tab_id` while it shows a subcircuit, and say why.
+    ///
+    /// Saving there wrote the child sheet over the parent's file. Until each
+    /// sheet is saved to its own file, saving works only on the top sheet.
+    fn refuse_save_below_top(&mut self, tab_id: u64) -> bool {
+        let below_top = self
+            .tab_document(tab_id)
+            .is_some_and(|(session, _)| !session.hier_path().is_empty());
+        if below_top {
+            // An older save must not close a document that was not saved now.
+            self.pending_saves.remove(&tab_id);
+            self.toasts.push(
+                Severity::Warning,
+                "Go up to the top sheet to save this document.",
+            );
+        }
+        below_top
     }
 
     /// Record a new save of `tab_id`, replacing any earlier one.

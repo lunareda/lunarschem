@@ -213,10 +213,9 @@ fn a_new_tab_and_an_opened_document_and_a_sample_read_unchanged() -> Result<(), 
 }
 
 #[test]
-#[ignore = "known bug, fixed after phase 2: child edits are lost after ascending (plan/STATUS.md)"]
 fn a_child_edited_and_left_by_ascending_still_asks_before_the_root_closes() -> Result<(), String> {
     // The child edit lives only in the library, not in a file: the root tab must not
-    // read as saved after ascending. (Saving after child edits is a separate, later fix.)
+    // read as saved after ascending.
     let mut h = Harness::new();
     h.app.register_schematic_text("subcell.sch", SUB)?;
     h.app.load_document_text("top.sch", TOP)?;
@@ -231,5 +230,58 @@ fn a_child_edited_and_left_by_ascending_still_asks_before_the_root_closes() -> R
     h.idle(2);
     assert_eq!(dirty(&h, tab), Some(true), "changed after ascending");
     assert!(asks_to_close(&mut h, tab)?, "closing must ask first");
+    Ok(())
+}
+
+/// The save requests queued so far, as (path or suggested name, text).
+fn queued_saves(h: &mut Harness) -> Vec<(String, Option<String>)> {
+    h.app
+        .drain_platform_requests()
+        .into_iter()
+        .filter_map(|request| match request {
+            PlatformRequest::SaveFile { path, text, .. } => Some((path, Some(text))),
+            PlatformRequest::SaveFileAsDialog { suggested_name, .. } => {
+                Some((suggested_name, None))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn saving_inside_a_subcircuit_never_writes_the_child_over_the_parent_file() -> Result<(), String> {
+    // Save inside a child used to export the sheet shown to the tab's path,
+    // the parent's file.
+    let mut h = Harness::new();
+    let tab = h
+        .app
+        .open_document("top.sch", TOP, Some("/designs/top.sch".to_owned()))?;
+    h.app.register_schematic_text("subcell.sch", SUB)?;
+    h.idle(3);
+    h.app.descend_hierarchy("x1")?;
+    h.idle(2);
+    wire_at(&mut h, 200.0);
+    h.app.drain_platform_requests();
+
+    h.app.request_save();
+    h.app.request_save_as();
+    assert_eq!(
+        queued_saves(&mut h),
+        [],
+        "nothing is saved below the top sheet"
+    );
+    assert_eq!(dirty(&h, tab), Some(true));
+
+    h.app.ascend_hierarchy()?;
+    h.idle(2);
+    h.app.request_save();
+    match queued_saves(&mut h).as_slice() {
+        [(path, Some(text))] => {
+            assert_eq!(path, "/designs/top.sch");
+            assert!(text.contains("subcell.sym"), "the top sheet: {text}");
+            assert!(!text.contains("lab=SUB"), "not the child sheet: {text}");
+        }
+        other => return Err(format!("expected one save of the top sheet, got {other:?}")),
+    }
     Ok(())
 }

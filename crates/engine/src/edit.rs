@@ -418,16 +418,29 @@ impl Session {
                 .as_str()
                 .ok_or_else(|| EngineError::InvalidParams("`format` must be a string".into()))?,
         };
+        // The sheet shown by default; `top` is the sheet a tab's file holds.
+        let document = match params.get("sheet") {
+            None | Some(Value::Null) => &self.document,
+            Some(v) => match v.as_str() {
+                Some("shown") => &self.document,
+                Some("top") => self.top_document(),
+                _ => {
+                    return Err(EngineError::InvalidParams(
+                        "`sheet` must be \"shown\" or \"top\"".into(),
+                    ));
+                }
+            },
+        };
         let text = match format {
-            "native" => ferroschem_format::native::write_document(&self.document),
-            "xschem" => ferroschem_format::xschem::write_document(&self.document),
+            "native" => ferroschem_format::native::write_document(document),
+            "xschem" => ferroschem_format::xschem::write_document(document),
             other => {
                 return Err(EngineError::InvalidParams(format!(
                     "unsupported export format `{other}` (expected native or xschem)"
                 )));
             }
         };
-        let kind = match &self.document {
+        let kind = match document {
             Document::Schematic(_) => "schematic",
             Document::Symbol(_) => "symbol",
         };

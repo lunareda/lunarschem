@@ -144,13 +144,10 @@ impl WorkspaceTab {
     /// Human-visible tab title derived from `session.document_name`.
     #[must_use]
     pub fn title(&self) -> &str {
-        self.session.document_name.as_deref().unwrap_or(
-            if matches!(self.session.document, Document::Symbol(_)) {
-                "Untitled.fsym"
-            } else {
-                "Untitled.fsch"
-            },
-        )
+        self.session
+            .document_name
+            .as_deref()
+            .unwrap_or_else(|| untitled_name(&self.session.document))
     }
 
     /// True when the document is not as it was last loaded or saved.
@@ -160,12 +157,33 @@ impl WorkspaceTab {
     }
 }
 
+/// The name shown for a document that has none yet.
+fn untitled_name(document: &Document) -> &'static str {
+    if matches!(document, Document::Symbol(_)) {
+        "Untitled.fsym"
+    } else {
+        "Untitled.fsch"
+    }
+}
+
+/// Name of the file `session` saves to: its top sheet's, also while a
+/// subcircuit is shown.
+fn file_title(session: &Session) -> String {
+    session
+        .top_document_name()
+        .unwrap_or_else(|| untitled_name(session.top_document()))
+        .to_owned()
+}
+
 /// Read-only summary of one open workspace tab for Top App Bar rendering and tests.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TabSummary {
     pub index: usize,
     pub id: u64,
+    /// Name of the sheet shown.
     pub title: String,
+    /// Name of the tab's file, its top sheet, also while a subcircuit is shown.
+    pub file_title: String,
     pub source_path: Option<String>,
     pub dirty: bool,
     pub active: bool,
@@ -268,21 +286,17 @@ impl FerroSchemUi {
         for (index, slot) in self.tabs.iter().enumerate() {
             match slot {
                 TabSlot::Active { id } => {
-                    let default_title = if matches!(self.session.document, Document::Symbol(_)) {
-                        "Untitled.fsym"
-                    } else {
-                        "Untitled.fsch"
-                    };
                     let title = self
                         .session
                         .document_name
                         .as_deref()
-                        .unwrap_or(default_title)
+                        .unwrap_or_else(|| untitled_name(&self.session.document))
                         .to_owned();
                     out.push(TabSummary {
                         index,
                         id: *id,
                         title,
+                        file_title: file_title(&self.session),
                         source_path: self.source_path.clone(),
                         dirty: self.is_active_dirty(),
                         active: true,
@@ -294,6 +308,7 @@ impl FerroSchemUi {
                         index,
                         id: tab.id,
                         title: tab.title().to_owned(),
+                        file_title: file_title(&tab.session),
                         source_path: tab.source_path.clone(),
                         dirty: tab.is_dirty(),
                         active: false,
@@ -734,12 +749,14 @@ impl FerroSchemUi {
         true
     }
 
-    /// Export `tab_id`'s document text via `Session::execute("doc.export", ...)` in `format`
-    /// (`"native"` or `"xschem"`).
+    /// Export the text of `tab_id`'s file, its top sheet, via
+    /// `Session::execute("doc.export", ...)` in `format` (`"native"` or `"xschem"`).
     pub fn export_tab_text(&mut self, tab_id: u64, format: &str) -> Result<String, String> {
+        // The tab's file holds the top sheet, also while a subcircuit is shown.
+        let params = json!({ "format": format, "sheet": "top" });
         let val = if self.active_tab_id == tab_id {
             self.session
-                .execute("doc.export", &json!({ "format": format }))
+                .execute("doc.export", &params)
                 .map_err(|e| e.to_string())?
         } else {
             let mut found = None;
@@ -749,7 +766,7 @@ impl FerroSchemUi {
                 {
                     found = Some(
                         tab.session
-                            .execute("doc.export", &json!({ "format": format }))
+                            .execute("doc.export", &params)
                             .map_err(|e| e.to_string())?,
                     );
                     break;

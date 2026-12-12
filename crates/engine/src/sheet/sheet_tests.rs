@@ -75,7 +75,6 @@ fn editing_a_child_reads_changed_while_inside() -> TestResult {
 }
 
 #[test]
-#[ignore = "known bug, fixed after phase 2: child edits are lost after ascending (plan/STATUS.md)"]
 fn editing_a_child_reads_changed_while_inside_and_after_ascending() -> TestResult {
     let mut s = hierarchy()?;
     let saved = s.history().current_id().ok_or("no current entry")?;

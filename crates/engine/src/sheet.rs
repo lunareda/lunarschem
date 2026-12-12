@@ -26,26 +26,54 @@ pub(crate) struct HierarchyEntry {
 }
 
 impl Session {
-    /// Whether history reads as it did when the entry `id` was current:
-    /// either `id` is current now, or the root sheet's current entry is `id`,
-    /// no level below it has been edited, and no edited child has been left
-    /// by ascending since the document was loaded.
+    /// Whether the whole document reads as it did when the root sheet's entry
+    /// `id` was current: the root sheet stands on `id`, no level below it has
+    /// been edited, and no edited child has been left by ascending since the
+    /// document was loaded.
     ///
-    /// Known bug (`plan/STATUS.md`): each sheet has its own history, so after
-    /// ascending, child edits kept in the library are not noticed and this
-    /// answers `true` for the root's entry although they are in no file.
+    /// The saved mark is always a root entry: a tab's file holds the top sheet,
+    /// and saving is refused below it (`plan/STATUS.md`, data loss bug, step 1).
+    /// Child edits kept in the library on the way up are in no file, so they
+    /// read as changed until the document is loaded again.
     #[must_use]
     pub fn matches_history_entry(&self, id: EntryId) -> bool {
-        if self.history.current_id() == Some(id) {
-            return true;
+        if self.child_edits_kept {
+            return false;
         }
         let Some((root, between)) = self.hierarchy_stack.split_first() else {
-            return false;
+            return self.history.current_id() == Some(id);
         };
-        !self.child_edits_kept
-            && self.history.is_at_origin()
+        self.history.is_at_origin()
             && between.iter().all(|level| level.history.is_at_origin())
             && root.history.current_id() == Some(id)
+    }
+
+    /// The root sheet's current history entry: the mark to keep when the
+    /// document is saved, whichever sheet is shown.
+    #[must_use]
+    pub fn top_history_id(&self) -> Option<EntryId> {
+        self.hierarchy_stack
+            .first()
+            .map_or(&self.history, |root| &root.history)
+            .current_id()
+    }
+
+    /// The name of the top sheet, as [`Self::top_document`] is its document.
+    #[must_use]
+    pub fn top_document_name(&self) -> Option<&str> {
+        self.hierarchy_stack
+            .first()
+            .map_or(&self.document_name, |root| &root.document_name)
+            .as_deref()
+    }
+
+    /// The top sheet of the hierarchy, the one a tab's file holds. It is the
+    /// document shown unless the session has descended into a subcircuit.
+    #[must_use]
+    pub fn top_document(&self) -> &Document {
+        self.hierarchy_stack
+            .first()
+            .map_or(&self.document, |root| &root.document)
     }
 
     /// The document was replaced: nothing that belonged to the old one survives.
