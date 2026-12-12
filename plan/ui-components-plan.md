@@ -2,7 +2,7 @@
 
 Status: **Phases 1, 1.5 and 2 and the small session done (2026-12-12)**. Next: the data loss bug in `STATUS.md`, then schematic windows.
 Branch scope (user, 2026-12-12): every open item in `STATUS.md` up to and including phase 4, then phase 5
-(toolbar redesign) and phase 6 (start page). M11 (layout viewer, DRC/LVS/PEX) is out of scope for this branch.
+(toolbar redesign), phase 6 (start page) and phase 7 (default theme). M11 (layout viewer, DRC/LVS/PEX) is out of scope for this branch.
 Branch: `refactor/ui-components`.
 Input: a scout report and a direct read of all panel containers.
 
@@ -122,6 +122,8 @@ working and can be committed on its own. Coder briefs may split a phase into sma
 6. **Start page in the panel style.** Home's menu and cards use the schematic view's panel frame,
    header and colours; the menu folds to an icon rail; a one-line status summary; richer recent cards
    kept across desktop restarts. Full spec in [Phase 6](#phase-6-start-page-in-the-panel-style-agreed-with-the-user-2026-12-12) below.
+7. **Default theme.** A tweaked Gruvbox Dark becomes FerroSchem's default UI theme with a matching
+   canvas palette; today's blue theme stays as Ferro Blue. Full spec in [Phase 7](#phase-7-default-theme-agreed-with-the-user-2026-12-12) below.
 
 ### Small session, after phase 1 (approved 2026-12-12)
 In this order:
@@ -342,6 +344,78 @@ checked by screenshot.
 2. Desktop thumbnails: re-render from the file (planned) or store small PNGs next to `prefs.json`?
 3. Does Reset Layout also unfold the menu?
 4. Locate for a missing file: a file dialog, or only Remove?
+
+## Phase 7: Default theme (agreed with the user 2026-12-12)
+Status: planned, starts after phase 6. This section is the full brief; it needs nothing else from the chat.
+
+### Decisions
+- The new default UI theme is a lightly tweaked Gruvbox Dark, presented as FerroSchem's own theme.
+  Working name **FerroSchem Dark** (slug `ferroschem_dark`); see open question 1.
+- Today's blue `UiThemeId::FerroDark` stays as an option, renamed **Ferro Blue** (slug `ferro_blue`).
+- Gruvbox is MIT licensed: keep its licence notice and a credit (see Licence below).
+
+### Today
+- `crates/ui-egui/src/style/theme.rs`: `UiThemeId` has `FerroDark` (default, blue), `FerroLight`,
+  `Gruvbox`, `Solarized`; `UiTheme::from_id` holds the tokens. `Gruvbox` today: base `#282828`, card
+  `#32302f` at 92%, elevated `#3c3836`, border `#504945`, active border `#fabd2f`, text `#ebdbb2`, muted
+  `#a89984`, accent `#fe8019`, accent hover `#fabd2f`, success `#b8bb26`, danger `#fb4934`, corners 10/16.
+  Its selection fill is only 9% accent (`apply`), the weakest of all themes.
+- Canvas palettes are separate (`crates/render/src/palette.rs`, `PalettePreset::{DarkIc, LightCad,
+  Paper}`; default `DarkIc`, a cool `#12161c` background with cyan wires). The canvas selection colour is
+  hard-coded `#38bdf8` and net highlights use `HIGHLIGHT_PALETTE` (`canvas/overlay.rs`).
+- Saved theme: desktop `prefs.json` key `theme` (written even when never changed, so `ferro_dark` is in
+  most files), web `prefs_v1`, web bridge `set_theme`; all go through `UiThemeId::from_slug`.
+- `ATTRIBUTION.md` has no row for Gruvbox or Solarized, although both themes ship today.
+
+### Design
+- **UI tokens:** start from today's `Gruvbox` tokens. Tweaks: a slightly deeper base (`#1d2021`-`#282828`
+  range) so floating cards lift off it; card fill a step lighter than the base; `card_rounding` 8 and
+  `pill_rounding` 14 to match the other Ferro themes. Exact values are tuned by screenshot.
+- **States that must stand out on warm tones:** selection fill raised from 9% until selected rows clearly
+  read, while `text_primary` stays at 4.5:1 on it (the existing contrast test in `theme.rs` guards this);
+  hover border and focus ring in `accent_hover`; status colours (success, warning, danger, info) checked
+  against the card fill.
+- **Canvas palette:** a new `PalettePreset` (working name `FerroWarm`) that matches: background the theme
+  base, grid one step lighter, wires aqua or blue, symbols green, pins red, text `#ebdbb2`, annotations
+  purple / yellow. The canvas selection colour and the 8 net highlight colours move into the palette so each
+  palette picks ones that stand out; on the warm palette they must stay distinct from wires and symbols.
+- **Pairing:** the new theme and the new palette are the defaults for new users. Existing users keep the
+  palette they saved.
+- **Light variant:** recommended a warm light pair (Gruvbox Light base) as the new default's light mode;
+  today's cool Ferro Light stays (open question 2).
+
+### Migration
+- `from_slug("ferro_dark")` maps to the new default, because `ferro_dark` was written for everyone who never
+  picked a theme (open question 3). `ferro_blue`, `blue` map to Ferro Blue; `gruvbox` keeps working.
+- The web bridge and its tests accept the old and new slugs. A new slug is written on the next save.
+
+### Licence
+- `ATTRIBUTION.md`: rows for Gruvbox (MIT, Pavel Pertsev) and, while it ships, Solarized (MIT, Ethan
+  Schoonover), with the colour values used.
+- Their MIT notices in the repo's third-party licence notices (`NOTICE` or a `LICENSES/` file; follow
+  how the font licences are kept).
+- About page (`home/settings.rs`, "Open-Source Stack & Attributions"): one credit line each.
+- The theme list in the UI shows "FerroSchem Dark", not "Gruvbox", for the new default (brand rule in
+  `AGENTS.md`); the credit names Gruvbox.
+
+### Steps
+1. `UiThemeId`: add the new default, rename `FerroDark` to `FerroBlue`, slugs and aliases in `from_slug`,
+   `label`, `all()` order (new default first). Test: old slugs load the intended theme.
+2. Tokens for the new theme in `from_id` and its selection strength in `apply`; screenshots of the
+   workspace, floating panels, menus, dialogs and Home in dark.
+3. `PalettePreset::FerroWarm` in `crates/render/src/palette.rs`; move canvas selection and highlight colours
+   from `canvas/overlay.rs` into `LayerPalette`; default for new users. SVG/PNG export still works.
+4. Light variant, per the answer to open question 2.
+5. Attribution, licence notices and About credits.
+6. Live check desktop and web, every theme and palette pair at 1440x900; `STATUS.md`; handbook note.
+
+### Open questions
+1. Name: "FerroSchem Dark", "Ferro Dark" (reusing today's name for the new look), or something else?
+2. Light mode: a warm light variant of the new default, or keep pairing with today's Ferro Light?
+3. Users who chose the blue theme on purpose are also stored as `ferro_dark`: is moving them to the new
+   default acceptable?
+4. Keep a separate "Gruvbox" entry, now nearly the same as the default, or drop it?
+5. Should picking a UI theme also switch the canvas palette, or stay independent as today?
 
 ## Compatibility rules
 - Control ids used by tests and the web bridge stay the same. New ids follow `<panel>.placement.<mode>`.
