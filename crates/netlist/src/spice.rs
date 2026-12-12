@@ -3,6 +3,7 @@
 // Adapted from XSCHEM, Copyright (C) 1998-2026 Stefan Frederik Schippers (GPL-2.0-or-later)
 //! Flat and hierarchical SPICE netlist generator over [`ferroschem_core::Schematic`].
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
@@ -110,6 +111,8 @@ pub fn generate_spice_with_evaluator<'e>(
 
     let _ = writeln!(out, "** sch_path: {}", options.top_name);
 
+    let evaluated = evaluate_labels(schematic, &options.top_name, &mut state)?;
+    let schematic = evaluated.as_ref();
     let top_ignore_modes = classify_sheet_instances(schematic, &options.top_name, &mut state)?;
 
     // 1. Top-level header code (`type=netlist_commands` with `place=header`).
@@ -279,6 +282,45 @@ pub fn generate_spice_with_evaluator<'e>(
         globals,
         diagnostics: state.diagnostics,
     })
+}
+
+/// Net labels may be computed (`lab="tcleval(...)"`). Connectivity needs their values.
+fn evaluate_labels<'s>(
+    schematic: &'s Schematic,
+    sheet_name: &str,
+    state: &mut EmitState<'_, '_>,
+) -> Result<Cow<'s, Schematic>, NetlistError> {
+    let lvs_ignore = if state.effective_lvs_ignore { "1" } else { "0" };
+    let hier_path = state.hier_path();
+    let mut out = Cow::Borrowed(schematic);
+    for (idx, inst) in schematic.instances.iter().enumerate() {
+        let Some(label) = inst.props.get("lab") else {
+            continue;
+        };
+        if !state
+            .evaluator
+            .as_deref()
+            .is_some_and(|e| e.needs_eval(label))
+        {
+            continue;
+        }
+        let value = eval_inline_if_needed(
+            // The one setting of the netlister that labels ask for.
+            &label.replace("$lvs_ignore", lvs_ignore),
+            state.evaluator.as_deref_mut(),
+            idx,
+            Some(inst),
+            resolve_inst_symbol(inst, state.resolver),
+            sheet_name,
+            &hier_path,
+            state.options.strict_scripts,
+            &mut state.diagnostics,
+        )?;
+        if let Some(target) = out.to_mut().instances.get_mut(idx) {
+            target.props.set("lab", value.trim());
+        }
+    }
+    Ok(out)
 }
 
 fn resolve_netlist_options(
@@ -694,6 +736,10 @@ fn emit_sheet_instances(
         if sym_type == Some("netlist_commands") {
             continue;
         }
+        if !state.parent_stack.is_empty() && inst.props.get("only_toplevel").is_some_and(is_truthy)
+        {
+            continue;
+        }
 
         let env = SpiceFormatEnv {
             lvs_netlist: effective_lvs_netlist,
@@ -841,9 +887,11 @@ fn emit_subcircuit_recursive(
         .parent_stack
         .push((inst.props.clone(), template_props));
 
-    let sub_ignore_modes = classify_sheet_instances(target.schematic, &target.name, state)?;
+    let evaluated = evaluate_labels(target.schematic, &target.name, state)?;
+    let sheet = evaluated.as_ref();
+    let sub_ignore_modes = classify_sheet_instances(sheet, &target.name, state)?;
     let sub_graph = extract_connectivity_with_options(
-        target.schematic,
+        sheet,
         state.resolver,
         &ConnectivityOptions {
             lvs_ignore: state.effective_lvs_ignore,
@@ -894,7 +942,7 @@ fn emit_subcircuit_recursive(
     let _ = writeln!(out);
 
     emit_ports(
-        target.schematic,
+        sheet,
         &sub_graph,
         &target.name,
         &sub_ignore_modes,
@@ -903,7 +951,7 @@ fn emit_subcircuit_recursive(
     )?;
 
     let child_subckts = emit_sheet_instances(
-        target.schematic,
+        sheet,
         &sub_graph,
         &target.name,
         &sub_ignore_modes,
@@ -913,7 +961,7 @@ fn emit_subcircuit_recursive(
 
     let mut sub_arch = Vec::new();
     collect_netlist_commands_lines(
-        target.schematic,
+        sheet,
         &sub_graph,
         &target.name,
         CommandPlacement::AnyInSubckt,
@@ -922,7 +970,7 @@ fn emit_subcircuit_recursive(
         state,
         &mut sub_arch,
     )?;
-    if let Some(block) = target.schematic.netlist_blocks.get("spice") {
+    if let Some(block) = sheet.netlist_blocks.get("spice") {
         let hier_path = state.hier_path();
         let evaluated = eval_inline_if_needed(
             block,

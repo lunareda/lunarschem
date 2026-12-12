@@ -17,7 +17,7 @@ use ferroschem_web::storage::{MemoryStorageBackend, WebStorageHost};
 use serde_json::{Value, json};
 
 const CUSTOM_SYM: &str = "\
-v {xschem version=3.4.5 file_version=1.2}
+v {xschem version=3.4.8 file_version=1.2}
 G {}
 K {type=resistor
 format=\"@name @pinlist @value\"
@@ -31,7 +31,7 @@ B 5 -2.5 17.5 2.5 22.5 {name=M dir=inout}
 ";
 
 const CUSTOM_SCH: &str = "\
-v {xschem version=3.4.5 file_version=1.2}
+v {xschem version=3.4.8 file_version=1.2}
 G {}
 K {}
 V {}
@@ -768,7 +768,7 @@ fn bridge_supports_symbol_editor_make_symbol_and_edit_symbol() -> Result<(), Str
 
     // 2. Load a schematic with ports and run Make Symbol (`power_tb`), opening a symbol tab.
     let block_sch = "\
-v {xschem version=3.4.5 file_version=1.2}
+v {xschem version=3.4.8 file_version=1.2}
 G {}
 K {}
 V {}

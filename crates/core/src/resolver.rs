@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::document::{Instance, Schematic, Symbol};
+use crate::document::{Instance, Pin, PinDirection, Schematic, Symbol};
 
 /// Trait decoupling `L1` crates (`ferroschem-render`, `ferroschem-netlist`) from disk/network
 /// I/O so both native CLI and `wasm32` browser targets can supply symbols and subcircuit sheets.
@@ -294,6 +294,8 @@ pub fn resolve_subcircuit_sheet<'a>(
     let stem = norm
         .strip_suffix(".sym")
         .or_else(|| norm.strip_suffix(".fsym"))
+        .or_else(|| norm.strip_suffix(".sch"))
+        .or_else(|| norm.strip_suffix(".fsch"))
         .unwrap_or(&norm);
 
     for ext in [".sch", ".fsch"] {
@@ -309,7 +311,75 @@ pub fn resolve_subcircuit_sheet<'a>(
     None
 }
 
+/// `true` when an instance names a sheet instead of a symbol (`C {amp.sch} ...`).
+#[must_use]
+pub fn is_sheet_ref(symbol_ref: &str) -> bool {
+    let name = symbol_ref.trim();
+    name.ends_with(".sch") || name.ends_with(".fsch")
+}
+
+/// The pins of a sheet that is placed as its own symbol: one at every port, in file order.
+#[must_use]
+pub fn sheet_pins(sheet: &Schematic) -> Vec<Pin> {
+    let mut pins = Vec::new();
+    for inst in &sheet.instances {
+        let base = basename(&inst.symbol);
+        let dir = match base.rsplit_once('.').map_or(base, |(stem, _)| stem) {
+            "ipin" => PinDirection::In,
+            "opin" => PinDirection::Out,
+            "iopin" => PinDirection::InOut,
+            _ => continue,
+        };
+        let Some(label) = inst.props.get("lab").filter(|l| !l.trim().is_empty()) else {
+            continue;
+        };
+        let mut pin = Pin::new(label, dir, inst.pos);
+        for (key, value) in inst
+            .props
+            .iter()
+            .filter(|(k, _)| !matches!(*k, "name" | "lab"))
+        {
+            pin.props.set(key, value);
+        }
+        pins.push(pin);
+    }
+    pins
+}
+
+/// A cell can be placed both as a sheet and as a symbol, and both share one definition, so the
+/// pins must come in the order of the symbol. Pins that do not match keep their order.
+pub fn order_pins_like(pins: &mut [Pin], symbol_pins: &[Pin]) {
+    let place = |pin: &Pin| symbol_pins.iter().position(|p| p.name == pin.name);
+    if pins.len() == symbol_pins.len() && pins.iter().all(|pin| place(pin).is_some()) {
+        pins.sort_by_key(place);
+    }
+}
+
+/// The file behind a computed reference, when it can be read off without running a script:
+/// `tcleval([file join $dir amp.sym])` is `amp.sym`.
+#[must_use]
+pub fn static_symbol_ref(raw: &str) -> &str {
+    let name = raw.trim();
+    if !name.starts_with("tcleval(") {
+        return name;
+    }
+    let inner = name.trim_end_matches([')', ']', '}', '"', ' ']);
+    let last = inner
+        .rsplit(|c: char| c.is_whitespace() || matches!(c, '/' | '(' | '[' | '{' | ']' | '}'))
+        .next()
+        .unwrap_or_default();
+    let is_file = [".sym", ".fsym", ".sch", ".fsch"]
+        .iter()
+        .any(|ext| last.len() > ext.len() && last.ends_with(ext));
+    if is_file && !last.contains(['$', '@']) {
+        last
+    } else {
+        name
+    }
+}
+
 fn normalize_ref(raw: &str) -> String {
+    let raw = static_symbol_ref(raw);
     let replaced = raw.trim().replace('\\', "/");
     replaced.strip_prefix("./").unwrap_or(&replaced).to_owned()
 }

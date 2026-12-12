@@ -50,6 +50,17 @@ impl Properties {
         }
     }
 
+    /// Insert a pair read from a file. Of a repeated key the first value counts, as in xschem.
+    pub fn set_if_absent(&mut self, key: impl Into<String>, value: impl Into<String>) {
+        let key = key.into();
+        if self.get(&key).is_none() {
+            self.entries.push(Property {
+                key,
+                value: value.into(),
+            });
+        }
+    }
+
     /// Remove a key-value pair by key, returning its previous value if present,
     /// while preserving the relative order of all remaining entries.
     pub fn remove(&mut self, key: &str) -> Option<String> {
@@ -96,7 +107,7 @@ pub fn parse_template_props(template: &str) -> Properties {
 
         if !rest.starts_with('=') {
             if !key.is_empty() {
-                props.set(key, "");
+                props.set_if_absent(key, "");
             }
             continue;
         }
@@ -110,7 +121,7 @@ pub fn parse_template_props(template: &str) -> Properties {
         };
 
         if !key.is_empty() {
-            props.set(key, value);
+            props.set_if_absent(key, value);
         }
         rest = after;
     }
@@ -165,8 +176,9 @@ mod tests {
 
     #[test]
     fn parses_template_props_with_newlines_and_quotes() {
-        let props =
-            parse_template_props("name=l1 author=\"Stefan Schippers\"\nvalue=\"6.386\n+ TC1=0.1\"");
+        let props = parse_template_props(
+            "name=l1 name=l2 author=\"Stefan Schippers\"\nvalue=\"6.386\n+ TC1=0.1\"",
+        );
         assert_eq!(props.get("name"), Some("l1"));
         assert_eq!(props.get("author"), Some("Stefan Schippers"));
         assert_eq!(props.get("value"), Some("6.386\n+ TC1=0.1"));

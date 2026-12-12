@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use ferroschem_engine::Session;
+use ferroschem_engine::{ConnectivityDiagnostic, Session, describe_connectivity};
 use serde_json::{Value, json};
 
 use crate::assets::{
@@ -266,6 +266,24 @@ fn validate_split_filename(name: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Most warnings printed for one netlist.
+const MAX_WARNINGS: usize = 50;
+
+/// A part that was left out or a pin order that is not known must not go unnoticed.
+fn print_warnings(result: &Value) {
+    let Some(list) = result.get("diagnostics").and_then(Value::as_array) else {
+        return;
+    };
+    for item in list.iter().take(MAX_WARNINGS) {
+        let text = serde_json::from_value::<ConnectivityDiagnostic>(item.clone())
+            .map_or_else(|_| item.to_string(), |d| describe_connectivity(&d));
+        eprintln!("warning: {text}");
+    }
+    if list.len() > MAX_WARNINGS {
+        eprintln!("warning: and {} more", list.len() - MAX_WARNINGS);
+    }
+}
+
 pub(crate) fn run_netlist(args: &[String]) -> Result<(), String> {
     let parsed = parse_netlist_args(args)?;
     let (mut session, search_dirs, mut loaded_files) = open_session_from_file_with_project(
@@ -278,6 +296,10 @@ pub(crate) fn run_netlist(args: &[String]) -> Result<(), String> {
     )?;
 
     let result = netlist_session(&mut session, &search_dirs, &mut loaded_files, &parsed.opts)?;
+
+    if !parsed.json_output {
+        print_warnings(&result);
+    }
 
     if parsed.opts.split_files
         && matches!(

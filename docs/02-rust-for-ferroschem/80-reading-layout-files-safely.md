@@ -1,4 +1,4 @@
-# Chapter 70: Reading Layout Files Safely
+# Chapter 80: Reading Layout Files Safely
 
 Code: `crates/layout-view`. Decision: [ADR 0020](../../plan/adr/0020-layout-view-and-verify-crates.md).
 Background: [Layout and Physical Verification](../01-eda-and-xschem/06-layout-and-physical-verification.md).

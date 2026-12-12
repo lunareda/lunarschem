@@ -7,7 +7,7 @@ use super::*;
 use crate::bridge::{WebHosts, handle_web_platform_requests};
 
 const SAMPLE_SYM: &str = "\
-v {xschem version=3.4.5 file_version=1.2}
+v {xschem version=3.4.8 file_version=1.2}
 G {}
 K {type=resistor
 format=\"@name @pinlist @value\"
@@ -21,7 +21,7 @@ B 5 -2.5 17.5 2.5 22.5 {name=M dir=inout}
 ";
 
 const SAMPLE_SCH: &str = "\
-v {xschem version=3.4.5 file_version=1.2}
+v {xschem version=3.4.8 file_version=1.2}
 G {}
 K {}
 V {}

@@ -130,6 +130,9 @@ fn parse_schematic_children(
                 let (k, v) = parse_kv_pair(tail, "netlist_block")?;
                 sch.netlist_blocks.set(k, v);
             }
+            "wire_labels" => {
+                sch.wire_labels_cached = parse_single_atom(tail, "wire_labels")? == "cached";
+            }
             "wire" => sch.wires.push(parse_wire(tail)?),
             "instance" => sch.instances.push(parse_instance(tail, limits)?),
             other => parse_graphic_child(other, tail, &mut sch.graphics, limits)?,

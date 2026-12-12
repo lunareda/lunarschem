@@ -3,6 +3,7 @@
 //! [`ScriptVfs`], [`ScriptHost`], and `ferroschem_core::InlineEvaluator`.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 #[cfg(feature = "compat-xschem")]
 use ferroschem_core::Properties;
@@ -135,6 +136,7 @@ impl ScriptRuntime {
             runtime: self,
             vfs,
             host,
+            includes: BTreeMap::new(),
         }
     }
 
@@ -257,7 +259,14 @@ pub struct RuntimeEvaluator<'a> {
     runtime: &'a mut ScriptRuntime,
     vfs: &'a dyn ScriptVfs,
     host: &'a mut dyn ScriptHost,
+    /// Every instance of a cell asks for the same file again.
+    includes: BTreeMap<String, Option<Arc<str>>>,
 }
+
+/// Largest included SPICE file read to find the order of its pins.
+const MAX_INCLUDE_BYTES: usize = 64 * 1024 * 1024;
+/// Most included files kept at once.
+const MAX_INCLUDES: usize = 256;
 
 impl InlineEvaluator for RuntimeEvaluator<'_> {
     fn needs_eval(&self, input: &str) -> bool {
@@ -271,6 +280,21 @@ impl InlineEvaluator for RuntimeEvaluator<'_> {
         }
         let _ = input;
         false
+    }
+
+    fn read_include(&mut self, path: &str) -> Option<Arc<str>> {
+        if let Some(known) = self.includes.get(path) {
+            return known.clone();
+        }
+        let text = self
+            .vfs
+            .read_to_string(path, MAX_INCLUDE_BYTES)
+            .ok()
+            .map(Arc::from);
+        if self.includes.len() < MAX_INCLUDES {
+            self.includes.insert(path.to_owned(), text.clone());
+        }
+        text
     }
 
     fn eval_inline(&mut self, input: &str, ctx: &EvalContext<'_>) -> Result<String, String> {
@@ -385,6 +409,11 @@ impl ScriptHost for ContextScriptHost<'_, '_> {
     fn get_setting(&self, key: &str) -> Option<String> {
         if let Some(val) = self.outer.get_setting(key) {
             return Some(val);
+        }
+        if matches!(key, "schname" | "current_name")
+            && let Some(name) = self.ctx.schematic_name
+        {
+            return Some(name.to_owned());
         }
         if key == "sim_sch_path" {
             return Some(self.ctx.hier_path.to_owned());

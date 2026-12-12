@@ -116,6 +116,16 @@ pub fn derive_bus_tap_label(bus_net: &str, tap_lab: &str) -> Option<String> {
     Some(format!("{base}{tap}"))
 }
 
+/// A name that is not a bus expression (`bat(0v)`, `D[width-1:0]`) is one plain name, as in
+/// xschem. The limits still count.
+fn expand_or_literal(expr: &str) -> Result<Vec<String>, NetlistError> {
+    match expand_label(expr) {
+        Ok(label) => Ok(label.items),
+        Err(NetlistError::BusSyntax { .. }) => Ok(vec![expr.trim().to_owned()]),
+        Err(other) => Err(other),
+    }
+}
+
 /// Distribute `net_expr` signals across `instance_expr` × `pin_expr` following xschem's
 /// vectorized instance pin rules (`(idx * P + l) % N` when `M * P` is an integer
 /// multiple of `N`, covering 1-to-1, per-instance pin bus, scalar broadcast, and
@@ -125,9 +135,9 @@ pub fn map_pin_bus_to_instances(
     pin_expr: &str,
     net_expr: &str,
 ) -> Result<Vec<InstanceBusPin>, NetlistError> {
-    let instances = expand_label(instance_expr)?.items;
-    let pins = expand_label(pin_expr)?.items;
-    let nets = expand_label(net_expr)?.items;
+    let instances = expand_or_literal(instance_expr)?;
+    let pins = expand_or_literal(pin_expr)?;
+    let nets = expand_or_literal(net_expr)?;
 
     let m = instances.len();
     let p = pins.len();

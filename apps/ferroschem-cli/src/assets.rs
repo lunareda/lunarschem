@@ -126,6 +126,10 @@ pub(crate) fn autoload_symbol_ref(
     if !loaded_files.insert(format!("sym:{sym_ref}")) {
         return Ok(());
     }
+    // A sheet placed as a symbol takes its pin order from the symbol next to it.
+    if let Some(stem) = sym_ref.strip_suffix(".sch") {
+        autoload_symbol_ref(session, &format!("{stem}.sym"), search_dirs, loaded_files)?;
+    }
     let Some(path) = find_asset_file(search_dirs, sym_ref) else {
         return Ok(());
     };
@@ -157,7 +161,7 @@ pub(crate) fn autoload_referenced_symbols(
         if loaded_files.len() >= MAX_AUTOLOAD_FILES {
             break;
         }
-        let Some(sym_ref) = item.as_str() else {
+        let Some(sym_ref) = item.as_str().map(ferroschem_engine::static_symbol_ref) else {
             continue;
         };
         autoload_symbol_ref(session, sym_ref, search_dirs, loaded_files)?;
@@ -223,7 +227,11 @@ pub(crate) fn autoload_subcircuit_for_instance(
     if let Some(explicit) = entry.get("schematic").and_then(Value::as_str) {
         candidates.push(explicit.to_owned());
     }
-    if let Some(sym) = entry.get("symbol").and_then(Value::as_str) {
+    if let Some(sym) = entry
+        .get("symbol")
+        .and_then(Value::as_str)
+        .map(ferroschem_engine::static_symbol_ref)
+    {
         let stem = sym
             .strip_suffix(".sym")
             .or_else(|| sym.strip_suffix(".fsym"))
@@ -264,7 +272,7 @@ fn autoload_symbols_for_sheet(
         .map(|sch| {
             sch.instances
                 .iter()
-                .map(|i| i.symbol.as_str())
+                .map(|i| ferroschem_engine::static_symbol_ref(&i.symbol))
                 .collect::<Vec<_>>()
         })
         .unwrap_or_default();
@@ -337,10 +345,16 @@ fn queue_subcircuit_candidates(
         if let Some(explicit) = entry.get("schematic").and_then(Value::as_str) {
             candidates.push(explicit.to_owned());
         }
-        if let Some(sym) = entry.get("symbol").and_then(Value::as_str) {
+        if let Some(sym) = entry
+            .get("symbol")
+            .and_then(Value::as_str)
+            .map(ferroschem_engine::static_symbol_ref)
+        {
             let stem = sym
                 .strip_suffix(".sym")
                 .or_else(|| sym.strip_suffix(".fsym"))
+                .or_else(|| sym.strip_suffix(".sch"))
+                .or_else(|| sym.strip_suffix(".fsch"))
                 .unwrap_or(sym);
             candidates.push(format!("{stem}.sch"));
             candidates.push(format!("{stem}.fsch"));

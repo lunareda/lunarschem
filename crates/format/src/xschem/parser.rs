@@ -47,6 +47,32 @@ impl<'a> Cursor<'a> {
         }
     }
 
+    /// Every record goes on with a number or a `{...}` block.
+    fn at_record_field(&self) -> bool {
+        let rest = self.rest.trim_start_matches([' ', '\t', '\r']);
+        let word = rest
+            .split([' ', '\t', '\r', '\n', '{'])
+            .next()
+            .unwrap_or_default();
+        rest.starts_with('{') || word.parse::<f64>().is_ok()
+    }
+
+    /// Skip the rest of a line, and the whole of any `{...}` block that starts on it.
+    fn skip_unknown_record(&mut self) -> Result<(), FormatError> {
+        loop {
+            match self.rest.find(['\n', '{']) {
+                Some(pos) if self.rest[pos..].starts_with('{') => {
+                    self.rest = &self.rest[pos..];
+                    self.read_braced()?;
+                }
+                _ => {
+                    self.skip_to_end_of_line();
+                    return Ok(());
+                }
+            }
+        }
+    }
+
     /// Read the next single-character record tag (`v`, `K`, `L`, `B`, `T`, `N`, `C`, etc.),
     /// returning `None` at end-of-input.
     fn next_tag(&mut self) -> Option<char> {
@@ -156,6 +182,19 @@ fn extract_version_comment(raw: &str) -> String {
     raw.to_owned()
 }
 
+/// Was this file last written by xschem? It writes the net a wire was on into `lab=` and never
+/// reads it back. FerroSchem writes version 3.4.8 with file version 1.2, where xschem has 1.3
+/// since 3.4.8; a header without file version was written by hand or by another tool.
+fn is_written_by_xschem(header: &str) -> bool {
+    let first = header.lines().next().unwrap_or_default();
+    let field = |key: &str| first.split_whitespace().find_map(|w| w.strip_prefix(key));
+    match field("file_version=") {
+        None => false,
+        Some("1.2") => !field("version=").is_some_and(|v| v.starts_with("3.4.8")),
+        Some(_) => true,
+    }
+}
+
 /// Intermediate accumulator capable of collecting records for either a [`Symbol`]
 /// or a [`Schematic`].
 #[derive(Default)]
@@ -167,6 +206,7 @@ struct RawRecordSet {
     pin_rects: Vec<Rect>,
     graphics: Graphics,
     wires: Vec<Wire>,
+    wire_labels_cached: bool,
     instances: Vec<Instance>,
 }
 
@@ -213,6 +253,7 @@ impl RawRecordSet {
             props: self.props,
             comment: self.comment,
             netlist_blocks: self.netlist_blocks,
+            wire_labels_cached: self.wire_labels_cached,
         }
     }
 }
@@ -221,6 +262,7 @@ impl RawRecordSet {
 /// `> 0` = inside a `[...]` inline embedded symbol block).
 fn parse_records(cursor: &mut Cursor<'_>, depth: usize) -> Result<RawRecordSet, FormatError> {
     let mut out = RawRecordSet::default();
+    let mut has_header = false;
 
     while let Some(tag) = cursor.next_tag() {
         cursor.records_read += 1;
@@ -231,6 +273,11 @@ fn parse_records(cursor: &mut Cursor<'_>, depth: usize) -> Result<RawRecordSet, 
             });
         }
 
+        if has_header && tag != ']' && tag != '[' && tag != '#' && !cursor.at_record_field() {
+            // A line of text that happens to start with `T` or `N`.
+            cursor.skip_unknown_record()?;
+            continue;
+        }
         match tag {
             ']' if depth > 0 => {
                 cursor.skip_to_end_of_line();
@@ -243,6 +290,8 @@ fn parse_records(cursor: &mut Cursor<'_>, depth: usize) -> Result<RawRecordSet, 
             'v' => {
                 let raw = cursor.read_braced()?;
                 out.comment = extract_version_comment(&raw);
+                out.wire_labels_cached = is_written_by_xschem(&raw);
+                has_header = true;
             }
             'K' => {
                 out.props = cursor.read_props()?;
@@ -373,6 +422,11 @@ fn parse_records(cursor: &mut Cursor<'_>, depth: usize) -> Result<RawRecordSet, 
             }
             'T' => {
                 let text = cursor.read_braced()?;
+                if has_header && !cursor.at_record_field() {
+                    // A `}` inside the text has ended it too early. xschem leaves it out too.
+                    cursor.skip_unknown_record()?;
+                    continue;
+                }
                 let x = cursor.read_f64()?;
                 let y = cursor.read_f64()?;
                 let rot = cursor.read_rotation()?;
@@ -453,6 +507,17 @@ fn parse_records(cursor: &mut Cursor<'_>, depth: usize) -> Result<RawRecordSet, 
                 cursor.skip_to_end_of_line();
                 let embedded_records = parse_records(cursor, next_depth)?;
                 last_inst.embedded_symbol = Some(embedded_records.into_symbol());
+                continue;
+            }
+            // xschem skips lines it does not know, such as notes typed into the file. Without
+            // a header before them this is some other kind of file.
+            '{' if has_header => {
+                return Err(FormatError::Syntax(
+                    "a `{...}` block without a record tag".into(),
+                ));
+            }
+            _ if has_header => {
+                cursor.skip_unknown_record()?;
                 continue;
             }
             other => {
@@ -691,6 +756,21 @@ value="
         assert_eq!(sch.instances.len(), 1);
         assert_eq!(sch.instances[0].instance_name(), Some("Simulator"));
         assert_eq!(sch.instances[0].props.get("value"), Some("\n.op\n"));
+        Ok(())
+    }
+
+    #[test]
+    fn skips_notes_typed_into_a_file_but_not_other_files() -> Result<(), FormatError> {
+        let text = "v {xschem version=3.4.7 file_version=1.2}\n* a note {of two\nlines}\n}\n\
+                    The supply is here.\nN 0 0 10 0 {lab=A}\n";
+        let sch = parse_schematic(text)?;
+        assert_eq!(sch.wires.len(), 1);
+        // Labels on wires in such a file are notes, also after saving it.
+        assert!(sch.wire_labels_cached);
+        let again = parse_schematic(&crate::xschem::write_schematic(&sch))?;
+        assert_eq!(again, sch);
+        assert!(parse_schematic("* not a schematic\n").is_err());
+        assert!(parse_schematic("v {xschem version=3.4.7}\nN 0 0 x 0 {}\n").is_err());
         Ok(())
     }
 

@@ -259,6 +259,11 @@ impl Session {
         let target = self.resolve_prop_target(params)?;
 
         self.props_mut_for_target(target)?.set(&key, &value);
+        if let (PropTarget::Wire(idx), "lab", Document::Schematic(sch)) =
+            (target, key.as_str(), &mut self.document)
+        {
+            sch.mark_wire_label(idx);
+        }
         self.commit_edit(format!("Set {key}"), "sch.prop.set", false, 1);
 
         Ok(json!({

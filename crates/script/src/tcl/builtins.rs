@@ -87,6 +87,16 @@ pub(super) fn dispatch_builtin(
         "regexp" => cmd_regexp(interp, args),
         "regsub" => cmd_regsub(interp, args),
         "file" => cmd_file(args, vfs),
+        "abs_sym_path" => Ok(cmd_abs_sym_path(interp, args, vfs)),
+        "read_data" | "read_data_nonewline" => {
+            let path = args.first().map_or("", String::as_str);
+            let text = vfs.read_to_string(path, MAX_DATA_FILE_BYTES)?;
+            Ok(if name == "read_data" {
+                text
+            } else {
+                text.strip_suffix('\n').unwrap_or(&text).to_owned()
+            })
+        }
         "info" => cmd_info(interp, args, vfs),
         "pwd" => Ok(vfs.current_dir()),
         "source" => cmd_source(interp, args, vfs, host),
@@ -1165,6 +1175,36 @@ fn cmd_regsub(interp: &mut TclInterp, args: &[String]) -> Result<String, ScriptE
     } else {
         Ok(replaced)
     }
+}
+
+/// Largest file that `read_data` puts into a netlist.
+const MAX_DATA_FILE_BYTES: usize = 16 * 1024 * 1024;
+
+/// xschem's `abs_sym_path file ?extension?`: the file in the library folders.
+fn cmd_abs_sym_path(interp: &TclInterp, args: &[String], vfs: &dyn ScriptVfs) -> String {
+    let mut file = args.first().cloned().unwrap_or_default();
+    if let Some(ext) = args.get(1).filter(|e| !e.is_empty()) {
+        let tail = file.rfind('/').map_or(0, |i| i + 1);
+        if let Some(dot) = file.get(tail..).and_then(|t| t.rfind('.')) {
+            file.truncate(tail + dot);
+        }
+        file.push_str(ext);
+    }
+    if file.is_empty() || file.starts_with('/') || file.contains("://") {
+        return file;
+    }
+    let here = vfs.current_dir();
+    let paths = interp.get_global("XSCHEM_LIBRARY_PATH").unwrap_or_default();
+    let local = format!("{here}/{}", file.trim_start_matches("./"));
+    std::iter::once(local.clone())
+        .chain(
+            paths
+                .split(':')
+                .filter(|dir| !dir.is_empty())
+                .map(|dir| format!("{dir}/{file}")),
+        )
+        .find(|path| vfs.exists(path))
+        .unwrap_or(local)
 }
 
 fn cmd_file(args: &[String], vfs: &dyn ScriptVfs) -> Result<String, ScriptError> {

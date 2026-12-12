@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 
 use ferroschem_core::{
     EvalContext, InlineEvaluator, Instance, Pin, Properties, Symbol, instance_schematic_ref,
-    is_generator_ref, parse_template_props,
+    is_generator_ref, parse_template_props, sim_pin_order, static_symbol_ref,
 };
 
 use crate::NetlistError;
@@ -127,7 +127,7 @@ pub fn symbol_cell_name(symbol_ref: &str) -> &str {
 #[must_use]
 pub fn instance_symbol_ref(inst: &Instance) -> Cow<'_, str> {
     let Some(sheet) = instance_schematic_ref(&inst.symbol, &inst.props) else {
-        return Cow::Borrowed(&inst.symbol);
+        return Cow::Borrowed(static_symbol_ref(&inst.symbol));
     };
     if is_generator_ref(&sheet) {
         // `gen.tcl(buf,4)` is the cell `gen_tcl_buf_4`.
@@ -232,8 +232,14 @@ pub fn subcircuit_port_names(sym: &Symbol, lvs_netlist: bool) -> Vec<String> {
                 }
                 if paren_depth == 0 {
                     let is_second_at = token_end == idx + ch.len_utf8() && next_ch == '@';
-                    let is_token_char =
-                        next_ch.is_ascii_alphanumeric() || matches!(next_ch, '_' | '#' | ':');
+                    // `@@A[3:0]` names a bus pin.
+                    let in_bus_pin = format_str
+                        .get(idx..next_idx)
+                        .is_some_and(|t| t.starts_with("@@") && !t.ends_with(']'))
+                        && matches!(next_ch, '[' | ']' | ',' | '.' | '*' | '-');
+                    let is_token_char = next_ch.is_ascii_alphanumeric()
+                        || matches!(next_ch, '_' | '#' | ':')
+                        || in_bus_pin;
                     if !is_second_at && !is_token_char {
                         followed_by_boundary = next_ch.is_ascii_whitespace()
                             || next_ch == '@'
@@ -274,7 +280,7 @@ pub fn subcircuit_port_names(sym: &Symbol, lvs_netlist: bool) -> Vec<String> {
                     let pin_expr = name.get(1..).unwrap_or("");
                     let pin_ref = pin_expr.split(':').next().unwrap_or(pin_expr);
                     let pin = if let Ok(pidx) = pin_ref.parse::<usize>() {
-                        sym.pins.get(pidx)
+                        pin_at(sym, pidx).and_then(|i| sym.pins.get(i))
                     } else {
                         sym.pins.iter().find(|p| p.name == pin_ref)
                     };
@@ -292,7 +298,7 @@ pub fn subcircuit_port_names(sym: &Symbol, lvs_netlist: bool) -> Vec<String> {
         }
     }
 
-    if ports.is_empty() {
+    if ports.is_empty() && fmt.is_none() {
         append_all_symbol_pins(sym, &mut ports);
         if let Some(extra) = sym.props.get("extra") {
             for tok in extra.split_whitespace() {
@@ -304,9 +310,19 @@ pub fn subcircuit_port_names(sym: &Symbol, lvs_netlist: bool) -> Vec<String> {
     ports
 }
 
+/// The pin that `@#n` means: the numbering follows the order of the netlist.
+fn pin_at(sym: &Symbol, number: usize) -> Option<usize> {
+    sim_pin_order(sym.pins.iter().map(|p| &p.props))
+        .get(number)
+        .copied()
+}
+
 fn append_all_symbol_pins(sym: &Symbol, out: &mut Vec<String>) {
     let mut seen_pins = BTreeSet::new();
-    for pin in &sym.pins {
+    for index in sim_pin_order(sym.pins.iter().map(|p| &p.props)) {
+        let Some(pin) = sym.pins.get(index) else {
+            continue;
+        };
         if is_pin_spice_ignored(pin) || !seen_pins.insert(pin.name.as_str()) {
             continue;
         }
@@ -326,38 +342,56 @@ fn append_expanded_signal(raw: &str, out: &mut Vec<String>) {
     }
 }
 
-/// Extract ordered port names from an inline `.subckt <cell_name> <p1> <p2> ...` definition
-/// inside `spice_sym_def`, stopping before `key=value` parameters.
+/// Ordered port names of the `.subckt <cell_name> <p1> <p2> ...` line in `sym_def`, up to the
+/// parameters. Continuation lines count.
 #[must_use]
 pub fn extract_sym_def_subckt_ports(sym_def: &str, cell_name: &str) -> Option<Vec<String>> {
-    for line in sym_def.lines() {
-        let trimmed = line.trim();
-        let mut parts = trimmed.split_whitespace();
-        let Some(kw) = parts.next() else {
-            continue;
-        };
-        if !kw.eq_ignore_ascii_case(".subckt") {
-            continue;
-        }
-        let Some(name) = parts.next() else {
-            continue;
-        };
-        if !name.eq_ignore_ascii_case(cell_name) && !name.eq_ignore_ascii_case("@symname") {
+    let mut lines = sym_def.lines();
+    while let Some(line) = lines.next() {
+        let mut parts = line.split_whitespace();
+        if !parts
+            .next()
+            .is_some_and(|kw| kw.eq_ignore_ascii_case(".subckt"))
+            || !parts.next().is_some_and(|name| {
+                name.eq_ignore_ascii_case(cell_name) || name.eq_ignore_ascii_case("@symname")
+            })
+        {
             continue;
         }
-        let mut ports = Vec::new();
-        for tok in parts {
-            if tok.starts_with('*') || tok.starts_with(';') {
+        let mut words: Vec<&str> = parts.collect();
+        for more in lines.by_ref() {
+            match more.trim_start().strip_prefix('+') {
+                Some(rest) => words.extend(rest.split_whitespace()),
+                None if more.trim_start().starts_with('*') => {}
+                None => break,
+            }
+        }
+        let mut ports: Vec<String> = Vec::new();
+        for word in words {
+            if word.starts_with(['*', ';']) || word.eq_ignore_ascii_case("params:") {
                 break;
             }
-            if tok.contains('=') {
+            if word.contains('=') {
+                // `w = 1` leaves the name of the parameter behind.
+                if word.starts_with('=') {
+                    ports.pop();
+                }
                 break;
             }
-            ports.push(tok.to_owned());
+            ports.push(word.to_owned());
         }
         return Some(ports);
     }
     None
+}
+
+/// The file of a definition that is only `.include <file>`.
+fn included_file(sym_def: &str) -> Option<&str> {
+    let line = sym_def.trim();
+    let (keyword, file) = line.split_once(char::is_whitespace)?;
+    (keyword.eq_ignore_ascii_case(".include") && !file.trim().contains('\n'))
+        .then(|| file.trim().trim_matches(['"', '\'']))
+        .filter(|f| !f.is_empty())
 }
 
 /// Expand `inst` into zero or more SPICE lines using `format=` (or default subcircuit
@@ -561,10 +595,46 @@ fn format_spice_instance_inner<'e>(
     let model_or_cell = resolve_prop(inst, sym, &template_props, "model")
         .filter(|m| !m.trim().is_empty())
         .unwrap_or_else(|| symbol_cell_name(&symbol_ref));
-    let sym_def_ports = sym_def_raw.and_then(|def| {
-        extract_sym_def_subckt_ports(def, model_or_cell)
-            .or_else(|| extract_sym_def_subckt_ports(def, symbol_cell_name(&symbol_ref)))
-    });
+    let ports_of = |text: &str| {
+        extract_sym_def_subckt_ports(text, model_or_cell)
+            .or_else(|| extract_sym_def_subckt_ports(text, symbol_cell_name(&symbol_ref)))
+    };
+    let mut sym_def_ports = sym_def_raw.and_then(ports_of);
+    if sym_def_ports.is_none()
+        && let Some(def) = sym_def_raw
+        && def.to_ascii_lowercase().contains(".include")
+    {
+        // The pins of the instance must follow the order of the file, not of the symbol.
+        let expanded = expand_spice_attr_with_eval(
+            def,
+            instance_index,
+            inst,
+            sym,
+            graph,
+            schematic_name,
+            spiceprefix_enabled,
+            hier_path,
+            evaluator.as_deref_mut(),
+            strict_scripts,
+            diagnostics,
+        )?;
+        if let Some(file) = included_file(&expanded) {
+            sym_def_ports = evaluator
+                .as_deref_mut()
+                .and_then(|e| e.read_include(file))
+                .and_then(|text| ports_of(&text));
+            if sym_def_ports.is_none() {
+                diagnostics.push(ConnectivityDiagnostic::ScriptEvalError {
+                    instance_index,
+                    instance_name: inst.instance_name().map(str::to_owned),
+                    expr: expanded.trim().to_owned(),
+                    message: format!(
+                        "no `.subckt {model_or_cell}` could be read there, so the order of the pins is not checked"
+                    ),
+                });
+            }
+        }
+    }
 
     let is_netlist_cmd = sym_type == Some("netlist_commands");
     let mut lines = Vec::new();
@@ -917,8 +987,11 @@ fn expand_format_string_inner(
 
     while let Some((idx, ch)) = chars.next() {
         if ch == '\\' {
-            if let Some((_, next_ch)) = chars.next() {
-                out.push(next_ch);
+            match chars.next() {
+                // A backslash at the end of a line joins it with the next one.
+                Some((_, '\n')) => out.push(' '),
+                Some((_, next_ch)) => out.push(next_ch),
+                None => {}
             }
             continue;
         }
@@ -1000,10 +1073,41 @@ fn expand_format_string_inner(
             continue;
         }
         let name = raw_token.get(1..).unwrap_or("");
+        if depth > 0 && is_plain_text(ch, name, input == raw_token, ctx) {
+            out.push_str(raw_token);
+            if consumed_delim {
+                out.push('\\');
+            }
+            continue;
+        }
         resolve_spice_token(ch, name, ctx, depth, active_tokens, &mut out);
     }
 
     out
+}
+
+/// Inside a value only the names that this instance or the netlister knows are tokens. The rest
+/// is text: `@m1[id]` belongs to the simulator and `600@100` is a ferrite bead. A value that is
+/// nothing but an unknown token (`model=@modn`) is a parameter nobody has given, so it is empty.
+fn is_plain_text(prefix: char, name: &str, alone: bool, ctx: &FormatContext<'_>) -> bool {
+    let is_command = ctx.sym.props.get("type").map(str::trim) == Some("netlist_commands");
+    (is_command || (prefix == '@' && !alone))
+        && !matches!(
+            name,
+            "name"
+                | "pinlist"
+                | "savecurrent"
+                | "lvs_ignore"
+                | "spiceprefix"
+                | "symname"
+                | "symname_ext"
+                | "schname"
+                | "schname_ext"
+                | "index"
+                | "path"
+        )
+        && !name.starts_with(['@', '#'])
+        && resolve_prop_for_depth(ctx, name, 1).is_none()
 }
 
 fn resolve_spice_token(
@@ -1115,7 +1219,10 @@ fn emit_pinlist(ctx: &FormatContext<'_>, out: &mut String) {
 
     let mut seen_pins = BTreeSet::new();
     let mut first = true;
-    for (pin_index, pin) in ctx.sym.pins.iter().enumerate() {
+    for pin_index in sim_pin_order(ctx.sym.pins.iter().map(|p| &p.props)) {
+        let Some(pin) = ctx.sym.pins.get(pin_index) else {
+            continue;
+        };
         if is_pin_spice_ignored(pin) || !seen_pins.insert(pin.name.as_str()) {
             continue;
         }
@@ -1159,10 +1266,8 @@ fn try_reorder_pinlist_from_sym_def(ctx: &FormatContext<'_>) -> Option<Vec<Strin
         }
     }
 
-    if target_ports.len() != pin_map.len() {
-        return None;
-    }
-
+    // Ports beyond the pins are supplies that the symbol adds by itself (`extra`).
+    let target_ports = target_ports.get(..pin_map.len()).unwrap_or(target_ports);
     let mut ordered = Vec::with_capacity(target_ports.len());
     for port in target_ports {
         let lower = port.to_ascii_lowercase();
@@ -1197,11 +1302,7 @@ fn resolve_hash_pin_token(pin_expr: &str, ctx: &FormatContext<'_>, out: &mut Str
     };
 
     let pin_idx = if let Ok(idx) = pin_ref.parse::<usize>() {
-        if idx < ctx.sym.pins.len() {
-            Some(idx)
-        } else {
-            None
-        }
+        pin_at(ctx.sym, idx)
     } else {
         ctx.sym.pins.iter().position(|p| p.name == pin_ref)
     };
@@ -1274,6 +1375,29 @@ pub(crate) fn basename(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 
+/// `#MA#x14 ...` in a format is the device `MAx14`: a prefix for every name of a vector.
+fn join_name_prefix(line: &str) -> Cow<'_, str> {
+    if !line.contains('#') || line.starts_with('*') {
+        return Cow::Borrowed(line);
+    }
+    let words: Vec<Cow<'_, str>> = line.split(' ').map(join_word_prefix).collect();
+    Cow::Owned(words.join(" "))
+}
+
+fn join_word_prefix(line: &str) -> Cow<'_, str> {
+    let is_word =
+        |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+    match line.strip_prefix('#').and_then(|rest| rest.split_once('#')) {
+        Some((prefix, name))
+            if is_word(prefix)
+                && name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') =>
+        {
+            Cow::Owned(format!("{prefix}{name}"))
+        }
+        _ => Cow::Borrowed(line),
+    }
+}
+
 fn push_normalized_lines(expanded: &str, out: &mut Vec<String>) {
     for line in expanded.lines() {
         let mut normalized = String::with_capacity(line.len());
@@ -1289,7 +1413,8 @@ fn push_normalized_lines(expanded: &str, out: &mut Vec<String>) {
                 prev_space = false;
             }
         }
-        let trimmed = normalized.trim_end();
+        let prefixed = join_name_prefix(normalized.trim_end());
+        let trimmed = prefixed.as_ref();
         if trimmed.is_empty() {
             continue;
         }
@@ -1586,6 +1711,142 @@ mod tests {
         let graph = extract_connectivity(&sch, &lib)?;
         let lines = format_spice_instance(0, &sch.instances[0], &res, &graph, "top.sch", true)?;
         assert_eq!(lines, vec!["R5[1] DATA[1] 0 10k", "R5[0] DATA[0] 0 10k"]);
+        Ok(())
+    }
+
+    #[test]
+    fn pin_numbers_couplings_and_odd_names_reach_the_netlist() -> Result<(), NetlistError> {
+        let mut clamp = Symbol::default();
+        clamp.props.set("type", "diode");
+        clamp
+            .props
+            .set("format", "@name @pinlist \\\n@value\n#D#@name @#0 0 dx");
+        for (name, y, number) in [("vss", 0.0, "2"), ("vdd", 10.0, "1")] {
+            let mut pin = Pin::new(name, PinDirection::InOut, Point::new(0.0, y));
+            pin.props.set("sim_pinnumber", number);
+            clamp.pins.push(pin);
+        }
+        let mut coupling = Symbol::default();
+        coupling.props.set("type", "coupler");
+        coupling.props.set("format", "@name @L1 @L2 @K");
+        let mut lib = MemoryLibrary::new();
+        lib.insert_symbol("clamp.sym", clamp);
+        lib.insert_symbol("k.sym", coupling);
+        let mut sch = Schematic::default();
+        for (net, y) in [("gnd(0v)", 0.0), ("VDD", 10.0)] {
+            let mut props = Properties::new();
+            props.set("lab", net);
+            sch.wires.push(Wire {
+                a: Point::new(0.0, y),
+                b: Point::new(-50.0, y),
+                props,
+            });
+        }
+        for (symbol, x, pairs) in [
+            ("clamp.sym", 0.0, vec![("name", "X1"), ("value", "600@100")]),
+            (
+                "k.sym",
+                500.0,
+                vec![("name", "K1"), ("L1", "La"), ("L2", "Lb"), ("K", "0.9")],
+            ),
+        ] {
+            let mut props = Properties::new();
+            for (k, v) in pairs {
+                props.set(k, v);
+            }
+            sch.instances.push(Instance {
+                symbol: symbol.into(),
+                pos: Point::new(x, 0.0),
+                rot: Rotation::Deg0,
+                flip: false,
+                props,
+                raw_text: None,
+                embedded_symbol: None,
+            });
+        }
+        let text = crate::generate_spice(&sch, &lib, &crate::SpiceOptions::default())?.text;
+        assert!(
+            text.contains("X1 VDD gnd(0v) 600@100\nDX1 VDD 0 dx\n"),
+            "{text}"
+        );
+        assert!(text.contains("K1 La Lb 0.9\n"), "{text}");
+        Ok(())
+    }
+
+    #[test]
+    fn pins_follow_the_included_file_and_simulator_names_survive() -> Result<(), NetlistError> {
+        struct Files;
+        impl InlineEvaluator for Files {
+            fn needs_eval(&self, _input: &str) -> bool {
+                false
+            }
+            fn eval_inline(&mut self, i: &str, _c: &EvalContext<'_>) -> Result<String, String> {
+                Ok(i.to_owned())
+            }
+            fn read_include(&mut self, path: &str) -> Option<std::sync::Arc<str>> {
+                (path == "/x/inv.spice")
+                    .then(|| std::sync::Arc::from(".subckt inv VSS\n+ Y A w=1\n.ends\n"))
+            }
+        }
+        let mut sym = Symbol::default();
+        sym.props.set("type", "subcircuit");
+        sym.props.set("format", "@name @pinlist @symname");
+        for (i, name) in ["A", "Y", "VSS"].iter().enumerate() {
+            let at = Point::new(0.0, 10.0 * i as f64);
+            sym.pins.push(Pin::new(*name, PinDirection::InOut, at));
+        }
+        let mut code = Symbol::default();
+        code.props.set("type", "netlist_commands");
+        code.props.set("format", "@value");
+        let mut lib = MemoryLibrary::new();
+        lib.insert_symbol("inv.sym", sym);
+        lib.insert_symbol("code.sym", code);
+        let mut sch = Schematic::default();
+        for (i, net) in ["in", "out", "gnd"].iter().enumerate() {
+            let at = Point::new(0.0, 10.0 * i as f64);
+            let mut props = Properties::new();
+            props.set("lab", *net);
+            let b = Point::new(-50.0, at.y);
+            sch.wires.push(Wire { a: at, b, props });
+        }
+        for (symbol, props) in [
+            (
+                "inv.sym",
+                [
+                    ("name", "x1"),
+                    ("spice_sym_def", ".include \"/x/inv.spice\""),
+                ],
+            ),
+            (
+                "code.sym",
+                [("name", "S"), ("value", ".save @m.x1.xm1[gm] @schname")],
+            ),
+        ] {
+            let mut p = Properties::new();
+            for (k, v) in props {
+                p.set(k, v);
+            }
+            sch.instances.push(Instance {
+                symbol: symbol.into(),
+                pos: Point::new(if symbol == "inv.sym" { 0.0 } else { 500.0 }, 0.0),
+                rot: Rotation::Deg0,
+                flip: false,
+                props: p,
+                raw_text: None,
+                embedded_symbol: None,
+            });
+        }
+        let options = crate::SpiceOptions {
+            top_name: "tb.sch".to_owned(),
+            ..crate::SpiceOptions::default()
+        };
+        let out = crate::generate_spice_with_evaluator(&sch, &lib, &options, Some(&mut Files))?;
+        assert!(out.text.contains("x1 gnd out in inv\n"), "{}", out.text);
+        assert!(
+            out.text.contains(".save @m.x1.xm1[gm] tb\n"),
+            "{}",
+            out.text
+        );
         Ok(())
     }
 

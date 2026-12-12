@@ -61,8 +61,10 @@ pub use edit_clipboard::{MAX_CLIPBOARD_BYTES, document_snippet_anchor, parse_cli
 pub use edit_transform::{
     RubberbandMode, compose_group_transform, default_selection_pivot, preview_rubberband_wires,
 };
-pub use ferroschem_core::{expand_generator_ref, is_generator_ref, parse_generator_ref};
-pub use ferroschem_netlist::{ErcIssue, ErcReport, ErcSeverity};
+pub use ferroschem_core::{
+    expand_generator_ref, is_generator_ref, parse_generator_ref, static_symbol_ref,
+};
+pub use ferroschem_netlist::{ConnectivityDiagnostic, ErcIssue, ErcReport, ErcSeverity};
 pub use highlight::HIGHLIGHT_PALETTE_LEN;
 pub use history::{EntryId, History, HistoryEntry, MAX_HISTORY_ENTRIES, MAX_HISTORY_OBJECTS};
 pub use host::HostRequest;
@@ -80,6 +82,7 @@ pub use registry::{CommandMeta, command_catalog};
 pub use review::{BatchStep, MAX_STAGED_PROPOSALS, StagedProposal};
 pub use search::FindMatch;
 pub use selection::{SelectionMode, SelectionSet};
+pub use sim::describe_connectivity;
 
 #[derive(Debug, thiserror::Error)]
 pub enum EngineError {
