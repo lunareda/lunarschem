@@ -1,0 +1,342 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Drawing one frame: the start page or the workspace, its canvas, and the
+//! camera (fit, zoom, the scene drawn from the document).
+
+use std::sync::Arc;
+
+use egui::Rect;
+use ferroschem_core::Point;
+use ferroschem_render::{
+    BoundingBox, IndexedScene, LayerPalette, Scene2d, SceneOptions, ViewportRect,
+};
+
+use crate::app::FerroSchemUi;
+use crate::app::types::{ActiveTool, AppView, ShellLayoutSnapshot};
+use crate::canvas::{CanvasToolInput, compute_unoccluded_viewport, draw_canvas};
+use crate::components::panel::{DockSides, PanelId};
+use crate::home::show_home_page;
+use crate::library::component_picker::show_component_picker;
+use crate::shell::canvas_windows_ui::show_canvas_windows;
+use crate::shell::close_prompt::show_close_prompt;
+use crate::shell::command_palette::show_command_palette;
+use crate::shell::panels_ui::{restack_floating, show_docks, show_floating, show_panel_tab};
+use crate::shell::pinned_ui::show_pinned;
+use crate::shell::windows_ui::show_panel_windows;
+use crate::shell::{
+    show_bottom_nav_pill, show_floating_ribbon, show_history_scrubber, show_top_app_bar,
+};
+use crate::style::theme::UiTheme;
+
+impl FerroSchemUi {
+    /// Build and cache the spatially-indexed [`IndexedScene`] using the active document,
+    /// library, and palette, returning a cheap `Arc` clone with zero display-list copying.
+    #[must_use]
+    pub fn current_indexed_scene(&mut self) -> Arc<IndexedScene> {
+        let key = (
+            self.session.revision(),
+            self.palette_preset,
+            self.show_hidden_text,
+            self.show_pins,
+        );
+        if let Some((cached_key, cached_indexed)) = &self.scene_cache
+            && *cached_key == key
+        {
+            return Arc::clone(cached_indexed);
+        }
+        let palette = LayerPalette::from_preset(self.palette_preset);
+        let scene = self.session.build_evaluated_scene(
+            &palette,
+            &SceneOptions {
+                show_hidden_text: self.show_hidden_text,
+                show_pins: self.show_pins,
+            },
+        );
+        let resolver = self.session.resolver();
+        let indexed = Arc::new(IndexedScene::build(
+            scene,
+            &self.session.document,
+            &resolver,
+        ));
+        self.scene_cache = Some((key, Arc::clone(&indexed)));
+        indexed
+    }
+
+    /// Build the current [`Scene2d`] display list using the active document, library, and palette,
+    /// evaluating inline `tcleval(...)` / `lua(...)` expressions and caching by revision + view flags.
+    #[must_use]
+    pub fn current_scene(&mut self) -> Scene2d {
+        self.current_indexed_scene().scene.clone()
+    }
+
+    /// Fit the active design inside the latest unoccluded canvas rectangle (or full viewport).
+    pub fn fit_to_view(&mut self) {
+        let indexed = self.current_indexed_scene();
+        let Some(bounds) = indexed.scene.bounds.or_else(|| {
+            BoundingBox::from_points(Point::new(-160.0, -120.0), Point::new(160.0, 120.0))
+        }) else {
+            return;
+        };
+        let Some(vp) = self.last_layout.unoccluded_rect.or_else(|| {
+            self.last_layout.canvas_rect.and_then(|r| {
+                ViewportRect::new(
+                    f64::from(r.left()),
+                    f64::from(r.top()),
+                    f64::from(r.width().max(1.0)),
+                    f64::from(r.height().max(1.0)),
+                )
+            })
+        }) else {
+            self.pending_fit = true;
+            self.refit_on_viewport_change = true;
+            return;
+        };
+        // A pending automatic fit goes on: the rectangle used here may be one
+        // measured before the overlays settled.
+        self.camera.fit_to_bounds(&bounds, vp, 36.0);
+        self.refit_on_viewport_change = true;
+        self.fitted_canvas = self.last_layout.canvas_rect;
+    }
+
+    /// Zoom around the center of the unoccluded viewport.
+    pub fn zoom_center(&mut self, factor: f64) {
+        self.pending_fit = false;
+        self.refit_on_viewport_change = false;
+        if let Some(vp) = self.last_layout.unoccluded_rect {
+            self.camera.zoom_at_screen_point(factor, vp.center());
+        } else {
+            self.camera.set_zoom(self.camera.zoom * factor);
+        }
+    }
+
+    /// Render one immediate-mode UI frame into `ctx`.
+    pub fn ui(&mut self, ctx: &egui::Context) {
+        self.panels.set_os_windows(!ctx.embed_viewports());
+        self.begin_layout_frame(ctx);
+        self.settle_document_panels();
+        self.sync_from_revision();
+
+        let theme = UiTheme::from_id(self.theme_id);
+        theme.apply(ctx);
+        self.typography.apply(ctx);
+        // egui does not paint the part of a bar's frame that is taller than the
+        // bar; without this the window's dark clear colour shows there.
+        ctx.layer_painter(egui::LayerId::background()).rect_filled(
+            ctx.screen_rect(),
+            0.0,
+            theme.surface_base,
+        );
+
+        self.handle_keyboard_shortcuts(ctx);
+        // Decided before drawing, so that closing one dialog does not pass the
+        // same press of Enter on to the next.
+        let covered = self.pending_tab_close.is_some()
+            || self.command_palette_open
+            || (self.component_picker.open && !self.component_picker.pinned);
+        self.front_dialog = self.front_axis_dialog().filter(|_| !covered);
+
+        let mut layout = ShellLayoutSnapshot::default();
+        match self.view {
+            AppView::Home => {
+                show_home_page(self, ctx, &theme, &mut layout);
+                let toast_bounds = layout.canvas_rect.unwrap_or_else(|| ctx.screen_rect());
+                self.show_main_toasts(ctx, &theme, toast_bounds, &mut layout);
+            }
+            AppView::Workspace => self.show_workspace(ctx, &theme, &mut layout),
+        }
+        show_close_prompt(self, ctx, &theme, &mut layout);
+        self.remember_for_escape(ctx);
+        self.last_layout = layout;
+        // Last, so that their bodies see this frame's main window.
+        show_panel_windows(self, ctx, &theme);
+        show_canvas_windows(self, ctx, &theme);
+    }
+
+    fn show_workspace(
+        &mut self,
+        ctx: &egui::Context,
+        theme: &UiTheme,
+        layout: &mut ShellLayoutSnapshot,
+    ) {
+        self.sync_side_docks();
+        show_top_app_bar(self, ctx, theme, layout);
+        if let Some(id) = self.active_panel_tab() {
+            // Overlays drawn over the tab are kept inside the space below the top bar.
+            let bounds = show_panel_tab(self, ctx, theme, id, layout);
+            show_floating(self, ctx, theme, PanelId::ScriptConsole, bounds, layout);
+            show_pinned(self, ctx, theme, bounds, layout);
+            restack_floating(self, ctx);
+            show_command_palette(self, ctx, theme, bounds, layout);
+            self.show_main_toasts(ctx, theme, bounds, layout);
+            return;
+        }
+
+        show_history_scrubber(self, ctx, theme, layout);
+        let docked = show_docks(self, ctx, theme, layout);
+
+        let (canvas_rect_captured, indexed) = self.show_canvas(ctx, docked, layout);
+        self.collapse_side_cards_when_narrow(canvas_rect_captured.width());
+
+        show_floating_ribbon(self, ctx, theme, canvas_rect_captured, layout);
+        // Drafts follow the selection even while the Inspector is collapsed.
+        self.sync_inspector_drafts();
+        for id in [PanelId::Browser, PanelId::Inspector] {
+            show_floating(self, ctx, theme, id, canvas_rect_captured, layout);
+        }
+        // The Assistant comes first so that other panels can keep clear of it.
+        show_floating(
+            self,
+            ctx,
+            theme,
+            PanelId::Assistant,
+            canvas_rect_captured,
+            layout,
+        );
+        show_bottom_nav_pill(self, ctx, theme, canvas_rect_captured, layout);
+        let canvas = canvas_rect_captured;
+        show_floating(self, ctx, theme, PanelId::Netlist, canvas, layout);
+        show_floating(self, ctx, theme, PanelId::FindReplace, canvas, layout);
+        show_floating(self, ctx, theme, PanelId::Erc, canvas, layout);
+        show_floating(self, ctx, theme, PanelId::SimSetup, canvas, layout);
+        show_floating(self, ctx, theme, PanelId::ScriptConsole, canvas, layout);
+        show_pinned(self, ctx, theme, canvas, layout);
+        show_command_palette(self, ctx, theme, canvas_rect_captured, layout);
+        show_component_picker(self, ctx, theme, canvas_rect_captured, layout);
+        show_floating(self, ctx, theme, PanelId::Waveforms, canvas, layout);
+        restack_floating(self, ctx);
+        self.show_main_toasts(ctx, theme, canvas_rect_captured, layout);
+
+        let (left_w, side_w) = self.side_card_insets(canvas_rect_captured, layout);
+        let right_w = side_w + self.assistant_inset(layout);
+        self.fit_canvas(ctx, layout, canvas_rect_captured, &indexed, left_w, right_w);
+    }
+
+    /// Draw the active document's canvas into the rest of the window and carry
+    /// out what was done on it. Returns the canvas and the scene drawn.
+    pub(crate) fn show_canvas(
+        &mut self,
+        ctx: &egui::Context,
+        docked: DockSides,
+        layout: &mut ShellLayoutSnapshot,
+    ) -> (Rect, Arc<IndexedScene>) {
+        let op_badges = self.compute_op_badges();
+        let show_op_badges = self.sim_ui.show_op_badges;
+        let indexed = self.current_indexed_scene();
+        let mut canvas_rect_captured = Rect::NOTHING;
+        let mut canvas_out = crate::canvas::CanvasOutput::default();
+        let resolver = self.session.resolver();
+        let active_hier_path = self.session.hier_path();
+
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE)
+            .show(ctx, |ui| {
+                canvas_rect_captured = ui.available_rect_before_wrap();
+                canvas_out = draw_canvas(
+                    ui,
+                    &indexed,
+                    &mut self.camera,
+                    &self.session.document,
+                    &resolver,
+                    &self.hidden_layers,
+                    self.show_grid,
+                    CanvasToolInput {
+                        active_tool: self.active_tool,
+                        snap_to_grid: self.session.snap_to_grid,
+                        grid_spacing: self.grid_spacing,
+                        navigation: self.navigation,
+                        selection: &self.session.selection,
+                        marquee_anchor: &mut self.marquee_anchor,
+                        wire_draw: &mut self.wire_draw,
+                        place_tool: &self.place_tool,
+                        paste_tool: self.paste_tool.as_ref(),
+                        rubberband_mode: self.rubberband_mode,
+                        symbol_draw: &mut self.symbol_draw,
+                        drag_move: &mut self.drag_move,
+                        probe_diff_drag: &mut self.probe_diff_drag,
+                        connectivity: self.connectivity.as_ref(),
+                        highlighted_nets: self.session.highlighted_nets(),
+                        selected_net: self.selected_net.as_deref(),
+                        op_badges: &op_badges,
+                        show_op_badges,
+                        erc_panel: &self.erc_panel,
+                        active_hier_path: &active_hier_path,
+                        docked,
+                    },
+                );
+                layout.register("canvas.viewport");
+            });
+
+        self.hovered_world = canvas_out.hovered_world;
+        self.hovered_hit = canvas_out.hovered_hit;
+        self.last_canvas_stats = canvas_out.perf_stats;
+        if canvas_out.panned || canvas_out.zoomed {
+            self.pending_fit = false;
+            self.refit_on_viewport_change = false;
+        }
+        if let Some((hit, shift)) = canvas_out.clicked_hit {
+            self.select_hit(hit, shift);
+        }
+        if let Some(probe_req) = canvas_out.probe_request {
+            self.handle_probe_request(probe_req);
+        }
+        if let Some((a, b, crossing, shift)) = canvas_out.marquee_box {
+            self.select_box(a, b, crossing, shift);
+        }
+        if let Some((a, b, elbow)) = canvas_out.wire_commit {
+            self.commit_wire(a, b, elbow);
+        }
+        if let Some(pos) = canvas_out.place_commit {
+            self.commit_place(pos);
+        }
+        if let Some((pos, keep_tool)) = canvas_out.paste_commit {
+            self.commit_paste_at(pos, keep_tool);
+        }
+        self.commit_draw_commits(canvas_out.draw_commits);
+        if let Some((dx, dy, rot, flip)) = canvas_out.move_commit {
+            self.commit_move_transform(dx, dy, rot, flip);
+        }
+        if canvas_out.cancel_tool_step {
+            if self.wire_draw.start.is_some() {
+                self.wire_draw.start = None;
+            } else if self.symbol_draw.has_in_progress() {
+                self.symbol_draw.clear_in_progress();
+            } else {
+                self.set_tool(ActiveTool::Select);
+            }
+        }
+        layout.canvas_rect = Some(canvas_rect_captured);
+        (canvas_rect_captured, indexed)
+    }
+
+    /// Fit the document into the part of the canvas the overlays leave free,
+    /// if a fit is due. Call after the overlays are drawn.
+    pub(crate) fn fit_canvas(
+        &mut self,
+        ctx: &egui::Context,
+        layout: &mut ShellLayoutSnapshot,
+        canvas_rect_captured: Rect,
+        indexed: &IndexedScene,
+        left_w: f32,
+        right_w: f32,
+    ) {
+        let top_inset = layout
+            .ribbon_rect
+            .map_or(52.0, |r| (r.bottom() - canvas_rect_captured.top()) + 8.0);
+        let bottom_inset = layout
+            .nav_pill_rect
+            .map_or(52.0, |r| (canvas_rect_captured.bottom() - r.top()) + 8.0);
+        layout.unoccluded_rect = compute_unoccluded_viewport(
+            canvas_rect_captured,
+            top_inset,
+            bottom_inset,
+            left_w,
+            right_w,
+        );
+
+        let fit_bounds = indexed.scene.bounds.or_else(|| {
+            BoundingBox::from_points(Point::new(-160.0, -120.0), Point::new(160.0, 120.0))
+        });
+        if let (Some(fit_bounds), Some(vp)) = (fit_bounds, layout.unoccluded_rect) {
+            self.auto_fit(ctx, fit_bounds, canvas_rect_captured, vp);
+        }
+    }
+}
