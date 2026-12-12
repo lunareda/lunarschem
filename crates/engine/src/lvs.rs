@@ -1,0 +1,225 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! `verify.lvs.run`: compare the layout with the schematic in the session.
+
+use std::collections::BTreeMap;
+
+use ferroschem_verify::{
+    Difference, DifferenceKind, LvsOptions, LvsStatus, MAX_NETLIST, SchematicNetlist, ToolHost,
+    find_pdk, lvs::first_subckt, run_lvs,
+};
+use serde_json::{Value, json};
+
+use crate::layout::optional_str;
+use crate::registry::CommandMeta;
+use crate::verify::{invalid, schema, tail};
+use crate::{EngineError, Session, parse_u32_param};
+
+/// Differences listed in a result unless `max_differences` says otherwise.
+const DEFAULT_LISTED: u32 = 100;
+
+pub(crate) fn catalog() -> CommandMeta {
+    CommandMeta {
+        id: "verify.lvs.run",
+        label: "Run LVS with Magic and Netgen",
+        category: "verify",
+        mutates_document: false,
+        params_schema: schema(json!({
+            "schematic_netlist": { "type": "string", "description": "A SPICE file to compare with instead of the open schematic" },
+            "schematic_cell": { "type": "string", "description": "Its subcircuit; the first one by default" },
+            "lvs_format": { "type": "boolean", "description": "Use the symbols' LVS form; by default what the PDK's Netgen set-up expects" },
+            "includes": { "type": "array", "items": { "type": "string" }, "description": "SPICE files with subcircuits the schematic uses; the PDK's cell libraries are found without" },
+            "black_boxes": { "type": "array", "items": { "type": "string" }, "description": "Cells that may be compared by their pins only" },
+            "max_differences": { "type": "integer", "minimum": 0, "description": "Most differences to list" }
+        })),
+    }
+}
+
+/// The schematic's side of a comparison or a simulation.
+pub(crate) struct SchematicSide {
+    pub spice: String,
+    pub cell: String,
+    /// Parts of the schematic that are missing from the netlist.
+    pub problems: Vec<String>,
+}
+
+pub(crate) fn string_list(params: &Value, key: &str) -> Result<Vec<String>, EngineError> {
+    let Some(raw) = params.get(key).filter(|v| !v.is_null()) else {
+        return Ok(Vec::new());
+    };
+    raw.as_array()
+        .and_then(|a| a.iter().map(|v| v.as_str().map(str::to_owned)).collect())
+        .ok_or_else(|| invalid(format!("`{key}` must be a list of strings")))
+}
+
+/// One line for every cause, as a missing symbol can be used hundreds of times.
+fn incomplete_instances(diagnostics: Option<&Value>) -> Vec<String> {
+    let mut causes: BTreeMap<String, (usize, String)> = BTreeMap::new();
+    for d in diagnostics.and_then(Value::as_array).into_iter().flatten() {
+        let part = |kind: &str, key: &str| d.get(kind)?.get(key)?.as_str().map(str::to_owned);
+        let (kind, cause) = if let Some(symbol) = part("UnresolvedSymbol", "symbol") {
+            (
+                "UnresolvedSymbol",
+                format!("symbol `{symbol}` was not found"),
+            )
+        } else if let Some(message) = part("ScriptEvalError", "message") {
+            ("ScriptEvalError", message)
+        } else {
+            continue;
+        };
+        let name = part(kind, "instance_name").unwrap_or_default();
+        causes.entry(cause).or_insert((0, name)).0 += 1;
+    }
+    causes
+        .into_iter()
+        .map(|(cause, (count, first))| {
+            let more = match count {
+                1 => String::new(),
+                n => format!(" and {} more", n - 1),
+            };
+            format!("the schematic's netlist is not complete: {cause} (instance `{first}`{more})")
+        })
+        .collect()
+}
+
+impl Session {
+    /// The netlist of a given file or of the open schematic. `lvs_format` takes the symbols' LVS form.
+    pub(crate) fn schematic_side(
+        &mut self,
+        host: &dyn ToolHost,
+        params: &Value,
+        lvs_format: bool,
+    ) -> Result<SchematicSide, EngineError> {
+        let mut problems = Vec::new();
+        let spice = if let Some(file) = optional_str(params, "schematic_netlist")? {
+            String::from_utf8_lossy(&host.read_file(file, MAX_NETLIST)?).into_owned()
+        } else {
+            let out = self.cmd_netlist_spice(&json!({
+                "lvs_netlist": lvs_format, "lvs_ignore": true, "top_is_subckt": true
+            }))?;
+            problems = incomplete_instances(out.get("diagnostics"));
+            out.get("spice")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned()
+        };
+        let cell = match optional_str(params, "schematic_cell")? {
+            Some(c) => c.to_owned(),
+            None => first_subckt(&spice)
+                .ok_or_else(|| invalid("the schematic's netlist has no subcircuit"))?,
+        };
+        Ok(SchematicSide {
+            spice,
+            cell,
+            problems,
+        })
+    }
+
+    pub(crate) fn cmd_verify_lvs(&mut self, params: &Value) -> Result<Value, EngineError> {
+        let listed = parse_u32_param(params, "max_differences", DEFAULT_LISTED)?;
+        let includes = string_list(params, "includes")?;
+        let black_boxes = string_list(params, "black_boxes")?;
+        let host = self.require_tool_host()?;
+        let pdk = find_pdk(
+            host.as_ref(),
+            optional_str(params, "pdk")?,
+            optional_str(params, "pdk_root")?,
+        )?;
+        // The IHP and GF180 symbols' LVS form is made for KLayout's extractor: resistors carry `$SUB=...`
+        // and transistors have no `X`, so that one called `DUM1` would be a diode. Netgen's set-up
+        // expects their simulation form.
+        let lvs_format = match params.get("lvs_format") {
+            None | Some(Value::Null) => pdk.name.starts_with("sky130"),
+            Some(v) => v
+                .as_bool()
+                .ok_or_else(|| invalid("`lvs_format` must be true or false"))?,
+        };
+        let schematic = self.schematic_side(host.as_ref(), params, lvs_format)?;
+        let from_document = params.get("schematic_netlist").is_none_or(Value::is_null);
+        let job = self.verify_job(params, Some(&schematic.cell))?;
+        let mut report = run_lvs(
+            host.as_ref(),
+            &job.source,
+            &job.pdk,
+            &job.cell,
+            SchematicNetlist {
+                spice: &schematic.spice,
+                cell: &schematic.cell,
+            },
+            &LvsOptions {
+                timeout_ms: job.timeout_ms,
+                includes,
+                black_boxes,
+            },
+        )?;
+        if !schematic.problems.is_empty() {
+            report.problems.extend(schematic.problems);
+            if report.status == LvsStatus::Match {
+                report.status = LvsStatus::Incomplete;
+            }
+        }
+        let differences: Vec<Value> = report
+            .differences
+            .iter()
+            .take(listed as usize)
+            .map(|d| {
+                let mut v = json!(d);
+                if from_document
+                    && let Some(obj) = v.as_object_mut()
+                    && let Some((key, name)) = self.schematic_object(d, &schematic.cell)
+                {
+                    obj.insert(key.to_owned(), json!(name));
+                }
+                v
+            })
+            .collect();
+        let mut out = serde_json::to_value(&report).map_err(|e| invalid(e.to_string()))?;
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("differences".to_owned(), json!(differences));
+            obj.insert("pdk".to_owned(), json!(job.pdk.name));
+            obj.insert("layout".to_owned(), json!(job.source.path));
+            obj.insert(
+                "layout_warnings".to_owned(),
+                json!(self.loaded_layout().map(|l| &l.layout.warnings)),
+            );
+            obj.insert("log_tail".to_owned(), json!(tail(&report.log)));
+        }
+        self.verify_log = Some(format!(
+            "{}\n==== layout netlist ====\n{}\n==== comparison ====\n{}",
+            report.log, report.layout_netlist, report.report
+        ));
+        self.layout_netlist = Some(report.layout_netlist);
+        Ok(out)
+    }
+
+    /// What to select in the open schematic for a difference: `("instance", "M1")` or `("net", "out")`.
+    fn schematic_object(&self, d: &Difference, top: &str) -> Option<(&'static str, String)> {
+        let name = d.schematic.as_deref()?;
+        if !d.cell.eq_ignore_ascii_case(top) {
+            return None;
+        }
+        match d.kind {
+            DifferenceKind::Net | DifferenceKind::Pin => Some(("net", name.to_owned())),
+            DifferenceKind::Device | DifferenceKind::Property => {
+                // Netgen writes `model:M1`, or `model:x1/M1` for a cell it took apart.
+                let (_, path) = name.rsplit_once(':')?;
+                let first = path.split('/').next()?;
+                let sch = self.document.as_schematic()?;
+                let find = |wanted: &str| {
+                    sch.instances
+                        .iter()
+                        .filter_map(|i| i.instance_name())
+                        .find(|n| n.eq_ignore_ascii_case(wanted))
+                        .map(str::to_owned)
+                };
+                // SPICE puts the device letter in front, and Netgen takes one letter off again.
+                find(first)
+                    .or_else(|| {
+                        ["X", "M", "R", "C", "L", "D", "Q", "V", "I"]
+                            .iter()
+                            .find_map(|letter| find(&format!("{letter}{first}")))
+                    })
+                    .map(|n| ("instance", n))
+            }
+        }
+    }
+}

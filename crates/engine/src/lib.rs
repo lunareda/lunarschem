@@ -29,6 +29,7 @@ mod history;
 mod host;
 mod layout;
 pub mod library;
+mod lvs;
 mod make_symbol;
 mod project;
 mod query;
@@ -145,6 +146,7 @@ pub struct Session {
     tool_host: Option<Arc<dyn ferroschem_verify::ToolHost>>,
     layout: Option<LoadedLayout>,
     verify_log: Option<String>,
+    layout_netlist: Option<String>,
     /// Work left for the host, such as a layout reset (`host.rs`).
     host_requests: Vec<HostRequest>,
 }
@@ -201,6 +203,7 @@ impl Default for Session {
             tool_host: None,
             layout: None,
             verify_log: None,
+            layout_netlist: None,
             host_requests: Vec::new(),
         }
     }

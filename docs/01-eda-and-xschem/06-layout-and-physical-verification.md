@@ -58,3 +58,40 @@ third into the first. These look like a clean result when a tool is run by hand:
 | The PDK's deck needs a newer Ruby than KLayout has | no report is written |
 
 The exit code says which it was: 0 clean, 2 violations, 1 not finished.
+
+## 3. Layout versus schematic (LVS)
+
+DRC says the drawing can be made. LVS says it is the *right* drawing:
+
+```
+schematic ── FerroSchem netlist ──┐
+                                  ├── Netgen compares ── match / mismatch / not complete
+layout ───── Magic extraction ────┘
+```
+
+**Extraction** works out the circuit from the shapes: where polysilicon crosses diffusion there is a
+transistor, and metal that touches is one net. Nets and devices get made-up names unless the layout has a
+label, so the two netlists can only be compared by their *structure*.
+
+```sh
+ferroschem-cli lvs comparator.mag comparator.sch --pdk ihp-sg13g2
+ferroschem-cli lvs chip.gds comparator.sch        # takes the cell named like the schematic
+ferroschem-cli lvs inv.gds inv.spice              # or compare with any SPICE file
+```
+
+Reading a mismatch, from easy to hard:
+
+| Kind | Example | Usual cause |
+|---|---|---|
+| `property` | `instance M8 (w: layout 1.2e-6, schematic 2.4e-6)` | a size changed on one side only |
+| `pin` | `layout in_p, schematic (none)` | a missing or misspelt label |
+| `device` | `layout sg13_lv_pmos:16, schematic (none)` | a part that was forgotten |
+| `net` | `layout A, schematic Y` | a wrong connection. One mistake often shows up as several nets, so start with the one that has the fewest connections |
+
+**"Circuits match uniquely." is not enough.** Netgen prints that line also when a width is wrong, says so on
+the next line, and always ends with exit code 0. FerroSchem accepts a match only when every line of the
+result is a known good one, both top cells were compared, there are devices, and no cell was a *black box*
+(compared by its pins only because its contents are missing).
+
+**Parts that are not in the layout.** Estimated wire capacitors and 0-ohm links belong to the simulation only.
+Give them `lvs_ignore=open` (leave out) or `lvs_ignore=short` (join the pins).

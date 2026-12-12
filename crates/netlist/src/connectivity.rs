@@ -960,20 +960,22 @@ fn is_truthy_flag(raw: &str) -> bool {
 }
 
 fn wire_is_ignored(wire: &ferroschem_core::Wire, options: &ConnectivityOptions<'_>) -> bool {
-    if options.respect_spice_ignore && wire.props.get("spice_ignore").is_some_and(is_truthy_flag) {
+    let left_out = |raw: &str| parse_ignore_mode(raw) == InstanceIgnoreMode::Skip;
+    if options.respect_spice_ignore && wire.props.get("spice_ignore").is_some_and(left_out) {
         return true;
     }
-    if options.lvs_ignore && wire.props.get("lvs_ignore").is_some_and(is_truthy_flag) {
+    if options.lvs_ignore && wire.props.get("lvs_ignore").is_some_and(left_out) {
         return true;
     }
     false
 }
 
-fn parse_ignore_mode(raw: &str) -> InstanceIgnoreMode {
+/// The value of a `*_ignore` property: `short` joins the pins, `true` and `open` leave the part out.
+pub(crate) fn parse_ignore_mode(raw: &str) -> InstanceIgnoreMode {
     let t = raw.trim();
     if t.eq_ignore_ascii_case("short") {
         InstanceIgnoreMode::Short
-    } else if is_truthy_flag(t) {
+    } else if is_truthy_flag(t) || t.eq_ignore_ascii_case("open") {
         InstanceIgnoreMode::Skip
     } else {
         InstanceIgnoreMode::Emit
@@ -1547,7 +1549,7 @@ mod tests {
             Point::new(140.0, 0.0),
             Some("IGN_W"),
         );
-        lvs_wire.props.set("lvs_ignore", "true");
+        lvs_wire.props.set("lvs_ignore", "open");
         sch.wires.push(lvs_wire);
 
         // Instance 0: resistor with lvs_ignore=short connecting A (0,0) and B (0,60)

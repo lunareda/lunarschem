@@ -1744,7 +1744,8 @@ impl Session {
             "edit.redo" => self.history.can_redo(),
             "edit.history.goto" => self.history.len() > 1,
             "ai.proposal.approve" | "ai.proposal.reject" => !self.proposals.is_empty(),
-            "layout.load" | "verify.drc.klayout" | "verify.drc.magic" => true,
+            // LVS also takes a netlist file in place of the open schematic.
+            "layout.load" | "verify.drc.klayout" | "verify.drc.magic" | "verify.lvs.run" => true,
             "layout.inspect" | "layout.render" | "layout.close" => self.layout.is_some(),
             _ => false,
         }

@@ -15,7 +15,7 @@ Learn how schematic capture tools actually work under the hood.
 3. [Connectivity Extraction and Netlisting](./01-eda-and-xschem/03-connectivity-and-netlisting.md) — Physical wire/pin touching, isolated `X`-crossings, virtual labels, globals, ports, bus taps, and flat/hierarchical SPICE netlisting.
 4. [SPICE Simulation Analyses and Waveforms](./01-eda-and-xschem/04-spice-simulation-and-waveforms.md) — `.op`, `.dc`, `.ac` complex Bode phasors, `.tran` adaptive timesteps, trapezoidal RMS, and FerroWave's unified analog + digital dataset model.
 5. [Dual-Tier Behavioral & Compiled Custom Models](./01-eda-and-xschem/05-behavioral-and-compiled-models.md) — Portable SPICE `B`-source behavioral blocks, Verilog-A / OpenVAF / OSDI (`N` devices + `pre_osdi`), and native XSPICE `.cm` code models.
-6. [Layout and Physical Verification](./01-eda-and-xschem/06-layout-and-physical-verification.md) — Cells, layers and references in GDSII and Magic files, design rule checks, and why a check that did not finish is not a clean one.
+6. [Layout and Physical Verification](./01-eda-and-xschem/06-layout-and-physical-verification.md) — Cells, layers and references in GDSII and Magic files, design rule checks, comparing it with the schematic, and why a check that did not finish is not a clean one.
 
 ### Part 2: Rust for FerroSchem (`02-rust-for-ferroschem/`)
 Learn Rust step-by-step through the exact patterns used in this repo.

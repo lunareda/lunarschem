@@ -65,10 +65,11 @@ pub(crate) fn catalog() -> Vec<CommandMeta> {
             "Run DRC with Magic",
             schema(json!({ "max_markers": listed })),
         ),
+        crate::lvs::catalog(),
     ]
 }
 
-fn invalid(message: impl Into<String>) -> EngineError {
+pub(crate) fn invalid(message: impl Into<String>) -> EngineError {
     EngineError::InvalidParams(message.into())
 }
 
@@ -88,6 +89,12 @@ impl Session {
         self.verify_log.as_deref()
     }
 
+    /// The netlist the last LVS or extraction found in a layout.
+    #[must_use]
+    pub fn layout_netlist(&self) -> Option<&str> {
+        self.layout_netlist.as_deref()
+    }
+
     pub(crate) fn execute_verify(
         &mut self,
         id: &str,
@@ -97,13 +104,20 @@ impl Session {
             "verify.drc.klayout" | "verify.drc.magic" => {
                 self.cmd_verify_drc(params, id == "verify.drc.klayout")
             }
+            "verify.lvs.run" => self.cmd_verify_lvs(params),
             other => Err(EngineError::UnknownCommand(other.to_owned())),
         }
     }
 
     /// Read the shared parameters and make sure the layout is loaded. Our own reader goes first: it
     /// refuses broken files that the tools would quietly accept in part.
-    pub(crate) fn verify_job(&mut self, params: &Value) -> Result<Job, EngineError> {
+    ///
+    /// Without a `cell`, a cell named `preferred` is taken before the top cell.
+    pub(crate) fn verify_job(
+        &mut self,
+        params: &Value,
+        preferred: Option<&str>,
+    ) -> Result<Job, EngineError> {
         let host = self.require_tool_host()?;
         let pdk = find_pdk(
             host.as_ref(),
@@ -130,6 +144,13 @@ impl Session {
         let layout = load_layout(host.as_ref(), &source, Some(&pdk))?;
         let kept = cell
             .map(str::to_owned)
+            .or_else(|| {
+                let cells = &layout.cells;
+                let same = cells
+                    .iter()
+                    .find(|c| preferred.is_some_and(|p| p.eq_ignore_ascii_case(&c.name)));
+                same.map(|c| c.name.clone())
+            })
             .or_else(|| {
                 let l = self.loaded_layout()?;
                 (l.path.as_deref() == Some(&source.path)).then(|| l.top.clone())
@@ -165,7 +186,7 @@ impl Session {
             deck: optional_str(params, "deck")?.map(str::to_owned),
             own_items: 0,
         };
-        let job = self.verify_job(params)?;
+        let job = self.verify_job(params, None)?;
         let options = DrcOptions {
             timeout_ms: job.timeout_ms,
             own_items: self
@@ -274,7 +295,7 @@ pub(crate) fn tail(log: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ferroschem_verify::{ToolOutput, ToolRequest, VerifyError};
+    use ferroschem_verify::{Tool, ToolOutput, ToolRequest, VerifyError};
 
     /// A PDK, a layout with a cell `sub` placed at (1, 0) um, and a Magic that finds one violation.
     #[derive(Debug)]
@@ -286,6 +307,7 @@ mod tests {
                 "/d/top.mag" => Ok(
                     b"magic\ntech sky130A\n<< metal1 >>\nrect 0 0 100 200\n<< end >>\n".to_vec(),
                 ),
+                p if p.ends_with("sky130A_setup.tcl") => Ok(b"lappend devices rpoly".to_vec()),
                 _ => Err(VerifyError::File {
                     path: path.to_owned(),
                     reason: "no such file".to_owned(),
@@ -296,7 +318,8 @@ mod tests {
             (path.starts_with("/d/")
                 || path == "/pdk"
                 || path == "/pdk/sky130A/libs.tech"
-                || path.ends_with("sky130A.magicrc"))
+                || path.ends_with("sky130A.magicrc")
+                || path.ends_with("sky130A_setup.tcl"))
             .then(|| path.to_owned())
         }
         fn list_dir(&self, path: &str) -> Vec<String> {
@@ -310,12 +333,34 @@ mod tests {
             (name == "PDK_ROOT").then(|| "/pdk".to_owned())
         }
         fn run(&self, request: &ToolRequest) -> Result<ToolOutput, VerifyError> {
-            let name = request.outputs.first().cloned().unwrap_or_default();
-            let result = b"rule\tMetal1 width < 0.14um (met1.1)\nbox\t0\t0\t0.1\t1\ndone\n";
+            let files: Vec<(&str, &str)> = match request.tool {
+                Tool::Netgen => vec![
+                    (
+                        "comp.out",
+                        "Final result: Circuits match uniquely.\nProperty errors were found.\n",
+                    ),
+                    (
+                        "comp.json",
+                        r#"[{"name":["top","top"],"devices":[[["r",1]],[["r",1]]],"nets":[2,2],
+                            "properties":[[["r:0",[["value","1k"]]],["r:1",[["value","2k"]]]]]}]"#,
+                    ),
+                ],
+                _ if request.outputs.iter().any(|o| o == "layout.spice") => vec![
+                    ("ferroschem_result.txt", "done\n"),
+                    ("layout.spice", ".subckt top a b\nR0 a b 1k\n.ends\n"),
+                ],
+                _ => vec![(
+                    "ferroschem_result.txt",
+                    "rule\tMetal1 width < 0.14um (met1.1)\nbox\t0\t0\t0.1\t1\ndone\n",
+                )],
+            };
             Ok(ToolOutput {
                 exit_code: Some(0),
                 log: String::new(),
-                files: [(name, result.to_vec())].into(),
+                files: files
+                    .into_iter()
+                    .map(|(n, t)| (n.to_owned(), t.as_bytes().to_vec()))
+                    .collect(),
                 duration_ms: 1,
             })
         }
@@ -342,6 +387,34 @@ mod tests {
         }
         // The KLayout decks need a GDSII file.
         assert!(s.execute("verify.drc.klayout", &params).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn lvs_names_the_schematic_instance_that_differs() -> Result<(), EngineError> {
+        let mut s = Session::new();
+        s.set_tool_host(Some(Arc::new(FakeTools)));
+        s.execute("doc.new", &json!({ "name": "top.sch" }))?;
+        s.execute(
+            "sch.instance.place",
+            &json!({ "symbol": "devices/res.sym", "pos": [0, 0], "props": { "name": "R1", "value": "2k" } }),
+        )?;
+        let history = s.history().len();
+        let report = s.execute("verify.lvs.run", &json!({ "layout": "/d/top.mag" }))?;
+        assert_eq!(report.get("status"), Some(&json!("mismatch")), "{report}");
+        assert_eq!(
+            report.pointer("/differences/0/instance"),
+            Some(&json!("R1"))
+        );
+        assert_eq!(s.history().len(), history);
+
+        // A symbol nobody can find means the two circuits were not compared completely.
+        s.execute(
+            "sch.instance.place",
+            &json!({ "symbol": "ghost.sym", "pos": [200, 0], "props": { "name": "x9" } }),
+        )?;
+        let report = s.execute("verify.lvs.run", &json!({ "layout": "/d/top.mag" }))?;
+        assert!(report.to_string().contains("ghost.sym"), "{report}");
         Ok(())
     }
 }

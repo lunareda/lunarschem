@@ -17,7 +17,7 @@ use crate::NetlistError;
 use crate::bus::expand_label;
 use crate::connectivity::{
     ConnectivityDiagnostic, ConnectivityGraph, ConnectivityOptions, GlobalKind, InstanceIgnoreMode,
-    SymbolRole, extract_connectivity_with_options,
+    SymbolRole, extract_connectivity_with_options, parse_ignore_mode,
 };
 use crate::spice_flatten::flatten_spice_netlist;
 use crate::spice_format::{
@@ -465,17 +465,6 @@ fn classify_sheet_instances(
         modes.push(mode);
     }
     Ok(modes)
-}
-
-fn parse_ignore_mode(raw: &str) -> InstanceIgnoreMode {
-    let t = raw.trim();
-    if t.eq_ignore_ascii_case("short") {
-        InstanceIgnoreMode::Short
-    } else if is_truthy(t) {
-        InstanceIgnoreMode::Skip
-    } else {
-        InstanceIgnoreMode::Emit
-    }
 }
 
 fn is_truthy(raw: &str) -> bool {
@@ -1494,6 +1483,11 @@ mod tests {
             Point::new(100.0, 0.0),
             &[("name", "Rdum"), ("lvs_ignore", "short")],
         ));
+        not_sch.instances.push(make_inst(
+            "devices/res.sym",
+            Point::new(200.0, 0.0),
+            &[("name", "Rest"), ("lvs_ignore", "open")],
+        ));
         lib.insert_schematic("not.sch", not_sch);
 
         let mut ext_sym = Symbol::default();
@@ -1555,7 +1549,7 @@ mod tests {
             "got:\n{}",
             sim_net.text
         );
-        assert!(sim_net.text.contains("Rdum"));
+        assert!(sim_net.text.contains("Rdum") && sim_net.text.contains("Rest"));
         // `ext` call site pins reordered to match `spice_sym_def`'s `OUT IN` header!
         assert!(
             sim_net.text.contains("x2 Y A ext"),
@@ -1579,7 +1573,7 @@ mod tests {
             },
         )?;
         assert!(lvs_net.text.contains(".subckt top\n"));
-        assert!(!lvs_net.text.contains("Rdum"));
+        assert!(!lvs_net.text.contains("Rdum") && !lvs_net.text.contains("Rest"));
         assert!(!lvs_net.text.contains("ad="));
         assert!(!lvs_net.text.trim_end().ends_with(".end"));
         Ok(())

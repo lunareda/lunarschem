@@ -1096,6 +1096,7 @@ version = "0.1.0"
 dependencies = [
  "ferroschem-layout-view",
  "serde",
+ "serde_json",
  "thiserror 2.0.21",
 ]
 

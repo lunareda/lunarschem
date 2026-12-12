@@ -21,9 +21,11 @@ use thiserror::Error;
 pub mod drc;
 pub mod files;
 pub mod host;
+pub mod lvs;
 mod magic;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod native;
+pub mod netgen;
 pub mod pdk;
 
 pub use drc::{DrcOptions, DrcReport, DrcRule, DrcStatus, run_klayout_drc, run_magic_drc};
@@ -31,8 +33,12 @@ pub use files::{LayoutSource, load_layout};
 pub use host::{
     DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS, RUN_DIR, Tool, ToolHost, ToolOutput, ToolRequest,
 };
+pub use lvs::{
+    LvsOptions, LvsReport, LvsStatus, MAX_NETLIST, SchematicNetlist, SideCounts, run_lvs,
+};
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::NativeToolHost;
+pub use netgen::{Difference, DifferenceKind};
 pub use pdk::{Pdk, find_pdk};
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]

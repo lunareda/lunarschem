@@ -21,7 +21,7 @@ pub(crate) fn run_drc(args: &[String]) -> ExitCode {
 }
 
 /// `Ok(true)` means nothing was found.
-fn finish(result: Result<bool, String>) -> ExitCode {
+pub(crate) fn finish(result: Result<bool, String>) -> ExitCode {
     match result {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::from(2),
@@ -33,7 +33,7 @@ fn finish(result: Result<bool, String>) -> ExitCode {
 }
 
 /// The parameters all verification commands share.
-fn common(flags: &Flags) -> Result<Map<String, Value>, String> {
+pub(crate) fn common(flags: &Flags) -> Result<Map<String, Value>, String> {
     let mut params = Map::new();
     flags.copy_text(COMMON, &mut params);
     if let Some(seconds) = flags.number("timeout")? {
@@ -42,28 +42,28 @@ fn common(flags: &Flags) -> Result<Map<String, Value>, String> {
     Ok(params)
 }
 
-fn new_session() -> Session {
+pub(crate) fn new_session() -> Session {
     let mut session = Session::new();
     session.set_tool_host(Some(Arc::new(NativeToolHost)));
     session
 }
 
-fn write_log(session: &Session, flags: &Flags) -> Result<(), String> {
+pub(crate) fn write_log(session: &Session, flags: &Flags) -> Result<(), String> {
     match (flags.one("log"), session.verify_log()) {
         (Some(file), Some(log)) => write_file_with_dirs(Path::new(file), log.as_bytes()),
         _ => Ok(()),
     }
 }
 
-fn text<'a>(v: &'a Value, key: &str) -> &'a str {
+pub(crate) fn text<'a>(v: &'a Value, key: &str) -> &'a str {
     v.get(key).and_then(Value::as_str).unwrap_or("")
 }
 
-fn list<'a>(v: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
+pub(crate) fn list<'a>(v: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
     v.get(key).and_then(Value::as_array).into_iter().flatten()
 }
 
-fn print_json(v: &Value) -> Result<(), String> {
+pub(crate) fn print_json(v: &Value) -> Result<(), String> {
     println!(
         "{}",
         serde_json::to_string_pretty(v).map_err(|e| e.to_string())?
@@ -71,7 +71,7 @@ fn print_json(v: &Value) -> Result<(), String> {
     Ok(())
 }
 
-fn print_problems(report: &Value) {
+pub(crate) fn print_problems(report: &Value) {
     for p in list(report, "problems").filter_map(Value::as_str) {
         eprintln!("  {p}");
     }

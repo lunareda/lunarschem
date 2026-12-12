@@ -26,6 +26,8 @@ pub struct Pdk {
     pub layer_properties: Option<String>,
     /// Folders with the `.mag` files of the PDK's own cells.
     pub mag_dirs: Vec<String>,
+    /// SPICE files with the contents of the PDK's cells, such as logic gates; not its device models.
+    pub cell_netlists: Vec<String>,
 }
 
 /// Find PDK `name`, or `$PDK`, or the only one installed, under `root` or `$PDK_ROOT`.
@@ -91,7 +93,24 @@ pub fn find_pdk(
         .iter()
         .filter_map(|lib| host.resolve(&format!("{base}/libs.ref/{lib}/mag")))
         .collect();
+    let cell_netlists = host
+        .list_dir(&format!("{base}/libs.ref"))
+        .iter()
+        .filter(|lib| !lib.ends_with("_pr"))
+        .flat_map(|lib| {
+            let dir = format!("{base}/libs.ref/{lib}/spice");
+            let mut files: Vec<String> = host
+                .list_dir(&dir)
+                .into_iter()
+                .filter(|f| f.ends_with(".spice"))
+                .map(|f| format!("{dir}/{f}"))
+                .collect();
+            files.sort();
+            files
+        })
+        .collect();
     Ok(Pdk {
+        cell_netlists,
         magic_rc: first(&[format!("magic/{name}.magicrc")]),
         netgen_setup: first(&[
             format!("netgen/{name}_setup.tcl"),

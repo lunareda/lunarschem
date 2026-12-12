@@ -1,6 +1,6 @@
 # M11 plan: layout files, DRC, LVS and parasitic extraction
 
-Status: **steps 1 and 2 done (2026-12-13); step 3 next.** Branch: `feat/m11-layout-verification`, created from
+Status: **steps 1 to 3 done (2026-12-13); step 4 next.** Branch: `feat/m11-layout-verification`, created from
 `refactor/ui-components` at `2891085`.
 Scope (user, 2026-12-13): steps 1 to 4, then step 5, an end-to-end stress test with the locally installed
 tools, the PDKs and open-source designs. Decisions: [ADR 0010](./adr/0010-scripting-pdk-parity-and-signoff-roadmap.md)
@@ -51,6 +51,20 @@ report whose mismatches name the schematic nets and instances.
 
 Proof: a matching design passes. The same design with a swapped pin, a changed width or a removed device
 fails and names the right net or instance. A run that did not finish never reads as a match.
+
+**Done (2026-12-13).** `verify.lvs.run` and `ferroschem-cli lvs`, with Magic and Netgen; cells from the PDK's
+libraries are added by themselves. Four blocks of an IHP tile and seven of a Sky130 tile match as in their
+designers' own runs, up to 288 devices in the top cell. A changed width, a removed device, a wrong type and a
+renamed pin in the real comparator are each found, the first and the third by the schematic instance `M8`.
+Found and fixed on the way, all in the netlister or the symbol lookup:
+- `lvs_ignore=open` (and `spice_ignore=open`, also on wires) was not understood, so parts meant to be left out
+  stayed in the netlist.
+- `lab_wire.sym` was neither built in nor found in an xschem that is not in `/usr/share`.
+- The LVS form of the IHP and GF180 symbols is made for KLayout, not for Netgen.
+
+Limits: the GF180MCU extraction of Magic names the bandgap's bipolar transistors after another size and does
+not find its n-well resistor, so that design cannot match through this route. Its designer used KLayout's LVS,
+which is not connected yet.
 
 ### Step 4: Parasitic extraction
 `verify.pex.extract` (C, then R and C), and a simulation of the same testbench before and after layout,
@@ -107,4 +121,4 @@ The layout viewer, the DRC and LVS panels and click-to-probe in the UI. They fol
 `refactor/ui-components` is merged. Steps 2 and 3 already return the nets, instances and positions they need.
 
 ## Next slice
-Step 3: LVS through Magic and Netgen.
+Step 4: parasitic extraction.
