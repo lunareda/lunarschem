@@ -5,6 +5,7 @@
 //! `Session::execute` and never name a feature module.
 
 pub mod button;
+pub mod card_header;
 pub mod code_view;
 pub mod dialog;
 pub mod form;

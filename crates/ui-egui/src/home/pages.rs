@@ -7,7 +7,9 @@ use crate::app::{AppView, FerroSchemUi, ShellLayoutSnapshot};
 use crate::components::search_box::SearchBox;
 use crate::components::segmented::Segmented;
 use crate::home::samples::{BuiltinSample, SampleCategory, builtin_samples};
-use crate::home::thumbs::{ExampleFilter, PreviewCardSpec, render_preview_card_grid};
+use crate::home::thumbs::{
+    CardAction, ExampleFilter, PreviewCardSpec, RecentFlags, render_preview_card_grid,
+};
 use crate::style::icons::{IconId, icon_label_button};
 use crate::style::theme::UiTheme;
 use crate::style::typography::{muted_caption, page_heading, section_heading};
@@ -44,11 +46,12 @@ pub(crate) fn render_sample_card_grid(
                 is_symbol: matches!(sample.category, SampleCategory::Symbol),
                 scene: Some(scene),
                 hover_text: Some(sample.doc_name),
+                recent: None,
             }
         })
         .collect();
 
-    if let Some(idx) = render_preview_card_grid(ui, theme, palette, layout, &specs)
+    if let Some((idx, _)) = render_preview_card_grid(ui, theme, palette, layout, &specs)
         && let Some(&sample) = samples.get(idx)
     {
         ui_state.open_sample(sample);
@@ -88,25 +91,31 @@ pub(crate) fn render_recent_card_grid(
         })
         .collect();
 
+    let now = (ui_state.clock)();
+    let folders: Vec<String> = entries.iter().map(|(_, e)| folder_of(&e.id)).collect();
     let specs: Vec<PreviewCardSpec<'_>> = entries
         .iter()
         .zip(scenes)
-        .map(|((orig_idx, entry), scene)| {
+        .zip(&folders)
+        .map(|(((orig_idx, entry), scene), folder)| {
             let is_symbol = is_symbol_filename(&entry.name);
             let ext = file_ext_badge(&entry.name);
             let is_open = open_titles.iter().any(|t| t == &entry.name);
-            let subtitle = if entry.id != entry.name {
-                entry.id.as_str()
+            let subtitle = if !folder.is_empty() {
+                folder.as_str()
             } else if is_symbol {
                 "Recent symbol"
             } else {
                 "Recent schematic"
             };
-            let meta = if is_open {
-                format!("{ext} · Open tab")
-            } else {
-                ext.to_owned()
-            };
+            let mut meta = ext.to_owned();
+            if let Some(age) = opened_ago(entry.opened_at, now) {
+                meta.push_str(" · ");
+                meta.push_str(&age);
+            }
+            if is_open {
+                meta.push_str(" · Open tab");
+            }
             PreviewCardSpec {
                 reg_id: format!("home.recent.{orig_idx}"),
                 title: entry.name.as_str(),
@@ -115,15 +124,50 @@ pub(crate) fn render_recent_card_grid(
                 is_symbol,
                 scene,
                 hover_text: (entry.id != entry.name).then_some(entry.id.as_str()),
+                recent: Some(RecentFlags {
+                    pinned: entry.pinned,
+                    missing: entry.missing,
+                }),
             }
         })
         .collect();
 
-    if let Some(clicked) = render_preview_card_grid(ui, theme, palette, layout, &specs)
-        && let Some((_, entry)) = entries.get(clicked)
-    {
-        ui_state.request_open_recent(entry.id.clone());
+    let Some((clicked, action)) = render_preview_card_grid(ui, theme, palette, layout, &specs)
+    else {
+        return;
+    };
+    let Some((_, entry)) = entries.get(clicked) else {
+        return;
+    };
+    match action {
+        CardAction::Open => ui_state.request_open_recent(entry.id.clone()),
+        CardAction::TogglePin => ui_state.pin_recent(&entry.id, !entry.pinned),
+        CardAction::Remove => ui_state.remove_recent(&entry.id),
     }
+}
+
+/// The folder part of a recent file's path, or empty for a bare name or a storage id.
+pub(crate) fn folder_of(id: &str) -> String {
+    match id.rfind(['/', '\\']) {
+        Some(0) => "/".to_owned(),
+        Some(cut) => id[..cut].to_owned(),
+        None => String::new(),
+    }
+}
+
+/// "5 min ago", "3 h ago", "2 days ago"; `None` when the time is unknown.
+pub(crate) fn opened_ago(opened_at: u64, now: u64) -> Option<String> {
+    if opened_at == 0 || now == 0 {
+        return None;
+    }
+    let secs = now.saturating_sub(opened_at);
+    Some(match secs {
+        0..60 => "just now".to_owned(),
+        60..3600 => format!("{} min ago", secs / 60),
+        3600..86_400 => format!("{} h ago", secs / 3600),
+        86_400..172_800 => "yesterday".to_owned(),
+        _ => format!("{} days ago", secs / 86_400),
+    })
 }
 
 /// Dedicated searchable `Recents` page using the shared multi-column [`PreviewCard`] grid.
@@ -186,15 +230,13 @@ pub(crate) fn show_home_recents(
 
     let query = ui_state.home_ui.recents_query.trim().to_ascii_lowercase();
     let filtered: Vec<(usize, RecentDocEntry)> = ui_state
-        .recent_docs
-        .iter()
-        .enumerate()
+        .recents_in_display_order()
+        .into_iter()
         .filter(|(_, entry)| {
             query.is_empty()
                 || entry.name.to_ascii_lowercase().contains(&query)
                 || entry.id.to_ascii_lowercase().contains(&query)
         })
-        .map(|(idx, entry)| (idx, entry.clone()))
         .collect();
 
     if filtered.is_empty() {

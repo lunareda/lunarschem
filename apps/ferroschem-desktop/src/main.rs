@@ -15,6 +15,7 @@ mod platform_io;
 mod prefs;
 mod prefs_saver;
 mod python_host;
+mod recent_host;
 mod sim_host;
 
 use std::collections::BTreeSet;
@@ -37,6 +38,7 @@ use platform_io::{
 use prefs::{DesktopPreferences, default_prefs_path};
 use prefs_saver::PrefsSaver;
 use python_host::DesktopPythonHost;
+use recent_host::{RecentHost, unix_now};
 use sim_host::DesktopSimHost;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -120,6 +122,7 @@ struct DesktopApp {
     env_probe: DesktopEnvProbeHost,
     sim_host: DesktopSimHost,
     python_host: DesktopPythonHost,
+    recent_host: RecentHost,
 }
 
 impl DesktopApp {
@@ -134,6 +137,7 @@ impl DesktopApp {
         } else {
             FerroSchemUi::new()
         };
+        ui.clock = unix_now;
         if let Some(path) = prefs_path.as_deref()
             && let Some(loaded) = DesktopPreferences::load_from_path(path)
         {
@@ -159,6 +163,7 @@ impl DesktopApp {
             env_probe: DesktopEnvProbeHost::new(|| {}),
             sim_host: DesktopSimHost::new(|| {}),
             python_host: DesktopPythonHost::new(|| {}),
+            recent_host: RecentHost::new(),
         }
     }
 
@@ -342,6 +347,7 @@ impl eframe::App for DesktopApp {
             .as_ref()
             .and_then(ControlServer::discovery_path)
             .map(PathBuf::from);
+        self.recent_host.poll(&mut self.ui, ctx);
         if let Some(err) = process_platform_requests_with_env(
             &mut self.ui,
             &mut self.lib_dirs,

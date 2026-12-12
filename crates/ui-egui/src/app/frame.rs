@@ -137,11 +137,16 @@ impl FerroSchemUi {
         let mut layout = ShellLayoutSnapshot::default();
         match self.view {
             AppView::Home => {
+                // Home shares the schematic view's top bar (phase 6).
+                show_top_app_bar(self, ctx, &theme, &mut layout);
                 show_home_page(self, ctx, &theme, &mut layout);
                 let toast_bounds = layout.canvas_rect.unwrap_or_else(|| ctx.screen_rect());
                 self.show_main_toasts(ctx, &theme, toast_bounds, &mut layout);
             }
-            AppView::Workspace => self.show_workspace(ctx, &theme, &mut layout),
+            AppView::Workspace => {
+                self.home_ui.visible = false;
+                self.show_workspace(ctx, &theme, &mut layout);
+            }
         }
         show_close_prompt(self, ctx, &theme, &mut layout);
         self.remember_for_escape(ctx);

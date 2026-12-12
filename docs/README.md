@@ -86,6 +86,7 @@ Learn Rust step-by-step through the exact patterns used in this repo.
 86. [Pinned Panels and OS Windows](./02-rust-for-ferroschem/66-pinned-panels-and-os-windows.md) — Swapping a document in for one draw so that panel bodies need no second code path (and why the borrow checker accepts a swap), immediate vs deferred egui viewports, the `Window` to `Floating` fallback on the web, and headless tests of OS windows.
 87. [The UI Component Library and Its Guard](./02-rust-for-ferroschem/67-ui-component-library-and-guard.md) — Builders that borrow and responses that report, keyboard behaviour kept in one place, keeping control ids for headless tests, and the `cargo xtask ui-components` line guard with its allow marker.
 88. [The Toolbar, Its Tool Table, Menus and Quick Bar](./02-rust-for-ferroschem/68-toolbar-tool-table-menus-and-quick-bar.md) — One `const` table drawn as menus, a quick bar, an overflow list and a customise popover; behaviour in `match` functions; prefs that never fail to load; fitting a narrow canvas.
+89. [The Start Page, Its Menu Card and Recent Files](./02-rust-for-ferroschem/69-start-page-menu-card-and-recent-files.md) — One top bar on Home and in the workspace, a menu card that folds to icons, a status line from a pure summary function, recent files with pins kept by the host, and asking the host instead of the disk.
 
 ### Part 3: FerroSchem Architecture (`03-architecture/`)
 Learn how FerroSchem's engine, UI, and AI assistant fit together.

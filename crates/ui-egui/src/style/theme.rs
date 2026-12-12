@@ -303,27 +303,6 @@ impl UiTheme {
             .stroke(Stroke::new(1.0_f32, self.border_subtle))
             .inner_margin(Margin::symmetric(10, 6))
     }
-
-    /// Grounded charcoal sidebar frame for the Home navigation rail.
-    pub fn rail_frame(&self) -> Frame {
-        let fill = if self.is_dark {
-            Color32::from_rgb(
-                self.surface_base.r().saturating_sub(4),
-                self.surface_base.g().saturating_sub(4),
-                self.surface_base.b().saturating_sub(5),
-            )
-        } else {
-            Color32::from_rgb(
-                self.surface_base.r().saturating_sub(8),
-                self.surface_base.g().saturating_sub(7),
-                self.surface_base.b().saturating_sub(5),
-            )
-        };
-        Frame::new()
-            .fill(fill)
-            .stroke(Stroke::new(1.0_f32, self.border_subtle))
-            .inner_margin(Margin::symmetric(14, 12))
-    }
 }
 
 #[cfg(test)]

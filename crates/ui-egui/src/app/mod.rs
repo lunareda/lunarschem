@@ -14,6 +14,7 @@ mod layout;
 pub(crate) mod notices;
 mod open;
 pub mod pinned;
+mod recents;
 pub mod saving;
 pub(crate) mod shortcuts;
 pub mod tabs;
@@ -157,6 +158,11 @@ pub struct FerroSchemUi {
     pub script_console: ScriptConsoleUiState,
     pub waveform_ui: WaveformUiState,
     pub recent_docs: Vec<RecentDocEntry>,
+    /// The host's clock in Unix seconds, for when a recent file was opened.
+    /// The default returns 0 (unknown); hosts set their own.
+    pub clock: fn() -> u64,
+    /// The Home menu is folded to an icon rail (kept in the saved layout).
+    pub home_menu_collapsed: bool,
     pub persistence_status: Option<PersistenceStatus>,
     pub env_status: HostEnvironmentStatus,
     pub(crate) home_ui: HomeUiState,
@@ -290,6 +296,8 @@ impl FerroSchemUi {
             script_console: ScriptConsoleUiState::default(),
             waveform_ui: WaveformUiState::default(),
             recent_docs: Vec::new(),
+            clock: || 0,
+            home_menu_collapsed: false,
             persistence_status: None,
             env_status: HostEnvironmentStatus::desktop_initial(),
             home_ui: HomeUiState::default(),
@@ -635,40 +643,6 @@ impl FerroSchemUi {
         if let Some(id) = key {
             self.home_ui
                 .record_recent_document(id, self.session.document.clone());
-        }
-    }
-
-    /// Record a document at the front of the Start/Home page `Recent` list (deduplicated, max 12).
-    pub fn record_recent(&mut self, id: impl Into<String>, name: impl Into<String>) {
-        let id = id.into();
-        let name = name.into();
-        if id.trim().is_empty() || name.trim().is_empty() {
-            return;
-        }
-        // If we are upgrading a bare filename entry to a full path (same display name),
-        // avoid keeping a duplicate bare entry underneath the full path.
-        self.recent_docs
-            .retain(|existing| existing.id != id && !(existing.id == name && id != name));
-        self.home_ui
-            .record_recent_document(&id, self.session.document.clone());
-        self.recent_docs.insert(0, RecentDocEntry::new(id, name));
-        self.recent_docs.truncate(12);
-    }
-
-    /// Replace the Start/Home page `Recent` list (e.g., when hydrating persisted entries on web).
-    pub fn set_recent_docs(&mut self, entries: Vec<RecentDocEntry>) {
-        self.recent_docs.clear();
-        for entry in entries {
-            if entry.id.trim().is_empty() || entry.name.trim().is_empty() {
-                continue;
-            }
-            if self.recent_docs.iter().any(|e| e.id == entry.id) {
-                continue;
-            }
-            self.recent_docs.push(entry);
-            if self.recent_docs.len() >= 12 {
-                break;
-            }
         }
     }
 }

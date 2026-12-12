@@ -20,6 +20,15 @@ pub struct RecentDocEntry {
     pub id: String,
     /// Short human-friendly display label rendered in the Start page list.
     pub name: String,
+    /// When it was last opened or saved, in Unix seconds; 0 when unknown.
+    #[serde(default)]
+    pub opened_at: u64,
+    /// Pinned entries come first and are never dropped for newer ones.
+    #[serde(default)]
+    pub pinned: bool,
+    /// The host found no file at `id` when Home last checked. Not stored.
+    #[serde(skip)]
+    pub missing: bool,
 }
 
 impl RecentDocEntry {
@@ -29,6 +38,9 @@ impl RecentDocEntry {
         Self {
             id: id.into(),
             name: name.into(),
+            opened_at: 0,
+            pinned: false,
+            missing: false,
         }
     }
 }
@@ -48,6 +60,8 @@ pub enum HomeSection {
     Start,
     Recents,
     Examples,
+    Libraries,
+    Environment,
     Preferences,
     Shortcuts,
     About,

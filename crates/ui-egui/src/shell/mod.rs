@@ -53,11 +53,13 @@ pub fn show_top_app_bar(
             let compact = bar_width < 840.0;
             let ultra_compact = bar_width < 760.0;
 
+            // On Home, the buttons that act on a document are disabled.
+            let on_home = ui_state.view == AppView::Home;
             ui.horizontal_centered(|ui| {
                 let home_resp = if ultra_compact {
                     icon_button(ui, IconId::Home, "Home", theme.text_primary, true)
                 } else {
-                    icon_label_button(ui, IconId::Home, "Home", false, theme.text_primary)
+                    icon_label_button(ui, IconId::Home, "Home", on_home, theme.text_primary)
                 };
                 if home_resp.clicked() {
                     ui_state.view = AppView::Home;
@@ -67,6 +69,7 @@ pub fn show_top_app_bar(
                 let file = menu_button(ui, "File", |ui| {
                     if ui.button(format!("New Schematic   [{mod_key}N]")).clicked() {
                         ui_state.open_new_tab();
+                        ui_state.view = AppView::Workspace;
                         ui.close_menu();
                     }
                     layout.register("file.new");
@@ -162,7 +165,8 @@ pub fn show_top_app_bar(
                 layout.register_rect("top.file", file.response.rect);
 
                 let save_tip = format!("Save [{mod_key}S]");
-                if icon_button(ui, IconId::Save, &save_tip, theme.text_primary, true).clicked() {
+                if icon_button(ui, IconId::Save, &save_tip, theme.text_primary, !on_home).clicked()
+                {
                     ui_state.request_save();
                 }
                 layout.register("top.save");
@@ -170,7 +174,7 @@ pub fn show_top_app_bar(
                 ui.separator();
 
                 let undo_tip = format!("Undo [{mod_key}Z]");
-                let can_undo = ui_state.session.is_enabled("edit.undo");
+                let can_undo = !on_home && ui_state.session.is_enabled("edit.undo");
                 if icon_button(ui, IconId::Undo, &undo_tip, theme.text_primary, can_undo).clicked()
                 {
                     let _ = ui_state.undo();
@@ -178,7 +182,7 @@ pub fn show_top_app_bar(
                 layout.register("top.undo");
 
                 let redo_tip = format!("Redo [{shift_mod}Z]");
-                let can_redo = ui_state.session.is_enabled("edit.redo");
+                let can_redo = !on_home && ui_state.session.is_enabled("edit.redo");
                 if icon_button(ui, IconId::Redo, &redo_tip, theme.text_primary, can_redo).clicked()
                 {
                     let _ = ui_state.redo();

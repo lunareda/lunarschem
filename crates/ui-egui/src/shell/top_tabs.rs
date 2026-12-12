@@ -4,10 +4,10 @@
 
 use egui::{Align, Layout, Ui, Vec2};
 
-use crate::app::FerroSchemUi;
 use crate::app::document_panels::document_bound;
 use crate::app::tabs::TabSummary;
 use crate::app::types::{ShellLayoutSnapshot, primary_mod_label};
+use crate::app::{AppView, FerroSchemUi};
 use crate::components::panel::{PanelId, PanelLayout, PanelPlacement, spec as panel_spec};
 use crate::style::icons::{IconId, icon_button, icon_label_button};
 use crate::style::theme::UiTheme;
@@ -44,6 +44,7 @@ pub(crate) fn show_tab_strip(
     );
     if plus.clicked() {
         ui_state.open_new_tab();
+        ui_state.view = AppView::Workspace;
     }
     layout.register_rect("top.tab.new", plus.rect);
 }
@@ -109,7 +110,8 @@ fn show_document_tabs(
         } else {
             tab.title.clone()
         };
-        let selected = tab.active && panel_tab.is_none();
+        let on_home = ui_state.view == AppView::Home;
+        let selected = tab.active && panel_tab.is_none() && !on_home;
         let mut tab_resp = ui.selectable_label(selected, doc_label);
         if let Some(path) = &tab.source_path {
             tab_resp = tab_resp.on_hover_text(path);
@@ -129,8 +131,14 @@ fn show_document_tabs(
             }
         });
         if tab_resp.clicked() {
+            if on_home {
+                // From Home a tab goes back to its document.
+                ui_state.view = AppView::Workspace;
+            }
             if !tab.active {
                 switch_to = Some(tab.index);
+            } else if on_home {
+                // Back to the document as it was left.
             } else if panel_tab.is_some() {
                 ui_state.change_panels(PanelLayout::show_documents);
             } else {

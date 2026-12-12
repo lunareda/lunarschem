@@ -16,6 +16,7 @@ impl FerroSchemUi {
         let mut saved = self.panels.to_saved();
         self.save_side_choices(&mut saved);
         saved.set_toolbar(self.toolbar_prefs.to_value());
+        saved.set_home_menu_collapsed(self.home_menu_collapsed);
         saved
     }
 
@@ -31,6 +32,9 @@ impl FerroSchemUi {
         self.replace_layout(saved);
         if let Some(toolbar) = saved.toolbar() {
             self.toolbar_prefs = ToolbarPrefs::from_value(toolbar);
+        }
+        if let Some(collapsed) = saved.home_menu_collapsed() {
+            self.home_menu_collapsed = collapsed;
         }
         // Nothing measured so far says where the canvas will be.
         self.last_layout = ShellLayoutSnapshot::default();

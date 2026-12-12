@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use ferroschem_ui_egui::{
     CodeFontFamily, DEFAULT_CODE_FONT_SIZE, DEFAULT_UI_FONT_SIZE, FerroSchemUi, NavigationPreset,
-    SavedLayout, UiFontFamily, UiThemeId,
+    RecentDocEntry, SavedLayout, UiFontFamily, UiThemeId,
 };
 use serde_json::{Value, json};
 
@@ -34,6 +34,8 @@ pub struct DesktopPreferences {
     pub code_font_size: f32,
     /// Panel layout (ADR 0014); absent in older files.
     pub layout: Option<SavedLayout>,
+    /// The Start page's recent files; a damaged entry costs that entry only.
+    pub recent: Vec<RecentDocEntry>,
 }
 
 impl Default for DesktopPreferences {
@@ -50,6 +52,7 @@ impl Default for DesktopPreferences {
             ui_font_size: DEFAULT_UI_FONT_SIZE,
             code_font_size: DEFAULT_CODE_FONT_SIZE,
             layout: None,
+            recent: Vec::new(),
         }
     }
 }
@@ -71,6 +74,7 @@ impl DesktopPreferences {
             ui_font_size: typo.ui_size,
             code_font_size: typo.code_size,
             layout: Some(ui.saved_layout()),
+            recent: ui.recent_docs.clone(),
         }
     }
 
@@ -98,6 +102,9 @@ impl DesktopPreferences {
         if let Some(layout) = &self.layout {
             ui.apply_saved_layout(layout);
         }
+        if !self.recent.is_empty() {
+            ui.set_recent_docs(self.recent.clone());
+        }
     }
 
     /// Encode as formatted JSON.
@@ -116,6 +123,7 @@ impl DesktopPreferences {
             "ui_font_size": self.ui_font_size,
             "code_font_size": self.code_font_size,
             "layout": self.layout,
+            "recent": self.recent,
         })
     }
 
@@ -162,6 +170,13 @@ impl DesktopPreferences {
             .get("layout")
             .filter(|v| !v.is_null())
             .map(SavedLayout::from_value);
+        prefs.recent = obj
+            .get("recent")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| serde_json::from_value(entry.clone()).ok())
+            .collect();
         Some(prefs)
     }
 
@@ -316,6 +331,28 @@ mod tests {
         loaded.apply_to_ui(&mut ui);
         assert!(ui.panels.erc.open);
         assert_eq!(ui.panels.erc.placement, PanelPlacement::DockRight);
+        Ok(())
+    }
+
+    #[test]
+    fn a_damaged_recent_list_loads_the_entries_that_are_valid() -> Result<(), String> {
+        let file = json!({
+            "theme": "solarized",
+            "recent": [
+                { "id": "/designs/amp.fsch", "name": "amp.fsch", "opened_at": 1_700_000_000, "pinned": true },
+                "junk",
+                { "name": "no_id.fsch" },
+                { "id": "/designs/old.sch", "name": "old.sch" },
+            ],
+        });
+        let loaded = DesktopPreferences::from_json_value(&file).ok_or("damaged recents")?;
+        let mut ui = FerroSchemUi::new();
+        loaded.apply_to_ui(&mut ui);
+        let ids: Vec<&str> = ui.recent_docs.iter().map(|e| e.id.as_str()).collect();
+        assert_eq!(ids, ["/designs/amp.fsch", "/designs/old.sch"]);
+        assert!(ui.recent_docs[0].pinned);
+        assert_eq!(ui.recent_docs[1].opened_at, 0, "an old entry has no time");
+        assert_eq!(ui.theme_id, UiThemeId::Solarized, "the rest still loads");
         Ok(())
     }
 }
