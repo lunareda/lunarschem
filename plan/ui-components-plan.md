@@ -394,6 +394,16 @@ Status: planned, starts after phase 6. This section is the full brief; it needs 
   - Saved prefs: `palette` gains the value `match_theme`. A stored `dark_ic` (written for everyone who never
     changed it) becomes `match_theme`; `light_cad` and `paper` stay as overrides. Unknown values read as
     `match_theme`.
+  - A "Canvas follows app theme" setting, on by default: picking an app theme also changes the canvas.
+    Turned off, the canvas palette is chosen separately. It is the same state as "Match app theme" in the
+    palette dropdown: turning it off keeps the palette shown at that moment as the override.
+- **Pickers become dropdowns (user, 2026-12-12):** the top bar's theme button (`shell/mod.rs`, "Cycle UI
+  Theme", `FerroSchemUi::cycle_theme`) changes theme on every click. It becomes a dropdown that lists every
+  theme by name, with the current one marked; same in Preferences > Appearance (`home/prefs.rs`, today a row
+  of selectable labels for themes and for palettes). The canvas palette gets a dropdown too: "Match app
+  theme" first, then every palette. Both use `components/menu.rs` so Esc closes only the open dropdown, and
+  phase 3's `Select` where it fits. The button keeps its `top.theme` id. `cycle_theme` stays only as a
+  command palette entry, or goes.
 - **Light variant:** recommended a warm light pair (Gruvbox Light base) as the new default's light mode;
   today's cool Ferro Light stays (open question 2).
 
@@ -418,6 +428,7 @@ Status: planned, starts after phase 6. This section is the full brief; it needs 
    workspace, floating panels, menus, dialogs and Home in dark.
 3. `PalettePreset::FerroWarm` in `crates/render/src/palette.rs`; move canvas selection and highlight colours
    from `canvas/overlay.rs` into `LayerPalette`. SVG/PNG export still works.
+3a. Theme and palette dropdowns in the top bar and in Preferences, replacing the cycling button.
 3b. Canvas follows the theme: a palette per UI theme, "Match app theme" as the default choice in
    `home/prefs.rs`, desktop `prefs.json` / web `prefs_v1` migration of `palette`, bridge support. Test: a
    stored `dark_ic` loads as "match theme" and `paper` stays an override.
