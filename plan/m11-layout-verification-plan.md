@@ -1,0 +1,99 @@
+# M11 plan: layout files, DRC, LVS and parasitic extraction
+
+Status: **planned (2026-12-13), no code yet.** Branch: `feat/m11-layout-verification`, created from
+`refactor/ui-components` at `2891085`.
+Scope (user, 2026-12-13): steps 1 to 4, then step 5, an end-to-end stress test with the locally installed
+tools, the PDKs and open-source designs. Decisions: [ADR 0010](./adr/0010-scripting-pdk-parity-and-signoff-roadmap.md)
+section 3 and [ADR 0020](./adr/0020-layout-view-and-verify-crates.md).
+
+## Working next to the UI branch
+Another agent works on `refactor/ui-components`.
+- Do not edit `crates/ui-egui`, `apps/ferroschem-desktop`, `apps/ferroschem-web` or `plan/ui-components-plan.md`.
+- Shared files (`crates/engine/src/lib.rs`, `registry.rs`, `Cargo.toml`, `xtask/src/main.rs`,
+  `plan/STATUS.md`) get small additions only. New commands go in files of their own.
+- Progress is recorded here; `STATUS.md` holds only a pointer.
+- M11 uses ADR numbers from 0020 and Rust handbook chapters from 70.
+- Merge `refactor/ui-components` into this branch after each step. M11 reaches `main` after that branch.
+- One commit per step, pushed to `origin/feat/m11-layout-verification`; no pull request (user, 2026-12-13).
+- Leave the content of `crates/waveform` alone where possible: phase 8 of the UI plan changes it.
+
+## Steps
+Each step is worked in Teaching Phases: concept, one small tested slice, walkthrough and check-in.
+
+### Step 1: `crates/layout-view` (L0)
+1. GDSII record reader, then the library, cell, shape and reference model.
+2. Flattened, bounded display list with layers, and layer names and colours from `.lyp` files.
+3. Magic `.mag` reader.
+4. KLayout `.lyrdb` reader.
+5. `layout.inspect` and `layout.render` commands and their CLI forms.
+
+Proof: cell names, bounding boxes and shape counts per layer equal KLayout's for the GDS files in the three PDKs.
+
+### Step 2: DRC
+`verify.drc.klayout` and `verify.drc.magic`, with one violation model for both tools.
+
+Proof: the rule names and counts equal those of the tool run by hand, on a clean cell and a deliberately broken one.
+
+### Step 3: LVS
+`verify.lvs.run`: our LVS netlist, the layout netlist (Magic, or the KLayout deck), Netgen, then a parsed
+report whose mismatches name the schematic nets and instances.
+
+Proof: a matching design passes. The same design with a swapped pin, a changed width or a removed device
+fails and names the right net or instance. A run that did not finish never reads as a match.
+
+### Step 4: Parasitic extraction
+`verify.pex.extract` (C, then R and C), and a simulation of the same testbench before and after layout,
+with both results in one overlay through the existing multi-dataset support.
+
+Proof: the extracted netlist simulates in ngspice and the overlay shows both runs.
+
+### Step 5: Stress test (break, debug, fix, repeat)
+Runs through `ferroschem-cli`, so it needs no UI. For every design:
+1. Open each schematic, write it back and compare.
+2. Netlist it with FerroSchem and with xschem, and compare.
+3. Simulate the testbenches that come with it, from both netlists, and compare the results.
+4. Read each layout and compare cells, boxes and shape counts with KLayout.
+5. Run DRC, LVS and extraction, and compare with the same tool run by hand.
+6. Damage the inputs: cut files short, flip bytes, build reference loops and very deep hierarchies,
+   remove a device, kill or time out a tool.
+
+Each finding gets an ID, a severity, the command that shows it, a root cause and a fix in
+`plan/m11-stress-report.md`. A crash or a wrong "match" is P0. A design that fails in the original tools
+too is recorded as such and not counted against FerroSchem. The loop ends when no P0 or P1 is open and a
+full pass over every design finds nothing new at those levels. Regression tests follow the limits in `AGENTS.md`.
+
+First candidates, from a GitHub search on 2026-12-13 (file counts only; none opened or run yet):
+
+| Design | PDK | Schematics | Layouts (`.mag` / `.gds`) | Licence |
+|---|---|---|---|---|
+| `habemus-papadum/lelo_bandgap_layout_competition` | to check | 122 | 1542 / 286 | none stated |
+| `2AMLogic/sky130-pll` | Sky130 | 60 | 0 / 356 | Apache-2.0 |
+| `2AMLogic/sky130-ldo` | Sky130 | 23 | 0 / 548 | Apache-2.0 |
+| `rajinthanr/pll-2.4ghz-sky130` | Sky130 | 18 | 0 / 1 | MIT |
+| `algofoogle/ttsky26c-analog-stuff` | Sky130 | 14 | 17 / 3 | Apache-2.0 |
+| `iic-jku/ihp-sg13g2-ams-chip-template` | IHP SG13G2 | 10 | 0 / 16 | to check |
+| `algofoogle/ttihp26b-analog-junk` | IHP SG13G2 | 7 | 10 / 4 | Apache-2.0 |
+| `jonahsaunders/gf180mcu_jonah_saunders_ip__bandgap` | GF180MCU | 15 | 0 / 3 | Apache-2.0 |
+
+Downloaded designs stay in the gitignored `reference/real_circuits/`, whatever their licence, and are never
+committed. They are untrusted: their scripts, makefiles and start-up files (`.magicrc`, `.spiceinit`) are
+not run. Tools start with the PDK's own set-up file in an empty temporary folder.
+
+## Local tools (checked 2026-12-13)
+Magic 8.3.709, KLayout 0.30.14, Netgen 1.5.334; ngspice and xschem are installed. The PDK bundle lists
+Magic 8.3.589 and KLayout 0.30.5, so a tool version difference is a possible cause of a mismatch.
+
+| PDK | Magic | Netgen set-up | KLayout DRC | KLayout LVS |
+|---|---|---|---|---|
+| Sky130A | yes | yes | yes | yes |
+| IHP SG13G2 | yes | yes | yes | yes |
+| GF180MCU D | yes | yes | yes | yes |
+
+The files exist; none of the decks has been run yet.
+
+## Not in this plan
+The layout viewer, the DRC and LVS panels and click-to-probe in the UI. They follow once
+`refactor/ui-components` is merged. Steps 2 and 3 already return the nets, instances and positions they need.
+
+## Next slice
+Step 1.1: the GDSII record reader.
