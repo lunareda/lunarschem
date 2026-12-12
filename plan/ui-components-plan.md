@@ -273,6 +273,9 @@ Status: planned, starts after phase 5. This section is the full brief; it needs 
   Automation, AI Assistant, Storage) plus PDKs & Symbol Libraries.
 - Recent cards (`pages.rs` `render_recent_card_grid`, `thumbs.rs`): thumbnail, name, extension badge,
   "Open tab"; the path only on hover. `RecentDocEntry` holds `id` and `name` only; 12 entries.
+- Home draws no top bar: `app/mod.rs` calls `show_home_page` instead of `show_workspace`, so the top app
+  bar (`shell/mod.rs` `show_top_app_bar`: Home, File menu, Save, Undo/Redo, the tab strip of open
+  documents from `shell/top_tabs.rs`, Console, AI Assistant, theme) is missing there.
 - Desktop never stores recents (`DesktopPreferences` in `apps/ferroschem-desktop/src/prefs.rs` has no
   field for them); web stores them in IndexedDB (`apps/ferroschem-web/src/storage.rs`). Thumbnails are an
   in-memory cache (`HomeUiState::recent_scene_cache`), lost on restart.
@@ -283,6 +286,12 @@ Status: planned, starts after phase 5. This section is the full brief; it needs 
 - Not a canvas: no grid, no dragging, no docking (the floating-on-grid version was rejected).
 
 ### Layout
+- **Top bar (user, 2026-12-12):** the start page shows the same top app bar as the schematic view, drawn
+  by the same `show_top_app_bar`: Home (shown as active), the File menu, the tab strip with the open
+  schematics and symbols (a click goes back to that document), New Tab, and the theme dropdown from phase 7.
+  Buttons that need a document (Save, Undo, Redo) are disabled on Home. The menu card and the content sit
+  under the bar, so Home and the workspace share one frame at the top. The menu card's "Back to the open
+  document" entry stays for keyboard users (Esc) but is no longer the only way back.
 - **Left menu:** a card (`card_frame`, 8 px corners, 10 px padding, inset from the window edge like the
   Browser) with a shared panel header. Entries: Start, Recents, Examples, Libraries, Environment, divider,
   Preferences, Shortcuts, About. Back to the open document stays at the top.
@@ -322,6 +331,9 @@ Theme tokens only (`style/theme.rs`): page background `surface_base`, cards `car
 1. **Shared card header:** make `components/panel/header.rs` usable outside the panel host as a public
    `CardHeader` (icon, title, actions slot, optional chevron), used by the panel host and by Home. No visible
    change in the workspace.
+1b. **Top bar on Home** (`app/mod.rs`, `shell/mod.rs`): draw `show_top_app_bar` before `show_home_page`,
+   with Home active and document-only buttons disabled; check that the tab strip, File menu and theme
+   dropdown work from Home and that the layout rects (`top.*`) still register.
 2. **Menu card and icon rail** (`home/mod.rs`): replace the `SidePanel` rail with a menu card using
    `CardHeader`, the folded icon-only state with tooltips, the narrow-window rule, and persistence of the
    folded state. Add the Libraries and Environment sections to `HomeSection` (`app/types.rs`).
