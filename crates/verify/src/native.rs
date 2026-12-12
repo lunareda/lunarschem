@@ -11,11 +11,11 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::VerifyError;
-use crate::host::{MAX_TIMEOUT_MS, RUN_DIR, ToolHost, ToolOutput, ToolRequest};
+use crate::host::{LOG_CUT, MAX_TIMEOUT_MS, RUN_DIR, ToolHost, ToolOutput, ToolRequest};
 
 /// Log text kept from the start and from the end of each stream.
-const LOG_HEAD: usize = 512 * 1024;
-const LOG_TAIL: usize = 512 * 1024;
+const LOG_HEAD: usize = 4 * 1024 * 1024;
+const LOG_TAIL: usize = 4 * 1024 * 1024;
 /// Largest output file read back (1 GiB).
 const MAX_OUTPUT_BYTES: usize = 1024 * 1024 * 1024;
 
@@ -196,7 +196,7 @@ fn read_log(mut pipe: impl Read) -> String {
     }
     let mut text = String::from_utf8_lossy(&head).into_owned();
     if dropped {
-        text.push_str("\n[... part of the log left out ...]\n");
+        text.push_str(&format!("\n{LOG_CUT}\n"));
     }
     text.push_str(&String::from_utf8_lossy(&tail));
     text

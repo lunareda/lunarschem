@@ -70,4 +70,15 @@ impl Flags {
             }
         }
     }
+
+    pub(crate) fn number(&self, name: &str) -> Result<Option<f64>, String> {
+        self.one(name)
+            .map(|v| {
+                v.parse::<f64>()
+                    .ok()
+                    .filter(|n| n.is_finite())
+                    .ok_or_else(|| format!("`--{name}` needs a number, not `{v}`"))
+            })
+            .transpose()
+    }
 }

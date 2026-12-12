@@ -20,6 +20,7 @@ pub struct CommandMeta {
 pub fn command_catalog() -> Vec<CommandMeta> {
     let mut all = schematic_catalog();
     all.extend(crate::layout::catalog());
+    all.extend(crate::verify::catalog());
     all
 }
 
@@ -1743,7 +1744,7 @@ impl Session {
             "edit.redo" => self.history.can_redo(),
             "edit.history.goto" => self.history.len() > 1,
             "ai.proposal.approve" | "ai.proposal.reject" => !self.proposals.is_empty(),
-            "layout.load" => true,
+            "layout.load" | "verify.drc.klayout" | "verify.drc.magic" => true,
             "layout.inspect" | "layout.render" | "layout.close" => self.layout.is_some(),
             _ => false,
         }

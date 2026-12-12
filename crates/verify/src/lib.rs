@@ -18,12 +18,15 @@
 
 use thiserror::Error;
 
+pub mod drc;
 pub mod files;
 pub mod host;
+mod magic;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod native;
 pub mod pdk;
 
+pub use drc::{DrcOptions, DrcReport, DrcRule, DrcStatus, run_klayout_drc, run_magic_drc};
 pub use files::{LayoutSource, load_layout};
 pub use host::{
     DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS, RUN_DIR, Tool, ToolHost, ToolOutput, ToolRequest,

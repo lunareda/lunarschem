@@ -1,6 +1,6 @@
 # M11 plan: layout files, DRC, LVS and parasitic extraction
 
-Status: **step 1 done (2026-12-13); step 2 next.** Branch: `feat/m11-layout-verification`, created from
+Status: **steps 1 and 2 done (2026-12-13); step 3 next.** Branch: `feat/m11-layout-verification`, created from
 `refactor/ui-components` at `2891085`.
 Scope (user, 2026-12-13): steps 1 to 4, then step 5, an end-to-end stress test with the locally installed
 tools, the PDKs and open-source designs. Decisions: [ADR 0010](./adr/0010-scripting-pdk-parity-and-signoff-roadmap.md)
@@ -38,6 +38,12 @@ cells, boxes and flat shape counts as KLayout 0.30.14. `layout.load`, `layout.in
 `verify.drc.klayout` and `verify.drc.magic`, with one violation model for both tools.
 
 Proof: the rule names and counts equal those of the tool run by hand, on a clean cell and a deliberately broken one.
+
+**Done (2026-12-13).** Both commands and `ferroschem-cli drc`. Both tools find a wire that is too thin, planted
+in an inverter of Sky130 and IHP and in a finished tile of each; Magic also for GF180MCU. The rule deck of
+GF180MCU needs a newer Ruby than the installed KLayout has, which is reported as a run that did not finish.
+Found on the way: Magic's `gds flatten true`, which the PDK's own script uses, empties a top cell with few
+shapes, and the result reads as clean. It is now used only for cells well above that limit.
 
 ### Step 3: LVS
 `verify.lvs.run`: our LVS netlist, the layout netlist (Magic, or the KLayout deck), Netgen, then a parsed
@@ -101,4 +107,4 @@ The layout viewer, the DRC and LVS panels and click-to-probe in the UI. They fol
 `refactor/ui-components` is merged. Steps 2 and 3 already return the nets, instances and positions they need.
 
 ## Next slice
-Step 2: DRC through KLayout and Magic.
+Step 3: LVS through Magic and Netgen.

@@ -85,6 +85,9 @@ pub struct ToolOutput {
     pub duration_ms: u64,
 }
 
+/// Stands in a log where its middle was left out.
+pub const LOG_CUT: &str = "[... part of the log left out ...]";
+
 impl ToolOutput {
     /// An output file as text.
     #[must_use]

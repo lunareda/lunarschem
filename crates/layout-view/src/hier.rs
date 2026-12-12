@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use serde::Serialize;
 
-use crate::model::{BBox, CellRef, LayerId, Layout, Shape, ShapeKind, extend};
+use crate::model::{BBox, CellRef, LayerId, Layout, Shape, ShapeKind, Transform, extend};
 use crate::path::path_outline;
 
 /// Shapes on one layer of a cell.
@@ -59,6 +59,28 @@ impl Hierarchy {
     pub fn ref_bbox(&self, layout: &Layout, r: &CellRef) -> Option<BBox> {
         let child = layout.cell_position(&r.cell)?;
         Some(self.bbox(child)?.transformed(&r.transform))
+    }
+
+    /// Where `cell` first appears below `top`, as the map from its coordinates to `top`'s.
+    #[must_use]
+    pub fn first_placement(&self, layout: &Layout, top: &str, cell: &str) -> Option<Transform> {
+        let top = layout.cell_position(top)?;
+        let want = layout.cell_position(cell)?;
+        let mut seen = HashSet::from([top]);
+        let mut queue = std::collections::VecDeque::from([(top, Transform::default())]);
+        while let Some((at, map)) = queue.pop_front() {
+            if at == want {
+                return Some(map);
+            }
+            for r in layout.cells.get(at).into_iter().flat_map(|c| &c.refs) {
+                if let Some(child) = layout.cell_position(&r.cell)
+                    && seen.insert(child)
+                {
+                    queue.push_back((child, map.then_inner(&r.transform)));
+                }
+            }
+        }
+        None
     }
 
     #[must_use]

@@ -40,6 +40,7 @@ mod selection;
 mod sheet;
 mod sim;
 mod sim_query;
+mod verify;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
@@ -143,6 +144,7 @@ pub struct Session {
     /// Files and tools for `layout.*` and `verify.*`.
     tool_host: Option<Arc<dyn ferroschem_verify::ToolHost>>,
     layout: Option<LoadedLayout>,
+    verify_log: Option<String>,
     /// Work left for the host, such as a layout reset (`host.rs`).
     host_requests: Vec<HostRequest>,
 }
@@ -198,6 +200,7 @@ impl Default for Session {
             script_runtime: ferroschem_script::ScriptRuntime::new(),
             tool_host: None,
             layout: None,
+            verify_log: None,
             host_requests: Vec::new(),
         }
     }
@@ -758,6 +761,7 @@ impl Session {
             "project.migrate_xschemrc" => self.cmd_project_migrate_xschemrc(params),
             "script.eval" => self.cmd_script_eval(params),
             id if id.starts_with("layout.") => self.execute_layout(id, params),
+            id if id.starts_with("verify.") => self.execute_verify(id, params),
             other => Err(EngineError::UnknownCommand(other.to_owned())),
         }
     }

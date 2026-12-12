@@ -51,7 +51,7 @@ impl SessionCommandHost<'_> {
                 | "sim.xspice.compile"
                 | "layout.load"
                 | "layout.close"
-        )
+        ) || command_id.starts_with("verify.")
     }
 
     fn is_recorded_state_command(command_id: &str) -> bool {

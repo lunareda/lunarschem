@@ -29,3 +29,32 @@ ferroschem-cli layout inspect $PDK_ROOT/sky130A/libs.ref/sky130_fd_sc_hd/gds/sky
   --cell sky130_fd_sc_hd__inv_2 --pdk sky130A
 ferroschem-cli layout render <same file> --cell sky130_fd_sc_hd__dfxtp_1 --pdk sky130A -o flop.png
 ```
+
+## 2. Design rule checks (DRC)
+
+The factory guarantees a chip only when the drawing keeps to its *design rules*: a metal wire has a minimum
+width, two wires a minimum distance, a contact a minimum overlap. A rule has a short name such as `met1.1`,
+which is also how the PDK's manual lists it.
+
+```sh
+ferroschem-cli drc inv.gds --pdk sky130A                          # KLayout, the default for GDSII
+ferroschem-cli drc inv.mag --pdk sky130A --tool magic --render drc.png
+```
+
+Two tools, because they do not check the same things. KLayout runs the PDK's rule deck on the GDSII file.
+Magic works on its own layers and also reports latch-up and floating wells. A standard cell on its own
+breaks `LU.2`, `LU.3` and `nwell.4` in Magic: its well is tied to the supply by separate tap cells, so
+those three go away in a finished block.
+
+**Three results, not two.** A check can be clean, find violations, or *not finish*. FerroSchem never turns the
+third into the first. These look like a clean result when a tool is run by hand:
+
+| What happened | What the tool shows |
+|---|---|
+| A cell named in the layout has no file | Magic makes an empty cell and checks that |
+| The file was cut short while copying | Magic checks the part it could read |
+| The Sky130 KLayout deck is run without options | most rule groups are off |
+| `gds flatten true` and a top cell with only a few shapes | Magic empties the top cell and finds nothing |
+| The PDK's deck needs a newer Ruby than KLayout has | no report is written |
+
+The exit code says which it was: 0 clean, 2 violations, 1 not finished.
