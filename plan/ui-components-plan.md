@@ -125,7 +125,7 @@ working and can be committed on its own. Coder briefs may split a phase into sma
 7. **Default theme.** A tweaked Gruvbox Dark becomes FerroSchem's default UI theme with a matching
    canvas palette; today's blue theme stays as Ferro Blue. Full spec in [Phase 7](#phase-7-default-theme-agreed-with-the-user-2026-12-12) below.
 8. **Advanced waveform viewer.** Panel-style toolbar, stronger cursors, a saved measurement table,
-   spectrum and X-Y views, sweep families, digital lanes and buses, a saved view and live updates. Full
+   user labels, notes and trace colours, spectrum and X-Y views, sweep families, digital lanes and buses, a saved view and live updates. Full
    spec in [Phase 8](#phase-8-advanced-waveform-viewer-agreed-with-the-user-2026-12-12) below.
 
 ### Small session, after phase 1 (approved 2026-12-12)
@@ -481,7 +481,9 @@ Describe features only: no product names in this plan, the code or commit messag
   "Cursors", "Panel", "+ Expr", "+ Pane") unlike the rest of the app; cursors give no delta, slope or snap;
   measurements are a fixed list, not saved; no spectrum, X-Y or sweep-family views; digital signals
   (`SignalData::Digital`) get no hover readout or measurements; traces cannot be dragged between panes;
-  the view is not saved with the design.
+  the view is not saved with the design. A trace's colour can be picked only from a fixed swatch row in
+  its context menu (`menus.rs`), and its label renamed in the expression dialog; there are no free text
+  notes on the plot.
 
 ### Goals
 - A viewer good enough for daily analog and mixed-signal work without exporting data elsewhere.
@@ -496,6 +498,13 @@ Describe features only: no product names in this plan, the code or commit messag
    modes (free, nearest sample, next peak or valley, next rising or falling crossing of a level) using
    `find_crossings`; horizontal Y cursors; a cursor table in the drawer; arrow keys nudge the active
    cursor by one sample; pinned markers that label a point on a trace and stay until removed.
+2b. **Labels and colours (user, 2026-12-12).** Users add their own annotations: a text note placed at a
+   point on the plot or attached to a trace at an X value (so it follows the trace when zoomed or after a
+   rerun), an arrow or marker with an optional text, and a pane title. Notes can be moved, edited and
+   deleted, and drawn in SVG and PNG exports. Each trace's colour can be changed to any colour (a colour
+   picker beside today's swatches), from the legend chip or the trace's context menu, together with line
+   width and style; "Reset colour" goes back to the theme's colour. Labels, notes and colours are part
+   of the saved view (step 7).
 3. **Measurement table.** Saved rows, each a measurement on a trace over the whole run or the cursor
    window: rise and fall time (10-90 % by default), delay between two traces at a level, period,
    frequency, duty cycle, overshoot, settling time to a band, slew rate, plus today's stats and AC
@@ -514,7 +523,7 @@ Describe features only: no product names in this plan, the code or commit messag
 7. **Navigation and data.** An overview strip of the whole X range with the current view marked;
    drag traces between panes and reorder or resize panes; a signal tree grouped by hierarchy with
    search; CSV export of visible traces; copy the plot as an image; save the viewer layout (panes,
-   traces, axes, cursors, measurements) with the design (open question 1).
+   traces, colours, labels and notes, axes, cursors, measurements) with the design (open question 1).
 8. **Live updates.** Traces fill in while a long simulation runs, where the simulator delivers partial
    results; the view keeps its zoom while data arrives.
 9. Live check on desktop and web, dark and light themes; `STATUS.md`; handbook chapter.
