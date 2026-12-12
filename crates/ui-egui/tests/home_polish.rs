@@ -176,7 +176,7 @@ fn preferences_two_pane_switches_categories_and_restores_defaults() -> Result<()
         "expected Typography detail controls after clicking category"
     );
 
-    // Clicking Restore Defaults resets theme back to FerroDark.
+    // Clicking Restore Defaults resets theme back to the default.
     let restore = app
         .last_layout
         .control_rects
@@ -184,6 +184,6 @@ fn preferences_two_pane_switches_categories_and_restores_defaults() -> Result<()
         .copied()
         .ok_or("missing prefs.restore_defaults")?;
     click_at(&mut app, &ctx, 1280.0, 800.0, restore.center());
-    assert_eq!(app.theme_id, UiThemeId::FerroDark);
+    assert_eq!(app.theme_id, UiThemeId::default());
     Ok(())
 }

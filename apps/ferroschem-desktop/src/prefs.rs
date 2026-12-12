@@ -42,7 +42,7 @@ impl Default for DesktopPreferences {
     fn default() -> Self {
         Self {
             theme: UiThemeId::default().slug().to_owned(),
-            palette: "dark_ic".to_owned(),
+            palette: "match_theme".to_owned(),
             navigation_preset: NavigationPreset::default().slug().to_owned(),
             scroll_zooms: true,
             show_ai_features: false,
@@ -64,7 +64,7 @@ impl DesktopPreferences {
         let typo = ui.typography.sanitized();
         Self {
             theme: ui.theme_id.slug().to_owned(),
-            palette: ui.palette_preset.as_str().to_owned(),
+            palette: ui.palette_choice_slug().to_owned(),
             navigation_preset: ui.navigation.preset.slug().to_owned(),
             scroll_zooms: ui.navigation.scroll_zooms,
             show_ai_features: ui.show_ai_features,
@@ -83,7 +83,7 @@ impl DesktopPreferences {
         if let Some(theme) = UiThemeId::from_slug(&self.theme) {
             ui.set_theme(theme);
         }
-        let _ = ui.set_palette_slug(&self.palette);
+        ui.load_palette_pref(&self.palette);
         if let Some(nav) = NavigationPreset::from_slug(&self.navigation_preset) {
             ui.navigation.apply_preset(nav);
         }
@@ -291,6 +291,33 @@ mod tests {
         assert!((ui.typography.ui_size - 18.0).abs() < 1e-4);
         // Without a stored layout the panels are as a new app has them.
         assert_eq!(ui.saved_layout(), FerroSchemUi::new().saved_layout());
+        Ok(())
+    }
+
+    #[test]
+    fn old_theme_and_palette_names_open_the_intended_choice() -> Result<(), String> {
+        // `ferro_dark` and `dark_ic` were written for everyone who kept the old
+        // defaults: they open the new default, with the canvas following it.
+        let old = json!({ "theme": "ferro_dark", "palette": "dark_ic" });
+        let mut ui = FerroSchemUi::new();
+        DesktopPreferences::from_json_value(&old)
+            .ok_or("old defaults")?
+            .apply_to_ui(&mut ui);
+        assert_eq!(ui.theme_id, UiThemeId::FerroSchemDark);
+        assert!(ui.canvas_follows_theme());
+        ui.set_theme(UiThemeId::Solarized);
+        assert_eq!(ui.palette_preset.as_str(), "solarized");
+
+        // A palette someone picked stays fixed when the theme changes.
+        let picked = json!({ "theme": "ferro_blue", "palette": "paper" });
+        let mut ui = FerroSchemUi::new();
+        DesktopPreferences::from_json_value(&picked)
+            .ok_or("picked palette")?
+            .apply_to_ui(&mut ui);
+        assert_eq!(ui.theme_id, UiThemeId::FerroBlue);
+        ui.set_theme(UiThemeId::Gruvbox);
+        assert_eq!(ui.palette_preset.as_str(), "paper");
+        assert_eq!(DesktopPreferences::from_ui(&ui).palette, "paper");
         Ok(())
     }
 

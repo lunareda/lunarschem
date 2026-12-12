@@ -8,7 +8,6 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use ferroschem_render::PalettePreset;
 use ferroschem_ui_egui::{
     CodeFontFamily, DEFAULT_CODE_FONT_SIZE, DEFAULT_UI_FONT_SIZE, FerroSchemUi, NavigationPreset,
     RecentDocEntry, SavedLayout, UiFontFamily, UiThemeId, WebSimBackendMode,
@@ -103,7 +102,7 @@ impl Default for PersistedPreferences {
         Self {
             schema_version: STORAGE_SCHEMA_VERSION,
             theme: UiThemeId::default().slug().to_owned(),
-            palette: PalettePreset::DarkIc.as_str().to_owned(),
+            palette: ferroschem_ui_egui::app::appearance::MATCH_THEME.to_owned(),
             show_grid: true,
             show_pins: true,
             navigation_preset: NavigationPreset::default().slug().to_owned(),
@@ -165,7 +164,7 @@ impl PersistedPreferences {
         Self {
             schema_version: STORAGE_SCHEMA_VERSION,
             theme: ui.theme_id.slug().to_owned(),
-            palette: ui.palette_preset.as_str().to_owned(),
+            palette: ui.palette_choice_slug().to_owned(),
             show_grid: ui.show_grid,
             show_pins: ui.show_pins,
             navigation_preset: ui.navigation.preset.slug().to_owned(),
@@ -188,9 +187,7 @@ impl PersistedPreferences {
         if let Some(theme) = UiThemeId::from_slug(&self.theme) {
             ui.set_theme(theme);
         }
-        if let Some(palette) = parse_palette_slug(&self.palette) {
-            ui.set_palette(palette);
-        }
+        ui.load_palette_pref(&self.palette);
         ui.show_grid = self.show_grid;
         ui.show_pins = self.show_pins;
         if let Some(preset) = NavigationPreset::from_slug(&self.navigation_preset) {
@@ -444,13 +441,4 @@ where
         return Err(format!("unsupported storage schema_version {version}"));
     }
     Ok(parsed)
-}
-
-fn parse_palette_slug(raw: &str) -> Option<PalettePreset> {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "dark_ic" | "dark ic" | "dark" => Some(PalettePreset::DarkIc),
-        "light_cad" | "light cad" | "light" => Some(PalettePreset::LightCad),
-        "paper" => Some(PalettePreset::Paper),
-        _ => None,
-    }
 }

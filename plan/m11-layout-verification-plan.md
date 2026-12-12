@@ -12,7 +12,7 @@ Another agent works on `refactor/ui-components`.
 - Shared files (`crates/engine/src/lib.rs`, `registry.rs`, `Cargo.toml`, `xtask/src/main.rs`,
   `plan/STATUS.md`) get small additions only. New commands go in files of their own.
 - Progress is recorded here; `STATUS.md` holds only a pointer.
-- M11 uses ADR numbers from 0020 and Rust handbook chapters from 70.
+- M11 uses ADR numbers from 0020 and Rust handbook chapters from 80.
 - Merge `refactor/ui-components` into this branch after each step. M11 reaches `main` after that branch.
 - One commit per step, pushed to `origin/feat/m11-layout-verification`; no pull request (user, 2026-12-13).
 - Leave the content of `crates/waveform` alone where possible: phase 8 of the UI plan changes it.

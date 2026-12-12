@@ -7,7 +7,7 @@ use ferroschem_waveform::{
     WaveformDataset, resolve_trace_signal,
 };
 
-use crate::style::theme::UiThemeId;
+use crate::style::theme::{UiTheme, UiThemeId};
 use crate::waveform::interact::PaneMapping;
 use crate::waveform::state::{BodeDisplayMode, WaveformUiState};
 
@@ -30,11 +30,17 @@ struct ComplexEntry {
 pub const fn plot_theme_for(theme_id: UiThemeId, palette_preset: PalettePreset) -> PlotTheme {
     match palette_preset {
         PalettePreset::Paper => PlotTheme::Paper,
-        PalettePreset::LightCad => PlotTheme::Light,
-        PalettePreset::DarkIc => match theme_id {
-            UiThemeId::FerroLight => PlotTheme::Light,
-            UiThemeId::FerroDark | UiThemeId::Gruvbox | UiThemeId::Solarized => PlotTheme::Dark,
-        },
+        PalettePreset::LightCad | PalettePreset::FerroWarmLight => PlotTheme::Light,
+        PalettePreset::DarkIc
+        | PalettePreset::FerroWarm
+        | PalettePreset::Gruvbox
+        | PalettePreset::Solarized => {
+            if UiTheme::from_id(theme_id).is_dark {
+                PlotTheme::Dark
+            } else {
+                PlotTheme::Light
+            }
+        }
     }
 }
 

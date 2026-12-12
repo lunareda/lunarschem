@@ -204,7 +204,7 @@ fn netlist_preview_collapses_expands_and_closes_on_escape() -> Result<(), String
 
 #[test]
 fn netlist_highlight_preserves_text_and_line_numbers() {
-    let dark = UiTheme::from_id(UiThemeId::FerroDark);
+    let dark = UiTheme::from_id(UiThemeId::FerroBlue);
     let sample = "-- VHDL header\nlibrary ieee;\nentity top is\nend top ;\n";
     let job = highlight_netlist_layout_job(sample, NetlistExportFormat::Vhdl, &dark, 12.5);
     assert_eq!(job.text, sample);

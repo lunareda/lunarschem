@@ -101,7 +101,7 @@ fn channel_gap(a: Color32, b: Color32) -> u8 {
 /// that colour is clearly different from the enabled text colour.
 #[test]
 fn a_disabled_icon_and_label_share_one_faded_colour_in_every_theme() {
-    for id in [UiThemeId::FerroDark, UiThemeId::FerroLight] {
+    for id in [UiThemeId::FerroBlue, UiThemeId::FerroLight] {
         let theme = UiTheme::from_id(id);
         let both = || {
             UiButton::new()
@@ -142,7 +142,7 @@ fn a_disabled_icon_and_label_share_one_faded_colour_in_every_theme() {
 
 #[test]
 fn the_window_background_is_painted_first_in_every_theme() -> Result<(), String> {
-    for id in [UiThemeId::FerroDark, UiThemeId::FerroLight] {
+    for id in [UiThemeId::FerroBlue, UiThemeId::FerroLight] {
         let mut app = FerroSchemUi::new();
         app.set_theme(id);
         let ctx = Context::default();

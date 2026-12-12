@@ -224,7 +224,7 @@ fn both_dock_alone_or_as_tabs_for_schematics_and_symbols() -> Result<(), String>
                 assert!(!h.has(&format!("{name}.close")), "{side:?} {name}");
             }
             h.click("browser.dock_tab")?;
-            assert!(h.has("browser.palette.dark_ic"));
+            assert!(h.has("browser.palette"));
             h.click("inspector.dock_tab")?;
             assert!(h.rect(Browser).is_none());
         }

@@ -171,19 +171,17 @@ fn render_prefs_appearance(
         theme,
     ));
     ui.add_space(6.0);
-    let palettes = Segmented::new(Some(ui_state.palette_preset))
-        .options([
-            (PalettePreset::DarkIc, "Dark IC"),
-            (PalettePreset::LightCad, "Light CAD"),
-            (PalettePreset::Paper, "Paper"),
-        ])
-        .show(ui, theme);
-    if let Some(preset) = palettes.picked {
-        ui_state.set_palette(preset);
+    let picked = palette_select(ui_state, ui, "prefs_palette", 220.0);
+    layout.register_rect("prefs.palette", picked.rect);
+    let mut follow = ui_state.canvas_follows_theme();
+    let follow_resp = ui
+        .checkbox(&mut follow, "Canvas follows app theme")
+        .on_hover_text("Picking an app theme also changes the canvas")
+        .on_hover_cursor(CursorIcon::PointingHand);
+    if follow_resp.changed() {
+        ui_state.set_canvas_follows_theme(follow);
     }
-    for (preset, resp) in &palettes.options {
-        layout.register_rect(format!("prefs.palette.{}", preset.as_str()), resp.rect);
-    }
+    layout.register_rect("prefs.palette.follow", follow_resp.rect);
 }
 
 fn render_prefs_typography(
@@ -382,8 +380,8 @@ fn reset_layout_button(
 }
 
 fn restore_preference_defaults(ui_state: &mut FerroSchemUi) {
-    ui_state.set_theme(UiThemeId::FerroDark);
-    ui_state.set_palette(PalettePreset::DarkIc);
+    ui_state.set_theme(UiThemeId::default());
+    ui_state.set_palette_choice(None);
     ui_state.reset_typography();
     ui_state
         .navigation
@@ -451,4 +449,28 @@ fn prefs_cat_row(
         );
     }
     response.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+/// The canvas palette dropdown: "Match app theme" first, then every palette.
+pub(crate) fn palette_select(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut egui::Ui,
+    id_salt: &str,
+    width: f32,
+) -> egui::Response {
+    let mut choice = ui_state.palette_override;
+    let tooltip = format!(
+        "The canvas changes with the app theme (now {})",
+        ui_state.theme_id.canvas_palette().label()
+    );
+    let width = width.min(ui.available_width() - 24.0).max(80.0);
+    let picked = Select::new(id_salt, &mut choice)
+        .option_with_tooltip(None, "Match app theme", tooltip)
+        .options(PalettePreset::all().map(|p| (Some(p), p.label())))
+        .width(width)
+        .show(ui);
+    if picked.changed {
+        ui_state.set_palette_choice(choice);
+    }
+    picked.response
 }

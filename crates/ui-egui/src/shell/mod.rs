@@ -196,7 +196,7 @@ pub fn show_top_app_bar(
                         icon_button(
                             ui,
                             IconId::Palette,
-                            &format!("Cycle UI Theme ({})", ui_state.theme_id.label()),
+                            &format!("UI Theme ({})", ui_state.theme_id.label()),
                             theme.text_primary,
                             true,
                         )
@@ -208,11 +208,9 @@ pub fn show_top_app_bar(
                             false,
                             theme.text_primary,
                         )
-                        .on_hover_text("Cycle UI Theme")
+                        .on_hover_text("UI Theme")
                     };
-                    if theme_resp.clicked() {
-                        ui_state.cycle_theme();
-                    }
+                    theme_menu(ui_state, ui, &theme_resp, layout);
                     layout.register_rect("top.theme", theme_resp.rect);
 
                     if ui_state.show_ai_features {
@@ -441,4 +439,36 @@ pub fn show_history_scrubber(
             });
         });
     layout.history_bar_rect = Some(resp.response.rect);
+}
+
+/// The top bar's theme button opens a list of every app theme.
+fn theme_menu(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut egui::Ui,
+    button: &egui::Response,
+    layout: &mut ShellLayoutSnapshot,
+) {
+    let popup_id = ui.make_persistent_id("top.theme.menu");
+    if button.clicked() {
+        ui.memory_mut(|m| m.toggle_popup(popup_id));
+    }
+    egui::popup::popup_below_widget(
+        ui,
+        popup_id,
+        button,
+        egui::PopupCloseBehavior::CloseOnClick,
+        |ui| {
+            crate::components::menu::mark_menu_open(ui.ctx());
+            ui.set_min_width(170.0);
+            for id in crate::style::theme::UiThemeId::all() {
+                let item = ui
+                    .selectable_label(ui_state.theme_id == id, id.label())
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                if item.clicked() {
+                    ui_state.set_theme(id);
+                }
+                layout.register_rect(format!("top.theme.{}", id.slug()), item.rect);
+            }
+        },
+    );
 }

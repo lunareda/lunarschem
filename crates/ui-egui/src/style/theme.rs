@@ -3,13 +3,19 @@
 //! canvas palettes (`ferroschem_render::LayerPalette`).
 
 use egui::{Color32, CornerRadius, CursorIcon, Frame, Margin, Stroke, Visuals};
+use ferroschem_render::PalettePreset;
 use serde::{Deserialize, Serialize};
 
 /// Built-in FerroSchem UI chrome themes (independent of canvas palettes).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum UiThemeId {
+    /// The default: a warm dark theme tweaked from Gruvbox's hard contrast.
     #[default]
-    FerroDark,
+    FerroSchemDark,
+    /// The warm light companion of the default.
+    FerroSchemLight,
+    /// The earlier blue default, renamed (stored as `ferro_blue`).
+    FerroBlue,
     FerroLight,
     Gruvbox,
     Solarized,
@@ -20,7 +26,9 @@ impl UiThemeId {
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
-            Self::FerroDark => "Ferro Dark",
+            Self::FerroSchemDark => "FerroSchem Dark",
+            Self::FerroSchemLight => "FerroSchem Light",
+            Self::FerroBlue => "Ferro Blue",
             Self::FerroLight => "Ferro Light",
             Self::Gruvbox => "Gruvbox",
             Self::Solarized => "Solarized",
@@ -31,7 +39,9 @@ impl UiThemeId {
     #[must_use]
     pub const fn slug(self) -> &'static str {
         match self {
-            Self::FerroDark => "ferro_dark",
+            Self::FerroSchemDark => "ferroschem_dark",
+            Self::FerroSchemLight => "ferroschem_light",
+            Self::FerroBlue => "ferro_blue",
             Self::FerroLight => "ferro_light",
             Self::Gruvbox => "gruvbox",
             Self::Solarized => "solarized",
@@ -39,10 +49,14 @@ impl UiThemeId {
     }
 
     /// Parse a persisted theme slug or display name (case-insensitive).
+    /// `ferro_dark` was the old default, so it opens the new default.
     #[must_use]
     pub fn from_slug(raw: &str) -> Option<Self> {
         match raw.trim().to_ascii_lowercase().as_str() {
-            "ferro_dark" | "ferro dark" | "ferrodark" | "dark" => Some(Self::FerroDark),
+            "ferroschem_dark" | "ferroschem dark" | "ferro_dark" | "ferro dark" | "ferrodark"
+            | "dark" => Some(Self::FerroSchemDark),
+            "ferroschem_light" | "ferroschem light" => Some(Self::FerroSchemLight),
+            "ferro_blue" | "ferro blue" | "blue" => Some(Self::FerroBlue),
             "ferro_light" | "ferro light" | "ferrolight" | "light" => Some(Self::FerroLight),
             "gruvbox" => Some(Self::Gruvbox),
             "solarized" => Some(Self::Solarized),
@@ -52,13 +66,29 @@ impl UiThemeId {
 
     /// All built-in UI chrome themes in display order.
     #[must_use]
-    pub const fn all() -> [Self; 4] {
+    pub const fn all() -> [Self; 6] {
         [
-            Self::FerroDark,
+            Self::FerroSchemDark,
+            Self::FerroSchemLight,
+            Self::FerroBlue,
             Self::FerroLight,
             Self::Gruvbox,
             Self::Solarized,
         ]
+    }
+
+    /// The canvas palette that matches this theme, used while the canvas
+    /// follows the app theme.
+    #[must_use]
+    pub const fn canvas_palette(self) -> PalettePreset {
+        match self {
+            Self::FerroSchemDark => PalettePreset::FerroWarm,
+            Self::FerroSchemLight => PalettePreset::FerroWarmLight,
+            Self::FerroBlue => PalettePreset::DarkIc,
+            Self::FerroLight => PalettePreset::LightCad,
+            Self::Gruvbox => PalettePreset::Gruvbox,
+            Self::Solarized => PalettePreset::Solarized,
+        }
     }
 }
 
@@ -89,7 +119,7 @@ pub struct UiTheme {
 
 impl Default for UiTheme {
     fn default() -> Self {
-        Self::from_id(UiThemeId::FerroDark)
+        Self::from_id(UiThemeId::default())
     }
 }
 
@@ -128,7 +158,49 @@ impl UiTheme {
     #[must_use]
     pub const fn from_id(id: UiThemeId) -> Self {
         match id {
-            UiThemeId::FerroDark => Self {
+            UiThemeId::FerroSchemDark => Self {
+                id,
+                is_dark: true,
+                surface_base: Color32::from_rgb(0x1d, 0x20, 0x21),
+                surface_card: Color32::from_rgba_premultiplied(0x27, 0x27, 0x27, 0xf5),
+                surface_modal: Color32::from_rgb(0x25, 0x25, 0x25),
+                surface_elevated: Color32::from_rgb(0x32, 0x30, 0x2f),
+                border_subtle: Color32::from_rgb(0x3c, 0x38, 0x36),
+                border_active: Color32::from_rgb(0xfa, 0xbd, 0x2f),
+                text_primary: Color32::from_rgb(0xeb, 0xdb, 0xb2),
+                text_muted: Color32::from_rgb(0xa8, 0x99, 0x84),
+                accent: Color32::from_rgb(0xfe, 0x80, 0x19),
+                accent_hover: Color32::from_rgb(0xfa, 0xbd, 0x2f),
+                danger: Color32::from_rgb(0xfb, 0x49, 0x34),
+                success: Color32::from_rgb(0xb8, 0xbb, 0x26),
+                warning: Color32::from_rgb(0xfa, 0xbd, 0x2f),
+                info: Color32::from_rgb(0x83, 0xa5, 0x98),
+                backdrop: Color32::from_black_alpha(150),
+                card_rounding: 8,
+                pill_rounding: 14,
+            },
+            UiThemeId::FerroSchemLight => Self {
+                id,
+                is_dark: false,
+                surface_base: Color32::from_rgb(0xf2, 0xe5, 0xbc),
+                surface_card: Color32::from_rgba_premultiplied(0xf9, 0xef, 0xc5, 0xf8),
+                surface_modal: Color32::from_rgb(0xfb, 0xf1, 0xc7),
+                surface_elevated: Color32::from_rgb(0xeb, 0xdb, 0xb2),
+                border_subtle: Color32::from_rgb(0xd5, 0xc4, 0xa1),
+                border_active: Color32::from_rgb(0xb5, 0x76, 0x14),
+                text_primary: Color32::from_rgb(0x3c, 0x38, 0x36),
+                text_muted: Color32::from_rgb(0x7c, 0x6f, 0x64),
+                accent: Color32::from_rgb(0xaf, 0x3a, 0x03),
+                accent_hover: Color32::from_rgb(0xd6, 0x5d, 0x0e),
+                danger: Color32::from_rgb(0x9d, 0x00, 0x06),
+                success: Color32::from_rgb(0x79, 0x74, 0x0e),
+                warning: Color32::from_rgb(0xb5, 0x76, 0x14),
+                info: Color32::from_rgb(0x07, 0x66, 0x78),
+                backdrop: Color32::from_black_alpha(90),
+                card_rounding: 8,
+                pill_rounding: 14,
+            },
+            UiThemeId::FerroBlue => Self {
                 id,
                 is_dark: true,
                 surface_base: Color32::from_rgb(0x14, 0x18, 0x20),
@@ -236,8 +308,10 @@ impl UiTheme {
         // Kept weak enough for `text_primary` to read at 4.5:1 on top of it.
         let selection_strength = match self.id {
             UiThemeId::Gruvbox => 0.09,
+            UiThemeId::FerroSchemDark => 0.13,
+            UiThemeId::FerroSchemLight => 0.2,
             UiThemeId::Solarized => 0.21,
-            UiThemeId::FerroDark | UiThemeId::FerroLight => 0.24,
+            UiThemeId::FerroBlue | UiThemeId::FerroLight => 0.24,
         };
         visuals.selection.bg_fill = self.accent.linear_multiply(selection_strength);
         visuals.selection.stroke = Stroke::new(1.0_f32, self.border_active);
@@ -321,7 +395,7 @@ mod tests {
             bases.push(theme.surface_base);
         }
         assert!(!UiTheme::from_id(UiThemeId::FerroLight).is_dark);
-        assert!(UiTheme::from_id(UiThemeId::FerroDark).is_dark);
+        assert!(UiTheme::from_id(UiThemeId::FerroBlue).is_dark);
     }
 
     /// `top` (premultiplied, as egui blends it) over an opaque `under`.

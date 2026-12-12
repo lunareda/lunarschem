@@ -185,7 +185,7 @@ fn palette_enter_runs_the_first_match_or_nothing() {
 /// Where an overlay with no top edge ends up when drawn alone in `screen`.
 fn centred_overlay(bounds: Rect, screen: Rect) -> Option<Rect> {
     let ctx = Context::default();
-    let theme = UiTheme::from_id(UiThemeId::FerroDark);
+    let theme = UiTheme::from_id(UiThemeId::FerroBlue);
     let mut rect = None;
     let input = RawInput {
         screen_rect: Some(screen),

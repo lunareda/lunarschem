@@ -17,24 +17,10 @@ use crate::canvas::clipboard::{PasteToolState, UiRubberbandMode, d4_to_move_para
 use crate::canvas::paint::{paint_dashed_or_solid_segment, to_pos2};
 use crate::canvas::snap::{HitTarget, SnapKind, point_to_segment_distance};
 
-/// Eight high-contrast colors cycled for multi-net cross-sheet highlighting.
-pub(crate) const HIGHLIGHT_PALETTE: [Color32; 8] = [
-    Color32::from_rgb(0x38, 0xbd, 0xf8), // Sky Blue
-    Color32::from_rgb(0xf4, 0x72, 0xb6), // Pink
-    Color32::from_rgb(0x34, 0xd3, 0x99), // Emerald
-    Color32::from_rgb(0xfb, 0xbf, 0x24), // Amber
-    Color32::from_rgb(0xa7, 0x8b, 0xfa), // Violet
-    Color32::from_rgb(0xfb, 0x71, 0x85), // Rose
-    Color32::from_rgb(0x2d, 0xd4, 0xbf), // Teal
-    Color32::from_rgb(0xf9, 0x73, 0x16), // Orange
-];
-
+/// The colour of highlight `index`, cycling through the palette's eight.
 #[must_use]
-pub(crate) fn highlight_color(index: u8) -> Color32 {
-    HIGHLIGHT_PALETTE
-        .get(usize::from(index) % HIGHLIGHT_PALETTE.len())
-        .copied()
-        .unwrap_or(HIGHLIGHT_PALETTE[0])
+pub(crate) fn highlight_color(colors: &[Color32; 8], index: u8) -> Color32 {
+    colors[usize::from(index) % colors.len()]
 }
 
 /// Paint multi-net color-coded glow overlays on wires, pins, and label instances.
@@ -44,8 +30,8 @@ pub(crate) fn paint_highlighted_nets(
     resolver: &dyn SymbolResolver,
     camera: &Camera2d,
     connectivity: Option<&UiConnectivityCache>,
-    highlighted_nets: &BTreeMap<String, u8>,
-    selected_net: Option<&str>,
+    (highlighted_nets, selected_net): (&BTreeMap<String, u8>, Option<&str>),
+    (selection, highlights): (Color32, &[Color32; 8]),
 ) {
     let (Some(sch), Some(conn)) = (doc.as_schematic(), connectivity) else {
         return;
@@ -96,10 +82,10 @@ pub(crate) fn paint_highlighted_nets(
     if let Some(sel) = selected_net
         && !highlighted_nets.contains_key(sel)
     {
-        paint_net(sel, Color32::from_rgb(0x38, 0xbd, 0xf8), 2.5);
+        paint_net(sel, selection, 2.5);
     }
     for (net_name, &color_idx) in highlighted_nets {
-        paint_net(net_name, highlight_color(color_idx), 3.2);
+        paint_net(net_name, highlight_color(highlights, color_idx), 3.2);
     }
 }
 
@@ -109,8 +95,8 @@ pub(crate) fn paint_selection_highlights(
     resolver: &dyn SymbolResolver,
     selection: &SelectionSet,
     camera: &Camera2d,
+    highlight: Color32,
 ) {
-    let highlight = Color32::from_rgb(0x38, 0xbd, 0xf8);
     let paint_box = |wb: BoundingBox| {
         let Some(sb) = camera.world_to_screen_bounds(&wb) else {
             return;
@@ -339,6 +325,7 @@ pub(crate) fn paint_marquee_preview(
     camera: &Camera2d,
     anchor_world: Point,
     curr_screen: Pos2,
+    window_color: Color32,
 ) {
     let start_screen = to_pos2(camera.world_to_screen(anchor_world));
     let rect = Rect::from_two_pos(start_screen, curr_screen);
@@ -346,7 +333,7 @@ pub(crate) fn paint_marquee_preview(
     let color = if crossing {
         Color32::from_rgb(0x34, 0xd3, 0x99)
     } else {
-        Color32::from_rgb(0x38, 0xbd, 0xf8)
+        window_color
     };
     painter.rect_filled(rect, CornerRadius::ZERO, color.linear_multiply(0.12));
     if crossing {
