@@ -939,7 +939,7 @@ C {res.sym} 0 0 0 0 {name=R1 value=10k}
         ui.request_export_netlist(NetlistExportFormat::Spice);
         handle_web_platform_requests(&mut ui, &mut hosts);
         assert_eq!(hosts.file.pump_events(&mut ui), 1);
-        assert!(ui.netlist_preview.open);
+        assert!(ui.panels.netlist.open);
         assert!(
             ui.netlist_preview
                 .text

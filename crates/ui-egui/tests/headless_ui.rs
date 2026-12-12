@@ -493,7 +493,7 @@ fn command_palette_opens_filters_and_dispatches_commands() -> Result<(), &'stati
     );
 
     app.execute_palette_command("netlist.spice");
-    assert!(app.netlist_preview.open);
+    assert!(app.panels.netlist.open);
     Ok(())
 }
 

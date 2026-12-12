@@ -114,6 +114,7 @@ pub struct Session {
     hierarchy_stack: Vec<sheet::HierarchyEntry>,
     revision: u64,
     document_revision: u64,
+    document_generation: u64,
     in_batch: bool,
     in_script: bool,
     ai_review_before_apply: bool,
@@ -161,6 +162,7 @@ impl Default for Session {
             hierarchy_stack: Vec::new(),
             revision: 0,
             document_revision: 0,
+            document_generation: 0,
             in_batch: false,
             in_script: false,
             ai_review_before_apply: true,
@@ -190,6 +192,14 @@ impl Session {
     #[must_use]
     pub const fn revision(&self) -> u64 {
         self.revision
+    }
+
+    /// Counts the documents this session has held: bumped by `doc.load` and
+    /// `doc.new`, not by edits or by moving through the hierarchy. Work started
+    /// on an earlier generation belongs to a document that is gone.
+    #[must_use]
+    pub const fn document_generation(&self) -> u64 {
+        self.document_generation
     }
 
     /// Monotonic counter incremented only when `document` or active hierarchy changes

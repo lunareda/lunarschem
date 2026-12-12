@@ -190,7 +190,7 @@ fn inspect_ribbon_cross_sheet_highlight_find_replace_and_erc_jump() -> Result<()
 
     // Open Find & Replace, search across hierarchy, and verify jump descends into sub.sch.
     press_key(&mut ui, &ctx, Key::F, Modifiers::COMMAND);
-    assert!(ui.find_replace.open);
+    assert!(ui.panels.find.open);
     ui.find_replace.query = "47k".to_owned();
     ui.find_replace.scope_hierarchy = true;
     ui.run_find_query();

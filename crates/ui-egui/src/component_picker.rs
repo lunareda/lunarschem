@@ -128,6 +128,7 @@ impl FerroSchemUi {
             return;
         }
         self.view = AppView::Workspace;
+        self.show_document_view();
         self.component_picker.open = true;
         self.component_picker.focus_search_pending = true;
         if self.component_picker.selected_id.is_none() && !self.place_tool.symbol.is_empty() {

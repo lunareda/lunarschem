@@ -3,14 +3,18 @@
 //! `Edit`, `Inspect`), Bottom Nav Pill, SPICE preview card, and live `History` Scrubber.
 
 use egui::{
-    Align, Align2, Area, Color32, CornerRadius, Frame, Id, Layout, Margin, Order, Pos2, Rect,
-    RichText, Stroke, Vec2,
+    Align, Align2, Area, CornerRadius, Frame, Id, Layout, Margin, Order, Pos2, Rect, RichText,
+    Stroke, Vec2,
 };
 
 use crate::app::FerroSchemUi;
+use crate::components::button::UiButton;
+use crate::components::menu::menu_button;
+use crate::components::panel::{PanelId, PlacementSwitcher, spec as panel_spec};
 use crate::icons::{IconId, icon_button, icon_label_button};
 use crate::sim_panel::{ALL_ANALYSIS_MODES, analysis_mode_label};
 use crate::theme::UiTheme;
+use crate::top_tabs::show_tab_strip;
 use crate::types::{
     ActiveTool, AppView, NavigationPreset, NetlistExportFormat, PersistenceStatus, RibbonTab,
     ShellLayoutSnapshot, SimRunStatus, WaveformViewMode, format_grid_spacing, primary_mod_label,
@@ -38,22 +42,7 @@ pub fn show_top_app_bar(
             let compact = bar_width < 840.0;
             let ultra_compact = bar_width < 760.0;
 
-            let mut right_reserve = 36.0; // Theme icon + margin
-            if !compact {
-                right_reserve += 88.0; // Theme label
-            }
-            if ui_state.show_ai_features {
-                right_reserve += if compact { 32.0 } else { 118.0 };
-            }
-            right_reserve += if compact { 32.0 } else { 90.0 }; // Console button
-            if ui_state.persistence_status.is_some() {
-                right_reserve += if ultra_compact { 34.0 } else { 112.0 };
-            }
-            let font_scale = (ui_state.typography.ui_size / 15.0).max(1.0);
-            right_reserve = right_reserve * font_scale + 10.0;
-
             ui.horizontal_centered(|ui| {
-                let left_start_x = ui.cursor().left();
                 let home_resp = if ultra_compact {
                     icon_button(ui, IconId::Home, "Home", theme.text_primary, true)
                 } else {
@@ -64,7 +53,7 @@ pub fn show_top_app_bar(
                 }
                 layout.register_rect("top.home", home_resp.rect);
 
-                ui.menu_button("File", |ui| {
+                let file = menu_button(ui, "File", |ui| {
                     if ui.button(format!("New Schematic   [{mod_key}N]")).clicked() {
                         ui_state.open_new_tab();
                         ui.close_menu();
@@ -149,7 +138,7 @@ pub fn show_top_app_bar(
                     }
                     layout.register("file.close_tab");
                 });
-                layout.register("top.file");
+                layout.register_rect("top.file", file.response.rect);
 
                 let save_tip = format!("Save [{mod_key}S]");
                 if icon_button(ui, IconId::Save, &save_tip, theme.text_primary, true).clicked() {
@@ -176,145 +165,6 @@ pub fn show_top_app_bar(
                 layout.register("top.redo");
 
                 ui.separator();
-
-                let used_prefix = (ui.cursor().left() - left_start_x).max(0.0);
-                let tabs_max_width = (bar_width - used_prefix - right_reserve - 12.0).max(96.0);
-                let row_h = ui.available_height();
-
-                ui.allocate_ui_with_layout(
-                    Vec2::new(tabs_max_width, row_h),
-                    Layout::left_to_right(Align::Center),
-                    |ui| {
-                        ui.set_clip_rect(ui.max_rect().intersect(ui.clip_rect()));
-                        egui::ScrollArea::horizontal()
-                            .id_salt("top_tabs_scroll")
-                            .scroll_bar_visibility(
-                                egui::scroll_area::ScrollBarVisibility::AlwaysHidden,
-                            )
-                            .max_width(tabs_max_width)
-                            .show(ui, |ui| {
-                                ui.horizontal_centered(|ui| {
-                                    let tabs = ui_state.tab_summaries();
-                                    let show_close = tabs.len() > 1;
-                                    let mut switch_to: Option<usize> = None;
-                                    let mut close_idx: Option<usize> = None;
-
-                                    for tab in &tabs {
-                                        let doc_label = if tab.dirty {
-                                            format!("{}*", tab.title)
-                                        } else {
-                                            tab.title.clone()
-                                        };
-                                        let active_is_schematic = tab.active
-                                            && ui_state.waveform_ui.mode
-                                                != WaveformViewMode::FullPage;
-                                        let mut tab_resp =
-                                            ui.selectable_label(active_is_schematic, doc_label);
-                                        if let Some(path) = &tab.source_path {
-                                            tab_resp = tab_resp.on_hover_text(path);
-                                        }
-                                        if tab_resp.clicked() {
-                                            if tab.active {
-                                                if ui_state.waveform_ui.mode
-                                                    == WaveformViewMode::FullPage
-                                                {
-                                                    ui_state
-                                                        .set_waveform_mode(WaveformViewMode::Closed);
-                                                } else {
-                                                    ui_state.clear_selection();
-                                                }
-                                            } else {
-                                                switch_to = Some(tab.index);
-                                            }
-                                        }
-                                        let clipped_tab_rect =
-                                            tab_resp.rect.intersect(ui.clip_rect());
-                                        layout.register_rect(
-                                            format!("top.tab.{}", tab.index),
-                                            clipped_tab_rect,
-                                        );
-                                        if tab.active {
-                                            layout.register_rect(
-                                                "top.tab.active",
-                                                clipped_tab_rect,
-                                            );
-                                        }
-                                        if show_close {
-                                            let close_resp = icon_button(
-                                                ui,
-                                                IconId::Close,
-                                                &format!("Close {} [{mod_key}W]", tab.title),
-                                                theme.text_muted,
-                                                true,
-                                            );
-                                            if close_resp.clicked() {
-                                                close_idx = Some(tab.index);
-                                            }
-                                            layout.register_rect(
-                                                format!("top.tab.close.{}", tab.index),
-                                                close_resp.rect,
-                                            );
-                                        }
-                                    }
-                                    if let Some(target) = switch_to {
-                                        let _ = ui_state.switch_tab(target);
-                                    }
-                                    if let Some(target) = close_idx {
-                                        let _ = ui_state.request_close_tab(target);
-                                    }
-
-                                    let plus_resp = icon_button(
-                                        ui,
-                                        IconId::Plus,
-                                        &format!("New Tab [{mod_key}N]"),
-                                        theme.text_primary,
-                                        true,
-                                    );
-                                    if plus_resp.clicked() {
-                                        ui_state.open_new_tab();
-                                    }
-                                    layout.register_rect("top.tab.new", plus_resp.rect);
-
-                                    if ui_state.session.sim_dataset().is_some()
-                                        || ui_state.waveform_ui.mode != WaveformViewMode::Closed
-                                    {
-                                        ui.separator();
-                                        let wf_active =
-                                            ui_state.waveform_ui.mode == WaveformViewMode::FullPage;
-                                        let unread = ui_state.waveform_ui.unread_probes;
-                                        let wf_label = if unread > 0 && !wf_active {
-                                            format!("Waveforms (+{unread})")
-                                        } else {
-                                            "Waveforms".to_owned()
-                                        };
-                                        let wf_resp = icon_label_button(
-                                            ui,
-                                            IconId::Waveform,
-                                            &wf_label,
-                                            wf_active,
-                                            if wf_active {
-                                                theme.accent
-                                            } else {
-                                                theme.text_primary
-                                            },
-                                        )
-                                        .on_hover_text(
-                                            "Switch between Schematic and Full-Tab Waveforms [Shift+W]",
-                                        );
-                                        if wf_resp.clicked() {
-                                            let next = if wf_active {
-                                                WaveformViewMode::Closed
-                                            } else {
-                                                WaveformViewMode::FullPage
-                                            };
-                                            ui_state.set_waveform_mode(next);
-                                        }
-                                        layout.register_rect("top.tab.waveforms", wf_resp.rect);
-                                    }
-                                });
-                            });
-                    },
-                );
 
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let theme_resp = if compact {
@@ -354,7 +204,7 @@ pub fn show_top_app_bar(
                                 ui,
                                 IconId::Sparkles,
                                 &label,
-                                ui_state.assistant.panel_open,
+                                ui_state.panels.assistant.open,
                                 theme.accent,
                             )
                         };
@@ -377,7 +227,7 @@ pub fn show_top_app_bar(
                             ui,
                             IconId::Terminal,
                             "Console",
-                            ui_state.script_console.open,
+                            ui_state.panels.script_console.open,
                             theme.text_primary,
                         )
                         .on_hover_text("Toggle Script Console [Ctrl+`]")
@@ -388,10 +238,21 @@ pub fn show_top_app_bar(
                     layout.register_rect("top.script_console", console_resp.rect);
 
                     if let Some(status) = ui_state.persistence_status.as_ref() {
-                        let resp =
-                            render_persistence_badge(ui, status, theme, ultra_compact);
+                        let resp = render_persistence_badge(ui, status, theme, ultra_compact);
                         layout.register_rect("top.persistence_status", resp.rect);
                     }
+
+                    // The buttons on the right are placed first, so the tabs
+                    // get exactly the room that is left and can never cover them.
+                    let width = ui.available_width().max(0.0);
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(width, ui.available_height()),
+                        Layout::left_to_right(Align::Center),
+                        |ui| {
+                            ui.set_clip_rect(ui.max_rect().intersect(ui.clip_rect()));
+                            show_tab_strip(ui_state, ui, theme, layout, width);
+                        },
+                    );
                 });
             });
         });
@@ -407,14 +268,7 @@ pub(crate) fn render_persistence_badge(
 ) -> egui::Response {
     let (dot_color, text_color) = match status {
         PersistenceStatus::Loading => (theme.text_muted, theme.text_muted),
-        PersistenceStatus::SavedLocal { offline: false } => (
-            if theme.is_dark {
-                Color32::from_rgb(0x4a, 0xde, 0x80)
-            } else {
-                Color32::from_rgb(0x15, 0x80, 0x3d)
-            },
-            theme.text_muted,
-        ),
+        PersistenceStatus::SavedLocal { offline: false } => (theme.success, theme.text_muted),
         PersistenceStatus::SavedLocal { offline: true } => (theme.accent, theme.text_primary),
         PersistenceStatus::Saving { .. } => (theme.accent, theme.accent),
         PersistenceStatus::Error { .. } => (theme.danger, theme.danger),
@@ -942,24 +796,22 @@ fn show_inspect_ribbon(
         ui.separator();
         ui.label(format!("Nets: {}", conn.nets.len()));
     }
-    if ui_state.session.document.as_schematic().is_some() {
-        if icon_label_button(
-            ui,
-            IconId::Spice,
-            "Netlist",
-            ui_state.netlist_preview.open,
-            theme.text_primary,
-        )
-        .clicked()
-        {
-            if ui_state.netlist_preview.open {
-                ui_state.netlist_preview.open = false;
-            } else {
-                ui_state.open_netlist_preview(ui_state.netlist_preview.format);
-            }
-        }
-        layout.register("ribbon.inspect.netlist");
+    let is_schematic = ui_state.session.document.as_schematic().is_some();
+    let mut netlist = UiButton::new()
+        .icon(IconId::Spice)
+        .label("Netlist")
+        .selected(ui_state.panels.netlist.open)
+        .enabled(is_schematic);
+    if !is_schematic {
+        netlist = netlist.tooltip("Netlist preview needs a schematic");
+    }
+    let netlist = netlist.show(ui, theme);
+    if netlist.clicked() {
+        ui_state.toggle_panel(PanelId::Netlist);
+    }
+    layout.register_rect("ribbon.inspect.netlist", netlist.rect);
 
+    if is_schematic {
         if icon_label_button(
             ui,
             IconId::EditSymbol,
@@ -1007,7 +859,7 @@ fn show_inspect_ribbon(
         ui,
         IconId::Search,
         "Find",
-        ui_state.find_replace.open,
+        ui_state.panels.find.open,
         theme.text_primary,
     )
     .on_hover_text("Find & Replace across sheet or hierarchy [Ctrl/Cmd+F / H]")
@@ -1062,7 +914,7 @@ fn show_simulate_ribbon(
     }
 
     let prev_mode = ui_state.sim_ui.mode;
-    egui::ComboBox::from_id_salt("ribbon_sim_mode")
+    let mode = egui::ComboBox::from_id_salt("ribbon_sim_mode")
         .width(68.0)
         .selected_text(analysis_mode_label(ui_state.sim_ui.mode))
         .show_ui(ui, |ui| {
@@ -1073,18 +925,18 @@ fn show_simulate_ribbon(
     if ui_state.sim_ui.mode != prev_mode {
         let _ = ui_state.apply_sim_config_drafts();
     }
-    layout.register("ribbon.sim.mode");
+    layout.register_rect("ribbon.sim.mode", mode.response.rect);
 
     if icon_label_button(
         ui,
         IconId::Spice,
         "Setup & Log",
-        ui_state.sim_ui.drawer_open,
+        ui_state.panels.sim_setup.open,
         theme.text_primary,
     )
     .clicked()
     {
-        ui_state.sim_ui.drawer_open = !ui_state.sim_ui.drawer_open;
+        ui_state.toggle_panel(PanelId::SimSetup);
     }
     layout.register("ribbon.sim.drawer");
 
@@ -1103,43 +955,25 @@ fn show_simulate_ribbon(
 
     ui.separator();
     ui.label(RichText::new("Waveforms:").color(theme.text_muted));
-    for (mode, label, icon, id) in [
-        (
-            WaveformViewMode::Closed,
-            "Off",
-            IconId::Close,
-            "ribbon.sim.wave.off",
-        ),
-        (
-            WaveformViewMode::SplitRight,
-            "Right",
-            IconId::SplitRight,
-            "ribbon.sim.wave.split_right",
-        ),
-        (
-            WaveformViewMode::SplitBottom,
-            "Bottom",
-            IconId::DockBottom,
-            "ribbon.sim.wave.docked",
-        ),
-        (
-            WaveformViewMode::Floating,
-            "Float",
-            IconId::WindowFloat,
-            "ribbon.sim.wave.floating",
-        ),
-        (
-            WaveformViewMode::FullPage,
-            "Tab",
-            IconId::ExpandFull,
-            "ribbon.sim.wave.full",
-        ),
-    ] {
-        let active = ui_state.waveform_ui.mode == mode;
-        if icon_label_button(ui, icon, label, active, theme.text_primary).clicked() {
-            ui_state.set_waveform_mode(mode);
-        }
-        layout.register(id);
+    let switched = PlacementSwitcher {
+        allowed: panel_spec(PanelId::Waveforms).allowed,
+        selected: ui_state.waveform_mode().placement(),
+        off: true,
+        labelled: true,
+    }
+    .show(ui, theme);
+    for (choice, rect) in switched.rects {
+        let id = match WaveformViewMode::from_placement(choice) {
+            WaveformViewMode::Closed => "ribbon.sim.wave.off",
+            WaveformViewMode::SplitRight => "ribbon.sim.wave.split_right",
+            WaveformViewMode::SplitBottom => "ribbon.sim.wave.docked",
+            WaveformViewMode::Floating => "ribbon.sim.wave.floating",
+            WaveformViewMode::FullPage => "ribbon.sim.wave.full",
+        };
+        layout.register_rect(id, rect);
+    }
+    if let Some(choice) = switched.clicked {
+        ui_state.set_waveform_mode(WaveformViewMode::from_placement(choice));
     }
 
     if ui

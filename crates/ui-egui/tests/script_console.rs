@@ -81,11 +81,11 @@ fn script_console_toggles_via_top_bar_ctrl_backtick_palette_and_esc() -> Result<
     let ctx = egui::Context::default();
     let mut app = FerroSchemUi::new();
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
-    assert!(!app.script_console.open);
+    assert!(!app.panels.script_console.open);
 
     // 1. Top App Bar button opens console and places it inside canvas above nav pill.
     click_control(&mut app, &ctx, "top.script_console")?;
-    assert!(app.script_console.open);
+    assert!(app.panels.script_console.open);
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
     let console_rect = app
@@ -102,18 +102,18 @@ fn script_console_toggles_via_top_bar_ctrl_backtick_palette_and_esc() -> Result<
 
     // 2. Esc closes console even when its editor is focused.
     press_key(&mut app, &ctx, Key::Escape, Modifiers::NONE);
-    assert!(!app.script_console.open);
+    assert!(!app.panels.script_console.open);
 
     // 3. Ctrl+` toggles console open and closed again.
     press_key(&mut app, &ctx, Key::Backtick, Modifiers::CTRL);
-    assert!(app.script_console.open);
+    assert!(app.panels.script_console.open);
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     press_key(&mut app, &ctx, Key::Backtick, Modifiers::CTRL);
-    assert!(!app.script_console.open);
+    assert!(!app.panels.script_console.open);
 
     // 4. Choosing `script.eval` from Search commands [S] opens the console.
     app.execute_palette_command("script.eval");
-    assert!(app.script_console.open);
+    assert!(app.panels.script_console.open);
     Ok(())
 }
 
@@ -288,7 +288,7 @@ fn collapse_title_card_splitter_drag_tab_indent_and_tcl_snippet_work() -> Result
     // 1. Collapse to single-line title card.
     click_control(&mut app, &ctx, "script_console.collapse")?;
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
-    assert!(app.script_console.collapsed);
+    assert!(app.panels.script_console.collapsed);
     assert!(
         !app.last_layout
             .control_rects
@@ -306,8 +306,8 @@ fn collapse_title_card_splitter_drag_tab_indent_and_tcl_snippet_work() -> Result
 
     // 2. Ctrl+` expands from collapsed state rather than closing.
     press_key(&mut app, &ctx, Key::Backtick, Modifiers::CTRL);
-    assert!(app.script_console.open);
-    assert!(!app.script_console.collapsed);
+    assert!(app.panels.script_console.open);
+    assert!(!app.panels.script_console.collapsed);
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
@@ -491,7 +491,7 @@ fn title_drag_moves_window_and_collapsed_bar_remembers_its_own_location() -> Res
     // Maximize, move the expanded window elsewhere, then minimize again.
     click_control(&mut app, &ctx, "script_console.collapse")?;
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
-    assert!(!app.script_console.collapsed);
+    assert!(!app.panels.script_console.collapsed);
     let exp_title_after = app
         .last_layout
         .control_rects
@@ -510,7 +510,7 @@ fn title_drag_moves_window_and_collapsed_bar_remembers_its_own_location() -> Res
 
     click_control(&mut app, &ctx, "script_console.collapse")?;
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
-    assert!(app.script_console.collapsed);
+    assert!(app.panels.script_console.collapsed);
     let restored_collapsed = app
         .last_layout
         .script_console_rect

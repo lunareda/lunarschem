@@ -1,137 +1,119 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Reusable interactive FerroWave Waveform Viewer (`SplitRight`, `SplitBottom`,
-//! `Floating`, and `FullPage`) with auto-sized cursor HUD, collapsible `Signals | Stats`
+//! Content of the FerroWave Waveforms panel, with auto-sized cursor HUD, collapsible `Signals | Stats`
 //! drawer, DC `.op` table, theme/export menus, and `.raw` / SVG / PNG export.
 
-use egui::{Align, Frame, Id, Layout, Margin, Order, Rect, RichText, Stroke, Vec2};
+use egui::{Align, Layout, RichText, Vec2};
 use ferroschem_waveform::{
     ScaleMode, WaveformDataset, render_multi_plot_png, render_multi_plot_svg,
 };
 
 use crate::app::FerroSchemUi;
-use crate::icons::{IconId, icon_button, icon_label_button, icon_toggle_button};
+use crate::components::menu::menu_button;
+use crate::components::panel::{PanelFrame, PanelView, SlotRoom, slots_fit_header};
+use crate::icons::{IconId, icon_label_button};
 use crate::tabs::suggested_netlist_name;
 use crate::theme::UiTheme;
-use crate::types::{NetlistExportFormat, ShellLayoutSnapshot, WaveformViewMode};
+use crate::types::{NetlistExportFormat, ShellLayoutSnapshot};
 use crate::waveform_dialog::{AxisEditDialog, show_axis_edit_dialog};
 use crate::waveform_drawer::{show_compact_cursor_hud, show_side_drawer};
 use crate::waveform_op_table::show_op_table_view;
 use crate::waveform_paint::{build_active_plot_spec, paint_waveform_canvas};
 use crate::waveform_state::WaveformThemeChoice;
 
-const DEFAULT_SPLIT_RIGHT_WIDTH: f32 = 500.0;
-const MIN_SPLIT_RIGHT_WIDTH: f32 = 280.0;
-const DEFAULT_SPLIT_BOTTOM_HEIGHT: f32 = 280.0;
-const MIN_SPLIT_BOTTOM_HEIGHT: f32 = 180.0;
 const EXPORT_WIDTH: u32 = 1280;
 const EXPORT_HEIGHT: u32 = 720;
 
-/// Render the docked waveform drawer (`SplitRight` via `SidePanel::right` or `SplitBottom` via `TopBottomPanel::bottom`).
-///
-/// Panel sizes are owned strictly by `egui`'s internal resize state (never overwritten from
-/// `resp.response.rect`) so dragging the resize handle never snaps back.
-pub fn show_waveform_docked(
-    ui_state: &mut FerroSchemUi,
-    ctx: &egui::Context,
-    theme: &UiTheme,
-    layout: &mut ShellLayoutSnapshot,
-) {
-    let screen = ctx.screen_rect();
-    match ui_state.waveform_ui.mode {
-        WaveformViewMode::SplitRight => {
-            let max_w = (screen.width() * 0.78).max(320.0);
-            let resp = egui::SidePanel::right("waveform_split_right_panel")
-                .resizable(true)
-                .default_width(DEFAULT_SPLIT_RIGHT_WIDTH.min(max_w))
-                .width_range(MIN_SPLIT_RIGHT_WIDTH..=max_w)
-                .frame(
-                    Frame::new()
-                        .fill(theme.surface_base)
-                        .stroke(Stroke::new(1.0_f32, theme.border_subtle))
-                        .inner_margin(Margin::same(8)),
-                )
-                .show(ctx, |ui| {
-                    show_waveform_contents(ui_state, ui, theme, layout);
-                });
-            layout.waveform_rect = Some(resp.response.rect);
-        }
-        WaveformViewMode::SplitBottom => {
-            let max_h = (screen.height() * 0.75).max(220.0);
-            let resp = egui::TopBottomPanel::bottom("waveform_split_bottom_panel")
-                .resizable(true)
-                .default_height(DEFAULT_SPLIT_BOTTOM_HEIGHT.min(max_h))
-                .height_range(MIN_SPLIT_BOTTOM_HEIGHT..=max_h)
-                .frame(
-                    Frame::new()
-                        .fill(theme.surface_base)
-                        .stroke(Stroke::new(1.0_f32, theme.border_subtle))
-                        .inner_margin(Margin::same(8)),
-                )
-                .show(ctx, |ui| {
-                    show_waveform_contents(ui_state, ui, theme, layout);
-                });
-            layout.waveform_rect = Some(resp.response.rect);
-        }
-        WaveformViewMode::Closed | WaveformViewMode::Floating | WaveformViewMode::FullPage => {}
+pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
+    caption,
+    header_lead,
+    header_actions: |_, _, _| {},
+    body,
+};
+
+fn caption(ui_state: &FerroSchemUi) -> String {
+    if ui_state.session.is_sim_stale() {
+        return "Stale".to_owned();
+    }
+    ui_state
+        .session
+        .sim_dataset()
+        .and_then(|ds| ds.plots.get(ui_state.waveform_ui.active_plot_idx))
+        .map_or_else(|| "No data".to_owned(), |p| p.plot_name.clone())
+}
+
+/// Room the header needs before it can take this panel's slots.
+const SLOT_ROOM: SlotRoom = SlotRoom {
+    ems: 26.0,
+    points: 30.0,
+};
+
+fn header_lead(ui_state: &mut FerroSchemUi, ui: &mut egui::Ui, frame: &mut PanelFrame<'_>) {
+    if slots_fit_header(ui, frame.width, SLOT_ROOM) {
+        show_stale_and_plot_select(ui_state, ui, frame);
     }
 }
 
-/// Render the floating draggable waveform viewer (`egui::Window` at `Order::Foreground`
-/// above Browser and Inspector panels).
-pub fn show_waveform_floating(
+fn body(ui_state: &mut FerroSchemUi, ui: &mut egui::Ui, frame: &mut PanelFrame<'_>) {
+    if !slots_fit_header(ui, frame.width, SLOT_ROOM) {
+        ui.horizontal_wrapped(|ui| show_stale_and_plot_select(ui_state, ui, frame));
+    }
+    show_waveform_contents(ui_state, ui, frame.theme, frame.layout);
+}
+
+fn show_stale_and_plot_select(
     ui_state: &mut FerroSchemUi,
-    ctx: &egui::Context,
-    theme: &UiTheme,
-    canvas_rect: Rect,
-    layout: &mut ShellLayoutSnapshot,
+    ui: &mut egui::Ui,
+    frame: &mut PanelFrame<'_>,
 ) {
-    if ui_state.waveform_ui.mode != WaveformViewMode::Floating {
+    let theme = frame.theme;
+    if ui_state.session.is_sim_stale() {
+        ui.label(RichText::new("Stale").small().color(theme.warning))
+            .on_hover_text("Schematic edited since last simulation run");
+    }
+    let Some(ds) = ui_state.session.sim_dataset() else {
+        return;
+    };
+    if ds.plots.len() <= 1 {
         return;
     }
-    let default_w = (canvas_rect.width() * 0.70).clamp(440.0, 960.0);
-    let default_h = (canvas_rect.height() * 0.56).clamp(280.0, 600.0);
-    let mut open = true;
-    let win = egui::Window::new("FerroWave — Waveform Viewer")
-        .id(Id::new("waveform_floating_window"))
-        .order(Order::Foreground)
-        .open(&mut open)
-        .collapsible(false)
-        .resizable(true)
-        .default_size(Vec2::new(default_w, default_h))
-        .min_size(Vec2::new(380.0, 240.0))
-        .default_pos(egui::Pos2::new(
-            canvas_rect.center().x - default_w * 0.5,
-            canvas_rect.bottom() - default_h - 16.0,
-        ))
-        .frame(theme.modal_frame())
-        .show(ctx, |ui| {
-            show_waveform_contents(ui_state, ui, theme, layout);
+    let cur_idx = ui_state
+        .waveform_ui
+        .active_plot_idx
+        .min(ds.plots.len().saturating_sub(1));
+    let cur_label = ds
+        .plots
+        .get(cur_idx)
+        .map_or("Plot", |p| p.plot_name.as_str());
+    egui::ComboBox::from_id_salt("waveform_plot_select")
+        .width((frame.width * 0.24).clamp(64.0, 140.0))
+        .selected_text(cur_label)
+        .show_ui(ui, |ui| {
+            for (idx, plot) in ds.plots.iter().enumerate() {
+                let label = format!("{} ({} pts)", plot.display_label(idx), plot.point_count());
+                if ui
+                    .selectable_value(&mut ui_state.waveform_ui.active_plot_idx, idx, label)
+                    .clicked()
+                {
+                    ui_state.waveform_ui.panes.clear();
+                    ui_state.waveform_ui.seed_default_traces(plot);
+                    let compat = ds.compatible_plot_indices(idx);
+                    if compat.len() > 1
+                        && compat
+                            .iter()
+                            .filter_map(|&i| ds.plots.get(i))
+                            .any(|p| p.corner.is_some())
+                    {
+                        ui_state.waveform_ui.overlay_plot_indices = compat;
+                    } else {
+                        ui_state.waveform_ui.overlay_plot_indices.clear();
+                    }
+                    ui_state.waveform_ui.x_range = None;
+                    ui_state.waveform_ui.zoom_history.clear();
+                    ui_state.waveform_ui.reset_cursors_to_plot(plot);
+                }
+            }
         });
-    if !open {
-        ui_state.set_waveform_mode(WaveformViewMode::Closed);
-    }
-    if let Some(inner) = win {
-        layout.waveform_rect = Some(inner.response.rect);
-    }
-}
-
-/// Render the full-page waveform viewer replacing the schematic canvas below the Top App Bar.
-pub fn show_waveform_full_page(
-    ui_state: &mut FerroSchemUi,
-    ctx: &egui::Context,
-    theme: &UiTheme,
-    layout: &mut ShellLayoutSnapshot,
-) {
-    let resp = egui::CentralPanel::default()
-        .frame(
-            Frame::new()
-                .fill(theme.surface_base)
-                .inner_margin(Margin::same(10)),
-        )
-        .show(ctx, |ui| {
-            show_waveform_contents(ui_state, ui, theme, layout);
-        });
-    layout.waveform_rect = Some(resp.response.rect);
+    frame.layout.register("waveform.plot_select");
 }
 
 fn show_waveform_contents(
@@ -222,131 +204,7 @@ fn show_waveform_toolbar(
     layout: &mut ShellLayoutSnapshot,
     dataset: Option<&WaveformDataset>,
 ) {
-    let stale = ui_state.session.is_sim_stale();
-    let avail_w = ui.available_width();
-    let has_multi_plot = dataset.is_some_and(|ds| ds.plots.len() > 1);
-    let compact_modes = avail_w
-        < if has_multi_plot || stale {
-            560.0
-        } else {
-            440.0
-        };
-
-    // Row 1: Title + optional stale/plot selector on left, layout switcher on right.
-    ui.horizontal(|ui| {
-        ui.label(crate::typography::panel_title_accent(
-            "FerroWave",
-            theme.accent,
-        ));
-        if stale {
-            ui.label(RichText::new("Stale").small().color(theme.danger))
-                .on_hover_text("Schematic edited since last simulation run");
-        }
-
-        if let Some(ds) = dataset
-            && ds.plots.len() > 1
-        {
-            ui.separator();
-            let cur_idx = ui_state
-                .waveform_ui
-                .active_plot_idx
-                .min(ds.plots.len().saturating_sub(1));
-            let cur_label = ds
-                .plots
-                .get(cur_idx)
-                .map_or("Plot", |p| p.plot_name.as_str());
-            egui::ComboBox::from_id_salt("waveform_plot_select")
-                .width((avail_w * 0.24).clamp(64.0, 140.0))
-                .selected_text(cur_label)
-                .show_ui(ui, |ui| {
-                    for (idx, plot) in ds.plots.iter().enumerate() {
-                        let label =
-                            format!("{} ({} pts)", plot.display_label(idx), plot.point_count());
-                        if ui
-                            .selectable_value(&mut ui_state.waveform_ui.active_plot_idx, idx, label)
-                            .clicked()
-                        {
-                            ui_state.waveform_ui.panes.clear();
-                            ui_state.waveform_ui.seed_default_traces(plot);
-                            let compat = ds.compatible_plot_indices(idx);
-                            if compat.len() > 1
-                                && compat
-                                    .iter()
-                                    .filter_map(|&i| ds.plots.get(i))
-                                    .any(|p| p.corner.is_some())
-                            {
-                                ui_state.waveform_ui.overlay_plot_indices = compat;
-                            } else {
-                                ui_state.waveform_ui.overlay_plot_indices.clear();
-                            }
-                            ui_state.waveform_ui.x_range = None;
-                            ui_state.waveform_ui.zoom_history.clear();
-                            ui_state.waveform_ui.reset_cursors_to_plot(plot);
-                        }
-                    }
-                });
-            layout.register("waveform.plot_select");
-        }
-
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if icon_button(
-                ui,
-                IconId::Close,
-                "Close Waveform Viewer",
-                theme.text_muted,
-                true,
-            )
-            .clicked()
-            {
-                ui_state.set_waveform_mode(WaveformViewMode::Closed);
-            }
-            layout.register("waveform.close");
-
-            for (mode, label, tooltip, icon, reg_id) in [
-                (
-                    WaveformViewMode::FullPage,
-                    "Tab",
-                    "Waveforms Tab (Full Window)",
-                    IconId::ExpandFull,
-                    "waveform.mode.full",
-                ),
-                (
-                    WaveformViewMode::Floating,
-                    "Float",
-                    "Floating Window",
-                    IconId::WindowFloat,
-                    "waveform.mode.floating",
-                ),
-                (
-                    WaveformViewMode::SplitBottom,
-                    "Bottom",
-                    "Dock Bottom",
-                    IconId::DockBottom,
-                    "waveform.mode.bottom",
-                ),
-                (
-                    WaveformViewMode::SplitRight,
-                    "Right",
-                    "Dock Right",
-                    IconId::SplitRight,
-                    "waveform.mode.right",
-                ),
-            ] {
-                let selected = ui_state.waveform_ui.mode == mode;
-                let resp = if compact_modes {
-                    icon_toggle_button(ui, icon, tooltip, selected, theme.text_primary)
-                } else {
-                    icon_label_button(ui, icon, label, selected, theme.text_primary)
-                };
-                if resp.clicked() {
-                    ui_state.set_waveform_mode(mode);
-                }
-                layout.register(reg_id);
-            }
-        });
-    });
-
-    // Row 2: Plot actions — wraps cleanly left-to-right with zero right-to-left overlap.
+    // Plot actions wrap left to right.
     ui.horizontal_wrapped(|ui| {
         if icon_label_button(ui, IconId::Maximize, "Fit", false, theme.text_primary).clicked() {
             ui_state.waveform_ui.reset_all_zoom();
@@ -379,7 +237,7 @@ fn show_waveform_toolbar(
         }
         layout.register("waveform.log_x");
 
-        ui.menu_button("Grid", |ui| {
+        menu_button(ui, "Grid", |ui| {
             if ui
                 .selectable_label(ui_state.waveform_ui.show_grid, "Major Grid")
                 .clicked()
@@ -440,7 +298,7 @@ fn show_waveform_toolbar(
         }
         layout.register("waveform.add_pane");
 
-        ui.menu_button("Theme", |ui| {
+        menu_button(ui, "Theme", |ui| {
             for choice in WaveformThemeChoice::all() {
                 if ui
                     .selectable_label(ui_state.waveform_ui.theme_choice == choice, choice.label())
@@ -467,7 +325,7 @@ fn show_waveform_toolbar(
             }
             layout.register_rect("waveform.overlay_raw", ov_resp.rect);
 
-            ui.menu_button("Export", |ui| {
+            menu_button(ui, "Export", |ui| {
                 if ui.button("Export SVG...").clicked() {
                     export_active_plot_svg(ui_state);
                     ui.close_menu();

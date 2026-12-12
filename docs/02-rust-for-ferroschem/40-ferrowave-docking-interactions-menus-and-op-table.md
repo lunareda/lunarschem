@@ -10,7 +10,7 @@
 A schematic waveform viewer must stay out of the engineer's way while offering dense, predictable controls:
 
 1. **Flexible workspace layouts (`SplitRight` default + `SplitBottom` + `Floating` + `Waveforms` Tab):**
-   - Schematics and time/frequency plots are both wide, so `SplitRight` (`SidePanel::right`) gives the plot tall vertical room beside the schematic while auto-collapsing the right Inspector (`prev_inspector_collapsed`) and restoring it on exit.
+   - Schematics and time/frequency plots are both wide, so `SplitRight` (`SidePanel::right`) gives the plot tall vertical room beside the schematic while the shared right dock collapses the Inspector (`sync_dock_inspector`) and restores it when the dock empties.
    - `Floating` runs at `Order::Foreground` after Browser/Inspector so it floats cleanly above side cards.
    - A dedicated **Waveforms** tab group (`top.tab.waveforms`, `Shift+W`) in the Top App Bar lets users flip to full-screen waveforms and back to the schematic (`prefer_tab_probing`) where probing adds traces quietly with a toast and `(+N)` unread counter.
 2. **Why docked & floating panels previously fought user resizing:**
@@ -26,8 +26,8 @@ A schematic waveform viewer must stay out of the engineer's way while offering d
 
 ## 2. Key Rust Patterns Used
 
-### A. Single-Owner Mode Transition (`apply_mode_transition`)
-Centralizing every layout switch through `FerroSchemUi::set_waveform_mode` -> `WaveformUiState::apply_mode_transition` guarantees Inspector auto-collapse/restore, `prefer_tab_probing`, unread counter clearing, and sidebar visibility (`false` in Split/Floating, `true` in `FullPage`) stay consistent regardless of whether the user clicked the Ribbon, Toolbar, Top Tab, or `Shift+W`.
+### A. Single Path for Layout Changes (`change_panels`)
+Every layout switch (ribbon, header switcher, dock tab, top tab, `Shift+W`, web bridge) goes through `FerroSchemUi::change_panels`. It compares `waveform_mode()` before and after, runs `WaveformUiState::enter_mode` (`prefer_tab_probing`, unread counter, sidebar default) and then syncs the Inspector with the right dock. `WaveformViewMode` is computed from `PanelLayout` and never stored.
 
 ### B. Mapping Rendered Panes Back to UI Configs (`PaneMapping`)
 Because one `WaveformPaneConfig` in `Stacked` Bode mode expands into two `LayoutPane`s (Magnitude + Phase), `build_active_plot_spec_with_map` emits a parallel `Vec<PaneMapping>` linking every rendered `LayoutPane` index back to its `ui_pane_idx`, axis role, and `trace_indices` for 2D box zoom and right-click menus.

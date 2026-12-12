@@ -2,10 +2,9 @@
 //! Unified 16×16 (`1.5px` stroke grid) vector icon system combining ISC-licensed
 //! Lucide UI stroke geometries with custom in-house EDA glyphs.
 
-use egui::{
-    Color32, CornerRadius, CursorIcon, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui,
-    Vec2,
-};
+use egui::{Color32, CornerRadius, Pos2, Rect, Response, Shape, Stroke, StrokeKind, Ui};
+
+use crate::components::button::UiButton;
 
 /// All general UI (Lucide) and EDA-specific icons rendered by the FerroSchem shell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -576,28 +575,11 @@ pub fn icon_button(
     color: Color32,
     enabled: bool,
 ) -> Response {
-    ui.add_enabled_ui(enabled, |ui| {
-        let size = Vec2::splat(22.0);
-        let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-        if ui.is_rect_visible(rect) {
-            let visuals = ui.style().interact(&response);
-            if response.hovered() || response.is_pointer_button_down_on() {
-                ui.painter()
-                    .rect_filled(rect, CornerRadius::same(4), visuals.bg_fill);
-            }
-            let icon_rect = rect.shrink(3.0);
-            let tint = if enabled {
-                color
-            } else {
-                color.linear_multiply(0.4)
-            };
-            paint_icon(ui.painter(), icon_rect, icon, tint);
-        }
-        response
-            .on_hover_cursor(CursorIcon::PointingHand)
-            .on_hover_text(tooltip)
-    })
-    .inner
+    UiButton::new()
+        .icon(icon)
+        .tooltip(tooltip)
+        .enabled(enabled)
+        .paint(ui, color)
 }
 
 /// Compact button combining a 14×14 stroke icon and a short text label.
@@ -608,39 +590,11 @@ pub fn icon_label_button(
     selected: bool,
     color: Color32,
 ) -> Response {
-    let text_galley = ui.painter().layout_no_wrap(
-        label.to_owned(),
-        egui::TextStyle::Button.resolve(ui.style()),
-        color,
-    );
-    let desired = Vec2::new(
-        text_galley.size().x + 28.0,
-        (text_galley.size().y + 6.0).max(22.0),
-    );
-    let (rect, response) = ui.allocate_exact_size(desired, Sense::click());
-    if ui.is_rect_visible(rect) {
-        let visuals = ui.style().interact_selectable(&response, selected);
-        if selected || response.hovered() {
-            ui.painter().rect(
-                rect,
-                CornerRadius::same(5),
-                visuals.bg_fill,
-                visuals.bg_stroke,
-                StrokeKind::Inside,
-            );
-        }
-        let icon_rect = Rect::from_min_size(
-            Pos2::new(rect.left() + 5.0, rect.center().y - 7.0),
-            Vec2::splat(14.0),
-        );
-        paint_icon(ui.painter(), icon_rect, icon, color);
-        let text_pos = Pos2::new(
-            icon_rect.right() + 5.0,
-            rect.center().y - text_galley.size().y * 0.5,
-        );
-        ui.painter().galley(text_pos, text_galley, color);
-    }
-    response.on_hover_cursor(CursorIcon::PointingHand)
+    UiButton::new()
+        .icon(icon)
+        .label(label)
+        .selected(selected)
+        .paint(ui, color)
 }
 
 /// Compact icon-only selectable toggle button on a 16×16 grid.
@@ -651,28 +605,17 @@ pub fn icon_toggle_button(
     selected: bool,
     color: Color32,
 ) -> Response {
-    let desired = Vec2::new(24.0, 22.0);
-    let (rect, response) = ui.allocate_exact_size(desired, Sense::click());
-    if ui.is_rect_visible(rect) {
-        let visuals = ui.style().interact_selectable(&response, selected);
-        if selected || response.hovered() {
-            ui.painter().rect(
-                rect,
-                CornerRadius::same(5),
-                visuals.bg_fill,
-                visuals.bg_stroke,
-                StrokeKind::Inside,
-            );
-        }
-        paint_icon(ui.painter(), rect.shrink(4.0), icon, color);
-    }
-    response
-        .on_hover_cursor(CursorIcon::PointingHand)
-        .on_hover_text(tooltip)
+    UiButton::new()
+        .icon(icon)
+        .tooltip(tooltip)
+        .selected(selected)
+        .paint(ui, color)
 }
 
 #[cfg(test)]
 mod tests {
+    use egui::Vec2;
+
     use super::*;
 
     #[test]

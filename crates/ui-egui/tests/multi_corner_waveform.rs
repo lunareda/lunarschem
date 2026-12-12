@@ -146,7 +146,7 @@ fn preset_pvt_and_trigger_run_corners_dispatch_sequentially_and_complete()
     app.load_sample(divider);
     app.view = AppView::Workspace;
     app.ribbon_tab = RibbonTab::Simulate;
-    app.sim_ui.drawer_open = true;
+    app.open_panel(ferroschem_ui_egui::PanelId::SimSetup);
     app.sim_ui.show_corners_section = true;
     app.sim_ui.mode = AnalysisMode::Tran;
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));

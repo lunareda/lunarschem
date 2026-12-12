@@ -11,6 +11,7 @@ use ferroschem_waveform::{
     WaveformDataset, build_multi_plot_layout, format_si, resolve_trace_signal, value_at_x,
 };
 
+use crate::components::menu::mark_menu_open;
 use crate::theme::UiTheme;
 use crate::waveform_interact::{
     PaintHitRegions, PaneMapping, detect_context_zone, domain_x_at_screen,
@@ -176,6 +177,7 @@ pub fn paint_waveform_canvas(
         ui.ctx().data_mut(|d| d.insert_temp(zone_id, zone));
     }
     response.context_menu(|ui| {
+        mark_menu_open(ui.ctx());
         let zone = ui
             .ctx()
             .data(|d| d.get_temp::<ContextZone>(zone_id))

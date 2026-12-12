@@ -896,7 +896,7 @@ mod tests {
             ),
             None
         );
-        assert!(ui.script_console.open);
+        assert!(ui.panels.script_console.open);
         assert_eq!(
             ui.session
                 .document

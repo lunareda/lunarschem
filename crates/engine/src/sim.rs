@@ -405,12 +405,17 @@ impl Session {
         }))
     }
 
-    pub(crate) fn cmd_sim_clear(&mut self) -> Value {
+    /// Forget the results, log, deck and raw bytes of the last simulation.
+    pub(crate) fn drop_sim_results(&mut self) {
         self.sim_dataset = None;
         self.sim_last_deck = None;
         self.sim_last_log = None;
         self.sim_last_raw_bytes = None;
         self.sim_document_revision = None;
+    }
+
+    pub(crate) fn cmd_sim_clear(&mut self) -> Value {
+        self.drop_sim_results();
         self.bump_revision();
         json!({ "cleared": true })
     }

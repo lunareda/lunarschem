@@ -61,7 +61,7 @@ pub fn show_inspector_card(
                         if icon_button(ui, icon, "Toggle Inspector", theme.text_primary, true)
                             .clicked()
                         {
-                            ui_state.inspector_collapsed = !ui_state.inspector_collapsed;
+                            ui_state.set_inspector_collapsed(!ui_state.inspector_collapsed);
                         }
                         layout.register("inspector.toggle");
                     });

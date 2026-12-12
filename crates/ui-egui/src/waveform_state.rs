@@ -208,7 +208,6 @@ pub struct ZoomSnapshot {
 /// Per-tab interactive waveform viewer state.
 #[derive(Debug, Clone)]
 pub struct WaveformUiState {
-    pub mode: WaveformViewMode,
     pub active_plot_idx: usize,
     pub panes: Vec<WaveformPaneConfig>,
     pub active_pane_idx: Option<usize>,
@@ -234,7 +233,6 @@ pub struct WaveformUiState {
     pub op_filter: String,
     pub op_show_as_plot: bool,
     pub axis_dialog: Option<AxisEditDialog>,
-    pub prev_inspector_collapsed: Option<bool>,
     pub prefer_tab_probing: bool,
     pub unread_probes: usize,
     pub probe_toast: Option<(String, u16)>,
@@ -246,7 +244,6 @@ pub struct WaveformUiState {
 impl Default for WaveformUiState {
     fn default() -> Self {
         Self {
-            mode: WaveformViewMode::Closed,
             active_plot_idx: 0,
             panes: Vec::new(),
             active_pane_idx: None,
@@ -272,7 +269,6 @@ impl Default for WaveformUiState {
             op_filter: String::new(),
             op_show_as_plot: false,
             axis_dialog: None,
-            prev_inspector_collapsed: None,
             prefer_tab_probing: false,
             unread_probes: 0,
             probe_toast: None,
@@ -284,23 +280,13 @@ impl Default for WaveformUiState {
 }
 
 impl WaveformUiState {
-    /// Transition layout `mode` while auto-collapsing/restoring Inspector in `SplitRight`
-    /// and adapting default sidebar visibility.
-    pub fn apply_mode_transition(
-        &mut self,
-        next: WaveformViewMode,
-        inspector_collapsed: &mut bool,
-    ) {
-        if self.mode != WaveformViewMode::SplitRight && next == WaveformViewMode::SplitRight {
-            self.prev_inspector_collapsed = Some(*inspector_collapsed);
-            *inspector_collapsed = true;
-        } else if self.mode == WaveformViewMode::SplitRight
-            && next != WaveformViewMode::SplitRight
-            && let Some(prev) = self.prev_inspector_collapsed.take()
-        {
-            *inspector_collapsed = prev;
-        }
+    /// Show the notice that new plots can be looked at.
+    pub(crate) fn announce_results(&mut self) {
+        self.probe_toast = Some(("Waveform results are ready".to_owned(), 180));
+    }
 
+    /// Adapt to the viewer moving from `previous` to `next`.
+    pub fn enter_mode(&mut self, previous: WaveformViewMode, next: WaveformViewMode) {
         if matches!(
             next,
             WaveformViewMode::SplitRight
@@ -311,16 +297,20 @@ impl WaveformUiState {
         } else if next == WaveformViewMode::FullPage {
             self.unread_probes = 0;
             self.prefer_tab_probing = false;
-        } else if next == WaveformViewMode::Closed && self.mode == WaveformViewMode::FullPage {
+        } else if next == WaveformViewMode::Closed && previous == WaveformViewMode::FullPage {
             self.prefer_tab_probing = true;
         }
 
-        if !self.sidebar_user_overridden {
-            self.show_sidebar = next == WaveformViewMode::FullPage;
-        }
+        self.apply_sidebar_default(next);
         self.box_zoom_start = None;
         self.dragging_cursor = None;
-        self.mode = next;
+    }
+
+    /// The side drawer starts open only in the full tab, until the user chooses.
+    pub fn apply_sidebar_default(&mut self, mode: WaveformViewMode) {
+        if !self.sidebar_user_overridden {
+            self.show_sidebar = mode == WaveformViewMode::FullPage;
+        }
     }
 
     /// Push the current X/Y zoom ranges onto the bounded undo stack.
@@ -654,6 +644,29 @@ impl WaveformUiState {
             self.panes
                 .push(WaveformPaneConfig::with_traces(vec![make_trace()]));
             self.active_pane_idx = Some(0);
+        }
+    }
+
+    /// Make sure `expr` can be looked at: add it like [`Self::toggle_trace_with_label`],
+    /// but keep a trace that is already plotted, switch it on if the legend had it
+    /// off, and make its pane the active one.
+    pub(crate) fn add_trace_with_label(&mut self, expr: &str, label: Option<&str>, new_pane: bool) {
+        let plotted = self
+            .panes
+            .iter()
+            .position(|p| p.traces.iter().any(|t| t.expr.eq_ignore_ascii_case(expr)));
+        match plotted {
+            Some(idx) if !new_pane => {
+                if let Some(trace) = self.panes.get_mut(idx).and_then(|pane| {
+                    pane.traces
+                        .iter_mut()
+                        .find(|t| t.expr.eq_ignore_ascii_case(expr))
+                }) {
+                    trace.visible = true;
+                }
+                self.select_pane(idx);
+            }
+            _ => self.toggle_trace_with_label(expr, label, new_pane),
         }
     }
 

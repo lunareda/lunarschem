@@ -16,6 +16,7 @@ use ferroschem_render::Camera2d;
 use serde_json::{Value, json};
 
 use crate::app::FerroSchemUi;
+use crate::components::panel::PanelLayout;
 use crate::samples::builtin_samples;
 use crate::sim_panel::SimUiState;
 use crate::types::{
@@ -587,7 +588,9 @@ impl FerroSchemUi {
         }
 
         if let Some(active) = active_tab_val {
+            self.change_panels(PanelLayout::show_documents);
             let _ = self.swap_active_tab(active);
+            self.waveform_ui.apply_sidebar_default(self.waveform_mode());
             self.tabs = new_slots;
             self.active_tab = target_active;
             self.pending_tab_close = None;
@@ -616,13 +619,18 @@ impl FerroSchemUi {
             return false;
         };
 
+        self.change_panels(PanelLayout::show_documents);
         let parked = self.swap_active_tab(*incoming);
         if let Some(old_slot) = self.tabs.get_mut(old_index) {
             *old_slot = TabSlot::Inactive(Box::new(parked));
         }
+        self.waveform_ui.apply_sidebar_default(self.waveform_mode());
         self.active_tab = index;
         self.reset_transient_state();
         self.inspector_draft_key = None;
+        // The incoming document may be unchanged yet never netlisted, or netlisted
+        // before an edit to a shared symbol.
+        self.cached_revision = None;
         self.sync_from_revision();
         true
     }
@@ -975,7 +983,9 @@ impl FerroSchemUi {
         };
 
         let old_index = self.active_tab;
+        self.change_panels(PanelLayout::show_documents);
         let parked = self.swap_active_tab(incoming);
+        self.waveform_ui.apply_sidebar_default(self.waveform_mode());
         if let Some(old_slot) = self.tabs.get_mut(old_index) {
             *old_slot = TabSlot::Inactive(Box::new(parked));
         }

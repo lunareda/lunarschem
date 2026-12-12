@@ -87,6 +87,7 @@
 
 ## Active Focus
 - **Current Milestone:** **M10B Complete + UI Typography & Home Dashboard Polish Verified (Ready for M11 — Layout Integration & Physical Verification)**.
+- **In progress before M11: UI component library** on branch `refactor/ui-components` ([plan](./ui-components-plan.md), [ADR 0011](./adr/0011-ui-component-library-and-panel-host.md)). Phase 1 of 4 is done and reviewed by the user. The user asked for normal phases, not Teaching Phases, for this refactor.
 
 ## Completed Milestones & Accepted ADRs
   - M0 — Workspace scaffold, `xtask layers` check, `AGENTS.md` rules, and `docs/` learning handbook foundation.
@@ -101,6 +102,12 @@
   - ADR 0010 — M9–M12 Scripting Layer (`crates/script` Tcl + Lua, Python SDK, Verilog-A/OSDI + `B`-source behavioral blocks), Power-User `xschem` Parity + Real-PDK Validation Loop, Magic/KLayout/Netgen DRC/LVS/PEX & Layout Cross-Probing, and v0.1 Release Gate (`plan/adr/0010-scripting-pdk-parity-and-signoff-roadmap.md`).
 
 ## Last Completed Slice
+- **UI Component Library, Phase 1: shared panel system (624 tests pass):**
+  - **One panel host** in `crates/ui-egui/src/components/panel/` for Script Console, Netlist, Waveforms, ERC, Find & Replace, Simulation Setup and AI Assistant: drag, resize, collapse, right/bottom docks with shared tabs, and full tab (all except Find & Replace). `panels_ui.rs` connects panels to features; all layout changes go through `change_panels`.
+  - **Input:** `escape.rs` (one action per Esc; docked panels stay open), `shortcuts.rs` (modifiers come from the key event, so quick presses work), `components/menu.rs` (Esc with a menu open only closes the menu), `top_tabs.rs` (pinned `+` and panel tabs).
+  - **Simulation results belong to a document:** `Session::document_generation()` is bumped by `doc.load` / `doc.new`; late results from a replaced document are dropped. Probing a net while Waveforms is hidden only adds traces.
+  - **Web:** `set_panel` command and `panels` snapshot key (`apps/ferroschem-web/src/panel_bridge.rs`), described in `docs/03-architecture/01-command-engine-and-ai.md`.
+  - **Not checked by hand:** the desktop app (panel dragging, Ctrl/Cmd+C, X, V).
 - **Home Dashboard, Host Telemetry Projection & Visual Polish (Independent UI Polish Pass):**
   - **`L4` Host Telemetry Projection:** Added pure-data `HostRuntimeKind`, `ToolProbeStatus`, `HostEnvironmentStatus`, and `PlatformRequest::RefreshEnvironmentStatus` in [`crates/ui-egui/src/{types,tabs,app,lib}.rs`](file:///Users/me/Workspace/GitHub_Repos/ferro-eda/ferroschem/crates/ui-egui/src/types.rs); added non-blocking background toolchain probing (`ngspice`, `OpenVAF`, XSPICE C compiler, `python3`, `tclsh` on `PATH`, `ControlServer`, `prefs.json`) in [`apps/ferroschem-desktop/src/{env_probe,main,platform_io}.rs`](file:///Users/me/Workspace/GitHub_Repos/ferro-eda/ferroschem/apps/ferroschem-desktop/src/env_probe.rs); and wired live Web projection (`ngspice-wasm`, `sim-bridge` + `bridge_openvaf_version`, `IndexedDB`, Service Worker & `online`) in [`apps/ferroschem-web/src/{pwa,sim_web,sim_web_wasm,bridge,lib}.rs`](file:///Users/me/Workspace/GitHub_Repos/ferro-eda/ferroschem/apps/ferroschem-web/src/pwa.rs).
   - **6-Item Home Rail, Quiet Flex Previews, 2-Pane Preferences & Bottom Toolchain/PDK Rows:** Modularized [`crates/ui-egui/src/{home,home_pages,home_prefs,home_settings,home_status,home_thumbs,samples,icons,theme}.rs`](file:///Users/me/Workspace/GitHub_Repos/ferro-eda/ferroschem/crates/ui-egui/src/home.rs) with a calm studio cobalt-slate palette (`FerroDark`/`FerroLight`), charcoal `rail_frame()` 6-item sidebar (`< Back` + `Esc` keycap, hairline section dividers), clean un-pilled `PreviewCard` flex grid (`render_preview_card_grid` with cached `Arc<Scene2d>` thumbnails inside blueprint frames), categorized 2-pane `Preferences` (`LOOK` / `WORK` / `RUNTIME` + `Restore Defaults`), quiet dot+text `Environment & Tools` cards, and row-aligned `PDKs & Symbol Libraries` with line-by-line `PDK Environment Variables`.
@@ -331,6 +338,7 @@
   - Authored `plan/adr/0007-assistant-panel-and-review-before-apply.md`, implemented `crates/engine/src/{diff.rs, review.rs}`, and added `ai.*` commands.
 
 ## Immediate Next Slice
+- **UI component library (before M11):** (1) the user tries phase 1 and decides on the commit; (2) fix multi-corner runs and queued probes in background documents; (3) phase 2: Browser/Inspector, dialogs, toasts, overlays and saved layout on shared components; then phases 3 and 4 of [the plan](./ui-components-plan.md).
 - **M11 — Magic, KLayout, Netgen DRC/LVS/PEX & Read-Only Layout Cross-Probe Viewer (per [ADR 0010](./adr/0010-scripting-pdk-parity-and-signoff-roadmap.md)):**
   - **Next: M11 Phase 1 — Extract-ready `crates/layout-view`:** Pure-Rust, `wasm32`-clean parsers for GDSII (`.gds`), Magic (`.mag`), and KLayout `.lyrdb` DRC/LVS violation databases, pan/zoom/layer-toggled display list (designed for reuse with `ferrolayout`), and `cargo xtask layers` update.
   - *M11 Phase 2:* Command-first DRC orchestration (`verify.drc.magic` / `verify.drc.klayout`), clickable DRC browser, and layout marker overlay.

@@ -14,26 +14,30 @@ use ferroschem_render::{
 };
 use serde_json::{Value, json};
 
-use crate::assistant_panel::{AssistantUiState, show_assistant_panel};
+use crate::assistant_panel::AssistantUiState;
 use crate::browser::show_browser_card;
 use crate::canvas::{CanvasToolInput, HitTarget, compute_unoccluded_viewport, draw_canvas};
 use crate::canvas_probe::ProbeDiffDrag;
 use crate::clipboard_ui::{PasteToolState, UiRubberbandMode};
 use crate::command_palette::show_command_palette;
 use crate::component_picker::{ComponentPickerState, show_component_picker};
-use crate::erc_panel::{ErcPanelState, show_erc_panel};
-use crate::find_replace::{FindReplaceState, show_find_replace_window};
+use crate::components::panel::{PanelId, PanelLayout};
+use crate::erc_panel::ErcPanelState;
+use crate::escape::TextFocus;
+use crate::find_replace::FindReplaceState;
 use crate::home::show_home_page;
 use crate::home_thumbs::HomeUiState;
 use crate::inspector::show_inspector_card;
-use crate::netlist_preview::show_netlist_preview;
+use crate::panels_ui::{
+    InspectorDock, restack_floating, show_docks, show_floating, show_panel_tab,
+};
 use crate::samples::{BuiltinSample, builtin_samples};
-use crate::script_console::{ScriptConsoleUiState, show_script_console};
+use crate::script_console::ScriptConsoleUiState;
 use crate::shell::{
     show_bottom_nav_pill, show_floating_ribbon, show_history_scrubber,
     show_pending_tab_close_modal, show_top_app_bar,
 };
-use crate::sim_panel::{SimUiState, show_sim_drawer};
+use crate::sim_panel::SimUiState;
 use crate::symbol_inspector::{SymbolInspectorDrafts, sync_symbol_inspector_drafts};
 use crate::tabs::{PendingTabClose, PlatformRequest, TabSlot};
 use crate::theme::{UiTheme, UiThemeId};
@@ -48,9 +52,6 @@ pub use crate::types::{
 };
 use crate::typography::{CodeFontFamily, TypographyConfig, UiFontFamily};
 use crate::waveform_state::WaveformUiState;
-use crate::waveform_viewer::{
-    show_waveform_docked, show_waveform_floating, show_waveform_full_page,
-};
 
 type SceneCacheKey = (u64, PalettePreset, bool, bool);
 
@@ -92,6 +93,9 @@ pub struct FerroSchemUi {
     pub marquee_anchor: Option<Point>,
     pub find_replace: FindReplaceState,
     pub erc_panel: ErcPanelState,
+    pub(crate) text_focus: Option<TextFocus>,
+    /// A menu was open when the last frame ended.
+    pub(crate) menu_open: bool,
     pub command_palette_open: bool,
     pub command_palette_focus_pending: bool,
     pub command_palette_query: String,
@@ -102,9 +106,15 @@ pub struct FerroSchemUi {
     pub connectivity: Option<UiConnectivityCache>,
     pub selected_net: Option<String>,
     pub inspected_net: Option<UiNetDetails>,
+    /// Open / collapsed / position of every workspace panel.
+    pub panels: PanelLayout,
+    /// Set while the right dock is in use.
+    pub(crate) inspector_dock: Option<InspectorDock>,
     pub netlist_preview: NetlistPreviewState,
     pub auto_fit_on_sim: bool,
     pub sim_ui: SimUiState,
+    /// Shared by every tab.
+    pub(crate) next_sim_run_id: u64,
     pub web_sim: Option<WebSimConfig>,
     pub python_runner: PythonRunnerUiState,
     pub script_console: ScriptConsoleUiState,
@@ -197,6 +207,8 @@ impl FerroSchemUi {
             marquee_anchor: None,
             find_replace: FindReplaceState::default(),
             erc_panel: ErcPanelState::default(),
+            text_focus: None,
+            menu_open: false,
             command_palette_open: false,
             command_palette_focus_pending: false,
             command_palette_query: String::new(),
@@ -207,9 +219,12 @@ impl FerroSchemUi {
             connectivity: None,
             selected_net: None,
             inspected_net: None,
+            panels: PanelLayout::default(),
+            inspector_dock: None,
             netlist_preview: NetlistPreviewState::default(),
             auto_fit_on_sim: true,
             sim_ui: SimUiState::default(),
+            next_sim_run_id: 1,
             web_sim: None,
             python_runner: PythonRunnerUiState::default(),
             script_console: ScriptConsoleUiState::default(),
@@ -338,15 +353,10 @@ impl FerroSchemUi {
         self.selected_net = None;
         self.inspected_net = None;
         self.netlist_preview.text = None;
-        self.netlist_preview.open = false;
-        self.netlist_preview.collapsed = false;
         self.erc_panel.report = None;
         self.erc_panel.report_doc_revision = None;
-        self.sim_ui = SimUiState {
-            synced_config_rev: Some(self.session.revision()),
-            ..SimUiState::default()
-        };
-        self.waveform_ui = WaveformUiState::default();
+        // A newly loaded document is shown, not hidden behind a panel tab.
+        self.change_panels(PanelLayout::show_documents);
         self.cached_revision = None;
         self.sync_from_revision();
         self.pending_fit = true;
@@ -364,10 +374,10 @@ impl FerroSchemUi {
         self.selected_net = None;
         self.inspected_net = None;
         self.netlist_preview.text = None;
-        self.netlist_preview.open = false;
-        self.netlist_preview.collapsed = false;
         self.erc_panel.report = None;
         self.erc_panel.report_doc_revision = None;
+        // The sheet changed even if the revision did not: re-query everything.
+        self.cached_revision = None;
         self.sync_from_revision();
         self.pending_fit = true;
         self.refit_on_viewport_change = true;
@@ -383,10 +393,10 @@ impl FerroSchemUi {
         self.selected_net = None;
         self.inspected_net = None;
         self.netlist_preview.text = None;
-        self.netlist_preview.open = false;
-        self.netlist_preview.collapsed = false;
         self.erc_panel.report = None;
         self.erc_panel.report_doc_revision = None;
+        // The sheet changed even if the revision did not: re-query everything.
+        self.cached_revision = None;
         self.sync_from_revision();
         self.pending_fit = true;
         self.refit_on_viewport_change = true;
@@ -455,6 +465,7 @@ impl FerroSchemUi {
 
     /// Re-query connectivity and open SPICE preview whenever `Session::revision()` changes.
     pub fn sync_from_revision(&mut self) {
+        self.sync_document_generation();
         let rev = self.session.revision();
         if self.cached_revision == Some(rev) {
             return;
@@ -466,7 +477,7 @@ impl FerroSchemUi {
         if let Some(net_name) = self.selected_net.clone() {
             self.select_net(Some(net_name));
         }
-        if self.netlist_preview.open {
+        if self.panels.netlist.open {
             self.refresh_netlist_preview();
         }
     }
@@ -503,8 +514,7 @@ impl FerroSchemUi {
     /// Open the floating Netlist Preview window on `format` and refresh its contents.
     pub fn open_netlist_preview(&mut self, format: NetlistExportFormat) {
         self.netlist_preview.format = format;
-        self.netlist_preview.open = true;
-        self.netlist_preview.collapsed = false;
+        self.open_panel(PanelId::Netlist);
         self.refresh_netlist_preview();
     }
 
@@ -692,13 +702,6 @@ impl FerroSchemUi {
         }
     }
 
-    /// Transition FerroWave's layout mode (`SplitRight`, `SplitBottom`, `Floating`, `FullPage`, `Closed`)
-    /// while auto-collapsing/restoring the right Inspector in `SplitRight` mode.
-    pub fn set_waveform_mode(&mut self, mode: WaveformViewMode) {
-        self.waveform_ui
-            .apply_mode_transition(mode, &mut self.inspector_collapsed);
-    }
-
     /// Enable Web-specific simulation backend preferences (`ngspice-wasm` / `sim-bridge` / `.raw`).
     ///
     /// Called by `apps/ferroschem-web`; native desktop keeps `web_sim` as `None`.
@@ -834,6 +837,7 @@ impl FerroSchemUi {
             AppView::Workspace => self.show_workspace(ctx, &theme, &mut layout),
         }
         show_pending_tab_close_modal(self, ctx, &theme, &mut layout);
+        self.remember_for_escape(ctx);
         self.last_layout = layout;
     }
 
@@ -843,16 +847,20 @@ impl FerroSchemUi {
         theme: &UiTheme,
         layout: &mut ShellLayoutSnapshot,
     ) {
+        self.sync_dock_inspector();
         show_top_app_bar(self, ctx, theme, layout);
-        if self.waveform_ui.mode == WaveformViewMode::FullPage {
-            show_waveform_full_page(self, ctx, theme, layout);
-            let toast_bounds = ctx.screen_rect();
-            show_error_toast(self, ctx, theme, toast_bounds, layout);
+        if let Some(id) = self.active_panel_tab() {
+            // Overlays drawn over the tab are kept inside the space below the top bar.
+            let bounds = show_panel_tab(self, ctx, theme, id, layout);
+            show_floating(self, ctx, theme, PanelId::ScriptConsole, bounds, layout);
+            show_command_palette(self, ctx, theme, bounds, layout);
+            show_error_toast(self, ctx, theme, bounds, layout);
+            show_probe_toast(self, ctx, theme, bounds, layout);
             return;
         }
 
         show_history_scrubber(self, ctx, theme, layout);
-        show_waveform_docked(self, ctx, theme, layout);
+        let docked = show_docks(self, ctx, theme, layout);
 
         let op_badges = self.compute_op_badges();
         let show_op_badges = self.sim_ui.show_op_badges;
@@ -860,7 +868,6 @@ impl FerroSchemUi {
         let mut canvas_rect_captured = Rect::NOTHING;
         let mut canvas_out = crate::canvas::CanvasOutput::default();
         let resolver = self.session.resolver();
-        let docked_mode = self.waveform_ui.mode;
         let active_hier_path = self.session.hier_path();
 
         egui::CentralPanel::default()
@@ -896,7 +903,7 @@ impl FerroSchemUi {
                         show_op_badges,
                         erc_panel: &self.erc_panel,
                         active_hier_path: &active_hier_path,
-                        docked_waveform_mode: docked_mode,
+                        docked,
                     },
                 );
                 layout.register("canvas.viewport");
@@ -953,17 +960,27 @@ impl FerroSchemUi {
         show_floating_ribbon(self, ctx, theme, canvas_rect_captured, layout);
         let left_w = show_browser_card(self, ctx, theme, canvas_rect_captured, layout);
         let inspector_w = show_inspector_card(self, ctx, theme, canvas_rect_captured, layout);
-        let assistant_w = show_assistant_panel(self, ctx, theme, canvas_rect_captured, layout);
-        let right_w = inspector_w + assistant_w;
+        // The Assistant comes first so that other panels can keep clear of it.
+        show_floating(
+            self,
+            ctx,
+            theme,
+            PanelId::Assistant,
+            canvas_rect_captured,
+            layout,
+        );
+        let right_w = inspector_w + self.assistant_inset(layout);
         show_bottom_nav_pill(self, ctx, theme, canvas_rect_captured, layout);
-        show_netlist_preview(self, ctx, theme, canvas_rect_captured, layout);
-        show_find_replace_window(self, ctx, theme, canvas_rect_captured, layout);
-        show_erc_panel(self, ctx, theme, canvas_rect_captured, layout);
-        show_sim_drawer(self, ctx, theme, canvas_rect_captured, layout);
-        show_script_console(self, ctx, theme, canvas_rect_captured, layout);
+        let canvas = canvas_rect_captured;
+        show_floating(self, ctx, theme, PanelId::Netlist, canvas, layout);
+        show_floating(self, ctx, theme, PanelId::FindReplace, canvas, layout);
+        show_floating(self, ctx, theme, PanelId::Erc, canvas, layout);
+        show_floating(self, ctx, theme, PanelId::SimSetup, canvas, layout);
+        show_floating(self, ctx, theme, PanelId::ScriptConsole, canvas, layout);
         show_command_palette(self, ctx, theme, canvas_rect_captured, layout);
         show_component_picker(self, ctx, theme, canvas_rect_captured, layout);
-        show_waveform_floating(self, ctx, theme, canvas_rect_captured, layout);
+        show_floating(self, ctx, theme, PanelId::Waveforms, canvas, layout);
+        restack_floating(self, ctx);
         show_error_toast(self, ctx, theme, canvas_rect_captured, layout);
         show_probe_toast(self, ctx, theme, canvas_rect_captured, layout);
 

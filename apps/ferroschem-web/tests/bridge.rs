@@ -154,7 +154,7 @@ fn web_platform_handler_opens_netlist_preview_and_drains_file_intents() {
     handle_web_platform_requests(&mut ui, &mut hosts);
     assert!(ui.pending_platform_requests().is_empty());
     assert_eq!(hosts.file.pump_events(&mut ui), 1);
-    assert!(ui.netlist_preview.open);
+    assert!(ui.panels.netlist.open);
     assert!(
         ui.netlist_preview
             .text
@@ -994,5 +994,131 @@ fn bridge_registers_subcircuit_schematics_and_reports_pending_close_tab() -> Res
     assert!(!ui.request_close_tab(0));
     let snap = snapshot_ui(&ui, &hosts, true);
     assert_eq!(snap.pending_close_tab, snap.document_name);
+    Ok(())
+}
+
+#[test]
+fn set_script_console_open_brings_a_covered_console_to_the_front() -> Result<(), String> {
+    use ferroschem_ui_egui::{DockSide, PanelId, PanelPlacement};
+
+    let mut hosts = WebHosts::new();
+    let mut ui = FerroSchemUi::new();
+    ui.set_panel_placement(PanelId::ScriptConsole, PanelPlacement::DockRight);
+    ui.open_script_console();
+    ui.open_panel(PanelId::Waveforms);
+    assert_eq!(
+        ui.panels.active(DockSide::Right, true),
+        Some(PanelId::Waveforms)
+    );
+    apply_bridge_command(
+        &mut ui,
+        &mut hosts,
+        true,
+        "set_script_console",
+        &json!({ "open": true }),
+    )?;
+    assert_eq!(
+        ui.panels.active(DockSide::Right, true),
+        Some(PanelId::ScriptConsole)
+    );
+    Ok(())
+}
+
+#[test]
+fn set_panel_drives_every_panel_and_the_snapshot_reports_it() -> Result<(), String> {
+    let mut ui = FerroSchemUi::new();
+    let mut hosts = WebHosts::new();
+    let mut send = |ui: &mut FerroSchemUi, cmd: &str, params: Value| {
+        apply_bridge_command(ui, &mut hosts, true, cmd, &params)
+    };
+    send(&mut ui, "set_ai_features", json!({ "enabled": true }))?;
+
+    let slugs = [
+        "script_console",
+        "netlist",
+        "waveforms",
+        "erc",
+        "find",
+        "sim_setup",
+        "assistant",
+    ];
+    for panel in slugs {
+        let state = send(
+            &mut ui,
+            "set_panel",
+            json!({ "panel": panel, "open": true, "placement": "bottom" }),
+        )?;
+        let entry = &state["panels"][panel];
+        assert_eq!(entry["open"], true, "{panel}");
+        assert_eq!(entry["shown"], true, "{panel}");
+        assert_eq!(entry["placement"], "bottom", "{panel}");
+
+        let state = send(
+            &mut ui,
+            "set_panel",
+            json!({ "panel": panel, "placement": "float", "collapsed": true }),
+        )?;
+        assert_eq!(state["panels"][panel]["collapsed"], true, "{panel}");
+
+        let state = send(
+            &mut ui,
+            "set_panel",
+            json!({ "panel": panel, "open": false }),
+        )?;
+        assert_eq!(state["panels"][panel]["open"], false, "{panel}");
+        assert_eq!(state["panels"][panel]["shown"], false, "{panel}");
+    }
+    Ok(())
+}
+
+#[test]
+fn set_panel_rejects_bad_requests_without_changing_anything() -> Result<(), String> {
+    let mut ui = FerroSchemUi::new();
+    let mut hosts = WebHosts::new();
+    let before = snapshot_ui(&ui, &hosts, true).panels;
+    for (params, message) in [
+        (json!({}), "missing string `panel`"),
+        (json!({ "panel": "nope" }), "unknown panel"),
+        (
+            json!({ "panel": "erc", "placement": "top", "open": true }),
+            "unknown placement",
+        ),
+        (
+            json!({ "panel": "find", "placement": "tab", "open": true }),
+            "cannot be placed",
+        ),
+        (
+            json!({ "panel": "erc", "open": true, "collapsed": 1 }),
+            "must be a boolean",
+        ),
+        (
+            json!({ "panel": "assistant", "open": true }),
+            "AI features are off",
+        ),
+    ] {
+        match apply_bridge_command(&mut ui, &mut hosts, true, "set_panel", &params) {
+            Err(err) => assert!(err.contains(message), "{params}: {err}"),
+            Ok(_) => return Err(format!("{params} was accepted")),
+        }
+    }
+    assert_eq!(snapshot_ui(&ui, &hosts, true).panels, before);
+    Ok(())
+}
+
+#[test]
+fn set_assistant_panel_closes_one_hidden_behind_a_full_tab() -> Result<(), String> {
+    let mut ui = FerroSchemUi::new();
+    let mut hosts = WebHosts::new();
+    let mut send =
+        |cmd: &str, params: Value| apply_bridge_command(&mut ui, &mut hosts, true, cmd, &params);
+    send("set_ai_features", json!({ "enabled": true }))?;
+    send("set_assistant_panel", json!({ "open": true }))?;
+    let state = send(
+        "set_panel",
+        json!({ "panel": "netlist", "open": true, "placement": "tab" }),
+    )?;
+    assert_eq!(state["panels"]["assistant"]["shown"], false);
+    let state = send("set_assistant_panel", json!({ "open": false }))?;
+    assert_eq!(state["assistant_panel_open"], false);
     Ok(())
 }

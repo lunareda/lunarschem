@@ -16,6 +16,7 @@ pub mod file_io;
 #[cfg(target_arch = "wasm32")]
 mod file_io_wasm;
 pub mod library_web;
+pub mod panel_bridge;
 pub mod pwa;
 pub mod sim_web;
 #[cfg(target_arch = "wasm32")]

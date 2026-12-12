@@ -378,3 +378,25 @@ fn multi_corner_plot_render_and_measure_all_corners_work_for_tran_and_bode()
     );
     Ok(())
 }
+
+#[test]
+fn only_replacing_the_document_starts_a_new_generation() -> Result<(), Box<dyn Error>> {
+    let mut session = Session::new();
+    let text = "v {xschem version=3.4.8}\nN 0 0 100 0 {lab=a}\n";
+    let start = session.document_generation();
+
+    session.execute("doc.load", &json!({ "text": text, "name": "a.sch" }))?;
+    let loaded = session.document_generation();
+    assert!(loaded > start);
+
+    session.execute("sch.wire.add", &json!({ "a": [0, 0], "b": [0, 50] }))?;
+    session.execute("edit.undo", &Value::Null)?;
+    assert_eq!(session.document_generation(), loaded);
+
+    assert!(session.execute("doc.load", &json!({ "text": 1 })).is_err());
+    assert_eq!(session.document_generation(), loaded);
+
+    session.execute("doc.new", &json!({ "kind": "schematic" }))?;
+    assert!(session.document_generation() > loaded);
+    Ok(())
+}

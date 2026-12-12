@@ -5,7 +5,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use egui::{Pos2, Rect};
+use crate::components::panel::PanelPlacement;
+use egui::Rect;
 use ferroschem_core::{LayerRole, PinDirection, Point, Rotation};
 use ferroschem_render::ViewportRect;
 use serde::{Deserialize, Serialize};
@@ -93,6 +94,30 @@ pub enum WaveformViewMode {
 }
 
 impl WaveformViewMode {
+    /// The panel placement of an open viewer; `None` when closed.
+    #[must_use]
+    pub const fn placement(self) -> Option<PanelPlacement> {
+        match self {
+            Self::Closed => None,
+            Self::SplitRight => Some(PanelPlacement::DockRight),
+            Self::SplitBottom => Some(PanelPlacement::DockBottom),
+            Self::Floating => Some(PanelPlacement::Floating),
+            Self::FullPage => Some(PanelPlacement::FullTab),
+        }
+    }
+
+    /// The mode showing the viewer at `placement`.
+    #[must_use]
+    pub const fn from_placement(placement: Option<PanelPlacement>) -> Self {
+        match placement {
+            None => Self::Closed,
+            Some(PanelPlacement::DockRight) => Self::SplitRight,
+            Some(PanelPlacement::DockBottom) => Self::SplitBottom,
+            Some(PanelPlacement::Floating) => Self::Floating,
+            Some(PanelPlacement::FullTab) => Self::FullPage,
+        }
+    }
+
     /// Machine-readable slug exported in `window.ferroschem.state()` and layout buttons.
     #[must_use]
     pub const fn slug(self) -> &'static str {
@@ -526,11 +551,9 @@ impl NetlistExportFormat {
     }
 }
 
-/// Persistent per-tab state for the floating Netlist Preview window (`SPICE | Verilog | VHDL`).
+/// Per-document content of the Netlist Preview panel (`SPICE | Verilog | VHDL`).
 #[derive(Debug, Clone)]
 pub struct NetlistPreviewState {
-    pub open: bool,
-    pub collapsed: bool,
     pub format: NetlistExportFormat,
     pub spice_lvs: bool,
     pub verilog_2001: bool,
@@ -539,15 +562,11 @@ pub struct NetlistPreviewState {
     pub unit_count: usize,
     pub diagnostic_count: usize,
     pub is_error: bool,
-    pub(crate) expanded_pos: Option<Pos2>,
-    pub(crate) collapsed_pos: Option<Pos2>,
 }
 
 impl Default for NetlistPreviewState {
     fn default() -> Self {
         Self {
-            open: false,
-            collapsed: false,
             format: NetlistExportFormat::Spice,
             spice_lvs: false,
             verilog_2001: true,
@@ -556,8 +575,6 @@ impl Default for NetlistPreviewState {
             unit_count: 0,
             diagnostic_count: 0,
             is_error: false,
-            expanded_pos: None,
-            collapsed_pos: None,
         }
     }
 }
@@ -580,6 +597,8 @@ pub struct ShellLayoutSnapshot {
     pub waveform_rect: Option<Rect>,
     pub script_console_rect: Option<Rect>,
     pub error_toast_rect: Option<Rect>,
+    /// Rect of every panel drawn this frame, by id prefix.
+    pub panel_rects: BTreeMap<&'static str, Rect>,
     pub registered_controls: BTreeSet<String>,
     pub control_rects: BTreeMap<String, Rect>,
 }

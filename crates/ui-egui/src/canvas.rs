@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use egui::{Color32, CornerRadius, CursorIcon, Key, PointerButton, Pos2, Rect};
+use egui::{Color32, CornerRadius, CursorIcon, Key, PointerButton, Rect};
 use ferroschem_core::{Document, LayerRole, Point, Rotation};
 use ferroschem_engine::SelectionSet;
 use ferroschem_render::{
@@ -30,11 +30,11 @@ use crate::canvas_probe::{
 pub use crate::canvas_snap::{HitTarget, hit_test_document, hit_test_indexed};
 use crate::canvas_snap::{SnapKind, resolve_wire_snap_indexed};
 use crate::clipboard_ui::{PasteToolState, UiRubberbandMode};
+use crate::components::panel::DockSides;
 use crate::erc_panel::{ErcPanelState, paint_erc_markers};
 use crate::types::{
     ActiveTool, CanvasPerfStats, DragAction, DragMoveState, NavigationConfig, OpBadge,
-    PlaceToolState, SymbolDrawState, UiConnectivityCache, WaveformViewMode, WireDrawState,
-    WireElbowMode,
+    PlaceToolState, SymbolDrawState, UiConnectivityCache, WireDrawState, WireElbowMode,
 };
 
 /// Interactive tool state passed into [`draw_canvas`].
@@ -59,7 +59,8 @@ pub struct CanvasToolInput<'a> {
     pub show_op_badges: bool,
     pub erc_panel: &'a ErcPanelState,
     pub active_hier_path: &'a str,
-    pub docked_waveform_mode: WaveformViewMode,
+    /// Dock sides on screen, whose resize handles the canvas must leave free.
+    pub docked: DockSides,
 }
 
 /// Frame-by-frame interaction output from [`draw_canvas`].
@@ -174,25 +175,15 @@ pub fn draw_canvas(
 ) -> CanvasOutput {
     let scene = &indexed.scene;
     let canvas_rect = ui.available_rect_before_wrap();
-    // Leave a narrow seam strip free for docked SplitRight / SplitBottom panel resize handles
-    // so dragging the splitter resizes FerroWave instead of panning the schematic.
-    let interact_rect = match tool.docked_waveform_mode {
-        WaveformViewMode::SplitRight => Rect::from_min_max(
-            canvas_rect.min,
-            Pos2::new(
-                (canvas_rect.right() - 10.0).max(canvas_rect.left() + 16.0),
-                canvas_rect.bottom(),
-            ),
-        ),
-        WaveformViewMode::SplitBottom => Rect::from_min_max(
-            canvas_rect.min,
-            Pos2::new(
-                canvas_rect.right(),
-                (canvas_rect.bottom() - 10.0).max(canvas_rect.top() + 16.0),
-            ),
-        ),
-        _ => canvas_rect,
-    };
+    // Leave a narrow seam strip free for dock resize handles so dragging one
+    // resizes the dock instead of panning the schematic.
+    let mut interact_rect = canvas_rect;
+    if tool.docked.right {
+        interact_rect.max.x = (canvas_rect.right() - 10.0).max(canvas_rect.left() + 16.0);
+    }
+    if tool.docked.bottom {
+        interact_rect.max.y = (canvas_rect.bottom() - 10.0).max(canvas_rect.top() + 16.0);
+    }
     let response = ui.interact(
         interact_rect,
         ui.id().with("schematic_canvas"),

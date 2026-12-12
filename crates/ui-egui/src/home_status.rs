@@ -243,11 +243,11 @@ pub(crate) fn show_environment_status_panel(
         ui_state.request_test_sim_bridge();
     }
     if open_console {
-        ui_state.script_console.open = true;
+        ui_state.open_script_console();
         ui_state.view = AppView::Workspace;
     }
     if open_assistant {
-        ui_state.assistant.panel_open = true;
+        ui_state.open_panel(crate::PanelId::Assistant);
         ui_state.view = AppView::Workspace;
     }
 
@@ -569,13 +569,7 @@ pub(crate) fn muted_tag(ui: &mut egui::Ui, label: &str, theme: &UiTheme) {
 
 pub(crate) fn status_color(status: &ToolProbeStatus, theme: &UiTheme) -> Color32 {
     match status {
-        ToolProbeStatus::Ready { .. } => {
-            if theme.is_dark {
-                Color32::from_rgb(0x3f, 0xb9, 0x50)
-            } else {
-                Color32::from_rgb(0x15, 0x80, 0x3d)
-            }
-        }
+        ToolProbeStatus::Ready { .. } => theme.success,
         ToolProbeStatus::Available { .. } | ToolProbeStatus::Checking => theme.accent_hover,
         ToolProbeStatus::Unavailable { .. } | ToolProbeStatus::Disabled { .. } => theme.text_muted,
         ToolProbeStatus::Error { .. } => theme.danger,

@@ -2,12 +2,13 @@
 //! Host-agnostic JS↔WASM command bridge, [`WebHosts`] bundle, and state snapshot
 //! helpers for `ferroschem-web`.
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use ferroschem_assistant::{ProviderKind, SecretString};
 use ferroschem_render::{PalettePreset, ViewportRect};
 use ferroschem_ui_egui::{
-    ActiveTool, AppView, CanvasPerfStats, CodeFontFamily, FerroSchemUi, HomeSection,
+    ActiveTool, AppView, CanvasPerfStats, CodeFontFamily, FerroSchemUi, HomeSection, PanelId,
     PersistenceStatus, PlatformRequest, ScriptLang, SimRunStatus, UiFontFamily, UiRubberbandMode,
     UiThemeId, WaveformViewMode, WebBridgeHealth, WebSimBackendMode, builtin_samples,
 };
@@ -20,6 +21,7 @@ use crate::file_io::{
     WebPickedFile,
 };
 use crate::library_web::{MAX_WEB_LIB_MODELS, MAX_WEB_LIB_SYMBOLS, WebLibraryHost};
+use crate::panel_bridge::{WebPanelState, panel_states, set_open, set_panel};
 use crate::pwa::{
     WebRuntimeProbe, derive_persistence_status, derive_web_environment_status,
     should_warn_before_unload,
@@ -174,6 +176,7 @@ pub struct WebStatusSnapshot {
     pub script_console_lang: String,
     pub script_console_log_count: usize,
     pub script_console_rect: Option<WebRect>,
+    pub panels: BTreeMap<String, WebPanelState>,
     pub highlighted_nets: Vec<String>,
     pub rubberband_mode: String,
     pub clipboard_present: bool,
@@ -277,7 +280,7 @@ pub fn snapshot_ui(ui: &FerroSchemUi, hosts: &WebHosts, online: bool) -> WebStat
         browser_collapsed: ui.browser_collapsed,
         inspector_collapsed: ui.inspector_collapsed,
         show_ai_features: ui.show_ai_features,
-        assistant_panel_open: ui.assistant.panel_open,
+        assistant_panel_open: ui.panels.assistant.open,
         assistant_busy: ui.assistant.is_busy(),
         assistant_has_key: ui.assistant.has_api_key(),
         ai_review_before_apply: ui.session.ai_review_before_apply(),
@@ -312,10 +315,10 @@ pub fn snapshot_ui(ui: &FerroSchemUi, hosts: &WebHosts, online: bool) -> WebStat
         imported_library_count: hosts.library.bundle_count(),
         imported_library_symbol_count: hosts.library.total_symbol_count(),
         component_picker_open: ui.component_picker.open,
-        waveform_mode: ui.waveform_ui.mode.slug().to_owned(),
+        waveform_mode: ui.waveform_mode().slug().to_owned(),
         sim_has_results: ui.session.sim_dataset().is_some(),
         sim_stale: ui.session.is_sim_stale(),
-        sim_drawer_open: ui.sim_ui.drawer_open,
+        sim_drawer_open: ui.panels.sim_setup.open,
         sim_running: matches!(ui.sim_ui.status, SimRunStatus::Running { .. }),
         sim_status: match &ui.sim_ui.status {
             SimRunStatus::Idle => "idle".to_owned(),
@@ -371,11 +374,12 @@ pub fn snapshot_ui(ui: &FerroSchemUi, hosts: &WebHosts, online: bool) -> WebStat
         netlist_preview_rect: ui.last_layout.netlist_preview_rect.map(WebRect::from),
         component_picker_rect: ui.last_layout.component_picker_rect.map(WebRect::from),
         waveform_rect: ui.last_layout.waveform_rect.map(WebRect::from),
-        script_console_open: ui.script_console.open,
-        script_console_collapsed: ui.script_console.collapsed,
+        script_console_open: ui.panels.script_console.open,
+        script_console_collapsed: ui.panels.script_console.collapsed,
         script_console_lang: ui.script_console.lang.as_str().to_owned(),
         script_console_log_count: ui.script_console.log.len(),
         script_console_rect: ui.last_layout.script_console_rect.map(WebRect::from),
+        panels: panel_states(ui),
         highlighted_nets: ui.session.highlighted_nets().keys().cloned().collect(),
         rubberband_mode: ui.rubberband_mode.as_str().to_owned(),
         clipboard_present: ui.clipboard_snippet.is_some()
@@ -409,8 +413,7 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
             } => {
                 ui.netlist_preview.format = format;
                 ui.netlist_preview.text = Some(content.clone());
-                ui.netlist_preview.open = true;
-                ui.netlist_preview.collapsed = false;
+                ui.open_panel(PanelId::Netlist);
                 ui.netlist_preview.is_error = false;
                 hosts
                     .file
@@ -704,7 +707,7 @@ pub fn apply_bridge_command(
                 ui.browser_collapsed = browser;
             }
             if let Some(inspector) = params.get("inspector_collapsed").and_then(Value::as_bool) {
-                ui.inspector_collapsed = inspector;
+                ui.set_inspector_collapsed(inspector);
             }
             snapshot_json(ui, hosts, online)
         }
@@ -819,12 +822,16 @@ pub fn apply_bridge_command(
             }
             snapshot_json(ui, hosts, online)
         }
+        "set_panel" => {
+            set_panel(ui, params)?;
+            snapshot_json(ui, hosts, online)
+        }
         "set_sim_drawer" => {
             let open = params
                 .get("open")
                 .and_then(Value::as_bool)
                 .ok_or_else(|| "missing boolean `open` for `set_sim_drawer`".to_owned())?;
-            ui.sim_ui.drawer_open = open;
+            ui.set_panel_open(PanelId::SimSetup, open);
             snapshot_json(ui, hosts, online)
         }
         "set_ai_features" => {
@@ -845,8 +852,9 @@ pub fn apply_bridge_command(
                     "cannot open assistant panel while `show_ai_features` is false".to_owned(),
                 );
             }
-            if ui.assistant.panel_open != open {
-                ui.toggle_assistant_panel();
+            // Not a toggle: a panel open but hidden behind a tab must still close.
+            if ui.panels.assistant.open != open {
+                ui.set_panel_open(PanelId::Assistant, open);
             }
             snapshot_json(ui, hosts, online)
         }
@@ -1036,10 +1044,10 @@ pub fn apply_bridge_command(
         }
         "set_script_console" => {
             if let Some(open) = params.get("open").and_then(Value::as_bool) {
-                ui.script_console.open = open;
+                set_open(ui, PanelId::ScriptConsole, open);
             }
             if let Some(collapsed) = params.get("collapsed").and_then(Value::as_bool) {
-                ui.script_console.set_collapsed(collapsed);
+                ui.set_script_console_collapsed(collapsed);
             }
             if let Some(lang) = params.get("lang").and_then(Value::as_str) {
                 ui.script_console.lang = match lang.trim().to_ascii_lowercase().as_str() {

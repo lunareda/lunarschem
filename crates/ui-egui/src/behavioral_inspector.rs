@@ -3,7 +3,7 @@
 //! live equation validation, preset switcher, net probe helpers, and
 //! parameterized multi-pin equation summaries.
 
-use egui::{Color32, ComboBox, RichText};
+use egui::{ComboBox, RichText};
 use ferroschem_sim::{
     BehavioralKind, BehavioralSeverity, behavioral_presets, format_behavioral_summary,
     validate_bsource_expr,
@@ -74,11 +74,7 @@ pub(crate) fn show_behavioral_inspector_section(
 
         let validation = validate_bsource_expr(&current_func);
         let status_color = if validation.valid {
-            if theme.is_dark {
-                Color32::from_rgb(0x4a, 0xd2, 0x7b)
-            } else {
-                Color32::from_rgb(0x1b, 0x7f, 0x3b)
-            }
+            theme.success
         } else {
             theme.danger
         };

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Built-in BYOA AI Assistant floating panel (ADR 0007).
+//! Built-in BYOA AI Assistant: controller and panel content (ADR 0007).
 //!
 //! Strictly gated by [`FerroSchemUi::show_ai_features`]: when `false`, no widgets,
 //! controls, HTTP requests, or secret lookups are rendered or emitted.
@@ -8,7 +8,7 @@
 //! keeping `L4 ferroschem-ui-egui` 100% `wasm32`-clean and headlessly testable while
 //! embedding `L3 ferroschem-assistant`'s Sans-I/O [`AssistantSession`] directly.
 
-use egui::{Align, Area, Id, Layout, Order, Pos2, Rect, RichText, TextEdit};
+use egui::{Align, Layout, RichText, TextEdit, Ui, UiBuilder, Vec2};
 use ferroschem_assistant::{
     AssistantConfig, AssistantSession, HttpResponse, MemorySecretStore, ProviderKind, Role,
     SecretStore, SecretString, StepState,
@@ -16,20 +16,15 @@ use ferroschem_assistant::{
 use serde_json::json;
 
 use crate::app::FerroSchemUi;
-use crate::icons::{IconId, icon_button};
+use crate::components::panel::{PanelFrame, PanelId, PanelView, SlotRoom, slots_fit_header};
 use crate::proposal_diff::show_pending_proposals;
 use crate::tabs::PlatformRequest;
 use crate::theme::UiTheme;
 use crate::types::ShellLayoutSnapshot;
-use crate::typography::{panel_title_accent, section_heading};
-
-const ASSISTANT_PANEL_WIDTH: f32 = 320.0;
-const CARD_FRAME_HORIZONTAL_PAD: f32 = 22.0;
-const FLOATING_MARGIN: f32 = 12.0;
+use crate::typography::section_heading;
 
 /// UI state and Sans-I/O controller for the built-in BYOA Assistant Panel.
 pub struct AssistantUiState {
-    pub panel_open: bool,
     pub show_settings: bool,
     pub session: AssistantSession,
     pub secrets: MemorySecretStore,
@@ -45,7 +40,6 @@ pub struct AssistantUiState {
 impl Default for AssistantUiState {
     fn default() -> Self {
         Self {
-            panel_open: false,
             show_settings: false,
             session: AssistantSession::new(AssistantConfig::default()),
             secrets: MemorySecretStore::new(),
@@ -88,27 +82,20 @@ impl FerroSchemUi {
     pub fn set_show_ai_features(&mut self, enabled: bool) {
         self.show_ai_features = enabled;
         if !enabled {
-            self.assistant.panel_open = false;
+            self.close_panel(PanelId::Assistant);
             self.assistant.api_key_draft.clear();
             self.stop_assistant_turn();
         }
     }
 
-    /// Toggle the floating Assistant Panel. No-op when `show_ai_features` is `false`.
+    /// Show or close the Assistant Panel. No-op when `show_ai_features` is `false`.
     pub fn toggle_assistant_panel(&mut self) {
-        if !self.show_ai_features {
-            self.assistant.panel_open = false;
-            return;
-        }
-        self.assistant.panel_open = !self.assistant.panel_open;
-        if self.assistant.panel_open {
-            self.ensure_assistant_secret_requested();
-        }
+        self.toggle_panel(PanelId::Assistant);
     }
 
     /// Emit [`PlatformRequest::AssistantSecretLoad`] at most once per secret slot while
     /// AI features are enabled.
-    fn ensure_assistant_secret_requested(&mut self) {
+    pub(crate) fn ensure_assistant_secret_requested(&mut self) {
         if !self.show_ai_features {
             return;
         }
@@ -322,144 +309,116 @@ impl FerroSchemUi {
     }
 }
 
-/// Render the floating Assistant Panel when `show_ai_features && assistant.panel_open`.
-///
-/// Positioned cleanly to the left of the floating Inspector card so panels never overlap.
-/// Returns the extra horizontal right-side inset consumed by this panel (`0.0` when hidden).
-pub fn show_assistant_panel(
-    ui_state: &mut FerroSchemUi,
-    ctx: &egui::Context,
-    theme: &UiTheme,
-    canvas_rect: Rect,
-    layout: &mut ShellLayoutSnapshot,
-) -> f32 {
-    if !ui_state.show_ai_features || !ui_state.assistant.panel_open {
-        return 0.0;
+pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
+    caption,
+    header_lead,
+    header_actions,
+    body,
+};
+
+fn caption(ui_state: &FerroSchemUi) -> String {
+    match ui_state.session.proposals().len() {
+        0 => "Ready".to_owned(),
+        pending => format!("{pending} pending"),
     }
-    ui_state.ensure_assistant_secret_requested();
-
-    let top_y = layout
-        .ribbon_rect
-        .map_or(canvas_rect.top() + 48.0, |r| r.bottom() + 8.0);
-    let max_h = (canvas_rect.bottom() - top_y - 64.0).max(160.0);
-    let right_edge = layout
-        .inspector_rect
-        .map_or(canvas_rect.right() - FLOATING_MARGIN, |r| {
-            r.left() - FLOATING_MARGIN
-        });
-    let avail_inner_w =
-        (right_edge - canvas_rect.left() - FLOATING_MARGIN - CARD_FRAME_HORIZONTAL_PAD).max(200.0);
-    let inner_w = avail_inner_w.min(ASSISTANT_PANEL_WIDTH);
-    let outer_w = inner_w + CARD_FRAME_HORIZONTAL_PAD;
-    let pos = Pos2::new(
-        (right_edge - outer_w).max(canvas_rect.left() + FLOATING_MARGIN),
-        top_y,
-    );
-
-    let area = Area::new(Id::new("floating_assistant_panel"))
-        .order(Order::Foreground)
-        .fixed_pos(pos)
-        .show(ctx, |ui| {
-            theme.modal_frame().show(ui, |ui| {
-                ui.set_width(inner_w);
-                ui.set_max_height(max_h);
-
-                show_panel_header(ui_state, ui, theme, layout);
-                ui.separator();
-                show_review_toggle_row(ui_state, ui, theme, layout);
-
-                if ui_state.assistant.show_settings {
-                    ui.separator();
-                    show_settings_section(ui_state, ui, theme, layout);
-                }
-
-                if let Some(err) = ui_state.assistant.last_error.clone() {
-                    ui.add_space(4.0);
-                    ui.label(RichText::new(err).small().color(theme.danger));
-                } else if let Some(note) = ui_state.assistant.status_note.clone() {
-                    ui.add_space(4.0);
-                    ui.label(RichText::new(note).small().color(theme.accent));
-                }
-
-                if !ui_state.session.proposals().is_empty() {
-                    ui.separator();
-                    let prop_h = (max_h * 0.42).clamp(110.0, 240.0);
-                    egui::ScrollArea::vertical()
-                        .id_salt("assistant_proposals_scroll")
-                        .max_height(prop_h)
-                        .show(ui, |ui| {
-                            show_pending_proposals(ui_state, ui, theme, layout);
-                        });
-                }
-
-                ui.separator();
-                let chat_h = if ui_state.session.proposals().is_empty() {
-                    (max_h - 170.0).max(96.0)
-                } else {
-                    (max_h * 0.28).max(72.0)
-                };
-                egui::ScrollArea::vertical()
-                    .id_salt("assistant_panel_scroll")
-                    .max_height(chat_h)
-                    .stick_to_bottom(true)
-                    .show(ui, |ui| {
-                        show_chat_messages(ui_state, ui, theme, layout);
-                    });
-
-                ui.separator();
-                show_prompt_composer(ui_state, ui, theme, layout);
-            });
-        });
-
-    layout.assistant_panel_rect = Some(area.response.rect);
-    layout.register("ai.panel");
-    area.response.rect.width() + FLOATING_MARGIN
 }
 
-fn show_panel_header(
-    ui_state: &mut FerroSchemUi,
-    ui: &mut egui::Ui,
-    theme: &UiTheme,
-    layout: &mut ShellLayoutSnapshot,
-) {
-    let pending_count = ui_state.session.proposals().len();
-    ui.horizontal(|ui| {
-        ui.label(panel_title_accent("AI Assistant", theme.accent));
-        if pending_count > 0 {
-            ui.label(
-                RichText::new(format!("{pending_count} pending"))
-                    .strong()
-                    .color(theme.accent),
-            );
-        }
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if icon_button(
-                ui,
-                IconId::Close,
-                "Close Assistant Panel",
-                theme.text_muted,
-                true,
-            )
-            .clicked()
-            {
-                ui_state.assistant.panel_open = false;
-            }
-            layout.register("ai.panel.close");
+/// Room the header needs before it can take this panel's slots.
+const SLOT_ROOM: SlotRoom = SlotRoom {
+    ems: 22.0,
+    points: 60.0,
+};
 
-            let settings_label = if ui_state.assistant.show_settings {
-                "Hide Setup"
-            } else {
-                "Setup"
-            };
-            if ui
-                .selectable_label(ui_state.assistant.show_settings, settings_label)
-                .clicked()
-            {
-                ui_state.assistant.show_settings = !ui_state.assistant.show_settings;
-            }
-            layout.register("ai.settings.toggle");
-        });
+fn header_lead(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+    if slots_fit_header(ui, frame.width, SLOT_ROOM) {
+        pending_badge(ui_state, ui, frame.theme);
+    }
+}
+
+fn header_actions(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+    if slots_fit_header(ui, frame.width, SLOT_ROOM) {
+        setup_toggle(ui_state, ui, frame);
+    }
+}
+
+fn pending_badge(ui_state: &FerroSchemUi, ui: &mut Ui, theme: &UiTheme) {
+    let pending = ui_state.session.proposals().len();
+    if pending > 0 {
+        ui.label(
+            RichText::new(format!("{pending} pending"))
+                .strong()
+                .color(theme.accent),
+        );
+    }
+}
+
+fn setup_toggle(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+    let label = if ui_state.assistant.show_settings {
+        "Hide Setup"
+    } else {
+        "Setup"
+    };
+    let resp = ui.selectable_label(ui_state.assistant.show_settings, label);
+    frame.layout.register_rect("ai.settings.toggle", resp.rect);
+    if resp.clicked() {
+        ui_state.assistant.show_settings = !ui_state.assistant.show_settings;
+    }
+}
+
+fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+    ui_state.ensure_assistant_secret_requested();
+    let theme = frame.theme;
+    // Bottom up, so the composer always keeps its place and the rest gets what
+    // height is left.
+    ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+        show_prompt_composer(ui_state, ui, theme, frame.layout);
+        ui.separator();
+        let rest = ui.available_rect_before_wrap();
+        let mut top = ui.new_child(
+            UiBuilder::new()
+                .max_rect(rest)
+                .layout(Layout::top_down(Align::Min)),
+        );
+        top.set_clip_rect(rest.intersect(ui.clip_rect()));
+        show_conversation(ui_state, &mut top, frame);
     });
+}
+
+fn show_conversation(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+    let theme = frame.theme;
+    if !slots_fit_header(ui, frame.width, SLOT_ROOM) {
+        ui.horizontal_wrapped(|ui| {
+            setup_toggle(ui_state, ui, frame);
+            pending_badge(ui_state, ui, theme);
+        });
+    }
+    let layout = &mut *frame.layout;
+    show_review_toggle_row(ui_state, ui, theme, layout);
+    ui.separator();
+
+    // Setup, status, proposals and chat share one scroll area, so whatever the
+    // panel's height, everything above the composer can be reached.
+    let chat_only = !ui_state.assistant.show_settings && ui_state.session.proposals().is_empty();
+    egui::ScrollArea::vertical()
+        .id_salt("assistant_panel_scroll")
+        .auto_shrink([false, false])
+        .stick_to_bottom(chat_only)
+        .show(ui, |ui| {
+            if ui_state.assistant.show_settings {
+                show_settings_section(ui_state, ui, theme, layout);
+                ui.separator();
+            }
+            if let Some(err) = ui_state.assistant.last_error.clone() {
+                ui.label(RichText::new(err).small().color(theme.danger));
+            } else if let Some(note) = ui_state.assistant.status_note.clone() {
+                ui.label(RichText::new(note).small().color(theme.accent));
+            }
+            if !ui_state.session.proposals().is_empty() {
+                show_pending_proposals(ui_state, ui, theme, layout);
+                ui.separator();
+            }
+            show_chat_messages(ui_state, ui, theme, layout);
+        });
 }
 
 fn show_review_toggle_row(
@@ -538,12 +497,12 @@ fn show_settings_section(
         layout.register("ai.settings.model");
     });
 
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.label(RichText::new("Key:").color(theme.text_muted));
         ui.add(
             TextEdit::singleline(&mut ui_state.assistant.api_key_draft)
                 .password(true)
-                .desired_width(140.0)
+                .desired_width((ui.available_width() - 130.0).clamp(60.0, 140.0))
                 .hint_text("Stored in OS keychain"),
         );
         let can_save = !ui_state.assistant.api_key_draft.trim().is_empty();
@@ -633,16 +592,6 @@ fn show_prompt_composer(
     layout: &mut ShellLayoutSnapshot,
 ) {
     let busy = ui_state.assistant.is_busy();
-    let input_resp = ui.add_enabled(
-        !busy,
-        TextEdit::multiline(&mut ui_state.assistant.prompt_draft)
-            .desired_rows(2)
-            .desired_width(f32::INFINITY)
-            .hint_text("Ask the assistant to inspect or edit this schematic..."),
-    );
-    layout.register_rect("ai.composer.input", input_resp.rect);
-
-    ui.add_space(4.0);
     ui.horizontal(|ui| {
         if busy {
             let stop_resp = ui.button(RichText::new("Stop").color(theme.danger));
@@ -668,6 +617,61 @@ fn show_prompt_composer(
         }
         layout.register("ai.composer.clear");
     });
+    ui.add_space(4.0);
+    show_prompt_input(ui_state, ui, !busy, layout);
+}
+
+/// Rows the prompt grows to before it scrolls.
+const MAX_PROMPT_ROWS: f32 = 6.0;
+
+fn show_prompt_input(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut egui::Ui,
+    enabled: bool,
+    layout: &mut ShellLayoutSnapshot,
+) {
+    // `TextEdit` puts 4 points beside its text and 2 above and below.
+    let margin = Vec2::new(8.0, 4.0);
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let row = ui.fonts(|f| f.row_height(&font));
+    let text = ui.fonts(|f| {
+        f.layout(
+            ui_state.assistant.prompt_draft.clone(),
+            font.clone(),
+            egui::Color32::WHITE,
+            (ui.available_width() - margin.x).max(1.0),
+        )
+    });
+    let min = row * 2.0 + margin.y;
+    // A short panel gives the prompt no more than its share.
+    let max = (row * MAX_PROMPT_ROWS + margin.y)
+        .min(ui.available_height() * 0.45)
+        .max(min);
+    let height = (text.size().y + margin.y).clamp(min, max);
+    ui.allocate_ui_with_layout(
+        Vec2::new(ui.available_width(), height),
+        Layout::top_down(Align::Min),
+        |ui| {
+            let scroll = egui::ScrollArea::vertical()
+                .id_salt("assistant_composer_scroll")
+                .max_height(height)
+                .min_scrolled_height(height)
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.add_enabled(
+                        enabled,
+                        TextEdit::multiline(&mut ui_state.assistant.prompt_draft)
+                            .desired_rows(2)
+                            .desired_width(f32::INFINITY)
+                            .hint_text("Ask the assistant to inspect or edit this schematic..."),
+                    )
+                });
+            layout.register_rect(
+                "ai.composer.input",
+                scroll.inner.rect.intersect(scroll.inner_rect),
+            );
+        },
+    );
 }
 
 const fn provider_label(kind: ProviderKind) -> &'static str {

@@ -26,6 +26,13 @@ pub(crate) struct HierarchyEntry {
 }
 
 impl Session {
+    /// The document was replaced: nothing that belonged to the old one survives.
+    fn start_new_generation(&mut self) {
+        self.document_generation = self.document_generation.saturating_add(1);
+        // Results belong to the document that was simulated.
+        self.drop_sim_results();
+    }
+
     pub(crate) fn cmd_doc_new(&mut self, params: &Value) -> Result<Value, EngineError> {
         let kind = match params.get("kind") {
             None | Some(Value::Null) => "schematic",
@@ -60,6 +67,7 @@ impl Session {
         self.selection.clear();
         self.highlighted_nets.clear();
         self.proposals.clear();
+        self.start_new_generation();
         self.history.reset(HistoryEntry {
             label,
             command_id: "doc.new".to_owned(),
@@ -190,6 +198,7 @@ impl Session {
         self.selection.clear();
         self.highlighted_nets.clear();
         self.proposals.clear();
+        self.start_new_generation();
         for sym_ref in referenced {
             self.ensure_symbol_loaded(&sym_ref);
         }
@@ -589,6 +598,45 @@ mod tests {
         // Re-descending sees the updated subcircuit stored in library.
         s.execute("hier.descend", &json!({ "instance": "x1" }))?;
         assert_eq!(s.execute("sch.wire.count", &Value::Null)?, json!(2));
+        Ok(())
+    }
+
+    #[test]
+    fn loading_or_creating_a_document_drops_results_but_hierarchy_keeps_them()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let raw = b"Title: t\nDate: d\nPlotname: Transient Analysis\nFlags: real\nNo. Variables: 2\nNo. Points: 2\nVariables:\n\t0\ttime\ttime\n\t1\tv(a)\tvoltage\nValues:\n0\t0.0\n\t0.0\n1\t1.0e-3\n\t5.0\n";
+        let load_raw = json!({ "raw_base64": crate::base64::encode(raw), "log": "ok" });
+        let top = "v {xschem version=3.4.8}\nC {subcell.sym} 100 100 0 0 {name=x1}\n";
+
+        for (command, params) in [
+            ("doc.load", json!({ "text": "v {xschem version=3.4.8}\n" })),
+            ("doc.new", json!({})),
+        ] {
+            let mut s = Session::new();
+            s.execute(
+                "lib.register_schematic",
+                &json!({ "name": "subcell.sch", "text": "v {xschem version=3.4.8}\n" }),
+            )?;
+            s.execute("doc.load", &json!({ "text": top, "name": "top.sch" }))?;
+            s.execute("sim.load_raw", &load_raw)?;
+
+            s.execute("hier.descend", &json!({ "instance": "x1" }))?;
+            s.execute("hier.ascend", &Value::Null)?;
+            assert!(s.sim_dataset().is_some(), "hierarchy keeps results");
+
+            s.execute(command, &params)?;
+            assert!(s.sim_dataset().is_none(), "{command}");
+            assert!(s.sim_last_log().is_none(), "{command}");
+            assert!(s.sim_last_deck().is_none(), "{command}");
+            assert!(s.sim_last_raw_bytes().is_none(), "{command}");
+            assert!(!s.is_sim_stale(), "{command}");
+        }
+
+        // A load that fails leaves the old document and its results alone.
+        let mut s = Session::new();
+        s.execute("sim.load_raw", &load_raw)?;
+        assert!(s.execute("doc.load", &json!({ "text": "(" })).is_err());
+        assert!(s.sim_dataset().is_some());
         Ok(())
     }
 }

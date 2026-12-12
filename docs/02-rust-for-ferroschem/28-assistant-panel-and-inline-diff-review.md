@@ -37,7 +37,7 @@ The rule stays strictly `dep_layer < layer`, and the special-case crate name che
 ## 2. Zero Footprint When `show_ai_features == false`
 
 `FerroSchemUi::show_ai_features` defaults to `false`:
-- [`show_assistant_panel`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/ui-egui/src/assistant_panel.rs) returns `0.0` immediately when `!ui_state.show_ai_features || !ui_state.assistant.panel_open` — zero widgets rendered, zero controls registered, zero secret lookups emitted.
+- The Assistant is one of the panels of the shared panel host (`PanelId::Assistant`). With `show_ai_features == false`, `change_panels` closes it however it was asked for, so there are no widgets, no registered controls and no secret lookups, and the command palette neither lists nor runs `ai.*` commands.
 - Calling `set_show_ai_features(false)` closes the panel, clears any transient `api_key_draft`, and cancels any in-flight HTTP request (`stop_assistant_turn()`), so late responses are ignored by `request_id` mismatch.
 
 ---
@@ -54,8 +54,8 @@ Just like native file dialogs stay out of `ui-egui`, assistant networking and OS
 ## 4. Non-Overlapping Floating Layout & Inline Proposal Diff Cards
 
 In [`crates/ui-egui/src/assistant_panel.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/ui-egui/src/assistant_panel.rs) and [`crates/ui-egui/src/proposal_diff.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/ui-egui/src/proposal_diff.rs):
-- **Anchored left of Inspector:** `show_assistant_panel` reads `layout.inspector_rect` computed right before it and positions the panel `FLOATING_MARGIN` pixels to its left, accounting for `card_frame()`'s `22px` horizontal padding so the two floating cards never collide — and adds its width to `right_w` so `compute_unoccluded_viewport` / `Fit [F]` frames the schematic cleanly.
-- **Safety gate above chat scroll:** Pending Proposals render in their own capped `ScrollArea` **above** the `stick_to_bottom(true)` chat scroll region, so a long conversation never scrolls a pending approval card out of sight.
+- **Placed by the panel host:** the panel floats against the right of the free space between the side panels by default, and can be moved, resized, collapsed, docked or made a full tab like any other. While it floats in its default place it also narrows the area `Fit [F]` frames.
+- **Everything above the composer scrolls together:** Setup, status, Pending Proposals and the chat share one `ScrollArea`, proposals ahead of the chat, so Approve and Reject can be reached at any panel height. It sticks to the bottom only while there is nothing but chat. The composer stays in view, and a long prompt scrolls inside it.
 - **Stale & sheet-mismatch feedback:** Each proposal card compares `base_document_revision` and `base_hier_path` against `Session::document_revision()` / `Session::hier_path()`, showing a red stale badge (`Force Apply` for revision drift; disabled on sheet mismatch) alongside itemized `+` / `-` / `~` instance, wire, pin, and property diffs.
 
 ---

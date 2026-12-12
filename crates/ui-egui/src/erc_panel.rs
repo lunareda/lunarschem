@@ -1,20 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Floating ERC Diagnostics panel (`Inspect` -> `Run ERC`) and canvas marker overlay.
+//! Content of the ERC Diagnostics panel (`Inspect` -> `Run ERC`) and canvas marker overlay.
 
-use egui::{Align2, Color32, CornerRadius, Pos2, RichText, ScrollArea, Stroke, Vec2};
+use egui::{Color32, CornerRadius, Pos2, RichText, ScrollArea, Stroke, Ui, Vec2};
 use ferroschem_engine::{ErcIssue, ErcReport, ErcSeverity};
 use ferroschem_render::Camera2d;
 use serde_json::json;
 
 use crate::app::FerroSchemUi;
 use crate::canvas_paint::to_pos2;
+use crate::components::panel::{PanelFrame, PanelId, PanelView, SlotRoom, slots_fit_header};
 use crate::theme::UiTheme;
-use crate::types::ShellLayoutSnapshot;
 
-/// UI state for the floating Electrical Rule Check panel.
+/// Content of the Electrical Rule Check panel.
 #[derive(Debug, Clone)]
 pub struct ErcPanelState {
-    pub open: bool,
     pub hierarchy: bool,
     pub check_grid: bool,
     pub strict_drivers: bool,
@@ -30,7 +29,6 @@ pub struct ErcPanelState {
 impl Default for ErcPanelState {
     fn default() -> Self {
         Self {
-            open: false,
             hierarchy: true,
             check_grid: false,
             strict_drivers: false,
@@ -64,7 +62,7 @@ impl ErcPanelState {
 impl FerroSchemUi {
     /// Execute `erc.run` with the active [`ErcPanelState`] options and open the ERC panel.
     pub fn run_erc(&mut self) {
-        self.erc_panel.open = true;
+        self.open_panel(PanelId::Erc);
         let params = json!({
             "hierarchy": self.erc_panel.hierarchy,
             "check_grid": self.erc_panel.check_grid,
@@ -89,7 +87,16 @@ impl FerroSchemUi {
     }
 }
 
-fn severity_color(sev: ErcSeverity) -> Color32 {
+fn severity_color(sev: ErcSeverity, theme: &UiTheme) -> Color32 {
+    match sev {
+        ErcSeverity::Error => theme.danger,
+        ErcSeverity::Warning => theme.warning,
+        ErcSeverity::Info => theme.info,
+    }
+}
+
+/// Marker colours on the schematic canvas, independent of the chrome theme.
+fn canvas_marker_color(sev: ErcSeverity) -> Color32 {
     match sev {
         ErcSeverity::Error => Color32::from_rgb(0xf8, 0x71, 0x71),
         ErcSeverity::Warning => Color32::from_rgb(0xfb, 0xbf, 0x24),
@@ -139,7 +146,7 @@ pub(crate) fn paint_erc_markers(
             continue;
         };
         let sp = to_pos2(camera.world_to_screen(pt));
-        let col = severity_color(issue.severity);
+        let col = canvas_marker_color(issue.severity);
         let tip = Pos2::new(sp.x, sp.y - 10.0);
         let left = Pos2::new(sp.x - 6.0, sp.y + 1.0);
         let right = Pos2::new(sp.x + 6.0, sp.y + 1.0);
@@ -151,147 +158,159 @@ pub(crate) fn paint_erc_markers(
     }
 }
 
-/// Render the floating ERC Diagnostics window.
-pub fn show_erc_panel(
-    ui_state: &mut FerroSchemUi,
-    ctx: &egui::Context,
-    theme: &UiTheme,
-    canvas_rect: egui::Rect,
-    layout: &mut ShellLayoutSnapshot,
-) {
-    if !ui_state.erc_panel.open {
-        return;
+pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
+    caption,
+    header_lead,
+    header_actions,
+    body,
+};
+
+fn caption(ui_state: &FerroSchemUi) -> String {
+    if ui_state
+        .erc_panel
+        .is_stale(ui_state.session.document_revision())
+    {
+        return "Stale".to_owned();
+    }
+    ui_state.erc_panel.counts().map_or_else(
+        || "Not run".to_owned(),
+        |(errors, warnings)| format!("{errors} err, {warnings} warn"),
+    )
+}
+
+/// Room the header needs before it can take this panel's slots.
+const SLOT_ROOM: SlotRoom = SlotRoom {
+    ems: 24.0,
+    points: 70.0,
+};
+
+fn header_lead(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+    if slots_fit_header(ui, frame.width, SLOT_ROOM) {
+        stale_badge(ui_state, ui, frame.theme);
+    }
+}
+
+fn header_actions(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+    if slots_fit_header(ui, frame.width, SLOT_ROOM) {
+        rerun_button(ui_state, ui, frame);
+    }
+}
+
+fn stale_badge(ui_state: &FerroSchemUi, ui: &mut Ui, theme: &UiTheme) {
+    if ui_state
+        .erc_panel
+        .is_stale(ui_state.session.document_revision())
+    {
+        ui.label(RichText::new("Stale").color(theme.warning));
+    }
+}
+
+fn rerun_button(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+    let resp = ui.button("Re-run ERC");
+    frame.layout.register_rect("erc.rerun", resp.rect);
+    if resp.clicked() {
+        ui_state.run_erc();
+    }
+}
+
+fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+    let theme = frame.theme;
+    ui.horizontal_wrapped(|ui| {
+        if !slots_fit_header(ui, frame.width, SLOT_ROOM) {
+            rerun_button(ui_state, ui, frame);
+            stale_badge(ui_state, ui, theme);
+        }
+        ui.checkbox(&mut ui_state.erc_panel.hierarchy, "Hierarchy");
+        ui.checkbox(&mut ui_state.erc_panel.check_grid, "Grid");
+        ui.checkbox(&mut ui_state.erc_panel.show_canvas_markers, "Markers");
+    });
+
+    if let Some(err) = &ui_state.erc_panel.last_error {
+        ui.label(RichText::new(err).color(theme.danger));
     }
 
-    let mut open = ui_state.erc_panel.open;
-    let mut trigger_run = false;
+    let Some(report) = ui_state.erc_panel.report.clone() else {
+        ui.label(
+            RichText::new("Click Re-run ERC to check connectivity, drivers, and ports.")
+                .small()
+                .color(theme.text_muted),
+        );
+        return;
+    };
+    ui.horizontal_wrapped(|ui| {
+        ui.toggle_value(
+            &mut ui_state.erc_panel.show_errors,
+            RichText::new(format!("Errors ({})", report.error_count))
+                .color(severity_color(ErcSeverity::Error, theme)),
+        );
+        ui.toggle_value(
+            &mut ui_state.erc_panel.show_warnings,
+            RichText::new(format!("Warnings ({})", report.warning_count))
+                .color(severity_color(ErcSeverity::Warning, theme)),
+        );
+        ui.toggle_value(
+            &mut ui_state.erc_panel.show_info,
+            RichText::new(format!("Info ({})", report.info_count))
+                .color(severity_color(ErcSeverity::Info, theme)),
+        );
+        ui.label(
+            RichText::new(format!("{} sheet(s)", report.sheets_checked))
+                .small()
+                .color(theme.text_muted),
+        );
+    });
+    ui.separator();
+
+    if report.issues.is_empty() {
+        ui.label(RichText::new("No ERC issues found.").color(theme.success));
+        return;
+    }
     let mut jump_issue: Option<ErcIssue> = None;
-    let stale = ui_state
-        .erc_panel
-        .is_stale(ui_state.session.document_revision());
-
-    let win = egui::Window::new("ERC Diagnostics")
-        .id(egui::Id::new("erc_panel_window"))
-        .open(&mut open)
-        .resizable(true)
-        .collapsible(true)
-        .default_width(390.0)
-        .default_height(300.0)
-        .anchor(
-            Align2::RIGHT_BOTTOM,
-            egui::Vec2::new(
-                (canvas_rect.right() - 16.0) - ctx.screen_rect().right(),
-                (canvas_rect.bottom() - 56.0) - ctx.screen_rect().bottom(),
-            ),
-        )
-        .frame(theme.modal_frame());
-
-    let resp = win.show(ctx, |ui| {
-        ui.horizontal(|ui| {
-            if ui.button("Re-run ERC").clicked() {
-                trigger_run = true;
-            }
-            layout.register("erc.rerun");
-            ui.checkbox(&mut ui_state.erc_panel.hierarchy, "Hierarchy");
-            ui.checkbox(&mut ui_state.erc_panel.check_grid, "Grid");
-            ui.checkbox(&mut ui_state.erc_panel.show_canvas_markers, "Markers");
-            if stale {
-                ui.label(RichText::new("Stale").color(Color32::from_rgb(0xfb, 0xbf, 0x24)));
+    ScrollArea::vertical()
+        .id_salt("erc_issues_scroll")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            for (idx, issue) in report.issues.iter().enumerate() {
+                let visible = match issue.severity {
+                    ErcSeverity::Error => ui_state.erc_panel.show_errors,
+                    ErcSeverity::Warning => ui_state.erc_panel.show_warnings,
+                    ErcSeverity::Info => ui_state.erc_panel.show_info,
+                };
+                if !visible {
+                    continue;
+                }
+                let col = severity_color(issue.severity, theme);
+                let row = ui
+                    .horizontal_wrapped(|ui| {
+                        egui::Frame::new()
+                            .fill(col.linear_multiply(0.18))
+                            .corner_radius(CornerRadius::same(3))
+                            .inner_margin(Vec2::new(4.0, 1.0))
+                            .show(ui, |ui| {
+                                ui.label(
+                                    RichText::new(severity_tag(issue.severity))
+                                        .small()
+                                        .strong()
+                                        .color(col),
+                                );
+                            });
+                        let prefix = if issue.hier_path.is_empty() {
+                            String::new()
+                        } else {
+                            format!("[{}] ", issue.hier_path.join("."))
+                        };
+                        ui.selectable_label(false, format!("{prefix}{}", issue.message))
+                    })
+                    .inner;
+                if row.clicked() {
+                    jump_issue = Some(issue.clone());
+                }
+                frame
+                    .layout
+                    .register_rect(format!("erc.issue.{idx}"), row.rect);
             }
         });
 
-        if let Some(err) = &ui_state.erc_panel.last_error {
-            ui.label(RichText::new(err).color(theme.danger));
-        }
-
-        if let Some(report) = ui_state.erc_panel.report.clone() {
-            ui.horizontal(|ui| {
-                ui.toggle_value(
-                    &mut ui_state.erc_panel.show_errors,
-                    RichText::new(format!("Errors ({})", report.error_count))
-                        .color(severity_color(ErcSeverity::Error)),
-                );
-                ui.toggle_value(
-                    &mut ui_state.erc_panel.show_warnings,
-                    RichText::new(format!("Warnings ({})", report.warning_count))
-                        .color(severity_color(ErcSeverity::Warning)),
-                );
-                ui.toggle_value(
-                    &mut ui_state.erc_panel.show_info,
-                    RichText::new(format!("Info ({})", report.info_count))
-                        .color(severity_color(ErcSeverity::Info)),
-                );
-                ui.label(
-                    RichText::new(format!("{} sheet(s)", report.sheets_checked))
-                        .small()
-                        .color(theme.text_muted),
-                );
-            });
-            ui.separator();
-
-            if report.issues.is_empty() {
-                ui.label(
-                    RichText::new("No ERC issues found.")
-                        .color(Color32::from_rgb(0x4a, 0xde, 0x80)),
-                );
-            } else {
-                ScrollArea::vertical().max_height(190.0).show(ui, |ui| {
-                    for (idx, issue) in report.issues.iter().enumerate() {
-                        let visible = match issue.severity {
-                            ErcSeverity::Error => ui_state.erc_panel.show_errors,
-                            ErcSeverity::Warning => ui_state.erc_panel.show_warnings,
-                            ErcSeverity::Info => ui_state.erc_panel.show_info,
-                        };
-                        if !visible {
-                            continue;
-                        }
-                        let col = severity_color(issue.severity);
-                        let row = ui
-                            .horizontal(|ui| {
-                                egui::Frame::new()
-                                    .fill(col.linear_multiply(0.18))
-                                    .corner_radius(CornerRadius::same(3))
-                                    .inner_margin(Vec2::new(4.0, 1.0))
-                                    .show(ui, |ui| {
-                                        ui.label(
-                                            RichText::new(severity_tag(issue.severity))
-                                                .small()
-                                                .strong()
-                                                .color(col),
-                                        );
-                                    });
-                                let prefix = if issue.hier_path.is_empty() {
-                                    String::new()
-                                } else {
-                                    format!("[{}] ", issue.hier_path.join("."))
-                                };
-                                ui.selectable_label(false, format!("{prefix}{}", issue.message))
-                            })
-                            .inner;
-                        if row.clicked() {
-                            jump_issue = Some(issue.clone());
-                        }
-                        layout.register(format!("erc.issue.{idx}"));
-                    }
-                });
-            }
-        } else {
-            ui.label(
-                RichText::new("Click Re-run ERC to check connectivity, drivers, and ports.")
-                    .small()
-                    .color(theme.text_muted),
-            );
-        }
-    });
-
-    if let Some(inner) = resp {
-        layout.register_rect("erc.window", inner.response.rect);
-    }
-
-    ui_state.erc_panel.open = open;
-    if trigger_run {
-        ui_state.run_erc();
-    }
     if let Some(issue) = jump_issue {
         let (target_kind, index) = if let Some(ii) = issue.instance_index {
             (Some("instance"), Some(ii))

@@ -3,11 +3,10 @@
 
 use std::collections::VecDeque;
 
-use egui::Pos2;
 use serde_json::{Value, json};
 
 use crate::app::FerroSchemUi;
-pub use crate::script_console_ui::show_script_console;
+use crate::components::panel::PanelId;
 use crate::script_snippets::{LUA_RC_LOWPASS_SNIPPET, TCL_PDK_VARS_SNIPPET};
 pub use crate::script_snippets::{ScriptLang, ScriptSnippet, starter_snippets};
 use crate::types::PythonScriptDelivery;
@@ -27,8 +26,6 @@ pub struct ScriptLogEntry {
 /// Persistent workspace-wide state for the floating Script Console UI.
 #[derive(Debug, Clone)]
 pub struct ScriptConsoleUiState {
-    pub open: bool,
-    pub collapsed: bool,
     pub focus_editor_pending: bool,
     pub editor_has_focus: bool,
     pub lang: ScriptLang,
@@ -37,15 +34,11 @@ pub struct ScriptConsoleUiState {
     pub editor_fraction: f32,
     pub log: VecDeque<ScriptLogEntry>,
     pub(crate) next_log_id: u64,
-    pub(crate) expanded_pos: Option<Pos2>,
-    pub(crate) collapsed_pos: Option<Pos2>,
 }
 
 impl Default for ScriptConsoleUiState {
     fn default() -> Self {
         Self {
-            open: false,
-            collapsed: false,
             focus_editor_pending: false,
             editor_has_focus: false,
             lang: ScriptLang::Lua,
@@ -54,8 +47,6 @@ impl Default for ScriptConsoleUiState {
             editor_fraction: 0.54,
             log: VecDeque::new(),
             next_log_id: 1,
-            expanded_pos: None,
-            collapsed_pos: None,
         }
     }
 }
@@ -109,18 +100,6 @@ impl ScriptConsoleUiState {
     /// Clear all entries in the console output log.
     pub fn clear_log(&mut self) {
         self.log.clear();
-    }
-
-    /// Toggle between the full resizable window and the single-line collapsed title card.
-    pub fn set_collapsed(&mut self, collapsed: bool) {
-        if self.collapsed != collapsed {
-            self.collapsed = collapsed;
-            if collapsed {
-                self.editor_has_focus = false;
-            } else {
-                self.focus_editor_pending = true;
-            }
-        }
     }
 
     /// Record an asynchronous Desktop `.py` script completion or failure in the log.
@@ -177,30 +156,35 @@ fn format_json_result(val: &Value) -> String {
 }
 
 impl FerroSchemUi {
-    /// Open and expand the floating Script Console, requesting focus on its code editor.
+    /// Open, expand and focus the Script Console.
     pub fn open_script_console(&mut self) {
-        if self.script_console.open && self.script_console.collapsed {
-            self.script_console.set_collapsed(false);
+        self.open_panel(PanelId::ScriptConsole);
+        self.script_console.focus_editor_pending = true;
+    }
+
+    /// Toggle the Script Console (`Ctrl+\``): hidden or collapsed -> show and
+    /// focus; showing -> close.
+    pub fn toggle_script_console(&mut self) {
+        let has_schematic = self.session.document.as_schematic().is_some();
+        if self
+            .panels
+            .is_expanded(PanelId::ScriptConsole, has_schematic)
+        {
+            self.close_script_console();
         } else {
-            self.script_console.open = true;
-            self.script_console.collapsed = false;
-            self.script_console.focus_editor_pending = true;
+            self.open_script_console();
         }
     }
 
-    /// Toggle the floating Script Console (`Ctrl+\``):
-    /// closed -> open & expanded; collapsed -> expand & focus; expanded -> hide.
-    pub fn toggle_script_console(&mut self) {
-        if !self.script_console.open {
-            self.script_console.open = true;
-            self.script_console.collapsed = false;
-            self.script_console.focus_editor_pending = true;
-        } else if self.script_console.collapsed {
-            self.script_console.set_collapsed(false);
-        } else {
-            self.script_console.open = false;
-            self.script_console.editor_has_focus = false;
-        }
+    /// Hide the Script Console and release its editor focus.
+    pub fn close_script_console(&mut self) {
+        self.close_panel(PanelId::ScriptConsole);
+        self.script_console.editor_has_focus = false;
+    }
+
+    /// [`Self::set_panel_collapsed`] for the Script Console.
+    pub fn set_script_console_collapsed(&mut self, collapsed: bool) {
+        self.set_panel_collapsed(PanelId::ScriptConsole, collapsed);
     }
 
     /// Request the host to pick a `.lua` or `.tcl` script file to load and execute.

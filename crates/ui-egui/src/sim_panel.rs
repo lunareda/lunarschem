@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::io::BufRead;
 use std::path::Path;
 
-use egui::{Align, Area, Id, Layout, Order, Pos2, Rect, RichText};
+use egui::{RichText, Ui};
 use ferroschem_core::Point;
 use ferroschem_engine::base64;
 use ferroschem_sim::{AcSweepKind, AnalysisMode, CornerSpec, PrepareDiagnostic, RawLoadOptions};
@@ -15,20 +15,22 @@ use serde_json::{Value, json};
 
 use crate::app::FerroSchemUi;
 use crate::canvas_probe::ProbeRequest;
-use crate::icons::{IconId, icon_button, icon_label_button};
+use crate::components::panel::PanelPlacement;
+use crate::components::panel::{PanelFrame, PanelId, PanelView};
+use crate::icons::{IconId, icon_label_button};
 use crate::sim_corners::{ActiveCornerRun, PendingCornerRun, corner_stem_from_filename};
 use crate::tabs::{PlatformRequest, TabSlot, suggested_netlist_name};
 use crate::theme::UiTheme;
-use crate::types::{
-    NetlistExportFormat, OpBadge, ShellLayoutSnapshot, SimDelivery, SimRunStatus, WaveformViewMode,
-};
+use crate::types::{NetlistExportFormat, OpBadge, ShellLayoutSnapshot, SimDelivery, SimRunStatus};
+use crate::waveform_state::WaveformUiState;
 
 /// Per-tab Quick-Sim UI state, parameter draft buffers, and cached DC operating point.
 #[derive(Debug, Clone)]
 pub struct SimUiState {
-    pub drawer_open: bool,
     pub status: SimRunStatus,
-    pub next_run_id: u64,
+    /// The [`Session::document_generation`](ferroschem_engine::Session) this
+    /// state belongs to.
+    pub document_generation: u64,
     pub active_run_id: Option<u64>,
     pub show_op_badges: bool,
     pub show_unnamed_op_badges: bool,
@@ -65,9 +67,8 @@ pub struct SimUiState {
 impl Default for SimUiState {
     fn default() -> Self {
         Self {
-            drawer_open: false,
             status: SimRunStatus::Idle,
-            next_run_id: 1,
+            document_generation: 0,
             active_run_id: None,
             show_op_badges: true,
             show_unnamed_op_badges: false,
@@ -249,6 +250,7 @@ impl FerroSchemUi {
 
     /// Prepare the batch SPICE deck via `sim.prepare` and enqueue [`PlatformRequest::RunSimulation`].
     pub fn trigger_run_sim(&mut self) {
+        self.sync_document_generation();
         self.sim_ui.corner_queue.clear();
         self.sim_ui.active_corner = None;
         if self.session.document.as_schematic().is_none() {
@@ -298,8 +300,7 @@ impl FerroSchemUi {
             self.sim_ui.last_diagnostics.clear();
         }
 
-        let run_id = self.sim_ui.next_run_id;
-        self.sim_ui.next_run_id = self.sim_ui.next_run_id.saturating_add(1);
+        let run_id = self.take_sim_run_id();
         self.sim_ui.active_run_id = Some(run_id);
         self.sim_ui.last_prepared_deck = Some(deck.clone());
         self.last_command_error = None;
@@ -341,6 +342,30 @@ impl FerroSchemUi {
         }
     }
 
+    /// Run ids are never reused, so hosts can cancel and deliver by id alone.
+    pub(crate) fn take_sim_run_id(&mut self) -> u64 {
+        let id = self.next_sim_run_id;
+        self.next_sim_run_id = id.saturating_add(1);
+        id
+    }
+
+    /// Forget everything that belonged to a document which has been replaced,
+    /// however that happened: the run in flight, its corners, status and plots.
+    pub(crate) fn sync_document_generation(&mut self) {
+        let generation = self.session.document_generation();
+        if self.sim_ui.document_generation == generation {
+            return;
+        }
+        self.cancel_running_sim();
+        self.sim_ui = SimUiState {
+            document_generation: generation,
+            synced_config_rev: Some(self.session.revision()),
+            ..SimUiState::default()
+        };
+        self.waveform_ui = WaveformUiState::default();
+        self.waveform_ui.apply_sidebar_default(self.waveform_mode());
+    }
+
     /// Cancel an in-flight simulation for the active tab.
     pub fn cancel_running_sim(&mut self) {
         self.sim_ui.corner_queue.clear();
@@ -362,6 +387,8 @@ impl FerroSchemUi {
         outcome: Result<SimDelivery, String>,
     ) {
         if self.active_tab_id == tab_id {
+            // A replaced document takes its run with it.
+            self.sync_document_generation();
             if self.sim_ui.active_run_id != Some(run_id) {
                 return;
             }
@@ -397,10 +424,8 @@ impl FerroSchemUi {
                                 let rev = self.session.revision();
                                 if let Some(ds) = self.session.sim_dataset().cloned() {
                                     self.waveform_ui.reconcile_dataset(&ds, rev);
-                                    if ds.plots.iter().any(|p| p.point_count() > 1)
-                                        && self.waveform_ui.mode == WaveformViewMode::Closed
-                                    {
-                                        self.set_waveform_mode(WaveformViewMode::SplitRight);
+                                    if ds.plots.iter().any(|p| p.point_count() > 1) {
+                                        self.open_waveforms_for_results();
                                     }
                                 }
                                 if self.dispatch_next_corner_run(ac.index_1based + 1, ac.total) {
@@ -446,6 +471,11 @@ impl FerroSchemUi {
                     return;
                 }
                 tab.sim_ui.active_run_id = None;
+                if tab.sim_ui.document_generation != tab.session.document_generation() {
+                    // Reset when the tab is next shown.
+                    tab.sim_ui.status = SimRunStatus::Idle;
+                    return;
+                }
                 match outcome {
                     Err(msg) => {
                         tab.sim_ui.status = SimRunStatus::Failed { message: msg };
@@ -468,11 +498,8 @@ impl FerroSchemUi {
                             if let Some(ds) = tab.session.sim_dataset().cloned() {
                                 tab.waveform_ui
                                     .reconcile_dataset(&ds, tab.session.revision());
-                                if ds.plots.iter().any(|p| p.point_count() > 1)
-                                    && tab.waveform_ui.mode == WaveformViewMode::Closed
-                                {
-                                    tab.waveform_ui.mode = WaveformViewMode::SplitRight;
-                                }
+                                // Shown when the user gets there; nothing moves.
+                                tab.waveform_ui.announce_results();
                             }
                         }
                     }
@@ -495,6 +522,7 @@ impl FerroSchemUi {
         append: bool,
         corner: Option<String>,
     ) {
+        self.sync_document_generation();
         let corner_label = corner.or_else(|| append.then(|| corner_stem_from_filename(file_name)));
         let b64 = base64::encode(bytes);
         let mut params = json!({
@@ -525,9 +553,7 @@ impl FerroSchemUi {
                 self.last_command_error = None;
                 self.sim_ui.cached_op_rev = None;
                 self.finish_loaded_dataset();
-                if self.waveform_ui.mode == WaveformViewMode::Closed {
-                    self.set_waveform_mode(WaveformViewMode::SplitRight);
-                }
+                self.open_waveforms_for_results();
             }
             Err(err) => {
                 self.last_command_error = Some(format!("Failed to import `{file_name}`: {err}"));
@@ -544,6 +570,7 @@ impl FerroSchemUi {
         append: bool,
         corner: Option<String>,
     ) {
+        self.sync_document_generation();
         let mut opts = RawLoadOptions::streaming_default();
         opts.corner_label = corner.or_else(|| append.then(|| corner_stem_from_filename(file_name)));
         match self.session.load_raw_reader(
@@ -569,9 +596,7 @@ impl FerroSchemUi {
                 self.last_command_error = None;
                 self.sim_ui.cached_op_rev = None;
                 self.finish_loaded_dataset();
-                if self.waveform_ui.mode == WaveformViewMode::Closed {
-                    self.set_waveform_mode(WaveformViewMode::SplitRight);
-                }
+                self.open_waveforms_for_results();
             }
             Err(err) => {
                 self.last_command_error = Some(format!("Failed to stream `{file_name}`: {err}"));
@@ -587,12 +612,11 @@ impl FerroSchemUi {
         self.waveform_ui.reconcile_dataset(&ds, rev);
         let pending = std::mem::take(&mut self.sim_ui.pending_probes);
         for req in pending {
-            self.handle_probe_request(req);
+            // Nothing could be seen when it was asked for.
+            self.apply_probe(req, true);
         }
-        if ds.plots.iter().any(|p| p.point_count() > 1)
-            && self.waveform_ui.mode == WaveformViewMode::Closed
-        {
-            self.set_waveform_mode(WaveformViewMode::SplitRight);
+        if ds.plots.iter().any(|p| p.point_count() > 1) {
+            self.open_waveforms_for_results();
         }
         if self.auto_fit_on_sim {
             self.pending_fit = true;
@@ -642,8 +666,26 @@ impl FerroSchemUi {
 
     /// Execute a multimodal [`ProbeRequest`] (voltage, differential, current, or power).
     pub fn handle_probe_request(&mut self, req: ProbeRequest) {
+        self.apply_probe(req, false);
+    }
+
+    /// A probe toggles its trace when the user can see the plot, and otherwise
+    /// only adds: clicking a net to look at it must never remove it.
+    fn plot_probed(&mut self, expr: &str, label: Option<&str>, new_pane: bool, queued: bool) {
+        let visible = self
+            .panels
+            .is_expanded(PanelId::Waveforms, self.has_schematic());
+        if visible && !queued {
+            self.waveform_ui
+                .toggle_trace_with_label(expr, label, new_pane);
+        } else {
+            self.waveform_ui.add_trace_with_label(expr, label, new_pane);
+        }
+    }
+
+    fn apply_probe(&mut self, req: ProbeRequest, queued: bool) {
         match req {
-            ProbeRequest::Voltage { net, new_pane } => self.probe_net(&net, new_pane),
+            ProbeRequest::Voltage { net, new_pane } => self.probe_voltage(&net, new_pane, queued),
             ProbeRequest::Differential {
                 net_a,
                 net_b,
@@ -662,6 +704,7 @@ impl FerroSchemUi {
                     &label,
                     new_pane,
                     false,
+                    queued,
                 );
             }
             ProbeRequest::Current {
@@ -679,6 +722,7 @@ impl FerroSchemUi {
                     &label,
                     new_pane,
                     true,
+                    queued,
                 );
             }
             ProbeRequest::Power {
@@ -696,20 +740,26 @@ impl FerroSchemUi {
                     &label,
                     new_pane,
                     true,
+                    queued,
                 );
             }
         }
     }
 
     fn open_or_notify_probed_waveform(&mut self, display_name: &str) {
-        if self.waveform_ui.mode == WaveformViewMode::Closed {
-            if self.waveform_ui.prefer_tab_probing {
-                self.waveform_ui.unread_probes = self.waveform_ui.unread_probes.saturating_add(1);
-                self.waveform_ui.probe_toast =
-                    Some((format!("Probed {display_name} in Waveforms tab"), 180));
-            } else {
-                self.set_waveform_mode(WaveformViewMode::SplitRight);
-            }
+        if self.waveforms_shown() {
+            return;
+        }
+        let state = self.panels.waveforms;
+        // A probe asks for a plot: bring a covered dock or window forward. A
+        // background tab, or a user who last left the tab, only gets a notice.
+        let covered = state.open && state.placement != PanelPlacement::FullTab;
+        if !covered && (state.open || self.waveform_ui.prefer_tab_probing) {
+            self.waveform_ui.unread_probes = self.waveform_ui.unread_probes.saturating_add(1);
+            self.waveform_ui.probe_toast =
+                Some((format!("Probed {display_name} in Waveforms tab"), 180));
+        } else {
+            self.open_waveforms_for_results();
         }
     }
 
@@ -720,6 +770,7 @@ impl FerroSchemUi {
         label: &str,
         new_pane: bool,
         requires_currents: bool,
+        queued: bool,
     ) {
         let Some(dataset) = self.session.sim_dataset().cloned() else {
             if !self.sim_ui.pending_probes.contains(&queued_req) {
@@ -741,8 +792,7 @@ impl FerroSchemUi {
 
         match resolve_trace_signal(plot, expr) {
             Ok(_) => {
-                self.waveform_ui
-                    .toggle_trace_with_label(expr, Some(label), new_pane);
+                self.plot_probed(expr, Some(label), new_pane, queued);
                 self.open_or_notify_probed_waveform(label);
             }
             Err(err) => {
@@ -759,6 +809,10 @@ impl FerroSchemUi {
 
     /// Probe net `net_name` (`V(net)`) in the interactive Waveform Viewer.
     pub fn probe_net(&mut self, net_name: &str, new_pane: bool) {
+        self.probe_voltage(net_name, new_pane, false);
+    }
+
+    fn probe_voltage(&mut self, net_name: &str, new_pane: bool, queued: bool) {
         self.selected_net = Some(net_name.to_owned());
         let Some(dataset) = self.session.sim_dataset().cloned() else {
             let req = ProbeRequest::Voltage {
@@ -791,7 +845,7 @@ impl FerroSchemUi {
             .map(|s| s.name.clone());
 
         if let Some(sig_name) = matched {
-            self.waveform_ui.toggle_trace(&sig_name, new_pane);
+            self.plot_probed(&sig_name, None, new_pane, queued);
             self.open_or_notify_probed_waveform(&sig_name);
         } else {
             self.last_command_error = Some(format!(
@@ -929,414 +983,356 @@ fn find_net_anchor_point(
     None
 }
 
-/// Floating Quick-Sim Configuration & Log drawer anchored below the floating ribbon.
-pub fn show_sim_drawer(
+pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
+    caption: |ui_state| status_word(&ui_state.sim_ui.status).to_owned(),
+    header_lead,
+    header_actions: |_, _, _| {},
+    body,
+};
+
+fn status_word(status: &SimRunStatus) -> &'static str {
+    match status {
+        SimRunStatus::Idle => "Idle",
+        SimRunStatus::Running { .. } => "Running",
+        SimRunStatus::Completed { .. } => "Done",
+        SimRunStatus::Failed { .. } => "Failed",
+    }
+}
+
+fn header_lead(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+    let font_size = egui::TextStyle::Button.resolve(ui.style()).size;
+    if frame.width >= font_size * 20.0 + 60.0 {
+        let color = match ui_state.sim_ui.status {
+            SimRunStatus::Failed { .. } => frame.theme.danger,
+            SimRunStatus::Running { .. } => frame.theme.accent,
+            _ => frame.theme.text_muted,
+        };
+        ui.label(
+            RichText::new(status_word(&ui_state.sim_ui.status))
+                .small()
+                .color(color),
+        );
+    }
+}
+
+/// Analysis settings, run controls, status and the log or deck, in one scroll.
+fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+    ui_state.sync_sim_drafts_from_session();
+    egui::ScrollArea::vertical()
+        .id_salt("sim_drawer_scroll")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            show_settings_and_status(ui_state, ui, frame.theme, frame.layout);
+            show_log_or_deck(ui_state, ui, frame.theme, frame.layout);
+        });
+}
+
+fn show_settings_and_status(
     ui_state: &mut FerroSchemUi,
-    ctx: &egui::Context,
+    ui: &mut Ui,
     theme: &UiTheme,
-    canvas_rect: Rect,
     layout: &mut ShellLayoutSnapshot,
 ) {
-    if !ui_state.sim_ui.drawer_open || ui_state.session.document.as_schematic().is_none() {
-        return;
-    }
-    ui_state.sync_sim_drafts_from_session();
+    // Analysis mode selector
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new("Mode:").color(theme.text_muted));
+        for mode in ALL_ANALYSIS_MODES {
+            let selected = ui_state.sim_ui.mode == mode;
+            if ui
+                .selectable_label(selected, analysis_mode_label(mode))
+                .clicked()
+            {
+                ui_state.sim_ui.mode = mode;
+                let _ = ui_state.apply_sim_config_drafts();
+            }
+            layout.register(format!(
+                "sim.mode.{}",
+                analysis_mode_label(mode).trim_start_matches('.')
+            ));
+        }
+    });
 
-    let top_y = layout
-        .ribbon_rect
-        .map_or(canvas_rect.top() + 52.0, |r| r.bottom() + 8.0);
-    let left_x = layout
-        .browser_rect
-        .map_or(canvas_rect.left() + 12.0, |r| r.right() + 10.0);
-    let right_limit = [
-        layout.inspector_rect.map(|r| r.left() - 10.0),
-        layout.assistant_panel_rect.map(|r| r.left() - 10.0),
-    ]
-    .into_iter()
-    .flatten()
-    .fold(canvas_rect.right() - 12.0, f32::min);
-    let drawer_w = (right_limit - left_x - 24.0).clamp(260.0, 440.0);
-    let max_h = (canvas_rect.bottom() - top_y - 84.0).clamp(180.0, 580.0);
-
-    let area = Area::new(Id::new("quick_sim_drawer"))
-        .order(Order::Foreground)
-        .fixed_pos(Pos2::new(left_x, top_y))
-        .show(ctx, |ui| {
-            theme.modal_frame().show(ui, |ui| {
-                ui.set_width(drawer_w);
-                ui.set_max_height(max_h);
-
-                ui.horizontal(|ui| {
-                    ui.label(crate::typography::panel_title("Simulation Setup & Log", theme));
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if icon_button(ui, IconId::Close, "Close", theme.text_muted, true).clicked()
-                        {
-                            ui_state.sim_ui.drawer_open = false;
-                        }
-                        layout.register("sim.drawer.close");
-                    });
+    ui.add_space(4.0);
+    match ui_state.sim_ui.mode {
+        AnalysisMode::Auto => {
+            ui.label(
+                    RichText::new(
+                        "Auto-detects directives from schematic `code_shown` / `.control` blocks (falls back to `.op`).",
+                    )
+                    .small()
+                    .color(theme.text_muted),
+                );
+        }
+        AnalysisMode::Op => {
+            ui.label(
+                RichText::new("Computes DC operating point (`.op`) node voltages.")
+                    .small()
+                    .color(theme.text_muted),
+            );
+        }
+        AnalysisMode::Dc => {
+            egui::Grid::new("sim_dc_grid")
+                .num_columns(2)
+                .show(ui, |ui| {
+                    ui.label("Source:");
+                    ui.text_edit_singleline(&mut ui_state.sim_ui.dc_source);
+                    ui.end_row();
+                    ui.label("Start:");
+                    ui.text_edit_singleline(&mut ui_state.sim_ui.dc_start);
+                    ui.end_row();
+                    ui.label("Stop:");
+                    ui.text_edit_singleline(&mut ui_state.sim_ui.dc_stop);
+                    ui.end_row();
+                    ui.label("Step:");
+                    ui.text_edit_singleline(&mut ui_state.sim_ui.dc_step);
+                    ui.end_row();
                 });
-                ui.separator();
-
-                egui::ScrollArea::vertical()
-                    .id_salt("sim_drawer_scroll")
-                    .max_height(max_h - 44.0)
-                    .show(ui, |ui| {
-                        // Analysis mode selector
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(RichText::new("Mode:").color(theme.text_muted));
-                            for mode in ALL_ANALYSIS_MODES {
-                                let selected = ui_state.sim_ui.mode == mode;
-                                if ui
-                                    .selectable_label(selected, analysis_mode_label(mode))
-                                    .clicked()
-                                {
-                                    ui_state.sim_ui.mode = mode;
-                                    let _ = ui_state.apply_sim_config_drafts();
-                                }
-                                layout.register(format!(
-                                    "sim.mode.{}",
-                                    analysis_mode_label(mode).trim_start_matches('.')
-                                ));
-                            }
-                        });
-
-                        ui.add_space(4.0);
-                        match ui_state.sim_ui.mode {
-                            AnalysisMode::Auto => {
-                                ui.label(
-                                    RichText::new(
-                                        "Auto-detects directives from schematic `code_shown` / `.control` blocks (falls back to `.op`).",
-                                    )
-                                    .small()
-                                    .color(theme.text_muted),
-                                );
-                            }
-                            AnalysisMode::Op => {
-                                ui.label(
-                                    RichText::new("Computes DC operating point (`.op`) node voltages.")
-                                        .small()
-                                        .color(theme.text_muted),
-                                );
-                            }
-                            AnalysisMode::Dc => {
-                                egui::Grid::new("sim_dc_grid").num_columns(2).show(ui, |ui| {
-                                    ui.label("Source:");
-                                    ui.text_edit_singleline(&mut ui_state.sim_ui.dc_source);
-                                    ui.end_row();
-                                    ui.label("Start:");
-                                    ui.text_edit_singleline(&mut ui_state.sim_ui.dc_start);
-                                    ui.end_row();
-                                    ui.label("Stop:");
-                                    ui.text_edit_singleline(&mut ui_state.sim_ui.dc_stop);
-                                    ui.end_row();
-                                    ui.label("Step:");
-                                    ui.text_edit_singleline(&mut ui_state.sim_ui.dc_step);
-                                    ui.end_row();
-                                });
-                            }
-                            AnalysisMode::Ac => {
-                                egui::Grid::new("sim_ac_grid").num_columns(2).show(ui, |ui| {
-                                    ui.label("Sweep:");
-                                    ui.horizontal(|ui| {
-                                        ui.selectable_value(
-                                            &mut ui_state.sim_ui.ac_sweep,
-                                            AcSweepKind::Dec,
-                                            "dec",
-                                        );
-                                        ui.selectable_value(
-                                            &mut ui_state.sim_ui.ac_sweep,
-                                            AcSweepKind::Oct,
-                                            "oct",
-                                        );
-                                        ui.selectable_value(
-                                            &mut ui_state.sim_ui.ac_sweep,
-                                            AcSweepKind::Lin,
-                                            "lin",
-                                        );
-                                    });
-                                    ui.end_row();
-                                    ui.label("Points:");
-                                    ui.text_edit_singleline(&mut ui_state.sim_ui.ac_points);
-                                    ui.end_row();
-                                    ui.label("f_start:");
-                                    ui.text_edit_singleline(&mut ui_state.sim_ui.ac_fstart);
-                                    ui.end_row();
-                                    ui.label("f_stop:");
-                                    ui.text_edit_singleline(&mut ui_state.sim_ui.ac_fstop);
-                                    ui.end_row();
-                                });
-                            }
-                            AnalysisMode::Tran => {
-                                egui::Grid::new("sim_tran_grid").num_columns(2).show(ui, |ui| {
-                                    ui.label("Step:");
-                                    ui.text_edit_singleline(&mut ui_state.sim_ui.tran_step);
-                                    ui.end_row();
-                                    ui.label("Stop:");
-                                    ui.text_edit_singleline(&mut ui_state.sim_ui.tran_stop);
-                                    ui.end_row();
-                                    ui.label("Start (opt):");
-                                    ui.text_edit_singleline(&mut ui_state.sim_ui.tran_start);
-                                    ui.end_row();
-                                    ui.label("UIC:");
-                                    ui.checkbox(&mut ui_state.sim_ui.tran_uic, "Use initial conditions");
-                                    ui.end_row();
-                                });
-                            }
-                            AnalysisMode::Custom => {
-                                ui.label("Custom SPICE directives:");
-                                ui.add(
-                                    egui::TextEdit::multiline(
-                                        &mut ui_state.sim_ui.custom_directives,
-                                    )
-                                    .desired_rows(3)
-                                    .desired_width(drawer_w - 28.0)
-                                    .code_editor(),
-                                );
-                            }
-                        }
-
-                        ui.horizontal(|ui| {
-                            ui.label("Timeout (ms):");
-                            ui.add(
-                                egui::TextEdit::singleline(&mut ui_state.sim_ui.timeout_ms)
-                                    .desired_width(72.0),
-                            );
-                            if ui.button("Apply").clicked()
-                                && let Err(err) = ui_state.apply_sim_config_drafts()
-                            {
-                                ui_state.last_command_error = Some(err);
-                            }
-                            layout.register("sim.drawer.apply");
-                        });
-
-                        if ui
-                            .checkbox(
-                                &mut ui_state.sim_ui.save_currents,
-                                "Save device currents (.option savecurrents)",
-                            )
-                            .changed()
-                        {
-                            let _ = ui_state.apply_sim_config_drafts();
-                        }
-                        layout.register("sim.save_currents");
-
-                        ui.checkbox(
-                            &mut ui_state.sim_ui.show_unnamed_op_badges,
-                            "Show unnamed #netN OP badges",
-                        );
-                        layout.register("sim.show_unnamed_op");
-
-                        ui.checkbox(
-                            &mut ui_state.auto_fit_on_sim,
-                            "Auto-fit schematic on Run [F5]",
-                        );
-                        layout.register("sim.auto_fit_on_sim");
-
-                        crate::sim_corners::show_corners_section(ui_state, ui, theme, layout);
-
-                        crate::web_sim_ui::show_web_sim_backend_controls(
-                            ui_state,
-                            ui,
-                            theme,
-                            layout,
-                            "sim",
-                        );
-
-                        ui.add_space(4.0);
-                        ui.horizontal_wrapped(|ui| {
-                            let is_running =
-                                matches!(ui_state.sim_ui.status, SimRunStatus::Running { .. });
-                            if is_running {
-                                if icon_label_button(
-                                    ui,
-                                    IconId::Stop,
-                                    "Stop",
-                                    true,
-                                    theme.danger,
-                                )
-                                .clicked()
-                                {
-                                    ui_state.cancel_running_sim();
-                                }
-                                layout.register("sim.stop");
-                            } else {
-                                if icon_label_button(
-                                    ui,
-                                    IconId::Play,
-                                    "Run [F5]",
-                                    false,
-                                    theme.accent,
-                                )
-                                .clicked()
-                                {
-                                    ui_state.trigger_run_sim();
-                                }
-                                layout.register("sim.run");
-                            }
-
-                            if icon_label_button(
-                                ui,
-                                IconId::Upload,
-                                "Import .raw",
-                                false,
-                                theme.text_primary,
-                            )
-                            .clicked()
-                            {
-                                ui_state.request_import_raw();
-                            }
-                            layout.register("sim.import_raw");
-
-                            if ui_state.session.sim_last_raw_bytes().is_some() {
-                                if icon_label_button(
-                                    ui,
-                                    IconId::Download,
-                                    "Export .raw",
-                                    false,
-                                    theme.text_primary,
-                                )
-                                .clicked()
-                                {
-                                    ui_state.request_export_raw();
-                                }
-                                layout.register("sim.export_raw");
-                            }
-
-                            if ui_state.session.sim_dataset().is_some()
-                                && ui.small_button("Clear").clicked()
-                            {
-                                let _ = ui_state.session.execute("sim.clear", &Value::Null);
-                                ui_state.sim_ui.status = SimRunStatus::Idle;
-                                ui_state.sim_ui.cached_op_rev = None;
-                                ui_state.waveform_ui.panes.clear();
-                            }
-                            layout.register("sim.clear");
-                        });
-
-                        ui.separator();
-                        match &ui_state.sim_ui.status {
-                            SimRunStatus::Idle => {
-                                ui.label(
-                                    RichText::new("Status: Idle").small().color(theme.text_muted),
-                                );
-                            }
-                            SimRunStatus::Running { summary, .. } => {
-                                ui.label(
-                                    RichText::new(format!("Status: Running ({summary})..."))
-                                        .small()
-                                        .color(theme.accent),
-                                );
-                            }
-                            SimRunStatus::Completed {
-                                summary,
-                                duration_ms,
-                            } => {
-                                let dur = duration_ms
-                                    .map_or_else(String::new, |ms| format!(" in {ms} ms"));
-                                ui.label(
-                                    RichText::new(format!("Status: {summary}{dur}"))
-                                        .small()
-                                        .color(theme.text_primary),
-                                );
-                            }
-                            SimRunStatus::Failed { message } => {
-                                ui.label(
-                                    RichText::new(format!("Error: {message}"))
-                                        .small()
-                                        .color(theme.danger),
-                                );
-                            }
-                        }
-
-                        if !ui_state.sim_ui.last_diagnostics.is_empty() {
-                            for diag in &ui_state.sim_ui.last_diagnostics {
-                                ui.label(
-                                    RichText::new(format!("[{}] {}", diag.severity, diag.message))
-                                        .small()
-                                        .color(theme.text_muted),
-                                );
-                            }
-                        }
-
-                        ui.horizontal(|ui| {
-                            let log_resp = ui
-                                .selectable_label(ui_state.sim_ui.show_log_preview, "ngspice Log");
-                            if log_resp.clicked() {
-                                let next = !ui_state.sim_ui.show_log_preview;
-                                ui_state.sim_ui.show_log_preview = next;
-                                if next {
-                                    ui_state.sim_ui.show_deck_preview = false;
-                                }
-                            }
-                            layout.register_rect("sim.drawer.tab.log", log_resp.rect);
-
-                            let deck_resp = ui.selectable_label(
-                                ui_state.sim_ui.show_deck_preview,
-                                "Prepared Deck",
-                            );
-                            if deck_resp.clicked() {
-                                let next = !ui_state.sim_ui.show_deck_preview;
-                                ui_state.sim_ui.show_deck_preview = next;
-                                if next {
-                                    ui_state.sim_ui.show_log_preview = false;
-                                }
-                            }
-                            layout.register_rect("sim.drawer.tab.deck", deck_resp.rect);
-                        });
-
-                        if ui_state.sim_ui.show_log_preview {
-                            if let Some(log) = ui_state.session.sim_last_log() {
-                                let mut log_str = log.to_owned();
-                                egui::ScrollArea::vertical()
-                                    .id_salt("sim_drawer_log_scroll")
-                                    .max_height(130.0)
-                                    .show(ui, |ui| {
-                                        ui.add(
-                                            egui::TextEdit::multiline(&mut log_str)
-                                                .id_salt("sim_drawer_log_text")
-                                                .desired_rows(5)
-                                                .desired_width(drawer_w - 36.0)
-                                                .font(egui::TextStyle::Monospace),
-                                        );
-                                    });
-                            } else {
-                                ui.label(
-                                    RichText::new("No ngspice log yet — run simulation [F5].")
-                                        .small()
-                                        .color(theme.text_muted),
-                                );
-                            }
-                        } else if ui_state.sim_ui.show_deck_preview {
-                            if let Some(deck) = ui_state
-                                .sim_ui
-                                .last_prepared_deck
-                                .as_deref()
-                                .or_else(|| ui_state.session.sim_last_deck())
-                            {
-                                let mut deck_str = deck.to_owned();
-                                egui::ScrollArea::vertical()
-                                    .id_salt("sim_drawer_deck_scroll")
-                                    .max_height(130.0)
-                                    .show(ui, |ui| {
-                                        ui.add(
-                                            egui::TextEdit::multiline(&mut deck_str)
-                                                .id_salt("sim_drawer_deck_text")
-                                                .desired_rows(5)
-                                                .desired_width(drawer_w - 36.0)
-                                                .font(egui::TextStyle::Monospace),
-                                        );
-                                    });
-                            } else {
-                                ui.label(
-                                    RichText::new("No prepared SPICE deck yet — run simulation [F5].")
-                                        .small()
-                                        .color(theme.text_muted),
-                                );
-                            }
-                        }
+        }
+        AnalysisMode::Ac => {
+            egui::Grid::new("sim_ac_grid")
+                .num_columns(2)
+                .show(ui, |ui| {
+                    ui.label("Sweep:");
+                    ui.horizontal(|ui| {
+                        ui.selectable_value(&mut ui_state.sim_ui.ac_sweep, AcSweepKind::Dec, "dec");
+                        ui.selectable_value(&mut ui_state.sim_ui.ac_sweep, AcSweepKind::Oct, "oct");
+                        ui.selectable_value(&mut ui_state.sim_ui.ac_sweep, AcSweepKind::Lin, "lin");
                     });
-            });
-        });
-    layout.sim_drawer_rect = Some(area.response.rect);
+                    ui.end_row();
+                    ui.label("Points:");
+                    ui.text_edit_singleline(&mut ui_state.sim_ui.ac_points);
+                    ui.end_row();
+                    ui.label("f_start:");
+                    ui.text_edit_singleline(&mut ui_state.sim_ui.ac_fstart);
+                    ui.end_row();
+                    ui.label("f_stop:");
+                    ui.text_edit_singleline(&mut ui_state.sim_ui.ac_fstop);
+                    ui.end_row();
+                });
+        }
+        AnalysisMode::Tran => {
+            egui::Grid::new("sim_tran_grid")
+                .num_columns(2)
+                .show(ui, |ui| {
+                    ui.label("Step:");
+                    ui.text_edit_singleline(&mut ui_state.sim_ui.tran_step);
+                    ui.end_row();
+                    ui.label("Stop:");
+                    ui.text_edit_singleline(&mut ui_state.sim_ui.tran_stop);
+                    ui.end_row();
+                    ui.label("Start (opt):");
+                    ui.text_edit_singleline(&mut ui_state.sim_ui.tran_start);
+                    ui.end_row();
+                    ui.label("UIC:");
+                    ui.checkbox(&mut ui_state.sim_ui.tran_uic, "Use initial conditions");
+                    ui.end_row();
+                });
+        }
+        AnalysisMode::Custom => {
+            ui.label("Custom SPICE directives:");
+            ui.add(
+                egui::TextEdit::multiline(&mut ui_state.sim_ui.custom_directives)
+                    .desired_rows(3)
+                    .desired_width(f32::INFINITY)
+                    .code_editor(),
+            );
+        }
+    }
+
+    ui.horizontal(|ui| {
+        ui.label("Timeout (ms):");
+        ui.add(egui::TextEdit::singleline(&mut ui_state.sim_ui.timeout_ms).desired_width(72.0));
+        if ui.button("Apply").clicked()
+            && let Err(err) = ui_state.apply_sim_config_drafts()
+        {
+            ui_state.last_command_error = Some(err);
+        }
+        layout.register("sim.drawer.apply");
+    });
+
+    if ui
+        .checkbox(
+            &mut ui_state.sim_ui.save_currents,
+            "Save device currents (.option savecurrents)",
+        )
+        .changed()
+    {
+        let _ = ui_state.apply_sim_config_drafts();
+    }
+    layout.register("sim.save_currents");
+
+    ui.checkbox(
+        &mut ui_state.sim_ui.show_unnamed_op_badges,
+        "Show unnamed #netN OP badges",
+    );
+    layout.register("sim.show_unnamed_op");
+
+    ui.checkbox(
+        &mut ui_state.auto_fit_on_sim,
+        "Auto-fit schematic on Run [F5]",
+    );
+    layout.register("sim.auto_fit_on_sim");
+
+    crate::sim_corners::show_corners_section(ui_state, ui, theme, layout);
+
+    crate::web_sim_ui::show_web_sim_backend_controls(ui_state, ui, theme, layout, "sim");
+
+    ui.add_space(4.0);
+    ui.horizontal_wrapped(|ui| {
+        let is_running = matches!(ui_state.sim_ui.status, SimRunStatus::Running { .. });
+        if is_running {
+            if icon_label_button(ui, IconId::Stop, "Stop", true, theme.danger).clicked() {
+                ui_state.cancel_running_sim();
+            }
+            layout.register("sim.stop");
+        } else {
+            if icon_label_button(ui, IconId::Play, "Run [F5]", false, theme.accent).clicked() {
+                ui_state.trigger_run_sim();
+            }
+            layout.register("sim.run");
+        }
+
+        if icon_label_button(ui, IconId::Upload, "Import .raw", false, theme.text_primary).clicked()
+        {
+            ui_state.request_import_raw();
+        }
+        layout.register("sim.import_raw");
+
+        if ui_state.session.sim_last_raw_bytes().is_some() {
+            if icon_label_button(
+                ui,
+                IconId::Download,
+                "Export .raw",
+                false,
+                theme.text_primary,
+            )
+            .clicked()
+            {
+                ui_state.request_export_raw();
+            }
+            layout.register("sim.export_raw");
+        }
+
+        if ui_state.session.sim_dataset().is_some() && ui.small_button("Clear").clicked() {
+            let _ = ui_state.session.execute("sim.clear", &Value::Null);
+            ui_state.sim_ui.status = SimRunStatus::Idle;
+            ui_state.sim_ui.cached_op_rev = None;
+            ui_state.waveform_ui.panes.clear();
+        }
+        layout.register("sim.clear");
+    });
+
+    ui.separator();
+    match &ui_state.sim_ui.status {
+        SimRunStatus::Idle => {
+            ui.label(
+                RichText::new("Status: Idle")
+                    .small()
+                    .color(theme.text_muted),
+            );
+        }
+        SimRunStatus::Running { summary, .. } => {
+            ui.label(
+                RichText::new(format!("Status: Running ({summary})..."))
+                    .small()
+                    .color(theme.accent),
+            );
+        }
+        SimRunStatus::Completed {
+            summary,
+            duration_ms,
+        } => {
+            let dur = duration_ms.map_or_else(String::new, |ms| format!(" in {ms} ms"));
+            ui.label(
+                RichText::new(format!("Status: {summary}{dur}"))
+                    .small()
+                    .color(theme.text_primary),
+            );
+        }
+        SimRunStatus::Failed { message } => {
+            ui.label(
+                RichText::new(format!("Error: {message}"))
+                    .small()
+                    .color(theme.danger),
+            );
+        }
+    }
+
+    if !ui_state.sim_ui.last_diagnostics.is_empty() {
+        for diag in &ui_state.sim_ui.last_diagnostics {
+            ui.label(
+                RichText::new(format!("[{}] {}", diag.severity, diag.message))
+                    .small()
+                    .color(theme.text_muted),
+            );
+        }
+    }
+
+    ui.horizontal(|ui| {
+        let log_resp = ui.selectable_label(ui_state.sim_ui.show_log_preview, "ngspice Log");
+        if log_resp.clicked() {
+            let next = !ui_state.sim_ui.show_log_preview;
+            ui_state.sim_ui.show_log_preview = next;
+            if next {
+                ui_state.sim_ui.show_deck_preview = false;
+            }
+        }
+        layout.register_rect("sim.drawer.tab.log", log_resp.rect);
+
+        let deck_resp = ui.selectable_label(ui_state.sim_ui.show_deck_preview, "Prepared Deck");
+        if deck_resp.clicked() {
+            let next = !ui_state.sim_ui.show_deck_preview;
+            ui_state.sim_ui.show_deck_preview = next;
+            if next {
+                ui_state.sim_ui.show_log_preview = false;
+            }
+        }
+        layout.register_rect("sim.drawer.tab.deck", deck_resp.rect);
+    });
+}
+
+/// The text preview takes the height left in view and grows with its content.
+fn show_log_or_deck(
+    ui_state: &FerroSchemUi,
+    ui: &mut Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+) {
+    let (text, id, missing) = if ui_state.sim_ui.show_log_preview {
+        (
+            ui_state.session.sim_last_log(),
+            "sim_drawer_log_text",
+            "No ngspice log yet — run simulation [F5].",
+        )
+    } else if ui_state.sim_ui.show_deck_preview {
+        (
+            ui_state
+                .sim_ui
+                .last_prepared_deck
+                .as_deref()
+                .or_else(|| ui_state.session.sim_last_deck()),
+            "sim_drawer_deck_text",
+            "No prepared SPICE deck yet — run simulation [F5].",
+        )
+    } else {
+        return;
+    };
+    let Some(text) = text else {
+        let empty = ui.label(RichText::new(missing).small().color(theme.text_muted));
+        layout.register_rect("sim.preview", empty.rect);
+        return;
+    };
+    let mut text = text;
+    let row_height = ui.text_style_height(&egui::TextStyle::Monospace).max(1.0);
+    let visible = ui.clip_rect().bottom() - ui.cursor().top() - 12.0;
+    // `as` saturates, and the clamp bounds a hostile height.
+    let rows = (visible / row_height).floor().clamp(5.0, 200.0) as usize;
+    let preview = ui.add(
+        egui::TextEdit::multiline(&mut text)
+            .id_salt(id)
+            .desired_rows(rows)
+            .desired_width(f32::INFINITY)
+            .font(egui::TextStyle::Monospace),
+    );
+    layout.register_rect("sim.preview", preview.rect);
 }

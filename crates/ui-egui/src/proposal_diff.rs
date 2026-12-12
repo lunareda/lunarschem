@@ -147,12 +147,7 @@ pub(crate) fn show_pending_proposals(
 }
 
 fn show_diff_details(ui: &mut egui::Ui, diff: &DocumentDiff, theme: &UiTheme) {
-    let added_color = if theme.is_dark {
-        Color32::from_rgb(0x4a, 0xde, 0x80)
-    } else {
-        Color32::from_rgb(0x15, 0x80, 0x3d)
-    };
-    let lines = format_diff_lines(diff, added_color, theme.accent, theme.danger);
+    let lines = format_diff_lines(diff, theme.success, theme.accent, theme.danger);
     for (color, text) in lines.iter().take(MAX_DIFF_LINES) {
         ui.label(RichText::new(text).monospace().small().color(*color));
     }

@@ -39,6 +39,7 @@ pub fn show_command_palette(
     let query = ui_state.command_palette_query.trim().to_ascii_lowercase();
     let filtered: Vec<PaletteEntry> = entries
         .into_iter()
+        .filter(|e| ui_state.offers_command(&e.id))
         .filter(|e| {
             query.is_empty()
                 || e.id.to_ascii_lowercase().contains(&query)

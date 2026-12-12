@@ -37,6 +37,7 @@ impl FerroSchemUi {
     /// Prepare and launch a sequential multi-corner simulation across all enabled
     /// corners in `self.sim_ui.corners`.
     pub fn trigger_run_corners(&mut self) {
+        self.sync_document_generation();
         if self.session.document.as_schematic().is_none() {
             self.last_command_error =
                 Some("Simulation is only available on schematic documents.".to_owned());
@@ -160,8 +161,7 @@ impl FerroSchemUi {
         index_1based: usize,
         total: usize,
     ) {
-        let run_id = self.sim_ui.next_run_id;
-        self.sim_ui.next_run_id = self.sim_ui.next_run_id.saturating_add(1);
+        let run_id = self.take_sim_run_id();
         self.sim_ui.active_run_id = Some(run_id);
         self.sim_ui.last_prepared_deck = Some(pending.deck.clone());
         self.last_command_error = None;

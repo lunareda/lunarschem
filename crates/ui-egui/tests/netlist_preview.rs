@@ -164,7 +164,7 @@ fn netlist_preview_collapses_expands_and_closes_on_escape() -> Result<(), String
 
     click_at(&mut app, &ctx, 1280.0, 800.0, collapse_rect.center());
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
-    assert!(app.netlist_preview.collapsed);
+    assert!(app.panels.netlist.collapsed);
 
     let collapsed_rect = app
         .last_layout
@@ -185,7 +185,7 @@ fn netlist_preview_collapses_expands_and_closes_on_escape() -> Result<(), String
         .ok_or("missing expand button")?;
     click_at(&mut app, &ctx, 1280.0, 800.0, expand_rect.center());
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
-    assert!(!app.netlist_preview.collapsed);
+    assert!(!app.panels.netlist.collapsed);
 
     // Escape closes the Netlist Preview window.
     let mut esc = default_input(1280.0, 800.0);
@@ -197,7 +197,7 @@ fn netlist_preview_collapses_expands_and_closes_on_escape() -> Result<(), String
         modifiers: Modifiers::NONE,
     });
     run_frame(&mut app, &ctx, esc);
-    assert!(!app.netlist_preview.open);
+    assert!(!app.panels.netlist.open);
 
     Ok(())
 }

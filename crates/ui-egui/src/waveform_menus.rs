@@ -4,6 +4,7 @@
 use egui::{Color32, CornerRadius, RichText, Stroke, Vec2};
 use ferroschem_waveform::{LineStyle, Plot, PlotTheme, ScaleMode, resolve_trace_signal};
 
+use crate::components::menu::menu_button;
 use crate::typography::section_heading_style;
 use crate::waveform_dialog::AxisEditDialog;
 use crate::waveform_state::{BodeDisplayMode, WaveformPaneConfig, WaveformUiState};
@@ -198,7 +199,7 @@ fn show_trace_context_menu(
         }
     });
 
-    ui.menu_button("Line Width", |ui| {
+    menu_button(ui, "Line Width", |ui| {
         for w in [1.0_f32, 1.6, 2.4, 3.2] {
             let sel = (trace.line_width - w).abs() < 0.15;
             if ui.selectable_label(sel, format!("{w:.1} px")).clicked()
@@ -213,7 +214,7 @@ fn show_trace_context_menu(
         }
     });
 
-    ui.menu_button("Line Style", |ui| {
+    menu_button(ui, "Line Style", |ui| {
         for (st, name) in [
             (LineStyle::Solid, "Solid"),
             (LineStyle::Dashed, "Dashed"),
@@ -252,7 +253,7 @@ fn show_trace_context_menu(
     }
 
     let pane_count = state.panes.len();
-    ui.menu_button("Move to Pane", |ui| {
+    menu_button(ui, "Move to Pane", |ui| {
         if ui.button("New Pane").clicked() {
             let moved = trace.clone();
             state.remove_trace(pane_idx, trace_idx);
@@ -331,7 +332,7 @@ fn show_pane_context_menu(
             .any(|t| resolve_trace_signal(plot, &t.expr).is_ok_and(|s| s.data.is_complex()))
     });
     if has_complex && let Some(pane) = state.panes.get_mut(pane_idx) {
-        ui.menu_button("Bode Display", |ui| {
+        menu_button(ui, "Bode Display", |ui| {
             for (mode, label) in [
                 (BodeDisplayMode::Overlay, "Overlay (Dual-Axis)"),
                 (BodeDisplayMode::Stacked, "Stacked (Mag + Phase)"),

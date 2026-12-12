@@ -170,7 +170,6 @@ pub(crate) fn show_axis_edit_dialog(
     let mut open = true;
     let mut keep_open = true;
     let enter_pressed = ctx.input(|i| i.key_pressed(Key::Enter));
-    let esc_pressed = ctx.input(|i| i.key_pressed(Key::Escape));
 
     egui::Window::new(title)
         .id(Id::new("waveform_axis_edit_dialog"))
@@ -266,7 +265,7 @@ pub(crate) fn show_axis_edit_dialog(
                         Err(msg) => dlg.error = Some(msg),
                     }
                 }
-                if ui.button("Cancel").clicked() || esc_pressed {
+                if ui.button("Cancel").clicked() {
                     keep_open = false;
                 }
                 if matches!(

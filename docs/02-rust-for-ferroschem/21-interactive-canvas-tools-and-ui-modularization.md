@@ -9,7 +9,7 @@ Milestone M4 concludes in Phase 4 by adding live interactive editing tools (`Sel
 While drawing a wire or dragging a component across the screen at 60 FPS, the UI should **never** push 60 intermediate mutations into `History`:
 1. **`L3 ui-egui` owns transient preview state** (`WireDrawState`, `PlaceToolState`, `DragMoveState`, `marquee_anchor`) and paints instant feedback in [`canvas_paint.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/ui-egui/src/canvas_paint.rs) (`paint_wire_preview`, `paint_place_ghost`, `paint_drag_move_ghost`, `paint_snap_cursor`).
 2. **Mouse click / release emits one `L2` command** (`sch.wire.add`, `sch.instance.place`, or `edit.move`), creating exactly one undoable snapshot and bumping `Session::revision()` so nets and SPICE netlists update immediately.
-3. **CAD `Esc` hierarchy:** Pressing `Esc` peels back one layer at a time—close command palette → cancel active wire chain → return to `Select` tool → clear selection/net → toggle Home/Workspace.
+3. **CAD `Esc` hierarchy:** one press does one thing, the first that applies: close a dialog, the component picker or the command palette → close the floating panel whose text field has focus (a docked or full-tab panel only loses focus) → cancel canvas work (wire start, shape, drag, paste, marquee) → return to `Select` → close the floating panel used most recently → leave a full tab (it stays open) → clear selection/net → return from Home. The rule is a pure function, `escape_action` in [`escape.rs`](../../crates/ui-egui/src/escape.rs), so a table test can check the order. egui drops text focus before the app sees `Esc`, which is why the focused field is remembered at the end of each frame.
 
 ---
 

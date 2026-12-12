@@ -2,13 +2,12 @@
 //! Interactive editing actions, tool state transitions, selection helpers,
 //! and keyboard shortcut dispatch for [`FerroSchemUi`].
 
-use egui::Key;
 use ferroschem_core::{Point, Rotation};
 use serde_json::{Value, json};
 
 use crate::app::FerroSchemUi;
 use crate::canvas::HitTarget;
-use crate::types::{ActiveTool, AppView, GRID_PRESETS, RibbonTab, WireElbowMode};
+use crate::types::{ActiveTool, GRID_PRESETS, RibbonTab, WireElbowMode};
 
 impl FerroSchemUi {
     /// Switch the active canvas tool (`Select`, `BoxSelect`, `Wire`, `Place`, `Probe`, or `Draw*`).
@@ -443,8 +442,28 @@ impl FerroSchemUi {
         }
     }
 
+    /// Whether the palette may list and run `id`: nothing AI-related exists
+    /// while AI features are off.
+    pub(crate) fn offers_command(&self, id: &str) -> bool {
+        self.show_ai_features || !id.starts_with("ai.")
+    }
+
     /// Execute a command chosen from `Search commands [S]`.
     pub fn execute_palette_command(&mut self, id: &str) {
+        if !self.offers_command(id) {
+            self.last_command_error =
+                Some(format!("AI features are off: `{id}` is not available."));
+            return;
+        }
+        // These work from a panel tab. Anything else acts on, or opens over, the
+        // document, so show it first.
+        let works_in_tab = ["sim.", "script.", "netlist.", "ai.", "project."]
+            .iter()
+            .any(|prefix| id.starts_with(prefix))
+            && id != "sim.behavioral.place";
+        if !works_in_tab {
+            self.show_document_view();
+        }
         let res = match id {
             "edit.undo" => self.undo(),
             "edit.redo" => self.redo(),
@@ -515,338 +534,6 @@ impl FerroSchemUi {
         }
     }
 
-    pub(crate) fn handle_keyboard_shortcuts(&mut self, ctx: &egui::Context) {
-        if self.view == AppView::Workspace
-            && self.waveform_ui.mode != crate::types::WaveformViewMode::FullPage
-            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, Key::Backtick))
-        {
-            self.toggle_script_console();
-            return;
-        }
-        if ctx.input(|i| i.key_pressed(Key::Escape)) {
-            if self.pending_tab_close.is_some() {
-                self.cancel_pending_tab_close();
-                return;
-            }
-            if self.component_picker.open {
-                self.close_component_picker();
-                return;
-            }
-            if self.command_palette_open {
-                self.command_palette_open = false;
-                self.command_palette_query.clear();
-                return;
-            }
-            if self.view == AppView::Workspace
-                && self.script_console.open
-                && !self.script_console.collapsed
-                && self.script_console.editor_has_focus
-            {
-                self.script_console.open = false;
-                self.script_console.editor_has_focus = false;
-                return;
-            }
-            if self.view == AppView::Workspace && self.netlist_preview.open {
-                self.netlist_preview.open = false;
-                return;
-            }
-            if self.view == AppView::Workspace && self.find_replace.open {
-                self.find_replace.open = false;
-                return;
-            }
-            if self.view == AppView::Workspace && self.erc_panel.open {
-                self.erc_panel.open = false;
-                return;
-            }
-        }
-        if ctx.wants_keyboard_input() {
-            return;
-        }
-
-        let (cmd, shift, esc) = ctx.input(|i| {
-            (
-                i.modifiers.command,
-                i.modifiers.shift,
-                i.key_pressed(Key::Escape),
-            )
-        });
-
-        if cmd {
-            if ctx.input(|i| i.key_pressed(Key::N)) {
-                self.open_new_tab();
-                return;
-            }
-            if ctx.input(|i| i.key_pressed(Key::O)) {
-                self.request_open_file();
-                return;
-            }
-        }
-
-        if self.view == AppView::Workspace && cmd {
-            if ctx.input(|i| i.key_pressed(Key::C)) && !self.session.selection.is_empty() {
-                let _ = self.copy_selection(Some(ctx));
-                return;
-            }
-            if ctx.input(|i| i.key_pressed(Key::X)) && !self.session.selection.is_empty() {
-                let _ = self.cut_selection(Some(ctx));
-                return;
-            }
-            if ctx.input(|i| i.key_pressed(Key::V)) {
-                let pasted = ctx.input(|i| {
-                    i.events.iter().find_map(|ev| match ev {
-                        egui::Event::Paste(text) => Some(text.clone()),
-                        _ => None,
-                    })
-                });
-                let _ = self.begin_paste(pasted.as_deref());
-                return;
-            }
-            if ctx.input(|i| i.key_pressed(Key::D)) && !self.session.selection.is_empty() {
-                let _ = self.duplicate_selection();
-                return;
-            }
-            if ctx.input(|i| i.key_pressed(Key::F)) {
-                self.open_find_replace(false);
-                return;
-            }
-            if ctx.input(|i| i.key_pressed(Key::H)) {
-                self.open_find_replace(true);
-                return;
-            }
-            if ctx.input(|i| i.key_pressed(Key::S)) {
-                if shift {
-                    self.request_save_as();
-                } else {
-                    self.request_save();
-                }
-                return;
-            }
-            if ctx.input(|i| i.key_pressed(Key::W)) {
-                let idx = self.active_tab_index();
-                let _ = self.request_close_tab(idx);
-                return;
-            }
-            if ctx.input(|i| i.key_pressed(Key::Z)) {
-                let _ = if shift { self.redo() } else { self.undo() };
-                return;
-            }
-            if ctx.input(|i| i.key_pressed(Key::Y)) {
-                let _ = self.redo();
-                return;
-            }
-            if ctx.input(|i| i.key_pressed(Key::A)) {
-                self.select_all();
-                return;
-            }
-            if ctx.input(|i| i.key_pressed(Key::Num0)) {
-                self.fit_to_view();
-                return;
-            }
-            if ctx.input(|i| i.key_pressed(Key::Plus) || i.key_pressed(Key::Equals)) {
-                self.zoom_center(1.25);
-                return;
-            }
-            if ctx.input(|i| i.key_pressed(Key::Minus)) {
-                self.zoom_center(0.8);
-                return;
-            }
-        }
-
-        if esc {
-            if self.view == AppView::Workspace {
-                if self.sim_ui.drawer_open {
-                    self.sim_ui.drawer_open = false;
-                } else if self.wire_draw.start.is_some() {
-                    self.wire_draw.start = None;
-                } else if self.symbol_draw.has_in_progress() {
-                    self.symbol_draw.clear_in_progress();
-                } else if self.active_tool != ActiveTool::Select {
-                    self.set_tool(ActiveTool::Select);
-                } else if !self.session.selection.is_empty() || self.selected_net.is_some() {
-                    self.clear_selection();
-                    self.select_net(None);
-                } else if self.script_console.open && !self.script_console.collapsed {
-                    self.script_console.open = false;
-                    self.script_console.editor_has_focus = false;
-                }
-            } else {
-                self.view = AppView::Workspace;
-            }
-            return;
-        }
-
-        if self.view != AppView::Workspace {
-            return;
-        }
-
-        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::SHIFT, Key::W)) {
-            let next = if self.waveform_ui.mode == crate::types::WaveformViewMode::FullPage {
-                crate::types::WaveformViewMode::Closed
-            } else {
-                crate::types::WaveformViewMode::FullPage
-            };
-            self.set_waveform_mode(next);
-            return;
-        }
-
-        let (
-            fit,
-            grid,
-            grid_finer,
-            grid_coarser,
-            zoom_in,
-            zoom_out,
-            search,
-            add_comp,
-            box_select,
-            wire,
-            shift_held,
-            place,
-            probe,
-            draw_line,
-            draw_text,
-            modal_move,
-            highlight_key,
-            flip_shift_f,
-            run_sim,
-            space,
-            rot,
-            flip_x,
-            flip_y,
-            backspace,
-            del,
-        ) = ctx.input(|i| {
-            (
-                i.key_pressed(Key::F),
-                i.key_pressed(Key::G),
-                i.key_pressed(Key::OpenBracket),
-                i.key_pressed(Key::CloseBracket),
-                i.key_pressed(Key::Plus) || i.key_pressed(Key::Equals),
-                i.key_pressed(Key::Minus),
-                i.key_pressed(Key::S),
-                i.key_pressed(Key::A),
-                i.key_pressed(Key::B),
-                i.key_pressed(Key::W),
-                i.modifiers.shift,
-                i.key_pressed(Key::I),
-                i.key_pressed(Key::P),
-                i.key_pressed(Key::L),
-                i.key_pressed(Key::T),
-                i.key_pressed(Key::M),
-                i.key_pressed(Key::K),
-                i.key_pressed(Key::F) && i.modifiers.shift,
-                i.key_pressed(Key::F5),
-                i.key_pressed(Key::Space),
-                i.key_pressed(Key::R),
-                i.key_pressed(Key::X),
-                i.key_pressed(Key::Y),
-                i.key_pressed(Key::Backspace),
-                i.key_pressed(Key::Delete),
-            )
-        });
-
-        if wire && shift_held {
-            let next = if self.waveform_ui.mode == crate::types::WaveformViewMode::FullPage {
-                crate::types::WaveformViewMode::Closed
-            } else {
-                crate::types::WaveformViewMode::FullPage
-            };
-            self.set_waveform_mode(next);
-            return;
-        }
-
-        if self.waveform_ui.mode == crate::types::WaveformViewMode::FullPage {
-            if fit {
-                self.waveform_ui.reset_all_zoom();
-            }
-            if backspace {
-                self.waveform_ui.undo_zoom();
-            }
-            if run_sim {
-                self.trigger_run_sim();
-            }
-            if search {
-                self.toggle_command_palette();
-            }
-            return;
-        }
-
-        if search {
-            self.toggle_command_palette();
-        }
-        if add_comp {
-            self.open_component_picker();
-        }
-        if box_select {
-            self.set_tool(ActiveTool::BoxSelect);
-        }
-        if wire && !shift_held {
-            self.set_tool(ActiveTool::Wire);
-        }
-        if place {
-            self.set_tool(ActiveTool::Place);
-        }
-        if probe {
-            if self.session.document.as_symbol().is_some() {
-                self.set_tool(ActiveTool::DrawPin);
-            } else {
-                self.set_tool(ActiveTool::Probe);
-            }
-        }
-        if draw_line {
-            self.set_tool(ActiveTool::DrawLine);
-        }
-        if draw_text {
-            self.set_tool(ActiveTool::DrawText);
-        }
-        if run_sim {
-            self.trigger_run_sim();
-        }
-        if space && self.active_tool == ActiveTool::Wire {
-            self.wire_draw.elbow = self.wire_draw.elbow.toggle();
-            self.wire_draw.elbow_locked = true;
-        }
-        if fit && !shift_held {
-            self.fit_to_view();
-        }
-        if modal_move {
-            self.begin_modal_move();
-        }
-        if highlight_key {
-            if shift_held {
-                self.clear_highlighted_nets();
-            } else if let Some(net_name) = self.resolve_highlight_net_target() {
-                self.toggle_highlight_net(&net_name);
-            }
-        }
-        if grid {
-            self.show_grid = !self.show_grid;
-        }
-        if grid_finer {
-            self.step_grid_spacing(false);
-        }
-        if grid_coarser {
-            self.step_grid_spacing(true);
-        }
-        if zoom_in {
-            self.zoom_center(1.25);
-        }
-        if zoom_out {
-            self.zoom_center(0.8);
-        }
-        if rot {
-            self.rotate_active_op_or_selection(1);
-        }
-        if flip_x || flip_shift_f {
-            self.flip_active_op_or_selection("x");
-        }
-        if flip_y {
-            self.flip_active_op_or_selection("y");
-        }
-        if (del || backspace) && !self.session.selection.is_empty() {
-            let _ = self.delete_selection();
-        }
-    }
     pub(crate) fn resolve_highlight_net_target(&self) -> Option<String> {
         let conn = self.connectivity.as_ref()?;
         if self.hovered_hit != HitTarget::None {

@@ -1,20 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Floating Find & Replace bar (`Ctrl/Cmd+F`, `Ctrl/Cmd+H`) supporting sheet &
+//! Content of the Find & Replace panel (`Ctrl/Cmd+F`, `Ctrl/Cmd+H`) supporting sheet &
 //! hierarchical search, regex/case/whole-word filters, and click-to-descend jump.
 
-use egui::{Align2, Key, RichText, ScrollArea};
+use egui::{Key, RichText, ScrollArea, Ui};
 use ferroschem_core::Point;
 use ferroschem_engine::FindMatch;
 use serde_json::json;
 
 use crate::app::FerroSchemUi;
-use crate::theme::UiTheme;
-use crate::types::ShellLayoutSnapshot;
+use crate::components::panel::{PanelFrame, PanelId, PanelView};
 
-/// UI state for the floating Find & Replace window.
+/// Content of the Find & Replace panel.
 #[derive(Debug, Clone, Default)]
 pub struct FindReplaceState {
-    pub open: bool,
     pub replace_mode: bool,
     pub focus_pending: bool,
     pub query: String,
@@ -33,7 +31,7 @@ pub struct FindReplaceState {
 impl FerroSchemUi {
     /// Open the Find (or Find & Replace) bar and focus the query input.
     pub fn open_find_replace(&mut self, replace_mode: bool) {
-        self.find_replace.open = true;
+        self.open_panel(PanelId::FindReplace);
         self.find_replace.replace_mode = replace_mode;
         self.find_replace.focus_pending = true;
     }
@@ -149,6 +147,8 @@ impl FerroSchemUi {
         index: Option<usize>,
         pos: Option<Point>,
     ) {
+        // The target is on the schematic, which a full tab hides.
+        self.show_document_view();
         if let Err(err) = self
             .session
             .execute("hier.navigate", &json!({ "path": hier_path }))
@@ -194,133 +194,136 @@ impl FerroSchemUi {
     }
 }
 
-/// Render the floating Find & Replace window.
-pub fn show_find_replace_window(
-    ui_state: &mut FerroSchemUi,
-    ctx: &egui::Context,
-    theme: &UiTheme,
-    canvas_rect: egui::Rect,
-    layout: &mut ShellLayoutSnapshot,
-) {
-    if !ui_state.find_replace.open {
-        return;
-    }
+pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
+    caption,
+    header_lead: |_, _, _| {},
+    header_actions: |_, _, _| {},
+    body,
+};
 
-    let mut open = ui_state.find_replace.open;
+fn caption(ui_state: &FerroSchemUi) -> String {
+    ui_state.find_replace.status_msg.clone().unwrap_or_else(|| {
+        if ui_state.find_replace.replace_mode {
+            "Replace".to_owned()
+        } else {
+            "Search".to_owned()
+        }
+    })
+}
+
+/// Width for a text field sharing its row with `others` points of other widgets.
+fn field_width(ui: &Ui, preferred: f32, others: f32) -> f32 {
+    (ui.available_width() - others).clamp(60.0, preferred)
+}
+
+fn text_width(ui: &Ui, text: &str) -> f32 {
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), font, egui::Color32::WHITE);
+    galley.size().x + ui.spacing().button_padding.x * 2.0 + ui.spacing().item_spacing.x
+}
+
+fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+    let theme = frame.theme;
     let mut trigger_find = false;
     let mut trigger_replace = false;
     let mut jump_idx: Option<usize> = None;
-
     let scale = (ui_state.typography.ui_size / 15.0).max(1.0);
-    let win = egui::Window::new("Find & Replace")
-        .id(egui::Id::new("find_replace_window"))
-        .open(&mut open)
-        .resizable(true)
-        .collapsible(true)
-        .default_width((440.0 * scale).round())
-        .default_height((290.0 * scale).round())
-        .anchor(
-            Align2::CENTER_TOP,
-            egui::Vec2::new(
-                canvas_rect.center().x - ctx.screen_rect().center().x,
-                (canvas_rect.top() + 58.0) - ctx.screen_rect().top(),
-            ),
-        )
-        .frame(theme.modal_frame());
 
-    let resp = win.show(ctx, |ui| {
-        ui.horizontal(|ui| {
-            ui.label("Find:");
-            let edit = ui.add(
-                egui::TextEdit::singleline(&mut ui_state.find_replace.query)
-                    .hint_text("Name, value, symbol, or regex...")
-                    .desired_width((270.0 * scale).round()),
-            );
-            if ui_state.find_replace.focus_pending {
-                edit.request_focus();
-                ui_state.find_replace.focus_pending = false;
-            }
-            if edit.changed() || (edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))) {
-                trigger_find = true;
-            }
-            if ui.button("Find").clicked() {
-                trigger_find = true;
-            }
-            layout.register("find.run");
-        });
-
-        ui.horizontal(|ui| {
-            ui.checkbox(&mut ui_state.find_replace.replace_mode, "Replace");
-            if ui
-                .checkbox(&mut ui_state.find_replace.scope_hierarchy, "All sheets")
-                .changed()
-                || ui
-                    .checkbox(&mut ui_state.find_replace.case_sensitive, "Aa")
-                    .changed()
-                || ui
-                    .checkbox(&mut ui_state.find_replace.whole_word, "Word")
-                    .changed()
-                || ui
-                    .checkbox(&mut ui_state.find_replace.use_regex, "Regex")
-                    .changed()
-            {
-                trigger_find = true;
-            }
-        });
-
-        if ui_state.find_replace.replace_mode {
-            ui.horizontal(|ui| {
-                ui.label("With:");
-                ui.add(
-                    egui::TextEdit::singleline(&mut ui_state.find_replace.replacement)
-                        .hint_text("Replacement text")
-                        .desired_width((240.0 * scale).round()),
-                );
-                if ui.button("Replace All").clicked() {
-                    trigger_replace = true;
-                }
-                layout.register("find.replace_all");
-            });
+    ui.horizontal(|ui| {
+        ui.label("Find:");
+        let width = field_width(ui, (270.0 * scale).round(), text_width(ui, "Find") + 8.0);
+        let edit = ui.add(
+            egui::TextEdit::singleline(&mut ui_state.find_replace.query)
+                .id_salt("find_query")
+                .hint_text("Name, value, symbol, or regex...")
+                .desired_width(width),
+        );
+        if ui_state.find_replace.focus_pending {
+            edit.request_focus();
+            ui_state.find_replace.focus_pending = false;
         }
+        frame.layout.register_rect("find.query", edit.rect);
+        if edit.changed() || (edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))) {
+            trigger_find = true;
+        }
+        let run = ui.button("Find");
+        frame.layout.register_rect("find.run", run.rect);
+        if run.clicked() {
+            trigger_find = true;
+        }
+    });
 
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("Prop:").color(theme.text_muted));
-            let pk_resp = ui.add(
-                egui::TextEdit::singleline(&mut ui_state.find_replace.prop_key)
-                    .hint_text("optional key (e.g. value)")
-                    .desired_width((220.0 * scale).round()),
+    ui.horizontal_wrapped(|ui| {
+        ui.checkbox(&mut ui_state.find_replace.replace_mode, "Replace");
+        let state = &mut ui_state.find_replace;
+        for (flag, label) in [
+            (&mut state.scope_hierarchy, "All sheets"),
+            (&mut state.case_sensitive, "Aa"),
+            (&mut state.whole_word, "Word"),
+            (&mut state.use_regex, "Regex"),
+        ] {
+            trigger_find |= ui.checkbox(flag, label).changed();
+        }
+    });
+
+    if ui_state.find_replace.replace_mode {
+        ui.horizontal_wrapped(|ui| {
+            ui.label("With:");
+            let width = field_width(ui, (240.0 * scale).round(), text_width(ui, "Replace All"));
+            ui.add(
+                egui::TextEdit::singleline(&mut ui_state.find_replace.replacement)
+                    .hint_text("Replacement text")
+                    .desired_width(width),
             );
-            if pk_resp.changed() {
-                trigger_find = true;
+            let replace = ui.button("Replace All");
+            frame.layout.register_rect("find.replace_all", replace.rect);
+            trigger_replace = replace.clicked();
+        });
+    }
+
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new("Prop:").color(theme.text_muted));
+        let width = field_width(ui, (220.0 * scale).round(), 0.0);
+        let pk_resp = ui.add(
+            egui::TextEdit::singleline(&mut ui_state.find_replace.prop_key)
+                .hint_text("optional key (e.g. value)")
+                .desired_width(width),
+        );
+        if pk_resp.changed() {
+            trigger_find = true;
+        }
+        if let Some(msg) = &ui_state.find_replace.status_msg {
+            ui.label(RichText::new(msg).color(theme.text_muted));
+        }
+    });
+
+    ui.separator();
+    let count = ui_state.find_replace.results.len();
+    if count > 0 {
+        ui.horizontal(|ui| {
+            let cur = ui_state.find_replace.active_match.unwrap_or(0);
+            let prev = ui.button("Prev");
+            frame.layout.register_rect("find.prev", prev.rect);
+            if prev.clicked() {
+                jump_idx = Some(cur.checked_sub(1).unwrap_or(count - 1));
             }
-            if let Some(msg) = &ui_state.find_replace.status_msg {
-                ui.label(RichText::new(msg).color(theme.text_muted));
+            let next = ui.button("Next");
+            frame.layout.register_rect("find.next", next.rect);
+            if next.clicked() {
+                jump_idx = Some(cur.saturating_add(1) % count);
+            }
+            if let Some(active) = ui_state.find_replace.active_match {
+                ui.label(RichText::new(format!("{} / {count}", active + 1)).color(theme.accent));
             }
         });
+    }
 
-        ui.separator();
-        let count = ui_state.find_replace.results.len();
-        if count > 0 {
-            ui.horizontal(|ui| {
-                if ui.button("Prev").clicked() {
-                    let cur = ui_state.find_replace.active_match.unwrap_or(0);
-                    let next = if cur == 0 { count - 1 } else { cur - 1 };
-                    jump_idx = Some(next);
-                }
-                if ui.button("Next").clicked() {
-                    let cur = ui_state.find_replace.active_match.unwrap_or(0);
-                    let next = (cur + 1) % count;
-                    jump_idx = Some(next);
-                }
-                if let Some(active) = ui_state.find_replace.active_match {
-                    ui.label(
-                        RichText::new(format!("{} / {count}", active + 1)).color(theme.accent),
-                    );
-                }
-            });
-        }
-
-        ScrollArea::vertical().max_height(150.0).show(ui, |ui| {
+    ScrollArea::vertical()
+        .id_salt("find_results_scroll")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
             for (idx, m) in ui_state.find_replace.results.iter().enumerate() {
                 let selected = ui_state.find_replace.active_match == Some(idx);
                 let path_prefix = if m.hier_path.is_empty() {
@@ -335,16 +338,10 @@ pub fn show_find_replace_window(
                 if ui.selectable_label(selected, label).clicked() {
                     jump_idx = Some(idx);
                 }
-                layout.register(format!("find.match.{idx}"));
+                frame.layout.register(format!("find.match.{idx}"));
             }
         });
-    });
 
-    if let Some(inner) = resp {
-        layout.register_rect("find.window", inner.response.rect);
-    }
-
-    ui_state.find_replace.open = open;
     if trigger_find {
         ui_state.run_find_query();
     }
