@@ -3,7 +3,7 @@
 //! `L2` `SelectionSet`, bounded `History`, and `Session::revision()`.
 
 pub mod actions;
-mod appearance;
+pub mod appearance;
 mod auto_fit;
 pub(crate) mod canvas_windows;
 pub(crate) mod document_panels;
@@ -87,7 +87,10 @@ pub struct FerroSchemUi {
     pub drag_move: Option<DragMoveState>,
     pub probe_diff_drag: Option<ProbeDiffDrag>,
     pub theme_id: UiThemeId,
+    /// The canvas palette in use: the override, or the theme's own.
     pub palette_preset: PalettePreset,
+    /// A palette picked in place of the theme's own; `None` follows the theme.
+    pub palette_override: Option<PalettePreset>,
     pub typography: TypographyConfig,
     pub camera: Camera2d,
     pub show_grid: bool,
@@ -241,8 +244,9 @@ impl FerroSchemUi {
             symbol_draw: SymbolDrawState::default(),
             drag_move: None,
             probe_diff_drag: None,
-            theme_id: UiThemeId::FerroDark,
-            palette_preset: PalettePreset::DarkIc,
+            theme_id: UiThemeId::default(),
+            palette_preset: UiThemeId::default().canvas_palette(),
+            palette_override: None,
             typography: TypographyConfig::default(),
             camera: Camera2d::default(),
             show_grid: true,

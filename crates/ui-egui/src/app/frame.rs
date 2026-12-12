@@ -228,6 +228,7 @@ impl FerroSchemUi {
         let indexed = self.current_indexed_scene();
         let mut canvas_rect_captured = Rect::NOTHING;
         let mut canvas_out = crate::canvas::CanvasOutput::default();
+        let (selection_color, highlight_colors) = self.canvas_accents();
         let resolver = self.session.resolver();
         let active_hier_path = self.session.hier_path();
 
@@ -265,6 +266,8 @@ impl FerroSchemUi {
                         erc_panel: &self.erc_panel,
                         active_hier_path: &active_hier_path,
                         docked,
+                        selection_color,
+                        highlight_colors,
                     },
                 );
                 layout.register("canvas.viewport");

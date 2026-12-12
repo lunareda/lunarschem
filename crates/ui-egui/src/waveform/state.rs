@@ -64,16 +64,7 @@ impl WaveformThemeChoice {
     #[must_use]
     pub const fn resolve(self, theme_id: UiThemeId, palette_preset: PalettePreset) -> PlotTheme {
         match self {
-            Self::MatchApp => match palette_preset {
-                PalettePreset::Paper => PlotTheme::Paper,
-                PalettePreset::LightCad => PlotTheme::Light,
-                PalettePreset::DarkIc => match theme_id {
-                    UiThemeId::FerroLight => PlotTheme::Light,
-                    UiThemeId::FerroDark | UiThemeId::Gruvbox | UiThemeId::Solarized => {
-                        PlotTheme::Dark
-                    }
-                },
-            },
+            Self::MatchApp => super::spec::plot_theme_for(theme_id, palette_preset),
             Self::HighContrastDark => PlotTheme::HighContrastDark,
             Self::Dark => PlotTheme::Dark,
             Self::Light => PlotTheme::Light,

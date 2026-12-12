@@ -3,13 +3,11 @@
 //! Instances with subcircuit descent, Nets, Ports, and Symbol Pins).
 
 use ferroschem_core::{Document, LayerRole};
-use ferroschem_render::PalettePreset;
 
 use crate::app::FerroSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::canvas::HitTarget;
 use crate::components::panel::PanelView;
-use crate::components::segmented::Segmented;
 use crate::components::select::LAYERS;
 use crate::components::select_list::{ListRow, list_row};
 use crate::style::icons::{IconId, icon_button, icon_label_button};
@@ -32,20 +30,8 @@ fn show_browser_body(
     layout: &mut ShellLayoutSnapshot,
 ) {
     ui.label(section_heading("Canvas Palette", theme));
-    let palettes = Segmented::new(Some(ui_state.palette_preset))
-        .single_line()
-        .options([
-            (PalettePreset::DarkIc, "Dark"),
-            (PalettePreset::LightCad, "Light"),
-            (PalettePreset::Paper, "Paper"),
-        ])
-        .show(ui, theme);
-    if let Some(preset) = palettes.picked {
-        ui_state.set_palette(preset);
-    }
-    for (preset, resp) in &palettes.options {
-        layout.register_rect(format!("browser.palette.{}", preset.as_str()), resp.rect);
-    }
+    let picked = crate::home::prefs::palette_select(ui_state, ui, "browser_palette", 200.0);
+    layout.register_rect("browser.palette", picked.rect);
 
     ui.add_space(6.0);
     ui.label(section_heading("Layers", theme));
@@ -134,12 +120,13 @@ fn show_browser_body(
                 let mut net_to_probe: Option<(String, bool)> = None;
                 let mut net_to_highlight: Option<String> = None;
                 let hl_map = ui_state.session.highlighted_nets().clone();
+                let (_, highlights) = ui_state.canvas_accents();
                 for net in &conn.nets {
                     let selected = ui_state.selected_net.as_deref() == Some(net.name.as_str());
                     let hl_color = hl_map
                         .get(&net.name)
                         .copied()
-                        .map(crate::canvas::overlay::highlight_color);
+                        .map(|i| crate::canvas::overlay::highlight_color(&highlights, i));
                     let mut tag = String::new();
                     if net.is_port {
                         tag.push_str(" [P]");

@@ -520,7 +520,7 @@ mod tests {
         let verilog = "`timescale 1ns / 1ps\nmodule top(\n  input wire A,\n  output wire Y\n);\n  assign Y = A;\nendmodule\n";
         let vhdl = "library ieee;\nuse ieee.std_logic_1164.all;\nentity top is\nport ( A : in std_logic );\nend top ;\n";
 
-        for theme_id in [UiThemeId::FerroDark, UiThemeId::FerroLight] {
+        for theme_id in [UiThemeId::FerroBlue, UiThemeId::FerroLight] {
             let theme = UiTheme::from_id(theme_id);
             for (fmt, text) in [
                 (NetlistExportFormat::Spice, spice),
@@ -539,7 +539,7 @@ mod tests {
 
     #[test]
     fn dark_and_light_palettes_pick_distinct_keyword_colors() {
-        let dark = HighlightPalette::from_theme(&UiTheme::from_id(UiThemeId::FerroDark));
+        let dark = HighlightPalette::from_theme(&UiTheme::from_id(UiThemeId::FerroBlue));
         let light = HighlightPalette::from_theme(&UiTheme::from_id(UiThemeId::FerroLight));
         assert_ne!(dark.keyword, light.keyword);
         assert_ne!(dark.number, light.number);

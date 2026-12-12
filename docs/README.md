@@ -87,6 +87,7 @@ Learn Rust step-by-step through the exact patterns used in this repo.
 87. [The UI Component Library and Its Guard](./02-rust-for-ferroschem/67-ui-component-library-and-guard.md) — Builders that borrow and responses that report, keyboard behaviour kept in one place, keeping control ids for headless tests, and the `cargo xtask ui-components` line guard with its allow marker.
 88. [The Toolbar, Its Tool Table, Menus and Quick Bar](./02-rust-for-ferroschem/68-toolbar-tool-table-menus-and-quick-bar.md) — One `const` table drawn as menus, a quick bar, an overflow list and a customise popover; behaviour in `match` functions; prefs that never fail to load; fitting a narrow canvas.
 89. [The Start Page, Its Menu Card and Recent Files](./02-rust-for-ferroschem/69-start-page-menu-card-and-recent-files.md) — One top bar on Home and in the workspace, a menu card that folds to icons, a status line from a pure summary function, recent files with pins kept by the host, and asking the host instead of the disk.
+90. [Themes That Carry Their Canvas Palette](./02-rust-for-ferroschem/70-themes-that-carry-their-canvas-palette.md) — A `const fn` that links each theme to its canvas palette, `Option` as "follow the theme", one function that writes a derived field, moving stored settings forward, and colours that belong to the palette.
 
 ### Part 3: FerroSchem Architecture (`03-architecture/`)
 Learn how FerroSchem's engine, UI, and AI assistant fit together.

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use ferroschem_assistant::{ProviderKind, SecretString};
-use ferroschem_render::{PalettePreset, ViewportRect};
+use ferroschem_render::ViewportRect;
 use ferroschem_ui_egui::{
     ActiveTool, AppView, CanvasPerfStats, CodeFontFamily, FerroSchemUi, HomeSection, PanelId,
     PersistenceStatus, PlatformRequest, ScriptLang, SimRunStatus, UiFontFamily, UiRubberbandMode,
@@ -399,15 +399,6 @@ pub fn snapshot_ui(ui: &FerroSchemUi, hosts: &WebHosts, online: bool) -> WebStat
     }
 }
 
-fn parse_palette(raw: &str) -> Option<PalettePreset> {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "dark_ic" | "dark ic" | "dark" => Some(PalettePreset::DarkIc),
-        "light_cad" | "light cad" | "light" => Some(PalettePreset::LightCad),
-        "paper" => Some(PalettePreset::Paper),
-        _ => None,
-    }
-}
-
 /// Drain [`PlatformRequest`] intents in the web runner, routing file intents to
 /// [`WebFileIoHost`], recent-file loads to [`WebStorageHost`], and BYOA assistant requests
 /// to [`WebAssistantHost`].
@@ -684,9 +675,9 @@ pub fn apply_bridge_command(
                 .get("palette")
                 .and_then(Value::as_str)
                 .ok_or_else(|| "missing string `palette` for `set_palette`".to_owned())?;
-            let parsed = parse_palette(palette)
-                .ok_or_else(|| format!("unknown canvas palette `{palette}`"))?;
-            ui.set_palette(parsed);
+            if !ui.set_palette_slug(palette) {
+                return Err(format!("unknown canvas palette `{palette}`"));
+            }
             snapshot_json(ui, hosts, online)
         }
         "set_typography" => {

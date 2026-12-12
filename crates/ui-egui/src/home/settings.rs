@@ -246,7 +246,7 @@ pub(crate) fn show_home_about(ui_state: &mut FerroSchemUi, ui: &mut egui::Ui, th
         ui.add_space(4.0);
         ui.add(
             egui::Label::new(muted_caption(
-                "Bundled SIL OFL-1.1 fonts (Inter, IBM Plex Sans, JetBrains Mono); ISC-licensed Lucide UI stroke geometries; piccolo pure-Rust Lua 5.4 VM; ngspice / ngspice-wasm simulation integration; xschem format & netlisting compatibility (ATTRIBUTION.md).",
+                "Bundled SIL OFL-1.1 fonts (Inter, IBM Plex Sans, JetBrains Mono); ISC-licensed Lucide UI stroke geometries; piccolo pure-Rust Lua 5.4 VM; ngspice / ngspice-wasm simulation integration; xschem format & netlisting compatibility; FerroSchem Dark and the Gruvbox theme use colours from Gruvbox by Pavel Pertsev (MIT); the Solarized theme uses Solarized by Ethan Schoonover (MIT) (ATTRIBUTION.md).",
                 theme,
             ))
             .wrap(),

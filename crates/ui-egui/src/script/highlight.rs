@@ -410,7 +410,7 @@ mod tests {
 
     #[test]
     fn highlighter_preserves_exact_source_text_and_wrapped_line_numbers() {
-        let theme = UiTheme::from_id(UiThemeId::FerroDark);
+        let theme = UiTheme::from_id(UiThemeId::FerroBlue);
         let font = FontId::monospace(13.0);
 
         let lua_src = "-- comment\nlocal r = 10\nferroschem.place(\"devices/res.sym\", {0, 0}) -- μΩ\nreturn r";

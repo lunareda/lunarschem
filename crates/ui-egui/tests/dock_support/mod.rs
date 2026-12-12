@@ -166,7 +166,7 @@ pub fn placements(id: PanelId) -> impl Iterator<Item = (PanelPlacement, &'static
 /// A control each panel's body always draws.
 pub const fn body_control(id: PanelId) -> &'static str {
     match id {
-        PanelId::Browser => "browser.palette.dark_ic",
+        PanelId::Browser => "browser.palette",
         // Drawn for a fresh document.
         PanelId::Inspector => "inspector.toggle",
         PanelId::ScriptConsole => "script_console.editor",

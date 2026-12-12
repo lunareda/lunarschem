@@ -68,6 +68,9 @@ pub struct CanvasToolInput<'a> {
     pub active_hier_path: &'a str,
     /// Dock sides on screen, whose resize handles the canvas must leave free.
     pub docked: DockSides,
+    /// The canvas palette's selection and net highlight colours.
+    pub selection_color: Color32,
+    pub highlight_colors: [Color32; 8],
 }
 
 /// Frame-by-frame interaction output from [`draw_canvas`].
@@ -607,7 +610,7 @@ pub fn draw_canvas(
                 } => Some(to_color32(stroke.color)),
                 _ => None,
             })
-            .unwrap_or_else(|| Color32::from_rgb(0x38, 0xbd, 0xf8));
+            .unwrap_or(tool.selection_color);
         perf_stats.junctions_drawn =
             paint_wire_junctions(&painter, indexed, visible_world, camera, wire_color);
     }
@@ -628,8 +631,8 @@ pub fn draw_canvas(
         resolver,
         camera,
         tool.connectivity,
-        tool.highlighted_nets,
-        tool.selected_net,
+        (tool.highlighted_nets, tool.selected_net),
+        (tool.selection_color, &tool.highlight_colors),
     );
 
     if hovered_hit != HitTarget::None
@@ -638,7 +641,14 @@ pub fn draw_canvas(
     {
         paint_hover_highlight(&painter, doc, resolver, hovered_hit, camera);
     }
-    paint_selection_highlights(&painter, doc, resolver, tool.selection, camera);
+    paint_selection_highlights(
+        &painter,
+        doc,
+        resolver,
+        tool.selection,
+        camera,
+        tool.selection_color,
+    );
     paint_erc_markers(&painter, camera, tool.erc_panel, tool.active_hier_path);
 
     if let (Some(dd), Some(conn)) = (tool.probe_diff_drag.as_ref(), tool.connectivity) {
@@ -652,7 +662,7 @@ pub fn draw_canvas(
         paint_probe_target_overlay(&painter, doc, resolver, conn, &target, hover_world, camera);
     }
 
-    let preview_accent = Color32::from_rgb(0x38, 0xbd, 0xf8);
+    let preview_accent = tool.selection_color;
     if tool.active_tool == ActiveTool::Wire
         && let Some((hover_pt, snap_kind)) = wire_hover_snap
     {
@@ -732,7 +742,13 @@ pub fn draw_canvas(
             .hover_pos()
             .or_else(|| response.interact_pointer_pos())
     {
-        paint_marquee_preview(&painter, camera, anchor_world, curr_pos);
+        paint_marquee_preview(
+            &painter,
+            camera,
+            anchor_world,
+            curr_pos,
+            tool.selection_color,
+        );
     } else if let Some(dm) = *tool.drag_move {
         let (dx, dy) = compute_drag_delta(
             dm.start_world,
