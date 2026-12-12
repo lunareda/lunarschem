@@ -4,6 +4,7 @@
 use std::{fs, process::ExitCode};
 
 mod brand;
+mod brand_git;
 mod icons;
 mod ngspice_wasm;
 mod web;
@@ -29,7 +30,7 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
         Some("layers") => layers(),
-        Some("brand-check") => brand::run_brand_check(),
+        Some("brand-check") => brand::run_brand_check(args.get(2..).unwrap_or(&[])),
         Some("web") => web::run_web(args.get(2..).unwrap_or(&[])),
         Some("ngspice-wasm") => ngspice_wasm::run_ngspice_wasm(args.get(2..).unwrap_or(&[])),
         _ => {

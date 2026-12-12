@@ -48,7 +48,7 @@ fn write_headers(out: &mut String, comment: &str, props: &Properties, netlist_bl
     let _ = writeln!(
         out,
         "F {}",
-        write_braced_string(netlist_blocks.get("spectre").unwrap_or(""))
+        write_braced_string(netlist_blocks.get("spectre").unwrap_or("")) // brand-check: allow (xschem format key)
     );
     let _ = writeln!(
         out,

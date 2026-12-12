@@ -268,7 +268,7 @@ fn parse_records(cursor: &mut Cursor<'_>, depth: usize) -> Result<RawRecordSet, 
             'F' => {
                 let text = cursor.read_braced()?;
                 if !text.is_empty() {
-                    out.netlist_blocks.set("spectre", text);
+                    out.netlist_blocks.set("spectre", text); // brand-check: allow (xschem format key)
                 }
             }
             'E' => {

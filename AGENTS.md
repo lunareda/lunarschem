@@ -66,12 +66,18 @@ concepts while building FerroSchem. **Never dump large black-box implementations
   it is recorded in `ATTRIBUTION.md`. Never copy code, icons, text or workflows from commercial
   EDA or CAD products.
 - **No commercial EDA/CAD trademarks or brand names:** Never mention commercial or closed-source
-  EDA/CAD product names or trademarks anywhere in source code, comments, ADRs, plans, docs, or UI.
+  product names or trademarks anywhere that goes into the repository: source code, comments, test
+  names, ADRs, plans, docs, Markdown files (including `CLAUDE.md`), UI and commit messages.
   Always use vendor-neutral engineering terms (e.g., "compiled behavioral models",
   "Verilog-A / OSDI", "XSPICE code models"). Only nominative references to open-source tools and
   formats that FerroSchem directly integrates or parses (e.g., `xschem`, `ngspice`, `Magic`,
   `KLayout`, `Netgen`, `OpenVAF`, `KiCad`, `EDIF`, and literal `.sch` format record keys) are
-  allowed. Enforced by `cargo xtask brand-check`.
+  allowed. Enforced by `cargo xtask brand-check`, which knows a list of names, not every one, so
+  read what you write too. Run it before every commit, check the message with
+  `cargo xtask brand-check --message <file>`, and check commits before a push with
+  `cargo xtask brand-check --commits <range>`. Never commit anything that fails. A line holding
+  an xschem file format key that happens to be a product name carries
+  `// brand-check: allow (xschem format key)`; nothing else may use that marker.
 
 ## Never crash
 A crash loses a user's design. This outranks feature work.

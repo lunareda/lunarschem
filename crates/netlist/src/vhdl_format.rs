@@ -648,7 +648,7 @@ fn format_vhdl_component_inst<'e>(
                 "spice_ignore"
                     | "vhdl_ignore"
                     | "tedax_ignore"
-                    | "spectre_ignore"
+                    | "spectre_ignore" // brand-check: allow (xschem format key)
                     | "verilog_ignore"
             )
         {
