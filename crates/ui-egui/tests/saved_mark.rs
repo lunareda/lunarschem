@@ -8,7 +8,7 @@ mod dock_support;
 
 use dock_support::Harness;
 use ferroschem_core::Point;
-use ferroschem_ui_egui::{PlatformRequest, WireElbowMode, builtin_samples};
+use ferroschem_ui_egui::{PlatformRequest, SheetFile, WireElbowMode, builtin_samples};
 use serde_json::json;
 
 const TOP: &str = "v {xschem version=3.4.8}\nC {subcell.sym} 100 100 0 0 {name=x1}\n";
@@ -233,23 +233,39 @@ fn a_child_edited_and_left_by_ascending_still_asks_before_the_root_closes() -> R
     Ok(())
 }
 
-/// The save requests queued so far, as (path or suggested name, text).
-fn queued_saves(h: &mut Harness) -> Vec<(String, Option<String>)> {
+/// A save request: its id, the path or suggested name, the top sheet's text
+/// (none for Save As), and the subcircuit sheets as name and text.
+type QueuedSave = (u64, String, Option<String>, Vec<(String, String)>);
+
+/// The save requests queued so far.
+fn queued_saves(h: &mut Harness) -> Vec<QueuedSave> {
+    let sheets = |list: Vec<SheetFile>| -> Vec<(String, String)> {
+        list.into_iter().map(|s| (s.name, s.text)).collect()
+    };
     h.app
         .drain_platform_requests()
         .into_iter()
         .filter_map(|request| match request {
-            PlatformRequest::SaveFile { path, text, .. } => Some((path, Some(text))),
-            PlatformRequest::SaveFileAsDialog { suggested_name, .. } => {
-                Some((suggested_name, None))
-            }
+            PlatformRequest::SaveFile {
+                save_id,
+                path,
+                text,
+                sheets: list,
+                ..
+            } => Some((save_id, path, Some(text), sheets(list))),
+            PlatformRequest::SaveFileAsDialog {
+                save_id,
+                suggested_name,
+                sheets: list,
+                ..
+            } => Some((save_id, suggested_name, None, sheets(list))),
             _ => None,
         })
         .collect()
 }
 
 #[test]
-fn saving_inside_a_subcircuit_never_writes_the_child_over_the_parent_file() -> Result<(), String> {
+fn saving_inside_a_subcircuit_writes_each_sheet_to_its_own_file() -> Result<(), String> {
     // Save inside a child used to export the sheet shown to the tab's path,
     // the parent's file.
     let mut h = Harness::new();
@@ -263,25 +279,31 @@ fn saving_inside_a_subcircuit_never_writes_the_child_over_the_parent_file() -> R
     wire_at(&mut h, 200.0);
     h.app.drain_platform_requests();
 
-    h.app.request_save();
     h.app.request_save_as();
     assert_eq!(
         queued_saves(&mut h),
         [],
-        "nothing is saved below the top sheet"
+        "Save As names the top sheet's file"
     );
-    assert_eq!(dirty(&h, tab), Some(true));
 
+    h.app.request_save();
+    let saves = queued_saves(&mut h);
+    let [(save_id, path, Some(text), sheets)] = saves.as_slice() else {
+        return Err(format!("expected one save, got {saves:?}"));
+    };
+    assert_eq!(path, "/designs/top.sch");
+    assert!(text.contains("subcell.sym"), "the top sheet: {text}");
+    assert!(!text.contains("lab=SUB"), "not the child sheet: {text}");
+    let [(name, child)] = sheets.as_slice() else {
+        return Err(format!("expected the child sheet, got {sheets:?}"));
+    };
+    assert_eq!(name, "subcell.sch");
+    assert!(child.contains("N 0 200 40 200"), "with its edit: {child}");
+
+    assert!(h.app.finish_save(tab, *save_id, None));
+    assert_eq!(dirty(&h, tab), Some(false), "every sheet is written");
     h.app.ascend_hierarchy()?;
     h.idle(2);
-    h.app.request_save();
-    match queued_saves(&mut h).as_slice() {
-        [(path, Some(text))] => {
-            assert_eq!(path, "/designs/top.sch");
-            assert!(text.contains("subcell.sym"), "the top sheet: {text}");
-            assert!(!text.contains("lab=SUB"), "not the child sheet: {text}");
-        }
-        other => return Err(format!("expected one save of the top sheet, got {other:?}")),
-    }
+    assert_eq!(dirty(&h, tab), Some(false), "and stays so at the top");
     Ok(())
 }

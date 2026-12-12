@@ -87,14 +87,12 @@
 
 ## Active Focus
 - **Current Milestone:** **M10B Complete + UI Typography & Home Dashboard Polish Verified (Ready for M11 — Layout Integration & Physical Verification)**.
-- **In progress before M11: UI component library** on branch `refactor/ui-components` ([plan](./ui-components-plan.md), [ADR 0011](./adr/0011-ui-component-library-and-panel-host.md)). Phases 1, 1.5 and 2 are done; phase 2 is committed and pushed, but not yet checked by the user. Next: the data loss bug below, then the list in Immediate Next Slice through phase 5 (toolbar redesign). M11 is out of scope for this branch. The user asked for normal phases, not Teaching Phases, for this refactor.
+- **In progress before M11: UI component library** on branch `refactor/ui-components` ([plan](./ui-components-plan.md), [ADR 0011](./adr/0011-ui-component-library-and-panel-host.md)). Phases 1, 1.5 and 2 are done; phase 2 is committed and pushed, but not yet checked by the user. The data loss bug below is fixed (steps 1 and 2, not yet checked by the user). Next: the list in Immediate Next Slice through phase 5 (toolbar redesign). M11 is out of scope for this branch. The user asked for normal phases, not Teaching Phases, for this refactor.
 
-- **KNOWN DATA LOSS BUG, fix directly after phase 2 and before merging the branch (user's decision, 2026-12-12).** Reproduced with real files; older than phase 2:
-  - Save (or the close prompt's Save) inside a descended subcircuit writes the child sheet over the **parent's** file. Save As there, then going up and saving, overwrites the child copy with the parent.
-  - Child edits are only in memory after going up: Save writes nothing for them, and the tab closes without asking. A changed parent reads as unchanged while inside a child.
-  - Web auto-save stores the child under the parent's path.
-  - Causes: `app/saving.rs` exports the sheet on screen but uses the tab's path; `app/tabs.rs` compares one saved position with the current level's history; `engine/src/sheet.rs` swaps history per level; `ferroschem-web/src/storage.rs` stores the sheet on screen.
-  - Step 1 (small): refuse Save / Save As below the top sheet with "go up to save", count parent and child edits as changed, keep web auto-save on the top sheet. Step 2: save each sheet to its own file as xschem does (`reference/xschem/src/actions.c`), and load sibling child sheets on desktop.
+- **Data loss bug when saving inside subcircuits: fixed in two steps (2026-12-12), not yet checked by the user** ([ADR 0015](./adr/0015-each-subcircuit-sheet-saved-to-its-own-file.md)). It was: Save inside a descended subcircuit wrote the child sheet over the parent's file; child edits after going up were only in memory, Save wrote nothing for them and the tab closed without asking; web auto-save stored the child under the parent's path.
+  - Step 1: the saved mark is the root sheet's entry and child edits count as changed (`engine/src/sheet.rs`); hosts and web auto-save export the top sheet (`doc.export { "sheet": "top" }`, `export_tab_text`, `TabSummary::file_title`).
+  - Step 2: each sheet is saved to its own file (`engine/src/sheet/sheet_files.rs`, `doc.sheets.unsaved` / `doc.sheets.mark_saved`, `SaveFile.sheets`). Save works at any level; Save As is refused below the top sheet. Desktop loads child sheets and their symbols from next to the design (`doc.subcircuit_refs`, `autoload_subcircuit_sheets`) and writes each sheet back to the file found for its name; the browser downloads each sheet under its own name.
+  - Left for later: web auto-save keeps only the top sheet, so child edits not yet saved are lost on a browser reload (the tab reads as changed); `ferroschem-cli --output` still writes the sheet shown; Save As on the web downloads the sheets even if its dialog is then cancelled.
 
 ## Completed Milestones & Accepted ADRs
   - M0 — Workspace scaffold, `xtask layers` check, `AGENTS.md` rules, and `docs/` learning handbook foundation.
@@ -109,6 +107,7 @@
   - ADR 0010 — M9–M12 Scripting Layer (`crates/script` Tcl + Lua, Python SDK, Verilog-A/OSDI + `B`-source behavioral blocks), Power-User `xschem` Parity + Real-PDK Validation Loop, Magic/KLayout/Netgen DRC/LVS/PEX & Layout Cross-Probing, and v0.1 Release Gate (`plan/adr/0010-scripting-pdk-parity-and-signoff-roadmap.md`).
 
 ## Last Completed Slice
+- **Data loss bug, steps 1 and 2 (805 tests pass, none ignored; not yet checked by the user):** see Active Focus and ADR 0015. Tests: the two ignored hierarchy tests now run; new tests for save inside a child (UI), web auto-save inside a child, the unsaved sheet list and `doc.subcircuit_refs` (engine), and a desktop round trip that loads a sibling child sheet and saves it to its own file. Not checked by hand: the desktop app and the web build in a browser.
 - **UI Component Library, Phase 2 (798 tests pass, 2 ignored for the known data loss bug; not yet checked by the user):**
   - **Side panels:** Browser and Inspector run on the panel host and dock left or right; collapsed they are vertical edge tabs (ADR 0013). Canvas toolbars stay inside a narrow canvas.
   - **Dialogs and messages:** one dialog, overlay and toast component. "Save" in the unsaved-changes question closes the tab only once the host reports the file written (`app/saving.rs`).

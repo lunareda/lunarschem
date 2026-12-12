@@ -2,7 +2,8 @@
 //! The saved mark across subcircuit descent and ascent (slice 2d). Looking into
 //! a child without editing it leaves the saved root document saved; editing a
 //! child makes it changed, and that stays so after ascending, because the child
-//! edit was kept in the library and not saved to a file.
+//! edit was kept in the library and not saved to a file, until the host writes
+//! the child sheet to its own file.
 
 use ferroschem_core::{Point, Properties, Wire};
 use serde_json::{Value, json};
@@ -97,6 +98,94 @@ fn editing_a_child_reads_changed_while_inside_and_after_ascending() -> TestResul
     assert!(
         !s.matches_history_entry(saved),
         "still changed inside again"
+    );
+    Ok(())
+}
+
+/// The `(name, text)` of each child sheet `doc.sheets.unsaved` lists.
+fn unsaved(s: &mut Session) -> Result<Vec<(String, String)>, Box<dyn std::error::Error>> {
+    let list = s.execute("doc.sheets.unsaved", &Value::Null)?;
+    let mut out = Vec::new();
+    for sheet in list.as_array().ok_or("not an array")? {
+        let name = sheet.get("name").and_then(Value::as_str).ok_or("no name")?;
+        let text = sheet.get("text").and_then(Value::as_str).ok_or("no text")?;
+        out.push((name.to_owned(), text.to_owned()));
+    }
+    Ok(out)
+}
+
+#[test]
+fn an_edited_child_is_listed_for_its_own_file_until_marked_saved() -> TestResult {
+    let mut s = hierarchy()?;
+    let saved = s.history().current_id().ok_or("no current entry")?;
+    s.execute("hier.descend", &json!({ "instance": "x1" }))?;
+    assert_eq!(unsaved(&mut s)?, [], "looking is not editing");
+    add_wire(&mut s, "Add child wire");
+
+    // Inside the child, and again after ascending: the child sheet, under its
+    // own name, with the new wire. The top sheet is never in the list.
+    for place in ["inside", "after ascending"] {
+        let sheets = unsaved(&mut s)?;
+        let [(name, text)] = sheets.as_slice() else {
+            return Err(format!("{place}: expected one sheet, got {sheets:?}").into());
+        };
+        assert_eq!(name, "subcell.sch", "{place}");
+        assert!(text.contains("N 0 20 40 20"), "{place}: {text}");
+        assert!(!text.contains("subcell.sym"), "{place}: not the top sheet");
+        if place == "inside" {
+            s.execute("hier.ascend", &Value::Null)?;
+        }
+    }
+    assert!(!s.matches_history_entry(saved));
+
+    s.execute(
+        "doc.sheets.mark_saved",
+        &json!({ "names": ["subcell.sch"] }),
+    )?;
+    assert_eq!(unsaved(&mut s)?, []);
+    assert!(s.matches_history_entry(saved), "every sheet is in its file");
+
+    // Saved inside the child, then left: still saved; a new edit is not.
+    s.execute("hier.descend", &json!({ "instance": "x1" }))?;
+    add_wire(&mut s, "Another child wire");
+    s.execute(
+        "doc.sheets.mark_saved",
+        &json!({ "names": ["subcell.sch"] }),
+    )?;
+    s.execute("hier.ascend", &Value::Null)?;
+    assert!(s.matches_history_entry(saved));
+    s.execute("hier.descend", &json!({ "instance": "x1" }))?;
+    add_wire(&mut s, "A third child wire");
+    assert!(!s.matches_history_entry(saved));
+    Ok(())
+}
+
+#[test]
+fn subcircuit_refs_name_the_sheets_and_symbols_the_session_lacks() -> TestResult {
+    let mut s = Session::new();
+    s.execute(
+        "doc.load",
+        &json!({
+            "name": "top.sch",
+            "text": "v {xschem version=3.4.8}\nC {subcell.sym} 100 100 0 0 {name=x1}\n",
+        }),
+    )?;
+    let refs = s.execute("doc.subcircuit_refs", &Value::Null)?;
+    assert_eq!(refs.get("symbols"), Some(&json!(["subcell.sym"])));
+    assert_eq!(
+        refs.get("schematics"),
+        Some(&json!([["subcell.sch", "subcell.fsch"]]))
+    );
+
+    // Once the sheet is there, what it refers to is asked for next.
+    s.execute(
+        "lib.register_schematic",
+        &json!({ "name": "subcell.sch", "text": "v {xschem version=3.4.8}\nC {inner.sym} 0 0 0 0 {name=x2}\n" }),
+    )?;
+    let refs = s.execute("doc.subcircuit_refs", &Value::Null)?;
+    assert_eq!(
+        refs.get("schematics"),
+        Some(&json!([["inner.sch", "inner.fsch"]]))
     );
     Ok(())
 }

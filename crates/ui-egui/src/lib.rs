@@ -31,6 +31,7 @@ pub mod style;
 pub mod waveform;
 
 pub use app::pinned::{MAX_PINNED_PANELS, PinnedPanel};
+pub use app::saving::SheetFile;
 pub use app::tabs::{
     PendingTabClose, PlatformRequest, RestoredTabInput, TabSummary, WorkspaceTab,
     file_name_from_path, infer_export_format, suggested_netlist_name,

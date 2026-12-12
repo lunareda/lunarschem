@@ -37,7 +37,7 @@ fn swap_active_tab(&mut self, incoming: WorkspaceTab) -> WorkspaceTab {
 ### Safe Tab Lifecycle Invariants
 - **Validate-before-mutate:** `open_document_in_new_tab` parses into a brand-new `Session` first; if parsing fails, existing tabs remain untouched.
 - **Always ≥ 1 valid tab:** Closing the last remaining tab resets it cleanly to a fresh `Untitled.fsch` schematic rather than leaving `tabs` empty.
-- **Dirty `*` tracking:** Each tab records `saved_entry: Option<EntryId>`, the id of the history entry the file holds. A position in the history would not do: it is used again after `doc.load`, after undo followed by a new edit, and when the oldest entry is evicted. `is_dirty()` asks `Session::matches_history_entry`, which also lets an unedited look into a subcircuit read as saved. Calling `mark_tab_saved(tab_id, path)` after a successful disk write records the current entry and clears the `*`; `None` means no entry matches the file.
+- **Dirty `*` tracking:** Each tab records `saved_entry: Option<EntryId>`, the id of the history entry the file holds. A position in the history would not do: it is used again after `doc.load`, after undo followed by a new edit, and when the oldest entry is evicted. `is_dirty()` asks `Session::matches_history_entry`, which also lets an unedited look into a subcircuit read as saved. The entry is always the top sheet's (`Session::top_history_id`), because the tab's file holds the top sheet; each subcircuit sheet has its own mark and is saved to its own file, carried in the save request's `sheets` (ADR 0015). Calling `mark_tab_saved(tab_id, path)` after a successful disk write records the current entry and clears the `*`; `None` means no entry matches the file.
 
 ---
 

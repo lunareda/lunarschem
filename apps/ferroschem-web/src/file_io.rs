@@ -15,7 +15,9 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use ferroschem_core::Document;
-use ferroschem_ui_egui::{AppView, FerroSchemUi, NetlistExportFormat};
+use ferroschem_ui_egui::{
+    AppView, FerroSchemUi, NetlistExportFormat, SheetFile, file_name_from_path,
+};
 
 /// Hard cap (16 MiB) on a single schematic/symbol file loaded in the browser,
 /// matching `apps/ferroschem-desktop`.
@@ -378,6 +380,28 @@ impl WebFileIoHost {
                 filename: path,
                 text,
             });
+        }
+    }
+
+    /// Hand each edited subcircuit sheet of a save to the browser as a file of
+    /// its own name, and keep it as the sheet loaded with the design.
+    ///
+    /// The browser gives no folder to write next to the design, so the sheets
+    /// are downloads, as a design without a file handle is.
+    pub fn save_sheet_files(&mut self, sheets: Vec<SheetFile>) {
+        for sheet in sheets {
+            if self.schematic_cache.len() < MAX_CACHED_SYMBOLS
+                || self.schematic_cache.contains_key(&sheet.name)
+            {
+                self.schematic_cache
+                    .insert(sheet.name.clone(), sheet.text.clone());
+            }
+            let filename = file_name_from_path(&sheet.name).to_owned();
+            self.dispatch_download_bytes(
+                filename,
+                "text/plain".to_owned(),
+                sheet.text.into_bytes(),
+            );
         }
     }
 

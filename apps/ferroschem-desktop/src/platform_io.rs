@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use ferroschem_sim::SimRequest;
 use ferroschem_ui_egui::{
-    AppView, FerroSchemUi, NativeLibraryProvider, NetlistExportFormat, PlatformRequest,
+    AppView, FerroSchemUi, NativeLibraryProvider, NetlistExportFormat, PlatformRequest, SheetFile,
     builtin_samples, file_name_from_path, infer_export_format, parse_generator_ref,
 };
 use serde_json::Value;
@@ -295,6 +295,146 @@ pub(crate) fn autoload_referenced_symbols(
     Ok(())
 }
 
+/// Most rounds of loading sheets that the sheets loaded before refer to.
+const MAX_HIERARCHY_PASSES: usize = 16;
+
+/// Load the subcircuit sheets the hierarchy refers to, and their symbols, from
+/// files in `search_dirs`, as xschem finds a child sheet next to its parent.
+/// Each round loads what the sheets of the round before refer to.
+pub(crate) fn autoload_subcircuit_sheets(
+    ui: &mut FerroSchemUi,
+    search_dirs: &[PathBuf],
+    loaded_files: &mut BTreeSet<String>,
+) -> Result<(), String> {
+    for _ in 0..MAX_HIERARCHY_PASSES {
+        let refs = ui
+            .session
+            .execute("doc.subcircuit_refs", &Value::Null)
+            .map_err(|e| e.to_string())?;
+        let mut loaded_any = false;
+        let names = |key: &str| -> Vec<Value> {
+            refs.get(key)
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default()
+        };
+        for candidates in names("schematics") {
+            if loaded_files.len() >= MAX_AUTOLOAD_FILES {
+                return Ok(());
+            }
+            let Some(candidates) = candidates.as_array() else {
+                continue;
+            };
+            // The first name found is the sheet; the rest are other spellings.
+            let found = candidates
+                .iter()
+                .filter_map(Value::as_str)
+                .find_map(|name| {
+                    if loaded_files.contains(&format!("sch:{name}")) {
+                        return None;
+                    }
+                    find_asset_file(search_dirs, name).map(|path| (name.to_owned(), path))
+                });
+            let Some((name, path)) = found else {
+                continue;
+            };
+            loaded_files.insert(format!("sch:{name}"));
+            let Ok(text) = read_bounded_utf8(&path) else {
+                continue;
+            };
+            ui.register_schematic_text(&name, &text)
+                .map_err(|e| format!("failed to register sheet `{}`: {e}", path.display()))?;
+            loaded_any = true;
+        }
+        for symbol in names("symbols") {
+            let Some(sym_ref) = symbol.as_str() else {
+                continue;
+            };
+            if loaded_files.len() >= MAX_AUTOLOAD_FILES {
+                return Ok(());
+            }
+            if !loaded_files.insert(format!("sym:{sym_ref}")) {
+                continue;
+            }
+            let Some(path) = find_asset_file(search_dirs, sym_ref) else {
+                continue;
+            };
+            let Ok(text) = read_bounded_utf8(&path) else {
+                continue;
+            };
+            ui.register_symbol_text(sym_ref, &text)
+                .map_err(|e| format!("failed to register symbol `{}`: {e}", path.display()))?;
+            loaded_any = true;
+        }
+        if !loaded_any {
+            break;
+        }
+    }
+    Ok(())
+}
+
+/// Folders searched for the files a design at `path` refers to: its own
+/// folder, the project's library folders, then `lib_dirs`.
+fn design_search_dirs(ui: &FerroSchemUi, path: &Path, lib_dirs: &[PathBuf]) -> Vec<PathBuf> {
+    let start_dir = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let mut search_dirs = vec![start_dir.to_path_buf()];
+    search_dirs.extend(ui.session.resolve_project_lib_dirs(start_dir));
+    search_dirs.extend(lib_dirs.iter().cloned());
+    search_dirs
+}
+
+/// The file a subcircuit sheet called `name` is saved to: the file found for
+/// that name as when loading, or else a new file of that name in the folder
+/// of `top_path`, the design being saved.
+fn sheet_file_path(
+    ui: &FerroSchemUi,
+    top_path: &Path,
+    lib_dirs: &[PathBuf],
+    name: &str,
+) -> Result<PathBuf, String> {
+    let search_dirs = design_search_dirs(ui, top_path, lib_dirs);
+    if let Some(found) = find_asset_file(&search_dirs, name) {
+        return Ok(found);
+    }
+    let norm = name.trim().replace('\\', "/");
+    let clean = norm.strip_prefix("./").unwrap_or(&norm);
+    let relative = Path::new(clean);
+    let plain = !clean.is_empty()
+        && relative
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)));
+    match search_dirs.first() {
+        Some(dir) if plain => Ok(dir.join(relative)),
+        _ => Err(format!(
+            "cannot tell where to save the subcircuit sheet `{name}`"
+        )),
+    }
+}
+
+/// Write every subcircuit sheet of a design saved at `top_path` to its own
+/// file. Stops at the first file that cannot be written.
+fn write_sheet_files(
+    ui: &FerroSchemUi,
+    top_path: &Path,
+    lib_dirs: &[PathBuf],
+    sheets: &[SheetFile],
+) -> Result<(), String> {
+    for sheet in sheets {
+        let path = sheet_file_path(ui, top_path, lib_dirs, &sheet.name)?;
+        if path == top_path {
+            return Err(format!(
+                "the subcircuit sheet `{}` would be saved over the design itself",
+                sheet.name
+            ));
+        }
+        write_output_file(&path, sheet.text.as_bytes())?;
+    }
+    Ok(())
+}
+
 /// The tab holding the file at `path`, however either path is spelled.
 fn find_open_file(ui: &FerroSchemUi, path: &Path) -> Option<usize> {
     let target = fs::canonicalize(path).ok();
@@ -349,17 +489,10 @@ pub(crate) fn load_file_into_ui(
         ui.report_error(format!("project config warning: {err}"));
     }
 
-    let mut search_dirs = Vec::new();
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        search_dirs.push(parent.to_path_buf());
-    }
-    search_dirs.extend(ui.session.resolve_project_lib_dirs(start_dir));
-    search_dirs.extend(lib_dirs.iter().cloned());
-
+    let search_dirs = design_search_dirs(ui, path, lib_dirs);
     let mut loaded = BTreeSet::new();
     autoload_referenced_symbols(ui, &search_dirs, &mut loaded)?;
+    autoload_subcircuit_sheets(ui, &search_dirs, &mut loaded)?;
     ui.cache_active_recent_preview();
     ui.view = AppView::Workspace;
     ui.fit_to_view();
@@ -453,8 +586,11 @@ pub(crate) fn process_platform_requests_with_env(
                 tab_id,
                 path,
                 text,
+                sheets,
                 ..
-            } => match write_output_file(Path::new(&path), text.as_bytes()) {
+            } => match write_sheet_files(ui, Path::new(&path), lib_dirs, &sheets)
+                .and_then(|()| write_output_file(Path::new(&path), text.as_bytes()))
+            {
                 Ok(()) => {
                     ui.finish_save(tab_id, save_id, None);
                     Ok(())
@@ -469,13 +605,15 @@ pub(crate) fn process_platform_requests_with_env(
                 tab_id,
                 suggested_name,
                 is_symbol,
+                sheets,
             } => match dialogs.pick_save_file(&suggested_name, is_symbol) {
                 Some(path) => {
                     let path_str = path.to_string_lossy().into_owned();
                     let format = infer_export_format(&path_str);
-                    let written = ui
-                        .export_tab_text(tab_id, format)
-                        .and_then(|text| write_output_file(&path, text.as_bytes()));
+                    let written = ui.export_tab_text(tab_id, format).and_then(|text| {
+                        write_sheet_files(ui, &path, lib_dirs, &sheets)?;
+                        write_output_file(&path, text.as_bytes())
+                    });
                     match written {
                         Ok(()) => {
                             ui.finish_save(tab_id, save_id, Some(path_str));
@@ -1041,6 +1179,75 @@ mod tests {
             assert_eq!(ui.tab_count(), tabs);
         }
         assert!(saved.is_file());
+        let _ = fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn a_sibling_child_sheet_is_loaded_and_saved_to_its_own_file() -> Result<(), String> {
+        // Saving inside a child used to write the child sheet over the parent's file.
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let dir = env::temp_dir().join(format!("ferroschem_child_sheet_{nanos}"));
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let top_text =
+            "v {xschem version=3.4.8 file_version=1.2}\nC {subcell.sym} 100 100 0 0 {name=x1}\n";
+        let top = dir.join("top.sch");
+        let child = dir.join("subcell.sch");
+        fs::write(&top, top_text).map_err(|e| e.to_string())?;
+        fs::write(
+            &child,
+            "v {xschem version=3.4.8 file_version=1.2}\nN 0 0 40 0 {lab=SUB}\n",
+        )
+        .map_err(|e| e.to_string())?;
+
+        let mut ui = FerroSchemUi::new();
+        load_file_into_ui(&mut ui, &top, &[], true)?;
+        ui.descend_hierarchy("x1")?;
+        ui.session
+            .execute("sch.wire.add", &json!({ "a": [0, 60], "b": [40, 60] }))
+            .map_err(|e| e.to_string())?;
+        assert!(ui.is_active_dirty());
+
+        ui.request_save();
+        let dialogs = MockDialogs {
+            open: None,
+            folder: None,
+            save_as: None,
+            export_spice: None,
+            script: None,
+        };
+        let error = process_platform_requests(
+            &mut ui,
+            &mut Vec::new(),
+            &dialogs,
+            &mut DesktopAssistantHost::with_secret_store(
+                Box::new(ferroschem_assistant::MemorySecretStore::new()),
+                || {},
+            ),
+            &DesktopSimHost::new(|| {}),
+            &DesktopPythonHost::new(|| {}),
+            None,
+        );
+        assert_eq!(error, None);
+        let top_after = fs::read_to_string(&top).map_err(|e| e.to_string())?;
+        let child_after = fs::read_to_string(&child).map_err(|e| e.to_string())?;
+        assert!(
+            top_after.contains("subcell.sym"),
+            "top keeps the top sheet: {top_after}"
+        );
+        assert!(
+            !top_after.contains("lab=SUB"),
+            "and not the child: {top_after}"
+        );
+        assert!(
+            child_after.contains("N 0 60 40 60"),
+            "child edit in its file: {child_after}"
+        );
+        assert!(!ui.is_active_dirty());
+        ui.ascend_hierarchy()?;
+        assert!(!ui.is_active_dirty(), "every sheet is in its file");
         let _ = fs::remove_dir_all(&dir);
         Ok(())
     }

@@ -50,8 +50,6 @@ pub struct HistoryEntry {
 pub struct History {
     entries: VecDeque<HistoryEntry>,
     cursor: usize,
-    /// The entry the timeline started from.
-    origin: EntryId,
     max_entries: usize,
     max_objects: usize,
 }
@@ -64,13 +62,11 @@ impl History {
 
     #[must_use]
     pub fn with_limits(initial: HistoryEntry, max_entries: usize, max_objects: usize) -> Self {
-        let origin = initial.id;
         let mut entries = VecDeque::with_capacity(16);
         entries.push_back(initial);
         Self {
             entries,
             cursor: 0,
-            origin,
             max_entries: max_entries.max(1),
             max_objects: max_objects.max(1),
         }
@@ -78,7 +74,6 @@ impl History {
 
     pub fn reset(&mut self, initial: HistoryEntry) {
         self.entries.clear();
-        self.origin = initial.id;
         self.entries.push_back(initial);
         self.cursor = 0;
     }
@@ -122,12 +117,6 @@ impl History {
     #[must_use]
     pub fn current_id(&self) -> Option<EntryId> {
         self.current().map(|entry| entry.id)
-    }
-
-    /// True while the current entry is the one the timeline started from.
-    #[must_use]
-    pub(crate) fn is_at_origin(&self) -> bool {
-        self.current_id() == Some(self.origin)
     }
 
     /// Push a new snapshot, truncating any redo tail beyond `cursor`, then evict oldest

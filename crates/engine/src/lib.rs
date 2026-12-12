@@ -42,7 +42,7 @@ mod sim_query;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
-use ferroschem_core::{Document, Point, Properties, Schematic, SymbolResolver};
+use ferroschem_core::{Document, Point, Properties, Schematic};
 use ferroschem_render::MemoryLibrary;
 use ferroschem_sim::{AnalysisConfig, CornerSpec, SimBackend};
 use ferroschem_waveform::WaveformDataset;
@@ -112,8 +112,11 @@ pub struct Session {
     next_highlight_color: u8,
     history: History,
     hierarchy_stack: Vec<sheet::HierarchyEntry>,
-    /// An edited subcircuit sheet was kept in the library on the way up.
-    child_edits_kept: bool,
+    /// Library keys of child sheets left by ascending with edits that are in
+    /// no file yet (`sheet/sheet_files.rs`).
+    unsaved_sheets: BTreeSet<String>,
+    /// The entry at which the shown child sheet matched its file.
+    sheet_saved: Option<history::EntryId>,
     revision: u64,
     document_revision: u64,
     document_generation: u64,
@@ -163,7 +166,8 @@ impl Default for Session {
             next_highlight_color: 0,
             history: History::new(initial_entry),
             hierarchy_stack: Vec::new(),
-            child_edits_kept: false,
+            unsaved_sheets: BTreeSet::new(),
+            sheet_saved: None,
             revision: 0,
             document_revision: 0,
             document_generation: 0,
@@ -253,7 +257,7 @@ impl Session {
         &self.script_runtime.loaded_sources
     }
 
-    /// Layered [`SymbolResolver`] checking `Project > External (PDK/User) > Built-in Fundamentals`.
+    /// Layered [`ferroschem_core::SymbolResolver`] checking `Project > External (PDK/User) > Built-in Fundamentals`.
     #[must_use]
     pub fn resolver(&self) -> SessionResolver<'_> {
         SessionResolver {
@@ -316,47 +320,10 @@ impl Session {
         attempted_schs: &mut BTreeSet<String>,
     ) -> bool {
         let mut loaded_any = false;
-        if let Some(explicit) = inst_props.get("schematic") {
-            if let Some(expanded) = ferroschem_core::expand_generator_ref(explicit, inst_props)
-                && attempted_schs.insert(expanded.clone())
-                && self.ensure_schematic_loaded(&expanded)
+        for candidate in self.subcircuit_candidates(inst_symbol, inst_props) {
+            if attempted_schs.insert(candidate.clone()) && self.ensure_schematic_loaded(&candidate)
             {
                 loaded_any = true;
-            }
-            if attempted_schs.insert(explicit.to_owned()) && self.ensure_schematic_loaded(explicit)
-            {
-                loaded_any = true;
-            }
-        }
-        if let Some(sym_sch) = self
-            .resolver()
-            .resolve_symbol(inst_symbol)
-            .and_then(|sym| sym.props.get("schematic").map(str::to_owned))
-        {
-            if let Some(expanded) = ferroschem_core::expand_generator_ref(&sym_sch, inst_props)
-                && attempted_schs.insert(expanded.clone())
-                && self.ensure_schematic_loaded(&expanded)
-            {
-                loaded_any = true;
-            }
-            if attempted_schs.insert(sym_sch.clone()) && self.ensure_schematic_loaded(&sym_sch) {
-                loaded_any = true;
-            }
-        }
-        let norm = inst_symbol.trim().replace('\\', "/");
-        let clean = norm.strip_prefix("./").unwrap_or(&norm);
-        if !clean.is_empty() && !ferroschem_core::is_generator_ref(clean) {
-            let stem = clean
-                .strip_suffix(".sym")
-                .or_else(|| clean.strip_suffix(".fsym"))
-                .unwrap_or(clean);
-            for ext in [".sch", ".fsch"] {
-                let candidate = format!("{stem}{ext}");
-                if attempted_schs.insert(candidate.clone())
-                    && self.ensure_schematic_loaded(&candidate)
-                {
-                    loaded_any = true;
-                }
             }
         }
         loaded_any
@@ -702,6 +669,9 @@ impl Session {
             "doc.replace" => self.cmd_doc_replace(params),
             "doc.referenced_symbols" => Ok(self.cmd_doc_referenced_symbols()),
             "doc.instances" => Ok(self.cmd_doc_instances()),
+            "doc.sheets.unsaved" => Ok(self.cmd_doc_sheets_unsaved()),
+            "doc.sheets.mark_saved" => self.cmd_doc_sheets_mark_saved(params),
+            "doc.subcircuit_refs" => Ok(self.cmd_doc_subcircuit_refs()),
             "lib.register_symbol" => self.cmd_lib_register_symbol(params),
             "lib.register_schematic" => self.cmd_lib_register_schematic(params),
             "lib.register_generator" => self.cmd_lib_register_generator(params),

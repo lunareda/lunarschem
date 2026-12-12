@@ -16,6 +16,7 @@ use ferroschem_render::Camera2d;
 use serde_json::{Value, json};
 
 use crate::app::FerroSchemUi;
+use crate::app::saving::SheetFile;
 use crate::app::types::{
     AppView, NetlistExportFormat, NetlistPreviewState, RibbonTab, UiConnectivityCache, UiNetDetails,
 };
@@ -34,24 +35,29 @@ pub enum PlatformRequest {
     ImportLibraryFolder,
     /// Re-open a document previously recorded in the Start/Home page `Recent` list.
     OpenRecent { id: String },
-    /// Save `tab_id` directly to its known `path` with the serialized document `text`.
+    /// Save `tab_id` directly to its known `path` with the serialized top sheet `text`,
+    /// and each edited subcircuit sheet in `sheets` to its own file.
     ///
     /// The host answers this and [`Self::SaveFileAsDialog`] with
-    /// [`FerroSchemUi::finish_save`] or [`FerroSchemUi::abandon_save`].
+    /// [`FerroSchemUi::finish_save`] or [`FerroSchemUi::abandon_save`], and
+    /// reports it written only once every file in it is.
     SaveFile {
         save_id: u64,
         tab_id: u64,
         path: String,
         format: String,
         text: String,
+        sheets: Vec<SheetFile>,
     },
     /// Prompt the user for a destination path for `tab_id`; the host resolves the format from
-    /// the chosen extension and calls [`FerroSchemUi::export_tab_text`] before writing.
+    /// the chosen extension and calls [`FerroSchemUi::export_tab_text`] before writing. Each
+    /// edited subcircuit sheet in `sheets` is saved to its own file, as for [`Self::SaveFile`].
     SaveFileAsDialog {
         save_id: u64,
         tab_id: u64,
         suggested_name: String,
         is_symbol: bool,
+        sheets: Vec<SheetFile>,
     },
     /// Prompt the user for a destination path and write the generated netlist (`SPICE`, `Verilog`, or `VHDL`).
     ExportNetlistDialog {

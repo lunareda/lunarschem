@@ -313,6 +313,33 @@ pub fn command_catalog() -> Vec<CommandMeta> {
             params_schema: json!({ "type": "object", "properties": {} }),
         },
         CommandMeta {
+            id: "doc.sheets.unsaved",
+            label: "List Unsaved Subcircuit Sheets",
+            category: "document",
+            mutates_document: false,
+            params_schema: json!({ "type": "object", "properties": {} }),
+        },
+        CommandMeta {
+            id: "doc.sheets.mark_saved",
+            label: "Mark Subcircuit Sheets Saved",
+            category: "document",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "names": { "type": "array", "items": { "type": "string" } }
+                },
+                "required": ["names"]
+            }),
+        },
+        CommandMeta {
+            id: "doc.subcircuit_refs",
+            label: "List Missing Subcircuit Sheets and Symbols",
+            category: "document",
+            mutates_document: false,
+            params_schema: json!({ "type": "object", "properties": {} }),
+        },
+        CommandMeta {
             id: "lib.register_symbol",
             label: "Register Library Symbol",
             category: "library",
@@ -1658,6 +1685,9 @@ impl Session {
             | "sch.instance.place"
             | "doc.referenced_symbols"
             | "doc.instances"
+            | "doc.sheets.unsaved"
+            | "doc.sheets.mark_saved"
+            | "doc.subcircuit_refs"
             | "net.list"
             | "net.inspect"
             | "net.highlight.add"

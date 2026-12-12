@@ -329,6 +329,7 @@ fn a_symbol_asks_for_an_fsym_name_and_a_symbol_file_keeps_its_xschem_format() ->
             tab_id,
             suggested_name,
             is_symbol,
+            ..
         },
     ] = requests.as_slice()
     else {

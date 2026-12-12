@@ -439,8 +439,10 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
                 tab_id,
                 path,
                 text,
+                sheets,
                 ..
             } => {
+                hosts.file.save_sheet_files(sheets);
                 hosts.file.dispatch_save_file(tab_id, save_id, path, text);
             }
             PlatformRequest::SaveFileAsDialog {
@@ -448,7 +450,9 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
                 tab_id,
                 suggested_name,
                 is_symbol,
+                sheets,
             } => {
+                hosts.file.save_sheet_files(sheets);
                 hosts
                     .file
                     .dispatch_save_as(ui, tab_id, save_id, suggested_name, is_symbol);

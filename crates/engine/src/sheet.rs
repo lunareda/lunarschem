@@ -23,29 +23,23 @@ pub(crate) struct HierarchyEntry {
     pub(crate) history: History,
     pub(crate) highlighted_nets: BTreeMap<String, u8>,
     pub(crate) child_library_key: String,
+    /// The entry at which this level's own sheet matched its file; `None`
+    /// when it did not on arrival. Unused at the top level, whose mark the
+    /// host keeps.
+    pub(crate) sheet_saved: Option<EntryId>,
 }
 
 impl Session {
     /// Whether the whole document reads as it did when the root sheet's entry
-    /// `id` was current: the root sheet stands on `id`, no level below it has
-    /// been edited, and no edited child has been left by ascending since the
-    /// document was loaded.
+    /// `id` was current: the root sheet stands on `id`, and every child sheet
+    /// matches its own file (none was left by ascending with edits that are in
+    /// no file, and no level below the top changed since it was saved).
     ///
-    /// The saved mark is always a root entry: a tab's file holds the top sheet,
-    /// and saving is refused below it (`plan/STATUS.md`, data loss bug, step 1).
-    /// Child edits kept in the library on the way up are in no file, so they
-    /// read as changed until the document is loaded again.
+    /// The saved mark is always a root entry: a tab's file holds the top
+    /// sheet, and child sheets are saved to their own files (`sheet_files.rs`).
     #[must_use]
     pub fn matches_history_entry(&self, id: EntryId) -> bool {
-        if self.child_edits_kept {
-            return false;
-        }
-        let Some((root, between)) = self.hierarchy_stack.split_first() else {
-            return self.history.current_id() == Some(id);
-        };
-        self.history.is_at_origin()
-            && between.iter().all(|level| level.history.is_at_origin())
-            && root.history.current_id() == Some(id)
+        self.child_sheets_saved() && self.top_history_id() == Some(id)
     }
 
     /// The root sheet's current history entry: the mark to keep when the
@@ -79,7 +73,8 @@ impl Session {
     /// The document was replaced: nothing that belonged to the old one survives.
     fn start_new_generation(&mut self) {
         self.document_generation = self.document_generation.saturating_add(1);
-        self.child_edits_kept = false;
+        self.unsaved_sheets.clear();
+        self.sheet_saved = None;
         // Results belong to the document that was simulated.
         self.drop_sim_results();
     }
@@ -449,8 +444,9 @@ impl Session {
         let next_doc = Document::Schematic(target.schematic.clone());
         let next_name = target.name;
         let child_selection = SelectionSet::default();
+        let child_entry = EntryId::fresh();
         let child_history = History::new(HistoryEntry {
-            id: EntryId::fresh(),
+            id: child_entry,
             label: format!("Descend {inst_label}"),
             command_id: "hier.descend".to_owned(),
             is_group: false,
@@ -466,6 +462,10 @@ impl Session {
         let prev_sel = std::mem::replace(&mut self.selection, child_selection);
         let prev_hist = std::mem::replace(&mut self.history, child_history);
         let prev_hl = std::mem::replace(&mut self.highlighted_nets, child_highlights);
+        // A sheet left earlier with edits that are in no file does not match it.
+        let child_saved =
+            (!self.unsaved_sheets.contains(&child_library_key)).then_some(child_entry);
+        let prev_saved = std::mem::replace(&mut self.sheet_saved, child_saved);
         self.hierarchy_stack.push(HierarchyEntry {
             document: prev_doc,
             document_name: prev_name,
@@ -475,6 +475,7 @@ impl Session {
             history: prev_hist,
             highlighted_nets: prev_hl,
             child_library_key,
+            sheet_saved: prev_saved,
         });
         self.bump_document_revision();
 
@@ -490,7 +491,13 @@ impl Session {
             .hierarchy_stack
             .pop()
             .ok_or_else(|| EngineError::InvalidParams("already at root schematic sheet".into()))?;
-        self.child_edits_kept |= !self.history.is_at_origin();
+        // The child goes back into the library; its edits stay listed until
+        // a host writes its file.
+        if self.history.current_id() == self.sheet_saved {
+            self.unsaved_sheets.remove(&parent.child_library_key);
+        } else {
+            self.unsaved_sheets.insert(parent.child_library_key.clone());
+        }
         let child_sch_opt = self.document.as_schematic().cloned();
         if let Some(child_sch) = &child_sch_opt {
             self.library
@@ -516,6 +523,7 @@ impl Session {
         parent.selection.sanitize(&self.document);
         self.selection = parent.selection;
         self.history = parent.history;
+        self.sheet_saved = parent.sheet_saved;
         self.highlighted_nets = next_highlights;
         self.bump_document_revision();
         Ok(json!({
@@ -698,3 +706,5 @@ mod tests {
 
 #[cfg(test)]
 mod sheet_tests;
+
+mod sheet_files;

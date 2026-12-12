@@ -7,21 +7,39 @@
 //! a document counts, and only a written one can close its tab. A host that
 //! never answers leaves the tab open and changed. A browser download, which
 //! nothing confirms, is answered with [`FerroSchemUi::finish_download`].
+//!
+//! A tab's file holds its top sheet. Each subcircuit sheet edited by descending
+//! is saved to its own file, as xschem does: a save carries those sheets in
+//! `sheets`, and once the host has written them all they read as saved too.
 
 use ferroschem_core::Document;
 use ferroschem_engine::Session;
+use serde_json::{Value, json};
 
 use crate::app::FerroSchemUi;
 use crate::app::tabs::{PlatformRequest, TabSlot, file_name_from_path, infer_export_format};
 use crate::components::toast::Severity;
 
+/// One edited subcircuit sheet to save to its own file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SheetFile {
+    /// The name the hierarchy refers to the sheet by, such as `subcell.sch`. The
+    /// host saves it to the file it was loaded from, found by this name.
+    pub name: String,
+    /// `xschem` or `native`, by the name's extension.
+    pub format: String,
+    pub text: String,
+}
+
 /// The newest save of one document still waiting for the host's answer.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(crate) struct PendingSave {
     save_id: u64,
     /// Which document the tab held, and in which state, when Save was pressed.
     generation: u64,
     revision: u64,
+    /// The subcircuit sheets the save carries.
+    sheets: Vec<String>,
     /// Close the tab once this save is written.
     pub(crate) close: bool,
 }
@@ -38,6 +56,48 @@ impl FerroSchemUi {
             }
             _ => None,
         })
+    }
+
+    /// Session of `tab_id`, active or not, to change.
+    fn tab_session_mut(&mut self, tab_id: u64) -> Option<&mut Session> {
+        if self.active_tab_id == tab_id {
+            return Some(&mut self.session);
+        }
+        self.tabs.iter_mut().find_map(|slot| match slot {
+            TabSlot::Inactive(tab) if tab.id == tab_id => Some(&mut tab.session),
+            _ => None,
+        })
+    }
+
+    /// The subcircuit sheets of `tab_id` whose edits are in no file.
+    ///
+    /// # Errors
+    /// The tab is gone, or the session's answer is not the expected list.
+    pub fn unsaved_sheets(&mut self, tab_id: u64) -> Result<Vec<SheetFile>, String> {
+        let session = self
+            .tab_session_mut(tab_id)
+            .ok_or_else(|| format!("tab {tab_id} no longer exists"))?;
+        let list = session
+            .execute("doc.sheets.unsaved", &Value::Null)
+            .map_err(|e| e.to_string())?;
+        let field = |sheet: &Value, key: &str| {
+            sheet
+                .get(key)
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .ok_or_else(|| format!("doc.sheets.unsaved returned a sheet without `{key}`"))
+        };
+        list.as_array()
+            .ok_or_else(|| "doc.sheets.unsaved returned no list".to_owned())?
+            .iter()
+            .map(|sheet| {
+                Ok(SheetFile {
+                    name: field(sheet, "name")?,
+                    format: field(sheet, "format")?,
+                    text: field(sheet, "text")?,
+                })
+            })
+            .collect()
     }
 
     /// Mark `tab_id` as cleanly saved (optionally updating its path and display filename).
@@ -81,10 +141,10 @@ impl FerroSchemUi {
 
     /// Save `tab_id` without switching to it, and close it if `close` and the
     /// host reports that the file was written.
+    ///
+    /// Works at any level of the hierarchy: the top sheet goes to the tab's
+    /// file and each edited subcircuit sheet to its own.
     pub(crate) fn save_tab(&mut self, tab_id: u64, close: bool) {
-        if self.refuse_save_below_top(tab_id) {
-            return;
-        }
         let Some((_, source_path)) = self.tab_document(tab_id) else {
             return;
         };
@@ -93,15 +153,19 @@ impl FerroSchemUi {
             return;
         };
         let format = infer_export_format(&path).to_owned();
-        match self.export_tab_text(tab_id, &format) {
-            Ok(text) => {
-                if let Some(save_id) = self.begin_save(tab_id, close) {
+        let exported = self
+            .export_tab_text(tab_id, &format)
+            .and_then(|text| Ok((text, self.unsaved_sheets(tab_id)?)));
+        match exported {
+            Ok((text, sheets)) => {
+                if let Some(save_id) = self.begin_save(tab_id, close, &sheets) {
                     self.platform_requests.push(PlatformRequest::SaveFile {
                         save_id,
                         tab_id,
                         path,
                         format,
                         text,
+                        sheets,
                     });
                 }
             }
@@ -114,9 +178,17 @@ impl FerroSchemUi {
     }
 
     fn save_tab_as(&mut self, tab_id: u64, close: bool) {
-        if self.refuse_save_below_top(tab_id) {
+        if self.refuse_save_as_below_top(tab_id) {
             return;
         }
+        let sheets = match self.unsaved_sheets(tab_id) {
+            Ok(sheets) => sheets,
+            Err(err) => {
+                self.pending_saves.remove(&tab_id);
+                self.report_error(err);
+                return;
+            }
+        };
         let Some((session, _)) = self.tab_document(tab_id) else {
             return;
         };
@@ -130,22 +202,23 @@ impl FerroSchemUi {
             .document_name
             .clone()
             .unwrap_or_else(|| default_name.to_owned());
-        if let Some(save_id) = self.begin_save(tab_id, close) {
+        if let Some(save_id) = self.begin_save(tab_id, close, &sheets) {
             self.platform_requests
                 .push(PlatformRequest::SaveFileAsDialog {
                     save_id,
                     tab_id,
                     suggested_name,
                     is_symbol,
+                    sheets,
                 });
         }
     }
 
-    /// Refuse to save `tab_id` while it shows a subcircuit, and say why.
+    /// Refuse Save As for `tab_id` while it shows a subcircuit, and say why.
     ///
-    /// Saving there wrote the child sheet over the parent's file. Until each
-    /// sheet is saved to its own file, saving works only on the top sheet.
-    fn refuse_save_below_top(&mut self, tab_id: u64) -> bool {
+    /// Save As names the tab's file, which holds the top sheet; asked inside a
+    /// child it would read as naming the child. Plain Save works there.
+    fn refuse_save_as_below_top(&mut self, tab_id: u64) -> bool {
         let below_top = self
             .tab_document(tab_id)
             .is_some_and(|(session, _)| !session.hier_path().is_empty());
@@ -154,24 +227,26 @@ impl FerroSchemUi {
             self.pending_saves.remove(&tab_id);
             self.toasts.push(
                 Severity::Warning,
-                "Go up to the top sheet to save this document.",
+                "Go up to the top sheet to choose where to save this document.",
             );
         }
         below_top
     }
 
     /// Record a new save of `tab_id`, replacing any earlier one.
-    fn begin_save(&mut self, tab_id: u64, close: bool) -> Option<u64> {
+    fn begin_save(&mut self, tab_id: u64, close: bool, sheets: &[SheetFile]) -> Option<u64> {
         let (session, _) = self.tab_document(tab_id)?;
+        let save_id = self.next_save_id;
         let pending = PendingSave {
-            save_id: self.next_save_id,
+            save_id,
             generation: session.document_generation(),
             revision: session.document_revision(),
+            sheets: sheets.iter().map(|sheet| sheet.name.clone()).collect(),
             close,
         };
         self.next_save_id = self.next_save_id.saturating_add(1);
         self.pending_saves.insert(tab_id, pending);
-        Some(pending.save_id)
+        Some(save_id)
     }
 
     /// Take the record of `save_id`, if it is still the newest save of `tab_id`.
@@ -198,13 +273,24 @@ impl FerroSchemUi {
             return false;
         }
         let unchanged = session.document_revision() == pending.revision;
-        // Inside a subcircuit only that sheet was written, not its parents.
-        let at_top = session.hier_path().is_empty();
         self.mark_tab_saved(tab_id, path);
         if !unchanged {
             self.mark_tab_changed(tab_id);
-        } else if pending.close
-            && at_top
+            return true;
+        }
+        if let Some(session) = self.tab_session_mut(tab_id)
+            && let Err(err) =
+                session.execute("doc.sheets.mark_saved", &json!({ "names": pending.sheets }))
+        {
+            self.report_error(err.to_string());
+        }
+        // Only a tab whose every sheet is in a file closes.
+        let saved = self
+            .tab_summaries()
+            .iter()
+            .any(|tab| tab.id == tab_id && !tab.dirty);
+        if pending.close
+            && saved
             && let Some(index) = self.find_tab_index_by_id(tab_id)
         {
             self.close_tab(index);
