@@ -623,8 +623,10 @@ The waveform toolbar with icons and menus, also agreed in this round, is
   heights and widths (`UiMetrics::from_ui_size`) follow the base. Desktop stores `ui_font_size` in
   `prefs.json`, web in `prefs_v1`.
 - **Change:**
-  - Headers are too big: lower the heading scales a little, page heading about 1.35x and panel title
-    about 1.12x (tuned by screenshot), section heading unchanged.
+  - Panel titles are too big (user, 2026-12-12: the side panel titles such as Browser and Inspector):
+    the panel title scale drops from 1.2x to about 1.12x (tuned by screenshot), for every panel and dialog
+    title that uses `panel_title_style`. The top bar text, page headings and section headings stay as
+    they are.
   - Default base size 13 pt, plus a "Compact" option at 12 pt that also tightens spacing and bar heights.
   - A slider for the base size from 10 to 15 pt in 0.5 pt steps, with the value shown, replacing the
     presets. The caption floor drops so 10 pt still reads as smaller than labels.
@@ -638,7 +640,7 @@ The waveform toolbar with icons and menus, also agreed in this round, is
     of the list with a plain label such as "egui default (Ubuntu Light)"; Inter, IBM Plex Sans and
     JetBrains Mono stay selectable. The code font stays JetBrains Mono. egui ships only the Light weight,
     so headings drawn in this font have no semibold (`typography.rs` maps its bold family to
-    `Ubuntu-Light` too); step 1's screenshot check confirms headers still stand out (open question 6).
+    `Ubuntu-Light` too); step 1's screenshot check confirms headers still stand out (open question 5).
   - Licence: the egui default fonts are already in every build but have no row in `ATTRIBUTION.md`. Add
     one for `epaint_default_fonts`: Ubuntu Light (Ubuntu Font Licence 1.0), Hack (MIT plus the Bitstream
     Vera licence), Noto Emoji (SIL OFL 1.1) and the emoji icon font (MIT), and ship the Ubuntu Font
@@ -655,13 +657,12 @@ The waveform toolbar with icons and menus, also agreed in this round, is
   rows with Auto and a slider (phase 9.3 row style). 4. Desktop and web prefs fields and the one-time
   migration.
 - **Open questions:**
-  1. Which headers did the user mean: page and panel titles (planned), the top bar's text, or both?
-  2. Slider ranges for the individual sizes: labels 10 to 15, sub-headers 11 to 18, headers 12 to 22?
-  3. Should the code font size get the same slider (11 to 18 today)?
-  4. Does Compact also shrink icons, or only text and spacing?
-  5. Saved prefs cannot tell a user who picked Inter from one who kept the default: move everyone on
+  1. Slider ranges for the individual sizes: labels 10 to 15, sub-headers 11 to 18, headers 12 to 22?
+  2. Should the code font size get the same slider (11 to 18 today)?
+  3. Does Compact also shrink icons, or only text and spacing?
+  4. Saved prefs cannot tell a user who picked Inter from one who kept the default: move everyone on
      Inter to the new default (planned), or only new installs?
-  6. With egui's single Light weight, are headers distinct enough, or should the app bundle the
+  5. With egui's single Light weight, are headers distinct enough, or should the app bundle the
      matching Ubuntu Medium (same licence) for headings?
 
 ### Order and tests
