@@ -631,19 +631,25 @@ The waveform toolbar with icons and menus, also agreed in this round, is
   - Individual sizes for labels (body text), headers (page headings and panel titles) and sub-headers
     (section headings). Each is "Auto" (follows the base and the scales above) or a size the user sets
     with its own slider. Sizes only, no colours. "Reset to defaults" goes back to Auto at 13 pt.
-  - Default UI font: "JetBrains Mono (Fixed UI)" (`UiFontFamily::JetBrainsMono`, the bundled OFL
-    JetBrains Mono, regular and semibold) replaces Inter (`UiFontFamily::Inter`, today's `#[default]`) as
-    the default UI font; the user said it looks better in the app. The label drops "(Fixed UI)" and the
-    option moves to the top of the list; Inter, IBM Plex Sans and Classic stay selectable. The code font
-    stays JetBrains Mono. Mono text is wider, so step 1's screenshot check covers bars, menus and panel
-    headers at 13 pt for overflow.
+  - Default UI font (user, typed 2026-12-12: "egui font face"): egui's own built-in proportional font,
+    today's "Classic egui (Ubuntu)" option (`UiFontFamily::ClassicEgui`, the `Ubuntu-Light` face that
+    egui 0.31 ships in `epaint_default_fonts`), replaces Inter (`UiFontFamily::Inter`, today's
+    `#[default]`) as the default UI font; the user said it looks better in the app. It moves to the top
+    of the list with a plain label such as "egui default (Ubuntu Light)"; Inter, IBM Plex Sans and
+    JetBrains Mono stay selectable. The code font stays JetBrains Mono. egui ships only the Light weight,
+    so headings drawn in this font have no semibold (`typography.rs` maps its bold family to
+    `Ubuntu-Light` too); step 1's screenshot check confirms headers still stand out (open question 6).
+  - Licence: the egui default fonts are already in every build but have no row in `ATTRIBUTION.md`. Add
+    one for `epaint_default_fonts`: Ubuntu Light (Ubuntu Font Licence 1.0), Hack (MIT plus the Bitstream
+    Vera licence), Noto Emoji (SIL OFL 1.1) and the emoji icon font (MIT), and ship the Ubuntu Font
+    Licence text with the other font notices; About credits it with the bundled fonts.
 - **Persistence and migration:** new fields `label_font_size`, `header_font_size`,
   `sub_header_font_size` (absent or invalid means Auto) and `compact`, next to `ui_font_size`. A stored
   `ui_font_size` of 14, the old default, becomes 13 once (a prefs version number marks it done); other
   stored sizes are clamped into 10 to 15. In the same one-time step a stored UI font of `inter`, the old
-  default, becomes `jetbrains_mono`; any other stored font is kept.
-- **Steps:** 1. New scales, the 13 pt default and JetBrains Mono as the default UI font in
-  `typography.rs`; check every bar, panel header and the
+  default, becomes `classic_egui`; any other stored font is kept.
+- **Steps:** 1. New scales, the 13 pt default and egui's built-in font as the default UI font in
+  `typography.rs`, plus the `ATTRIBUTION.md` row; check every bar, panel header and the
   start page at 10, 13 and 15 pt. 2. `TypographyConfig` gains the three overrides and `compact`;
   `apply` and `UiMetrics` use them. 3. Preferences > Typography: base slider, Compact toggle, three size
   rows with Auto and a slider (phase 9.3 row style). 4. Desktop and web prefs fields and the one-time
@@ -655,6 +661,8 @@ The waveform toolbar with icons and menus, also agreed in this round, is
   4. Does Compact also shrink icons, or only text and spacing?
   5. Saved prefs cannot tell a user who picked Inter from one who kept the default: move everyone on
      Inter to the new default (planned), or only new installs?
+  6. With egui's single Light weight, are headers distinct enough, or should the app bundle the
+     matching Ubuntu Medium (same licence) for headings?
 
 ### Order and tests
 Do 9.1 to 9.7 in order; each is one or two commits. Tests stay within the `AGENTS.md` budget: one for the
