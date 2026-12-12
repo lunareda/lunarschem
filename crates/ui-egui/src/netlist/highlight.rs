@@ -2,8 +2,6 @@
 //! Pure-Rust theme-aware syntax highlighting and line-number formatting for the
 //! floating Netlist Preview (`SPICE`, `Verilog`, and `VHDL`).
 
-use std::fmt::Write as _;
-
 use egui::text::LayoutJob;
 use egui::{Color32, FontId, TextFormat};
 
@@ -52,21 +50,6 @@ impl HighlightPalette {
             }
         }
     }
-}
-
-/// Build right-aligned monospace line numbers (`1..=line_count`) for the netlist gutter.
-#[must_use]
-pub fn format_line_numbers(line_count: usize) -> String {
-    let total = line_count.max(1);
-    let width = total.to_string().len();
-    let mut out = String::with_capacity(total.saturating_mul(width + 1));
-    for idx in 1..=total {
-        if idx > 1 {
-            out.push('\n');
-        }
-        let _ = write!(out, "{idx:>width$}");
-    }
-    out
 }
 
 /// Build a syntax-highlighted [`LayoutJob`] for `text` using the active [`UiTheme`].
@@ -573,12 +556,5 @@ mod tests {
         let light = HighlightPalette::from_theme(&UiTheme::from_id(UiThemeId::FerroLight));
         assert_ne!(dark.keyword, light.keyword);
         assert_ne!(dark.number, light.number);
-    }
-
-    #[test]
-    fn formats_right_aligned_line_numbers() {
-        assert_eq!(format_line_numbers(0), "1");
-        assert_eq!(format_line_numbers(3), "1\n2\n3");
-        assert_eq!(format_line_numbers(10).lines().next(), Some(" 1"));
     }
 }

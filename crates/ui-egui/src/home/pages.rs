@@ -4,6 +4,8 @@
 
 use crate::app::types::RecentDocEntry;
 use crate::app::{AppView, FerroSchemUi, ShellLayoutSnapshot};
+use crate::components::search_box::SearchBox;
+use crate::components::segmented::Segmented;
 use crate::home::samples::{BuiltinSample, SampleCategory, builtin_samples};
 use crate::home::thumbs::{ExampleFilter, PreviewCardSpec, render_preview_card_grid};
 use crate::style::icons::{IconId, icon_label_button};
@@ -140,14 +142,10 @@ pub(crate) fn show_home_recents(
 
     ui.horizontal_wrapped(|ui| {
         let search_w = (ui.available_width() - 120.0).clamp(160.0, 360.0);
-        ui.add(
-            egui::TextEdit::singleline(&mut ui_state.home_ui.recents_query)
-                .desired_width(search_w)
-                .hint_text("Filter recent schematics & symbols..."),
-        );
-        if !ui_state.home_ui.recents_query.is_empty() && ui.button("Clear").clicked() {
-            ui_state.home_ui.recents_query.clear();
-        }
+        SearchBox::new(&mut ui_state.home_ui.recents_query)
+            .hint("Filter recent schematics & symbols...")
+            .width(search_w)
+            .show(ui, theme);
         ui.label(muted_caption(
             format!("{} item(s)", ui_state.recent_docs.len()),
             theme,
@@ -229,21 +227,16 @@ pub(crate) fn show_home_examples(
 
     ui.horizontal_wrapped(|ui| {
         let search_w = (ui.available_width() - 260.0).clamp(160.0, 320.0);
-        ui.add(
-            egui::TextEdit::singleline(&mut ui_state.home_ui.examples_query)
-                .desired_width(search_w)
-                .hint_text("Search examples..."),
-        );
-        if !ui_state.home_ui.examples_query.is_empty() && ui.button("Clear").clicked() {
-            ui_state.home_ui.examples_query.clear();
-        }
-        for filter in ExampleFilter::all() {
-            if ui
-                .selectable_label(ui_state.home_ui.examples_filter == filter, filter.label())
-                .clicked()
-            {
-                ui_state.home_ui.examples_filter = filter;
-            }
+        SearchBox::new(&mut ui_state.home_ui.examples_query)
+            .hint("Search examples...")
+            .width(search_w)
+            .show(ui, theme);
+        let filters = Segmented::new(Some(ui_state.home_ui.examples_filter))
+            .single_line()
+            .options(ExampleFilter::all().map(|filter| (filter, filter.label())))
+            .show(ui, theme);
+        if let Some(filter) = filters.picked {
+            ui_state.home_ui.examples_filter = filter;
         }
     });
     ui.add_space(10.0);

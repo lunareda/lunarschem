@@ -20,6 +20,7 @@ use crate::app::tabs::PlatformRequest;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::assistant::proposal_diff::show_pending_proposals;
 use crate::components::panel::{PanelFrame, PanelId, PanelView, SlotRoom, slots_fit_header};
+use crate::components::select::Select;
 use crate::style::theme::UiTheme;
 use crate::style::typography::section_heading;
 
@@ -477,20 +478,12 @@ fn show_settings_section(
     ui.horizontal(|ui| {
         ui.label(RichText::new("Provider:").color(theme.text_muted));
         let mut provider = ui_state.assistant.session.config.provider;
-        egui::ComboBox::from_id_salt("ai_provider_combo")
-            .selected_text(provider_label(provider))
-            .show_ui(ui, |ui| {
-                ui.selectable_value(
-                    &mut provider,
-                    ProviderKind::OpenAiCompatible,
-                    provider_label(ProviderKind::OpenAiCompatible),
-                );
-                ui.selectable_value(
-                    &mut provider,
-                    ProviderKind::Anthropic,
-                    provider_label(ProviderKind::Anthropic),
-                );
-            });
+        Select::new("ai_provider_combo", &mut provider)
+            .options(
+                [ProviderKind::OpenAiCompatible, ProviderKind::Anthropic]
+                    .map(|kind| (kind, provider_label(kind))),
+            )
+            .show(ui);
         ui_state.assistant.session.config.provider = provider;
         layout.register("ai.settings.provider");
     });

@@ -107,6 +107,8 @@ pub struct FerroSchemUi {
     pub(crate) pointer_held: bool,
     pub command_palette_open: bool,
     pub command_palette_focus_pending: bool,
+    /// Row picked with the arrow keys in the command palette.
+    pub command_palette_selected: Option<usize>,
     pub command_palette_query: String,
     pub component_picker: ComponentPickerState,
     pub inspector_prop_drafts: BTreeMap<String, String>,
@@ -252,6 +254,7 @@ impl FerroSchemUi {
             pointer_held: false,
             command_palette_open: false,
             command_palette_focus_pending: false,
+            command_palette_selected: None,
             command_palette_query: String::new(),
             component_picker: ComponentPickerState::default(),
             inspector_prop_drafts: BTreeMap::new(),

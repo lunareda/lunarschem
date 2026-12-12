@@ -4,6 +4,7 @@
 use egui::{CornerRadius, Frame, Margin, RichText, Stroke};
 
 use crate::app::{FerroSchemUi, HomeSection, ShellLayoutSnapshot};
+use crate::components::search_box::SearchBox;
 use crate::home::status::muted_tag;
 use crate::style::theme::UiTheme;
 use crate::style::typography::{
@@ -28,14 +29,10 @@ pub(crate) fn show_home_shortcuts(
 
     ui.horizontal_wrapped(|ui| {
         let search_w = (ui.available_width() - 90.0).clamp(160.0, 320.0);
-        ui.add(
-            egui::TextEdit::singleline(&mut ui_state.home_ui.shortcuts_query)
-                .desired_width(search_w)
-                .hint_text("Filter shortcuts (wire, probe, zoom, undo...)"),
-        );
-        if !ui_state.home_ui.shortcuts_query.is_empty() && ui.button("Clear").clicked() {
-            ui_state.home_ui.shortcuts_query.clear();
-        }
+        SearchBox::new(&mut ui_state.home_ui.shortcuts_query)
+            .hint("Filter shortcuts (wire, probe, zoom, undo...)")
+            .width(search_w)
+            .show(ui, theme);
     });
     ui.add_space(10.0);
 

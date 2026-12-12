@@ -415,26 +415,6 @@ pub fn highlight_script_layout_job(
     job
 }
 
-/// Compute `(1-based logical line number, local galley Y offset)` pairs for every
-/// logical line start in `galley`, skipping soft-wrapped continuation rows.
-#[must_use]
-pub fn wrapped_line_number_offsets(galley: &egui::Galley) -> Vec<(usize, f32)> {
-    let mut out = Vec::new();
-    let mut line_no = 1usize;
-    for (idx, row) in galley.rows.iter().enumerate() {
-        let is_new_logical_line = idx == 0
-            || galley
-                .rows
-                .get(idx - 1)
-                .is_some_and(|prev| prev.ends_with_newline);
-        if is_new_logical_line {
-            out.push((line_no, row.rect.min.y));
-            line_no += 1;
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -474,7 +454,7 @@ mod tests {
                 "expected soft wrap, got {} rows",
                 galley.rows.len()
             );
-            let offsets = wrapped_line_number_offsets(&galley);
+            let offsets = crate::components::code_view::line_starts(&galley);
             let nums: Vec<usize> = offsets.iter().map(|(n, _)| *n).collect();
             assert_eq!(nums, vec![1, 2, 3]);
             assert!(offsets[2].1 > offsets[1].1);

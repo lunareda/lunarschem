@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Floating `Search commands [S]` command palette backed by `Session::execute("cmd.list", ...)`.
 
-use egui::{Align, Id, Key, Layout, Rect, TextEdit, Vec2};
+use egui::{Align, Id, Layout, Rect};
 use serde::Deserialize;
 use serde_json::Value;
 
 use crate::app::{FerroSchemUi, ShellLayoutSnapshot};
 use crate::components::overlay::Overlay;
-use crate::style::icons::{IconId, icon_button, paint_icon};
+use crate::components::search_box::SearchBox;
+use crate::components::select_list::{ListRow, SelectList};
+use crate::components::status::empty_state;
+use crate::style::icons::{IconId, icon_button};
 use crate::style::theme::UiTheme;
-use crate::style::typography::muted_caption;
 
 #[derive(Debug, Clone, Deserialize)]
 struct PaletteEntry {
@@ -57,26 +59,18 @@ pub fn show_command_palette(
         .backdrop(true)
         .show(ctx, theme, |ui| {
             ui.set_width(width);
+            let mut keyboard_run = None;
             ui.horizontal(|ui| {
-                let (icon_rect, _) =
-                    ui.allocate_exact_size(Vec2::splat(16.0), egui::Sense::hover());
-                paint_icon(ui.painter(), icon_rect, IconId::Search, theme.accent);
-                let input_resp = ui.add(
-                    TextEdit::singleline(&mut ui_state.command_palette_query)
-                        .hint_text("Type a command id, label, or category...")
-                        .desired_width(width - 68.0),
-                );
-                if ui_state.command_palette_focus_pending {
-                    input_resp.request_focus();
-                    ui_state.command_palette_focus_pending = false;
+                let search = SearchBox::new(&mut ui_state.command_palette_query)
+                    .hint("Type a command id, label, or category...")
+                    .width(width - 40.0)
+                    .focus_pending(&mut ui_state.command_palette_focus_pending)
+                    .keep_text_on_escape()
+                    .show(ui, theme);
+                if search.changed {
+                    ui_state.command_palette_selected = None;
                 }
-                layout.register("palette.input");
-
-                if ui.input(|i| i.key_pressed(Key::Enter))
-                    && let Some(first_enabled) = filtered.iter().find(|e| e.enabled)
-                {
-                    run_id = Some(first_enabled.id.clone());
-                }
+                layout.register_rect("palette.input", search.rect);
 
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if icon_button(ui, IconId::Close, "Close [Esc]", theme.text_muted, true)
@@ -87,43 +81,55 @@ pub fn show_command_palette(
                     layout.register("palette.close");
                 });
             });
-
             ui.separator();
             egui::ScrollArea::vertical()
                 .id_salt("command_palette_scroll")
                 .max_height(280.0)
                 .show(ui, |ui| {
                     if filtered.is_empty() {
-                        ui.label(muted_caption("No matching commands.", theme));
+                        empty_state(ui, "No matching commands", "Try another word.", theme);
                         return;
                     }
+                    let labels: Vec<String> = filtered
+                        .iter()
+                        .map(|e| format!("{}  [{}]", e.label, e.id))
+                        .collect();
+                    let rows: Vec<ListRow<'_>> = filtered
+                        .iter()
+                        .zip(&labels)
+                        .map(|(e, label)| {
+                            ListRow::new(label).trailing(&e.category).enabled(e.enabled)
+                        })
+                        .collect();
+                    let list = SelectList::new(ui_state.command_palette_selected)
+                        .keyboard(true)
+                        .activate_on_click()
+                        .show(ui, theme, &rows, |_, _| {});
+                    if let Some(index) = list.selected {
+                        ui_state.command_palette_selected = Some(index);
+                    }
+                    keyboard_run = list
+                        .activated
+                        .and_then(|i| filtered.get(i))
+                        .map(|e| e.id.clone());
                     for entry in &filtered {
-                        ui.add_enabled_ui(entry.enabled, |ui| {
-                            ui.horizontal(|ui| {
-                                let row_resp = ui.selectable_label(
-                                    false,
-                                    format!("{}  [{}]", entry.label, entry.id),
-                                );
-                                if row_resp.clicked() {
-                                    run_id = Some(entry.id.clone());
-                                }
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    ui.label(muted_caption(&entry.category, theme));
-                                });
-                            });
-                        });
                         layout.register(format!("palette.item.{}", entry.id));
                     }
                 });
+            if keyboard_run.is_some() {
+                run_id = keyboard_run;
+            }
         });
 
     if let Some(id) = run_id {
         ui_state.execute_palette_command(&id);
         ui_state.command_palette_open = false;
         ui_state.command_palette_query.clear();
+        ui_state.command_palette_selected = None;
     } else if close || overlay.clicked_outside {
         ui_state.command_palette_open = false;
         ui_state.command_palette_query.clear();
+        ui_state.command_palette_selected = None;
     }
 }
 

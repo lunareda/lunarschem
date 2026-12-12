@@ -1,6 +1,6 @@
 # UI Component Library Plan (`crates/ui-egui`)
 
-Status: **Phases 1, 1.5 and 2 and the small session done (2026-12-12)**. Next: the data loss bug in `STATUS.md`, then schematic windows.
+Status: **Phases 1, 1.5, 2 and 3, the small session, the data loss bug and schematic windows done (2026-12-12)**. Next: phase 4.
 Branch scope (user, 2026-12-12): every open item in `STATUS.md` up to and including phase 4, then phase 5
 (toolbar redesign), phase 6 (start page), phase 7 (default theme), phase 8 (advanced waveform viewer) and phase 9 (UI polish). M11 (layout viewer, DRC/LVS/PEX) is out of scope for this branch.
 Branch: `refactor/ui-components`.

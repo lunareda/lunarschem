@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use egui::{Align, Id, Key, Layout, Rect, RichText, Stroke, TextEdit, Vec2};
+use egui::{Align, Id, Layout, Rect, RichText, Stroke, TextEdit, Vec2};
 use ferroschem_core::{Document, EmptyResolver, SymbolResolver};
 use ferroschem_engine::{CatalogEntry, LibraryInfo};
 use ferroschem_render::{Camera2d, LayerPalette, Scene2d, SceneOptions, ViewportRect};
@@ -16,7 +16,10 @@ use crate::app::FerroSchemUi;
 use crate::app::types::{ActiveTool, AppView, ShellLayoutSnapshot};
 use crate::canvas::paint::{paint_item, to_color32};
 use crate::components::overlay::Overlay;
-use crate::style::icons::{IconId, icon_button, paint_icon};
+use crate::components::search_box::SearchBox;
+use crate::components::select_list::{ListRow, SelectList};
+use crate::components::status::empty_state;
+use crate::style::icons::{IconId, icon_button};
 use crate::style::theme::UiTheme;
 use crate::style::typography::{muted_caption, section_heading};
 
@@ -201,20 +204,14 @@ pub fn show_component_picker(
 
             // Top bar: Search + Import Library + Pin + Close.
             ui.horizontal(|ui| {
-                let (icon_rect, _) =
-                    ui.allocate_exact_size(Vec2::splat(16.0), egui::Sense::hover());
-                paint_icon(ui.painter(), icon_rect, IconId::Search, theme.accent);
-                let search_w = (width - 270.0).max(110.0);
-                let search_resp = ui.add(
-                    TextEdit::singleline(&mut ui_state.component_picker.query)
-                        .hint_text("Search components (res, nmos, sky130, opamp)...")
-                        .desired_width(search_w),
-                );
-                if ui_state.component_picker.focus_search_pending {
-                    search_resp.request_focus();
-                    ui_state.component_picker.focus_search_pending = false;
-                }
-                layout.register_rect("picker.search", search_resp.rect);
+                let search_w = (width - 250.0).max(130.0);
+                let search = SearchBox::new(&mut ui_state.component_picker.query)
+                    .hint("Search components (res, nmos, sky130, opamp)...")
+                    .width(search_w)
+                    .focus_pending(&mut ui_state.component_picker.focus_search_pending)
+                    .keep_text_on_escape()
+                    .show(ui, theme);
+                layout.register_rect("picker.search", search.response.rect);
 
                 let import_resp = ui
                     .button("Import Library...")
@@ -242,7 +239,6 @@ pub fn show_component_picker(
                 });
             });
 
-            handle_picker_keyboard(ui, &mut ui_state.component_picker, &mut place_symbol);
             ui.separator();
 
             let body_h = (height - 54.0).max(200.0);
@@ -281,35 +277,6 @@ pub fn show_component_picker(
     }
 }
 
-fn handle_picker_keyboard(
-    ui: &egui::Ui,
-    picker: &mut ComponentPickerState,
-    place_symbol: &mut Option<String>,
-) {
-    let down = ui.input(|i| i.key_pressed(Key::ArrowDown));
-    let up = ui.input(|i| i.key_pressed(Key::ArrowUp));
-    let enter = ui.input(|i| i.key_pressed(Key::Enter));
-
-    if (down || up) && !picker.cached_items.is_empty() {
-        let cur = picker
-            .selected_id
-            .as_deref()
-            .and_then(|id| picker.cached_items.iter().position(|e| e.id == id))
-            .unwrap_or(0);
-        let next = if down {
-            (cur + 1).min(picker.cached_items.len().saturating_sub(1))
-        } else {
-            cur.saturating_sub(1)
-        };
-        if let Some(item) = picker.cached_items.get(next) {
-            picker.selected_id = Some(item.id.clone());
-        }
-    }
-    if enter && let Some(id) = picker.selected_id.clone() {
-        *place_symbol = Some(id);
-    }
-}
-
 fn render_filter_column(
     ui: &mut egui::Ui,
     picker: &mut ComponentPickerState,
@@ -326,53 +293,79 @@ fn render_filter_column(
                 .max_height(body_h)
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    let all_resp = ui.selectable_label(picker.filter == PickerFilter::All, "All");
-                    if all_resp.clicked() {
-                        picker.filter = PickerFilter::All;
-                    }
-                    layout.register_rect("picker.filter.all", all_resp.rect);
-
-                    let fav_label = format!("Favorites ({})", picker.favorites.len());
-                    let fav_resp =
-                        ui.selectable_label(picker.filter == PickerFilter::Favorites, fav_label);
-                    if fav_resp.clicked() {
-                        picker.filter = PickerFilter::Favorites;
-                    }
-                    layout.register_rect("picker.filter.favorites", fav_resp.rect);
-
-                    let rec_label = format!("Recent ({})", picker.recent.len());
-                    let rec_resp =
-                        ui.selectable_label(picker.filter == PickerFilter::Recent, rec_label);
-                    if rec_resp.clicked() {
-                        picker.filter = PickerFilter::Recent;
-                    }
-                    layout.register_rect("picker.filter.recent", rec_resp.rect);
+                    let fixed = [
+                        (
+                            PickerFilter::All,
+                            "All".to_owned(),
+                            "picker.filter.all".to_owned(),
+                        ),
+                        (
+                            PickerFilter::Favorites,
+                            format!("Favorites ({})", picker.favorites.len()),
+                            "picker.filter.favorites".to_owned(),
+                        ),
+                        (
+                            PickerFilter::Recent,
+                            format!("Recent ({})", picker.recent.len()),
+                            "picker.filter.recent".to_owned(),
+                        ),
+                    ];
+                    filter_list(ui, picker, theme, layout, &fixed);
 
                     ui.add_space(6.0);
                     ui.label(section_heading("Categories", theme));
-                    for cat in picker.cached_categories.clone() {
-                        let active = picker.filter == PickerFilter::Category(cat.clone());
-                        let resp = ui.selectable_label(active, &cat);
-                        if resp.clicked() {
-                            picker.filter = PickerFilter::Category(cat.clone());
-                        }
-                        layout.register_rect(format!("picker.filter.cat.{cat}"), resp.rect);
-                    }
+                    let cats: Vec<_> = picker
+                        .cached_categories
+                        .iter()
+                        .map(|cat| {
+                            (
+                                PickerFilter::Category(cat.clone()),
+                                cat.clone(),
+                                format!("picker.filter.cat.{cat}"),
+                            )
+                        })
+                        .collect();
+                    filter_list(ui, picker, theme, layout, &cats);
 
                     ui.add_space(6.0);
                     ui.label(section_heading("Libraries", theme));
-                    for lib in picker.cached_libraries.clone() {
-                        let active = picker.filter == PickerFilter::Library(lib.name.clone());
-                        let label = format!("{} ({})", lib.name, lib.symbol_count);
-                        let resp = ui.selectable_label(active, label);
-                        if resp.clicked() {
-                            picker.filter = PickerFilter::Library(lib.name.clone());
-                        }
-                        layout.register_rect(format!("picker.filter.lib.{}", lib.name), resp.rect);
-                    }
+                    let libs: Vec<_> = picker
+                        .cached_libraries
+                        .iter()
+                        .map(|lib| {
+                            (
+                                PickerFilter::Library(lib.name.clone()),
+                                format!("{} ({})", lib.name, lib.symbol_count),
+                                format!("picker.filter.lib.{}", lib.name),
+                            )
+                        })
+                        .collect();
+                    filter_list(ui, picker, theme, layout, &libs);
                 });
         },
     );
+}
+
+/// One group of filters; picking a row sets the picker's filter.
+fn filter_list(
+    ui: &mut egui::Ui,
+    picker: &mut ComponentPickerState,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+    filters: &[(PickerFilter, String, String)],
+) {
+    let rows: Vec<ListRow<'_>> = filters
+        .iter()
+        .map(|(_, label, _)| ListRow::new(label))
+        .collect();
+    let current = filters.iter().position(|(f, _, _)| *f == picker.filter);
+    let list = SelectList::new(current).show(ui, theme, &rows, |_, _| {});
+    if let Some((filter, _, _)) = list.selected.and_then(|i| filters.get(i)) {
+        picker.filter = filter.clone();
+    }
+    for ((_, _, id), resp) in filters.iter().zip(&list.rows) {
+        layout.register_rect(id.clone(), resp.rect);
+    }
 }
 
 fn render_list_column(
@@ -398,18 +391,39 @@ fn render_list_column(
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     if picker.cached_items.is_empty() {
-                        ui.label(muted_caption("No matching components.", theme));
+                        empty_state(
+                            ui,
+                            "No matching components",
+                            "Try another word or filter.",
+                            theme,
+                        );
                         return;
                     }
-                    for entry in &picker.cached_items {
-                        let selected = picker.selected_id.as_deref() == Some(entry.id.as_str());
-                        let is_fav = picker.favorites.contains(&entry.id);
-                        ui.horizontal(|ui| {
-                            let star_label = if is_fav { "★" } else { "☆" };
-                            let star_color = if is_fav {
-                                theme.accent
+                    let labels: Vec<String> = picker
+                        .cached_items
+                        .iter()
+                        .map(|e| format!("{}  [{}]", e.name, e.category))
+                        .collect();
+                    let rows: Vec<ListRow<'_>> = labels.iter().map(|l| ListRow::new(l)).collect();
+                    let current = picker
+                        .selected_id
+                        .as_deref()
+                        .and_then(|id| picker.cached_items.iter().position(|e| e.id == id));
+                    let items = &picker.cached_items;
+                    let favorites = &picker.favorites;
+                    let list = SelectList::new(current).keyboard(true).show(
+                        ui,
+                        theme,
+                        &rows,
+                        |ui, index| {
+                            let Some(entry) = items.get(index) else {
+                                return;
+                            };
+                            let is_fav = favorites.contains(&entry.id);
+                            let (star_label, star_color) = if is_fav {
+                                ("★", theme.accent)
                             } else {
-                                theme.text_muted
+                                ("☆", theme.text_muted)
                             };
                             let fav_resp = ui
                                 .button(RichText::new(star_label).color(star_color))
@@ -418,21 +432,17 @@ fn render_list_column(
                                 *toggle_fav = Some(entry.id.clone());
                             }
                             layout.register_rect(format!("picker.fav.{}", entry.id), fav_resp.rect);
-
-                            let row_resp = ui.selectable_label(
-                                selected,
-                                format!("{}  [{}]", entry.name, entry.category),
-                            );
-                            if row_resp.clicked() {
-                                picker.selected_id = Some(entry.id.clone());
-                            }
-                            if row_resp.double_clicked() {
-                                picker.selected_id = Some(entry.id.clone());
-                                *place_symbol = Some(entry.id.clone());
-                            }
-                            layout
-                                .register_rect(format!("picker.item.{}", entry.id), row_resp.rect);
-                        });
+                        },
+                    );
+                    for (entry, resp) in picker.cached_items.iter().zip(&list.rows) {
+                        layout.register_rect(format!("picker.item.{}", entry.id), resp.rect);
+                    }
+                    if let Some(entry) = list.selected.and_then(|i| picker.cached_items.get(i)) {
+                        picker.selected_id = Some(entry.id.clone());
+                    }
+                    if let Some(entry) = list.activated.and_then(|i| picker.cached_items.get(i)) {
+                        picker.selected_id = Some(entry.id.clone());
+                        *place_symbol = Some(entry.id.clone());
                     }
                 });
         },

@@ -120,7 +120,7 @@ fn preferences_two_pane_switches_categories_and_restores_defaults() -> Result<()
     assert!(
         app.last_layout
             .registered_controls
-            .contains("prefs.font.ui.inter"),
+            .contains("prefs.font.ui"),
         "expected Typography detail controls after clicking category"
     );
 

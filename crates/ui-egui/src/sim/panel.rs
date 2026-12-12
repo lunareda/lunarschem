@@ -16,12 +16,16 @@ use crate::app::tabs::{PlatformRequest, suggested_netlist_name};
 use crate::app::types::{NetlistExportFormat, OpBadge, ShellLayoutSnapshot, SimRunStatus};
 use crate::canvas::probe::ProbeRequest;
 use crate::components::button::{ButtonVariant, UiButton};
+use crate::components::code_view::CodeView;
+use crate::components::form::Form;
 use crate::components::panel::PanelPlacement;
 use crate::components::panel::{PanelFrame, PanelId, PanelView};
+use crate::components::segmented::Segmented;
 use crate::components::toast::Severity;
 use crate::sim::corners::{ActiveCornerRun, PendingCornerRun};
 use crate::style::icons::{IconId, icon_label_button};
 use crate::style::theme::UiTheme;
+use crate::style::typography::code_font_id;
 use crate::waveform::state::WaveformUiState;
 
 /// Per-tab Quick-Sim UI state, parameter draft buffers, and cached DC operating point.
@@ -686,18 +690,17 @@ fn show_settings_and_status(
     // Analysis mode selector
     ui.horizontal_wrapped(|ui| {
         ui.label(RichText::new("Mode:").color(theme.text_muted));
-        for mode in ALL_ANALYSIS_MODES {
-            let selected = ui_state.sim_ui.mode == mode;
-            if ui
-                .selectable_label(selected, analysis_mode_label(mode))
-                .clicked()
-            {
-                ui_state.sim_ui.mode = mode;
-                let _ = ui_state.apply_sim_config_drafts();
-            }
+        let modes = Segmented::new(Some(ui_state.sim_ui.mode))
+            .options(ALL_ANALYSIS_MODES.map(|mode| (mode, analysis_mode_label(mode))))
+            .show(ui, theme);
+        if let Some(mode) = modes.picked {
+            ui_state.sim_ui.mode = mode;
+            let _ = ui_state.apply_sim_config_drafts();
+        }
+        for (mode, _) in &modes.options {
             layout.register(format!(
                 "sim.mode.{}",
-                analysis_mode_label(mode).trim_start_matches('.')
+                analysis_mode_label(*mode).trim_start_matches('.')
             ));
         }
     });
@@ -721,62 +724,42 @@ fn show_settings_and_status(
             );
         }
         AnalysisMode::Dc => {
-            egui::Grid::new("sim_dc_grid")
-                .num_columns(2)
-                .show(ui, |ui| {
-                    ui.label("Source:");
-                    ui.text_edit_singleline(&mut ui_state.sim_ui.dc_source);
-                    ui.end_row();
-                    ui.label("Start:");
-                    ui.text_edit_singleline(&mut ui_state.sim_ui.dc_start);
-                    ui.end_row();
-                    ui.label("Stop:");
-                    ui.text_edit_singleline(&mut ui_state.sim_ui.dc_stop);
-                    ui.end_row();
-                    ui.label("Step:");
-                    ui.text_edit_singleline(&mut ui_state.sim_ui.dc_step);
-                    ui.end_row();
-                });
+            Form::new("sim_dc_grid").show(ui, |form| {
+                form.text("Source:", &mut ui_state.sim_ui.dc_source);
+                form.text("Start:", &mut ui_state.sim_ui.dc_start);
+                form.text("Stop:", &mut ui_state.sim_ui.dc_stop);
+                form.text("Step:", &mut ui_state.sim_ui.dc_step);
+            });
         }
         AnalysisMode::Ac => {
-            egui::Grid::new("sim_ac_grid")
-                .num_columns(2)
-                .show(ui, |ui| {
-                    ui.label("Sweep:");
-                    ui.horizontal(|ui| {
-                        ui.selectable_value(&mut ui_state.sim_ui.ac_sweep, AcSweepKind::Dec, "dec");
-                        ui.selectable_value(&mut ui_state.sim_ui.ac_sweep, AcSweepKind::Oct, "oct");
-                        ui.selectable_value(&mut ui_state.sim_ui.ac_sweep, AcSweepKind::Lin, "lin");
-                    });
-                    ui.end_row();
-                    ui.label("Points:");
-                    ui.text_edit_singleline(&mut ui_state.sim_ui.ac_points);
-                    ui.end_row();
-                    ui.label("f_start:");
-                    ui.text_edit_singleline(&mut ui_state.sim_ui.ac_fstart);
-                    ui.end_row();
-                    ui.label("f_stop:");
-                    ui.text_edit_singleline(&mut ui_state.sim_ui.ac_fstop);
-                    ui.end_row();
+            Form::new("sim_ac_grid").show(ui, |form| {
+                form.row("Sweep:", |ui| {
+                    let sweep = Segmented::new(Some(ui_state.sim_ui.ac_sweep))
+                        .single_line()
+                        .options([
+                            (AcSweepKind::Dec, "dec"),
+                            (AcSweepKind::Oct, "oct"),
+                            (AcSweepKind::Lin, "lin"),
+                        ])
+                        .show(ui, theme);
+                    if let Some(kind) = sweep.picked {
+                        ui_state.sim_ui.ac_sweep = kind;
+                    }
                 });
+                form.text("Points:", &mut ui_state.sim_ui.ac_points);
+                form.text("f_start:", &mut ui_state.sim_ui.ac_fstart);
+                form.text("f_stop:", &mut ui_state.sim_ui.ac_fstop);
+            });
         }
         AnalysisMode::Tran => {
-            egui::Grid::new("sim_tran_grid")
-                .num_columns(2)
-                .show(ui, |ui| {
-                    ui.label("Step:");
-                    ui.text_edit_singleline(&mut ui_state.sim_ui.tran_step);
-                    ui.end_row();
-                    ui.label("Stop:");
-                    ui.text_edit_singleline(&mut ui_state.sim_ui.tran_stop);
-                    ui.end_row();
-                    ui.label("Start (opt):");
-                    ui.text_edit_singleline(&mut ui_state.sim_ui.tran_start);
-                    ui.end_row();
-                    ui.label("UIC:");
-                    ui.checkbox(&mut ui_state.sim_ui.tran_uic, "Use initial conditions");
-                    ui.end_row();
+            Form::new("sim_tran_grid").show(ui, |form| {
+                form.text("Step:", &mut ui_state.sim_ui.tran_step);
+                form.text("Stop:", &mut ui_state.sim_ui.tran_stop);
+                form.text("Start (opt):", &mut ui_state.sim_ui.tran_start);
+                form.row("UIC:", |ui| {
+                    ui.checkbox(&mut ui_state.sim_ui.tran_uic, "Use initial conditions")
                 });
+            });
         }
         AnalysisMode::Custom => {
             ui.label("Custom SPICE directives:");
@@ -927,25 +910,33 @@ fn show_settings_and_status(
     }
 
     ui.horizontal(|ui| {
-        let log_resp = ui.selectable_label(ui_state.sim_ui.show_log_preview, "ngspice Log");
-        if log_resp.clicked() {
-            let next = !ui_state.sim_ui.show_log_preview;
-            ui_state.sim_ui.show_log_preview = next;
-            if next {
-                ui_state.sim_ui.show_deck_preview = false;
-            }
+        // Both off is allowed: pressing the shown preview again hides it.
+        let shown = if ui_state.sim_ui.show_log_preview {
+            Some(SimPreview::Log)
+        } else if ui_state.sim_ui.show_deck_preview {
+            Some(SimPreview::Deck)
+        } else {
+            None
+        };
+        let tabs = Segmented::new(shown)
+            .single_line()
+            .options([
+                (SimPreview::Log, "ngspice Log"),
+                (SimPreview::Deck, "Prepared Deck"),
+            ])
+            .show(ui, theme);
+        if let Some(picked) = tabs.picked {
+            let next = (shown != Some(picked)).then_some(picked);
+            ui_state.sim_ui.show_log_preview = next == Some(SimPreview::Log);
+            ui_state.sim_ui.show_deck_preview = next == Some(SimPreview::Deck);
         }
-        layout.register_rect("sim.drawer.tab.log", log_resp.rect);
-
-        let deck_resp = ui.selectable_label(ui_state.sim_ui.show_deck_preview, "Prepared Deck");
-        if deck_resp.clicked() {
-            let next = !ui_state.sim_ui.show_deck_preview;
-            ui_state.sim_ui.show_deck_preview = next;
-            if next {
-                ui_state.sim_ui.show_log_preview = false;
-            }
+        for (tab, resp) in &tabs.options {
+            let id = match tab {
+                SimPreview::Log => "sim.drawer.tab.log",
+                SimPreview::Deck => "sim.drawer.tab.deck",
+            };
+            layout.register_rect(id, resp.rect);
         }
-        layout.register_rect("sim.drawer.tab.deck", deck_resp.rect);
     });
 }
 
@@ -980,17 +971,17 @@ fn show_log_or_deck(
         layout.register_rect("sim.preview", empty.rect);
         return;
     };
-    let mut text = text;
-    let row_height = ui.text_style_height(&egui::TextStyle::Monospace).max(1.0);
-    let visible = ui.clip_rect().bottom() - ui.cursor().top() - 12.0;
-    // `as` saturates, and the clamp bounds a hostile height.
-    let rows = (visible / row_height).floor().clamp(5.0, 200.0) as usize;
-    let preview = ui.add(
-        egui::TextEdit::multiline(&mut text)
-            .id_salt(id)
-            .desired_rows(rows)
-            .desired_width(f32::INFINITY)
-            .font(egui::TextStyle::Monospace),
-    );
-    layout.register_rect("sim.preview", preview.rect);
+    let visible = ui.clip_rect().bottom() - ui.cursor().top() - 20.0;
+    let height = visible.clamp(90.0, 2400.0);
+    let preview = CodeView::new(id, code_font_id(ui))
+        .height(height)
+        .show_read_only(ui, theme, text, None);
+    layout.register_rect("sim.preview", preview.response.rect);
+}
+
+/// Which text the simulation panel previews under its settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SimPreview {
+    Log,
+    Deck,
 }

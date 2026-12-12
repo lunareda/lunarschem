@@ -3,8 +3,8 @@
 //! crosshair, and click/multi-vertex drawing input handlers.
 
 use egui::{
-    Color32, ComboBox, CornerRadius, FontId, Key, PointerButton, Pos2, Rect, RichText, Shape,
-    Stroke, StrokeKind, TextEdit,
+    Color32, CornerRadius, FontId, Key, PointerButton, Pos2, Rect, RichText, Shape, Stroke,
+    StrokeKind, TextEdit,
 };
 use ferroschem_core::{LayerRole, PinDirection, Point};
 use ferroschem_render::Camera2d;
@@ -14,7 +14,8 @@ use crate::app::types::{ActiveTool, ShellLayoutSnapshot, SymbolDrawState};
 use crate::canvas::paint::{paint_dashed_or_solid_segment, to_pos2};
 use crate::canvas::snap::SnapKind;
 use crate::components::button::tool_button;
-use crate::inspector::symbol::layer_label;
+use crate::components::segmented::Segmented;
+use crate::components::select::layer_picker;
 use crate::style::icons::IconId;
 use crate::style::theme::UiTheme;
 
@@ -392,13 +393,15 @@ pub(crate) fn show_symbol_draw_ribbon(
     match ui_state.active_tool {
         ActiveTool::DrawPin => {
             ui.separator();
-            for dir in [PinDirection::In, PinDirection::Out, PinDirection::InOut] {
-                if ui
-                    .selectable_label(ui_state.symbol_draw.pin_dir == dir, dir.as_str())
-                    .clicked()
-                {
-                    ui_state.symbol_draw.pin_dir = dir;
-                }
+            let dirs = Segmented::new(Some(ui_state.symbol_draw.pin_dir.clone()))
+                .single_line()
+                .options(
+                    [PinDirection::In, PinDirection::Out, PinDirection::InOut]
+                        .map(|dir| (dir.clone(), dir.as_str().to_owned())),
+                )
+                .show(ui, theme);
+            if let Some(dir) = dirs.picked {
+                ui_state.symbol_draw.pin_dir = dir;
             }
             ui.label(RichText::new("Prefix").color(theme.text_muted));
             ui.add(TextEdit::singleline(&mut ui_state.symbol_draw.pin_prefix).desired_width(36.0));
@@ -406,14 +409,14 @@ pub(crate) fn show_symbol_draw_ribbon(
         ActiveTool::DrawArc => {
             ui.separator();
             ui.label(RichText::new("Sweep").color(theme.text_muted));
-            for deg in [360.0_f64, 180.0, 90.0, -90.0] {
-                let selected = (ui_state.symbol_draw.arc_sweep_deg - deg).abs() < 1e-3;
-                if ui
-                    .selectable_label(selected, format!("{deg:.0}°"))
-                    .clicked()
-                {
-                    ui_state.symbol_draw.arc_sweep_deg = deg;
-                }
+            let sweeps = [360.0_f64, 180.0, 90.0, -90.0];
+            let current = nearest_preset(&sweeps, ui_state.symbol_draw.arc_sweep_deg);
+            let picked = Segmented::new(current)
+                .single_line()
+                .options(sweeps.map(|deg| (deg, format!("{deg:.0}°"))))
+                .show(ui, theme);
+            if let Some(deg) = picked.picked {
+                ui_state.symbol_draw.arc_sweep_deg = deg;
             }
             show_draw_layer_combo(ui, &mut ui_state.symbol_draw.layer);
         }
@@ -443,14 +446,14 @@ pub(crate) fn show_symbol_draw_ribbon(
         ActiveTool::DrawText => {
             ui.separator();
             ui.add(TextEdit::singleline(&mut ui_state.symbol_draw.text_draft).desired_width(84.0));
-            for scale in [0.15_f64, 0.2, 0.3, 0.4] {
-                let selected = (ui_state.symbol_draw.text_scale - scale).abs() < 1e-3;
-                if ui
-                    .selectable_label(selected, format!("{scale:.2}"))
-                    .clicked()
-                {
-                    ui_state.symbol_draw.text_scale = scale;
-                }
+            let scales = [0.15_f64, 0.2, 0.3, 0.4];
+            let current = nearest_preset(&scales, ui_state.symbol_draw.text_scale);
+            let picked = Segmented::new(current)
+                .single_line()
+                .options(scales.map(|scale| (scale, format!("{scale:.2}"))))
+                .show(ui, theme);
+            if let Some(scale) = picked.picked {
+                ui_state.symbol_draw.text_scale = scale;
             }
         }
         ActiveTool::DrawLine | ActiveTool::DrawRect => {
@@ -462,21 +465,10 @@ pub(crate) fn show_symbol_draw_ribbon(
 }
 
 fn show_draw_layer_combo(ui: &mut egui::Ui, layer: &mut LayerRole) {
-    let options = [
-        (LayerRole::SymbolBody, "Body"),
-        (LayerRole::Text, "Text"),
-        (LayerRole::Wire, "Wire"),
-        (LayerRole::Pin, "Pin"),
-        (LayerRole::Custom(3), "Custom(3)"),
-    ];
-    ComboBox::from_id_salt("draw_layer_combo")
-        .width(74.0)
-        .selected_text(layer_label(*layer))
-        .show_ui(ui, |ui| {
-            for (role, label) in options {
-                if ui.selectable_label(*layer == role, label).clicked() {
-                    *layer = role;
-                }
-            }
-        });
+    layer_picker(ui, "draw_layer_combo", layer, 96.0);
+}
+
+/// The preset `value` stands for, if it is one of them.
+fn nearest_preset(presets: &[f64], value: f64) -> Option<f64> {
+    presets.iter().copied().find(|p| (p - value).abs() < 1e-3)
 }
