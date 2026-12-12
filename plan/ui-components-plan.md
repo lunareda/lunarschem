@@ -2,7 +2,7 @@
 
 Status: **Phases 1, 1.5 and 2 and the small session done (2026-12-12)**. Next: the data loss bug in `STATUS.md`, then schematic windows.
 Branch scope (user, 2026-12-12): every open item in `STATUS.md` up to and including phase 4, then phase 5
-(toolbar redesign), phase 6 (start page), phase 7 (default theme) and phase 8 (advanced waveform viewer). M11 (layout viewer, DRC/LVS/PEX) is out of scope for this branch.
+(toolbar redesign), phase 6 (start page), phase 7 (default theme), phase 8 (advanced waveform viewer) and phase 9 (UI polish). M11 (layout viewer, DRC/LVS/PEX) is out of scope for this branch.
 Branch: `refactor/ui-components`.
 Input: a scout report and a direct read of all panel containers.
 
@@ -127,6 +127,9 @@ working and can be committed on its own. Coder briefs may split a phase into sma
 8. **Advanced waveform viewer.** Panel-style toolbar, stronger cursors, a saved measurement table,
    user labels, notes and trace colours, spectrum and X-Y views, sweep families, digital lanes and buses, a saved view and live updates. Full
    spec in [Phase 8](#phase-8-advanced-waveform-viewer-agreed-with-the-user-2026-12-12) below.
+9. **UI polish.** Command palette with icons and shortcuts, Preferences from a top bar gear, dropdowns
+   in Preferences, Run or Stop and status in the top bar, an optional bottom status bar, an empty-canvas
+   hint, and smaller headers with a 13 pt default and font size sliders. Full spec in [Phase 9](#phase-9-ui-polish-agreed-with-the-user-2026-12-12) below.
 
 ### Small session, after phase 1 (approved 2026-12-12)
 In this order:
@@ -491,7 +494,7 @@ Describe features only: no product names in this plan, the code or commit messag
 - Everything measurable by hand (cursors) is also available as a saved measurement that updates on rerun.
 
 ### Steps
-1. **Look and toolbar.** Icon buttons in the phase 5 style, grouped: View (Fit, Undo zoom, Log X, Grid),
+1. **Look and toolbar (also agreed as UI polish, 2026-12-12).** Icon buttons in the phase 5 style, replacing today's text buttons, grouped: View (Fit, Undo zoom, Log X, Grid),
    Cursors, Traces (+ Expression, + Pane), Analyze, Export. Menus list every action with its shortcut;
    new shortcuts for fit, zoom undo, cursors on/off and next/previous trace. Uses `components/menu.rs`.
 2. **Cursors.** Readout of each cursor's X and Y per trace, delta X, 1/delta X, delta Y and slope; snap
@@ -537,6 +540,117 @@ the FFT on a pure tone, and loading a damaged saved view.
    them too?
 3. Is an eye diagram view in scope for this phase?
 4. Should digital lanes and buses (step 6) come before sweeps and comparison (step 5)?
+
+## Phase 9: UI polish (agreed with the user 2026-12-12)
+Status: planned, starts after phase 8. This section is the full brief; it needs nothing else from the chat.
+Describe features only: no product names in this plan, the code or commit messages (`cargo xtask brand-check`).
+The waveform toolbar with icons and menus, also agreed in this round, is
+[phase 8 step 1](#phase-8-advanced-waveform-viewer-agreed-with-the-user-2026-12-12) and is not repeated here.
+
+### 9.1 Command palette with icons and shortcuts
+- **Today** (`shell/command_palette.rs`): each row reads "Label  [command.id]" with the category beside
+  it (`PaletteEntry` holds id, label, category, enabled); no icon, no shortcut, and the internal id is
+  shown to the user. The search hint mentions command ids.
+- **Change:** each row shows the tool's icon, its name, its shortcut on the right (from the phase 5 tool
+  table, `shell/tools.rs`, so palette, menus and Shortcuts page agree) and the category as a muted
+  group label. The command id is searchable but shown only in a tooltip. Disabled commands stay listed,
+  greyed, with the reason in the tooltip. Recently used commands come first when the query is empty.
+- **Steps:** 1. Add icon and shortcut lookup by command id to the tool table. 2. New row layout and
+  grouping by category. 3. Recently used list (session only, or saved: open question 2).
+- **Open questions:** 1. Show commands that have no tool table entry (scripting-only) or hide them?
+  2. Remember recently used commands across restarts?
+
+### 9.2 Preferences from anywhere
+- **Today:** Preferences (Appearance, Typography, Navigation, Simulation) lives only on the start page
+  (`home/prefs.rs`, `HomeSection::Preferences`).
+- **Change:** a gear button in the top bar opens Preferences as a floating panel in the workspace, using
+  the panel host (`components/panel/`, a new `PanelId::Preferences`) with the same categories and the same
+  body code as the start page, so both stay identical. Changes apply live. On the start page the
+  Preferences entry keeps working.
+- **Steps:** 1. Move the Preferences body out of `home/` into a shared module drawn by both. 2. Add the
+  panel and the gear (`top.preferences`), plus a shortcut and a command palette entry. 3. Save and restore
+  its position like other panels.
+- **Open questions:** 1. Floating panel or a modal dialog? 2. Shortcut: the common "Ctrl+," or another?
+
+### 9.3 Dropdowns throughout Preferences
+- **Today:** font family, base size, code font size and other choices are rows of selectable labels
+  (`home/prefs.rs` `render_prefs_typography` and others); theme and palette move to dropdowns in phase 7.
+- **Change:** every one-of-many choice with more than three options becomes a dropdown with the current
+  value shown, using phase 3's `Select` and `components/menu.rs` (Esc closes only the dropdown). Choices of
+  two or three stay as a segmented toggle. Each row uses `FormRow` (label left, control right).
+- **Steps:** 1. List every choice in Preferences and decide dropdown or toggle. 2. Convert them.
+  3. Live check at small and large base font sizes.
+- **Open questions:** 1. Should font dropdowns show each name in its own font?
+
+### 9.4 Simulation Run or Stop and status in the top bar
+- **Today:** Run lives in the ribbon's Simulate group (Run [F5]); the run state (`SimRunStatus`: Idle,
+  Running, Completed, Failed) is shown in the Simulation panel only, so it is hidden from other views.
+- **Change:** a Run button in the top bar that becomes Stop while a run is going, with a small running
+  indicator and the analysis name; after a run, a short result badge (done with duration, or failed)
+  whose click opens the Simulation log. Disabled with a reason for symbol documents. Corner runs show
+  progress as "corner 2 of 5".
+- **Steps:** 1. Top bar control bound to the same run and cancel actions as the ribbon (`top.sim`).
+  2. Status badge and click-through to the log. 3. Corner progress. 4. Narrow top bar: icon only.
+- **Open questions:** 1. Keep Run in the quick bar too, or only in the top bar? 2. Should a failed run
+  also raise a toast, or only the badge?
+
+### 9.5 Optional bottom status bar
+- **Today:** the bottom navigation pill (`shell/nav_pill.rs`) floats on the canvas with zoom, fit, grid,
+  grid step, pointer position and a tool hint. Phase 5 keeps it.
+- **Change:** a setting "Status bar instead of the floating pill" (off by default) that docks the same
+  items into a thin full-width bar at the bottom of the window, plus simulation state, save state
+  (saved or unsaved, autosave) and selection count. Off, the pill stays exactly as today. The canvas fit
+  uses the bar's height like it uses `layout.ribbon_rect`.
+- **Steps:** 1. Move the pill's contents into shared drawing code. 2. Bar layout and the setting in
+  Preferences > Appearance, saved in desktop `prefs.json` and web `prefs_v1`. 3. Canvas fit and narrow
+  window rules.
+- **Open questions:** 1. Should the status bar become the default later? 2. Which items go in the bar
+  only, not the pill?
+
+### 9.6 Empty-canvas hint
+- **Today:** a new blank schematic shows only the grid.
+- **Change:** while a schematic or symbol has no objects, a faint centred hint with three actions: Place
+  part (opens the component picker), Wire, Open example (start page Examples), each with its shortcut.
+  It disappears with the first object and never covers a click on the canvas. A setting turns it off.
+- **Steps:** 1. Hint card drawn with theme tokens over the empty canvas. 2. Actions bound to existing
+  commands. 3. Symbol documents get their own three (Pin, Line, Rect).
+- **Open questions:** 1. Show it on every empty document or only the first few times?
+
+### 9.7 Smaller headers, a 13 pt default and font size controls (user, 2026-12-12)
+- **Today** (`style/typography.rs`): base UI size 14 pt (`DEFAULT_UI_FONT_SIZE`), range 12 to 20, picked
+  from preset labels in Preferences > Typography. Every other size is a fixed multiple of the base:
+  page heading 1.6x, panel title 1.2x, section heading 1.07x, caption 0.85x with an 11.5 pt floor. Bar
+  heights and widths (`UiMetrics::from_ui_size`) follow the base. Desktop stores `ui_font_size` in
+  `prefs.json`, web in `prefs_v1`.
+- **Change:**
+  - Headers are too big: lower the heading scales a little, page heading about 1.35x and panel title
+    about 1.12x (tuned by screenshot), section heading unchanged.
+  - Default base size 13 pt, plus a "Compact" option at 12 pt that also tightens spacing and bar heights.
+  - A slider for the base size from 10 to 15 pt in 0.5 pt steps, with the value shown, replacing the
+    presets. The caption floor drops so 10 pt still reads as smaller than labels.
+  - Individual sizes for labels (body text), headers (page headings and panel titles) and sub-headers
+    (section headings). Each is "Auto" (follows the base and the scales above) or a size the user sets
+    with its own slider. Sizes only, no colours. "Reset to defaults" goes back to Auto at 13 pt.
+- **Persistence and migration:** new fields `label_font_size`, `header_font_size`,
+  `sub_header_font_size` (absent or invalid means Auto) and `compact`, next to `ui_font_size`. A stored
+  `ui_font_size` of 14, the old default, becomes 13 once (a prefs version number marks it done); other
+  stored sizes are clamped into 10 to 15.
+- **Steps:** 1. New scales and the 13 pt default in `typography.rs`; check every bar, panel header and the
+  start page at 10, 13 and 15 pt. 2. `TypographyConfig` gains the three overrides and `compact`;
+  `apply` and `UiMetrics` use them. 3. Preferences > Typography: base slider, Compact toggle, three size
+  rows with Auto and a slider (phase 9.3 row style). 4. Desktop and web prefs fields and the one-time
+  migration.
+- **Open questions:**
+  1. Which headers did the user mean: page and panel titles (planned), the top bar's text, or both?
+  2. Slider ranges for the individual sizes: labels 10 to 15, sub-headers 11 to 18, headers 12 to 22?
+  3. Should the code font size get the same slider (11 to 18 today)?
+  4. Does Compact also shrink icons, or only text and spacing?
+
+### Order and tests
+Do 9.1 to 9.7 in order; each is one or two commits. Tests stay within the `AGENTS.md` budget: one for the
+Preferences body drawn in both places with the same values, one for the status bar setting round trip,
+one for the font size migration (old default 14 becomes 13, other values clamped).
+Final live check on desktop and web, dark and light; `STATUS.md`; handbook chapter.
 
 ## Compatibility rules
 - Control ids used by tests and the web bridge stay the same. New ids follow `<panel>.placement.<mode>`.
