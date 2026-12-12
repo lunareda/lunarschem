@@ -228,6 +228,7 @@ fn text_width(ui: &Ui, text: &str) -> f32 {
     let font = egui::TextStyle::Button.resolve(ui.style());
     let galley = ui
         .painter()
+        // ui-components: allow: measures text width only, never painted
         .layout_no_wrap(text.to_owned(), font, egui::Color32::WHITE);
     galley.size().x + ui.spacing().button_padding.x * 2.0 + ui.spacing().item_spacing.x
 }

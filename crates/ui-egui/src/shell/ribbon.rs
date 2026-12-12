@@ -30,6 +30,7 @@ pub fn show_floating_ribbon(
         canvas_rect.top() + 8.0,
     );
     let groups = groups(ui_state.ribbon_tab);
+    // ui-components: allow: the floating toolbar card owns its own area
     let area = Area::new(Id::new("floating_ribbon"))
         .order(Order::Foreground)
         .fixed_pos(ribbon_pos)

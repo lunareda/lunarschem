@@ -649,7 +649,7 @@ fn show_prompt_input(
         f.layout(
             ui_state.assistant.prompt_draft.clone(),
             font.clone(),
-            egui::Color32::WHITE,
+            egui::Color32::WHITE, // ui-components: allow: measures height only, never painted
             (ui.available_width() - margin.x).max(1.0),
         )
     });

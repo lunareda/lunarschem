@@ -93,7 +93,37 @@ impl Default for UiTheme {
     }
 }
 
+/// Colours for code views (netlist, script console). Plain text, comments and
+/// directives use the theme's text and accent tokens; these four add the rest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SyntaxColors {
+    pub keyword: Color32,
+    pub type_name: Color32,
+    pub string: Color32,
+    pub number: Color32,
+}
+
 impl UiTheme {
+    /// Syntax colours for code views, light or dark to match the theme.
+    #[must_use]
+    pub fn syntax(&self) -> SyntaxColors {
+        if self.is_dark {
+            SyntaxColors {
+                keyword: Color32::from_rgb(0x93, 0xc5, 0xfd),
+                type_name: Color32::from_rgb(0x67, 0xe8, 0xf9),
+                string: Color32::from_rgb(0x86, 0xef, 0xac),
+                number: Color32::from_rgb(0xfd, 0xba, 0x74),
+            }
+        } else {
+            SyntaxColors {
+                keyword: Color32::from_rgb(0x1d, 0x4e, 0xd8),
+                type_name: Color32::from_rgb(0x0f, 0x76, 0x6e),
+                string: Color32::from_rgb(0x15, 0x80, 0x3d),
+                number: Color32::from_rgb(0xc2, 0x41, 0x0c),
+            }
+        }
+    }
+
     /// Resolve design tokens for a [`UiThemeId`].
     #[must_use]
     pub const fn from_id(id: UiThemeId) -> Self {

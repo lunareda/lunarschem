@@ -132,5 +132,13 @@ overrides any brief that asks for more.
 - A change that only affects looks needs no new test. Remove tests that a change makes pointless.
 - These rules never justify deleting, ignoring or weakening a test because it fails.
 
+## UI components
+- UI code in `crates/ui-egui` builds on `components/` (panels, dialogs, toasts, menus, `Segmented`,
+  `SearchBox`, `Select`, `SelectList`, `Form`, `Section`, `CodeView`, badges) and theme tokens from
+  `style/`. Do not add raw `egui::Window`, `egui::Area` or hard-coded colours elsewhere;
+  `cargo xtask ui-components` fails on them. The canvas and the waveform plot painter are allowed;
+  any other exception carries `// ui-components: allow: <reason>`. Keep existing control ids when
+  moving a widget onto a component. See handbook chapter 67.
+
 ## Checks before finishing a task
-`cargo fmt --check && cargo clippy --workspace --all-targets && cargo test --workspace && cargo xtask layers && cargo xtask brand-check`
+`cargo fmt --check && cargo clippy --workspace --all-targets && cargo test --workspace && cargo xtask layers && cargo xtask brand-check && cargo xtask ui-components`

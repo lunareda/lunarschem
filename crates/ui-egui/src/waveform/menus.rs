@@ -167,13 +167,13 @@ fn show_trace_context_menu(
             ui.painter().rect(
                 rect,
                 CornerRadius::same(3),
-                Color32::from_rgb(c.r, c.g, c.b),
+                Color32::from_rgb(c.r, c.g, c.b), // ui-components: allow: trace colour swatch
                 Stroke::new(
                     if selected { 2.0_f32 } else { 1.0_f32 },
                     if selected {
-                        Color32::WHITE
+                        ui.visuals().strong_text_color()
                     } else {
-                        Color32::from_gray(90)
+                        ui.visuals().widgets.noninteractive.bg_stroke.color
                     },
                 ),
                 egui::StrokeKind::Inside,

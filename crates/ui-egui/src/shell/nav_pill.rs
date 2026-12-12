@@ -50,6 +50,7 @@ pub fn show_bottom_nav_pill(
     let center_x = canvas_rect.center().x;
     let bottom_y = canvas_rect.bottom() - 10.0;
 
+    // ui-components: allow: the bottom navigation pill is a fixed canvas overlay
     let area = Area::new(Id::new("bottom_nav_pill"))
         .order(Order::Foreground)
         // A new area is assumed to be 400 high, which would draw the pill in

@@ -25,29 +25,16 @@ struct HighlightPalette {
 
 impl HighlightPalette {
     fn from_theme(theme: &UiTheme) -> Self {
-        let is_dark = theme.is_dark;
-        if is_dark {
-            Self {
-                plain: theme.text_primary,
-                keyword: Color32::from_rgb(0x93, 0xc5, 0xfd),
-                directive: theme.accent,
-                type_name: Color32::from_rgb(0x67, 0xe8, 0xf9),
-                string: Color32::from_rgb(0x86, 0xef, 0xac),
-                comment: theme.text_muted,
-                number: Color32::from_rgb(0xfd, 0xba, 0x74),
-                is_dark,
-            }
-        } else {
-            Self {
-                plain: theme.text_primary,
-                keyword: Color32::from_rgb(0x1d, 0x4e, 0xd8),
-                directive: theme.accent,
-                type_name: Color32::from_rgb(0x0f, 0x76, 0x6e),
-                string: Color32::from_rgb(0x15, 0x80, 0x3d),
-                comment: theme.text_muted,
-                number: Color32::from_rgb(0xc2, 0x41, 0x0c),
-                is_dark,
-            }
+        let syntax = theme.syntax();
+        Self {
+            plain: theme.text_primary,
+            keyword: syntax.keyword,
+            directive: theme.accent,
+            type_name: syntax.type_name,
+            string: syntax.string,
+            comment: theme.text_muted,
+            number: syntax.number,
+            is_dark: theme.is_dark,
         }
     }
 }
