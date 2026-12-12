@@ -379,8 +379,21 @@ Status: planned, starts after phase 6. This section is the full brief; it needs 
   base, grid one step lighter, wires aqua or blue, symbols green, pins red, text `#ebdbb2`, annotations
   purple / yellow. The canvas selection colour and the 8 net highlight colours move into the palette so each
   palette picks ones that stand out; on the warm palette they must stay distinct from wires and symbols.
-- **Pairing:** the new theme and the new palette are the defaults for new users. Existing users keep the
-  palette they saved.
+- **Canvas follows the app theme (user, 2026-12-12):** today the panels change with the UI theme but the
+  canvas does not, and the three palettes do not match any UI theme. From now on every UI theme ships with
+  a matching canvas palette, and by default the canvas follows the theme:
+  - New default: `FerroWarm` (above). Ferro Blue: today's `DarkIc`, tuned to its tokens. Ferro Light:
+    `LightCad`, tuned. Gruvbox (if kept) and Solarized: new palettes from their own colours.
+  - Each `UiThemeId` names its palette (`UiThemeId::canvas_palette()` or a field on `UiTheme`, at L4; the
+    render crate only gains the presets).
+  - The canvas palette picker (`home/prefs.rs`, "Schematic Canvas Palette") becomes an optional override:
+    a first choice "Match app theme" (the default), then every palette, with `Paper` kept for printing.
+  - State: `palette_preset: PalettePreset` in `FerroSchemUi` becomes a choice of "match theme" or a fixed
+    preset; the canvas resolves it each frame, so a theme change repaints the canvas at once. The web
+    bridge keeps setting a fixed palette and gains a way to set "match theme".
+  - Saved prefs: `palette` gains the value `match_theme`. A stored `dark_ic` (written for everyone who never
+    changed it) becomes `match_theme`; `light_cad` and `paper` stay as overrides. Unknown values read as
+    `match_theme`.
 - **Light variant:** recommended a warm light pair (Gruvbox Light base) as the new default's light mode;
   today's cool Ferro Light stays (open question 2).
 
@@ -404,7 +417,10 @@ Status: planned, starts after phase 6. This section is the full brief; it needs 
 2. Tokens for the new theme in `from_id` and its selection strength in `apply`; screenshots of the
    workspace, floating panels, menus, dialogs and Home in dark.
 3. `PalettePreset::FerroWarm` in `crates/render/src/palette.rs`; move canvas selection and highlight colours
-   from `canvas/overlay.rs` into `LayerPalette`; default for new users. SVG/PNG export still works.
+   from `canvas/overlay.rs` into `LayerPalette`. SVG/PNG export still works.
+3b. Canvas follows the theme: a palette per UI theme, "Match app theme" as the default choice in
+   `home/prefs.rs`, desktop `prefs.json` / web `prefs_v1` migration of `palette`, bridge support. Test: a
+   stored `dark_ic` loads as "match theme" and `paper` stays an override.
 4. Light variant, per the answer to open question 2.
 5. Attribution, licence notices and About credits.
 6. Live check desktop and web, every theme and palette pair at 1440x900; `STATUS.md`; handbook note.
@@ -415,7 +431,6 @@ Status: planned, starts after phase 6. This section is the full brief; it needs 
 3. Users who chose the blue theme on purpose are also stored as `ferro_dark`: is moving them to the new
    default acceptable?
 4. Keep a separate "Gruvbox" entry, now nearly the same as the default, or drop it?
-5. Should picking a UI theme also switch the canvas palette, or stay independent as today?
 
 ## Compatibility rules
 - Control ids used by tests and the web bridge stay the same. New ids follow `<panel>.placement.<mode>`.
