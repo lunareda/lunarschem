@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! [`Sheet`]: a surface that rises from the bottom of the screen on phones,
-//! with a grip to drag it between three heights. Built on [`Overlay`].
+//! with a grip to drag it between three heights. On a phone held sideways it
+//! opens from the right instead, as a side sheet at most
+//! [`SIDE_SHEET_MAX_WIDTH`] wide and as tall as its bounds. Built on
+//! [`Overlay`].
 
 use egui::{Align, Context, CornerRadius, Id, Layout, Rect, RichText, Sense, Ui, Vec2};
 
 use super::overlay::Overlay;
 use crate::style::icons::{IconId, icon_button};
+use crate::style::layout::{SIDE_SHEET_MAX_WIDTH, SizeClass};
 use crate::style::theme::UiTheme;
 
 /// The heights a sheet rests at.
@@ -28,6 +32,8 @@ const FULL_GAP: f32 = 12.0;
 const GRIP_STRIP: f32 = 28.0;
 /// Dragged below this share of the peek height, the sheet closes.
 const CLOSE_SHARE: f32 = 0.6;
+/// A side sheet dragged right by more than this share of its width closes.
+const SIDE_CLOSE_SHARE: f32 = 0.4;
 
 impl SheetStop {
     const ALL: [Self; 3] = [Self::Peek, Self::Half, Self::Full];
@@ -61,6 +67,8 @@ struct SheetMemory {
     stop: SheetStop,
     /// Height under the finger while the grip is dragged.
     dragged: Option<f32>,
+    /// How far a side sheet is pulled to the right while its grip is dragged.
+    shifted: Option<f32>,
 }
 
 /// A sheet along the bottom of `bounds`, with a grip, a title and a close
@@ -72,6 +80,7 @@ pub struct Sheet<'a> {
     title: &'a str,
     initial: SheetStop,
     backdrop: bool,
+    side: Option<bool>,
 }
 
 /// What became of one frame of a [`Sheet`].
@@ -96,7 +105,15 @@ impl<'a> Sheet<'a> {
             title,
             initial: SheetStop::Half,
             backdrop: false,
+            side: None,
         }
+    }
+
+    /// Open from the right (`true`) or from the bottom (`false`). Left unset,
+    /// a sheet opens from the right on a phone held sideways.
+    pub fn side(mut self, side: bool) -> Self {
+        self.side = Some(side);
+        self
     }
 
     /// The stop it opens at.
@@ -128,22 +145,39 @@ impl<'a> Sheet<'a> {
             .unwrap_or(SheetMemory {
                 stop: self.initial,
                 dragged: None,
+                shifted: None,
             });
         let bounds = self.bounds;
+        let side = self.side.unwrap_or_else(|| SizeClass::sideways_ctx(ctx));
         let height = memory.dragged.unwrap_or_else(|| memory.stop.height(bounds));
+        let width = side_width(bounds);
         let mut closed = false;
         let mut grip = Rect::NOTHING;
         let mut close = Rect::NOTHING;
-        let shown = Overlay::bottom(self.id, bounds, height)
-            .backdrop(self.backdrop)
-            .show(ctx, theme, |ui| {
-                let width = ui.available_width();
-                let (strip, response) =
-                    ui.allocate_exact_size(Vec2::new(width, GRIP_STRIP), Sense::click_and_drag());
-                grip = strip;
-                let bar = Rect::from_center_size(strip.center(), Vec2::new(40.0, 5.0));
-                ui.painter()
-                    .rect_filled(bar, CornerRadius::same(3), theme.text_muted);
+        let overlay = if side {
+            Overlay::right(self.id, bounds, width, memory.shifted.unwrap_or(0.0))
+        } else {
+            Overlay::bottom(self.id, bounds, height)
+        };
+        let shown = overlay.backdrop(self.backdrop).show(ctx, theme, |ui| {
+            let strip_width = ui.available_width();
+            let (strip, response) =
+                ui.allocate_exact_size(Vec2::new(strip_width, GRIP_STRIP), Sense::click_and_drag());
+            grip = strip;
+            let bar = Rect::from_center_size(strip.center(), Vec2::new(40.0, 5.0));
+            ui.painter()
+                .rect_filled(bar, CornerRadius::same(3), theme.text_muted);
+            if side {
+                // A side sheet has one size; dragged right far enough, it closes.
+                if response.dragged() {
+                    let start = memory.shifted.unwrap_or(0.0);
+                    memory.shifted = Some((start + response.drag_delta().x).clamp(0.0, width));
+                }
+                if response.drag_stopped() {
+                    let at = memory.shifted.take().unwrap_or(0.0);
+                    closed = at > width * SIDE_CLOSE_SHARE;
+                }
+            } else {
                 if response.dragged() {
                     let start = memory.dragged.unwrap_or(height);
                     memory.dragged = Some(
@@ -166,18 +200,18 @@ impl<'a> Sheet<'a> {
                         SheetStop::Full
                     };
                 }
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(self.title).strong());
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let button =
-                            icon_button(ui, IconId::Close, "Close", theme.text_primary, true);
-                        close = button.rect;
-                        closed |= button.clicked();
-                    });
+            }
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(self.title).strong());
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let button = icon_button(ui, IconId::Close, "Close", theme.text_primary, true);
+                    close = button.rect;
+                    closed |= button.clicked();
                 });
-                ui.separator();
-                body(ui)
             });
+            ui.separator();
+            body(ui)
+        });
         closed |= shown.clicked_outside;
         if closed {
             Self::forget(ctx, self.id);
@@ -190,9 +224,14 @@ impl<'a> Sheet<'a> {
             grip,
             close,
             closed,
-            stop: memory.stop,
+            stop: if side { SheetStop::Full } else { memory.stop },
         }
     }
+}
+
+/// Width of a side sheet inside `bounds`.
+fn side_width(bounds: Rect) -> f32 {
+    SIDE_SHEET_MAX_WIDTH.min(bounds.width()).max(0.0)
 }
 
 #[cfg(test)]
@@ -207,6 +246,14 @@ mod tests {
         assert!(full <= bounds.height());
         assert_eq!(SheetStop::nearest(half + 10.0, bounds), SheetStop::Half);
         assert_eq!(SheetStop::nearest(full, bounds), SheetStop::Full);
+    }
+
+    #[test]
+    fn a_side_sheet_is_never_wider_than_its_cap_or_its_bounds() {
+        let wide = Rect::from_min_size(egui::pos2(0.0, 36.0), Vec2::new(844.0, 354.0));
+        assert_eq!(side_width(wide), SIDE_SHEET_MAX_WIDTH);
+        let narrow = Rect::from_min_size(egui::pos2(0.0, 36.0), Vec2::new(300.0, 354.0));
+        assert_eq!(side_width(narrow), 300.0);
     }
 
     #[test]

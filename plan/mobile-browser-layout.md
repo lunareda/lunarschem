@@ -1,10 +1,11 @@
 # Plan: FerroSchem in a Phone Browser
 
-Status: **phases 1 to 6 built (2026-12-13).** The user checked phases 1 and 5 on a phone and
-their findings are fixed; phases 2 to 4 and 6 are not yet checked on a phone. The user said yes
+Status: **all seven phases built (2026-12-13).** The user checked phases 1 and 5 on a phone and
+their findings are fixed; phases 2 to 4, 6 and 7 are not yet checked on a phone. The user said yes
 to this plan on 2026-12-13 with the defaults of the open questions at the end, asked for open
 full-screen pages to show as tabs (section 3), and asked for the work to go on
-`refactor/ui-components`. Phase 7 waits for the user.
+`refactor/ui-components`. The pass on a real phone of each size (phase 7) is the user's to do; the
+cloud build can only run the headless tests.
 
 ## Why
 FerroSchem runs on the desktop, natively on every platform, and as a web build on laptops and
@@ -362,6 +363,25 @@ show as they do today; editing notes by text follows section 5.
   became a page in phase 4. The waveform viewer's own dialogs became sheets in phase 6.
 - Tests: pages with the strip, ERC as a sheet, Preferences as a page and Home's tabs in
   `tests/phone_chrome.rs`.
+
+## Built in phase 7 (2026-12-13, on `refactor/ui-components`)
+- `SizeClass::sideways` (`style/layout.rs`): a phone wider than it is tall. Sideways, the top bar and
+  the page tab strip are 36 pt at most, also in touch mode.
+- The dock becomes a rail (`phone_rail`, a right `SidePanel` 64 pt wide) with the same five slots
+  stacked, drawn by the same `dock_slots` function as the bottom dock.
+- The selection bar becomes a column at the canvas's right edge, beside the rail, scrolling down when
+  it does not fit; the Fit button moves to its left.
+- `Overlay` gained a right placement, and `Sheet` opens from the right on a sideways phone: one size,
+  at most 360 pt wide and as tall as its bounds, reaching over the rail to the screen's edge. A drag
+  right on the grip past 40% of its width closes it. Every sheet (Browser, Inspector, ERC, Find,
+  Tools, the part picker, the canvas menu and the waveform viewer's sheets) gets it with no change
+  where it is used; `Sheet::side` can override the choice.
+- Handbook chapter 76, [Size Classes, Sheets and a Phone Layout](../docs/02-rust-for-ferroschem/76-size-classes-sheets-and-a-phone-layout.md),
+  and [ADR 0022](./adr/0022-size-classes-and-the-sheet-component.md).
+- Tests in `crates/ui-egui/tests/phone_chrome.rs` at 844 × 390: the rail beside the canvas with its
+  slots stacked, a shorter top bar than upright, the selection column beside the rail, and sheets
+  opening from the right and closing on a drag right.
+- Not done: a pass on a real phone of each size, which needs the user's phones.
 
 ## Phases
 Each phase is usable on its own and leaves the regular layout as it is. Rough order:

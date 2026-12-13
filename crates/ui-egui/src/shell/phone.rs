@@ -3,6 +3,10 @@
 //! section 3): the bottom tool dock, the Tools sheet, the selection bar, the
 //! round Fit button, and Browser, Inspector, ERC and Find as sheets. Only drawn in the
 //! phone size class; every command is the toolbar's own.
+//!
+//! Held sideways, the phone is short: the dock becomes a rail of the same
+//! five slots on the right edge, the selection bar runs down beside it, and
+//! sheets open from the right ([`Sheet`] decides that on its own).
 
 use egui::{Align2, Area, Context, Id, Order, Rect, Ui, Vec2};
 
@@ -23,6 +27,10 @@ use crate::style::theme::UiTheme;
 
 /// Height of the bottom tool dock.
 pub(crate) const DOCK_HEIGHT: f32 = 60.0;
+/// Width of the rail the dock becomes on a phone held sideways.
+pub(crate) const RAIL_WIDTH: f32 = 64.0;
+/// Slots in the dock or the rail.
+const DOCK_SLOTS: f32 = 5.0;
 /// One slot of the dock or the selection bar.
 const SLOT: Vec2 = Vec2::new(56.0, 48.0);
 /// Gap between the canvas edge and what floats over it.
@@ -35,6 +43,11 @@ const SHEET_ROW: f32 = 40.0;
 /// Whether the window is in the phone size class.
 pub(crate) fn is_phone(ctx: &Context) -> bool {
     SizeClass::of_ctx(ctx) == SizeClass::Phone
+}
+
+/// Whether the window `ctx` draws into is a phone held sideways.
+pub(crate) fn is_sideways(ctx: &Context) -> bool {
+    SizeClass::sideways_ctx(ctx)
 }
 
 /// The panels that become sheets on a phone: the side panels, and the two
@@ -56,60 +69,94 @@ fn put_away(ui_state: &mut FerroSchemUi, id: PanelId) {
     }
 }
 
-/// The bottom tool dock: Select, Wire, Place, Undo and Tools. Drawn before
-/// the canvas, which takes the space above it.
+/// The bottom tool dock: Select, Wire, Part, Undo and Tools. Drawn before
+/// the canvas, which takes the space above it. On a phone held sideways the
+/// same five slots stand in a rail on the right edge, and the canvas takes the
+/// space to its left.
 pub(crate) fn show_phone_dock(
     ui_state: &mut FerroSchemUi,
     ctx: &Context,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
 ) {
+    if is_sideways(ctx) {
+        let shown = egui::SidePanel::right("phone_rail")
+            .exact_width(RAIL_WIDTH)
+            .resizable(false)
+            .frame(
+                theme
+                    .bar_frame()
+                    .inner_margin(egui::Margin::symmetric(4, 6)),
+            )
+            .show(ctx, |ui| {
+                let height = (ui.available_height() / DOCK_SLOTS).min(SLOT.y + 8.0);
+                let size = Vec2::new(SLOT.x.min(ui.available_width()), height);
+                let gap = (ui.available_height() - height * DOCK_SLOTS).max(0.0) * 0.5;
+                ui.vertical_centered(|ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    ui.add_space(gap);
+                    dock_slots(ui_state, ui, ctx, theme, layout, size);
+                });
+            });
+        layout.register_rect("phone.rail", shown.response.rect);
+        return;
+    }
     egui::TopBottomPanel::bottom("phone_dock")
         .exact_height(DOCK_HEIGHT)
         .frame(theme.bar_frame())
         .show(ctx, |ui| {
-            let slots = 5.0;
-            let width = (ui.available_width() / slots).min(96.0);
+            let width = (ui.available_width() / DOCK_SLOTS).min(96.0);
             let size = Vec2::new(width, SLOT.y.min(ui.available_height()));
-            let gap = (ui.available_width() - width * slots).max(0.0) * 0.5;
+            let gap = (ui.available_width() - width * DOCK_SLOTS).max(0.0) * 0.5;
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
                 ui.add_space(gap);
-                for id in ["tool.select", "tool.wire"] {
-                    let Some(tool) = tool(id) else { continue };
-                    dock_tool(ui_state, ui, ctx, theme, layout, tool, size);
-                }
-                // Part opens the part picker page; picking a part arms Place.
-                let placing =
-                    ui_state.active_tool == ActiveTool::Place || ui_state.component_picker.open;
-                let has_schematic = ui_state.has_schematic();
-                let part = stacked_button(
-                    ui,
-                    size,
-                    IconId::Resistor,
-                    "Part",
-                    placing,
-                    has_schematic,
-                    theme,
-                );
-                if part.clicked() {
-                    open_part_picker(ui_state);
-                }
-                layout.register_rect("phone.dock.part", part.rect);
-                let can_undo = ui_state.session.is_enabled("edit.undo");
-                let undo = stacked_button(ui, size, IconId::Undo, "Undo", false, can_undo, theme);
-                if undo.clicked() {
-                    ui_state.execute_palette_command("edit.undo");
-                }
-                layout.register_rect("phone.dock.undo", undo.rect);
-                let open = ui_state.phone_tools_open;
-                let more = stacked_button(ui, size, IconId::LayoutGrid, "Tools", open, true, theme);
-                if more.clicked() {
-                    set_tools_open(ui_state, !open);
-                }
-                layout.register_rect("phone.dock.tools", more.rect);
+                dock_slots(ui_state, ui, ctx, theme, layout, size);
             });
         });
+}
+
+/// The dock's five slots, in the layout `ui` has: a row or a column.
+fn dock_slots(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut Ui,
+    ctx: &Context,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+    size: Vec2,
+) {
+    for id in ["tool.select", "tool.wire"] {
+        let Some(tool) = tool(id) else { continue };
+        dock_tool(ui_state, ui, ctx, theme, layout, tool, size);
+    }
+    // Part opens the part picker page; picking a part arms Place.
+    let placing = ui_state.active_tool == ActiveTool::Place || ui_state.component_picker.open;
+    let has_schematic = ui_state.has_schematic();
+    let part = stacked_button(
+        ui,
+        size,
+        IconId::Resistor,
+        "Part",
+        placing,
+        has_schematic,
+        theme,
+    );
+    if part.clicked() {
+        open_part_picker(ui_state);
+    }
+    layout.register_rect("phone.dock.part", part.rect);
+    let can_undo = ui_state.session.is_enabled("edit.undo");
+    let undo = stacked_button(ui, size, IconId::Undo, "Undo", false, can_undo, theme);
+    if undo.clicked() {
+        ui_state.execute_palette_command("edit.undo");
+    }
+    layout.register_rect("phone.dock.undo", undo.rect);
+    let open = ui_state.phone_tools_open;
+    let more = stacked_button(ui, size, IconId::LayoutGrid, "Tools", open, true, theme);
+    if more.clicked() {
+        set_tools_open(ui_state, !open);
+    }
+    layout.register_rect("phone.dock.tools", more.rect);
 }
 
 fn dock_tool(
@@ -147,12 +194,18 @@ fn open_part_picker(ui_state: &mut FerroSchemUi) {
 
 /// Where sheets go: from the top of the canvas down over the dock to the
 /// bottom of the screen, or to the top of the phone's keyboard while it shows.
+/// Held sideways, they reach over the rail to the right edge of the screen.
 pub(crate) fn sheet_bounds(ctx: &Context, canvas: Rect, keyboard_inset: f32) -> Rect {
     let screen = ctx.screen_rect();
     let bottom = (screen.bottom() - keyboard_inset.max(0.0)).max(canvas.top() + 120.0);
+    let right = if is_sideways(ctx) {
+        screen.right()
+    } else {
+        canvas.right()
+    };
     Rect::from_min_max(
         egui::pos2(canvas.left(), canvas.top()),
-        egui::pos2(canvas.right(), bottom),
+        egui::pos2(right, bottom),
     )
 }
 
@@ -266,7 +319,8 @@ fn bar_actions(ui_state: &FerroSchemUi) -> Vec<Action> {
 }
 
 /// The row above the dock with what can be done to the selection, or with
-/// the wire or part under way. Returns where it was drawn.
+/// the wire or part under way; held sideways, a column beside the rail.
+/// Returns where it was drawn.
 fn show_selection_bar(
     ui_state: &mut FerroSchemUi,
     ctx: &Context,
@@ -278,35 +332,61 @@ fn show_selection_bar(
     if actions.is_empty() {
         return None;
     }
-    let max_width = (canvas.width() - MARGIN * 2.0).max(SLOT.x);
     let mut chosen = None;
-    // ui-components: allow: the selection bar is a fixed canvas overlay, like the nav pill
-    let shown = Area::new(Id::new("phone_selection_bar"))
-        .order(Order::Foreground)
-        .default_height(SLOT.y + 12.0)
-        .pivot(Align2::CENTER_BOTTOM)
-        .fixed_pos(egui::pos2(canvas.center().x, canvas.bottom() - MARGIN))
-        .show(ctx, |ui| {
-            theme.pill_frame().show(ui, |ui| {
-                ui.set_max_width(max_width - 24.0);
-                egui::ScrollArea::horizontal()
-                    .id_salt("phone_selection_bar_scroll")
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 2.0;
-                            for (index, action) in actions.iter().enumerate() {
-                                let (icon, label, enabled, key) = action_face(ui_state, action);
-                                let response =
-                                    stacked_button(ui, SLOT, icon, label, false, enabled, theme);
-                                if response.clicked() {
-                                    chosen = Some(index);
-                                }
-                                layout.register_rect(format!("phone.bar.{key}"), response.rect);
-                            }
+    let mut buttons = |ui: &mut Ui, layout: &mut ShellLayoutSnapshot| {
+        for (index, action) in actions.iter().enumerate() {
+            let (icon, label, enabled, key) = action_face(ui_state, action);
+            let response = stacked_button(ui, SLOT, icon, label, false, enabled, theme);
+            if response.clicked() {
+                chosen = Some(index);
+            }
+            layout.register_rect(format!("phone.bar.{key}"), response.rect);
+        }
+    };
+    let shown = if is_sideways(ctx) {
+        // Beside the rail, running down the canvas's right edge.
+        let max_height = (canvas.height() - MARGIN * 2.0).max(SLOT.y);
+        // ui-components: allow: the selection bar is a fixed canvas overlay, like the nav pill
+        Area::new(Id::new("phone_selection_bar"))
+            .order(Order::Foreground)
+            .default_width(SLOT.x + 12.0)
+            .pivot(Align2::RIGHT_CENTER)
+            .fixed_pos(egui::pos2(canvas.right() - MARGIN, canvas.center().y))
+            .show(ctx, |ui| {
+                theme.pill_frame().show(ui, |ui| {
+                    ui.set_max_height(max_height - 24.0);
+                    egui::ScrollArea::vertical()
+                        .id_salt("phone_selection_bar_scroll")
+                        .show(ui, |ui| {
+                            ui.vertical(|ui| {
+                                ui.spacing_mut().item_spacing.y = 2.0;
+                                buttons(ui, layout);
+                            });
                         });
-                    });
-            });
-        });
+                });
+            })
+    } else {
+        let max_width = (canvas.width() - MARGIN * 2.0).max(SLOT.x);
+        // ui-components: allow: the selection bar is a fixed canvas overlay, like the nav pill
+        Area::new(Id::new("phone_selection_bar"))
+            .order(Order::Foreground)
+            .default_height(SLOT.y + 12.0)
+            .pivot(Align2::CENTER_BOTTOM)
+            .fixed_pos(egui::pos2(canvas.center().x, canvas.bottom() - MARGIN))
+            .show(ctx, |ui| {
+                theme.pill_frame().show(ui, |ui| {
+                    ui.set_max_width(max_width - 24.0);
+                    egui::ScrollArea::horizontal()
+                        .id_salt("phone_selection_bar_scroll")
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 2.0;
+                                buttons(ui, layout);
+                            });
+                        });
+                });
+            })
+    };
     let rect = shown.response.rect;
     layout.register_rect("phone.bar", rect);
     if let Some(action) = chosen.and_then(|i| actions.get(i)) {
@@ -371,7 +451,7 @@ fn action_face(
     }
 }
 
-/// The round Fit button above the dock's right end, in place of the zoom pill.
+/// The round Fit button at the canvas's bottom right, in place of the zoom pill.
 fn show_fit_button(
     ui_state: &mut FerroSchemUi,
     ctx: &Context,
@@ -380,12 +460,18 @@ fn show_fit_button(
     bar: Option<Rect>,
     layout: &mut ShellLayoutSnapshot,
 ) {
-    let bottom = bar.map_or(canvas.bottom(), |bar| bar.top()) - MARGIN;
+    // Held sideways, the bar runs down the right edge, so Fit moves to its left;
+    // upright, it moves up above the bar.
+    let corner = match bar {
+        Some(bar) if is_sideways(ctx) => egui::pos2(bar.left(), canvas.bottom()),
+        Some(bar) => egui::pos2(canvas.right(), bar.top()),
+        None => canvas.right_bottom(),
+    } - Vec2::splat(MARGIN);
     // ui-components: allow: the Fit button is a fixed canvas overlay, like the nav pill
     let shown = Area::new(Id::new("phone_fit_button"))
         .order(Order::Foreground)
         .pivot(Align2::RIGHT_BOTTOM)
-        .fixed_pos(egui::pos2(canvas.right() - MARGIN, bottom))
+        .fixed_pos(corner)
         .show(ctx, |ui| {
             egui::Frame::new()
                 .fill(theme.surface_card)

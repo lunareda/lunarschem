@@ -2,10 +2,11 @@
 //! The phone's own controls (plan/mobile-browser-layout.md, phases 3 to 5): the
 //! bottom tool dock in place of the toolbar card, the Tools sheet, the
 //! selection bar, side panels, ERC and Find as sheets, one at a time, the
-//! floating windows and Preferences as pages, and Home with tabs.
+//! floating windows and Preferences as pages, and Home with tabs; and, held
+//! sideways (phase 7), the rail, the selection column and side sheets.
 
 use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect};
-use ferroschem_ui_egui::{ActiveTool, FerroSchemUi, PanelId, builtin_samples};
+use ferroschem_ui_egui::{ActiveTool, FerroSchemUi, InputMode, PanelId, builtin_samples};
 
 const W: f32 = 390.0;
 const H: f32 = 844.0;
@@ -389,5 +390,127 @@ fn home_on_a_phone_has_tabs_instead_of_the_menu() -> Result<(), String> {
         phone.app.home_section,
         ferroschem_ui_egui::HomeSection::Libraries
     );
+    Ok(())
+}
+
+/// A phone held sideways (plan section 3, phase 7).
+const SW: f32 = 844.0;
+const SH: f32 = 390.0;
+
+#[test]
+fn a_sideways_phone_gets_a_rail_on_the_right_and_a_shorter_top_bar() -> Result<(), String> {
+    let mut phone = Screen::new(SW, SH)?;
+    // Fingers make every bar taller, except a sideways phone's top bar.
+    phone.app.input_mode = InputMode::Touch;
+    phone.frames(2);
+    let rail = phone.rect("phone.rail").ok_or("no rail")?;
+    let canvas = phone.app.last_layout.canvas_rect.ok_or("no canvas")?;
+    assert!(
+        canvas.right() <= rail.left() + 0.5,
+        "the rail sits beside the canvas, not over it"
+    );
+    assert!(rail.right() >= SW - 0.5, "the rail is on the right edge");
+    // The same five slots, one under another.
+    let slots = [
+        "phone.dock.tool.select",
+        "phone.dock.tool.wire",
+        "phone.dock.part",
+        "phone.dock.undo",
+        "phone.dock.tools",
+    ];
+    for pair in slots.windows(2) {
+        let upper = phone.rect(pair[0]).ok_or("missing slot")?;
+        let lower = phone.rect(pair[1]).ok_or("missing slot")?;
+        assert!(upper.bottom() <= lower.top() + 0.5, "{pair:?} not stacked");
+        assert!(rail.contains_rect(lower), "{} outside the rail", pair[1]);
+    }
+
+    let mut upright = Screen::new(W, H)?;
+    upright.app.input_mode = InputMode::Touch;
+    upright.frames(2);
+    assert!(
+        !upright.has("phone.rail"),
+        "an upright phone keeps the dock"
+    );
+    let tall = upright.app.last_layout.top_bar_rect.ok_or("no top bar")?;
+    let short = phone.app.last_layout.top_bar_rect.ok_or("no top bar")?;
+    assert!(
+        short.height() < tall.height(),
+        "the top bar gives up height sideways"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_selection_bar_runs_down_beside_the_rail() -> Result<(), String> {
+    let mut phone = Screen::new(SW, SH)?;
+    phone.app.execute_palette_command("sel.all");
+    phone.frames(2);
+    let bar = phone.rect("phone.bar").ok_or("no bar")?;
+    let rail = phone.rect("phone.rail").ok_or("no rail")?;
+    assert!(bar.height() > bar.width(), "the bar is a column: {bar:?}");
+    assert!(
+        bar.right() <= rail.left() + 0.5,
+        "the bar overlaps the rail"
+    );
+    let rotate = phone.rect("phone.bar.edit.rotate").ok_or("no rotate")?;
+    let mirror = phone.rect("phone.bar.edit.mirror").ok_or("no mirror")?;
+    assert!(rotate.bottom() <= mirror.top() + 0.5);
+    let fit = phone.rect("nav.fit").ok_or("no fit")?;
+    assert!(!bar.intersects(fit), "Fit stays clear of the bar");
+
+    phone.tap("phone.bar.edit.delete")?;
+    assert!(phone.app.session.selection.is_empty());
+    Ok(())
+}
+
+#[test]
+fn sheets_open_from_the_right_on_a_sideways_phone() -> Result<(), String> {
+    let mut phone = Screen::new(SW, SH)?;
+    phone.app.open_panel(PanelId::Browser);
+    phone.frames(2);
+    let sheet = phone.rect("phone.sheet.browser").ok_or("no sheet")?;
+    let canvas = phone.app.last_layout.canvas_rect.ok_or("no canvas")?;
+    assert!(sheet.width() <= 360.5, "too wide: {sheet:?}");
+    assert!(
+        sheet.right() >= SW - 0.5,
+        "the sheet reaches the right edge"
+    );
+    assert!(
+        sheet.top() <= canvas.top() + 0.5 && sheet.bottom() >= SH - 0.5,
+        "a side sheet is as tall as the space below the top bar: {sheet:?}"
+    );
+
+    // Dragged right by its grip, it closes.
+    let grip = phone.rect("phone.sheet.browser.grip").ok_or("no grip")?;
+    let start = grip.center();
+    let end = Pos2::new(SW - 4.0, start.y);
+    phone.frame(vec![Event::PointerMoved(start)]);
+    phone.frame(vec![
+        Event::PointerMoved(start),
+        Event::PointerButton {
+            pos: start,
+            button: PointerButton::Primary,
+            pressed: true,
+            modifiers: Modifiers::NONE,
+        },
+    ]);
+    for step in 1..=8 {
+        let t = step as f32 / 8.0;
+        phone.frame(vec![Event::PointerMoved(start.lerp(end, t))]);
+    }
+    phone.frame(vec![Event::PointerButton {
+        pos: end,
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    }]);
+    phone.frames(2);
+    assert!(!phone.has("phone.sheet.browser"));
+
+    // The Tools sheet opens from the right too.
+    phone.tap("phone.dock.tools")?;
+    let tools = phone.rect("phone.tools").ok_or("no Tools sheet")?;
+    assert!(tools.width() <= 360.5 && tools.right() >= SW - 0.5);
     Ok(())
 }

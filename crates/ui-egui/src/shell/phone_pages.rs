@@ -11,6 +11,7 @@ use crate::app::FerroSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::components::panel::{PanelId, spec};
 use crate::style::icons::{IconId, paint_icon};
+use crate::style::layout::{SIDEWAYS_BAR_HEIGHT, SizeClass};
 use crate::style::theme::UiTheme;
 
 /// Height of the strip.
@@ -40,7 +41,12 @@ pub(crate) fn show_page_tabs(
     }
     let shown = ui_state.active_panel_tab();
     let strip = egui::TopBottomPanel::top("phone_page_tabs")
-        .exact_height(PAGE_TABS_HEIGHT)
+        // Held sideways, the strip is as short as the top bar.
+        .exact_height(if SizeClass::sideways_ctx(ctx) {
+            SIDEWAYS_BAR_HEIGHT
+        } else {
+            PAGE_TABS_HEIGHT
+        })
         .frame(
             theme
                 .bar_frame()

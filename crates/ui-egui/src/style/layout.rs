@@ -32,6 +32,10 @@ pub const TOUCH_LABEL_FLOOR: f32 = 12.0;
 pub const TOUCH_INTERACT_RADIUS: f32 = 11.0;
 /// Bars are at least this tall in touch mode.
 pub const TOUCH_BAR_HEIGHT: f32 = 44.0;
+/// The top bar is this tall on a phone held sideways, where height is short.
+pub const SIDEWAYS_BAR_HEIGHT: f32 = 36.0;
+/// Sheets on a phone held sideways open from the right, at most this wide.
+pub const SIDE_SHEET_MAX_WIDTH: f32 = 360.0;
 
 /// Which layout the window gets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,6 +61,20 @@ impl SizeClass {
     #[must_use]
     pub fn of_ctx(ctx: &Context) -> Self {
         Self::of(ctx.screen_rect().size())
+    }
+
+    /// Whether a window of `size` points is a phone held sideways: a phone,
+    /// wider than it is tall. The dock then becomes a rail on the right and
+    /// sheets open from the right.
+    #[must_use]
+    pub fn sideways(size: Vec2) -> bool {
+        Self::of(size) == Self::Phone && size.x > size.y
+    }
+
+    /// Whether the window `ctx` draws into is a phone held sideways.
+    #[must_use]
+    pub fn sideways_ctx(ctx: &Context) -> bool {
+        Self::sideways(ctx.screen_rect().size())
     }
 }
 
@@ -122,4 +140,19 @@ pub(crate) fn apply_touch_spacing(style: &mut Style) {
 pub(crate) fn apply_touch_metrics(metrics: &mut UiMetrics) {
     metrics.top_bar_height = metrics.top_bar_height.max(TOUCH_BAR_HEIGHT);
     metrics.history_bar_height = metrics.history_bar_height.max(TOUCH_BAR_HEIGHT);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_phone_wider_than_tall_is_sideways() {
+        assert!(SizeClass::sideways(Vec2::new(844.0, 390.0)));
+        assert!(!SizeClass::sideways(Vec2::new(390.0, 844.0)));
+        // A wide, tall window is a laptop, not a sideways phone.
+        assert!(!SizeClass::sideways(Vec2::new(1280.0, 800.0)));
+        // A small square window is a phone, but not held sideways.
+        assert!(!SizeClass::sideways(Vec2::new(400.0, 400.0)));
+    }
 }

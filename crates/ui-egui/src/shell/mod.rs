@@ -42,7 +42,7 @@ use crate::app::types::{
 use crate::components::menu::menu_button;
 use crate::shell::top_tabs::{show_tab_menu, show_tab_strip};
 use crate::style::icons::{IconId, icon_button, icon_label_button};
-use crate::style::layout::SizeClass;
+use crate::style::layout::{SIDEWAYS_BAR_HEIGHT, SizeClass};
 use crate::style::theme::UiTheme;
 use crate::style::typography::section_heading;
 
@@ -56,8 +56,14 @@ pub fn show_top_app_bar(
     let mod_key = primary_mod_label();
     let shift_mod = shift_mod_label();
     let metrics = ui_state.typography.metrics();
+    // A phone held sideways is short, so its top bar gives up some height.
+    let height = if SizeClass::sideways_ctx(ctx) {
+        metrics.top_bar_height.min(SIDEWAYS_BAR_HEIGHT)
+    } else {
+        metrics.top_bar_height
+    };
     let resp = egui::TopBottomPanel::top("top_app_bar")
-        .exact_height(metrics.top_bar_height)
+        .exact_height(height)
         .frame(theme.bar_frame())
         .show(ctx, |ui| {
             let bar_width = ui.available_width();
