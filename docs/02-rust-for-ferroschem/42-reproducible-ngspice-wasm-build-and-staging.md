@@ -11,13 +11,14 @@ When compiling a classic C simulator with **Emscripten** (`emcc`), four build ch
 1. **Disable native OS subsystems (`--without-x --with-readline=no --with-fftw3=no --disable-openmp`):**
    - Browser WebAssembly has no X11 window server or terminal line editor; FerroWave renders plots in Rust.
    - Disabling OpenMP avoids `SharedArrayBuffer` / pthreads, which would require special `COOP`/`COEP` HTTP headers that static hosts often cannot set. Keeping `ngspice` single-threaded inside a **Web Worker** keeps the UI responsive without header restrictions.
-2. **Standard SPICE physics without XSPICE dynamic plugins (`--disable-xspice --disable-cider --disable-osdi`):**
-   - Standard SPICE already includes passives, dependent/behavioral sources, diodes, BJTs, JFETs, and IC MOSFET models (`BSIM3`, `BSIM4`, `BSIMSOI`, `EKV`, `HiSIM`), while avoiding `dlopen`-style `.cm` plugin complexity in WASM.
+2. **Standard SPICE physics plus XSPICE code models (`--disable-cider --disable-osdi`):**
+   - Standard SPICE already includes passives, dependent/behavioral sources, diodes, BJTs, JFETs, and IC MOSFET models (`BSIM3`, `BSIM4`, `BSIMSOI`, `EKV`, `HiSIM`).
+   - Until M11B phase 1B the build also passed `--disable-xspice`. It now builds XSPICE, with the `.cm` libraries as side modules loaded on demand; [chapter 82](./82-xspice-code-models-in-webassembly.md) explains how.
 3. **`MODULARIZE=1` + `INVOKE_RUN=0` + `EXIT_RUNTIME=0`:**
    - Wraps `ngspice.js` into a reusable `createNgspice()` factory instead of auto-running on load. Each simulation creates a fresh WASM instance, writes `/work/deck.cir` into Emscripten's in-memory **`MEMFS`**, calls `callMain(["-b", "-r", "/work/out.raw", "/work/deck.cir"])`, and reads `/work/out.raw` back out—preventing stale C global state across runs.
-4. **Separate `./configure` from Emscripten `-s` link flags (plus upstream `--disable-xspice` fix):**
+4. **Separate `./configure` from Emscripten `-s` link flags:**
    - Passing `-sMODULARIZE=1` during `emconfigure ./configure` breaks Autotools compiler probes, and `libtool` strips bare `-s...` flags during linking. [`scripts/build-ngspice-wasm.sh`](../../scripts/build-ngspice-wasm.sh) therefore runs `configure` cleanly with `CFLAGS="-O2"`, builds static archives with `emmake make`, and injects a tiny `emcc-link.sh` wrapper via `CCLD=...` for the final `ngspice.js` + `ngspice.wasm` link.
-   - Upstream `ngspice-47` also leaves a `#else` `case OPT_ENH_RSHUNT:` branch in `src/spicelib/analysis/cktsopt.c` even though `OPT_ENH_RSHUNT` is only declared under `#ifdef XSPICE` in `optdefs.h`; the build script removes that dead `#else` block deterministically before compiling.
+   - The link wrapper now runs `em++` (one device model is C++), and the earlier fix for a dead `#else` branch in `cktsopt.c`, needed only without XSPICE, is gone.
 
 ---
 

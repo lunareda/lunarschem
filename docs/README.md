@@ -98,6 +98,7 @@ Learn Rust step-by-step through the exact patterns used in this repo.
 97. [Reading Layout Files Safely](./02-rust-for-ferroschem/80-reading-layout-files-safely.md) — Records that borrow the file's bytes, hierarchy walks without recursion, saturating counts, culled arrays, and why a file that is cut short is always an error.
 98. [FerroWave as a Pinned Git Dependency](./02-rust-for-ferroschem/77-ferrowave-as-a-pinned-git-dependency.md) — A workspace dependency on a git tag, the lock file that pins the commit, fetching a private repository with the git command, a local patch for working on both repositories, and why both must share one egui.
 99. [Reading HDL Headers and Simulator Messages](./02-rust-for-ferroschem/81-reading-hdl-headers-and-simulator-messages.md) — Header-only readers for Verilog and VHDL with includes through a closure, checked width arithmetic, fixed caps for hostile files, one diagnostic shape for three simulators' messages, and settings kept as text so the config stays `Eq`.
+100. [XSPICE Code Models in WebAssembly](./02-rust-for-ferroschem/82-xspice-code-models-in-webassembly.md) — ngspice's digital models as Emscripten side modules, a `MAIN_MODULE=2` export list read from the side modules' imports, cross-building the interface compiler, a crash on quit traced to tables sized before a plug-in loaded, and loading only the libraries a deck names.
 
 ### Part 3: FerroSchem Architecture (`03-architecture/`)
 Learn how FerroSchem's engine, UI, and AI assistant fit together.

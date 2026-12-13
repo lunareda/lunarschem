@@ -345,6 +345,19 @@ What this changes:
   `%Error: file:line:col: ...` and `%Warning-CODE: ...`; GHDL `file:line:col:error: ...` and,
   at run time, `file:line:col:@time:(report note): ...`.
 
+## Phase 1B: browser build (2026-12-13)
+- XSPICE builds for WebAssembly with code models as Emscripten side modules and ngspice as a
+  `MAIN_MODULE=2` main module; the export list is read from the side modules' imports. Sizes:
+  ngspice.wasm 5.0 MB (1.67 MB gzipped), code models 0.50 MB (0.15 MB gzipped), against 6.1 MB
+  for the study's `MAIN_MODULE=1` build.
+- The quit fault was an upstream ngspice bug, not a WebAssembly one: circuits parsed before a
+  `codemodel` command keep device tables sized for the old count. The build patches `relink()`
+  to grow them, and the worker loads libraries from `spinit` before any circuit exists.
+- The worker loads only the libraries whose model types a deck uses, and returns
+  `eprvcd ... > digital.vcd` as `vcdBytes`; phase 5 shows it.
+- `verilog` and `vhdl` code models (bridges to native simulators) are left out of the browser
+  build; phase 6's Local Bridge covers HDL in the browser.
+
 ## Tests
 Few and meaningful, as `AGENTS.md` asks:
 - **Phase 1:** Verilog headers in both port styles, VHDL entities with vectors and generics, parameters, buses, `` `include `` within the caps;

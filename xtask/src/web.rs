@@ -314,6 +314,7 @@ fn stage_sim_assets(web_src_dir: &Path, ngspice_dir: &Path, out_dir: &Path) -> R
                 )
             })?;
         }
+        stage_code_models(ngspice_dir, &sim_out)?;
         println!(
             "Staged ngspice-wasm runtime from `{}` into `{}`",
             ngspice_dir.display(),
@@ -326,10 +327,56 @@ fn stage_sim_assets(web_src_dir: &Path, ngspice_dir: &Path, out_dir: &Path) -> R
                 let _ = fs::remove_file(&dst);
             }
         }
+        let _ = fs::remove_dir_all(sim_out.join(CODEMODELS_DIR));
         println!(
             "info: ngspice-wasm artifacts not found in `{}`; skipping `dist/sim/ngspice.{{js,wasm}}` (run `cargo xtask ngspice-wasm` to enable in-browser simulation)",
             ngspice_dir.display()
         );
+    }
+    Ok(())
+}
+
+/// Folder of XSPICE code-model side modules (`*.cm`) and their `codemodels.json` index,
+/// next to `ngspice.js` in both the build output and `dist/sim/`.
+pub const CODEMODELS_DIR: &str = "codemodels";
+
+/// Copy the code-model libraries and their index, replacing whatever an older build staged.
+/// A build without XSPICE has no folder, and then none is staged.
+fn stage_code_models(ngspice_dir: &Path, sim_out: &Path) -> Result<(), String> {
+    let src = ngspice_dir.join(CODEMODELS_DIR);
+    let dst = sim_out.join(CODEMODELS_DIR);
+    if dst.exists() {
+        fs::remove_dir_all(&dst)
+            .map_err(|err| format!("failed to clear `{}`: {err}", dst.display()))?;
+    }
+    if !src.join("codemodels.json").is_file() {
+        return Ok(());
+    }
+    fs::create_dir_all(&dst)
+        .map_err(|err| format!("failed to create `{}`: {err}", dst.display()))?;
+    let entries =
+        fs::read_dir(&src).map_err(|err| format!("failed to read `{}`: {err}", src.display()))?;
+    for entry in entries {
+        let path = entry
+            .map_err(|err| format!("failed to read code-model entry: {err}"))?
+            .path();
+        let wanted = matches!(
+            path.extension().and_then(|e| e.to_str()),
+            Some("cm" | "json")
+        );
+        if path.is_file()
+            && wanted
+            && let Some(name) = path.file_name()
+        {
+            let target = dst.join(name);
+            fs::copy(&path, &target).map_err(|err| {
+                format!(
+                    "failed to copy `{}` to `{}`: {err}",
+                    path.display(),
+                    target.display()
+                )
+            })?;
+        }
     }
     Ok(())
 }
@@ -533,6 +580,27 @@ mod tests {
         fs::write(sim_dir.join("ngspice.wasm"), b"ngspice-v2").map_err(|err| err.to_string())?;
         let v4 = stage_web_assets(&web_src, &sim_dir, &out_dir)?;
         assert_ne!(v3, v4);
+        assert!(!out_dir.join("sim/codemodels").exists());
+
+        // An XSPICE build's code models and index are staged and bust the cache; a later
+        // build without them leaves none behind.
+        let cm_dir = sim_dir.join(CODEMODELS_DIR);
+        fs::create_dir_all(&cm_dir).map_err(|err| err.to_string())?;
+        fs::write(cm_dir.join("digital.cm"), b"\0asm-digital").map_err(|err| err.to_string())?;
+        fs::write(
+            cm_dir.join("codemodels.json"),
+            br#"{"version":1,"libraries":{}}"#,
+        )
+        .map_err(|err| err.to_string())?;
+        fs::write(cm_dir.join("notes.txt"), b"not staged").map_err(|err| err.to_string())?;
+        let v5 = stage_web_assets(&web_src, &sim_dir, &out_dir)?;
+        assert!(out_dir.join("sim/codemodels/digital.cm").is_file());
+        assert!(out_dir.join("sim/codemodels/codemodels.json").is_file());
+        assert!(!out_dir.join("sim/codemodels/notes.txt").exists());
+        assert_ne!(v4, v5);
+        fs::remove_dir_all(&cm_dir).map_err(|err| err.to_string())?;
+        stage_web_assets(&web_src, &sim_dir, &out_dir)?;
+        assert!(!out_dir.join("sim/codemodels").exists());
         Ok(())
     }
 }
