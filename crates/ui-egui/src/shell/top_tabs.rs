@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The top bar tab strip: document tabs, then panel tabs, in one scrolling
-//! row, with New Tab kept at its right end.
+//! row, with New Tab kept at its right end. On a phone the same tabs sit in
+//! one dropdown instead, since a strip that scrolls sideways is hard to use
+//! with a finger.
 
 use egui::{Align, Layout, Ui, Vec2};
 
@@ -8,6 +10,7 @@ use crate::app::document_panels::document_bound;
 use crate::app::tabs::TabSummary;
 use crate::app::types::{ShellLayoutSnapshot, primary_mod_label};
 use crate::app::{AppView, FerroSchemUi};
+use crate::components::menu::{dropdown_max_height, mark_menu_open};
 use crate::components::panel::{PanelId, PanelLayout, PanelPlacement, spec as panel_spec};
 use crate::style::icons::{IconId, icon_button, icon_label_button};
 use crate::style::theme::UiTheme;
@@ -33,7 +36,105 @@ pub(crate) fn show_tab_strip(
         Layout::left_to_right(Align::Center),
         |ui| show_tabs(ui_state, ui, theme, layout, room),
     );
+    show_new_tab_button(ui_state, ui, theme, layout);
+}
 
+/// The phone's tab list: one button that names the tab on screen and opens
+/// a list of every open document and page, with New Tab after it.
+pub(crate) fn show_tab_menu(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+    width: f32,
+) {
+    let room = (width - NEW_TAB_WIDTH - ui.spacing().item_spacing.x).max(TABS_FLOOR);
+    let height = ui.available_height();
+    ui.allocate_ui_with_layout(
+        Vec2::new(room, height),
+        Layout::left_to_right(Align::Center),
+        |ui| {
+            ui.set_max_width(room);
+            let anchor = ui.max_rect();
+            let tabs = ui_state.tab_summaries();
+            let pages = page_count(ui_state);
+            let title = shown_title(ui_state, &tabs);
+            let label = if tabs.len() + pages > 1 {
+                format!("{title}  {} \u{25BE}", tabs.len() + pages)
+            } else {
+                format!("{title} \u{25BE}")
+            };
+            let button = egui::Button::new(label)
+                .truncate()
+                .fill(theme.accent.gamma_multiply(0.35));
+            let before = shown_state(ui_state);
+            let list_width = (ui.ctx().screen_rect().width() - 24.0).clamp(200.0, 360.0);
+            let menu = egui::menu::menu_custom_button(ui, button, |ui| {
+                mark_menu_open(ui.ctx());
+                ui.set_min_width(list_width);
+                egui::ScrollArea::vertical()
+                    .id_salt("top_tab_list_scroll")
+                    .max_height(dropdown_max_height(ui.ctx(), anchor))
+                    .show(ui, |ui| {
+                        show_document_tabs(ui_state, ui, theme, layout, &tabs, Mode::List);
+                        show_single_panel_tabs(ui_state, ui, theme, layout, Mode::List);
+                    });
+                // Picking or closing a tab is done with the list.
+                if shown_state(ui_state) != before {
+                    ui.close_menu();
+                }
+            });
+            let rect = menu.response.on_hover_text("Open files and pages").rect;
+            layout.register_rect("top.tab.menu", rect);
+            layout.register_rect("top.tab.active", rect);
+        },
+    );
+    show_new_tab_button(ui_state, ui, theme, layout);
+}
+
+/// How many page tabs are open beside the documents.
+fn page_count(ui_state: &FerroSchemUi) -> usize {
+    ui_state.panels.full_tabs(ui_state.has_schematic()).count() + ui_state.pinned_panels().len()
+}
+
+/// The name of what is on screen: a page, the start page or the document.
+fn shown_title(ui_state: &FerroSchemUi, tabs: &[TabSummary]) -> String {
+    if ui_state.view == AppView::Home {
+        return "Home".to_owned();
+    }
+    if let Some(id) = ui_state.active_panel_tab() {
+        return panel_spec(id).short_title.to_owned();
+    }
+    tabs.iter()
+        .find(|tab| tab.active)
+        .map_or_else(String::new, |tab| {
+            if tab.dirty {
+                format!("{}*", tab.title)
+            } else {
+                tab.title.clone()
+            }
+        })
+}
+
+/// What a pick in the tab list changes, to close the list after one.
+fn shown_state(ui_state: &FerroSchemUi) -> (u64, Option<&'static str>, usize, usize, AppView) {
+    (
+        ui_state.active_tab_id(),
+        ui_state
+            .active_panel_tab()
+            .map(|id| panel_spec(id).id_prefix),
+        ui_state.tab_summaries().len(),
+        page_count(ui_state),
+        ui_state.view,
+    )
+}
+
+fn show_new_tab_button(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+) {
     let mod_key = primary_mod_label();
     let plus = icon_button(
         ui,
@@ -48,6 +149,40 @@ pub(crate) fn show_tab_strip(
     }
     layout.register_rect("top.tab.new", plus.rect);
 }
+
+/// Where tabs are drawn: in the scrolling strip, or one to a row in the
+/// phone's tab list.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    /// The strip, scrolled to the selected tab when it changes.
+    Strip {
+        scroll: bool,
+    },
+    List,
+}
+
+impl Mode {
+    fn scroll(self) -> bool {
+        matches!(self, Self::Strip { scroll: true })
+    }
+
+    /// Draw one tab: inline in the strip, as its own row in the list.
+    fn row<R>(self, ui: &mut Ui, indent: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
+        match self {
+            Self::Strip { .. } => add(ui),
+            Self::List => {
+                ui.horizontal(|ui| {
+                    ui.add_space(indent);
+                    add(ui)
+                })
+                .inner
+            }
+        }
+    }
+}
+
+/// Indent of a document's own page tabs in the list.
+const LIST_INDENT: f32 = 18.0;
 
 fn show_tabs(
     ui_state: &mut FerroSchemUi,
@@ -79,8 +214,9 @@ fn show_tabs(
         .max_width(width)
         .show(ui, |ui| {
             ui.horizontal_centered(|ui| {
-                show_document_tabs(ui_state, ui, theme, layout, &tabs, scroll);
-                show_single_panel_tabs(ui_state, ui, theme, layout, scroll);
+                let mode = Mode::Strip { scroll };
+                show_document_tabs(ui_state, ui, theme, layout, &tabs, mode);
+                show_single_panel_tabs(ui_state, ui, theme, layout, mode);
             });
         });
 }
@@ -91,7 +227,7 @@ fn show_document_tabs(
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
     tabs: &[TabSummary],
-    scroll: bool,
+    mode: Mode,
 ) {
     let mod_key = primary_mod_label();
     let panel_tab = ui_state.active_panel_tab();
@@ -112,78 +248,81 @@ fn show_document_tabs(
         };
         let on_home = ui_state.view == AppView::Home;
         let selected = tab.active && panel_tab.is_none() && !on_home;
-        let mut tab_resp = ui.selectable_label(selected, doc_label);
-        if let Some(path) = &tab.source_path {
-            tab_resp = tab_resp.on_hover_text(path);
-        }
-        tab_resp.context_menu(|ui| {
-            if in_window {
-                if ui.button("Back to Main Window").clicked() {
-                    to_main = Some(tab.id);
+        mode.row(ui, 0.0, |ui| {
+            let mut tab_resp = ui.selectable_label(selected, doc_label);
+            if let Some(path) = &tab.source_path {
+                tab_resp = tab_resp.on_hover_text(path);
+            }
+            tab_resp.context_menu(|ui| {
+                if in_window {
+                    if ui.button("Back to Main Window").clicked() {
+                        to_main = Some(tab.id);
+                        ui.close_menu();
+                    }
+                } else if ui
+                    .add_enabled(windows, egui::Button::new("Move to New Window"))
+                    .clicked()
+                {
+                    to_window = Some(tab.id);
                     ui.close_menu();
                 }
-            } else if ui
-                .add_enabled(windows, egui::Button::new("Move to New Window"))
-                .clicked()
-            {
-                to_window = Some(tab.id);
-                ui.close_menu();
+            });
+            if tab_resp.clicked() {
+                if on_home {
+                    // From Home a tab goes back to its document.
+                    ui_state.view = AppView::Workspace;
+                }
+                if !tab.active {
+                    switch_to = Some(tab.index);
+                } else if on_home {
+                    // Back to the document as it was left.
+                } else if panel_tab.is_some() {
+                    ui_state.change_panels(PanelLayout::show_documents);
+                } else {
+                    ui_state.clear_selection();
+                }
+            }
+            let visible = tab_resp.rect.intersect(ui.clip_rect());
+            layout.register_rect(format!("top.tab.{}", tab.index), visible);
+            // In the phone's list the list's own button stands for it.
+            if tab.active && mode != Mode::List {
+                layout.register_rect("top.tab.active", visible);
+            }
+            let mut whole = tab_resp.rect;
+            if in_window {
+                let front = icon_button(
+                    ui,
+                    IconId::NewWindow,
+                    &format!("{} is in its own window: bring it to the front", tab.title),
+                    theme.accent,
+                    true,
+                );
+                if front.clicked() {
+                    switch_to = Some(tab.index);
+                }
+                layout.register_rect(format!("top.tab.window.{}", tab.index), front.rect);
+                whole = whole.union(front.rect);
+            }
+            if show_close {
+                let close = icon_button(
+                    ui,
+                    IconId::Close,
+                    &format!("Close {} [{mod_key}W]", tab.title),
+                    ui.visuals().weak_text_color(),
+                    true,
+                );
+                if close.clicked() {
+                    close_idx = Some(tab.index);
+                }
+                layout.register_rect(format!("top.tab.close.{}", tab.index), close.rect);
+                whole = whole.union(close.rect);
+            }
+            if selected && mode.scroll() {
+                ui.scroll_to_rect(whole, Some(Align::Center));
             }
         });
-        if tab_resp.clicked() {
-            if on_home {
-                // From Home a tab goes back to its document.
-                ui_state.view = AppView::Workspace;
-            }
-            if !tab.active {
-                switch_to = Some(tab.index);
-            } else if on_home {
-                // Back to the document as it was left.
-            } else if panel_tab.is_some() {
-                ui_state.change_panels(PanelLayout::show_documents);
-            } else {
-                ui_state.clear_selection();
-            }
-        }
-        let visible = tab_resp.rect.intersect(ui.clip_rect());
-        layout.register_rect(format!("top.tab.{}", tab.index), visible);
-        if tab.active {
-            layout.register_rect("top.tab.active", visible);
-        }
-        let mut whole = tab_resp.rect;
-        if in_window {
-            let front = icon_button(
-                ui,
-                IconId::NewWindow,
-                &format!("{} is in its own window: bring it to the front", tab.title),
-                theme.accent,
-                true,
-            );
-            if front.clicked() {
-                switch_to = Some(tab.index);
-            }
-            layout.register_rect(format!("top.tab.window.{}", tab.index), front.rect);
-            whole = whole.union(front.rect);
-        }
-        if show_close {
-            let close = icon_button(
-                ui,
-                IconId::Close,
-                &format!("Close {} [{mod_key}W]", tab.title),
-                ui.visuals().weak_text_color(),
-                true,
-            );
-            if close.clicked() {
-                close_idx = Some(tab.index);
-            }
-            layout.register_rect(format!("top.tab.close.{}", tab.index), close.rect);
-            whole = whole.union(close.rect);
-        }
-        if selected && scroll {
-            ui.scroll_to_rect(whole, Some(Align::Center));
-        }
         for panel in document_panel_tabs(ui_state, tab) {
-            show_panel_tab_button(ui_state, ui, theme, layout, &panel, scroll);
+            show_panel_tab_button(ui_state, ui, theme, layout, &panel, mode);
         }
     }
     if let Some(target) = switch_to {
@@ -206,7 +345,7 @@ fn show_single_panel_tabs(
     ui: &mut Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
-    scroll: bool,
+    mode: Mode,
 ) {
     let panels: Vec<PanelId> = ui_state
         .panels
@@ -215,7 +354,7 @@ fn show_single_panel_tabs(
         .collect();
     for id in panels {
         let panel = PanelTab { id, document: None };
-        show_panel_tab_button(ui_state, ui, theme, layout, &panel, scroll);
+        show_panel_tab_button(ui_state, ui, theme, layout, &panel, mode);
     }
 }
 
@@ -247,7 +386,7 @@ fn show_panel_tab_button(
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
     panel: &PanelTab,
-    scroll: bool,
+    mode: Mode,
 ) {
     let mod_key = primary_mod_label();
     let id = panel.id;
@@ -273,33 +412,37 @@ fn show_panel_tab_button(
         }
         None => spec.short_title.to_owned(),
     };
-    let resp = icon_label_button(
-        ui,
-        spec.icon,
-        spec.short_title,
-        selected,
-        theme.text_primary,
-    )
-    .on_hover_text(tooltip);
-    let visible = resp.rect.intersect(ui.clip_rect());
-    if id == PanelId::Waveforms && active {
-        layout.register_rect("top.tab.waveforms", visible);
-    }
-    layout.register_rect(format!("{}.top_tab{suffix}", spec.id_prefix), visible);
-    let close = icon_button(
-        ui,
-        IconId::Close,
-        &format!("Close {} [{mod_key}W]", spec.short_title),
-        theme.text_muted,
-        true,
-    );
-    layout.register_rect(
-        format!("{}.top_tab.close{suffix}", spec.id_prefix),
-        close.rect.intersect(ui.clip_rect()),
-    );
-    if selected && scroll {
-        ui.scroll_to_rect(resp.rect.union(close.rect), Some(Align::Center));
-    }
+    let indent = if document.is_some() { LIST_INDENT } else { 0.0 };
+    let (resp, close) = mode.row(ui, indent, |ui| {
+        let resp = icon_label_button(
+            ui,
+            spec.icon,
+            spec.short_title,
+            selected,
+            theme.text_primary,
+        )
+        .on_hover_text(tooltip);
+        let visible = resp.rect.intersect(ui.clip_rect());
+        if id == PanelId::Waveforms && active {
+            layout.register_rect("top.tab.waveforms", visible);
+        }
+        layout.register_rect(format!("{}.top_tab{suffix}", spec.id_prefix), visible);
+        let close = icon_button(
+            ui,
+            IconId::Close,
+            &format!("Close {} [{mod_key}W]", spec.short_title),
+            theme.text_muted,
+            true,
+        );
+        layout.register_rect(
+            format!("{}.top_tab.close{suffix}", spec.id_prefix),
+            close.rect.intersect(ui.clip_rect()),
+        );
+        if selected && mode.scroll() {
+            ui.scroll_to_rect(resp.rect.union(close.rect), Some(Align::Center));
+        }
+        (resp, close)
+    });
     if resp.clicked() && !selected {
         if let Some((tab, _)) = document.filter(|(tab, _)| !tab.active) {
             let _ = ui_state.switch_tab(tab.index);

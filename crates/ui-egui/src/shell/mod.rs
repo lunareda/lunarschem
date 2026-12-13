@@ -37,7 +37,7 @@ use crate::app::types::{
     shift_mod_label,
 };
 use crate::components::menu::menu_button;
-use crate::shell::top_tabs::show_tab_strip;
+use crate::shell::top_tabs::{show_tab_menu, show_tab_strip};
 use crate::style::icons::{IconId, icon_button, icon_label_button};
 use crate::style::layout::SizeClass;
 use crate::style::theme::UiTheme;
@@ -314,7 +314,11 @@ pub fn show_top_app_bar(
                         Layout::left_to_right(Align::Center),
                         |ui| {
                             ui.set_clip_rect(ui.max_rect().intersect(ui.clip_rect()));
-                            show_tab_strip(ui_state, ui, theme, layout, width);
+                            if phone {
+                                show_tab_menu(ui_state, ui, theme, layout, width);
+                            } else {
+                                show_tab_strip(ui_state, ui, theme, layout, width);
+                            }
                         },
                     );
                 });

@@ -204,6 +204,12 @@ show as they do today; editing notes by text follows section 5.
 - Web page: `100dvh` height, notch and home-indicator padding, `touch-action: none` on the canvas,
   no long-press callout, text selection or pull-to-refresh, both orientations in the manifest,
   and touch mode from the first frame when the browser's main pointer is a finger.
+- After the user's first check on a phone (2026-12-13): the open files and pages sit in one
+  dropdown on a phone's top bar (`show_tab_menu` in `shell/top_tabs.rs`). Its button names what
+  is on screen and how many tabs are open; the list has one row per document, its own pages
+  indented under it, each with its close button, and closes after a pick. The More menu lists the
+  themes in the menu itself, since the Theme submenu opened under the menu and could not be used,
+  and the menu scrolls when a sideways phone is too short for it.
 - Not done in phase 1 and planned later: the 44 pt hit area for icons drawn inside custom
   widgets (toolbar card, zoom pill), canvas gestures (phase 2) and everything after.
 
