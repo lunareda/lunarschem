@@ -4,13 +4,19 @@ Status: **plan only, nothing built.** Written 2026-12-13 at the user's request (
 integrate end-to-end open-source Verilog simulation"), to be done before the public release
 (M12). Every phase waits for the user's go, and the open questions at the end come first.
 
+Decided by the user on 2026-12-13: VHDL is in scope before the release (question 3); a study of
+building ngspice with its digital models for WebAssembly comes first, and the browser gets them
+before the release if it turns out easy (question 5, study below: it is); converters between
+analog and digital are added automatically, and the familiar industry methods work too (question
+7). The plan places all of this before the release (question 10).
+
 ## The goal in one paragraph
-A FerroSchem project can hold Verilog sources and testbenches next to its schematics. The user
+A FerroSchem project can hold Verilog and VHDL sources and testbenches next to its schematics. The user
 picks a top module or testbench and presses Run: FerroSchem checks the code, compiles and runs it
-with an open-source Verilog simulator, and opens the result in Fero Wave's logic lanes, with
-buses, scopes and cursors. A Verilog module can become a schematic symbol, and a schematic that
-mixes transistors with such blocks simulates as one circuit: ngspice solves the analog part, the
-Verilog simulator runs the digital part in step with it, and FerroSchem puts the converters
+with an open-source Verilog or VHDL simulator, and opens the result in Fero Wave's logic lanes, with
+buses, scopes and cursors. A Verilog module or VHDL entity can become a schematic symbol, and a
+schematic that mixes transistors with such blocks simulates as one circuit: ngspice solves the
+analog part, the HDL simulator runs the digital part in step with it, and FerroSchem puts the converters
 between the two (thresholds, logic levels, edge times) so the user does not have to. Analog
 traces and logic lanes then share one time axis in Fero Wave. Like everything else, each step is
 an engine command, so the CLI, MCP, the Python SDK and agents can do all of it too.
@@ -86,9 +92,16 @@ Other open-source tools that may help, none of them required:
    choice is made.
 3. **ngspice's own XSPICE digital models stay** for small glue logic drawn as gates, and they are
    what the generated converters (bridges) are made of.
-4. **VHDL (GHDL or nvc) later, not before the release**, unless the user wants it sooner
-   (question 3). The design below keeps the simulator behind one trait, so adding it later is a
-   new runner, not a redesign.
+4. **GHDL for VHDL, before the release** (the user's choice). GHDL is the VHDL simulator that
+   ngspice can host (`ghnggen`, ngspice 44 and later; co-simulation needs GHDL's LLVM back end),
+   and on its own it writes VCD and FST like the Verilog simulators. nvc (GPL-3.0-or-later) is a
+   faster VHDL simulator that could be added later as a second VHDL runner. The design below keeps
+   every simulator behind one trait, so each is a runner, not a redesign.
+5. **Verilog and VHDL in one design.** The open-source simulators do not mix the two languages in
+   one run. In a mixed-signal schematic they can still meet: each HDL block is its own co-simulated
+   instance inside ngspice, so a Verilog block and a VHDL block on the same sheet talk through
+   ngspice's digital nets. An all-digital run uses one language; a schematic that mixes them is
+   simulated through ngspice, and FerroSchem says so.
 
 ## How it fits together
 
@@ -96,9 +109,10 @@ Other open-source tools that may help, none of them required:
 - `ferroschem.toml` gets a `[digital]` section, read into `ProjectConfig` (`crates/script`):
   ```toml
   [digital]
-  simulator = "icarus"          # or "verilator"
+  simulator = "icarus"          # or "verilator"; VHDL files always use "ghdl"
   standard = "2005"             # "2001", "2005", "2012"
-  sources = ["rtl/*.v"]          # project-relative globs, bounded
+  vhdl_standard = "08"          # "93", "02", "08"
+  sources = ["rtl/*.v", "rtl/*.vhd"]  # project-relative globs, bounded
   include_dirs = ["rtl/include"]
   defines = { WIDTH = "8" }
   dump = "fst"                  # or "vcd"
@@ -111,7 +125,7 @@ Other open-source tools that may help, none of them required:
   rise = "50p"
   fall = "50p"
   ```
-- Verilog files are project files like schematics: listed in the Browser, opened in a source tab,
+- Verilog and VHDL files are project files like schematics: listed in the Browser, opened in a source tab,
   saved through the same `PlatformRequest` file path, and stored in IndexedDB on the web.
 - A **run** is: the sources, a top module (usually a testbench), the simulator, the dump format
   and scope, a time limit, and an optional end time. Runs are kept in the project so the user can
@@ -122,13 +136,15 @@ Kept apart from `crates/sim`, which stays about SPICE. Layer L1, depends only on
 `ferrowave` for results), and its parsing half builds for `wasm32-unknown-unknown`:
 - **Module header reader:** module name, parameters, and ports with direction and width
   (`input [7:0] d`), in both ANSI and older styles; comments, `` `define `` and `` `include ``
-  handled to the extent a header needs. Bounded like the Verilog-A reader in
+  handled to the extent a header needs. For VHDL, the entity's generics and ports
+  (`d : in std_logic_vector(7 downto 0)`), with `std_logic` and `std_logic_vector` mapped to
+  single pins and buses. Bounded like the Verilog-A reader in
   `crates/sim/src/models/veriloga.rs` (file size, ports, parameter count, nesting). It reads
   headers only; the simulator is the judge of everything else.
 - **Diagnostics reader:** turns each simulator's error and warning lines into `file`, `line`,
   `column`, `severity`, `message`, so the UI can list them and jump to the line.
 - **Runners (desktop, CLI and `sim-bridge` only):** an `HdlBackend` trait, like `SimBackend`, with
-  `IcarusBackend` and `VerilatorBackend`. Each one compiles and runs in a temporary folder with a
+  `IcarusBackend`, `VerilatorBackend` and `GhdlBackend`. Each one compiles and runs in a temporary folder with a
   time limit, argument lists (never a shell), capped logs, a cap on the size of the waveform file,
   and a compile cache keyed by a SHA-256 of the sources and options, as OpenVAF builds are cached
   today. The result is the waveform file's bytes, the log and the diagnostics.
@@ -137,8 +153,8 @@ Kept apart from `crates/sim`, which stays about SPICE. Layer L1, depends only on
 
 ### Engine commands
 Every step is a command with a JSON schema, an `is_enabled` rule and a test:
-- `hdl.sources.list`, `hdl.inspect` (a module's ports and parameters), `hdl.lint` (the
-  simulator's own check, `iverilog -t null` or `verilator --lint-only`).
+- `hdl.sources.list`, `hdl.inspect` (a module's or entity's ports and parameters), `hdl.lint`
+  (the simulator's own check: `iverilog -t null`, `verilator --lint-only` or `ghdl -s`).
 - `hdl.sim.run` (compile and run a top module; the result loads through `wave.load`),
   `hdl.sim.cancel`, `hdl.sim.status`.
 - `hdl.symbol.generate` (a `.fsym` from a module, see below).
@@ -148,8 +164,8 @@ Every step is a command with a JSON schema, an `is_enabled` rule and a test:
   through the command list with no extra work.
 
 ### UI
-- **Source tab** for `.v` and `.sv` files: line numbers, syntax colours (the console's highlighter
-  extended for Verilog), find, and squiggles from the last lint or run. Clicking a message in the
+- **Source tab** for `.v`, `.sv`, `.vhd` and `.vhdl` files: line numbers, syntax colours (the console's highlighter
+  extended for Verilog and VHDL), find, and squiggles from the last lint or run. Clicking a message in the
   log opens the file at that line. This is a plain text editor, not a language server; the user
   can always edit in their own editor, and FerroSchem reloads a file that changed on disk.
 - **Simulation setup** gets a Digital part: simulator, top module or testbench picked from the
@@ -166,9 +182,10 @@ Every step is a command with a JSON schema, an `is_enabled` rule and a test:
   today: inputs on the left, outputs on the right, inouts at the bottom, buses as bus pins
   (`d[7:0]`), and attributes that say where the code lives: `hdl_module=counter`,
   `hdl_sources=rtl/counter.v`, plus `verilog_format=` so the existing Verilog netlister writes the
-  instance correctly. Make Symbol and the Symbol Editor work on it like any other symbol.
+  instance correctly (`vhdl_format=` for an entity, for the existing VHDL netlister). Make Symbol
+  and the Symbol Editor work on it like any other symbol.
 - **All-digital schematic:** a schematic of such blocks (and digital primitives) netlists to
-  structural Verilog with the existing `netlist.verilog`; the run compiles that netlist together
+  structural Verilog with the existing `netlist.verilog`, or to VHDL with `netlist.vhdl`; the run compiles that netlist together
   with the blocks' sources. Descending into the block opens its source tab instead of a sheet.
 - **Mixed schematic:** the same symbol in a schematic with analog parts becomes a co-simulated
   block in the SPICE netlist (next section).
@@ -180,39 +197,85 @@ SPICE flow, corners, `.raw` reading and probing keep working.
 - **Netlisting:** each HDL block in a schematic becomes one XSPICE `A` instance of a `d_cosim`
   model whose ports follow the module header. For Icarus the block is compiled to a `.vvp` file and
   loaded through ngspice's `ivlng` library; for Verilator through `vlnggen`, which builds a shared
-  library. The compiled files go into the compile cache and are staged into the run folder with
+  library; for VHDL through `ghnggen`, which builds a shared library with GHDL. The compiled files go into the compile cache and are staged into the run folder with
   the deck, as OSDI libraries are today.
-- **Converters added for the user:** an analog net that drives a digital input gets an
-  `adc_bridge` (a voltage threshold to a logic value); a digital output that drives an analog net
-  gets a `dac_bridge` (a logic value to a voltage with rise and fall times). The levels come from
-  the logic family of the block (or of the net, or the project default), and the family's supply
-  can be tied to a supply net in the schematic. These converters are written into the netlist,
-  not drawn, so the schematic stays as the designer drew it; placing a bridge symbol on the net by
-  hand overrides the generated one. Inout pins are refused at first with a clear message, as
-  bidirectional converters need more care (question 7).
+- **Converters between analog and digital (the user asked for automatic insertion that also works
+  the ways designers already know):**
+  - *Logic families, as mixed-mode SPICE tools do it.* Every digital pin belongs to a logic family
+    with its input thresholds, output levels, edge times, drive and the supply it follows. The
+    family comes from the block, or the net, or the project default, and its supply can be tied to
+    supply nets in the schematic (`vdd`, `vss`), so the levels track the supply.
+  - *Automatic insertion at the boundary.* Where an analog net meets a digital pin, the netlister
+    adds the right interface element: an `adc_bridge` where analog drives a digital input, a
+    `dac_bridge` where a digital output drives an analog net, and a `bidi_bridge` (ngspice's
+    bidirectional bridge, present in ngspice 47) on an inout pin. These are written into the
+    netlist, not drawn, so the schematic stays as the designer drew it.
+  - *Connect rules, in the style of the open Verilog-AMS standard.* Each port has a discipline
+    (logic or electrical); a project table of connect rules picks the interface element by
+    discipline, direction and family (for example one rule for the core supply and one for the
+    I/O supply), and rules can be set per net, per instance or per pin by property. Designers who
+    know connect modules and connect rules find the same ideas under the same names.
+  - *Hand-placed bridges, as in xschem and ngspice netlists today.* A bridge symbol placed on a net
+    by hand always wins over the generated one, so existing xschem designs with explicit
+    `adc_bridge` and `dac_bridge` instances simulate unchanged.
+  - *A report of what was inserted.* Every run lists the interface elements it added (net, pin,
+    direction, family, element), the netlist preview shows them in their own section, and the
+    canvas can mark boundary nets, so nothing inserted is hidden from the user.
 - **Results:** the analog nodes come back in the `.raw` file as today. The digital nodes are
   written by ngspice's `eprvcd` command into a VCD file in the same run, and FerroSchem loads both
   into one dataset, so Fero Wave shows analog panes and logic lanes on one time axis.
   Probing a digital net on the schematic adds its lane.
 - **Checks before running:** a digital pin left unconnected, a net driven by two outputs, a
-  digital output tied to an analog source, and a logic family missing for a block are reported
-  by ERC before ngspice starts.
+  digital output tied to an analog source, a logic family missing for a block, and a boundary net
+  that two connect rules both claim are reported by ERC before ngspice starts.
 - **When co-simulation is not available** (an ngspice without XSPICE, an Icarus without
   `libvvp`), FerroSchem says what is missing and offers the one-way route: run the testbench
   alone, then turn chosen digital outputs into piecewise-linear voltage sources for the analog
   run. This also works in the browser once VCD files load there.
 
 ### In the browser
-The browser's ngspice has no XSPICE, and no Verilog simulator runs in the browser today. So:
-1. **Before the release:** digital and mixed runs in the browser go through the Local Bridge
-   (`sim-bridge`), which gains endpoints for lint, digital runs and co-simulation, with the same
-   limits as its SPICE endpoint. Opening `.vcd` and `.fst` files, editing sources and making
-   symbols work in the browser without it.
-2. **A short study, result reported, nothing promised:** whether Icarus Verilog builds for
-   WebAssembly the way ngspice does (it is C and C++, and its licence allows shipping it), and
-   whether ngspice-wasm can be built with XSPICE and its digital models linked in statically,
-   since a browser cannot load the separate code-model libraries XSPICE normally uses. If both
-   work, in-browser mixed simulation becomes a later phase.
+The browser's ngspice is built without XSPICE today. The user asked for a study first, and for the
+digital models in the browser before the release if that turned out easy.
+
+**Study result (2026-12-13): easy for ngspice's digital models, hard for Verilog and VHDL.**
+A trial build of ngspice 47 with XSPICE, using the current Emscripten, worked after four changes
+to the build, and a mixed test circuit ran under Node.js the way the web worker runs ngspice: a
+sine wave through an `adc_bridge`, a flip-flop wired as a divide-by-two, and a `dac_bridge` into a
+resistor. The flip-flop toggled on every rising input edge, the analog output switched between 0
+and 1.8 V, and `eprvcd` wrote a correct VCD file of the digital nodes, unknown values included.
+The four changes to `scripts/build-ngspice-wasm.sh`:
+1. Configure with `--build` and `--host=wasm32-unknown-emscripten`, so ngspice builds its code
+   model preprocessor (`cmpp`) for the build machine, and point the code-model makefile at that
+   copy: as shipped it calls the WebAssembly copy, finds no files and builds empty libraries.
+2. Link each code-model library (`digital.cm`, `analog.cm` and the rest) as an Emscripten side
+   module (`-sSIDE_MODULE=1`); together they add about 0.5 MB.
+3. Link ngspice itself as a main module that can load them (`-sMAIN_MODULE`, through `em++`
+   because one device model is C++, and without the second copy of `dev.o` that libtool adds).
+   The module grew to about 6.1 MB, 2.1 MB compressed; `-sMAIN_MODULE=2` with a list of the
+   symbols the code models use should bring that down, or the code models can be linked in
+   statically with a small registration patch instead of being loaded.
+4. Leave out ngspice's Verilog and VHDL co-simulation folders, which build native shared
+   libraries.
+The worker then writes the code-model files into its in-memory file system and loads them with
+`codemodel` before the deck, as the desktop does through `.spiceinit`. One fault was found: ngspice
+crashed in `quit` after a run with code models loaded (the results were already written); the
+worker stops without `quit` until this is fixed or reported upstream.
+
+Verilog and VHDL inside the browser are a different matter. Hosting Icarus inside ngspice uses a
+second thread for the Verilog side, and threads in a browser need cross-origin isolation, which
+FerroSchem's web build avoids on purpose so it can be served from any host; Icarus itself would
+also have to be built for WebAssembly as three programs that its driver normally starts one after
+another. Verilator and GHDL need a native compiler at run time, which a browser does not have.
+
+So, before the release:
+1. **ngspice's digital models in the browser:** the build changes above, a test in the web suite,
+   and the code models cached by the service worker like the rest of `./sim/`. Gate-level and
+   bridge-based mixed-signal circuits, `eprvcd` results and the one-way route then work offline.
+2. **Verilog and VHDL runs in the browser go through the Local Bridge** (`sim-bridge`), which gains
+   endpoints for lint, digital runs and co-simulation, with the same limits as its SPICE endpoint.
+   Editing sources, making symbols and opening `.vcd` and `.fst` files work without it.
+3. **After the release, if wanted:** Icarus in the browser (built for WebAssembly, standalone runs
+   first, co-simulation only if the threading question has an answer).
 
 ### Safety
 Verilog code can do things a schematic cannot: system tasks can run commands, read and write
@@ -236,13 +299,14 @@ a branch per phase, merged into `main` only on the user's word.
 
 | Phase | What | Depends on |
 |---|---|---|
-| 0 | ADR 0024 for the decisions below; check the simulators and ngspice on Linux, macOS and Windows (versions, `libvvp`, `d_cosim`, `eprvcd`); small test designs as fixtures | the user's answers |
-| 1 | `crates/hdl`: module header reader, diagnostics reader, `[digital]` in `ferroschem.toml` | 0 |
-| 2 | Digital runs: `IcarusBackend`, `VerilatorBackend`, `hdl.*` commands, CLI | 1, and `wave.load` (FerroWave split step 9) |
+| 0 | ADR 0024 for the decisions below; check the simulators and ngspice on Linux, macOS and Windows (versions, `libvvp`, `d_cosim`, `ghnggen`, `bidi_bridge`, `eprvcd`); small test designs as fixtures | the user's answers |
+| 1 | `crates/hdl`: Verilog module and VHDL entity header readers, diagnostics reader, `[digital]` in `ferroschem.toml` | 0 |
+| 1B | ngspice's digital models in the browser: the four build changes, the worker loading code models, the `quit` fault, a web test | none; can run alongside 1 |
+| 2 | Digital runs: `IcarusBackend`, `VerilatorBackend`, `GhdlBackend`, `hdl.*` commands, CLI | 1, and `wave.load` (FerroWave split step 9) |
 | 3 | UI: Browser section, source tab, Digital setup, results in logic lanes | 2 |
 | 4 | Digital blocks as symbols, all-digital schematics, descend into source | 2 |
-| 5 | Mixed-signal co-simulation: `d_cosim` netlisting, generated converters, logic families, merged results, ERC checks, the one-way fallback | 4 |
-| 6 | Browser: Local Bridge endpoints; the WebAssembly study and its report | 5 |
+| 5 | Mixed-signal co-simulation: `d_cosim` netlisting for Verilog and VHDL blocks, logic families, automatic insertion, connect rules, hand-placed bridges, the inserted-element report, merged results, ERC checks, the one-way fallback | 4 |
+| 6 | Browser: Local Bridge endpoints for HDL lint, runs and co-simulation | 5, 1B |
 | 7 | Validation pass on real open-source designs, as M10B did for SPICE, then fixes | 5 |
 
 Phase 7 uses designs with something on both sides: ngspice's own `d_cosim` examples (an ADC, a
@@ -253,9 +317,10 @@ by hand from the command line.
 
 ## Tests
 Few and meaningful, as `AGENTS.md` asks:
-- **Phase 1:** headers in both port styles, parameters, buses, `` `include `` within the caps;
+- **Phase 1:** Verilog headers in both port styles, VHDL entities with vectors and generics, parameters, buses, `` `include `` within the caps;
   cut-off and oversized files give errors, not crashes; diagnostics from both simulators parse.
-- **Phase 2:** a counter testbench runs with each simulator found and its FST or VCD loads with the
+- **Phase 1B:** the test circuit from the study runs in the web worker and its VCD loads.
+- **Phase 2:** a counter testbench (in Verilog, and in VHDL) runs with each simulator found and its FST or VCD loads with the
   expected edges; a syntax error comes back with file and line; an endless testbench stops at the
   time limit; a dump over the cap stops cleanly. Tests skip when a simulator is missing, as the
   live ngspice tests do, so CI stays green without them.
@@ -263,9 +328,10 @@ Few and meaningful, as `AGENTS.md` asks:
   appearing for a loaded result.
 - **Phase 4:** a generated symbol's pins match the header; an all-digital schematic netlists and
   runs.
-- **Phase 5:** the generated netlist for a mixed design (converters, levels, staged files) is
-  checked as text; one live run of a comparator into a counter gives the expected count; ERC
-  catches each listed mistake.
+- **Phase 5:** the generated netlist for a mixed design (converters, levels, connect rules,
+  staged files) is checked as text; a hand-placed bridge replaces the generated one; an inout pin
+  gets a `bidi_bridge`; one live run of a comparator into a counter gives the expected count, with
+  the counter once in Verilog and once in VHDL; ERC catches each listed mistake.
 - **Phase 6:** the Local Bridge refuses paths outside the project and keeps its limits.
 
 ## Risks
@@ -283,22 +349,18 @@ Few and meaningful, as `AGENTS.md` asks:
   run used, so a difference is not a surprise.
 
 ## Open questions for the user
-Each has the default this plan assumes, in brackets.
+Each has the default this plan assumes, in brackets. Questions 3, 5, 7 and 10 are answered (top of
+this plan).
 1. **Default simulator:** Icarus Verilog by default with Verilator as the option for speed?
    [yes]
 2. **SystemVerilog:** how much is needed? [whatever Icarus reads with `-g2012`; Verilator for
    more; sv2v as an optional pre-pass later]
-3. **VHDL:** also before the release (GHDL or nvc), or after? [after]
 4. **Editing:** a source tab with highlighting and error lines, or open the files in the user's own
    editor only? [the source tab, plus reload on change]
-5. **Browser before the release:** Local Bridge only, with the WebAssembly study reported but not
-   built? [yes]
 6. **Untrusted code:** refuse system tasks that run commands unless the project is marked trusted?
    [yes]
-7. **Converters:** generated and hidden, with hand-placed bridge symbols as an override, and inout
-   pins refused at first? [yes]
 8. **Logic levels:** one family per project by default, its supply taken from the PDK's core
    voltage (1.8 V on sky130, 1.2 V on IHP, 3.3 V on GF180)? [yes, editable per block]
-9. **Testbenches:** Verilog testbenches only before the release, cocotb (Python) later? [yes]
-10. **Milestone:** M11B, between M11 and M12, with all phases 0 to 7 before the release? [yes]
+9. **Testbenches:** Verilog and VHDL testbenches only before the release, cocotb (Python) later?
+   [yes]
 11. **Shipping simulators:** never bundled, found on the user's machine like ngspice? [yes]
