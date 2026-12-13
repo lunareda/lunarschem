@@ -69,7 +69,9 @@ To support deterministic Tier 3 QA across the full Web IDE lifecycle:
   `recent_count`, `before_unload_warn`, and `online`.
 - `apply_bridge_command` adds `storage_flush`, `open_recent`, `export_spice`, `save_file`,
   `save_file_as`, and `ingest_files` (enforcing `MAX_OPEN_BATCH_FILES` and `MAX_WEB_FILE_BYTES`
-  before constructing `WebPickedFile` batches).
+  before constructing `WebPickedFile` batches). `import_waveforms { name, bytes_base64, append }`
+  carries a binary waveform file (`.raw`, VCD or FST), which `ingest_files` cannot, to the active
+  tab through the same `WebFileEvent::RawImported` the open dialog sends.
 - `apps/ferroschem-web/index.html` shows a lightweight `#ferroschem_splash` indicator while
   `init()` and `start_ferroschem()` execute, removing it cleanly from the DOM on success or
   surfacing a clear WebGL2/WASM error message (and `window.ferroschemError`) on failure.
