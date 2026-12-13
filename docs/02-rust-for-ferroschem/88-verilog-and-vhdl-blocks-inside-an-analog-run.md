@@ -55,7 +55,9 @@ Aferro_dac3 [q_0_d] [q_0_a] ferro_dac_default
 ```
 
 Every converter is listed in the `CosimReport` (net, block, pin, direction, family and element)
-and `sim.prepare` returns that report as `cosim`, so nothing inserted is hidden.
+and `sim.prepare` returns that report as `cosim`, so nothing inserted is hidden. Chapter 90 adds
+the list to the netlist itself, to `netlist.spice` and the Netlist Preview, and a way to mark the
+converted nets on the canvas.
 
 ### Logic families
 
@@ -120,7 +122,9 @@ lists every reason. The Environment card shows the same answer for each simulato
 The build uses the run folder and limits of chapter 85, and its result goes into the same
 content-keyed cache, so an unchanged module is not compiled again. `vlnggen` is an ngspice
 script, run with `POSIXLY_CORRECT=1` so that Verilator's `-W` options are not read as ngspice's
-own.
+own. Verilator binds a block's ports in the order of the headers it generates, which can differ
+from the order they are declared in; chapter 90 shows how the build reads that order and the
+block line follows it.
 
 GHDL needs a little more. `ghnggen` calls `ghdl` from `PATH` and needs `clang`, and only GHDL's
 LLVM code generator can build the shared library ngspice loads: the default `mcode` generator

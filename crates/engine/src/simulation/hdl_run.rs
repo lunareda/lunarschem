@@ -148,6 +148,7 @@ impl Session {
                 request.simulator.id(),
                 request.top.as_deref().unwrap_or("the design")
             );
+            self.hdl_last_wave = Some(dataset.clone());
             let loaded = self.install_loaded_dataset(dataset, append, None, Some(log))?;
             if let Some(obj) = result.as_object_mut() {
                 obj.insert("loaded".to_owned(), loaded);

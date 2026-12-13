@@ -372,4 +372,10 @@ impl FerroSchemUi {
         let _ = self.session.execute("net.highlight.clear", &json!({}));
         self.sync_from_revision();
     }
+
+    /// Highlight the nets where converters join Verilog or VHDL blocks to the analog circuit.
+    pub fn highlight_boundary_nets(&mut self) {
+        let _ = self.session.execute("net.highlight.boundary", &json!({}));
+        self.sync_from_revision();
+    }
 }

@@ -35,6 +35,126 @@ pub struct CosimLibrary {
     pub files: Vec<String>,
     pub cache_hit: bool,
     pub log: String,
+    /// The order the block's simulator binds `d_cosim` ports in, when it is not the order the
+    /// ports are declared in. Verilator's binding follows the headers it generates.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ports: Option<CosimPorts>,
+}
+
+/// One port of a built block, as its simulator binds it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CosimPort {
+    pub name: String,
+    /// Bits, at least 1.
+    pub width: u32,
+}
+
+/// The ports of a built block in the order its simulator binds them, by direction.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CosimPorts {
+    pub inputs: Vec<CosimPort>,
+    pub outputs: Vec<CosimPort>,
+    pub inouts: Vec<CosimPort>,
+}
+
+/// Most ports one block may report.
+pub const MAX_COSIM_PORTS: usize = 4096;
+
+/// Most bits one port may report.
+pub const MAX_COSIM_PORT_WIDTH: u32 = 65_536;
+
+impl CosimPorts {
+    /// The ports Verilator lists in one of the headers it generates for ngspice (`inputs.h`,
+    /// `outputs.h`, `inouts.h`): one `VL_DATA(size,name,msb,lsb)` line per port.
+    ///
+    /// # Errors
+    /// A line that does not read as a port, or more ports or bits than the limits.
+    pub fn parse_verilator_header(text: &str) -> Result<Vec<CosimPort>, HdlError> {
+        let mut ports = Vec::new();
+        for line in text.lines().map(str::trim) {
+            let Some(rest) = line.strip_prefix("VL_DATA(") else {
+                continue;
+            };
+            let bad = || HdlError::Run(format!("Verilator wrote an unreadable port line `{line}`"));
+            let inner = rest.strip_suffix(')').ok_or_else(bad)?;
+            let fields: Vec<&str> = inner.split(',').map(str::trim).collect();
+            let [_size, name, msb, lsb] = fields.as_slice() else {
+                return Err(bad());
+            };
+            let msb: i64 = msb.parse().map_err(|_| bad())?;
+            let lsb: i64 = lsb.parse().map_err(|_| bad())?;
+            let width = u32::try_from(msb.abs_diff(lsb).saturating_add(1))
+                .ok()
+                .filter(|w| *w <= MAX_COSIM_PORT_WIDTH)
+                .ok_or_else(bad)?;
+            if name.is_empty() || name.chars().any(char::is_whitespace) {
+                return Err(bad());
+            }
+            ports.push(CosimPort {
+                name: (*name).to_owned(),
+                width,
+            });
+            if ports.len() > MAX_COSIM_PORTS {
+                return Err(HdlError::Run(format!(
+                    "the block has more than {MAX_COSIM_PORTS} ports"
+                )));
+            }
+        }
+        Ok(ports)
+    }
+
+    /// The ports as kept beside a built block: one `in|out|inout <name> <width>` line each.
+    #[must_use]
+    pub fn to_text(&self) -> String {
+        let mut out = String::new();
+        for (word, list) in [
+            ("in", &self.inputs),
+            ("out", &self.outputs),
+            ("inout", &self.inouts),
+        ] {
+            for port in list {
+                out.push_str(&format!("{word} {} {}\n", port.name, port.width));
+            }
+        }
+        out
+    }
+
+    /// Read back what [`CosimPorts::to_text`] wrote.
+    ///
+    /// # Errors
+    /// A line that does not read as a port.
+    pub fn from_text(text: &str) -> Result<Self, HdlError> {
+        let mut ports = Self::default();
+        for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
+            let bad = || HdlError::Run(format!("unreadable kept port line `{line}`"));
+            let mut words = line.split_whitespace();
+            let (Some(word), Some(name), Some(width), None) =
+                (words.next(), words.next(), words.next(), words.next())
+            else {
+                return Err(bad());
+            };
+            let width: u32 = width
+                .parse()
+                .ok()
+                .filter(|w| (1..=MAX_COSIM_PORT_WIDTH).contains(w))
+                .ok_or_else(bad)?;
+            let list = match word {
+                "in" => &mut ports.inputs,
+                "out" => &mut ports.outputs,
+                "inout" => &mut ports.inouts,
+                _ => return Err(bad()),
+            };
+            list.push(CosimPort {
+                name: name.to_owned(),
+                width,
+            });
+            if ports.inputs.len() + ports.outputs.len() + ports.inouts.len() > MAX_COSIM_PORTS {
+                return Err(bad());
+            }
+        }
+        Ok(ports)
+    }
 }
 
 /// The simulators that may build a block in `language`, in the order they are tried.
@@ -81,6 +201,35 @@ pub fn build_cosim(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn verilator_headers_give_the_binding_order() -> Result<(), HdlError> {
+        let text = "/* Generated code: do not edit. */\nVL_DATA(8,fb,0,0)\nVL_DATA(8,up,0,0)\n\
+                    VL_DATA(8,code,5,0)\n";
+        let ports = CosimPorts::parse_verilator_header(text)?;
+        let seen: Vec<(&str, u32)> = ports.iter().map(|p| (p.name.as_str(), p.width)).collect();
+        assert_eq!(seen, vec![("fb", 1), ("up", 1), ("code", 6)]);
+        assert!(CosimPorts::parse_verilator_header("VL_DATA(8,fb,x,0)").is_err());
+        assert!(CosimPorts::parse_verilator_header("VL_DATA(8,fb,0)").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn kept_ports_read_back_as_written() -> Result<(), HdlError> {
+        let port = |name: &str, width| CosimPort {
+            name: name.into(),
+            width,
+        };
+        let ports = CosimPorts {
+            inputs: vec![port("refclk", 1), port("vco", 1)],
+            outputs: vec![port("fb", 1), port("code", 6)],
+            inouts: vec![port("pad", 1)],
+        };
+        assert_eq!(CosimPorts::from_text(&ports.to_text())?, ports);
+        assert!(CosimPorts::from_text("in clk 0").is_err());
+        assert!(CosimPorts::from_text("sideways clk 1").is_err());
+        Ok(())
+    }
+
     use super::*;
     use crate::{HdlOutput, HdlRequest};
 
@@ -119,6 +268,7 @@ mod tests {
                 files: Vec::new(),
                 cache_hit: false,
                 log: String::new(),
+                ports: None,
             })
         }
     }

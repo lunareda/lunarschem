@@ -220,6 +220,7 @@ impl HdlBackend for IcarusBackend {
             files: vec![lib_text, vvp_text],
             cache_hit,
             log: job.log().to_owned(),
+            ports: None,
         })
     }
 }

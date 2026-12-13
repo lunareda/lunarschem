@@ -672,6 +672,10 @@ impl FerroSchemUi {
                     .get("diagnostics")
                     .and_then(Value::as_array)
                     .map_or(0, Vec::len);
+                self.netlist_preview.converter_count = val
+                    .pointer("/cosim/bridges")
+                    .and_then(Value::as_array)
+                    .map_or(0, Vec::len);
                 self.netlist_preview.is_error = false;
             }
             Err(err) => {
@@ -682,6 +686,7 @@ impl FerroSchemUi {
                 ));
                 self.netlist_preview.unit_count = 0;
                 self.netlist_preview.diagnostic_count = 0;
+                self.netlist_preview.converter_count = 0;
                 self.netlist_preview.is_error = true;
             }
         }

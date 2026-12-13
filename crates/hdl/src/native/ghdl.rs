@@ -170,6 +170,7 @@ impl HdlBackend for GhdlBackend {
                 cache: None,
                 alias: Some(alias),
                 helpers: &["ghdlng.vpi"],
+                port_headers: false,
             },
         )
     }

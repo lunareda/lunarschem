@@ -213,6 +213,7 @@ impl Session {
             "subcircuits": result.subcircuits,
             "globals": result.globals,
             "diagnostics": result.diagnostics,
+            "cosim": (!result.cosim.is_empty()).then_some(&result.cosim),
         }))
     }
 

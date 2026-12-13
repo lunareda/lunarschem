@@ -621,6 +621,8 @@ pub struct NetlistPreviewState {
     pub unit_count: usize,
     pub diagnostic_count: usize,
     pub is_error: bool,
+    /// Converters the SPICE netlister added between analog nets and HDL blocks.
+    pub converter_count: usize,
 }
 
 impl Default for NetlistPreviewState {
@@ -634,6 +636,7 @@ impl Default for NetlistPreviewState {
             unit_count: 0,
             diagnostic_count: 0,
             is_error: false,
+            converter_count: 0,
         }
     }
 }

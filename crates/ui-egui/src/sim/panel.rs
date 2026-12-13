@@ -55,6 +55,9 @@ pub struct SimUiState {
     pub tran_uic: bool,
     pub custom_directives: String,
     pub save_currents: bool,
+    /// Run without co-simulation: Verilog and VHDL block outputs are replayed from the last
+    /// testbench run as voltage sources.
+    pub one_way: bool,
     pub timeout_ms: String,
     pub synced_config_rev: Option<u64>,
     pub last_diagnostics: Vec<PrepareDiagnostic>,
@@ -93,6 +96,7 @@ impl Default for SimUiState {
             tran_uic: false,
             custom_directives: String::new(),
             save_currents: true,
+            one_way: false,
             timeout_ms: "30000".to_owned(),
             synced_config_rev: None,
             last_diagnostics: Vec::new(),
@@ -271,7 +275,12 @@ impl FerroSchemUi {
             return;
         }
 
-        let prepared = match self.session.execute("sim.prepare", &Value::Null) {
+        let params = if self.sim_ui.one_way {
+            serde_json::json!({ "one_way": {} })
+        } else {
+            Value::Null
+        };
+        let prepared = match self.session.execute("sim.prepare", &params) {
             Ok(v) => v,
             Err(err) => {
                 let msg = err.to_string();
@@ -805,6 +814,16 @@ fn show_settings_and_status(
         let _ = ui_state.apply_sim_config_drafts();
     }
     layout.register("sim.save_currents");
+
+    ui.checkbox(
+        &mut ui_state.sim_ui.one_way,
+        "Replay Verilog and VHDL blocks from the last testbench run (one-way)",
+    )
+    .on_hover_text(
+        "For setups that cannot step the blocks with the analog circuit: run the block's \
+         testbench first, and its recorded outputs drive the analog nets as voltage sources",
+    );
+    layout.register("sim.one_way");
 
     ui.checkbox(
         &mut ui_state.sim_ui.show_unnamed_op_badges,

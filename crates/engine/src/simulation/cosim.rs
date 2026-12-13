@@ -11,8 +11,8 @@ use std::collections::BTreeMap;
 
 use ferroschem_hdl::{CosimJob, CosimLibrary, HdlLanguage};
 use ferroschem_netlist::{
-    ConnectRule, CosimReport, DEFAULT_LOGIC_FAMILY, LogicFamily, cosim_placeholder_modules,
-    replace_cosim_placeholders,
+    ConnectRule, CosimPortList, CosimReport, DEFAULT_LOGIC_FAMILY, LogicFamily,
+    apply_cosim_port_order, cosim_placeholder_modules, replace_cosim_placeholders,
 };
 use ferroschem_script::LogicFamilyConfig;
 use ferroschem_script::eng::{format_sig_figs, from_eng};
@@ -67,15 +67,33 @@ pub fn logic_family(cfg: &LogicFamilyConfig) -> LogicFamily {
     }
 }
 
-/// Put each built library into `deck` and list the files the run may load.
+/// Put each built library into `deck` and list the files the run may load. Blocks whose
+/// simulator binds ports in its own order get their nodes in that order.
 ///
 /// # Errors
-/// A block in the deck that `libraries` has no build for.
+/// A block in the deck that `libraries` has no build for, or whose pins do not match the ports
+/// its simulator reports.
 pub fn finish_cosim_deck(
     deck: &str,
     libraries: &[CosimLibrary],
 ) -> Result<(String, Vec<String>), EngineError> {
-    let finished = replace_cosim_placeholders(deck, |module| {
+    let list = |ports: &[ferroschem_hdl::CosimPort]| -> CosimPortList {
+        ports.iter().map(|p| (p.name.clone(), p.width)).collect()
+    };
+    let ordered = apply_cosim_port_order(deck, |module| {
+        let ports = libraries
+            .iter()
+            .find(|l| l.module == module)?
+            .ports
+            .as_ref()?;
+        Some([
+            list(&ports.inputs),
+            list(&ports.outputs),
+            list(&ports.inouts),
+        ])
+    })
+    .map_err(invalid)?;
+    let finished = replace_cosim_placeholders(&ordered, |module| {
         libraries
             .iter()
             .find(|l| l.module == module)
@@ -112,7 +130,9 @@ pub fn build_cosim_deck(
     for job in jobs {
         let lib = ferroschem_hdl::build_cosim(backends, job, &cancel).map_err(|e| {
             invalid(format!(
-                "digital block `{}` could not be built: {e}",
+                "digital block `{}` could not be built: {e}. Without co-simulation you can \
+                 still run one-way: run the block's testbench, then turn on the one-way \
+                 replay in Simulation Setup",
                 job.module
             ))
         })?;

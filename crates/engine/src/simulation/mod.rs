@@ -7,6 +7,7 @@ pub(crate) mod cosim;
 pub(crate) mod hdl;
 pub(crate) mod hdl_run;
 pub(crate) mod hdl_schematic;
+pub(crate) mod one_way;
 pub(crate) mod sim;
 pub(crate) mod sim_live;
 pub(crate) mod sim_query;

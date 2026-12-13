@@ -519,6 +519,13 @@ fn schematic_catalog() -> Vec<CommandMeta> {
             params_schema: json!({ "type": "object", "properties": {} }),
         },
         CommandMeta {
+            id: "net.highlight.boundary",
+            label: "Highlight Analog and Digital Boundary Nets",
+            category: "netlist",
+            mutates_document: false,
+            params_schema: json!({ "type": "object", "properties": {} }),
+        },
+        CommandMeta {
             id: "erc.run",
             label: "Run Electrical Rule Check (ERC)",
             category: "netlist",
@@ -1730,6 +1737,7 @@ impl Session {
             | "net.highlight.add"
             | "net.highlight.remove"
             | "net.highlight.list"
+            | "net.highlight.boundary"
             | "netlist.spice"
             | "netlist.verilog"
             | "netlist.vhdl"

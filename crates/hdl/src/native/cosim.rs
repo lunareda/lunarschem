@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 use super::{Job, probe_version, program, stage};
-use crate::{CosimLibrary, HdlError, HdlRequest};
+use crate::{CosimLibrary, CosimPort, CosimPorts, HdlError, HdlRequest};
 
 /// Environment for `ngspice -b <script> ...` steps.
 pub(crate) const SCRIPT_ENV: &[(&str, &str)] = &[("POSIXLY_CORRECT", "1")];
@@ -245,6 +245,41 @@ pub(crate) struct ScriptBuild<'a> {
     /// Helper libraries the script leaves beside the block (`ghdlng.vpi`), kept with it and
     /// passed to the model as `lib_args`.
     pub helpers: &'a [&'a str],
+    /// The script leaves Verilator's port headers (`<module>_obj_dir/inputs.h` and the
+    /// rest), whose order is the order `d_cosim` binds the ports in.
+    pub port_headers: bool,
+}
+
+/// Where the port order read from Verilator's headers is kept beside the block.
+const PORTS_FILE: &str = "ports.txt";
+
+/// The ports Verilator listed for the block built in `dir`, in binding order.
+fn verilator_ports(dir: &Path) -> Result<CosimPorts, HdlError> {
+    let obj_dir = std::fs::read_dir(dir)
+        .map_err(|e| HdlError::Run(format!("cannot read the build folder: {e}")))?
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .find(|p| {
+            p.is_dir()
+                && p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.ends_with("_obj_dir"))
+        })
+        .ok_or_else(|| HdlError::Run("Verilator left no port headers for the block".to_owned()))?;
+    let read = |name: &str| -> Result<Vec<CosimPort>, HdlError> {
+        let path = obj_dir.join(name);
+        if !path.is_file() {
+            return Ok(Vec::new());
+        }
+        let text = std::fs::read_to_string(&path)
+            .map_err(|e| HdlError::Run(format!("cannot read Verilator's `{name}`: {e}")))?;
+        CosimPorts::parse_verilator_header(&text)
+    };
+    Ok(CosimPorts {
+        inputs: read("inputs.h")?,
+        outputs: read("outputs.h")?,
+        inouts: read("inouts.h")?,
+    })
 }
 
 /// Build `request.top` with an ngspice script (`vlnggen`, `ghnggen`) and keep the library and
@@ -265,7 +300,11 @@ pub(crate) fn script_build(
     let cache_dir = cosim_cache(build.cache);
     let name = library_name(&module);
     let kept_dir = cache_dir.join(&key);
-    let finish = |path: PathBuf, cache_hit: bool, log: String| -> Result<CosimLibrary, HdlError> {
+    let finish = |path: PathBuf,
+                  cache_hit: bool,
+                  log: String,
+                  ports: Option<CosimPorts>|
+     -> Result<CosimLibrary, HdlError> {
         let text = model_path(&path)?;
         let mut files = vec![text.clone()];
         let mut model_params = format!("simulation=\"{text}\"");
@@ -285,11 +324,23 @@ pub(crate) fn script_build(
             files,
             cache_hit,
             log,
+            ports,
         })
     };
     let helpers_kept = build.helpers.iter().all(|h| kept_dir.join(h).is_file());
-    if helpers_kept && let Some(hit) = stage::cache_get(Some(&cache_dir), &key, &name) {
-        return finish(hit, true, String::new());
+    let kept_ports = if build.port_headers {
+        std::fs::read_to_string(kept_dir.join(PORTS_FILE))
+            .ok()
+            .and_then(|text| CosimPorts::from_text(&text).ok())
+            .map(Some)
+    } else {
+        Some(None)
+    };
+    if helpers_kept
+        && let Some(ports) = kept_ports
+        && let Some(hit) = stage::cache_get(Some(&cache_dir), &key, &name)
+    {
+        return finish(hit, true, String::new(), ports);
     }
     let mut job = Job::start(request, cancel, false)?;
     let tools = build.alias.map(|a| make_alias(job.path(), a)).transpose()?;
@@ -313,6 +364,16 @@ pub(crate) fn script_build(
         }
         stage::cache_put(Some(&cache_dir), &key, &made, helper);
     }
+    let ports = if build.port_headers {
+        let ports = verilator_ports(job.path())?;
+        let file = job.path().join(PORTS_FILE);
+        std::fs::write(&file, ports.to_text())
+            .map_err(|e| HdlError::Run(format!("cannot write the block's port order: {e}")))?;
+        stage::cache_put(Some(&cache_dir), &key, &file, PORTS_FILE);
+        Some(ports)
+    } else {
+        None
+    };
     stage::cache_put(Some(&cache_dir), &key, &built, &name);
     let kept = kept_dir.join(&name);
     if !kept.is_file() || !build.helpers.iter().all(|h| kept_dir.join(h).is_file()) {
@@ -321,7 +382,7 @@ pub(crate) fn script_build(
             cache_dir.display()
         )));
     }
-    finish(kept, false, job.log().to_owned())
+    finish(kept, false, job.log().to_owned(), ports)
 }
 
 #[cfg(test)]

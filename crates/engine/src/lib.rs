@@ -77,6 +77,9 @@ pub use simulation::cosim::{
     build_cosim_deck, finish_cosim_deck, logic_family, merge_digital_waveform,
 };
 pub use simulation::hdl_schematic::HdlBlock;
+pub use simulation::one_way::{
+    MAX_ONE_WAY_POINTS, MAX_ONE_WAY_SOURCES, OneWayReport, one_way_deck,
+};
 pub use simulation::wave_load::{MAX_WAVE_FILE_BYTES, WaveFormat};
 
 #[derive(Debug, thiserror::Error)]
@@ -165,6 +168,8 @@ pub struct Session {
     /// Set from another thread to stop the running `hdl.*` command.
     hdl_cancel: Arc<std::sync::atomic::AtomicBool>,
     hdl_last_run: Option<Value>,
+    /// The waveform of the last testbench run, which a one-way analog run replays.
+    hdl_last_wave: Option<WaveformDataset>,
     hdl_last_log: Option<String>,
 }
 
@@ -228,6 +233,7 @@ impl Default for Session {
             hdl_backends: Vec::new(),
             hdl_cancel: Arc::default(),
             hdl_last_run: None,
+            hdl_last_wave: None,
             hdl_last_log: None,
         }
     }
@@ -742,6 +748,7 @@ impl Session {
             "net.highlight.remove" => self.cmd_net_highlight_remove(params),
             "net.highlight.clear" => Ok(self.cmd_net_highlight_clear()),
             "net.highlight.list" => Ok(self.cmd_net_highlight_list()),
+            "net.highlight.boundary" => self.cmd_net_highlight_boundary(),
             "netlist.spice" => self.cmd_netlist_spice(params),
             "netlist.verilog" => self.cmd_netlist_verilog(params),
             "netlist.vhdl" => self.cmd_netlist_vhdl(params),

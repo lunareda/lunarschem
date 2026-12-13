@@ -246,6 +246,56 @@ impl Session {
         })
     }
 
+    /// Highlight, in one colour, every net of the active sheet where the netlister put a
+    /// converter between a Verilog or VHDL block and the analog circuit.
+    pub(crate) fn cmd_net_highlight_boundary(&mut self) -> Result<Value, EngineError> {
+        let netlist = self.cmd_netlist_spice(&json!({}))?;
+        let top = netlist
+            .get("top_name")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        let report: ferroschem_netlist::CosimReport = netlist
+            .get("cosim")
+            .filter(|v| !v.is_null())
+            .map(|v| serde_json::from_value(v.clone()))
+            .transpose()
+            .map_err(|e| EngineError::InvalidParams(format!("unreadable converter report: {e}")))?
+            .unwrap_or_default();
+        let bits: Vec<&str> = report
+            .bridges
+            .iter()
+            .filter(|b| b.sheet == top)
+            .map(|b| b.net.as_str())
+            .collect();
+        let sch = self.document.as_schematic().ok_or_else(|| {
+            EngineError::InvalidParams("active document is not a schematic".into())
+        })?;
+        let resolver = self.resolver();
+        let graph = extract_connectivity(sch, &resolver)?;
+        let nets: BTreeSet<String> = graph
+            .nets
+            .values()
+            .filter(|net| bits.iter().any(|bit| nets_share_signal(&net.name, bit)))
+            .map(|net| net.name.clone())
+            .collect();
+        if !nets.is_empty() {
+            let color = self.next_highlight_color % HIGHLIGHT_PALETTE_LEN;
+            self.next_highlight_color =
+                self.next_highlight_color.wrapping_add(1) % HIGHLIGHT_PALETTE_LEN;
+            for net in &nets {
+                self.highlighted_nets.insert(net.clone(), color);
+            }
+            self.bump_revision();
+        }
+        Ok(json!({
+            "converters": bits.len(),
+            "nets": nets,
+            "highlighted": self.highlighted_nets_json(),
+            "revision": self.revision(),
+        }))
+    }
+
     pub(crate) fn cmd_net_highlight_list(&self) -> Value {
         json!({
             "nets": self.highlighted_nets_json(),

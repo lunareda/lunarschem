@@ -656,7 +656,29 @@ impl Session {
                 ferroschem_netlist::CosimReport::default(),
             ),
         };
-        let cosim_warnings = cosim.warnings.clone();
+        let mut cosim_warnings = cosim.warnings.clone();
+        let raw_deck = match params.get("one_way") {
+            None | Some(Value::Null | Value::Bool(false)) => raw_deck,
+            Some(opts) => {
+                let scope = opts.get("scope").and_then(Value::as_str).map(str::trim);
+                let wave = self
+                    .hdl_last_wave
+                    .as_ref()
+                    .or(self.sim_dataset.as_ref())
+                    .filter(|w| w.plots.iter().any(|p| !p.digital.is_empty()))
+                    .ok_or_else(|| {
+                        EngineError::InvalidParams(
+                            "a one-way run replays the block's testbench run; run the \
+                             testbench first, or load its VCD or FST file"
+                                .into(),
+                        )
+                    })?;
+                let (deck, report) =
+                    super::one_way::one_way_deck(&raw_deck, wave, scope.filter(|s| !s.is_empty()))?;
+                cosim_warnings.extend(report.warnings);
+                deck
+            }
+        };
         self.sim_cosim = cosim;
         let mut pdk_vars = self.pdk_environment().vars;
         for (k, v) in &self.script_runtime.config.pdk.vars {

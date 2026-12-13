@@ -173,13 +173,43 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
         ui.label(RichText::new(meta).small().color(theme.text_muted));
 
         let diag_count = ui_state.netlist_preview.diagnostic_count;
-        if diag_count > 0 {
+        let converters = ui_state.netlist_preview.converter_count;
+        let show_converters = active_format == NetlistExportFormat::Spice && converters > 0;
+        if diag_count > 0 || show_converters {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.label(
-                    RichText::new(format!("{diag_count} diag"))
-                        .small()
-                        .color(theme.danger),
-                );
+                if diag_count > 0 {
+                    ui.label(
+                        RichText::new(format!("{diag_count} diag"))
+                            .small()
+                            .color(theme.danger),
+                    );
+                }
+                if show_converters {
+                    let mark = UiButton::new()
+                        .label("Mark on canvas")
+                        .variant(ButtonVariant::Ghost)
+                        .show(ui, theme);
+                    frame
+                        .layout
+                        .register_rect("netlist_preview.mark_converters", mark.rect);
+                    if mark.clicked() {
+                        ui_state.highlight_boundary_nets();
+                    }
+                    let noun = if converters == 1 {
+                        "converter"
+                    } else {
+                        "converters"
+                    };
+                    ui.label(
+                        RichText::new(format!("{converters} {noun} added"))
+                            .small()
+                            .color(theme.text_muted),
+                    )
+                    .on_hover_text(
+                        "Converters between analog nets and Verilog or VHDL blocks; \
+                         the netlist lists each one in its own section",
+                    );
+                }
             });
         }
     });

@@ -2,6 +2,7 @@
 //! SPICE netlist output: sheets, instance lines and flattening.
 
 pub mod cosim;
+pub mod cosim_ports;
 pub mod cosim_rules;
 pub mod spice;
 pub mod spice_flatten;

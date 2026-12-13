@@ -191,6 +191,7 @@ impl HdlBackend for VerilatorBackend {
                 cache: self.cache.as_deref(),
                 alias: None,
                 helpers: &[],
+                port_headers: true,
             },
         )
     }

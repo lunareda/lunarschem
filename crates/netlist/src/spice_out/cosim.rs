@@ -24,6 +24,7 @@ use ferroschem_core::{Instance, PinDirection, Schematic, Symbol, SymbolResolver}
 use crate::NetlistError;
 use crate::bus::expand_label;
 use crate::connectivity::{ConnectivityGraph, InstanceIgnoreMode, SymbolRole};
+use crate::cosim_ports::{COSIM_PORTS_COMMENT, port_list_text};
 use crate::cosim_rules::{self, ConnectRule};
 use crate::spice_format::is_pin_spice_ignored;
 
@@ -415,6 +416,7 @@ pub(crate) fn plan_sheet(
     let mut used_families: BTreeSet<(String, &'static str)> = BTreeSet::new();
     let mut taken: BTreeSet<String> = graph.nets.keys().map(|k| safe_node(k)).collect();
     let mut bridge_no = 0usize;
+    let first_bridge = report.bridges.len();
 
     // Every bit that a block pin touches, and who touches it.
     let mut by_bit: BTreeMap<String, Vec<(usize, usize)>> = BTreeMap::new();
@@ -554,12 +556,17 @@ pub(crate) fn plan_sheet(
     let mut modules_here: Vec<String> = Vec::new();
     for (block_index, block) in blocks.iter().enumerate() {
         let mut lists: [Vec<String>; 3] = [Vec::new(), Vec::new(), Vec::new()];
+        let mut ports: [Vec<(String, usize)>; 3] = [Vec::new(), Vec::new(), Vec::new()];
         for pin_use in uses.iter().filter(|p| p.block == block_index) {
             let slot = match pin_use.dir {
                 Dir::In => 0,
                 Dir::Out => 1,
                 Dir::InOut => 2,
             };
+            if let Some(list) = ports.get_mut(slot) {
+                let base = pin_use.pin.split('[').next().unwrap_or(&pin_use.pin).trim();
+                list.push((base.to_owned(), pin_use.bits.len()));
+            }
             for (bit_index, bit) in pin_use.bits.iter().enumerate() {
                 let node = match bit.as_ref().and_then(|b| node_of.get(b)) {
                     Some(node) => node.clone(),
@@ -589,6 +596,21 @@ pub(crate) fn plan_sheet(
             }
         };
         let [ins, outs, inouts] = &lists;
+        let plain = |name: &str| {
+            !name.is_empty()
+                && !name.contains([',', ':', '='])
+                && !name.chars().any(char::is_whitespace)
+        };
+        if plain(&block.module) && ports.iter().flatten().all(|(name, _)| plain(name)) {
+            let [p_in, p_out, p_inout] = &ports;
+            lines.push(format!(
+                "{COSIM_PORTS_COMMENT}{} in={} out={} inout={}",
+                block.module,
+                port_list_text(p_in),
+                port_list_text(p_out),
+                port_list_text(p_inout)
+            ));
+        }
         let prefix = if block.name.starts_with(['A', 'a']) {
             ""
         } else {
@@ -645,6 +667,36 @@ pub(crate) fn plan_sheet(
                 levels.fall
             ),
         });
+    }
+    let added = report.bridges.get(first_bridge..).unwrap_or(&[]);
+    if !added.is_empty() {
+        let clean = |text: &str| -> String {
+            text.chars()
+                .map(|c| if c.is_control() { ' ' } else { c })
+                .collect()
+        };
+        let mut summary = vec![format!(
+            "* Converters FerroSchem added here ({}): net, block pin, direction, family, element",
+            added.len()
+        )];
+        for bridge in added {
+            let rule = if bridge.rule.is_empty() {
+                String::new()
+            } else {
+                format!(", rule {}", clean(&bridge.rule))
+            };
+            summary.push(format!(
+                "*   {}: {}.{} ({}), {}, {}{rule}",
+                clean(&bridge.net),
+                clean(&bridge.instance),
+                clean(&bridge.pin),
+                bridge.direction,
+                clean(&bridge.family),
+                bridge.element
+            ));
+        }
+        let at = lines.len().min(1);
+        lines.splice(at..at, summary);
     }
     Ok(Some(SheetCosim { handled, lines }))
 }

@@ -459,6 +459,30 @@ What this changes:
   bridge.
 - Not checked by hand: the web build in a real browser against a running bridge.
 
+## Phase 7: validation (2026-12-14)
+- Our own designs stand in for ngspice's examples: a SAR ADC (6-bit register, R-2R ladder,
+  comparator), a PWM into an RC filter, a relaxation oscillator built on an SR latch (the 555's
+  job) and a PLL with a digital divider and phase detector. Each runs through FerroSchem and by
+  hand (ngspice's `vlnggen`, or `iverilog` with `ivlng`, and a hand-written deck), in
+  `crates/engine/tests/cosim_validation.rs`.
+- Results: all four agree both ways with Icarus on ngspice 47 and with Verilator on ngspice 42
+  (SAR within 1 mV, PWM within 2 mV and 0.45 V, oscillator 7.3917 µs, PLL 20 edges and 0.503 V).
+- Found and fixed: Verilator binds `d_cosim` ports in the order of its generated headers
+  (`inputs.h`, `outputs.h`, `inouts.h`), not declaration order; `pll_digital`'s outputs came out
+  `fb, up, dn`. The build keeps the order beside the library, the netlister notes each block's
+  ports in a comment, and the session reorders the block line. Icarus and GHDL bind in
+  declaration order.
+- Learned on the hand route: Icarus needs a default time unit (FerroSchem supplies 1 ns), and
+  `ngspice -b -r` with `.tran` runs a deck twice, so run and write from a control section.
+- The converter report: a list per sheet in the netlist, `cosim` in the `netlist.spice` answer,
+  a count and Mark on canvas in the Netlist Preview, `net.highlight.boundary`.
+- The one-way route: `one_way_deck` turns each converter on a block output into a PWL source with
+  the family's levels and edge times and leaves the blocks and converters out; inout pins are
+  refused. The waveform is the last testbench run, else the loaded results. The PWM design
+  replayed this way settles at 0.4496 V.
+- Still open: the VHDL counting check on another machine, a gate-level block per PDK, and checks
+  by hand in the desktop app and the web build.
+
 ## Tests
 Few and meaningful, as `AGENTS.md` asks:
 - **Phase 1:** Verilog headers in both port styles, VHDL entities with vectors and generics, parameters, buses, `` `include `` within the caps;

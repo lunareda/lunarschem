@@ -29,7 +29,10 @@ mod verilog;
 mod verilog_pre;
 mod vhdl;
 
-pub use cosim::{CosimJob, CosimLibrary, build_cosim, cosim_candidates};
+pub use cosim::{
+    CosimJob, CosimLibrary, CosimPort, CosimPorts, MAX_COSIM_PORT_WIDTH, MAX_COSIM_PORTS,
+    build_cosim, cosim_candidates,
+};
 pub use diag::{Diagnostic, MAX_DIAGNOSTICS, Severity, Simulator, parse_diagnostics};
 pub use model::{BitRange, HdlLanguage, HdlModule, HdlParam, HdlPort, PortDir};
 pub use run::{

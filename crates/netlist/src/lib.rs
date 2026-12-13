@@ -23,7 +23,7 @@ mod spice_out;
 pub use connect::{connectivity, geometry, union_find};
 pub use expand::{bus, expr};
 pub use hdl_out::{hdl, verilog, verilog_format, vhdl, vhdl_format};
-pub use spice_out::{cosim, cosim_rules, spice, spice_flatten, spice_format};
+pub use spice_out::{cosim, cosim_ports, cosim_rules, spice, spice_flatten, spice_format};
 
 use ferroschem_core::{EmptyResolver, Schematic};
 
@@ -40,6 +40,9 @@ pub use cosim::{
     COSIM_PLACEHOLDER, CosimBlockUse, CosimReport, DEFAULT_LOGIC_FAMILY, DigitalNode,
     InsertedBridge, LogicFamily, cosim_placeholder_modules, is_cosim_block,
     replace_cosim_placeholders,
+};
+pub use cosim_ports::{
+    COSIM_PORTS_COMMENT, CosimBlockLine, CosimPortList, apply_cosim_port_order, cosim_block_lines,
 };
 pub use cosim_rules::{ConnectRule, glob_match};
 pub use erc::{
