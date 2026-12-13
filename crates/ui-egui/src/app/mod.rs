@@ -211,6 +211,9 @@ pub struct FerroSchemUi {
     pub phone_tools_query: String,
     /// The side panel shown as a sheet on a phone last frame.
     pub phone_side_sheet: Option<crate::components::panel::PanelId>,
+    /// How much of the bottom of the screen a phone's on-screen keyboard
+    /// covers, in points. The web app sets it every frame; 0 elsewhere.
+    pub keyboard_inset: f32,
     pub(crate) active_tab_id: u64,
     pub(crate) tabs: Vec<TabSlot>,
     pub(crate) active_tab: usize,
@@ -358,6 +361,7 @@ impl FerroSchemUi {
             phone_tools_open: false,
             phone_tools_query: String::new(),
             phone_side_sheet: None,
+            keyboard_inset: 0.0,
             active_tab_id: 1,
             tabs: vec![TabSlot::Active { id: 1 }],
             active_tab: 0,

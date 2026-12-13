@@ -96,6 +96,10 @@ pub struct CanvasOutput {
     pub canvas_menu: Option<CanvasMenuRequest>,
     /// A double tap on an item asks for its properties.
     pub show_properties: bool,
+    /// By touch, where the part to place now waits.
+    pub place_ghost: Option<Point>,
+    /// By touch, where the wire tool's lens was drawn.
+    pub lens: Option<Rect>,
 }
 
 /// Where a long press asked for the canvas menu, and whether on an item.
@@ -184,6 +188,54 @@ fn compute_drag_delta(
     (snapped.x, snapped.y)
 }
 
+/// Set the next point of the wire being drawn at `world_click`, snapped: the
+/// first point starts it; each next one commits a segment, and one on a pin
+/// or a wire ends it.
+fn set_wire_point(
+    indexed: &IndexedScene,
+    doc: &Document,
+    camera: &Camera2d,
+    tool: &mut CanvasToolInput<'_>,
+    world_click: Point,
+    out: &mut CanvasOutput,
+) {
+    let (pt, kind) = resolve_wire_snap_indexed(
+        indexed,
+        doc,
+        world_click,
+        camera.zoom,
+        tool.snap_to_grid,
+        tool.grid_spacing,
+        tool.wire_draw.start,
+    );
+    out.hovered_world = Some(pt);
+    if let Some(start) = tool.wire_draw.start {
+        if (pt.x - start.x).abs() > 1e-6 || (pt.y - start.y).abs() > 1e-6 {
+            let elbow = if tool.wire_draw.elbow_locked {
+                tool.wire_draw.elbow
+            } else if (pt.x - start.x).abs() >= (pt.y - start.y).abs() {
+                WireElbowMode::HorizontalFirst
+            } else {
+                WireElbowMode::VerticalFirst
+            };
+            tool.wire_draw.elbow = elbow;
+            out.wire_commit = Some((start, pt, elbow));
+            if matches!(
+                kind,
+                SnapKind::Pin | SnapKind::WireEndpoint | SnapKind::WireBody
+            ) {
+                tool.wire_draw.start = None;
+            } else {
+                tool.wire_draw.start = Some(pt);
+            }
+            tool.wire_draw.elbow_locked = false;
+        }
+    } else {
+        tool.wire_draw.start = Some(pt);
+        tool.wire_draw.elbow_locked = false;
+    }
+}
+
 /// Draw the full-bleed schematic/symbol canvas and process pointer pan, zoom, and tools.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_canvas(
@@ -252,11 +304,27 @@ pub fn draw_canvas(
             &mut bg_panning,
             &mut out,
         );
+    // By touch the part to place waits as a ghost that a drag can move.
+    let touch_ghost = (touch && tool.active_tool == ActiveTool::Place && !gesture)
+        .then(|| touch::handle_place_ghost(ui, &response, camera, canvas_rect, &tool, &mut out));
+    let ghost_drag = touch_ghost.as_ref().is_some_and(|g| g.dragging);
     let touch_pan_tool = touch
+        && !ghost_drag
         && matches!(
             tool.active_tool,
             ActiveTool::Wire | ActiveTool::Place | ActiveTool::Paste
         );
+    // By touch a wire point is set when a finger lifts where it came down.
+    let mut wire_tap: Option<egui::Pos2> = None;
+    let lens_finger = if touch && tool.active_tool == ActiveTool::Wire {
+        touch::handle_wire_press(ui, &response, gesture, |pos| wire_tap = Some(pos))
+    } else {
+        None
+    };
+    if let Some(tap) = wire_tap {
+        let world = camera.screen_to_world(to_point(tap));
+        set_wire_point(indexed, doc, camera, &mut tool, world, &mut out);
+    }
 
     let pan_drag = if gesture {
         false
@@ -430,43 +498,13 @@ pub fn draw_canvas(
                         shift_held,
                     ));
                 }
+                // By touch the press itself sets the point, above.
+                ActiveTool::Wire if touch => {}
                 ActiveTool::Wire => {
-                    let (pt, kind) = resolve_wire_snap_indexed(
-                        indexed,
-                        doc,
-                        world_click,
-                        camera.zoom,
-                        tool.snap_to_grid,
-                        tool.grid_spacing,
-                        tool.wire_draw.start,
-                    );
-                    out.hovered_world = Some(pt);
-                    if let Some(start) = tool.wire_draw.start {
-                        if (pt.x - start.x).abs() > 1e-6 || (pt.y - start.y).abs() > 1e-6 {
-                            let elbow = if tool.wire_draw.elbow_locked {
-                                tool.wire_draw.elbow
-                            } else if (pt.x - start.x).abs() >= (pt.y - start.y).abs() {
-                                WireElbowMode::HorizontalFirst
-                            } else {
-                                WireElbowMode::VerticalFirst
-                            };
-                            tool.wire_draw.elbow = elbow;
-                            out.wire_commit = Some((start, pt, elbow));
-                            if matches!(
-                                kind,
-                                SnapKind::Pin | SnapKind::WireEndpoint | SnapKind::WireBody
-                            ) {
-                                tool.wire_draw.start = None;
-                            } else {
-                                tool.wire_draw.start = Some(pt);
-                            }
-                            tool.wire_draw.elbow_locked = false;
-                        }
-                    } else {
-                        tool.wire_draw.start = Some(pt);
-                        tool.wire_draw.elbow_locked = false;
-                    }
+                    set_wire_point(indexed, doc, camera, &mut tool, world_click, &mut out);
                 }
+                // By touch a tap moves the ghost, and Place on the bar drops it.
+                ActiveTool::Place if touch => {}
                 ActiveTool::Place => {
                     let pt = snap_world_if(world_click, tool.snap_to_grid, tool.grid_spacing);
                     out.place_commit = Some(pt);
@@ -725,7 +763,10 @@ pub fn draw_canvas(
             paint_wire_preview(&painter, camera, &path, preview_accent);
         }
     } else if tool.active_tool == ActiveTool::Place
-        && let Some(hover_pt) = out.hovered_world
+        && let Some(hover_pt) = touch_ghost
+            .as_ref()
+            .map(|g| g.pos)
+            .or(out.hovered_world.filter(|_| !touch))
     {
         paint_place_ghost(
             &painter,
@@ -815,6 +856,42 @@ pub fn draw_canvas(
             tool.rubberband_mode,
             preview_accent,
         );
+    }
+
+    // By touch, a finger held still in the wire tool shows a lens above it.
+    // egui stops hovering a long-held finger, so the lens snaps on its own.
+    let lens_snap = lens_finger.map(|finger| {
+        resolve_wire_snap_indexed(
+            indexed,
+            doc,
+            camera.screen_to_world(to_point(finger)),
+            camera.zoom,
+            tool.snap_to_grid,
+            tool.grid_spacing,
+            tool.wire_draw.start,
+        )
+    });
+    if let (Some(finger), Some((point, snap))) = (lens_finger, lens_snap) {
+        let route = tool.wire_draw.start.map(|start| {
+            let obstacles = wire_route::Obstacles::of(doc, resolver);
+            wire_route::route(&obstacles, start, point, tool.wire_draw.elbow)
+        });
+        let view = touch::LensView {
+            point,
+            snap,
+            route: route.as_deref(),
+            accent: preview_accent,
+        };
+        let lens = touch::paint_lens(
+            ui,
+            canvas_rect,
+            camera,
+            indexed,
+            hidden_layers,
+            finger,
+            &view,
+        );
+        out.lens = Some(lens);
     }
 
     out

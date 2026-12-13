@@ -44,6 +44,8 @@ impl FerroSchemUi {
         }
         self.marquee_anchor = None;
         self.probe_diff_drag = None;
+        // A part armed again by touch starts at the centre of the view.
+        self.place_tool.touch_ghost = None;
         if tool == ActiveTool::Place && self.place_tool.symbol.is_empty() {
             if let Some(first) = self.session.library.symbol_names().first() {
                 self.place_tool.symbol = (*first).to_owned();
@@ -233,6 +235,20 @@ impl FerroSchemUi {
         } else {
             self.component_picker.record_recent(&self.place_tool.symbol);
             self.sync_from_revision();
+        }
+    }
+
+    /// By touch: drop the part waiting on the canvas, then put the next one
+    /// of the same part a little to the right, so a row of parts goes quickly.
+    pub fn drop_touch_ghost(&mut self) {
+        let Some(pos) = self.place_tool.touch_ghost else {
+            return;
+        };
+        let before = self.session.revision();
+        self.commit_place(pos);
+        if self.session.revision() != before {
+            let step = self.grid_spacing.max(1.0) * 4.0;
+            self.place_tool.touch_ghost = Some(Point::new(pos.x + step, pos.y));
         }
     }
 

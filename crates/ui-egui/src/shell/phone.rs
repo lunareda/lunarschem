@@ -59,10 +59,27 @@ pub(crate) fn show_phone_dock(
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
                 ui.add_space(gap);
-                for id in ["tool.select", "tool.wire", "tool.place"] {
+                for id in ["tool.select", "tool.wire"] {
                     let Some(tool) = tool(id) else { continue };
                     dock_tool(ui_state, ui, ctx, theme, layout, tool, size);
                 }
+                // Part opens the part picker page; picking a part arms Place.
+                let placing =
+                    ui_state.active_tool == ActiveTool::Place || ui_state.component_picker.open;
+                let has_schematic = ui_state.has_schematic();
+                let part = stacked_button(
+                    ui,
+                    size,
+                    IconId::Resistor,
+                    "Part",
+                    placing,
+                    has_schematic,
+                    theme,
+                );
+                if part.clicked() {
+                    open_part_picker(ui_state);
+                }
+                layout.register_rect("phone.dock.part", part.rect);
                 let can_undo = ui_state.session.is_enabled("edit.undo");
                 let undo = stacked_button(ui, size, IconId::Undo, "Undo", false, can_undo, theme);
                 if undo.clicked() {
@@ -98,6 +115,57 @@ fn dock_tool(
     layout.register_rect(format!("phone.dock.{}", tool.id), response.rect);
 }
 
+/// Open the part picker page, putting away any other sheet.
+fn open_part_picker(ui_state: &mut FerroSchemUi) {
+    set_tools_open(ui_state, false);
+    for id in SIDE_SHEETS {
+        if ui_state.panels.is_expanded(id, ui_state.has_schematic()) {
+            ui_state.set_panel_collapsed(id, true);
+        }
+    }
+    ui_state.canvas_menu = None;
+    ui_state.open_component_picker();
+    // The keyboard would cover half the list; a tap on the search box opens it.
+    ui_state.component_picker.focus_search_pending = false;
+}
+
+/// Where sheets go: from the top of the canvas down over the dock to the
+/// bottom of the screen, or to the top of the phone's keyboard while it shows.
+pub(crate) fn sheet_bounds(ctx: &Context, canvas: Rect, keyboard_inset: f32) -> Rect {
+    let screen = ctx.screen_rect();
+    let bottom = (screen.bottom() - keyboard_inset.max(0.0)).max(canvas.top() + 120.0);
+    Rect::from_min_max(
+        egui::pos2(canvas.left(), canvas.top()),
+        egui::pos2(canvas.right(), bottom),
+    )
+}
+
+/// Keep the text field being typed in above the phone's keyboard: when a
+/// field inside the scroll area `ui` gains focus, or the keyboard opens over
+/// it, scroll it to the middle. Call at the end of the scroll area's body.
+pub(crate) fn keep_focused_field_in_view(ui: &mut Ui, visible: Rect) {
+    let ctx = ui.ctx().clone();
+    let Some(focused) = ctx.memory(|m| m.focused()) else {
+        return;
+    };
+    let Some(field) = ctx.read_response(focused) else {
+        return;
+    };
+    if !ui.clip_rect().intersects(field.rect.expand(1.0)) && !ui.min_rect().intersects(field.rect) {
+        return;
+    }
+    let seen_id = Id::new("phone_focused_field_seen");
+    let seen: Option<(Id, i32)> = ctx.data(|d| d.get_temp(seen_id));
+    let bottom = visible.bottom().round() as i32;
+    if seen == Some((focused, bottom)) {
+        return;
+    }
+    ctx.data_mut(|d| d.insert_temp(seen_id, (focused, bottom)));
+    if field.rect.top() < visible.top() || field.rect.bottom() > visible.bottom() {
+        ui.scroll_to_rect(field.rect, Some(egui::Align::Center));
+    }
+}
+
 /// Open or close the Tools sheet. Only one sheet shows at a time.
 fn set_tools_open(ui_state: &mut FerroSchemUi, open: bool) {
     ui_state.phone_tools_open = open;
@@ -124,17 +192,13 @@ pub(crate) fn show_phone_overlays(
 ) {
     let sheet = side_sheet(ui_state);
     // A sheet covers the bottom of the canvas, so the bar waits until it closes.
-    let bar = if sheet.is_none() && !ui_state.phone_tools_open {
+    let bar = if sheet.is_none() && !ui_state.phone_tools_open && !ui_state.component_picker.open {
         show_selection_bar(ui_state, ctx, theme, canvas, layout)
     } else {
         None
     };
     show_fit_button(ui_state, ctx, theme, canvas, bar, layout);
-    // Sheets reach down over the dock, to the bottom of the screen.
-    let bounds = Rect::from_min_max(
-        egui::pos2(canvas.left(), canvas.top()),
-        egui::pos2(canvas.right(), ctx.screen_rect().bottom()),
-    );
+    let bounds = sheet_bounds(ctx, canvas, ui_state.keyboard_inset);
     if let Some(id) = sheet {
         show_side_sheet(ui_state, ctx, theme, id, bounds, layout);
     }
@@ -147,6 +211,10 @@ pub(crate) fn show_phone_overlays(
 enum Action {
     Tool(&'static str),
     Properties,
+    /// Open the part picker page to place another part.
+    Part,
+    /// Drop the part waiting on the canvas, and keep placing.
+    Drop,
     /// End the wire being drawn and stay in the wire tool.
     Done,
     /// Drop what is under way and go back to Select.
@@ -157,7 +225,14 @@ enum Action {
 fn bar_actions(ui_state: &FerroSchemUi) -> Vec<Action> {
     match ui_state.active_tool {
         ActiveTool::Wire => vec![Action::Done, Action::Cancel],
-        ActiveTool::Place | ActiveTool::Paste | ActiveTool::Move => vec![
+        ActiveTool::Place => vec![
+            Action::Part,
+            Action::Tool("edit.rotate"),
+            Action::Tool("edit.mirror"),
+            Action::Drop,
+            Action::Cancel,
+        ],
+        ActiveTool::Paste | ActiveTool::Move => vec![
             Action::Tool("edit.rotate"),
             Action::Tool("edit.mirror"),
             Action::Cancel,
@@ -226,6 +301,8 @@ fn show_selection_bar(
                 }
             }
             Action::Properties => ui_state.open_panel(PanelId::Inspector),
+            Action::Part => open_part_picker(ui_state),
+            Action::Drop => ui_state.drop_touch_ghost(),
             Action::Done => {
                 ui_state.wire_draw.start = None;
                 ui_state.wire_draw.elbow_locked = false;
@@ -261,6 +338,13 @@ fn action_face(
             (icon, label, enabled, tool.id)
         }
         Action::Properties => (IconId::Sliders, "Properties", true, "properties"),
+        Action::Part => (IconId::Resistor, "Part", true, "part"),
+        Action::Drop => (
+            IconId::Place,
+            "Place",
+            ui_state.place_tool.touch_ghost.is_some(),
+            "drop",
+        ),
         Action::Done => (
             IconId::Wire,
             "Done",
@@ -371,6 +455,8 @@ fn show_side_sheet(
                     width,
                 };
                 (view.body)(ui_state, ui, &mut frame);
+                let visible = ui.clip_rect();
+                keep_focused_field_in_view(ui, visible);
             });
     });
     layout.register_rect(format!("phone.sheet.{slug}"), shown.rect);

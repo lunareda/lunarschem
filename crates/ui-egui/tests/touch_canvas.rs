@@ -259,3 +259,157 @@ fn double_tap_on_empty_canvas_zooms_in_and_the_pill_keeps_only_fit() {
     );
     assert!(phone.app.session.selection.is_empty());
 }
+
+impl Phone {
+    fn rect(&self, name: &str) -> Option<Rect> {
+        self.app.last_layout.control_rects.get(name).copied()
+    }
+
+    /// A finger tap on the control `name`, then a few frames to settle.
+    fn tap(&mut self, name: &str) -> Result<(), String> {
+        let pos = self
+            .rect(name)
+            .ok_or_else(|| format!("missing {name}"))?
+            .center();
+        self.frame(down(pos));
+        self.frame(up(pos));
+        self.hold(0.1);
+        Ok(())
+    }
+
+    fn counts(&self) -> (usize, usize) {
+        self.app
+            .session
+            .document
+            .as_schematic()
+            .map_or((0, 0), |s| (s.wires.len(), s.instances.len()))
+    }
+}
+
+#[test]
+fn the_part_button_opens_the_picker_page_and_place_drops_the_ghost() -> Result<(), String> {
+    let mut phone = Phone::new();
+    phone.tap("phone.dock.part")?;
+    assert!(phone.app.component_picker.open, "Part opened no picker");
+    let page = phone
+        .app
+        .last_layout
+        .component_picker_rect
+        .ok_or("no picker page")?;
+    assert!(
+        page.width() >= W - 1.0,
+        "the picker is not a full page: {page:?}"
+    );
+    // The search box waits for a tap, so the keyboard does not cover the list.
+    assert!(!phone.app.component_picker.focus_search_pending);
+
+    let row = phone
+        .app
+        .last_layout
+        .control_rects
+        .iter()
+        .find(|(name, rect)| {
+            name.starts_with("picker.item.") && rect.bottom() < H - 20.0 && rect.top() > page.top()
+        })
+        .map(|(name, _)| name.clone())
+        .ok_or("no part row on screen")?;
+    let part = row
+        .trim_start_matches("picker.item.")
+        .trim_start_matches("recent.");
+    let part = part.to_owned();
+    phone.tap(&row)?;
+    assert!(
+        !phone.app.component_picker.open,
+        "a pick left the picker open"
+    );
+    assert_eq!(phone.app.active_tool, ferroschem_ui_egui::ActiveTool::Place);
+    assert_eq!(phone.app.place_tool.symbol, part);
+
+    // The part waits as a ghost at the centre of the view.
+    let ghost = phone.app.place_tool.touch_ghost.ok_or("no ghost")?;
+    let canvas = phone.app.last_layout.canvas_rect.ok_or("no canvas")?;
+    assert!(
+        phone.screen(ghost).distance(canvas.center()) < 40.0,
+        "the ghost is not at the centre"
+    );
+    assert!(phone.rect("phone.bar.part").is_some(), "no Part on the bar");
+
+    // A drag that starts on the ghost moves it and does not pan.
+    let origin = phone.screen(Point::new(0.0, 0.0));
+    let start = phone.screen(ghost);
+    phone.frame(down(start));
+    for step in 1..=6 {
+        phone.frame(moved(start + egui::vec2(15.0 * step as f32, 0.0)));
+    }
+    phone.frame(up(start + egui::vec2(90.0, 0.0)));
+    phone.hold(0.1);
+    let moved_to = phone.app.place_tool.touch_ghost.ok_or("ghost gone")?;
+    assert!(moved_to.x > ghost.x, "the drag did not move the ghost");
+    assert!(
+        (phone.screen(Point::new(0.0, 0.0)) - origin).length() < 1.0,
+        "dragging the ghost panned the canvas"
+    );
+
+    // Place drops it there and keeps placing the same part.
+    let (_, before) = phone.counts();
+    phone.tap("phone.bar.drop")?;
+    let (_, after) = phone.counts();
+    assert_eq!(after, before + 1, "Place dropped no part");
+    assert_eq!(phone.app.active_tool, ferroschem_ui_egui::ActiveTool::Place);
+    let next = phone.app.place_tool.touch_ghost.ok_or("no next ghost")?;
+    assert!(
+        next.x > moved_to.x,
+        "the next ghost sits on the dropped part"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_wire_drawn_by_taps_shows_the_lens_and_ends_on_a_wire() -> Result<(), String> {
+    let mut phone = Phone::new();
+    phone.tap("phone.dock.tool.wire")?;
+    assert_eq!(phone.app.active_tool, ferroschem_ui_egui::ActiveTool::Wire);
+    let (wires, _) = phone.counts();
+
+    // A finger held still shows the lens above it; lifting starts the wire,
+    // even after a long hold.
+    let a = empty_spot(&phone);
+    phone.frame(down(a));
+    phone.hold(1.2);
+    let lens = phone.rect("canvas.lens").ok_or("no lens while held")?;
+    assert!(lens.bottom() < a.y, "the lens is not above the finger");
+    phone.frame(up(a));
+    phone.hold(0.1);
+    let start = phone.app.wire_draw.start.ok_or("the wire did not start")?;
+
+    // A tap further on adds a segment.
+    let b = a + egui::vec2(0.0, 80.0);
+    phone.frame(down(b));
+    phone.frame(up(b));
+    phone.hold(0.4);
+    assert_eq!(phone.counts().0, wires + 1, "no segment was added");
+    assert!(phone.app.wire_draw.start.is_some());
+
+    // A slide is a pan and sets no point.
+    let c = b + egui::vec2(80.0, 0.0);
+    phone.frame(down(c));
+    phone.frame(moved(c + egui::vec2(30.0, 0.0)));
+    phone.frame(up(c + egui::vec2(30.0, 0.0)));
+    phone.hold(0.4);
+    assert_eq!(phone.counts().0, wires + 1, "a slide added a segment");
+
+    // Ending on the wire's first point finishes it.
+    let back = phone.screen(start);
+    phone.frame(down(back));
+    phone.frame(up(back));
+    phone.hold(0.4);
+    assert!(
+        phone.counts().0 > wires + 1,
+        "the closing segment is missing"
+    );
+    assert!(
+        phone.app.wire_draw.start.is_none(),
+        "landing on a wire did not finish it"
+    );
+    Ok(())
+}

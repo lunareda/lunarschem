@@ -87,7 +87,7 @@ fn a_phone_gets_the_tool_dock_and_no_toolbar_card() -> Result<(), String> {
     for name in [
         "phone.dock.tool.select",
         "phone.dock.tool.wire",
-        "phone.dock.tool.place",
+        "phone.dock.part",
         "phone.dock.undo",
         "phone.dock.tools",
         "nav.fit",
@@ -218,5 +218,28 @@ fn dragging_a_sheet_down_by_its_grip_closes_it() -> Result<(), String> {
     phone.frames(2);
     assert!(!phone.has("phone.sheet.browser"));
     assert!(phone.app.panels.browser.collapsed);
+    Ok(())
+}
+
+#[test]
+fn sheets_stay_above_the_phone_keyboard() -> Result<(), String> {
+    let mut phone = Screen::new(W, H)?;
+    phone.app.execute_palette_command("sel.all");
+    phone.frames(2);
+    phone.tap("phone.bar.properties")?;
+    let sheet = phone.rect("phone.sheet.inspector").ok_or("no sheet")?;
+    assert!(
+        sheet.bottom() > H - 2.0,
+        "the sheet does not reach the bottom"
+    );
+
+    // The web app reports a keyboard over the bottom 320 pt.
+    phone.app.keyboard_inset = 320.0;
+    phone.frames(2);
+    let sheet = phone.rect("phone.sheet.inspector").ok_or("no sheet")?;
+    assert!(
+        sheet.bottom() <= H - 320.0 + 1.0,
+        "the sheet sits under the keyboard: {sheet:?}"
+    );
     Ok(())
 }

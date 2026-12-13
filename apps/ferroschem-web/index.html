@@ -2,7 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
+    />
     <meta name="theme-color" content="#161a22" />
     <meta
       name="description"
@@ -48,6 +51,11 @@
         -webkit-user-select: none;
         user-select: none;
         -webkit-tap-highlight-color: transparent;
+      }
+      /* The hidden field the app types through. Phone browsers zoom the page
+         into a focused field whose text is under 16 px. */
+      body > input {
+        font-size: 16px;
       }
       #ferroschem_splash {
         position: fixed;
@@ -175,6 +183,19 @@
           return JSON.parse(ferroschem_last_result_json());
         },
       };
+
+      // When a phone's keyboard opens, its browser may scroll the page to the
+      // typed-in field; keep the app where it is, since it moves its own
+      // sheets above the keyboard.
+      if (window.visualViewport) {
+        const keepPageTop = () => {
+          if (window.scrollY !== 0 || window.scrollX !== 0) {
+            window.scrollTo(0, 0);
+          }
+        };
+        window.visualViewport.addEventListener("resize", keepPageTop);
+        window.visualViewport.addEventListener("scroll", keepPageTop);
+      }
 
       if ("serviceWorker" in navigator) {
         navigator.serviceWorker

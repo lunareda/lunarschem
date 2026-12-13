@@ -19,7 +19,7 @@ use ferroschem_core::{Document, Point};
 use ferroschem_render::{Camera2d, IndexedScene, SymbolResolver};
 
 use crate::app::types::ActiveTool;
-use crate::canvas::paint::to_point;
+use crate::canvas::paint::{to_point, to_pos2};
 use crate::canvas::snap::{HitTarget, hit_test_indexed};
 use crate::canvas::{CanvasMenuRequest, CanvasOutput, CanvasToolInput};
 use crate::style::layout::InputMode;
@@ -114,7 +114,10 @@ pub(crate) fn handle_touch_gestures(
         return true;
     }
 
+    // In the wire tool a held finger shows the lens and sets a point when it
+    // lifts, so a long press is not a gesture there.
     if response.long_touched()
+        && tool.active_tool != ActiveTool::Wire
         && let Some(origin) = response.interact_pointer_pos().or(latest)
     {
         let hit = pick(camera, indexed, doc, resolver, origin);
@@ -219,4 +222,230 @@ fn pick(
         world,
         TOUCH_PICK_REACH / camera.zoom.max(0.05),
     )
+}
+
+/// How far, in points, from the ghost's anchor a press still picks it up.
+const GHOST_REACH: f32 = 48.0;
+
+/// The part to place by touch, and whether the finger is dragging it.
+pub(crate) struct TouchGhost {
+    /// Where the ghost is drawn this frame.
+    pub pos: Point,
+    /// The press moves the ghost, so the canvas must not pan.
+    pub dragging: bool,
+}
+
+/// By touch, the part to place waits as a ghost: it starts at the centre of
+/// the view, a drag that starts on it moves it (snapped), and a tap elsewhere
+/// moves it there. Place on the selection bar drops it. A new position is
+/// put in `out.place_ghost`.
+pub(crate) fn handle_place_ghost(
+    ui: &Ui,
+    response: &egui::Response,
+    camera: &Camera2d,
+    canvas_rect: egui::Rect,
+    tool: &CanvasToolInput<'_>,
+    out: &mut CanvasOutput,
+) -> TouchGhost {
+    let snap = |p: Point| super::snap_world_if(p, tool.snap_to_grid, tool.grid_spacing);
+    let mut pos = match tool.place_tool.touch_ghost {
+        Some(pos) => pos,
+        None => {
+            let centre = snap(camera.screen_to_world(to_point(canvas_rect.center())));
+            out.place_ghost = Some(centre);
+            centre
+        }
+    };
+    let id = response.id.with("touch_ghost_drag");
+    // While dragging: the ghost's screen offset from the finger.
+    let mut drag: Option<egui::Vec2> = ui.ctx().data(|d| d.get_temp(id)).flatten();
+    let (origin, latest, primary_down) = ui.input(|i| {
+        (
+            i.pointer.press_origin(),
+            i.pointer.latest_pos(),
+            i.pointer.primary_down(),
+        )
+    });
+    if response.drag_started_by(egui::PointerButton::Primary)
+        && let Some(origin) = origin
+    {
+        let anchor = to_pos2(camera.world_to_screen(pos));
+        if anchor.distance(origin) <= GHOST_REACH {
+            drag = Some(anchor - origin);
+        }
+    }
+    if let Some(offset) = drag {
+        if let Some(finger) = latest {
+            let moved = snap(camera.screen_to_world(to_point(finger + offset)));
+            if moved != pos {
+                pos = moved;
+                out.place_ghost = Some(pos);
+            }
+        }
+        if !primary_down {
+            drag = None;
+        }
+    } else if response.clicked_by(egui::PointerButton::Primary)
+        && let Some(tap) = response.interact_pointer_pos()
+    {
+        pos = snap(camera.screen_to_world(to_point(tap)));
+        out.place_ghost = Some(pos);
+    }
+    let dragging = drag.is_some();
+    ui.ctx().data_mut(|d| d.insert_temp(id, drag));
+    TouchGhost { pos, dragging }
+}
+
+/// How far a finger may slide before its press counts as a pan, not a tap.
+const TAP_SLOP: f32 = 8.0;
+
+/// A press in the wire tool, followed between frames.
+#[derive(Clone, Copy, Debug)]
+struct WirePress {
+    /// Where the finger was last seen; the pointer is gone once it lifts.
+    last: Pos2,
+    origin: Pos2,
+    /// Slid too far (a pan) or joined by a second finger.
+    spoiled: bool,
+}
+
+/// By touch, a wire point is set where the finger lifts, if it lifted about
+/// where it came down, however long it was held. Returns where the finger is
+/// while it is held still, for the lens; `set_point` is called with the
+/// screen point when a press ends as a tap.
+pub(crate) fn handle_wire_press(
+    ui: &Ui,
+    response: &egui::Response,
+    gesture: bool,
+    mut set_point: impl FnMut(Pos2),
+) -> Option<Pos2> {
+    let id = response.id.with("touch_wire_press");
+    let mut press: Option<WirePress> = ui.ctx().data(|d| d.get_temp(id)).flatten();
+    let (latest, primary_down, multi) = ui.input(|i| {
+        (
+            i.pointer.latest_pos(),
+            i.pointer.primary_down(),
+            i.multi_touch().is_some(),
+        )
+    });
+    if press.is_none()
+        && primary_down
+        && response.is_pointer_button_down_on()
+        && let Some(origin) = ui.input(|i| i.pointer.press_origin())
+    {
+        press = Some(WirePress {
+            last: latest.unwrap_or(origin),
+            origin,
+            spoiled: false,
+        });
+    }
+    let mut lens = None;
+    if let Some(mut p) = press {
+        if let Some(pos) = latest {
+            p.last = pos;
+        }
+        if gesture || multi || p.last.distance(p.origin) > TAP_SLOP {
+            p.spoiled = true;
+        }
+        if primary_down {
+            if !p.spoiled {
+                lens = Some(p.last);
+            }
+            press = Some(p);
+        } else {
+            if !p.spoiled {
+                set_point(p.last);
+            }
+            press = None;
+        }
+    }
+    ui.ctx().data_mut(|d| d.insert_temp(id, press));
+    lens
+}
+
+/// Side of the square lens, and its gap above the finger.
+const LENS_SIDE: f32 = 116.0;
+const LENS_GAP: f32 = 60.0;
+/// How much the lens magnifies.
+const LENS_ZOOM: f64 = 2.5;
+
+/// What the lens shows besides the canvas: the snapped point, how it snaps,
+/// and the wire's route to it when one is under way.
+pub(crate) struct LensView<'a> {
+    pub point: Point,
+    pub snap: crate::canvas::snap::SnapKind,
+    pub route: Option<&'a [Point]>,
+    pub accent: egui::Color32,
+}
+
+/// A magnifier above the finger, so the point it hides can be seen: the
+/// canvas around the snapped point, magnified, with the point and any pin it
+/// will join. Below the finger when there is no room above.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn paint_lens(
+    ui: &Ui,
+    canvas_rect: egui::Rect,
+    camera: &Camera2d,
+    indexed: &IndexedScene,
+    hidden_layers: &[ferroschem_core::LayerRole],
+    finger: Pos2,
+    view: &LensView<'_>,
+) -> egui::Rect {
+    use crate::canvas::paint::{item_layer, paint_item, to_color32};
+
+    let half = LENS_SIDE / 2.0;
+    let mut centre = egui::pos2(finger.x, finger.y - LENS_GAP - half);
+    if centre.y - half < canvas_rect.top() + 4.0 {
+        centre.y = finger.y + LENS_GAP + half;
+    }
+    centre.x = centre.x.clamp(
+        canvas_rect.left() + half + 4.0,
+        (canvas_rect.right() - half - 4.0).max(canvas_rect.left() + half + 4.0),
+    );
+    let rect = egui::Rect::from_center_size(centre, egui::Vec2::splat(LENS_SIDE));
+    let painter = ui.painter_at(rect);
+    let scene = &indexed.scene;
+    let corner = egui::CornerRadius::same(16);
+    painter.rect_filled(rect, corner, to_color32(scene.background));
+
+    let mut lens_cam = *camera;
+    lens_cam.set_zoom(camera.zoom * LENS_ZOOM);
+    if let Some(vp) = ferroschem_render::ViewportRect::new(
+        f64::from(rect.left()),
+        f64::from(rect.top()),
+        f64::from(rect.width()),
+        f64::from(rect.height()),
+    ) {
+        lens_cam.center_on(view.point, vp);
+        let mut visible = Vec::new();
+        if let Some(bounds) = lens_cam.visible_world_bounds(vp) {
+            indexed.query_visible_items(bounds, &mut visible);
+        }
+        for idx in visible {
+            let Some(item) = scene.items.get(idx) else {
+                continue;
+            };
+            if item_layer(item).is_some_and(|layer| hidden_layers.contains(&layer)) {
+                continue;
+            }
+            paint_item(&painter, item, &lens_cam);
+        }
+    }
+    if let Some(route) = view.route {
+        crate::canvas::overlay::paint_wire_preview(&painter, &lens_cam, route, view.accent);
+    }
+    crate::canvas::overlay::paint_snap_cursor(
+        &painter,
+        &lens_cam,
+        view.point,
+        view.snap,
+        view.accent,
+    );
+    ui.painter().rect_stroke(
+        rect,
+        corner,
+        egui::Stroke::new(2.0_f32, view.accent),
+        egui::StrokeKind::Outside,
+    );
+    rect
 }

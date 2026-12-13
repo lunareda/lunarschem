@@ -1,10 +1,10 @@
 # Plan: FerroSchem in a Phone Browser
 
-Status: **phases 1 to 3 built (2026-12-13).** The user checked phase 1 on a phone and its
-findings are fixed; phases 2 and 3 are not yet checked on a phone. The user said yes
+Status: **phases 1 to 4 built (2026-12-13).** The user checked phase 1 on a phone and its
+findings are fixed; phases 2 to 4 are not yet checked on a phone. The user said yes
 to this plan on 2026-12-13 with the defaults of the open questions at the end, asked for open
 full-screen pages to show as tabs (section 3), and asked for the work to go on
-`refactor/ui-components`. Phases 4 to 7 wait for the user.
+`refactor/ui-components`. Phases 5 to 7 wait for the user.
 
 ## Why
 FerroSchem runs on the desktop, natively on every platform, and as a web build on laptops and
@@ -263,6 +263,42 @@ show as they do today; editing notes by text follows section 5.
   sheets, a peek strip that shows a short summary, and sideways phones' right-hand rail (phase 7).
 - Tests: `crates/ui-egui/tests/phone_chrome.rs`, the action sheet in `tests/touch_canvas.rs`, the
   tab list in `tests/ui_regressions.rs`.
+
+## Built in phase 4 (2026-12-13, on `refactor/ui-components`)
+- The user asked for the dock's Place to be a Part button: it opens the part picker as a page
+  over the whole screen (`show_phone_picker` in `library/component_picker.rs`, on a full-height
+  sheet). The page has a search box that waits for a tap (so the keyboard does not cover the
+  list at once), a row of filter chips (All, Recent, Favorites, the categories and libraries),
+  recently used parts first, then every part, one 52 pt row each with its category and library
+  and a star for favourites. A tap on a row arms Place with that part, with its default
+  properties, and goes back to the canvas. The desktop picker's preview and pre-placement
+  fields are not on the phone page; properties are edited in the Inspector once placed.
+- Placing by touch (`handle_place_ghost` in `canvas/touch.rs`): the part waits as a ghost at the
+  centre of the view. A drag that starts within 48 pt of it moves it, snapped, without panning;
+  a drag elsewhere pans; a tap elsewhere moves the ghost there. The selection bar while placing
+  shows Part (pick another part), Rotate, Mirror, Place and Cancel. Place drops the part where
+  the ghost is and puts the next ghost of the same part four grid steps to the right. With a
+  mouse at phone sizes, a click still places at once.
+- Wires by touch (`handle_wire_press`, `paint_lens`): a wire point is set when a finger lifts
+  about where it came down (within 8 pt), however long it was held; a slide pans and sets
+  nothing. While the finger is held still, a 116 pt lens 60 pt above it (below it near the top
+  of the canvas) shows the canvas 2.5 times larger around the snapped point, with the route
+  from the last point and the snap mark for a pin or a wire. Landing on a pin or a wire ends
+  the wire, as before; so do Done and a double tap. A long press no longer does anything else
+  in the wire tool. Not done: Undo corner and Flip route on the bar.
+- Typing on a phone: the web page asks the browser to shrink the page for the keyboard where it
+  can (`interactive-widget=resizes-content` in the viewport tag), keeps the page from scrolling
+  to the typed-in field, and gives the field the app types through 16 px text, so the browser
+  does not zoom the page in when a field is tapped. Where the browser lays the keyboard over the
+  page instead, the web app reads how much it covers from the visual viewport each frame
+  (`keyboard_inset_css_px` in `apps/ferroschem-web/src/pwa.rs`, into
+  `FerroSchemUi::keyboard_inset`); sheets and the part page then end at the top of the
+  keyboard, and the field being typed in scrolls to the middle of its sheet
+  (`keep_focused_field_in_view` in `shell/phone.rs`). The app's own text stays at 15 pt in
+  touch mode; Enter ends the edit and closes the keyboard (moving on to the next field is not
+  done).
+- Tests: the part page, the ghost and Place, and the wire by taps with the lens in
+  `tests/touch_canvas.rs`; sheets above the keyboard in `tests/phone_chrome.rs`.
 
 ## Phases
 Each phase is usable on its own and leaves the regular layout as it is. Rough order:

@@ -339,6 +339,12 @@ impl FerroSchemUi {
         if let Some((a, b, elbow)) = canvas_out.wire_commit {
             self.commit_wire(a, b, elbow);
         }
+        if let Some(lens) = canvas_out.lens {
+            layout.register_rect("canvas.lens", lens);
+        }
+        if let Some(pos) = canvas_out.place_ghost {
+            self.place_tool.touch_ghost = Some(pos);
+        }
         if let Some(pos) = canvas_out.place_commit {
             self.commit_place(pos);
         }
