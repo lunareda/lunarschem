@@ -94,6 +94,8 @@
   - Step 2: each sheet is saved to its own file (`engine/src/sheet/sheet_files.rs`, `doc.sheets.unsaved` / `doc.sheets.mark_saved`, `SaveFile.sheets`). Save works at any level; Save As is refused below the top sheet. Desktop loads child sheets and their symbols from next to the design (`doc.subcircuit_refs`, `autoload_subcircuit_sheets`) and writes each sheet back to the file found for its name; the browser downloads each sheet under its own name.
   - Left for later: web auto-save keeps only the top sheet, so child edits not yet saved are lost on a browser reload (the tab reads as changed); `ferroschem-cli --output` still writes the sheet shown; Save As on the web downloads the sheets even if its dialog is then cancelled.
 
+- **Live browser QA of phases 3 to 9: done, and repeated after the hand test fixes and phase 10** ([handover](./ui-components-qa-handover.md)). Of 25 bugs, 3 are fixed (1, 5, 24), 1 no longer shows (11) and 21 are pending: 9 medium, 12 low. The centred toolbar of phase 10 passed. Next: fix them in the order given at the top of the handover. The web test hook now reports control positions (`control_rects` in `apps/ferroschem-web/src/bridge.rs`). The desktop app is still to be checked by hand.
+
 ## Completed Milestones & Accepted ADRs
   - M0 — Workspace scaffold, `xtask layers` check, `AGENTS.md` rules, and `docs/` learning handbook foundation.
   - ADR 0003 — Project renamed to **FerroSchem** under GitHub org `ferro-eda` (`https://github.com/ferro-eda/ferroschem`).

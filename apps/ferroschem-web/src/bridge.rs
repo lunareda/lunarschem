@@ -188,6 +188,9 @@ pub struct WebStatusSnapshot {
     pub erc_warning_count: Option<usize>,
     pub canvas_stats: CanvasPerfStats,
     pub registered_controls: Vec<String>,
+    /// Where each control was laid out in the last frame, by id, in CSS pixels. A control can be
+    /// laid out but scrolled away or covered, so a rect does not prove that it is visible.
+    pub control_rects: BTreeMap<String, WebRect>,
 }
 
 /// Capture a JSON-serializable [`WebStatusSnapshot`] from [`FerroSchemUi`] and [`WebHosts`].
@@ -396,6 +399,12 @@ pub fn snapshot_ui(ui: &FerroSchemUi, hosts: &WebHosts, online: bool) -> WebStat
         erc_warning_count: ui.erc_panel.report.as_ref().map(|r| r.warning_count),
         canvas_stats: ui.last_canvas_stats,
         registered_controls: ui.last_layout.registered_controls.iter().cloned().collect(),
+        control_rects: ui
+            .last_layout
+            .control_rects
+            .iter()
+            .map(|(id, rect)| (id.clone(), WebRect::from(*rect)))
+            .collect(),
     }
 }
 
