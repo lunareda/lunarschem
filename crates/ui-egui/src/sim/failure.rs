@@ -36,6 +36,15 @@ const REASON: &[&str] = &[
     "no such",
 ];
 
+/// Lines that only point at the reason or repeat that the run stopped. They
+/// count as a reason only when nothing more telling was printed.
+const POINTERS: &[&str] = &[
+    "or its substitute",
+    "simulation interrupted",
+    "circuit not parsed",
+    "no resource usage",
+];
+
 /// How many reason lines the status shows.
 const MAX_REASONS: usize = 2;
 
@@ -49,25 +58,38 @@ pub(crate) fn failure_summary(raw: &str) -> String {
         .map(str::trim)
         .filter(|l| !l.is_empty())
         .collect();
-    let header = lines
+    // The first line says how the simulator exited; a local bridge puts its own
+    // words in front, and its file details in brackets after.
+    let header_line = lines
         .first()
         .copied()
-        .filter(|l| l.to_ascii_lowercase().starts_with("ngspice exited"));
+        .filter(|l| l.to_ascii_lowercase().contains("ngspice exited"));
+    let header = header_line.map(|l| {
+        let from = l.to_ascii_lowercase().find("ngspice exited").unwrap_or(0);
+        let short = l.get(from..).unwrap_or(l);
+        short.split(" (").next().unwrap_or(short).trim()
+    });
     let body = || {
         lines
             .iter()
             .copied()
-            .filter(move |l| Some(*l) != header)
+            .filter(move |l| Some(*l) != header_line)
             .filter(|l| {
                 let lower = l.to_ascii_lowercase();
                 !NOISE.iter().any(|n| lower.contains(n))
             })
     };
-    let mut reasons: Vec<&str> = Vec::new();
-    for line in body().filter(|l| {
+    let is_reason = |l: &&str| {
         let lower = l.to_ascii_lowercase();
         REASON.iter().any(|r| lower.contains(r))
-    }) {
+    };
+    let is_pointer = |l: &&str| {
+        let lower = l.to_ascii_lowercase();
+        POINTERS.iter().any(|p| lower.contains(p))
+    };
+    let mut reasons: Vec<&str> = Vec::new();
+    let telling = body().filter(|l| !is_pointer(l)).filter(is_reason);
+    for line in telling.chain(body().filter(is_pointer)) {
         if reasons.len() < MAX_REASONS && !reasons.contains(&line) {
             reasons.push(line);
         }
@@ -110,5 +132,24 @@ mod tests {
         assert_eq!(lines.next(), Some("Error: TSTEP is invalid"));
         assert!(summary.contains("exited with code 1"));
         assert!(!summary.contains("meminfo"));
+
+        // A local bridge words the first line its own way, and the simulator
+        // points at the line before it gives the reason.
+        let raw = "simulation execution failed: ngspice exited with code 1 without readable .raw \
+                   (cannot open /tmp/run/out.raw: No such file or directory)\n\
+                   Note: No compatibility mode selected!\n\
+                   Error on line 7 or its substitute:\n\
+                   .tran 0 40u\n\
+                   TSTEP is invalid, must be greater than zero.\n\
+                   Simulation interrupted due to error!\n\
+                   Error: circuit not parsed.";
+        let summary = failure_summary(raw);
+        let mut lines = summary.lines();
+        assert_eq!(
+            lines.next(),
+            Some("TSTEP is invalid, must be greater than zero.")
+        );
+        assert!(summary.contains("(ngspice exited with code 1 without readable .raw)"));
+        assert!(!summary.contains("/tmp/run"));
     }
 }

@@ -241,10 +241,14 @@ fn harmonics(
     if fund <= 0.0 {
         return (Vec::new(), None);
     }
+    // On a short record the harmonics sit only a few bins apart; a window that
+    // reached the next one would read its skirt as this line.
+    let near = spread.min(fund_bin.saturating_sub(1) / 2).max(1);
     let mut list = Vec::new();
     let mut sum_sq = 0.0;
     for order in 1..=HARMONICS + 1 {
         let k = fund_bin * order;
+        let spread = if order == 1 { spread } else { near };
         if k + spread >= amplitudes.len() {
             break;
         }
@@ -308,6 +312,20 @@ mod tests {
         let h2 = s.as_ref().and_then(|s| s.harmonics.get(1));
         assert!(
             h2.is_some_and(|h| (h.frequency - 2e3).abs() < 120.0 && h.dbc < -30.0),
+            "{h2:?}"
+        );
+
+        // The same for a 0 to 1 V pulse train of only four periods, where the
+        // lines are four bins apart.
+        let short_xs: Vec<f64> = (0..2_078).map(|i| f64::from(i) / 2_077.0 * 40e-6).collect();
+        let short: Vec<f64> = short_xs
+            .iter()
+            .map(|&t| if t % 10e-6 < 5e-6 { 1.0 } else { 0.0 })
+            .collect();
+        let s = compute_spectrum(&short_xs, &short, None, SpectrumWindow::Hann);
+        let h2 = s.as_ref().and_then(|s| s.harmonics.get(1));
+        assert!(
+            h2.is_some_and(|h| (h.frequency - 200e3).abs() < 1e3 && h.dbc < -30.0),
             "{h2:?}"
         );
     }
