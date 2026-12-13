@@ -85,6 +85,7 @@ impl<'a> SearchBox<'a> {
             let field_w = (total - 20.0 - clear_room).max(40.0);
             let response = ui.add(
                 TextEdit::singleline(query)
+                    .margin(crate::style::INPUT_MARGIN)
                     .hint_text(hint)
                     .desired_width(field_w),
             );

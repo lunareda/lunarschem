@@ -252,28 +252,31 @@ pub fn show_top_app_bar(
                         layout.register_rect("top.ai_assistant", resp.rect);
                     }
 
-                    let console_resp = if compact {
-                        icon_button(
-                            ui,
-                            IconId::Terminal,
-                            "Toggle Script Console [Ctrl+`]",
-                            theme.text_primary,
-                            true,
-                        )
-                    } else {
-                        icon_label_button(
-                            ui,
-                            IconId::Terminal,
-                            "Console",
-                            ui_state.panels.script_console.open,
-                            theme.text_primary,
-                        )
-                        .on_hover_text("Toggle Script Console [Ctrl+`]")
-                    };
-                    if console_resp.clicked() {
-                        ui_state.toggle_script_console();
+                    // The script console works on a schematic, so the start page hides it.
+                    if !on_home {
+                        let console_resp = if compact {
+                            icon_button(
+                                ui,
+                                IconId::Terminal,
+                                "Toggle Script Console [Ctrl+`]",
+                                theme.text_primary,
+                                true,
+                            )
+                        } else {
+                            icon_label_button(
+                                ui,
+                                IconId::Terminal,
+                                "Console",
+                                ui_state.panels.script_console.open,
+                                theme.text_primary,
+                            )
+                            .on_hover_text("Toggle Script Console [Ctrl+`]")
+                        };
+                        if console_resp.clicked() {
+                            ui_state.toggle_script_console();
+                        }
+                        layout.register_rect("top.script_console", console_resp.rect);
                     }
-                    layout.register_rect("top.script_console", console_resp.rect);
 
                     if let Some(status) = ui_state.persistence_status.as_ref() {
                         let resp = render_persistence_badge(ui, status, theme, ultra_compact);

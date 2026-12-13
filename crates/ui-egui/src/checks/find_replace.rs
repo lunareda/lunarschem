@@ -280,6 +280,7 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
             let width = field_width(ui, (240.0 * scale).round(), text_width(ui, "Replace All"));
             ui.add(
                 egui::TextEdit::singleline(&mut ui_state.find_replace.replacement)
+                    .margin(crate::style::INPUT_MARGIN)
                     .hint_text("Replacement text")
                     .desired_width(width),
             );
@@ -294,6 +295,7 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
         let width = field_width(ui, (220.0 * scale).round(), 0.0);
         let pk_resp = ui.add(
             egui::TextEdit::singleline(&mut ui_state.find_replace.prop_key)
+                .margin(crate::style::INPUT_MARGIN)
                 .hint_text("optional key (e.g. value)")
                 .desired_width(width),
         );

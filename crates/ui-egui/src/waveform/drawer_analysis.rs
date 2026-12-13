@@ -71,6 +71,7 @@ pub(crate) fn show_cursors_tab(
     if matches!(wf.analysis.snap, CursorSnap::Rising | CursorSnap::Falling) {
         ui.add(
             egui::TextEdit::singleline(&mut wf.analysis.snap_level)
+                .margin(crate::style::INPUT_MARGIN)
                 .hint_text("Level, blank for mid level")
                 .desired_width(width),
         );
@@ -404,6 +405,7 @@ pub(crate) fn show_notes_tab(
     let width = (ctx.width - 16.0).max(80.0);
     let edit = ui.add(
         egui::TextEdit::singleline(&mut wf.analysis.note_draft)
+            .margin(crate::style::INPUT_MARGIN)
             .hint_text("Note text")
             .desired_width(width),
     );

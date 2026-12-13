@@ -278,6 +278,7 @@ pub(crate) fn show_axis_edit_dialog(
                 );
                 let expr = ui.add(
                     egui::TextEdit::singleline(&mut dlg.expr_draft)
+                        .margin(crate::style::INPUT_MARGIN)
                         .hint_text("v(vin) - v(vout)")
                         .desired_width(320.0),
                 );
@@ -286,6 +287,7 @@ pub(crate) fn show_axis_edit_dialog(
                 ui.label("Custom Label (optional)");
                 ui.add(
                     egui::TextEdit::singleline(&mut dlg.label_draft)
+                        .margin(crate::style::INPUT_MARGIN)
                         .hint_text("Auto from expression")
                         .desired_width(320.0),
                 );
@@ -307,6 +309,7 @@ pub(crate) fn show_axis_edit_dialog(
                         ui.label("Min / Bottom:");
                         ui.add(
                             egui::TextEdit::singleline(&mut dlg.min_draft)
+                                .margin(crate::style::INPUT_MARGIN)
                                 .hint_text("auto")
                                 .desired_width(180.0),
                         );
@@ -315,6 +318,7 @@ pub(crate) fn show_axis_edit_dialog(
                         ui.label("Max / Top:");
                         ui.add(
                             egui::TextEdit::singleline(&mut dlg.max_draft)
+                                .margin(crate::style::INPUT_MARGIN)
                                 .hint_text("auto")
                                 .desired_width(180.0),
                         );
@@ -323,6 +327,7 @@ pub(crate) fn show_axis_edit_dialog(
                         ui.label("Tick Step:");
                         ui.add(
                             egui::TextEdit::singleline(&mut dlg.step_draft)
+                                .margin(crate::style::INPUT_MARGIN)
                                 .hint_text("auto")
                                 .desired_width(180.0),
                         );

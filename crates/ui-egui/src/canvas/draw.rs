@@ -316,7 +316,11 @@ pub(crate) fn show_draw_tool_options(
                 ui_state.symbol_draw.pin_dir = dir;
             }
             ui.label(RichText::new("Prefix").color(theme.text_muted));
-            ui.add(TextEdit::singleline(&mut ui_state.symbol_draw.pin_prefix).desired_width(36.0));
+            ui.add(
+                TextEdit::singleline(&mut ui_state.symbol_draw.pin_prefix)
+                    .margin(crate::style::INPUT_MARGIN)
+                    .desired_width(36.0),
+            );
         }
         ActiveTool::DrawArc => {
             ui.label(RichText::new("Sweep").color(theme.text_muted));
@@ -354,7 +358,11 @@ pub(crate) fn show_draw_tool_options(
             }
         }
         ActiveTool::DrawText => {
-            ui.add(TextEdit::singleline(&mut ui_state.symbol_draw.text_draft).desired_width(84.0));
+            ui.add(
+                TextEdit::singleline(&mut ui_state.symbol_draw.text_draft)
+                    .margin(crate::style::INPUT_MARGIN)
+                    .desired_width(84.0),
+            );
             let scales = [0.15_f64, 0.2, 0.3, 0.4];
             let current = nearest_preset(&scales, ui_state.symbol_draw.text_scale);
             let picked = Segmented::new(current)

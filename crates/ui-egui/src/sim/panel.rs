@@ -765,6 +765,7 @@ fn show_settings_and_status(
             ui.label("Custom SPICE directives:");
             ui.add(
                 egui::TextEdit::multiline(&mut ui_state.sim_ui.custom_directives)
+                    .margin(crate::style::INPUT_MARGIN)
                     .desired_rows(3)
                     .desired_width(f32::INFINITY)
                     .code_editor(),
@@ -774,7 +775,11 @@ fn show_settings_and_status(
 
     ui.horizontal(|ui| {
         ui.label("Timeout (ms):");
-        ui.add(egui::TextEdit::singleline(&mut ui_state.sim_ui.timeout_ms).desired_width(72.0));
+        ui.add(
+            egui::TextEdit::singleline(&mut ui_state.sim_ui.timeout_ms)
+                .margin(crate::style::INPUT_MARGIN)
+                .desired_width(72.0),
+        );
         if ui.button("Apply").clicked()
             && let Err(err) = ui_state.apply_sim_config_drafts()
         {

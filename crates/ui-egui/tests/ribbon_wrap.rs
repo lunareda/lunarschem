@@ -190,3 +190,30 @@ fn hostile_font_sizes_keep_the_toolbars_inside_the_canvas_with_two_docks() -> Re
     }
     Ok(())
 }
+
+/// The fold button steps the card down: full, menus only, folded. Unfolding
+/// brings back the full card, and menus only can show the quick bar again.
+#[test]
+fn fold_button_steps_through_menus_only_to_folded() -> Result<(), String> {
+    let state = |h: &Harness| {
+        (
+            h.app.toolbar_prefs.quick_bar_shown,
+            h.app.toolbar_prefs.collapsed,
+        )
+    };
+    let mut h = Harness::new();
+    h.size = Vec2::new(1280.0, 740.0);
+    h.idle(3);
+    assert_eq!(state(&h), STATES[0]);
+    h.click("toolbar.collapse")?;
+    assert_eq!(state(&h), STATES[1], "first press keeps the menus");
+    assert!(h.has("toolbar.menu.edit") && h.has("ribbon.search_commands"));
+    h.click("toolbar.show_quick_bar")?;
+    assert_eq!(state(&h), STATES[0]);
+    h.click("toolbar.collapse")?;
+    h.click("toolbar.collapse")?;
+    assert_eq!(state(&h), STATES[2], "second press folds the card");
+    h.click("toolbar.expand")?;
+    assert_eq!(state(&h), STATES[0], "unfolding shows the full card");
+    Ok(())
+}

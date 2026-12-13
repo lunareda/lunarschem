@@ -492,6 +492,7 @@ fn show_settings_section(
         ui.label(RichText::new("URL:").color(theme.text_muted));
         ui.add(
             TextEdit::singleline(&mut ui_state.assistant.session.config.endpoint_url)
+                .margin(crate::style::INPUT_MARGIN)
                 .desired_width(f32::INFINITY)
                 .hint_text("http://localhost:11434/v1/chat/completions"),
         );
@@ -502,6 +503,7 @@ fn show_settings_section(
         ui.label(RichText::new("Model:").color(theme.text_muted));
         ui.add(
             TextEdit::singleline(&mut ui_state.assistant.session.config.model)
+                .margin(crate::style::INPUT_MARGIN)
                 .desired_width(f32::INFINITY)
                 .hint_text("model name"),
         );
@@ -512,6 +514,7 @@ fn show_settings_section(
         ui.label(RichText::new("Key:").color(theme.text_muted));
         ui.add(
             TextEdit::singleline(&mut ui_state.assistant.api_key_draft)
+                .margin(crate::style::INPUT_MARGIN)
                 .password(true)
                 .desired_width((ui.available_width() - 130.0).clamp(60.0, 140.0))
                 .hint_text("Stored in OS keychain"),
@@ -672,6 +675,7 @@ fn show_prompt_input(
                     ui.add_enabled(
                         enabled,
                         TextEdit::multiline(&mut ui_state.assistant.prompt_draft)
+                            .margin(crate::style::INPUT_MARGIN)
                             .desired_rows(2)
                             .desired_width(f32::INFINITY)
                             .hint_text("Ask the assistant to inspect or edit this schematic..."),

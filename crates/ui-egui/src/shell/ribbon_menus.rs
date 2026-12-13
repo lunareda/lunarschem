@@ -30,7 +30,7 @@ pub(super) fn menu_row(
     let name = label(ui_state, tool);
     let state = enabled(ui_state, tool);
     let on = toggles(tool) && selected(ui_state, tool);
-    let width = ui.available_width().max(200.0);
+    let width = ui.available_width().max(160.0);
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, ROW), Sense::click());
     let response = match state {
         Ok(()) => response,
@@ -96,7 +96,12 @@ pub(super) fn show_menu(
             ui.separator();
         }
         group = Some(tool.group);
-        let (clicked, rect) = menu_row(ui, ui_state, tool, cursor == Some(index), theme);
+        let at_cursor = cursor == Some(index);
+        let (clicked, rect) = menu_row(ui, ui_state, tool, at_cursor, theme);
+        if at_cursor {
+            // Keys move through a long menu that scrolls.
+            ui.scroll_to_rect(rect, None);
+        }
         layout.register_rect(tool.control_id(), rect);
         if clicked {
             picked = Some(*tool);
@@ -220,6 +225,7 @@ pub(super) fn show_customise(
     ui_state: &mut FerroSchemUi,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
+    list_height: f32,
 ) {
     let prefs = &mut ui_state.toolbar_prefs;
     let shown = ui.checkbox(&mut prefs.quick_bar_shown, "Show quick bar");
@@ -235,7 +241,7 @@ pub(super) fn show_customise(
     let on_bar = prefs.group_order().len();
     egui::ScrollArea::vertical()
         .id_salt("toolbar_customise_scroll")
-        .max_height(360.0)
+        .max_height(list_height)
         .show(ui, |ui| {
             for (index, group) in order.iter().enumerate() {
                 ui.horizontal(|ui| {

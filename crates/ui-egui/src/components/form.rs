@@ -56,7 +56,11 @@ impl FormRows<'_> {
     pub fn text(&mut self, label: &str, value: &mut String) -> Response {
         self.row(label, |ui| {
             let width = ui.available_width().clamp(80.0, 220.0);
-            ui.add(TextEdit::singleline(value).desired_width(width))
+            ui.add(
+                TextEdit::singleline(value)
+                    .margin(crate::style::INPUT_MARGIN)
+                    .desired_width(width),
+            )
         })
     }
 
@@ -126,7 +130,9 @@ impl<'a> DraftField<'a> {
             .unwrap_or(116.0)
             .max(char_w * 12.0)
             .min(ui.available_width().max(60.0));
-        let mut edit = TextEdit::singleline(draft).desired_width(width);
+        let mut edit = TextEdit::singleline(draft)
+            .margin(crate::style::INPUT_MARGIN)
+            .desired_width(width);
         if let Some(hint) = hint {
             edit = edit.hint_text(RichText::new(hint).color(theme.text_muted));
         }

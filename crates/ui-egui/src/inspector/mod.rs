@@ -420,7 +420,11 @@ pub(crate) fn show_editable_properties(
 
         ui.horizontal(|ui| {
             ui.label(format!("{key} ="));
-            let resp = ui.add(TextEdit::singleline(draft).desired_width(116.0));
+            let resp = ui.add(
+                TextEdit::singleline(draft)
+                    .margin(crate::style::INPUT_MARGIN)
+                    .desired_width(116.0),
+            );
             if resp.lost_focus() && draft != orig_val {
                 commit_prop = Some((key.clone(), draft.clone()));
             }
@@ -435,12 +439,14 @@ pub(crate) fn show_editable_properties(
     ui.horizontal(|ui| {
         let key = ui.add(
             TextEdit::singleline(&mut ui_state.inspector_new_key)
+                .margin(crate::style::INPUT_MARGIN)
                 .hint_text("key")
                 .desired_width(68.0),
         );
         layout.register_rect("inspector.prop.new_key", key.rect);
         ui.add(
             TextEdit::singleline(&mut ui_state.inspector_new_value)
+                .margin(crate::style::INPUT_MARGIN)
                 .hint_text("value")
                 .desired_width(92.0),
         );

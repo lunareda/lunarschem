@@ -160,11 +160,19 @@ fn show_menu_card(
     folded: bool,
     narrow: bool,
 ) {
-    let header = CardHeader::new(if folded { "" } else { "FerroSchem" })
-        .fold(folded)
-        .show(ui, theme, |_| ());
-    layout.register_rect("home.menu.fold", header.fold_rect);
-    if header.fold_clicked {
+    // Folded, the expand chevron is one more rail icon, so it sits on the
+    // same vertical line as the back arrow and the section icons.
+    let (fold_rect, fold_clicked) = if folded {
+        let resp = rail_icon(ui, IconId::ChevronRight, false, theme).on_hover_text("Expand menu");
+        (resp.rect, resp.clicked())
+    } else {
+        let header = CardHeader::new("FerroSchem")
+            .fold(false)
+            .show(ui, theme, |_| ());
+        (header.fold_rect, header.fold_clicked)
+    };
+    layout.register_rect("home.menu.fold", fold_rect);
+    if fold_clicked {
         if narrow {
             ui_state.home_ui.menu_open_narrow = folded;
         } else {

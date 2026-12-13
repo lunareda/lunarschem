@@ -21,17 +21,21 @@ pub enum WaveformThemeChoice {
     Dark,
     Light,
     Paper,
+    Warm,
+    WarmLight,
 }
 
 impl WaveformThemeChoice {
     /// All selectable waveform theme choices.
     #[must_use]
-    pub const fn all() -> [Self; 5] {
+    pub const fn all() -> [Self; 7] {
         [
             Self::MatchApp,
             Self::HighContrastDark,
             Self::Dark,
+            Self::Warm,
             Self::Light,
+            Self::WarmLight,
             Self::Paper,
         ]
     }
@@ -45,6 +49,8 @@ impl WaveformThemeChoice {
             Self::Dark => "Ferro Dark",
             Self::Light => "Light",
             Self::Paper => "Paper",
+            Self::Warm => "Warm Dark",
+            Self::WarmLight => "Warm Light",
         }
     }
 
@@ -57,6 +63,8 @@ impl WaveformThemeChoice {
             Self::Dark => "dark",
             Self::Light => "light",
             Self::Paper => "paper",
+            Self::Warm => "warm",
+            Self::WarmLight => "warm_light",
         }
     }
 
@@ -69,6 +77,8 @@ impl WaveformThemeChoice {
             Self::Dark => PlotTheme::Dark,
             Self::Light => PlotTheme::Light,
             Self::Paper => PlotTheme::Paper,
+            Self::Warm => PlotTheme::Warm,
+            Self::WarmLight => PlotTheme::WarmLight,
         }
     }
 }

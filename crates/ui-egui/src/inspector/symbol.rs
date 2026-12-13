@@ -245,6 +245,7 @@ pub(crate) fn show_symbol_overview_inspector(
         }
         let resp = ui.add(
             TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.sym_type)
+                .margin(crate::style::INPUT_MARGIN)
                 .desired_width(82.0),
         );
         if resp.lost_focus() && ui_state.symbol_inspector_drafts.sym_type != orig_type {
@@ -274,7 +275,11 @@ pub(crate) fn show_symbol_overview_inspector(
         ),
     ] {
         ui.label(RichText::new(label).color(theme.text_muted));
-        let resp = ui.add(TextEdit::singleline(draft).desired_width(222.0));
+        let resp = ui.add(
+            TextEdit::singleline(draft)
+                .margin(crate::style::INPUT_MARGIN)
+                .desired_width(222.0),
+        );
         if resp.lost_focus() && draft != orig {
             commit_doc_prop = Some((id, draft.clone()));
         }
@@ -284,6 +289,7 @@ pub(crate) fn show_symbol_overview_inspector(
     ui.label(RichText::new("template").color(theme.text_muted));
     let tpl_resp = ui.add(
         TextEdit::multiline(&mut ui_state.symbol_inspector_drafts.sym_template)
+            .margin(crate::style::INPUT_MARGIN)
             .desired_rows(2)
             .desired_width(222.0),
     );
@@ -413,11 +419,13 @@ fn show_netlist_blocks_editor(
     ui.horizontal(|ui| {
         ui.add(
             TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.block_key)
+                .margin(crate::style::INPUT_MARGIN)
                 .hint_text("spice/verilog")
                 .desired_width(key_w),
         );
         ui.add(
             TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.block_value)
+                .margin(crate::style::INPUT_MARGIN)
                 .hint_text("block text")
                 .desired_width(val_w),
         );
@@ -462,6 +470,7 @@ pub(crate) fn show_selected_pin_inspector(
         ui.label("Name");
         ui.add(
             TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.pin_name)
+                .margin(crate::style::INPUT_MARGIN)
                 .desired_width(140.0),
         );
     });
@@ -477,25 +486,35 @@ pub(crate) fn show_selected_pin_inspector(
         .width(80.0)
         .show(ui);
         ui.add(
-            TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.pin_dir).desired_width(64.0),
+            TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.pin_dir)
+                .margin(crate::style::INPUT_MARGIN)
+                .desired_width(64.0),
         );
     });
     ui.horizontal(|ui| {
         ui.label("Pos");
         ui.add(
-            TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.pin_x).desired_width(64.0),
+            TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.pin_x)
+                .margin(crate::style::INPUT_MARGIN)
+                .desired_width(64.0),
         );
         ui.add(
-            TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.pin_y).desired_width(64.0),
+            TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.pin_y)
+                .margin(crate::style::INPUT_MARGIN)
+                .desired_width(64.0),
         );
     });
     ui.horizontal(|ui| {
         ui.label("Size");
         ui.add(
-            TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.pin_w).desired_width(64.0),
+            TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.pin_w)
+                .margin(crate::style::INPUT_MARGIN)
+                .desired_width(64.0),
         );
         ui.add(
-            TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.pin_h).desired_width(64.0),
+            TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.pin_h)
+                .margin(crate::style::INPUT_MARGIN)
+                .desired_width(64.0),
         );
     });
 
@@ -628,16 +647,19 @@ pub(crate) fn show_selected_graphic_inspector(
                 ui.label("R");
                 ui.add(
                     TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.gfx_radius)
+                        .margin(crate::style::INPUT_MARGIN)
                         .desired_width(50.0),
                 );
                 ui.label("Start");
                 ui.add(
                     TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.gfx_start_deg)
+                        .margin(crate::style::INPUT_MARGIN)
                         .desired_width(40.0),
                 );
                 ui.label("Swp");
                 ui.add(
                     TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.gfx_sweep_deg)
+                        .margin(crate::style::INPUT_MARGIN)
                         .desired_width(40.0),
                 );
             });
@@ -648,6 +670,7 @@ pub(crate) fn show_selected_graphic_inspector(
         "text" => {
             ui.add(
                 TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.gfx_text)
+                    .margin(crate::style::INPUT_MARGIN)
                     .desired_width(216.0),
             );
             show_xy_pair(
@@ -660,10 +683,12 @@ pub(crate) fn show_selected_graphic_inspector(
                 ui.label("Scale");
                 ui.add(
                     TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.gfx_xscale)
+                        .margin(crate::style::INPUT_MARGIN)
                         .desired_width(44.0),
                 );
                 ui.add(
                     TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.gfx_yscale)
+                        .margin(crate::style::INPUT_MARGIN)
                         .desired_width(44.0),
                 );
                 if ui
@@ -782,8 +807,16 @@ fn show_layer_combo(ui: &mut egui::Ui, layer: &mut LayerRole) {
 fn show_xy_pair(ui: &mut egui::Ui, label: &str, x: &mut String, y: &mut String) {
     ui.horizontal(|ui| {
         ui.label(label);
-        ui.add(TextEdit::singleline(x).desired_width(64.0));
-        ui.add(TextEdit::singleline(y).desired_width(64.0));
+        ui.add(
+            TextEdit::singleline(x)
+                .margin(crate::style::INPUT_MARGIN)
+                .desired_width(64.0),
+        );
+        ui.add(
+            TextEdit::singleline(y)
+                .margin(crate::style::INPUT_MARGIN)
+                .desired_width(64.0),
+        );
     });
 }
 

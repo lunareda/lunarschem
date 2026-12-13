@@ -24,7 +24,9 @@ pub fn show_preferences_panel(
         return;
     }
     let width = (bounds.width() * 0.82).clamp(340.0, 900.0);
-    let max_height = (bounds.height() - 96.0).max(220.0);
+    // A steady height, so switching to a short category does not shrink it.
+    let room = (bounds.height() - 110.0).max(240.0);
+    let height = (bounds.height() * 0.8).clamp(320.0, 760.0).min(room);
     let mut close = false;
     let shown = Overlay::top_centre(Id::new("preferences_panel"), bounds, 24.0, width)
         .backdrop(true)
@@ -43,8 +45,12 @@ pub fn show_preferences_panel(
             ui.separator();
             egui::ScrollArea::vertical()
                 .id_salt("preferences_panel_scroll")
-                .max_height(max_height)
-                .show(ui, |ui| preferences_body(ui_state, ui, theme, layout));
+                .max_height(height)
+                .min_scrolled_height(height)
+                .show(ui, |ui| {
+                    ui.set_min_height(height);
+                    preferences_body(ui_state, ui, theme, layout);
+                });
         });
     layout.register_rect("prefs.panel", shown.rect);
     if close || shown.clicked_outside {

@@ -8,7 +8,7 @@ use egui::{Area, Context, Id, Key, Margin, Modifiers, Order, Pos2, Rect, RichTex
 use crate::app::FerroSchemUi;
 use crate::app::types::{ShellLayoutSnapshot, SimRunStatus, ToolMenu};
 use crate::components::button::{ButtonVariant, UiButton};
-use crate::components::menu::dropdown;
+use crate::components::menu::{DROPDOWN_WIDTH, dropdown, dropdown_max_height};
 use crate::shell::ribbon_context::{has_context, show_context};
 use crate::shell::ribbon_menus::{items, pick, show_customise, show_menu, show_overflow};
 use crate::shell::tool_actions::{enabled, selected, toggles};
@@ -23,6 +23,8 @@ const NARROW: f32 = 480.0;
 const BUTTON: f32 = 24.0;
 /// Width egui gives a separator in a row, its own spacing included.
 const SEPARATOR: f32 = 6.0;
+/// The customise popover holds rows of checkboxes, so it is wider than a menu.
+const CUSTOMISE_WIDTH: f32 = 320.0;
 
 /// Where the dropdowns hang from, found while drawing the card.
 #[derive(Default)]
@@ -116,7 +118,9 @@ fn show_collapsed(
                 .show(ui, theme)
                 .on_hover_text("Show the toolbar");
             if expand.clicked() {
+                // Unfolding goes back to the full card.
                 ui_state.toolbar_prefs.collapsed = false;
+                ui_state.toolbar_prefs.quick_bar_shown = true;
             }
             layout.register_rect("toolbar.expand", expand.rect);
         });
@@ -208,13 +212,35 @@ fn show_menu_row(
     }
     layout.register_rect("toolbar.customise", gear.rect);
     anchors.gear = Some(gear.rect);
+    // The fold button steps down: full card, then menus only, then the small
+    // folded card. With the quick bar hidden, a second button brings it back.
+    let quick_shown = ui_state.toolbar_prefs.quick_bar_shown;
+    if !quick_shown {
+        let unfold = UiButton::new()
+            .icon(IconId::ChevronDown)
+            .tooltip("Show the quick bar")
+            .show(ui, theme);
+        if unfold.clicked() {
+            ui_state.toolbar_prefs.quick_bar_shown = true;
+        }
+        layout.register_rect("toolbar.show_quick_bar", unfold.rect);
+    }
+    let tip = if quick_shown {
+        "Hide the quick bar, keep the menus"
+    } else {
+        "Fold the toolbar"
+    };
     let fold = UiButton::new()
         .icon(IconId::ChevronUp)
-        .tooltip("Fold the toolbar")
+        .tooltip(tip)
         .show(ui, theme);
     if fold.clicked() {
-        ui_state.toolbar_prefs.collapsed = true;
-        ui_state.toolbar_menu = Default::default();
+        if quick_shown {
+            ui_state.toolbar_prefs.quick_bar_shown = false;
+        } else {
+            ui_state.toolbar_prefs.collapsed = true;
+            ui_state.toolbar_menu = Default::default();
+        }
     }
     layout.register_rect("toolbar.collapse", fold.rect);
 }
@@ -382,6 +408,8 @@ fn show_dropdowns(
                     Id::new("toolbar_menu_dropdown"),
                     *anchor,
                     theme,
+                    DROPDOWN_WIDTH,
+                    true,
                     |ui| show_menu(ui, ui_state, menu, theme, layout),
                 );
                 drop_rect = Some(shown.response.rect);
@@ -393,17 +421,33 @@ fn show_dropdowns(
         }
     } else if menu_state.customise {
         if let Some(anchor) = anchors.gear {
-            let shown = dropdown(ctx, Id::new("toolbar_customise"), anchor, theme, |ui| {
-                show_customise(ui, ui_state, theme, layout);
-            });
+            // The tool list scrolls; Restore defaults stays in view under it.
+            let list_height = (dropdown_max_height(ctx, anchor) - 80.0).max(120.0);
+            let shown = dropdown(
+                ctx,
+                Id::new("toolbar_customise"),
+                anchor,
+                theme,
+                CUSTOMISE_WIDTH,
+                false,
+                |ui| {
+                    show_customise(ui, ui_state, theme, layout, list_height);
+                },
+            );
             drop_rect = Some(shown.response.rect);
         }
     } else if menu_state.overflow {
         match anchors.overflow {
             Some(anchor) => {
-                let shown = dropdown(ctx, Id::new("toolbar_overflow"), anchor, theme, |ui| {
-                    show_overflow(ui, ui_state, &anchors.overflow_tools, theme, layout)
-                });
+                let shown = dropdown(
+                    ctx,
+                    Id::new("toolbar_overflow"),
+                    anchor,
+                    theme,
+                    DROPDOWN_WIDTH,
+                    true,
+                    |ui| show_overflow(ui, ui_state, &anchors.overflow_tools, theme, layout),
+                );
                 drop_rect = Some(shown.response.rect);
                 if let Some(t) = shown.inner {
                     pick(ui_state, ctx, t);

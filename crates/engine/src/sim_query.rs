@@ -193,9 +193,11 @@ impl Session {
             "high_contrast_dark" | "obsidian" => PlotTheme::HighContrastDark,
             "light" | "light_cad" => PlotTheme::Light,
             "paper" => PlotTheme::Paper,
+            "warm" | "ferro_warm" => PlotTheme::Warm,
+            "warm_light" | "ferro_warm_light" => PlotTheme::WarmLight,
             _ => {
                 return Err(EngineError::InvalidParams(format!(
-                    "unknown theme `{theme_name}` (expected dark, high_contrast_dark, light, or paper)"
+                    "unknown theme `{theme_name}` (expected dark, high_contrast_dark, light, paper, warm or warm_light)"
                 )));
             }
         };

@@ -235,7 +235,11 @@ pub(crate) fn show_corners_section(
 
             for (idx, corner) in ui_state.sim_ui.corners.iter_mut().enumerate() {
                 ui.checkbox(&mut corner.enabled, "");
-                ui.add(egui::TextEdit::singleline(&mut corner.name).desired_width(52.0));
+                ui.add(
+                    egui::TextEdit::singleline(&mut corner.name)
+                        .margin(crate::style::INPUT_MARGIN)
+                        .desired_width(52.0),
+                );
 
                 ui.horizontal(|ui| {
                     if let Some(temp) = &mut corner.temp_c {
@@ -257,6 +261,7 @@ pub(crate) fn show_corners_section(
                 if ui
                     .add(
                         egui::TextEdit::singleline(&mut lib_buf)
+                            .margin(crate::style::INPUT_MARGIN)
                             .hint_text("tt/ff/ss")
                             .desired_width(58.0),
                     )

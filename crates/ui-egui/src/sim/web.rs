@@ -65,6 +65,7 @@ pub(crate) fn show_web_sim_backend_controls(
                 ui.label("Bridge URL:");
                 let url_resp = ui.add(
                     egui::TextEdit::singleline(&mut cfg.bridge_url)
+                        .margin(crate::style::INPUT_MARGIN)
                         .desired_width(url_w)
                         .hint_text("http://127.0.0.1:17410"),
                 );
@@ -78,6 +79,7 @@ pub(crate) fn show_web_sim_backend_controls(
                 ui.horizontal(|ui| {
                     ui.add(
                         egui::TextEdit::singleline(&mut cfg.bridge_token)
+                            .margin(crate::style::INPUT_MARGIN)
                             .password(true)
                             .desired_width(tok_w)
                             .hint_text("Session RAM only"),

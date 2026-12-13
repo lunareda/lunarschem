@@ -694,6 +694,24 @@ Preferences body drawn in both places with the same values, one for the status b
 one for the font size migration (old default 14 becomes 13, other values clamped).
 Final live check on desktop and web, dark and light; `STATUS.md`; handbook chapter.
 
+## Phase 10: Window layout (asked for by the user 2026-12-13, not built yet)
+
+### 10.1 Top bar and toolbar card apart
+Today the floating toolbar card hangs from the left edge of the canvas, under Home, File and the tabs.
+Keep Home, File and the tabs anchored left in the top bar, and centre the toolbar card (menu row and
+quick bar) in the window on wide screens. When room runs short, the card slides right until it meets
+the tab strip's end, then tucks in at its current left position, as today. The menus, the quick bar
+and the fold states stay as they are. Open question: centre on the window or on the canvas between
+the side panels?
+
+### 10.2 Native menu bar on the Mac desktop app
+On macOS, put File, Edit, View, Inspect, Simulate and the rest in the system menu bar through a
+native menu crate (for example `muda`), built from the same tool table as the toolbar menus, with
+shortcuts and enabled states kept in step each frame. The in-window top bar can then drop its File
+menu there and be slimmer. Linux, Windows and the web build keep the in-window menus. Open
+questions: does the toolbar card keep its menu row on the Mac, or only the quick bar? Where do
+recent files go (a File > Open Recent submenu)?
+
 ## Compatibility rules
 - Control ids used by tests and the web bridge stay the same. New ids follow `<panel>.placement.<mode>`.
 - Existing web bridge commands keep working, and one generic `set_panel_placement` is added.

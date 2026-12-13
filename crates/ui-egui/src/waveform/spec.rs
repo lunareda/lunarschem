@@ -29,13 +29,14 @@ struct ComplexEntry {
 /// Choose a [`PlotTheme`] matching the active FerroSchem UI chrome theme and canvas palette.
 #[must_use]
 pub const fn plot_theme_for(theme_id: UiThemeId, palette_preset: PalettePreset) -> PlotTheme {
+    // The plot follows the canvas palette, which follows the app theme unless
+    // the user picked a palette, so the plot, canvas and chrome match.
     match palette_preset {
         PalettePreset::Paper => PlotTheme::Paper,
-        PalettePreset::LightCad | PalettePreset::FerroWarmLight => PlotTheme::Light,
-        PalettePreset::DarkIc
-        | PalettePreset::FerroWarm
-        | PalettePreset::Gruvbox
-        | PalettePreset::Solarized => {
+        PalettePreset::LightCad => PlotTheme::Light,
+        PalettePreset::FerroWarm | PalettePreset::Gruvbox => PlotTheme::Warm,
+        PalettePreset::FerroWarmLight => PlotTheme::WarmLight,
+        PalettePreset::DarkIc | PalettePreset::Solarized => {
             if UiTheme::from_id(theme_id).is_dark {
                 PlotTheme::Dark
             } else {

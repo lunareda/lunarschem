@@ -36,27 +36,63 @@ pub(crate) fn menu_button<R>(
     })
 }
 
+/// Narrow enough for a column of tool names with their shortcuts.
+pub(crate) const DROPDOWN_WIDTH: f32 = 250.0;
+/// The card never grows past this share of the window height.
+const DROPDOWN_HEIGHT_SHARE: f32 = 0.6;
+/// On a small window the card keeps at least this much height.
+const DROPDOWN_MIN_HEIGHT: f32 = 180.0;
+const DROPDOWN_GAP: f32 = 4.0;
+
+/// The tallest a dropdown under `anchor` may be: about 60% of the window, no
+/// more than the room below the anchor, and not less than a usable minimum.
+#[must_use]
+pub(crate) fn dropdown_max_height(ctx: &Context, anchor: egui::Rect) -> f32 {
+    let screen = ctx.screen_rect();
+    let below = screen.bottom() - anchor.bottom() - DROPDOWN_GAP - 16.0;
+    (screen.height() * DROPDOWN_HEIGHT_SHARE)
+        .min(below)
+        .max(DROPDOWN_MIN_HEIGHT)
+}
+
 /// A dropdown card under `anchor`, above everything else, for menus whose
 /// open state the caller keeps (the toolbar's menus and popovers).
+///
+/// It always opens below its button. A long menu scrolls inside the card
+/// instead of growing past the window and being pushed up over the button.
+/// With `scroll` false the caller scrolls its own part of the card and should
+/// size it with [`dropdown_max_height`].
 pub(crate) fn dropdown<R>(
     ctx: &Context,
     id: Id,
     anchor: egui::Rect,
     theme: &crate::style::theme::UiTheme,
+    width: f32,
+    scroll: bool,
     add_contents: impl FnOnce(&mut Ui) -> R,
 ) -> InnerResponse<R> {
     mark_menu_open(ctx);
+    let max_height = dropdown_max_height(ctx, anchor);
     egui::Area::new(id)
         .order(egui::Order::Foreground)
-        .fixed_pos(anchor.left_bottom() + egui::vec2(0.0, 4.0))
+        .fixed_pos(anchor.left_bottom() + egui::vec2(0.0, DROPDOWN_GAP))
         .constrain(true)
         .show(ctx, |ui| {
             theme
                 .card_frame()
                 .inner_margin(egui::Margin::same(6))
                 .show(ui, |ui| {
-                    ui.set_min_width(200.0);
-                    add_contents(ui)
+                    ui.set_min_width(width.min(200.0));
+                    ui.set_max_width(width);
+                    if scroll {
+                        egui::ScrollArea::vertical()
+                            .id_salt(id.with("scroll"))
+                            .max_height(max_height)
+                            .show(ui, add_contents)
+                            .inner
+                    } else {
+                        add_contents(ui)
+                    }
                 })
                 .inner
         })

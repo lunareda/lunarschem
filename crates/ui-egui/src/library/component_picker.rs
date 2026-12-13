@@ -570,6 +570,7 @@ fn render_preview_column(
                                 ui.label(RichText::new(label).color(theme.text_muted));
                                 let resp = ui.add(
                                     TextEdit::singleline(val)
+                                        .margin(crate::style::INPUT_MARGIN)
                                         .desired_width((preview_w - 110.0).max(80.0)),
                                 );
                                 layout.register_rect(format!("picker.param.{key}"), resp.rect);
