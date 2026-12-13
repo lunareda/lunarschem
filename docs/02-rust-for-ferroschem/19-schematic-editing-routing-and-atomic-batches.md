@@ -7,12 +7,12 @@ In M4 Phase 2, FerroSchem gains its full schematic editing command set (`sch.wir
 ## 1. EDA Concepts in Schematic Editing
 
 ### A. Orthogonal (Manhattan) Wire Routing & T-Junction Splitting
-In [`crates/engine/src/edit_wire.rs`](../../crates/engine/src/edit_wire.rs):
+In [`crates/engine/src/edit_wire.rs`](../../crates/engine/src/editing/edit_wire.rs):
 - **`direct` vs. `manhattan_h` / `manhattan_v`:** Dragging diagonally between `(x1, y1)` and `(x2, y2)` emits either one segment (if already horizontal/vertical) or an L-shaped pair through the elbow `(x2, y1)` (`manhattan_h`) or `(x1, y2)` (`manhattan_v`).
 - **Automatic T-junction splitting (`split: true`):** When a new wire endpoint lands strictly in the interior of an existing wire (a T-junction), `split_existing_wires_at` splits the existing trunk into two segments while preserving its `lab=` and other properties. Conversely, `split_segment_at_existing_endpoints` splits a new wire if it crosses an existing wire endpoint. That keeps every branch individually selectable and movable later.
 
 ### B. Symbol Template Seeding & Auto-Designators
-In [`crates/engine/src/edit_instance.rs`](../../crates/engine/src/edit_instance.rs):
+In [`crates/engine/src/edit_instance.rs`](../../crates/engine/src/editing/edit_instance.rs):
 - When `sch.instance.place` places a symbol from `Session::library` (e.g. `devices/res.sym`), `build_instance_props` parses its `K { template="name=R1 value=1k m=1" }` attribute using [`parse_template_props`](../../crates/core/src/props.rs#L81) to seed default parameters.
 - If the caller didn't override `"name"`, `next_auto_designator` scans existing instances in the sheet and increments the numeric suffix (`R1` → `R2` → `R3`).
 
@@ -32,7 +32,7 @@ Every move/delete command (`sch.wire.move`, `sch.instance.move`, `edit.move`) re
 When deleting multiple indices from a `Vec` (`wires` or `instances`), we iterate `targets.iter().rev()` (highest index to lowest). Deleting from the back never shifts any lower index that still needs to be removed.
 
 ### B. Atomic Grouped Batches (`edit.batch`) with `in_batch` Guard
-AI agents and composite UI actions execute multi-step edits via [`cmd_edit_batch`](../../crates/engine/src/edit.rs):
+AI agents and composite UI actions execute multi-step edits via [`cmd_edit_batch`](../../crates/engine/src/editing/edit.rs):
 1. Snapshot `(document, document_name, selection, grid_spacing, snap_to_grid, revision)`.
 2. Set `self.in_batch = true` so individual sub-commands skip pushing intermediate `History` entries via `commit_edit`.
 3. Run each step **without early `?` returns**—instead capture any error in `step_err`, always reset `self.in_batch = false`, and restore the pre-batch snapshot on failure.

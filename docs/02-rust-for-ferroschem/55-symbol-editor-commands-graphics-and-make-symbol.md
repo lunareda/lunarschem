@@ -1,10 +1,10 @@
 # Symbol Editor Commands, Shared Graphics & "Make Symbol from Schematic"
 
 > **Where this lives:**
-> - [`crates/engine/src/edit_gfx.rs`](../../crates/engine/src/edit_gfx.rs) — Shared `gfx.*` primitive editing (`line`, `rect`, `arc`, `polygon`, `text`) on both `Symbol` and `Schematic`
-> - [`crates/engine/src/edit_sym.rs`](../../crates/engine/src/edit_sym.rs) — Symbol pin editing (`sym.pin.{add,update,move,delete,reorder}`)
-> - [`crates/engine/src/make_symbol.rs`](../../crates/engine/src/make_symbol.rs) — `generate_symbol_from_schematic` & `sym.generate_from_schematic`
-> - [`crates/engine/src/selection.rs`](../../crates/engine/src/selection.rs), [`edit.rs`](../../crates/engine/src/edit.rs), [`sheet.rs`](../../crates/engine/src/sheet.rs), [`diff.rs`](../../crates/engine/src/diff.rs) — Graphic selection, generalized `edit.{move,delete}`, `doc.new`, `doc.netlist_block.*`, and `DocumentDiff`
+> - [`crates/engine/src/edit_gfx.rs`](../../crates/engine/src/editing/edit_gfx.rs) — Shared `gfx.*` primitive editing (`line`, `rect`, `arc`, `polygon`, `text`) on both `Symbol` and `Schematic`
+> - [`crates/engine/src/edit_sym.rs`](../../crates/engine/src/editing/edit_sym.rs) — Symbol pin editing (`sym.pin.{add,update,move,delete,reorder}`)
+> - [`crates/engine/src/make_symbol.rs`](../../crates/engine/src/editing/make_symbol.rs) — `generate_symbol_from_schematic` & `sym.generate_from_schematic`
+> - [`crates/engine/src/selection.rs`](../../crates/engine/src/select/selection.rs), [`edit.rs`](../../crates/engine/src/editing/edit.rs), [`sheet.rs`](../../crates/engine/src/documents/sheet.rs), [`diff.rs`](../../crates/engine/src/changes/diff.rs) — Graphic selection, generalized `edit.{move,delete}`, `doc.new`, `doc.netlist_block.*`, and `DocumentDiff`
 > - [`apps/ferroschem-cli/src/make_symbol.rs`](../../apps/ferroschem-cli/src/make_symbol.rs) — `ferroschem-cli make-symbol`
 
 ---
@@ -22,7 +22,7 @@ A schematic sheet is a *circuit* (wires, instances, nets). A symbol (`.fsym` or 
 
 ## 2. Shared `gfx.*` Commands & Polymorphic Document Access
 
-Because both `Document::Schematic` and `Document::Symbol` hold a `Graphics` field, two tiny accessor helpers in [`edit_gfx.rs`](../../crates/engine/src/edit_gfx.rs) let all 15 `gfx.*` commands stay completely document-agnostic:
+Because both `Document::Schematic` and `Document::Symbol` hold a `Graphics` field, two tiny accessor helpers in [`edit_gfx.rs`](../../crates/engine/src/editing/edit_gfx.rs) let all 15 `gfx.*` commands stay completely document-agnostic:
 
 ```rust
 pub(crate) fn graphics_of(doc: &Document) -> &Graphics {
@@ -46,7 +46,7 @@ Every primitive command (`gfx.line.*`, `gfx.rect.*`, `gfx.arc.*`, `gfx.polygon.*
 
 ## 3. Keeping `SelectionSet` & `edit.move` DRY
 
-To move any mix of wires, instances, pins, lines, rects, arcs, polygons, and texts in one atomic `edit.move` step without duplicating validate-before-mutate loops, [`edit.rs`](../../crates/engine/src/edit.rs) factors two small generic helpers:
+To move any mix of wires, instances, pins, lines, rects, arcs, polygons, and texts in one atomic `edit.move` step without duplicating validate-before-mutate loops, [`edit.rs`](../../crates/engine/src/editing/edit.rs) factors two small generic helpers:
 
 - `plan_pair_moves` — validates and snaps `(Point, Point)` items (`Wire`, `Line`, `Rect`) before mutating anything.
 - `plan_single_moves` — validates and snaps single-`Point` items (`Instance`, `Pin`, `Arc`, `Text`).
@@ -58,7 +58,7 @@ If any coordinate overflows or fails snapping, `edit.move` returns `Err(EngineEr
 
 ## 4. Permutation-Validated `sym.pin.reorder` & Selection Remapping
 
-Reordering pins must never lose pins, duplicate indices, or leave `self.selection.pins` pointing at the wrong pin! [`cmd_sym_pin_reorder`](../../crates/engine/src/edit_sym.rs) accepts either `{ "from": i, "to": j }` or `{ "order": [...] }`:
+Reordering pins must never lose pins, duplicate indices, or leave `self.selection.pins` pointing at the wrong pin! [`cmd_sym_pin_reorder`](../../crates/engine/src/editing/edit_sym.rs) accepts either `{ "from": i, "to": j }` or `{ "order": [...] }`:
 
 1. Validate `order` is an exact permutation of `0..pins.len()` using a `seen: Vec<bool>` table.
 2. Build an inverse map `old_to_new[old_idx] = new_idx`.
@@ -69,7 +69,7 @@ Reordering pins must never lose pins, duplicate indices, or leave `self.selectio
 
 ## 5. `make_symbol.rs`: Two-Mode Port Layout & Property Preservation
 
-Adapted from `xschem`'s `make_sym.awk`, [`generate_symbol_from_schematic`](../../crates/engine/src/make_symbol.rs):
+Adapted from `xschem`'s `make_sym.awk`, [`generate_symbol_from_schematic`](../../crates/engine/src/editing/make_symbol.rs):
 
 - Resolves each instance's symbol `type` (`ipin`, `opin`, `iopin`, `generic`) with basename fallback, skipping empty or duplicate `lab=` names while returning structured `warnings` rather than failing.
 - Keeps `generic_pin` on `LayerRole::Custom(3)` (`B 3` box) so SPICE `@pinlist` never mistakes RTL generic parameters for electrical pins.

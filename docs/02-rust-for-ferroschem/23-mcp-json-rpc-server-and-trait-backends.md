@@ -7,7 +7,7 @@ Milestone M5 Phase 2 introduces [`crates/mcp`](../../crates/mcp/src/lib.rs) (`fe
 ## 1. EDA & Protocol Mental Model: Why MCP Wraps `command_catalog()`
 
 Instead of hand-maintaining a second list of tool schemas in the MCP layer:
-1. **Single source of truth:** [`mcp_tools_from_catalog`](../../crates/mcp/src/rpc/protocol.rs) maps [`command_catalog()`](../../crates/engine/src/registry.rs#L20) dynamically into MCP `tools/list` definitions.
+1. **Single source of truth:** [`mcp_tools_from_catalog`](../../crates/mcp/src/rpc/protocol.rs) maps [`command_catalog()`](../../crates/engine/src/commands/registry.rs#L20) dynamically into MCP `tools/list` definitions.
 2. **MCP-safe tool names:** Because many MCP clients forbid dots in tool names (`^[a-zA-Z0-9_-]{1,64}$`), `sch.wire.add` maps to `sch_wire_add` (while keeping `[sch.wire.add]` in the description and accepting both forms on dispatch).
 3. **Requests vs. notifications:** A JSON-RPC frame with an `"id"` expects one JSON-RPC response; a notification (like `notifications/initialized`, which has no `"id"`) must emit **zero** bytes on `stdout`.
 4. **Protocol errors vs. tool errors:** Malformed JSON or unknown methods return JSON-RPC `"error"` (`-32700`, `-32600`, `-32601`, `-32602`). Valid tool calls whose circuit operation fails (e.g. a zero-length wire) return a JSON-RPC `"result"` with `"isError": true` so the agent can read the message and recover.

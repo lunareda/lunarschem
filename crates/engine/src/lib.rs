@@ -12,38 +12,27 @@
     clippy::unreachable
 )]
 
+// The folders are private; every module keeps its path through these re-exports.
 pub mod base64;
-mod behavioral;
-mod compiled_models;
-pub mod diff;
-mod edit;
-mod edit_clipboard;
-mod edit_gfx;
-mod edit_instance;
-mod edit_sym;
-mod edit_transform;
-mod edit_wire;
-mod erc;
-mod highlight;
-mod history;
-mod host;
-mod layout;
+mod changes;
+mod commands;
+mod documents;
+mod editing;
 pub mod library;
-mod lvs;
-mod make_symbol;
-mod pex;
-mod project;
-mod query;
-mod registry;
-pub mod review;
-mod script;
-mod search;
-mod selection;
-mod sheet;
-mod sim;
-mod sim_live;
-mod sim_query;
-mod verify;
+mod select;
+mod simulation;
+mod verification;
+
+use changes::history;
+pub use changes::{diff, review};
+use commands::{host, registry};
+use documents::{project, sheet};
+use editing::{
+    edit, edit_clipboard, edit_gfx, edit_instance, edit_sym, edit_transform, make_symbol,
+};
+use select::{highlight, search, selection};
+use simulation::sim;
+use verification::{layout, lvs, pex, verify};
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
@@ -949,30 +938,4 @@ pub(crate) fn resolve_target_indices(
 }
 
 #[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-
-    #[test]
-    fn rejects_unknown_command_or_bad_render_params() {
-        let mut s = Session::new();
-        assert!(matches!(
-            s.execute("nope", &Value::Null),
-            Err(EngineError::UnknownCommand(_))
-        ));
-        assert!(matches!(
-            s.execute("view.render", &json!({ "format": "bmp" })),
-            Err(EngineError::InvalidParams(_))
-        ));
-        assert!(matches!(
-            s.execute("view.render", &json!({ "palette": "neon" })),
-            Err(EngineError::InvalidParams(_))
-        ));
-        assert_eq!(
-            parse_point_param(&json!({ "p": { "x": 10.0, "y": -20.0 } }), "p").ok(),
-            Some(Point::new(10.0, -20.0))
-        );
-        assert!(parse_point_param(&json!({ "p": [1.0] }), "p").is_err());
-    }
-}
+mod tests;

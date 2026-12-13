@@ -80,7 +80,7 @@ cohesive modules under [`crates/netlist/src/`](../../crates/netlist/src/):
   - Emits top-level + recursive subcircuit entities (cycle/depth-guarded via `active_stack` and
     `MAX_SUBCKT_DEPTH`), supporting `vhdl_stop`, `vhdl_sym_def`, per-sheet `netlist_blocks["vhdl"]`,
     and `wasm32`-clean `VhdlNetlist { text, entities, files, diagnostics }` for `--split-files`.
-- **`L2 engine` + CLI:** Exposes [`netlist.vhdl`](../../crates/engine/src/query.rs)
+- **`L2 engine` + CLI:** Exposes [`netlist.vhdl`](../../crates/engine/src/select/query.rs)
   and `ferroschem-cli netlist --format vhdl` (with automatic `.vhdl` / `.vhd` extension inference).
 
 ---

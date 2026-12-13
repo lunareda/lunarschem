@@ -1,0 +1,197 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+use super::test_fixtures::{MockSimBackend, sample_ascii_multiplot};
+use super::*;
+
+#[test]
+fn sim_run_tracks_stale_without_mutating_history_and_reports_config()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut s = Session::new();
+    let cfg_before = s.execute("sim.config.get", &Value::Null)?;
+    assert_eq!(
+        cfg_before.get("has_backend").and_then(Value::as_bool),
+        Some(false)
+    );
+    assert_eq!(
+        cfg_before.get("has_results").and_then(Value::as_bool),
+        Some(false)
+    );
+
+    s.set_sim_backend(Some(Box::new(MockSimBackend {
+        raw: sample_ascii_multiplot().into_bytes(),
+    })));
+
+    let initial_hist_len = s.history().len();
+    let initial_doc_rev = s.document_revision();
+
+    let cfg_after = s.execute("sim.config.set", &json!({ "mode": "op" }))?;
+    assert_eq!(
+        cfg_after.get("backend_name").and_then(Value::as_str),
+        Some("mock-spice")
+    );
+
+    let run_res = s.execute(
+        "sim.run",
+        &json!({ "deck": "* direct\nV1 in 0 1\n.op\n.end\n" }),
+    )?;
+    assert_eq!(run_res.get("stale").and_then(Value::as_bool), Some(false));
+    assert_eq!(s.history().len(), initial_hist_len);
+    assert_eq!(s.document_revision(), initial_doc_rev);
+    assert!(!s.is_sim_stale());
+    assert_eq!(
+        s.sim_last_raw_bytes(),
+        Some(sample_ascii_multiplot().as_bytes())
+    );
+    assert!(s.sim_last_deck().is_some_and(|d| d.contains("V1 in 0 1")));
+    assert_eq!(s.sim_last_log(), Some("Mock ngspice ok"));
+
+    // Editing the schematic flips `stale` to `true` without clearing the waveform.
+    s.execute("sch.wire.add", &json!({ "a": [0, 0], "b": [100, 0] }))?;
+    assert!(s.is_sim_stale());
+    let sigs = s.execute("sim.signals", &Value::Null)?;
+    assert_eq!(sigs.get("stale").and_then(Value::as_bool), Some(true));
+
+    s.execute("sim.clear", &Value::Null)?;
+    assert!(s.sim_dataset().is_none());
+    assert!(s.sim_last_raw_bytes().is_none());
+    assert!(s.sim_last_deck().is_none());
+    assert!(s.sim_last_log().is_none());
+    Ok(())
+}
+
+#[test]
+fn project_sim_config_and_osdi_libs_propagate_to_prepare_and_sim_request()
+-> Result<(), Box<dyn std::error::Error>> {
+    use ferroschem_sim::{SimBackend, SimOutput};
+
+    #[derive(Debug)]
+    struct CaptureSpiceInitBackend {
+        seen: std::sync::Arc<std::sync::Mutex<Option<Option<String>>>>,
+        raw: Vec<u8>,
+    }
+    impl SimBackend for CaptureSpiceInitBackend {
+        fn name(&self) -> &'static str {
+            "capture"
+        }
+        fn run(&self, request: &SimRequest) -> Result<SimOutput, SimError> {
+            if let Ok(mut guard) = self.seen.lock() {
+                *guard = Some(request.spiceinit.clone());
+            }
+            Ok(SimOutput {
+                raw_bytes: self.raw.clone(),
+                log: "ok".to_owned(),
+                exit_code: 0,
+                duration_ms: 1,
+                simulator_version: Some("capture".to_owned()),
+            })
+        }
+    }
+
+    let mut s = Session::new();
+    let captured = std::sync::Arc::new(std::sync::Mutex::new(None));
+    s.set_sim_backend(Some(Box::new(CaptureSpiceInitBackend {
+        seen: std::sync::Arc::clone(&captured),
+        raw: sample_ascii_multiplot().into_bytes(),
+    })));
+
+    s.execute(
+        "project.config.load_toml",
+        &json!({
+            "text": "[sim]\nextra_options = [\"set ngbehavior=hsa\", \"option klu\"]\nosdi_libs = [\"/pdk/ihp/psp103.osdi\"]\n"
+        }),
+    )?;
+
+    let prepared = s.execute(
+        "sim.prepare",
+        &json!({ "deck": "* test\nV1 in 0 1\n.op\n.end\n" }),
+    )?;
+    let native_init = prepared
+        .get("spiceinit")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let wasm_init = prepared
+        .get("spiceinit_wasm")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    assert!(native_init.contains("set ngbehavior=hsa"));
+    assert!(native_init.contains("option klu"));
+    assert!(native_init.contains("osdi /pdk/ihp/psp103.osdi"));
+    assert!(wasm_init.contains("set ngbehavior=hsa"));
+    assert!(!wasm_init.contains("osdi"));
+    assert!(prepared["diagnostics"].to_string().contains("OSDI"));
+
+    s.execute(
+        "sim.run",
+        &json!({ "deck": "* test\nV1 in 0 1\n.op\n.end\n" }),
+    )?;
+    let seen = captured
+        .lock()
+        .map_err(|_| "lock poisoned")?
+        .clone()
+        .flatten()
+        .unwrap_or_default();
+    assert!(seen.contains("osdi /pdk/ihp/psp103.osdi"));
+    Ok(())
+}
+
+#[test]
+fn sim_load_raw_parses_base64_and_samples_waveform() -> Result<(), Box<dyn std::error::Error>> {
+    let mut s = Session::new();
+    let raw = sample_ascii_multiplot();
+    let b64 = base64::encode(raw.as_bytes());
+    s.execute(
+        "sim.load_raw",
+        &json!({ "raw_base64": b64, "log": "loaded raw" }),
+    )?;
+    assert_eq!(s.sim_last_raw_bytes(), Some(raw.as_bytes()));
+    assert_eq!(s.sim_last_log(), Some("loaded raw"));
+    let pt = s.execute(
+        "sim.sample",
+        &json!({ "plot": 1, "signal": "out", "x": 100000.0 }),
+    )?;
+    assert_eq!(pt.get("is_complex").and_then(Value::as_bool), Some(true));
+    let re = pt.get("re").and_then(Value::as_f64).ok_or("missing re")?;
+    assert!((re - 0.5).abs() < 1e-6);
+    Ok(())
+}
+
+#[test]
+fn sim_prepare_resolves_builtin_spice_probe_vsource_arith_and_forwards_diagnostics()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut s = Session::new();
+    let sch_text = "\
+v {xschem version=3.4.8 file_version=1.2}
+G {}
+K {}
+V {}
+S {}
+E {}
+N 0 -50 0 -30 {lab=IN}
+N 0 30 80 30 {lab=OUT}
+C {devices/vsource_arith.sym} 0 0 0 0 {name=E5 VOL=temper}
+C {devices/spice_probe.sym} 80 30 0 0 {name=p1 attrs=\"\"}
+C {missing_part.sym} 120 0 0 0 {name=X9}
+";
+    s.execute("doc.load", &json!({ "name": "tb.sch", "text": sch_text }))?;
+
+    let prepared = s.execute("sim.prepare", &Value::Null)?;
+    let deck = prepared
+        .get("deck")
+        .and_then(Value::as_str)
+        .ok_or("missing deck")?;
+    assert!(deck.contains("E5 IN OUT VOL=' temper '"), "deck:\n{deck}");
+    assert!(deck.contains(".save v(out)"), "deck:\n{deck}");
+
+    let diags = prepared
+        .get("diagnostics")
+        .and_then(Value::as_array)
+        .ok_or("missing diagnostics")?;
+    assert!(
+        diags.iter().any(|d| {
+            d.get("message")
+                .and_then(Value::as_str)
+                .is_some_and(|m| m.contains("unresolved symbol `missing_part.sym`"))
+        }),
+        "expected UnresolvedSymbol in sim.prepare diagnostics: {diags:?}"
+    );
+    Ok(())
+}

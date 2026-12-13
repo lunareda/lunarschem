@@ -46,6 +46,6 @@ Setting `hierarchical = false` (`--flat`) previously omitted `.subckt` definitio
 ## 4. Built-in Voltage Probes, Sim Diagnostics, and `.control save` (`M10B-016`, `RQ-002`)
 
 1. **Built-in probes:** Added `devices/spice_probe.sym` (`.save @attrs v( @@p )`) and `devices/vsource_arith.sym` (`VOL=' @VOL '`) to [`builtin_fundamentals()`](../../crates/engine/src/library/fundamentals.rs#L213-L240) so PDK testbenches keep voltage probes even when `--lib .../devices` is not passed explicitly.
-2. **Diagnostic transparency:** [`Session::prepare_sim_deck`](../../crates/engine/src/sim.rs#L575-L598) now forwards `netlist.diagnostics` (e.g. `UnresolvedSymbol`) into `prepared.diagnostics` instead of dropping them silently.
+2. **Diagnostic transparency:** [`Session::prepare_sim_deck`](../../crates/engine/src/simulation/sim.rs#L575-L598) now forwards `netlist.diagnostics` (e.g. `UnresolvedSymbol`) into `prepared.diagnostics` instead of dropping them silently.
 3. **Quick-Sim `.save` preservation:** [`prepare_deck`](../../crates/sim/src/config.rs#L353-L359) promotes `.control` `save ...` commands even under Quick-Sim override mode (`--tran`/`--ac`) whenever `config.save_signals` is empty, preventing `ngspice` from entering restrictive-save mode with zero voltage traces.
 4. **PDK mismatch hint (`RQ-002`):** [`load_xschemrc`](../../crates/script/src/tcl/xschemrc.rs#L35-L49) preserves `xschem`'s strict failure on broken `source` commands while adding an actionable hint when `env(PDK)` disagrees with the PDK inferred from `--rcfile`.

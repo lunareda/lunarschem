@@ -31,5 +31,5 @@ Error policy matches each consumer's needs:
 ## 3. Bounded Upward Project Discovery & `Session` Wiring
 
 - [`discover_project_files`](../../crates/script/src/config/discover.rs#L21-L55) walks upward at most `DEFAULT_DISCOVERY_MAX_DEPTH = 5` directories from the schematic folder, stopping immediately at the first `ferroschem.toml`/`xschemrc` root, `.git`, or `$HOME` so unrelated ancestor configs never leak in.
-- [`crates/engine/src/project.rs`](../../crates/engine/src/project.rs) owns `Session::script_runtime` and exposes `project.config.get`, `project.config.load_toml`, `project.config.load_xschemrc`, and `project.migrate_xschemrc`, while `netlist.spice`, `view.render`, and `sim.prepare` wire `RuntimeEvaluator` and merge `project_config().pdk.vars`.
+- [`crates/engine/src/project.rs`](../../crates/engine/src/documents/project.rs) owns `Session::script_runtime` and exposes `project.config.get`, `project.config.load_toml`, `project.config.load_xschemrc`, and `project.migrate_xschemrc`, while `netlist.spice`, `view.render`, and `sim.prepare` wire `RuntimeEvaluator` and merge `project_config().pdk.vars`.
 - [`apps/ferroschem-cli`](../../apps/ferroschem-cli/src/netlist.rs) adds `--rcfile`, `--project`, `--no-rcfile`, and `--strict` on `netlist`, and auto-loads `XSCHEM_LIBRARY_PATH` / `[libraries].search_paths` from discovered configs.
