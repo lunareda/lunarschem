@@ -641,25 +641,27 @@ def cover(author):
     """The cover, 1264 by 1680. Reuses the geometry of the inverter."""
     W, H = 1264, 1680
     f = Fig(OUT, "cover", H)
-    ink, blue, green, red, amber, dim = "#F8FAFC", "#38BDF8", "#34D399", "#F87171", "#FBBF24", "#94A3B8"
-    f.rect(0, 0, W, H, "#0F172A", "none", 0)
+    # Charcoal, cream and rust orange, after Gruvbox (MIT).
+    ink, rust, dim = "#FBF1C7", "#FE8019", "#A89984"
+    blue, green, red, amber = "#83A598", "#B8BB26", "#FB4934", "#FABD2F"
+    f.rect(0, 0, W, H, "#1D2021", "none", 0)
     for i in range(0, W, 42):
-        f.line((i, 0), (i, H), "#16213A", 1)
+        f.line((i, 0), (i, H), "#282828", 1)
     for i in range(0, H, 42):
-        f.line((0, i), (W, i), "#16213A", 1)
-    f.rect(84, 92, 1096, 8, blue, "none", 0, 4)
+        f.line((0, i), (W, i), "#282828", 1)
+    f.rect(84, 92, 1096, 8, rust, "none", 0, 4)
     f.text(84, 250, "From Schematic", 104, "start", True, fill=ink)
-    f.text(84, 366, "to Netlist", 104, "start", True, fill=blue)
-    f.text(84, 446, "How a program turns a drawing", 36, "start", fill="#CBD5E1")
-    f.text(84, 494, "into a circuit", 36, "start", fill="#CBD5E1")
-    f.rect(84, 580, 1096, 560, "#0B1120", "#475569", 2, 24)
+    f.text(84, 366, "to Netlist", 104, "start", True, fill=rust)
+    f.text(84, 446, "How a program turns a drawing", 36, "start", fill="#D5C4A1")
+    f.text(84, 494, "into a circuit", 36, "start", fill="#D5C4A1")
+    f.rect(84, 580, 1096, 560, "#17191A", "#665C54", 2, 24)
     s = 3.1
     at_ = lambda p: (560 + (p[0] - 100) * s, 860 + (p[1] - 100) * s)  # noqa: E731
     for n, (ox, oy) in enumerate(PARTS):
         q = lambda x, y, ox=ox, oy=oy: at_((ox + x, oy + y))  # noqa: E731
         f.line(q(-20, 0), q(-9 if n == 0 else -2, 0), blue, 4)
         if n == 0:
-            f.dot(q(-5.5, 0), 3.5 * s, "#0B1120", ink, 4)
+            f.dot(q(-5.5, 0), 3.5 * s, "#17191A", ink, 4)
         f.line(q(-2, -14), q(-2, 14), ink, 4)
         f.line(q(4, -16), q(4, 16), ink, 6)
         f.poly([q(4, -12), q(20, -12), q(20, -30)], closed=False, sw=4, stroke=(red, green)[n])
@@ -673,7 +675,7 @@ def cover(author):
         f.dot(at_(p), 11, c)
     for s_, p, a, c in (("IN", (36, 103), "end", blue), ("OUT", (164, 103), "start", green), ("VDD", (136, 33), "start", red), ("0", (136, 178), "start", amber)):
         f.text(*at_(p), s_, 34, a, True, True, c)
-    f.rect(84, 1190, 1096, 200, "#1E293B", "#475569", 2, 20)
+    f.rect(84, 1190, 1096, 200, "#32302F", "#665C54", 2, 20)
     for row, line in enumerate(((("MP", ink), ("OUT", green), ("IN", blue), ("VDD", red), ("VDD", red), ("pch", dim), ("w=2u", dim)),
                                 (("MN", ink), ("OUT", green), ("IN", blue), ("0", amber), ("0", amber), ("nch", dim), ("w=1u", dim)))):
         for (word, c), x in zip(line, (140, 250, 390, 500, 640, 800, 940)):
