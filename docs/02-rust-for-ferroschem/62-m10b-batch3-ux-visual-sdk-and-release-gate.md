@@ -5,7 +5,7 @@
 ---
 
 ## 1. Clean HDL Float Formatting (`M10B-011`)
-Binary floating-point multiplication (such as `5.0 * 1e-6`) produces artifacts like `4.9999999999999996e-6`. In `crates/netlist/src/hdl.rs`, `format_clean_hdl_float` now formats through a 12-significant-digit scientific buffer (`format!("{val:.11e}")`), re-parses to `f64` for exact integer/fixed-point detection inside `(1e-4..1e9)`, and trims trailing zeros outside that range (`"5u"` -> `"5e-6"`, `"0.18u"` -> `"1.8e-7"`).
+Binary floating-point multiplication (such as `5.0 * 1e-6`) produces artifacts like `4.9999999999999996e-6`. In `crates/netlist/src/hdl_out/hdl.rs`, `format_clean_hdl_float` now formats through a 12-significant-digit scientific buffer (`format!("{val:.11e}")`), re-parses to `f64` for exact integer/fixed-point detection inside `(1e-4..1e9)`, and trims trailing zeros outside that range (`"5u"` -> `"5e-6"`, `"0.18u"` -> `"1.8e-7"`).
 
 ---
 
@@ -27,13 +27,13 @@ Binary floating-point multiplication (such as `5.0 * 1e-6`) produces artifacts l
 ---
 
 ## 5. Text Spacing, Stroke Glyphs, Legend Overflow & Measured Trace Priority (`M10B-013`, `M10B-017`, `RQ-006`)
-- **Schematic renderers (`crates/render/src/{stroke_font,svg}.rs`):** Increased multi-line advance from `1.15` to `1.45` so dense multi-line annotations (`xTAG.sch` GPL headers) stay crisp and non-overlapping, emitted `<tspan x="..." dy="1.45em">` in SVG text output, and added stroke glyphs for `'—'`, `'–'`, `'•'`, `'·'`, `'…'`, `'°'`, `'±'`, `'µ'`, `'μ'`, `'Ω'`.
+- **Schematic renderers (`crates/render/src/{style/stroke_font,output/svg}.rs`):** Increased multi-line advance from `1.15` to `1.45` so dense multi-line annotations (`xTAG.sch` GPL headers) stay crisp and non-overlapping, emitted `<tspan x="..." dy="1.45em">` in SVG text output, and added stroke glyphs for `'—'`, `'–'`, `'•'`, `'·'`, `'…'`, `'°'`, `'±'`, `'µ'`, `'μ'`, `'Ω'`.
 - **FerroWave offscreen plots (`crates/waveform/src/{stroke_text,render}.rs`, `apps/ferroschem-cli/src/sim.rs`):** Added matching Unicode stroke glyphs to `stroke_text.rs`, added an explicit `+{remaining} more` overflow indicator in SVG and PNG legends instead of silent clipping, and prioritized `--measure` signals when `--plot` is used without `--signal`.
 
 ---
 
 ## 6. Web Overlay Bridge & Responsive 640 px Top Bar (`M10B-021`, `M10B-022`, `RQ-010`, `RQ-011`)
-- **Bridge multi-corner control (`crates/ui-egui/src/waveform/state.rs`, `apps/ferroschem-web/src/bridge.rs`):** Added `WaveformUiState::select_plot` and `set_overlay_plots`, exposed `waveform_active_plot` and `waveform_overlay_plots` on `WebStateSnapshot`, and wired `"set_waveform_plot"` and `"set_waveform_overlays"` (`all`, `plots`, `toggle`).
+- **Bridge multi-corner control (`crates/ui-egui/src/waveform/state.rs`, `apps/ferroschem-web/src/commands/bridge.rs`):** Added `WaveformUiState::select_plot` and `set_overlay_plots`, exposed `waveform_active_plot` and `waveform_overlay_plots` on `WebStateSnapshot`, and wired `"set_waveform_plot"` and `"set_waveform_overlays"` (`all`, `plots`, `toggle`).
 - **Overlap-free narrow top bar (`crates/ui-egui/src/shell/mod.rs`, `home.rs`):** Split the top bar at responsive breakpoints (`< 840 px` compact icon buttons + omitted theme label, `< 760 px` dot-only persistence pill with full hover tooltip + icon-only `Home`), bounded the document tabs + `+` button in a clipped horizontal `ScrollArea`, and verified zero control overlap at `640 × 740` in `narrow_640x740_top_bar_controls_and_tabs_do_not_overlap`.
 
 ---

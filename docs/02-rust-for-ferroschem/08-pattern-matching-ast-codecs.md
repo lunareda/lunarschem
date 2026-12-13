@@ -72,4 +72,4 @@ flowchart LR
     C2 -->|"xschem::write_document"| X2["Re-exported Xschem (byte-identical)"]
 ```
 
-In [`cross_codec_round_trips_local_xschem_library_files_if_present`](../../crates/format/src/native/writer.rs#L499-L535), we run this entire cycle against real `xschem_library` designs (`devices/res.sym`, `devices/capa.sym`, `devices/npn.sym`, `devices/vsource.sym`, `examples/Q1.sch`), proving that **every pin, wire, instance, embedded symbol, property order, netlist block, and graphic shape survives conversion between xschem and native S-expressions identically**.
+In [`cross_codec_round_trips_local_xschem_library_files_if_present`](../../crates/format/tests/native_writer.rs#L181-L218), we run this entire cycle against real `xschem_library` designs (`devices/res.sym`, `devices/capa.sym`, `devices/npn.sym`, `devices/vsource.sym`, `examples/Q1.sch`), proving that **every pin, wire, instance, embedded symbol, property order, netlist block, and graphic shape survives conversion between xschem and native S-expressions identically**.

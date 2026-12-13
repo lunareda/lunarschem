@@ -20,11 +20,11 @@ Both apps implement `eframe::App::update` and hand control immediately to `Ferro
 
 ## 2. Host-Agnostic Bridge & Natively Testable `SharedBridge`
 
-If browser control logic lived directly inside `#[cfg(target_arch = "wasm32")]`, native `cargo test` wouldn't compile or test it. Instead, [`apps/ferroschem-web/src/bridge.rs`](../../apps/ferroschem-web/src/bridge.rs#L1-L358) extracts:
+If browser control logic lived directly inside `#[cfg(target_arch = "wasm32")]`, native `cargo test` wouldn't compile or test it. Instead, [`apps/ferroschem-web/src/commands/bridge.rs`](../../apps/ferroschem-web/src/commands/bridge.rs#L1-L358) extracts:
 
-- `WebStatusSnapshot` ([`snapshot_ui`](../../apps/ferroschem-web/src/bridge.rs#L67-L101)) — exports active view, document name, UI theme slug, canvas palette preset, camera `zoom`/`offset_x`/`offset_y`, `canvas_rect`, `unoccluded_rect`, and sorted `registered_controls` as JSON.
-- [`apply_bridge_command`](../../apps/ferroschem-web/src/bridge.rs#L132-L253) — translates `window.ferroschem.dispatch(cmd, params)` calls (`load_sample`, `load_document`, `set_theme`, `set_palette`, `set_panels`, `fit`, `zoom`, `toggle_grid`, `execute`) onto `FerroSchemUi`.
-- `SharedBridge` ([`bridge.rs`](../../apps/ferroschem-web/src/bridge.rs#L264-L303)) — wraps an `Arc<Mutex<BridgeChannel>>` holding queued JS commands, the latest snapshot, and the `egui::Context` handle so `enqueue` triggers `ctx.request_repaint()` automatically.
+- `WebStatusSnapshot` ([`snapshot_ui`](../../apps/ferroschem-web/src/commands/bridge.rs#L67-L101)) — exports active view, document name, UI theme slug, canvas palette preset, camera `zoom`/`offset_x`/`offset_y`, `canvas_rect`, `unoccluded_rect`, and sorted `registered_controls` as JSON.
+- [`apply_bridge_command`](../../apps/ferroschem-web/src/commands/bridge.rs#L132-L253) — translates `window.ferroschem.dispatch(cmd, params)` calls (`load_sample`, `load_document`, `set_theme`, `set_palette`, `set_panels`, `fit`, `zoom`, `toggle_grid`, `execute`) onto `FerroSchemUi`.
+- `SharedBridge` ([`bridge.rs`](../../apps/ferroschem-web/src/commands/bridge.rs#L264-L303)) — wraps an `Arc<Mutex<BridgeChannel>>` holding queued JS commands, the latest snapshot, and the `egui::Context` handle so `enqueue` triggers `ctx.request_repaint()` automatically.
 
 Both desktop file loading and the `SharedBridge` queue are unit-tested natively under `cargo test --workspace`.
 

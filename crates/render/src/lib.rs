@@ -27,18 +27,16 @@
     clippy::unreachable
 )]
 
-pub mod bbox;
-pub mod camera;
-pub mod options;
-pub mod palette;
-pub mod raster;
-pub mod resolver;
-pub mod scene;
-pub mod spatial;
-pub mod stroke_font;
-pub mod svg;
-pub mod template;
-pub mod transform;
+// The folders are private; every module keeps its public path through these re-exports.
+mod drawing;
+mod output;
+mod space;
+mod style;
+
+pub use drawing::{resolver, scene, spatial, template};
+pub use output::{options, raster, svg};
+pub use space::{bbox, camera, transform};
+pub use style::{palette, stroke_font};
 
 pub use bbox::{BoundingBox, HasBounds, symbol_body_bounds, transform_symbol_point};
 pub use camera::{

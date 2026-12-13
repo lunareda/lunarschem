@@ -18,7 +18,7 @@ In addition to inline `tcleval(...)` / `lua(...)` expressions and external `pyth
    - `Ctrl+Enter` / `Cmd+Enter` and `Tab` are consumed via `ctx.input_mut(|i| i.consume_key(...))` *before* `TextEdit::multiline` renders, preventing stray newlines or focus loss and inserting 4 spaces at the active caret via `TextEdit::load_state` / `CCursorRange`.
 4. **Full-Width Log, Draggable Splitter & Host-Abstracted `Run .lua...`:**
    - Setting `.auto_shrink([false, false])` and `ui.set_min_width(ui.available_width())` keeps the output scrollbar pinned to the right edge, while a `Sense::click_and_drag()` splitter adjusts `editor_fraction` (`0.20..=0.80`).
-   - Clicking `Run File...` emits [`PlatformRequest::OpenScriptFileDialog`](../../crates/ui-egui/src/app/tabs.rs), fulfilled by [`NativeFileDialogs::pick_open_script_file`](../../apps/ferroschem-desktop/src/platform_io.rs) on Desktop and `ferroschem_fs_open_script` (`<input accept=".lua,.tcl">`) in [`apps/ferroschem-web/src/file_io_wasm.rs`](../../apps/ferroschem-web/src/file_io_wasm.rs), both capped at `1 MiB` UTF-8 before calling `FerroSchemUi::deliver_script_file_and_run`.
+   - Clicking `Run File...` emits [`PlatformRequest::OpenScriptFileDialog`](../../crates/ui-egui/src/app/tabs.rs), fulfilled by [`NativeFileDialogs::pick_open_script_file`](../../apps/ferroschem-desktop/src/platform_io.rs) on Desktop and `ferroschem_fs_open_script` (`<input accept=".lua,.tcl">`) in [`apps/ferroschem-web/src/files/file_io_wasm.rs`](../../apps/ferroschem-web/src/files/file_io_wasm.rs), both capped at `1 MiB` UTF-8 before calling `FerroSchemUi::deliver_script_file_and_run`.
 
 ---
 
@@ -27,7 +27,7 @@ In addition to inline `tcleval(...)` / `lua(...)` expressions and external `pyth
 - **Highlighter & Wrap-Aware Gutter:** [`crates/ui-egui/src/script/highlight.rs`](../../crates/ui-egui/src/script/highlight.rs) (`highlight_script_layout_job`, `wrapped_line_number_offsets`).
 - **Console State, Window & Splitter:** [`crates/ui-egui/src/script/console.rs`](../../crates/ui-egui/src/script/console.rs), [`script/console_ui.rs`](../../crates/ui-egui/src/script/console_ui.rs), and [`script/snippets.rs`](../../crates/ui-egui/src/script/snippets.rs) (`ScriptConsoleUiState`, `ScriptLang`, `STARTER_SNIPPETS`, `run_script_console`, `deliver_script_file_and_run`).
 - **Top Bar, Shortcuts & Palette:** [`crates/ui-egui/src/shell/mod.rs`](../../crates/ui-egui/src/shell/mod.rs) (`top.script_console`), [`icons.rs`](../../crates/ui-egui/src/style/icons.rs) (`IconId::Terminal`), [`shortcuts.rs`](../../crates/ui-egui/src/app/shortcuts.rs) (`` `Ctrl+` ``), [`escape.rs`](../../crates/ui-egui/src/app/escape.rs) (the `Esc` order), [`actions.rs`](../../crates/ui-egui/src/app/actions.rs) (`script.eval` palette entry), and [`home.rs`](../../crates/ui-egui/src/home/mod.rs).
-- **Desktop & Web Script Pickers:** [`apps/ferroschem-desktop/src/platform_io.rs`](../../apps/ferroschem-desktop/src/platform_io.rs) and [`apps/ferroschem-web/src/{file_io,file_io_wasm,bridge}.rs`](../../apps/ferroschem-web/src/bridge.rs) (`script_console_*` snapshot fields + `set_script_console` / `eval_script` bridge hooks).
+- **Desktop & Web Script Pickers:** [`apps/ferroschem-desktop/src/platform_io.rs`](../../apps/ferroschem-desktop/src/platform_io.rs) and [`apps/ferroschem-web/src/{files/file_io,files/file_io_wasm,commands/bridge}.rs`](../../apps/ferroschem-web/src/commands/bridge.rs) (`script_console_*` snapshot fields + `set_script_console` / `eval_script` bridge hooks).
 
 ---
 

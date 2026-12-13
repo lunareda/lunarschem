@@ -1,6 +1,6 @@
 # 53 — Shared HDL Helpers, Bus Collapsing, and Verilog Netlisting
 
-> **M10A Teaching Phase 2A:** Adding `crates/netlist/src/{hdl,verilog_format,verilog}.rs`, `netlist.verilog` in `L2 engine`, and `ferroschem-cli netlist --format verilog`.
+> **M10A Teaching Phase 2A:** Adding `crates/netlist/src/hdl_out/{hdl,verilog_format,verilog}.rs`, `netlist.verilog` in `L2 engine`, and `ferroschem-cli netlist --format verilog`.
 
 ---
 
@@ -28,9 +28,9 @@ In FerroSchem (`L1 ferroschem-netlist`), we keep the entire pipeline strongly ty
 
 | Module | Responsibility |
 |---|---|
-| [`hdl.rs`](../../crates/netlist/src/hdl.rs) | Shared `split_bus_name`, `sanitize_hdl_ident`, `parse_spice_eng_number` (`10k` → `10000`), `collect_verilog_signals`, `classify_verilog_bus` / `collapse_verilog_bus`, and `classify_hdl_sheet_instances`. |
-| [`verilog_format.rs`](../../crates/netlist/src/verilog_format.rs) | `VerilogPortDecl`, `VerilogParamDecl`, `extract_verilog_params` (filtering `name`/`extra`/`generic_type=time` and quoting `string` params), `emit_verilog_module_header` (Verilog-1995 & ANSI Verilog-2001), and `format_verilog_instance` (`verilog_format=` primitives + structural module calls). |
-| [`verilog.rs`](../../crates/netlist/src/verilog.rs) | `VerilogOptions`, `VerilogNetlist`, `generate_verilog_with_evaluator`: `timescale`/`verilog_preprocessor` emission, `opin`/`iopin`/`ipin` ordering, `netlist_commands` + `V { ... }` user code, `verilog_stop`, `verilog_sym_def`, `verilog_extra`, cycle/depth-guarded recursion, and pure in-memory `split_files` map. |
+| [`hdl.rs`](../../crates/netlist/src/hdl_out/hdl.rs) | Shared `split_bus_name`, `sanitize_hdl_ident`, `parse_spice_eng_number` (`10k` → `10000`), `collect_verilog_signals`, `classify_verilog_bus` / `collapse_verilog_bus`, and `classify_hdl_sheet_instances`. |
+| [`verilog_format.rs`](../../crates/netlist/src/hdl_out/verilog_format.rs) | `VerilogPortDecl`, `VerilogParamDecl`, `extract_verilog_params` (filtering `name`/`extra`/`generic_type=time` and quoting `string` params), `emit_verilog_module_header` (Verilog-1995 & ANSI Verilog-2001), and `format_verilog_instance` (`verilog_format=` primitives + structural module calls). |
+| [`verilog.rs`](../../crates/netlist/src/hdl_out/verilog.rs) | `VerilogOptions`, `VerilogNetlist`, `generate_verilog_with_evaluator`: `timescale`/`verilog_preprocessor` emission, `opin`/`iopin`/`ipin` ordering, `netlist_commands` + `V { ... }` user code, `verilog_stop`, `verilog_sym_def`, `verilog_extra`, cycle/depth-guarded recursion, and pure in-memory `split_files` map. |
 
 ---
 

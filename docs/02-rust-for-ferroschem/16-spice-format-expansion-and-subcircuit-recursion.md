@@ -1,6 +1,6 @@
 # SPICE Format Expansion, Zero-Panic Emission, and Subcircuit Recursion
 
-In Milestone M3 Phase 3 (`crates/netlist/src/spice_format.rs` and `crates/netlist/src/spice.rs`),
+In Milestone M3 Phase 3 (`crates/netlist/src/spice_out/spice_format.rs` and `crates/netlist/src/spice_out/spice.rs`),
 we implemented flat and hierarchical SPICE netlisting in pure `L1` Rust.
 
 ---

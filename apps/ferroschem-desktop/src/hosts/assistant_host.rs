@@ -1,0 +1,286 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Native desktop BYOA assistant runtime: non-blocking HTTP worker (`ureq`),
+//! OS keychain secret storage (`keyring`), and frame-safe response pumping
+//! (M6 Phase 4, ADR 0007).
+//!
+//! Neither `ureq` nor `keyring` is touched unless `show_ai_features` is enabled
+//! and `FerroSchemUi` explicitly emits a `PlatformRequest::Assistant*` intent.
+
+use std::io::Read;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Receiver, SyncSender};
+use std::thread;
+use std::time::Duration;
+
+use ferroschem_assistant::{
+    AssistantError, ChatTransport, HttpRequest, HttpResponse, SecretStore, SecretString,
+};
+use ferroschem_ui_egui::FerroSchemUi;
+
+/// OS keychain service identifier under which FerroSchem stores BYOA API keys.
+pub(crate) const KEYRING_SERVICE_NAME: &str = "org.ferroeda.ferroschem.assistant";
+/// Hard cap (4 MiB) on a single LLM HTTP response body to prevent OOM on hostile replies.
+pub(crate) const MAX_ASSISTANT_RESPONSE_BYTES: u64 = 4 * 1024 * 1024;
+const HTTP_CONNECT_TIMEOUT_SECS: u64 = 15;
+const HTTP_GLOBAL_TIMEOUT_SECS: u64 = 60;
+const MAX_IN_FLIGHT_HTTP: usize = 4;
+const REPLY_CHANNEL_BOUND: usize = 16;
+const MAX_SLOT_NAME_LEN: usize = 128;
+
+/// OS-keychain-backed [`SecretStore`] using `keyring` (MIT/Apache-2.0).
+///
+/// Zero-sized and completely lazy: constructing `KeyringSecretStore` performs no
+/// OS keychain calls until `get_secret`, `set_secret`, or `delete_secret` is invoked.
+#[derive(Debug, Default)]
+pub(crate) struct KeyringSecretStore;
+
+impl KeyringSecretStore {
+    fn entry(slot: &str) -> Result<keyring::Entry, AssistantError> {
+        let trimmed = slot.trim();
+        if trimmed.is_empty() || trimmed.len() > MAX_SLOT_NAME_LEN {
+            return Err(AssistantError::SecretStore(
+                "secret slot name must be 1..=128 non-blank characters".into(),
+            ));
+        }
+        keyring::Entry::new(KEYRING_SERVICE_NAME, trimmed).map_err(|e| {
+            AssistantError::SecretStore(format!("keychain entry error for `{trimmed}`: {e}"))
+        })
+    }
+}
+
+impl SecretStore for KeyringSecretStore {
+    fn get_secret(&self, slot: &str) -> Result<Option<SecretString>, AssistantError> {
+        let entry = Self::entry(slot)?;
+        match entry.get_password() {
+            Ok(secret) => Ok(Some(SecretString::new(secret))),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(err) => Err(AssistantError::SecretStore(format!(
+                "keychain lookup failed for `{slot}`: {err}"
+            ))),
+        }
+    }
+
+    fn set_secret(&mut self, slot: &str, value: &SecretString) -> Result<(), AssistantError> {
+        if value.is_blank() {
+            return Err(AssistantError::SecretStore(
+                "API key must not be empty".into(),
+            ));
+        }
+        let entry = Self::entry(slot)?;
+        entry.set_password(value.expose()).map_err(|err| {
+            AssistantError::SecretStore(format!("keychain save failed for `{slot}`: {err}"))
+        })
+    }
+
+    fn delete_secret(&mut self, slot: &str) -> Result<(), AssistantError> {
+        let entry = Self::entry(slot)?;
+        match entry.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(err) => Err(AssistantError::SecretStore(format!(
+                "keychain delete failed for `{slot}`: {err}"
+            ))),
+        }
+    }
+}
+
+/// Validate that an assistant endpoint URL uses `http://` or `https://` with a non-empty host.
+pub(crate) fn validate_http_url(url: &str) -> Result<&str, AssistantError> {
+    let trimmed = url.trim();
+    let rest = trimmed
+        .strip_prefix("https://")
+        .or_else(|| trimmed.strip_prefix("http://"))
+        .ok_or_else(|| {
+            AssistantError::Transport("endpoint URL must start with http:// or https://".into())
+        })?;
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if host.is_empty() {
+        return Err(AssistantError::Transport(
+            "endpoint URL is missing a host".into(),
+        ));
+    }
+    Ok(trimmed)
+}
+
+/// Synchronous native HTTP transport backed by `ureq` v3 (`rustls` + bounded body reads).
+pub(crate) struct UreqTransport {
+    agent: ureq::Agent,
+    max_response_bytes: u64,
+}
+
+impl UreqTransport {
+    pub(crate) fn new() -> Self {
+        Self::with_max_response_bytes(MAX_ASSISTANT_RESPONSE_BYTES)
+    }
+
+    pub(crate) fn with_max_response_bytes(max_response_bytes: u64) -> Self {
+        let config = ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .timeout_connect(Some(Duration::from_secs(HTTP_CONNECT_TIMEOUT_SECS)))
+            .timeout_global(Some(Duration::from_secs(HTTP_GLOBAL_TIMEOUT_SECS)))
+            .build();
+        Self {
+            agent: config.into(),
+            max_response_bytes,
+        }
+    }
+}
+
+impl ChatTransport for UreqTransport {
+    fn send(&mut self, request: HttpRequest) -> Result<HttpResponse, AssistantError> {
+        let url = validate_http_url(&request.url)?;
+        let mut req = self.agent.post(url);
+        for header in &request.headers {
+            req = req.header(&header.name, &header.value);
+        }
+
+        let response = req
+            .send(request.body.as_str())
+            .map_err(|e| AssistantError::Transport(format!("HTTP request failed: {e}")))?;
+
+        let status = response.status().as_u16();
+        let mut body_bytes = Vec::new();
+        response
+            .into_body()
+            .into_reader()
+            .take(self.max_response_bytes.saturating_add(1))
+            .read_to_end(&mut body_bytes)
+            .map_err(|e| AssistantError::Transport(format!("failed reading HTTP body: {e}")))?;
+
+        if (body_bytes.len() as u64) > self.max_response_bytes {
+            return Err(AssistantError::Transport(format!(
+                "HTTP response body exceeded {} byte limit",
+                self.max_response_bytes
+            )));
+        }
+
+        let body = String::from_utf8(body_bytes).map_err(|e| {
+            AssistantError::Transport(format!("HTTP response body is not valid UTF-8: {e}"))
+        })?;
+        Ok(HttpResponse { status, body })
+    }
+}
+
+struct AssistantHttpReply {
+    request_id: u64,
+    result: Result<HttpResponse, String>,
+}
+
+/// RAII guard ensuring `in_flight` decrements even if a worker exits early.
+struct InFlightGuard(Arc<AtomicUsize>);
+
+impl Drop for InFlightGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// Non-blocking desktop runtime for BYOA assistant HTTP workers and OS keychain secrets.
+pub(crate) struct DesktopAssistantHost {
+    secrets: Box<dyn SecretStore>,
+    reply_tx: SyncSender<AssistantHttpReply>,
+    reply_rx: Receiver<AssistantHttpReply>,
+    in_flight: Arc<AtomicUsize>,
+    wake: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl DesktopAssistantHost {
+    /// Production host backed by [`KeyringSecretStore`] (lazy; no OS calls until requested).
+    pub(crate) fn new_with_keychain(wake: impl Fn() + Send + Sync + 'static) -> Self {
+        Self::with_secret_store(Box::new(KeyringSecretStore), wake)
+    }
+
+    /// Host with an injected [`SecretStore`] (used by tests to avoid touching the OS keychain).
+    pub(crate) fn with_secret_store(
+        secrets: Box<dyn SecretStore>,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> Self {
+        let (reply_tx, reply_rx) = mpsc::sync_channel(REPLY_CHANNEL_BOUND);
+        Self {
+            secrets,
+            reply_tx,
+            reply_rx,
+            in_flight: Arc::new(AtomicUsize::new(0)),
+            wake: Arc::new(wake),
+        }
+    }
+
+    /// Install the `egui::Context::request_repaint` wake hook once the native window initializes.
+    pub(crate) fn set_wake(&mut self, wake: impl Fn() + Send + Sync + 'static) {
+        self.wake = Arc::new(wake);
+    }
+
+    /// Spawn a bounded background HTTP worker thread for one [`HttpRequest`].
+    pub(crate) fn dispatch_http(
+        &self,
+        request_id: u64,
+        request: HttpRequest,
+    ) -> Result<(), String> {
+        let mut current = self.in_flight.load(Ordering::Acquire);
+        loop {
+            if current >= MAX_IN_FLIGHT_HTTP {
+                return Err(format!(
+                    "too many concurrent assistant requests (limit {MAX_IN_FLIGHT_HTTP})"
+                ));
+            }
+            match self.in_flight.compare_exchange(
+                current,
+                current + 1,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => break,
+                Err(actual) => current = actual,
+            }
+        }
+
+        let guard = InFlightGuard(Arc::clone(&self.in_flight));
+        let tx = self.reply_tx.clone();
+        let wake = Arc::clone(&self.wake);
+
+        let spawn = thread::Builder::new()
+            .name("ferroschem-ai-http".into())
+            .spawn(move || {
+                let _guard = guard;
+                let mut transport = UreqTransport::new();
+                let result = transport.send(request).map_err(|e| e.to_string());
+                let _ = tx.send(AssistantHttpReply { request_id, result });
+                wake();
+            });
+
+        if let Err(err) = spawn {
+            return Err(format!("failed to spawn assistant HTTP worker: {err}"));
+        }
+        Ok(())
+    }
+
+    /// Deliver all completed HTTP replies into `ui` without blocking the frame loop.
+    pub(crate) fn pump_responses(&self, ui: &mut FerroSchemUi) -> usize {
+        let mut handled = 0_usize;
+        for _ in 0..REPLY_CHANNEL_BOUND {
+            let Ok(reply) = self.reply_rx.try_recv() else {
+                break;
+            };
+            handled += 1;
+            ui.handle_assistant_http_response(reply.request_id, reply.result);
+        }
+        handled
+    }
+
+    pub(crate) fn load_secret(&self, slot: &str) -> Result<Option<SecretString>, String> {
+        self.secrets.get_secret(slot).map_err(|e| e.to_string())
+    }
+
+    pub(crate) fn save_secret(&mut self, slot: &str, secret: &SecretString) -> Result<(), String> {
+        self.secrets
+            .set_secret(slot, secret)
+            .map_err(|e| e.to_string())
+    }
+
+    pub(crate) fn delete_secret(&mut self, slot: &str) -> Result<(), String> {
+        self.secrets.delete_secret(slot).map_err(|e| e.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests;

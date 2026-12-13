@@ -1,0 +1,545 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Offline workspace persistence controller (`WebStorageHost`) for `ferroschem-web`
+//! (M7 Phase 2, ADR 0008).
+//!
+//! Coordinates startup restore, debounced auto-save, corrupt-record recovery, and
+//! clickable `Recent` document loading over any [`WebStorageBackend`] (`IndexedDB` on
+//! `wasm32`, [`MemoryStorageBackend`] in native unit tests).
+
+use ferroschem_ui_egui::{
+    AppView, FerroSchemUi, RecentDocEntry, RestoredTabInput, builtin_samples, infer_export_format,
+};
+
+use crate::file_io::{MAX_CACHED_SYMBOLS, MAX_WEB_FILE_BYTES, WebFileIoHost};
+use crate::library_web::WebLibraryHost;
+use crate::storage_schema::decode_record;
+pub use crate::storage_schema::{
+    AUTO_SAVE_DEBOUNCE_SECS, KEY_LIBRARIES, KEY_PREFS, KEY_SYMBOLS, KEY_WORKSPACE,
+    MAX_PERSISTED_TABS, MAX_SAVED_DOCS, MAX_STORAGE_RECORD_BYTES, MemoryStorageBackend,
+    PersistedLibraries, PersistedPreferences, PersistedSavedDoc, PersistedSymbols, PersistedTab,
+    PersistedWorkspace, STORAGE_SCHEMA_VERSION, WebStorageBackend, WebStorageChannel,
+    WebStorageEvent, doc_storage_key,
+};
+
+#[derive(Debug, Clone, PartialEq)]
+struct WorkspaceChangeKey {
+    prefs: PersistedPreferences,
+    tabs: Vec<(u64, u64, String, Option<String>, bool)>,
+    active_tab: usize,
+    recent: Vec<RecentDocEntry>,
+    symbol_cache_version: u64,
+    library_version: u64,
+}
+
+impl WorkspaceChangeKey {
+    fn capture(
+        ui: &FerroSchemUi,
+        file_host: &WebFileIoHost,
+        library_host: &WebLibraryHost,
+    ) -> Self {
+        let tabs = ui
+            .tab_summaries()
+            .into_iter()
+            .map(|t| (t.id, t.revision, t.file_title, t.source_path, t.dirty))
+            .collect();
+        Self {
+            prefs: PersistedPreferences::from_ui(ui),
+            tabs,
+            active_tab: ui.active_tab_index(),
+            recent: ui.recent_docs.clone(),
+            symbol_cache_version: file_host.symbol_cache_version(),
+            library_version: library_host.version(),
+        }
+    }
+}
+
+/// Host controller orchestrating offline startup restore, debounced auto-save,
+/// corrupt-record recovery, and clickable `Recent` document loading.
+pub struct WebStorageHost {
+    backend: Box<dyn WebStorageBackend>,
+    channel: WebStorageChannel,
+    bootstrap_complete: bool,
+    initial_revision: Option<u64>,
+    last_observed_key: Option<WorkspaceChangeKey>,
+    last_persisted_key: Option<WorkspaceChangeKey>,
+    pending_save_since: Option<f64>,
+    saved_doc_ids: Vec<String>,
+    recovered_corrupt_records: usize,
+    last_storage_error: Option<String>,
+}
+
+impl Default for WebStorageHost {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl WebStorageHost {
+    /// Create a storage host using `IndexedDB` on `wasm32` or [`MemoryStorageBackend`] on native.
+    #[must_use]
+    pub fn new() -> Self {
+        #[cfg(target_arch = "wasm32")]
+        let backend: Box<dyn WebStorageBackend> =
+            Box::new(crate::storage_wasm::IndexedDbBackend::new());
+        #[cfg(not(target_arch = "wasm32"))]
+        let backend: Box<dyn WebStorageBackend> = Box::new(MemoryStorageBackend::new());
+        Self::with_backend(backend)
+    }
+
+    /// Construct a storage host backed by a caller-supplied [`WebStorageBackend`] (for tests).
+    #[must_use]
+    pub fn with_backend(backend: Box<dyn WebStorageBackend>) -> Self {
+        Self {
+            backend,
+            channel: WebStorageChannel::new(),
+            bootstrap_complete: false,
+            initial_revision: None,
+            last_observed_key: None,
+            last_persisted_key: None,
+            pending_save_since: None,
+            saved_doc_ids: Vec::new(),
+            recovered_corrupt_records: 0,
+            last_storage_error: None,
+        }
+    }
+
+    pub fn set_context(&self, ctx: egui::Context) {
+        self.channel.set_context(ctx);
+    }
+
+    /// True once the initial asynchronous startup load has settled.
+    #[must_use]
+    pub const fn is_bootstrap_complete(&self) -> bool {
+        self.bootstrap_complete
+    }
+
+    /// True when edits/preferences are waiting for the auto-save debounce window to fire.
+    #[must_use]
+    pub const fn has_pending_save(&self) -> bool {
+        self.pending_save_since.is_some()
+    }
+
+    /// Number of corrupt storage records detected and cleaned up during this session.
+    #[must_use]
+    pub const fn recovered_corrupt_records(&self) -> usize {
+        self.recovered_corrupt_records
+    }
+
+    /// Most recent non-fatal storage error reported by the backend, if any.
+    #[must_use]
+    pub fn last_storage_error(&self) -> Option<&str> {
+        self.last_storage_error.as_deref()
+    }
+
+    /// Kick off the asynchronous startup load of preferences, symbols, and workspace tabs.
+    pub fn request_bootstrap(&mut self, ui: &FerroSchemUi) {
+        self.initial_revision = Some(ui.session.revision());
+        self.backend.load_bootstrap(self.channel.clone());
+    }
+
+    /// Fulfill [`ferroschem_ui_egui::PlatformRequest::OpenRecent`]: switch immediately if the
+    /// document is already open in a tab, otherwise load it asynchronously from offline storage.
+    pub fn request_open_recent(&mut self, ui: &mut FerroSchemUi, doc_id: String) {
+        if let Some(index) = ui.find_open_recent(&doc_id) {
+            ui.reveal_tab(index);
+            return;
+        }
+        self.backend.load_document(doc_id, self.channel.clone());
+    }
+
+    /// Drain all settled storage events and apply startup restores or `OpenRecent` loads to `ui`.
+    pub fn pump_events(
+        &mut self,
+        ui: &mut FerroSchemUi,
+        file_host: &mut WebFileIoHost,
+        library_host: &mut WebLibraryHost,
+    ) -> usize {
+        let events = self.channel.drain_events();
+        let count = events.len();
+        for event in events {
+            match event {
+                WebStorageEvent::BootstrapLoaded {
+                    prefs_json,
+                    workspace_json,
+                    symbols_json,
+                    libraries_json,
+                } => {
+                    self.apply_bootstrap(
+                        ui,
+                        file_host,
+                        library_host,
+                        prefs_json,
+                        workspace_json,
+                        symbols_json,
+                        libraries_json,
+                    );
+                }
+                WebStorageEvent::DocumentLoaded { doc_id, json } => {
+                    self.apply_loaded_recent_doc(ui, file_host, &doc_id, json);
+                }
+                WebStorageEvent::WriteComplete { .. } => {
+                    self.last_storage_error = None;
+                }
+                WebStorageEvent::Error(err) => {
+                    self.last_storage_error = Some(err);
+                }
+            }
+        }
+        count
+    }
+
+    /// Poll workspace changes and flush debounced auto-saves once `AUTO_SAVE_DEBOUNCE_SECS`
+    /// have elapsed since the last modification.
+    ///
+    /// Returns `Some(remaining_secs)` while a debounced save is waiting so the `eframe` loop
+    /// can schedule `ctx.request_repaint_after(...)` even when the user stops moving the pointer.
+    pub fn tick(
+        &mut self,
+        ui: &mut FerroSchemUi,
+        file_host: &WebFileIoHost,
+        library_host: &WebLibraryHost,
+        now_secs: f64,
+    ) -> Option<f64> {
+        if !self.bootstrap_complete || !now_secs.is_finite() {
+            return None;
+        }
+        let current = WorkspaceChangeKey::capture(ui, file_host, library_host);
+        if self.last_observed_key.as_ref() != Some(&current) {
+            self.last_observed_key = Some(current);
+            self.pending_save_since = Some(now_secs);
+        }
+
+        let since = self.pending_save_since?;
+        let elapsed = (now_secs - since).max(0.0);
+        if elapsed >= AUTO_SAVE_DEBOUNCE_SECS {
+            // Not in the middle of a drag or resize; look again shortly.
+            if ui.pointer_held() {
+                return Some(AUTO_SAVE_DEBOUNCE_SECS);
+            }
+            self.flush_now(ui, file_host, library_host);
+            None
+        } else {
+            Some((AUTO_SAVE_DEBOUNCE_SECS - elapsed).max(0.05))
+        }
+    }
+
+    /// Write what still waits for the debounce, when the page loses focus or the
+    /// app shuts down. Nothing is written before the startup load has settled,
+    /// which would replace the stored records by defaults.
+    pub fn flush_pending(
+        &mut self,
+        ui: &mut FerroSchemUi,
+        file_host: &WebFileIoHost,
+        library_host: &WebLibraryHost,
+    ) {
+        if self.bootstrap_complete && self.has_pending_save() {
+            self.flush_now(ui, file_host, library_host);
+        }
+    }
+
+    /// Immediately persist all modified storage records (`prefs_v1`, `symbols_v1`,
+    /// `libraries_v1`, `workspace_v1`, and individual `doc:<id>` records).
+    pub fn flush_now(
+        &mut self,
+        ui: &mut FerroSchemUi,
+        file_host: &WebFileIoHost,
+        library_host: &WebLibraryHost,
+    ) {
+        let current = WorkspaceChangeKey::capture(ui, file_host, library_host);
+        let prev = self.last_persisted_key.clone();
+
+        let prefs_changed = prev.as_ref().is_none_or(|p| p.prefs != current.prefs);
+        if prefs_changed && let Ok(json) = serde_json::to_string(&current.prefs) {
+            self.backend
+                .put_json(KEY_PREFS.to_owned(), json, self.channel.clone());
+        }
+
+        let symbols_changed = prev
+            .as_ref()
+            .is_none_or(|p| p.symbol_cache_version != current.symbol_cache_version);
+        if symbols_changed {
+            let record = PersistedSymbols {
+                schema_version: STORAGE_SCHEMA_VERSION,
+                symbols: file_host
+                    .symbol_cache()
+                    .iter()
+                    .take(MAX_CACHED_SYMBOLS)
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect(),
+            };
+            if let Ok(json) = serde_json::to_string(&record) {
+                self.backend
+                    .put_json(KEY_SYMBOLS.to_owned(), json, self.channel.clone());
+            }
+        }
+
+        let libraries_changed = prev
+            .as_ref()
+            .is_none_or(|p| p.library_version != current.library_version);
+        if libraries_changed {
+            let record = PersistedLibraries {
+                schema_version: STORAGE_SCHEMA_VERSION,
+                bundles: library_host.bundles_snapshot(),
+            };
+            if let Ok(json) = serde_json::to_string(&record) {
+                self.backend
+                    .put_json(KEY_LIBRARIES.to_owned(), json, self.channel.clone());
+            }
+        }
+
+        let workspace_changed = prev.as_ref().is_none_or(|p| {
+            p.tabs != current.tabs
+                || p.active_tab != current.active_tab
+                || p.recent != current.recent
+        });
+        if workspace_changed {
+            self.persist_workspace_and_docs(ui);
+        }
+
+        self.last_observed_key = Some(current.clone());
+        self.last_persisted_key = Some(current);
+        self.pending_save_since = None;
+    }
+
+    fn persist_workspace_and_docs(&mut self, ui: &mut FerroSchemUi) {
+        let summaries = ui.tab_summaries();
+        let mut persisted_tabs: Vec<PersistedTab> =
+            Vec::with_capacity(summaries.len().min(MAX_PERSISTED_TABS));
+
+        // A tab's file holds its top sheet, also while a subcircuit is shown:
+        // `export_tab_text` exports that sheet, and `file_title` names it.
+        for summary in summaries.into_iter().take(MAX_PERSISTED_TABS) {
+            let format = summary
+                .source_path
+                .as_deref()
+                .map_or_else(
+                    || infer_export_format(&summary.file_title),
+                    infer_export_format,
+                )
+                .to_owned();
+            let Ok(text) = ui.export_tab_text(summary.id, &format) else {
+                continue;
+            };
+            if text.len() > MAX_WEB_FILE_BYTES {
+                continue;
+            }
+            let doc_id = summary
+                .source_path
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(&summary.file_title)
+                .to_owned();
+
+            // Persist individual document so clicking it later in `Recent` restores it even
+            // after its tab is closed and the browser reloads.
+            if !doc_id.trim().is_empty() {
+                let saved_doc = PersistedSavedDoc {
+                    schema_version: STORAGE_SCHEMA_VERSION,
+                    id: doc_id.clone(),
+                    name: summary.file_title.clone(),
+                    format: format.clone(),
+                    text: text.clone(),
+                };
+                if let Ok(json) = serde_json::to_string(&saved_doc) {
+                    self.record_saved_doc_id(&doc_id);
+                    self.backend
+                        .put_json(doc_storage_key(&doc_id), json, self.channel.clone());
+                }
+            }
+
+            persisted_tabs.push(PersistedTab {
+                title: summary.file_title,
+                source_path: summary.source_path,
+                format,
+                text,
+                dirty: summary.dirty,
+            });
+        }
+
+        let workspace = PersistedWorkspace {
+            schema_version: STORAGE_SCHEMA_VERSION,
+            active_tab: ui
+                .active_tab_index()
+                .min(persisted_tabs.len().saturating_sub(1)),
+            tabs: persisted_tabs,
+            recent: ui.recent_docs.clone(),
+            saved_doc_ids: self.saved_doc_ids.clone(),
+        };
+        if let Ok(json) = serde_json::to_string(&workspace) {
+            self.backend
+                .put_json(KEY_WORKSPACE.to_owned(), json, self.channel.clone());
+        }
+    }
+
+    fn record_saved_doc_id(&mut self, doc_id: &str) {
+        self.saved_doc_ids.retain(|existing| existing != doc_id);
+        self.saved_doc_ids.insert(0, doc_id.to_owned());
+        while self.saved_doc_ids.len() > MAX_SAVED_DOCS {
+            if let Some(evicted) = self.saved_doc_ids.pop() {
+                self.backend
+                    .delete_key(doc_storage_key(&evicted), self.channel.clone());
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn apply_bootstrap(
+        &mut self,
+        ui: &mut FerroSchemUi,
+        file_host: &mut WebFileIoHost,
+        library_host: &mut WebLibraryHost,
+        prefs_json: Option<String>,
+        workspace_json: Option<String>,
+        symbols_json: Option<String>,
+        libraries_json: Option<String>,
+    ) {
+        // Capture whether the user already edited or opened anything while the async
+        // IndexedDB bootstrap was in flight (before bootstrap itself mutates `ui`).
+        let untouched_default = ui.tab_count() == 1
+            && !ui.is_active_dirty()
+            && self
+                .initial_revision
+                .is_none_or(|rev| ui.session.revision() == rev);
+
+        if let Some(raw) = prefs_json {
+            match PersistedPreferences::decode(&raw) {
+                Ok(prefs) => prefs.apply_to_ui(ui),
+                Err(_) => self.recover_corrupt_key(KEY_PREFS),
+            }
+        }
+        // Only on a fresh start: a window the user already worked in keeps its layout.
+        if untouched_default {
+            ui.apply_startup_layout();
+        }
+
+        if let Some(raw) = symbols_json {
+            match decode_record::<PersistedSymbols>(&raw, |s| s.schema_version) {
+                Ok(sym_record) => file_host.hydrate_symbols(&sym_record.symbols),
+                Err(_) => self.recover_corrupt_key(KEY_SYMBOLS),
+            }
+        }
+
+        if let Some(raw) = libraries_json {
+            match decode_record::<PersistedLibraries>(&raw, |l| l.schema_version) {
+                Ok(lib_record) => library_host.restore_bundles(ui, lib_record.bundles),
+                Err(_) => self.recover_corrupt_key(KEY_LIBRARIES),
+            }
+        }
+
+        if let Some(raw) = workspace_json {
+            match decode_record::<PersistedWorkspace>(&raw, |w| w.schema_version) {
+                Ok(ws) => {
+                    self.saved_doc_ids =
+                        ws.saved_doc_ids.into_iter().take(MAX_SAVED_DOCS).collect();
+                    if untouched_default {
+                        if !ws.tabs.is_empty() {
+                            let companion_vec: Vec<(String, String)> = file_host
+                                .symbol_cache()
+                                .iter()
+                                .map(|(k, v)| (k.clone(), v.clone()))
+                                .collect();
+                            let inputs: Vec<RestoredTabInput> = ws
+                                .tabs
+                                .into_iter()
+                                .take(MAX_PERSISTED_TABS)
+                                .map(|t| RestoredTabInput {
+                                    title: t.title,
+                                    source_path: t.source_path,
+                                    text: t.text,
+                                    dirty: t.dirty,
+                                })
+                                .collect();
+                            let expected = inputs.len();
+                            let restored =
+                                ui.replace_workspace_tabs(inputs, ws.active_tab, &companion_vec);
+                            if restored < expected {
+                                self.recovered_corrupt_records = self
+                                    .recovered_corrupt_records
+                                    .saturating_add(expected - restored);
+                            }
+                            if restored > 0 {
+                                ui.fit_to_view();
+                            }
+                        }
+                        if !ws.recent.is_empty() {
+                            ui.set_recent_docs(ws.recent);
+                        }
+                    }
+                }
+                Err(_) => self.recover_corrupt_key(KEY_WORKSPACE),
+            }
+        }
+
+        let baseline = WorkspaceChangeKey::capture(ui, file_host, library_host);
+        self.last_observed_key = Some(baseline.clone());
+        self.last_persisted_key = Some(baseline);
+        self.pending_save_since = None;
+        self.bootstrap_complete = true;
+    }
+
+    fn apply_loaded_recent_doc(
+        &mut self,
+        ui: &mut FerroSchemUi,
+        file_host: &WebFileIoHost,
+        doc_id: &str,
+        json: Option<String>,
+    ) {
+        if let Some(raw) = json {
+            match decode_record::<PersistedSavedDoc>(&raw, |d| d.schema_version) {
+                Ok(saved) => {
+                    match ui.open_document(&saved.name, &saved.text, Some(saved.id.clone())) {
+                        Ok(_) => {
+                            seed_symbols_into_active(ui, file_host);
+                            ui.view = AppView::Workspace;
+                            ui.fit_to_view();
+                            ui.clear_error();
+                            return;
+                        }
+                        Err(err) => {
+                            self.recover_corrupt_key(&doc_storage_key(doc_id));
+                            ui.report_error(format!(
+                                "stored recent document `{doc_id}` was unreadable and removed: {err}"
+                            ));
+                            return;
+                        }
+                    }
+                }
+                Err(_) => {
+                    self.recover_corrupt_key(&doc_storage_key(doc_id));
+                }
+            }
+        }
+
+        if let Some(sample) = builtin_samples()
+            .iter()
+            .find(|s| s.id == doc_id || s.doc_name == doc_id)
+        {
+            ui.open_sample(sample);
+            ui.fit_to_view();
+            ui.clear_error();
+            return;
+        }
+
+        ui.report_error(format!(
+            "recent document `{doc_id}` is not stored in offline browser storage"
+        ));
+    }
+
+    fn recover_corrupt_key(&mut self, key: &str) {
+        self.recovered_corrupt_records = self.recovered_corrupt_records.saturating_add(1);
+        self.backend
+            .delete_key(key.to_owned(), self.channel.clone());
+    }
+}
+
+fn seed_symbols_into_active(ui: &mut FerroSchemUi, file_host: &WebFileIoHost) {
+    for sample in builtin_samples() {
+        for &(sym_name, sym_text) in sample.symbols {
+            let _ = ui.register_symbol_text(sym_name, sym_text);
+        }
+    }
+    for (sym_name, sym_text) in file_host.symbol_cache() {
+        let _ = ui.register_symbol_text(sym_name, sym_text);
+    }
+    ui.sync_from_revision();
+}

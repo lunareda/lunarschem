@@ -13,12 +13,15 @@
     clippy::unreachable
 )]
 
+// The folders are private; every module keeps its public path through these re-exports.
+mod control_channel;
+mod rpc;
+
 #[cfg(not(target_arch = "wasm32"))]
-pub mod control;
+pub use control_channel::control;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod control_server;
-pub mod protocol;
-pub mod server;
+pub use control_channel::control_server;
+pub use rpc::{protocol, server};
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use control::{ControlClient, SessionDiscovery, default_session_file};

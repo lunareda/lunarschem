@@ -16,7 +16,7 @@ When an application module gains a second or third host dependency, adding compa
 (`foo_with_a`, `foo_with_a_b`, `foo_with_all`) just to avoid updating older unit tests creates
 dead API surface and hides real coupling.
 
-Instead, `apps/ferroschem-web/src/bridge.rs` groups all three web hosts into one struct:
+Instead, `apps/ferroschem-web/src/commands/bridge.rs` groups all three web hosts into one struct:
 
 ```rust
 #[derive(Default)]

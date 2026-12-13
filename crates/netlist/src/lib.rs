@@ -13,20 +13,17 @@
     clippy::unreachable
 )]
 
-pub mod bus;
-pub mod connectivity;
+// The folders are private; every module keeps its public path through these re-exports.
+mod connect;
 pub mod erc;
-pub mod expr;
-pub mod geometry;
-pub mod hdl;
-pub mod spice;
-pub mod spice_flatten;
-pub mod spice_format;
-pub mod union_find;
-pub mod verilog;
-pub mod verilog_format;
-pub mod vhdl;
-pub mod vhdl_format;
+mod expand;
+mod hdl_out;
+mod spice_out;
+
+pub use connect::{connectivity, geometry, union_find};
+pub use expand::{bus, expr};
+pub use hdl_out::{hdl, verilog, verilog_format, vhdl, vhdl_format};
+pub use spice_out::{spice, spice_flatten, spice_format};
 
 use ferroschem_core::{EmptyResolver, Schematic};
 

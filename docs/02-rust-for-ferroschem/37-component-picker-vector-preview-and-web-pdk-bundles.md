@@ -57,13 +57,13 @@ Per ADR 0006/0008, `L4 crates/ui-egui` never calls OS dialogs or browser DOM API
 | Platform | Handler | Backing Store | Reload Persistence |
 | :--- | :--- | :--- | :--- |
 | **Desktop** (`apps/ferroschem-desktop/src/platform_io.rs`) | `FileDialogProvider::pick_library_folder()` (`rfd::FileDialog::new().pick_folder()`) | Appends path to `lib_dirs`, calls `NativeLibraryProvider::discover(lib_dirs)` | CLI `--lib` / `$PDK_ROOT` / `$XSCHEM_LIBRARY_PATH` + interactive session folders |
-| **Web** (`apps/ferroschem-web/src/{file_io_wasm,library_web}.rs`) | `ferroschem_fs_import_folder()` (`window.showDirectoryPicker` → recursive walk, fallback `<input type="file" webkitdirectory multiple>`) | `WebLibraryHost` + `WebLibraryProvider` implementing `engine::LibraryProvider` | Serialized as `PersistedLibraries` under `IndexedDB` key `libraries_v1`; picker favorites persisted in `PersistedPreferences.favorite_components` |
+| **Web** (`apps/ferroschem-web/src/files/{file_io_wasm,library_web}.rs`) | `ferroschem_fs_import_folder()` (`window.showDirectoryPicker` → recursive walk, fallback `<input type="file" webkitdirectory multiple>`) | `WebLibraryHost` + `WebLibraryProvider` implementing `engine::LibraryProvider` | Serialized as `PersistedLibraries` under `IndexedDB` key `libraries_v1`; picker favorites persisted in `PersistedPreferences.favorite_components` |
 
 ### Caps & Guardrails for Browser Folder Uploads
 A whole open-source PDK tree on disk can contain thousands of GDS/lef/doc files irrelevant to schematic capture. Both JS (`file_io_wasm.rs`) and Rust (`library_web.rs`) filter and bound imports before touching state:
 - Allowed extensions: `.fsym`, `.sym`, `.sch`, and SPICE model includes (`.spice`, `.cir`, `.sp`, `.lib`, `.mod`, `.inc`, `.mdl`, `.subckt`).
 - Bounded ingestion caps: `MAX_WEB_LIBRARIES = 8` bundles, `MAX_WEB_LIB_SYMBOLS = 1_024` symbols, `MAX_WEB_LIB_MODELS = 256` models per bundle, `MAX_WEB_LIB_FILE_BYTES = 2 MiB` per file.
-- Bootstrap ordering (`apps/ferroschem-web/src/storage.rs`): `apply_bootstrap` captures `untouched_default` *before* calling `prefs.apply_to_ui(ui)` and `library_host.restore_bundles(ui, ...)` so attaching the restored `WebLibraryProvider` (which updates session state) is never mistaken for a mid-flight user edit blocking workspace tab restoration.
+- Bootstrap ordering (`apps/ferroschem-web/src/persist/storage.rs`): `apply_bootstrap` captures `untouched_default` *before* calling `prefs.apply_to_ui(ui)` and `library_host.restore_bundles(ui, ...)` so attaching the restored `WebLibraryProvider` (which updates session state) is never mistaken for a mid-flight user edit blocking workspace tab restoration.
 
 ---
 

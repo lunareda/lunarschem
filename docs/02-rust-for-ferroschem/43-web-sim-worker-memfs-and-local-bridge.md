@@ -1,6 +1,6 @@
 # 43. Web Simulation Worker, `MEMFS` Library Models, and `sim-bridge` Local Power Mode
 
-Desktop FerroSchem spawns native `ngspice` via [`DesktopSimHost`](../../apps/ferroschem-desktop/src/sim_host.rs). In **M8 Phase 5B**, the Web IDE gets the exact same non-blocking `Run [F5]` → FerroWave loop using three browser-safe backends managed by [`WebSimHost`](../../apps/ferroschem-web/src/sim_web.rs).
+Desktop FerroSchem spawns native `ngspice` via [`DesktopSimHost`](../../apps/ferroschem-desktop/src/hosts/sim_host.rs). In **M8 Phase 5B**, the Web IDE gets the exact same non-blocking `Run [F5]` → FerroWave loop using three browser-safe backends managed by [`WebSimHost`](../../apps/ferroschem-web/src/sim/sim_web.rs).
 
 ---
 
@@ -11,7 +11,7 @@ Desktop FerroSchem spawns native `ngspice` via [`DesktopSimHost`](../../apps/fer
    - Each run invokes `createNgspice()` (`MODULARIZE=1`) inside a fresh Worker, writes `/work/deck.cir`, mounts any imported SPICE model files into `MEMFS`, executes `callMain(['-b', '-r', '/work/out.raw', '/work/deck.cir'])`, and transfers `/work/out.raw` (`Uint8Array`) back zero-copy.
    - Pressing **Stop** or hitting `timeout_ms` calls `worker.terminate()` immediately—hard-killing runaway transient runs without freezing the browser tab.
 2. **Mounting Imported Web Library Models into `MEMFS`:**
-   - [`WebLibraryHost::model_files_snapshot`](../../apps/ferroschem-web/src/library_web.rs) exports all `.lib`/`.mod`/`.inc` files from imported folder/PDK bundles.
+   - [`WebLibraryHost::model_files_snapshot`](../../apps/ferroschem-web/src/files/library_web.rs) exports all `.lib`/`.mod`/`.inc` files from imported folder/PDK bundles.
    - Before running `ngspice`, the worker sanitizes every path (rejecting `..` traversal) and mounts it under `/work/<bundle>/<rel>`, `/work/<rel>`, and unambiguous `/work/<basename>` so `.include` directives in schematic `code_shown` blocks resolve cleanly offline.
 3. **Local Power Mode (`ferroschem-cli sim-bridge`) & `.raw` Import Only:**
    - Users with local `ngspice` + XSPICE + full gigabyte PDKs can switch to **Local Bridge (`sim-bridge`)** in **Home → Preferences** or **Setup & Log**, test `/health`, and run simulations over loopback `fetch` + `AbortController`.
@@ -26,4 +26,4 @@ Desktop FerroSchem spawns native `ngspice` via [`DesktopSimHost`](../../apps/fer
   - `WebSimConfig` implements a custom `fmt::Debug` printing `[REDACTED]` for non-empty `bridge_token`s.
   - `PersistedPreferences` saves `sim_backend_mode` and `sim_bridge_url` to `IndexedDB`, **never** `bridge_token`.
   - `WebStatusSnapshot` exports only `sim_bridge_has_token: bool`, never the raw bearer token.
-- **Host-Testable `WebSimHost` + `#[cfg(target_arch = "wasm32")]` Bindings:** Separating [`sim_web.rs`](../../apps/ferroschem-web/src/sim_web.rs) (URL validation, `MEMFS` model snapshotting, cancel tracking, dispatcher hook) from [`sim_web_wasm.rs`](../../apps/ferroschem-web/src/sim_web_wasm.rs) (`Worker` + `fetch`) lets `cargo test` verify every edge case natively without a browser.
+- **Host-Testable `WebSimHost` + `#[cfg(target_arch = "wasm32")]` Bindings:** Separating [`sim_web.rs`](../../apps/ferroschem-web/src/sim/sim_web.rs) (URL validation, `MEMFS` model snapshotting, cancel tracking, dispatcher hook) from [`sim_web_wasm.rs`](../../apps/ferroschem-web/src/sim/sim_web_wasm.rs) (`Worker` + `fetch`) lets `cargo test` verify every edge case natively without a browser.

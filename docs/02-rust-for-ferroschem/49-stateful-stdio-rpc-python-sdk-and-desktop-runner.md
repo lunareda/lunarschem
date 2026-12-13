@@ -6,13 +6,13 @@
 IC engineers frequently build parametric circuit generators, corner sweeps, and post-simulation analysis scripts using Python (and optionally `numpy`/`scipy`). Embedding CPython inside FerroSchem's core Rust crates would break `wasm32-unknown-unknown` compilation, bloat distribution binaries, and violate FerroSchem's pure-Rust sandbox guarantees.
 
 Instead, FerroSchem keeps all Rust crates 100% pure Rust and provides a **zero-dependency Python 3.9+ SDK** (`python/ferroschem/`) that speaks **newline-delimited JSON-RPC 2.0** to two symmetric backends:
-1. **`ferroschem.connect()` (Live Desktop):** Talks to [`ControlServer`](../../crates/mcp/src/control_server.rs) over `127.0.0.1` using the per-launch `0o600` discovery file (`session.json`) and 256-bit bearer token, so a Python script can build or modify a schematic live inside the open Desktop window.
+1. **`ferroschem.connect()` (Live Desktop):** Talks to [`ControlServer`](../../crates/mcp/src/control_channel/control_server.rs) over `127.0.0.1` using the per-launch `0o600` discovery file (`session.json`) and 256-bit bearer token, so a Python script can build or modify a schematic live inside the open Desktop window.
 2. **`ferroschem.headless()` (Batch / CI / Generators):** Spawns [`ferroschem-cli rpc`](../../apps/ferroschem-cli/src/rpc.rs) over private stdin/stdout pipes, keeping one stateful `Session` (including undo history, loaded symbols, and simulation results) alive across an entire Python script.
 
 ### Rust & Python Pattern: Shared Framing + Atomic `BatchBuilder` + Strict Opt-In Runner
-- **Shared JSON-RPC framing:** [`crates/mcp/src/server.rs`](../../crates/mcp/src/server.rs) exports `read_bounded_line`, `LineRead`, and `write_json_line` (`MAX_RPC_LINE_BYTES = 4 MiB`), so both `McpServer` and `ferroschem-cli rpc` enforce identical line caps and parse-error recovery.
+- **Shared JSON-RPC framing:** [`crates/mcp/src/rpc/server.rs`](../../crates/mcp/src/rpc/server.rs) exports `read_bounded_line`, `LineRead`, and `write_json_line` (`MAX_RPC_LINE_BYTES = 4 MiB`), so both `McpServer` and `ferroschem-cli rpc` enforce identical line caps and parse-error recovery.
 - **Atomic `with s.atomic("...") as b:`:** [`BatchBuilder`](../../python/ferroschem/session.py) queues Python edits and commits them as one `edit.batch` on clean `__exit__` (or discards them if a Python exception occurs), giving Python scripts the exact same single-undo guarantee as UI and Lua edits.
-- **Security boundary for Desktop `.py` execution:** [`PlatformRequest::RunPythonScript`](../../crates/ui-egui/src/app/tabs.rs) is strictly an explicit user-triggered UI action — it is **never** registered in `command_catalog()`, never exposed to AI/MCP tools, never auto-executed when opening a schematic, and cleanly rejected in [`apps/ferroschem-web/src/bridge.rs`](../../apps/ferroschem-web/src/bridge.rs) in favor of sandboxed Lua.
+- **Security boundary for Desktop `.py` execution:** [`PlatformRequest::RunPythonScript`](../../crates/ui-egui/src/app/tabs.rs) is strictly an explicit user-triggered UI action — it is **never** registered in `command_catalog()`, never exposed to AI/MCP tools, never auto-executed when opening a schematic, and cleanly rejected in [`apps/ferroschem-web/src/commands/bridge.rs`](../../apps/ferroschem-web/src/commands/bridge.rs) in favor of sandboxed Lua.
 
 ---
 
@@ -25,8 +25,8 @@ Instead, FerroSchem keeps all Rust crates 100% pure Rust and provides a **zero-d
 - [`transport.py`](../../python/ferroschem/transport.py): `ControlChannelTransport` (enforcing loopback hosts and `64 KiB` discovery reads) and `HeadlessRpcTransport` (managing `ferroschem-cli rpc` subprocesses with clean `"shutdown"` + terminate/kill teardown).
 - [`session.py`](../../python/ferroschem/session.py): `Session` (`Client`), `BatchBuilder`, and `Waveform` (with lazy `to_numpy()` requiring optional `numpy` only when called).
 
-### 3. Non-Blocking Desktop `.py` Runner (`apps/ferroschem-desktop/src/python_host.rs`)
-[`DesktopPythonHost`](../../apps/ferroschem-desktop/src/python_host.rs) spawns `python3 <script>` on a background thread with `FERROSCHEM_SESSION_FILE` and `PYTHONPATH` (pointing at `python/`), drains stdout and stderr on separate `1 MiB`-capped reader threads to avoid pipe deadlocks, polls an `AtomicBool` cancel flag and timeout (`1s`–`300s`) alongside `child.try_wait()`, kills and reaps on cancel/timeout, and wakes `egui::Context` on completion.
+### 3. Non-Blocking Desktop `.py` Runner (`apps/ferroschem-desktop/src/hosts/python_host.rs`)
+[`DesktopPythonHost`](../../apps/ferroschem-desktop/src/hosts/python_host.rs) spawns `python3 <script>` on a background thread with `FERROSCHEM_SESSION_FILE` and `PYTHONPATH` (pointing at `python/`), drains stdout and stderr on separate `1 MiB`-capped reader threads to avoid pipe deadlocks, polls an `AtomicBool` cancel flag and timeout (`1s`–`300s`) alongside `child.try_wait()`, kills and reaps on cancel/timeout, and wakes `egui::Context` on completion.
 
 ---
 

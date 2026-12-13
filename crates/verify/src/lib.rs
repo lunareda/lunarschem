@@ -18,16 +18,17 @@
 
 use thiserror::Error;
 
-pub mod drc;
-pub mod files;
-pub mod host;
-pub mod lvs;
-mod magic;
+// The folders are private; every module keeps its public path through these re-exports.
+mod checks;
+mod inputs;
+mod tools;
+
+pub use checks::{drc, lvs, pex};
+pub use inputs::{files, pdk};
+use tools::magic;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod native;
-pub mod netgen;
-pub mod pdk;
-pub mod pex;
+pub use tools::native;
+pub use tools::{host, netgen};
 
 pub use drc::{DrcOptions, DrcReport, DrcRule, DrcStatus, run_klayout_drc, run_magic_drc};
 pub use files::{LayoutSource, load_layout};

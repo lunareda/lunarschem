@@ -56,7 +56,7 @@ still load, and `missing`, which is `#[serde(skip)]` because it is a fact about 
 ## 5. Asking the host, never the disk
 
 `ui-egui` never touches the file system. When Home opens it sets a flag; the desktop's `RecentHost`
-(`apps/ferroschem-desktop/src/recent_host.rs`) sees it with `take_recent_missing_check` and answers with
+(`apps/ferroschem-desktop/src/hosts/recent_host.rs`) sees it with `take_recent_missing_check` and answers with
 `mark_missing_recents(|id| Path::new(id).is_file())`. A card with no preview asks once through
 `take_recent_preview_requests`; the host reads the file on a worker thread (capped at 4 MB), sends the
 text back over an `mpsc` channel, and wakes the UI with `request_repaint`. The preview is built from the

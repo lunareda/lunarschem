@@ -11,7 +11,7 @@ and currents.
 
 ## 1. Two Ways Things Connect in a Schematic
 
-In FerroSchem (`crates/netlist/src/connectivity.rs`) — matching xschem's rules in `netlist.c` —
+In FerroSchem (`crates/netlist/src/connect/connectivity.rs`) — matching xschem's rules in `netlist.c` —
 two kinds of connection merge objects into a single **electrical net**:
 
 ### A. Physical (Spatial) Touching
@@ -71,7 +71,7 @@ After both spatial and virtual merges finish:
 ## 3. Buses, Bus Taps, and Vectorized Instances
 
 Real digital and mixed-signal schematics rarely draw 16 separate wires for a 16-bit data bus.
-Instead, xschem and FerroSchem represent multi-bit bundles with **bus labels** (`crates/netlist/src/bus.rs`):
+Instead, xschem and FerroSchem represent multi-bit bundles with **bus labels** (`crates/netlist/src/expand/bus.rs`):
 
 - **Ranges & steps:** `DATA[15:0]` expands MSB-first to 16 scalar nets (`DATA[15], ..., DATA[0]`),
   `A[0:3]` expands LSB-first, and `A[7:0:2]` steps by 2 (`A[7], A[5], A[3], A[1]`).
@@ -98,7 +98,7 @@ SPICE netlists.
 ## 4. Flat & Hierarchical SPICE Netlisting
 
 With `ConnectivityGraph` and `expand_label` in place, emitting a SPICE simulation deck
-(`crates/netlist/src/spice_format.rs` and `crates/netlist/src/spice.rs`) is a deterministic
+(`crates/netlist/src/spice_out/spice_format.rs` and `crates/netlist/src/spice_out/spice.rs`) is a deterministic
 translation over each placed `Instance`:
 
 - **Device `format=` templates:** Every SPICE-netlistable symbol carries a `format=` string
