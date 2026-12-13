@@ -54,8 +54,9 @@ with `SPDX-License-Identifier: GPL-3.0-or-later`. Not affiliated with xschem or 
   KLayout readers).
 - L1 `crates/format` (xschem and native readers/writers), `crates/netlist`, `crates/render`;
   also `crates/sim`, `crates/script`, `crates/verify` (DRC, LVS and extraction runs).
-- L2 `crates/engine`: `Session`, the command registry (`registry.rs`) and dispatch (`lib.rs`),
-  history/undo, hierarchy (`sheet.rs`), requests for the app such as a layout reset (`host.rs`).
+- L2 `crates/engine`: `Session`, the command registry (`commands/registry.rs`) and dispatch
+  (`lib.rs`), history/undo, hierarchy (`documents/sheet.rs`), requests for the app such as a layout
+  reset (`commands/host.rs`).
 - L3 `crates/mcp`, `crates/assistant`: headless adapters over the engine.
 - FerroWave (`ferro-eda/ferrowave`, its own repository) provides the waveform dataset
   (`ferrowave`), the SPICE `.raw` reader (`ferrowave-raw`) and the viewer widget (`ferrowave-egui`)
@@ -105,8 +106,8 @@ A crash loses a user's design and outranks feature work.
 
 ## Non-negotiables
 - Everything is a command: an engine command `<area>.<thing>[.<variant>]` with a JSON schema, an
-  `is_enabled` rule in `registry.rs` and a test. UI, CLI, MCP, scripts and the assistant all call
-  `Session::execute(id, json)`, which never opens a dialog.
+  `is_enabled` rule in `commands/registry.rs` and a test. UI, CLI, MCP, scripts and the assistant
+  all call `Session::execute(id, json)`, which never opens a dialog.
 - AI edits are one grouped undo step; review-before-apply shows the edit as a diff and waits.
   Agents get read commands (instances, nets, ERC, render) to verify their work.
 - Bring your own agent: no bundled model or key; keys go in the system keychain; the "Show AI

@@ -1,0 +1,233 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+use super::*;
+
+#[test]
+fn auto_mode_promotes_xschem_control_analysis_and_strips_interactive_plot() -> Result<(), SimError>
+{
+    let netlist = "\
+** sch_path: rc.sch
+V1 in 0 AC 1
+R1 in out 1k
+C1 out 0 1n
+.model dmod D
+.param rval=1k
+.control
+save all
+ac dec 10 1k 1Meg
+plot vdb(out)
+write rc.raw
+quit
+.endc
+.end
+";
+    let prepared = prepare_deck(netlist, &AnalysisConfig::default())?;
+    assert!(prepared.deck.contains(".model dmod D"));
+    assert!(prepared.deck.contains(".param rval=1k"));
+    assert!(prepared.deck.contains(".save all"));
+    assert!(prepared.deck.contains(".ac dec 10 1k 1Meg"));
+    assert!(!prepared.deck.contains(".control"));
+    assert!(!prepared.deck.contains("plot vdb(out)"));
+    assert!(!prepared.deck.contains("write rc.raw"));
+    assert!(prepared.deck.ends_with(".end\n"));
+    assert!(!prepared.diagnostics.is_empty());
+    Ok(())
+}
+
+#[test]
+fn quick_sim_modes_replace_existing_analysis_and_preserve_models() -> Result<(), SimError> {
+    let netlist = "\
+* Amplifier
+.lib /pdk/models.lib tt
+V1 in 0 1
+.op
+.tran 1n 100n
+.end
+";
+    let cfg = AnalysisConfig {
+        mode: AnalysisMode::Ac,
+        ac: Some(AcConfig {
+            sweep: AcSweepKind::Dec,
+            points: 20,
+            f_start: "10".to_owned(),
+            f_stop: "10Meg".to_owned(),
+        }),
+        save_signals: vec!["v(out)".to_owned()],
+        extra_options: vec!["temp=27".to_owned()],
+        ..AnalysisConfig::default()
+    };
+    let prepared = prepare_deck(netlist, &cfg)?;
+    assert!(prepared.deck.contains(".lib /pdk/models.lib tt"));
+    assert!(prepared.deck.contains(".options temp=27"));
+    assert!(prepared.deck.contains(".save v(out)"));
+    assert!(prepared.deck.contains(".ac dec 20 10 10Meg"));
+    assert!(!prepared.deck.contains("\n.op\n"));
+    assert!(!prepared.deck.contains("\n.tran"));
+    Ok(())
+}
+
+#[test]
+fn quick_sim_override_preserves_control_save_unless_save_signals_overridden() -> Result<(), SimError>
+{
+    let netlist = "\
+* Bandgap TB
+V1 in 0 1.8
+R1 in out 1k
+.control
+save v(out)
+save all
+tran 10n 1u
+.endc
+.end
+";
+    let tran_cfg = AnalysisConfig {
+        mode: AnalysisMode::Tran,
+        tran: Some(TranConfig {
+            step: "1n".to_owned(),
+            stop: "100n".to_owned(),
+            start: None,
+            max_step: None,
+            uic: false,
+        }),
+        ..AnalysisConfig::default()
+    };
+    let preserved = prepare_deck(netlist, &tran_cfg)?;
+    assert!(preserved.deck.contains(".save v(out)"));
+    assert!(preserved.deck.contains(".save all"));
+    assert!(preserved.deck.contains(".tran 1n 100n"));
+
+    let mut override_save = tran_cfg;
+    override_save.save_signals = vec!["v(in)".to_owned()];
+    let stripped = prepare_deck(netlist, &override_save)?;
+    assert!(!stripped.deck.contains(".save v(out)"));
+    assert!(stripped.deck.contains(".save v(in)"));
+    Ok(())
+}
+
+#[test]
+fn rejects_unsafe_control_shell_and_newline_injection() {
+    let shell_deck = "* bad\n.control\nshell rm -rf /\n.endc\n.end\n";
+    assert!(matches!(
+        validate_deck_safety(shell_deck),
+        Err(SimError::UnsafeDeck(_))
+    ));
+    assert!(matches!(
+        prepare_deck(shell_deck, &AnalysisConfig::default()),
+        Err(SimError::UnsafeDeck(_))
+    ));
+
+    let bang_deck = "* bad\n.control\nop; !whoami\n.endc\n";
+    assert!(matches!(
+        validate_deck_safety(bang_deck),
+        Err(SimError::UnsafeDeck(_))
+    ));
+
+    let injected = AnalysisConfig {
+        mode: AnalysisMode::Tran,
+        tran: Some(TranConfig {
+            step: "1n".to_owned(),
+            stop: "1u\n.control\nshell id\n.endc".to_owned(),
+            start: None,
+            max_step: None,
+            uic: false,
+        }),
+        ..AnalysisConfig::default()
+    };
+    assert!(matches!(
+        prepare_deck("* ok\nV1 1 0 1\n", &injected),
+        Err(SimError::InvalidConfig(_))
+    ));
+}
+
+#[test]
+fn expands_pdk_vars_only_in_include_lines_outside_control_blocks() {
+    let mut vars = BTreeMap::new();
+    vars.insert("PDK_ROOT".to_owned(), "/opt/pdk".to_owned());
+    vars.insert(
+        "SKYWATER_MODELS".to_owned(),
+        "/opt/pdk/sky130A/libs.tech/ngspice".to_owned(),
+    );
+    vars.insert("EVIL".to_owned(), "/tmp/ok\nshell id".to_owned());
+
+    let deck = "\
+* PDK test
+.lib $::SKYWATER_MODELS/sky130.lib.spice tt
+.include ${PDK_ROOT}/extra.inc
+.include $EVIL/bad.inc
+.control
+echo $PDK_ROOT
+.endc
+.end
+";
+    let (expanded, diags) = expand_pdk_model_vars(deck, &vars);
+    assert!(expanded.contains(".lib /opt/pdk/sky130A/libs.tech/ngspice/sky130.lib.spice tt"));
+    assert!(expanded.contains(".include /opt/pdk/extra.inc"));
+    assert!(expanded.contains(".include $EVIL/bad.inc"));
+    assert!(expanded.contains("echo $PDK_ROOT"));
+    assert!(diags.iter().any(|d| d.contains("EVIL")));
+}
+
+#[test]
+fn savecurrents_option_defaults_on_avoids_duplication_and_can_disable() -> Result<(), SimError> {
+    let netlist = "* Divider\nV1 in 0 5\nR1 in out 1k\n.end\n";
+    let default_cfg = AnalysisConfig::default();
+    assert!(default_cfg.save_currents);
+    let prepared_on = prepare_deck(netlist, &default_cfg)?;
+    assert!(prepared_on.deck.contains(".option savecurrents\n"));
+
+    let disabled_cfg = AnalysisConfig {
+        save_currents: false,
+        ..AnalysisConfig::default()
+    };
+    let prepared_off = prepare_deck(netlist, &disabled_cfg)?;
+    assert!(!prepared_off.deck.contains("savecurrents"));
+
+    let already = "* Divider\nV1 in 0 5\n.option savecurrents\nR1 in out 1k\n.end\n";
+    let prepared_dup = prepare_deck(already, &default_cfg)?;
+    assert_eq!(prepared_dup.deck.matches("savecurrents").count(), 1);
+    Ok(())
+}
+
+#[test]
+fn prepare_deck_reports_malformed_bsource_equations_as_diagnostics() -> Result<(), SimError> {
+    let bad = "* Behavioral test\nB1 out 0 V = (V(in) + 1\n.op\n.end\n";
+    let prepared = prepare_deck(bad, &AnalysisConfig::default())?;
+    assert!(
+        prepared
+            .diagnostics
+            .iter()
+            .any(|d| d.severity == "error" && d.message.contains("unclosed `(`"))
+    );
+
+    let unsafe_bsource = "* Behavioral test\nB1 out 0 V = `id`\n.op\n.end\n";
+    assert!(matches!(
+        prepare_deck(unsafe_bsource, &AnalysisConfig::default()),
+        Err(SimError::UnsafeDeck(_))
+    ));
+    Ok(())
+}
+
+#[test]
+fn rejects_unbounded_control_loops_and_bridge_control_loops() {
+    for bad in [
+        ".control\nwhile true\nop\nend\n.endc\n",
+        ".control\ndowhile 1\nop\nend\n.endc\n",
+        ".control\nrepeat\nop\nend\n.endc\n",
+        ".control\ngoto loop\n.endc\n",
+    ] {
+        assert!(
+            matches!(validate_deck_safety(bad), Err(SimError::UnsafeDeck(_))),
+            "expected UnsafeDeck for {bad}"
+        );
+        assert!(matches!(
+            validate_bridge_control_safety(bad),
+            Err(SimError::UnsafeDeck(_))
+        ));
+    }
+
+    let bounded = ".control\nlet run = 0\ndowhile run <= 10\nlet run = run + 1\nend\n.endc\n";
+    assert!(validate_deck_safety(bounded).is_ok());
+    assert!(matches!(
+        validate_bridge_control_safety(bounded),
+        Err(SimError::UnsafeDeck(_))
+    ));
+}

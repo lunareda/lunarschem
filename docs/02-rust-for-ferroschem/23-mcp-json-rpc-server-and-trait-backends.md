@@ -7,7 +7,7 @@ Milestone M5 Phase 2 introduces [`crates/mcp`](../../crates/mcp/src/lib.rs) (`fe
 ## 1. EDA & Protocol Mental Model: Why MCP Wraps `command_catalog()`
 
 Instead of hand-maintaining a second list of tool schemas in the MCP layer:
-1. **Single source of truth:** [`mcp_tools_from_catalog`](../../crates/mcp/src/rpc/protocol.rs) maps [`command_catalog()`](../../crates/engine/src/registry.rs#L20) dynamically into MCP `tools/list` definitions.
+1. **Single source of truth:** [`mcp_tools_from_catalog`](../../crates/mcp/src/rpc/protocol.rs) maps [`command_catalog()`](../../crates/engine/src/commands/registry.rs#L20) dynamically into MCP `tools/list` definitions.
 2. **MCP-safe tool names:** Because many MCP clients forbid dots in tool names (`^[a-zA-Z0-9_-]{1,64}$`), `sch.wire.add` maps to `sch_wire_add` (while keeping `[sch.wire.add]` in the description and accepting both forms on dispatch).
 3. **Requests vs. notifications:** A JSON-RPC frame with an `"id"` expects one JSON-RPC response; a notification (like `notifications/initialized`, which has no `"id"`) must emit **zero** bytes on `stdout`.
 4. **Protocol errors vs. tool errors:** Malformed JSON or unknown methods return JSON-RPC `"error"` (`-32700`, `-32600`, `-32601`, `-32602`). Valid tool calls whose circuit operation fails (e.g. a zero-length wire) return a JSON-RPC `"result"` with `"isError": true` so the agent can read the message and recover.
@@ -24,7 +24,7 @@ pub trait CommandBackend {
     fn execute(&mut self, command_id: &str, params: &Value) -> Result<Value, String>;
 }
 ```
-Because `CommandBackend` is defined in `ferroschem-mcp`, Rust's orphan rule allows `crates/mcp` to implement it for `ferroschem_engine::Session` directly—while [`apps/ferroschem-cli/src/mcp.rs`](../../apps/ferroschem-cli/src/mcp.rs) wraps `Session` in `CliMcpBackend` to add automatic `--lib` symbol/subcircuit preloading without changing `McpServer` at all. In Phase 3, `ControlClient` will implement the exact same trait!
+Because `CommandBackend` is defined in `ferroschem-mcp`, Rust's orphan rule allows `crates/mcp` to implement it for `ferroschem_engine::Session` directly—while [`apps/ferroschem-cli/src/mcp.rs`](../../apps/ferroschem-cli/src/control/mcp.rs) wraps `Session` in `CliMcpBackend` to add automatic `--lib` symbol/subcircuit preloading without changing `McpServer` at all. In Phase 3, `ControlClient` will implement the exact same trait!
 
 ### B. Bounded NDJSON Line Reading with `BufRead::fill_buf`
 Calling `BufRead::read_line` on untrusted input can allocate an unbounded `String` if a client omits `\n`. [`read_bounded_line`](../../crates/mcp/src/rpc/server.rs) inspects `fill_buf()` directly, caps lines at `MAX_RPC_LINE_BYTES` (4 MiB), and drains any oversized remainder up to the next `\n` so subsequent requests stay cleanly framed.

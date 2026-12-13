@@ -7,7 +7,7 @@ IC engineers frequently build parametric circuit generators, corner sweeps, and 
 
 Instead, FerroSchem keeps all Rust crates 100% pure Rust and provides a **zero-dependency Python 3.9+ SDK** (`python/ferroschem/`) that speaks **newline-delimited JSON-RPC 2.0** to two symmetric backends:
 1. **`ferroschem.connect()` (Live Desktop):** Talks to [`ControlServer`](../../crates/mcp/src/control_channel/control_server.rs) over `127.0.0.1` using the per-launch `0o600` discovery file (`session.json`) and 256-bit bearer token, so a Python script can build or modify a schematic live inside the open Desktop window.
-2. **`ferroschem.headless()` (Batch / CI / Generators):** Spawns [`ferroschem-cli rpc`](../../apps/ferroschem-cli/src/rpc.rs) over private stdin/stdout pipes, keeping one stateful `Session` (including undo history, loaded symbols, and simulation results) alive across an entire Python script.
+2. **`ferroschem.headless()` (Batch / CI / Generators):** Spawns [`ferroschem-cli rpc`](../../apps/ferroschem-cli/src/control/rpc.rs) over private stdin/stdout pipes, keeping one stateful `Session` (including undo history, loaded symbols, and simulation results) alive across an entire Python script.
 
 ### Rust & Python Pattern: Shared Framing + Atomic `BatchBuilder` + Strict Opt-In Runner
 - **Shared JSON-RPC framing:** [`crates/mcp/src/rpc/server.rs`](../../crates/mcp/src/rpc/server.rs) exports `read_bounded_line`, `LineRead`, and `write_json_line` (`MAX_RPC_LINE_BYTES = 4 MiB`), so both `McpServer` and `ferroschem-cli rpc` enforce identical line caps and parse-error recovery.
@@ -19,7 +19,7 @@ Instead, FerroSchem keeps all Rust crates 100% pure Rust and provides a **zero-d
 ## Code Walkthrough
 
 ### 1. Stateful `ferroschem-cli rpc` (`apps/ferroschem-cli/src/rpc.rs`)
-[`serve_rpc_io`](../../apps/ferroschem-cli/src/rpc.rs) loops over bounded stdin lines and dispatches `"ping"`, `"execute"`, and `"shutdown"` against one `Session`. Before `"execute"`, it preloads referenced symbols and hierarchical subcircuits from `--lib` / project directories (`preload_symbols_from_commands`, `autoload_hierarchy_for_netlist`), and after mutating commands (`doc.load`, `sch.instance.place`, `edit.batch`, `script.eval`, `hier.descend`) it calls `autoload_referenced_symbols`.
+[`serve_rpc_io`](../../apps/ferroschem-cli/src/control/rpc.rs) loops over bounded stdin lines and dispatches `"ping"`, `"execute"`, and `"shutdown"` against one `Session`. Before `"execute"`, it preloads referenced symbols and hierarchical subcircuits from `--lib` / project directories (`preload_symbols_from_commands`, `autoload_hierarchy_for_netlist`), and after mutating commands (`doc.load`, `sch.instance.place`, `edit.batch`, `script.eval`, `hier.descend`) it calls `autoload_referenced_symbols`.
 
 ### 2. Pure-Stdlib Python SDK (`python/ferroschem/`)
 - [`transport.py`](../../python/ferroschem/transport.py): `ControlChannelTransport` (enforcing loopback hosts and `64 KiB` discovery reads) and `HeadlessRpcTransport` (managing `ferroschem-cli rpc` subprocesses with clean `"shutdown"` + terminate/kill teardown).

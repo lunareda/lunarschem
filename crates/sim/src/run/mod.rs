@@ -1,0 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Running a deck: the backend interface and the native `ngspice` runner.
+
+pub mod backend;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod native;

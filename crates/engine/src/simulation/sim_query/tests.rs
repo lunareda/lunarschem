@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+use super::*;
+use crate::sim::test_fixtures::sample_ascii_multiplot;
+
+#[test]
+fn op_summary_bode_measure_and_plot_render_work_cleanly() -> Result<(), Box<dyn std::error::Error>>
+{
+    let mut s = Session::new();
+    s.execute(
+        "sim.load_raw",
+        &json!({ "raw_ascii": sample_ascii_multiplot() }),
+    )?;
+
+    // OP summary must include index 0 (`v(in)`) and `i(v1)`.
+    let op = s.execute("sim.op.summary", &json!({}))?;
+    let voltages = op
+        .get("node_voltages")
+        .and_then(Value::as_array)
+        .ok_or("missing node_voltages")?;
+    assert_eq!(voltages.len(), 1);
+    assert_eq!(
+        voltages
+            .first()
+            .and_then(|v| v.get("name"))
+            .and_then(Value::as_str),
+        Some("v(in)")
+    );
+    let currents = op
+        .get("branch_currents")
+        .and_then(Value::as_array)
+        .ok_or("missing branch_currents")?;
+    assert_eq!(currents.len(), 1);
+
+    // AC Bode measurement + PNG/SVG plot rendering
+    let meas = s.execute(
+        "sim.measure",
+        &json!({ "plot": "ac", "signal": "v(out)", "cursor_a": 100.0, "cursor_b": 100000.0 }),
+    )?;
+    let f3db = meas
+        .get("bode")
+        .and_then(|b| b.get("cutoff_3db_hz"))
+        .and_then(Value::as_f64)
+        .ok_or("missing cutoff_3db_hz")?;
+    assert!(
+        (95_000.0..=101_000.0).contains(&f3db),
+        "expected ~97.7 kHz log-interpolated -3dB cutoff, got {f3db}"
+    );
+    assert!(meas.get("cursors").is_some());
+
+    let png = s.execute(
+        "sim.plot.render",
+        &json!({ "plot": "ac", "format": "png", "width": 320, "height": 240 }),
+    )?;
+    let b64 = png
+        .get("png_base64")
+        .and_then(Value::as_str)
+        .ok_or("missing png_base64")?;
+    assert!(base64::decode(b64)?.starts_with(b"\x89PNG\r\n\x1a\n"));
+
+    let svg = s.execute(
+        "sim.plot.render",
+        &json!({ "plot": "ac", "format": "svg", "width": 320, "height": 240 }),
+    )?;
+    assert!(
+        svg.get("svg")
+            .and_then(Value::as_str)
+            .is_some_and(|text| text.contains("<svg"))
+    );
+    Ok(())
+}

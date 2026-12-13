@@ -117,42 +117,4 @@ pub(crate) fn failure_summary(raw: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_reason_comes_before_the_start_up_noise() {
-        let raw = "ngspice exited with code 1 without readable .raw (missing file)\n\
-                   Error: /proc/meminfo: No such file or directory\n\
-                   Note: No compatibility mode selected!\n\
-                   Circuit: rc lowpass\n\
-                   Error: TSTEP is invalid\n\
-                   ngspice stopped";
-        let summary = failure_summary(raw);
-        let mut lines = summary.lines();
-        assert_eq!(lines.next(), Some("Error: TSTEP is invalid"));
-        assert!(summary.contains("exited with code 1"));
-        assert!(!summary.contains("meminfo"));
-
-        // A local bridge words the first line its own way, and the simulator
-        // points at the line before it gives the reason.
-        let raw = "simulation execution failed: ngspice exited with code 1 without readable .raw \
-                   (cannot open /tmp/run/out.raw: No such file or directory)\n\
-                   Note: No compatibility mode selected!\n\
-                   Error: fopen('/proc/%d/statm') failed\n\
-                   Error on line 7 or its substitute:\n\
-                   .tran 0 40u\n\
-                   TSTEP is invalid, must be greater than zero.\n\
-                   Simulation interrupted due to error!\n\
-                   Error: circuit not parsed.";
-        let summary = failure_summary(raw);
-        let mut lines = summary.lines();
-        assert_eq!(
-            lines.next(),
-            Some("TSTEP is invalid, must be greater than zero.")
-        );
-        assert!(summary.contains("(ngspice exited with code 1 without readable .raw)"));
-        assert!(!summary.contains("/tmp/run"));
-        assert!(!summary.contains("statm"));
-    }
-}
+mod tests;

@@ -3,7 +3,7 @@
 > **Where in the repo:**
 > - [`crates/ui-egui/src/{app/tabs,app/open,app/mod,home/mod,shell/mod,app/actions}.rs`](../../crates/ui-egui/src/app/tabs.rs) — `PendingTabClose`, `open_document`, `open_sample`, `request_close_tab`, and `show_pending_tab_close_modal`
 > - [`crates/engine/src/{lib,sheet,library/catalog,library/fundamentals}.rs`](../../crates/engine/src/library/catalog.rs) — built-in `devices/launcher.sym`, `LibraryProvider::load_schematic`, `SessionResolver::resolve_subcircuit`, and iterative lazy hierarchy expansion
-> - [`apps/ferroschem-cli/src/sim_bridge.rs`](../../apps/ferroschem-cli/src/sim_bridge.rs) & [`apps/ferroschem-web/src/{files/library_web,files/file_io,sim/sim_web,sim/sim_web_wasm,commands/bridge,lib}.rs`](../../apps/ferroschem-web/src/files/library_web.rs) — `pdk_vars` + `.spiceinit` auto-staging, `.sch`/`.tcl`/`xschemrc` bundle support, companion subcircuit caching, and `register_schematic`
+> - [`apps/ferroschem-cli/src/sim_bridge.rs`](../../apps/ferroschem-cli/src/simulate/sim_bridge.rs) & [`apps/ferroschem-web/src/{files/library_web,files/file_io,sim/sim_web,sim/sim_web_wasm,commands/bridge,lib}.rs`](../../apps/ferroschem-web/src/files/library_web.rs) — `pdk_vars` + `.spiceinit` auto-staging, `.sch`/`.tcl`/`xschemrc` bundle support, companion subcircuit caching, and `register_schematic`
 > - [`crates/ui-egui/src/{waveform/state,sim/panel}.rs`](https://github.com/ferro-eda/ferrowave/blob/v0.1.0/crates/ferrowave-egui/src/state/mod.rs) — trace re-seeding on disjoint datasets, multi-plot status formatting, and bounded Sim drawer log/deck scroll areas
 
 ---

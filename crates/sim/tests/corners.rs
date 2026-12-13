@@ -1,0 +1,159 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+use ferroschem_sim::corners::*;
+#[allow(unused_imports)]
+use ferroschem_sim::*;
+
+#[test]
+fn default_pvt_corners_provides_tt_ff_ss_preset_and_validates()
+-> Result<(), Box<dyn std::error::Error>> {
+    let pvt = default_pvt_corners();
+    assert_eq!(pvt.len(), 3);
+    assert_eq!(pvt[0].name, "tt");
+    assert_eq!(pvt[0].temp_c, Some(27.0));
+    assert_eq!(pvt[0].lib_section.as_deref(), Some("tt"));
+    assert!(pvt[0].enabled);
+
+    assert_eq!(pvt[1].name, "ff");
+    assert_eq!(pvt[1].temp_c, Some(-40.0));
+    assert_eq!(pvt[1].lib_section.as_deref(), Some("ff"));
+    assert!(pvt[1].enabled);
+
+    assert_eq!(pvt[2].name, "ss");
+    assert_eq!(pvt[2].temp_c, Some(125.0));
+    assert_eq!(pvt[2].lib_section.as_deref(), Some("ss"));
+    assert!(pvt[2].enabled);
+
+    validate_corners(&pvt)?;
+    Ok(())
+}
+
+#[test]
+fn apply_corner_to_deck_rewrites_lib_temp_param_and_extra_directives()
+-> Result<(), Box<dyn std::error::Error>> {
+    let base_deck = "\
+* Corner Sweep Deck
+.lib \"/pdk/sky/libs.tech/ngspice/sky.lib.spice\" tt
+.lib /pdk/other/corner_models.lib nom
+.TEMP 25
+V1 vdd 0 DC 1.8
+R1 vdd out 1k
+.tran 1n 50n
+.end
+";
+    let mut ff = CornerSpec::new("ff");
+    ff.temp_c = Some(-40.0);
+    ff.lib_section = Some("ff".to_owned());
+    ff.params.insert("vdd_val".to_owned(), "1.98".to_owned());
+    ff.params.insert("r_scale".to_owned(), "0.85".to_owned());
+    ff.extra_directives
+        .push(".option abstol=1e-12 reltol=1e-4".to_owned());
+
+    let rewritten = apply_corner_to_deck(base_deck, &ff)?;
+    assert!(
+        rewritten.contains(".lib \"/pdk/sky/libs.tech/ngspice/sky.lib.spice\" ff"),
+        "expected quoted .lib rewritten, got:\n{rewritten}"
+    );
+    assert!(
+        rewritten.contains(".lib /pdk/other/corner_models.lib ff"),
+        "expected unquoted .lib rewritten, got:\n{rewritten}"
+    );
+    assert!(!rewritten.contains(".TEMP 25"));
+    assert!(rewritten.contains(".temp -40"));
+    assert!(rewritten.contains(".param r_scale=0.85 vdd_val=1.98"));
+    assert!(rewritten.contains(".option abstol=1e-12 reltol=1e-4"));
+
+    // Cards must appear before `.end`.
+    let temp_pos = rewritten.find(".temp -40").ok_or("missing .temp")?;
+    let end_pos = rewritten.find(".end").ok_or("missing .end")?;
+    assert!(temp_pos < end_pos);
+
+    // Also verifies injection before `.control` when `.temp` was absent.
+    let ctrl_deck = "* Ctrl\nV1 a 0 1\n.control\nop\n.endc\n.end\n";
+    let mut ss = CornerSpec::new("ss");
+    ss.temp_c = Some(125.0);
+    let rewritten_ctrl = apply_corner_to_deck(ctrl_deck, &ss)?;
+    let ss_temp = rewritten_ctrl
+        .find(".temp 125")
+        .ok_or("missing .temp 125")?;
+    let ctrl_pos = rewritten_ctrl.find(".control").ok_or("missing .control")?;
+    assert!(ss_temp < ctrl_pos);
+    Ok(())
+}
+
+#[test]
+fn validate_corners_and_apply_reject_unsafe_directives_and_invalid_fields() {
+    // Unsafe `.control` / `shell` in extra_directives
+    let mut unsafe_shell = CornerSpec::new("bad_shell");
+    unsafe_shell
+        .extra_directives
+        .push(".control\nshell whoami\n.endc".to_owned());
+    assert!(matches!(
+        validate_corners(&[unsafe_shell.clone()]),
+        Err(SimError::UnsafeDeck(_))
+    ));
+    assert!(matches!(
+        apply_corner_to_deck("* ok\n.op\n.end\n", &unsafe_shell),
+        Err(SimError::UnsafeDeck(_))
+    ));
+
+    // Backtick command injection inside `.control`
+    let mut unsafe_backtick = CornerSpec::new("bad_tick");
+    unsafe_backtick
+        .extra_directives
+        .push(".control\necho `id`\n.endc".to_owned());
+    assert!(matches!(
+        validate_corners(&[unsafe_backtick]),
+        Err(SimError::UnsafeDeck(_))
+    ));
+
+    // Bang shell escape inside `.control`
+    let mut unsafe_bang = CornerSpec::new("bad_bang");
+    unsafe_bang
+        .extra_directives
+        .push(".control\n!rm -rf /tmp/x\n.endc".to_owned());
+    assert!(matches!(
+        validate_corners(&[unsafe_bang]),
+        Err(SimError::UnsafeDeck(_))
+    ));
+
+    // Unsafe lib_section or parameter value
+    let mut bad_sec = CornerSpec::new("bad_sec");
+    bad_sec.lib_section = Some("tt;shell id".to_owned());
+    assert!(matches!(
+        validate_corners(&[bad_sec]),
+        Err(SimError::InvalidConfig(_))
+    ));
+
+    let mut bad_param = CornerSpec::new("bad_param");
+    bad_param
+        .params
+        .insert("vdd".to_owned(), "1.8`id`".to_owned());
+    assert!(matches!(
+        validate_corners(&[bad_param]),
+        Err(SimError::InvalidConfig(_))
+    ));
+
+    // Out-of-range temperature
+    let mut bad_temp = CornerSpec::new("bad_temp");
+    bad_temp.temp_c = Some(-300.0);
+    assert!(matches!(
+        validate_corners(&[bad_temp]),
+        Err(SimError::InvalidConfig(_))
+    ));
+
+    // Empty corner name
+    let empty_name = CornerSpec::new("   ");
+    assert!(matches!(
+        validate_corners(&[empty_name]),
+        Err(SimError::InvalidConfig(_))
+    ));
+
+    // Too many corners (> MAX_CORNERS)
+    let too_many: Vec<CornerSpec> = (0..=MAX_CORNERS)
+        .map(|i| CornerSpec::new(format!("c{i}")))
+        .collect();
+    assert!(matches!(
+        validate_corners(&too_many),
+        Err(SimError::LimitExceeded(_))
+    ));
+}

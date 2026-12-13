@@ -1,0 +1,163 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+use super::*;
+use crate::sim::test_fixtures::{MockSimBackend, sample_ascii_multiplot};
+use ferroschem_verify::{Tool, ToolOutput, ToolRequest, VerifyError};
+
+/// A PDK, a layout with a cell `sub` placed at (1, 0) um, and a Magic that finds one violation.
+#[derive(Debug)]
+struct FakeTools;
+
+impl ToolHost for FakeTools {
+    fn read_file(&self, path: &str, _max: usize) -> Result<Vec<u8>, VerifyError> {
+        match path {
+            "/d/top.mag" => {
+                Ok(b"magic\ntech sky130A\n<< metal1 >>\nrect 0 0 100 200\n<< end >>\n".to_vec())
+            }
+            p if p.ends_with("sky130A_setup.tcl") => Ok(b"lappend devices rpoly".to_vec()),
+            _ => Err(VerifyError::File {
+                path: path.to_owned(),
+                reason: "no such file".to_owned(),
+            }),
+        }
+    }
+    fn resolve(&self, path: &str) -> Option<String> {
+        (path.starts_with("/d/")
+            || path == "/pdk"
+            || path == "/pdk/sky130A/libs.tech"
+            || path.ends_with("sky130A.magicrc")
+            || path.ends_with("sky130A_setup.tcl"))
+        .then(|| path.to_owned())
+    }
+    fn list_dir(&self, path: &str) -> Vec<String> {
+        if path == "/pdk" {
+            vec!["sky130A".to_owned()]
+        } else {
+            Vec::new()
+        }
+    }
+    fn var(&self, name: &str) -> Option<String> {
+        (name == "PDK_ROOT").then(|| "/pdk".to_owned())
+    }
+    fn run(&self, request: &ToolRequest) -> Result<ToolOutput, VerifyError> {
+        let files: Vec<(&str, &str)> = match request.tool {
+            Tool::Netgen => vec![
+                (
+                    "comp.out",
+                    "Final result: Circuits match uniquely.\nProperty errors were found.\n",
+                ),
+                (
+                    "comp.json",
+                    r#"[{"name":["top","top"],"devices":[[["r",1]],[["r",1]]],"nets":[2,2],
+                        "properties":[[["r:0",[["value","1k"]]],["r:1",[["value","2k"]]]]]}]"#,
+                ),
+            ],
+            _ if request.outputs.iter().any(|o| o == "layout.spice") => vec![
+                ("ferroschem_result.txt", "done\n"),
+                (
+                    "layout.spice",
+                    ".subckt top a b\nR0 a b rpoly w=1 l=2\n.ends\n",
+                ),
+            ],
+            _ => vec![(
+                "ferroschem_result.txt",
+                "rule\tMetal1 width < 0.14um (met1.1)\nbox\t0\t0\t0.1\t1\ndone\n",
+            )],
+        };
+        Ok(ToolOutput {
+            exit_code: Some(0),
+            log: String::new(),
+            files: files
+                .into_iter()
+                .map(|(n, t)| (n.to_owned(), t.as_bytes().to_vec()))
+                .collect(),
+            duration_ms: 1,
+        })
+    }
+}
+
+#[test]
+fn drc_reports_rules_and_marks_them_in_the_picture() -> Result<(), EngineError> {
+    let mut s = Session::new();
+    let params = json!({ "layout": "/d/top.mag" });
+    assert!(s.execute("verify.drc.magic", &params).is_err(), "no tools");
+    s.set_tool_host(Some(Arc::new(FakeTools)));
+    let history = s.history().len();
+    let report = s.execute("verify.drc.magic", &params)?;
+    assert_eq!(report.get("status"), Some(&json!("violations")));
+    assert_eq!(report.pointer("/rules/0/rule"), Some(&json!("met1.1")));
+    assert_eq!(s.history().len(), history);
+    assert_eq!(s.loaded_layout().map(|l| l.markers.len()), Some(1));
+    for bad in [
+        json!({ "layout": "/d/top.mag", "timeout_s": 0 }),
+        json!({ "layout": "/d/top.mag", "pdk": "nope" }),
+        json!({ "layout": "/d/top.mag", "deck_options": { "a b": 1 } }),
+    ] {
+        assert!(s.execute("verify.drc.magic", &bad).is_err(), "{bad}");
+    }
+    // The KLayout decks need a GDSII file.
+    assert!(s.execute("verify.drc.klayout", &params).is_err());
+    Ok(())
+}
+
+#[test]
+fn lvs_names_the_schematic_instance_that_differs() -> Result<(), EngineError> {
+    let mut s = Session::new();
+    s.set_tool_host(Some(Arc::new(FakeTools)));
+    s.execute("doc.new", &json!({ "name": "top.sch" }))?;
+    s.execute(
+        "sch.instance.place",
+        &json!({ "symbol": "devices/res.sym", "pos": [0, 0], "props": { "name": "R1", "value": "2k" } }),
+    )?;
+    let history = s.history().len();
+    let report = s.execute("verify.lvs.run", &json!({ "layout": "/d/top.mag" }))?;
+    assert_eq!(report.get("status"), Some(&json!("mismatch")), "{report}");
+    assert_eq!(
+        report.pointer("/differences/0/instance"),
+        Some(&json!("R1"))
+    );
+    assert_eq!(s.history().len(), history);
+
+    // A symbol nobody can find means the two circuits were not compared completely.
+    s.execute(
+        "sch.instance.place",
+        &json!({ "symbol": "ghost.sym", "pos": [200, 0], "props": { "name": "x9" } }),
+    )?;
+    let report = s.execute("verify.lvs.run", &json!({ "layout": "/d/top.mag" }))?;
+    assert!(report.to_string().contains("ghost.sym"), "{report}");
+    Ok(())
+}
+
+#[test]
+fn extraction_runs_the_testbench_with_and_without_the_wires() -> Result<(), EngineError> {
+    let mut s = Session::new();
+    s.set_tool_host(Some(Arc::new(FakeTools)));
+    let extracted = s.execute("verify.pex.extract", &json!({ "layout": "/d/top.mag" }))?;
+    assert_eq!(extracted.get("complete"), Some(&json!(true)), "{extracted}");
+    assert!(
+        s.layout_netlist()
+            .is_some_and(|n| n.contains("R0 a b rpoly"))
+    );
+
+    let deck = "* tb\n.subckt top b a\nR1 a b 1k\n.ends\nV1 in 0 1\nX1 0 in top\n.op\n.end\n";
+    let params = json!({ "layout": "/d/top.mag", "deck": deck });
+    assert!(
+        s.execute("verify.pex.simulate", &params).is_err(),
+        "no simulator"
+    );
+    s.set_sim_backend(Some(Box::new(MockSimBackend {
+        raw: sample_ascii_multiplot().into_bytes(),
+    })));
+    let report = s.execute("verify.pex.simulate", &params)?;
+    assert_eq!(report.pointer("/runs/1/run"), Some(&json!("layout")));
+    let labels: Vec<_> = s
+        .sim_dataset()
+        .map(|d| d.plots.iter().map(|p| p.corner.clone()).collect())
+        .unwrap_or_default();
+    assert_eq!(labels.len(), 4);
+    assert!(labels.contains(&Some("schematic".to_owned())), "{labels:?}");
+
+    // A testbench that never uses the cell would give two equal results.
+    let other = json!({ "layout": "/d/top.mag", "deck": "* tb\nV1 in 0 1\n.op\n.end\n" });
+    assert!(s.execute("verify.pex.simulate", &other).is_err());
+    Ok(())
+}
