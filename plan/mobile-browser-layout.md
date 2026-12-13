@@ -1,8 +1,9 @@
 # Plan: FerroSchem in a Phone Browser
 
-Status: **plan only, not started (asked for by the user, 2026-12-13).** No app code has changed.
-Building starts only after the user says yes to this plan and answers, or accepts the defaults
-for, the open questions at the end.
+Status: **phase 1 built (2026-12-13), not yet checked by the user on a phone.** The user said yes
+to this plan on 2026-12-13 with the defaults of the open questions at the end, asked for open
+full-screen pages to show as tabs (section 3), and asked for the work to go on
+`refactor/ui-components`. Phases 2 to 7 wait for the user.
 
 ## Why
 FerroSchem runs on the desktop, natively on every platform, and as a web build on laptops and
@@ -92,7 +93,8 @@ else opens as a sheet over the canvas and closes again.
 - **Side cards → bottom sheets:** Browser and Inspector open as sheets that rise from the bottom
   with three stops (a peek strip, half screen, full screen) and a grip to drag between them. The
   edge tabs go. Properties on the selection bar, or a double tap on a part, opens the Inspector.
-  Only one sheet is open at a time.
+  ERC results and Find/Replace open as sheets too, so the canvas stays in view while the user
+  steps through their results. Only one sheet is open at a time.
 - **Menus and context menus → action sheets:** a full-width list of 48 pt rows rising from the
   bottom, with a Cancel row. One new component, `components/sheet.rs`, draws every sheet, built on
   `Overlay` so the `ui-components` guard still holds.
@@ -101,8 +103,14 @@ else opens as a sheet over the canvas and closes again.
   netlist preview, component picker, property editors with many fields) opens as a **full-screen
   page** with a title row, a Back button and the main action on the right.
 - **Floating windows → full-screen pages:** schematic windows, the script console, the netlist
-  preview and the waveform viewer each take the whole screen when opened, one at a time, with Back
-  to the canvas. Several windows side by side stay a desktop and tablet feature.
+  preview, the waveform viewer and the assistant (which needs the keyboard) each take the whole
+  screen when opened, with Back to the canvas. Several windows side by side stay a desktop and
+  tablet feature.
+- **Several pages open → page tabs (user, 2026-12-13):** when more than one full-screen page is
+  open, say the waveform viewer and the console, a strip of tabs under the top bar names each open
+  page, with the canvas as the first tab. A tap switches pages, a swipe along the strip scrolls it,
+  and each tab has a close button with a 44 pt hit area. The pages keep their state while hidden.
+  Bottom sheets stay one at a time and open over whichever page is showing.
 - **Status bar:** off in the phone class; the save dot in the top bar carries its main message.
 - **Toasts:** full width at the top, under the top bar, so they never cover the dock.
 - **Home:** one column. The menu becomes a row of tabs under the top bar (Recent, Examples,
@@ -182,6 +190,23 @@ show as they do today; editing notes by text follows section 5.
 - The status bar and the Keyboard shortcuts page.
 - The read-only layout viewer from M11 opens for viewing; its tool panels stay larger-screen only.
 
+## Built in phase 1 (2026-12-13, on `refactor/ui-components`)
+- `crates/ui-egui/src/style/layout.rs`: `SizeClass` (phone below 600 pt wide or 480 pt tall) and
+  `InputMode` (touch from any touch event, pointer again on a mouse move or wheel turn without
+  one), set every frame in `app/frame.rs` and kept in the context for widgets to read.
+- Touch mode: body text 2 pt bigger (15 pt at the default size, at most 17 pt), labels at least
+  12 pt, a 44 pt top bar, wider gaps and an 11 pt reach around every widget, so egui's closest
+  widget hit test gives a 22 pt button taps over about 44 pt. Not saved with the preferences.
+- Phone top bar: Theme, the assistant, the console and Preferences move into one More menu
+  (`shell/top_more.rs`), and Save stays in the File menu, so the tabs and New Tab keep their room;
+  at 360 pt nothing overlaps.
+- A phone-class window collapses both side cards, also when held sideways.
+- Web page: `100dvh` height, notch and home-indicator padding, `touch-action: none` on the canvas,
+  no long-press callout, text selection or pull-to-refresh, both orientations in the manifest,
+  and touch mode from the first frame when the browser's main pointer is a finger.
+- Not done in phase 1 and planned later: the 44 pt hit area for icons drawn inside custom
+  widgets (toolbar card, zoom pill), canvas gestures (phase 2) and everything after.
+
 ## Phases
 Each phase is usable on its own and leaves the regular layout as it is. Rough order:
 
@@ -209,7 +234,7 @@ canvas pans and does not select in touch mode; a long press opens the context sh
 gesture cancels a started one-finger move without an edit left behind; a wire drawn by taps joins
 the pin it ends on.
 
-## Open questions for the user (with the default taken if there is no answer)
+## Open questions (the user accepted every default, 2026-12-13)
 1. **Full editing on phones, or viewing first?** Default: full editing, built in the order above,
    so viewing a design works after phases 1 and 2.
 2. **One finger on empty canvas: pan or selection box?** Default: pan; the selection box is a

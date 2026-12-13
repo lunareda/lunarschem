@@ -252,6 +252,23 @@ pub fn is_browser_online() -> bool {
     }
 }
 
+/// `true` when the browser's main pointer is a finger, as on phones and
+/// tablets (the CSS `(pointer: coarse)` media query).
+/// Always returns `false` on non-`wasm32` hosts.
+#[must_use]
+pub fn has_coarse_pointer() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    {
+        web_sys::window()
+            .and_then(|w| w.match_media("(pointer: coarse)").ok().flatten())
+            .is_some_and(|query| query.matches())
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        false
+    }
+}
+
 /// RAII listener that wakes `egui` immediately when the browser transitions online/offline.
 pub struct OnlineStatusGuard {
     #[cfg(target_arch = "wasm32")]

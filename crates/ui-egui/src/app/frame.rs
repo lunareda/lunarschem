@@ -29,6 +29,7 @@ use crate::shell::{
     show_bottom_nav_pill, show_floating_ribbon, show_history_scrubber, show_status_bar,
     show_top_app_bar,
 };
+use crate::style::layout::{InputMode, SizeClass};
 use crate::style::theme::UiTheme;
 
 impl FerroSchemUi {
@@ -120,6 +121,10 @@ impl FerroSchemUi {
         self.settle_document_panels();
         self.sync_from_revision();
 
+        self.input_mode = ctx.input(|i| self.input_mode.after(&i.raw.events));
+        self.input_mode.store(ctx);
+        self.typography.touch = self.input_mode == InputMode::Touch;
+
         let theme = UiTheme::from_id(self.theme_id);
         theme.apply(ctx);
         self.typography.apply(ctx);
@@ -188,7 +193,10 @@ impl FerroSchemUi {
         let docked = show_docks(self, ctx, theme, layout);
 
         let (canvas_rect_captured, indexed) = self.show_canvas(ctx, docked, layout);
-        self.collapse_side_cards_when_narrow(canvas_rect_captured.width());
+        self.collapse_side_cards_when_narrow(
+            canvas_rect_captured.width(),
+            SizeClass::of_ctx(ctx) == SizeClass::Phone,
+        );
 
         show_empty_canvas_hint(self, ctx, theme, canvas_rect_captured, layout);
         show_floating_ribbon(self, ctx, theme, canvas_rect_captured, layout);

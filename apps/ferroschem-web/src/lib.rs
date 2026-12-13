@@ -43,7 +43,8 @@ mod wasm_entry {
     use crate::file_io::WebPickedFile;
     use crate::pwa::{
         BeforeUnloadGuard, OnlineStatusGuard, derive_persistence_status,
-        derive_web_environment_status, is_browser_online, should_warn_before_unload,
+        derive_web_environment_status, has_coarse_pointer, is_browser_online,
+        should_warn_before_unload,
     };
 
     static BRIDGE: OnceLock<SharedBridge> = OnceLock::new();
@@ -70,6 +71,10 @@ mod wasm_entry {
             let mut ui = FerroSchemUi::new();
             ui.clock = || (js_sys::Date::now() / 1000.0) as u64;
             ui.enable_web_sim();
+            // A phone or tablet starts with touch sizes, before its first touch.
+            if has_coarse_pointer() {
+                ui.input_mode = ferroschem_ui_egui::InputMode::Touch;
+            }
             hosts.storage.request_bootstrap(&ui);
             hosts.runtime_probe.trigger_probe();
             let online = is_browser_online();

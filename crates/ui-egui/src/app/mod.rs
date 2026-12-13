@@ -201,6 +201,8 @@ pub struct FerroSchemUi {
     /// The canvas the schematic was last fitted to.
     pub(crate) fitted_canvas: Option<Rect>,
     pub(crate) last_narrow_viewport: bool,
+    /// Fingers or a mouse, from the last input (see `style::layout`).
+    pub input_mode: crate::style::layout::InputMode,
     pub(crate) active_tab_id: u64,
     pub(crate) tabs: Vec<TabSlot>,
     pub(crate) active_tab: usize,
@@ -343,6 +345,7 @@ impl FerroSchemUi {
             refit_on_viewport_change: true,
             fitted_canvas: None,
             last_narrow_viewport: false,
+            input_mode: crate::style::layout::InputMode::Pointer,
             active_tab_id: 1,
             tabs: vec![TabSlot::Active { id: 1 }],
             active_tab: 0,

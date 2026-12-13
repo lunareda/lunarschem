@@ -20,6 +20,7 @@ pub(crate) mod tool_actions;
 pub(crate) mod toolbar;
 pub mod toolbar_prefs;
 pub mod tools;
+pub(crate) mod top_more;
 pub(crate) mod top_sim;
 pub(crate) mod top_tabs;
 pub(crate) mod windows_ui;
@@ -38,6 +39,7 @@ use crate::app::types::{
 use crate::components::menu::menu_button;
 use crate::shell::top_tabs::show_tab_strip;
 use crate::style::icons::{IconId, icon_button, icon_label_button};
+use crate::style::layout::SizeClass;
 use crate::style::theme::UiTheme;
 use crate::style::typography::section_heading;
 
@@ -58,6 +60,9 @@ pub fn show_top_app_bar(
             let bar_width = ui.available_width();
             let compact = bar_width < 840.0;
             let ultra_compact = bar_width < 760.0;
+            // A phone gets Theme, the assistant, the console and Preferences
+            // in one More menu, so the tabs keep their room.
+            let phone = SizeClass::of_ctx(ctx) == SizeClass::Phone;
 
             // On Home, the buttons that act on a document are disabled.
             let on_home = ui_state.view == AppView::Home;
@@ -173,14 +178,18 @@ pub fn show_top_app_bar(
                     layout.register_rect("top.file", file.response.rect);
                 }
 
-                let save_tip = format!("Save [{mod_key}S]");
-                if icon_button(ui, IconId::Save, &save_tip, theme.text_primary, !on_home).clicked()
-                {
-                    ui_state.request_save();
-                }
-                layout.register("top.save");
+                // On a phone, Save stays in the File menu to leave the tabs room.
+                if !phone {
+                    let save_tip = format!("Save [{mod_key}S]");
+                    if icon_button(ui, IconId::Save, &save_tip, theme.text_primary, !on_home)
+                        .clicked()
+                    {
+                        ui_state.request_save();
+                    }
+                    layout.register("top.save");
 
-                ui.separator();
+                    ui.separator();
+                }
 
                 let undo_tip = format!("Undo [{mod_key}Z]");
                 let can_undo = !on_home && ui_state.session.is_enabled("edit.undo");
@@ -201,87 +210,91 @@ pub fn show_top_app_bar(
                 ui.separator();
 
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let gear = icon_button(
-                        ui,
-                        IconId::Gear,
-                        &format!("Preferences [{mod_key},]"),
-                        theme.text_primary,
-                        true,
-                    );
-                    if gear.clicked() {
-                        preferences_panel::toggle_preferences(ui_state);
-                    }
-                    layout.register_rect("top.preferences", gear.rect);
-
-                    let theme_resp = if compact {
-                        icon_button(
+                    if phone {
+                        top_more::show_more_menu(ui_state, ui, layout, on_home);
+                    } else {
+                        let gear = icon_button(
                             ui,
-                            IconId::Palette,
-                            &format!("UI Theme ({})", ui_state.theme_id.label()),
+                            IconId::Gear,
+                            &format!("Preferences [{mod_key},]"),
                             theme.text_primary,
                             true,
-                        )
-                    } else {
-                        icon_label_button(
-                            ui,
-                            IconId::Palette,
-                            ui_state.theme_id.label(),
-                            false,
-                            theme.text_primary,
-                        )
-                        .on_hover_text("UI Theme")
-                    };
-                    theme_menu(ui_state, ui, &theme_resp, layout);
-                    layout.register_rect("top.theme", theme_resp.rect);
-
-                    if ui_state.show_ai_features {
-                        let pending = ui_state.session.proposals().len();
-                        let label = if pending > 0 {
-                            format!("AI Assistant ({pending})")
-                        } else {
-                            "AI Assistant".to_owned()
-                        };
-                        let resp = if compact {
-                            icon_button(ui, IconId::Sparkles, &label, theme.accent, true)
-                        } else {
-                            icon_label_button(
-                                ui,
-                                IconId::Sparkles,
-                                &label,
-                                ui_state.panels.assistant.open,
-                                theme.accent,
-                            )
-                        };
-                        if resp.clicked() {
-                            ui_state.toggle_assistant_panel();
+                        );
+                        if gear.clicked() {
+                            preferences_panel::toggle_preferences(ui_state);
                         }
-                        layout.register_rect("top.ai_assistant", resp.rect);
-                    }
+                        layout.register_rect("top.preferences", gear.rect);
 
-                    // The script console works on a schematic, so the start page hides it.
-                    if !on_home {
-                        let console_resp = if compact {
+                        let theme_resp = if compact {
                             icon_button(
                                 ui,
-                                IconId::Terminal,
-                                "Toggle Script Console [Ctrl+`]",
+                                IconId::Palette,
+                                &format!("UI Theme ({})", ui_state.theme_id.label()),
                                 theme.text_primary,
                                 true,
                             )
                         } else {
                             icon_label_button(
                                 ui,
-                                IconId::Terminal,
-                                "Console",
-                                ui_state.panels.script_console.open,
+                                IconId::Palette,
+                                ui_state.theme_id.label(),
+                                false,
                                 theme.text_primary,
                             )
-                            .on_hover_text("Toggle Script Console [Ctrl+`]")
+                            .on_hover_text("UI Theme")
                         };
-                        if console_resp.clicked() {
-                            ui_state.toggle_script_console();
+                        theme_menu(ui_state, ui, &theme_resp, layout);
+                        layout.register_rect("top.theme", theme_resp.rect);
+
+                        if ui_state.show_ai_features {
+                            let pending = ui_state.session.proposals().len();
+                            let label = if pending > 0 {
+                                format!("AI Assistant ({pending})")
+                            } else {
+                                "AI Assistant".to_owned()
+                            };
+                            let resp = if compact {
+                                icon_button(ui, IconId::Sparkles, &label, theme.accent, true)
+                            } else {
+                                icon_label_button(
+                                    ui,
+                                    IconId::Sparkles,
+                                    &label,
+                                    ui_state.panels.assistant.open,
+                                    theme.accent,
+                                )
+                            };
+                            if resp.clicked() {
+                                ui_state.toggle_assistant_panel();
+                            }
+                            layout.register_rect("top.ai_assistant", resp.rect);
                         }
-                        layout.register_rect("top.script_console", console_resp.rect);
+
+                        // The script console works on a schematic, so the start page hides it.
+                        if !on_home {
+                            let console_resp = if compact {
+                                icon_button(
+                                    ui,
+                                    IconId::Terminal,
+                                    "Toggle Script Console [Ctrl+`]",
+                                    theme.text_primary,
+                                    true,
+                                )
+                            } else {
+                                icon_label_button(
+                                    ui,
+                                    IconId::Terminal,
+                                    "Console",
+                                    ui_state.panels.script_console.open,
+                                    theme.text_primary,
+                                )
+                                .on_hover_text("Toggle Script Console [Ctrl+`]")
+                            };
+                            if console_resp.clicked() {
+                                ui_state.toggle_script_console();
+                            }
+                            layout.register_rect("top.script_console", console_resp.rect);
+                        }
                     }
 
                     if let Some(status) = ui_state.persistence_status.as_ref() {

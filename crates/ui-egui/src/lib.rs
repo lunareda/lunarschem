@@ -70,6 +70,7 @@ pub use script::console::{
 pub use shell::native_menu::{NativeCommand, NativeItem, NativeMenu};
 pub use sim::panel::{SimUiState, analysis_mode_label};
 pub use style::icons::IconId;
+pub use style::layout::{InputMode, SizeClass};
 pub use style::theme::{UiTheme, UiThemeId};
 pub use style::typography::{
     CodeFontFamily, DEFAULT_CODE_FONT_SIZE, DEFAULT_UI_FONT_SIZE, MAX_CODE_FONT_SIZE,

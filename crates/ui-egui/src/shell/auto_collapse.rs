@@ -196,12 +196,14 @@ impl FerroSchemUi {
         self.side_docks = docks;
     }
 
-    /// Collapse the floating side cards when the canvas becomes narrow.
-    pub(crate) fn collapse_side_cards_when_narrow(&mut self, canvas_width: f32) {
-        let is_narrow = canvas_width < NARROW_CANVAS;
+    /// Collapse the floating side cards when the canvas becomes narrow, or
+    /// the window becomes a phone's: a phone held sideways is wide but too
+    /// short for open cards beside the canvas.
+    pub(crate) fn collapse_side_cards_when_narrow(&mut self, canvas_width: f32, phone: bool) {
+        let is_narrow = phone || canvas_width < NARROW_CANVAS;
         if is_narrow && !self.last_narrow_viewport {
             for (index, (id, _)) in PAIRS.into_iter().enumerate() {
-                let wanted = id == PanelId::Inspector || canvas_width < TINY_CANVAS;
+                let wanted = phone || id == PanelId::Inspector || canvas_width < TINY_CANVAS;
                 if wanted && self.panels.placement(id) == PanelPlacement::Floating {
                     // A card already collapsed here keeps the choice behind that.
                     let chosen = self.chosen_collapsed(index, id);

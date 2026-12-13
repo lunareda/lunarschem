@@ -5,8 +5,8 @@
 use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect};
 use ferroschem_core::LayerRole;
 use ferroschem_ui_egui::{
-    AppView, FerroSchemUi, HomeSection, NetlistExportFormat, PlatformRequest, WaveformViewMode,
-    builtin_samples,
+    AppView, FerroSchemUi, HomeSection, InputMode, NetlistExportFormat, PlatformRequest,
+    WaveformViewMode, builtin_samples,
 };
 
 fn run_frame(
@@ -424,6 +424,104 @@ fn narrow_640x740_top_bar_controls_and_tabs_do_not_overlap() -> Result<(), &'sta
         }
     }
     Ok(())
+}
+
+#[test]
+fn phone_top_bar_moves_its_right_buttons_into_more_and_keeps_new_tab_clear()
+-> Result<(), &'static str> {
+    // At 360 pt the tab's close button sat over Run and New Tab under the
+    // console button, out of reach (2026-12-13).
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    let rc = builtin_samples()
+        .iter()
+        .find(|s| s.id == "rc_lowpass")
+        .ok_or("missing rc_lowpass sample")?;
+    app.load_sample(rc);
+    app.set_show_ai_features(true);
+    // A phone draws with touch sizes.
+    app.input_mode = InputMode::Touch;
+    for _ in 0..3 {
+        run_frame(&mut app, &ctx, default_input(360.0, 800.0));
+    }
+
+    let rects = &app.last_layout.control_rects;
+    let more = rects.get("top.more").copied().ok_or("missing top.more")?;
+    let new_tab = rects
+        .get("top.tab.new")
+        .copied()
+        .ok_or("missing top.tab.new")?;
+    let screen = egui::Rect::from_min_max(Pos2::ZERO, Pos2::new(360.0, 800.0));
+    assert!(screen.contains_rect(more) && screen.contains_rect(new_tab));
+    for (key, rect) in rects.iter().filter(|(k, _)| k.starts_with("top.")) {
+        if key.starts_with("top.tab") || key.starts_with("top.theme.") {
+            continue;
+        }
+        assert!(
+            !rect.intersect(new_tab).is_positive(),
+            "`{key}` ({rect:?}) covers New Tab ({new_tab:?})"
+        );
+    }
+    // Their buttons live in the More menu on a phone.
+    assert!(!rects.contains_key("top.theme"));
+    assert!(!rects.contains_key("top.preferences"));
+    Ok(())
+}
+
+#[test]
+fn sideways_phone_collapses_both_side_cards() -> Result<(), &'static str> {
+    // An 844x390 phone is wider than the narrow-canvas limit, so both cards
+    // opened over a canvas only 316 pt tall (2026-12-13).
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    let rc = builtin_samples()
+        .iter()
+        .find(|s| s.id == "rc_lowpass")
+        .ok_or("missing rc_lowpass sample")?;
+    app.load_sample(rc);
+    run_frame(&mut app, &ctx, default_input(844.0, 390.0));
+    run_frame(&mut app, &ctx, default_input(844.0, 390.0));
+    assert!(
+        app.panels.browser.collapsed,
+        "Browser must collapse on a sideways phone"
+    );
+    assert!(
+        app.panels.inspector.collapsed,
+        "Inspector must collapse on a sideways phone"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_touch_switches_to_touch_mode_and_a_mouse_move_switches_back() {
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    run_frame(&mut app, &ctx, default_input(800.0, 600.0));
+    assert_eq!(app.input_mode, InputMode::Pointer);
+
+    let mut touch = default_input(800.0, 600.0);
+    touch.events.push(Event::Touch {
+        device_id: egui::TouchDeviceId(1),
+        id: egui::TouchId(1),
+        phase: egui::TouchPhase::Start,
+        pos: Pos2::new(400.0, 300.0),
+        force: None,
+    });
+    touch
+        .events
+        .push(Event::PointerMoved(Pos2::new(400.0, 300.0)));
+    run_frame(&mut app, &ctx, touch);
+    assert_eq!(app.input_mode, InputMode::Touch);
+    assert!(app.typography.touch, "touch mode must reach the typography");
+    assert!(app.typography.base_size() > app.typography.sanitized().ui_size);
+
+    let mut mouse = default_input(800.0, 600.0);
+    mouse
+        .events
+        .push(Event::PointerMoved(Pos2::new(410.0, 300.0)));
+    run_frame(&mut app, &ctx, mouse);
+    assert_eq!(app.input_mode, InputMode::Pointer);
+    assert!(!app.typography.touch);
 }
 
 #[test]
