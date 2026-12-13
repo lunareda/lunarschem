@@ -92,6 +92,26 @@ pub(crate) fn show_pane_mode_menu(
             state.group_lanes_into_bus(pane_idx);
             ui.close_menu();
         }
+        // A bus lane opens this menu, not the trace menu, so its ungroup lives here too.
+        let buses: Vec<(usize, String)> = state
+            .panes
+            .get(pane_idx)
+            .map(|p| {
+                p.traces
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, t)| !t.bus.is_empty())
+                    .map(|(i, t)| (i, t.label.clone().unwrap_or_else(|| t.expr.clone())))
+                    .collect()
+            })
+            .unwrap_or_default();
+        // Highest index first, so each split leaves the others' indices as they were.
+        for (trace_idx, name) in buses.into_iter().rev() {
+            if ui.button(format!("Ungroup {name}")).clicked() {
+                state.ungroup_bus(pane_idx, trace_idx);
+                ui.close_menu();
+            }
+        }
     }
 }
 

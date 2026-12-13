@@ -115,6 +115,12 @@ pub fn paint_waveform_canvas(
                 FontId::proportional(body_sz * 0.92),
                 ui_theme.danger,
             );
+            // Keep the pane menu so the pane can still be cleared or deleted.
+            let pane = state.active_pane_idx.unwrap_or(0);
+            response.context_menu(|ui| {
+                mark_menu_open(ui.ctx());
+                show_waveform_context_menu(ui, state, plot, ContextZone::Pane(pane));
+            });
             return WaveformCanvasOutput {
                 canvas_rect: rect,
                 hovered_x: None,
@@ -512,7 +518,7 @@ fn paint_layout_into_egui(
             }
         }
 
-        if pane.polylines.is_empty() {
+        if pane.polylines.is_empty() && pane.lanes.is_empty() {
             let wrap_w = (pane_rect.width() - 24.0).max(120.0);
             let galley = painter.layout(
                 "Empty pane: click a signal, probe a net, or right-click to add a trace".to_owned(),

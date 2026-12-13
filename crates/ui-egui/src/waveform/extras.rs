@@ -4,7 +4,7 @@
 
 use ferroschem_waveform::{PaneMode, Radix};
 
-use crate::waveform::state::{WaveformTraceConfig, WaveformUiState};
+use crate::waveform::state::{WaveformPaneConfig, WaveformTraceConfig, WaveformUiState};
 
 /// Two horizontal cursors on one pane, at left-axis values. Values that are not finite are
 /// placed at a third and two thirds of the pane's range when it is next drawn.
@@ -21,6 +21,9 @@ pub struct WaveformExtras {
     pub dragging_y_cursor: Option<&'static str>,
     /// A note being dragged, by its index in the notes list.
     pub dragging_note: Option<usize>,
+    /// From the pointer to the dragged note's point when it was grabbed, so the note keeps its
+    /// place under the pointer instead of jumping to it.
+    pub note_grab_offset: egui::Vec2,
     /// A note whose text is being edited, with the text so far.
     pub editing_note: Option<(usize, String)>,
     /// The plot index of the sweep curve picked on the plot; the others are drawn faint.
@@ -47,6 +50,7 @@ impl WaveformUiState {
     pub fn set_pane_mode(&mut self, ui_pane: usize, mode: PaneMode) {
         if let Some(pane) = self.panes.get_mut(ui_pane) {
             pane.mode = mode;
+            pane.split_buses_outside_lanes();
             pane.y_range = None;
             pane.right_y_range = None;
         }
@@ -95,10 +99,16 @@ impl WaveformUiState {
 
     /// Split a bus lane back into its one-bit lanes.
     pub fn ungroup_bus(&mut self, ui_pane: usize, trace: usize) {
-        let Some(pane) = self.panes.get_mut(ui_pane) else {
-            return;
-        };
-        let Some(bus) = pane
+        if let Some(pane) = self.panes.get_mut(ui_pane) {
+            pane.ungroup_bus(trace);
+        }
+    }
+}
+
+impl WaveformPaneConfig {
+    /// Split the bus at `trace` back into its one-bit traces, in its place.
+    pub fn ungroup_bus(&mut self, trace: usize) {
+        let Some(bus) = self
             .traces
             .get(trace)
             .filter(|t| !t.bus.is_empty())
@@ -106,12 +116,22 @@ impl WaveformUiState {
         else {
             return;
         };
-        pane.traces.remove(trace);
+        self.traces.remove(trace);
         for (offset, name) in bus.bus.into_iter().enumerate() {
-            pane.traces.insert(
-                (trace + offset).min(pane.traces.len()),
+            self.traces.insert(
+                (trace + offset).min(self.traces.len()),
                 WaveformTraceConfig::new(name),
             );
+        }
+    }
+
+    /// A bus exists only as a lane: any other pane plots its bits one by one.
+    pub fn split_buses_outside_lanes(&mut self) {
+        if matches!(self.mode, PaneMode::Lanes { .. }) {
+            return;
+        }
+        while let Some(trace) = self.traces.iter().position(|t| !t.bus.is_empty()) {
+            self.ungroup_bus(trace);
         }
     }
 }

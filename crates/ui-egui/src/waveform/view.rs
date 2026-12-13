@@ -187,11 +187,15 @@ impl WaveformView {
                     })
                     .filter(|cfg| cfg.resolves(plot))
                     .collect();
-                (!traces.is_empty()).then(|| WaveformPaneConfig {
-                    title: p.title.clone(),
-                    traces,
-                    mode: p.mode.clone(),
-                    ..WaveformPaneConfig::default()
+                (!traces.is_empty()).then(|| {
+                    let mut pane = WaveformPaneConfig {
+                        title: p.title.clone(),
+                        traces,
+                        mode: p.mode.clone(),
+                        ..WaveformPaneConfig::default()
+                    };
+                    pane.split_buses_outside_lanes();
+                    pane
                 })
             })
             .collect();

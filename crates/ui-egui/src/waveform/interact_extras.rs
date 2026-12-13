@@ -76,6 +76,11 @@ pub(crate) fn process_extra_interactions(
             .map_or(local, |p| p - origin.to_vec2());
         if let Some(idx) = note_at(&layout.notes, pressed.x, pressed.y, char_w, line_h) {
             state.extras.dragging_note = Some(idx);
+            state.extras.note_grab_offset = layout
+                .notes
+                .iter()
+                .find(|n| n.source == idx)
+                .map_or(Vec2::ZERO, |n| Pos2::new(n.x_px, n.y_px) - pressed);
         } else if let Some(label) = y_cursor_at(layout, pressed) {
             state.extras.dragging_y_cursor = Some(label);
         }
@@ -94,7 +99,8 @@ pub(crate) fn process_extra_interactions(
 
     if let Some(idx) = state.extras.dragging_note {
         if response.dragged_by(PointerButton::Primary) {
-            drag_note(state, layout, origin, idx, pos);
+            let grabbed = pos + state.extras.note_grab_offset;
+            drag_note(state, layout, origin, idx, grabbed);
             ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
         }
         if response.drag_stopped() {
