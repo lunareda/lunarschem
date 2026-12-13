@@ -1,0 +1,246 @@
+<h1>Chapter 9: Writing Verilog and VHDL</h1>
+
+<p>SPICE computes voltages. If you only want to know whether a circuit does the right thing with zeros and ones, that is far more than you need, and far slower. Digital simulators work with the zeros and ones directly, and they read other languages. The two common ones are Verilog and VHDL.</p>
+
+<p>The nets are the same nets. What changes is how they are written, and each language has its own opinions about that.</p>
+
+<h2>9.1 The example</h2>
+
+<p>We need something with buses in it. Take two rows of four inverters, one behind the other. Each bit is turned over twice, so the output is equal to the input. Such a block is a <strong>buffer</strong>, and it is used to give a weak signal more strength.</p>
+
+<figure>
+  <img class="diagram" src="../images/ch09_buf4.png" alt="Two inverters named X1[3:0] and X2[3:0] in a row, with the buses D, N and Q"/>
+  <figcaption>Figure 9.1: The block <code>buf4</code>. The two symbols stand for eight inverters.</figcaption>
+</figure>
+
+<p>In Verilog, it looks like this:</p>
+
+<pre class="code">module buf4 (
+    input  wire [3:0] D,
+    output wire [3:0] Q
+);
+  wire [3:0] N;
+
+  inv \X1[3] (.A(D[3]), .Y(N[3]));
+  inv \X1[2] (.A(D[2]), .Y(N[2]));
+  inv \X1[1] (.A(D[1]), .Y(N[1]));
+  inv \X1[0] (.A(D[0]), .Y(N[0]));
+  inv \X2[3] (.A(N[3]), .Y(Q[3]));
+  inv \X2[2] (.A(N[2]), .Y(Q[2]));
+  inv \X2[1] (.A(N[1]), .Y(Q[1]));
+  inv \X2[0] (.A(N[0]), .Y(Q[0]));
+endmodule</pre>
+
+<p>A <code>module</code> is what SPICE calls a subcircuit, and each line in the middle is one part. But several things are different, and they matter to us.</p>
+
+<h2>9.2 What is better than SPICE</h2>
+
+<h3>Pins have names</h3>
+
+<p>In <code>.A(D[3])</code>, the pin is called <code>A</code> and the net on it <code>D[3]</code>. The order of the pins makes no difference any more, and one of the worst sources of mistakes is gone. Verilog also has a short form without the names, where the order counts as in SPICE. A program that writes the file has no reason to use it.</p>
+
+<h3>Ports have directions</h3>
+
+<p>Each port is an <code>input</code>, an <code>output</code> or an <code>inout</code>. SPICE doesn't care, but here we have to say it, so the port symbols on a sheet need to know their direction. That is why most editors have three of them. If a symbol was made for SPICE only, the directions are missing. Writing <code>inout</code> for all is legal and hides mistakes, so print a warning as well.</p>
+
+<h2>9.3 What is new</h2>
+
+<h3>Nets have to be announced</h3>
+
+<p>The inner bus <code>N</code> is neither an input nor an output, and it gets a line of its own before it is used.</p>
+
+<p>What if that line is missing? For a bus, the simulator reports an error. For a single net, Verilog is generous and assumes an ordinary wire. With a typing mistake in one place, <code>mdi</code> for <code>mid</code>, you get a new wire that leads nowhere. Icarus Verilog mentions this only if warnings are switched on, and the simulation runs. Put this line at the top of every file you write:</p>
+
+<pre class="code">`default_nettype none</pre>
+
+<p>From then on, a net that wasn't announced is an error. For a file written by a program, it is a cheap check of the program itself.</p>
+
+<h3>Buses are whole again</h3>
+
+<p>Inside the netlister, a bus was taken apart into bits. Now the bits have to be collected for the announcement: somewhere there are <code>N[3]</code>, <code>N[0]</code>, <code>N[2]</code> and <code>N[1]</code>, and the file should say <code>wire [3:0] N</code>.</p>
+
+<pre class="code">/// Split "D[3]" into "D" and 3. A plain name has no number.
+pub fn split_bit(net: &amp;str) -&gt; (&amp;str, Option&lt;usize&gt;) {
+    net.strip_suffix(']')
+        .and_then(|n| n.rsplit_once('['))
+        .and_then(|(base, i)| Some((base, Some(i.parse().ok()?))))
+        .unwrap_or((net, None))
+}
+
+pub type Range = Option&lt;(usize, usize)&gt;;
+
+/// Collect bits into buses, in the order in which the names first appear.
+pub fn collect&lt;'a&gt;(
+    nets: impl Iterator&lt;Item = &amp;'a str&gt;,
+) -&gt; Result&lt;Vec&lt;(&amp;'a str, Range)&gt;, String&gt; {
+    let mut found: Vec&lt;(&amp;str, Range)&gt; = Vec::new();
+    let mut place: HashMap&lt;&amp;str, usize&gt; = HashMap::new();
+    for net in nets {
+        let (base, bit) = split_bit(net);
+        let n = *place.entry(base).or_insert_with(|| {
+            found.push((base, bit.map(|b| (b, b))));
+            found.len() - 1
+        });
+        match (&amp;mut found[n].1, bit) {
+            (Some((high, low)), Some(b)) =&gt; {
+                *high = b.max(*high);
+                *low = b.min(*low);
+            }
+            (None, None) =&gt; {}
+            _ =&gt; return Err(format!("{base} is used as a bus and as one net")),
+        }
+    }
+    Ok(found)
+}</pre>
+
+<p>If only <code>N[3]</code> and <code>N[1]</code> are used, the result is <code>[3:1]</code>. The bit in the middle is announced and never used, and that does no harm.</p>
+
+<p>The error at the end is for a sheet that has both <code>D[3]</code> and a net called plain <code>D</code>. In SPICE these are two unrelated words. In Verilog, a name is either a bus or it isn't.</p>
+
+<h3>Fixed values</h3>
+
+<p>There is no supply in a digital simulation. A pin that is tied to ground gets the constant <code>1'b0</code>, one bit with the value 0, and a pin on the supply gets <code>1'b1</code>. Our nets <code>0</code> and <code>VDD</code> have to be translated. It isn't only a matter of style, as <code>0</code> isn't a legal name for a net.</p>
+
+<h2>9.4 Names, once more</h2>
+
+<p>Verilog names consist of letters, digits, underscores and dollar signs, and begin with a letter or an underscore. <code>X1[3]</code> is not a legal name for a part. The language has a way out. A name that begins with a backslash may contain anything up to the next space:</p>
+
+<div class="math-block">\X1[3] </div>
+
+<p>The space at the end is part of the notation. Leave it out, and the bracket that follows belongs to the name.</p>
+
+<p>Then there are the words that the language has taken for itself. A net called <code>reg</code>, <code>output</code> or <code>wire</code> is fine on a schematic and a syntax error in Verilog. The backslash helps here as well.</p>
+
+<pre class="code">pub fn verilog_name(name: &amp;str) -&gt; String {
+    // A real list has about a hundred and twenty words.
+    const TAKEN: [&amp;str; 8] = [
+        "module", "input", "output", "inout", "wire", "reg", "begin", "end",
+    ];
+    let starts_well =
+        name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_');
+    let plain = name
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$');
+    if starts_well &amp;&amp; plain &amp;&amp; !TAKEN.contains(&amp;name) {
+        name.to_string()
+    } else {
+        format!("\\{name} ")
+    }
+}</pre>
+
+<h2>9.5 The writer</h2>
+
+<pre class="code">pub struct Cell {
+    pub kind: String,
+    pub name: String,
+    pub pins: Vec&lt;(String, String)&gt;,     // pin and net
+}
+
+pub struct Module {
+    pub name: String,
+    pub ports: Vec&lt;(String, &amp;'static str)&gt;, // net and direction
+    pub cells: Vec&lt;Cell&gt;,
+}
+
+fn declare(base: &amp;str, range: Range) -&gt; String {
+    match range {
+        Some((high, low)) =&gt; format!("wire [{high}:{low}] {}", verilog_name(base)),
+        None =&gt; format!("wire {}", verilog_name(base)),
+    }
+}
+
+fn use_net(net: &amp;str) -&gt; String {
+    match (net, split_bit(net)) {
+        ("0", _) =&gt; "1'b0".to_string(),
+        ("VDD", _) =&gt; "1'b1".to_string(),
+        (_, (base, Some(bit))) =&gt; format!("{}[{bit}]", verilog_name(base)),
+        _ =&gt; verilog_name(net),
+    }
+}
+
+pub fn write_verilog(m: &amp;Module) -&gt; Result&lt;String, String&gt; {
+    let directions: HashMap&lt;&amp;str, &amp;str&gt; =
+        m.ports.iter().map(|(net, d)| (split_bit(net).0, *d)).collect();
+    let ports: Vec&lt;String&gt; = collect(m.ports.iter().map(|(net, _)| net.as_str()))?
+        .into_iter()
+        .map(|(base, r)| format!("    {:&lt;6} {}", directions[base], declare(base, r)))
+        .collect();
+
+    let inside = m
+        .cells
+        .iter()
+        .flat_map(|c| c.pins.iter().map(|(_, net)| net.as_str()))
+        .filter(|net| *net != "0" &amp;&amp; *net != "VDD")
+        .filter(|net| !directions.contains_key(split_bit(net).0));
+
+    let mut out =
+        format!("module {} (\n{}\n);\n", verilog_name(&amp;m.name), ports.join(",\n"));
+    for (base, range) in collect(inside)? {
+        out += &amp;format!("  {};\n", declare(base, range));
+    }
+    out.push('\n');
+    for c in &amp;m.cells {
+        let pins: Vec&lt;String&gt; = c
+            .pins
+            .iter()
+            .map(|(pin, net)| format!(".{}({})", verilog_name(pin), use_net(net)))
+            .collect();
+        let (kind, name) = (verilog_name(&amp;c.kind), verilog_name(&amp;c.name));
+        out += &amp;format!("  {kind} {} ({});\n", name.trim_end(), pins.join(", "));
+    }
+    Ok(out + "endmodule\n")
+}</pre>
+
+<p>Given the block from the beginning of the chapter, it produces exactly the text shown there. Two checks are missing from it. It doesn't notice when the bits of one port have different directions, or when two names differ from each other in SPICE but are translated to the same thing here.</p>
+
+<h2>9.6 What goes inside an inverter</h2>
+
+<p>The file isn't complete. It uses <code>inv</code> and doesn't say what that is. In SPICE, the answer was two transistors. A digital simulator can do little with those, so somebody has to describe the behaviour:</p>
+
+<pre class="code">module inv (
+    input  wire A,
+    output wire Y
+);
+  assign Y = ~A;
+endmodule</pre>
+
+<p>This can't be worked out from the drawing. Like the transistor models in SPICE, it comes from outside, in a file or a text block that belongs to the symbol. So a symbol may need a different answer for each language: a sheet for SPICE, a piece of text for Verilog. When the netlister walks down the tree from Chapter 7, it stops wherever it finds such a text.</p>
+
+<h2>9.7 VHDL</h2>
+
+<p>The same block in VHDL, shortened to the first two of the eight parts:</p>
+
+<pre class="code">entity buf4 is
+  port (
+    D : in  std_logic_vector(3 downto 0);
+    Q : out std_logic_vector(3 downto 0)
+  );
+end entity buf4;
+
+architecture schematic of buf4 is
+  signal N : std_logic_vector(3 downto 0);
+begin
+  \X1[3]\ : entity work.inv port map (A =&gt; D(3), Y =&gt; N(3));
+  \X1[2]\ : entity work.inv port map (A =&gt; D(2), Y =&gt; N(2));
+  -- and so on
+end architecture schematic;</pre>
+
+<p>It says the same with more words. The outside of a block, its <code>entity</code>, is separate from its inside, the <code>architecture</code>. Bits are picked with round brackets. An unusual name is put between two backslashes, and there is no space to worry about. The type <code>std_logic</code> has to be fetched with two lines at the top of the file, which I left out here.</p>
+
+<p>There is one real difference, and it bites. VHDL ignores capitals, as SPICE does. <code>clk</code> and <code>CLK</code> are one name, and GHDL refuses a file that announces both. That also applies to the reserved words, and one of those is <code>out</code>. An inverter with a port called <code>OUT</code>, as we have used it since Chapter 4, is not valid VHDL. Written as <code>\OUT\</code> it is.</p>
+
+<h2>9.8 One netlister, three writers</h2>
+
+<p>After three languages, it is clear where the line runs. Finding what touches, making groups, joining by name and walking through the sheets is the same for all. It produces parts, pins and nets, with the names as the user wrote them. Each writer then takes that and deals with its own spelling, its own reserved words and its own idea of capitals.</p>
+
+<p>If you notice one of the writers asking whether two wires are connected, something has gone into the wrong place. Sooner or later, the SPICE file and the Verilog file would describe two different circuits.</p>
+
+<div class="check">
+  <div class="box-title">Exercises</div>
+  <ol>
+    <li>A sheet uses the nets <code>A[2]</code>, <code>B</code>, <code>A[5]</code> and <code>A[3]</code>, none of them ports. What does the writer announce?</li>
+    <li>How does <code>verilog_name</code> write the names <code>clk</code>, <code>2nd</code>, <code>end</code> and <code>out+</code>?</li>
+    <li>Two nets are called <code>Data</code> and <code>DATA</code>. In which of the three languages is that a problem?</li>
+    <li>The output of an inverter isn't used, and nothing is connected to the pin. What could the writer put in its place in Verilog?</li>
+  </ol>
+</div>

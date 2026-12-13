@@ -1,5 +1,7 @@
 # From Schematic to Netlist: outline
 
+All chapters are written. The outline stays as a map for later changes.
+
 How a program turns a drawing into a circuit. The reader knows basic Rust and needs no electronics
 beyond "a transistor has three or four terminals". The book stands alone: it names no project,
 file or module, and repeats the little geometry it needs.
@@ -30,3 +32,11 @@ upper (20, -30) and lower (20, 30).
 - Upper transistor (PMOS) at (100, 60), lower transistor (NMOS) at (100, 140).
 - Wires: 0 (80,60)-(80,140), 1 (40,100)-(80,100), 2 (120,90)-(120,110), 3 (120,100)-(160,100).
 - Supply symbol's pin at (120, 30), ground symbol's pin at (120, 170).
+
+## Where the results in the text come from
+
+- The waveform in chapter 8 is `data/ring.csv`, the netlist printed in that chapter simulated with ngspice 47.
+- Statements about tools were tried with ngspice 47, Icarus Verilog 14 (development version),
+  GHDL 7 (development version) and Netgen 1.5.334. Try them again when a statement is changed.
+- `make_figures.py` works out the connections in the figures with the book's own rules and stops
+  if a figure and the text disagree.

@@ -5,7 +5,7 @@ Each book stands on its own. No book assumes that the reader knows this reposito
 | Book | Status | Folder |
 |---|---|---|
 | Foundations of 2D CAD, Schematic Graphics & Rust UI | Complete | [`graphics-foundations/`](./graphics-foundations/) |
-| From Schematic to Netlist | Started, see the [outline](./schematic-to-netlist/OUTLINE.md) | [`schematic-to-netlist/`](./schematic-to-netlist/) |
+| From Schematic to Netlist | Complete ([outline](./schematic-to-netlist/OUTLINE.md)) | [`schematic-to-netlist/`](./schematic-to-netlist/) |
 
 ## Building
 
@@ -13,6 +13,7 @@ On macOS, with Python 3 and the Swift command line tools:
 
 ```sh
 python3 books/graphics-foundations/build_kepub.py
+python3 books/schematic-to-netlist/build_kepub.py
 ```
 
 `common/` holds what the books share: the e-book builder, the style sheet and the figure helper.

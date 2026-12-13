@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 300">
+<rect x="0" y="0" width="600" height="300" fill="#FFFFFF" stroke="none"/>
+<rect x="12.00" y="8.00" width="576.00" height="100.00" rx="8" fill="#FFFFFF" stroke="#000000" stroke-width="2"/>
+<text x="26.00" y="33.00" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="bold" fill="#000000" text-anchor="start">On the drawing</text>
+<line x1="60.00" y1="70.00" x2="330.00" y2="70.00" stroke="#0066CC" stroke-width="9" stroke-linecap="round"/>
+<text x="195.00" y="56.00" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="bold" fill="#0066CC" text-anchor="middle">D[3:0]</text>
+<line x1="420.00" y1="70.00" x2="540.00" y2="70.00" stroke="#0066CC" stroke-width="3" stroke-linecap="round"/>
+<text x="480.00" y="56.00" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="bold" fill="#0066CC" text-anchor="middle">D[2]</text>
+<rect x="12.00" y="118.00" width="576.00" height="172.00" rx="8" fill="#FFFFFF" stroke="#000000" stroke-width="2"/>
+<text x="26.00" y="143.00" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="bold" fill="#000000" text-anchor="start">In the circuit</text>
+<line x1="120.00" y1="162.00" x2="330.00" y2="162.00" stroke="#0066CC" stroke-width="3" stroke-linecap="round"/>
+<text x="106.00" y="167.00" font-family="Courier New, monospace" font-size="15" fill="#0066CC" text-anchor="end">D[3]</text>
+<line x1="120.00" y1="196.00" x2="330.00" y2="196.00" stroke="#007A3D" stroke-width="3" stroke-linecap="round"/>
+<text x="106.00" y="201.00" font-family="Courier New, monospace" font-size="15" font-weight="bold" fill="#007A3D" text-anchor="end">D[2]</text>
+<line x1="330.00" y1="196.00" x2="420.00" y2="196.00" stroke="#007A3D" stroke-width="2" stroke-linecap="round" stroke-dasharray="5 5"/>
+<line x1="420.00" y1="196.00" x2="540.00" y2="196.00" stroke="#007A3D" stroke-width="3" stroke-linecap="round"/>
+<text x="480.00" y="186.00" font-family="Courier New, monospace" font-size="15" font-weight="bold" fill="#007A3D" text-anchor="middle">D[2]</text>
+<line x1="120.00" y1="230.00" x2="330.00" y2="230.00" stroke="#0066CC" stroke-width="3" stroke-linecap="round"/>
+<text x="106.00" y="235.00" font-family="Courier New, monospace" font-size="15" fill="#0066CC" text-anchor="end">D[1]</text>
+<line x1="120.00" y1="264.00" x2="330.00" y2="264.00" stroke="#0066CC" stroke-width="3" stroke-linecap="round"/>
+<text x="106.00" y="269.00" font-family="Courier New, monospace" font-size="15" fill="#0066CC" text-anchor="end">D[0]</text>
+</svg>

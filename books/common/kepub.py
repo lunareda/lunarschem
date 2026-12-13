@@ -33,7 +33,7 @@ class Book:
     chapters: list[tuple[str, str, str]]
     # Draws the SVG figures before they are rendered.
     make_figures: Callable[[], None]
-    # A draft without a cover script gets no cover page.
+    # A Swift script or an SVG file. A draft without one gets no cover page.
     cover_script: Path | None = None
 
 
@@ -229,7 +229,13 @@ nav#toc a {
 
 
 def ensure_cover_png(script: Path, author: str, out_path: Path) -> None:
-    """Render cover.png with the book's own Swift script."""
+    """Render cover.png with the book's own Swift script, or from its SVG file."""
+    if script.suffix == ".svg":
+        subprocess.run(
+            ["swift", "-module-cache-path", "/tmp/swift_mod_cache", str(COMMON / "render_svg.swift"), "1", str(script), str(out_path)],
+            check=True,
+        )
+        return
     subprocess.run(
         ["swift", "-module-cache-path", "/tmp/swift_mod_cache", str(script), str(out_path), author],
         check=True,
