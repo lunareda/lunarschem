@@ -702,12 +702,12 @@ File and the tabs: the top bar (Home, File, Save, Undo and Redo, the tabs and th
 right) and the floating toolbar card under it (menu row, quick bar and context strip) sit centred
 together as one column.
 
-Width (user, 2026-12-13: "You can put a minimum and maximum range"): the bar sizes itself to its
-contents, clamped between a minimum and a maximum. Inside that range it grows and shrinks as tabs
-open and close, always centred; once it reaches the maximum it stops growing and the tab strip
-scrolls its tabs. Defaults, to tune by hand: minimum 640 pt, maximum 1280 pt or the window width
-less 32 pt, whichever is smaller. On a window narrower than the minimum, the bar fills the window
-from edge to edge, as now.
+Width (user, 2026-12-13): a minimum only, no fixed maximum. The bar sizes itself to its contents
+and stays centred as tabs open and close. It can grow up to the full window width less an edge
+margin; only once it fills that space does the tab strip scroll its tabs. It never goes below the
+minimum unless the window itself is narrower, where it fills the window less the margin. Defaults,
+to tune by hand: minimum 640 pt, edge margin 12 pt on the left and right, and the same 12 pt gap
+above the bar at the top of the window.
 
 The toolbar's fold button keeps working through its three steps (full card, menus only, folded),
 and each smaller form shrinks around its own content and stays centred.
