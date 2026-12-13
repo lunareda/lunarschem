@@ -73,6 +73,7 @@ pub use review::{BatchStep, MAX_STAGED_PROPOSALS, StagedProposal};
 pub use search::FindMatch;
 pub use selection::{SelectionMode, SelectionSet};
 pub use sim::describe_connectivity;
+pub use simulation::hdl_schematic::HdlBlock;
 pub use simulation::wave_load::{MAX_WAVE_FILE_BYTES, WaveFormat};
 
 #[derive(Debug, thiserror::Error)]

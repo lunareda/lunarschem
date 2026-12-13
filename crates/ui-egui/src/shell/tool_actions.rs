@@ -115,7 +115,8 @@ pub fn enabled(ui: &FerroSchemUi, tool: &Tool) -> Result<(), &'static str> {
         ),
         "doc.ascend" => ok(!ui.session.hier_path().is_empty(), "Already at the top"),
         "sim.run" if ui.digital_tab_active() => ok(
-            ui.digital.runs_available && !ui.digital.files.is_empty(),
+            ui.digital.runs_available
+                && (!ui.digital.files.is_empty() || ui.hdl_includes_schematic()),
             if ui.digital.runs_available {
                 "Open a testbench first"
             } else {

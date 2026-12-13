@@ -23,6 +23,7 @@ mod model;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod native;
 mod run;
+mod symbol;
 mod verilog;
 mod verilog_pre;
 mod vhdl;
@@ -35,6 +36,7 @@ pub use run::{
     MAX_TIMEOUT_MS, RUNNER_MODULE, backend_for, check_relative_path, check_untrusted_code,
     glob_match,
 };
+pub use symbol::{generate_hdl_fsym, hdl_symbol_file_name};
 pub use verilog::{VerilogReadOptions, read_verilog_modules};
 pub use verilog_pre::IncludeResolver;
 pub use vhdl::read_vhdl_entities;

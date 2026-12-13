@@ -126,6 +126,12 @@ pub struct DigitalUiState {
     /// The last find match, as a char index in the shown file.
     pub(crate) find_at: Option<usize>,
     pub show_log: bool,
+    /// The module "Make Symbol" uses; `None` takes the first that is not a testbench.
+    pub symbol_module: Option<String>,
+    /// Compile the open schematic with the sources; `None` does when it has blocks.
+    pub include_schematic: Option<bool>,
+    /// A file and line (from 1) to show once the host has read the file.
+    pub pending_reveal: Option<(String, u32)>,
 }
 
 impl DigitalUiState {
@@ -257,9 +263,16 @@ impl DigitalUiState {
     #[must_use]
     pub fn diagnostic_target(&self, diagnostic: &Diagnostic) -> Option<(usize, u32)> {
         let line = diagnostic.line?;
-        let named = diagnostic.file.as_deref()?.replace('\\', "/");
-        let index = self
-            .files
+        let index = self.find_file(diagnostic.file.as_deref()?)?;
+        Some((index, line.max(1)))
+    }
+
+    /// The open file a path names: the same path, a path ending in it, or the one
+    /// open file with that name.
+    #[must_use]
+    pub fn find_file(&self, named: &str) -> Option<usize> {
+        let named = named.replace('\\', "/");
+        self.files
             .iter()
             .position(|f| f.path == named)
             .or_else(|| {
@@ -278,8 +291,23 @@ impl DigitalUiState {
                     (Some((i, _)), None) => Some(i),
                     _ => None,
                 }
-            })?;
-        Some((index, line.max(1)))
+            })
+    }
+
+    /// Show `line` (from 1) of the open file `path` names. `false` when none is open.
+    pub fn reveal_line(&mut self, path: &str, line: u32) -> bool {
+        let Some(index) = self.find_file(path) else {
+            return false;
+        };
+        self.active = index;
+        self.find_at = None;
+        if let Some(file) = self.files.get(index) {
+            let line = line.max(1);
+            let start = line_start_char(&file.text, line);
+            self.select = Some((start, start));
+            self.last_jump = Some((file.path.clone(), line));
+        }
+        true
     }
 
     /// Show the file and line `diagnostic` points at. `false` when it points nowhere open.

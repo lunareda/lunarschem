@@ -95,6 +95,9 @@ impl FerroSchemUi {
         if let Some(index) = first {
             self.digital.active = index;
         }
+        if let Some((path, line)) = self.digital.pending_reveal.take() {
+            self.digital.reveal_line(&path, line);
+        }
         if !problems.is_empty() {
             self.report_error(problems.join("; "));
         }
@@ -134,6 +137,7 @@ impl FerroSchemUi {
             return;
         }
         let request = self.digital.run_params().and_then(|params| {
+            let params = self.with_schematic(params);
             self.session
                 .hdl_prepare(&params, !lint)
                 .map_err(|e| e.to_string())

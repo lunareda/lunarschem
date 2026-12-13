@@ -388,6 +388,21 @@ What this changes:
 - On the web, files open one at a time and save by download; Check and Run say they need the
   desktop app until phase 6 adds the Local Bridge.
 
+## Phase 4: blocks (2026-12-13)
+- Symbols are `type=hdl` with `hdl_module`, `hdl_language`, `hdl_sources` and `hdl_line`, and no
+  `verilog_format` or `vhdl_format`: the netlisters already write a symbol with no format as an
+  instance of the module named after the symbol file, which is what a block needs.
+- A run with `schematic: true` stages the schematic's netlist as
+  `ferroschem_netlist/<schematic>.v` (or `.vhd`) after the blocks' sources, reading those from
+  the project folder when they are not open. A schematic with Verilog and VHDL blocks together is
+  refused until phase 5.
+- Make Symbol is in the Digital tab (a Block row), not in the Symbol Editor; the desktop saves
+  into the project folder unless a symbol of that name is already known, when it asks where.
+- Fixed in the netlisters on the way: automatic names of open bus nets were declared with their
+  range (`wire [3:0] net1[3:0]`), and VHDL had no component declaration for `hdl` blocks. The
+  staged VHDL netlist gets the standard library when the schematic names none.
+- `ferroschem-cli hdl symbol` and `hdl lint|sim --schematic <file>`.
+
 ## Tests
 Few and meaningful, as `AGENTS.md` asks:
 - **Phase 1:** Verilog headers in both port styles, VHDL entities with vectors and generics, parameters, buses, `` `include `` within the caps;

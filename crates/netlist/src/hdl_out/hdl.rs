@@ -305,7 +305,10 @@ pub fn collect_verilog_signals(
         let clean_value = attrs.value.filter(|v| !v.trim().is_empty());
 
         if net.is_unnamed {
-            let base = net.name.strip_prefix('#').unwrap_or(&net.name).to_owned();
+            // An auto-named bus net carries its range in the name (`net1[3:0]`);
+            // the declaration takes the range separately, so keep only the base.
+            let stripped = net.name.strip_prefix('#').unwrap_or(&net.name);
+            let base = split_bus_name(stripped).0.to_owned();
             let width = net.bus_width.max(1);
             let indices = if width > 1 {
                 (0..i64::try_from(width).unwrap_or(1)).rev().collect()

@@ -69,7 +69,8 @@ fn run_properties() -> Value {
         "timeout_s": { "type": "number", "description": "Stop the simulator after this many seconds" },
         "max_dump_bytes": { "type": "integer", "minimum": 1, "description": "Stop the run when the waveform grows past this size" },
         "trusted": { "type": "boolean", "description": "Allow code that runs commands or reaches outside the run folder" },
-        "append": { "type": "boolean", "description": "Add the waveform to the results already loaded" }
+        "append": { "type": "boolean", "description": "Add the waveform to the results already loaded" },
+        "schematic": { "type": "boolean", "description": "Also compile the open schematic's netlist and the sources of the digital blocks placed on it" }
     })
 }
 
@@ -104,6 +105,14 @@ pub(crate) fn catalog() -> Vec<CommandMeta> {
             "hdl.sim.run",
             "Run a Digital Simulation",
             schema(run_properties()),
+        ),
+        meta(
+            "hdl.symbol.generate",
+            "Make a Symbol from a Module",
+            schema(json!({
+                "module": { "type": "string", "description": "Module or entity name" },
+                "register": { "type": "boolean", "description": "Add the symbol to the project's library (default true)" }
+            })),
         ),
         meta(
             "hdl.sim.status",
@@ -274,6 +283,7 @@ impl Session {
             "hdl.sim.prepare" => self.cmd_hdl_sim_prepare(params),
             "hdl.sim.run" => self.cmd_hdl_sim_run(params),
             "hdl.sim.status" => Ok(self.cmd_hdl_sim_status()),
+            "hdl.symbol.generate" => self.cmd_hdl_symbol_generate(params),
             other => Err(EngineError::UnknownCommand(other.to_owned())),
         }
     }
@@ -315,16 +325,22 @@ impl Session {
             }
             (files, sources)
         } else if let Some(dir) = optional_string(params, "project_dir")? {
-            if patterns.is_empty() {
+            // A schematic's blocks name their own sources.
+            if patterns.is_empty() && parse_bool_param(params, "schematic", false)? {
+                (Vec::new(), Vec::new())
+            } else if patterns.is_empty() {
                 return Err(invalid(
                     "give `sources` patterns or set `sources` under [digital] in ferroschem.toml",
                 ));
+            } else {
+                read_project_dir(&dir, &patterns, &include_dirs, &data)?
             }
-            read_project_dir(&dir, &patterns, &include_dirs, &data)?
+        } else if parse_bool_param(params, "schematic", false)? {
+            (Vec::new(), Vec::new())
         } else {
             return Err(invalid("expected `files` or `project_dir`"));
         };
-        if sources.is_empty() {
+        if sources.is_empty() && !parse_bool_param(params, "schematic", false)? {
             return Err(invalid("no Verilog or VHDL source matched"));
         }
         Ok(Sources {
@@ -534,9 +550,8 @@ impl Session {
         Ok(request)
     }
 
-    fn cmd_hdl_sim_prepare(&self, params: &Value) -> Result<Value, EngineError> {
-        let sources = self.hdl_sources(params)?;
-        let request = self.hdl_request(params, sources, true)?;
+    fn cmd_hdl_sim_prepare(&mut self, params: &Value) -> Result<Value, EngineError> {
+        let request = self.hdl_prepare(params, true)?;
         let files: Vec<Value> = request
             .files
             .iter()

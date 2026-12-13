@@ -57,6 +57,7 @@ struct Pressed {
     stop: bool,
     jump: Option<usize>,
     find_next: bool,
+    make_symbol: Option<String>,
 }
 
 fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
@@ -71,18 +72,25 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     let mut pressed = Pressed::default();
 
     file_toolbar(ui_state, ui, frame, phone, &mut pressed);
+    let blocks = !ui_state.hdl_blocks().is_empty();
     if ui_state.digital.files.is_empty() {
         ui.add_space(8.0);
-        let hint = ui.label(
-            RichText::new("Open Verilog or VHDL files, or start a new testbench.")
-                .color(theme.text_muted),
-        );
+        let text = if blocks {
+            "The schematic's blocks can run as they are. Open a testbench, or a module to make a symbol from."
+        } else {
+            "Open Verilog or VHDL files, or start a new testbench."
+        };
+        let hint = ui.add(egui::Label::new(RichText::new(text).color(theme.text_muted)).wrap());
         frame.layout.register_rect("digital.empty", hint.rect);
-        apply(ui_state, pressed);
-        return;
+        if !blocks {
+            apply(ui_state, pressed);
+            return;
+        }
+    } else {
+        file_tabs(ui_state, ui, frame);
     }
-    file_tabs(ui_state, ui, frame);
     setup_rows(ui_state, ui, frame);
+    block_row(ui_state, ui, frame, blocks, &mut pressed);
     run_row(ui_state, ui, frame, &mut pressed);
     find_row(ui_state, ui, frame, &mut pressed);
 
@@ -206,6 +214,8 @@ fn file_tabs(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_
 
 fn setup_rows(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     let theme = frame.theme;
+    let include_schematic = ui_state.hdl_includes_schematic();
+    let schematic_module = ui_state.session.schematic_module_name();
     let digital = &mut ui_state.digital;
     ui.horizontal_wrapped(|ui| {
         ui.label(RichText::new("Simulator").color(theme.text_muted));
@@ -226,6 +236,10 @@ fn setup_rows(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'
             };
             (Some(m.name.clone()), label)
         }));
+        if include_schematic {
+            let name = schematic_module;
+            tops.push((Some(name.clone()), format!("{name} (schematic)")));
+        }
         let top = Select::new("digital.top", &mut digital.top)
             .options(tops)
             .show(ui);
@@ -261,6 +275,62 @@ fn setup_rows(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'
     });
     if let Some(error) = &digital.modules_error {
         ui.label(RichText::new(error).small().color(theme.warning));
+    }
+}
+
+/// Make a symbol from a module, and choose whether runs compile the schematic.
+fn block_row(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut Ui,
+    frame: &mut PanelFrame<'_>,
+    blocks: bool,
+    pressed: &mut Pressed,
+) {
+    let theme = frame.theme;
+    let mut chosen = ui_state.hdl_symbol_module();
+    let modules: Vec<(Option<String>, String)> = ui_state
+        .digital
+        .modules
+        .iter()
+        .filter(|m| !m.testbench)
+        .map(|m| (Some(m.name.clone()), m.name.clone()))
+        .collect();
+    let mut include = ui_state.hdl_includes_schematic();
+    let schematic_open = ui_state.session.document.as_schematic().is_some();
+    if modules.is_empty() && !blocks {
+        return;
+    }
+    ui.horizontal_wrapped(|ui| {
+        if !modules.is_empty() {
+            ui.label(RichText::new("Block").color(theme.text_muted));
+            let pick = Select::new("digital.symbol_module", &mut chosen)
+                .options(modules)
+                .show(ui);
+            frame
+                .layout
+                .register_rect("digital.symbol_module", pick.response.rect);
+            let make = UiButton::new()
+                .icon(IconId::Plus)
+                .label("Make Symbol")
+                .tooltip("Make a schematic symbol from this module's ports and place it")
+                .show(ui, theme);
+            if make.clicked() {
+                pressed.make_symbol.clone_from(&chosen);
+            }
+            frame.layout.register_rect("digital.make_symbol", make.rect);
+        }
+        if schematic_open && blocks {
+            let check = ui
+                .checkbox(&mut include, "Include the schematic")
+                .on_hover_text("Compile the schematic's wiring of its blocks with these files");
+            frame
+                .layout
+                .register_rect("digital.include_schematic", check.rect);
+        }
+    });
+    ui_state.digital.symbol_module = chosen;
+    if blocks && include != ui_state.hdl_includes_schematic() {
+        ui_state.digital.include_schematic = Some(include);
     }
 }
 
@@ -533,5 +603,8 @@ fn apply(ui_state: &mut FerroSchemUi, pressed: Pressed) {
     }
     if pressed.find_next {
         ui_state.digital.find_next();
+    }
+    if let Some(module) = pressed.make_symbol {
+        ui_state.make_hdl_symbol(&module);
     }
 }

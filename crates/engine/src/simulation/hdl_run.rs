@@ -95,8 +95,14 @@ impl Session {
 
     /// The run `hdl.sim.run` (`run`) or `hdl.lint` would start with these parameters, for a
     /// host that starts it on a worker of its own. The editor's Digital panel uses this.
-    pub fn hdl_prepare(&self, params: &Value, run: bool) -> Result<HdlRequest, EngineError> {
-        let sources = self.hdl_sources(params)?;
+    pub fn hdl_prepare(&mut self, params: &Value, run: bool) -> Result<HdlRequest, EngineError> {
+        let mut sources = self.hdl_sources(params)?;
+        self.add_schematic_sources(params, &mut sources)?;
+        if sources.sources.is_empty() {
+            return Err(EngineError::InvalidParams(
+                "no Verilog or VHDL source to compile".into(),
+            ));
+        }
         self.hdl_request(params, sources, run)
     }
 

@@ -485,7 +485,12 @@ impl FerroSchemUi {
     }
 
     /// Descend into a hierarchical subcircuit instance by name.
+    ///
+    /// A block made from a Verilog or VHDL module opens its source in the Digital tab.
     pub fn descend_hierarchy(&mut self, instance_name: &str) -> Result<(), String> {
+        if self.open_hdl_block_source(instance_name) {
+            return Ok(());
+        }
         self.session
             .execute("hier.descend", &json!({ "instance": instance_name }))
             .map_err(|e| e.to_string())?;

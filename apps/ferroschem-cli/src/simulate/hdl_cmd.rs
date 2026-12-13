@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! `ferroschem-cli hdl`: list, check and run a project's Verilog and VHDL.
+//! `ferroschem-cli hdl`: list, check and run a project's Verilog and VHDL, and make
+//! schematic symbols from its modules.
 //!
 //! The project folder is the current one unless `--project` names another; its
 //! `ferroschem.toml` gives the `[digital]` settings, and flags add to or replace them.
+//! `--schematic` compiles a schematic's netlist with the sources, so blocks placed from
+//! modules run as they are wired.
 //! Exit codes, for scripts: 0 clean, 1 error, 2 problems in the design or a stopped run.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use ferroschem_engine::Session;
@@ -16,7 +19,14 @@ use crate::assets::write_file_with_dirs;
 use crate::checks::verify_cmd::{finish, list, print_json, text};
 use crate::flags::Flags;
 
-const SOURCE_FLAGS: &[&str] = &["project", "source", "include", "data", "define"];
+const SOURCE_FLAGS: &[&str] = &[
+    "project",
+    "source",
+    "include",
+    "data",
+    "define",
+    "schematic",
+];
 const RUN_FLAGS: &[&str] = &[
     "simulator",
     "top",
@@ -34,8 +44,10 @@ pub(crate) fn run_hdl(args: &[String]) -> ExitCode {
         Some("sources") => finish(sources(args.get(1..).unwrap_or(&[])).map(|()| true)),
         Some("lint") => finish(lint_or_sim(args.get(1..).unwrap_or(&[]), false)),
         Some("sim") => finish(lint_or_sim(args.get(1..).unwrap_or(&[]), true)),
+        Some("symbol") => finish(symbol(args.get(1..).unwrap_or(&[])).map(|()| true)),
         _ => finish(Err(
-            "use `hdl sources`, `hdl lint` or `hdl sim`; see `ferroschem-cli help`".to_owned(),
+            "use `hdl sources`, `hdl lint`, `hdl sim` or `hdl symbol`; see `ferroschem-cli help`"
+                .to_owned(),
         )),
     }
 }
@@ -44,10 +56,15 @@ pub(crate) fn run_hdl(args: &[String]) -> ExitCode {
 /// the parameters that point at the project's sources.
 fn open_project(flags: &Flags) -> Result<(Session, Map<String, Value>), String> {
     let dir = flags.one("project").unwrap_or(".");
-    let mut session = Session::new();
+    let schematic = flags.one("schematic");
+    let mut session = match schematic {
+        // The schematic brings its symbols and its project's start-up files.
+        Some(file) => crate::assets::open_session_from_file(Path::new(file), &[], &[])?.0,
+        None => Session::new(),
+    };
     session.set_hdl_backends(native_backends());
     let toml = Path::new(dir).join("ferroschem.toml");
-    if toml.is_file() {
+    if schematic.is_none() && toml.is_file() {
         let text = std::fs::read_to_string(&toml)
             .map_err(|e| format!("cannot read {}: {e}", toml.display()))?;
         session
@@ -59,6 +76,9 @@ fn open_project(flags: &Flags) -> Result<(Session, Map<String, Value>), String> 
     }
     let mut params = Map::new();
     params.insert("project_dir".to_owned(), Value::from(dir));
+    if schematic.is_some() {
+        params.insert("schematic".to_owned(), Value::Bool(true));
+    }
     // Files named on the command line count as patterns, before any `--source`.
     let sources: Vec<&String> = flags.positional.iter().chain(flags.all("source")).collect();
     if !sources.is_empty() {
@@ -108,6 +128,53 @@ fn sources(args: &[String]) -> Result<(), String> {
             .collect();
         println!("{}: {}", text(source, "path"), modules.join(", "));
     }
+    Ok(())
+}
+
+/// Write a symbol made from a module's ports, beside the sources unless `--out` says
+/// where. An existing file is kept unless `--force` is given.
+fn symbol(args: &[String]) -> Result<(), String> {
+    let with_value: Vec<&str> = SOURCE_FLAGS
+        .iter()
+        .chain(&["module", "out"])
+        .copied()
+        .collect();
+    let flags = Flags::parse(args, &with_value, &["force", "json"])?;
+    let module = flags
+        .one("module")
+        .ok_or("`hdl symbol` needs `--module <name>`")?;
+    let (mut session, mut params) = open_project(&flags)?;
+    params.remove("schematic");
+    params.insert("module".to_owned(), Value::from(module));
+    params.insert("register".to_owned(), Value::Bool(false));
+    let made = session
+        .execute("hdl.symbol.generate", &Value::Object(params))
+        .map_err(|e| e.to_string())?;
+    let out = flags.one("out").map_or_else(
+        || Path::new(flags.one("project").unwrap_or(".")).join(text(&made, "file_name")),
+        PathBuf::from,
+    );
+    if out.exists() && !flags.has("force") {
+        return Err(format!(
+            "{} exists; pass --force to replace it",
+            out.display()
+        ));
+    }
+    write_file_with_dirs(&out, text(&made, "fsym").as_bytes())?;
+    if flags.has("json") {
+        let mut summary = made.clone();
+        if let Some(map) = summary.as_object_mut() {
+            map.remove("fsym");
+            map.insert("written".to_owned(), json!(out.to_string_lossy()));
+        }
+        return print_json(&summary);
+    }
+    println!(
+        "wrote {} for {} ({} pins)",
+        out.display(),
+        text(&made, "module"),
+        list(&made, "pins").count()
+    );
     Ok(())
 }
 
