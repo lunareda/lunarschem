@@ -700,13 +700,20 @@ Final live check on desktop and web, dark and light; `STATUS.md`; handbook chapt
 The user chose to centre the whole bar in the window, not to split the toolbar card away from Home,
 File and the tabs: the top bar (Home, File, Save, Undo and Redo, the tabs and the buttons on the
 right) and the floating toolbar card under it (menu row, quick bar and context strip) sit centred
-together as one column. The bar keeps a steady width, so it does not shift sideways as tabs open or
-close: the tab strip takes the room left inside that width and squeezes or scrolls its tabs, as it
-does today. The toolbar's fold button keeps working through its three steps (full card, menus only,
-folded), and each smaller form shrinks around its own content and stays centred. On a window
-narrower than the bar's width, the bar fills the window from edge to edge, as now. Open questions:
-the steady width (a share of the window, or a maximum in points); and whether the window controls
-and right-hand buttons stay inside the centred bar or at the window's right edge.
+together as one column.
+
+Width (user, 2026-12-13: "You can put a minimum and maximum range"): the bar sizes itself to its
+contents, clamped between a minimum and a maximum. Inside that range it grows and shrinks as tabs
+open and close, always centred; once it reaches the maximum it stops growing and the tab strip
+scrolls its tabs. Defaults, to tune by hand: minimum 640 pt, maximum 1280 pt or the window width
+less 32 pt, whichever is smaller. On a window narrower than the minimum, the bar fills the window
+from edge to edge, as now.
+
+The toolbar's fold button keeps working through its three steps (full card, menus only, folded),
+and each smaller form shrinks around its own content and stays centred.
+
+Open question: whether the window controls and right-hand buttons stay inside the centred bar or at
+the window's right edge (asked, not answered yet).
 
 ### 10.2 Native menu bar on the Mac desktop app
 On macOS, put File, Edit, View, Inspect, Simulate and the rest in the system menu bar through a
