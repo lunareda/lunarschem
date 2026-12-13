@@ -2,13 +2,40 @@
 
 Branch `refactor/ui-components`. Batches 1 to 6c tested `fb84127`; batches 7a to 7e retested `1e9aa1b`, which holds
 the fixes of `6d08b1d`; batch 8 tested phase 10 at `f3ca12c`; batch 9
-retested the menus at `31f4b5f`. **Start with "Pending after the retest".** The only code change made by the testing is the web
+retested the menus at `31f4b5f`; batches 10a to 10g tested the new features at `54febfd`; batches 11a to 11d retested
+the fixes at `16659fe`. **Start with "Result of the second retest".** The only code change made by the testing is the web
 test hook (see the end).
 
-## Pending after the retest (2026-12-13, `31f4b5f`)
+## Result of the second retest (2026-12-13, `16659fe`)
+**No known bug is open.** All 21 pending bugs were seen fixed in the browser: 2, 3, 4, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16,
+17, 18, 19, 20, 21, 22, 23, 25. Two limits: 15 was seen taking the other corner, not the longer path round a part;
+the notice that names the child sheets saved (23) was not seen. **11** is fixed in code but was not seen: the window was
+tall enough that the page did not scroll.
+
+Bugs found while testing the new features (startup layout, status bar, waveform extras):
+
+| # | Severity | Bug | State |
+|---|---|---|---|
+| 26 | low | Startup > Custom: the toolbar choice had no label | fixed in `55faec5` |
+| 27 | medium | A horizontal cursor could not be dragged; the plot zoomed | fixed in `b09a8ad`, seen in the browser |
+| 28 | low | A dragged note jumped so its point sat at the pointer | fixed in `e95e600` |
+| 29 | high | A bus of lanes shown as traces or X-Y broke the plot, with no menu to recover | fixed in `e95e600` |
+| 30 | medium | "Ungroup Bus" could not be reached | fixed in `e95e600` |
+| 31 | low | The empty pane hint was drawn over logic lanes | fixed in `e95e600` |
+
+`e95e600` and `55faec5` (26, 28 to 31 and the rest of 18) were not retested in this pass: the user said they were already
+tested in the cloud.
+
+Seen working: Clean, Remember last layout and Custom startup, the status bar, X-Y panes and back, temperature corners as
+a family with one colour per run, picking a run, horizontal cursors and notes kept after a reload, logic lanes, buses.
+
+To check by hand: the desktop app and the Mac system menu bar, the browser's save dialog, copying CSV, the snap modes,
+Shift+Arrow on the plot.
+
+## Pending after the first retest (2026-12-13, `31f4b5f`)
 **All 21 below were fixed on 2026-12-13 after `31f4b5f`, in four commits that each name their bug numbers: palette and
 menus (12, 10, 13, 3, 2, 4, 25, 7, 9), waveform and simulation (22, 18, 19, 20, 21), saving and wiring (23, 15) and
-panels and messages (16, 17, 11, 14, 6, 8). Retest them.** Notes for the retest: 15 now routes a new wire round a
+panels and messages (16, 17, 11, 14, 6, 8).** Notes for the retest: 15 now routes a new wire round a
 part's body so it never runs over the part's other pin (regression test `tests/wire_routing.rs`); 11 is fixed in the
 floating Preferences card, where the page list stays put and only the detail column scrolls, not on the Home page; 14
 closes the newest error with Esc only once nothing else on screen wants Esc (a selection is cleared first); 6 makes the
@@ -28,7 +55,7 @@ Recommended order for what is left; details are in the table under "Bugs found":
 5. Name shown after saving in a subcircuit: **23**.
 6. Command palette: **10**, **13**.
 7. Arrow icons in the customise list: **9**.
-8. Wire elbow through a part: **15**. Ask the user first: avoid the part, or warn about the short?
+8. Wire elbow through a part: **15**. The user decided (2026-12-13): route the wire around the part, not a warning.
 9. Low: **16**, **17**, **14**, **21**, **6**, **8**.
 
 Seen again in the retest: 2, 3, 4, 6, 7, 8, 9, 10, 12, 13, 14, 17, 18, 19, 22, 23. Not tested again, and their code did
@@ -158,7 +185,7 @@ To ask the user:
   parts; an edit in the child keeps the tab changed after going up, and the question appears. After Save in that
   question the tab stays open by design, because a browser cannot confirm a download.
 
-- **Batches 7a to 7e (retest of `1e9aa1b`) , 8 (phase 10, `f3ca12c`) and 9 (menus, `31f4b5f`): done.** Results are in "Pending after the retest".
+- **Batches 7a to 7e (retest of `1e9aa1b`) , 8 (phase 10, `f3ca12c`) and 9 (menus, `31f4b5f`): done.** Results are in "Pending after the first retest".
 
 ## Still to test
 - **Not proven by these runs:** the CSV text on the clipboard, what each cursor snap mode does, Shift with an
