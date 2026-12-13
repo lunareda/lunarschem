@@ -296,3 +296,50 @@ fn the_expression_dialog_opens_as_a_sheet() -> Result<(), String> {
     assert!(field.width() > 300.0, "the field is {field:?}");
     Ok(())
 }
+
+#[test]
+fn a_phone_draws_the_axis_labels_inside_so_the_plot_fills_the_page() -> Result<(), String> {
+    let h = phone()?;
+    let ds = h.app.session.sim_dataset().ok_or("no results")?;
+    let spec = build_active_plot_spec(ds, &h.app.waveform_ui, 390, 500, PlotTheme::Dark)
+        .ok_or("no spec")?;
+    assert!(spec.labels_inside, "a phone keeps the labels inside");
+    let layout =
+        ferroschem_waveform::build_plot_layout(&ds.plots[0], &spec).map_err(|e| e.to_string())?;
+    let pane = layout.panes.first().ok_or("no pane")?;
+    assert!(
+        pane.rect.w > 390.0 - 10.0,
+        "the pane leaves room for outside labels: {:?}",
+        pane.rect
+    );
+
+    // An export keeps them outside, as on a larger screen.
+    let mut desk = h.app.waveform_ui.clone();
+    desk.phone.on = false;
+    let spec = build_active_plot_spec(ds, &desk, 390, 500, PlotTheme::Dark).ok_or("no spec")?;
+    assert!(!spec.labels_inside);
+    Ok(())
+}
+
+#[test]
+fn an_operating_point_puts_its_filter_on_its_own_row() -> Result<(), String> {
+    let mut h = Harness::new();
+    h.size = Vec2::new(W, H);
+    h.idle(3);
+    let raw = "Title: op\nDate: today\nPlotname: Operating Point\nFlags: real\nNo. Variables: 3\nNo. Points: 1\nVariables:\n\t0\tv(in)\tvoltage\n\t1\tv(mid)\tvoltage\n\t2\ti(v1)\tcurrent\nValues:\n0\t3.0\n\t1.1\n\t-1e-3\n";
+    h.app.deliver_raw_import("op.raw", raw.as_bytes());
+    h.idle(3);
+    h.app.open_panel(PanelId::Waveforms);
+    h.idle(3);
+    let filter = h.control("waveform.op.filter")?;
+    let plot_lines = h.control("waveform.op.plot_lines")?;
+    assert!(
+        !filter.intersects(plot_lines),
+        "{filter:?} runs under {plot_lines:?}"
+    );
+    assert!(
+        filter.top() >= plot_lines.bottom() - 0.5,
+        "not on its own row"
+    );
+    Ok(())
+}

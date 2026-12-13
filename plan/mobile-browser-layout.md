@@ -382,6 +382,13 @@ show as they do today; editing notes by text follows section 5.
   slots stacked, a shorter top bar than upright, the selection column beside the rail, and sheets
   opening from the right and closing on a drag right.
 - Not done: a pass on a real phone of each size, which needs the user's phones.
+- After the user's iPhone check of phase 7 (2026-12-13): on a phone's Home, with a document open,
+  the Home button becomes a Back arrow to it; the tools line on Home is cut short with an
+  ellipsis instead of running under its Environment button; the open-tabs button paints its
+  arrow, since the app's font has no triangle and showed an empty box; the waveform viewer draws
+  its axis labels inside the plot on a phone, so the plot fills the page (exports keep them
+  outside, `PlotSpec::labels_inside`); the operating point table puts its filter on a row of its
+  own on a narrow page; and a long press takes 0.5 s in touch mode instead of egui's 0.8 s.
 
 ## Phases
 Each phase is usable on its own and leaves the regular layout as it is. Rough order:

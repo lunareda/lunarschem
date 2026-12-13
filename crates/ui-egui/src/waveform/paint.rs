@@ -344,11 +344,18 @@ fn paint_layout_into_egui(
     painter.rect_filled(outer, CornerRadius::same(4), to_color32(pal.background));
 
     if !layout.title.is_empty() {
+        // With the labels inside, the strip above the plot is short, so the
+        // title is set at the axis size.
+        let (pos, size) = if layout.labels_inside {
+            (Pos2::new(origin.x + 6.0, origin.y + 4.0), plot_axis_sz)
+        } else {
+            (Pos2::new(origin.x + 14.0, origin.y + 6.0), plot_title_sz)
+        };
         painter.text(
-            Pos2::new(origin.x + 14.0, origin.y + 6.0),
+            pos,
             Align2::LEFT_TOP,
             &layout.title,
-            FontId::proportional(plot_title_sz),
+            FontId::proportional(size),
             to_color32(pal.text),
         );
     }
@@ -417,32 +424,67 @@ fn paint_layout_into_egui(
             }
         }
 
-        for yt in &pane.y_ticks {
-            let y = origin.y + yt.pos;
-            painter.text(
-                Pos2::new(pane_rect.left() - 6.0, y),
-                Align2::RIGHT_CENTER,
-                &yt.label,
-                FontId::monospace(plot_axis_sz),
-                to_color32(pal.text_muted),
-            );
-        }
-        if let Some(right) = &pane.right_y {
-            for yt in &right.y_ticks {
+        let axis_font = FontId::monospace(plot_axis_sz);
+        let muted = to_color32(pal.text_muted);
+        if layout.labels_inside {
+            // Inside the left and right edges, clear of the top and of the X
+            // labels along the bottom.
+            let clear = |y: f32| {
+                y > pane_rect.top() + plot_axis_sz && y < pane_rect.bottom() - plot_axis_sz * 2.0
+            };
+            for yt in pane.y_ticks.iter().filter(|t| clear(origin.y + t.pos)) {
+                painter.text(
+                    Pos2::new(pane_rect.left() + 4.0, origin.y + yt.pos - 1.0),
+                    Align2::LEFT_BOTTOM,
+                    &yt.label,
+                    axis_font.clone(),
+                    muted,
+                );
+            }
+            if let Some(right) = &pane.right_y {
+                for yt in right.y_ticks.iter().filter(|t| clear(origin.y + t.pos)) {
+                    painter.text(
+                        Pos2::new(pane_rect.right() - 4.0, origin.y + yt.pos - 1.0),
+                        Align2::RIGHT_BOTTOM,
+                        &yt.label,
+                        axis_font.clone(),
+                        muted,
+                    );
+                }
+            }
+        } else {
+            for yt in &pane.y_ticks {
                 let y = origin.y + yt.pos;
                 painter.text(
-                    Pos2::new(pane_rect.right() + 6.0, y),
-                    Align2::LEFT_CENTER,
+                    Pos2::new(pane_rect.left() - 6.0, y),
+                    Align2::RIGHT_CENTER,
                     &yt.label,
-                    FontId::monospace(plot_axis_sz),
-                    to_color32(pal.text_muted),
+                    axis_font.clone(),
+                    muted,
                 );
+            }
+            if let Some(right) = &pane.right_y {
+                for yt in &right.y_ticks {
+                    let y = origin.y + yt.pos;
+                    painter.text(
+                        Pos2::new(pane_rect.right() + 6.0, y),
+                        Align2::LEFT_CENTER,
+                        &yt.label,
+                        axis_font.clone(),
+                        muted,
+                    );
+                }
             }
         }
 
         if let Some(title) = &pane.title {
+            let y = if layout.labels_inside {
+                pane_rect.top() + 4.0
+            } else {
+                pane_rect.top() - 15.0
+            };
             painter.text(
-                Pos2::new(pane_rect.left() + 6.0, pane_rect.top() - 15.0),
+                Pos2::new(pane_rect.left() + 6.0, y),
                 Align2::LEFT_TOP,
                 title,
                 FontId::proportional(plot_pane_title_sz),
@@ -597,8 +639,28 @@ fn paint_layout_into_egui(
 
     if let Some(last_pane) = layout.panes.last().filter(|p| p.own_x.is_none()) {
         let bottom_y = origin.y + last_pane.rect.bottom();
+        let left = origin.x + last_pane.rect.x;
+        let right = left + last_pane.rect.w;
         for xt in &layout.x_ticks {
             let x = origin.x + xt.pos;
+            if layout.labels_inside {
+                // Above the bottom edge, leaving the corners to the Y labels.
+                if x < left + plot_axis_sz * 3.0 || x > right - plot_axis_sz * 2.0 {
+                    continue;
+                }
+                painter.line_segment(
+                    [Pos2::new(x, bottom_y), Pos2::new(x, bottom_y - 4.0)],
+                    Stroke::new(1.0_f32, to_color32(pal.axis)),
+                );
+                painter.text(
+                    Pos2::new(x, bottom_y - 5.0),
+                    Align2::CENTER_BOTTOM,
+                    &xt.label,
+                    FontId::monospace(plot_axis_sz),
+                    to_color32(pal.text_muted),
+                );
+                continue;
+            }
             painter.line_segment(
                 [Pos2::new(x, bottom_y), Pos2::new(x, bottom_y + 4.0)],
                 Stroke::new(1.0_f32, to_color32(pal.axis)),

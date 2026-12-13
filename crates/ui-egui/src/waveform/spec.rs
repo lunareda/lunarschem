@@ -430,6 +430,9 @@ pub(crate) fn build_active_plot_spec_with_map(
         show_minor_grid: state.show_minor_grid,
         show_legend: state.show_legend,
         y_cursors: y_cursor_spec(state, &mappings),
+        // A phone draws the axis labels inside the plot so it fills the page;
+        // exports clear `phone.on` first and keep them outside.
+        labels_inside: state.phone.on,
     };
     Some((spec, mappings))
 }

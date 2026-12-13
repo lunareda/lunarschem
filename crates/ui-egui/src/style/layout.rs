@@ -30,6 +30,11 @@ pub const TOUCH_LABEL_FLOOR: f32 = 12.0;
 /// How far from a widget a finger may land and still hit it. With egui's
 /// closest-widget hit test, a 22 pt button then takes taps over about 44 pt.
 pub const TOUCH_INTERACT_RADIUS: f32 = 11.0;
+/// How long a finger is held for a long press in touch mode, in seconds.
+/// egui's own 0.8 s felt slow on a phone; a tap is far shorter than this.
+pub const TOUCH_LONG_PRESS_SECONDS: f64 = 0.5;
+/// How long a press may last and still be a click with a mouse: egui's default.
+pub const POINTER_LONG_PRESS_SECONDS: f64 = 0.8;
 /// Bars are at least this tall in touch mode.
 pub const TOUCH_BAR_HEIGHT: f32 = 44.0;
 /// The top bar is this tall on a phone held sideways, where height is short.
@@ -113,9 +118,19 @@ impl InputMode {
             .unwrap_or_default()
     }
 
-    /// Remember the mode for the widgets drawn this frame.
+    /// Remember the mode for the widgets drawn this frame, and set how long
+    /// a press lasts before it is a long press: shorter for fingers.
     pub(crate) fn store(self, ctx: &Context) {
         ctx.data_mut(|d| d.insert_temp(mode_id(), self));
+        let seconds = match self {
+            Self::Touch => TOUCH_LONG_PRESS_SECONDS,
+            Self::Pointer => POINTER_LONG_PRESS_SECONDS,
+        };
+        ctx.options_mut(|o| {
+            if o.input_options.max_click_duration != seconds {
+                o.input_options.max_click_duration = seconds;
+            }
+        });
     }
 }
 

@@ -384,6 +384,14 @@ fn home_on_a_phone_has_tabs_instead_of_the_menu() -> Result<(), String> {
         phone.app.home_section,
         ferroschem_ui_egui::HomeSection::Examples
     );
+    // With a document open, the Home button turns into the way back to it.
+    assert!(!phone.has("top.home"), "Home shows Back on a phone's Home");
+    phone.tap("top.back")?;
+    assert_eq!(phone.app.view, ferroschem_ui_egui::AppView::Workspace);
+    assert!(phone.has("top.home"));
+    phone.app.view = ferroschem_ui_egui::AppView::Home;
+    phone.frames(2);
+
     phone.tap("home.tab.More")?;
     phone.tap("home.more.Libraries")?;
     assert_eq!(

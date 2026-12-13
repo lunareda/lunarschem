@@ -384,7 +384,9 @@ fn show_plot_body(
 fn every_pane(
     wf: &crate::waveform::state::WaveformUiState,
 ) -> std::borrow::Cow<'_, crate::waveform::state::WaveformUiState> {
-    if wf.phone_solo_pane().is_none() {
+    // A phone shows one pane, with the axis labels inside; a file gets the
+    // whole view with the labels outside.
+    if !wf.phone.on {
         return std::borrow::Cow::Borrowed(wf);
     }
     let mut all = wf.clone();

@@ -76,15 +76,30 @@ pub fn show_top_app_bar(
             // On Home, the buttons that act on a document are disabled.
             let on_home = ui_state.view == AppView::Home;
             ui.horizontal_centered(|ui| {
-                let home_resp = if ultra_compact {
+                // On a phone's Home, with a document open, the same place takes
+                // the user back to it: a phone has no tab strip to tap instead.
+                let back = phone && on_home && !ui_state.tab_summaries().is_empty();
+                let home_resp = if back {
+                    icon_button(
+                        ui,
+                        IconId::ChevronLeft,
+                        "Back to the schematic",
+                        theme.text_primary,
+                        true,
+                    )
+                } else if ultra_compact {
                     icon_button(ui, IconId::Home, "Home", theme.text_primary, true)
                 } else {
                     icon_label_button(ui, IconId::Home, "Home", on_home, theme.text_primary)
                 };
                 if home_resp.clicked() {
-                    ui_state.view = AppView::Home;
+                    ui_state.view = if back {
+                        AppView::Workspace
+                    } else {
+                        AppView::Home
+                    };
                 }
-                layout.register_rect("top.home", home_resp.rect);
+                layout.register_rect(if back { "top.back" } else { "top.home" }, home_resp.rect);
 
                 // With the menus in the system menu bar, File lives there.
                 if !ui_state.native_menu_bar() {

@@ -184,7 +184,8 @@ fn long_press_on_an_item_opens_the_canvas_menu_with_it_selected() -> Result<(), 
     let mut phone = Phone::new();
     let r1 = phone.screen(Point::new(40.0, -40.0));
     phone.frame(down(r1));
-    phone.hold(1.0);
+    // Fingers get a shorter long press than egui's 0.8 s.
+    phone.hold(0.6);
     phone.frame(up(r1));
     phone.frame(Vec::new());
 

@@ -12,7 +12,7 @@ use crate::app::types::{ShellLayoutSnapshot, primary_mod_label};
 use crate::app::{AppView, FerroSchemUi};
 use crate::components::menu::{dropdown_max_height, mark_menu_open};
 use crate::components::panel::{PanelId, PanelLayout, PanelPlacement, spec as panel_spec};
-use crate::style::icons::{IconId, icon_button, icon_label_button};
+use crate::style::icons::{IconId, icon_button, icon_label_button, paint_icon};
 use crate::style::theme::UiTheme;
 
 /// Width of the New Tab button.
@@ -64,12 +64,15 @@ pub(crate) fn show_tab_menu(
             let pages = page_count(ui_state);
             let title = shown_title(ui_state, &tabs);
             let label = if tabs.len() + pages > 1 {
-                format!("{title}  {} \u{25BE}", tabs.len() + pages)
+                format!("{title}  {}", tabs.len() + pages)
             } else {
-                format!("{title} \u{25BE}")
+                title
             };
+            // The arrow is painted: the app's font has no triangle, which showed
+            // as an empty box on a phone. The blank shortcut text keeps its room.
             let button = egui::Button::new(label)
                 .truncate()
+                .shortcut_text("    ")
                 .fill(theme.accent.gamma_multiply(0.35));
             let before = shown_state(ui_state);
             let rows = tabs.len() + pages;
@@ -104,6 +107,14 @@ pub(crate) fn show_tab_menu(
                 }
             });
             let rect = menu.response.on_hover_text("Open files and pages").rect;
+            let arrow = egui::Rect::from_center_size(
+                egui::pos2(
+                    rect.right() - ui.spacing().button_padding.x - 7.0,
+                    rect.center().y,
+                ),
+                Vec2::splat(14.0),
+            );
+            paint_icon(ui.painter(), arrow, IconId::ChevronDown, theme.text_primary);
             layout.register_rect("top.tab.menu", rect);
             layout.register_rect("top.tab.active", rect);
         },

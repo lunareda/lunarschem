@@ -203,7 +203,7 @@ fn show_phone_home_tabs(
                                 ui_state.home_section = section;
                             }
                         }
-                        let button = menu_button(ui, "More \u{25BE}", |ui| {
+                        let button = menu_button(ui, "More", |ui| {
                             for (section, icon, label) in &more {
                                 let selected = ui_state.home_section == *section;
                                 let row = icon_label_button(

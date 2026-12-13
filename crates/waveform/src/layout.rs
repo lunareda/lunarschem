@@ -100,6 +100,8 @@ pub struct PlotLayout {
     pub show_grid: bool,
     pub show_minor_grid: bool,
     pub show_legend: bool,
+    /// Axis labels are drawn inside the panes ([`PlotSpec::labels_inside`]).
+    pub labels_inside: bool,
 }
 
 /// Strip SPICE comment markers (`*`) and `sch_path:` prefixes from raw plot titles.
@@ -246,10 +248,18 @@ fn build_layout_inner<'a>(
             .any(|t| t.visible && t.y_axis == YAxisSide::Right)
     });
     let palette = spec.theme.palette();
-    let pad_left = 74.0_f32;
-    let pad_right = if has_right_axis { 68.0_f32 } else { 24.0_f32 };
-    let pad_top = 40.0_f32;
-    let pad_bottom = 36.0_f32;
+    // With the labels inside, only a thin edge and a strip for the title and
+    // the cursor tags are kept.
+    let (pad_left, pad_right, pad_top, pad_bottom) = if spec.labels_inside {
+        (2.0_f32, 2.0_f32, 22.0_f32, 2.0_f32)
+    } else {
+        (
+            74.0_f32,
+            if has_right_axis { 68.0_f32 } else { 24.0_f32 },
+            40.0_f32,
+            36.0_f32,
+        )
+    };
     let pane_gap = 22.0_f32;
 
     let total_w = (spec.width as f32 - pad_left - pad_right).max(24.0);
@@ -376,6 +386,7 @@ fn build_layout_inner<'a>(
         show_grid: spec.show_grid,
         show_minor_grid: spec.show_minor_grid,
         show_legend: spec.show_legend,
+        labels_inside: spec.labels_inside,
     })
 }
 
@@ -809,6 +820,7 @@ mod tests {
             panes: vec![overlay],
             notes: Vec::new(),
             y_cursors: None,
+            labels_inside: false,
             cursors: None,
             theme: PlotTheme::HighContrastDark,
             show_grid: true,
@@ -853,6 +865,7 @@ mod tests {
             panes: vec![expr_pane],
             notes: Vec::new(),
             y_cursors: None,
+            labels_inside: false,
             cursors: None,
             theme: PlotTheme::Dark,
             show_grid: true,
@@ -906,6 +919,7 @@ mod tests {
             panes: vec![PaneSpec::new(Vec::new())],
             notes: Vec::new(),
             y_cursors: None,
+            labels_inside: false,
             cursors: None,
             theme: PlotTheme::Dark,
             show_grid: true,

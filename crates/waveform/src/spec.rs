@@ -495,6 +495,11 @@ pub struct PlotSpec {
     /// Two horizontal cursors on one pane, at left-axis values.
     #[serde(default)]
     pub y_cursors: Option<YCursorSpec>,
+    /// Draw the axis labels inside the plot area, so the panes fill the whole
+    /// width and height: for a phone, where every point counts. Exports keep
+    /// the labels outside.
+    #[serde(default)]
+    pub labels_inside: bool,
 }
 
 /// A pair of horizontal cursors on a pane.
@@ -600,6 +605,7 @@ impl PlotSpec {
             show_legend: true,
             notes: Vec::new(),
             y_cursors: None,
+            labels_inside: false,
         })
     }
 }
