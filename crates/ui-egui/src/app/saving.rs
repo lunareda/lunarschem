@@ -106,7 +106,8 @@ impl FerroSchemUi {
             self.saved_entry = self.session.top_history_id();
             if let Some(p) = path {
                 let name = file_name_from_path(&p).to_owned();
-                self.session.document_name = Some(name.clone());
+                // The file holds the top sheet: a child shown keeps its name.
+                self.session.set_top_document_name(Some(name.clone()));
                 self.source_path = Some(p.clone());
                 self.record_recent(p, name);
             }
@@ -119,7 +120,7 @@ impl FerroSchemUi {
                 tab.saved_entry = tab.session.top_history_id();
                 if let Some(p) = path {
                     let name = file_name_from_path(&p).to_owned();
-                    tab.session.document_name = Some(name.clone());
+                    tab.session.set_top_document_name(Some(name.clone()));
                     tab.source_path = Some(p.clone());
                     self.record_recent(p, name);
                 }
@@ -308,10 +309,24 @@ impl FerroSchemUi {
         {
             pending.close = false;
         }
-        let notice = format!(
-            "Downloaded {}. Check the file, then close the tab.",
-            file_name_from_path(&name)
-        );
+        let children = self
+            .pending_saves
+            .get(&tab_id)
+            .filter(|p| p.save_id == save_id)
+            .map(|p| p.sheets.clone())
+            .unwrap_or_default();
+        let notice = if children.is_empty() {
+            format!(
+                "Downloaded {}. Check the file, then close the tab.",
+                file_name_from_path(&name)
+            )
+        } else {
+            format!(
+                "Downloaded {} with {}. Check the files, then close the tab.",
+                file_name_from_path(&name),
+                children.join(", ")
+            )
+        };
         let applied = self.finish_save(tab_id, save_id, Some(name));
         if applied {
             self.toasts.push(Severity::Info, notice);

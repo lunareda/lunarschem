@@ -61,6 +61,15 @@ impl Session {
             .as_deref()
     }
 
+    /// Rename the top sheet, the one a tab's file holds. Inside a subcircuit
+    /// the sheet shown keeps its own name.
+    pub fn set_top_document_name(&mut self, name: Option<String>) {
+        match self.hierarchy_stack.first_mut() {
+            Some(root) => root.document_name = name,
+            None => self.document_name = name,
+        }
+    }
+
     /// The top sheet of the hierarchy, the one a tab's file holds. It is the
     /// document shown unless the session has descended into a subcircuit.
     #[must_use]

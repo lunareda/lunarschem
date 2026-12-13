@@ -300,8 +300,17 @@ fn saving_inside_a_subcircuit_writes_each_sheet_to_its_own_file() -> Result<(), 
     assert_eq!(name, "subcell.sch");
     assert!(child.contains("N 0 200 40 200"), "with its edit: {child}");
 
-    assert!(h.app.finish_save(tab, *save_id, None));
+    let shown = h.app.session.document_name.clone();
+    assert!(
+        h.app
+            .finish_save(tab, *save_id, Some("/designs/top.sch".to_owned()))
+    );
     assert_eq!(dirty(&h, tab), Some(false), "every sheet is written");
+    assert_eq!(
+        h.app.session.document_name, shown,
+        "the child keeps its name"
+    );
+    assert_eq!(h.app.session.top_document_name(), Some("top.sch"));
     h.app.ascend_hierarchy()?;
     h.idle(2);
     assert_eq!(dirty(&h, tab), Some(false), "and stays so at the top");

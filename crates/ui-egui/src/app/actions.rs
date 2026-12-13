@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use crate::app::FerroSchemUi;
 use crate::app::types::{ActiveTool, GRID_PRESETS, WireElbowMode};
 use crate::canvas::HitTarget;
+use crate::canvas::wire_route::{Obstacles, elbow_of, route};
 use crate::shell::command_palette::RESET_LAYOUT_ID;
 
 impl FerroSchemUi {
@@ -159,17 +160,40 @@ impl FerroSchemUi {
     ///
     /// Passes `"snap": false` because interactive snapping (pin, wire endpoint/body,
     /// or grid) has already been resolved by the canvas before commit.
+    ///
+    /// The path keeps off the parts it would cross: where the L asked for would
+    /// run through a body or over another pin, the other corner or a path round
+    /// the parts is drawn instead, as one undo step.
     pub fn commit_wire(&mut self, a: Point, b: Point, elbow: WireElbowMode) {
-        let res = self.session.execute(
-            "sch.wire.add",
-            &json!({
+        let path = {
+            let resolver = self.session.resolver();
+            let obstacles = Obstacles::of(&self.session.document, &resolver);
+            route(&obstacles, a, b, elbow)
+        };
+        let add = |a: Point, b: Point, route: &str| {
+            json!({
                 "a": [a.x, a.y],
                 "b": [b.x, b.y],
-                "route": elbow.as_route_str(),
+                "route": route,
                 "split": true,
                 "snap": false,
-            }),
-        );
+            })
+        };
+        let res = match elbow_of(&path) {
+            Some(mode) => self
+                .session
+                .execute("sch.wire.add", &add(a, b, mode.as_route_str())),
+            None => {
+                let commands: Vec<Value> = path
+                    .windows(2)
+                    .map(|w| json!({ "id": "sch.wire.add", "params": add(w[0], w[1], "direct") }))
+                    .collect();
+                self.session.execute(
+                    "edit.batch",
+                    &json!({ "label": "Add wire", "commands": commands }),
+                )
+            }
+        };
         if let Err(err) = res {
             self.report_error(err.to_string());
         } else {

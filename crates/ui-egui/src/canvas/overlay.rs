@@ -12,7 +12,7 @@ use ferroschem_render::{
     symbol_body_bounds, transform_symbol_point,
 };
 
-use crate::app::types::{OpBadge, PlaceToolState, UiConnectivityCache, WireElbowMode};
+use crate::app::types::{OpBadge, PlaceToolState, UiConnectivityCache};
 use crate::canvas::clipboard::{PasteToolState, UiRubberbandMode, d4_to_move_params};
 use crate::canvas::paint::{paint_dashed_or_solid_segment, to_pos2};
 use crate::canvas::snap::{HitTarget, SnapKind, point_to_segment_distance};
@@ -455,28 +455,25 @@ pub(crate) fn paint_wire_junctions(
 pub(crate) fn paint_wire_preview(
     painter: &egui::Painter,
     camera: &Camera2d,
-    start: Point,
-    end: Point,
-    elbow: WireElbowMode,
+    path: &[Point],
     color: Color32,
 ) {
     let stroke = Stroke::new(2.0_f32, color);
-    let sa = to_pos2(camera.world_to_screen(start));
-    let sb = to_pos2(camera.world_to_screen(end));
-    if (start.x - end.x).abs() <= 1e-6 || (start.y - end.y).abs() <= 1e-6 {
-        painter.line_segment([sa, sb], stroke);
-    } else {
-        let elbow_world = match elbow {
-            WireElbowMode::HorizontalFirst => Point::new(end.x, start.y),
-            WireElbowMode::VerticalFirst => Point::new(start.x, end.y),
-        };
-        let se = to_pos2(camera.world_to_screen(elbow_world));
-        painter.line_segment([sa, se], stroke);
-        painter.line_segment([se, sb], stroke);
-        painter.circle_filled(se, 3.0, color);
+    let screen: Vec<Pos2> = path
+        .iter()
+        .map(|&p| to_pos2(camera.world_to_screen(p)))
+        .collect();
+    for pair in screen.windows(2) {
+        painter.line_segment([pair[0], pair[1]], stroke);
     }
-    painter.circle_filled(sa, 3.5, color);
-    painter.circle_filled(sb, 3.5, color);
+    let corners = screen.len().saturating_sub(1);
+    for &corner in screen.iter().take(corners).skip(1) {
+        painter.circle_filled(corner, 3.0, color);
+    }
+    if let (Some(&first), Some(&last)) = (screen.first(), screen.last()) {
+        painter.circle_filled(first, 3.5, color);
+        painter.circle_filled(last, 3.5, color);
+    }
 }
 
 fn pin_touches_target(

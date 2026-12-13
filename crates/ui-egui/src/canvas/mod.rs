@@ -8,6 +8,7 @@ pub(crate) mod overlay;
 pub mod paint;
 pub mod probe;
 pub(crate) mod snap;
+pub(crate) mod wire_route;
 
 use std::collections::BTreeMap;
 
@@ -669,14 +670,10 @@ pub fn draw_canvas(
         paint_wire_crosshairs(&painter, canvas_rect, camera, hover_pt, preview_accent);
         paint_snap_cursor(&painter, camera, hover_pt, snap_kind, preview_accent);
         if let Some(start) = tool.wire_draw.start {
-            paint_wire_preview(
-                &painter,
-                camera,
-                start,
-                hover_pt,
-                tool.wire_draw.elbow,
-                preview_accent,
-            );
+            // The same path the commit takes, so the preview shows any detour.
+            let obstacles = wire_route::Obstacles::of(doc, resolver);
+            let path = wire_route::route(&obstacles, start, hover_pt, tool.wire_draw.elbow);
+            paint_wire_preview(&painter, camera, &path, preview_accent);
         }
     } else if tool.active_tool == ActiveTool::Place
         && let Some(hover_pt) = out.hovered_world
