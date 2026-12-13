@@ -1,6 +1,6 @@
 # Recursive-Descent Bus Expansion and Bounded Fixed-Point Propagation
 
-In Milestone M3 Phase 2 (`crates/netlist/src/bus.rs` and `crates/netlist/src/connectivity.rs`), we
+In Milestone M3 Phase 2 (`crates/netlist/src/expand/bus.rs` and `crates/netlist/src/connect/connectivity.rs`), we
 implemented xschem's bus expression grammar (`expandlabel.y`) and `bus_tap` propagation in pure,
 panic-free Rust.
 
@@ -30,7 +30,7 @@ net name.
 Schematic files can contain malformed or adversarial bus strings such as `A[0:999999999]` or
 deeply nested `((((...))))`. Expanding first and checking `.len()` afterward would OOM or hang!
 
-Instead, `crates/netlist/src/bus.rs` enforces two hard invariants **before allocating**:
+Instead, `crates/netlist/src/expand/bus.rs` enforces two hard invariants **before allocating**:
 1. `IndexRangeSpec::count()` computes the exact range length using `i64::abs_diff` and
    `checked_mul`, rejecting anything above `MAX_BUS_WIDTH` (`4_096`) in $O(1)$ time with
    `NetlistError::LimitExceeded`.
@@ -45,7 +45,7 @@ Unlike a resistor or wire junction, a `bus_tap` (`type=bus_tap`) **must not** un
 and `tap` pin in `DisjointSet` — otherwise tapping `[7:4]` off `DATA[15:0]` would electrically
 short all 16 bits together!
 
-Instead, `resolve_bus_taps` in [`connectivity.rs`](../../crates/netlist/src/connectivity.rs) runs a
+Instead, `resolve_bus_taps` in [`connectivity.rs`](../../crates/netlist/src/connect/connectivity.rs) runs a
 bounded loop (`MAX_BUS_TAP_PASSES = 16`):
 1. Look up the canonical label on the `bus` pin's root.
 2. Compute `derive_bus_tap_label(bus_label, tap_lab)` (e.g. `CK , S1, ADD[3:0],ENAB` + `[3:0]` →

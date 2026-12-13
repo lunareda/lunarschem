@@ -31,17 +31,17 @@ if state == State::Value && ch == '"' && !escape {
 
 Real unclosed quoted values (`name="unclosed`) are still rejected with `FormatError::Syntax`, while stray bare `"` tokens without `=value` are cleanly discarded.
 
-### B. Uniform Modulo Bus Mapping ([`bus.rs`](../../crates/netlist/src/bus.rs))
+### B. Uniform Modulo Bus Mapping ([`bus.rs`](../../crates/netlist/src/expand/bus.rs))
 `map_pin_bus_to_instances` unifies 1-to-1, per-instance pin bus, scalar broadcast, and modulo array distribution into one bounds-checked rule (`expected % n == 0`), indexing safely via `nets.get((base + l) % n)`.
 
-### C. Pure-Rust Bounded `expr(...)` Evaluator ([`expr.rs`](../../crates/netlist/src/expr.rs))
+### C. Pure-Rust Bounded `expr(...)` Evaluator ([`expr.rs`](../../crates/netlist/src/expand/expr.rs))
 `eval_expr` implements a zero-panic, `wasm32`-clean recursive-descent parser capped at `MAX_EXPR_DEPTH = 64`, supporting SPICE engineering suffixes (`f`, `p`, `n`, `u`, `m`, `meg`, `k`, `g`, `t`), math functions (`int`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `log`, `ln`, `exp`, `sqrt`, `round`, `round1`, `round6`), physical constants (`pi`, `e`, `k`, `h`, `echarge`, `abszero`, `c`), ternary `? :`, power `^`, and symbolic `remove_expr` fallback.
 
-### D. Cycle-Guarded `@token` Expansion & Subcircuit Ports ([`spice_format.rs`](../../crates/netlist/src/spice_format.rs))
+### D. Cycle-Guarded `@token` Expansion & Subcircuit Ports ([`spice_format.rs`](../../crates/netlist/src/spice_out/spice_format.rs))
 - `expand_format_string_inner` tracks recursion depth (`MAX_TOKEN_RECURSION = 8`) and an `active_tokens` stack to break self-referential cycles while resolving parent subcircuit properties via `SpiceFormatEnv`.
 - `subcircuit_port_names` walks a subcircuit's `format` / `lvs_format` up to `@symname`/`@model` to collect both `@pinlist` and standalone `@VCCPIN` / `@VSSPIN` extra ports.
 - `extract_sym_def_subckt_ports` parses inline `.subckt` headers so `try_reorder_pinlist_from_sym_def` maps nets to matching port names regardless of symbol pin order.
 - `normalize_save_or_print_line` lowercases and compacts `.save`/`.print` device probes without touching `netlist_commands` `.control` scripts.
 
-### E. Single-Pass `InstanceIgnoreMode` Classification ([`connectivity.rs`](../../crates/netlist/src/connectivity.rs), [`spice.rs`](../../crates/netlist/src/spice.rs))
-Rather than evaluating `spice_ignore="tcleval(...)"` twice (once for connectivity and once for emission), [`spice.rs`](../../crates/netlist/src/spice.rs) evaluates each sheet once via `classify_sheet_instances` into `Vec<InstanceIgnoreMode>` (`Emit`, `Skip`, or `Short`) and passes that slice to `extract_connectivity_with_options` via `ConnectivityOptions`. Both `netlist.spice` in [`crates/engine`](../../crates/engine/src/query.rs) and `ferroschem-cli netlist` (`--lvs-netlist`, `--lvs-ignore`) expose these modes directly.
+### E. Single-Pass `InstanceIgnoreMode` Classification ([`connectivity.rs`](../../crates/netlist/src/connect/connectivity.rs), [`spice.rs`](../../crates/netlist/src/spice_out/spice.rs))
+Rather than evaluating `spice_ignore="tcleval(...)"` twice (once for connectivity and once for emission), [`spice.rs`](../../crates/netlist/src/spice_out/spice.rs) evaluates each sheet once via `classify_sheet_instances` into `Vec<InstanceIgnoreMode>` (`Emit`, `Skip`, or `Short`) and passes that slice to `extract_connectivity_with_options` via `ConnectivityOptions`. Both `netlist.spice` in [`crates/engine`](../../crates/engine/src/query.rs) and `ferroschem-cli netlist` (`--lvs-netlist`, `--lvs-ignore`) expose these modes directly.

@@ -20,7 +20,7 @@ duplication, zero new dependencies, and zero breakage in downstream crates.
 
 ---
 
-## 2. Iterative, Bounds-Checked Union-Find (`crates/netlist/src/union_find.rs`)
+## 2. Iterative, Bounds-Checked Union-Find (`crates/netlist/src/connect/union_find.rs`)
 
 Connectivity is an **equivalence relation**: if wire A touches wire B, and wire B touches pin C,
 then A, B, and C belong to the same net. The classic data structure for dynamic equivalence
@@ -52,7 +52,7 @@ Two FerroSchem invariants shape `DisjointSet`:
 User-supplied or parsed `f64` coordinates can contain `NaN`, `INFINITY`, or extreme magnitudes:
 - `Point::is_finite(self)` guards both wires and transformed pins up front, emitting
   `ConnectivityDiagnostic::NonFiniteGeometry` rather than letting `NaN` poison comparisons.
-- `point_on_segment` in [`crates/netlist/src/geometry.rs`](../../crates/netlist/src/geometry.rs)
+- `point_on_segment` in [`crates/netlist/src/connect/geometry.rs`](../../crates/netlist/src/connect/geometry.rs)
   checks finiteness, performs an AABB reject padded by `COORD_EPSILON`, guards zero-length wires
   (`len_sq <= eps * eps`), and projects `p` clamped to `t ∈ [0.0, 1.0]`.
 - To avoid $O(N^2)$ scans on large schematics (capped at `MAX_CONNECTIVITY_ENTITIES = 100_000`)

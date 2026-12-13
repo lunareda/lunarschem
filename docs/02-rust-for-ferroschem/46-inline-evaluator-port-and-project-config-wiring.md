@@ -19,12 +19,12 @@ In **M9 Phase 3A**, we connect [`crates/script`](../../crates/script/src/lib.rs)
 
 In real `xschem` components (for example, `res.sym` or `code.sym`), attributes combine `@token` placeholders with inline Tcl spans:
 
-1. **Pass 1 (`@token` substitution):** `@name`, `@pinlist`, `@value`, `@W`, `@L`, and `@#n:attr` resolve first inside [`format_spice_instance_with_evaluator`](../../crates/netlist/src/spice_format.rs#L170-L280) and [`expand_template_with_evaluator`](../../crates/render/src/template.rs#L121-L145).
+1. **Pass 1 (`@token` substitution):** `@name`, `@pinlist`, `@value`, `@W`, `@L`, and `@#n:attr` resolve first inside [`format_spice_instance_with_evaluator`](../../crates/netlist/src/spice_out/spice_format.rs#L170-L280) and [`expand_template_with_evaluator`](../../crates/render/src/template.rs#L121-L145).
 2. **Pass 2 (`tcleval(...)` span evaluation):** [`TclInterp::expand_tcleval_spans`](../../crates/script/src/tcl/eval.rs#L106-L124) scans strictly for balanced `tcleval(...)` spans (respecting `{...}`, `"..."`, `\`, and nested `(` `)`), running Tcl `subst` **only** inside each span so adjacent SPICE bus syntax like `BUS[3:0]` or `R1[0]` stays untouched. Each top-level evaluation resets `self.steps = 0` so large schematics with hundreds of instances never exhaust `max_eval_steps`.
 
 Error policy matches each consumer's needs:
 - **Canvas (`L1 render`):** Falls back gracefully to the pre-evaluation text so missing simulation vectors (e.g. `display_fet_params` before `.op`) never blank the schematic.
-- **SPICE Netlisting (`L1 netlist`):** Records [`ConnectivityDiagnostic::ScriptEvalError`](../../crates/netlist/src/connectivity.rs#L136-L141) and keeps fallback text by default, or fails hard with `NetlistError::ScriptEval` when `strict_scripts: true` (`--strict`).
+- **SPICE Netlisting (`L1 netlist`):** Records [`ConnectivityDiagnostic::ScriptEvalError`](../../crates/netlist/src/connect/connectivity.rs#L136-L141) and keeps fallback text by default, or fails hard with `NetlistError::ScriptEval` when `strict_scripts: true` (`--strict`).
 
 ---
 

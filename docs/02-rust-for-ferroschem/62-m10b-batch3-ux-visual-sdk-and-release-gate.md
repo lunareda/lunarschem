@@ -5,7 +5,7 @@
 ---
 
 ## 1. Clean HDL Float Formatting (`M10B-011`)
-Binary floating-point multiplication (such as `5.0 * 1e-6`) produces artifacts like `4.9999999999999996e-6`. In `crates/netlist/src/hdl.rs`, `format_clean_hdl_float` now formats through a 12-significant-digit scientific buffer (`format!("{val:.11e}")`), re-parses to `f64` for exact integer/fixed-point detection inside `(1e-4..1e9)`, and trims trailing zeros outside that range (`"5u"` -> `"5e-6"`, `"0.18u"` -> `"1.8e-7"`).
+Binary floating-point multiplication (such as `5.0 * 1e-6`) produces artifacts like `4.9999999999999996e-6`. In `crates/netlist/src/hdl_out/hdl.rs`, `format_clean_hdl_float` now formats through a 12-significant-digit scientific buffer (`format!("{val:.11e}")`), re-parses to `f64` for exact integer/fixed-point detection inside `(1e-4..1e9)`, and trims trailing zeros outside that range (`"5u"` -> `"5e-6"`, `"0.18u"` -> `"1.8e-7"`).
 
 ---
 

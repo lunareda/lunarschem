@@ -22,10 +22,10 @@ In `xschem`, test-runner subcircuit symbols (`sky130_tests/test_nmos.sym`, `sg13
 - Subcircuits get their `.subckt` ports from the backing `.sch` sheet's `ipin`/`opin`/`iopin` ports (or zero ports for standalone testbenches).
 - `type=primitive` stdcells pass power rails through `extra="VGND VNB VPB VPWR prefix"` and `format="@name @VGND @VNB @VPB @VPWR @prefix\\decap_8"`.
 
-Previously, [`SymbolRole::classify`](../../crates/netlist/src/connectivity.rs#L51-L82) placed `_ if sym.pins.is_empty() => Self::Ignored` before handling `subcircuit` or `primitive`, silently dropping 198 PDK subcircuit symbols and pinless stdcells. Checking `Some("subcircuit" | "primitive") => Self::Device` first restores the full hierarchy without emitting spurious non-electrical graphics (like `title` or `launcher`).
+Previously, [`SymbolRole::classify`](../../crates/netlist/src/connect/connectivity.rs#L51-L82) placed `_ if sym.pins.is_empty() => Self::Ignored` before handling `subcircuit` or `primitive`, silently dropping 198 PDK subcircuit symbols and pinless stdcells. Checking `Some("subcircuit" | "primitive") => Self::Device` first restores the full hierarchy without emitting spurious non-electrical graphics (like `title` or `launcher`).
 
 ### `.GLOBAL` Semantics (`global=ground` vs `"0"`)
-In `xschem` (`reference/xschem/src/netlist.c:703`), both `global=1` (`VDD`) and `global=ground` (`GND`) record global nodes and emit `.GLOBAL <name>`, skipping only literal `"0"` (SPICE's built-in reference node). [`EmitState::collect_globals`](../../crates/netlist/src/spice.rs#L329-L343) now collects both `GlobalKind::Global` and `GlobalKind::Ground` (except `"0"`), emitting one `.GLOBAL <net>` line per global.
+In `xschem` (`reference/xschem/src/netlist.c:703`), both `global=1` (`VDD`) and `global=ground` (`GND`) record global nodes and emit `.GLOBAL <name>`, skipping only literal `"0"` (SPICE's built-in reference node). [`EmitState::collect_globals`](../../crates/netlist/src/spice_out/spice.rs#L329-L343) now collects both `GlobalKind::Global` and `GlobalKind::Ground` (except `"0"`), emitting one `.GLOBAL <net>` line per global.
 
 ### Two-Pass Asset Lookup (`find_asset_file`) and Lazy Materialization
 Real PDK schematics exposed two subtle lookup bugs in [`find_asset_file`](../../apps/ferroschem-cli/src/assets.rs#L48-L96):
@@ -36,7 +36,7 @@ Real PDK schematics exposed two subtle lookup bugs in [`find_asset_file`](../../
 
 ## 3. Recursive Flat SPICE Expansion (`M10B-009`)
 
-Setting `hierarchical = false` (`--flat`) previously omitted `.subckt` definitions without expanding `X...` calls. [`crates/netlist/src/spice_flatten.rs`](../../crates/netlist/src/spice_flatten.rs) implements a clean-room, `wasm32`-clean port of `reference/xschem/src/flatten.awk`:
+Setting `hierarchical = false` (`--flat`) previously omitted `.subckt` definitions without expanding `X...` calls. [`crates/netlist/src/spice_out/spice_flatten.rs`](../../crates/netlist/src/spice_out/spice_flatten.rs) implements a clean-room, `wasm32`-clean port of `reference/xschem/src/flatten.awk`:
 - **Pass 1 (`join_continuation_lines`):** Preserves `.control`/`.endc` verbatim and joins `+` continuation lines outside `.control`.
 - **Pass 2 (`parse_hierarchy`):** Extracts `.GLOBAL` names (plus `"0"`), parses `.subckt`/`.ends` port lists and default parameters (case-insensitively), and retains top-level header/postlude code (`.lib`, `.options`, `.model`).
 - **Pass 3 (`expand_subckt`):** Recursively expands defined `.subckt` calls with `_<path>` instance suffixes and `<path>_` local node prefixes, maps formal ports to caller nets, leaves `.GLOBAL` nets unprefixed, substitutes parameters inside both bare tokens and expressions (like `VOL=' GAIN * V(A) '` or `ad='... * W_N ...'`), rewrites `.save v(...)` / `.save i(...)` references, and leaves **undefined** `.subckt` calls (such as PDK MOSFET/stdcell models) intact—bounded by `MAX_SUBCKT_DEPTH` and `MAX_FLAT_LINES`.
