@@ -27,11 +27,23 @@ pub(super) fn menu_row(
     cursor: bool,
     theme: &UiTheme,
 ) -> (bool, Rect) {
+    menu_row_sized(ui, ui_state, tool, cursor, theme, ROW)
+}
+
+/// A menu item `height` tall: taller in a phone's sheet, for a finger.
+pub(super) fn menu_row_sized(
+    ui: &mut Ui,
+    ui_state: &FerroSchemUi,
+    tool: &Tool,
+    cursor: bool,
+    theme: &UiTheme,
+    height: f32,
+) -> (bool, Rect) {
     let name = label(ui_state, tool);
     let state = enabled(ui_state, tool);
     let on = toggles(tool) && selected(ui_state, tool);
     let width = ui.available_width().max(160.0);
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, ROW), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
     let response = match state {
         Ok(()) => response,
         Err(reason) => response.on_hover_text(reason),

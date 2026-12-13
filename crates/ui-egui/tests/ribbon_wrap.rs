@@ -143,17 +143,22 @@ fn the_analysis_mode_list_in_the_simulate_menu_takes_a_choice_on_a_narrow_canvas
     Ok(())
 }
 
-/// Zoom and fit stay inside the canvas on the narrowest width the spec allows,
-/// and on a small window.
+/// Zoom and fit stay inside the canvas on a small window, and Fit on the
+/// narrowest width the spec allows. A window that narrow is a phone's, which
+/// zooms by pinch and keeps only a round Fit button (phase 3 of the phone plan).
 #[test]
 fn zoom_out_zoom_in_and_fit_stay_inside_a_canvas_from_120_points_wide() -> Result<(), String> {
     let mut failures = Vec::new();
-    for width in [120.0_f32, 640.0] {
+    let cases: [(f32, &[&str]); 2] = [
+        (120.0, &["nav.fit"]),
+        (640.0, &["nav.zoom_out", "nav.zoom_in", "nav.fit"]),
+    ];
+    for (width, ids) in cases {
         let mut h = Harness::new();
         h.size = Vec2::new(width, 740.0);
         h.idle(6);
         let canvas = h.canvas()?.expand(0.5);
-        for id in ["nav.zoom_out", "nav.zoom_in", "nav.fit"] {
+        for id in ids {
             match h.control(id) {
                 Ok(rect) if canvas.contains_rect(rect) => {}
                 Ok(rect) => failures.push(format!("{width}: {id} {rect:?} outside {canvas:?}")),
@@ -163,15 +168,27 @@ fn zoom_out_zoom_in_and_fit_stay_inside_a_canvas_from_120_points_wide() -> Resul
     }
     assert!(failures.is_empty(), "{failures:?}");
 
-    // They work at the narrowest width.
+    // Zoom works on the small window, and Fit at the narrowest width.
     let mut h = Harness::new();
-    h.size = Vec2::new(120.0, 740.0);
+    h.size = Vec2::new(640.0, 740.0);
     h.idle(6);
     let zoom = h.app.camera.zoom;
     h.click("nav.zoom_in")?;
     assert!(
         h.app.camera.zoom > zoom,
-        "zoom in does nothing at 120 points"
+        "zoom in does nothing at 640 points"
+    );
+
+    let mut h = Harness::new();
+    h.size = Vec2::new(120.0, 740.0);
+    h.idle(6);
+    let fitted = h.app.camera.zoom;
+    h.app.camera.zoom *= 3.0;
+    h.click("nav.fit")?;
+    h.idle(3);
+    assert!(
+        (h.app.camera.zoom - fitted).abs() < fitted * 0.25,
+        "Fit does nothing at 120 points"
     );
     Ok(())
 }

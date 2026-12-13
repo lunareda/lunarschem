@@ -17,6 +17,10 @@ use crate::style::theme::UiTheme;
 
 /// Width of the New Tab button.
 const NEW_TAB_WIDTH: f32 = 22.0;
+/// The phone's tab list is never narrower than this.
+const LIST_MIN_WIDTH: f32 = 160.0;
+/// The list never takes more than this, nor three quarters of the screen.
+const LIST_MAX_WIDTH: f32 = 300.0;
 /// Room the tabs keep even when the bar has none to give.
 const TABS_FLOOR: f32 = 48.0;
 
@@ -68,17 +72,32 @@ pub(crate) fn show_tab_menu(
                 .truncate()
                 .fill(theme.accent.gamma_multiply(0.35));
             let before = shown_state(ui_state);
-            let list_width = (ui.ctx().screen_rect().width() - 24.0).clamp(200.0, 360.0);
+            let rows = tabs.len() + pages;
             let menu = egui::menu::menu_custom_button(ui, button, |ui| {
                 mark_menu_open(ui.ctx());
-                ui.set_min_width(list_width);
-                egui::ScrollArea::vertical()
+                // As wide as its rows, and tall enough to show them all
+                // unless there are many: a popup is laid out in the size it
+                // had last frame, so the scroll area is told the height.
+                ui.set_min_width(LIST_MIN_WIDTH);
+                ui.set_max_width((ui.ctx().screen_rect().width() * 0.75).min(LIST_MAX_WIDTH));
+                let max_height = dropdown_max_height(ui.ctx(), anchor);
+                let memory = ui.id().with("tab_list_height");
+                let row = ui.spacing().interact_size.y + ui.spacing().item_spacing.y + 6.0;
+                let wanted = ui
+                    .data(|d| d.get_temp::<f32>(memory))
+                    .unwrap_or(row * rows as f32)
+                    .min(max_height);
+                let shown = egui::ScrollArea::vertical()
                     .id_salt("top_tab_list_scroll")
-                    .max_height(dropdown_max_height(ui.ctx(), anchor))
+                    .max_height(max_height)
+                    .min_scrolled_height(wanted)
                     .show(ui, |ui| {
                         show_document_tabs(ui_state, ui, theme, layout, &tabs, Mode::List);
                         show_single_panel_tabs(ui_state, ui, theme, layout, Mode::List);
                     });
+                let content = shown.content_size.y;
+                ui.data_mut(|d| d.insert_temp(memory, content));
+                layout.register_rect("top.tab.list", shown.inner_rect);
                 // Picking or closing a tab is done with the list.
                 if shown_state(ui_state) != before {
                     ui.close_menu();

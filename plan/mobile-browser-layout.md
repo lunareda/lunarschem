@@ -1,10 +1,10 @@
 # Plan: FerroSchem in a Phone Browser
 
-Status: **phases 1 and 2 built (2026-12-13).** The user checked phase 1 on a phone and its two
-findings are fixed; phase 2 is not yet checked on a phone. The user said yes
+Status: **phases 1 to 3 built (2026-12-13).** The user checked phase 1 on a phone and its
+findings are fixed; phases 2 and 3 are not yet checked on a phone. The user said yes
 to this plan on 2026-12-13 with the defaults of the open questions at the end, asked for open
 full-screen pages to show as tabs (section 3), and asked for the work to go on
-`refactor/ui-components`. Phases 3 to 7 wait for the user.
+`refactor/ui-components`. Phases 4 to 7 wait for the user.
 
 ## Why
 FerroSchem runs on the desktop, natively on every platform, and as a web build on laptops and
@@ -226,13 +226,43 @@ show as they do today; editing notes by text follows section 5.
   place, it opens the canvas menu at the finger (`shell/canvas_menu.rs`): Properties, Rotate,
   Mirror, Duplicate, Copy, Cut and Delete on an item; Select All, Paste and Fit on empty canvas,
   using the toolbar's own commands. Dragged on, it draws a selection box. The menu opens when the
-  finger lifts rather than while held, so the same press can still become a box. It is a dropdown
-  for now; phase 3 turns it into an action sheet.
+  finger lifts rather than while held, so the same press can still become a box. Phase 3 turned
+  it into an action sheet on a phone.
 - Double tap: on an item, opens the Inspector; on empty canvas, zooms in a step at that point;
   while drawing a wire, ends it.
 - A phone used by touch keeps only Fit on the bottom pill, since two fingers zoom.
 - Unchanged by touch for now: the probe tool and the symbol editor's drawing tools.
 - Tests: `crates/ui-egui/tests/touch_canvas.rs`.
+
+## Built in phase 3 (2026-12-13, on `refactor/ui-components`)
+- `components/sheet.rs`: a sheet along the bottom of the screen, drawn on `Overlay` (which gained a
+  bottom placement), with a grip, a title and a close button. It rests at three heights (a peek
+  strip of 160 pt, half, and full less 12 pt); dragging the grip moves it and lets go at the
+  nearest height, dragging it below the peek strip closes it, and a tap on the grip opens it fully
+  or back to half. A sheet can dim the screen behind and close on a tap there.
+- In the phone size class (`shell/phone.rs`), the toolbar card, the zoom pill, the status bar and
+  the side cards with their edge tabs are not drawn. Instead:
+  - A bottom tool dock, 60 pt, below the canvas: Select, Wire, Place, Undo and Tools.
+  - Tools opens a full-height sheet with command search and the toolbar's five menus as sections,
+    from the same tool table as the card (`menu_row_sized` in `shell/ribbon_menus.rs`, rows 40 pt).
+    The settings rows of the View and Simulate menus (grid step, analysis mode) are not in it yet.
+  - A selection bar over the bottom of the canvas when something is selected: Rotate, Mirror,
+    Move, Copy, Delete and Properties. While drawing a wire: Done and Cancel. While placing,
+    pasting or moving: Rotate, Mirror and Cancel. It scrolls sideways when the screen is too
+    narrow, and waits while a sheet is open.
+  - A round 44 pt Fit button at the canvas's bottom right, above the selection bar when it shows.
+  - Browser and Inspector open as sheets, one at a time: opening one puts the other away, and
+    opening Tools puts both away. Properties, a double tap on a part and the Tools sheet open them.
+  - The long-press canvas menu is an action sheet with 44 pt rows.
+- After the user's second phone check, the open-tabs dropdown is sized to its rows (160 to 300 pt
+  wide, at most three quarters of the screen) and tall enough to show every tab, scrolling only
+  when there are more than half a screen of them.
+- A window below 600 pt wide or 480 pt tall gets this layout with a mouse too; zoom is then by the
+  wheel, by pinch on a trackpad, or from Tools > View.
+- Not done yet: the 44 pt top bar with its tab sheet (the dropdown stays), ERC and Find/Replace as
+  sheets, a peek strip that shows a short summary, and sideways phones' right-hand rail (phase 7).
+- Tests: `crates/ui-egui/tests/phone_chrome.rs`, the action sheet in `tests/touch_canvas.rs`, the
+  tab list in `tests/ui_regressions.rs`.
 
 ## Phases
 Each phase is usable on its own and leaves the regular layout as it is. Rough order:

@@ -196,6 +196,9 @@ fn long_press_on_an_item_opens_the_canvas_menu_with_it_selected() -> Result<(), 
     assert!(menu.on_item);
     let rects = &phone.app.last_layout.control_rects;
     assert!(rects.contains_key("canvas_menu.properties"));
+    // On a phone the menu is an action sheet along the bottom.
+    let sheet = rects.get("canvas_menu").copied().ok_or("no menu rect")?;
+    assert!(sheet.bottom() >= H - 1.0 && sheet.width() >= W - 1.0);
     let delete = rects
         .get("canvas_menu.edit.delete")
         .copied()

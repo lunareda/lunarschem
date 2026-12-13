@@ -4,7 +4,7 @@
 //! ([the plan](../../../../plan/mobile-browser-layout.md), section 4).
 //!
 //! The commands are the toolbar's own, so they read and behave the same.
-//! On a phone the menu becomes an action sheet in a later phase.
+//! On a phone the menu is an action sheet from the bottom.
 
 use egui::{Context, Id, Rect, Ui};
 
@@ -12,6 +12,8 @@ use crate::app::FerroSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::components::menu::dropdown;
 use crate::components::panel::PanelId;
+use crate::components::sheet::{Sheet, SheetStop};
+use crate::shell::phone::is_phone;
 use crate::shell::{tool_actions, tools};
 use crate::style::theme::UiTheme;
 
@@ -68,47 +70,77 @@ pub(crate) fn show_canvas_menu(
     };
 
     let mut chosen: Option<usize> = None;
-    let anchor = Rect::from_center_size(request.pos, egui::Vec2::ZERO);
-    let shown = dropdown(
-        ctx,
-        Id::new("canvas_touch_menu"),
-        anchor,
-        theme,
-        MENU_WIDTH,
-        true,
-        |ui: &mut Ui| {
-            ui.set_min_width(MENU_WIDTH - 12.0);
-            for (index, entry) in entries.iter().enumerate() {
-                let (label, enabled, key) = match entry {
-                    Entry::Properties => (
-                        "Properties".into(),
-                        true,
-                        "canvas_menu.properties".to_owned(),
-                    ),
-                    Entry::SelectAll => (
-                        "Select All".into(),
-                        true,
-                        "canvas_menu.select_all".to_owned(),
-                    ),
-                    Entry::Tool(tool) => (
-                        tool_actions::label(ui_state, tool),
-                        tool_actions::enabled(ui_state, tool).is_ok(),
-                        format!("canvas_menu.{}", tool.id),
-                    ),
-                };
-                let item = ui.add_enabled(
-                    enabled,
-                    egui::Button::new(label.as_ref())
-                        .min_size(egui::vec2(ui.available_width(), 0.0)),
-                );
-                if item.clicked() {
-                    chosen = Some(index);
-                }
-                layout.register_rect(key, item.rect);
+    let phone = is_phone(ctx);
+    let screen = ctx.screen_rect();
+    let top = layout.canvas_rect.map_or(screen.top(), |r| r.top());
+    // On a phone a row is tall enough for a finger.
+    let row_height = if phone { 44.0 } else { 0.0 };
+    let mut rows = |ui: &mut Ui| {
+        for (index, entry) in entries.iter().enumerate() {
+            let (label, enabled, key) = match entry {
+                Entry::Properties => (
+                    "Properties".into(),
+                    true,
+                    "canvas_menu.properties".to_owned(),
+                ),
+                Entry::SelectAll => (
+                    "Select All".into(),
+                    true,
+                    "canvas_menu.select_all".to_owned(),
+                ),
+                Entry::Tool(tool) => (
+                    tool_actions::label(ui_state, tool),
+                    tool_actions::enabled(ui_state, tool).is_ok(),
+                    format!("canvas_menu.{}", tool.id),
+                ),
+            };
+            let item = ui.add_enabled(
+                enabled,
+                egui::Button::new(label.as_ref())
+                    .min_size(egui::vec2(ui.available_width(), row_height)),
+            );
+            if item.clicked() {
+                chosen = Some(index);
             }
-        },
-    );
-    layout.register_rect("canvas_menu", shown.response.rect);
+            layout.register_rect(key, item.rect);
+        }
+    };
+    let menu_rect = if phone {
+        // An action sheet from the bottom, over a dimmed screen (section 3).
+        let bounds = Rect::from_min_max(egui::pos2(screen.left(), top), screen.max);
+        let title = if request.on_item { "Item" } else { "Canvas" };
+        let shown = Sheet::new(Id::new("canvas_touch_sheet"), bounds, title)
+            .initial(SheetStop::Half)
+            .backdrop(true)
+            .show(ctx, theme, |ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt("canvas_touch_sheet_scroll")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| rows(ui));
+            });
+        if shown.closed && chosen.is_none() {
+            ui_state.canvas_menu = None;
+            return;
+        }
+        shown.rect
+    } else {
+        let anchor = Rect::from_center_size(request.pos, egui::Vec2::ZERO);
+        dropdown(
+            ctx,
+            Id::new("canvas_touch_menu"),
+            anchor,
+            theme,
+            MENU_WIDTH,
+            true,
+            |ui: &mut Ui| {
+                ui.set_min_width(MENU_WIDTH - 12.0);
+                rows(ui);
+            },
+        )
+        .response
+        .rect
+    };
+    layout.register_rect("canvas_menu", menu_rect);
 
     if let Some(index) = chosen {
         ui_state.canvas_menu = None;
@@ -129,7 +161,7 @@ pub(crate) fn show_canvas_menu(
             i.key_pressed(egui::Key::Escape),
         )
     });
-    if escape || pressed_at.is_some_and(|pos| !shown.response.rect.contains(pos)) {
+    if escape || (!phone && pressed_at.is_some_and(|pos| !menu_rect.contains(pos))) {
         ui_state.canvas_menu = None;
     }
 }

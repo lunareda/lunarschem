@@ -206,6 +206,58 @@ pub(crate) fn tool_button(
     }
 }
 
+/// A button for a phone's bottom dock or action bar: its icon above its label,
+/// filling `size`, so a finger finds it.
+pub(crate) fn stacked_button(
+    ui: &mut Ui,
+    size: Vec2,
+    icon: IconId,
+    label: &str,
+    selected: bool,
+    enabled: bool,
+    theme: &UiTheme,
+) -> Response {
+    ui.add_enabled_ui(enabled, |ui| {
+        let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+        response.widget_info(|| WidgetInfo::selected(WidgetType::Button, enabled, selected, label));
+        if ui.is_rect_visible(rect) {
+            let active = response.hovered() || response.is_pointer_button_down_on();
+            if selected || active {
+                let visuals = ui.style().interact_selectable(&response, selected);
+                ui.painter().rect(
+                    rect.shrink(2.0),
+                    CornerRadius::same(8),
+                    visuals.bg_fill,
+                    visuals.bg_stroke,
+                    StrokeKind::Inside,
+                );
+            }
+            let color = if selected {
+                ui.visuals().text_color()
+            } else {
+                theme.text_primary
+            };
+            let font = TextStyle::Small.resolve(ui.style());
+            let text = ui.painter().layout_no_wrap(label.to_owned(), font, color);
+            let gap = 3.0;
+            let icon_size = 20.0;
+            let top = rect.center().y - (icon_size + gap + text.size().y) * 0.5;
+            let icon_rect = Rect::from_center_size(
+                Pos2::new(rect.center().x, top + icon_size * 0.5),
+                Vec2::splat(icon_size),
+            );
+            paint_icon(ui.painter(), icon_rect, icon, color);
+            let pos = Pos2::new(
+                rect.center().x - text.size().x * 0.5,
+                icon_rect.bottom() + gap,
+            );
+            ui.painter().galley(pos, text, color);
+        }
+        response.on_hover_cursor(CursorIcon::PointingHand)
+    })
+    .inner
+}
+
 #[cfg(test)]
 mod tests {
     use egui::{Event, Modifiers, PointerButton, RawInput, output::OutputEvent};

@@ -205,6 +205,12 @@ pub struct FerroSchemUi {
     pub input_mode: crate::style::layout::InputMode,
     /// The canvas menu a long press opened, if it is still open.
     pub canvas_menu: Option<crate::canvas::CanvasMenuRequest>,
+    /// The Tools sheet is open on a phone.
+    pub phone_tools_open: bool,
+    /// What is typed in the Tools sheet's search.
+    pub phone_tools_query: String,
+    /// The side panel shown as a sheet on a phone last frame.
+    pub phone_side_sheet: Option<crate::components::panel::PanelId>,
     pub(crate) active_tab_id: u64,
     pub(crate) tabs: Vec<TabSlot>,
     pub(crate) active_tab: usize,
@@ -349,6 +355,9 @@ impl FerroSchemUi {
             last_narrow_viewport: false,
             input_mode: crate::style::layout::InputMode::Pointer,
             canvas_menu: None,
+            phone_tools_open: false,
+            phone_tools_query: String::new(),
+            phone_side_sheet: None,
             active_tab_id: 1,
             tabs: vec![TabSlot::Active { id: 1 }],
             active_tab: 0,

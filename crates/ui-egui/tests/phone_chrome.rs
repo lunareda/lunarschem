@@ -1,0 +1,222 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The phone's own controls (plan/mobile-browser-layout.md, phase 3): the
+//! bottom tool dock in place of the toolbar card, the Tools sheet, the
+//! selection bar, and Browser and Inspector as sheets, one at a time.
+
+use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect};
+use ferroschem_ui_egui::{ActiveTool, FerroSchemUi, PanelId, builtin_samples};
+
+const W: f32 = 390.0;
+const H: f32 = 844.0;
+
+struct Screen {
+    ctx: egui::Context,
+    app: FerroSchemUi,
+    size: (f32, f32),
+}
+
+impl Screen {
+    fn new(width: f32, height: f32) -> Result<Self, &'static str> {
+        let mut screen = Self {
+            ctx: egui::Context::default(),
+            app: FerroSchemUi::new(),
+            size: (width, height),
+        };
+        let rc = builtin_samples()
+            .iter()
+            .find(|s| s.id == "rc_lowpass")
+            .ok_or("missing rc_lowpass sample")?;
+        screen.app.load_sample(rc);
+        screen.frames(3);
+        Ok(screen)
+    }
+
+    fn frame(&mut self, events: Vec<Event>) {
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_max(
+                Pos2::ZERO,
+                Pos2::new(self.size.0, self.size.1),
+            )),
+            events,
+            ..RawInput::default()
+        };
+        let app = &mut self.app;
+        let _ = self.ctx.run(input, |ctx| app.ui(ctx));
+    }
+
+    fn frames(&mut self, count: usize) {
+        for _ in 0..count {
+            self.frame(Vec::new());
+        }
+    }
+
+    fn rect(&self, name: &str) -> Option<Rect> {
+        self.app.last_layout.control_rects.get(name).copied()
+    }
+
+    fn has(&self, name: &str) -> bool {
+        self.rect(name).is_some()
+    }
+
+    /// Press and release on the control `name`, then let the screen settle.
+    fn tap(&mut self, name: &str) -> Result<(), String> {
+        let pos = self
+            .rect(name)
+            .ok_or_else(|| format!("missing {name}"))?
+            .center();
+        self.frame(vec![Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            self.frame(vec![
+                Event::PointerMoved(pos),
+                Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                },
+            ]);
+        }
+        self.frames(2);
+        Ok(())
+    }
+}
+
+#[test]
+fn a_phone_gets_the_tool_dock_and_no_toolbar_card() -> Result<(), String> {
+    let phone = Screen::new(W, H)?;
+    for name in [
+        "phone.dock.tool.select",
+        "phone.dock.tool.wire",
+        "phone.dock.tool.place",
+        "phone.dock.undo",
+        "phone.dock.tools",
+        "nav.fit",
+    ] {
+        assert!(phone.has(name), "{name} missing on a phone");
+    }
+    assert!(phone.app.last_layout.ribbon_rect.is_none());
+    assert!(!phone.has("nav.zoom_in"), "the zoom pill stays off a phone");
+    // The dock sits below the canvas, not over it.
+    let canvas = phone.app.last_layout.canvas_rect.ok_or("no canvas")?;
+    let dock = phone.rect("phone.dock.tools").ok_or("no dock")?;
+    assert!(dock.top() >= canvas.bottom() - 0.5);
+
+    let laptop = Screen::new(1280.0, 800.0)?;
+    assert!(laptop.app.last_layout.ribbon_rect.is_some());
+    assert!(!laptop.has("phone.dock.tools"));
+    Ok(())
+}
+
+#[test]
+fn the_dock_switches_tools_and_the_bar_cancels_a_wire() -> Result<(), String> {
+    let mut phone = Screen::new(W, H)?;
+    phone.tap("phone.dock.tool.wire")?;
+    assert_eq!(phone.app.active_tool, ActiveTool::Wire);
+    assert!(phone.has("phone.bar.done"));
+    phone.tap("phone.bar.cancel")?;
+    assert_eq!(phone.app.active_tool, ActiveTool::Select);
+    assert!(!phone.has("phone.bar"), "nothing is selected, so no bar");
+    Ok(())
+}
+
+#[test]
+fn the_selection_bar_acts_on_the_selection() -> Result<(), String> {
+    let mut phone = Screen::new(W, H)?;
+    phone.app.execute_palette_command("sel.all");
+    phone.frames(2);
+    let before = phone.app.session.selection.len();
+    assert!(before > 0);
+    for name in [
+        "phone.bar.edit.rotate",
+        "phone.bar.edit.mirror",
+        "phone.bar.edit.move",
+        "phone.bar.edit.copy",
+        "phone.bar.edit.delete",
+        "phone.bar.properties",
+    ] {
+        assert!(phone.has(name), "{name} missing from the selection bar");
+    }
+    // The Fit button moves up out of the bar's way.
+    let bar = phone.rect("phone.bar").ok_or("no bar")?;
+    let fit = phone.rect("nav.fit").ok_or("no fit")?;
+    assert!(!bar.intersects(fit));
+
+    phone.tap("phone.bar.properties")?;
+    assert!(phone.has("phone.sheet.inspector"));
+    assert!(
+        !phone.has("phone.bar"),
+        "the bar waits while a sheet is open"
+    );
+    phone.tap("phone.sheet.inspector.close")?;
+    assert!(!phone.has("phone.sheet.inspector"));
+    assert!(phone.has("phone.bar"));
+
+    phone.tap("phone.bar.edit.delete")?;
+    assert!(phone.app.session.selection.is_empty());
+    assert!(!phone.has("phone.bar"));
+    Ok(())
+}
+
+#[test]
+fn the_tools_sheet_opens_browser_as_a_sheet_one_at_a_time() -> Result<(), String> {
+    let mut phone = Screen::new(W, H)?;
+    phone.tap("phone.dock.tools")?;
+    assert!(phone.app.phone_tools_open);
+    for name in [
+        "phone.tools.search",
+        "phone.tools.view.fit",
+        "phone.tools.panel.browser",
+    ] {
+        assert!(phone.has(name), "{name} missing from the Tools sheet");
+    }
+    phone.tap("phone.tools.panel.browser")?;
+    assert!(
+        !phone.app.phone_tools_open,
+        "picking a command closes Tools"
+    );
+    assert!(phone.has("phone.sheet.browser"));
+    // No side card or edge tab on a phone.
+    assert!(phone.app.last_layout.browser_rect.is_none());
+
+    // Opening the Inspector puts the Browser away.
+    phone.app.open_panel(PanelId::Inspector);
+    phone.frames(2);
+    assert!(phone.has("phone.sheet.inspector"));
+    assert!(!phone.has("phone.sheet.browser"));
+    assert!(phone.app.panels.browser.collapsed);
+    Ok(())
+}
+
+#[test]
+fn dragging_a_sheet_down_by_its_grip_closes_it() -> Result<(), String> {
+    let mut phone = Screen::new(W, H)?;
+    phone.app.open_panel(PanelId::Browser);
+    phone.frames(2);
+    let grip = phone.rect("phone.sheet.browser.grip").ok_or("no grip")?;
+    let start = grip.center();
+    let end = Pos2::new(start.x, H - 4.0);
+    phone.frame(vec![Event::PointerMoved(start)]);
+    phone.frame(vec![
+        Event::PointerMoved(start),
+        Event::PointerButton {
+            pos: start,
+            button: PointerButton::Primary,
+            pressed: true,
+            modifiers: Modifiers::NONE,
+        },
+    ]);
+    for step in 1..=8 {
+        let t = step as f32 / 8.0;
+        phone.frame(vec![Event::PointerMoved(start.lerp(end, t))]);
+    }
+    phone.frame(vec![Event::PointerButton {
+        pos: end,
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    }]);
+    phone.frames(2);
+    assert!(!phone.has("phone.sheet.browser"));
+    assert!(phone.app.panels.browser.collapsed);
+    Ok(())
+}

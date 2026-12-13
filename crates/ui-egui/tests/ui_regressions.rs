@@ -575,6 +575,56 @@ fn phone_tab_list_opens_rows_and_switches_tabs() -> Result<(), &'static str> {
 }
 
 #[test]
+fn phone_tab_list_is_narrow_and_shows_every_row() -> Result<(), &'static str> {
+    // The list took nearly the whole width and showed only two and a half
+    // rows on an iPhone (2026-12-13).
+    let (w, h) = (390.0, 844.0);
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    let rc = builtin_samples()
+        .iter()
+        .find(|s| s.id == "rc_lowpass")
+        .ok_or("missing rc_lowpass sample")?;
+    app.load_sample(rc);
+    for _ in 0..4 {
+        app.open_new_tab();
+    }
+    app.input_mode = InputMode::Touch;
+    for _ in 0..3 {
+        run_frame(&mut app, &ctx, default_input(w, h));
+    }
+    let menu = app
+        .last_layout
+        .control_rects
+        .get("top.tab.menu")
+        .copied()
+        .ok_or("missing top.tab.menu")?;
+    click_at(&mut app, &ctx, w, h, menu.center());
+    for _ in 0..3 {
+        run_frame(&mut app, &ctx, default_input(w, h));
+    }
+    let rects = app.last_layout.control_rects.clone();
+    let list = rects
+        .get("top.tab.list")
+        .copied()
+        .ok_or("the list did not open")?;
+    assert!(list.width() <= w * 0.75, "list is {} wide", list.width());
+    let count = app.tab_summaries().len();
+    assert!(count >= 5);
+    for i in 0..count {
+        let row = rects
+            .get(&format!("top.tab.{i}"))
+            .copied()
+            .ok_or("missing a tab row")?;
+        assert!(
+            row.bottom() <= list.bottom() + 0.5 && row.top() >= list.top() - 0.5,
+            "row {i} at {row:?} is cut off by {list:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn sideways_phone_collapses_both_side_cards() -> Result<(), &'static str> {
     // An 844x390 phone is wider than the narrow-canvas limit, so both cards
     // opened over a canvas only 316 pt tall (2026-12-13).
