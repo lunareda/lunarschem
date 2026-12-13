@@ -5,18 +5,18 @@
 //! names the canvas first and then each page, so the user can switch between
 //! them and close one. Hidden pages keep their state.
 
-use egui::{Align, Context, CursorIcon, Rect, Response, Sense, Ui, Vec2};
+use egui::{Context, CursorIcon, Rect, Response, Sense, Ui, Vec2};
 
 use crate::app::FerroSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::components::panel::{PanelId, spec};
-use crate::style::icons::{IconId, icon_label_button, paint_icon};
+use crate::style::icons::{IconId, paint_icon};
 use crate::style::theme::UiTheme;
 
 /// Height of the strip.
 pub(crate) const PAGE_TABS_HEIGHT: f32 = 44.0;
-/// Size of the close button beside a page's tab.
-const CLOSE_SIZE: Vec2 = Vec2::new(36.0, 44.0);
+/// Width of the close mark's hit area at the right end of a page's tab.
+const CLOSE_WIDTH: f32 = 34.0;
 
 /// The pages open for the active document, in the order the strip shows them.
 pub(crate) fn open_pages(ui_state: &FerroSchemUi) -> Vec<PanelId> {
@@ -41,26 +41,35 @@ pub(crate) fn show_page_tabs(
     let shown = ui_state.active_panel_tab();
     let strip = egui::TopBottomPanel::top("phone_page_tabs")
         .exact_height(PAGE_TABS_HEIGHT)
-        .frame(theme.bar_frame())
+        .frame(
+            theme
+                .bar_frame()
+                .inner_margin(egui::Margin::symmetric(6, 2)),
+        )
         .show(ctx, |ui| {
+            // Every tab fills the strip's height, so tabs and close marks share one row.
+            let height = ui.available_height();
             egui::ScrollArea::horizontal()
                 .id_salt("phone_page_tabs_scroll")
                 .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
                 .show(ui, |ui| {
-                    ui.horizontal_centered(|ui| {
-                        let canvas = icon_label_button(
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        let canvas = tab(
                             ui,
+                            theme,
                             IconId::Grid,
                             "Canvas",
                             shown.is_none(),
-                            theme.text_primary,
+                            false,
+                            height,
                         );
-                        layout.register_rect("phone.pages.canvas", canvas.rect);
-                        if canvas.clicked() && shown.is_some() {
+                        layout.register_rect("phone.pages.canvas", canvas.tab.rect);
+                        if canvas.tab.clicked() && shown.is_some() {
                             ui_state.show_document_view();
                         }
                         for id in pages {
-                            page_tab(ui_state, ui, theme, layout, id, shown == Some(id));
+                            page_tab(ui_state, ui, theme, layout, id, shown == Some(id), height);
                         }
                     });
                 });
@@ -75,44 +84,114 @@ fn page_tab(
     layout: &mut ShellLayoutSnapshot,
     id: PanelId,
     selected: bool,
+    height: f32,
 ) {
     let spec = spec(id);
     let prefix = spec.id_prefix;
-    ui.add_space(6.0);
-    let tab = icon_label_button(
+    let shown = tab(
         ui,
+        theme,
         spec.icon,
         spec.short_title,
         selected,
-        theme.text_primary,
+        true,
+        height,
     );
-    layout.register_rect(format!("phone.pages.{prefix}"), tab.rect);
+    layout.register_rect(format!("phone.pages.{prefix}"), shown.tab.rect);
     if selected {
-        ui.scroll_to_rect(tab.rect, Some(Align::Center));
+        // Only scrolls when the tab is out of view, so the canvas tab stays put when all fit.
+        ui.scroll_to_rect(shown.tab.rect, None);
     }
-    let close = close_button(ui, theme, spec.short_title);
-    layout.register_rect(format!("phone.pages.{prefix}.close"), close.rect);
-    if close.clicked() {
-        ui_state.close_panel(id);
-    } else if tab.clicked() && !selected {
+    if let Some(close) = shown.close {
+        layout.register_rect(format!("phone.pages.{prefix}.close"), close.rect);
+        if close.clicked() {
+            ui_state.close_panel(id);
+            return;
+        }
+    }
+    if shown.tab.clicked() && !selected {
         ui_state.open_panel(id);
     }
 }
 
-/// A close mark with a 44 pt tall hit area.
-fn close_button(ui: &mut Ui, theme: &UiTheme, title: &str) -> Response {
-    let (rect, response) = ui.allocate_exact_size(CLOSE_SIZE, Sense::click());
+/// One tab and, for a page, the close mark inside it.
+struct Tab {
+    tab: Response,
+    close: Option<Response>,
+}
+
+/// A tab `height` tall: its icon, its title and, when `closable`, a close mark
+/// at its right end, all centred on one row inside one rounded box.
+fn tab(
+    ui: &mut Ui,
+    theme: &UiTheme,
+    icon: IconId,
+    title: &str,
+    selected: bool,
+    closable: bool,
+    height: f32,
+) -> Tab {
+    const PAD: f32 = 10.0;
+    const ICON: f32 = 16.0;
+    const GAP: f32 = 6.0;
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let text_color = if selected {
+        ui.visuals().strong_text_color()
+    } else {
+        theme.text_primary
+    };
+    let galley = ui
+        .painter()
+        .layout_no_wrap(title.to_owned(), font, text_color);
+    let close_w = if closable { CLOSE_WIDTH } else { 0.0 };
+    let width = PAD + ICON + GAP + galley.size().x + if closable { 2.0 } else { PAD } + close_w;
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
     let response = response.on_hover_cursor(CursorIcon::PointingHand);
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::Button, true, selected, title)
+    });
+    let close = closable.then(|| {
+        let close_rect =
+            Rect::from_min_max(egui::pos2(rect.right() - close_w, rect.top()), rect.max);
+        let close = ui
+            .interact(close_rect, response.id.with("close"), Sense::click())
+            .on_hover_cursor(CursorIcon::PointingHand);
+        let name = format!("Close {title}");
+        close.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &name));
+        close
+    });
     if ui.is_rect_visible(rect) {
-        if response.hovered() || response.is_pointer_button_down_on() {
-            let visuals = ui.style().interact(&response);
-            ui.painter()
-                .rect_filled(rect.shrink2(Vec2::new(4.0, 8.0)), 6.0, visuals.bg_fill);
+        let painter = ui.painter();
+        let body = rect.shrink2(Vec2::new(0.0, 3.0));
+        if selected {
+            painter.rect_filled(body, 8.0, ui.visuals().selection.bg_fill);
+        } else if response.hovered() || response.is_pointer_button_down_on() {
+            painter.rect_filled(body, 8.0, ui.visuals().widgets.hovered.weak_bg_fill);
         }
-        let mark = Rect::from_center_size(rect.center(), Vec2::splat(14.0));
-        paint_icon(ui.painter(), mark, IconId::Close, theme.text_muted);
+        let mid = rect.center().y;
+        let icon_rect = Rect::from_center_size(
+            egui::pos2(rect.left() + PAD + ICON * 0.5, mid),
+            Vec2::splat(ICON),
+        );
+        paint_icon(painter, icon_rect, icon, text_color);
+        let text_pos = egui::pos2(rect.left() + PAD + ICON + GAP, mid - galley.size().y * 0.5);
+        painter.galley(text_pos, galley, text_color);
+        if let Some(close) = &close {
+            let mark_rect = close.rect;
+            if close.hovered() || close.is_pointer_button_down_on() {
+                let visuals = ui.style().interact(close);
+                painter.rect_filled(
+                    Rect::from_center_size(mark_rect.center(), Vec2::splat(26.0)),
+                    6.0,
+                    visuals.bg_fill,
+                );
+            }
+            let mark = Rect::from_center_size(mark_rect.center(), Vec2::splat(12.0));
+            paint_icon(painter, mark, IconId::Close, theme.text_muted);
+        }
     }
-    let name = format!("Close {title}");
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &name));
-    response
+    Tab {
+        tab: response,
+        close,
+    }
 }

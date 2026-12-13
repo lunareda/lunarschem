@@ -304,6 +304,40 @@ fn floating_windows_open_as_pages_with_a_tab_strip() -> Result<(), String> {
 }
 
 #[test]
+fn page_tabs_and_their_close_marks_share_one_row() -> Result<(), String> {
+    let mut phone = Screen::new(W, H)?;
+    phone.app.open_panel(PanelId::Waveforms);
+    phone.app.open_panel(PanelId::ScriptConsole);
+    phone.frames(3);
+    let strip = phone.rect("phone.pages").ok_or("no strip")?;
+    let canvas = phone.rect("phone.pages.canvas").ok_or("no canvas tab")?;
+    // Both pages fit, so nothing scrolls the canvas tab out of view.
+    assert!(
+        canvas.left() >= strip.left() - 0.5,
+        "canvas tab {canvas:?} cut by {strip:?}"
+    );
+    for prefix in ["script_console", "waveform"] {
+        let tab = phone
+            .rect(&format!("phone.pages.{prefix}"))
+            .ok_or("no tab")?;
+        let close = phone
+            .rect(&format!("phone.pages.{prefix}.close"))
+            .ok_or("no close")?;
+        assert!(
+            tab.contains_rect(close),
+            "{prefix}: {close:?} outside {tab:?}"
+        );
+        assert!(
+            (tab.center().y - canvas.center().y).abs() < 0.5,
+            "{prefix} sits off the row"
+        );
+        assert!(tab.bottom() <= strip.bottom() + 0.5 && tab.top() >= strip.top() - 0.5);
+        assert!(close.height() >= 36.0, "{prefix} close is {close:?}");
+    }
+    Ok(())
+}
+
+#[test]
 fn erc_opens_as_a_sheet_and_preferences_as_a_page() -> Result<(), String> {
     let mut phone = Screen::new(W, H)?;
     phone.app.open_panel(PanelId::Erc);

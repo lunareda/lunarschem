@@ -157,67 +157,86 @@ pub(crate) fn show_side_drawer(
         });
         ui.separator();
 
-        match ui_state.waveform_ui.sidebar_tab {
-            WaveformSideTab::Signals => {
-                SearchBox::new(&mut ui_state.waveform_ui.signal_filter)
-                    .hint("Filter signals...")
-                    .width((drawer_w - 8.0).max(80.0))
-                    .show(ui, theme);
-                let query = ui_state
-                    .waveform_ui
-                    .signal_filter
-                    .trim()
-                    .to_ascii_lowercase();
-                egui::ScrollArea::vertical()
-                    .id_salt("waveform_signal_list")
-                    .max_height((drawer_h - 60.0).max(40.0))
-                    .show(ui, |ui| {
-                        let names: Vec<&str> = plot
-                            .signals
-                            .iter()
-                            .skip(1)
-                            .map(|s| s.name.as_str())
-                            .filter(|n| query.is_empty() || n.to_ascii_lowercase().contains(&query))
-                            .collect();
-                        for (group, members) in group_by_hierarchy(&names) {
-                            if group.is_empty() {
-                                for name in members {
-                                    signal_row(&mut ui_state.waveform_ui, ui, layout, name);
-                                }
-                            } else {
-                                egui::CollapsingHeader::new(group)
-                                    .id_salt(("waveform_sig_group", group))
-                                    .default_open(true)
-                                    .show(ui, |ui| {
-                                        for name in members {
-                                            signal_row(&mut ui_state.waveform_ui, ui, layout, name);
-                                        }
-                                    });
-                            }
-                        }
-                    });
-            }
-            WaveformSideTab::Measurements => {
-                show_measurements_drawer(&ui_state.waveform_ui, ui, theme, dataset, drawer_h);
-            }
-            tab => {
-                let ctx = TabCtx {
-                    theme,
-                    dataset,
-                    width: drawer_w,
-                    height: drawer_h,
-                };
-                let wf = &mut ui_state.waveform_ui;
-                match tab {
-                    WaveformSideTab::Cursors => show_cursors_tab(wf, ui, &ctx, layout),
-                    WaveformSideTab::Measure => show_measure_tab(wf, ui, &ctx, layout),
-                    WaveformSideTab::Spectrum => show_spectrum_tab(wf, ui, &ctx, layout),
-                    _ => show_notes_tab(wf, ui, &ctx, layout),
-                }
-            }
-        }
+        let tab = ui_state.waveform_ui.sidebar_tab;
+        show_drawer_tab(
+            ui_state, ui, theme, layout, dataset, plot, tab, drawer_w, drawer_h,
+        );
     });
     layout.register_rect("waveform.side_drawer", resp.response.rect);
+}
+
+/// One tab of the side drawer, `width` by `height`: in the drawer, or in a phone's sheet.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn show_drawer_tab(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut egui::Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+    dataset: &WaveformDataset,
+    plot: &ferroschem_waveform::Plot,
+    tab: WaveformSideTab,
+    drawer_w: f32,
+    drawer_h: f32,
+) {
+    match tab {
+        WaveformSideTab::Signals => {
+            SearchBox::new(&mut ui_state.waveform_ui.signal_filter)
+                .hint("Filter signals...")
+                .width((drawer_w - 8.0).max(80.0))
+                .show(ui, theme);
+            let query = ui_state
+                .waveform_ui
+                .signal_filter
+                .trim()
+                .to_ascii_lowercase();
+            egui::ScrollArea::vertical()
+                .id_salt("waveform_signal_list")
+                .max_height((drawer_h - 60.0).max(40.0))
+                .show(ui, |ui| {
+                    let names: Vec<&str> = plot
+                        .signals
+                        .iter()
+                        .skip(1)
+                        .map(|s| s.name.as_str())
+                        .filter(|n| query.is_empty() || n.to_ascii_lowercase().contains(&query))
+                        .collect();
+                    for (group, members) in group_by_hierarchy(&names) {
+                        if group.is_empty() {
+                            for name in members {
+                                signal_row(&mut ui_state.waveform_ui, ui, layout, name);
+                            }
+                        } else {
+                            egui::CollapsingHeader::new(group)
+                                .id_salt(("waveform_sig_group", group))
+                                .default_open(true)
+                                .show(ui, |ui| {
+                                    for name in members {
+                                        signal_row(&mut ui_state.waveform_ui, ui, layout, name);
+                                    }
+                                });
+                        }
+                    }
+                });
+        }
+        WaveformSideTab::Measurements => {
+            show_measurements_drawer(&ui_state.waveform_ui, ui, theme, dataset, drawer_h);
+        }
+        tab => {
+            let ctx = TabCtx {
+                theme,
+                dataset,
+                width: drawer_w,
+                height: drawer_h,
+            };
+            let wf = &mut ui_state.waveform_ui;
+            match tab {
+                WaveformSideTab::Cursors => show_cursors_tab(wf, ui, &ctx, layout),
+                WaveformSideTab::Measure => show_measure_tab(wf, ui, &ctx, layout),
+                WaveformSideTab::Spectrum => show_spectrum_tab(wf, ui, &ctx, layout),
+                _ => show_notes_tab(wf, ui, &ctx, layout),
+            }
+        }
+    }
 }
 
 fn show_measurements_drawer(

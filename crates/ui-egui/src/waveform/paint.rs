@@ -117,6 +117,9 @@ pub fn paint_waveform_canvas(
             );
             // Keep the pane menu so the pane can still be cleared or deleted.
             let pane = state.active_pane_idx.unwrap_or(0);
+            if state.phone.on && response.secondary_clicked() {
+                state.phone.menu = Some(ContextZone::Pane(pane));
+            }
             response.context_menu(|ui| {
                 mark_menu_open(ui.ctx());
                 show_waveform_context_menu(ui, state, plot, ContextZone::Pane(pane));
@@ -199,16 +202,24 @@ pub fn paint_waveform_canvas(
             }
             ContextZone::XAxis => {}
         }
-        ui.ctx().data_mut(|d| d.insert_temp(zone_id, zone));
+        if state.phone.on {
+            // A long press on a phone opens the menu as an action sheet.
+            state.phone.menu = Some(zone);
+            state.phone.sheet = None;
+        } else {
+            ui.ctx().data_mut(|d| d.insert_temp(zone_id, zone));
+        }
     }
-    response.context_menu(|ui| {
-        mark_menu_open(ui.ctx());
-        let zone = ui
-            .ctx()
-            .data(|d| d.get_temp::<ContextZone>(zone_id))
-            .unwrap_or(ContextZone::Pane(0));
-        show_waveform_context_menu(ui, state, plot, zone);
-    });
+    if !state.phone.on {
+        response.context_menu(|ui| {
+            mark_menu_open(ui.ctx());
+            let zone = ui
+                .ctx()
+                .data(|d| d.get_temp::<ContextZone>(zone_id))
+                .unwrap_or(ContextZone::Pane(0));
+            show_waveform_context_menu(ui, state, plot, zone);
+        });
+    }
 
     if response.hovered()
         && state.box_zoom_start.is_none()

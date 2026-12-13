@@ -1,10 +1,10 @@
 # Plan: FerroSchem in a Phone Browser
 
-Status: **phases 1 to 5 built (2026-12-13).** The user checked phase 1 on a phone and its
-findings are fixed; phases 2 to 5 are not yet checked on a phone. The user said yes
+Status: **phases 1 to 6 built (2026-12-13).** The user checked phases 1 and 5 on a phone and
+their findings are fixed; phases 2 to 4 and 6 are not yet checked on a phone. The user said yes
 to this plan on 2026-12-13 with the defaults of the open questions at the end, asked for open
 full-screen pages to show as tabs (section 3), and asked for the work to go on
-`refactor/ui-components`. Phases 6 and 7 wait for the user.
+`refactor/ui-components`. Phase 7 waits for the user.
 
 ## Why
 FerroSchem runs on the desktop, natively on every platform, and as a web build on laptops and
@@ -300,6 +300,39 @@ show as they do today; editing notes by text follows section 5.
 - Tests: the part page, the ghost and Place, and the wire by taps with the lens in
   `tests/touch_canvas.rs`; sheets above the keyboard in `tests/phone_chrome.rs`.
 
+## Built in phase 6 (2026-12-13, on `refactor/ui-components`)
+- The waveform viewer on a phone (`waveform/phone.rs`; the phone flag follows the main window,
+  so a small pinned window on a desktop keeps the mouse layout). One pane shows at a time: a
+  row of pane names picks it (the pane picked is the viewer's target pane), and the others keep
+  their trace colours. An export still draws every pane.
+- In place of the toolbar and the side drawer, a row of four 52 pt buttons opens sheets:
+  Signals (the signal tree), Cursors (the cursor table), Measure, and More. More holds what the
+  keyboard and the toolbar's menus do: fit, undo zoom, log X, add an expression or a pane, the
+  cursors on or off, which cursor moves, step it back or forward, snap, Stats, Spectrum and
+  Notes (each its own sheet), keep a run to compare, the grid, legend and overview strip, and
+  export. Rows are 44 pt tall.
+- Gestures (`process_phone_touch` in `waveform/interact.rs`): two fingers pinch to zoom X about
+  their centre and pan X together; one finger pans X, or moves a cursor when it starts within
+  22 pt of the cursor's line (a 44 pt handle); a tap places cursor A, the next tap cursor B, and
+  so on, switching the cursors on first if they were off; a tap on a legend chip attaches the
+  next cursor to that trace. Lifting two fingers places nothing. Notes drag by a 44 pt handle
+  around their text or point. Double tap no longer fits, as two taps place A and B; Fit is in More.
+- A long press opens the menu as an action sheet. On a trace's legend chip: 44 pt colour
+  swatches, the theme colour, attach cursor A or B, hide or show, edit the expression or label,
+  move to a new pane or another pane by name, and remove. Elsewhere: the pane or axis menu in a
+  sheet.
+- The axis and expression dialog opens as a full-height sheet above the keyboard, its fields as
+  wide as the screen, with the same Apply, Auto and Cancel.
+- From the user's phase 5 check on an iPhone: the page tabs and their close marks now share one
+  row, each page's close mark inside its tab's rounded box, all centred on the strip; the strip
+  only scrolls to show the open page when it is out of view, so Canvas is no longer pushed off
+  the left edge.
+- X-Y plots, logic lanes and sweep families show as they do on a larger screen. A note placed on
+  a phone is anchored to the pane shown, by its place in what the phone draws.
+- Tests: `tests/phone_waveforms.rs` (one pane and the switcher, the sheets and More, taps for A
+  and B and a cursor drag, pinch and pan, the long-press sheet, the dialog as a sheet) and the
+  tab strip's row in `tests/phone_chrome.rs`.
+
 ## Built in phase 5 (2026-12-13, on `refactor/ui-components`)
 - In the phone size class the panels are drawn where a phone has room for them, whatever the
   user chose on a larger screen, which is kept and comes back on one (`phone_placement` in
@@ -326,7 +359,7 @@ show as they do today; editing notes by text follows section 5.
 - Nothing to do for the other dialogs: export saves a file through the browser with no dialog;
   short questions (save changes, confirm) already fit a phone as centred dialogs; schematic
   windows of their own are a desktop feature and the web app never opens them; the part picker
-  became a page in phase 4. The waveform viewer's own dialogs wait for phase 6.
+  became a page in phase 4. The waveform viewer's own dialogs became sheets in phase 6.
 - Tests: pages with the strip, ERC as a sheet, Preferences as a page and Home's tabs in
   `tests/phone_chrome.rs`.
 
