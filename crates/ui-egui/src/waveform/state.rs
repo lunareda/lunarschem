@@ -1,133 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! State model, theme/Bode options, zoom history, and pane/trace helpers for FerroWave.
 
-use ferroschem_render::PalettePreset;
 use ferroschem_waveform::{
-    LineStyle, Plot, PlotColor, PlotTheme, ScaleMode, WaveformDataset, resolve_trace_signal,
+    LineStyle, PaneMode, Plot, PlotColor, ScaleMode, WaveformDataset, resolve_trace_signal,
 };
 
 use crate::app::types::WaveformViewMode;
-use crate::style::theme::UiThemeId;
 use crate::waveform::dialog::AxisEditDialog;
+pub use crate::waveform::extras::WaveformExtras;
+pub use crate::waveform::options::{BodeDisplayMode, WaveformSideTab, WaveformThemeChoice};
 
 const MAX_ZOOM_HISTORY: usize = 32;
-
-/// Independent FerroWave color theme selector.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum WaveformThemeChoice {
-    #[default]
-    MatchApp,
-    HighContrastDark,
-    Dark,
-    Light,
-    Paper,
-    Warm,
-    WarmLight,
-}
-
-impl WaveformThemeChoice {
-    /// All selectable waveform theme choices.
-    #[must_use]
-    pub const fn all() -> [Self; 7] {
-        [
-            Self::MatchApp,
-            Self::HighContrastDark,
-            Self::Dark,
-            Self::Warm,
-            Self::Light,
-            Self::WarmLight,
-            Self::Paper,
-        ]
-    }
-
-    /// Short display label for menus.
-    #[must_use]
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::MatchApp => "Match App",
-            Self::HighContrastDark => "High-Contrast Dark",
-            Self::Dark => "Ferro Dark",
-            Self::Light => "Light",
-            Self::Paper => "Paper",
-            Self::Warm => "Warm Dark",
-            Self::WarmLight => "Warm Light",
-        }
-    }
-
-    /// Stable machine-readable slug for bridge snapshots.
-    #[must_use]
-    pub const fn slug(self) -> &'static str {
-        match self {
-            Self::MatchApp => "match_app",
-            Self::HighContrastDark => "high_contrast_dark",
-            Self::Dark => "dark",
-            Self::Light => "light",
-            Self::Paper => "paper",
-            Self::Warm => "warm",
-            Self::WarmLight => "warm_light",
-        }
-    }
-
-    /// Resolve this choice into a concrete [`PlotTheme`].
-    #[must_use]
-    pub const fn resolve(self, theme_id: UiThemeId, palette_preset: PalettePreset) -> PlotTheme {
-        match self {
-            Self::MatchApp => super::spec::plot_theme_for(theme_id, palette_preset),
-            Self::HighContrastDark => PlotTheme::HighContrastDark,
-            Self::Dark => PlotTheme::Dark,
-            Self::Light => PlotTheme::Light,
-            Self::Paper => PlotTheme::Paper,
-            Self::Warm => PlotTheme::Warm,
-            Self::WarmLight => PlotTheme::WarmLight,
-        }
-    }
-}
-
-/// Active tab inside the collapsible FerroWave side drawer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum WaveformSideTab {
-    #[default]
-    Signals,
-    Measurements,
-    Cursors,
-    Measure,
-    Spectrum,
-    Notes,
-}
-
-/// How complex AC signals inside a pane are displayed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum BodeDisplayMode {
-    #[default]
-    Overlay,
-    Stacked,
-    MagOnly,
-    PhaseOnly,
-}
-
-impl BodeDisplayMode {
-    /// Human-readable label for pane headers and context menus.
-    #[must_use]
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Overlay => "Overlay",
-            Self::Stacked => "Stacked",
-            Self::MagOnly => "Mag dB",
-            Self::PhaseOnly => "Phase deg",
-        }
-    }
-
-    /// Cycle cleanly through Bode display modes.
-    #[must_use]
-    pub const fn cycle(self) -> Self {
-        match self {
-            Self::Overlay => Self::Stacked,
-            Self::Stacked => Self::MagOnly,
-            Self::MagOnly => Self::PhaseOnly,
-            Self::PhaseOnly => Self::Overlay,
-        }
-    }
-}
 
 /// Per-trace display configuration inside a [`WaveformPaneConfig`].
 #[derive(Debug, Clone, PartialEq)]
@@ -138,6 +21,8 @@ pub struct WaveformTraceConfig {
     pub line_width: f32,
     pub line_style: LineStyle,
     pub visible: bool,
+    /// In a pane of logic lanes: the one-bit signals of a bus, most significant first.
+    pub bus: Vec<String>,
 }
 
 impl WaveformTraceConfig {
@@ -151,6 +36,19 @@ impl WaveformTraceConfig {
             line_width: 1.6,
             line_style: LineStyle::Solid,
             visible: true,
+            bus: Vec::new(),
+        }
+    }
+
+    /// True when `plot` has this trace's signal, or every member of its bus.
+    #[must_use]
+    pub fn resolves(&self, plot: &Plot) -> bool {
+        if self.bus.is_empty() {
+            resolve_trace_signal(plot, &self.expr).is_ok()
+        } else {
+            self.bus
+                .iter()
+                .all(|name| resolve_trace_signal(plot, name).is_ok())
         }
     }
 
@@ -172,6 +70,8 @@ pub struct WaveformPaneConfig {
     pub right_y_range: Option<(f64, f64)>,
     pub right_y_tick_step: Option<f64>,
     pub bode_mode: BodeDisplayMode,
+    /// Traces against X, an X-Y plot, or logic lanes.
+    pub mode: PaneMode,
 }
 
 impl Default for WaveformPaneConfig {
@@ -185,6 +85,7 @@ impl Default for WaveformPaneConfig {
             right_y_range: None,
             right_y_tick_step: None,
             bode_mode: BodeDisplayMode::Overlay,
+            mode: PaneMode::Analog,
         }
     }
 }
@@ -245,6 +146,8 @@ pub struct WaveformUiState {
     pub color_by_corner: bool,
     /// Snapping, saved measurements, notes, spectrum and the reference run.
     pub analysis: crate::waveform::analysis::WaveformAnalysis,
+    /// Horizontal cursors, note edits, the picked sweep curve and live results.
+    pub extras: WaveformExtras,
 }
 
 impl Default for WaveformUiState {
@@ -281,6 +184,7 @@ impl Default for WaveformUiState {
             overlay_plot_indices: Vec::new(),
             color_by_corner: false,
             analysis: crate::waveform::analysis::WaveformAnalysis::default(),
+            extras: WaveformExtras::default(),
         }
     }
 }
@@ -425,8 +329,7 @@ impl WaveformUiState {
         }
         if let Some(plot) = dataset.plots.get(plot_idx) {
             for pane in &mut self.panes {
-                pane.traces
-                    .retain(|tr| resolve_trace_signal(plot, &tr.expr).is_ok());
+                pane.traces.retain(|tr| tr.resolves(plot));
             }
             if self.panes.is_empty() || self.total_trace_count() == 0 {
                 self.seed_default_traces(plot);
@@ -491,8 +394,7 @@ impl WaveformUiState {
         };
 
         for pane in &mut self.panes {
-            pane.traces
-                .retain(|tr| resolve_trace_signal(plot, &tr.expr).is_ok());
+            pane.traces.retain(|tr| tr.resolves(plot));
         }
         if self.active_pane_idx.is_some_and(|i| i >= self.panes.len()) {
             self.active_pane_idx = self.panes.len().checked_sub(1);
@@ -502,6 +404,14 @@ impl WaveformUiState {
         self.overlay_plot_indices
             .retain(|idx| compatible.contains(idx));
 
+        if self.extras.live && self.dataset_revision.is_some() {
+            // Results still arriving: keep the zoom, cursors and runs as they are.
+            if self.panes.is_empty() || self.total_trace_count() == 0 {
+                self.seed_default_traces(plot);
+            }
+            self.dataset_revision = Some(revision);
+            return;
+        }
         if self.dataset_revision != Some(revision) {
             self.analysis.rotate_runs(plot);
             if self.panes.is_empty() || self.total_trace_count() == 0 {

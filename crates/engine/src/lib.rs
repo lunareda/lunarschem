@@ -38,6 +38,7 @@ mod search;
 mod selection;
 mod sheet;
 mod sim;
+mod sim_live;
 mod sim_query;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -134,6 +135,8 @@ pub struct Session {
     sim_last_log: Option<String>,
     sim_last_raw_bytes: Option<Vec<u8>>,
     sim_document_revision: Option<u64>,
+    /// The loaded results are still arriving (`sim_live.rs`).
+    sim_live: bool,
     sim_backend: Option<Box<dyn SimBackend>>,
     script_runtime: ferroschem_script::ScriptRuntime,
     /// Work left for the host, such as a layout reset (`host.rs`).
@@ -187,6 +190,7 @@ impl Default for Session {
             sim_last_log: None,
             sim_last_raw_bytes: None,
             sim_document_revision: None,
+            sim_live: false,
             sim_backend: None,
             script_runtime: ferroschem_script::ScriptRuntime::new(),
             host_requests: Vec::new(),

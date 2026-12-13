@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use ferroschem_waveform::{LineStyle, Plot, PlotColor, resolve_trace_signal};
+use ferroschem_waveform::{LineStyle, PaneMode, Plot, PlotColor};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -28,6 +28,8 @@ pub struct SavedTrace {
     pub line_style: LineStyle,
     #[serde(default = "default_true")]
     pub visible: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bus: Vec<String>,
 }
 
 const fn default_width() -> f32 {
@@ -44,6 +46,8 @@ pub struct SavedPane {
     pub title: Option<String>,
     #[serde(default)]
     pub traces: Vec<SavedTrace>,
+    #[serde(default)]
+    pub mode: PaneMode,
 }
 
 /// One design's view. Every field reads on its own, so a damaged part costs only that part.
@@ -58,6 +62,8 @@ pub struct WaveformView {
     pub notes: Vec<PlotNote>,
     pub spectrum: Option<SpectrumSettings>,
     pub snap: Option<CursorSnap>,
+    /// Horizontal cursors: the pane and the two values.
+    pub y_cursors: Option<(usize, f64, f64)>,
 }
 
 impl<'de> Deserialize<'de> for WaveformView {
@@ -96,8 +102,10 @@ impl WaveformView {
                             line_width: t.line_width,
                             line_style: t.line_style,
                             visible: t.visible,
+                            bus: t.bus.clone(),
                         })
                         .collect(),
+                    mode: p.mode.clone(),
                 })
                 .collect(),
             cursors: wf.cursors_enabled.then_some((wf.cursor_a, wf.cursor_b)),
@@ -108,6 +116,11 @@ impl WaveformView {
             notes: wf.analysis.notes.clone(),
             spectrum: Some(wf.analysis.spectrum.clone()),
             snap: Some(wf.analysis.snap),
+            y_cursors: wf
+                .extras
+                .y_cursors
+                .filter(|c| c.a.is_finite() && c.b.is_finite())
+                .map(|c| (c.ui_pane, c.a, c.b)),
         }
     }
 
@@ -134,6 +147,10 @@ impl WaveformView {
             snap: obj
                 .get("snap")
                 .and_then(|v| serde_json::from_value(v.clone()).ok()),
+            y_cursors: obj
+                .get("y_cursors")
+                .and_then(|v| serde_json::from_value::<(usize, f64, f64)>(v.clone()).ok())
+                .filter(|(_, a, b)| a.is_finite() && b.is_finite()),
         })
     }
 
@@ -158,9 +175,9 @@ impl WaveformView {
                 let traces: Vec<WaveformTraceConfig> = p
                     .traces
                     .iter()
-                    .filter(|t| resolve_trace_signal(plot, &t.expr).is_ok())
                     .map(|t| {
                         let mut cfg = WaveformTraceConfig::new(t.expr.clone());
+                        cfg.bus.clone_from(&t.bus);
                         cfg.label.clone_from(&t.label);
                         cfg.color = t.color;
                         cfg.line_width = t.line_width.clamp(0.5, 6.0);
@@ -168,10 +185,12 @@ impl WaveformView {
                         cfg.visible = t.visible;
                         cfg
                     })
+                    .filter(|cfg| cfg.resolves(plot))
                     .collect();
                 (!traces.is_empty()).then(|| WaveformPaneConfig {
                     title: p.title.clone(),
                     traces,
+                    mode: p.mode.clone(),
                     ..WaveformPaneConfig::default()
                 })
             })
@@ -197,6 +216,10 @@ impl WaveformView {
         if let Some(snap) = self.snap {
             wf.analysis.snap = snap;
         }
+        wf.extras.y_cursors = self
+            .y_cursors
+            .filter(|(pane, _, _)| *pane < wf.panes.len())
+            .map(|(ui_pane, a, b)| crate::waveform::extras::YCursors { ui_pane, a, b });
     }
 }
 

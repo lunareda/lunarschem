@@ -124,6 +124,7 @@ fn show_waveform_contents(
 ) {
     if let Some(dataset) = ui_state.session.sim_dataset().cloned() {
         let rev = ui_state.session.revision();
+        ui_state.waveform_ui.extras.live = ui_state.session.sim_live();
         ui_state.waveform_ui.reconcile_dataset(&dataset, rev);
         let active = dataset.plots.get(ui_state.waveform_ui.active_plot_idx);
         sync_saved_view(

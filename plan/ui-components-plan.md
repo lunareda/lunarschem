@@ -1,6 +1,6 @@
 # UI Component Library Plan (`crates/ui-egui`)
 
-Status: **Phases 1 to 7, most of phases 8 and 9, the small session, the data loss bug and schematic windows done (2026-12-12)**. Next: the user's hand check, then what phases 8 and 9 left for later.
+Status: **Phases 1 to 10, the small session, the data loss bug and schematic windows done (2026-12-13)**. Next: the user's hand check and fixes from it.
 Branch scope (user, 2026-12-12): every open item in `STATUS.md` up to and including phase 4, then phase 5
 (toolbar redesign), phase 6 (start page), phase 7 (default theme), phase 8 (advanced waveform viewer) and phase 9 (UI polish). M11 (layout viewer, DRC/LVS/PEX) is out of scope for this branch.
 Branch: `refactor/ui-components`.
@@ -462,7 +462,7 @@ Status: done (2026-12-12). Open questions took the defaults listed in `STATUS.md
 4. Keep a separate "Gruvbox" entry, now nearly the same as the default, or drop it?
 
 ## Phase 8: Advanced waveform viewer (agreed with the user 2026-12-12)
-Status: done in part (2026-12-12). Open questions took the defaults listed in `STATUS.md` item 10, which also lists what was left for later (X-Y pane, sweep families, digital lanes and buses, live updates and a few smaller items). This section is the full brief; it needs nothing else from the chat.
+Status: done (2026-12-12, extras 2026-12-13). Open questions took the defaults listed in `STATUS.md` item 10, which also lists what was built later (X-Y pane, sweep families, digital lanes and buses, horizontal cursors, note editing, live data) and what is still left. This section is the full brief; it needs nothing else from the chat.
 Describe features only: no product names in this plan, the code or commit messages (`cargo xtask brand-check`).
 
 ### Today (`crates/ui-egui/src/waveform/`, `crates/waveform/`)

@@ -7,8 +7,9 @@ use egui::{
     Shape, Stroke, StrokeKind, Vec2,
 };
 use ferroschem_waveform::{
-    LineStyle, MAX_PLOT_DIM, MIN_PLOT_DIM, PlotColor, PlotLayout, PlotTheme, SignalData,
-    WaveformDataset, build_layout_with_extra, format_si, resolve_trace_signal, value_at_x,
+    LayoutTick, LineStyle, MAX_PLOT_DIM, MIN_PLOT_DIM, PlotColor, PlotLayout, PlotTheme,
+    SignalData, WaveformDataset, build_layout_with_extra, format_si, resolve_trace_signal,
+    value_at_x,
 };
 
 use crate::components::menu::mark_menu_open;
@@ -18,8 +19,10 @@ use crate::waveform::interact::{
     PaintHitRegions, PaneMapping, detect_context_zone, domain_x_at_screen,
     process_waveform_interactions, to_egui_rect,
 };
+use crate::waveform::interact_extras::{process_extra_interactions, show_note_editor};
 use crate::waveform::keys::handle_plot_keys;
 use crate::waveform::menus::{ContextZone, show_waveform_context_menu};
+use crate::waveform::paint_extras::paint_pane_extras;
 use crate::waveform::spec::build_active_plot_spec_with_map;
 pub use crate::waveform::spec::{build_active_plot_spec, plot_theme_for};
 use crate::waveform::state::WaveformUiState;
@@ -32,7 +35,7 @@ pub struct WaveformCanvasOutput {
 }
 
 #[inline]
-fn to_color32(c: PlotColor) -> Color32 {
+pub(crate) fn to_color32(c: PlotColor) -> Color32 {
     Color32::from_rgba_unmultiplied(c.r, c.g, c.b, c.a)
 }
 
@@ -161,7 +164,12 @@ pub fn paint_waveform_canvas(
         handled_header = true;
     }
 
-    if !handled_header {
+    let axis_sz = egui::TextStyle::Small.resolve(ui.style()).size;
+    if !handled_header
+        && !process_extra_interactions(
+            ui, &response, origin, dataset, state, &layout, &mappings, &regions, axis_sz,
+        )
+    {
         process_waveform_interactions(
             ui, &response, origin, plot, state, &layout, &mappings, &regions,
         );
@@ -218,6 +226,7 @@ pub fn paint_waveform_canvas(
         hovered_x,
         dataset,
     );
+    show_note_editor(ui, &response, origin, state, &layout, axis_sz);
 
     WaveformCanvasOutput {
         canvas_rect: rect,
@@ -330,11 +339,16 @@ fn paint_layout_into_egui(
     for (lp_idx, pane) in layout.panes.iter().enumerate() {
         let pane_rect = to_egui_rect(origin, pane.rect);
         painter.rect_filled(pane_rect, CornerRadius::ZERO, to_color32(pal.plot_bg));
+        // An X-Y pane draws its grid from its own horizontal axis.
+        let (x_ticks, x_minor): (&[LayoutTick], &[f32]) = match &pane.own_x {
+            Some(own) => (&own.ticks, &[]),
+            None => (&layout.x_ticks, &layout.x_minor_ticks),
+        };
 
         if layout.show_grid {
             if layout.show_minor_grid {
                 let minor_stroke = Stroke::new(0.75_f32, to_color32(pal.grid_minor));
-                for &mx in &layout.x_minor_ticks {
+                for &mx in x_minor {
                     let x = origin.x + mx;
                     if x >= pane_rect.left() && x <= pane_rect.right() {
                         painter.line_segment(
@@ -360,7 +374,7 @@ fn paint_layout_into_egui(
                 }
             }
             let grid_stroke = Stroke::new(1.0_f32, to_color32(pal.grid));
-            for xt in &layout.x_ticks {
+            for xt in x_ticks {
                 let x = origin.x + xt.pos;
                 if x >= pane_rect.left() && x <= pane_rect.right() {
                     painter.line_segment(
@@ -562,7 +576,9 @@ fn paint_layout_into_egui(
         );
     }
 
-    if let Some(last_pane) = layout.panes.last() {
+    paint_pane_extras(painter, origin, layout, hovered_pos, plot_axis_sz);
+
+    if let Some(last_pane) = layout.panes.last().filter(|p| p.own_x.is_none()) {
         let bottom_y = origin.y + last_pane.rect.bottom();
         for xt in &layout.x_ticks {
             let x = origin.x + xt.pos;

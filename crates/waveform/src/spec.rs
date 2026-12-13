@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::WaveformError;
+use crate::digital::Radix;
 use crate::model::{Plot, ScaleMode, Signal};
 
 /// Minimum allowed plot canvas dimension in pixels.
@@ -299,6 +300,10 @@ pub struct TraceSpec {
     pub visible: bool,
     #[serde(default)]
     pub plot_index: Option<usize>,
+    /// In a pane of logic lanes: the one-bit signals of a bus, most significant first. The
+    /// trace's `signal` is then the bus's name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bus: Vec<String>,
 }
 
 impl TraceSpec {
@@ -315,6 +320,7 @@ impl TraceSpec {
             y_axis: YAxisSide::Left,
             visible: true,
             plot_index: None,
+            bus: Vec::new(),
         }
     }
 
@@ -331,6 +337,7 @@ impl TraceSpec {
             y_axis: YAxisSide::Left,
             visible: true,
             plot_index: None,
+            bus: Vec::new(),
         }
     }
 
@@ -347,6 +354,7 @@ impl TraceSpec {
             y_axis: YAxisSide::Left,
             visible: true,
             plot_index: None,
+            bus: Vec::new(),
         }
     }
 
@@ -363,6 +371,7 @@ impl TraceSpec {
             y_axis: YAxisSide::Right,
             visible: true,
             plot_index: None,
+            bus: Vec::new(),
         }
     }
 
@@ -372,6 +381,23 @@ impl TraceSpec {
         self.plot_index = Some(plot_index);
         self
     }
+}
+
+/// What a pane draws.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum PaneMode {
+    /// Traces against the shared X axis.
+    #[default]
+    Analog,
+    /// Each trace against another signal over the shared X window (an X-Y plot). The pane has
+    /// its own horizontal axis.
+    Xy { x_signal: String },
+    /// Each trace as a logic lane, and each bus as a lane of values.
+    Lanes {
+        #[serde(default)]
+        radix: Radix,
+    },
 }
 
 /// Configuration for one stacked vertical plot pane sharing the X axis.
@@ -393,6 +419,8 @@ pub struct PaneSpec {
     pub right_y_tick_step: Option<f64>,
     #[serde(default)]
     pub right_y_unit_override: Option<String>,
+    #[serde(default)]
+    pub mode: PaneMode,
 }
 
 impl PaneSpec {
@@ -410,6 +438,7 @@ impl PaneSpec {
             right_y_scale: ScaleMode::Linear,
             right_y_tick_step: None,
             right_y_unit_override: None,
+            mode: PaneMode::Analog,
         }
     }
 
@@ -439,6 +468,7 @@ impl PaneSpec {
             right_y_scale: ScaleMode::Linear,
             right_y_tick_step: None,
             right_y_unit_override: Some("deg".to_owned()),
+            mode: PaneMode::Analog,
         }
     }
 }
@@ -462,6 +492,18 @@ pub struct PlotSpec {
     /// Text notes and markers drawn on the plot.
     #[serde(default)]
     pub notes: Vec<NoteSpec>,
+    /// Two horizontal cursors on one pane, at left-axis values.
+    #[serde(default)]
+    pub y_cursors: Option<YCursorSpec>,
+}
+
+/// A pair of horizontal cursors on a pane.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct YCursorSpec {
+    /// Index into [`PlotSpec::panes`].
+    pub pane: usize,
+    pub a: f64,
+    pub b: f64,
 }
 
 /// A note at a point in a pane's data coordinates (left Y axis).
@@ -557,6 +599,7 @@ impl PlotSpec {
             show_minor_grid: true,
             show_legend: true,
             notes: Vec::new(),
+            y_cursors: None,
         })
     }
 }

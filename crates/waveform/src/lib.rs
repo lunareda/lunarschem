@@ -27,25 +27,35 @@
 
 use thiserror::Error;
 
+pub mod digital;
 pub mod expr;
 mod expr_eval;
 pub mod layout;
+mod layout_extra;
 mod layout_notes;
 mod layout_project;
+pub mod live;
 pub mod measure;
 pub mod model;
+pub mod notes;
 pub mod render;
+mod render_extra;
 pub mod spec;
 pub mod spectrum;
 pub mod stroke_text;
+pub mod sweep;
 pub mod timing;
 pub mod units;
 
+pub use digital::{DigitalChange, DigitalTrace, LogicWord, Radix, format_word};
 pub use expr::{eval_expression, resolve_trace_signal};
 pub use layout::{
-    LayoutCursor, LayoutNote, LayoutPane, LayoutPolyline, LayoutRightAxis, LayoutTick, PlotLayout,
+    LaneLevel, LayoutCursor, LayoutLane, LayoutLaneSegment, LayoutNote, LayoutOwnX, LayoutPane,
+    LayoutPolyline, LayoutRightAxis, LayoutTick, LayoutYCursor, PlotLayout,
     build_layout_with_extra, build_multi_plot_layout, build_plot_layout, clean_plot_title,
 };
+pub use layout_extra::{nearest_polyline, pane_value_at};
+pub use live::append_samples;
 pub use measure::{
     BodeSummary, CursorReadout, EdgeKind, ScalarStats, TraceCursorDelta, analyze_bode,
     compute_stats, evaluate_cursors, evaluate_multi_plot_cursors, find_crossings, value_at_x,
@@ -54,12 +64,15 @@ pub use model::{
     Complex64, DigitalLevel, MAX_PLOTS_PER_DATASET, MAX_POINTS_PER_SIGNAL, MAX_SIGNALS_PER_PLOT,
     Plot, ScaleMode, Signal, SignalData, SignalKind, WaveformDataset,
 };
+pub use notes::{NoteAnchor, PlotNote, note_at};
 pub use render::{render_multi_plot_png, render_multi_plot_svg, render_plot_png, render_plot_svg};
 pub use spec::{
-    LineStyle, MAX_PLOT_DIM, MIN_PLOT_DIM, NoteSpec, PaneSpec, PlotColor, PlotPoint, PlotRect,
-    PlotSpec, PlotTheme, ThemePalette, TraceProjection, TraceSpec, YAxisSide,
+    LineStyle, MAX_PLOT_DIM, MIN_PLOT_DIM, NoteSpec, PaneMode, PaneSpec, PlotColor, PlotPoint,
+    PlotRect, PlotSpec, PlotTheme, ThemePalette, TraceProjection, TraceSpec, YAxisSide,
+    YCursorSpec,
 };
 pub use spectrum::{Harmonic, Spectrum, SpectrumWindow, compute_spectrum};
+pub use sweep::{FamilyMember, SweepFamily, SweepValue, parse_sweep_label, sweep_family};
 pub use timing::{
     MeasureKind, MeasureParams, MeasureUnit, measure, nearest_sample, next_crossing, next_extremum,
     step_sample, window_samples,

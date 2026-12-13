@@ -91,25 +91,7 @@ pub struct MeasureValue {
     pub unit: String,
 }
 
-/// Where a note sits.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "at", rename_all = "snake_case")]
-pub enum NoteAnchor {
-    /// A fixed point in a pane's data coordinates.
-    Point { pane: usize, x: f64, y: f64 },
-    /// On a trace at an X value: it follows the trace when zoomed or rerun.
-    Trace { expr: String, x: f64 },
-}
-
-/// A user's text note or marker on the plot.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct PlotNote {
-    pub text: String,
-    pub anchor: NoteAnchor,
-    /// Drawn with an arrow from the text to the point.
-    #[serde(default)]
-    pub arrow: bool,
-}
+pub use ferroschem_waveform::{NoteAnchor, PlotNote};
 
 /// What the spectrum view analyses.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]

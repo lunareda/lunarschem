@@ -97,6 +97,7 @@ impl Session {
 
         let summary = summarize_dataset(&dataset, false);
         self.sim_dataset = Some(dataset);
+        self.sim_live = false;
         self.sim_last_deck = Some(prepared.deck);
         self.sim_last_log = Some(output.log.clone());
         self.sim_last_raw_bytes = Some(output.raw_bytes);
@@ -235,6 +236,7 @@ impl Session {
             self.sim_last_raw_bytes = None;
         } else {
             self.sim_dataset = Some(dataset);
+            self.sim_live = false;
             self.sim_last_raw_bytes = raw_bytes;
         }
         if let Some(log_text) = log {

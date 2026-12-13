@@ -47,6 +47,14 @@ pub(crate) fn show_cursors_tab(
     layout: &mut ShellLayoutSnapshot,
 ) {
     let theme = ctx.theme;
+    let mut horizontal = wf.extras.y_cursors.is_some();
+    if ui
+        .checkbox(&mut horizontal, "Horizontal cursors on the active pane")
+        .changed()
+    {
+        wf.toggle_y_cursors();
+    }
+    layout.register("waveform.y_cursors");
     if !wf.cursors_enabled {
         if ui.button("Show cursors").clicked() {
             wf.cursors_enabled = true;
@@ -430,14 +438,36 @@ pub(crate) fn show_notes_tab(
         );
         return;
     }
+    ui.label(
+        RichText::new("Drag a note on the plot to move it, or double-click it to edit.")
+            .color(theme.text_muted),
+    );
     let mut remove = None;
-    for (idx, note) in wf.analysis.notes.iter().enumerate() {
+    for (idx, note) in wf.analysis.notes.iter_mut().enumerate() {
+        let where_ = match &note.anchor {
+            NoteAnchor::Trace { expr, .. } => format!("on {expr}"),
+            NoteAnchor::Point { pane, .. } => format!("pane {}", pane + 1),
+        };
+        ui.label(RichText::new(where_).color(theme.text_muted));
         ui.horizontal(|ui| {
-            let where_ = match &note.anchor {
-                NoteAnchor::Trace { expr, .. } => format!("on {expr}"),
-                NoteAnchor::Point { pane, .. } => format!("pane {}", pane + 1),
-            };
-            ui.label(RichText::new(format!("{} ({where_})", note.text)).color(theme.text_primary));
+            // The text being typed is kept aside until the field loses focus, so spaces
+            // and an emptied field survive while typing.
+            let draft_id = ui.id().with(("note_draft", idx));
+            let mut text = ui
+                .data(|d| d.get_temp::<String>(draft_id))
+                .unwrap_or_else(|| note.text.clone());
+            let field = ui.add(
+                egui::TextEdit::singleline(&mut text)
+                    .margin(crate::style::INPUT_MARGIN)
+                    .desired_width((width - 28.0).max(60.0)),
+            );
+            if field.changed() {
+                ui.data_mut(|d| d.insert_temp(draft_id, text.clone()));
+            }
+            if field.lost_focus() {
+                note.set_text(&text);
+                ui.data_mut(|d| d.remove::<String>(draft_id));
+            }
             if ui.small_button("×").on_hover_text("Remove").clicked() {
                 remove = Some(idx);
             }

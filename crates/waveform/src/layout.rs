@@ -5,6 +5,10 @@ use std::collections::BTreeMap;
 
 use crate::WaveformError;
 use crate::expr::resolve_trace_signal;
+pub use crate::layout_extra::{
+    LaneLevel, LayoutLane, LayoutLaneSegment, LayoutOwnX, LayoutYCursor,
+};
+use crate::layout_extra::{build_lanes_pane, build_xy_pane, place_y_cursors};
 pub use crate::layout_notes::LayoutNote;
 use crate::layout_notes::layout_notes;
 use crate::layout_project::{
@@ -13,8 +17,8 @@ use crate::layout_project::{
 };
 use crate::model::{Plot, ScaleMode, WaveformDataset};
 use crate::spec::{
-    LineStyle, MAX_PLOT_DIM, MIN_PLOT_DIM, PaneSpec, PlotColor, PlotPoint, PlotRect, PlotSpec,
-    ThemePalette, TraceProjection, YAxisSide,
+    LineStyle, MAX_PLOT_DIM, MIN_PLOT_DIM, PaneMode, PaneSpec, PlotColor, PlotPoint, PlotRect,
+    PlotSpec, ThemePalette, TraceProjection, YAxisSide,
 };
 use crate::units::{compute_linear_ticks_with_step, compute_log10_ticks_with_minor};
 
@@ -61,6 +65,11 @@ pub struct LayoutPane {
     pub y_minor_ticks: Vec<f32>,
     pub right_y: Option<LayoutRightAxis>,
     pub polylines: Vec<LayoutPolyline>,
+    pub y_cursors: Vec<LayoutYCursor>,
+    /// The pane's own horizontal axis, for an X-Y pane.
+    pub own_x: Option<LayoutOwnX>,
+    /// Logic lanes, for a lanes pane (which then has no polylines).
+    pub lanes: Vec<LayoutLane>,
 }
 
 /// Computed vertical cursor marker inside [`PlotLayout`].
@@ -300,6 +309,8 @@ fn build_layout_inner<'a>(
         panes.push(pane);
     }
 
+    place_y_cursors(&mut panes, spec.y_cursors, &palette);
+
     let mut cursors = Vec::new();
     if let Some((ca, cb)) = spec.cursors {
         for (label, val, color) in [("A", ca, palette.cursor_a), ("B", cb, palette.cursor_b)] {
@@ -390,6 +401,34 @@ fn build_pane(
     rect: PlotRect,
     palette: &ThemePalette,
 ) -> Result<LayoutPane, WaveformError> {
+    match &pane_spec.mode {
+        PaneMode::Analog => {}
+        PaneMode::Lanes { radix } => {
+            return build_lanes_pane(
+                plot_cache,
+                primary_plot_index,
+                x_min,
+                x_max,
+                x_scale,
+                pane_spec,
+                *radix,
+                rect,
+                palette,
+            );
+        }
+        PaneMode::Xy { x_signal } => {
+            return build_xy_pane(
+                plot_cache,
+                primary_plot_index,
+                x_min,
+                x_max,
+                pane_spec,
+                x_signal,
+                rect,
+                palette,
+            );
+        }
+    }
     let visible_traces: Vec<_> = pane_spec.traces.iter().filter(|t| t.visible).collect();
     if visible_traces.is_empty() {
         let (y_min, y_max) = resolve_y_range_for_scale(
@@ -418,6 +457,9 @@ fn build_pane(
             y_minor_ticks,
             right_y: None,
             polylines: Vec::new(),
+            y_cursors: Vec::new(),
+            own_x: None,
+            lanes: Vec::new(),
         });
     }
 
@@ -585,10 +627,13 @@ fn build_pane(
         y_minor_ticks,
         right_y,
         polylines,
+        y_cursors: Vec::new(),
+        own_x: None,
+        lanes: Vec::new(),
     })
 }
 
-fn compute_y_axis_ticks(
+pub(crate) fn compute_y_axis_ticks(
     rect: PlotRect,
     y_min: f64,
     y_max: f64,
@@ -763,6 +808,7 @@ mod tests {
             x_tick_step: None,
             panes: vec![overlay],
             notes: Vec::new(),
+            y_cursors: None,
             cursors: None,
             theme: PlotTheme::HighContrastDark,
             show_grid: true,
@@ -806,6 +852,7 @@ mod tests {
             x_tick_step: None,
             panes: vec![expr_pane],
             notes: Vec::new(),
+            y_cursors: None,
             cursors: None,
             theme: PlotTheme::Dark,
             show_grid: true,
@@ -858,6 +905,7 @@ mod tests {
             x_tick_step: None,
             panes: vec![PaneSpec::new(Vec::new())],
             notes: Vec::new(),
+            y_cursors: None,
             cursors: None,
             theme: PlotTheme::Dark,
             show_grid: true,

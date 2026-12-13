@@ -12,6 +12,7 @@ use crate::WaveformError;
 use crate::layout::{LayoutPane, PlotLayout, build_multi_plot_layout, build_plot_layout};
 use crate::layout_notes::write_svg_notes;
 use crate::model::{Plot, WaveformDataset};
+use crate::render_extra::{render_png_pane_extras, write_svg_pane_extras};
 use crate::spec::{LineStyle, MAX_PLOT_DIM, PlotColor, PlotSpec};
 use crate::stroke_text::{layout_text_segments, measure_text_width};
 
@@ -60,6 +61,7 @@ fn render_layout_svg(layout: &PlotLayout) -> String {
 
     for (pane_idx, pane) in layout.panes.iter().enumerate() {
         write_svg_pane(&mut svg, layout, pane, pane_idx);
+        write_svg_pane_extras(&mut svg, layout, pane);
     }
 
     for cursor in &layout.cursors {
@@ -90,7 +92,7 @@ fn render_layout_svg(layout: &PlotLayout) -> String {
     write_svg_notes(&mut svg, layout);
 
     // X-axis tick labels under the bottom pane.
-    if let Some(last_pane) = layout.panes.last() {
+    if let Some(last_pane) = layout.panes.last().filter(|p| p.own_x.is_none()) {
         let label_y = last_pane.rect.bottom() + 16.0;
         for tick in &layout.x_ticks {
             let _ = writeln!(
@@ -111,6 +113,11 @@ fn render_layout_svg(layout: &PlotLayout) -> String {
 fn write_svg_pane(svg: &mut String, layout: &PlotLayout, pane: &LayoutPane, pane_idx: usize) {
     let pal = &layout.palette;
     let r = pane.rect;
+    // An X-Y pane draws its grid from its own horizontal axis.
+    let (x_ticks, x_minor): (&[crate::layout::LayoutTick], &[f32]) = match &pane.own_x {
+        Some(own) => (&own.ticks, &[]),
+        None => (&layout.x_ticks, &layout.x_minor_ticks),
+    };
     let clip_id = format!("pane-clip-{pane_idx}");
     let _ = writeln!(
         svg,
@@ -132,7 +139,7 @@ fn write_svg_pane(svg: &mut String, layout: &PlotLayout, pane: &LayoutPane, pane
         if layout.show_minor_grid {
             let minor_hex = pal.grid_minor.to_hex_rgb();
             let minor_opacity = f32::from(pal.grid_minor.a) / 255.0;
-            for &x in &layout.x_minor_ticks {
+            for &x in x_minor {
                 let _ = writeln!(
                     svg,
                     r#"  <line x1="{x:.2}" y1="{:.2}" x2="{x:.2}" y2="{:.2}" stroke="{minor_hex}" stroke-opacity="{minor_opacity:.2}" stroke-width="0.75" />"#,
@@ -151,7 +158,7 @@ fn write_svg_pane(svg: &mut String, layout: &PlotLayout, pane: &LayoutPane, pane
         }
         let grid_hex = pal.grid.to_hex_rgb();
         let grid_opacity = f32::from(pal.grid.a) / 255.0;
-        for tick in &layout.x_ticks {
+        for tick in x_ticks {
             let _ = writeln!(
                 svg,
                 r#"  <line x1="{:.2}" y1="{:.2}" x2="{:.2}" y2="{:.2}" stroke="{}" stroke-opacity="{:.2}" stroke-width="1" />"#,
@@ -309,6 +316,7 @@ fn render_layout_png(layout: &PlotLayout) -> Result<Vec<u8>, WaveformError> {
 
     for pane in &layout.panes {
         render_png_pane(&mut pixmap, layout, pane);
+        render_png_pane_extras(&mut pixmap, layout, pane);
     }
 
     for cursor in &layout.cursors {
@@ -369,7 +377,7 @@ fn render_layout_png(layout: &PlotLayout) -> Result<Vec<u8>, WaveformError> {
         );
     }
 
-    if let Some(last_pane) = layout.panes.last() {
+    if let Some(last_pane) = layout.panes.last().filter(|p| p.own_x.is_none()) {
         let label_y = last_pane.rect.bottom() + 10.0;
         for tick in &layout.x_ticks {
             let w = measure_text_width(&tick.label, 8.5);
@@ -392,6 +400,11 @@ fn render_layout_png(layout: &PlotLayout) -> Result<Vec<u8>, WaveformError> {
 fn render_png_pane(pixmap: &mut Pixmap, layout: &PlotLayout, pane: &LayoutPane) {
     let pal = &layout.palette;
     let r = pane.rect;
+    // An X-Y pane draws its grid from its own horizontal axis.
+    let (x_ticks, x_minor): (&[crate::layout::LayoutTick], &[f32]) = match &pane.own_x {
+        Some(own) => (&own.ticks, &[]),
+        None => (&layout.x_ticks, &layout.x_minor_ticks),
+    };
 
     if let Some(fill_rect) = SkiaRect::from_xywh(r.x, r.y, r.w, r.h) {
         let bg_paint = make_paint(pal.plot_bg);
@@ -405,7 +418,7 @@ fn render_png_pane(pixmap: &mut Pixmap, layout: &PlotLayout, pane: &LayoutPane) 
                 width: 0.75,
                 ..Stroke::default()
             };
-            for &x in &layout.x_minor_ticks {
+            for &x in x_minor {
                 stroke_line(pixmap, x, r.y, x, r.bottom(), &minor_paint, &minor_stroke);
             }
             for &y in &pane.y_minor_ticks {
@@ -417,7 +430,7 @@ fn render_png_pane(pixmap: &mut Pixmap, layout: &PlotLayout, pane: &LayoutPane) 
             width: 1.0,
             ..Stroke::default()
         };
-        for tick in &layout.x_ticks {
+        for tick in x_ticks {
             stroke_line(
                 pixmap,
                 tick.pos,
@@ -549,14 +562,14 @@ fn to_skia_color(c: PlotColor) -> SkiaColor {
     SkiaColor::from_rgba8(c.r, c.g, c.b, c.a)
 }
 
-fn make_paint(c: PlotColor) -> Paint<'static> {
+pub(crate) fn make_paint(c: PlotColor) -> Paint<'static> {
     let mut paint = Paint::default();
     paint.set_color(to_skia_color(c));
     paint.anti_alias = true;
     paint
 }
 
-fn stroke_line(
+pub(crate) fn stroke_line(
     pixmap: &mut Pixmap,
     x0: f32,
     y0: f32,
@@ -573,7 +586,7 @@ fn stroke_line(
     }
 }
 
-fn stroke_rect(
+pub(crate) fn stroke_rect(
     pixmap: &mut Pixmap,
     x: f32,
     y: f32,
@@ -589,7 +602,7 @@ fn stroke_rect(
     pixmap.stroke_path(&path, paint, stroke, tiny_skia::Transform::identity(), None);
 }
 
-fn draw_stroke_text(
+pub(crate) fn draw_stroke_text(
     pixmap: &mut Pixmap,
     text: &str,
     x: f32,
@@ -742,6 +755,7 @@ mod tests {
                 &[("v(out)", None)],
             )],
             notes: Vec::new(),
+            y_cursors: None,
             cursors: None,
             theme: crate::spec::PlotTheme::HighContrastDark,
             show_grid: true,
@@ -795,6 +809,7 @@ mod tests {
             x_tick_step: None,
             panes: vec![crate::spec::PaneSpec::new(trace_specs)],
             notes: Vec::new(),
+            y_cursors: None,
             cursors: None,
             theme: crate::spec::PlotTheme::Dark,
             show_grid: true,

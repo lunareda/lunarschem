@@ -7,6 +7,7 @@ use ferroschem_waveform::{LineStyle, Plot, PlotColor, PlotTheme, ScaleMode, reso
 use crate::components::menu::menu_button;
 use crate::style::typography::section_heading_style;
 use crate::waveform::dialog::AxisEditDialog;
+use crate::waveform::menus_extras::{show_pane_mode_menu, show_ungroup_bus, show_y_cursor_toggle};
 use crate::waveform::state::{BodeDisplayMode, WaveformPaneConfig, WaveformUiState};
 
 /// Which interactive zone of the waveform canvas received a right-click.
@@ -156,6 +157,7 @@ fn show_trace_context_menu(
         state.attach_cursor("B", &trace.expr);
         ui.close_menu();
     }
+    show_ungroup_bus(ui, state, pane_idx, trace_idx);
     ui.separator();
 
     ui.label("Trace Color");
@@ -325,6 +327,7 @@ fn show_pane_context_menu(
         state.clear_pane(pane_idx);
         ui.close_menu();
     }
+    show_pane_mode_menu(ui, state, plot, pane_idx);
     ui.separator();
 
     if ui.button("Zoom to Fit [F]").clicked() {
@@ -390,4 +393,5 @@ fn show_pane_context_menu(
         }
         ui.close_menu();
     }
+    show_y_cursor_toggle(ui, state);
 }

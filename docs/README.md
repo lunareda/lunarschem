@@ -92,6 +92,7 @@ Learn Rust step-by-step through the exact patterns used in this repo.
 92. [Text Roles, One Preferences Body and a Palette That Remembers](./02-rust-for-ferroschem/72-text-roles-one-preferences-body-and-a-palette-that-remembers.md) — `Option<f32>` as "follow the base size", moving stored settings forward exactly once, one Preferences body drawn in two frames, list rows with icons and group labels, and buttons that act through the tool table.
 93. [A Centred Toolbar and Menus as Data](./02-rust-for-ferroschem/73-a-centred-toolbar-and-menus-as-data.md) — Centring an `egui::Area` by its pivot, the first-frame sizing pass that claims clicks, keeping an open menu on top, menus described as data and drawn by the host, and `#[cfg(target_os)]` on modules, fields and statements.
 94. [A Status Bar and a Startup Layout](./02-rust-for-ferroschem/74-a-status-bar-and-a-startup-layout.md) — One set of draw functions shared by the floating pill and a bottom `TopBottomPanel`, and a startup policy applied once after the stored layout is restored, with "remember" as the choice that does nothing.
+95. [The Waveform Extras](./02-rust-for-ferroschem/75-the-waveform-extras.md) — Logic stored as change lists, a tagged serde enum for each pane's shape, sweep families read from run labels, hit tests kept in the data crate in plot pixels, in-place text editing with drafts in egui's temporary memory, and appending samples for live traces.
 
 ### Part 3: FerroSchem Architecture (`03-architecture/`)
 Learn how FerroSchem's engine, UI, and AI assistant fit together.

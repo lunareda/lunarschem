@@ -19,6 +19,8 @@ pub struct LayoutNote {
     pub text_x: f32,
     pub text_y: f32,
     pub arrow: bool,
+    /// Index of the note in [`crate::PlotSpec::notes`].
+    pub source: usize,
 }
 
 pub(crate) fn layout_notes(
@@ -31,7 +33,7 @@ pub(crate) fn layout_notes(
     total_w: f32,
 ) -> Vec<LayoutNote> {
     let mut out = Vec::new();
-    for note in notes {
+    for (source, note) in notes.iter().enumerate() {
         let Some(pane) = panes.get(note.pane) else {
             continue;
         };
@@ -60,6 +62,7 @@ pub(crate) fn layout_notes(
             text_x,
             text_y,
             arrow: note.arrow,
+            source,
         });
     }
     out

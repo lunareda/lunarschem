@@ -3,13 +3,14 @@
 
 use ferroschem_render::PalettePreset;
 use ferroschem_waveform::{
-    LineStyle, MAX_PLOT_DIM, MIN_PLOT_DIM, NoteSpec, PaneSpec, Plot, PlotColor, PlotSpec,
-    PlotTheme, TraceSpec, WaveformDataset, resolve_trace_signal, value_at_x,
+    LineStyle, MAX_PLOT_DIM, MIN_PLOT_DIM, NoteSpec, PaneMode, PaneSpec, Plot, PlotColor, PlotSpec,
+    PlotTheme, TraceSpec, WaveformDataset, resolve_trace_signal, sweep_family, value_at_x,
 };
 
 use crate::style::theme::{UiTheme, UiThemeId};
 use crate::waveform::analysis::{NoteAnchor, real_trace};
 use crate::waveform::interact::PaneMapping;
+use crate::waveform::spec_extras::{family_style, special_pane_spec, y_cursor_spec};
 use crate::waveform::state::{BodeDisplayMode, WaveformUiState};
 
 const CORNER_LINE_STYLES: [LineStyle; 3] = [LineStyle::Solid, LineStyle::Dashed, LineStyle::Dotted];
@@ -74,6 +75,7 @@ pub(crate) fn build_active_plot_spec_with_map(
         return None;
     }
     let multi_corner = overlay_plots.len() > 1;
+    let family = sweep_family(dataset, &overlay_plots);
 
     let clamped_w = width.clamp(MIN_PLOT_DIM, MAX_PLOT_DIM);
     let clamped_h = height.clamp(MIN_PLOT_DIM, MAX_PLOT_DIM);
@@ -84,6 +86,17 @@ pub(crate) fn build_active_plot_spec_with_map(
     let palette = theme.palette();
 
     for (ui_pane_idx, pane) in state.panes.iter().enumerate() {
+        if let Some((ps, trace_indices)) = special_pane_spec(pane) {
+            pane_specs.push(ps);
+            mappings.push(PaneMapping {
+                ui_pane_idx,
+                is_phase_pane: false,
+                is_bode_overlay: false,
+                has_complex: false,
+                trace_indices,
+            });
+            continue;
+        }
         let mut real_traces: Vec<(usize, TraceSpec)> = Vec::new();
         let mut complex_entries: Vec<ComplexEntry> = Vec::new();
         let visible_signal_count = pane.traces.iter().filter(|t| t.visible).count();
@@ -113,22 +126,30 @@ pub(crate) fn build_active_plot_spec_with_map(
                     continue;
                 };
                 let base_label = tr.label.clone().unwrap_or_else(|| sig.name.clone());
-                let label = if multi_corner {
-                    let corner_tag = src_plot.display_label(p_idx);
-                    format!("{base_label} [{corner_tag}]")
-                } else {
-                    base_label
+                let swept = family
+                    .as_ref()
+                    .and_then(|f| family_style(f, &palette, p_idx, state.extras.family_pick));
+                let label = match (&swept, multi_corner) {
+                    (Some((_, tag, _)), _) => format!("{base_label} [{tag}]"),
+                    (None, true) => {
+                        let corner_tag = src_plot.display_label(p_idx);
+                        format!("{base_label} [{corner_tag}]")
+                    }
+                    (None, false) => base_label,
                 };
-                let color = if multi_corner && use_color_per_corner {
-                    palette.trace_colors[corner_ord % palette.trace_colors.len()]
-                } else {
-                    base_color
+                let color = match &swept {
+                    Some((color, _, _)) => *color,
+                    None if multi_corner && use_color_per_corner => {
+                        palette.trace_colors[corner_ord % palette.trace_colors.len()]
+                    }
+                    None => base_color,
                 };
-                let line_style = if multi_corner && !use_color_per_corner {
+                let line_style = if multi_corner && !use_color_per_corner && swept.is_none() {
                     CORNER_LINE_STYLES[corner_ord % CORNER_LINE_STYLES.len()]
                 } else {
                     tr.line_style
                 };
+                let line_width = tr.line_width + swept.as_ref().map_or(0.0, |s| s.2);
                 let plot_index = multi_corner.then_some(p_idx);
 
                 if sig.data.is_complex() {
@@ -137,7 +158,7 @@ pub(crate) fn build_active_plot_spec_with_map(
                         expr: tr.expr.clone(),
                         label,
                         color,
-                        line_width: tr.line_width,
+                        line_width,
                         line_style,
                         visible: tr.visible,
                         plot_index,
@@ -150,7 +171,7 @@ pub(crate) fn build_active_plot_spec_with_map(
                         tr.label.clone()
                     };
                     ts.color = Some(color);
-                    ts.line_width = tr.line_width;
+                    ts.line_width = line_width;
                     ts.line_style = line_style;
                     ts.visible = tr.visible;
                     ts.plot_index = plot_index;
@@ -389,6 +410,7 @@ pub(crate) fn build_active_plot_spec_with_map(
         show_grid: state.show_grid,
         show_minor_grid: state.show_minor_grid,
         show_legend: state.show_legend,
+        y_cursors: y_cursor_spec(state, &mappings),
     };
     Some((spec, mappings))
 }
@@ -416,8 +438,9 @@ fn reference_traces(
         .collect()
 }
 
-/// Notes placed on the panes. A note on a trace follows the pane that shows the trace and reads its
-/// Y value at the note's X, so it stays on the curve after a zoom or a rerun.
+/// Notes placed on the panes, one specification per note in the same order (a note that cannot be
+/// placed gets a pane index that no pane has). A note on a trace follows the pane that shows the
+/// trace and reads its Y value at the note's X, so it stays on the curve after a zoom or a rerun.
 fn note_specs(state: &WaveformUiState, plot: Option<&Plot>, panes: &[PaneSpec]) -> Vec<NoteSpec> {
     let mut out = Vec::new();
     for note in &state.analysis.notes {
@@ -430,24 +453,20 @@ fn note_specs(state: &WaveformUiState, plot: Option<&Plot>, panes: &[PaneSpec]) 
                 arrow: note.arrow,
             }),
             NoteAnchor::Trace { expr, x } => {
-                let Some(pane) = panes
-                    .iter()
-                    .position(|p| p.traces.iter().any(|t| t.visible && t.signal == *expr))
-                else {
-                    continue;
-                };
-                let Some((xs, ys, _)) = plot.and_then(|p| real_trace(p, expr)) else {
-                    continue;
-                };
-                if let Some(y) = value_at_x(&xs, &ys, *x) {
-                    out.push(NoteSpec {
-                        text: note.text.clone(),
-                        pane,
-                        x: *x,
-                        y,
-                        arrow: true,
-                    });
-                }
+                let pane = panes.iter().position(|p| {
+                    p.mode == PaneMode::Analog
+                        && p.traces.iter().any(|t| t.visible && t.signal == *expr)
+                });
+                let y = plot
+                    .and_then(|p| real_trace(p, expr))
+                    .and_then(|(xs, ys, _)| value_at_x(&xs, &ys, *x));
+                out.push(NoteSpec {
+                    text: note.text.clone(),
+                    pane: pane.filter(|_| y.is_some()).unwrap_or(usize::MAX),
+                    x: *x,
+                    y: y.unwrap_or(0.0),
+                    arrow: true,
+                });
             }
         }
     }
