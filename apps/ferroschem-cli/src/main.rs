@@ -20,7 +20,7 @@ mod simulate;
 use checks::{layout_cmd, lvs_cmd, pex_cmd, verify_cmd};
 use control::{connect, exec, mcp, rpc};
 use design::{erc, export, lib_cmd, make_symbol, netlist, render};
-use simulate::{sim, sim_bridge, sim_bridge_veriloga};
+use simulate::{hdl_cmd, sim, sim_bridge, sim_bridge_veriloga};
 
 use std::env;
 use std::process::ExitCode;
@@ -63,6 +63,7 @@ fn main() -> ExitCode {
         Some("lvs") => lvs_cmd::run_lvs(args.get(1..).unwrap_or(&[])),
         Some("pex") => pex_cmd::run_pex(args.get(1..).unwrap_or(&[])),
         Some("drc") => verify_cmd::run_drc(args.get(1..).unwrap_or(&[])),
+        Some("hdl") => hdl_cmd::run_hdl(args.get(1..).unwrap_or(&[])),
         Some("lib") => run_subcommand(lib_cmd::run_lib(args.get(1..).unwrap_or(&[]))),
         Some("--help" | "-h" | "help") => {
             print_usage();
@@ -105,6 +106,8 @@ pub(crate) fn print_usage() {
          ferroschem-cli drc <file.gds|file.mag> [--tool klayout|magic] [--cell <name>] [--pdk <name>] [--pdk-root <dir>] [--timeout <secs>] [--deck <file>] [--deck-option <name=value>]... [--max-markers <N>] [--render <out.png|out.svg>] [--log <file>] [--json]\n  \
          ferroschem-cli lvs <file.gds|file.mag> <design.sch|netlist.spice> [--tool netgen|klayout] [--deck-option <name=value>]... [--cell <layout cell>] [--schematic-cell <name>] [--include <file.spice>]... [--black-box <cell>]... [--pdk <name>] [--pdk-root <dir>] [--lib <dir>]... [--rcfile <file>] [--timeout <secs>] [--max-differences <N>] [--layout-netlist <out.spice>] [--log <file>] [--json]\n  \
          ferroschem-cli pex <file.gds|file.mag> [--cell <name>] [--resistance] [-o <out.spice>] [--testbench <tb.sch|tb.spice> [--tran <step,stop>] [--signals <a,b,...>] [--plot <out.png|out.svg>] [--port <layout=schematic>]... [--lib <dir>]... [--rcfile <file>]] [--pdk <name>] [--pdk-root <dir>] [--timeout <secs>] [--log <file>] [--json]\n  \
+         ferroschem-cli hdl sources [<pattern>]... [--project <dir>] [--source <pattern>]... [--include <dir>]... [--define <name=value>]... [--json]\n  \
+         ferroschem-cli hdl lint|sim [<pattern>]... [--project <dir>] [--source <pattern>]... [--include <dir>]... [--data <pattern>]... [--define <name=value>]... [--simulator icarus|verilator|ghdl] [--top <name>] [--standard 2001|2005|2012] [--vhdl-standard 93|02|08] [--dump fst|vcd] [--end <secs>] [--timeout <secs>] [--max-dump-bytes <N>] [--trusted] [--log <file>] [--json]\n  \
          ferroschem-cli lib <list|search <query>|inspect <id>> [--lib <dir>]... [--library <name>] [--category <cat>] [--kind <project|pdk|user|builtin>] [--limit <N>] [--png <out.png>] [--palette <preset>] [--json]"
     );
 }

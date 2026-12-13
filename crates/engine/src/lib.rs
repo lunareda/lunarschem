@@ -95,6 +95,8 @@ pub enum EngineError {
     Verify(#[from] ferroschem_verify::VerifyError),
     #[error("waveform error: {0}")]
     Waveform(#[from] ferrowave::WaveformError),
+    #[error("HDL: {0}")]
+    Hdl(#[from] ferroschem_hdl::HdlError),
     #[error("cannot read the waveform file: {0}")]
     WaveFile(String),
 }
@@ -152,6 +154,12 @@ pub struct Session {
     layout_netlist: Option<String>,
     /// Work left for the host, such as a layout reset (`host.rs`).
     host_requests: Vec<HostRequest>,
+    /// The digital simulators `hdl.*` runs (`simulation/hdl_run.rs`).
+    hdl_backends: Vec<Arc<dyn ferroschem_hdl::HdlBackend>>,
+    /// Set from another thread to stop the running `hdl.*` command.
+    hdl_cancel: Arc<std::sync::atomic::AtomicBool>,
+    hdl_last_run: Option<Value>,
+    hdl_last_log: Option<String>,
 }
 
 impl Default for Session {
@@ -210,6 +218,10 @@ impl Default for Session {
             verify_log: None,
             layout_netlist: None,
             host_requests: Vec::new(),
+            hdl_backends: Vec::new(),
+            hdl_cancel: Arc::default(),
+            hdl_last_run: None,
+            hdl_last_log: None,
         }
     }
 }
@@ -782,6 +794,7 @@ impl Session {
             "script.eval" => self.cmd_script_eval(params),
             id if id.starts_with("layout.") => self.execute_layout(id, params),
             id if id.starts_with("verify.") => self.execute_verify(id, params),
+            id if id.starts_with("hdl.") => self.execute_hdl(id, params),
             other => Err(EngineError::UnknownCommand(other.to_owned())),
         }
     }

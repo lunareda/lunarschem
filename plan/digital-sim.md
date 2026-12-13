@@ -358,6 +358,19 @@ What this changes:
 - `verilog` and `vhdl` code models (bridges to native simulators) are left out of the browser
   build; phase 6's Local Bridge covers HDL in the browser.
 
+## Phase 2: runners (2026-12-13)
+- Runs supply their own dump module (`ferroschem_dump`), as a second root for Icarus and as a
+  wrapper for Verilator, which takes one top. A testbench that calls `$dumpfile` itself keeps its
+  file name under Icarus, so the runner takes the newest dump in the run folder and reads its
+  format from its first bytes.
+- Without a timescale, Icarus counts `#5` in seconds; runs pass `1ns/1ps` as the default.
+- Trust is a parameter of each run, set by the user (`--trusted`), never by `ferroschem.toml`,
+  so a downloaded project cannot mark itself as trusted.
+- `hdl.sim.cancel` is a flag the host sets from another thread (`Session::hdl_cancel_flag`),
+  not a command, because a run holds the engine until it ends.
+- `hdl.*` commands other than `hdl.sim.status` are kept out of scripts, batches and the
+  assistant, like `verify.*`.
+
 ## Tests
 Few and meaningful, as `AGENTS.md` asks:
 - **Phase 1:** Verilog headers in both port styles, VHDL entities with vectors and generics, parameters, buses, `` `include `` within the caps;

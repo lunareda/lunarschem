@@ -302,6 +302,7 @@ pub(crate) fn run_exec_with_stdin<R: Read>(args: &[String], stdin_reader: R) -> 
     };
     session.set_sim_backend(Some(Box::new(NativeNgspiceBackend::default())));
     session.set_tool_host(Some(std::sync::Arc::new(ferroschem_verify::NativeToolHost)));
+    session.set_hdl_backends(ferroschem_hdl::native::native_backends());
 
     preload_symbols_from_commands(&mut session, &commands, &search_dirs, &mut loaded_files)?;
 

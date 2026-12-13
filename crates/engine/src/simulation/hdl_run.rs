@@ -1,0 +1,182 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! `hdl.lint`, `hdl.sim.run` and `hdl.sim.status`: the commands that start a simulator.
+//!
+//! The engine runs one command at a time, so a run blocks its caller. A host stops one from
+//! another thread through [`Session::hdl_cancel_flag`], taken before the run starts.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use ferroschem_hdl::{
+    DumpFormat, HdlBackend, HdlOutput, HdlRequest, Severity, Simulator, backend_for,
+};
+use ferroschem_sim::RawLoadOptions;
+use serde_json::{Value, json};
+
+use crate::simulation::wave_load::{WaveFormat, read_wave_bytes};
+use crate::{EngineError, Session, parse_bool_param};
+
+/// Diagnostics listed in a result; the counts are always complete.
+const MAX_LISTED_DIAGNOSTICS: usize = 200;
+/// The end of the log returned with a result; the whole log stays in the session.
+const LOG_TAIL_BYTES: usize = 8 * 1024;
+
+/// The last `max` bytes of `log`, starting on a character boundary.
+fn tail(log: &str, max: usize) -> &str {
+    let mut start = log.len().saturating_sub(max);
+    while !log.is_char_boundary(start) {
+        start = start.saturating_add(1);
+    }
+    log.get(start..).unwrap_or_default()
+}
+
+fn output_json(output: &HdlOutput, request: &HdlRequest) -> Value {
+    let count = |severity| {
+        output
+            .diagnostics
+            .iter()
+            .filter(|d| d.severity == severity)
+            .count()
+    };
+    let listed: Vec<&ferroschem_hdl::Diagnostic> = output
+        .diagnostics
+        .iter()
+        .take(MAX_LISTED_DIAGNOSTICS)
+        .collect();
+    json!({
+        "ok": output.ok,
+        "simulator": request.simulator.id(),
+        "version": output.simulator_version,
+        "top": request.top,
+        "errors": count(Severity::Error),
+        "warnings": count(Severity::Warning),
+        "diagnostics": listed,
+        "stop": output.stop,
+        "exit_code": output.exit_code,
+        "duration_ms": output.duration_ms,
+        "cache_hit": output.cache_hit,
+        "dump_format": output.dump_format.map(DumpFormat::id),
+        "dump_bytes": output.dump_bytes.len(),
+        "log_tail": tail(&output.log, LOG_TAIL_BYTES),
+    })
+}
+
+impl Session {
+    /// Attach the digital simulators `hdl.lint` and `hdl.sim.run` use, such as
+    /// `ferroschem_hdl::native::native_backends()` on the desktop. None by default.
+    pub fn set_hdl_backends(&mut self, backends: Vec<Arc<dyn HdlBackend>>) {
+        self.hdl_backends = backends;
+    }
+
+    /// A flag that stops the running `hdl.lint` or `hdl.sim.run` when set from another
+    /// thread. Each run clears it as it starts.
+    #[must_use]
+    pub fn hdl_cancel_flag(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.hdl_cancel)
+    }
+
+    /// The whole log of the last lint or digital run.
+    #[must_use]
+    pub fn hdl_log(&self) -> Option<&str> {
+        self.hdl_last_log.as_deref()
+    }
+
+    pub(crate) fn hdl_backend(
+        &self,
+        simulator: Simulator,
+    ) -> Result<Arc<dyn HdlBackend>, EngineError> {
+        backend_for(&self.hdl_backends, simulator).ok_or_else(|| {
+            EngineError::InvalidParams(format!(
+                "{} is not available here; digital runs need the desktop app, the command line or the Local Bridge",
+                simulator.id()
+            ))
+        })
+    }
+
+    fn hdl_execute(
+        &mut self,
+        params: &Value,
+        run: bool,
+    ) -> Result<(HdlRequest, HdlOutput), EngineError> {
+        let sources = self.hdl_sources(params)?;
+        let request = self.hdl_request(params, sources, run)?;
+        let backend = self.hdl_backend(request.simulator)?;
+        self.hdl_cancel.store(false, Ordering::SeqCst);
+        let output = if run {
+            backend.run(&request, &self.hdl_cancel)?
+        } else {
+            backend.lint(&request, &self.hdl_cancel)?
+        };
+        Ok((request, output))
+    }
+
+    pub(crate) fn cmd_hdl_lint(&mut self, params: &Value) -> Result<Value, EngineError> {
+        let (request, output) = self.hdl_execute(params, false)?;
+        let result = output_json(&output, &request);
+        self.hdl_last_log = Some(output.log);
+        Ok(result)
+    }
+
+    /// Run the testbench and, when it finishes cleanly, load its waveform as the results.
+    pub(crate) fn cmd_hdl_sim_run(&mut self, params: &Value) -> Result<Value, EngineError> {
+        let append = parse_bool_param(params, "append", false)?;
+        let (request, output) = self.hdl_execute(params, true)?;
+        let mut result = output_json(&output, &request);
+        if output.ok && !output.dump_bytes.is_empty() {
+            let format = match output.dump_format {
+                Some(DumpFormat::Fst) => Some(WaveFormat::Fst),
+                Some(DumpFormat::Vcd) => Some(WaveFormat::Vcd),
+                None => WaveFormat::sniff(&output.dump_bytes),
+            }
+            .ok_or_else(|| EngineError::WaveFile("the simulator wrote no VCD or FST".into()))?;
+            let dataset =
+                read_wave_bytes(&output.dump_bytes, format, &RawLoadOptions::default(), None)?;
+            let log = format!(
+                "{} run of {}",
+                request.simulator.id(),
+                request.top.as_deref().unwrap_or("the design")
+            );
+            let loaded = self.install_loaded_dataset(dataset, append, None, Some(log))?;
+            if let Some(obj) = result.as_object_mut() {
+                obj.insert("loaded".to_owned(), loaded);
+            }
+        }
+        let summary = result.as_object().map(|obj| {
+            let keep = [
+                "ok",
+                "simulator",
+                "version",
+                "top",
+                "errors",
+                "warnings",
+                "stop",
+                "duration_ms",
+                "dump_format",
+            ];
+            obj.iter()
+                .filter(|(k, _)| keep.contains(&k.as_str()))
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect::<serde_json::Map<_, _>>()
+        });
+        self.hdl_last_run = summary.map(Value::Object);
+        self.hdl_last_log = Some(output.log);
+        Ok(result)
+    }
+
+    /// Each attached simulator with its version, or why it cannot be started, and the last run.
+    pub(crate) fn cmd_hdl_sim_status(&self) -> Value {
+        let simulators: Vec<Value> = self
+            .hdl_backends
+            .iter()
+            .map(|b| match b.version() {
+                Ok(version) => {
+                    json!({ "id": b.simulator().id(), "found": true, "version": version })
+                }
+                Err(e) => {
+                    json!({ "id": b.simulator().id(), "found": false, "error": e.to_string() })
+                }
+            })
+            .collect();
+        json!({ "simulators": simulators, "last_run": self.hdl_last_run })
+    }
+}

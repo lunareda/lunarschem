@@ -129,6 +129,7 @@ pub fn is_assistant_allowed_command(command_id: &str) -> bool {
             | "sim.xspice.compile"
             | "layout.load"
     ) && !command_id.starts_with("verify.")
+        && (!command_id.starts_with("hdl.") || command_id == "hdl.sim.status")
 }
 
 /// Resolve an underscore tool name (`sch_wire_add`) or dotted id (`sch.wire.add`)

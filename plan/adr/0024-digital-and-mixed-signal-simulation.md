@@ -64,3 +64,7 @@ public release (M12), and answered the plan's eleven questions on 2026-12-13.
 - From the phase 0 tool check: generated converters use one threshold by default, runs supply a
   default `` `timescale ``, and VHDL co-simulation needs a GHDL newer than 4.1 built with the
   LLVM back end.
+- From phase 2: whether a run may run commands or reach outside its folder is the user's choice
+  for that run, never the project's; `hdl.*` commands that read or run sources stay out of
+  scripts, batches and the built-in assistant; and stopping a run is a flag the host sets, since
+  the engine runs one command at a time.

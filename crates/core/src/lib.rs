@@ -14,6 +14,7 @@
 //!   and top-level [`Symbol`], [`Schematic`], and [`Document`] types.
 //! - [`resolver`] — Format- and I/O-agnostic [`SymbolResolver`], [`MemoryLibrary`], and
 //!   [`resolve_subcircuit_sheet`].
+//! - [`hash`] — Zero-dependency [`sha256_hex`] for compile-cache keys.
 //! - [`eval`] — Language-agnostic [`EvalContext`] and [`InlineEvaluator`] port.
 #![deny(
     clippy::unwrap_used,
@@ -28,6 +29,7 @@ pub mod document;
 pub mod eval;
 pub mod geometry;
 pub mod graphics;
+pub mod hash;
 pub mod props;
 pub mod resolver;
 
@@ -38,6 +40,7 @@ pub use document::{
 pub use eval::{EvalContext, InlineEvaluator};
 pub use geometry::{Point, Rotation, transform_symbol_point};
 pub use graphics::{Arc, Graphics, LayerRole, Line, Polygon, Rect, Text};
+pub use hash::sha256_hex;
 pub use props::{Properties, Property, parse_template_props};
 pub use resolver::{
     EmptyResolver, MemoryLibrary, SubcircuitTarget, SymbolResolver, expand_generator_ref,

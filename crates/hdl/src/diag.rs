@@ -87,9 +87,24 @@ pub fn parse_diagnostics(simulator: Simulator, log: &str) -> Vec<Diagnostic> {
         .collect()
 }
 
-/// `file:line: error: message`, `file:line: warning: message`, `file:line: syntax error`.
+/// `file:line: error: message`, `file:line: warning: message`, `file:line: syntax error`, and
+/// `error: message` with no place, as for a root module that is not found.
 fn parse_icarus_line(line: &str) -> Option<Diagnostic> {
-    let (file, rest) = split_location(line)?;
+    let Some((file, rest)) = split_location(line) else {
+        let (severity, message) = if let Some(m) = line.strip_prefix("error:") {
+            (Severity::Error, m)
+        } else {
+            (Severity::Warning, line.strip_prefix("warning:")?)
+        };
+        return Some(Diagnostic {
+            file: None,
+            line: None,
+            column: None,
+            severity,
+            message: cap(message.trim()),
+            code: None,
+        });
+    };
     let (line_no, rest) = take_number(rest)?;
     let rest = rest.strip_prefix(':')?.trim();
     let (severity, message) = if let Some(m) = strip_word(rest, "error") {

@@ -20,12 +20,21 @@ use thiserror::Error;
 mod diag;
 mod expr;
 mod model;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod native;
+mod run;
 mod verilog;
 mod verilog_pre;
 mod vhdl;
 
 pub use diag::{Diagnostic, MAX_DIAGNOSTICS, Severity, Simulator, parse_diagnostics};
 pub use model::{BitRange, HdlLanguage, HdlModule, HdlParam, HdlPort, PortDir};
+pub use run::{
+    DEFAULT_MAX_DUMP_BYTES, DEFAULT_TIMEOUT_MS, DUMP_STEM, DumpFormat, HdlBackend, HdlFile,
+    HdlOutput, HdlRequest, MAX_DUMP_BYTES, MAX_LOG_BYTES, MAX_RUN_BYTES, MAX_RUN_FILES,
+    MAX_TIMEOUT_MS, RUNNER_MODULE, backend_for, check_relative_path, check_untrusted_code,
+    glob_match,
+};
 pub use verilog::{VerilogReadOptions, read_verilog_modules};
 pub use verilog_pre::IncludeResolver;
 pub use vhdl::read_vhdl_entities;

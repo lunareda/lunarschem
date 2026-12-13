@@ -959,6 +959,7 @@ version = "0.1.0"
 dependencies = [
  "ferroschem-engine",
  "ferroschem-files",
+ "ferroschem-hdl",
  "ferroschem-mcp",
  "ferroschem-sim",
  "ferroschem-verify",
@@ -998,6 +999,7 @@ version = "0.1.0"
 dependencies = [
  "ferroschem-core",
  "ferroschem-format",
+ "ferroschem-hdl",
  "ferroschem-layout-view",
  "ferroschem-netlist",
  "ferroschem-render",
@@ -1029,6 +1031,7 @@ dependencies = [
 name = "ferroschem-hdl"
 version = "0.1.0"
 dependencies = [
+ "ferroschem-core",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -1091,6 +1094,7 @@ dependencies = [
 name = "ferroschem-sim"
 version = "0.1.0"
 dependencies = [
+ "ferroschem-core",
  "ferrowave",
  "ferrowave-raw",
  "serde",

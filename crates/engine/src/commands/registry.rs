@@ -21,6 +21,7 @@ pub fn command_catalog() -> Vec<CommandMeta> {
     let mut all = schematic_catalog();
     all.extend(crate::layout::catalog());
     all.extend(crate::verify::catalog());
+    all.extend(crate::simulation::hdl::catalog());
     all
 }
 
@@ -1773,6 +1774,9 @@ impl Session {
             | "verify.pex.extract"
             | "verify.pex.simulate" => true,
             "layout.inspect" | "layout.render" | "layout.close" => self.layout.is_some(),
+            // These read the sources they are given, or a project folder.
+            "hdl.sources.list" | "hdl.inspect" | "hdl.sim.prepare" | "hdl.sim.status" => true,
+            "hdl.lint" | "hdl.sim.run" => !self.hdl_backends.is_empty(),
             _ => false,
         }
     }

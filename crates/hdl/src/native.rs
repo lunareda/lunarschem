@@ -1,0 +1,232 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The simulators as programs on this machine: Icarus Verilog, Verilator and GHDL.
+//!
+//! Desktop, CLI and Local Bridge only. Each backend stages the request in a fresh folder
+//! ([`stage`]), runs the simulator's steps with one shared time limit ([`process`]), and turns
+//! the log into diagnostics. The programs are found on `PATH`, or at the paths that
+//! `IVERILOG_BIN`, `VVP_BIN`, `VERILATOR_BIN` and `GHDL_BIN` give; FerroSchem never fetches
+//! or bundles them (decision 11).
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::time::{Duration, Instant};
+
+use crate::{
+    HdlBackend, HdlError, HdlOutput, HdlRequest, MAX_LOG_BYTES, Severity, parse_diagnostics,
+};
+
+mod ghdl;
+mod icarus;
+mod process;
+mod project;
+mod stage;
+mod verilator;
+
+pub use ghdl::GhdlBackend;
+pub use icarus::IcarusBackend;
+pub use project::{MAX_WALK_ENTRIES, ProjectFiles, collect_project_files};
+pub use stage::default_cache_dir;
+pub use verilator::VerilatorBackend;
+
+use process::{Limits, run_step};
+use stage::RunDir;
+
+/// One backend per simulator, each found on `PATH` or through its environment variable, all
+/// sharing the default compile cache.
+#[must_use]
+pub fn native_backends() -> Vec<Arc<dyn HdlBackend>> {
+    let cache = Some(default_cache_dir());
+    vec![
+        Arc::new(IcarusBackend {
+            cache: cache.clone(),
+            ..IcarusBackend::default()
+        }),
+        Arc::new(VerilatorBackend {
+            cache: cache.clone(),
+            ..VerilatorBackend::default()
+        }),
+        Arc::new(GhdlBackend::default()),
+    ]
+}
+
+/// The program named by environment variable `var`, else `name` on `PATH`.
+pub(crate) fn program(var: &str, name: &str) -> PathBuf {
+    std::env::var_os(var)
+        .filter(|v| !v.is_empty())
+        .map_or_else(|| PathBuf::from(name), PathBuf::from)
+}
+
+/// Run `program args` briefly and return the first line of its output that `pick` accepts.
+pub(crate) fn probe_version(
+    tool: &str,
+    program: &Path,
+    args: &[&str],
+    pick: fn(&str) -> Option<String>,
+) -> Result<String, HdlError> {
+    let cancel = AtomicBool::new(false);
+    let limits = Limits {
+        deadline: Instant::now() + Duration::from_secs(15),
+        timeout_ms: 15_000,
+        cancel: &cancel,
+        dump_cap: None,
+    };
+    let args: Vec<OsString> = args.iter().map(OsString::from).collect();
+    let mut log = String::new();
+    run_step(
+        tool,
+        program,
+        &args,
+        &std::env::temp_dir(),
+        &limits,
+        &mut log,
+        64 * 1024,
+    )?;
+    log.lines()
+        .skip(1)
+        .find_map(pick)
+        .ok_or_else(|| HdlError::Run(format!("{tool} did not report a version")))
+}
+
+/// One lint or run in progress: its folder, its limits and the log so far.
+pub(crate) struct Job<'a> {
+    pub request: &'a HdlRequest,
+    pub run: RunDir,
+    limits: Limits<'a>,
+    log: String,
+    started: Instant,
+    last_code: Option<i32>,
+    stop: Option<String>,
+    pub cache_hit: bool,
+}
+
+impl<'a> Job<'a> {
+    /// Check the request, make the run folder and copy the files in. `watch_dump` turns on
+    /// the waveform size limit.
+    pub(crate) fn start(
+        request: &'a HdlRequest,
+        cancel: &'a AtomicBool,
+        watch_dump: bool,
+    ) -> Result<Self, HdlError> {
+        request.validate()?;
+        let run = RunDir::create()?;
+        run.stage(request)?;
+        let timeout_ms = request.effective_timeout_ms();
+        let started = Instant::now();
+        Ok(Self {
+            request,
+            run,
+            limits: Limits {
+                deadline: started + Duration::from_millis(timeout_ms),
+                timeout_ms,
+                cancel,
+                dump_cap: watch_dump.then(|| request.effective_max_dump_bytes()),
+            },
+            log: String::new(),
+            started,
+            last_code: None,
+            stop: None,
+            cache_hit: false,
+        })
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        self.run.path()
+    }
+
+    /// Run one step in the run folder. True when it ended with code 0 and the next step can
+    /// follow.
+    pub(crate) fn step(
+        &mut self,
+        tool: &str,
+        program: &Path,
+        args: Vec<OsString>,
+    ) -> Result<bool, HdlError> {
+        let result = run_step(
+            tool,
+            program,
+            &args,
+            self.run.path(),
+            &self.limits,
+            &mut self.log,
+            MAX_LOG_BYTES,
+        )?;
+        self.last_code = result.code;
+        self.stop = result.stop;
+        Ok(self.stop.is_none() && result.code == Some(0))
+    }
+
+    /// The result: diagnostics from the whole log and, when `dump` names the runner's
+    /// waveform file and the run was not stopped, the waveform.
+    pub(crate) fn finish(
+        self,
+        version: Option<String>,
+        dump: Option<&str>,
+    ) -> Result<HdlOutput, HdlError> {
+        let diagnostics = parse_diagnostics(self.request.simulator, &self.log);
+        let has_error = diagnostics.iter().any(|d| d.severity == Severity::Error);
+        let mut output = HdlOutput {
+            ok: self.stop.is_none() && self.last_code == Some(0) && !has_error,
+            log: self.log,
+            diagnostics,
+            exit_code: self.last_code,
+            duration_ms: u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            simulator_version: version,
+            cache_hit: self.cache_hit,
+            stop: self.stop,
+            ..HdlOutput::default()
+        };
+        if let Some(expected) = dump
+            && output.stop.is_none()
+            && let Some(dump) =
+                stage::read_dump(&self.run, expected, self.request.effective_max_dump_bytes())?
+        {
+            output.dump_name = Some(dump.name);
+            output.dump_bytes = dump.bytes;
+            output.dump_format = dump.format;
+        }
+        Ok(output)
+    }
+}
+
+/// The Verilog `-D` macros, `NAME=VALUE` or `NAME` alone.
+pub(crate) fn define_args(request: &HdlRequest) -> Vec<String> {
+    request
+        .defines
+        .iter()
+        .map(|(name, value)| {
+            if value.is_empty() {
+                name.clone()
+            } else {
+                format!("{name}={value}")
+            }
+        })
+        .collect()
+}
+
+/// The runner's own Verilog module: dump everything under `top`, and stop at the end time.
+/// With `wrap`, it also instantiates `top`, for simulators that take one top module.
+pub(crate) fn runner_module(
+    request: &HdlRequest,
+    top: &str,
+    dump_file: &str,
+    wrap: bool,
+) -> String {
+    let module = crate::RUNNER_MODULE;
+    let mut text = format!("`timescale 1ps/1ps\nmodule {module};\n");
+    let scope = if wrap {
+        text.push_str(&format!("  {top} {top}();\n"));
+        format!("{module}.{top}")
+    } else {
+        top.to_owned()
+    };
+    text.push_str(&format!(
+        "  initial begin\n    $dumpfile(\"{dump_file}\");\n    $dumpvars(0, {scope});\n  end\n"
+    ));
+    if let Some(ps) = request.end_time_ps {
+        text.push_str(&format!("  initial #{ps} $finish;\n"));
+    }
+    text.push_str("endmodule\n");
+    text
+}

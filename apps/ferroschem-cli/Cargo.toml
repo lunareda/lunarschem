@@ -13,6 +13,7 @@ path = "src/main.rs"
 [dependencies]
 ferroschem-engine.workspace = true
 ferroschem-files.workspace = true
+ferroschem-hdl.workspace = true
 ferroschem-mcp.workspace = true
 ferroschem-sim.workspace = true
 ferroschem-verify.workspace = true

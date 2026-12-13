@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The `hdl.*` commands: sources from text or a project folder, the testbench and simulator
+//! they pick, the code they refuse, and a run whose waveform loads as the results. Runs skip
+//! a simulator that is not installed.
+
+use ferroschem_engine::Session;
+use ferroschem_hdl::Simulator;
+use ferroschem_hdl::native::native_backends;
+use serde_json::{Value, json};
+
+const COUNTER_V: &str = include_str!("../../hdl/tests/fixtures/counter.v");
+const TB_V: &str = include_str!("../../hdl/tests/fixtures/tb_counter.v");
+const COUNTER_VHD: &str = include_str!("../../hdl/tests/fixtures/counter.vhd");
+const TB_VHD: &str = include_str!("../../hdl/tests/fixtures/tb_counter.vhd");
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+fn verilog_files() -> Value {
+    json!([
+        { "path": "rtl/counter.v", "text": COUNTER_V },
+        { "path": "tb/tb_counter.v", "text": TB_V }
+    ])
+}
+
+fn found(simulator: Simulator) -> bool {
+    native_backends()
+        .iter()
+        .find(|b| b.simulator() == simulator)
+        .is_some_and(|b| b.version().is_ok())
+}
+
+/// The digital groups' scopes in a loaded result.
+fn scopes(summary: &Value) -> Vec<String> {
+    summary["loaded"]["plots"][0]["digital"]
+        .as_array()
+        .map(|groups| {
+            groups
+                .iter()
+                .filter_map(|g| g["scope"].as_str().map(ToOwned::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[test]
+fn sources_are_listed_and_the_run_is_prepared_from_them() -> TestResult {
+    let mut s = Session::new();
+    let listed = s.execute("hdl.sources.list", &json!({ "files": verilog_files() }))?;
+    assert_eq!(listed["testbenches"], json!(["tb_counter"]));
+    assert_eq!(listed["sources"][0]["modules"][0]["name"], "counter");
+
+    let inspected = s.execute(
+        "hdl.inspect",
+        &json!({ "files": verilog_files(), "module": "counter" }),
+    )?;
+    assert_eq!(inspected["path"], "rtl/counter.v");
+    assert!(
+        inspected["module"]["ports"]
+            .as_array()
+            .is_some_and(|p| p.len() == 4)
+    );
+
+    // The only testbench is the top; with no simulator attached, the run says so.
+    let prepared = s.execute(
+        "hdl.sim.prepare",
+        &json!({ "files": verilog_files(), "end_time": 2e-7, "dump": "vcd" }),
+    )?;
+    assert_eq!(prepared["simulator"], "icarus");
+    assert_eq!(prepared["top"], "tb_counter");
+    assert_eq!(prepared["end_time_ps"], 200_000);
+    assert_eq!(prepared["available"], false);
+    assert!(!s.is_enabled("hdl.sim.run"));
+    assert!(
+        s.execute("hdl.sim.run", &json!({ "files": verilog_files() }))
+            .is_err()
+    );
+
+    // VHDL sources go to GHDL, whatever ferroschem.toml names.
+    s.execute(
+        "project.config.load_toml",
+        &json!({ "text": "[digital]\nsimulator = \"verilator\"\n" }),
+    )?;
+    let vhdl = json!([
+        { "path": "counter.vhd", "text": COUNTER_VHD },
+        { "path": "tb_counter.vhd", "text": TB_VHD }
+    ]);
+    let prepared = s.execute("hdl.sim.prepare", &json!({ "files": vhdl }))?;
+    assert_eq!(prepared["simulator"], "ghdl");
+    let prepared = s.execute("hdl.sim.prepare", &json!({ "files": verilog_files() }))?;
+    assert_eq!(prepared["simulator"], "verilator");
+    Ok(())
+}
+
+#[test]
+fn code_that_runs_commands_is_refused_until_the_run_is_trusted() -> TestResult {
+    let s = &mut Session::new();
+    let tb = "module tb; initial $system(\"date\"); endmodule\n";
+    let files = json!([{ "path": "tb.v", "text": tb }]);
+    let refused = s.execute("hdl.sim.prepare", &json!({ "files": files }));
+    let message = refused.err().map(|e| e.to_string()).unwrap_or_default();
+    assert!(message.contains("tb.v line 1"), "{message}");
+    let trusted = s.execute(
+        "hdl.sim.prepare",
+        &json!({ "files": files, "trusted": true }),
+    )?;
+    assert_eq!(trusted["trusted"], true);
+
+    // Paths that leave the project are refused before anything is read.
+    let outside = json!([{ "path": "../x.v", "text": "module x; endmodule" }]);
+    assert!(
+        s.execute("hdl.sources.list", &json!({ "files": outside }))
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn a_testbench_run_loads_its_waveform_as_the_results() -> TestResult {
+    let mut s = Session::new();
+    s.set_hdl_backends(native_backends());
+    let status = s.execute("hdl.sim.status", &json!({}))?;
+    assert_eq!(status["simulators"].as_array().map(Vec::len), Some(3));
+
+    if found(Simulator::Icarus) {
+        let run = s.execute("hdl.sim.run", &json!({ "files": verilog_files() }))?;
+        assert_eq!(run["ok"], true, "{run}");
+        assert!(
+            scopes(&run).iter().any(|scope| scope == "tb_counter.dut"),
+            "{run}"
+        );
+        assert!(
+            run["log_tail"]
+                .as_str()
+                .is_some_and(|log| log.contains("q=10"))
+        );
+        assert_eq!(
+            s.execute("hdl.sim.status", &json!({}))?["last_run"]["ok"],
+            true
+        );
+
+        // A broken file is listed with its line, and nothing new is loaded.
+        let broken = json!([{ "path": "bad.v", "text": "module tb;\n  wire x\nendmodule\n" }]);
+        let lint = s.execute("hdl.lint", &json!({ "files": broken }))?;
+        assert_eq!(lint["ok"], false);
+        assert_eq!(lint["diagnostics"][0]["file"], "bad.v");
+        let missing = s.execute(
+            "hdl.lint",
+            &json!({ "files": verilog_files(), "top": "nope" }),
+        )?;
+        assert!(
+            missing["ok"] == false && missing["errors"].as_u64() >= Some(1),
+            "{missing}"
+        );
+    } else {
+        eprintln!("skipping the Icarus run: not installed");
+    }
+    if found(Simulator::Ghdl) {
+        let vhdl = json!([
+            { "path": "counter.vhd", "text": COUNTER_VHD },
+            { "path": "tb_counter.vhd", "text": TB_VHD }
+        ]);
+        let run = s.execute("hdl.sim.run", &json!({ "files": vhdl, "append": true }))?;
+        assert_eq!(run["ok"], true, "{run}");
+        assert_eq!(run["loaded"]["plots"].as_array().map(Vec::len), Some(2));
+    } else {
+        eprintln!("skipping the GHDL run: not installed");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_project_folder_is_read_through_its_digital_settings() -> TestResult {
+    if !found(Simulator::Icarus) {
+        eprintln!("skipping: Icarus Verilog is not installed");
+        return Ok(());
+    }
+    let root = std::env::temp_dir().join(format!("ferroschem-hdl-project-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("rtl"))?;
+    std::fs::create_dir_all(root.join("tb"))?;
+    std::fs::write(root.join("rtl/counter.v"), COUNTER_V)?;
+    std::fs::write(root.join("tb/tb_counter.v"), TB_V)?;
+
+    let mut s = Session::new();
+    s.set_hdl_backends(native_backends());
+    s.execute(
+        "project.config.load_toml",
+        &json!({ "text": "[digital]\nsources = [\"rtl/*.v\", \"tb/*.v\"]\ndefault_testbench = \"tb_counter\"\ndump = \"fst\"\n" }),
+    )?;
+    let dir = root.to_string_lossy().into_owned();
+    let run = s.execute("hdl.sim.run", &json!({ "project_dir": dir }));
+    let _ = std::fs::remove_dir_all(&root);
+    let run = run?;
+    assert_eq!(run["ok"], true, "{run}");
+    assert_eq!(run["top"], "tb_counter");
+    assert!(!scopes(&run).is_empty(), "{run}");
+    Ok(())
+}
