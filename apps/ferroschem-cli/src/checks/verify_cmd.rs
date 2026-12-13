@@ -42,6 +42,24 @@ pub(crate) fn common(flags: &Flags) -> Result<Map<String, Value>, String> {
     Ok(params)
 }
 
+/// Every `--deck-option name=value`, for a KLayout deck.
+pub(crate) fn copy_deck_options(
+    flags: &Flags,
+    params: &mut Map<String, Value>,
+) -> Result<(), String> {
+    let mut deck_options = Map::new();
+    for option in flags.all("deck-option") {
+        let (name, value) = option
+            .split_once('=')
+            .ok_or("`--deck-option` needs name=value")?;
+        deck_options.insert(name.to_owned(), Value::from(value));
+    }
+    if !deck_options.is_empty() {
+        params.insert("deck_options".to_owned(), Value::Object(deck_options));
+    }
+    Ok(())
+}
+
 pub(crate) fn new_session() -> Session {
     let mut session = Session::new();
     session.set_tool_host(Some(Arc::new(NativeToolHost)));
@@ -122,16 +140,7 @@ fn drc(args: &[String]) -> Result<bool, String> {
             .map_err(|_| "`--max-markers` needs a whole number")?;
         params.insert("max_markers".to_owned(), Value::from(n));
     }
-    let mut deck_options = Map::new();
-    for option in flags.all("deck-option") {
-        let (name, value) = option
-            .split_once('=')
-            .ok_or("`--deck-option` needs name=value")?;
-        deck_options.insert(name.to_owned(), Value::from(value));
-    }
-    if !deck_options.is_empty() {
-        params.insert("deck_options".to_owned(), Value::Object(deck_options));
-    }
+    copy_deck_options(&flags, &mut params)?;
 
     let mut session = new_session();
     let report = session

@@ -16,7 +16,8 @@ use crate::assets::{
 };
 use crate::flags::Flags;
 use crate::verify_cmd::{
-    common, finish, list, new_session, print_json, print_problems, text, write_log,
+    common, copy_deck_options, finish, list, new_session, print_json, print_problems, text,
+    write_log,
 };
 
 pub(crate) fn run_lvs(args: &[String]) -> ExitCode {
@@ -74,6 +75,8 @@ fn lvs(args: &[String]) -> Result<bool, String> {
             "lib",
             "rcfile",
             "timeout",
+            "tool",
+            "deck-option",
             "max-differences",
             "layout-netlist",
             "log",
@@ -85,7 +88,8 @@ fn lvs(args: &[String]) -> Result<bool, String> {
     };
     let mut params = common(&flags)?;
     params.insert("layout".to_owned(), Value::from(layout.as_str()));
-    flags.copy_text(&["schematic-cell"], &mut params);
+    flags.copy_text(&["schematic-cell", "tool"], &mut params);
+    copy_deck_options(&flags, &mut params)?;
     for (flag, key) in [("include", "includes"), ("black-box", "black_boxes")] {
         params.insert(key.to_owned(), Value::from(flags.all(flag).to_vec()));
     }

@@ -126,11 +126,11 @@ Library and PDK examples (35), by cause:
 5. On the web the sheets in a PDK's `sch/` folder are not searched yet. The command line (S19) and the
    desktop share one search and both do.
 6. `crates/netlist/src/spice_format.rs` (about 2,400 lines) is far over the size limit and should be split.
-7. **IHP LVS on the newer PDK.** The IHP symbols here (PDK `e73adb4`) add `mm_ok` to the simulation form of
-   each transistor, and Netgen's IHP set-up does not remove it. Our LVS uses the simulation form for IHP, so
-   Netgen reports "Circuits match uniquely. Property errors were found." and we report a mismatch. That is
-   safe, but wrong for a correct layout. Using the symbols' LVS form for IHP, as we do for Sky130, would
-   likely fix it.
+7. ~~IHP LVS on the newer PDK.~~ Fixed on 2026-12-13. The symbols of PDK `e73adb4` add `mm_ok` to the
+   simulation form of each device, and Netgen's IHP set-up did not leave it out. Ours now does. The symbols'
+   LVS form was tried and is no way out: it is made for KLayout, and `r2r_dac` then mismatches. With the
+   newer set-up and the one installed on the Mac, the four IHP blocks match, and a wrong length and a wrong
+   net planted in each of the four are all found.
 8. An instance of a label symbol without `lab=` takes the symbol's default name with us; xschem leaves the
    net unnamed. Seen only in imports from another schematic format.
 9. (P2) `sim` on the command line warns that native Verilog-A models need the desktop or the local bridge,
@@ -141,9 +141,11 @@ Library and PDK examples (35), by cause:
 ## Not verified
 
 - GF180 LVS of the bandgap through Magic and Netgen: Magic does not extract its n-well resistor, so it
-  cannot match (108 against 109 devices, on both machines). The PDK's KLayout LVS deck matches it, but
-  KLayout LVS is not connected to FerroSchem yet; it was run by hand on our netlist. In that netlist the
-  0 V current probes were joined into one net each, as the author's own reference netlist does.
+  cannot match (108 against 109 devices, on both machines). Since 2026-12-13 `lvs --tool klayout` runs the
+  PDK's KLayout deck: the bandgap matches (113 devices), and a wrong resistor length, a wrong net and a
+  missing transistor are mismatches. The same way matches 5 IHP cells and 5 Sky130 cells. `row15x`
+  differs as with Netgen. `csdac255` matches only with Netgen: the Sky130 deck has another name for its MIM
+  capacitor and compares `row15x` on its own.
 - The IHP testbenches include a `.save` file that their PDK does not ship; that line was removed in the
   copies.
 - OASIS and compressed GDS files.

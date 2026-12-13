@@ -93,6 +93,26 @@ the next line, and always ends with exit code 0. FerroSchem accepts a match only
 result is a known good one, both top cells were compared, there are devices, and no cell was a *black box*
 (compared by its pins only because its contents are missing).
 
+**The second way: the PDK's KLayout deck.** KLayout can do both halves by itself:
+
+```sh
+ferroschem-cli lvs chip.gds amp.sch --tool klayout      # needs a GDSII file
+```
+
+Use it when Magic does not know a device. The n-well resistor of GF180MCU is one, so a bandgap that uses it
+can only match here. The report has the same four kinds of difference. A match needs three witnesses that
+agree: the exit code, the deck's closing words, and every pair in KLayout's report, because most decks end
+with exit code 0 after a mismatch too. Good to know:
+
+- KLayout's netlist reader stops at a voltage source, so FerroSchem turns 0 V current probes into plain wires.
+- A cell whose wires only join in the cell above it counts as different. Netgen takes such a cell apart.
+- The Sky130 deck has another name for the MIM capacitor than the symbols, so use Netgen for those cells.
+- `--deck-option name=value` sets a variable of the deck. For GF180MCU the metal stack follows from the PDK's
+  name (`gf180mcuD`).
+
+How the report is read is a small lesson in Rust: `crates/verify/src/tools/lvsdb.rs` walks over a text of
+many megabytes once, and skips the shapes instead of building a tree of them.
+
 **Parts that are not in the layout.** Estimated wire capacitors and 0-ohm links belong to the simulation only.
 Give them `lvs_ignore=open` (leave out) or `lvs_ignore=short` (join the pins).
 

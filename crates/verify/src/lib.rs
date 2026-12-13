@@ -25,10 +25,10 @@ mod tools;
 
 pub use checks::{drc, lvs, pex};
 pub use inputs::{files, pdk};
-use tools::magic;
 #[cfg(not(target_arch = "wasm32"))]
 pub use tools::native;
 pub use tools::{host, netgen};
+use tools::{lvsdb, magic};
 
 pub use drc::{DrcOptions, DrcReport, DrcRule, DrcStatus, run_klayout_drc, run_magic_drc};
 pub use files::{LayoutSource, load_layout};
@@ -36,7 +36,8 @@ pub use host::{
     DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS, RUN_DIR, Tool, ToolHost, ToolOutput, ToolRequest,
 };
 pub use lvs::{
-    LvsOptions, LvsReport, LvsStatus, MAX_NETLIST, SchematicNetlist, SideCounts, run_lvs,
+    LvsOptions, LvsReport, LvsStatus, MAX_NETLIST, SchematicNetlist, SideCounts, run_klayout_lvs,
+    run_lvs,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::NativeToolHost;

@@ -407,6 +407,7 @@ fn schematic_catalog() -> Vec<CommandMeta> {
                     "query": { "type": "string" },
                     "library": { "type": "string" },
                     "category": { "type": "string" },
+                    "kind": { "type": "string", "enum": ["project", "pdk", "user", "builtin"] },
                     "limit": { "type": "integer", "minimum": 1, "maximum": 200 }
                 }
             }),

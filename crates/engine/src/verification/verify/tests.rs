@@ -117,6 +117,15 @@ fn lvs_names_the_schematic_instance_that_differs() -> Result<(), EngineError> {
     );
     assert_eq!(s.history().len(), history);
 
+    for bad in [
+        json!({ "layout": "/d/top.mag", "tool": "other" }),
+        // The KLayout decks need a GDSII file, and only they have variables.
+        json!({ "layout": "/d/top.mag", "tool": "klayout" }),
+        json!({ "layout": "/d/top.mag", "deck_options": { "run_mode": "flat" } }),
+    ] {
+        assert!(s.execute("verify.lvs.run", &bad).is_err(), "{bad}");
+    }
+
     // A symbol nobody can find means the two circuits were not compared completely.
     s.execute(
         "sch.instance.place",

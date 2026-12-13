@@ -259,7 +259,7 @@ impl Session {
     }
 }
 
-fn deck_options(params: &Value) -> Result<BTreeMap<String, String>, EngineError> {
+pub(crate) fn deck_options(params: &Value) -> Result<BTreeMap<String, String>, EngineError> {
     let Some(raw) = params.get("deck_options").filter(|v| !v.is_null()) else {
         return Ok(BTreeMap::new());
     };
