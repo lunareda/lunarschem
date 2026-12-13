@@ -9,8 +9,10 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
-use super::{Job, probe_version, program};
-use crate::{DUMP_STEM, DumpFormat, HdlBackend, HdlError, HdlOutput, HdlRequest, Simulator};
+use super::{Job, cosim, probe_version, program};
+use crate::{
+    CosimLibrary, DUMP_STEM, DumpFormat, HdlBackend, HdlError, HdlOutput, HdlRequest, Simulator,
+};
 
 /// The work library's folder inside the run folder.
 const WORK_DIR: &str = "ferroschem_work";
@@ -110,5 +112,43 @@ impl HdlBackend for GhdlBackend {
         }
         job.step("GHDL", &self.ghdl, run)?;
         job.finish(Some(version), Some(&dump_file))
+    }
+
+    /// VHDL blocks are built by ngspice's `ghnggen` script (ngspice 44 or later) with a GHDL
+    /// that has the LLVM or GCC back end; the `mcode` back end cannot build libraries.
+    fn cosim_support(&self) -> Result<String, HdlError> {
+        let version = self.version()?;
+        let script = cosim::find_script("ghnggen").ok_or_else(|| {
+            HdlError::NotSupported(
+                "VHDL blocks need ngspice's ghnggen script (ngspice 44 or later)".into(),
+            )
+        })?;
+        Ok(format!("GHDL {version} with {}", script.to_string_lossy()))
+    }
+
+    /// `ngspice -b ghnggen -top <entity> <sources>`.
+    fn build_cosim(
+        &self,
+        request: &HdlRequest,
+        cancel: &AtomicBool,
+    ) -> Result<CosimLibrary, HdlError> {
+        let module = cosim::module_of(request)?;
+        let script = cosim::find_script("ghnggen").ok_or_else(|| {
+            HdlError::NotSupported(
+                "VHDL blocks need ngspice's ghnggen script (ngspice 44 or later)".into(),
+            )
+        })?;
+        let versions = format!("{} / ngspice {}", self.version()?, cosim::ngspice_major()?);
+        let mut args: Vec<OsString> = vec!["-top".into(), module.into()];
+        args.extend(request.sources.iter().map(OsString::from));
+        cosim::script_build(
+            request,
+            cancel,
+            "GHDL (ghnggen)",
+            &script,
+            args,
+            &versions,
+            None,
+        )
     }
 }

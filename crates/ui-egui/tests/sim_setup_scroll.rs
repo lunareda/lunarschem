@@ -42,6 +42,7 @@ fn the_wheel_brings_the_log_into_view() -> Result<(), String> {
                                 log: "a line of the ngspice log\n".repeat(200),
                                 simulator_version: None,
                                 duration_ms: Some(1),
+                                digital_vcd: None,
                             }),
                         );
                         h.app.close_panel(PanelId::Waveforms);

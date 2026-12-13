@@ -9,8 +9,9 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 
+use ferroschem_hdl::native::native_backends;
 use ferroschem_sim::{NativeNgspiceBackend, SimBackend, SimRequest};
-use ferroschem_ui_egui::{FerroSchemUi, SimDelivery};
+use ferroschem_ui_egui::{CosimPlan, FerroSchemUi, SimDelivery, build_cosim_deck};
 
 use super::hdl_host::DesktopHdlHost;
 
@@ -64,20 +65,43 @@ impl DesktopSimHost {
     }
 
     /// Spawn a background worker thread executing `req` for `(run_id, tab_id)`.
+    #[cfg(test)]
     pub(crate) fn dispatch_run(&self, run_id: u64, tab_id: u64, req: SimRequest) {
+        self.dispatch_mixed_run(run_id, tab_id, req, None);
+    }
+
+    /// Like [`Self::dispatch_run`], building the deck's Verilog and VHDL blocks first.
+    pub(crate) fn dispatch_mixed_run(
+        &self,
+        run_id: u64,
+        tab_id: u64,
+        mut req: SimRequest,
+        plan: Option<Box<CosimPlan>>,
+    ) {
         let backend = Arc::clone(&self.backend);
         let tx = self.tx.clone();
         let wake = Arc::clone(&self.wake);
         thread::spawn(move || {
-            let outcome = backend
-                .run(&req)
-                .map(|out| SimDelivery {
-                    raw_bytes: out.raw_bytes,
-                    log: out.log,
-                    simulator_version: out.simulator_version,
-                    duration_ms: Some(out.duration_ms),
-                })
-                .map_err(|e| e.to_string());
+            let built = match plan {
+                Some(plan) => build_blocks(&mut req, &plan),
+                None => Ok(String::new()),
+            };
+            let outcome = built.and_then(|build_log| {
+                backend
+                    .run(&req)
+                    .map(|out| SimDelivery {
+                        raw_bytes: out.raw_bytes,
+                        log: if build_log.is_empty() {
+                            out.log
+                        } else {
+                            format!("{build_log}\n{}", out.log)
+                        },
+                        simulator_version: out.simulator_version,
+                        duration_ms: Some(out.duration_ms),
+                        digital_vcd: out.digital_vcd,
+                    })
+                    .map_err(|e| e.to_string())
+            });
             let _ = tx.send(SimWorkerEvent {
                 run_id,
                 tab_id,
@@ -112,6 +136,31 @@ impl DesktopSimHost {
         }
         count.saturating_add(self.hdl.pump(ui))
     }
+}
+
+/// Build each block of `plan` with the installed digital simulators, put the libraries
+/// into `req`'s deck and allow only those. Returns a line per block for the run log.
+fn build_blocks(req: &mut SimRequest, plan: &CosimPlan) -> Result<String, String> {
+    let (deck, run, libraries) = build_cosim_deck(
+        &native_backends(),
+        &req.deck,
+        &plan.jobs,
+        &plan.digital_nodes,
+    )
+    .map_err(|e| e.to_string())?;
+    req.deck = deck;
+    req.cosim = run;
+    Ok(libraries
+        .iter()
+        .map(|lib| {
+            format!(
+                "Digital block {} built with {}{}\n",
+                lib.module,
+                lib.simulator.id(),
+                if lib.cache_hit { " (cached)" } else { "" }
+            )
+        })
+        .collect())
 }
 
 #[cfg(test)]

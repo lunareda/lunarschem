@@ -9,7 +9,7 @@ use ferroschem_sim::{CornerSpec, MAX_CORNERS, PrepareDiagnostic, default_pvt_cor
 use serde_json::{Value, json};
 
 use crate::app::FerroSchemUi;
-use crate::app::types::{ShellLayoutSnapshot, SimRunStatus};
+use crate::app::types::{CosimPlan, ShellLayoutSnapshot, SimRunStatus};
 use crate::components::section::Section;
 use crate::style::theme::UiTheme;
 
@@ -22,6 +22,7 @@ pub(crate) struct PendingCornerRun {
     pub(crate) working_dir: Option<String>,
     pub(crate) spiceinit: Option<String>,
     pub(crate) spiceinit_wasm: Option<String>,
+    pub(crate) cosim: Option<Box<CosimPlan>>,
 }
 
 /// Active corner run metadata paired with `SimUiState::active_run_id`.
@@ -92,6 +93,7 @@ impl FerroSchemUi {
             });
 
         let mut queue = VecDeque::new();
+        let cosim = CosimPlan::from_prepared(&prepared);
         if let Some(items) = prepared.get("corners").and_then(Value::as_array) {
             for item in items {
                 let corner = item
@@ -123,6 +125,7 @@ impl FerroSchemUi {
                     working_dir: working_dir.clone(),
                     spiceinit,
                     spiceinit_wasm,
+                    cosim: cosim.clone(),
                 });
             }
         }

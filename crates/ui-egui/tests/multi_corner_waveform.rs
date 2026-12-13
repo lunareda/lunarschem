@@ -196,6 +196,7 @@ fn preset_pvt_and_trigger_run_corners_dispatch_sequentially_and_complete()
             log: "tt ok".to_owned(),
             simulator_version: Some("47".to_owned()),
             duration_ms: Some(10),
+            digital_vcd: None,
         }),
     );
     {
@@ -233,6 +234,7 @@ fn preset_pvt_and_trigger_run_corners_dispatch_sequentially_and_complete()
             log: "ff ok".to_owned(),
             simulator_version: Some("47".to_owned()),
             duration_ms: Some(11),
+            digital_vcd: None,
         }),
     );
     {
@@ -271,6 +273,7 @@ fn preset_pvt_and_trigger_run_corners_dispatch_sequentially_and_complete()
             log: "ss ok".to_owned(),
             simulator_version: Some("47".to_owned()),
             duration_ms: Some(12),
+            digital_vcd: None,
         }),
     );
     assert!(app.drain_platform_requests().is_empty());
@@ -632,6 +635,7 @@ fn reconcile_reseeds_traces_on_disjoint_dataset_and_formats_multi_plot_status()
             log: "ok".to_owned(),
             simulator_version: Some("47".to_owned()),
             duration_ms: Some(4),
+            digital_vcd: None,
         }),
     );
     match &app.sim_ui.status {
@@ -674,6 +678,7 @@ fn answer(app: &mut FerroSchemUi, outcome: Result<(), &str>) -> Result<(), Box<d
         log: "ok".to_owned(),
         simulator_version: None,
         duration_ms: Some(10),
+        digital_vcd: None,
     });
     app.deliver_sim_result(*run_id, *tab_id, outcome);
     Ok(())

@@ -183,6 +183,26 @@ pub enum SimRunStatus {
     },
 }
 
+/// Verilog or VHDL blocks that a mixed-signal run needs built before ngspice starts, as
+/// `sim.prepare` lists them. The host builds each job, puts the libraries into the deck
+/// with [`ferroschem_engine::finish_cosim_deck`], and records `digital_nodes`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
+pub struct CosimPlan {
+    #[serde(default)]
+    pub jobs: Vec<ferroschem_hdl::CosimJob>,
+    #[serde(default)]
+    pub digital_nodes: Vec<String>,
+}
+
+impl CosimPlan {
+    /// The plan in a `sim.prepare` result, when its deck has blocks.
+    #[must_use]
+    pub fn from_prepared(prepared: &serde_json::Value) -> Option<Box<Self>> {
+        let plan: Self = serde_json::from_value(prepared.get("cosim")?.clone()).ok()?;
+        (!plan.jobs.is_empty()).then(|| Box::new(plan))
+    }
+}
+
 /// Raw simulation output delivered back to [`crate::app::FerroSchemUi`] by a host backend.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SimDelivery {
@@ -190,6 +210,8 @@ pub struct SimDelivery {
     pub log: String,
     pub simulator_version: Option<String>,
     pub duration_ms: Option<u64>,
+    /// Waveform of the digital blocks' nodes in VCD form, from a mixed-signal run.
+    pub digital_vcd: Option<Vec<u8>>,
 }
 
 /// DC operating-point voltage badge anchored on `LayerRole::SimAnnotation`.

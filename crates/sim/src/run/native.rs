@@ -17,6 +17,9 @@ use crate::backend::{
     SimBackend, SimOutput, SimRequest,
 };
 use crate::config::validate_deck_safety;
+use crate::cosim::{
+    DIGITAL_VCD_FILE, MAX_DIGITAL_VCD_BYTES, validate_cosim_models, with_digital_capture,
+};
 use crate::raw::MAX_RAW_BYTES;
 use crate::spiceinit::sanitize_spiceinit;
 
@@ -95,6 +98,7 @@ impl SimBackend for NativeNgspiceBackend {
 
     fn run(&self, request: &SimRequest) -> Result<SimOutput, SimError> {
         validate_deck_safety(&request.deck)?;
+        validate_cosim_models(&request.deck, &request.cosim.libraries)?;
         let timeout_ms = if request.timeout_ms == 0 {
             self.default_timeout_ms
         } else {
@@ -140,7 +144,14 @@ impl SimBackend for NativeNgspiceBackend {
 
         let deck_path = run_dir.path().join("deck.cir");
         let raw_path = run_dir.path().join("out.raw");
-        fs::write(&deck_path, request.deck.as_bytes())
+        let vcd_path = run_dir.path().join(DIGITAL_VCD_FILE);
+        let captured = with_digital_capture(
+            &request.deck,
+            &request.cosim.digital_nodes,
+            &vcd_path.to_string_lossy(),
+        )?;
+        let deck_text = captured.as_deref().unwrap_or(&request.deck);
+        fs::write(&deck_path, deck_text.as_bytes())
             .map_err(|e| SimError::ExecutionFailed(format!("failed to write temp deck: {e}")))?;
 
         let started = Instant::now();
@@ -271,12 +282,20 @@ impl SimBackend for NativeNgspiceBackend {
         };
 
         let simulator_version = extract_ngspice_version(&log);
+        let digital_vcd = if captured.is_some() {
+            read_bounded_file(&vcd_path, MAX_DIGITAL_VCD_BYTES)
+                .ok()
+                .filter(|b| !b.is_empty())
+        } else {
+            None
+        };
         Ok(SimOutput {
             raw_bytes,
             log,
             exit_code,
             duration_ms,
             simulator_version,
+            digital_vcd,
         })
     }
 }

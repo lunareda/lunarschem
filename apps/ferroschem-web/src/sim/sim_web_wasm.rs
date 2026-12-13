@@ -377,6 +377,7 @@ fn decode_wasm_worker_result(val: &JsValue) -> Result<SimDelivery, String> {
         log,
         simulator_version,
         duration_ms,
+        digital_vcd: None,
     })
 }
 
@@ -411,6 +412,7 @@ fn decode_bridge_run_result(val: &JsValue) -> Result<SimDelivery, String> {
         log,
         simulator_version,
         duration_ms,
+        digital_vcd: None,
     })
 }
 

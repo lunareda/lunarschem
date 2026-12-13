@@ -6,9 +6,10 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
-use super::{Job, define_args, probe_version, program, runner_module, stage};
+use super::{Job, cosim, define_args, probe_version, program, runner_module, stage};
 use crate::{
-    DUMP_STEM, DumpFormat, HdlBackend, HdlError, HdlOutput, HdlRequest, RUNNER_MODULE, Simulator,
+    CosimLibrary, DUMP_STEM, DumpFormat, HdlBackend, HdlError, HdlOutput, HdlRequest,
+    RUNNER_MODULE, Simulator,
 };
 
 /// The folder Verilator builds in, inside the run folder.
@@ -139,5 +140,54 @@ impl HdlBackend for VerilatorBackend {
         }
         job.step("the Verilator build", &built, Vec::new())?;
         job.finish(Some(version), Some(&dump_file))
+    }
+
+    fn cosim_support(&self) -> Result<String, HdlError> {
+        let version = self.version()?;
+        let script = cosim::find_script("vlnggen").ok_or_else(|| {
+            HdlError::NotSupported(
+                "Verilator blocks need ngspice's vlnggen script (ngspice 42 or later)".into(),
+            )
+        })?;
+        Ok(format!(
+            "Verilator {version} with {}",
+            script.to_string_lossy()
+        ))
+    }
+
+    /// `ngspice -b vlnggen <Verilator options> <sources>`: Verilator translates the module to
+    /// C++ and the script builds the library `d_cosim` loads.
+    fn build_cosim(
+        &self,
+        request: &HdlRequest,
+        cancel: &AtomicBool,
+    ) -> Result<CosimLibrary, HdlError> {
+        let module = cosim::module_of(request)?;
+        let script = cosim::find_script("vlnggen").ok_or_else(|| {
+            HdlError::NotSupported(
+                "Verilator blocks need ngspice's vlnggen script (ngspice 42 or later)".into(),
+            )
+        })?;
+        let versions = format!("{} / ngspice {}", self.version()?, cosim::ngspice_major()?);
+        let mut args: Vec<OsString> = vec![
+            "--top-module".into(),
+            module.into(),
+            "--timescale".into(),
+            "1ns/1ps".into(),
+            "-Wno-fatal".into(),
+        ];
+        let common = Self::common_args(request);
+        // `--timing` and the options above are already set; keep the language, includes and macros.
+        args.extend(common.into_iter().skip(4));
+        args.extend(request.sources.iter().map(OsString::from));
+        cosim::script_build(
+            request,
+            cancel,
+            "Verilator (vlnggen)",
+            &script,
+            args,
+            &versions,
+            self.cache.as_deref(),
+        )
     }
 }

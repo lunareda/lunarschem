@@ -17,6 +17,7 @@ use crate::{
     HdlBackend, HdlError, HdlOutput, HdlRequest, MAX_LOG_BYTES, Severity, parse_diagnostics,
 };
 
+mod cosim;
 mod ghdl;
 mod icarus;
 mod process;
@@ -71,6 +72,7 @@ pub(crate) fn probe_version(
         timeout_ms: 15_000,
         cancel: &cancel,
         dump_cap: None,
+        env: &[],
     };
     let args: Vec<OsString> = args.iter().map(OsString::from).collect();
     let mut log = String::new();
@@ -122,6 +124,7 @@ impl<'a> Job<'a> {
                 timeout_ms,
                 cancel,
                 dump_cap: watch_dump.then(|| request.effective_max_dump_bytes()),
+                env: &[],
             },
             log: String::new(),
             started,
@@ -133,6 +136,16 @@ impl<'a> Job<'a> {
 
     pub(crate) fn path(&self) -> &Path {
         self.run.path()
+    }
+
+    /// Set environment variables for the steps that follow.
+    pub(crate) fn set_env(&mut self, env: &'static [(&'static str, &'static str)]) {
+        self.limits.env = env;
+    }
+
+    /// The log so far.
+    pub(crate) fn log(&self) -> &str {
+        &self.log
     }
 
     /// Run one step in the run folder. True when it ended with code 0 and the next step can

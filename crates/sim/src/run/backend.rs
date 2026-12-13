@@ -28,6 +28,30 @@ pub struct SimRequest {
     pub extra_files: Vec<(String, String)>,
     #[serde(default)]
     pub spiceinit: Option<String>,
+    /// Digital blocks simulated inside the analog run, when the deck has any.
+    #[serde(default)]
+    pub cosim: CosimRun,
+}
+
+/// Mixed-signal settings for one run: the digital libraries the host built for this
+/// deck and the digital nodes whose waveforms should come back.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CosimRun {
+    /// Absolute paths (or the exact `simulation=... sim_args=[...]` values) of the
+    /// libraries the host built. A `d_cosim` model naming anything else is refused.
+    #[serde(default)]
+    pub libraries: Vec<String>,
+    /// Digital node names to record as a VCD waveform next to the analog results.
+    #[serde(default)]
+    pub digital_nodes: Vec<String>,
+}
+
+impl CosimRun {
+    /// True when the run has no digital blocks.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.libraries.is_empty() && self.digital_nodes.is_empty()
+    }
 }
 
 impl SimRequest {
@@ -40,6 +64,7 @@ impl SimRequest {
             working_dir: None,
             extra_files: Vec::new(),
             spiceinit: None,
+            cosim: CosimRun::default(),
         }
     }
 }
@@ -52,6 +77,9 @@ pub struct SimOutput {
     pub exit_code: i32,
     pub duration_ms: u64,
     pub simulator_version: Option<String>,
+    /// Waveform of the digital nodes in VCD form, when the run had digital blocks.
+    #[serde(default)]
+    pub digital_vcd: Option<Vec<u8>>,
 }
 
 /// Synchronous simulation execution backend (native `ngspice`, mock test runner, etc.).

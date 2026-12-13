@@ -43,6 +43,7 @@ fn deliver(h: &mut Harness, run: u64, tab: u64) {
         log: String::new(),
         simulator_version: None,
         duration_ms: None,
+        digital_vcd: None,
     });
     h.app.deliver_sim_result(run, tab, outcome);
     h.idle(5);

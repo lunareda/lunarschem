@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 use crate::app::FerroSchemUi;
 use crate::app::saving::SheetFile;
 use crate::app::types::{
-    AppView, NetlistExportFormat, NetlistPreviewState, UiConnectivityCache, UiNetDetails,
+    AppView, CosimPlan, NetlistExportFormat, NetlistPreviewState, UiConnectivityCache, UiNetDetails,
 };
 use crate::components::panel::PanelLayout;
 use crate::home::samples::builtin_samples;
@@ -86,6 +86,8 @@ pub enum PlatformRequest {
         working_dir: Option<String>,
         spiceinit: Option<String>,
         spiceinit_wasm: Option<String>,
+        /// Digital blocks to build first, when the deck has any.
+        cosim: Option<Box<CosimPlan>>,
     },
     /// Cancel an in-flight asynchronous simulation run.
     CancelSimulation { run_id: u64 },

@@ -435,9 +435,10 @@ pub(crate) fn process_platform_requests_with_env(
                 timeout_ms,
                 working_dir,
                 spiceinit,
+                cosim,
                 ..
             } => {
-                sim_host.dispatch_run(
+                sim_host.dispatch_mixed_run(
                     run_id,
                     tab_id,
                     SimRequest {
@@ -445,8 +446,10 @@ pub(crate) fn process_platform_requests_with_env(
                         timeout_ms,
                         working_dir,
                         extra_files: Vec::new(),
+                        cosim: Default::default(),
                         spiceinit,
                     },
+                    cosim,
                 );
                 Ok(())
             }

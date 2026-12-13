@@ -149,6 +149,7 @@ impl Session {
                 timeout_ms: cfg.effective_timeout_ms(),
                 working_dir: working_dir.clone(),
                 extra_files: Vec::new(),
+                cosim: Default::default(),
                 spiceinit: spiceinit.clone(),
             })?;
             let options = RawLoadOptions {

@@ -73,6 +73,9 @@ pub use review::{BatchStep, MAX_STAGED_PROPOSALS, StagedProposal};
 pub use search::FindMatch;
 pub use selection::{SelectionMode, SelectionSet};
 pub use sim::describe_connectivity;
+pub use simulation::cosim::{
+    build_cosim_deck, finish_cosim_deck, logic_family, merge_digital_waveform,
+};
 pub use simulation::hdl_schematic::HdlBlock;
 pub use simulation::wave_load::{MAX_WAVE_FILE_BYTES, WaveFormat};
 
@@ -141,6 +144,8 @@ pub struct Session {
     sim_corners: Vec<CornerSpec>,
     sim_dataset: Option<WaveformDataset>,
     sim_last_deck: Option<String>,
+    /// What the SPICE netlister did for the HDL blocks of the last prepared deck.
+    sim_cosim: ferroschem_netlist::CosimReport,
     sim_last_log: Option<String>,
     sim_last_raw_bytes: Option<Vec<u8>>,
     sim_document_revision: Option<u64>,
@@ -208,6 +213,7 @@ impl Default for Session {
             sim_corners: Vec::new(),
             sim_dataset: None,
             sim_last_deck: None,
+            sim_cosim: ferroschem_netlist::CosimReport::default(),
             sim_last_log: None,
             sim_last_raw_bytes: None,
             sim_document_revision: None,

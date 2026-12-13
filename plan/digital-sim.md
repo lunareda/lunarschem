@@ -403,6 +403,26 @@ What this changes:
   staged VHDL netlist gets the standard library when the schematic names none.
 - `ferroschem-cli hdl symbol` and `hdl lint|sim --schematic <file>`.
 
+## Phase 5: co-simulation, first part (2026-12-13)
+- Each block becomes one `d_cosim` instance whose model carries the placeholder
+  `ferro-cosim:<module>`; the host builds the module and fills in the parameters. The runner
+  refuses a placeholder left in and any `d_cosim` library it was not given for this run.
+- Converters (`adc_bridge`, `dac_bridge`, `bidi_bridge`) are written only where a block pin meets
+  an analog net. A net shared with a hand-placed XSPICE device stays digital, so a bridge drawn by
+  hand wins. Bus bits get a plain alias through a zero-volt source, since brackets cannot stand
+  inside XSPICE vectors. Levels come from `[digital.families]`, the block's `logic_family`
+  property choosing one.
+- Blocks are built by the host: Icarus first (decision 1), through `ivlng`, which needs ngspice 43
+  or later; then Verilator through `vlnggen`; GHDL through `ghnggen` for VHDL. The machine here
+  has ngspice 42 without `ivlng` or `ghnggen`, so only the Verilator route ran live; the Icarus and
+  GHDL routes are checked by their support tests and wait for phase 7 on a newer ngspice.
+- The digital nodes are captured with `eprvcd` in the same run and merged into the run's time
+  plot under the names the user drew. Corners build once. The CLI and the desktop run mixed
+  designs; the web build refuses them until phase 6.
+- The symbol's pins must follow the module header's order, since `d_cosim` connects by position.
+- Still to do in phase 5: ERC checks before the run, connect rules, the inserted-element report
+  in the netlist preview and on the canvas, and the one-way fallback.
+
 ## Tests
 Few and meaningful, as `AGENTS.md` asks:
 - **Phase 1:** Verilog headers in both port styles, VHDL entities with vectors and generics, parameters, buses, `` `include `` within the caps;

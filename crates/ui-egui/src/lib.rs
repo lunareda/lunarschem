@@ -38,7 +38,7 @@ pub use app::tabs::{
     file_name_from_path, infer_export_format, suggested_netlist_name,
 };
 pub use app::types::{
-    CanvasPerfStats, HostEnvironmentStatus, HostRuntimeKind, NetlistExportFormat,
+    CanvasPerfStats, CosimPlan, HostEnvironmentStatus, HostRuntimeKind, NetlistExportFormat,
     NetlistPreviewState, OpBadge, PythonRunStatus, PythonRunnerUiState, PythonScriptDelivery,
     SimDelivery, SimRunStatus, SymbolDrawState, ToolProbeStatus, WaveformViewMode, WebBridgeHealth,
     WebSimBackendMode, WebSimConfig,
@@ -65,6 +65,7 @@ pub use digital::state::{DigitalFile, DigitalRunStatus, DigitalSimChoice, Digita
 pub use ferroschem_engine::NativeLibraryProvider;
 pub use ferroschem_engine::WaveFormat;
 pub use ferroschem_engine::parse_generator_ref;
+pub use ferroschem_engine::{build_cosim_deck, finish_cosim_deck};
 pub use home::samples::{BuiltinSample, SampleCategory, builtin_samples};
 pub use home::thumbs::PrefsCategory;
 pub use library::component_picker::{ComponentPickerState, PickerFilter};

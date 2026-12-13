@@ -279,3 +279,39 @@ fn project_files_are_gathered_by_pattern_and_stay_inside_the_project() -> Result
     let _ = std::fs::remove_dir_all(&root);
     Ok(())
 }
+
+/// A Verilog block builds once into a library for ngspice's `d_cosim` model, and the second
+/// build comes from the cache. Skipped when Verilator or ngspice's `vlnggen` is missing.
+#[test]
+fn a_verilog_block_builds_for_cosimulation_and_is_cached() -> Result<(), HdlError> {
+    let cache = scratch("cosim-cache");
+    let backend = VerilatorBackend {
+        cache: Some(cache.clone()),
+        ..VerilatorBackend::default()
+    };
+    if let Err(e) = backend.cosim_support() {
+        eprintln!("skipping the block build: {e}");
+        return Ok(());
+    }
+    let never = AtomicBool::new(false);
+    let mut request = HdlRequest::new(Simulator::Verilator);
+    request.files = vec![file("rtl/counter.v", COUNTER_V)];
+    request.sources = vec!["rtl/counter.v".into()];
+    request.top = Some("counter".into());
+    request.timeout_ms = 300_000;
+    let first = backend.build_cosim(&request, &never)?;
+    assert!(!first.cache_hit);
+    assert!(
+        first.model_params.starts_with("simulation=\""),
+        "{}",
+        first.model_params
+    );
+    let lib = first.files.first().cloned().unwrap_or_default();
+    assert!(std::path::Path::new(&lib).is_file(), "{lib}");
+    assert!(lib.starts_with(&*cache.to_string_lossy()), "{lib}");
+    let second = backend.build_cosim(&request, &never)?;
+    assert!(second.cache_hit);
+    assert_eq!(second.model_params, first.model_params);
+    let _ = std::fs::remove_dir_all(&cache);
+    Ok(())
+}

@@ -505,6 +505,7 @@ fn web_platform_handles_raw_import_export_and_web_sim_backends() -> Result<(), S
                                 log: "ngspice-47 wasm ok".to_owned(),
                                 simulator_version: Some("ngspice-47".to_owned()),
                                 duration_ms: Some(9),
+                                digital_vcd: None,
                             }),
                         });
                     }
@@ -533,6 +534,7 @@ fn web_platform_handles_raw_import_export_and_web_sim_backends() -> Result<(), S
                                 log: "bridge ok".to_owned(),
                                 simulator_version: Some("ngspice-47".to_owned()),
                                 duration_ms: Some(4),
+                                digital_vcd: None,
                             }),
                         });
                     }

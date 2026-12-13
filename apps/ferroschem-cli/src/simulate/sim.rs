@@ -430,6 +430,11 @@ pub(crate) fn run_sim(args: &[String]) -> Result<(), String> {
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
             .map(|p| p.display().to_string());
+        // Digital blocks find their sources in the project, or else next to the schematic.
+        if direct_deck.is_none() && session.project_folder().is_none() {
+            let dir = working_dir.clone().unwrap_or_else(|| ".".to_owned());
+            prep_map.insert("project_dir".to_owned(), Value::String(dir));
+        }
 
         if !parsed.corners.is_empty() {
             run_meta = Some(run_corners_and_write_outputs(
@@ -463,11 +468,13 @@ pub(crate) fn run_sim(args: &[String]) -> Result<(), String> {
                 .and_then(Value::as_str)
                 .map(ToOwned::to_owned);
 
+            let (deck_text, cosim) = blocks::finish_blocks(&prepared, &deck_text)?;
             let req = SimRequest {
                 deck: deck_text,
                 timeout_ms: parsed.config.effective_timeout_ms(),
                 working_dir,
                 extra_files: Vec::new(),
+                cosim,
                 spiceinit: explicit_spiceinit,
             };
             let sim_out = backend.run(&req).map_err(|e| e.to_string())?;
@@ -480,7 +487,11 @@ pub(crate) fn run_sim(args: &[String]) -> Result<(), String> {
             let loaded = session
                 .execute(
                     "sim.load_raw",
-                    &json!({ "raw_base64": raw_b64, "log": sim_out.log }),
+                    &json!({
+                        "raw_base64": raw_b64,
+                        "log": sim_out.log,
+                        "vcd_base64": sim_out.digital_vcd.as_deref().map(base64::encode),
+                    }),
                 )
                 .map_err(|e| e.to_string())?;
             for ov_path in &parsed.overlay_raws {
@@ -806,11 +817,13 @@ fn run_corners_and_write_outputs(
             None
         };
 
+        let (deck_text, cosim) = blocks::finish_blocks(&prepared, deck_text)?;
         let req = SimRequest {
-            deck: deck_text.to_owned(),
+            deck: deck_text,
             timeout_ms,
             working_dir: working_dir.clone(),
             extra_files: Vec::new(),
+            cosim,
             spiceinit: explicit_spiceinit,
         };
         let sim_out = backend.run(&req).map_err(|e| e.to_string())?;
@@ -837,6 +850,9 @@ fn run_corners_and_write_outputs(
         );
         load_map.insert("append".to_owned(), Value::Bool(idx > 0));
         load_map.insert("corner".to_owned(), Value::String(corner_name.to_owned()));
+        if let Some(vcd) = &sim_out.digital_vcd {
+            load_map.insert("vcd_base64".to_owned(), Value::String(base64::encode(vcd)));
+        }
         if let Some(mp) = parsed.max_points {
             load_map.insert("max_points".to_owned(), json!(mp));
         }
@@ -897,5 +913,6 @@ fn run_corners_and_write_outputs(
     }))
 }
 
+mod blocks;
 #[cfg(test)]
 mod tests;

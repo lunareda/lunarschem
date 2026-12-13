@@ -17,6 +17,7 @@
 
 use thiserror::Error;
 
+mod cosim;
 mod diag;
 mod expr;
 mod model;
@@ -28,6 +29,7 @@ mod verilog;
 mod verilog_pre;
 mod vhdl;
 
+pub use cosim::{CosimJob, CosimLibrary, build_cosim, cosim_candidates};
 pub use diag::{Diagnostic, MAX_DIAGNOSTICS, Severity, Simulator, parse_diagnostics};
 pub use model::{BitRange, HdlLanguage, HdlModule, HdlParam, HdlPort, PortDir};
 pub use run::{

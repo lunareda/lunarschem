@@ -13,7 +13,9 @@ use serde_json::{Value, json};
 
 use crate::app::FerroSchemUi;
 use crate::app::tabs::{PlatformRequest, suggested_netlist_name};
-use crate::app::types::{NetlistExportFormat, OpBadge, ShellLayoutSnapshot, SimRunStatus};
+use crate::app::types::{
+    CosimPlan, NetlistExportFormat, OpBadge, ShellLayoutSnapshot, SimRunStatus,
+};
 use crate::canvas::probe::ProbeRequest;
 use crate::components::button::{ButtonVariant, UiButton};
 use crate::components::code_view::CodeView;
@@ -338,6 +340,7 @@ impl FerroSchemUi {
             working_dir,
             spiceinit,
             spiceinit_wasm,
+            cosim: CosimPlan::from_prepared(&prepared),
         });
         if self.auto_fit_on_sim {
             self.pending_fit = true;

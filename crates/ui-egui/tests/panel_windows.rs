@@ -553,6 +553,7 @@ fn simulate(w: &mut Windows) -> Result<(), String> {
         log: String::new(),
         simulator_version: None,
         duration_ms: None,
+        digital_vcd: None,
     });
     w.h.app.deliver_sim_result(run, tab, outcome);
     w.idle(5);

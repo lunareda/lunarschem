@@ -27,6 +27,7 @@ impl SimBackend for MockAsyncBackend {
             exit_code: 0,
             duration_ms: 4,
             simulator_version: Some("mock 1.0".to_owned()),
+            digital_vcd: None,
         })
     }
 }
@@ -72,6 +73,7 @@ fn dispatches_and_pumps_success_error_and_cancelled_runs() {
                 timeout_ms: *timeout_ms,
                 working_dir: working_dir.clone(),
                 extra_files: Vec::new(),
+                cosim: Default::default(),
                 spiceinit: spiceinit.clone(),
             },
         );
@@ -107,6 +109,7 @@ fn dispatches_and_pumps_success_error_and_cancelled_runs() {
                 timeout_ms: *timeout_ms,
                 working_dir: working_dir.clone(),
                 extra_files: Vec::new(),
+                cosim: Default::default(),
                 spiceinit: spiceinit.clone(),
             },
         );
@@ -147,6 +150,7 @@ fn dispatches_and_pumps_success_error_and_cancelled_runs() {
                 timeout_ms: *timeout_ms,
                 working_dir: working_dir.clone(),
                 extra_files: Vec::new(),
+                cosim: Default::default(),
                 spiceinit: spiceinit.clone(),
             },
         );
@@ -160,4 +164,18 @@ fn dispatches_and_pumps_success_error_and_cancelled_runs() {
         ui.sim_ui.status,
         ferroschem_ui_egui::SimRunStatus::Failed { .. }
     ));
+}
+
+#[test]
+fn a_block_left_out_of_the_plan_stops_the_run_with_its_name() {
+    let mut req = SimRequest::new(
+        "* t\nAU1 [a] [b] null ferro_cosim_counter\n.model ferro_cosim_counter d_cosim simulation=\"ferro-cosim:counter\"\n.end\n",
+    );
+    let plan = CosimPlan {
+        jobs: Vec::new(),
+        digital_nodes: vec!["b".to_owned()],
+    };
+    let err = build_blocks(&mut req, &plan).err().unwrap_or_default();
+    assert!(err.contains("`counter` was not built"), "{err}");
+    assert!(req.cosim.libraries.is_empty());
 }

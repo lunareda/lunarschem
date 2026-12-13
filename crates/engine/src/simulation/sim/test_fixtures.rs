@@ -21,6 +21,7 @@ impl ferroschem_sim::SimBackend for MockSimBackend {
             exit_code: 0,
             duration_ms: 2,
             simulator_version: Some("mock-47".to_owned()),
+            digital_vcd: None,
         })
     }
 }

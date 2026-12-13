@@ -314,6 +314,34 @@ pub trait HdlBackend: Send + Sync + std::fmt::Debug {
     /// # Errors
     /// As [`HdlBackend::lint`]; problems in the design come back in the output.
     fn run(&self, request: &HdlRequest, cancel: &AtomicBool) -> Result<HdlOutput, HdlError>;
+
+    /// What this backend uses to build blocks for mixed analog and digital runs, or why it
+    /// cannot.
+    ///
+    /// # Errors
+    /// [`HdlError::NotSupported`] naming what is missing.
+    fn cosim_support(&self) -> Result<String, HdlError> {
+        Err(HdlError::NotSupported(format!(
+            "{} cannot build blocks for mixed analog and digital runs",
+            self.simulator().id()
+        )))
+    }
+
+    /// Build `request.top` as a library that ngspice's `d_cosim` model loads.
+    ///
+    /// # Errors
+    /// As [`HdlBackend::cosim_support`], or the build failed (the log is in the message).
+    fn build_cosim(
+        &self,
+        request: &HdlRequest,
+        cancel: &AtomicBool,
+    ) -> Result<crate::CosimLibrary, HdlError> {
+        let _ = (request, cancel);
+        Err(self
+            .cosim_support()
+            .err()
+            .unwrap_or_else(|| HdlError::NotSupported("building blocks".into())))
+    }
 }
 
 /// The backend for `simulator` among `backends`.

@@ -166,7 +166,7 @@ impl Session {
 
     /// Read block sources that were not passed in `files`, from the project folder.
     #[cfg(not(target_arch = "wasm32"))]
-    fn read_block_sources(
+    pub(crate) fn read_block_sources(
         &self,
         params: &Value,
         paths: &[String],
@@ -198,7 +198,7 @@ impl Session {
     }
 
     #[cfg(target_arch = "wasm32")]
-    fn read_block_sources(
+    pub(crate) fn read_block_sources(
         &self,
         _params: &Value,
         paths: &[String],

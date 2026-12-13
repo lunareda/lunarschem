@@ -212,7 +212,7 @@ fn optional_string(params: &Value, key: &str) -> Result<Option<String>, EngineEr
 }
 
 /// `files` from the parameters, checked against the run caps.
-fn files_param(items: &[Value]) -> Result<Vec<HdlFile>, EngineError> {
+pub(crate) fn files_param(items: &[Value]) -> Result<Vec<HdlFile>, EngineError> {
     if items.len() > MAX_RUN_FILES {
         return Err(invalid(format!("more than {MAX_RUN_FILES} files")));
     }

@@ -187,6 +187,7 @@ pub(crate) fn collect_desktop_environment(cfg: &DesktopProbeConfig) -> HostEnvir
 fn digital_simulators() -> ToolProbeStatus {
     let mut found = Vec::new();
     let mut missing = Vec::new();
+    let mut blocks = Vec::new();
     for backend in ferroschem_hdl::native::native_backends() {
         let name = match backend.simulator() {
             ferroschem_hdl::Simulator::Icarus => "Icarus Verilog",
@@ -197,6 +198,9 @@ fn digital_simulators() -> ToolProbeStatus {
             Ok(version) => found.push(truncate_detail(&format!("{name} {version}"))),
             Err(_) => missing.push(name),
         }
+        if backend.cosim_support().is_ok() {
+            blocks.push(name);
+        }
     }
     if found.is_empty() {
         return ToolProbeStatus::Unavailable {
@@ -206,6 +210,11 @@ fn digital_simulators() -> ToolProbeStatus {
     let mut detail = found.join(" · ");
     if !missing.is_empty() {
         detail.push_str(&format!(" · not found: {}", missing.join(", ")));
+    }
+    if blocks.is_empty() {
+        detail.push_str(" · blocks in analog runs: not set up");
+    } else {
+        detail.push_str(&format!(" · blocks in analog runs: {}", blocks.join(", ")));
     }
     ToolProbeStatus::Available { detail }
 }

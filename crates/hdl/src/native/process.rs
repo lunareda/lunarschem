@@ -25,6 +25,8 @@ pub(crate) struct Limits<'a> {
     pub cancel: &'a AtomicBool,
     /// Stop when a `.vcd` or `.fst` file in the step's folder passes this many bytes.
     pub dump_cap: Option<u64>,
+    /// Extra environment variables for every step.
+    pub env: &'static [(&'static str, &'static str)],
 }
 
 /// How a step ended.
@@ -58,7 +60,8 @@ pub(crate) fn run_step(
         .current_dir(cwd)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .stderr(Stdio::piped())
+        .envs(limits.env.iter().copied());
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt as _;

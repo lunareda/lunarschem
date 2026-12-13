@@ -143,6 +143,7 @@ fn sim_corners_list_set_prepare_and_run_with_mock_backend() -> Result<(), Box<dy
                 exit_code: 0,
                 duration_ms: 3,
                 simulator_version: Some("mock-47".to_owned()),
+                digital_vcd: None,
             })
         }
     }

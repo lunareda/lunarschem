@@ -5,10 +5,10 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
-use super::{Job, define_args, probe_version, program, runner_module, stage};
+use super::{Job, cosim, define_args, probe_version, program, runner_module, stage};
 use crate::{
-    DUMP_STEM, DumpFormat, HdlBackend, HdlError, HdlLanguage, HdlOutput, HdlRequest, RUNNER_MODULE,
-    Simulator,
+    CosimLibrary, DUMP_STEM, DumpFormat, HdlBackend, HdlError, HdlLanguage, HdlOutput, HdlRequest,
+    RUNNER_MODULE, Simulator,
 };
 
 /// Command file holding the default time unit: `iverilog` takes `+timescale+` only there.
@@ -140,5 +140,86 @@ impl HdlBackend for IcarusBackend {
         let run_args: Vec<OsString> = vec!["-n".into(), COMPILED.into(), format_flag.into()];
         job.step("Icarus Verilog (vvp)", &self.vvp, run_args)?;
         job.finish(Some(version), Some(&dump_file))
+    }
+
+    /// Icarus blocks run inside ngspice through its `ivlng` library, which needs ngspice 43
+    /// or later (for the model's `sim_args`).
+    fn cosim_support(&self) -> Result<String, HdlError> {
+        let version = self.version()?;
+        let lib = cosim::find_library("ivlng").ok_or_else(|| {
+            HdlError::NotSupported(
+                "Icarus blocks need ngspice's ivlng library (ngspice 43 or later, built with Icarus support)"
+                    .into(),
+            )
+        })?;
+        let major = cosim::ngspice_major()?;
+        if major < 43 {
+            return Err(HdlError::NotSupported(format!(
+                "Icarus blocks need ngspice 43 or later; this is ngspice {major}"
+            )));
+        }
+        Ok(format!(
+            "Icarus Verilog {version} with {}",
+            lib.to_string_lossy()
+        ))
+    }
+
+    /// Compile the module to a `.vvp` file that `ivlng` loads.
+    fn build_cosim(
+        &self,
+        request: &HdlRequest,
+        cancel: &AtomicBool,
+    ) -> Result<CosimLibrary, HdlError> {
+        let module = cosim::module_of(request)?;
+        self.cosim_support()?;
+        let lib = cosim::find_library("ivlng").ok_or_else(|| {
+            HdlError::NotSupported("ngspice's ivlng library was not found".into())
+        })?;
+        let lib_text = cosim::model_path(&lib)?;
+        let version = self.version()?;
+        let name = format!("{module}.vvp");
+        let mut job = Job::start(request, cancel, false)?;
+        let mut args = Self::common_args(&job)?;
+        args.extend([
+            "-o".into(),
+            name.clone().into(),
+            "-s".into(),
+            module.clone().into(),
+        ]);
+        args.extend(request.sources.iter().map(OsString::from));
+        let arg_text: Vec<String> = args
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        let key = stage::cache_key(request, &version, &["cosim", &arg_text.join("\u{0}")]);
+        let cache_dir = cosim::cosim_cache(self.cache.as_deref());
+        let (path, cache_hit) = match stage::cache_get(Some(&cache_dir), &key, &name) {
+            Some(hit) => (hit, true),
+            None => {
+                if !job.step("Icarus Verilog", &self.iverilog, args)? {
+                    return Err(HdlError::Run(format!(
+                        "Icarus Verilog could not compile `{module}`:\n{}",
+                        job.log()
+                    )));
+                }
+                stage::cache_put(Some(&cache_dir), &key, &job.path().join(&name), &name);
+                (cache_dir.join(&key).join(&name), false)
+            }
+        };
+        if !path.is_file() {
+            return Err(HdlError::Run(format!(
+                "cannot keep the compiled `{module}` in {}",
+                cache_dir.display()
+            )));
+        }
+        let vvp_text = cosim::model_path(&path)?;
+        Ok(CosimLibrary {
+            module,
+            simulator: request.simulator,
+            model_params: format!("simulation=\"{lib_text}\" sim_args=[\"{vvp_text}\"]"),
+            files: vec![lib_text, vvp_text],
+            cache_hit,
+            log: job.log().to_owned(),
+        })
     }
 }

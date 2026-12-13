@@ -332,6 +332,7 @@ impl SimTab<'_> {
             working_dir: pending.working_dir,
             spiceinit: pending.spiceinit,
             spiceinit_wasm: pending.spiceinit_wasm,
+            cosim: pending.cosim,
         });
     }
 
@@ -364,6 +365,11 @@ impl SimTab<'_> {
             "raw_base64": base64::encode(&delivery.raw_bytes),
             "log": delivery.log,
         });
+        if let Some(vcd) = &delivery.digital_vcd
+            && let Some(obj) = params.as_object_mut()
+        {
+            obj.insert("vcd_base64".to_owned(), json!(base64::encode(vcd)));
+        }
         if let Some(c) = &corner
             && let Some(obj) = params.as_object_mut()
         {

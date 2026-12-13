@@ -23,7 +23,7 @@ mod spice_out;
 pub use connect::{connectivity, geometry, union_find};
 pub use expand::{bus, expr};
 pub use hdl_out::{hdl, verilog, verilog_format, vhdl, vhdl_format};
-pub use spice_out::{spice, spice_flatten, spice_format};
+pub use spice_out::{cosim, spice, spice_flatten, spice_format};
 
 use ferroschem_core::{EmptyResolver, Schematic};
 
@@ -35,6 +35,11 @@ pub use connectivity::{
     ConnectivityDiagnostic, ConnectivityGraph, ConnectivityOptions, GlobalKind, InstanceIgnoreMode,
     MAX_CONNECTIVITY_ENTITIES, Net, PinRef, PortInfo, SymbolRole, extract_connectivity,
     extract_connectivity_with_options,
+};
+pub use cosim::{
+    COSIM_PLACEHOLDER, CosimBlockUse, CosimReport, DEFAULT_LOGIC_FAMILY, DigitalNode,
+    InsertedBridge, LogicFamily, cosim_placeholder_modules, is_cosim_block,
+    replace_cosim_placeholders,
 };
 pub use erc::{
     DEFAULT_MAX_ERC_ISSUES, ErcIssue, ErcOptions, ErcReport, ErcRule, ErcSeverity, run_erc,

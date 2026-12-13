@@ -569,6 +569,7 @@ fn handle_http_connection(mut stream: TcpStream, state: &BridgeState) -> io::Res
             timeout_ms,
             working_dir: None,
             extra_files,
+            cosim: Default::default(),
             spiceinit,
         };
         return match state.backend.run(&sim_req) {

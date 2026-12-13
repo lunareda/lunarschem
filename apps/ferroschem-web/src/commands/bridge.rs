@@ -492,8 +492,18 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
                 timeout_ms,
                 spiceinit,
                 spiceinit_wasm,
+                cosim,
                 ..
             } => {
+                // Verilog and VHDL blocks inside an analog run come with the Local Bridge.
+                if cosim.is_some() {
+                    ui.deliver_sim_result(
+                        run_id,
+                        tab_id,
+                        Err("Verilog and VHDL blocks inside an analog run need the desktop app for now".to_owned()),
+                    );
+                    continue;
+                }
                 hosts.sim.dispatch_run(
                     ui,
                     &hosts.library,

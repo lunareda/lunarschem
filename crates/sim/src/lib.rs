@@ -22,7 +22,7 @@ mod models;
 pub mod raw;
 mod run;
 
-pub use deck::{behavioral, config, corners, spiceinit};
+pub use deck::{behavioral, config, corners, cosim, spiceinit};
 #[cfg(not(target_arch = "wasm32"))]
 pub use models::{openvaf, xspice_cm};
 pub use models::{osdi_fsym, veriloga};
@@ -31,8 +31,8 @@ pub use run::backend;
 pub use run::native;
 
 pub use backend::{
-    DEFAULT_TIMEOUT_MS, MAX_DECK_BYTES, MAX_EXTRA_FILE_BYTES, MAX_EXTRA_FILES, MAX_LOG_BYTES,
-    MAX_TIMEOUT_MS, SimBackend, SimOutput, SimRequest,
+    CosimRun, DEFAULT_TIMEOUT_MS, MAX_DECK_BYTES, MAX_EXTRA_FILE_BYTES, MAX_EXTRA_FILES,
+    MAX_LOG_BYTES, MAX_TIMEOUT_MS, SimBackend, SimOutput, SimRequest,
 };
 pub use behavioral::{
     BehavioralDiagnostic, BehavioralKind, BehavioralPreset, BehavioralSeverity,

@@ -117,6 +117,7 @@ fn native_backend_rejects_shell_escape_and_outside_sandbox_includes()
                 "qa-pdk/qa_models.lib".to_owned(),
                 ".model DMOD D\n".to_owned(),
             )],
+            cosim: Default::default(),
             spiceinit: None,
         };
         let out = backend.run(&req)?;
