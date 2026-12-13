@@ -696,6 +696,8 @@ Final live check on desktop and web, dark and light; `STATUS.md`; handbook chapt
 
 ## Phase 10: Window layout (asked for by the user 2026-12-13, not built yet)
 
+Status: built 2026-12-13 (see STATUS item 12 and chapter 73); the heading keeps its name so links stay valid.
+
 ### 10.1 The toolbar card centred (user, 2026-12-13)
 The bar to centre is the floating toolbar card: its menu row (Schematic, View, Edit, Inspect,
 Simulate, then search, settings and the fold button), the quick bar and the context strip. The

@@ -114,6 +114,7 @@ impl FerroSchemUi {
     pub fn ui(&mut self, ctx: &egui::Context) {
         self.panels.set_os_windows(!ctx.embed_viewports());
         self.begin_layout_frame(ctx);
+        self.run_native_commands(ctx);
         self.settle_document_panels();
         self.sync_from_revision();
 

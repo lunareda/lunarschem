@@ -860,6 +860,9 @@ fn wire_tool_magnetically_snaps_to_pins_auto_finishes_chain_and_adjusts_grid() {
             .registered_controls
             .contains("nav.grid.spacing")
     );
+    // Close the menu: it hangs from the centred card, over the canvas.
+    app.toolbar_menu.open = None;
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
     // Even on coarse grid (20.0), clicking near R1's right pin (70, -40) snaps magnetically to
     // exact (70, -40) and clicking near C1's bottom pin (120, 50) snaps to exact (120, 50) and

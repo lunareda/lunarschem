@@ -11,6 +11,8 @@
 
 mod assistant_host;
 mod env_probe;
+#[cfg(target_os = "macos")]
+mod mac_menu;
 mod platform_io;
 mod prefs;
 mod prefs_saver;
@@ -123,6 +125,9 @@ struct DesktopApp {
     sim_host: DesktopSimHost,
     python_host: DesktopPythonHost,
     recent_host: RecentHost,
+    /// The Mac system menu bar, once installed.
+    #[cfg(target_os = "macos")]
+    mac_menu: Option<mac_menu::MacMenuBar>,
 }
 
 impl DesktopApp {
@@ -164,6 +169,8 @@ impl DesktopApp {
             sim_host: DesktopSimHost::new(|| {}),
             python_host: DesktopPythonHost::new(|| {}),
             recent_host: RecentHost::new(),
+            #[cfg(target_os = "macos")]
+            mac_menu: None,
         }
     }
 
@@ -341,6 +348,10 @@ impl eframe::App for DesktopApp {
         self.pump_python_results(ctx);
         self.pump_env_probes(ctx);
         self.handle_dropped_files(ctx);
+        #[cfg(target_os = "macos")]
+        if let Some(bar) = self.mac_menu.as_mut() {
+            bar.sync(&mut self.ui);
+        }
         self.ui.ui(ctx);
         let control_discovery = self
             .control_server
@@ -419,6 +430,12 @@ fn main() -> ExitCode {
                 app.start_control_server(cc.egui_ctx.clone(), control_session);
             }
             app.trigger_env_probe("At startup");
+            #[cfg(target_os = "macos")]
+            match mac_menu::MacMenuBar::install(&mut app.ui, &cc.egui_ctx) {
+                Ok(bar) => app.mac_menu = Some(bar),
+                // The in-window File menu stays, so nothing is lost.
+                Err(err) => eprintln!("menu bar: {err}"),
+            }
             Ok(Box::new(app))
         }),
     ) {

@@ -3,7 +3,7 @@
 //! menus, a quick bar of the tools the user chose, and a context strip with
 //! the active tool's options. It folds to menus only or to a small card.
 
-use egui::{Area, Context, Id, Key, Margin, Modifiers, Order, Pos2, Rect, RichText, Ui};
+use egui::{Align2, Area, Context, Id, Key, Margin, Modifiers, Order, Pos2, Rect, RichText, Ui};
 
 use crate::app::FerroSchemUi;
 use crate::app::types::{ShellLayoutSnapshot, SimRunStatus, ToolMenu};
@@ -23,6 +23,8 @@ const NARROW: f32 = 480.0;
 const BUTTON: f32 = 24.0;
 /// Width egui gives a separator in a row, its own spacing included.
 const SEPARATOR: f32 = 6.0;
+/// The full card is never narrower than this, unless the canvas is.
+const MIN_CARD_WIDTH: f32 = 640.0;
 /// The customise popover holds rows of checkboxes, so it is wider than a menu.
 const CUSTOMISE_WIDTH: f32 = 320.0;
 
@@ -81,14 +83,20 @@ pub fn show_floating_ribbon(
 ) {
     let popup_was_open = ctx.memory(|m| m.any_popup_open());
     handle_keys(ui_state, ctx);
+    // The card hangs centred from the top of the canvas and sizes itself to
+    // its contents, from a minimum width up to the canvas less a margin.
     let gap = side_gap(canvas_rect);
-    let pos = Pos2::new(canvas_rect.left() + gap, canvas_rect.top() + 8.0);
+    let pos = Pos2::new(canvas_rect.center().x, canvas_rect.top() + gap);
     let max_outer = (canvas_rect.width() - gap * 2.0).max(0.0);
     let mut anchors = Anchors::default();
     // ui-components: allow: the floating toolbar card owns its own area
     let area = Area::new(Id::new("floating_ribbon"))
         .order(Order::Foreground)
+        .pivot(Align2::CENTER_TOP)
         .fixed_pos(pos)
+        // A short first guess, so the very first frame, which only measures
+        // the card, never claims clicks far down the canvas.
+        .default_size(egui::Vec2::new(MIN_CARD_WIDTH.min(max_outer), 32.0))
         .show(ctx, |ui| {
             ui.set_max_width(max_outer);
             ui.set_clip_rect(ui.clip_rect().intersect(canvas_rect));
@@ -138,6 +146,10 @@ fn show_card(
     let room = (max_outer - frame.inner_margin.sum().x - 2.0).max(0.0);
     frame.show(ui, |ui| {
         ui.set_max_width(room);
+        // Only the full card keeps the minimum width; menus only hugs its row.
+        if ui_state.toolbar_prefs.quick_bar_shown {
+            ui.set_min_width(MIN_CARD_WIDTH.min(room));
+        }
         // Rows hug their content; they wrap only where the canvas is narrow.
         let narrow = room < NARROW;
         let row = if narrow {

@@ -90,6 +90,7 @@ Learn Rust step-by-step through the exact patterns used in this repo.
 90. [Themes That Carry Their Canvas Palette](./02-rust-for-ferroschem/70-themes-that-carry-their-canvas-palette.md) — A `const fn` that links each theme to its canvas palette, `Option` as "follow the theme", one function that writes a derived field, moving stored settings forward, and colours that belong to the palette.
 91. [Waveform Analysis, Cached Results and Saved Views](./02-rust-for-ferroschem/71-waveform-analysis-cached-results-and-saved-views.md) — Measurements as pure functions over slices, a cache keyed by everything a result depends on, resampling an uneven time step for an FFT, notes anchored to a trace, and a saved view that survives damage.
 92. [Text Roles, One Preferences Body and a Palette That Remembers](./02-rust-for-ferroschem/72-text-roles-one-preferences-body-and-a-palette-that-remembers.md) — `Option<f32>` as "follow the base size", moving stored settings forward exactly once, one Preferences body drawn in two frames, list rows with icons and group labels, and buttons that act through the tool table.
+93. [A Centred Toolbar and Menus as Data](./02-rust-for-ferroschem/73-a-centred-toolbar-and-menus-as-data.md) — Centring an `egui::Area` by its pivot, the first-frame sizing pass that claims clicks, keeping an open menu on top, menus described as data and drawn by the host, and `#[cfg(target_os)]` on modules, fields and statements.
 
 ### Part 3: FerroSchem Architecture (`03-architecture/`)
 Learn how FerroSchem's engine, UI, and AI assistant fit together.

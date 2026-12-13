@@ -121,6 +121,10 @@ pub struct FerroSchemUi {
     pub preferences_open: bool,
     /// Commands run from the palette this session, newest first.
     pub command_palette_recent: Vec<String>,
+    /// The host draws the menus in the system menu bar.
+    pub(crate) native_menu_bar: bool,
+    /// Commands chosen in the system menu bar, run on the next frame.
+    pub(crate) native_commands: Vec<String>,
     pub component_picker: ComponentPickerState,
     pub inspector_prop_drafts: BTreeMap<String, String>,
     pub inspector_new_key: String,
@@ -278,6 +282,8 @@ impl FerroSchemUi {
             command_palette_focus_pending: false,
             command_palette_selected: None,
             command_palette_recent: Vec::new(),
+            native_menu_bar: false,
+            native_commands: Vec::new(),
             preferences_open: false,
             command_palette_query: String::new(),
             component_picker: ComponentPickerState::default(),

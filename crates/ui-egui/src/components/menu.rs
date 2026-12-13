@@ -73,7 +73,7 @@ pub(crate) fn dropdown<R>(
 ) -> InnerResponse<R> {
     mark_menu_open(ctx);
     let max_height = dropdown_max_height(ctx, anchor);
-    egui::Area::new(id)
+    let shown = egui::Area::new(id)
         .order(egui::Order::Foreground)
         .fixed_pos(anchor.left_bottom() + egui::vec2(0.0, DROPDOWN_GAP))
         .constrain(true)
@@ -95,5 +95,8 @@ pub(crate) fn dropdown<R>(
                     }
                 })
                 .inner
-        })
+        });
+    // An open menu stays above floating panels, even one it just opened.
+    ctx.move_to_top(shown.response.layer_id);
+    shown
 }

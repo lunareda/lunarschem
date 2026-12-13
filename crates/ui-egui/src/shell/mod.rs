@@ -7,6 +7,7 @@ pub(crate) mod canvas_windows_ui;
 pub(crate) mod close_prompt;
 pub mod command_palette;
 pub(crate) mod empty_hint;
+pub mod native_menu;
 mod nav_pill;
 pub(crate) mod panels_ui;
 pub(crate) mod pinned_ui;
@@ -69,103 +70,106 @@ pub fn show_top_app_bar(
                 }
                 layout.register_rect("top.home", home_resp.rect);
 
-                let file = menu_button(ui, "File", |ui| {
-                    if ui.button(format!("New Schematic   [{mod_key}N]")).clicked() {
-                        ui_state.open_new_tab();
-                        ui_state.view = AppView::Workspace;
-                        ui.close_menu();
-                    }
-                    layout.register("file.new");
+                // With the menus in the system menu bar, File lives there.
+                if !ui_state.native_menu_bar() {
+                    let file = menu_button(ui, "File", |ui| {
+                        if ui.button(format!("New Schematic   [{mod_key}N]")).clicked() {
+                            ui_state.open_new_tab();
+                            ui_state.view = AppView::Workspace;
+                            ui.close_menu();
+                        }
+                        layout.register("file.new");
 
-                    if ui.button("New Symbol").clicked() {
-                        ui_state.open_new_symbol_tab();
-                        ui.close_menu();
-                    }
-                    layout.register("file.new_symbol");
+                        if ui.button("New Symbol").clicked() {
+                            ui_state.open_new_symbol_tab();
+                            ui.close_menu();
+                        }
+                        layout.register("file.new_symbol");
 
-                    if ui.button(format!("Open...   [{mod_key}O]")).clicked() {
-                        ui_state.request_open_file();
-                        ui.close_menu();
-                    }
-                    layout.register("file.open");
+                        if ui.button(format!("Open...   [{mod_key}O]")).clicked() {
+                            ui_state.request_open_file();
+                            ui.close_menu();
+                        }
+                        layout.register("file.open");
 
-                    ui.separator();
-
-                    if ui.button(format!("Save   [{mod_key}S]")).clicked() {
-                        ui_state.request_save();
-                        ui.close_menu();
-                    }
-                    layout.register("file.save");
-
-                    if ui.button(format!("Save As...   [{shift_mod}S]")).clicked() {
-                        ui_state.request_save_as();
-                        ui.close_menu();
-                    }
-                    layout.register("file.save_as");
-
-                    let can_export_netlist = ui_state.session.document.as_schematic().is_some();
-                    if ui
-                        .add_enabled(can_export_netlist, egui::Button::new("Export SPICE..."))
-                        .clicked()
-                    {
-                        ui_state.request_export_netlist(NetlistExportFormat::Spice);
-                        ui.close_menu();
-                    }
-                    layout.register("file.export_spice");
-
-                    if ui
-                        .add_enabled(can_export_netlist, egui::Button::new("Export Verilog..."))
-                        .clicked()
-                    {
-                        ui_state.request_export_netlist(NetlistExportFormat::Verilog);
-                        ui.close_menu();
-                    }
-                    layout.register("file.export_verilog");
-
-                    if ui
-                        .add_enabled(can_export_netlist, egui::Button::new("Export VHDL..."))
-                        .clicked()
-                    {
-                        ui_state.request_export_netlist(NetlistExportFormat::Vhdl);
-                        ui.close_menu();
-                    }
-                    layout.register("file.export_vhdl");
-
-                    if can_export_netlist {
                         ui.separator();
-                        if ui.button("Make Symbol from Schematic").clicked() {
-                            let _ = ui_state.make_symbol_from_active_schematic("classic");
+
+                        if ui.button(format!("Save   [{mod_key}S]")).clicked() {
+                            ui_state.request_save();
                             ui.close_menu();
                         }
-                        layout.register("file.make_symbol");
+                        layout.register("file.save");
 
-                        if ui.button("Make Symbol (Power Top/Bottom)").clicked() {
-                            let _ = ui_state.make_symbol_from_active_schematic("power_tb");
+                        if ui.button(format!("Save As...   [{shift_mod}S]")).clicked() {
+                            ui_state.request_save_as();
                             ui.close_menu();
                         }
-                        layout.register("file.make_symbol_power_tb");
-                    }
+                        layout.register("file.save_as");
 
-                    ui.separator();
+                        let can_export_netlist = ui_state.session.document.as_schematic().is_some();
+                        if ui
+                            .add_enabled(can_export_netlist, egui::Button::new("Export SPICE..."))
+                            .clicked()
+                        {
+                            ui_state.request_export_netlist(NetlistExportFormat::Spice);
+                            ui.close_menu();
+                        }
+                        layout.register("file.export_spice");
 
-                    let windows = ui_state.panels.os_windows();
-                    if ui
-                        .add_enabled(windows, egui::Button::new("Move Tab to New Window"))
-                        .on_disabled_hover_text("Needs the desktop app")
-                        .clicked()
-                    {
-                        let _ = ui_state.move_tab_to_window(ui_state.active_tab_id());
-                        ui.close_menu();
-                    }
-                    layout.register("file.move_to_window");
+                        if ui
+                            .add_enabled(can_export_netlist, egui::Button::new("Export Verilog..."))
+                            .clicked()
+                        {
+                            ui_state.request_export_netlist(NetlistExportFormat::Verilog);
+                            ui.close_menu();
+                        }
+                        layout.register("file.export_verilog");
 
-                    if ui.button(format!("Close Tab   [{mod_key}W]")).clicked() {
-                        ui_state.close_active_tab();
-                        ui.close_menu();
-                    }
-                    layout.register("file.close_tab");
-                });
-                layout.register_rect("top.file", file.response.rect);
+                        if ui
+                            .add_enabled(can_export_netlist, egui::Button::new("Export VHDL..."))
+                            .clicked()
+                        {
+                            ui_state.request_export_netlist(NetlistExportFormat::Vhdl);
+                            ui.close_menu();
+                        }
+                        layout.register("file.export_vhdl");
+
+                        if can_export_netlist {
+                            ui.separator();
+                            if ui.button("Make Symbol from Schematic").clicked() {
+                                let _ = ui_state.make_symbol_from_active_schematic("classic");
+                                ui.close_menu();
+                            }
+                            layout.register("file.make_symbol");
+
+                            if ui.button("Make Symbol (Power Top/Bottom)").clicked() {
+                                let _ = ui_state.make_symbol_from_active_schematic("power_tb");
+                                ui.close_menu();
+                            }
+                            layout.register("file.make_symbol_power_tb");
+                        }
+
+                        ui.separator();
+
+                        let windows = ui_state.panels.os_windows();
+                        if ui
+                            .add_enabled(windows, egui::Button::new("Move Tab to New Window"))
+                            .on_disabled_hover_text("Needs the desktop app")
+                            .clicked()
+                        {
+                            let _ = ui_state.move_tab_to_window(ui_state.active_tab_id());
+                            ui.close_menu();
+                        }
+                        layout.register("file.move_to_window");
+
+                        if ui.button(format!("Close Tab   [{mod_key}W]")).clicked() {
+                            ui_state.close_active_tab();
+                            ui.close_menu();
+                        }
+                        layout.register("file.close_tab");
+                    });
+                    layout.register_rect("top.file", file.response.rect);
+                }
 
                 let save_tip = format!("Save [{mod_key}S]");
                 if icon_button(ui, IconId::Save, &save_tip, theme.text_primary, !on_home).clicked()
