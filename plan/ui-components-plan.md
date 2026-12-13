@@ -712,8 +712,10 @@ above the bar at the top of the window.
 The toolbar's fold button keeps working through its three steps (full card, menus only, folded),
 and each smaller form shrinks around its own content and stays centred.
 
-Open question: whether the window controls and right-hand buttons stay inside the centred bar or at
-the window's right edge (asked, not answered yet).
+Right-hand buttons (user, 2026-12-13: "You can keep search and setting at the center only"): search
+and settings stay inside the centred bar. Read as written, only those two stay centred, and the
+other right-hand buttons (theme, assistant, Console, Run status, save status) sit at the window's
+right edge, outside the bar; to confirm by hand.
 
 ### 10.2 Native menu bar on the Mac desktop app
 On macOS, put File, Edit, View, Inspect, Simulate and the rest in the system menu bar through a
