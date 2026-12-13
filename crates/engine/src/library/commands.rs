@@ -25,14 +25,7 @@ impl Session {
     pub(crate) fn cmd_lib_list(&self, params: &Value) -> Result<Value, EngineError> {
         let library_filter = optional_str_param(params, "library")?;
         let category_filter = optional_str_param(params, "category")?;
-        let kind_filter = match optional_str_param(params, "kind")? {
-            Some(raw) => Some(LibraryKind::parse(raw).ok_or_else(|| {
-                EngineError::InvalidParams(format!(
-                    "unknown library kind `{raw}` (expected project, pdk, user, or builtin)"
-                ))
-            })?),
-            None => None,
-        };
+        let kind_filter = optional_kind_param(params)?;
         let limit = parse_usize_param(params, "limit", DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT)?;
         let offset = parse_usize_param(params, "offset", 0, 100_000)?;
 
@@ -85,6 +78,7 @@ impl Session {
             })?;
         let library_filter = optional_str_param(params, "library")?;
         let category_filter = optional_str_param(params, "category")?;
+        let kind_filter = optional_kind_param(params)?;
         let limit = parse_usize_param(params, "limit", DEFAULT_SEARCH_LIMIT, MAX_SEARCH_LIMIT)?;
 
         let (_, all_entries) = self.collect_catalog();
@@ -93,6 +87,7 @@ impl Session {
             .filter(|entry| {
                 library_filter.is_none_or(|lib| entry.library.eq_ignore_ascii_case(lib))
                     && category_filter.is_none_or(|cat| entry.category.eq_ignore_ascii_case(cat))
+                    && kind_filter.is_none_or(|kind| entry.library_kind == kind)
             })
             .filter_map(|entry| score_catalog_entry(entry, query).map(|s| (s, entry)))
             .collect();
@@ -331,6 +326,19 @@ fn optional_str_param<'a>(params: &'a Value, key: &str) -> Result<Option<&'a str
             })
             .ok_or_else(|| EngineError::InvalidParams(format!("`{key}` must be a string"))),
     }
+}
+
+/// The `kind` filter of `lib.list` and `lib.search`.
+fn optional_kind_param(params: &Value) -> Result<Option<LibraryKind>, EngineError> {
+    optional_str_param(params, "kind")?
+        .map(|raw| {
+            LibraryKind::parse(raw).ok_or_else(|| {
+                EngineError::InvalidParams(format!(
+                    "unknown library kind `{raw}` (expected project, pdk, user, or builtin)"
+                ))
+            })
+        })
+        .transpose()
 }
 
 fn parse_usize_param(

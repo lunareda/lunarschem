@@ -48,6 +48,10 @@ fn lib_commands_list_search_inspect_with_precedence_and_png() -> Result<(), Engi
     let search = s.execute("lib.search", &json!({ "query": "res" }))?;
     let first_id = search["items"][0]["id"].as_str();
     assert_eq!(first_id, Some("devices/res.sym"));
+    let no_pdk = s.execute("lib.search", &json!({ "query": "res", "kind": "pdk" }))?;
+    assert_eq!(no_pdk["total"].as_u64(), Some(0), "{no_pdk}");
+    let unknown = json!({ "query": "res", "kind": "nope" });
+    assert!(s.execute("lib.search", &unknown).is_err());
 
     // 3. Inspect returns pins, template_defaults, and optional PNG preview.
     let inspected = s.execute(

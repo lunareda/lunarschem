@@ -177,6 +177,7 @@ pub(crate) fn run_lib(args: &[String]) -> Result<(), String> {
                     "query": query,
                     "library": parsed.library,
                     "category": parsed.category,
+                    "kind": parsed.kind,
                     "limit": parsed.limit,
                 }),
             )
