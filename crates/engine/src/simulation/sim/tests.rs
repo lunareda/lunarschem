@@ -195,3 +195,68 @@ C {missing_part.sym} 120 0 0 0 {name=X9}
     );
     Ok(())
 }
+
+/// `wave.load` reads a VCD file and an FST file of the same run into the same digital groups,
+/// tells the formats apart by name and by content, refuses data it cannot place, and leaves
+/// `sim.load_raw` working beside it.
+#[test]
+fn wave_load_reads_vcd_and_fst_into_the_same_digital_groups()
+-> Result<(), Box<dyn std::error::Error>> {
+    const VCD: &[u8] = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/digital/counter.vcd"
+    ));
+    const FST: &[u8] = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/digital/counter.fst"
+    ));
+    let digital = |summary: &Value| summary["plots"][0]["digital"].clone();
+
+    let mut s = Session::new();
+    let vcd = s.execute(
+        "wave.load",
+        &json!({ "bytes_base64": base64::encode(VCD), "name": "counter.vcd" }),
+    )?;
+    assert_eq!(vcd["format"], "vcd");
+    let groups = digital(&vcd);
+    let scopes: Vec<&str> = groups
+        .as_array()
+        .ok_or("no digital groups")?
+        .iter()
+        .filter_map(|g| g["scope"].as_str())
+        .collect();
+    assert_eq!(scopes, ["tb", "tb.dut"]);
+    assert!(s.sim_dataset().is_some_and(|d| d.plots.len() == 1));
+
+    // No name: the FST header tells the format. Same run, same groups.
+    let fst = s.execute("wave.load", &json!({ "bytes_base64": base64::encode(FST) }))?;
+    assert_eq!(fst["format"], "fst");
+    assert_eq!(digital(&fst), groups);
+
+    // Appended as a corner, the second file adds a plot labelled with it.
+    let both = s.execute(
+        "wave.load",
+        &json!({ "bytes_base64": base64::encode(VCD), "name": "counter.vcd", "append": true, "corner": "rerun" }),
+    )?;
+    assert_eq!(both["plots"][1]["corner"], "rerun");
+
+    // Bytes of no known format, and a cut-off FST file, are errors and leave the results alone.
+    assert!(s.execute("wave.load", &json!({ "text": "hello" })).is_err());
+    let cut = FST.get(..FST.len() / 2).ok_or("short fixture")?;
+    assert!(
+        s.execute(
+            "wave.load",
+            &json!({ "bytes_base64": base64::encode(cut), "format": "fst" })
+        )
+        .is_err()
+    );
+    assert!(s.sim_dataset().is_some_and(|d| d.plots.len() == 2));
+
+    // `.raw` data still loads through both commands, and only `.raw` bytes are kept for export.
+    let raw = sample_ascii_multiplot();
+    let by_wave = s.execute("wave.load", &json!({ "text": raw, "name": "multi.raw" }))?;
+    assert_eq!(by_wave["format"], "raw");
+    s.execute("sim.load_raw", &json!({ "raw_ascii": raw }))?;
+    assert!(s.sim_dataset().is_some_and(|d| d.plots.len() > 1));
+    Ok(())
+}

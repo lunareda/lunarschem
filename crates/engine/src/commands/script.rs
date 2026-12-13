@@ -44,6 +44,7 @@ impl SessionCommandHost<'_> {
                 | "sim.config.set"
                 | "sim.run"
                 | "sim.load_raw"
+                | "wave.load"
                 | "sim.clear"
                 | "sim.corners.set"
                 | "sim.corners.run"

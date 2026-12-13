@@ -90,10 +90,12 @@ pub enum PlatformRequest {
     CancelSimulation { run_id: u64 },
     /// Probe `GET <url>/health` on a local `ferroschem-cli sim-bridge` instance (Web only).
     TestSimBridge { url: String },
-    /// Prompt the user to import an external SPICE `.raw` waveform file (`append = true` overlays onto existing plots).
+    /// Prompt the user to import an external waveform file: SPICE `.raw`, VCD or FST
+    /// (`append = true` overlays onto existing plots).
     ///
-    /// The host answers with [`FerroSchemUi::deliver_raw_import_to`] or
-    /// [`FerroSchemUi::deliver_raw_stream_to`], naming `tab_id`.
+    /// The host answers with [`FerroSchemUi::deliver_raw_import_to`],
+    /// [`FerroSchemUi::deliver_raw_stream_to`] or [`FerroSchemUi::deliver_wave_path_to`],
+    /// naming `tab_id`.
     ImportRawFile { tab_id: u64, append: bool },
     /// Save or download raw `.raw` waveform bytes.
     ExportRawFile {

@@ -282,7 +282,7 @@ impl WebSimHost {
                     run_id,
                     tab_id,
                     Err(
-                        "Simulation execution is disabled in `.raw File Import Only` mode. Switch to In-Browser (ngspice-wasm) or Local Bridge (sim-bridge), or use Import .raw."
+                        "Simulation execution is disabled in `.raw File Import Only` mode. Switch to In-Browser (ngspice-wasm) or Local Bridge (sim-bridge), or use Import waveforms."
                             .to_owned(),
                     ),
                 );

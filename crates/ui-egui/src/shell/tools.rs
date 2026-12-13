@@ -193,7 +193,7 @@ pub const TOOLS: &[Tool] = &[
     t("tool.probe", "Probe", Some(IconId::Probe), "P", M::Simulate, G::Simulate, Schematic, Some("ribbon.tool.probe")),
     t("sim.setup", "Setup & Log", Some(IconId::Sliders), "", M::Simulate, G::Simulate, Schematic, Some("ribbon.sim.drawer")),
     t("sim.op_badges", "Operating Point Badges", None, "", M::Simulate, G::Simulate, Schematic, Some("ribbon.sim.op_badges")),
-    t("sim.import_raw", "Import .raw", Some(IconId::Upload), "", M::Simulate, G::Simulate, Schematic, Some("ribbon.sim.import_raw")),
+    t("sim.import_raw", "Import waveforms", Some(IconId::Upload), "", M::Simulate, G::Simulate, Schematic, Some("ribbon.sim.import_raw")),
 ];
 
 /// The quick bar a new user gets.

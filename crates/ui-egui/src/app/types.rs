@@ -855,7 +855,9 @@ impl WebSimBackendMode {
             Self::LocalBridge => {
                 "Forwards SPICE runs to local `ferroschem-cli sim-bridge` (native ngspice + XSPICE + local PDKs)."
             }
-            Self::RawOnly => "Disables in-browser execution; inspect simulations via Import .raw.",
+            Self::RawOnly => {
+                "Disables in-browser execution; inspect simulations via Import waveforms."
+            }
         }
     }
 }

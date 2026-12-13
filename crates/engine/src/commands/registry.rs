@@ -965,6 +965,25 @@ fn schematic_catalog() -> Vec<CommandMeta> {
             }),
         },
         CommandMeta {
+            id: "wave.load",
+            label: "Load Waveform File (.raw, .vcd, .fst)",
+            category: "sim",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "bytes_base64": { "type": "string" },
+                    "text": { "type": "string" },
+                    "path": { "type": "string" },
+                    "name": { "type": "string" },
+                    "format": { "type": "string", "enum": ["auto", "raw", "vcd", "fst"] },
+                    "log": { "type": "string" },
+                    "append": { "type": "boolean" },
+                    "corner": { "type": "string" }
+                }
+            }),
+        },
+        CommandMeta {
             id: "sim.clear",
             label: "Clear Simulation Results",
             category: "sim",
@@ -1683,6 +1702,7 @@ impl Session {
             | "sim.config.get"
             | "sim.config.set"
             | "sim.load_raw"
+            | "wave.load"
             | "sim.clear"
             | "sim.corners.list"
             | "sim.corners.set"
