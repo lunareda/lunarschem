@@ -16,20 +16,19 @@
 
 use thiserror::Error;
 
-pub mod backend;
-pub mod behavioral;
-pub mod config;
-pub mod corners;
-#[cfg(not(target_arch = "wasm32"))]
-pub mod native;
-#[cfg(not(target_arch = "wasm32"))]
-pub mod openvaf;
-pub mod osdi_fsym;
+// The folders are private; every module keeps its public path through these re-exports.
+mod deck;
+mod models;
 pub mod raw;
-pub mod spiceinit;
-pub mod veriloga;
+mod run;
+
+pub use deck::{behavioral, config, corners, spiceinit};
 #[cfg(not(target_arch = "wasm32"))]
-pub mod xspice_cm;
+pub use models::{openvaf, xspice_cm};
+pub use models::{osdi_fsym, veriloga};
+pub use run::backend;
+#[cfg(not(target_arch = "wasm32"))]
+pub use run::native;
 
 pub use backend::{
     DEFAULT_TIMEOUT_MS, MAX_DECK_BYTES, MAX_EXTRA_FILE_BYTES, MAX_EXTRA_FILES, MAX_LOG_BYTES,

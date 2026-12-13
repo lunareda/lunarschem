@@ -48,7 +48,7 @@ To avoid re-scanning `$PDK_ROOT` whenever the user opens a new tab, `Session` ho
 
 ## 4. Safe PDK Model Variable Expansion Before Sandbox Validation
 
-Open-source PDK schematics often reference SPICE models with variables such as `.lib $::SKYWATER_MODELS/models/sky130.lib.spice tt` or `.include ${PDK_ROOT}/...`. In [`expand_pdk_model_vars`](../../crates/sim/src/config.rs):
+Open-source PDK schematics often reference SPICE models with variables such as `.lib $::SKYWATER_MODELS/models/sky130.lib.spice tt` or `.include ${PDK_ROOT}/...`. In [`expand_pdk_model_vars`](../../crates/sim/src/deck/config.rs):
 - Only `.lib` / `.include` / `.inc` directives **outside** `.control`..`.endc` blocks are rewritten.
 - Any environment variable containing control characters or newlines is rejected with a diagnostic so a malicious environment variable cannot inject extra SPICE or `.control` shell commands.
 - `Session::prepare_sim_deck` runs `expand_pdk_model_vars` **before** `prepare_deck` and `NativeNgspiceBackend::run`, guaranteeing that `validate_deck_safety` and `--sandbox-includes` always inspect the final resolved paths.

@@ -28,16 +28,14 @@
 
 use thiserror::Error;
 
-pub mod display;
-pub mod gds;
-pub mod hier;
-pub mod lyp;
-pub mod lyrdb;
-pub mod mag;
+// The folders are private; every module keeps its public path through these re-exports.
 pub mod model;
-pub mod path;
-pub mod render;
-mod xml;
+mod readers;
+mod view;
+
+use readers::xml;
+pub use readers::{gds, lyp, lyrdb, mag};
+pub use view::{display, hier, path, render};
 
 pub use display::{DisplayItem, DisplayList, DisplayOptions, build_display};
 pub use gds::{MAX_GDS_BYTES, parse_gds};

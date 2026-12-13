@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Getting a deck ready to run: analysis settings, corners, the `.spiceinit` file and
+//! behavioural source checks.
+
+pub mod behavioral;
+pub mod config;
+pub mod corners;
+pub mod spiceinit;
