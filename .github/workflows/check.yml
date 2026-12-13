@@ -27,6 +27,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
+      # The runner image fills about 55 of its 72 GB. With the cache restored, the lint and
+      # test builds came to 14 GB and the disk ran out while linking tests. Removing preinstalled
+      # toolchains that this build never uses frees about 20 GB.
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup
+          df -h /
+
       - uses: actions/checkout@v4
         with:
           # The commit-message brand check reads the pushed range.

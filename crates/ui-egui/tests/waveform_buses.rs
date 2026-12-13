@@ -40,6 +40,7 @@ fn counter() -> WaveformDataset {
             corner: None,
             source_points: None,
             downsampled: false,
+            digital: Vec::new(),
         }],
     }
 }

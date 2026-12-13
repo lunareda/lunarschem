@@ -842,7 +842,14 @@ fn show_settings_and_status(
             layout.register_rect("sim.run", run.rect);
         }
 
-        if icon_label_button(ui, IconId::Upload, "Import .raw", false, theme.text_primary).clicked()
+        if icon_label_button(
+            ui,
+            IconId::Upload,
+            "Import waveforms",
+            false,
+            theme.text_primary,
+        )
+        .clicked()
         {
             ui_state.request_import_raw();
         }

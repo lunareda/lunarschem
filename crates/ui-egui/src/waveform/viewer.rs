@@ -224,7 +224,7 @@ fn show_waveform_contents(
                     if icon_label_button(
                         ui,
                         IconId::Upload,
-                        "Import .raw...",
+                        "Import waveforms...",
                         false,
                         theme.text_primary,
                     )

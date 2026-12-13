@@ -181,7 +181,7 @@ export function ferroschem_fs_download_bytes(filename, mime, bytes) {
 }
 
 export function ferroschem_fs_open_raw(maxBytes) {
-  return openSingleFileInput(".raw", maxBytes);
+  return openSingleFileInput(".raw,.vcd,.fst", maxBytes);
 }
 
 export function ferroschem_fs_open_script(maxBytes) {
@@ -593,13 +593,15 @@ async fn run_open_raw_dialog(tab_id: u64, append: bool) -> WebFileEvent {
     let promise = ferroschem_fs_open_raw(MAX_WEB_FILE_BYTES as u32);
     let val = match JsFuture::from(promise).await {
         Ok(v) => v,
-        Err(err) => return WebFileEvent::Error(format!("open .raw failed: {}", js_err(&err))),
+        Err(err) => {
+            return WebFileEvent::Error(format!("open waveform file failed: {}", js_err(&err)));
+        }
     };
     if prop_bool(&val, "cancelled").unwrap_or(false) {
         return WebFileEvent::Cancelled;
     }
     let Ok(item) = js_sys::Reflect::get(&val, &JsValue::from_str("file")) else {
-        return WebFileEvent::Error("open .raw returned invalid payload".to_owned());
+        return WebFileEvent::Error("open waveform file returned invalid payload".to_owned());
     };
     let name = prop_string(&item, "name").unwrap_or_else(|| "sim.raw".to_owned());
     if prop_bool(&item, "too_large").unwrap_or(false) {

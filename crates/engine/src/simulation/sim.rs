@@ -213,7 +213,7 @@ impl Session {
         self.install_loaded_dataset(dataset, append, None, log)
     }
 
-    fn install_loaded_dataset(
+    pub(crate) fn install_loaded_dataset(
         &mut self,
         dataset: WaveformDataset,
         append: bool,
@@ -848,6 +848,21 @@ pub(crate) fn summarize_dataset(dataset: &WaveformDataset, stale: bool) -> Value
                     })
                 })
                 .collect();
+            let digital: Vec<Value> = plot
+                .digital
+                .iter()
+                .map(|group| {
+                    json!({
+                        "name": group.name,
+                        "scope": group.scope,
+                        "traces": group.traces.iter().map(|t| json!({
+                            "name": t.name,
+                            "width": t.width,
+                            "changes": t.changes.len(),
+                        })).collect::<Vec<_>>(),
+                    })
+                })
+                .collect();
             json!({
                 "index": index,
                 "title": plot.title,
@@ -861,6 +876,7 @@ pub(crate) fn summarize_dataset(dataset: &WaveformDataset, stale: bool) -> Value
                 "x_kind": plot.x_kind(),
                 "x_signal": plot.x_signal().map(|s| s.name.as_str()),
                 "signals": signals,
+                "digital": digital,
             })
         })
         .collect();

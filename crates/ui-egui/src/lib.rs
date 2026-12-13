@@ -60,6 +60,7 @@ pub use components::panel::{
 pub use components::toast::{MAX_TOASTS, Severity, ToastStack};
 #[cfg(not(target_arch = "wasm32"))]
 pub use ferroschem_engine::NativeLibraryProvider;
+pub use ferroschem_engine::WaveFormat;
 pub use ferroschem_engine::parse_generator_ref;
 pub use home::samples::{BuiltinSample, SampleCategory, builtin_samples};
 pub use home::thumbs::PrefsCategory;

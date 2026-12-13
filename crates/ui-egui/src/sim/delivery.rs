@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! What a run's results, imported `.raw` files and probes do to one document
+//! What a run's results, imported waveform files and probes do to one document
 //! tab, shown or not.
 //!
 //! Everything here works on a [`SimTab`], so a run that finishes in a
@@ -130,7 +130,8 @@ impl FerroSchemUi {
         }
     }
 
-    /// Load external `.raw` file bytes into the active tab and open the Waveform Viewer.
+    /// Load an external waveform file's bytes (`.raw`, `.vcd` or `.fst`, told apart by
+    /// `file_name` or the bytes) into the active tab and open the Waveform Viewer.
     pub fn deliver_raw_import(&mut self, file_name: &str, bytes: &[u8]) {
         self.deliver_raw_import_with_options(file_name, bytes, false, None);
     }
@@ -157,7 +158,8 @@ impl FerroSchemUi {
         self.deliver_raw_stream_to(self.active_tab_id, file_name, reader, append, corner);
     }
 
-    /// Load `.raw` bytes into the tab that asked for them, shown or not.
+    /// Load waveform file bytes (`.raw`, `.vcd` or `.fst`) into the tab that asked for them,
+    /// shown or not, through `wave.load`.
     /// Ignored if that tab has been closed.
     pub fn deliver_raw_import_to(
         &mut self,
@@ -170,7 +172,8 @@ impl FerroSchemUi {
         self.import_raw(tab_id, |tab| {
             let corner = corner_label(file_name, append, corner);
             let mut params = json!({
-                "raw_base64": base64::encode(bytes),
+                "bytes_base64": base64::encode(bytes),
+                "name": file_name,
                 "log": format!("Imported {file_name}"),
                 "append": append,
             });
@@ -179,8 +182,32 @@ impl FerroSchemUi {
             {
                 obj.insert("corner".to_owned(), json!(c));
             }
-            match tab.session.execute("sim.load_raw", &params) {
+            match tab.session.execute("wave.load", &params) {
                 Ok(_) => tab.imported(file_name, append, "Loaded"),
+                Err(err) => RunStep::Failed(format!("Failed to import `{file_name}`: {err}")),
+            }
+        });
+    }
+
+    /// Load the VCD or FST file at `path` into the tab that asked for it, through `wave.load`.
+    /// A desktop host uses this for files it does not stream (`.raw` files are streamed with
+    /// [`Self::deliver_raw_stream_to`]). Ignored if that tab has been closed.
+    pub fn deliver_wave_path_to(&mut self, tab_id: u64, path: &str, append: bool) {
+        let file_name = path.rsplit(['/', '\\']).next().unwrap_or(path).to_owned();
+        self.import_raw(tab_id, |tab| {
+            let mut params = json!({
+                "path": path,
+                "name": file_name,
+                "log": format!("Imported {file_name}"),
+                "append": append,
+            });
+            if let Some(c) = corner_label(&file_name, append, None)
+                && let Some(obj) = params.as_object_mut()
+            {
+                obj.insert("corner".to_owned(), json!(c));
+            }
+            match tab.session.execute("wave.load", &params) {
+                Ok(_) => tab.imported(&file_name, append, "Loaded"),
                 Err(err) => RunStep::Failed(format!("Failed to import `{file_name}`: {err}")),
             }
         });

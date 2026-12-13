@@ -294,7 +294,7 @@ fn icon_and_shortcut(id: &str) -> (Option<IconId>, &'static str) {
         "netlist.spice" => Some((Some(IconId::Spice), "")),
         "net.highlight.clear" => Some((None, "Shift+K")),
         "erc.run" => Some((Some(IconId::Info), "")),
-        "sim.load_raw" => Some((Some(IconId::Upload), "")),
+        "sim.load_raw" | "wave.load" => Some((Some(IconId::Upload), "")),
         "sim.config.get" | "sim.config.set" => Some((Some(IconId::Sliders), "")),
         RESET_LAYOUT_ID => Some((Some(IconId::LayoutGrid), "")),
         PREFERENCES_ID => Some((Some(IconId::Gear), "Ctrl/Cmd+,")),
