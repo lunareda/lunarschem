@@ -1,0 +1,63 @@
+# The full PDK suite: every example schematic of Sky130, GF180MCU and IHP SG13G2 netlisted, and the
+# real blocks of the M11 stress test through LVS (Magic with Netgen, and the PDKs' KLayout decks),
+# DRC with both tools, extraction and simulation, each kind with a planted fault that must be found.
+# Too slow for every push: it runs nightly, by hand, and on pull requests into main.
+name: pdk-full
+
+on:
+  schedule:
+    # 02:00 India time.
+    - cron: "30 20 * * *"
+  workflow_dispatch:
+    inputs:
+      only:
+        description: Run only the checks whose name contains this text (empty for all)
+        required: false
+        default: ""
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pdk-full-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  full:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Room for three PDKs
+        run: |
+          # The runner's preinstalled toolchains for other languages are not used here.
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - uses: ./.github/actions/pdk-setup
+        with:
+          pdks: sky130 gf180mcu ihp-sg13
+          ferrowave-token: ${{ secrets.FERROWAVE_READ_TOKEN }}
+
+      - name: Designs
+        uses: actions/cache@v4
+        with:
+          path: pdk-checks-work/designs
+          key: pdk-designs-${{ hashFiles('scripts/pdk-checks/pdk_checks.py') }}
+          restore-keys: pdk-designs-
+
+      - name: Full suite
+        env:
+          ONLY: ${{ inputs.only }}
+        run: python3 scripts/pdk-checks/pdk_checks.py --suite full ${ONLY:+--only "$ONLY"}
+
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pdk-full-results
+          path: pdk-checks-results
+          retention-days: 30
