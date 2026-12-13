@@ -38,7 +38,7 @@ struct Anchors {
     overflow_tools: Vec<&'static Tool>,
 }
 
-fn menu_title(menu: ToolMenu, schematic: bool) -> &'static str {
+pub(super) fn menu_title(menu: ToolMenu, schematic: bool) -> &'static str {
     match menu {
         ToolMenu::Document if schematic => "Schematic",
         ToolMenu::Document => "Symbol",
@@ -232,6 +232,20 @@ fn show_card(
     }
 }
 
+fn hover_opened_id() -> egui::Id {
+    egui::Id::new("toolbar_menu_hover_opened")
+}
+
+/// The menu that hover switched to, until it is clicked or every menu closes.
+fn hover_opened(ui: &Ui) -> Option<ToolMenu> {
+    ui.data(|d| d.get_temp::<Option<ToolMenu>>(hover_opened_id()))
+        .flatten()
+}
+
+fn set_hover_opened(ui: &Ui, menu: Option<ToolMenu>) {
+    ui.data_mut(|d| d.insert_temp(hover_opened_id(), menu));
+}
+
 fn show_menu_row(
     ui: &mut Ui,
     ui_state: &mut FerroSchemUi,
@@ -240,6 +254,10 @@ fn show_menu_row(
     anchors: &mut Anchors,
 ) {
     let schematic = ui_state.session.document.as_schematic().is_some();
+    let pointer_moved = ui.input(|i| i.pointer.delta() != egui::Vec2::ZERO);
+    if ui_state.toolbar_menu.open.is_none() {
+        set_hover_opened(ui, None);
+    }
     for menu in menus(schematic) {
         let open = ui_state.toolbar_menu.open == Some(menu);
         let mut title = RichText::new(menu_title(menu, schematic));
@@ -248,14 +266,24 @@ fn show_menu_row(
         }
         let response = ui.selectable_label(open, title);
         if response.clicked() {
+            // A menu that hover just opened stays open on the click that follows.
+            let keep = open && hover_opened(ui) == Some(menu);
+            set_hover_opened(ui, None);
             let menu_state = &mut ui_state.toolbar_menu;
-            menu_state.open = if open { None } else { Some(menu) };
+            menu_state.open = if open && !keep { None } else { Some(menu) };
             menu_state.cursor = None;
             menu_state.customise = false;
             menu_state.overflow = false;
-        } else if response.hovered() && ui_state.toolbar_menu.open.is_some() && !open {
+        } else if response.hovered()
+            && pointer_moved
+            && ui_state.toolbar_menu.open.is_some()
+            && !open
+        {
+            // Only a moving pointer switches menus, so a pointer resting on a
+            // title does not take over from F10 and the arrow keys.
             ui_state.toolbar_menu.open = Some(menu);
             ui_state.toolbar_menu.cursor = None;
+            set_hover_opened(ui, Some(menu));
         }
         layout.register_rect(format!("toolbar.menu.{}", menu_slug(menu)), response.rect);
         anchors.menus.push((menu, response.rect));

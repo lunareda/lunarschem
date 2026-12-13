@@ -10,12 +10,16 @@ use crate::components::overlay::Overlay;
 use crate::components::search_box::SearchBox;
 use crate::components::select_list::{ListRow, SelectList};
 use crate::components::status::empty_state;
-use crate::shell::tools::tool;
+use crate::shell::ribbon::menu_title;
+use crate::shell::tool_actions;
+use crate::shell::tools::{TOOLS, tool};
 use crate::style::icons::{IconId, icon_button};
 use crate::style::theme::UiTheme;
 
 /// How many commands the palette remembers for an empty search.
 const MAX_RECENT: usize = 5;
+/// Tallest the result list grows before it scrolls.
+const PALETTE_LIST_HEIGHT: f32 = 280.0;
 
 #[derive(Debug, Clone, Deserialize)]
 struct PaletteEntry {
@@ -23,7 +27,31 @@ struct PaletteEntry {
     label: String,
     category: String,
     enabled: bool,
+    /// Why a toolbar tool is greyed, where it says.
+    #[serde(skip)]
+    reason: Option<&'static str>,
 }
+
+/// Engine commands a person can run from the palette with no more input.
+/// The rest of `cmd.list` serves scripts and agents: they need parameters or
+/// only return data, so the palette leaves them out.
+const ENGINE_COMMANDS: &[&str] = &[
+    "edit.undo",
+    "edit.redo",
+    "sel.all",
+    "sel.clear",
+    "hier.descend",
+    "doc.new",
+    "doc.replace",
+    "netlist.spice",
+    "netlist.verilog",
+    "netlist.vhdl",
+    "script.eval",
+    "sim.clear",
+];
+
+/// Opens the assistant. Listed only while AI features are on.
+pub(crate) const ASSISTANT_ID: &str = "ai.assistant";
 
 #[derive(Debug, Clone, Deserialize)]
 struct CmdListPayload {
@@ -89,7 +117,10 @@ pub fn show_command_palette(
             ui.separator();
             egui::ScrollArea::vertical()
                 .id_salt("command_palette_scroll")
-                .max_height(280.0)
+                .max_height(PALETTE_LIST_HEIGHT)
+                // The overlay's area remembers last frame's size: without this a
+                // short result list keeps the palette short once the search clears.
+                .min_scrolled_height(PALETTE_LIST_HEIGHT)
                 .show(ui, |ui| {
                     if filtered.is_empty() {
                         empty_state(ui, "No matching commands", "Try another word.", theme);
@@ -125,7 +156,7 @@ pub fn show_command_palette(
                             .on_hover_text(&entry.id)
                             .on_disabled_hover_text(format!(
                                 "{}: {}",
-                                disabled_reason(&entry.id),
+                                entry.reason.unwrap_or_else(|| disabled_reason(&entry.id)),
                                 entry.id
                             ));
                         layout.register(format!("palette.item.{}", entry.id));
@@ -138,7 +169,17 @@ pub fn show_command_palette(
 
     if let Some(id) = run_id {
         remember_recent(&mut ui_state.command_palette_recent, &id);
-        ui_state.execute_palette_command(&id);
+        match tool(&id) {
+            Some(found) => {
+                // Panels and simulation work from a panel tab; the rest acts on
+                // the document, so show it first.
+                if !(id.starts_with("panel.") || id.starts_with("sim.")) {
+                    ui_state.show_document_view();
+                }
+                tool_actions::run(ui_state, ctx, found);
+            }
+            None => ui_state.execute_palette_command(&id),
+        }
         ui_state.command_palette_open = false;
         ui_state.command_palette_query.clear();
         ui_state.command_palette_selected = None;
@@ -155,7 +196,23 @@ pub(crate) const RESET_LAYOUT_ID: &str = "ui.layout.reset";
 pub(crate) const PREFERENCES_ID: &str = "ui.preferences";
 
 fn query_commands(ui_state: &mut FerroSchemUi) -> Vec<PaletteEntry> {
-    ui_state
+    let schematic = ui_state.session.document.as_schematic().is_some();
+    // Every toolbar tool, as the menus show it.
+    let tools: Vec<PaletteEntry> = TOOLS
+        .iter()
+        .filter(|t| t.applies(schematic))
+        .map(|t| {
+            let state = tool_actions::enabled(ui_state, t);
+            PaletteEntry {
+                id: t.id.to_owned(),
+                label: tool_actions::label(ui_state, t).into_owned(),
+                category: menu_title(t.menu, schematic).to_ascii_lowercase(),
+                enabled: state.is_ok(),
+                reason: state.err(),
+            }
+        })
+        .collect();
+    let engine = ui_state
         .session
         .execute("cmd.list", &Value::Null)
         .ok()
@@ -163,13 +220,21 @@ fn query_commands(ui_state: &mut FerroSchemUi) -> Vec<PaletteEntry> {
         .map(|p| p.commands)
         .unwrap_or_default()
         .into_iter()
-        .chain(std::iter::once(PaletteEntry {
-            id: PREFERENCES_ID.to_owned(),
-            label: "Preferences".to_owned(),
-            category: "view".to_owned(),
-            enabled: true,
-        }))
-        .collect()
+        .filter(|e| ENGINE_COMMANDS.contains(&e.id.as_str()));
+    let app = [
+        (PREFERENCES_ID, "Preferences", "view"),
+        (RESET_LAYOUT_ID, "Reset Layout", "view"),
+        (ASSISTANT_ID, "Open Assistant", "ai"),
+    ]
+    .into_iter()
+    .map(|(id, label, category)| PaletteEntry {
+        id: id.to_owned(),
+        label: label.to_owned(),
+        category: category.to_owned(),
+        enabled: true,
+        reason: None,
+    });
+    tools.into_iter().chain(engine).chain(app).collect()
 }
 
 /// Group by category, with this session's recent commands first when the
@@ -277,6 +342,7 @@ mod tests {
             label: id.to_owned(),
             category: category.to_owned(),
             enabled: true,
+            reason: None,
         }
     }
 

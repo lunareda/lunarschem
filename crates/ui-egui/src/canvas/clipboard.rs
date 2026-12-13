@@ -41,9 +41,9 @@ impl UiRubberbandMode {
     #[must_use]
     pub const fn short_label(self) -> &'static str {
         match self {
-            Self::Orthogonal => "RB: Ortho",
-            Self::Straight => "RB: Straight",
-            Self::Off => "RB: Off",
+            Self::Orthogonal => "Ortho",
+            Self::Straight => "Straight",
+            Self::Off => "Off",
         }
     }
 

@@ -177,7 +177,10 @@ impl<'a> UiButton<'a> {
         }
         let response = response.on_hover_cursor(CursorIcon::PointingHand);
         match self.tooltip {
-            Some(tip) => response.on_hover_text(tip).on_disabled_hover_text(tip),
+            // egui keeps an open tooltip while the pointer rests in the button,
+            // even once a dialog covers it: ask for it only while hovered.
+            Some(tip) if response.hovered() => response.on_hover_text(tip),
+            Some(tip) => response.on_disabled_hover_text(tip),
             None => response,
         }
     }

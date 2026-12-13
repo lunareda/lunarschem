@@ -453,6 +453,10 @@ impl FerroSchemUi {
             self.preferences_open = true;
             return;
         }
+        if id == crate::shell::command_palette::ASSISTANT_ID {
+            self.open_panel(crate::PanelId::Assistant);
+            return;
+        }
         // These work from a panel tab. Anything else acts on, or opens over, the
         // document, so show it first.
         let works_in_tab = ["sim.", "script.", "netlist.", "ai.", "project."]

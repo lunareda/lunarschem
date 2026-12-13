@@ -12,7 +12,7 @@ use crate::components::select::Select;
 use crate::shell::tool_actions::{enabled, label, run, selected, toggles};
 use crate::shell::tools::{TOOLS, Tool, menu_tools};
 use crate::sim::panel::{ALL_ANALYSIS_MODES, analysis_mode_label};
-use crate::style::icons::paint_icon;
+use crate::style::icons::{IconId, icon_button, paint_icon};
 use crate::style::theme::UiTheme;
 
 /// Height of one menu item.
@@ -40,7 +40,8 @@ pub(super) fn menu_row(
         let painter = ui.painter();
         if on {
             painter.rect_filled(rect, 4.0, ui.visuals().selection.bg_fill);
-        } else if (response.hovered() || cursor) && state.is_ok() {
+        } else if cursor || (response.hovered() && state.is_ok()) {
+            // The keyboard cursor shows on greyed rows too, so it is never lost.
             painter.rect_filled(rect, 4.0, ui.visuals().widgets.hovered.weak_bg_fill);
         }
         let text = if state.is_ok() {
@@ -177,13 +178,17 @@ fn simulate_rows(
         "Waveforms".to_owned()
     };
     ui.label(RichText::new(heading).color(theme.text_muted));
-    let switched = PlacementSwitcher {
-        allowed: panel_spec(PanelId::Waveforms).allowed,
-        selected: ui_state.waveform_choice(),
-        off: true,
-        labelled: false,
-    }
-    .show(ui, theme);
+    let switched = ui
+        .horizontal(|ui| {
+            PlacementSwitcher {
+                allowed: panel_spec(PanelId::Waveforms).allowed,
+                selected: ui_state.waveform_choice(),
+                off: true,
+                labelled: false,
+            }
+            .show(ui, theme)
+        })
+        .inner;
     for (choice, rect) in switched.rects {
         let id = match WaveformViewMode::from_placement(choice) {
             WaveformViewMode::Closed => "ribbon.sim.wave.off",
@@ -252,13 +257,28 @@ pub(super) fn show_customise(
                     );
                     if index < on_bar {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            let down =
-                                ui.add_enabled(index + 1 < on_bar, egui::Button::new("▼").small());
-                            if down.on_hover_text("Move group later").clicked() {
+                            // Drawn icons: the bundled fonts have no arrow glyphs.
+                            let later = index + 1 < on_bar;
+                            if icon_button(
+                                ui,
+                                IconId::ChevronDown,
+                                "Move group later",
+                                theme.text_muted,
+                                later,
+                            )
+                            .clicked()
+                            {
                                 prefs.move_group(*group, false);
                             }
-                            let up = ui.add_enabled(index > 0, egui::Button::new("▲").small());
-                            if up.on_hover_text("Move group earlier").clicked() {
+                            if icon_button(
+                                ui,
+                                IconId::ChevronUp,
+                                "Move group earlier",
+                                theme.text_muted,
+                                index > 0,
+                            )
+                            .clicked()
+                            {
                                 prefs.move_group(*group, true);
                             }
                         });
