@@ -3,28 +3,27 @@
 Branch `refactor/ui-components`. Batches 1 to 6c tested `fb84127`; batches 7a to 7e retested `1e9aa1b`, which holds
 the fixes of `6d08b1d`; batch 8 tested phase 10 at `f3ca12c`; batch 9
 retested the menus at `31f4b5f`; batches 10a to 10g tested the new features at `54febfd`; batches 11a to 11d retested
-the fixes at `16659fe`. **Start with "Result of the second retest".** The only code change made by the testing is the web
+the fixes at `16659fe`; batches 13a and 13b retested 11, 26 and 28 to 31 at `f700431`. **Start with "Result of the second retest".** The only code change made by the testing is the web
 test hook (see the end).
 
 ## Result of the second retest (2026-12-13, `16659fe`)
 **No known bug is open.** All 21 pending bugs were seen fixed in the browser: 2, 3, 4, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16,
 17, 18, 19, 20, 21, 22, 23, 25. Two limits: 15 was seen taking the other corner, not the longer path round a part;
-the notice that names the child sheets saved (23) was not seen. **11** is fixed in code but was not seen: the window was
-tall enough that the page did not scroll.
+the notice that names the child sheets saved (23) was not seen. **11** was seen fixed at `f700431`: in a 1148x560 window
+the right part scrolls and the page list stays.
 
 Bugs found while testing the new features (startup layout, status bar, waveform extras):
 
 | # | Severity | Bug | State |
 |---|---|---|---|
-| 26 | low | Startup > Custom: the toolbar choice had no label | fixed in `55faec5` |
+| 26 | low | Startup > Custom: the toolbar choice had no label | fixed in `55faec5`, seen in the browser |
 | 27 | medium | A horizontal cursor could not be dragged; the plot zoomed | fixed in `b09a8ad`, seen in the browser |
-| 28 | low | A dragged note jumped so its point sat at the pointer | fixed in `e95e600` |
-| 29 | high | A bus of lanes shown as traces or X-Y broke the plot, with no menu to recover | fixed in `e95e600` |
-| 30 | medium | "Ungroup Bus" could not be reached | fixed in `e95e600` |
-| 31 | low | The empty pane hint was drawn over logic lanes | fixed in `e95e600` |
+| 28 | low | A dragged note jumped so its point sat at the pointer | fixed in `e95e600`, seen in the browser |
+| 29 | high | A bus of lanes shown as traces or X-Y broke the plot, with no menu to recover | fixed in `e95e600`, seen in the browser |
+| 30 | medium | "Ungroup Bus" could not be reached | fixed in `e95e600`, seen in the browser |
+| 31 | low | The empty pane hint was drawn over logic lanes | fixed in `e95e600`, seen in the browser |
 
-`e95e600` and `55faec5` (26, 28 to 31 and the rest of 18) were not retested in this pass: the user said they were already
-tested in the cloud.
+Not seen in the browser: the rest of 18 in `55faec5`, which drops every `/proc` line from the failure message.
 
 Seen working: Clean, Remember last layout and Custom startup, the status bar, X-Y panes and back, temperature corners as
 a family with one colour per run, picking a run, horizontal cursors and notes kept after a reload, logic lanes, buses.

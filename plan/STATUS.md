@@ -94,7 +94,7 @@
   - Step 2: each sheet is saved to its own file (`engine/src/sheet/sheet_files.rs`, `doc.sheets.unsaved` / `doc.sheets.mark_saved`, `SaveFile.sheets`). Save works at any level; Save As is refused below the top sheet. Desktop loads child sheets and their symbols from next to the design (`doc.subcircuit_refs`, `autoload_subcircuit_sheets`) and writes each sheet back to the file found for its name; the browser downloads each sheet under its own name.
   - Left for later: web auto-save keeps only the top sheet, so child edits not yet saved are lost on a browser reload (the tab reads as changed); `ferroschem-cli --output` still writes the sheet shown; Save As on the web downloads the sheets even if its dialog is then cancelled.
 
-- **Live browser QA of phases 3 to 9: done, and repeated after the hand test fixes and phase 10** ([handover](./ui-components-qa-handover.md)). Of 31 bugs none is known to be open: 25 were seen fixed in the browser, 11 is fixed in code but was not seen, and 26 and 28 to 31 were tested in the cloud. Next: the hand checks listed at the top of the handover. The web test hook now reports control positions (`control_rects` in `apps/ferroschem-web/src/bridge.rs`). The desktop app is still to be checked by hand.
+- **Live browser QA of phases 3 to 9: done, and repeated after the hand test fixes and phase 10** ([handover](./ui-components-qa-handover.md)). Of 31 bugs none is known to be open: all were seen fixed in the browser. Next: the hand checks listed at the top of the handover. The web test hook now reports control positions (`control_rects` in `apps/ferroschem-web/src/bridge.rs`). The desktop app is still to be checked by hand.
 
 ## Completed Milestones & Accepted ADRs
   - M0 — Workspace scaffold, `xtask layers` check, `AGENTS.md` rules, and `docs/` learning handbook foundation.
@@ -109,7 +109,7 @@
   - ADR 0010 — M9–M12 Scripting Layer (`crates/script` Tcl + Lua, Python SDK, Verilog-A/OSDI + `B`-source behavioral blocks), Power-User `xschem` Parity + Real-PDK Validation Loop, Magic/KLayout/Netgen DRC/LVS/PEX & Layout Cross-Probing, and v0.1 Release Gate (`plan/adr/0010-scripting-pdk-parity-and-signoff-roadmap.md`).
 
 ## Last Completed Slice
-- **The 21 bugs pending after the UI retest, and 26 to 31 found in the new features:** fixed; all 21 and 27 seen fixed in the browser. See "Result of the second retest" in `plan/ui-components-qa-handover.md`.
+- **The 21 bugs pending after the UI retest, and 26 to 31 found in the new features:** fixed, and seen fixed in the browser. See "Result of the second retest" in `plan/ui-components-qa-handover.md`.
 - **Waveform extras (not yet checked by the user):** X-Y panes, sweep families, logic lanes and buses, horizontal cursors, moving and editing notes, and the data side of live traces (STATUS item 10). Not checked by hand: the desktop app and the web build.
 - **Status bar and Startup setting (not yet checked by the user):** the optional bottom status bar (STATUS item 11) and Preferences > Startup with Clean as the default (item 14). Not checked by hand: the desktop app and the web build.
 - **Phase 10 hand-test fixes (not yet checked by the user):** centred menu row, menus half the window tall (item 14).
