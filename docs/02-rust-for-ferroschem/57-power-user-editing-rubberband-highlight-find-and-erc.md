@@ -6,7 +6,7 @@
 > - [`crates/engine/src/edit_transform.rs`](../../crates/engine/src/editing/edit_transform.rs) — rigid multi-object D4 transforms (`edit.rotate`/`flip`) & rubberband `edit.move`
 > - [`crates/engine/src/highlight.rs`](../../crates/engine/src/select/highlight.rs) & [`crates/engine/src/sheet.rs`](../../crates/engine/src/documents/sheet.rs) — multi-net color highlights (`net.highlight.*`), `hier.navigate`, & cross-sheet propagation
 > - [`crates/engine/src/search.rs`](../../crates/engine/src/select/search.rs) & [`crates/engine/src/history.rs`](../../crates/engine/src/changes/history.rs) — `doc.find` / `doc.replace` + directional `library_deltas` cross-sheet undo
-> - [`crates/engine/src/erc.rs`](../../crates/engine/src/verification/erc.rs) & [`apps/ferroschem-cli/src/erc.rs`](../../apps/ferroschem-cli/src/erc.rs) — `erc.run` & `ferroschem-cli erc`
+> - [`crates/engine/src/erc.rs`](../../crates/engine/src/verification/erc.rs) & [`apps/ferroschem-cli/src/erc.rs`](../../apps/ferroschem-cli/src/design/erc.rs) — `erc.run` & `ferroschem-cli erc`
 > - [`crates/ui-egui/src/{canvas/clipboard,checks/find_replace,checks/erc}.rs`](../../crates/ui-egui/src/canvas/clipboard.rs) — Paste ghost, modal `Move [M]`, live rubberband preview, Find/Replace, & ERC Diagnostics UI
 
 ---

@@ -9,25 +9,18 @@
     clippy::unreachable
 )]
 
+// Commands are grouped into folders; each module keeps its path through these imports.
 mod assets;
-mod connect;
-mod erc;
-mod exec;
-mod export;
+mod checks;
+mod control;
+mod design;
 mod flags;
-mod layout_cmd;
-mod lib_cmd;
-mod lvs_cmd;
-mod make_symbol;
-mod mcp;
-mod netlist;
-mod pex_cmd;
-mod render;
-mod rpc;
-mod sim;
-mod sim_bridge;
-mod sim_bridge_veriloga;
-mod verify_cmd;
+mod simulate;
+
+use checks::{layout_cmd, lvs_cmd, pex_cmd, verify_cmd};
+use control::{connect, exec, mcp, rpc};
+use design::{erc, export, lib_cmd, make_symbol, netlist, render};
+use simulate::{sim, sim_bridge, sim_bridge_veriloga};
 
 use std::env;
 use std::process::ExitCode;

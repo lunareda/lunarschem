@@ -8,7 +8,7 @@
 > - [`crates/sim/src/corners.rs`](../../crates/sim/src/deck/corners.rs) — `CornerSpec`, `default_pvt_corners()` (`tt`/`ff`/`ss`), safety-checked `.lib`/`.temp`/`.param` rewriting (`apply_corner_to_deck`)
 > - [`crates/engine/src/{sim.rs,sim_query.rs,registry.rs,script.rs}`](../../crates/engine/src/simulation/sim.rs) — `sim.load_raw` (`append`/`corner`/`max_points`/`signals`), `Session::load_raw_reader`, `sim.corners.{list,set,prepare,run}`, and multi-corner `sim.plot.render` / `sim.measure`
 > - [`crates/ui-egui/src/{waveform/state,waveform/spec,waveform/paint,waveform/drawer,waveform/viewer,sim/corners,sim/panel}.rs`](../../crates/ui-egui/src/sim/corners.rs) — Corner strip chips, smart visual encoding, `Overlay .raw...`, `Downsampled` badge, and sequential async `Corners` runner
-> - [`apps/ferroschem-desktop/src/platform_io.rs`](../../apps/ferroschem-desktop/src/platform_io.rs), [`apps/ferroschem-web/src/{bridge,file_io,file_io_wasm}.rs`](../../apps/ferroschem-web/src/bridge.rs), [`apps/ferroschem-cli/src/sim.rs`](../../apps/ferroschem-cli/src/sim.rs) — Desktop `BufReader` streaming up to 2 GiB, Web `append` bridge, and CLI `--overlay-raw` / `--max-points` / `--signals` / `--corner`
+> - [`apps/ferroschem-desktop/src/platform_io.rs`](../../apps/ferroschem-desktop/src/platform_io.rs), [`apps/ferroschem-web/src/{bridge,file_io,file_io_wasm}.rs`](../../apps/ferroschem-web/src/bridge.rs), [`apps/ferroschem-cli/src/sim.rs`](../../apps/ferroschem-cli/src/simulate/sim.rs) — Desktop `BufReader` streaming up to 2 GiB, Web `append` bridge, and CLI `--overlay-raw` / `--max-points` / `--signals` / `--corner`
 
 ---
 

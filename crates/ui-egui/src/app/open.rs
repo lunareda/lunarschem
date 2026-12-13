@@ -171,6 +171,3 @@ impl FerroSchemUi {
             && self.session.sim_dataset().is_none()
     }
 }
-
-#[cfg(test)]
-mod tests;

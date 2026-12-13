@@ -5,7 +5,7 @@
 > - [`crates/engine/src/edit_sym.rs`](../../crates/engine/src/editing/edit_sym.rs) — Symbol pin editing (`sym.pin.{add,update,move,delete,reorder}`)
 > - [`crates/engine/src/make_symbol.rs`](../../crates/engine/src/editing/make_symbol.rs) — `generate_symbol_from_schematic` & `sym.generate_from_schematic`
 > - [`crates/engine/src/selection.rs`](../../crates/engine/src/select/selection.rs), [`edit.rs`](../../crates/engine/src/editing/edit.rs), [`sheet.rs`](../../crates/engine/src/documents/sheet.rs), [`diff.rs`](../../crates/engine/src/changes/diff.rs) — Graphic selection, generalized `edit.{move,delete}`, `doc.new`, `doc.netlist_block.*`, and `DocumentDiff`
-> - [`apps/ferroschem-cli/src/make_symbol.rs`](../../apps/ferroschem-cli/src/make_symbol.rs) — `ferroschem-cli make-symbol`
+> - [`apps/ferroschem-cli/src/make_symbol.rs`](../../apps/ferroschem-cli/src/design/make_symbol.rs) — `ferroschem-cli make-symbol`
 
 ---
 

@@ -23,7 +23,7 @@
    - [`parse_veriloga_module`](../../crates/sim/src/models/veriloga.rs) strips comments while respecting strings, supports ANSI `#(parameter ...) (input ...)` and Verilog-1995/2001 body declarations, and enforces identifier & size limits.
    - [`generate_osdi_fsym`](../../crates/sim/src/models/osdi_fsym.rs) generates a native `.fsym` using `@name @pinlist @model` alongside `(prop "device_model" ".model @model <va_module> ...")`.
    - [`crates/engine/src/compiled_models.rs`](../../crates/engine/src/simulation/compiled_models.rs) exposes `sim.veriloga.{inspect,compile}` and `sim.xspice.compile`, appending compiled outputs into `ProjectConfig.sim.{osdi_libs,codemodels}` so [`resolve_spiceinit`](../../crates/engine/src/simulation/sim.rs) stages `pre_osdi` and `codemodel` directives cleanly.
-   - [`apps/ferroschem-cli/src/{sim_bridge,sim_bridge_veriloga}.rs`](../../apps/ferroschem-cli/src/sim_bridge_veriloga.rs) adds `--openvaf`, `--osdi-cache`, `/health` `openvaf_version`, and Bearer-authenticated `POST /v1/veriloga/compile` while extending `sandbox_include_dirs` with the bridge's OSDI cache directory.
+   - [`apps/ferroschem-cli/src/{sim_bridge,sim_bridge_veriloga}.rs`](../../apps/ferroschem-cli/src/simulate/sim_bridge_veriloga.rs) adds `--openvaf`, `--osdi-cache`, `/health` `openvaf_version`, and Bearer-authenticated `POST /v1/veriloga/compile` while extending `sandbox_include_dirs` with the bridge's OSDI cache directory.
 
 ---
 

@@ -24,7 +24,7 @@ pub trait CommandBackend {
     fn execute(&mut self, command_id: &str, params: &Value) -> Result<Value, String>;
 }
 ```
-Because `CommandBackend` is defined in `ferroschem-mcp`, Rust's orphan rule allows `crates/mcp` to implement it for `ferroschem_engine::Session` directly—while [`apps/ferroschem-cli/src/mcp.rs`](../../apps/ferroschem-cli/src/mcp.rs) wraps `Session` in `CliMcpBackend` to add automatic `--lib` symbol/subcircuit preloading without changing `McpServer` at all. In Phase 3, `ControlClient` will implement the exact same trait!
+Because `CommandBackend` is defined in `ferroschem-mcp`, Rust's orphan rule allows `crates/mcp` to implement it for `ferroschem_engine::Session` directly—while [`apps/ferroschem-cli/src/mcp.rs`](../../apps/ferroschem-cli/src/control/mcp.rs) wraps `Session` in `CliMcpBackend` to add automatic `--lib` symbol/subcircuit preloading without changing `McpServer` at all. In Phase 3, `ControlClient` will implement the exact same trait!
 
 ### B. Bounded NDJSON Line Reading with `BufRead::fill_buf`
 Calling `BufRead::read_line` on untrusted input can allocate an unbounded `String` if a client omits `\n`. [`read_bounded_line`](../../crates/mcp/src/rpc/server.rs) inspects `fill_buf()` directly, caps lines at `MAX_RPC_LINE_BYTES` (4 MiB), and drains any oversized remainder up to the next `\n` so subsequent requests stay cleanly framed.
