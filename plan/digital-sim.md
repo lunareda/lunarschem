@@ -443,6 +443,22 @@ What this changes:
   is already in `sim.prepare`), and the one-way fallback (run the testbench, turn the digital
   outputs into PWL sources) for setups that cannot co-simulate. Both are tracked in STATUS.md.
 
+## Phase 6: HDL in the browser (2026-12-14)
+- The Local Bridge (`ferroschem-cli sim-bridge`) checks and runs HDL at `POST /v1/hdl/lint` and
+  `/v1/hdl/run` with the `HdlRequest` the engine prepared, and builds blocks for `/v1/sim/run`
+  when the body carries `cosim` (jobs and digital nodes) through the same `build_cosim_deck` the
+  desktop uses. Waveform bytes travel as base64.
+- Limits: origin allowlist, token and one job at a time as before; project-relative paths only;
+  code that runs commands only with `--trust-hdl` (decision 6); the bridge's time limit wins; at
+  most 64 blocks and 4096 digital nodes; 16 MiB of sources on top of the SPICE body limit.
+- `/health` and the `--json` start line list each simulator's version and whether it can build
+  blocks, worked out once at start.
+- Browser: Check and Run in the Digital panel are live only when the Local Bridge is chosen and
+  has a token; mixed runs go to the bridge with their plan; the in-browser ngspice keeps its
+  digital models from phase 1B but refuses Verilog and VHDL blocks with a message naming the
+  bridge.
+- Not checked by hand: the web build in a real browser against a running bridge.
+
 ## Tests
 Few and meaningful, as `AGENTS.md` asks:
 - **Phase 1:** Verilog headers in both port styles, VHDL entities with vectors and generics, parameters, buses, `` `include `` within the caps;

@@ -93,7 +93,8 @@ because silently throwing away someone's typing is worse than showing an old cop
 ## 6. The browser and the phone
 
 The web build opens single files and saves by download. It cannot start a simulator, so Run and
-Check say that runs need the desktop app for now; phase 6 adds the Local Bridge for them. On a
+Check go through the Local Bridge on the user's machine (chapter 89), and without one the panel
+says how to start it. On a
 phone the source is read-only, with runs and results as on a larger screen.
 
 The Browser lists the open sources, with buttons to open more or load the project's, once a

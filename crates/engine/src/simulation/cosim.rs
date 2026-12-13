@@ -319,7 +319,8 @@ impl Session {
         _jobs: &[CosimJob],
     ) -> Result<(String, CosimRun, Vec<CosimLibrary>), EngineError> {
         Err(invalid(
-            "Verilog and VHDL blocks inside an analog run need the desktop app for now",
+            "Verilog and VHDL blocks inside an analog run are built by the desktop app, the \
+             command line or the Local Bridge",
         ))
     }
 

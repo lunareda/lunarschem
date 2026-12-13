@@ -541,6 +541,9 @@ fn web_platform_handles_raw_import_export_and_web_sim_backends() -> Result<(), S
                     WebSimAction::CancelRun { run_id } => {
                         guard.push(format!("cancel:{run_id}"));
                     }
+                    WebSimAction::RunBridgeHdl { run_id, lint, .. } => {
+                        guard.push(format!("hdl:{run_id}:lint={lint}"));
+                    }
                 }
             }
         }),

@@ -14,8 +14,8 @@ use crate::components::panel::PanelId;
 use crate::digital::state::{DigitalRunStatus, ModuleEntry};
 
 /// What a web page tells a user who asks for a run there.
-pub const RUNS_NEED_HOST: &str =
-    "Digital runs need the desktop app for now; in the browser they come with the Local Bridge";
+pub const RUNS_NEED_HOST: &str = "Digital runs in the browser need the Local Bridge: start \
+     `ferroschem-cli sim-bridge` and choose Local Bridge in the simulation settings";
 
 /// A file the host read for the Digital panel.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -186,7 +186,7 @@ pub enum SimRunStatus {
 /// Verilog or VHDL blocks that a mixed-signal run needs built before ngspice starts, as
 /// `sim.prepare` lists them. The host builds each job, puts the libraries into the deck
 /// with [`ferroschem_engine::finish_cosim_deck`], and records `digital_nodes`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CosimPlan {
     #[serde(default)]
     pub jobs: Vec<ferroschem_hdl::CosimJob>,

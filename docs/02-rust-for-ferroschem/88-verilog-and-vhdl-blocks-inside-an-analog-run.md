@@ -140,7 +140,7 @@ Building needs the machine's compilers, so it happens in the host, not the engin
 | Desktop | `dispatch_mixed_run` builds them on the run's worker thread, then runs ngspice; the build log goes at the top of the run log |
 | Command line | `finish_blocks` builds them before each run and each corner |
 | Engine (`sim.run`) | `Session::build_cosim`, for scripts and tests that run the engine directly |
-| Web | refused with "Verilog and VHDL blocks inside an analog run need the desktop app for now" until phase 6 |
+| Web | the Local Bridge builds them on the user's machine (chapter 89); the in-browser ngspice refuses them |
 
 `sim.prepare` returns the jobs (module, language and files) and the digital nodes, so a host
 does not have to read the schematic again. Corner runs build once and reuse the libraries.

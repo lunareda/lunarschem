@@ -20,7 +20,7 @@ mod simulate;
 use checks::{layout_cmd, lvs_cmd, pex_cmd, verify_cmd};
 use control::{connect, exec, mcp, rpc};
 use design::{erc, export, lib_cmd, make_symbol, netlist, render};
-use simulate::{hdl_cmd, sim, sim_bridge, sim_bridge_veriloga};
+use simulate::{hdl_cmd, sim, sim_bridge, sim_bridge_hdl, sim_bridge_veriloga};
 
 use std::env;
 use std::process::ExitCode;
@@ -100,7 +100,7 @@ pub(crate) fn print_usage() {
          ferroschem-cli rpc [--open <file> | --new] [--name <doc>] [--lib <dir>]... [--descend <inst>]... [--rcfile <path>] [--project <path>] [--no-rcfile]\n  \
          ferroschem-cli connect [--session <file> | --addr <host:port> --token <tok>] [--ping | <cmd-id> [<json>]]\n  \
          ferroschem-cli sim [<input> | --raw <file>] [--overlay-raw <file>]... [--max-points <N>] [--signals <csv>] [--corner <name[:temp[:lib_sec]]>]... [--lib <dir>]... [--descend <inst>]... [--rcfile <path>] [--project <path>] [--no-rcfile] [--spiceinit <path>] [--op | --tran <step> <stop> [start] | --ac <dec|oct|lin> <pts> <f0> <f1> | --dc <src> <start> <stop> <step>] [--timeout <secs>] [--timeout <secs>] [--no-currents] [--deck-out <file>] [--raw-out <file>] [--plot <file.svg|png>] [--signal <name>]... [--measure <name>]... [--op-summary] [--json]\n  \
-         ferroschem-cli sim-bridge [--port <N>] [--token <tok>] [--allow-origin <origin>]... [--sandbox-includes <dir>]... [--timeout <secs>] [--ngspice <bin>] [--openvaf <bin>] [--osdi-cache <dir>] [--json]\n  \
+         ferroschem-cli sim-bridge [--port <N>] [--token <tok>] [--allow-origin <origin>]... [--sandbox-includes <dir>]... [--timeout <secs>] [--ngspice <bin>] [--openvaf <bin>] [--osdi-cache <dir>] [--trust-hdl] [--json]\n  \
          ferroschem-cli layout inspect <file.gds|file.mag> [--cell <name>] [--pdk <name>] [--pdk-root <dir>] [--layer-properties <file.lyp>] [--cells] [--json]\n  \
          ferroschem-cli layout render <file.gds|file.mag> -o <out.png|out.svg> [--cell <name>] [--pdk <name>] [--view <x0,y0,x1,y1>] [--layer <name>]... [--width N] [--height N]\n  \
          ferroschem-cli drc <file.gds|file.mag> [--tool klayout|magic] [--cell <name>] [--pdk <name>] [--pdk-root <dir>] [--timeout <secs>] [--deck <file>] [--deck-option <name=value>]... [--max-markers <N>] [--render <out.png|out.svg>] [--log <file>] [--json]\n  \

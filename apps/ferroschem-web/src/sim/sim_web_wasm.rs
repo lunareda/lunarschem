@@ -10,6 +10,8 @@ use js_sys::{Reflect, Uint8Array};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 
+mod hdl;
+
 use crate::sim_web::{
     BridgeHealthInfo, MAX_WEB_RAW_BYTES, WebSimAction, WebSimChannel, WebSimEvent, WebSimRunRequest,
 };
@@ -163,7 +165,7 @@ export async function js_bridge_health(bridgeUrl) {
   }
 }
 
-export async function js_bridge_run_sim(runId, bridgeUrl, token, deck, timeoutMs, modelFilesJson, spiceinitText) {
+export async function js_bridge_run_sim(runId, bridgeUrl, token, deck, timeoutMs, modelFilesJson, spiceinitText, cosimJson) {
   const controller = new AbortController();
   activeFetchControllers.set(runId, controller);
   const clampedMs = Math.max(500, Math.min(Number(timeoutMs) || 30000, 300000));
@@ -179,6 +181,9 @@ export async function js_bridge_run_sim(runId, bridgeUrl, token, deck, timeoutMs
     const payload = { deck, timeout_ms: clampedMs, model_files: modelFiles };
     if (spiceinitText && spiceinitText.trim().length > 0) {
       payload.spiceinit = spiceinitText;
+    }
+    if (cosimJson && cosimJson.length > 0) {
+      payload.cosim = JSON.parse(cosimJson);
     }
     const resp = await fetch(bridgeUrl + "/v1/sim/run", {
       method: "POST",
@@ -209,6 +214,7 @@ export async function js_bridge_run_sim(runId, bridgeUrl, token, deck, timeoutMs
       log: typeof json.log === "string" ? json.log : "",
       durationMs: typeof json.duration_ms === "number" ? json.duration_ms : 0,
       simulatorVersion: typeof json.simulator_version === "string" ? json.simulator_version : "sim-bridge",
+      digitalVcdBase64: typeof json.digital_vcd_base64 === "string" ? json.digital_vcd_base64 : "",
     };
   } catch (err) {
     const msg = err && err.name === "AbortError"
@@ -239,6 +245,7 @@ extern "C" {
         timeout_ms: f64,
         model_files_json: String,
         spiceinit_text: String,
+        cosim_json: String,
     ) -> js_sys::Promise;
 }
 
@@ -257,6 +264,24 @@ pub fn dispatch_action(action: WebSimAction, channel: WebSimChannel) {
         WebSimAction::CancelRun { run_id } => {
             js_cancel_sim(run_id as f64);
         }
+        WebSimAction::RunBridgeHdl {
+            run_id,
+            tab_id,
+            lint,
+            request_json,
+            bridge_url,
+            token,
+        } => hdl::spawn_bridge_hdl(
+            hdl::HdlCall {
+                run_id,
+                tab_id,
+                lint,
+                request_json,
+                bridge_url,
+                token,
+            },
+            channel,
+        ),
     }
 }
 
@@ -331,6 +356,7 @@ fn spawn_bridge_run(
         req.timeout_ms as f64,
         model_json,
         req.spiceinit.unwrap_or_default(),
+        req.cosim_json.unwrap_or_default(),
     );
     spawn_local(async move {
         let outcome = match JsFuture::from(promise).await {
@@ -407,22 +433,34 @@ fn decode_bridge_run_result(val: &JsValue) -> Result<SimDelivery, String> {
         .and_then(|v| v.as_f64())
         .map(|d| d.max(0.0) as u64);
     let simulator_version = get_string(val, "simulatorVersion");
+    let digital_vcd = match get_string(val, "digitalVcdBase64").filter(|s| !s.is_empty()) {
+        None => None,
+        Some(b64) => Some(decode_capped(&b64, "digital waveform")?),
+    };
     Ok(SimDelivery {
         raw_bytes,
         log,
         simulator_version,
         duration_ms,
-        digital_vcd: None,
+        digital_vcd,
     })
 }
 
-fn get_string(val: &JsValue, key: &str) -> Option<String> {
+/// Decode a base64 payload from the bridge, refusing one past [`MAX_WEB_RAW_BYTES`].
+pub(crate) fn decode_capped(b64: &str, what: &str) -> Result<Vec<u8>, String> {
+    if b64.len() > MAX_WEB_RAW_BYTES.saturating_mul(4) / 3 + 16 {
+        return Err(format!("sim-bridge {what} exceeds the 64 MiB limit"));
+    }
+    base64::decode(b64).map_err(|e| format!("invalid sim-bridge {what}: {e}"))
+}
+
+pub(crate) fn get_string(val: &JsValue, key: &str) -> Option<String> {
     Reflect::get(val, &JsValue::from_str(key))
         .ok()
         .and_then(|v| v.as_string())
 }
 
-fn format_js_error(err: JsValue) -> String {
+pub(crate) fn format_js_error(err: JsValue) -> String {
     err.as_string()
         .or_else(|| {
             Reflect::get(&err, &JsValue::from_str("message"))

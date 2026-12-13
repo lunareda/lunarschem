@@ -7,7 +7,6 @@ use std::sync::{Arc, Mutex};
 
 use ferroschem_assistant::{ProviderKind, SecretString};
 use ferroschem_render::ViewportRect;
-use ferroschem_ui_egui::digital::actions::RUNS_NEED_HOST;
 use ferroschem_ui_egui::{
     ActiveTool, AppView, CanvasPerfStats, CodeFontFamily, FerroSchemUi, HomeSection, PanelId,
     PersistenceStatus, PlatformRequest, ScriptLang, SimRunStatus, UiFontFamily, UiRubberbandMode,
@@ -30,7 +29,7 @@ use crate::pwa::{
     WebRuntimeProbe, derive_persistence_status, derive_web_environment_status,
     should_warn_before_unload,
 };
-use crate::sim_web::{DEFAULT_SIM_BRIDGE_URL, WebSimHost};
+use crate::sim_web::{DEFAULT_SIM_BRIDGE_URL, RunIds, WebSimHost};
 use crate::storage::WebStorageHost;
 
 /// Bundled platform hosts owned by the `ferroschem-web` runner and tests.
@@ -495,40 +494,34 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
                 cosim,
                 ..
             } => {
-                // Verilog and VHDL blocks inside an analog run come with the Local Bridge.
-                if cosim.is_some() {
-                    ui.deliver_sim_result(
-                        run_id,
-                        tab_id,
-                        Err("Verilog and VHDL blocks inside an analog run need the desktop app for now".to_owned()),
-                    );
-                    continue;
-                }
-                hosts.sim.dispatch_run(
+                // Verilog and VHDL blocks are built by the Local Bridge.
+                hosts.sim.dispatch_run_with_blocks(
                     ui,
                     &hosts.library,
-                    run_id,
-                    tab_id,
+                    RunIds { run_id, tab_id },
                     deck,
                     timeout_ms,
-                    spiceinit,
-                    spiceinit_wasm,
+                    (spiceinit, spiceinit_wasm),
+                    cosim,
                 );
             }
             PlatformRequest::CancelSimulation { run_id } => {
                 hosts.sim.dispatch_cancel(run_id);
             }
-            // Runs in the browser come with the Local Bridge; until then the panel does
-            // not ask for one, and an asked run is answered at once.
+            // Checks and digital runs in the browser go to the Local Bridge.
             PlatformRequest::RunHdl {
                 run_id,
                 tab_id,
                 lint,
-                ..
+                request,
             } => {
-                ui.deliver_hdl_result(run_id, tab_id, lint, Err(RUNS_NEED_HOST.to_owned()));
+                hosts
+                    .sim
+                    .dispatch_hdl(ui, RunIds { run_id, tab_id }, lint, &request);
             }
-            PlatformRequest::CancelHdl { .. } => {}
+            PlatformRequest::CancelHdl { run_id } => {
+                hosts.sim.dispatch_cancel(run_id);
+            }
             PlatformRequest::OpenHdlFilesDialog => {
                 hosts.file.dispatch_open_hdl_dialog();
             }

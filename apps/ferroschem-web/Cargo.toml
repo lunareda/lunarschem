@@ -15,6 +15,7 @@ ferroschem-assistant.workspace = true
 ferroschem-core.workspace = true
 ferroschem-engine.workspace = true
 ferroschem-format.workspace = true
+ferroschem-hdl.workspace = true
 ferroschem-render.workspace = true
 ferroschem-ui-egui.workspace = true
 serde.workspace = true
