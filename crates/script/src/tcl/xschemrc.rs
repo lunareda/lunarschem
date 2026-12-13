@@ -419,4 +419,19 @@ proc sky130_display_fet_params {instname} {
             assert!(msg.contains("PDK=gf180mcuD"), "got: {msg}");
         }
     }
+
+    #[test]
+    fn start_up_file_that_sources_itself_stops_with_an_error() {
+        let mut vfs = MemoryVfs::new("/work");
+        let rc_path = "/work/xschemrc";
+        vfs.insert_file(rc_path, "source [info script]\n");
+
+        let mut interp = TclInterp::default();
+        let mut host = NoopHost;
+        let res = load_xschemrc(&mut interp, rc_path, &vfs, &mut host);
+        assert!(
+            matches!(res, Err(ScriptError::LimitExceeded(_))),
+            "got: {res:?}"
+        );
+    }
 }

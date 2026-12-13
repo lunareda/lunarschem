@@ -5,6 +5,7 @@
 //! (plus `shutdown` for clean process exit), enabling `python/ferroschem/`'s
 //! `ferroschem.headless()` client to drive one persistent in-memory `Session`.
 
+use ferroschem_files::AssetSearch;
 use std::collections::BTreeSet;
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -175,7 +176,7 @@ pub(crate) fn run_rpc(args: &[String]) -> Result<(), String> {
 
 pub(crate) fn serve_rpc_io<R: BufRead, W: Write>(
     session: &mut Session,
-    search_dirs: &[PathBuf],
+    search_dirs: &AssetSearch,
     loaded_files: &mut BTreeSet<String>,
     mut reader: R,
     mut writer: W,
@@ -220,7 +221,7 @@ pub(crate) fn serve_rpc_io<R: BufRead, W: Write>(
 
 fn handle_rpc_line(
     session: &mut Session,
-    search_dirs: &[PathBuf],
+    search_dirs: &AssetSearch,
     loaded_files: &mut BTreeSet<String>,
     line: &str,
 ) -> (Value, bool) {
@@ -421,7 +422,7 @@ mod tests {
         let mut out = Vec::new();
         serve_rpc_io(
             &mut session,
-            &[],
+            &AssetSearch::default(),
             &mut loaded,
             Cursor::new(requests.as_bytes()),
             &mut out,

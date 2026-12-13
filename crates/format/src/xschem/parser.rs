@@ -790,6 +790,11 @@ value="
         assert!(sch.wire_labels_cached);
         let again = parse_schematic(&crate::xschem::write_schematic(&sch))?;
         assert_eq!(again, sch);
+        // The header FerroSchem writes, which an early 3.4.8 of xschem also wrote: labels stay
+        // labels, as the developer decided for the 17 downloaded files of this kind.
+        let ours =
+            parse_schematic("v {xschem version=3.4.8RC file_version=1.2}\nN 0 0 10 0 {lab=A}\n")?;
+        assert!(!ours.wire_labels_cached);
         // Files of the first version leave `.sym` off, and the version we save does not.
         let old = parse_schematic("V {}\nC {devices/ipin} 0 0 0 0 {name=p1 lab=A}\n")?;
         assert_eq!(old.instances[0].symbol, "devices/ipin.sym");

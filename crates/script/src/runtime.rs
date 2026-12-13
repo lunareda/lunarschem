@@ -22,6 +22,9 @@ pub struct ScriptRuntime {
     pub config: ProjectConfig,
     pub limits: ScriptLimits,
     pub loaded_sources: Vec<String>,
+    /// Folders searched, in order, for a file that an included cell names
+    /// without a full path: the library folders, then the sheet's folder.
+    pub include_dirs: Vec<std::path::PathBuf>,
     #[cfg(feature = "compat-xschem")]
     pub tcl: crate::tcl::TclInterp,
 }
@@ -268,6 +271,26 @@ const MAX_INCLUDE_BYTES: usize = 64 * 1024 * 1024;
 /// Most included files kept at once.
 const MAX_INCLUDES: usize = 256;
 
+impl RuntimeEvaluator<'_> {
+    /// Read an included file as xschem finds it: a relative name in the library
+    /// folders and then the sheet's folder (`./` names in the sheet's folder
+    /// first), and only then from the working folder.
+    fn find_include(&self, path: &str) -> Option<String> {
+        let read = |p: &str| self.vfs.read_to_string(p, MAX_INCLUDE_BYTES).ok();
+        if std::path::Path::new(path).is_absolute() {
+            return read(path);
+        }
+        let mut dirs: Vec<&std::path::PathBuf> = self.runtime.include_dirs.iter().collect();
+        if path.starts_with("./") {
+            dirs.reverse();
+        }
+        let name = path.trim_start_matches("./");
+        dirs.iter()
+            .find_map(|dir| read(&dir.join(name).to_string_lossy()))
+            .or_else(|| read(path))
+    }
+}
+
 impl InlineEvaluator for RuntimeEvaluator<'_> {
     fn needs_eval(&self, input: &str) -> bool {
         #[cfg(feature = "compat-xschem")]
@@ -286,11 +309,7 @@ impl InlineEvaluator for RuntimeEvaluator<'_> {
         if let Some(known) = self.includes.get(path) {
             return known.clone();
         }
-        let text = self
-            .vfs
-            .read_to_string(path, MAX_INCLUDE_BYTES)
-            .ok()
-            .map(Arc::from);
+        let text = self.find_include(path).map(Arc::from);
         if self.includes.len() < MAX_INCLUDES {
             self.includes.insert(path.to_owned(), text.clone());
         }
@@ -604,6 +623,27 @@ mod tests {
                 Ok("W=1u L=150n lib=/pdks/sky130A/libs.tech/ngspice".into())
             );
         }
+    }
+
+    #[test]
+    fn included_files_are_found_in_the_library_before_the_sheets_folder() {
+        let mut vfs = MemoryVfs::new("/work");
+        vfs.insert_file("/lib/cell.spice", "library");
+        vfs.insert_file("/sheet/cell.spice", "sheet");
+        vfs.insert_file("cell.spice", "working folder");
+        let mut rt = ScriptRuntime::new();
+        rt.include_dirs = vec!["/lib".into(), "/sheet".into()];
+        let mut host = NoopHost;
+        let mut eval = rt.evaluator(&vfs, &mut host);
+        let read = |eval: &mut RuntimeEvaluator<'_>, path: &str| {
+            eval.read_include(path).map(|t| t.to_string())
+        };
+        assert_eq!(read(&mut eval, "cell.spice").as_deref(), Some("library"));
+        assert_eq!(read(&mut eval, "./cell.spice").as_deref(), Some("sheet"));
+        assert_eq!(
+            read(&mut eval, "/sheet/cell.spice").as_deref(),
+            Some("sheet")
+        );
     }
 
     #[cfg(not(target_arch = "wasm32"))]

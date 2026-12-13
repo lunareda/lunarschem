@@ -258,7 +258,8 @@ impl DesktopApp {
                         | "hier.descend"
                 ) {
                     let mut loaded = BTreeSet::new();
-                    let _ = autoload_referenced_symbols(&mut self.ui, &self.lib_dirs, &mut loaded);
+                    let search = ferroschem_files::AssetSearch::new(None, &self.lib_dirs);
+                    let _ = autoload_referenced_symbols(&mut self.ui, &search, &mut loaded);
                 }
                 if cmd_id == "doc.load" {
                     self.ui.view = AppView::Workspace;

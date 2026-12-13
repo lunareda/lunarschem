@@ -381,7 +381,9 @@ fn save_then_close_closes_only_after_the_file_is_written() -> Result<(), String>
 
 #[test]
 fn a_sibling_child_sheet_is_loaded_and_saved_to_its_own_file() -> Result<(), String> {
-    // Saving inside a child used to write the child sheet over the parent's file.
+    // Saving inside a child used to write the child sheet over the parent's file. A library
+    // folder added after opening also has a `subcell.sch`: a library comes first in a search, but
+    // the edit must still go to the file the sheet was loaded from, not over the library's.
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
@@ -398,8 +400,17 @@ fn a_sibling_child_sheet_is_loaded_and_saved_to_its_own_file() -> Result<(), Str
     )
     .map_err(|e| e.to_string())?;
 
+    let lib = dir.join("lib");
+    fs::create_dir_all(&lib).map_err(|e| e.to_string())?;
+    let lib_text = "v {xschem version=3.4.8 file_version=1.2}\nN 0 0 40 0 {lab=LIB}\n";
+    fs::write(lib.join("subcell.sch"), lib_text).map_err(|e| e.to_string())?;
+
     let mut ui = FerroSchemUi::new();
     load_file_into_ui(&mut ui, &top, &[], true)?;
+    assert_eq!(
+        design_search_dirs(&ui, &top, std::slice::from_ref(&lib)).find("subcell.sch"),
+        Some(lib.join("subcell.sch"))
+    );
     ui.descend_hierarchy("x1")?;
     ui.session
         .execute("sch.wire.add", &json!({ "a": [0, 60], "b": [40, 60] }))
@@ -416,7 +427,7 @@ fn a_sibling_child_sheet_is_loaded_and_saved_to_its_own_file() -> Result<(), Str
     };
     let error = process_platform_requests(
         &mut ui,
-        &mut Vec::new(),
+        &mut vec![lib.clone()],
         &dialogs,
         &mut DesktopAssistantHost::with_secret_store(
             Box::new(ferroschem_assistant::MemorySecretStore::new()),
@@ -427,6 +438,8 @@ fn a_sibling_child_sheet_is_loaded_and_saved_to_its_own_file() -> Result<(), Str
         None,
     );
     assert_eq!(error, None);
+    let lib_after = fs::read_to_string(lib.join("subcell.sch")).map_err(|e| e.to_string())?;
+    assert_eq!(lib_after, lib_text, "the library's sheet is left alone");
     let top_after = fs::read_to_string(&top).map_err(|e| e.to_string())?;
     let child_after = fs::read_to_string(&child).map_err(|e| e.to_string())?;
     assert!(

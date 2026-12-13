@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ferroschem_engine::{NativeLibraryProvider, Session};
+use ferroschem_files::AssetSearch;
 use serde_json::{Value, json};
 
 pub(crate) const MAX_AUTOLOAD_FILES: usize = 4_096;
@@ -21,96 +22,16 @@ fn read_bounded_asset_file(path: &Path) -> Result<String, String> {
     read_bounded_utf8(file, MAX_ASSET_FILE_BYTES)
 }
 
-pub(crate) fn build_search_dirs(input: Option<&Path>, lib_dirs: &[PathBuf]) -> Vec<PathBuf> {
-    let mut search_dirs = Vec::new();
-    if let Some(path) = input
-        && let Some(parent) = path.parent()
-    {
-        // `tb.sch` without a folder is in the current one.
-        search_dirs.push(if parent.as_os_str().is_empty() {
-            PathBuf::from(".")
-        } else {
-            parent.to_path_buf()
-        });
-    }
-    search_dirs.extend(lib_dirs.iter().cloned());
-    // A PDK may keep the sheets of its cells apart: `<cells>/sym/xschem` and `<cells>/sch/xschem`.
-    for dir in lib_dirs {
-        if let (Some(tool), Some(sym)) = (dir.file_name(), dir.parent())
-            && sym.file_name().is_some_and(|name| name == "sym")
-        {
-            let sheets = sym.with_file_name("sch").join(tool);
-            if sheets.is_dir() {
-                search_dirs.push(sheets);
-            }
-        }
-    }
-    search_dirs
-}
-
-fn sym_extension_variants(path: &str) -> Vec<String> {
-    if let Some(stem) = path.strip_suffix(".sym") {
-        vec![format!("{stem}.fsym")]
-    } else if let Some(stem) = path.strip_suffix(".fsym") {
-        vec![format!("{stem}.sym")]
-    } else {
-        vec![format!("{path}.sym"), format!("{path}.fsym")]
-    }
-}
-
-pub(crate) fn find_asset_file(search_dirs: &[PathBuf], rel_ref: &str) -> Option<PathBuf> {
-    let norm = rel_ref.trim().replace('\\', "/");
-    let clean = norm.strip_prefix("./").unwrap_or(&norm);
-    if clean.is_empty()
-        || Path::new(clean)
-            .components()
-            .any(|c| matches!(c, std::path::Component::ParentDir))
-    {
-        return None;
-    }
-    let base = clean.rsplit('/').next().unwrap_or(clean);
-    if base.is_empty() || base == "." || base == ".." {
-        return None;
-    }
-
-    let rel_variants = sym_extension_variants(clean);
-    let base_variants = sym_extension_variants(base);
-
-    // Pass 1: exact relative path (plus extension variants) across all search directories
-    // so `mips_cpu/top.sch` never collides with an unrelated `top.sch` in an earlier dir.
-    for dir in search_dirs {
-        let exact = dir.join(clean);
-        if exact.is_file() {
-            return Some(exact);
-        }
-        for variant in &rel_variants {
-            let candidate = dir.join(variant);
-            if candidate.is_file() {
-                return Some(candidate);
-            }
-        }
-    }
-
-    // Pass 2: basename fallback across all search directories when no relative path matched.
-    for dir in search_dirs {
-        let by_base = dir.join(base);
-        if by_base.is_file() {
-            return Some(by_base);
-        }
-        for variant in &base_variants {
-            let candidate = dir.join(variant);
-            if candidate.is_file() {
-                return Some(candidate);
-            }
-        }
-    }
-    None
+/// Where to find the files the design at `input` names: the library folders,
+/// then the design's own folder, in xschem's order (see [`AssetSearch`]).
+pub(crate) fn build_search_dirs(input: Option<&Path>, lib_dirs: &[PathBuf]) -> AssetSearch {
+    AssetSearch::new(input.and_then(Path::parent), lib_dirs)
 }
 
 pub(crate) fn autoload_symbol_ref(
     session: &mut Session,
     sym_ref: &str,
-    search_dirs: &[PathBuf],
+    search_dirs: &AssetSearch,
     loaded_files: &mut BTreeSet<String>,
 ) -> Result<(), String> {
     if sym_ref.is_empty() || loaded_files.len() >= MAX_AUTOLOAD_FILES {
@@ -120,7 +41,7 @@ pub(crate) fn autoload_symbol_ref(
         if !loaded_files.insert(format!("gen:{script_path}")) {
             return Ok(());
         }
-        let Some(path) = find_asset_file(search_dirs, &script_path) else {
+        let Some(path) = search_dirs.find(&script_path) else {
             return Ok(());
         };
         let Ok(text) = read_bounded_asset_file(&path) else {
@@ -141,7 +62,7 @@ pub(crate) fn autoload_symbol_ref(
     if let Some(stem) = sym_ref.strip_suffix(".sch") {
         autoload_symbol_ref(session, &format!("{stem}.sym"), search_dirs, loaded_files)?;
     }
-    let Some(path) = find_asset_file(search_dirs, sym_ref) else {
+    let Some(path) = search_dirs.find(sym_ref) else {
         return Ok(());
     };
     let Ok(text) = read_bounded_asset_file(&path) else {
@@ -158,7 +79,7 @@ pub(crate) fn autoload_symbol_ref(
 
 pub(crate) fn autoload_referenced_symbols(
     session: &mut Session,
-    search_dirs: &[PathBuf],
+    search_dirs: &AssetSearch,
     loaded_files: &mut BTreeSet<String>,
 ) -> Result<(), String> {
     let refs_val = session
@@ -183,7 +104,7 @@ pub(crate) fn autoload_referenced_symbols(
 pub(crate) fn preload_symbols_from_commands(
     session: &mut Session,
     commands: &[(String, Value)],
-    search_dirs: &[PathBuf],
+    search_dirs: &AssetSearch,
     loaded_files: &mut BTreeSet<String>,
 ) -> Result<(), String> {
     for (cmd_id, params) in commands {
@@ -217,7 +138,7 @@ pub(crate) fn preload_symbols_from_commands(
 
 pub(crate) fn autoload_subcircuit_for_instance(
     session: &mut Session,
-    search_dirs: &[PathBuf],
+    search_dirs: &AssetSearch,
     inst_name: &str,
     loaded_files: &mut BTreeSet<String>,
 ) -> Result<(), String> {
@@ -255,7 +176,7 @@ pub(crate) fn autoload_subcircuit_for_instance(
         if loaded_files.len() >= MAX_AUTOLOAD_FILES {
             break;
         }
-        if let Some(path) = find_asset_file(search_dirs, &candidate)
+        if let Some(path) = search_dirs.find(&candidate)
             && loaded_files.insert(format!("sch:{candidate}"))
             && let Ok(text) = read_bounded_asset_file(&path)
         {
@@ -274,7 +195,7 @@ pub(crate) fn autoload_subcircuit_for_instance(
 fn autoload_symbols_for_sheet(
     target: &mut Session,
     probe: &Session,
-    search_dirs: &[PathBuf],
+    search_dirs: &AssetSearch,
     loaded_files: &mut BTreeSet<String>,
 ) -> Result<(), String> {
     let refs_val = probe
@@ -296,7 +217,7 @@ fn autoload_symbols_for_sheet(
 
 pub(crate) fn autoload_hierarchy_for_netlist(
     session: &mut Session,
-    search_dirs: &[PathBuf],
+    search_dirs: &AssetSearch,
     loaded_files: &mut BTreeSet<String>,
 ) -> Result<(), String> {
     let mut pending_sheets: Vec<(String, String)> = Vec::new();
@@ -341,7 +262,7 @@ pub(crate) fn autoload_hierarchy_for_netlist(
 
 fn queue_subcircuit_candidates(
     insts_val: &Value,
-    search_dirs: &[PathBuf],
+    search_dirs: &AssetSearch,
     loaded_files: &mut BTreeSet<String>,
     pending: &mut Vec<(String, String)>,
 ) {
@@ -371,7 +292,7 @@ fn queue_subcircuit_candidates(
             candidates.push(format!("{stem}.fsch"));
         }
         for candidate in candidates {
-            if let Some(path) = find_asset_file(search_dirs, &candidate)
+            if let Some(path) = search_dirs.find(&candidate)
                 && loaded_files.insert(format!("sch:{candidate}"))
                 && let Ok(text) = read_bounded_asset_file(&path)
             {
@@ -405,7 +326,7 @@ pub(crate) fn open_session_from_file(
     input: &Path,
     lib_dirs: &[PathBuf],
     descend_path: &[String],
-) -> Result<(Session, Vec<PathBuf>, BTreeSet<String>), String> {
+) -> Result<(Session, AssetSearch, BTreeSet<String>), String> {
     open_session_from_file_with_project(input, lib_dirs, descend_path, None, None, false)
 }
 
@@ -416,7 +337,7 @@ pub(crate) fn open_session_from_file_with_project(
     rc_override: Option<&Path>,
     toml_override: Option<&Path>,
     no_rcfile: bool,
-) -> Result<(Session, Vec<PathBuf>, BTreeSet<String>), String> {
+) -> Result<(Session, AssetSearch, BTreeSet<String>), String> {
     let text = read_bounded_asset_file(input)
         .map_err(|e| format!("failed to read {}: {e}", input.display()))?;
     let doc_name = input
@@ -453,6 +374,13 @@ pub(crate) fn open_session_from_file_with_project(
     ))));
 
     let search_dirs = build_search_dirs(Some(input), &effective_lib_dirs);
+    session.set_include_dirs(
+        search_dirs
+            .dirs()
+            .into_iter()
+            .map(Path::to_path_buf)
+            .collect(),
+    );
     let mut loaded_files = BTreeSet::new();
     autoload_referenced_symbols(&mut session, &search_dirs, &mut loaded_files)?;
 

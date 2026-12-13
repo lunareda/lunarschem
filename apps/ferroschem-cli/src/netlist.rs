@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! `ferroschem-cli netlist` subcommand and reusable SPICE netlist helper.
 
+use ferroschem_files::AssetSearch;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
@@ -204,7 +205,7 @@ pub(crate) fn parse_netlist_args(args: &[String]) -> Result<NetlistCliArgs, Stri
 
 pub(crate) fn netlist_session(
     session: &mut Session,
-    search_dirs: &[PathBuf],
+    search_dirs: &AssetSearch,
     loaded_files: &mut BTreeSet<String>,
     opts: &SpiceExportOpts,
 ) -> Result<Value, String> {

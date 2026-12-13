@@ -153,6 +153,7 @@ pub(crate) use design_files::{
     autoload_referenced_symbols, autoload_subcircuit_sheets, read_bounded_utf8,
 };
 use design_files::{design_search_dirs, read_bounded_bytes, write_sheet_files};
+use ferroschem_files::AssetSearch;
 
 /// The tab holding the file at `path`, however either path is spelled.
 fn find_open_file(ui: &FerroSchemUi, path: &Path) -> Option<usize> {
@@ -209,6 +210,14 @@ pub(crate) fn load_file_into_ui(
     }
 
     let search_dirs = design_search_dirs(ui, path, lib_dirs);
+    ui.session.set_include_dirs(
+        search_dirs
+            .dirs()
+            .into_iter()
+            .map(Path::to_path_buf)
+            .collect(),
+    );
+    ui.session.sheet_sources.clear();
     let mut loaded = BTreeSet::new();
     autoload_referenced_symbols(ui, &search_dirs, &mut loaded)?;
     autoload_subcircuit_sheets(ui, &search_dirs, &mut loaded)?;
@@ -307,7 +316,7 @@ pub(crate) fn process_platform_requests_with_env(
                 text,
                 sheets,
                 ..
-            } => match write_sheet_files(ui, Path::new(&path), lib_dirs, &sheets)
+            } => match write_sheet_files(ui, Path::new(&path), &sheets)
                 .and_then(|()| write_output_file(Path::new(&path), text.as_bytes()))
             {
                 Ok(()) => {
@@ -330,7 +339,7 @@ pub(crate) fn process_platform_requests_with_env(
                     let path_str = path.to_string_lossy().into_owned();
                     let format = infer_export_format(&path_str);
                     let written = ui.export_tab_text(tab_id, format).and_then(|text| {
-                        write_sheet_files(ui, &path, lib_dirs, &sheets)?;
+                        write_sheet_files(ui, &path, &sheets)?;
                         write_output_file(&path, text.as_bytes())
                     });
                     match written {
@@ -449,22 +458,22 @@ pub(crate) fn process_platform_requests_with_env(
                     })?;
                     let name = file_name_from_path(&path.to_string_lossy()).to_owned();
                     ui.deliver_script_file_and_run(&name, &code);
-                    let mut search_dirs = Vec::new();
-                    if let Some(parent) = path.parent()
-                        && !parent.as_os_str().is_empty()
-                    {
-                        search_dirs.push(parent.to_path_buf());
-                    }
-                    if let Some(doc_parent) = ui
+                    // The design's folder is the sheet's; the script's own folder is
+                    // searched after the libraries.
+                    let script_dir = path.parent().filter(|p| !p.as_os_str().is_empty());
+                    let doc_dir = ui
                         .source_path
                         .as_deref()
                         .and_then(|p| Path::new(p).parent())
                         .filter(|p| !p.as_os_str().is_empty())
-                    {
-                        search_dirs.push(doc_parent.to_path_buf());
-                        search_dirs.extend(ui.session.resolve_project_lib_dirs(doc_parent));
-                    }
-                    search_dirs.extend(lib_dirs.iter().cloned());
+                        .map(Path::to_path_buf);
+                    let mut library = doc_dir
+                        .as_deref()
+                        .map(|dir| ui.session.resolve_project_lib_dirs(dir))
+                        .unwrap_or_default();
+                    library.extend(lib_dirs.iter().cloned());
+                    library.extend(script_dir.map(Path::to_path_buf));
+                    let search_dirs = AssetSearch::new(doc_dir.as_deref().or(script_dir), &library);
                     let mut loaded = BTreeSet::new();
                     autoload_referenced_symbols(ui, &search_dirs, &mut loaded)?;
                     Ok(())

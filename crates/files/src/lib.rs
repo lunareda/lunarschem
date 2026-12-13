@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Replacing a file so that a crash or a full disk leaves either the old
-//! content or the new one. Used by the native hosts (desktop and CLI) for
-//! every design file they write; the web build has no file system.
+//! content or the new one, and finding the files a design names
+//! ([`search`]). Used by the native hosts (desktop and CLI) for every design
+//! file they read or write; the web build has no file system.
 #![deny(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -14,6 +15,9 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+
+pub mod search;
+pub use search::AssetSearch;
 
 /// Links followed before a path is taken to be a loop.
 const MAX_LINKS: usize = 40;

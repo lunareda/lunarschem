@@ -6,7 +6,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use ferroschem_engine::{Session, base64};
-use ferroschem_sim::NativeNgspiceBackend;
+use ferroschem_sim::{MAX_TIMEOUT_MS as MAX_SIM_TIMEOUT_MS, NativeNgspiceBackend};
 use serde_json::{Map, Value, json};
 
 use crate::assets::{infer_render_format, write_file_with_dirs};
@@ -111,14 +111,22 @@ fn simulate(
     {
         params.insert("working_dir".to_owned(), json!(dir.display().to_string()));
     }
+    let mut config = Map::new();
     if let Some(tran) = flags.one("tran") {
         let (step, stop) = tran
             .split_once(',')
             .ok_or("`--tran` needs step,stop such as 10p,20n")?;
-        params.insert(
-            "config".to_owned(),
-            json!({ "mode": "tran", "tran": { "step": step, "stop": stop } }),
-        );
+        config.insert("mode".to_owned(), json!("tran"));
+        config.insert("tran".to_owned(), json!({ "step": step, "stop": stop }));
+    }
+    // `--timeout` also limits each of the two simulation runs, up to the
+    // simulator's own ceiling.
+    if let Some(seconds) = flags.number("timeout")?.filter(|s| *s > 0.0) {
+        let ms = (seconds * 1_000.0).clamp(100.0, MAX_SIM_TIMEOUT_MS as f64) as u64;
+        config.insert("timeout_ms".to_owned(), json!(ms));
+    }
+    if !config.is_empty() {
+        params.insert("config".to_owned(), Value::Object(config));
     }
     let mut ports = Map::new();
     for pair in flags.all("port") {

@@ -112,6 +112,10 @@ pub enum EngineError {
 pub struct Session {
     pub document: Document,
     pub document_name: Option<String>,
+    /// The file each subcircuit sheet was loaded from, by the name the
+    /// hierarchy uses for it. Kept by the host that read the files, which saves
+    /// an edited sheet back to the same file; no command reads or sets it.
+    pub sheet_sources: BTreeMap<String, String>,
     pub library: MemoryLibrary,
     external_symbols: MemoryLibrary,
     generator_scripts: BTreeMap<String, String>,
@@ -173,6 +177,7 @@ impl Default for Session {
         Self {
             document,
             document_name: None,
+            sheet_sources: BTreeMap::new(),
             library: MemoryLibrary::new(),
             external_symbols: MemoryLibrary::new(),
             generator_scripts: BTreeMap::new(),
@@ -267,6 +272,12 @@ impl Session {
         self.library_provider = provider;
         self.external_symbols = MemoryLibrary::new();
         self.bump_revision();
+    }
+
+    /// Set the folders, first to last, where a file that an included cell names
+    /// without a full path is looked for.
+    pub fn set_include_dirs(&mut self, dirs: Vec<std::path::PathBuf>) {
+        self.script_runtime.include_dirs = dirs;
     }
 
     /// Read-only view of the active canonical [`ferroschem_script::ProjectConfig`].
