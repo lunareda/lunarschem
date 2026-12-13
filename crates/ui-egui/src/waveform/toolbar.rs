@@ -240,7 +240,7 @@ pub(crate) fn show_waveform_toolbar(
             let ov_resp = tool(
                 ui,
                 IconId::Upload,
-                "Overlay .raw... Append an external .raw file as a corner overlay",
+                "Overlay file... Append a .raw, .vcd or .fst file as a corner overlay",
                 false,
                 true,
                 color,

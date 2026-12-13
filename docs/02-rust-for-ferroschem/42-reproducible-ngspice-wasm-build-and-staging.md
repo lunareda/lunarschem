@@ -13,7 +13,7 @@ When compiling a classic C simulator with **Emscripten** (`emcc`), four build ch
    - Disabling OpenMP avoids `SharedArrayBuffer` / pthreads, which would require special `COOP`/`COEP` HTTP headers that static hosts often cannot set. Keeping `ngspice` single-threaded inside a **Web Worker** keeps the UI responsive without header restrictions.
 2. **Standard SPICE physics plus XSPICE code models (`--disable-cider --disable-osdi`):**
    - Standard SPICE already includes passives, dependent/behavioral sources, diodes, BJTs, JFETs, and IC MOSFET models (`BSIM3`, `BSIM4`, `BSIMSOI`, `EKV`, `HiSIM`).
-   - Until M11B phase 1B the build also passed `--disable-xspice`. It now builds XSPICE, with the `.cm` libraries as side modules loaded on demand; [chapter 82](./82-xspice-code-models-in-webassembly.md) explains how.
+   - Until M11B phase 1B the build also passed `--disable-xspice`. It now builds XSPICE, with the `.cm` libraries as side modules loaded on demand; [chapter 84](./84-xspice-code-models-in-webassembly.md) explains how.
 3. **`MODULARIZE=1` + `INVOKE_RUN=0` + `EXIT_RUNTIME=0`:**
    - Wraps `ngspice.js` into a reusable `createNgspice()` factory instead of auto-running on load. Each simulation creates a fresh WASM instance, writes `/work/deck.cir` into Emscripten's in-memory **`MEMFS`**, calls `callMain(["-b", "-r", "/work/out.raw", "/work/deck.cir"])`, and reads `/work/out.raw` back out—preventing stale C global state across runs.
 4. **Separate `./configure` from Emscripten `-s` link flags:**

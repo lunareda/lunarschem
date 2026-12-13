@@ -29,6 +29,7 @@ fn ramp(high: f64, rise: f64) -> Plot {
         corner: None,
         source_points: None,
         downsampled: false,
+        digital: Vec::new(),
     }
 }
 

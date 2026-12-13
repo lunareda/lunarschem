@@ -1,4 +1,4 @@
-# Chapter 82: XSPICE Code Models in WebAssembly
+# Chapter 84: XSPICE Code Models in WebAssembly
 
 Code: `scripts/build-ngspice-wasm.sh`, `scripts/ngspice-wasm-exports.cjs`,
 `scripts/ngspice-wasm-worker-test.cjs`, `apps/ferroschem-web/sim/ngspice_worker.js`,

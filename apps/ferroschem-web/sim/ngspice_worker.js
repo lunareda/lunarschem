@@ -30,7 +30,7 @@ function ensureFactory() {
       throw new Error(
         "ngspice-wasm runtime (./sim/ngspice.wasm) is not staged in this build (" +
           detail +
-          "). Run `cargo xtask ngspice-wasm && cargo xtask web`, switch to Local Bridge (sim-bridge), or use Import .raw."
+          "). Run `cargo xtask ngspice-wasm && cargo xtask web`, switch to Local Bridge (sim-bridge), or use Import waveforms."
       );
     }
     if (typeof createNgspice !== "function") {

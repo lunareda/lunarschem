@@ -1,4 +1,4 @@
-# Chapter 81: Reading HDL Headers and Simulator Messages
+# Chapter 83: Reading HDL Headers and Simulator Messages
 
 Code: `crates/hdl`. Decision: [ADR 0024](../../plan/adr/0024-digital-and-mixed-signal-simulation.md).
 Plan: [digital and mixed-signal simulation](../../plan/digital-sim.md), phases 0 and 1.

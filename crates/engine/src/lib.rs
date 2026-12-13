@@ -73,6 +73,7 @@ pub use review::{BatchStep, MAX_STAGED_PROPOSALS, StagedProposal};
 pub use search::FindMatch;
 pub use selection::{SelectionMode, SelectionSet};
 pub use sim::describe_connectivity;
+pub use simulation::wave_load::{MAX_WAVE_FILE_BYTES, WaveFormat};
 
 #[derive(Debug, thiserror::Error)]
 pub enum EngineError {
@@ -94,6 +95,8 @@ pub enum EngineError {
     Verify(#[from] ferroschem_verify::VerifyError),
     #[error("waveform error: {0}")]
     Waveform(#[from] ferrowave::WaveformError),
+    #[error("cannot read the waveform file: {0}")]
+    WaveFile(String),
 }
 
 /// An open design, its symbol/subcircuit library, canonical selection, undo history,
@@ -755,6 +758,7 @@ impl Session {
             "sim.prepare" => self.cmd_sim_prepare(params),
             "sim.run" => self.cmd_sim_run(params),
             "sim.load_raw" => self.cmd_sim_load_raw(params),
+            "wave.load" => self.cmd_wave_load(params),
             "sim.clear" => Ok(self.cmd_sim_clear()),
             "sim.corners.list" => self.cmd_sim_corners_list(),
             "sim.corners.set" => self.cmd_sim_corners_set(params),

@@ -238,6 +238,10 @@ and simulation runner.
 - The app opens `.fst` files.
 
 ## Step 9: FerroSchem picks up the readers (FerroSchem)
+Done on `feat/wave-load-vcd-fst` (2026-12-13), against tag `v0.3.0`: FerroWave shipped both
+readers in that one tag, so there is no `v0.4.0`. `path` is read only outside the browser.
+The plan as written:
+
 One commit after FerroWave tags `v0.4.0`:
 - Bump the FerroWave tag and add `ferrowave-vcd` and `ferrowave-fst` as git dependencies.
 - A new engine command `wave.load` (`path` or `bytes`; `format`: auto by extension, `raw`, `vcd`
@@ -289,7 +293,7 @@ that is set up. The live ngspice and PDK tests stay out of CI, as they skip when
 | 5: git dependency | FerroSchem | | ask the user |
 | 6: standalone app | FerroWave | `v0.2.0` | |
 | 7: VCD reader | FerroWave | `v0.3.0` | |
-| 8: FST reader | FerroWave | `v0.4.0` | |
+| 8: FST reader | FerroWave | `v0.3.0` (with step 7) | |
 | 9: FerroSchem uses the readers | FerroSchem | | ask the user |
 
 FerroWave work goes on its `main`, one commit per step. FerroSchem work goes on

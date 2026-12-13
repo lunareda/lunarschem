@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use ferroschem_sim::SimRequest;
 use ferroschem_ui_egui::{
-    AppView, FerroSchemUi, NativeLibraryProvider, NetlistExportFormat, PlatformRequest,
+    AppView, FerroSchemUi, NativeLibraryProvider, NetlistExportFormat, PlatformRequest, WaveFormat,
     builtin_samples, file_name_from_path, infer_export_format,
 };
 
@@ -107,8 +107,11 @@ impl FileDialogProvider for NativeFileDialogs {
 
     fn pick_open_raw(&self) -> Option<PathBuf> {
         rfd::FileDialog::new()
-            .set_title("Import SPICE .raw Waveforms")
+            .set_title("Import Waveforms")
+            .add_filter("Waveforms (.raw, .vcd, .fst)", &["raw", "vcd", "fst"])
             .add_filter("SPICE Raw Waveforms", &["raw"])
+            .add_filter("Value Change Dump", &["vcd"])
+            .add_filter("Fast Signal Trace", &["fst"])
             .pick_file()
     }
 
@@ -425,6 +428,16 @@ pub(crate) fn process_platform_requests_with_env(
             }
             PlatformRequest::TestSimBridge { .. } => Ok(()),
             PlatformRequest::ImportRawFile { tab_id, append } => match dialogs.pick_open_raw() {
+                // VCD and FST files are read whole by `wave.load`; `.raw` files are streamed.
+                Some(path)
+                    if matches!(
+                        WaveFormat::from_file_name(&path.to_string_lossy()),
+                        Some(WaveFormat::Vcd | WaveFormat::Fst)
+                    ) =>
+                {
+                    ui.deliver_wave_path_to(tab_id, &path.to_string_lossy(), append);
+                    Ok(())
+                }
                 Some(path) => match File::open(&path) {
                     Ok(file) => {
                         let name = file_name_from_path(&path.to_string_lossy()).to_owned();
