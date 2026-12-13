@@ -52,6 +52,7 @@ use crate::checks::erc::ErcPanelState;
 use crate::checks::find_replace::FindReplaceState;
 use crate::components::panel::{FloatingId, PanelId, PanelLayout, WindowGeometry};
 use crate::components::toast::ToastStack;
+use crate::digital::state::DigitalUiState;
 use crate::home::samples::{BuiltinSample, builtin_samples};
 use crate::home::thumbs::HomeUiState;
 use crate::inspector::symbol::{SymbolInspectorDrafts, sync_symbol_inspector_drafts};
@@ -174,6 +175,8 @@ pub struct FerroSchemUi {
     pub web_sim: Option<WebSimConfig>,
     pub python_runner: PythonRunnerUiState,
     pub script_console: ScriptConsoleUiState,
+    /// The Digital panel: Verilog and VHDL sources and their runs.
+    pub digital: DigitalUiState,
     pub waveform_ui: WaveformUiState,
     /// Saved waveform views per design path (phase 8), kept in the app's settings.
     pub waveform_views:
@@ -336,6 +339,7 @@ impl FerroSchemUi {
             web_sim: None,
             python_runner: PythonRunnerUiState::default(),
             script_console: ScriptConsoleUiState::default(),
+            digital: DigitalUiState::default(),
             waveform_ui: WaveformUiState::default(),
             waveform_views: std::collections::BTreeMap::new(),
             recent_docs: Vec::new(),

@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 
 use ferroschem_core::Document;
 use ferroschem_ui_egui::{
-    AppView, FerroSchemUi, NetlistExportFormat, SheetFile, file_name_from_path,
+    AppView, FerroSchemUi, NetlistExportFormat, OpenedHdlFile, SheetFile, file_name_from_path,
 };
 
 /// Hard cap (16 MiB) on a single schematic/symbol file loaded in the browser,
@@ -333,6 +333,11 @@ impl WebFileIoHost {
         self.dispatch_action(WebFileAction::OpenScriptDialog);
     }
 
+    /// Dispatch a browser text file picker for a Digital panel source.
+    pub fn dispatch_open_hdl_dialog(&self) {
+        self.dispatch_action(WebFileAction::OpenHdlDialog);
+    }
+
     /// Dispatch a browser binary Blob download for `.raw`, `.svg`, or `.png` artifacts.
     pub fn dispatch_download_bytes(&self, filename: String, mime: String, bytes: Vec<u8>) {
         self.dispatch_action(WebFileAction::DownloadBytes {
@@ -366,6 +371,20 @@ impl WebFileIoHost {
                     append,
                 } => {
                     ui.deliver_raw_import_to(tab_id, &file_name, &bytes, append, None);
+                }
+                WebFileEvent::HdlOpened { file } => {
+                    if file.bytes.len() > MAX_WEB_FILE_BYTES {
+                        ui.report_error(format!("`{}` is larger than 16 MiB", file.name));
+                        continue;
+                    }
+                    match String::from_utf8(file.bytes) {
+                        Ok(text) => ui.deliver_hdl_files(vec![OpenedHdlFile {
+                            path: file.name,
+                            text,
+                            disk_path: None,
+                        }]),
+                        Err(_) => ui.report_error(format!("`{}` is not UTF-8 text", file.name)),
+                    }
                 }
                 WebFileEvent::ScriptOpened { file } => {
                     if let Some(declared) = file.declared_size_bytes
@@ -500,7 +519,8 @@ impl WebFileIoHost {
                 }
                 WebFileAction::OpenDialog
                 | WebFileAction::OpenRawDialog { .. }
-                | WebFileAction::OpenScriptDialog => {
+                | WebFileAction::OpenScriptDialog
+                | WebFileAction::OpenHdlDialog => {
                     self.channel.push_event(WebFileEvent::Error(
                         "browser file picker is only available on wasm32 targets".to_owned(),
                     ));

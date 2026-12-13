@@ -12,6 +12,8 @@ use std::thread;
 use ferroschem_sim::{NativeNgspiceBackend, SimBackend, SimRequest};
 use ferroschem_ui_egui::{FerroSchemUi, SimDelivery};
 
+use super::hdl_host::DesktopHdlHost;
+
 struct SimWorkerEvent {
     run_id: u64,
     tab_id: u64,
@@ -25,6 +27,8 @@ pub(crate) struct DesktopSimHost {
     rx: mpsc::Receiver<SimWorkerEvent>,
     cancelled_runs: Arc<Mutex<BTreeSet<u64>>>,
     wake: Arc<Mutex<Box<dyn Fn() + Send + Sync>>>,
+    /// The Digital panel's checks and runs, woken the same way.
+    pub(crate) hdl: DesktopHdlHost,
 }
 
 impl DesktopSimHost {
@@ -41,12 +45,14 @@ impl DesktopSimHost {
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Self {
         let (tx, rx) = mpsc::channel();
+        let wake: Arc<Mutex<Box<dyn Fn() + Send + Sync>>> = Arc::new(Mutex::new(Box::new(wake)));
         Self {
             backend,
             tx,
             rx,
             cancelled_runs: Arc::new(Mutex::new(BTreeSet::new())),
-            wake: Arc::new(Mutex::new(Box::new(wake))),
+            hdl: DesktopHdlHost::new(Arc::clone(&wake)),
+            wake,
         }
     }
 
@@ -104,7 +110,7 @@ impl DesktopSimHost {
             ui.deliver_sim_result(ev.run_id, ev.tab_id, ev.outcome);
             count = count.saturating_add(1);
         }
-        count
+        count.saturating_add(self.hdl.pump(ui))
     }
 }
 

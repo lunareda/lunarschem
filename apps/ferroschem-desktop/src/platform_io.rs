@@ -45,6 +45,14 @@ pub(crate) trait FileDialogProvider {
     fn pick_save_plot(&self, suggested_name: &str, mime: &str) -> Option<PathBuf>;
     fn pick_open_script_file(&self) -> Option<PathBuf>;
     fn pick_open_python_script(&self) -> Option<PathBuf>;
+    /// Verilog or VHDL files for the Digital panel.
+    fn pick_open_hdl_files(&self) -> Vec<PathBuf> {
+        Vec::new()
+    }
+    /// Where to save a Digital panel source that has no file yet.
+    fn pick_save_hdl(&self, _suggested_name: &str) -> Option<PathBuf> {
+        None
+    }
 }
 
 /// Production desktop file-picker implementation backed by `rfd` (MIT).
@@ -149,9 +157,29 @@ impl FileDialogProvider for NativeFileDialogs {
             .add_filter("Python Scripts", &["py"])
             .pick_file()
     }
+
+    fn pick_open_hdl_files(&self) -> Vec<PathBuf> {
+        rfd::FileDialog::new()
+            .set_title("Open Verilog or VHDL")
+            .add_filter("Verilog and VHDL", HDL_EXTENSIONS)
+            .pick_files()
+            .unwrap_or_default()
+    }
+
+    fn pick_save_hdl(&self, suggested_name: &str) -> Option<PathBuf> {
+        rfd::FileDialog::new()
+            .set_title("Save Verilog or VHDL")
+            .set_file_name(suggested_name)
+            .add_filter("Verilog and VHDL", HDL_EXTENSIONS)
+            .save_file()
+    }
 }
 
+/// Files the Digital panel opens.
+const HDL_EXTENSIONS: &[&str] = &["v", "sv", "vh", "svh", "vhd", "vhdl"];
+
 mod design_files;
+pub(crate) mod hdl_files;
 pub(crate) use design_files::{
     autoload_referenced_symbols, autoload_subcircuit_sheets, read_bounded_utf8,
 };
@@ -426,6 +454,32 @@ pub(crate) fn process_platform_requests_with_env(
                 sim_host.cancel(run_id);
                 Ok(())
             }
+            PlatformRequest::RunHdl {
+                run_id,
+                tab_id,
+                lint,
+                request,
+            } => {
+                sim_host.hdl.dispatch(run_id, tab_id, lint, *request);
+                Ok(())
+            }
+            PlatformRequest::CancelHdl { run_id } => {
+                sim_host.hdl.cancel(run_id);
+                Ok(())
+            }
+            PlatformRequest::OpenHdlFilesDialog => {
+                hdl_files::open_picked(ui, &dialogs.pick_open_hdl_files())
+            }
+            PlatformRequest::LoadHdlProject {
+                dir,
+                sources,
+                include_dirs,
+            } => hdl_files::load_project(ui, Path::new(&dir), &sources, &include_dirs),
+            PlatformRequest::SaveHdlFile {
+                path,
+                disk_path,
+                text,
+            } => hdl_files::save(ui, dialogs, &path, disk_path, &text),
             PlatformRequest::TestSimBridge { .. } => Ok(()),
             PlatformRequest::ImportRawFile { tab_id, append } => match dialogs.pick_open_raw() {
                 // VCD and FST files are read whole by `wave.load`; `.raw` files are streamed.

@@ -1024,6 +1024,12 @@ pub enum ToolProbeStatus {
 }
 
 impl ToolProbeStatus {
+    /// [`Self::Checking`], for a snapshot saved before a row existed.
+    #[must_use]
+    pub const fn checking() -> Self {
+        Self::Checking
+    }
+
     /// Short badge label for UI pills.
     #[must_use]
     pub const fn label(&self) -> &'static str {
@@ -1075,6 +1081,9 @@ pub struct HostEnvironmentStatus {
     pub ngspice: ToolProbeStatus,
     pub openvaf: ToolProbeStatus,
     pub xspice_cc: ToolProbeStatus,
+    /// Icarus Verilog, Verilator and GHDL, for the Digital panel's runs.
+    #[serde(default = "ToolProbeStatus::checking")]
+    pub digital_sims: ToolProbeStatus,
     pub lua_sandbox: ToolProbeStatus,
     pub tcl_runtime: ToolProbeStatus,
     pub python_runtime: ToolProbeStatus,
@@ -1099,6 +1108,7 @@ impl HostEnvironmentStatus {
             ngspice: ToolProbeStatus::Checking,
             openvaf: ToolProbeStatus::Checking,
             xspice_cc: ToolProbeStatus::Checking,
+            digital_sims: ToolProbeStatus::Checking,
             lua_sandbox: ToolProbeStatus::Ready {
                 detail: "Built-in piccolo Lua 5.4 sandbox".to_owned(),
             },
@@ -1130,6 +1140,9 @@ impl HostEnvironmentStatus {
             },
             xspice_cc: ToolProbeStatus::Unavailable {
                 detail: "Desktop native C compiler only".to_owned(),
+            },
+            digital_sims: ToolProbeStatus::Unavailable {
+                detail: "Desktop app only for now".to_owned(),
             },
             lua_sandbox: ToolProbeStatus::Ready {
                 detail: "Built-in piccolo Lua 5.4 (in-browser)".to_owned(),

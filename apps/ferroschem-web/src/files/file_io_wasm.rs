@@ -188,6 +188,10 @@ export function ferroschem_fs_open_script(maxBytes) {
   return openSingleFileInput(".lua,.tcl", maxBytes);
 }
 
+export function ferroschem_fs_open_hdl(maxBytes) {
+  return openSingleFileInput(".v,.sv,.vh,.svh,.vhd,.vhdl", maxBytes);
+}
+
 function openSingleFileInput(acceptExt, maxBytes) {
   return new Promise((resolve, reject) => {
     const input = document.createElement("input");
@@ -430,6 +434,7 @@ extern "C" {
     fn ferroschem_fs_download_bytes(filename: &str, mime: &str, bytes: &[u8]);
     fn ferroschem_fs_open_raw(max_bytes: u32) -> js_sys::Promise;
     fn ferroschem_fs_open_script(max_bytes: u32) -> js_sys::Promise;
+    fn ferroschem_fs_open_hdl(max_bytes: u32) -> js_sys::Promise;
     fn ferroschem_fs_save_as(
         suggested_name: &str,
         is_symbol: bool,
@@ -576,6 +581,12 @@ pub(crate) fn dispatch(action: WebFileAction, channel: WebFileChannel) {
                 channel.push_event(event);
             });
         }
+        WebFileAction::OpenHdlDialog => {
+            spawn_local(async move {
+                let event = run_open_hdl_dialog().await;
+                channel.push_event(event);
+            });
+        }
         WebFileAction::DownloadBytes {
             filename,
             mime,
@@ -650,6 +661,37 @@ async fn run_open_script_dialog() -> WebFileEvent {
             bytes,
             handle_id: None,
             declared_size_bytes,
+        },
+    }
+}
+
+async fn run_open_hdl_dialog() -> WebFileEvent {
+    let promise = ferroschem_fs_open_hdl(MAX_WEB_FILE_BYTES as u32);
+    let val = match JsFuture::from(promise).await {
+        Ok(v) => v,
+        Err(err) => return WebFileEvent::Error(format!("open source failed: {}", js_err(&err))),
+    };
+    if prop_bool(&val, "cancelled").unwrap_or(false) {
+        return WebFileEvent::Cancelled;
+    }
+    let Ok(item) = js_sys::Reflect::get(&val, &JsValue::from_str("file")) else {
+        return WebFileEvent::Error("open source returned invalid payload".to_owned());
+    };
+    let name = prop_string(&item, "name").unwrap_or_else(|| "source.v".to_owned());
+    if prop_bool(&item, "too_large").unwrap_or(false) {
+        return WebFileEvent::Error(format!("file `{name}` exceeds 16 MiB limit"));
+    }
+    let bytes = js_sys::Reflect::get(&item, &JsValue::from_str("bytes"))
+        .ok()
+        .and_then(|v| v.dyn_into::<js_sys::Uint8Array>().ok())
+        .map(|arr| arr.to_vec())
+        .unwrap_or_default();
+    WebFileEvent::HdlOpened {
+        file: WebPickedFile {
+            name,
+            bytes,
+            handle_id: None,
+            declared_size_bytes: None,
         },
     }
 }

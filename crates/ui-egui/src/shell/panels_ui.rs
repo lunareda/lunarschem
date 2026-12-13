@@ -18,6 +18,7 @@ use crate::components::panel::{
     show_floating_panel, show_full_panel, show_page_panel, spec,
 };
 use crate::components::toast::Severity;
+use crate::digital;
 use crate::inspector;
 use crate::library;
 use crate::netlist;
@@ -65,6 +66,7 @@ pub(super) const fn view(id: PanelId) -> &'static PanelView<FerroSchemUi> {
         PanelId::FindReplace => &checks::find_replace::VIEW,
         PanelId::SimSetup => &sim::panel::VIEW,
         PanelId::Assistant => &assistant::panel::VIEW,
+        PanelId::Digital => &digital::panel::VIEW,
     }
 }
 
@@ -92,7 +94,7 @@ pub(super) fn record_rect(layout: &mut ShellLayoutSnapshot, id: PanelId, rect: O
         PanelId::Waveforms => layout.waveform_rect = Some(rect),
         PanelId::SimSetup => layout.sim_drawer_rect = Some(rect),
         PanelId::Assistant => layout.assistant_panel_rect = Some(rect),
-        PanelId::Erc | PanelId::FindReplace => {}
+        PanelId::Erc | PanelId::FindReplace | PanelId::Digital => {}
     }
 }
 
@@ -292,6 +294,12 @@ impl FerroSchemUi {
     /// The panel shown instead of the document, if any.
     pub(crate) fn active_panel_tab(&self) -> Option<PanelId> {
         self.panels.active_tab(self.has_schematic())
+    }
+
+    /// The Digital sources are the tab in front, so Run in the top bar runs the testbench.
+    #[must_use]
+    pub fn digital_tab_active(&self) -> bool {
+        self.active_panel_tab() == Some(PanelId::Digital)
     }
 
     /// How the Waveform Viewer is shown right now, for the active document.

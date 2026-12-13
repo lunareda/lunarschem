@@ -113,6 +113,13 @@ pub(crate) fn show_environment_page(
                                 render_tool_row(ui, "OpenVAF (Verilog-A)", &env.openvaf, theme);
                                 ui.add_space(3.0);
                                 render_tool_row(ui, "XSPICE C Compiler", &env.xspice_cc, theme);
+                                ui.add_space(3.0);
+                                render_tool_row(
+                                    ui,
+                                    "Digital (Verilog, VHDL)",
+                                    &env.digital_sims,
+                                    theme,
+                                );
 
                                 if let Some(mode) = web_mode {
                                     ui.add_space(6.0);

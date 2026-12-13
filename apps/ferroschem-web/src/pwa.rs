@@ -150,6 +150,9 @@ pub fn derive_web_environment_status(
         xspice_cc: ToolProbeStatus::Unavailable {
             detail: "Desktop native C compiler only".to_owned(),
         },
+        digital_sims: ToolProbeStatus::Unavailable {
+            detail: "Desktop app only for now".to_owned(),
+        },
         lua_sandbox: ToolProbeStatus::Ready {
             detail: "Built-in piccolo Lua 5.4 (in-browser)".to_owned(),
         },

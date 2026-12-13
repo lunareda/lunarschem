@@ -188,6 +188,7 @@ impl FerroSchemUi {
             // Overlays drawn over the tab are kept inside the space below the top bar.
             let bounds = show_panel_tab(self, ctx, theme, id, layout);
             show_floating(self, ctx, theme, PanelId::ScriptConsole, bounds, layout);
+            show_floating(self, ctx, theme, PanelId::Digital, bounds, layout);
             show_pinned(self, ctx, theme, bounds, layout);
             restack_floating(self, ctx);
             show_command_palette(self, ctx, theme, bounds, layout);
@@ -245,6 +246,7 @@ impl FerroSchemUi {
         }
         show_floating(self, ctx, theme, PanelId::SimSetup, canvas, layout);
         show_floating(self, ctx, theme, PanelId::ScriptConsole, canvas, layout);
+        show_floating(self, ctx, theme, PanelId::Digital, canvas, layout);
         show_pinned(self, ctx, theme, canvas, layout);
         show_canvas_menu(self, ctx, theme, layout);
         show_command_palette(self, ctx, theme, canvas_rect_captured, layout);

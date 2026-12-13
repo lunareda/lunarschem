@@ -44,6 +44,9 @@ fn show_browser_body(
     );
 
     ui.add_space(6.0);
+    if crate::digital::browser::show_browser_section(ui_state, ui, theme, layout) {
+        ui.add_space(6.0);
+    }
     let shift_held = ui.input(|i| i.modifiers.shift);
     match &ui_state.session.document {
         Document::Schematic(sch) => {

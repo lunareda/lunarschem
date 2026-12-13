@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use ferroschem_assistant::{ProviderKind, SecretString};
 use ferroschem_render::ViewportRect;
+use ferroschem_ui_egui::digital::actions::RUNS_NEED_HOST;
 use ferroschem_ui_egui::{
     ActiveTool, AppView, CanvasPerfStats, CodeFontFamily, FerroSchemUi, HomeSection, PanelId,
     PersistenceStatus, PlatformRequest, ScriptLang, SimRunStatus, UiFontFamily, UiRubberbandMode,
@@ -506,6 +507,34 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
             }
             PlatformRequest::CancelSimulation { run_id } => {
                 hosts.sim.dispatch_cancel(run_id);
+            }
+            // Runs in the browser come with the Local Bridge; until then the panel does
+            // not ask for one, and an asked run is answered at once.
+            PlatformRequest::RunHdl {
+                run_id,
+                tab_id,
+                lint,
+                ..
+            } => {
+                ui.deliver_hdl_result(run_id, tab_id, lint, Err(RUNS_NEED_HOST.to_owned()));
+            }
+            PlatformRequest::CancelHdl { .. } => {}
+            PlatformRequest::OpenHdlFilesDialog => {
+                hosts.file.dispatch_open_hdl_dialog();
+            }
+            PlatformRequest::LoadHdlProject { .. } => {
+                ui.report_error(
+                    "Project sources are read by the desktop app; open the files instead",
+                );
+            }
+            PlatformRequest::SaveHdlFile { path, text, .. } => {
+                let name = path.rsplit('/').next().unwrap_or(&path).to_owned();
+                hosts.file.dispatch_download_bytes(
+                    name,
+                    "text/plain".to_owned(),
+                    text.clone().into_bytes(),
+                );
+                ui.mark_hdl_saved(&path, None, &text);
             }
             PlatformRequest::TestSimBridge { url } => {
                 hosts.sim.dispatch_health_check(url);

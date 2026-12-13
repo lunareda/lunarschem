@@ -20,6 +20,7 @@ pub mod assistant;
 pub mod canvas;
 mod checks;
 pub mod components;
+pub mod digital;
 pub mod home;
 pub mod inspector;
 pub mod library;
@@ -58,6 +59,8 @@ pub use components::panel::{
     WindowGeometry,
 };
 pub use components::toast::{MAX_TOASTS, Severity, ToastStack};
+pub use digital::actions::OpenedHdlFile;
+pub use digital::state::{DigitalFile, DigitalRunStatus, DigitalSimChoice, DigitalUiState};
 #[cfg(not(target_arch = "wasm32"))]
 pub use ferroschem_engine::NativeLibraryProvider;
 pub use ferroschem_engine::WaveFormat;

@@ -371,6 +371,23 @@ What this changes:
 - `hdl.*` commands other than `hdl.sim.status` are kept out of scripts, batches and the
   assistant, like `verify.*`.
 
+## Phase 3: screens (2026-12-13)
+- The source tab is the Digital panel in the `FullTab` place, not a new kind of document tab:
+  document tabs are schematic sessions with an engine session and undo history, and the sources
+  belong to the project. It shows in the tab strip beside the documents, can be docked or
+  floated, and holds the open files as tabs of its own.
+- The Digital setup (simulator, top module, dump format, end time, trust) sits in that tab above
+  the source rather than in Simulation Setup, so it is next to the files it runs.
+- The Run button in the top bar (and F5) runs the testbench when the Digital tab is in front, and
+  the schematic's simulation otherwise.
+- Message lines are underlined and tinted in the editor; there are no squiggles under single
+  words, since most messages give a line and not a column range.
+- The Browser lists the open sources once one is open or the project names some.
+- A file changed on disk reloads when it has no unsaved edits; otherwise the edits stay and
+  Reload from Disk appears.
+- On the web, files open one at a time and save by download; Check and Run say they need the
+  desktop app until phase 6 adds the Local Bridge.
+
 ## Tests
 Few and meaningful, as `AGENTS.md` asks:
 - **Phase 1:** Verilog headers in both port styles, VHDL entities with vectors and generics, parameters, buses, `` `include `` within the caps;

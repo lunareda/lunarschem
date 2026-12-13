@@ -130,6 +130,8 @@ pub(crate) fn collect_desktop_environment(cfg: &DesktopProbeConfig) -> HostEnvir
         },
     );
 
+    let digital_sims = digital_simulators();
+
     let tcl_runtime = match find_executable("tclsh") {
         Some(path) => ToolProbeStatus::Ready {
             detail: format!("Built-in sandbox + native {}", path.display()),
@@ -166,6 +168,7 @@ pub(crate) fn collect_desktop_environment(cfg: &DesktopProbeConfig) -> HostEnvir
         ngspice,
         openvaf,
         xspice_cc,
+        digital_sims,
         lua_sandbox: ToolProbeStatus::Ready {
             detail: "Built-in piccolo Lua 5.4 sandbox".to_owned(),
         },
@@ -178,6 +181,33 @@ pub(crate) fn collect_desktop_environment(cfg: &DesktopProbeConfig) -> HostEnvir
         probing: false,
         last_checked_label: Some(cfg.reason_label.clone()),
     }
+}
+
+/// The digital simulators found, with their versions; ready when one is.
+fn digital_simulators() -> ToolProbeStatus {
+    let mut found = Vec::new();
+    let mut missing = Vec::new();
+    for backend in ferroschem_hdl::native::native_backends() {
+        let name = match backend.simulator() {
+            ferroschem_hdl::Simulator::Icarus => "Icarus Verilog",
+            ferroschem_hdl::Simulator::Verilator => "Verilator",
+            ferroschem_hdl::Simulator::Ghdl => "GHDL",
+        };
+        match backend.version() {
+            Ok(version) => found.push(truncate_detail(&format!("{name} {version}"))),
+            Err(_) => missing.push(name),
+        }
+    }
+    if found.is_empty() {
+        return ToolProbeStatus::Unavailable {
+            detail: "Icarus Verilog, Verilator and GHDL not found on PATH".to_owned(),
+        };
+    }
+    let mut detail = found.join(" · ");
+    if !missing.is_empty() {
+        detail.push_str(&format!(" · not found: {}", missing.join(", ")));
+    }
+    ToolProbeStatus::Available { detail }
 }
 
 fn probe_first_line(bin: &Path, args: &[&str]) -> Option<String> {

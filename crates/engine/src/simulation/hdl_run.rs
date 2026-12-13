@@ -93,13 +93,19 @@ impl Session {
         })
     }
 
+    /// The run `hdl.sim.run` (`run`) or `hdl.lint` would start with these parameters, for a
+    /// host that starts it on a worker of its own. The editor's Digital panel uses this.
+    pub fn hdl_prepare(&self, params: &Value, run: bool) -> Result<HdlRequest, EngineError> {
+        let sources = self.hdl_sources(params)?;
+        self.hdl_request(params, sources, run)
+    }
+
     fn hdl_execute(
         &mut self,
         params: &Value,
         run: bool,
     ) -> Result<(HdlRequest, HdlOutput), EngineError> {
-        let sources = self.hdl_sources(params)?;
-        let request = self.hdl_request(params, sources, run)?;
+        let request = self.hdl_prepare(params, run)?;
         let backend = self.hdl_backend(request.simulator)?;
         self.hdl_cancel.store(false, Ordering::SeqCst);
         let output = if run {

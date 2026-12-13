@@ -3,6 +3,8 @@
 
 pub(crate) mod assistant_host;
 pub(crate) mod env_probe;
+pub(crate) mod hdl_host;
+pub(crate) mod hdl_watch;
 pub(crate) mod python_host;
 pub(crate) mod recent_host;
 pub(crate) mod sim_host;

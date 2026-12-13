@@ -1,0 +1,300 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! What the Digital panel asks of the host, and what the host sends back.
+//!
+//! A check or run is prepared here with `Session::hdl_prepare`, the same
+//! request `hdl.lint` and `hdl.sim.run` build, and started by the host on a
+//! worker of its own, so the editor keeps drawing while the simulator works.
+
+use ferroschem_hdl::{HdlOutput, Severity};
+use serde_json::{Value, json};
+
+use crate::app::FerroSchemUi;
+use crate::app::tabs::PlatformRequest;
+use crate::components::panel::PanelId;
+use crate::digital::state::{DigitalRunStatus, ModuleEntry};
+
+/// What a web page tells a user who asks for a run there.
+pub const RUNS_NEED_HOST: &str =
+    "Digital runs need the desktop app for now; in the browser they come with the Local Bridge";
+
+/// A file the host read for the Digital panel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenedHdlFile {
+    /// Project-relative path, or the file's name when it has no project.
+    pub path: String,
+    pub text: String,
+    /// Where the host read it, so it can be saved back.
+    pub disk_path: Option<String>,
+}
+
+impl FerroSchemUi {
+    /// Tell the panel whether the host can start the digital simulators.
+    pub fn set_digital_runs_available(&mut self, available: bool) {
+        self.digital.runs_available = available;
+    }
+
+    /// Ask the host for files to open.
+    pub fn request_open_hdl_files(&mut self) {
+        self.platform_requests
+            .push(PlatformRequest::OpenHdlFilesDialog);
+    }
+
+    /// The folder of the loaded `ferroschem.toml`, when the document has a project.
+    #[must_use]
+    pub fn project_folder(&self) -> Option<String> {
+        self.session
+            .project_loaded_sources()
+            .iter()
+            .find(|src| {
+                src.rsplit(['/', '\\'])
+                    .next()
+                    .is_some_and(|name| name == "ferroschem.toml")
+            })
+            .map(|src| {
+                let cut = src.rfind(['/', '\\']).unwrap_or(0);
+                src.get(..cut).unwrap_or("").to_owned()
+            })
+            .filter(|dir| !dir.is_empty())
+    }
+
+    /// Ask the host to read the sources the project's `[digital]` patterns pick.
+    pub fn request_load_project_hdl(&mut self) {
+        let digital = &self.session.project_config().digital;
+        let Some(dir) = self.project_folder() else {
+            self.digital.status = DigitalRunStatus::Failed(
+                "Open a schematic from a project with a ferroschem.toml first".to_owned(),
+            );
+            return;
+        };
+        if digital.sources.is_empty() {
+            self.digital.status = DigitalRunStatus::Failed(
+                "The project's ferroschem.toml lists no [digital] sources".to_owned(),
+            );
+            return;
+        }
+        let request = PlatformRequest::LoadHdlProject {
+            dir,
+            sources: digital.sources.clone(),
+            include_dirs: digital.include_dirs.clone(),
+        };
+        self.platform_requests.push(request);
+    }
+
+    /// Open the files the host read, show the first, and open the panel.
+    pub fn deliver_hdl_files(&mut self, files: Vec<OpenedHdlFile>) {
+        let mut first = None;
+        let mut problems = Vec::new();
+        for file in files {
+            match self.digital.add_file(&file.path, file.text, file.disk_path) {
+                Ok(index) => {
+                    first.get_or_insert(index);
+                }
+                Err(e) => problems.push(e),
+            }
+        }
+        if let Some(index) = first {
+            self.digital.active = index;
+        }
+        if !problems.is_empty() {
+            self.report_error(problems.join("; "));
+        }
+        self.open_panel(PanelId::Digital);
+    }
+
+    /// Save the shown file.
+    pub fn request_save_hdl_file(&mut self) {
+        let Some(file) = self.digital.active_file() else {
+            return;
+        };
+        let request = PlatformRequest::SaveHdlFile {
+            path: file.path.clone(),
+            disk_path: file.disk_path.clone(),
+            text: file.text.clone(),
+        };
+        self.platform_requests.push(request);
+    }
+
+    /// The host wrote `text` for `path`, at `disk_path` when it knows where.
+    pub fn mark_hdl_saved(&mut self, path: &str, disk_path: Option<String>, text: &str) {
+        if let Some(file) = self.digital.files.iter_mut().find(|f| f.path == path) {
+            file.saved = text.to_owned();
+            if disk_path.is_some() {
+                file.disk_path = disk_path;
+            }
+        }
+    }
+
+    /// Check the sources (`lint`) or run the testbench with the panel's settings.
+    pub fn run_hdl(&mut self, lint: bool) {
+        if self.digital.is_running() {
+            return;
+        }
+        if !self.digital.runs_available {
+            self.digital.status = DigitalRunStatus::Failed(RUNS_NEED_HOST.to_owned());
+            return;
+        }
+        let request = self.digital.run_params().and_then(|params| {
+            self.session
+                .hdl_prepare(&params, !lint)
+                .map_err(|e| e.to_string())
+        });
+        let request = match request {
+            Ok(request) => request,
+            Err(message) => {
+                self.digital.status = DigitalRunStatus::Failed(message);
+                return;
+            }
+        };
+        self.digital.next_run_id = self.digital.next_run_id.wrapping_add(1);
+        let run_id = self.digital.next_run_id;
+        let tab_id = self.active_tab_id;
+        self.digital.status = DigitalRunStatus::Running {
+            run_id,
+            tab_id,
+            lint,
+        };
+        self.digital.diagnostics.clear();
+        self.platform_requests.push(PlatformRequest::RunHdl {
+            run_id,
+            tab_id,
+            lint,
+            request: Box::new(request),
+        });
+    }
+
+    /// Stop the check or run under way.
+    pub fn stop_hdl(&mut self) {
+        if let DigitalRunStatus::Running { run_id, .. } = self.digital.status {
+            self.platform_requests
+                .push(PlatformRequest::CancelHdl { run_id });
+            self.digital.status = DigitalRunStatus::Finished {
+                summary: "Stopped".to_owned(),
+                ok: false,
+            };
+        }
+    }
+
+    /// What a check or run started with [`PlatformRequest::RunHdl`] came to. A run that
+    /// was stopped or replaced is ignored. A clean run's waveform goes to the tab that
+    /// started it, and the Waveforms panel opens.
+    pub fn deliver_hdl_result(
+        &mut self,
+        run_id: u64,
+        tab_id: u64,
+        lint: bool,
+        outcome: Result<HdlOutput, String>,
+    ) {
+        if !matches!(self.digital.status, DigitalRunStatus::Running { run_id: id, .. } if id == run_id)
+        {
+            return;
+        }
+        let output = match outcome {
+            Ok(output) => output,
+            Err(message) => {
+                self.digital.status = DigitalRunStatus::Failed(message);
+                return;
+            }
+        };
+        let errors = output
+            .diagnostics
+            .iter()
+            .filter(|d| d.severity == Severity::Error)
+            .count();
+        let warnings = output
+            .diagnostics
+            .iter()
+            .filter(|d| d.severity == Severity::Warning)
+            .count();
+        let what = if lint { "Check" } else { "Run" };
+        let mut summary = if output.ok {
+            format!("{what} finished in {} ms", output.duration_ms)
+        } else {
+            format!("{what} failed")
+        };
+        if let Some(stop) = &output.stop {
+            summary.push_str(&format!(" ({stop})"));
+        }
+        summary.push_str(&format!(
+            ": {errors} error{}, {warnings} warning{}",
+            plural(errors),
+            plural(warnings)
+        ));
+        if output.cache_hit {
+            summary.push_str(", built earlier");
+        }
+        self.digital.status = DigitalRunStatus::Finished {
+            summary,
+            ok: output.ok,
+        };
+        self.digital.diagnostics = output.diagnostics;
+        self.digital.log = output.log;
+        if !lint && output.ok && !output.dump_bytes.is_empty() {
+            let extension = output.dump_format.map_or("vcd", |f| f.id());
+            let stem = self
+                .digital
+                .top
+                .clone()
+                .unwrap_or_else(|| "digital".to_owned());
+            let name = format!("{stem}.{extension}");
+            self.deliver_raw_import_to(tab_id, &name, &output.dump_bytes, false, None);
+        }
+    }
+
+    /// Read the modules the sources define again, when their text changed.
+    pub(crate) fn refresh_hdl_modules(&mut self) {
+        let key = self.digital.sources_key();
+        if self.digital.modules_key == Some(key) {
+            return;
+        }
+        self.digital.modules_key = Some(key);
+        self.digital.modules.clear();
+        self.digital.modules_error = None;
+        if self.digital.files.is_empty() {
+            return;
+        }
+        let params = json!({ "files": self.digital.files_param() });
+        match self.session.execute("hdl.sources.list", &params) {
+            Ok(listed) => {
+                let mut problems = Vec::new();
+                for source in listed["sources"].as_array().into_iter().flatten() {
+                    if let Some(error) = source["error"].as_str() {
+                        problems.push(format!(
+                            "{}: {error}",
+                            source["path"].as_str().unwrap_or("?")
+                        ));
+                    }
+                    for module in source["modules"].as_array().into_iter().flatten() {
+                        if let Some(name) = module["name"].as_str() {
+                            self.digital.modules.push(ModuleEntry {
+                                name: name.to_owned(),
+                                testbench: module["testbench"].as_bool().unwrap_or(false),
+                            });
+                        }
+                    }
+                }
+                if !problems.is_empty() {
+                    self.digital.modules_error = Some(problems.join("; "));
+                }
+            }
+            Err(e) => self.digital.modules_error = Some(e.to_string()),
+        }
+        // A top that is gone falls back to the testbench.
+        if let Some(top) = &self.digital.top
+            && !self.digital.modules.iter().any(|m| &m.name == top)
+        {
+            self.digital.top = None;
+        }
+    }
+
+    /// The `hdl.sources.list` answer for the open files, for a script or test.
+    pub fn hdl_sources_listing(&mut self) -> Result<Value, String> {
+        let params = json!({ "files": self.digital.files_param() });
+        self.session
+            .execute("hdl.sources.list", &params)
+            .map_err(|e| e.to_string())
+    }
+}
+
+const fn plural(n: usize) -> &'static str {
+    if n == 1 { "" } else { "s" }
+}
