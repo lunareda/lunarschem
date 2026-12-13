@@ -7,7 +7,8 @@
 
 /// Lines the simulator prints on every run, failed or not.
 const NOISE: &[&str] = &[
-    "/proc/meminfo",
+    // Memory and timing probes of system files, such as /proc/meminfo.
+    "/proc/",
     "compatibility mode",
     "******",
     "circuit:",
@@ -138,6 +139,7 @@ mod tests {
         let raw = "simulation execution failed: ngspice exited with code 1 without readable .raw \
                    (cannot open /tmp/run/out.raw: No such file or directory)\n\
                    Note: No compatibility mode selected!\n\
+                   Error: fopen('/proc/%d/statm') failed\n\
                    Error on line 7 or its substitute:\n\
                    .tran 0 40u\n\
                    TSTEP is invalid, must be greater than zero.\n\
@@ -151,5 +153,6 @@ mod tests {
         );
         assert!(summary.contains("(ngspice exited with code 1 without readable .raw)"));
         assert!(!summary.contains("/tmp/run"));
+        assert!(!summary.contains("statm"));
     }
 }

@@ -41,9 +41,14 @@ pub(crate) fn render_prefs_startup(
     layout.register_rect("prefs.startup.inspector", inspector.rect);
     let console = ui.checkbox(&mut startup.console, "Console open");
     layout.register_rect("prefs.startup.console", console.rect);
-    let fold = Select::new("prefs_startup_toolbar", &mut startup.toolbar)
-        .options(ToolbarFold::ALL.map(|f| (f, f.label())))
-        .width(220.0)
-        .show(ui);
+    let fold = ui
+        .horizontal(|ui| {
+            ui.label("Toolbar");
+            Select::new("prefs_startup_toolbar", &mut startup.toolbar)
+                .options(ToolbarFold::ALL.map(|f| (f, f.label())))
+                .width(220.0)
+                .show(ui)
+        })
+        .inner;
     layout.register_rect("prefs.startup.toolbar", fold.response.rect);
 }
