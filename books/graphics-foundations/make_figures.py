@@ -1,61 +1,18 @@
-#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Draw the book's figures as SVG. Geometry is computed with the formulas in the text."""
 
 from __future__ import annotations
 
 import math
-from html import escape
+import sys
 from pathlib import Path
 
-OUT = Path(__file__).resolve().parent / "images"
-BLUE, GREEN, RED, ORANGE, GREY, BLACK = "#0066CC", "#007A3D", "#CC1A1A", "#C86400", "#777777", "#000000"
-LBLUE, LGREEN, LGREY = "#EEF6FF", "#EEFBF3", "#EEEEEE"
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT.parent / "common"))
 
+from figures import BLACK, BLUE, GREEN, GREY, LBLUE, LGREEN, LGREY, ORANGE, RED, Fig  # noqa: E402
 
-class Fig:
-    def __init__(self, name: str, height: int) -> None:
-        self.name, self.h, self.parts = name, height, []
-
-    def rect(self, x, y, w, h, fill="none", stroke=BLACK, sw=2, rx=0, dash=None):
-        d = f' stroke-dasharray="{dash}"' if dash else ""
-        self.parts.append(f'<rect x="{x:.2f}" y="{y:.2f}" width="{w:.2f}" height="{h:.2f}" rx="{rx}" fill="{fill}" stroke="{stroke}" stroke-width="{sw}"{d}/>')
-
-    def line(self, a, b, stroke=BLACK, sw=2, dash=None, cap="round"):
-        d = f' stroke-dasharray="{dash}"' if dash else ""
-        self.parts.append(f'<line x1="{a[0]:.2f}" y1="{a[1]:.2f}" x2="{b[0]:.2f}" y2="{b[1]:.2f}" stroke="{stroke}" stroke-width="{sw}" stroke-linecap="{cap}"{d}/>')
-
-    def poly(self, pts, fill="none", stroke=BLACK, sw=2, closed=True, dash=None, opacity=1):
-        d = f' stroke-dasharray="{dash}"' if dash else ""
-        p = " ".join(f"{x:.2f},{y:.2f}" for x, y in pts)
-        self.parts.append(f'<{"polygon" if closed else "polyline"} points="{p}" fill="{fill}" stroke="{stroke}" stroke-width="{sw}" stroke-linejoin="round" opacity="{opacity}"{d}/>')
-
-    def dot(self, p, r=6, fill=BLACK, stroke="none", sw=0):
-        self.parts.append(f'<circle cx="{p[0]:.2f}" cy="{p[1]:.2f}" r="{r}" fill="{fill}" stroke="{stroke}" stroke-width="{sw}"/>')
-
-    def text(self, x, y, s, size=15, anchor="middle", bold=False, mono=False, fill=BLACK):
-        fam = "Courier New, monospace" if mono else "Helvetica, Arial, sans-serif"
-        w = ' font-weight="bold"' if bold else ""
-        self.parts.append(f'<text x="{x:.2f}" y="{y:.2f}" font-family="{fam}" font-size="{size}"{w} fill="{fill}" text-anchor="{anchor}">{escape(s)}</text>')
-
-    def arrow(self, a, b, stroke=BLACK, sw=2.5, head=10):
-        dx, dy = b[0] - a[0], b[1] - a[1]
-        n = math.hypot(dx, dy)
-        ux, uy = dx / n, dy / n
-        base = (b[0] - ux * head, b[1] - uy * head)
-        self.line(a, base, stroke, sw, cap="butt")
-        self.poly([b, (base[0] - uy * head * 0.45, base[1] + ux * head * 0.45),
-                   (base[0] + uy * head * 0.45, base[1] - ux * head * 0.45)], stroke, stroke, 0)
-
-    def panel(self, y, h, title, colour=BLACK, x=12, w=576):
-        self.rect(x, y, w, h, "#FFFFFF", colour, 2, 8)
-        if title:
-            self.text(x + 14, y + 25, title, 16, "start", True)
-
-    def save(self):
-        (OUT / f"{self.name}.svg").write_text(
-            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 {self.h}">\n'
-            f'<rect x="0" y="0" width="600" height="{self.h}" fill="#FFFFFF" stroke="none"/>\n' + "\n".join(self.parts) + "\n</svg>\n",
-            encoding="utf-8")
+OUT = ROOT / "images"
 
 
 # The formulas of chapters 4 and 5.
@@ -107,7 +64,7 @@ def pixels(f, x0, y0, cols, rows, size, a, b, half, numbers=True):
 
 
 def fig01():
-    f = Fig("fig01_vector_vs_raster", 560)
+    f = Fig(OUT, "fig01_vector_vs_raster", 560)
     f.panel(8, 200, "The description")
     X, Y = lambda x: 90 + x * 4.4, lambda y: 20 + y * 1.9
     f.line((X(10), Y(80)), (X(90), Y(30)), BLUE, 6)
@@ -119,7 +76,7 @@ def fig01():
 
 
 def fig02():
-    f = Fig("fig02_render_pipeline", 400)
+    f = Fig(OUT, "fig02_render_pipeline", 400)
     f.rect(110, 14, 380, 74, LBLUE, BLUE, 2.5, 8)
     f.text(300, 44, "Schematic", 18, bold=True); f.text(300, 70, "wires, symbols, properties")
     f.arrow((300, 88), (300, 128))
@@ -134,7 +91,7 @@ def fig02():
 
 
 def fig03():
-    f = Fig("fig03_coord_spaces", 700)
+    f = Fig(OUT, "fig03_coord_spaces", 700)
     body = [(-30, 0), (-20, 0), (-20, -8), (20, -8), (20, 8), (-20, 8), (-20, 0)]
     pin, inst = (30, 0), ((200, 140), 1, False)
     w = place(pin, *inst); off, z = (-150, -100), 2
@@ -164,7 +121,7 @@ def fig03():
 
 
 def fig04():
-    f = Fig("fig04_bbox_sentinel_bug", 560)
+    f = Fig(OUT, "fig04_bbox_sentinel_bug", 560)
     k = .26
     for y, title, box, col in ((8, "Starting from (0, 0, 0, 0)", (0, 0, 1000, 700), RED), (288, "Starting from nothing", (800, 500, 1000, 700), GREEN)):
         f.panel(y, 264, title)
@@ -180,7 +137,7 @@ def fig04():
 
 
 def fig08():
-    f = Fig("fig08_basis_vectors", 330)
+    f = Fig(OUT, "fig08_basis_vectors", 330)
     for x0, title, t in ((12, "Before", 0), (306, "After a quarter turn", 1)):
         f.panel(8, 314, title, x=x0, w=282)
         o, k = (x0 + 141, 178), 74
@@ -197,7 +154,7 @@ def fig08():
 
 
 def fig09():
-    f = Fig("fig09_flip_and_rotate", 470)
+    f = Fig(OUT, "fig09_flip_and_rotate", 470)
     flag = [(0, 0), (0, -2), (2, -1.5), (0, -1)]  # an asymmetric flag on a pole
     tip = (2, -1.5)
     steps = {"Flip, then turn": [lambda p: p, lambda p: place(p, flip=True), lambda p: place(p, turns=1, flip=True)],
@@ -218,7 +175,7 @@ def fig09():
 
 
 def fig10():
-    f = Fig("fig10_arc_cardinal_bbox", 280)
+    f = Fig(OUT, "fig10_arc_cardinal_bbox", 280)
     for x0, title, col in ((12, "Ends only", RED), (306, "Ends and the top", GREEN)):
         f.panel(8, 264, title, x=x0, w=282)
         c, r = (x0 + 141, 208), 120
@@ -236,7 +193,7 @@ def fig10():
 
 
 def fig11():
-    f = Fig("fig11_point_to_segment", 300)
+    f = Fig(OUT, "fig11_point_to_segment", 300)
     a, b = (170, 210), (430, 150)
     f.line(a, b, BLUE, 7)
     f.text(a[0] - 6, a[1] + 28, "A, t = 0", 15); f.text(b[0] + 8, b[1] + 28, "B, t = 1", 15)
@@ -249,7 +206,7 @@ def fig11():
 
 
 def fig11b():
-    f = Fig("fig11b_arc_tessellation", 520)
+    f = Fig(OUT, "fig11b_arc_tessellation", 520)
     f.panel(8, 246, "Chords")
     c, r, step = (300, 400), 310, 40
     chord = [on_arc(c, r, 90 + step * s) for s in (.5, -.5)]
@@ -281,7 +238,7 @@ def glyphs(s):
 
 
 def fig12():
-    f = Fig("fig12_layer_palettes", 400)
+    f = Fig(OUT, "fig12_layer_palettes", 400)
     pals = (("Dark", "#1B2026", "#38414C", "#5CC8EE", "#8BE08F", "#FF7B72", "#E6EDF3"),
             ("Light", "#F8FAFC", "#DBE2EA", "#0369A1", "#15803D", "#DC2626", "#0F172A"),
             ("Print", "#FFFFFF", "#EEEEEE", "#111111", "#111111", "#111111", "#000000"))
@@ -299,7 +256,7 @@ def fig12():
 
 
 def fig13():
-    f = Fig("fig13_nested_placement", 590)
+    f = Fig(OUT, "fig13_nested_placement", 590)
     child, parent, pin = ((30, -10), 0, True), ((400, 200), 1, False), (0, 20)
     inner, world = place(pin, *child), place(place(pin, *child), *parent)
     comb = compose(parent, child)
@@ -323,7 +280,7 @@ def fig13():
 
 
 def fig13b():
-    f = Fig("fig13b_text_unflip", 500)
+    f = Fig(OUT, "fig13b_text_unflip", 500)
     cases = (("flipped", 0, True), ("half turn", 2, False), ("quarter turn", 1, False))
     pls, w, h = glyphs("10k"); k = 5
     off = (4, 4)  # label position in symbol space, in glyph units
@@ -356,7 +313,7 @@ def grid_step(base, zoom, min_px=12):
 
 
 def fig14():
-    f = Fig("fig14_adaptive_grid", 480)
+    f = Fig(OUT, "fig14_adaptive_grid", 480)
     for i, zoom in enumerate((2, 1, .25)):
         y = 8 + i * 156
         step = grid_step(10, zoom); px = step * zoom
@@ -371,7 +328,7 @@ def fig14():
 
 
 def fig16():
-    f = Fig("fig16_stroke_to_pixels", 620)
+    f = Fig(OUT, "fig16_stroke_to_pixels", 620)
     a, b, half = (2.2, 3.6), (10.8, 1.4), .9
     for i, title in enumerate(("1. The path: two points", "2. The outline: a shape with area", "3. The coverage of each pixel")):
         y = 8 + i * 202; f.panel(y, 194, title)
@@ -389,7 +346,7 @@ def fig16():
 
 
 def fig17():
-    f = Fig("fig17_frame_loop", 330)
+    f = Fig(OUT, "fig17_frame_loop", 330)
     box = lambda x, y, t, u, fill, col: (f.rect(x, y, 220, 78, fill, col, 2.5, 8), f.text(x + 110, y + 32, t, 16, bold=True), f.text(x + 110, y + 57, u, 14))
     box(30, 24, "Input arrives", "a move, a key, a wheel turn", LGREY, "#444444")
     box(350, 24, "Your code runs", "reads and changes the state", LBLUE, BLUE)
@@ -401,7 +358,7 @@ def fig17():
 
 
 def fig18():
-    f = Fig("fig18_tessellated_line", 300)
+    f = Fig(OUT, "fig18_tessellated_line", 300)
     a, b, half, fe = (90, 210), (510, 90), 26, 16
     n = math.hypot(b[0] - a[0], b[1] - a[1]); nx, ny = -(b[1] - a[1]) / n, (b[0] - a[0]) / n
     rows = [[(p[0] + nx * d, p[1] + ny * d) for p in (a, b)] for d in (-half - fe, -half, half, half + fe)]
@@ -416,7 +373,7 @@ def fig18():
 
 
 def fig19():
-    f = Fig("fig19_window_layouts", 560)
+    f = Fig(OUT, "fig19_window_layouts", 560)
     f.panel(8, 270, "A wide window")
     f.rect(60, 50, 480, 212, LBLUE, BLACK, 2.5)
     f.rect(60, 50, 480, 24, LGREY, "#444444", 1.5); f.text(300, 67, "top bar", 13)
@@ -433,7 +390,7 @@ def fig19():
 
 
 def fig20():
-    f = Fig("fig20_bounding_tree", 420)
+    f = Fig(OUT, "fig20_bounding_tree", 420)
     boxes = [(40, 50, 60, 34), (70, 130, 44, 40), (130, 80, 50, 30), (60, 230, 70, 34), (150, 190, 40, 50), (110, 310, 64, 34),
              (330, 60, 60, 36), (430, 100, 46, 46), (500, 50, 50, 34), (350, 250, 56, 38), (460, 220, 60, 34), (420, 320, 50, 44)]
     union = lambda bs: (min(b[0] for b in bs), min(b[1] for b in bs), max(b[0] + b[2] for b in bs), max(b[1] + b[3] for b in bs))
