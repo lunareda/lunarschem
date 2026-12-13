@@ -123,6 +123,3 @@ fn create_temporary(target: &Path, private: bool) -> io::Result<(PathBuf, File)>
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

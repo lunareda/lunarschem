@@ -10,7 +10,7 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use super::write_file;
+use ferroschem_files::write_file;
 
 /// A new folder under the system temporary directory, removed on drop.
 struct Scratch(PathBuf);

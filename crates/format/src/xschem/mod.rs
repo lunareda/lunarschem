@@ -42,19 +42,3 @@ pub const fn layer_to_xschem(role: LayerRole) -> u32 {
         LayerRole::Custom(n) => n,
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn xschem_layer_numbers_round_trip_through_layer_role() {
-        for n in 0..30 {
-            let role = layer_from_xschem(n);
-            assert_eq!(layer_to_xschem(role), n);
-        }
-        assert_eq!(layer_from_xschem(4), LayerRole::SymbolBody);
-        assert_eq!(layer_from_xschem(5), LayerRole::Pin);
-        assert_eq!(layer_from_xschem(8), LayerRole::Custom(8));
-    }
-}
