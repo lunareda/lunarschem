@@ -1,8 +1,8 @@
 # 58. Spatial BVH Indexing, Viewport Culling, Zero-Clone Caching & Interactive LOD
 
 > **Where this lives in the code:**
-> - [`crates/render/src/scene.rs`](../../crates/render/src/scene.rs) — `draw_item_bounds` computing tight world-space boxes for every `DrawItem` variant
-> - [`crates/render/src/spatial.rs`](../../crates/render/src/spatial.rs) — `Bvh2d<T>`, `IndexedEntity`, `WorldPinEntry`, and `IndexedScene`
+> - [`crates/render/src/drawing/scene.rs`](../../crates/render/src/drawing/scene.rs) — `draw_item_bounds` computing tight world-space boxes for every `DrawItem` variant
+> - [`crates/render/src/drawing/spatial.rs`](../../crates/render/src/drawing/spatial.rs) — `Bvh2d<T>`, `IndexedEntity`, `WorldPinEntry`, and `IndexedScene`
 > - [`crates/ui-egui/src/app/mod.rs`](../../crates/ui-egui/src/app/mod.rs) — `Arc<IndexedScene>` zero-clone cache (`current_indexed_scene`) + `last_canvas_stats`
 > - [`crates/ui-egui/src/canvas/paint.rs`](../../crates/ui-egui/src/canvas/paint.rs) — `should_skip_lod` interactive zoom-out Level-of-Detail filtering
 > - [`crates/ui-egui/src/canvas/snap.rs`](../../crates/ui-egui/src/canvas/snap.rs) — `hit_test_indexed` and `resolve_wire_snap_indexed`
@@ -21,7 +21,7 @@ On a 50-component schematic, scanning every object every frame is invisible. On 
 
 ---
 
-## 2. Static Flat `Bvh2d<T>` (`crates/render/src/spatial.rs`)
+## 2. Static Flat `Bvh2d<T>` (`crates/render/src/drawing/spatial.rs`)
 
 Instead of pulling in an external spatial crate, FerroSchem builds a zero-dependency **flat axis-aligned Bounding Volume Hierarchy (`Bvh2d<T>`)** stored in two contiguous `Vec`s (`nodes` and `entries`) for cache locality and `wasm32` cleanliness:
 

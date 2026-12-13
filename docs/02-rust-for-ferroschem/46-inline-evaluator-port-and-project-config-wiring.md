@@ -11,7 +11,7 @@ In **M9 Phase 3A**, we connect [`crates/script`](../../crates/script/src/lib.rs)
 - [`EvalContext<'a>`](../../crates/core/src/eval.rs#L6-L13) passes read-only circuit context (`instance`, `symbol`, `schematic_name`, `hier_path`).
 - [`InlineEvaluator`](../../crates/core/src/eval.rs#L17-L24) exposes `needs_eval(&str) -> bool` (fast-path skip when no `tcleval(` or future `lua(` exists) and `eval_inline(&mut self, input, ctx)`.
 
-`L1 script` implements this port on [`RuntimeEvaluator`](../../crates/script/src/runtime.rs#L99-L145), bridging `xschem getprop` / `translate` / `sim_sch_path` / `raw value` back into `ScriptHost`. Meanwhile, `L1 netlist` and `L1 render` remain 100% independent of `toml`, `regex-lite`, and future Lua VMs.
+`L1 script` implements this port on [`RuntimeEvaluator`](../../crates/script/src/exec/runtime.rs#L99-L145), bridging `xschem getprop` / `translate` / `sim_sch_path` / `raw value` back into `ScriptHost`. Meanwhile, `L1 netlist` and `L1 render` remain 100% independent of `toml`, `regex-lite`, and future Lua VMs.
 
 ---
 
@@ -19,7 +19,7 @@ In **M9 Phase 3A**, we connect [`crates/script`](../../crates/script/src/lib.rs)
 
 In real `xschem` components (for example, `res.sym` or `code.sym`), attributes combine `@token` placeholders with inline Tcl spans:
 
-1. **Pass 1 (`@token` substitution):** `@name`, `@pinlist`, `@value`, `@W`, `@L`, and `@#n:attr` resolve first inside [`format_spice_instance_with_evaluator`](../../crates/netlist/src/spice_out/spice_format.rs#L170-L280) and [`expand_template_with_evaluator`](../../crates/render/src/template.rs#L121-L145).
+1. **Pass 1 (`@token` substitution):** `@name`, `@pinlist`, `@value`, `@W`, `@L`, and `@#n:attr` resolve first inside [`format_spice_instance_with_evaluator`](../../crates/netlist/src/spice_out/spice_format.rs#L170-L280) and [`expand_template_with_evaluator`](../../crates/render/src/drawing/template.rs#L121-L145).
 2. **Pass 2 (`tcleval(...)` span evaluation):** [`TclInterp::expand_tcleval_spans`](../../crates/script/src/tcl/eval.rs#L106-L124) scans strictly for balanced `tcleval(...)` spans (respecting `{...}`, `"..."`, `\`, and nested `(` `)`), running Tcl `subst` **only** inside each span so adjacent SPICE bus syntax like `BUS[3:0]` or `R1[0]` stays untouched. Each top-level evaluation resets `self.steps = 0` so large schematics with hundreds of instances never exhaust `max_eval_steps`.
 
 Error policy matches each consumer's needs:
@@ -30,6 +30,6 @@ Error policy matches each consumer's needs:
 
 ## 3. Bounded Upward Project Discovery & `Session` Wiring
 
-- [`discover_project_files`](../../crates/script/src/discover.rs#L21-L55) walks upward at most `DEFAULT_DISCOVERY_MAX_DEPTH = 5` directories from the schematic folder, stopping immediately at the first `ferroschem.toml`/`xschemrc` root, `.git`, or `$HOME` so unrelated ancestor configs never leak in.
+- [`discover_project_files`](../../crates/script/src/config/discover.rs#L21-L55) walks upward at most `DEFAULT_DISCOVERY_MAX_DEPTH = 5` directories from the schematic folder, stopping immediately at the first `ferroschem.toml`/`xschemrc` root, `.git`, or `$HOME` so unrelated ancestor configs never leak in.
 - [`crates/engine/src/project.rs`](../../crates/engine/src/project.rs) owns `Session::script_runtime` and exposes `project.config.get`, `project.config.load_toml`, `project.config.load_xschemrc`, and `project.migrate_xschemrc`, while `netlist.spice`, `view.render`, and `sim.prepare` wire `RuntimeEvaluator` and merge `project_config().pdk.vars`.
 - [`apps/ferroschem-cli`](../../apps/ferroschem-cli/src/netlist.rs) adds `--rcfile`, `--project`, `--no-rcfile`, and `--strict` on `netlist`, and auto-loads `XSCHEM_LIBRARY_PATH` / `[libraries].search_paths` from discovered configs.

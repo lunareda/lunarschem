@@ -18,17 +18,18 @@
 
 use thiserror::Error;
 
-pub mod discover;
+// The folders are private; every module keeps its public path through these re-exports.
+mod config;
 pub mod eng;
-pub mod host;
+mod exec;
 #[cfg(feature = "lua")]
 pub mod lua;
-pub mod project;
-pub mod runtime;
 #[cfg(feature = "compat-xschem")]
 pub mod tcl;
 
+pub use config::{discover, project};
 pub use discover::{DEFAULT_DISCOVERY_MAX_DEPTH, DiscoveredProjectFiles, discover_project_files};
+pub use exec::{host, runtime};
 pub use host::{ExprEvaluator, MemoryVfs, NoopHost, ScriptHost, ScriptVfs};
 #[cfg(not(target_arch = "wasm32"))]
 pub use host::{NativeTclFallbackHost, NativeVfs, TclFallbackHost};

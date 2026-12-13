@@ -28,7 +28,7 @@ The clean Rust invariant in `crates/netlist/src/connect/connectivity.rs`:
 Symbols such as `devices/simulator_commands_shown.sym` contain `tcleval(...)` guards calling `sim_is_ngspice`, `sim_is_xyce`, `sim_is_Xyce`, or `sim_is_vacask`. In `xschem`, these come from runtime Tcl hooks and `xschemrc`. Without them, `netlist_commands` symbols fail `tcleval` silently and get omitted.
 
 We added:
-- `TclInterp::unset_global` and `set_spice_simulator` in `crates/script/src/tcl/{eval,builtins}.rs` and `crates/script/src/runtime.rs`, defining built-in `sim_is_ngspice`, `sim_is_xyce`, `sim_is_Xyce`, and `sim_is_vacask` procs defaulting to `ngspice` while remaining overridable by `xschemrc`.
+- `TclInterp::unset_global` and `set_spice_simulator` in `crates/script/src/tcl/{eval,builtins}.rs` and `crates/script/src/exec/runtime.rs`, defining built-in `sim_is_ngspice`, `sim_is_xyce`, `sim_is_Xyce`, and `sim_is_vacask` procs defaulting to `ngspice` while remaining overridable by `xschemrc`.
 - `simulator: Option<String>` on `netlist.spice` (`crates/engine/src/{registry,query}.rs`) and `--simulator <name>` on `ferroschem-cli netlist` (`apps/ferroschem-cli/src/{netlist,main}.rs`).
 
 ### Generator symbols (`path.tcl(@param)`) across `core`, `script`, `netlist`, and `engine` (`M10B-005`)

@@ -51,7 +51,7 @@ Previously `from_eng` and `format_sig_figs` lived inside `tcl/eng.rs` behind `#[
 - String-keyed tables map to JSON objects.
 
 ### 3. Multi-Span `lua(...)` Inline Evaluation (`crates/script/src/lua/mod.rs`)
-[`expand_lua_spans`](../../crates/script/src/lua/mod.rs#L41-L67) scans for word-boundary `lua(` spans while respecting Lua quotes (`"..."`, `'...'`), long brackets (`[[...]]`, `[=[...]=]`), and `--` comments, preserving adjacent SPICE bus brackets like `BUS[3:0]`. [`eval_lua_inline`](../../crates/script/src/lua/mod.rs#L71-L154) tries `return ({body})` first so both `lua(W * 2)` and multi-statement `lua(local a = ...; return a)` work seamlessly inside a fresh sandboxed `Lua::core()` (`io`, `os`, `debug`, `loadfile`, and `dofile` are all `nil`), and plugs into [`RuntimeEvaluator`](../../crates/script/src/runtime.rs#L172-L209).
+[`expand_lua_spans`](../../crates/script/src/lua/mod.rs#L41-L67) scans for word-boundary `lua(` spans while respecting Lua quotes (`"..."`, `'...'`), long brackets (`[[...]]`, `[=[...]=]`), and `--` comments, preserving adjacent SPICE bus brackets like `BUS[3:0]`. [`eval_lua_inline`](../../crates/script/src/lua/mod.rs#L71-L154) tries `return ({body})` first so both `lua(W * 2)` and multi-statement `lua(local a = ...; return a)` work seamlessly inside a fresh sandboxed `Lua::core()` (`io`, `os`, `debug`, `loadfile`, and `dofile` are all `nil`), and plugs into [`RuntimeEvaluator`](../../crates/script/src/exec/runtime.rs#L172-L209).
 
 ### 4. Atomic `script.eval` Command (`crates/engine/src/script.rs`)
 [`Session::cmd_script_eval`](../../crates/engine/src/script.rs#L78-L102) supports `"lang": "lua"` (default) and `"lang": "tcl"`:

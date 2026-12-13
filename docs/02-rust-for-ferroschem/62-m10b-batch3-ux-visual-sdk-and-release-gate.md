@@ -27,7 +27,7 @@ Binary floating-point multiplication (such as `5.0 * 1e-6`) produces artifacts l
 ---
 
 ## 5. Text Spacing, Stroke Glyphs, Legend Overflow & Measured Trace Priority (`M10B-013`, `M10B-017`, `RQ-006`)
-- **Schematic renderers (`crates/render/src/{stroke_font,svg}.rs`):** Increased multi-line advance from `1.15` to `1.45` so dense multi-line annotations (`xTAG.sch` GPL headers) stay crisp and non-overlapping, emitted `<tspan x="..." dy="1.45em">` in SVG text output, and added stroke glyphs for `'—'`, `'–'`, `'•'`, `'·'`, `'…'`, `'°'`, `'±'`, `'µ'`, `'μ'`, `'Ω'`.
+- **Schematic renderers (`crates/render/src/{style/stroke_font,output/svg}.rs`):** Increased multi-line advance from `1.15` to `1.45` so dense multi-line annotations (`xTAG.sch` GPL headers) stay crisp and non-overlapping, emitted `<tspan x="..." dy="1.45em">` in SVG text output, and added stroke glyphs for `'—'`, `'–'`, `'•'`, `'·'`, `'…'`, `'°'`, `'±'`, `'µ'`, `'μ'`, `'Ω'`.
 - **FerroWave offscreen plots (`crates/waveform/src/{stroke_text,render}.rs`, `apps/ferroschem-cli/src/sim.rs`):** Added matching Unicode stroke glyphs to `stroke_text.rs`, added an explicit `+{remaining} more` overflow indicator in SVG and PNG legends instead of silent clipping, and prioritized `--measure` signals when `--plot` is used without `--signal`.
 
 ---

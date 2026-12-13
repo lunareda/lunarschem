@@ -1,6 +1,6 @@
 # 47. Sanitized `.spiceinit`/OSDI Staging & Opt-In `tclsh` Fallback
 
-In **M9 Phase 3B**, we complete the PDK execution story across [`crates/sim`](../../crates/sim/src/spiceinit.rs) and [`crates/script`](../../crates/script/src/host.rs) while preserving FerroSchem's sandbox guarantees on both Desktop and `wasm32`.
+In **M9 Phase 3B**, we complete the PDK execution story across [`crates/sim`](../../crates/sim/src/spiceinit.rs) and [`crates/script`](../../crates/script/src/exec/host.rs) while preserving FerroSchem's sandbox guarantees on both Desktop and `wasm32`.
 
 ---
 
@@ -21,4 +21,4 @@ Because `ngspice` init scripts can execute OS commands (`shell`, `!`, backticks)
 
 ## 2. Opt-In Desktop `NativeTclFallbackHost` (`tclsh`)
 
-Inside [`crates/script/src/host.rs`](../../crates/script/src/host.rs#L189-L315), [`NativeTclFallbackHost`](../../crates/script/src/host.rs#L191-L295) implements `TclFallbackHost` with bounded stdout/stderr reader threads and timeout enforcement. [`ScriptRuntime::eval_tcl_with_fallback`](../../crates/script/src/runtime.rs#L116-L143) always runs the pure-Rust sandboxed `TclInterp` first and delegates to `tclsh` **only** when `ProjectConfig.scripts.allow_tcl_fallback` is explicitly `true` and pure-Rust fails with `ScriptError::Eval` (never bypassing `LimitExceeded` or `InputTooLarge`).
+Inside [`crates/script/src/exec/host.rs`](../../crates/script/src/exec/host.rs#L189-L315), [`NativeTclFallbackHost`](../../crates/script/src/exec/host.rs#L191-L295) implements `TclFallbackHost` with bounded stdout/stderr reader threads and timeout enforcement. [`ScriptRuntime::eval_tcl_with_fallback`](../../crates/script/src/exec/runtime.rs#L116-L143) always runs the pure-Rust sandboxed `TclInterp` first and delegates to `tclsh` **only** when `ProjectConfig.scripts.allow_tcl_fallback` is explicitly `true` and pure-Rust fails with `ScriptError::Eval` (never bypassing `LimitExceeded` or `InputTooLarge`).

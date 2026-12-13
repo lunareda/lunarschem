@@ -9,7 +9,7 @@ two independent settings into "follow the theme, unless I pick something".
 There are two kinds of colour in the app:
 
 - **UI tokens** (`style/theme.rs`, `UiTheme`): panels, cards, text, accents. One `UiThemeId` names a set.
-- **Canvas palettes** (`crates/render/src/palette.rs`, `LayerPalette`): wires, symbols, pins, grid, and
+- **Canvas palettes** (`crates/render/src/style/palette.rs`, `LayerPalette`): wires, symbols, pins, grid, and
   now also the selection colour and the eight net highlight colours.
 
 The render crate (L1) must not know about egui themes (L4). So the link lives at L4, as a `const fn`:

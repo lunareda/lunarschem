@@ -1,0 +1,332 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Tests for `ferroschem_render::scene` through the public API.
+
+use ferroschem_core::{
+    Arc, Document, EvalContext, InlineEvaluator, Instance, LayerRole, Line, Pin, PinDirection,
+    Point, Polygon, Properties, Rotation, Schematic, Symbol, Text, Wire,
+};
+use ferroschem_render::palette::{Color, LayerPalette};
+use ferroschem_render::scene::{
+    DrawItem, Scene2d, SceneOptions, parse_dash, parse_fill_color, resolved_schematic_bounds,
+    text_is_hidden, transform_arc_start_angle,
+};
+
+#[test]
+fn parses_dash_fill_and_hidden_text_rules() {
+    let mut props = Properties::default();
+    props.set("dash", "3");
+    props.set("fill", "true");
+    props.set("hide", "instance");
+
+    assert_eq!(parse_dash(&props), Some(3.0));
+    let base = Color::rgb(10, 20, 30);
+    assert_eq!(parse_fill_color(&props, base), Some(base.with_alpha(96)));
+    assert!(!text_is_hidden(&props, false));
+    assert!(text_is_hidden(&props, true));
+
+    props.set("fill", "full");
+    props.set("hide", "true");
+    assert_eq!(parse_fill_color(&props, base), Some(base));
+    assert!(text_is_hidden(&props, false));
+}
+
+#[test]
+fn builds_scene_from_symbol_and_filters_hidden_text() {
+    let mut sym = Symbol::default();
+    sym.pins
+        .push(Pin::new("P", PinDirection::InOut, Point::new(0.0, -30.0)));
+    sym.graphics.lines.push(Line {
+        layer: LayerRole::SymbolBody,
+        a: Point::new(0.0, -20.0),
+        b: Point::new(0.0, 20.0),
+        props: Properties::default(),
+    });
+    sym.graphics.arcs.push(Arc {
+        layer: LayerRole::SymbolBody,
+        center: Point::new(0.0, 0.0),
+        radius: 15.0,
+        start_angle: 270.0,
+        arc_angle: 360.0,
+        props: Properties::default(),
+    });
+    let mut hidden_props = Properties::default();
+    hidden_props.set("hide", "true");
+    sym.graphics.texts.push(Text {
+        text: "HIDDEN".to_owned(),
+        pos: Point::new(5.0, 5.0),
+        rot: Rotation::Deg0,
+        flip: false,
+        xscale: 0.2,
+        yscale: 0.2,
+        layer: LayerRole::Text,
+        props: hidden_props,
+    });
+
+    let palette = LayerPalette::default();
+    let scene = Scene2d::from_symbol(&sym, &palette, &SceneOptions::default());
+    assert_eq!(scene.items.len(), 3); // 1 line + 1 arc + 1 pin marker (hidden text filtered)
+
+    let scene_with_hidden = Scene2d::from_symbol(
+        &sym,
+        &palette,
+        &SceneOptions {
+            show_hidden_text: true,
+            show_pins: false,
+        },
+    );
+    assert_eq!(scene_with_hidden.items.len(), 3); // 1 line + 1 arc + 1 text (pins filtered)
+}
+
+#[test]
+fn builds_scene_from_schematic_with_embedded_symbol_and_placeholder() {
+    let mut embedded = Symbol::default();
+    let mut poly_props = Properties::default();
+    poly_props.set("fill", "true");
+    embedded.graphics.polygons.push(Polygon {
+        layer: LayerRole::SymbolBody,
+        points: vec![
+            Point::new(0.0, 0.0),
+            Point::new(10.0, 0.0),
+            Point::new(0.0, 10.0),
+            Point::new(0.0, 0.0),
+        ],
+        props: poly_props,
+    });
+    let mut inst_hidden_props = Properties::default();
+    inst_hidden_props.set("hide", "instance");
+    embedded.graphics.texts.push(Text {
+        text: "@#0:net_name".to_owned(),
+        pos: Point::new(5.0, -5.0),
+        rot: Rotation::Deg0,
+        flip: false,
+        xscale: 0.15,
+        yscale: 0.15,
+        layer: LayerRole::NetAnnotation,
+        props: inst_hidden_props,
+    });
+
+    let mut sch = Schematic::default();
+    sch.wires.push(Wire {
+        a: Point::new(0.0, 0.0),
+        b: Point::new(100.0, 0.0),
+        props: Properties::default(),
+    });
+    sch.instances.push(Instance {
+        symbol: "embedded.sym".to_owned(),
+        pos: Point::new(50.0, 20.0),
+        rot: Rotation::Deg90,
+        flip: false,
+        props: Properties::default(),
+        raw_text: None,
+        embedded_symbol: Some(embedded),
+    });
+    let mut ext_props = Properties::default();
+    ext_props.set("name", "R1");
+    sch.instances.push(Instance {
+        symbol: "devices/res.sym".to_owned(),
+        pos: Point::new(200.0, 100.0),
+        rot: Rotation::Deg0,
+        flip: false,
+        props: ext_props,
+        raw_text: None,
+        embedded_symbol: None,
+    });
+
+    let palette = LayerPalette::default();
+    let scene = Scene2d::from_document(
+        &Document::Schematic(sch),
+        &palette,
+        &SceneOptions::default(),
+    );
+    assert!(scene.bounds.is_some());
+    assert!(scene.items.iter().any(|i| matches!(
+        i,
+        DrawItem::Polygon {
+            closed: true,
+            fill: Some(_),
+            ..
+        }
+    )));
+    assert!(scene.items.iter().any(|i| matches!(
+        i,
+        DrawItem::InstancePlaceholder {
+            label: Some(l),
+            ..
+        } if l == "R1"
+    )));
+}
+
+#[test]
+fn transform_arc_start_angle_matches_rotation_and_flip() {
+    assert!((transform_arc_start_angle(0.0, 90.0, Rotation::Deg90, false) - 270.0).abs() < 1e-9);
+    assert!((transform_arc_start_angle(0.0, 90.0, Rotation::Deg0, true) - 90.0).abs() < 1e-9);
+}
+
+#[test]
+fn resolves_external_symbols_expands_templates_and_propagates_bounds() {
+    use ferroschem_render::resolver::MemoryLibrary;
+
+    let mut sym = Symbol::default();
+    sym.props.set("template", "name=R1 value=1k");
+    sym.pins
+        .push(Pin::new("P", PinDirection::InOut, Point::new(0.0, -30.0)));
+    sym.graphics.lines.push(Line {
+        layer: LayerRole::SymbolBody,
+        a: Point::new(0.0, -30.0),
+        b: Point::new(0.0, 30.0),
+        props: Properties::default(),
+    });
+    sym.graphics.texts.push(Text {
+        text: "@name=@value".to_owned(),
+        pos: Point::new(10.0, 0.0),
+        rot: Rotation::Deg0,
+        flip: false,
+        xscale: 0.2,
+        yscale: 0.2,
+        layer: LayerRole::Text,
+        props: Properties::default(),
+    });
+
+    let mut lab_sym = Symbol::default();
+    lab_sym.props.set("type", "label");
+    lab_sym.graphics.texts.push(Text {
+        text: "@lab".to_owned(),
+        pos: Point::new(0.0, 0.0),
+        rot: Rotation::Deg0,
+        flip: false,
+        xscale: 0.2,
+        yscale: 0.2,
+        layer: LayerRole::Text,
+        props: Properties::default(),
+    });
+
+    let mut lib = MemoryLibrary::new();
+    lib.insert_symbol("devices/res.sym", sym);
+    lib.insert_symbol("devices/lab_pin.sym", lab_sym);
+
+    let mut sch = Schematic::default();
+    let mut r_props = Properties::default();
+    r_props.set("name", "R42");
+    sch.instances.push(Instance {
+        symbol: "res.sym".to_owned(),
+        pos: Point::new(200.0, 100.0),
+        rot: Rotation::Deg90,
+        flip: false,
+        props: r_props,
+        raw_text: None,
+        embedded_symbol: None,
+    });
+    let mut l_props = Properties::default();
+    l_props.set("lab", "OUT");
+    sch.instances.push(Instance {
+        symbol: "lab_pin.sym".to_owned(),
+        pos: Point::new(300.0, 100.0),
+        rot: Rotation::Deg0,
+        flip: false,
+        props: l_props,
+        raw_text: None,
+        embedded_symbol: None,
+    });
+
+    let palette = LayerPalette::default();
+    let scene = Scene2d::from_schematic_with_resolver(
+        &sch,
+        &palette,
+        &SceneOptions::default(),
+        &lib,
+        Some("top.sch"),
+        "",
+    );
+
+    assert!(scene.items.iter().any(|i| matches!(
+        i,
+        DrawItem::Text { content, .. } if content == "R42=1k"
+    )));
+    assert!(scene.items.iter().any(|i| matches!(
+        i,
+        DrawItem::Text {
+            content,
+            layer: LayerRole::Wire,
+            ..
+        } if content == "OUT"
+    )));
+    let bounds = resolved_schematic_bounds(&sch, &lib);
+    assert!(bounds.is_some_and(|b| b.min.x <= 170.0 && b.max.x >= 300.0));
+}
+
+struct MockRenderEval;
+
+impl InlineEvaluator for MockRenderEval {
+    fn needs_eval(&self, input: &str) -> bool {
+        input.contains("tcleval(")
+    }
+
+    fn eval_inline(&mut self, input: &str, _ctx: &EvalContext<'_>) -> Result<String, String> {
+        if input.contains("BAD") {
+            return Err("missing simulation".into());
+        }
+        Ok(input.replace("tcleval(1k)", "1.0k"))
+    }
+}
+
+#[test]
+fn scene_evaluates_inline_text_and_falls_back_gracefully_on_error() {
+    let mut sym = Symbol::default();
+    sym.props.set("template", "name=R1 value=1k");
+    sym.graphics.texts.push(ferroschem_core::Text {
+        text: "@name=tcleval(@value)".into(),
+        pos: Point::new(0.0, 0.0),
+        rot: Rotation::Deg0,
+        flip: false,
+        xscale: 0.2,
+        yscale: 0.2,
+        layer: LayerRole::Text,
+        props: Properties::default(),
+    });
+
+    let mut sch = Schematic::default();
+    sch.graphics.texts.push(ferroschem_core::Text {
+        text: "tcleval(BAD)".into(),
+        pos: Point::new(10.0, 10.0),
+        rot: Rotation::Deg0,
+        flip: false,
+        xscale: 0.2,
+        yscale: 0.2,
+        layer: LayerRole::Text,
+        props: Properties::default(),
+    });
+
+    let mut lib = ferroschem_render::resolver::MemoryLibrary::new();
+    lib.insert_symbol("res.sym", sym);
+    sch.instances.push(Instance {
+        symbol: "res.sym".into(),
+        pos: Point::new(0.0, 0.0),
+        rot: Rotation::Deg0,
+        flip: false,
+        props: Properties::default(),
+        raw_text: None,
+        embedded_symbol: None,
+    });
+
+    let palette = LayerPalette::default();
+    let mut eval = MockRenderEval;
+    let scene = Scene2d::from_schematic_with_evaluator(
+        &sch,
+        &palette,
+        &SceneOptions::default(),
+        &lib,
+        Some("top.sch"),
+        "",
+        Some(&mut eval),
+    );
+
+    assert!(scene.items.iter().any(|i| matches!(
+        i,
+        DrawItem::Text { content, .. } if content == "R1=1.0k"
+    )));
+    // Error in standalone text falls back to raw text rather than blanking.
+    assert!(scene.items.iter().any(|i| matches!(
+        i,
+        DrawItem::Text { content, .. } if content == "tcleval(BAD)"
+    )));
+}
