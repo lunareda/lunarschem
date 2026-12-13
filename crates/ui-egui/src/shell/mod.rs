@@ -3,6 +3,7 @@
 //! Scrubber. The canvas toolbars are in `ribbon` and `nav_pill`.
 
 pub(crate) mod auto_collapse;
+pub(crate) mod canvas_menu;
 pub(crate) mod canvas_windows_ui;
 pub(crate) mod close_prompt;
 pub mod command_palette;

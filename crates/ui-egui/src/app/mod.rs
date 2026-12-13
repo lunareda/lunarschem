@@ -203,6 +203,8 @@ pub struct FerroSchemUi {
     pub(crate) last_narrow_viewport: bool,
     /// Fingers or a mouse, from the last input (see `style::layout`).
     pub input_mode: crate::style::layout::InputMode,
+    /// The canvas menu a long press opened, if it is still open.
+    pub canvas_menu: Option<crate::canvas::CanvasMenuRequest>,
     pub(crate) active_tab_id: u64,
     pub(crate) tabs: Vec<TabSlot>,
     pub(crate) active_tab: usize,
@@ -346,6 +348,7 @@ impl FerroSchemUi {
             fitted_canvas: None,
             last_narrow_viewport: false,
             input_mode: crate::style::layout::InputMode::Pointer,
+            canvas_menu: None,
             active_tab_id: 1,
             tabs: vec![TabSlot::Active { id: 1 }],
             active_tab: 0,

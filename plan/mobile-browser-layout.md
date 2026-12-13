@@ -1,9 +1,10 @@
 # Plan: FerroSchem in a Phone Browser
 
-Status: **phase 1 built (2026-12-13), not yet checked by the user on a phone.** The user said yes
+Status: **phases 1 and 2 built (2026-12-13).** The user checked phase 1 on a phone and its two
+findings are fixed; phase 2 is not yet checked on a phone. The user said yes
 to this plan on 2026-12-13 with the defaults of the open questions at the end, asked for open
 full-screen pages to show as tabs (section 3), and asked for the work to go on
-`refactor/ui-components`. Phases 2 to 7 wait for the user.
+`refactor/ui-components`. Phases 3 to 7 wait for the user.
 
 ## Why
 FerroSchem runs on the desktop, natively on every platform, and as a web build on laptops and
@@ -212,6 +213,26 @@ show as they do today; editing notes by text follows section 5.
   and the menu scrolls when a sideways phone is too short for it.
 - Not done in phase 1 and planned later: the 44 pt hit area for icons drawn inside custom
   widgets (toolbar card, zoom pill), canvas gestures (phase 2) and everything after.
+
+## Built in phase 2 (2026-12-13, on `refactor/ui-components`)
+- `crates/ui-egui/src/canvas/touch.rs`, used in touch mode only. Two fingers pinch to zoom and drag
+  to pan at once, about the fingers' centre; when the second finger lands, a one-finger move, box
+  or pan under way is dropped with no edit left behind, and that press does nothing else until
+  every finger is lifted.
+- One finger dragged on empty canvas pans with the Select tool, whatever the pointer preference
+  for an empty drag, and also pans while drawing a wire, placing a part or pasting. On a selected
+  item it moves the selection, as before. A tap selects within 12 pt.
+- Long press (egui's touch long press, about 0.8 s) selects the item under the finger. Lifted in
+  place, it opens the canvas menu at the finger (`shell/canvas_menu.rs`): Properties, Rotate,
+  Mirror, Duplicate, Copy, Cut and Delete on an item; Select All, Paste and Fit on empty canvas,
+  using the toolbar's own commands. Dragged on, it draws a selection box. The menu opens when the
+  finger lifts rather than while held, so the same press can still become a box. It is a dropdown
+  for now; phase 3 turns it into an action sheet.
+- Double tap: on an item, opens the Inspector; on empty canvas, zooms in a step at that point;
+  while drawing a wire, ends it.
+- A phone used by touch keeps only Fit on the bottom pill, since two fingers zoom.
+- Unchanged by touch for now: the probe tool and the symbol editor's drawing tools.
+- Tests: `crates/ui-egui/tests/touch_canvas.rs`.
 
 ## Phases
 Each phase is usable on its own and leaves the regular layout as it is. Rough order:

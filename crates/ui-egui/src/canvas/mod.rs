@@ -8,6 +8,7 @@ pub(crate) mod overlay;
 pub mod paint;
 pub mod probe;
 pub(crate) mod snap;
+pub(crate) mod touch;
 pub(crate) mod wire_route;
 
 use std::collections::BTreeMap;
@@ -91,6 +92,17 @@ pub struct CanvasOutput {
     pub panned: bool,
     pub zoomed: bool,
     pub perf_stats: CanvasPerfStats,
+    /// A long press lifted in place asks for the canvas menu there.
+    pub canvas_menu: Option<CanvasMenuRequest>,
+    /// A double tap on an item asks for its properties.
+    pub show_properties: bool,
+}
+
+/// Where a long press asked for the canvas menu, and whether on an item.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CanvasMenuRequest {
+    pub pos: egui::Pos2,
+    pub on_item: bool,
 }
 
 /// Compute the unoccluded central canvas [`ViewportRect`] inside `canvas_rect` after
@@ -135,7 +147,7 @@ fn snap_world_if(pt: Point, snap: bool, step: f64) -> Point {
     }
 }
 
-fn hit_is_selected(hit: HitTarget, selection: &SelectionSet) -> bool {
+pub(crate) fn hit_is_selected(hit: HitTarget, selection: &SelectionSet) -> bool {
     match hit {
         HitTarget::Instance(idx) => selection.instances.contains(&idx),
         HitTarget::Wire(idx) => selection.wires.contains(&idx),
@@ -219,7 +231,36 @@ pub fn draw_canvas(
     let select_mode = matches!(tool.active_tool, ActiveTool::Select | ActiveTool::BoxSelect);
     let nav = tool.navigation;
 
-    let pan_drag = if select_mode {
+    let bg_pan_id = response.id.with("bg_pan");
+    let mut bg_panning = ui
+        .ctx()
+        .data(|d| d.get_temp::<bool>(bg_pan_id))
+        .unwrap_or(false);
+
+    // By touch, two fingers and a long press are gestures of their own, and
+    // one finger dragged on the canvas pans while drawing or placing.
+    let touch = touch::is_touch(ui);
+    let gesture = touch
+        && touch::handle_touch_gestures(
+            ui,
+            &response,
+            camera,
+            indexed,
+            doc,
+            resolver,
+            &mut tool,
+            &mut bg_panning,
+            &mut out,
+        );
+    let touch_pan_tool = touch
+        && matches!(
+            tool.active_tool,
+            ActiveTool::Wire | ActiveTool::Place | ActiveTool::Paste
+        );
+
+    let pan_drag = if gesture {
+        false
+    } else if select_mode {
         (response.dragged_by(PointerButton::Primary) && (alt_held || space_held))
             || (response.dragged_by(PointerButton::Middle) && nav.middle_drag == DragAction::Pan)
             || (response.dragged_by(PointerButton::Secondary)
@@ -229,14 +270,8 @@ pub fn draw_canvas(
     } else {
         response.dragged_by(PointerButton::Middle)
             || response.dragged_by(PointerButton::Secondary)
-            || (response.dragged_by(PointerButton::Primary) && alt_held)
+            || (response.dragged_by(PointerButton::Primary) && (alt_held || touch_pan_tool))
     };
-
-    let bg_pan_id = response.id.with("bg_pan");
-    let mut bg_panning = ui
-        .ctx()
-        .data(|d| d.get_temp::<bool>(bg_pan_id))
-        .unwrap_or(false);
 
     if pan_drag {
         let delta = response.drag_delta();
@@ -248,6 +283,8 @@ pub fn draw_canvas(
         *tool.drag_move = None;
         *tool.probe_diff_drag = None;
         bg_panning = false;
+    } else if gesture {
+        *tool.probe_diff_drag = None;
     } else if select_mode {
         *tool.probe_diff_drag = None;
         handle_select_drag(
@@ -260,6 +297,7 @@ pub fn draw_canvas(
             resolver,
             &mut tool,
             shift_held,
+            touch,
             &mut bg_panning,
             &mut out,
         );
@@ -284,10 +322,14 @@ pub fn draw_canvas(
     }
     ui.ctx().data_mut(|d| d.insert_temp(bg_pan_id, bg_panning));
 
+    // A two-finger pinch by touch was handled with the gestures above.
+    let touch_pinch = touch && ui.input(|i| i.multi_touch().is_some());
     if response.hovered() {
         let (scroll_delta, pinch_zoom, cmd_held) =
             ui.input(|i| (i.smooth_scroll_delta, i.zoom_delta(), i.modifiers.command));
-        if (pinch_zoom - 1.0).abs() > 0.001
+        if touch_pinch {
+            // Nothing more: the gesture zoomed about the fingers' centre.
+        } else if (pinch_zoom - 1.0).abs() > 0.001
             && let Some(hover_pos) = response.hover_pos()
         {
             camera.zoom_at_screen_point(f64::from(pinch_zoom).clamp(0.5, 2.0), to_point(hover_pos));
@@ -358,7 +400,8 @@ pub fn draw_canvas(
         dm.current_world = camera.screen_to_world(to_point(hover_pos));
     }
 
-    if response.clicked_by(PointerButton::Primary)
+    if !gesture
+        && response.clicked_by(PointerButton::Primary)
         && let Some(click_pos) = response.interact_pointer_pos()
     {
         *tool.marquee_anchor = None;
@@ -457,6 +500,12 @@ pub fn draw_canvas(
                 | ActiveTool::DrawText => {}
             }
         }
+    }
+
+    if touch && !gesture {
+        touch::handle_double_tap(
+            &response, camera, indexed, doc, resolver, &mut tool, &mut out,
+        );
     }
 
     if is_draw_tool(tool.active_tool) {
@@ -859,6 +908,7 @@ fn handle_select_drag(
     resolver: &dyn SymbolResolver,
     tool: &mut CanvasToolInput<'_>,
     shift_held: bool,
+    touch: bool,
     bg_panning: &mut bool,
     out: &mut CanvasOutput,
 ) {
@@ -896,9 +946,11 @@ fn handle_select_drag(
                     flip: false,
                     modal: false,
                 });
-            } else if tool.navigation.primary_empty_drag == DragAction::MarqueeSelect {
+            } else if !touch && tool.navigation.primary_empty_drag == DragAction::MarqueeSelect {
                 *tool.marquee_anchor = Some(start_world);
             } else {
+                // By touch one finger always pans; a box is a long press,
+                // then a drag.
                 *bg_panning = true;
             }
         }

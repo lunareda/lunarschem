@@ -16,6 +16,7 @@ use crate::canvas::{CanvasToolInput, compute_unoccluded_viewport, draw_canvas};
 use crate::components::panel::{DockSides, PanelId};
 use crate::home::show_home_page;
 use crate::library::component_picker::show_component_picker;
+use crate::shell::canvas_menu::show_canvas_menu;
 use crate::shell::canvas_windows_ui::show_canvas_windows;
 use crate::shell::close_prompt::show_close_prompt;
 use crate::shell::command_palette::show_command_palette;
@@ -226,6 +227,7 @@ impl FerroSchemUi {
         show_floating(self, ctx, theme, PanelId::SimSetup, canvas, layout);
         show_floating(self, ctx, theme, PanelId::ScriptConsole, canvas, layout);
         show_pinned(self, ctx, theme, canvas, layout);
+        show_canvas_menu(self, ctx, theme, layout);
         show_command_palette(self, ctx, theme, canvas_rect_captured, layout);
         // Preferences sit over the whole window below the top bar, not only the
         // space left between docked panels, so they keep their wide layout.
@@ -312,6 +314,12 @@ impl FerroSchemUi {
         }
         if let Some((hit, shift)) = canvas_out.clicked_hit {
             self.select_hit(hit, shift);
+        }
+        if let Some(menu) = canvas_out.canvas_menu {
+            self.canvas_menu = Some(menu);
+        }
+        if canvas_out.show_properties {
+            self.open_panel(PanelId::Inspector);
         }
         if let Some(probe_req) = canvas_out.probe_request {
             self.handle_probe_request(probe_req);
