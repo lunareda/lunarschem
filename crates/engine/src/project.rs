@@ -296,7 +296,8 @@ impl Session {
     }
 
     /// Resolve `libraries.search_paths` from the active project config, checking
-    /// relative paths against loaded config directories first, then `fallback_dir`.
+    /// relative paths against loaded config directories first, then `fallback_dir`,
+    /// the folder of the sheet. A `.` entry is the sheet's folder, as in xschem.
     #[cfg(not(target_arch = "wasm32"))]
     #[must_use]
     pub fn resolve_project_lib_dirs(&self, fallback_dir: &Path) -> Vec<std::path::PathBuf> {
@@ -316,7 +317,10 @@ impl Session {
         let mut out = Vec::new();
         for raw_dir in &self.script_runtime.config.libraries.search_paths {
             let candidate = std::path::PathBuf::from(raw_dir);
-            let resolved = if candidate.is_absolute() && candidate.is_dir() {
+            // xschem reads `.` in the library path as the sheet's own folder.
+            let resolved = if matches!(raw_dir.as_str(), "." | "./") {
+                fallback_dir.is_dir().then(|| fallback_dir.to_path_buf())
+            } else if candidate.is_absolute() && candidate.is_dir() {
                 Some(candidate)
             } else {
                 bases

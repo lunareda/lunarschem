@@ -259,6 +259,11 @@ impl Session {
         let target = self.resolve_prop_target(params)?;
 
         self.props_mut_for_target(target)?.set(&key, &value);
+        if let (PropTarget::Wire(idx), "lab", Document::Schematic(sch)) =
+            (target, key.as_str(), &mut self.document)
+        {
+            sch.mark_wire_label(idx);
+        }
         self.commit_edit(format!("Set {key}"), "sch.prop.set", false, 1);
 
         Ok(json!({
@@ -418,16 +423,29 @@ impl Session {
                 .as_str()
                 .ok_or_else(|| EngineError::InvalidParams("`format` must be a string".into()))?,
         };
+        // The sheet shown by default; `top` is the sheet a tab's file holds.
+        let document = match params.get("sheet") {
+            None | Some(Value::Null) => &self.document,
+            Some(v) => match v.as_str() {
+                Some("shown") => &self.document,
+                Some("top") => self.top_document(),
+                _ => {
+                    return Err(EngineError::InvalidParams(
+                        "`sheet` must be \"shown\" or \"top\"".into(),
+                    ));
+                }
+            },
+        };
         let text = match format {
-            "native" => ferroschem_format::native::write_document(&self.document),
-            "xschem" => ferroschem_format::xschem::write_document(&self.document),
+            "native" => ferroschem_format::native::write_document(document),
+            "xschem" => ferroschem_format::xschem::write_document(document),
             other => {
                 return Err(EngineError::InvalidParams(format!(
                     "unsupported export format `{other}` (expected native or xschem)"
                 )));
             }
         };
-        let kind = match &self.document {
+        let kind = match document {
             Document::Schematic(_) => "schematic",
             Document::Symbol(_) => "symbol",
         };

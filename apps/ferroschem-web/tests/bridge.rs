@@ -17,7 +17,7 @@ use ferroschem_web::storage::{MemoryStorageBackend, WebStorageHost};
 use serde_json::{Value, json};
 
 const CUSTOM_SYM: &str = "\
-v {xschem version=3.4.5 file_version=1.2}
+v {xschem version=3.4.8 file_version=1.2}
 G {}
 K {type=resistor
 format=\"@name @pinlist @value\"
@@ -31,7 +31,7 @@ B 5 -2.5 17.5 2.5 22.5 {name=M dir=inout}
 ";
 
 const CUSTOM_SCH: &str = "\
-v {xschem version=3.4.5 file_version=1.2}
+v {xschem version=3.4.8 file_version=1.2}
 G {}
 K {}
 V {}
@@ -76,7 +76,7 @@ fn bridge_commands_switch_samples_themes_palettes_panels_and_export_state() -> R
         &json!({
             "ui_font": "ibm_plex_sans",
             "code_font": "hack",
-            "ui_size": 17.0,
+            "ui_size": 14.0,
             "code_size": 15.0
         }),
     )?;
@@ -101,7 +101,7 @@ fn bridge_commands_switch_samples_themes_palettes_panels_and_export_state() -> R
     assert_eq!(snap.palette, "paper");
     assert_eq!(snap.ui_font, "ibm_plex_sans");
     assert_eq!(snap.code_font, "hack");
-    assert!((snap.ui_font_size - 17.0).abs() < 1e-4);
+    assert!((snap.ui_font_size - 14.0).abs() < 1e-4);
     assert!((snap.code_font_size - 15.0).abs() < 1e-4);
     assert!(snap.browser_collapsed);
     assert!(snap.inspector_collapsed);
@@ -154,7 +154,7 @@ fn web_platform_handler_opens_netlist_preview_and_drains_file_intents() {
     handle_web_platform_requests(&mut ui, &mut hosts);
     assert!(ui.pending_platform_requests().is_empty());
     assert_eq!(hosts.file.pump_events(&mut ui), 1);
-    assert!(ui.netlist_preview.open);
+    assert!(ui.panels.netlist.open);
     assert!(
         ui.netlist_preview
             .text
@@ -166,7 +166,7 @@ fn web_platform_handler_opens_netlist_preview_and_drains_file_intents() {
     handle_web_platform_requests(&mut ui, &mut hosts);
     assert!(ui.pending_platform_requests().is_empty());
     assert_eq!(hosts.file.pump_events(&mut ui), 1);
-    assert!(ui.last_command_error.is_some());
+    assert!(ui.last_error().is_some());
 }
 
 #[test]
@@ -259,9 +259,12 @@ fn bridge_m7_storage_ingest_recent_and_export_hooks_round_trip() -> Result<(), S
             log.push(tag.to_owned());
         }
         match action {
-            WebFileAction::SaveAsDialog { tab_id, .. } => {
+            WebFileAction::SaveAsDialog {
+                tab_id, save_id, ..
+            } => {
                 channel.push_event(WebFileEvent::Saved {
                     tab_id,
+                    save_id,
                     saved_name: "saved_amp.sch".to_owned(),
                     handle_id: Some(9),
                 });
@@ -469,9 +472,10 @@ fn web_platform_handles_raw_import_export_and_web_sim_backends() -> Result<(), S
         file: WebFileIoHost::with_dispatcher(move |action, channel| {
             if let Ok(mut guard) = actions_log.lock() {
                 match &action {
-                    WebFileAction::OpenRawDialog { append } => {
+                    WebFileAction::OpenRawDialog { tab_id, append } => {
                         guard.push("open_raw".to_owned());
                         channel.push_event(WebFileEvent::RawImported {
+                            tab_id: *tab_id,
                             file_name: "web.raw".to_owned(),
                             bytes: raw_for_file.clone(),
                             append: *append,
@@ -656,7 +660,8 @@ fn web_platform_handles_raw_import_export_and_web_sim_backends() -> Result<(), S
     handle_web_platform_requests(&mut ui, &mut hosts);
     assert_eq!(hosts.file.pump_events(&mut ui), 1);
     assert!(ui.session.sim_dataset().is_some());
-    assert_eq!(snapshot_ui(&ui, &hosts, true).waveform_mode, "split_right");
+    // A tab was preferred above, so the results open the document's tab.
+    assert_eq!(snapshot_ui(&ui, &hosts, true).waveform_mode, "full_page");
 
     ui.request_export_raw();
     handle_web_platform_requests(&mut ui, &mut hosts);
@@ -763,7 +768,7 @@ fn bridge_supports_symbol_editor_make_symbol_and_edit_symbol() -> Result<(), Str
 
     // 2. Load a schematic with ports and run Make Symbol (`power_tb`), opening a symbol tab.
     let block_sch = "\
-v {xschem version=3.4.5 file_version=1.2}
+v {xschem version=3.4.8 file_version=1.2}
 G {}
 K {}
 V {}
@@ -994,5 +999,346 @@ fn bridge_registers_subcircuit_schematics_and_reports_pending_close_tab() -> Res
     assert!(!ui.request_close_tab(0));
     let snap = snapshot_ui(&ui, &hosts, true);
     assert_eq!(snap.pending_close_tab, snap.document_name);
+    Ok(())
+}
+
+#[test]
+fn set_panel_drives_every_panel_and_the_snapshot_reports_it() -> Result<(), String> {
+    let mut ui = FerroSchemUi::new();
+    let mut hosts = WebHosts::new();
+    let mut send = |ui: &mut FerroSchemUi, cmd: &str, params: Value| {
+        apply_bridge_command(ui, &mut hosts, true, cmd, &params)
+    };
+    send(&mut ui, "set_ai_features", json!({ "enabled": true }))?;
+
+    let slugs = [
+        "script_console",
+        "netlist",
+        "waveforms",
+        "erc",
+        "find",
+        "sim_setup",
+        "assistant",
+    ];
+    for panel in slugs {
+        let state = send(
+            &mut ui,
+            "set_panel",
+            json!({ "panel": panel, "open": true, "placement": "bottom" }),
+        )?;
+        let entry = &state["panels"][panel];
+        assert_eq!(entry["open"], true, "{panel}");
+        assert_eq!(entry["shown"], true, "{panel}");
+        assert_eq!(entry["placement"], "bottom", "{panel}");
+
+        let state = send(
+            &mut ui,
+            "set_panel",
+            json!({ "panel": panel, "placement": "float", "collapsed": true }),
+        )?;
+        assert_eq!(state["panels"][panel]["collapsed"], true, "{panel}");
+
+        let state = send(
+            &mut ui,
+            "set_panel",
+            json!({ "panel": panel, "open": false }),
+        )?;
+        assert_eq!(state["panels"][panel]["open"], false, "{panel}");
+        assert_eq!(state["panels"][panel]["shown"], false, "{panel}");
+    }
+    Ok(())
+}
+
+#[test]
+fn set_panel_rejects_bad_requests_without_changing_anything() -> Result<(), String> {
+    let mut ui = FerroSchemUi::new();
+    let mut hosts = WebHosts::new();
+    let before = snapshot_ui(&ui, &hosts, true).panels;
+    for (params, message) in [
+        (json!({}), "missing string `panel`"),
+        (json!({ "panel": "nope" }), "unknown panel"),
+        (
+            json!({ "panel": "erc", "placement": "top", "open": true }),
+            "unknown placement",
+        ),
+        (
+            json!({ "panel": "find", "placement": "tab", "open": true }),
+            "cannot be placed",
+        ),
+        (
+            json!({ "panel": "erc", "open": true, "collapsed": 1 }),
+            "must be a boolean",
+        ),
+        (
+            json!({ "panel": "erc", "placement": "window", "open": true }),
+            "not supported",
+        ),
+        (
+            json!({ "panel": "assistant", "open": true }),
+            "AI features are off",
+        ),
+        (
+            json!({ "panel": "sim_setup", "placement": 1, "open": true }),
+            "must be a string",
+        ),
+        // A valid placement is not applied when another parameter is invalid.
+        (
+            json!({ "panel": "sim_setup", "placement": "left", "open": "yes" }),
+            "must be a boolean",
+        ),
+    ] {
+        match apply_bridge_command(&mut ui, &mut hosts, true, "set_panel", &params) {
+            Err(err) => assert!(err.contains(message), "{params}: {err}"),
+            Ok(_) => return Err(format!("{params} was accepted")),
+        }
+    }
+    assert_eq!(snapshot_ui(&ui, &hosts, true).panels, before);
+    Ok(())
+}
+
+#[test]
+fn pinned_panels_are_driven_over_the_bridge() -> Result<(), String> {
+    let mut ui = FerroSchemUi::new();
+    let mut hosts = WebHosts::new();
+    let mut send =
+        |cmd: &str, params: Value| apply_bridge_command(&mut ui, &mut hosts, true, cmd, &params);
+
+    let state = send("pin_panel", json!({ "panel": "netlist" }))?;
+    let entry = state["pinned_panels"][0].clone();
+    assert_eq!(entry["panel"], "netlist");
+    assert_eq!(entry["collapsed"], false);
+    assert_eq!(entry["document"], state["document_name"]);
+    let key = entry["key"].clone();
+
+    for (cmd, params, message) in [
+        ("pin_panel", json!({}), "missing string `panel`"),
+        ("pin_panel", json!({ "panel": "nope" }), "unknown panel"),
+        ("pin_panel", json!({ "panel": "find" }), "cannot be pinned"),
+        ("set_pinned_panel", json!({}), "`key`"),
+        (
+            "set_pinned_panel",
+            json!({ "key": 999, "open": false }),
+            "no pinned panel",
+        ),
+        (
+            "set_pinned_panel",
+            json!({ "key": key, "collapsed": true, "open": 1 }),
+            "must be a boolean",
+        ),
+    ] {
+        match send(cmd, params.clone()) {
+            Err(err) => assert!(err.contains(message), "{params}: {err}"),
+            Ok(_) => return Err(format!("{cmd} {params} was accepted")),
+        }
+    }
+    let state = send("state", Value::Null)?;
+    assert_eq!(state["pinned_panels"].as_array().map(Vec::len), Some(1));
+    assert_eq!(state["pinned_panels"][0]["collapsed"], false);
+
+    let state = send("set_pinned_panel", json!({ "key": key, "collapsed": true }))?;
+    assert_eq!(state["pinned_panels"][0]["collapsed"], true);
+    let state = send("set_pinned_panel", json!({ "key": key, "open": false }))?;
+    assert_eq!(state["pinned_panels"], json!([]));
+    Ok(())
+}
+
+#[test]
+fn an_imported_raw_file_goes_to_the_tab_that_asked() -> Result<(), String> {
+    let raw: &[u8] = b"Title: web\nDate: today\nPlotname: Transient Analysis\nFlags: real\nNo. Variables: 2\nNo. Points: 2\nVariables:\n\t0\ttime\ttime\n\t1\tv(out)\tvoltage\nValues:\n0\t0.0\n\t0.0\n1\t1.0e-3\n\t1.5\n";
+    let mut ui = FerroSchemUi::new();
+    let mut hosts = WebHosts::new();
+    let asked = ui.active_tab_id();
+    ui.open_new_tab();
+
+    let imported = |tab_id| WebFileEvent::RawImported {
+        tab_id,
+        file_name: "web.raw".to_owned(),
+        bytes: raw.to_vec(),
+        append: false,
+    };
+    hosts.file.channel().push_event(imported(asked));
+    hosts.file.pump_events(&mut ui);
+    assert!(ui.session.sim_dataset().is_none());
+    assert!(ui.switch_tab(0));
+    assert!(ui.session.sim_dataset().is_some());
+
+    // A result for a closed tab is dropped.
+    assert!(ui.close_tab(0));
+    hosts.file.channel().push_event(imported(asked));
+    hosts.file.pump_events(&mut ui);
+    assert!(ui.session.sim_dataset().is_none());
+    assert!(ui.last_error().is_none());
+    Ok(())
+}
+
+#[test]
+fn a_panel_tab_belongs_to_its_document_over_the_bridge() -> Result<(), String> {
+    let mut ui = FerroSchemUi::new();
+    let mut hosts = WebHosts::new();
+    let mut send = |ui: &mut FerroSchemUi, cmd: &str, params: Value| {
+        apply_bridge_command(ui, &mut hosts, true, cmd, &params)
+    };
+    let tab = json!({ "panel": "netlist", "placement": "tab", "open": true });
+    let state = send(&mut ui, "set_panel", tab)?;
+    assert_eq!(state["panels"]["netlist"]["open"], true);
+    assert_eq!(state["panels"]["netlist"]["shown"], true);
+    assert_eq!(state["panels"]["netlist"]["placement"], "tab");
+    assert_eq!(state["pinned_panels"][0]["role"], "tab");
+    send(&mut ui, "pin_panel", json!({ "panel": "netlist" }))?;
+
+    // Another document has none, though a tab is preferred.
+    ui.open_new_tab();
+    let state = send(&mut ui, "state", Value::Null)?;
+    assert_eq!(state["panels"]["netlist"]["open"], false);
+    assert_eq!(state["panels"]["netlist"]["placement"], "tab");
+    let roles: Vec<&str> = state["pinned_panels"]
+        .as_array()
+        .ok_or("no list")?
+        .iter()
+        .filter_map(|p| p["role"].as_str())
+        .collect();
+    assert_eq!(roles, ["tab", "copy"]);
+
+    // Closing through the bridge leaves the other document's tab.
+    let state = send(
+        &mut ui,
+        "set_panel",
+        json!({ "panel": "netlist", "open": false }),
+    )?;
+    assert_eq!(state["pinned_panels"].as_array().map(Vec::len), Some(2));
+    Ok(())
+}
+
+#[test]
+fn hostile_browser_and_inspector_requests_change_nothing() -> Result<(), String> {
+    let mut ui = FerroSchemUi::new();
+    let mut hosts = WebHosts::new();
+    let mut send = |ui: &mut FerroSchemUi, command: &str, params: Value| {
+        apply_bridge_command(ui, &mut hosts, true, command, &params)
+    };
+    let before = snapshot_ui(&ui, &WebHosts::new(), true).panels;
+    let long = "b".repeat(10_000);
+    for name in ["browser", "inspector"] {
+        let raws = [
+            json!("Left"),
+            json!("dock_left"),
+            json!("left "),
+            json!(""),
+            json!(1),
+            json!(true),
+            json!(["left"]),
+            json!("bottom"),
+            json!("tab"),
+            json!("window"),
+        ];
+        for raw in raws {
+            let params = json!({ "panel": name, "placement": raw, "open": true });
+            assert!(send(&mut ui, "set_panel", params).is_err(), "{name} {raw}");
+        }
+        for params in [
+            json!({ "panel": name, "placement": "left", "open": false }),
+            json!({ "panel": name, "placement": "left", "collapsed": "yes" }),
+            json!({ "panel": name, "open": "no" }),
+            json!({ "panel": name.to_uppercase(), "placement": "left" }),
+            json!({ "panel": format!("{name}\u{0}"), "placement": "left" }),
+            json!({ "panel": long.clone(), "placement": "left" }),
+            json!({ "placement": "left" }),
+        ] {
+            assert!(
+                send(&mut ui, "set_panel", params.clone()).is_err(),
+                "{params}"
+            );
+        }
+        assert!(send(&mut ui, "pin_panel", json!({ "panel": name })).is_err());
+    }
+    assert!(send(&mut ui, "pin_panel", json!({ "panel": 3 })).is_err());
+    // `set_panels` takes booleans only; other values are not applied.
+    let _ = send(
+        &mut ui,
+        "set_panels",
+        json!({ "browser_collapsed": "yes", "inspector_collapsed": 1 }),
+    );
+    let after = snapshot_ui(&ui, &WebHosts::new(), true).panels;
+    assert_eq!(after, before);
+    for name in ["browser", "inspector"] {
+        let panel = after.get(name).ok_or("missing panel")?;
+        assert_eq!(
+            (panel.placement.as_str(), panel.open),
+            ("float", true),
+            "{name}"
+        );
+    }
+    Ok(())
+}
+
+// ---- Save, then close: web answers (slice 2b2) ----------------------------
+
+/// A host whose browser answers every Save As with `answer`.
+fn save_as_host(answer: impl Fn(u64, u64) -> WebFileEvent + 'static) -> WebHosts {
+    let file_host = WebFileIoHost::with_dispatcher(move |action, channel| {
+        if let WebFileAction::SaveAsDialog {
+            tab_id, save_id, ..
+        } = action
+        {
+            channel.push_event(answer(tab_id, save_id));
+        }
+    });
+    WebHosts {
+        file: file_host,
+        ..WebHosts::new()
+    }
+}
+
+/// An untitled tab with a wire, and the shown tab's Save As sent to the host.
+fn untitled_save_as(hosts: &mut WebHosts) -> Result<(FerroSchemUi, u64), String> {
+    let mut ui = FerroSchemUi::new();
+    ui.open_new_tab();
+    ui.session
+        .execute("sch.wire.add", &json!({ "a": [0, 0], "b": [40, 0] }))
+        .map_err(|e| e.to_string())?;
+    let tab = ui.active_tab_id();
+    ui.request_save_as();
+    handle_web_platform_requests(&mut ui, hosts);
+    Ok((ui, tab))
+}
+
+#[test]
+fn a_download_answer_for_a_tab_closed_meanwhile_is_ignored() -> Result<(), String> {
+    // A download (no handle) and a written file (a handle) for a closed tab.
+    for handle_id in [None, Some(7)] {
+        let mut hosts = save_as_host(move |tab_id, save_id| WebFileEvent::Saved {
+            tab_id,
+            save_id,
+            saved_name: "gone.fsch".to_owned(),
+            handle_id,
+        });
+        let (mut ui, tab) = untitled_save_as(&mut hosts)?;
+        assert!(ui.close_tab(1));
+        assert_eq!(hosts.file.pump_events(&mut ui), 1);
+        assert_eq!(ui.tab_count(), 1);
+        assert_ne!(ui.active_tab_id(), tab);
+        assert!(ui.tab_summaries().iter().all(|t| t.id != tab));
+        assert!(!hosts.file.has_file_handle(tab), "{handle_id:?}: bound");
+        assert_eq!(ui.toasts.texts().count(), 0, "no notice for a closed tab");
+        assert_eq!(ui.last_error(), None);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_download_of_the_asked_tab_keeps_it_open_and_clean() -> Result<(), String> {
+    let mut hosts = save_as_host(|tab_id, save_id| WebFileEvent::Saved {
+        tab_id,
+        save_id,
+        saved_name: "kept.fsch".to_owned(),
+        handle_id: None,
+    });
+    let (mut ui, tab) = untitled_save_as(&mut hosts)?;
+    // The question is open and a bridge save answers it through the browser.
+    assert!(!ui.request_close_tab(1));
+    apply_bridge_command(&mut ui, &mut hosts, true, "save_file", &json!({}))?;
+    assert_eq!(ui.tab_count(), 2);
+    assert!(ui.tab_summaries().iter().any(|t| t.id == tab && !t.dirty));
+    assert_eq!(ui.last_error(), None);
     Ok(())
 }

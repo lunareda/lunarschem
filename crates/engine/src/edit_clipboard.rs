@@ -172,6 +172,7 @@ fn build_selected_snippet_doc(
             let (graphics, mut counts) = copy_graphics_subset(&sch.graphics, sel);
             let mut sub = Schematic {
                 graphics,
+                wire_labels_cached: sch.wire_labels_cached,
                 ..Schematic::default()
             };
             for &idx in &sel.wires {
@@ -186,6 +187,7 @@ fn build_selected_snippet_doc(
                     counts.instances += 1;
                 }
             }
+            sub.drop_cached_wire_labels();
             Ok((Document::Schematic(sub), counts))
         }
         Document::Symbol(sym) => {
@@ -411,11 +413,13 @@ impl Session {
                     }
                 };
 
+                src.drop_cached_wire_labels();
                 for mut wire in src.wires.drain(..) {
                     wire.a = xform_pt(wire.a);
                     wire.b = xform_pt(wire.b);
                     let idx = dst.wires.len();
                     dst.wires.push(wire);
+                    dst.mark_wire_label(idx);
                     new_sel.wires.insert(idx);
                     counts.wires += 1;
                 }

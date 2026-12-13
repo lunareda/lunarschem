@@ -60,6 +60,6 @@ Once your schematic is drawn, the **netlister** walks the schematic:
 ---
 
 ## How This Maps to FerroSchem's Crates
-- [`crates/core`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/core/src/lib.rs) holds the canonical in-memory domain structures (`Point`, `Rotation`, `Properties`, `LayerRole`, `Graphics`, `Pin`, `Wire`, `Instance`, `Symbol`, `Schematic`, `Document`).
-- [`crates/format`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/format/src/lib.rs) reads and writes `.sch`/`.sym` (and native `.fsch`/`.fsym`) text files into those structures.
-- [`crates/netlist`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/netlist/src/lib.rs) computes the nets from the wires/pins and prints SPICE/Verilog/VHDL.
+- [`crates/core`](../../crates/core/src/lib.rs) holds the canonical in-memory domain structures (`Point`, `Rotation`, `Properties`, `LayerRole`, `Graphics`, `Pin`, `Wire`, `Instance`, `Symbol`, `Schematic`, `Document`).
+- [`crates/format`](../../crates/format/src/lib.rs) reads and writes `.sch`/`.sym` (and native `.fsch`/`.fsym`) text files into those structures.
+- [`crates/netlist`](../../crates/netlist/src/lib.rs) computes the nets from the wires/pins and prints SPICE/Verilog/VHDL.

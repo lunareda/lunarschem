@@ -3,10 +3,10 @@
 > **Where this lives in the code:**
 > - [`crates/render/src/scene.rs`](../../crates/render/src/scene.rs) — `draw_item_bounds` computing tight world-space boxes for every `DrawItem` variant
 > - [`crates/render/src/spatial.rs`](../../crates/render/src/spatial.rs) — `Bvh2d<T>`, `IndexedEntity`, `WorldPinEntry`, and `IndexedScene`
-> - [`crates/ui-egui/src/app.rs`](../../crates/ui-egui/src/app.rs) — `Arc<IndexedScene>` zero-clone cache (`current_indexed_scene`) + `last_canvas_stats`
-> - [`crates/ui-egui/src/canvas_paint.rs`](../../crates/ui-egui/src/canvas_paint.rs) — `should_skip_lod` interactive zoom-out Level-of-Detail filtering
-> - [`crates/ui-egui/src/canvas_snap.rs`](../../crates/ui-egui/src/canvas_snap.rs) — `hit_test_indexed` and `resolve_wire_snap_indexed`
-> - [`crates/ui-egui/src/canvas_overlay.rs`](../../crates/ui-egui/src/canvas_overlay.rs) & [`crates/ui-egui/src/canvas.rs`](../../crates/ui-egui/src/canvas.rs) — culled painting, cached wire junctions, and `CanvasPerfStats`
+> - [`crates/ui-egui/src/app/mod.rs`](../../crates/ui-egui/src/app/mod.rs) — `Arc<IndexedScene>` zero-clone cache (`current_indexed_scene`) + `last_canvas_stats`
+> - [`crates/ui-egui/src/canvas/paint.rs`](../../crates/ui-egui/src/canvas/paint.rs) — `should_skip_lod` interactive zoom-out Level-of-Detail filtering
+> - [`crates/ui-egui/src/canvas/snap.rs`](../../crates/ui-egui/src/canvas/snap.rs) — `hit_test_indexed` and `resolve_wire_snap_indexed`
+> - [`crates/ui-egui/src/canvas/overlay.rs`](../../crates/ui-egui/src/canvas/overlay.rs) & [`crates/ui-egui/src/canvas/mod.rs`](../../crates/ui-egui/src/canvas/mod.rs) — culled painting, cached wire junctions, and `CanvasPerfStats`
 
 ---
 
@@ -44,7 +44,7 @@ Instead of pulling in an external spatial crate, FerroSchem builds a zero-depend
 
 ## 4. Interactive Zoom-Out LOD vs. Offscreen Exports
 
-When zoomed way out on a large sheet, tiny labels (`< 3.5 px`) and 1-pixel symbol pins clutter the screen and burn tessellation time. `canvas_paint::should_skip_lod` skips:
+When zoomed way out on a large sheet, tiny labels (`< 3.5 px`) and 1-pixel symbol pins clutter the screen and burn tessellation time. `canvas::paint::should_skip_lod` skips:
 - `DrawItem::Text` when `font_size * zoom < 3.5`
 - `DrawItem::PinMarker` when `max(width, height) * zoom < 1.5`
 - Non-wire `Line` / `Rect` / `Arc` / `Polygon` details when `max(width, height) * zoom < 1.0`

@@ -5,7 +5,7 @@
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect};
 use ferroschem_ui_egui::{
     FerroSchemUi, NetlistExportFormat, PlatformRequest, UiTheme, UiThemeId,
-    netlist_highlight::{format_line_numbers, highlight_netlist_layout_job},
+    netlist::highlight::highlight_netlist_layout_job,
 };
 
 fn run_frame(
@@ -164,7 +164,7 @@ fn netlist_preview_collapses_expands_and_closes_on_escape() -> Result<(), String
 
     click_at(&mut app, &ctx, 1280.0, 800.0, collapse_rect.center());
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
-    assert!(app.netlist_preview.collapsed);
+    assert!(app.panels.netlist.collapsed);
 
     let collapsed_rect = app
         .last_layout
@@ -185,7 +185,7 @@ fn netlist_preview_collapses_expands_and_closes_on_escape() -> Result<(), String
         .ok_or("missing expand button")?;
     click_at(&mut app, &ctx, 1280.0, 800.0, expand_rect.center());
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
-    assert!(!app.netlist_preview.collapsed);
+    assert!(!app.panels.netlist.collapsed);
 
     // Escape closes the Netlist Preview window.
     let mut esc = default_input(1280.0, 800.0);
@@ -197,17 +197,16 @@ fn netlist_preview_collapses_expands_and_closes_on_escape() -> Result<(), String
         modifiers: Modifiers::NONE,
     });
     run_frame(&mut app, &ctx, esc);
-    assert!(!app.netlist_preview.open);
+    assert!(!app.panels.netlist.open);
 
     Ok(())
 }
 
 #[test]
 fn netlist_highlight_preserves_text_and_line_numbers() {
-    let dark = UiTheme::from_id(UiThemeId::FerroDark);
+    let dark = UiTheme::from_id(UiThemeId::FerroBlue);
     let sample = "-- VHDL header\nlibrary ieee;\nentity top is\nend top ;\n";
     let job = highlight_netlist_layout_job(sample, NetlistExportFormat::Vhdl, &dark, 12.5);
     assert_eq!(job.text, sample);
     assert!(job.sections.len() >= 4);
-    assert_eq!(format_line_numbers(4), "1\n2\n3\n4");
 }

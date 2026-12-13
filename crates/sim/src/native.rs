@@ -554,7 +554,7 @@ fn read_bounded_file(path: &Path, max_bytes: usize) -> Result<Vec<u8>, SimError>
         .map_err(|e| SimError::ExecutionFailed(format!("cannot read {}: {e}", path.display())))?;
     if buf.len() > max_bytes {
         return Err(SimError::LimitExceeded(
-            ".raw output exceeds configured max_raw_bytes",
+            "the result file is too large: save fewer signals or simulate a shorter time",
         ));
     }
     Ok(buf)

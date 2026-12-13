@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Read-only layout files: what a chip layout contains, where, and how to draw it.
+//!
+//! Like `ferroschem-waveform`, this crate sits at layer `L0` with no `ferroschem-*` or UI
+//! dependency, so it can move to a repository of its own. It never touches the file system:
+//! callers pass bytes in, which also keeps it usable in the browser.
+//!
+//! ### Module layout
+//! - [`model`]: [`Layout`], [`Cell`], [`Shape`], [`CellRef`], [`Transform`].
+//! - [`gds`]: the GDSII stream reader ([`parse_gds`]).
+//! - [`mag`]: the Magic `.mag` reader ([`parse_mag`], [`load_mag`]).
+//! - [`lyrdb`]: KLayout marker databases ([`parse_lyrdb`]).
+//! - [`lyp`]: KLayout layer properties, for layer names and colours ([`parse_lyp`]).
+//! - [`hier`]: bounding boxes and flat shape counts over the cell hierarchy.
+//! - [`display`]: the bounded, culled list of shapes to draw ([`build_display`]).
+//! - [`render`]: SVG and PNG output.
+//!
+//! Every file is treated as hostile: sizes and counts are checked, hierarchies are walked without
+//! recursion, and reference loops are reported instead of followed.
+#![deny(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unimplemented,
+    clippy::todo,
+    clippy::unreachable
+)]
+
+use thiserror::Error;
+
+pub mod display;
+pub mod gds;
+pub mod hier;
+pub mod lyp;
+pub mod lyrdb;
+pub mod mag;
+pub mod model;
+pub mod path;
+pub mod render;
+mod xml;
+
+pub use display::{DisplayItem, DisplayList, DisplayOptions, build_display};
+pub use gds::{MAX_GDS_BYTES, parse_gds};
+pub use hier::{Hierarchy, LayerCount};
+pub use lyp::{LayerStyle, parse_lyp};
+pub use lyrdb::{Marker, MarkerDb, MarkerShape, parse_lyrdb};
+pub use mag::{MagCell, load_mag, parse_mag};
+pub use model::{
+    ArraySpec, BBox, Cell, CellRef, Layer, LayerId, Layout, PathEnds, Point, Shape, ShapeKind,
+    Transform,
+};
+pub use render::{RenderOptions, render_png, render_svg};
+
+/// Why a layout file could not be read or drawn.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum LayoutError {
+    /// The bytes do not follow the format; `offset` is a byte (GDSII) or line (text) position.
+    #[error("{format}: {message} (at {offset})")]
+    Malformed {
+        format: &'static str,
+        offset: usize,
+        message: String,
+    },
+    #[error("layout limit exceeded: {0}")]
+    LimitExceeded(String),
+    #[error("{0}")]
+    NotFound(String),
+    #[error("render error: {0}")]
+    Render(String),
+}

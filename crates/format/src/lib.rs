@@ -93,6 +93,37 @@ pub fn parse_symbol(text: &str) -> Result<Symbol, FormatError> {
     }
 }
 
+/// Parse the file behind the symbol reference `name`. A sheet placed as a symbol gets its pins
+/// from its ports and its wires as drawing.
+pub fn parse_symbol_file(name: &str, text: &str) -> Result<Symbol, FormatError> {
+    if !ferroschem_core::is_sheet_ref(name) {
+        return parse_symbol(text);
+    }
+    let sheet = parse_schematic(text)?;
+    let mut symbol = if is_native_s_exp(text) {
+        Symbol::default()
+    } else {
+        parse_symbol(text)?
+    };
+    if symbol.props.get("type").is_none() {
+        symbol.props.set("type", "subcircuit");
+    }
+    if symbol.props.get("format").is_none() {
+        symbol.props.set("format", "@name @pinlist @symname");
+    }
+    symbol.pins = ferroschem_core::sheet_pins(&sheet);
+    symbol
+        .graphics
+        .lines
+        .extend(sheet.wires.iter().map(|wire| ferroschem_core::Line {
+            layer: ferroschem_core::LayerRole::Wire,
+            a: wire.a,
+            b: wire.b,
+            props: ferroschem_core::Properties::new(),
+        }));
+    Ok(symbol)
+}
+
 /// Auto-detect and parse a schematic or symbol document (native S-expression
 /// or xschem ASCII) into a canonical [`Document`].
 pub fn parse_document(text: &str) -> Result<Document, FormatError> {

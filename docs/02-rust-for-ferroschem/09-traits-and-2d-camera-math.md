@@ -1,9 +1,9 @@
 # 9. Traits (`HasBounds`), `Option<BoundingBox>`, and 2D Camera Math
 
-In **M2 — Teaching Phase 1**, we created the new `L1` crate [`crates/render`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/render/Cargo.toml) (`ferroschem-render`), wired it into `cargo xtask layers`, and implemented two foundational pieces of 2D geometry:
+In **M2 — Teaching Phase 1**, we created the new `L1` crate [`crates/render`](../../crates/render/Cargo.toml) (`ferroschem-render`), wired it into `cargo xtask layers`, and implemented two foundational pieces of 2D geometry:
 
-1. [`BoundingBox`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/render/src/bbox.rs#L25-L29) and the [`HasBounds`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/render/src/bbox.rs#L191-L195) trait over `ferroschem-core` primitives.
-2. [`Camera2d`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/render/src/camera.rs#L118-L126) and [`ViewportRect`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/render/src/camera.rs#L50-L111) for coordinate transforms, panning, cursor-anchored zooming, and fit-to-view framing.
+1. [`BoundingBox`](../../crates/render/src/bbox.rs#L25-L29) and the [`HasBounds`](../../crates/render/src/bbox.rs#L191-L195) trait over `ferroschem-core` primitives.
+2. [`Camera2d`](../../crates/render/src/camera.rs#L118-L126) and [`ViewportRect`](../../crates/render/src/camera.rs#L50-L111) for coordinate transforms, panning, cursor-anchored zooming, and fit-to-view framing.
 
 ---
 
@@ -11,7 +11,7 @@ In **M2 — Teaching Phase 1**, we created the new `L1` crate [`crates/render`](
 
 In Rust, a **`trait`** defines a shared capability across unrelated types (similar to an interface in Go, TypeScript, or Java, except you can implement your own traits for types defined in another crate like `ferroschem_core`).
 
-Look at [`crates/render/src/bbox.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/render/src/bbox.rs#L191-L195):
+Look at [`crates/render/src/bbox.rs`](../../crates/render/src/bbox.rs#L191-L195):
 
 ```rust
 pub trait HasBounds {
@@ -48,18 +48,18 @@ Instead, `BoundingBox` is **guaranteed non-empty and finite**, and every bounds 
 
 ## 3. Swept Circular Arcs & Xschem Symbol Transforms
 
-Two EDA geometry subtleties live in [`crates/render/src/bbox.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/render/src/bbox.rs):
+Two EDA geometry subtleties live in [`crates/render/src/bbox.rs`](../../crates/render/src/bbox.rs):
 
-1. **Exact Circular Arc Bounds ([`HasBounds for Arc`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/render/src/bbox.rs#L215-L273)):**
+1. **Exact Circular Arc Bounds ([`HasBounds for Arc`](../../crates/render/src/bbox.rs#L215-L273)):**
    An arc from `45°` to `135°` reaches higher (`cy - r` in `+y`-down coordinates) than either of its endpoints! Following xschem's `arc_bbox`, we seed the box from the start/end points and then check the 8 fixed cardinal directions `[0°, 90°, 180°, 270°, 360°, 450°, 540°, 630°]` inside `[start_norm, start_norm + sweep_deg]` in $O(1)$ time with zero unbounded loops.
-2. **Quarter-Turn Rotation & Flip ([`transform_symbol_point`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/render/src/bbox.rs#L173-L187)):**
-   In xschem, placing an `Instance` flips horizontally in local symbol space first (`x -> -x`), then applies a clockwise quarter-turn rotation (`0`, `90`, `180`, `270` in `+y`-down coordinates), and finally translates by `instance.pos`. And just like xschem's `calc_symbol_bbox`, [`symbol_body_bounds`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/render/src/bbox.rs#L320-L331) computes structural bounds from pins and body shapes while ignoring unexpanded `@prop` template text placeholders unless a symbol has only text.
+2. **Quarter-Turn Rotation & Flip ([`transform_symbol_point`](../../crates/render/src/bbox.rs#L173-L187)):**
+   In xschem, placing an `Instance` flips horizontally in local symbol space first (`x -> -x`), then applies a clockwise quarter-turn rotation (`0`, `90`, `180`, `270` in `+y`-down coordinates), and finally translates by `instance.pos`. And just like xschem's `calc_symbol_bbox`, [`symbol_body_bounds`](../../crates/render/src/bbox.rs#L320-L331) computes structural bounds from pins and body shapes while ignoring unexpanded `@prop` template text placeholders unless a symbol has only text.
 
 ---
 
 ## 4. `Camera2d` Affine Math, Cursor-Anchored Zoom & Unoccluded Fit
 
-In [`crates/render/src/camera.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/render/src/camera.rs#L184-L293), [`Camera2d`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/render/src/camera.rs#L118-L126) stores three fields:
+In [`crates/render/src/camera.rs`](../../crates/render/src/camera.rs#L184-L293), [`Camera2d`](../../crates/render/src/camera.rs#L118-L126) stores three fields:
 - `offset: Point` — screen pixel coordinates where world `(0, 0)` lands.
 - `zoom: f64` — screen pixels per world unit, clamped to `[MIN_ZOOM, MAX_ZOOM]` (`0.005..=10_000.0`).
 - `y_axis: YAxisDirection` — `Down` (`+1.0`, matching xschem, SVG, and egui) or `Up` (`-1.0`, Cartesian Y-up).
@@ -84,4 +84,4 @@ When the user scrolls the mouse wheel at `anchor_screen`, the schematic point un
    ```
 
 ### Fitting Inside an Unoccluded `ViewportRect`
-Because FerroSchem's floating `Browser`, `Inspector`, ribbon, and bottom bar float over a full-bleed canvas (ADR 0004), `fit_to_bounds(&bounds, viewport, padding_px)` accepts any [`ViewportRect`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/render/src/camera.rs#L50-L111) `(x, y, width, height)` — not just `(0, 0, w, h)` — ensuring the `F` (Fit) shortcut frames circuits neatly inside the **unoccluded** central workspace.
+Because FerroSchem's floating `Browser`, `Inspector`, ribbon, and bottom bar float over a full-bleed canvas (ADR 0004), `fit_to_bounds(&bounds, viewport, padding_px)` accepts any [`ViewportRect`](../../crates/render/src/camera.rs#L50-L111) `(x, y, width, height)` — not just `(0, 0, w, h)` — ensuring the `F` (Fit) shortcut frames circuits neatly inside the **unoccluded** central workspace.

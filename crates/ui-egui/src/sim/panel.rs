@@ -1,0 +1,1000 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Quick-Sim configuration & log drawer, async simulation request/delivery
+//! helpers, click-net probing, and DC operating-point canvas badge synthesis.
+
+use std::collections::{BTreeMap, VecDeque};
+use std::path::Path;
+
+use egui::{RichText, Ui};
+use ferroschem_core::Point;
+use ferroschem_sim::{AcSweepKind, AnalysisMode, CornerSpec, PrepareDiagnostic};
+use ferroschem_waveform::format_si;
+use serde_json::{Value, json};
+
+use crate::app::FerroSchemUi;
+use crate::app::tabs::{PlatformRequest, suggested_netlist_name};
+use crate::app::types::{NetlistExportFormat, OpBadge, ShellLayoutSnapshot, SimRunStatus};
+use crate::canvas::probe::ProbeRequest;
+use crate::components::button::{ButtonVariant, UiButton};
+use crate::components::code_view::CodeView;
+use crate::components::form::Form;
+use crate::components::panel::PanelPlacement;
+use crate::components::panel::{PanelFrame, PanelId, PanelView};
+use crate::components::segmented::Segmented;
+use crate::components::toast::Severity;
+use crate::sim::corners::{ActiveCornerRun, PendingCornerRun};
+use crate::style::icons::{IconId, icon_label_button};
+use crate::style::theme::UiTheme;
+use crate::style::typography::code_font_id;
+use crate::waveform::state::WaveformUiState;
+
+/// Per-tab Quick-Sim UI state, parameter draft buffers, and cached DC operating point.
+#[derive(Debug, Clone)]
+pub struct SimUiState {
+    pub status: SimRunStatus,
+    /// The [`Session::document_generation`](ferroschem_engine::Session) this
+    /// state belongs to.
+    pub document_generation: u64,
+    pub active_run_id: Option<u64>,
+    pub show_op_badges: bool,
+    pub show_unnamed_op_badges: bool,
+    pub mode: AnalysisMode,
+    pub dc_source: String,
+    pub dc_start: String,
+    pub dc_stop: String,
+    pub dc_step: String,
+    pub ac_sweep: AcSweepKind,
+    pub ac_points: String,
+    pub ac_fstart: String,
+    pub ac_fstop: String,
+    pub tran_step: String,
+    pub tran_stop: String,
+    pub tran_start: String,
+    pub tran_uic: bool,
+    pub custom_directives: String,
+    pub save_currents: bool,
+    pub timeout_ms: String,
+    pub synced_config_rev: Option<u64>,
+    pub last_diagnostics: Vec<PrepareDiagnostic>,
+    pub pending_probes: Vec<ProbeRequest>,
+    pub cached_op_rev: Option<u64>,
+    pub cached_op_voltages: BTreeMap<String, f64>,
+    pub last_prepared_deck: Option<String>,
+    pub show_deck_preview: bool,
+    pub show_log_preview: bool,
+    pub corners: Vec<CornerSpec>,
+    pub show_corners_section: bool,
+    pub(crate) corner_queue: VecDeque<PendingCornerRun>,
+    pub(crate) active_corner: Option<ActiveCornerRun>,
+}
+
+impl Default for SimUiState {
+    fn default() -> Self {
+        Self {
+            status: SimRunStatus::Idle,
+            document_generation: 0,
+            active_run_id: None,
+            show_op_badges: true,
+            show_unnamed_op_badges: false,
+            mode: AnalysisMode::Auto,
+            dc_source: "V1".to_owned(),
+            dc_start: "0".to_owned(),
+            dc_stop: "5".to_owned(),
+            dc_step: "0.1".to_owned(),
+            ac_sweep: AcSweepKind::Dec,
+            ac_points: "20".to_owned(),
+            ac_fstart: "1".to_owned(),
+            ac_fstop: "10Meg".to_owned(),
+            tran_step: "10u".to_owned(),
+            tran_stop: "5m".to_owned(),
+            tran_start: String::new(),
+            tran_uic: false,
+            custom_directives: String::new(),
+            save_currents: true,
+            timeout_ms: "30000".to_owned(),
+            synced_config_rev: None,
+            last_diagnostics: Vec::new(),
+            pending_probes: Vec::new(),
+            cached_op_rev: None,
+            cached_op_voltages: BTreeMap::new(),
+            last_prepared_deck: None,
+            show_deck_preview: false,
+            show_log_preview: true,
+            corners: Vec::new(),
+            show_corners_section: false,
+            corner_queue: VecDeque::new(),
+            active_corner: None,
+        }
+    }
+}
+
+/// Short UI label for [`AnalysisMode`].
+#[must_use]
+pub const fn analysis_mode_label(mode: AnalysisMode) -> &'static str {
+    match mode {
+        AnalysisMode::Auto => "Auto",
+        AnalysisMode::Op => ".op",
+        AnalysisMode::Dc => ".dc",
+        AnalysisMode::Ac => ".ac",
+        AnalysisMode::Tran => ".tran",
+        AnalysisMode::Custom => "Custom",
+    }
+}
+
+/// All [`AnalysisMode`] variants in UI selector order.
+pub const ALL_ANALYSIS_MODES: [AnalysisMode; 6] = [
+    AnalysisMode::Auto,
+    AnalysisMode::Op,
+    AnalysisMode::Dc,
+    AnalysisMode::Ac,
+    AnalysisMode::Tran,
+    AnalysisMode::Custom,
+];
+
+impl FerroSchemUi {
+    /// Synchronize Quick-Sim draft fields from `self.session.sim_config()` when revision changes.
+    pub fn sync_sim_drafts_from_session(&mut self) {
+        let rev = self.session.revision();
+        if self.sim_ui.synced_config_rev == Some(rev) {
+            return;
+        }
+        let cfg = self.session.sim_config().clone();
+        self.sim_ui.mode = cfg.mode;
+        if let Some(dc) = cfg.dc {
+            self.sim_ui.dc_source = dc.source;
+            self.sim_ui.dc_start = dc.start;
+            self.sim_ui.dc_stop = dc.stop;
+            self.sim_ui.dc_step = dc.step;
+        }
+        if let Some(ac) = cfg.ac {
+            self.sim_ui.ac_sweep = ac.sweep;
+            self.sim_ui.ac_points = ac.points.to_string();
+            self.sim_ui.ac_fstart = ac.f_start;
+            self.sim_ui.ac_fstop = ac.f_stop;
+        }
+        if let Some(tran) = cfg.tran {
+            self.sim_ui.tran_step = tran.step;
+            self.sim_ui.tran_stop = tran.stop;
+            self.sim_ui.tran_start = tran.start.unwrap_or_default();
+            self.sim_ui.tran_uic = tran.uic;
+        }
+        if let Some(custom) = cfg.custom_directives {
+            self.sim_ui.custom_directives = custom;
+        }
+        self.sim_ui.save_currents = cfg.save_currents;
+        if let Some(t) = cfg.timeout_ms {
+            self.sim_ui.timeout_ms = t.to_string();
+        }
+        if !self.session.sim_corners().is_empty() {
+            self.sim_ui.corners = self.session.sim_corners().to_vec();
+        }
+        self.sim_ui.synced_config_rev = Some(self.session.revision());
+    }
+
+    /// Push the Quick-Sim draft parameters into `Session::execute("sim.config.set", ...)`.
+    pub fn apply_sim_config_drafts(&mut self) -> Result<(), String> {
+        let mode_str = match self.sim_ui.mode {
+            AnalysisMode::Auto => "auto",
+            AnalysisMode::Op => "op",
+            AnalysisMode::Dc => "dc",
+            AnalysisMode::Ac => "ac",
+            AnalysisMode::Tran => "tran",
+            AnalysisMode::Custom => "custom",
+        };
+        let timeout_ms: Option<u64> = self.sim_ui.timeout_ms.trim().parse::<u64>().ok();
+
+        let mut payload = json!({
+            "mode": mode_str,
+            "save_currents": self.sim_ui.save_currents,
+        });
+        if let Some(t) = timeout_ms
+            && let Some(obj) = payload.as_object_mut()
+        {
+            obj.insert("timeout_ms".to_owned(), json!(t));
+        }
+        if let Some(obj) = payload.as_object_mut() {
+            match self.sim_ui.mode {
+                AnalysisMode::Auto | AnalysisMode::Op => {}
+                AnalysisMode::Dc => {
+                    obj.insert(
+                        "dc".to_owned(),
+                        json!({
+                            "source": self.sim_ui.dc_source.trim(),
+                            "start": self.sim_ui.dc_start.trim(),
+                            "stop": self.sim_ui.dc_stop.trim(),
+                            "step": self.sim_ui.dc_step.trim(),
+                        }),
+                    );
+                }
+                AnalysisMode::Ac => {
+                    let ac_points: u32 =
+                        self.sim_ui.ac_points.trim().parse::<u32>().map_err(|_| {
+                            "AC points/decade must be a positive integer".to_owned()
+                        })?;
+                    obj.insert(
+                        "ac".to_owned(),
+                        json!({
+                            "sweep": self.sim_ui.ac_sweep.as_spice_keyword(),
+                            "points": ac_points,
+                            "f_start": self.sim_ui.ac_fstart.trim(),
+                            "f_stop": self.sim_ui.ac_fstop.trim(),
+                        }),
+                    );
+                }
+                AnalysisMode::Tran => {
+                    let start = self.sim_ui.tran_start.trim();
+                    obj.insert(
+                        "tran".to_owned(),
+                        json!({
+                            "step": self.sim_ui.tran_step.trim(),
+                            "stop": self.sim_ui.tran_stop.trim(),
+                            "start": if start.is_empty() { Value::Null } else { Value::String(start.to_owned()) },
+                            "uic": self.sim_ui.tran_uic,
+                        }),
+                    );
+                }
+                AnalysisMode::Custom => {
+                    obj.insert(
+                        "custom_directives".to_owned(),
+                        json!(self.sim_ui.custom_directives),
+                    );
+                }
+            }
+        }
+
+        self.session
+            .execute("sim.config.set", &payload)
+            .map_err(|e| e.to_string())?;
+        if !self.session.sim_corners().is_empty() {
+            self.sim_ui.corners = self.session.sim_corners().to_vec();
+        }
+        self.sim_ui.synced_config_rev = Some(self.session.revision());
+        Ok(())
+    }
+
+    /// Prepare the batch SPICE deck via `sim.prepare` and enqueue [`PlatformRequest::RunSimulation`].
+    pub fn trigger_run_sim(&mut self) {
+        self.sync_document_generation();
+        self.sim_ui.corner_queue.clear();
+        self.sim_ui.active_corner = None;
+        if self.session.document.as_schematic().is_none() {
+            self.report_error("Simulation is only available on schematic documents.".to_owned());
+            return;
+        }
+        if let Err(err) = self.apply_sim_config_drafts() {
+            self.sim_ui.status = SimRunStatus::Failed {
+                message: err.clone(),
+            };
+            self.report_error(err);
+            return;
+        }
+
+        let prepared = match self.session.execute("sim.prepare", &Value::Null) {
+            Ok(v) => v,
+            Err(err) => {
+                let msg = err.to_string();
+                self.sim_ui.status = SimRunStatus::Failed {
+                    message: msg.clone(),
+                };
+                self.report_error(msg);
+                return;
+            }
+        };
+
+        let deck = prepared
+            .get("deck")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        let summary = prepared
+            .get("analysis_summary")
+            .and_then(Value::as_str)
+            .unwrap_or("batch")
+            .to_owned();
+        let timeout_ms = prepared
+            .get("timeout_ms")
+            .and_then(Value::as_u64)
+            .unwrap_or(30_000);
+        if let Some(diags_val) = prepared.get("diagnostics")
+            && let Ok(diags) = serde_json::from_value::<Vec<PrepareDiagnostic>>(diags_val.clone())
+        {
+            self.sim_ui.last_diagnostics = diags;
+        } else {
+            self.sim_ui.last_diagnostics.clear();
+        }
+
+        let run_id = self.take_sim_run_id();
+        self.sim_ui.active_run_id = Some(run_id);
+        self.sim_ui.last_prepared_deck = Some(deck.clone());
+        self.clear_error();
+        self.sim_ui.status = SimRunStatus::Running {
+            run_id,
+            summary: summary.clone(),
+        };
+
+        let spiceinit = prepared
+            .get("spiceinit")
+            .and_then(Value::as_str)
+            .map(ToOwned::to_owned);
+        let spiceinit_wasm = prepared
+            .get("spiceinit_wasm")
+            .and_then(Value::as_str)
+            .map(ToOwned::to_owned);
+
+        let working_dir = self
+            .source_path
+            .as_deref()
+            .and_then(|p| Path::new(p).parent())
+            .and_then(|d| {
+                let s = d.to_string_lossy();
+                (!s.is_empty()).then(|| s.into_owned())
+            });
+
+        self.platform_requests.push(PlatformRequest::RunSimulation {
+            run_id,
+            tab_id: self.active_tab_id,
+            deck,
+            timeout_ms,
+            working_dir,
+            spiceinit,
+            spiceinit_wasm,
+        });
+        if self.auto_fit_on_sim {
+            self.pending_fit = true;
+            self.refit_on_viewport_change = true;
+        }
+    }
+
+    /// Run ids are never reused, so hosts can cancel and deliver by id alone.
+    pub(crate) fn take_sim_run_id(&mut self) -> u64 {
+        let id = self.next_sim_run_id;
+        self.next_sim_run_id = id.saturating_add(1);
+        id
+    }
+
+    /// Forget everything that belonged to a document which has been replaced,
+    /// however that happened: the run in flight, its corners, status and plots.
+    pub(crate) fn sync_document_generation(&mut self) {
+        let generation = self.session.document_generation();
+        if self.sim_ui.document_generation == generation {
+            return;
+        }
+        self.cancel_running_sim();
+        self.sim_ui = SimUiState {
+            document_generation: generation,
+            synced_config_rev: Some(self.session.revision()),
+            ..SimUiState::default()
+        };
+        self.waveform_ui = WaveformUiState::default();
+        self.toasts.clear_scope(self.active_tab_id);
+        self.waveform_ui.apply_sidebar_default(self.waveform_mode());
+    }
+
+    /// Cancel an in-flight simulation for the active tab.
+    pub fn cancel_running_sim(&mut self) {
+        self.sim_ui.corner_queue.clear();
+        self.sim_ui.active_corner = None;
+        if let Some(run_id) = self.sim_ui.active_run_id.take() {
+            self.platform_requests
+                .push(PlatformRequest::CancelSimulation { run_id });
+            self.sim_ui.status = SimRunStatus::Idle;
+            self.toasts.push(
+                crate::components::toast::Severity::Info,
+                "Simulation stopped. Nothing new was loaded.",
+            );
+        }
+    }
+
+    pub(crate) fn finish_loaded_dataset(&mut self) {
+        let Some(ds) = self.session.sim_dataset().cloned() else {
+            return;
+        };
+        let rev = self.session.revision();
+        self.waveform_ui.reconcile_dataset(&ds, rev);
+        let pending = std::mem::take(&mut self.sim_ui.pending_probes);
+        for req in pending {
+            // Nothing could be seen when it was asked for.
+            self.apply_probe(req, true);
+        }
+        if ds.plots.iter().any(|p| p.point_count() > 1) {
+            self.open_waveforms_for_results();
+        }
+        if self.auto_fit_on_sim {
+            self.pending_fit = true;
+            self.refit_on_viewport_change = true;
+        }
+    }
+
+    /// Enqueue [`PlatformRequest::ImportRawFile`] to replace the current waveform dataset.
+    pub fn request_import_raw(&mut self) {
+        self.platform_requests.push(PlatformRequest::ImportRawFile {
+            tab_id: self.active_tab_id,
+            append: false,
+        });
+    }
+
+    /// Enqueue [`PlatformRequest::ImportRawFile`] to overlay a `.raw` file onto existing plots.
+    pub fn request_overlay_raw(&mut self) {
+        self.platform_requests.push(PlatformRequest::ImportRawFile {
+            tab_id: self.active_tab_id,
+            append: true,
+        });
+    }
+
+    /// Enqueue [`PlatformRequest::ExportRawFile`] with the current session's raw `.raw` bytes.
+    pub fn request_export_raw(&mut self) {
+        let Some(bytes) = self.session.sim_last_raw_bytes() else {
+            self.report_error("No raw simulation bytes available to export.".to_owned());
+            return;
+        };
+        let base = suggested_netlist_name(
+            self.session.document_name.as_deref(),
+            NetlistExportFormat::Spice,
+        );
+        let stem = base.strip_suffix(".cir").unwrap_or(&base);
+        self.platform_requests.push(PlatformRequest::ExportRawFile {
+            suggested_name: format!("{stem}.raw"),
+            bytes: bytes.to_vec(),
+        });
+    }
+
+    /// Enqueue [`PlatformRequest::ExportPlotImage`] for SVG/PNG plot export.
+    pub fn queue_export_plot_image(&mut self, suggested_name: String, mime: &str, bytes: Vec<u8>) {
+        self.platform_requests
+            .push(PlatformRequest::ExportPlotImage {
+                suggested_name,
+                mime: mime.to_owned(),
+                bytes,
+            });
+    }
+
+    /// Execute a multimodal [`ProbeRequest`] (voltage, differential, current, or power).
+    pub fn handle_probe_request(&mut self, req: ProbeRequest) {
+        self.apply_probe(req, false);
+    }
+
+    /// A probe toggles its trace when the user can see the plot, and otherwise
+    /// only adds: clicking a net to look at it must never remove it.
+    fn apply_probe(&mut self, req: ProbeRequest, queued: bool) {
+        let window = self.document_window(PanelId::Waveforms).is_some();
+        let toggle =
+            !queued && self.waveforms_shown() && (window || !self.panels.waveforms.collapsed);
+        // It may be on another monitor, so the main window says what happened.
+        let report = !queued && window;
+        let before = self.waveform_ui.total_trace_count();
+        let Some(mut tab) = self.sim_tab(self.active_tab_id) else {
+            return;
+        };
+        match tab.probe(req, toggle) {
+            Ok(Some(name)) => {
+                if report && self.waveforms_shown() {
+                    let done = if self.waveform_ui.total_trace_count() < before {
+                        format!("Removed {name} from the Waveforms window")
+                    } else {
+                        format!("Added {name} to the Waveforms window")
+                    };
+                    self.notify_probe(Severity::Info, done);
+                }
+                self.open_or_notify_probed_waveform(&name);
+            }
+            Ok(None) => {}
+            Err(message) => self.report_error(message),
+        }
+    }
+
+    fn open_or_notify_probed_waveform(&mut self, display_name: &str) {
+        if self.waveforms_shown() {
+            return;
+        }
+        if self.waveforms_minimized() {
+            self.waveform_ui.unread_probes = self.waveform_ui.unread_probes.saturating_add(1);
+            let notice = format!("Probed {display_name} in the Waveforms window");
+            self.notify_probe(Severity::Info, notice);
+            return;
+        }
+        let open = self.panel_open_here(PanelId::Waveforms);
+        let tab = self.document_placement(PanelId::Waveforms) == Some(PanelPlacement::FullTab);
+        // A probe asks for a plot: bring a covered dock or a window forward. A
+        // tab not in view, or a user who last left one, only gets a notice.
+        if tab || (!open && self.waveform_ui.prefer_tab_probing) {
+            self.waveform_ui.unread_probes = self.waveform_ui.unread_probes.saturating_add(1);
+            self.notify_probe(
+                Severity::Info,
+                format!("Probed {display_name} in Waveforms tab"),
+            );
+        } else {
+            self.open_waveforms_for_results();
+        }
+    }
+
+    /// Probe net `net_name` (`V(net)`) in the interactive Waveform Viewer.
+    pub fn probe_net(&mut self, net_name: &str, new_pane: bool) {
+        let net = net_name.to_owned();
+        self.apply_probe(ProbeRequest::Voltage { net, new_pane }, false);
+    }
+
+    /// Compute DC operating-point voltage badges anchored to schematic net positions.
+    pub fn compute_op_badges(&mut self) -> Vec<OpBadge> {
+        if !self.sim_ui.show_op_badges || self.session.sim_dataset().is_none() {
+            return Vec::new();
+        }
+        let rev = self.session.revision();
+        if self.sim_ui.cached_op_rev != Some(rev) {
+            self.sim_ui.cached_op_voltages.clear();
+            if let Ok(val) = self.session.execute("sim.op.summary", &Value::Null)
+                && let Some(nodes) = val.get("node_voltages").and_then(Value::as_array)
+            {
+                for node in nodes {
+                    if let (Some(sig), Some(v)) = (
+                        node.get("name").and_then(Value::as_str),
+                        node.get("value").and_then(Value::as_f64),
+                    ) && v.is_finite()
+                    {
+                        self.sim_ui
+                            .cached_op_voltages
+                            .insert(sig.to_ascii_lowercase(), v);
+                    }
+                }
+            }
+            self.sim_ui.cached_op_rev = Some(rev);
+        }
+
+        let Some(sch) = self.session.document.as_schematic() else {
+            return Vec::new();
+        };
+        let Some(conn) = &self.connectivity else {
+            return Vec::new();
+        };
+        let stale = self.session.is_sim_stale();
+        let mut badges = Vec::new();
+
+        for net in &conn.nets {
+            if net.is_unnamed && !self.sim_ui.show_unnamed_op_badges {
+                continue;
+            }
+            let lower = net.name.to_ascii_lowercase();
+            let v_key = format!("v({lower})");
+            let voltage = self
+                .sim_ui
+                .cached_op_voltages
+                .get(&v_key)
+                .or_else(|| self.sim_ui.cached_op_voltages.get(&lower))
+                .copied()
+                .or_else(|| (lower == "0" || lower == "gnd").then_some(0.0));
+            let Some(v) = voltage else {
+                continue;
+            };
+            let Some(anchor) = find_net_anchor_point(net.name.as_str(), sch, conn) else {
+                continue;
+            };
+            let formatted = format_si(v, "V", 3);
+            let label = if stale {
+                format!("~{formatted}")
+            } else {
+                formatted
+            };
+            badges.push(OpBadge {
+                net: net.name.clone(),
+                world_pos: anchor,
+                voltage: v,
+                label,
+                is_unnamed: net.is_unnamed,
+                stale,
+            });
+        }
+        badges
+    }
+}
+
+pub(crate) fn format_dataset_status(dataset: &ferroschem_waveform::WaveformDataset) -> String {
+    match dataset.plots.as_slice() {
+        [] => "completed".to_owned(),
+        [only] => format!("{} ({} pts)", only.plot_name, only.point_count()),
+        [first, second] => format!(
+            "{} ({} pts), {} ({} pts)",
+            first.plot_name,
+            first.point_count(),
+            second.plot_name,
+            second.point_count()
+        ),
+        [first, rest @ ..] => format!(
+            "{} ({} pts) + {} more",
+            first.plot_name,
+            first.point_count(),
+            rest.len()
+        ),
+    }
+}
+
+fn find_net_anchor_point(
+    net_name: &str,
+    sch: &ferroschem_core::Schematic,
+    conn: &crate::app::types::UiConnectivityCache,
+) -> Option<Point> {
+    if let Some(port) = conn.ports.iter().find(|p| p.net == net_name)
+        && let Some(inst) = sch.instances.get(port.instance_index)
+    {
+        return Some(Point::new(inst.pos.x, inst.pos.y - 14.0));
+    }
+    for inst in &sch.instances {
+        if inst.props.get("lab").is_some_and(|l| l == net_name) {
+            return Some(Point::new(inst.pos.x, inst.pos.y - 14.0));
+        }
+    }
+    for (wire_idx_str, w_net) in &conn.wire_to_net {
+        if w_net == net_name
+            && let Ok(idx) = wire_idx_str.parse::<usize>()
+            && let Some(wire) = sch.wires.get(idx)
+        {
+            return Some(Point::new(
+                (wire.a.x + wire.b.x) * 0.5,
+                (wire.a.y + wire.b.y) * 0.5 - 10.0,
+            ));
+        }
+    }
+    if let Some(pin_net) = conn.pin_to_net.iter().find(|pn| pn.net == net_name)
+        && let Some(inst) = sch.instances.get(pin_net.instance_index)
+    {
+        return Some(Point::new(inst.pos.x, inst.pos.y - 14.0));
+    }
+    None
+}
+
+pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
+    document: FerroSchemUi::active_document_title,
+    caption: |ui_state| status_word(&ui_state.sim_ui.status).to_owned(),
+    header_lead,
+    header_actions: |_, _, _| {},
+    body,
+};
+
+fn status_word(status: &SimRunStatus) -> &'static str {
+    match status {
+        SimRunStatus::Idle => "Idle",
+        SimRunStatus::Running { .. } => "Running",
+        SimRunStatus::Completed { .. } => "Done",
+        SimRunStatus::Failed { .. } => "Failed",
+    }
+}
+
+fn header_lead(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+    let font_size = egui::TextStyle::Button.resolve(ui.style()).size;
+    if frame.width >= font_size * 20.0 + 60.0 {
+        let color = match ui_state.sim_ui.status {
+            SimRunStatus::Failed { .. } => frame.theme.danger,
+            SimRunStatus::Running { .. } => frame.theme.accent,
+            _ => frame.theme.text_muted,
+        };
+        ui.label(
+            RichText::new(status_word(&ui_state.sim_ui.status))
+                .small()
+                .color(color),
+        );
+    }
+}
+
+/// Analysis settings, run controls, status and the log or deck, in one scroll.
+fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+    ui_state.sync_sim_drafts_from_session();
+    egui::ScrollArea::vertical()
+        .id_salt("sim_drawer_scroll")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            show_settings_and_status(ui_state, ui, frame.theme, frame.layout);
+            show_log_or_deck(ui_state, ui, frame.theme, frame.layout);
+        });
+}
+
+fn show_settings_and_status(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+) {
+    // Analysis mode selector
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new("Mode:").color(theme.text_muted));
+        let modes = Segmented::new(Some(ui_state.sim_ui.mode))
+            .options(ALL_ANALYSIS_MODES.map(|mode| (mode, analysis_mode_label(mode))))
+            .show(ui, theme);
+        if let Some(mode) = modes.picked {
+            ui_state.sim_ui.mode = mode;
+            let _ = ui_state.apply_sim_config_drafts();
+        }
+        for (mode, _) in &modes.options {
+            layout.register(format!(
+                "sim.mode.{}",
+                analysis_mode_label(*mode).trim_start_matches('.')
+            ));
+        }
+    });
+
+    ui.add_space(4.0);
+    match ui_state.sim_ui.mode {
+        AnalysisMode::Auto => {
+            ui.label(
+                    RichText::new(
+                        "Auto-detects directives from schematic `code_shown` / `.control` blocks (falls back to `.op`).",
+                    )
+                    .small()
+                    .color(theme.text_muted),
+                );
+        }
+        AnalysisMode::Op => {
+            ui.label(
+                RichText::new("Computes DC operating point (`.op`) node voltages.")
+                    .small()
+                    .color(theme.text_muted),
+            );
+        }
+        AnalysisMode::Dc => {
+            Form::new("sim_dc_grid").show(ui, |form| {
+                form.text("Source:", &mut ui_state.sim_ui.dc_source);
+                form.text("Start:", &mut ui_state.sim_ui.dc_start);
+                form.text("Stop:", &mut ui_state.sim_ui.dc_stop);
+                form.text("Step:", &mut ui_state.sim_ui.dc_step);
+            });
+        }
+        AnalysisMode::Ac => {
+            Form::new("sim_ac_grid").show(ui, |form| {
+                form.row("Sweep:", |ui| {
+                    let sweep = Segmented::new(Some(ui_state.sim_ui.ac_sweep))
+                        .single_line()
+                        .options([
+                            (AcSweepKind::Dec, "dec"),
+                            (AcSweepKind::Oct, "oct"),
+                            (AcSweepKind::Lin, "lin"),
+                        ])
+                        .show(ui, theme);
+                    if let Some(kind) = sweep.picked {
+                        ui_state.sim_ui.ac_sweep = kind;
+                    }
+                });
+                form.text("Points:", &mut ui_state.sim_ui.ac_points);
+                form.text("f_start:", &mut ui_state.sim_ui.ac_fstart);
+                form.text("f_stop:", &mut ui_state.sim_ui.ac_fstop);
+            });
+        }
+        AnalysisMode::Tran => {
+            Form::new("sim_tran_grid").show(ui, |form| {
+                form.text("Step:", &mut ui_state.sim_ui.tran_step);
+                form.text("Stop:", &mut ui_state.sim_ui.tran_stop);
+                form.text("Start (opt):", &mut ui_state.sim_ui.tran_start);
+                form.row("UIC:", |ui| {
+                    ui.checkbox(&mut ui_state.sim_ui.tran_uic, "Use initial conditions")
+                });
+            });
+        }
+        AnalysisMode::Custom => {
+            ui.label("Custom SPICE directives:");
+            ui.add(
+                egui::TextEdit::multiline(&mut ui_state.sim_ui.custom_directives)
+                    .margin(crate::style::INPUT_MARGIN)
+                    .desired_rows(3)
+                    .desired_width(f32::INFINITY)
+                    .code_editor(),
+            );
+        }
+    }
+
+    ui.horizontal(|ui| {
+        ui.label("Timeout (ms):");
+        ui.add(
+            egui::TextEdit::singleline(&mut ui_state.sim_ui.timeout_ms)
+                .margin(crate::style::INPUT_MARGIN)
+                .desired_width(72.0),
+        );
+        if ui.button("Apply").clicked()
+            && let Err(err) = ui_state.apply_sim_config_drafts()
+        {
+            ui_state.report_error(err);
+        }
+        layout.register("sim.drawer.apply");
+    });
+
+    if ui
+        .checkbox(
+            &mut ui_state.sim_ui.save_currents,
+            "Save device currents (.option savecurrents)",
+        )
+        .changed()
+    {
+        let _ = ui_state.apply_sim_config_drafts();
+    }
+    layout.register("sim.save_currents");
+
+    ui.checkbox(
+        &mut ui_state.sim_ui.show_unnamed_op_badges,
+        "Show unnamed #netN OP badges",
+    );
+    layout.register("sim.show_unnamed_op");
+
+    ui.checkbox(
+        &mut ui_state.auto_fit_on_sim,
+        "Auto-fit schematic on Run [F5]",
+    );
+    layout.register("sim.auto_fit_on_sim");
+
+    crate::sim::corners::show_corners_section(ui_state, ui, theme, layout);
+
+    crate::sim::web::show_web_sim_backend_controls(ui_state, ui, theme, layout, "sim");
+
+    ui.add_space(4.0);
+    ui.horizontal_wrapped(|ui| {
+        let is_running = matches!(ui_state.sim_ui.status, SimRunStatus::Running { .. });
+        if is_running {
+            if UiButton::new()
+                .icon(IconId::Stop)
+                .label("Stop")
+                .variant(ButtonVariant::Danger)
+                .selected(true)
+                .show(ui, theme)
+                .clicked()
+            {
+                ui_state.cancel_running_sim();
+            }
+            layout.register("sim.stop");
+        } else {
+            let run = icon_label_button(ui, IconId::Play, "Run [F5]", false, theme.accent);
+            if run.clicked() {
+                ui_state.trigger_run_sim();
+            }
+            layout.register_rect("sim.run", run.rect);
+        }
+
+        if icon_label_button(ui, IconId::Upload, "Import .raw", false, theme.text_primary).clicked()
+        {
+            ui_state.request_import_raw();
+        }
+        layout.register("sim.import_raw");
+
+        if ui_state.session.sim_last_raw_bytes().is_some() {
+            if icon_label_button(
+                ui,
+                IconId::Download,
+                "Export .raw",
+                false,
+                theme.text_primary,
+            )
+            .clicked()
+            {
+                ui_state.request_export_raw();
+            }
+            layout.register("sim.export_raw");
+        }
+
+        if ui_state.session.sim_dataset().is_some() && ui.small_button("Clear").clicked() {
+            let _ = ui_state.session.execute("sim.clear", &Value::Null);
+            ui_state.sim_ui.status = SimRunStatus::Idle;
+            ui_state.sim_ui.cached_op_rev = None;
+            ui_state.waveform_ui.panes.clear();
+        }
+        layout.register("sim.clear");
+    });
+
+    ui.separator();
+    match &ui_state.sim_ui.status {
+        SimRunStatus::Idle => {
+            ui.label(
+                RichText::new("Status: Idle")
+                    .small()
+                    .color(theme.text_muted),
+            );
+        }
+        SimRunStatus::Running { summary, .. } => {
+            ui.label(
+                RichText::new(format!("Status: Running ({summary})..."))
+                    .small()
+                    .color(theme.accent),
+            );
+        }
+        SimRunStatus::Completed {
+            summary,
+            duration_ms,
+        } => {
+            let dur = duration_ms.map_or_else(String::new, |ms| format!(" in {ms} ms"));
+            ui.label(
+                RichText::new(format!("Status: {summary}{dur}"))
+                    .small()
+                    .color(theme.text_primary),
+            );
+        }
+        SimRunStatus::Failed { message } => {
+            ui.label(
+                RichText::new(format!("Error: {message}"))
+                    .small()
+                    .color(theme.danger),
+            );
+        }
+    }
+
+    if !ui_state.sim_ui.last_diagnostics.is_empty() {
+        for diag in &ui_state.sim_ui.last_diagnostics {
+            ui.label(
+                RichText::new(format!("[{}] {}", diag.severity, diag.message))
+                    .small()
+                    .color(theme.text_muted),
+            );
+        }
+    }
+
+    ui.horizontal(|ui| {
+        // Both off is allowed: pressing the shown preview again hides it.
+        let shown = if ui_state.sim_ui.show_log_preview {
+            Some(SimPreview::Log)
+        } else if ui_state.sim_ui.show_deck_preview {
+            Some(SimPreview::Deck)
+        } else {
+            None
+        };
+        let tabs = Segmented::new(shown)
+            .single_line()
+            .options([
+                (SimPreview::Log, "ngspice Log"),
+                (SimPreview::Deck, "Prepared Deck"),
+            ])
+            .show(ui, theme);
+        if let Some(picked) = tabs.picked {
+            let next = (shown != Some(picked)).then_some(picked);
+            ui_state.sim_ui.show_log_preview = next == Some(SimPreview::Log);
+            ui_state.sim_ui.show_deck_preview = next == Some(SimPreview::Deck);
+        }
+        for (tab, resp) in &tabs.options {
+            let id = match tab {
+                SimPreview::Log => "sim.drawer.tab.log",
+                SimPreview::Deck => "sim.drawer.tab.deck",
+            };
+            layout.register_rect(id, resp.rect);
+        }
+    });
+}
+
+/// Shortest the log or deck preview gets.
+const LOG_MIN_HEIGHT: f32 = 170.0;
+
+/// The text preview takes the height left in view and grows with its content.
+fn show_log_or_deck(
+    ui_state: &FerroSchemUi,
+    ui: &mut Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+) {
+    let (text, id, missing) = if ui_state.sim_ui.show_log_preview {
+        (
+            ui_state.session.sim_last_log(),
+            "sim_drawer_log_text",
+            "No ngspice log yet — run simulation [F5].",
+        )
+    } else if ui_state.sim_ui.show_deck_preview {
+        (
+            ui_state
+                .sim_ui
+                .last_prepared_deck
+                .as_deref()
+                .or_else(|| ui_state.session.sim_last_deck()),
+            "sim_drawer_deck_text",
+            "No prepared SPICE deck yet — run simulation [F5].",
+        )
+    } else {
+        return;
+    };
+    let Some(text) = text else {
+        let empty = ui.label(RichText::new(missing).small().color(theme.text_muted));
+        layout.register_rect("sim.preview", empty.rect);
+        return;
+    };
+    let visible = ui.clip_rect().bottom() - ui.cursor().top() - 20.0;
+    // At least about ten lines: the card scrolls to show them in a low window.
+    let height = visible.clamp(LOG_MIN_HEIGHT, 2400.0);
+    let preview = CodeView::new(id, code_font_id(ui))
+        .height(height)
+        .show_read_only(ui, theme, text, None);
+    layout.register_rect("sim.preview", preview.response.rect);
+}
+
+/// Which text the simulation panel previews under its settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SimPreview {
+    Log,
+    Deck,
+}

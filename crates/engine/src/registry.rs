@@ -18,6 +18,13 @@ pub struct CommandMeta {
 /// Return metadata and JSON parameter schemas for every command supported by [`Session::execute`].
 #[must_use]
 pub fn command_catalog() -> Vec<CommandMeta> {
+    let mut all = schematic_catalog();
+    all.extend(crate::layout::catalog());
+    all.extend(crate::verify::catalog());
+    all
+}
+
+fn schematic_catalog() -> Vec<CommandMeta> {
     vec![
         CommandMeta {
             id: "cmd.list",
@@ -238,7 +245,10 @@ pub fn command_catalog() -> Vec<CommandMeta> {
             mutates_document: false,
             params_schema: json!({
                 "type": "object",
-                "properties": { "format": { "type": "string", "enum": ["native", "xschem"] } }
+                "properties": {
+                    "format": { "type": "string", "enum": ["native", "xschem"] },
+                    "sheet": { "type": "string", "enum": ["shown", "top"] }
+                }
             }),
         },
         CommandMeta {
@@ -305,6 +315,33 @@ pub fn command_catalog() -> Vec<CommandMeta> {
         CommandMeta {
             id: "doc.instances",
             label: "List Instances",
+            category: "document",
+            mutates_document: false,
+            params_schema: json!({ "type": "object", "properties": {} }),
+        },
+        CommandMeta {
+            id: "doc.sheets.unsaved",
+            label: "List Unsaved Subcircuit Sheets",
+            category: "document",
+            mutates_document: false,
+            params_schema: json!({ "type": "object", "properties": {} }),
+        },
+        CommandMeta {
+            id: "doc.sheets.mark_saved",
+            label: "Mark Subcircuit Sheets Saved",
+            category: "document",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "names": { "type": "array", "items": { "type": "string" } }
+                },
+                "required": ["names"]
+            }),
+        },
+        CommandMeta {
+            id: "doc.subcircuit_refs",
+            label: "List Missing Subcircuit Sheets and Symbols",
             category: "document",
             mutates_document: false,
             params_schema: json!({ "type": "object", "properties": {} }),
@@ -566,6 +603,13 @@ pub fn command_catalog() -> Vec<CommandMeta> {
                     "show_pins": { "type": "boolean" }
                 }
             }),
+        },
+        CommandMeta {
+            id: "ui.layout.reset",
+            label: "Reset Layout",
+            category: "view",
+            mutates_document: false,
+            params_schema: json!({ "type": "object", "properties": {} }),
         },
         CommandMeta {
             id: "sel.get",
@@ -1616,6 +1660,7 @@ impl Session {
             | "lib.search"
             | "lib.inspect"
             | "view.render"
+            | "ui.layout.reset"
             | "sel.get"
             | "sel.set"
             | "sel.all"
@@ -1655,6 +1700,9 @@ impl Session {
             | "sch.instance.place"
             | "doc.referenced_symbols"
             | "doc.instances"
+            | "doc.sheets.unsaved"
+            | "doc.sheets.mark_saved"
+            | "doc.subcircuit_refs"
             | "net.list"
             | "net.inspect"
             | "net.highlight.add"
@@ -1696,6 +1744,14 @@ impl Session {
             "edit.redo" => self.history.can_redo(),
             "edit.history.goto" => self.history.len() > 1,
             "ai.proposal.approve" | "ai.proposal.reject" => !self.proposals.is_empty(),
+            // These also take a file in place of the open schematic.
+            "layout.load"
+            | "verify.drc.klayout"
+            | "verify.drc.magic"
+            | "verify.lvs.run"
+            | "verify.pex.extract"
+            | "verify.pex.simulate" => true,
+            "layout.inspect" | "layout.render" | "layout.close" => self.layout.is_some(),
             _ => false,
         }
     }

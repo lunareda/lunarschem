@@ -2,6 +2,7 @@
 //! `ferroschem-cli mcp` subcommand: JSON-RPC 2.0 MCP server over stdio, either
 //! standalone (`--open` / `--lib`) or live-attached (`--connect` / `--connect-session`).
 
+use ferroschem_files::AssetSearch;
 use std::collections::BTreeSet;
 use std::io;
 use std::path::PathBuf;
@@ -138,7 +139,7 @@ pub(crate) fn parse_mcp_args(args: &[String]) -> Result<McpCliArgs, String> {
 
 struct CliMcpBackend {
     session: Session,
-    search_dirs: Vec<PathBuf>,
+    search_dirs: AssetSearch,
     loaded_files: BTreeSet<String>,
 }
 
@@ -215,6 +216,7 @@ pub(crate) fn run_mcp(args: &[String]) -> Result<(), String> {
         )
     };
     session.set_sim_backend(Some(Box::new(NativeNgspiceBackend::default())));
+    session.set_tool_host(Some(std::sync::Arc::new(ferroschem_verify::NativeToolHost)));
 
     let backend = CliMcpBackend {
         session,

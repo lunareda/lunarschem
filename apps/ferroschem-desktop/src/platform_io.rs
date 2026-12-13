@@ -7,21 +7,21 @@
 
 use std::collections::BTreeSet;
 use std::fs::{self, File};
-use std::io::{BufReader, Read};
+use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ferroschem_sim::SimRequest;
 use ferroschem_ui_egui::{
     AppView, FerroSchemUi, NativeLibraryProvider, NetlistExportFormat, PlatformRequest,
-    builtin_samples, file_name_from_path, infer_export_format, parse_generator_ref,
+    builtin_samples, file_name_from_path, infer_export_format,
 };
-use serde_json::Value;
 
 use crate::assistant_host::DesktopAssistantHost;
 use crate::env_probe::{DesktopEnvProbeHost, DesktopProbeConfig};
 use crate::python_host::DesktopPythonHost;
 use crate::sim_host::DesktopSimHost;
+use ferroschem_files::write_file;
 
 const MAX_AUTOLOAD_FILES: usize = 4_096;
 /// Upper bound (16 MiB) on single schematic/symbol files read from disk.
@@ -148,150 +148,27 @@ impl FileDialogProvider for NativeFileDialogs {
     }
 }
 
-fn read_bounded_bytes(path: &Path, max_bytes: usize) -> Result<Vec<u8>, String> {
-    let file = File::open(path).map_err(|e| format!("failed to open {}: {e}", path.display()))?;
-    let mut buf = Vec::new();
-    file.take(max_bytes as u64 + 1)
-        .read_to_end(&mut buf)
-        .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
-    if buf.len() > max_bytes {
-        return Err(format!(
-            "file {} exceeds {} MiB limit",
-            path.display(),
-            max_bytes / (1024 * 1024)
-        ));
-    }
-    Ok(buf)
-}
+mod design_files;
+pub(crate) use design_files::{
+    autoload_referenced_symbols, autoload_subcircuit_sheets, read_bounded_utf8,
+};
+use design_files::{design_search_dirs, read_bounded_bytes, write_sheet_files};
+use ferroschem_files::AssetSearch;
 
-/// Read a UTF-8 file with a strict byte ceiling (`MAX_DOC_FILE_BYTES`) to prevent OOM on
-/// unexpectedly huge inputs.
-pub(crate) fn read_bounded_utf8(path: &Path) -> Result<String, String> {
-    let file = File::open(path).map_err(|e| format!("failed to open {}: {e}", path.display()))?;
-    let mut buf = Vec::new();
-    file.take(MAX_DOC_FILE_BYTES + 1)
-        .read_to_end(&mut buf)
-        .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
-    if (buf.len() as u64) > MAX_DOC_FILE_BYTES {
-        return Err(format!(
-            "file {} exceeds {} MiB limit",
-            path.display(),
-            MAX_DOC_FILE_BYTES / (1024 * 1024)
-        ));
-    }
-    String::from_utf8(buf).map_err(|e| format!("file {} is not valid UTF-8: {e}", path.display()))
-}
-
-fn sym_extension_variants(path: &str) -> Vec<String> {
-    if let Some(stem) = path.strip_suffix(".sym") {
-        vec![format!("{stem}.fsym")]
-    } else if let Some(stem) = path.strip_suffix(".fsym") {
-        vec![format!("{stem}.sym")]
-    } else {
-        vec![format!("{path}.sym"), format!("{path}.fsym")]
-    }
-}
-
-fn find_asset_file(search_dirs: &[PathBuf], reference: &str) -> Option<PathBuf> {
-    let norm = reference.trim().replace('\\', "/");
-    let clean = norm.strip_prefix("./").unwrap_or(&norm);
-    if clean.is_empty()
-        || Path::new(clean)
-            .components()
-            .any(|c| matches!(c, std::path::Component::ParentDir))
-    {
-        return None;
-    }
-    let base = clean.rsplit('/').next().unwrap_or(clean);
-    if base.is_empty() || base == "." || base == ".." {
-        return None;
-    }
-
-    let rel_variants = sym_extension_variants(clean);
-    let base_variants = sym_extension_variants(base);
-
-    // Pass 1: exact relative path (plus extension variants) across all search directories.
-    for dir in search_dirs {
-        let direct = dir.join(clean);
-        if direct.is_file() {
-            return Some(direct);
-        }
-        for variant in &rel_variants {
-            let candidate = dir.join(variant);
-            if candidate.is_file() {
-                return Some(candidate);
-            }
-        }
-    }
-
-    // Pass 2: basename fallback across all search directories.
-    for dir in search_dirs {
-        let flat = dir.join(base);
-        if flat.is_file() {
-            return Some(flat);
-        }
-        for variant in &base_variants {
-            let candidate = dir.join(variant);
-            if candidate.is_file() {
-                return Some(candidate);
-            }
-        }
-    }
-    None
-}
-
-/// Load any referenced external symbol files found alongside the schematic or in `search_dirs`.
-pub(crate) fn autoload_referenced_symbols(
-    ui: &mut FerroSchemUi,
-    search_dirs: &[PathBuf],
-    loaded_files: &mut BTreeSet<String>,
-) -> Result<(), String> {
-    let refs_val = ui
-        .session
-        .execute("doc.referenced_symbols", &Value::Null)
-        .map_err(|e| e.to_string())?;
-    let Some(refs) = refs_val.as_array() else {
-        return Ok(());
-    };
-
-    for item in refs {
-        if loaded_files.len() >= MAX_AUTOLOAD_FILES {
-            break;
-        }
-        let Some(sym_ref) = item.as_str() else {
-            continue;
-        };
-        if let Some((script_path, _)) = parse_generator_ref(sym_ref) {
-            if !loaded_files.insert(format!("gen:{script_path}")) {
-                continue;
-            }
-            let Some(path) = find_asset_file(search_dirs, &script_path) else {
-                continue;
-            };
-            let Ok(text) = read_bounded_utf8(&path) else {
-                continue;
-            };
-            ui.session
-                .execute(
-                    "lib.register_generator",
-                    &serde_json::json!({ "name": script_path, "text": text }),
-                )
-                .map_err(|e| format!("failed to register generator `{}`: {e}", path.display()))?;
-            continue;
-        }
-        if !loaded_files.insert(format!("sym:{sym_ref}")) {
-            continue;
-        }
-        let Some(path) = find_asset_file(search_dirs, sym_ref) else {
-            continue;
-        };
-        let Ok(text) = read_bounded_utf8(&path) else {
-            continue;
-        };
-        ui.register_symbol_text(sym_ref, &text)
-            .map_err(|e| format!("failed to register symbol `{}`: {e}", path.display()))?;
-    }
-    Ok(())
+/// The tab holding the file at `path`, however either path is spelled.
+fn find_open_file(ui: &FerroSchemUi, path: &Path) -> Option<usize> {
+    let target = fs::canonicalize(path).ok();
+    ui.find_open_path(&path.to_string_lossy()).or_else(|| {
+        let target = target?;
+        ui.tab_summaries()
+            .into_iter()
+            .find(|tab| {
+                tab.source_path
+                    .as_deref()
+                    .is_some_and(|p| fs::canonicalize(p).is_ok_and(|c| c == target))
+            })
+            .map(|tab| tab.index)
+    })
 }
 
 /// Open `path` into either the active tab (`open_in_new_tab == false`) or a new tab
@@ -302,6 +179,11 @@ pub(crate) fn load_file_into_ui(
     lib_dirs: &[PathBuf],
     open_in_new_tab: bool,
 ) -> Result<(), String> {
+    // An open file is not read again: that would drop its unsaved edits.
+    if open_in_new_tab && let Some(index) = find_open_file(ui, path) {
+        ui.reveal_tab(index);
+        return Ok(());
+    }
     let text = read_bounded_utf8(path)?;
     let doc_name = path
         .file_name()
@@ -310,7 +192,7 @@ pub(crate) fn load_file_into_ui(
     let source_path = path.to_string_lossy().into_owned();
 
     if open_in_new_tab {
-        let _ = ui.open_document_in_new_tab(doc_name, &text, Some(source_path))?;
+        let _ = ui.open_document(doc_name, &text, Some(source_path))?;
     } else {
         ui.load_document_text(doc_name, &text)?;
         ui.set_active_source_path(Some(source_path));
@@ -324,28 +206,30 @@ pub(crate) fn load_file_into_ui(
         .session
         .discover_and_load_project_files(start_dir, None, None, false)
     {
-        ui.last_command_error = Some(format!("project config warning: {err}"));
+        ui.report_error(format!("project config warning: {err}"));
     }
 
-    let mut search_dirs = Vec::new();
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        search_dirs.push(parent.to_path_buf());
-    }
-    search_dirs.extend(ui.session.resolve_project_lib_dirs(start_dir));
-    search_dirs.extend(lib_dirs.iter().cloned());
-
+    let search_dirs = design_search_dirs(ui, path, lib_dirs);
+    ui.session.set_include_dirs(
+        search_dirs
+            .dirs()
+            .into_iter()
+            .map(Path::to_path_buf)
+            .collect(),
+    );
+    ui.session.sheet_sources.clear();
     let mut loaded = BTreeSet::new();
     autoload_referenced_symbols(ui, &search_dirs, &mut loaded)?;
+    autoload_subcircuit_sheets(ui, &search_dirs, &mut loaded)?;
     ui.cache_active_recent_preview();
     ui.view = AppView::Workspace;
     ui.fit_to_view();
     Ok(())
 }
 
-fn write_text_file(path: &Path, text: &str) -> Result<(), String> {
-    fs::write(path, text).map_err(|e| format!("failed to write {}: {e}", path.display()))
+/// Replace the file at `path`, leaving the old one if that fails.
+fn write_output_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    write_file(path, bytes).map_err(|e| format!("failed to write {}: {e}", path.display()))
 }
 
 /// Drain and fulfill all queued [`PlatformRequest`] intents from `ui`.
@@ -411,12 +295,14 @@ pub(crate) fn process_platform_requests_with_env(
                 let candidate = Path::new(&id);
                 if candidate.is_file() {
                     load_file_into_ui(ui, candidate, lib_dirs, true)
+                } else if let Some(index) = ui.find_open_recent(&id) {
+                    ui.reveal_tab(index);
+                    Ok(())
                 } else if let Some(sample) = builtin_samples()
                     .iter()
                     .find(|s| s.id == id || s.doc_name == id)
                 {
-                    ui.open_sample_safely(sample);
-                    ui.view = AppView::Workspace;
+                    ui.open_sample(sample);
                     ui.fit_to_view();
                     Ok(())
                 } else {
@@ -424,35 +310,60 @@ pub(crate) fn process_platform_requests_with_env(
                 }
             }
             PlatformRequest::SaveFile {
-                tab_id, path, text, ..
-            } => {
-                let target = Path::new(&path);
-                write_text_file(target, &text).map(|()| {
-                    let _ = ui.mark_tab_saved(tab_id, None);
-                })
-            }
+                save_id,
+                tab_id,
+                path,
+                text,
+                sheets,
+                ..
+            } => match write_sheet_files(ui, Path::new(&path), &sheets)
+                .and_then(|()| write_output_file(Path::new(&path), text.as_bytes()))
+            {
+                Ok(()) => {
+                    ui.finish_save(tab_id, save_id, None);
+                    Ok(())
+                }
+                Err(err) => {
+                    ui.abandon_save(tab_id, save_id);
+                    Err(err)
+                }
+            },
             PlatformRequest::SaveFileAsDialog {
+                save_id,
                 tab_id,
                 suggested_name,
                 is_symbol,
+                sheets,
             } => match dialogs.pick_save_file(&suggested_name, is_symbol) {
                 Some(path) => {
                     let path_str = path.to_string_lossy().into_owned();
                     let format = infer_export_format(&path_str);
-                    ui.export_tab_text(tab_id, format).and_then(|text| {
-                        write_text_file(&path, &text)?;
-                        let _ = ui.mark_tab_saved(tab_id, Some(path_str));
-                        Ok(())
-                    })
+                    let written = ui.export_tab_text(tab_id, format).and_then(|text| {
+                        write_sheet_files(ui, &path, &sheets)?;
+                        write_output_file(&path, text.as_bytes())
+                    });
+                    match written {
+                        Ok(()) => {
+                            ui.finish_save(tab_id, save_id, Some(path_str));
+                            Ok(())
+                        }
+                        Err(err) => {
+                            ui.abandon_save(tab_id, save_id);
+                            Err(err)
+                        }
+                    }
                 }
-                None => Ok(()),
+                None => {
+                    ui.abandon_save(tab_id, save_id);
+                    Ok(())
+                }
             },
             PlatformRequest::ExportNetlistDialog {
                 format,
                 suggested_name,
                 content,
             } => match dialogs.pick_export_netlist(format, &suggested_name) {
-                Some(path) => write_text_file(&path, &content),
+                Some(path) => write_output_file(&path, content.as_bytes()),
                 None => Ok(()),
             },
             PlatformRequest::AssistantHttp {
@@ -513,12 +424,12 @@ pub(crate) fn process_platform_requests_with_env(
                 Ok(())
             }
             PlatformRequest::TestSimBridge { .. } => Ok(()),
-            PlatformRequest::ImportRawFile { append } => match dialogs.pick_open_raw() {
+            PlatformRequest::ImportRawFile { tab_id, append } => match dialogs.pick_open_raw() {
                 Some(path) => match File::open(&path) {
                     Ok(file) => {
                         let name = file_name_from_path(&path.to_string_lossy()).to_owned();
                         let reader = BufReader::with_capacity(64 * 1024, file);
-                        ui.deliver_raw_stream(&name, reader, append, None);
+                        ui.deliver_raw_stream_to(tab_id, &name, reader, append, None);
                         Ok(())
                     }
                     Err(e) => Err(format!("failed to open {}: {e}", path.display())),
@@ -529,8 +440,7 @@ pub(crate) fn process_platform_requests_with_env(
                 suggested_name,
                 bytes,
             } => match dialogs.pick_save_raw(&suggested_name) {
-                Some(path) => fs::write(&path, bytes)
-                    .map_err(|e| format!("failed to write {}: {e}", path.display())),
+                Some(path) => write_output_file(&path, &bytes),
                 None => Ok(()),
             },
             PlatformRequest::ExportPlotImage {
@@ -538,8 +448,7 @@ pub(crate) fn process_platform_requests_with_env(
                 mime,
                 bytes,
             } => match dialogs.pick_save_plot(&suggested_name, &mime) {
-                Some(path) => fs::write(&path, bytes)
-                    .map_err(|e| format!("failed to write {}: {e}", path.display())),
+                Some(path) => write_output_file(&path, &bytes),
                 None => Ok(()),
             },
             PlatformRequest::OpenScriptFileDialog => match dialogs.pick_open_script_file() {
@@ -549,22 +458,22 @@ pub(crate) fn process_platform_requests_with_env(
                     })?;
                     let name = file_name_from_path(&path.to_string_lossy()).to_owned();
                     ui.deliver_script_file_and_run(&name, &code);
-                    let mut search_dirs = Vec::new();
-                    if let Some(parent) = path.parent()
-                        && !parent.as_os_str().is_empty()
-                    {
-                        search_dirs.push(parent.to_path_buf());
-                    }
-                    if let Some(doc_parent) = ui
+                    // The design's folder is the sheet's; the script's own folder is
+                    // searched after the libraries.
+                    let script_dir = path.parent().filter(|p| !p.as_os_str().is_empty());
+                    let doc_dir = ui
                         .source_path
                         .as_deref()
                         .and_then(|p| Path::new(p).parent())
                         .filter(|p| !p.as_os_str().is_empty())
-                    {
-                        search_dirs.push(doc_parent.to_path_buf());
-                        search_dirs.extend(ui.session.resolve_project_lib_dirs(doc_parent));
-                    }
-                    search_dirs.extend(lib_dirs.iter().cloned());
+                        .map(Path::to_path_buf);
+                    let mut library = doc_dir
+                        .as_deref()
+                        .map(|dir| ui.session.resolve_project_lib_dirs(dir))
+                        .unwrap_or_default();
+                    library.extend(lib_dirs.iter().cloned());
+                    library.extend(script_dir.map(Path::to_path_buf));
+                    let search_dirs = AssetSearch::new(doc_dir.as_deref().or(script_dir), &library);
                     let mut loaded = BTreeSet::new();
                     autoload_referenced_symbols(ui, &search_dirs, &mut loaded)?;
                     Ok(())
@@ -620,292 +529,4 @@ pub(crate) fn process_platform_requests_with_env(
 }
 
 #[cfg(test)]
-mod tests {
-    use std::env;
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    use serde_json::json;
-
-    use super::*;
-
-    struct MockDialogs {
-        open: Option<PathBuf>,
-        folder: Option<PathBuf>,
-        save_as: Option<PathBuf>,
-        export_spice: Option<PathBuf>,
-        script: Option<PathBuf>,
-    }
-
-    impl FileDialogProvider for MockDialogs {
-        fn pick_open_file(&self) -> Option<PathBuf> {
-            self.open.clone()
-        }
-
-        fn pick_library_folder(&self) -> Option<PathBuf> {
-            self.folder.clone()
-        }
-
-        fn pick_save_file(&self, _suggested_name: &str, _is_symbol: bool) -> Option<PathBuf> {
-            self.save_as.clone()
-        }
-
-        fn pick_export_netlist(
-            &self,
-            _format: NetlistExportFormat,
-            _suggested_name: &str,
-        ) -> Option<PathBuf> {
-            self.export_spice.clone()
-        }
-
-        fn pick_open_raw(&self) -> Option<PathBuf> {
-            None
-        }
-
-        fn pick_save_raw(&self, _suggested_name: &str) -> Option<PathBuf> {
-            None
-        }
-
-        fn pick_save_plot(&self, _suggested_name: &str, _mime: &str) -> Option<PathBuf> {
-            None
-        }
-
-        fn pick_open_script_file(&self) -> Option<PathBuf> {
-            self.script.clone()
-        }
-
-        fn pick_open_python_script(&self) -> Option<PathBuf> {
-            None
-        }
-    }
-
-    #[test]
-    fn fulfills_open_save_as_direct_save_and_export_spice_without_os_dialogs() -> Result<(), String>
-    {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos());
-        let dir = env::temp_dir().join(format!("ferroschem_platform_io_{nanos}"));
-        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-
-        let sym_path = dir.join("res.sym");
-        fs::write(
-            &sym_path,
-            "v {xschem version=3.4.8 file_version=1.2}\nG {}\nK {type=resistor\nformat=\"@name @pinlist @value\"\ntemplate=\"name=R1 value=1k\"}\nV {}\nS {}\nE {}\nL 4 0 -10 0 10 {}\nB 5 -2.5 -12.5 2.5 -7.5 {name=P dir=inout}\nB 5 -2.5 7.5 2.5 12.5 {name=M dir=inout}\n",
-        )
-        .map_err(|e| e.to_string())?;
-
-        let open_path = dir.join("input.sch");
-        fs::write(
-            &open_path,
-            "v {xschem version=3.4.8 file_version=1.2}\nG {}\nV {}\nS {}\nE {}\nN 0 -10 40 -10 {lab=VIN}\nN 0 10 40 10 {lab=GND}\nC {res.sym} 0 0 0 0 {name=R1 value=2k}\n",
-        )
-        .map_err(|e| e.to_string())?;
-
-        let lib_folder = dir.join("extra_pdk");
-        fs::create_dir_all(&lib_folder).map_err(|e| e.to_string())?;
-        fs::write(
-            lib_folder.join("custom_ind.fsym"),
-            "(ferroschem_sym (version 1) (prop \"type\" \"inductor\") (prop \"description\" \"Imported folder inductor\") (pin \"P\" (dir inout) (at 0 -10)))\n",
-        )
-        .map_err(|e| e.to_string())?;
-
-        let save_as_path = dir.join("saved_copy.fsch");
-        let spice_path = dir.join("saved_copy.cir");
-        let script_path = dir.join("gen_wire.lua");
-        fs::write(
-            &script_path,
-            "ferroschem.add_wire({0, 0}, {40, 0}, { lab = \"LUA_NET\" })\nreturn \"ok\"\n",
-        )
-        .map_err(|e| e.to_string())?;
-        let dialogs = MockDialogs {
-            open: Some(open_path.clone()),
-            folder: Some(lib_folder.clone()),
-            save_as: Some(save_as_path.clone()),
-            export_spice: Some(spice_path.clone()),
-            script: Some(script_path),
-        };
-
-        let mut lib_dirs: Vec<PathBuf> = Vec::new();
-        let mut ui = FerroSchemUi::new();
-        let mut assistant_host = DesktopAssistantHost::with_secret_store(
-            Box::new(ferroschem_assistant::MemorySecretStore::new()),
-            || {},
-        );
-        let sim_host = DesktopSimHost::new(|| {});
-        let python_host = DesktopPythonHost::new(|| {});
-        assert_eq!(ui.tab_count(), 1);
-
-        // 1. Open via PlatformRequest -> opens in a new tab & autoloads sibling `res.sym`.
-        ui.request_open_file();
-        assert_eq!(
-            process_platform_requests(
-                &mut ui,
-                &mut lib_dirs,
-                &dialogs,
-                &mut assistant_host,
-                &sim_host,
-                &python_host,
-                None,
-            ),
-            None
-        );
-        assert_eq!(ui.tab_count(), 2);
-        assert_eq!(ui.session.document_name.as_deref(), Some("input.sch"));
-        assert_eq!(
-            ui.source_path.as_deref(),
-            Some(open_path.to_string_lossy().as_ref())
-        );
-        assert!(!ui.is_active_dirty());
-
-        // 2. Edit -> dirty becomes true; Save As `.fsch` writes native S-expression & clears dirty.
-        ui.session
-            .execute(
-                "sch.wire.add",
-                &json!({ "a": [40, -10], "b": [80, -10], "route": "direct" }),
-            )
-            .map_err(|e| e.to_string())?;
-        assert!(ui.is_active_dirty());
-
-        ui.request_save_as();
-        assert_eq!(
-            process_platform_requests(
-                &mut ui,
-                &mut lib_dirs,
-                &dialogs,
-                &mut assistant_host,
-                &sim_host,
-                &python_host,
-                None,
-            ),
-            None
-        );
-        assert!(!ui.is_active_dirty());
-        assert_eq!(ui.session.document_name.as_deref(), Some("saved_copy.fsch"));
-        let saved_native = fs::read_to_string(&save_as_path).map_err(|e| e.to_string())?;
-        assert!(saved_native.contains("ferroschem_sch"));
-
-        // 3. Another edit + direct Save -> updates `saved_copy.fsch` directly.
-        ui.session
-            .execute(
-                "sch.wire.add",
-                &json!({ "a": [80, -10], "b": [100, -10], "route": "direct" }),
-            )
-            .map_err(|e| e.to_string())?;
-        assert!(ui.is_active_dirty());
-        ui.request_save();
-        assert_eq!(
-            process_platform_requests(
-                &mut ui,
-                &mut lib_dirs,
-                &dialogs,
-                &mut assistant_host,
-                &sim_host,
-                &python_host,
-                None,
-            ),
-            None
-        );
-        assert!(!ui.is_active_dirty());
-
-        // 4. Export SPICE -> writes netlist containing R1.
-        ui.request_export_netlist(NetlistExportFormat::Spice);
-        assert_eq!(
-            process_platform_requests(
-                &mut ui,
-                &mut lib_dirs,
-                &dialogs,
-                &mut assistant_host,
-                &sim_host,
-                &python_host,
-                None,
-            ),
-            None
-        );
-        let spice_text = fs::read_to_string(&spice_path).map_err(|e| e.to_string())?;
-        assert!(spice_text.contains("R1"), "unexpected SPICE:\n{spice_text}");
-
-        // 5. OpenRecent re-opens a saved file from disk and reports an error for missing files.
-        let tabs_before_recent = ui.tab_count();
-        ui.request_open_recent(save_as_path.to_string_lossy().into_owned());
-        assert_eq!(
-            process_platform_requests(
-                &mut ui,
-                &mut lib_dirs,
-                &dialogs,
-                &mut assistant_host,
-                &sim_host,
-                &python_host,
-                None,
-            ),
-            None
-        );
-        assert_eq!(ui.tab_count(), tabs_before_recent + 1);
-        assert_eq!(ui.session.document_name.as_deref(), Some("saved_copy.fsch"));
-
-        ui.request_open_recent("/nonexistent/missing_recent.fsch");
-        assert!(
-            process_platform_requests(
-                &mut ui,
-                &mut lib_dirs,
-                &dialogs,
-                &mut assistant_host,
-                &sim_host,
-                &python_host,
-                None,
-            )
-            .is_some_and(|err| err.contains("missing_recent.fsch"))
-        );
-
-        // 6. ImportLibraryFolder discovers new symbol folder into NativeLibraryProvider.
-        ui.request_import_library_folder();
-        assert_eq!(
-            process_platform_requests(
-                &mut ui,
-                &mut lib_dirs,
-                &dialogs,
-                &mut assistant_host,
-                &sim_host,
-                &python_host,
-                None,
-            ),
-            None
-        );
-        assert_eq!(lib_dirs, vec![lib_folder]);
-        let found = ui
-            .session
-            .execute("lib.search", &json!({ "query": "custom_ind" }))
-            .map_err(|e| e.to_string())?;
-        assert_eq!(found["items"][0]["id"].as_str(), Some("custom_ind.fsym"));
-
-        // 7. OpenScriptFileDialog loads a `.lua` file into the console and executes it.
-        let wires_before = ui
-            .session
-            .document
-            .as_schematic()
-            .map_or(0, |s| s.wires.len());
-        ui.request_open_script_file();
-        assert_eq!(
-            process_platform_requests(
-                &mut ui,
-                &mut lib_dirs,
-                &dialogs,
-                &mut assistant_host,
-                &sim_host,
-                &python_host,
-                None,
-            ),
-            None
-        );
-        assert!(ui.script_console.open);
-        assert_eq!(
-            ui.session
-                .document
-                .as_schematic()
-                .map_or(0, |s| s.wires.len()),
-            wires_before + 1
-        );
-
-        let _ = fs::remove_dir_all(&dir);
-        Ok(())
-    }
-}
+mod tests;

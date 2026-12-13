@@ -1,0 +1,176 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! `ferroschem-cli lvs`: does the layout hold the circuit of the schematic?
+//!
+//! Exit codes as for `drc`: 0 match, 2 mismatch, 1 error or a comparison that did not finish.
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::Arc;
+
+use ferroschem_engine::Session;
+use ferroschem_verify::NativeToolHost;
+use serde_json::{Map, Value};
+
+use crate::assets::{
+    autoload_hierarchy_for_netlist, open_session_from_file_with_project, write_file_with_dirs,
+};
+use crate::flags::Flags;
+use crate::verify_cmd::{
+    common, finish, list, new_session, print_json, print_problems, text, write_log,
+};
+
+pub(crate) fn run_lvs(args: &[String]) -> ExitCode {
+    finish(lvs(args))
+}
+
+/// Open the schematic, or name the SPICE file in `params`, whichever the user gave.
+pub(crate) fn open_schematic(
+    flags: &Flags,
+    file: &str,
+    params: &mut Map<String, Value>,
+) -> Result<Session, String> {
+    let path = Path::new(file);
+    let is_schematic = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| ["sch", "fsch"].iter().any(|k| e.eq_ignore_ascii_case(k)));
+    if !is_schematic {
+        params.insert("schematic_netlist".to_owned(), Value::from(file));
+        return Ok(new_session());
+    }
+    // The project file picks its symbols by $PDK, so a different PDK here would mix two technologies.
+    if let Some(pdk) = flags.one("pdk")
+        && let Ok(env) = std::env::var("PDK")
+        && env != pdk
+    {
+        return Err(format!(
+            "--pdk {pdk} and the environment's PDK={env} differ; run with PDK={pdk}"
+        ));
+    }
+    let lib_dirs: Vec<PathBuf> = flags.all("lib").iter().map(PathBuf::from).collect();
+    let (mut session, search_dirs, mut loaded) = open_session_from_file_with_project(
+        path,
+        &lib_dirs,
+        &[],
+        flags.one("rcfile").map(Path::new),
+        None,
+        false,
+    )?;
+    autoload_hierarchy_for_netlist(&mut session, &search_dirs, &mut loaded)?;
+    session.set_tool_host(Some(Arc::new(NativeToolHost)));
+    Ok(session)
+}
+
+fn lvs(args: &[String]) -> Result<bool, String> {
+    let flags = Flags::parse(
+        args,
+        &[
+            "cell",
+            "schematic-cell",
+            "include",
+            "black-box",
+            "pdk",
+            "pdk-root",
+            "lib",
+            "rcfile",
+            "timeout",
+            "max-differences",
+            "layout-netlist",
+            "log",
+        ],
+        &["json"],
+    )?;
+    let [layout, schematic] = flags.positional.as_slice() else {
+        return Err("pass a layout (.gds or .mag) and a schematic (.sch or .spice)".to_owned());
+    };
+    let mut params = common(&flags)?;
+    params.insert("layout".to_owned(), Value::from(layout.as_str()));
+    flags.copy_text(&["schematic-cell"], &mut params);
+    for (flag, key) in [("include", "includes"), ("black-box", "black_boxes")] {
+        params.insert(key.to_owned(), Value::from(flags.all(flag).to_vec()));
+    }
+    if let Some(n) = flags.one("max-differences") {
+        let n: u32 = n
+            .parse()
+            .map_err(|_| "`--max-differences` needs a whole number")?;
+        params.insert("max_differences".to_owned(), Value::from(n));
+    }
+    let mut session = open_schematic(&flags, schematic, &mut params)?;
+    let report = session
+        .execute("verify.lvs.run", &Value::Object(params))
+        .map_err(|e| e.to_string())?;
+    write_log(&session, &flags)?;
+    if let Some(out) = flags.one("layout-netlist") {
+        let netlist = session.layout_netlist().unwrap_or_default();
+        write_file_with_dirs(Path::new(out), netlist.as_bytes())?;
+    }
+    let status = text(&report, "status").to_owned();
+    if flags.has("json") {
+        print_json(&report)?;
+    } else {
+        print_report(&report, &status);
+    }
+    match status.as_str() {
+        "match" => Ok(true),
+        "mismatch" => Ok(false),
+        _ => Err("the comparison is not complete, so the circuits may differ".to_owned()),
+    }
+}
+
+fn print_report(report: &Value, status: &str) {
+    let count = |what: &str, side: &str| {
+        report
+            .pointer(&format!("/{what}/{side}"))
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+    };
+    println!(
+        "LVS {}: layout {} ({} devices, {} nets), schematic {} ({} devices, {} nets)",
+        match status {
+            "match" => "match",
+            "mismatch" => "MISMATCH",
+            _ => "NOT COMPLETE",
+        },
+        text(report, "layout_cell"),
+        count("devices", "layout"),
+        count("nets", "layout"),
+        text(report, "schematic_cell"),
+        count("devices", "schematic"),
+        count("nets", "schematic"),
+    );
+    if status != "match" && !text(report, "result").is_empty() {
+        println!("  {}", text(report, "result"));
+    }
+    let side = |d: &Value, key: &str| match text(d, key) {
+        "" => "(none)".to_owned(),
+        name => name.to_owned(),
+    };
+    for d in list(report, "differences") {
+        let detail = text(d, "detail");
+        println!(
+            "  {:<8} in {}: layout {}, schematic {}{}{}",
+            text(d, "kind"),
+            text(d, "cell"),
+            side(d, "layout"),
+            side(d, "schematic"),
+            match text(d, "instance") {
+                "" => String::new(),
+                i => format!(" = instance {i}"),
+            },
+            if detail.is_empty() {
+                String::new()
+            } else {
+                format!(" ({detail})")
+            },
+        );
+    }
+    let listed = list(report, "differences").count() as u64;
+    let total = report
+        .get("difference_count")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    if total > listed {
+        println!("  ... and {} more", total - listed);
+    }
+    print_problems(report);
+}

@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::document::{Instance, Schematic, Symbol};
+use crate::document::{Instance, Pin, PinDirection, Schematic, Symbol};
 
 /// Trait decoupling `L1` crates (`ferroschem-render`, `ferroschem-netlist`) from disk/network
 /// I/O so both native CLI and `wasm32` browser targets can supply symbols and subcircuit sheets.
@@ -124,11 +124,43 @@ pub fn parse_generator_ref(sym_ref: &str) -> Option<(String, Vec<String>)> {
 pub fn expand_generator_ref(sym_ref: &str, props: &crate::props::Properties) -> Option<String> {
     let (path, inner) = split_generator_ref(sym_ref)?;
     let norm_path = normalize_ref(path);
-    let mut expanded_args = String::with_capacity(inner.len());
-    let mut chars = inner.char_indices().peekable();
+    let expanded_args = expand_tokens(inner, |key| props.get(key));
+    Some(format!("{norm_path}({expanded_args})"))
+}
+
+/// The sheet an instance names itself with `schematic=`, after `@param` expansion
+/// (`@symname` is the name of the symbol). Such an instance is a cell of its own,
+/// with the symbol's pins but another content.
+#[must_use]
+pub fn instance_schematic_ref(symbol: &str, props: &crate::props::Properties) -> Option<String> {
+    let raw = props.get("schematic")?.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    if let Some(expanded) = expand_generator_ref(raw, props) {
+        return Some(expanded);
+    }
+    if !raw.contains(['@', '%']) {
+        return Some(raw.to_owned());
+    }
+    let symbol = normalize_ref(symbol);
+    let base = symbol.rsplit('/').next().unwrap_or(&symbol);
+    let stem = base.rsplit_once('.').map_or(base, |(stem, _)| stem);
+    // Replaced as text, as xschem does: reading the file has already removed the `\\`
+    // that ended the name in `@symname\\_2.sch`.
+    let raw = raw.replace("@symname\\", stem).replace("@symname", stem);
+    let expanded = expand_tokens(&raw, |key| props.get(key).filter(|_| key != "schematic"));
+    Some(expanded.trim().to_owned()).filter(|s| !s.is_empty())
+}
+
+/// Replace `@key` and `%key` in `text`; a `\` ends a key. An unknown `@key` becomes
+/// nothing, an unknown `%key` its own name.
+fn expand_tokens<'a>(text: &str, value: impl Fn(&str) -> Option<&'a str>) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.char_indices().peekable();
     while let Some((idx, ch)) = chars.next() {
         if ch != '@' && ch != '%' {
-            expanded_args.push(ch);
+            out.push(ch);
             continue;
         }
         let start = idx + ch.len_utf8();
@@ -146,18 +178,18 @@ pub fn expand_generator_ref(sym_ref: &str, props: &crate::props::Properties) -> 
             end = nidx + nch.len_utf8();
             chars.next();
         }
-        let key = inner.get(start..end).unwrap_or("");
+        let key = text.get(start..end).unwrap_or("");
         if key.is_empty() && !consumed_delim {
-            expanded_args.push(ch);
+            out.push(ch);
             continue;
         }
-        if let Some(val) = props.get(key) {
-            expanded_args.push_str(val.trim());
+        if let Some(val) = value(key) {
+            out.push_str(val.trim());
         } else if ch == '%' {
-            expanded_args.push_str(key);
+            out.push_str(key);
         }
     }
-    Some(format!("{norm_path}({expanded_args})"))
+    out
 }
 
 /// Resolve an [`Instance`]'s [`Symbol`], checking:
@@ -230,21 +262,13 @@ pub fn resolve_subcircuit_sheet<'a>(
     inst: &'a Instance,
     resolver: &'a dyn SymbolResolver,
 ) -> Option<SubcircuitTarget<'a>> {
-    if let Some(explicit) = inst.props.get("schematic") {
-        if let Some(expanded) = expand_generator_ref(explicit, &inst.props)
-            && let Some(schematic) = resolver.resolve_subcircuit(&expanded)
-        {
-            return Some(SubcircuitTarget {
-                name: expanded,
-                schematic,
-            });
-        }
-        if let Some(schematic) = resolver.resolve_subcircuit(explicit) {
-            return Some(SubcircuitTarget {
-                name: explicit.to_owned(),
-                schematic,
-            });
-        }
+    if let Some(explicit) = instance_schematic_ref(&inst.symbol, &inst.props)
+        && let Some(schematic) = resolver.resolve_subcircuit(&explicit)
+    {
+        return Some(SubcircuitTarget {
+            name: explicit,
+            schematic,
+        });
     }
 
     if let Some(sym) = resolve_instance_symbol(inst, resolver)
@@ -270,6 +294,8 @@ pub fn resolve_subcircuit_sheet<'a>(
     let stem = norm
         .strip_suffix(".sym")
         .or_else(|| norm.strip_suffix(".fsym"))
+        .or_else(|| norm.strip_suffix(".sch"))
+        .or_else(|| norm.strip_suffix(".fsch"))
         .unwrap_or(&norm);
 
     for ext in [".sch", ".fsch"] {
@@ -285,7 +311,75 @@ pub fn resolve_subcircuit_sheet<'a>(
     None
 }
 
+/// `true` when an instance names a sheet instead of a symbol (`C {amp.sch} ...`).
+#[must_use]
+pub fn is_sheet_ref(symbol_ref: &str) -> bool {
+    let name = symbol_ref.trim();
+    name.ends_with(".sch") || name.ends_with(".fsch")
+}
+
+/// The pins of a sheet that is placed as its own symbol: one at every port, in file order.
+#[must_use]
+pub fn sheet_pins(sheet: &Schematic) -> Vec<Pin> {
+    let mut pins = Vec::new();
+    for inst in &sheet.instances {
+        let base = basename(&inst.symbol);
+        let dir = match base.rsplit_once('.').map_or(base, |(stem, _)| stem) {
+            "ipin" => PinDirection::In,
+            "opin" => PinDirection::Out,
+            "iopin" => PinDirection::InOut,
+            _ => continue,
+        };
+        let Some(label) = inst.props.get("lab").filter(|l| !l.trim().is_empty()) else {
+            continue;
+        };
+        let mut pin = Pin::new(label, dir, inst.pos);
+        for (key, value) in inst
+            .props
+            .iter()
+            .filter(|(k, _)| !matches!(*k, "name" | "lab"))
+        {
+            pin.props.set(key, value);
+        }
+        pins.push(pin);
+    }
+    pins
+}
+
+/// A cell can be placed both as a sheet and as a symbol, and both share one definition, so the
+/// pins must come in the order of the symbol. Pins that do not match keep their order.
+pub fn order_pins_like(pins: &mut [Pin], symbol_pins: &[Pin]) {
+    let place = |pin: &Pin| symbol_pins.iter().position(|p| p.name == pin.name);
+    if pins.len() == symbol_pins.len() && pins.iter().all(|pin| place(pin).is_some()) {
+        pins.sort_by_key(place);
+    }
+}
+
+/// The file behind a computed reference, when it can be read off without running a script:
+/// `tcleval([file join $dir amp.sym])` is `amp.sym`.
+#[must_use]
+pub fn static_symbol_ref(raw: &str) -> &str {
+    let name = raw.trim();
+    if !name.starts_with("tcleval(") {
+        return name;
+    }
+    let inner = name.trim_end_matches([')', ']', '}', '"', ' ']);
+    let last = inner
+        .rsplit(|c: char| c.is_whitespace() || matches!(c, '/' | '(' | '[' | '{' | ']' | '}'))
+        .next()
+        .unwrap_or_default();
+    let is_file = [".sym", ".fsym", ".sch", ".fsch"]
+        .iter()
+        .any(|ext| last.len() > ext.len() && last.ends_with(ext));
+    if is_file && !last.contains(['$', '@']) {
+        last
+    } else {
+        name
+    }
+}
+
 fn normalize_ref(raw: &str) -> String {
+    let raw = static_symbol_ref(raw);
     let replaced = raw.trim().replace('\\', "/");
     replaced.strip_prefix("./").unwrap_or(&replaced).to_owned()
 }
@@ -405,6 +499,13 @@ mod tests {
         assert_eq!(
             resolved_explicit.and_then(|t| t.schematic.props.get("name")),
             Some("custom_sub")
+        );
+
+        let mut derived = Properties::default();
+        derived.set("schematic", "@symname_2.sch");
+        assert_eq!(
+            instance_schematic_ref("lib/Q1.sym", &derived).as_deref(),
+            Some("Q1_2.sch")
         );
     }
 

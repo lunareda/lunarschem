@@ -2,10 +2,15 @@
 //! Tier 2 headless `egui::Context` tests for M5 Phase 4: multi-doc `WorkspaceTab`s,
 //! Top App Bar `File` menu, keyboard shortcuts, dirty `*` tracking, and `PlatformRequest`s.
 
-use egui::{Event, Key, Modifiers, Pos2, RawInput, Rect};
+mod dock_support;
+
+use dock_support::{Harness, RAW};
+use egui::{Event, Key, Modifiers, Pos2, RawInput, Rect, Vec2};
+use ferroschem_core::Document;
 use ferroschem_core::Point;
 use ferroschem_ui_egui::{
-    AppView, FerroSchemUi, NetlistExportFormat, PersistenceStatus, PlatformRequest, WireElbowMode,
+    AppView, BuiltinSample, FerroSchemUi, NetlistExportFormat, PanelId, PanelPlacement,
+    PersistenceStatus, PlatformRequest, WireElbowMode, builtin_samples,
 };
 
 fn run_frame(
@@ -57,6 +62,17 @@ fn top_bar_registers_file_menu_save_and_multi_doc_tabs() {
             "missing top bar control `{control}`"
         );
     }
+    // The lone tab holds a sample, so it can be closed; closing it leaves a
+    // blank schematic, which has nothing to close.
+    assert!(
+        app.last_layout
+            .registered_controls
+            .contains("top.tab.close.0")
+    );
+    assert!(app.close_tab(0));
+    app.last_layout = Default::default();
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    assert_eq!(app.tab_count(), 1);
     assert!(
         !app.last_layout
             .registered_controls
@@ -102,7 +118,8 @@ fn file_shortcuts_and_export_spice_emit_platform_requests_without_dialogs() -> R
         [PlatformRequest::SaveFileAsDialog {
             tab_id,
             suggested_name,
-            is_symbol: false
+            is_symbol: false,
+            ..
         }] if *tab_id == tab1_id && suggested_name == "rc_lowpass.sch"
     ));
 
@@ -124,7 +141,8 @@ fn file_shortcuts_and_export_spice_emit_platform_requests_without_dialogs() -> R
             tab_id,
             path,
             format,
-            text
+            text,
+            ..
         }] if *tab_id == tab1_id
             && path == "/tmp/filter.sch"
             && format == "xschem"
@@ -262,4 +280,211 @@ fn persistence_status_badge_renders_only_when_host_provides_it() {
             .registered_controls
             .contains("top.persistence_status")
     );
+}
+
+fn sample(id: &str) -> Result<&'static BuiltinSample, String> {
+    builtin_samples()
+        .iter()
+        .find(|s| s.id == id)
+        .ok_or_else(|| format!("missing sample `{id}`"))
+}
+
+#[test]
+fn opening_an_example_keeps_the_open_schematic_and_reopening_switches() -> Result<(), String> {
+    let mut app = FerroSchemUi::new();
+    let first = app.active_tab_id();
+    let title = app.tab_summaries()[0].title.clone();
+
+    app.open_sample(sample("divider_fsch")?);
+    let second = app.active_tab_id();
+    assert_eq!(app.tab_count(), 2);
+    assert_eq!(app.tab_summaries()[0].id, first);
+    assert_eq!(app.tab_summaries()[0].title, title);
+
+    app.commit_wire(
+        Point::new(0.0, 0.0),
+        Point::new(40.0, 0.0),
+        WireElbowMode::HorizontalFirst,
+    );
+    assert!(app.switch_tab(0));
+    app.open_sample(sample("divider_fsch")?);
+    assert_eq!(app.tab_count(), 2);
+    assert_eq!(app.active_tab_id(), second);
+    assert!(app.is_active_dirty(), "edits of the open sample were lost");
+    Ok(())
+}
+
+#[test]
+fn only_a_blank_untitled_tab_is_reused() -> Result<(), String> {
+    let mut app = FerroSchemUi::new();
+    app.open_new_tab();
+    app.open_sample(sample("divider_fsch")?);
+    assert_eq!(app.tab_count(), 2, "blank tab not reused by an example");
+
+    app.open_new_tab();
+    app.open_document("a.sch", "v {xschem version=3.4.8}\n", None)?;
+    assert_eq!(app.tab_count(), 3, "blank tab not reused by a file");
+    assert_eq!(app.active_tab_index(), 2);
+    assert_eq!(app.tab_summaries()[2].title, "a.sch");
+
+    // Drawn on and undone, the tab is no longer untouched.
+    app.open_new_tab();
+    app.commit_wire(
+        Point::new(0.0, 0.0),
+        Point::new(40.0, 0.0),
+        WireElbowMode::HorizontalFirst,
+    );
+    app.undo()?;
+    app.open_document("b.sch", "v {xschem version=3.4.8}\n", None)?;
+    assert_eq!(app.tab_count(), 5);
+
+    // A parse error leaves a blank tab as it was.
+    let blank = app.open_new_tab();
+    assert!(app.open_document("bad.fsch", "(nonsense", None).is_err());
+    assert_eq!((app.tab_count(), app.active_tab_id()), (6, blank));
+    Ok(())
+}
+
+#[test]
+fn a_user_file_named_like_a_sample_is_not_the_sample() -> Result<(), String> {
+    let divider = sample("divider_fsch")?;
+    let mut app = FerroSchemUi::new();
+    let path = "/home/me/divider.fsch".to_owned();
+    app.open_document(divider.doc_name, divider.text, Some(path.clone()))?;
+    let user = app.active_tab_id();
+    app.open_sample(divider);
+    assert_eq!(app.tab_count(), 3);
+    assert_ne!(app.active_tab_id(), user);
+
+    // And each is found again by what it is.
+    app.open_document(divider.doc_name, "ignored: already open", Some(path))?;
+    assert_eq!((app.tab_count(), app.active_tab_id()), (3, user));
+    assert_eq!(app.find_open_recent(divider.id), Some(2));
+    Ok(())
+}
+
+#[test]
+fn an_untitled_tab_with_only_properties_or_text_is_not_blank() -> Result<(), String> {
+    for part in ["props", "netlist_blocks", "comment"] {
+        let mut app = FerroSchemUi::new();
+        app.open_new_tab();
+        let Document::Schematic(sch) = &mut app.session.document else {
+            return Err("not a schematic".to_owned());
+        };
+        match part {
+            "comment" => sch.comment = "mine".to_owned(),
+            "props" => sch.props.set("k", "v"),
+            _ => sch.netlist_blocks.set("spice", ".op"),
+        }
+        let before = app.tab_count();
+        app.open_sample(sample("divider_fsch")?);
+        assert_eq!(app.tab_count(), before + 1, "{part} was lost");
+    }
+    Ok(())
+}
+
+fn check(h: &Harness, names: &[String]) -> Result<(), String> {
+    let bar = h.app.last_layout.top_bar_rect.ok_or("no top bar")?;
+    let rects = names
+        .iter()
+        .map(|n| h.control(n).map(|r| (n, r)))
+        .collect::<Result<Vec<(&String, Rect)>, _>>()?;
+    for (i, (name, rect)) in rects.iter().enumerate() {
+        if !(rect.width() >= 16.0 && bar.contains_rect(rect.shrink(0.5))) {
+            return Err(format!("{name} {rect:?} not inside {bar:?}"));
+        }
+        for (other, b) in rects.iter().skip(i + 1) {
+            if rect.shrink(0.5).intersects(b.shrink(0.5)) {
+                return Err(format!("{name} overlaps {other}: {rect:?} {b:?}"));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn many_documents_and_panel_tabs_share_one_reachable_strip() -> Result<(), String> {
+    let tabbed = [
+        PanelId::Netlist,
+        PanelId::Waveforms,
+        PanelId::Erc,
+        PanelId::SimSetup,
+    ];
+    for width in [1280.0, 640.0] {
+        let mut h = Harness::new();
+        h.size = Vec2::new(width, 740.0);
+        for _ in 0..19 {
+            h.app.open_new_tab();
+        }
+        for id in tabbed {
+            h.open(id, PanelPlacement::FullTab);
+        }
+        let fixed = ["top.tab.new", "top.home", "top.theme", "top.script_console"];
+        let in_reach = |h: &Harness, tab: String, close: String| {
+            let mut names: Vec<String> = fixed.map(str::to_owned).to_vec();
+            names.extend([tab, close.clone()]);
+            check(h, &names).map_err(|e| format!("{width}: {e}"))?;
+            if h.control(&close)?.right() > h.control("top.tab.new")?.left() {
+                return Err(format!("{width}: {close} is past New Tab"));
+            }
+            Ok::<(), String>(())
+        };
+        for id in tabbed {
+            h.app.open_panel(id);
+            h.idle(40);
+            let tab = format!("{}.top_tab", dock_support::prefix(id));
+            let close = format!("{tab}.close");
+            in_reach(&h, tab, close)?;
+        }
+        for index in [0, 19, 10] {
+            h.app.switch_tab(index);
+            h.idle(40);
+            in_reach(
+                &h,
+                format!("top.tab.{index}"),
+                format!("top.tab.close.{index}"),
+            )?;
+        }
+        h.click("top.tab.new")?;
+        assert_eq!(h.app.tab_summaries().len(), 21, "{width}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_waveforms_tab_exists_only_while_it_is_open() -> Result<(), String> {
+    let mut h = Harness::new();
+    h.app.deliver_raw_import("test.raw", RAW);
+    h.idle(10);
+    assert!(!h.has("top.tab.waveforms"), "results alone made a tab");
+
+    h.key(Key::W, Modifiers::SHIFT);
+    h.idle(10);
+    h.control("top.tab.waveforms")?;
+    h.click("waveform.top_tab.close")?;
+    assert!(!h.has("top.tab.waveforms"));
+    assert!(h.rect(PanelId::Waveforms).is_none());
+    h.canvas()?;
+    assert!(
+        h.app.session.sim_dataset().is_some(),
+        "results were dropped"
+    );
+
+    h.key(Key::W, Modifiers::SHIFT);
+    h.idle(10);
+    assert!(h.rect(PanelId::Waveforms).is_some());
+    h.control("top.tab.waveforms")?;
+    Ok(())
+}
+
+#[test]
+fn ctrl_w_closes_the_panel_tab_and_then_the_document() {
+    let mut h = Harness::new();
+    h.app.open_new_tab();
+    h.open(PanelId::Netlist, PanelPlacement::FullTab);
+    h.key(Key::W, Modifiers::COMMAND);
+    assert!(!h.app.panels.netlist.open);
+    assert_eq!(h.app.tab_count(), 2);
+    h.key(Key::W, Modifiers::COMMAND);
+    assert_eq!(h.app.tab_count(), 1);
 }

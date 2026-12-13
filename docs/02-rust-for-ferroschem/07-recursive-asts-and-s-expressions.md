@@ -1,6 +1,6 @@
 # 7. Recursive ASTs, Slice Patterns, and S-Expressions in `s_exp.rs`
 
-In **M1 — Teaching Phase 4A**, we built FerroSchem's zero-dependency S-expression syntax tree, parser, and formatter in [`crates/format/src/native/s_exp.rs`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/format/src/native/s_exp.rs).
+In **M1 — Teaching Phase 4A**, we built FerroSchem's zero-dependency S-expression syntax tree, parser, and formatter in [`crates/format/src/native/s_exp.rs`](../../crates/format/src/native/s_exp.rs).
 
 Let's look closely at three Rust ideas that make recursive ASTs clean, fast, and panic-free.
 
@@ -10,7 +10,7 @@ Let's look closely at three Rust ideas that make recursive ASTs clean, fast, and
 
 An S-expression is naturally recursive: a list can contain atoms or *more lists* (`(pin "P" (at 0 -30))`). In Rust, every type must have a known fixed size on the stack (`Sized`), so a naive recursive struct or enum normally fails to compile ("recursive type has infinite size").
 
-Look at [`SExp`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/format/src/native/s_exp.rs#L21-L28):
+Look at [`SExp`](../../crates/format/src/native/s_exp.rs#L21-L28):
 
 ```rust
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,7 +31,7 @@ Why does this compile without wrapping anything in `Box<SExp>`?
 
 In FerroSchem's native `.fsym`/`.fsch` files, almost every list starts with a tag atom followed by zero or more arguments: `(pin "P" (dir inout) (at 0 -30))`.
 
-Look at [`SExp::head_and_tail`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/format/src/native/s_exp.rs#L65-L74):
+Look at [`SExp::head_and_tail`](../../crates/format/src/native/s_exp.rs#L65-L74):
 
 ```rust
 pub fn head_and_tail(&self) -> Option<(&str, &[Self])> {
@@ -56,9 +56,9 @@ Here:
 
 ## 3. Canonical Quoting (`is_bare_atom`) and `Display` Round-Trips
 
-Should every atom be written in `"quotes"`, or kept bare? Both parse identically into `SExp::Atom(String)`, so [`is_bare_atom`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/format/src/native/s_exp.rs#L94-L100) draws one exact boundary:
+Should every atom be written in `"quotes"`, or kept bare? Both parse identically into `SExp::Atom(String)`, so [`is_bare_atom`](../../crates/format/src/native/s_exp.rs#L94-L100) draws one exact boundary:
 
-- **Bare** ([`write_atom`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/format/src/native/s_exp.rs#L108-L110)): non-empty tokens with no whitespace, control characters, or delimiter chars `( ) " \ ;` (examples: `pin`, `symbol_body`, `-30`, `1.25`).
-- **Quoted** ([`write_quoted`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/format/src/native/s_exp.rs#L103-L105)): empty strings `""` and strings with spaces, newlines, quotes, backslashes, parentheses, or semicolons (`\"`, `\\`, `\n`, `\r`, `\t`).
+- **Bare** ([`write_atom`](../../crates/format/src/native/s_exp.rs#L108-L110)): non-empty tokens with no whitespace, control characters, or delimiter chars `( ) " \ ;` (examples: `pin`, `symbol_body`, `-30`, `1.25`).
+- **Quoted** ([`write_quoted`](../../crates/format/src/native/s_exp.rs#L103-L105)): empty strings `""` and strings with spaces, newlines, quotes, backslashes, parentheses, or semicolons (`\"`, `\\`, `\n`, `\r`, `\t`).
 
-Finally, implementing [`std::fmt::Display`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/format/src/native/s_exp.rs#L87-L91) using a shared `impl std::fmt::Write` helper lets callers use `.to_string()`, `format!("{s_exp}")`, or `write_s_exp(&mut buf, &s_exp)` through the exact same zero-duplication code path—so the round-trip law `parse_s_exp(&s_exp.to_string())? == s_exp` holds even for strings containing quotes, newlines, and semicolons.
+Finally, implementing [`std::fmt::Display`](../../crates/format/src/native/s_exp.rs#L87-L91) using a shared `impl std::fmt::Write` helper lets callers use `.to_string()`, `format!("{s_exp}")`, or `write_s_exp(&mut buf, &s_exp)` through the exact same zero-duplication code path—so the round-trip law `parse_s_exp(&s_exp.to_string())? == s_exp` holds even for strings containing quotes, newlines, and semicolons.

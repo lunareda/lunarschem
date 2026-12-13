@@ -3,6 +3,7 @@
 // Adapted from XSCHEM, Copyright (C) 1998-2026 Stefan Frederik Schippers (GPL-2.0-or-later)
 //! Flat and hierarchical SPICE netlist generator over [`ferroschem_core::Schematic`].
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
@@ -10,20 +11,20 @@ use serde::{Deserialize, Serialize};
 
 use ferroschem_core::{
     InlineEvaluator, Instance, PinDirection, Properties, Schematic, Symbol, SymbolResolver,
-    parse_template_props, resolve_subcircuit_sheet,
+    instance_schematic_ref, parse_template_props, resolve_subcircuit_sheet,
 };
 
 use crate::NetlistError;
 use crate::bus::expand_label;
 use crate::connectivity::{
     ConnectivityDiagnostic, ConnectivityGraph, ConnectivityOptions, GlobalKind, InstanceIgnoreMode,
-    SymbolRole, extract_connectivity_with_options,
+    SymbolRole, extract_connectivity_with_options, parse_ignore_mode,
 };
 use crate::spice_flatten::flatten_spice_netlist;
 use crate::spice_format::{
     SpiceFormatEnv, eval_inline_if_needed, expand_spice_attr_with_eval,
-    format_spice_instance_already_checked, subcircuit_default_params, subcircuit_port_names,
-    symbol_cell_name,
+    format_spice_instance_already_checked, instance_symbol_ref, subcircuit_default_params,
+    subcircuit_port_names, symbol_cell_name,
 };
 
 /// Maximum hierarchical `.subckt` nesting depth allowed in [`generate_spice`].
@@ -110,6 +111,8 @@ pub fn generate_spice_with_evaluator<'e>(
 
     let _ = writeln!(out, "** sch_path: {}", options.top_name);
 
+    let evaluated = evaluate_labels(schematic, &options.top_name, &mut state)?;
+    let schematic = evaluated.as_ref();
     let top_ignore_modes = classify_sheet_instances(schematic, &options.top_name, &mut state)?;
 
     // 1. Top-level header code (`type=netlist_commands` with `place=header`).
@@ -279,6 +282,45 @@ pub fn generate_spice_with_evaluator<'e>(
         globals,
         diagnostics: state.diagnostics,
     })
+}
+
+/// Net labels may be computed (`lab="tcleval(...)"`). Connectivity needs their values.
+fn evaluate_labels<'s>(
+    schematic: &'s Schematic,
+    sheet_name: &str,
+    state: &mut EmitState<'_, '_>,
+) -> Result<Cow<'s, Schematic>, NetlistError> {
+    let lvs_ignore = if state.effective_lvs_ignore { "1" } else { "0" };
+    let hier_path = state.hier_path();
+    let mut out = Cow::Borrowed(schematic);
+    for (idx, inst) in schematic.instances.iter().enumerate() {
+        let Some(label) = inst.props.get("lab") else {
+            continue;
+        };
+        if !state
+            .evaluator
+            .as_deref()
+            .is_some_and(|e| e.needs_eval(label))
+        {
+            continue;
+        }
+        let value = eval_inline_if_needed(
+            // The one setting of the netlister that labels ask for.
+            &label.replace("$lvs_ignore", lvs_ignore),
+            state.evaluator.as_deref_mut(),
+            idx,
+            Some(inst),
+            resolve_inst_symbol(inst, state.resolver),
+            sheet_name,
+            &hier_path,
+            state.options.strict_scripts,
+            &mut state.diagnostics,
+        )?;
+        if let Some(target) = out.to_mut().instances.get_mut(idx) {
+            target.props.set("lab", value.trim());
+        }
+    }
+    Ok(out)
 }
 
 fn resolve_netlist_options(
@@ -465,17 +507,6 @@ fn classify_sheet_instances(
         modes.push(mode);
     }
     Ok(modes)
-}
-
-fn parse_ignore_mode(raw: &str) -> InstanceIgnoreMode {
-    let t = raw.trim();
-    if t.eq_ignore_ascii_case("short") {
-        InstanceIgnoreMode::Short
-    } else if is_truthy(t) {
-        InstanceIgnoreMode::Skip
-    } else {
-        InstanceIgnoreMode::Emit
-    }
 }
 
 fn is_truthy(raw: &str) -> bool {
@@ -705,6 +736,10 @@ fn emit_sheet_instances(
         if sym_type == Some("netlist_commands") {
             continue;
         }
+        if !state.parent_stack.is_empty() && inst.props.get("only_toplevel").is_some_and(is_truthy)
+        {
+            continue;
+        }
 
         let env = SpiceFormatEnv {
             lvs_netlist: effective_lvs_netlist,
@@ -735,12 +770,31 @@ fn emit_sheet_instances(
             .get("spice_sym_def")
             .or_else(|| sym.props.get("spice_sym_def"))
             .is_some_and(|s| !s.trim().is_empty());
+        // A PDK may compute the type (`type=tcleval([symtype])`). When that fails, the cell would
+        // be called but never defined, so the failure is reported.
+        let computed_type = match sym_type {
+            Some(raw) if raw.starts_with("tcleval(") => Some(eval_inline_if_needed(
+                raw,
+                state.evaluator.as_deref_mut(),
+                idx,
+                Some(inst),
+                Some(sym),
+                schematic_name,
+                &hier_path,
+                strict_scripts,
+                &mut state.diagnostics,
+            )?),
+            _ => None,
+        };
+        let sym_type = computed_type.as_deref().map(str::trim).or(sym_type);
         if sym_type == Some("subcircuit") || has_sym_def {
             let is_primitive = sym.props.get("spice_primitive").is_some_and(is_truthy);
             let is_lvs_primitive =
                 effective_lvs_netlist && sym.props.get("lvs_primitive").is_some_and(is_truthy);
-            let ignore_default_sch =
-                sym.props.get("default_schematic").map(str::trim) == Some("ignore");
+            // An instance with its own sheet does not use the default one.
+            let ignore_default_sch = sym.props.get("default_schematic").map(str::trim)
+                == Some("ignore")
+                && instance_schematic_ref(&inst.symbol, &inst.props).is_none();
             if !is_primitive && !is_lvs_primitive && (!ignore_default_sch || has_sym_def) {
                 subckts.push((inst.clone(), sym.clone()));
             }
@@ -760,10 +814,12 @@ fn emit_subcircuit_recursive(
         .get("template")
         .map(parse_template_props)
         .unwrap_or_default();
+    let own_sheet = instance_schematic_ref(&inst.symbol, &inst.props);
+    let symbol_ref = instance_symbol_ref(inst);
     let subckt_name = template_props
         .get("model")
-        .filter(|m| !m.trim().is_empty())
-        .unwrap_or_else(|| symbol_cell_name(&inst.symbol))
+        .filter(|m| !m.trim().is_empty() && own_sheet.is_none())
+        .unwrap_or_else(|| symbol_cell_name(&symbol_ref))
         .to_owned();
 
     if state.active_stack.iter().any(|s| s == &subckt_name) {
@@ -791,7 +847,7 @@ fn emit_subcircuit_recursive(
         let _ = writeln!(
             out,
             "\n* expanding   symbol:  {} # of pins={}",
-            inst.symbol,
+            symbol_ref,
             sym.pins.len()
         );
         let hier_path = state.hier_path();
@@ -823,6 +879,17 @@ fn emit_subcircuit_recursive(
         return Ok(());
     };
 
+    if let Some(wanted) = own_sheet.filter(|s| *s != target.name) {
+        // xschem falls back to the symbol's sheet too, but it must not go unnoticed.
+        state
+            .diagnostics
+            .push(ConnectivityDiagnostic::UnresolvedSymbol {
+                instance_index: 0,
+                instance_name: inst.instance_name().map(str::to_owned),
+                symbol: format!("schematic `{wanted}` (`{}` used instead)", target.name),
+            });
+    }
+
     let sheet_key = crate::sheet_cycle_key(&target.name);
     if state.active_sheet_stack.iter().any(|s| s == &sheet_key) {
         let mut chain = state.active_sheet_stack.clone();
@@ -837,9 +904,11 @@ fn emit_subcircuit_recursive(
         .parent_stack
         .push((inst.props.clone(), template_props));
 
-    let sub_ignore_modes = classify_sheet_instances(target.schematic, &target.name, state)?;
+    let evaluated = evaluate_labels(target.schematic, &target.name, state)?;
+    let sheet = evaluated.as_ref();
+    let sub_ignore_modes = classify_sheet_instances(sheet, &target.name, state)?;
     let sub_graph = extract_connectivity_with_options(
-        target.schematic,
+        sheet,
         state.resolver,
         &ConnectivityOptions {
             lvs_ignore: state.effective_lvs_ignore,
@@ -855,7 +924,7 @@ fn emit_subcircuit_recursive(
     let _ = writeln!(
         out,
         "\n* expanding   symbol:  {} # of pins={}",
-        inst.symbol,
+        symbol_ref,
         sym.pins.len()
     );
     let _ = writeln!(out, "** sch_path: {}", target.name);
@@ -873,7 +942,8 @@ fn emit_subcircuit_recursive(
 
     let _ = write!(out, "{subckt_kw} {subckt_name}");
     let header_ports = subcircuit_port_names(sym, state.effective_lvs_netlist);
-    if !header_ports.is_empty() {
+    if !header_ports.is_empty() || sym.pins.is_empty() {
+        // Without pins on the symbol its instances connect nothing, so the cell has no ports.
         for sig in header_ports {
             let _ = write!(out, " {sig}");
         }
@@ -890,7 +960,7 @@ fn emit_subcircuit_recursive(
     let _ = writeln!(out);
 
     emit_ports(
-        target.schematic,
+        sheet,
         &sub_graph,
         &target.name,
         &sub_ignore_modes,
@@ -899,7 +969,7 @@ fn emit_subcircuit_recursive(
     )?;
 
     let child_subckts = emit_sheet_instances(
-        target.schematic,
+        sheet,
         &sub_graph,
         &target.name,
         &sub_ignore_modes,
@@ -909,7 +979,7 @@ fn emit_subcircuit_recursive(
 
     let mut sub_arch = Vec::new();
     collect_netlist_commands_lines(
-        target.schematic,
+        sheet,
         &sub_graph,
         &target.name,
         CommandPlacement::AnyInSubckt,
@@ -918,7 +988,7 @@ fn emit_subcircuit_recursive(
         state,
         &mut sub_arch,
     )?;
-    if let Some(block) = target.schematic.netlist_blocks.get("spice") {
+    if let Some(block) = sheet.netlist_blocks.get("spice") {
         let hier_path = state.hier_path();
         let evaluated = eval_inline_if_needed(
             block,
@@ -1494,6 +1564,11 @@ mod tests {
             Point::new(100.0, 0.0),
             &[("name", "Rdum"), ("lvs_ignore", "short")],
         ));
+        not_sch.instances.push(make_inst(
+            "devices/res.sym",
+            Point::new(200.0, 0.0),
+            &[("name", "Rest"), ("lvs_ignore", "open")],
+        ));
         lib.insert_schematic("not.sch", not_sch);
 
         let mut ext_sym = Symbol::default();
@@ -1555,7 +1630,7 @@ mod tests {
             "got:\n{}",
             sim_net.text
         );
-        assert!(sim_net.text.contains("Rdum"));
+        assert!(sim_net.text.contains("Rdum") && sim_net.text.contains("Rest"));
         // `ext` call site pins reordered to match `spice_sym_def`'s `OUT IN` header!
         assert!(
             sim_net.text.contains("x2 Y A ext"),
@@ -1579,7 +1654,7 @@ mod tests {
             },
         )?;
         assert!(lvs_net.text.contains(".subckt top\n"));
-        assert!(!lvs_net.text.contains("Rdum"));
+        assert!(!lvs_net.text.contains("Rdum") && !lvs_net.text.contains("Rest"));
         assert!(!lvs_net.text.contains("ad="));
         assert!(!lvs_net.text.trim_end().ends_with(".end"));
         Ok(())

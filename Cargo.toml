@@ -14,10 +14,13 @@ authors = ["FerroSchem contributors"]
 # internal
 ferroschem-core = { path = "crates/core" }
 ferroschem-waveform = { path = "crates/waveform" }
+ferroschem-files = { path = "crates/files" }
+ferroschem-layout-view = { path = "crates/layout-view" }
 ferroschem-format = { path = "crates/format" }
 ferroschem-netlist = { path = "crates/netlist" }
 ferroschem-render = { path = "crates/render" }
 ferroschem-sim = { path = "crates/sim" }
+ferroschem-verify = { path = "crates/verify" }
 ferroschem-script = { path = "crates/script" }
 ferroschem-engine = { path = "crates/engine" }
 ferroschem-mcp = { path = "crates/mcp" }

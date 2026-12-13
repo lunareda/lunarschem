@@ -2,12 +2,13 @@
 //! Host-agnostic JS↔WASM command bridge, [`WebHosts`] bundle, and state snapshot
 //! helpers for `ferroschem-web`.
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use ferroschem_assistant::{ProviderKind, SecretString};
-use ferroschem_render::{PalettePreset, ViewportRect};
+use ferroschem_render::ViewportRect;
 use ferroschem_ui_egui::{
-    ActiveTool, AppView, CanvasPerfStats, CodeFontFamily, FerroSchemUi, HomeSection,
+    ActiveTool, AppView, CanvasPerfStats, CodeFontFamily, FerroSchemUi, HomeSection, PanelId,
     PersistenceStatus, PlatformRequest, ScriptLang, SimRunStatus, UiFontFamily, UiRubberbandMode,
     UiThemeId, WaveformViewMode, WebBridgeHealth, WebSimBackendMode, builtin_samples,
 };
@@ -20,6 +21,10 @@ use crate::file_io::{
     WebPickedFile,
 };
 use crate::library_web::{MAX_WEB_LIB_MODELS, MAX_WEB_LIB_SYMBOLS, WebLibraryHost};
+use crate::panel_bridge::{
+    WebPanelState, WebPinnedPanel, panel_states, pin_panel, pinned_states, set_open, set_panel,
+    set_pinned_panel,
+};
 use crate::pwa::{
     WebRuntimeProbe, derive_persistence_status, derive_web_environment_status,
     should_warn_before_unload,
@@ -174,6 +179,8 @@ pub struct WebStatusSnapshot {
     pub script_console_lang: String,
     pub script_console_log_count: usize,
     pub script_console_rect: Option<WebRect>,
+    pub panels: BTreeMap<String, WebPanelState>,
+    pub pinned_panels: Vec<WebPinnedPanel>,
     pub highlighted_nets: Vec<String>,
     pub rubberband_mode: String,
     pub clipboard_present: bool,
@@ -181,6 +188,9 @@ pub struct WebStatusSnapshot {
     pub erc_warning_count: Option<usize>,
     pub canvas_stats: CanvasPerfStats,
     pub registered_controls: Vec<String>,
+    /// Where each control was laid out in the last frame, by id, in CSS pixels. A control can be
+    /// laid out but scrolled away or covered, so a rect does not prove that it is visible.
+    pub control_rects: BTreeMap<String, WebRect>,
 }
 
 /// Capture a JSON-serializable [`WebStatusSnapshot`] from [`FerroSchemUi`] and [`WebHosts`].
@@ -196,6 +206,8 @@ pub fn snapshot_ui(ui: &FerroSchemUi, hosts: &WebHosts, online: bool) -> WebStat
         HomeSection::Start => "start",
         HomeSection::Recents => "recents",
         HomeSection::Examples => "examples",
+        HomeSection::Libraries => "libraries",
+        HomeSection::Environment => "environment",
         HomeSection::Preferences => "preferences",
         HomeSection::Shortcuts => "shortcuts",
         HomeSection::About => "about",
@@ -274,10 +286,10 @@ pub fn snapshot_ui(ui: &FerroSchemUi, hosts: &WebHosts, online: bool) -> WebStat
         show_grid: ui.show_grid,
         show_pins: ui.show_pins,
         hidden_layers: ui.hidden_layers.iter().map(|r| format!("{r:?}")).collect(),
-        browser_collapsed: ui.browser_collapsed,
-        inspector_collapsed: ui.inspector_collapsed,
+        browser_collapsed: ui.panels.browser.collapsed,
+        inspector_collapsed: ui.panels.inspector.collapsed,
         show_ai_features: ui.show_ai_features,
-        assistant_panel_open: ui.assistant.panel_open,
+        assistant_panel_open: ui.panels.assistant.open,
         assistant_busy: ui.assistant.is_busy(),
         assistant_has_key: ui.assistant.has_api_key(),
         ai_review_before_apply: ui.session.ai_review_before_apply(),
@@ -295,7 +307,7 @@ pub fn snapshot_ui(ui: &FerroSchemUi, hosts: &WebHosts, online: bool) -> WebStat
         tab_count: ui.tab_count(),
         dirty: ui.is_active_dirty(),
         pending_close_tab: ui.pending_tab_close.as_ref().map(|p| p.title.clone()),
-        toast_error: ui.last_command_error.clone(),
+        toast_error: ui.last_error().map(str::to_owned),
         storage_bootstrap_complete: hosts.storage.is_bootstrap_complete(),
         storage_pending_save: hosts.storage.has_pending_save(),
         storage_recovered_corrupt: hosts.storage.recovered_corrupt_records(),
@@ -312,10 +324,11 @@ pub fn snapshot_ui(ui: &FerroSchemUi, hosts: &WebHosts, online: bool) -> WebStat
         imported_library_count: hosts.library.bundle_count(),
         imported_library_symbol_count: hosts.library.total_symbol_count(),
         component_picker_open: ui.component_picker.open,
-        waveform_mode: ui.waveform_ui.mode.slug().to_owned(),
+        waveform_mode: ui.waveform_mode().slug().to_owned(),
         sim_has_results: ui.session.sim_dataset().is_some(),
         sim_stale: ui.session.is_sim_stale(),
-        sim_drawer_open: ui.sim_ui.drawer_open,
+        // For the active document, wherever its Sim Setup is.
+        sim_drawer_open: ui.panel_open_here(PanelId::SimSetup),
         sim_running: matches!(ui.sim_ui.status, SimRunStatus::Running { .. }),
         sim_status: match &ui.sim_ui.status {
             SimRunStatus::Idle => "idle".to_owned(),
@@ -371,11 +384,13 @@ pub fn snapshot_ui(ui: &FerroSchemUi, hosts: &WebHosts, online: bool) -> WebStat
         netlist_preview_rect: ui.last_layout.netlist_preview_rect.map(WebRect::from),
         component_picker_rect: ui.last_layout.component_picker_rect.map(WebRect::from),
         waveform_rect: ui.last_layout.waveform_rect.map(WebRect::from),
-        script_console_open: ui.script_console.open,
-        script_console_collapsed: ui.script_console.collapsed,
+        script_console_open: ui.panels.script_console.open,
+        script_console_collapsed: ui.panels.script_console.collapsed,
         script_console_lang: ui.script_console.lang.as_str().to_owned(),
         script_console_log_count: ui.script_console.log.len(),
         script_console_rect: ui.last_layout.script_console_rect.map(WebRect::from),
+        panels: panel_states(ui),
+        pinned_panels: pinned_states(ui),
         highlighted_nets: ui.session.highlighted_nets().keys().cloned().collect(),
         rubberband_mode: ui.rubberband_mode.as_str().to_owned(),
         clipboard_present: ui.clipboard_snippet.is_some()
@@ -384,15 +399,12 @@ pub fn snapshot_ui(ui: &FerroSchemUi, hosts: &WebHosts, online: bool) -> WebStat
         erc_warning_count: ui.erc_panel.report.as_ref().map(|r| r.warning_count),
         canvas_stats: ui.last_canvas_stats,
         registered_controls: ui.last_layout.registered_controls.iter().cloned().collect(),
-    }
-}
-
-fn parse_palette(raw: &str) -> Option<PalettePreset> {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "dark_ic" | "dark ic" | "dark" => Some(PalettePreset::DarkIc),
-        "light_cad" | "light cad" | "light" => Some(PalettePreset::LightCad),
-        "paper" => Some(PalettePreset::Paper),
-        _ => None,
+        control_rects: ui
+            .last_layout
+            .control_rects
+            .iter()
+            .map(|(id, rect)| (id.clone(), WebRect::from(*rect)))
+            .collect(),
     }
 }
 
@@ -409,8 +421,7 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
             } => {
                 ui.netlist_preview.format = format;
                 ui.netlist_preview.text = Some(content.clone());
-                ui.netlist_preview.open = true;
-                ui.netlist_preview.collapsed = false;
+                ui.open_panel(PanelId::Netlist);
                 ui.netlist_preview.is_error = false;
                 hosts
                     .file
@@ -426,18 +437,27 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
                 hosts.storage.request_open_recent(ui, id);
             }
             PlatformRequest::SaveFile {
-                tab_id, path, text, ..
+                save_id,
+                tab_id,
+                path,
+                text,
+                sheets,
+                ..
             } => {
-                hosts.file.dispatch_save_file(tab_id, path, text);
+                hosts.file.save_sheet_files(sheets);
+                hosts.file.dispatch_save_file(tab_id, save_id, path, text);
             }
             PlatformRequest::SaveFileAsDialog {
+                save_id,
                 tab_id,
                 suggested_name,
                 is_symbol,
+                sheets,
             } => {
+                hosts.file.save_sheet_files(sheets);
                 hosts
                     .file
-                    .dispatch_save_as(ui, tab_id, suggested_name, is_symbol);
+                    .dispatch_save_as(ui, tab_id, save_id, suggested_name, is_symbol);
             }
             PlatformRequest::AssistantHttp {
                 request_id,
@@ -490,8 +510,8 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
             PlatformRequest::TestSimBridge { url } => {
                 hosts.sim.dispatch_health_check(url);
             }
-            PlatformRequest::ImportRawFile { append } => {
-                hosts.file.dispatch_open_raw_dialog(append);
+            PlatformRequest::ImportRawFile { tab_id, append } => {
+                hosts.file.dispatch_open_raw_dialog(tab_id, append);
             }
             PlatformRequest::ExportRawFile {
                 suggested_name,
@@ -639,6 +659,8 @@ pub fn apply_bridge_command(
                 "start" => HomeSection::Start,
                 "recents" => HomeSection::Recents,
                 "examples" => HomeSection::Examples,
+                "libraries" => HomeSection::Libraries,
+                "environment" => HomeSection::Environment,
                 "preferences" => HomeSection::Preferences,
                 "shortcuts" => HomeSection::Shortcuts,
                 "about" => HomeSection::About,
@@ -662,9 +684,9 @@ pub fn apply_bridge_command(
                 .get("palette")
                 .and_then(Value::as_str)
                 .ok_or_else(|| "missing string `palette` for `set_palette`".to_owned())?;
-            let parsed = parse_palette(palette)
-                .ok_or_else(|| format!("unknown canvas palette `{palette}`"))?;
-            ui.set_palette(parsed);
+            if !ui.set_palette_slug(palette) {
+                return Err(format!("unknown canvas palette `{palette}`"));
+            }
             snapshot_json(ui, hosts, online)
         }
         "set_typography" => {
@@ -701,10 +723,10 @@ pub fn apply_bridge_command(
         }
         "set_panels" => {
             if let Some(browser) = params.get("browser_collapsed").and_then(Value::as_bool) {
-                ui.browser_collapsed = browser;
+                ui.set_panel_collapsed(PanelId::Browser, browser);
             }
             if let Some(inspector) = params.get("inspector_collapsed").and_then(Value::as_bool) {
-                ui.inspector_collapsed = inspector;
+                ui.set_panel_collapsed(PanelId::Inspector, inspector);
             }
             snapshot_json(ui, hosts, online)
         }
@@ -819,12 +841,24 @@ pub fn apply_bridge_command(
             }
             snapshot_json(ui, hosts, online)
         }
+        "set_panel" => {
+            set_panel(ui, params)?;
+            snapshot_json(ui, hosts, online)
+        }
+        "pin_panel" => {
+            pin_panel(ui, params)?;
+            snapshot_json(ui, hosts, online)
+        }
+        "set_pinned_panel" => {
+            set_pinned_panel(ui, params)?;
+            snapshot_json(ui, hosts, online)
+        }
         "set_sim_drawer" => {
             let open = params
                 .get("open")
                 .and_then(Value::as_bool)
                 .ok_or_else(|| "missing boolean `open` for `set_sim_drawer`".to_owned())?;
-            ui.sim_ui.drawer_open = open;
+            ui.set_panel_open(PanelId::SimSetup, open);
             snapshot_json(ui, hosts, online)
         }
         "set_ai_features" => {
@@ -845,8 +879,9 @@ pub fn apply_bridge_command(
                     "cannot open assistant panel while `show_ai_features` is false".to_owned(),
                 );
             }
-            if ui.assistant.panel_open != open {
-                ui.toggle_assistant_panel();
+            // Not a toggle: a panel open but hidden behind a tab must still close.
+            if ui.panels.assistant.open != open {
+                ui.set_panel_open(PanelId::Assistant, open);
             }
             snapshot_json(ui, hosts, online)
         }
@@ -1036,10 +1071,10 @@ pub fn apply_bridge_command(
         }
         "set_script_console" => {
             if let Some(open) = params.get("open").and_then(Value::as_bool) {
-                ui.script_console.open = open;
+                set_open(ui, PanelId::ScriptConsole, open);
             }
             if let Some(collapsed) = params.get("collapsed").and_then(Value::as_bool) {
-                ui.script_console.set_collapsed(collapsed);
+                ui.set_script_console_collapsed(collapsed);
             }
             if let Some(lang) = params.get("lang").and_then(Value::as_str) {
                 ui.script_console.lang = match lang.trim().to_ascii_lowercase().as_str() {
@@ -1178,7 +1213,7 @@ fn apply_set_sim_backend(
             .ok_or_else(|| format!("unknown sim backend mode `{raw_mode}`"))?;
         if cfg.mode != parsed {
             cfg.mode = parsed;
-            ui.last_command_error = None;
+            ui.toasts.clear_errors();
         }
     }
     if let Some(url) = params.get("bridge_url").and_then(Value::as_str) {

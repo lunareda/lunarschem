@@ -51,12 +51,24 @@ impl Color {
     }
 }
 
-/// Built-in schematic canvas color presets, independent of UI chrome themes (ADR 0004).
+/// Built-in schematic canvas color presets (ADR 0004). Each UI theme names the
+/// one that matches it; `Paper` is for printing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum PalettePreset {
+    /// Warm dark canvas of the default theme (colours after Gruvbox, MIT).
     #[default]
+    FerroWarm,
+    /// Warm light canvas (colours after Gruvbox Light, MIT).
+    FerroWarmLight,
+    /// Cool dark canvas with cyan wires (matches Ferro Blue).
     DarkIc,
+    /// Cool light canvas (matches Ferro Light).
     LightCad,
+    /// Gruvbox's own colours (MIT).
+    Gruvbox,
+    /// Solarized's own colours (MIT).
+    Solarized,
+    /// Black on white, for printing.
     Paper,
 }
 
@@ -64,14 +76,35 @@ impl PalettePreset {
     /// Parse a preset name (case-insensitive, accepting underscores or hyphens).
     #[must_use]
     pub fn from_name(name: &str) -> Option<Self> {
-        if name.eq_ignore_ascii_case("dark_ic") || name.eq_ignore_ascii_case("dark-ic") {
-            Some(Self::DarkIc)
-        } else if name.eq_ignore_ascii_case("light_cad") || name.eq_ignore_ascii_case("light-cad") {
-            Some(Self::LightCad)
-        } else if name.eq_ignore_ascii_case("paper") {
-            Some(Self::Paper)
-        } else {
-            None
+        let name = name.trim().to_ascii_lowercase().replace(['-', ' '], "_");
+        Self::all().into_iter().find(|p| p.as_str() == name)
+    }
+
+    /// Every preset, in the order pickers list them.
+    #[must_use]
+    pub const fn all() -> [Self; 7] {
+        [
+            Self::FerroWarm,
+            Self::FerroWarmLight,
+            Self::DarkIc,
+            Self::LightCad,
+            Self::Gruvbox,
+            Self::Solarized,
+            Self::Paper,
+        ]
+    }
+
+    /// Human-readable name for pickers.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::FerroWarm => "FerroSchem Dark",
+            Self::FerroWarmLight => "FerroSchem Light",
+            Self::DarkIc => "Ferro Blue",
+            Self::LightCad => "Ferro Light",
+            Self::Gruvbox => "Gruvbox",
+            Self::Solarized => "Solarized",
+            Self::Paper => "Paper",
         }
     }
 
@@ -79,8 +112,12 @@ impl PalettePreset {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
+            Self::FerroWarm => "ferro_warm",
+            Self::FerroWarmLight => "ferro_warm_light",
             Self::DarkIc => "dark_ic",
             Self::LightCad => "light_cad",
+            Self::Gruvbox => "gruvbox",
+            Self::Solarized => "solarized",
             Self::Paper => "paper",
         }
     }
@@ -100,6 +137,10 @@ pub struct LayerPalette {
     pub net_annotation: Color,
     pub sim_annotation: Color,
     pub custom_colors: [Color; 6],
+    /// Selected objects on the canvas; stands out from wires and symbols.
+    pub selection: Color,
+    /// Net highlight colours, in the order nets are given them.
+    pub highlights: [Color; 8],
     pub default_stroke_width: f64,
     pub wire_stroke_width: f64,
     pub pin_stroke_width: f64,
@@ -107,9 +148,57 @@ pub struct LayerPalette {
 
 impl Default for LayerPalette {
     fn default() -> Self {
-        Self::from_preset(PalettePreset::DarkIc)
+        Self::from_preset(PalettePreset::default())
     }
 }
+
+/// Net highlight colours of the cool palettes (unchanged from before palettes held them).
+const COOL_HIGHLIGHTS: [Color; 8] = [
+    Color::rgb(0x38, 0xbd, 0xf8),
+    Color::rgb(0xf4, 0x72, 0xb6),
+    Color::rgb(0x34, 0xd3, 0x99),
+    Color::rgb(0xfb, 0xbf, 0x24),
+    Color::rgb(0xa7, 0x8b, 0xfa),
+    Color::rgb(0xfb, 0x71, 0x85),
+    Color::rgb(0x2d, 0xd4, 0xbf),
+    Color::rgb(0xf9, 0x73, 0x16),
+];
+
+/// Warm dark highlights: none of them is the wire blue or the symbol green.
+const WARM_HIGHLIGHTS: [Color; 8] = [
+    Color::rgb(0xfa, 0xbd, 0x2f),
+    Color::rgb(0xd3, 0x86, 0x9b),
+    Color::rgb(0x8e, 0xc0, 0x7c),
+    Color::rgb(0xfe, 0x80, 0x19),
+    Color::rgb(0xff, 0x9e, 0xc4),
+    Color::rgb(0x7d, 0xd3, 0xfc),
+    Color::rgb(0xfb, 0x49, 0x34),
+    Color::rgb(0xeb, 0xdb, 0xb2),
+];
+
+/// Warm light highlights.
+const WARM_LIGHT_HIGHLIGHTS: [Color; 8] = [
+    Color::rgb(0xb5, 0x76, 0x14),
+    Color::rgb(0x8f, 0x3f, 0x71),
+    Color::rgb(0x42, 0x7b, 0x58),
+    Color::rgb(0xaf, 0x3a, 0x03),
+    Color::rgb(0xc2, 0x18, 0x5b),
+    Color::rgb(0x02, 0x84, 0xc7),
+    Color::rgb(0x9d, 0x00, 0x06),
+    Color::rgb(0x50, 0x49, 0x45),
+];
+
+/// Solarized's accents.
+const SOLARIZED_HIGHLIGHTS: [Color; 8] = [
+    Color::rgb(0xb5, 0x89, 0x00),
+    Color::rgb(0xd3, 0x36, 0x82),
+    Color::rgb(0x6c, 0x71, 0xc4),
+    Color::rgb(0xcb, 0x4b, 0x16),
+    Color::rgb(0x2a, 0xa1, 0x98),
+    Color::rgb(0xdc, 0x32, 0x2f),
+    Color::rgb(0xee, 0xe8, 0xd5),
+    Color::rgb(0x93, 0xa1, 0xa1),
+];
 
 impl LayerPalette {
     /// Construct a palette for the given [`PalettePreset`].
@@ -135,6 +224,8 @@ impl LayerPalette {
                     Color::rgb(0xfb, 0x92, 0x3c),
                     Color::rgb(0xc0, 0x84, 0xfc),
                 ],
+                selection: Color::rgb(0x38, 0xbd, 0xf8),
+                highlights: COOL_HIGHLIGHTS,
                 default_stroke_width: 1.5,
                 wire_stroke_width: 1.8,
                 pin_stroke_width: 1.2,
@@ -158,6 +249,8 @@ impl LayerPalette {
                     Color::rgb(0xea, 0x58, 0x0c),
                     Color::rgb(0x7c, 0x3a, 0xed),
                 ],
+                selection: Color::rgb(0x38, 0xbd, 0xf8),
+                highlights: COOL_HIGHLIGHTS,
                 default_stroke_width: 1.5,
                 wire_stroke_width: 1.8,
                 pin_stroke_width: 1.2,
@@ -181,10 +274,101 @@ impl LayerPalette {
                     Color::rgb(0x11, 0x18, 0x27),
                     Color::rgb(0x52, 0x52, 0x5b),
                 ],
+                selection: Color::rgb(0x38, 0xbd, 0xf8),
+                highlights: COOL_HIGHLIGHTS,
                 default_stroke_width: 1.5,
                 wire_stroke_width: 1.8,
                 pin_stroke_width: 1.2,
             },
+            PalettePreset::FerroWarm => Self::warm(
+                preset,
+                Color::rgb(0x1d, 0x20, 0x21),
+                Color::rgb(0x32, 0x30, 0x2f),
+            ),
+            PalettePreset::Gruvbox => Self::warm(
+                preset,
+                Color::rgb(0x28, 0x28, 0x28),
+                Color::rgb(0x3c, 0x38, 0x36),
+            ),
+            PalettePreset::FerroWarmLight => Self {
+                preset,
+                background: Color::rgb(0xfb, 0xf1, 0xc7),
+                grid: Color::rgb(0xeb, 0xdb, 0xb2),
+                wire: Color::rgb(0x07, 0x66, 0x78),
+                symbol_body: Color::rgb(0x79, 0x74, 0x0e),
+                pin: Color::rgb(0x9d, 0x00, 0x06),
+                text: Color::rgb(0x3c, 0x38, 0x36),
+                pin_annotation: Color::rgb(0x8f, 0x3f, 0x71),
+                net_annotation: Color::rgb(0x42, 0x7b, 0x58),
+                sim_annotation: Color::rgb(0xb5, 0x76, 0x14),
+                custom_colors: [
+                    Color::rgb(0x7c, 0x6f, 0x64),
+                    Color::rgb(0x07, 0x66, 0x78),
+                    Color::rgb(0x8f, 0x3f, 0x71),
+                    Color::rgb(0x79, 0x74, 0x0e),
+                    Color::rgb(0xaf, 0x3a, 0x03),
+                    Color::rgb(0x42, 0x7b, 0x58),
+                ],
+                selection: Color::rgb(0xd6, 0x5d, 0x0e),
+                highlights: WARM_LIGHT_HIGHLIGHTS,
+                default_stroke_width: 1.5,
+                wire_stroke_width: 1.8,
+                pin_stroke_width: 1.2,
+            },
+            PalettePreset::Solarized => Self {
+                preset,
+                background: Color::rgb(0x00, 0x2b, 0x36),
+                grid: Color::rgb(0x07, 0x36, 0x42),
+                wire: Color::rgb(0x26, 0x8b, 0xd2),
+                symbol_body: Color::rgb(0x85, 0x99, 0x00),
+                pin: Color::rgb(0xdc, 0x32, 0x2f),
+                text: Color::rgb(0xee, 0xe8, 0xd5),
+                pin_annotation: Color::rgb(0x6c, 0x71, 0xc4),
+                net_annotation: Color::rgb(0x2a, 0xa1, 0x98),
+                sim_annotation: Color::rgb(0xb5, 0x89, 0x00),
+                custom_colors: [
+                    Color::rgb(0x93, 0xa1, 0xa1),
+                    Color::rgb(0x26, 0x8b, 0xd2),
+                    Color::rgb(0xd3, 0x36, 0x82),
+                    Color::rgb(0x85, 0x99, 0x00),
+                    Color::rgb(0xcb, 0x4b, 0x16),
+                    Color::rgb(0x6c, 0x71, 0xc4),
+                ],
+                selection: Color::rgb(0xcb, 0x4b, 0x16),
+                highlights: SOLARIZED_HIGHLIGHTS,
+                default_stroke_width: 1.5,
+                wire_stroke_width: 1.8,
+                pin_stroke_width: 1.2,
+            },
+        }
+    }
+
+    /// The warm dark palettes: Gruvbox's colours on `background`.
+    const fn warm(preset: PalettePreset, background: Color, grid: Color) -> Self {
+        Self {
+            preset,
+            background,
+            grid,
+            wire: Color::rgb(0x83, 0xa5, 0x98),
+            symbol_body: Color::rgb(0xb8, 0xbb, 0x26),
+            pin: Color::rgb(0xfb, 0x49, 0x34),
+            text: Color::rgb(0xeb, 0xdb, 0xb2),
+            pin_annotation: Color::rgb(0xd3, 0x86, 0x9b),
+            net_annotation: Color::rgb(0x8e, 0xc0, 0x7c),
+            sim_annotation: Color::rgb(0xfa, 0xbd, 0x2f),
+            custom_colors: [
+                Color::rgb(0xa8, 0x99, 0x84),
+                Color::rgb(0x83, 0xa5, 0x98),
+                Color::rgb(0xd3, 0x86, 0x9b),
+                Color::rgb(0xb8, 0xbb, 0x26),
+                Color::rgb(0xfe, 0x80, 0x19),
+                Color::rgb(0x8e, 0xc0, 0x7c),
+            ],
+            selection: Color::rgb(0xfe, 0x80, 0x19),
+            highlights: WARM_HIGHLIGHTS,
+            default_stroke_width: 1.5,
+            wire_stroke_width: 1.8,
+            pin_stroke_width: 1.2,
         }
     }
 

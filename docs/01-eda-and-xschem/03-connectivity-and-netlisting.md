@@ -43,9 +43,13 @@ islands that share the same name:
 - **Label symbols** (`type=label`, such as `lab_pin.sym`, `vdd.sym`, `gnd.sym`) name their pin
   from `inst.props["lab"]` or fall back to the symbol's `template` default (e.g. `gnd.sym` has
   `template="name=l1 lab=0"` and `global=ground`; `vdd.sym` has `lab=VDD` and `global=true`).
-- **Wire `lab=` attributes** also name wires — **except** names beginning with `#` (such as
-  `lab=#net1` cached by xschem on save). Those `#`-prefixed names are treated as unnamed so
-  stale auto-names never silently short two nets together if a schematic is edited!
+- **Wire `lab=` attributes** name a wire only when someone gave that name in FerroSchem. In a
+  file last saved by xschem, `lab=` on a wire is a *note*: the name the net had when the file was
+  saved. xschem works the names out again for every netlist and never reads the note. Reading it
+  as a label shorted separate nets in two downloaded designs, because the notes were old. So such
+  a file sets `Schematic::wire_labels_cached`, its notes name nothing, and a wire you label in
+  FerroSchem gets `net_label=true` to tell the two apart. Names that begin with `#` (`#net1`)
+  never count.
 - **No-connect markers** (`type=noconn`) flag intentionally floating nets (`is_noconn = true`)
   for future ERC checks, while cosmetic/directive symbols (`type=logo`, `type=title`, 0-pin
   non-label symbols) are ignored (`SymbolRole::Ignored`).
@@ -101,7 +105,9 @@ translation over each placed `Instance`:
   such as `@name @pinlist @value m=@m` (`res.sym`) or `@spiceprefix@name @pinlist @model w=@w l=@l @extra m=@m`
   (`pmos4.sym`). FerroSchem expands:
   - `@name` (vectorized if `name=R5[3:0]`, emitting 4 scalar SPICE cards),
-  - `@pinlist` (connected nets in symbol pin order, skipping `spice_ignore` pins),
+  - `@pinlist` (connected nets in symbol pin order, skipping `spice_ignore` pins). When every
+    pin has a `sim_pinnumber`, that number gives the order. When the cell comes from an included
+    file, the file gives it,
   - `@@<pin>` / `@#<idx>` / `@#<idx>:<attr>` for single-pin references,
   - `@savecurrent` (`\n.save I(<name>)` when `savecurrent=true`, e.g. on `ammeter.sym`),
   - `@<prop>` looking up `instance.props` → `symbol template` defaults → `symbol.props`.
@@ -109,6 +115,13 @@ translation over each placed `Instance`:
   markers, and `type=netlist_commands` (`code.sym`) are separated from circuit elements; user
   SPICE code blocks are placed cleanly at `header`, body, or `end` positions (`only_toplevel=true`
   blocks stay out of `.subckt` bodies).
+  Inside a value or a code block only known names are tokens. `@m1[id]` in a `.save` line belongs
+  to the simulator, so it stays as it is.
+- **Parts without pins:** a symbol with a `format=` is printed even when it has no pins. The
+  inductor coupling `K1 L1 L2 0.9` is one.
+- **A sheet as its own symbol:** `C {amp.sch} ...` places a sheet directly. Its ports become the
+  pins. When `amp.sym` exists too, the pins follow the order of the symbol, because both kinds of
+  instance call the same `.subckt`.
 - **Globals & hierarchy:** Any net tagged `global=true` (such as `VDD`, excluding ground `"0"`)
   is emitted in `.global ...`. Non-primitive `type=subcircuit` instances emit their `.subckt`
   definition once (depth- and cycle-guarded via `MAX_SUBCKT_DEPTH = 32`) using `resolve_subcircuit_sheet`.

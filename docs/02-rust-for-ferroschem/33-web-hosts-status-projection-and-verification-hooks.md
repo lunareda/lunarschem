@@ -47,7 +47,7 @@ calls `handle_web_platform_requests(&mut ui, &mut hosts)` directly.
 
 We bridge that cleanly using **data projection**:
 
-1. `crates/ui-egui/src/types.rs` defines a pure-data `PersistenceStatus` enum (`Loading`,
+1. `crates/ui-egui/src/app/types.rs` defines a pure-data `PersistenceStatus` enum (`Loading`,
    `SavedLocal { offline }`, `Saving { offline }`, `Error { message, offline }`) with
    `short_label()`, `status_slug()`, and `detail_tooltip()`.
 2. `FerroSchemUi` holds `pub persistence_status: Option<PersistenceStatus>`, defaulting to `None`.

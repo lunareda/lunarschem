@@ -97,6 +97,7 @@ impl Session {
 
         let summary = summarize_dataset(&dataset, false);
         self.sim_dataset = Some(dataset);
+        self.sim_live = false;
         self.sim_last_deck = Some(prepared.deck);
         self.sim_last_log = Some(output.log.clone());
         self.sim_last_raw_bytes = Some(output.raw_bytes);
@@ -235,6 +236,7 @@ impl Session {
             self.sim_last_raw_bytes = None;
         } else {
             self.sim_dataset = Some(dataset);
+            self.sim_live = false;
             self.sim_last_raw_bytes = raw_bytes;
         }
         if let Some(log_text) = log {
@@ -405,12 +407,17 @@ impl Session {
         }))
     }
 
-    pub(crate) fn cmd_sim_clear(&mut self) -> Value {
+    /// Forget the results, log, deck and raw bytes of the last simulation.
+    pub(crate) fn drop_sim_results(&mut self) {
         self.sim_dataset = None;
         self.sim_last_deck = None;
         self.sim_last_log = None;
         self.sim_last_raw_bytes = None;
         self.sim_document_revision = None;
+    }
+
+    pub(crate) fn cmd_sim_clear(&mut self) -> Value {
+        self.drop_sim_results();
         self.bump_revision();
         json!({ "cleared": true })
     }
@@ -460,9 +467,9 @@ impl Session {
                     root.trim_end_matches(['/', '\\']),
                     name
                 );
-                if !model_dirs.iter().any(|d| d == &candidate) {
-                    model_dirs.push(candidate);
-                }
+                // The project's own PDK comes before the others that are installed.
+                model_dirs.retain(|d| d != &candidate);
+                model_dirs.insert(0, candidate);
             }
 
             let explicit =
@@ -513,7 +520,7 @@ impl Session {
         }
     }
 
-    fn prepare_sim_deck(
+    pub(crate) fn prepare_sim_deck(
         &mut self,
         params: &Value,
     ) -> Result<(PreparedDeck, AnalysisConfig, Option<SanitizedSpiceInit>), EngineError> {
@@ -588,7 +595,7 @@ impl Session {
             .map(|diag| PrepareDiagnostic {
                 severity: "warning".to_owned(),
                 line: None,
-                message: format_connectivity_diag(&diag),
+                message: describe_connectivity(&diag),
             })
             .collect();
         for message in pdk_diags {
@@ -615,7 +622,9 @@ impl Session {
     }
 }
 
-fn format_connectivity_diag(diag: &ConnectivityDiagnostic) -> String {
+/// A netlist diagnostic in words.
+#[must_use]
+pub fn describe_connectivity(diag: &ConnectivityDiagnostic) -> String {
     match diag {
         ConnectivityDiagnostic::UnresolvedSymbol {
             instance_index,

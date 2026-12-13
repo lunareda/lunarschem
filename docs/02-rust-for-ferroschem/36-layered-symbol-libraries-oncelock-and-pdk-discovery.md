@@ -1,6 +1,6 @@
 # 36. Layered Symbol Libraries, `OnceLock`, and Lazy PDK Discovery
 
-> **Phase:** M8 Teaching Phase 3A (`crates/engine/src/library/`, `crates/sim/src/config.rs`, `apps/ferroschem-cli`, `apps/ferroschem-desktop`, `crates/ui-egui/src/samples.rs`)
+> **Phase:** M8 Teaching Phase 3A (`crates/engine/src/library/`, `crates/sim/src/config.rs`, `apps/ferroschem-cli`, `apps/ferroschem-desktop`, `crates/ui-egui/src/home/samples.rs`)
 
 ## 1. EDA & Architecture Concept: Layered Libraries (`Project > PDK/User > Built-in`)
 
@@ -42,7 +42,7 @@ However, `SymbolResolver::resolve_symbol(&self, symbol_ref: &str) -> Option<&Sym
 1. [`Session::ensure_symbol_loaded(&mut self, sym_ref: &str) -> bool`](../../crates/engine/src/lib.rs) is called at mutation/load boundaries (`doc.load`, `sch.instance.place`, `lib.inspect`), materializing any external symbol on demand from `LibraryProvider::load_symbol` into `Session.external_symbols`.
 2. [`Session::resolver(&self) -> SessionResolver<'_>`](../../crates/engine/src/lib.rs) constructs a lightweight `Copy` handle borrowing `(&self.library, &self.external_symbols, &builtin_fundamentals().memory)` that implements `SymbolResolver` in strict precedence order.
 
-To avoid re-scanning `$PDK_ROOT` whenever the user opens a new tab, `Session` holds `Option<Arc<dyn LibraryProvider>>`, and [`FerroSchemUi::set_library_provider`](../../crates/ui-egui/src/app.rs) shares that `Arc` across every open and newly created tab in $O(1)$.
+To avoid re-scanning `$PDK_ROOT` whenever the user opens a new tab, `Session` holds `Option<Arc<dyn LibraryProvider>>`, and [`FerroSchemUi::set_library_provider`](../../crates/ui-egui/src/app/mod.rs) shares that `Arc` across every open and newly created tab in $O(1)$.
 
 ---
 

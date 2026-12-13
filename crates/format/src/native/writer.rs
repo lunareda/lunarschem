@@ -39,6 +39,9 @@ pub fn write_schematic(sch: &Schematic) -> String {
         &sch.netlist_blocks,
         true,
     );
+    if sch.wire_labels_cached {
+        out.push_str("  (wire_labels \"cached\")\n");
+    }
     for wire in &sch.wires {
         out.push_str("  ");
         write_wire(&mut out, wire);
@@ -447,6 +450,7 @@ mod tests {
             graphics: Graphics::default(),
             props: Properties::new(),
             comment: "Top schematic".into(),
+            wire_labels_cached: false,
             netlist_blocks: {
                 let mut b = Properties::new();
                 b.set("spice", ".tran 1n 100n");

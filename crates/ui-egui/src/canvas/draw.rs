@@ -1,0 +1,390 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Interactive Symbol Editor & graphic drawing overlays, `(0, 0)` origin
+//! crosshair, and click/multi-vertex drawing input handlers.
+
+use egui::{
+    Color32, CornerRadius, FontId, Key, PointerButton, Pos2, Rect, RichText, Shape, Stroke,
+    StrokeKind, TextEdit,
+};
+use ferroschem_core::{LayerRole, PinDirection, Point};
+use ferroschem_render::Camera2d;
+
+use crate::app::FerroSchemUi;
+use crate::app::types::{ActiveTool, SymbolDrawState};
+use crate::canvas::paint::{paint_dashed_or_solid_segment, to_pos2};
+use crate::canvas::snap::SnapKind;
+use crate::components::segmented::Segmented;
+use crate::components::select::layer_picker;
+use crate::style::theme::UiTheme;
+
+/// Pending interactive shape/pin creation emitted by `canvas_draw` in one frame.
+#[derive(Debug, Clone, Default)]
+pub struct SymbolDrawCommits {
+    pub pin: Option<(Point, PinDirection)>,
+    pub line: Option<(Point, Point, LayerRole)>,
+    pub rect: Option<(Point, Point, LayerRole)>,
+    pub arc: Option<(Point, f64, f64, f64, LayerRole)>,
+    pub polygon: Option<(Vec<Point>, bool, LayerRole)>,
+    pub text: Option<(String, Point, f64, LayerRole)>,
+}
+
+/// Paint subtle `(0, 0)` symbol origin axis crosshairs and center reticle.
+pub(crate) fn paint_symbol_origin_crosshair(
+    painter: &egui::Painter,
+    canvas_rect: Rect,
+    camera: &Camera2d,
+) {
+    let origin_screen = to_pos2(camera.world_to_screen(Point::new(0.0, 0.0)));
+    let axis_col = Color32::from_rgba_unmultiplied(248, 189, 56, 70);
+    let reticle_col = Color32::from_rgba_unmultiplied(248, 189, 56, 170);
+
+    if origin_screen.x >= canvas_rect.left() && origin_screen.x <= canvas_rect.right() {
+        painter.line_segment(
+            [
+                Pos2::new(origin_screen.x, canvas_rect.top()),
+                Pos2::new(origin_screen.x, canvas_rect.bottom()),
+            ],
+            Stroke::new(1.0_f32, axis_col),
+        );
+    }
+    if origin_screen.y >= canvas_rect.top() && origin_screen.y <= canvas_rect.bottom() {
+        painter.line_segment(
+            [
+                Pos2::new(canvas_rect.left(), origin_screen.y),
+                Pos2::new(canvas_rect.right(), origin_screen.y),
+            ],
+            Stroke::new(1.0_f32, axis_col),
+        );
+    }
+    if canvas_rect.expand(12.0).contains(origin_screen) {
+        painter.circle_stroke(origin_screen, 6.0, Stroke::new(1.2_f32, reticle_col));
+        painter.circle_filled(origin_screen, 2.0, reticle_col);
+    }
+}
+
+/// Process pointer clicks, double-clicks, and `Enter` for Symbol/Graphic drawing tools.
+pub(crate) fn handle_symbol_draw_input(
+    ui: &egui::Ui,
+    response: &egui::Response,
+    camera: &Camera2d,
+    active_tool: ActiveTool,
+    draw_state: &mut SymbolDrawState,
+    hover_world: Point,
+    commits: &mut SymbolDrawCommits,
+) {
+    let finish_poly_key =
+        active_tool == ActiveTool::DrawPolygon && ui.input(|i| i.key_pressed(Key::Enter));
+    if finish_poly_key && draw_state.polygon_points.len() >= 2 {
+        let pts = std::mem::take(&mut draw_state.polygon_points);
+        commits.polygon = Some((pts, draw_state.polygon_closed, draw_state.layer));
+        return;
+    }
+
+    if response.double_clicked_by(PointerButton::Primary) && active_tool == ActiveTool::DrawPolygon
+    {
+        if draw_state.polygon_points.len() >= 2 {
+            let pts = std::mem::take(&mut draw_state.polygon_points);
+            commits.polygon = Some((pts, draw_state.polygon_closed, draw_state.layer));
+        }
+        return;
+    }
+
+    if !response.clicked_by(PointerButton::Primary) {
+        return;
+    }
+    let pt = hover_world;
+    match active_tool {
+        ActiveTool::DrawPin => {
+            commits.pin = Some((pt, draw_state.pin_dir.clone()));
+        }
+        ActiveTool::DrawLine => {
+            if let Some(start) = draw_state.line_start {
+                if (pt.x - start.x).hypot(pt.y - start.y) > 1e-6 {
+                    commits.line = Some((start, pt, draw_state.layer));
+                    draw_state.line_start = None;
+                }
+            } else {
+                draw_state.line_start = Some(pt);
+            }
+        }
+        ActiveTool::DrawRect => {
+            if let Some(start) = draw_state.rect_start {
+                if (pt.x - start.x).abs() > 1e-6 || (pt.y - start.y).abs() > 1e-6 {
+                    commits.rect = Some((start, pt, draw_state.layer));
+                    draw_state.rect_start = None;
+                }
+            } else {
+                draw_state.rect_start = Some(pt);
+            }
+        }
+        ActiveTool::DrawArc => {
+            if let Some(center) = draw_state.arc_center {
+                let radius = (pt.x - center.x).hypot(pt.y - center.y);
+                if radius > 1e-3 {
+                    let start_deg = (-(pt.y - center.y))
+                        .atan2(pt.x - center.x)
+                        .to_degrees()
+                        .rem_euclid(360.0);
+                    let start_angle = if (draw_state.arc_sweep_deg.abs() - 360.0).abs() < 1e-3 {
+                        0.0
+                    } else {
+                        start_deg
+                    };
+                    commits.arc = Some((
+                        center,
+                        radius,
+                        start_angle,
+                        draw_state.arc_sweep_deg,
+                        draw_state.layer,
+                    ));
+                    draw_state.arc_center = None;
+                }
+            } else {
+                draw_state.arc_center = Some(pt);
+            }
+        }
+        ActiveTool::DrawPolygon => {
+            let duplicate = draw_state
+                .polygon_points
+                .last()
+                .is_some_and(|last| (last.x - pt.x).hypot(last.y - pt.y) <= 1e-6);
+            if !duplicate {
+                draw_state.polygon_points.push(pt);
+            }
+        }
+        ActiveTool::DrawText => {
+            let text = if draw_state.text_draft.trim().is_empty() {
+                "@name".to_owned()
+            } else {
+                draw_state.text_draft.clone()
+            };
+            commits.text = Some((text, pt, draw_state.text_scale, LayerRole::Text));
+        }
+        _ => {
+            let _ = camera;
+        }
+    }
+}
+
+/// Paint ghost previews for active Symbol/Graphic drawing tools (`Pin`, `Line`, `Rect`, `Arc`,
+/// `Polygon`, `Text`).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn paint_symbol_tool_preview(
+    painter: &egui::Painter,
+    camera: &Camera2d,
+    active_tool: ActiveTool,
+    draw_state: &SymbolDrawState,
+    hover_world: Point,
+    snap_kind: SnapKind,
+    color: Color32,
+) {
+    let sp = to_pos2(camera.world_to_screen(hover_world));
+    let stroke = Stroke::new(1.5_f32, color);
+    let snap_col = if snap_kind == SnapKind::Grid {
+        color
+    } else {
+        color.linear_multiply(0.75)
+    };
+    painter.circle_stroke(sp, 4.0, Stroke::new(1.2_f32, snap_col));
+
+    match active_tool {
+        ActiveTool::DrawPin => {
+            let side = (5.0 * camera.zoom).clamp(6.0, 14.0) as f32;
+            painter.rect(
+                Rect::from_center_size(sp, egui::Vec2::splat(side)),
+                CornerRadius::ZERO,
+                color.linear_multiply(0.25),
+                stroke,
+                StrokeKind::Middle,
+            );
+        }
+        ActiveTool::DrawLine => {
+            if let Some(start) = draw_state.line_start {
+                let sa = to_pos2(camera.world_to_screen(start));
+                paint_dashed_or_solid_segment(painter, sa, sp, stroke, Some(6.0), 1.0);
+                painter.circle_filled(sa, 3.0, color);
+            }
+        }
+        ActiveTool::DrawRect => {
+            if let Some(start) = draw_state.rect_start {
+                let sa = to_pos2(camera.world_to_screen(start));
+                let rect = Rect::from_two_pos(sa, sp);
+                painter.rect(
+                    rect,
+                    CornerRadius::ZERO,
+                    color.linear_multiply(0.10),
+                    stroke,
+                    StrokeKind::Middle,
+                );
+            }
+        }
+        ActiveTool::DrawArc => {
+            if let Some(center) = draw_state.arc_center {
+                let sc = to_pos2(camera.world_to_screen(center));
+                let radius_world = (hover_world.x - center.x).hypot(hover_world.y - center.y);
+                let radius_px = (radius_world * camera.zoom) as f32;
+                paint_dashed_or_solid_segment(
+                    painter,
+                    sc,
+                    sp,
+                    Stroke::new(1.0_f32, color.linear_multiply(0.7)),
+                    Some(4.0),
+                    1.0,
+                );
+                if radius_px >= 2.0 {
+                    if (draw_state.arc_sweep_deg.abs() - 360.0).abs() < 1e-3 {
+                        painter.circle_stroke(sc, radius_px, stroke);
+                    } else {
+                        let start_deg = (-(hover_world.y - center.y))
+                            .atan2(hover_world.x - center.x)
+                            .to_degrees();
+                        let steps = 32usize;
+                        let pts: Vec<Pos2> = (0..=steps)
+                            .map(|i| {
+                                let t = i as f64 / steps as f64;
+                                let rad = (start_deg + draw_state.arc_sweep_deg * t).to_radians();
+                                to_pos2(camera.world_to_screen(Point::new(
+                                    center.x + radius_world * rad.cos(),
+                                    center.y - radius_world * rad.sin(),
+                                )))
+                            })
+                            .collect();
+                        painter.add(Shape::line(pts, stroke));
+                    }
+                }
+            }
+        }
+        ActiveTool::DrawPolygon => {
+            if !draw_state.polygon_points.is_empty() {
+                let mut screen_pts: Vec<Pos2> = draw_state
+                    .polygon_points
+                    .iter()
+                    .map(|&p| to_pos2(camera.world_to_screen(p)))
+                    .collect();
+                for &pt in &screen_pts {
+                    painter.circle_filled(pt, 3.0, color);
+                }
+                screen_pts.push(sp);
+                painter.add(Shape::line(screen_pts.clone(), stroke));
+                if draw_state.polygon_closed && screen_pts.len() >= 3 {
+                    paint_dashed_or_solid_segment(
+                        painter,
+                        sp,
+                        screen_pts[0],
+                        Stroke::new(1.0_f32, color.linear_multiply(0.65)),
+                        Some(5.0),
+                        1.0,
+                    );
+                }
+            }
+        }
+        ActiveTool::DrawText => {
+            let label = if draw_state.text_draft.trim().is_empty() {
+                "@name"
+            } else {
+                draw_state.text_draft.as_str()
+            };
+            let font_px = (draw_state.text_scale * 42.0 * camera.zoom).clamp(9.0, 28.0) as f32;
+            painter.text(
+                sp,
+                egui::Align2::LEFT_TOP,
+                label,
+                FontId::monospace(font_px),
+                color,
+            );
+        }
+        _ => {}
+    }
+}
+
+/// Options of the active drawing tool, shown in the toolbar's context strip.
+pub(crate) fn show_draw_tool_options(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut egui::Ui,
+    theme: &UiTheme,
+) {
+    match ui_state.active_tool {
+        ActiveTool::DrawPin => {
+            let dirs = Segmented::new(Some(ui_state.symbol_draw.pin_dir.clone()))
+                .single_line()
+                .options(
+                    [PinDirection::In, PinDirection::Out, PinDirection::InOut]
+                        .map(|dir| (dir.clone(), dir.as_str().to_owned())),
+                )
+                .show(ui, theme);
+            if let Some(dir) = dirs.picked {
+                ui_state.symbol_draw.pin_dir = dir;
+            }
+            ui.label(RichText::new("Prefix").color(theme.text_muted));
+            ui.add(
+                TextEdit::singleline(&mut ui_state.symbol_draw.pin_prefix)
+                    .margin(crate::style::INPUT_MARGIN)
+                    .desired_width(36.0),
+            );
+        }
+        ActiveTool::DrawArc => {
+            ui.label(RichText::new("Sweep").color(theme.text_muted));
+            let sweeps = [360.0_f64, 180.0, 90.0, -90.0];
+            let current = nearest_preset(&sweeps, ui_state.symbol_draw.arc_sweep_deg);
+            let picked = Segmented::new(current)
+                .single_line()
+                .options(sweeps.map(|deg| (deg, format!("{deg:.0}°"))))
+                .show(ui, theme);
+            if let Some(deg) = picked.picked {
+                ui_state.symbol_draw.arc_sweep_deg = deg;
+            }
+            show_draw_layer_combo(ui, &mut ui_state.symbol_draw.layer);
+        }
+        ActiveTool::DrawPolygon => {
+            ui.checkbox(&mut ui_state.symbol_draw.polygon_closed, "Closed");
+            show_draw_layer_combo(ui, &mut ui_state.symbol_draw.layer);
+            if ui_state.symbol_draw.polygon_points.len() >= 2 && ui.small_button("Finish").clicked()
+            {
+                let pts = std::mem::take(&mut ui_state.symbol_draw.polygon_points);
+                let commits = SymbolDrawCommits {
+                    polygon: Some((
+                        pts,
+                        ui_state.symbol_draw.polygon_closed,
+                        ui_state.symbol_draw.layer,
+                    )),
+                    ..SymbolDrawCommits::default()
+                };
+                ui_state.commit_draw_commits(commits);
+            }
+            if !ui_state.symbol_draw.polygon_points.is_empty()
+                && ui.small_button("Cancel").clicked()
+            {
+                ui_state.symbol_draw.polygon_points.clear();
+            }
+        }
+        ActiveTool::DrawText => {
+            ui.add(
+                TextEdit::singleline(&mut ui_state.symbol_draw.text_draft)
+                    .margin(crate::style::INPUT_MARGIN)
+                    .desired_width(84.0),
+            );
+            let scales = [0.15_f64, 0.2, 0.3, 0.4];
+            let current = nearest_preset(&scales, ui_state.symbol_draw.text_scale);
+            let picked = Segmented::new(current)
+                .single_line()
+                .options(scales.map(|scale| (scale, format!("{scale:.2}"))))
+                .show(ui, theme);
+            if let Some(scale) = picked.picked {
+                ui_state.symbol_draw.text_scale = scale;
+            }
+        }
+        ActiveTool::DrawLine | ActiveTool::DrawRect => {
+            show_draw_layer_combo(ui, &mut ui_state.symbol_draw.layer);
+        }
+        _ => {}
+    }
+}
+
+fn show_draw_layer_combo(ui: &mut egui::Ui, layer: &mut LayerRole) {
+    layer_picker(ui, "draw_layer_combo", layer, 96.0);
+}
+
+/// The preset `value` stands for, if it is one of them.
+fn nearest_preset(presets: &[f64], value: f64) -> Option<f64> {
+    presets.iter().copied().find(|p| (p - value).abs() < 1e-3)
+}

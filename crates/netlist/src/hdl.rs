@@ -11,7 +11,7 @@ use ferroschem_core::{InlineEvaluator, Schematic, Symbol, SymbolResolver, parse_
 use crate::NetlistError;
 use crate::bus::expand_label;
 use crate::connectivity::{
-    ConnectivityDiagnostic, ConnectivityGraph, InstanceIgnoreMode, SymbolRole,
+    ConnectivityDiagnostic, ConnectivityGraph, InstanceIgnoreMode, SymbolRole, parse_ignore_mode,
 };
 use crate::spice_format::{eval_inline_if_needed, is_truthy};
 
@@ -723,7 +723,7 @@ pub fn classify_hdl_sheet_instances<'e>(
                 strict_scripts,
                 diagnostics,
             )?;
-            mode = parse_hdl_ignore_mode(&eval);
+            mode = parse_ignore_mode(&eval);
         }
 
         if mode == InstanceIgnoreMode::Emit
@@ -745,23 +745,12 @@ pub fn classify_hdl_sheet_instances<'e>(
                 strict_scripts,
                 diagnostics,
             )?;
-            mode = parse_hdl_ignore_mode(&eval);
+            mode = parse_ignore_mode(&eval);
         }
 
         modes.push(mode);
     }
     Ok(modes)
-}
-
-fn parse_hdl_ignore_mode(raw: &str) -> InstanceIgnoreMode {
-    let t = raw.trim();
-    if t.eq_ignore_ascii_case("short") {
-        InstanceIgnoreMode::Short
-    } else if is_truthy(t) {
-        InstanceIgnoreMode::Skip
-    } else {
-        InstanceIgnoreMode::Emit
-    }
 }
 
 /// Check whether `sym` is a non-structural annotation/port/label/directive skipped in HDL

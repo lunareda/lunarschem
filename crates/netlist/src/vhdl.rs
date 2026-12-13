@@ -23,7 +23,9 @@ use crate::hdl::{
     split_bus_name,
 };
 use crate::spice::MAX_SUBCKT_DEPTH;
-use crate::spice_format::{eval_inline_if_needed, is_truthy, symbol_cell_name};
+use crate::spice_format::{
+    eval_inline_if_needed, instance_symbol_ref, is_truthy, symbol_cell_name,
+};
 use crate::verilog_format::VerilogFormatConfig;
 use crate::vhdl_format::{
     VhdlPortDecl, VhdlSignalDecl, collect_vhdl_signals, emit_vhdl_header, extract_vhdl_generics,
@@ -416,7 +418,7 @@ fn emit_component_declarations(
         {
             continue;
         }
-        let comp_name = sanitize_hdl_ident(symbol_cell_name(&inst.symbol));
+        let comp_name = sanitize_hdl_ident(symbol_cell_name(&instance_symbol_ref(inst)));
         if !seen.insert(comp_name.clone()) {
             continue;
         }
@@ -603,7 +605,7 @@ fn emit_vhdl_subcircuit_recursive(
         .get("template")
         .map(parse_template_props)
         .unwrap_or_default();
-    let ent_name = sanitize_hdl_ident(symbol_cell_name(&inst.symbol));
+    let ent_name = sanitize_hdl_ident(symbol_cell_name(&instance_symbol_ref(inst)));
 
     if state.active_stack.iter().any(|s| s == &ent_name) {
         let mut chain = state.active_stack.clone();

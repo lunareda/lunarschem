@@ -175,6 +175,13 @@ const BUILTIN_SPECS: &[BuiltinSpec] = &[
         fsym_text: include_str!("../../assets/fundamentals/lab_pin.fsym"),
     },
     BuiltinSpec {
+        id: "devices/lab_wire.sym",
+        name: "lab_wire",
+        category: "ports",
+        keywords: &["label", "net", "name", "wire"],
+        fsym_text: include_str!("../../assets/fundamentals/lab_wire.fsym"),
+    },
+    BuiltinSpec {
         id: "devices/ipin.sym",
         name: "ipin",
         category: "ports",
@@ -339,8 +346,8 @@ mod tests {
             "builtin parse errors: {:?}",
             builtins.parse_errors
         );
-        assert_eq!(builtins.entries.len(), 34);
-        assert_eq!(builtins.memory.symbol_count(), 34);
+        assert_eq!(builtins.entries.len(), 35);
+        assert_eq!(builtins.memory.symbol_count(), 35);
 
         for entry in &builtins.entries {
             let sym = builtins

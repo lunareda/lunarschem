@@ -4,7 +4,7 @@
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect};
 use ferroschem_core::{Document, Point, SymbolResolver};
-use ferroschem_ui_egui::{ActiveTool, AppView, FerroSchemUi, RibbonTab};
+use ferroschem_ui_egui::{ActiveTool, AppView, FerroSchemUi};
 use serde_json::json;
 
 fn default_input(width: f32, height: f32) -> RawInput {
@@ -75,7 +75,6 @@ fn new_blank_symbol_opens_edit_ribbon_and_draws_pins_and_all_primitives() -> Res
     let sym_tab = ui.open_new_symbol_tab();
     assert_eq!(ui.active_tab_id(), sym_tab);
     assert_eq!(ui.view, AppView::Workspace);
-    assert_eq!(ui.ribbon_tab, RibbonTab::Edit);
     assert!(ui.session.document.as_symbol().is_some());
     assert_eq!(ui.session.document_name.as_deref(), Some("Untitled.fsym"));
 

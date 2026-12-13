@@ -8,7 +8,7 @@ use crate::WaveformError;
 /// Maximum number of plots allowed in a single [`WaveformDataset`].
 pub const MAX_PLOTS_PER_DATASET: usize = 256;
 /// Maximum number of signals allowed in a single [`Plot`].
-pub const MAX_SIGNALS_PER_PLOT: usize = 4_096;
+pub const MAX_SIGNALS_PER_PLOT: usize = 65_536;
 /// Maximum number of sample points allowed per signal.
 pub const MAX_POINTS_PER_SIGNAL: usize = 2_000_000;
 

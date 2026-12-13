@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Run or Stop and the last run's state in the top bar, so a simulation can
+//! be started, watched and stopped with the toolbar hidden or a panel tab
+//! in front. Both act through the same `sim.run` and `sim.setup` tools as
+//! the toolbar, so they are never out of step with it.
+
+use egui::{RichText, Ui};
+
+use crate::app::types::SimRunStatus;
+use crate::app::{FerroSchemUi, ShellLayoutSnapshot};
+use crate::components::button::{ButtonVariant, UiButton};
+use crate::shell::tool_actions::{enabled, run};
+use crate::shell::tools::tool;
+use crate::style::icons::IconId;
+use crate::style::theme::UiTheme;
+
+/// Draw in a right-to-left row: the status first, so it sits right of the button.
+pub(crate) fn show_top_sim(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+    compact: bool,
+) {
+    let (Some(run_tool), Some(setup_tool)) = (tool("sim.run"), tool("sim.setup")) else {
+        return;
+    };
+    if !run_tool.applies(ui_state.session.document.as_schematic().is_some()) {
+        return;
+    }
+    let ctx = ui.ctx().clone();
+
+    if let Some((text, color, tip)) = status_text(&ui_state.sim_ui.status, theme, compact) {
+        let chip = ui
+            .add(
+                egui::Label::new(RichText::new(text).small().color(color))
+                    .sense(egui::Sense::click()),
+            )
+            .on_hover_text(tip)
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        if chip.clicked() {
+            run(ui_state, &ctx, setup_tool);
+        }
+        layout.register_rect("top.sim.status", chip.rect);
+    }
+
+    let running = matches!(ui_state.sim_ui.status, SimRunStatus::Running { .. });
+    let state = enabled(ui_state, run_tool);
+    let (icon, name) = if running {
+        (IconId::Stop, "Stop".to_owned())
+    } else {
+        (IconId::Play, run_tool.tooltip("Run simulation"))
+    };
+    let tip = match state {
+        Ok(()) => name,
+        Err(reason) => format!("{name}: {reason}"),
+    };
+    let mut button = UiButton::new()
+        .icon(icon)
+        .enabled(state.is_ok())
+        .tooltip(&tip);
+    if !compact {
+        button = button.label(if running { "Stop" } else { "Run" });
+    }
+    let response = if running {
+        button
+            .variant(ButtonVariant::Danger)
+            .selected(true)
+            .show(ui, theme)
+    } else {
+        button.paint(ui, theme.accent)
+    };
+    if response.clicked() {
+        run(ui_state, &ctx, run_tool);
+    }
+    layout.register_rect("top.sim", response.rect);
+}
+
+/// Short text, colour and tooltip for the last run, or nothing before any run.
+pub(super) fn status_text(
+    status: &SimRunStatus,
+    theme: &UiTheme,
+    compact: bool,
+) -> Option<(String, egui::Color32, String)> {
+    let open = "Click for setup and log";
+    match status {
+        SimRunStatus::Idle => None,
+        SimRunStatus::Running { summary, .. } => {
+            let text = if compact || summary.is_empty() {
+                "Running".to_owned()
+            } else {
+                // The analysis, or "Corner 2/5 (tt)" during a corner run.
+                let short: String = summary.chars().take(28).collect();
+                let more = if summary.chars().count() > 28 {
+                    "..."
+                } else {
+                    ""
+                };
+                format!("Running {short}{more}")
+            };
+            Some((text, theme.accent, format!("{summary}\n{open}")))
+        }
+        SimRunStatus::Completed {
+            summary,
+            duration_ms,
+        } => {
+            let text = match (duration_ms, compact) {
+                (Some(ms), false) => format!("Done in {}", format_duration(*ms)),
+                _ => "Done".to_owned(),
+            };
+            Some((text, theme.success, format!("{summary}\n{open}")))
+        }
+        SimRunStatus::Failed { message } => Some((
+            "Failed".to_owned(),
+            theme.danger,
+            format!("{message}\n{open}"),
+        )),
+    }
+}
+
+fn format_duration(ms: u64) -> String {
+    if ms < 1000 {
+        format!("{ms} ms")
+    } else {
+        format!("{:.1} s", ms as f64 / 1000.0)
+    }
+}

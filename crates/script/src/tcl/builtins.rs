@@ -43,16 +43,18 @@ pub(super) fn dispatch_builtin(
             let expr_str = args.join(" ");
             let pr = ev_precision(interp);
             let limits = interp.limits;
-            Ok(ev_with_vars(&expr_str, pr, &limits, &mut |k, idx| {
+            let value = ev_with_vars(&expr_str, pr, &limits, &mut |k, idx| {
                 interp.get_var(k, idx, vfs)
-            }))
+            });
+            Ok(formula_or_value(value, &expr_str, args))
         }
         "ev7" => {
             let expr_str = args.join(" ");
             let limits = interp.limits;
-            Ok(ev7_with_vars(&expr_str, &limits, &mut |k, idx| {
+            let value = ev7_with_vars(&expr_str, &limits, &mut |k, idx| {
                 interp.get_var(k, idx, vfs)
-            }))
+            });
+            Ok(formula_or_value(value, &expr_str, args))
         }
         "ev0" => {
             let expr_str = args.join(" ");
@@ -87,6 +89,16 @@ pub(super) fn dispatch_builtin(
         "regexp" => cmd_regexp(interp, args),
         "regsub" => cmd_regsub(interp, args),
         "file" => cmd_file(args, vfs),
+        "abs_sym_path" => Ok(cmd_abs_sym_path(interp, args, vfs)),
+        "read_data" | "read_data_nonewline" => {
+            let path = args.first().map_or("", String::as_str);
+            let text = vfs.read_to_string(path, MAX_DATA_FILE_BYTES)?;
+            Ok(if name == "read_data" {
+                text
+            } else {
+                text.strip_suffix('\n').unwrap_or(&text).to_owned()
+            })
+        }
         "info" => cmd_info(interp, args, vfs),
         "pwd" => Ok(vfs.current_dir()),
         "source" => cmd_source(interp, args, vfs, host),
@@ -1167,6 +1179,46 @@ fn cmd_regsub(interp: &mut TclInterp, args: &[String]) -> Result<String, ScriptE
     }
 }
 
+/// What cannot be calculated comes back the way xschem gives it, as a Tcl list. The braces matter:
+/// `a={ 1.0u * 2.0u }` is a formula for ngspice, and without them it is three words.
+fn formula_or_value(value: String, formula: &str, args: &[String]) -> String {
+    if value == formula {
+        format_tcl_list(args)
+    } else {
+        value
+    }
+}
+
+/// Largest file that `read_data` puts into a netlist.
+const MAX_DATA_FILE_BYTES: usize = 16 * 1024 * 1024;
+
+/// xschem's `abs_sym_path file ?extension?`: the file in the library folders.
+fn cmd_abs_sym_path(interp: &TclInterp, args: &[String], vfs: &dyn ScriptVfs) -> String {
+    let mut file = args.first().cloned().unwrap_or_default();
+    if let Some(ext) = args.get(1).filter(|e| !e.is_empty()) {
+        let tail = file.rfind('/').map_or(0, |i| i + 1);
+        if let Some(dot) = file.get(tail..).and_then(|t| t.rfind('.')) {
+            file.truncate(tail + dot);
+        }
+        file.push_str(ext);
+    }
+    if file.is_empty() || file.starts_with('/') || file.contains("://") {
+        return file;
+    }
+    let here = vfs.current_dir();
+    let paths = interp.get_global("XSCHEM_LIBRARY_PATH").unwrap_or_default();
+    let local = format!("{here}/{}", file.trim_start_matches("./"));
+    std::iter::once(local.clone())
+        .chain(
+            paths
+                .split(':')
+                .filter(|dir| !dir.is_empty())
+                .map(|dir| format!("{dir}/{file}")),
+        )
+        .find(|path| vfs.exists(path))
+        .unwrap_or(local)
+}
+
 fn cmd_file(args: &[String], vfs: &dyn ScriptVfs) -> Result<String, ScriptError> {
     let Some(sub) = args.first().map(String::as_str) else {
         return Err(ScriptError::Eval("wrong # args: file option name".into()));
@@ -1205,6 +1257,9 @@ fn cmd_file(args: &[String], vfs: &dyn ScriptVfs) -> Result<String, ScriptError>
         "isdirectory" | "isdir" => {
             Ok(i64::from(args.get(1).is_some_and(|p| vfs.is_dir(p))).to_string())
         }
+        // Start-up files often make their output folder. FerroSchem makes its own when it needs
+        // one, and a script never writes to the disk.
+        "mkdir" => Ok(String::new()),
         "isfile" => Ok(i64::from(args.get(1).is_some_and(|p| vfs.is_file(p))).to_string()),
         _ => Err(ScriptError::Eval(format!(
             "unsupported file subcommand `{sub}`"

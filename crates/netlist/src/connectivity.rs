@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use ferroschem_core::{
     Instance, PinDirection, Point, Properties, Schematic, Symbol, SymbolResolver,
-    parse_template_props, resolve_instance_symbol, transform_symbol_point,
+    parse_template_props, resolve_instance_symbol, sim_pin_order, transform_symbol_point,
 };
 
 use crate::NetlistError;
@@ -76,6 +76,14 @@ impl SymbolRole {
             // (e.g. open_pdks stdcell `decap_*`/`fill_*` using `extra=` power pins) still emit
             // electrical netlist elements and/or descend into their backing `.sch`.
             Some("subcircuit" | "primitive") => Self::Device,
+            // A part without pins but with a line to print is a part: `K1 L1 L2 0.9`.
+            Some(_)
+                if ["format", "lvs_format", "verilog_format", "vhdl_format"]
+                    .iter()
+                    .any(|key| sym.props.get(key).is_some()) =>
+            {
+                Self::Device
+            }
             _ if sym.pins.is_empty() => Self::Ignored,
             _ => Self::Device,
         }
@@ -312,7 +320,8 @@ pub struct ConnectivityOptions<'a> {
 /// - Transformed symbol pins connect to touching wire segments (including mid-wire)
 ///   and to coincident pins by abutment.
 /// - Explicit `lab=` properties on `label`/`ipin`/`opin`/`iopin` instances and wires
-///   merge across disconnected islands, while cached `#netN` wire labels are ignored.
+///   merge across disconnected islands, while cached `#netN` wire labels are ignored, and so is
+///   every wire label in a file written by xschem ([`Schematic::wire_net_label`]).
 /// - Conflicting explicit labels on one net emit [`ConnectivityDiagnostic::NetShort`].
 pub fn extract_connectivity(
     schematic: &Schematic,
@@ -361,7 +370,7 @@ pub fn extract_connectivity_with_options(
             b: wire.b,
             min_x: wire.a.x.min(wire.b.x),
             max_x: wire.a.x.max(wire.b.x),
-            explicit_label: clean_explicit_label(wire.label()),
+            explicit_label: clean_explicit_label(schematic.wire_net_label(wire)),
         });
     }
 
@@ -701,6 +710,17 @@ pub fn extract_connectivity_with_options(
         });
     }
 
+    let order = sim_pin_order(ports.iter().filter_map(|port| {
+        schematic
+            .instances
+            .get(port.instance_index)
+            .map(|inst| &inst.props)
+    }));
+    let ports = order
+        .iter()
+        .filter_map(|i| ports.get(*i).cloned())
+        .collect();
+
     Ok(ConnectivityGraph {
         nets,
         ports,
@@ -799,23 +819,21 @@ fn record_claimed_net_name(
     }
 }
 
+/// The smallest width among the pins on an unnamed net, as in xschem: a single pin on the
+/// net of `R[14:0]` joins all fifteen ends.
 fn infer_unnamed_bus_width(group: &ComponentGroup) -> usize {
-    let mut max_width = 1usize;
-    for pin_ref in &group.device_pins {
-        let inst_width = pin_ref
-            .instance_name
-            .as_deref()
-            .and_then(|n| expand_label(n).ok())
-            .map_or(1, |e| e.items.len().max(1));
-        let pin_width = expand_label(&pin_ref.pin_name)
-            .ok()
-            .map_or(1, |e| e.items.len().max(1));
-        let total = inst_width.saturating_mul(pin_width).min(MAX_BUS_WIDTH);
-        if total > max_width {
-            max_width = total;
-        }
-    }
-    max_width
+    group
+        .device_pins
+        .iter()
+        .map(|pin_ref| {
+            let width = |text: &str| expand_label(text).map_or(1, |e| e.items.len().max(1));
+            let inst_width = pin_ref.instance_name.as_deref().map_or(1, width);
+            inst_width
+                .saturating_mul(width(&pin_ref.pin_name))
+                .min(MAX_BUS_WIDTH)
+        })
+        .min()
+        .unwrap_or(1)
 }
 
 fn pin_label_priority(pin: &PinNode) -> LabelPriority {
@@ -960,20 +978,22 @@ fn is_truthy_flag(raw: &str) -> bool {
 }
 
 fn wire_is_ignored(wire: &ferroschem_core::Wire, options: &ConnectivityOptions<'_>) -> bool {
-    if options.respect_spice_ignore && wire.props.get("spice_ignore").is_some_and(is_truthy_flag) {
+    let left_out = |raw: &str| parse_ignore_mode(raw) == InstanceIgnoreMode::Skip;
+    if options.respect_spice_ignore && wire.props.get("spice_ignore").is_some_and(left_out) {
         return true;
     }
-    if options.lvs_ignore && wire.props.get("lvs_ignore").is_some_and(is_truthy_flag) {
+    if options.lvs_ignore && wire.props.get("lvs_ignore").is_some_and(left_out) {
         return true;
     }
     false
 }
 
-fn parse_ignore_mode(raw: &str) -> InstanceIgnoreMode {
+/// The value of a `*_ignore` property: `short` joins the pins, `true` and `open` leave the part out.
+pub(crate) fn parse_ignore_mode(raw: &str) -> InstanceIgnoreMode {
     let t = raw.trim();
     if t.eq_ignore_ascii_case("short") {
         InstanceIgnoreMode::Short
-    } else if is_truthy_flag(t) {
+    } else if is_truthy_flag(t) || t.eq_ignore_ascii_case("open") {
         InstanceIgnoreMode::Skip
     } else {
         InstanceIgnoreMode::Emit
@@ -1547,7 +1567,7 @@ mod tests {
             Point::new(140.0, 0.0),
             Some("IGN_W"),
         );
-        lvs_wire.props.set("lvs_ignore", "true");
+        lvs_wire.props.set("lvs_ignore", "open");
         sch.wires.push(lvs_wire);
 
         // Instance 0: resistor with lvs_ignore=short connecting A (0,0) and B (0,60)
@@ -1603,6 +1623,56 @@ mod tests {
         let sg = extract_connectivity(&short_sch, &lib)?;
         assert_eq!(sg.net_for_wire(0), Some("X"));
         assert_eq!(sg.net_for_wire(1), Some("X"));
+        Ok(())
+    }
+
+    #[test]
+    fn wire_notes_of_xschem_never_join_nets() -> Result<(), NetlistError> {
+        // Two resistors apart from each other, both wires still carrying the same old label.
+        let mut lib = MemoryLibrary::new();
+        lib.insert_symbol("res.sym", make_resistor_symbol());
+        let mut sch = Schematic::default();
+        for (x, name) in [(0.0, "R[2:0]"), (200.0, "R9")] {
+            sch.wires.push(make_wire(
+                Point::new(x, -60.0),
+                Point::new(x, -30.0),
+                Some("VPWR"),
+            ));
+            sch.instances.push(make_inst(
+                "res.sym",
+                Point::new(x, 0.0),
+                Rotation::Deg0,
+                false,
+                &[("name", name)],
+            ));
+        }
+        assert_eq!(
+            extract_connectivity(&sch, &lib)?.net_for_wire(1),
+            Some("VPWR")
+        );
+        sch.wire_labels_cached = true;
+        let graph = extract_connectivity(&sch, &lib)?;
+        assert_ne!(graph.net_for_wire(0), graph.net_for_wire(1));
+        // A label given in FerroSchem counts.
+        sch.mark_wire_label(1);
+        let graph = extract_connectivity(&sch, &lib)?;
+        assert_eq!(graph.net_for_wire(1), Some("VPWR"));
+
+        // One pin on the net of three ends makes it a single net.
+        sch.wires.push(make_wire(
+            Point::new(0.0, -60.0),
+            Point::new(200.0, -60.0),
+            None,
+        ));
+        let graph = extract_connectivity(&sch, &lib)?;
+        assert_eq!(graph.net("VPWR").map(|n| n.bus_width), Some(1));
+        let mut unnamed = sch.clone();
+        unnamed.drop_cached_wire_labels();
+        unnamed.wires.iter_mut().for_each(|w| {
+            w.props.remove("lab");
+        });
+        let graph = extract_connectivity(&unnamed, &lib)?;
+        assert_eq!(graph.net_for_wire(2), Some("net1"));
         Ok(())
     }
 

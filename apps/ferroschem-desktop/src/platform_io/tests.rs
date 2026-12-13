@@ -1,0 +1,472 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+use std::env;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde_json::json;
+
+use super::*;
+
+struct MockDialogs {
+    open: Option<PathBuf>,
+    folder: Option<PathBuf>,
+    save_as: Option<PathBuf>,
+    export_spice: Option<PathBuf>,
+    script: Option<PathBuf>,
+}
+
+impl FileDialogProvider for MockDialogs {
+    fn pick_open_file(&self) -> Option<PathBuf> {
+        self.open.clone()
+    }
+
+    fn pick_library_folder(&self) -> Option<PathBuf> {
+        self.folder.clone()
+    }
+
+    fn pick_save_file(&self, _suggested_name: &str, _is_symbol: bool) -> Option<PathBuf> {
+        self.save_as.clone()
+    }
+
+    fn pick_export_netlist(
+        &self,
+        _format: NetlistExportFormat,
+        _suggested_name: &str,
+    ) -> Option<PathBuf> {
+        self.export_spice.clone()
+    }
+
+    fn pick_open_raw(&self) -> Option<PathBuf> {
+        None
+    }
+
+    fn pick_save_raw(&self, _suggested_name: &str) -> Option<PathBuf> {
+        None
+    }
+
+    fn pick_save_plot(&self, _suggested_name: &str, _mime: &str) -> Option<PathBuf> {
+        None
+    }
+
+    fn pick_open_script_file(&self) -> Option<PathBuf> {
+        self.script.clone()
+    }
+
+    fn pick_open_python_script(&self) -> Option<PathBuf> {
+        None
+    }
+}
+
+#[test]
+fn fulfills_open_save_as_direct_save_and_export_spice_without_os_dialogs() -> Result<(), String> {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let dir = env::temp_dir().join(format!("ferroschem_platform_io_{nanos}"));
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+
+    let sym_path = dir.join("res.sym");
+    fs::write(
+            &sym_path,
+            "v {xschem version=3.4.8 file_version=1.2}\nG {}\nK {type=resistor\nformat=\"@name @pinlist @value\"\ntemplate=\"name=R1 value=1k\"}\nV {}\nS {}\nE {}\nL 4 0 -10 0 10 {}\nB 5 -2.5 -12.5 2.5 -7.5 {name=P dir=inout}\nB 5 -2.5 7.5 2.5 12.5 {name=M dir=inout}\n",
+        )
+        .map_err(|e| e.to_string())?;
+
+    let open_path = dir.join("input.sch");
+    fs::write(
+            &open_path,
+            "v {xschem version=3.4.8 file_version=1.2}\nG {}\nV {}\nS {}\nE {}\nN 0 -10 40 -10 {lab=VIN}\nN 0 10 40 10 {lab=GND}\nC {res.sym} 0 0 0 0 {name=R1 value=2k}\n",
+        )
+        .map_err(|e| e.to_string())?;
+
+    let lib_folder = dir.join("extra_pdk");
+    fs::create_dir_all(&lib_folder).map_err(|e| e.to_string())?;
+    fs::write(
+            lib_folder.join("custom_ind.fsym"),
+            "(ferroschem_sym (version 1) (prop \"type\" \"inductor\") (prop \"description\" \"Imported folder inductor\") (pin \"P\" (dir inout) (at 0 -10)))\n",
+        )
+        .map_err(|e| e.to_string())?;
+
+    let save_as_path = dir.join("saved_copy.fsch");
+    let spice_path = dir.join("saved_copy.cir");
+    let script_path = dir.join("gen_wire.lua");
+    fs::write(
+        &script_path,
+        "ferroschem.add_wire({0, 0}, {40, 0}, { lab = \"LUA_NET\" })\nreturn \"ok\"\n",
+    )
+    .map_err(|e| e.to_string())?;
+    let dialogs = MockDialogs {
+        open: Some(open_path.clone()),
+        folder: Some(lib_folder.clone()),
+        save_as: Some(save_as_path.clone()),
+        export_spice: Some(spice_path.clone()),
+        script: Some(script_path),
+    };
+
+    let mut lib_dirs: Vec<PathBuf> = Vec::new();
+    let mut ui = FerroSchemUi::new();
+    let mut assistant_host = DesktopAssistantHost::with_secret_store(
+        Box::new(ferroschem_assistant::MemorySecretStore::new()),
+        || {},
+    );
+    let sim_host = DesktopSimHost::new(|| {});
+    let python_host = DesktopPythonHost::new(|| {});
+    assert_eq!(ui.tab_count(), 1);
+
+    // 1. Open via PlatformRequest -> opens in a new tab & autoloads sibling `res.sym`.
+    ui.request_open_file();
+    assert_eq!(
+        process_platform_requests(
+            &mut ui,
+            &mut lib_dirs,
+            &dialogs,
+            &mut assistant_host,
+            &sim_host,
+            &python_host,
+            None,
+        ),
+        None
+    );
+    assert_eq!(ui.tab_count(), 2);
+    assert_eq!(ui.session.document_name.as_deref(), Some("input.sch"));
+    assert_eq!(
+        ui.source_path.as_deref(),
+        Some(open_path.to_string_lossy().as_ref())
+    );
+    assert!(!ui.is_active_dirty());
+
+    // 2. Edit -> dirty becomes true; Save As `.fsch` writes native S-expression & clears dirty.
+    ui.session
+        .execute(
+            "sch.wire.add",
+            &json!({ "a": [40, -10], "b": [80, -10], "route": "direct" }),
+        )
+        .map_err(|e| e.to_string())?;
+    assert!(ui.is_active_dirty());
+
+    ui.request_save_as();
+    assert_eq!(
+        process_platform_requests(
+            &mut ui,
+            &mut lib_dirs,
+            &dialogs,
+            &mut assistant_host,
+            &sim_host,
+            &python_host,
+            None,
+        ),
+        None
+    );
+    assert!(!ui.is_active_dirty());
+    assert_eq!(ui.session.document_name.as_deref(), Some("saved_copy.fsch"));
+    let saved_native = fs::read_to_string(&save_as_path).map_err(|e| e.to_string())?;
+    assert!(saved_native.contains("ferroschem_sch"));
+
+    // 3. Another edit + direct Save -> updates `saved_copy.fsch` directly.
+    ui.session
+        .execute(
+            "sch.wire.add",
+            &json!({ "a": [80, -10], "b": [100, -10], "route": "direct" }),
+        )
+        .map_err(|e| e.to_string())?;
+    assert!(ui.is_active_dirty());
+    ui.request_save();
+    assert_eq!(
+        process_platform_requests(
+            &mut ui,
+            &mut lib_dirs,
+            &dialogs,
+            &mut assistant_host,
+            &sim_host,
+            &python_host,
+            None,
+        ),
+        None
+    );
+    assert!(!ui.is_active_dirty());
+
+    // 4. Export SPICE -> writes netlist containing R1.
+    ui.request_export_netlist(NetlistExportFormat::Spice);
+    assert_eq!(
+        process_platform_requests(
+            &mut ui,
+            &mut lib_dirs,
+            &dialogs,
+            &mut assistant_host,
+            &sim_host,
+            &python_host,
+            None,
+        ),
+        None
+    );
+    let spice_text = fs::read_to_string(&spice_path).map_err(|e| e.to_string())?;
+    assert!(spice_text.contains("R1"), "unexpected SPICE:\n{spice_text}");
+
+    // 5. OpenRecent of an open file switches to it: no second tab, and unsaved
+    // edits are kept however the path is spelled. A closed file is read again.
+    ui.session
+        .execute(
+            "sch.wire.add",
+            &json!({ "a": [100, -10], "b": [120, -10], "route": "direct" }),
+        )
+        .map_err(|e| e.to_string())?;
+    let edited_tab = ui.active_tab_id();
+    let tabs_before_recent = ui.tab_count();
+    let other_spelling = dir.join(".").join("saved_copy.fsch");
+    for spelling in [&save_as_path, &other_spelling] {
+        assert!(ui.switch_tab(0));
+        ui.request_open_recent(spelling.to_string_lossy().into_owned());
+        assert_eq!(
+            process_platform_requests(
+                &mut ui,
+                &mut lib_dirs,
+                &dialogs,
+                &mut assistant_host,
+                &sim_host,
+                &python_host,
+                None,
+            ),
+            None
+        );
+        assert_eq!(ui.tab_count(), tabs_before_recent);
+        assert_eq!(ui.active_tab_id(), edited_tab);
+        assert!(ui.is_active_dirty());
+    }
+
+    assert!(ui.close_tab(ui.active_tab_index()));
+    ui.request_open_recent(save_as_path.to_string_lossy().into_owned());
+    assert_eq!(
+        process_platform_requests(
+            &mut ui,
+            &mut lib_dirs,
+            &dialogs,
+            &mut assistant_host,
+            &sim_host,
+            &python_host,
+            None,
+        ),
+        None
+    );
+    assert_eq!(ui.tab_count(), tabs_before_recent);
+    assert_eq!(ui.session.document_name.as_deref(), Some("saved_copy.fsch"));
+    assert!(!ui.is_active_dirty());
+
+    ui.request_open_recent("/nonexistent/missing_recent.fsch");
+    assert!(
+        process_platform_requests(
+            &mut ui,
+            &mut lib_dirs,
+            &dialogs,
+            &mut assistant_host,
+            &sim_host,
+            &python_host,
+            None,
+        )
+        .is_some_and(|err| err.contains("missing_recent.fsch"))
+    );
+
+    // 6. ImportLibraryFolder discovers new symbol folder into NativeLibraryProvider.
+    ui.request_import_library_folder();
+    assert_eq!(
+        process_platform_requests(
+            &mut ui,
+            &mut lib_dirs,
+            &dialogs,
+            &mut assistant_host,
+            &sim_host,
+            &python_host,
+            None,
+        ),
+        None
+    );
+    assert_eq!(lib_dirs, vec![lib_folder]);
+    let found = ui
+        .session
+        .execute("lib.search", &json!({ "query": "custom_ind" }))
+        .map_err(|e| e.to_string())?;
+    assert_eq!(found["items"][0]["id"].as_str(), Some("custom_ind.fsym"));
+
+    // 7. OpenScriptFileDialog loads a `.lua` file into the console and executes it.
+    let wires_before = ui
+        .session
+        .document
+        .as_schematic()
+        .map_or(0, |s| s.wires.len());
+    ui.request_open_script_file();
+    assert_eq!(
+        process_platform_requests(
+            &mut ui,
+            &mut lib_dirs,
+            &dialogs,
+            &mut assistant_host,
+            &sim_host,
+            &python_host,
+            None,
+        ),
+        None
+    );
+    assert!(ui.panels.script_console.open);
+    assert_eq!(
+        ui.session
+            .document
+            .as_schematic()
+            .map_or(0, |s| s.wires.len()),
+        wires_before + 1
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+#[test]
+fn save_then_close_closes_only_after_the_file_is_written() -> Result<(), String> {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let dir = env::temp_dir().join(format!("ferroschem_save_close_{nanos}"));
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let saved = dir.join("kept.fsch");
+
+    let mut ui = FerroSchemUi::new();
+    let mut assistant_host = DesktopAssistantHost::with_secret_store(
+        Box::new(ferroschem_assistant::MemorySecretStore::new()),
+        || {},
+    );
+    let sim_host = DesktopSimHost::new(|| {});
+    let python_host = DesktopPythonHost::new(|| {});
+    // Cancelled dialog, then a write into a missing folder, then success.
+    for (save_as, tabs, fails) in [
+        (None, 2, false),
+        (Some(dir.join("missing").join("a.fsch")), 2, true),
+        (Some(saved.clone()), 1, false),
+    ] {
+        if ui.tab_count() == 1 {
+            ui.open_new_tab();
+            ui.session
+                .execute("sch.wire.add", &json!({ "a": [0, 0], "b": [40, 0] }))
+                .map_err(|e| e.to_string())?;
+        }
+        let ctx = egui::Context::default();
+        assert!(!ui.request_close_tab(1));
+        // Enter answers the question with Save.
+        for events in [Vec::new(), vec![enter()]] {
+            let input = egui::RawInput {
+                events,
+                ..egui::RawInput::default()
+            };
+            let _ = ctx.run(input, |ctx| ui.ui(ctx));
+        }
+        let dialogs = MockDialogs {
+            open: None,
+            folder: None,
+            save_as,
+            export_spice: None,
+            script: None,
+        };
+        let error = process_platform_requests(
+            &mut ui,
+            &mut Vec::new(),
+            &dialogs,
+            &mut assistant_host,
+            &sim_host,
+            &python_host,
+            None,
+        );
+        assert_eq!(error.is_some(), fails, "{error:?}");
+        assert_eq!(ui.tab_count(), tabs);
+    }
+    assert!(saved.is_file());
+    let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+#[test]
+fn a_sibling_child_sheet_is_loaded_and_saved_to_its_own_file() -> Result<(), String> {
+    // Saving inside a child used to write the child sheet over the parent's file. A library
+    // folder added after opening also has a `subcell.sch`: a library comes first in a search, but
+    // the edit must still go to the file the sheet was loaded from, not over the library's.
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let dir = env::temp_dir().join(format!("ferroschem_child_sheet_{nanos}"));
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let top_text =
+        "v {xschem version=3.4.8 file_version=1.2}\nC {subcell.sym} 100 100 0 0 {name=x1}\n";
+    let top = dir.join("top.sch");
+    let child = dir.join("subcell.sch");
+    fs::write(&top, top_text).map_err(|e| e.to_string())?;
+    fs::write(
+        &child,
+        "v {xschem version=3.4.8 file_version=1.2}\nN 0 0 40 0 {lab=SUB}\n",
+    )
+    .map_err(|e| e.to_string())?;
+
+    let lib = dir.join("lib");
+    fs::create_dir_all(&lib).map_err(|e| e.to_string())?;
+    let lib_text = "v {xschem version=3.4.8 file_version=1.2}\nN 0 0 40 0 {lab=LIB}\n";
+    fs::write(lib.join("subcell.sch"), lib_text).map_err(|e| e.to_string())?;
+
+    let mut ui = FerroSchemUi::new();
+    load_file_into_ui(&mut ui, &top, &[], true)?;
+    assert_eq!(
+        design_search_dirs(&ui, &top, std::slice::from_ref(&lib)).find("subcell.sch"),
+        Some(lib.join("subcell.sch"))
+    );
+    ui.descend_hierarchy("x1")?;
+    ui.session
+        .execute("sch.wire.add", &json!({ "a": [0, 60], "b": [40, 60] }))
+        .map_err(|e| e.to_string())?;
+    assert!(ui.is_active_dirty());
+
+    ui.request_save();
+    let dialogs = MockDialogs {
+        open: None,
+        folder: None,
+        save_as: None,
+        export_spice: None,
+        script: None,
+    };
+    let error = process_platform_requests(
+        &mut ui,
+        &mut vec![lib.clone()],
+        &dialogs,
+        &mut DesktopAssistantHost::with_secret_store(
+            Box::new(ferroschem_assistant::MemorySecretStore::new()),
+            || {},
+        ),
+        &DesktopSimHost::new(|| {}),
+        &DesktopPythonHost::new(|| {}),
+        None,
+    );
+    assert_eq!(error, None);
+    let lib_after = fs::read_to_string(lib.join("subcell.sch")).map_err(|e| e.to_string())?;
+    assert_eq!(lib_after, lib_text, "the library's sheet is left alone");
+    let top_after = fs::read_to_string(&top).map_err(|e| e.to_string())?;
+    let child_after = fs::read_to_string(&child).map_err(|e| e.to_string())?;
+    assert!(
+        top_after.contains("subcell.sym"),
+        "top keeps the top sheet: {top_after}"
+    );
+    assert!(
+        !top_after.contains("lab=SUB"),
+        "and not the child: {top_after}"
+    );
+    assert!(
+        child_after.contains("N 0 60 40 60"),
+        "child edit in its file: {child_after}"
+    );
+    assert!(!ui.is_active_dirty());
+    ui.ascend_hierarchy()?;
+    assert!(!ui.is_active_dirty(), "every sheet is in its file");
+    let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+fn enter() -> egui::Event {
+    egui::Event::Key {
+        key: egui::Key::Enter,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    }
+}

@@ -63,6 +63,24 @@ pub struct Pin {
     pub props: Properties,
 }
 
+/// `sim_pinnumber` of one pin or port, read the way xschem reads it.
+#[must_use]
+pub fn sim_pin_number(props: &Properties) -> Option<i64> {
+    let raw = props.get("sim_pinnumber")?.trim();
+    (!raw.is_empty()).then(|| raw.parse().unwrap_or(0))
+}
+
+/// The order of `items` in a netlist: by number when every one has a number, else as drawn.
+#[must_use]
+pub fn sim_pin_order<'a>(items: impl Iterator<Item = &'a Properties>) -> Vec<usize> {
+    let numbers: Vec<Option<i64>> = items.map(sim_pin_number).collect();
+    let mut order: Vec<usize> = (0..numbers.len()).collect();
+    if numbers.iter().all(Option::is_some) {
+        order.sort_by_key(|i| numbers.get(*i).copied().flatten());
+    }
+    order
+}
+
 impl Pin {
     /// Create a new pin at `pos` with [`DEFAULT_PIN_SIZE`] (`5.0 × 5.0`).
     #[must_use]
@@ -160,6 +178,47 @@ pub struct Schematic {
     pub comment: String,
     /// Target simulator / HDL code blocks keyed by backend name (e.g. `"spice"`, `"verilog"`, `"vhdl"`).
     pub netlist_blocks: Properties,
+    /// The file was written by xschem, where `lab=` on a wire is a note of the net it was on
+    /// when it was saved, not a name. See [`Schematic::wire_net_label`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub wire_labels_cached: bool,
+}
+
+/// Wire property that makes `lab=` a name again in a file written by xschem.
+pub const LIVE_WIRE_LABEL: &str = "net_label";
+
+impl Schematic {
+    /// The net name this wire gives, if any. In a file written by xschem only wires that were
+    /// labelled in FerroSchem give one: an old note must not connect two nets.
+    #[must_use]
+    pub fn wire_net_label<'a>(&self, wire: &'a Wire) -> Option<&'a str> {
+        (!self.wire_labels_cached || wire.props.get(LIVE_WIRE_LABEL) == Some("true"))
+            .then(|| wire.label())
+            .flatten()
+    }
+
+    /// Mark a wire whose `lab=` was just set by a command as naming its net.
+    pub fn mark_wire_label(&mut self, index: usize) {
+        if self.wire_labels_cached
+            && let Some(wire) = self.wires.get_mut(index)
+            && wire.label().is_some()
+        {
+            wire.props.set(LIVE_WIRE_LABEL, "true");
+        }
+    }
+
+    /// Remove wire labels that name nothing, for a copy or a format that has no such notes.
+    pub fn drop_cached_wire_labels(&mut self) {
+        if !self.wire_labels_cached {
+            return;
+        }
+        for wire in &mut self.wires {
+            if wire.props.remove(LIVE_WIRE_LABEL).is_none() {
+                wire.props.remove("lab");
+            }
+        }
+        self.wire_labels_cached = false;
+    }
 }
 
 /// A top-level FerroSchem document: either a [`Schematic`] or a [`Symbol`].

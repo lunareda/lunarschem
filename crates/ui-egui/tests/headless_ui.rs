@@ -4,7 +4,9 @@
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect};
 use ferroschem_core::{Point, Rotation};
 use ferroschem_render::{LayerPalette, PalettePreset};
-use ferroschem_ui_egui::{AppView, FerroSchemUi, NetlistExportFormat, UiThemeId, builtin_samples};
+use ferroschem_ui_egui::{
+    AppView, FerroSchemUi, NetlistExportFormat, PanelId, UiThemeId, builtin_samples,
+};
 use serde_json::json;
 
 fn run_frame(
@@ -91,8 +93,9 @@ fn workspace_shell_registers_controls_and_emits_non_empty_shapes() {
         "top.redo",
         "top.tab.active",
         "top.theme",
-        "ribbon.tab.view",
-        "ribbon.tab.inspect",
+        "toolbar.menu.view",
+        "toolbar.menu.inspect",
+        "toolbar.customise",
         "ribbon.search_commands",
         "browser.toggle",
         "inspector.toggle",
@@ -118,8 +121,8 @@ fn toggling_floating_browser_and_inspector_never_resizes_canvas() {
     let rect_open = app.last_layout.canvas_rect;
     let unoccluded_open = app.last_layout.unoccluded_rect;
 
-    app.browser_collapsed = true;
-    app.inspector_collapsed = true;
+    app.panels.set_collapsed(PanelId::Browser, true);
+    app.panels.set_collapsed(PanelId::Inspector, true);
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     let rect_collapsed = app.last_layout.canvas_rect;
     let unoccluded_collapsed = app.last_layout.unoccluded_rect;
@@ -493,7 +496,7 @@ fn command_palette_opens_filters_and_dispatches_commands() -> Result<(), &'stati
     );
 
     app.execute_palette_command("netlist.spice");
-    assert!(app.netlist_preview.open);
+    assert!(app.panels.netlist.open);
     Ok(())
 }
 
@@ -606,6 +609,8 @@ fn place_tool_pre_rotates_places_auto_named_instance_and_renders_png()
     // Press `I` to enter Place tool, ensure resistor symbol selected, press `R` to pre-rotate.
     press_key(&mut app, &ctx, Key::I);
     assert_eq!(app.active_tool, ActiveTool::Place);
+    app.toolbar_menu.open = Some(ferroschem_ui_egui::ToolMenu::Edit);
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!(
         app.last_layout
             .registered_controls
@@ -843,6 +848,8 @@ fn wire_tool_magnetically_snaps_to_pins_auto_finishes_chain_and_adjusts_grid() {
     // Enter Wire tool -> verify Edit grid controls and bottom nav spacing chip register.
     press_key(&mut app, &ctx, Key::W);
     assert_eq!(app.active_tool, ActiveTool::Wire);
+    app.toolbar_menu.open = Some(ferroschem_ui_egui::ToolMenu::View);
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!(
         app.last_layout
             .registered_controls
@@ -853,6 +860,9 @@ fn wire_tool_magnetically_snaps_to_pins_auto_finishes_chain_and_adjusts_grid() {
             .registered_controls
             .contains("nav.grid.spacing")
     );
+    // Close the menu: it hangs from the centred card, over the canvas.
+    app.toolbar_menu.open = None;
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
     // Even on coarse grid (20.0), clicking near R1's right pin (70, -40) snaps magnetically to
     // exact (70, -40) and clicking near C1's bottom pin (120, 50) snaps to exact (120, 50) and

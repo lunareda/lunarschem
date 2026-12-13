@@ -16,6 +16,7 @@ pub mod file_io;
 #[cfg(target_arch = "wasm32")]
 mod file_io_wasm;
 pub mod library_web;
+pub mod panel_bridge;
 pub mod pwa;
 pub mod sim_web;
 #[cfg(target_arch = "wasm32")]
@@ -67,6 +68,7 @@ mod wasm_entry {
             let before_unload = BeforeUnloadGuard::install();
             let online_guard = OnlineStatusGuard::install(ctx.clone());
             let mut ui = FerroSchemUi::new();
+            ui.clock = || (js_sys::Date::now() / 1000.0) as u64;
             ui.enable_web_sim();
             hosts.storage.request_bootstrap(&ui);
             hosts.runtime_probe.trigger_probe();
@@ -184,6 +186,14 @@ mod wasm_entry {
             ) {
                 ctx.request_repaint_after(Duration::from_secs_f64(wait_secs));
             }
+            // The user may be about to leave the page.
+            if ctx.input(|i| i.events.contains(&egui::Event::WindowFocused(false))) {
+                self.hosts.storage.flush_pending(
+                    &mut self.ui,
+                    &self.hosts.file,
+                    &self.hosts.library,
+                );
+            }
             self.ui.persistence_status =
                 Some(derive_persistence_status(&self.hosts.storage, online));
             let env = derive_web_environment_status(
@@ -202,6 +212,12 @@ mod wasm_entry {
                 .sync(should_warn_before_unload(&self.ui, &self.hosts.storage));
             self.bridge
                 .publish_snapshot(snapshot_ui(&self.ui, &self.hosts, online));
+        }
+
+        fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+            self.hosts
+                .storage
+                .flush_pending(&mut self.ui, &self.hosts.file, &self.hosts.library);
         }
     }
 

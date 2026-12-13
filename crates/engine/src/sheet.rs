@@ -9,7 +9,7 @@ use ferroschem_render::{MAX_TRANSFORM_DEPTH, resolve_subcircuit_sheet};
 use serde_json::{Value, json};
 
 use crate::highlight::{propagate_highlights_on_ascend, propagate_highlights_on_descend};
-use crate::history::{History, HistoryEntry};
+use crate::history::{EntryId, History, HistoryEntry};
 use crate::selection::SelectionSet;
 use crate::{EngineError, Session};
 
@@ -23,9 +23,71 @@ pub(crate) struct HierarchyEntry {
     pub(crate) history: History,
     pub(crate) highlighted_nets: BTreeMap<String, u8>,
     pub(crate) child_library_key: String,
+    /// The entry at which this level's own sheet matched its file; `None`
+    /// when it did not on arrival. Unused at the top level, whose mark the
+    /// host keeps.
+    pub(crate) sheet_saved: Option<EntryId>,
 }
 
 impl Session {
+    /// Whether the whole document reads as it did when the root sheet's entry
+    /// `id` was current: the root sheet stands on `id`, and every child sheet
+    /// matches its own file (none was left by ascending with edits that are in
+    /// no file, and no level below the top changed since it was saved).
+    ///
+    /// The saved mark is always a root entry: a tab's file holds the top
+    /// sheet, and child sheets are saved to their own files (`sheet_files.rs`).
+    #[must_use]
+    pub fn matches_history_entry(&self, id: EntryId) -> bool {
+        self.child_sheets_saved() && self.top_history_id() == Some(id)
+    }
+
+    /// The root sheet's current history entry: the mark to keep when the
+    /// document is saved, whichever sheet is shown.
+    #[must_use]
+    pub fn top_history_id(&self) -> Option<EntryId> {
+        self.hierarchy_stack
+            .first()
+            .map_or(&self.history, |root| &root.history)
+            .current_id()
+    }
+
+    /// The name of the top sheet, as [`Self::top_document`] is its document.
+    #[must_use]
+    pub fn top_document_name(&self) -> Option<&str> {
+        self.hierarchy_stack
+            .first()
+            .map_or(&self.document_name, |root| &root.document_name)
+            .as_deref()
+    }
+
+    /// Rename the top sheet, the one a tab's file holds. Inside a subcircuit
+    /// the sheet shown keeps its own name.
+    pub fn set_top_document_name(&mut self, name: Option<String>) {
+        match self.hierarchy_stack.first_mut() {
+            Some(root) => root.document_name = name,
+            None => self.document_name = name,
+        }
+    }
+
+    /// The top sheet of the hierarchy, the one a tab's file holds. It is the
+    /// document shown unless the session has descended into a subcircuit.
+    #[must_use]
+    pub fn top_document(&self) -> &Document {
+        self.hierarchy_stack
+            .first()
+            .map_or(&self.document, |root| &root.document)
+    }
+
+    /// The document was replaced: nothing that belonged to the old one survives.
+    fn start_new_generation(&mut self) {
+        self.document_generation = self.document_generation.saturating_add(1);
+        self.unsaved_sheets.clear();
+        self.sheet_saved = None;
+        // Results belong to the document that was simulated.
+        self.drop_sim_results();
+    }
+
     pub(crate) fn cmd_doc_new(&mut self, params: &Value) -> Result<Value, EngineError> {
         let kind = match params.get("kind") {
             None | Some(Value::Null) => "schematic",
@@ -60,7 +122,9 @@ impl Session {
         self.selection.clear();
         self.highlighted_nets.clear();
         self.proposals.clear();
+        self.start_new_generation();
         self.history.reset(HistoryEntry {
+            id: EntryId::fresh(),
             label,
             command_id: "doc.new".to_owned(),
             is_group: false,
@@ -190,10 +254,12 @@ impl Session {
         self.selection.clear();
         self.highlighted_nets.clear();
         self.proposals.clear();
+        self.start_new_generation();
         for sym_ref in referenced {
             self.ensure_symbol_loaded(&sym_ref);
         }
         self.history.reset(HistoryEntry {
+            id: EntryId::fresh(),
             label: format!("Load {label_name}"),
             command_id: "doc.load".to_owned(),
             is_group: false,
@@ -234,7 +300,7 @@ impl Session {
                     "index": index,
                     "name": inst.instance_name(),
                     "symbol": inst.symbol,
-                    "schematic": inst.props.get("schematic"),
+                    "schematic": ferroschem_core::instance_schematic_ref(&inst.symbol, &inst.props),
                 })
             })
             .collect();
@@ -250,7 +316,18 @@ impl Session {
             .get("text")
             .and_then(Value::as_str)
             .ok_or_else(|| EngineError::InvalidParams("missing string parameter `text`".into()))?;
-        let sym = ferroschem_format::parse_symbol(text)?;
+        let mut sym = ferroschem_format::parse_symbol_file(name, text)?;
+        if ferroschem_core::is_sheet_ref(name)
+            && let Some((stem, _)) = name.rsplit_once('.')
+        {
+            let sibling = format!("{stem}.sym");
+            self.ensure_symbol_loaded(&sibling);
+            if let Some(symbol) =
+                ferroschem_core::SymbolResolver::resolve_symbol(&self.resolver(), &sibling)
+            {
+                ferroschem_core::order_pins_like(&mut sym.pins, &symbol.pins);
+            }
+        }
         let pin_count = sym.pins.len();
         self.library.insert_symbol(name, sym);
         self.bump_revision();
@@ -387,7 +464,9 @@ impl Session {
         let next_doc = Document::Schematic(target.schematic.clone());
         let next_name = target.name;
         let child_selection = SelectionSet::default();
+        let child_entry = EntryId::fresh();
         let child_history = History::new(HistoryEntry {
+            id: child_entry,
             label: format!("Descend {inst_label}"),
             command_id: "hier.descend".to_owned(),
             is_group: false,
@@ -403,6 +482,10 @@ impl Session {
         let prev_sel = std::mem::replace(&mut self.selection, child_selection);
         let prev_hist = std::mem::replace(&mut self.history, child_history);
         let prev_hl = std::mem::replace(&mut self.highlighted_nets, child_highlights);
+        // A sheet left earlier with edits that are in no file does not match it.
+        let child_saved =
+            (!self.unsaved_sheets.contains(&child_library_key)).then_some(child_entry);
+        let prev_saved = std::mem::replace(&mut self.sheet_saved, child_saved);
         self.hierarchy_stack.push(HierarchyEntry {
             document: prev_doc,
             document_name: prev_name,
@@ -412,6 +495,7 @@ impl Session {
             history: prev_hist,
             highlighted_nets: prev_hl,
             child_library_key,
+            sheet_saved: prev_saved,
         });
         self.bump_document_revision();
 
@@ -427,6 +511,13 @@ impl Session {
             .hierarchy_stack
             .pop()
             .ok_or_else(|| EngineError::InvalidParams("already at root schematic sheet".into()))?;
+        // The child goes back into the library; its edits stay listed until
+        // a host writes its file.
+        if self.history.current_id() == self.sheet_saved {
+            self.unsaved_sheets.remove(&parent.child_library_key);
+        } else {
+            self.unsaved_sheets.insert(parent.child_library_key.clone());
+        }
         let child_sch_opt = self.document.as_schematic().cloned();
         if let Some(child_sch) = &child_sch_opt {
             self.library
@@ -452,6 +543,7 @@ impl Session {
         parent.selection.sanitize(&self.document);
         self.selection = parent.selection;
         self.history = parent.history;
+        self.sheet_saved = parent.sheet_saved;
         self.highlighted_nets = next_highlights;
         self.bump_document_revision();
         Ok(json!({
@@ -493,6 +585,47 @@ mod tests {
     use ferroschem_core::{Point, Properties, Wire};
 
     use super::*;
+
+    #[test]
+    fn a_sheet_placed_as_a_symbol_has_its_ports_as_pins() -> Result<(), EngineError> {
+        // `amp` is placed as a sheet and as a symbol. Both calls must fit the one definition.
+        let sheet = "v {xschem version=3.4.8 file_version=1.2}\n\
+            C {opin.sym} 100 0 0 0 {name=p1 lab=Y}\nC {ipin.sym} -100 0 0 0 {name=p2 lab=A}\n";
+        let symbol = "v {xschem version=3.4.8 file_version=1.2}\n\
+            K {type=subcircuit format=\"@name @pinlist @symname\"}\n\
+            B 5 -22.5 -2.5 -17.5 2.5 {name=A dir=in name=p2}\n\
+            B 5 17.5 -2.5 22.5 2.5 {name=Y dir=out}\n";
+        let no_pins = "v {xschem version=3.4.8 file_version=1.2}\n\
+            K {type=subcircuit format=\"@name @pinlist @symname\"}\n";
+        let top = "v {xschem version=3.4.8 file_version=1.2}\n\
+            C {amp.sch} 0 0 0 0 {name=x1}\n\
+            C {tcleval([file join $here amp.sym])} 20 300 0 0 {name=x2}\n\
+            C {bare.sym} 0 600 0 0 {name=x3}\n\
+            N -150 0 -100 0 {lab=IN}\nN 100 0 150 0 {lab=OUT}\n\
+            N -50 300 0 300 {lab=IN}\nN 40 300 90 300 {lab=OUT}\n";
+        let mut s = Session::new();
+        s.execute("doc.load", &json!({ "name": "top.sch", "text": top }))?;
+        for (cmd, name, text) in [
+            ("lib.register_symbol", "amp.sym", symbol),
+            ("lib.register_symbol", "amp.sch", sheet),
+            ("lib.register_schematic", "amp.sch", sheet),
+            ("lib.register_symbol", "bare.sym", no_pins),
+            ("lib.register_schematic", "bare.sch", sheet),
+        ] {
+            s.execute(cmd, &json!({ "name": name, "text": text }))?;
+        }
+        let out = s.execute("netlist.spice", &json!({}))?;
+        let text = out.get("spice").and_then(Value::as_str).unwrap_or_default();
+        for line in [
+            "x1 IN OUT amp\n",
+            "x2 IN OUT amp\n",
+            ".subckt amp A Y\n",
+            ".subckt bare\n",
+        ] {
+            assert!(text.contains(line), "{line}{text}");
+        }
+        Ok(())
+    }
 
     #[test]
     fn counts_wires_through_a_command() -> Result<(), EngineError> {
@@ -591,4 +724,48 @@ mod tests {
         assert_eq!(s.execute("sch.wire.count", &Value::Null)?, json!(2));
         Ok(())
     }
+
+    #[test]
+    fn loading_or_creating_a_document_drops_results_but_hierarchy_keeps_them()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let raw = b"Title: t\nDate: d\nPlotname: Transient Analysis\nFlags: real\nNo. Variables: 2\nNo. Points: 2\nVariables:\n\t0\ttime\ttime\n\t1\tv(a)\tvoltage\nValues:\n0\t0.0\n\t0.0\n1\t1.0e-3\n\t5.0\n";
+        let load_raw = json!({ "raw_base64": crate::base64::encode(raw), "log": "ok" });
+        let top = "v {xschem version=3.4.8}\nC {subcell.sym} 100 100 0 0 {name=x1}\n";
+
+        for (command, params) in [
+            ("doc.load", json!({ "text": "v {xschem version=3.4.8}\n" })),
+            ("doc.new", json!({})),
+        ] {
+            let mut s = Session::new();
+            s.execute(
+                "lib.register_schematic",
+                &json!({ "name": "subcell.sch", "text": "v {xschem version=3.4.8}\n" }),
+            )?;
+            s.execute("doc.load", &json!({ "text": top, "name": "top.sch" }))?;
+            s.execute("sim.load_raw", &load_raw)?;
+
+            s.execute("hier.descend", &json!({ "instance": "x1" }))?;
+            s.execute("hier.ascend", &Value::Null)?;
+            assert!(s.sim_dataset().is_some(), "hierarchy keeps results");
+
+            s.execute(command, &params)?;
+            assert!(s.sim_dataset().is_none(), "{command}");
+            assert!(s.sim_last_log().is_none(), "{command}");
+            assert!(s.sim_last_deck().is_none(), "{command}");
+            assert!(s.sim_last_raw_bytes().is_none(), "{command}");
+            assert!(!s.is_sim_stale(), "{command}");
+        }
+
+        // A load that fails leaves the old document and its results alone.
+        let mut s = Session::new();
+        s.execute("sim.load_raw", &load_raw)?;
+        assert!(s.execute("doc.load", &json!({ "text": "(" })).is_err());
+        assert!(s.sim_dataset().is_some());
+        Ok(())
+    }
 }
+
+#[cfg(test)]
+mod sheet_tests;
+
+mod sheet_files;

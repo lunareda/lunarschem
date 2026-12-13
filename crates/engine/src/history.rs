@@ -3,6 +3,7 @@
 //! non-destructive `edit.history.goto` timeline scrubbing (ADR 0005).
 
 use std::collections::{BTreeMap, VecDeque};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use ferroschem_core::{Document, Schematic};
 use serde_json::{Value, json};
@@ -16,9 +17,24 @@ pub const MAX_HISTORY_ENTRIES: usize = 128;
 /// Default total object budget across all retained snapshots per sheet.
 pub const MAX_HISTORY_OBJECTS: usize = 200_000;
 
+/// Names one history entry. A position in the timeline does not: it is used
+/// again after a reset, a cut redo tail or an eviction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct EntryId(u64);
+
+impl EntryId {
+    /// An id that no other entry of any history has.
+    #[must_use]
+    pub fn fresh() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        Self(NEXT.fetch_add(1, Ordering::Relaxed))
+    }
+}
+
 /// One immutable snapshot in a sheet's undo/history timeline.
 #[derive(Debug, Clone)]
 pub struct HistoryEntry {
+    pub id: EntryId,
     pub label: String,
     pub command_id: String,
     pub is_group: bool,
@@ -95,6 +111,12 @@ impl History {
     #[must_use]
     pub const fn entries(&self) -> &VecDeque<HistoryEntry> {
         &self.entries
+    }
+
+    /// Id of the current entry.
+    #[must_use]
+    pub fn current_id(&self) -> Option<EntryId> {
+        self.current().map(|entry| entry.id)
     }
 
     /// Push a new snapshot, truncating any redo tail beyond `cursor`, then evict oldest
@@ -198,6 +220,7 @@ impl Session {
         library_deltas: BTreeMap<String, (Schematic, Schematic)>,
     ) {
         self.history.push(HistoryEntry {
+            id: EntryId::fresh(),
             label: label.into(),
             command_id: command_id.into(),
             is_group,
@@ -344,6 +367,7 @@ mod tests {
             });
         }
         HistoryEntry {
+            id: EntryId::fresh(),
             label: label.to_owned(),
             command_id: "test.step".to_owned(),
             is_group: false,
@@ -453,3 +477,6 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod history_tests;

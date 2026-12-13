@@ -55,7 +55,7 @@ fn ai_panel_and_secret_requests_stay_absent_when_disabled() {
 
     assert!(!app.show_ai_features);
     app.toggle_assistant_panel();
-    assert!(!app.assistant.panel_open);
+    assert!(!app.panels.assistant.open);
 
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!(
@@ -76,7 +76,7 @@ fn ai_panel_and_secret_requests_stay_absent_when_disabled() {
     assert!(app.last_layout.registered_controls.contains("ai.panel"));
 
     app.set_show_ai_features(false);
-    assert!(!app.assistant.panel_open);
+    assert!(!app.panels.assistant.open);
     assert!(app.assistant.api_key_draft.is_empty());
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!(!app.last_layout.registered_controls.contains("ai.panel"));
@@ -102,7 +102,7 @@ fn assistant_panel_settings_review_toggle_and_secret_intents() -> Result<(), Str
         .copied()
         .ok_or("missing top.ai_assistant rect")?;
     click_at(&mut app, &ctx, top_ai_rect.center());
-    assert!(app.assistant.panel_open);
+    assert!(app.panels.assistant.open);
     assert!(app.last_layout.registered_controls.contains("ai.panel"));
     assert!(
         app.last_layout
@@ -161,6 +161,30 @@ fn assistant_panel_settings_review_toggle_and_secret_intents() -> Result<(), Str
         del_reqs.first(),
         Some(PlatformRequest::AssistantSecretDelete { .. })
     ));
+    Ok(())
+}
+
+#[test]
+fn send_while_api_key_is_loading_sends_nothing_and_keeps_the_draft() -> Result<(), String> {
+    let mut app = FerroSchemUi::new();
+    app.set_show_ai_features(true);
+    app.toggle_assistant_panel(); // queues AssistantSecretLoad; the key is not loaded yet
+    app.assistant.prompt_draft = "List nets".to_owned();
+
+    let err = app
+        .send_assistant_prompt()
+        .err()
+        .ok_or("send must fail while the key loads")?;
+    assert!(err.contains("still loading"), "{err}");
+    let reqs = app.drain_platform_requests();
+    assert!(
+        matches!(
+            reqs.as_slice(),
+            [PlatformRequest::AssistantSecretLoad { .. }]
+        ),
+        "no AssistantHttp may be queued: {reqs:?}"
+    );
+    assert_eq!(app.assistant.prompt_draft, "List nets");
     Ok(())
 }
 

@@ -6,7 +6,7 @@ Out of the box, `egui` 0.31 sets `Heading` to `18 px` and `Body` to `12.5 px`, w
 
 ## 2. Real Weight Contrast Under `egui` (`ui_bold` Family)
 
-In [`crates/ui-egui/src/typography.rs`](file:///Users/me/Workspace/GitHub_Repos/ferro-eda/ferroschem/crates/ui-egui/src/typography.rs), we bundle three SIL OFL-1.1 typefaces directly via `include_bytes!` alongside `egui`'s built-in `Ubuntu-Light` (`ClassicEgui`) and `Hack`:
+In [`crates/ui-egui/src/style/typography.rs`](../../crates/ui-egui/src/style/typography.rs), we bundle three SIL OFL-1.1 typefaces directly via `include_bytes!` alongside `egui`'s built-in `Ubuntu-Light` (`ClassicEgui`) and `Hack`:
 
 - `UiFontFamily`: `Inter` (default), `IbmPlexSans`, `JetBrainsMono`, `ClassicEgui`
 - `CodeFontFamily`: `JetBrainsMono` (default), `Hack`

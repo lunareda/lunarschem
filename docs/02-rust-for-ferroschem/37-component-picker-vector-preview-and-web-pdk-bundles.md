@@ -2,7 +2,7 @@
 
 In Phase 3A we built the layered engine catalog (`builtin_fundamentals()`, `SessionResolver`, `NativeLibraryProvider`, and `lib.*` commands). In **Phase 3B**, both desktop and browser users get the visual workflow around it:
 
-1. A searchable **Component Picker modal** (`[A]` or **Edit → Components [A]**) in `crates/ui-egui/src/component_picker.rs` with live `L1 render` vector previews and editable pre-placement template parameter overrides.
+1. A searchable **Component Picker modal** (`[A]` or **Edit → Components [A]**) in `crates/ui-egui/src/library/component_picker.rs` with live `L1 render` vector previews and editable pre-placement template parameter overrides.
 2. Host-agnostic **folder / PDK library import** via `PlatformRequest::ImportLibraryFolder`: native folder pickers (`rfd::pick_folder` + `NativeLibraryProvider::discover`) on desktop, and progressive directory picking (`showDirectoryPicker` with `<input webkitdirectory>` fallback) + `IndexedDB` persistence (`libraries_v1`) in `apps/ferroschem-web`.
 
 ---
@@ -12,7 +12,7 @@ In Phase 3A we built the layered engine catalog (`builtin_fundamentals()`, `Sess
 Real schematic capture tools separate **exploring a component** from **committing to placement**:
 
 - **Live Symbol & Pin Inspection:** Seeing how pins are numbered and oriented (`1 (in)`, `2 (out)`) plus reading the `SPICE` template format (`@name @@+ @@- V(@+ ,@-) * @GAIN`) tells the designer what a part actually models before dropping it on the sheet.
-- **Pre-placement Parameter Overrides (`R?` vs. `4.7k`):** Built-in symbols carry templates like `name=R? value=1k`. When a user wants to place three `4.7k` pull-up resistors in a row, editing `value` once in the Component Picker arms `ActiveTool::Place` with `prop_overrides = { "value": "4.7k" }` while **omitting** unchanged/empty `"name"` keys so `sch.instance.place` still auto-numbers `R2`, `R3`, `R4` (`build_placement_overrides` in `crates/ui-egui/src/component_picker.rs`).
+- **Pre-placement Parameter Overrides (`R?` vs. `4.7k`):** Built-in symbols carry templates like `name=R? value=1k`. When a user wants to place three `4.7k` pull-up resistors in a row, editing `value` once in the Component Picker arms `ActiveTool::Place` with `prop_overrides = { "value": "4.7k" }` while **omitting** unchanged/empty `"name"` keys so `sch.instance.place` still auto-numbers `R2`, `R3`, `R4` (`build_placement_overrides` in `crates/ui-egui/src/library/component_picker.rs`).
 - **Two Orthogonal Shortcuts (`[A]` vs. `[I]`):** `[I]` continues to enter `ActiveTool::Place` immediately for quick drop-repeat flows (keeping all existing quick-bar muscles intact), while `[A]` (or **Components [A]**) opens the searchable Component Picker modal. `Esc` closes the modal first before touching active canvas tools.
 
 ---

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Language- and format-agnostic inline expression evaluation port.
 
+use std::sync::Arc;
+
 use crate::{Instance, Symbol};
 
 /// Read-only circuit context supplied to an [`InlineEvaluator`].
@@ -22,4 +24,9 @@ pub trait InlineEvaluator {
 
     /// Evaluate inline expressions inside `input` within `ctx`.
     fn eval_inline(&mut self, input: &str, ctx: &EvalContext<'_>) -> Result<String, String>;
+
+    /// Text of a SPICE file that a subcircuit definition includes, when files can be read here.
+    fn read_include(&mut self, _path: &str) -> Option<Arc<str>> {
+        None
+    }
 }

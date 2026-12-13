@@ -26,8 +26,12 @@ mod edit_wire;
 mod erc;
 mod highlight;
 mod history;
+mod host;
+mod layout;
 pub mod library;
+mod lvs;
 mod make_symbol;
+mod pex;
 mod project;
 mod query;
 mod registry;
@@ -37,12 +41,14 @@ mod search;
 mod selection;
 mod sheet;
 mod sim;
+mod sim_live;
 mod sim_query;
+mod verify;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
-use ferroschem_core::{Document, Point, Properties, Schematic, SymbolResolver};
+use ferroschem_core::{Document, Point, Properties, Schematic};
 use ferroschem_render::MemoryLibrary;
 use ferroschem_sim::{AnalysisConfig, CornerSpec, SimBackend};
 use ferroschem_waveform::WaveformDataset;
@@ -56,10 +62,14 @@ pub use edit_clipboard::{MAX_CLIPBOARD_BYTES, document_snippet_anchor, parse_cli
 pub use edit_transform::{
     RubberbandMode, compose_group_transform, default_selection_pivot, preview_rubberband_wires,
 };
-pub use ferroschem_core::{expand_generator_ref, is_generator_ref, parse_generator_ref};
-pub use ferroschem_netlist::{ErcIssue, ErcReport, ErcSeverity};
+pub use ferroschem_core::{
+    expand_generator_ref, is_generator_ref, parse_generator_ref, static_symbol_ref,
+};
+pub use ferroschem_netlist::{ConnectivityDiagnostic, ErcIssue, ErcReport, ErcSeverity};
 pub use highlight::HIGHLIGHT_PALETTE_LEN;
-pub use history::{History, HistoryEntry, MAX_HISTORY_ENTRIES, MAX_HISTORY_OBJECTS};
+pub use history::{EntryId, History, HistoryEntry, MAX_HISTORY_ENTRIES, MAX_HISTORY_OBJECTS};
+pub use host::HostRequest;
+pub use layout::LoadedLayout;
 #[cfg(not(target_arch = "wasm32"))]
 pub use library::NativeLibraryProvider;
 pub use library::{
@@ -73,6 +83,7 @@ pub use registry::{CommandMeta, command_catalog};
 pub use review::{BatchStep, MAX_STAGED_PROPOSALS, StagedProposal};
 pub use search::FindMatch;
 pub use selection::{SelectionMode, SelectionSet};
+pub use sim::describe_connectivity;
 
 #[derive(Debug, thiserror::Error)]
 pub enum EngineError {
@@ -90,6 +101,8 @@ pub enum EngineError {
     Script(#[from] ferroschem_script::ScriptError),
     #[error("simulation error: {0}")]
     Sim(#[from] ferroschem_sim::SimError),
+    #[error("layout error: {0}")]
+    Verify(#[from] ferroschem_verify::VerifyError),
     #[error("waveform error: {0}")]
     Waveform(#[from] ferroschem_waveform::WaveformError),
 }
@@ -100,6 +113,10 @@ pub enum EngineError {
 pub struct Session {
     pub document: Document,
     pub document_name: Option<String>,
+    /// The file each subcircuit sheet was loaded from, by the name the
+    /// hierarchy uses for it. Kept by the host that read the files, which saves
+    /// an edited sheet back to the same file; no command reads or sets it.
+    pub sheet_sources: BTreeMap<String, String>,
     pub library: MemoryLibrary,
     external_symbols: MemoryLibrary,
     generator_scripts: BTreeMap<String, String>,
@@ -112,8 +129,14 @@ pub struct Session {
     next_highlight_color: u8,
     history: History,
     hierarchy_stack: Vec<sheet::HierarchyEntry>,
+    /// Library keys of child sheets left by ascending with edits that are in
+    /// no file yet (`sheet/sheet_files.rs`).
+    unsaved_sheets: BTreeSet<String>,
+    /// The entry at which the shown child sheet matched its file.
+    sheet_saved: Option<history::EntryId>,
     revision: u64,
     document_revision: u64,
+    document_generation: u64,
     in_batch: bool,
     in_script: bool,
     ai_review_before_apply: bool,
@@ -126,8 +149,17 @@ pub struct Session {
     sim_last_log: Option<String>,
     sim_last_raw_bytes: Option<Vec<u8>>,
     sim_document_revision: Option<u64>,
+    /// The loaded results are still arriving (`sim_live.rs`).
+    sim_live: bool,
     sim_backend: Option<Box<dyn SimBackend>>,
     script_runtime: ferroschem_script::ScriptRuntime,
+    /// Files and tools for `layout.*` and `verify.*`.
+    tool_host: Option<Arc<dyn ferroschem_verify::ToolHost>>,
+    layout: Option<LoadedLayout>,
+    verify_log: Option<String>,
+    layout_netlist: Option<String>,
+    /// Work left for the host, such as a layout reset (`host.rs`).
+    host_requests: Vec<HostRequest>,
 }
 
 impl Default for Session {
@@ -135,6 +167,7 @@ impl Default for Session {
         let document = Document::Schematic(Schematic::default());
         let selection = SelectionSet::default();
         let initial_entry = HistoryEntry {
+            id: EntryId::fresh(),
             label: "Empty".to_owned(),
             command_id: "session.init".to_owned(),
             is_group: false,
@@ -147,6 +180,7 @@ impl Default for Session {
         Self {
             document,
             document_name: None,
+            sheet_sources: BTreeMap::new(),
             library: MemoryLibrary::new(),
             external_symbols: MemoryLibrary::new(),
             generator_scripts: BTreeMap::new(),
@@ -159,8 +193,11 @@ impl Default for Session {
             next_highlight_color: 0,
             history: History::new(initial_entry),
             hierarchy_stack: Vec::new(),
+            unsaved_sheets: BTreeSet::new(),
+            sheet_saved: None,
             revision: 0,
             document_revision: 0,
+            document_generation: 0,
             in_batch: false,
             in_script: false,
             ai_review_before_apply: true,
@@ -173,8 +210,14 @@ impl Default for Session {
             sim_last_log: None,
             sim_last_raw_bytes: None,
             sim_document_revision: None,
+            sim_live: false,
             sim_backend: None,
             script_runtime: ferroschem_script::ScriptRuntime::new(),
+            tool_host: None,
+            layout: None,
+            verify_log: None,
+            layout_netlist: None,
+            host_requests: Vec::new(),
         }
     }
 }
@@ -190,6 +233,14 @@ impl Session {
     #[must_use]
     pub const fn revision(&self) -> u64 {
         self.revision
+    }
+
+    /// Counts the documents this session has held: bumped by `doc.load` and
+    /// `doc.new`, not by edits or by moving through the hierarchy. Work started
+    /// on an earlier generation belongs to a document that is gone.
+    #[must_use]
+    pub const fn document_generation(&self) -> u64 {
+        self.document_generation
     }
 
     /// Monotonic counter incremented only when `document` or active hierarchy changes
@@ -227,6 +278,12 @@ impl Session {
         self.bump_revision();
     }
 
+    /// Set the folders, first to last, where a file that an included cell names
+    /// without a full path is looked for.
+    pub fn set_include_dirs(&mut self, dirs: Vec<std::path::PathBuf>) {
+        self.script_runtime.include_dirs = dirs;
+    }
+
     /// Read-only view of the active canonical [`ferroschem_script::ProjectConfig`].
     #[must_use]
     pub const fn project_config(&self) -> &ferroschem_script::ProjectConfig {
@@ -239,7 +296,7 @@ impl Session {
         &self.script_runtime.loaded_sources
     }
 
-    /// Layered [`SymbolResolver`] checking `Project > External (PDK/User) > Built-in Fundamentals`.
+    /// Layered [`ferroschem_core::SymbolResolver`] checking `Project > External (PDK/User) > Built-in Fundamentals`.
     #[must_use]
     pub fn resolver(&self) -> SessionResolver<'_> {
         SessionResolver {
@@ -302,47 +359,10 @@ impl Session {
         attempted_schs: &mut BTreeSet<String>,
     ) -> bool {
         let mut loaded_any = false;
-        if let Some(explicit) = inst_props.get("schematic") {
-            if let Some(expanded) = ferroschem_core::expand_generator_ref(explicit, inst_props)
-                && attempted_schs.insert(expanded.clone())
-                && self.ensure_schematic_loaded(&expanded)
+        for candidate in self.subcircuit_candidates(inst_symbol, inst_props) {
+            if attempted_schs.insert(candidate.clone()) && self.ensure_schematic_loaded(&candidate)
             {
                 loaded_any = true;
-            }
-            if attempted_schs.insert(explicit.to_owned()) && self.ensure_schematic_loaded(explicit)
-            {
-                loaded_any = true;
-            }
-        }
-        if let Some(sym_sch) = self
-            .resolver()
-            .resolve_symbol(inst_symbol)
-            .and_then(|sym| sym.props.get("schematic").map(str::to_owned))
-        {
-            if let Some(expanded) = ferroschem_core::expand_generator_ref(&sym_sch, inst_props)
-                && attempted_schs.insert(expanded.clone())
-                && self.ensure_schematic_loaded(&expanded)
-            {
-                loaded_any = true;
-            }
-            if attempted_schs.insert(sym_sch.clone()) && self.ensure_schematic_loaded(&sym_sch) {
-                loaded_any = true;
-            }
-        }
-        let norm = inst_symbol.trim().replace('\\', "/");
-        let clean = norm.strip_prefix("./").unwrap_or(&norm);
-        if !clean.is_empty() && !ferroschem_core::is_generator_ref(clean) {
-            let stem = clean
-                .strip_suffix(".sym")
-                .or_else(|| clean.strip_suffix(".fsym"))
-                .unwrap_or(clean);
-            for ext in [".sch", ".fsch"] {
-                let candidate = format!("{stem}{ext}");
-                if attempted_schs.insert(candidate.clone())
-                    && self.ensure_schematic_loaded(&candidate)
-                {
-                    loaded_any = true;
-                }
             }
         }
         loaded_any
@@ -562,6 +582,11 @@ impl Session {
         self.sim_last_log.as_deref()
     }
 
+    /// Keep the output of a run that failed, so the log view shows why.
+    pub fn record_failed_run_log(&mut self, log: String) {
+        self.sim_last_log = Some(log);
+    }
+
     /// Read-only view of the SPICE deck prepared/executed by the latest simulation run.
     #[must_use]
     pub fn sim_last_deck(&self) -> Option<&str> {
@@ -688,6 +713,9 @@ impl Session {
             "doc.replace" => self.cmd_doc_replace(params),
             "doc.referenced_symbols" => Ok(self.cmd_doc_referenced_symbols()),
             "doc.instances" => Ok(self.cmd_doc_instances()),
+            "doc.sheets.unsaved" => Ok(self.cmd_doc_sheets_unsaved()),
+            "doc.sheets.mark_saved" => self.cmd_doc_sheets_mark_saved(params),
+            "doc.subcircuit_refs" => Ok(self.cmd_doc_subcircuit_refs()),
             "lib.register_symbol" => self.cmd_lib_register_symbol(params),
             "lib.register_schematic" => self.cmd_lib_register_schematic(params),
             "lib.register_generator" => self.cmd_lib_register_generator(params),
@@ -708,6 +736,7 @@ impl Session {
             "netlist.vhdl" => self.cmd_netlist_vhdl(params),
             "erc.run" => self.cmd_erc_run(params),
             "view.render" => self.cmd_view_render(params),
+            "ui.layout.reset" => Ok(self.cmd_ui_layout_reset()),
             "sel.get" => Ok(self.cmd_sel_get()),
             "sel.set" => self.cmd_sel_set(params),
             "sel.clear" => Ok(self.cmd_sel_clear()),
@@ -758,6 +787,8 @@ impl Session {
             "project.config.load_xschemrc" => self.cmd_project_config_load_xschemrc(params),
             "project.migrate_xschemrc" => self.cmd_project_migrate_xschemrc(params),
             "script.eval" => self.cmd_script_eval(params),
+            id if id.starts_with("layout.") => self.execute_layout(id, params),
+            id if id.starts_with("verify.") => self.execute_verify(id, params),
             other => Err(EngineError::UnknownCommand(other.to_owned())),
         }
     }

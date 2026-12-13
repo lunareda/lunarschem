@@ -11,7 +11,7 @@ use std::io::Cursor;
 use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect, Shape};
 use ferroschem_sim::{AnalysisMode, DEFAULT_DOWNSAMPLE_MAX_POINTS};
 use ferroschem_ui_egui::{
-    AppView, BodeDisplayMode, FerroSchemUi, PlatformRequest, RibbonTab, SimDelivery, SimRunStatus,
+    AppView, BodeDisplayMode, FerroSchemUi, PlatformRequest, SimDelivery, SimRunStatus,
     WaveformTraceConfig, WaveformViewMode, builtin_samples,
 };
 use ferroschem_waveform::{LineStyle, PlotTheme};
@@ -145,8 +145,8 @@ fn preset_pvt_and_trigger_run_corners_dispatch_sequentially_and_complete()
         .ok_or("missing divider_fsch sample")?;
     app.load_sample(divider);
     app.view = AppView::Workspace;
-    app.ribbon_tab = RibbonTab::Simulate;
-    app.sim_ui.drawer_open = true;
+    app.toolbar_menu.open = Some(ferroschem_ui_egui::ToolMenu::Simulate);
+    app.open_panel(ferroschem_ui_egui::PanelId::SimSetup);
     app.sim_ui.show_corners_section = true;
     app.sim_ui.mode = AnalysisMode::Tran;
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
@@ -372,7 +372,7 @@ fn corner_toggle_chips_color_by_corner_and_overlay_raw_button_work() -> Result<(
     let reqs = app.drain_platform_requests();
     assert!(matches!(
         reqs.as_slice(),
-        [PlatformRequest::ImportRawFile { append: true }]
+        [PlatformRequest::ImportRawFile { append: true, .. }]
     ));
     Ok(())
 }
@@ -406,7 +406,7 @@ fn smart_visual_encoding_distinguishes_single_vs_multi_trace_and_color_by_corner
     // 1 visible trace -> distinct palette colors per corner, Solid style.
     app.waveform_ui.panes[0].traces = vec![WaveformTraceConfig::new("v(vout)")];
     app.waveform_ui.color_by_corner = false;
-    let spec_single = ferroschem_ui_egui::waveform_paint::build_active_plot_spec(
+    let spec_single = ferroschem_ui_egui::waveform::paint::build_active_plot_spec(
         &ds,
         &app.waveform_ui,
         800,
@@ -430,7 +430,7 @@ fn smart_visual_encoding_distinguishes_single_vs_multi_trace_and_color_by_corner
         WaveformTraceConfig::new("v(vin)"),
         WaveformTraceConfig::new("v(vout)"),
     ];
-    let spec_multi = ferroschem_ui_egui::waveform_paint::build_active_plot_spec(
+    let spec_multi = ferroschem_ui_egui::waveform::paint::build_active_plot_spec(
         &ds,
         &app.waveform_ui,
         800,
@@ -457,7 +457,7 @@ fn smart_visual_encoding_distinguishes_single_vs_multi_trace_and_color_by_corner
 
     // Toggling `color_by_corner = true` switches 2+ traces to per-corner palette colors.
     app.waveform_ui.color_by_corner = true;
-    let spec_by_corner = ferroschem_ui_egui::waveform_paint::build_active_plot_spec(
+    let spec_by_corner = ferroschem_ui_egui::waveform::paint::build_active_plot_spec(
         &ds,
         &app.waveform_ui,
         800,
@@ -643,5 +643,114 @@ fn reconcile_reseeds_traces_on_disjoint_dataset_and_formats_multi_plot_status()
         }
         other => return Err(format!("expected Completed status, got {other:?}").into()),
     }
+    Ok(())
+}
+
+/// Two tabs, a three-corner sweep started in the first, which is returned.
+fn start_three_corners() -> Result<(FerroSchemUi, u64), Box<dyn Error>> {
+    let mut app = FerroSchemUi::new();
+    let divider = builtin_samples()
+        .iter()
+        .find(|s| s.id == "divider_fsch")
+        .ok_or("missing divider_fsch sample")?;
+    app.load_sample(divider);
+    let first = app.active_tab_id();
+    app.open_new_tab();
+    app.switch_tab(0);
+    app.sim_ui.corners = ferroschem_sim::default_pvt_corners();
+    app.sim_ui.mode = AnalysisMode::Tran;
+    app.trigger_run_corners();
+    Ok((app, first))
+}
+
+/// Answer the one queued run request.
+fn answer(app: &mut FerroSchemUi, outcome: Result<(), &str>) -> Result<(), Box<dyn Error>> {
+    let requests = app.drain_platform_requests();
+    let [PlatformRequest::RunSimulation { run_id, tab_id, .. }] = requests.as_slice() else {
+        return Err(format!("expected one run request, got {requests:?}").into());
+    };
+    let outcome = outcome.map_err(str::to_owned).map(|()| SimDelivery {
+        raw_bytes: make_tran_raw(6, 3.3, 1e-3),
+        log: "ok".to_owned(),
+        simulator_version: None,
+        duration_ms: Some(10),
+    });
+    app.deliver_sim_result(*run_id, *tab_id, outcome);
+    Ok(())
+}
+
+fn corner_names(app: &FerroSchemUi) -> Vec<String> {
+    app.session
+        .sim_dataset()
+        .map(|ds| ds.plots.iter().filter_map(|p| p.corner.clone()).collect())
+        .unwrap_or_default()
+}
+
+/// Everything a background run must leave alone.
+fn on_screen(app: &FerroSchemUi) -> String {
+    format!(
+        "{:?} {:?} {:?} {:?} {:?} {:?} {:?}",
+        app.active_tab_id(),
+        app.session.revision(),
+        app.sim_ui.status,
+        app.panels,
+        app.camera,
+        app.last_error(),
+        (app.selected_net.as_deref(), app.waveform_ui.panes.len()),
+    )
+}
+
+#[test]
+fn a_corner_sweep_finishes_in_a_background_tab() -> Result<(), Box<dyn Error>> {
+    let (mut app, first) = start_three_corners()?;
+    answer(&mut app, Ok(()))?;
+    assert!(app.switch_tab(1));
+    let before = on_screen(&app);
+    answer(&mut app, Ok(()))?;
+    answer(&mut app, Ok(()))?;
+    assert!(app.drain_platform_requests().is_empty());
+    assert_eq!(on_screen(&app), before);
+    assert!(app.session.sim_dataset().is_none());
+
+    assert!(app.switch_tab(0));
+    assert_eq!(app.active_tab_id(), first);
+    assert_eq!(corner_names(&app), ["tt", "ff", "ss"]);
+    assert_eq!(app.waveform_ui.overlay_plot_indices, [0, 1, 2]);
+    assert!(matches!(
+        &app.sim_ui.status,
+        SimRunStatus::Completed { summary, .. } if summary == "Completed 3 corners"
+    ));
+    Ok(())
+}
+
+#[test]
+fn a_failed_corner_in_a_background_tab_ends_the_sweep() -> Result<(), Box<dyn Error>> {
+    let (mut app, _) = start_three_corners()?;
+    answer(&mut app, Ok(()))?;
+    assert!(app.switch_tab(1));
+    answer(&mut app, Err("no convergence"))?;
+    assert!(app.drain_platform_requests().is_empty());
+    assert_eq!(app.last_error(), None);
+    assert!(app.switch_tab(0));
+    assert_eq!(corner_names(&app), ["tt"]);
+    assert!(matches!(
+        &app.sim_ui.status,
+        SimRunStatus::Failed { message } if message == "Corner `ff` failed: no convergence"
+    ));
+    Ok(())
+}
+
+#[test]
+fn a_queued_probe_is_plotted_when_a_background_run_finishes() -> Result<(), Box<dyn Error>> {
+    let (mut app, _) = start_three_corners()?;
+    app.probe_net("vout", false);
+    assert_eq!(app.sim_ui.pending_probes.len(), 1);
+    assert!(app.switch_tab(1));
+    for _ in 0..3 {
+        answer(&mut app, Ok(()))?;
+    }
+    assert!(app.switch_tab(0));
+    assert!(app.sim_ui.pending_probes.is_empty());
+    assert!(app.waveform_ui.contains_trace("v(vout)"));
     Ok(())
 }

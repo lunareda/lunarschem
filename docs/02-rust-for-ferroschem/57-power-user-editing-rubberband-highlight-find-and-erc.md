@@ -7,7 +7,7 @@
 > - [`crates/engine/src/highlight.rs`](../../crates/engine/src/highlight.rs) & [`crates/engine/src/sheet.rs`](../../crates/engine/src/sheet.rs) — multi-net color highlights (`net.highlight.*`), `hier.navigate`, & cross-sheet propagation
 > - [`crates/engine/src/search.rs`](../../crates/engine/src/search.rs) & [`crates/engine/src/history.rs`](../../crates/engine/src/history.rs) — `doc.find` / `doc.replace` + directional `library_deltas` cross-sheet undo
 > - [`crates/engine/src/erc.rs`](../../crates/engine/src/erc.rs) & [`apps/ferroschem-cli/src/erc.rs`](../../apps/ferroschem-cli/src/erc.rs) — `erc.run` & `ferroschem-cli erc`
-> - [`crates/ui-egui/src/{clipboard_ui,find_replace,erc_panel}.rs`](../../crates/ui-egui/src/clipboard_ui.rs) — Paste ghost, modal `Move [M]`, live rubberband preview, Find/Replace, & ERC Diagnostics UI
+> - [`crates/ui-egui/src/{canvas/clipboard,checks/find_replace,checks/erc}.rs`](../../crates/ui-egui/src/canvas/clipboard.rs) — Paste ghost, modal `Move [M]`, live rubberband preview, Find/Replace, & ERC Diagnostics UI
 
 ---
 
@@ -34,7 +34,7 @@ The rule in [`plan_rubberband_updates`](../../crates/engine/src/edit_transform.r
 Rather than writing separate rotation/mirror formulas for points, arcs, text, and instances, [`edit_transform.rs`](../../crates/engine/src/edit_transform.rs) reuses `L1 render`'s dihedral `D4` group (`Transform2d`):
 - Every rotation (`R`) and flip (`X`/`Y`/`Shift+F`) composes into a single `Transform2d(0, rot, flip)` via `Transform2d::compose`.
 - Single-instance selections default their pivot to `inst.pos` so `R`/`X`/`Y` rotates in-place; multi-object selections pivot around their bounding-box center.
-- `d4_to_move_params` in [`clipboard_ui.rs`](../../crates/ui-egui/src/clipboard_ui.rs) converts any composed `(Rotation, flip)` state back into `(rot_turns, flip_x, flip_y)` so pressing `R`, `X`, or `Y` in any order during `DragMove` or modal `Move [M]` matches the final `edit.move` commit bit-for-bit.
+- `d4_to_move_params` in [`canvas/clipboard.rs`](../../crates/ui-egui/src/canvas/clipboard.rs) converts any composed `(Rotation, flip)` state back into `(rot_turns, flip_x, flip_y)` so pressing `R`, `X`, or `Y` in any order during `DragMove` or modal `Move [M]` matches the final `edit.move` commit bit-for-bit.
 
 ---
 

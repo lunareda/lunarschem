@@ -6,7 +6,7 @@
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect};
 use ferroschem_core::{Point, Rotation};
-use ferroschem_ui_egui::{ActiveTool, FerroSchemUi, RibbonTab};
+use ferroschem_ui_egui::{ActiveTool, FerroSchemUi};
 use serde_json::{Value, json};
 
 fn default_input(width: f32, height: f32) -> RawInput {
@@ -66,7 +66,7 @@ fn copy_paste_across_tabs_and_modal_move_with_rotate_and_rubberband() -> Result<
     run_frame(&mut ui, &ctx, default_input(1280.0, 800.0));
 
     // Switch to Edit ribbon and verify Phase 4 buttons register.
-    ui.ribbon_tab = RibbonTab::Edit;
+    ui.toolbar_menu.open = Some(ferroschem_ui_egui::ToolMenu::Edit);
     run_frame(&mut ui, &ctx, default_input(1280.0, 800.0));
     assert!(
         ui.last_layout
@@ -168,7 +168,7 @@ fn inspect_ribbon_cross_sheet_highlight_find_replace_and_erc_jump() -> Result<()
         "v {xschem version=3.4.8}\nC {ipin.sym} 0 0 0 0 {name=p0 lab=VIN}\nC {sub.sym} 40 0 0 0 {name=Xsub}\nN 0 0 40 0 {lab=VIN}\n",
     )?;
 
-    ui.ribbon_tab = RibbonTab::Inspect;
+    ui.toolbar_menu.open = Some(ferroschem_ui_egui::ToolMenu::Inspect);
     run_frame(&mut ui, &ctx, default_input(1280.0, 800.0));
     assert!(
         ui.last_layout
@@ -190,7 +190,7 @@ fn inspect_ribbon_cross_sheet_highlight_find_replace_and_erc_jump() -> Result<()
 
     // Open Find & Replace, search across hierarchy, and verify jump descends into sub.sch.
     press_key(&mut ui, &ctx, Key::F, Modifiers::COMMAND);
-    assert!(ui.find_replace.open);
+    assert!(ui.panels.find.open);
     ui.find_replace.query = "47k".to_owned();
     ui.find_replace.scope_hierarchy = true;
     ui.run_find_query();

@@ -20,7 +20,7 @@ use crate::hdl::{
     extract_net_hdl_attrs, parse_spice_eng_number, sanitize_hdl_ident, split_bus_name,
 };
 use crate::spice_format::{
-    basename, eval_inline_if_needed, is_truthy, resolve_prop, symbol_cell_name,
+    basename, eval_inline_if_needed, instance_symbol_ref, is_truthy, resolve_prop, symbol_cell_name,
 };
 use crate::verilog_format::{
     VerilogFormatConfig, distribute_hdl_pin_nets, expand_instance_names, resolve_pin_name_with_eval,
@@ -631,7 +631,7 @@ fn format_vhdl_component_inst<'e>(
         return Ok(Vec::new());
     }
 
-    let comp_name = sanitize_hdl_ident(symbol_cell_name(&inst.symbol));
+    let comp_name = sanitize_hdl_ident(symbol_cell_name(&instance_symbol_ref(inst)));
     let generic_types = sym
         .props
         .get("generic_type")
@@ -648,7 +648,7 @@ fn format_vhdl_component_inst<'e>(
                 "spice_ignore"
                     | "vhdl_ignore"
                     | "tedax_ignore"
-                    | "spectre_ignore"
+                    | "spectre_ignore" // brand-check: allow (xschem format key)
                     | "verilog_ignore"
             )
         {
@@ -879,11 +879,15 @@ fn resolve_vhdl_token(
             return;
         }
         "symname" => {
-            out.push_str(&sanitize_hdl_ident(symbol_cell_name(&ctx.inst.symbol)));
+            out.push_str(&sanitize_hdl_ident(symbol_cell_name(&instance_symbol_ref(
+                ctx.inst,
+            ))));
             return;
         }
         "symname_ext" => {
-            out.push_str(&sanitize_hdl_ident(basename(&ctx.inst.symbol)));
+            out.push_str(&sanitize_hdl_ident(basename(&instance_symbol_ref(
+                ctx.inst,
+            ))));
             return;
         }
         "schname" => {

@@ -45,6 +45,7 @@ hierarchy editing, M4 command scope, and the UI icon/command-palette system.
   `History` + `SelectionSet` for the child sheet.
 - Ascending (`hier.ascend`) writes the edited child `Schematic` back into `Session::library` under
   its resolved key before restoring the parent's snapshot, selection, and undo stack.
+- Saving: each subcircuit sheet is written to its own file, never into the parent's (ADR 0015).
 
 ### 5. M4 Scope: Schematic Editing First
 - M4 focuses on Schematic editing (`sch.wire.*`, `sch.instance.*` with `template=` seeding and

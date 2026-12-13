@@ -20,16 +20,16 @@ An xschem `.sch` or `.sym` file is a sequence of plain-text records. Each record
 | Xschem Tag | Meaning in Xschem | How `ferroschem-core` Models It |
 |---|---|---|
 | `v` | File version & header comment / license block | `Symbol::comment` / `Schematic::comment` (`String`) |
-| `K` | Global symbol / schematic `key=value` attributes (`type`, `format`, `template`) | `Symbol::props` / `Schematic::props` ([`Properties`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/core/src/props.rs#L19-L21)) |
-| `G`, `V`, `S`, `F`, `E` | Top-level HDL / simulator blocks (VHDL, Verilog, SPICE, a second simulator, tEDAx) | `Symbol::netlist_blocks` / `Schematic::netlist_blocks` ([`Properties`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/core/src/props.rs#L19-L21)) |
-| `L` | **Line** segment on an integer layer (`0..N`) | [`Line`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/core/src/graphics.rs#L36-L42) with semantic [`LayerRole`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/core/src/graphics.rs#L14-L32) |
-| `B` (layer ≠ 5) | **Box (Rectangle)** on a cosmetic layer | [`Rect`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/core/src/graphics.rs#L45-L51) with semantic [`LayerRole`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/core/src/graphics.rs#L14-L32) |
-| `B 5 ...` | **Box on Layer 5 (`PINLAYER`)** = Electrical Pin! | First-class [`Pin`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/core/src/document.rs#L52-L64) on [`Symbol::pins`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/core/src/document.rs#L133) |
-| `A` | **Arc / Circle** on a layer | [`Arc`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/core/src/graphics.rs#L54-L62) |
-| `P` | **Polygon / Polyline** on a layer | [`Polygon`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/core/src/graphics.rs#L65-L70) |
-| `T` | **Text** label | [`Text`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/core/src/graphics.rs#L73-L84) |
-| `N` | **Electrical Wire** segment | [`Wire`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/core/src/document.rs#L91-L96) on [`Schematic::wires`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/core/src/document.rs#L148) |
-| `C` | **Component Instance** (places a `.sym`) | [`Instance`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/core/src/document.rs#L107-L118) on [`Schematic::instances`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/core/src/document.rs#L150) |
+| `K` | Global symbol / schematic `key=value` attributes (`type`, `format`, `template`) | `Symbol::props` / `Schematic::props` ([`Properties`](../../crates/core/src/props.rs#L19-L21)) |
+| `G`, `V`, `S`, `F`, `E` | Top-level HDL / simulator blocks (VHDL, Verilog, SPICE, a commercial simulator's netlist, tEDAx) | `Symbol::netlist_blocks` / `Schematic::netlist_blocks` ([`Properties`](../../crates/core/src/props.rs#L19-L21)) |
+| `L` | **Line** segment on an integer layer (`0..N`) | [`Line`](../../crates/core/src/graphics.rs#L36-L42) with semantic [`LayerRole`](../../crates/core/src/graphics.rs#L14-L32) |
+| `B` (layer ≠ 5) | **Box (Rectangle)** on a cosmetic layer | [`Rect`](../../crates/core/src/graphics.rs#L45-L51) with semantic [`LayerRole`](../../crates/core/src/graphics.rs#L14-L32) |
+| `B 5 ...` | **Box on Layer 5 (`PINLAYER`)** = Electrical Pin! | First-class [`Pin`](../../crates/core/src/document.rs#L52-L64) on [`Symbol::pins`](../../crates/core/src/document.rs#L133) |
+| `A` | **Arc / Circle** on a layer | [`Arc`](../../crates/core/src/graphics.rs#L54-L62) |
+| `P` | **Polygon / Polyline** on a layer | [`Polygon`](../../crates/core/src/graphics.rs#L65-L70) |
+| `T` | **Text** label | [`Text`](../../crates/core/src/graphics.rs#L73-L84) |
+| `N` | **Electrical Wire** segment | [`Wire`](../../crates/core/src/document.rs#L91-L96) on [`Schematic::wires`](../../crates/core/src/document.rs#L148) |
+| `C` | **Component Instance** (places a `.sym`) | [`Instance`](../../crates/core/src/document.rs#L107-L118) on [`Schematic::instances`](../../crates/core/src/document.rs#L150) |
 | `[`...`]` | Optional inline embedded symbol definition | `Instance::embedded_symbol: Option<Symbol>` |
 
 ---
@@ -64,11 +64,11 @@ T {@value} 15 -6.25 0 0 0.2 0.2 {}
 
 Look closely at how xschem encodes things vs. how `ferroschem-core` cleans them up:
 
-1. **Pins (`B 5 ...` → [`Pin`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/core/src/document.rs#L48-L60)):**
+1. **Pins (`B 5 ...` → [`Pin`](../../crates/core/src/document.rs#L48-L60)):**
    - In xschem, there is no `PIN` tag—a pin is a `B` (Box) on magic layer `5` (`B 5 -2.5 -32.5 2.5 -27.5 {name=P dir=inout ...}`).
-   - When our `format::xschem` parser reads a `.sym`, it converts every `B 5` record into a first-class [`Pin`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/core/src/document.rs#L48-L60) with `name: "P"`, `dir: PinDirection::InOut`, `pos: Point::new(0.0, -30.0)` (the center of the box), and `size: Point::new(5.0, 5.0)`.
-   - When saving back to `.sym`, [`Pin::bounds()`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/core/src/document.rs#L74-L82) reconstructs the exact `-2.5 -32.5 2.5 -27.5` box coordinates!
-2. **Layers (`4`, `13`, `15`, `17` → [`LayerRole`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/core/src/graphics.rs#L14-L34)):**
+   - When our `format::xschem` parser reads a `.sym`, it converts every `B 5` record into a first-class [`Pin`](../../crates/core/src/document.rs#L48-L60) with `name: "P"`, `dir: PinDirection::InOut`, `pos: Point::new(0.0, -30.0)` (the center of the box), and `size: Point::new(5.0, 5.0)`.
+   - When saving back to `.sym`, [`Pin::bounds()`](../../crates/core/src/document.rs#L74-L82) reconstructs the exact `-2.5 -32.5 2.5 -27.5` box coordinates!
+2. **Layers (`4`, `13`, `15`, `17` → [`LayerRole`](../../crates/core/src/graphics.rs#L14-L34)):**
    - Xschem uses integer color indices (`4` = symbol body, `13` = pin numbers, `15` = net names, `17` = simulation annotations).
    - `ferroschem-core` maps these to semantic variants (`LayerRole::SymbolBody`, `LayerRole::PinAnnotation`, etc.), while any custom layer number maps to `LayerRole::Custom(n)` so nothing is ever lost.
 
@@ -82,8 +82,8 @@ C {res.sym} 440 -190 0 0 {name=Re value=2.158 footprint=1206 device=resistor m=1
 C {res.sym} 190 -380 3 1 {name=Rbx value="3.723" footprint=1206 device=resistor m=1}
 ```
 
-- **Wires (`N`):** `N <x1> <y1> <x2> <y2> {<props>}` → [`Wire`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/core/src/document.rs#L87-L92).
-- **Component Instances (`C`):** `C {<symbol>} <x> <y> <rot> <flip> {<props>}` → [`Instance`](file:///Users/me/Workspace/GitHub_Repos/ferroeda/ferroschem/crates/core/src/document.rs#L103-L114).
+- **Wires (`N`):** `N <x1> <y1> <x2> <y2> {<props>}` → [`Wire`](../../crates/core/src/document.rs#L87-L92).
+- **Component Instances (`C`):** `C {<symbol>} <x> <y> <rot> <flip> {<props>}` → [`Instance`](../../crates/core/src/document.rs#L103-L114).
 
 ---
 

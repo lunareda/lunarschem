@@ -21,16 +21,16 @@ On Desktop (`apps/ferroschem-desktop/src/sim_host.rs`), `DesktopSimHost::dispatc
 
 ## 2. One Reusable Widget, Three Layouts (`DockedBottom`, `Floating`, `FullPage`)
 
-`crates/ui-egui/src/waveform_viewer.rs` renders one shared `show_waveform_contents` inside three distinct `egui` containers:
+`crates/ui-egui/src/waveform/viewer.rs` renders one shared `show_waveform_contents` inside three distinct `egui` containers:
 - **`DockedBottom`:** `egui::TopBottomPanel::bottom("waveform_docked_panel").resizable(true)` rendered *before* `CentralPanel`, so the schematic canvas automatically shrinks above it without overlapping `show_bottom_nav_pill`.
 - **`Floating`:** `egui::Window::new("FerroWave — Waveform Viewer")` floating over the canvas.
 - **`FullPage`:** `egui::CentralPanel` replacing the schematic canvas below `TopAppBar` for deep multi-pane inspection.
 
-Inside `crates/ui-egui/src/waveform_paint.rs`, `paint_waveform_canvas` delegates all layout, min-max decimation, nice linear/log-10 axis ticks, and automatic complex Bode Magnitude (`dB`) + Phase (`deg`) splitting to `ferroschem_waveform::build_plot_layout`, then paints the resulting `PlotLayout` into `egui::Painter`. Pointer handlers map screen X back into linear or `log10` domain coordinates (`domain_x_at_screen`) for cursor-anchored scroll zoom, horizontal drag pan, `Shift+drag` box zoom, and draggable A/B cursors.
+Inside `crates/ui-egui/src/waveform/paint.rs`, `paint_waveform_canvas` delegates all layout, min-max decimation, nice linear/log-10 axis ticks, and automatic complex Bode Magnitude (`dB`) + Phase (`deg`) splitting to `ferroschem_waveform::build_plot_layout`, then paints the resulting `PlotLayout` into `egui::Painter`. Pointer handlers map screen X back into linear or `log10` domain coordinates (`domain_x_at_screen`) for cursor-anchored scroll zoom, horizontal drag pan, `Shift+drag` box zoom, and draggable A/B cursors.
 
 ---
 
 ## 3. Canvas Probing (`Probe [P]`) & DC Operating-Point Badges
 
-- **`ActiveTool::Probe` (`[P]`):** `crates/ui-egui/src/canvas.rs` resolves `HitTarget::Wire` (via `connectivity.wire_to_net`) and `HitTarget::Instance` (via `connectivity.ports` or nearest `connectivity.pin_to_net` pin) into a net name. Hovering paints every wire on that net with a glowing probe highlight and a `V(<net>)` badge (`paint_probed_net_highlight`); clicking toggles `V(<net>)` in the Waveform Viewer (auto-opening `DockedBottom` if closed), and `Shift+Click` adds a new stacked pane.
+- **`ActiveTool::Probe` (`[P]`):** `crates/ui-egui/src/canvas/mod.rs` resolves `HitTarget::Wire` (via `connectivity.wire_to_net`) and `HitTarget::Instance` (via `connectivity.ports` or nearest `connectivity.pin_to_net` pin) into a net name. Hovering paints every wire on that net with a glowing probe highlight and a `V(<net>)` badge (`paint_probed_net_highlight`); clicking toggles `V(<net>)` when the Waveforms plot is on screen. When it is not (closed, behind another dock tab, a collapsed card, a background tab, or waiting for results), the click only ever adds: a trace already plotted is kept and its pane becomes the active one. Differential, current and power probes follow the same rule; the viewer's Signals list always toggles. `Shift+Click` adds a new stacked pane.
 - **DC Operating-Point Badges (`LayerRole::SimAnnotation`):** `compute_op_badges` queries `Session::execute("sim.op.summary", ...)` (cached by `session.revision()`), matches `node_voltages` against `connectivity.nets`, filters unnamed `#netN` nodes by default, formats voltages with `ferroschem_waveform::format_si(v, "V", 3)`, and prefixes `~` when `session.is_sim_stale()` is `true`. Visibility follows both the `Simulate` ribbon `OP` toggle and the `Browser` `Sim Back-Annotation` layer toggle.

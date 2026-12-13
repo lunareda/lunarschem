@@ -1,0 +1,677 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Top-level [`FerroSchemUi`] controller synchronizing interactive canvas tools,
+//! `L2` `SelectionSet`, bounded `History`, and `Session::revision()`.
+
+pub mod actions;
+pub mod appearance;
+mod auto_fit;
+pub(crate) mod canvas_windows;
+pub(crate) mod document_panels;
+pub(crate) mod escape;
+mod frame;
+mod host_status;
+mod layout;
+pub(crate) mod notices;
+mod open;
+pub mod pinned;
+mod recents;
+pub mod saving;
+pub(crate) mod shortcuts;
+pub mod startup;
+pub mod tabs;
+pub mod types;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use egui::Rect;
+use ferroschem_core::{Document, LayerRole, Point, Symbol};
+use ferroschem_engine::{EntryId, LibraryProvider, SelectionSet, Session};
+use ferroschem_render::{Camera2d, IndexedScene, PalettePreset};
+use serde_json::{Value, json};
+
+use crate::app::canvas_windows::CanvasWindow;
+use crate::app::escape::TextFocus;
+use crate::app::pinned::{Loan, PinnedPanel};
+use crate::app::saving::PendingSave;
+use crate::app::tabs::{PendingTabClose, PlatformRequest, TabSlot};
+pub use crate::app::types::{
+    ActiveTool, AppView, CanvasPerfStats, DragAction, DragMoveState, HomeSection,
+    HostEnvironmentStatus, HostRuntimeKind, NavigationConfig, NavigationPreset,
+    NetlistExportFormat, NetlistPreviewState, PersistenceStatus, PlaceToolState, PythonRunStatus,
+    PythonRunnerUiState, PythonScriptDelivery, RecentDocEntry, ShellLayoutSnapshot,
+    SymbolDrawState, ToolMenu, ToolProbeStatus, ToolbarMenuState, UiConnectivityCache,
+    UiNetDetails, UiNetSummary, UiPinNet, UiPinRef, UiPortSummary, WaveformViewMode,
+    WebBridgeHealth, WebSimBackendMode, WebSimConfig, WireDrawState, WireElbowMode,
+};
+use crate::assistant::panel::AssistantUiState;
+use crate::canvas::HitTarget;
+use crate::canvas::clipboard::{PasteToolState, UiRubberbandMode};
+use crate::canvas::probe::ProbeDiffDrag;
+use crate::checks::erc::ErcPanelState;
+use crate::checks::find_replace::FindReplaceState;
+use crate::components::panel::{FloatingId, PanelId, PanelLayout, WindowGeometry};
+use crate::components::toast::ToastStack;
+use crate::home::samples::{BuiltinSample, builtin_samples};
+use crate::home::thumbs::HomeUiState;
+use crate::inspector::symbol::{SymbolInspectorDrafts, sync_symbol_inspector_drafts};
+use crate::library::component_picker::ComponentPickerState;
+use crate::script::console::ScriptConsoleUiState;
+use crate::shell::auto_collapse::SideDocks;
+use crate::sim::panel::SimUiState;
+use crate::style::theme::UiThemeId;
+use crate::style::typography::TypographyConfig;
+use crate::waveform::state::WaveformUiState;
+
+pub(crate) type SceneCacheKey = (u64, PalettePreset, bool, bool);
+
+/// Complete framework-hosted `egui` viewer & editor state shared by desktop (`eframe`),
+/// web (`wasm32`), and Tier 2 headless `egui::Context` tests.
+pub struct FerroSchemUi {
+    pub session: Session,
+    pub source_path: Option<String>,
+    /// History entry the file holds; `None` when no entry does.
+    pub saved_entry: Option<EntryId>,
+    pub view: AppView,
+    pub home_section: HomeSection,
+    /// Open toolbar menu, for this window.
+    pub toolbar_menu: ToolbarMenuState,
+    /// Quick bar tools and toolbar state, kept with the saved layout.
+    pub toolbar_prefs: crate::shell::toolbar_prefs::ToolbarPrefs,
+    pub active_tool: ActiveTool,
+    pub wire_draw: WireDrawState,
+    pub place_tool: PlaceToolState,
+    pub paste_tool: Option<PasteToolState>,
+    pub clipboard_snippet: Option<String>,
+    pub rubberband_mode: UiRubberbandMode,
+    pub symbol_draw: SymbolDrawState,
+    pub drag_move: Option<DragMoveState>,
+    pub probe_diff_drag: Option<ProbeDiffDrag>,
+    pub theme_id: UiThemeId,
+    /// The canvas palette in use: the override, or the theme's own.
+    pub palette_preset: PalettePreset,
+    /// A palette picked in place of the theme's own; `None` follows the theme.
+    pub palette_override: Option<PalettePreset>,
+    pub typography: TypographyConfig,
+    pub camera: Camera2d,
+    pub show_grid: bool,
+    pub show_pins: bool,
+    pub show_hidden_text: bool,
+    pub grid_spacing: f64,
+    pub navigation: NavigationConfig,
+    pub hidden_layers: Vec<LayerRole>,
+    pub layer_drag_target: Option<bool>,
+    pub show_ai_features: bool,
+    pub assistant: AssistantUiState,
+    pub hovered_world: Option<Point>,
+    pub hovered_hit: HitTarget,
+    pub marquee_anchor: Option<Point>,
+    pub find_replace: FindReplaceState,
+    pub erc_panel: ErcPanelState,
+    pub(crate) text_focus: Option<TextFocus>,
+    /// A menu was open when the last frame ended.
+    pub(crate) menu_open: bool,
+    /// A pointer button was down in the last frame.
+    pub(crate) pointer_held: bool,
+    pub command_palette_open: bool,
+    pub command_palette_focus_pending: bool,
+    /// Row picked with the arrow keys in the command palette.
+    pub command_palette_selected: Option<usize>,
+    pub command_palette_query: String,
+    /// The floating Preferences panel over the workspace is open.
+    pub preferences_open: bool,
+    /// Commands run from the palette this session, newest first.
+    pub command_palette_recent: Vec<String>,
+    /// The host draws the menus in the system menu bar.
+    pub(crate) native_menu_bar: bool,
+    /// Commands chosen in the system menu bar, run on the next frame.
+    pub(crate) native_commands: Vec<String>,
+    pub component_picker: ComponentPickerState,
+    pub inspector_prop_drafts: BTreeMap<String, String>,
+    pub inspector_new_key: String,
+    pub inspector_new_value: String,
+    pub connectivity: Option<UiConnectivityCache>,
+    pub selected_net: Option<String>,
+    pub inspected_net: Option<UiNetDetails>,
+    /// Open / collapsed / position of every workspace panel.
+    pub panels: PanelLayout,
+    /// Copies of panels that stay with one document each.
+    pub(crate) pinned: Vec<PinnedPanel>,
+    pub(crate) next_pinned_key: u64,
+    /// Set while a pinned panel is being drawn.
+    pub(crate) loan: Option<Loan>,
+    /// Documents shown in OS windows of their own.
+    pub(crate) canvas_windows: Vec<CanvasWindow>,
+    /// The tab whose schematic window is being drawn.
+    pub(crate) canvas_window: Option<u64>,
+    /// The schematic window that had keyboard focus when last drawn.
+    pub(crate) focused_canvas_window: Option<u64>,
+    /// The axis dialog that takes Enter this frame.
+    pub(crate) front_dialog: Option<FloatingId>,
+    /// The OS windows of panels now open, with what each was created with.
+    pub(crate) open_windows: BTreeMap<FloatingId, WindowGeometry>,
+    /// Where each document's own panel window was last seen.
+    pub(crate) document_geometry: BTreeMap<(u64, PanelId), WindowGeometry>,
+    /// The panel window that had keyboard focus when last drawn.
+    pub(crate) focused_window: Option<FloatingId>,
+    /// Panel windows that were minimized when last drawn.
+    pub(crate) minimized_windows: BTreeSet<FloatingId>,
+    /// Panel windows that drew an open menu or popup in their last frame.
+    pub(crate) popup_windows: BTreeSet<FloatingId>,
+    /// What collapsing side cards for the docks has to undo.
+    pub(crate) side_docks: SideDocks,
+    pub netlist_preview: NetlistPreviewState,
+    pub auto_fit_on_sim: bool,
+    /// Show the hint with first actions over an empty document.
+    pub empty_canvas_hint: bool,
+    /// Dock the pill's items in a bar across the bottom of the window.
+    pub status_bar: bool,
+    /// Which layout the app opens with.
+    pub startup_layout: crate::app::startup::StartupLayout,
+    pub sim_ui: SimUiState,
+    /// Shared by every tab.
+    pub(crate) next_sim_run_id: u64,
+    pub web_sim: Option<WebSimConfig>,
+    pub python_runner: PythonRunnerUiState,
+    pub script_console: ScriptConsoleUiState,
+    pub waveform_ui: WaveformUiState,
+    /// Saved waveform views per design path (phase 8), kept in the app's settings.
+    pub waveform_views: std::collections::BTreeMap<String, crate::waveform::view::WaveformView>,
+    pub recent_docs: Vec<RecentDocEntry>,
+    /// The host's clock in Unix seconds, for when a recent file was opened.
+    /// The default returns 0 (unknown); hosts set their own.
+    pub clock: fn() -> u64,
+    /// The Home menu is folded to an icon rail (kept in the saved layout).
+    pub home_menu_collapsed: bool,
+    pub persistence_status: Option<PersistenceStatus>,
+    pub env_status: HostEnvironmentStatus,
+    pub(crate) home_ui: HomeUiState,
+    /// Every message shown to the user.
+    pub toasts: ToastStack,
+    pub last_layout: ShellLayoutSnapshot,
+    pub last_canvas_stats: CanvasPerfStats,
+    pub(crate) cached_revision: Option<u64>,
+    pub(crate) scene_cache: Option<(SceneCacheKey, Arc<IndexedScene>)>,
+    pub(crate) inspector_draft_key: Option<(u64, SelectionSet)>,
+    pub(crate) symbol_inspector_drafts: SymbolInspectorDrafts,
+    pub(crate) edited_symbols: BTreeMap<String, Symbol>,
+    pub(crate) pending_fit: bool,
+    pub(crate) fit_settle: Option<auto_fit::FitSettle>,
+    pub(crate) refit_on_viewport_change: bool,
+    /// The canvas the schematic was last fitted to.
+    pub(crate) fitted_canvas: Option<Rect>,
+    pub(crate) last_narrow_viewport: bool,
+    pub(crate) active_tab_id: u64,
+    pub(crate) tabs: Vec<TabSlot>,
+    pub(crate) active_tab: usize,
+    pub(crate) next_tab_id: u64,
+    pub pending_tab_close: Option<PendingTabClose>,
+    /// Saves the host has not answered yet, by tab id.
+    pub(crate) pending_saves: BTreeMap<u64, PendingSave>,
+    pub(crate) next_save_id: u64,
+    /// Enter was pressed for the blocking dialog this frame.
+    pub(crate) dialog_enter: bool,
+    pub(crate) platform_requests: Vec<PlatformRequest>,
+    pub(crate) library_provider: Option<Arc<dyn LibraryProvider>>,
+    pub(crate) pdk_vars_override: BTreeMap<String, String>,
+}
+
+impl Default for FerroSchemUi {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl FerroSchemUi {
+    /// Construct a viewer initialized with the first curated built-in sample in Workspace view.
+    #[must_use]
+    pub fn new() -> Self {
+        let mut ui = Self::empty();
+        if let Some(first) = builtin_samples().first() {
+            ui.load_sample(first);
+        }
+        ui
+    }
+
+    /// Construct a viewer starting on the Start/Home gallery page.
+    #[must_use]
+    pub fn new_on_home() -> Self {
+        let mut ui = Self::new();
+        ui.view = AppView::Home;
+        ui
+    }
+
+    fn empty() -> Self {
+        let session = Session::new();
+        let saved_entry = session.history().current_id();
+        Self {
+            session,
+            source_path: None,
+            saved_entry,
+            view: AppView::Workspace,
+            home_section: HomeSection::Start,
+            toolbar_menu: ToolbarMenuState::default(),
+            toolbar_prefs: crate::shell::toolbar_prefs::ToolbarPrefs::default(),
+            active_tool: ActiveTool::Select,
+            wire_draw: WireDrawState::default(),
+            place_tool: PlaceToolState::default(),
+            paste_tool: None,
+            clipboard_snippet: None,
+            rubberband_mode: UiRubberbandMode::Orthogonal,
+            symbol_draw: SymbolDrawState::default(),
+            drag_move: None,
+            probe_diff_drag: None,
+            theme_id: UiThemeId::default(),
+            palette_preset: UiThemeId::default().canvas_palette(),
+            palette_override: None,
+            typography: TypographyConfig::default(),
+            camera: Camera2d::default(),
+            show_grid: true,
+            show_pins: true,
+            show_hidden_text: false,
+            grid_spacing: 10.0,
+            navigation: NavigationConfig::default(),
+            hidden_layers: Vec::new(),
+            layer_drag_target: None,
+            show_ai_features: false,
+            assistant: AssistantUiState::default(),
+            hovered_world: None,
+            hovered_hit: HitTarget::None,
+            marquee_anchor: None,
+            find_replace: FindReplaceState::default(),
+            erc_panel: ErcPanelState::default(),
+            text_focus: None,
+            menu_open: false,
+            pointer_held: false,
+            command_palette_open: false,
+            command_palette_focus_pending: false,
+            command_palette_selected: None,
+            command_palette_recent: Vec::new(),
+            native_menu_bar: false,
+            native_commands: Vec::new(),
+            preferences_open: false,
+            command_palette_query: String::new(),
+            component_picker: ComponentPickerState::default(),
+            inspector_prop_drafts: BTreeMap::new(),
+            inspector_new_key: String::new(),
+            inspector_new_value: String::new(),
+            connectivity: None,
+            selected_net: None,
+            inspected_net: None,
+            panels: PanelLayout::default(),
+            pinned: Vec::new(),
+            next_pinned_key: 1,
+            loan: None,
+            canvas_windows: Vec::new(),
+            canvas_window: None,
+            focused_canvas_window: None,
+            front_dialog: None,
+            open_windows: BTreeMap::new(),
+            document_geometry: BTreeMap::new(),
+            minimized_windows: BTreeSet::new(),
+            popup_windows: BTreeSet::new(),
+            focused_window: None,
+            side_docks: SideDocks::default(),
+            netlist_preview: NetlistPreviewState::default(),
+            auto_fit_on_sim: true,
+            empty_canvas_hint: true,
+            status_bar: false,
+            startup_layout: crate::app::startup::StartupLayout::default(),
+            sim_ui: SimUiState::default(),
+            next_sim_run_id: 1,
+            web_sim: None,
+            python_runner: PythonRunnerUiState::default(),
+            script_console: ScriptConsoleUiState::default(),
+            waveform_ui: WaveformUiState::default(),
+            waveform_views: std::collections::BTreeMap::new(),
+            recent_docs: Vec::new(),
+            clock: || 0,
+            home_menu_collapsed: false,
+            persistence_status: None,
+            env_status: HostEnvironmentStatus::desktop_initial(),
+            home_ui: HomeUiState::default(),
+            toasts: ToastStack::default(),
+            last_layout: ShellLayoutSnapshot::default(),
+            last_canvas_stats: CanvasPerfStats::default(),
+            cached_revision: None,
+            scene_cache: None,
+            inspector_draft_key: None,
+            symbol_inspector_drafts: SymbolInspectorDrafts::default(),
+            edited_symbols: BTreeMap::new(),
+            pending_fit: true,
+            fit_settle: None,
+            refit_on_viewport_change: true,
+            fitted_canvas: None,
+            last_narrow_viewport: false,
+            active_tab_id: 1,
+            tabs: vec![TabSlot::Active { id: 1 }],
+            active_tab: 0,
+            next_tab_id: 2,
+            pending_tab_close: None,
+            pending_saves: BTreeMap::new(),
+            next_save_id: 1,
+            dialog_enter: false,
+            platform_requests: Vec::new(),
+            library_provider: None,
+            pdk_vars_override: BTreeMap::new(),
+        }
+    }
+
+    /// Attach or clear an external library provider (PDKs / user dirs) across all open and future tabs.
+    pub fn set_library_provider(&mut self, provider: Option<Arc<dyn LibraryProvider>>) {
+        self.library_provider = provider.clone();
+        self.session.set_library_provider(provider.clone());
+        if !self.pdk_vars_override.is_empty() {
+            self.session.sync_pdk_vars(&self.pdk_vars_override, true);
+        }
+        self.scene_cache = None;
+        for slot in &mut self.tabs {
+            if let TabSlot::Inactive(tab) = slot {
+                tab.session.set_library_provider(provider.clone());
+                if !self.pdk_vars_override.is_empty() {
+                    tab.session.sync_pdk_vars(&self.pdk_vars_override, true);
+                }
+            }
+        }
+        self.component_picker.invalidate_cache();
+        self.cached_revision = None;
+        self.sync_from_revision();
+    }
+
+    /// Synchronize host-discovered PDK variables (for example from `sim-bridge` `/health`)
+    /// across all open and future workspace tabs.
+    pub fn sync_pdk_vars(&mut self, vars: &BTreeMap<String, String>, override_existing: bool) {
+        if vars.is_empty() {
+            return;
+        }
+        for (k, v) in vars {
+            if override_existing || !self.pdk_vars_override.contains_key(k) {
+                self.pdk_vars_override.insert(k.clone(), v.clone());
+            }
+        }
+        self.session.sync_pdk_vars(vars, override_existing);
+        for slot in &mut self.tabs {
+            if let TabSlot::Inactive(tab) = slot {
+                tab.session.sync_pdk_vars(vars, override_existing);
+            }
+        }
+        self.cached_revision = None;
+        self.sync_from_revision();
+    }
+
+    /// Load a built-in [`BuiltinSample`] (registering its symbols and fitting the view).
+    pub fn load_sample(&mut self, sample: &BuiltinSample) {
+        for &(sym_name, sym_text) in sample.symbols {
+            let _ = self.register_symbol_text(sym_name, sym_text);
+        }
+        let _ = self.load_document_text(sample.doc_name, sample.text);
+        self.cache_active_recent_preview();
+    }
+
+    /// Create a fresh empty schematic document via `doc.load`.
+    pub fn new_schematic(&mut self) {
+        let _ = self.load_document_text("Untitled.fsch", "(ferroschem_sch (version 1))\n");
+    }
+
+    /// Register a symbol definition into `session.library` via `Session::execute`.
+    pub fn register_symbol_text(&mut self, name: &str, text: &str) -> Result<(), String> {
+        self.session
+            .execute(
+                "lib.register_symbol",
+                &json!({ "name": name, "text": text }),
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    /// Register a subcircuit schematic into `session.library` via `Session::execute`.
+    pub fn register_schematic_text(&mut self, name: &str, text: &str) -> Result<(), String> {
+        self.session
+            .execute(
+                "lib.register_schematic",
+                &json!({ "name": name, "text": text }),
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    /// Load a schematic or symbol document via `doc.load`, sync connectivity, and fit.
+    pub fn load_document_text(&mut self, name: &str, text: &str) -> Result<(), String> {
+        self.session
+            .execute("doc.load", &json!({ "name": name, "text": text }))
+            .map_err(|e| e.to_string())?;
+        self.reset_transient_state();
+        self.source_path = None;
+        self.saved_entry = self.session.history().current_id();
+        // A save still running belongs to the replaced document.
+        self.pending_saves.remove(&self.active_tab_id);
+        self.selected_net = None;
+        self.inspected_net = None;
+        self.netlist_preview.text = None;
+        self.erc_panel.report = None;
+        self.erc_panel.report_doc_revision = None;
+        // A newly loaded document is shown, not hidden behind a panel tab.
+        self.change_panels(PanelLayout::show_documents);
+        self.cached_revision = None;
+        self.sync_from_revision();
+        self.pending_fit = true;
+        self.refit_on_viewport_change = true;
+        self.record_recent(name, name);
+        Ok(())
+    }
+
+    /// Descend into a hierarchical subcircuit instance by name.
+    pub fn descend_hierarchy(&mut self, instance_name: &str) -> Result<(), String> {
+        self.session
+            .execute("hier.descend", &json!({ "instance": instance_name }))
+            .map_err(|e| e.to_string())?;
+        self.reset_transient_state();
+        self.selected_net = None;
+        self.inspected_net = None;
+        self.netlist_preview.text = None;
+        self.erc_panel.report = None;
+        self.erc_panel.report_doc_revision = None;
+        // The sheet changed even if the revision did not: re-query everything.
+        self.cached_revision = None;
+        self.sync_from_revision();
+        self.pending_fit = true;
+        self.refit_on_viewport_change = true;
+        Ok(())
+    }
+
+    /// Ascend back to the parent schematic sheet.
+    pub fn ascend_hierarchy(&mut self) -> Result<(), String> {
+        self.session
+            .execute("hier.ascend", &json!({}))
+            .map_err(|e| e.to_string())?;
+        self.reset_transient_state();
+        self.selected_net = None;
+        self.inspected_net = None;
+        self.netlist_preview.text = None;
+        self.erc_panel.report = None;
+        self.erc_panel.report_doc_revision = None;
+        // The sheet changed even if the revision did not: re-query everything.
+        self.cached_revision = None;
+        self.sync_from_revision();
+        self.pending_fit = true;
+        self.refit_on_viewport_change = true;
+        Ok(())
+    }
+
+    /// Keep `inspector_prop_drafts` synchronized with the active single selection & revision.
+    pub fn sync_inspector_drafts(&mut self) {
+        let key = (self.session.revision(), self.session.selection.clone());
+        if self.inspector_draft_key.as_ref() == Some(&key) {
+            return;
+        }
+        self.inspector_draft_key = Some(key);
+        self.inspector_prop_drafts.clear();
+        sync_symbol_inspector_drafts(self);
+
+        let sel = &self.session.selection;
+        let graphics = match &self.session.document {
+            Document::Schematic(sch) => &sch.graphics,
+            Document::Symbol(sym) => &sym.graphics,
+        };
+
+        let props = if sel.is_empty() {
+            match &self.session.document {
+                Document::Symbol(sym) => Some(&sym.props),
+                Document::Schematic(_) => None,
+            }
+        } else if sel.len() == 1 {
+            if let Some(&idx) = sel.lines.first() {
+                graphics.lines.get(idx).map(|l| &l.props)
+            } else if let Some(&idx) = sel.rects.first() {
+                graphics.rects.get(idx).map(|r| &r.props)
+            } else if let Some(&idx) = sel.arcs.first() {
+                graphics.arcs.get(idx).map(|a| &a.props)
+            } else if let Some(&idx) = sel.polygons.first() {
+                graphics.polygons.get(idx).map(|p| &p.props)
+            } else if let Some(&idx) = sel.texts.first() {
+                graphics.texts.get(idx).map(|t| &t.props)
+            } else {
+                match (&self.session.document, sel) {
+                    (Document::Schematic(sch), sel) => {
+                        if let Some(&idx) = sel.instances.first() {
+                            sch.instances.get(idx).map(|i| &i.props)
+                        } else if let Some(&idx) = sel.wires.first() {
+                            sch.wires.get(idx).map(|w| &w.props)
+                        } else {
+                            None
+                        }
+                    }
+                    (Document::Symbol(sym), sel) => sel
+                        .pins
+                        .first()
+                        .and_then(|&idx| sym.pins.get(idx).map(|p| &p.props)),
+                }
+            }
+        } else {
+            None
+        };
+        if let Some(p) = props {
+            for (k, v) in p.iter() {
+                self.inspector_prop_drafts
+                    .insert(k.to_owned(), v.to_owned());
+            }
+        }
+    }
+
+    /// Re-query connectivity and open SPICE preview whenever `Session::revision()` changes.
+    pub fn sync_from_revision(&mut self) {
+        self.sync_document_generation();
+        let rev = self.session.revision();
+        if self.cached_revision == Some(rev) {
+            return;
+        }
+        self.cached_revision = Some(rev);
+        self.invalidate_pinned_netlists();
+        self.grid_spacing = self.session.grid_spacing;
+        self.sync_active_symbol_to_other_tabs();
+        self.refresh_connectivity();
+        if let Some(net_name) = self.selected_net.clone() {
+            self.select_net(Some(net_name));
+        }
+        if self.panel_open_here(PanelId::Netlist) {
+            self.refresh_netlist_preview();
+        }
+    }
+
+    /// Query `Session::execute("net.list", ...)` to refresh cached schematic connectivity.
+    pub fn refresh_connectivity(&mut self) {
+        if self.session.document.as_schematic().is_none() {
+            self.connectivity = None;
+            return;
+        }
+        self.connectivity = self
+            .session
+            .execute("net.list", &Value::Null)
+            .ok()
+            .and_then(|val| serde_json::from_value::<UiConnectivityCache>(val).ok());
+    }
+
+    /// Select a net by name and inspect its membership via `Session::execute("net.inspect", ...)`.
+    pub fn select_net(&mut self, name: Option<String>) {
+        self.selected_net = name.clone();
+        self.inspected_net = match name {
+            Some(ref net_name) => self
+                .session
+                .execute("net.inspect", &json!({ "name": net_name }))
+                .ok()
+                .and_then(|val| serde_json::from_value::<UiNetDetails>(val).ok()),
+            None => None,
+        };
+        if self.inspected_net.is_none() {
+            self.selected_net = None;
+        }
+    }
+
+    /// Open the floating Netlist Preview window on `format` and refresh its contents.
+    pub fn open_netlist_preview(&mut self, format: NetlistExportFormat) {
+        self.netlist_preview.format = format;
+        self.open_panel(PanelId::Netlist);
+        self.refresh_netlist_preview();
+    }
+
+    /// Re-execute the active netlist generator (`netlist.spice`, `netlist.verilog`, or
+    /// `netlist.vhdl`) with current format options and update [`NetlistPreviewState`].
+    pub fn refresh_netlist_preview(&mut self) {
+        let format = self.netlist_preview.format;
+        let params = match format {
+            NetlistExportFormat::Spice => json!({ "lvs_ignore": self.netlist_preview.spice_lvs }),
+            NetlistExportFormat::Verilog => {
+                json!({ "verilog_2001": self.netlist_preview.verilog_2001 })
+            }
+            NetlistExportFormat::Vhdl => json!({}),
+        };
+        match self.session.execute(format.command_id(), &params) {
+            Ok(val) => {
+                self.netlist_preview.text = val
+                    .get(format.json_text_key())
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+                self.netlist_preview.top_name = val
+                    .get("top_name")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+                self.netlist_preview.unit_count = val
+                    .get(format.json_units_key())
+                    .and_then(Value::as_array)
+                    .map_or(0, Vec::len);
+                self.netlist_preview.diagnostic_count = val
+                    .get("diagnostics")
+                    .and_then(Value::as_array)
+                    .map_or(0, Vec::len);
+                self.netlist_preview.is_error = false;
+            }
+            Err(err) => {
+                let prefix = format.comment_prefix();
+                self.netlist_preview.text = Some(format!(
+                    "{prefix} Error generating {} netlist:\n{prefix} {err}",
+                    format.label()
+                ));
+                self.netlist_preview.unit_count = 0;
+                self.netlist_preview.diagnostic_count = 0;
+                self.netlist_preview.is_error = true;
+            }
+        }
+    }
+
+    /// Select the active category inside `Home -> Preferences`.
+    pub fn set_prefs_category(&mut self, category: crate::PrefsCategory) {
+        self.home_ui.prefs_category = category;
+    }
+
+    /// Cache the active document's snapshot under its recent ID so `Recents` keeps a live thumbnail.
+    pub fn cache_active_recent_preview(&mut self) {
+        let key = self
+            .source_path
+            .as_deref()
+            .or(self.session.document_name.as_deref());
+        if let Some(id) = key {
+            self.home_ui
+                .record_recent_document(id, self.session.document.clone());
+        }
+    }
+}

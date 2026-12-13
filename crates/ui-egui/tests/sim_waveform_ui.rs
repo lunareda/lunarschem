@@ -10,7 +10,7 @@ use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect};
 use ferroschem_core::LayerRole;
 use ferroschem_sim::{AnalysisMode, NativeNgspiceBackend, SimBackend, SimRequest};
 use ferroschem_ui_egui::{
-    ActiveTool, AppView, BodeDisplayMode, FerroSchemUi, HomeSection, PlatformRequest, RibbonTab,
+    ActiveTool, AppView, BodeDisplayMode, FerroSchemUi, HomeSection, PlatformRequest, Severity,
     SimDelivery, SimRunStatus, WaveformThemeChoice, WaveformViewMode, WebBridgeHealth,
     WebSimBackendMode, builtin_samples,
 };
@@ -208,8 +208,8 @@ Values:
 fn simulate_ribbon_drawer_and_f5_run_cancel_flow() -> Result<(), Box<dyn Error>> {
     let ctx = egui::Context::default();
     let mut app = FerroSchemUi::new();
-    app.ribbon_tab = RibbonTab::Simulate;
-    app.sim_ui.drawer_open = true;
+    app.toolbar_menu.open = Some(ferroschem_ui_egui::ToolMenu::Simulate);
+    app.open_panel(ferroschem_ui_egui::PanelId::SimSetup);
     app.sim_ui.mode = AnalysisMode::Tran;
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
@@ -217,7 +217,7 @@ fn simulate_ribbon_drawer_and_f5_run_cancel_flow() -> Result<(), Box<dyn Error>>
     assert!(
         app.last_layout
             .registered_controls
-            .contains("ribbon.tab.simulate")
+            .contains("toolbar.menu.simulate")
     );
     assert!(
         app.last_layout
@@ -274,8 +274,8 @@ fn waveform_viewer_switches_docked_floating_fullpage_and_adjusts_layout_rects()
     );
 
     // Multi-point dataset auto-opens SplitRight, collapses Inspector, and reduces canvas width.
-    assert_eq!(app.waveform_ui.mode, WaveformViewMode::SplitRight);
-    assert!(app.inspector_collapsed);
+    assert_eq!(app.waveform_mode(), WaveformViewMode::SplitRight);
+    assert!(app.panels.inspector.collapsed);
     let out_split = run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!(!out_split.shapes.is_empty());
     let split_wave = app
@@ -291,7 +291,7 @@ fn waveform_viewer_switches_docked_floating_fullpage_and_adjusts_layout_rects()
 
     // Switch to SplitBottom -> restores Inspector and reduces schematic canvas height.
     app.set_waveform_mode(WaveformViewMode::SplitBottom);
-    assert!(!app.inspector_collapsed);
+    assert!(!app.panels.inspector.collapsed);
     let out_bot = run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!(!out_bot.shapes.is_empty());
     let bot_wave = app
@@ -343,7 +343,7 @@ fn ac_bode_dual_pane_cursors_measurements_and_svg_png_export() -> Result<(), Box
 
     let ds = app.session.sim_dataset().ok_or("missing ac dataset")?;
     let plot = &ds.plots[0];
-    let overlay_spec = ferroschem_ui_egui::waveform_paint::build_active_plot_spec(
+    let overlay_spec = ferroschem_ui_egui::waveform::paint::build_active_plot_spec(
         ds,
         &app.waveform_ui,
         1024,
@@ -362,7 +362,7 @@ fn ac_bode_dual_pane_cursors_measurements_and_svg_png_export() -> Result<(), Box
 
     // Stacked mode splits into 2 panes (Mag + Phase).
     app.waveform_ui.panes[0].bode_mode = BodeDisplayMode::Stacked;
-    let spec = ferroschem_ui_egui::waveform_paint::build_active_plot_spec(
+    let spec = ferroschem_ui_egui::waveform::paint::build_active_plot_spec(
         ds,
         &app.waveform_ui,
         1024,
@@ -404,13 +404,12 @@ fn probe_tool_clicks_wire_on_divider_and_shift_adds_stacked_pane() -> Result<(),
         .ok_or("missing divider sample")?;
     app.load_sample(divider);
     app.deliver_raw_import("divider.raw", &sample_tran_raw());
-    app.waveform_ui.mode = WaveformViewMode::Closed;
+    app.set_waveform_mode(WaveformViewMode::Closed);
     app.waveform_ui.panes.clear();
 
     // Activate Probe tool via P shortcut.
     press_key(&mut app, &ctx, Key::P);
     assert_eq!(app.active_tool, ActiveTool::Probe);
-    assert_eq!(app.ribbon_tab, RibbonTab::Simulate);
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
     let net_screen_pos = |app: &FerroSchemUi, net_name: &str| -> Result<Pos2, Box<dyn Error>> {
@@ -436,7 +435,7 @@ fn probe_tool_clicks_wire_on_divider_and_shift_adds_stacked_pane() -> Result<(),
     let vmid_sp = net_screen_pos(&app, "VMID")?;
     click_at(&mut app, &ctx, vmid_sp, false);
     assert_eq!(app.selected_net.as_deref(), Some("VMID"));
-    assert_eq!(app.waveform_ui.mode, WaveformViewMode::SplitRight);
+    assert_eq!(app.waveform_mode(), WaveformViewMode::SplitRight);
 
     // Recompute VIN screen coordinates after SplitRight refits the canvas camera.
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
@@ -544,7 +543,7 @@ fn live_ngspice_end_to_end_into_waveform_viewer_and_op_badges() -> Result<(), Bo
         }),
     );
 
-    assert_eq!(app.waveform_ui.mode, WaveformViewMode::SplitRight);
+    assert_eq!(app.waveform_mode(), WaveformViewMode::SplitRight);
     let out = run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!(!out.shapes.is_empty());
 
@@ -607,8 +606,9 @@ fn waveforms_tab_group_prefer_tab_probing_op_table_and_zoom_pane_controls()
     let mut app = FerroSchemUi::new();
     app.deliver_raw_import("rc_tran.raw", &sample_tran_raw());
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    // Results alone open no top bar tab.
     assert!(
-        app.last_layout
+        !app.last_layout
             .registered_controls
             .contains("top.tab.waveforms")
     );
@@ -620,9 +620,9 @@ fn waveforms_tab_group_prefer_tab_probing_op_table_and_zoom_pane_controls()
     assert!(app.waveform_ui.prefer_tab_probing);
 
     app.probe_net("VMID", false);
-    assert_eq!(app.waveform_ui.mode, WaveformViewMode::Closed);
+    assert_eq!(app.waveform_mode(), WaveformViewMode::Closed);
     assert_eq!(app.waveform_ui.unread_probes, 1);
-    assert!(app.waveform_ui.probe_toast.is_some());
+    assert!(app.probe_notice().is_some());
 
     app.set_waveform_mode(WaveformViewMode::FullPage);
     assert_eq!(app.waveform_ui.unread_probes, 0);
@@ -663,7 +663,7 @@ fn empty_pane_ribbon_bounds_and_auto_fit_on_simulate() -> Result<(), Box<dyn Err
     let ctx = egui::Context::default();
     let mut app = FerroSchemUi::new();
     app.deliver_raw_import("rc_tran.raw", &sample_tran_raw());
-    app.ribbon_tab = RibbonTab::Simulate;
+    app.toolbar_menu.open = Some(ferroschem_ui_egui::ToolMenu::Simulate);
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
     // 1. `+ Pane` adds an empty pane, selects it, renders cleanly, and accepts the next trace click.
@@ -828,7 +828,7 @@ fn probe_tool_current_clamp_differential_drag_and_alt_power_live_ngspice()
         "expected i(R1) trace after clicking R1; panes: {:?}",
         app.waveform_ui.panes
     );
-    assert!(app.last_command_error.is_none());
+    assert!(app.last_error().is_none());
 
     // 2. Drag from wire VIN -> wire VOUT -> Differential voltage probe `v(VIN) - v(VOUT)`.
     drag_between(&mut app, &ctx, vin_sp, vout_sp);
@@ -837,7 +837,7 @@ fn probe_tool_current_clamp_differential_drag_and_alt_power_live_ngspice()
         "expected differential trace after drag; panes: {:?}",
         app.waveform_ui.panes
     );
-    assert!(app.last_command_error.is_none());
+    assert!(app.last_error().is_none());
 
     // 3. Alt+Hover + Alt+Click on R1 body -> Instantaneous power probe `(v(VIN) - v(VOUT)) * i(R1)`.
     let mut hover_pwr = default_input(1280.0, 800.0);
@@ -878,8 +878,8 @@ fn web_sim_backend_controls_hidden_on_desktop_and_wired_on_web() -> Result<(), B
     );
 
     app.view = AppView::Workspace;
-    app.ribbon_tab = RibbonTab::Simulate;
-    app.sim_ui.drawer_open = true;
+    app.toolbar_menu.open = Some(ferroschem_ui_egui::ToolMenu::Simulate);
+    app.open_panel(ferroschem_ui_egui::PanelId::SimSetup);
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!(
         !app.last_layout
@@ -919,7 +919,7 @@ fn web_sim_backend_controls_hidden_on_desktop_and_wired_on_web() -> Result<(), B
     assert!(dbg_str.contains("[REDACTED]"));
 
     app.view = AppView::Workspace;
-    app.sim_ui.drawer_open = true;
+    app.open_panel(ferroschem_ui_egui::PanelId::SimSetup);
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!(
         app.last_layout
@@ -994,7 +994,7 @@ fn shift_w_toggles_waveforms_tab_without_activating_wire() -> Result<(), Box<dyn
         "Shift+W must not activate Wire tool"
     );
     assert_eq!(
-        app.waveform_ui.mode,
+        app.waveform_mode(),
         WaveformViewMode::FullPage,
         "Shift+W must open FullPage Waveforms view"
     );
@@ -1002,7 +1002,7 @@ fn shift_w_toggles_waveforms_tab_without_activating_wire() -> Result<(), Box<dyn
     press_key_with_modifiers(&mut app, &ctx, Key::W, Modifiers::SHIFT);
     assert_eq!(app.active_tool, ActiveTool::Select);
     assert_ne!(
-        app.waveform_ui.mode,
+        app.waveform_mode(),
         WaveformViewMode::FullPage,
         "Second Shift+W must toggle back from FullPage"
     );
@@ -1061,10 +1061,10 @@ fn setup_drawer_log_and_deck_tabs_are_mutually_exclusive() -> Result<(), Box<dyn
     let ctx = egui::Context::default();
     let mut app = FerroSchemUi::new();
     app.view = AppView::Workspace;
-    app.sim_ui.drawer_open = true;
+    app.open_panel(ferroschem_ui_egui::PanelId::SimSetup);
     app.sim_ui.last_prepared_deck = Some("* test deck\n.op\n.end\n".to_owned());
-    let run_id = app.sim_ui.next_run_id;
-    app.sim_ui.next_run_id += 1;
+    // Any id will do: the run is delivered by hand.
+    let run_id = 1;
     app.sim_ui.active_run_id = Some(run_id);
     let tab_id = app.active_tab_id();
     app.deliver_sim_result(
@@ -1119,7 +1119,7 @@ fn raw_only_error_clears_on_backend_switch_and_never_overlaps_probe_toast()
         cfg.mode = WebSimBackendMode::RawOnly;
     }
     app.view = AppView::Workspace;
-    app.sim_ui.drawer_open = true;
+    app.open_panel(ferroschem_ui_egui::PanelId::SimSetup);
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
@@ -1136,12 +1136,17 @@ fn raw_only_error_clears_on_backend_switch_and_never_overlaps_probe_toast()
         Err("Simulation execution is disabled in `.raw File Import Only` mode.".to_owned()),
     );
     assert!(
-        app.last_command_error.is_some(),
+        app.last_error().is_some(),
         "RawOnly F5 run must surface error toast"
     );
 
     // Show simultaneous probe toast and let anchored Areas settle across 2 frames.
-    app.waveform_ui.probe_toast = Some(("Probed v(VOUT) in Waveforms tab".to_owned(), 10));
+    app.toasts.push_in(
+        app.active_tab_id(),
+        "probe",
+        Severity::Info,
+        "Probed v(VOUT) in Waveforms tab",
+    );
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
@@ -1155,11 +1160,12 @@ fn raw_only_error_clears_on_backend_switch_and_never_overlaps_probe_toast()
         .get("toast.probe")
         .copied()
         .ok_or("missing toast.probe rect")?;
+    // The newest message is nearest the bottom, and the two do not overlap.
     assert!(
         err_rect.top() > 500.0
             && !err_rect.intersects(probe_rect)
-            && probe_rect.bottom() <= err_rect.top(),
-        "probe toast ({probe_rect:?}) must stack cleanly above bottom error toast ({err_rect:?})"
+            && err_rect.bottom() <= probe_rect.top(),
+        "newer probe toast ({probe_rect:?}) must stack below the older error toast ({err_rect:?})"
     );
 
     // Switching back to In-Browser clears stale RawOnly error immediately.
@@ -1176,9 +1182,9 @@ fn raw_only_error_clears_on_backend_switch_and_never_overlaps_probe_toast()
         "clicking In-Browser button ({wasm_btn:?}) must switch mode"
     );
     assert!(
-        app.last_command_error.is_none(),
+        app.last_error().is_none(),
         "switching backend away from RawOnly must clear stale error toast (err={:?})",
-        app.last_command_error
+        app.last_error()
     );
     Ok(())
 }

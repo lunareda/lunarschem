@@ -134,8 +134,27 @@ impl ScriptVfs for NativeVfs {
     }
 
     fn env_var(&self, name: &str) -> Option<String> {
-        std::env::var(name).ok()
+        std::env::var(name).ok().or_else(|| {
+            (name == "XSCHEM_SHAREDIR")
+                .then(installed_xschem_sharedir)
+                .flatten()
+        })
     }
+}
+
+/// The share folder of the installed xschem, which it knows itself but tells nobody. Every project
+/// file names its standard symbols relative to it.
+#[cfg(not(target_arch = "wasm32"))]
+fn installed_xschem_sharedir() -> Option<String> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    // Programs started from a desktop get a short PATH without these.
+    let usual = ["/usr/local/bin", "/opt/homebrew/bin", "/usr/bin"];
+    std::env::split_paths(&path)
+        .chain(usual.iter().map(std::path::PathBuf::from))
+        .filter_map(|dir| std::fs::canonicalize(dir.join("xschem")).ok())
+        .filter_map(|exe| Some(exe.parent()?.parent()?.join("share/xschem")))
+        .find(|share| share.join("xschem_library").is_dir())
+        .map(|share| share.to_string_lossy().into_owned())
 }
 
 /// Host bridge allowing scripts to query schematic, symbol, and waveform state

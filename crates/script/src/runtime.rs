@@ -3,6 +3,7 @@
 //! [`ScriptVfs`], [`ScriptHost`], and `ferroschem_core::InlineEvaluator`.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 #[cfg(feature = "compat-xschem")]
 use ferroschem_core::Properties;
@@ -21,6 +22,9 @@ pub struct ScriptRuntime {
     pub config: ProjectConfig,
     pub limits: ScriptLimits,
     pub loaded_sources: Vec<String>,
+    /// Folders searched, in order, for a file that an included cell names
+    /// without a full path: the library folders, then the sheet's folder.
+    pub include_dirs: Vec<std::path::PathBuf>,
     #[cfg(feature = "compat-xschem")]
     pub tcl: crate::tcl::TclInterp,
 }
@@ -135,6 +139,7 @@ impl ScriptRuntime {
             runtime: self,
             vfs,
             host,
+            includes: BTreeMap::new(),
         }
     }
 
@@ -257,6 +262,33 @@ pub struct RuntimeEvaluator<'a> {
     runtime: &'a mut ScriptRuntime,
     vfs: &'a dyn ScriptVfs,
     host: &'a mut dyn ScriptHost,
+    /// Every instance of a cell asks for the same file again.
+    includes: BTreeMap<String, Option<Arc<str>>>,
+}
+
+/// Largest included SPICE file read to find the order of its pins.
+const MAX_INCLUDE_BYTES: usize = 64 * 1024 * 1024;
+/// Most included files kept at once.
+const MAX_INCLUDES: usize = 256;
+
+impl RuntimeEvaluator<'_> {
+    /// Read an included file as xschem finds it: a relative name in the library
+    /// folders and then the sheet's folder (`./` names in the sheet's folder
+    /// first), and only then from the working folder.
+    fn find_include(&self, path: &str) -> Option<String> {
+        let read = |p: &str| self.vfs.read_to_string(p, MAX_INCLUDE_BYTES).ok();
+        if std::path::Path::new(path).is_absolute() {
+            return read(path);
+        }
+        let mut dirs: Vec<&std::path::PathBuf> = self.runtime.include_dirs.iter().collect();
+        if path.starts_with("./") {
+            dirs.reverse();
+        }
+        let name = path.trim_start_matches("./");
+        dirs.iter()
+            .find_map(|dir| read(&dir.join(name).to_string_lossy()))
+            .or_else(|| read(path))
+    }
 }
 
 impl InlineEvaluator for RuntimeEvaluator<'_> {
@@ -271,6 +303,17 @@ impl InlineEvaluator for RuntimeEvaluator<'_> {
         }
         let _ = input;
         false
+    }
+
+    fn read_include(&mut self, path: &str) -> Option<Arc<str>> {
+        if let Some(known) = self.includes.get(path) {
+            return known.clone();
+        }
+        let text = self.find_include(path).map(Arc::from);
+        if self.includes.len() < MAX_INCLUDES {
+            self.includes.insert(path.to_owned(), text.clone());
+        }
+        text
     }
 
     fn eval_inline(&mut self, input: &str, ctx: &EvalContext<'_>) -> Result<String, String> {
@@ -385,6 +428,11 @@ impl ScriptHost for ContextScriptHost<'_, '_> {
     fn get_setting(&self, key: &str) -> Option<String> {
         if let Some(val) = self.outer.get_setting(key) {
             return Some(val);
+        }
+        if matches!(key, "schname" | "current_name")
+            && let Some(name) = self.ctx.schematic_name
+        {
+            return Some(name.to_owned());
         }
         if key == "sim_sch_path" {
             return Some(self.ctx.hier_path.to_owned());
@@ -577,6 +625,27 @@ mod tests {
         }
     }
 
+    #[test]
+    fn included_files_are_found_in_the_library_before_the_sheets_folder() {
+        let mut vfs = MemoryVfs::new("/work");
+        vfs.insert_file("/lib/cell.spice", "library");
+        vfs.insert_file("/sheet/cell.spice", "sheet");
+        vfs.insert_file("cell.spice", "working folder");
+        let mut rt = ScriptRuntime::new();
+        rt.include_dirs = vec!["/lib".into(), "/sheet".into()];
+        let mut host = NoopHost;
+        let mut eval = rt.evaluator(&vfs, &mut host);
+        let read = |eval: &mut RuntimeEvaluator<'_>, path: &str| {
+            eval.read_include(path).map(|t| t.to_string())
+        };
+        assert_eq!(read(&mut eval, "cell.spice").as_deref(), Some("library"));
+        assert_eq!(read(&mut eval, "./cell.spice").as_deref(), Some("sheet"));
+        assert_eq!(
+            read(&mut eval, "/sheet/cell.spice").as_deref(),
+            Some("sheet")
+        );
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn tcl_fallback_is_opt_in_and_never_bypasses_step_limits() {
@@ -682,7 +751,7 @@ mod tests {
         let vfs = MemoryVfs::new("/work");
         let mut host = NoopHost;
 
-        let tier_tcl = include_str!("../../../reference/xschem/xschem_library/generators/tier.tcl");
+        let tier_tcl = include_str!("../tests/fixtures/xschem-generators/tier.tcl");
         let vdd_sym =
             rt.eval_generator_script("tier.tcl", tier_tcl, &["VDD".into()], &vfs, &mut host)?;
         assert!(vdd_sym.contains("type=label"));
@@ -693,7 +762,7 @@ mod tests {
             rt.eval_generator_script("tier.tcl", tier_tcl, &["VSS".into()], &vfs, &mut host)?;
         assert!(vss_sym.contains("P 4 7 0 0 0 20 -10 20 0 40 10 20 0 20 0 0 {fill=true}"));
 
-        let res_tcl = include_str!("../../../reference/xschem/xschem_library/generators/res.tcl");
+        let res_tcl = include_str!("../tests/fixtures/xschem-generators/res.tcl");
         let res_100 =
             rt.eval_generator_script("res.tcl", res_tcl, &["100".into()], &vfs, &mut host)?;
         assert!(res_100.contains("type=resistor"));

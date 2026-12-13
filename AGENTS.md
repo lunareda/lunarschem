@@ -23,6 +23,8 @@ FerroSchem is an independent project, not affiliated with or endorsed by xschem 
 ## Git & Version Control (No Auto-Commit)
 - **NEVER run `git commit`, `git push`, `git tag`, or any history-rewriting git command without the
   user's explicit approval in the current turn.**
+- **No minor commits:** group related changes into one meaningful commit per finished item or
+  phase step, rather than many small fixups. Never squash or rewrite history that is already pushed.
 - You may run read-only git commands (`git status`, `git diff`, `git log`) freely to inspect state.
 - When a teaching phase or slice is complete and checks pass, leave the changes in the working tree
   and ask the user if they would like to commit (or let them commit themselves).
@@ -48,6 +50,8 @@ concepts while building FerroSchem. **Never dump large black-box implementations
   - `docs/01-eda-and-xschem/` — schematic capture, symbols, pins, wires, nets, netlisting, xschem format.
   - `docs/02-rust-for-ferroschem/` — Rust concepts taught directly through FerroSchem's own code.
   - `docs/03-architecture/` — layering, command engine, AI safety, rendering.
+  - Link to repo files with relative paths (`../../Cargo.toml`), never absolute `file:///` links,
+    so the links work in any clone and on the web.
 
 ## Reference material (`reference/`, gitignored, never committed)
 - `reference/xschem` (GPL-2.0-or-later): **may be read and ported** (file formats, netlisting,
@@ -66,12 +70,18 @@ concepts while building FerroSchem. **Never dump large black-box implementations
   it is recorded in `ATTRIBUTION.md`. Never copy code, icons, text or workflows from commercial
   EDA or CAD products.
 - **No commercial EDA/CAD trademarks or brand names:** Never mention commercial or closed-source
-  EDA/CAD product names or trademarks anywhere in source code, comments, ADRs, plans, docs, or UI.
+  product names or trademarks anywhere that goes into the repository: source code, comments, test
+  names, ADRs, plans, docs, Markdown files (including `CLAUDE.md`), UI and commit messages.
   Always use vendor-neutral engineering terms (e.g., "compiled behavioral models",
   "Verilog-A / OSDI", "XSPICE code models"). Only nominative references to open-source tools and
   formats that FerroSchem directly integrates or parses (e.g., `xschem`, `ngspice`, `Magic`,
   `KLayout`, `Netgen`, `OpenVAF`, `KiCad`, `EDIF`, and literal `.sch` format record keys) are
-  allowed. Enforced by `cargo xtask brand-check`.
+  allowed. Enforced by `cargo xtask brand-check`, which knows a list of names, not every one, so
+  read what you write too. Run it before every commit, check the message with
+  `cargo xtask brand-check --message <file>`, and check commits before a push with
+  `cargo xtask brand-check --commits <range>`. Never commit anything that fails. A line holding
+  an xschem file format key that happens to be a product name carries
+  `// brand-check: allow (xschem format key)`; nothing else may use that marker.
 
 ## Never crash
 A crash loses a user's design. This outranks feature work.
@@ -104,5 +114,31 @@ A crash loses a user's design. This outranks feature work.
 - **Dependencies** must be GPL-3.0-or-later compatible (MIT/Apache-2.0/BSD/MPL). Never add
   GPL-2.0-only, proprietary or non-commercial code. Check with `cargo deny` once configured.
 
+## Tests: few and meaningful (strict)
+Every test is code someone has to maintain. This applies to all agents, including test agents, and
+overrides any brief that asks for more.
+- **Add a test only if it** protects user data, prevents a crash, guards a bug that really happened,
+  or checks the main behaviour of a feature, command, file format or netlist.
+- **Never test** exact colours, contrast, fades, fonts, pixel positions, spacing, icons, tooltips or
+  wording. Check looks with a screenshot or by eye.
+- **No sweeps** over window sizes, font sizes, themes or toolbar menus. One normal and one small window
+  are enough, and only where the layout itself is the feature.
+- **No unrealistic cases** (a 240 px high window, a font size no setting allows) and no tests of
+  private details or of what `egui` does. Hostile files and input from outside are realistic.
+- **One behaviour, one test.** Search the existing tests first and extend one where possible. Do not
+  repeat a unit test at UI level.
+- **Budget:** normally 3-6 new tests per slice, 1 per bug fix, in the existing test file for the area.
+  More tests or a new test file need a reason in the report. Coverage is not a goal.
+- A change that only affects looks needs no new test. Remove tests that a change makes pointless.
+- These rules never justify deleting, ignoring or weakening a test because it fails.
+
+## UI components
+- UI code in `crates/ui-egui` builds on `components/` (panels, dialogs, toasts, menus, `Segmented`,
+  `SearchBox`, `Select`, `SelectList`, `Form`, `Section`, `CodeView`, badges) and theme tokens from
+  `style/`. Do not add raw `egui::Window`, `egui::Area` or hard-coded colours elsewhere;
+  `cargo xtask ui-components` fails on them. The canvas and the waveform plot painter are allowed;
+  any other exception carries `// ui-components: allow: <reason>`. Keep existing control ids when
+  moving a widget onto a component. See handbook chapter 67.
+
 ## Checks before finishing a task
-`cargo fmt --check && cargo clippy --workspace --all-targets && cargo test --workspace && cargo xtask layers && cargo xtask brand-check`
+`cargo fmt --check && cargo clippy --workspace --all-targets && cargo test --workspace && cargo xtask layers && cargo xtask brand-check && cargo xtask ui-components`

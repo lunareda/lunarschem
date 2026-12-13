@@ -11,9 +11,13 @@
 
 mod assistant_host;
 mod env_probe;
+#[cfg(target_os = "macos")]
+mod mac_menu;
 mod platform_io;
 mod prefs;
+mod prefs_saver;
 mod python_host;
+mod recent_host;
 mod sim_host;
 
 use std::collections::BTreeSet;
@@ -21,19 +25,22 @@ use std::env;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::time::Duration;
 
 use assistant_host::DesktopAssistantHost;
-use eframe::egui::{self, Align2, Area, Id, Order, RichText, Vec2};
+use eframe::egui;
 use env_probe::{DesktopEnvProbeHost, DesktopProbeConfig};
 use ferroschem_mcp::{ControlServer, default_session_file};
 use ferroschem_sim::NativeNgspiceBackend;
-use ferroschem_ui_egui::{AppView, FerroSchemUi, NativeLibraryProvider, UiTheme};
+use ferroschem_ui_egui::{AppView, FerroSchemUi, NativeLibraryProvider};
 use platform_io::{
     NativeFileDialogs, autoload_referenced_symbols, load_file_into_ui,
     process_platform_requests_with_env,
 };
 use prefs::{DesktopPreferences, default_prefs_path};
+use prefs_saver::PrefsSaver;
 use python_host::DesktopPythonHost;
+use recent_host::{RecentHost, unix_now};
 use sim_host::DesktopSimHost;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -111,13 +118,16 @@ struct DesktopApp {
     ui: FerroSchemUi,
     lib_dirs: Vec<PathBuf>,
     prefs_path: Option<PathBuf>,
-    last_saved_prefs: DesktopPreferences,
+    prefs_saver: PrefsSaver,
     control_server: Option<ControlServer>,
     assistant_host: DesktopAssistantHost,
     env_probe: DesktopEnvProbeHost,
     sim_host: DesktopSimHost,
     python_host: DesktopPythonHost,
-    last_error: Option<String>,
+    recent_host: RecentHost,
+    /// The Mac system menu bar, once installed.
+    #[cfg(target_os = "macos")]
+    mac_menu: Option<mac_menu::MacMenuBar>,
 }
 
 impl DesktopApp {
@@ -132,43 +142,58 @@ impl DesktopApp {
         } else {
             FerroSchemUi::new()
         };
+        ui.clock = unix_now;
         if let Some(path) = prefs_path.as_deref()
             && let Some(loaded) = DesktopPreferences::load_from_path(path)
         {
             loaded.apply_to_ui(&mut ui);
         }
-        let last_saved_prefs = DesktopPreferences::from_ui(&ui);
+        ui.apply_startup_layout();
+        let prefs_saver = PrefsSaver::new(DesktopPreferences::from_ui(&ui));
         let library_provider = Arc::new(NativeLibraryProvider::discover(&args.lib_dirs));
         ui.set_library_provider(Some(library_provider));
         ui.session
             .set_sim_backend(Some(Box::new(NativeNgspiceBackend::default())));
-        let mut last_error = None;
         if let Some(path) = args.file.as_deref()
             && let Err(err) = load_file_into_ui(&mut ui, path, &args.lib_dirs, false)
         {
-            last_error = Some(err);
+            ui.report_error(err);
         }
         Self {
             ui,
             lib_dirs: args.lib_dirs.clone(),
             prefs_path,
-            last_saved_prefs,
+            prefs_saver,
             control_server: None,
             assistant_host: DesktopAssistantHost::new_with_keychain(|| {}),
             env_probe: DesktopEnvProbeHost::new(|| {}),
             sim_host: DesktopSimHost::new(|| {}),
             python_host: DesktopPythonHost::new(|| {}),
-            last_error,
+            recent_host: RecentHost::new(),
+            #[cfg(target_os = "macos")]
+            mac_menu: None,
         }
     }
 
-    fn sync_persisted_prefs(&mut self) {
+    /// Save changed preferences once they have settled.
+    fn sync_persisted_prefs(&mut self, ctx: &egui::Context) {
         let Some(path) = self.prefs_path.as_deref() else {
             return;
         };
+        let now = ctx.input(|i| i.time);
         let current = DesktopPreferences::from_ui(&self.ui);
-        if current != self.last_saved_prefs && current.save_to_path(path).is_ok() {
-            self.last_saved_prefs = current;
+        if let Some(wait) = self
+            .prefs_saver
+            .tick(path, current, now, self.ui.pointer_held())
+        {
+            ctx.request_repaint_after(Duration::from_secs_f64(wait));
+        }
+    }
+
+    fn flush_persisted_prefs(&mut self) {
+        if let Some(path) = self.prefs_path.as_deref() {
+            self.prefs_saver
+                .flush(path, DesktopPreferences::from_ui(&self.ui));
         }
     }
 
@@ -207,7 +232,9 @@ impl DesktopApp {
         let wake_ctx = ctx;
         match ControlServer::start(discovery_path, move || wake_ctx.request_repaint()) {
             Ok(server) => self.control_server = Some(server),
-            Err(err) => self.last_error = Some(format!("control channel failed: {err}")),
+            Err(err) => self
+                .ui
+                .report_error(format!("control channel failed: {err}")),
         }
     }
 
@@ -239,7 +266,8 @@ impl DesktopApp {
                         | "hier.descend"
                 ) {
                     let mut loaded = BTreeSet::new();
-                    let _ = autoload_referenced_symbols(&mut self.ui, &self.lib_dirs, &mut loaded);
+                    let search = ferroschem_files::AssetSearch::new(None, &self.lib_dirs);
+                    let _ = autoload_referenced_symbols(&mut self.ui, &search, &mut loaded);
                 }
                 if cmd_id == "doc.load" {
                     self.ui.view = AppView::Workspace;
@@ -284,7 +312,9 @@ impl DesktopApp {
         };
 
         if let Some(path) = first.path {
-            self.last_error = load_file_into_ui(&mut self.ui, &path, &self.lib_dirs, true).err();
+            if let Err(err) = load_file_into_ui(&mut self.ui, &path, &self.lib_dirs, true) {
+                self.ui.report_error(err);
+            }
             return;
         }
         if let Some(bytes) = first.bytes {
@@ -295,40 +325,19 @@ impl DesktopApp {
                     } else {
                         first.name
                     };
-                    self.last_error = self.ui.open_document_in_new_tab(&name, text, None).err();
-                    if self.last_error.is_none() {
-                        self.ui.view = AppView::Workspace;
-                        self.ui.fit_to_view();
+                    match self.ui.open_document(&name, text, None) {
+                        Ok(_) => {
+                            self.ui.view = AppView::Workspace;
+                            self.ui.fit_to_view();
+                        }
+                        Err(err) => self.ui.report_error(err),
                     }
                 }
                 Err(err) => {
-                    self.last_error = Some(format!("dropped file is not UTF-8: {err}"));
+                    self.ui
+                        .report_error(format!("dropped file is not UTF-8: {err}"));
                 }
             }
-        }
-    }
-
-    fn show_error_toast(&mut self, ctx: &egui::Context) {
-        let Some(msg) = self.last_error.clone() else {
-            return;
-        };
-        let theme = UiTheme::from_id(self.ui.theme_id);
-        let mut dismiss = false;
-        Area::new(Id::new("desktop_error_toast"))
-            .order(Order::Tooltip)
-            .anchor(Align2::RIGHT_TOP, Vec2::new(-16.0, 44.0))
-            .show(ctx, |ui| {
-                theme.card_frame().show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(msg).color(theme.danger).small());
-                        if ui.small_button("x").clicked() {
-                            dismiss = true;
-                        }
-                    });
-                });
-            });
-        if dismiss {
-            self.last_error = None;
         }
     }
 }
@@ -341,12 +350,17 @@ impl eframe::App for DesktopApp {
         self.pump_python_results(ctx);
         self.pump_env_probes(ctx);
         self.handle_dropped_files(ctx);
+        #[cfg(target_os = "macos")]
+        if let Some(bar) = self.mac_menu.as_mut() {
+            bar.sync(&mut self.ui);
+        }
         self.ui.ui(ctx);
         let control_discovery = self
             .control_server
             .as_ref()
             .and_then(ControlServer::discovery_path)
             .map(PathBuf::from);
+        self.recent_host.poll(&mut self.ui, ctx);
         if let Some(err) = process_platform_requests_with_env(
             &mut self.ui,
             &mut self.lib_dirs,
@@ -358,14 +372,15 @@ impl eframe::App for DesktopApp {
             self.prefs_path.as_deref(),
             control_discovery.as_deref(),
         ) {
-            self.last_error = Some(err);
+            // Shown by the UI, in the panel window that asked if it has focus.
+            self.ui.report_error(err);
+            ctx.request_repaint();
         }
-        self.show_error_toast(ctx);
-        self.sync_persisted_prefs();
+        self.sync_persisted_prefs(ctx);
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        self.sync_persisted_prefs();
+        self.flush_persisted_prefs();
         self.control_server = None;
     }
 }
@@ -417,6 +432,12 @@ fn main() -> ExitCode {
                 app.start_control_server(cc.egui_ctx.clone(), control_session);
             }
             app.trigger_env_probe("At startup");
+            #[cfg(target_os = "macos")]
+            match mac_menu::MacMenuBar::install(&mut app.ui, &cc.egui_ctx) {
+                Ok(bar) => app.mac_menu = Some(bar),
+                // The in-window File menu stays, so nothing is lost.
+                Err(err) => eprintln!("menu bar: {err}"),
+            }
             Ok(Box::new(app))
         }),
     ) {
@@ -491,7 +512,7 @@ mod tests {
     fn control_client_drives_live_desktop_app_session_via_pump()
     -> Result<(), Box<dyn std::error::Error>> {
         use std::thread;
-        use std::time::{Duration, Instant};
+        use std::time::Instant;
 
         use ferroschem_mcp::ControlClient;
         use serde_json::json;

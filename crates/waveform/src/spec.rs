@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::WaveformError;
+use crate::digital::Radix;
 use crate::model::{Plot, ScaleMode, Signal};
 
 /// Minimum allowed plot canvas dimension in pixels.
@@ -79,6 +80,10 @@ pub enum PlotTheme {
     HighContrastDark,
     Light,
     Paper,
+    /// Warm dark, to sit inside the warm dark app theme.
+    Warm,
+    /// Warm light, to sit inside the warm light app theme.
+    WarmLight,
 }
 
 /// Color palette resolved from [`PlotTheme`].
@@ -190,6 +195,53 @@ impl PlotTheme {
                     PlotColor::rgb(204, 102, 119),
                 ],
             },
+            Self::Warm => ThemePalette {
+                background: PlotColor::rgb(29, 32, 33),
+                plot_bg: PlotColor::rgb(36, 36, 36),
+                border: PlotColor::rgb(80, 73, 69),
+                grid: PlotColor::rgba(124, 111, 100, 72),
+                grid_minor: PlotColor::rgba(102, 92, 84, 36),
+                axis: PlotColor::rgb(168, 153, 132),
+                text: PlotColor::rgb(235, 219, 178),
+                text_muted: PlotColor::rgb(189, 174, 147),
+                cursor_a: PlotColor::rgb(250, 189, 47),
+                cursor_b: PlotColor::rgb(131, 165, 152),
+                // Bright warm hues, each well clear of the dark background
+                // and of the two cursor colours.
+                trace_colors: [
+                    PlotColor::rgb(142, 192, 124), // aqua green
+                    PlotColor::rgb(254, 128, 25),  // orange
+                    PlotColor::rgb(125, 174, 163), // soft blue
+                    PlotColor::rgb(251, 73, 52),   // red
+                    PlotColor::rgb(211, 134, 155), // mauve
+                    PlotColor::rgb(184, 187, 38),  // olive green
+                    PlotColor::rgb(106, 196, 222), // sky
+                    PlotColor::rgb(254, 172, 140), // peach
+                ],
+            },
+            Self::WarmLight => ThemePalette {
+                background: PlotColor::rgb(251, 241, 199),
+                plot_bg: PlotColor::rgb(249, 245, 215),
+                border: PlotColor::rgb(213, 196, 161),
+                grid: PlotColor::rgba(168, 153, 132, 85),
+                grid_minor: PlotColor::rgba(189, 174, 147, 42),
+                axis: PlotColor::rgb(124, 111, 100),
+                text: PlotColor::rgb(60, 56, 54),
+                text_muted: PlotColor::rgb(102, 92, 84),
+                cursor_a: PlotColor::rgb(181, 118, 20),
+                cursor_b: PlotColor::rgb(7, 102, 120),
+                // Deep hues that keep their contrast on the cream background.
+                trace_colors: [
+                    PlotColor::rgb(7, 102, 120),   // teal blue
+                    PlotColor::rgb(175, 58, 3),    // burnt orange
+                    PlotColor::rgb(66, 123, 88),   // green
+                    PlotColor::rgb(157, 0, 6),     // red
+                    PlotColor::rgb(143, 63, 113),  // plum
+                    PlotColor::rgb(121, 116, 14),  // olive
+                    PlotColor::rgb(37, 99, 235),   // blue
+                    PlotColor::rgb(124, 111, 100), // warm grey
+                ],
+            },
         }
     }
 }
@@ -248,6 +300,10 @@ pub struct TraceSpec {
     pub visible: bool,
     #[serde(default)]
     pub plot_index: Option<usize>,
+    /// In a pane of logic lanes: the one-bit signals of a bus, most significant first. The
+    /// trace's `signal` is then the bus's name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bus: Vec<String>,
 }
 
 impl TraceSpec {
@@ -264,6 +320,7 @@ impl TraceSpec {
             y_axis: YAxisSide::Left,
             visible: true,
             plot_index: None,
+            bus: Vec::new(),
         }
     }
 
@@ -280,6 +337,7 @@ impl TraceSpec {
             y_axis: YAxisSide::Left,
             visible: true,
             plot_index: None,
+            bus: Vec::new(),
         }
     }
 
@@ -296,6 +354,7 @@ impl TraceSpec {
             y_axis: YAxisSide::Left,
             visible: true,
             plot_index: None,
+            bus: Vec::new(),
         }
     }
 
@@ -312,6 +371,7 @@ impl TraceSpec {
             y_axis: YAxisSide::Right,
             visible: true,
             plot_index: None,
+            bus: Vec::new(),
         }
     }
 
@@ -321,6 +381,23 @@ impl TraceSpec {
         self.plot_index = Some(plot_index);
         self
     }
+}
+
+/// What a pane draws.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum PaneMode {
+    /// Traces against the shared X axis.
+    #[default]
+    Analog,
+    /// Each trace against another signal over the shared X window (an X-Y plot). The pane has
+    /// its own horizontal axis.
+    Xy { x_signal: String },
+    /// Each trace as a logic lane, and each bus as a lane of values.
+    Lanes {
+        #[serde(default)]
+        radix: Radix,
+    },
 }
 
 /// Configuration for one stacked vertical plot pane sharing the X axis.
@@ -342,6 +419,8 @@ pub struct PaneSpec {
     pub right_y_tick_step: Option<f64>,
     #[serde(default)]
     pub right_y_unit_override: Option<String>,
+    #[serde(default)]
+    pub mode: PaneMode,
 }
 
 impl PaneSpec {
@@ -359,6 +438,7 @@ impl PaneSpec {
             right_y_scale: ScaleMode::Linear,
             right_y_tick_step: None,
             right_y_unit_override: None,
+            mode: PaneMode::Analog,
         }
     }
 
@@ -388,6 +468,7 @@ impl PaneSpec {
             right_y_scale: ScaleMode::Linear,
             right_y_tick_step: None,
             right_y_unit_override: Some("deg".to_owned()),
+            mode: PaneMode::Analog,
         }
     }
 }
@@ -408,6 +489,34 @@ pub struct PlotSpec {
     #[serde(default = "default_true")]
     pub show_minor_grid: bool,
     pub show_legend: bool,
+    /// Text notes and markers drawn on the plot.
+    #[serde(default)]
+    pub notes: Vec<NoteSpec>,
+    /// Two horizontal cursors on one pane, at left-axis values.
+    #[serde(default)]
+    pub y_cursors: Option<YCursorSpec>,
+}
+
+/// A pair of horizontal cursors on a pane.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct YCursorSpec {
+    /// Index into [`PlotSpec::panes`].
+    pub pane: usize,
+    pub a: f64,
+    pub b: f64,
+}
+
+/// A note at a point in a pane's data coordinates (left Y axis).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NoteSpec {
+    pub text: String,
+    /// Index into [`PlotSpec::panes`].
+    pub pane: usize,
+    pub x: f64,
+    pub y: f64,
+    /// Draw a short arrow from the text down to the point.
+    #[serde(default)]
+    pub arrow: bool,
 }
 
 impl PlotSpec {
@@ -489,6 +598,8 @@ impl PlotSpec {
             show_grid: true,
             show_minor_grid: true,
             show_legend: true,
+            notes: Vec::new(),
+            y_cursors: None,
         })
     }
 }

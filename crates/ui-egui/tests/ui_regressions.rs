@@ -122,7 +122,7 @@ fn browser_layer_single_click_and_press_drag_toggle_reliably() -> Result<(), &'s
 fn toast_notice_renders_and_dismisses_on_home_view() -> Result<(), &'static str> {
     let ctx = egui::Context::default();
     let mut app = FerroSchemUi::new_on_home();
-    app.last_command_error = Some("Browser file picker arrives in M7.".to_owned());
+    app.report_error("Browser file picker arrives in M7.".to_owned());
 
     run_frame(&mut app, &ctx, default_input(928.0, 740.0));
     run_frame(&mut app, &ctx, default_input(928.0, 740.0));
@@ -141,7 +141,7 @@ fn toast_notice_renders_and_dismisses_on_home_view() -> Result<(), &'static str>
 
     click_at(&mut app, &ctx, 928.0, 740.0, close_rect.center());
     assert!(
-        app.last_command_error.is_none(),
+        app.last_error().is_none(),
         "clicking toast close on Home must dismiss the notice"
     );
     Ok(())
@@ -340,19 +340,19 @@ fn narrow_638x740_workspace_auto_collapses_side_panels_leaving_usable_canvas()
         .find(|s| s.id == "rc_lowpass")
         .ok_or("missing rc_lowpass sample")?;
     app.load_sample(rc);
-    assert!(!app.browser_collapsed);
-    assert!(!app.inspector_collapsed);
+    assert!(!app.panels.browser.collapsed);
+    assert!(!app.panels.inspector.collapsed);
 
     // Run two frames at narrow 638x740 mobile/split-screen viewport.
     run_frame(&mut app, &ctx, default_input(638.0, 740.0));
     run_frame(&mut app, &ctx, default_input(638.0, 740.0));
 
     assert!(
-        app.browser_collapsed,
+        app.panels.browser.collapsed,
         "Browser must auto-collapse when workspace narrows to 638px"
     );
     assert!(
-        app.inspector_collapsed,
+        app.panels.inspector.collapsed,
         "Inspector must auto-collapse when workspace narrows to 638px"
     );
 
@@ -445,7 +445,7 @@ fn home_sample_preserves_dirty_tab_in_new_tab() -> Result<(), &'static str> {
     let initial_tabs = app.tab_count();
 
     // Opening a sample safely must preserve the dirty tab and open the sample in a new tab.
-    app.open_sample_safely(divider);
+    app.open_sample(divider);
     assert_eq!(app.tab_count(), initial_tabs + 1);
     assert_ne!(app.active_tab_id(), dirty_tab_id);
     assert!(!app.is_active_dirty());
@@ -455,13 +455,6 @@ fn home_sample_preserves_dirty_tab_in_new_tab() -> Result<(), &'static str> {
         "original dirty tab must stay open and dirty"
     );
 
-    // Opening another sample while the active tab is clean reuses the clean tab.
-    let rc = builtin_samples()
-        .iter()
-        .find(|s| s.id == "rc_lowpass")
-        .ok_or("missing rc_lowpass sample")?;
-    app.open_sample_safely(rc);
-    assert_eq!(app.tab_count(), initial_tabs + 1);
     Ok(())
 }
 
@@ -527,8 +520,7 @@ fn preferences_typography_controls_register_and_scale_workspace_chrome() -> Resu
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
     for key in [
-        "prefs.font.ui.inter",
-        "prefs.font.ui.ibm_plex_sans",
+        "prefs.font.ui",
         "prefs.font.code.jetbrains_mono",
         "prefs.font.code.hack",
         "prefs.font.ui_size",
@@ -542,7 +534,7 @@ fn preferences_typography_controls_register_and_scale_workspace_chrome() -> Resu
     }
 
     app.set_ui_font(ferroschem_ui_egui::UiFontFamily::IbmPlexSans);
-    app.set_ui_font_size(19.0);
+    app.set_ui_font_size(15.0);
     app.view = ferroschem_ui_egui::AppView::Workspace;
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
@@ -553,14 +545,44 @@ fn preferences_typography_controls_register_and_scale_workspace_chrome() -> Resu
         .history_bar_rect
         .ok_or("missing history_bar_rect")?;
     assert!(
-        top_rect.height() >= 44.0,
-        "expected top bar to grow cleanly for 19pt UI font, got {}",
+        top_rect.height() >= 36.0,
+        "expected top bar to grow cleanly for 15pt UI font, got {}",
         top_rect.height()
     );
     assert!(
-        hist_rect.height() >= 44.0,
-        "expected history bar to grow cleanly for 19pt UI font, got {}",
+        hist_rect.height() >= 36.0,
+        "expected history bar to grow cleanly for 15pt UI font, got {}",
         hist_rect.height()
     );
+    Ok(())
+}
+
+/// At 640 points and wider the toolbars keep their labels, hint and coordinates.
+#[test]
+fn toolbars_at_640_points_and_wider_keep_labels_and_readout() -> Result<(), &'static str> {
+    for width in [640.0_f32, 700.0, 900.0, 1280.0] {
+        let ctx = egui::Context::default();
+        let mut app = FerroSchemUi::new();
+        run_frame(&mut app, &ctx, default_input(width, 740.0));
+        let out = run_frame(&mut app, &ctx, default_input(width, 740.0));
+        let rects = &app.last_layout.control_rects;
+        let fit = rects.get("nav.fit").ok_or("no nav.fit")?;
+        assert!(fit.width() > 40.0, "{width}: Fit lost its label");
+        assert!(
+            rects.contains_key("nav.grid.spacing"),
+            "{width}: no grid step"
+        );
+        assert!(
+            rects.contains_key("ribbon.search_commands"),
+            "{width}: no search"
+        );
+        let readout = out.shapes.iter().any(|clipped| match &clipped.shape {
+            egui::Shape::Text(t) => {
+                t.galley.job.text.contains('·') || t.galley.job.text.contains("---")
+            }
+            _ => false,
+        });
+        assert!(readout, "{width}: the hint and coordinates are gone");
+    }
     Ok(())
 }

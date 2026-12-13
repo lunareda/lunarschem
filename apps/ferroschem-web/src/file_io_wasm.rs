@@ -502,29 +502,34 @@ pub(crate) fn dispatch(action: WebFileAction, channel: WebFileChannel) {
         }
         WebFileAction::SaveHandle {
             tab_id,
+            save_id,
             handle_id,
             fallback_name,
             text,
         } => {
             spawn_local(async move {
-                let event = run_save_handle(tab_id, handle_id, &fallback_name, &text).await;
+                let event =
+                    run_save_handle(tab_id, save_id, handle_id, &fallback_name, &text).await;
                 channel.push_event(event);
             });
         }
         WebFileAction::DownloadSave {
             tab_id,
+            save_id,
             filename,
             text,
         } => {
             ferroschem_fs_download_text(&filename, &text);
             channel.push_event(WebFileEvent::Saved {
                 tab_id,
+                save_id,
                 saved_name: filename,
                 handle_id: None,
             });
         }
         WebFileAction::SaveAsDialog {
             tab_id,
+            save_id,
             suggested_name,
             is_symbol,
             native_text,
@@ -533,6 +538,7 @@ pub(crate) fn dispatch(action: WebFileAction, channel: WebFileChannel) {
             spawn_local(async move {
                 let event = run_save_as(
                     tab_id,
+                    save_id,
                     &suggested_name,
                     is_symbol,
                     &native_text,
@@ -558,9 +564,9 @@ pub(crate) fn dispatch(action: WebFileAction, channel: WebFileChannel) {
                 saved_name: filename,
             });
         }
-        WebFileAction::OpenRawDialog { append } => {
+        WebFileAction::OpenRawDialog { tab_id, append } => {
             spawn_local(async move {
-                let event = run_open_raw_dialog(append).await;
+                let event = run_open_raw_dialog(tab_id, append).await;
                 channel.push_event(event);
             });
         }
@@ -583,7 +589,7 @@ pub(crate) fn dispatch(action: WebFileAction, channel: WebFileChannel) {
     }
 }
 
-async fn run_open_raw_dialog(append: bool) -> WebFileEvent {
+async fn run_open_raw_dialog(tab_id: u64, append: bool) -> WebFileEvent {
     let promise = ferroschem_fs_open_raw(MAX_WEB_FILE_BYTES as u32);
     let val = match JsFuture::from(promise).await {
         Ok(v) => v,
@@ -605,6 +611,7 @@ async fn run_open_raw_dialog(append: bool) -> WebFileEvent {
         .map(|arr| arr.to_vec())
         .unwrap_or_default();
     WebFileEvent::RawImported {
+        tab_id,
         file_name: name,
         bytes,
         append,
@@ -688,6 +695,7 @@ async fn run_open_dialog() -> WebFileEvent {
 
 async fn run_save_handle(
     tab_id: u64,
+    save_id: u64,
     handle_id: u32,
     fallback_name: &str,
     text: &str,
@@ -695,12 +703,19 @@ async fn run_save_handle(
     let promise = ferroschem_fs_save_handle(handle_id, fallback_name, text);
     let val = match JsFuture::from(promise).await {
         Ok(v) => v,
-        Err(err) => return WebFileEvent::Error(format!("save failed: {}", js_err(&err))),
+        Err(err) => {
+            return WebFileEvent::SaveFailed {
+                tab_id,
+                save_id,
+                message: format!("save failed: {}", js_err(&err)),
+            };
+        }
     };
     let saved_name = prop_string(&val, "name").unwrap_or_else(|| fallback_name.to_owned());
     let returned_handle = prop_handle_id(&val);
     WebFileEvent::Saved {
         tab_id,
+        save_id,
         saved_name,
         handle_id: returned_handle,
     }
@@ -708,6 +723,7 @@ async fn run_save_handle(
 
 async fn run_save_as(
     tab_id: u64,
+    save_id: u64,
     suggested_name: &str,
     is_symbol: bool,
     native_text: &str,
@@ -716,15 +732,22 @@ async fn run_save_as(
     let promise = ferroschem_fs_save_as(suggested_name, is_symbol, native_text, xschem_text);
     let val = match JsFuture::from(promise).await {
         Ok(v) => v,
-        Err(err) => return WebFileEvent::Error(format!("save as failed: {}", js_err(&err))),
+        Err(err) => {
+            return WebFileEvent::SaveFailed {
+                tab_id,
+                save_id,
+                message: format!("save as failed: {}", js_err(&err)),
+            };
+        }
     };
     if prop_bool(&val, "cancelled").unwrap_or(false) {
-        return WebFileEvent::Cancelled;
+        return WebFileEvent::SaveCancelled { tab_id, save_id };
     }
     let saved_name = prop_string(&val, "name").unwrap_or_else(|| suggested_name.to_owned());
     let handle_id = prop_handle_id(&val);
     WebFileEvent::Saved {
         tab_id,
+        save_id,
         saved_name,
         handle_id,
     }
