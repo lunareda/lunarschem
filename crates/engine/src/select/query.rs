@@ -195,6 +195,7 @@ impl Session {
             lvs_netlist,
             lvs_ignore,
             logic_families: self.logic_families(),
+            connect_rules: self.connect_rules(),
         };
         let result = {
             let mut evaluator = self.script_runtime.evaluator(&vfs, &mut host);

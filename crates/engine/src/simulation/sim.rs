@@ -600,6 +600,7 @@ impl Session {
         };
         let hier_path = self.hier_path();
         let families = self.logic_families();
+        let connect_rules = self.connect_rules();
         let (raw_deck, netlist_diags, cosim) = match params.get("deck") {
             None | Some(Value::Null) => {
                 let top_name = match params.get("top_name") {
@@ -640,6 +641,7 @@ impl Session {
                     &SpiceOptions {
                         top_name,
                         logic_families: families,
+                        connect_rules,
                         ..SpiceOptions::default()
                     },
                     Some(&mut evaluator),

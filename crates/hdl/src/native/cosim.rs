@@ -35,7 +35,7 @@ pub(crate) fn ngspice_major() -> Result<u32, HdlError> {
         .map_err(|_| HdlError::Run(format!("ngspice reported an unreadable version `{text}`")))
 }
 
-fn on_path(name: &str) -> Option<PathBuf> {
+pub(crate) fn on_path(name: &str) -> Option<PathBuf> {
     let paths = std::env::var_os("PATH")?;
     std::env::split_paths(&paths).find_map(|dir| {
         let plain = dir.join(name);
@@ -170,42 +170,132 @@ pub(crate) fn module_of(request: &HdlRequest) -> Result<String, HdlError> {
         .ok_or_else(|| HdlError::Invalid("a block build needs its module's name".into()))
 }
 
-/// Build `request.top` with an ngspice script (`vlnggen`, `ghnggen`) and keep the library.
+/// A program a script calls by a plain name (`ghdl`), standing for another file (`ghdl-llvm`).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ToolAlias<'a> {
+    pub name: &'a str,
+    pub program: &'a Path,
+}
+
+/// The environment for a script step: `POSIXLY_CORRECT`, and `PATH` with `tools` in front when
+/// an alias was made.
+fn script_env(tools: Option<&Path>) -> Vec<(OsString, OsString)> {
+    let mut env: Vec<(OsString, OsString)> = SCRIPT_ENV
+        .iter()
+        .map(|(k, v)| (OsString::from(k), OsString::from(v)))
+        .collect();
+    if let Some(dir) = tools {
+        let mut dirs = vec![dir.to_path_buf()];
+        if let Some(path) = std::env::var_os("PATH") {
+            dirs.extend(std::env::split_paths(&path));
+        }
+        if let Ok(joined) = std::env::join_paths(dirs) {
+            env.push(("PATH".into(), joined));
+        }
+    }
+    env
+}
+
+/// Put `alias` in a `ferro_tools` folder inside `run`, so a script that calls it by its plain
+/// name finds the program meant. On Unix it is a two-line shell script that runs the program by
+/// its full path; a link would not do, since some GHDL builds find their libraries from the name
+/// they were started by.
+fn make_alias(run: &Path, alias: ToolAlias<'_>) -> Result<PathBuf, HdlError> {
+    let dir = run.join("ferro_tools");
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| HdlError::Run(format!("cannot make {}: {e}", dir.display())))?;
+    write_alias(&dir, alias)?;
+    Ok(dir)
+}
+
+#[cfg(unix)]
+fn write_alias(dir: &Path, alias: ToolAlias<'_>) -> Result<(), HdlError> {
+    use std::os::unix::fs::PermissionsExt as _;
+    let target = alias.program.to_string_lossy();
+    if target.contains(['\'', '\n', '\r', '\0']) {
+        return Err(HdlError::Invalid(format!(
+            "the path `{target}` cannot be used to call {}",
+            alias.name
+        )));
+    }
+    let link = dir.join(alias.name);
+    std::fs::write(&link, format!("#!/bin/sh\nexec '{target}' \"$@\"\n"))
+        .and_then(|()| std::fs::set_permissions(&link, std::fs::Permissions::from_mode(0o755)))
+        .map_err(|e| HdlError::Run(format!("cannot write {}: {e}", link.display())))
+}
+
+#[cfg(not(unix))]
+fn write_alias(dir: &Path, alias: ToolAlias<'_>) -> Result<(), HdlError> {
+    let link = dir.join(format!("{}.exe", alias.name));
+    std::fs::copy(alias.program, &link)
+        .map(|_| ())
+        .map_err(|e| HdlError::Run(format!("cannot copy {}: {e}", alias.program.display())))
+}
+
+/// How one ngspice script builds a block.
+pub(crate) struct ScriptBuild<'a> {
+    /// The name used in messages, such as `GHDL (ghnggen)`.
+    pub tool: &'a str,
+    pub script: &'a Path,
+    pub args: Vec<OsString>,
+    /// The tools' versions, part of the cache key.
+    pub versions: &'a str,
+    pub cache: Option<&'a Path>,
+    pub alias: Option<ToolAlias<'a>>,
+    /// Helper libraries the script leaves beside the block (`ghdlng.vpi`), kept with it and
+    /// passed to the model as `lib_args`.
+    pub helpers: &'a [&'a str],
+}
+
+/// Build `request.top` with an ngspice script (`vlnggen`, `ghnggen`) and keep the library and
+/// its helpers.
 pub(crate) fn script_build(
     request: &HdlRequest,
     cancel: &AtomicBool,
-    tool: &str,
-    script: &Path,
-    args: Vec<OsString>,
-    versions: &str,
-    cache: Option<&Path>,
+    build: ScriptBuild<'_>,
 ) -> Result<CosimLibrary, HdlError> {
     let module = module_of(request)?;
-    let arg_text: Vec<String> = args
+    let tool = build.tool;
+    let arg_text: Vec<String> = build
+        .args
         .iter()
         .map(|a| a.to_string_lossy().into_owned())
         .collect();
-    let key = stage::cache_key(request, versions, &[tool, &arg_text.join("\u{0}")]);
-    let cache_dir = cosim_cache(cache);
+    let key = stage::cache_key(request, build.versions, &[tool, &arg_text.join("\u{0}")]);
+    let cache_dir = cosim_cache(build.cache);
     let name = library_name(&module);
+    let kept_dir = cache_dir.join(&key);
     let finish = |path: PathBuf, cache_hit: bool, log: String| -> Result<CosimLibrary, HdlError> {
         let text = model_path(&path)?;
+        let mut files = vec![text.clone()];
+        let mut model_params = format!("simulation=\"{text}\"");
+        if !build.helpers.is_empty() {
+            let mut quoted: Vec<String> = Vec::new();
+            for helper in build.helpers {
+                let helper_text = model_path(&kept_dir.join(helper))?;
+                quoted.push(format!("\"{helper_text}\""));
+                files.push(helper_text);
+            }
+            model_params.push_str(&format!(" lib_args=[{}]", quoted.join(" ")));
+        }
         Ok(CosimLibrary {
             module: module.clone(),
             simulator: request.simulator,
-            model_params: format!("simulation=\"{text}\""),
-            files: vec![text],
+            model_params,
+            files,
             cache_hit,
             log,
         })
     };
-    if let Some(hit) = stage::cache_get(Some(&cache_dir), &key, &name) {
+    let helpers_kept = build.helpers.iter().all(|h| kept_dir.join(h).is_file());
+    if helpers_kept && let Some(hit) = stage::cache_get(Some(&cache_dir), &key, &name) {
         return finish(hit, true, String::new());
     }
     let mut job = Job::start(request, cancel, false)?;
-    job.set_env(SCRIPT_ENV);
-    let mut full: Vec<OsString> = vec!["-b".into(), script.as_os_str().to_owned()];
-    full.extend(args);
+    let tools = build.alias.map(|a| make_alias(job.path(), a)).transpose()?;
+    job.set_env(script_env(tools.as_deref()));
+    let mut full: Vec<OsString> = vec!["-b".into(), build.script.as_os_str().to_owned()];
+    full.extend(build.args.iter().cloned());
     job.step(tool, &ngspice(), full)?;
     let Some(built) = built_library(job.path()) else {
         return Err(HdlError::Run(format!(
@@ -213,9 +303,19 @@ pub(crate) fn script_build(
             log_tail(job.log())
         )));
     };
+    for helper in build.helpers {
+        let made = job.path().join(helper);
+        if !made.is_file() {
+            return Err(HdlError::Run(format!(
+                "{tool} did not leave `{helper}` for `{module}`:\n{}",
+                log_tail(job.log())
+            )));
+        }
+        stage::cache_put(Some(&cache_dir), &key, &made, helper);
+    }
     stage::cache_put(Some(&cache_dir), &key, &built, &name);
-    let kept = cache_dir.join(&key).join(&name);
-    if !kept.is_file() {
+    let kept = kept_dir.join(&name);
+    if !kept.is_file() || !build.helpers.iter().all(|h| kept_dir.join(h).is_file()) {
         return Err(HdlError::Run(format!(
             "cannot keep the built `{module}` in {}",
             cache_dir.display()

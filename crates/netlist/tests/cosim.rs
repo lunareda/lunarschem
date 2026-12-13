@@ -198,3 +198,69 @@ fn digital_only_nets_and_hand_placed_devices_get_no_converter() -> Result<(), Ne
     );
     Ok(())
 }
+
+#[test]
+fn connect_rules_choose_levels_and_problems_are_reported() -> Result<(), NetlistError> {
+    use ferroschem_netlist::{ConnectRule, LogicFamily};
+
+    let (mut lib, mut sch) = mixed_sheet();
+    // A voltage source on the inout net, and a block with an open pin.
+    lib.insert_symbol(
+        "vsrc.sym",
+        device_sym(
+            "vsource",
+            "@name @pinlist @value",
+            "name=V1 value=1",
+            &[("P", 0.0, -30.0), ("M", 0.0, 30.0)],
+        ),
+    );
+    sch.instances.push(inst("vsrc.sym", 0.0, -140.0, "V1"));
+    sch.wires.push(wire((0.0, -110.0), (0.0, -170.0), "pad"));
+    sch.instances.push(inst("sink.sym", 400.0, 400.0, "U9"));
+
+    let mut options = SpiceOptions::default();
+    options.logic_families.insert(
+        "io33".into(),
+        LogicFamily {
+            out_high: "3.3".into(),
+            in_low: "1.65".into(),
+            in_high: "1.65".into(),
+            ..LogicFamily::default()
+        },
+    );
+    options.connect_rules.push(ConnectRule {
+        name: "io".into(),
+        family: "io33".into(),
+        nets: vec!["pad*".into()],
+        direction: String::new(),
+    });
+    options.connect_rules.push(ConnectRule {
+        name: "slow".into(),
+        family: "missing".into(),
+        nets: vec!["ain".into()],
+        direction: "in".into(),
+    });
+    let out = generate_spice(&sch, &lib, &options)?;
+    let deck = &out.text;
+
+    let pad = out.cosim.bridges.iter().find(|b| b.net == "pad");
+    assert_eq!(
+        pad.map(|b| (b.family.as_str(), b.rule.as_str())),
+        Some(("io33", "io"))
+    );
+    assert!(
+        deck.contains("ferro_bidi_io33 bidi_bridge(in_low=1.65 in_high=1.65"),
+        "{deck}"
+    );
+    let warnings = out.cosim.warnings.join("\n");
+    assert!(
+        warnings.contains("`pad`") && warnings.contains("voltage source"),
+        "{warnings}"
+    );
+    assert!(warnings.contains("logic family `missing`"), "{warnings}");
+    assert!(
+        warnings.contains("pin `i` of Verilog or VHDL block `U9`"),
+        "{warnings}"
+    );
+    Ok(())
+}

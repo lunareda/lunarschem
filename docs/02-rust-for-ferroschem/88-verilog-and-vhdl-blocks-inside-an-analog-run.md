@@ -76,6 +76,38 @@ threshold defaults to half the supply, and a value that does not read as a finit
 0 and a million keeps the built-in one. A name made of anything other than letters, digits and
 `_` is dropped, since it ends up in a model name.
 
+### Connect rules
+
+A family per block is too coarse when one block talks to a 3.3 V pad ring on some pins and to
+the 1.8 V core on others. Connect rules, an idea from the open Verilog-AMS standard, choose the
+family per converter instead, by the boundary net and the pin's direction:
+
+```toml
+[[digital.connect_rules]]
+name = "io"
+family = "io33"
+nets = ["pad*", "io_?"]       # `*` any run of characters, `?` one
+direction = "inout"           # "in", "out", "inout"; leave out for any
+```
+
+`cosim_rules::choose()` picks, most specific first: the block instance's `connect_rule`
+property (a rule chosen by name, even one with no `nets`), then the first project rule whose
+patterns and direction match, then the block's own `logic_family`. Each converter in the report
+carries the `rule` that chose it, empty when none did. A rule from an overlay replaces the base
+rule of the same name in place; new names go after. The engine keeps at most 256 rules of 64
+patterns each.
+
+### Checks before the run
+
+The netlister adds a warning, once each, for the mistakes that would otherwise show up only as
+a strange waveform:
+
+- a block input or inout pin left open (an open output is fine);
+- a net driven both by a block output and by a voltage source;
+- a `connect_rule` property naming a rule the project does not have;
+- two rules with different families claiming the same net;
+- a family name that `[digital.families]` does not define (the default family is used).
+
 ## 3. Building the blocks
 
 `crates/hdl` builds each module once per run with the first simulator that can, in
@@ -89,6 +121,17 @@ The build uses the run folder and limits of chapter 85, and its result goes into
 content-keyed cache, so an unchanged module is not compiled again. `vlnggen` is an ngspice
 script, run with `POSIXLY_CORRECT=1` so that Verilator's `-W` options are not read as ngspice's
 own.
+
+GHDL needs a little more. `ghnggen` calls `ghdl` from `PATH` and needs `clang`, and only GHDL's
+LLVM code generator can build the shared library ngspice loads: the default `mcode` generator
+has no `-shared`, and the GCC one's packaged libraries are not position independent. So
+`cosim_ghdl()` reads the generator from `ghdl --version`, uses the configured program when it is
+the LLVM one, and otherwise looks for `ghdl-llvm` beside it or on `PATH`, checking once per
+program that it can analyse a one-line entity. The script then runs with a private folder in
+front of `PATH` holding a `ghdl` wrapper script for the chosen program (a symbolic link would
+change where GHDL looks for its own libraries). The build leaves a helper, `ghdlng.vpi`, beside
+the library; it is cached with it and passed in the model's `lib_args`. The runner checks
+`lib_args` against the files built for this run, just like the library itself.
 
 Building needs the machine's compilers, so it happens in the host, not the engine:
 
@@ -114,6 +157,10 @@ eprvcd clk_d rst_d en_d q_3 q_2 q_1 q_0_d > digital.vcd
 .endc
 ```
 
+The deck writes the `.raw` file itself (`write <raw>` after `run`), and ngspice is then started
+without `-r`: given both, ngspice runs the circuit a second time to fill the `-r` file, and a
+GHDL block does not survive being started twice.
+
 ngspice writes both files in the same run. Node names are checked (letters, digits, `_` and `.`
 only) and the VCD is read back with a 64 MiB cap. `merge_digital_waveform` parses it, renames
 each trace from its node to the net the user drew (`q_0_d` back to `q[0]`), and adds the traces
@@ -125,13 +172,18 @@ the desktop and the CLI hand both back.
 
 - `crates/netlist/tests/cosim.rs`: converters only where a block meets an analog net, the right
   element for each direction, a bracketed net linked through an alias, and no converter on a
-  digital-only net or on a net shared with a hand-placed XSPICE device.
-- `crates/sim/src/deck/cosim.rs`: only libraries built for this run are allowed; the capture
+  digital-only net or on a net shared with a hand-placed XSPICE device; connect rules chosen by
+  property, by pattern and by family, and each warning of the checks before the run.
+- `crates/sim/src/deck/cosim.rs`: only libraries and `lib_args` helpers built for this run are allowed; the capture
   block goes before `.end` and refuses node names that could break the line.
 - `crates/hdl/src/cosim.rs`: Icarus first, then Verilator; a block nobody can build says why.
 - `crates/engine/tests/cosim.rs`: the netlist and `sim.prepare` for a counter block between
   pulse sources and a resistor; a deck naming a library it did not build is refused; a live
   mixed run where the counter's bits come back toggling at
-  halving rates (skips when ngspice or a block-building simulator is missing).
+  halving rates (skips when ngspice or a block-building simulator is missing); project connect
+  rules changing a converter's levels; and a VHDL counter built by GHDL that runs and comes back
+  as traces. The VHDL test does not check counting: on the machine it was written on, GHDL 4.1's
+  outputs inside ngspice 47 never move, and ngspice's own GHDL example does the same, so that
+  check waits for phase 7 on another setup.
 - `apps/ferroschem-desktop/src/hosts/sim_host/tests.rs`: a block left out of the plan stops the
   run with its name.

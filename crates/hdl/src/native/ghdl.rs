@@ -5,11 +5,14 @@
 //! back end compiles in memory at run time, so there is nothing stable to cache: every run
 //! analyses again, which is quick.
 
+use std::collections::BTreeMap;
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
-use super::{Job, cosim, probe_version, program};
+use super::{Job, Limits, RunDir, cosim, probe_version, program, run_step};
 use crate::{
     CosimLibrary, DUMP_STEM, DumpFormat, HdlBackend, HdlError, HdlOutput, HdlRequest, Simulator,
 };
@@ -115,15 +118,25 @@ impl HdlBackend for GhdlBackend {
     }
 
     /// VHDL blocks are built by ngspice's `ghnggen` script (ngspice 44 or later) with a GHDL
-    /// that has the LLVM or GCC back end; the `mcode` back end cannot build libraries.
+    /// that has the LLVM back end. The `mcode` back end cannot build libraries, and the GCC
+    /// back end's packaged standard libraries are not built for one, so a `ghdl-llvm` beside
+    /// the GHDL in use is taken when that GHDL has another back end. The script also
+    /// compiles a small interface file with `clang`.
     fn cosim_support(&self) -> Result<String, HdlError> {
         let version = self.version()?;
-        let script = cosim::find_script("ghnggen").ok_or_else(|| {
-            HdlError::NotSupported(
-                "VHDL blocks need ngspice's ghnggen script (ngspice 44 or later)".into(),
-            )
-        })?;
-        Ok(format!("GHDL {version} with {}", script.to_string_lossy()))
+        let script = ghnggen()?;
+        let (program, generator) = self.cosim_ghdl()?;
+        if cosim::on_path("clang").is_none() {
+            return Err(HdlError::NotSupported(
+                "VHDL blocks need clang, which ngspice's ghnggen script uses to build its GHDL interface"
+                    .into(),
+            ));
+        }
+        Ok(format!(
+            "GHDL {version} ({generator}, {}) with {}",
+            program.to_string_lossy(),
+            script.to_string_lossy()
+        ))
     }
 
     /// `ngspice -b ghnggen -top <entity> <sources>`.
@@ -133,22 +146,139 @@ impl HdlBackend for GhdlBackend {
         cancel: &AtomicBool,
     ) -> Result<CosimLibrary, HdlError> {
         let module = cosim::module_of(request)?;
-        let script = cosim::find_script("ghnggen").ok_or_else(|| {
-            HdlError::NotSupported(
-                "VHDL blocks need ngspice's ghnggen script (ngspice 44 or later)".into(),
-            )
-        })?;
-        let versions = format!("{} / ngspice {}", self.version()?, cosim::ngspice_major()?);
+        let script = ghnggen()?;
+        let (program, generator) = self.cosim_ghdl()?;
+        let versions = format!(
+            "{} {generator} / ngspice {}",
+            self.version()?,
+            cosim::ngspice_major()?
+        );
         let mut args: Vec<OsString> = vec!["-top".into(), module.into()];
         args.extend(request.sources.iter().map(OsString::from));
+        let alias = cosim::ToolAlias {
+            name: "ghdl",
+            program: &program,
+        };
         cosim::script_build(
             request,
             cancel,
-            "GHDL (ghnggen)",
-            &script,
-            args,
-            &versions,
-            None,
+            cosim::ScriptBuild {
+                tool: "GHDL (ghnggen)",
+                script: &script,
+                args,
+                versions: &versions,
+                cache: None,
+                alias: Some(alias),
+                helpers: &["ghdlng.vpi"],
+            },
         )
+    }
+}
+
+/// ngspice's script for VHDL blocks.
+fn ghnggen() -> Result<PathBuf, HdlError> {
+    cosim::find_script("ghnggen").ok_or_else(|| {
+        HdlError::NotSupported(
+            "VHDL blocks need ngspice's ghnggen script (ngspice 44 or later)".into(),
+        )
+    })
+}
+
+/// The code generator line of `ghdl --version`, such as `llvm 18.1.8 code generator`.
+fn code_generator(program: &Path) -> Result<String, HdlError> {
+    probe_version("GHDL", program, &["--version"], |line| {
+        let line = line.trim();
+        line.contains("code generator").then(|| {
+            line.rsplit(", ")
+                .next()
+                .unwrap_or(line)
+                .trim_end_matches(" code generator")
+                .trim_end_matches(" JIT")
+                .to_owned()
+        })
+    })
+}
+
+/// Whether `program` can analyse a one-line entity. A packaged `ghdl-llvm` sometimes lacks the
+/// LLVM library it was built against, and only an actual analysis shows it. Asked once per
+/// program.
+fn analyses(program: &Path) -> bool {
+    static SEEN: OnceLock<Mutex<BTreeMap<PathBuf, bool>>> = OnceLock::new();
+    let seen = SEEN.get_or_init(|| Mutex::new(BTreeMap::new()));
+    if let Some(known) = seen.lock().ok().and_then(|m| m.get(program).copied()) {
+        return known;
+    }
+    let works = try_analyse(program).unwrap_or(false);
+    if let Ok(mut m) = seen.lock() {
+        m.insert(program.to_path_buf(), works);
+    }
+    works
+}
+
+fn try_analyse(program: &Path) -> Result<bool, HdlError> {
+    let dir = RunDir::create()?;
+    std::fs::write(
+        dir.path().join("ferro_probe.vhd"),
+        "entity ferro_probe is end entity;\narchitecture a of ferro_probe is begin end architecture;\n",
+    )
+    .map_err(|e| HdlError::Run(format!("cannot write a probe file: {e}")))?;
+    let cancel = AtomicBool::new(false);
+    let limits = Limits {
+        deadline: Instant::now() + Duration::from_secs(20),
+        timeout_ms: 20_000,
+        cancel: &cancel,
+        dump_cap: None,
+        env: Vec::new(),
+    };
+    let mut log = String::new();
+    let step = run_step(
+        "GHDL",
+        program,
+        &["-a".into(), "ferro_probe.vhd".into()],
+        dir.path(),
+        &limits,
+        &mut log,
+        16 * 1024,
+    )?;
+    Ok(step.code == Some(0) && !log.contains("error"))
+}
+
+impl GhdlBackend {
+    /// The GHDL that can build a shared library, and its code generator: this one when it uses
+    /// LLVM, else a working `ghdl-llvm` beside it or on the `PATH`.
+    fn cosim_ghdl(&self) -> Result<(PathBuf, String), HdlError> {
+        let generator = code_generator(&self.ghdl)?;
+        if generator.contains("llvm") {
+            let program = if self.ghdl.is_absolute() {
+                self.ghdl.clone()
+            } else {
+                self.ghdl
+                    .to_str()
+                    .and_then(cosim::on_path)
+                    .unwrap_or_else(|| self.ghdl.clone())
+            };
+            return Ok((program, generator));
+        }
+        let here = if self.ghdl.is_absolute() {
+            Some(self.ghdl.clone())
+        } else {
+            self.ghdl.to_str().and_then(cosim::on_path)
+        };
+        let llvm = here
+            .as_deref()
+            .and_then(Path::parent)
+            .map(|d| d.join("ghdl-llvm"))
+            .filter(|p| p.is_file())
+            .or_else(|| cosim::on_path("ghdl-llvm"));
+        if let Some(other) = llvm
+            && let Ok(g) = code_generator(&other)
+            && g.contains("llvm")
+            && analyses(&other)
+        {
+            return Ok((other, g));
+        }
+        Err(HdlError::NotSupported(format!(
+            "VHDL blocks need GHDL with a working LLVM code generator (ghdl-llvm); the GHDL found uses {generator}, which cannot build the library ngspice loads"
+        )))
     }
 }

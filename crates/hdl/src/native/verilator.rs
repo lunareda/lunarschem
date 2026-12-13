@@ -183,11 +183,15 @@ impl HdlBackend for VerilatorBackend {
         cosim::script_build(
             request,
             cancel,
-            "Verilator (vlnggen)",
-            &script,
-            args,
-            &versions,
-            self.cache.as_deref(),
+            cosim::ScriptBuild {
+                tool: "Verilator (vlnggen)",
+                script: &script,
+                args,
+                versions: &versions,
+                cache: self.cache.as_deref(),
+                alias: None,
+                helpers: &[],
+            },
         )
     }
 }

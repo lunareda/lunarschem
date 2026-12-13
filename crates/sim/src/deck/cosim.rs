@@ -65,7 +65,27 @@ fn param_value(line: &str, key: &str) -> Option<String> {
     None
 }
 
-/// Refuses any `d_cosim` model whose library the host did not build for this run.
+/// The items of a `key=[...]` vector parameter, quotes removed; a bare `key=value` gives one
+/// item.
+fn list_param(line: &str, key: &str) -> Option<Vec<String>> {
+    let lower = line.to_ascii_lowercase();
+    let start = lower.find(key)?;
+    let after = line.get(start + key.len()..)?.trim_start();
+    let after = after.strip_prefix('=')?.trim_start();
+    let Some(inner) = after.strip_prefix('[') else {
+        return param_value(line, key).map(|v| vec![v]);
+    };
+    let body = inner.split(']').next().unwrap_or("");
+    Some(
+        body.split_whitespace()
+            .map(|w| w.trim_matches('"').to_owned())
+            .filter(|w| !w.is_empty())
+            .collect(),
+    )
+}
+
+/// Refuses any `d_cosim` model whose library the host did not build for this run, and any
+/// helper library it would load (`lib_args`) that the host did not build either.
 ///
 /// # Errors
 /// [`SimError::UnsafeDeck`] for an unknown library, a model with no `simulation`
@@ -102,6 +122,15 @@ pub fn validate_cosim_models(deck: &str, allowed: &[String]) -> Result<(), SimEr
                 idx + 1
             )));
         }
+        for helper in list_param(trimmed, "lib_args").unwrap_or_default() {
+            if !allowed.iter().any(|a| a == &helper) {
+                return Err(SimError::UnsafeDeck(format!(
+                    "digital block helper `{helper}` at line {} was not built by FerroSchem \
+                     for this run, so it is refused",
+                    idx + 1
+                )));
+            }
+        }
     }
     Ok(())
 }
@@ -136,6 +165,7 @@ pub fn with_digital_capture(
     deck: &str,
     nodes: &[String],
     vcd_path: &str,
+    raw_path: &str,
 ) -> Result<Option<String>, SimError> {
     if nodes.is_empty() || deck_has_control(deck) {
         return Ok(None);
@@ -148,12 +178,16 @@ pub fn with_digital_capture(
             "digital node `{bad}` is not a plain name"
         )));
     }
-    if vcd_path.contains(['\n', '\r', '\0', '"', ';', '`', '|', '>', '<', '$', ' ']) {
+    let unsafe_path =
+        |p: &str| p.contains(['\n', '\r', '\0', '"', ';', '`', '|', '>', '<', '$', ' ']);
+    if unsafe_path(vcd_path) || unsafe_path(raw_path) {
         return Err(SimError::UnsafeDeck(
             "run folder path has characters that break the waveform command".to_owned(),
         ));
     }
-    let mut control = String::from(".control\nrun\n");
+    // The raw file is written here, not with `-r`: with both, ngspice runs the circuit a second
+    // time after the control block, and a VHDL block cannot start twice.
+    let mut control = format!(".control\nrun\nwrite {raw_path}\n");
     let mut line = String::from("eprvcd");
     for node in nodes {
         if line.len() + node.len() > 200 {
@@ -217,6 +251,15 @@ mod tests {
             .err()
             .map(|e| e.to_string());
         assert!(err.is_some_and(|e| e.contains("`counter` was not built")));
+        let helper = ".model m d_cosim simulation=\"/c/counter.so\" lib_args=[\"/evil.vpi\"]\n";
+        let allowed = vec!["/c/counter.so".to_owned()];
+        let err = validate_cosim_models(helper, &allowed)
+            .err()
+            .map(|e| e.to_string());
+        assert!(err.is_some_and(|e| e.contains("/evil.vpi")));
+        let kept = ".model m d_cosim simulation=\"/c/counter.so\" lib_args=[\"/c/ghdlng.vpi\"]\n";
+        let with_helper = vec!["/c/counter.so".to_owned(), "/c/ghdlng.vpi".to_owned()];
+        assert!(validate_cosim_models(kept, &with_helper).is_ok());
         let bare = ".MODEL m D_COSIM(simulation=/evil.so)\n";
         assert!(validate_cosim_models(bare, &["/c/counter.so".to_owned()]).is_err());
         let none = ".model m d_cosim delay=1n\n";
@@ -228,15 +271,21 @@ mod tests {
     fn digital_capture_goes_before_end_and_checks_names() {
         let deck = "* t\nV1 a 0 1\n.tran 1n 10n\n.end\n";
         let nodes = vec!["q_0".to_owned(), "clk".to_owned()];
-        let out = with_digital_capture(deck, &nodes, "/tmp/r/digital.vcd")
+        let out = with_digital_capture(deck, &nodes, "/tmp/r/digital.vcd", "/tmp/r/out.raw")
             .ok()
             .flatten()
             .unwrap_or_default();
-        assert!(out.contains(".control\nrun\neprvcd q_0 clk > /tmp/r/digital.vcd\n.endc\n.end"));
+        assert!(out.contains(
+            ".control\nrun\nwrite /tmp/r/out.raw\neprvcd q_0 clk > /tmp/r/digital.vcd\n.endc\n.end"
+        ));
         let own = "* t\n.control\nrun\n.endc\n.end\n";
-        assert!(matches!(with_digital_capture(own, &nodes, "/x"), Ok(None)));
+        assert!(matches!(
+            with_digital_capture(own, &nodes, "/x", "/r"),
+            Ok(None)
+        ));
         let bad = vec!["q[0]".to_owned()];
-        assert!(with_digital_capture(deck, &bad, "/x").is_err());
-        assert!(with_digital_capture(deck, &nodes, "/x y/d.vcd").is_err());
+        assert!(with_digital_capture(deck, &bad, "/x", "/r").is_err());
+        assert!(with_digital_capture(deck, &nodes, "/x y/d.vcd", "/r").is_err());
+        assert!(with_digital_capture(deck, &nodes, "/x", "/r s/out.raw").is_err());
     }
 }

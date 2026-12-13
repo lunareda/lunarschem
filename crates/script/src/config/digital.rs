@@ -19,6 +19,12 @@
 //! input_high = 0.9
 //! rise = "50p"
 //! fall = "50p"
+//!
+//! [[digital.connect_rules]]          # converters on these nets take this family's levels
+//! name = "io"
+//! family = "io33"
+//! nets = ["pad*", "io_*"]
+//! direction = "inout"                # "in", "out", "inout"; leave out for any
 //! ```
 //!
 //! Values are kept as text, as the file gives them, and checked where they are used, so a
@@ -43,6 +49,19 @@ pub struct DigitalConfig {
     pub dump: Option<String>,
     pub default_testbench: Option<String>,
     pub families: BTreeMap<String, LogicFamilyConfig>,
+    /// Which family a converter takes, by net and pin direction; the first match wins.
+    pub connect_rules: Vec<ConnectRuleConfig>,
+}
+
+/// One `[[digital.connect_rules]]` entry.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ConnectRuleConfig {
+    pub name: String,
+    pub family: String,
+    pub nets: Vec<String>,
+    /// `in`, `out` or `inout`, seen from the block; empty for any.
+    pub direction: String,
 }
 
 /// Logic levels for one family, used by the converters between analog and digital nets.
@@ -73,6 +92,13 @@ impl DigitalConfig {
         self.defines.extend(overlay.defines);
         set_if_some(&mut self.dump, overlay.dump);
         set_if_some(&mut self.default_testbench, overlay.default_testbench);
+        for rule in overlay.connect_rules {
+            if let Some(same) = self.connect_rules.iter_mut().find(|r| r.name == rule.name) {
+                *same = rule;
+            } else {
+                self.connect_rules.push(rule);
+            }
+        }
         for (name, family) in overlay.families {
             let base = self.families.entry(name).or_default();
             set_if_some(&mut base.supply, family.supply);

@@ -423,6 +423,26 @@ What this changes:
 - Still to do in phase 5: ERC checks before the run, connect rules, the inserted-element report
   in the netlist preview and on the canvas, and the one-way fallback.
 
+## Phase 5: co-simulation, second part (2026-12-14)
+- Connect rules (`[[digital.connect_rules]]`: name, family, net patterns, direction) choose a
+  converter's family per net; the instance property `connect_rule` names one directly. Each
+  converter in the report says which rule chose it.
+- Checks before the run, as netlist warnings: an open block input, a block output on a net with a
+  voltage source, an unknown rule, two rules claiming one net, an undefined family.
+- The Icarus and GHDL routes now ran live on ngspice 47 built for the study, beside the Verilator
+  route on the system ngspice 42. The Icarus counter counts. The GHDL build needs the LLVM code
+  generator (`ghdl-llvm`) and `clang`; FerroSchem finds it, aliases it as `ghdl` for `ghnggen`
+  through a wrapper script, keeps the `ghdlng.vpi` helper and passes it in `lib_args`.
+- On this machine the VHDL block builds and runs, but its outputs never change, and ngspice's own
+  555 GHDL example behaves the same while its Verilator twin works, so this is the environment.
+  The live test checks that the VHDL block runs and returns traces; the counting check for VHDL
+  moves to phase 7 on another machine.
+- A captured deck writes its own `.raw` (`write` after `run`) and ngspice runs without `-r`, since
+  both together run the circuit twice and a GHDL block hangs on the second start.
+- Left for later: the inserted-element report in the netlist preview and on the canvas (the report
+  is already in `sim.prepare`), and the one-way fallback (run the testbench, turn the digital
+  outputs into PWL sources) for setups that cannot co-simulate. Both are tracked in STATUS.md.
+
 ## Tests
 Few and meaningful, as `AGENTS.md` asks:
 - **Phase 1:** Verilog headers in both port styles, VHDL entities with vectors and generics, parameters, buses, `` `include `` within the caps;

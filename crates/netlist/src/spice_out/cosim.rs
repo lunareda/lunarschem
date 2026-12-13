@@ -24,6 +24,7 @@ use ferroschem_core::{Instance, PinDirection, Schematic, Symbol, SymbolResolver}
 use crate::NetlistError;
 use crate::bus::expand_label;
 use crate::connectivity::{ConnectivityGraph, InstanceIgnoreMode, SymbolRole};
+use crate::cosim_rules::{self, ConnectRule};
 use crate::spice_format::is_pin_spice_ignored;
 
 /// The text a `d_cosim` model carries in place of its library until the host builds it.
@@ -86,6 +87,9 @@ pub struct InsertedBridge {
     pub family: String,
     /// `adc_bridge`, `dac_bridge` or `bidi_bridge`.
     pub element: String,
+    /// The connect rule that chose the family; empty when the block's own family applied.
+    #[serde(default)]
+    pub rule: String,
 }
 
 /// A digital node of the top sheet, with the schematic net it stands for.
@@ -206,6 +210,8 @@ struct Block {
     name: String,
     module: String,
     family: String,
+    /// The instance's `connect_rule` property.
+    rule: Option<String>,
     language: String,
     sources: Vec<String>,
 }
@@ -218,6 +224,7 @@ pub(crate) fn plan_sheet(
     ignore_modes: &[InstanceIgnoreMode],
     resolver: &dyn SymbolResolver,
     families: &BTreeMap<String, LogicFamily>,
+    rules: &[ConnectRule],
     sheet: &str,
     top: bool,
     report: &mut CosimReport,
@@ -227,6 +234,11 @@ pub(crate) fn plan_sheet(
     let mut uses: Vec<PinUse> = Vec::new();
     // Bits that something other than a block or an XSPICE device touches.
     let mut analog: BTreeSet<String> = BTreeSet::new();
+    // Bits a voltage source drives.
+    let mut sourced: BTreeSet<String> = BTreeSet::new();
+    // How many device pins touch each bit, and each block input to check for an open end.
+    let mut pins_on: BTreeMap<String, usize> = BTreeMap::new();
+    let mut open_check: Vec<(String, String, Vec<Option<String>>)> = Vec::new();
     let mut bit_count = 0usize;
 
     // Most sheets have no blocks; leave them exactly as they were.
@@ -289,6 +301,14 @@ pub(crate) fn plan_sheet(
                     actual: bit_count,
                 });
             }
+            for bit in bits.iter().flatten() {
+                *pins_on.entry(bit.clone()).or_insert(0) += 1;
+            }
+            // An output left open is fine; an input or inout left open reads as unknown.
+            if block_here && pin.dir != PinDirection::Out {
+                let owner = inst.instance_name().unwrap_or("?").trim().to_owned();
+                open_check.push((owner, pin.name.clone(), bits.clone()));
+            }
             if block_here {
                 let dir = match pin.dir {
                     PinDirection::In => Dir::In,
@@ -302,6 +322,13 @@ pub(crate) fn plan_sheet(
                     bits,
                 });
             } else if !xspice {
+                if sym
+                    .props
+                    .get("type")
+                    .is_some_and(|t| t.trim().eq_ignore_ascii_case("vsource"))
+                {
+                    sourced.extend(bits.iter().flatten().cloned());
+                }
                 analog.extend(bits.into_iter().flatten());
             }
         }
@@ -339,10 +366,17 @@ pub(crate) fn plan_sheet(
                 .get("hdl_sources")
                 .map(|s| s.split_whitespace().map(ToOwned::to_owned).collect())
                 .unwrap_or_default();
+            let rule = inst
+                .props
+                .get("connect_rule")
+                .map(str::trim)
+                .filter(|r| !r.is_empty())
+                .map(ToOwned::to_owned);
             blocks.push(Block {
                 name,
                 module,
                 family,
+                rule,
                 language,
                 sources,
             });
@@ -357,6 +391,22 @@ pub(crate) fn plan_sheet(
     for net in graph.nets.values() {
         if net.is_global || net.global_kind.is_some() {
             analog.extend(expand_bits(&net.name));
+        }
+    }
+    let ports: BTreeSet<String> = graph
+        .ports
+        .iter()
+        .flat_map(|p| expand_bits(&p.name))
+        .collect();
+    for (owner, pin, bits) in &open_check {
+        let open = bits.iter().any(|bit| match bit {
+            None => true,
+            Some(b) => pins_on.get(b).copied().unwrap_or(0) < 2 && !ports.contains(b),
+        });
+        if open {
+            report.warnings.push(format!(
+                "pin `{pin}` of Verilog or VHDL block `{owner}` in `{sheet}` is not connected"
+            ));
         }
     }
 
@@ -427,7 +477,6 @@ pub(crate) fn plan_sheet(
         let Some(block) = blocks.get(pin_use.block) else {
             continue;
         };
-        let family_name = family_key(&block.family, families);
         let driver = touches
             .iter()
             .filter_map(|(u, _)| uses.get(*u))
@@ -440,6 +489,27 @@ pub(crate) fn plan_sheet(
             })
             .unwrap_or(pin_use);
         let driver_block = blocks.get(driver.block).unwrap_or(block);
+        let choice = cosim_rules::choose(
+            rules,
+            &driver_block.name,
+            driver_block.rule.as_deref(),
+            &driver_block.family,
+            bit,
+            driver.dir.word(),
+            &mut report.warnings,
+        );
+        cosim_rules::check_family(
+            &choice.family,
+            families,
+            DEFAULT_LOGIC_FAMILY,
+            &mut report.warnings,
+        );
+        if (outputs > 0 || has_inout) && sourced.contains(bit) {
+            report.warnings.push(format!(
+                "net `{bit}` in `{sheet}` is driven by a Verilog or VHDL output and by a voltage source"
+            ));
+        }
+        let family_name = family_key(&choice.family, families);
         let (element, line) = if has_inout {
             (
                 "bidi_bridge",
@@ -476,6 +546,7 @@ pub(crate) fn plan_sheet(
             direction: driver.dir.word().to_owned(),
             family: family_name,
             element: element.to_owned(),
+            rule: choice.rule,
         });
     }
 

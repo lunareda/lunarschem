@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 use ferroschem_hdl::{CosimJob, CosimLibrary, HdlLanguage};
 use ferroschem_netlist::{
-    CosimReport, DEFAULT_LOGIC_FAMILY, LogicFamily, cosim_placeholder_modules,
+    ConnectRule, CosimReport, DEFAULT_LOGIC_FAMILY, LogicFamily, cosim_placeholder_modules,
     replace_cosim_placeholders,
 };
 use ferroschem_script::LogicFamilyConfig;
@@ -27,6 +27,10 @@ use crate::{EngineError, Session};
 
 /// Most blocks one run builds.
 pub const MAX_COSIM_MODULES: usize = 64;
+
+/// Most connect rules one project uses, and most net patterns one rule holds.
+pub const MAX_CONNECT_RULES: usize = 256;
+const MAX_RULE_NETS: usize = 64;
 
 fn invalid(message: impl Into<String>) -> EngineError {
     EngineError::InvalidParams(message.into())
@@ -202,6 +206,23 @@ impl Session {
             out.insert(DEFAULT_LOGIC_FAMILY.to_owned(), first);
         }
         out
+    }
+
+    /// The `[[digital.connect_rules]]` entries, capped, as the netlister takes them.
+    pub fn connect_rules(&self) -> Vec<ConnectRule> {
+        self.project_config()
+            .digital
+            .connect_rules
+            .iter()
+            .filter(|r| !r.name.trim().is_empty())
+            .take(MAX_CONNECT_RULES)
+            .map(|r| ConnectRule {
+                name: r.name.trim().to_owned(),
+                family: r.family.trim().to_owned(),
+                nets: r.nets.iter().take(MAX_RULE_NETS).cloned().collect(),
+                direction: r.direction.trim().to_owned(),
+            })
+            .collect()
     }
 
     /// What the last prepared deck's blocks need: the report and the digital node map.

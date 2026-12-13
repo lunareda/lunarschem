@@ -79,6 +79,13 @@ fn reads_the_digital_section_and_overlays_it() {
             ..Default::default()
         },
     );
+    base.digital
+        .connect_rules
+        .push(ferroschem_script::ConnectRuleConfig {
+            name: "io".into(),
+            family: "old".into(),
+            ..Default::default()
+        });
 
     let toml_text = r#"
 [digital]
@@ -94,6 +101,17 @@ default_testbench = "tb_counter"
 supply = 1.8
 input_low = 0.9
 input_high = 0.9
+
+[[digital.connect_rules]]
+name = "io"
+family = "core"
+nets = ["pad*"]
+direction = "inout"
+
+[[digital.connect_rules]]
+name = "slow"
+family = "core"
+nets = ["clk"]
 "#;
     let Ok(overlay) = ProjectConfig::from_toml(toml_text) else {
         assert!(ProjectConfig::from_toml(toml_text).is_ok());
@@ -110,6 +128,17 @@ input_high = 0.9
     assert_eq!(core.and_then(|f| f.supply.as_deref()), Some("1.8"));
     assert_eq!(core.and_then(|f| f.rise.as_deref()), Some("1n"));
     assert_eq!(core.and_then(|f| f.input_high.as_deref()), Some("0.9"));
+    // A rule with the same name is replaced in place; a new one is added after.
+    let names: Vec<(&str, &str)> = digital
+        .connect_rules
+        .iter()
+        .map(|r| (r.name.as_str(), r.family.as_str()))
+        .collect();
+    assert_eq!(names, vec![("io", "core"), ("slow", "core")]);
+    assert_eq!(
+        digital.connect_rules.first().map(|r| r.direction.as_str()),
+        Some("inout")
+    );
 
     let reparsed = base
         .to_toml()

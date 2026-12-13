@@ -149,6 +149,7 @@ impl SimBackend for NativeNgspiceBackend {
             &request.deck,
             &request.cosim.digital_nodes,
             &vcd_path.to_string_lossy(),
+            &raw_path.to_string_lossy(),
         )?;
         let deck_text = captured.as_deref().unwrap_or(&request.deck);
         fs::write(&deck_path, deck_text.as_bytes())
@@ -202,10 +203,12 @@ impl SimBackend for NativeNgspiceBackend {
             cmd.arg("-n").current_dir(effective_cwd);
         }
 
-        cmd.arg("-b")
-            .arg("-r")
-            .arg(&raw_path)
-            .arg(&deck_path)
+        cmd.arg("-b");
+        // A captured deck writes its raw file itself (see `with_digital_capture`).
+        if captured.is_none() {
+            cmd.arg("-r").arg(&raw_path);
+        }
+        cmd.arg(&deck_path)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());

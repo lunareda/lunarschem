@@ -48,6 +48,9 @@ pub struct SpiceOptions {
     /// Logic levels for the converters next to Verilog and VHDL blocks, by family name.
     #[serde(default)]
     pub logic_families: BTreeMap<String, LogicFamily>,
+    /// Which family each converter takes, by net and direction (see `cosim_rules`).
+    #[serde(default)]
+    pub connect_rules: Vec<crate::cosim_rules::ConnectRule>,
 }
 
 impl Default for SpiceOptions {
@@ -62,6 +65,7 @@ impl Default for SpiceOptions {
             lvs_netlist: false,
             lvs_ignore: false,
             logic_families: BTreeMap::new(),
+            connect_rules: Vec::new(),
         }
     }
 }
@@ -742,6 +746,7 @@ fn emit_sheet_instances(
             ignore_modes,
             state.resolver,
             &state.options.logic_families,
+            &state.options.connect_rules,
             schematic_name,
             state.active_stack.is_empty(),
             &mut state.cosim,

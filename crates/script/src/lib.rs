@@ -28,7 +28,7 @@ pub mod lua;
 pub mod tcl;
 
 pub use config::{digital, discover, project};
-pub use digital::{DigitalConfig, LogicFamilyConfig};
+pub use digital::{ConnectRuleConfig, DigitalConfig, LogicFamilyConfig};
 pub use discover::{DEFAULT_DISCOVERY_MAX_DEPTH, DiscoveredProjectFiles, discover_project_files};
 pub use exec::{host, runtime};
 pub use host::{ExprEvaluator, MemoryVfs, NoopHost, ScriptHost, ScriptVfs};

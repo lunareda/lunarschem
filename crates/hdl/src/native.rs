@@ -72,7 +72,7 @@ pub(crate) fn probe_version(
         timeout_ms: 15_000,
         cancel: &cancel,
         dump_cap: None,
-        env: &[],
+        env: Vec::new(),
     };
     let args: Vec<OsString> = args.iter().map(OsString::from).collect();
     let mut log = String::new();
@@ -124,7 +124,7 @@ impl<'a> Job<'a> {
                 timeout_ms,
                 cancel,
                 dump_cap: watch_dump.then(|| request.effective_max_dump_bytes()),
-                env: &[],
+                env: Vec::new(),
             },
             log: String::new(),
             started,
@@ -139,7 +139,7 @@ impl<'a> Job<'a> {
     }
 
     /// Set environment variables for the steps that follow.
-    pub(crate) fn set_env(&mut self, env: &'static [(&'static str, &'static str)]) {
+    pub(crate) fn set_env(&mut self, env: Vec<(OsString, OsString)>) {
         self.limits.env = env;
     }
 
