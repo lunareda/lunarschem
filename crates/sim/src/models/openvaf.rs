@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::backend::MAX_TIMEOUT_MS;
 use crate::osdi_fsym::veriloga_cache_key;
+use crate::run::launch::retry_busy;
 use crate::veriloga::{
     MAX_VERILOGA_BYTES, VerilogAModule, is_safe_va_ident, parse_veriloga_module,
 };
@@ -75,16 +76,14 @@ impl OpenVafCompiler {
 
     /// Query `<openvaf> --version` to confirm availability and include compiler version in cache keys.
     pub fn probe_version(&self) -> Result<String, SimError> {
-        let out = Command::new(&self.config.binary)
-            .arg("--version")
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|e| {
-                SimError::BackendUnavailable(format!(
-                    "failed to launch OpenVAF `{}`: {e}",
-                    self.config.binary.display()
-                ))
-            })?;
+        let mut cmd = Command::new(&self.config.binary);
+        cmd.arg("--version").stdin(Stdio::null());
+        let out = retry_busy(|| cmd.output()).map_err(|e| {
+            SimError::BackendUnavailable(format!(
+                "failed to launch OpenVAF `{}`: {e}",
+                self.config.binary.display()
+            ))
+        })?;
         if !out.status.success() {
             let stderr = String::from_utf8_lossy(&out.stderr);
             return Err(SimError::BackendUnavailable(format!(
@@ -268,8 +267,7 @@ pub(crate) fn run_child_bounded(
     timeout_ms: u64,
     tool_label: &str,
 ) -> Result<(ExitStatus, String), SimError> {
-    let mut child = cmd
-        .spawn()
+    let mut child = retry_busy(|| cmd.spawn())
         .map_err(|e| SimError::BackendUnavailable(format!("failed to spawn {tool_label}: {e}")))?;
 
     let stdout_thread = child
