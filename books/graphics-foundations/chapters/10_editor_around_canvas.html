@@ -1,0 +1,88 @@
+<h1>Chapter 10: An Editor Around the Canvas</h1>
+
+<p>By now there is a canvas that draws, zooms and knows what was clicked. Around it there will be panels, menus, shortcuts, undo, files and several open documents. None of that is graphics, and it is most of the program. This last chapter is about a few decisions that are cheap at the start and expensive later.</p>
+
+<h2>10.1 Where the panels go</h2>
+
+<p>A panel can stand beside the canvas or float over it. Beside it, the canvas gets narrower when the panel opens, and unless you do something about it the drawing shifts. Over it, the canvas keeps its size and nothing moves, but a part of the drawing is hidden.</p>
+
+<p>Both are useful. Small cards that are opened and closed all the time do well floating. A panel that stays open for an hour, like a plot of simulation results, is better docked, where it hides nothing. Whichever it is, opening a panel must not move the view of somebody who has just found the right spot.</p>
+
+<figure>
+  <img class="diagram" src="../images/fig19_window_layouts.png" alt="A wide window with floating cards over the canvas, and a phone held upright and sideways with the tools at the bottom and at the right"/>
+  <figcaption>Figure 10.1: The same program in a wide window and on a phone.</figcaption>
+</figure>
+
+<p>Only one command cares about floating cards, and that is "fit to view". It uses the free rectangle between them, as in Section 3.5. Keep the calculation of that rectangle in one function and let everyone ask it.</p>
+
+<p>On a phone there is no room for cards. The tools go along the bottom, within reach of the thumb, and panels slide up over the canvas when they are called for. Held sideways, a phone has width to spare and almost no height, so the tools move to the right edge. When you decide whether a window is small, look at the height as well as the width. A phone on its side is about 800 points wide, as wide as many tablets.</p>
+
+<p>Make this decision in one place and pass the answer on. If each panel measures the window for itself, there will be a width at which half of them think they are on a phone.</p>
+
+<h2>10.2 Who gets the keyboard</h2>
+
+<p>Somebody clicks a transistor and presses F to fit the view. The properties panel has noticed the selection and, to be helpful, has put the cursor in its first text field. The view stays as it is, and the transistor's width is now "f".</p>
+
+<p>Selecting something must not move the keyboard focus. A text field gets it when the user clicks in it, and loses it on Escape or on a click on the canvas. Before handling a shortcut made of a single letter, ask whether a text field is active.</p>
+
+<p>Escape deserves some thought of its own, since it means "get me out of this" and there can be several things to get out of. Go from the inside out, one step for each press: first an open menu, then a half-drawn wire, then the active tool, then the selection.</p>
+
+<h2>10.3 Everything is a command</h2>
+
+<p>A wire can be added by clicking on the canvas. Later it can also be pasted, or come from a script, or be drawn by an assistant that was asked to connect two parts. If the mouse code adds the wire directly, each of the others needs its own version, with its own idea of what is allowed.</p>
+
+<p>Give each action a name and a set of parameters, and have one function carry it out:</p>
+
+<pre class="code">session.execute("wire.add", &amp;json!({
+    "from": [0, 0],
+    "to": [80, 0],
+}))?;</pre>
+
+<p>The canvas works out where the wire should go and then calls this like everybody else. Now a check added in one place holds everywhere. Undo can be recorded in one place. A list of all commands can fill a search box, and a test can run them without any user interface.</p>
+
+<p>Commands must never open a dialog. A script that deletes a part can't answer "Are you sure?", and will wait for ever. If something has to be asked, the user interface asks first and then sends the command with the answer in it.</p>
+
+<p>Not everything belongs here. The position of the camera, the highlight under the pointer and the open panels are part of looking at a drawing and not part of the drawing. Keep them out of the commands that change the document, or a user who presses undo will see the view jump and the edit stay.</p>
+
+<h2>10.4 Undo</h2>
+
+<p>There are two ways to go back. You can record how to reverse each step, or you can keep a copy of the document from before it.</p>
+
+<p>Reversing is economical, and every command needs a second version that does the opposite, which has to be right in every case. A copy is always right. A schematic is small, a few hundred kilobytes when it is large, so a hundred copies are no burden. Begin with copies. Limit their number and their total size, and drop the oldest first.</p>
+
+<p>Keep the selection with each copy. When an undo brings back the three parts you deleted, you expect to find them selected.</p>
+
+<p>If a command changes many things, or an assistant makes twenty edits to answer one request, group them into a single step. To the user it was one thing. And a new edit made after going back removes the steps that were undone. Most programs do it that way, and people expect it.</p>
+
+<p>Copies make something else simple. You can show an earlier state without changing anything, for someone who only wants to look back. You can also compare two states and list what was added, changed and removed, which is how a person can check an assistant's edits before accepting them.</p>
+
+<h2>10.5 Files</h2>
+
+<p>Losing a file is the one mistake users don't forgive. The direct way to save is to open the file and write to it. Opening it empties it, and if the power fails or the disk is full in the next moment, both the old version and the new one are gone.</p>
+
+<p>Write to a second file in the same folder, make sure it has reached the disk, and then rename it over the first. On the usual systems the rename happens completely or not at all. Whatever goes wrong, one good version is left.</p>
+
+<p>The other way to lose data is quieter. You read a file made by another program, or by a later version of your own, and it contains something you don't understand. If you skip it, it is gone after the next save. Keep what you can't interpret and write it back as it was. A good test opens a file, saves it without changes and compares the two.</p>
+
+<h2>10.6 Keeping the parts apart</h2>
+
+<p>If you have followed the chapters in order, the program has fallen into layers. At the bottom are the document and its geometry. Above it come the parts that read and write files and the one that turns a document into a scene. Then the commands and undo. The window is on top.</p>
+
+<p>The useful rule is that each layer may use the ones below it and knows nothing of those above. The scene has never heard of a window. That is why it could be tested in Chapter 8, why it runs in a browser, and why you could change to another user interface library without touching the arithmetic.</p>
+
+<p>Rules like that don't keep themselves. One evening somebody needs a colour in the wrong place and adds a dependency. In Rust you can put each layer in a library of its own, and then the compiler at least refuses dependencies that go in a circle. A small check that reads the list of dependencies and complains about the rest takes an hour to write.</p>
+
+<h2>10.7 Where to go from here</h2>
+
+<p>If you are building an editor of your own, a good order is the one in this book. Get points, boxes and the camera right, with tests. Place symbols, and export a PNG you can look at. Then open a window and draw the same scene in it. Then selection, then one command, then undo, before there are twenty commands that don't have it.</p>
+
+<p>Draw real circuits with it as soon as you can, even if it is missing half of what you planned. The list of things that matter will look different after the first one.</p>
+
+<div class="check">
+  <div class="box-title">Exercises</div>
+  <ol>
+    <li>Which of these should undo affect: moving a part, zooming, renaming a net, opening a panel, changing the palette?</li>
+    <li>Why must the temporary file be in the same folder as the one it replaces?</li>
+    <li>A user goes back three steps, looks around and goes forward again. Then they go back three steps and move a part. What is left of the three steps in each case?</li>
+  </ol>
+</div>

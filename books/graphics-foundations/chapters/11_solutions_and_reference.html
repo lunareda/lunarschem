@@ -1,100 +1,116 @@
-<h1>Appendix A: Worked Solutions &amp; Formula Reference</h1>
+<h1>Appendix: Answers and Formulas</h1>
 
-<h2>A.1 Worked Solutions to Chapter Exercises</h2>
+<h2>A.1 Answers to the exercises</h2>
 
 <h3>Chapter 1</h3>
 <ol>
-  <li><strong>Alpha blend:</strong> <code>C_out = 0.5 × (240, 40, 40) + 0.5 × (255, 255, 255) = (120 + 127.5, 20 + 127.5, 20 + 127.5) = (247.5, 147.5, 147.5)</code> → rounded <code>RGB(248, 148, 148)</code>.</li>
-  <li><strong>Physical pixels:</strong> <code>640 × 1.5 = 960 px</code> wide by <code>480 × 1.5 = 720 px</code> tall.</li>
-  <li><strong>Why <code>Scene2d</code>?</strong> All symbol expansion, orientation transforms, <code>@prop</code> substitutions, and palette lookups happen once in one place; SVG, <code>tiny-skia</code>, and <code>egui</code> simply draw the resolved geometry.</li>
+  <li>Half of each colour: <code>(120 + 127.5, 20 + 127.5, 20 + 127.5)</code>, which rounds to <code>(248, 148, 148)</code>, a pale red.</li>
+  <li>A quarter. The first pass lets half of the paper through and the second lets half of that through. Together they cover <code>0.75</code>, not 1.</li>
+  <li>960 by 720. That is 2.25 times as many pixels as points, since both sides grow.</li>
 </ol>
 
 <h3>Chapter 2</h3>
 <ol>
-  <li><strong>Normalized box:</strong> <code>min = (min(350,150), min(120,260)) = (150, 120)</code>; <code>max = (350, 260)</code>; <code>width = 350 − 150 = 200</code>; <code>height = 260 − 120 = 140</code>; <code>center = (150 + 100, 120 + 70) = (250, 190)</code>.</li>
-  <li><strong>Union &amp; intersection:</strong> <code>min = (min(10,40), min(20,-10)) = (10, -10)</code>; <code>max = (max(50,90), max(60,30)) = (90, 60)</code> → <code>[10..90, -10..60]</code>. And <code>intersects(A, B)</code> is <strong><code>true</code></strong> because both X intervals overlap on <code>[40..50]</code> and both Y intervals overlap on <code>[20..30]</code>.</li>
-  <li><strong><code>NaN</code> hazard:</strong> In IEEE 754 floating point, comparisons with <code>NaN</code> return <code>false</code> and <code>f64::min(NaN, 10.0)</code> returns <code>10.0</code>, silently masking corrupt data (or propagating <code>NaN</code> if both are <code>NaN</code>). Checking <code>.is_finite()</code> rejects broken inputs upfront.</li>
+  <li>The box runs from <code>(150, 120)</code> to <code>(350, 260)</code>. It is 200 by 140, with its centre at <code>(250, 190)</code>.</li>
+  <li>They overlap, between 40 and 50 in x and between 20 and 30 in y. The box around both runs from <code>(10, −10)</code> to <code>(90, 60)</code>.</li>
+  <li>A plus sign: a wide flat box across a tall narrow one, for example <code>(0, 40)</code> to <code>(100, 60)</code> and <code>(40, 0)</code> to <code>(60, 100)</code>. A test that only looks for corners inside the other box misses this case.</li>
 </ol>
 
 <h3>Chapter 3</h3>
 <ol>
-  <li><strong><code>screen_to_world</code>:</strong> <code>world = ((300 − 0)/0.5, (200 − 0)/0.5) = (600, 400)</code>.</li>
-  <li><strong>Cursor-anchored zoom:</strong> <code>new_zoom = 0.5 × 3.0 = 1.5</code>. <code>offset_new = (300 − 600 × 1.5, 200 − 400 × 1.5) = (300 − 900, 200 − 600) = (−600, −400)</code>. Verify: <code>world_to_screen(600, 400) = (−600 + 600×1.5, −400 + 400×1.5) = (300, 200)</code>.</li>
-  <li><strong>Why <code>min</code>?</strong> Using the smaller zoom guarantees <em>both</em> width and height fit inside <code>avail_w × avail_h</code> without clipping either axis.</li>
+  <li>The world point is <code>(300 / 0.5, 200 / 0.5) = (600, 400)</code>. The new zoom is <code>1.5</code> and the new offset is <code>(300 − 900, 200 − 600) = (−600, −400)</code>. Sending <code>(600, 400)</code> through the new camera gives <code>(300, 200)</code>, as it should.</li>
+  <li>The zoom stays at <code>10 000</code>. Before the event the offset is <code>(200 − 100, 150 − 100) = (100, 50)</code>. Computed from the unclamped <code>12 000</code> it becomes <code>(200 − 120, 150 − 120) = (80, 30)</code>. The drawing moves 20 units left and 20 up although its scale has not changed. The next event moves it 24 each way, and the steps keep growing.</li>
+  <li>The midpoint goes from <code>(200, 200)</code> to <code>(270, 200)</code>, so the pan is <code>(70, 0)</code>. The distance between the fingers goes from 200 to 300, a factor of <code>1.5</code>. After the pan, zoom around the new midpoint <code>(270, 200)</code>.</li>
 </ol>
 
 <h3>Chapter 4</h3>
 <ol>
-  <li><strong><code>270° CW</code> in <code>+y</code>-down:</strong> <code>î = (1, 0)</code> rotated 270° CW points visually <strong>up</strong> <code>(0, −1)</code> (Col 1). <code>ĵ = (0, 1)</code> (down) rotated 270° CW points visually <strong>right</strong> <code>(+1, 0)</code> (Col 2). Matrix = <code>[0 1; -1 0]</code>, which maps <code>(x, y) → (y, −x)</code>.</li>
-  <li><strong>Pin placement:</strong> Start <code>(30, −10)</code> → Flip X: <code>(−30, −10)</code> → Rot 180° <code>(−fx, −y)</code>: <code>(+30, +10)</code> → Translate by <code>(100, 100)</code>: <code>(130, 110)</code>.</li>
-  <li><strong>Why 3×3 homogeneous:</strong> Packing translation into column 3 allows rotation, mirror, and translation across arbitrarily deep subcircuit hierarchies to combine via standard matrix multiplication <code>M_parent · M_child</code>.</li>
-  <li><strong>Matrix composition:</strong> <code>M₁ = { a=1, b=0, tx=100, c=0, d=1, ty=50 }</code>, <code>M₂ = { a=-1, b=0, tx=20, c=0, d=-1, ty=-10 }</code>. Multiplying <code>M₁ · M₂</code> gives <code>{ a=-1, b=0, tx=120, c=0, d=-1, ty=40 }</code>. Applying to <code>p = (5, 10)</code> gives <code>(−5 + 120, −10 + 40) = (115, 30)</code>.</li>
+  <li>Turning clockwise by 270° is the same as turning anticlockwise by 90°. The x arrow goes from right to up, <code>(0, −1)</code>, and the y arrow from down to right, <code>(1, 0)</code>. The point lands at <code>x · (0, −1) + y · (1, 0) = (y, −x)</code>, as in the table.</li>
+  <li>Mirrored: <code>(−30, −10)</code>. Turned: <code>(30, 10)</code>. Moved: <code>(130, 110)</code>.</li>
+  <li>The origin <code>(20, 10)</code> is mirrored to <code>(−20, 10)</code>, turned to <code>(−10, −20)</code> and moved to <code>(90, 30)</code>. The child's one turn is taken backwards because the block is mirrored, and the block's own turn cancels it, so there are no turns. One of the two is mirrored, so the result is. In one step, <code>(5, 0)</code> becomes <code>(−5, 0)</code> and then <code>(85, 30)</code>. In two steps, the part takes it to <code>(20, 15)</code>, and the block takes that to <code>(−20, 15)</code>, <code>(−15, −20)</code> and <code>(85, 30)</code>.</li>
 </ol>
 
 <h3>Chapter 5</h3>
 <ol>
-  <li><strong>Arc <code>[135°, 315°]</code>:</strong> Cardinals inside range are <code>180° → (−10, 0)</code> and <code>270° → (0, +10)</code> (remember <code>cy − r·sin(270°) = +10</code>). Endpoints: <code>135° → (−7.07, −7.07)</code> and <code>315° → (+7.07, +7.07)</code>. Exact box: <code>min = (−10, −7.07)</code>, <code>max = (+7.07, +10)</code>.</li>
-  <li><strong>Projection:</strong> <code>d = (10, 0)</code>, <code>|d|² = 100</code>, <code>(P − A)·d = 150</code> → raw <code>t = 1.5</code>. Clamping to <code>[0, 1]</code> gives <code>t = 1.0</code>, snapping the closest point cleanly to endpoint <code>B = (10, 0)</code> (distance <code>5.0</code>).</li>
-  <li><strong>Round caps:</strong> Two orthogonal wires meeting at a corner overlap with circular half-caps, forming a smooth rounded elbow with no notch.</li>
-  <li><strong>Arc chord count:</strong> <code>1 − e / r = 1 − 0.5 / 200 = 0.9975</code>. <code>Δθ = 2 · acos(0.9975) ≈ 2 × 4.052° = 8.10°</code>. Segments for <code>90°</code>: <code>ceil(90° / 8.10°) = 12</code> segments.</li>
+  <li>The ends, at 135° and 315°, are <code>(−7.07, −7.07)</code> and <code>(7.07, 7.07)</code>. The arc passes 180° at <code>(−10, 0)</code> and 270° at <code>(0, 10)</code>. The box runs from <code>(−10, −7.07)</code> to <code>(7.07, 10)</code>.</li>
+  <li><code>1 − 0.5 / 200</code> is <code>0.9975</code>, which gives a step of <code>8.10°</code>. Divide 90 by that and round up: 12 chords. The 5° rule uses 18.</li>
+  <li><code>t</code> is <code>1.5</code>, which is limited to 1. The closest point is <code>(10, 0)</code> and the distance is 5.</li>
+  <li>Yes. Its x stays within the selection while <code>t</code> is between 0 and <code>0.67</code>, and its y while <code>t</code> is between <code>0.33</code> and 1. From <code>0.33</code> to <code>0.67</code> it is inside.</li>
 </ol>
 
 <h3>Chapter 6</h3>
 <ol>
-  <li><strong><code>LayerRole</code> vs. <code>LayerPalette</code>:</strong> <code>LayerRole</code> tags circuit primitives stored on disk so one unchanged circuit renders cleanly across themes, whereas viewer-only colors like <code>background</code>, <code>grid_minor</code>, and <code>selection</code> belong in <code>LayerPalette</code>.</li>
-  <li><strong>Grid step at <code>zoom = 1.0</code>:</strong> <code>raw_step = 16 / 1.0 = 16</code> → <code>exp = 1, base = 10, mantissa = 1.6 ≤ 2.0</code> → <code>step = 2 × 10 = 20</code> world units → <code>20 px</code> apart.</li>
-  <li><strong>Visible bounds &amp; multiplication:</strong> An infinite grid has infinitely many coordinates, so clamping to <code>visible_world_bounds</code> draws only ~20–50 lines; computing <code>(first_idx + i) * step</code> avoids accumulating floating-point rounding drift across repeated additions.</li>
-  <li><strong>Auto-unflip text:</strong> The anchor point <code>pos</code> transforms through the full instance matrix <code>M · pos</code> (keeping the label anchored beside its component), while the glyph orientation ignores mirroring and flips <code>180°</code>/<code>270°</code> angles back to readable <code>0°</code>/<code>90°</code>.</li>
+  <li>320 units. At <code>0.05</code> that is 16 points. The step before it, 160, would give 8, which is less than 12.</li>
+  <li>The label's box now extends to the left of the placed anchor and above it. Draw from 30 to the left and 8 up.</li>
+  <li>Mirroring swaps left and right only. Draw from 30 to the left, at the same height.</li>
+  <li>One. The dot belongs to the point, however many wires meet there.</li>
 </ol>
 
 <h3>Chapter 7</h3>
 <ol>
-  <li><strong><code>Copy</code> vs. <code>Clone</code>:</strong> <code>Point</code> is fixed-size stack data (16 bytes); <code>Vec&lt;Point&gt;</code> owns a heap allocation that cannot be implicitly bitwise-copied without duplicating the heap buffer (<code>Clone</code>).</li>
-  <li><strong>Safe slice access:</strong> <code>poly.points[0]</code> panics and crashes the whole app on an empty polygon; <code>let Some(first) = poly.points.first() else { return; }</code> exits gracefully.</li>
-  <li><strong>Pure-memory return:</strong> WebAssembly browsers cannot write arbitrary OS file paths; returning <code>String</code> or <code>Vec&lt;u8&gt;</code> keeps rendering 100% portable across CLI, tests, desktop, and web.</li>
-  <li><strong><code>enum DrawCmd</code> vs. <code>Box&lt;dyn Drawable&gt;</code>:</strong> Storing <code>Vec&lt;DrawCmd&gt;</code> packs all commands contiguously in cache with zero per-shape heap allocations, and Rust's exhaustive <code>match</code> guarantees every backend handles every shape variant.</li>
+  <li>A <code>Vec</code> owns memory elsewhere. If you copied the struct by copying its bytes, two values would own the same memory, and both would free it.</li>
+  <li>Every <code>match</code> on the enum has a catch-all arm, so your outputs now ignore images silently. (Or nothing matches on it yet.)</li>
+  <li>Either clear <code>cached</code> wherever the palette is set, or keep the palette with the scene and compare it along with the revision. The second can't be forgotten by whoever writes the next function that changes the palette.</li>
 </ol>
 
 <h3>Chapter 8</h3>
 <ol>
-  <li><strong><code>f64</code> before <code>f32</code>:</strong> Far from origin (e.g., world coordinate <code>10_000_000.0</code>), <code>f32</code> loses sub-unit precision; subtracting <code>offset</code> / scaling in <code>f64</code> first produces small screen pixel numbers like <code>412.5</code> that convert to <code>f32</code> cleanly.</li>
-  <li><strong>Raw XML characters:</strong> Unescaped <code>&lt;</code> or <code>&amp;</code> breaks XML parsing and renders a blank or malformed SVG.</li>
-  <li><strong>CPU PNG value:</strong> Instant, GPU-free regression testing in CI/sandboxes, plus zero-window thumbnail generation.</li>
-  <li><strong>SVG arc flags:</strong> Since <code>|-210°| &gt; 180°</code>, <code>large_arc = 1</code>; since <code>arc_angle = -210° &lt; 0</code> (visually clockwise in <code>cy − r sin θ</code>), <code>sweep_flag = 1</code>.</li>
+  <li>Both are 1. The sweep is more than half a circle, and it is negative, so it runs clockwise.</li>
+  <li><code>IN&amp;lt;0&amp;gt; &amp;amp; CLK</code></li>
+  <li>The body now runs from <code>(90, −20)</code> to <code>(110, 20)</code>, so the box around everything is <code>(0, −20)</code> to <code>(110, 20)</code>, 110 by 40, with its centre at <code>(55, 0)</code>. The zoom is the smaller of <code>320 / 110 = 2.909</code> and <code>120 / 40 = 3</code>. The offset is <code>(200 − 55 · 2.909, 100)</code>, or <code>(40, 100)</code>. The wire still ends at 80, so it no longer reaches the body. In a real symbol, the pins would turn with it, and the wire would have to be moved.</li>
 </ol>
 
 <h3>Chapter 9</h3>
 <ol>
-  <li><strong>Sync:</strong> Immediate-mode UI rebuilds the widget call every frame straight from live state — no cached widget text exists to get out of date.</li>
-  <li><strong>Tessellation:</strong> GPUs natively rasterize triangles; converting strokes, circles, and rounded corners into vertex/triangle buffers lets <code>wgpu</code> draw UI at hardware speed.</li>
-  <li><strong>Headless tests:</strong> <code>egui::Context::run</code> executes layout and interaction logic in memory and returns <code>FullOutput.shapes</code> + widget responses with no OS window required.</li>
-  <li><strong>Pointer routing &amp; reactive repaint:</strong> Checking <code>response.hovered() &amp;&amp; !ctx.is_pointer_over_area()</code> prevents scrolling inside floating panels from zooming the canvas behind them; reactive repainting avoids burning GPU cycles when a schematic sits idle.</li>
+  <li>A request to draw again after four seconds. Without it no frame is drawn, and the code that would leave the message out never runs.</li>
+  <li><code>x = 2 · 200 / 800 − 1 = −0.5</code> and <code>y = 1 − 2 · 150 / 600 = 0.5</code>. The point is left of the middle and above it.</li>
+  <li>When the pointer is over a floating panel, and when it is over another part of the window altogether, such as a list beside the canvas.</li>
 </ol>
 
 <h3>Chapter 10</h3>
 <ol>
-  <li><strong>Floating cards:</strong> Toggling panels over a full-bleed canvas causes zero layout reflow so the user's schematic never jumps.</li>
-  <li><strong>Focus steal:</strong> Single-key CAD shortcuts like <code>F</code> or <code>S</code> would get typed into the property field instead of running canvas commands.</li>
-  <li><strong>Shared <code>L1 render</code>:</strong> Every target consumes the exact same scene geometry, bounds, palette mapping, and camera math.</li>
-  <li><strong>Command architecture:</strong> Funneling UI, CLI, scripts, and AI edits through <code>Session::execute(id, json)</code> guarantees one validation path, grouped atomic undo, and step-by-step history scrubbing / review-before-apply.</li>
+  <li>Moving a part and renaming a net. The others change how you look at the drawing and leave the drawing as it is.</li>
+  <li>A rename within one disk only changes the name. Between two disks the contents have to be copied, and a copy can be interrupted halfway. The same folder is the simplest way to be sure of the same disk.</li>
+  <li>In the first case, all three are still there. In the second they are gone, and moving the part is now the newest step.</li>
 </ol>
 
-<h2>A.2 Essential Formula Quick Reference</h2>
+<h2>A.2 Formulas</h2>
 
-<div class="derivation">
-  <div class="box-title">Core Equations at a Glance</div>
-  <ul>
-    <li><strong>Alpha blend (Source Over):</strong> <code>C_out = α · C_src + (1 − α) · C_dst</code>; Premultiplied: <code>C'_out = C'_src + (1 − α_src) · C'_dst</code>, <code>α_out = α_src + (1 − α_src) · α_dst</code></li>
-    <li><strong>AABB Intersection:</strong> <code>(A.min.x ≤ B.max.x) &amp;&amp; (A.max.x ≥ B.min.x) &amp;&amp; (A.min.y ≤ B.max.y) &amp;&amp; (A.max.y ≥ B.min.y)</code></li>
-    <li><strong>World → Screen:</strong> <code>sx = offset.x + wx · zoom</code>, <code>sy = offset.y + wy · s · zoom</code> (<code>s = ±1</code>)</li>
-    <li><strong>Screen → World:</strong> <code>wx = (sx − offset.x) / zoom</code>, <code>wy = (sy − offset.y) / (s · zoom)</code></li>
-    <li><strong>Cursor-Anchored Zoom:</strong> <code>w = screen_to_world(anchor)</code> → update <code>zoom</code> → <code>offset = anchor − w · (1, s) · zoom</code></li>
-    <li><strong>Fit to <code>ViewportRect</code>:</strong> <code>zoom = min(avail_w / W, avail_h / H)</code>, <code>offset = vp_center − bounds_center · (1, s) · zoom</code></li>
-    <li><strong>Instance Transform (<code>+y</code> down):</strong> Flip X first, then CW quarter-turn (<code>0°:(fx,y)</code>, <code>90°:(-y,fx)</code>, <code>180°:(-fx,-y)</code>, <code>270°:(y,-fx)</code>), then add <code>origin</code>.</li>
-    <li><strong>2D Affine Composition (<code>M₁ · M₂</code>):</strong> <code>a = a₁a₂ + b₁c₂</code>, <code>b = a₁b₂ + b₁d₂</code>, <code>tx = a₁tx₂ + b₁ty₂ + tx₁</code>; <code>c = c₁a₂ + d₁c₂</code>, <code>d = c₁b₂ + d₁d₂</code>, <code>ty = c₁tx₂ + d₁ty₂ + ty₁</code>.</li>
-    <li><strong>Arc Point &amp; Bounds (<code>+y</code> down):</strong> <code>(cx + r cos θ, cy − r sin θ)</code>; exact bounds check endpoints + 8 cardinals <code>0°, 90°, ..., 630°</code>.</li>
-    <li><strong>Arc Tessellation &amp; SVG:</strong> Sagitta chord step <code>Δθ = 2 · acos(1 − e / r)</code>; 90° Bézier handle <code>k ≈ 0.5523</code>; SVG flags <code>large_arc = (|sweep| &gt; 180°)</code>, <code>sweep_flag = (sweep &lt; 0)</code>.</li>
-    <li><strong>Point-to-Segment:</strong> <code>t = clamp(((P − A) · (B − A)) / |B − A|², 0, 1)</code>, <code>dist = |P − (A + t(B − A))|</code>.</li>
-    <li><strong>Adaptive 1–2–5 Grid:</strong> Snap <code>min_px / zoom</code> up to <code>{1, 2, 5, 10} × 10^exp</code> → screen step stays in <code>[min_px, 2.5 · min_px]</code>.</li>
-  </ul>
-</div>
+<p>As everywhere in the book, y points down and arc angles run anticlockwise as seen on the screen.</p>
+
+<h3>Colour</h3>
+<div class="math-block">result = a · colour + (1 − a) · background
+result = colour + (1 − a) · background      (premultiplied)
+pixels = points · scale</div>
+
+<h3>Camera</h3>
+<div class="math-block">screen = offset + world · zoom
+world  = (screen − offset) / zoom
+offset = screen − world · zoom</div>
+<p>If the drawing has y pointing up, use <code>−zoom</code> for y in all three. To fit a drawing:</p>
+<div class="math-block">zoom   = min(free_w / width, free_h / height)
+offset = centre of view − centre of drawing · zoom</div>
+
+<h3>Placing</h3>
+<p>Mirror (x becomes −x), then turn clockwise, then move.</p>
+<div class="math-block">  0°  ( x,  y)       90°  (−y,  x)
+180°  (−x, −y)      270°  ( y, −x)</div>
+
+<h3>Arcs</h3>
+<div class="math-block">x = cx + r · cos(angle)
+y = cy − r · sin(angle)
+
+gap of a chord  e = r · (1 − cos(step / 2))
+step for a gap  step = 2 · acos(1 − e / r)
+cubic handle    k · r,  k = 4/3 · tan(step / 4)</div>
+<p>The box of an arc holds its two ends and every multiple of 90° that it passes through.</p>
+
+<h3>Distance from a wire</h3>
+<div class="math-block">t = ((P − A) · (B − A)) / |B − A|²,  limited to 0..1
+closest  = A + t · (B − A)
+distance = |P − closest|
+reach_world = reach_screen / zoom</div>
+
+<h3>Grid and line width</h3>
+<div class="math-block">step  = base, doubled until step · zoom ≥ smallest gap
+width = clamp(base_width · √zoom, 1, 4)</div>

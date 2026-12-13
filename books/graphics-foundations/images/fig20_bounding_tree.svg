@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 420">
+<rect x="0" y="0" width="600" height="420" fill="#FFFFFF" stroke="none"/>
+<rect x="33.00" y="43.00" width="164.00" height="308.00" rx="4" fill="none" stroke="#000000" stroke-width="2.5"/>
+<rect x="38.00" y="48.00" width="144.00" height="124.00" rx="4" fill="none" stroke="#C86400" stroke-width="2" stroke-dasharray="7 5"/>
+<rect x="40.00" y="50.00" width="60.00" height="34.00" rx="0" fill="#EEEEEE" stroke="#777777" stroke-width="2"/>
+<rect x="130.00" y="80.00" width="50.00" height="30.00" rx="0" fill="#EEEEEE" stroke="#777777" stroke-width="2"/>
+<rect x="70.00" y="130.00" width="44.00" height="40.00" rx="0" fill="#EEEEEE" stroke="#777777" stroke-width="2"/>
+<rect x="58.00" y="188.00" width="134.00" height="158.00" rx="4" fill="none" stroke="#C86400" stroke-width="2" stroke-dasharray="7 5"/>
+<rect x="150.00" y="190.00" width="40.00" height="50.00" rx="0" fill="#EEEEEE" stroke="#777777" stroke-width="2"/>
+<rect x="60.00" y="230.00" width="70.00" height="34.00" rx="0" fill="#EEEEEE" stroke="#777777" stroke-width="2"/>
+<rect x="110.00" y="310.00" width="64.00" height="34.00" rx="0" fill="#EEEEEE" stroke="#777777" stroke-width="2"/>
+<rect x="323.00" y="43.00" width="234.00" height="328.00" rx="4" fill="none" stroke="#000000" stroke-width="2.5"/>
+<rect x="328.00" y="48.00" width="224.00" height="100.00" rx="4" fill="none" stroke="#C86400" stroke-width="2" stroke-dasharray="7 5"/>
+<rect x="500.00" y="50.00" width="50.00" height="34.00" rx="0" fill="#EEEEEE" stroke="#777777" stroke-width="2"/>
+<rect x="330.00" y="60.00" width="60.00" height="36.00" rx="0" fill="#EEEEEE" stroke="#777777" stroke-width="2"/>
+<rect x="430.00" y="100.00" width="46.00" height="46.00" rx="0" fill="#EEEEEE" stroke="#777777" stroke-width="2"/>
+<rect x="348.00" y="218.00" width="174.00" height="148.00" rx="4" fill="none" stroke="#C86400" stroke-width="2" stroke-dasharray="7 5"/>
+<rect x="460.00" y="220.00" width="60.00" height="34.00" rx="0" fill="#A6C9ED" stroke="#0066CC" stroke-width="2"/>
+<rect x="350.00" y="250.00" width="56.00" height="38.00" rx="0" fill="#A6C9ED" stroke="#0066CC" stroke-width="2"/>
+<rect x="420.00" y="320.00" width="50.00" height="44.00" rx="0" fill="#EEEEEE" stroke="#777777" stroke-width="2"/>
+<rect x="310.00" y="200.00" width="230.00" height="110.00" rx="0" fill="none" stroke="#CC1A1A" stroke-width="3.5"/>
+<text x="425.00" y="188.00" font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#CC1A1A" text-anchor="middle">what the window shows</text>
+</svg>

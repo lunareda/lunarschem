@@ -1,116 +1,124 @@
-<h1>Chapter 8: Offscreen Rendering (SVG &amp; <code>tiny-skia</code> CPU Rasterizer)</h1>
+<h1>Chapter 8: Drawing Without a Window</h1>
 
-<p>Before building an interactive desktop or web window, great graphics engines build an <strong>offscreen renderer</strong> first. Why? Because writing deterministic SVG and PNG files without opening an OS window lets automated tests check exact geometry, colors, text alignment, and regressions in milliseconds.</p>
+<p>It's natural to begin with the window, because that is what you want to see. Begin with files instead. A function that turns a scene into an SVG or a PNG needs no event loop and no graphics card. You can run it in a test, look at the result, and have most of the geometry right before the first window opens. And users will ask for export anyway.</p>
 
-<h2>8.1 Inside the SVG Backend (Exact Vector Output)</h2>
+<h2>8.1 SVG</h2>
 
-<p><strong>SVG (Scalable Vector Graphics)</strong> is a text-based XML format where every shape in <code>Scene2d</code> maps almost 1-to-1 to an XML element. For an <code>800 × 600</code> output image:</p>
+<p>SVG is text. A wire becomes a <code>&lt;line&gt;</code>, a rectangle a <code>&lt;rect&gt;</code>, and writing one is mostly a matter of printing numbers into strings:</p>
 
-<pre class="code">&lt;svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600"&gt;
-  &lt;rect width="800" height="600" fill="#0B1120"/&gt;
-  &lt;line x1="120.0" y1="200.0" x2="340.0" y2="200.0"
-        stroke="#22C55E" stroke-width="2.5" stroke-linecap="round"/&gt;
-  &lt;rect x="340.0" y="170.0" width="60.0" height="60.0"
-        fill="none" stroke="#38BDF8" stroke-width="2.0"/&gt;
-  &lt;text x="370.0" y="204.0" fill="#E2E8F0" font-size="14"
-        text-anchor="middle"&gt;U1&lt;/text&gt;
+<pre class="code">&lt;svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"&gt;
+  &lt;rect width="400" height="200" fill="#12161c"/&gt;
+  &lt;line x1="40" y1="100" x2="253.33" y2="100"
+        stroke="#4cc9f0" stroke-width="2.94" stroke-linecap="round"/&gt;
 &lt;/svg&gt;</pre>
 
-<h3>Two Subtle Details When Emitting SVG</h3>
-<ol>
-  <li><strong>Escape XML characters:</strong> Schematic text frequently contains <code>&lt;</code>, <code>&gt;</code>, or <code>&amp;</code> (such as bus slice <code>DATA&lt;7:0&gt;</code> or <code>V+ &amp; V-</code>). Failing to escape them as <code>&amp;lt;</code>, <code>&amp;gt;</code>, and <code>&amp;amp;</code> produces invalid XML!</li>
-  <li><strong>SVG Arcs (<code>large-arc</code> AND <code>sweep-flag</code>):</strong> SVG <code>&lt;path&gt;</code> arcs use endpoint parameterization (<code>M x1 y1 A rx ry x-rot large-arc sweep x2 y2</code>), whereas schematics store center+radius+start+sweep. Compute endpoints via <code>(cx + r cos θ, cy − r sin θ)</code>, split <code>360°</code> full circles into an SVG <code>&lt;circle&gt;</code> (or two <code>180°</code> arcs because identical start/end points draw nothing in SVG!), and set both flags carefully:
-    <ul>
-      <li><code>large_arc = if arc_angle.abs() &gt; 180.0 { 1 } else { 0 }</code> (takes the long path vs. short path).</li>
-      <li><code>sweep_flag = if arc_angle &gt; 0.0 { 0 } else { 1 }</code>! Why? Because with <code>cy − r sin θ</code>, a positive <code>arc_angle</code> sweeps visually <strong>counter-clockwise</strong> on screen, which corresponds to SVG's <code>sweep-flag = 0</code>, while a negative sweep goes visually clockwise (<code>sweep-flag = 1</code>).</li>
-    </ul>
-  </li>
-</ol>
+<p>Two things need attention.</p>
 
-<h2>8.2 Inside CPU Rasterization: <code>tiny-skia</code> + <code>png</code></h2>
+<p>The first is text. A net called <code>DATA&lt;7:0&gt;</code> contains characters that mean something in XML. Written out as it is, the browser takes the middle of the name for a tag and shows an error in place of your drawing. Replace <code>&amp;</code> with <code>&amp;amp;</code>, then <code>&lt;</code> with <code>&amp;lt;</code> and <code>&gt;</code> with <code>&amp;gt;</code>. The order matters. Do the ampersand last and you replace the ones you have just written.</p>
 
-<p>While SVG stays vector, sometimes you need real pixels — for automated pixel-diff checks, thumbnail previews on a Start screen, or visual inspection. <strong><code>tiny-skia</code></strong> is a pure-Rust, <code>wasm32</code>-compatible 2D CPU rasterizer modeled after Skia's geometry pipeline, exposing a 100% safe public API (so your own crates stay strictly <code>#![forbid(unsafe_code)]</code>).</p>
+<h3>Arcs in SVG</h3>
+
+<p>The second is the arc command. We store a centre and two angles. SVG wants the two end points and a radius, and leaves it to you to say which arc you mean, because there are four arcs with that radius through those points. Two flags choose between them.</p>
+
+<p>The first is 1 if the arc is more than half a circle. The second is 1 if it runs clockwise on the screen. With our convention a positive sweep runs anticlockwise, so:</p>
+
+<pre class="code">let large = if sweep.abs() &gt; 180.0 { 1 } else { 0 };
+let clockwise = if sweep &lt; 0.0 { 1 } else { 0 };</pre>
+
+<p>A full circle can't be written this way at all. Its two ends are the same point, and SVG then draws nothing. Use <code>&lt;circle&gt;</code>.</p>
+
+<p>These flags are easy to get wrong, and a wrong flag often still looks like an arc. Draw a test page with arcs of 90° and 270° in both directions and compare it with the same arcs drawn as chords.</p>
+
+<h2>8.2 PNG</h2>
+
+<p>For pixels we need a rasteriser. <code>tiny-skia</code> is one written in Rust. It fills and strokes shapes in memory, and has no need of a graphics card.</p>
+
+<p>A line has no area, so there is nothing to fill. The library first works out the outline of the line at its full width, including the rounded or square ends, and then fills that shape, one row of pixels after another, recording how much of each pixel it covers.</p>
 
 <figure>
-  <img class="diagram" src="../images/fig16_tiny_skia_raster.png" alt="tiny-skia PathBuilder to scanline rasterizer to RGBA Pixmap to PNG bytes"/>
-  <figcaption>Figure 8.1: <code>tiny-skia</code> converts vector paths into scanline-antialiased premultiplied RGBA pixels inside a flat byte buffer, which the <code>png</code> crate compresses to PNG.</figcaption>
+  <img class="diagram" src="../images/fig16_stroke_to_pixels.png" alt="A path between two points, its outline with rounded ends, and the percentage of each pixel it covers"/>
+  <figcaption>Figure 8.1: From a path to pixels. The last step is the coverage from Chapter 1.</figcaption>
 </figure>
 
-<h3>How <code>tiny-skia</code> Draws a Wire in 4 Crash-Free Steps</h3>
+<p>Round ends suit wires. Two wires that meet at a corner each stop in a half circle around the shared point, and together they make a clean bend. With square-cut ends there is a notch on the outside.</p>
 
 <pre class="code">use tiny_skia::{Color, LineCap, Paint, PathBuilder, Pixmap, Stroke, Transform};
 
-pub enum RenderError { InvalidSize, PathEmpty, EncodeFailed }
-
-pub fn render_demo_wire(w: u32, h: u32) -&gt; Result&lt;Vec&lt;u8&gt;, RenderError&gt; {
-    // 1. Guard dimensions (prevent OOM) and allocate RGBA buffer
-    if w == 0 || h == 0 || w &gt; 8192 || h &gt; 8192 {
-        return Err(RenderError::InvalidSize);
+pub fn one_wire(width: u32, height: u32) -&gt; Option&lt;Vec&lt;u8&gt;&gt; {
+    if width &gt; 8192 || height &gt; 8192 {
+        return None;
     }
-    let mut pixmap = Pixmap::new(w, h).ok_or(RenderError::InvalidSize)?;
-    pixmap.fill(Color::from_rgba8(11, 17, 32, 255));
+    let mut image = Pixmap::new(width, height)?;
+    image.fill(Color::from_rgba8(0x12, 0x16, 0x1c, 255));
 
-    // 2. Build the vector path
-    let mut pb = PathBuilder::new();
-    pb.move_to(120.0, 200.0);
-    pb.line_to(340.0, 200.0);
-    let path = pb.finish().ok_or(RenderError::PathEmpty)?;
+    let mut path = PathBuilder::new();
+    path.move_to(40.0, 100.0);
+    path.line_to(253.33, 100.0);
+    let path = path.finish()?;
 
-    // 3. Configure paint &amp; stroke style
-    let mut paint = Paint { anti_alias: true, ..Paint::default() };
-    paint.set_color_rgba8(34, 197, 94, 255);
-    let stroke = Stroke { width: 2.5, line_cap: LineCap::Round, ..Stroke::default() };
-
-    // 4. Rasterize onto pixmap and encode via the `png` crate
-    pixmap.stroke_path(&amp;path, &amp;paint, &amp;stroke, Transform::identity(), None);
-    pixmap.encode_png().map_err(|_| RenderError::EncodeFailed)
+    let mut paint = Paint::default();
+    paint.set_color_rgba8(0x4c, 0xc9, 0xf0, 255);
+    paint.anti_alias = true;
+    let stroke = Stroke {
+        width: 2.94,
+        line_cap: LineCap::Round,
+        ..Stroke::default()
+    };
+    image.stroke_path(&amp;path, &amp;paint, &amp;stroke, Transform::identity(), None);
+    image.encode_png().ok()
 }</pre>
 
-<div class="callout note">
-  <div class="callout-title">Notice: <code>tiny-skia</code> Uses <code>f32</code>, World Math Uses <code>f64</code></div>
-  <p>Notice that <code>Camera2d</code> and schematic coordinates use <code>f64</code> (double precision) so large CAD sheets don't lose sub-unit accuracy far from the origin, while <code>tiny-skia</code> and GPU pipelines take <code>f32</code> screen-pixel coordinates. Always project <strong>world → screen in <code>f64</code> first</strong>, and cast to <code>f32</code> only at the very end when handing screen pixels to the rasterizer!</p>
-</div>
+<p><code>Pixmap::new</code> returns <code>None</code> for a width or height of zero, so only the upper limit needs a check. A real version would return an error that says what was wrong.</p>
 
-<h3>What About Text in Pure-Rust Offscreen PNGs?</h3>
+<h3>Single and double precision</h3>
 
-<p><code>tiny-skia</code> intentionally draws paths, strokes, and filled shapes — it does <em>not</em> bundle an OS font loader. To render schematic labels deterministically in headless tests (even in sandboxes with no system fonts installed), engines either:</p>
+<p>The numbers given to <code>tiny-skia</code> are <code>f32</code>, as they are in most graphics libraries. Ours are <code>f64</code>. Where do you convert?</p>
+
+<p>An <code>f32</code> holds about seven digits. Ten million units from the origin it can only count in whole numbers, so a pin at <code>10 000 000.25</code> is moved to <code>10 000 000</code>. On screen, at a zoom of 40, it would be drawn ten pixels from its wire.</p>
+
+<p>Go through the camera first, in <code>f64</code>. What comes out is a position in the window, a number like <code>412.5</code>, and that fits in an <code>f32</code> with plenty to spare. Convert last.</p>
+
+<h3>Text</h3>
+
+<p><code>tiny-skia</code> doesn't draw text. You can bring a font and a library that turns its letters into outlines. For a schematic there is an older and simpler way: draw the letters as lines, as pen plotters did. Put each character on a small grid, four units wide and six high, and store the strokes. A capital L is two lines. The whole printable ASCII set fits in a table you can type in an afternoon.</p>
+
+<p>It isn't beautiful. But it looks the same on every computer, it needs no font file, and turning it is no harder than turning wires. SVG takes the opposite road and leaves the font to whatever program opens the file, so the width of a label there is only an estimate. Anchor each label at the side where it touches the symbol and the error goes to the far end, where it does no harm.</p>
+
+<h2>8.3 One drawing from start to finish</h2>
+
+<p>Here is the whole way for a very small circuit: a wire from <code>(0, 0)</code> to <code>(80, 0)</code>, and a resistor placed at <code>(100, 0)</code>. The resistor's body is a rectangle from <code>(−20, −10)</code> to <code>(20, 10)</code>. The image is 400 by 200 pixels with a margin of 40.</p>
+
+<p><strong>Scene.</strong> The resistor isn't turned, so its body goes to <code>(80, −10)</code> and <code>(120, 10)</code>. The scene has a line and a rectangle.</p>
+
+<p><strong>Box.</strong> Around both: <code>(0, −10)</code> to <code>(120, 10)</code>, which is 120 by 20 with its centre at <code>(60, 0)</code>.</p>
+
+<p><strong>Camera.</strong> Inside the margins there is room for 320 by 120. The zoom is the smaller of <code>320 / 120</code> and <code>120 / 20</code>, which is <code>2.667</code>. The centre of the box goes to the centre of the image, <code>(200, 100)</code>, so the offset is <code>(200 − 60 · 2.667, 100 − 0)</code>, or <code>(40, 100)</code>.</p>
+
+<p><strong>Screen.</strong> The wire runs from <code>(40, 100)</code> to <code>(253.33, 100)</code>. The rectangle starts at <code>(253.33, 73.33)</code> and measures 106.67 by 53.33. Its right edge is at 360, which is 40 from the edge of the image, as it should be.</p>
+
+<p><strong>Width.</strong> The rule from Chapter 6 gives <code>1.8 · √2.667</code>, which is <code>2.94</code>.</p>
+
+<p>Those are the numbers in the SVG and in the code above. If your own program draws something in the wrong place, going through one shape by hand like this usually finds the fault faster than a debugger.</p>
+
+<h2>8.4 Tests that look at pictures</h2>
+
+<p>Once drawing is a function from a scene to some bytes, you can test it. The question is what to compare.</p>
+
+<p>Comparing images pixel by pixel seems obvious. It fails whenever a colour or a line width changes, and after the third time people replace the reference image without looking at it. A few more modest checks hold up better:</p>
+
 <ul>
-  <li>Bundle an open-source monospaced/CAD font (via <code>fontdue</code> or <code>ab_glyph</code>) to turn glyphs into alpha bitmaps or vector outlines, or</li>
-  <li>Include an ultra-clean built-in vector stroke font (Hershey/simplex style) for crisp, zero-dependency CAD labels that scale identically across Linux, macOS, Windows, and WebAssembly.</li>
+  <li>Where is the pin of a mirrored symbol after placing? That is a point, and you can compare it exactly.</li>
+  <li>Does the SVG have as many lines as the scene?</li>
+  <li>Is there any pixel in the area of the resistor that isn't background?</li>
 </ul>
 
-<h2>8.3 End-to-End Trace: From <code>core::Schematic</code> to SVG &amp; PNG</h2>
-
-<p>Let's trace one tiny real schematic through the whole pipeline so nothing feels abstract:</p>
-
-<div class="example">
-  <div class="box-title">Worked Example 8.1 — Tracing One Wire + Resistor End-to-End</div>
-  <p><strong>Input (<code>L0 core</code>):</strong> A wire from <code>(0, 0)</code> to <code>(80, 0)</code>, plus resistor instance <code>R1</code> at <code>pos = (100, 0)</code> (local body rect <code>[-20, -10]..[20, 10]</code>, label <code>@name</code> at <code>(0, -16)</code>). Target output: <code>400 × 200</code> image using <em>Dark IC</em> palette.</p>
-  <ol>
-    <li><strong><code>Scene2d</code> Builder (world space):</strong>
-      <br/>• Resolves <code>R1</code>'s rect to world <code>[80, -10]..[120, 10]</code> (<code>SymbolBody → #38BDF8</code>).
-      <br/>• Emits wire <code>(0, 0) → (80, 0)</code> (<code>Wire → #22C55E</code>).
-      <br/>• Expands <code>@name</code> → <code>"R1"</code> at <code>(100, -16)</code> (<code>Text → #E2E8F0</code>).</li>
-    <li><strong><code>Camera2d::fit_to_bounds</code>:</strong> Design spans <code>[0..120, -16..10]</code> (<code>120 × 26</code>, center <code>(60, -3)</code>). Fitting inside <code>400 × 200</code> with <code>40 px</code> padding gives <code>avail = 320 × 120</code> → <code>zoom = min(320/120, 120/26) = 2.667</code>, centering <code>(60, -3)</code> at <code>(200, 100)</code>.</li>
-    <li><strong>Screen projection (in <code>f64</code>):</strong> Wire becomes <code>(40, 108) → (253.3, 108)</code>; resistor rect becomes <code>x=253.3, y=81.3, w=106.7, h=53.3</code>.</li>
-    <li><strong>Backends:</strong> SVG prints exact <code>&lt;line&gt;</code>, <code>&lt;rect&gt;</code>, and <code>&lt;text&gt;</code> elements; <code>tiny-skia</code> builds the exact same pixel paths with <code>PathBuilder</code> and compresses the <code>400×200</code> RGBA buffer to PNG bytes!</li>
-  </ol>
-</div>
-
-<h2>8.4 Why Offscreen Rendering Powers Automated Visual Verification</h2>
-
-<p>In real engineering workflows, you shouldn't wait until a full interactive app is built to verify graphics. By exposing offscreen SVG + PNG rendering through a headless CLI or engine command (<code>view.render</code>):</p>
-<ol>
-  <li>Unit tests assert exact SVG geometry strings and non-blank pixel regions in under a second.</li>
-  <li>Developers and AI agents can inspect generated <code>.png</code> schematics directly to catch overlapping labels, flipped pins, or clipped arcs long before wiring up GPU windows.</li>
-</ol>
+<p>For everything else, produce the picture and look at it. A command that writes a PNG of any schematic is useful all day, for you while you work, for a script that makes a page of thumbnails, and for an automatic assistant that has changed a circuit and wants to see what it did.</p>
 
 <div class="check">
-  <div class="box-title">Check Your Understanding — Chapter 8</div>
+  <div class="box-title">Exercises</div>
   <ol>
-    <li>Why must you project <code>world → screen</code> in <code>f64</code> <em>before</em> casting coordinates to <code>f32</code> for <code>tiny-skia</code> or a GPU?</li>
-    <li>A net label reads <code>IN&lt;0&gt; &amp; CLK</code>. What happens if you write it raw inside an SVG <code>&lt;text&gt;</code> element without escaping?</li>
-    <li>Give two reasons why deterministic CPU PNG rendering is useful even when the final desktop app uses a GPU.</li>
-    <li>For a schematic arc with <code>start_angle = 30°</code> and <code>arc_angle = −210°</code> (using <code>cy − r sin θ</code>), what are SVG's <code>large_arc</code> and <code>sweep_flag</code> bits?</li>
+    <li>An arc starts at 30° and has a sweep of −210°. What are the two SVG flags?</li>
+    <li>Escape the label <code>IN&lt;0&gt; &amp; CLK</code>.</li>
+    <li>In the example of 8.3, the resistor is turned by 90°. Work out the new box, zoom and offset.</li>
   </ol>
 </div>

@@ -1,32 +1,27 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 540">
-  <!-- Top Panel: Naive -->
-  <rect x="16" y="12" width="568" height="248" rx="10" fill="#FFFFFF" stroke="#CC1A1A" stroke-width="2.5"/>
-  <text x="300" y="40" font-family="Helvetica, Arial, sans-serif" font-size="18" font-weight="bold" fill="#000000" text-anchor="middle">Naive: Endpoints Only (Clips the Peak!)</text>
-
-  <!-- Partial dashed circle guide [160°, 20°] around (300, 202), r=112 -->
-  <path d="M 405.2 163.7 A 112 112 0 0 0 194.8 163.7" fill="none" stroke="#AAAAAA" stroke-width="2" stroke-dasharray="5 5"/>
-  <rect x="220.8" y="116.8" width="158.4" height="12" fill="#FFF0F0" stroke="#CC1A1A" stroke-width="2.5"/>
-  <path d="M 379.2 122.8 A 112 112 0 0 0 220.8 122.8" fill="none" stroke="#0066CC" stroke-width="5.5" stroke-linecap="round"/>
-  <circle cx="300" cy="202" r="4.5" fill="#444444"/>
-  <circle cx="379.2" cy="122.8" r="6" fill="#CC1A1A"/>
-  <circle cx="220.8" cy="122.8" r="6" fill="#CC1A1A"/>
-  <text x="394" y="128" font-family="Courier New, monospace" font-size="15.5" font-weight="bold" fill="#000000">45°</text>
-  <text x="170" y="128" font-family="Courier New, monospace" font-size="15.5" font-weight="bold" fill="#000000">135°</text>
-
-  <text x="300" y="242" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#000000" text-anchor="middle">Arc bulges to y = cy − r at 90° (outside red box!)</text>
-
-  <!-- Bottom Panel: Exact Cardinal Check -->
-  <rect x="16" y="278" width="568" height="250" rx="10" fill="#FFFFFF" stroke="#007A3D" stroke-width="2.5"/>
-  <text x="300" y="306" font-family="Helvetica, Arial, sans-serif" font-size="18" font-weight="bold" fill="#000000" text-anchor="middle">Exact: Include Cardinals in [45°, 135°]</text>
-
-  <path d="M 405.2 429.7 A 112 112 0 0 0 194.8 429.7" fill="none" stroke="#AAAAAA" stroke-width="2" stroke-dasharray="5 5"/>
-  <rect x="220.8" y="356" width="158.4" height="32.8" fill="#EEFBF3" stroke="#007A3D" stroke-width="3"/>
-  <path d="M 379.2 388.8 A 112 112 0 0 0 220.8 388.8" fill="none" stroke="#0066CC" stroke-width="5.5" stroke-linecap="round"/>
-  <circle cx="300" cy="356" r="6.5" fill="#007A3D"/>
-  <circle cx="379.2" cy="388.8" r="5.5" fill="#0066CC"/>
-  <circle cx="220.8" cy="388.8" r="5.5" fill="#0066CC"/>
-  <circle cx="300" cy="468" r="4.5" fill="#444444"/>
-
-  <text x="300" y="340" font-family="Courier New, monospace" font-size="15.5" font-weight="bold" fill="#000000" text-anchor="middle">90° → (cx, cy − r)</text>
-  <text x="300" y="510" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#000000" text-anchor="middle">Test [0°, 90°, ..., 630°] once: O(1), zero error!</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 280">
+<rect x="0" y="0" width="600" height="280" fill="#FFFFFF" stroke="none"/>
+<rect x="12.00" y="8.00" width="282.00" height="264.00" rx="8" fill="#FFFFFF" stroke="#000000" stroke-width="2"/>
+<text x="26.00" y="33.00" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="bold" fill="#000000" text-anchor="start">Ends only</text>
+<circle cx="153.00" cy="208.00" r="4" fill="#777777" stroke="none" stroke-width="0"/>
+<polyline points="153.00,208.00 237.85,123.15" fill="none" stroke="#777777" stroke-width="1.2" stroke-linejoin="round" opacity="1" stroke-dasharray="4 5"/>
+<polyline points="153.00,208.00 68.15,123.15" fill="none" stroke="#777777" stroke-width="1.2" stroke-linejoin="round" opacity="1" stroke-dasharray="4 5"/>
+<rect x="68.15" y="123.15" width="169.71" height="1.00" rx="0" fill="none" stroke="#CC1A1A" stroke-width="2.5" stroke-dasharray="6 4"/>
+<polyline points="237.85,123.15 235.98,121.32 234.07,119.53 232.12,117.78 230.13,116.07 228.11,114.41 226.05,112.80 223.96,111.23 221.83,109.70 219.67,108.22 217.48,106.79 215.25,105.41 213.00,104.08 210.72,102.79 208.41,101.56 206.07,100.38 203.71,99.24 201.33,98.16 198.92,97.13 196.49,96.16 194.04,95.24 191.57,94.37 189.08,93.55 186.58,92.79 184.06,92.09 181.52,91.44 178.97,90.84 176.41,90.31 173.84,89.82 171.25,89.40 168.66,89.03 166.06,88.71 163.46,88.46 160.85,88.26 158.23,88.11 155.62,88.03 153.00,88.00 150.38,88.03 147.77,88.11 145.15,88.26 142.54,88.46 139.94,88.71 137.34,89.03 134.75,89.40 132.16,89.82 129.59,90.31 127.03,90.84 124.48,91.44 121.94,92.09 119.42,92.79 116.92,93.55 114.43,94.37 111.96,95.24 109.51,96.16 107.08,97.13 104.67,98.16 102.29,99.24 99.93,100.38 97.59,101.56 95.28,102.79 93.00,104.08 90.75,105.41 88.52,106.79 86.33,108.22 84.17,109.70 82.04,111.23 79.95,112.80 77.89,114.41 75.87,116.07 73.88,117.78 71.93,119.53 70.02,121.32 68.15,123.15" fill="none" stroke="#0066CC" stroke-width="5" stroke-linejoin="round" opacity="1"/>
+<circle cx="237.85" cy="123.15" r="6" fill="#000000" stroke="none" stroke-width="0"/>
+<circle cx="68.15" cy="123.15" r="6" fill="#000000" stroke="none" stroke-width="0"/>
+<text x="247.85" y="143.15" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#000000" text-anchor="start">45°</text>
+<text x="58.15" y="143.15" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#000000" text-anchor="end">135°</text>
+<rect x="306.00" y="8.00" width="282.00" height="264.00" rx="8" fill="#FFFFFF" stroke="#000000" stroke-width="2"/>
+<text x="320.00" y="33.00" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="bold" fill="#000000" text-anchor="start">Ends and the top</text>
+<circle cx="447.00" cy="208.00" r="4" fill="#777777" stroke="none" stroke-width="0"/>
+<polyline points="447.00,208.00 531.85,123.15" fill="none" stroke="#777777" stroke-width="1.2" stroke-linejoin="round" opacity="1" stroke-dasharray="4 5"/>
+<polyline points="447.00,208.00 362.15,123.15" fill="none" stroke="#777777" stroke-width="1.2" stroke-linejoin="round" opacity="1" stroke-dasharray="4 5"/>
+<rect x="362.15" y="88.00" width="169.71" height="35.15" rx="0" fill="none" stroke="#007A3D" stroke-width="2.5" stroke-dasharray="6 4"/>
+<polyline points="531.85,123.15 529.98,121.32 528.07,119.53 526.12,117.78 524.13,116.07 522.11,114.41 520.05,112.80 517.96,111.23 515.83,109.70 513.67,108.22 511.48,106.79 509.25,105.41 507.00,104.08 504.72,102.79 502.41,101.56 500.07,100.38 497.71,99.24 495.33,98.16 492.92,97.13 490.49,96.16 488.04,95.24 485.57,94.37 483.08,93.55 480.58,92.79 478.06,92.09 475.52,91.44 472.97,90.84 470.41,90.31 467.84,89.82 465.25,89.40 462.66,89.03 460.06,88.71 457.46,88.46 454.85,88.26 452.23,88.11 449.62,88.03 447.00,88.00 444.38,88.03 441.77,88.11 439.15,88.26 436.54,88.46 433.94,88.71 431.34,89.03 428.75,89.40 426.16,89.82 423.59,90.31 421.03,90.84 418.48,91.44 415.94,92.09 413.42,92.79 410.92,93.55 408.43,94.37 405.96,95.24 403.51,96.16 401.08,97.13 398.67,98.16 396.29,99.24 393.93,100.38 391.59,101.56 389.28,102.79 387.00,104.08 384.75,105.41 382.52,106.79 380.33,108.22 378.17,109.70 376.04,111.23 373.95,112.80 371.89,114.41 369.87,116.07 367.88,117.78 365.93,119.53 364.02,121.32 362.15,123.15" fill="none" stroke="#0066CC" stroke-width="5" stroke-linejoin="round" opacity="1"/>
+<circle cx="531.85" cy="123.15" r="6" fill="#000000" stroke="none" stroke-width="0"/>
+<circle cx="362.15" cy="123.15" r="6" fill="#000000" stroke="none" stroke-width="0"/>
+<text x="541.85" y="143.15" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#000000" text-anchor="start">45°</text>
+<text x="352.15" y="143.15" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#000000" text-anchor="end">135°</text>
+<circle cx="447.00" cy="88.00" r="6" fill="#007A3D" stroke="none" stroke-width="0"/>
+<text x="447.00" y="76.00" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#000000" text-anchor="middle">90°</text>
 </svg>

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 300">
+<rect x="0" y="0" width="600" height="300" fill="#FFFFFF" stroke="none"/>
+<polygon points="78.46,169.62 498.46,49.62 502.86,65.00" fill="#BFD9F2" stroke="#000000" stroke-width="1.5" stroke-linejoin="round" opacity="1"/>
+<polygon points="78.46,169.62 502.86,65.00 82.86,185.00" fill="#BFD9F2" stroke="#000000" stroke-width="1.5" stroke-linejoin="round" opacity="1"/>
+<polygon points="82.86,185.00 502.86,65.00 517.14,115.00" fill="#267DD4" stroke="#000000" stroke-width="1.5" stroke-linejoin="round" opacity="1"/>
+<polygon points="82.86,185.00 517.14,115.00 97.14,235.00" fill="#267DD4" stroke="#000000" stroke-width="1.5" stroke-linejoin="round" opacity="1"/>
+<polygon points="97.14,235.00 517.14,115.00 521.54,130.38" fill="#BFD9F2" stroke="#000000" stroke-width="1.5" stroke-linejoin="round" opacity="1"/>
+<polygon points="97.14,235.00 521.54,130.38 101.54,250.38" fill="#BFD9F2" stroke="#000000" stroke-width="1.5" stroke-linejoin="round" opacity="1"/>
+<circle cx="78.46" cy="169.62" r="5" fill="#CC1A1A" stroke="none" stroke-width="0"/>
+<circle cx="498.46" cy="49.62" r="5" fill="#CC1A1A" stroke="none" stroke-width="0"/>
+<circle cx="82.86" cy="185.00" r="5" fill="#CC1A1A" stroke="none" stroke-width="0"/>
+<circle cx="502.86" cy="65.00" r="5" fill="#CC1A1A" stroke="none" stroke-width="0"/>
+<circle cx="97.14" cy="235.00" r="5" fill="#CC1A1A" stroke="none" stroke-width="0"/>
+<circle cx="517.14" cy="115.00" r="5" fill="#CC1A1A" stroke="none" stroke-width="0"/>
+<circle cx="101.54" cy="250.38" r="5" fill="#CC1A1A" stroke="none" stroke-width="0"/>
+<circle cx="521.54" cy="130.38" r="5" fill="#CC1A1A" stroke="none" stroke-width="0"/>
+<text x="250.00" y="60.00" font-family="Helvetica, Arial, sans-serif" font-size="15" fill="#000000" text-anchor="middle">outer edge: transparent</text>
+<text x="400.00" y="262.00" font-family="Helvetica, Arial, sans-serif" font-size="15" fill="#000000" text-anchor="middle">core: solid colour</text>
+<line x1="250.00" y1="70.00" x2="259.53" y2="103.35" stroke="#000000" stroke-width="1.8" stroke-linecap="butt"/>
+<polygon points="262.00,112.00 255.63,104.46 263.42,102.23" fill="#000000" stroke="#000000" stroke-width="0" stroke-linejoin="round" opacity="1"/>
+<line x1="372.00" y1="246.00" x2="333.67" y2="160.22" stroke="#000000" stroke-width="1.8" stroke-linecap="butt"/>
+<polygon points="330.00,152.00 337.37,158.56 329.97,161.87" fill="#000000" stroke="#000000" stroke-width="0" stroke-linejoin="round" opacity="1"/>
+</svg>

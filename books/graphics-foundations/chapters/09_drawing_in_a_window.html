@@ -1,0 +1,146 @@
+<h1>Chapter 9: Drawing in a Window</h1>
+
+<p>Now the window. The examples use <code>egui</code>, a user interface library written in Rust. It works in a way that surprises people who know other toolkits, and the surprise goes in our favour: a program that redraws its canvas all the time fits it well.</p>
+
+<h2>9.1 Buttons that don't exist</h2>
+
+<p>In most toolkits you create a label, keep hold of it, and change its text when the zoom changes. The label is a second copy of the zoom. Every place that changes the zoom has to remember the label, and one of them will forget.</p>
+
+<p>In <code>egui</code> there is no label to keep. Your function runs for every frame and says what should be there:</p>
+
+<pre class="code">ui.label(format!("Zoom {:.0}%", camera.zoom * 100.0));
+if ui.button("Fit").clicked() {
+    fit_requested = true;
+}</pre>
+
+<p>The label can't be out of date, because it is made from the zoom each time. The button is a function call that draws a button and tells you whether it has been clicked. This is called <strong>immediate mode</strong>.</p>
+
+<figure>
+  <img class="diagram" src="../images/fig17_frame_loop.png" alt="Input arrives, your code runs, a list of shapes is made, the GPU draws them, and the program waits for input"/>
+  <figcaption>Figure 9.1: One frame. Nothing in the third box is kept for the next one.</figcaption>
+</figure>
+
+<p>Some things do have to survive from one frame to the next, such as how far a list is scrolled. The library stores those under an <strong>id</strong>, which it normally makes from the position of the widget in your code. If you draw a row of widgets in a loop and two of them seem to share a state, so that opening one opens the other, they have ended up with the same id. Give each its own with <code>push_id</code>.</p>
+
+<p>There is one more consequence, and it was behind the fitting problem in Chapter 3. A button answers "was I clicked?" at the moment it is drawn, so the answer has to come from where things stood in the frame before. Sizes work the same way. A panel that adapts to its contents knows its size only after it has been drawn once. Most of the time nobody can tell. When something is wrong for exactly one frame, this is the reason.</p>
+
+<h2>9.2 The canvas</h2>
+
+<p>The canvas is a widget like any other. It takes an area, says which kinds of input it is interested in, and draws:</p>
+
+<pre class="code">let area = ui.available_rect_before_wrap();
+let response = ui.interact(
+    area,
+    ui.id().with("canvas"),
+    egui::Sense::click_and_drag(),
+);
+
+if response.dragged_by(egui::PointerButton::Middle) {
+    let d = response.drag_delta();
+    camera.offset.x += f64::from(d.x);
+    camera.offset.y += f64::from(d.y);
+}
+
+if let Some(pos) = response.hover_pos() {
+    let scroll = ui.input(|i| i.smooth_scroll_delta.y);
+    if scroll != 0.0 {
+        let factor = (f64::from(scroll) * 0.002).exp().clamp(0.5, 2.0);
+        let anchor = Point { x: f64::from(pos.x), y: f64::from(pos.y) };
+        camera.zoom_at_screen_point(factor, anchor);
+    }
+}</pre>
+
+<p>The input is handled before drawing, so the frame shows the result of it. Do it afterwards and the picture is always one frame behind the hand, which is hard to see and easy to feel.</p>
+
+<p>Ask the <code>response</code> where the pointer is, and not the mouse. If a panel floats over the canvas and somebody scrolls a list in it, the pointer is also within the canvas's area. The response knows that something else is on top. The raw position doesn't, and the drawing behind the panel zooms while the list scrolls.</p>
+
+<p>Drawing is the translation promised in Chapter 1. Each item of the scene goes through the camera and becomes a call to the painter:</p>
+
+<pre class="code">let painter = ui.painter_at(area);
+let on_screen = |p: Point| {
+    let s = camera.world_to_screen(p);
+    egui::pos2(s.x as f32, s.y as f32)
+};
+for item in &amp;scene.items {
+    match item {
+        DrawItem::Line { a, b, stroke } =&gt; {
+            painter.line_segment(
+                [on_screen(*a), on_screen(*b)],
+                egui::Stroke::new(stroke.width as f32, stroke.color),
+            );
+        }
+        // the other kinds of item go here
+    }
+}</pre>
+
+<p>Positions are in points. The scale of the screen is applied further down, and you don't have to think about it. <code>painter_at</code> also cuts off anything outside the area, so a wire that runs out of the canvas doesn't cross the toolbar.</p>
+
+<p>A trap: a filled polygon is expected to be <strong>convex</strong>, without dents. Fill an arrowhead with a notch at the back and the notch is filled as well, or the edges look torn. Split such a shape into convex parts first.</p>
+
+<h2>9.3 From shapes to triangles</h2>
+
+<p>Graphics hardware draws triangles. It is extraordinarily good at that and knows little else, so every line, letter and rounded corner is turned into triangles first. This is <strong>tessellation</strong>, and <code>egui</code> does it on the processor.</p>
+
+<figure>
+  <img class="diagram" src="../images/fig18_tessellated_line.png" alt="A thick line made of six triangles, with a solid middle and a rim that fades out"/>
+  <figcaption>Figure 9.2: A line as triangles. The outer rim is drawn much too wide here. In reality it is about a pixel.</figcaption>
+</figure>
+
+<p>A straight line is a long rectangle, and a rectangle is two triangles. What about smooth edges? The library adds a rim, about one pixel wide, whose outer points are fully transparent. The hardware blends the colour between the corners of each triangle, and the edge fades out. It gives much the same result as the coverage of Chapter 1 and is far less work.</p>
+
+<p>Each corner is sent to the graphics card with a position, a colour, and a place in a texture. The texture is a picture of all the letters in use, so a letter is simply two triangles that show a piece of it. A small program on the card, the <strong>vertex shader</strong>, converts points to the card's own coordinates, which run from −1 to 1 with y pointing up:</p>
+
+<div class="math-block">x_card = 2 · x / width − 1
+y_card = 1 − 2 · y / height</div>
+
+<p>It is one more change of coordinates with one more flip, and this time somebody else has written it. A second small program, the <strong>fragment shader</strong>, works out the colour of each pixel.</p>
+
+<p>Between your program and the card there is a layer that speaks to the driver. With <code>egui</code> you can choose between one built on OpenGL, through a library called <code>glow</code>, and one built on <code>wgpu</code>, which uses the newer interfaces of each system. In a browser the first uses WebGL. For lines and text you are unlikely to see a difference. If the canvas is slow, the cause is nearly always the number of shapes you send, and the advice in Section 6.6 helps more than changing the layer.</p>
+
+<h2>9.4 Doing nothing</h2>
+
+<p>A game draws sixty frames a second whether or not anything happens. A schematic sits still while somebody thinks, and a program that keeps the fan running during that time isn't welcome on a laptop.</p>
+
+<p><code>egui</code> draws a frame when there is input and then waits. You have to speak up if you need one for another reason: an animation, a message that should disappear after four seconds, a result from a simulation running in the background. There is a call for "soon" and one for "after this long":</p>
+
+<pre class="code">ctx.request_repaint();
+ctx.request_repaint_after(std::time::Duration::from_secs(4));</pre>
+
+<p>Both mistakes are easy to recognise. If something appears only when you move the mouse, a request is missing. If the processor is busy while nothing moves, somebody makes one in every frame.</p>
+
+<h2>9.5 Fingers</h2>
+
+<p>The same canvas on a tablet gets a different kind of input. A finger has no hover, so nothing can depend on highlighting what is under the pointer before it is pressed. It covers the thing it points at. And there is no second button.</p>
+
+<p>A set of gestures that works: one finger pans, two fingers pan and zoom together as in Section 3.4, a tap selects, and holding still opens the menu that the right button would have shown. When a second finger comes down in the middle of something, drop what the first one had started. Nearly everyone puts two fingers down one after the other, and without this rule every pinch begins by dragging a transistor.</p>
+
+<p>To place a wire precisely under a fingertip, show a magnified view of the spot above the finger and set the point when the finger is lifted. Then the user can correct the position while looking at it.</p>
+
+<p>Decide between mouse and finger by what actually arrives. Many laptops have a touch screen, and many tablets have a mouse attached. After a touch, make the targets larger, and after a mouse movement, make them smaller again. Browsers complicate this by sending a mouse movement along with each touch, so within a frame the touch has to win.</p>
+
+<h2>9.6 Testing without a screen</h2>
+
+<p>Since a frame is a function from input to shapes, it can run in a test. You hand it the events, and no window is involved:</p>
+
+<pre class="code">let ctx = egui::Context::default();
+let input = egui::RawInput {
+    events: vec![egui::Event::PointerMoved(egui::pos2(200.0, 150.0))],
+    ..Default::default()
+};
+let output = ctx.run(input, |ctx| {
+    egui::CentralPanel::default().show(ctx, |ui| app.canvas(ui));
+});
+assert!(!output.shapes.is_empty());</pre>
+
+<p>Because widgets react to the layout of the previous frame, a test of a click needs a few frames: one to lay everything out, one with the button pressed and one with it released.</p>
+
+<p>Test what would hurt if it broke: that scrolling over a panel leaves the camera alone, that a pinch doesn't move a part. Leave positions in pixels out of it. They change with every font.</p>
+
+<div class="check">
+  <div class="box-title">Exercises</div>
+  <ol>
+    <li>A message should vanish after four seconds, and it stays until the mouse is moved. What is missing?</li>
+    <li>A window is 800 by 600 points. Where is the point <code>(200, 150)</code> in the card's coordinates?</li>
+    <li>Your canvas reads the wheel directly and zooms. Name two situations in which it zooms when it shouldn't.</li>
+  </ol>
+</div>

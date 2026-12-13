@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build Kobo-optimized .kepub.epub for FerroSchem Graphics Foundations."""
+"""Build Kobo-optimized .kepub.epub for the graphics foundations book."""
 
 from __future__ import annotations
 
@@ -11,27 +11,32 @@ import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
+import make_figures
+
 ROOT = Path(__file__).resolve().parent
 CHAPTERS_DIR = ROOT / "chapters"
 IMAGES_DIR = ROOT / "images"
 RENDERED_DIR = IMAGES_DIR / "rendered"
-OUTPUT_PATH = ROOT.parent / "ferroschem-graphics-foundations.kepub.epub"
+OUTPUT_PATH = ROOT.parent / "graphics-foundations.kepub.epub"
+
+# Printed on the cover and stored in the book's metadata.
+AUTHOR = "Lokesh S"
 
 RENDER_SCALE = 3.0
 
 CHAPTER_MANIFEST = [
-    ("preface", "00_preface.html", "Preface: How to Read This Book"),
-    ("ch01", "01_pixels_vectors_pipeline.html", "1. How Computers Draw Pictures"),
-    ("ch02", "02_coordinates_and_bounds.html", "2. Coordinate Spaces & Axis Conventions"),
-    ("ch03", "03_camera_math.html", "3. 2D Camera Math (Derived From Scratch)"),
-    ("ch04", "04_vectors_matrices_transforms.html", "4. Vectors, Matrices & Instance Transforms"),
-    ("ch05", "05_arcs_curves_hittesting.html", "5. Curves, Arcs & Hit-Testing"),
-    ("ch06", "06_schematic_graphics_palettes.html", "6. Schematic Capture Graphics, Palettes & Infinite Grids"),
-    ("ch07", "07_rust_for_graphics.html", "7. Rust Patterns for Graphics & Rendering"),
-    ("ch08", "08_offscreen_svg_and_tiny_skia.html", "8. Offscreen Rendering (SVG & tiny-skia)"),
-    ("ch09", "09_egui_and_wgpu.html", "9. Immediate-Mode UI (egui) & GPU Rendering (wgpu)"),
-    ("ch10", "10_cad_shell_architecture.html", "10. Infinite-Canvas CAD Shell Architecture"),
-    ("appendix", "11_solutions_and_reference.html", "Appendix A: Worked Solutions & Formula Reference"),
+    ("preface", "00_preface.html", "Preface"),
+    ("ch01", "01_pixels_vectors_pipeline.html", "1. From Shapes to Pixels"),
+    ("ch02", "02_coordinates_and_bounds.html", "2. Coordinates and Boxes"),
+    ("ch03", "03_camera_math.html", "3. The Camera"),
+    ("ch04", "04_vectors_matrices_transforms.html", "4. Placing Symbols"),
+    ("ch05", "05_arcs_curves_hittesting.html", "5. Arcs, Wires and Clicks"),
+    ("ch06", "06_schematic_graphics_palettes.html", "6. Drawing a Schematic"),
+    ("ch07", "07_rust_for_graphics.html", "7. Rust for Drawing Code"),
+    ("ch08", "08_offscreen_svg_and_tiny_skia.html", "8. Drawing Without a Window"),
+    ("ch09", "09_drawing_in_a_window.html", "9. Drawing in a Window"),
+    ("ch10", "10_editor_around_canvas.html", "10. An Editor Around the Canvas"),
+    ("appendix", "11_solutions_and_reference.html", "Appendix: Answers and Formulas"),
 ]
 
 STYLE_CSS = """/* Kobo Libra Colour optimized stylesheet (300 PPI text + Day/Dark/Sepia safe) */
@@ -229,7 +234,7 @@ def ensure_cover_png(out_path: Path) -> None:
     """Render crisp cover.png via Swift CoreGraphics + CoreText."""
     swift_script = ROOT / "render_cover.swift"
     subprocess.run(
-        ["swift", "-module-cache-path", "/tmp/swift_mod_cache", str(swift_script), str(out_path)],
+        ["swift", "-module-cache-path", "/tmp/swift_mod_cache", str(swift_script), str(out_path), AUTHOR],
         check=True,
     )
 
@@ -261,7 +266,7 @@ RUST_KEYWORDS = {
 }
 RUST_TYPES = {
     "Point", "BoundingBox", "Camera2d", "ViewportRect", "YAxisDirection", "Rotation",
-    "HasBounds", "Scene2d", "DrawCmd", "LayerRole", "LayerPalette", "Affine2d", "Wire",
+    "HasBounds", "Scene", "DrawItem", "Role", "Palette", "Placement", "Wire", "Duration",
     "Arc", "Pin", "Instance", "Schematic", "Symbol", "Polygon", "Option", "Some", "None",
     "Result", "Ok", "Err", "Vec", "String", "Pixmap", "PathBuilder", "Paint", "Stroke",
     "LineCap", "Color", "Transform", "RenderError", "f64", "f32", "u8", "u16", "u32",
@@ -533,10 +538,10 @@ def build_content_opf(book_id: str, png_files: list[Path]) -> bytes:
         '  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">\n'
         f'    <dc:identifier id="bookid">{book_id}</dc:identifier>\n'
         "    <dc:title>Foundations of 2D CAD, Schematic Graphics &amp; Rust UI</dc:title>\n"
-        "    <dc:creator>FerroSchem Architecture &amp; Graphics Series</dc:creator>\n"
+        f"    <dc:creator>{html.escape(AUTHOR)}</dc:creator>\n"
         "    <dc:language>en</dc:language>\n"
-        "    <dc:description>First-principles guide to 2D graphics, camera and transform math, schematic rendering, offscreen SVG/tiny-skia rasterization, immediate-mode egui, wgpu, and infinite-canvas CAD shell architecture.</dc:description>\n"
-        '    <meta property="dcterms:modified">2026-11-20T08:00:00Z</meta>\n'
+        "    <dc:description>How a schematic editor draws: pixels, coordinates, the camera, placing symbols, finding what was clicked, exporting SVG and PNG, and the window, commands and undo around the canvas. With worked examples in Rust, exercises and answers.</dc:description>\n"
+        '    <meta property="dcterms:modified">2026-12-13T08:00:00Z</meta>\n'
         '    <meta name="cover" content="cover-image"/>\n'
         "  </metadata>\n"
         "  <manifest>\n"
@@ -608,6 +613,7 @@ def main() -> None:
     cover_png = IMAGES_DIR / "cover.png"
     ensure_cover_png(cover_png)
 
+    make_figures.main()
     svg_files = sorted(IMAGES_DIR.glob("fig*.svg"))
     png_files = render_diagrams_to_png(svg_files, RENDERED_DIR, RENDER_SCALE)
 

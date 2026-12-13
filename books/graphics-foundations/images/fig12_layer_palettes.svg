@@ -1,43 +1,135 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 560">
-  <!-- Palette 1: Dark IC -->
-  <rect x="16" y="12" width="568" height="168" rx="10" fill="#111827" stroke="#000000" stroke-width="2.5"/>
-  <line x1="48" y1="96" x2="112" y2="96" stroke="#22C55E" stroke-width="5"/>
-  <rect x="112" y="60" width="76" height="72" fill="none" stroke="#38BDF8" stroke-width="4"/>
-  <line x1="188" y1="96" x2="252" y2="96" stroke="#22C55E" stroke-width="5"/>
-  <rect x="42" y="90" width="12" height="12" fill="#F43F5E"/>
-  <rect x="246" y="90" width="12" height="12" fill="#F43F5E"/>
-  <text x="150" y="102" font-family="Courier New, monospace" font-size="16" font-weight="bold" fill="#FFFFFF" text-anchor="middle">U1</text>
-
-  <text x="312" y="50" font-family="Helvetica, Arial, sans-serif" font-size="18" font-weight="bold" fill="#FFFFFF">Dark IC</text>
-  <text x="312" y="84" font-family="Courier New, monospace" font-size="15.5" font-weight="bold" fill="#FFFFFF">Wire:   #22C55E</text>
-  <text x="312" y="114" font-family="Courier New, monospace" font-size="15.5" font-weight="bold" fill="#FFFFFF">Symbol: #38BDF8</text>
-  <text x="312" y="144" font-family="Courier New, monospace" font-size="15.5" font-weight="bold" fill="#FFFFFF">Pin:    #F43F5E</text>
-
-  <!-- Palette 2: Light CAD -->
-  <rect x="16" y="196" width="568" height="168" rx="10" fill="#F4F4F5" stroke="#222222" stroke-width="2.5"/>
-  <line x1="48" y1="280" x2="112" y2="280" stroke="#007A3D" stroke-width="5"/>
-  <rect x="112" y="244" width="76" height="72" fill="#FFFFFF" stroke="#0066CC" stroke-width="4"/>
-  <line x1="188" y1="280" x2="252" y2="280" stroke="#007A3D" stroke-width="5"/>
-  <rect x="42" y="274" width="12" height="12" fill="#CC1A1A"/>
-  <rect x="246" y="274" width="12" height="12" fill="#CC1A1A"/>
-  <text x="150" y="286" font-family="Courier New, monospace" font-size="16" font-weight="bold" fill="#000000" text-anchor="middle">U1</text>
-
-  <text x="312" y="234" font-family="Helvetica, Arial, sans-serif" font-size="18" font-weight="bold" fill="#000000">Light CAD</text>
-  <text x="312" y="268" font-family="Courier New, monospace" font-size="15.5" font-weight="bold" fill="#000000">Wire:   #007A3D</text>
-  <text x="312" y="298" font-family="Courier New, monospace" font-size="15.5" font-weight="bold" fill="#000000">Symbol: #0066CC</text>
-  <text x="312" y="328" font-family="Courier New, monospace" font-size="15.5" font-weight="bold" fill="#000000">Pin:    #CC1A1A</text>
-
-  <!-- Palette 3: Paper -->
-  <rect x="16" y="380" width="568" height="168" rx="10" fill="#FFFFFF" stroke="#000000" stroke-width="3"/>
-  <line x1="48" y1="464" x2="112" y2="464" stroke="#000000" stroke-width="5"/>
-  <rect x="112" y="428" width="76" height="72" fill="#FFFFFF" stroke="#000000" stroke-width="4"/>
-  <line x1="188" y1="464" x2="252" y2="464" stroke="#000000" stroke-width="5"/>
-  <rect x="42" y="458" width="12" height="12" fill="#444444"/>
-  <rect x="246" y="458" width="12" height="12" fill="#444444"/>
-  <text x="150" y="470" font-family="Courier New, monospace" font-size="16" font-weight="bold" fill="#000000" text-anchor="middle">U1</text>
-
-  <text x="312" y="418" font-family="Helvetica, Arial, sans-serif" font-size="18" font-weight="bold" fill="#000000">Paper (Print / Export)</text>
-  <text x="312" y="452" font-family="Courier New, monospace" font-size="15.5" font-weight="bold" fill="#000000">Wire:   #000000</text>
-  <text x="312" y="482" font-family="Courier New, monospace" font-size="15.5" font-weight="bold" fill="#000000">Symbol: #000000</text>
-  <text x="312" y="512" font-family="Courier New, monospace" font-size="15.5" font-weight="bold" fill="#000000">Pin:    #444444</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400">
+<rect x="0" y="0" width="600" height="400" fill="#FFFFFF" stroke="none"/>
+<rect x="12.00" y="8.00" width="576.00" height="122.00" rx="8" fill="#1B2026" stroke="#444444" stroke-width="2"/>
+<line x1="32.00" y1="11.00" x2="32.00" y2="127.00" stroke="#38414C" stroke-width="1" stroke-linecap="round"/>
+<line x1="52.00" y1="11.00" x2="52.00" y2="127.00" stroke="#38414C" stroke-width="1" stroke-linecap="round"/>
+<line x1="72.00" y1="11.00" x2="72.00" y2="127.00" stroke="#38414C" stroke-width="1" stroke-linecap="round"/>
+<line x1="92.00" y1="11.00" x2="92.00" y2="127.00" stroke="#38414C" stroke-width="1" stroke-linecap="round"/>
+<line x1="112.00" y1="11.00" x2="112.00" y2="127.00" stroke="#38414C" stroke-width="1" stroke-linecap="round"/>
+<line x1="132.00" y1="11.00" x2="132.00" y2="127.00" stroke="#38414C" stroke-width="1" stroke-linecap="round"/>
+<line x1="152.00" y1="11.00" x2="152.00" y2="127.00" stroke="#38414C" stroke-width="1" stroke-linecap="round"/>
+<line x1="172.00" y1="11.00" x2="172.00" y2="127.00" stroke="#38414C" stroke-width="1" stroke-linecap="round"/>
+<line x1="192.00" y1="11.00" x2="192.00" y2="127.00" stroke="#38414C" stroke-width="1" stroke-linecap="round"/>
+<line x1="212.00" y1="11.00" x2="212.00" y2="127.00" stroke="#38414C" stroke-width="1" stroke-linecap="round"/>
+<line x1="232.00" y1="11.00" x2="232.00" y2="127.00" stroke="#38414C" stroke-width="1" stroke-linecap="round"/>
+<line x1="252.00" y1="11.00" x2="252.00" y2="127.00" stroke="#38414C" stroke-width="1" stroke-linecap="round"/>
+<line x1="272.00" y1="11.00" x2="272.00" y2="127.00" stroke="#38414C" stroke-width="1" stroke-linecap="round"/>
+<line x1="292.00" y1="11.00" x2="292.00" y2="127.00" stroke="#38414C" stroke-width="1" stroke-linecap="round"/>
+<line x1="312.00" y1="11.00" x2="312.00" y2="127.00" stroke="#38414C" stroke-width="1" stroke-linecap="round"/>
+<line x1="332.00" y1="11.00" x2="332.00" y2="127.00" stroke="#38414C" stroke-width="1" stroke-linecap="round"/>
+<line x1="352.00" y1="11.00" x2="352.00" y2="127.00" stroke="#38414C" stroke-width="1" stroke-linecap="round"/>
+<line x1="372.00" y1="11.00" x2="372.00" y2="127.00" stroke="#38414C" stroke-width="1" stroke-linecap="round"/>
+<line x1="392.00" y1="11.00" x2="392.00" y2="127.00" stroke="#38414C" stroke-width="1" stroke-linecap="round"/>
+<line x1="412.00" y1="11.00" x2="412.00" y2="127.00" stroke="#38414C" stroke-width="1" stroke-linecap="round"/>
+<line x1="432.00" y1="11.00" x2="432.00" y2="127.00" stroke="#38414C" stroke-width="1" stroke-linecap="round"/>
+<line x1="452.00" y1="11.00" x2="452.00" y2="127.00" stroke="#38414C" stroke-width="1" stroke-linecap="round"/>
+<line x1="472.00" y1="11.00" x2="472.00" y2="127.00" stroke="#38414C" stroke-width="1" stroke-linecap="round"/>
+<line x1="492.00" y1="11.00" x2="492.00" y2="127.00" stroke="#38414C" stroke-width="1" stroke-linecap="round"/>
+<line x1="512.00" y1="11.00" x2="512.00" y2="127.00" stroke="#38414C" stroke-width="1" stroke-linecap="round"/>
+<line x1="532.00" y1="11.00" x2="532.00" y2="127.00" stroke="#38414C" stroke-width="1" stroke-linecap="round"/>
+<line x1="552.00" y1="11.00" x2="552.00" y2="127.00" stroke="#38414C" stroke-width="1" stroke-linecap="round"/>
+<line x1="572.00" y1="11.00" x2="572.00" y2="127.00" stroke="#38414C" stroke-width="1" stroke-linecap="round"/>
+<line x1="14.00" y1="28.00" x2="586.00" y2="28.00" stroke="#38414C" stroke-width="1" stroke-linecap="round"/>
+<line x1="14.00" y1="48.00" x2="586.00" y2="48.00" stroke="#38414C" stroke-width="1" stroke-linecap="round"/>
+<line x1="14.00" y1="68.00" x2="586.00" y2="68.00" stroke="#38414C" stroke-width="1" stroke-linecap="round"/>
+<line x1="14.00" y1="88.00" x2="586.00" y2="88.00" stroke="#38414C" stroke-width="1" stroke-linecap="round"/>
+<line x1="14.00" y1="108.00" x2="586.00" y2="108.00" stroke="#38414C" stroke-width="1" stroke-linecap="round"/>
+<line x1="92.00" y1="68.00" x2="232.00" y2="68.00" stroke="#5CC8EE" stroke-width="4" stroke-linecap="round"/>
+<line x1="372.00" y1="68.00" x2="512.00" y2="68.00" stroke="#5CC8EE" stroke-width="4" stroke-linecap="round"/>
+<rect x="252.00" y="48.00" width="100.00" height="40.00" rx="0" fill="none" stroke="#8BE08F" stroke-width="3.5"/>
+<line x1="232.00" y1="68.00" x2="252.00" y2="68.00" stroke="#8BE08F" stroke-width="3.5" stroke-linecap="round"/>
+<line x1="352.00" y1="68.00" x2="372.00" y2="68.00" stroke="#8BE08F" stroke-width="3.5" stroke-linecap="round"/>
+<rect x="227.00" y="63.00" width="10.00" height="10.00" rx="0" fill="#FF7B72" stroke="#FF7B72" stroke-width="0"/>
+<rect x="367.00" y="63.00" width="10.00" height="10.00" rx="0" fill="#FF7B72" stroke="#FF7B72" stroke-width="0"/>
+<text x="302.00" y="38.00" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="bold" fill="#E6EDF3" text-anchor="middle">R1</text>
+<text x="302.00" y="110.00" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#E6EDF3" text-anchor="middle">10k</text>
+<text x="32.00" y="34.00" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#E6EDF3" text-anchor="start">Dark</text>
+<rect x="12.00" y="138.00" width="576.00" height="122.00" rx="8" fill="#F8FAFC" stroke="#444444" stroke-width="2"/>
+<line x1="32.00" y1="141.00" x2="32.00" y2="257.00" stroke="#DBE2EA" stroke-width="1" stroke-linecap="round"/>
+<line x1="52.00" y1="141.00" x2="52.00" y2="257.00" stroke="#DBE2EA" stroke-width="1" stroke-linecap="round"/>
+<line x1="72.00" y1="141.00" x2="72.00" y2="257.00" stroke="#DBE2EA" stroke-width="1" stroke-linecap="round"/>
+<line x1="92.00" y1="141.00" x2="92.00" y2="257.00" stroke="#DBE2EA" stroke-width="1" stroke-linecap="round"/>
+<line x1="112.00" y1="141.00" x2="112.00" y2="257.00" stroke="#DBE2EA" stroke-width="1" stroke-linecap="round"/>
+<line x1="132.00" y1="141.00" x2="132.00" y2="257.00" stroke="#DBE2EA" stroke-width="1" stroke-linecap="round"/>
+<line x1="152.00" y1="141.00" x2="152.00" y2="257.00" stroke="#DBE2EA" stroke-width="1" stroke-linecap="round"/>
+<line x1="172.00" y1="141.00" x2="172.00" y2="257.00" stroke="#DBE2EA" stroke-width="1" stroke-linecap="round"/>
+<line x1="192.00" y1="141.00" x2="192.00" y2="257.00" stroke="#DBE2EA" stroke-width="1" stroke-linecap="round"/>
+<line x1="212.00" y1="141.00" x2="212.00" y2="257.00" stroke="#DBE2EA" stroke-width="1" stroke-linecap="round"/>
+<line x1="232.00" y1="141.00" x2="232.00" y2="257.00" stroke="#DBE2EA" stroke-width="1" stroke-linecap="round"/>
+<line x1="252.00" y1="141.00" x2="252.00" y2="257.00" stroke="#DBE2EA" stroke-width="1" stroke-linecap="round"/>
+<line x1="272.00" y1="141.00" x2="272.00" y2="257.00" stroke="#DBE2EA" stroke-width="1" stroke-linecap="round"/>
+<line x1="292.00" y1="141.00" x2="292.00" y2="257.00" stroke="#DBE2EA" stroke-width="1" stroke-linecap="round"/>
+<line x1="312.00" y1="141.00" x2="312.00" y2="257.00" stroke="#DBE2EA" stroke-width="1" stroke-linecap="round"/>
+<line x1="332.00" y1="141.00" x2="332.00" y2="257.00" stroke="#DBE2EA" stroke-width="1" stroke-linecap="round"/>
+<line x1="352.00" y1="141.00" x2="352.00" y2="257.00" stroke="#DBE2EA" stroke-width="1" stroke-linecap="round"/>
+<line x1="372.00" y1="141.00" x2="372.00" y2="257.00" stroke="#DBE2EA" stroke-width="1" stroke-linecap="round"/>
+<line x1="392.00" y1="141.00" x2="392.00" y2="257.00" stroke="#DBE2EA" stroke-width="1" stroke-linecap="round"/>
+<line x1="412.00" y1="141.00" x2="412.00" y2="257.00" stroke="#DBE2EA" stroke-width="1" stroke-linecap="round"/>
+<line x1="432.00" y1="141.00" x2="432.00" y2="257.00" stroke="#DBE2EA" stroke-width="1" stroke-linecap="round"/>
+<line x1="452.00" y1="141.00" x2="452.00" y2="257.00" stroke="#DBE2EA" stroke-width="1" stroke-linecap="round"/>
+<line x1="472.00" y1="141.00" x2="472.00" y2="257.00" stroke="#DBE2EA" stroke-width="1" stroke-linecap="round"/>
+<line x1="492.00" y1="141.00" x2="492.00" y2="257.00" stroke="#DBE2EA" stroke-width="1" stroke-linecap="round"/>
+<line x1="512.00" y1="141.00" x2="512.00" y2="257.00" stroke="#DBE2EA" stroke-width="1" stroke-linecap="round"/>
+<line x1="532.00" y1="141.00" x2="532.00" y2="257.00" stroke="#DBE2EA" stroke-width="1" stroke-linecap="round"/>
+<line x1="552.00" y1="141.00" x2="552.00" y2="257.00" stroke="#DBE2EA" stroke-width="1" stroke-linecap="round"/>
+<line x1="572.00" y1="141.00" x2="572.00" y2="257.00" stroke="#DBE2EA" stroke-width="1" stroke-linecap="round"/>
+<line x1="14.00" y1="158.00" x2="586.00" y2="158.00" stroke="#DBE2EA" stroke-width="1" stroke-linecap="round"/>
+<line x1="14.00" y1="178.00" x2="586.00" y2="178.00" stroke="#DBE2EA" stroke-width="1" stroke-linecap="round"/>
+<line x1="14.00" y1="198.00" x2="586.00" y2="198.00" stroke="#DBE2EA" stroke-width="1" stroke-linecap="round"/>
+<line x1="14.00" y1="218.00" x2="586.00" y2="218.00" stroke="#DBE2EA" stroke-width="1" stroke-linecap="round"/>
+<line x1="14.00" y1="238.00" x2="586.00" y2="238.00" stroke="#DBE2EA" stroke-width="1" stroke-linecap="round"/>
+<line x1="92.00" y1="198.00" x2="232.00" y2="198.00" stroke="#0369A1" stroke-width="4" stroke-linecap="round"/>
+<line x1="372.00" y1="198.00" x2="512.00" y2="198.00" stroke="#0369A1" stroke-width="4" stroke-linecap="round"/>
+<rect x="252.00" y="178.00" width="100.00" height="40.00" rx="0" fill="none" stroke="#15803D" stroke-width="3.5"/>
+<line x1="232.00" y1="198.00" x2="252.00" y2="198.00" stroke="#15803D" stroke-width="3.5" stroke-linecap="round"/>
+<line x1="352.00" y1="198.00" x2="372.00" y2="198.00" stroke="#15803D" stroke-width="3.5" stroke-linecap="round"/>
+<rect x="227.00" y="193.00" width="10.00" height="10.00" rx="0" fill="#DC2626" stroke="#DC2626" stroke-width="0"/>
+<rect x="367.00" y="193.00" width="10.00" height="10.00" rx="0" fill="#DC2626" stroke="#DC2626" stroke-width="0"/>
+<text x="302.00" y="168.00" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="bold" fill="#0F172A" text-anchor="middle">R1</text>
+<text x="302.00" y="240.00" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#0F172A" text-anchor="middle">10k</text>
+<text x="32.00" y="164.00" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#0F172A" text-anchor="start">Light</text>
+<rect x="12.00" y="268.00" width="576.00" height="122.00" rx="8" fill="#FFFFFF" stroke="#444444" stroke-width="2"/>
+<line x1="32.00" y1="271.00" x2="32.00" y2="387.00" stroke="#EEEEEE" stroke-width="1" stroke-linecap="round"/>
+<line x1="52.00" y1="271.00" x2="52.00" y2="387.00" stroke="#EEEEEE" stroke-width="1" stroke-linecap="round"/>
+<line x1="72.00" y1="271.00" x2="72.00" y2="387.00" stroke="#EEEEEE" stroke-width="1" stroke-linecap="round"/>
+<line x1="92.00" y1="271.00" x2="92.00" y2="387.00" stroke="#EEEEEE" stroke-width="1" stroke-linecap="round"/>
+<line x1="112.00" y1="271.00" x2="112.00" y2="387.00" stroke="#EEEEEE" stroke-width="1" stroke-linecap="round"/>
+<line x1="132.00" y1="271.00" x2="132.00" y2="387.00" stroke="#EEEEEE" stroke-width="1" stroke-linecap="round"/>
+<line x1="152.00" y1="271.00" x2="152.00" y2="387.00" stroke="#EEEEEE" stroke-width="1" stroke-linecap="round"/>
+<line x1="172.00" y1="271.00" x2="172.00" y2="387.00" stroke="#EEEEEE" stroke-width="1" stroke-linecap="round"/>
+<line x1="192.00" y1="271.00" x2="192.00" y2="387.00" stroke="#EEEEEE" stroke-width="1" stroke-linecap="round"/>
+<line x1="212.00" y1="271.00" x2="212.00" y2="387.00" stroke="#EEEEEE" stroke-width="1" stroke-linecap="round"/>
+<line x1="232.00" y1="271.00" x2="232.00" y2="387.00" stroke="#EEEEEE" stroke-width="1" stroke-linecap="round"/>
+<line x1="252.00" y1="271.00" x2="252.00" y2="387.00" stroke="#EEEEEE" stroke-width="1" stroke-linecap="round"/>
+<line x1="272.00" y1="271.00" x2="272.00" y2="387.00" stroke="#EEEEEE" stroke-width="1" stroke-linecap="round"/>
+<line x1="292.00" y1="271.00" x2="292.00" y2="387.00" stroke="#EEEEEE" stroke-width="1" stroke-linecap="round"/>
+<line x1="312.00" y1="271.00" x2="312.00" y2="387.00" stroke="#EEEEEE" stroke-width="1" stroke-linecap="round"/>
+<line x1="332.00" y1="271.00" x2="332.00" y2="387.00" stroke="#EEEEEE" stroke-width="1" stroke-linecap="round"/>
+<line x1="352.00" y1="271.00" x2="352.00" y2="387.00" stroke="#EEEEEE" stroke-width="1" stroke-linecap="round"/>
+<line x1="372.00" y1="271.00" x2="372.00" y2="387.00" stroke="#EEEEEE" stroke-width="1" stroke-linecap="round"/>
+<line x1="392.00" y1="271.00" x2="392.00" y2="387.00" stroke="#EEEEEE" stroke-width="1" stroke-linecap="round"/>
+<line x1="412.00" y1="271.00" x2="412.00" y2="387.00" stroke="#EEEEEE" stroke-width="1" stroke-linecap="round"/>
+<line x1="432.00" y1="271.00" x2="432.00" y2="387.00" stroke="#EEEEEE" stroke-width="1" stroke-linecap="round"/>
+<line x1="452.00" y1="271.00" x2="452.00" y2="387.00" stroke="#EEEEEE" stroke-width="1" stroke-linecap="round"/>
+<line x1="472.00" y1="271.00" x2="472.00" y2="387.00" stroke="#EEEEEE" stroke-width="1" stroke-linecap="round"/>
+<line x1="492.00" y1="271.00" x2="492.00" y2="387.00" stroke="#EEEEEE" stroke-width="1" stroke-linecap="round"/>
+<line x1="512.00" y1="271.00" x2="512.00" y2="387.00" stroke="#EEEEEE" stroke-width="1" stroke-linecap="round"/>
+<line x1="532.00" y1="271.00" x2="532.00" y2="387.00" stroke="#EEEEEE" stroke-width="1" stroke-linecap="round"/>
+<line x1="552.00" y1="271.00" x2="552.00" y2="387.00" stroke="#EEEEEE" stroke-width="1" stroke-linecap="round"/>
+<line x1="572.00" y1="271.00" x2="572.00" y2="387.00" stroke="#EEEEEE" stroke-width="1" stroke-linecap="round"/>
+<line x1="14.00" y1="288.00" x2="586.00" y2="288.00" stroke="#EEEEEE" stroke-width="1" stroke-linecap="round"/>
+<line x1="14.00" y1="308.00" x2="586.00" y2="308.00" stroke="#EEEEEE" stroke-width="1" stroke-linecap="round"/>
+<line x1="14.00" y1="328.00" x2="586.00" y2="328.00" stroke="#EEEEEE" stroke-width="1" stroke-linecap="round"/>
+<line x1="14.00" y1="348.00" x2="586.00" y2="348.00" stroke="#EEEEEE" stroke-width="1" stroke-linecap="round"/>
+<line x1="14.00" y1="368.00" x2="586.00" y2="368.00" stroke="#EEEEEE" stroke-width="1" stroke-linecap="round"/>
+<line x1="92.00" y1="328.00" x2="232.00" y2="328.00" stroke="#111111" stroke-width="4" stroke-linecap="round"/>
+<line x1="372.00" y1="328.00" x2="512.00" y2="328.00" stroke="#111111" stroke-width="4" stroke-linecap="round"/>
+<rect x="252.00" y="308.00" width="100.00" height="40.00" rx="0" fill="none" stroke="#111111" stroke-width="3.5"/>
+<line x1="232.00" y1="328.00" x2="252.00" y2="328.00" stroke="#111111" stroke-width="3.5" stroke-linecap="round"/>
+<line x1="352.00" y1="328.00" x2="372.00" y2="328.00" stroke="#111111" stroke-width="3.5" stroke-linecap="round"/>
+<rect x="227.00" y="323.00" width="10.00" height="10.00" rx="0" fill="#111111" stroke="#111111" stroke-width="0"/>
+<rect x="367.00" y="323.00" width="10.00" height="10.00" rx="0" fill="#111111" stroke="#111111" stroke-width="0"/>
+<text x="302.00" y="298.00" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="bold" fill="#000000" text-anchor="middle">R1</text>
+<text x="302.00" y="370.00" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#000000" text-anchor="middle">10k</text>
+<text x="32.00" y="294.00" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#000000" text-anchor="start">Print</text>
 </svg>

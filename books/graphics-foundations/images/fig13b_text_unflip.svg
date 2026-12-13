@@ -1,49 +1,55 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 440">
-  <!-- Top Panel: Naive Matrix Transform on Text -->
-  <rect x="16" y="12" width="568" height="198" rx="10" fill="#FFFFFF" stroke="#CC1A1A" stroke-width="2.5"/>
-  <text x="300" y="40" font-family="Helvetica, Arial, sans-serif" font-size="17.5" font-weight="bold" fill="#000000" text-anchor="middle">Naive Matrix Transform on Text (Unreadable! ✗)</text>
-
-  <!-- Left: flip = true resistor + mirrored "10k" centered at x=144 -->
-  <line x1="70" y1="92" x2="102" y2="92" stroke="#0066CC" stroke-width="4"/>
-  <rect x="102" y="72" width="84" height="40" fill="#FFFFFF" stroke="#0066CC" stroke-width="3.5"/>
-  <line x1="186" y1="92" x2="218" y2="92" stroke="#0066CC" stroke-width="4"/>
-  <line x1="120" y1="132" x2="120" y2="158" stroke="#CC1A1A" stroke-width="3" stroke-linecap="round"/>
-  <polyline points="108,142 120,150 108,158" fill="none" stroke="#CC1A1A" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-  <rect x="132" y="134" width="16" height="24" rx="7" fill="none" stroke="#CC1A1A" stroke-width="3"/>
-  <polyline points="170,139 162,133 162,158" fill="none" stroke="#CC1A1A" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-  <line x1="156" y1="158" x2="169" y2="158" stroke="#CC1A1A" stroke-width="3" stroke-linecap="round"/>
-  <text x="144" y="190" font-family="Courier New, monospace" font-size="14.5" font-weight="bold" fill="#000000" text-anchor="middle">flip = true → mirrored!</text>
-
-  <!-- Right: rot = 180° resistor + upside-down "10k" centered at x=450 -->
-  <line x1="376" y1="92" x2="408" y2="92" stroke="#0066CC" stroke-width="4"/>
-  <rect x="408" y="72" width="84" height="40" fill="#FFFFFF" stroke="#0066CC" stroke-width="3.5"/>
-  <line x1="492" y1="92" x2="524" y2="92" stroke="#0066CC" stroke-width="4"/>
-  <line x1="416" y1="132" x2="416" y2="158" stroke="#CC1A1A" stroke-width="3" stroke-linecap="round"/>
-  <polyline points="428,148 416,140 428,132" fill="none" stroke="#CC1A1A" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-  <rect x="440" y="134" width="16" height="24" rx="7" fill="none" stroke="#CC1A1A" stroke-width="3"/>
-  <line x1="466" y1="133" x2="480" y2="133" stroke="#CC1A1A" stroke-width="3" stroke-linecap="round"/>
-  <polyline points="473,133 473,158 481,152" fill="none" stroke="#CC1A1A" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-  <text x="450" y="190" font-family="Courier New, monospace" font-size="14.5" font-weight="bold" fill="#000000" text-anchor="middle">rot = 180° → upside-down!</text>
-
-  <!-- Bottom Panel: Schematic Auto-Unflip -->
-  <rect x="16" y="226" width="568" height="202" rx="10" fill="#FFFFFF" stroke="#007A3D" stroke-width="2.5"/>
-  <text x="300" y="254" font-family="Helvetica, Arial, sans-serif" font-size="17.5" font-weight="bold" fill="#000000" text-anchor="middle">Schematic Auto-Unflip (Always Readable ✓)</text>
-
-  <!-- Left: flip = true with upright "10k" centered at x=144 -->
-  <line x1="70" y1="304" x2="102" y2="304" stroke="#0066CC" stroke-width="4"/>
-  <rect x="102" y="284" width="84" height="40" fill="#FFFFFF" stroke="#0066CC" stroke-width="3.5"/>
-  <line x1="186" y1="304" x2="218" y2="304" stroke="#0066CC" stroke-width="4"/>
-  <circle cx="144" cy="340" r="5" fill="#007A3D"/>
-  <text x="144" y="368" font-family="Courier New, monospace" font-size="22" font-weight="bold" fill="#000000" text-anchor="middle">10k</text>
-  <text x="144" y="392" font-family="Courier New, monospace" font-size="14.5" font-weight="bold" fill="#000000" text-anchor="middle">flip = true → readable ✓</text>
-
-  <!-- Right: rot = 180° with upright "10k" centered at x=450 -->
-  <line x1="376" y1="304" x2="408" y2="304" stroke="#0066CC" stroke-width="4"/>
-  <rect x="408" y="284" width="84" height="40" fill="#FFFFFF" stroke="#0066CC" stroke-width="3.5"/>
-  <line x1="492" y1="304" x2="524" y2="304" stroke="#0066CC" stroke-width="4"/>
-  <circle cx="450" cy="340" r="5" fill="#007A3D"/>
-  <text x="450" y="368" font-family="Courier New, monospace" font-size="22" font-weight="bold" fill="#000000" text-anchor="middle">10k</text>
-  <text x="450" y="392" font-family="Courier New, monospace" font-size="14.5" font-weight="bold" fill="#000000" text-anchor="middle">rot = 180° → readable ✓</text>
-
-  <text x="300" y="416" font-family="Courier New, monospace" font-size="14.5" font-weight="bold" fill="#000000" text-anchor="middle">Transform anchor M · pos, keep glyph angle ∈ {0°, 90°}</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 500">
+<rect x="0" y="0" width="600" height="500" fill="#FFFFFF" stroke="none"/>
+<rect x="12.00" y="8.00" width="576.00" height="238.00" rx="8" fill="#FFFFFF" stroke="#CC1A1A" stroke-width="2"/>
+<text x="26.00" y="33.00" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="bold" fill="#000000" text-anchor="start">Drawn through the symbol&#x27;s transform</text>
+<circle cx="180.00" cy="78.00" r="4" fill="#777777" stroke="none" stroke-width="0"/>
+<polygon points="160.00,98.00 84.00,98.00 84.00,128.00 160.00,128.00" fill="none" stroke="#777777" stroke-width="1.2" stroke-linejoin="round" opacity="1" stroke-dasharray="4 4"/>
+<polyline points="155.00,103.00 150.00,98.00 150.00,128.00" fill="none" stroke="#0066CC" stroke-width="3.5" stroke-linejoin="round" opacity="1"/>
+<polyline points="155.00,128.00 145.00,128.00" fill="none" stroke="#0066CC" stroke-width="3.5" stroke-linejoin="round" opacity="1"/>
+<polyline points="127.00,98.00 117.00,98.00 112.00,103.00 112.00,123.00 117.00,128.00 127.00,128.00 132.00,123.00 132.00,103.00 127.00,98.00" fill="none" stroke="#0066CC" stroke-width="3.5" stroke-linejoin="round" opacity="1"/>
+<polyline points="104.00,98.00 104.00,128.00" fill="none" stroke="#0066CC" stroke-width="3.5" stroke-linejoin="round" opacity="1"/>
+<polyline points="89.00,108.00 104.00,118.00 89.00,128.00" fill="none" stroke="#0066CC" stroke-width="3.5" stroke-linejoin="round" opacity="1"/>
+<text x="115.00" y="230.00" font-family="Helvetica, Arial, sans-serif" font-size="15" fill="#000000" text-anchor="middle">flipped</text>
+<circle cx="330.00" cy="168.00" r="4" fill="#777777" stroke="none" stroke-width="0"/>
+<polygon points="310.00,148.00 234.00,148.00 234.00,118.00 310.00,118.00" fill="none" stroke="#777777" stroke-width="1.2" stroke-linejoin="round" opacity="1" stroke-dasharray="4 4"/>
+<polyline points="305.00,143.00 300.00,148.00 300.00,118.00" fill="none" stroke="#0066CC" stroke-width="3.5" stroke-linejoin="round" opacity="1"/>
+<polyline points="305.00,118.00 295.00,118.00" fill="none" stroke="#0066CC" stroke-width="3.5" stroke-linejoin="round" opacity="1"/>
+<polyline points="277.00,148.00 267.00,148.00 262.00,143.00 262.00,123.00 267.00,118.00 277.00,118.00 282.00,123.00 282.00,143.00 277.00,148.00" fill="none" stroke="#0066CC" stroke-width="3.5" stroke-linejoin="round" opacity="1"/>
+<polyline points="254.00,148.00 254.00,118.00" fill="none" stroke="#0066CC" stroke-width="3.5" stroke-linejoin="round" opacity="1"/>
+<polyline points="239.00,138.00 254.00,128.00 239.00,118.00" fill="none" stroke="#0066CC" stroke-width="3.5" stroke-linejoin="round" opacity="1"/>
+<text x="290.00" y="230.00" font-family="Helvetica, Arial, sans-serif" font-size="15" fill="#000000" text-anchor="middle">half turn</text>
+<circle cx="510.00" cy="68.00" r="4" fill="#777777" stroke="none" stroke-width="0"/>
+<polygon points="490.00,88.00 490.00,164.00 460.00,164.00 460.00,88.00" fill="none" stroke="#777777" stroke-width="1.2" stroke-linejoin="round" opacity="1" stroke-dasharray="4 4"/>
+<polyline points="485.00,93.00 490.00,98.00 460.00,98.00" fill="none" stroke="#0066CC" stroke-width="3.5" stroke-linejoin="round" opacity="1"/>
+<polyline points="460.00,93.00 460.00,103.00" fill="none" stroke="#0066CC" stroke-width="3.5" stroke-linejoin="round" opacity="1"/>
+<polyline points="490.00,121.00 490.00,131.00 485.00,136.00 465.00,136.00 460.00,131.00 460.00,121.00 465.00,116.00 485.00,116.00 490.00,121.00" fill="none" stroke="#0066CC" stroke-width="3.5" stroke-linejoin="round" opacity="1"/>
+<polyline points="490.00,144.00 460.00,144.00" fill="none" stroke="#0066CC" stroke-width="3.5" stroke-linejoin="round" opacity="1"/>
+<polyline points="480.00,159.00 470.00,144.00 460.00,159.00" fill="none" stroke="#0066CC" stroke-width="3.5" stroke-linejoin="round" opacity="1"/>
+<text x="480.00" y="230.00" font-family="Helvetica, Arial, sans-serif" font-size="15" fill="#000000" text-anchor="middle">quarter turn</text>
+<rect x="12.00" y="254.00" width="576.00" height="238.00" rx="8" fill="#FFFFFF" stroke="#007A3D" stroke-width="2"/>
+<text x="26.00" y="279.00" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="bold" fill="#000000" text-anchor="start">Drawn the right way round in the same box</text>
+<circle cx="180.00" cy="324.00" r="4" fill="#777777" stroke="none" stroke-width="0"/>
+<polygon points="160.00,344.00 84.00,344.00 84.00,374.00 160.00,374.00" fill="none" stroke="#777777" stroke-width="1.2" stroke-linejoin="round" opacity="1" stroke-dasharray="4 4"/>
+<polyline points="89.00,349.00 94.00,344.00 94.00,374.00" fill="none" stroke="#0066CC" stroke-width="3.5" stroke-linejoin="round" opacity="1"/>
+<polyline points="89.00,374.00 99.00,374.00" fill="none" stroke="#0066CC" stroke-width="3.5" stroke-linejoin="round" opacity="1"/>
+<polyline points="117.00,344.00 127.00,344.00 132.00,349.00 132.00,369.00 127.00,374.00 117.00,374.00 112.00,369.00 112.00,349.00 117.00,344.00" fill="none" stroke="#0066CC" stroke-width="3.5" stroke-linejoin="round" opacity="1"/>
+<polyline points="140.00,344.00 140.00,374.00" fill="none" stroke="#0066CC" stroke-width="3.5" stroke-linejoin="round" opacity="1"/>
+<polyline points="155.00,354.00 140.00,364.00 155.00,374.00" fill="none" stroke="#0066CC" stroke-width="3.5" stroke-linejoin="round" opacity="1"/>
+<text x="115.00" y="476.00" font-family="Helvetica, Arial, sans-serif" font-size="15" fill="#000000" text-anchor="middle">flipped</text>
+<circle cx="330.00" cy="414.00" r="4" fill="#777777" stroke="none" stroke-width="0"/>
+<polygon points="310.00,394.00 234.00,394.00 234.00,364.00 310.00,364.00" fill="none" stroke="#777777" stroke-width="1.2" stroke-linejoin="round" opacity="1" stroke-dasharray="4 4"/>
+<polyline points="239.00,369.00 244.00,364.00 244.00,394.00" fill="none" stroke="#0066CC" stroke-width="3.5" stroke-linejoin="round" opacity="1"/>
+<polyline points="239.00,394.00 249.00,394.00" fill="none" stroke="#0066CC" stroke-width="3.5" stroke-linejoin="round" opacity="1"/>
+<polyline points="267.00,364.00 277.00,364.00 282.00,369.00 282.00,389.00 277.00,394.00 267.00,394.00 262.00,389.00 262.00,369.00 267.00,364.00" fill="none" stroke="#0066CC" stroke-width="3.5" stroke-linejoin="round" opacity="1"/>
+<polyline points="290.00,364.00 290.00,394.00" fill="none" stroke="#0066CC" stroke-width="3.5" stroke-linejoin="round" opacity="1"/>
+<polyline points="305.00,374.00 290.00,384.00 305.00,394.00" fill="none" stroke="#0066CC" stroke-width="3.5" stroke-linejoin="round" opacity="1"/>
+<text x="290.00" y="476.00" font-family="Helvetica, Arial, sans-serif" font-size="15" fill="#000000" text-anchor="middle">half turn</text>
+<circle cx="510.00" cy="314.00" r="4" fill="#777777" stroke="none" stroke-width="0"/>
+<polygon points="490.00,334.00 490.00,410.00 460.00,410.00 460.00,334.00" fill="none" stroke="#777777" stroke-width="1.2" stroke-linejoin="round" opacity="1" stroke-dasharray="4 4"/>
+<polyline points="465.00,405.00 460.00,400.00 490.00,400.00" fill="none" stroke="#0066CC" stroke-width="3.5" stroke-linejoin="round" opacity="1"/>
+<polyline points="490.00,405.00 490.00,395.00" fill="none" stroke="#0066CC" stroke-width="3.5" stroke-linejoin="round" opacity="1"/>
+<polyline points="460.00,377.00 460.00,367.00 465.00,362.00 485.00,362.00 490.00,367.00 490.00,377.00 485.00,382.00 465.00,382.00 460.00,377.00" fill="none" stroke="#0066CC" stroke-width="3.5" stroke-linejoin="round" opacity="1"/>
+<polyline points="460.00,354.00 490.00,354.00" fill="none" stroke="#0066CC" stroke-width="3.5" stroke-linejoin="round" opacity="1"/>
+<polyline points="470.00,339.00 480.00,354.00 490.00,339.00" fill="none" stroke="#0066CC" stroke-width="3.5" stroke-linejoin="round" opacity="1"/>
+<text x="480.00" y="476.00" font-family="Helvetica, Arial, sans-serif" font-size="15" fill="#000000" text-anchor="middle">quarter turn</text>
 </svg>

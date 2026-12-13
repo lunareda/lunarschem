@@ -1,25 +1,15 @@
-<h1>Preface: How to Read This Book</h1>
+<h1>Preface</h1>
 
-<p>Welcome! If you are new to <strong>2D computer graphics</strong>, new to <strong>schematic capture / CAD rendering</strong>, or still building your confidence in <strong>Rust</strong>, this book was written for you.</p>
+<p>A schematic editor looks like a simple program. It draws lines, boxes and a little text, and it lets you move them about. Then you try to write one, and questions turn up that the drawing itself gives no hint of. Why does the circuit slide away when you zoom? Why does a mirrored resistor print its value backwards? Why is the click landing on the wrong wire?</p>
 
-<p>Many graphics tutorials skip straight to copying magic 4×4 matrices or pasting shader boilerplate without explaining <em>why</em> a single minus sign flips a circuit upside down, or <em>why</em> zooming with a mouse wheel drifts off-center unless you solve one tiny algebraic equation first. This book takes the opposite approach:</p>
+<p>Each of these has a short answer, and most of the answers are school geometry. The difficulty is that they are scattered. Some live in graphics textbooks that start with four-by-four matrices, some in the documentation of libraries, and some only in the heads of people who have been bitten before. This book puts them in one place, in the order you would meet them if you were building the editor yourself.</p>
 
-<ul>
-  <li><strong>Every concept starts from zero.</strong> We never assume you already know linear algebra, GPU programming, or EDA (Electronic Design Automation) conventions.</li>
-  <li><strong>Every formula is derived step by step.</strong> Whenever an equation appears, we prove where it comes from using simple geometry and arithmetic, then walk through a concrete numerical example with real <code>(x, y)</code> numbers.</li>
-  <li><strong>Every diagram is drawn to show the geometry visually.</strong> You can double-tap any figure on your e-reader to zoom in and trace points, vectors, and bounding boxes by hand.</li>
-  <li><strong>Every code pattern connects to real architecture.</strong> Using <strong>FerroSchem</strong> (an open-source pure-Rust schematic capture tool) as our concrete case study, you will see how pure 2D math, offscreen vector/raster engines, immediate-mode UI (<code>egui</code>), and GPU/Web backends (<code>wgpu</code> + WebAssembly) fit together without turning into spaghetti.</li>
-</ul>
+<p>You should be able to read basic Rust: structs, functions, loops, a <code>match</code>. You don't need linear algebra, graphics programming or electronics. When the book needs a piece of mathematics it works it out from a drawing and then puts real numbers through it. A pencil helps. So does graph paper, with the y axis pointing down, for reasons Chapter 2 explains.</p>
 
-<div class="callout note">
-  <div class="callout-title">No Prior Experience Needed — Just Paper &amp; Curiosity</div>
-  <p>Keep a notepad nearby for the worked numerical examples and end-of-chapter checks. If you can trace a line between two points <code>(10, 20)</code> and <code>(50, 40)</code> on graph paper and read basic loops and <code>struct</code>s, you have everything required to master every chapter here.</p>
-</div>
+<p>The first three chapters cover pixels, coordinates and the camera, and everything later leans on them. Chapters 4 to 6 are about the drawing: placing symbols, finding what was clicked, and turning a circuit into a picture. Chapters 7 to 10 are about the program around it, from the Rust habits that keep drawing code tidy to the window, the panels and undo.</p>
 
-<h2>Roadmap of What You Will Master</h2>
+<p>The code is meant to be read. Excerpts are short and leave out checks when those would hide the point; the text says so when it happens. Types such as <code>Point</code> and <code>Camera2d</code> are defined where they first appear, so nothing depends on a library you have to go and find. Two real libraries do appear by name, <code>tiny-skia</code> for drawing to an image and <code>egui</code> for drawing to a window. Their details change between versions, and the ideas around them don't.</p>
 
-<ol>
-  <li><strong>Part I — 2D Graphics From First Principles (Chapters 1–3):</strong> Vectors vs. pixels, alpha blending (and premultiplied output alpha), HiDPI scaling, coordinate spaces, Y-up vs. Y-down, bounding-box unions &amp; intersections, and deriving 2D camera pan, cursor-anchored zoom, and unoccluded viewport fitting.</li>
-  <li><strong>Part II — Transforms, Curves &amp; Schematic Graphics (Chapters 4–6):</strong> Basis vectors, 2×2 and 3×3 homogeneous affine composition, flip-before-rotate symbol placement, bounding-box transforms, exact <em>O</em>(1) circular arc bounds, arc tessellation (chords &amp; cubic Béziers), hit-testing &amp; box selection, semantic palettes, readable text auto-unflip, Painter's Algorithm draw order, and zoom-adaptive infinite grids.</li>
-  <li><strong>Part III — Rust Graphics, UI &amp; CAD Shell Architecture (Chapters 7–10):</strong> Rust <code>Copy</code> structs, traits, enum display lists (<code>DrawCmd</code>), borrowing, and crash-free float/pixmap bounds; offscreen SVG (including arc <code>sweep-flag</code>) and CPU rasterization (<code>tiny-skia</code>) traced end-to-end; immediate-mode UI (<code>egui</code>), pointer/panel routing, reactive repainting, and GPU rendering (<code>wgpu</code>); plus floating-panel infinite-canvas CAD shell architecture and 3-tier visual verification across Desktop and WebAssembly.</li>
-</ol>
+<p>Most chapters end with a few exercises. The answers are in the appendix, followed by a page with all the formulas.</p>
+
+<p><em>Much of this book was drafted with the help of Claude, an AI model made by Anthropic.</em></p>

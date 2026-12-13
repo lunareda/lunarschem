@@ -1,143 +1,146 @@
-<h1>Chapter 5: Curves, Arcs &amp; Hit-Testing</h1>
+<h1>Chapter 5: Arcs, Wires and Clicks</h1>
 
-<p>Straight lines and axis-aligned rectangles are easy to bound and click-test. But schematics also contain curved shapes (logic bubbles, transistor circles, curved OR/XOR gates, inductors) and diagonal/orthogonal wires that users click with a mouse. Let's derive the three classic CAD algorithms for these: <strong>exact circular arc bounding boxes</strong>, <strong>arc tessellation for drawing backends</strong>, and <strong>hit-testing + selection</strong>.</p>
+<p>Lines and rectangles are easy on a programmer. Arcs are less so: they are awkward to put a box around, and most drawing libraries can't draw them directly. This chapter deals with both and then turns to the mouse, where the question is what somebody meant when they clicked somewhere near a wire.</p>
 
-<h2>5.1 Circular Arcs &amp; Exact <em>O</em>(1) Bounding Boxes</h2>
+<h2>5.1 The box around an arc</h2>
 
-<p>A circular arc is defined by center <code>(cx, cy)</code>, radius <code>r</code>, <code>start_angle</code> (degrees), and signed sweep <code>arc_angle</code> (degrees). Following the schematic <code>+y</code>-down convention where <code>0°</code> points right <code>(+x)</code> and <code>90°</code> points visually up <code>(−y)</code>:</p>
+<p>An arc is stored as a centre, a radius, a starting angle and a sweep. With the sign convention from Chapter 2, where 90° points up, a point on it is at</p>
 
-<div class="math-block">x(θ) = cx + r · cos(θ)
-y(θ) = cy − r · sin(θ)</div>
+<div class="math-block">x = cx + r · cos(angle)
+y = cy − r · sin(angle)</div>
 
-<p>Now suppose an arc sweeps from <code>45°</code> to <code>135°</code> (a rainbow arch). Look at Figure 5.1: if you build a bounding box from only the start point and end point, both endpoints sit at the exact same height <code>y = cy − 0.707r</code>, giving a flat strip that completely misses the top of the arch at <code>90°</code>!</p>
-
-<figure>
-  <img class="diagram" src="../images/fig10_arc_cardinal_bbox.png" alt="Arc from 45 to 135 degrees showing why 90 degree cardinal point must be checked"/>
-  <figcaption>Figure 5.1: Checking only endpoints misses the peak at <code>90°</code>. Checking the 8 fixed cardinal directions finds the exact box in constant time.</figcaption>
-</figure>
-
-<div class="derivation">
-  <div class="box-title">Derivation 5.1 — Why Only Endpoints and Multiples of 90° Can Be Extrema</div>
-  <p>From elementary calculus, a smooth curve <code>x(θ)</code> or <code>y(θ)</code> on a closed interval <code>[θ_start, θ_end]</code> can reach its minimum or maximum value <strong>only</strong> at an endpoint, or where its derivative equals zero:</p>
-  <ol>
-    <li><strong>Horizontal extrema:</strong> <code>dx/dθ = −r · sin(θ) = 0</code> → happens only at <code>θ = 0°, 180°, 360°, 540°, ...</code> (far right <code>cx + r</code> and far left <code>cx − r</code>).</li>
-    <li><strong>Vertical extrema:</strong> <code>dy/dθ = −r · cos(θ) = 0</code> → happens only at <code>θ = 90°, 270°, 450°, 630°, ...</code> (top <code>cy − r</code> and bottom <code>cy + r</code>).</li>
-  </ol>
-  <p><strong>Normalization trick:</strong></p>
-  <ul>
-    <li>If <code>|arc_angle| ≥ 360°</code>, the full circle is covered: <code>[cx − r .. cx + r, cy − r .. cy + r]</code>.</li>
-    <li>If <code>arc_angle &lt; 0</code> (negative sweep), rewrite it as an equivalent forward sweep starting at <code>start + arc_angle</code> with positive span <code>−arc_angle</code>.</li>
-    <li>Wrap start into <code>[0°, 360°)</code> using Euclidean remainder: <code>start_norm = start.rem_euclid(360.0)</code>, and set <code>end_norm = start_norm + sweep</code> (which lies inside <code>[0°, 720°)</code>).</li>
-    <li>Seed the bounding box from <code>point_at(start_norm)</code> and <code>point_at(end_norm)</code>, then test the 8 fixed cardinal angles <code>[0°, 90°, 180°, 270°, 360°, 450°, 540°, 630°]</code>: if any cardinal angle falls inside <code>[start_norm, end_norm]</code>, include its exact cardinal point!</li>
-  </ul>
-</div>
-
-<p>Why use 8 fixed constants instead of a <code>while angle &lt;= end_norm</code> loop? Because a bug or hostile input with weird angles can never cause an infinite loop — it always runs in strictly 8 checks (<em>O</em>(1) time)!</p>
-
-<div class="example">
-  <div class="box-title">Worked Example 5.1 — Bounding an Arc That Wraps Past 0°</div>
-  <p>Center <code>(100, 100)</code>, <code>r = 20</code>, <code>start_angle = −30°</code>, <code>arc_angle = +150°</code> (sweeps from <code>−30°</code> up to <code>+120°</code>):</p>
-  <ol>
-    <li><code>start_norm = (−30.0).rem_euclid(360.0) = 330°</code>; <code>end_norm = 330° + 150° = 480°</code>.</li>
-    <li>Endpoints: at <code>330°</code> → <code>(100 + 20·0.866, 100 − 20·(−0.5)) = (117.32, 110.0)</code>; at <code>480° (= 120°)</code> → <code>(100 − 10.0, 100 − 17.32) = (90.0, 82.68)</code>.</li>
-    <li>Which of the 8 cardinals fall in <code>[330°, 480°]</code>? Both <code>360°</code> (far right: <code>(120, 100)</code>) and <code>450°</code> (top: <code>(100, 80)</code>)!</li>
-    <li>Exact union box: <code>min = (90.0, 80.0)</code>, <code>max = (120.0, 110.0)</code>.</li>
-  </ol>
-</div>
-
-<h2>5.2 Drawing Circular Arcs (Chord Tessellation &amp; Cubic Bézier Curves)</h2>
-
-<p>Here is a surprise when you first open <code>tiny-skia::PathBuilder</code> or <code>egui::Painter</code>: <strong>neither has a native <code>arc()</code> method!</strong> Only SVG speaks circular arcs directly. Every pixel rasterizer and GPU triangle builder turns arcs into either short straight line segments (<strong>chords</strong>) or smooth <strong>cubic Bézier curves</strong> (Figure 5.2).</p>
+<p>Take an arc from 45° to 135°, like a low bridge. Its two ends are at the same height. Put a box around the ends and you get a flat line, and the whole arch sticks out above it.</p>
 
 <figure>
-  <img class="diagram" src="../images/fig11b_arc_tessellation.png" alt="Adaptive chord sagitta error bound and 90-degree cubic Bezier arc approximation"/>
-  <figcaption>Figure 5.2: Backends without native arc commands approximate arcs either with sagitta-bounded line chords (top) or <code>≤ 90°</code> cubic Bézier segments (bottom).</figcaption>
+  <img class="diagram" src="../images/fig10_arc_cardinal_bbox.png" alt="A box around the two ends of an arc misses its top; adding the point at 90 degrees gives the right box"/>
+  <figcaption>Figure 5.1: The ends aren't enough. The arc goes furthest at 90°.</figcaption>
 </figure>
 
-<div class="derivation">
-  <div class="box-title">Derivation 5.2 — Adaptive Step Size From Sagitta Tolerance <code>e</code></div>
-  <p>Imagine cutting a circular arc of screen radius <code>r</code> with a straight chord spanning angle <code>Δθ</code>. At the chord's midpoint, the distance from the circle down to the straight chord is <code>r · cos(Δθ / 2)</code>, so the maximum geometric gap (the <strong>sagitta error <code>e</code></strong>) is:</p>
-  <div class="math-block">e = r · (1 − cos(Δθ / 2))</div>
-  <p>Solve for <code>Δθ</code> given a sub-pixel tolerance like <code>e = 0.25 px</code> (when <code>r &gt; e</code>):</p>
-  <div class="math-block">cos(Δθ / 2) = 1 − e / r   ⇒   Δθ = 2 · acos(1 − e / r)</div>
-  <p>Divide <code>|arc_angle|</code> by <code>Δθ</code> (clamped to a safe range like <code>4..=256</code> segments). Small <code>3 px</code> logic bubbles need only ~8 segments; huge <code>500 px</code> arcs automatically subdivide finely so they never look faceted!</p>
-</div>
+<p>Where can an arc reach its furthest point in some direction? Either at one of its ends, or at a place where the circle itself does. A circle goes furthest right at 0°, up at 90°, left at 180° and down at 270°. So the box needs the two ends and whichever of those four points the arc passes through.</p>
 
-<div class="example">
-  <div class="box-title">Worked Example 5.2 — Choosing Chord Count for a <code>50 px</code> Arc</div>
-  <p>Suppose a semicircular arc draws at screen radius <code>r = 50 px</code> with sagitta tolerance <code>e = 0.25 px</code>:</p>
-  <ol>
-    <li><code>1 − e / r = 1 − 0.25 / 50 = 0.995</code>.</li>
-    <li><code>acos(0.995) ≈ 0.10008 rad ≈ 5.734°</code>, so <code>Δθ = 2 × 5.734° ≈ 11.47°</code>.</li>
-    <li>Segment count for a <code>180°</code> sweep: <code>ceil(180° / 11.47°) = 16</code> segments (17 points). Every chord deviates from the true circle by less than a quarter of one pixel!</li>
-  </ol>
-</div>
+<p>The fiddly part is "passes through", because angles wrap around. Three steps tidy them up:</p>
 
-<h3>Alternative: Splitting Arcs Into <code>≤ 90°</code> Cubic Béziers</h3>
+<ol>
+  <li>If the sweep is 360° or more, it is the full circle and you are done.</li>
+  <li>If the sweep is negative, start from the other end and make it positive.</li>
+  <li>Bring the start into the range from 0° up to 360°. In Rust, use <code>rem_euclid(360.0)</code> for this, because <code>%</code> keeps the sign and turns −30 into −30.</li>
+</ol>
 
-<p>In <code>tiny-skia</code>, you can also convert any arc sweep <code>≤ 90°</code> into a single <code>PathBuilder::cubic_to</code> call with handle distance <code>k · r</code> along the endpoint tangents, where:</p>
+<p>The end is now the start plus the sweep, which is less than 720°. The four directions can each come up twice in that range, so test eight angles, from 0° to 630° in steps of 90°. A loop that keeps adding 90 until it passes the end would do as well, but a fixed list of eight can't run away, whatever a damaged file contains.</p>
 
-<div class="math-block">k = (4 / 3) · tan(Δθ / 4)     (at Δθ = 90°, k ≈ 0.5522847)</div>
+<p>For example, take a centre of <code>(100, 100)</code>, a radius of 20, a start of −30° and a sweep of 150°. The start becomes 330° and the end 480°. The ends are at <code>(117.3, 110)</code> and <code>(90, 82.7)</code>. Two of the eight angles lie between: 360°, the rightmost point <code>(120, 100)</code>, and 450°, the top <code>(100, 80)</code>. The box runs from <code>(90, 80)</code> to <code>(120, 110)</code>.</p>
 
-<p>At <code>90°</code>, that single cubic matches the true circle within <code>0.027%</code> of the radius! Sweeps larger than <code>90°</code> simply split into <code>ceil(|arc_angle| / 90°)</code> cubic segments (at most 4 segments for a full <code>360°</code> circle).</p>
+<h2>5.2 Drawing an arc without one</h2>
 
-<h2>5.3 Hit-Testing: Clicking on Wires &amp; Primitives</h2>
-
-<p>When a user clicks at world point <code>P</code> on an infinite canvas, how do we tell if they clicked on a thin 1-pixel wire from <code>A</code> to <code>B</code>? Nobody can click at mathematical distance <code>0.0</code>, so we measure the <strong>shortest distance from point <code>P</code> to line segment <code>AB</code></strong> and select the wire if <code>distance ≤ pick_tolerance_world</code>.</p>
-
-<p>Notice that the user's fingertip or mouse cursor has a constant physical size on screen (say <code>6.0 px</code>), regardless of zoom! So we convert screen pixels to world units using the camera:</p>
-
-<div class="math-block">pick_tolerance_world = 6.0 / camera.zoom</div>
+<p>SVG has a command for arcs. Many other drawing libraries offer lines and curves only, so you build the arc out of those.</p>
 
 <figure>
-  <img class="diagram" src="../images/fig11_point_to_segment.png" alt="Point projection onto line segment clamped to [0, 1]"/>
-  <figcaption>Figure 5.3: Projecting <code>P − A</code> onto <code>B − A</code> gives parameter <code>t</code>; clamping <code>t</code> to <code>[0, 1]</code> handles endpoints cleanly.</figcaption>
+  <img class="diagram" src="../images/fig11b_arc_tessellation.png" alt="An arc approximated by chords with gap e, and a quarter circle drawn as one cubic curve"/>
+  <figcaption>Figure 5.2: Straight chords, with the largest gap marked <em>e</em>, and a single cubic curve with its two handles.</figcaption>
 </figure>
 
-<div class="derivation">
-  <div class="box-title">Derivation 5.3 — Point-to-Segment Closest Point Formula</div>
-  <p>Let <code>d = B − A</code> be the segment vector. Any point along the infinite line through <code>A</code> and <code>B</code> can be written with parameter <code>t</code> as <code>Q(t) = A + t · d</code>, where <code>Q(0) = A</code> and <code>Q(1) = B</code>.</p>
-  <p>We want the <code>t</code> that minimizes the squared distance <code>f(t) = |Q(t) − P|²</code>. Let <code>w = A − P</code>, so <code>Q(t) − P = w + t · d</code>, and:</p>
-  <div class="math-block">f(t) = (w + t · d) · (w + t · d) = (d · d)·t² + 2(w · d)·t + (w · w)</div>
-  <p>This is an upward parabola in <code>t</code>! Its minimum occurs where the derivative <code>df/dt = 0</code>:</p>
-  <div class="math-block">2(d · d)·t + 2(w · d) = 0  ⇒  t = −(w · d) / (d · d) = ((P − A) · (B − A)) / |B − A|²</div>
-  <p>Geometrically, when <code>t</code> is unconstrained, <code>Q(t) − P</code> is perpendicular to <code>d</code>! Finally, because the wire stops at <code>A (t=0)</code> and <code>B (t=1)</code>, we clamp <code>t</code> to <code>[0.0, 1.0]</code> (guarding <code>|d|² == 0</code> when <code>A == B</code>), compute <code>Q = A + clamp(t, 0, 1) · d</code>, and take <code>|P − Q|</code>.</p>
-</div>
+<h3>With straight lines</h3>
 
-<div class="example">
-  <div class="box-title">Worked Example 5.3 — Testing a Click Near a Wire</div>
-  <p>Wire runs from <code>A = (100, 100)</code> to <code>B = (200, 100)</code> (horizontal, length <code>100</code>). User clicks at <code>P = (140, 104)</code>:</p>
-  <ol>
-    <li><code>d = B − A = (100, 0)</code>, so <code>|d|² = 100² + 0² = 10_000</code>.</li>
-    <li><code>P − A = (40, 4)</code>. Dot product: <code>(P − A) · d = 40×100 + 4×0 = 4_000</code>.</li>
-    <li><code>t = 4_000 / 10_000 = 0.40</code> (already in <code>[0, 1]</code>).</li>
-    <li>Closest point <code>Q = (100, 100) + 0.40 × (100, 0) = (140, 100)</code>.</li>
-    <li>Distance <code>|P − Q| = |(0, 4)| = 4.0</code> world units. If tolerance is <code>5.0</code>, hit!</li>
-  </ol>
-</div>
+<p>Put points along the arc and join them. The question is how many. The gap between a chord and the circle is widest in the middle, where the chord is <code>r · cos(step / 2)</code> from the centre and the circle is <code>r</code>:</p>
 
-<h3>Other Everyday CAD Hit-Tests</h3>
-<ul>
-  <li><strong>Click inside Symbol / Pin / Rect:</strong> Expand the shape's <code>BoundingBox</code> by <code>pick_tolerance_world</code> via <code>bbox.pad(tol).contains(P)</code>.</li>
-  <li><strong>Click near a Circle / Arc perimeter:</strong> Compute radial distance <code>||P − center| − r| ≤ tol</code> (and for partial arcs, check that <code>atan2(center.y − P.y, P.x − center.x)</code> lies inside the arc's angle span!).</li>
-  <li><strong>Marquee Drag-Box Selection:</strong> Convert the user's drag rectangle into a world-space <code>BoundingBox</code> and test <code>item_bbox.intersects(&amp;drag_box)</code>.</li>
-</ul>
+<div class="math-block">e = r · (1 − cos(step / 2))</div>
 
-<h2>5.4 Polylines, Stroke Widths, Caps, and Joins</h2>
+<p>Choose the gap you can live with and solve for the step:</p>
 
-<p>When turning abstract lines into visible ink, three stroke properties govern how corners and ends look:</p>
-<ul>
-  <li><strong>Stroke Width:</strong> Either <em>world-scaled</em> (thickens as you zoom in) or <em>screen-clamped</em>: <code>(world_w * camera.zoom).clamp(min_px, max_px)</code>. For example, with <code>world_w = 1.5</code> and clamps <code>[1.0, 24.0]</code>, zooming way out to <code>zoom = 0.2</code> keeps wires at <code>max(0.3, 1.0) = 1.0 px</code> so circuits never vanish into sub-pixel dust!</li>
-  <li><strong>Line Cap (ends):</strong> <code>Butt</code> (stops flat at endpoint), <code>Square</code> (extends half a width past endpoint), or <code>Round</code> (semicircle cap — great for schematic wire bends so two touching wires join seamlessly!).</li>
-  <li><strong>Line Join (corners):</strong> <code>Miter</code> (sharp point), <code>Bevel</code> (flat cut), or <code>Round</code> (smooth arc).</li>
-</ul>
+<div class="math-block">step = 2 · acos(1 − e / r)</div>
+
+<p>For a radius of 50 pixels and a gap of a quarter of a pixel, <code>1 − e / r</code> is <code>0.995</code>, its arc cosine is <code>5.73°</code> and the step is <code>11.46°</code>. A half circle takes 16 pieces. A logic bubble with a radius of 3 pixels needs 8 for the whole circle.</p>
+
+<p>You can also skip the formula and use a piece every 5°. The gap is then about a thousandth of the radius, so it stays under a quarter of a pixel until the radius passes 260 pixels. That covers nearly everything in a schematic, at the cost of drawing small arcs with more pieces than they need. I'd start with that, and change it on the day someone zooms far enough into an arc to see corners.</p>
+
+<h3>With a cubic curve</h3>
+
+<p>A cubic curve has two ends and two handles. With handles of the right length it follows a quarter circle so closely that the difference can't be seen. For a sweep of <code>step</code>, each handle lies along the tangent, with a length of <code>k · r</code>:</p>
+
+<div class="math-block">k = 4/3 · tan(step / 4)</div>
+
+<p>For 90°, <code>k</code> is <code>0.5523</code>, and the curve is never more than <code>0.03%</code> of the radius away from the circle. On a circle 1000 pixels in radius that is about a quarter of a pixel. Longer arcs are split into pieces of 90° or less, so a full circle takes four.</p>
+
+<h2>5.3 What did they click?</h2>
+
+<p>Nobody can click exactly on a wire, since it has no width to speak of. The program has to measure how far the click was from each wire and accept anything close enough.</p>
+
+<p>Take the wire from A to B and the click P. Walk along the wire and let <code>t</code> say how far you have got, from 0 at A to 1 at B. The closest point is the one where the line to P meets the wire at a right angle, and that gives</p>
+
+<div class="math-block">t = ((P − A) · (B − A)) / |B − A|²</div>
+
+<p>The dot on top is the <strong>dot product</strong>, x times x plus y times y. It measures how far one arrow reaches along another.</p>
+
+<p>The formula treats the wire as if it went on for ever. If <code>t</code> is below 0, the closest point of the real wire is A, and if it is above 1, it is B. So limit <code>t</code> to the range from 0 to 1, find the point, and measure.</p>
+
+<figure>
+  <img class="diagram" src="../images/fig11_point_to_segment.png" alt="Three clicks near a wire with t values of −0.19, 0.59 and 1.44"/>
+  <figcaption>Figure 5.3: The middle click is closest to a point along the wire. The other two are beyond its ends.</figcaption>
+</figure>
+
+<pre class="code">pub fn distance_to_wire(p: Point, a: Point, b: Point) -&gt; f64 {
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let len_sq = dx * dx + dy * dy;
+    if len_sq &lt;= f64::EPSILON {
+        return (p.x - a.x).hypot(p.y - a.y);
+    }
+    let t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / len_sq;
+    let t = t.clamp(0.0, 1.0);
+    (p.x - (a.x + t * dx)).hypot(p.y - (a.y + t * dy))
+}</pre>
+
+<p>The early return is for a wire whose two ends are the same point. Without it you divide by zero, get <code>NaN</code>, and every comparison with it is false, so the wire can't be selected and can't be deleted either.</p>
+
+<p>With A at <code>(100, 100)</code>, B at <code>(200, 100)</code> and a click at <code>(140, 104)</code>, <code>t</code> is <code>0.4</code>, the closest point is <code>(140, 100)</code> and the distance is 4.</p>
+
+<h3>How close is close enough</h3>
+
+<p>The 4 above is in world units. A hand is as steady at one zoom as at another, so the limit has to be set in screen units and converted:</p>
+
+<div class="math-block">reach_world = reach_screen / zoom</div>
+
+<p>Something like 8 to 12 points suits a mouse. Forget the division and wires become impossible to hit when zoomed out, while zoomed in a click on empty space selects something an inch away.</p>
+
+<h3>When several things are close</h3>
+
+<p>A wire ends on the pin of a transistor. Somebody clicks there. Did they want the wire or the transistor?</p>
+
+<p>"The nearest" doesn't settle it, because a click inside the transistor's box is at distance zero from it, and a short wire next to a large symbol could never be selected. What works is a list of preferences. One that behaves well:</p>
+
+<ol>
+  <li>A wire very close to the click, if the click is outside every symbol.</li>
+  <li>A symbol whose box contains the click.</li>
+  <li>A wire within the normal reach.</li>
+  <li>A symbol whose box is just missed.</li>
+  <li>Text and loose graphics.</li>
+</ol>
+
+<p>No geometry leads to this order. You find it by using the program and noticing when it annoys you. Once you have it, write a test for the crowded case, a short wire beside a pin, because that is the one somebody will break later.</p>
+
+<h3>Arcs and boxes</h3>
+
+<p>For an arc, compare the distance from the centre with the radius, then check that the click's angle is inside the sweep. The angle is <code>atan2(cy − y, x − cx)</code>, with the y difference reversed to match the convention.</p>
+
+<h2>5.4 Dragging a box</h2>
+
+<p>Dragging out a rectangle selects several things at once. Many editors give the direction a meaning. Dragged to the right, it takes only what lies completely inside. Dragged to the left, it also takes whatever it crosses.</p>
+
+<p>"Completely inside" is a comparison of boxes. "Crosses" looks like one too, and for a diagonal wire it isn't. A wire from <code>(0, 100)</code> to <code>(100, 0)</code> has a box that covers the whole square. A small selection from <code>(0, 0)</code> to <code>(20, 20)</code> overlaps that box and is nowhere near the wire.</p>
+
+<p>To test the wire itself, use <code>t</code> again. Between which values of <code>t</code> is the wire inside the selection from left to right? Its x is <code>100 · t</code>, so from 0 to <code>0.2</code>. And from top to bottom? Its y is <code>100 − 100 · t</code>, so from <code>0.8</code> to 1. The wire crosses the rectangle only if the two ranges share a value, and these don't. For wires that run straight across or straight down, comparing boxes is exact, which is why this bug waits for the first diagonal wire.</p>
+
+<h2>5.5 Snapping</h2>
+
+<p>When a wire is being drawn, its end should jump to a pin that is close by. This is the same search with another list of preferences: first a pin, then the end of another wire, then the nearest point along a wire, then the grid. Pins come before the grid because a wire that stops a hair short of a pin looks connected and is not, and that is the worst kind of mistake a schematic editor can help someone make.</p>
+
+<p>Show where the wire will go before the button is pressed. If the program guesses wrong, the user sees it in time.</p>
 
 <div class="check">
-  <div class="box-title">Check Your Understanding — Chapter 5</div>
+  <div class="box-title">Exercises</div>
   <ol>
-    <li>An arc centered at <code>(0, 0)</code> with <code>r = 10</code> runs from <code>start = 135°</code> to <code>sweep = 180°</code> (ending at <code>315°</code>). Which cardinal angles lie inside <code>[135°, 315°]</code>, and what is its exact bounding box?</li>
-    <li>For segment <code>A = (0, 0)</code> to <code>B = (10, 0)</code> and click point <code>P = (15, 0)</code>, what raw value of <code>t</code> does the projection give, and what does clamping do?</li>
-    <li>Why is a <code>Round</code> line cap helpful when drawing schematic wires at arbitrary zoom levels?</li>
-    <li>A <code>90°</code> circular arc draws at screen radius <code>r = 200 px</code>. Using sagitta tolerance <code>e = 0.5 px</code>, compute the chord angle step <code>Δθ</code> and minimum number of chord segments.</li>
+    <li>An arc around <code>(0, 0)</code> with a radius of 10 starts at 135° and sweeps 180°. Find its box.</li>
+    <li>A quarter circle has a radius of 200 pixels. How many chords keep the gap under half a pixel? How many would the 5° rule use?</li>
+    <li>A wire runs from <code>(0, 0)</code> to <code>(10, 0)</code>. What are <code>t</code> and the distance for a click at <code>(15, 0)</code>?</li>
+    <li>Does a wire from <code>(0, 30)</code> to <code>(30, 0)</code> cross the selection from <code>(0, 0)</code> to <code>(20, 20)</code>?</li>
   </ol>
 </div>
