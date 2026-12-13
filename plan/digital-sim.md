@@ -2,7 +2,7 @@
 
 Status: **plan only, nothing built.** Written 2026-12-13 at the user's request ("we need to
 integrate end-to-end open-source Verilog simulation"), to be done before the public release
-(M12). Every phase waits for the user's go, and the open questions at the end come first.
+(M12). Every phase waits for the user's go. All open questions are answered (Decisions, at the end).
 
 Decided by the user on 2026-12-13: VHDL is in scope before the release (question 3); a study of
 building ngspice with its digital models for WebAssembly comes first, and the browser gets them
@@ -348,19 +348,24 @@ Few and meaningful, as `AGENTS.md` asks:
   value, which Icarus keeps and Verilator turns into 0 or 1. The UI says which simulator a mixed
   run used, so a difference is not a surprise.
 
-## Open questions for the user
-Each has the default this plan assumes, in brackets. Questions 3, 5, 7 and 10 are answered (top of
-this plan).
-1. **Default simulator:** Icarus Verilog by default with Verilator as the option for speed?
-   [yes]
-2. **SystemVerilog:** how much is needed? [whatever Icarus reads with `-g2012`; Verilator for
-   more; sv2v as an optional pre-pass later]
-4. **Editing:** a source tab with highlighting and error lines, or open the files in the user's own
-   editor only? [the source tab, plus reload on change]
-6. **Untrusted code:** refuse system tasks that run commands unless the project is marked trusted?
-   [yes]
+## Decisions (all questions answered by the user, 2026-12-13)
+The user chose the plan's defaults for every question not answered above:
+1. **Default simulator:** Icarus Verilog by default, Verilator as the option for speed.
+2. **SystemVerilog:** whatever Icarus reads with `-g2012`; Verilator for more; sv2v as an optional
+   pre-pass later.
+3. **VHDL:** before the release, with GHDL.
+4. **Editing:** a source tab with highlighting and error lines, plus reload when a file changes on
+   disk.
+5. **Browser:** ngspice's digital models in the browser before the release (the study above);
+   Verilog and VHDL runs through the Local Bridge.
+6. **Untrusted code:** system tasks that run commands are refused unless the project is marked
+   trusted.
+7. **Converters:** inserted automatically from logic families, with connect rules, hand-placed
+   bridges as overrides, `bidi_bridge` on inout pins, and a report of what was inserted.
 8. **Logic levels:** one family per project by default, its supply taken from the PDK's core
-   voltage (1.8 V on sky130, 1.2 V on IHP, 3.3 V on GF180)? [yes, editable per block]
-9. **Testbenches:** Verilog and VHDL testbenches only before the release, cocotb (Python) later?
-   [yes]
-11. **Shipping simulators:** never bundled, found on the user's machine like ngspice? [yes]
+   voltage (1.8 V on sky130, 1.2 V on IHP, 3.3 V on GF180), editable per block.
+9. **Testbenches:** Verilog and VHDL testbenches before the release, cocotb (Python) later.
+10. **Milestone:** M11B, all phases before the release.
+11. **Shipping simulators:** never bundled; found on the user's machine like ngspice.
+
+Next: phase 0 (ADR 0024 records these decisions) and phase 1B, on the user's go.
