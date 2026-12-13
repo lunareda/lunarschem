@@ -15,7 +15,7 @@ use crate::checks;
 use crate::components::panel::{
     Dock, DockSide, DockSides, DockTab, FloatingId, PanelEnv, PanelEvent, PanelId, PanelInstance,
     PanelLayout, PanelPlacement, PanelSpec, PanelView, min_side_width, show_dock,
-    show_floating_panel, show_full_panel, spec,
+    show_floating_panel, show_full_panel, show_page_panel, spec,
 };
 use crate::components::toast::Severity;
 use crate::inspector;
@@ -591,6 +591,25 @@ pub(crate) fn show_panel_tab(
         spec: spec(id),
         view: panel_content(id, ui_state.has_schematic()).1,
     };
+    if ui_state.panels.phone() {
+        // The page ends at the top of an on-screen keyboard.
+        let inset = ui_state.keyboard_inset;
+        if inset > 0.0 {
+            egui::TopBottomPanel::bottom("phone_keyboard_room")
+                .exact_height(inset)
+                .frame(egui::Frame::NONE)
+                .show_separator_line(false)
+                .show(ctx, |_| {});
+        }
+        let output = show_page_panel(ui_state, ctx, theme, &tab, layout);
+        record_rect(layout, id, Some(output.rect));
+        if let Some((id, event)) = output.event {
+            ui_state.handle_panel_event(id, event);
+        } else if output.back {
+            ui_state.show_document_view();
+        }
+        return bounds;
+    }
     let output = show_full_panel(ui_state, ctx, theme, &tab, layout);
     record_rect(layout, id, Some(output.rect));
     if let Some((id, event)) = output.event {

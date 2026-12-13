@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The phone's own controls (plan/mobile-browser-layout.md, phase 3): the
+//! The phone's own controls (plan/mobile-browser-layout.md, phases 3 to 5): the
 //! bottom tool dock in place of the toolbar card, the Tools sheet, the
-//! selection bar, and Browser and Inspector as sheets, one at a time.
+//! selection bar, side panels, ERC and Find as sheets, one at a time, the
+//! floating windows and Preferences as pages, and Home with tabs.
 
 use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect};
 use ferroschem_ui_egui::{ActiveTool, FerroSchemUi, PanelId, builtin_samples};
@@ -240,6 +241,119 @@ fn sheets_stay_above_the_phone_keyboard() -> Result<(), String> {
     assert!(
         sheet.bottom() <= H - 320.0 + 1.0,
         "the sheet sits under the keyboard: {sheet:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn floating_windows_open_as_pages_with_a_tab_strip() -> Result<(), String> {
+    let mut phone = Screen::new(W, H)?;
+    assert!(!phone.has("phone.pages"), "no strip without a page");
+    phone.app.open_panel(PanelId::ScriptConsole);
+    phone.frames(3);
+    assert_eq!(
+        phone.app.panels.active_tab(true),
+        Some(PanelId::ScriptConsole)
+    );
+    for name in [
+        "phone.pages.canvas",
+        "phone.pages.script_console",
+        "phone.pages.script_console.close",
+        "script_console.page.back",
+    ] {
+        assert!(phone.has(name), "{name} missing");
+    }
+    assert!(
+        !phone.has("phone.dock.tools"),
+        "the page covers the canvas and its dock"
+    );
+    // The page fills the width below the strip.
+    let page = phone.app.last_layout.script_console_rect.ok_or("no page")?;
+    let strip = phone.rect("phone.pages").ok_or("no strip")?;
+    assert!(page.width() >= W - 1.0 && page.top() >= strip.bottom() - 0.5);
+
+    // A second page joins the strip; Back shows the canvas and keeps both.
+    phone.app.open_panel(PanelId::SimSetup);
+    phone.frames(3);
+    assert_eq!(phone.app.panels.active_tab(true), Some(PanelId::SimSetup));
+    assert!(phone.has("phone.pages.script_console"));
+    phone.tap("sim.drawer.page.back")?;
+    assert_eq!(phone.app.panels.active_tab(true), None);
+    assert!(phone.has("phone.dock.tools"));
+    assert!(phone.has("phone.pages.sim.drawer"));
+
+    // The strip goes back to a page, and closes one.
+    phone.tap("phone.pages.script_console")?;
+    assert_eq!(
+        phone.app.panels.active_tab(true),
+        Some(PanelId::ScriptConsole)
+    );
+    phone.tap("phone.pages.sim.drawer.close")?;
+    assert!(!phone.app.panels.get(PanelId::SimSetup).open);
+    assert!(!phone.has("phone.pages.sim.drawer"));
+    phone.tap("phone.pages.script_console.close")?;
+    assert!(
+        !phone.has("phone.pages"),
+        "the strip goes with the last page"
+    );
+
+    // A larger window keeps where the user put the console.
+    let placement = phone.app.panels.get(PanelId::ScriptConsole).placement;
+    assert_ne!(placement, ferroschem_ui_egui::PanelPlacement::FullTab);
+    Ok(())
+}
+
+#[test]
+fn erc_opens_as_a_sheet_and_preferences_as_a_page() -> Result<(), String> {
+    let mut phone = Screen::new(W, H)?;
+    phone.app.open_panel(PanelId::Erc);
+    phone.frames(3);
+    assert!(phone.has("phone.sheet.erc"), "ERC is a sheet on a phone");
+    assert!(
+        phone.has("erc.rerun"),
+        "the sheet keeps the header's Re-run"
+    );
+    assert_eq!(
+        phone.app.panels.active_tab(true),
+        None,
+        "the canvas stays in view"
+    );
+    phone.tap("phone.sheet.erc.close")?;
+    assert!(!phone.app.panels.get(PanelId::Erc).open);
+
+    phone.app.preferences_open = true;
+    phone.frames(3);
+    let page = phone.rect("prefs.panel").ok_or("no Preferences page")?;
+    assert!(page.width() >= W - 1.0, "Preferences take the width");
+    phone.tap("prefs.page.back")?;
+    assert!(!phone.app.preferences_open);
+    Ok(())
+}
+
+#[test]
+fn home_on_a_phone_has_tabs_instead_of_the_menu() -> Result<(), String> {
+    let mut phone = Screen::new(W, H)?;
+    phone.app.view = ferroschem_ui_egui::AppView::Home;
+    phone.frames(3);
+    for name in [
+        "home.tab.Start",
+        "home.tab.Recents",
+        "home.tab.Examples",
+        "home.tab.More",
+    ] {
+        assert!(phone.has(name), "{name} missing");
+    }
+    assert!(!phone.has("home.nav.Start"), "no side menu on a phone");
+    phone.tap("home.tab.Examples")?;
+    assert_eq!(
+        phone.app.home_section,
+        ferroschem_ui_egui::HomeSection::Examples
+    );
+    phone.tap("home.tab.More")?;
+    phone.tap("home.more.Libraries")?;
+    assert_eq!(
+        phone.app.home_section,
+        ferroschem_ui_egui::HomeSection::Libraries
     );
     Ok(())
 }

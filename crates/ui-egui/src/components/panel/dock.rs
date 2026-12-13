@@ -12,6 +12,7 @@ use super::spec::{PanelSpec, spec};
 use super::state::{DockSide, PanelId, PanelPlacement};
 use crate::app::types::ShellLayoutSnapshot;
 use crate::components::button::UiButton;
+use crate::components::page::page_header;
 use crate::style::icons::{IconId, paint_icon};
 use crate::style::theme::UiTheme;
 
@@ -251,6 +252,79 @@ pub fn show_full_panel<C>(
         rect,
         keep_size: None,
     }
+}
+
+/// What a panel drawn as a phone page asked for.
+pub struct PageOutput {
+    pub event: Option<(PanelId, PanelEvent)>,
+    /// Back was pressed: show the canvas and keep the page open.
+    pub back: bool,
+    pub rect: Rect,
+}
+
+/// Draw a panel as a phone page below the top bar: Back, the title, the
+/// panel's own header tools and a close button in one row, then its body.
+pub fn show_page_panel<C>(
+    cx: &mut C,
+    ctx: &egui::Context,
+    theme: &UiTheme,
+    tab: &DockTab<C>,
+    layout: &mut ShellLayoutSnapshot,
+) -> PageOutput {
+    let spec = tab.spec;
+    let prefix = spec.id_prefix;
+    let mut event = None;
+    let mut back = false;
+    let rect = egui::CentralPanel::default()
+        .frame(dock_frame(theme, 6))
+        .show(ctx, |ui| {
+            let mut ui = fixed_child(ui);
+            let header = page_header(
+                &mut ui,
+                theme,
+                spec.short_title,
+                Some(spec.icon),
+                |ui, room| {
+                    if spec.closable {
+                        let close = UiButton::new()
+                            .icon(IconId::Close)
+                            .tooltip(&close_tooltip(spec, false))
+                            .paint(ui, theme.text_muted);
+                        layout.register_rect(format!("{prefix}.close"), close.rect);
+                        if let Some(alias) = spec.close_alias {
+                            layout.register_rect(alias, close.rect);
+                        }
+                        if close.clicked() {
+                            event = Some((spec.id, PanelEvent::Close));
+                        }
+                    }
+                    // The tools that fit beside the title; the body shows the rest.
+                    let mut frame = PanelFrame {
+                        theme,
+                        layout,
+                        width: (room - 30.0).max(0.0),
+                    };
+                    (tab.view.header_actions)(cx, ui, &mut frame);
+                    (tab.view.header_lead)(cx, ui, &mut frame);
+                },
+            );
+            layout.register_rect(format!("{prefix}.page.back"), header.back.rect);
+            back = header.back.clicked();
+            ui.separator();
+            let mut frame = PanelFrame {
+                theme,
+                layout,
+                width: ui.available_width(),
+            };
+            if spec.side.is_some() {
+                side::show_scrolled_body(cx, &mut ui, spec, tab.view, &mut frame);
+            } else {
+                (tab.view.body)(cx, &mut ui, &mut frame);
+            }
+        })
+        .response
+        .rect;
+    PageOutput { event, back, rect }
 }
 
 /// Draw a panel as the whole content of its OS window. `ctx` is that window's.

@@ -23,6 +23,7 @@ use crate::shell::command_palette::show_command_palette;
 use crate::shell::empty_hint::show_empty_canvas_hint;
 use crate::shell::panels_ui::{restack_floating, show_docks, show_floating, show_panel_tab};
 use crate::shell::phone::{is_phone, show_phone_dock, show_phone_overlays};
+use crate::shell::phone_pages::show_page_tabs;
 use crate::shell::pinned_ui::show_pinned;
 use crate::shell::preferences_panel::show_preferences_panel;
 use crate::shell::status_bar::bottom_edge;
@@ -118,6 +119,7 @@ impl FerroSchemUi {
     /// Render one immediate-mode UI frame into `ctx`.
     pub fn ui(&mut self, ctx: &egui::Context) {
         self.panels.set_os_windows(!ctx.embed_viewports());
+        self.panels.set_phone(is_phone(ctx));
         self.begin_layout_frame(ctx);
         self.run_native_commands(ctx);
         self.settle_document_panels();
@@ -176,6 +178,12 @@ impl FerroSchemUi {
     ) {
         self.sync_side_docks();
         show_top_app_bar(self, ctx, theme, layout);
+        // A phone shows the floating windows as pages, with a strip of tabs
+        // between them and the canvas (the plan, section 3).
+        let phone = is_phone(ctx);
+        if phone {
+            show_page_tabs(self, ctx, theme, layout);
+        }
         if let Some(id) = self.active_panel_tab() {
             // Overlays drawn over the tab are kept inside the space below the top bar.
             let bounds = show_panel_tab(self, ctx, theme, id, layout);
@@ -190,7 +198,6 @@ impl FerroSchemUi {
 
         // A phone has the tool dock at the bottom instead of the toolbar card,
         // the zoom pill, the status bar and the side cards (the plan, section 3).
-        let phone = is_phone(ctx);
         if phone {
             show_phone_dock(self, ctx, theme, layout);
         } else if self.status_bar {
@@ -231,8 +238,11 @@ impl FerroSchemUi {
         }
         let canvas = canvas_rect_captured;
         show_floating(self, ctx, theme, PanelId::Netlist, canvas, layout);
-        show_floating(self, ctx, theme, PanelId::FindReplace, canvas, layout);
-        show_floating(self, ctx, theme, PanelId::Erc, canvas, layout);
+        if !phone {
+            // On a phone these two are sheets.
+            show_floating(self, ctx, theme, PanelId::FindReplace, canvas, layout);
+            show_floating(self, ctx, theme, PanelId::Erc, canvas, layout);
+        }
         show_floating(self, ctx, theme, PanelId::SimSetup, canvas, layout);
         show_floating(self, ctx, theme, PanelId::ScriptConsole, canvas, layout);
         show_pinned(self, ctx, theme, canvas, layout);

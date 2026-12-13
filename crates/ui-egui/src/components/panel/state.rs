@@ -191,10 +191,27 @@ pub struct PanelLayout {
     os_windows: bool,
     /// The host offered to open windows and then did not.
     os_windows_refused: bool,
+    /// The window is in the phone size class: panels show as sheets or pages.
+    phone: bool,
     /// Windows the user asked for again, to be brought to the front.
     focus_requests: Vec<FloatingId>,
     /// What hides shared panels from the active document.
     pub(crate) cover: Cover,
+}
+
+/// Where `id` is drawn on a phone.
+#[must_use]
+pub const fn phone_placement(id: PanelId) -> PanelPlacement {
+    match id {
+        PanelId::Browser | PanelId::Inspector | PanelId::Erc | PanelId::FindReplace => {
+            PanelPlacement::Floating
+        }
+        PanelId::ScriptConsole
+        | PanelId::Netlist
+        | PanelId::Waveforms
+        | PanelId::SimSetup
+        | PanelId::Assistant => PanelPlacement::FullTab,
+    }
 }
 
 impl Default for PanelLayout {
@@ -225,6 +242,7 @@ impl Default for PanelLayout {
             forget_dock_sizes: false,
             os_windows: false,
             os_windows_refused: false,
+            phone: false,
             focus_requests: Vec::new(),
             cover: Cover::default(),
         }
@@ -277,9 +295,33 @@ impl PanelLayout {
         self.os_windows
     }
 
-    /// Where `id` is drawn: without OS windows, a window panel floats.
+    /// Tell the layout whether the window is in the phone size class. The
+    /// placements the user chose are kept for a larger window.
+    pub fn set_phone(&mut self, phone: bool) {
+        self.phone = phone;
+    }
+
+    #[must_use]
+    pub const fn phone(&self) -> bool {
+        self.phone
+    }
+
+    /// Where `id` is drawn. Without OS windows a window panel floats. On a
+    /// phone the side panels, ERC and Find float, to be drawn as bottom
+    /// sheets, and every other panel is a page of its own (the mobile plan,
+    /// section 3).
     #[must_use]
     pub const fn placement(&self, id: PanelId) -> PanelPlacement {
+        if self.phone {
+            return phone_placement(id);
+        }
+        self.preferred_placement(id)
+    }
+
+    /// Where the user wants `id`, as far as the host allows, whatever the
+    /// window's size: without OS windows a window panel floats.
+    #[must_use]
+    pub const fn preferred_placement(&self, id: PanelId) -> PanelPlacement {
         match self.get(id).placement {
             PanelPlacement::Window if !self.os_windows => PanelPlacement::Floating,
             placement => placement,
@@ -321,7 +363,7 @@ impl PanelLayout {
     /// Open panels docked on `side`, in tab order.
     pub fn docked(&self, side: DockSide, has_schematic: bool) -> impl Iterator<Item = PanelId> {
         PanelId::ALL.into_iter().filter(move |&id| {
-            self.available(id, has_schematic) && self.get(id).placement == side.placement()
+            self.available(id, has_schematic) && self.placement(id) == side.placement()
         })
     }
 
@@ -377,7 +419,7 @@ impl PanelLayout {
         PanelId::ALL.into_iter().filter(move |&id| {
             self.cover.is_tabbed(id)
                 || (self.available(id, has_schematic)
-                    && self.get(id).placement == PanelPlacement::FullTab)
+                    && self.placement(id) == PanelPlacement::FullTab)
         })
     }
 
@@ -512,10 +554,11 @@ impl PanelLayout {
     /// being viewed.
     pub fn open_in_background(&mut self, id: PanelId) {
         self.cover.restore(id);
+        let placement = self.placement(id);
         let state = self.get_mut(id);
         state.open = true;
         state.collapsed = false;
-        match state.placement {
+        match placement {
             PanelPlacement::DockLeft => self.active_left = Some(id),
             PanelPlacement::DockRight => self.active_right = Some(id),
             PanelPlacement::DockBottom => self.active_bottom = Some(id),

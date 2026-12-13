@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The phone's own controls ([the plan](../../../../plan/mobile-browser-layout.md),
 //! section 3): the bottom tool dock, the Tools sheet, the selection bar, the
-//! round Fit button, and Browser and Inspector as sheets. Only drawn in the
+//! round Fit button, and Browser, Inspector, ERC and Find as sheets. Only drawn in the
 //! phone size class; every command is the toolbar's own.
 
 use egui::{Align2, Area, Context, Id, Order, Rect, Ui, Vec2};
@@ -9,7 +9,7 @@ use egui::{Align2, Area, Context, Id, Order, Rect, Ui, Vec2};
 use crate::app::FerroSchemUi;
 use crate::app::types::{ActiveTool, ShellLayoutSnapshot};
 use crate::components::button::stacked_button;
-use crate::components::panel::{PanelFrame, PanelId, PanelPlacement};
+use crate::components::panel::{PanelFrame, PanelId, PanelPlacement, spec};
 use crate::components::search_box::SearchBox;
 use crate::components::sheet::{Sheet, SheetStop};
 use crate::shell::panels_ui::panel_content;
@@ -37,8 +37,24 @@ pub(crate) fn is_phone(ctx: &Context) -> bool {
     SizeClass::of_ctx(ctx) == SizeClass::Phone
 }
 
-/// The side panels that become sheets on a phone.
-const SIDE_SHEETS: [PanelId; 2] = [PanelId::Browser, PanelId::Inspector];
+/// The panels that become sheets on a phone: the side panels, and the two
+/// whose results are stepped through on the canvas, which stays in view.
+const SIDE_SHEETS: [PanelId; 4] = [
+    PanelId::Browser,
+    PanelId::Inspector,
+    PanelId::Erc,
+    PanelId::FindReplace,
+];
+
+/// Put a sheet's panel away: the side panels stay open as a collapsed card
+/// for a larger window, the others close.
+fn put_away(ui_state: &mut FerroSchemUi, id: PanelId) {
+    if spec(id).closable {
+        ui_state.close_panel(id);
+    } else {
+        ui_state.set_panel_collapsed(id, true);
+    }
+}
 
 /// The bottom tool dock: Select, Wire, Place, Undo and Tools. Drawn before
 /// the canvas, which takes the space above it.
@@ -414,7 +430,7 @@ fn side_sheet(ui_state: &mut FerroSchemUi) -> Option<PanelId> {
                 .or(open.first().copied());
             for &id in &open {
                 if Some(id) != newer {
-                    ui_state.set_panel_collapsed(id, true);
+                    put_away(ui_state, id);
                 }
             }
             newer
@@ -440,6 +456,8 @@ fn show_side_sheet(
     let (spec, view) = panel_content(id, ui_state.has_schematic());
     let slug = match id {
         PanelId::Inspector => "inspector",
+        PanelId::Erc => "erc",
+        PanelId::FindReplace => "find",
         _ => "browser",
     };
     let sheet_id = Id::new("phone_side_sheet").with(slug);
@@ -454,6 +472,13 @@ fn show_side_sheet(
                     layout,
                     width,
                 };
+                if id == PanelId::Erc {
+                    // The header's tools, which a sheet has no header for.
+                    ui.horizontal(|ui| {
+                        (view.header_lead)(ui_state, ui, &mut frame);
+                        (view.header_actions)(ui_state, ui, &mut frame);
+                    });
+                }
                 (view.body)(ui_state, ui, &mut frame);
                 let visible = ui.clip_rect();
                 keep_focused_field_in_view(ui, visible);
@@ -463,7 +488,7 @@ fn show_side_sheet(
     layout.register_rect(format!("phone.sheet.{slug}.grip"), shown.grip);
     layout.register_rect(format!("phone.sheet.{slug}.close"), shown.close);
     if shown.closed {
-        ui_state.set_panel_collapsed(id, true);
+        put_away(ui_state, id);
         ui_state.phone_side_sheet = None;
     }
 }

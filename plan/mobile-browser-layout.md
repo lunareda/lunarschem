@@ -1,10 +1,10 @@
 # Plan: FerroSchem in a Phone Browser
 
-Status: **phases 1 to 4 built (2026-12-13).** The user checked phase 1 on a phone and its
-findings are fixed; phases 2 to 4 are not yet checked on a phone. The user said yes
+Status: **phases 1 to 5 built (2026-12-13).** The user checked phase 1 on a phone and its
+findings are fixed; phases 2 to 5 are not yet checked on a phone. The user said yes
 to this plan on 2026-12-13 with the defaults of the open questions at the end, asked for open
 full-screen pages to show as tabs (section 3), and asked for the work to go on
-`refactor/ui-components`. Phases 5 to 7 wait for the user.
+`refactor/ui-components`. Phases 6 and 7 wait for the user.
 
 ## Why
 FerroSchem runs on the desktop, natively on every platform, and as a web build on laptops and
@@ -299,6 +299,36 @@ show as they do today; editing notes by text follows section 5.
   done).
 - Tests: the part page, the ghost and Place, and the wire by taps with the lens in
   `tests/touch_canvas.rs`; sheets above the keyboard in `tests/phone_chrome.rs`.
+
+## Built in phase 5 (2026-12-13, on `refactor/ui-components`)
+- In the phone size class the panels are drawn where a phone has room for them, whatever the
+  user chose on a larger screen, which is kept and comes back on one (`phone_placement` in
+  `components/panel/state.rs`; `PanelLayout::placement` gives the phone's, `preferred_placement`
+  the user's). Browser, Inspector, ERC and Find are bottom sheets, one at a time, so the canvas
+  stays in view while the user steps through ERC results or matches; the ERC sheet keeps the
+  header's Re-run. The console, the netlist preview, simulation setup, the assistant and the
+  waveform viewer are pages: the whole screen below the top bar, with Back, the panel's icon and
+  title, the header tools that fit and a close button in one 44 pt row (`show_page_panel` in
+  `components/panel/dock.rs`, the row in the new `components/page.rs`). Back shows the canvas
+  and leaves the page open; close closes it. A page ends at the top of an on-screen keyboard.
+- Page tabs (`shell/phone_pages.rs`): while any page is open, a 44 pt strip under the top bar
+  shows Canvas first and then each open page, each with a close button 44 pt tall. A tap
+  switches; the strip scrolls sideways when the pages do not fit; hidden pages keep their state.
+  The strip shows with one page open too, so the way back to it is in view from the canvas.
+- Preferences open as a page with Back (`show_preferences_page` in
+  `shell/preferences_panel.rs`), with the categories stacked above their settings.
+- Home in one column: on a phone the side menu becomes a row of tabs under the top bar (Start,
+  Recent, Examples, Preferences, and More with Libraries, Environment, Keyboard shortcuts and
+  About). The quick actions on Start stack one to a row below 420 pt; example and recent cards
+  were already one to a row at full width.
+- Messages (toasts) run full width along the top of the canvas or page on a phone, clear of the
+  dock and the selection bar.
+- Nothing to do for the other dialogs: export saves a file through the browser with no dialog;
+  short questions (save changes, confirm) already fit a phone as centred dialogs; schematic
+  windows of their own are a desktop feature and the web app never opens them; the part picker
+  became a page in phase 4. The waveform viewer's own dialogs wait for phase 6.
+- Tests: pages with the strip, ERC as a sheet, Preferences as a page and Home's tabs in
+  `tests/phone_chrome.rs`.
 
 ## Phases
 Each phase is usable on its own and leaves the regular layout as it is. Rough order:
