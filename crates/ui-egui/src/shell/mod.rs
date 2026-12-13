@@ -15,6 +15,7 @@ pub(crate) mod preferences_panel;
 mod ribbon;
 mod ribbon_context;
 mod ribbon_menus;
+pub(crate) mod status_bar;
 pub(crate) mod tool_actions;
 pub(crate) mod toolbar;
 pub mod toolbar_prefs;
@@ -25,6 +26,7 @@ pub(crate) mod windows_ui;
 
 pub use nav_pill::show_bottom_nav_pill;
 pub use ribbon::show_floating_ribbon;
+pub use status_bar::show_status_bar;
 
 use egui::{Align, CornerRadius, Frame, Layout, Margin, RichText, Stroke, Vec2};
 

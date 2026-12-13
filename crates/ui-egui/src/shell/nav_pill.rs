@@ -11,7 +11,7 @@ use crate::shell::toolbar::{Bar, Group, show_toolbar};
 use crate::style::icons::{IconId, icon_button};
 use crate::style::theme::UiTheme;
 
-const fn group(section: u8, rank: u8, draw: fn(&mut Bar<'_>, &mut Ui, bool)) -> Group {
+pub(super) const fn group(section: u8, rank: u8, draw: fn(&mut Bar<'_>, &mut Ui, bool)) -> Group {
     Group {
         section,
         rank,
@@ -20,7 +20,7 @@ const fn group(section: u8, rank: u8, draw: fn(&mut Bar<'_>, &mut Ui, bool)) -> 
     }
 }
 
-const fn extra(section: u8, rank: u8, draw: fn(&mut Bar<'_>, &mut Ui, bool)) -> Group {
+pub(super) const fn extra(section: u8, rank: u8, draw: fn(&mut Bar<'_>, &mut Ui, bool)) -> Group {
     Group {
         extra: true,
         ..group(section, rank, draw)
@@ -75,7 +75,7 @@ pub fn show_bottom_nav_pill(
     layout.nav_pill_rect = Some(area.response.rect);
 }
 
-fn show_zoom_out(bar: &mut Bar<'_>, ui: &mut Ui, _icons: bool) {
+pub(super) fn show_zoom_out(bar: &mut Bar<'_>, ui: &mut Ui, _icons: bool) {
     let color = bar.theme.text_primary;
     let response = icon_button(ui, IconId::Minus, "Zoom Out [-]", color, true);
     if response.clicked() {
@@ -84,11 +84,11 @@ fn show_zoom_out(bar: &mut Bar<'_>, ui: &mut Ui, _icons: bool) {
     bar.layout.register_rect("nav.zoom_out", response.rect);
 }
 
-fn show_zoom_level(bar: &mut Bar<'_>, ui: &mut Ui, _icons: bool) {
+pub(super) fn show_zoom_level(bar: &mut Bar<'_>, ui: &mut Ui, _icons: bool) {
     ui.label(format!("{:.0}%", bar.ui_state.camera.zoom * 100.0));
 }
 
-fn show_zoom_in(bar: &mut Bar<'_>, ui: &mut Ui, _icons: bool) {
+pub(super) fn show_zoom_in(bar: &mut Bar<'_>, ui: &mut Ui, _icons: bool) {
     let color = bar.theme.text_primary;
     let response = icon_button(ui, IconId::Plus, "Zoom In [+]", color, true);
     if response.clicked() {
@@ -97,7 +97,7 @@ fn show_zoom_in(bar: &mut Bar<'_>, ui: &mut Ui, _icons: bool) {
     bar.layout.register_rect("nav.zoom_in", response.rect);
 }
 
-fn show_fit(bar: &mut Bar<'_>, ui: &mut Ui, icons: bool) {
+pub(super) fn show_fit(bar: &mut Bar<'_>, ui: &mut Ui, icons: bool) {
     let fit = tool_button(ui, icons, IconId::Maximize, "Fit [F]", false, bar.theme);
     if fit.clicked() {
         bar.ui_state.fit_to_view();
@@ -105,7 +105,7 @@ fn show_fit(bar: &mut Bar<'_>, ui: &mut Ui, icons: bool) {
     bar.layout.register_rect("nav.fit", fit.rect);
 }
 
-fn show_grid(bar: &mut Bar<'_>, ui: &mut Ui, icons: bool) {
+pub(super) fn show_grid(bar: &mut Bar<'_>, ui: &mut Ui, icons: bool) {
     let on = bar.ui_state.show_grid;
     let response = tool_button(ui, icons, IconId::Grid, "Grid [G]", on, bar.theme);
     if response.clicked() {
@@ -114,7 +114,7 @@ fn show_grid(bar: &mut Bar<'_>, ui: &mut Ui, icons: bool) {
     bar.layout.register_rect("nav.grid", response.rect);
 }
 
-fn show_spacing(bar: &mut Bar<'_>, ui: &mut Ui, _icons: bool) {
+pub(super) fn show_spacing(bar: &mut Bar<'_>, ui: &mut Ui, _icons: bool) {
     let response = ui
         .small_button(format_grid_spacing(bar.ui_state.grid_spacing))
         .on_hover_text("Grid step (click to cycle, [ / ] to adjust)");
@@ -124,7 +124,7 @@ fn show_spacing(bar: &mut Bar<'_>, ui: &mut Ui, _icons: bool) {
     bar.layout.register_rect("nav.grid.spacing", response.rect);
 }
 
-fn show_position(bar: &mut Bar<'_>, ui: &mut Ui, _icons: bool) {
+pub(super) fn show_position(bar: &mut Bar<'_>, ui: &mut Ui, _icons: bool) {
     let coord_text = match bar.ui_state.hovered_world {
         Some(pt) => format!("({:.1}, {:.1})", pt.x, pt.y),
         None => "(---, ---)".to_owned(),
@@ -137,7 +137,7 @@ fn show_position(bar: &mut Bar<'_>, ui: &mut Ui, _icons: bool) {
     );
 }
 
-fn show_hint(bar: &mut Bar<'_>, ui: &mut Ui, _icons: bool) {
+pub(super) fn show_hint(bar: &mut Bar<'_>, ui: &mut Ui, _icons: bool) {
     let hint = match (bar.ui_state.active_tool, bar.ui_state.navigation.preset) {
         (ActiveTool::Select, NavigationPreset::PanFirstTrackpad) => {
             "Drag: Pan · 2-Finger/Middle/Shift+Drag: Box"

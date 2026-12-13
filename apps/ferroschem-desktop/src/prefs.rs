@@ -9,6 +9,7 @@ use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use ferroschem_ui_egui::app::startup::StartupLayout;
 use ferroschem_ui_egui::{
     CodeFontFamily, DEFAULT_CODE_FONT_SIZE, DEFAULT_UI_FONT_SIZE, FerroSchemUi, NavigationPreset,
     RecentDocEntry, SavedLayout, TYPOGRAPHY_VERSION, UiFontFamily, UiThemeId, WaveformView,
@@ -31,6 +32,8 @@ pub struct DesktopPreferences {
     pub show_ai_features: bool,
     pub auto_fit_on_sim: bool,
     pub empty_canvas_hint: bool,
+    pub status_bar: bool,
+    pub startup_layout: StartupLayout,
     pub ui_font: String,
     pub code_font: String,
     pub ui_font_size: f32,
@@ -58,6 +61,8 @@ impl Default for DesktopPreferences {
             show_ai_features: false,
             auto_fit_on_sim: true,
             empty_canvas_hint: true,
+            status_bar: false,
+            startup_layout: StartupLayout::default(),
             ui_font: UiFontFamily::default().slug().to_owned(),
             code_font: CodeFontFamily::default().slug().to_owned(),
             ui_font_size: DEFAULT_UI_FONT_SIZE,
@@ -86,6 +91,8 @@ impl DesktopPreferences {
             show_ai_features: ui.show_ai_features,
             auto_fit_on_sim: ui.auto_fit_on_sim,
             empty_canvas_hint: ui.empty_canvas_hint,
+            status_bar: ui.status_bar,
+            startup_layout: ui.startup_layout,
             ui_font: typo.ui_font.slug().to_owned(),
             code_font: typo.code_font.slug().to_owned(),
             ui_font_size: typo.ui_size,
@@ -113,6 +120,8 @@ impl DesktopPreferences {
         ui.set_show_ai_features(self.show_ai_features);
         ui.auto_fit_on_sim = self.auto_fit_on_sim;
         ui.empty_canvas_hint = self.empty_canvas_hint;
+        ui.status_bar = self.status_bar;
+        ui.startup_layout = self.startup_layout;
         if let Some(ui_font) = UiFontFamily::from_slug(&self.ui_font) {
             ui.set_ui_font(ui_font);
         }
@@ -148,6 +157,8 @@ impl DesktopPreferences {
             "show_ai_features": self.show_ai_features,
             "auto_fit_on_sim": self.auto_fit_on_sim,
             "empty_canvas_hint": self.empty_canvas_hint,
+            "status_bar": self.status_bar,
+            "startup_layout": self.startup_layout.to_value(),
             "ui_font": self.ui_font,
             "code_font": self.code_font,
             "ui_font_size": self.ui_font_size,
@@ -188,6 +199,12 @@ impl DesktopPreferences {
         }
         if let Some(b) = obj.get("empty_canvas_hint").and_then(Value::as_bool) {
             prefs.empty_canvas_hint = b;
+        }
+        if let Some(b) = obj.get("status_bar").and_then(Value::as_bool) {
+            prefs.status_bar = b;
+        }
+        if let Some(v) = obj.get("startup_layout") {
+            prefs.startup_layout = StartupLayout::from_value(v);
         }
         if let Some(s) = obj.get("ui_font").and_then(Value::as_str) {
             prefs.ui_font = s.to_owned();

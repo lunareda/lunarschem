@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
+use ferroschem_ui_egui::app::startup::StartupLayout;
 use ferroschem_ui_egui::{
     CodeFontFamily, DEFAULT_CODE_FONT_SIZE, DEFAULT_UI_FONT_SIZE, FerroSchemUi, NavigationPreset,
     RecentDocEntry, SavedLayout, TYPOGRAPHY_VERSION, UiFontFamily, UiThemeId, WaveformView,
@@ -82,6 +83,10 @@ pub struct PersistedPreferences {
     #[serde(default = "default_true")]
     pub empty_canvas_hint: bool,
     #[serde(default)]
+    pub status_bar: bool,
+    #[serde(default)]
+    pub startup_layout: StartupLayout,
+    #[serde(default)]
     pub favorite_components: Vec<String>,
     #[serde(default)]
     pub sim_backend_mode: Option<String>,
@@ -127,6 +132,8 @@ impl Default for PersistedPreferences {
             show_ai_features: false,
             auto_fit_on_sim: true,
             empty_canvas_hint: true,
+            status_bar: false,
+            startup_layout: StartupLayout::default(),
             favorite_components: Vec::new(),
             sim_backend_mode: None,
             sim_bridge_url: None,
@@ -196,6 +203,8 @@ impl PersistedPreferences {
             show_ai_features: ui.show_ai_features,
             auto_fit_on_sim: ui.auto_fit_on_sim,
             empty_canvas_hint: ui.empty_canvas_hint,
+            status_bar: ui.status_bar,
+            startup_layout: ui.startup_layout,
             favorite_components: ui.component_picker.favorites.iter().cloned().collect(),
             sim_backend_mode: ui.web_sim.as_ref().map(|c| c.mode.slug().to_owned()),
             sim_bridge_url: ui.web_sim.as_ref().map(|c| c.bridge_url.clone()),
@@ -228,6 +237,8 @@ impl PersistedPreferences {
         ui.set_show_ai_features(self.show_ai_features);
         ui.auto_fit_on_sim = self.auto_fit_on_sim;
         ui.empty_canvas_hint = self.empty_canvas_hint;
+        ui.status_bar = self.status_bar;
+        ui.startup_layout = self.startup_layout;
         ui.component_picker
             .set_favorites(self.favorite_components.clone());
         let mut ui_font = self.ui_font.clone();

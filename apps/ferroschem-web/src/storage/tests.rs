@@ -514,7 +514,10 @@ fn a_damaged_layout_keeps_the_other_preferences_and_a_damaged_preference_keeps_t
     let (_, ui) = booted_from(&backend);
     assert_eq!(ui.theme_id, UiThemeId::Gruvbox);
     assert!((ui.typography.ui_size - 14.5).abs() < 1e-4);
-    assert_eq!(ui.saved_layout(), FerroSchemUi::new().saved_layout());
+    // A fresh start then opens with the Clean startup layout.
+    let mut fresh = FerroSchemUi::new();
+    fresh.apply_startup_layout();
+    assert_eq!(ui.saved_layout(), fresh.saved_layout());
 
     let backend = MemoryStorageBackend::new();
     backend.insert_raw(

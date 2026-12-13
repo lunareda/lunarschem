@@ -628,6 +628,8 @@ pub struct ShellLayoutSnapshot {
     pub inspector_rect: Option<Rect>,
     pub assistant_panel_rect: Option<Rect>,
     pub nav_pill_rect: Option<Rect>,
+    /// The docked status bar, when it is shown in place of the pill.
+    pub status_bar_rect: Option<Rect>,
     pub netlist_preview_rect: Option<Rect>,
     pub component_picker_rect: Option<Rect>,
     pub sim_drawer_rect: Option<Rect>,

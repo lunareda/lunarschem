@@ -23,9 +23,11 @@ use crate::shell::empty_hint::show_empty_canvas_hint;
 use crate::shell::panels_ui::{restack_floating, show_docks, show_floating, show_panel_tab};
 use crate::shell::pinned_ui::show_pinned;
 use crate::shell::preferences_panel::show_preferences_panel;
+use crate::shell::status_bar::bottom_edge;
 use crate::shell::windows_ui::show_panel_windows;
 use crate::shell::{
-    show_bottom_nav_pill, show_floating_ribbon, show_history_scrubber, show_top_app_bar,
+    show_bottom_nav_pill, show_floating_ribbon, show_history_scrubber, show_status_bar,
+    show_top_app_bar,
 };
 use crate::style::theme::UiTheme;
 
@@ -179,6 +181,9 @@ impl FerroSchemUi {
             return;
         }
 
+        if self.status_bar {
+            show_status_bar(self, ctx, theme, layout);
+        }
         show_history_scrubber(self, ctx, theme, layout);
         let docked = show_docks(self, ctx, theme, layout);
 
@@ -201,7 +206,11 @@ impl FerroSchemUi {
             canvas_rect_captured,
             layout,
         );
-        show_bottom_nav_pill(self, ctx, theme, canvas_rect_captured, layout);
+        if self.status_bar {
+            layout.nav_pill_rect = Some(bottom_edge(canvas_rect_captured));
+        } else {
+            show_bottom_nav_pill(self, ctx, theme, canvas_rect_captured, layout);
+        }
         let canvas = canvas_rect_captured;
         show_floating(self, ctx, theme, PanelId::Netlist, canvas, layout);
         show_floating(self, ctx, theme, PanelId::FindReplace, canvas, layout);

@@ -206,6 +206,18 @@ fn render_prefs_appearance(
         )
         .on_hover_text("Place part, Wire and Open example while nothing is drawn");
     layout.register_rect("prefs.empty_canvas_hint", hint.rect);
+    let status = ui
+        .checkbox(
+            &mut ui_state.status_bar,
+            "Status bar instead of the floating pill",
+        )
+        .on_hover_text("Zoom, grid, run, save and selection state in a bar along the bottom");
+    layout.register_rect("prefs.status_bar", status.rect);
+
+    ui.add_space(12.0);
+    ui.separator();
+    ui.add_space(10.0);
+    crate::home::prefs_startup::render_prefs_startup(ui_state, ui, theme, layout);
 }
 
 fn render_prefs_typography(
@@ -449,6 +461,8 @@ fn restore_preference_defaults(ui_state: &mut FerroSchemUi) {
         .apply_preset(NavigationPreset::default());
     ui_state.auto_fit_on_sim = true;
     ui_state.empty_canvas_hint = true;
+    ui_state.status_bar = false;
+    ui_state.startup_layout = crate::app::startup::StartupLayout::default();
     ui_state.set_show_ai_features(false);
 }
 

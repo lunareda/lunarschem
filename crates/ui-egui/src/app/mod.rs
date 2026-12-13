@@ -17,6 +17,7 @@ pub mod pinned;
 mod recents;
 pub mod saving;
 pub(crate) mod shortcuts;
+pub mod startup;
 pub mod tabs;
 pub mod types;
 
@@ -163,6 +164,10 @@ pub struct FerroSchemUi {
     pub auto_fit_on_sim: bool,
     /// Show the hint with first actions over an empty document.
     pub empty_canvas_hint: bool,
+    /// Dock the pill's items in a bar across the bottom of the window.
+    pub status_bar: bool,
+    /// Which layout the app opens with.
+    pub startup_layout: crate::app::startup::StartupLayout,
     pub sim_ui: SimUiState,
     /// Shared by every tab.
     pub(crate) next_sim_run_id: u64,
@@ -310,6 +315,8 @@ impl FerroSchemUi {
             netlist_preview: NetlistPreviewState::default(),
             auto_fit_on_sim: true,
             empty_canvas_hint: true,
+            status_bar: false,
+            startup_layout: crate::app::startup::StartupLayout::default(),
             sim_ui: SimUiState::default(),
             next_sim_run_id: 1,
             web_sim: None,

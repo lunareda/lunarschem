@@ -542,8 +542,8 @@ the FFT on a pure tone, and loading a damaged saved view.
 4. Should digital lanes and buses (step 6) come before sweeps and comparison (step 5)?
 
 ## Phase 9: UI polish (agreed with the user 2026-12-12)
-Status: done in part (2026-12-12): 9.1 to 9.4, 9.6 and 9.7 built; 9.5, the optional status bar, is left for
-later. Defaults taken for the open questions are listed in `STATUS.md` item 11. This section is the full brief; it needs nothing else from the chat.
+Status: done (2026-12-12): 9.1 to 9.4, 9.6 and 9.7 built; 9.5, the optional status bar, followed on
+2026-12-13. Defaults taken for the open questions are listed in `STATUS.md` item 11. This section is the full brief; it needs nothing else from the chat.
 Describe features only: no product names in this plan, the code or commit messages (`cargo xtask brand-check`).
 The waveform toolbar with icons and menus, also agreed in this round, is
 [phase 8 step 1](#phase-8-advanced-waveform-viewer-agreed-with-the-user-2026-12-12) and is not repeated here.

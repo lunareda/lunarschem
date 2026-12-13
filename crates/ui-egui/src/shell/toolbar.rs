@@ -128,7 +128,13 @@ fn row_width(shown: &[(&Group, f32)], spacing: f32, separators: bool) -> f32 {
     total
 }
 
-fn show_fitted(bar: &mut Bar<'_>, ui: &mut Ui, groups: &[Group], room: f32, separators: bool) {
+pub(super) fn show_fitted(
+    bar: &mut Bar<'_>,
+    ui: &mut Ui,
+    groups: &[Group],
+    room: f32,
+    separators: bool,
+) {
     let spacing = ui.spacing().item_spacing.x;
     let mut icons_only = Vec::new();
     for (extras, icons) in [(true, false), (false, false), (false, true)] {

@@ -407,6 +407,10 @@ impl WebStorageHost {
                 Err(_) => self.recover_corrupt_key(KEY_PREFS),
             }
         }
+        // Only on a fresh start: a window the user already worked in keeps its layout.
+        if untouched_default {
+            ui.apply_startup_layout();
+        }
 
         if let Some(raw) = symbols_json {
             match decode_record::<PersistedSymbols>(&raw, |s| s.schema_version) {

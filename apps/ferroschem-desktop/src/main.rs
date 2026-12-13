@@ -148,6 +148,7 @@ impl DesktopApp {
         {
             loaded.apply_to_ui(&mut ui);
         }
+        ui.apply_startup_layout();
         let prefs_saver = PrefsSaver::new(DesktopPreferences::from_ui(&ui));
         let library_provider = Arc::new(NativeLibraryProvider::discover(&args.lib_dirs));
         ui.set_library_provider(Some(library_provider));

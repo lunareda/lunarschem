@@ -77,7 +77,7 @@ pub(crate) fn show_top_sim(
 }
 
 /// Short text, colour and tooltip for the last run, or nothing before any run.
-fn status_text(
+pub(super) fn status_text(
     status: &SimRunStatus,
     theme: &UiTheme,
     compact: bool,
