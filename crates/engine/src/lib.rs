@@ -27,8 +27,11 @@ mod erc;
 mod highlight;
 mod history;
 mod host;
+mod layout;
 pub mod library;
+mod lvs;
 mod make_symbol;
+mod pex;
 mod project;
 mod query;
 mod registry;
@@ -40,6 +43,7 @@ mod sheet;
 mod sim;
 mod sim_live;
 mod sim_query;
+mod verify;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
@@ -58,11 +62,14 @@ pub use edit_clipboard::{MAX_CLIPBOARD_BYTES, document_snippet_anchor, parse_cli
 pub use edit_transform::{
     RubberbandMode, compose_group_transform, default_selection_pivot, preview_rubberband_wires,
 };
-pub use ferroschem_core::{expand_generator_ref, is_generator_ref, parse_generator_ref};
-pub use ferroschem_netlist::{ErcIssue, ErcReport, ErcSeverity};
+pub use ferroschem_core::{
+    expand_generator_ref, is_generator_ref, parse_generator_ref, static_symbol_ref,
+};
+pub use ferroschem_netlist::{ConnectivityDiagnostic, ErcIssue, ErcReport, ErcSeverity};
 pub use highlight::HIGHLIGHT_PALETTE_LEN;
 pub use history::{EntryId, History, HistoryEntry, MAX_HISTORY_ENTRIES, MAX_HISTORY_OBJECTS};
 pub use host::HostRequest;
+pub use layout::LoadedLayout;
 #[cfg(not(target_arch = "wasm32"))]
 pub use library::NativeLibraryProvider;
 pub use library::{
@@ -76,6 +83,7 @@ pub use registry::{CommandMeta, command_catalog};
 pub use review::{BatchStep, MAX_STAGED_PROPOSALS, StagedProposal};
 pub use search::FindMatch;
 pub use selection::{SelectionMode, SelectionSet};
+pub use sim::describe_connectivity;
 
 #[derive(Debug, thiserror::Error)]
 pub enum EngineError {
@@ -93,6 +101,8 @@ pub enum EngineError {
     Script(#[from] ferroschem_script::ScriptError),
     #[error("simulation error: {0}")]
     Sim(#[from] ferroschem_sim::SimError),
+    #[error("layout error: {0}")]
+    Verify(#[from] ferroschem_verify::VerifyError),
     #[error("waveform error: {0}")]
     Waveform(#[from] ferroschem_waveform::WaveformError),
 }
@@ -103,6 +113,10 @@ pub enum EngineError {
 pub struct Session {
     pub document: Document,
     pub document_name: Option<String>,
+    /// The file each subcircuit sheet was loaded from, by the name the
+    /// hierarchy uses for it. Kept by the host that read the files, which saves
+    /// an edited sheet back to the same file; no command reads or sets it.
+    pub sheet_sources: BTreeMap<String, String>,
     pub library: MemoryLibrary,
     external_symbols: MemoryLibrary,
     generator_scripts: BTreeMap<String, String>,
@@ -139,6 +153,11 @@ pub struct Session {
     sim_live: bool,
     sim_backend: Option<Box<dyn SimBackend>>,
     script_runtime: ferroschem_script::ScriptRuntime,
+    /// Files and tools for `layout.*` and `verify.*`.
+    tool_host: Option<Arc<dyn ferroschem_verify::ToolHost>>,
+    layout: Option<LoadedLayout>,
+    verify_log: Option<String>,
+    layout_netlist: Option<String>,
     /// Work left for the host, such as a layout reset (`host.rs`).
     host_requests: Vec<HostRequest>,
 }
@@ -161,6 +180,7 @@ impl Default for Session {
         Self {
             document,
             document_name: None,
+            sheet_sources: BTreeMap::new(),
             library: MemoryLibrary::new(),
             external_symbols: MemoryLibrary::new(),
             generator_scripts: BTreeMap::new(),
@@ -193,6 +213,10 @@ impl Default for Session {
             sim_live: false,
             sim_backend: None,
             script_runtime: ferroschem_script::ScriptRuntime::new(),
+            tool_host: None,
+            layout: None,
+            verify_log: None,
+            layout_netlist: None,
             host_requests: Vec::new(),
         }
     }
@@ -252,6 +276,12 @@ impl Session {
         self.library_provider = provider;
         self.external_symbols = MemoryLibrary::new();
         self.bump_revision();
+    }
+
+    /// Set the folders, first to last, where a file that an included cell names
+    /// without a full path is looked for.
+    pub fn set_include_dirs(&mut self, dirs: Vec<std::path::PathBuf>) {
+        self.script_runtime.include_dirs = dirs;
     }
 
     /// Read-only view of the active canonical [`ferroschem_script::ProjectConfig`].
@@ -757,6 +787,8 @@ impl Session {
             "project.config.load_xschemrc" => self.cmd_project_config_load_xschemrc(params),
             "project.migrate_xschemrc" => self.cmd_project_migrate_xschemrc(params),
             "script.eval" => self.cmd_script_eval(params),
+            id if id.starts_with("layout.") => self.execute_layout(id, params),
+            id if id.starts_with("verify.") => self.execute_verify(id, params),
             other => Err(EngineError::UnknownCommand(other.to_owned())),
         }
     }

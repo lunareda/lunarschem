@@ -202,6 +202,7 @@ impl Session {
                 b: sb,
                 props: base_props.clone(),
             });
+            sch.mark_wire_label(idx);
             added.push(idx);
         }
         let wire_count = sch.wires.len();

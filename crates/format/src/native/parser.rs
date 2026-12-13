@@ -130,6 +130,9 @@ fn parse_schematic_children(
                 let (k, v) = parse_kv_pair(tail, "netlist_block")?;
                 sch.netlist_blocks.set(k, v);
             }
+            "wire_labels" => {
+                sch.wire_labels_cached = parse_single_atom(tail, "wire_labels")? == "cached";
+            }
             "wire" => sch.wires.push(parse_wire(tail)?),
             "instance" => sch.instances.push(parse_instance(tail, limits)?),
             other => parse_graphic_child(other, tail, &mut sch.graphics, limits)?,
@@ -416,11 +419,8 @@ fn parse_polygon(tail: &[SExp], limits: &ParseLimits) -> Result<Polygon, FormatE
     }
 
     let points = points.ok_or_else(|| FormatError::Syntax("polygon missing (pts ...)".into()))?;
-    if points.len() < 2 {
-        return Err(FormatError::Syntax(
-            "polygon requires at least 2 points".into(),
-        ));
-    }
+    // A polygon of one point draws nothing, but xschem files hold them, and a file that we wrote
+    // must open again.
 
     Ok(Polygon {
         layer,
@@ -644,10 +644,10 @@ mod tests {
             parse_symbol("(ferroschem_sym (line (from 0 NaN) (to 1 1)))"),
             Err(FormatError::Syntax(_))
         ));
-        assert!(matches!(
-            parse_symbol("(ferroschem_sym (polygon (pts (pt 0 0))))"),
-            Err(FormatError::Syntax(_))
-        ));
+        // xschem files hold polygons of one point, so a drawing with one must open again.
+        let dot = parse_symbol("(ferroschem_sym (polygon (pts (pt 0 0))))")
+            .map(|sym| (super::super::write_symbol(&sym), sym));
+        assert!(dot.is_ok_and(|(text, sym)| parse_symbol(&text) == Ok(sym)));
 
         let tight_poly = ParseLimits {
             max_polygon_points: 2,

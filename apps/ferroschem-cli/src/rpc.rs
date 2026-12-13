@@ -5,6 +5,7 @@
 //! (plus `shutdown` for clean process exit), enabling `python/ferroschem/`'s
 //! `ferroschem.headless()` client to drive one persistent in-memory `Session`.
 
+use ferroschem_files::AssetSearch;
 use std::collections::BTreeSet;
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -128,14 +129,13 @@ pub(crate) fn run_rpc(args: &[String]) -> Result<(), String> {
             )?
         } else {
             let mut session = Session::new();
-            session
-                .discover_and_load_project_files(
-                    Path::new("."),
-                    parsed.rcfile.as_deref(),
-                    parsed.project.as_deref(),
-                    parsed.no_rcfile,
-                )
-                .map_err(|e| e.to_string())?;
+            crate::assets::load_project_files(
+                &mut session,
+                Path::new("."),
+                parsed.rcfile.as_deref(),
+                parsed.project.as_deref(),
+                parsed.no_rcfile,
+            )?;
             let mut effective_lib_dirs = parsed.lib_dirs.clone();
             for dir in session.resolve_project_lib_dirs(Path::new(".")) {
                 if !effective_lib_dirs.iter().any(|existing| existing == &dir) {
@@ -160,6 +160,7 @@ pub(crate) fn run_rpc(args: &[String]) -> Result<(), String> {
         };
 
     session.set_sim_backend(Some(Box::new(NativeNgspiceBackend::default())));
+    session.set_tool_host(Some(std::sync::Arc::new(ferroschem_verify::NativeToolHost)));
 
     let stdin = io::stdin();
     let stdout = io::stdout();
@@ -175,7 +176,7 @@ pub(crate) fn run_rpc(args: &[String]) -> Result<(), String> {
 
 pub(crate) fn serve_rpc_io<R: BufRead, W: Write>(
     session: &mut Session,
-    search_dirs: &[PathBuf],
+    search_dirs: &AssetSearch,
     loaded_files: &mut BTreeSet<String>,
     mut reader: R,
     mut writer: W,
@@ -220,7 +221,7 @@ pub(crate) fn serve_rpc_io<R: BufRead, W: Write>(
 
 fn handle_rpc_line(
     session: &mut Session,
-    search_dirs: &[PathBuf],
+    search_dirs: &AssetSearch,
     loaded_files: &mut BTreeSet<String>,
     line: &str,
 ) -> (Value, bool) {
@@ -421,7 +422,7 @@ mod tests {
         let mut out = Vec::new();
         serve_rpc_io(
             &mut session,
-            &[],
+            &AssetSearch::default(),
             &mut loaded,
             Cursor::new(requests.as_bytes()),
             &mut out,

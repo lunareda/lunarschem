@@ -134,6 +134,12 @@ impl TclInterp {
         if self.eval_depth == 0 {
             self.steps = 0;
         }
+        // A file that sources itself, or `eval` inside `eval`, nests here and not in a call frame.
+        if self.eval_depth >= self.limits.max_nesting_depth {
+            return Err(ScriptError::LimitExceeded(
+                "Tcl script nesting exceeds max_nesting_depth",
+            ));
+        }
         self.eval_depth += 1;
         let res = (|| {
             let script = parse_script_with_limits(src, &self.limits)?;
@@ -152,6 +158,12 @@ impl TclInterp {
     ) -> Result<String, ScriptError> {
         if self.eval_depth == 0 {
             self.steps = 0;
+        }
+        // A file that sources itself, or `eval` inside `eval`, nests here and not in a call frame.
+        if self.eval_depth >= self.limits.max_nesting_depth {
+            return Err(ScriptError::LimitExceeded(
+                "Tcl script nesting exceeds max_nesting_depth",
+            ));
         }
         self.eval_depth += 1;
         let res = (|| {

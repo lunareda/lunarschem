@@ -1,6 +1,6 @@
 [package]
 name = "ferroschem-files"
-description = "Safe file replacement for the native hosts: a crash or a full disk leaves the old file or the new one"
+description = "File access for the native hosts: safe file replacement, and finding the files a design names in xschem's order"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

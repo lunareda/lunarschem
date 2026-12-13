@@ -14,7 +14,10 @@ use ferroschem_core::{Document, Graphics, LayerRole, Pin, Properties, Schematic,
 
 use crate::xschem::{format_properties, layer_to_xschem, write_braced_string};
 
+/// The header of files whose wire labels name nets. xschem itself writes `file_version=1.3`.
 const XSCHEM_HEADER_PREFIX: &str = "xschem version=3.4.8RC file_version=1.2";
+/// The header of files whose wire labels are only xschem's notes.
+const XSCHEM_CACHED_LABELS_HEADER: &str = "xschem version=3.4.8RC file_version=1.3";
 
 /// Normalize `-0.0` to `0.0` so serialized coordinates never emit `-0`.
 #[inline]
@@ -22,11 +25,17 @@ const fn norm(v: f64) -> f64 {
     if v == 0.0 { 0.0 } else { v }
 }
 
-fn write_headers(out: &mut String, comment: &str, props: &Properties, netlist_blocks: &Properties) {
+fn write_headers(
+    out: &mut String,
+    header: &str,
+    comment: &str,
+    props: &Properties,
+    netlist_blocks: &Properties,
+) {
     let version_payload = if comment.is_empty() {
-        write_braced_string(XSCHEM_HEADER_PREFIX)
+        write_braced_string(header)
     } else {
-        write_braced_string(&format!("{XSCHEM_HEADER_PREFIX}\n{comment}"))
+        write_braced_string(&format!("{header}\n{comment}"))
     };
     let _ = writeln!(out, "v {version_payload}");
     let _ = writeln!(
@@ -169,7 +178,13 @@ fn write_graphics(out: &mut String, graphics: &Graphics, pins: &[Pin]) {
 #[must_use]
 pub fn write_symbol(sym: &Symbol) -> String {
     let mut out = String::new();
-    write_headers(&mut out, &sym.comment, &sym.props, &sym.netlist_blocks);
+    write_headers(
+        &mut out,
+        XSCHEM_HEADER_PREFIX,
+        &sym.comment,
+        &sym.props,
+        &sym.netlist_blocks,
+    );
     write_graphics(&mut out, &sym.graphics, &sym.pins);
     out
 }
@@ -178,7 +193,18 @@ pub fn write_symbol(sym: &Symbol) -> String {
 #[must_use]
 pub fn write_schematic(sch: &Schematic) -> String {
     let mut out = String::new();
-    write_headers(&mut out, &sch.comment, &sch.props, &sch.netlist_blocks);
+    let header = if sch.wire_labels_cached {
+        XSCHEM_CACHED_LABELS_HEADER
+    } else {
+        XSCHEM_HEADER_PREFIX
+    };
+    write_headers(
+        &mut out,
+        header,
+        &sch.comment,
+        &sch.props,
+        &sch.netlist_blocks,
+    );
     write_graphics(&mut out, &sch.graphics, &[]);
 
     for wire in &sch.wires {

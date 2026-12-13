@@ -3,8 +3,8 @@
 //! wire stretching (`edit.move` with `rubberband`), and live preview geometry.
 
 use ferroschem_core::{
-    Document, Graphics, Point, Properties, Rotation, Schematic, SymbolResolver, Wire,
-    transform_symbol_point,
+    Document, Graphics, LIVE_WIRE_LABEL, Point, Properties, Rotation, Schematic, SymbolResolver,
+    Wire, transform_symbol_point,
 };
 use ferroschem_netlist::{COORD_EPSILON, points_coincident};
 use ferroschem_render::{BoundingBox, HasBounds, Transform2d};
@@ -367,8 +367,10 @@ fn plan_rubberband_updates(
 
 fn clone_jog_props(src: &Properties) -> Properties {
     let mut out = Properties::new();
-    if let Some(lab) = src.get("lab") {
-        out.set("lab", lab);
+    for key in ["lab", LIVE_WIRE_LABEL] {
+        if let Some(value) = src.get(key) {
+            out.set(key, value);
+        }
     }
     out
 }

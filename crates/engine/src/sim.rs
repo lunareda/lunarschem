@@ -467,9 +467,9 @@ impl Session {
                     root.trim_end_matches(['/', '\\']),
                     name
                 );
-                if !model_dirs.iter().any(|d| d == &candidate) {
-                    model_dirs.push(candidate);
-                }
+                // The project's own PDK comes before the others that are installed.
+                model_dirs.retain(|d| d != &candidate);
+                model_dirs.insert(0, candidate);
             }
 
             let explicit =
@@ -520,7 +520,7 @@ impl Session {
         }
     }
 
-    fn prepare_sim_deck(
+    pub(crate) fn prepare_sim_deck(
         &mut self,
         params: &Value,
     ) -> Result<(PreparedDeck, AnalysisConfig, Option<SanitizedSpiceInit>), EngineError> {
@@ -595,7 +595,7 @@ impl Session {
             .map(|diag| PrepareDiagnostic {
                 severity: "warning".to_owned(),
                 line: None,
-                message: format_connectivity_diag(&diag),
+                message: describe_connectivity(&diag),
             })
             .collect();
         for message in pdk_diags {
@@ -622,7 +622,9 @@ impl Session {
     }
 }
 
-fn format_connectivity_diag(diag: &ConnectivityDiagnostic) -> String {
+/// A netlist diagnostic in words.
+#[must_use]
+pub fn describe_connectivity(diag: &ConnectivityDiagnostic) -> String {
     match diag {
         ConnectivityDiagnostic::UnresolvedSymbol {
             instance_index,

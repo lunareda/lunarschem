@@ -142,7 +142,7 @@ pub fn parse_properties(raw: &str) -> Result<Properties, FormatError> {
         } else if state == State::Sep && !space {
             state = State::Value;
         } else if state == State::Value && space && !quote && !escape {
-            props.set(std::mem::take(&mut key), std::mem::take(&mut val));
+            props.set_if_absent(std::mem::take(&mut key), std::mem::take(&mut val));
             state = State::Begin;
         }
 
@@ -174,7 +174,7 @@ pub fn parse_properties(raw: &str) -> Result<Properties, FormatError> {
     // Flush any key=value pair that was not followed by whitespace
     match state {
         State::Value | State::Sep => {
-            props.set(key, val);
+            props.set_if_absent(key, val);
         }
         State::Begin | State::Token | State::EndTok => {}
     }

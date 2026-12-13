@@ -1,6 +1,6 @@
 # ADR 0015: Each subcircuit sheet is saved to its own file
 
-Status: accepted (2026-12-12). Extends ADR 0005 (section 4) and ADR 0006.
+Status: accepted (2026-12-12). Extends ADR 0005 (section 4) and ADR 0006. Point 4 changed by ADR 0021.
 
 ## Context
 Saving inside a descended subcircuit wrote the child sheet over the parent's file, and edits to a child
@@ -19,9 +19,8 @@ saved mark compared one entry with the history of whatever level was shown.
    for each edited child sheet; a save request (`PlatformRequest::SaveFile` / `SaveFileAsDialog`) carries them
    in `sheets`, and once the host reports the save written, `doc.sheets.mark_saved` marks them saved. Save
    works at any level; Save As is refused below the top sheet, because it names the top sheet's file.
-4. **Where a sheet goes:** desktop writes it to the file found for its name as when loading (the design's
-   folder, the project's library folders, then the library folders), or else to a new file of that name next
-   to the design. A name that would land on the design itself is refused. The browser has no folder, so each
+4. **Where a sheet goes:** desktop writes it to the file it was loaded from (ADR 0021), or else to a new file
+   of that name next to the design. A name that would land on the design itself is refused. The browser has no folder, so each
    sheet is downloaded under its own name and kept as the sheet loaded with the design.
 5. **Desktop loads child sheets next to the design.** `doc.subcircuit_refs` names the sheets and symbols the
    hierarchy refers to but the session lacks; the desktop host loads them from the same folders, repeating for

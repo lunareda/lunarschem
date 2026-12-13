@@ -300,7 +300,7 @@ impl Session {
                     "index": index,
                     "name": inst.instance_name(),
                     "symbol": inst.symbol,
-                    "schematic": inst.props.get("schematic"),
+                    "schematic": ferroschem_core::instance_schematic_ref(&inst.symbol, &inst.props),
                 })
             })
             .collect();
@@ -316,7 +316,18 @@ impl Session {
             .get("text")
             .and_then(Value::as_str)
             .ok_or_else(|| EngineError::InvalidParams("missing string parameter `text`".into()))?;
-        let sym = ferroschem_format::parse_symbol(text)?;
+        let mut sym = ferroschem_format::parse_symbol_file(name, text)?;
+        if ferroschem_core::is_sheet_ref(name)
+            && let Some((stem, _)) = name.rsplit_once('.')
+        {
+            let sibling = format!("{stem}.sym");
+            self.ensure_symbol_loaded(&sibling);
+            if let Some(symbol) =
+                ferroschem_core::SymbolResolver::resolve_symbol(&self.resolver(), &sibling)
+            {
+                ferroschem_core::order_pins_like(&mut sym.pins, &symbol.pins);
+            }
+        }
         let pin_count = sym.pins.len();
         self.library.insert_symbol(name, sym);
         self.bump_revision();
@@ -574,6 +585,47 @@ mod tests {
     use ferroschem_core::{Point, Properties, Wire};
 
     use super::*;
+
+    #[test]
+    fn a_sheet_placed_as_a_symbol_has_its_ports_as_pins() -> Result<(), EngineError> {
+        // `amp` is placed as a sheet and as a symbol. Both calls must fit the one definition.
+        let sheet = "v {xschem version=3.4.8 file_version=1.2}\n\
+            C {opin.sym} 100 0 0 0 {name=p1 lab=Y}\nC {ipin.sym} -100 0 0 0 {name=p2 lab=A}\n";
+        let symbol = "v {xschem version=3.4.8 file_version=1.2}\n\
+            K {type=subcircuit format=\"@name @pinlist @symname\"}\n\
+            B 5 -22.5 -2.5 -17.5 2.5 {name=A dir=in name=p2}\n\
+            B 5 17.5 -2.5 22.5 2.5 {name=Y dir=out}\n";
+        let no_pins = "v {xschem version=3.4.8 file_version=1.2}\n\
+            K {type=subcircuit format=\"@name @pinlist @symname\"}\n";
+        let top = "v {xschem version=3.4.8 file_version=1.2}\n\
+            C {amp.sch} 0 0 0 0 {name=x1}\n\
+            C {tcleval([file join $here amp.sym])} 20 300 0 0 {name=x2}\n\
+            C {bare.sym} 0 600 0 0 {name=x3}\n\
+            N -150 0 -100 0 {lab=IN}\nN 100 0 150 0 {lab=OUT}\n\
+            N -50 300 0 300 {lab=IN}\nN 40 300 90 300 {lab=OUT}\n";
+        let mut s = Session::new();
+        s.execute("doc.load", &json!({ "name": "top.sch", "text": top }))?;
+        for (cmd, name, text) in [
+            ("lib.register_symbol", "amp.sym", symbol),
+            ("lib.register_symbol", "amp.sch", sheet),
+            ("lib.register_schematic", "amp.sch", sheet),
+            ("lib.register_symbol", "bare.sym", no_pins),
+            ("lib.register_schematic", "bare.sch", sheet),
+        ] {
+            s.execute(cmd, &json!({ "name": name, "text": text }))?;
+        }
+        let out = s.execute("netlist.spice", &json!({}))?;
+        let text = out.get("spice").and_then(Value::as_str).unwrap_or_default();
+        for line in [
+            "x1 IN OUT amp\n",
+            "x2 IN OUT amp\n",
+            ".subckt amp A Y\n",
+            ".subckt bare\n",
+        ] {
+            assert!(text.contains(line), "{line}{text}");
+        }
+        Ok(())
+    }
 
     #[test]
     fn counts_wires_through_a_command() -> Result<(), EngineError> {

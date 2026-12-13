@@ -15,6 +15,7 @@ Learn how schematic capture tools actually work under the hood.
 3. [Connectivity Extraction and Netlisting](./01-eda-and-xschem/03-connectivity-and-netlisting.md) — Physical wire/pin touching, isolated `X`-crossings, virtual labels, globals, ports, bus taps, and flat/hierarchical SPICE netlisting.
 4. [SPICE Simulation Analyses and Waveforms](./01-eda-and-xschem/04-spice-simulation-and-waveforms.md) — `.op`, `.dc`, `.ac` complex Bode phasors, `.tran` adaptive timesteps, trapezoidal RMS, and FerroWave's unified analog + digital dataset model.
 5. [Dual-Tier Behavioral & Compiled Custom Models](./01-eda-and-xschem/05-behavioral-and-compiled-models.md) — Portable SPICE `B`-source behavioral blocks, Verilog-A / OpenVAF / OSDI (`N` devices + `pre_osdi`), and native XSPICE `.cm` code models.
+6. [Layout and Physical Verification](./01-eda-and-xschem/06-layout-and-physical-verification.md) — Cells, layers and references in GDSII and Magic files, design rule checks, comparing it with the schematic, and why a check that did not finish is not a clean one.
 
 ### Part 2: Rust for FerroSchem (`02-rust-for-ferroschem/`)
 Learn Rust step-by-step through the exact patterns used in this repo.
@@ -93,6 +94,7 @@ Learn Rust step-by-step through the exact patterns used in this repo.
 93. [A Centred Toolbar and Menus as Data](./02-rust-for-ferroschem/73-a-centred-toolbar-and-menus-as-data.md) — Centring an `egui::Area` by its pivot, the first-frame sizing pass that claims clicks, keeping an open menu on top, menus described as data and drawn by the host, and `#[cfg(target_os)]` on modules, fields and statements.
 94. [A Status Bar and a Startup Layout](./02-rust-for-ferroschem/74-a-status-bar-and-a-startup-layout.md) — One set of draw functions shared by the floating pill and a bottom `TopBottomPanel`, and a startup policy applied once after the stored layout is restored, with "remember" as the choice that does nothing.
 95. [The Waveform Extras](./02-rust-for-ferroschem/75-the-waveform-extras.md) — Logic stored as change lists, a tagged serde enum for each pane's shape, sweep families read from run labels, hit tests kept in the data crate in plot pixels, in-place text editing with drafts in egui's temporary memory, and appending samples for live traces.
+96. [Reading Layout Files Safely](./02-rust-for-ferroschem/80-reading-layout-files-safely.md) — Records that borrow the file's bytes, hierarchy walks without recursion, saturating counts, culled arrays, and why a file that is cut short is always an error.
 
 ### Part 3: FerroSchem Architecture (`03-architecture/`)
 Learn how FerroSchem's engine, UI, and AI assistant fit together.

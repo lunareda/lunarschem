@@ -7,6 +7,7 @@ use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use ferroschem_files::AssetSearch;
 use ferroschem_ui_egui::{FerroSchemUi, SheetFile, parse_generator_ref};
 use serde_json::Value;
 
@@ -46,68 +47,10 @@ pub(crate) fn read_bounded_utf8(path: &Path) -> Result<String, String> {
     String::from_utf8(buf).map_err(|e| format!("file {} is not valid UTF-8: {e}", path.display()))
 }
 
-fn sym_extension_variants(path: &str) -> Vec<String> {
-    if let Some(stem) = path.strip_suffix(".sym") {
-        vec![format!("{stem}.fsym")]
-    } else if let Some(stem) = path.strip_suffix(".fsym") {
-        vec![format!("{stem}.sym")]
-    } else {
-        vec![format!("{path}.sym"), format!("{path}.fsym")]
-    }
-}
-
-fn find_asset_file(search_dirs: &[PathBuf], reference: &str) -> Option<PathBuf> {
-    let norm = reference.trim().replace('\\', "/");
-    let clean = norm.strip_prefix("./").unwrap_or(&norm);
-    if clean.is_empty()
-        || Path::new(clean)
-            .components()
-            .any(|c| matches!(c, std::path::Component::ParentDir))
-    {
-        return None;
-    }
-    let base = clean.rsplit('/').next().unwrap_or(clean);
-    if base.is_empty() || base == "." || base == ".." {
-        return None;
-    }
-
-    let rel_variants = sym_extension_variants(clean);
-    let base_variants = sym_extension_variants(base);
-
-    // Pass 1: exact relative path (plus extension variants) across all search directories.
-    for dir in search_dirs {
-        let direct = dir.join(clean);
-        if direct.is_file() {
-            return Some(direct);
-        }
-        for variant in &rel_variants {
-            let candidate = dir.join(variant);
-            if candidate.is_file() {
-                return Some(candidate);
-            }
-        }
-    }
-
-    // Pass 2: basename fallback across all search directories.
-    for dir in search_dirs {
-        let flat = dir.join(base);
-        if flat.is_file() {
-            return Some(flat);
-        }
-        for variant in &base_variants {
-            let candidate = dir.join(variant);
-            if candidate.is_file() {
-                return Some(candidate);
-            }
-        }
-    }
-    None
-}
-
 /// Load any referenced external symbol files found alongside the schematic or in `search_dirs`.
 pub(crate) fn autoload_referenced_symbols(
     ui: &mut FerroSchemUi,
-    search_dirs: &[PathBuf],
+    search_dirs: &AssetSearch,
     loaded_files: &mut BTreeSet<String>,
 ) -> Result<(), String> {
     let refs_val = ui
@@ -129,7 +72,7 @@ pub(crate) fn autoload_referenced_symbols(
             if !loaded_files.insert(format!("gen:{script_path}")) {
                 continue;
             }
-            let Some(path) = find_asset_file(search_dirs, &script_path) else {
+            let Some(path) = search_dirs.find(&script_path) else {
                 continue;
             };
             let Ok(text) = read_bounded_utf8(&path) else {
@@ -146,7 +89,7 @@ pub(crate) fn autoload_referenced_symbols(
         if !loaded_files.insert(format!("sym:{sym_ref}")) {
             continue;
         }
-        let Some(path) = find_asset_file(search_dirs, sym_ref) else {
+        let Some(path) = search_dirs.find(sym_ref) else {
             continue;
         };
         let Ok(text) = read_bounded_utf8(&path) else {
@@ -166,7 +109,7 @@ const MAX_HIERARCHY_PASSES: usize = 16;
 /// Each round loads what the sheets of the round before refer to.
 pub(crate) fn autoload_subcircuit_sheets(
     ui: &mut FerroSchemUi,
-    search_dirs: &[PathBuf],
+    search_dirs: &AssetSearch,
     loaded_files: &mut BTreeSet<String>,
 ) -> Result<(), String> {
     for _ in 0..MAX_HIERARCHY_PASSES {
@@ -196,7 +139,7 @@ pub(crate) fn autoload_subcircuit_sheets(
                     if loaded_files.contains(&format!("sch:{name}")) {
                         return None;
                     }
-                    find_asset_file(search_dirs, name).map(|path| (name.to_owned(), path))
+                    search_dirs.find(name).map(|path| (name.to_owned(), path))
                 });
             let Some((name, path)) = found else {
                 continue;
@@ -207,6 +150,10 @@ pub(crate) fn autoload_subcircuit_sheets(
             };
             ui.register_schematic_text(&name, &text)
                 .map_err(|e| format!("failed to register sheet `{}`: {e}", path.display()))?;
+            // Saved back to this file, never to one a later search finds.
+            ui.session
+                .sheet_sources
+                .insert(name.clone(), path.to_string_lossy().into_owned());
             loaded_any = true;
         }
         for symbol in names("symbols") {
@@ -219,7 +166,7 @@ pub(crate) fn autoload_subcircuit_sheets(
             if !loaded_files.insert(format!("sym:{sym_ref}")) {
                 continue;
             }
-            let Some(path) = find_asset_file(search_dirs, sym_ref) else {
+            let Some(path) = search_dirs.find(sym_ref) else {
                 continue;
             };
             let Ok(text) = read_bounded_utf8(&path) else {
@@ -236,48 +183,48 @@ pub(crate) fn autoload_subcircuit_sheets(
     Ok(())
 }
 
-/// Folders searched for the files a design at `path` refers to: its own
-/// folder, the project's library folders, then `lib_dirs`.
+/// Where to find the files a design at `path` refers to: the project's
+/// library folders, then `lib_dirs`, then the design's own folder, in xschem's
+/// order (see [`AssetSearch`]).
 pub(super) fn design_search_dirs(
     ui: &FerroSchemUi,
     path: &Path,
     lib_dirs: &[PathBuf],
-) -> Vec<PathBuf> {
+) -> AssetSearch {
     let start_dir = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    let mut search_dirs = vec![start_dir.to_path_buf()];
-    search_dirs.extend(ui.session.resolve_project_lib_dirs(start_dir));
-    search_dirs.extend(lib_dirs.iter().cloned());
-    search_dirs
+    let mut library = ui.session.resolve_project_lib_dirs(start_dir);
+    library.extend(lib_dirs.iter().cloned());
+    AssetSearch::new(Some(start_dir), &library)
 }
 
-/// The file a subcircuit sheet called `name` is saved to: the file found for
-/// that name as when loading, or else a new file of that name in the folder
-/// of `top_path`, the design being saved.
-fn sheet_file_path(
-    ui: &FerroSchemUi,
-    top_path: &Path,
-    lib_dirs: &[PathBuf],
-    name: &str,
-) -> Result<PathBuf, String> {
-    let search_dirs = design_search_dirs(ui, top_path, lib_dirs);
-    if let Some(found) = find_asset_file(&search_dirs, name) {
-        return Ok(found);
+/// The file a subcircuit sheet called `name` is saved to: the file it was
+/// loaded from, or else a new file of that name in the folder of `top_path`,
+/// the design being saved. It is never searched for again, because a search
+/// that now finds a library's file of that name would save over the library.
+fn sheet_file_path(ui: &FerroSchemUi, top_path: &Path, name: &str) -> Result<PathBuf, String> {
+    if let Some(loaded) = ui.session.sheet_sources.get(name) {
+        return Ok(PathBuf::from(loaded));
     }
     let norm = name.trim().replace('\\', "/");
-    let clean = norm.strip_prefix("./").unwrap_or(&norm);
+    let clean = norm.trim_start_matches("./");
     let relative = Path::new(clean);
     let plain = !clean.is_empty()
         && relative
             .components()
             .all(|c| matches!(c, std::path::Component::Normal(_)));
-    match search_dirs.first() {
-        Some(dir) if plain => Ok(dir.join(relative)),
-        _ => Err(format!(
+    let folder = top_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    if plain {
+        Ok(folder.join(relative))
+    } else {
+        Err(format!(
             "cannot tell where to save the subcircuit sheet `{name}`"
-        )),
+        ))
     }
 }
 
@@ -286,11 +233,10 @@ fn sheet_file_path(
 pub(super) fn write_sheet_files(
     ui: &FerroSchemUi,
     top_path: &Path,
-    lib_dirs: &[PathBuf],
     sheets: &[SheetFile],
 ) -> Result<(), String> {
     for sheet in sheets {
-        let path = sheet_file_path(ui, top_path, lib_dirs, &sheet.name)?;
+        let path = sheet_file_path(ui, top_path, &sheet.name)?;
         if path == top_path {
             return Err(format!(
                 "the subcircuit sheet `{}` would be saved over the design itself",

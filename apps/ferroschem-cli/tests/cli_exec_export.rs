@@ -656,5 +656,23 @@ fn netlist_cli_prefers_relative_subcircuit_paths_over_same_dir_basename()
     );
     let json_val: Value = serde_json::from_slice(&out.stdout)?;
     assert_eq!(json_val["subcircuits"], json!(["tb", "top"]));
+
+    // A bare file name finds its neighbours, and an instance with its own sheet is its own
+    // cell: sharing the symbol's name would simulate the wrong circuit.
+    let head = "v {xschem version=3.4.8 file_version=1.2}\nG {}\nK {}\nV {}\nS {}\nE {}\n";
+    fs::write(sub_dir.join("top_b.sch"), head)?;
+    fs::write(
+        sub_dir.join("two.sch"),
+        format!(
+            "{head}C {{top.sym}} 0 0 0 0 {{name=x1}}\nC {{top.sym}} 0 90 0 0 {{name=x2 schematic=@symname\\\\_b.sch}}\nC {{top.sym}} 0 180 0 0 {{name=x3 schematic=gone.sch}}\n"
+        ),
+    )?;
+    let out = Command::new(cli_bin())
+        .current_dir(&sub_dir)
+        .args(["netlist", "two.sch", "--json"])
+        .output()?;
+    let two: Value = serde_json::from_slice(&out.stdout)?;
+    assert_eq!(two["subcircuits"], json!(["top", "top_b", "gone"]));
+    assert!(two["diagnostics"].to_string().contains("gone.sch"));
     Ok(())
 }

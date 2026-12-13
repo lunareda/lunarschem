@@ -23,7 +23,9 @@ use crate::hdl::{
     is_hdl_non_element_symbol, sanitize_hdl_ident, split_bus_name, split_verilog_type_and_delay,
 };
 use crate::spice::MAX_SUBCKT_DEPTH;
-use crate::spice_format::{eval_inline_if_needed, is_truthy, symbol_cell_name};
+use crate::spice_format::{
+    eval_inline_if_needed, instance_symbol_ref, is_truthy, symbol_cell_name,
+};
 use crate::verilog_format::{
     VerilogFormatConfig, VerilogPortDecl, emit_verilog_module_header, extract_verilog_params,
     format_verilog_instance, is_pin_verilog_ignored,
@@ -556,7 +558,8 @@ fn emit_subcircuit_recursive(
         .map(parse_template_props)
         .unwrap_or_default();
     let verilog_prefix = sym.props.get("verilogprefix").map(str::trim).unwrap_or("");
-    let raw_cell = symbol_cell_name(&inst.symbol);
+    let symbol_ref = instance_symbol_ref(inst);
+    let raw_cell = symbol_cell_name(&symbol_ref);
     let mod_name = sanitize_hdl_ident(&format!("{verilog_prefix}{raw_cell}"));
 
     if state.active_stack.iter().any(|s| s == &mod_name) {

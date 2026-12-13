@@ -1,0 +1,16 @@
+[package]
+name = "ferroschem-verify"
+description = "DRC, LVS and parasitic extraction through Magic, KLayout and Netgen: run preparation, isolated runner and report parsers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ferroschem-layout-view.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

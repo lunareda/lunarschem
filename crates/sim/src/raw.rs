@@ -12,8 +12,14 @@ use ferroschem_waveform::WaveformDataset;
 use crate::SimError;
 use crate::raw_stream::{RawLoadOptions, parse_raw_reader};
 
-/// Maximum `.raw` byte buffer accepted by [`parse_raw_bytes`] (64 MiB).
-pub const MAX_RAW_BYTES: usize = 64 * 1024 * 1024;
+/// Maximum `.raw` byte buffer accepted by [`parse_raw_bytes`]: 512 MiB, and 64 MiB in a browser.
+/// A phase-locked loop over a few microseconds already fills 80 MB.
+pub const MAX_RAW_BYTES: usize = if cfg!(target_arch = "wasm32") {
+    64
+} else {
+    512
+} * 1024
+    * 1024;
 
 /// Parse an `ngspice` Binary or ASCII `.raw` byte buffer into a [`WaveformDataset`].
 pub fn parse_raw_bytes(bytes: &[u8]) -> Result<WaveformDataset, SimError> {
@@ -30,7 +36,7 @@ pub fn parse_raw_bytes_with_options(
     }
     if (bytes.len() as u64) > opts.max_bytes {
         return Err(SimError::LimitExceeded(
-            ".raw payload exceeds MAX_RAW_BYTES",
+            "the result file is too large: save fewer signals or simulate a shorter time",
         ));
     }
     parse_raw_reader(Cursor::new(bytes), opts)

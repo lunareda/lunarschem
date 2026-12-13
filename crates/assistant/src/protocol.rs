@@ -127,7 +127,8 @@ pub fn is_assistant_allowed_command(command_id: &str) -> bool {
             | "edit.history.goto"
             | "sim.veriloga.compile"
             | "sim.xspice.compile"
-    )
+            | "layout.load"
+    ) && !command_id.starts_with("verify.")
 }
 
 /// Resolve an underscore tool name (`sch_wire_add`) or dotted id (`sch.wire.add`)
@@ -573,6 +574,8 @@ mod tests {
             "edit.undo",
             "sim.veriloga.compile",
             "sim.xspice.compile",
+            "layout.load",
+            "verify.drc.magic",
         ] {
             assert!(
                 !tools.iter().any(|t| t.command_id == forbidden),

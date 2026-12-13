@@ -32,7 +32,8 @@ pub mod props;
 pub mod resolver;
 
 pub use document::{
-    DEFAULT_PIN_SIZE, Document, Instance, Pin, PinDirection, Schematic, Symbol, Wire,
+    DEFAULT_PIN_SIZE, Document, Instance, LIVE_WIRE_LABEL, Pin, PinDirection, Schematic, Symbol,
+    Wire, sim_pin_number, sim_pin_order,
 };
 pub use eval::{EvalContext, InlineEvaluator};
 pub use geometry::{Point, Rotation, transform_symbol_point};
@@ -40,5 +41,6 @@ pub use graphics::{Arc, Graphics, LayerRole, Line, Polygon, Rect, Text};
 pub use props::{Properties, Property, parse_template_props};
 pub use resolver::{
     EmptyResolver, MemoryLibrary, SubcircuitTarget, SymbolResolver, expand_generator_ref,
-    is_generator_ref, parse_generator_ref, resolve_instance_symbol, resolve_subcircuit_sheet,
+    instance_schematic_ref, is_generator_ref, is_sheet_ref, order_pins_like, parse_generator_ref,
+    resolve_instance_symbol, resolve_subcircuit_sheet, sheet_pins, static_symbol_ref,
 };

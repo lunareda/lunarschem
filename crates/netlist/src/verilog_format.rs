@@ -20,7 +20,7 @@ use crate::hdl::{
     split_verilog_type_and_delay,
 };
 use crate::spice_format::{
-    basename, eval_inline_if_needed, is_truthy, resolve_prop, symbol_cell_name,
+    basename, eval_inline_if_needed, instance_symbol_ref, is_truthy, resolve_prop, symbol_cell_name,
 };
 
 const MAX_TOKEN_RECURSION: usize = 8;
@@ -356,7 +356,8 @@ fn format_verilog_module_inst<'e>(
     }
 
     let verilog_prefix = sym.props.get("verilogprefix").map(str::trim).unwrap_or("");
-    let cell = symbol_cell_name(&inst.symbol);
+    let symbol_ref = instance_symbol_ref(inst);
+    let cell = symbol_cell_name(&symbol_ref);
     let mod_name = sanitize_hdl_ident(&format!("{verilog_prefix}{cell}"));
 
     // Collect parameter overrides: instance properties that exist in symbol `template=`,
@@ -764,11 +765,15 @@ fn resolve_verilog_token(
             return;
         }
         "symname" => {
-            out.push_str(&sanitize_hdl_ident(symbol_cell_name(&ctx.inst.symbol)));
+            out.push_str(&sanitize_hdl_ident(symbol_cell_name(&instance_symbol_ref(
+                ctx.inst,
+            ))));
             return;
         }
         "symname_ext" => {
-            out.push_str(&sanitize_hdl_ident(basename(&ctx.inst.symbol)));
+            out.push_str(&sanitize_hdl_ident(basename(&instance_symbol_ref(
+                ctx.inst,
+            ))));
             return;
         }
         "schname" => {

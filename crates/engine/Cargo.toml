@@ -9,11 +9,13 @@ rust-version.workspace = true
 [dependencies]
 ferroschem-core.workspace = true
 ferroschem-waveform.workspace = true
+ferroschem-layout-view.workspace = true
 ferroschem-format.workspace = true
 ferroschem-netlist.workspace = true
 ferroschem-render.workspace = true
 ferroschem-script.workspace = true
 ferroschem-sim.workspace = true
+ferroschem-verify.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 regex-lite.workspace = true

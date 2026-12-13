@@ -291,7 +291,8 @@ pub fn discover_pdk_spiceinit_checked(
         }
         for candidate in [".spiceinit", "spinit"] {
             let path = dir.join(candidate);
-            if path.is_file() {
+            // An empty file says nothing, and must not hide the one of another PDK.
+            if path.metadata().is_ok_and(|m| m.is_file() && m.len() > 0) {
                 return Ok(Some((path, dir.to_path_buf())));
             }
         }
@@ -733,6 +734,22 @@ osdi 'rel/r3_cmc.osdi'
         assert!(!ihp.wasm_text.contains("osdi"));
         assert_eq!(ihp.osdi_libs.len(), 2);
         assert_eq!(ihp.diagnostics.len(), 2);
+        Ok(())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn an_empty_start_up_file_does_not_hide_the_next_one() -> std::io::Result<()> {
+        let root = std::env::temp_dir().join(format!("ferroschem-init-{}", std::process::id()));
+        let dirs = ["a", "b"].map(|d| root.join(d));
+        for (dir, text) in dirs.iter().zip(["", "set ngbehavior=hsa\n"]) {
+            std::fs::create_dir_all(dir)?;
+            std::fs::write(dir.join(".spiceinit"), text)?;
+        }
+        let names = dirs.each_ref().map(|d| d.display().to_string());
+        let found = discover_pdk_spiceinit_checked(&names, None);
+        std::fs::remove_dir_all(&root)?;
+        assert!(matches!(found, Ok(Some((_, dir))) if dir.ends_with("b")));
         Ok(())
     }
 

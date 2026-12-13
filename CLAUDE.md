@@ -50,9 +50,10 @@ with `SPDX-License-Identifier: GPL-3.0-or-later`. Not affiliated with xschem or 
 
 ## Layout (layers enforced by `cargo xtask layers`)
 - L0 `crates/core`: data model (documents, symbols, geometry). Also L0: `crates/waveform`,
-  `crates/files` (safe file replacement for the native hosts).
+  `crates/files` (safe file replacement for the native hosts), `crates/layout-view` (GDSII, Magic and
+  KLayout readers).
 - L1 `crates/format` (xschem and native readers/writers), `crates/netlist`, `crates/render`;
-  also `crates/sim`, `crates/script`.
+  also `crates/sim`, `crates/script`, `crates/verify` (DRC, LVS and extraction runs).
 - L2 `crates/engine`: `Session`, the command registry (`registry.rs`) and dispatch (`lib.rs`),
   history/undo, hierarchy (`sheet.rs`), requests for the app such as a layout reset (`host.rs`).
 - L3 `crates/mcp`, `crates/assistant`: headless adapters over the engine.
