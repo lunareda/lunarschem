@@ -8,7 +8,7 @@ use std::path::Path;
 use egui::{RichText, Ui};
 use ferroschem_core::Point;
 use ferroschem_sim::{AcSweepKind, AnalysisMode, CornerSpec, PrepareDiagnostic};
-use ferroschem_waveform::format_si;
+use ferrowave::format_si;
 use serde_json::{Value, json};
 
 use crate::app::FerroSchemUi;
@@ -586,7 +586,7 @@ impl FerroSchemUi {
     }
 }
 
-pub(crate) fn format_dataset_status(dataset: &ferroschem_waveform::WaveformDataset) -> String {
+pub(crate) fn format_dataset_status(dataset: &ferrowave::WaveformDataset) -> String {
     match dataset.plots.as_slice() {
         [] => "completed".to_owned(),
         [only] => format!("{} ({} pts)", only.plot_name, only.point_count()),

@@ -10,7 +10,7 @@ use std::io::BufRead;
 
 use ferroschem_engine::{Session, base64};
 use ferroschem_sim::RawLoadOptions;
-use ferroschem_waveform::resolve_trace_signal;
+use ferrowave::resolve_trace_signal;
 use serde_json::json;
 
 use crate::app::FerroSchemUi;

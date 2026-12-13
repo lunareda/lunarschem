@@ -18,7 +18,7 @@ use ferroschem_sim::{
 };
 #[cfg(not(target_arch = "wasm32"))]
 use ferroschem_sim::{MAX_SPICEINIT_BYTES, discover_pdk_spiceinit_checked};
-use ferroschem_waveform::{MAX_PLOTS_PER_DATASET, Plot, WaveformDataset};
+use ferrowave::{MAX_PLOTS_PER_DATASET, Plot, WaveformDataset};
 use serde_json::{Value, json};
 
 use crate::library::{SessionResolver, builtin_fundamentals};

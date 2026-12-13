@@ -2,7 +2,7 @@
 //! Auto-height cursor HUD strip and collapsible `Signals | Stats` side drawer for FerroWave.
 
 use egui::RichText;
-use ferroschem_waveform::{
+use ferrowave::{
     SignalData, WaveformDataset, analyze_bode, compute_stats, evaluate_cursors,
     evaluate_multi_plot_cursors, format_si, resolve_trace_signal,
 };
@@ -12,7 +12,7 @@ use crate::app::types::ShellLayoutSnapshot;
 use crate::components::search_box::SearchBox;
 use crate::style::theme::UiTheme;
 use crate::style::typography::{section_heading_style, small_mono_font_id};
-use crate::waveform::drawer_analysis::{
+use crate::waveform::analysis::drawer::{
     TabCtx, show_cursors_tab, show_measure_tab, show_notes_tab, show_spectrum_tab,
 };
 use crate::waveform::state::{WaveformSideTab, WaveformUiState};
@@ -173,7 +173,7 @@ pub(crate) fn show_drawer_tab(
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
     dataset: &WaveformDataset,
-    plot: &ferroschem_waveform::Plot,
+    plot: &ferrowave::Plot,
     tab: WaveformSideTab,
     drawer_w: f32,
     drawer_h: f32,
@@ -222,8 +222,9 @@ pub(crate) fn show_drawer_tab(
             show_measurements_drawer(&ui_state.waveform_ui, ui, theme, dataset, drawer_h);
         }
         tab => {
+            let chrome = super::wave_chrome(theme);
             let ctx = TabCtx {
-                theme,
+                theme: &chrome,
                 dataset,
                 width: drawer_w,
                 height: drawer_h,

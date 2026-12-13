@@ -19,7 +19,7 @@ ferroschem-verify.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
-ferroschem-waveform.workspace = true
+ferrowave.workspace = true
 
 [lints]
 workspace = true

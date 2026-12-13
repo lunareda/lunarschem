@@ -7,7 +7,8 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-ferroschem-waveform.workspace = true
+ferrowave.workspace = true
+ferrowave-raw.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 

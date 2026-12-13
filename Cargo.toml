@@ -13,7 +13,6 @@ authors = ["FerroSchem contributors"]
 [workspace.dependencies]
 # internal
 ferroschem-core = { path = "crates/core" }
-ferroschem-waveform = { path = "crates/waveform" }
 ferroschem-files = { path = "crates/files" }
 ferroschem-layout-view = { path = "crates/layout-view" }
 ferroschem-format = { path = "crates/format" }
@@ -26,6 +25,11 @@ ferroschem-engine = { path = "crates/engine" }
 ferroschem-mcp = { path = "crates/mcp" }
 ferroschem-assistant = { path = "crates/assistant" }
 ferroschem-ui-egui = { path = "crates/ui-egui" }
+
+# FerroWave (its own repository), pinned to a release tag
+ferrowave = { git = "https://github.com/ferro-eda/ferrowave.git", tag = "v0.1.0" }
+ferrowave-raw = { git = "https://github.com/ferro-eda/ferrowave.git", tag = "v0.1.0" }
+ferrowave-egui = { git = "https://github.com/ferro-eda/ferrowave.git", tag = "v0.1.0" }
 
 # foundation
 thiserror = "2"

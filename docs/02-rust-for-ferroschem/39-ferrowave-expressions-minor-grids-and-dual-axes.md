@@ -1,7 +1,9 @@
 # Chapter 39 — FerroWave Expressions, Minor Grids, and Dual Axes
 
+> **Where this code lives now:** the waveform crates moved to their own repository, `ferro-eda/ferrowave`, and FerroSchem uses them as a git dependency pinned to a release tag ([chapter 77](./77-ferrowave-as-a-pinned-git-dependency.md)). File paths below are as they were when this chapter was written. In FerroWave, `crates/waveform` is `crates/ferrowave` and the viewer widget is `crates/ferrowave-egui`, each with its files grouped into folders.
+
 > **Milestone:** M8 — Teaching Phase 4B.1 (`crates/waveform`)  
-> **Key files:** [`crates/waveform/src/units.rs`](../../crates/waveform/src/units.rs), [`expr.rs`](../../crates/waveform/src/expr.rs), [`expr_eval.rs`](../../crates/waveform/src/expr_eval.rs), [`spec.rs`](../../crates/waveform/src/spec.rs), [`layout.rs`](../../crates/waveform/src/layout.rs), [`layout_project.rs`](../../crates/waveform/src/layout_project.rs), [`render.rs`](../../crates/waveform/src/render.rs)
+> **Key files:** [`crates/waveform/src/units.rs`](https://github.com/ferro-eda/ferrowave/blob/v0.1.0/crates/ferrowave/src/model/units.rs), [`expr.rs`](https://github.com/ferro-eda/ferrowave/blob/v0.1.0/crates/ferrowave/src/expr/mod.rs), [`expr_eval.rs`](https://github.com/ferro-eda/ferrowave/blob/v0.1.0/crates/ferrowave/src/expr/eval.rs), [`spec.rs`](https://github.com/ferro-eda/ferrowave/blob/v0.1.0/crates/ferrowave/src/spec.rs), [`layout.rs`](https://github.com/ferro-eda/ferrowave/blob/v0.1.0/crates/ferrowave/src/layout/mod.rs), [`layout_project.rs`](https://github.com/ferro-eda/ferrowave/blob/v0.1.0/crates/ferrowave/src/layout/project.rs), [`render.rs`](https://github.com/ferro-eda/ferrowave/blob/v0.1.0/crates/ferrowave/src/render/mod.rs)
 
 ---
 

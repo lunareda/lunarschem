@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use ferroschem_engine::base64;
 use ferroschem_sim::{NativeNgspiceBackend, parse_raw_bytes};
-use ferroschem_waveform::{SignalData, analyze_bode};
+use ferrowave::{SignalData, analyze_bode};
 use serde_json::{Value, json};
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);

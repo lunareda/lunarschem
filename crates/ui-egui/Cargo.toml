@@ -13,7 +13,8 @@ ferroschem-core.workspace = true
 ferroschem-engine.workspace = true
 ferroschem-render.workspace = true
 ferroschem-sim.workspace = true
-ferroschem-waveform.workspace = true
+ferrowave.workspace = true
+ferrowave-egui.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

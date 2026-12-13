@@ -2,7 +2,7 @@
 //! Searchable, grouped DC Operating Point (`.op`) table view for FerroWave.
 
 use egui::{Align, Layout, RichText};
-use ferroschem_waveform::{Plot, Signal, SignalData, format_si};
+use ferrowave::{Plot, Signal, SignalData, format_si};
 
 use crate::app::FerroSchemUi;
 use crate::app::types::ShellLayoutSnapshot;

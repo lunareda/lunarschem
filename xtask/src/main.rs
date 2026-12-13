@@ -12,9 +12,9 @@ mod ui_guard;
 mod web;
 
 /// (crate dir, layer). A crate may only depend on ferroschem crates of a lower layer.
+/// The FerroWave crates come from their own repository and keep their own rules there.
 const LAYERS: &[(&str, u8)] = &[
     ("core", 0),
-    ("waveform", 0),
     ("files", 0),
     ("layout-view", 0),
     ("format", 1),
@@ -28,7 +28,9 @@ const LAYERS: &[(&str, u8)] = &[
     ("assistant", 3),
     ("ui-egui", 4),
 ];
-const UI_DEPS: &[&str] = &["egui", "eframe", "winit", "wgpu", "rfd"];
+/// UI crates only the app layer may use. The FerroWave viewer widget draws with egui,
+/// so it counts as one; the FerroWave dataset and reader crates may be used anywhere.
+const UI_DEPS: &[&str] = &["egui", "eframe", "winit", "wgpu", "rfd", "ferrowave-egui"];
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();

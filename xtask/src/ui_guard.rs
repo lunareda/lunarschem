@@ -3,8 +3,8 @@
 //! components and theme tokens instead of raw egui windows, areas or colours.
 //!
 //! Allowed without a marker: `components/` and `style/` (where the components and
-//! theme live), the schematic canvas (`canvas/`) and the waveform plot painter,
-//! whose colours come from the canvas and trace palettes, not the UI theme. Anywhere
+//! theme live) and the schematic canvas (`canvas/`). The waveform widget comes from
+//! the FerroWave repository and takes its chrome colours from the host. Anywhere
 //! else a line may carry `ui-components: allow` with a short reason. Test modules
 //! (everything after `#[cfg(test)]`) are skipped.
 use std::{
@@ -15,7 +15,7 @@ use std::{
 
 const ROOT: &str = "crates/ui-egui/src";
 const ALLOW_MARKER: &str = "ui-components: allow";
-const ALLOWED_PREFIXES: &[&str] = &["components/", "style/", "canvas/", "waveform/paint.rs"];
+const ALLOWED_PREFIXES: &[&str] = &["components/", "style/", "canvas/"];
 const RAW_PATTERNS: &[&str] = &[
     "Window::new(",
     "Area::new(",

@@ -3,7 +3,7 @@
 //! `ngspice` Binary/ASCII `.raw` parser, and native subprocess runner.
 //!
 //! Layer `L1` (`wasm32`-clean except for [`native`]). Depends only on `L0`
-//! [`ferroschem_waveform`] so `L2 ferroschem-engine` can wire netlisting and
+//! [`ferrowave`] so `L2 ferroschem-engine` can wire netlisting and
 //! simulation cleanly without any `L1 -> L1` dependency.
 #![deny(
     clippy::unwrap_used,
@@ -26,7 +26,6 @@ pub mod native;
 pub mod openvaf;
 pub mod osdi_fsym;
 pub mod raw;
-pub mod raw_stream;
 pub mod spiceinit;
 pub mod veriloga;
 #[cfg(not(target_arch = "wasm32"))]
@@ -55,12 +54,12 @@ pub use native::{NativeNgspiceBackend, validate_sandbox_includes};
 #[cfg(not(target_arch = "wasm32"))]
 pub use openvaf::{CompiledOsdi, OpenVafCompiler, OpenVafConfig};
 pub use osdi_fsym::{generate_osdi_fsym, sha256_hex, veriloga_cache_key};
-pub use raw::{MAX_RAW_BYTES, parse_raw_bytes, parse_raw_bytes_with_options};
 #[cfg(not(target_arch = "wasm32"))]
-pub use raw_stream::parse_raw_file;
-pub use raw_stream::{
-    DEFAULT_DOWNSAMPLE_MAX_POINTS, MAX_STREAM_RAW_BYTES, MAX_STREAM_SOURCE_POINTS, RawLoadOptions,
-    RawPlotHeaderSummary, inspect_raw_reader, parse_raw_reader,
+pub use raw::parse_raw_file;
+pub use raw::{
+    DEFAULT_DOWNSAMPLE_MAX_POINTS, MAX_RAW_BYTES, MAX_STREAM_RAW_BYTES, MAX_STREAM_SOURCE_POINTS,
+    RawError, RawLoadOptions, RawPlotHeaderSummary, inspect_raw_reader, parse_raw_bytes,
+    parse_raw_bytes_with_options, parse_raw_reader,
 };
 pub use spiceinit::{
     MAX_SPICEINIT_BYTES, MAX_SPICEINIT_LINES, SanitizedSpiceInit, build_spiceinit,
@@ -97,5 +96,5 @@ pub enum SimError {
     #[error("simulation stopped at its time limit of {} s; a higher limit lets it finish", *timeout_ms as f64 / 1000.0)]
     Timeout { timeout_ms: u64 },
     #[error("waveform error: {0}")]
-    Waveform(#[from] ferroschem_waveform::WaveformError),
+    Waveform(#[from] ferrowave::WaveformError),
 }

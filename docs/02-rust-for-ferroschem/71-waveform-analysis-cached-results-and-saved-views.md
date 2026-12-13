@@ -1,5 +1,7 @@
 # Chapter 71: Waveform Analysis, Cached Results and Saved Views
 
+> **Where this code lives now:** the waveform crates moved to their own repository, `ferro-eda/ferrowave`, and FerroSchem uses them as a git dependency pinned to a release tag ([chapter 77](./77-ferrowave-as-a-pinned-git-dependency.md)). File paths below are as they were when this chapter was written. In FerroWave, `crates/waveform` is `crates/ferrowave` and the viewer widget is `crates/ferrowave-egui`, each with its files grouped into folders.
+
 Phase 8 of [the UI components plan](../../plan/ui-components-plan.md) turned the waveform viewer into a
 tool for daily analysis: cursors that snap, saved measurements, a spectrum with distortion, notes on the
 plot and a view that comes back with the design. This chapter walks through the Rust ideas behind it.

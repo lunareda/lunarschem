@@ -1,5 +1,7 @@
 # SPICE Simulation Analyses and Waveforms
 
+> **Where this code lives now:** the waveform crates moved to their own repository, `ferro-eda/ferrowave`, and FerroSchem uses them as a git dependency pinned to a release tag ([chapter 77](../02-rust-for-ferroschem/77-ferrowave-as-a-pinned-git-dependency.md)). File paths below are as they were when this chapter was written. In FerroWave, `crates/waveform` is `crates/ferrowave` and the viewer widget is `crates/ferrowave-egui`, each with its files grouped into folders.
+
 In Milestone M8 we go from drawing and netlisting circuits to **simulating** them with `ngspice` and inspecting the resulting waveforms. Before writing any SPICE parser or UI widget, it helps to understand what each SPICE analysis produces and why waveforms behave differently from static spreadsheets.
 
 ---
