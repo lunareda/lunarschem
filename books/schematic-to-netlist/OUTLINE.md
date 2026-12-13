@@ -4,7 +4,7 @@ How a program turns a drawing into a circuit. The reader knows basic Rust and ne
 beyond "a transistor has three or four terminals". The book stands alone: it names no project,
 file or module, and repeats the little geometry it needs.
 
-One circuit runs through the book, an inverter drawn in chapter 2. It becomes a block in chapter 7
+One circuit runs through the book, an inverter introduced in chapter 1. It becomes a block in chapter 7
 and a ring oscillator in chapter 8, and it gets a layout in chapter 11.
 
 | # | Chapter | Question it answers |

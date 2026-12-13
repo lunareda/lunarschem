@@ -26,7 +26,11 @@ BOOK = Book(
     modified="2026-12-13T08:00:00Z",
     make_figures=make_figures.main,
     chapters=[
+        ("ch01", "01_drawing_is_not_a_circuit.html", "1. A Drawing Is Not a Circuit"),
         ("ch02", "02_when_wires_touch.html", "2. When Do Two Wires Touch?"),
+        ("ch03", "03_touching_to_nets.html", "3. From Touching to Nets"),
+        ("ch04", "04_names.html", "4. Names"),
+        ("ch05", "05_symbols_and_parameters.html", "5. Symbols and Parameters"),
         ("answers", "90_answers.html", "Appendix: Answers"),
     ],
 )

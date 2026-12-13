@@ -11,7 +11,7 @@
 <p><strong>Two wires are connected if an end of one lies on the other.</strong></p>
 
 <figure>
-  <img class="diagram" src="../images/fig01_touch_cases.png" alt="Six pairs of wires: a corner, a T, two ends on a third wire and an overlap are connected; a crossing and a near miss are not"/>
+  <img class="diagram" src="../images/ch02_touch_cases.png" alt="Six pairs of wires: a corner, a T, two ends on a third wire and an overlap are connected; a crossing and a near miss are not"/>
   <figcaption>Figure 2.1: The ends of the wires are marked with circles. In each connected case, at least one circle lies on another wire. In the near miss, the gap is drawn much larger than it would be in practice.</figcaption>
 </figure>
 
@@ -99,11 +99,11 @@ pub fn on_wire(p: Point, w: Wire) -&gt; bool {
 
 <p>Wires lead to parts, and a part is connected at its pins. A pin is a point, so there is nothing new to work out. It is connected to a wire if it lies on it, at the end or in the middle, and to another pin if the two are in the same place.</p>
 
-<p>The pin's position does need a step first. It is stored relative to the symbol, and has to be moved to where the part was placed, after mirroring and turning it if the part was. Here is a small circuit that we will use for the rest of the book.</p>
+<p>The pin's position does need a step first. It is stored relative to the symbol, and has to be moved to where the part was placed, after mirroring and turning it if the part was. Here is the inverter from Chapter 1 again, this time with its coordinates.</p>
 
 <figure>
-  <img class="diagram" src="../images/fig02_inverter.png" alt="An inverter with two transistors, four numbered wires, a supply symbol and a ground symbol, with every pin marked"/>
-  <figcaption>Figure 2.2: An inverter, with its four wires numbered from 0. Squares are pins.</figcaption>
+  <img class="diagram" src="../images/ch02_inverter.png" alt="An inverter with two transistors, four numbered wires, a supply symbol and a ground symbol, with every pin marked"/>
+  <figcaption>Figure 2.2: The inverter, with its four wires numbered from 0. Squares are pins.</figcaption>
 </figure>
 
 <p>Both transistor symbols have their gate at <code>(−20, 0)</code> and the two other pins at <code>(20, −30)</code> and <code>(20, 30)</code>. The upper transistor is placed at <code>(100, 60)</code>, so its gate is at <code>(80, 60)</code>. The lower one is at <code>(100, 140)</code> and its gate is at <code>(80, 140)</code>. Wire 0 runs from one gate to the other.</p>
@@ -134,7 +134,7 @@ pub fn on_wire(p: Point, w: Wire) -&gt; bool {
 <p>Suppose the wires are sorted by their left edge. Take the first one and go through those after it, testing each. As soon as you come to a wire that starts to the right of where the first one ends, you can stop. It can't touch, and neither can any of the wires behind it, because they start even further to the right.</p>
 
 <figure>
-  <img class="diagram" src="../images/fig03_sweep.png" alt="The four wires of the inverter shown as ranges along x, sorted by their left edge"/>
+  <img class="diagram" src="../images/ch02_sweep.png" alt="The four wires of the inverter shown as ranges along x, sorted by their left edge"/>
   <figcaption>Figure 2.3: The wires of the inverter, each as the range of x that it covers. Wires 0 and 2 are upright and cover a single value.</figcaption>
 </figure>
 

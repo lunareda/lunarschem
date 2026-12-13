@@ -13,12 +13,10 @@
 <polyline points="310.40,404.20 352.00,404.20 352.00,451.00" fill="none" stroke="#000000" stroke-width="2.5" stroke-linejoin="round" opacity="1"/>
 <line x1="352.00" y1="87.00" x2="352.00" y2="63.60" stroke="#000000" stroke-width="2.5" stroke-linecap="round"/>
 <line x1="326.00" y1="63.60" x2="378.00" y2="63.60" stroke="#000000" stroke-width="3" stroke-linecap="round"/>
-<text x="386.00" y="68.60" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#000000" text-anchor="start">supply</text>
 <line x1="352.00" y1="451.00" x2="352.00" y2="469.20" stroke="#000000" stroke-width="2.5" stroke-linecap="round"/>
 <line x1="326.00" y1="469.20" x2="378.00" y2="469.20" stroke="#000000" stroke-width="2.5" stroke-linecap="round"/>
 <line x1="336.40" y1="479.60" x2="367.60" y2="479.60" stroke="#000000" stroke-width="2.5" stroke-linecap="round"/>
 <line x1="346.80" y1="490.00" x2="357.20" y2="490.00" stroke="#000000" stroke-width="2.5" stroke-linecap="round"/>
-<text x="386.00" y="474.20" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#000000" text-anchor="start">ground</text>
 <line x1="248.00" y1="165.00" x2="248.00" y2="373.00" stroke="#0066CC" stroke-width="4" stroke-linecap="round"/>
 <line x1="144.00" y1="269.00" x2="248.00" y2="269.00" stroke="#0066CC" stroke-width="4" stroke-linecap="round"/>
 <line x1="352.00" y1="243.00" x2="352.00" y2="295.00" stroke="#0066CC" stroke-width="4" stroke-linecap="round"/>
@@ -31,6 +29,8 @@
 <rect x="243.00" y="160.00" width="10.00" height="10.00" rx="0" fill="#CC1A1A" stroke="#CC1A1A" stroke-width="0"/>
 <rect x="347.00" y="82.00" width="10.00" height="10.00" rx="0" fill="#CC1A1A" stroke="#CC1A1A" stroke-width="0"/>
 <rect x="347.00" y="290.00" width="10.00" height="10.00" rx="0" fill="#CC1A1A" stroke="#CC1A1A" stroke-width="0"/>
+<text x="385.80" y="68.80" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#000000" text-anchor="start">supply</text>
+<text x="385.80" y="474.40" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#000000" text-anchor="start">ground</text>
 <text x="240.20" y="217.00" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#0066CC" text-anchor="end">wire 0</text>
 <text x="190.80" y="258.60" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#0066CC" text-anchor="middle">wire 1</text>
 <text x="362.40" y="248.20" font-family="Helvetica, Arial, sans-serif" font-size="15" font-weight="bold" fill="#0066CC" text-anchor="start">wire 2</text>
