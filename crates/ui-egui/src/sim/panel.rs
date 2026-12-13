@@ -378,6 +378,10 @@ impl FerroSchemUi {
             self.platform_requests
                 .push(PlatformRequest::CancelSimulation { run_id });
             self.sim_ui.status = SimRunStatus::Idle;
+            self.toasts.push(
+                crate::components::toast::Severity::Info,
+                "Simulation stopped. Nothing new was loaded.",
+            );
         }
     }
 
@@ -945,6 +949,9 @@ fn show_settings_and_status(
     });
 }
 
+/// Shortest the log or deck preview gets.
+const LOG_MIN_HEIGHT: f32 = 170.0;
+
 /// The text preview takes the height left in view and grows with its content.
 fn show_log_or_deck(
     ui_state: &FerroSchemUi,
@@ -977,7 +984,8 @@ fn show_log_or_deck(
         return;
     };
     let visible = ui.clip_rect().bottom() - ui.cursor().top() - 20.0;
-    let height = visible.clamp(90.0, 2400.0);
+    // At least about ten lines: the card scrolls to show them in a low window.
+    let height = visible.clamp(LOG_MIN_HEIGHT, 2400.0);
     let preview = CodeView::new(id, code_font_id(ui))
         .height(height)
         .show_read_only(ui, theme, text, None);

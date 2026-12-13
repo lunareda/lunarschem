@@ -392,7 +392,8 @@ pub(crate) fn show_spectrum_tab(
     );
     for h in spectrum.harmonics.iter().take(6) {
         text.push_str(&format!(
-            "\nH{} {}  {}  {:.1} dBc",
+            // A non-breaking space keeps "dBc" on its number's line.
+            "\nH{} {}  {}  {:.1}\u{a0}dBc",
             h.order,
             format_si(h.frequency, "Hz", 3),
             format_si(h.amplitude, &unit, 3),

@@ -7,7 +7,7 @@ use ferroschem_waveform::{WaveformDataset, render_multi_plot_png, render_multi_p
 
 use crate::app::FerroSchemUi;
 use crate::app::tabs::suggested_netlist_name;
-use crate::app::types::{NetlistExportFormat, ShellLayoutSnapshot};
+use crate::app::types::{NetlistExportFormat, ShellLayoutSnapshot, SimRunStatus};
 use crate::components::panel::{PanelFrame, PanelView, SlotRoom, slots_fit_header};
 use crate::style::icons::{IconId, icon_label_button};
 use crate::style::theme::UiTheme;
@@ -165,9 +165,27 @@ fn show_waveform_contents(
     } else {
         show_waveform_toolbar(ui_state, ui, theme, layout, None);
         ui.separator();
+        let running = matches!(ui_state.sim_ui.status, SimRunStatus::Running { .. });
         ui.centered_and_justified(|ui| {
             ui.vertical_centered(|ui| {
                 ui.add_space(16.0);
+                if running {
+                    ui.label(crate::style::typography::section_heading(
+                        "Simulation running...",
+                        theme,
+                    ));
+                    ui.label(
+                        RichText::new("The waveforms show here when the run finishes.")
+                            .small()
+                            .color(theme.text_muted),
+                    );
+                    ui.add_space(8.0);
+                    if icon_label_button(ui, IconId::Stop, "Stop", false, theme.danger).clicked() {
+                        ui_state.cancel_running_sim();
+                    }
+                    layout.register("waveform.empty.stop");
+                    return;
+                }
                 ui.label(crate::style::typography::section_heading(
                     "No simulation waveforms loaded",
                     theme,

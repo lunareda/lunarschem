@@ -246,8 +246,11 @@ pub(crate) fn process_waveform_interactions(
     }
 
     // 2. Drag start: cursor handle within ±10px, or 2D box-zoom on primary drag.
+    // Test where the press was, not where the pointer is once egui calls it a
+    // drag: a quick pull is well past a cursor line by then.
+    let press_origin = ui.input(|i| i.pointer.press_origin()).or(pointer_pos);
     if response.drag_started_by(PointerButton::Primary)
-        && let Some(pos) = pointer_pos
+        && let Some(pos) = press_origin
         && !regions.interactive_rects.iter().any(|r| r.contains(pos))
     {
         if state.cursors_enabled

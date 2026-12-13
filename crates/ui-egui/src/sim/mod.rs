@@ -3,5 +3,6 @@
 
 pub(crate) mod corners;
 mod delivery;
+pub(crate) mod failure;
 pub mod panel;
 pub(crate) mod web;

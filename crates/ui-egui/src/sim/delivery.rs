@@ -324,9 +324,12 @@ impl SimTab<'_> {
         let delivery = match outcome {
             Ok(delivery) => delivery,
             Err(msg) => {
+                // The status gets the reason; Setup & Log keeps all of it.
+                let summary = super::failure::failure_summary(&msg);
+                self.session.record_failed_run_log(msg);
                 return self.fail(match corner {
-                    Some(c) => format!("Corner `{}` failed: {msg}", c.corner),
-                    None => msg,
+                    Some(c) => format!("Corner `{}` failed: {summary}", c.corner),
+                    None => summary,
                 });
             }
         };

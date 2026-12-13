@@ -552,6 +552,11 @@ impl Session {
         self.sim_last_log.as_deref()
     }
 
+    /// Keep the output of a run that failed, so the log view shows why.
+    pub fn record_failed_run_log(&mut self, log: String) {
+        self.sim_last_log = Some(log);
+    }
+
     /// Read-only view of the SPICE deck prepared/executed by the latest simulation run.
     #[must_use]
     pub fn sim_last_deck(&self) -> Option<&str> {

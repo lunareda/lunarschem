@@ -202,9 +202,16 @@ pub fn compute_spectrum(
 fn peak_near(amplitudes: &[f64], k: usize, spread: usize, enbw: f64) -> Option<(usize, f64)> {
     let lo = k.saturating_sub(spread).max(1);
     let hi = (k + spread).min(amplitudes.len().saturating_sub(1));
-    let (peak, _) = (lo..=hi)
+    let (found, _) = (lo..=hi)
         .filter_map(|i| amplitudes.get(i).map(|&a| (i, a)))
         .max_by(|a, b| a.1.total_cmp(&b.1))?;
+    // A maximum on the edge of the window is the skirt of a neighbour, not a
+    // line: the harmonic is absent, so read the level where it would be.
+    let peak = if (found == lo || found == hi) && found != k {
+        k
+    } else {
+        found
+    };
     let a_lo = peak.saturating_sub(spread).max(1);
     let a_hi = (peak + spread).min(amplitudes.len().saturating_sub(1));
     let energy: f64 = (a_lo..=a_hi)
@@ -293,5 +300,15 @@ mod tests {
             .collect();
         let thd = compute_spectrum(&xs, &ys3, None, SpectrumWindow::Hann).and_then(|s| s.thd_pct);
         assert!(thd.is_some_and(|t| (t - 10.0).abs() < 1.0), "{thd:?}");
+
+        // A square wave has no even harmonics: H2 is still listed at 2 kHz,
+        // well below the fundamental, not at a stray bin beside it.
+        let square: Vec<f64> = xs.iter().map(|&t| tone(t).signum()).collect();
+        let s = compute_spectrum(&xs, &square, None, SpectrumWindow::Hann);
+        let h2 = s.as_ref().and_then(|s| s.harmonics.get(1));
+        assert!(
+            h2.is_some_and(|h| (h.frequency - 2e3).abs() < 120.0 && h.dbc < -30.0),
+            "{h2:?}"
+        );
     }
 }

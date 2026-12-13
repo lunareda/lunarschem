@@ -70,9 +70,13 @@ pub(crate) fn process_extra_interactions(
     }
 
     if response.drag_started_by(PointerButton::Primary) {
-        if let Some(idx) = note_under {
+        // What was under the press, not under the pointer once it is a drag.
+        let pressed = ui
+            .input(|i| i.pointer.press_origin())
+            .map_or(local, |p| p - origin.to_vec2());
+        if let Some(idx) = note_at(&layout.notes, pressed.x, pressed.y, char_w, line_h) {
             state.extras.dragging_note = Some(idx);
-        } else if let Some(label) = y_cursor_under {
+        } else if let Some(label) = y_cursor_at(layout, pressed) {
             state.extras.dragging_y_cursor = Some(label);
         }
     }
