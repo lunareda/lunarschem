@@ -357,6 +357,7 @@ fn restoring_the_workspace_returns_to_the_documents() {
             text: "v {xschem version=3.4.8}\n".to_owned(),
             source_path: None,
             dirty: false,
+            unsaved_sheets: Vec::new(),
         }],
         0,
         &[],

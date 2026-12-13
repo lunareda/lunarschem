@@ -7,7 +7,8 @@
 //! `wasm32`, [`MemoryStorageBackend`] in native unit tests).
 
 use ferroschem_ui_egui::{
-    AppView, FerroSchemUi, RecentDocEntry, RestoredTabInput, builtin_samples, infer_export_format,
+    AppView, FerroSchemUi, RecentDocEntry, RestoredTabInput, SheetFile, builtin_samples,
+    infer_export_format,
 };
 
 use crate::file_io::{MAX_CACHED_SYMBOLS, MAX_WEB_FILE_BYTES, WebFileIoHost};
@@ -16,8 +17,8 @@ use crate::storage_schema::decode_record;
 pub use crate::storage_schema::{
     AUTO_SAVE_DEBOUNCE_SECS, KEY_LIBRARIES, KEY_PREFS, KEY_SYMBOLS, KEY_WORKSPACE,
     MAX_PERSISTED_TABS, MAX_SAVED_DOCS, MAX_STORAGE_RECORD_BYTES, MemoryStorageBackend,
-    PersistedLibraries, PersistedPreferences, PersistedSavedDoc, PersistedSymbols, PersistedTab,
-    PersistedWorkspace, STORAGE_SCHEMA_VERSION, WebStorageBackend, WebStorageChannel,
+    PersistedLibraries, PersistedPreferences, PersistedSavedDoc, PersistedSheet, PersistedSymbols,
+    PersistedTab, PersistedWorkspace, STORAGE_SCHEMA_VERSION, WebStorageBackend, WebStorageChannel,
     WebStorageEvent, doc_storage_key,
 };
 
@@ -52,6 +53,11 @@ impl WorkspaceChangeKey {
         }
     }
 }
+
+/// Most text of tabs and edited subcircuit sheets together in the workspace
+/// record before further sheets are left out. Half the file limit leaves room
+/// for the record's escaping under [`MAX_STORAGE_RECORD_BYTES`].
+const MAX_SHEET_TEXT_BYTES: usize = MAX_WEB_FILE_BYTES / 2;
 
 /// Host controller orchestrating offline startup restore, debounced auto-save,
 /// corrupt-record recovery, and clickable `Recent` document loading.
@@ -306,8 +312,15 @@ impl WebStorageHost {
         let mut persisted_tabs: Vec<PersistedTab> =
             Vec::with_capacity(summaries.len().min(MAX_PERSISTED_TABS));
 
+        // Text kept in the workspace record so far. Edited subcircuit sheets
+        // are kept only while the record stays well under the size a record
+        // may have when read back, since an oversized record is dropped whole.
+        let mut stored_bytes = 0usize;
+
         // A tab's file holds its top sheet, also while a subcircuit is shown:
         // `export_tab_text` exports that sheet, and `file_title` names it.
+        // Subcircuit sheets with edits in no file go with the tab, so a
+        // reload keeps them (ADR 0015).
         for summary in summaries.into_iter().take(MAX_PERSISTED_TABS) {
             let format = summary
                 .source_path
@@ -347,12 +360,28 @@ impl WebStorageHost {
                 }
             }
 
+            stored_bytes = stored_bytes.saturating_add(text.len());
+            let mut unsaved_sheets = Vec::new();
+            for sheet in ui.unsaved_sheets(summary.id).unwrap_or_default() {
+                let after = stored_bytes.saturating_add(sheet.text.len());
+                if after > MAX_SHEET_TEXT_BYTES {
+                    continue;
+                }
+                stored_bytes = after;
+                unsaved_sheets.push(PersistedSheet {
+                    name: sheet.name,
+                    format: sheet.format,
+                    text: sheet.text,
+                });
+            }
+
             persisted_tabs.push(PersistedTab {
                 title: summary.file_title,
                 source_path: summary.source_path,
                 format,
                 text,
                 dirty: summary.dirty,
+                unsaved_sheets,
             });
         }
 
@@ -447,6 +476,15 @@ impl WebStorageHost {
                                     source_path: t.source_path,
                                     text: t.text,
                                     dirty: t.dirty,
+                                    unsaved_sheets: t
+                                        .unsaved_sheets
+                                        .into_iter()
+                                        .map(|s| SheetFile {
+                                            name: s.name,
+                                            format: s.format,
+                                            text: s.text,
+                                        })
+                                        .collect(),
                                 })
                                 .collect();
                             let expected = inputs.len();

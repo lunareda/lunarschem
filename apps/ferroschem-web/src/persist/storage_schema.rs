@@ -283,8 +283,22 @@ pub struct PersistedTab {
     pub title: String,
     pub source_path: Option<String>,
     pub format: String,
+    /// The top sheet, the one the tab's file holds.
     pub text: String,
     pub dirty: bool,
+    /// Subcircuit sheets with edits in no file yet. Records written before
+    /// this field existed read as having none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unsaved_sheets: Vec<PersistedSheet>,
+}
+
+/// One edited subcircuit sheet kept with its tab in [`PersistedTab`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PersistedSheet {
+    /// The name the hierarchy refers to the sheet by, such as `subcell.sch`.
+    pub name: String,
+    pub format: String,
+    pub text: String,
 }
 
 /// Versioned workspace snapshot (open tabs, active tab, recent entries, and saved-doc LRU list).

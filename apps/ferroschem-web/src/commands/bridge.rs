@@ -454,7 +454,8 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
                 is_symbol,
                 sheets,
             } => {
-                hosts.file.save_sheet_files(sheets);
+                // Written only once the dialog is confirmed (see `pump_events`).
+                hosts.file.hold_sheets_for_save_as(save_id, sheets);
                 hosts
                     .file
                     .dispatch_save_as(ui, tab_id, save_id, suggested_name, is_symbol);

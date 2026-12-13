@@ -281,6 +281,7 @@ fn corrupt_records_recover_gracefully_without_crashing() {
                     format: "native".to_owned(),
                     text: "(((unterminated".to_owned(),
                     dirty: false,
+                    unsaved_sheets: Vec::new(),
                 },
                 PersistedTab {
                     title: "good.fsch".to_owned(),
@@ -288,6 +289,7 @@ fn corrupt_records_recover_gracefully_without_crashing() {
                     format: "native".to_owned(),
                     text: "(ferroschem_sch (version 1))\n".to_owned(),
                     dirty: true,
+                    unsaved_sheets: Vec::new(),
                 },
             ],
             recent: vec![RecentDocEntry::new("good.fsch", "good.fsch")],
@@ -380,6 +382,7 @@ fn startup_restore_does_not_clobber_user_edits_made_before_bootstrap_settles() {
                 format: "native".to_owned(),
                 text: "(ferroschem_sch (version 1))\n".to_owned(),
                 dirty: false,
+                unsaved_sheets: Vec::new(),
             }],
             recent: Vec::new(),
             saved_doc_ids: Vec::new(),
@@ -469,6 +472,79 @@ fn auto_save_inside_a_subcircuit_keeps_the_top_sheet_under_its_own_name() -> Res
     let text = reloaded.export_tab_text(restored.id, "xschem")?;
     assert!(text.contains("subcell.sym"), "the top sheet: {text}");
     assert!(!text.contains("lab=SUB"), "not the child sheet: {text}");
+    Ok(())
+}
+
+#[test]
+fn edits_in_a_subcircuit_not_saved_yet_survive_a_reload() -> Result<(), String> {
+    // Auto-save used to keep only the top sheet, so a reload lost the edits
+    // of a child sheet that had not been saved to its own file.
+    for go_back_up in [false, true] {
+        let backend = MemoryStorageBackend::new();
+        let (mut storage, mut ui) = booted_from(&backend);
+        let mut file_host = WebFileIoHost::new();
+        let mut lib_host = WebLibraryHost::new();
+        let top = "v {xschem version=3.4.8}\nC {subcell.sym} 100 100 0 0 {name=x1}\n";
+        ui.open_document("top.sch", top, Some("top.sch".to_owned()))?;
+        ui.register_schematic_text(
+            "subcell.sch",
+            "v {xschem version=3.4.8}\nN 0 0 40 0 {lab=SUB}\n",
+        )?;
+        ui.descend_hierarchy("x1")?;
+        ui.commit_wire(
+            Point::new(0.0, 200.0),
+            Point::new(40.0, 200.0),
+            WireElbowMode::HorizontalFirst,
+        );
+        if go_back_up {
+            ui.ascend_hierarchy()?;
+        }
+        storage.flush_now(&mut ui, &file_host, &lib_host);
+        let _ = storage.pump_events(&mut ui, &mut file_host, &mut lib_host);
+
+        let (_, mut reloaded) = booted_from(&backend);
+        let tab = reloaded
+            .tab_summaries()
+            .into_iter()
+            .find(|t| t.source_path.as_deref() == Some("top.sch"))
+            .ok_or("the tab of top.sch was not restored")?;
+        assert!(tab.dirty, "the child edits are still in no file");
+        let sheets = reloaded.unsaved_sheets(tab.id)?;
+        let [sheet] = sheets.as_slice() else {
+            return Err(format!("one unsaved sheet expected, got {sheets:?}"));
+        };
+        assert_eq!(sheet.name, "subcell.sch");
+        assert!(
+            sheet.text.contains("lab=SUB"),
+            "the child sheet: {}",
+            sheet.text
+        );
+        assert_eq!(
+            sheet.text.matches("\nN ").count(),
+            2,
+            "the new wire is kept (up again: {go_back_up}): {}",
+            sheet.text
+        );
+        let top_text = reloaded.export_tab_text(tab.id, "xschem")?;
+        assert!(
+            !top_text.contains("lab=SUB"),
+            "the top sheet stays the top: {top_text}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_tab_stored_before_sheets_were_kept_still_loads() -> Result<(), String> {
+    let old =
+        r#"{"title":"a.sch","source_path":null,"format":"xschem","text":"v {}","dirty":true}"#;
+    let tab: PersistedTab = serde_json::from_str(old).map_err(|e| e.to_string())?;
+    assert!(tab.unsaved_sheets.is_empty());
+    let back = serde_json::to_string(&tab).map_err(|e| e.to_string())?;
+    assert!(
+        !back.contains("unsaved_sheets"),
+        "an empty list is not written: {back}"
+    );
     Ok(())
 }
 

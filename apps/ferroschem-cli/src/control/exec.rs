@@ -318,13 +318,17 @@ pub(crate) fn run_exec_with_stdin<R: Read>(args: &[String], stdin_reader: R) -> 
 
     autoload_referenced_symbols(&mut session, &search_dirs, &mut loaded_files)?;
 
+    // `-o` writes the top sheet, the one the input file holds, also when the
+    // batch descended into a subcircuit. Edits made inside a subcircuit
+    // belong in that sheet's own file, which `exec` does not write; they are
+    // named in the summary so they are not lost without a word.
     let saved_path = if let Some(out_path) = &parsed.output {
         let format = parsed
             .output_format
             .as_deref()
             .unwrap_or_else(|| infer_doc_format(out_path));
         let exported = session
-            .execute("doc.export", &json!({ "format": format }))
+            .execute("doc.export", &json!({ "format": format, "sheet": "top" }))
             .map_err(|e| e.to_string())?;
         let text = exported
             .get("text")
@@ -370,12 +374,32 @@ pub(crate) fn run_exec_with_stdin<R: Read>(args: &[String], stdin_reader: R) -> 
         None
     };
 
+    let unsaved_sheets: Vec<String> = session
+        .execute("doc.sheets.unsaved", &Value::Null)
+        .ok()
+        .and_then(|list| {
+            list.as_array().map(|sheets| {
+                sheets
+                    .iter()
+                    .filter_map(|s| s.get("name").and_then(Value::as_str).map(str::to_owned))
+                    .collect()
+            })
+        })
+        .unwrap_or_default();
+    if saved_path.is_some() && !unsaved_sheets.is_empty() && !parsed.json_output {
+        eprintln!(
+            "note: edits inside subcircuit sheet(s) {} were not written; `-o` writes the top sheet",
+            unsaved_sheets.join(", ")
+        );
+    }
+
     if parsed.json_output {
         let summary = json!({
             "document": session.document_name,
             "revision": session.revision(),
             "steps": step_outputs,
             "saved": saved_path,
+            "unsaved_sheets": unsaved_sheets,
             "rendered": rendered_path,
             "netlist": netlist_path,
         });

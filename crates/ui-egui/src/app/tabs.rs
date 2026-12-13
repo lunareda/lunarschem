@@ -205,6 +205,9 @@ pub struct RestoredTabInput {
     pub source_path: Option<String>,
     pub text: String,
     pub dirty: bool,
+    /// Subcircuit sheets with edits in no file, as [`FerroSchemUi::unsaved_sheets`]
+    /// listed them when the tab was stored. They are loaded back as changed.
+    pub unsaved_sheets: Vec<SheetFile>,
 }
 
 /// Pending confirmation prompt when closing a tab with unsaved edits.
@@ -545,6 +548,13 @@ impl FerroSchemUi {
                 .is_err()
             {
                 continue;
+            }
+            // After `doc.load`, which forgets the sheets of the document before.
+            for sheet in &item.unsaved_sheets {
+                let _ = session.execute(
+                    "lib.register_schematic",
+                    &json!({ "name": sheet.name, "text": sheet.text, "unsaved": true }),
+                );
             }
             let id = self.next_tab_id;
             self.next_tab_id = self.next_tab_id.saturating_add(1);
