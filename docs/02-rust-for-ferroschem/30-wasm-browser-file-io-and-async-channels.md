@@ -15,7 +15,7 @@ In the browser (`apps/ferroschem-web`), file APIs are **asynchronous**, **sandbo
   `<input type="file" multiple>` and `Blob` + `<a download>`.
 
 This chapter walks through how **M7 Phase 1** solves all of that cleanly in
-`apps/ferroschem-web/src/file_io.rs` and `apps/ferroschem-web/src/file_io_wasm.rs` (ADR 0008).
+`apps/ferroschem-web/src/files/file_io.rs` and `apps/ferroschem-web/src/files/file_io_wasm.rs` (ADR 0008).
 
 ---
 
@@ -52,7 +52,7 @@ In `web-sys`, `FileSystemFileHandle` and `showOpenFilePicker` sit behind unstabl
 (`RUSTFLAGS=--cfg=web_sys_unstable_apis`), which would break normal `cargo build` commands for
 contributors.
 
-Instead, `apps/ferroschem-web/src/file_io_wasm.rs` uses a small, self-contained ES module via
+Instead, `apps/ferroschem-web/src/files/file_io_wasm.rs` uses a small, self-contained ES module via
 `#[wasm_bindgen(inline_js = "...")]`:
 
 - **Opaque `u32` Handle IDs:** JS `FileSystemFileHandle` objects are not Rust `Send` values. The

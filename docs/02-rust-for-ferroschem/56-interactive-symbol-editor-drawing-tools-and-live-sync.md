@@ -2,7 +2,7 @@
 
 Now that `L2 engine` owns shared `gfx.*` primitives, `sym.pin.*` commands, and `sym.generate_from_schematic`, `L4 ferroschem-ui-egui` can provide a complete interactive **Symbol Editor** without duplicating any geometry or persistence logic inside UI callbacks.
 
-In this chapter we examine how four Rust patterns fit together across [`crates/ui-egui`](../../crates/ui-egui/src/lib.rs) and [`apps/ferroschem-web`](../../apps/ferroschem-web/src/bridge.rs):
+In this chapter we examine how four Rust patterns fit together across [`crates/ui-egui`](../../crates/ui-egui/src/lib.rs) and [`apps/ferroschem-web`](../../apps/ferroschem-web/src/commands/bridge.rs):
 1. Pure UI draft/commit separation (`SymbolDrawState` -> `SymbolDrawCommits` -> `Session::execute`).
 2. Centering `(0, 0)` symbol origin crosshairs on empty sheets.
 3. Focus-safe typed Symbol & Graphic Inspectors (`SymbolInspectorDrafts`).

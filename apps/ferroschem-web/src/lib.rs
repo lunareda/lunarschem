@@ -10,21 +10,25 @@
     clippy::unreachable
 )]
 
+// The folders are private; every module keeps its public path through these re-exports.
 pub mod assistant_web;
-pub mod bridge;
-pub mod file_io;
-#[cfg(target_arch = "wasm32")]
-mod file_io_wasm;
-pub mod library_web;
-pub mod panel_bridge;
+mod commands;
+mod files;
+mod persist;
 pub mod pwa;
-pub mod sim_web;
+mod sim;
+
+pub use commands::{bridge, panel_bridge};
 #[cfg(target_arch = "wasm32")]
-mod sim_web_wasm;
-pub mod storage;
-mod storage_schema;
+use files::file_io_wasm;
+pub use files::{file_io, library_web};
+pub use persist::storage;
+use persist::storage_schema;
 #[cfg(target_arch = "wasm32")]
-mod storage_wasm;
+use persist::storage_wasm;
+pub use sim::sim_web;
+#[cfg(target_arch = "wasm32")]
+use sim::sim_web_wasm;
 
 #[cfg(target_arch = "wasm32")]
 mod wasm_entry {

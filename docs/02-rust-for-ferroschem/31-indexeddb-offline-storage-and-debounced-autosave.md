@@ -36,7 +36,7 @@ Browser `IndexedDB` methods (`open`, `get`, `put`, `delete`) are callback-based 
 rather than native `Promise`s. A naive `wasm-bindgen` wrapper often calls `Closure::forget()`, which
 permanently leaks WASM memory on every transaction.
 
-Instead, `apps/ferroschem-web/src/storage_wasm.rs` scopes `Closure::once` handlers inside an `async`
+Instead, `apps/ferroschem-web/src/persist/storage_wasm.rs` scopes `Closure::once` handlers inside an `async`
 function around `JsFuture::from(promise).await`:
 
 ```rust
@@ -113,4 +113,4 @@ Clicking an entry pushes `PlatformRequest::OpenRecent { id }`:
 `PersistedPreferences` only captures non-sensitive UI state (`theme`, `palette`, `show_grid`,
 `show_pins`, `navigation_preset`, `scroll_zooms`, `show_ai_features`). Assistant API keys remain
 strictly in `WebAssistantHost`'s ephemeral `MemorySecretStore`, verified by
-`storage_never_persists_assistant_api_keys` in `apps/ferroschem-web/src/storage.rs`.
+`storage_never_persists_assistant_api_keys` in `apps/ferroschem-web/src/persist/storage.rs`.

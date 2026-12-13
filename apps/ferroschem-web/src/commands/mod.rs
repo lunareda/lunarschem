@@ -1,0 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The `window.ferroschem` command bridge and its status snapshot.
+
+pub mod bridge;
+pub mod panel_bridge;

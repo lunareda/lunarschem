@@ -60,7 +60,7 @@ Notice how `crates/core` stays 100% format-agnostic while [`writer.rs`](../../cr
 
 ## 4. The Canonical Round-Trip Law (`parse -> write -> parse`)
 
-In [`round_trips_local_xschem_library_files_if_present`](../../crates/format/src/xschem/writer.rs#L313-L342), we test every file against **two** invariants:
+In [`round_trips_local_xschem_library_files_if_present`](../../crates/format/tests/xschem_writer.rs#L88-L116), we test every file against **two** invariants:
 
 1. **Structural Round-Trip (`doc1 == doc2`):**
    ```rust

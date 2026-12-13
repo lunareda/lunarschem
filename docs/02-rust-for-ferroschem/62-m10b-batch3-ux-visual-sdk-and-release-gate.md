@@ -33,7 +33,7 @@ Binary floating-point multiplication (such as `5.0 * 1e-6`) produces artifacts l
 ---
 
 ## 6. Web Overlay Bridge & Responsive 640 px Top Bar (`M10B-021`, `M10B-022`, `RQ-010`, `RQ-011`)
-- **Bridge multi-corner control (`crates/ui-egui/src/waveform/state.rs`, `apps/ferroschem-web/src/bridge.rs`):** Added `WaveformUiState::select_plot` and `set_overlay_plots`, exposed `waveform_active_plot` and `waveform_overlay_plots` on `WebStateSnapshot`, and wired `"set_waveform_plot"` and `"set_waveform_overlays"` (`all`, `plots`, `toggle`).
+- **Bridge multi-corner control (`crates/ui-egui/src/waveform/state.rs`, `apps/ferroschem-web/src/commands/bridge.rs`):** Added `WaveformUiState::select_plot` and `set_overlay_plots`, exposed `waveform_active_plot` and `waveform_overlay_plots` on `WebStateSnapshot`, and wired `"set_waveform_plot"` and `"set_waveform_overlays"` (`all`, `plots`, `toggle`).
 - **Overlap-free narrow top bar (`crates/ui-egui/src/shell/mod.rs`, `home.rs`):** Split the top bar at responsive breakpoints (`< 840 px` compact icon buttons + omitted theme label, `< 760 px` dot-only persistence pill with full hover tooltip + icon-only `Home`), bounded the document tabs + `+` button in a clipped horizontal `ScrollArea`, and verified zero control overlap at `640 × 740` in `narrow_640x740_top_bar_controls_and_tabs_do_not_overlap`.
 
 ---

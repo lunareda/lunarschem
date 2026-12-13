@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Non-blocking background simulation worker host for `apps/ferroschem-desktop`.
+//!
+//! Spawns `SimBackend::run` on a dedicated OS thread, wakes `egui::Context` on
+//! completion, and drops cancelled or stale runs cleanly before delivering
+//! results to [`FerroSchemUi::deliver_sim_result`].
+
+use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex, mpsc};
+use std::thread;
+
+use ferroschem_sim::{NativeNgspiceBackend, SimBackend, SimRequest};
+use ferroschem_ui_egui::{FerroSchemUi, SimDelivery};
+
+struct SimWorkerEvent {
+    run_id: u64,
+    tab_id: u64,
+    outcome: Result<SimDelivery, String>,
+}
+
+/// Asynchronous desktop simulation runner backed by [`SimBackend`].
+pub(crate) struct DesktopSimHost {
+    backend: Arc<dyn SimBackend + Send + Sync>,
+    tx: mpsc::Sender<SimWorkerEvent>,
+    rx: mpsc::Receiver<SimWorkerEvent>,
+    cancelled_runs: Arc<Mutex<BTreeSet<u64>>>,
+    wake: Arc<Mutex<Box<dyn Fn() + Send + Sync>>>,
+}
+
+impl DesktopSimHost {
+    /// Construct a host backed by [`NativeNgspiceBackend::default()`].
+    #[must_use]
+    pub(crate) fn new(wake: impl Fn() + Send + Sync + 'static) -> Self {
+        Self::with_backend(Arc::new(NativeNgspiceBackend::default()), wake)
+    }
+
+    /// Construct a host with an explicit [`SimBackend`] (useful for deterministic tests).
+    #[must_use]
+    pub(crate) fn with_backend(
+        backend: Arc<dyn SimBackend + Send + Sync>,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> Self {
+        let (tx, rx) = mpsc::channel();
+        Self {
+            backend,
+            tx,
+            rx,
+            cancelled_runs: Arc::new(Mutex::new(BTreeSet::new())),
+            wake: Arc::new(Mutex::new(Box::new(wake))),
+        }
+    }
+
+    /// Install the UI repaint callback once `eframe` creates the `egui::Context`.
+    pub(crate) fn set_wake(&self, wake: impl Fn() + Send + Sync + 'static) {
+        if let Ok(mut guard) = self.wake.lock() {
+            *guard = Box::new(wake);
+        }
+    }
+
+    /// Spawn a background worker thread executing `req` for `(run_id, tab_id)`.
+    pub(crate) fn dispatch_run(&self, run_id: u64, tab_id: u64, req: SimRequest) {
+        let backend = Arc::clone(&self.backend);
+        let tx = self.tx.clone();
+        let wake = Arc::clone(&self.wake);
+        thread::spawn(move || {
+            let outcome = backend
+                .run(&req)
+                .map(|out| SimDelivery {
+                    raw_bytes: out.raw_bytes,
+                    log: out.log,
+                    simulator_version: out.simulator_version,
+                    duration_ms: Some(out.duration_ms),
+                })
+                .map_err(|e| e.to_string());
+            let _ = tx.send(SimWorkerEvent {
+                run_id,
+                tab_id,
+                outcome,
+            });
+            if let Ok(cb) = wake.lock() {
+                cb();
+            }
+        });
+    }
+
+    /// Mark `run_id` cancelled so any late worker output is discarded on arrival.
+    pub(crate) fn cancel(&self, run_id: u64) {
+        if let Ok(mut guard) = self.cancelled_runs.lock() {
+            guard.insert(run_id);
+        }
+    }
+
+    /// Deliver all completed worker events into `ui`, returning how many were applied.
+    pub(crate) fn pump(&mut self, ui: &mut FerroSchemUi) -> usize {
+        let mut count = 0usize;
+        while let Ok(ev) = self.rx.try_recv() {
+            let is_cancelled = self
+                .cancelled_runs
+                .lock()
+                .is_ok_and(|mut g| g.remove(&ev.run_id));
+            if is_cancelled {
+                continue;
+            }
+            ui.deliver_sim_result(ev.run_id, ev.tab_id, ev.outcome);
+            count = count.saturating_add(1);
+        }
+        count
+    }
+}
+
+#[cfg(test)]
+mod tests;

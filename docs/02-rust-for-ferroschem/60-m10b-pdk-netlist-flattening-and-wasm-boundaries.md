@@ -10,7 +10,7 @@ In **M10B Batch 1**, real open-source PDKs (`sky130A`, `ihp-sg13g2`, `gf180mcuD`
 
 **Rust + WASM Pattern:**
 - Accept raw `JsValue` at the exported `#[wasm_bindgen]` boundary and validate `.as_string()` / `.is_null()` / `.is_undefined()` explicitly.
-- Keep validation logic in a pure, host-testable helper [`parse_dispatch_inputs`](../../apps/ferroschem-web/src/bridge.rs#L1200-L1220) in `bridge.rs` so `cargo test -p ferroschem-web` tests every malformed case without needing a browser.
+- Keep validation logic in a pure, host-testable helper [`parse_dispatch_inputs`](../../apps/ferroschem-web/src/commands/bridge.rs#L1200-L1220) in `bridge.rs` so `cargo test -p ferroschem-web` tests every malformed case without needing a browser.
 - Add symmetric type and `JSON.stringify` `try/catch` guards in [`apps/ferroschem-web/index.html`](../../apps/ferroschem-web/index.html#L137-L150) so malformed automation calls return `{ ok: false, error: "..." }`.
 
 ---

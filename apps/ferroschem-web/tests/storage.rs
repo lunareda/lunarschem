@@ -1,13 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+//! Tests for `ferroschem_web::storage` through the public API.
+
 use ferroschem_assistant::SecretString;
 use ferroschem_core::Point;
 use ferroschem_render::PalettePreset;
-use ferroschem_ui_egui::{NavigationPreset, PanelId, PanelPlacement, UiThemeId, WireElbowMode};
+use ferroschem_ui_egui::{
+    AppView, FerroSchemUi, NavigationPreset, PanelId, PanelPlacement, RecentDocEntry, UiThemeId,
+    WireElbowMode,
+};
+use ferroschem_web::bridge::{WebHosts, handle_web_platform_requests};
+use ferroschem_web::file_io::{WebFileIoHost, WebPickedFile};
+use ferroschem_web::library_web::WebLibraryHost;
+use ferroschem_web::storage::{
+    KEY_PREFS, KEY_SYMBOLS, KEY_WORKSPACE, MAX_SAVED_DOCS, MemoryStorageBackend, PersistedTab,
+    PersistedWorkspace, STORAGE_SCHEMA_VERSION, WebStorageHost,
+};
 use serde_json::json;
-
-use super::*;
-use crate::bridge::{WebHosts, handle_web_platform_requests};
-use crate::file_io::WebPickedFile;
 
 const CUSTOM_SYM: &str = "\
 v {xschem version=3.4.8 file_version=1.2}

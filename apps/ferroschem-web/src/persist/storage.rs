@@ -543,6 +543,3 @@ fn seed_symbols_into_active(ui: &mut FerroSchemUi, file_host: &WebFileIoHost) {
     }
     ui.sync_from_revision();
 }
-
-#[cfg(test)]
-mod tests;

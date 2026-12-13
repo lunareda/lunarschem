@@ -5,7 +5,7 @@ In M6 Phases 1–3 we built the entire BYOA assistant stack without touching a r
 - `L3 ferroschem-assistant`: Sans-I/O `AssistantSession` state machine (`begin_user_turn` / `handle_http_response`), `SecretString` redaction, and OpenAI-compatible + Anthropic JSON adapters.
 - `L4 ferroschem-ui-egui`: the `show_ai_features`-gated Assistant Panel and inline Proposal Diff review cards, which never call HTTP or keychain APIs directly — they only push `PlatformRequest::Assistant*` intents.
 
-In **M6 Phase 4**, the two thin host apps — [`apps/ferroschem-desktop/src/assistant_host.rs`](../../apps/ferroschem-desktop/src/assistant_host.rs) and [`apps/ferroschem-web/src/assistant_web.rs`](../../apps/ferroschem-web/src/assistant_web.rs) — finally connect those intents to real platform I/O while keeping the UI frame loop 100% non-blocking.
+In **M6 Phase 4**, the two thin host apps — [`apps/ferroschem-desktop/src/hosts/assistant_host.rs`](../../apps/ferroschem-desktop/src/hosts/assistant_host.rs) and [`apps/ferroschem-web/src/assistant_web.rs`](../../apps/ferroschem-web/src/assistant_web.rs) — finally connect those intents to real platform I/O while keeping the UI frame loop 100% non-blocking.
 
 ---
 
@@ -39,7 +39,7 @@ Notice how stale or cancelled requests are handled for free: if the user clicks 
 
 ## 2. Desktop Native HTTP (`ureq` v3) + RAII Concurrency Caps
 
-In [`apps/ferroschem-desktop/src/assistant_host.rs`](../../apps/ferroschem-desktop/src/assistant_host.rs), `UreqTransport` implements `ferroschem_assistant::ChatTransport` with three defensive rules:
+In [`apps/ferroschem-desktop/src/hosts/assistant_host.rs`](../../apps/ferroschem-desktop/src/hosts/assistant_host.rs), `UreqTransport` implements `ferroschem_assistant::ChatTransport` with three defensive rules:
 
 1. **Scheme validation:** `validate_http_url` allows only `http://` and `https://` URLs with a non-empty host, rejecting `file://` or malformed URLs before opening any socket.
 2. **Preserve HTTP error bodies (`http_status_as_error(false)`):** By default many HTTP clients treat `401 Unauthorized` or `429 Too Many Requests` as transport errors and discard the JSON body. Setting `.http_status_as_error(false)` hands the raw `(status, body)` back to `ferroschem-assistant` so the user sees the provider's actual diagnostic message (without ever leaking the API key).
@@ -81,7 +81,7 @@ In [`apps/ferroschem-web/src/assistant_web.rs`](../../apps/ferroschem-web/src/as
 
 ## 5. End-to-End Verification Against a Real Loopback HTTP Server
 
-In `apps/ferroschem-desktop/src/assistant_host.rs`, `desktop_assistant_e2e_http_tool_loop_stages_approves_and_undoes_in_one_step` binds a real `127.0.0.1:0` `TcpListener` mock LLM server and exercises the full stack:
+In `apps/ferroschem-desktop/src/hosts/assistant_host.rs`, `desktop_assistant_e2e_http_tool_loop_stages_approves_and_undoes_in_one_step` binds a real `127.0.0.1:0` `TcpListener` mock LLM server and exercises the full stack:
 
 1. Verifies zero `PlatformRequest` traffic while `show_ai_features == false`.
 2. Enables AI features, saves `sk-e2e-test-key`, verifies persistence across a fresh `FerroSchemUi` session, and submits a prompt.
