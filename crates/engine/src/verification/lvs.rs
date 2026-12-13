@@ -5,13 +5,13 @@ use std::collections::BTreeMap;
 
 use ferroschem_verify::{
     Difference, DifferenceKind, LvsOptions, LvsStatus, MAX_NETLIST, SchematicNetlist, ToolHost,
-    find_pdk, lvs::first_subckt, run_lvs,
+    find_pdk, lvs::first_subckt, run_klayout_lvs, run_lvs,
 };
 use serde_json::{Value, json};
 
 use crate::layout::optional_str;
 use crate::registry::CommandMeta;
-use crate::verify::{invalid, schema, tail};
+use crate::verify::{deck_options, invalid, schema, tail};
 use crate::{EngineError, Session, parse_u32_param};
 
 /// Differences listed in a result unless `max_differences` says otherwise.
@@ -20,13 +20,15 @@ const DEFAULT_LISTED: u32 = 100;
 pub(crate) fn catalog() -> CommandMeta {
     CommandMeta {
         id: "verify.lvs.run",
-        label: "Run LVS with Magic and Netgen",
+        label: "Run LVS",
         category: "verify",
         mutates_document: false,
         params_schema: schema(json!({
+            "tool": { "type": "string", "enum": ["netgen", "klayout"], "description": "netgen (default): Magic finds the devices and Netgen compares; klayout: the PDK's KLayout deck does both, for a .gds" },
+            "deck_options": { "type": "object", "description": "Variables for the KLayout deck" },
             "schematic_netlist": { "type": "string", "description": "A SPICE file to compare with instead of the open schematic" },
             "schematic_cell": { "type": "string", "description": "Its subcircuit; the first one by default" },
-            "lvs_format": { "type": "boolean", "description": "Use the symbols' LVS form; by default what the PDK's Netgen set-up expects" },
+            "lvs_format": { "type": "boolean", "description": "Use the symbols' LVS form; by default what the tool's set-up for the PDK expects" },
             "includes": { "type": "array", "items": { "type": "string" }, "description": "SPICE files with subcircuits the schematic uses; the PDK's cell libraries are found without" },
             "black_boxes": { "type": "array", "items": { "type": "string" }, "description": "Cells that may be compared by their pins only" },
             "max_differences": { "type": "integer", "minimum": 0, "description": "Most differences to list" }
@@ -124,11 +126,26 @@ impl Session {
             optional_str(params, "pdk")?,
             optional_str(params, "pdk_root")?,
         )?;
+        let klayout = match optional_str(params, "tool")? {
+            None | Some("netgen") => false,
+            Some("klayout") => true,
+            Some(other) => {
+                return Err(invalid(format!(
+                    "unknown tool `{other}` (use netgen or klayout)"
+                )));
+            }
+        };
+        let deck_options = deck_options(params)?;
+        if !klayout && !deck_options.is_empty() {
+            return Err(invalid("`deck_options` need `tool` klayout"));
+        }
         // The IHP and GF180 symbols' LVS form is made for KLayout's extractor: resistors carry `$SUB=...`
         // and transistors have no `X`, so that one called `DUM1` would be a diode. Netgen's set-up
-        // expects their simulation form.
+        // expects their simulation form. So does the GF180 KLayout deck, which translates it by itself.
         let lvs_format = match params.get("lvs_format") {
-            None | Some(Value::Null) => pdk.name.starts_with("sky130"),
+            None | Some(Value::Null) => {
+                pdk.name.starts_with("sky130") || (klayout && !pdk.name.starts_with("gf180mcu"))
+            }
             Some(v) => v
                 .as_bool()
                 .ok_or_else(|| invalid("`lvs_format` must be true or false"))?,
@@ -136,7 +153,8 @@ impl Session {
         let schematic = self.schematic_side(host.as_ref(), params, lvs_format)?;
         let from_document = params.get("schematic_netlist").is_none_or(Value::is_null);
         let job = self.verify_job(params, Some(&schematic.cell))?;
-        let mut report = run_lvs(
+        let run = if klayout { run_klayout_lvs } else { run_lvs };
+        let mut report = run(
             host.as_ref(),
             &job.source,
             &job.pdk,
@@ -149,6 +167,7 @@ impl Session {
                 timeout_ms: job.timeout_ms,
                 includes,
                 black_boxes,
+                deck_options,
             },
         )?;
         if !schematic.problems.is_empty() {
@@ -218,6 +237,8 @@ impl Session {
                             .iter()
                             .find_map(|letter| find(&format!("{letter}{first}")))
                     })
+                    // For KLayout the letter is still there: `XM1`.
+                    .or_else(|| find(first.get(1..)?))
                     .map(|n| ("instance", n))
             }
         }

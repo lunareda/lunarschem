@@ -21,6 +21,13 @@ M11 reads layouts and runs Magic, KLayout and Netgen. ADR 0010 left the crate fo
    for a cell that does not exist and reads a GDSII file that is cut short; Netgen always exits with 0 and
    prints "Circuits match uniquely." above "Property errors were found.".
 6. **Everything is a command** (`layout.*`, `verify.*`). The UI comes later and only calls these.
+7. **Two ways to compare (2026-12-13).** `verify.lvs.run` takes `tool`: `netgen` (the default, with Magic)
+   or `klayout`, the PDK's own deck. Both fill the same report. Netgen stays the default because it reads
+   `.mag` files and takes cells apart that KLayout compares one by one. KLayout is there for devices Magic
+   does not extract. A KLayout match needs the exit code, the deck's closing words and every pair of the
+   report to agree; a cell without contents is never a match, as KLayout drops it without a word.
+8. **We may add to a PDK's Netgen set-up, never change it.** For IHP a set-up of ours loads the PDK's and then
+   leaves out `mm_ok`, a flag for the simulator that no layout can hold.
 
 ## Consequences
 - Steps 1 to 4 can be built and stress-tested through the CLI with almost no overlap with the UI branch.

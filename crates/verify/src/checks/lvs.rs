@@ -2,8 +2,9 @@
 //! Layout versus schematic: is the circuit that was drawn the circuit that was designed?
 //!
 //! Magic works out the transistors and wires from the shapes, and Netgen compares that netlist with ours.
+//! With [`run_klayout_lvs`] the PDK's KLayout deck does both. Both ways give the same kind of report.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 
@@ -11,6 +12,11 @@ use crate::files::LayoutSource;
 use crate::host::{Tool, ToolHost, ToolRequest};
 use crate::netgen::{self, Difference, Verdict};
 use crate::{Pdk, VerifyError, magic};
+
+mod deck_netlist;
+mod klayout;
+
+pub use klayout::run_klayout_lvs;
 
 /// Largest netlist read, ours or the PDK's.
 pub const MAX_NETLIST: usize = 64 * 1024 * 1024;
@@ -33,10 +39,12 @@ pub struct SideCounts {
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct LvsReport {
+    /// Who compared: Netgen or KLayout.
+    pub tool: Tool,
     pub status: LvsStatus,
     pub layout_cell: String,
     pub schematic_cell: String,
-    /// Netgen's own words.
+    /// The tool's own words.
     pub result: String,
     /// Devices of the top cell after parallel ones were merged.
     pub devices: SideCounts,
@@ -47,10 +55,10 @@ pub struct LvsReport {
     pub problems: Vec<String>,
     pub notes: Vec<String>,
     pub duration_ms: u64,
-    /// The netlist Magic found in the layout.
+    /// The netlist found in the layout.
     #[serde(skip)]
     pub layout_netlist: String,
-    /// Netgen's complete report.
+    /// Netgen's complete report; empty for KLayout.
     #[serde(skip)]
     pub report: String,
     #[serde(skip)]
@@ -64,6 +72,8 @@ pub struct LvsOptions {
     pub includes: Vec<String>,
     /// Cells that may be compared by their pins only.
     pub black_boxes: Vec<String>,
+    /// Extra variables for a KLayout deck, over our defaults.
+    pub deck_options: BTreeMap<String, String>,
 }
 
 /// The schematic's side.
@@ -73,7 +83,49 @@ pub struct SchematicNetlist<'a> {
     pub cell: &'a str,
 }
 
-/// Compare `cell` of a layout with a schematic netlist.
+impl LvsReport {
+    /// A report before anything was found out.
+    fn new(tool: Tool, cell: &str, schematic: &SchematicNetlist<'_>) -> Self {
+        Self {
+            tool,
+            status: LvsStatus::Incomplete,
+            layout_cell: cell.to_owned(),
+            schematic_cell: schematic.cell.to_owned(),
+            result: String::new(),
+            devices: SideCounts {
+                layout: 0,
+                schematic: 0,
+            },
+            nets: SideCounts {
+                layout: 0,
+                schematic: 0,
+            },
+            difference_count: 0,
+            differences: Vec::new(),
+            problems: Vec::new(),
+            notes: Vec::new(),
+            duration_ms: 0,
+            layout_netlist: String::new(),
+            report: String::new(),
+            log: String::new(),
+        }
+    }
+}
+
+impl SchematicNetlist<'_> {
+    /// Its text, when it holds the cell to compare.
+    fn checked(&self) -> Result<String, VerifyError> {
+        if Names::of(self.spice).defined.contains(&key(self.cell)) {
+            return Ok(self.spice.to_owned());
+        }
+        Err(VerifyError::Invalid(format!(
+            "the schematic netlist has no subcircuit `{}`",
+            self.cell
+        )))
+    }
+}
+
+/// Compare `cell` of a layout with a schematic netlist through Magic and Netgen.
 ///
 /// # Errors
 /// When a tool cannot start or runs out of time. A run that fails is an incomplete report.
@@ -90,36 +142,8 @@ pub fn run_lvs(
     })?;
     let setup_text = read_text(host, &setup)?;
 
-    let mut report = LvsReport {
-        status: LvsStatus::Incomplete,
-        layout_cell: cell.to_owned(),
-        schematic_cell: schematic.cell.to_owned(),
-        result: String::new(),
-        devices: SideCounts {
-            layout: 0,
-            schematic: 0,
-        },
-        nets: SideCounts {
-            layout: 0,
-            schematic: 0,
-        },
-        difference_count: 0,
-        differences: Vec::new(),
-        problems: Vec::new(),
-        notes: Vec::new(),
-        duration_ms: 0,
-        layout_netlist: String::new(),
-        report: String::new(),
-        log: String::new(),
-    };
-
-    let mut spice = schematic.spice.to_owned();
-    if !Names::of(&spice).defined.contains(&key(schematic.cell)) {
-        return Err(VerifyError::Invalid(format!(
-            "the schematic netlist has no subcircuit `{}`",
-            schematic.cell
-        )));
-    }
+    let mut report = LvsReport::new(Tool::Netgen, cell, &schematic);
+    let mut spice = schematic.checked()?;
     for file in &options.includes {
         append(&mut spice, &read_text(host, file)?)?;
     }
@@ -137,6 +161,7 @@ pub fn run_lvs(
         return Ok(report);
     }
 
+    let own_setup = own_setup(pdk, &setup)?;
     let mut request = ToolRequest::new(Tool::Netgen);
     request.timeout_ms = options.timeout_ms;
     request.args = vec![
@@ -144,7 +169,7 @@ pub fn run_lvs(
         "lvs".to_owned(),
         format!("layout.spice {}", magic::tcl_word(cell)?),
         format!("schematic.spice {}", magic::tcl_word(schematic.cell)?),
-        setup,
+        own_setup.as_ref().map_or(setup, |_| "setup.tcl".to_owned()),
         "comp.out".to_owned(),
         "-json".to_owned(),
     ];
@@ -160,6 +185,9 @@ pub fn run_lvs(
         ),
         ("schematic.spice".to_owned(), spice.clone().into_bytes()),
     ];
+    request
+        .files
+        .extend(own_setup.map(|s| ("setup.tcl".to_owned(), s.into_bytes())));
     request.outputs = vec!["comp.out".to_owned(), "comp.json".to_owned()];
     let out = host.run(&request)?;
     report.duration_ms += out.duration_ms;
@@ -186,6 +214,25 @@ pub fn run_lvs(
         report.status = LvsStatus::Incomplete;
     }
     Ok(report)
+}
+
+/// A Netgen set-up that adds to the PDK's own, for a PDK that needs it.
+///
+/// Newer IHP symbols write `mm_ok` on every device: whether the simulator may vary it in a mismatch
+/// run. A drawing holds no such thing, but the PDK's set-up does not say so, and every device would
+/// differ. Only that one property is left out; sizes and counts are compared as before.
+fn own_setup(pdk: &Pdk, setup: &str) -> Result<Option<String>, VerifyError> {
+    if !pdk.name.contains("sg13g2") {
+        return Ok(None);
+    }
+    Ok(Some(format!(
+        "source {}\n\
+         foreach fs_side {{1 2}} {{\n\
+         foreach fs_cell [cells list -all -circuit$fs_side] {{\n\
+         catch {{property \"-circuit$fs_side $fs_cell\" delete mm_ok}}\n\
+         }}\n}}\n",
+        magic::tcl_word(setup)?
+    )))
 }
 
 /// Fill in what Netgen found. The verdict and the list of differences have to agree.

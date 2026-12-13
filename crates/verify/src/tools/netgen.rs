@@ -212,7 +212,7 @@ pub(crate) fn parse_details(json: &str) -> Result<Details, String> {
 }
 
 impl Details {
-    fn push(
+    pub(crate) fn push(
         &mut self,
         cell: &str,
         kind: DifferenceKind,
