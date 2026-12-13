@@ -9,6 +9,7 @@ L1 render    Camera2d, LayerPalette, symbol expansion, Scene2d, SVG/PNG offscree
 L1 sim       deck prep & sanitization, SimBackend trait (+ native runner, OSDI/OpenVAF); re-exports ferrowave-raw with SimError
 L1 script    pure-Rust sandboxed Tcl (xschemrc/tcleval) & Lua (piccolo, lua(...) + ferroschem.*) + VFS/host traits
 L1 verify    DRC, LVS and extraction through Magic, KLayout and Netgen behind the ToolHost trait (ADR 0020)
+L1 hdl       Verilog/VHDL header readers, simulator diagnostics; later the Icarus/Verilator/GHDL runners (ADR 0024)
 L2 engine    command registry, session, undo, AI-edit grouping + review queue
 L3 mcp       MCP JSON-RPC 2.0 server & localhost control channel (headless, zero UI deps)
 L3 assistant BYOA LLM protocol adapters, SecretStore trait & Sans-I/O tool loop (zero UI deps)

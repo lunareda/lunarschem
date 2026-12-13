@@ -1,0 +1,15 @@
+%Error: bad.v:2:14: syntax error, unexpected ';', expecting TYPE-IDENTIFIER
+    2 |   assign b = ;
+      |              ^
+%Error: Exiting due to 1 error(s)
+%Warning-WIDTHTRUNC: warn.v:2:12: Operator ASSIGNW expects 2 bits on the Assign RHS, but Assign RHS's VARREF 'a' generates 4 bits.
+                                : ... note: In instance 'warn'
+    2 |   assign y = a;
+      |            ^
+                     ... For warning description see https://verilator.org/warn/WIDTHTRUNC?v=5.020
+                     ... Use "/* verilator lint_off WIDTHTRUNC */" and lint_on around source to disable this message.
+%Warning-UNUSEDSIGNAL: warn.v:1:30: Bits of signal are not used: 'a'[3:2]
+                                  : ... note: In instance 'warn'
+    1 | module warn(input wire [3:0] a, output wire [1:0] y);
+      |                              ^
+%Error: Exiting due to 2 warning(s)

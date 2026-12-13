@@ -1,0 +1,5 @@
+bad.vhd:1:32:error: missing ";" at end of port clause
+entity bad is port (a : in bit) end;
+                               ^
+tb_counter.vhd:26:5:@112ns:(report note): done
+assert.vhd:4:5:@0ms:(assertion error): value out of range

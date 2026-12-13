@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Verilog and VHDL for FerroSchem: header readers, simulator diagnostics and, on the
+//! desktop, the CLI and the Local Bridge, the digital simulation runners.
+//!
+//! Layer `L1`. The readers build for `wasm32-unknown-unknown`, so the browser can list a
+//! project's modules and make symbols from them; only the runners need a process.
+//! The simulators themselves (Icarus Verilog, Verilator, GHDL) are separate programs found
+//! on the user's machine and never linked in (ADR 0024).
+#![deny(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unimplemented,
+    clippy::todo,
+    clippy::unreachable
+)]
+
+use thiserror::Error;
+
+mod diag;
+mod expr;
+mod model;
+mod verilog;
+mod verilog_pre;
+mod vhdl;
+
+pub use diag::{Diagnostic, MAX_DIAGNOSTICS, Severity, Simulator, parse_diagnostics};
+pub use model::{BitRange, HdlLanguage, HdlModule, HdlParam, HdlPort, PortDir};
+pub use verilog::{VerilogReadOptions, read_verilog_modules};
+pub use verilog_pre::IncludeResolver;
+pub use vhdl::read_vhdl_entities;
+
+/// Largest single source file read, in bytes. Gate-level netlists can be large.
+pub const MAX_SOURCE_BYTES: usize = 16 * 1024 * 1024;
+/// Most modules or entities read from one file.
+pub const MAX_MODULES: usize = 10_000;
+/// Most ports on one module.
+pub const MAX_PORTS: usize = 4096;
+/// Most parameters or generics on one module.
+pub const MAX_PARAMS: usize = 1024;
+
+/// What can go wrong reading HDL or running a simulator.
+#[derive(Debug, Error, Clone, PartialEq, Eq)]
+pub enum HdlError {
+    /// The source could not be read as a header; `line` is 1-based, 0 when unknown.
+    #[error("line {line}: {message}")]
+    Parse { line: u32, message: String },
+    /// A size or count cap was reached.
+    #[error("too large: {0}")]
+    TooLarge(String),
+    /// A request was not valid (a bad name, a path outside the project).
+    #[error("invalid request: {0}")]
+    Invalid(String),
+    /// The simulator could not be started or did not finish.
+    #[error("{0}")]
+    Run(String),
+    /// Something the plan has but this build does not do yet.
+    #[error("not supported yet: {0}")]
+    NotSupported(String),
+}
+
+/// Read every module or entity in one file, choosing the reader by the file's extension.
+pub fn read_hdl_modules(
+    path: &str,
+    text: &str,
+    options: &VerilogReadOptions<'_>,
+) -> Result<Vec<HdlModule>, HdlError> {
+    match HdlLanguage::from_path(path) {
+        Some(HdlLanguage::Vhdl) => read_vhdl_entities(text),
+        Some(language) => read_verilog_modules(
+            text,
+            &VerilogReadOptions {
+                defines: options.defines.clone(),
+                include: options.include,
+                language: Some(language),
+            },
+        ),
+        None => Err(HdlError::Invalid(format!(
+            "{path} is not a Verilog or VHDL file (.v, .sv, .vhd, .vhdl)"
+        ))),
+    }
+}

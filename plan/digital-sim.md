@@ -315,6 +315,36 @@ digital divider, and a small block on each of the three PDKs, gate-level with th
 cell Verilog models where the PDK ships them. Each result is compared with running the same files
 by hand from the command line.
 
+## Phase 0: tool check (2026-12-13)
+Run on Linux (Ubuntu 24.04, x86-64) in a clean container, with the test designs now in
+`crates/hdl/tests/fixtures`. macOS and Windows still need the same check on the user's machines.
+
+| Tool | Version | Standalone run | Co-simulation in ngspice |
+|---|---|---|---|
+| Icarus Verilog | 12.0 (package), 14 development build | counter gives 10; VCD and FST written | needs `libvvp`, which the package leaves out; a build with `--enable-libvvp` and ngspice 47's `ivlng` gives 10 |
+| Verilator | 5.020 | `--binary --timing --trace` gives 10 | `vlnggen` with ngspice 42 and 47 gives 10 |
+| GHDL | 4.1 (mcode, gcc and LLVM back ends) | counter gives 10; VCD and FST written | `ghnggen` builds only with the LLVM back end; the run then stops with "mismatched XSPICE/co-simulator input counts: 3/0", also on ngspice's own example, so GHDL 4.1 does not show the ports and a newer GHDL is needed |
+| ngspice | 42 (package), 47 (built) | | `d_cosim`, `adc_bridge`, `dac_bridge`, `bidi_bridge` and `eprvcd` present in both; `ivlng` and `ghnggen` only in 43 and later |
+
+What this changes:
+- **Converters use one threshold by default.** With `in_low = 0.7` and `in_high = 1.1`, a slow
+  clock passes through the unknown zone, so Icarus sees two rising edges per clock (0 to X, X to
+  1) and counted 4 instead of 10. With `in_low = in_high` both simulators count 10. Logic
+  families keep separate thresholds as an option.
+- **A default `` `timescale ``.** Without one, Icarus in co-simulation counted 0. Runs supply
+  `` `timescale 1ns/1ps `` when no source sets one.
+- **The runner names the dump file.** Icarus writes FST data into whatever name `$dumpfile`
+  gives, even `.vcd`, so the runner adds its own dump module and file name.
+- **The third port list of `d_cosim` (inout) is required**, written as `null` when empty, and a
+  bus maps most significant bit first.
+- **Environment card checks**: Icarus with `libvvp` (look for `ivlng` next to the code models),
+  ngspice 43 or later for Icarus and GHDL co-simulation, the GHDL back end (mcode cannot build
+  co-simulation libraries), and the GHDL version. Ubuntu's LLVM build of GHDL 4.1 also fails to
+  start because it looks for a differently named LLVM library.
+- **Message formats**, captured in the fixtures: Icarus `file:line: error: ...`; Verilator
+  `%Error: file:line:col: ...` and `%Warning-CODE: ...`; GHDL `file:line:col:error: ...` and,
+  at run time, `file:line:col:@time:(report note): ...`.
+
 ## Tests
 Few and meaningful, as `AGENTS.md` asks:
 - **Phase 1:** Verilog headers in both port styles, VHDL entities with vectors and generics, parameters, buses, `` `include `` within the caps;

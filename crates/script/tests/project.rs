@@ -65,3 +65,60 @@ extra_options = ["option klu"]
     };
     assert_eq!(reparsed, base);
 }
+
+#[test]
+fn reads_the_digital_section_and_overlays_it() {
+    let mut base = ProjectConfig::default();
+    base.digital.simulator = Some("verilator".into());
+    base.digital.sources.push("rtl/old.v".into());
+    base.digital.families.insert(
+        "core".into(),
+        ferroschem_script::LogicFamilyConfig {
+            supply: Some("3.3".into()),
+            rise: Some("1n".into()),
+            ..Default::default()
+        },
+    );
+
+    let toml_text = r#"
+[digital]
+simulator = "icarus"
+standard = 2005
+vhdl_standard = "08"
+sources = ["rtl/*.v", "rtl/old.v"]
+defines = { WIDTH = "8" }
+dump = "fst"
+default_testbench = "tb_counter"
+
+[digital.families.core]
+supply = 1.8
+input_low = 0.9
+input_high = 0.9
+"#;
+    let Ok(overlay) = ProjectConfig::from_toml(toml_text) else {
+        assert!(ProjectConfig::from_toml(toml_text).is_ok());
+        return;
+    };
+    assert_eq!(overlay.digital.standard.as_deref(), Some("2005"));
+    base.merge_overlay(overlay);
+
+    let digital = &base.digital;
+    assert_eq!(digital.simulator.as_deref(), Some("icarus"));
+    assert_eq!(digital.sources, vec!["rtl/old.v", "rtl/*.v"]);
+    assert_eq!(digital.defines.get("WIDTH").map(String::as_str), Some("8"));
+    let core = digital.families.get("core");
+    assert_eq!(core.and_then(|f| f.supply.as_deref()), Some("1.8"));
+    assert_eq!(core.and_then(|f| f.rise.as_deref()), Some("1n"));
+    assert_eq!(core.and_then(|f| f.input_high.as_deref()), Some("0.9"));
+
+    let reparsed = base
+        .to_toml()
+        .ok()
+        .and_then(|t| ProjectConfig::from_toml(&t).ok());
+    assert_eq!(reparsed.as_ref(), Some(&base));
+    // A project with no [digital] section reads as before.
+    assert_eq!(
+        ProjectConfig::from_toml("[project]\nname = \"x\"\n").map(|c| c.digital),
+        Ok(Default::default())
+    );
+}

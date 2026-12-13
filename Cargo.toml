@@ -19,6 +19,7 @@ ferroschem-format = { path = "crates/format" }
 ferroschem-netlist = { path = "crates/netlist" }
 ferroschem-render = { path = "crates/render" }
 ferroschem-sim = { path = "crates/sim" }
+ferroschem-hdl = { path = "crates/hdl" }
 ferroschem-verify = { path = "crates/verify" }
 ferroschem-script = { path = "crates/script" }
 ferroschem-engine = { path = "crates/engine" }
