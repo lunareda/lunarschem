@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 130">
+<rect x="0" y="0" width="600" height="130" fill="#FFFFFF" stroke="none"/>
+<rect x="20.00" y="35.00" width="90.00" height="60.00" rx="0" fill="#FFFFFF" stroke="#000000" stroke-width="2.5"/>
+<line x1="110.00" y1="65.00" x2="190.00" y2="65.00" stroke="#0066CC" stroke-width="4" stroke-linecap="round"/>
+<polygon points="190.00,65.00 202.00,52.00 248.00,52.00 248.00,78.00 202.00,78.00" fill="#EEF6FF" stroke="#0066CC" stroke-width="2" stroke-linejoin="round" opacity="1"/>
+<text x="225.00" y="70.00" font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#0066CC" text-anchor="middle">CLK</text>
+<rect x="490.00" y="35.00" width="90.00" height="60.00" rx="0" fill="#FFFFFF" stroke="#000000" stroke-width="2.5"/>
+<line x1="490.00" y1="65.00" x2="410.00" y2="65.00" stroke="#0066CC" stroke-width="4" stroke-linecap="round"/>
+<polygon points="410.00,65.00 398.00,52.00 352.00,52.00 352.00,78.00 398.00,78.00" fill="#EEF6FF" stroke="#0066CC" stroke-width="2" stroke-linejoin="round" opacity="1"/>
+<text x="375.00" y="70.00" font-family="Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#0066CC" text-anchor="middle">CLK</text>
+<text x="65.00" y="70.00" font-family="Helvetica, Arial, sans-serif" font-size="15" fill="#000000" text-anchor="middle">clock</text>
+<text x="535.00" y="70.00" font-family="Helvetica, Arial, sans-serif" font-size="15" fill="#000000" text-anchor="middle">counter</text>
+</svg>

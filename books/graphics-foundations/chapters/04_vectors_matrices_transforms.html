@@ -1,176 +1,113 @@
-<h1>Chapter 4: Vectors, Matrices &amp; Instance Transforms</h1>
+<h1>Chapter 4: Placing Symbols</h1>
 
-<p>In schematic capture, you design a transistor or resistor symbol <em>once</em> near <code>(0, 0)</code>, then place hundreds of instances of it across a sheet — rotated <code>90°</code>, mirrored horizontally, and translated to different positions. To understand how that works cleanly (and how nested hierarchy transforms stack), we need 2D vectors and matrices from the ground up.</p>
+<p>A transistor symbol is drawn once and then used in fifty places. In some it is turned on its side, in others it is mirrored so that the gate faces the other way. The symbol itself never changes. Each use only records where it goes and how it is turned, and the program works out the rest when it draws.</p>
 
-<h2>4.1 Points vs. Vectors</h2>
+<p>This chapter is about that working out. There are only eight ways to turn and mirror a symbol on a schematic, so it can be done almost without arithmetic. Getting the order of the steps right is another matter.</p>
 
-<p>Both a point and a vector are stored as two numbers <code>(x, y)</code>, yet they behave differently geometrically:</p>
+<h2>4.1 Turning by a quarter</h2>
 
-<ul>
-  <li><strong>A Point <code>P</code></strong> is a fixed <em>location</em> in space (e.g., pin location <code>(200, 140)</code>).</li>
-  <li><strong>A Vector <code>v</code></strong> is a <em>displacement or direction</em> (e.g., "move <code>+40</code> right and <code>−10</code> up").</li>
-</ul>
-
-<p>Subtracting two points gives a displacement vector: <code>v = B − A = (B.x − A.x, B.y − A.y)</code>. Adding a vector to a point moves it: <code>B = A + v</code>. The length (magnitude) of a vector comes from the Pythagorean theorem:</p>
-
-<div class="math-block">|v| = √(v.x² + v.y²)</div>
-
-<h3>The Dot Product (Measuring Alignment &amp; Projection)</h3>
-
-<p>Given two vectors <code>u = (u_x, u_y)</code> and <code>v = (v_x, v_y)</code>, their <strong>dot product</strong> is a single scalar number:</p>
-
-<div class="math-block">u · v = u_x · v_x + u_y · v_y = |u| · |v| · cos(θ)</div>
-
-<p>Why is the dot product so useful in graphics? Because without calling any slow <code>acos</code> trig functions, its sign immediately tells you how two vectors relate:</p>
-<ul>
-  <li><code>u · v &gt; 0</code>: pointing in the same general direction (acute angle <code>&lt; 90°</code>).</li>
-  <li><code>u · v = 0</code>: <strong>perpendicular</strong> (<code>90°</code>).</li>
-  <li><code>u · v &lt; 0</code>: pointing in opposite directions (obtuse angle <code>&gt; 90°</code>).</li>
-</ul>
-
-<h2>4.2 What a 2×2 Matrix Actually Is (Zero Memorization!)</h2>
-
-<p>Forget intimidating textbook grids of numbers. A 2×2 linear transformation matrix is simply a lookup table recording <strong>where the two unit axis arrows land</strong>:</p>
-
-<ul>
-  <li><strong>Column 1:</strong> where the unit X-arrow <code>î = (1, 0)</code> lands after the transform.</li>
-  <li><strong>Column 2:</strong> where the unit Y-arrow <code>ĵ = (0, 1)</code> lands after the transform.</li>
-</ul>
+<p>To turn a drawing you don't need to think about every point in it. Watch two arrows: one that points along x, <code>(1, 0)</code>, and one that points along y, <code>(0, 1)</code>. Every other point is so many steps along the first and so many along the second, and the turn doesn't change those counts.</p>
 
 <figure>
-  <img class="diagram" src="../images/fig08_basis_vectors.png" alt="2x2 matrix columns showing transformed basis vectors i-hat and j-hat"/>
-  <figcaption>Figure 4.1: Every 2×2 matrix stores where <code>î = (1, 0)</code> and <code>ĵ = (0, 1)</code> land as its two columns.</figcaption>
+  <img class="diagram" src="../images/fig08_basis_vectors.png" alt="The x arrow turns from right to down, the y arrow from down to left, and the point (1, 1) goes to (−1, 1)"/>
+  <figcaption>Figure 4.1: A quarter turn clockwise, with y pointing down. Wherever the two arrows go, the grid goes with them.</figcaption>
 </figure>
 
-<div class="derivation">
-  <div class="box-title">Derivation 4.1 — Why Matrix-Vector Multiplication Works</div>
-  <p>Any vector <code>v = (x, y)</code> is literally <code>x</code> steps along <code>î</code> plus <code>y</code> steps along <code>ĵ</code>:</p>
-  <div class="math-block">v = x · (1, 0) + y · (0, 1) = x · î + y · ĵ</div>
-  <p>Because linear transforms preserve straight grids, transforming <code>v</code> simply moves it <code>x</code> steps along the <em>new</em> <code>î' = (a, c)</code> plus <code>y</code> steps along the <em>new</em> <code>ĵ' = (b, d)</code>:</p>
-  <div class="math-block">v' = x · (a, c) + y · (b, d) = (a·x + b·y,  c·x + d·y)</div>
-  <p>Written as a matrix grid where Column 1 is <code>(a, c)</code> and Column 2 is <code>(b, d)</code>:</p>
-  <div class="math-block">[ a   b ]   [ x ]   [ a·x + b·y ]
-[ c   d ] · [ y ] = [ c·x + d·y ]</div>
-</div>
+<p>Turn clockwise by a quarter. The x arrow pointed right and now points down, which is <code>(0, 1)</code>. The y arrow pointed down and now points left, <code>(−1, 0)</code>. The point <code>(x, y)</code> is x steps along the first and y along the second:</p>
 
-<h3>Deriving Quarter-Turn Rotations in +y-Down Space</h3>
+<div class="math-block">x · (0, 1) + y · (−1, 0) = (−y, x)</div>
 
-<p>Let's apply this basis-vector trick directly to build a <strong>90° clockwise rotation in <code>+y</code>-down</strong> schematic space (no trig formulas to memorize!):</p>
+<p>So a quarter turn swaps the two coordinates and changes one sign. Doing it again gives the other two:</p>
 
-<ol>
-  <li>Look at <code>î = (1, 0)</code> (pointing right). Rotate it 90° clockwise: right turns into <strong>down</strong>, which is <code>(0, +1)</code> in <code>+y</code>-down! That's Column 1.</li>
-  <li>Look at <code>ĵ = (0, 1)</code> (pointing down). Rotate it 90° clockwise: down turns into <strong>left</strong>, which is <code>(−1, 0)</code>! That's Column 2.</li>
-</ol>
+<div class="math-block">  0°    ( x,  y)
+ 90°    (−y,  x)
+180°    (−x, −y)
+270°    ( y, −x)</div>
 
-<p>Plug Column 1 = <code>(0, 1)</code> and Column 2 = <code>(−1, 0)</code> into the matrix:</p>
-<div class="math-block">R₉₀(x, y) = (0·x + (−1)·y,  1·x + 0·y) = (−y, x)</div>
+<p>You could get the same from the general formula with sines and cosines, but the cosine of 90° computed in floating point is not zero. It is about 6 divided by 10 to the 17th. The point <code>(100, 0)</code> then lands at an x of <code>0.000000000000006</code>, and a test that asks whether it lies exactly on a wire at 0 says no. Often a later rounding hides the difference, which makes the remaining cases harder to find. Swapping coordinates is exact.</p>
 
-<div class="callout note">
-  <div class="callout-title">Why +y-Down CW Looks Like +y-Up CCW</div>
-  <p>Notice that in standard school math (<code>+y</code> up), 90° <em>counter-clockwise</em> sends right <code>(1,0)</code> to up <code>(0,1)</code> and up <code>(0,1)</code> to left <code>(-1,0)</code>, giving the same formula <code>(-y, x)</code>! That happens because flipping the Y-axis reverses what "clockwise" looks like on paper. Checking where <code>î</code> and <code>ĵ</code> visually point guarantees you never mix up the signs.</p>
-</div>
+<h3>What a matrix is</h3>
 
-<p>Using the exact same visual check in <code>+y</code>-down, all four CAD quarter-turns become trivial, exact integer swaps with zero floating-point <code>sin/cos</code> rounding noise (like <code>6.12e-17</code> instead of <code>0.0</code>):</p>
+<p>If you write the two landing places side by side as columns, you have a matrix:</p>
 
-<ul>
-  <li><code>0°</code>: <code>(x, y) → (x, y)</code></li>
-  <li><code>90° CW</code>: <code>(x, y) → (−y, x)</code></li>
-  <li><code>180°</code>: <code>(x, y) → (−x, −y)</code></li>
-  <li><code>270° CW</code>: <code>(x, y) → (y, −x)</code></li>
-</ul>
+<div class="math-block">| 0  −1 |   | x |   | −y |
+| 1   0 | · | y | = |  x |</div>
 
-<h2>4.3 Homogeneous 3×3 Matrices: Adding Translation</h2>
+<p>The first column says where the x arrow went and the second where the y arrow went. Any combination of turning, mirroring and stretching can be written like this, and multiplying two matrices gives the one that does both steps. When you meet a matrix in someone else's code, reading its columns as two arrows usually tells you what it does.</p>
 
-<p>A 2×2 matrix always leaves <code>(0, 0)</code> fixed at <code>(0, 0)</code> — it can rotate, scale, or mirror, but it <em>cannot translate (move)</em> a symbol to <code>origin = (200, 140)</code>. How do graphics engines represent rotation + flip + translation as <strong>one single matrix</strong> that you can multiply together for nested subcircuits?</p>
+<h2>4.2 Mirror, turn, move</h2>
 
-<p>The trick is adding a third coordinate <code>1</code> to every 2D point: <code>(x, y, 1)</code>. Now the third column of a <strong>3×3 affine matrix</strong> holds the translation <code>(tx, ty)</code>:</p>
+<p>A placed symbol has a position, a number of quarter turns, and a flag that says whether it is mirrored. Mirroring swaps left and right: x becomes <code>−x</code>.</p>
 
-<div class="derivation">
-  <div class="box-title">Derivation 4.2 — The 3×3 2D Affine Matrix</div>
-  <p>Multiply a 3×3 matrix with translation <code>(tx, ty)</code> in column 3 by column vector <code>(x, y, 1)</code>:</p>
-  <div class="math-block">[ a   b   tx ]   [ x ]   [ a·x + b·y + tx·1 ]
-[ c   d   ty ] · [ y ] = [ c·x + d·y + ty·1 ]
-[ 0   0    1 ]   [ 1 ]   [ 0·x + 0·y +  1·1 ]</div>
-  <p>Look at row 1 and row 2: <code>x' = a·x + b·y + tx</code> and <code>y' = c·x + d·y + ty</code>. Adding the constant <code>1</code> turns translation into ordinary matrix multiplication!</p>
-</div>
-
-<h3>4.3.1 Composing Two 2D Affine Matrices (<code>M_parent · M_child</code>)</h3>
-
-<p>Because row 3 of every 2D affine matrix is always <code>[0, 0, 1]</code>, graphics libraries (including <code>tiny-skia::Transform</code> and FerroSchem's matrix stack) don't store all 9 floats — they store just the top 6 numbers <code>Affine2d { a, b, tx, c, d, ty }</code>.</p>
-
-<p>When a subcircuit <code>X1</code> (transform <code>M₁</code>) contains a child component <code>M2</code> (transform <code>M₂</code>), applying <code>M₂</code> first and then <code>M₁</code> collapses into one matrix <code>M_world = M₁ · M₂</code> by computing dot products of <code>M₁</code>'s rows with <code>M₂</code>'s columns:</p>
-
-<div class="math-block">a_out  = a₁·a₂ + b₁·c₂        b_out  = a₁·b₂ + b₁·d₂        tx_out = a₁·tx₂ + b₁·ty₂ + tx₁
-c_out  = c₁·a₂ + d₁·c₂        d_out  = c₁·b₂ + d₁·d₂        ty_out = c₁·tx₂ + d₁·ty₂ + ty₁</div>
-
-<div class="example">
-  <div class="box-title">Worked Example 4.1 — Nested Subcircuit Pin via Matrix Composition</div>
-  <p>An amplifier subcircuit <code>X1</code> is placed at <code>origin = (400, 200)</code> rotated <code>90° CW</code> (<code>flip = false</code>). Inside <code>X1</code>, a transistor <code>M2</code> sits at <code>(30, −10)</code> with <code>rot = 0°</code>, <code>flip = true</code>, and its Drain pin is at local <code>p = (0, 20)</code>:</p>
-  <ol>
-    <li><strong>Parent matrix <code>M₁ = M(X1)</code>:</strong> <code>90° CW</code> gives <code>(a₁=0, b₁=−1, c₁=1, d₁=0)</code> and translation <code>(tx₁=400, ty₁=200)</code>.</li>
-    <li><strong>Child matrix <code>M₂ = M(M2)</code>:</strong> <code>flip = true</code> negates X, giving <code>(a₂=−1, b₂=0, c₂=0, d₂=1)</code> and translation <code>(tx₂=30, ty₂=−10)</code>.</li>
-    <li><strong>Multiply <code>M_world = M₁ · M₂</code>:</strong>
-      <br/><code>a_out = 0·(−1) + (−1)·0 = 0</code>,  <code>b_out = 0·0 + (−1)·1 = −1</code>,  <code>tx_out = 0·30 + (−1)·(−10) + 400 = 410</code>
-      <br/><code>c_out = 1·(−1) + 0·0 = −1</code>,  <code>d_out = 1·0 + 0·1 = 0</code>,  <code>ty_out = 1·30 + 0·(−10) + 200 = 230</code></li>
-    <li><strong>Transform pin <code>p = (0, 20)</code> in one shot:</strong>
-      <br/><code>x_world = 0·0 + (−1)·20 + 410 = 390</code>,  <code>y_world = (−1)·0 + 0·20 + 230 = 230</code> → <strong><code>(390, 230)</code></strong>.</li>
-  </ol>
-  <p>Check by hand in two steps: inside <code>X1</code>, flipping <code>(0, 20)</code> and adding <code>(30, −10)</code> puts the pin at <code>(30, 10)</code>; rotating <code>90° CW</code> to <code>(−10, 30)</code> and adding <code>(400, 200)</code> lands at <code>(390, 230)</code>. Exact match!</p>
-</div>
-
-<h2>4.4 Order Matters: Flip First, Then Rotate, Then Translate</h2>
-
-<p>Matrix multiplication is <strong>not commutative</strong> (<code>A · B ≠ B · A</code>). In schematic capture formats like <code>xschem</code> and FerroSchem, an instance has <code>origin = (ox, oy)</code>, quarter-turn rotation <code>rot</code>, and horizontal mirror <code>flip: bool</code>. The rule is:</p>
-
-<ol>
-  <li><strong>Flip horizontally first</strong> in local symbol space: <code>fx = if flip { −x } else { x }</code>.</li>
-  <li><strong>Rotate clockwise</strong> in <code>+y</code>-down space around local <code>(0, 0)</code>: apply <code>rot</code> to <code>(fx, y)</code> → <code>(rx, ry)</code>.</li>
-  <li><strong>Translate</strong> to world placement: <code>(ox + rx, oy + ry)</code>.</li>
-</ol>
+<p>Now the order. Mirror first and then turn, and the flag in Figure 4.2 ends up with its tip pointing up. Turn first and then mirror, and it points down.</p>
 
 <figure>
-  <img class="diagram" src="../images/fig09_flip_and_rotate.png" alt="Comparing Flip-then-Rotate vs Rotate-then-Flip on an asymmetric flag"/>
-  <figcaption>Figure 4.2: Applying Flip X before Rotate 90° CW yields <code>(-1, -2)</code>, whereas reversing the order yields <code>(+1, +2)</code>.</figcaption>
+  <img class="diagram" src="../images/fig09_flip_and_rotate.png" alt="A flag mirrored then turned ends with its tip at (1.5, −2); turned then mirrored it ends at (−1.5, 2)"/>
+  <figcaption>Figure 4.2: The same two steps in either order. The numbers give the position of the red tip.</figcaption>
 </figure>
 
-<div class="example">
-  <div class="box-title">Worked Example 4.2 — Placing a Transistor Pin With Flip + Rotate + Translate</div>
-  <p>A MOSFET symbol has its Gate pin at local <code>p = (−20, 10)</code>. We place an instance at <code>origin = (300, 200)</code> with <code>flip = true</code> and <code>rot = 90° CW</code>:</p>
-  <ol>
-    <li><strong>Flip X:</strong> <code>fx = −(−20) = +20</code>, <code>y = 10</code> → <code>(20, 10)</code>.</li>
-    <li><strong>Rotate 90° CW</strong> using <code>(−y, fx)</code>: <code>rx = −10</code>, <code>ry = 20</code> → <code>(−10, 20)</code>.</li>
-    <li><strong>Translate by origin:</strong> <code>(300 + (−10), 200 + 20) = (290, 220)</code>.</li>
-  </ol>
-  <p>And in Rust, this exact 3-step formula takes 7 clean lines with zero trig calls:</p>
-  <pre class="code">pub const fn transform_symbol_point(
-    local: Point, origin: Point, rot: Rotation, flip: bool,
-) -&gt; Point {
-    let fx = if flip { -local.x } else { local.x };
+<p>Both are reasonable conventions. A file format has chosen one of them, and you have to use the same one. The common choice, and the one used here, is to mirror, then turn, then move:</p>
+
+<pre class="code">pub fn place(p: Point, origin: Point, rot: Rotation, flip: bool) -&gt; Point {
+    let x = if flip { -p.x } else { p.x };
     let (rx, ry) = match rot {
-        Rotation::Deg0   =&gt; (fx, local.y),
-        Rotation::Deg90  =&gt; (-local.y, fx),
-        Rotation::Deg180 =&gt; (-fx, -local.y),
-        Rotation::Deg270 =&gt; (local.y, -fx),
+        Rotation::Deg0 =&gt; (x, p.y),
+        Rotation::Deg90 =&gt; (-p.y, x),
+        Rotation::Deg180 =&gt; (-x, -p.y),
+        Rotation::Deg270 =&gt; (p.y, -x),
     };
-    Point::new(origin.x + rx, origin.y + ry)
+    Point { x: origin.x + rx, y: origin.y + ry }
 }</pre>
-</div>
 
-<h2>4.5 Transforming an Axis-Aligned Bounding Box</h2>
+<p>Try it on a transistor whose gate is at <code>(−20, 10)</code>, placed at <code>(300, 200)</code>, mirrored and turned by 90°. Mirroring gives <code>(20, 10)</code>, turning gives <code>(−10, 20)</code>, and moving gives <code>(290, 220)</code>.</p>
 
-<p>Suppose a symbol has local bounding box <code>[min, max]</code>, and you place an instance with <code>(origin, rot, flip)</code>. Can you just transform <code>min</code> and <code>max</code> and call <code>BoundingBox::from_points</code>?</p>
+<p>If you get the order wrong, nothing looks broken at first. Symbols that are only turned, or only mirrored, come out right either way, and so do those that are mirrored and turned by 180°. The fault shows on parts that are both mirrored and turned by 90° or 270°, where the two orders differ by half a turn. Put one of those in your first test file.</p>
 
-<ul>
-  <li><strong>For 90° quarter-turns (schematics): Yes!</strong> Rotating a rectangle by <code>0°</code>, <code>90°</code>, <code>180°</code>, or <code>270°</code> (even with a mirror) maps horizontal and vertical edges onto horizontal and vertical edges. Simply transforming the two opposite corners <code>min</code> and <code>max</code> and re-normalizing gives the <strong>exact</strong> world-space bounding box.</li>
-  <li><strong>For arbitrary angles (e.g., <code>37°</code>): No!</strong> A tilted rectangle's true axis-aligned envelope must transform all <strong>four</strong> corners <code>(min.x, min.y)</code>, <code>(max.x, min.y)</code>, <code>(min.x, max.y)</code>, <code>(max.x, max.y)</code> and take their union — and notice the resulting AABB grows larger than the rotated shape.</li>
-</ul>
+<h2>4.3 Sheets inside sheets</h2>
+
+<p>An amplifier drawn on its own sheet can be used as a block on another. If you want to show what is inside the block, every part in it goes through two placements: first the part on the amplifier's sheet, then the amplifier on the main one.</p>
+
+<p>Suppose the amplifier is at <code>(400, 200)</code>, turned by 90°. Inside it, a transistor is at <code>(30, −10)</code>, mirrored, with its drain at <code>(0, 20)</code>. On the amplifier's sheet the drain is at <code>(30, 10)</code>. Turn that by 90° to get <code>(−10, 30)</code>, then move it, and it is at <code>(390, 230)</code>.</p>
+
+<figure>
+  <img class="diagram" src="../images/fig13_nested_placement.png" alt="A transistor inside an amplifier, and the same transistor after the amplifier is turned and placed on a sheet"/>
+  <figcaption>Figure 4.3: The pin goes through two placements, the inner one first.</figcaption>
+</figure>
+
+<p>With many parts in the block it is better to combine the two placements once and use the result for everything. The textbook way is a three-by-three matrix, where the third column holds the move, and nested placements are multiplied together. It handles any angle and any scale, and graphics libraries use it for that reason.</p>
+
+<p>Quarter turns allow something smaller. Two placements in a row are again a placement, with a position, a turn and a mirror flag, so you can work out those three directly:</p>
+
+<pre class="code">pub fn compose(parent: Placement, child: Placement) -&gt; Placement {
+    let turns = if parent.flip { 4 - child.turns } else { child.turns };
+    Placement {
+        origin: parent.apply(child.origin),
+        turns: (turns + parent.turns) % 4,
+        flip: parent.flip != child.flip,
+    }
+}</pre>
+
+<p>The origin of the child is just a point on the parent's sheet, so it is placed like any other. Two mirrorings cancel, which is what <code>!=</code> says. The turns add up, except when the parent is mirrored. In a mirror, a clockwise turn runs anticlockwise, so the child's turn has to be taken the other way. That line is easy to leave out, and the result is right for every block that isn't mirrored.</p>
+
+<p>For the transistor above, the combined placement is at <code>(410, 230)</code>, turned by 90° and mirrored. Placing the drain <code>(0, 20)</code> with it gives <code>(390, 230)</code> in one step, the same as before.</p>
+
+<p>A block can contain a block that contains the first one, by mistake or in a damaged file. Following that without a limit never ends. Stop at some depth, 32 for instance, and report it.</p>
+
+<h2>4.4 Boxes and arcs</h2>
+
+<p>The bounding box of a placed symbol can be had cheaply. Place two opposite corners of the symbol's own box and sort the coordinates again. That is exact, because a quarter turn takes upright rectangles to upright rectangles. It would not be for other angles. A square turned by 45° needs a box 1.41 times as wide, and two opposite corners alone can give you a box with no width at all. If you ever allow free angles, place all four.</p>
+
+<p>Arcs need a little more. The centre is a point and the radius doesn't change, but the starting angle does. With angles counted anticlockwise from the right, as in Chapter 2, each clockwise quarter turn takes 90° away from it. Mirroring swaps left and right, so an angle <code>a</code> becomes <code>180° − a</code>, and the arc now runs the other way round. To keep describing it in the original direction, start from what used to be its end:</p>
+
+<div class="math-block">mirrored start = 180° − (start + sweep)</div>
+
+<p>Check it on a quarter arc from 0° to 90°, the top right of a circle. Mirrored it should be the top left, from 90° to 180°. The formula gives a start of <code>180 − 90 = 90</code>, and the sweep is still 90.</p>
 
 <div class="check">
-  <div class="box-title">Check Your Understanding — Chapter 4</div>
+  <div class="box-title">Exercises</div>
   <ol>
-    <li>Using the basis-vector method in <code>+y</code>-down coordinates, write the 2×2 matrix for a <code>270° CW</code> rotation and verify it matches <code>(y, −x)</code>.</li>
-    <li>A symbol pin sits at local <code>(30, −10)</code>. Place the instance at <code>origin = (100, 100)</code> with <code>flip = true</code> and <code>rot = 180°</code>. Where does the pin land in world coordinates?</li>
-    <li>Why do 2D graphics libraries pack <code>(tx, ty)</code> into a 3×3 matrix instead of storing a 2×2 matrix plus a separate vector?</li>
-    <li>Compose parent matrix <code>M₁</code> (pure translation <code>(100, 50)</code>, no rotation/flip) with child matrix <code>M₂</code> (<code>rot = 180°</code> at <code>(20, −10)</code>) using the 6-number affine formulas, and apply the combined matrix to <code>p = (5, 10)</code>.</li>
+    <li>Find where the two arrows go in a 270° clockwise turn, and check the result against the table.</li>
+    <li>A pin at <code>(30, −10)</code> belongs to a symbol placed at <code>(100, 100)</code>, mirrored and turned by 180°. Where is it on the sheet?</li>
+    <li>A mirrored block, turned by 90°, is at <code>(100, 50)</code>. Inside it, a part is at <code>(20, 10)</code>, turned by 90° and not mirrored. Combine the two placements, and check your answer by sending the point <code>(5, 0)</code> through both ways.</li>
   </ol>
 </div>

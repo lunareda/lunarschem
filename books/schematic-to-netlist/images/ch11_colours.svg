@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 290">
+<rect x="0" y="0" width="600" height="290" fill="#FFFFFF" stroke="none"/>
+<text x="130.00" y="26.00" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="bold" fill="#000000" text-anchor="middle">At the start</text>
+<text x="400.00" y="26.00" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="bold" fill="#000000" text-anchor="middle">After one round</text>
+<circle cx="130.00" cy="66.00" r="20" fill="#CCCCCC" stroke="#000000" stroke-width="2"/>
+<text x="130.00" y="71.00" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#000000" text-anchor="middle">IN</text>
+<line x1="160.00" y1="66.00" x2="270.00" y2="66.00" stroke="#777777" stroke-width="2" stroke-linecap="butt"/>
+<polygon points="280.00,66.00 270.00,70.50 270.00,61.50" fill="#777777" stroke="#777777" stroke-width="0" stroke-linejoin="round" opacity="1"/>
+<circle cx="310.00" cy="66.00" r="20" fill="#0066CC" stroke="#000000" stroke-width="2"/>
+<text x="310.00" y="71.00" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#FFFFFF" text-anchor="middle">IN</text>
+<text x="346.00" y="71.00" font-family="Helvetica, Arial, sans-serif" font-size="15" fill="#000000" text-anchor="start">on two gates</text>
+<circle cx="130.00" cy="126.00" r="20" fill="#CCCCCC" stroke="#000000" stroke-width="2"/>
+<text x="130.00" y="131.00" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#000000" text-anchor="middle">OUT</text>
+<line x1="160.00" y1="126.00" x2="270.00" y2="126.00" stroke="#777777" stroke-width="2" stroke-linecap="butt"/>
+<polygon points="280.00,126.00 270.00,130.50 270.00,121.50" fill="#777777" stroke="#777777" stroke-width="0" stroke-linejoin="round" opacity="1"/>
+<circle cx="310.00" cy="126.00" r="20" fill="#007A3D" stroke="#000000" stroke-width="2"/>
+<text x="310.00" y="131.00" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#FFFFFF" text-anchor="middle">OUT</text>
+<text x="346.00" y="131.00" font-family="Helvetica, Arial, sans-serif" font-size="15" fill="#000000" text-anchor="start">on both transistors</text>
+<circle cx="130.00" cy="186.00" r="20" fill="#CCCCCC" stroke="#000000" stroke-width="2"/>
+<text x="130.00" y="191.00" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#000000" text-anchor="middle">VDD</text>
+<line x1="160.00" y1="186.00" x2="270.00" y2="186.00" stroke="#777777" stroke-width="2" stroke-linecap="butt"/>
+<polygon points="280.00,186.00 270.00,190.50 270.00,181.50" fill="#777777" stroke="#777777" stroke-width="0" stroke-linejoin="round" opacity="1"/>
+<circle cx="310.00" cy="186.00" r="20" fill="#CC1A1A" stroke="#000000" stroke-width="2"/>
+<text x="310.00" y="191.00" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#FFFFFF" text-anchor="middle">VDD</text>
+<text x="346.00" y="191.00" font-family="Helvetica, Arial, sans-serif" font-size="15" fill="#000000" text-anchor="start">only on pch</text>
+<circle cx="130.00" cy="246.00" r="20" fill="#CCCCCC" stroke="#000000" stroke-width="2"/>
+<text x="130.00" y="251.00" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#000000" text-anchor="middle">0</text>
+<line x1="160.00" y1="246.00" x2="270.00" y2="246.00" stroke="#777777" stroke-width="2" stroke-linecap="butt"/>
+<polygon points="280.00,246.00 270.00,250.50 270.00,241.50" fill="#777777" stroke="#777777" stroke-width="0" stroke-linejoin="round" opacity="1"/>
+<circle cx="310.00" cy="246.00" r="20" fill="#C86400" stroke="#000000" stroke-width="2"/>
+<text x="310.00" y="251.00" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#FFFFFF" text-anchor="middle">0</text>
+<text x="346.00" y="251.00" font-family="Helvetica, Arial, sans-serif" font-size="15" fill="#000000" text-anchor="start">only on nch</text>
+</svg>

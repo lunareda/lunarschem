@@ -1,107 +1,88 @@
-<h1>Chapter 1: How Computers Draw Pictures</h1>
+<h1>Chapter 1: From Shapes to Pixels</h1>
 
-<p>Before writing a single line of graphics code or deriving a camera equation, we need a clear mental model of what happens between <em>"here is a circuit in memory"</em> and <em>"those exact dots light up on your screen."</em></p>
+<p>A wire in a schematic runs from one point to another. That is all the file says about it. The screen, on the other hand, knows nothing about wires. It has a few million small squares and a colour for each. Somewhere between the two, a line has to become a set of coloured squares, and how that is done explains a good deal of what you see when you look closely at a drawing program.</p>
 
-<h2>1.1 Two Ways to Describe a Picture: Vectors vs. Pixels</h2>
+<h2>1.1 Two ways to store a picture</h2>
 
-<p>Suppose you want to tell a computer to draw a diagonal wire from <code>A(10, 80)</code> to <code>B(90, 30)</code>. Notice that <code>A</code> sits lower on the page than <code>B</code> even though <code>80 &gt; 30</code> — on computer screens, the Y axis grows <strong>downward</strong> from the top-left corner (we will unpack why in Chapter 2.2). There are two fundamentally different ways to represent that wire:</p>
+<p>You can store a picture as a description: a line from <code>(10, 80)</code> to <code>(90, 30)</code>, two units wide, blue. Or you can store it as a grid of colours, one for every pixel. The first is called a <strong>vector</strong> picture and the second a <strong>raster</strong>.</p>
 
-<ul>
-  <li><strong>Vector representation (what the shape <em>is</em>):</strong> Store the mathematical recipe — start point <code>(10, 80)</code>, end point <code>(90, 30)</code>, thickness <code>2.0</code>, and color blue. If you zoom in 100×, the computer simply recomputes the recipe at the new scale. Lines stay razor-sharp at any magnification.</li>
-  <li><strong>Raster representation (what the screen <em>displays</em>):</strong> Store a rectangular grid (array) of colored dots called <strong>pixels</strong> (picture elements). Every monitor, phone, e-reader, and PNG file is ultimately a 2D raster grid of pixels.</li>
-</ul>
+<p>The description has no size of its own. Draw it ten times larger and you get a clean line, because the drawing starts again from the numbers. The grid is fixed. Enlarge it and you get larger squares.</p>
 
-<figure>
-  <img class="diagram" src="../images/fig01_vector_vs_raster.png" alt="Vector geometry compared with rasterized pixel grid and anti-aliasing"/>
-  <figcaption>Figure 1.1: Vector geometry has infinite mathematical precision; rasterization turns it into discrete pixels with fractional edge coverage.</figcaption>
-</figure>
-
-<p>Every CAD and schematic editor stores your design as <strong>vectors</strong> in memory (wires, pins, rectangles, arcs, text), and then <strong>rasterizes</strong> those vectors into pixels only at the final moment when displaying on a monitor or exporting a PNG.</p>
-
-<h2>1.2 What Is Inside a Pixel? Color and Alpha Blending</h2>
-
-<p>On almost all modern displays and image buffers, each pixel stores four numbers in the range <code>0..=255</code> (8-bit integers, often called <code>RGBA8</code>) or normalized floats in <code>0.0..=1.0</code>:</p>
-
-<ul>
-  <li><strong>R</strong> (Red), <strong>G</strong> (Green), <strong>B</strong> (Blue): light intensity of the three primary channels. <code>(0, 0, 0)</code> is black; <code>(255, 255, 255)</code> is white.</li>
-  <li><strong>A</strong> (Alpha, <code>α</code>): opacity from <code>0.0</code> (completely invisible/transparent) to <code>1.0</code> (completely solid/opaque).</li>
-</ul>
-
-<h3>Why Alpha Matters: Transparency and Anti-Aliasing</h3>
-
-<p>Look back at the bottom half of Figure 1.1. When a diagonal line crosses a square pixel, the line might cover only 25% or 55% of that pixel's area. If you paint the pixel either 100% solid or 0% empty, diagonal wires look jagged like a staircase (<em>aliasing</em>). Instead, a rasterizer sets the edge pixel's alpha to its fractional coverage (for instance <code>α = 0.25</code>) and blends it over the background color. Your eye perceives a smooth line — this is <strong>anti-aliasing</strong>.</p>
-
-<div class="derivation">
-  <div class="box-title">Derivation 1.1 — Standard Alpha Blending ("Source Over")</div>
-  <p>Imagine laying a semi-transparent colored sheet of glass (<strong>Source</strong>, color <code>C_src</code>, opacity <code>α</code>) on top of an opaque wall (<strong>Destination</strong>, color <code>C_dst</code>).</p>
-  <p><strong>Step 1:</strong> A fraction <code>α</code> of the light comes from the colored glass: <code>α · C_src</code>.</p>
-  <p><strong>Step 2:</strong> The remaining fraction <code>(1 − α)</code> passes through from the wall behind it: <code>(1 − α) · C_dst</code>.</p>
-  <p><strong>Step 3:</strong> Add the two contributions together for each channel (R, G, B):</p>
-  <div class="math-block">C_out = α · C_src + (1 − α) · C_dst</div>
-  <p>Notice the two sanity checks: when <code>α = 1.0</code> (solid), <code>C_out = 1 · C_src + 0 = C_src</code>. When <code>α = 0.0</code> (invisible), <code>C_out = 0 + 1 · C_dst = C_dst</code>.</p>
-</div>
-
-<div class="example">
-  <div class="box-title">Worked Example 1.1 — Blending an Anti-Aliased Blue Wire Edge</div>
-  <p>Suppose the background is dark slate <code>C_dst = (15, 23, 42)</code> and a blue wire is <code>C_src = (56, 189, 248)</code>. At a diagonal pixel where the wire covers <code>α = 0.25</code> of the pixel:</p>
-  <ul>
-    <li><code>R_out = 0.25 × 56 + 0.75 × 15 = 14.0 + 11.25 = 25.25 → 25</code></li>
-    <li><code>G_out = 0.25 × 189 + 0.75 × 23 = 47.25 + 17.25 = 64.5 → 65</code></li>
-    <li><code>B_out = 0.25 × 248 + 0.75 × 42 = 62.0 + 31.5 = 93.5 → 94</code></li>
-  </ul>
-  <p>Resulting pixel: <code>RGB(25, 65, 94)</code> — a smooth bridge between dark slate and bright sky blue.</p>
-</div>
-
-<h3>Premultiplied Alpha (Why You Keep Seeing This Term)</h3>
-
-<p>CPU rasterizers like <code>tiny-skia</code> and GPU blenders often store pixels in <strong>premultiplied alpha</strong> form, where RGB has already been multiplied by <code>α</code> ahead of time: <code>C'_src = α · C_src</code>. Why?</p>
-<ul>
-  <li><strong>Faster &amp; associative compositing:</strong> Compositing a semi-transparent source over a semi-transparent destination reduces to symmetric equations for both color and opacity:
-    <div class="math-block">C'_out = C'_src + (1 − α_src) · C'_dst
-α_out  = α_src + (1 − α_src) · α_dst</div>
-  </li>
-  <li><strong>No dark border halos:</strong> When scaling or filtering images with transparent edges, interpolating non-premultiplied pixels accidentally leaks the hidden RGB color of fully transparent pixels (creating ugly dark halos around icons). Premultiplied alpha eliminates that bug cleanly. When saving a standard PNG file, you simply divide back by <code>α</code> (<em>unpremultiply</em>) wherever <code>α &gt; 0</code>.</li>
-</ul>
-
-<h2>1.3 Logical Points vs. Physical Pixels (HiDPI / Retina)</h2>
-
-<p>If you tell a GUI to draw a <code>100 × 100</code> button on an old 96-DPI monitor and on a modern 2× Retina laptop display, a naive pixel measurement would make the button half as wide physically on the laptop — tiny and unreadable! Modern graphics frameworks separate two units:</p>
-
-<ul>
-  <li><strong>Logical pixels (points, <code>pt</code>):</strong> Device-independent layout units. A <code>16 pt</code> icon looks roughly the same physical size on every monitor.</li>
-  <li><strong>Physical pixels (<code>px</code>):</strong> Actual hardware dots in the screen framebuffer.</li>
-</ul>
-
-<div class="math-block">physical_px = logical_pt × pixels_per_point</div>
-
-<div class="example">
-  <div class="box-title">Worked Example 1.2 — Converting Stroke Width on a 2× HiDPI Screen</div>
-  <p>Your UI sets <code>pixels_per_point = 2.0</code> (standard macOS Retina). A schematic wire drawn at <code>1.5 pt</code> logical width automatically occupies <code>1.5 × 2.0 = 3.0</code> physical hardware pixels in the GPU framebuffer, making curves and text twice as crisp without you hardcoding 2× everywhere.</p>
-</div>
-
-<h2>1.4 The Display List Pattern: Why Separate Scene From Backends?</h2>
-
-<p>A common beginner mistake in graphics apps is mixing circuit logic directly with drawing calls — for example, looping through resistors inside an <code>egui</code> button callback and calling GPU triangles directly. That creates two huge problems:</p>
-
-<ol>
-  <li>You cannot export an SVG or headless PNG in unit tests without spinning up a full GPU window.</li>
-  <li>If the GPU screen and the SVG exporter both compute rotations and text substitutions separately, they inevitably drift out of sync.</li>
-</ol>
-
-<p>Instead, clean CAD engines insert an intermediate <strong>display list</strong> (called <code>Scene2d</code> in FerroSchem) between domain data and drawing backends:</p>
+<p>An editor therefore keeps the description and makes the grid from it, again and again, every time the view changes. That step is called <strong>rasterising</strong>.</p>
 
 <figure>
-  <img class="diagram" src="../images/fig02_render_pipeline.png" alt="Display list architecture feeding SVG, CPU PNG, and GPU egui backends"/>
-  <figcaption>Figure 1.2: One framework-agnostic <code>Scene2d</code> builder drives exact SVG export, deterministic CPU PNG rasterization, and live GPU rendering.</figcaption>
+  <img class="diagram" src="../images/fig01_vector_vs_raster.png" alt="A line given by two points, and below it a grid of pixels labelled with how much of each is covered by a thick line"/>
+  <figcaption>Figure 1.1: The line as it is stored, and a thick line like it seen at the size of single pixels. Each number is the share of that pixel the line covers.</figcaption>
 </figure>
 
-<p>In this architecture, the <strong>Scene Builder</strong> resolves every hierarchy instance, computes rotations, substitutes parameter labels, looks up colors from a palette, and emits a simple flat list of ready-to-draw primitives (lines, rectangles, arcs, polygons, text). Then each backend (SVG, <code>tiny-skia</code>, or <code>egui</code>) stays a thin, dumb translator.</p>
+<p>If you look at the points in the figure, A is lower on the page than B although its second number is larger. On screens, y grows downwards. Chapter 2 comes back to that.</p>
+
+<h2>1.2 Pixels that are partly covered</h2>
+
+<p>A sloping line crosses most of its pixels at an angle. Some are covered completely, others by a third or a tenth. If each pixel had to be either line or background, the edge would come out as a staircase. The remedy is to colour each pixel according to how much of it is covered. From a normal distance the eye takes the mixture for a smooth edge. This is <strong>anti-aliasing</strong>.</p>
+
+<p>Mixing needs a rule. Let <code>a</code> be the share that is covered, between 0 and 1. The covered part shows the line's colour and the rest shows what was there before:</p>
+
+<div class="math-block">result = a · line + (1 − a) · background</div>
+
+<p>You do this three times, for red, green and blue. Take a light blue wire, <code>(56, 189, 248)</code>, on a dark background, <code>(15, 23, 42)</code>, and a pixel that is a quarter covered:</p>
+
+<div class="math-block">red   = 0.25 ·  56 + 0.75 · 15 = 25.25
+green = 0.25 · 189 + 0.75 · 23 = 64.5
+blue  = 0.25 · 248 + 0.75 · 42 = 93.5</div>
+
+<p>Rounded, that is <code>(25, 65, 94)</code>, a dark blue somewhere between the two.</p>
+
+<p>Strictly speaking this is a shortcut. The numbers in an ordinary colour are not proportional to the amount of light, so averaging them comes out a little darker than averaging the light would. Most libraries for 2D drawing do it all the same, and the results match what people are used to seeing.</p>
+
+<p>Transparency uses the same rule. A selection tint with an <strong>alpha</strong> of <code>0.25</code> lets three quarters of the background through, and on the edge of the tint the two numbers are multiplied: a half-covered pixel of a quarter-opaque shape counts as one eighth.</p>
+
+<h3>Premultiplied alpha</h3>
+
+<p>Sooner or later you will read that a library wants its colours <em>premultiplied</em>, meaning that red, green and blue have already been multiplied by alpha. It sounds like a detail of storage. It matters as soon as pixels are averaged, which happens whenever an image is scaled.</p>
+
+<p>Put a solid red pixel next to a fully transparent one. The transparent one has some colour stored in it, usually black, though nobody can see it. Average the two directly and you get half-transparent <em>dark</em> red, because the invisible black was mixed in. Scale down an icon this way and it gets a dirty outline.</p>
+
+<p>Premultiplied, the transparent pixel is <code>(0, 0, 0)</code> with alpha 0 and the red one is <code>(255, 0, 0)</code> with alpha 1. The average is <code>(127.5, 0, 0)</code> with alpha <code>0.5</code>. Divide the colour by the alpha and you get back <code>(255, 0, 0)</code>: full red, half transparent, which is what you wanted.</p>
+
+<p>The mixing rule gets shorter too, since the first multiplication is already done:</p>
+
+<div class="math-block">result = line + (1 − a) · background</div>
+
+<p>PNG files store colours without the multiplication, so a library that works premultiplied has to divide by alpha when it saves one.</p>
+
+<h2>1.3 Points and pixels</h2>
+
+<p>Laptop and phone screens pack their pixels much more tightly than older monitors. A button 100 pixels wide would be half as wide on a screen with twice the density. To avoid that, user interface libraries measure in <strong>logical points</strong> and multiply by a scale factor at the end:</p>
+
+<div class="math-block">pixels = points · scale</div>
+
+<p>A wire 1.5 points wide on a screen with a scale of 2 gets 3 pixels. The program asks for the same 1.5 everywhere, and the denser screen simply draws it with more detail.</p>
+
+<p>The scale need not be a whole number; 1.25 and 1.5 are common. Anything you assume to land exactly on a pixel boundary will sometimes land between two, and anti-aliasing then spreads a thin line over both, which makes it look wide and pale. That is what you are seeing when a one-point grid line is crisp on one screen and soft on another.</p>
+
+<h2>1.4 A list in the middle</h2>
+
+<p>An editor has to draw the same circuit in several ways: on screen, as a PNG, as an SVG file for a document. The first version of such a program often has a loop over the wires and symbols inside its window code, drawing as it goes. When export is needed, the loop is copied.</p>
+
+<p>From then on there are two pieces of code that decide where a rotated label goes. They agree on the day of the copy. Later someone fixes a mirrored label on screen, and the exported file keeps the bug until a user sends it back.</p>
+
+<p>The way out is to do the thinking once. One function walks the circuit, looks up each symbol, turns and places it, fills in its labels and picks the colours. What it produces is a plain list: this line, that arc, this text at that position. I will call the list a <strong>scene</strong>.</p>
+
+<figure>
+  <img class="diagram" src="../images/fig02_render_pipeline.png" alt="A schematic is turned into one scene, which is then drawn as SVG, as PNG and on screen"/>
+  <figcaption>Figure 1.2: The decisions are made once, when the scene is built. The three drawing functions only translate.</figcaption>
+</figure>
+
+<p>Each output then needs only a small translator that knows how to write a line, an arc and a piece of text in its own format. They can still differ in small ways. Fonts are the usual one. But they can't disagree about where the resistor is.</p>
+
+<p>There is a second benefit. A scene can be built, and an image drawn from it, without opening a window. Chapter 8 uses that to check drawings in automatic tests.</p>
 
 <div class="check">
-  <div class="box-title">Check Your Understanding — Chapter 1</div>
+  <div class="box-title">Exercises</div>
   <ol>
-    <li>You blend a red marker (<code>C_src = (240, 40, 40)</code>, <code>α = 0.5</code>) over a white paper background <code>C_dst = (255, 255, 255)</code>. What is the resulting RGB color?</li>
-    <li>A viewport is <code>640 × 480</code> <em>logical</em> points on a display with <code>pixels_per_point = 1.5</code>. How many <em>physical</em> pixels wide and tall is the GPU framebuffer?</li>
-    <li>Why does emitting an intermediate <code>Scene2d</code> display list prevent bugs between SVG export and on-screen display?</li>
+    <li>A marker with the colour <code>(240, 40, 40)</code> and an alpha of <code>0.5</code> is drawn on white paper, <code>(255, 255, 255)</code>. What colour do you see?</li>
+    <li>The same marker passes twice over the same spot. How much of the paper still shows through?</li>
+    <li>A window measures 640 by 480 points on a screen with a scale of 1.5. How many pixels does it have?</li>
   </ol>
 </div>

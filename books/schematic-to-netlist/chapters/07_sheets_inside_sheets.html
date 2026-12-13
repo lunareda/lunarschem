@@ -1,0 +1,147 @@
+<h1>Chapter 7: Sheets Inside Sheets</h1>
+
+<p>We have an inverter. Nobody builds a chip by drawing the same two transistors ten thousand times. You draw them once, give the sheet a symbol of its own, and from then on you place that symbol, as if it were a part you had bought.</p>
+
+<p>A sheet used like this is called a <strong>subcircuit</strong>, or a block. Blocks can contain blocks, and so a design is a tree of sheets.</p>
+
+<h2>7.1 Inside and outside</h2>
+
+<p>On the inverter's own sheet, the input and the output carry ports, as mentioned in Chapter 4. The symbol for the block has pins with the same names. That is the whole connection between the two.</p>
+
+<figure>
+  <img class="diagram" src="../images/ch07_block.png" alt="The inverter's symbol with the pins IN and OUT, and the sheet behind it with ports of the same names"/>
+  <figcaption>Figure 7.1: A symbol and the sheet behind it. The pins and the ports belong together because they have the same names.</figcaption>
+</figure>
+
+<p>SPICE has a way to write this down:</p>
+
+<pre class="code">.subckt inv IN OUT
+MP OUT IN VDD VDD pch w=2u l=180n
+MN OUT IN 0   0   nch w=1u l=180n
+.ends inv
+
+X1 A B inv
+X2 B C inv</pre>
+
+<p>The first four lines say what an <code>inv</code> is. The last two use it twice. A name that starts with <code>X</code> means a block. After it come the nets outside and, at the end, the name of the block.</p>
+
+<p>The names inside don't clash with those outside. In <code>X1</code>, the inner net <code>IN</code> is the outer net <code>A</code>. If the sheet had an inner net <code>mid</code>, there would be two of them in this circuit, called <code>x1.mid</code> and <code>x2.mid</code> in ngspice. You can look at either one.</p>
+
+<p>Two names are different, because they were global in Chapter 4: <code>VDD</code> and <code>0</code>. They are the same net inside and outside. For SPICE, ground always is. For the supply, the file must say so with the line <code>.global VDD</code>. Leave that out and each block has a private supply that is connected to nothing.</p>
+
+<h2>7.2 Matching pins and ports</h2>
+
+<p>The line <code>X1 A B inv</code> doesn't say which net goes to which port. It depends on the order: first in the line, first in the <code>.subckt</code>. So the two lines must use the same order, and a person who edits the symbol doesn't know that.</p>
+
+<p>Take the order from the symbol, and use it in both places. Then match by name:</p>
+
+<pre class="code">/// Check that a symbol fits its sheet, and give the order for `.subckt`.
+pub fn port_order(
+    pins: &amp;[String],
+    ports: &amp;[String],
+) -&gt; Result&lt;Vec&lt;String&gt;, String&gt; {
+    let mut problems = Vec::new();
+    for pin in pins {
+        if !ports.contains(pin) {
+            problems.push(format!("pin {pin} has no port on the sheet"));
+        }
+    }
+    for port in ports {
+        if !pins.contains(port) {
+            problems.push(format!("port {port} has no pin on the symbol"));
+        }
+    }
+    if problems.is_empty() {
+        Ok(pins.to_vec())
+    } else {
+        Err(problems.join("; "))
+    }
+}</pre>
+
+<p>The two lists drift apart all the time. Somebody adds an enable input to the sheet and forgets the symbol. ngspice notices when the number of nets is wrong and refuses the file. If one pin was added and another removed, the number is right, everything after it is shifted, and nobody complains. The check above costs nothing and finds both.</p>
+
+<h2>7.3 Each sheet once</h2>
+
+<p>However often a block is used, it is described once. To write the file, we need a list of all the sheets in the design, each a single time. Walk the tree from the top, and when you have finished with a sheet, remember it:</p>
+
+<pre class="code">const DEEPEST: usize = 100;
+
+pub fn visit(
+    sheet: &amp;str,
+    uses: &amp;HashMap&lt;String, Vec&lt;String&gt;&gt;,
+    path: &amp;mut Vec&lt;String&gt;,
+    done: &amp;mut Vec&lt;String&gt;,
+) -&gt; Result&lt;(), String&gt; {
+    if done.iter().any(|d| d == sheet) {
+        return Ok(());
+    }
+    if path.iter().any(|p| p == sheet) {
+        return Err(format!("{} &gt; {sheet} goes round in a circle",
+            path.join(" &gt; ")));
+    }
+    if path.len() &gt;= DEEPEST {
+        return Err(format!("{sheet} is nested too deeply"));
+    }
+    path.push(sheet.to_string());
+    for child in uses.get(sheet).into_iter().flatten() {
+        visit(child, uses, path, done)?;
+    }
+    path.pop();
+    done.push(sheet.to_string());
+    Ok(())
+}</pre>
+
+<p><code>uses</code> says which sheets appear on each sheet. A sheet is added to <code>done</code> after everything it uses, so each block is described before it is needed. SPICE doesn't insist on that, but other formats do, and it reads better.</p>
+
+<h3>A sheet that contains itself</h3>
+
+<p>It sounds silly, and it happens. You copy the sheet <code>amp</code> to start a new one, place the symbol of <code>amp</code> on it, and then save it under the old name. Now <code>amp</code> contains <code>amp</code>.</p>
+
+<p>Without a check, the netlister walks down for ever. <code>path</code> holds the sheets we are inside of at the moment. If the next one is already among them, we have gone round in a circle, and the message can show the way: <code>top &gt; amp &gt; bias &gt; amp</code>.</p>
+
+<p>Compare that with what ngspice says about such a file. It replaces <code>X1</code> by its contents, finds another <code>X1</code> in it, replaces that, and gives up in the end with <code>unknown subckt: x1.x1.x1.x1.x1.x1</code> and so on across the line. If you have seen it once you know what it means. It is better if nobody has to.</p>
+
+<h2>7.4 The same block in two sizes</h2>
+
+<p>The inverter that drives a long wire needs larger transistors than the others. It would be a pity to draw another sheet for it. SPICE lets a block have parameters, like a function with default values:</p>
+
+<pre class="code">.subckt inv IN OUT wn=1u
+MP OUT IN VDD VDD pch w={2*wn} l=180n
+MN OUT IN 0   0   nch w=wn     l=180n
+.ends inv
+
+X1 A B inv
+X2 B C inv wn=3u</pre>
+
+<p>In <code>X1</code> the lower transistor is 1 micrometre wide, and in <code>X2</code> it is 3. For the schematic, this fits what we have. On the sheet, the width of MN is the text <code>wn</code>, which is passed on as it is. The symbol of the block has a default for <code>wn</code>, and a part made from it may have another value. The only new thing is that the default also has to appear in the <code>.subckt</code> line.</p>
+
+<h2>7.5 All in one piece</h2>
+
+<p>Some tools don't understand blocks and want the whole circuit as one list of transistors. Making one is called <strong>flattening</strong>. Replace each block by its contents, put the name of the block in front of every inner part and net, and replace the ports by the nets outside.</p>
+
+<figure>
+  <img class="diagram" src="../images/ch07_tree.png" alt="A top sheet that uses a buffer three times, each buffer using an inverter twice; three descriptions, six inverters"/>
+  <figcaption>Figure 7.2: Three sheets and ten boxes. Written with blocks, the file has three descriptions. Flattened, it has the contents of all the inverters, six times over.</figcaption>
+</figure>
+
+<p>The file gets longer, and it can get out of hand. Let a sheet use another one twice, let that one use the next one twice, and so on for forty sheets. That is a tiny design, and flattened it has more than five hundred billion parts. No circle is involved, so the check from above finds nothing. Count the parts while flattening and stop at a limit. For the count alone you don't have to flatten: a sheet has its own parts plus those of the sheets it uses, and each sheet needs to be counted only once.</p>
+
+<p>Don't flatten unless something downstream requires it. The version with blocks is smaller, and a reader can recognise the design in it.</p>
+
+<h2>7.6 Two sheets with one name</h2>
+
+<p>The name in the netlist is usually the file name without its folder. In a large project there may be two files called <code>inv</code>, one in each of two libraries, with different transistors in them.</p>
+
+<p>If the netlist describes <code>inv</code> twice, ngspice prints a warning and uses the first. Half of the inverters in the design are then the wrong ones. And since SPICE ignores capitals, <code>inv</code> and <code>INV</code> are the same name as well.</p>
+
+<p>Inside the program, then, identify a sheet by its full path, and not by its name. When writing the file, check whether two different sheets would end up with the same one. Then either refuse, or give the second a longer name and say that you did.</p>
+
+<div class="check">
+  <div class="box-title">Exercises</div>
+  <ol>
+    <li>A symbol has the pins <code>IN</code>, <code>OUT</code> and <code>EN</code>. Its sheet has the ports <code>IN</code>, <code>OUT</code> and <code>ENABLE</code>. What does <code>port_order</code> say?</li>
+    <li><code>top</code> uses <code>buf</code> and <code>inv</code>, in this order, and <code>buf</code> uses <code>inv</code>. In which order are the sheets written?</li>
+    <li>Ten sheets in a row, each using the next one twice. The last contains one transistor and no block. How many transistors are in the flattened circuit?</li>
+    <li>The line <code>.global VDD</code> is missing. The ring oscillator in the next chapter has its supply connected only on the top sheet. What do you expect to see?</li>
+  </ol>
+</div>

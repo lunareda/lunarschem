@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 330">
+<rect x="0" y="0" width="600" height="330" fill="#FFFFFF" stroke="none"/>
+<rect x="12.00" y="8.00" width="576.00" height="100.00" rx="8" fill="#FFFFFF" stroke="#000000" stroke-width="2"/>
+<text x="26.00" y="33.00" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="bold" fill="#000000" text-anchor="start">Before</text>
+<circle cx="110.00" cy="72.00" r="19" fill="#0066CC" stroke="#0066CC" stroke-width="2"/>
+<text x="110.00" y="78.00" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="bold" fill="#FFFFFF" text-anchor="middle">0</text>
+<line x1="185.00" y1="72.00" x2="142.00" y2="72.00" stroke="#000000" stroke-width="2" stroke-linecap="butt"/>
+<polygon points="132.00,72.00 142.00,67.50 142.00,76.50" fill="#000000" stroke="#000000" stroke-width="0" stroke-linejoin="round" opacity="1"/>
+<circle cx="205.00" cy="72.00" r="19" fill="#FFFFFF" stroke="#000000" stroke-width="2"/>
+<text x="205.00" y="78.00" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="bold" fill="#000000" text-anchor="middle">1</text>
+<line x1="280.00" y1="72.00" x2="237.00" y2="72.00" stroke="#000000" stroke-width="2" stroke-linecap="butt"/>
+<polygon points="227.00,72.00 237.00,67.50 237.00,76.50" fill="#000000" stroke="#000000" stroke-width="0" stroke-linejoin="round" opacity="1"/>
+<circle cx="300.00" cy="72.00" r="19" fill="#FFFFFF" stroke="#000000" stroke-width="2"/>
+<text x="300.00" y="78.00" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="bold" fill="#000000" text-anchor="middle">2</text>
+<line x1="375.00" y1="72.00" x2="332.00" y2="72.00" stroke="#000000" stroke-width="2" stroke-linecap="butt"/>
+<polygon points="322.00,72.00 332.00,67.50 332.00,76.50" fill="#000000" stroke="#000000" stroke-width="0" stroke-linejoin="round" opacity="1"/>
+<circle cx="395.00" cy="72.00" r="19" fill="#FFFFFF" stroke="#000000" stroke-width="2"/>
+<text x="395.00" y="78.00" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="bold" fill="#000000" text-anchor="middle">3</text>
+<line x1="470.00" y1="72.00" x2="427.00" y2="72.00" stroke="#000000" stroke-width="2" stroke-linecap="butt"/>
+<polygon points="417.00,72.00 427.00,67.50 427.00,76.50" fill="#000000" stroke="#000000" stroke-width="0" stroke-linejoin="round" opacity="1"/>
+<circle cx="490.00" cy="72.00" r="19" fill="#FFFFFF" stroke="#000000" stroke-width="2"/>
+<text x="490.00" y="78.00" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="bold" fill="#000000" text-anchor="middle">4</text>
+<rect x="12.00" y="118.00" width="576.00" height="200.00" rx="8" fill="#FFFFFF" stroke="#000000" stroke-width="2"/>
+<text x="26.00" y="143.00" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="bold" fill="#000000" text-anchor="start">After</text>
+<line x1="226.21" y1="203.29" x2="274.06" y2="168.74" stroke="#000000" stroke-width="2" stroke-linecap="butt"/>
+<polygon points="282.17,162.88 276.69,172.38 271.42,165.09" fill="#000000" stroke="#000000" stroke-width="0" stroke-linejoin="round" opacity="1"/>
+<line x1="373.79" y1="203.29" x2="325.94" y2="168.74" stroke="#000000" stroke-width="2" stroke-linecap="butt"/>
+<polygon points="317.83,162.88 328.58,165.09 323.31,172.38" fill="#000000" stroke="#000000" stroke-width="0" stroke-linejoin="round" opacity="1"/>
+<line x1="343.02" y1="269.81" x2="369.17" y2="239.30" stroke="#000000" stroke-width="2" stroke-linecap="butt"/>
+<polygon points="375.68,231.70 372.59,242.22 365.76,236.37" fill="#000000" stroke="#000000" stroke-width="0" stroke-linejoin="round" opacity="1"/>
+<line x1="436.98" y1="269.81" x2="410.83" y2="239.30" stroke="#000000" stroke-width="2" stroke-linecap="butt"/>
+<polygon points="404.32,231.70 414.24,236.37 407.41,242.22" fill="#000000" stroke="#000000" stroke-width="0" stroke-linejoin="round" opacity="1"/>
+<circle cx="300.00" cy="150.00" r="19" fill="#0066CC" stroke="#0066CC" stroke-width="2"/>
+<text x="300.00" y="156.00" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="bold" fill="#FFFFFF" text-anchor="middle">0</text>
+<circle cx="210.00" cy="215.00" r="19" fill="#FFFFFF" stroke="#000000" stroke-width="2"/>
+<text x="210.00" y="221.00" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="bold" fill="#000000" text-anchor="middle">1</text>
+<circle cx="390.00" cy="215.00" r="19" fill="#FFFFFF" stroke="#000000" stroke-width="2"/>
+<text x="390.00" y="221.00" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="bold" fill="#000000" text-anchor="middle">2</text>
+<circle cx="330.00" cy="285.00" r="19" fill="#FFFFFF" stroke="#000000" stroke-width="2"/>
+<text x="330.00" y="291.00" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="bold" fill="#000000" text-anchor="middle">3</text>
+<circle cx="450.00" cy="285.00" r="19" fill="#FFFFFF" stroke="#000000" stroke-width="2"/>
+<text x="450.00" y="291.00" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="bold" fill="#000000" text-anchor="middle">4</text>
+</svg>

@@ -1,0 +1,189 @@
+<h1>Chapter 8: Writing SPICE</h1>
+
+<p>All the pieces are there. The nets have names, every part knows its line, and every sheet is in a list. In this chapter they become a file, and the file goes to a simulator. At the end, a circuit that was only a drawing does something by itself.</p>
+
+<h2>8.1 The circuit</h2>
+
+<p>Connect three inverters in a circle, the output of the last to the input of the first.</p>
+
+<figure>
+  <img class="diagram" src="../images/ch08_ring.png" alt="Three inverters in a ring, with the nets A, B and C between them"/>
+  <figcaption>Figure 8.1: A ring oscillator.</figcaption>
+</figure>
+
+<p>Suppose A is low. Then B is high, C is low, and A has to be high. But it was low. So A changes, and a moment later B does, then C, and then A again. The circuit can never settle. It keeps switching as fast as its parts allow, and it is the classic way to find out how fast that is.</p>
+
+<p>Each inverter gets a small capacitor at its output, 10 femtofarads, to stand for the wires and gates that it has to drive.</p>
+
+<h2>8.2 The order of things</h2>
+
+<p>This is the file we want:</p>
+
+<pre class="code">Ring of three inverters
+.global VDD
+
+.subckt inv IN OUT
+MP OUT IN VDD VDD pch w=2u l=180n
+MN OUT IN 0 0 nch w=1u l=180n
+C1 OUT 0 10f
+.ends inv
+
+X1 A B inv
+X2 B C inv
+X3 C A inv
+V1 VDD 0 1.8
+
+.model pch pmos (vto=-0.4 kp=100u)
+.model nch nmos (vto=0.4 kp=200u)
+.ic v(A)=0
+.tran 1p 1n
+.end</pre>
+
+<p>Most of it could be in any order. Two lines could not.</p>
+
+<p>The last is <code>.end</code>, and whatever comes after it is not part of this circuit.</p>
+
+<p>The first line is the title, <em>whatever it says</em>. This is a famous trap. Write a file that begins directly with <code>R1 a 0 1k</code>, and ngspice takes that for the title. The resistor isn't in the circuit, and nothing is reported. So always write a title, even if it is only a comment, and put it there in the one function that writes files.</p>
+
+<h2>8.3 The writer</h2>
+
+<pre class="code">pub struct Sheet {
+    pub name: String,
+    pub ports: Vec&lt;String&gt;,
+    pub lines: Vec&lt;String&gt;,
+}
+
+/// `sheets` are in the order of chapter 7, so the top sheet is last.
+pub fn write_spice(
+    title: &amp;str,
+    globals: &amp;[String],
+    sheets: &amp;[Sheet],
+    extra: &amp;str,
+) -&gt; String {
+    let mut out = format!("* {}\n", title.replace(['\n', '\r'], " "));
+    for name in globals.iter().filter(|name| *name != "0") {
+        out += &amp;format!(".global {name}\n");
+    }
+    for (i, sheet) in sheets.iter().enumerate() {
+        let is_top = i + 1 == sheets.len();
+        out.push('\n');
+        if !is_top {
+            let ports = sheet.ports.join(" ");
+            out += &amp;wrap(&amp;format!(".subckt {} {ports}", sheet.name));
+        }
+        for line in &amp;sheet.lines {
+            out += &amp;wrap(line);
+        }
+        if !is_top {
+            out += &amp;format!(".ends {}\n", sheet.name);
+        }
+    }
+    out + "\n" + extra.trim_end() + "\n.end\n"
+}</pre>
+
+<p>The title starts with a star, which marks a comment in SPICE. That way the line does no harm if somebody pastes the netlist into the middle of another file.</p>
+
+<p>The function returns text. Saving it is somebody else's job, and that makes it easy to test. It also means that the text is complete before anything is saved, so a problem at part 400 can't leave half a netlist behind. The simulator might well accept the half.</p>
+
+<p>For the same reason, collect all the problems before you write anything. If twelve parts have no value, report twelve parts. A user who has to fix them one by one, running the netlister each time, will rightly be annoyed.</p>
+
+<h3>Long lines</h3>
+
+<p>A block with two hundred ports makes a very long line, and some SPICE programs cut lines off. A line that starts with a plus sign continues the one before:</p>
+
+<pre class="code">pub fn wrap(line: &amp;str) -&gt; String {
+    let mut out = String::new();
+    let mut length = 0;
+    for word in line.split_whitespace() {
+        if length &gt; 0 &amp;&amp; length + 1 + word.len() &gt; 78 {
+            out.push_str("\n+");
+            length = 1;
+        }
+        if length &gt; 0 {
+            out.push(' ');
+            length += 1;
+        }
+        out.push_str(word);
+        length += word.len();
+    }
+    out.push('\n');
+    out
+}</pre>
+
+<p>It breaks only between words, and so a single word of a hundred letters stays whole. One warning: it also turns several spaces into one. Between nets and numbers that makes no difference. If a value can contain text in quotation marks, such as a file name with two spaces in it, the function has to leave those parts alone.</p>
+
+<h3>What the user adds</h3>
+
+<p>The last piece, <code>extra</code>, holds everything the drawing doesn't know: which kinds of transistor there are, what to simulate, and which results to keep. The editor usually offers a text block for it on the sheet. Pass that on unchanged. Don't try to understand it or fill in blanks. Simulators use signs like <code>@</code> for themselves, and <code>@m.x1.mn[w]</code> is how you ask ngspice for the width of a transistor.</p>
+
+<p>Be aware that this text can do more than describe a circuit. ngspice has a command language with which a file can start other programs on your computer. If somebody sends you a schematic, running its simulation means running their code. An editor that opens files from the internet should ask first.</p>
+
+<h2>8.4 Names that don't fit</h2>
+
+<p>People call nets <code>out+</code>, <code>clk 2</code> and <code>Vdd (analog)</code>. In a SPICE line, a space ends the word, and so the second of these is two nets. Some signs begin a comment. A source connected to <code>a;b</code> is cut off at the semicolon, and ngspice complains about a source with too few connections.</p>
+
+<p>You can replace what isn't allowed, usually by an underscore. But then <code>clk 2</code> and <code>clk_2</code> become the same net. So after replacing, check that names that were different still are:</p>
+
+<pre class="code">/// New names for use in SPICE, in the same order as `names`.
+pub fn safe_names(names: &amp;[String]) -&gt; Vec&lt;String&gt; {
+    let mut taken = HashSet::new();
+    names
+        .iter()
+        .map(|name| {
+            let plain: String = name
+                .chars()
+                .map(|c| match c {
+                    'a'..='z' | 'A'..='Z' | '0'..='9' =&gt; c,
+                    '_' | '+' | '-' | '[' | ']' | '.' =&gt; c,
+                    _ =&gt; '_',
+                })
+                .collect();
+            let mut name = plain.clone();
+            let mut n = 2;
+            while !taken.insert(name.to_lowercase()) {
+                name = format!("{plain}_{n}");
+                n += 1;
+            }
+            name
+        })
+        .collect()
+}</pre>
+
+<p>It compares in small letters, so it also takes care of <code>Out</code> and <code>OUT</code> from Chapter 4. And it has to be the only place where names are changed. If the nets in the parts go through it and the list of signals to plot doesn't, the plot will ask for a net that doesn't exist.</p>
+
+<p>One thing it doesn't promise is that a net keeps its changed name. Delete the net <code>Out</code>, and <code>OUT_2</code> is <code>OUT</code> again. Tell the user when a name was changed, and most will choose a better one.</p>
+
+<h2>8.5 It runs</h2>
+
+<p>Give the file to ngspice, and this is what the three nets do:</p>
+
+<figure>
+  <img class="diagram" src="../images/ch08_wave.png" alt="Three waveforms, each switching between about 0 and 1.8 volts, one after the other"/>
+  <figcaption>Figure 8.2: The three nets from 0.4 to 0.8 nanoseconds, as computed by ngspice. Each one follows the one before it, upside down and a little later.</figcaption>
+</figure>
+
+<p>The pattern repeats every 94 picoseconds. In that time, a change runs round the ring twice, once as a rise and once as a fall, and passes six inverters. So each takes about 16 picoseconds.</p>
+
+<p>The transistor models here are very simple ones, so don't read too much into the speed. But the circuit oscillates, and every inverter in it is in the right place with the right neighbours. If one connection had been missing, the line would be flat.</p>
+
+<h3>The first push</h3>
+
+<p>The line <code>.ic v(A)=0</code> sets the voltage at A when the simulation starts. Take it out, and ngspice begins with all three nets at exactly 0.9 volts. That is a correct solution. If every input is in the middle, so is every output, and nothing has a reason to move. A real ring doesn't stay there, because there is always a little noise. In the simulator, rounding errors have to do the job, and here they were enough to get it going after a while.</p>
+
+<p>For the person at the screen, it looks as if the netlist were wrong. It is worth knowing that a flat line has two possible causes.</p>
+
+<h2>8.6 Testing a netlister</h2>
+
+<p>The obvious test is to write a netlist and compare it with a stored one that is known to be good. That works well here, since the output is plain text and comes out the same every time, thanks to the care we took with the order. When a change to the program alters a stored netlist, you see exactly which line is affected, and can decide whether the new one is better.</p>
+
+<p>Add a few tests that run the simulator. They are slower, but they check what matters: that a program written by other people reads the file and finds the same circuit in it. "The ring oscillates" is a fine test. "The period is 93.6225 picoseconds" isn't, because the next version of the simulator will say something slightly different.</p>
+
+<div class="check">
+  <div class="box-title">Exercises</div>
+  <ol>
+    <li>Why does <code>write_spice</code> leave out <code>.global 0</code>?</li>
+    <li>What happens with a ring of four inverters? Think it through as in 8.1, beginning with A low.</li>
+    <li>What does <code>safe_names</code> make of <code>clk 2</code>, <code>clk_2</code> and <code>CLK 2</code>, in this order?</li>
+    <li>A user's model has a line of 200 characters in <code>extra</code>. Should the writer wrap it?</li>
+  </ol>
+</div>

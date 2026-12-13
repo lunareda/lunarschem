@@ -1,0 +1,183 @@
+<h1>Chapter 11: Does the Layout Match?</h1>
+
+<p>The schematic is simulated and works. Now somebody has to draw the chip itself, the <strong>layout</strong>: rectangles of metal and silicon that will really be made. The factory never sees the schematic. If the layout contains a different circuit, then that is the circuit you get.</p>
+
+<p>So before anything is sent off, the two are compared. The task is called <strong>layout versus schematic</strong>, or LVS. It has two parts: finding out which circuit the rectangles form, and deciding whether it is the same as ours. Both use ideas we have already met.</p>
+
+<h2>11.1 A circuit made of rectangles</h2>
+
+<p>Here is our inverter as a layout, much simplified. The connection to the body of the transistors is left out.</p>
+
+<figure>
+  <img class="diagram" src="../images/ch11_layout.png" alt="A simplified inverter layout with two strips of diffusion crossed by one strip of polysilicon, contacts, and four pieces of metal"/>
+  <figcaption>Figure 11.1: The inverter from above. Where the red strip crosses a green one, there is a transistor.</figcaption>
+</figure>
+
+<p>There are four kinds of shape. <strong>Diffusion</strong> is the part of the silicon that conducts. <strong>Polysilicon</strong>, or poly, is the material of the gates. <strong>Metal</strong> makes the wires, and it lies higher up, so that it passes over the other two without touching them. A <strong>contact</strong> is a small plug that joins the metal to whatever lies below.</p>
+
+<p>Nothing in the file says "transistor". A transistor is simply there where poly crosses diffusion. The poly is its gate, and the pieces of diffusion on both sides are the two terminals that get connected when it conducts. The length of the transistor is the width of the poly strip, and its width is how much diffusion the strip crosses. In the figure, the upper transistor is twice as wide as the lower one, as in our netlist.</p>
+
+<p>What about the nets? Two shapes belong to the same net if they touch and are on the same layer, or if one of them is a contact. That should sound familiar. It is the rule from Chapter 2 with rectangles in place of wires.</p>
+
+<pre class="code">#[derive(Clone, Copy, PartialEq)]
+pub enum Layer { Metal, Contact, Poly, Diffusion }
+
+#[derive(Clone, Copy)]
+pub struct Shape {
+    pub layer: Layer,
+    pub left: i64,
+    pub top: i64,
+    pub right: i64,
+    pub bottom: i64,
+}
+
+pub fn joined(a: Shape, b: Shape) -&gt; bool {
+    let touch = a.left &lt;= b.right
+        &amp;&amp; b.left &lt;= a.right
+        &amp;&amp; a.top &lt;= b.bottom
+        &amp;&amp; b.top &lt;= a.bottom;
+    let contact = a.layer == Layer::Contact || b.layer == Layer::Contact;
+    touch &amp;&amp; (a.layer == b.layer || contact)
+}</pre>
+
+<p>One step has to come first. Under the gate, the diffusion doesn't conduct all the time, or there would be no switch. So it is cut where the poly crosses it, and the two halves are separate shapes. After that, every pair that is <code>joined</code> goes into the same <code>Groups</code> as in Chapter 3. For the inverter, four groups come out: input, output, supply and ground.</p>
+
+<p>No tolerance is needed here. Layouts are drawn in whole numbers, usually of nanometres, and the numbers are exact. The excerpt counts two shapes that share only a corner as touching. Real programs don't, since no current to speak of would get through.</p>
+
+<p>The result is a netlist with transistors, sizes and nets. This step is called <strong>extraction</strong>.</p>
+
+<h2>11.2 Two netlists without common names</h2>
+
+<p>Now we have two lists. From the schematic:</p>
+
+<div class="math-block">MP  OUT IN VDD VDD  pch w=2u
+MN  OUT IN 0   0    nch w=1u</div>
+
+<p>And from the layout:</p>
+
+<div class="math-block">M2  n4 n1 n2 n4  nch w=1u
+M1  n2 n1 n3 n3  pch w=2u</div>
+
+<p>Are these the same circuit? The names say nothing, because the program that extracted the second one made them up. The order is different. In <code>M2</code> the drain and the source have changed places, which is allowed, as a transistor like this one is the same from both sides.</p>
+
+<p>For two transistors you can find the answer by staring. <code>n1</code> is on both gates, so it must be <code>IN</code>. <code>n2</code> is on both transistors and not on a gate, so it is <code>OUT</code>. Now that we know those two, the others follow. This way of thinking can be turned into a program: describe each net by what is attached to it, then describe it more precisely by using the descriptions of its neighbours, and so on.</p>
+
+<h2>11.3 Colouring</h2>
+
+<p>In practice, a description is a number, computed from everything that belongs in it. I'll call it a colour.</p>
+
+<ol>
+  <li>To begin with, all nets have the same colour, except those whose names we trust. If the layout has labels for the ports, use them.</li>
+  <li>Each transistor gets a colour made from its kind and the colours of the nets on its pins.</li>
+  <li>Each net gets a new colour made from its old one and the colours of the pins attached to it.</li>
+  <li>Repeat the last two steps, until the number of different colours stops growing.</li>
+</ol>
+
+<figure>
+  <img class="diagram" src="../images/ch11_colours.png" alt="The four nets of the inverter start with one colour and have four different colours after one round"/>
+  <figcaption>Figure 11.2: The nets of the inverter without any labels. One round is enough to tell all four apart.</figcaption>
+</figure>
+
+<pre class="code">use std::hash::{DefaultHasher, Hash, Hasher};
+
+pub struct Device {
+    pub kind: String,
+    pub pins: Vec&lt;(String, usize)&gt;,   // what the pin does, and its net
+}
+
+fn digest(value: impl Hash) -&gt; u64 {
+    let mut hasher = DefaultHasher::new();
+    value.hash(&amp;mut hasher);
+    hasher.finish()
+}
+
+/// Colours for nets and devices. `nets` holds the names that are
+/// trusted, and an empty text for all other nets.
+pub fn colours(nets: &amp;[&amp;str], devices: &amp;[Device]) -&gt; (Vec&lt;u64&gt;, Vec&lt;u64&gt;) {
+    let mut net: Vec&lt;u64&gt; = nets.iter().map(digest).collect();
+    let mut device = vec![0; devices.len()];
+    let mut different = 0;
+    loop {
+        for (colour, d) in device.iter_mut().zip(devices) {
+            let mut around: Vec&lt;_&gt; =
+                d.pins.iter().map(|(role, n)| (role, net[*n])).collect();
+            around.sort();
+            *colour = digest((&amp;d.kind, around));
+        }
+        let mut around = vec![Vec::new(); nets.len()];
+        for (colour, d) in device.iter().zip(devices) {
+            for (role, n) in &amp;d.pins {
+                around[*n].push((role, *colour));
+            }
+        }
+        for (colour, mut list) in net.iter_mut().zip(around) {
+            list.sort();
+            *colour = digest((*colour, list));
+        }
+        let now = net.iter().collect::&lt;HashSet&lt;_&gt;&gt;().len();
+        if now == different {
+            return (net, device);
+        }
+        different = now;
+    }
+}</pre>
+
+<p>The lists are sorted before they are turned into a number, so the order of the parts in the file doesn't matter. For drain and source, use the same word for the role, and it doesn't matter either which is which.</p>
+
+<p>Do this for both circuits, sort the colours of each, and compare. If the two lists differ, the circuits are different, and there is no doubt about it. If they are equal, pair the nets and the transistors that have the same colour.</p>
+
+<p>Here the width of the transistors was left out on purpose. It is compared afterwards, between partners. Had it been part of the colour, a single wrong width would change the colours all around it, and the report would be about connections when the only thing wrong is a number.</p>
+
+<h2>11.4 When everything looks alike</h2>
+
+<p>Equal colours are strong evidence, and not a proof. Take six inverters and connect them in one ring. Take six others and make two rings of three. In both cases, each inverter is followed by one just like it. However many rounds you go, every net has the same colour as every other, and the two circuits get the same list.</p>
+
+<figure>
+  <img class="diagram" src="../images/ch11_rings.png" alt="One ring of six inverters and two rings of three inverters"/>
+  <figcaption>Figure 11.3: Seen from any single inverter, the two circuits look the same.</figcaption>
+</figure>
+
+<p>They are very different. The rings of three oscillate, and the ring of six settles and stays.</p>
+
+<p>The way on is to make a choice. Pick one net in the first circuit and one of the same colour in the second, and give both the same new colour, as if somebody had labelled them. Then continue with the rounds. Now the colours spread from that point. In the small ring, they come back to it after three steps, and in the large one after six, so the lists differ.</p>
+
+<p>If a choice leads to a difference, it may have been the wrong partner, and others of the same colour have to be tried before you can say that the circuits don't match. In the worst case that is a lot of work. In practice, most circuits have enough variety in them, and labels on the ports remove most of the rest.</p>
+
+<p>At the end, check the pairs directly. For each transistor, see whether its partner is connected to the partners of its nets. It takes one pass, and it turns the evidence into a proof.</p>
+
+<h2>11.5 Different and still equal</h2>
+
+<p>Some differences are intended.</p>
+
+<p>A wide transistor is often built from several narrow ones side by side, called <strong>fingers</strong>, because the shape is handier. The schematic says one transistor of 2 micrometres, and the layout has two of 1 micrometre, with all their pins on the same nets. Before comparing, merge such groups in both circuits, and add up their widths.</p>
+
+<p>The schematic may also contain things that were never meant to be in the layout. The capacitors in our ring oscillator are one example. They stood for the wiring, which in the layout is real. Mark them in the schematic, so that the netlist for the simulator has them and the netlist for the comparison doesn't.</p>
+
+<h2>11.6 Reading the result</h2>
+
+<p>One wrong connection rarely produces one message. Put the gate of MN on <code>OUT</code> instead of <code>IN</code>, and the input has lost a pin and the output has gained one, so both are reported, and so is the transistor between them. In a larger circuit it spreads further. Start with the net that has the fewest pins. There are the fewest places where its mistake can be.</p>
+
+<p>And read the whole report. Netgen is a free and widely used program for this. Let it compare our inverter with one whose lower transistor is three times too wide, and near the end it says</p>
+
+<div class="math-block">Final result: Circuits match uniquely.
+Property errors were found.</div>
+
+<p>The connections do match. The width doesn't, and that is in the second line. A script that searches for the word "match" is satisfied with the first. It can't rely on the exit code either, since it is the same for a circuit that matches and for one that doesn't.</p>
+
+<p>The worst case is a comparison of nothing with nothing. If the extraction failed, the netlist of the layout is empty. If something went wrong on the other side too, both are empty, and our <code>colours</code> would find them perfectly equal. Netgen is more careful. It says that the cell has no elements and was not checked. But it ends with the same exit code once more. Before you believe a match, see how many transistors were compared. Section 10.6 said it already: not finished is not clean.</p>
+
+<h2>11.7 Back to the drawing</h2>
+
+<p>That closes the circle. We began with lines on a sheet, found out what they connect, gave names to the result and wrote it down in three languages. Now the finished chip layout has been turned into the same kind of list, and it matches.</p>
+
+<p>If you want to build a netlister yourself, build it in the order of the chapters, and look at real files as early as you can. Take a schematic made by somebody else, with bad habits that aren't yours. Compare your netlist with the one from a program you trust, and find the reason for every single difference. Some will be your mistakes. With others you will discover that a question you had never thought about has two reasonable answers, and you'll have to choose one and write it down.</p>
+
+<div class="check">
+  <div class="box-title">Exercises</div>
+  <ol>
+    <li>In the layout, a careless edit makes the metal of the output wider on its left side, until it touches the metal of the input. How many nets does the extraction find?</li>
+    <li>Use the colouring by hand on the two netlists in 11.2. Which net is <code>n3</code>?</li>
+    <li>Two equal transistors have their gates on <code>A</code> and <code>B</code>, and are otherwise connected to the same two nets. No names are trusted, and <code>A</code> and <code>B</code> have nothing else on them. What colours do <code>A</code> and <code>B</code> get? Is that a problem?</li>
+    <li>The schematic has one transistor with a width of 4u, and the layout has four with 1u each, side by side on the same nets. What does the comparison have to do?</li>
+  </ol>
+</div>

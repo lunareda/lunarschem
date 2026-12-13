@@ -1,46 +1,25 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 480">
-  <!-- Top Panel: Chord Polyline Tessellation -->
-  <rect x="16" y="12" width="568" height="224" rx="10" fill="#FFFFFF" stroke="#0066CC" stroke-width="2.5"/>
-  <text x="300" y="38" font-family="Helvetica, Arial, sans-serif" font-size="17.5" font-weight="bold" fill="#000000" text-anchor="middle">Method 1: Chord Polyline (Sagitta Error Bound)</text>
-
-  <!-- True circle arc cx=300, cy=182, r=125, 150° to 30°:
-       150°: (191.7, 119.5), 110°: (257.2, 64.5), 70°: (342.8, 64.5), 30°: (408.3, 119.5), peak (300, 57) -->
-  <path d="M 408.3 119.5 A 125 125 0 0 0 191.7 119.5" fill="none" stroke="#888888" stroke-width="2.5" stroke-dasharray="6 5"/>
-  <polyline points="191.7,119.5 257.2,64.5 342.8,64.5 408.3,119.5" fill="none" stroke="#0066CC" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="191.7" cy="119.5" r="5" fill="#0066CC"/>
-  <circle cx="257.2" cy="64.5" r="5" fill="#0066CC"/>
-  <circle cx="342.8" cy="64.5" r="5" fill="#0066CC"/>
-  <circle cx="408.3" cy="119.5" r="5" fill="#0066CC"/>
-
-  <!-- Sagitta error indicator at middle chord x=300 (y=57 to y=64.5) -->
-  <line x1="300" y1="56" x2="300" y2="86" stroke="#CC1A1A" stroke-width="2.5"/>
-  <text x="310" y="88" font-family="Courier New, monospace" font-size="15" font-weight="bold" fill="#000000">e</text>
-
-  <text x="300" y="156" font-family="Courier New, monospace" font-size="14.5" font-weight="bold" fill="#000000" text-anchor="middle">sagitta error e = r(1 − cos(Δθ/2))</text>
-  <text x="300" y="182" font-family="Helvetica, Arial, sans-serif" font-size="14.5" fill="#000000" text-anchor="middle">Shrink step Δθ until chord gap e ≤ 0.25 px</text>
-  <text x="300" y="216" font-family="Courier New, monospace" font-size="15.5" font-weight="bold" fill="#000000" text-anchor="middle">Δθ = 2 · acos(1 − e / r)</text>
-
-  <!-- Bottom Panel: 90° Cubic Bezier Approximation -->
-  <rect x="16" y="252" width="568" height="216" rx="10" fill="#FFFFFF" stroke="#007A3D" stroke-width="2.5"/>
-  <text x="300" y="280" font-family="Helvetica, Arial, sans-serif" font-size="17.5" font-weight="bold" fill="#000000" text-anchor="middle">Method 2: 90° Cubic Bézier Segment</text>
-
-  <line x1="150" y1="320" x2="211.9" y2="320" stroke="#C86400" stroke-width="2.5" stroke-dasharray="5 4"/>
-  <line x1="262" y1="432" x2="262" y2="370.1" stroke="#C86400" stroke-width="2.5" stroke-dasharray="5 4"/>
-  <path d="M 150 320 C 211.9 320 262 370.1 262 432" fill="none" stroke="#007A3D" stroke-width="5" stroke-linecap="round"/>
-
-  <circle cx="150" cy="320" r="6" fill="#0066CC"/>
-  <circle cx="262" cy="432" r="6" fill="#0066CC"/>
-  <circle cx="211.9" cy="320" r="5.5" fill="#C86400"/>
-  <circle cx="262" cy="370.1" r="5.5" fill="#C86400"/>
-
-  <text x="122" y="325" font-family="Courier New, monospace" font-size="15" font-weight="bold" fill="#000000" text-anchor="middle">P0</text>
-  <text x="212" y="308" font-family="Courier New, monospace" font-size="15" font-weight="bold" fill="#000000" text-anchor="middle">P1</text>
-  <text x="284" y="375" font-family="Courier New, monospace" font-size="15" font-weight="bold" fill="#000000" text-anchor="middle">P2</text>
-  <text x="284" y="437" font-family="Courier New, monospace" font-size="15" font-weight="bold" fill="#000000" text-anchor="middle">P3</text>
-
-  <text x="332" y="330" font-family="Helvetica, Arial, sans-serif" font-size="15.5" font-weight="bold" fill="#000000">Split sweeps &gt; 90°</text>
-  <text x="332" y="354" font-family="Helvetica, Arial, sans-serif" font-size="15.5" font-weight="bold" fill="#000000">into ≤ 90° cubics:</text>
-  <text x="332" y="388" font-family="Courier New, monospace" font-size="15" font-weight="bold" fill="#000000">k = (4/3)·tan(Δθ/4)</text>
-  <text x="332" y="416" font-family="Courier New, monospace" font-size="15" font-weight="bold" fill="#000000">k ≈ 0.5523 at 90°</text>
-  <text x="332" y="444" font-family="Helvetica, Arial, sans-serif" font-size="14" fill="#000000">(tiny-skia cubic_to)</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 520">
+<rect x="0" y="0" width="600" height="520" fill="#FFFFFF" stroke="none"/>
+<rect x="12.00" y="8.00" width="576.00" height="246.00" rx="8" fill="#FFFFFF" stroke="#000000" stroke-width="2"/>
+<text x="26.00" y="33.00" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="bold" fill="#000000" text-anchor="start">Chords</text>
+<polyline points="100.74,162.53 105.38,158.71 110.09,154.98 114.88,151.34 119.74,147.80 124.66,144.35 129.65,141.00 134.71,137.74 139.82,134.59 145.00,131.53 150.24,128.58 155.53,125.72 160.87,122.97 166.27,120.33 171.72,117.79 177.22,115.35 182.76,113.03 188.34,110.81 193.97,108.70 199.64,106.69 205.35,104.80 211.09,103.02 216.87,101.36 222.67,99.80 228.51,98.36 234.37,97.03 240.26,95.81 246.17,94.71 252.10,93.72 258.05,92.85 264.01,92.10 269.99,91.46 275.98,90.93 281.98,90.52 287.98,90.23 293.99,90.06 300.00,90.00 306.01,90.06 312.02,90.23 318.02,90.52 324.02,90.93 330.01,91.46 335.99,92.10 341.95,92.85 347.90,93.72 353.83,94.71 359.74,95.81 365.63,97.03 371.49,98.36 377.33,99.80 383.13,101.36 388.91,103.02 394.65,104.80 400.36,106.69 406.03,108.70 411.66,110.81 417.24,113.03 422.78,115.35 428.28,117.79 433.73,120.33 439.13,122.97 444.47,125.72 449.76,128.58 455.00,131.53 460.18,134.59 465.29,137.74 470.35,141.00 475.34,144.35 480.26,147.80 485.12,151.34 489.91,154.98 494.62,158.71 499.26,162.53" fill="none" stroke="#0066CC" stroke-width="3" stroke-linejoin="round" opacity="1"/>
+<polyline points="100.74,162.53 193.97,108.70 406.03,108.70 499.26,162.53" fill="none" stroke="#CC1A1A" stroke-width="3" stroke-linejoin="round" opacity="1"/>
+<circle cx="193.97" cy="108.70" r="6" fill="#000000" stroke="none" stroke-width="0"/>
+<circle cx="406.03" cy="108.70" r="6" fill="#000000" stroke="none" stroke-width="0"/>
+<line x1="300.00" y1="90.00" x2="300.00" y2="108.70" stroke="#007A3D" stroke-width="4" stroke-linecap="round"/>
+<text x="314.00" y="105.35" font-family="Helvetica, Arial, sans-serif" font-size="18" font-weight="bold" fill="#007A3D" text-anchor="start">e</text>
+<text x="300.00" y="240.00" font-family="Courier New, monospace" font-size="16" fill="#000000" text-anchor="middle">e = r · (1 − cos(step / 2))</text>
+<rect x="12.00" y="266.00" width="576.00" height="246.00" rx="8" fill="#FFFFFF" stroke="#000000" stroke-width="2"/>
+<text x="26.00" y="291.00" font-family="Helvetica, Arial, sans-serif" font-size="16" font-weight="bold" fill="#000000" text-anchor="start">One cubic curve for a quarter circle</text>
+<line x1="300.00" y1="480.00" x2="300.00" y2="386.11" stroke="#777777" stroke-width="1.8" stroke-linecap="round" stroke-dasharray="5 4"/>
+<line x1="130.00" y1="310.00" x2="223.89" y2="310.00" stroke="#777777" stroke-width="1.8" stroke-linecap="round" stroke-dasharray="5 4"/>
+<polyline points="300.00,480.00 299.94,475.32 299.75,470.67 299.44,466.06 299.00,461.48 298.45,456.93 297.77,452.43 296.98,447.96 296.08,443.53 295.06,439.15 293.93,434.81 292.68,430.51 291.33,426.27 289.87,422.07 288.31,417.92 286.64,413.83 284.87,409.79 283.00,405.80 281.02,401.88 278.96,398.01 276.79,394.20 274.53,390.45 272.18,386.77 269.73,383.15 267.20,379.60 264.58,376.12 261.87,372.71 259.08,369.37 256.20,366.10 253.25,362.91 250.21,359.79 247.09,356.75 243.90,353.80 240.63,350.92 237.29,348.13 233.88,345.42 230.40,342.80 226.85,340.27 223.23,337.82 219.55,335.47 215.80,333.21 211.99,331.04 208.12,328.98 204.20,327.00 200.21,325.13 196.17,323.36 192.08,321.69 187.93,320.13 183.73,318.67 179.49,317.32 175.19,316.07 170.85,314.94 166.47,313.92 162.04,313.02 157.57,312.23 153.07,311.55 148.52,311.00 143.94,310.56 139.33,310.25 134.68,310.06 130.00,310.00" fill="none" stroke="#0066CC" stroke-width="5" stroke-linejoin="round" opacity="1"/>
+<circle cx="300.00" cy="480.00" r="6" fill="#000000" stroke="none" stroke-width="0"/>
+<circle cx="130.00" cy="310.00" r="6" fill="#000000" stroke="none" stroke-width="0"/>
+<circle cx="300.00" cy="386.11" r="5" fill="#FFFFFF" stroke="#CC1A1A" stroke-width="2.5"/>
+<circle cx="223.89" cy="310.00" r="5" fill="#FFFFFF" stroke="#CC1A1A" stroke-width="2.5"/>
+<line x1="130.00" y1="480.00" x2="300.00" y2="480.00" stroke="#777777" stroke-width="1.2" stroke-linecap="round" stroke-dasharray="3 4"/>
+<line x1="130.00" y1="480.00" x2="130.00" y2="310.00" stroke="#777777" stroke-width="1.2" stroke-linecap="round" stroke-dasharray="3 4"/>
+<text x="345.00" y="400.00" font-family="Courier New, monospace" font-size="16" fill="#000000" text-anchor="start">handle length = k · r</text>
+<text x="345.00" y="428.00" font-family="Courier New, monospace" font-size="16" fill="#000000" text-anchor="start">k = 0.5523</text>
 </svg>
