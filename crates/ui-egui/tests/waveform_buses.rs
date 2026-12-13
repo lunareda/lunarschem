@@ -6,7 +6,7 @@ use std::error::Error;
 
 use ferroschem_ui_egui::waveform::paint::build_active_plot_spec;
 use ferroschem_ui_egui::{WaveformPaneConfig, WaveformTraceConfig, WaveformUiState, WaveformView};
-use ferroschem_waveform::{
+use ferrowave::{
     PaneMode, Plot, PlotTheme, Radix, ScaleMode, Signal, SignalKind, WaveformDataset,
     render_multi_plot_svg,
 };

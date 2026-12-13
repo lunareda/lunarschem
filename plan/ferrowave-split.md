@@ -1,8 +1,8 @@
 # Plan: FerroWave as Its Own Repository and App
 
-Status: **complete plan, waiting for the user's go (2026-12-13).** Nothing has moved yet. The work
-starts from `main` at `bdf105a` (the UI branch and M11 are merged), on the branch
-`refactor/ferrowave-split`.
+Status: **steps 1 to 5 done (2026-12-13)** on the branch `refactor/ferrowave-split`, started from
+`main` at `bdf105a`. FerroWave `v0.1.0` (commit `f3fd8ad`) is tagged and FerroSchem builds against it.
+Next: ask the user before merging this branch into `main`, then the standalone app (step 6).
 
 Decisions already taken (user, 2026-12-13):
 - **Names:** core crate `ferrowave`, raw SPICE reader `ferrowave-raw`, viewer widget
@@ -153,17 +153,18 @@ Ask the user before merging this branch into `main`.
 4. The full check passes there; tag `v0.1.0`.
 
 ## Step 5: FerroSchem switches to the git dependency
-One commit in FerroSchem:
+Done (2026-12-13), one commit in FerroSchem, in the form the user gave:
 ```toml
 [workspace.dependencies]
-ferroschem-waveform      = { package = "ferrowave",      git = "https://github.com/ferro-eda/ferrowave", tag = "v0.1.0" }
-ferroschem-waveform-raw  = { package = "ferrowave-raw",  git = "https://github.com/ferro-eda/ferrowave", tag = "v0.1.0" }
-ferroschem-waveform-egui = { package = "ferrowave-egui", git = "https://github.com/ferro-eda/ferrowave", tag = "v0.1.0" }
+ferrowave      = { git = "https://github.com/ferro-eda/ferrowave.git", tag = "v0.1.0" }
+ferrowave-raw  = { git = "https://github.com/ferro-eda/ferrowave.git", tag = "v0.1.0" }
+ferrowave-egui = { git = "https://github.com/ferro-eda/ferrowave.git", tag = "v0.1.0" }
 ```
-- The `package =` rename keeps every `use ferroschem_waveform::...` line compiling, so this commit
-  changes no Rust code. Renaming the imports to `ferrowave::` can follow later in one commit.
+- The crates keep their FerroWave names, so the code says `use ferrowave::...` (the earlier idea of a
+  `package =` rename was dropped). FerroWave grouped its files into folders before the tag, so
+  FerroSchem's host now uses the widget's new module paths, such as `waveform::state::saved_view`.
 - Delete `crates/waveform`, `crates/waveform-egui` and `crates/waveform-raw`; update `xtask`
-  layers (the FerroWave crates become outside dependencies under the same rules),
+  layers (the FerroWave crates become outside dependencies; `ferrowave-egui` counts as a UI crate),
   `plan/architecture.md`, ADR 0009's status line, and the handbook chapters that link to moved
   files (34, 35, 38, 39, 40, 59, 71) so they point at the FerroWave repository.
 - `Cargo.lock` records the exact FerroWave commit, so builds repeat.
@@ -172,7 +173,7 @@ ferroschem-waveform-egui = { package = "ferrowave-egui", git = "https://github.c
   from every folder above the project, so nothing is committed:
   ```toml
   # <parent>/.cargo/config.toml
-  [patch."https://github.com/ferro-eda/ferrowave"]
+  [patch."https://github.com/ferro-eda/ferrowave.git"]
   ferrowave      = { path = "ferrowave/crates/ferrowave" }
   ferrowave-raw  = { path = "ferrowave/crates/ferrowave-raw" }
   ferrowave-egui = { path = "ferrowave/crates/ferrowave-egui" }

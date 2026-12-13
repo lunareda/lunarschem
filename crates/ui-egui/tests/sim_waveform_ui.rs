@@ -14,7 +14,7 @@ use ferroschem_ui_egui::{
     SimDelivery, SimRunStatus, WaveformThemeChoice, WaveformViewMode, WebBridgeHealth,
     WebSimBackendMode, builtin_samples,
 };
-use ferroschem_waveform::{PlotTheme, render_plot_png, render_plot_svg};
+use ferrowave::{PlotTheme, render_plot_png, render_plot_svg};
 
 fn default_input(width: f32, height: f32) -> RawInput {
     RawInput {
@@ -855,7 +855,7 @@ fn probe_tool_current_clamp_differential_drag_and_alt_power_live_ngspice()
         .flat_map(|p| p.traces.iter())
         .find(|t| t.label.as_deref() == Some("P(R1)"))
         .ok_or("missing P(R1) trace")?;
-    let eval_sig = ferroschem_waveform::resolve_trace_signal(&ds.plots[0], &pwr_trace.expr)?;
+    let eval_sig = ferrowave::resolve_trace_signal(&ds.plots[0], &pwr_trace.expr)?;
     assert_eq!(eval_sig.unit, "W");
     Ok(())
 }

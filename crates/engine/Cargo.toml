@@ -8,7 +8,7 @@ rust-version.workspace = true
 
 [dependencies]
 ferroschem-core.workspace = true
-ferroschem-waveform.workspace = true
+ferrowave.workspace = true
 ferroschem-layout-view.workspace = true
 ferroschem-format.workspace = true
 ferroschem-netlist.workspace = true

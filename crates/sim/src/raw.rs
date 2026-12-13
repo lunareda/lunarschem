@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! `.raw` waveform reading for simulation runs.
 //!
-//! The reader itself is FerroWave's `ferroschem-waveform-raw` crate. This module keeps the
+//! The reader itself is FerroWave's `ferrowave-raw` crate. This module keeps the
 //! simulation crate's names and turns the reader's errors into [`SimError`], so a damaged
 //! file reaches the engine the same way it always has.
 
 use std::io::BufRead;
 
-use ferroschem_waveform::WaveformDataset;
-pub use ferroschem_waveform_raw::{
+use ferrowave::WaveformDataset;
+pub use ferrowave_raw::{
     DEFAULT_DOWNSAMPLE_MAX_POINTS, MAX_RAW_BYTES, MAX_STREAM_RAW_BYTES, MAX_STREAM_SOURCE_POINTS,
     RawError, RawLoadOptions, RawPlotHeaderSummary,
 };
@@ -27,7 +27,7 @@ impl From<RawError> for SimError {
 
 /// Parse a Binary or ASCII `.raw` byte buffer into a [`WaveformDataset`].
 pub fn parse_raw_bytes(bytes: &[u8]) -> Result<WaveformDataset, SimError> {
-    Ok(ferroschem_waveform_raw::parse_raw_bytes(bytes)?)
+    Ok(ferrowave_raw::parse_raw_bytes(bytes)?)
 }
 
 /// Parse a Binary or ASCII `.raw` byte buffer using explicit [`RawLoadOptions`].
@@ -35,9 +35,7 @@ pub fn parse_raw_bytes_with_options(
     bytes: &[u8],
     opts: &RawLoadOptions,
 ) -> Result<WaveformDataset, SimError> {
-    Ok(ferroschem_waveform_raw::parse_raw_bytes_with_options(
-        bytes, opts,
-    )?)
+    Ok(ferrowave_raw::parse_raw_bytes_with_options(bytes, opts)?)
 }
 
 /// Parse a `.raw` stream with optional signal filtering and min-max downsampling.
@@ -45,7 +43,7 @@ pub fn parse_raw_reader<R: BufRead>(
     reader: R,
     opts: &RawLoadOptions,
 ) -> Result<WaveformDataset, SimError> {
-    Ok(ferroschem_waveform_raw::parse_raw_reader(reader, opts)?)
+    Ok(ferrowave_raw::parse_raw_reader(reader, opts)?)
 }
 
 /// Read the headers and variable lists of a `.raw` stream without its samples.
@@ -53,9 +51,7 @@ pub fn inspect_raw_reader<R: BufRead>(
     reader: R,
     max_bytes: u64,
 ) -> Result<Vec<RawPlotHeaderSummary>, SimError> {
-    Ok(ferroschem_waveform_raw::inspect_raw_reader(
-        reader, max_bytes,
-    )?)
+    Ok(ferrowave_raw::inspect_raw_reader(reader, max_bytes)?)
 }
 
 /// Stream a `.raw` file from disk with [`RawLoadOptions`].
@@ -64,7 +60,7 @@ pub fn parse_raw_file(
     path: &std::path::Path,
     opts: &RawLoadOptions,
 ) -> Result<WaveformDataset, SimError> {
-    Ok(ferroschem_waveform_raw::parse_raw_file(path, opts)?)
+    Ok(ferrowave_raw::parse_raw_file(path, opts)?)
 }
 
 #[cfg(test)]

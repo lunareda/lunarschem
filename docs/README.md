@@ -96,6 +96,7 @@ Learn Rust step-by-step through the exact patterns used in this repo.
 95. [The Waveform Extras](./02-rust-for-ferroschem/75-the-waveform-extras.md) — Logic stored as change lists, a tagged serde enum for each pane's shape, sweep families read from run labels, hit tests kept in the data crate in plot pixels, in-place text editing with drafts in egui's temporary memory, and appending samples for live traces.
 96. [Size Classes, Sheets and a Phone Layout](./02-rust-for-ferroschem/76-size-classes-sheets-and-a-phone-layout.md) — A size class and an input mode read in one place each, the dock turned into a rail by which egui panel is added, controls anchored to the canvas by an `Area` pivot, one `Sheet` that rises from the bottom or opens from the right with its drag state in egui's temporary memory, and layout tests that check relations between rects.
 97. [Reading Layout Files Safely](./02-rust-for-ferroschem/80-reading-layout-files-safely.md) — Records that borrow the file's bytes, hierarchy walks without recursion, saturating counts, culled arrays, and why a file that is cut short is always an error.
+98. [FerroWave as a Pinned Git Dependency](./02-rust-for-ferroschem/77-ferrowave-as-a-pinned-git-dependency.md) — A workspace dependency on a git tag, the lock file that pins the commit, fetching a private repository with the git command, a local patch for working on both repositories, and why both must share one egui.
 
 ### Part 3: FerroSchem Architecture (`03-architecture/`)
 Learn how FerroSchem's engine, UI, and AI assistant fit together.

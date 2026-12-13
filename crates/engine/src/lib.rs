@@ -51,7 +51,7 @@ use std::sync::Arc;
 use ferroschem_core::{Document, Point, Properties, Schematic};
 use ferroschem_render::MemoryLibrary;
 use ferroschem_sim::{AnalysisConfig, CornerSpec, SimBackend};
-use ferroschem_waveform::WaveformDataset;
+use ferrowave::WaveformDataset;
 use serde_json::Value;
 
 pub use diff::{
@@ -104,7 +104,7 @@ pub enum EngineError {
     #[error("layout error: {0}")]
     Verify(#[from] ferroschem_verify::VerifyError),
     #[error("waveform error: {0}")]
-    Waveform(#[from] ferroschem_waveform::WaveformError),
+    Waveform(#[from] ferrowave::WaveformError),
 }
 
 /// An open design, its symbol/subcircuit library, canonical selection, undo history,

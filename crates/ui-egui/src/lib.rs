@@ -79,7 +79,7 @@ pub use style::typography::{
     panel_title, panel_title_accent, panel_title_style, section_heading, section_heading_style,
     small_mono_font_id, ui_bold_family,
 };
+pub use waveform::state::saved_view::WaveformView;
 pub use waveform::state::{
     BodeDisplayMode, WaveformPaneConfig, WaveformThemeChoice, WaveformTraceConfig, WaveformUiState,
 };
-pub use waveform::view::WaveformView;

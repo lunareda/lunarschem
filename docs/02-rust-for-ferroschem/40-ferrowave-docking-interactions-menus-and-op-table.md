@@ -1,7 +1,9 @@
 # Chapter 40 — FerroWave Docking, Interactions, Context Menus & DC `.op` Table
 
+> **Where this code lives now:** the waveform crates moved to their own repository, `ferro-eda/ferrowave`, and FerroSchem uses them as a git dependency pinned to a release tag ([chapter 77](./77-ferrowave-as-a-pinned-git-dependency.md)). File paths below are as they were when this chapter was written. In FerroWave, `crates/waveform` is `crates/ferrowave` and the viewer widget is `crates/ferrowave-egui`, each with its files grouped into folders.
+
 > **Milestone:** M8 — Teaching Phase 4B.2 (`crates/ui-egui`)  
-> **Key files:** [`waveform/state.rs`](../../crates/ui-egui/src/waveform/state.rs), [`waveform/spec.rs`](../../crates/ui-egui/src/waveform/spec.rs), [`waveform/interact.rs`](../../crates/ui-egui/src/waveform/interact.rs), [`waveform/paint.rs`](../../crates/ui-egui/src/waveform/paint.rs), [`waveform/menus.rs`](../../crates/ui-egui/src/waveform/menus.rs), [`waveform/dialog.rs`](../../crates/ui-egui/src/waveform/dialog.rs), [`waveform/op_table.rs`](../../crates/ui-egui/src/waveform/op_table.rs), [`waveform/drawer.rs`](../../crates/ui-egui/src/waveform/drawer.rs), [`waveform/viewer.rs`](../../crates/ui-egui/src/waveform/viewer.rs)
+> **Key files:** [`waveform/state.rs`](https://github.com/ferro-eda/ferrowave/blob/v0.1.0/crates/ferrowave-egui/src/state/mod.rs), [`waveform/spec.rs`](https://github.com/ferro-eda/ferrowave/blob/v0.1.0/crates/ferrowave-egui/src/spec/mod.rs), [`waveform/interact.rs`](https://github.com/ferro-eda/ferrowave/blob/v0.1.0/crates/ferrowave-egui/src/interact/mod.rs), [`waveform/paint.rs`](https://github.com/ferro-eda/ferrowave/blob/v0.1.0/crates/ferrowave-egui/src/paint/mod.rs), [`waveform/menus.rs`](https://github.com/ferro-eda/ferrowave/blob/v0.1.0/crates/ferrowave-egui/src/menus/mod.rs), [`waveform/dialog.rs`](../../crates/ui-egui/src/waveform/dialog.rs), [`waveform/op_table.rs`](../../crates/ui-egui/src/waveform/op_table.rs), [`waveform/drawer.rs`](../../crates/ui-egui/src/waveform/drawer.rs), [`waveform/viewer.rs`](../../crates/ui-egui/src/waveform/viewer.rs)
 
 ---
 

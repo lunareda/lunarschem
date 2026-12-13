@@ -3,7 +3,7 @@
 //! rendering commands (`sim.signals`, `sim.sample`, `sim.measure`,
 //! `sim.plot.render`, `sim.op.summary`).
 
-use ferroschem_waveform::{
+use ferrowave::{
     Complex64, EdgeKind, LineStyle, PaneSpec, Plot, PlotSpec, PlotTheme, ScaleMode, Signal,
     SignalData, SignalKind, TraceSpec, WaveformDataset, analyze_bode, compute_stats,
     evaluate_cursors, find_crossings, render_multi_plot_png, render_multi_plot_svg,
@@ -660,7 +660,7 @@ fn expand_panes_for_corners(
     dataset: &WaveformDataset,
     base_panes: &[PaneSpec],
     overlay_indices: &[usize],
-    palette: &ferroschem_waveform::ThemePalette,
+    palette: &ferrowave::ThemePalette,
 ) -> Vec<PaneSpec> {
     const STYLES: [LineStyle; 3] = [LineStyle::Solid, LineStyle::Dashed, LineStyle::Dotted];
     base_panes
@@ -677,7 +677,7 @@ fn expand_panes_for_corners(
                     let Some(c_plot) = dataset.plots.get(p_idx) else {
                         continue;
                     };
-                    if ferroschem_waveform::resolve_trace_signal(c_plot, &base_tr.signal).is_err() {
+                    if ferrowave::resolve_trace_signal(c_plot, &base_tr.signal).is_err() {
                         continue;
                     }
                     let mut tr = base_tr.clone().with_plot_index(p_idx);

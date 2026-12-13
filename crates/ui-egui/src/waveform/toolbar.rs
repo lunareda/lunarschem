@@ -2,7 +2,7 @@
 //! The waveform viewer's icon toolbar: view, cursors, analysis tools and output, in groups.
 
 use egui::Color32;
-use ferroschem_waveform::{ScaleMode, WaveformDataset};
+use ferrowave::{ScaleMode, WaveformDataset};
 
 use crate::app::FerroSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
@@ -11,9 +11,9 @@ use crate::components::menu::menu_button;
 use crate::style::icons::IconId;
 use crate::style::theme::UiTheme;
 use crate::waveform::analysis::CursorSnap;
+use crate::waveform::analysis::export_csv::copy_visible_traces_csv;
 use crate::waveform::dialog::AxisEditDialog;
-use crate::waveform::export_csv::copy_visible_traces_csv;
-use crate::waveform::keys::{CURSORS_KEY, FIT_KEY, NUDGE_KEYS, UNDO_ZOOM_KEY};
+use crate::waveform::interact::keys::{CURSORS_KEY, FIT_KEY, NUDGE_KEYS, UNDO_ZOOM_KEY};
 use crate::waveform::state::{WaveformSideTab, WaveformThemeChoice};
 use crate::waveform::viewer::{export_active_plot_png, export_active_plot_svg};
 

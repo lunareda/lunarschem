@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Read-only layout files: what a chip layout contains, where, and how to draw it.
 //!
-//! Like `ferroschem-waveform`, this crate sits at layer `L0` with no `ferroschem-*` or UI
+//! Like the FerroWave crates did before they moved out, this crate sits at layer `L0` with no `ferroschem-*` or UI
 //! dependency, so it can move to a repository of its own. It never touches the file system:
 //! callers pass bytes in, which also keeps it usable in the browser.
 //!

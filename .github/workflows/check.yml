@@ -17,6 +17,10 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
+  # Full debug info makes the test build about 15 GB, likely more than the runner's free disk
+  # (the first run stopped at the 60-minute limit with no log). Line tables keep file and line
+  # numbers in panics and bring it to about 6 GB.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
 jobs:
   check:
@@ -32,6 +36,20 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal -c clippy,rustfmt -t wasm32-unknown-unknown
           rustup default stable
+
+      # FerroWave is a private repository. Cargo fetches it with the git command
+      # (.cargo/config.toml), using a read-only token kept as the FERROWAVE_READ_TOKEN secret.
+      - name: Access to FerroWave
+        env:
+          TOKEN: ${{ secrets.FERROWAVE_READ_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::Add a FERROWAVE_READ_TOKEN secret with read access to ferro-eda/ferrowave"
+            exit 1
+          fi
+          git config --global \
+            url."https://x-access-token:${TOKEN}@github.com/ferro-eda/ferrowave".insteadOf \
+            "https://github.com/ferro-eda/ferrowave"
 
       - uses: actions/cache@v4
         with:
@@ -50,6 +68,10 @@ jobs:
 
       - name: Tests
         run: cargo test --workspace
+
+      - name: Disk space
+        if: always()
+        run: df -h / && du -sh target
 
       - name: Layer rules
         run: cargo xtask layers

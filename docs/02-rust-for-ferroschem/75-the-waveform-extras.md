@@ -1,5 +1,7 @@
 # Chapter 75: The Waveform Extras
 
+> **Where this code lives now:** the waveform crates moved to their own repository, `ferro-eda/ferrowave`, and FerroSchem uses them as a git dependency pinned to a release tag ([chapter 77](./77-ferrowave-as-a-pinned-git-dependency.md)). File paths below are as they were when this chapter was written. In FerroWave, `crates/waveform` is `crates/ferrowave` and the viewer widget is `crates/ferrowave-egui`, each with its files grouped into folders.
+
 This round built the waveform viewer features that phase 8 of
 [the UI components plan](../../plan/ui-components-plan.md) left for later: X-Y panes, sweep families,
 logic lanes and buses, horizontal cursors, moving and editing notes, and the data side of live traces.

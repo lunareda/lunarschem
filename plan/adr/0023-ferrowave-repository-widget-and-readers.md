@@ -1,6 +1,8 @@
 # ADR 0023: FerroWave repository, viewer widget and file readers
 
 Status: Accepted (2026-12-13). Amends ADR 0009, section 1. Plan: [ferrowave-split.md](../ferrowave-split.md).
+Update (2026-12-13): FerroSchem uses the crates under their FerroWave names (`ferrowave`,
+`ferrowave-raw`, `ferrowave-egui`), pinned to tag `v0.1.0`, rather than renamed back to the old names.
 
 ## Context
 ADR 0009 built `crates/waveform` to move into a sibling repository, `ferro-eda/ferrowave`, with no API
@@ -29,7 +31,7 @@ panel host and its layout snapshot.
    `ferroschem-*` crates. Only `waveform-egui` uses egui, and only L4 may depend on it.
 5. **The repository.** `ferro-eda/ferrowave` starts with one import commit that names the FerroSchem
    commit it came from (no carried-over history). FerroSchem then depends on it through git
-   dependencies pinned to a tag, renamed so `use ferroschem_waveform::` keeps working, with a local
+   dependencies pinned to a tag, with a local
    patch in a folder above both checkouts while working on both.
 6. **Readers live in FerroWave.** VCD and FST readers are built there, after a standalone FerroWave
    app; FerroSchem picks them up by bumping the tag and adding a `wave.load` command.

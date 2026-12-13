@@ -3,7 +3,7 @@
 //! the simulator delivers them, and ends it when the run finishes. The waveform viewer keeps its
 //! zoom while rows arrive.
 
-use ferroschem_waveform::{Plot, WaveformDataset, append_samples};
+use ferrowave::{Plot, WaveformDataset, append_samples};
 
 use crate::{EngineError, Session};
 

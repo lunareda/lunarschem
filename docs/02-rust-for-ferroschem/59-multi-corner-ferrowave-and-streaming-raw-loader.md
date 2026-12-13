@@ -1,8 +1,10 @@
 # 59. Multi-Corner FerroWave Overlays & Streaming/Downsampled Large `.raw` Loading
 
+> **Where this code lives now:** the waveform crates moved to their own repository, `ferro-eda/ferrowave`, and FerroSchem uses them as a git dependency pinned to a release tag ([chapter 77](./77-ferrowave-as-a-pinned-git-dependency.md)). File paths below are as they were when this chapter was written. In FerroWave, `crates/waveform` is `crates/ferrowave` and the viewer widget is `crates/ferrowave-egui`, each with its files grouped into folders.
+
 > **Where this lives in the code:**
-> - [`crates/waveform/src/model.rs`](../../crates/waveform/src/model.rs), [`spec.rs`](../../crates/waveform/src/spec.rs), [`layout.rs`](../../crates/waveform/src/layout.rs), [`layout_project.rs`](../../crates/waveform/src/layout_project.rs), [`measure.rs`](../../crates/waveform/src/measure.rs), [`render.rs`](../../crates/waveform/src/render.rs) — `Plot` corner/downsampling metadata, `TraceSpec.plot_index`, `build_multi_plot_layout`, `evaluate_multi_plot_cursors`, and `render_multi_plot_{svg,png}`
-> - [`crates/sim/src/raw_stream.rs`](../../crates/sim/src/raw_stream.rs) — bounded generic `BufRead` `.raw` streaming parser, column filter, online min-max envelope decimation, and `inspect_raw_reader`
+> - [`crates/waveform/src/model.rs`](https://github.com/ferro-eda/ferrowave/blob/v0.1.0/crates/ferrowave/src/model/mod.rs), [`spec.rs`](https://github.com/ferro-eda/ferrowave/blob/v0.1.0/crates/ferrowave/src/spec.rs), [`layout.rs`](https://github.com/ferro-eda/ferrowave/blob/v0.1.0/crates/ferrowave/src/layout/mod.rs), [`layout_project.rs`](https://github.com/ferro-eda/ferrowave/blob/v0.1.0/crates/ferrowave/src/layout/project.rs), [`measure.rs`](https://github.com/ferro-eda/ferrowave/blob/v0.1.0/crates/ferrowave/src/analysis/measure.rs), [`render.rs`](https://github.com/ferro-eda/ferrowave/blob/v0.1.0/crates/ferrowave/src/render/mod.rs) — `Plot` corner/downsampling metadata, `TraceSpec.plot_index`, `build_multi_plot_layout`, `evaluate_multi_plot_cursors`, and `render_multi_plot_{svg,png}`
+> - [`crates/sim/src/raw_stream.rs`](https://github.com/ferro-eda/ferrowave/blob/v0.1.0/crates/ferrowave-raw/src/stream.rs) — bounded generic `BufRead` `.raw` streaming parser, column filter, online min-max envelope decimation, and `inspect_raw_reader`
 > - [`crates/sim/src/corners.rs`](../../crates/sim/src/corners.rs) — `CornerSpec`, `default_pvt_corners()` (`tt`/`ff`/`ss`), safety-checked `.lib`/`.temp`/`.param` rewriting (`apply_corner_to_deck`)
 > - [`crates/engine/src/{sim.rs,sim_query.rs,registry.rs,script.rs}`](../../crates/engine/src/sim.rs) — `sim.load_raw` (`append`/`corner`/`max_points`/`signals`), `Session::load_raw_reader`, `sim.corners.{list,set,prepare,run}`, and multi-corner `sim.plot.render` / `sim.measure`
 > - [`crates/ui-egui/src/{waveform/state,waveform/spec,waveform/paint,waveform/drawer,waveform/viewer,sim/corners,sim/panel}.rs`](../../crates/ui-egui/src/sim/corners.rs) — Corner strip chips, smart visual encoding, `Overlay .raw...`, `Downsampled` badge, and sequential async `Corners` runner
@@ -31,7 +33,7 @@ Every `Plot` now carries three backwards-compatible metadata fields (`#[serde(de
 
 `WaveformDataset::compatible_plot_indices(primary_idx)` groups plots whose `x_kind()` (for example `time` vs. `frequency`) and complex-vs-real nature match so FerroWave never tries to overlay a `.tran` trace onto an `.ac` sweep.
 
-Inside [`crates/waveform/src/layout_project.rs`](../../crates/waveform/src/layout_project.rs):
+Inside [`crates/waveform/src/layout_project.rs`](https://github.com/ferro-eda/ferrowave/blob/v0.1.0/crates/ferrowave/src/layout/project.rs):
 
 - Each `TraceSpec` adds `plot_index: Option<usize>` (default `None` → primary plot).
 - `build_multi_plot_layout(dataset, primary_plot_index, spec)` resolves each referenced plot's X vector once, computes the **union X domain** across every participating plot, and projects each trace against its own source plot's adaptive X vector—preserving exact alignment for both Linear transient plots and Log10 AC Bode overlays.
@@ -41,7 +43,7 @@ Inside [`crates/waveform/src/layout_project.rs`](../../crates/waveform/src/layou
 
 ## 3. Single-Pass Streaming `.raw` & Spike-Preserving Min-Max Decimation (`L1 crates/sim`)
 
-[`crates/sim/src/raw_stream.rs`](../../crates/sim/src/raw_stream.rs) replaces eager whole-file `.raw` buffering with a bounded generic reader `parse_raw_reader<R: BufRead, ...>(reader, &RawLoadOptions)`:
+[`crates/sim/src/raw_stream.rs`](https://github.com/ferro-eda/ferrowave/blob/v0.1.0/crates/ferrowave-raw/src/stream.rs) replaces eager whole-file `.raw` buffering with a bounded generic reader `parse_raw_reader<R: BufRead, ...>(reader, &RawLoadOptions)`:
 
 1. **`wasm32`-Clean Bounded Budgeting (`BudgetedReader`):** Wraps any `BufRead` (`Cursor<&[u8]>` in memory/WASM, `BufReader<File>` on Desktop/CLI) up to `MAX_STREAM_RAW_BYTES` (2 GiB) and `MAX_STREAM_SOURCE_POINTS` (50,000,000), failing with `SimError::LimitExceeded` rather than panicking or exhausting memory.
 2. **Column Filtering Without Loading Unwanted Nets:** When `RawLoadOptions::signal_filter` is set (`--signals v(out),i(r1)` or engine `signals`), unselected variables in both Binary and ASCII `.raw` streams are read and immediately discarded without allocating `Vec<f64>` storage, while column `0` (`time`/`frequency`/sweep) is always preserved.

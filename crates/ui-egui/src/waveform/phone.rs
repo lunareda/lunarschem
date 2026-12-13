@@ -8,7 +8,7 @@
 //! expression dialog opens as a sheet too.
 
 use egui::{Color32, CornerRadius, Id, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2};
-use ferroschem_waveform::{Plot, PlotTheme, ScaleMode, WaveformDataset};
+use ferrowave::{Plot, PlotTheme, ScaleMode, WaveformDataset};
 
 use crate::app::FerroSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
@@ -16,11 +16,11 @@ use crate::components::button::stacked_button;
 use crate::components::sheet::{Sheet, SheetStop};
 use crate::style::icons::{IconId, paint_icon};
 use crate::style::theme::UiTheme;
+use crate::waveform::analysis::export_csv::copy_visible_traces_csv;
 use crate::waveform::analysis::{ActiveCursor, CursorSnap};
 use crate::waveform::dialog::AxisEditDialog;
 use crate::waveform::drawer::show_drawer_tab;
-use crate::waveform::export_csv::copy_visible_traces_csv;
-use crate::waveform::keys::nudge_cursor;
+use crate::waveform::interact::keys::nudge_cursor;
 use crate::waveform::menus::{ContextZone, show_waveform_context_menu};
 use crate::waveform::state::{WaveformPaneConfig, WaveformUiState};
 use crate::waveform::viewer::{export_active_plot_png, export_active_plot_svg};
@@ -29,7 +29,7 @@ use crate::waveform::viewer::{export_active_plot_png, export_active_plot_svg};
 const ROW: f32 = 44.0;
 /// Height of the row of sheet buttons.
 const BAR: f32 = 52.0;
-pub use ferroschem_waveform_egui::phone_state::{CURSOR_GRAB, PhoneWaveSheet, WaveformPhone};
+pub use ferrowave_egui::state::phone::{CURSOR_GRAB, PhoneWaveSheet, WaveformPhone};
 
 /// Bottom edge sheets keep clear of: the screen less the on-screen keyboard.
 fn sheet_bounds(ui_state: &FerroSchemUi, ui: &Ui) -> Rect {

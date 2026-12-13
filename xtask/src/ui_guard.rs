@@ -3,8 +3,8 @@
 //! components and theme tokens instead of raw egui windows, areas or colours.
 //!
 //! Allowed without a marker: `components/` and `style/` (where the components and
-//! theme live) and the schematic canvas (`canvas/`). The waveform widget lives in its
-//! own crate, which takes its chrome colours from the host. Anywhere
+//! theme live) and the schematic canvas (`canvas/`). The waveform widget comes from
+//! the FerroWave repository and takes its chrome colours from the host. Anywhere
 //! else a line may carry `ui-components: allow` with a short reason. Test modules
 //! (everything after `#[cfg(test)]`) are skipped.
 use std::{

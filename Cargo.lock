@@ -962,7 +962,7 @@ dependencies = [
  "ferroschem-mcp",
  "ferroschem-sim",
  "ferroschem-verify",
- "ferroschem-waveform",
+ "ferrowave",
  "serde_json",
 ]
 
@@ -1004,7 +1004,7 @@ dependencies = [
  "ferroschem-script",
  "ferroschem-sim",
  "ferroschem-verify",
- "ferroschem-waveform",
+ "ferrowave",
  "regex-lite",
  "serde",
  "serde_json",
@@ -1080,8 +1080,8 @@ dependencies = [
 name = "ferroschem-sim"
 version = "0.1.0"
 dependencies = [
- "ferroschem-waveform",
- "ferroschem-waveform-raw",
+ "ferrowave",
+ "ferrowave-raw",
  "serde",
  "thiserror 2.0.21",
 ]
@@ -1096,8 +1096,8 @@ dependencies = [
  "ferroschem-engine",
  "ferroschem-render",
  "ferroschem-sim",
- "ferroschem-waveform",
- "ferroschem-waveform-egui",
+ "ferrowave",
+ "ferrowave-egui",
  "serde",
  "serde_json",
 ]
@@ -1109,34 +1109,6 @@ dependencies = [
  "ferroschem-layout-view",
  "serde",
  "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "ferroschem-waveform"
-version = "0.1.0"
-dependencies = [
- "serde",
- "thiserror 2.0.21",
- "tiny-skia",
-]
-
-[[package]]
-name = "ferroschem-waveform-egui"
-version = "0.1.0"
-dependencies = [
- "egui",
- "ferroschem-waveform",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "ferroschem-waveform-raw"
-version = "0.1.0"
-dependencies = [
- "ferroschem-waveform",
- "serde",
  "thiserror 2.0.21",
 ]
 
@@ -1158,6 +1130,37 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
+]
+
+[[package]]
+name = "ferrowave"
+version = "0.1.0"
+source = "git+https://github.com/ferro-eda/ferrowave.git?tag=v0.1.0#f3fd8add3c4cae249302b755dc5dc64bbd9f390a"
+dependencies = [
+ "serde",
+ "thiserror 2.0.21",
+ "tiny-skia",
+]
+
+[[package]]
+name = "ferrowave-egui"
+version = "0.1.0"
+source = "git+https://github.com/ferro-eda/ferrowave.git?tag=v0.1.0#f3fd8add3c4cae249302b755dc5dc64bbd9f390a"
+dependencies = [
+ "egui",
+ "ferrowave",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "ferrowave-raw"
+version = "0.1.0"
+source = "git+https://github.com/ferro-eda/ferrowave.git?tag=v0.1.0#f3fd8add3c4cae249302b755dc5dc64bbd9f390a"
+dependencies = [
+ "ferrowave",
+ "serde",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

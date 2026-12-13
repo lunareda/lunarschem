@@ -12,10 +12,9 @@ mod ui_guard;
 mod web;
 
 /// (crate dir, layer). A crate may only depend on ferroschem crates of a lower layer.
+/// The FerroWave crates come from their own repository and keep their own rules there.
 const LAYERS: &[(&str, u8)] = &[
     ("core", 0),
-    ("waveform", 0),
-    ("waveform-raw", 0),
     ("files", 0),
     ("layout-view", 0),
     ("format", 1),
@@ -27,16 +26,11 @@ const LAYERS: &[(&str, u8)] = &[
     ("engine", 2),
     ("mcp", 3),
     ("assistant", 3),
-    // The waveform widget draws with egui, so only the app layer may use it.
-    ("waveform-egui", 3),
     ("ui-egui", 4),
 ];
-const UI_DEPS: &[&str] = &["egui", "eframe", "winit", "wgpu", "rfd"];
-/// The FerroWave crates, which move to their own repository: they may depend only on
-/// each other, never on the rest of FerroSchem, and only on one listed before them.
-const FERROWAVE: &[&str] = &["waveform", "waveform-raw", "waveform-egui"];
-/// Library crates allowed to use egui (and only egui) below the app layer.
-const EGUI_WIDGETS: &[&str] = &["waveform-egui"];
+/// UI crates only the app layer may use. The FerroWave viewer widget draws with egui,
+/// so it counts as one; the FerroWave dataset and reader crates may be used anywhere.
+const UI_DEPS: &[&str] = &["egui", "eframe", "winit", "wgpu", "rfd", "ferrowave-egui"];
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
@@ -67,28 +61,12 @@ fn layers() -> ExitCode {
             let name = line.split(['=', '.']).next().unwrap_or("").trim();
             if let Some(dep) = name.strip_prefix("ferroschem-") {
                 let dep_layer = LAYERS.iter().find(|(d, _)| *d == dep).map(|(_, l)| *l);
-                let wave_pos = |c: &str| FERROWAVE.iter().position(|w| *w == c);
-                match (wave_pos(dir), wave_pos(dep)) {
-                    (Some(own), Some(other)) => {
-                        if other >= own {
-                            eprintln!("layer violation: FerroWave crate {dir} depends on {dep}");
-                            bad = true;
-                        }
-                    }
-                    (Some(_), None) => {
-                        eprintln!("layer violation: FerroWave crate {dir} depends on {dep}");
-                        bad = true;
-                    }
-                    _ => {
-                        if dep_layer.is_some_and(|l| l >= *layer) {
-                            eprintln!("layer violation: {dir} (L{layer}) depends on {dep}");
-                            bad = true;
-                        }
-                    }
+                if dep_layer.is_some_and(|l| l >= *layer) {
+                    eprintln!("layer violation: {dir} (L{layer}) depends on {dep}");
+                    bad = true;
                 }
             }
-            let egui_widget = EGUI_WIDGETS.contains(dir) && name == "egui";
-            if *layer < 4 && UI_DEPS.contains(&name) && !egui_widget {
+            if *layer < 4 && UI_DEPS.contains(&name) {
                 eprintln!("layer violation: {dir} depends on UI crate {name}");
                 bad = true;
             }

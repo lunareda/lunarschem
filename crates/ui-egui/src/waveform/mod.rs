@@ -1,15 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! FerroWave waveform viewer as FerroSchem hosts it.
 //!
-//! The widget (state, plot specs, painting, interaction) lives in the
-//! `ferroschem-waveform-egui` crate. This module re-exports it under the old
-//! paths, keeps the host's own drawing (drawer, dialogs, toolbar, phone sheets)
+//! The widget (state, plot specs, painting, interaction) comes from the
+//! `ferrowave-egui` crate in the FerroWave repository. This module re-exports its
+//! top-level modules, keeps the host's own drawing (drawer, dialogs, toolbar, phone sheets)
 //! and adapts FerroSchem's theme, view modes and layout snapshot to the widget.
 
-pub use ferroschem_waveform_egui::{
-    analysis, drawer_analysis, export_csv, extras, interact, interact_extras, keys, menus,
-    menus_extras, options, overview, paint, paint_extras, spec, spec_extras, state, view,
-};
+pub use ferrowave_egui::{analysis, interact, menus, paint, spec, state};
 
 pub(crate) mod dialog;
 pub(crate) mod drawer;
@@ -19,8 +16,8 @@ pub(crate) mod toolbar;
 pub mod viewer;
 
 use ferroschem_render::PalettePreset;
-use ferroschem_waveform::PlotTheme;
-use ferroschem_waveform_egui::{ControlSink, Placement, WaveChrome};
+use ferrowave::PlotTheme;
+use ferrowave_egui::{ControlSink, Placement, WaveChrome};
 
 use crate::app::types::{ShellLayoutSnapshot, WaveformViewMode};
 use crate::style::theme::{UiTheme, UiThemeId};

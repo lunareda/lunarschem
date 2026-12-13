@@ -7,7 +7,7 @@ use ferroschem_sim::{RawLoadOptions, SimError, SimRequest, parse_raw_bytes_with_
 use ferroschem_verify::{
     PexOptions, PexReport, has_subckt, lvs::subckt_names, run_pex, splice_extracted,
 };
-use ferroschem_waveform::WaveformDataset;
+use ferrowave::WaveformDataset;
 use serde_json::{Value, json};
 
 use crate::layout::optional_str;

@@ -1,5 +1,7 @@
 # 38. Interactive Waveform Viewer, Async Simulation Hosts & Canvas Probing
 
+> **Where this code lives now:** the waveform crates moved to their own repository, `ferro-eda/ferrowave`, and FerroSchem uses them as a git dependency pinned to a release tag ([chapter 77](./77-ferrowave-as-a-pinned-git-dependency.md)). File paths below are as they were when this chapter was written. In FerroWave, `crates/waveform` is `crates/ferrowave` and the viewer widget is `crates/ferrowave-egui`, each with its files grouped into folders.
+
 In **M8 Phase 4**, we closed the interactive **edit → simulate → probe → inspect** loop inside `L4 ferroschem-ui-egui`, backed by `L0 ferroschem-waveform` (`PlotLayout`) and `L1 ferroschem-sim` (`AnalysisConfig`), and wired non-blockingly into `apps/ferroschem-desktop` (`DesktopSimHost`) while keeping `apps/ferroschem-web` clean for `.raw` import/export and upcoming Phase 5 Web Workers.
 
 ---

@@ -709,7 +709,7 @@ fn stage_extra_files(run_dir: &Path, extra_files: &[(String, String)]) -> Result
 mod tests {
     use super::*;
     use crate::raw::parse_raw_bytes;
-    use ferroschem_waveform::{SignalData, TraceProjection, analyze_bode};
+    use ferrowave::{SignalData, TraceProjection, analyze_bode};
 
     fn ngspice_available() -> bool {
         NativeNgspiceBackend::default().probe_version().is_ok()

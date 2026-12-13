@@ -11,7 +11,7 @@ use egui::{Event, Modifiers, PointerButton, Pos2, Rect, TouchDeviceId, TouchId, 
 use ferroschem_ui_egui::PanelId;
 use ferroschem_ui_egui::waveform::paint::build_active_plot_spec;
 use ferroschem_ui_egui::waveform::phone::PhoneWaveSheet;
-use ferroschem_waveform::PlotTheme;
+use ferrowave::PlotTheme;
 
 const W: f32 = 390.0;
 const H: f32 = 844.0;
@@ -304,8 +304,7 @@ fn a_phone_draws_the_axis_labels_inside_so_the_plot_fills_the_page() -> Result<(
     let spec = build_active_plot_spec(ds, &h.app.waveform_ui, 390, 500, PlotTheme::Dark)
         .ok_or("no spec")?;
     assert!(spec.labels_inside, "a phone keeps the labels inside");
-    let layout =
-        ferroschem_waveform::build_plot_layout(&ds.plots[0], &spec).map_err(|e| e.to_string())?;
+    let layout = ferrowave::build_plot_layout(&ds.plots[0], &spec).map_err(|e| e.to_string())?;
     let pane = layout.panes.first().ok_or("no pane")?;
     assert!(
         pane.rect.w > 390.0 - 10.0,

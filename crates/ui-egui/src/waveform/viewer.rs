@@ -3,7 +3,7 @@
 //! drawer, DC `.op` table, theme/export menus, and `.raw` / SVG / PNG export.
 
 use egui::{Align, Layout, RichText, Vec2};
-use ferroschem_waveform::{WaveformDataset, render_multi_plot_png, render_multi_plot_svg};
+use ferrowave::{WaveformDataset, render_multi_plot_png, render_multi_plot_svg};
 
 use crate::app::FerroSchemUi;
 use crate::app::tabs::suggested_netlist_name;
@@ -14,11 +14,11 @@ use crate::style::theme::UiTheme;
 use crate::waveform::dialog::show_axis_edit_dialog;
 use crate::waveform::drawer::{show_compact_cursor_hud, show_side_drawer};
 use crate::waveform::op_table::show_op_table_view;
-use crate::waveform::overview::show_overview_strip;
+use crate::waveform::paint::overview::show_overview_strip;
 use crate::waveform::paint::{build_active_plot_spec, paint_waveform_canvas};
 use crate::waveform::phone::{WaveformPhone, show_phone_bar, show_phone_sheets};
+use crate::waveform::state::saved_view::sync_saved_view;
 use crate::waveform::toolbar::show_waveform_toolbar;
-use crate::waveform::view::sync_saved_view;
 
 const EXPORT_WIDTH: u32 = 1280;
 const EXPORT_HEIGHT: u32 = 720;
@@ -246,7 +246,7 @@ fn show_corner_overlay_strip(
     layout: &mut ShellLayoutSnapshot,
     dataset: &WaveformDataset,
     active_idx: usize,
-    active_plot: &ferroschem_waveform::Plot,
+    active_plot: &ferrowave::Plot,
 ) {
     let compatible = dataset.compatible_plot_indices(active_idx);
     if compatible.len() <= 1 && !active_plot.downsampled {
@@ -500,7 +500,7 @@ pub(crate) fn export_active_plot_png(ui_state: &mut FerroSchemUi) {
 }
 
 /// The previous-run reference lives outside the dataset, so exports leave it out.
-fn drop_reference_traces(spec: &mut ferroschem_waveform::PlotSpec, plot_count: usize) {
+fn drop_reference_traces(spec: &mut ferrowave::PlotSpec, plot_count: usize) {
     for pane in &mut spec.panes {
         pane.traces
             .retain(|t| t.plot_index.is_none_or(|idx| idx < plot_count));

@@ -14,7 +14,7 @@ use ferroschem_ui_egui::{
     AppView, BodeDisplayMode, FerroSchemUi, PlatformRequest, SimDelivery, SimRunStatus,
     WaveformTraceConfig, WaveformViewMode, builtin_samples,
 };
-use ferroschem_waveform::{LineStyle, PlotTheme};
+use ferrowave::{LineStyle, PlotTheme};
 
 fn default_input(width: f32, height: f32) -> RawInput {
     RawInput {
