@@ -27,8 +27,8 @@ pub mod state;
 pub mod switcher;
 
 pub use dock::{
-    Dock, DockOutput, DockSides, DockTab, forget_dock_sizes, min_side_width, show_dock,
-    show_full_panel, show_window_panel,
+    Dock, DockOutput, DockSides, DockTab, PageOutput, forget_dock_sizes, min_side_width, show_dock,
+    show_full_panel, show_page_panel, show_window_panel,
 };
 pub use geometry::{PanelEnv, WindowGeometry, clamp_pos_in_canvas, edge_of};
 pub use host::{

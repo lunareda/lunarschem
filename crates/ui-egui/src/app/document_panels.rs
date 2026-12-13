@@ -167,7 +167,7 @@ impl FerroSchemUi {
                 saved.pos = None;
             }
             // Without OS windows a window preference is drawn floating.
-            let placement = self.panels.placement(kind);
+            let placement = self.panels.preferred_placement(kind);
             if state.open && matches!(placement, PanelPlacement::Window | PanelPlacement::FullTab) {
                 self.panels.close(kind);
                 self.open_document_panel(kind, placement);

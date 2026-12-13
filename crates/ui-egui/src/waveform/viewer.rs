@@ -16,6 +16,7 @@ use crate::waveform::drawer::{show_compact_cursor_hud, show_side_drawer};
 use crate::waveform::op_table::show_op_table_view;
 use crate::waveform::overview::show_overview_strip;
 use crate::waveform::paint::{build_active_plot_spec, paint_waveform_canvas};
+use crate::waveform::phone::{WaveformPhone, show_phone_bar, show_phone_sheets};
 use crate::waveform::toolbar::show_waveform_toolbar;
 use crate::waveform::view::sync_saved_view;
 
@@ -122,6 +123,12 @@ fn show_waveform_contents(
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
 ) {
+    // The main window's size decides, so a small pinned window on a desktop keeps the mouse layout.
+    let phone = ui_state.panels.phone();
+    if ui_state.waveform_ui.phone.on && !phone {
+        ui_state.waveform_ui.phone = WaveformPhone::default();
+    }
+    ui_state.waveform_ui.phone.on = phone;
     if let Some(dataset) = ui_state.session.sim_dataset().cloned() {
         let rev = ui_state.session.revision();
         ui_state.waveform_ui.extras.live = ui_state.session.sim_live();
@@ -133,7 +140,11 @@ fn show_waveform_contents(
             &mut ui_state.waveform_ui,
             active,
         );
-        show_waveform_toolbar(ui_state, ui, theme, layout, Some(&dataset));
+        if ui_state.waveform_ui.phone.on {
+            show_phone_bar(ui_state, ui, theme, layout);
+        } else {
+            show_waveform_toolbar(ui_state, ui, theme, layout, Some(&dataset));
+        }
         ui.separator();
 
         let plot_count = dataset.plots.len();
@@ -161,10 +172,15 @@ fn show_waveform_contents(
                 show_plot_body(ui_state, ui, theme, layout, &dataset);
             }
             show_axis_edit_dialog(ui_state, ui, theme, layout, plot);
+            if ui_state.waveform_ui.phone.on {
+                show_phone_sheets(ui_state, ui, theme, layout, &dataset, plot);
+            }
         }
     } else {
-        show_waveform_toolbar(ui_state, ui, theme, layout, None);
-        ui.separator();
+        if !ui_state.waveform_ui.phone.on {
+            show_waveform_toolbar(ui_state, ui, theme, layout, None);
+            ui.separator();
+        }
         let running = matches!(ui_state.sim_ui.status, SimRunStatus::Running { .. });
         ui.centered_and_justified(|ui| {
             ui.vertical_centered(|ui| {
@@ -304,8 +320,10 @@ fn show_plot_body(
     let avail = ui.available_rect_before_wrap();
     let body_w = avail.width().max(160.0);
     let body_h = avail.height().max(110.0);
+    // A phone opens the drawer's tabs as sheets instead.
+    let sidebar = ui_state.waveform_ui.show_sidebar && !ui_state.waveform_ui.phone.on;
 
-    if ui_state.waveform_ui.show_sidebar && body_w < 580.0 {
+    if sidebar && body_w < 580.0 {
         let drawer_h = (body_h * 0.36).clamp(96.0, 172.0);
         let plot_h = (body_h - drawer_h - 8.0).max(120.0);
         ui.allocate_ui_with_layout(
@@ -339,7 +357,7 @@ fn show_plot_body(
             Vec2::new(body_w, body_h),
             Layout::left_to_right(Align::Min),
             |ui| {
-                if ui_state.waveform_ui.show_sidebar {
+                if sidebar {
                     let drawer_w = (body_w * 0.28).clamp(150.0, 196.0);
                     show_side_drawer(ui_state, ui, theme, layout, dataset, drawer_w, body_h);
                     ui.separator();
@@ -362,6 +380,20 @@ fn show_plot_body(
     }
 }
 
+/// The viewer with all its panes, as an export shows them, even where a phone shows one.
+fn every_pane(
+    wf: &crate::waveform::state::WaveformUiState,
+) -> std::borrow::Cow<'_, crate::waveform::state::WaveformUiState> {
+    // A phone shows one pane, with the axis labels inside; a file gets the
+    // whole view with the labels outside.
+    if !wf.phone.on {
+        return std::borrow::Cow::Borrowed(wf);
+    }
+    let mut all = wf.clone();
+    all.phone.on = false;
+    std::borrow::Cow::Owned(all)
+}
+
 pub(crate) fn export_active_plot_svg(ui_state: &mut FerroSchemUi) {
     let Some(dataset) = ui_state.session.sim_dataset() else {
         return;
@@ -379,7 +411,7 @@ pub(crate) fn export_active_plot_svg(ui_state: &mut FerroSchemUi) {
         .resolve(ui_state.theme_id, ui_state.palette_preset);
     let Some(mut spec) = build_active_plot_spec(
         dataset,
-        &ui_state.waveform_ui,
+        &every_pane(&ui_state.waveform_ui),
         EXPORT_WIDTH,
         EXPORT_HEIGHT,
         plot_theme,
@@ -424,7 +456,7 @@ pub(crate) fn export_active_plot_png(ui_state: &mut FerroSchemUi) {
         .resolve(ui_state.theme_id, ui_state.palette_preset);
     let Some(mut spec) = build_active_plot_spec(
         dataset,
-        &ui_state.waveform_ui,
+        &every_pane(&ui_state.waveform_ui),
         EXPORT_WIDTH,
         EXPORT_HEIGHT,
         plot_theme,

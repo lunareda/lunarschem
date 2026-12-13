@@ -328,9 +328,10 @@ fn auto_collapse_gives_tabs_and_a_dock_gives_the_card_back() -> Result<(), Strin
 
 #[test]
 fn tabs_clear_the_toolbars_on_normal_and_low_canvases() {
-    // A normal window at the default font, a small one at the largest, and a
-    // canvas about 220 points high at the largest, where the tabs give up their
-    // titles and chevrons and use the room beside the ribbon.
+    // A normal window at the default font, a small one at the largest, and the
+    // lowest window that is not a phone's at the largest, where the tabs give
+    // up their titles and chevrons and use the room beside the ribbon. Lower
+    // windows are phones', whose side panels are sheets.
     for (width, height, font, ribbon) in [
         (1440.0, 900.0, 13.0, None),
         (
@@ -339,7 +340,7 @@ fn tabs_clear_the_toolbars_on_normal_and_low_canvases() {
             20.0,
             Some(ferroschem_ui_egui::ToolMenu::Simulate),
         ),
-        (640.0, 320.0, 20.0, None),
+        (640.0, 480.0, 20.0, None),
     ] {
         let mut h = tabs(width, height, font);
         h.app.toolbar_menu.open = ribbon;

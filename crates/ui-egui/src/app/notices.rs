@@ -65,9 +65,13 @@ impl FerroSchemUi {
         let bottom = layout
             .nav_pill_rect
             .map_or(bounds.bottom() - 20.0, |r| r.top() - 8.0);
+        // On a phone they run along the top, clear of the dock and the bars.
+        let top = (self.view == AppView::Workspace && crate::shell::phone::is_phone(ctx))
+            .then(|| bounds.top() + 8.0);
         let view = ToastView {
             bounds,
             bottom,
+            top,
             scope: (self.view == AppView::Workspace).then_some(self.active_tab_id),
             filter,
         };
@@ -90,6 +94,7 @@ impl FerroSchemUi {
         let view = ToastView {
             bounds,
             bottom,
+            top: None,
             scope: Some(self.active_tab_id),
             filter: ToastFilter::Document { errors: focused },
         };
@@ -107,6 +112,7 @@ impl FerroSchemUi {
         let view = ToastView {
             bounds,
             bottom: bounds.bottom() - 20.0,
+            top: None,
             scope: None,
             filter: ToastFilter::ErrorsOnly,
         };

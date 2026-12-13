@@ -56,7 +56,8 @@ pub(crate) fn process_extra_interactions(
     }
     let local = pos - origin.to_vec2();
     let (char_w, line_h) = note_metrics(font_size);
-    let note_under = note_at(&layout.notes, local.x, local.y, char_w, line_h);
+    let finger = state.phone.on;
+    let note_under = note_near(&layout.notes, local.x, local.y, char_w, line_h, finger);
     let y_cursor_under = y_cursor_at(layout, local);
 
     if response.double_clicked()
@@ -74,7 +75,7 @@ pub(crate) fn process_extra_interactions(
         let pressed = ui
             .input(|i| i.pointer.press_origin())
             .map_or(local, |p| p - origin.to_vec2());
-        if let Some(idx) = note_at(&layout.notes, pressed.x, pressed.y, char_w, line_h) {
+        if let Some(idx) = note_near(&layout.notes, pressed.x, pressed.y, char_w, line_h, finger) {
             state.extras.dragging_note = Some(idx);
             state.extras.note_grab_offset = layout
                 .notes
@@ -121,6 +122,36 @@ pub(crate) fn process_extra_interactions(
         return pick_family_curve(dataset, state, layout, local);
     }
     false
+}
+
+/// The note under a press: on a phone, within a 44 pt handle around its text or its point.
+fn note_near(
+    notes: &[ferroschem_waveform::LayoutNote],
+    x: f32,
+    y: f32,
+    char_w: f32,
+    line_h: f32,
+    finger: bool,
+) -> Option<usize> {
+    note_at(notes, x, y, char_w, line_h).or_else(|| {
+        finger
+            .then(|| {
+                notes.iter().rev().find_map(|note| {
+                    let width = note.text.chars().count() as f32 * char_w;
+                    let text = Rect::from_min_max(
+                        Pos2::new(note.text_x, note.text_y - line_h),
+                        Pos2::new(note.text_x + width, note.text_y),
+                    );
+                    let handle = Rect::from_center_size(
+                        text.center(),
+                        text.size().max(Vec2::splat(44.0)) + Vec2::splat(8.0),
+                    );
+                    let near_point = (x - note.x_px).hypot(y - note.y_px) <= 22.0;
+                    (handle.contains(Pos2::new(x, y)) || near_point).then_some(note.source)
+                })
+            })
+            .flatten()
+    })
 }
 
 /// Place cursors that were just switched on at a third and two thirds of their pane.

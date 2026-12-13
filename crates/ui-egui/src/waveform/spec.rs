@@ -85,7 +85,26 @@ pub(crate) fn build_active_plot_spec_with_map(
     let mut color_offset = 0usize;
     let palette = theme.palette();
 
+    let solo = state.phone_solo_pane();
     for (ui_pane_idx, pane) in state.panes.iter().enumerate() {
+        if solo.is_some_and(|shown| shown != ui_pane_idx) {
+            // A phone shows one pane: the others keep their trace colours.
+            if special_pane_spec(pane).is_none() {
+                color_offset += pane
+                    .traces
+                    .iter()
+                    .filter(|tr| {
+                        overlay_plots.iter().any(|&p_idx| {
+                            dataset
+                                .plots
+                                .get(p_idx)
+                                .is_some_and(|p| resolve_trace_signal(p, &tr.expr).is_ok())
+                        })
+                    })
+                    .count();
+            }
+            continue;
+        }
         if let Some((ps, trace_indices)) = special_pane_spec(pane) {
             pane_specs.push(ps);
             mappings.push(PaneMapping {
@@ -411,6 +430,9 @@ pub(crate) fn build_active_plot_spec_with_map(
         show_minor_grid: state.show_minor_grid,
         show_legend: state.show_legend,
         y_cursors: y_cursor_spec(state, &mappings),
+        // A phone draws the axis labels inside the plot so it fills the page;
+        // exports clear `phone.on` first and keep them outside.
+        labels_inside: state.phone.on,
     };
     Some((spec, mappings))
 }

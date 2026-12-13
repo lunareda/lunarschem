@@ -60,7 +60,7 @@ fn menu_slug(menu: ToolMenu) -> &'static str {
 }
 
 /// Menus shown for the active document. Symbols have no `Simulate`.
-fn menus(schematic: bool) -> Vec<ToolMenu> {
+pub(super) fn menus(schematic: bool) -> Vec<ToolMenu> {
     let mut all = vec![
         ToolMenu::Document,
         ToolMenu::View,

@@ -17,6 +17,7 @@ use ferroschem_core::Document;
 use crate::app::types::RecentDocEntry;
 use crate::app::{AppView, FerroSchemUi, HomeSection, ShellLayoutSnapshot};
 use crate::components::card_header::CardHeader;
+use crate::components::menu::menu_button;
 use crate::home::pages::{
     render_recent_card_grid, render_sample_card_grid, show_home_examples, show_home_recents,
 };
@@ -26,7 +27,7 @@ use crate::home::settings::{show_home_about, show_home_shortcuts};
 use crate::home::status::{show_environment_page, show_libraries_page};
 use crate::home::status_line::show_status_line;
 use crate::home::thumbs::clickable_card_with_emphasis;
-use crate::style::icons::{IconId, paint_icon};
+use crate::style::icons::{IconId, icon_label_button, paint_icon};
 use crate::style::theme::UiTheme;
 use crate::style::typography::{muted_caption, page_heading, section_heading, small_mono_font_id};
 
@@ -63,42 +64,22 @@ pub fn show_home_page(
         ui_state.home_ui.visible = true;
         ui_state.home_ui.request_missing_check();
     }
-    let metrics = ui_state.typography.metrics();
-    let narrow = ctx.screen_rect().width() < NARROW;
-    let folded = if narrow {
-        !ui_state.home_ui.menu_open_narrow
+    let phone = crate::shell::phone::is_phone(ctx);
+    if phone {
+        // One column: the menu becomes a row of tabs under the top bar.
+        show_phone_home_tabs(ui_state, ctx, theme, layout);
     } else {
-        ui_state.home_menu_collapsed
-    };
-    let width = if folded {
-        RAIL_WIDTH + 20.0
-    } else {
-        metrics.home_sidebar_width
-    };
-    egui::SidePanel::left("home_nav_sidebar")
-        .resizable(false)
-        .exact_width(width)
-        .show_separator_line(false)
-        .frame(
-            egui::Frame::new()
-                .fill(theme.surface_base)
-                .inner_margin(egui::Margin {
-                    left: 10,
-                    right: 0,
-                    top: 10,
-                    bottom: 10,
-                }),
-        )
-        .show(ctx, |ui| {
-            let height = ui.available_height();
-            theme.card_frame().show(ui, |ui| {
-                ui.set_min_height((height - 22.0).max(0.0));
-                ui.set_width(ui.available_width());
-                show_menu_card(ui_state, ui, theme, layout, folded, narrow);
-            });
-        });
+        show_home_menu(ui_state, ctx, theme, layout);
+    }
 
-    let inner_margin = if narrow { 14 } else { 24 };
+    let narrow = phone || ctx.screen_rect().width() < NARROW;
+    let inner_margin = if phone {
+        10
+    } else if narrow {
+        14
+    } else {
+        24
+    };
     egui::CentralPanel::default()
         .frame(
             egui::Frame::new()
@@ -143,6 +124,122 @@ pub fn show_home_page(
                     }
                 });
         });
+}
+
+/// The menu card on the left that folds to an icon rail.
+fn show_home_menu(
+    ui_state: &mut FerroSchemUi,
+    ctx: &egui::Context,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+) {
+    let metrics = ui_state.typography.metrics();
+    let narrow = ctx.screen_rect().width() < NARROW;
+    let folded = if narrow {
+        !ui_state.home_ui.menu_open_narrow
+    } else {
+        ui_state.home_menu_collapsed
+    };
+    let width = if folded {
+        RAIL_WIDTH + 20.0
+    } else {
+        metrics.home_sidebar_width
+    };
+    egui::SidePanel::left("home_nav_sidebar")
+        .resizable(false)
+        .exact_width(width)
+        .show_separator_line(false)
+        .frame(
+            egui::Frame::new()
+                .fill(theme.surface_base)
+                .inner_margin(egui::Margin {
+                    left: 10,
+                    right: 0,
+                    top: 10,
+                    bottom: 10,
+                }),
+        )
+        .show(ctx, |ui| {
+            let height = ui.available_height();
+            theme.card_frame().show(ui, |ui| {
+                ui.set_min_height((height - 22.0).max(0.0));
+                ui.set_width(ui.available_width());
+                show_menu_card(ui_state, ui, theme, layout, folded, narrow);
+            });
+        });
+}
+
+/// On a phone, Home's menu as a row of tabs: the main sections, then More
+/// with the rest.
+fn show_phone_home_tabs(
+    ui_state: &mut FerroSchemUi,
+    ctx: &egui::Context,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+) {
+    let (tabs, more): (Vec<_>, Vec<_>) = NAV_ITEMS
+        .into_iter()
+        .partition(|(section, ..)| PHONE_TABS.contains(section));
+    egui::TopBottomPanel::top("home_phone_tabs")
+        .exact_height(44.0)
+        .frame(theme.bar_frame())
+        .show(ctx, |ui| {
+            egui::ScrollArea::horizontal()
+                .id_salt("home_phone_tabs_scroll")
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                .show(ui, |ui| {
+                    ui.horizontal_centered(|ui| {
+                        for (section, icon, label) in tabs {
+                            let selected = ui_state.home_section == section;
+                            let tab = icon_label_button(
+                                ui,
+                                icon,
+                                phone_tab_label(section, label),
+                                selected,
+                                theme.text_primary,
+                            );
+                            layout.register_rect(format!("home.tab.{label}"), tab.rect);
+                            if tab.clicked() {
+                                ui_state.home_section = section;
+                            }
+                        }
+                        let button = menu_button(ui, "More", |ui| {
+                            for (section, icon, label) in &more {
+                                let selected = ui_state.home_section == *section;
+                                let row = icon_label_button(
+                                    ui,
+                                    *icon,
+                                    label,
+                                    selected,
+                                    theme.text_primary,
+                                );
+                                layout.register_rect(format!("home.more.{label}"), row.rect);
+                                if row.clicked() {
+                                    ui_state.home_section = *section;
+                                    ui.close_menu();
+                                }
+                            }
+                        });
+                        layout.register_rect("home.tab.More", button.response.rect);
+                    });
+                });
+        });
+}
+
+/// Sections that are tabs of their own on a phone; the rest are under More.
+const PHONE_TABS: [HomeSection; 4] = [
+    HomeSection::Start,
+    HomeSection::Recents,
+    HomeSection::Examples,
+    HomeSection::Preferences,
+];
+
+/// A tab's label: the menu's own, shortened where a phone needs the room.
+const fn phone_tab_label(section: HomeSection, label: &'static str) -> &'static str {
+    match section {
+        HomeSection::Recents => "Recent",
+        _ => label,
+    }
 }
 
 fn page_title(ui: &mut egui::Ui, theme: &UiTheme, title: &str, caption: &str) {
@@ -283,7 +380,7 @@ fn show_home_start_content(
     let spacing = ui.spacing().item_spacing.x;
     let action_cols: usize = if avail_w >= 540.0 {
         3
-    } else if avail_w >= 340.0 {
+    } else if avail_w >= 420.0 {
         2
     } else {
         1

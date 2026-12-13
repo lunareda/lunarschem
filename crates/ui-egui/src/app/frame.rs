@@ -16,11 +16,14 @@ use crate::canvas::{CanvasToolInput, compute_unoccluded_viewport, draw_canvas};
 use crate::components::panel::{DockSides, PanelId};
 use crate::home::show_home_page;
 use crate::library::component_picker::show_component_picker;
+use crate::shell::canvas_menu::show_canvas_menu;
 use crate::shell::canvas_windows_ui::show_canvas_windows;
 use crate::shell::close_prompt::show_close_prompt;
 use crate::shell::command_palette::show_command_palette;
 use crate::shell::empty_hint::show_empty_canvas_hint;
 use crate::shell::panels_ui::{restack_floating, show_docks, show_floating, show_panel_tab};
+use crate::shell::phone::{is_phone, show_phone_dock, show_phone_overlays};
+use crate::shell::phone_pages::show_page_tabs;
 use crate::shell::pinned_ui::show_pinned;
 use crate::shell::preferences_panel::show_preferences_panel;
 use crate::shell::status_bar::bottom_edge;
@@ -29,6 +32,7 @@ use crate::shell::{
     show_bottom_nav_pill, show_floating_ribbon, show_history_scrubber, show_status_bar,
     show_top_app_bar,
 };
+use crate::style::layout::InputMode;
 use crate::style::theme::UiTheme;
 
 impl FerroSchemUi {
@@ -115,10 +119,15 @@ impl FerroSchemUi {
     /// Render one immediate-mode UI frame into `ctx`.
     pub fn ui(&mut self, ctx: &egui::Context) {
         self.panels.set_os_windows(!ctx.embed_viewports());
+        self.panels.set_phone(is_phone(ctx));
         self.begin_layout_frame(ctx);
         self.run_native_commands(ctx);
         self.settle_document_panels();
         self.sync_from_revision();
+
+        self.input_mode = ctx.input(|i| self.input_mode.after(&i.raw.events));
+        self.input_mode.store(ctx);
+        self.typography.touch = self.input_mode == InputMode::Touch;
 
         let theme = UiTheme::from_id(self.theme_id);
         theme.apply(ctx);
@@ -169,6 +178,12 @@ impl FerroSchemUi {
     ) {
         self.sync_side_docks();
         show_top_app_bar(self, ctx, theme, layout);
+        // A phone shows the floating windows as pages, with a strip of tabs
+        // between them and the canvas (the plan, section 3).
+        let phone = is_phone(ctx);
+        if phone {
+            show_page_tabs(self, ctx, theme, layout);
+        }
         if let Some(id) = self.active_panel_tab() {
             // Overlays drawn over the tab are kept inside the space below the top bar.
             let bounds = show_panel_tab(self, ctx, theme, id, layout);
@@ -181,21 +196,29 @@ impl FerroSchemUi {
             return;
         }
 
-        if self.status_bar {
+        // A phone has the tool dock at the bottom instead of the toolbar card,
+        // the zoom pill, the status bar and the side cards (the plan, section 3).
+        if phone {
+            show_phone_dock(self, ctx, theme, layout);
+        } else if self.status_bar {
             show_status_bar(self, ctx, theme, layout);
         }
         show_history_scrubber(self, ctx, theme, layout);
         let docked = show_docks(self, ctx, theme, layout);
 
         let (canvas_rect_captured, indexed) = self.show_canvas(ctx, docked, layout);
-        self.collapse_side_cards_when_narrow(canvas_rect_captured.width());
+        self.collapse_side_cards_when_narrow(canvas_rect_captured.width(), phone);
 
         show_empty_canvas_hint(self, ctx, theme, canvas_rect_captured, layout);
-        show_floating_ribbon(self, ctx, theme, canvas_rect_captured, layout);
+        if !phone {
+            show_floating_ribbon(self, ctx, theme, canvas_rect_captured, layout);
+        }
         // Drafts follow the selection even while the Inspector is collapsed.
         self.sync_inspector_drafts();
-        for id in [PanelId::Browser, PanelId::Inspector] {
-            show_floating(self, ctx, theme, id, canvas_rect_captured, layout);
+        if !phone {
+            for id in [PanelId::Browser, PanelId::Inspector] {
+                show_floating(self, ctx, theme, id, canvas_rect_captured, layout);
+            }
         }
         // The Assistant comes first so that other panels can keep clear of it.
         show_floating(
@@ -206,18 +229,24 @@ impl FerroSchemUi {
             canvas_rect_captured,
             layout,
         );
-        if self.status_bar {
+        if phone {
+            show_phone_overlays(self, ctx, theme, canvas_rect_captured, layout);
+        } else if self.status_bar {
             layout.nav_pill_rect = Some(bottom_edge(canvas_rect_captured));
         } else {
             show_bottom_nav_pill(self, ctx, theme, canvas_rect_captured, layout);
         }
         let canvas = canvas_rect_captured;
         show_floating(self, ctx, theme, PanelId::Netlist, canvas, layout);
-        show_floating(self, ctx, theme, PanelId::FindReplace, canvas, layout);
-        show_floating(self, ctx, theme, PanelId::Erc, canvas, layout);
+        if !phone {
+            // On a phone these two are sheets.
+            show_floating(self, ctx, theme, PanelId::FindReplace, canvas, layout);
+            show_floating(self, ctx, theme, PanelId::Erc, canvas, layout);
+        }
         show_floating(self, ctx, theme, PanelId::SimSetup, canvas, layout);
         show_floating(self, ctx, theme, PanelId::ScriptConsole, canvas, layout);
         show_pinned(self, ctx, theme, canvas, layout);
+        show_canvas_menu(self, ctx, theme, layout);
         show_command_palette(self, ctx, theme, canvas_rect_captured, layout);
         // Preferences sit over the whole window below the top bar, not only the
         // space left between docked panels, so they keep their wide layout.
@@ -305,6 +334,12 @@ impl FerroSchemUi {
         if let Some((hit, shift)) = canvas_out.clicked_hit {
             self.select_hit(hit, shift);
         }
+        if let Some(menu) = canvas_out.canvas_menu {
+            self.canvas_menu = Some(menu);
+        }
+        if canvas_out.show_properties {
+            self.open_panel(PanelId::Inspector);
+        }
         if let Some(probe_req) = canvas_out.probe_request {
             self.handle_probe_request(probe_req);
         }
@@ -313,6 +348,12 @@ impl FerroSchemUi {
         }
         if let Some((a, b, elbow)) = canvas_out.wire_commit {
             self.commit_wire(a, b, elbow);
+        }
+        if let Some(lens) = canvas_out.lens {
+            layout.register_rect("canvas.lens", lens);
+        }
+        if let Some(pos) = canvas_out.place_ghost {
+            self.place_tool.touch_ghost = Some(pos);
         }
         if let Some(pos) = canvas_out.place_commit {
             self.commit_place(pos);

@@ -7,6 +7,9 @@ use std::sync::Arc;
 use egui::{Color32, FontData, FontDefinitions, FontFamily, FontId, RichText, TextStyle};
 use serde::{Deserialize, Serialize};
 
+use crate::style::layout::{
+    TOUCH_LABEL_FLOOR, apply_touch_metrics, apply_touch_spacing, touch_body,
+};
 use crate::style::theme::UiTheme;
 
 pub use crate::style::text_roles::{
@@ -206,6 +209,10 @@ pub struct TypographyConfig {
     /// Captions, form labels, badges, hints, legend chips and axis labels; `None` follows the base.
     #[serde(default)]
     pub label_size: Option<f32>,
+    /// Bigger text and targets while the user is using fingers. Set every
+    /// frame from the input, never saved.
+    #[serde(skip)]
+    pub touch: bool,
 }
 
 /// The four shared text sizes every part of the UI reads, in points.
@@ -228,6 +235,7 @@ impl Default for TypographyConfig {
             header_size: None,
             sub_header_size: None,
             label_size: None,
+            touch: false,
         }
     }
 }
@@ -260,17 +268,19 @@ impl TypographyConfig {
             header_size: role_size(self.header_size, HEADER_SIZE_RANGE),
             sub_header_size: role_size(self.sub_header_size, SUB_HEADER_SIZE_RANGE),
             label_size: role_size(self.label_size, LABEL_SIZE_RANGE),
+            touch: self.touch,
         }
     }
 
     /// The base size in use: 12 pt while Compact is on.
     #[must_use]
     pub fn base_size(&self) -> f32 {
-        if self.compact {
+        let base = if self.compact {
             COMPACT_UI_FONT_SIZE
         } else {
             self.sanitized().ui_size
-        }
+        };
+        if self.touch { touch_body(base) } else { base }
     }
 
     /// The shared sizes, each from its own setting or from the base size.
@@ -286,7 +296,8 @@ impl TypographyConfig {
             body,
             label: cfg
                 .label_size
-                .unwrap_or((body * LABEL_SCALE).max(LABEL_FLOOR).round()),
+                .unwrap_or((body * LABEL_SCALE).max(LABEL_FLOOR).round())
+                .max(if cfg.touch { TOUCH_LABEL_FLOOR } else { 0.0 }),
         }
     }
 
@@ -326,6 +337,9 @@ impl TypographyConfig {
             metrics.top_bar_height = (roles.body * 2.2).max(30.0).round();
             metrics.history_bar_height = metrics.top_bar_height;
             metrics.icon_button_height = (roles.body + 6.0).round();
+        }
+        if self.touch {
+            apply_touch_metrics(&mut metrics);
         }
         metrics
     }
@@ -402,6 +416,12 @@ impl TypographyConfig {
                 style.spacing.interact_size.y = (ui_base + 8.0).max(20.0);
                 style.spacing.item_spacing = egui::vec2(8.0, 3.0);
                 style.spacing.button_padding = egui::vec2(4.0, 1.0);
+            }
+            if cfg.touch {
+                apply_touch_spacing(style);
+            } else {
+                style.interaction.interact_radius =
+                    egui::style::Interaction::default().interact_radius;
             }
         });
     }

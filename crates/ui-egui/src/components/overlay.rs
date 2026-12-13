@@ -14,6 +14,16 @@ enum Place {
         top: f32,
         width: f32,
     },
+    /// Along the bottom edge, as wide as the bounds, `height` tall.
+    Bottom {
+        height: f32,
+    },
+    /// Along the right edge, as tall as the bounds, `width` wide, moved
+    /// `shift` to the right while it is dragged away.
+    Right {
+        width: f32,
+        shift: f32,
+    },
 }
 
 /// A framed surface above everything else.
@@ -52,6 +62,27 @@ impl Overlay {
         }
     }
 
+    /// A surface along the bottom edge of `bounds`, `height` tall: a sheet.
+    /// The body fills it.
+    pub fn bottom(id: Id, bounds: Rect, height: f32) -> Self {
+        Self {
+            place: Place::Bottom { height },
+            ..Self::centred(id, bounds)
+        }
+    }
+
+    /// A surface along the right edge of `bounds`, `width` wide and as tall as
+    /// the bounds, moved `shift` to the right: a side sheet.
+    pub fn right(id: Id, bounds: Rect, width: f32, shift: f32) -> Self {
+        Self {
+            place: Place::Right {
+                width,
+                shift: shift.max(0.0),
+            },
+            ..Self::centred(id, bounds)
+        }
+    }
+
     /// Dim everything behind, and give it no pointer input or keyboard focus.
     pub fn backdrop(mut self, backdrop: bool) -> Self {
         self.backdrop = backdrop;
@@ -84,8 +115,33 @@ impl Overlay {
                 let pos = pos2(bounds.center().x - width * 0.5, bounds.top() + top);
                 area.fixed_pos(finite_or(pos, bounds.min))
             }
+            Place::Bottom { height } => {
+                let pos = pos2(bounds.left(), bounds.bottom() - height);
+                area.fixed_pos(finite_or(pos, bounds.min))
+            }
+            Place::Right { width, shift } => {
+                let pos = pos2(bounds.right() - width + shift, bounds.top());
+                area.fixed_pos(finite_or(pos, bounds.min))
+            }
         };
         let frame = theme.modal_frame();
+        // A sheet's body fills the surface, whatever it draws.
+        let fill = match self.place {
+            Place::Bottom { height } => {
+                Some(egui::vec2(bounds.width(), height) - frame.total_margin().sum())
+            }
+            Place::Right { width, .. } => {
+                Some(egui::vec2(width, bounds.height()) - frame.total_margin().sum())
+            }
+            _ => None,
+        };
+        let body = move |ui: &mut Ui| {
+            if let Some(size) = fill.filter(|s| s.x > 0.0 && s.y > 0.0) {
+                ui.set_min_size(size);
+                ui.set_max_size(size);
+            }
+            body(ui)
+        };
 
         if !self.backdrop {
             let shown = area.show(ctx, |ui| frame.show(ui, body).inner);

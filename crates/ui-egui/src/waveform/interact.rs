@@ -6,8 +6,10 @@
 use egui::{CursorIcon, PointerButton, Pos2, Rect, Vec2};
 use ferroschem_waveform::{Plot, PlotLayout, PlotRect, ScaleMode};
 
+use crate::waveform::analysis::ActiveCursor;
 use crate::waveform::keys::{place_note, snap_cursor};
 use crate::waveform::menus::ContextZone;
+use crate::waveform::phone::CURSOR_GRAB;
 use crate::waveform::state::WaveformUiState;
 
 /// Links a rendered [`ferroschem_waveform::LayoutPane`] back to [`WaveformUiState::panes`].
@@ -169,6 +171,10 @@ pub(crate) fn process_waveform_interactions(
     mappings: &[PaneMapping],
     regions: &PaintHitRegions,
 ) {
+    if state.phone.on {
+        process_phone_touch(ui, response, origin, plot, state, layout, mappings, regions);
+        return;
+    }
     if response.double_clicked() {
         state.reset_all_zoom();
         state.box_zoom_start = None;
@@ -383,6 +389,23 @@ pub(crate) fn process_waveform_interactions(
     }
 
     // 5. Scroll / Pinch = X-zoom (Shift+Scroll = Y-zoom, horizontal trackpad scroll = X-pan).
+    scroll_zoom(
+        ui, response, origin, plot, state, layout, mappings, shift_held,
+    );
+}
+
+/// Wheel and trackpad zoom and pan: X zoom at the pointer (Shift for Y), sideways scroll pans X.
+#[allow(clippy::too_many_arguments)]
+fn scroll_zoom(
+    ui: &egui::Ui,
+    response: &egui::Response,
+    origin: Pos2,
+    plot: &Plot,
+    state: &mut WaveformUiState,
+    layout: &PlotLayout,
+    mappings: &[PaneMapping],
+    shift_held: bool,
+) {
     if response.hovered()
         && let Some(first_pane) = layout.panes.first()
         && let Some(hover) = response.hover_pos()
@@ -414,6 +437,195 @@ pub(crate) fn process_waveform_interactions(
             }
         }
     }
+}
+
+/// A phone's plot gestures: two fingers pinch to zoom X and pan it, one finger pans or drags a
+/// cursor by its 44 pt handle, and taps place cursor A, then B. A long press opens the trace or
+/// pane menu (see `paint`), and wheel zoom still works for a narrow desktop window.
+#[allow(clippy::too_many_arguments)]
+fn process_phone_touch(
+    ui: &egui::Ui,
+    response: &egui::Response,
+    origin: Pos2,
+    plot: &Plot,
+    state: &mut WaveformUiState,
+    layout: &PlotLayout,
+    mappings: &[PaneMapping],
+    regions: &PaintHitRegions,
+) {
+    let (multi, pressed) = ui.input(|i| (i.multi_touch(), i.pointer.any_pressed()));
+    // A new press starts a new gesture.
+    if pressed && multi.is_none() {
+        state.phone.two_fingers = false;
+    }
+    if let Some(multi) = multi
+        && (state.phone.two_fingers || response.rect.contains(multi.center_pos))
+    {
+        if !state.phone.two_fingers {
+            // Drop what the first finger started.
+            state.phone.two_fingers = true;
+            state.phone.panning = false;
+            state.dragging_cursor = None;
+        }
+        if multi.translation_delta.x.abs() > 0.0 {
+            pan_x_by_pixels(multi.translation_delta.x, plot, state, layout);
+        }
+        if (multi.zoom_delta - 1.0).abs() > 0.0001
+            && let Some(first) = layout.panes.first()
+            && first.rect.w > 1.0
+        {
+            let factor = (1.0 / f64::from(multi.zoom_delta)).clamp(0.4, 2.5);
+            zoom_x_at_cursor(
+                multi.center_pos.x,
+                factor,
+                origin.x,
+                first.rect,
+                state,
+                layout,
+            );
+        }
+        return;
+    }
+    // The fingers are lifting after a pinch: that is no tap and no drag.
+    if state.phone.two_fingers {
+        return;
+    }
+
+    let pointer_pos = response
+        .interact_pointer_pos()
+        .or_else(|| response.hover_pos());
+    if response.clicked_by(PointerButton::Primary)
+        && let Some(pos) = pointer_pos
+    {
+        phone_tap(pos, origin, plot, state, layout, mappings, regions);
+        return;
+    }
+
+    let press_origin = ui.input(|i| i.pointer.press_origin()).or(pointer_pos);
+    if response.drag_started_by(PointerButton::Primary)
+        && let Some(pos) = press_origin
+        && !regions.interactive_rects.iter().any(|r| r.contains(pos))
+    {
+        let grabbed = state
+            .cursors_enabled
+            .then(|| {
+                layout
+                    .cursors
+                    .iter()
+                    .map(|c| (c.label, (pos.x - (origin.x + c.x_px)).abs()))
+                    .filter(|(_, d)| *d <= CURSOR_GRAB)
+                    .min_by(|a, b| a.1.total_cmp(&b.1))
+                    .map(|(label, _)| label)
+            })
+            .flatten();
+        if let Some(label) = grabbed {
+            state.dragging_cursor = Some(label);
+        } else {
+            state.phone.panning = true;
+        }
+    }
+
+    if let Some(label) = state.dragging_cursor {
+        if response.dragged_by(PointerButton::Primary)
+            && let Some(pos) = pointer_pos
+            && let Some(x_val) = domain_x_at_screen(pos.x, origin.x, layout)
+        {
+            if label == "A" {
+                state.cursor_a = x_val;
+            } else {
+                state.cursor_b = x_val;
+            }
+        }
+        if response.drag_stopped() {
+            state.dragging_cursor = None;
+            snap_cursor(state, plot, label);
+        }
+        return;
+    }
+
+    if state.phone.panning {
+        if response.dragged_by(PointerButton::Primary) {
+            pan_x_by_pixels(response.drag_delta().x, plot, state, layout);
+        }
+        if response.drag_stopped() || !response.dragged() {
+            state.phone.panning = false;
+        }
+        return;
+    }
+
+    let shift_held = ui.input(|i| i.modifiers.shift);
+    scroll_zoom(
+        ui, response, origin, plot, state, layout, mappings, shift_held,
+    );
+}
+
+/// A tap on a phone's plot: a note being placed, a trace's legend chip, or the next cursor.
+fn phone_tap(
+    pos: Pos2,
+    origin: Pos2,
+    plot: &Plot,
+    state: &mut WaveformUiState,
+    layout: &PlotLayout,
+    mappings: &[PaneMapping],
+    regions: &PaintHitRegions,
+) {
+    if let Some(lp_idx) = layout
+        .panes
+        .iter()
+        .position(|p| to_egui_rect(origin, p.rect).contains(pos))
+    {
+        let ui_pane_idx = mappings.get(lp_idx).map_or(lp_idx, |m| m.ui_pane_idx);
+        state.select_pane(ui_pane_idx);
+        if state.analysis.placing_note
+            && let Some(pane) = layout.panes.get(lp_idx)
+            && let Some(x_val) = domain_x_at_screen(pos.x, origin.x, layout)
+            && let Some(y_val) = domain_y_at_screen(
+                pos.y,
+                to_egui_rect(origin, pane.rect),
+                pane.y_min,
+                pane.y_max,
+                pane.y_scale,
+            )
+        {
+            place_note(state, lp_idx, ui_pane_idx, x_val, y_val);
+            return;
+        }
+    }
+    let next = if state.phone.next_is_b { "B" } else { "A" };
+    for &(chip_rect, ui_pane_idx, trace_idx) in &regions.legend_chips {
+        if chip_rect.contains(pos)
+            && let Some(expr) = state
+                .panes
+                .get(ui_pane_idx)
+                .and_then(|p| p.traces.get(trace_idx))
+                .map(|t| t.expr.clone())
+        {
+            state.attach_cursor(next, &expr);
+            return;
+        }
+    }
+    if regions.interactive_rects.iter().any(|r| r.contains(pos)) {
+        return;
+    }
+    let Some(x_val) = domain_x_at_screen(pos.x, origin.x, layout) else {
+        return;
+    };
+    let label = if state.cursors_enabled {
+        next
+    } else {
+        state.cursors_enabled = true;
+        state.reset_cursors_to_plot(plot);
+        "A"
+    };
+    if label == "A" {
+        state.cursor_a = x_val;
+        state.analysis.active_cursor = ActiveCursor::A;
+    } else {
+        state.cursor_b = x_val;
+        state.analysis.active_cursor = ActiveCursor::B;
+    }
+    state.phone.next_is_b = label == "A";
+    snap_cursor(state, plot, label);
 }
 
 fn pan_x_by_pixels(dx_px: f32, plot: &Plot, state: &mut WaveformUiState, layout: &PlotLayout) {

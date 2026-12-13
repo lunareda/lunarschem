@@ -8,6 +8,7 @@ use egui::{Id, Rect};
 use crate::app::{FerroSchemUi, ShellLayoutSnapshot};
 use crate::components::card_header::CardHeader;
 use crate::components::overlay::Overlay;
+use crate::components::page::Page;
 use crate::home::prefs::preferences_body;
 use crate::style::icons::{IconId, icon_button};
 use crate::style::theme::UiTheme;
@@ -21,6 +22,10 @@ pub fn show_preferences_panel(
     layout: &mut ShellLayoutSnapshot,
 ) {
     if !ui_state.preferences_open {
+        return;
+    }
+    if crate::shell::phone::is_phone(ctx) {
+        show_preferences_page(ui_state, ctx, theme, bounds, layout);
         return;
     }
     let width = (bounds.width() * 0.82).clamp(340.0, 900.0);
@@ -55,6 +60,42 @@ pub fn show_preferences_panel(
         });
     layout.register_rect("prefs.panel", shown.rect);
     if close || shown.clicked_outside {
+        ui_state.preferences_open = false;
+    }
+}
+
+/// On a phone, Preferences take all of `bounds` as a page, with Back to the
+/// canvas, and the categories stacked above their settings.
+fn show_preferences_page(
+    ui_state: &mut FerroSchemUi,
+    ctx: &egui::Context,
+    theme: &UiTheme,
+    bounds: Rect,
+    layout: &mut ShellLayoutSnapshot,
+) {
+    // The page ends at the top of an on-screen keyboard.
+    let mut bounds = bounds;
+    bounds.max.y = (bounds.max.y - ui_state.keyboard_inset).max(bounds.min.y + 120.0);
+    let shown = Page::new(Id::new("preferences_page"), bounds, "Preferences")
+        .icon(IconId::Gear)
+        .show(
+            ctx,
+            theme,
+            |_, _| {},
+            |ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt("preferences_page_scroll")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        preferences_body(ui_state, ui, theme, layout, None);
+                        let visible = ui.clip_rect();
+                        crate::shell::phone::keep_focused_field_in_view(ui, visible);
+                    });
+            },
+        );
+    layout.register_rect("prefs.panel", shown.rect);
+    layout.register_rect("prefs.page.back", shown.back_rect);
+    if shown.back {
         ui_state.preferences_open = false;
     }
 }

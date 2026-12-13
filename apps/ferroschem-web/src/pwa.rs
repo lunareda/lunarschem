@@ -252,6 +252,52 @@ pub fn is_browser_online() -> bool {
     }
 }
 
+/// How much of the bottom of the page a phone's on-screen keyboard covers,
+/// in CSS pixels: the part of the layout viewport below the visual one.
+/// Phone browsers that shrink the page for the keyboard report 0.
+/// Always returns 0 on non-`wasm32` hosts.
+#[must_use]
+pub fn keyboard_inset_css_px() -> f32 {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let Some(window) = web_sys::window() else {
+            return 0.0;
+        };
+        let Some(viewport) = window.visual_viewport() else {
+            return 0.0;
+        };
+        let layout_height = window
+            .inner_height()
+            .ok()
+            .and_then(|h| h.as_f64())
+            .unwrap_or(0.0);
+        let covered = layout_height - viewport.height() - viewport.offset_top();
+        // A few pixels of rounding or a hidden address bar are not a keyboard.
+        if covered > 80.0 { covered as f32 } else { 0.0 }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        0.0
+    }
+}
+
+/// `true` when the browser's main pointer is a finger, as on phones and
+/// tablets (the CSS `(pointer: coarse)` media query).
+/// Always returns `false` on non-`wasm32` hosts.
+#[must_use]
+pub fn has_coarse_pointer() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    {
+        web_sys::window()
+            .and_then(|w| w.match_media("(pointer: coarse)").ok().flatten())
+            .is_some_and(|query| query.matches())
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        false
+    }
+}
+
 /// RAII listener that wakes `egui` immediately when the browser transitions online/offline.
 pub struct OnlineStatusGuard {
     #[cfg(target_arch = "wasm32")]

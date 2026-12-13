@@ -1,8 +1,11 @@
 # Plan: FerroSchem in a Phone Browser
 
-Status: **plan only, not started (asked for by the user, 2026-12-13).** No app code has changed.
-Building starts only after the user says yes to this plan and answers, or accepts the defaults
-for, the open questions at the end.
+Status: **all seven phases built (2026-12-13).** The user checked phases 1 and 5 on a phone and
+their findings are fixed; phases 2 to 4, 6 and 7 are not yet checked on a phone. The user said yes
+to this plan on 2026-12-13 with the defaults of the open questions at the end, asked for open
+full-screen pages to show as tabs (section 3), and asked for the work to go on
+`refactor/ui-components`. The pass on a real phone of each size (phase 7) is the user's to do; the
+cloud build can only run the headless tests.
 
 ## Why
 FerroSchem runs on the desktop, natively on every platform, and as a web build on laptops and
@@ -92,7 +95,8 @@ else opens as a sheet over the canvas and closes again.
 - **Side cards → bottom sheets:** Browser and Inspector open as sheets that rise from the bottom
   with three stops (a peek strip, half screen, full screen) and a grip to drag between them. The
   edge tabs go. Properties on the selection bar, or a double tap on a part, opens the Inspector.
-  Only one sheet is open at a time.
+  ERC results and Find/Replace open as sheets too, so the canvas stays in view while the user
+  steps through their results. Only one sheet is open at a time.
 - **Menus and context menus → action sheets:** a full-width list of 48 pt rows rising from the
   bottom, with a Cancel row. One new component, `components/sheet.rs`, draws every sheet, built on
   `Overlay` so the `ui-components` guard still holds.
@@ -101,8 +105,14 @@ else opens as a sheet over the canvas and closes again.
   netlist preview, component picker, property editors with many fields) opens as a **full-screen
   page** with a title row, a Back button and the main action on the right.
 - **Floating windows → full-screen pages:** schematic windows, the script console, the netlist
-  preview and the waveform viewer each take the whole screen when opened, one at a time, with Back
-  to the canvas. Several windows side by side stay a desktop and tablet feature.
+  preview, the waveform viewer and the assistant (which needs the keyboard) each take the whole
+  screen when opened, with Back to the canvas. Several windows side by side stay a desktop and
+  tablet feature.
+- **Several pages open → page tabs (user, 2026-12-13):** when more than one full-screen page is
+  open, say the waveform viewer and the console, a strip of tabs under the top bar names each open
+  page, with the canvas as the first tab. A tap switches pages, a swipe along the strip scrolls it,
+  and each tab has a close button with a 44 pt hit area. The pages keep their state while hidden.
+  Bottom sheets stay one at a time and open over whichever page is showing.
 - **Status bar:** off in the phone class; the save dot in the top bar carries its main message.
 - **Toasts:** full width at the top, under the top bar, so they never cover the dock.
 - **Home:** one column. The menu becomes a row of tabs under the top bar (Recent, Examples,
@@ -182,6 +192,204 @@ show as they do today; editing notes by text follows section 5.
 - The status bar and the Keyboard shortcuts page.
 - The read-only layout viewer from M11 opens for viewing; its tool panels stay larger-screen only.
 
+## Built in phase 1 (2026-12-13, on `refactor/ui-components`)
+- `crates/ui-egui/src/style/layout.rs`: `SizeClass` (phone below 600 pt wide or 480 pt tall) and
+  `InputMode` (touch from any touch event, pointer again on a mouse move or wheel turn without
+  one), set every frame in `app/frame.rs` and kept in the context for widgets to read.
+- Touch mode: body text 2 pt bigger (15 pt at the default size, at most 17 pt), labels at least
+  12 pt, a 44 pt top bar, wider gaps and an 11 pt reach around every widget, so egui's closest
+  widget hit test gives a 22 pt button taps over about 44 pt. Not saved with the preferences.
+- Phone top bar: Theme, the assistant, the console and Preferences move into one More menu
+  (`shell/top_more.rs`), and Save stays in the File menu, so the tabs and New Tab keep their room;
+  at 360 pt nothing overlaps.
+- A phone-class window collapses both side cards, also when held sideways.
+- Web page: `100dvh` height, notch and home-indicator padding, `touch-action: none` on the canvas,
+  no long-press callout, text selection or pull-to-refresh, both orientations in the manifest,
+  and touch mode from the first frame when the browser's main pointer is a finger.
+- After the user's first check on a phone (2026-12-13): the open files and pages sit in one
+  dropdown on a phone's top bar (`show_tab_menu` in `shell/top_tabs.rs`). Its button names what
+  is on screen and how many tabs are open; the list has one row per document, its own pages
+  indented under it, each with its close button, and closes after a pick. The More menu lists the
+  themes in the menu itself, since the Theme submenu opened under the menu and could not be used,
+  and the menu scrolls when a sideways phone is too short for it.
+- Not done in phase 1 and planned later: the 44 pt hit area for icons drawn inside custom
+  widgets (toolbar card, zoom pill), canvas gestures (phase 2) and everything after.
+
+## Built in phase 2 (2026-12-13, on `refactor/ui-components`)
+- `crates/ui-egui/src/canvas/touch.rs`, used in touch mode only. Two fingers pinch to zoom and drag
+  to pan at once, about the fingers' centre; when the second finger lands, a one-finger move, box
+  or pan under way is dropped with no edit left behind, and that press does nothing else until
+  every finger is lifted.
+- One finger dragged on empty canvas pans with the Select tool, whatever the pointer preference
+  for an empty drag, and also pans while drawing a wire, placing a part or pasting. On a selected
+  item it moves the selection, as before. A tap selects within 12 pt.
+- Long press (egui's touch long press, about 0.8 s) selects the item under the finger. Lifted in
+  place, it opens the canvas menu at the finger (`shell/canvas_menu.rs`): Properties, Rotate,
+  Mirror, Duplicate, Copy, Cut and Delete on an item; Select All, Paste and Fit on empty canvas,
+  using the toolbar's own commands. Dragged on, it draws a selection box. The menu opens when the
+  finger lifts rather than while held, so the same press can still become a box. Phase 3 turned
+  it into an action sheet on a phone.
+- Double tap: on an item, opens the Inspector; on empty canvas, zooms in a step at that point;
+  while drawing a wire, ends it.
+- A phone used by touch keeps only Fit on the bottom pill, since two fingers zoom.
+- Unchanged by touch for now: the probe tool and the symbol editor's drawing tools.
+- Tests: `crates/ui-egui/tests/touch_canvas.rs`.
+
+## Built in phase 3 (2026-12-13, on `refactor/ui-components`)
+- `components/sheet.rs`: a sheet along the bottom of the screen, drawn on `Overlay` (which gained a
+  bottom placement), with a grip, a title and a close button. It rests at three heights (a peek
+  strip of 160 pt, half, and full less 12 pt); dragging the grip moves it and lets go at the
+  nearest height, dragging it below the peek strip closes it, and a tap on the grip opens it fully
+  or back to half. A sheet can dim the screen behind and close on a tap there.
+- In the phone size class (`shell/phone.rs`), the toolbar card, the zoom pill, the status bar and
+  the side cards with their edge tabs are not drawn. Instead:
+  - A bottom tool dock, 60 pt, below the canvas: Select, Wire, Place, Undo and Tools.
+  - Tools opens a full-height sheet with command search and the toolbar's five menus as sections,
+    from the same tool table as the card (`menu_row_sized` in `shell/ribbon_menus.rs`, rows 40 pt).
+    The settings rows of the View and Simulate menus (grid step, analysis mode) are not in it yet.
+  - A selection bar over the bottom of the canvas when something is selected: Rotate, Mirror,
+    Move, Copy, Delete and Properties. While drawing a wire: Done and Cancel. While placing,
+    pasting or moving: Rotate, Mirror and Cancel. It scrolls sideways when the screen is too
+    narrow, and waits while a sheet is open.
+  - A round 44 pt Fit button at the canvas's bottom right, above the selection bar when it shows.
+  - Browser and Inspector open as sheets, one at a time: opening one puts the other away, and
+    opening Tools puts both away. Properties, a double tap on a part and the Tools sheet open them.
+  - The long-press canvas menu is an action sheet with 44 pt rows.
+- After the user's second phone check, the open-tabs dropdown is sized to its rows (160 to 300 pt
+  wide, at most three quarters of the screen) and tall enough to show every tab, scrolling only
+  when there are more than half a screen of them.
+- A window below 600 pt wide or 480 pt tall gets this layout with a mouse too; zoom is then by the
+  wheel, by pinch on a trackpad, or from Tools > View.
+- Not done yet: the 44 pt top bar with its tab sheet (the dropdown stays), ERC and Find/Replace as
+  sheets, a peek strip that shows a short summary, and sideways phones' right-hand rail (phase 7).
+- Tests: `crates/ui-egui/tests/phone_chrome.rs`, the action sheet in `tests/touch_canvas.rs`, the
+  tab list in `tests/ui_regressions.rs`.
+
+## Built in phase 4 (2026-12-13, on `refactor/ui-components`)
+- The user asked for the dock's Place to be a Part button: it opens the part picker as a page
+  over the whole screen (`show_phone_picker` in `library/component_picker.rs`, on a full-height
+  sheet). The page has a search box that waits for a tap (so the keyboard does not cover the
+  list at once), a row of filter chips (All, Recent, Favorites, the categories and libraries),
+  recently used parts first, then every part, one 52 pt row each with its category and library
+  and a star for favourites. A tap on a row arms Place with that part, with its default
+  properties, and goes back to the canvas. The desktop picker's preview and pre-placement
+  fields are not on the phone page; properties are edited in the Inspector once placed.
+- Placing by touch (`handle_place_ghost` in `canvas/touch.rs`): the part waits as a ghost at the
+  centre of the view. A drag that starts within 48 pt of it moves it, snapped, without panning;
+  a drag elsewhere pans; a tap elsewhere moves the ghost there. The selection bar while placing
+  shows Part (pick another part), Rotate, Mirror, Place and Cancel. Place drops the part where
+  the ghost is and puts the next ghost of the same part four grid steps to the right. With a
+  mouse at phone sizes, a click still places at once.
+- Wires by touch (`handle_wire_press`, `paint_lens`): a wire point is set when a finger lifts
+  about where it came down (within 8 pt), however long it was held; a slide pans and sets
+  nothing. While the finger is held still, a 116 pt lens 60 pt above it (below it near the top
+  of the canvas) shows the canvas 2.5 times larger around the snapped point, with the route
+  from the last point and the snap mark for a pin or a wire. Landing on a pin or a wire ends
+  the wire, as before; so do Done and a double tap. A long press no longer does anything else
+  in the wire tool. Not done: Undo corner and Flip route on the bar.
+- Typing on a phone: the web page asks the browser to shrink the page for the keyboard where it
+  can (`interactive-widget=resizes-content` in the viewport tag), keeps the page from scrolling
+  to the typed-in field, and gives the field the app types through 16 px text, so the browser
+  does not zoom the page in when a field is tapped. Where the browser lays the keyboard over the
+  page instead, the web app reads how much it covers from the visual viewport each frame
+  (`keyboard_inset_css_px` in `apps/ferroschem-web/src/pwa.rs`, into
+  `FerroSchemUi::keyboard_inset`); sheets and the part page then end at the top of the
+  keyboard, and the field being typed in scrolls to the middle of its sheet
+  (`keep_focused_field_in_view` in `shell/phone.rs`). The app's own text stays at 15 pt in
+  touch mode; Enter ends the edit and closes the keyboard (moving on to the next field is not
+  done).
+- Tests: the part page, the ghost and Place, and the wire by taps with the lens in
+  `tests/touch_canvas.rs`; sheets above the keyboard in `tests/phone_chrome.rs`.
+
+## Built in phase 6 (2026-12-13, on `refactor/ui-components`)
+- The waveform viewer on a phone (`waveform/phone.rs`; the phone flag follows the main window,
+  so a small pinned window on a desktop keeps the mouse layout). One pane shows at a time: a
+  row of pane names picks it (the pane picked is the viewer's target pane), and the others keep
+  their trace colours. An export still draws every pane.
+- In place of the toolbar and the side drawer, a row of four 52 pt buttons opens sheets:
+  Signals (the signal tree), Cursors (the cursor table), Measure, and More. More holds what the
+  keyboard and the toolbar's menus do: fit, undo zoom, log X, add an expression or a pane, the
+  cursors on or off, which cursor moves, step it back or forward, snap, Stats, Spectrum and
+  Notes (each its own sheet), keep a run to compare, the grid, legend and overview strip, and
+  export. Rows are 44 pt tall.
+- Gestures (`process_phone_touch` in `waveform/interact.rs`): two fingers pinch to zoom X about
+  their centre and pan X together; one finger pans X, or moves a cursor when it starts within
+  22 pt of the cursor's line (a 44 pt handle); a tap places cursor A, the next tap cursor B, and
+  so on, switching the cursors on first if they were off; a tap on a legend chip attaches the
+  next cursor to that trace. Lifting two fingers places nothing. Notes drag by a 44 pt handle
+  around their text or point. Double tap no longer fits, as two taps place A and B; Fit is in More.
+- A long press opens the menu as an action sheet. On a trace's legend chip: 44 pt colour
+  swatches, the theme colour, attach cursor A or B, hide or show, edit the expression or label,
+  move to a new pane or another pane by name, and remove. Elsewhere: the pane or axis menu in a
+  sheet.
+- The axis and expression dialog opens as a full-height sheet above the keyboard, its fields as
+  wide as the screen, with the same Apply, Auto and Cancel.
+- From the user's phase 5 check on an iPhone: the page tabs and their close marks now share one
+  row, each page's close mark inside its tab's rounded box, all centred on the strip; the strip
+  only scrolls to show the open page when it is out of view, so Canvas is no longer pushed off
+  the left edge.
+- X-Y plots, logic lanes and sweep families show as they do on a larger screen. A note placed on
+  a phone is anchored to the pane shown, by its place in what the phone draws.
+- Tests: `tests/phone_waveforms.rs` (one pane and the switcher, the sheets and More, taps for A
+  and B and a cursor drag, pinch and pan, the long-press sheet, the dialog as a sheet) and the
+  tab strip's row in `tests/phone_chrome.rs`.
+
+## Built in phase 5 (2026-12-13, on `refactor/ui-components`)
+- In the phone size class the panels are drawn where a phone has room for them, whatever the
+  user chose on a larger screen, which is kept and comes back on one (`phone_placement` in
+  `components/panel/state.rs`; `PanelLayout::placement` gives the phone's, `preferred_placement`
+  the user's). Browser, Inspector, ERC and Find are bottom sheets, one at a time, so the canvas
+  stays in view while the user steps through ERC results or matches; the ERC sheet keeps the
+  header's Re-run. The console, the netlist preview, simulation setup, the assistant and the
+  waveform viewer are pages: the whole screen below the top bar, with Back, the panel's icon and
+  title, the header tools that fit and a close button in one 44 pt row (`show_page_panel` in
+  `components/panel/dock.rs`, the row in the new `components/page.rs`). Back shows the canvas
+  and leaves the page open; close closes it. A page ends at the top of an on-screen keyboard.
+- Page tabs (`shell/phone_pages.rs`): while any page is open, a 44 pt strip under the top bar
+  shows Canvas first and then each open page, each with a close button 44 pt tall. A tap
+  switches; the strip scrolls sideways when the pages do not fit; hidden pages keep their state.
+  The strip shows with one page open too, so the way back to it is in view from the canvas.
+- Preferences open as a page with Back (`show_preferences_page` in
+  `shell/preferences_panel.rs`), with the categories stacked above their settings.
+- Home in one column: on a phone the side menu becomes a row of tabs under the top bar (Start,
+  Recent, Examples, Preferences, and More with Libraries, Environment, Keyboard shortcuts and
+  About). The quick actions on Start stack one to a row below 420 pt; example and recent cards
+  were already one to a row at full width.
+- Messages (toasts) run full width along the top of the canvas or page on a phone, clear of the
+  dock and the selection bar.
+- Nothing to do for the other dialogs: export saves a file through the browser with no dialog;
+  short questions (save changes, confirm) already fit a phone as centred dialogs; schematic
+  windows of their own are a desktop feature and the web app never opens them; the part picker
+  became a page in phase 4. The waveform viewer's own dialogs became sheets in phase 6.
+- Tests: pages with the strip, ERC as a sheet, Preferences as a page and Home's tabs in
+  `tests/phone_chrome.rs`.
+
+## Built in phase 7 (2026-12-13, on `refactor/ui-components`)
+- `SizeClass::sideways` (`style/layout.rs`): a phone wider than it is tall. Sideways, the top bar and
+  the page tab strip are 36 pt at most, also in touch mode.
+- The dock becomes a rail (`phone_rail`, a right `SidePanel` 64 pt wide) with the same five slots
+  stacked, drawn by the same `dock_slots` function as the bottom dock.
+- The selection bar becomes a column at the canvas's right edge, beside the rail, scrolling down when
+  it does not fit; the Fit button moves to its left.
+- `Overlay` gained a right placement, and `Sheet` opens from the right on a sideways phone: one size,
+  at most 360 pt wide and as tall as its bounds, reaching over the rail to the screen's edge. A drag
+  right on the grip past 40% of its width closes it. Every sheet (Browser, Inspector, ERC, Find,
+  Tools, the part picker, the canvas menu and the waveform viewer's sheets) gets it with no change
+  where it is used; `Sheet::side` can override the choice.
+- Handbook chapter 76, [Size Classes, Sheets and a Phone Layout](../docs/02-rust-for-ferroschem/76-size-classes-sheets-and-a-phone-layout.md),
+  and [ADR 0022](./adr/0022-size-classes-and-the-sheet-component.md).
+- Tests in `crates/ui-egui/tests/phone_chrome.rs` at 844 × 390: the rail beside the canvas with its
+  slots stacked, a shorter top bar than upright, the selection column beside the rail, and sheets
+  opening from the right and closing on a drag right.
+- Not done: a pass on a real phone of each size, which needs the user's phones.
+- After the user's iPhone check of phase 7 (2026-12-13): on a phone's Home, with a document open,
+  the Home button becomes a Back arrow to it; the tools line on Home is cut short with an
+  ellipsis instead of running under its Environment button; the open-tabs button paints its
+  arrow, since the app's font has no triangle and showed an empty box; the waveform viewer draws
+  its axis labels inside the plot on a phone, so the plot fills the page (exports keep them
+  outside, `PlotSpec::labels_inside`); the operating point table puts its filter on a row of its
+  own on a narrow page; and a long press takes 0.5 s in touch mode instead of egui's 0.8 s.
+
 ## Phases
 Each phase is usable on its own and leaves the regular layout as it is. Rough order:
 
@@ -209,7 +417,7 @@ canvas pans and does not select in touch mode; a long press opens the context sh
 gesture cancels a started one-finger move without an edit left behind; a wire drawn by taps joins
 the pin it ends on.
 
-## Open questions for the user (with the default taken if there is no answer)
+## Open questions (the user accepted every default, 2026-12-13)
 1. **Full editing on phones, or viewing first?** Default: full editing, built in the order above,
    so viewing a design works after phases 1 and 2.
 2. **One finger on empty canvas: pan or selection box?** Default: pan; the selection box is a

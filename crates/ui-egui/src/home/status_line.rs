@@ -124,14 +124,20 @@ pub(crate) fn show_status_line(
             paint_icon(ui.painter(), icon_rect, chevron, theme.text_muted);
             ui.painter()
                 .circle_filled(egui::pos2(rect.left() + 24.0, rect.center().y), 4.0, dot);
-            ui.painter().text(
-                egui::pos2(rect.left() + 34.0, rect.center().y),
-                egui::Align2::LEFT_CENTER,
-                &text,
+            // Cut to the row with an ellipsis, so a long list of missing tools
+            // never runs under the Environment button on a narrow screen.
+            let mut job = egui::text::LayoutJob::simple_singleline(
+                text.clone(),
                 egui::TextStyle::Body.resolve(ui.style()),
                 theme.text_primary,
             );
-            let row = row.on_hover_cursor(CursorIcon::PointingHand);
+            job.wrap = egui::text::TextWrapping::truncate_at_width((rect.width() - 34.0).max(0.0));
+            let galley = ui.painter().layout_job(job);
+            let pos = egui::pos2(rect.left() + 34.0, rect.center().y - galley.size().y * 0.5);
+            ui.painter().galley(pos, galley, theme.text_primary);
+            let row = row
+                .on_hover_cursor(CursorIcon::PointingHand)
+                .on_hover_text(&text);
             if row.clicked() {
                 ui_state.home_ui.status_expanded = !expanded;
             }

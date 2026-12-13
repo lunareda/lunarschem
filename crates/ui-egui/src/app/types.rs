@@ -423,6 +423,9 @@ pub struct PlaceToolState {
     pub rot: Rotation,
     pub flip: bool,
     pub prop_overrides: BTreeMap<String, String>,
+    /// By touch, where the part waits to be dropped (a ghost the finger
+    /// moves). `None` until the canvas puts it at the centre of the view.
+    pub touch_ghost: Option<Point>,
 }
 
 /// Transient state while click-dragging or modal-moving selected objects before committing `edit.move`.

@@ -9,6 +9,7 @@ use crate::app::types::{ActiveTool, NavigationPreset, ShellLayoutSnapshot, forma
 use crate::components::button::tool_button;
 use crate::shell::toolbar::{Bar, Group, show_toolbar};
 use crate::style::icons::{IconId, icon_button};
+use crate::style::layout::{InputMode, SizeClass};
 use crate::style::theme::UiTheme;
 
 pub(super) const fn group(section: u8, rank: u8, draw: fn(&mut Bar<'_>, &mut Ui, bool)) -> Group {
@@ -39,6 +40,9 @@ const GROUPS: [Group; 8] = [
     extra(3, 5, show_hint),
 ];
 
+/// On a phone used by touch, two fingers zoom, so only Fit stays.
+const TOUCH_PHONE_GROUPS: [Group; 1] = [group(0, 0, show_fit)];
+
 /// Centered floating Bottom 2D Navigation Pill (Zoom, Fit `F`, Grid `G`, world coords).
 pub fn show_bottom_nav_pill(
     ui_state: &mut FerroSchemUi,
@@ -47,6 +51,8 @@ pub fn show_bottom_nav_pill(
     canvas_rect: Rect,
     layout: &mut ShellLayoutSnapshot,
 ) {
+    let touch_phone =
+        SizeClass::of_ctx(ctx) == SizeClass::Phone && InputMode::of_ctx(ctx) == InputMode::Touch;
     let center_x = canvas_rect.center().x;
     let bottom_y = canvas_rect.bottom() - 10.0;
 
@@ -69,7 +75,12 @@ pub fn show_bottom_nav_pill(
                 theme,
                 layout,
             };
-            show_toolbar(&mut bar, ui, canvas_rect, &GROUPS);
+            let groups: &[Group] = if touch_phone {
+                &TOUCH_PHONE_GROUPS
+            } else {
+                &GROUPS
+            };
+            show_toolbar(&mut bar, ui, canvas_rect, groups);
         });
 
     layout.nav_pill_rect = Some(area.response.rect);

@@ -17,6 +17,7 @@ pub mod options;
 pub(crate) mod overview;
 pub mod paint;
 pub(crate) mod paint_extras;
+pub mod phone;
 pub(crate) mod spec;
 pub(crate) mod spec_extras;
 pub mod state;

@@ -10,6 +10,21 @@ use crate::components::search_box::SearchBox;
 use crate::style::theme::UiTheme;
 use crate::style::typography::{muted_caption, panel_title, section_heading_style};
 
+/// The box that filters the table's rows by name.
+fn op_filter_box(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut egui::Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+    width: f32,
+) {
+    let shown = SearchBox::new(&mut ui_state.waveform_ui.op_filter)
+        .hint("Filter nodes / devices...")
+        .width(width)
+        .show(ui, theme);
+    layout.register_rect("waveform.op.filter", shown.response.rect);
+}
+
 /// Render a searchable, grouped DC Operating Point (`.op`) table with schematic highlight.
 pub(crate) fn show_op_table_view(
     ui_state: &mut FerroSchemUi,
@@ -38,25 +53,30 @@ pub(crate) fn show_op_table_view(
     }
 
     let total_shown = voltages.len() + currents.len() + others.len();
+    // A narrow page (a phone) puts the filter on a row of its own, so it never
+    // runs under Plot Lines.
+    let narrow = ui.available_width() < 520.0;
     ui.horizontal(|ui| {
         ui.label(panel_title("DC Operating Point", theme));
         ui.label(muted_caption(format!("({total_shown} signals)"), theme));
-        ui.separator();
-        SearchBox::new(&mut ui_state.waveform_ui.op_filter)
-            .hint("Filter nodes / devices...")
-            .width(160.0)
-            .show(ui, theme);
+        if !narrow {
+            ui.separator();
+            op_filter_box(ui_state, ui, theme, layout, 160.0);
+        }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if ui
+            let button = ui
                 .button("Plot Lines")
-                .on_hover_text("View DC levels as horizontal reference lines")
-                .clicked()
-            {
+                .on_hover_text("View DC levels as horizontal reference lines");
+            if button.clicked() {
                 ui_state.waveform_ui.op_show_as_plot = true;
             }
-            layout.register("waveform.op.plot_lines");
+            layout.register_rect("waveform.op.plot_lines", button.rect);
         });
     });
+    if narrow {
+        let width = ui.available_width();
+        op_filter_box(ui_state, ui, theme, layout, width);
+    }
     ui.separator();
 
     egui::ScrollArea::vertical()

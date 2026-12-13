@@ -18,6 +18,7 @@ use crate::canvas::paint::{paint_item, to_color32};
 use crate::components::overlay::Overlay;
 use crate::components::search_box::SearchBox;
 use crate::components::select_list::{ListRow, SelectList};
+use crate::components::sheet::{Sheet, SheetStop};
 use crate::components::status::empty_state;
 use crate::style::icons::{IconId, icon_button};
 use crate::style::theme::UiTheme;
@@ -184,6 +185,10 @@ pub fn show_component_picker(
     }
 
     sync_catalog_cache(ui_state);
+    if crate::shell::phone::is_phone(ctx) {
+        show_phone_picker(ui_state, ctx, theme, canvas_rect, layout);
+        return;
+    }
     ensure_valid_selection(&mut ui_state.component_picker);
     sync_inspect_cache(ui_state);
 
@@ -275,6 +280,225 @@ pub fn show_component_picker(
     if close_requested || overlay.clicked_outside {
         ui_state.close_component_picker();
     }
+}
+
+/// Height of a part row on the phone page.
+const PHONE_ROW: f32 = 52.0;
+
+/// On a phone the picker is a page over the whole screen: search, filter
+/// chips, recently used parts first, then every part, one 52 pt row each.
+/// A tap on a row arms Place with that part and goes back to the canvas.
+fn show_phone_picker(
+    ui_state: &mut FerroSchemUi,
+    ctx: &egui::Context,
+    theme: &UiTheme,
+    canvas_rect: Rect,
+    layout: &mut ShellLayoutSnapshot,
+) {
+    let bounds = crate::shell::phone::sheet_bounds(ctx, canvas_rect, ui_state.keyboard_inset);
+    let mut picked: Option<String> = None;
+    let mut toggle_fav: Option<String> = None;
+    let armed =
+        (ui_state.active_tool == ActiveTool::Place).then(|| ui_state.place_tool.symbol.clone());
+    let picker = &mut ui_state.component_picker;
+    let shown = Sheet::new(Id::new("phone_part_picker"), bounds, "Parts")
+        .initial(SheetStop::Full)
+        .backdrop(true)
+        .show(ctx, theme, |ui| {
+            let search = SearchBox::new(&mut picker.query)
+                .hint("Search parts")
+                .focus_pending(&mut picker.focus_search_pending)
+                .keep_text_on_escape()
+                .show(ui, theme);
+            layout.register_rect("picker.search", search.response.rect);
+            ui.add_space(4.0);
+            phone_filter_chips(ui, picker, layout);
+            ui.add_space(4.0);
+            egui::ScrollArea::vertical()
+                .id_salt("phone_picker_scroll")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    let rows = phone_rows(picker);
+                    if rows.is_empty() {
+                        empty_state(
+                            ui,
+                            "No matching parts",
+                            "Try another word or filter.",
+                            theme,
+                        );
+                    }
+                    let mut last_section = None;
+                    for (section, entry) in rows {
+                        if Some(section) != last_section {
+                            ui.add_space(6.0);
+                            ui.label(muted_caption(section, theme));
+                            last_section = Some(section);
+                        }
+                        let fav = picker.favorites.contains(&entry.id);
+                        let on = armed.as_deref() == Some(entry.id.as_str());
+                        let (row, star) = phone_part_row(ui, &entry, on, fav, theme);
+                        let slug = if section == RECENT { "recent." } else { "" };
+                        layout.register_rect(format!("picker.item.{slug}{}", entry.id), row.rect);
+                        layout.register_rect(format!("picker.fav.{slug}{}", entry.id), star.rect);
+                        if star.clicked() {
+                            toggle_fav = Some(entry.id.clone());
+                        } else if row.clicked() {
+                            picked = Some(entry.id.clone());
+                        }
+                    }
+                    let visible = ui.clip_rect();
+                    crate::shell::phone::keep_focused_field_in_view(ui, visible);
+                });
+        });
+    layout.component_picker_rect = Some(shown.rect);
+    layout.register_rect("picker.close", shown.close);
+    if let Some(id) = toggle_fav {
+        ui_state.component_picker.toggle_favorite(&id);
+        ui_state.component_picker.invalidate_cache();
+    }
+    if let Some(id) = picked {
+        // A pick sets the part's own defaults; edit them in Properties once placed.
+        ui_state.activate_component_placement(&id, &BTreeMap::new());
+        ui_state.close_component_picker();
+    } else if shown.closed {
+        ui_state.close_component_picker();
+    }
+}
+
+/// The section of recently used parts on the phone page.
+const RECENT: &str = "Recently used";
+
+/// The phone page's rows: recently used parts first when nothing is searched
+/// or filtered, then the filter's results.
+fn phone_rows(picker: &ComponentPickerState) -> Vec<(&'static str, CatalogEntry)> {
+    let mut rows = Vec::new();
+    let unfiltered = picker.query.trim().is_empty() && picker.filter == PickerFilter::All;
+    if unfiltered {
+        for id in &picker.recent {
+            if let Some(entry) = picker.cached_items.iter().find(|e| &e.id == id) {
+                rows.push((RECENT, entry.clone()));
+            }
+        }
+    }
+    let heading = if unfiltered { "All parts" } else { "Results" };
+    rows.extend(picker.cached_items.iter().map(|e| (heading, e.clone())));
+    rows
+}
+
+/// A row of chips for the filters, scrolled sideways.
+fn phone_filter_chips(
+    ui: &mut egui::Ui,
+    picker: &mut ComponentPickerState,
+    layout: &mut ShellLayoutSnapshot,
+) {
+    let mut chips = vec![
+        (
+            PickerFilter::All,
+            "All".to_owned(),
+            "picker.filter.all".to_owned(),
+        ),
+        (
+            PickerFilter::Recent,
+            format!("Recent ({})", picker.recent.len()),
+            "picker.filter.recent".to_owned(),
+        ),
+        (
+            PickerFilter::Favorites,
+            format!("Favorites ({})", picker.favorites.len()),
+            "picker.filter.favorites".to_owned(),
+        ),
+    ];
+    chips.extend(picker.cached_categories.iter().map(|cat| {
+        (
+            PickerFilter::Category(cat.clone()),
+            cat.clone(),
+            format!("picker.filter.cat.{cat}"),
+        )
+    }));
+    chips.extend(picker.cached_libraries.iter().map(|lib| {
+        (
+            PickerFilter::Library(lib.name.clone()),
+            lib.name.clone(),
+            format!("picker.filter.lib.{}", lib.name),
+        )
+    }));
+    egui::ScrollArea::horizontal()
+        .id_salt("phone_picker_chips")
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                for (filter, label, id) in chips {
+                    let chip = ui.selectable_label(picker.filter == filter, label);
+                    layout.register_rect(id, chip.rect);
+                    if chip.clicked() {
+                        picker.filter = filter;
+                    }
+                }
+            });
+        });
+}
+
+/// One part row: name, then category and library, with a star at the end.
+/// Returns the row and the star.
+fn phone_part_row(
+    ui: &mut egui::Ui,
+    entry: &CatalogEntry,
+    on: bool,
+    favorite: bool,
+    theme: &UiTheme,
+) -> (egui::Response, egui::Response) {
+    let width = ui.available_width().max(120.0);
+    let (rect, row) = ui.allocate_exact_size(Vec2::new(width, PHONE_ROW), egui::Sense::click());
+    let star_rect = Rect::from_min_max(egui::pos2(rect.right() - PHONE_ROW, rect.top()), rect.max);
+    let star = ui.interact(star_rect, row.id.with("star"), egui::Sense::click());
+    if ui.is_rect_visible(rect) {
+        let visuals = ui.visuals();
+        let fill = if on {
+            Some(visuals.selection.bg_fill)
+        } else if row.hovered() || row.is_pointer_button_down_on() {
+            Some(visuals.widgets.hovered.weak_bg_fill)
+        } else {
+            None
+        };
+        if let Some(fill) = fill {
+            ui.painter().rect_filled(rect, 6.0, fill);
+        }
+        let painter = ui.painter_at(rect);
+        let text = visuals.text_color();
+        let body = egui::TextStyle::Body.resolve(ui.style());
+        let small = egui::TextStyle::Small.resolve(ui.style());
+        painter.text(
+            rect.left_center() + Vec2::new(10.0, -9.0),
+            egui::Align2::LEFT_CENTER,
+            &entry.name,
+            body,
+            text,
+        );
+        let detail = if entry.library.is_empty() {
+            entry.category.clone()
+        } else {
+            format!("{} · {}", entry.category, entry.library)
+        };
+        painter.text(
+            rect.left_center() + Vec2::new(10.0, 11.0),
+            egui::Align2::LEFT_CENTER,
+            detail,
+            small,
+            theme.text_muted,
+        );
+        let (mark, colour) = if favorite {
+            ("★", theme.accent)
+        } else {
+            ("☆", theme.text_muted)
+        };
+        painter.text(
+            star_rect.center(),
+            egui::Align2::CENTER_CENTER,
+            mark,
+            egui::TextStyle::Body.resolve(ui.style()),
+            colour,
+        );
+    }
+    (row, star)
 }
 
 fn render_filter_column(

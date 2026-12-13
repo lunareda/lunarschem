@@ -85,8 +85,9 @@ fn a_left_card_pushed_by_a_narrow_canvas_keeps_its_left_edge() -> Result<(), Str
     assert!((again.min - moved.min).length() < 1.0, "{again:?}");
 
     // Too narrow for the card at its place: the Browser folds, and it opens
-    // pushed against the left edge.
-    h.size = Vec2::new(180.0, 740.0);
+    // pushed in from the right edge. (A window under 600 points wide is a
+    // phone's, where the side cards are sheets instead.)
+    h.size = Vec2::new(600.0, 740.0);
     h.idle(8);
     assert!(
         h.app.panels.get(Browser).collapsed,
@@ -97,7 +98,7 @@ fn a_left_card_pushed_by_a_narrow_canvas_keeps_its_left_edge() -> Result<(), Str
     let canvas = h.canvas()?;
     let pushed = card(&h, Browser)?;
     assert!(
-        (pushed.left() - (canvas.left() + CANVAS_MARGIN)).abs() < 1.0,
+        pushed.right() <= canvas.right() - CANVAS_MARGIN + 1.0 && pushed.left() < moved.left(),
         "{pushed:?} in {canvas:?}"
     );
     // Its centre is right of the canvas centre, so only the edge it had says

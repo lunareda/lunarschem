@@ -148,6 +148,8 @@ pub struct WaveformUiState {
     pub analysis: crate::waveform::analysis::WaveformAnalysis,
     /// Horizontal cursors, note edits, the picked sweep curve and live results.
     pub extras: WaveformExtras,
+    /// The layout and touch state used on a phone.
+    pub phone: crate::waveform::phone::WaveformPhone,
 }
 
 impl Default for WaveformUiState {
@@ -185,6 +187,7 @@ impl Default for WaveformUiState {
             color_by_corner: false,
             analysis: crate::waveform::analysis::WaveformAnalysis::default(),
             extras: WaveformExtras::default(),
+            phone: crate::waveform::phone::WaveformPhone::default(),
         }
     }
 }
@@ -503,6 +506,14 @@ impl WaveformUiState {
         if idx < self.panes.len() {
             self.active_pane_idx = Some(idx);
         }
+    }
+
+    /// The one pane a phone shows, when it is laid out for a phone and has more than one.
+    #[must_use]
+    pub fn phone_solo_pane(&self) -> Option<usize> {
+        (self.phone.on && self.panes.len() > 1)
+            .then(|| self.target_pane_index())
+            .flatten()
     }
 
     /// Return the currently selected pane index, or the last pane if any exist.

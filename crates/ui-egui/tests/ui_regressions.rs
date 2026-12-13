@@ -5,8 +5,8 @@
 use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect};
 use ferroschem_core::LayerRole;
 use ferroschem_ui_egui::{
-    AppView, FerroSchemUi, HomeSection, NetlistExportFormat, PlatformRequest, WaveformViewMode,
-    builtin_samples,
+    AppView, FerroSchemUi, HomeSection, InputMode, NetlistExportFormat, PlatformRequest, UiThemeId,
+    WaveformViewMode, builtin_samples,
 };
 
 fn run_frame(
@@ -424,6 +424,260 @@ fn narrow_640x740_top_bar_controls_and_tabs_do_not_overlap() -> Result<(), &'sta
         }
     }
     Ok(())
+}
+
+#[test]
+fn phone_top_bar_moves_its_right_buttons_into_more_and_keeps_new_tab_clear()
+-> Result<(), &'static str> {
+    // At 360 pt the tab's close button sat over Run and New Tab under the
+    // console button, out of reach (2026-12-13).
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    let rc = builtin_samples()
+        .iter()
+        .find(|s| s.id == "rc_lowpass")
+        .ok_or("missing rc_lowpass sample")?;
+    app.load_sample(rc);
+    app.set_show_ai_features(true);
+    // A phone draws with touch sizes.
+    app.input_mode = InputMode::Touch;
+    for _ in 0..3 {
+        run_frame(&mut app, &ctx, default_input(360.0, 800.0));
+    }
+
+    let rects = &app.last_layout.control_rects;
+    let more = rects.get("top.more").copied().ok_or("missing top.more")?;
+    let new_tab = rects
+        .get("top.tab.new")
+        .copied()
+        .ok_or("missing top.tab.new")?;
+    let screen = egui::Rect::from_min_max(Pos2::ZERO, Pos2::new(360.0, 800.0));
+    assert!(screen.contains_rect(more) && screen.contains_rect(new_tab));
+    for (key, rect) in rects.iter().filter(|(k, _)| k.starts_with("top.")) {
+        if key.starts_with("top.tab") || key.starts_with("top.theme.") {
+            continue;
+        }
+        assert!(
+            !rect.intersect(new_tab).is_positive(),
+            "`{key}` ({rect:?}) covers New Tab ({new_tab:?})"
+        );
+    }
+    // Their buttons live in the More menu on a phone.
+    assert!(!rects.contains_key("top.theme"));
+    assert!(!rects.contains_key("top.preferences"));
+    Ok(())
+}
+
+#[test]
+fn phone_more_menu_lists_themes_in_reach_and_picks_one() -> Result<(), &'static str> {
+    // On an iPhone the Theme submenu opened under the More menu and no
+    // theme could be picked (2026-12-13).
+    let (w, h) = (390.0, 844.0);
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    let rc = builtin_samples()
+        .iter()
+        .find(|s| s.id == "rc_lowpass")
+        .ok_or("missing rc_lowpass sample")?;
+    app.load_sample(rc);
+    // The clicks below are mouse clicks, which leave touch mode.
+    for _ in 0..3 {
+        run_frame(&mut app, &ctx, default_input(w, h));
+    }
+    let more = app
+        .last_layout
+        .control_rects
+        .get("top.more")
+        .copied()
+        .ok_or("missing top.more")?;
+    click_at(&mut app, &ctx, w, h, more.center());
+    run_frame(&mut app, &ctx, default_input(w, h));
+
+    let rects = app.last_layout.control_rects.clone();
+    let preferences = rects
+        .get("top.preferences")
+        .copied()
+        .ok_or("the More menu did not open")?;
+    let screen = Rect::from_min_max(Pos2::ZERO, Pos2::new(w, h));
+    let target = UiThemeId::all()
+        .into_iter()
+        .find(|id| *id != app.theme_id)
+        .ok_or("only one theme")?;
+    for id in UiThemeId::all() {
+        let rect = rects
+            .get(&format!("top.theme.{}", id.slug()))
+            .copied()
+            .ok_or("a theme is missing from the More menu")?;
+        assert!(screen.contains_rect(rect), "{} is off screen", id.slug());
+        assert!(
+            !rect.intersect(preferences).is_positive(),
+            "{} sits under Preferences",
+            id.slug()
+        );
+    }
+    let pick = rects
+        .get(&format!("top.theme.{}", target.slug()))
+        .copied()
+        .ok_or("missing theme")?;
+    click_at(&mut app, &ctx, w, h, pick.center());
+    assert_eq!(app.theme_id, target);
+    Ok(())
+}
+
+#[test]
+fn phone_tab_list_opens_rows_and_switches_tabs() -> Result<(), &'static str> {
+    // On a phone the open files and pages sit in one dropdown, since the
+    // strip was hard to scroll sideways with a finger (2026-12-13).
+    let (w, h) = (390.0, 844.0);
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    let rc = builtin_samples()
+        .iter()
+        .find(|s| s.id == "rc_lowpass")
+        .ok_or("missing rc_lowpass sample")?;
+    app.load_sample(rc);
+    app.open_new_tab();
+    app.input_mode = InputMode::Touch;
+    for _ in 0..3 {
+        run_frame(&mut app, &ctx, default_input(w, h));
+    }
+    let rects = app.last_layout.control_rects.clone();
+    let menu = rects
+        .get("top.tab.menu")
+        .copied()
+        .ok_or("missing top.tab.menu")?;
+    let new_tab = rects
+        .get("top.tab.new")
+        .copied()
+        .ok_or("missing top.tab.new")?;
+    assert!(!menu.intersect(new_tab).is_positive());
+    // The tabs themselves stay in the closed list.
+    assert!(!rects.contains_key("top.tab.0"));
+
+    click_at(&mut app, &ctx, w, h, menu.center());
+    run_frame(&mut app, &ctx, default_input(w, h));
+    let rects = app.last_layout.control_rects.clone();
+    let first = rects
+        .get("top.tab.0")
+        .copied()
+        .ok_or("the list did not open")?;
+    let second = rects.get("top.tab.1").copied().ok_or("missing tab 1")?;
+    // One tab to a row.
+    assert!(second.top() >= first.bottom() - 0.5);
+    assert!(app.tab_summaries()[1].active);
+
+    click_at(&mut app, &ctx, w, h, first.center());
+    run_frame(&mut app, &ctx, default_input(w, h));
+    assert!(app.tab_summaries()[0].active);
+    // Picking a tab closes the list.
+    assert!(!app.last_layout.control_rects.contains_key("top.tab.1"));
+    Ok(())
+}
+
+#[test]
+fn phone_tab_list_is_narrow_and_shows_every_row() -> Result<(), &'static str> {
+    // The list took nearly the whole width and showed only two and a half
+    // rows on an iPhone (2026-12-13).
+    let (w, h) = (390.0, 844.0);
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    let rc = builtin_samples()
+        .iter()
+        .find(|s| s.id == "rc_lowpass")
+        .ok_or("missing rc_lowpass sample")?;
+    app.load_sample(rc);
+    for _ in 0..4 {
+        app.open_new_tab();
+    }
+    app.input_mode = InputMode::Touch;
+    for _ in 0..3 {
+        run_frame(&mut app, &ctx, default_input(w, h));
+    }
+    let menu = app
+        .last_layout
+        .control_rects
+        .get("top.tab.menu")
+        .copied()
+        .ok_or("missing top.tab.menu")?;
+    click_at(&mut app, &ctx, w, h, menu.center());
+    for _ in 0..3 {
+        run_frame(&mut app, &ctx, default_input(w, h));
+    }
+    let rects = app.last_layout.control_rects.clone();
+    let list = rects
+        .get("top.tab.list")
+        .copied()
+        .ok_or("the list did not open")?;
+    assert!(list.width() <= w * 0.75, "list is {} wide", list.width());
+    let count = app.tab_summaries().len();
+    assert!(count >= 5);
+    for i in 0..count {
+        let row = rects
+            .get(&format!("top.tab.{i}"))
+            .copied()
+            .ok_or("missing a tab row")?;
+        assert!(
+            row.bottom() <= list.bottom() + 0.5 && row.top() >= list.top() - 0.5,
+            "row {i} at {row:?} is cut off by {list:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn sideways_phone_collapses_both_side_cards() -> Result<(), &'static str> {
+    // An 844x390 phone is wider than the narrow-canvas limit, so both cards
+    // opened over a canvas only 316 pt tall (2026-12-13).
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    let rc = builtin_samples()
+        .iter()
+        .find(|s| s.id == "rc_lowpass")
+        .ok_or("missing rc_lowpass sample")?;
+    app.load_sample(rc);
+    run_frame(&mut app, &ctx, default_input(844.0, 390.0));
+    run_frame(&mut app, &ctx, default_input(844.0, 390.0));
+    assert!(
+        app.panels.browser.collapsed,
+        "Browser must collapse on a sideways phone"
+    );
+    assert!(
+        app.panels.inspector.collapsed,
+        "Inspector must collapse on a sideways phone"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_touch_switches_to_touch_mode_and_a_mouse_move_switches_back() {
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    run_frame(&mut app, &ctx, default_input(800.0, 600.0));
+    assert_eq!(app.input_mode, InputMode::Pointer);
+
+    let mut touch = default_input(800.0, 600.0);
+    touch.events.push(Event::Touch {
+        device_id: egui::TouchDeviceId(1),
+        id: egui::TouchId(1),
+        phase: egui::TouchPhase::Start,
+        pos: Pos2::new(400.0, 300.0),
+        force: None,
+    });
+    touch
+        .events
+        .push(Event::PointerMoved(Pos2::new(400.0, 300.0)));
+    run_frame(&mut app, &ctx, touch);
+    assert_eq!(app.input_mode, InputMode::Touch);
+    assert!(app.typography.touch, "touch mode must reach the typography");
+    assert!(app.typography.base_size() > app.typography.sanitized().ui_size);
+
+    let mut mouse = default_input(800.0, 600.0);
+    mouse
+        .events
+        .push(Event::PointerMoved(Pos2::new(410.0, 300.0)));
+    run_frame(&mut app, &ctx, mouse);
+    assert_eq!(app.input_mode, InputMode::Pointer);
+    assert!(!app.typography.touch);
 }
 
 #[test]

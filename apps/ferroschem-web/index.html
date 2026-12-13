@@ -2,7 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
+    />
     <meta name="theme-color" content="#161a22" />
     <meta
       name="description"
@@ -21,14 +24,38 @@
         width: 100%;
         height: 100%;
         overflow: hidden;
+        /* No pull-to-refresh or rubber-band scrolling on phones. */
+        overscroll-behavior: none;
         background: #161a22;
         color: #e6edf3;
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       }
-      #ferroschem_canvas {
-        width: 100vw;
+      /* The app keeps clear of screen notches and the home indicator. */
+      body {
         height: 100vh;
+        height: 100dvh;
+        box-sizing: border-box;
+        padding: env(safe-area-inset-top) env(safe-area-inset-right)
+          env(safe-area-inset-bottom) env(safe-area-inset-left);
+      }
+      #ferroschem_canvas {
+        width: 100%;
+        /* The body's height is 100dvh: phone browsers measure 100vh with their
+           address bar hidden, which puts the bottom of the app under the bar. */
+        height: 100%;
         display: block;
+        /* Pinch and pan reach the app, not the browser's page zoom. */
+        touch-action: none;
+        /* A long press must not open the browser's own menu or select text. */
+        -webkit-touch-callout: none;
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-tap-highlight-color: transparent;
+      }
+      /* The hidden field the app types through. Phone browsers zoom the page
+         into a focused field whose text is under 16 px. */
+      body > input {
+        font-size: 16px;
       }
       #ferroschem_splash {
         position: fixed;
@@ -156,6 +183,19 @@
           return JSON.parse(ferroschem_last_result_json());
         },
       };
+
+      // When a phone's keyboard opens, its browser may scroll the page to the
+      // typed-in field; keep the app where it is, since it moves its own
+      // sheets above the keyboard.
+      if (window.visualViewport) {
+        const keepPageTop = () => {
+          if (window.scrollY !== 0 || window.scrollX !== 0) {
+            window.scrollTo(0, 0);
+          }
+        };
+        window.visualViewport.addEventListener("resize", keepPageTop);
+        window.visualViewport.addEventListener("scroll", keepPageTop);
+      }
 
       if ("serviceWorker" in navigator) {
         navigator.serviceWorker

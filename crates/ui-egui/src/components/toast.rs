@@ -77,6 +77,9 @@ pub struct ToastView {
     pub bounds: Rect,
     /// The lower edge of the newest message.
     pub bottom: f32,
+    /// On a phone: the upper edge of the newest message, which then spans
+    /// the bounds, with older ones below it, clear of the bottom controls.
+    pub top: Option<f32>,
     pub scope: Option<u64>,
     pub filter: ToastFilter,
 }
@@ -232,6 +235,10 @@ impl ToastStack {
         self.age(now, &view);
 
         let mut bottom = view.bottom;
+        let mut top = view.top;
+        let full_width = view.top.map(|_| {
+            (view.bounds.width() - 16.0 - theme.pill_frame().total_margin().sum().x).max(0.0)
+        });
         let mut newest_error = true;
         let mut dismissed = None;
         let shown = self.items.iter_mut().rev().filter(|t| shows(&view, t));
@@ -244,12 +251,19 @@ impl ToastStack {
             } else {
                 format!("toast.close.{}", toast.seq)
             };
+            let (pivot, y) = match top {
+                Some(top) => (Align2::CENTER_TOP, top),
+                None => (Align2::CENTER_BOTTOM, bottom),
+            };
             let area = Area::new(Id::new(("toast", toast.seq)))
                 .order(Order::Foreground)
-                .pivot(Align2::CENTER_BOTTOM)
-                .fixed_pos(pos2(view.bounds.center().x, bottom))
+                .pivot(pivot)
+                .fixed_pos(pos2(view.bounds.center().x, y))
                 .show(ctx, |ui| {
                     theme.pill_frame().show(ui, |ui| {
+                        if let Some(width) = full_width {
+                            ui.set_min_width(width);
+                        }
                         let (close, rect) = message(ui, theme, toast, view.bounds.width());
                         layout.register_rect(close_id.as_str(), rect);
                         if close {
@@ -265,6 +279,7 @@ impl ToastStack {
                 layout.error_toast_rect = Some(rect);
             }
             bottom = rect.top() - GAP;
+            top = top.map(|_| rect.bottom() + GAP);
 
             // The pointer holds the message while it is being read.
             if ctx.rect_contains_pointer(area.response.layer_id, rect) {
