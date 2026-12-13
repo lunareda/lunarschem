@@ -152,6 +152,9 @@ pub(crate) fn paint_dashed_or_solid_segment(
     }
 }
 
+/// Below this screen size, turned text is drawn with the font rather than stroke glyphs.
+const SMALL_ROTATED_TEXT_PX: f64 = 10.0;
+
 pub(crate) fn paint_item(painter: &egui::Painter, item: &DrawItem, camera: &Camera2d) {
     match item {
         DrawItem::Line { a, b, stroke, .. } => {
@@ -306,6 +309,25 @@ pub(crate) fn paint_item(painter: &egui::Painter, item: &DrawItem, camera: &Came
                     content,
                     FontId::monospace(px_size as f32),
                     col,
+                );
+            } else if px_size < SMALL_ROTATED_TEXT_PX {
+                // Stroke glyphs blur into a blob this small, so draw the font turned instead.
+                let local = |x: f64| {
+                    let w = transform_symbol_point(
+                        Point::new(x + x_shift, y_shift),
+                        *pos,
+                        display_rot,
+                        false,
+                    );
+                    to_pos2(camera.world_to_screen(w))
+                };
+                let anchor = local(0.0);
+                let along = local(1.0) - anchor;
+                let galley =
+                    painter.layout_no_wrap(content.clone(), FontId::monospace(px_size as f32), col);
+                painter.add(
+                    egui::epaint::TextShape::new(anchor, galley, col)
+                        .with_angle(along.y.atan2(along.x)),
                 );
             } else {
                 let text_stroke = Stroke::new((px_size * 0.085).clamp(1.0, 2.5) as f32, col);

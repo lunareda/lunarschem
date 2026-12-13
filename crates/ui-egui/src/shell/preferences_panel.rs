@@ -49,7 +49,8 @@ pub fn show_preferences_panel(
                 .min_scrolled_height(height)
                 .show(ui, |ui| {
                     ui.set_min_height(height);
-                    preferences_body(ui_state, ui, theme, layout);
+                    // Less the card's own margins, so only the settings scroll.
+                    preferences_body(ui_state, ui, theme, layout, Some(height - 32.0));
                 });
         });
     layout.register_rect("prefs.panel", shown.rect);

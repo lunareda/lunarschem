@@ -6,6 +6,14 @@ retested the menus at `31f4b5f`. **Start with "Pending after the retest".** The 
 test hook (see the end).
 
 ## Pending after the retest (2026-12-13, `31f4b5f`)
+**All 21 below were fixed on 2026-12-13 after `31f4b5f`, in four commits that each name their bug numbers: palette and
+menus (12, 10, 13, 3, 2, 4, 25, 7, 9), waveform and simulation (22, 18, 19, 20, 21), saving and wiring (23, 15) and
+panels and messages (16, 17, 11, 14, 6, 8). Retest them.** Notes for the retest: 15 now routes a new wire round a
+part's body so it never runs over the part's other pin (regression test `tests/wire_routing.rs`); 11 is fixed in the
+floating Preferences card, where the page list stays put and only the detail column scrolls, not on the Home page; 14
+closes the newest error with Esc only once nothing else on screen wants Esc (a selection is cleared first); 6 makes the
+card surfaces opaque; 8 draws small turned text with the font instead of stroke glyphs.
+
 Fixed: **1** (the Edit menu scrolls to its end), **5** (menus are about 260 px wide) and **24** (a menu opened after a
 shorter one has its full height; fixed in `31f4b5f`). **11** no longer
 shows at 1148x643 because the Typography page fits; the list still shares the page's scroll area, so check it in a

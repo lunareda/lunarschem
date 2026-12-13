@@ -219,7 +219,14 @@ impl FerroSchemUi {
         show_floating(self, ctx, theme, PanelId::ScriptConsole, canvas, layout);
         show_pinned(self, ctx, theme, canvas, layout);
         show_command_palette(self, ctx, theme, canvas_rect_captured, layout);
-        show_preferences_panel(self, ctx, theme, canvas_rect_captured, layout);
+        // Preferences sit over the whole window below the top bar, not only the
+        // space left between docked panels, so they keep their wide layout.
+        let screen = ctx.screen_rect();
+        let prefs_bounds = egui::Rect::from_min_max(
+            egui::pos2(screen.left(), canvas_rect_captured.top()),
+            screen.max,
+        );
+        show_preferences_panel(self, ctx, theme, prefs_bounds, layout);
         show_component_picker(self, ctx, theme, canvas_rect_captured, layout);
         show_floating(self, ctx, theme, PanelId::Waveforms, canvas, layout);
         restack_floating(self, ctx);

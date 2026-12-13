@@ -41,6 +41,9 @@ pub(crate) struct SideDocks {
     at_side: [bool; 2],
     /// What each card was before a narrow canvas collapsed it.
     before_narrow: [Option<bool>; 2],
+    /// The user's toggle beside a dock, from a restored layout, until the
+    /// first frame takes it up.
+    restored_choice: [Option<bool>; 2],
 }
 
 impl Default for SideDocks {
@@ -49,6 +52,7 @@ impl Default for SideDocks {
             records: [None; 2],
             at_side: [true; 2],
             before_narrow: [None; 2],
+            restored_choice: [None; 2],
         }
     }
 }
@@ -57,8 +61,10 @@ impl SideDocks {
     /// The rule as it starts out with a restored layout.
     pub(crate) fn restored(saved: &SavedLayout) -> Self {
         let mut docks = Self::default();
-        for ((panel, _), at_side) in PAIRS.into_iter().zip(&mut docks.at_side) {
-            *at_side = saved.panel(panel).and_then(|p| p.at_side).unwrap_or(true);
+        for (index, (panel, _)) in PAIRS.into_iter().enumerate() {
+            let entry = saved.panel(panel);
+            docks.at_side[index] = entry.and_then(|p| p.at_side).unwrap_or(true);
+            docks.restored_choice[index] = entry.and_then(|p| p.dock_choice);
         }
         docks
     }
@@ -107,9 +113,20 @@ impl FerroSchemUi {
             PAIRS.into_iter().zip(self.side_docks.at_side).enumerate()
         {
             let collapsed = self.chosen_collapsed(index, panel);
+            let dock_choice = self
+                .side_docks
+                .records
+                .get(index)
+                .copied()
+                .flatten()
+                .filter(|record| record.applies && record.on_screen)
+                .and_then(|record| record.choice)
+                // Collapsed is what the dock does anyway; only an opened card needs keeping.
+                .filter(|collapsed| !collapsed);
             if let Some(entry) = saved.panel_mut(panel) {
                 entry.collapsed = Some(collapsed);
                 entry.at_side = Some(at_side);
+                entry.dock_choice = dock_choice;
             }
         }
     }
@@ -122,9 +139,14 @@ impl FerroSchemUi {
         }
         let has_schematic = self.has_schematic();
         let mut docks = self.side_docks;
-        for (((panel, side), slot), at_side) in
-            PAIRS.into_iter().zip(&mut docks.records).zip(docks.at_side)
+        for (index, (((panel, side), slot), at_side)) in PAIRS
+            .into_iter()
+            .zip(&mut docks.records)
+            .zip(docks.at_side)
+            .enumerate()
         {
+            // Taken up on the first frame after a restore, used or not.
+            let restored_choice = docks.restored_choice.get_mut(index).and_then(Option::take);
             // A dock hidden behind a symbol, or by a document's own window, is
             // still in use, just not on screen.
             let in_use = PanelId::ALL.into_iter().any(|id| {
@@ -142,11 +164,13 @@ impl FerroSchemUi {
                     let applies = floating && at_side;
                     *slot = Some(SideDock {
                         before: collapsed,
-                        choice: None,
+                        choice: restored_choice,
                         on_screen,
                         applies,
                     });
-                    (applies && on_screen).then_some(true)
+                    // A toggle the user made beside the dock before a reload
+                    // still wins: the card was restored as they left it.
+                    (applies && on_screen && restored_choice.is_none()).then_some(true)
                 }
                 None => None,
                 Some(record) if !in_use => {

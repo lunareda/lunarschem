@@ -109,6 +109,7 @@
   - ADR 0010 — M9–M12 Scripting Layer (`crates/script` Tcl + Lua, Python SDK, Verilog-A/OSDI + `B`-source behavioral blocks), Power-User `xschem` Parity + Real-PDK Validation Loop, Magic/KLayout/Netgen DRC/LVS/PEX & Layout Cross-Probing, and v0.1 Release Gate (`plan/adr/0010-scripting-pdk-parity-and-signoff-roadmap.md`).
 
 ## Last Completed Slice
+- **The 21 bugs pending after the UI retest (not yet checked by the user):** fixed in four grouped commits; see "Pending after the retest" in `plan/ui-components-qa-handover.md`.
 - **Waveform extras (not yet checked by the user):** X-Y panes, sweep families, logic lanes and buses, horizontal cursors, moving and editing notes, and the data side of live traces (STATUS item 10). Not checked by hand: the desktop app and the web build.
 - **Status bar and Startup setting (not yet checked by the user):** the optional bottom status bar (STATUS item 11) and Preferences > Startup with Clean as the default (item 14). Not checked by hand: the desktop app and the web build.
 - **Phase 10 hand-test fixes (not yet checked by the user):** centred menu row, menus half the window tall (item 14).

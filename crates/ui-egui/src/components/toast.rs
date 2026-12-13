@@ -164,6 +164,17 @@ impl ToastStack {
             .map(|t| t.text.as_str())
     }
 
+    /// Close the newest error, as its x does.
+    pub fn dismiss_newest_error(&mut self) {
+        if let Some(index) = self
+            .items
+            .iter()
+            .rposition(|t| t.severity == Severity::Error)
+        {
+            self.items.remove(index);
+        }
+    }
+
     pub fn clear_errors(&mut self) {
         self.items.retain(|t| t.severity != Severity::Error);
     }

@@ -28,6 +28,8 @@ enum EscapeAction {
     ClosePicker,
     ClosePalette,
     ClosePreferences,
+    /// An error message stays until closed: Esc closes it as its x does.
+    DismissError,
     ClosePanel(FloatingId),
     /// egui has already closed a menu or taken focus from a field.
     LeaveToEgui,
@@ -48,6 +50,7 @@ struct EscapeContext {
     picker: bool,
     palette: bool,
     preferences: bool,
+    error: bool,
     text_focus: Option<TextFocus>,
     canvas_work: bool,
     tool_active: bool,
@@ -78,6 +81,8 @@ fn escape_action(cx: &EscapeContext) -> Option<EscapeAction> {
         cx.front_floating.map(A::ClosePanel),
         cx.full_tab.then_some(A::ShowDocument),
         cx.selection.then_some(A::ClearSelection),
+        // An error closes only once nothing else on screen wants Esc.
+        cx.error.then_some(A::DismissError),
         cx.home.then_some(A::ShowWorkspace),
     ]
     .into_iter()
@@ -108,6 +113,7 @@ impl FerroSchemUi {
             picker: canvas && self.component_picker.open,
             palette: workspace && self.command_palette_open,
             preferences: workspace && self.preferences_open,
+            error: self.toasts.newest_error().is_some(),
             text_focus: self.text_focus.filter(|focus| match *focus {
                 TextFocus::FloatingPanel(id) => expanded(id),
                 TextFocus::Elsewhere => true,
@@ -166,6 +172,7 @@ impl FerroSchemUi {
                 self.command_palette_query.clear();
             }
             EscapeAction::ClosePreferences => self.preferences_open = false,
+            EscapeAction::DismissError => self.toasts.dismiss_newest_error(),
             EscapeAction::ClosePanel(FloatingId::Main(id)) => self.close_panel(id),
             EscapeAction::ClosePanel(FloatingId::Pinned(key)) => {
                 self.close_pinned(key);

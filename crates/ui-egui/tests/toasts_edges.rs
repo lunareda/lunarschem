@@ -152,6 +152,20 @@ fn escape_takes_the_selection_and_never_a_message() -> Result<(), String> {
 }
 
 #[test]
+fn escape_closes_an_error_once_nothing_else_wants_it() -> Result<(), String> {
+    let mut h = Harness::new();
+    select_wire_on_canvas(&mut h)?;
+    h.app.report_error("bad");
+    h.idle(3);
+    h.key(Key::Escape, NONE);
+    assert_eq!(h.app.last_error(), Some("bad"));
+    h.key(Key::Escape, NONE);
+    h.idle(2);
+    assert!(!h.has("toast.error.close"));
+    Ok(())
+}
+
+#[test]
 fn hostile_text_cannot_overfill_the_stack() {
     let mut c = Clock::new();
     c.app.report_error("");

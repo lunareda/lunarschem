@@ -392,3 +392,21 @@ fn the_first_automatic_fit_uses_the_restored_layout() -> Result<(), String> {
     );
     Ok(())
 }
+
+#[test]
+fn an_inspector_opened_beside_a_right_dock_stays_open_after_a_restore() -> Result<(), String> {
+    let mut h = start(sheet()?, LARGE.0, LARGE.1);
+    h.open(Netlist, DockRight);
+    assert!(h.app.panels.inspector.collapsed, "the dock folds it first");
+    h.click("inspector.toggle")?;
+    assert!(!h.app.panels.inspector.collapsed);
+
+    let saved = h.app.saved_layout();
+    let back = restored(&saved, false, LARGE.0, LARGE.1)?;
+    assert_eq!(back.app.panels.placement(Netlist), DockRight);
+    assert!(
+        !back.app.panels.inspector.collapsed,
+        "the user's toggle wins"
+    );
+    Ok(())
+}

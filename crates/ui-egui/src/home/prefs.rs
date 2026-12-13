@@ -31,16 +31,20 @@ pub(crate) fn show_home_preferences(
         theme,
     ));
     ui.add_space(12.0);
-    preferences_body(ui_state, ui, theme, layout);
+    preferences_body(ui_state, ui, theme, layout, None);
 }
 
 /// The categories and their settings, shared by the Home page and the
 /// floating panel that the top bar's gear opens over a document.
+///
+/// With `detail_height`, the settings scroll on their own in that height and
+/// the category list stays put.
 pub(crate) fn preferences_body(
     ui_state: &mut FerroSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
+    detail_height: Option<f32>,
 ) {
     let avail_w = ui.available_width().clamp(240.0, 960.0);
     let two_pane = avail_w >= 620.0;
@@ -104,7 +108,19 @@ pub(crate) fn preferences_body(
                     ui.vertical(|ui| {
                         ui.set_width(detail_w);
                         ui.set_max_width(detail_w);
-                        render_prefs_detail(ui_state, ui, theme, layout, detail_w);
+                        match detail_height {
+                            Some(height) => {
+                                egui::ScrollArea::vertical()
+                                    .id_salt("prefs_detail_scroll")
+                                    .max_height(height)
+                                    .min_scrolled_height(height)
+                                    .auto_shrink([false, true])
+                                    .show(ui, |ui| {
+                                        render_prefs_detail(ui_state, ui, theme, layout, detail_w);
+                                    });
+                            }
+                            None => render_prefs_detail(ui_state, ui, theme, layout, detail_w),
+                        }
                     });
                 });
             });
@@ -123,6 +139,15 @@ pub(crate) fn preferences_body(
             ui.add_space(8.0);
             render_prefs_detail(ui_state, ui, theme, layout, inner_w);
             ui.add_space(12.0);
+            // The narrow layout has no side list, so its buttons go at the end.
+            let restore_resp = ui
+                .button("Restore Defaults")
+                .on_hover_cursor(CursorIcon::PointingHand);
+            if restore_resp.clicked() {
+                restore_preference_defaults(ui_state);
+            }
+            layout.register_rect("prefs.restore_defaults", restore_resp.rect);
+            ui.add_space(4.0);
             reset_layout_button(ui_state, ui, layout);
         }
     });

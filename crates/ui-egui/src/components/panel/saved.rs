@@ -89,6 +89,9 @@ pub(crate) struct SavedPanel {
     /// Whether a side card stood at its own side, where a dock collapses it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub at_side: Option<bool>,
+    /// The user's own collapse toggle while a dock beside the card was in use.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dock_choice: Option<bool>,
 }
 
 fn key(id: PanelId) -> &'static str {
@@ -162,6 +165,7 @@ impl SavedPanel {
                 _ => None,
             },
             at_side: field("at_side").as_bool(),
+            dock_choice: field("dock_choice").as_bool(),
         })
     }
 
@@ -190,6 +194,7 @@ impl SavedPanel {
             card_pos: state.collapsed_pos.and_then(point),
             edge: state.edge,
             at_side: None,
+            dock_choice: None,
         }
     }
 
