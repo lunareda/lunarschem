@@ -39,12 +39,12 @@ pub(crate) fn menu_button<R>(
 /// Narrow enough for a column of tool names with their shortcuts.
 pub(crate) const DROPDOWN_WIDTH: f32 = 250.0;
 /// The card never grows past this share of the window height.
-const DROPDOWN_HEIGHT_SHARE: f32 = 0.6;
+const DROPDOWN_HEIGHT_SHARE: f32 = 0.5;
 /// On a small window the card keeps at least this much height.
 const DROPDOWN_MIN_HEIGHT: f32 = 180.0;
 const DROPDOWN_GAP: f32 = 4.0;
 
-/// The tallest a dropdown under `anchor` may be: about 60% of the window, no
+/// The tallest a dropdown under `anchor` may be: half the window, no
 /// more than the room below the anchor, and not less than a usable minimum.
 #[must_use]
 pub(crate) fn dropdown_max_height(ctx: &Context, anchor: egui::Rect) -> f32 {
@@ -88,6 +88,10 @@ pub(crate) fn dropdown<R>(
                         egui::ScrollArea::vertical()
                             .id_salt(id.with("scroll"))
                             .max_height(max_height)
+                            // An area lays out inside last frame's size, so a
+                            // menu opened after a shorter one would stay that
+                            // short; a long menu always takes the full height.
+                            .min_scrolled_height(max_height)
                             .show(ui, add_contents)
                             .inner
                     } else {

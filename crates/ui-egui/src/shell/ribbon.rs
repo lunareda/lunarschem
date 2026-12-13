@@ -134,6 +134,18 @@ fn show_collapsed(
         });
 }
 
+/// Row widths measured on the last frame, used to centre the menu row over the
+/// quick bar and to correct the quick bar's width estimate.
+#[derive(Clone, Copy, Default)]
+struct RowWidths {
+    menu: f32,
+    quick: f32,
+    context: f32,
+    /// Room the quick bar was given, and how far it overran that room.
+    quick_room: f32,
+    quick_excess: f32,
+}
+
 fn show_card(
     ui: &mut Ui,
     ui_state: &mut FerroSchemUi,
@@ -144,33 +156,80 @@ fn show_card(
 ) {
     let frame = theme.card_frame().inner_margin(Margin::symmetric(8, 6));
     let room = (max_outer - frame.inner_margin.sum().x - 2.0).max(0.0);
+    let widths_id = Id::new("floating_ribbon_rows");
+    let last: RowWidths = ui.ctx().data(|d| d.get_temp(widths_id)).unwrap_or_default();
+    let mut now = RowWidths::default();
+    let quick_shown = ui_state.toolbar_prefs.quick_bar_shown;
     frame.show(ui, |ui| {
         ui.set_max_width(room);
         // Only the full card keeps the minimum width; menus only hugs its row.
-        if ui_state.toolbar_prefs.quick_bar_shown {
-            ui.set_min_width(MIN_CARD_WIDTH.min(room));
-        }
+        let min_width = if quick_shown {
+            MIN_CARD_WIDTH.min(room)
+        } else {
+            0.0
+        };
+        ui.set_min_width(min_width);
         // Rows hug their content; they wrap only where the canvas is narrow.
         let narrow = room < NARROW;
-        let row = if narrow {
-            ui.horizontal_wrapped(|ui| show_menu_row(ui, ui_state, theme, layout, anchors))
+        // The menu row sits centred over the tool groups, using last frame's
+        // widths since an area only knows its size after drawing.
+        let card_width = min_width
+            .max(last.menu)
+            .max(last.quick)
+            .max(last.context)
+            .min(room);
+        let pad = if narrow {
+            0.0
         } else {
-            ui.horizontal(|ui| show_menu_row(ui, ui_state, theme, layout, anchors))
+            ((card_width - last.menu) * 0.5).max(0.0).floor()
         };
+        let row = ui
+            .horizontal(|ui| {
+                ui.add_space(pad);
+                if narrow {
+                    ui.horizontal_wrapped(|ui| show_menu_row(ui, ui_state, theme, layout, anchors))
+                } else {
+                    ui.horizontal(|ui| show_menu_row(ui, ui_state, theme, layout, anchors))
+                }
+            })
+            .inner;
+        now.menu = row.response.rect.width();
         anchors.row = Some(row.response.rect);
-        if ui_state.toolbar_prefs.quick_bar_shown {
+        if quick_shown {
             ui.add_space(2.0);
-            ui.horizontal(|ui| show_quick_bar(ui, ui_state, theme, layout, room, anchors));
+            // When the estimate overran this room on an earlier frame, give
+            // the bar that much less, so groups move into the overflow menu
+            // instead of past the card's edge.
+            let excess = if (last.quick_room - room).abs() < 1.0 {
+                last.quick_excess
+            } else {
+                0.0
+            };
+            let quick_room = (room - excess).max(0.0);
+            let bar = ui
+                .horizontal(|ui| show_quick_bar(ui, ui_state, theme, layout, quick_room, anchors));
+            now.quick = bar.response.rect.width();
+            now.quick_room = room;
+            now.quick_excess = excess + (now.quick - quick_room).max(0.0);
         }
         if has_context(ui_state) {
             ui.add_space(2.0);
-            if narrow {
-                ui.horizontal_wrapped(|ui| show_context(ui, ui_state, theme, layout));
+            let context = if narrow {
+                ui.horizontal_wrapped(|ui| show_context(ui, ui_state, theme, layout))
             } else {
-                ui.horizontal(|ui| show_context(ui, ui_state, theme, layout));
-            }
+                ui.horizontal(|ui| show_context(ui, ui_state, theme, layout))
+            };
+            now.context = context.response.rect.width();
         }
     });
+    let moved = (now.menu - last.menu).abs() > 0.5
+        || (now.quick - last.quick).abs() > 0.5
+        || (now.context - last.context).abs() > 0.5
+        || (now.quick_excess - last.quick_excess).abs() > 0.5;
+    ui.ctx().data_mut(|d| d.insert_temp(widths_id, now));
+    if moved {
+        ui.ctx().request_repaint();
+    }
 }
 
 fn show_menu_row(
