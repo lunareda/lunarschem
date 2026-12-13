@@ -1,0 +1,46 @@
+# A quick check that the PDK flow still works end to end: one small real Sky130 block through
+# netlisting, simulation, DRC with a planted fault, and LVS with a planted fault. The full suite on
+# all three PDKs is pdk-full.yml.
+name: pdk-smoke
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pdk-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/pdk-setup
+        with:
+          pdks: sky130
+          ferrowave-token: ${{ secrets.FERROWAVE_READ_TOKEN }}
+
+      - name: Designs
+        uses: actions/cache@v4
+        with:
+          path: pdk-checks-work/designs
+          key: pdk-designs-${{ hashFiles('scripts/pdk-checks/pdk_checks.py') }}
+          restore-keys: pdk-designs-
+
+      - name: Smoke test
+        run: python3 scripts/pdk-checks/pdk_checks.py --suite smoke
+
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pdk-smoke-results
+          path: pdk-checks-results
+          retention-days: 14

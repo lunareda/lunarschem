@@ -1,0 +1,41 @@
+# PDK checks in CI
+
+`pdk_checks.py` runs `ferroschem-cli` on real designs with the open PDKs and checks every result. It
+uses only the Python standard library.
+
+| Workflow | When | What |
+|---|---|---|
+| `pdk-smoke.yml` | every push and pull request | Sky130 `icell`: netlist, simulation, DRC with Magic and LVS with Magic and Netgen, each with a planted fault |
+| `pdk-full.yml` | nightly at 02:00 India time, by hand, and on pull requests into `main` | 32 checks on Sky130, GF180MCU and IHP SG13G2 (below) |
+
+The full suite covers:
+
+- every example schematic of each PDK netlisted, in the default mode and with `--strict`;
+- LVS with Magic and Netgen on 8 Sky130 and 4 IHP blocks of the M11 stress test (`row15x` must stay a
+  mismatch, as in the design);
+- LVS with the PDKs' KLayout decks: the GF180 bandgap, Sky130 `icell` and IHP `comparator`;
+- DRC with Magic and with the KLayout decks on one cell of each PDK;
+- extraction of Sky130 `ringosc` and IHP `comparator`;
+- simulation of three Sky130 and three IHP testbenches. Every value must be a finite number.
+
+A planted fault must be found: for DRC a metal 1 square below the minimum size, for LVS a transistor
+left out of the schematic or made twice as wide. The designs are fetched at the commits used in
+`plan/m11-stress-report.md`.
+
+The tools are built or fetched by `.github/actions/pdk-setup`: ngspice 44.2, Magic 8.3.709 and
+Netgen 1.5.334 from source, KLayout 0.30.14, OpenVAF-Reloaded, and the PDKs through `ciel` at the
+open_pdks and IHP commits of M11. The IHP device models are compiled from their Verilog-A source.
+Tools, PDKs, designs and the release build are cached, so a warm run takes about 4 minutes for the
+smoke test and 12 for the full suite.
+
+Each run uploads `summary.md`, `results.json` and one log per command as an artifact. A check that
+fails for a known reason can be given `known="..."` in `full_cases()`: it is then marked in the
+summary and does not fail the run.
+
+To run it locally, with the tools on `PATH` and the PDKs under `PDK_ROOT`:
+
+```sh
+cargo build --release -p ferroschem-cli
+FERROSCHEM_CLI=target/release/ferroschem-cli python3 scripts/pdk-checks/pdk_checks.py --suite smoke
+python3 scripts/pdk-checks/pdk_checks.py --suite full --only "IHP"
+```
