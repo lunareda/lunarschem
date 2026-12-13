@@ -696,26 +696,23 @@ Final live check on desktop and web, dark and light; `STATUS.md`; handbook chapt
 
 ## Phase 10: Window layout (asked for by the user 2026-12-13, not built yet)
 
-### 10.1 The whole bar centred (user, 2026-12-13)
-The user chose to centre the whole bar in the window, not to split the toolbar card away from Home,
-File and the tabs: the top bar (Home, File, Save, Undo and Redo, the tabs and the buttons on the
-right) and the floating toolbar card under it (menu row, quick bar and context strip) sit centred
-together as one column.
+### 10.1 The toolbar card centred (user, 2026-12-13)
+The bar to centre is the floating toolbar card: its menu row (Schematic, View, Edit, Inspect,
+Simulate, then search, settings and the fold button), the quick bar and the context strip. The
+top app bar above it stays exactly as it is today: Home, File, Save, Undo and Redo and the tabs on
+the left, and the theme, assistant, Console, Run status and save status buttons on the right. The
+user said those buttons "can stay as it is"; in the code they share the top app bar with Home, File
+and the tabs (`shell/mod.rs`), so phase 10 leaves that whole bar alone.
 
-Width (user, 2026-12-13): a minimum only, no fixed maximum. The bar sizes itself to its contents
-and stays centred as tabs open and close. It can grow up to the full window width less an edge
-margin; only once it fills that space does the tab strip scroll its tabs. It never goes below the
-minimum unless the window itself is narrower, where it fills the window less the margin. Defaults,
-to tune by hand: minimum 640 pt, edge margin 12 pt on the left and right, and the same 12 pt gap
-above the bar at the top of the window.
+Width (user, 2026-12-13): a minimum only, no fixed maximum. The card sizes itself to its contents
+and stays centred in the canvas. It can grow up to the full canvas width less an edge margin; only
+once it fills that space does the quick bar move tools into its overflow menu, as it does today.
+On a canvas narrower than the minimum, it fills the canvas less the margin. Defaults, to tune by
+hand: minimum 640 pt, edge margin 12 pt at the sides and the same 12 pt gap above the card.
 
-The toolbar's fold button keeps working through its three steps (full card, menus only, folded),
-and each smaller form shrinks around its own content and stays centred.
-
-Right-hand buttons (user, 2026-12-13: "You can keep search and setting at the center only"): search
-and settings stay inside the centred bar. Read as written, only those two stay centred, and the
-other right-hand buttons (theme, assistant, Console, Run status, save status) sit at the window's
-right edge, outside the bar; to confirm by hand.
+Search and settings stay in the centred card (user, 2026-12-13). The fold button keeps working
+through its three steps (full card, menus only, folded), and each smaller form shrinks around its
+own content and stays centred.
 
 ### 10.2 Native menu bar on the Mac desktop app
 On macOS, put File, Edit, View, Inspect, Simulate and the rest in the system menu bar through a
