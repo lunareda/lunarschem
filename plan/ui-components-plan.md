@@ -696,13 +696,17 @@ Final live check on desktop and web, dark and light; `STATUS.md`; handbook chapt
 
 ## Phase 10: Window layout (asked for by the user 2026-12-13, not built yet)
 
-### 10.1 Top bar and toolbar card apart
-Today the floating toolbar card hangs from the left edge of the canvas, under Home, File and the tabs.
-Keep Home, File and the tabs anchored left in the top bar, and centre the toolbar card (menu row and
-quick bar) in the window on wide screens. When room runs short, the card slides right until it meets
-the tab strip's end, then tucks in at its current left position, as today. The menus, the quick bar
-and the fold states stay as they are. Open question: centre on the window or on the canvas between
-the side panels?
+### 10.1 The whole bar centred (user, 2026-12-13)
+The user chose to centre the whole bar in the window, not to split the toolbar card away from Home,
+File and the tabs: the top bar (Home, File, Save, Undo and Redo, the tabs and the buttons on the
+right) and the floating toolbar card under it (menu row, quick bar and context strip) sit centred
+together as one column. The bar keeps a steady width, so it does not shift sideways as tabs open or
+close: the tab strip takes the room left inside that width and squeezes or scrolls its tabs, as it
+does today. The toolbar's fold button keeps working through its three steps (full card, menus only,
+folded), and each smaller form shrinks around its own content and stays centred. On a window
+narrower than the bar's width, the bar fills the window from edge to edge, as now. Open questions:
+the steady width (a share of the window, or a maximum in points); and whether the window controls
+and right-hand buttons stay inside the centred bar or at the window's right edge.
 
 ### 10.2 Native menu bar on the Mac desktop app
 On macOS, put File, Edit, View, Inspect, Simulate and the rest in the system menu bar through a
