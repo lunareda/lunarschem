@@ -22,7 +22,6 @@ use crate::waveform::drawer::show_drawer_tab;
 use crate::waveform::export_csv::copy_visible_traces_csv;
 use crate::waveform::keys::nudge_cursor;
 use crate::waveform::menus::{ContextZone, show_waveform_context_menu};
-use crate::waveform::options::WaveformSideTab;
 use crate::waveform::state::{WaveformPaneConfig, WaveformUiState};
 use crate::waveform::viewer::{export_active_plot_png, export_active_plot_svg};
 
@@ -30,75 +29,7 @@ use crate::waveform::viewer::{export_active_plot_png, export_active_plot_svg};
 const ROW: f32 = 44.0;
 /// Height of the row of sheet buttons.
 const BAR: f32 = 52.0;
-/// How far from a cursor line, either side, a finger still grabs it: a 44 pt handle.
-pub(crate) const CURSOR_GRAB: f32 = 22.0;
-
-/// A sheet the viewer opens on a phone.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PhoneWaveSheet {
-    Signals,
-    Cursors,
-    Measure,
-    Stats,
-    Spectrum,
-    Notes,
-    More,
-}
-
-impl PhoneWaveSheet {
-    const fn slug(self) -> &'static str {
-        match self {
-            Self::Signals => "signals",
-            Self::Cursors => "cursors",
-            Self::Measure => "measure",
-            Self::Stats => "stats",
-            Self::Spectrum => "spectrum",
-            Self::Notes => "notes",
-            Self::More => "more",
-        }
-    }
-
-    const fn title(self) -> &'static str {
-        match self {
-            Self::Signals => "Signals",
-            Self::Cursors => "Cursors",
-            Self::Measure => "Measure",
-            Self::Stats => "Stats",
-            Self::Spectrum => "Spectrum",
-            Self::Notes => "Notes",
-            Self::More => "More",
-        }
-    }
-
-    const fn tab(self) -> Option<WaveformSideTab> {
-        match self {
-            Self::Signals => Some(WaveformSideTab::Signals),
-            Self::Cursors => Some(WaveformSideTab::Cursors),
-            Self::Measure => Some(WaveformSideTab::Measure),
-            Self::Stats => Some(WaveformSideTab::Measurements),
-            Self::Spectrum => Some(WaveformSideTab::Spectrum),
-            Self::Notes => Some(WaveformSideTab::Notes),
-            Self::More => None,
-        }
-    }
-}
-
-/// What the viewer keeps between frames on a phone.
-#[derive(Debug, Clone, Default)]
-pub struct WaveformPhone {
-    /// Laid out for a phone this frame.
-    pub on: bool,
-    /// The open sheet, if any.
-    pub sheet: Option<PhoneWaveSheet>,
-    /// The trace or pane menu a long press opened, as an action sheet.
-    pub(crate) menu: Option<ContextZone>,
-    /// The next tap on the plot places cursor B.
-    pub next_is_b: bool,
-    /// A one-finger drag pans the X axis.
-    pub(crate) panning: bool,
-    /// Two fingers have touched since the last press: no tap or drag until a new one.
-    pub(crate) two_fingers: bool,
-}
+pub use ferroschem_waveform_egui::phone_state::{CURSOR_GRAB, PhoneWaveSheet, WaveformPhone};
 
 /// Bottom edge sheets keep clear of: the screen less the on-screen keyboard.
 fn sheet_bounds(ui_state: &FerroSchemUi, ui: &Ui) -> Rect {

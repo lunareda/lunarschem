@@ -15,8 +15,8 @@ use ferroschem_waveform::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::SimError;
-use crate::raw::MAX_RAW_BYTES;
+use crate::RawError;
+use crate::bytes::MAX_RAW_BYTES;
 
 /// Maximum `.raw` byte stream accepted by [`parse_raw_reader`] (2 GiB).
 pub const MAX_STREAM_RAW_BYTES: u64 = 2 * 1024 * 1024 * 1024;
@@ -122,9 +122,9 @@ impl<R: BufRead> BoundedReader<R> {
         }
     }
 
-    fn consume_budget(&mut self, n: u64) -> Result<(), SimError> {
+    fn consume_budget(&mut self, n: u64) -> Result<(), RawError> {
         if n > self.remaining {
-            return Err(SimError::LimitExceeded(
+            return Err(RawError::LimitExceeded(
                 ".raw payload exceeds configured max_bytes",
             ));
         }
@@ -133,12 +133,12 @@ impl<R: BufRead> BoundedReader<R> {
         Ok(())
     }
 
-    fn skip_whitespace_until_eof(&mut self) -> Result<bool, SimError> {
+    fn skip_whitespace_until_eof(&mut self) -> Result<bool, RawError> {
         loop {
             let buf = self
                 .inner
                 .fill_buf()
-                .map_err(|e| SimError::RawParse(format!("failed reading .raw stream: {e}")))?;
+                .map_err(|e| RawError::Parse(format!("failed reading .raw stream: {e}")))?;
             if buf.is_empty() {
                 return Ok(false);
             }
@@ -154,14 +154,14 @@ impl<R: BufRead> BoundedReader<R> {
         }
     }
 
-    fn read_line_trimmed(&mut self, err_context: &str) -> Result<Option<String>, SimError> {
+    fn read_line_trimmed(&mut self, err_context: &str) -> Result<Option<String>, RawError> {
         let mut raw = Vec::new();
         loop {
             let (take, found_nl) = {
                 let buf = self
                     .inner
                     .fill_buf()
-                    .map_err(|e| SimError::RawParse(format!("failed reading .raw stream: {e}")))?;
+                    .map_err(|e| RawError::Parse(format!("failed reading .raw stream: {e}")))?;
                 if buf.is_empty() {
                     if raw.is_empty() {
                         return Ok(None);
@@ -171,7 +171,7 @@ impl<R: BufRead> BoundedReader<R> {
                 if let Some(nl_pos) = buf.iter().position(|&b| b == b'\n') {
                     let take = nl_pos + 1;
                     if raw.len().saturating_add(take) > MAX_HEADER_LINE_BYTES {
-                        return Err(SimError::LimitExceeded(".raw line exceeds line cap"));
+                        return Err(RawError::LimitExceeded(".raw line exceeds line cap"));
                     }
                     if let Some(slice) = buf.get(..nl_pos) {
                         raw.extend_from_slice(slice);
@@ -180,7 +180,7 @@ impl<R: BufRead> BoundedReader<R> {
                 } else {
                     let take = buf.len();
                     if raw.len().saturating_add(take) > MAX_HEADER_LINE_BYTES {
-                        return Err(SimError::LimitExceeded(".raw line exceeds line cap"));
+                        return Err(RawError::LimitExceeded(".raw line exceeds line cap"));
                     }
                     raw.extend_from_slice(buf);
                     (take, false)
@@ -195,21 +195,20 @@ impl<R: BufRead> BoundedReader<R> {
         if raw.last() == Some(&b'\r') {
             raw.pop();
         }
-        let s =
-            std::str::from_utf8(&raw).map_err(|_| SimError::RawParse(err_context.to_owned()))?;
+        let s = std::str::from_utf8(&raw).map_err(|_| RawError::Parse(err_context.to_owned()))?;
         Ok(Some(s.trim().to_owned()))
     }
 
-    fn read_exact_bytes(&mut self, dst: &mut [u8], eof_msg: &str) -> Result<(), SimError> {
+    fn read_exact_bytes(&mut self, dst: &mut [u8], eof_msg: &str) -> Result<(), RawError> {
         self.consume_budget(dst.len() as u64)?;
         let mut written = 0usize;
         while written < dst.len() {
             let buf = self
                 .inner
                 .fill_buf()
-                .map_err(|e| SimError::RawParse(format!("failed reading .raw stream: {e}")))?;
+                .map_err(|e| RawError::Parse(format!("failed reading .raw stream: {e}")))?;
             if buf.is_empty() {
-                return Err(SimError::RawParse(eof_msg.to_owned()));
+                return Err(RawError::Parse(eof_msg.to_owned()));
             }
             let need = dst.len() - written;
             let take = need.min(buf.len());
@@ -223,15 +222,15 @@ impl<R: BufRead> BoundedReader<R> {
         Ok(())
     }
 
-    fn skip_exact_bytes(&mut self, mut count: u64, eof_msg: &str) -> Result<(), SimError> {
+    fn skip_exact_bytes(&mut self, mut count: u64, eof_msg: &str) -> Result<(), RawError> {
         self.consume_budget(count)?;
         while count > 0 {
             let buf = self
                 .inner
                 .fill_buf()
-                .map_err(|e| SimError::RawParse(format!("failed reading .raw stream: {e}")))?;
+                .map_err(|e| RawError::Parse(format!("failed reading .raw stream: {e}")))?;
             if buf.is_empty() {
-                return Err(SimError::RawParse(eof_msg.to_owned()));
+                return Err(RawError::Parse(eof_msg.to_owned()));
             }
             let take = usize::try_from(count).unwrap_or(usize::MAX).min(buf.len());
             self.inner.consume(take);
@@ -245,13 +244,13 @@ impl<R: BufRead> BoundedReader<R> {
 pub fn inspect_raw_reader<R: BufRead>(
     reader: R,
     max_bytes: u64,
-) -> Result<Vec<RawPlotHeaderSummary>, SimError> {
+) -> Result<Vec<RawPlotHeaderSummary>, RawError> {
     let mut br = BoundedReader::new(reader, max_bytes);
     let mut summaries = Vec::new();
 
     while br.skip_whitespace_until_eof()? {
         if summaries.len() >= MAX_PLOTS_PER_DATASET {
-            return Err(SimError::LimitExceeded(
+            return Err(RawError::LimitExceeded(
                 "plot count exceeds MAX_PLOTS_PER_DATASET",
             ));
         }
@@ -262,7 +261,7 @@ pub fn inspect_raw_reader<R: BufRead>(
                 let total = (header.nvars as u64)
                     .checked_mul(header.npts as u64)
                     .and_then(|n| n.checked_mul(stride))
-                    .ok_or(SimError::LimitExceeded("binary byte size overflow"))?;
+                    .ok_or(RawError::LimitExceeded("binary byte size overflow"))?;
                 br.skip_exact_bytes(total, "truncated Binary payload in .raw file")?;
             }
             RawPayloadKind::Ascii => {
@@ -282,9 +281,9 @@ pub fn inspect_raw_reader<R: BufRead>(
 
     if summaries.is_empty() {
         return Err(if br.bytes_read == 0 {
-            SimError::RawParse("empty .raw buffer".to_owned())
+            RawError::Parse("empty .raw buffer".to_owned())
         } else {
-            SimError::RawParse("no plots found in .raw data".to_owned())
+            RawError::Parse("no plots found in .raw data".to_owned())
         });
     }
     Ok(summaries)
@@ -295,14 +294,14 @@ pub fn inspect_raw_reader<R: BufRead>(
 pub fn parse_raw_reader<R: BufRead>(
     reader: R,
     opts: &RawLoadOptions,
-) -> Result<WaveformDataset, SimError> {
+) -> Result<WaveformDataset, RawError> {
     let mut br = BoundedReader::new(reader, opts.max_bytes);
     let mut dataset = WaveformDataset::new();
     let allow_streaming_npts = opts.max_points_per_signal.is_some();
 
     while br.skip_whitespace_until_eof()? {
         if dataset.plots.len() >= MAX_PLOTS_PER_DATASET {
-            return Err(SimError::LimitExceeded(
+            return Err(RawError::LimitExceeded(
                 "plot count exceeds MAX_PLOTS_PER_DATASET",
             ));
         }
@@ -313,9 +312,9 @@ pub fn parse_raw_reader<R: BufRead>(
 
     if dataset.plots.is_empty() {
         return Err(if br.bytes_read == 0 {
-            SimError::RawParse("empty .raw buffer".to_owned())
+            RawError::Parse("empty .raw buffer".to_owned())
         } else {
-            SimError::RawParse("no plots found in .raw data".to_owned())
+            RawError::Parse("no plots found in .raw data".to_owned())
         });
     }
     Ok(dataset)
@@ -326,9 +325,9 @@ pub fn parse_raw_reader<R: BufRead>(
 pub fn parse_raw_file(
     path: &std::path::Path,
     opts: &RawLoadOptions,
-) -> Result<WaveformDataset, SimError> {
+) -> Result<WaveformDataset, RawError> {
     let file = std::fs::File::open(path)
-        .map_err(|e| SimError::RawParse(format!("failed to open {}: {e}", path.display())))?;
+        .map_err(|e| RawError::Parse(format!("failed to open {}: {e}", path.display())))?;
     let reader = std::io::BufReader::with_capacity(64 * 1024, file);
     parse_raw_reader(reader, opts)
 }
@@ -336,7 +335,7 @@ pub fn parse_raw_file(
 fn parse_header_stream<R: BufRead>(
     br: &mut BoundedReader<R>,
     allow_streaming_npts: bool,
-) -> Result<RawPlotHeader, SimError> {
+) -> Result<RawPlotHeader, RawError> {
     let mut title = String::new();
     let mut date = String::new();
     let mut plot_name = String::new();
@@ -354,18 +353,18 @@ fn parse_header_stream<R: BufRead>(
                 RawPayloadKind::Ascii
             };
             let nvars_val = nvars.ok_or_else(|| {
-                SimError::RawParse("missing `No. Variables:` header in .raw".to_owned())
+                RawError::Parse("missing `No. Variables:` header in .raw".to_owned())
             })?;
             let npts_val = npts.ok_or_else(|| {
-                SimError::RawParse("missing `No. Points:` header in .raw".to_owned())
+                RawError::Parse("missing `No. Points:` header in .raw".to_owned())
             })?;
             if nvars_val == 0 {
-                return Err(SimError::RawParse(
+                return Err(RawError::Parse(
                     "plot must declare at least 1 variable".to_owned(),
                 ));
             }
             if nvars_val > MAX_SIGNALS_PER_PLOT {
-                return Err(SimError::LimitExceeded(
+                return Err(RawError::LimitExceeded(
                     ".raw variable count exceeds MAX_SIGNALS_PER_PLOT",
                 ));
             }
@@ -375,12 +374,12 @@ fn parse_header_stream<R: BufRead>(
                 MAX_POINTS_PER_SIGNAL
             };
             if npts_val > max_pts {
-                return Err(SimError::LimitExceeded(
+                return Err(RawError::LimitExceeded(
                     ".raw point count exceeds MAX_POINTS_PER_SIGNAL",
                 ));
             }
             if vars.len() != nvars_val {
-                return Err(SimError::RawParse(format!(
+                return Err(RawError::Parse(format!(
                     "declared {nvars_val} variables, but parsed {} entries",
                     vars.len()
                 )));
@@ -403,7 +402,7 @@ fn parse_header_stream<R: BufRead>(
             }
             if let Some(meta) = parse_variable_line(&trimmed, vars.len())? {
                 if vars.len() >= MAX_SIGNALS_PER_PLOT {
-                    return Err(SimError::LimitExceeded(
+                    return Err(RawError::LimitExceeded(
                         ".raw variable count exceeds MAX_SIGNALS_PER_PLOT",
                     ));
                 }
@@ -431,20 +430,20 @@ fn parse_header_stream<R: BufRead>(
             let parsed = rest
                 .trim()
                 .parse::<usize>()
-                .map_err(|_| SimError::RawParse(format!("invalid No. Variables `{rest}`")))?;
+                .map_err(|_| RawError::Parse(format!("invalid No. Variables `{rest}`")))?;
             nvars = Some(parsed);
         } else if let Some(rest) = strip_prefix_ci(&trimmed, "No. Points:") {
             let parsed = rest
                 .trim()
                 .parse::<usize>()
-                .map_err(|_| SimError::RawParse(format!("invalid No. Points `{rest}`")))?;
+                .map_err(|_| RawError::Parse(format!("invalid No. Points `{rest}`")))?;
             npts = Some(parsed);
         } else if strip_prefix_ci(&trimmed, "Variables:").is_some() {
             in_variables = true;
         }
     }
 
-    Err(SimError::RawParse(
+    Err(RawError::Parse(
         "unexpected EOF before `Binary:` or `Values:` marker".to_owned(),
     ))
 }
@@ -458,22 +457,22 @@ fn strip_prefix_ci<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
     }
 }
 
-fn parse_variable_line(trimmed: &str, expected_idx: usize) -> Result<Option<RawVarMeta>, SimError> {
+fn parse_variable_line(trimmed: &str, expected_idx: usize) -> Result<Option<RawVarMeta>, RawError> {
     let mut parts = trimmed.split_ascii_whitespace();
     let Some(idx_str) = parts.next() else {
         return Ok(None);
     };
     let idx = idx_str
         .parse::<usize>()
-        .map_err(|_| SimError::RawParse(format!("invalid variable index `{idx_str}`")))?;
+        .map_err(|_| RawError::Parse(format!("invalid variable index `{idx_str}`")))?;
     if idx != expected_idx {
-        return Err(SimError::RawParse(format!(
+        return Err(RawError::Parse(format!(
             "expected variable index {expected_idx}, found {idx}"
         )));
     }
     let name = parts
         .next()
-        .ok_or_else(|| SimError::RawParse(format!("missing variable name on line `{trimmed}`")))?
+        .ok_or_else(|| RawError::Parse(format!("missing variable name on line `{trimmed}`")))?
         .to_owned();
     let type_str = parts.next().unwrap_or("generic");
     let kind = SignalKind::from_spice_type(type_str);
@@ -745,7 +744,7 @@ fn parse_plot_payload<R: BufRead>(
     br: &mut BoundedReader<R>,
     header: &RawPlotHeader,
     opts: &RawLoadOptions,
-) -> Result<Plot, SimError> {
+) -> Result<Plot, RawError> {
     let (selected_indices, raw_to_selected) =
         build_column_selection(&header.vars, opts.signal_filter.as_deref());
     let selected_metas: Vec<&RawVarMeta> = selected_indices
@@ -765,7 +764,7 @@ fn parse_plot_payload<R: BufRead>(
             let point_bytes = header
                 .nvars
                 .checked_mul(stride)
-                .ok_or(SimError::LimitExceeded("binary sample count overflow"))?;
+                .ok_or(RawError::LimitExceeded("binary sample count overflow"))?;
             let mut row_buf = vec![0_u8; point_bytes];
             let mut row_vals = Vec::with_capacity(selected_indices.len());
             for pt in 0..header.npts {
@@ -777,11 +776,11 @@ fn parse_plot_payload<R: BufRead>(
                         let re_bytes: [u8; 8] = row_buf
                             .get(off..off + 8)
                             .and_then(|s| s.try_into().ok())
-                            .ok_or_else(|| SimError::RawParse("truncated complex sample".into()))?;
+                            .ok_or_else(|| RawError::Parse("truncated complex sample".into()))?;
                         let im_bytes: [u8; 8] = row_buf
                             .get(off + 8..off + 16)
                             .and_then(|s| s.try_into().ok())
-                            .ok_or_else(|| SimError::RawParse("truncated complex sample".into()))?;
+                            .ok_or_else(|| RawError::Parse("truncated complex sample".into()))?;
                         row_vals.push(SampleVal::Complex(Complex64::new(
                             f64::from_le_bytes(re_bytes),
                             f64::from_le_bytes(im_bytes),
@@ -790,7 +789,7 @@ fn parse_plot_payload<R: BufRead>(
                         let arr: [u8; 8] = row_buf
                             .get(off..off + 8)
                             .and_then(|s| s.try_into().ok())
-                            .ok_or_else(|| SimError::RawParse("truncated f64 sample".into()))?;
+                            .ok_or_else(|| RawError::Parse("truncated f64 sample".into()))?;
                         row_vals.push(SampleVal::Real(f64::from_le_bytes(arr)));
                     }
                 }
@@ -806,24 +805,24 @@ fn parse_plot_payload<R: BufRead>(
             let mut row_vals = vec![zero; selected_indices.len()];
             for pt in 0..header.npts {
                 let first_line = read_next_nonempty_ascii_line(br)?.ok_or_else(|| {
-                    SimError::RawParse(format!(
+                    RawError::Parse(format!(
                         "unexpected EOF in ASCII Values section at point {pt}"
                     ))
                 })?;
                 let mut parts = first_line.split_ascii_whitespace();
-                let idx_tok = parts.next().ok_or_else(|| {
-                    SimError::RawParse("missing point index in Values".to_owned())
-                })?;
+                let idx_tok = parts
+                    .next()
+                    .ok_or_else(|| RawError::Parse("missing point index in Values".to_owned()))?;
                 let parsed_pt = idx_tok.parse::<usize>().map_err(|_| {
-                    SimError::RawParse(format!("invalid ASCII point index `{idx_tok}`"))
+                    RawError::Parse(format!("invalid ASCII point index `{idx_tok}`"))
                 })?;
                 if parsed_pt != pt {
-                    return Err(SimError::RawParse(format!(
+                    return Err(RawError::Parse(format!(
                         "expected ASCII point index {pt}, found {parsed_pt}"
                     )));
                 }
                 let val0_tok = parts.next().ok_or_else(|| {
-                    SimError::RawParse(format!("missing variable 0 value at point {pt}"))
+                    RawError::Parse(format!("missing variable 0 value at point {pt}"))
                 })?;
                 let v0 = parse_ascii_sample(header.is_complex, val0_tok)?;
                 if let Some(Some(sel)) = raw_to_selected.first()
@@ -834,14 +833,14 @@ fn parse_plot_payload<R: BufRead>(
 
                 for var_idx in 1..header.nvars {
                     let val_line = read_next_nonempty_ascii_line(br)?.ok_or_else(|| {
-                        SimError::RawParse(format!(
+                        RawError::Parse(format!(
                             "unexpected EOF reading variable {var_idx} at point {pt}"
                         ))
                     })?;
                     let tok = val_line
                         .split_ascii_whitespace()
                         .next()
-                        .ok_or_else(|| SimError::RawParse("empty ASCII sample line".to_owned()))?;
+                        .ok_or_else(|| RawError::Parse("empty ASCII sample line".to_owned()))?;
                     let sample = parse_ascii_sample(header.is_complex, tok)?;
                     if let Some(Some(sel)) = raw_to_selected.get(var_idx)
                         && let Some(slot) = row_vals.get_mut(*sel)
@@ -868,31 +867,31 @@ fn parse_plot_payload<R: BufRead>(
 fn skip_ascii_payload<R: BufRead>(
     br: &mut BoundedReader<R>,
     header: &RawPlotHeader,
-) -> Result<(), SimError> {
+) -> Result<(), RawError> {
     for pt in 0..header.npts {
         let first_line = read_next_nonempty_ascii_line(br)?.ok_or_else(|| {
-            SimError::RawParse(format!(
+            RawError::Parse(format!(
                 "unexpected EOF in ASCII Values section at point {pt}"
             ))
         })?;
         let mut parts = first_line.split_ascii_whitespace();
         let idx_tok = parts
             .next()
-            .ok_or_else(|| SimError::RawParse("missing point index in Values".to_owned()))?;
+            .ok_or_else(|| RawError::Parse("missing point index in Values".to_owned()))?;
         let parsed_pt = idx_tok
             .parse::<usize>()
-            .map_err(|_| SimError::RawParse(format!("invalid ASCII point index `{idx_tok}`")))?;
+            .map_err(|_| RawError::Parse(format!("invalid ASCII point index `{idx_tok}`")))?;
         if parsed_pt != pt {
-            return Err(SimError::RawParse(format!(
+            return Err(RawError::Parse(format!(
                 "expected ASCII point index {pt}, found {parsed_pt}"
             )));
         }
         let _ = parts
             .next()
-            .ok_or_else(|| SimError::RawParse(format!("missing variable 0 value at point {pt}")))?;
+            .ok_or_else(|| RawError::Parse(format!("missing variable 0 value at point {pt}")))?;
         for var_idx in 1..header.nvars {
             let _ = read_next_nonempty_ascii_line(br)?.ok_or_else(|| {
-                SimError::RawParse(format!(
+                RawError::Parse(format!(
                     "unexpected EOF reading variable {var_idx} at point {pt}"
                 ))
             })?;
@@ -903,7 +902,7 @@ fn skip_ascii_payload<R: BufRead>(
 
 fn read_next_nonempty_ascii_line<R: BufRead>(
     br: &mut BoundedReader<R>,
-) -> Result<Option<String>, SimError> {
+) -> Result<Option<String>, RawError> {
     while let Some(trimmed) = br.read_line_trimmed("non-UTF8 bytes in ASCII .raw values")? {
         if !trimmed.is_empty() {
             return Ok(Some(trimmed));
@@ -912,25 +911,25 @@ fn read_next_nonempty_ascii_line<R: BufRead>(
     Ok(None)
 }
 
-fn parse_ascii_sample(is_complex: bool, token: &str) -> Result<SampleVal, SimError> {
+fn parse_ascii_sample(is_complex: bool, token: &str) -> Result<SampleVal, RawError> {
     if is_complex {
         let (re_str, im_str) = token.split_once(',').ok_or_else(|| {
-            SimError::RawParse(format!("expected `re,im` complex token, got `{token}`"))
+            RawError::Parse(format!("expected `re,im` complex token, got `{token}`"))
         })?;
         let re = re_str
             .trim()
             .parse::<f64>()
-            .map_err(|_| SimError::RawParse(format!("invalid real part `{re_str}`")))?;
+            .map_err(|_| RawError::Parse(format!("invalid real part `{re_str}`")))?;
         let im = im_str
             .trim()
             .parse::<f64>()
-            .map_err(|_| SimError::RawParse(format!("invalid imag part `{im_str}`")))?;
+            .map_err(|_| RawError::Parse(format!("invalid imag part `{im_str}`")))?;
         Ok(SampleVal::Complex(Complex64::new(re, im)))
     } else {
         let val = token
             .trim()
             .parse::<f64>()
-            .map_err(|_| SimError::RawParse(format!("invalid real sample `{token}`")))?;
+            .map_err(|_| RawError::Parse(format!("invalid real sample `{token}`")))?;
         Ok(SampleVal::Real(val))
     }
 }
@@ -1258,7 +1257,7 @@ Values:
                 ..RawLoadOptions::streaming_default()
             },
         );
-        assert!(matches!(byte_cap_err, Err(SimError::LimitExceeded(_))));
+        assert!(matches!(byte_cap_err, Err(RawError::LimitExceeded(_))));
 
         // Exceeding MAX_STREAM_SOURCE_POINTS -> LimitExceeded
         let huge_stream_hdr = b"Title: x\nPlotname: tran\nFlags: real\nNo. Variables: 2\nNo. Points: 50000001\nVariables:\n\t0\ttime\ttime\n\t1\tv(1)\tvoltage\nBinary:\n";
@@ -1266,7 +1265,7 @@ Values:
             Cursor::new(&huge_stream_hdr[..]),
             &RawLoadOptions::streaming_default(),
         );
-        assert!(matches!(pts_cap_err, Err(SimError::LimitExceeded(_))));
+        assert!(matches!(pts_cap_err, Err(RawError::LimitExceeded(_))));
 
         // Zero variables -> RawParse
         let zero_vars = b"Title: x\nPlotname: tran\nFlags: real\nNo. Variables: 0\nNo. Points: 1\nVariables:\nBinary:\n";
@@ -1274,7 +1273,7 @@ Values:
             Cursor::new(&zero_vars[..]),
             &RawLoadOptions::streaming_default(),
         );
-        assert!(matches!(zero_err, Err(SimError::RawParse(_))));
+        assert!(matches!(zero_err, Err(RawError::Parse(_))));
         Ok(())
     }
 }

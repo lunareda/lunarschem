@@ -19,7 +19,7 @@ Decisions already taken (user, 2026-12-13):
 - **Link:** FerroSchem depends on FerroWave through a git dependency pinned to a tag, with a local
   patch while working on both.
 
-Open: **CI** (see "CI" near the end).
+Decided (2026-12-13): **CI** on both repositories (see "CI" near the end).
 
 Rules for every commit in both repositories: no minor commits (one meaningful commit per step), no
 commercial product names in files, code, comments or messages (the brand check runs before each
@@ -72,12 +72,23 @@ Licence GPL-3.0-or-later with SPDX headers, `LICENSE`, `NOTICE`, `TRADEMARK.md`,
 hostile files, and the "no commercial names" rule with its brand check.
 
 ## Step 1: prepare (FerroSchem, branch `refactor/ferrowave-split`)
+**Done (2026-12-13), with steps 2 and 3 and FerroSchem's CI in one commit.**
 - Write ADR 0023 "FerroWave repository, widget and readers" that amends ADR 0009: the crate list,
   the widget and host line, the git dependency, the readers living in FerroWave.
 - Update `plan/architecture.md` and `plan/STATUS.md`.
 - Goes in the same commit as step 2.
 
 ## Step 2: split the viewer into a widget crate (FerroSchem)
+**Done (2026-12-13).** As built, three details differ from the text below:
+- Typography: in place of a `WaveText` value, the widget uses two named egui text styles
+  (`panel_title`, `section_heading`). A host that registers them keeps its own sizes; otherwise
+  every entry point of the widget registers them from egui's body size first.
+- `Session` calls: none of the moved files called the session, so no `WaveEvent` was needed yet.
+  The host's `viewer.rs` still turns the toolbar's actions into session calls. `WaveEvent` comes
+  with the standalone app in step 6, which needs the same actions.
+- `SearchBox` was not needed; the widget has `menu_button`, `Select` and the shared menu flag.
+`ui-egui/src/waveform/mod.rs` re-exports the widget's modules under their old paths, so the host
+code and the tests did not change their imports.
 New crate `crates/waveform-egui` (`ferroschem-waveform-egui`), depending only on `egui`, `serde`
 and `ferroschem-waveform`.
 
@@ -120,6 +131,9 @@ user's saved views still load. One test loads a saved view written before the sp
 its own window, on a phone, with multi-corner overlays, notes, cursors and saved views.
 
 ## Step 3: move the raw SPICE reader (FerroSchem)
+**Done (2026-12-13).** The crate's modules are `bytes` and `stream`. `sim::raw` is now a thin
+wrapper with the old names that maps `RawError` to `SimError`, and has the test that a damaged
+file reaches the engine as a `SimError`.
 New crate `crates/waveform-raw` (`ferroschem-waveform-raw`) with `raw.rs` and `raw_stream.rs`, its
 own `RawError` and size limit. `crates/sim` re-exports `parse_raw_bytes`, `parse_raw_file` and the
 rest and turns `RawError` into `SimError`, so the engine, CLI, desktop and web code do not change.
@@ -256,16 +270,15 @@ Few and meaningful, as `AGENTS.md` asks; tests move with their code.
 - **Step 9:** `wave.load` on a `.vcd` and an `.fst` file, and `sim.load_raw` still working.
 - Live ngspice tests stay in FerroSchem.
 
-## CI (open, for the user)
-CI means GitHub runs the full check by itself on every push (format, lints, tests, layers, brand
-check, UI guard, the wasm build) and shows a green tick or a red cross on the commit. Today neither
-repository has it: the check runs by hand, so a push that breaks something is only found the next
-time someone runs the check. Adding it is one workflow file per repository. Two things to know:
-private repositories get a monthly allowance of free build minutes (a full FerroSchem check takes
-several minutes, so a few pushes a day fit), and FerroSchem's CI needs read access to the private
-FerroWave repository through a deploy key or token. The live ngspice and PDK tests would stay out
-of CI unless ngspice is installed in the workflow.
-Choices: add CI to both now, add it only to FerroWave, or keep running the check by hand.
+## CI (decided: both repositories, user, 2026-12-13)
+CI means GitHub runs the full check by itself on every push and shows a green tick or a red cross
+on the commit. FerroSchem's workflow is `.github/workflows/check.yml`: formatting, lints with
+warnings as errors, tests, the layer and UI-component rules, the brand check on files and on the
+pushed commit messages, and the browser build. FerroWave gets the same workflow when it is created
+in step 4. Private repositories get a monthly allowance of free build minutes, and a full FerroSchem
+check takes several minutes. Once FerroSchem depends on FerroWave by git (step 5), its CI needs read
+access to the private FerroWave repository through a deploy key or token; the user is asked before
+that is set up. The live ngspice and PDK tests stay out of CI, as they skip when ngspice is missing.
 
 ## Order and merges
 | Step | Repository | Tag | Merge into `main` |

@@ -6,15 +6,15 @@
 use egui::{CursorIcon, PointerButton, Pos2, Rect, Vec2};
 use ferroschem_waveform::{Plot, PlotLayout, PlotRect, ScaleMode};
 
-use crate::waveform::analysis::ActiveCursor;
-use crate::waveform::keys::{place_note, snap_cursor};
-use crate::waveform::menus::ContextZone;
-use crate::waveform::phone::CURSOR_GRAB;
-use crate::waveform::state::WaveformUiState;
+use crate::analysis::ActiveCursor;
+use crate::keys::{place_note, snap_cursor};
+use crate::menus::ContextZone;
+use crate::phone_state::CURSOR_GRAB;
+use crate::state::WaveformUiState;
 
 /// Links a rendered [`ferroschem_waveform::LayoutPane`] back to [`WaveformUiState::panes`].
 #[derive(Debug, Clone)]
-pub(crate) struct PaneMapping {
+pub struct PaneMapping {
     pub ui_pane_idx: usize,
     pub is_phase_pane: bool,
     pub is_bode_overlay: bool,
@@ -25,20 +25,20 @@ pub(crate) struct PaneMapping {
 
 /// Interactive chip/header hit regions computed during one paint frame.
 #[derive(Debug, Default)]
-pub(crate) struct PaintHitRegions {
+pub struct PaintHitRegions {
     pub legend_chips: Vec<(Rect, usize, usize)>,
     pub interactive_rects: Vec<Rect>,
 }
 
 #[inline]
-pub(crate) fn to_egui_rect(origin: Pos2, r: PlotRect) -> Rect {
+pub fn to_egui_rect(origin: Pos2, r: PlotRect) -> Rect {
     Rect::from_min_size(
         Pos2::new(origin.x + r.x, origin.y + r.y),
         Vec2::new(r.w, r.h),
     )
 }
 
-pub(crate) fn domain_x_at_screen(screen_x: f32, origin_x: f32, layout: &PlotLayout) -> Option<f64> {
+pub fn domain_x_at_screen(screen_x: f32, origin_x: f32, layout: &PlotLayout) -> Option<f64> {
     let first_pane = layout.panes.first()?;
     let left = origin_x + first_pane.rect.x;
     let w = first_pane.rect.w;
@@ -117,7 +117,7 @@ fn clamp_axis_range(lo: f64, hi: f64, scale: ScaleMode) -> Option<(f64, f64)> {
 
 /// Determine which semantic zone (`Pane`, `LeftYAxis`, `RightYAxis`, `XAxis`, `TraceChip`)
 /// sits under `pos` for context-menu dispatch.
-pub(crate) fn detect_context_zone(
+pub fn detect_context_zone(
     pos: Pos2,
     origin: Pos2,
     layout: &PlotLayout,
@@ -161,7 +161,7 @@ pub(crate) fn detect_context_zone(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn process_waveform_interactions(
+pub fn process_waveform_interactions(
     ui: &egui::Ui,
     response: &egui::Response,
     origin: Pos2,

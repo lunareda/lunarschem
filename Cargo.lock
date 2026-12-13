@@ -1081,6 +1081,7 @@ name = "ferroschem-sim"
 version = "0.1.0"
 dependencies = [
  "ferroschem-waveform",
+ "ferroschem-waveform-raw",
  "serde",
  "thiserror 2.0.21",
 ]
@@ -1096,6 +1097,7 @@ dependencies = [
  "ferroschem-render",
  "ferroschem-sim",
  "ferroschem-waveform",
+ "ferroschem-waveform-egui",
  "serde",
  "serde_json",
 ]
@@ -1117,6 +1119,25 @@ dependencies = [
  "serde",
  "thiserror 2.0.21",
  "tiny-skia",
+]
+
+[[package]]
+name = "ferroschem-waveform-egui"
+version = "0.1.0"
+dependencies = [
+ "egui",
+ "ferroschem-waveform",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "ferroschem-waveform-raw"
+version = "0.1.0"
+dependencies = [
+ "ferroschem-waveform",
+ "serde",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

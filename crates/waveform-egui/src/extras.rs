@@ -4,7 +4,7 @@
 
 use ferroschem_waveform::{PaneMode, Radix};
 
-use crate::waveform::state::{WaveformPaneConfig, WaveformTraceConfig, WaveformUiState};
+use crate::state::{WaveformPaneConfig, WaveformTraceConfig, WaveformUiState};
 
 /// Two horizontal cursors on one pane, at left-axis values. Values that are not finite are
 /// placed at a third and two thirds of the pane's range when it is next drawn.

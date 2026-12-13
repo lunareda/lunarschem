@@ -5,8 +5,8 @@
 use egui::{Align2, CornerRadius, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
 use ferroschem_waveform::{LaneLevel, LayoutLane, LayoutPane, PlotColor, PlotLayout, format_si};
 
-use crate::waveform::interact::to_egui_rect;
-use crate::waveform::paint::to_color32;
+use crate::interact::to_egui_rect;
+use crate::paint::to_color32;
 
 /// Where the high and low lines of a lane sit, and its middle, in screen pixels.
 fn lane_rows(origin: Pos2, lane: &LayoutLane) -> (f32, f32, f32) {
@@ -25,7 +25,7 @@ fn level_color(level: LaneLevel, lane: PlotColor, layout: &PlotLayout) -> PlotCo
 }
 
 /// Paint the extras of every pane: lanes, own X axes and horizontal cursors.
-pub(crate) fn paint_pane_extras(
+pub fn paint_pane_extras(
     painter: &Painter,
     origin: Pos2,
     layout: &PlotLayout,

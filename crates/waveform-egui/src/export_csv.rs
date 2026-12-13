@@ -3,8 +3,8 @@
 
 use ferroschem_waveform::WaveformDataset;
 
-use crate::waveform::analysis::{MeasureRow, MeasureValue, real_trace};
-use crate::waveform::state::WaveformUiState;
+use crate::analysis::{MeasureRow, MeasureValue, real_trace};
+use crate::state::WaveformUiState;
 
 /// CSV of the visible real traces of the active plot over the visible X range.
 #[must_use]
@@ -77,11 +77,7 @@ fn csv_field(raw: &str) -> String {
     }
 }
 
-pub(crate) fn copy_visible_traces_csv(
-    ui: &egui::Ui,
-    dataset: &WaveformDataset,
-    wf: &WaveformUiState,
-) {
+pub fn copy_visible_traces_csv(ui: &egui::Ui, dataset: &WaveformDataset, wf: &WaveformUiState) {
     if let Some(csv) = visible_traces_csv(dataset, wf) {
         ui.ctx().copy_text(csv);
     }

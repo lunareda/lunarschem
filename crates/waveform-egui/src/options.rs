@@ -2,10 +2,7 @@
 //! Display options of the waveform viewer: its theme, the side drawer's tabs and how complex AC
 //! signals are shown.
 
-use ferroschem_render::PalettePreset;
 use ferroschem_waveform::PlotTheme;
-
-use crate::style::theme::UiThemeId;
 
 /// Independent FerroWave color theme selector.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -63,11 +60,12 @@ impl WaveformThemeChoice {
         }
     }
 
-    /// Resolve this choice into a concrete [`PlotTheme`].
+    /// Resolve this choice into a concrete [`PlotTheme`]; `match_app` is the host's own
+    /// plot theme for its current app theme.
     #[must_use]
-    pub const fn resolve(self, theme_id: UiThemeId, palette_preset: PalettePreset) -> PlotTheme {
+    pub const fn resolve(self, match_app: PlotTheme) -> PlotTheme {
         match self {
-            Self::MatchApp => super::spec::plot_theme_for(theme_id, palette_preset),
+            Self::MatchApp => match_app,
             Self::HighContrastDark => PlotTheme::HighContrastDark,
             Self::Dark => PlotTheme::Dark,
             Self::Light => PlotTheme::Light,

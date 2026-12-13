@@ -5,10 +5,10 @@ use ferroschem_waveform::{
     LineStyle, PaneMode, Plot, PlotColor, ScaleMode, WaveformDataset, resolve_trace_signal,
 };
 
-use crate::app::types::WaveformViewMode;
-use crate::waveform::dialog::AxisEditDialog;
-pub use crate::waveform::extras::WaveformExtras;
-pub use crate::waveform::options::{BodeDisplayMode, WaveformSideTab, WaveformThemeChoice};
+use crate::chrome::Placement;
+use crate::dialog_state::AxisEditDialog;
+pub use crate::extras::WaveformExtras;
+pub use crate::options::{BodeDisplayMode, WaveformSideTab, WaveformThemeChoice};
 
 const MAX_ZOOM_HISTORY: usize = 32;
 
@@ -145,11 +145,11 @@ pub struct WaveformUiState {
     pub overlay_plot_indices: Vec<usize>,
     pub color_by_corner: bool,
     /// Snapping, saved measurements, notes, spectrum and the reference run.
-    pub analysis: crate::waveform::analysis::WaveformAnalysis,
+    pub analysis: crate::analysis::WaveformAnalysis,
     /// Horizontal cursors, note edits, the picked sweep curve and live results.
     pub extras: WaveformExtras,
     /// The layout and touch state used on a phone.
-    pub phone: crate::waveform::phone::WaveformPhone,
+    pub phone: crate::phone_state::WaveformPhone,
 }
 
 impl Default for WaveformUiState {
@@ -185,28 +185,23 @@ impl Default for WaveformUiState {
             dataset_revision: None,
             overlay_plot_indices: Vec::new(),
             color_by_corner: false,
-            analysis: crate::waveform::analysis::WaveformAnalysis::default(),
+            analysis: crate::analysis::WaveformAnalysis::default(),
             extras: WaveformExtras::default(),
-            phone: crate::waveform::phone::WaveformPhone::default(),
+            phone: crate::phone_state::WaveformPhone::default(),
         }
     }
 }
 
 impl WaveformUiState {
     /// Adapt to the viewer moving from `previous` to `next`.
-    pub fn enter_mode(&mut self, previous: WaveformViewMode, next: WaveformViewMode) {
-        if matches!(
-            next,
-            WaveformViewMode::SplitRight
-                | WaveformViewMode::SplitBottom
-                | WaveformViewMode::Floating
-                | WaveformViewMode::Window
-        ) {
+    pub fn enter_mode(&mut self, previous: impl Into<Placement>, next: impl Into<Placement>) {
+        let (previous, next) = (previous.into(), next.into());
+        if next.is_beside() {
             self.prefer_tab_probing = false;
-        } else if next == WaveformViewMode::FullPage {
+        } else if next == Placement::FullPage {
             self.unread_probes = 0;
             self.prefer_tab_probing = false;
-        } else if next == WaveformViewMode::Closed && previous == WaveformViewMode::FullPage {
+        } else if next == Placement::Closed && previous == Placement::FullPage {
             self.prefer_tab_probing = true;
         }
 
@@ -216,9 +211,9 @@ impl WaveformUiState {
     }
 
     /// The side drawer starts open only in the full tab, until the user chooses.
-    pub fn apply_sidebar_default(&mut self, mode: WaveformViewMode) {
+    pub fn apply_sidebar_default(&mut self, mode: impl Into<Placement>) {
         if !self.sidebar_user_overridden {
-            self.show_sidebar = mode == WaveformViewMode::FullPage;
+            self.show_sidebar = mode.into() == Placement::FullPage;
         }
     }
 
@@ -574,7 +569,7 @@ impl WaveformUiState {
     /// Make sure `expr` can be looked at: add it like [`Self::toggle_trace_with_label`],
     /// but keep a trace that is already plotted, switch it on if the legend had it
     /// off, and make its pane the active one.
-    pub(crate) fn add_trace_with_label(&mut self, expr: &str, label: Option<&str>, new_pane: bool) {
+    pub fn add_trace_with_label(&mut self, expr: &str, label: Option<&str>, new_pane: bool) {
         let plotted = self
             .panes
             .iter()

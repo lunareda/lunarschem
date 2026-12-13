@@ -4,11 +4,11 @@
 use egui::{Color32, CornerRadius, RichText, Stroke, Vec2};
 use ferroschem_waveform::{LineStyle, Plot, PlotColor, PlotTheme, ScaleMode, resolve_trace_signal};
 
-use crate::components::menu::menu_button;
-use crate::style::typography::section_heading_style;
-use crate::waveform::dialog::AxisEditDialog;
-use crate::waveform::menus_extras::{show_pane_mode_menu, show_ungroup_bus, show_y_cursor_toggle};
-use crate::waveform::state::{BodeDisplayMode, WaveformPaneConfig, WaveformUiState};
+use crate::controls::menu_button;
+use crate::dialog_state::AxisEditDialog;
+use crate::menus_extras::{show_pane_mode_menu, show_ungroup_bus, show_y_cursor_toggle};
+use crate::state::{BodeDisplayMode, WaveformPaneConfig, WaveformUiState};
+use crate::text::section_heading_style;
 
 /// Which interactive zone of the waveform canvas received a right-click.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,6 +27,7 @@ pub fn show_waveform_context_menu(
     plot: &Plot,
     zone: ContextZone,
 ) {
+    crate::text::ensure_text_styles(ui);
     match zone {
         ContextZone::TraceChip {
             pane_idx,

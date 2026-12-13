@@ -1,17 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Declarative [`PlotSpec`] assembly from [`WaveformUiState`] (Overlay/Stacked/Mag/Phase Bode).
 
-use ferroschem_render::PalettePreset;
 use ferroschem_waveform::{
     LineStyle, MAX_PLOT_DIM, MIN_PLOT_DIM, NoteSpec, PaneMode, PaneSpec, Plot, PlotColor, PlotSpec,
     PlotTheme, TraceSpec, WaveformDataset, resolve_trace_signal, sweep_family, value_at_x,
 };
 
-use crate::style::theme::{UiTheme, UiThemeId};
-use crate::waveform::analysis::{NoteAnchor, real_trace};
-use crate::waveform::interact::PaneMapping;
-use crate::waveform::spec_extras::{family_style, special_pane_spec, y_cursor_spec};
-use crate::waveform::state::{BodeDisplayMode, WaveformUiState};
+use crate::analysis::{NoteAnchor, real_trace};
+use crate::interact::PaneMapping;
+use crate::spec_extras::{family_style, special_pane_spec, y_cursor_spec};
+use crate::state::{BodeDisplayMode, WaveformUiState};
 
 const CORNER_LINE_STYLES: [LineStyle; 3] = [LineStyle::Solid, LineStyle::Dashed, LineStyle::Dotted];
 
@@ -27,26 +25,6 @@ struct ComplexEntry {
     plot_index: Option<usize>,
 }
 
-/// Choose a [`PlotTheme`] matching the active FerroSchem UI chrome theme and canvas palette.
-#[must_use]
-pub const fn plot_theme_for(theme_id: UiThemeId, palette_preset: PalettePreset) -> PlotTheme {
-    // The plot follows the canvas palette, which follows the app theme unless
-    // the user picked a palette, so the plot, canvas and chrome match.
-    match palette_preset {
-        PalettePreset::Paper => PlotTheme::Paper,
-        PalettePreset::LightCad => PlotTheme::Light,
-        PalettePreset::FerroWarm | PalettePreset::Gruvbox => PlotTheme::Warm,
-        PalettePreset::FerroWarmLight => PlotTheme::WarmLight,
-        PalettePreset::DarkIc | PalettePreset::Solarized => {
-            if UiTheme::from_id(theme_id).is_dark {
-                PlotTheme::Dark
-            } else {
-                PlotTheme::Light
-            }
-        }
-    }
-}
-
 /// Build a [`PlotSpec`] for `dataset`'s active plot (and any compatible overlays)
 /// from `state` at pixel size `width × height`.
 #[must_use]
@@ -60,7 +38,7 @@ pub fn build_active_plot_spec(
     build_active_plot_spec_with_map(dataset, state, width, height, theme).map(|(spec, _)| spec)
 }
 
-pub(crate) fn build_active_plot_spec_with_map(
+pub fn build_active_plot_spec_with_map(
     dataset: &WaveformDataset,
     state: &WaveformUiState,
     width: u32,

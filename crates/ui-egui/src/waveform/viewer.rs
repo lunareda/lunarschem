@@ -314,7 +314,13 @@ fn show_plot_body(
     }
 
     if ui_state.waveform_ui.analysis.show_overview {
-        show_overview_strip(&mut ui_state.waveform_ui, ui, theme, layout, dataset);
+        show_overview_strip(
+            &mut ui_state.waveform_ui,
+            ui,
+            &super::wave_chrome(theme),
+            layout,
+            dataset,
+        );
     }
 
     let avail = ui.available_rect_before_wrap();
@@ -334,16 +340,20 @@ fn show_plot_body(
                     Vec2::new(body_w, plot_h),
                     Layout::top_down(Align::Min),
                     |ui| {
-                        let plot_theme = ui_state
-                            .waveform_ui
-                            .theme_choice
-                            .resolve(ui_state.theme_id, ui_state.palette_preset);
+                        let plot_theme =
+                            ui_state
+                                .waveform_ui
+                                .theme_choice
+                                .resolve(super::plot_theme_for(
+                                    ui_state.theme_id,
+                                    ui_state.palette_preset,
+                                ));
                         let canvas_out = paint_waveform_canvas(
                             ui,
                             dataset,
                             &mut ui_state.waveform_ui,
                             plot_theme,
-                            theme,
+                            &super::wave_chrome(theme),
                         );
                         layout.register_rect("waveform.plot", canvas_out.canvas_rect);
                     },
@@ -366,13 +376,16 @@ fn show_plot_body(
                 let plot_theme = ui_state
                     .waveform_ui
                     .theme_choice
-                    .resolve(ui_state.theme_id, ui_state.palette_preset);
+                    .resolve(super::plot_theme_for(
+                        ui_state.theme_id,
+                        ui_state.palette_preset,
+                    ));
                 let canvas_out = paint_waveform_canvas(
                     ui,
                     dataset,
                     &mut ui_state.waveform_ui,
                     plot_theme,
-                    theme,
+                    &super::wave_chrome(theme),
                 );
                 layout.register_rect("waveform.plot", canvas_out.canvas_rect);
             },
@@ -408,7 +421,10 @@ pub(crate) fn export_active_plot_svg(ui_state: &mut FerroSchemUi) {
     let plot_theme = ui_state
         .waveform_ui
         .theme_choice
-        .resolve(ui_state.theme_id, ui_state.palette_preset);
+        .resolve(super::plot_theme_for(
+            ui_state.theme_id,
+            ui_state.palette_preset,
+        ));
     let Some(mut spec) = build_active_plot_spec(
         dataset,
         &every_pane(&ui_state.waveform_ui),
@@ -453,7 +469,10 @@ pub(crate) fn export_active_plot_png(ui_state: &mut FerroSchemUi) {
     let plot_theme = ui_state
         .waveform_ui
         .theme_choice
-        .resolve(ui_state.theme_id, ui_state.palette_preset);
+        .resolve(super::plot_theme_for(
+            ui_state.theme_id,
+            ui_state.palette_preset,
+        ));
     let Some(mut spec) = build_active_plot_spec(
         dataset,
         &every_pane(&ui_state.waveform_ui),

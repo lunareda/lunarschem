@@ -5,19 +5,20 @@
 use egui::ScrollArea;
 use ferroschem_waveform::{PaneMode, Plot, Radix, SignalData};
 
-use crate::components::menu::menu_button;
-use crate::waveform::state::WaveformUiState;
+use crate::controls::menu_button;
+use crate::state::WaveformUiState;
 
 /// Most signals listed in the X-Y menu before it scrolls.
 const XY_MENU_HEIGHT: f32 = 240.0;
 
 /// Entries for a pane: show it as traces, an X-Y plot or logic lanes, its radix and buses.
-pub(crate) fn show_pane_mode_menu(
+pub fn show_pane_mode_menu(
     ui: &mut egui::Ui,
     state: &mut WaveformUiState,
     plot: &Plot,
     pane_idx: usize,
 ) {
+    crate::text::ensure_text_styles(ui);
     let Some(mode) = state.panes.get(pane_idx).map(|p| p.mode.clone()) else {
         return;
     };
@@ -116,7 +117,7 @@ pub(crate) fn show_pane_mode_menu(
 }
 
 /// The toggle for the horizontal cursors.
-pub(crate) fn show_y_cursor_toggle(ui: &mut egui::Ui, state: &mut WaveformUiState) {
+pub fn show_y_cursor_toggle(ui: &mut egui::Ui, state: &mut WaveformUiState) {
     if ui
         .selectable_label(state.extras.y_cursors.is_some(), "Show Horizontal Cursors")
         .clicked()
@@ -127,12 +128,13 @@ pub(crate) fn show_y_cursor_toggle(ui: &mut egui::Ui, state: &mut WaveformUiStat
 }
 
 /// The entry that splits a bus lane back into its bits.
-pub(crate) fn show_ungroup_bus(
+pub fn show_ungroup_bus(
     ui: &mut egui::Ui,
     state: &mut WaveformUiState,
     pane_idx: usize,
     trace_idx: usize,
 ) {
+    crate::text::ensure_text_styles(ui);
     let is_bus = state
         .panes
         .get(pane_idx)

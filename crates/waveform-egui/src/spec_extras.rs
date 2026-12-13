@@ -6,11 +6,11 @@ use ferroschem_waveform::{
     PaneMode, PaneSpec, PlotColor, SweepFamily, ThemePalette, TraceSpec, YCursorSpec,
 };
 
-use crate::waveform::interact::PaneMapping;
-use crate::waveform::state::{WaveformPaneConfig, WaveformUiState};
+use crate::interact::PaneMapping;
+use crate::state::{WaveformPaneConfig, WaveformUiState};
 
 /// The specification of an X-Y or lanes pane, which draws only the active run's traces.
-pub(crate) fn special_pane_spec(pane: &WaveformPaneConfig) -> Option<(PaneSpec, Vec<usize>)> {
+pub fn special_pane_spec(pane: &WaveformPaneConfig) -> Option<(PaneSpec, Vec<usize>)> {
     if pane.mode == PaneMode::Analog {
         return None;
     }
@@ -45,7 +45,7 @@ pub(crate) fn special_pane_spec(pane: &WaveformPaneConfig) -> Option<(PaneSpec, 
 
 /// Colour, label tag and width change of the curve drawn from `plot_index` when the overlaid
 /// runs form a sweep family. Curves other than the picked one are drawn faint.
-pub(crate) fn family_style(
+pub fn family_style(
     family: &SweepFamily,
     palette: &ThemePalette,
     plot_index: usize,
@@ -63,10 +63,7 @@ pub(crate) fn family_style(
 }
 
 /// The horizontal cursors, on the first specification pane drawn for their pane.
-pub(crate) fn y_cursor_spec(
-    state: &WaveformUiState,
-    mappings: &[PaneMapping],
-) -> Option<YCursorSpec> {
+pub fn y_cursor_spec(state: &WaveformUiState, mappings: &[PaneMapping]) -> Option<YCursorSpec> {
     let cursors = state.extras.y_cursors?;
     let pane = mappings
         .iter()

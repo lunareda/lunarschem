@@ -5,10 +5,10 @@
 use egui::{Sense, Stroke, Vec2};
 use ferroschem_waveform::{ScaleMode, WaveformDataset};
 
-use crate::app::types::ShellLayoutSnapshot;
-use crate::style::theme::UiTheme;
-use crate::waveform::analysis::real_trace;
-use crate::waveform::state::WaveformUiState;
+use crate::analysis::real_trace;
+use crate::chrome::ControlSink;
+use crate::chrome::WaveChrome;
+use crate::state::WaveformUiState;
 
 const STRIP_H: f32 = 34.0;
 
@@ -24,13 +24,14 @@ fn from_axis(u: f64, log: bool) -> f64 {
     if log { 10_f64.powf(u) } else { u }
 }
 
-pub(crate) fn show_overview_strip(
+pub fn show_overview_strip(
     wf: &mut WaveformUiState,
     ui: &mut egui::Ui,
-    theme: &UiTheme,
-    layout: &mut ShellLayoutSnapshot,
+    theme: &WaveChrome,
+    layout: &mut dyn ControlSink,
     dataset: &WaveformDataset,
 ) {
+    crate::text::ensure_text_styles(ui);
     let Some(plot) = dataset.plots.get(wf.active_plot_idx) else {
         return;
     };

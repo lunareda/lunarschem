@@ -222,8 +222,9 @@ pub(crate) fn show_drawer_tab(
             show_measurements_drawer(&ui_state.waveform_ui, ui, theme, dataset, drawer_h);
         }
         tab => {
+            let chrome = super::wave_chrome(theme);
             let ctx = TabCtx {
-                theme,
+                theme: &chrome,
                 dataset,
                 width: drawer_w,
                 height: drawer_h,

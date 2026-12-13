@@ -7,22 +7,17 @@
 use egui::{Key, Modifiers};
 use ferroschem_waveform::{Plot, step_sample};
 
-use crate::waveform::analysis::{ActiveCursor, CursorSnap, NoteAnchor, PlotNote};
-use crate::waveform::state::WaveformUiState;
+use crate::analysis::{ActiveCursor, CursorSnap, NoteAnchor, PlotNote};
+use crate::state::WaveformUiState;
 
 /// Shortcut hints shown in tooltips and menus.
-pub(crate) const FIT_KEY: &str = "F";
-pub(crate) const UNDO_ZOOM_KEY: &str = "Backspace";
-pub(crate) const CURSORS_KEY: &str = "C";
-pub(crate) const NUDGE_KEYS: &str = "Left / Right, Shift for 10 samples";
+pub const FIT_KEY: &str = "F";
+pub const UNDO_ZOOM_KEY: &str = "Backspace";
+pub const CURSORS_KEY: &str = "C";
+pub const NUDGE_KEYS: &str = "Left / Right, Shift for 10 samples";
 
 /// Handle the plot's shortcuts. `hovered` is true while the pointer is over the plot.
-pub(crate) fn handle_plot_keys(
-    ui: &egui::Ui,
-    hovered: bool,
-    state: &mut WaveformUiState,
-    plot: &Plot,
-) {
+pub fn handle_plot_keys(ui: &egui::Ui, hovered: bool, state: &mut WaveformUiState, plot: &Plot) {
     if !hovered || ui.ctx().wants_keyboard_input() {
         return;
     }
@@ -67,7 +62,7 @@ pub(crate) fn handle_plot_keys(
 }
 
 /// Move the active cursor by `steps` samples of the plot's X axis.
-pub(crate) fn nudge_cursor(state: &mut WaveformUiState, plot: &Plot, steps: isize) {
+pub fn nudge_cursor(state: &mut WaveformUiState, plot: &Plot, steps: isize) {
     let Some(xs) = plot.x_values() else {
         return;
     };
@@ -86,7 +81,7 @@ pub(crate) fn nudge_cursor(state: &mut WaveformUiState, plot: &Plot, steps: isiz
 }
 
 /// Snap a cursor the user just placed, using the cursor's attached trace or the first visible one.
-pub(crate) fn snap_cursor(state: &mut WaveformUiState, plot: &Plot, label: &str) {
+pub fn snap_cursor(state: &mut WaveformUiState, plot: &Plot, label: &str) {
     let is_a = label == "A";
     state.analysis.active_cursor = if is_a {
         ActiveCursor::A
@@ -120,7 +115,7 @@ pub(crate) fn snap_cursor(state: &mut WaveformUiState, plot: &Plot, label: &str)
 
 /// Place the drafted note at a clicked point. On a trace it sticks to the trace under the pane's
 /// first visible trace; otherwise it stays at the point.
-pub(crate) fn place_note(state: &mut WaveformUiState, pane: usize, ui_pane: usize, x: f64, y: f64) {
+pub fn place_note(state: &mut WaveformUiState, pane: usize, ui_pane: usize, x: f64, y: f64) {
     let text = state.analysis.note_draft.trim().to_owned();
     state.analysis.placing_note = false;
     if text.is_empty() {

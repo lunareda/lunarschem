@@ -7,8 +7,8 @@ use ferroschem_waveform::{
     PlotLayout, WaveformDataset, nearest_polyline, note_at, pane_value_at, sweep_family,
 };
 
-use crate::waveform::interact::{PaintHitRegions, PaneMapping, domain_x_at_screen, to_egui_rect};
-use crate::waveform::state::WaveformUiState;
+use crate::interact::{PaintHitRegions, PaneMapping, domain_x_at_screen, to_egui_rect};
+use crate::state::WaveformUiState;
 
 /// How close, in pixels, the pointer has to be to grab a horizontal cursor.
 const GRAB_PX: f32 = 6.0;
@@ -22,14 +22,14 @@ fn note_metrics(font_size: f32) -> (f32, f32) {
 }
 
 /// The id of the note text editor inside the plot.
-pub(crate) fn note_editor_id(response: &Response) -> Id {
+pub fn note_editor_id(response: &Response) -> Id {
     response.id.with("wf_note_edit")
 }
 
 /// Handle input for the extras before the usual plot input. Returns `true` when the input
 /// was used here and the usual handling should be skipped this frame.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn process_extra_interactions(
+pub fn process_extra_interactions(
     ui: &Ui,
     response: &Response,
     origin: Pos2,
@@ -293,7 +293,7 @@ fn pick_family_curve(
 
 /// Show the in-place editor for the note being edited, over its text. Enter or a click
 /// away keeps the new text; Escape drops it.
-pub(crate) fn show_note_editor(
+pub fn show_note_editor(
     ui: &mut Ui,
     response: &Response,
     origin: Pos2,

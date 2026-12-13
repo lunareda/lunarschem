@@ -258,7 +258,7 @@ impl WaveformAnalysis {
             return x;
         };
         let level = || {
-            crate::waveform::state::parse_si_number(&self.snap_level).or_else(|| {
+            crate::state::parse_si_number(&self.snap_level).or_else(|| {
                 let (lo, hi) = ys
                     .iter()
                     .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), &y| {

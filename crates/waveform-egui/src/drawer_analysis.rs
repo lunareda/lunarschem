@@ -6,17 +6,17 @@ use ferroschem_waveform::{
     MeasureKind, SpectrumWindow, WaveformDataset, evaluate_cursors, format_si,
 };
 
-use crate::app::types::ShellLayoutSnapshot;
-use crate::components::select::Select;
-use crate::style::theme::UiTheme;
-use crate::style::typography::{section_heading_style, small_mono_font_id};
-use crate::waveform::analysis::{ActiveCursor, CursorSnap, MeasureRow, NoteAnchor, real_trace};
-use crate::waveform::export_csv::measurements_csv;
-use crate::waveform::state::WaveformUiState;
+use crate::analysis::{ActiveCursor, CursorSnap, MeasureRow, NoteAnchor, real_trace};
+use crate::chrome::ControlSink;
+use crate::chrome::WaveChrome;
+use crate::controls::Select;
+use crate::export_csv::measurements_csv;
+use crate::state::WaveformUiState;
+use crate::text::{section_heading_style, small_mono_font_id};
 
 /// Shared inputs for the tabs.
-pub(crate) struct TabCtx<'a> {
-    pub theme: &'a UiTheme,
+pub struct TabCtx<'a> {
+    pub theme: &'a WaveChrome,
     pub dataset: &'a WaveformDataset,
     pub width: f32,
     pub height: f32,
@@ -32,7 +32,7 @@ fn trace_names(wf: &WaveformUiState) -> Vec<String> {
     out
 }
 
-fn heading(ui: &mut egui::Ui, theme: &UiTheme, text: &str) {
+fn heading(ui: &mut egui::Ui, theme: &WaveChrome, text: &str) {
     ui.label(
         RichText::new(text)
             .text_style(section_heading_style())
@@ -40,12 +40,13 @@ fn heading(ui: &mut egui::Ui, theme: &UiTheme, text: &str) {
     );
 }
 
-pub(crate) fn show_cursors_tab(
+pub fn show_cursors_tab(
     wf: &mut WaveformUiState,
     ui: &mut egui::Ui,
     ctx: &TabCtx<'_>,
-    layout: &mut ShellLayoutSnapshot,
+    layout: &mut dyn ControlSink,
 ) {
+    crate::text::ensure_text_styles(ui);
     let theme = ctx.theme;
     let mut horizontal = wf.extras.y_cursors.is_some();
     if ui
@@ -79,7 +80,7 @@ pub(crate) fn show_cursors_tab(
     if matches!(wf.analysis.snap, CursorSnap::Rising | CursorSnap::Falling) {
         ui.add(
             egui::TextEdit::singleline(&mut wf.analysis.snap_level)
-                .margin(crate::style::INPUT_MARGIN)
+                .margin(crate::controls::INPUT_MARGIN)
                 .hint_text("Level, blank for mid level")
                 .desired_width(width),
         );
@@ -154,12 +155,13 @@ pub(crate) fn show_cursors_tab(
     layout.register("waveform.cursor_table");
 }
 
-pub(crate) fn show_measure_tab(
+pub fn show_measure_tab(
     wf: &mut WaveformUiState,
     ui: &mut egui::Ui,
     ctx: &TabCtx<'_>,
-    layout: &mut ShellLayoutSnapshot,
+    layout: &mut dyn ControlSink,
 ) {
+    crate::text::ensure_text_styles(ui);
     let theme = ctx.theme;
     let names = trace_names(wf);
     let width = (ctx.width - 16.0).max(80.0);
@@ -286,12 +288,13 @@ pub(crate) fn show_measure_tab(
     layout.register("waveform.measure.table");
 }
 
-pub(crate) fn show_spectrum_tab(
+pub fn show_spectrum_tab(
     wf: &mut WaveformUiState,
     ui: &mut egui::Ui,
     ctx: &TabCtx<'_>,
-    layout: &mut ShellLayoutSnapshot,
+    layout: &mut dyn ControlSink,
 ) {
+    crate::text::ensure_text_styles(ui);
     let theme = ctx.theme;
     let names = trace_names(wf);
     let width = (ctx.width - 16.0).max(80.0);
@@ -404,17 +407,18 @@ pub(crate) fn show_spectrum_tab(
     layout.register("waveform.spectrum.result");
 }
 
-pub(crate) fn show_notes_tab(
+pub fn show_notes_tab(
     wf: &mut WaveformUiState,
     ui: &mut egui::Ui,
     ctx: &TabCtx<'_>,
-    layout: &mut ShellLayoutSnapshot,
+    layout: &mut dyn ControlSink,
 ) {
+    crate::text::ensure_text_styles(ui);
     let theme = ctx.theme;
     let width = (ctx.width - 16.0).max(80.0);
     let edit = ui.add(
         egui::TextEdit::singleline(&mut wf.analysis.note_draft)
-            .margin(crate::style::INPUT_MARGIN)
+            .margin(crate::controls::INPUT_MARGIN)
             .hint_text("Note text")
             .desired_width(width),
     );
@@ -459,7 +463,7 @@ pub(crate) fn show_notes_tab(
                 .unwrap_or_else(|| note.text.clone());
             let field = ui.add(
                 egui::TextEdit::singleline(&mut text)
-                    .margin(crate::style::INPUT_MARGIN)
+                    .margin(crate::controls::INPUT_MARGIN)
                     .desired_width((width - 28.0).max(60.0)),
             );
             if field.changed() {

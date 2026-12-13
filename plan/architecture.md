@@ -2,21 +2,30 @@
 
 ```
 L0 core      canonical domain model (Document, Schematic, Symbol, Pin, LayerRole, Graphics)
-L0 waveform  format-agnostic waveform dataset, measurements, plot layout, SVG/PNG renderer (zero ferroschem-* deps; extract-ready for ferro-eda/ferrowave)
+L0 waveform  format-agnostic waveform dataset, measurements, plot layout, SVG/PNG renderer (FerroWave; zero ferroschem-* deps)
+L0 waveform-raw  bounded Binary+ASCII SPICE .raw reader with streaming and min-max downsampling (FerroWave; depends only on waveform)
 L0 layout-view read-only GDSII / Magic / KLayout .lyrdb readers & bounded display list (ADR 0020; extract-ready for ferrolayout)
 L1 format    pluggable codecs: format::xschem (.sch/.sym), format::native (.fsch/.fsym S-expr)
 L1 netlist   connectivity, SPICE/Verilog/VHDL netlisters operating on L0 core
 L1 render    Camera2d, LayerPalette, symbol expansion, Scene2d, SVG/PNG offscreen rasterizer
-L1 sim       ngspice Binary+ASCII .raw parser, deck prep & sanitization, SimBackend trait (+ native runner, OSDI/OpenVAF)
+L1 sim       deck prep & sanitization, SimBackend trait (+ native runner, OSDI/OpenVAF); re-exports waveform-raw with SimError
 L1 script    pure-Rust sandboxed Tcl (xschemrc/tcleval) & Lua (piccolo, lua(...) + ferroschem.*) + VFS/host traits
 L1 verify    DRC, LVS and extraction through Magic, KLayout and Netgen behind the ToolHost trait (ADR 0020)
 L2 engine    command registry, session, undo, AI-edit grouping + review queue
 L3 mcp       MCP JSON-RPC 2.0 server & localhost control channel (headless, zero UI deps)
 L3 assistant BYOA LLM protocol adapters, SecretStore trait & Sans-I/O tool loop (zero UI deps)
+L3 waveform-egui  the waveform viewer widget: state, plot specs, painting, interaction, saved views (FerroWave; egui + waveform only; only L4 uses it)
 L4 ui-egui   egui/eframe/wgpu shell (Home, floating Browser/Inspector/Assistant, canvas, History)
 apps         ferroschem (desktop), ferroschem-cli (headless + MCP), ferroschem-web (wasm)
 python       ferroschem pure-Python 3.9+ SDK (connect() over control channel, headless() over ferroschem-cli rpc)
 ```
+
+The three FerroWave crates (`waveform`, `waveform-raw`, `waveform-egui`) are moving to their own
+repository, `ferro-eda/ferrowave` (ADR 0023, [the split plan](./ferrowave-split.md)).
+`cargo xtask layers` keeps them apart: they depend only on each other, in that order, never on
+another FerroSchem crate. FerroSchem's `ui-egui` hosts the widget: it maps its theme and canvas
+palette to plot colours, its view modes to the widget's `Placement`, and registers the widget's
+controls in its layout snapshot through `ControlSink`.
 
 ## Canonical Model + Pluggable Format Codecs ([ADR 0002](./adr/0002-canonical-core-and-format-codecs.md), [ADR 0003](./adr/0003-rename-to-ferroschem.md))
 - `L0 core` defines FerroSchem's format-agnostic domain model: semantic layers (`LayerRole`),

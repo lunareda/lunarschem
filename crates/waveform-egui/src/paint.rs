@@ -12,20 +12,20 @@ use ferroschem_waveform::{
     value_at_x,
 };
 
-use crate::components::menu::mark_menu_open;
-use crate::style::theme::UiTheme;
-use crate::style::typography::{panel_title_style, section_heading_style};
-use crate::waveform::interact::{
+use crate::chrome::WaveChrome;
+use crate::controls::mark_menu_open;
+use crate::interact::{
     PaintHitRegions, PaneMapping, detect_context_zone, domain_x_at_screen,
     process_waveform_interactions, to_egui_rect,
 };
-use crate::waveform::interact_extras::{process_extra_interactions, show_note_editor};
-use crate::waveform::keys::handle_plot_keys;
-use crate::waveform::menus::{ContextZone, show_waveform_context_menu};
-use crate::waveform::paint_extras::paint_pane_extras;
-use crate::waveform::spec::build_active_plot_spec_with_map;
-pub use crate::waveform::spec::{build_active_plot_spec, plot_theme_for};
-use crate::waveform::state::WaveformUiState;
+use crate::interact_extras::{process_extra_interactions, show_note_editor};
+use crate::keys::handle_plot_keys;
+use crate::menus::{ContextZone, show_waveform_context_menu};
+use crate::paint_extras::paint_pane_extras;
+pub use crate::spec::build_active_plot_spec;
+use crate::spec::build_active_plot_spec_with_map;
+use crate::state::WaveformUiState;
+use crate::text::{panel_title_style, section_heading_style, style_size};
 
 /// Frame-by-frame output from [`paint_waveform_canvas`].
 #[derive(Debug, Clone, Copy)]
@@ -35,7 +35,7 @@ pub struct WaveformCanvasOutput {
 }
 
 #[inline]
-pub(crate) fn to_color32(c: PlotColor) -> Color32 {
+pub fn to_color32(c: PlotColor) -> Color32 {
     Color32::from_rgba_unmultiplied(c.r, c.g, c.b, c.a)
 }
 
@@ -54,8 +54,9 @@ pub fn paint_waveform_canvas(
     dataset: &WaveformDataset,
     state: &mut WaveformUiState,
     plot_theme: PlotTheme,
-    ui_theme: &UiTheme,
+    ui_theme: &WaveChrome,
 ) -> WaveformCanvasOutput {
+    crate::text::ensure_text_styles(ui);
     let avail = ui.available_rect_before_wrap();
     let rect = Rect::from_min_size(
         avail.min,
@@ -334,9 +335,9 @@ fn paint_layout_into_egui(
     let style = painter.ctx().style();
     // Shared size roles (phase 9): header for the plot title, sub-header for pane titles,
     // label for axes and legend chips.
-    let plot_title_sz = panel_title_style().resolve(&style).size;
-    let plot_pane_title_sz = section_heading_style().resolve(&style).size;
-    let plot_axis_sz = egui::TextStyle::Small.resolve(&style).size;
+    let plot_axis_sz = style_size(&style, &egui::TextStyle::Small, 11.0);
+    let plot_title_sz = style_size(&style, &panel_title_style(), plot_axis_sz * 1.3);
+    let plot_pane_title_sz = style_size(&style, &section_heading_style(), plot_axis_sz * 1.2);
     let plot_chip_sz = plot_axis_sz;
 
     let pal = layout.palette;

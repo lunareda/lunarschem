@@ -9,8 +9,8 @@ use ferroschem_waveform::{LineStyle, PaneMode, Plot, PlotColor};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::waveform::analysis::{CursorSnap, MeasureRow, PlotNote, SpectrumSettings};
-use crate::waveform::state::{WaveformPaneConfig, WaveformTraceConfig, WaveformUiState};
+use crate::analysis::{CursorSnap, MeasureRow, PlotNote, SpectrumSettings};
+use crate::state::{WaveformPaneConfig, WaveformTraceConfig, WaveformUiState};
 
 /// How many designs keep a saved view.
 pub const MAX_SAVED_VIEWS: usize = 20;
@@ -223,7 +223,7 @@ impl WaveformView {
         wf.extras.y_cursors = self
             .y_cursors
             .filter(|(pane, _, _)| *pane < wf.panes.len())
-            .map(|(ui_pane, a, b)| crate::waveform::extras::YCursors { ui_pane, a, b });
+            .map(|(ui_pane, a, b)| crate::extras::YCursors { ui_pane, a, b });
     }
 }
 
