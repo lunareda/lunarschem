@@ -5,7 +5,8 @@
 //! the ports are declared, which is the order a symbol made from the module lists its pins in.
 //! Verilator binds in the order of the headers it generates for ngspice, which can differ, so
 //! the netlister notes each block's ports in a comment before its line and the session puts
-//! the nodes in the simulator's order once the block is built.
+//! the nodes in the simulator's order once the block is built. Some GHDL builds take each bus
+//! low bit first, so a block built with one has each bus reversed in place as well.
 
 /// The comment the netlister writes before each block line, naming its ports by direction in
 /// the order the line lists their nodes: `* ferro-cosim-ports <module> in=a:1,b:4 out=y:1 inout=`.
@@ -140,6 +141,69 @@ pub fn apply_cosim_port_order(
     Ok(out)
 }
 
+/// Reverse the bits of each multi-bit port of the blocks whose simulator takes a bus low bit
+/// first. The netlister lists a port's nodes high bit first; `reversed_for` gives, for a
+/// module, whether its inputs, outputs and inouts need the other way, or `None` to keep the
+/// line. Ports keep their places, so [`apply_cosim_port_order`] can follow.
+///
+/// # Errors
+/// A marked block line that cannot be read, or whose node count does not match its ports.
+pub fn apply_cosim_bit_order(
+    deck: &str,
+    mut reversed_for: impl FnMut(&str) -> Option<[bool; 3]>,
+) -> Result<String, String> {
+    let mut out = String::with_capacity(deck.len());
+    let mut pending: Option<PortsComment> = None;
+    for line in deck.split_inclusive('\n') {
+        let body = line.trim_end_matches(['\n', '\r']);
+        let ending = line.get(body.len()..).unwrap_or("");
+        if let Some(rest) = body.strip_prefix(COSIM_PORTS_COMMENT) {
+            pending = parse_ports_comment(rest);
+            out.push_str(line);
+            continue;
+        }
+        let Some((module, declared)) = pending.take() else {
+            out.push_str(line);
+            continue;
+        };
+        let Some(reversed) = reversed_for(&module).filter(|r| r.iter().any(|b| *b)) else {
+            out.push_str(line);
+            continue;
+        };
+        let Some((name, groups, tail)) = split_block_line(body) else {
+            return Err(format!("the line for a `{module}` block cannot be read"));
+        };
+        let mut rendered: Vec<String> = Vec::with_capacity(3);
+        for ((nodes, ports), flip) in groups.iter().zip(declared.iter()).zip(reversed.iter()) {
+            let total: usize = ports.iter().map(|(_, w)| *w).sum();
+            if total != nodes.len() {
+                return Err(format!(
+                    "block `{name}` lists {} nodes for {total} bits",
+                    nodes.len()
+                ));
+            }
+            let mut placed: Vec<String> = Vec::with_capacity(nodes.len());
+            let mut at = 0usize;
+            for (_, width) in ports {
+                let chunk = nodes.get(at..at + width).unwrap_or(&[]);
+                if *flip {
+                    placed.extend(chunk.iter().rev().cloned());
+                } else {
+                    placed.extend(chunk.iter().cloned());
+                }
+                at += width;
+            }
+            rendered.push(if placed.is_empty() {
+                "null".to_owned()
+            } else {
+                format!("[{}]", placed.join(" "))
+            });
+        }
+        out.push_str(&format!("{name} {} {tail}{ending}", rendered.join(" ")));
+    }
+    Ok(out)
+}
+
 /// A block's module name and its pins (name and width) for inputs, outputs and inouts, as read
 /// from its ports comment.
 type PortsComment = (String, [Vec<(String, usize)>; 3]);
@@ -266,6 +330,33 @@ mod tests {
                 AU1 [c] [c2 c1 c0 dn] null ferro_cosim_sar\n"
             )
         );
+    }
+
+    #[test]
+    fn a_low_bit_first_block_gets_each_bus_reversed_in_place() {
+        let deck = "* ferro-cosim-ports counter in=clk:1,load:2 out=q:4,done:1 inout=\n\
+                    AU1 [c l1 l0] [q3 q2 q1 q0 dn] null ferro_cosim_counter\n";
+        let outputs_only = apply_cosim_bit_order(deck, |_| Some([false, true, false]));
+        assert_eq!(
+            outputs_only.as_deref(),
+            Ok(
+                "* ferro-cosim-ports counter in=clk:1,load:2 out=q:4,done:1 inout=\n\
+                AU1 [c l1 l0] [q0 q1 q2 q3 dn] null ferro_cosim_counter\n"
+            )
+        );
+        let both = apply_cosim_bit_order(deck, |_| Some([true, true, true]));
+        assert_eq!(
+            both.as_deref(),
+            Ok(
+                "* ferro-cosim-ports counter in=clk:1,load:2 out=q:4,done:1 inout=\n\
+                AU1 [c l0 l1] [q0 q1 q2 q3 dn] null ferro_cosim_counter\n"
+            )
+        );
+        assert_eq!(
+            apply_cosim_bit_order(deck, |_| Some([false; 3])).as_deref(),
+            Ok(deck)
+        );
+        assert_eq!(apply_cosim_bit_order(PLL, |_| None).as_deref(), Ok(PLL));
     }
 
     #[test]

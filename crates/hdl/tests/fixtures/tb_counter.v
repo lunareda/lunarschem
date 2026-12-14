@@ -7,7 +7,7 @@ module tb_counter;
   reg en = 1'b1;
   wire [3:0] q;
 
-  counter #(.WIDTH(4)) dut (.clk(clk), .rst(rst), .en(en), .q(q));
+  counter dut (.clk(clk), .rst(rst), .en(en), .q(q));
 
   always #5 clk = ~clk;
 

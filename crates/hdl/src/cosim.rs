@@ -39,6 +39,15 @@ pub struct CosimLibrary {
     /// ports are declared in. Verilator's binding follows the headers it generates.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ports: Option<CosimPorts>,
+    /// Whether the block's simulator takes each multi-bit input, output and inout port low bit
+    /// first, where FerroSchem writes buses high bit first. Some GHDL builds do, and which ones
+    /// is found by running a small check block.
+    #[serde(default, skip_serializing_if = "plain_bit_order")]
+    pub reversed_bits: [bool; 3],
+}
+
+fn plain_bit_order(reversed: &[bool; 3]) -> bool {
+    !reversed.iter().any(|b| *b)
 }
 
 /// One port of a built block, as its simulator binds it.
@@ -269,6 +278,7 @@ mod tests {
                 cache_hit: false,
                 log: String::new(),
                 ports: None,
+                reversed_bits: [false; 3],
             })
         }
     }

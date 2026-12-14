@@ -5,7 +5,7 @@
 
 use ferroschem_engine::Session;
 use ferroschem_hdl::Simulator;
-use ferroschem_hdl::native::native_backends;
+use ferroschem_hdl::native::{native_backends, skip_live_check};
 use serde_json::{Value, json};
 
 const COUNTER_V: &str = include_str!("../../hdl/tests/fixtures/counter.v");
@@ -152,7 +152,7 @@ fn a_testbench_run_loads_its_waveform_as_the_results() -> TestResult {
             "{missing}"
         );
     } else {
-        eprintln!("skipping the Icarus run: not installed");
+        skip_live_check("Icarus Verilog is not installed", false)?;
     }
     if found(Simulator::Ghdl) {
         let vhdl = json!([
@@ -163,7 +163,7 @@ fn a_testbench_run_loads_its_waveform_as_the_results() -> TestResult {
         assert_eq!(run["ok"], true, "{run}");
         assert_eq!(run["loaded"]["plots"].as_array().map(Vec::len), Some(2));
     } else {
-        eprintln!("skipping the GHDL run: not installed");
+        skip_live_check("GHDL is not installed", false)?;
     }
     Ok(())
 }
@@ -171,7 +171,7 @@ fn a_testbench_run_loads_its_waveform_as_the_results() -> TestResult {
 #[test]
 fn a_project_folder_is_read_through_its_digital_settings() -> TestResult {
     if !found(Simulator::Icarus) {
-        eprintln!("skipping: Icarus Verilog is not installed");
+        skip_live_check("Icarus Verilog is not installed", false)?;
         return Ok(());
     }
     let root = std::env::temp_dir().join(format!("ferroschem-hdl-project-{}", std::process::id()));

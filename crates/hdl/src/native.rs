@@ -52,6 +52,26 @@ pub fn native_backends() -> Vec<Arc<dyn HdlBackend>> {
     ]
 }
 
+/// The environment variable that makes a live check fail when its tools are missing.
+pub const REQUIRE_TOOLS_ENV: &str = "FERROSCHEM_REQUIRE_TOOLS";
+
+/// For tests that run the installed tools. A check that cannot run here is skipped with a
+/// notice that it did not pass, unless `FERROSCHEM_REQUIRE_TOOLS` is set to anything but empty
+/// or `0`, or `required` is true; then it is an error, so a machine meant to have the tools
+/// cannot read a missing one as a pass.
+pub fn skip_live_check(reason: &str, required: bool) -> Result<(), HdlError> {
+    let by_env = std::env::var_os(REQUIRE_TOOLS_ENV).is_some_and(|v| !v.is_empty() && v != "0");
+    if required || by_env {
+        return Err(HdlError::NotSupported(format!(
+            "this live check must run here but cannot: {reason}"
+        )));
+    }
+    eprintln!(
+        "SKIPPED, not passed: {reason}. Set {REQUIRE_TOOLS_ENV}=1 to make a missing tool fail"
+    );
+    Ok(())
+}
+
 /// The program named by environment variable `var`, else `name` on `PATH`.
 pub(crate) fn program(var: &str, name: &str) -> PathBuf {
     std::env::var_os(var)

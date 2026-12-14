@@ -49,7 +49,8 @@ spaced times; the PLL and the oscillator compare what they are for (edges, perio
 than raw points, since two runs of an oscillator drift apart by a fraction of a step.
 
 The tests skip when ngspice or a simulator that can build blocks is missing, so `cargo test` stays
-green on any machine. Which simulator runs follows the order of chapter 88: Icarus when ngspice
+green on any machine. A skip says so on the test's output; set `FERROSCHEM_REQUIRE_TOOLS=1` to make
+it fail instead. Which simulator runs follows the order of chapter 88: Icarus when ngspice
 has `ivlng`, else Verilator.
 
 ## 3. What the run by hand taught
@@ -182,7 +183,14 @@ SAR ADC or the PLL, whose block depends on what the analog side answers.
 
 ## 7. Still open
 
-- The VHDL counting check needs a machine where GHDL blocks change their outputs (chapter 88).
-- A gate-level block from each PDK's standard cell models needs the PDKs, which this machine does
-  not have.
+- The VHDL counting check needs GHDL 5.0 or newer. GHDL 4.1 cannot host a block in ngspice at all
+  (chapter 88), and FerroSchem now says so instead of running a block that never changes. GHDL 5.1.1
+  and a 7.0 development build take buses low bit first; a check block now finds the order each
+  GHDL uses and the block line follows it. The counting check still has to be run with a real
+  GHDL on another machine.
+- A gate-level counter passed on each PDK's standard cell models (run on another machine, since
+  this one cannot fetch the PDKs). That run found that a generated symbol left out the cell model
+  files, now fixed (chapter 87); that the counter testbench set a width a synthesized netlist
+  lacks, now dropped; and that the GF180 models need `FUNCTIONAL` defined, which goes in the
+  project's digital defines.
 - The desktop app and the web build have not been checked by hand with these designs.

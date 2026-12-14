@@ -5,7 +5,7 @@
 
 use ferroschem_engine::Session;
 use ferroschem_hdl::Simulator;
-use ferroschem_hdl::native::native_backends;
+use ferroschem_hdl::native::{native_backends, skip_live_check};
 use serde_json::{Value, json};
 
 const COUNTER_V: &str = include_str!("../../hdl/tests/fixtures/counter.v");
@@ -127,7 +127,7 @@ fn a_schematic_of_blocks_runs() -> TestResult {
         .iter()
         .any(|b| b.simulator() == Simulator::Icarus && b.version().is_ok());
     if !icarus {
-        eprintln!("skipping: Icarus Verilog is not installed");
+        skip_live_check("Icarus Verilog is not installed", false)?;
         return Ok(());
     }
     let mut s = schematic_session()?;
@@ -150,7 +150,7 @@ fn a_schematic_of_vhdl_blocks_runs_with_ghdl() -> TestResult {
         .iter()
         .any(|b| b.simulator() == Simulator::Ghdl && b.version().is_ok());
     if !ghdl {
-        eprintln!("skipping: GHDL is not installed");
+        skip_live_check("GHDL is not installed", false)?;
         return Ok(());
     }
     let vhdl_files = json!([
@@ -185,5 +185,41 @@ fn a_schematic_of_vhdl_blocks_runs_with_ghdl() -> TestResult {
     )?;
     assert_eq!(run["ok"], true, "{run}");
     assert_eq!(run["simulator"], "ghdl", "{run}");
+    Ok(())
+}
+
+/// A gate-level netlist's symbol names the cell models and the primitives they use, and leaves
+/// out a testbench and an unrelated module.
+#[test]
+fn a_gate_level_block_names_its_cell_models() -> TestResult {
+    let mut s = Session::new();
+    let netlist =
+        "module counter_gl (input clk, output q);\n  cell_dff u0 (.CLK(clk), .Q(q));\nendmodule\n";
+    let cells = "// cell_inv is unused here\nmodule cell_dff (input CLK, output Q);\n  udp_dff$P p0 (Q, CLK);\nendmodule\nmodule cell_inv (input A, output Y);\nendmodule\n";
+    let prims = "primitive udp_dff$P (output reg Q, input CLK);\n  table r : ? : 1; endtable\nendprimitive\n";
+    let tb = "module tb; reg clk; counter_gl dut(.clk(clk)); endmodule\n";
+    let other = "module unrelated (input a, output y); endmodule\n";
+    let out = s.execute(
+        "hdl.symbol.generate",
+        &json!({ "files": [
+            { "path": "gl/counter_gl.v", "text": netlist },
+            { "path": "tb/tb.v", "text": tb },
+            { "path": "cells/cells.v", "text": cells },
+            { "path": "cells/primitives.v", "text": prims },
+            { "path": "rtl/unrelated.v", "text": other },
+        ], "module": "counter_gl" }),
+    )?;
+    assert_eq!(
+        out["sources"],
+        json!(["gl/counter_gl.v", "cells/cells.v", "cells/primitives.v"]),
+        "{out}"
+    );
+    let fsym = out["fsym"].as_str().unwrap_or_default();
+    assert!(
+        fsym.contains(
+            "(prop \"hdl_sources\" \"gl/counter_gl.v cells/cells.v cells/primitives.v\")"
+        ),
+        "{fsym}"
+    );
     Ok(())
 }
