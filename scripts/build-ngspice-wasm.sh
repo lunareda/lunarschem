@@ -204,11 +204,14 @@ CONFIGURE_FLAGS=(
 
 if [[ ! -f "${OBJ_DIR}/Makefile" ]]; then
   echo "Configuring ngspice-${NGSPICE_VERSION} with emconfigure ..."
+  # A main module that loads side modules is linked as position-independent code, so every
+  # object in it needs -fPIC (CXXFLAGS covers the C++ device models).
   (
     cd "${OBJ_DIR}"
     emconfigure "${SRC_DIR}/configure" \
       "${CONFIGURE_FLAGS[@]}" \
-      CFLAGS="-O2"
+      CFLAGS="-O2 -fPIC" \
+      CXXFLAGS="-O2 -fPIC"
   )
 fi
 
