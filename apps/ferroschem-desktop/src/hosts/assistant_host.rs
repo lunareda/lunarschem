@@ -347,6 +347,13 @@ impl DesktopAssistantHost {
             .prompt(text)
     }
 
+    pub(crate) fn agent_set_model(&mut self, model_id: &str) -> Result<(), String> {
+        self.agent
+            .as_mut()
+            .ok_or_else(|| "the coding assistant is not running".to_owned())?
+            .set_model(model_id)
+    }
+
     pub(crate) fn agent_cancel(&mut self) {
         if let Some(agent) = self.agent.as_mut() {
             agent.cancel();

@@ -298,7 +298,7 @@ fn provider_details(
                     _ => None,
                 });
             let text = hint.map_or_else(
-                || "Picking it in the chat panel starts it. It brings its own models, so it has no model list here.".to_owned(),
+                || "Picking it in the chat panel starts it. It brings its own models: the chat panel's model picker lists the ones it offers and switches between them.".to_owned(),
                 |hint| format!("To connect it: {hint}"),
             );
             ui.label(RichText::new(text).small().color(theme.text_muted));

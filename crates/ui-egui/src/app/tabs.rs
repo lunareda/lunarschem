@@ -93,6 +93,10 @@ pub enum PlatformRequest {
     },
     /// Send a prompt to the running coding assistant.
     AssistantAgentPrompt { text: String },
+    /// Ask the running coding assistant to use `model_id`, one of the models
+    /// it offered. Before its session is open the host remembers the pick and
+    /// applies it once the session opens. Desktop only.
+    AssistantAgentSetModel { model_id: String },
     /// Stop the coding assistant's current answer.
     AssistantAgentCancel,
     /// Answer the coding assistant's permission question; `None` refuses.

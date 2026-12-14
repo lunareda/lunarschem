@@ -302,6 +302,29 @@ impl AiSettings {
         }
         self.repair_active();
     }
+
+    /// Keep the models coding assistant `assistant_id` offered and the one it
+    /// uses (`current`) in its `assistant.<id>` provider, so the chat panel and
+    /// Preferences show them after a restart and the next start asks for the
+    /// same model. Without a `current`, a picked model the list no longer has
+    /// is cleared. Does nothing when there is no such provider.
+    pub fn record_assistant_models(
+        &mut self,
+        assistant_id: &str,
+        models: &[String],
+        current: Option<&str>,
+    ) {
+        let id = format!("assistant.{assistant_id}");
+        let Some(provider) = self.provider_mut(&id).filter(|p| p.is_coding_assistant()) else {
+            return;
+        };
+        provider.models = models.to_vec();
+        match current {
+            Some(current) => current.clone_into(&mut provider.model),
+            None if !models.contains(&provider.model) => provider.model.clear(),
+            None => {}
+        }
+    }
 }
 
 #[cfg(test)]

@@ -20,7 +20,7 @@ use serde_json::json;
 use crate::app::FerroSchemUi;
 use crate::app::tabs::PlatformRequest;
 use crate::app::types::ShellLayoutSnapshot;
-use crate::assistant::agent::{AgentUiState, show_agent_conversation};
+use crate::assistant::agent::{AgentUiState, show_agent_conversation, show_agent_model_picker};
 use crate::assistant::bubbles::{
     BubbleStyle, answer_bubble, footer_button, tool_line, user_bubble,
 };
@@ -646,11 +646,7 @@ fn show_picker_row(
             return;
         };
         if provider.is_coding_assistant() {
-            ui.label(
-                RichText::new("brings its own models")
-                    .small()
-                    .color(theme.text_muted),
-            );
+            show_agent_model_picker(ui_state, ui, theme, layout, &provider);
             return;
         }
         let choices = provider.model_choices();

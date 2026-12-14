@@ -504,7 +504,8 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
             // Coding assistants run as programs on the user's computer; the
             // browser cannot start one, and the panel shows no Start button.
             PlatformRequest::AssistantAgentStart { .. }
-            | PlatformRequest::AssistantAgentPrompt { .. } => {
+            | PlatformRequest::AssistantAgentPrompt { .. }
+            | PlatformRequest::AssistantAgentSetModel { .. } => {
                 ui.handle_agent_events(vec![ferroschem_assistant::acp::AcpEvent::Stopped(
                     "coding assistants run only in the desktop app".to_owned(),
                 )]);

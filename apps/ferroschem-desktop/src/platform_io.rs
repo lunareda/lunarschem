@@ -455,6 +455,12 @@ pub(crate) fn process_platform_requests_with_env(
                 }
                 Ok(())
             }
+            PlatformRequest::AssistantAgentSetModel { model_id } => {
+                if let Err(err) = assistant_host.agent_set_model(&model_id) {
+                    ui.handle_agent_events(vec![AcpEvent::ModelSwitchFailed(err)]);
+                }
+                Ok(())
+            }
             PlatformRequest::AssistantAgentCancel => {
                 assistant_host.agent_cancel();
                 Ok(())
