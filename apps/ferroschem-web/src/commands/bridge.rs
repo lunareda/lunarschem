@@ -609,6 +609,19 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
                     bytes,
                 );
             }
+            PlatformRequest::ChatStore(request) => {
+                hosts.storage.handle_chat_request(ui, request);
+            }
+            PlatformRequest::ExportChatMarkdown {
+                suggested_name,
+                text,
+            } => {
+                hosts.file.dispatch_download_bytes(
+                    suggested_name,
+                    "text/markdown".to_owned(),
+                    text.into_bytes(),
+                );
+            }
             PlatformRequest::ExportPlotImage {
                 suggested_name,
                 mime,

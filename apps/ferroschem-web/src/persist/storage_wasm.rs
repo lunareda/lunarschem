@@ -97,6 +97,24 @@ impl WebStorageBackend for IndexedDbBackend {
             }
         });
     }
+
+    fn load_key(&self, key: String, channel: WebStorageChannel) {
+        spawn_local(async move {
+            match run_get(&key).await {
+                Ok(value) => channel.push_event(WebStorageEvent::KeyLoaded { key, value }),
+                Err(err) => {
+                    // Answered all the same, so nothing waits on it for ever.
+                    channel.push_event(WebStorageEvent::KeyLoaded {
+                        key: key.clone(),
+                        value: None,
+                    });
+                    channel.push_event(WebStorageEvent::Error(format!(
+                        "offline storage read `{key}` failed: {err}"
+                    )));
+                }
+            }
+        });
+    }
 }
 
 async fn open_database() -> Result<IdbDatabase, String> {

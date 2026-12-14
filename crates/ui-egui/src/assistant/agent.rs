@@ -63,6 +63,9 @@ pub struct AgentSession {
     pub permissions: VecDeque<PermissionAsk>,
     /// Why the session ended, once it has.
     pub ended: Option<String>,
+    /// Lines dropped from the front to keep the transcript short, so a line's
+    /// place in the whole conversation is `dropped` plus its index.
+    pub dropped: usize,
 }
 
 /// Panel state for coding assistants.
@@ -88,6 +91,7 @@ impl AgentSession {
     fn push(&mut self, line: AgentLine) {
         if self.transcript.len() >= MAX_TRANSCRIPT_LINES {
             self.transcript.remove(0);
+            self.dropped = self.dropped.saturating_add(1);
         }
         self.transcript.push(line);
     }
@@ -197,6 +201,7 @@ impl FerroSchemUi {
             return false;
         };
         self.end_coding_assistant();
+        self.start_new_saved_chat();
         let working_dir = self.source_path.as_deref().and_then(parent_folder);
         let mut session = AgentSession {
             assistant_id: found_id.clone(),
@@ -207,6 +212,7 @@ impl FerroSchemUi {
             transcript: Vec::new(),
             permissions: VecDeque::new(),
             ended: None,
+            dropped: 0,
         };
         session.push(AgentLine::Note(format!("Starting {found_name}...")));
         self.assistant.agent.session = Some(session);

@@ -24,6 +24,8 @@ use crate::assistant::agent::{AgentUiState, show_agent_conversation};
 use crate::assistant::bubbles::{
     BubbleStyle, answer_bubble, footer_button, tool_line, user_bubble,
 };
+use crate::assistant::history::ChatHistoryUiState;
+use crate::assistant::history_view::{show_history, show_saved_transcript};
 use crate::assistant::local_tools::LocalToolsUiState;
 use crate::assistant::proposal_diff::show_pending_proposals;
 use crate::components::panel::{PanelFrame, PanelId, PanelView, SlotRoom, slots_fit_header};
@@ -61,6 +63,8 @@ pub struct AssistantUiState {
     pub(crate) loaded_slots: BTreeSet<String>,
     /// Last prompt sent to a model, for Retry.
     pub last_prompt: Option<String>,
+    /// Saved chats and the History view.
+    pub history: ChatHistoryUiState,
 }
 
 impl Default for AssistantUiState {
@@ -84,6 +88,7 @@ impl Default for AssistantUiState {
             models_drafts: BTreeMap::new(),
             loaded_slots: BTreeSet::new(),
             last_prompt: None,
+            history: ChatHistoryUiState::default(),
         }
     }
 }
@@ -280,6 +285,7 @@ impl FerroSchemUi {
         self.assistant.in_flight_request_id = None;
         self.assistant.last_error = None;
         self.assistant.status_note = None;
+        self.start_new_saved_chat();
     }
 
     /// Deliver an [`HttpResponse`] (or transport error) for an earlier
@@ -452,7 +458,7 @@ fn caption(ui_state: &FerroSchemUi) -> String {
 
 /// Room the header needs before it can take this panel's slots.
 const SLOT_ROOM: SlotRoom = SlotRoom {
-    ems: 24.0,
+    ems: 30.0,
     points: 60.0,
 };
 
@@ -494,6 +500,14 @@ fn panel_actions(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFram
             .session
             .as_ref()
             .is_some_and(|s| !s.transcript.is_empty());
+    let history = ui
+        .selectable_label(ui_state.assistant.history.open, "History")
+        .on_hover_text("Saved chats: open, search, export or delete them");
+    frame.layout.register_rect("ai.chat.history", history.rect);
+    if history.clicked() {
+        ui_state.toggle_chat_history();
+    }
+    let has_chat = has_chat || ui_state.assistant.history.viewing.is_some();
     let new_chat = ui
         .add_enabled(has_chat || busy, egui::Button::new("New chat"))
         .on_hover_text("Start over with an empty conversation");
@@ -567,7 +581,11 @@ fn show_conversation(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut Panel
                 show_pending_proposals(ui_state, ui, theme, layout);
                 ui.separator();
             }
-            if ui_state.assistant.agent.session.is_some() {
+            if ui_state.assistant.history.open {
+                show_history(ui_state, ui, theme, layout);
+            } else if ui_state.assistant.history.viewing.is_some() {
+                show_saved_transcript(ui_state, ui, theme, layout);
+            } else if ui_state.assistant.agent.session.is_some() {
                 show_agent_conversation(ui_state, ui, theme, layout);
             } else {
                 show_chat_messages(ui_state, ui, theme, layout);

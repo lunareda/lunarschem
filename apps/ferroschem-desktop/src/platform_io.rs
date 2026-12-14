@@ -58,6 +58,10 @@ pub(crate) trait FileDialogProvider {
     fn pick_open_layout(&self) -> Option<PathBuf> {
         None
     }
+    /// Where to save a chat exported as Markdown.
+    fn pick_save_markdown(&self, _suggested_name: &str) -> Option<PathBuf> {
+        None
+    }
 }
 
 /// Production desktop file-picker implementation backed by `rfd` (MIT).
@@ -184,6 +188,14 @@ impl FileDialogProvider for NativeFileDialogs {
             .set_title("Open Layout")
             .add_filter("Layouts", &["gds", "gds2", "gdsii", "mag"])
             .pick_file()
+    }
+
+    fn pick_save_markdown(&self, suggested_name: &str) -> Option<PathBuf> {
+        rfd::FileDialog::new()
+            .set_title("Export Chat")
+            .set_file_name(suggested_name)
+            .add_filter("Markdown", &["md"])
+            .save_file()
     }
 }
 
@@ -458,6 +470,17 @@ pub(crate) fn process_platform_requests_with_env(
                 assistant_host.stop_agent();
                 Ok(())
             }
+            PlatformRequest::ChatStore(request) => {
+                crate::hosts::chat_host::handle_chat_request(ui, request);
+                Ok(())
+            }
+            PlatformRequest::ExportChatMarkdown {
+                suggested_name,
+                text,
+            } => match dialogs.pick_save_markdown(&suggested_name) {
+                Some(path) => write_output_file(&path, text.as_bytes()),
+                None => Ok(()),
+            },
             PlatformRequest::AssistantSecretLoad { slot } => {
                 match assistant_host.load_secret(&slot) {
                     Ok(secret) => ui.set_assistant_secret_loaded(&slot, secret),

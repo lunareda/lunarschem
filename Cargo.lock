@@ -1131,6 +1131,7 @@ name = "ferroschem-assistant"
 version = "0.1.0"
 dependencies = [
  "ferroschem-engine",
+ "regex-lite",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

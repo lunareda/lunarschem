@@ -109,6 +109,33 @@ impl AssistantSession {
         self.active_turn = None;
     }
 
+    /// Replace the conversation with a saved one, so it can go on.
+    ///
+    /// A saved chat may hold a turn cut short (the app closed while a model
+    /// was answering): tool calls with no results after them. A provider
+    /// refuses a conversation with such calls, so they are left out.
+    pub fn restore_messages(&mut self, messages: Vec<ChatMessage>) {
+        let mut kept: Vec<ChatMessage> = Vec::with_capacity(messages.len());
+        let mut iter = messages.into_iter().peekable();
+        while let Some(mut message) = iter.next() {
+            let answered = iter
+                .peek()
+                .is_some_and(|next| next.role == crate::protocol::Role::Tool);
+            if message.role == crate::protocol::Role::Assistant
+                && !message.tool_calls.is_empty()
+                && !answered
+            {
+                message.tool_calls.clear();
+                if message.text.trim().is_empty() {
+                    continue;
+                }
+            }
+            kept.push(message);
+        }
+        self.messages = kept;
+        self.active_turn = None;
+    }
+
     /// Sans-I/O entry point: validate config, append the user prompt, and build
     /// the first [`HttpRequest`] for the host transport to dispatch.
     pub fn begin_user_turn(

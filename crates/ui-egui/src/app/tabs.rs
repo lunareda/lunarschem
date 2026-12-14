@@ -9,6 +9,7 @@
 
 use std::mem;
 
+use ferroschem_assistant::chats::ChatStoreRequest;
 use ferroschem_assistant::{HttpRequest, SecretString};
 use ferroschem_core::{Document, Symbol, SymbolResolver};
 use ferroschem_engine::{EntryId, Session};
@@ -101,6 +102,16 @@ pub enum PlatformRequest {
     },
     /// End the coding assistant session and stop its process.
     AssistantAgentStop,
+    /// Save, list, read or delete saved AI chats. The host answers a list with
+    /// [`FerroSchemUi::deliver_chat_list`], a read with
+    /// [`FerroSchemUi::deliver_saved_chat`] and a failure with
+    /// [`FerroSchemUi::chat_store_failed`].
+    ChatStore(ChatStoreRequest),
+    /// Save or download a saved chat exported as Markdown.
+    ExportChatMarkdown {
+        suggested_name: String,
+        text: String,
+    },
     /// Run a prepared SPICE deck asynchronously on the host's `ngspice` backend.
     RunSimulation {
         run_id: u64,

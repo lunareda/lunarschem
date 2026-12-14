@@ -14,6 +14,7 @@
 )]
 
 pub mod acp;
+pub mod chats;
 pub mod config;
 pub mod controller;
 pub mod local;
