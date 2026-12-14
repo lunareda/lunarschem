@@ -366,7 +366,11 @@ fn schematic_catalog() -> Vec<CommandMeta> {
             params_schema: json!({
                 "type": "object",
                 "required": ["name", "text"],
-                "properties": { "name": { "type": "string" }, "text": { "type": "string" } }
+                "properties": {
+                    "name": { "type": "string" },
+                    "text": { "type": "string" },
+                    "unsaved": { "type": "boolean" }
+                }
             }),
         },
         CommandMeta {

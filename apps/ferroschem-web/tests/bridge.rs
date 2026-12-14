@@ -1178,6 +1178,51 @@ fn an_imported_raw_file_goes_to_the_tab_that_asked() -> Result<(), String> {
 }
 
 #[test]
+fn the_bridge_opens_vcd_and_fst_files_like_the_open_dialog() -> Result<(), String> {
+    const VCD: &[u8] = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../crates/engine/tests/fixtures/digital/counter.vcd"
+    ));
+    const FST: &[u8] = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../crates/engine/tests/fixtures/digital/counter.fst"
+    ));
+    let b64 = ferroschem_engine::base64::encode;
+    let mut ui = FerroSchemUi::new();
+    let mut hosts = WebHosts::new();
+    let mut send = |ui: &mut FerroSchemUi, params: Value| {
+        apply_bridge_command(ui, &mut hosts, true, "import_waveforms", &params)
+    };
+
+    send(
+        &mut ui,
+        json!({ "name": "counter.vcd", "bytes_base64": b64(VCD) }),
+    )?;
+    assert_eq!(ui.last_error(), None);
+    let lanes: Vec<String> = ui
+        .waveform_ui
+        .panes
+        .iter()
+        .flat_map(|p| p.traces.iter().map(|t| t.expr.clone()))
+        .collect();
+    assert!(lanes.iter().any(|e| e == "tb.clk"), "{lanes:?}");
+    assert!(lanes.iter().any(|e| e == "tb.ramp"), "{lanes:?}");
+
+    send(
+        &mut ui,
+        json!({ "name": "counter.fst", "bytes_base64": b64(FST), "append": true }),
+    )?;
+    assert_eq!(ui.last_error(), None);
+    assert_eq!(ui.session.sim_dataset().map_or(0, |d| d.plots.len()), 2);
+
+    // Bad input is refused before anything loads.
+    assert!(send(&mut ui, json!({ "name": "x.vcd", "bytes_base64": "@@@" })).is_err());
+    assert!(send(&mut ui, json!({ "bytes_base64": b64(VCD) })).is_err());
+    assert_eq!(ui.session.sim_dataset().map_or(0, |d| d.plots.len()), 2);
+    Ok(())
+}
+
+#[test]
 fn a_panel_tab_belongs_to_its_document_over_the_bridge() -> Result<(), String> {
     let mut ui = FerroSchemUi::new();
     let mut hosts = WebHosts::new();

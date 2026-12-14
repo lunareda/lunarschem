@@ -454,7 +454,8 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
                 is_symbol,
                 sheets,
             } => {
-                hosts.file.save_sheet_files(sheets);
+                // Written only once the dialog is confirmed (see `pump_events`).
+                hosts.file.hold_sheets_for_save_as(save_id, sheets);
                 hosts
                     .file
                     .dispatch_save_as(ui, tab_id, save_id, suggested_name, is_symbol);
@@ -1081,6 +1082,7 @@ pub fn apply_bridge_command(
             snapshot_json(ui, hosts, online)
         }
         "ingest_files" => apply_ingest_files(ui, hosts, online, params),
+        "import_waveforms" => apply_import_waveforms(ui, hosts, online, params),
         "set_sim_backend" => apply_set_sim_backend(ui, hosts, online, params),
         "test_sim_bridge" => {
             ui.enable_web_sim();
@@ -1320,6 +1322,48 @@ fn apply_ingest_files(
             let _ = hosts.file.pump_events(ui);
         }
     }
+    snapshot_json(ui, hosts, online)
+}
+
+/// `import_waveforms { name, bytes_base64, append? }`: hand a waveform file (`.raw`, VCD or FST)
+/// to the active tab exactly as the browser's open dialog does, through
+/// [`WebFileEvent::RawImported`], so a browser test can open binary files the text-only
+/// `ingest_files` cannot carry.
+fn apply_import_waveforms(
+    ui: &mut FerroSchemUi,
+    hosts: &mut WebHosts,
+    online: bool,
+    params: &Value,
+) -> Result<Value, String> {
+    let name = params
+        .get("name")
+        .and_then(Value::as_str)
+        .filter(|n| !n.trim().is_empty())
+        .ok_or_else(|| "missing string `name` for `import_waveforms`".to_owned())?;
+    let encoded = params
+        .get("bytes_base64")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "missing string `bytes_base64` for `import_waveforms`".to_owned())?;
+    // Base64 is four characters for three bytes; checked before decoding.
+    if encoded.len() / 4 * 3 > MAX_WEB_FILE_BYTES {
+        return Err(format!(
+            "file `{name}` exceeds {} MiB limit",
+            MAX_WEB_FILE_BYTES / (1024 * 1024)
+        ));
+    }
+    let bytes = ferroschem_engine::base64::decode(encoded)
+        .map_err(|e| format!("`bytes_base64` of `{name}` is not valid base64: {e}"))?;
+    let append = params
+        .get("append")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    hosts.file.channel().push_event(WebFileEvent::RawImported {
+        tab_id: ui.active_tab_id(),
+        file_name: name.to_owned(),
+        bytes,
+        append,
+    });
+    let _ = hosts.file.pump_events(ui);
     snapshot_json(ui, hosts, online)
 }
 

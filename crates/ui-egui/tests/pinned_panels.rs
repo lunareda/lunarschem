@@ -288,6 +288,7 @@ fn a_replaced_document_keeps_its_panel() -> Result<(), String> {
             source_path: None,
             text: SHEET.to_owned(),
             dirty: false,
+            unsaved_sheets: Vec::new(),
         }],
         0,
         &[],

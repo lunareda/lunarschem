@@ -21,6 +21,7 @@ use crate::cosim::{
     DIGITAL_VCD_FILE, MAX_DIGITAL_VCD_BYTES, validate_cosim_models, with_digital_capture,
 };
 use crate::raw::MAX_RAW_BYTES;
+use crate::run::launch::retry_busy;
 use crate::spiceinit::sanitize_spiceinit;
 
 static RUN_SEQ: AtomicU64 = AtomicU64::new(1);
@@ -62,16 +63,14 @@ impl NativeNgspiceBackend {
 
     /// Query `ngspice --version` and return the first non-empty version banner line.
     pub fn probe_version(&self) -> Result<String, SimError> {
-        let out = Command::new(&self.ngspice_bin)
-            .arg("--version")
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|e| {
-                SimError::BackendUnavailable(format!(
-                    "failed to launch `{}`: {e}",
-                    self.ngspice_bin.display()
-                ))
-            })?;
+        let mut cmd = Command::new(&self.ngspice_bin);
+        cmd.arg("--version").stdin(Stdio::null());
+        let out = retry_busy(|| cmd.output()).map_err(|e| {
+            SimError::BackendUnavailable(format!(
+                "failed to launch `{}`: {e}",
+                self.ngspice_bin.display()
+            ))
+        })?;
         let text = String::from_utf8_lossy(&out.stdout);
         for line in text.lines() {
             let trimmed = line.trim();
@@ -213,7 +212,7 @@ impl SimBackend for NativeNgspiceBackend {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
 
-        let mut child = cmd.spawn().map_err(|e| {
+        let mut child = retry_busy(|| cmd.spawn()).map_err(|e| {
             if e.kind() == io::ErrorKind::NotFound {
                 SimError::BackendUnavailable(format!(
                     "ngspice executable `{}` not found",

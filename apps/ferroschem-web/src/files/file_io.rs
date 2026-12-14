@@ -114,6 +114,9 @@ pub struct WebFileIoHost {
     symbol_cache: BTreeMap<String, String>,
     schematic_cache: BTreeMap<String, String>,
     symbol_cache_version: u64,
+    /// Edited subcircuit sheets of a Save As whose dialog is still open, by
+    /// save id. They are written only once the dialog is confirmed.
+    save_as_sheets: BTreeMap<u64, Vec<SheetFile>>,
     custom_dispatcher: Option<CustomFileDispatcher>,
 }
 
@@ -132,6 +135,7 @@ impl WebFileIoHost {
             symbol_cache: BTreeMap::new(),
             schematic_cache: BTreeMap::new(),
             symbol_cache_version: 0,
+            save_as_sheets: BTreeMap::new(),
             custom_dispatcher: None,
         }
     }
@@ -145,6 +149,7 @@ impl WebFileIoHost {
             symbol_cache: BTreeMap::new(),
             schematic_cache: BTreeMap::new(),
             symbol_cache_version: 0,
+            save_as_sheets: BTreeMap::new(),
             custom_dispatcher: Some(Box::new(dispatcher)),
         }
     }
@@ -274,6 +279,14 @@ impl WebFileIoHost {
                 "text/plain".to_owned(),
                 sheet.text.into_bytes(),
             );
+        }
+    }
+
+    /// Keep the edited subcircuit sheets of Save As `save_id` until its dialog
+    /// is answered: they are written if it is confirmed, dropped if not.
+    pub fn hold_sheets_for_save_as(&mut self, save_id: u64, sheets: Vec<SheetFile>) {
+        if !sheets.is_empty() {
+            self.save_as_sheets.insert(save_id, sheets);
         }
     }
 
@@ -428,11 +441,16 @@ impl WebFileIoHost {
                         }
                         None => ui.finish_download(tab_id, save_id, saved_name),
                     };
+                    let held = self.save_as_sheets.remove(&save_id);
                     if applied {
+                        if let Some(sheets) = held {
+                            self.save_sheet_files(sheets);
+                        }
                         ui.clear_error();
                     }
                 }
                 WebFileEvent::SaveCancelled { tab_id, save_id } => {
+                    self.save_as_sheets.remove(&save_id);
                     ui.abandon_save(tab_id, save_id);
                 }
                 WebFileEvent::SaveFailed {
@@ -440,6 +458,7 @@ impl WebFileIoHost {
                     save_id,
                     message,
                 } => {
+                    self.save_as_sheets.remove(&save_id);
                     ui.abandon_save(tab_id, save_id);
                     ui.report_error(message);
                 }
