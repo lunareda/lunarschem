@@ -186,6 +186,15 @@ impl FerroSchemUi {
             }
             return;
         }
+        if self.model_import.is_open() {
+            let keys = take_keys(ctx);
+            if keys.escape {
+                self.close_model_import();
+            } else {
+                self.dialog_enter = keys.enter;
+            }
+            return;
+        }
         let panel_tab = self.active_panel_tab();
         if self.view == AppView::Workspace
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, Key::Backtick))

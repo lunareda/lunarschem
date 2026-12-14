@@ -579,6 +579,12 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
             PlatformRequest::OpenLayoutDialog => {
                 hosts.file.dispatch_open_layout_dialog();
             }
+            PlatformRequest::OpenModelFileDialog => {
+                hosts.file.dispatch_open_model_dialog();
+            }
+            PlatformRequest::StoreDownloadedModels { models } => {
+                hosts.storage.store_downloaded_models(&models);
+            }
             PlatformRequest::LoadHdlProject { .. } => {
                 ui.report_error(
                     "Project sources are read by the desktop app; open the files instead",

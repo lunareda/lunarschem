@@ -266,6 +266,7 @@ pub fn run(ui: &mut FerroSchemUi, ctx: &Context, tool: &Tool) {
         }
         "sim.op_badges" => ui.sim_ui.show_op_badges = !ui.sim_ui.show_op_badges,
         "sim.import_raw" => ui.request_import_raw(),
+        "library.import_model" => ui.request_import_model_file(),
         _ => {}
     }
 }
