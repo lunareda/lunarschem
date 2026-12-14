@@ -278,6 +278,15 @@ pub struct BuiltinFundamentals {
 
 static BUILTIN_FUNDAMENTALS: OnceLock<BuiltinFundamentals> = OnceLock::new();
 
+/// The `.fsym` text of built-in symbol `id`, such as `devices/npn.sym`.
+#[must_use]
+pub fn builtin_fsym_text(id: &str) -> Option<&'static str> {
+    BUILTIN_SPECS
+        .iter()
+        .find(|s| s.id == id)
+        .map(|s| s.fsym_text)
+}
+
 /// Return the lazily parsed process-wide Fundamental Component Library.
 #[must_use]
 pub fn builtin_fundamentals() -> &'static BuiltinFundamentals {

@@ -503,6 +503,7 @@ const fn library_kind_label(kind: LibraryKind) -> &'static str {
         LibraryKind::Project => "Project",
         LibraryKind::Pdk => "PDK",
         LibraryKind::User => "User Lib",
+        LibraryKind::Downloaded => "Downloaded",
         LibraryKind::Builtin => "Built-in",
     }
 }

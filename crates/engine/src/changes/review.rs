@@ -55,6 +55,8 @@ pub fn is_assistant_allowed_command(command_id: &str) -> bool {
             | "edit.history.goto"
             | "sim.veriloga.compile"
             | "sim.xspice.compile"
+            | "model.import"
+            | "model.remove"
             | "layout.load"
     ) && !command_id.starts_with("verify.")
         && (!command_id.starts_with("hdl.") || command_id == "hdl.sim.status")
@@ -181,6 +183,9 @@ pub(crate) fn parse_batch_steps(
                 | "script.eval"
                 | "sim.veriloga.compile"
                 | "sim.xspice.compile"
+                | "model.validate"
+                | "model.import"
+                | "model.remove"
                 | "layout.load"
                 | "layout.close"
         ) || cmd_id.starts_with("verify.")

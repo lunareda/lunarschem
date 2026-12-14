@@ -41,6 +41,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "0.8"
 regex-lite = "0.1"
+miniz_oxide = "0.8"
 piccolo = "0.3"
 gc-arena = "0.5"
 tiny-skia = "0.11"

@@ -109,6 +109,8 @@ pub enum EngineError {
     Hdl(#[from] ferroschem_hdl::HdlError),
     #[error("cannot read the waveform file: {0}")]
     WaveFile(String),
+    #[error("model file: {0}")]
+    Model(#[from] ferroschem_sim::extmodel::ModelError),
 }
 
 /// An open design, its symbol/subcircuit library, canonical selection, undo history,
@@ -176,6 +178,8 @@ pub struct Session {
     /// The waveform of the last testbench run, which a one-way analog run replays.
     hdl_last_wave: Option<WaveformDataset>,
     hdl_last_log: Option<String>,
+    /// Third-party models imported with `model.import`, by symbol id.
+    imported_models: BTreeMap<String, simulation::ext_models::ImportRecord>,
 }
 
 impl Default for Session {
@@ -241,6 +245,7 @@ impl Default for Session {
             hdl_last_run: None,
             hdl_last_wave: None,
             hdl_last_log: None,
+            imported_models: BTreeMap::new(),
         }
     }
 }
@@ -805,6 +810,13 @@ impl Session {
             "sim.behavioral.validate" => self.cmd_sim_behavioral_validate(params),
             "sim.behavioral.place" => self.cmd_sim_behavioral_place(params),
             "sim.veriloga.inspect" => self.cmd_sim_veriloga_inspect(params),
+            "model.inspect" => self.cmd_model_inspect(params),
+            "model.convert" => self.cmd_model_convert(params),
+            "model.validate" => self.cmd_model_validate(params),
+            "model.validate.judge" => self.cmd_model_validate_judge(params),
+            "model.import" => self.cmd_model_import(params),
+            "model.list" => Ok(self.cmd_model_list()),
+            "model.remove" => self.cmd_model_remove(params),
             "sim.veriloga.compile" => self.cmd_sim_veriloga_compile(params),
             "sim.xspice.compile" => self.cmd_sim_xspice_compile(params),
             "project.config.get" => self.cmd_project_config_get(),

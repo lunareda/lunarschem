@@ -1,0 +1,23 @@
+* Generic single-supply op-amp macro model, written for FerroSchem tests.
+* SPDX-License-Identifier: GPL-3.0-or-later
+*
+* connections:   non-inverting input
+*                | inverting input
+*                | | positive power supply
+*                | | | negative power supply
+*                | | | | output
+*                | | | | |
+.SUBCKT GENOPA   1 2 99 50 45
+* input stage
+RIN 1 2 2MEG
+EIN 10 0 VALUE={LIMIT(V(1,2)*100K, -14, 14)}
+R1 10 11 1K
+C1 11 0 15.9N
+* gain stage with a soft clamp
+GOUT 0 12 VALUE={IF(V(11) > 0, V(11)*1, V(11)*0.98)}
+RG 12 0 1
+EBUF 13 0 VALUE={PWR(V(12),1)*SGN(V(12))}
+ECLP 14 0 VALUE={MIN(MAX(V(13), V(50)+0.2), V(99)-0.2)}
+ROUT 14 45 50
+.ENDS GENOPA
+.END

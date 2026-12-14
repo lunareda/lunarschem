@@ -50,6 +50,9 @@ impl SessionCommandHost<'_> {
                 | "sim.corners.run"
                 | "sim.veriloga.compile"
                 | "sim.xspice.compile"
+                | "model.validate"
+                | "model.import"
+                | "model.remove"
                 | "layout.load"
                 | "layout.close"
         ) || command_id.starts_with("verify.")
