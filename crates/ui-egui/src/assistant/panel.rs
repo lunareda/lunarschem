@@ -18,6 +18,7 @@ use serde_json::json;
 use crate::app::FerroSchemUi;
 use crate::app::tabs::PlatformRequest;
 use crate::app::types::ShellLayoutSnapshot;
+use crate::assistant::agent::{AgentUiState, show_agent_conversation};
 use crate::assistant::local_tools::{LocalToolsUiState, show_local_tools_section};
 use crate::assistant::proposal_diff::show_pending_proposals;
 use crate::components::panel::{PanelFrame, PanelId, PanelView, SlotRoom, slots_fit_header};
@@ -41,6 +42,8 @@ pub struct AssistantUiState {
     pub(crate) next_request_id: u64,
     /// Local model runners and coding assistants found on this computer.
     pub local: LocalToolsUiState,
+    /// Conversation with a coding assistant found on this computer, if one is open.
+    pub agent: AgentUiState,
 }
 
 impl Default for AssistantUiState {
@@ -58,6 +61,7 @@ impl Default for AssistantUiState {
             in_flight_request_id: None,
             next_request_id: 1,
             local: LocalToolsUiState::default(),
+            agent: AgentUiState::default(),
         }
     }
 }
@@ -93,6 +97,7 @@ impl FerroSchemUi {
             self.close_panel(PanelId::Assistant);
             self.assistant.api_key_draft.clear();
             self.stop_assistant_turn();
+            self.end_coding_assistant();
         }
     }
 
@@ -233,6 +238,9 @@ impl FerroSchemUi {
     /// Clear conversation messages while preserving BYOA endpoint configuration and proposals.
     pub fn clear_assistant_chat(&mut self) {
         self.assistant.session.clear();
+        if let Some(agent) = self.assistant.agent.session.as_mut() {
+            agent.transcript.clear();
+        }
         self.assistant.in_flight_request_id = None;
         self.assistant.last_error = None;
         self.assistant.status_note = None;
@@ -440,7 +448,11 @@ fn show_conversation(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut Panel
                 show_pending_proposals(ui_state, ui, theme, layout);
                 ui.separator();
             }
-            show_chat_messages(ui_state, ui, theme, layout);
+            if ui_state.assistant.agent.session.is_some() {
+                show_agent_conversation(ui_state, ui, theme, layout);
+            } else {
+                show_chat_messages(ui_state, ui, theme, layout);
+            }
         });
 }
 
@@ -612,24 +624,51 @@ fn show_prompt_composer(
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
 ) {
-    let busy = ui_state.assistant.is_busy();
+    let agent_open = ui_state
+        .assistant
+        .agent
+        .session
+        .as_ref()
+        .is_some_and(|s| s.ended.is_none());
+    let busy = if agent_open {
+        ui_state.assistant.agent.turn_active()
+    } else {
+        ui_state.assistant.is_busy()
+    };
     ui.horizontal(|ui| {
         if busy {
             let stop_resp = ui.button(RichText::new("Stop").color(theme.danger));
             if stop_resp.clicked() {
-                ui_state.stop_assistant_turn();
+                if agent_open {
+                    ui_state.cancel_agent_turn();
+                } else {
+                    ui_state.stop_assistant_turn();
+                }
             }
             layout.register_rect("ai.composer.stop", stop_resp.rect);
         } else {
             let can_send = !ui_state.assistant.prompt_draft.trim().is_empty();
             let send_resp = ui.add_enabled(can_send, egui::Button::new("Send"));
             if send_resp.clicked() {
-                let _ = ui_state.send_assistant_prompt();
+                if agent_open {
+                    if let Err(err) = ui_state.send_agent_prompt() {
+                        ui_state.assistant.last_error = Some(err);
+                    }
+                } else {
+                    let _ = ui_state.send_assistant_prompt();
+                }
             }
             layout.register_rect("ai.composer.send", send_resp.rect);
         }
 
-        let can_clear = !ui_state.assistant.session.messages().is_empty() || busy;
+        let has_agent_lines = ui_state
+            .assistant
+            .agent
+            .session
+            .as_ref()
+            .is_some_and(|s| !s.transcript.is_empty());
+        let can_clear =
+            !ui_state.assistant.session.messages().is_empty() || has_agent_lines || busy;
         if ui
             .add_enabled(can_clear, egui::Button::new("Clear"))
             .clicked()

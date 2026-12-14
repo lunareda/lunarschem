@@ -17,6 +17,9 @@ fn parses_mcp_cli_flags() -> Result<(), String> {
     assert!(!parsed.connect);
 
     let connected = parse_mcp_args(&["--connect-session".into(), "/tmp/session.json".into()])?;
+    assert!(!connected.assistant);
+    let for_assistant = parse_mcp_args(&["--connect".into(), "--assistant".into()])?;
+    assert!(for_assistant.connect && for_assistant.assistant);
     assert!(connected.connect);
     assert_eq!(
         connected.connect_session,

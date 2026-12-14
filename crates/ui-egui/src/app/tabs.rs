@@ -82,6 +82,25 @@ pub enum PlatformRequest {
     /// [`FerroSchemUi::handle_local_detection`](crate::FerroSchemUi::handle_local_detection).
     /// Nothing is started or installed.
     AssistantDetectLocal { request_id: u64 },
+    /// Start a found coding assistant over the Agent Client Protocol, working
+    /// in `working_dir` (the open schematic's folder, if any). Desktop only.
+    /// What it sends back reaches
+    /// [`FerroSchemUi::handle_agent_events`](crate::FerroSchemUi::handle_agent_events).
+    AssistantAgentStart {
+        assistant_id: String,
+        working_dir: Option<String>,
+    },
+    /// Send a prompt to the running coding assistant.
+    AssistantAgentPrompt { text: String },
+    /// Stop the coding assistant's current answer.
+    AssistantAgentCancel,
+    /// Answer the coding assistant's permission question; `None` refuses.
+    AssistantAgentPermission {
+        request_key: String,
+        option_id: Option<String>,
+    },
+    /// End the coding assistant session and stop its process.
+    AssistantAgentStop,
     /// Run a prepared SPICE deck asynchronously on the host's `ngspice` backend.
     RunSimulation {
         run_id: u64,

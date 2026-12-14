@@ -469,6 +469,17 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
             PlatformRequest::AssistantDetectLocal { request_id } => {
                 hosts.assistant.detect_local(request_id);
             }
+            // Coding assistants run as programs on the user's computer; the
+            // browser cannot start one, and the panel shows no Start button.
+            PlatformRequest::AssistantAgentStart { .. }
+            | PlatformRequest::AssistantAgentPrompt { .. } => {
+                ui.handle_agent_events(vec![ferroschem_assistant::acp::AcpEvent::Stopped(
+                    "coding assistants run only in the desktop app".to_owned(),
+                )]);
+            }
+            PlatformRequest::AssistantAgentCancel
+            | PlatformRequest::AssistantAgentPermission { .. }
+            | PlatformRequest::AssistantAgentStop => {}
             PlatformRequest::AssistantSecretLoad { slot } => {
                 match hosts.assistant.load_secret(&slot) {
                     Ok(secret) => ui.set_assistant_secret_loaded(&slot, secret),

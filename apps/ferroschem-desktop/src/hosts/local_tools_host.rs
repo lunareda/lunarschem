@@ -14,8 +14,8 @@ use std::thread;
 use std::time::Duration;
 
 use ferroschem_assistant::local::{
-    FoundPaths, LOOPBACK_HOST, LocalCatalog, LocalDetection, ProbeAnswer, ProgramLookup,
-    RunnerProbe,
+    AssistantSpec, FoundPaths, LOOPBACK_HOST, LocalCatalog, LocalDetection, ProbeAnswer,
+    ProgramLookup, RunnerProbe,
 };
 
 use crate::hosts::env_probe::find_executable;
@@ -98,6 +98,15 @@ fn probe_one(agent: &ureq::Agent, url: &str) -> ProbeAnswer {
         _ => String::new(),
     };
     ProbeAnswer::Answered { status, body }
+}
+
+/// The protocol program of coding assistant `spec`, if it is installed.
+pub(crate) fn find_assistant_program(spec: &AssistantSpec) -> Option<PathBuf> {
+    find_program(&ProgramLookup {
+        key: spec.id.clone(),
+        programs: vec![spec.program.clone()],
+        paths: spec.install_paths.clone(),
+    })
 }
 
 /// First match for `lookup`: a program on the `PATH`, then a fixed install path.

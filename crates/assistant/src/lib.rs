@@ -13,6 +13,7 @@
     clippy::unreachable
 )]
 
+pub mod acp;
 pub mod config;
 pub mod controller;
 pub mod local;

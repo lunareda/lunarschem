@@ -1,0 +1,441 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Client side of the Agent Client Protocol (ACP), without I/O.
+//!
+//! An AI coding assistant that speaks ACP runs as a child process and
+//! exchanges JSON-RPC 2.0 messages with FerroSchem, one per line, over its
+//! standard input and output. [`AcpClient`] builds the lines to send and turns
+//! the lines that come back into [`AcpEvent`]s for the panel. The host owns the
+//! process; this type never touches it, so the protocol can be tested with
+//! plain strings and the crate still builds for `wasm32`.
+//!
+//! FerroSchem offers the assistant no file or terminal access of its own (all
+//! `clientCapabilities` are `false`). The assistant reaches the schematic only
+//! through the FerroSchem MCP server named in `session/new`, which runs in
+//! assistant mode, so every document change waits in review-before-apply.
+
+use std::collections::BTreeMap;
+
+use serde_json::{Map, Value, json};
+
+/// Protocol version FerroSchem speaks.
+pub const ACP_PROTOCOL_VERSION: u64 = 1;
+/// Longest piece of agent text kept from one message.
+const MAX_TEXT_CHARS: usize = 64 * 1024;
+/// Longest title, status, id or option name kept.
+const MAX_LABEL_CHARS: usize = 200;
+/// Most choices kept from one permission request.
+const MAX_CHOICES: usize = 8;
+const METHOD_NOT_FOUND: i64 = -32601;
+
+/// One MCP server the assistant should start for this session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentMcpServer {
+    pub name: String,
+    /// Absolute path of the program.
+    pub command: String,
+    pub args: Vec<String>,
+}
+
+/// One answer the assistant offers for a permission request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PermissionChoice {
+    pub option_id: String,
+    pub name: String,
+    /// True for "allow once"; false for "reject once".
+    pub allows: bool,
+}
+
+/// Something the panel should show or know.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AcpEvent {
+    /// The session is open and prompts can be sent.
+    SessionReady,
+    AgentText(String),
+    AgentThought(String),
+    ToolCall {
+        id: String,
+        title: String,
+        status: String,
+    },
+    ToolCallStatus {
+        id: String,
+        status: String,
+    },
+    Plan(Vec<String>),
+    /// The assistant asks before using one of its own tools. Only "once"
+    /// choices are passed on; "always" choices are left out on purpose.
+    PermissionRequested {
+        request_key: String,
+        title: String,
+        choices: Vec<PermissionChoice>,
+    },
+    TurnEnded {
+        stop_reason: String,
+    },
+    Error(String),
+    /// The process ended (added by the host, never by [`AcpClient`]).
+    Stopped(String),
+}
+
+/// What one incoming line led to.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct AcpStep {
+    pub events: Vec<AcpEvent>,
+    /// Lines to write to the assistant's standard input, in order.
+    pub send: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pending {
+    Initialize,
+    NewSession,
+    Prompt,
+}
+
+/// Protocol state for one assistant process.
+#[derive(Debug)]
+pub struct AcpClient {
+    next_id: u64,
+    pending: BTreeMap<u64, Pending>,
+    session_id: Option<String>,
+    cwd: String,
+    mcp_servers: Vec<AgentMcpServer>,
+    queued_prompt: Option<String>,
+    turn_active: bool,
+    /// Open permission requests: key -> (request id, choices offered).
+    permissions: BTreeMap<String, (Value, Vec<PermissionChoice>)>,
+}
+
+impl AcpClient {
+    /// A client for a session in folder `cwd` (absolute) with `mcp_servers`.
+    #[must_use]
+    pub fn new(cwd: impl Into<String>, mcp_servers: Vec<AgentMcpServer>) -> Self {
+        Self {
+            next_id: 1,
+            pending: BTreeMap::new(),
+            session_id: None,
+            cwd: cwd.into(),
+            mcp_servers,
+            queued_prompt: None,
+            turn_active: false,
+            permissions: BTreeMap::new(),
+        }
+    }
+
+    #[must_use]
+    pub const fn is_ready(&self) -> bool {
+        self.session_id.is_some()
+    }
+
+    #[must_use]
+    pub const fn is_turn_active(&self) -> bool {
+        self.turn_active || self.queued_prompt.is_some()
+    }
+
+    /// The first line to send: `initialize`.
+    pub fn start(&mut self, client_version: &str) -> String {
+        self.request(
+            Pending::Initialize,
+            "initialize",
+            json!({
+                "protocolVersion": ACP_PROTOCOL_VERSION,
+                "clientCapabilities": {
+                    "fs": { "readTextFile": false, "writeTextFile": false },
+                    "terminal": false,
+                },
+                "clientInfo": {
+                    "name": "ferroschem",
+                    "title": "FerroSchem",
+                    "version": client_version,
+                },
+            }),
+        )
+    }
+
+    /// Send `text` as the next prompt. Before the session is open the prompt
+    /// waits and goes out once it is (`Ok(None)`).
+    pub fn prompt(&mut self, text: &str) -> Result<Option<String>, String> {
+        if self.is_turn_active() {
+            return Err("the assistant is still answering".to_owned());
+        }
+        let text = text.trim();
+        if text.is_empty() {
+            return Err("prompt must not be empty".to_owned());
+        }
+        if self.session_id.is_none() {
+            self.queued_prompt = Some(text.to_owned());
+            return Ok(None);
+        }
+        Ok(Some(self.prompt_line(text)))
+    }
+
+    /// Stop the current turn: a `session/cancel` notification, and a
+    /// "cancelled" answer to every open permission request, as the protocol asks.
+    pub fn cancel(&mut self) -> Vec<String> {
+        self.queued_prompt = None;
+        let mut out: Vec<String> = std::mem::take(&mut self.permissions)
+            .into_values()
+            .map(|(id, _)| response(&id, json!({ "outcome": { "outcome": "cancelled" } })))
+            .collect();
+        if let (true, Some(session_id)) = (self.turn_active, &self.session_id) {
+            out.push(line(&json!({
+                "jsonrpc": "2.0",
+                "method": "session/cancel",
+                "params": { "sessionId": session_id },
+            })));
+        }
+        out
+    }
+
+    /// Answer the permission request `request_key` with the offered choice
+    /// `option_id`, or with "cancelled" when `option_id` is `None`. Returns
+    /// `None` for a request that is not open or a choice it did not offer.
+    pub fn answer_permission(
+        &mut self,
+        request_key: &str,
+        option_id: Option<&str>,
+    ) -> Option<String> {
+        let (id, choices) = self.permissions.get(request_key)?;
+        let outcome = match option_id {
+            Some(chosen) => {
+                choices.iter().find(|c| c.option_id == chosen)?;
+                json!({ "outcome": "selected", "optionId": chosen })
+            }
+            None => json!({ "outcome": "cancelled" }),
+        };
+        let reply = response(id, json!({ "outcome": outcome }));
+        self.permissions.remove(request_key);
+        Some(reply)
+    }
+
+    /// Handle one line from the assistant's standard output. Lines that are
+    /// not JSON objects are ignored (some assistants log there).
+    pub fn handle_line(&mut self, text: &str) -> AcpStep {
+        let mut step = AcpStep::default();
+        let Ok(Value::Object(msg)) = serde_json::from_str::<Value>(text.trim()) else {
+            return step;
+        };
+        let method = msg.get("method").and_then(Value::as_str);
+        match (method, msg.get("id")) {
+            (None, Some(id)) => self.handle_response(id, &msg, &mut step),
+            (Some(method), Some(id)) => self.handle_agent_request(method, id, &msg, &mut step),
+            (Some("session/update"), None) => self.handle_update(&msg, &mut step),
+            _ => {}
+        }
+        step
+    }
+
+    fn handle_response(&mut self, id: &Value, msg: &Map<String, Value>, step: &mut AcpStep) {
+        let Some(kind) = id.as_u64().and_then(|n| self.pending.remove(&n)) else {
+            return;
+        };
+        if let Some(err) = msg.get("error") {
+            let text = err
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or("the assistant reported an error");
+            if kind == Pending::Prompt {
+                self.turn_active = false;
+            }
+            if kind != Pending::Prompt {
+                // The session never opened, so a waiting prompt cannot go out.
+                self.queued_prompt = None;
+            }
+            step.events
+                .push(AcpEvent::Error(clip(text, MAX_TEXT_CHARS)));
+            return;
+        }
+        let result = msg.get("result").unwrap_or(&Value::Null);
+        match kind {
+            Pending::Initialize => {
+                let version = result.get("protocolVersion").and_then(Value::as_u64);
+                if version != Some(ACP_PROTOCOL_VERSION) {
+                    step.events.push(AcpEvent::Error(format!(
+                        "the assistant speaks protocol version {}, FerroSchem speaks {ACP_PROTOCOL_VERSION}",
+                        version.map_or_else(|| "?".to_owned(), |v| v.to_string())
+                    )));
+                    return;
+                }
+                let params = self.new_session_params();
+                step.send
+                    .push(self.request(Pending::NewSession, "session/new", params));
+            }
+            Pending::NewSession => {
+                let Some(id) = result.get("sessionId").and_then(Value::as_str) else {
+                    step.events.push(AcpEvent::Error(
+                        "the assistant opened no session".to_owned(),
+                    ));
+                    return;
+                };
+                self.session_id = Some(clip(id, MAX_LABEL_CHARS));
+                step.events.push(AcpEvent::SessionReady);
+                if let Some(text) = self.queued_prompt.take() {
+                    step.send.push(self.prompt_line(&text));
+                }
+            }
+            Pending::Prompt => {
+                self.turn_active = false;
+                let reason = result
+                    .get("stopReason")
+                    .and_then(Value::as_str)
+                    .unwrap_or("end_turn");
+                step.events.push(AcpEvent::TurnEnded {
+                    stop_reason: clip(reason, MAX_LABEL_CHARS),
+                });
+            }
+        }
+    }
+
+    fn handle_agent_request(
+        &mut self,
+        method: &str,
+        id: &Value,
+        msg: &Map<String, Value>,
+        step: &mut AcpStep,
+    ) {
+        let params = msg.get("params").unwrap_or(&Value::Null);
+        if method != "session/request_permission" || !self.is_our_session(params) {
+            // FerroSchem offers no files, terminals or other client methods.
+            step.send.push(line(&json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "error": { "code": METHOD_NOT_FOUND, "message": format!("FerroSchem does not offer `{}`", clip(method, MAX_LABEL_CHARS)) },
+            })));
+            return;
+        }
+        let title = params
+            .pointer("/toolCall/title")
+            .and_then(Value::as_str)
+            .unwrap_or("use one of its tools");
+        let choices: Vec<PermissionChoice> = params
+            .get("options")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|opt| {
+                let allows = match opt.get("kind").and_then(Value::as_str)? {
+                    "allow_once" => true,
+                    "reject_once" => false,
+                    _ => return None,
+                };
+                Some(PermissionChoice {
+                    option_id: clip(
+                        opt.get("optionId").and_then(Value::as_str)?,
+                        MAX_LABEL_CHARS,
+                    ),
+                    name: clip(
+                        opt.get("name").and_then(Value::as_str).unwrap_or(""),
+                        MAX_LABEL_CHARS,
+                    ),
+                    allows,
+                })
+            })
+            .take(MAX_CHOICES)
+            .collect();
+        let request_key = clip(&id.to_string(), MAX_LABEL_CHARS);
+        self.permissions
+            .insert(request_key.clone(), (id.clone(), choices.clone()));
+        step.events.push(AcpEvent::PermissionRequested {
+            request_key,
+            title: clip(title, MAX_LABEL_CHARS),
+            choices,
+        });
+    }
+
+    fn handle_update(&self, msg: &Map<String, Value>, step: &mut AcpStep) {
+        let params = msg.get("params").unwrap_or(&Value::Null);
+        if !self.is_our_session(params) {
+            return;
+        }
+        let Some(update) = params.get("update") else {
+            return;
+        };
+        let text_of = |u: &Value| {
+            u.pointer("/content/text")
+                .and_then(Value::as_str)
+                .map(|t| clip(t, MAX_TEXT_CHARS))
+        };
+        let label = |u: &Value, key: &str| {
+            u.get(key)
+                .and_then(Value::as_str)
+                .map(|t| clip(t, MAX_LABEL_CHARS))
+        };
+        let event = match update.get("sessionUpdate").and_then(Value::as_str) {
+            Some("agent_message_chunk") => text_of(update).map(AcpEvent::AgentText),
+            Some("agent_thought_chunk") => text_of(update).map(AcpEvent::AgentThought),
+            Some("tool_call") => Some(AcpEvent::ToolCall {
+                id: label(update, "toolCallId").unwrap_or_default(),
+                title: label(update, "title").unwrap_or_default(),
+                status: label(update, "status").unwrap_or_else(|| "pending".to_owned()),
+            }),
+            Some("tool_call_update") => {
+                label(update, "status").map(|status| AcpEvent::ToolCallStatus {
+                    id: label(update, "toolCallId").unwrap_or_default(),
+                    status,
+                })
+            }
+            Some("plan") => update
+                .get("entries")
+                .and_then(Value::as_array)
+                .map(|entries| {
+                    AcpEvent::Plan(
+                        entries
+                            .iter()
+                            .filter_map(|e| label(e, "content"))
+                            .take(MAX_CHOICES * 4)
+                            .collect(),
+                    )
+                }),
+            _ => None,
+        };
+        step.events.extend(event);
+    }
+
+    fn is_our_session(&self, params: &Value) -> bool {
+        self.session_id.as_deref().is_some()
+            && params.get("sessionId").and_then(Value::as_str) == self.session_id.as_deref()
+    }
+
+    fn new_session_params(&self) -> Value {
+        let servers: Vec<Value> = self
+            .mcp_servers
+            .iter()
+            .map(|s| json!({ "name": s.name, "command": s.command, "args": s.args, "env": [] }))
+            .collect();
+        json!({ "cwd": self.cwd, "mcpServers": servers })
+    }
+
+    fn prompt_line(&mut self, text: &str) -> String {
+        self.turn_active = true;
+        let session_id = self.session_id.clone().unwrap_or_default();
+        self.request(
+            Pending::Prompt,
+            "session/prompt",
+            json!({ "sessionId": session_id, "prompt": [{ "type": "text", "text": text }] }),
+        )
+    }
+
+    fn request(&mut self, kind: Pending, method: &str, params: Value) -> String {
+        let id = self.next_id;
+        self.next_id = self.next_id.saturating_add(1);
+        self.pending.insert(id, kind);
+        line(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))
+    }
+}
+
+fn response(id: &Value, result: Value) -> String {
+    line(&json!({ "jsonrpc": "2.0", "id": id, "result": result }))
+}
+
+fn line(value: &Value) -> String {
+    value.to_string()
+}
+
+/// At most `max` characters of `text`, without control characters other than
+/// newlines and tabs.
+fn clip(text: &str, max: usize) -> String {
+    text.chars()
+        .filter(|c| !c.is_control() || *c == '\n' || *c == '\t')
+        .take(max)
+        .collect()
+}

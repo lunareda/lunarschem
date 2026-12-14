@@ -27,6 +27,8 @@ pub(crate) struct McpCliArgs {
     pub(crate) connect_session: Option<PathBuf>,
     pub(crate) addr: Option<String>,
     pub(crate) token: Option<String>,
+    /// `--assistant`: serve an AI coding assistant (see `McpServer::assistant_only`).
+    pub(crate) assistant: bool,
 }
 
 pub(crate) fn parse_mcp_args(args: &[String]) -> Result<McpCliArgs, String> {
@@ -37,6 +39,7 @@ pub(crate) fn parse_mcp_args(args: &[String]) -> Result<McpCliArgs, String> {
     let mut connect_session: Option<PathBuf> = None;
     let mut addr: Option<String> = None;
     let mut token: Option<String> = None;
+    let mut assistant = false;
 
     let mut i = 0;
     while i < args.len() {
@@ -70,6 +73,9 @@ pub(crate) fn parse_mcp_args(args: &[String]) -> Result<McpCliArgs, String> {
             }
             "--connect" => {
                 connect = true;
+            }
+            "--assistant" => {
+                assistant = true;
             }
             "--connect-session" => {
                 i += 1;
@@ -134,6 +140,7 @@ pub(crate) fn parse_mcp_args(args: &[String]) -> Result<McpCliArgs, String> {
         connect_session,
         addr,
         token,
+        assistant,
     })
 }
 
@@ -198,8 +205,7 @@ pub(crate) fn run_mcp(args: &[String]) -> Result<(), String> {
             parsed.addr.as_deref(),
             parsed.token.as_deref(),
         )?;
-        let mut server = McpServer::new(client);
-        return server.serve_io(io::stdin().lock(), io::stdout().lock());
+        return serve(McpServer::new(client), parsed.assistant);
     }
 
     let (mut session, search_dirs, loaded_files) = if let Some(path) = parsed.open.as_deref() {
@@ -224,7 +230,15 @@ pub(crate) fn run_mcp(args: &[String]) -> Result<(), String> {
         search_dirs,
         loaded_files,
     };
-    let mut server = McpServer::new(backend);
+    serve(McpServer::new(backend), parsed.assistant)
+}
+
+fn serve<B: CommandBackend>(server: McpServer<B>, assistant: bool) -> Result<(), String> {
+    let mut server = if assistant {
+        server.assistant_only()
+    } else {
+        server
+    };
     server.serve_io(io::stdin().lock(), io::stdout().lock())
 }
 

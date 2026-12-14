@@ -4,7 +4,7 @@
 
 use std::io::{BufRead, Write};
 
-use ferroschem_engine::Session;
+use ferroschem_engine::{Session, command_catalog, is_assistant_allowed_command};
 use serde_json::{Value, json};
 
 use crate::protocol::{
@@ -29,6 +29,7 @@ pub struct McpServer<B: CommandBackend> {
     backend: B,
     initialized: bool,
     max_line_bytes: usize,
+    assistant_only: bool,
 }
 
 impl<B: CommandBackend> McpServer<B> {
@@ -38,7 +39,19 @@ impl<B: CommandBackend> McpServer<B> {
             backend,
             initialized: false,
             max_line_bytes: MAX_RPC_LINE_BYTES,
+            assistant_only: false,
         }
+    }
+
+    /// Serve an AI coding assistant the way the built-in assistant is served:
+    /// only commands [`is_assistant_allowed_command`] permits are listed or run,
+    /// and every document change becomes one `edit.batch` tagged `"source": "ai"`,
+    /// so it waits in review-before-apply when that is on. Without this mode the
+    /// server trusts its caller like any other command-line user.
+    #[must_use]
+    pub const fn assistant_only(mut self) -> Self {
+        self.assistant_only = true;
+        self
     }
 
     #[must_use]
@@ -123,10 +136,18 @@ impl<B: CommandBackend> McpServer<B> {
                 ))
             }
             "ping" => Some(jsonrpc_ok(req_id, json!({}))),
-            "tools/list" => Some(jsonrpc_ok(
-                req_id,
-                json!({ "tools": mcp_tools_from_catalog() }),
-            )),
+            "tools/list" => {
+                let mut tools = mcp_tools_from_catalog();
+                if self.assistant_only {
+                    tools.retain(|tool| {
+                        tool.get("name")
+                            .and_then(Value::as_str)
+                            .and_then(tool_name_to_command_id)
+                            .is_some_and(is_assistant_allowed_command)
+                    });
+                }
+                Some(jsonrpc_ok(req_id, json!({ "tools": tools })))
+            }
             "tools/call" => Some(self.handle_tools_call(req_id, params)),
             other => Some(jsonrpc_err(
                 req_id,
@@ -182,6 +203,23 @@ impl<B: CommandBackend> McpServer<B> {
             }
             if let Some(obj) = arguments.as_object_mut() {
                 obj.insert("source".to_owned(), Value::String("ai".to_owned()));
+            }
+        }
+
+        if self.assistant_only {
+            if !is_assistant_allowed_command(command_id) {
+                return jsonrpc_ok(
+                    req_id,
+                    format_tool_error(format!(
+                        "`{command_id}` is kept for the user; an assistant may not run it"
+                    )),
+                );
+            }
+            if let Some(batch) = assistant_batch(command_id, &arguments) {
+                return match self.backend.execute("edit.batch", &batch) {
+                    Ok(result) => jsonrpc_ok(req_id, format_tool_result("edit.batch", &result)),
+                    Err(err) => jsonrpc_ok(req_id, format_tool_error(err)),
+                };
             }
         }
 
@@ -246,6 +284,37 @@ impl<B: CommandBackend> McpServer<B> {
             }
         }
     }
+}
+
+/// The `edit.batch` parameters that carry an assistant's document change, or
+/// `None` for a command that changes no document (and for `script.eval`, which
+/// stages its own changes once tagged).
+fn assistant_batch(command_id: &str, arguments: &Value) -> Option<Value> {
+    if command_id == "script.eval" {
+        return None;
+    }
+    if command_id == "edit.batch" {
+        let mut params = arguments.clone();
+        if let Some(obj) = params.as_object_mut() {
+            obj.insert("source".to_owned(), Value::String("ai".to_owned()));
+        }
+        return Some(params);
+    }
+    let mutates = command_catalog()
+        .into_iter()
+        .any(|meta| meta.id == command_id && meta.mutates_document);
+    mutates.then(|| {
+        let params = if arguments.is_object() {
+            arguments.clone()
+        } else {
+            json!({})
+        };
+        json!({
+            "label": format!("AI: {command_id}"),
+            "source": "ai",
+            "commands": [{ "id": command_id, "params": params }],
+        })
+    })
 }
 
 pub enum LineRead {

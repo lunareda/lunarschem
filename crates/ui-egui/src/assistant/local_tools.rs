@@ -171,6 +171,8 @@ pub(crate) fn show_local_tools_section(
                 .color(theme.text_muted),
         );
     }
+    let can_start = ui_state.assistant.agent.supported;
+    let mut start: Option<String> = None;
     for assistant in &detection.assistants {
         let (text, colour) = match &assistant.found {
             AssistantFound::Ready { .. } => ("found", theme.success),
@@ -185,6 +187,23 @@ pub(crate) fn show_local_tools_section(
                     .small()
                     .color(theme.text_muted),
             );
+            if can_start && matches!(assistant.found, AssistantFound::Ready { .. }) {
+                let open = ui_state
+                    .assistant
+                    .agent
+                    .session
+                    .as_ref()
+                    .is_some_and(|s| s.assistant_id == assistant.id && s.ended.is_none());
+                let label = if open { "Open" } else { "Start" };
+                if ui
+                    .add_enabled(!open, egui::Button::new(label))
+                    .on_hover_text("Talk to it in this panel. Its edits wait for your review.")
+                    .clicked()
+                {
+                    start = Some(assistant.id.clone());
+                }
+                layout.register(format!("ai.settings.agent_start.{}", assistant.id));
+            }
         });
         if let AssistantFound::NeedsAdapter { install_hint } = &assistant.found
             && !install_hint.is_empty()
@@ -195,6 +214,23 @@ pub(crate) fn show_local_tools_section(
                     .color(theme.text_muted),
             );
         }
+    }
+    if can_start
+        && detection
+            .assistants
+            .iter()
+            .any(|a| matches!(a.found, AssistantFound::Ready { .. }))
+    {
+        ui.label(
+            RichText::new(
+                "A coding assistant runs with your rights. Its edits to this schematic wait for your review, but it can also use its own tools on your files.",
+            )
+            .small()
+            .color(theme.text_muted),
+        );
+    }
+    if let Some(id) = start {
+        ui_state.start_coding_assistant(&id);
     }
 }
 

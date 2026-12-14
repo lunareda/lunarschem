@@ -128,3 +128,48 @@ fn mcp_forces_ai_review_on_script_eval_and_survives_invalid_utf8()
     assert_eq!(payload["staged"], json!(true));
     Ok(())
 }
+
+#[test]
+fn assistant_mode_hides_user_only_commands_and_stages_every_change()
+-> Result<(), Box<dyn std::error::Error>> {
+    let requests = [
+        r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#,
+        r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"sch_wire_add","arguments":{"a":[0,0],"b":[40,0],"lab":"VIN"}}}"#,
+        r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"ai_proposal_approve","arguments":{"id":1}}}"#,
+        r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"net_list","arguments":{}}}"#,
+    ]
+    .join("\n");
+
+    let mut server = McpServer::new(Session::new()).assistant_only();
+    let mut out = Vec::new();
+    server.serve_io(Cursor::new(requests.as_bytes()), &mut out)?;
+    let text = String::from_utf8(out)?;
+    let lines: Vec<Value> = text
+        .lines()
+        .map(serde_json::from_str)
+        .collect::<Result<_, _>>()?;
+    assert_eq!(lines.len(), 4);
+
+    let tools = lines[0]["result"]["tools"]
+        .as_array()
+        .ok_or("missing tools array")?;
+    let listed = |name: &str| tools.iter().any(|t| t["name"] == json!(name));
+    assert!(listed("sch_wire_add") && listed("net_list"));
+    assert!(!listed("ai_proposal_approve") && !listed("ai_config_set") && !listed("edit_undo"));
+
+    // The wire waits for review instead of landing in the document.
+    let staged: Value = serde_json::from_str(
+        lines[1]["result"]["content"][0]["text"]
+            .as_str()
+            .ok_or("missing edit text")?,
+    )?;
+    assert_eq!(staged["staged"], json!(true));
+    // The assistant cannot approve its own change.
+    assert_eq!(lines[2]["result"]["isError"], json!(true));
+    let nets = lines[3]["result"]["content"][0]["text"]
+        .as_str()
+        .ok_or("missing net_list text")?;
+    assert!(!nets.contains("VIN"));
+    assert_eq!(server.backend().proposals().len(), 1);
+    Ok(())
+}
