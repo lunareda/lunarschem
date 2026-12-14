@@ -132,6 +132,7 @@ impl HdlBackend for GhdlBackend {
                     .into(),
             ));
         }
+        passes_bits_in_order(&program, &generator, &version, &script)?;
         Ok(format!(
             "GHDL {version} ({generator}, {}) with {}",
             program.to_string_lossy(),
@@ -148,9 +149,10 @@ impl HdlBackend for GhdlBackend {
         let module = cosim::module_of(request)?;
         let script = ghnggen()?;
         let (program, generator) = self.cosim_ghdl()?;
+        let version = self.version()?;
+        passes_bits_in_order(&program, &generator, &version, &script)?;
         let versions = format!(
-            "{} {generator} / ngspice {}",
-            self.version()?,
+            "{version} {generator} / ngspice {}",
             cosim::ngspice_major()?
         );
         let mut args: Vec<OsString> = vec!["-top".into(), module.into()];
@@ -255,6 +257,172 @@ fn try_analyse(program: &Path) -> Result<bool, HdlError> {
     Ok(step.code == Some(0) && !log.contains("error"))
 }
 
+/// A two-bit VHDL entity whose low bit follows its input and whose high bit stays low.
+const BIT_PROBE_VHD: &str = "library ieee;\nuse ieee.std_logic_1164.all;\n\
+entity ferro_bits is\n  port (i : in std_logic; o : out std_logic_vector(1 downto 0));\nend entity;\n\
+architecture a of ferro_bits is\nbegin\n  o <= '0' & i;\nend architecture;\n";
+
+/// An analog run around the probe block. FerroSchem writes a bus to a block high bit first, as
+/// it does for every block, so `lsb` must follow the input and `msb` must stay low.
+fn bit_probe_deck(model_params: &str) -> String {
+    format!(
+        "* FerroSchem check of how GHDL passes a bus to ngspice\n\
+vin in 0 PULSE(0 1 2n 0.1n 0.1n 1 2)\n\
+aadc [in] [in_d] ferro_adc\n\
+.model ferro_adc adc_bridge(in_low=0.4 in_high=0.6)\n\
+ablock [in_d] [o_1 o_0] ferro_block\n\
+.model ferro_block d_cosim {model_params}\n\
+adac [o_1 o_0] [msb lsb] ferro_dac\n\
+.model ferro_dac dac_bridge(out_low=0 out_high=1 t_rise=0.1n t_fall=0.1n)\n\
+.tran 0.1n 20n\n\
+.meas tran ferro_msb find v(msb) at=18n\n\
+.meas tran ferro_lsb find v(lsb) at=18n\n\
+.end\n"
+    )
+}
+
+/// What the probe run showed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BitOrder {
+    /// The low bit followed the input and the high bit stayed low.
+    Right,
+    /// The high bit followed the input: the bus arrives reversed.
+    Reversed,
+    /// Neither bit followed the input.
+    Stuck,
+    /// Both bits followed it.
+    Garbled,
+}
+
+/// A measured value from ngspice's log, such as `ferro_lsb = 1.000000e+00`.
+fn measured(log: &str, name: &str) -> Option<f64> {
+    log.lines().find_map(|line| {
+        let rest = line.trim().strip_prefix(name)?;
+        let value = rest.trim_start().strip_prefix('=')?;
+        value.split_whitespace().next()?.parse().ok()
+    })
+}
+
+/// Reads the probe run's log; `None` when ngspice printed no measurement.
+fn bit_order(log: &str) -> Option<BitOrder> {
+    let msb = measured(log, "ferro_msb")? > 0.5;
+    let lsb = measured(log, "ferro_lsb")? > 0.5;
+    Some(match (msb, lsb) {
+        (false, true) => BitOrder::Right,
+        (true, false) => BitOrder::Reversed,
+        (false, false) => BitOrder::Stuck,
+        (true, true) => BitOrder::Garbled,
+    })
+}
+
+/// The answer for a GHDL build that does not pass bits as FerroSchem writes them.
+fn bit_order_error(order: BitOrder, version: &str) -> Option<String> {
+    let what = match order {
+        BitOrder::Right => return None,
+        BitOrder::Reversed => "passes a block's bus bits to ngspice in reversed order",
+        BitOrder::Stuck => "never changes a block's outputs inside ngspice",
+        BitOrder::Garbled => "does not keep a block's bus bits apart inside ngspice",
+    };
+    Some(format!(
+        "VHDL blocks inside an analog run cannot use this GHDL ({version}): a two-bit check block showed that it {what}, so a block's results would be wrong. GHDL 5 releases pass this check; VHDL testbench runs still work with this GHDL"
+    ))
+}
+
+/// Whether `program` passes a block's bits to ngspice as FerroSchem writes them. A version
+/// number cannot tell: some development builds newer than GHDL 5 reverse a bus. So a two-bit
+/// block is built and run once per program, and the answer is kept for later builds.
+fn passes_bits_in_order(
+    program: &Path,
+    generator: &str,
+    version: &str,
+    script: &Path,
+) -> Result<(), HdlError> {
+    static SEEN: OnceLock<Mutex<BTreeMap<PathBuf, Option<String>>>> = OnceLock::new();
+    let seen = SEEN.get_or_init(|| Mutex::new(BTreeMap::new()));
+    let known = seen.lock().ok().and_then(|m| m.get(program).cloned());
+    let refusal = match known {
+        Some(refusal) => refusal,
+        None => {
+            let order = run_bit_probe(program, generator, version, script)?;
+            let refusal = bit_order_error(order, version);
+            if let Ok(mut m) = seen.lock() {
+                m.insert(program.to_path_buf(), refusal.clone());
+            }
+            refusal
+        }
+    };
+    refusal.map_or(Ok(()), |message| Err(HdlError::NotSupported(message)))
+}
+
+/// Builds the probe block with `program` and runs it in ngspice.
+fn run_bit_probe(
+    program: &Path,
+    generator: &str,
+    version: &str,
+    script: &Path,
+) -> Result<BitOrder, HdlError> {
+    let mut request = HdlRequest::new(Simulator::Ghdl);
+    request.files = vec![crate::HdlFile {
+        path: "ferro_bits.vhd".into(),
+        text: BIT_PROBE_VHD.into(),
+    }];
+    request.sources = vec!["ferro_bits.vhd".into()];
+    request.top = Some("ferro_bits".into());
+    let cancel = AtomicBool::new(false);
+    let versions = format!(
+        "{version} {generator} / ngspice {} / bit check",
+        cosim::ngspice_major()?
+    );
+    let library = cosim::script_build(
+        &request,
+        &cancel,
+        cosim::ScriptBuild {
+            tool: "GHDL (ghnggen)",
+            script,
+            args: vec!["-top".into(), "ferro_bits".into(), "ferro_bits.vhd".into()],
+            versions: &versions,
+            cache: None,
+            alias: Some(cosim::ToolAlias {
+                name: "ghdl",
+                program,
+            }),
+            helpers: &["ghdlng.vpi"],
+            port_headers: false,
+        },
+    )?;
+    let dir = RunDir::create()?;
+    std::fs::write(
+        dir.path().join("ferro_bits.cir"),
+        bit_probe_deck(&library.model_params),
+    )
+    .map_err(|e| HdlError::Run(format!("cannot write the GHDL bit check: {e}")))?;
+    let limits = Limits {
+        deadline: Instant::now() + Duration::from_secs(60),
+        timeout_ms: 60_000,
+        cancel: &cancel,
+        dump_cap: None,
+        env: Vec::new(),
+    };
+    let mut log = String::new();
+    run_step(
+        "ngspice",
+        &cosim::ngspice(),
+        &["-b".into(), "ferro_bits.cir".into()],
+        dir.path(),
+        &limits,
+        &mut log,
+        64 * 1024,
+    )?;
+    bit_order(&log.to_ascii_lowercase()).ok_or_else(|| {
+        let lines: Vec<&str> = log.lines().collect();
+        let tail = lines.get(lines.len().saturating_sub(20)..).unwrap_or(&[]);
+        HdlError::Run(format!(
+            "the GHDL bit check block ran but ngspice printed no result:\n{}",
+            tail.join("\n")
+        ))
+    })
+}
+
 impl GhdlBackend {
     /// The GHDL that can build a shared library for a block inside an analog run, and its code
     /// generator: one with the LLVM back end, at version 5.0 or newer.
@@ -312,7 +480,47 @@ impl GhdlBackend {
 
 #[cfg(test)]
 mod tests {
-    use super::runs_inside_ngspice;
+    use super::{BitOrder, bit_order, bit_order_error, bit_probe_deck, runs_inside_ngspice};
+
+    #[test]
+    fn the_bit_check_reads_ngspice_measurements() {
+        let log = "Measurements for Transient Analysis\n\nferro_msb           =  0.000000e+00\nferro_lsb           =  1.000000e+00\n";
+        assert_eq!(bit_order(log), Some(BitOrder::Right));
+        let reversed = "ferro_msb = 1.0e+00\nferro_lsb = 0.0e+00\n";
+        assert_eq!(bit_order(reversed), Some(BitOrder::Reversed));
+        assert_eq!(
+            bit_order("ferro_msb = 0\nferro_lsb = 0\n"),
+            Some(BitOrder::Stuck)
+        );
+        assert_eq!(
+            bit_order("ferro_msb = 1\nferro_lsb = 1\n"),
+            Some(BitOrder::Garbled)
+        );
+        assert_eq!(bit_order("ferro_lsb = 1\n"), None);
+        assert!(bit_order_error(BitOrder::Right, "5.0.1").is_none());
+        let refusal = bit_order_error(BitOrder::Reversed, "7.0.0-dev").unwrap_or_default();
+        assert!(
+            refusal.contains("7.0.0-dev") && refusal.contains("reversed"),
+            "{refusal}"
+        );
+    }
+
+    #[test]
+    fn the_bit_check_writes_the_bus_high_bit_first() {
+        let deck = bit_probe_deck("simulation=\"/c/ferro_bits.so\"");
+        assert!(
+            deck.contains("ablock [in_d] [o_1 o_0] ferro_block"),
+            "{deck}"
+        );
+        assert!(
+            deck.contains("adac [o_1 o_0] [msb lsb] ferro_dac"),
+            "{deck}"
+        );
+        assert!(
+            deck.contains("d_cosim simulation=\"/c/ferro_bits.so\""),
+            "{deck}"
+        );
+    }
 
     #[test]
     fn only_ghdl_5_or_newer_hosts_a_block_in_ngspice() {

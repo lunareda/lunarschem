@@ -271,7 +271,7 @@ fn run_in(design: &Design, simulator: Simulator, dir: &Path) -> Result<Vec<u8>, 
 /// Run the design both ways; `None` when the tools are missing here.
 pub fn run_both(design: &Design) -> Result<Option<Runs>, Error> {
     if let Some(reason) = skip_reason() {
-        eprintln!("skipping: {reason}");
+        ferroschem_hdl::native::skip_live_check(&reason, false)?;
         return Ok(None);
     }
     let (ferroschem, simulator) = run_ferroschem(design)?;

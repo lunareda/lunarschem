@@ -37,6 +37,15 @@ The symbol's properties say where the code is:
 | `hdl_sources` | `rtl/counter.v` |
 | `hdl_line` | `1` |
 
+`hdl_sources` lists the module's own file and every other given file that defines a module,
+primitive or entity it uses, and so on down. A gate-level netlist from a synthesis run
+instantiates a PDK's standard cells, whose models live in other files and often use primitives
+from yet another file; without them the block would not build. The files are chosen by a quick
+scan of identifiers (comments skipped, no preprocessing), so a file is kept if any word in the
+chosen files names something it defines. Unrelated files and testbenches are left out, and the
+command's answer lists the chosen files under `sources`. Defines a cell library needs, such as
+`FUNCTIONAL`, go in the project's digital defines, which every block build passes on.
+
 The plan proposed a `verilog_format` line as well. It turned out not to be needed: the Verilog
 netlister already writes a symbol with no format as a module instance named after the symbol
 file, with its parameters and named port connections, which is exactly an instance of the
@@ -111,7 +120,8 @@ source".
 - `crates/netlist/tests/verilog.rs`: an open bus pin is declared as one plain bus.
 - `crates/engine/tests/hdl_schematic.rs`: a generated symbol's pins match the header; a schematic
   of blocks netlists and stages its sources; it runs with Icarus Verilog; a VHDL version runs
-  with GHDL (both skip when the simulator is missing).
+  with GHDL (both skip when the simulator is missing); a gate-level block's symbol names its cell
+  model and primitive files and leaves unrelated files out.
 - `crates/ui-egui/tests/digital_blocks.rs`: Make Symbol hands the symbol to the host and starts
   placing it; Descend and the palette's Descend show the source; a run includes the schematic
   only while the box is ticked.

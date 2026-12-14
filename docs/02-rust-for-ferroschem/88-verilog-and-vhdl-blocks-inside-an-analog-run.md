@@ -146,6 +146,15 @@ anything older than 5 with that reason, which the Environment card shows. With G
 ngspice's own PWM example moves as it should. VHDL testbench runs, outside ngspice, work with
 GHDL 4.
 
+A version number is not enough: a GHDL 7.0 development build with LLVM passes 5.0 but hands a
+block's bus to ngspice with its bits reversed, so a counter's outputs come back in the wrong
+order. So the first time a GHDL is used for a block, `passes_bits_in_order()` builds a two-bit
+check entity (`o <= '0' & i`) with it, runs it in ngspice with the bus written high bit first,
+as FerroSchem writes every block, and measures both bits. The low bit must follow the input and
+the high bit must stay low. A GHDL that reverses the bits, never changes them or mixes them up is
+refused with a message that says which; the answer is kept for that program for the rest of the
+session. The Environment card runs the same check, so the reason shows there.
+
 Building needs the machine's compilers, so it happens in the host, not the engine:
 
 | Host | Where the blocks are built |
@@ -195,6 +204,14 @@ the desktop and the CLI hand both back.
   mixed run where the counter's bits come back toggling at
   halving rates (skips when ngspice or a block-building simulator is missing); project connect
   rules changing a converter's levels; and a VHDL counter built by GHDL that runs and comes back
-  counts. With GHDL 4 the test is skipped, for the reason below.
+  counts. That VHDL test needs GHDL 5 with LLVM, clang and ngspice 44 or later, so it is marked
+  ignored and runs with `cargo test -p ferroschem-engine --test cosim -- --ignored`; run that
+  way, a missing tool fails it rather than skipping.
+- `crates/hdl/src/native/ghdl.rs`: the bit check's deck writes the bus high bit first, and its
+  reading of ngspice's measurements tells right, reversed, stuck and mixed bits apart.
+
+Every test that runs installed tools goes through `skip_live_check()`: it prints that the check
+was skipped, not passed, and with `FERROSCHEM_REQUIRE_TOOLS=1` set it fails instead, so a machine
+that is meant to have the tools cannot read a missing one as a pass.
 - `apps/ferroschem-desktop/src/hosts/sim_host/tests.rs`: a block left out of the plan stops the
   run with its name.

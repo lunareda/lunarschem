@@ -6,7 +6,9 @@
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
-use ferroschem_hdl::native::{GhdlBackend, IcarusBackend, VerilatorBackend, collect_project_files};
+use ferroschem_hdl::native::{
+    GhdlBackend, IcarusBackend, VerilatorBackend, collect_project_files, skip_live_check,
+};
 use ferroschem_hdl::{
     DumpFormat, HdlBackend, HdlError, HdlFile, HdlRequest, Severity, Simulator,
     check_untrusted_code, glob_match,
@@ -25,7 +27,7 @@ fn scratch(name: &str) -> PathBuf {
 }
 
 /// The backends whose program answers, each with a private cache folder.
-fn available(cache: &std::path::Path) -> Vec<Box<dyn HdlBackend>> {
+fn available(cache: &std::path::Path) -> Result<Vec<Box<dyn HdlBackend>>, HdlError> {
     let all: Vec<Box<dyn HdlBackend>> = vec![
         Box::new(IcarusBackend {
             cache: Some(cache.join("icarus")),
@@ -37,15 +39,19 @@ fn available(cache: &std::path::Path) -> Vec<Box<dyn HdlBackend>> {
         }),
         Box::new(GhdlBackend::default()),
     ];
-    all.into_iter()
-        .filter(|b| match b.version() {
-            Ok(_) => true,
+    let mut found = Vec::new();
+    for backend in all {
+        match backend.version() {
+            Ok(_) => found.push(backend),
             Err(e) => {
-                eprintln!("skipping {}: {e}", b.simulator().id());
-                false
+                skip_live_check(
+                    &format!("{} cannot run: {e}", backend.simulator().id()),
+                    false,
+                )?;
             }
-        })
-        .collect()
+        }
+    }
+    Ok(found)
 }
 
 fn file(path: &str, text: &str) -> HdlFile {
@@ -76,7 +82,7 @@ fn counter_request(simulator: Simulator) -> HdlRequest {
 fn counter_testbench_runs_with_each_simulator_found() -> Result<(), HdlError> {
     let cache = scratch("cache");
     let never = AtomicBool::new(false);
-    for backend in available(&cache) {
+    for backend in available(&cache)? {
         let sim = backend.simulator();
         let request = counter_request(sim);
         let out = backend.run(&request, &never)?;
@@ -115,7 +121,7 @@ fn counter_testbench_runs_with_each_simulator_found() -> Result<(), HdlError> {
 fn a_syntax_error_comes_back_with_its_file_and_line() -> Result<(), HdlError> {
     let cache = scratch("cache-bad");
     let never = AtomicBool::new(false);
-    for backend in available(&cache) {
+    for backend in available(&cache)? {
         let sim = backend.simulator();
         let (path, text) = match sim {
             Simulator::Ghdl => ("rtl/bad.vhd", "entity bad is\nend bad\n"),
@@ -142,7 +148,7 @@ fn a_syntax_error_comes_back_with_its_file_and_line() -> Result<(), HdlError> {
 fn runaway_runs_stop_at_the_time_limit_and_the_waveform_cap() -> Result<(), HdlError> {
     let backend = IcarusBackend::default();
     if let Err(e) = backend.version() {
-        eprintln!("skipping: {e}");
+        skip_live_check(&e.to_string(), false)?;
         return Ok(());
     }
     let never = AtomicBool::new(false);
@@ -290,7 +296,7 @@ fn a_verilog_block_builds_for_cosimulation_and_is_cached() -> Result<(), HdlErro
         ..VerilatorBackend::default()
     };
     if let Err(e) = backend.cosim_support() {
-        eprintln!("skipping the block build: {e}");
+        skip_live_check(&e.to_string(), false)?;
         return Ok(());
     }
     let never = AtomicBool::new(false);

@@ -6,6 +6,8 @@ the diagnostics reader and, later, the runners are tested on the same files.
 - `counter.v`, `counter.vhd`: a 4-bit synchronous counter with clock, reset and enable.
 - `tb_counter.v`, `tb_counter.vhd`: testbenches that release reset at 12 ns and stop after ten
   rising clock edges; the count is then 10.
+  `tb_counter.v` uses the counter's default width, so it also drives a gate-level netlist of
+  the counter, which has no `WIDTH` parameter.
 - `cosim_counter.cir`: ngspice deck that drives the Verilog counter through `adc_bridge`, runs it
   with `d_cosim`, turns the count back into voltages with `dac_bridge`, and writes the digital
   nodes with `eprvcd`. Build the shared library first:

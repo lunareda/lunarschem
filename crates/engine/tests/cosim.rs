@@ -6,7 +6,7 @@
 
 use ferroschem_engine::Session;
 use ferroschem_hdl::Simulator;
-use ferroschem_hdl::native::native_backends;
+use ferroschem_hdl::native::{native_backends, skip_live_check};
 use ferroschem_sim::{NativeNgspiceBackend, SimBackend, SimRequest};
 use serde_json::{Value, json};
 
@@ -150,10 +150,11 @@ fn a_deck_naming_a_library_it_did_not_build_is_refused() {
 fn live_counter(
     files: &Value,
     simulators: &[Simulator],
+    required: bool,
 ) -> Result<Option<Value>, Box<dyn std::error::Error>> {
     let ngspice = NativeNgspiceBackend::default();
     if ngspice.probe_version().is_err() {
-        eprintln!("skipping: ngspice is not installed");
+        skip_live_check("ngspice is not installed", required)?;
         return Ok(None);
     }
     let reasons: Vec<String> = native_backends()
@@ -162,7 +163,7 @@ fn live_counter(
         .filter_map(|b| b.cosim_support().err().map(|e| e.to_string()))
         .collect();
     if reasons.len() >= simulators.len() {
-        eprintln!("skipping: {}", reasons.join("; "));
+        skip_live_check(&reasons.join("; "), required)?;
         return Ok(None);
     }
     let mut s = mixed_session_with(files)?;
@@ -194,18 +195,19 @@ fn assert_counts(out: &Value) {
 
 #[test]
 fn a_mixed_run_brings_back_the_counter_waveform() -> TestResult {
-    if let Some(out) = live_counter(&files(), &[Simulator::Icarus, Simulator::Verilator])? {
+    if let Some(out) = live_counter(&files(), &[Simulator::Icarus, Simulator::Verilator], false)? {
         assert_counts(&out);
     }
     Ok(())
 }
 
 /// The VHDL block is built with GHDL's LLVM back end, its helper library is passed to the model,
-/// and the counter counts. GHDL 4 cannot host a block in ngspice (it lists no ports to ngspice's
-/// VHDL interface), so with it the backend says so and the test is skipped.
+/// and the counter counts. Few machines have the tools (GHDL 5 with LLVM, clang, ngspice 44 or
+/// later), so the test only runs when asked for, and then a missing tool fails it.
 #[test]
+#[ignore = "needs GHDL 5 with LLVM, clang and ngspice 44 or later; run with --ignored"]
 fn a_vhdl_counter_runs_inside_an_analog_run() -> TestResult {
-    if let Some(out) = live_counter(&vhdl_files(), &[Simulator::Ghdl])? {
+    if let Some(out) = live_counter(&vhdl_files(), &[Simulator::Ghdl], true)? {
         assert_eq!(out["digital_blocks"][0]["simulator"], "ghdl", "{out}");
         let traces = out["plots"][0]["digital"][0]["traces"]
             .as_array()

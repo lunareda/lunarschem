@@ -6,6 +6,7 @@
 use ferroschem_core::SymbolResolver;
 use ferroschem_hdl::{HdlFile, HdlLanguage, Simulator, generate_hdl_fsym, hdl_symbol_file_name};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 
 use super::hdl::Sources;
 use crate::{EngineError, Session, parse_bool_param};
@@ -27,6 +28,73 @@ pub struct HdlBlock {
     pub sources: Vec<String>,
     /// The line the module starts on, when the symbol records it.
     pub line: Option<u32>,
+}
+
+fn is_vhdl(path: &str) -> bool {
+    HdlLanguage::from_path(path) == Some(HdlLanguage::Vhdl)
+}
+
+/// The identifiers in HDL text, lower-cased, with comments left out.
+fn identifiers(text: &str, vhdl: bool) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut word = String::new();
+    let mut chars = text.chars().peekable();
+    let flush = |word: &mut String, out: &mut Vec<String>| {
+        if !word.is_empty() {
+            out.push(std::mem::take(word).to_ascii_lowercase());
+        }
+    };
+    while let Some(c) = chars.next() {
+        let line_comment = if vhdl {
+            c == '-' && chars.peek() == Some(&'-')
+        } else {
+            c == '/' && chars.peek() == Some(&'/')
+        };
+        if line_comment {
+            flush(&mut word, &mut out);
+            for c in chars.by_ref() {
+                if c == '\n' {
+                    break;
+                }
+            }
+        } else if !vhdl && c == '/' && chars.peek() == Some(&'*') {
+            flush(&mut word, &mut out);
+            chars.next();
+            let mut star = false;
+            for c in chars.by_ref() {
+                if star && c == '/' {
+                    break;
+                }
+                star = c == '*';
+            }
+        } else if c.is_ascii_alphanumeric() || c == '_' || (!vhdl && c == '$') {
+            word.push(c);
+        } else {
+            flush(&mut word, &mut out);
+        }
+    }
+    flush(&mut word, &mut out);
+    out
+}
+
+/// The modules, primitives (Verilog) or entities (VHDL) a file defines, lower-cased.
+fn defined_names(text: &str, vhdl: bool) -> BTreeSet<String> {
+    let words = identifiers(text, vhdl);
+    let mut names = BTreeSet::new();
+    for (i, word) in words.iter().enumerate() {
+        let Some(name) = words.get(i + 1) else {
+            break;
+        };
+        let defines = if vhdl {
+            word == "entity" && words.get(i + 2).is_some_and(|w| w == "is")
+        } else {
+            matches!(word.as_str(), "module" | "macromodule" | "primitive")
+        };
+        if defines {
+            names.insert(name.clone());
+        }
+    }
+    names
 }
 
 /// A Verilog and VHDL identifier from a document name: letters, digits and `_`,
@@ -221,6 +289,35 @@ impl Session {
             })
     }
 
+    /// The files a block's symbol names: the module's own file first, then each other source
+    /// that defines a module, primitive or entity it uses, and so on down. A gate-level netlist
+    /// needs the standard cell models and their primitives beside it; files it does not use,
+    /// such as a testbench, stay out.
+    fn block_sources(&self, params: &Value, own: &str) -> Result<Vec<String>, EngineError> {
+        let sources = self.hdl_sources(params)?;
+        let defined: Vec<(&String, BTreeSet<String>)> = sources
+            .sources
+            .iter()
+            .filter(|p| p.as_str() != own)
+            .filter_map(|p| Some((p, defined_names(sources.text(p)?, is_vhdl(p)))))
+            .collect();
+        let mut out = vec![own.to_owned()];
+        let mut next = 0;
+        while let Some(path) = out.get(next).cloned() {
+            next += 1;
+            let Some(text) = sources.text(&path) else {
+                continue;
+            };
+            let used: BTreeSet<String> = identifiers(text, is_vhdl(&path)).into_iter().collect();
+            for (other, names) in &defined {
+                if !out.contains(other) && names.iter().any(|n| used.contains(n)) {
+                    out.push((*other).clone());
+                }
+            }
+        }
+        Ok(out)
+    }
+
     /// `hdl.symbol.generate`: a symbol for a module or entity, registered in the
     /// project's library unless `register` is false.
     pub(crate) fn cmd_hdl_symbol_generate(&mut self, params: &Value) -> Result<Value, EngineError> {
@@ -228,7 +325,8 @@ impl Session {
         let path = inspected["path"].as_str().unwrap_or("").to_owned();
         let module: ferroschem_hdl::HdlModule = serde_json::from_value(inspected["module"].clone())
             .map_err(|e| invalid(format!("cannot read the module: {e}")))?;
-        let fsym = generate_hdl_fsym(&module, &path)?;
+        let sources = self.block_sources(params, &path)?;
+        let fsym = generate_hdl_fsym(&module, &sources.join(" "))?;
         let file_name = hdl_symbol_file_name(&module.name);
         let symbol = ferroschem_format::parse_symbol(&fsym)?;
         let pins: Vec<Value> = symbol
@@ -250,6 +348,7 @@ impl Session {
         Ok(json!({
             "module": module.name,
             "path": path,
+            "sources": sources,
             "line": module.line,
             "file_name": file_name,
             "fsym": fsym,

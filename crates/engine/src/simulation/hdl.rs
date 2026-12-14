@@ -130,7 +130,7 @@ pub(crate) struct Sources {
 }
 
 impl Sources {
-    fn text(&self, path: &str) -> Option<&str> {
+    pub(crate) fn text(&self, path: &str) -> Option<&str> {
         self.files
             .iter()
             .find(|f| f.path == path)
@@ -139,7 +139,7 @@ impl Sources {
 
     /// Every module in the sources, with the file it is in; a file the reader cannot follow
     /// gives its error in place of modules.
-    fn modules(
+    pub(crate) fn modules(
         &self,
         defines: &BTreeMap<String, String>,
     ) -> Vec<(String, Result<Vec<HdlModule>, HdlError>)> {
