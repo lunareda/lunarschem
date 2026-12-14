@@ -146,14 +146,22 @@ anything older than 5 with that reason, which the Environment card shows. With G
 ngspice's own PWM example moves as it should. VHDL testbench runs, outside ngspice, work with
 GHDL 4.
 
-A version number is not enough: a GHDL 7.0 development build with LLVM passes 5.0 but hands a
-block's bus to ngspice with its bits reversed, so a counter's outputs come back in the wrong
-order. So the first time a GHDL is used for a block, `passes_bits_in_order()` builds a two-bit
-check entity (`o <= '0' & i`) with it, runs it in ngspice with the bus written high bit first,
-as FerroSchem writes every block, and measures both bits. The low bit must follow the input and
-the high bit must stay low. A GHDL that reverses the bits, never changes them or mixes them up is
-refused with a message that says which; the answer is kept for that program for the rest of the
-session. The Environment card runs the same check, so the reason shows there.
+GHDL builds also differ in the order they take a bus in. FerroSchem writes every block's buses
+high bit first, which is what Icarus Verilog and Verilator expect, but GHDL 5.1.1 and a 7.0
+development build take them low bit first, for inputs and outputs alike, and the version number
+cannot tell which a build does. So the first time a GHDL is used for a block,
+`ghdl_bit_order()` builds a small check entity with it and runs it in ngspice. The entity has a
+two-bit input whose bits come back on two single-bit outputs, and a two-bit output whose low
+bit follows a single-bit input; single-bit ports cannot be reversed, so each bus is read against
+them. (A block that passes a bus straight through would look right either way, since the two
+reversals cancel.) The answer, per direction, goes on the built block as `reversed_bits`, and
+`finish_cosim_deck` reverses each multi-bit port of that block on its line
+(`apply_cosim_bit_order`), keeping the ports in their places. A GHDL whose check block never
+passes a bit, or sets both, is refused with a message that says which. The answer is kept for
+that program for the session, and the Environment card shows when buses go low bit first.
+
+A GHDL started through a link can look for its headers beside the link, so blocks are built with
+the program's real path.
 
 Building needs the machine's compilers, so it happens in the host, not the engine:
 
@@ -207,8 +215,13 @@ the desktop and the CLI hand both back.
   counts. That VHDL test needs GHDL 5 with LLVM, clang and ngspice 44 or later, so it is marked
   ignored and runs with `cargo test -p ferroschem-engine --test cosim -- --ignored`; run that
   way, a missing tool fails it rather than skipping.
-- `crates/hdl/src/native/ghdl.rs`: the bit check's deck writes the bus high bit first, and its
-  reading of ngspice's measurements tells right, reversed, stuck and mixed bits apart.
+- `crates/hdl/src/native/ghdl.rs`: the bit check's deck writes each bus high bit first, its
+  reading of ngspice's measurements tells written, reversed, stuck and mixed bits apart for each
+  direction, and a reversed GHDL gets its buses reversed while a broken one is refused.
+- `crates/netlist/src/spice_out/cosim_ports.rs` and `crates/engine/src/simulation/cosim.rs`: a
+  block marked low bit first gets each bus reversed in place on its line. The live VHDL counter
+  test checks that each bit toggles half as often as the one below it, which a reversed bus
+  would fail.
 
 Every test that runs installed tools goes through `skip_live_check()`: it prints that the check
 was skipped, not passed, and with `FERROSCHEM_REQUIRE_TOOLS=1` set it fails instead, so a machine

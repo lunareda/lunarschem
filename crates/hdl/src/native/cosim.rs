@@ -325,6 +325,7 @@ pub(crate) fn script_build(
             cache_hit,
             log,
             ports,
+            reversed_bits: [false; 3],
         })
     };
     let helpers_kept = build.helpers.iter().all(|h| kept_dir.join(h).is_file());

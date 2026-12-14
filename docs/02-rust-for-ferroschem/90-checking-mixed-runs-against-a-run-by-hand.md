@@ -184,9 +184,10 @@ SAR ADC or the PLL, whose block depends on what the analog side answers.
 ## 7. Still open
 
 - The VHDL counting check needs GHDL 5.0 or newer. GHDL 4.1 cannot host a block in ngspice at all
-  (chapter 88), and FerroSchem now says so instead of running a block that never changes. A GHDL
-  7.0 development build reversed a bus's bits; the bit check now refuses such a build. The check
-  still has to be run with a GHDL 5 release.
+  (chapter 88), and FerroSchem now says so instead of running a block that never changes. GHDL 5.1.1
+  and a 7.0 development build take buses low bit first; a check block now finds the order each
+  GHDL uses and the block line follows it. The counting check still has to be run with a real
+  GHDL on another machine.
 - A gate-level counter passed on each PDK's standard cell models (run on another machine, since
   this one cannot fetch the PDKs). That run found that a generated symbol left out the cell model
   files, now fixed (chapter 87); that the counter testbench set a width a synthesized netlist

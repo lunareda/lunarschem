@@ -12,7 +12,8 @@ use std::collections::BTreeMap;
 use ferroschem_hdl::{CosimJob, CosimLibrary, HdlLanguage};
 use ferroschem_netlist::{
     ConnectRule, CosimPortList, CosimReport, DEFAULT_LOGIC_FAMILY, LogicFamily,
-    apply_cosim_port_order, cosim_placeholder_modules, replace_cosim_placeholders,
+    apply_cosim_bit_order, apply_cosim_port_order, cosim_placeholder_modules,
+    replace_cosim_placeholders,
 };
 use ferroschem_script::LogicFamilyConfig;
 use ferroschem_script::eng::{format_sig_figs, from_eng};
@@ -68,7 +69,8 @@ pub fn logic_family(cfg: &LogicFamilyConfig) -> LogicFamily {
 }
 
 /// Put each built library into `deck` and list the files the run may load. Blocks whose
-/// simulator binds ports in its own order get their nodes in that order.
+/// simulator takes buses low bit first get each bus reversed, and blocks whose simulator binds
+/// ports in its own order get their nodes in that order.
 ///
 /// # Errors
 /// A block in the deck that `libraries` has no build for, or whose pins do not match the ports
@@ -80,7 +82,14 @@ pub fn finish_cosim_deck(
     let list = |ports: &[ferroschem_hdl::CosimPort]| -> CosimPortList {
         ports.iter().map(|p| (p.name.clone(), p.width)).collect()
     };
-    let ordered = apply_cosim_port_order(deck, |module| {
+    let bits = apply_cosim_bit_order(deck, |module| {
+        libraries
+            .iter()
+            .find(|l| l.module == module)
+            .map(|l| l.reversed_bits)
+    })
+    .map_err(invalid)?;
+    let ordered = apply_cosim_port_order(&bits, |module| {
         let ports = libraries
             .iter()
             .find(|l| l.module == module)?
@@ -414,6 +423,31 @@ mod tests {
             ..LogicFamilyConfig::default()
         });
         assert_eq!(odd, LogicFamily::default());
+    }
+
+    #[test]
+    fn a_block_whose_simulator_takes_buses_low_bit_first_gets_them_reversed() {
+        let deck = "* ferro-cosim-ports counter in=clk:1 out=q:4 inout=\n\
+                    AU1 [clk_d] [q_3 q_2 q_1 q_0] null ferro_cosim_counter\n\
+                    .model ferro_cosim_counter d_cosim simulation=\"ferro-cosim:counter\"\n";
+        let library = CosimLibrary {
+            module: "counter".into(),
+            simulator: ferroschem_hdl::Simulator::Ghdl,
+            model_params: "simulation=\"/c/counter.so\"".into(),
+            files: vec!["/c/counter.so".into()],
+            cache_hit: false,
+            log: String::new(),
+            ports: None,
+            reversed_bits: [true, true, true],
+        };
+        let finished = finish_cosim_deck(deck, &[library]).map(|(d, _)| d);
+        assert!(
+            finished
+                .as_deref()
+                .is_ok_and(|d| d.contains("AU1 [clk_d] [q_0 q_1 q_2 q_3] null")
+                    && d.contains("simulation=\"/c/counter.so\"")),
+            "{finished:?}"
+        );
     }
 
     #[test]

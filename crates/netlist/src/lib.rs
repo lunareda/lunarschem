@@ -42,7 +42,8 @@ pub use cosim::{
     replace_cosim_placeholders,
 };
 pub use cosim_ports::{
-    COSIM_PORTS_COMMENT, CosimBlockLine, CosimPortList, apply_cosim_port_order, cosim_block_lines,
+    COSIM_PORTS_COMMENT, CosimBlockLine, CosimPortList, apply_cosim_bit_order,
+    apply_cosim_port_order, cosim_block_lines,
 };
 pub use cosim_rules::{ConnectRule, glob_match};
 pub use erc::{

@@ -221,6 +221,7 @@ impl HdlBackend for IcarusBackend {
             cache_hit,
             log: job.log().to_owned(),
             ports: None,
+            reversed_bits: [false; 3],
         })
     }
 }
