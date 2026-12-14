@@ -12,7 +12,7 @@ Sizes: **S** is half a day or less, **M** one to two days, **L** three days or m
 
 | # | Item | State found | Size |
 |---|---|---|---|
-| 1 | Verilog and mixed-signal simulation | Phases 0, 1 and 1B done on `plan/digital-sim`; phases 2 to 7 left | L (two weeks of work) |
+| 1 | Verilog and mixed-signal simulation | Phases 0 to 2 done on `plan/digital-sim`; phase 3 under way; 4 to 7 left | L |
 | 2a | Copy as CSV gives nothing on an AC plot | Cause found in FerroWave | S |
 | 2b | Runs of one sweep in one file share a label | Cause found in FerroWave | S |
 | 2c | Grouping lanes into a bus reverses the bits | Cause found in FerroWave | S |
@@ -27,20 +27,23 @@ Sizes: **S** is half a day or less, **M** one to two days, **L** three days or m
 | 11 | Child-sheet edits lost on a web reload | Known since the save fix; still open | M |
 | 12 | Hand checks never done on the desktop app, web build and phones | Listed in `STATUS.md` | M |
 | 13 | Release gate (M12): packaging and a final QA pass | No release workflow exists | L |
+| 14 | Use local models and local coding assistants found on the user's machine | New, asked for on 14 December | L (about five days) |
 
-Items 1 and 7 are each large, and both are planned before the release. Together with the
-release gate they do not fit in 16 days with room for fixes. Decision 1 below asks which gives way.
+Items 1 and 7 are each large. The owner decided that both go into the release in full, nothing cut
+(decision 1). That leaves no spare days before the hand checks, so the order of work below has no
+slack.
 
 ## 1. Verilog and mixed-signal simulation
 
-Runs in its own task on `plan/digital-sim` (`328b7a4`); this plan does not touch that branch.
+Runs in its own task on `plan/digital-sim` (`43032d1`); this plan does not touch that branch.
 From its plan (`plan/digital-sim.md` on that branch):
 
 - Done: phase 0 (decisions, tool check), phase 1 (`crates/hdl` header readers, diagnostics,
   `[digital]` config), phase 1B (ngspice digital models in the browser build, the quit crash
-  fixed by patching `relink()`).
-- Left: phase 2 (digital run back-ends, `hdl.*` commands, CLI), phase 3 (UI: setup form, source
-  tab, results in logic lanes), phase 4 (digital blocks as symbols, all-digital schematics),
+  fixed by patching `relink()`), phase 2 (digital run back-ends for the three simulators, `hdl.*`
+  commands, CLI; `43032d1`).
+- Under way: phase 3 (UI: setup form, source tab, results in logic lanes).
+- Left: phase 4 (digital blocks as symbols, all-digital schematics),
   phase 5 (mixed-signal co-simulation: netlisting, logic families, bridges, merged results, ERC),
   phase 6 (Local Bridge endpoints for the browser), phase 7 (validation on real designs, then
   fixes).
@@ -48,8 +51,7 @@ From its plan (`plan/digital-sim.md` on that branch):
   check on the other two desktop systems is still to do on the owner's machines.
 - Then: the owner's yes to merge into `main`.
 
-Proposal: keep phases 2 to 5 for the release and move 6 (browser endpoints) after it, unless
-decision 1 says otherwise. Phase 7 shrinks to the ngspice examples and one design per PDK.
+Decided: phases 3 to 7 all go into the release, phase 6 (HDL in the browser) included.
 
 ## 2. Three FerroWave bugs
 
@@ -134,18 +136,17 @@ Proposed cleanup, one commit:
   prefaces to describe the feature ("the assistant's two provider wire formats", "a headless
   browser", "the bundled UI and code fonts").
 - **Code** (assistant config and protocol, assistant panel, Home status, web bridge and their
-  tests): rename the provider kinds after their wire formats, and show the provider name in the
-  UI only as text the user types or picks from a list stored outside the repository. Needs the
-  owner's call (decision 3).
+  tests): decided to keep the provider kinds' names in the code as they are, accepted on purpose
+  (decision 3). Docs and plans are still reworded.
 - **Fonts:** the open font licences require their reserved names, so `ATTRIBUTION.md`, the licence
   texts in `crates/ui-egui/assets/fonts/` and the font file names stay; prose in docs and plans is
   reworded; the book figures' SVG `font-family` lists become generic families (`sans-serif`,
   `monospace`).
 - **Agent instruction files:** the second instruction file beside `AGENTS.md` is named after an AI
-  product; proposal: keep `AGENTS.md` only and drop the other file and the references to it
-  (decision 3).
-- **Guard:** add the AI provider and browser names to the brand check's list once the cleanup
-  passes, so they do not come back.
+  product; proposal: keep `AGENTS.md` only and drop the other file and the references to it. Not
+  yet answered: decision 3 covered the provider names in code only.
+- **Guard:** add the browser names to the brand check's list once the cleanup passes, so they do
+  not come back. The AI provider names stay off the list, since the code keeps them.
 
 ## 6. Opening VCD and FST files in the app
 
@@ -176,9 +177,9 @@ them, and the website already says FerroSchem runs them. Issue #2 asks for DRC a
 cross-probing, the extraction overlay, honest reporting of missing tools, and a read-only layout
 viewer on `crates/layout-view`. That is M11 phases 2 to 4 plus phase 1's viewer: L, at least a week.
 
-Proposal: for the release, a Verify panel that runs DRC and LVS and lists the results with click to
-select on the sheet, and extraction with the before and after overlay; move the layout viewer after
-the release and say so on the website. See decision 1.
+Decided: all of issue #2 goes into the release, the read-only layout viewer included. This is the
+main build still to start. Order: DRC and LVS panels with click to select, honest reporting of
+missing tools, the extraction overlay, then the layout viewer.
 
 ## 8. Docs site (issue #5)
 
@@ -196,11 +197,15 @@ on the website, the FerroLayout README and the organisation profile. S once deci
 - **FerroWave is private.** FerroSchem fetches it as a private git dependency
   (`.cargo/config.toml`, CI token `FERROWAVE_READ_TOKEN`). If FerroSchem goes public alone, nobody
   else can build it. Proposal: make FerroWave public on the same day, then drop the token and the
-  config note in one commit.
+  config note in one commit. Decided: FerroWave goes public on the same day as FerroSchem; its
+  visibility changes only on the owner's word that day.
 - **Old commit messages.** Commits `4132e47`, `4b7c6fd` and `8d5ae90` name two simulators. Going
   public shows them. Rewriting history is not allowed without the owner's yes, so the choices are:
   leave them, or the owner approves a one-time rewrite before the switch, or publish a fresh
-  repository with a single first commit. Decision 2.
+  repository with a single first commit. Decided: FerroSchem is published as a fresh public
+  repository from `main`, starting with one first public commit, and the full history stays in the
+  private repository. This happens when the owner says the product is ready, not on a fixed day,
+  and nothing is created or published before that word.
 - **Fully merged branches** (`feat/wave-load-vcd-fst` and those listed earlier) can be deleted by the
   owner before the switch.
 
@@ -230,6 +235,40 @@ The execution plan's gate: desktop, CLI, MCP and web QA, and the three PDKs gree
 in the repository yet: a release workflow that builds the desktop app and CLI for each desktop OS and
 attaches them to a release, the web build deployed, a version number and a changelog. L.
 
+## 14. Local models and local coding assistants
+
+Asked for on 14 December. Today the assistant talks to one endpoint the user types in (a chat
+completions endpoint or a messages endpoint, `crates/assistant/src/config.rs`). A local model runner
+already works if the user knows its address; nothing finds it for them, and a coding assistant
+installed on the machine cannot be used at all. The new feature finds both and lets the user pick.
+
+- **A. Local model runners (S to M, two days).** On the desktop, look for runners listening on
+  their usual local ports and for runner programs on the `PATH`, ask each for its model list, and
+  offer them in the assistant's settings as ready-made endpoints with no API key. A "Detect again"
+  button and a short line per runner that was looked for and not found. Only `127.0.0.1` is probed,
+  with a short timeout, and nothing is started. In the browser, probing local ports is limited
+  (the runner must allow the page's origin), so the web build lists what it can reach and says
+  how to allow it otherwise.
+- **B. Local coding assistants (M, three days).** Find coding assistants installed on the machine
+  that accept an outside program as their client (an agent protocol over standard input and
+  output), start the chosen one as a child process, show its replies in the assistant panel, and
+  give it FerroSchem's tools through the existing MCP server (`ferroschem-cli mcp`). Every edit it
+  proposes goes through the same review-before-apply diff as today; its requests to run commands
+  or touch files outside the project are refused or asked for in the panel. Desktop only for the
+  release; the browser would need item 1's phase 6 bridge.
+- **Names:** docs, plans and commit messages describe the feature ("a local model runner", "a
+  coding assistant installed on the machine"). Detection has to name each program it looks for
+  (its program name, port and config path) in code. That is a new set of product names in the
+  code, like the assistant's provider kinds the owner chose to keep (decision 3). The owner must
+  agree to them; until then the list is kept in one data file so it can be moved or reviewed as one.
+  Never name the project that gave the idea.
+- **Test:** a fake runner on a local port and a fake assistant program speaking the protocol, both
+  in the test suite; detection finds them, a chat round trip works, an edit lands as a staged diff.
+- **Cost against 29 December:** about five more days of work on a plan that already has no slack.
+  It fits only as its own task running alongside the layout panels, with part A first so the
+  release has local models even if part B slips; the owner's hand checks on 26 and 27 December grow
+  by the assistant settings and one session with each assistant.
+
 ## Smaller open points found on the way (after the release unless the owner says otherwise)
 
 - Stress report points 3, 5, 6, 8, 9 and 10, and the two cases that are not supported without a
@@ -245,20 +284,22 @@ attaches them to a release, the web build deployed, a version number and a chang
 |---|---|
 | 14 Dec | Owner's decisions below. Items 2a to 2c in FerroWave, tag `v0.3.1`, move the pin. Item 3. Item 4. |
 | 15 to 16 Dec | Item 6 (hook, browser test in CI, desktop test). Item 11. The two warnings. |
-| 14 to 24 Dec | Item 1 phases 2 to 5 in their own task, alongside. |
-| 17 to 22 Dec | Item 7 as decided. Item 9's wording. Item 8 if the docs repository is attached. |
+| 14 to 24 Dec | Item 1 phases 3 to 7 in their own task, alongside. |
+| 15 to 23 Dec | Item 7 in full, layout viewer last. Item 9's wording. Item 8 if the docs repository is attached. |
+| 15 to 22 Dec | Item 14 in its own task, alongside: part A by 17 December, part B after. |
 | 22 to 23 Dec | Item 5 cleanup, after the other doc edits so nothing brings the names back; brand check widened. |
-| 23 to 25 Dec | Item 13's release workflow, version and changelog. Item 1 phase 7 (reduced). |
+| 23 to 25 Dec | Item 13's release workflow, version and changelog. |
 | 26 to 27 Dec | Item 12 hand checks by the owner; full QA pass; nightly PDK run green. |
 | 27 to 28 Dec | Fixes from the checks. Owner's yes on each merge into `main`. Item 10's switch prepared. |
-| 29 Dec | Release: both repositories public, release built from `main`. |
+| 29 Dec, or when the owner says ready | Release: FerroSchem as a fresh public repository and FerroWave made public the same day, release built from `main`. |
 
-## Decisions for the owner
+## Decisions (settled with the owner on 14 December)
 
-1. Items 1 and 7 do not both fit in full. Keep digital simulation phases 2 to 5 and a reduced Verify
-   panel (no layout viewer), or another split?
-2. Old commit messages that name two simulators: leave them, rewrite once, or publish a fresh
-   repository?
-3. Names in code and file names: rename the assistant's provider kinds after their wire formats, and
-   keep `AGENTS.md` as the only agent instruction file?
-4. FerroWave public on the same day as FerroSchem?
+1. Items 1 and 7 both go into the release in full: nothing is cut, HDL in the browser and the
+   layout viewer included.
+2. Old commit messages: FerroSchem goes public as a fresh repository with one first public commit;
+   the full history stays private. Done only on the owner's word that the product is ready.
+3. The assistant's provider kinds keep their names in the code, accepted on purpose; no rename.
+   Docs and plans are still reworded. Still to ask: whether to drop the second agent instruction
+   file.
+4. FerroWave goes public on the same day as FerroSchem.
