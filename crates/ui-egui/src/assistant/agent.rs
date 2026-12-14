@@ -15,6 +15,9 @@ use ferroschem_assistant::local::{AssistantFound, Runs};
 use crate::app::FerroSchemUi;
 use crate::app::tabs::PlatformRequest;
 use crate::app::types::ShellLayoutSnapshot;
+use crate::assistant::bubbles::{
+    BubbleStyle, answer_bubble, footer_button, tool_line, user_bubble,
+};
 use crate::style::theme::UiTheme;
 
 /// Most lines kept in an assistant conversation; the oldest go first.
@@ -161,34 +164,44 @@ impl FerroSchemUi {
         if !self.show_ai_features || !self.assistant.agent.supported {
             return false;
         }
-        let Some(found) = self
-            .assistant
-            .local
-            .detection
-            .as_ref()
-            .and_then(|d| d.assistants.iter().find(|a| a.id == assistant_id))
-            .filter(|a| matches!(a.found, AssistantFound::Ready { .. }))
-            .cloned()
-        else {
+        // After a look-up, only an assistant it found ready may start. Before one
+        // (a provider saved from an earlier launch), the catalog names it and the
+        // host finds its program itself, reporting back if it is gone.
+        let found = match self.assistant.local.detection.as_ref() {
+            Some(detection) => detection
+                .assistants
+                .iter()
+                .find(|a| a.id == assistant_id)
+                .filter(|a| matches!(a.found, AssistantFound::Ready { .. }))
+                .map(|a| (a.id.clone(), a.name.clone(), a.runs)),
+            None => ferroschem_assistant::local::LocalCatalog::builtin()
+                .ok()
+                .and_then(|catalog| {
+                    catalog
+                        .assistant(assistant_id)
+                        .map(|a| (a.id.clone(), a.name.clone(), a.runs))
+                }),
+        };
+        let Some((found_id, found_name, found_runs)) = found else {
             return false;
         };
         self.end_coding_assistant();
         let working_dir = self.source_path.as_deref().and_then(parent_folder);
         let mut session = AgentSession {
-            assistant_id: found.id.clone(),
-            name: found.name.clone(),
-            runs: found.runs,
+            assistant_id: found_id.clone(),
+            name: found_name.clone(),
+            runs: found_runs,
             ready: false,
             turn_active: false,
             transcript: Vec::new(),
             permission: None,
             ended: None,
         };
-        session.push(AgentLine::Note(format!("Starting {}...", found.name)));
+        session.push(AgentLine::Note(format!("Starting {found_name}...")));
         self.assistant.agent.session = Some(session);
         self.platform_requests
             .push(PlatformRequest::AssistantAgentStart {
-                assistant_id: found.id,
+                assistant_id: found_id,
                 working_dir,
             });
         true
@@ -311,42 +324,52 @@ pub(crate) fn show_agent_conversation(
         }
         layout.register("ai.agent.end");
     });
+    let edits = if ui_state.ai_auto_mode() {
+        "Auto is on, so its edits to this schematic apply straight away."
+    } else {
+        "Its edits to this schematic wait for your review."
+    };
     ui.label(
-        RichText::new(
-            "Its edits to this schematic wait for your review. It can also use its own tools on your files; it asks first unless you set it not to.",
-        )
+        RichText::new(format!(
+            "{edits} It asks before using its own tools on your files unless you set it not to."
+        ))
         .small()
         .color(theme.text_muted),
     );
     layout.register("ai.agent.transcript");
+    let style = BubbleStyle {
+        compact: ui_state.assistant.settings.compact,
+    };
+    ui.add_space(style.gap());
     for line in &session.transcript {
         match line {
-            AgentLine::You(text) => {
-                ui.label(RichText::new(format!("You: {text}")).color(theme.accent));
-            }
+            AgentLine::You(text) => user_bubble(ui, text, theme, style),
             AgentLine::Agent(text) => {
-                ui.label(RichText::new(text).color(theme.text_primary));
+                answer_bubble(ui, text, theme, style, |ui| {
+                    if footer_button(ui, "Copy", theme).clicked() {
+                        ui.ctx().copy_text(text.clone());
+                    }
+                });
             }
             AgentLine::Tool { title, status, .. } => {
-                ui.label(
-                    RichText::new(format!("Tool: {title} ({})", status.replace('_', " ")))
-                        .small()
-                        .color(theme.text_muted),
+                let failed = status == "failed";
+                tool_line(
+                    ui,
+                    &format!("{title} ({})", status.replace('_', " ")),
+                    failed,
+                    theme,
                 );
             }
             AgentLine::Plan(entries) => {
                 for entry in entries {
-                    ui.label(
-                        RichText::new(format!("- {entry}"))
-                            .small()
-                            .color(theme.text_muted),
-                    );
+                    tool_line(ui, &format!("Plan: {entry}"), false, theme);
                 }
             }
             AgentLine::Note(text) => {
                 ui.label(RichText::new(text).small().color(theme.info));
             }
         }
+        ui.add_space(style.gap());
     }
     if let Some(reason) = &session.ended {
         ui.label(RichText::new(reason).small().color(theme.danger));

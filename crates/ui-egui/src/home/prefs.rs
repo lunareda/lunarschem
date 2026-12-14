@@ -172,6 +172,7 @@ fn render_prefs_detail(
         PrefsCategory::Typography => render_prefs_typography(ui_state, ui, theme, layout, pane_w),
         PrefsCategory::Navigation => render_prefs_navigation(ui_state, ui, theme, layout),
         PrefsCategory::Simulation => render_prefs_simulation(ui_state, ui, theme, layout),
+        PrefsCategory::Ai => crate::home::prefs_ai::render_prefs_ai(ui_state, ui, theme, layout),
     }
 }
 
@@ -438,28 +439,6 @@ fn render_prefs_simulation(
         theme,
     ));
     crate::sim::web::show_web_sim_backend_controls(ui_state, ui, theme, layout, "prefs.sim");
-
-    ui.add_space(12.0);
-    ui.separator();
-    ui.add_space(10.0);
-
-    ui.label(section_heading("AI Assistant & Privacy", theme));
-    ui.add_space(6.0);
-    let mut ai_enabled = ui_state.show_ai_features;
-    if ui
-        .checkbox(
-            &mut ai_enabled,
-            RichText::new("Show AI features").color(theme.text_primary),
-        )
-        .changed()
-    {
-        ui_state.set_show_ai_features(ai_enabled);
-    }
-    layout.register("prefs.show_ai_features");
-    ui.label(muted_caption(
-        "When off, all AI UI controls are completely hidden and no keys or endpoints are accessed.",
-        theme,
-    ));
 }
 
 fn reset_layout_button(
@@ -489,6 +468,7 @@ fn restore_preference_defaults(ui_state: &mut FerroSchemUi) {
     ui_state.status_bar = false;
     ui_state.startup_layout = crate::app::startup::StartupLayout::default();
     ui_state.set_show_ai_features(false);
+    ui_state.assistant.settings.compact = false;
 }
 
 fn prefs_cat_row(

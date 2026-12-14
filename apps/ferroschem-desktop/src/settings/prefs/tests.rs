@@ -186,3 +186,35 @@ fn a_damaged_recent_list_loads_the_entries_that_are_valid() -> Result<(), String
     assert_eq!(ui.theme_id, UiThemeId::Solarized, "the rest still loads");
     Ok(())
 }
+
+#[test]
+fn ai_providers_and_their_chat_switches_are_kept_between_launches() -> Result<(), String> {
+    let mut ui = FerroSchemUi::new();
+    ui.set_show_ai_features(true);
+    let id = ui.add_ai_endpoint();
+    if let Some(provider) = ui.assistant.settings.provider_mut(&id) {
+        provider.models = vec!["small".to_owned(), "large".to_owned()];
+        "large".clone_into(&mut provider.model);
+    }
+    let second = ui.add_ai_endpoint();
+    ui.set_ai_provider_in_chat(&second, false);
+    ui.assistant.settings.compact = true;
+    assert!(ui.select_ai_provider(&id));
+
+    let text = DesktopPreferences::from_ui(&ui).to_json_value();
+    let loaded = DesktopPreferences::from_json_value(&text).ok_or("saved file")?;
+    let mut ui2 = FerroSchemUi::new();
+    loaded.apply_to_ui(&mut ui2);
+    let settings = &ui2.assistant.settings;
+    assert_eq!(settings.providers.len(), 2);
+    assert_eq!(settings.active.as_deref(), Some(id.as_str()));
+    assert!(settings.compact);
+    assert!(!settings.provider(&second).ok_or("second")?.show_in_chat);
+    assert_eq!(ui2.assistant.session.config.model, "large");
+
+    // A file from before this setting opens with an empty list.
+    let old = json!({ "schema_version": 1, "ai": "not a list" });
+    let loaded = DesktopPreferences::from_json_value(&old).ok_or("old file")?;
+    assert!(loaded.ai.providers.is_empty());
+    Ok(())
+}

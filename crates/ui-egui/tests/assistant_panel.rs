@@ -104,11 +104,7 @@ fn assistant_panel_settings_review_toggle_and_secret_intents() -> Result<(), Str
     click_at(&mut app, &ctx, top_ai_rect.center());
     assert!(app.panels.assistant.open);
     assert!(app.last_layout.registered_controls.contains("ai.panel"));
-    assert!(
-        app.last_layout
-            .registered_controls
-            .contains("ai.review_before_apply")
-    );
+    assert!(app.last_layout.registered_controls.contains("ai.mode"));
 
     // Opening the panel emits AssistantSecretLoad at most once.
     let reqs = app.drain_platform_requests();
@@ -121,21 +117,28 @@ fn assistant_panel_settings_review_toggle_and_secret_intents() -> Result<(), Str
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!(app.drain_platform_requests().is_empty());
 
-    // Open BYOA Setup section and verify settings widgets render.
-    app.assistant.show_settings = true;
+    // Setup lives in Preferences > AI; the panel's Settings button opens it.
+    app.add_ai_endpoint();
+    app.open_ai_preferences();
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     for control in [
-        "ai.settings.provider",
-        "ai.settings.endpoint",
-        "ai.settings.model",
-        "ai.settings.key_save",
-        "ai.settings.key_clear",
+        "prefs.show_ai_features",
+        "prefs.ai.detect",
+        "prefs.ai.add_endpoint",
+        "prefs.ai.show.endpoint.1",
+        "prefs.ai.protocol.endpoint.1",
+        "prefs.ai.url.endpoint.1",
+        "prefs.ai.models.endpoint.1",
+        "prefs.ai.key_save.endpoint.1",
+        "prefs.ai.key_clear.endpoint.1",
     ] {
         assert!(
             app.last_layout.registered_controls.contains(control),
             "missing settings control `{control}`"
         );
     }
+    // The first endpoint keeps the old key slot, which was already read once.
+    assert!(app.drain_platform_requests().is_empty());
 
     // Saving a key emits a redacted PlatformRequest::AssistantSecretSave.
     app.save_assistant_api_key(SecretString::new("sk-top-secret-key-9876"));

@@ -163,7 +163,6 @@ fn permission_questions_are_answered_once_and_stop_ends_the_session() -> TestRes
 fn the_panel_draws_the_conversation_and_the_start_button() -> TestResult {
     let mut app = app_with_found_assistant()?;
     app.toggle_assistant_panel();
-    app.assistant.show_settings = true;
     let ctx = egui::Context::default();
     let input = RawInput {
         screen_rect: Some(Rect::from_min_max(Pos2::ZERO, Pos2::new(1280.0, 800.0))),
