@@ -455,10 +455,10 @@ mod tests {
         let prefixes = install_prefixes(&local.join("bin/ngspice"));
         let script = script_in(&prefixes, "ghnggen");
         let library = library_in(&prefixes, "ivlng");
+        // Resolved while the folder is there: macOS's temporary folder is itself a link.
+        let real = std::fs::canonicalize(&cellar)?;
         let _ = std::fs::remove_dir_all(&root);
 
-        let real = std::fs::canonicalize(&root)
-            .map_or(cellar.clone(), |r| r.join("brew/Cellar/ngspice/45"));
         assert_eq!(prefixes.first(), Some(&local));
         assert_eq!(
             script,
