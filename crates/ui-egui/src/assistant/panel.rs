@@ -868,10 +868,17 @@ fn show_prompt_composer(
 /// Rows the prompt grows to before it scrolls.
 const MAX_PROMPT_ROWS: f32 = 6.0;
 
+/// Room between the prompt's border and its text, beside it and above and below.
+const PROMPT_PADDING: Vec2 = Vec2::new(8.0, 6.0);
+
 /// Draw the prompt. Returns `true` when Enter (without Shift) was pressed in it.
 ///
 /// It stays editable while an answer is on its way. Disabling it would drop the
 /// keyboard focus, and the next words typed would reach the canvas as shortcuts.
+///
+/// The box and its border are drawn here, inside the room the prompt takes, and
+/// a frameless field scrolls within them. A framed field inside the scroll area
+/// had its border clipped by it.
 fn show_prompt_input(
     ui_state: &mut FerroSchemUi,
     ui: &mut egui::Ui,
@@ -892,8 +899,13 @@ fn show_prompt_input(
             });
             !with_shift && i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
         });
-    // `TextEdit` puts 4 points beside its text and 2 above and below.
-    let margin = Vec2::new(8.0, 4.0);
+    let widgets = &ui.visuals().widgets;
+    let (idle, hovered) = (widgets.inactive.bg_stroke, widgets.hovered.bg_stroke);
+    let corner_radius = widgets.inactive.corner_radius;
+    let focused = ui.visuals().selection.stroke;
+    // The text keeps clear of the widest border, whichever state is drawn.
+    let border = idle.width.max(hovered.width).max(focused.width);
+    let pad = PROMPT_PADDING + Vec2::splat(border);
     let width = ui.available_width();
     let font = egui::TextStyle::Body.resolve(ui.style());
     let row = ui.fonts(|f| f.row_height(&font));
@@ -902,39 +914,65 @@ fn show_prompt_input(
             ui_state.assistant.prompt_draft.clone(),
             font.clone(),
             egui::Color32::WHITE, // ui-components: allow: measures height only, never painted
-            (width - margin.x).max(1.0),
+            (width - pad.x * 2.0).max(1.0),
         )
     });
-    let min = row * 2.0 + margin.y;
+    let min = row * 2.0;
     // A short panel gives the prompt no more than its share.
-    let max = (row * MAX_PROMPT_ROWS + margin.y)
-        .min(ui.available_height() * 0.45)
+    let max = (row * MAX_PROMPT_ROWS)
+        .min(ui.available_height() * 0.45 - pad.y * 2.0)
         .max(min);
-    let height = (text.size().y + margin.y).clamp(min, max);
-    ui.allocate_ui_with_layout(
-        Vec2::new(width, height),
-        Layout::top_down(Align::Min),
-        |ui| {
-            let scroll = egui::ScrollArea::vertical()
-                .id_salt("assistant_composer_scroll")
-                .max_height(height)
-                .min_scrolled_height(height)
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    ui.add(
-                        TextEdit::multiline(&mut ui_state.assistant.prompt_draft)
-                            .id(input_id)
-                            .margin(crate::style::INPUT_MARGIN)
-                            .desired_rows(2)
-                            .desired_width(f32::INFINITY)
-                            .hint_text("Ask about this schematic, or ask for an edit..."),
-                    )
-                });
-            layout.register_rect(
-                "ai.composer.input",
-                scroll.inner.rect.intersect(scroll.inner_rect),
-            );
-        },
+    let height = text.size().y.clamp(min, max) + pad.y * 2.0;
+    // Not focusable: the field inside takes the keyboard focus.
+    let (rect, area) = ui.allocate_exact_size(Vec2::new(width, height), egui::Sense::CLICK);
+    let background = ui.painter().add(egui::Shape::Noop);
+    let inner = rect.shrink2(pad);
+    let mut field = ui.new_child(
+        UiBuilder::new()
+            .id_salt("assistant_composer_field")
+            .max_rect(inner)
+            .layout(Layout::top_down(Align::Min)),
     );
+    // Text scrolled out of view never covers the border.
+    field.set_clip_rect(rect.shrink(border).intersect(ui.clip_rect()));
+    let input = egui::ScrollArea::vertical()
+        .id_salt("assistant_composer_scroll")
+        .max_height(inner.height())
+        .min_scrolled_height(inner.height())
+        .auto_shrink([false, false])
+        .show(&mut field, |ui| {
+            ui.add(
+                TextEdit::multiline(&mut ui_state.assistant.prompt_draft)
+                    .id(input_id)
+                    .frame(false)
+                    .margin(egui::Margin::ZERO)
+                    .desired_rows(2)
+                    .desired_width(f32::INFINITY)
+                    .hint_text("Ask about this schematic, or ask for an edit..."),
+            )
+        })
+        .inner;
+    // A click in the padding, or below a short prompt, starts typing too.
+    if area.clicked() {
+        ui.memory_mut(|m| m.request_focus(input_id));
+    }
+    let stroke = if input.has_focus() {
+        focused
+    } else if ui.rect_contains_pointer(rect) {
+        hovered
+    } else {
+        idle
+    };
+    ui.painter().set(
+        background,
+        egui::epaint::RectShape::new(
+            rect,
+            corner_radius,
+            ui.visuals().extreme_bg_color,
+            stroke,
+            egui::StrokeKind::Inside,
+        ),
+    );
+    layout.register_rect("ai.composer.input", rect);
     enter
 }
