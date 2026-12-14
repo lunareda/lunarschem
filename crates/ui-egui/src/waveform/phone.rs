@@ -22,7 +22,7 @@ use crate::waveform::dialog::AxisEditDialog;
 use crate::waveform::drawer::show_drawer_tab;
 use crate::waveform::interact::keys::nudge_cursor;
 use crate::waveform::menus::{ContextZone, show_waveform_context_menu};
-use crate::waveform::state::{WaveformPaneConfig, WaveformUiState};
+use crate::waveform::state::{WaveformPaneConfig, WaveformThemeChoice, WaveformUiState};
 use crate::waveform::viewer::{export_active_plot_png, export_active_plot_svg};
 
 /// Height of a row a finger can hit.
@@ -244,15 +244,20 @@ fn show_more(
         wf.reset_all_zoom();
         next = None;
     }
-    let can_undo = !wf.zoom_history.is_empty();
-    if row(ui, "undo_zoom", IconId::Undo, "Undo zoom", false, can_undo) {
-        wf.undo_zoom();
+    let can_undo = wf.can_undo();
+    if row(ui, "undo_zoom", IconId::Undo, "Undo", false, can_undo) {
+        wf.undo();
+    }
+    let can_redo = wf.can_redo();
+    if row(ui, "redo", IconId::Redo, "Redo", false, can_redo) {
+        wf.redo();
     }
     let log_x = match wf.x_scale_override {
         Some(scale) => scale == ScaleMode::Log10,
         None => plot.default_x_scale == ScaleMode::Log10,
     };
     if row(ui, "log_x", IconId::Sliders, "Log X axis", log_x, true) {
+        wf.push_undo_snapshot();
         wf.x_scale_override = Some(if log_x {
             ScaleMode::Linear
         } else {
@@ -338,6 +343,28 @@ fn show_more(
     ) {
         nudge_cursor(wf, plot, 1);
     }
+    if row(
+        ui,
+        "zoom_cursors",
+        IconId::Maximize,
+        "Zoom between A and B",
+        false,
+        on,
+    ) {
+        wf.zoom_to_cursors();
+        next = None;
+    }
+    let y_on = wf.extras.y_cursors.is_some();
+    if row(
+        ui,
+        "y_cursors",
+        IconId::Cursors,
+        "Horizontal Y cursors",
+        y_on,
+        true,
+    ) {
+        wf.toggle_y_cursors();
+    }
     let snap = wf.analysis.snap;
     if row(
         ui,
@@ -376,11 +403,30 @@ fn show_more(
 
     heading(ui, "Display");
     let wf = &mut ui_state.waveform_ui;
+    if row(
+        ui,
+        "theme",
+        IconId::Palette,
+        &format!("Theme: {}", wf.theme_choice.label()),
+        false,
+        true,
+    ) {
+        let all = WaveformThemeChoice::all();
+        let at = all.iter().position(|c| *c == wf.theme_choice).unwrap_or(0);
+        wf.theme_choice = all[(at + 1) % all.len()];
+    }
     for (slug, label, flag) in [
         ("grid", "Major grid", &mut wf.show_grid),
         ("minor_grid", "Minor grid", &mut wf.show_minor_grid),
         ("legend", "Legend", &mut wf.show_legend),
         ("overview", "Overview strip", &mut wf.analysis.show_overview),
+        (
+            "auto_line_styles",
+            "Distinguish by line style",
+            &mut wf.auto_line_styles,
+        ),
+        ("thick_traces", "Thick traces", &mut wf.thick_traces),
+        ("large_targets", "Large hit targets", &mut wf.large_targets),
     ] {
         if row(ui, slug, IconId::Grid, label, *flag, true) {
             *flag = !*flag;

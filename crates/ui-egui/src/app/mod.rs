@@ -182,6 +182,8 @@ pub struct FerroSchemUi {
     /// The programs layout checks use, when the host can start them.
     pub(crate) layout_tool_host: crate::layout_checks::actions::LayoutToolHost,
     pub waveform_ui: WaveformUiState,
+    /// True when the last pointer press landed inside the waveform panel.
+    pub(crate) waveform_focused: bool,
     /// Saved waveform views per design path (phase 8), kept in the app's settings.
     pub waveform_views:
         std::collections::BTreeMap<String, crate::waveform::state::saved_view::WaveformView>,
@@ -347,6 +349,7 @@ impl FerroSchemUi {
             layout_checks: crate::layout_checks::state::LayoutChecksState::default(),
             layout_tool_host: crate::layout_checks::actions::LayoutToolHost(None),
             waveform_ui: WaveformUiState::default(),
+            waveform_focused: false,
             waveform_views: std::collections::BTreeMap::new(),
             recent_docs: Vec::new(),
             clock: || 0,

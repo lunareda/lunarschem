@@ -160,6 +160,17 @@ pub struct WebStatusSnapshot {
     pub sim_bridge_health: String,
     pub waveform_pane_count: usize,
     pub waveform_traces: Vec<String>,
+    pub waveform_pane_traces: Vec<Vec<String>>,
+    pub waveform_pane_weights: Vec<f32>,
+    pub waveform_can_undo: bool,
+    pub waveform_can_redo: bool,
+    pub waveform_x_range: Option<(f64, f64)>,
+    pub waveform_cursors_enabled: bool,
+    pub waveform_y_cursors_enabled: bool,
+    pub waveform_shortcuts_open: bool,
+    pub waveform_auto_line_styles: bool,
+    pub waveform_thick_traces: bool,
+    pub waveform_large_targets: bool,
     pub waveform_theme: String,
     pub waveform_active_plot: usize,
     pub waveform_overlay_plots: Vec<usize>,
@@ -364,6 +375,27 @@ pub fn snapshot_ui(ui: &FerroSchemUi, hosts: &WebHosts, online: bool) -> WebStat
             .iter()
             .flat_map(|p| p.traces.iter().map(|t| t.expr.clone()))
             .collect(),
+        waveform_pane_traces: ui
+            .waveform_ui
+            .panes
+            .iter()
+            .map(|p| p.traces.iter().map(|t| t.expr.clone()).collect())
+            .collect(),
+        waveform_pane_weights: ui
+            .waveform_ui
+            .panes
+            .iter()
+            .map(|p| p.height_weight)
+            .collect(),
+        waveform_can_undo: ui.waveform_ui.can_undo(),
+        waveform_can_redo: ui.waveform_ui.can_redo(),
+        waveform_x_range: ui.waveform_ui.x_range,
+        waveform_cursors_enabled: ui.waveform_ui.cursors_enabled,
+        waveform_y_cursors_enabled: ui.waveform_ui.extras.y_cursors.is_some(),
+        waveform_shortcuts_open: ui.waveform_ui.extras.show_shortcuts_help,
+        waveform_auto_line_styles: ui.waveform_ui.auto_line_styles,
+        waveform_thick_traces: ui.waveform_ui.thick_traces,
+        waveform_large_targets: ui.waveform_ui.large_targets,
         waveform_theme: ui.waveform_ui.theme_choice.slug().to_owned(),
         waveform_active_plot: ui.waveform_ui.active_plot_idx,
         waveform_overlay_plots: ui

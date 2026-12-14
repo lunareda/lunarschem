@@ -8,11 +8,14 @@ use ferrowave::{WaveformDataset, render_multi_plot_png, render_multi_plot_svg};
 use crate::app::FerroSchemUi;
 use crate::app::tabs::suggested_netlist_name;
 use crate::app::types::{NetlistExportFormat, ShellLayoutSnapshot, SimRunStatus};
+use crate::components::button::{ButtonVariant, UiButton};
+use crate::components::overlay::Overlay;
 use crate::components::panel::{PanelFrame, PanelView, SlotRoom, slots_fit_header};
 use crate::style::icons::{IconId, icon_label_button};
 use crate::style::theme::UiTheme;
 use crate::waveform::dialog::show_axis_edit_dialog;
 use crate::waveform::drawer::{show_compact_cursor_hud, show_side_drawer};
+use crate::waveform::menus::shortcuts_help::show_shortcuts_help_contents;
 use crate::waveform::op_table::show_op_table_view;
 use crate::waveform::paint::overview::show_overview_strip;
 use crate::waveform::paint::{build_active_plot_spec, paint_waveform_canvas};
@@ -109,7 +112,7 @@ fn show_stale_and_plot_select(
                         ui_state.waveform_ui.overlay_plot_indices.clear();
                     }
                     ui_state.waveform_ui.x_range = None;
-                    ui_state.waveform_ui.zoom_history.clear();
+                    ui_state.waveform_ui.clear_history();
                     ui_state.waveform_ui.reset_cursors_to_plot(plot);
                 }
             }
@@ -123,6 +126,13 @@ fn show_waveform_contents(
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
 ) {
+    let panel_rect = ui.available_rect_before_wrap();
+    if ui.input(|i| i.pointer.any_pressed())
+        && !crate::app::escape::popup_drawn(ui.ctx())
+        && let Some(pos) = ui.input(|i| i.pointer.press_origin())
+    {
+        ui_state.waveform_focused = panel_rect.contains(pos);
+    }
     // The main window's size decides, so a small pinned window on a desktop keeps the mouse layout.
     let phone = ui_state.panels.phone();
     if ui_state.waveform_ui.phone.on && !phone {
@@ -172,6 +182,7 @@ fn show_waveform_contents(
                 show_plot_body(ui_state, ui, theme, layout, &dataset);
             }
             show_axis_edit_dialog(ui_state, ui, theme, layout, plot);
+            show_shortcuts_overlay(ui_state, ui, theme);
             if ui_state.waveform_ui.phone.on {
                 show_phone_sheets(ui_state, ui, theme, layout, &dataset, plot);
             }
@@ -504,5 +515,36 @@ fn drop_reference_traces(spec: &mut ferrowave::PlotSpec, plot_count: usize) {
     for pane in &mut spec.panes {
         pane.traces
             .retain(|t| t.plot_index.is_none_or(|idx| idx < plot_count));
+    }
+}
+
+fn show_shortcuts_overlay(ui_state: &mut FerroSchemUi, ui: &egui::Ui, theme: &UiTheme) {
+    if !ui_state.waveform_ui.extras.show_shortcuts_help {
+        return;
+    }
+    let ctx = ui.ctx();
+    let screen = ctx.screen_rect();
+    let max_w = (screen.width() - 32.0).clamp(240.0, 520.0);
+    let max_h = (screen.height() - 140.0).max(160.0);
+    let chrome = super::wave_chrome(theme);
+    let shown = Overlay::centred(egui::Id::new("waveform_shortcuts_help"), screen)
+        .backdrop(true)
+        .show(ctx, theme, |ui| {
+            ui.set_max_width(max_w);
+            egui::ScrollArea::vertical()
+                .id_salt("waveform_shortcuts_scroll")
+                .max_height(max_h)
+                .show(ui, |ui| {
+                    show_shortcuts_help_contents(ui, &chrome);
+                });
+            ui.add_space(8.0);
+            UiButton::new()
+                .label("Close")
+                .variant(ButtonVariant::Primary)
+                .show(ui, theme)
+                .clicked()
+        });
+    if shown.inner || shown.clicked_outside || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        ui_state.waveform_ui.extras.show_shortcuts_help = false;
     }
 }

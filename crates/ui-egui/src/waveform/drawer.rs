@@ -96,24 +96,26 @@ pub(crate) fn show_compact_cursor_hud(
                     .color(theme.accent),
             );
         }
-        let max_traces = if multi_corner { 6 } else { 3 };
-        for tr in readout.traces.iter().take(max_traces) {
-            if let (Some(va), Some(vb), Some(dy)) = (tr.value_a, tr.value_b, tr.delta_y) {
-                ui.label(
-                    RichText::new(format!(
-                        "{} [A={} B={} Δ={}{}]",
-                        tr.name,
-                        format_si(va, &tr.unit, 3),
-                        format_si(vb, &tr.unit, 3),
-                        format_si(dy, &tr.unit, 3),
-                        tr.slope.map_or_else(String::new, |m| format!(
-                            " slope={}",
-                            format_si(m, &format!("{}/{x_unit}", tr.unit), 3)
-                        )),
-                    ))
-                    .font(hud_font.clone())
-                    .color(theme.text_muted),
-                );
+        if !wf.phone.on {
+            let max_traces = if multi_corner { 6 } else { 3 };
+            for tr in readout.traces.iter().take(max_traces) {
+                if let (Some(va), Some(vb), Some(dy)) = (tr.value_a, tr.value_b, tr.delta_y) {
+                    ui.label(
+                        RichText::new(format!(
+                            "{} [A={} B={} Δ={}{}]",
+                            tr.name,
+                            format_si(va, &tr.unit, 3),
+                            format_si(vb, &tr.unit, 3),
+                            format_si(dy, &tr.unit, 3),
+                            tr.slope.map_or_else(String::new, |m| format!(
+                                " slope={}",
+                                format_si(m, &format!("{}/{x_unit}", tr.unit), 3)
+                            )),
+                        ))
+                        .font(hud_font.clone())
+                        .color(theme.text_muted),
+                    );
+                }
             }
         }
     });
@@ -180,30 +182,82 @@ pub(crate) fn show_drawer_tab(
 ) {
     match tab {
         WaveformSideTab::Signals => {
-            SearchBox::new(&mut ui_state.waveform_ui.signal_filter)
-                .hint("Filter signals...")
+            let search = SearchBox::new(&mut ui_state.waveform_ui.signal_filter)
+                .hint("Filter signals... (/)")
                 .width((drawer_w - 8.0).max(80.0))
+                .focus_pending(&mut ui_state.waveform_ui.extras.focus_signal_filter)
                 .show(ui, theme);
+            layout.register_rect("waveform.signal_filter", search.rect);
             let query = ui_state
                 .waveform_ui
                 .signal_filter
                 .trim()
                 .to_ascii_lowercase();
+            let names: Vec<&str> = plot
+                .signals
+                .iter()
+                .skip(1)
+                .map(|s| s.name.as_str())
+                .chain(plot.digital_traces().map(|t| t.name.as_str()))
+                .filter(|n| query.is_empty() || n.to_ascii_lowercase().contains(&query))
+                .collect();
+            let grouped = group_by_hierarchy(&names);
+            let ordered: Vec<&str> = grouped
+                .iter()
+                .flat_map(|(_, m)| m.iter().copied())
+                .collect();
+            if ordered.is_empty() {
+                ui_state.waveform_ui.extras.signal_highlight = 0;
+            } else if ui_state.waveform_ui.extras.signal_highlight >= ordered.len() {
+                ui_state.waveform_ui.extras.signal_highlight = ordered.len().saturating_sub(1);
+            }
+            let filter_focused = search.response.has_focus();
+            if filter_focused && !ordered.is_empty() {
+                let (down, up, shift) = ui.input_mut(|i| {
+                    (
+                        i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown),
+                        i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp),
+                        i.modifiers.shift,
+                    )
+                });
+                if down {
+                    ui_state.waveform_ui.extras.signal_highlight =
+                        (ui_state.waveform_ui.extras.signal_highlight + 1) % ordered.len();
+                } else if up {
+                    ui_state.waveform_ui.extras.signal_highlight = ui_state
+                        .waveform_ui
+                        .extras
+                        .signal_highlight
+                        .checked_sub(1)
+                        .unwrap_or(ordered.len() - 1);
+                }
+                if search.submitted
+                    && let Some(&picked) = ordered.get(ui_state.waveform_ui.extras.signal_highlight)
+                {
+                    let digital = plot.digital_traces().any(|t| t.name == picked);
+                    if digital {
+                        ui_state.waveform_ui.toggle_digital_trace(picked, shift);
+                    } else {
+                        ui_state.waveform_ui.toggle_trace(picked, shift);
+                    }
+                }
+            }
+            let highlighted_name = filter_focused
+                .then(|| {
+                    ordered
+                        .get(ui_state.waveform_ui.extras.signal_highlight)
+                        .copied()
+                })
+                .flatten();
             egui::ScrollArea::vertical()
                 .id_salt("waveform_signal_list")
                 .max_height((drawer_h - 60.0).max(40.0))
                 .show(ui, |ui| {
-                    let names: Vec<&str> = plot
-                        .signals
-                        .iter()
-                        .skip(1)
-                        .map(|s| s.name.as_str())
-                        .filter(|n| query.is_empty() || n.to_ascii_lowercase().contains(&query))
-                        .collect();
-                    for (group, members) in group_by_hierarchy(&names) {
+                    for (group, members) in grouped {
                         if group.is_empty() {
                             for name in members {
-                                signal_row(&mut ui_state.waveform_ui, ui, layout, name);
+                                let hl = highlighted_name == Some(name);
+                                signal_row(&mut ui_state.waveform_ui, ui, layout, plot, name, hl);
                             }
                         } else {
                             egui::CollapsingHeader::new(group)
@@ -211,7 +265,15 @@ pub(crate) fn show_drawer_tab(
                                 .default_open(true)
                                 .show(ui, |ui| {
                                     for name in members {
-                                        signal_row(&mut ui_state.waveform_ui, ui, layout, name);
+                                        let hl = highlighted_name == Some(name);
+                                        signal_row(
+                                            &mut ui_state.waveform_ui,
+                                            ui,
+                                            layout,
+                                            plot,
+                                            name,
+                                            hl,
+                                        );
                                     }
                                 });
                         }
@@ -327,24 +389,49 @@ fn signal_row(
     wf: &mut WaveformUiState,
     ui: &mut egui::Ui,
     layout: &mut ShellLayoutSnapshot,
+    plot: &ferrowave::Plot,
     name: &str,
+    highlighted: bool,
 ) {
+    let digital = plot.digital_traces().any(|t| t.name == name);
     let active = wf.contains_trace(name);
     ui.horizontal(|ui| {
-        if ui
+        let mut row = ui
             .selectable_label(active, leaf_name(name))
-            .on_hover_text(name)
-            .clicked()
+            .interact(egui::Sense::click_and_drag())
+            .on_hover_text(format!(
+                "{name}\nDrag onto a pane, or Shift-click for a new pane"
+            ));
+        if highlighted {
+            row = row.highlight();
+        }
+        if row.drag_started_by(egui::PointerButton::Primary)
+            && let Some(pos) = ui
+                .input(|i| i.pointer.press_origin())
+                .or_else(|| row.interact_pointer_pos())
         {
+            wf.extras.dragging_trace = Some(
+                crate::waveform::state::overlays::TraceDrag::from_browser(name, digital, pos),
+            );
+        }
+        if row.clicked() {
             let shift = ui.input(|i| i.modifiers.shift);
-            wf.toggle_trace(name, shift);
+            if digital {
+                wf.toggle_digital_trace(name, shift);
+            } else {
+                wf.toggle_trace(name, shift);
+            }
         }
         if ui
             .small_button("+")
             .on_hover_text("Add to new stacked pane")
             .clicked()
         {
-            wf.add_pane_for(name);
+            if digital {
+                wf.toggle_digital_trace(name, true);
+            } else {
+                wf.add_pane_for(name);
+            }
         }
     });
     layout.register(format!("waveform.sig.{name}"));

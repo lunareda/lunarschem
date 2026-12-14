@@ -11,7 +11,7 @@ name = "ferroschem-desktop"
 path = "src/main.rs"
 
 [dependencies]
-eframe.workspace = true
+eframe = { workspace = true, features = ["accesskit"] }
 egui.workspace = true
 ferroschem-assistant.workspace = true
 ferroschem-files.workspace = true

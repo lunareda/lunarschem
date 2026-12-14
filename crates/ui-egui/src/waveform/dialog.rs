@@ -132,7 +132,7 @@ pub(crate) fn show_axis_edit_dialog(
         window = window.current_pos(position);
     }
     let shown = window.show(ctx, |ui| {
-        outcome = axis_dialog_body(ui, &mut dlg, theme, layout, enter_pressed, 340.0);
+        outcome = axis_dialog_body(ui, &mut dlg, theme, layout, plot, enter_pressed, 340.0);
     });
 
     let mut keep_open = true;
@@ -177,6 +177,7 @@ fn axis_dialog_body(
     dlg: &mut AxisEditDialog,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
+    plot: &Plot,
     enter_pressed: bool,
     width: f32,
 ) -> Option<DialogOutcome> {
@@ -198,6 +199,7 @@ fn axis_dialog_body(
                     .desired_width(field_w),
             );
             layout.register_rect("waveform.dialog.expr", expr.rect);
+            show_expr_suggestions(ui, &mut dlg.expr_draft, plot);
             ui.add_space(4.0);
             ui.label("Custom Label (optional)");
             ui.add(
@@ -301,7 +303,8 @@ fn show_axis_edit_sheet(
                 .id_salt("waveform_axis_sheet_scroll")
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    outcome = axis_dialog_body(ui, &mut dlg, theme, layout, enter_pressed, width);
+                    outcome =
+                        axis_dialog_body(ui, &mut dlg, theme, layout, plot, enter_pressed, width);
                 });
         });
     layout.register_rect("waveform.dialog", shown.rect);
@@ -326,4 +329,51 @@ fn show_axis_edit_sheet(
     } else {
         Sheet::forget(ctx, id);
     }
+}
+
+fn show_expr_suggestions(ui: &mut egui::Ui, draft: &mut String, plot: &Plot) {
+    ui.add_space(3.0);
+    ui.horizontal_wrapped(|ui| {
+        for func in ["db(", "ph(", "d(", "avg("] {
+            if ui.small_button(func.trim_end_matches('(')).clicked() {
+                if draft.trim().is_empty() {
+                    draft.push_str(func);
+                } else {
+                    *draft = format!("{func}{draft})");
+                }
+            }
+        }
+    });
+    let split = draft
+        .rfind(|c: char| {
+            !(c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '(' | ')' | '[' | ']'))
+        })
+        .map_or(0, |idx| idx + 1);
+    let token = draft.get(split..).unwrap_or("").trim_start().to_owned();
+    let query = token.to_ascii_lowercase();
+    let matches: Vec<&str> = plot
+        .signals
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i != plot.x_index)
+        .map(|(_, s)| s.name.as_str())
+        .filter(|s| query.is_empty() || s.to_ascii_lowercase().contains(&query))
+        .take(6)
+        .collect();
+    if matches.is_empty() {
+        return;
+    }
+    ui.horizontal_wrapped(|ui| {
+        for sig in matches {
+            if ui.small_button(sig).clicked() {
+                if token.is_empty() {
+                    draft.push_str(sig);
+                } else {
+                    let prefix_len = draft.len().saturating_sub(token.len());
+                    draft.truncate(prefix_len);
+                    draft.push_str(sig);
+                }
+            }
+        }
+    });
 }

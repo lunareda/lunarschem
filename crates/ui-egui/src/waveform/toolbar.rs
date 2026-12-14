@@ -13,7 +13,7 @@ use crate::style::theme::UiTheme;
 use crate::waveform::analysis::CursorSnap;
 use crate::waveform::analysis::export_csv::{copy_visible_traces_csv, has_visible_traces_csv};
 use crate::waveform::dialog::AxisEditDialog;
-use crate::waveform::interact::keys::{CURSORS_KEY, FIT_KEY, NUDGE_KEYS, UNDO_ZOOM_KEY};
+use crate::waveform::interact::keys::{CURSORS_KEY, FIT_KEY, NUDGE_KEYS, REDO_KEY, UNDO_KEY};
 use crate::waveform::state::{WaveformSideTab, WaveformThemeChoice};
 use crate::waveform::viewer::{export_active_plot_png, export_active_plot_svg};
 
@@ -57,19 +57,34 @@ pub(crate) fn show_waveform_toolbar(
         }
         layout.register_rect("waveform.fit", fit.rect);
 
-        let can_undo = !ui_state.waveform_ui.zoom_history.is_empty();
+        let can_undo = ui_state.waveform_ui.can_undo();
         let undo = tool(
             ui,
             IconId::Undo,
-            &format!("Undo zoom ({UNDO_ZOOM_KEY})"),
+            &format!("Undo ({UNDO_KEY})"),
             false,
             can_undo,
             color,
         );
         if undo.clicked() {
-            ui_state.waveform_ui.undo_zoom();
+            ui_state.waveform_ui.undo();
         }
         layout.register_rect("waveform.undo_zoom", undo.rect);
+        layout.register_rect("waveform.undo", undo.rect);
+
+        let can_redo = ui_state.waveform_ui.can_redo();
+        let redo = tool(
+            ui,
+            IconId::Redo,
+            &format!("Redo ({REDO_KEY})"),
+            false,
+            can_redo,
+            color,
+        );
+        if redo.clicked() {
+            ui_state.waveform_ui.redo();
+        }
+        layout.register_rect("waveform.redo", redo.rect);
 
         let cur_log = match ui_state.waveform_ui.x_scale_override {
             Some(ScaleMode::Log10) => true,
@@ -80,6 +95,7 @@ pub(crate) fn show_waveform_toolbar(
             .selectable_label(cur_log, "Log X")
             .on_hover_text("Logarithmic X axis");
         if log_x.clicked() {
+            ui_state.waveform_ui.push_undo_snapshot();
             ui_state.waveform_ui.x_scale_override = Some(if cur_log {
                 ScaleMode::Linear
             } else {
@@ -90,13 +106,18 @@ pub(crate) fn show_waveform_toolbar(
         layout.register_rect("waveform.log_x", log_x.rect);
 
         let wf = &mut ui_state.waveform_ui;
-        menu_button(ui, "View", |ui| {
+        let view_resp = menu_button(ui, "View", |ui| {
             ui.checkbox(&mut wf.show_grid, "Major grid");
             ui.checkbox(&mut wf.show_minor_grid, "Minor grid");
             ui.checkbox(&mut wf.show_legend, "Legend");
             ui.checkbox(&mut wf.analysis.show_overview, "Overview strip");
+            ui.separator();
+            if ui.button("Keyboard shortcuts (?)").clicked() {
+                wf.extras.show_shortcuts_help = !wf.extras.show_shortcuts_help;
+                ui.close_menu();
+            }
         });
-        layout.register("waveform.grid");
+        layout.register_rect("waveform.grid", view_resp.response.rect);
         ui.separator();
 
         // Cursors
@@ -110,6 +131,7 @@ pub(crate) fn show_waveform_toolbar(
         );
         if cursors.clicked() {
             let wf = &mut ui_state.waveform_ui;
+            wf.push_undo_snapshot();
             wf.cursors_enabled = !wf.cursors_enabled;
             if wf.cursors_enabled
                 && let Some(plot) = active_plot
@@ -118,6 +140,16 @@ pub(crate) fn show_waveform_toolbar(
             }
         }
         layout.register_rect("waveform.cursors", cursors.rect);
+        let zoom_cur = UiButton::new()
+            .icon(IconId::Maximize)
+            .label("A-B")
+            .tooltip("Zoom between cursors A and B (Z)")
+            .enabled(ui_state.waveform_ui.cursors_enabled)
+            .paint(ui, color);
+        if zoom_cur.clicked() {
+            ui_state.waveform_ui.zoom_to_cursors();
+        }
+        layout.register_rect("waveform.zoom_cursors", zoom_cur.rect);
         let snap = ui_state.waveform_ui.analysis.snap;
         menu_button(ui, "Snap", |ui| {
             for mode in CursorSnap::all() {
@@ -223,7 +255,7 @@ pub(crate) fn show_waveform_toolbar(
         ui.separator();
 
         // Look and output
-        menu_button(ui, "Theme", |ui| {
+        let theme_resp = menu_button(ui, "Theme", |ui| {
             for choice in WaveformThemeChoice::all() {
                 if ui
                     .selectable_label(ui_state.waveform_ui.theme_choice == choice, choice.label())
@@ -233,8 +265,15 @@ pub(crate) fn show_waveform_toolbar(
                     ui.close_menu();
                 }
             }
+            ui.separator();
+            ui.checkbox(
+                &mut ui_state.waveform_ui.auto_line_styles,
+                "Distinguish by line style",
+            );
+            ui.checkbox(&mut ui_state.waveform_ui.thick_traces, "Thick traces");
+            ui.checkbox(&mut ui_state.waveform_ui.large_targets, "Large hit targets");
         });
-        layout.register("waveform.theme");
+        layout.register_rect("waveform.theme", theme_resp.response.rect);
 
         if dataset.is_some() {
             let ov_resp = tool(

@@ -9,7 +9,7 @@ use egui::{Context, Event, Key, Modifiers};
 
 use crate::app::FerroSchemUi;
 use crate::app::escape::popup_drawn;
-use crate::app::types::{ActiveTool, AppView};
+use crate::app::types::{ActiveTool, AppView, WaveformViewMode};
 use crate::components::dialog::take_keys;
 use crate::components::panel::{FloatingId, PanelId};
 
@@ -83,6 +83,26 @@ impl Presses {
     }
 }
 
+fn consume_undo_redo(ctx: &Context, keys: &Presses) -> Option<bool> {
+    if let Some(shift) = keys.command(Key::Z) {
+        ctx.input_mut(|i| {
+            i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
+            i.consume_key(Modifiers::CTRL | Modifiers::SHIFT, Key::Z);
+            i.consume_key(Modifiers::COMMAND, Key::Z);
+            i.consume_key(Modifiers::CTRL, Key::Z);
+        });
+        Some(shift)
+    } else if keys.command(Key::Y).is_some() {
+        ctx.input_mut(|i| {
+            i.consume_key(Modifiers::COMMAND, Key::Y);
+            i.consume_key(Modifiers::CTRL, Key::Y);
+        });
+        Some(true)
+    } else {
+        None
+    }
+}
+
 impl FerroSchemUi {
     /// Keys of a panel's own OS window: those of the document and the window,
     /// never those of the canvas tools. Returns whether the window is to close.
@@ -111,7 +131,18 @@ impl FerroSchemUi {
         if ctx.wants_keyboard_input() {
             return false;
         }
-        // Save and undo act on the document the window shows.
+        // Save acts on the document; undo/redo act on the viewer when this window is a viewer.
+        let is_viewer = self.viewer_mut(window).is_some();
+        if is_viewer && let Some(redo) = consume_undo_redo(ctx, &keys) {
+            if let Some(viewer) = self.viewer_mut(window) {
+                if redo {
+                    viewer.redo();
+                } else {
+                    viewer.undo();
+                }
+            }
+            return false;
+        }
         let document_key = |ui: &mut Self| {
             if let Some(shift) = keys.command(Key::S) {
                 if shift {
@@ -137,7 +168,7 @@ impl FerroSchemUi {
                 viewer.reset_all_zoom();
             }
             if keys.any(Key::Backspace) {
-                viewer.undo_zoom();
+                viewer.undo();
             }
         }
         false
@@ -202,6 +233,30 @@ impl FerroSchemUi {
         if self.view != AppView::Workspace {
             return;
         }
+        // When waveforms sit beside/floating over the schematic and the pointer or focus is there,
+        // Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y drive the waveform undo stack instead of the schematic.
+        if panel_tab.is_none()
+            && matches!(
+                self.waveform_mode(),
+                WaveformViewMode::SplitRight
+                    | WaveformViewMode::SplitBottom
+                    | WaveformViewMode::Floating
+            )
+        {
+            let pointer_over_waveform = self.last_layout.waveform_rect.is_some_and(|r| {
+                ctx.input(|i| i.pointer.hover_pos().is_some_and(|p| r.contains(p)))
+            });
+            if (pointer_over_waveform || self.waveform_focused)
+                && let Some(redo) = consume_undo_redo(ctx, &keys)
+            {
+                if redo {
+                    self.waveform_ui.redo();
+                } else {
+                    self.waveform_ui.undo();
+                }
+                return;
+            }
+        }
         // The schematic is hidden behind a panel tab: nothing below may edit it.
         if panel_tab.is_none() && self.canvas_command_keys(ctx, &keys) {
             return;
@@ -214,11 +269,19 @@ impl FerroSchemUi {
 
         if let Some(tab) = panel_tab {
             if tab == PanelId::Waveforms {
+                if let Some(redo) = consume_undo_redo(ctx, &keys) {
+                    if redo {
+                        self.waveform_ui.redo();
+                    } else {
+                        self.waveform_ui.undo();
+                    }
+                    return;
+                }
                 if keys.unshifted(Key::F) {
                     self.waveform_ui.reset_all_zoom();
                 }
                 if keys.any(Key::Backspace) {
-                    self.waveform_ui.undo_zoom();
+                    self.waveform_ui.undo();
                 }
             }
             if keys.plain(Key::F5) {

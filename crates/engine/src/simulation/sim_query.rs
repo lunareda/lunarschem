@@ -191,13 +191,16 @@ impl Session {
         let theme = match theme_name.to_ascii_lowercase().as_str() {
             "dark" | "dark_ic" => PlotTheme::Dark,
             "high_contrast_dark" | "obsidian" => PlotTheme::HighContrastDark,
+            "high_contrast_light" => PlotTheme::HighContrastLight,
+            "colorblind_dark" | "okabe_ito_dark" => PlotTheme::ColorblindDark,
+            "colorblind_light" | "okabe_ito_light" => PlotTheme::ColorblindLight,
             "light" | "light_cad" => PlotTheme::Light,
             "paper" => PlotTheme::Paper,
             "warm" | "ferro_warm" => PlotTheme::Warm,
             "warm_light" | "ferro_warm_light" => PlotTheme::WarmLight,
             _ => {
                 return Err(EngineError::InvalidParams(format!(
-                    "unknown theme `{theme_name}` (expected dark, high_contrast_dark, light, paper, warm or warm_light)"
+                    "unknown theme `{theme_name}` (expected dark, high_contrast_dark, high_contrast_light, colorblind_dark, colorblind_light, light, paper, warm or warm_light)"
                 )));
             }
         };
