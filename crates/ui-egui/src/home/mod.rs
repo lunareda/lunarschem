@@ -4,6 +4,7 @@
 
 pub(crate) mod pages;
 pub(crate) mod prefs;
+pub(crate) mod prefs_ai;
 pub(crate) mod prefs_startup;
 pub mod samples;
 pub(crate) mod settings;

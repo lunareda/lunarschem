@@ -8,9 +8,11 @@
 //! keeping `L4 ferroschem-ui-egui` 100% `wasm32`-clean and headlessly testable while
 //! embedding `L3 ferroschem-assistant`'s Sans-I/O [`AssistantSession`] directly.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use egui::{Align, Layout, RichText, TextEdit, Ui, UiBuilder, Vec2};
 use ferroschem_assistant::{
-    AssistantConfig, AssistantSession, HttpResponse, MemorySecretStore, ProviderKind, Role,
+    AiSettings, AssistantConfig, AssistantSession, HttpResponse, MemorySecretStore, Role,
     SecretStore, SecretString, StepState,
 };
 use serde_json::json;
@@ -19,16 +21,19 @@ use crate::app::FerroSchemUi;
 use crate::app::tabs::PlatformRequest;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::assistant::agent::{AgentUiState, show_agent_conversation};
-use crate::assistant::local_tools::{LocalToolsUiState, show_local_tools_section};
+use crate::assistant::bubbles::{
+    BubbleStyle, answer_bubble, footer_button, tool_line, user_bubble,
+};
+use crate::assistant::local_tools::LocalToolsUiState;
 use crate::assistant::proposal_diff::show_pending_proposals;
 use crate::components::panel::{PanelFrame, PanelId, PanelView, SlotRoom, slots_fit_header};
+use crate::components::segmented::{Segment, Segmented};
 use crate::components::select::Select;
+use crate::components::status::{Tone, badge, inline_message};
 use crate::style::theme::UiTheme;
-use crate::style::typography::section_heading;
 
 /// UI state and Sans-I/O controller for the built-in BYOA Assistant Panel.
 pub struct AssistantUiState {
-    pub show_settings: bool,
     pub session: AssistantSession,
     pub secrets: MemorySecretStore,
     pub api_key_draft: String,
@@ -44,12 +49,23 @@ pub struct AssistantUiState {
     pub local: LocalToolsUiState,
     /// Conversation with a coding assistant found on this computer, if one is open.
     pub agent: AgentUiState,
+    /// Providers from Preferences > AI, saved between launches.
+    pub settings: AiSettings,
+    /// Provider whose details are open in Preferences > AI.
+    pub editing_provider: Option<String>,
+    /// Keys typed into Preferences > AI but not saved yet, by provider id.
+    pub(crate) key_drafts: BTreeMap<String, String>,
+    /// Model lists being typed in Preferences > AI, by provider id.
+    pub(crate) models_drafts: BTreeMap<String, String>,
+    /// Keychain slots already asked for, so each is read once.
+    pub(crate) loaded_slots: BTreeSet<String>,
+    /// Last prompt sent to a model, for Retry.
+    pub last_prompt: Option<String>,
 }
 
 impl Default for AssistantUiState {
     fn default() -> Self {
         Self {
-            show_settings: false,
             session: AssistantSession::new(AssistantConfig::default()),
             secrets: MemorySecretStore::new(),
             api_key_draft: String::new(),
@@ -62,6 +78,12 @@ impl Default for AssistantUiState {
             next_request_id: 1,
             local: LocalToolsUiState::default(),
             agent: AgentUiState::default(),
+            settings: AiSettings::default(),
+            editing_provider: None,
+            key_drafts: BTreeMap::new(),
+            models_drafts: BTreeMap::new(),
+            loaded_slots: BTreeSet::new(),
+            last_prompt: None,
         }
     }
 }
@@ -96,6 +118,7 @@ impl FerroSchemUi {
         if !enabled {
             self.close_panel(PanelId::Assistant);
             self.assistant.api_key_draft.clear();
+            self.assistant.key_drafts.clear();
             self.stop_assistant_turn();
             self.end_coding_assistant();
         }
@@ -117,6 +140,14 @@ impl FerroSchemUi {
             return;
         }
         self.assistant.secret_loaded_slot = Some(slot.clone());
+        self.request_secret_slot(slot);
+    }
+
+    /// Ask the host to read one keychain slot, once per slot.
+    pub(crate) fn request_secret_slot(&mut self, slot: String) {
+        if self.assistant.defer_secret || !self.assistant.loaded_slots.insert(slot.clone()) {
+            return;
+        }
         self.platform_requests
             .push(PlatformRequest::AssistantSecretLoad { slot });
     }
@@ -136,7 +167,10 @@ impl FerroSchemUi {
 
     /// Store a secret returned by the host runner (keychain / browser session storage).
     pub fn set_assistant_secret_loaded(&mut self, slot: &str, secret: Option<SecretString>) {
-        self.assistant.secret_loaded_slot = Some(slot.to_owned());
+        self.assistant.loaded_slots.insert(slot.to_owned());
+        if slot == self.assistant.session.config.api_key_slot {
+            self.assistant.secret_loaded_slot = Some(slot.to_owned());
+        }
         match secret {
             Some(sec) if !sec.is_blank() => {
                 let _ = self.assistant.secrets.set_secret(slot, &sec);
@@ -158,6 +192,7 @@ impl FerroSchemUi {
             return;
         }
         self.assistant.secret_loaded_slot = Some(slot.clone());
+        self.assistant.loaded_slots.insert(slot.clone());
         self.assistant.api_key_draft.clear();
         self.assistant.last_error = None;
         self.assistant.status_note = Some("API key saved".to_owned());
@@ -218,6 +253,7 @@ impl FerroSchemUi {
 
         let request_id = self.assistant.allocate_request_id();
         self.assistant.in_flight_request_id = Some(request_id);
+        self.assistant.last_prompt = Some(self.assistant.prompt_draft.trim().to_owned());
         self.assistant.prompt_draft.clear();
         self.assistant.last_error = None;
         self.assistant.status_note = Some("Waiting for model response...".to_owned());
@@ -337,7 +373,66 @@ impl FerroSchemUi {
         self.sync_from_revision();
         Ok(())
     }
+
+    /// Auto mode: the AI's schematic edits apply straight away, one undo step
+    /// each, instead of waiting as proposals. It is the review setting turned off,
+    /// so it also covers a coding assistant's edits to the schematic.
+    #[must_use]
+    pub fn ai_auto_mode(&self) -> bool {
+        !self.session.ai_review_before_apply()
+    }
+
+    /// Switch auto mode on or off.
+    pub fn set_ai_auto_mode(&mut self, on: bool) -> Result<(), String> {
+        self.set_ai_review_before_apply(!on)?;
+        self.assistant.status_note = Some(if on {
+            "Auto: AI edits apply straight away. Undo takes each one back.".to_owned()
+        } else {
+            "Review: AI edits wait for your approval.".to_owned()
+        });
+        Ok(())
+    }
+
+    /// Send the last prompt again, for an answer that went wrong.
+    pub fn retry_assistant_prompt(&mut self) -> Result<u64, String> {
+        let Some(prompt) = self.assistant.last_prompt.clone() else {
+            return Err("there is nothing to retry".to_owned());
+        };
+        self.assistant.prompt_draft = prompt;
+        self.send_assistant_prompt()
+    }
+
+    /// Fill the composer with a starter prompt and send it to the open chat.
+    pub fn send_starter_prompt(&mut self, prompt: &str) {
+        prompt.clone_into(&mut self.assistant.prompt_draft);
+        let result = if self.coding_assistant_open() {
+            self.send_agent_prompt()
+        } else {
+            self.send_assistant_prompt().map(|_| ())
+        };
+        if let Err(err) = result {
+            self.assistant.last_error = Some(err);
+        }
+    }
+
+    /// A coding assistant session is open and has not ended.
+    #[must_use]
+    pub fn coding_assistant_open(&self) -> bool {
+        self.assistant
+            .agent
+            .session
+            .as_ref()
+            .is_some_and(|s| s.ended.is_none())
+    }
 }
+
+/// Ready-made first questions shown in an empty chat.
+pub const STARTER_PROMPTS: [&str; 4] = [
+    "Explain what this circuit does",
+    "Check for unconnected pins and floating nets",
+    "Review the SPICE netlist for problems",
+    "Add a 10k pull-up resistor next to the selected part and wire it",
+];
 
 pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
     document: FerroSchemUi::active_document_title,
@@ -349,6 +444,7 @@ pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
 
 fn caption(ui_state: &FerroSchemUi) -> String {
     match ui_state.session.proposals().len() {
+        0 if ui_state.ai_auto_mode() => "Auto".to_owned(),
         0 => "Ready".to_owned(),
         pending => format!("{pending} pending"),
     }
@@ -356,7 +452,7 @@ fn caption(ui_state: &FerroSchemUi) -> String {
 
 /// Room the header needs before it can take this panel's slots.
 const SLOT_ROOM: SlotRoom = SlotRoom {
-    ems: 22.0,
+    ems: 24.0,
     points: 60.0,
 };
 
@@ -368,31 +464,42 @@ fn header_lead(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<
 
 fn header_actions(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     if slots_fit_header(ui, frame.width, SLOT_ROOM) {
-        setup_toggle(ui_state, ui, frame);
+        panel_actions(ui_state, ui, frame);
     }
 }
 
 fn pending_badge(ui_state: &FerroSchemUi, ui: &mut Ui, theme: &UiTheme) {
     let pending = ui_state.session.proposals().len();
     if pending > 0 {
-        ui.label(
-            RichText::new(format!("{pending} pending"))
-                .strong()
-                .color(theme.accent),
-        );
+        badge(ui, &format!("{pending} pending"), Tone::Warning, theme);
     }
 }
 
-fn setup_toggle(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
-    let label = if ui_state.assistant.show_settings {
-        "Hide Setup"
-    } else {
-        "Setup"
-    };
-    let resp = ui.selectable_label(ui_state.assistant.show_settings, label);
-    frame.layout.register_rect("ai.settings.toggle", resp.rect);
-    if resp.clicked() {
-        ui_state.assistant.show_settings = !ui_state.assistant.show_settings;
+/// New chat and Settings. In the header when it has room, else above the chat.
+fn panel_actions(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
+    let settings = ui
+        .button("Settings")
+        .on_hover_text("Providers, keys and models live in Preferences > AI");
+    frame
+        .layout
+        .register_rect("ai.settings.open", settings.rect);
+    if settings.clicked() {
+        ui_state.open_ai_preferences();
+    }
+    let busy = ui_state.assistant.is_busy() || ui_state.assistant.agent.turn_active();
+    let has_chat = !ui_state.assistant.session.messages().is_empty()
+        || ui_state
+            .assistant
+            .agent
+            .session
+            .as_ref()
+            .is_some_and(|s| !s.transcript.is_empty());
+    let new_chat = ui
+        .add_enabled(has_chat || busy, egui::Button::new("New chat"))
+        .on_hover_text("Start over with an empty conversation");
+    frame.layout.register_rect("ai.chat.new", new_chat.rect);
+    if new_chat.clicked() {
+        ui_state.clear_assistant_chat();
     }
 }
 
@@ -403,7 +510,7 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     // height is left.
     ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
         show_prompt_composer(ui_state, ui, theme, frame.layout);
-        ui.separator();
+        ui.add_space(4.0);
         let rest = ui.available_rect_before_wrap();
         let mut top = ui.new_child(
             UiBuilder::new()
@@ -419,30 +526,42 @@ fn show_conversation(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut Panel
     let theme = frame.theme;
     if !slots_fit_header(ui, frame.width, SLOT_ROOM) {
         ui.horizontal_wrapped(|ui| {
-            setup_toggle(ui_state, ui, frame);
+            panel_actions(ui_state, ui, frame);
             pending_badge(ui_state, ui, theme);
         });
     }
     let layout = &mut *frame.layout;
-    show_review_toggle_row(ui_state, ui, theme, layout);
+    show_picker_row(ui_state, ui, theme, layout);
+    show_mode_row(ui_state, ui, theme, layout);
     ui.separator();
 
-    // Setup, status, proposals and chat share one scroll area, so whatever the
+    // Status, proposals and chat share one scroll area, so whatever the
     // panel's height, everything above the composer can be reached.
-    let chat_only = !ui_state.assistant.show_settings && ui_state.session.proposals().is_empty();
+    let waiting = ui_state.session.proposals().len();
+    let chat_only = waiting == 0;
+    let busy = ui_state.assistant.is_busy() || ui_state.assistant.agent.turn_active();
+    // The list follows the chat only while it is at its end, and a proposal, drawn
+    // at the top, takes it away from there. So a new proposal is brought into view,
+    // and a new turn or the last decision goes back to the newest message.
+    let seen_id = ui.id().with("assistant_seen");
+    let (seen_waiting, seen_busy) = ui
+        .data(|d| d.get_temp::<(usize, bool)>(seen_id))
+        .unwrap_or((waiting, busy));
+    ui.data_mut(|d| d.insert_temp(seen_id, (waiting, busy)));
+    let to_proposal = waiting > seen_waiting;
+    let to_newest = chat_only && (seen_waiting > 0 || (busy && !seen_busy));
     egui::ScrollArea::vertical()
         .id_salt("assistant_panel_scroll")
         .auto_shrink([false, false])
         .stick_to_bottom(chat_only)
         .show(ui, |ui| {
-            if ui_state.assistant.show_settings {
-                show_settings_section(ui_state, ui, theme, layout);
-                ui.separator();
+            if to_proposal {
+                ui.scroll_to_cursor(Some(Align::TOP));
             }
             if let Some(err) = ui_state.assistant.last_error.clone() {
-                ui.label(RichText::new(err).small().color(theme.danger));
+                inline_message(ui, &err, Tone::Danger, theme);
             } else if let Some(note) = ui_state.assistant.status_note.clone() {
-                ui.label(RichText::new(note).small().color(theme.accent));
+                inline_message(ui, &note, Tone::Info, theme);
             }
             if !ui_state.session.proposals().is_empty() {
                 show_pending_proposals(ui_state, ui, theme, layout);
@@ -453,168 +572,245 @@ fn show_conversation(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut Panel
             } else {
                 show_chat_messages(ui_state, ui, theme, layout);
             }
+            if to_newest {
+                ui.scroll_to_cursor(Some(Align::BOTTOM));
+            }
         });
 }
 
-fn show_review_toggle_row(
+/// Provider and model pickers: the only setup the panel shows. Everything
+/// else is in Preferences > AI.
+fn show_picker_row(
     ui_state: &mut FerroSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
 ) {
-    let mut review = ui_state.session.ai_review_before_apply();
-    ui.horizontal(|ui| {
-        if ui
-            .checkbox(&mut review, "Review before apply")
-            .on_hover_text("Stage AI edits as a diff card requiring approval before mutating")
-            .changed()
-        {
-            let _ = ui_state.set_ai_review_before_apply(review);
+    let providers: Vec<(String, String)> = ui_state
+        .assistant
+        .settings
+        .chat_providers()
+        .map(|p| (p.id.clone(), p.name.clone()))
+        .collect();
+    if providers.is_empty() {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(
+                RichText::new("No provider is switched on for chat.")
+                    .small()
+                    .color(theme.text_muted),
+            );
+            let setup = ui.button("Set up AI");
+            layout.register_rect("ai.setup", setup.rect);
+            if setup.clicked() {
+                ui_state.open_ai_preferences();
+            }
+        });
+        return;
+    }
+    ui.horizontal_wrapped(|ui| {
+        let mut active = ui_state
+            .assistant
+            .settings
+            .active
+            .clone()
+            .unwrap_or_default();
+        let picked = Select::new("ai_chat_provider", &mut active)
+            .options(providers)
+            .fallback_text("Pick a provider")
+            .width(140.0)
+            .show(ui);
+        layout.register_rect("ai.chat.provider", picked.response.rect);
+        if picked.changed {
+            ui_state.select_ai_provider(&active);
         }
-        layout.register("ai.review_before_apply");
+
+        let Some(provider) = ui_state.assistant.settings.active_provider().cloned() else {
+            return;
+        };
+        if provider.is_coding_assistant() {
+            ui.label(
+                RichText::new("brings its own models")
+                    .small()
+                    .color(theme.text_muted),
+            );
+            return;
+        }
+        let choices = provider.model_choices();
+        if choices.is_empty() {
+            let add = ui.button("Add a model");
+            layout.register_rect("ai.chat.model", add.rect);
+            if add.clicked() {
+                ui_state.assistant.editing_provider = Some(provider.id.clone());
+                ui_state.open_ai_preferences();
+            }
+            return;
+        }
+        let mut model = provider.model.clone();
+        let picked = Select::new(("ai_chat_model", provider.id.as_str()), &mut model)
+            .options(choices.into_iter().map(|m| (m.clone(), m)))
+            .fallback_text("Pick a model")
+            .width(160.0)
+            .show(ui);
+        layout.register_rect("ai.chat.model", picked.response.rect);
+        if picked.changed {
+            ui_state.select_ai_model(&model);
+        }
+    });
+}
+
+/// Review or Auto, and the Compact switch.
+fn show_mode_row(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut egui::Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+) {
+    ui.horizontal(|ui| {
+        let auto = ui_state.ai_auto_mode();
+        let modes = Segmented::new(Some(auto))
+            .segment(
+                Segment::new(false, "Review")
+                    .tooltip("AI edits wait as proposals until you approve them"),
+            )
+            .segment(
+                Segment::new(true, "Auto")
+                    .tooltip("AI edits apply straight away; each one is a single undo step"),
+            )
+            .single_line()
+            .show(ui, theme);
+        if let Some(rect) = modes
+            .options
+            .iter()
+            .map(|(_, r)| r.rect)
+            .reduce(|a, b| a.union(b))
+        {
+            layout.register_rect("ai.mode", rect);
+        }
+        if let Some(&on) = modes.changed_from(&auto) {
+            let _ = ui_state.set_ai_auto_mode(on);
+        }
 
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let key_label = if ui_state.assistant.has_api_key() {
-                "Key set"
-            } else {
-                "No key"
-            };
-            ui.label(RichText::new(key_label).small().color(theme.text_muted));
+            let compact = ui
+                .selectable_label(
+                    ui_state.assistant.settings.compact,
+                    RichText::new("Compact").small(),
+                )
+                .on_hover_text("Smaller bubbles and less space");
+            layout.register_rect("ai.compact", compact.rect);
+            if compact.clicked() {
+                ui_state.assistant.settings.compact = !ui_state.assistant.settings.compact;
+            }
         });
     });
 }
 
-fn show_settings_section(
-    ui_state: &mut FerroSchemUi,
-    ui: &mut egui::Ui,
-    theme: &UiTheme,
-    layout: &mut ShellLayoutSnapshot,
-) {
-    ui.label(section_heading("BYOA Endpoint", theme));
-    ui.horizontal(|ui| {
-        ui.label(RichText::new("Provider:").color(theme.text_muted));
-        let mut provider = ui_state.assistant.session.config.provider;
-        Select::new("ai_provider_combo", &mut provider)
-            .options(
-                [ProviderKind::OpenAiCompatible, ProviderKind::Anthropic]
-                    .map(|kind| (kind, provider_label(kind))),
-            )
-            .show(ui);
-        ui_state.assistant.session.config.provider = provider;
-        layout.register("ai.settings.provider");
-    });
-
-    ui.horizontal(|ui| {
-        ui.label(RichText::new("URL:").color(theme.text_muted));
-        ui.add(
-            TextEdit::singleline(&mut ui_state.assistant.session.config.endpoint_url)
-                .margin(crate::style::INPUT_MARGIN)
-                .desired_width(f32::INFINITY)
-                .hint_text("http://localhost:11434/v1/chat/completions"),
-        );
-        layout.register("ai.settings.endpoint");
-    });
-
-    ui.horizontal(|ui| {
-        ui.label(RichText::new("Model:").color(theme.text_muted));
-        ui.add(
-            TextEdit::singleline(&mut ui_state.assistant.session.config.model)
-                .margin(crate::style::INPUT_MARGIN)
-                .desired_width(f32::INFINITY)
-                .hint_text("model name"),
-        );
-        layout.register("ai.settings.model");
-    });
-
-    ui.horizontal_wrapped(|ui| {
-        ui.label(RichText::new("Key:").color(theme.text_muted));
-        ui.add(
-            TextEdit::singleline(&mut ui_state.assistant.api_key_draft)
-                .margin(crate::style::INPUT_MARGIN)
-                .password(true)
-                .desired_width((ui.available_width() - 130.0).clamp(60.0, 140.0))
-                .hint_text("Stored in OS keychain"),
-        );
-        let can_save = !ui_state.assistant.api_key_draft.trim().is_empty();
-        if ui
-            .add_enabled(can_save, egui::Button::new("Save"))
-            .clicked()
-        {
-            let draft = std::mem::take(&mut ui_state.assistant.api_key_draft);
-            ui_state.save_assistant_api_key(SecretString::new(draft));
-        }
-        layout.register("ai.settings.key_save");
-
-        if ui
-            .add_enabled(ui_state.assistant.has_api_key(), egui::Button::new("Clear"))
-            .clicked()
-        {
-            ui_state.delete_assistant_api_key();
-        }
-        layout.register("ai.settings.key_clear");
-    });
-
-    ui.separator();
-    show_local_tools_section(ui_state, ui, theme, layout);
+fn bubble_style(ui_state: &FerroSchemUi) -> BubbleStyle {
+    BubbleStyle {
+        compact: ui_state.assistant.settings.compact,
+    }
 }
 
 fn show_chat_messages(
-    ui_state: &FerroSchemUi,
+    ui_state: &mut FerroSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
 ) {
-    let messages = ui_state.assistant.session.messages();
-    if messages.is_empty() {
-        ui.label(
-            RichText::new(
-                "Configure a BYOA endpoint in Setup, then ask the assistant to inspect nets, check SPICE, or propose schematic edits.",
-            )
-            .small()
-            .color(theme.text_muted),
-        );
+    let style = bubble_style(ui_state);
+    if ui_state.assistant.session.messages().is_empty() {
+        show_starters(ui_state, ui, theme, layout);
         return;
     }
 
     layout.register("ai.chat.messages");
-    for msg in messages {
+    let messages = ui_state.assistant.session.messages().to_vec();
+    let last_answer = messages
+        .iter()
+        .rposition(|m| m.role == Role::Assistant && !m.text.is_empty());
+    let busy = ui_state.assistant.is_busy();
+    let mut retry = false;
+    for (idx, msg) in messages.iter().enumerate() {
         match msg.role {
-            Role::User => {
-                ui.label(RichText::new("You").strong().color(theme.text_muted));
-                ui.label(RichText::new(&msg.text).color(theme.text_primary));
-            }
+            Role::User => user_bubble(ui, &msg.text, theme, style),
             Role::Assistant => {
-                ui.label(RichText::new("Assistant").strong().color(theme.accent));
                 if !msg.text.is_empty() {
-                    ui.label(RichText::new(&msg.text).color(theme.text_primary));
+                    answer_bubble(ui, &msg.text, theme, style, |ui| {
+                        let copy = footer_button(ui, "Copy", theme);
+                        if copy.clicked() {
+                            ui.ctx().copy_text(msg.text.clone());
+                        }
+                        layout.register_rect(format!("ai.chat.copy.{idx}"), copy.rect);
+                        if Some(idx) == last_answer && !busy {
+                            let again = footer_button(ui, "Retry", theme);
+                            layout.register_rect("ai.chat.retry", again.rect);
+                            retry |= again.clicked();
+                        }
+                    });
                 }
                 for call in &msg.tool_calls {
-                    ui.label(
-                        RichText::new(format!("-> tool: {}", call.name))
-                            .monospace()
-                            .small()
-                            .color(theme.text_muted),
-                    );
+                    tool_line(ui, &format!("Used {}", call.name), false, theme);
                 }
             }
             Role::Tool => {
-                for tr in &msg.tool_results {
-                    let color = if tr.is_error {
-                        theme.danger
-                    } else {
-                        theme.text_muted
-                    };
-                    let tag = if tr.is_error { "error" } else { "ok" };
-                    ui.label(
-                        RichText::new(format!("<- {} ({tag})", tr.name))
-                            .monospace()
-                            .small()
-                            .color(color),
-                    );
+                for tr in msg.tool_results.iter().filter(|tr| tr.is_error) {
+                    tool_line(ui, &format!("{} failed", tr.name), true, theme);
                 }
             }
         }
-        ui.add_space(4.0);
+        ui.add_space(style.gap());
+    }
+    if busy {
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.label(RichText::new("Thinking...").small().color(theme.text_muted));
+        });
+    }
+    if retry && let Err(err) = ui_state.retry_assistant_prompt() {
+        ui_state.assistant.last_error = Some(err);
+    }
+}
+
+/// Empty chat: a few ready-made first questions.
+fn show_starters(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut egui::Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+) {
+    let ready = ui_state.assistant.settings.active_provider().is_some()
+        || !ui_state
+            .assistant
+            .session
+            .config
+            .endpoint_url
+            .trim()
+            .is_empty();
+    ui.add_space(8.0);
+    ui.label(
+        RichText::new("Ask about this schematic")
+            .strong()
+            .color(theme.text_primary),
+    );
+    ui.label(
+        RichText::new("It can read nets and the netlist, and propose edits you review.")
+            .small()
+            .color(theme.text_muted),
+    );
+    ui.add_space(6.0);
+    let mut send = None;
+    for (idx, prompt) in STARTER_PROMPTS.iter().enumerate() {
+        let resp = ui.add_enabled(
+            ready,
+            egui::Button::new(RichText::new(*prompt).small()).wrap(),
+        );
+        layout.register_rect(format!("ai.starter.{idx}"), resp.rect);
+        if resp.clicked() {
+            send = Some(*prompt);
+        }
+    }
+    if let Some(prompt) = send {
+        ui_state.send_starter_prompt(prompt);
     }
 }
 
@@ -624,20 +820,23 @@ fn show_prompt_composer(
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
 ) {
-    let agent_open = ui_state
-        .assistant
-        .agent
-        .session
-        .as_ref()
-        .is_some_and(|s| s.ended.is_none());
+    let agent_open = ui_state.coding_assistant_open();
     let busy = if agent_open {
         ui_state.assistant.agent.turn_active()
     } else {
         ui_state.assistant.is_busy()
     };
-    ui.horizontal(|ui| {
-        if busy {
+    ui.label(
+        RichText::new("Enter sends. Shift+Enter starts a new line.")
+            .small()
+            .color(theme.text_muted),
+    );
+    // The button column is laid out first (right to left), so the prompt takes
+    // whatever width is left beside it.
+    ui.with_layout(Layout::right_to_left(Align::Max), |ui| {
+        let send_clicked = if busy {
             let stop_resp = ui.button(RichText::new("Stop").color(theme.danger));
+            layout.register_rect("ai.composer.stop", stop_resp.rect);
             if stop_resp.clicked() {
                 if agent_open {
                     ui_state.cancel_agent_turn();
@@ -645,53 +844,57 @@ fn show_prompt_composer(
                     ui_state.stop_assistant_turn();
                 }
             }
-            layout.register_rect("ai.composer.stop", stop_resp.rect);
+            false
         } else {
             let can_send = !ui_state.assistant.prompt_draft.trim().is_empty();
             let send_resp = ui.add_enabled(can_send, egui::Button::new("Send"));
-            if send_resp.clicked() {
-                if agent_open {
-                    if let Err(err) = ui_state.send_agent_prompt() {
-                        ui_state.assistant.last_error = Some(err);
-                    }
-                } else {
-                    let _ = ui_state.send_assistant_prompt();
-                }
-            }
             layout.register_rect("ai.composer.send", send_resp.rect);
+            send_resp.clicked()
+        };
+        let enter = show_prompt_input(ui_state, ui, send_clicked, layout);
+        if (send_clicked || enter) && !busy && !ui_state.assistant.prompt_draft.trim().is_empty() {
+            let result = if agent_open {
+                ui_state.send_agent_prompt()
+            } else {
+                ui_state.send_assistant_prompt().map(|_| ())
+            };
+            if let Err(err) = result {
+                ui_state.assistant.last_error = Some(err);
+            }
         }
-
-        let has_agent_lines = ui_state
-            .assistant
-            .agent
-            .session
-            .as_ref()
-            .is_some_and(|s| !s.transcript.is_empty());
-        let can_clear =
-            !ui_state.assistant.session.messages().is_empty() || has_agent_lines || busy;
-        if ui
-            .add_enabled(can_clear, egui::Button::new("Clear"))
-            .clicked()
-        {
-            ui_state.clear_assistant_chat();
-        }
-        layout.register("ai.composer.clear");
     });
-    ui.add_space(4.0);
-    show_prompt_input(ui_state, ui, !busy, layout);
 }
 
 /// Rows the prompt grows to before it scrolls.
 const MAX_PROMPT_ROWS: f32 = 6.0;
 
+/// Draw the prompt. Returns `true` when Enter (without Shift) was pressed in it.
+///
+/// It stays editable while an answer is on its way. Disabling it would drop the
+/// keyboard focus, and the next words typed would reach the canvas as shortcuts.
 fn show_prompt_input(
     ui_state: &mut FerroSchemUi,
     ui: &mut egui::Ui,
-    enabled: bool,
+    keep_focus: bool,
     layout: &mut ShellLayoutSnapshot,
-) {
+) -> bool {
+    let input_id = ui.make_persistent_id("assistant_prompt_input");
+    if keep_focus {
+        ui.memory_mut(|m| m.request_focus(input_id));
+    }
+    // Take a plain Enter before the text field sees it, so it sends instead of
+    // adding a new line. `consume_key` ignores Shift, so Shift+Enter is left for
+    // the field by hand.
+    let enter = ui.memory(|m| m.has_focus(input_id))
+        && ui.input_mut(|i| {
+            let with_shift = i.events.iter().any(|e| {
+                matches!(e, egui::Event::Key { key: egui::Key::Enter, modifiers, .. } if modifiers.shift)
+            });
+            !with_shift && i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
+        });
     // `TextEdit` puts 4 points beside its text and 2 above and below.
     let margin = Vec2::new(8.0, 4.0);
+    let width = ui.available_width();
     let font = egui::TextStyle::Body.resolve(ui.style());
     let row = ui.fonts(|f| f.row_height(&font));
     let text = ui.fonts(|f| {
@@ -699,7 +902,7 @@ fn show_prompt_input(
             ui_state.assistant.prompt_draft.clone(),
             font.clone(),
             egui::Color32::WHITE, // ui-components: allow: measures height only, never painted
-            (ui.available_width() - margin.x).max(1.0),
+            (width - margin.x).max(1.0),
         )
     });
     let min = row * 2.0 + margin.y;
@@ -709,7 +912,7 @@ fn show_prompt_input(
         .max(min);
     let height = (text.size().y + margin.y).clamp(min, max);
     ui.allocate_ui_with_layout(
-        Vec2::new(ui.available_width(), height),
+        Vec2::new(width, height),
         Layout::top_down(Align::Min),
         |ui| {
             let scroll = egui::ScrollArea::vertical()
@@ -718,13 +921,13 @@ fn show_prompt_input(
                 .min_scrolled_height(height)
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    ui.add_enabled(
-                        enabled,
+                    ui.add(
                         TextEdit::multiline(&mut ui_state.assistant.prompt_draft)
+                            .id(input_id)
                             .margin(crate::style::INPUT_MARGIN)
                             .desired_rows(2)
                             .desired_width(f32::INFINITY)
-                            .hint_text("Ask the assistant to inspect or edit this schematic..."),
+                            .hint_text("Ask about this schematic, or ask for an edit..."),
                     )
                 });
             layout.register_rect(
@@ -733,11 +936,5 @@ fn show_prompt_input(
             );
         },
     );
-}
-
-const fn provider_label(kind: ProviderKind) -> &'static str {
-    match kind {
-        ProviderKind::OpenAiCompatible => "OpenAI-compatible",
-        ProviderKind::Anthropic => "Anthropic",
-    }
+    enter
 }

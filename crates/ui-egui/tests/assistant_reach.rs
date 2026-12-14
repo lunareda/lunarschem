@@ -29,8 +29,6 @@ fn assistant(size: Vec2, placement: PanelPlacement) -> Result<Harness, String> {
             )
             .map_err(|e| e.to_string())?;
     }
-    h.idle(3);
-    h.click("ai.settings.toggle")?;
     h.idle(10);
     Ok(h)
 }
@@ -63,7 +61,7 @@ fn scroll_to(h: &mut Harness, name: &str) -> Result<Pos2, String> {
 }
 
 #[test]
-fn proposals_can_be_decided_with_setup_open() -> Result<(), String> {
+fn proposals_can_be_decided_in_a_small_panel() -> Result<(), String> {
     for (size, placement) in [
         (Vec2::new(1280.0, 800.0), PanelPlacement::DockBottom),
         (Vec2::new(640.0, 560.0), PanelPlacement::Floating),
@@ -105,7 +103,7 @@ fn a_long_prompt_scrolls_inside_the_composer() -> Result<(), String> {
         assert!(panel.contains_rect(send.shrink(1.0)), "{placement:?}");
         assert!(panel.contains_rect(input.shrink(1.0)), "{placement:?}");
         assert!(
-            h.control("ai.review_before_apply").is_ok() || h.has("ai.review_before_apply"),
+            h.control("ai.mode").is_ok() || h.has("ai.mode"),
             "{placement:?}"
         );
     }

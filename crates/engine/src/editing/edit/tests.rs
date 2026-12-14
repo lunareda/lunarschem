@@ -223,10 +223,14 @@ fn resolves_prop_targets_by_instance_or_pin_name_and_rejects_ambiguity() -> Resu
     assert_eq!(sch.instances[0].instance_name(), Some("QR1"));
     assert_eq!(sch.instances[0].props.get("value"), Some("2.2k"));
 
-    // Duplicate instance name -> ambiguous error.
+    // Duplicate instance name, as an opened file may hold -> ambiguous error.
     s.execute(
         "sch.instance.place",
-        &json!({ "symbol": "devices/res.sym", "pos": [80.0, 0.0], "name": "QR1" }),
+        &json!({ "symbol": "devices/res.sym", "pos": [80.0, 0.0], "name": "QR2" }),
+    )?;
+    s.execute(
+        "sch.prop.set",
+        &json!({ "target": { "kind": "instance", "name": "QR2" }, "key": "name", "value": "QR1" }),
     )?;
     let ambig = s.execute(
         "sch.prop.set",

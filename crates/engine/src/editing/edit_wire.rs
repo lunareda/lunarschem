@@ -5,6 +5,8 @@
 use ferroschem_core::{Point, Wire};
 use serde_json::{Value, json};
 
+use super::placement::{EndpointSpec, endpoint_spec, resolve_pin_ref};
+use super::wire_route::{Obstacles, WireElbowMode};
 use crate::{
     EngineError, Session, parse_bool_param, parse_point_param, parse_props_object,
     parse_required_f64_param, resolve_target_indices,
@@ -14,6 +16,8 @@ const COORD_EPS: f64 = 1e-6;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum WireRoute {
+    /// Right angles that keep off every part, pin and wire in the way.
+    Auto,
     Direct,
     ManhattanH,
     ManhattanV,
@@ -22,11 +26,12 @@ enum WireRoute {
 impl WireRoute {
     fn parse(s: &str) -> Result<Self, EngineError> {
         match s {
+            "auto" => Ok(Self::Auto),
             "direct" => Ok(Self::Direct),
             "manhattan_h" => Ok(Self::ManhattanH),
             "manhattan_v" => Ok(Self::ManhattanV),
             other => Err(EngineError::InvalidParams(format!(
-                "unknown wire route `{other}` (expected direct, manhattan_h, or manhattan_v)"
+                "unknown wire route `{other}` (expected auto, direct, manhattan_h, or manhattan_v)"
             ))),
         }
     }
@@ -58,6 +63,8 @@ fn point_strictly_on_segment(p: Point, a: Point, b: Point) -> bool {
     t > 0.0 && t < 1.0
 }
 
+/// The segments of a route the caller spelled out. [`WireRoute::Auto`] is planned by
+/// [`Obstacles::route`] instead.
 fn route_segments(a: Point, b: Point, route: WireRoute) -> Vec<(Point, Point)> {
     if points_equal(a, b) {
         return Vec::new();
@@ -69,9 +76,8 @@ fn route_segments(a: Point, b: Point, route: WireRoute) -> Vec<(Point, Point)> {
         return vec![(a, b)];
     }
     let elbow = match route {
-        WireRoute::ManhattanH => Point::new(b.x, a.y),
         WireRoute::ManhattanV => Point::new(a.x, b.y),
-        WireRoute::Direct => b,
+        _ => Point::new(b.x, a.y),
     };
     vec![(a, elbow), (elbow, b)]
 }
@@ -137,6 +143,66 @@ fn split_segment_at_existing_endpoints(
 }
 
 impl Session {
+    /// Read wire endpoint `key` as a point or a pin reference; the flag is `true` for a pin.
+    fn wire_endpoint(&self, params: &Value, key: &str) -> Result<(Point, bool), EngineError> {
+        match endpoint_spec(params.get(key)) {
+            EndpointSpec::Point => Ok((parse_point_param(params, key)?, false)),
+            EndpointSpec::Pin(reference) => {
+                let sch = self.document.as_schematic().ok_or_else(|| {
+                    EngineError::InvalidParams("active document is not a schematic".into())
+                })?;
+                let resolver = self.resolver();
+                Ok((resolve_pin_ref(sch, &resolver, &reference)?.pos, true))
+            }
+        }
+    }
+
+    /// The segments to draw from `a` to `b`. An automatic route joins nothing but its
+    /// ends. A route the caller spelled out is kept, less any stretch that would short
+    /// a part it runs through; `split: false` keeps even that.
+    fn plan_wire(
+        &self,
+        a: Point,
+        b: Point,
+        route: WireRoute,
+        split: bool,
+    ) -> Result<Vec<(Point, Point)>, EngineError> {
+        let resolver = self.resolver();
+        let obstacles = Obstacles::of(&self.document, &resolver);
+        if route == WireRoute::Auto {
+            let path = obstacles
+                .route(a, b, WireElbowMode::HorizontalFirst, self.grid_spacing)
+                .ok_or_else(|| {
+                    EngineError::InvalidParams(
+                        "no clear way for this wire without touching another pin or wire; \
+                         move a part, or draw it in steps with `route`: \"direct\""
+                            .into(),
+                    )
+                })?;
+            return Ok(path
+                .iter()
+                .copied()
+                .zip(path.iter().copied().skip(1))
+                .collect());
+        }
+        let segments = route_segments(a, b, route);
+        if !split {
+            return Ok(segments);
+        }
+        let kept: Vec<(Point, Point)> = segments
+            .iter()
+            .flat_map(|&(p, q)| obstacles.cut_at_parts(p, q))
+            .collect();
+        if kept.is_empty() {
+            return Err(EngineError::InvalidParams(
+                "this wire would only short the pins of the part it runs through; \
+                 use `route`: \"auto\" to join them around the part"
+                    .into(),
+            ));
+        }
+        Ok(kept)
+    }
+
     pub(crate) fn cmd_sch_wire_add(&mut self, params: &Value) -> Result<Value, EngineError> {
         if self.document.as_schematic().is_none() {
             return Err(EngineError::InvalidParams(
@@ -144,17 +210,22 @@ impl Session {
             ));
         }
 
-        let raw_a = parse_point_param(params, "a")?;
-        let raw_b = parse_point_param(params, "b")?;
+        // Each endpoint is either coordinates or a pin reference such as `"R1:2"`.
+        // A pin reference resolves to the pin's exact position and is never snapped,
+        // so the wire really ends on the pin even when the pin is off the grid.
+        let (raw_a, a_on_pin) = self.wire_endpoint(params, "a")?;
+        let (raw_b, b_on_pin) = self.wire_endpoint(params, "b")?;
         let snap = parse_bool_param(params, "snap", self.snap_to_grid)?;
         let split = parse_bool_param(params, "split", true)?;
-        let route_str = match params.get("route") {
-            None | Some(Value::Null) => "direct",
-            Some(v) => v
-                .as_str()
-                .ok_or_else(|| EngineError::InvalidParams("`route` must be a string".into()))?,
-        };
-        let route = WireRoute::parse(route_str)?;
+        let route =
+            match params.get("route") {
+                Some(v) if !v.is_null() => WireRoute::parse(v.as_str().ok_or_else(|| {
+                    EngineError::InvalidParams("`route` must be a string".into())
+                })?)?,
+                // A wire to a named pin finds its own way there.
+                _ if a_on_pin || b_on_pin => WireRoute::Auto,
+                _ => WireRoute::Direct,
+            };
 
         let mut base_props = parse_props_object(params, "props")?.unwrap_or_default();
         if let Some(lab_val) = params.get("lab").filter(|v| !v.is_null()) {
@@ -164,14 +235,14 @@ impl Session {
             base_props.set("lab", lab);
         }
 
-        let a = self.snap_point(raw_a, snap)?;
-        let b = self.snap_point(raw_b, snap)?;
-        let routed = route_segments(a, b, route);
-        if routed.is_empty() {
+        let a = self.snap_point(raw_a, snap && !a_on_pin)?;
+        let b = self.snap_point(raw_b, snap && !b_on_pin)?;
+        if points_equal(a, b) {
             return Err(EngineError::InvalidParams(
                 "wire endpoints cannot be identical (zero length)".into(),
             ));
         }
+        let routed = self.plan_wire(a, b, route, split)?;
 
         let sch = self.document.as_schematic_mut().ok_or_else(|| {
             EngineError::InvalidParams("active document is not a schematic".into())

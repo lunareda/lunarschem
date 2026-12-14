@@ -59,3 +59,30 @@ fn a_wire_from_a_vertical_resistor_goes_round_it_not_over_its_other_pin() -> Res
     }
     Ok(())
 }
+
+#[test]
+fn a_straight_wire_drawn_through_a_resistor_puts_it_in_series() -> Result<(), String> {
+    let mut app = FerroSchemUi::new();
+    app.session
+        .execute(
+            "sch.instance.place",
+            &json!({ "symbol": "res.sym", "pos": [0.0, 0.0] }),
+        )
+        .map_err(|e| e.to_string())?;
+    let (above, below) = (Point::new(0.0, -80.0), Point::new(0.0, 80.0));
+    let before = wires(&app);
+    app.commit_wire(above, below, WireElbowMode::HorizontalFirst);
+    assert_eq!(
+        wires(&app).split_off(before.len()),
+        [
+            (above, Point::new(0.0, -30.0)),
+            (Point::new(0.0, 30.0), below)
+        ]
+    );
+    // Both pieces are one drawn wire, so one undo takes them back.
+    app.session
+        .execute("edit.undo", &json!({}))
+        .map_err(|e| e.to_string())?;
+    assert_eq!(wires(&app), before);
+    Ok(())
+}

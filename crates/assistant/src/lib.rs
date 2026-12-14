@@ -18,6 +18,7 @@ pub mod config;
 pub mod controller;
 pub mod local;
 pub mod protocol;
+pub mod providers;
 pub mod secrets;
 pub mod transport;
 
@@ -31,6 +32,7 @@ pub use protocol::{
     assistant_tools_from_catalog, build_provider_request, command_id_to_tool_name,
     is_assistant_allowed_command, parse_provider_response, tool_name_to_command_id,
 };
+pub use providers::{AiProvider, AiProviderKind, AiSettings};
 pub use secrets::{MemorySecretStore, SecretStore, SecretString};
 pub use transport::{ChatTransport, HttpHeader, HttpRequest, HttpResponse};
 

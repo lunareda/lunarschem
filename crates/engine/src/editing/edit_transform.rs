@@ -3,13 +3,14 @@
 //! wire stretching (`edit.move` with `rubberband`), and live preview geometry.
 
 use ferroschem_core::{
-    Document, Graphics, LIVE_WIRE_LABEL, Point, Properties, Rotation, Schematic, SymbolResolver,
-    Wire, transform_symbol_point,
+    Document, Graphics, Instance, LIVE_WIRE_LABEL, Point, Properties, Rotation, Schematic,
+    SymbolResolver, Wire, transform_symbol_point,
 };
 use ferroschem_netlist::{COORD_EPSILON, points_coincident};
 use ferroschem_render::{BoundingBox, HasBounds, Transform2d};
 use serde_json::{Value, json};
 
+use super::wire_route::{Obstacles, Placement, WireElbowMode, along, on_segment, same};
 use crate::selection::SelectionSet;
 use crate::{
     EngineError, Session, parse_bool_param, parse_f64_param, parse_point_param,
@@ -203,166 +204,209 @@ fn collect_selection_anchors(
     anchors
 }
 
-#[derive(Debug, Clone)]
-struct RubberbandPlan {
-    /// Updated endpoints for existing unselected wires: `(wire_idx, new_a, new_b)`.
-    updates: Vec<(usize, Point, Point)>,
-    /// Extra orthogonal jog wires to append.
-    additions: Vec<Wire>,
-    /// Indices of unselected wires that became zero-length and should be removed.
-    degenerate: Vec<usize>,
-}
-
-#[allow(clippy::too_many_arguments)]
-fn plan_rubberband_updates(
-    sch: &Schematic,
-    resolver: &dyn SymbolResolver,
-    selection: &SelectionSet,
+/// A rigid move of the selection: turned about `pivot`, then shifted by `delta`.
+#[derive(Debug, Clone, Copy)]
+struct RigidMove {
     pivot: Point,
     xform: Transform2d,
     delta: Point,
     snap_grid: Option<f64>,
+}
+
+impl RigidMove {
+    fn point(&self, pt: Point) -> Point {
+        map_point_with_xform(pt, self.pivot, self.xform, self.delta, self.snap_grid)
+    }
+
+    fn part(&self, inst: &Instance) -> Placement {
+        let child = Transform2d::new(
+            Point::new(inst.pos.x - self.pivot.x, inst.pos.y - self.pivot.y),
+            inst.rot,
+            inst.flip,
+        );
+        let composed = self.xform.compose(child);
+        let moved = Point::new(
+            self.pivot.x + composed.origin.x + self.delta.x,
+            self.pivot.y + composed.origin.y + self.delta.y,
+        );
+        let pos = match self.snap_grid {
+            Some(step) => moved.snap_to_grid(step).unwrap_or(moved),
+            None => moved,
+        };
+        (pos, composed.rot, composed.flip)
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+struct RubberbandPlan {
+    /// Updated endpoints for existing unselected wires: `(wire_idx, new_a, new_b)`.
+    updates: Vec<(usize, Point, Point)>,
+    /// Extra wires to append where a stretched wire turns.
+    additions: Vec<Wire>,
+    /// Indices of unselected wires that became zero-length and should be removed.
+    degenerate: Vec<usize>,
+    /// A stretched wire has no way that keeps off every other pin and wire.
+    blocked: bool,
+}
+
+/// Work out where the unselected wires go that end on something being moved.
+///
+/// Each is planned on the sheet as it will be after the move, so a wire keeps off the
+/// pins of the moved parts as well as the others, and off the wires planned before it.
+fn plan_rubberband_updates(
+    sch: &Schematic,
+    resolver: &dyn SymbolResolver,
+    selection: &SelectionSet,
+    rigid: &RigidMove,
     mode: RubberbandMode,
 ) -> RubberbandPlan {
-    let mut plan = RubberbandPlan {
-        updates: Vec::new(),
-        additions: Vec::new(),
-        degenerate: Vec::new(),
-    };
+    let mut plan = RubberbandPlan::default();
     if mode == RubberbandMode::Off {
         return plan;
     }
-
     let anchors = collect_selection_anchors(sch, resolver, selection);
-    if anchors.is_empty() {
+    let moves = |p: Point| {
+        anchors
+            .iter()
+            .any(|&a| points_coincident(p, a, COORD_EPSILON))
+    };
+    let stretched: Vec<(usize, &Wire)> = sch
+        .wires
+        .iter()
+        .enumerate()
+        .filter(|(wi, w)| !selection.wires.contains(wi) && (moves(w.a) || moves(w.b)))
+        .collect();
+    if stretched.is_empty() {
         return plan;
     }
 
-    let map_anchor = |pt: Point| map_point_with_xform(pt, pivot, xform, delta, snap_grid);
-
-    for (wi, wire) in sch.wires.iter().enumerate() {
-        if selection.wires.contains(&wi) {
-            continue;
-        }
-        let a_hit = anchors
-            .iter()
-            .any(|&p| points_coincident(wire.a, p, COORD_EPSILON));
-        let b_hit = anchors
-            .iter()
-            .any(|&p| points_coincident(wire.b, p, COORD_EPSILON));
-        if !a_hit && !b_hit {
-            continue;
-        }
-
-        if a_hit && b_hit {
-            let na = map_anchor(wire.a);
-            let nb = map_anchor(wire.b);
-            if points_coincident(na, nb, COORD_EPSILON) {
-                plan.degenerate.push(wi);
+    let mut obstacles = Obstacles::placed(
+        sch,
+        resolver,
+        |idx, inst| {
+            if selection.instances.contains(&idx) {
+                rigid.part(inst)
             } else {
-                plan.updates.push((wi, na, nb));
+                (inst.pos, inst.rot, inst.flip)
             }
-            continue;
-        }
-
-        let (attached_old, fixed, attached_is_a) = if a_hit {
-            (wire.a, wire.b, true)
-        } else {
-            (wire.b, wire.a, false)
-        };
-        let p_new = map_anchor(attached_old);
-        if points_coincident(p_new, attached_old, COORD_EPSILON) {
-            continue;
-        }
-        if points_coincident(p_new, fixed, COORD_EPSILON) {
-            plan.degenerate.push(wi);
-            continue;
-        }
-
-        match mode {
-            RubberbandMode::Off => {}
-            RubberbandMode::Straight => {
-                if attached_is_a {
-                    plan.updates.push((wi, p_new, fixed));
-                } else {
-                    plan.updates.push((wi, fixed, p_new));
-                }
+        },
+        |idx, wire| {
+            if selection.wires.contains(&idx) {
+                Some((rigid.point(wire.a), rigid.point(wire.b)))
+            } else {
+                (!moves(wire.a) && !moves(wire.b)).then_some((wire.a, wire.b))
             }
-            RubberbandMode::Orthogonal => {
-                let was_horiz = (wire.a.y - wire.b.y).abs() <= COORD_EPSILON;
-                let was_vert = (wire.a.x - wire.b.x).abs() <= COORD_EPSILON;
-                if was_horiz && (p_new.y - fixed.y).abs() <= COORD_EPSILON {
-                    // Pure collinear horizontal stretch.
-                    if attached_is_a {
-                        plan.updates.push((wi, p_new, fixed));
-                    } else {
-                        plan.updates.push((wi, fixed, p_new));
-                    }
-                } else if was_vert && (p_new.x - fixed.x).abs() <= COORD_EPSILON {
-                    // Pure collinear vertical stretch.
-                    if attached_is_a {
-                        plan.updates.push((wi, p_new, fixed));
-                    } else {
-                        plan.updates.push((wi, fixed, p_new));
-                    }
-                } else if was_horiz {
-                    let elbow = Point::new(p_new.x, fixed.y);
-                    if points_coincident(elbow, fixed, COORD_EPSILON) {
-                        // First segment vanished; remaining wire is purely vertical (fixed -> p_new).
-                        if attached_is_a {
-                            plan.updates.push((wi, p_new, fixed));
-                        } else {
-                            plan.updates.push((wi, fixed, p_new));
-                        }
-                    } else {
-                        if attached_is_a {
-                            plan.updates.push((wi, elbow, fixed));
-                        } else {
-                            plan.updates.push((wi, fixed, elbow));
-                        }
-                        if !points_coincident(elbow, p_new, COORD_EPSILON) {
-                            plan.additions.push(Wire {
-                                a: elbow,
-                                b: p_new,
-                                props: clone_jog_props(&wire.props),
-                            });
-                        }
-                    }
-                } else if was_vert {
-                    let elbow = Point::new(fixed.x, p_new.y);
-                    if points_coincident(elbow, fixed, COORD_EPSILON) {
-                        if attached_is_a {
-                            plan.updates.push((wi, p_new, fixed));
-                        } else {
-                            plan.updates.push((wi, fixed, p_new));
-                        }
-                    } else {
-                        if attached_is_a {
-                            plan.updates.push((wi, elbow, fixed));
-                        } else {
-                            plan.updates.push((wi, fixed, elbow));
-                        }
-                        if !points_coincident(elbow, p_new, COORD_EPSILON) {
-                            plan.additions.push(Wire {
-                                a: elbow,
-                                b: p_new,
-                                props: clone_jog_props(&wire.props),
-                            });
-                        }
-                    }
-                } else {
-                    // Pre-existing diagonal wire falls back to direct endpoint move.
-                    if attached_is_a {
-                        plan.updates.push((wi, p_new, fixed));
-                    } else {
-                        plan.updates.push((wi, fixed, p_new));
-                    }
-                }
-            }
+        },
+    );
+    // The ends that stay are still where they were, whatever way their wire takes.
+    for (_, wire) in &stretched {
+        for end in [wire.a, wire.b].into_iter().filter(|&p| !moves(p)) {
+            obstacles.add_wire(end, end);
         }
     }
 
+    let joints = wire_joints(sch, resolver);
+    for (wi, wire) in stretched {
+        // Start from the end that stays, so the first piece keeps its direction.
+        let from_a = !moves(wire.a);
+        let (first, last) = if from_a {
+            (wire.a, wire.b)
+        } else {
+            (wire.b, wire.a)
+        };
+        let Some(path) = stretch_wire(first, last, &joints, &moves, rigid, &obstacles, mode) else {
+            plan.blocked = true;
+            continue;
+        };
+        let mut pieces = path.iter().copied().zip(path.iter().copied().skip(1));
+        let Some((a, b)) = pieces.next() else {
+            plan.degenerate.push(wi);
+            continue;
+        };
+        obstacles.add_wire(a, b);
+        plan.updates
+            .push(if from_a { (wi, a, b) } else { (wi, b, a) });
+        for (a, b) in pieces {
+            obstacles.add_wire(a, b);
+            plan.additions.push(Wire {
+                a,
+                b,
+                props: clone_jog_props(&wire.props),
+            });
+        }
+    }
     plan
+}
+
+/// Every point where something can join a wire half way: all pins and wire ends.
+fn wire_joints(sch: &Schematic, resolver: &dyn SymbolResolver) -> Vec<Point> {
+    let pins = sch.instances.iter().flat_map(|inst| {
+        ferroschem_core::resolve_instance_symbol(inst, resolver)
+            .into_iter()
+            .flat_map(|sym| &sym.pins)
+            .map(|pin| transform_symbol_point(pin.pos, inst.pos, inst.rot, inst.flip))
+    });
+    pins.chain(sch.wires.iter().flat_map(|w| [w.a, w.b]))
+        .filter(|p| p.is_finite())
+        .collect()
+}
+
+/// The corners of a wire after the move, starting at `first`; `None` when it is blocked.
+///
+/// What already joined the wire half way stays joined: the wire is taken from joint to
+/// joint. A stretch between two joints that stay is left alone, and one that has an end
+/// on something moved is planned again.
+fn stretch_wire(
+    first: Point,
+    last: Point,
+    joints: &[Point],
+    moves: &impl Fn(Point) -> bool,
+    rigid: &RigidMove,
+    obstacles: &Obstacles<'_>,
+    mode: RubberbandMode,
+) -> Option<Vec<Point>> {
+    let mut stops: Vec<Point> = joints
+        .iter()
+        .copied()
+        .filter(|&p| on_segment(p, first, last) && !same(p, first) && !same(p, last))
+        .collect();
+    stops.sort_by(|p, q| along(*p, first, last).total_cmp(&along(*q, first, last)));
+    stops.dedup_by(|p, q| same(*p, *q));
+    stops.push(last);
+
+    let elbow = if (first.x - last.x).abs() <= COORD_EPSILON {
+        WireElbowMode::VerticalFirst
+    } else {
+        WireElbowMode::HorizontalFirst
+    };
+    let was_diagonal =
+        (first.x - last.x).abs() > COORD_EPSILON && (first.y - last.y).abs() > COORD_EPSILON;
+    let mut from_moves = moves(first);
+    let mut from = if from_moves {
+        rigid.point(first)
+    } else {
+        first
+    };
+    let mut path = vec![from];
+    for stop in stops {
+        let stop_moves = moves(stop);
+        let to = if stop_moves { rigid.point(stop) } else { stop };
+        let stays = !from_moves && !stop_moves;
+        // Carried along whole, slanted before, or asked to be straight: a straight
+        // line will do while it joins nothing on its way.
+        let may_be_straight =
+            (from_moves && stop_moves) || was_diagonal || mode == RubberbandMode::Straight;
+        if same(from, to) {
+            // The stretch closed up.
+        } else if stays || (may_be_straight && obstacles.is_free(from, to)) {
+            path.push(to);
+        } else {
+            let grid = rigid.snap_grid.unwrap_or(0.0);
+            path.extend(obstacles.route(from, to, elbow, grid)?.into_iter().skip(1));
+        }
+        (from, from_moves) = (to, stop_moves);
+    }
+    Some(path)
 }
 
 fn clone_jog_props(src: &Properties) -> Properties {
@@ -394,17 +438,13 @@ pub fn preview_rubberband_wires(
     let Document::Schematic(sch) = doc else {
         return Vec::new();
     };
-    let xform = compose_group_transform(rot_turns, flip_x, flip_y);
-    let plan = plan_rubberband_updates(
-        sch,
-        resolver,
-        selection,
+    let rigid = RigidMove {
         pivot,
-        xform,
-        Point::new(dx, dy),
+        xform: compose_group_transform(rot_turns, flip_x, flip_y),
+        delta: Point::new(dx, dy),
         snap_grid,
-        mode,
-    );
+    };
+    let plan = plan_rubberband_updates(sch, resolver, selection, &rigid, mode);
     let mut segs = Vec::with_capacity(plan.updates.len() + plan.additions.len());
     for &(_, a, b) in &plan.updates {
         segs.push((a, b));
@@ -515,21 +555,31 @@ impl Session {
             }
         };
 
+        let rigid = RigidMove {
+            pivot,
+            xform,
+            delta,
+            snap_grid,
+        };
         let rubberband_plan = if let Document::Schematic(sch) = &self.document {
             let resolver = self.resolver();
             Some(plan_rubberband_updates(
                 sch,
                 &resolver,
                 &self.selection,
-                pivot,
-                xform,
-                delta,
-                snap_grid,
+                &rigid,
                 rubberband,
             ))
         } else {
             None
         };
+        if rubberband_plan.as_ref().is_some_and(|plan| plan.blocked) {
+            return Err(EngineError::InvalidParams(
+                "a wire of the moved part has no clear way here without touching another pin or wire; \
+                 move it somewhere else, or turn rubberband off"
+                    .into(),
+            ));
+        }
 
         // Validate indices before mutating.
         let sel = self.selection.clone();
@@ -561,7 +611,7 @@ impl Session {
             }
         }
 
-        let map = |pt: Point| map_point_with_xform(pt, pivot, xform, delta, snap_grid);
+        let map = |pt: Point| rigid.point(pt);
         let mut stretched_wires = 0usize;
         let mut added_wires = 0usize;
 
@@ -575,22 +625,7 @@ impl Session {
                 }
                 for &idx in &sel.instances {
                     if let Some(inst) = sch.instances.get_mut(idx) {
-                        let child = Transform2d::new(
-                            Point::new(inst.pos.x - pivot.x, inst.pos.y - pivot.y),
-                            inst.rot,
-                            inst.flip,
-                        );
-                        let composed = xform.compose(child);
-                        let moved = Point::new(
-                            pivot.x + composed.origin.x + delta.x,
-                            pivot.y + composed.origin.y + delta.y,
-                        );
-                        inst.pos = match snap_grid {
-                            Some(step) => moved.snap_to_grid(step).unwrap_or(moved),
-                            None => moved,
-                        };
-                        inst.rot = composed.rot;
-                        inst.flip = composed.flip;
+                        (inst.pos, inst.rot, inst.flip) = rigid.part(inst);
                     }
                 }
                 apply_transform_to_graphics(

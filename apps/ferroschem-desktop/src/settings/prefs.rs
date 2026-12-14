@@ -9,6 +9,7 @@ use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use ferroschem_assistant::AiSettings;
 use ferroschem_ui_egui::app::startup::StartupLayout;
 use ferroschem_ui_egui::{
     CodeFontFamily, DEFAULT_CODE_FONT_SIZE, DEFAULT_UI_FONT_SIZE, FerroSchemUi, NavigationPreset,
@@ -30,6 +31,8 @@ pub struct DesktopPreferences {
     pub navigation_preset: String,
     pub scroll_zooms: bool,
     pub show_ai_features: bool,
+    /// Providers from Preferences > AI. Keys are never part of it.
+    pub ai: AiSettings,
     pub auto_fit_on_sim: bool,
     pub empty_canvas_hint: bool,
     pub status_bar: bool,
@@ -59,6 +62,7 @@ impl Default for DesktopPreferences {
             navigation_preset: NavigationPreset::default().slug().to_owned(),
             scroll_zooms: true,
             show_ai_features: false,
+            ai: AiSettings::default(),
             auto_fit_on_sim: true,
             empty_canvas_hint: true,
             status_bar: false,
@@ -89,6 +93,7 @@ impl DesktopPreferences {
             navigation_preset: ui.navigation.preset.slug().to_owned(),
             scroll_zooms: ui.navigation.scroll_zooms,
             show_ai_features: ui.show_ai_features,
+            ai: ui.assistant.settings.clone(),
             auto_fit_on_sim: ui.auto_fit_on_sim,
             empty_canvas_hint: ui.empty_canvas_hint,
             status_bar: ui.status_bar,
@@ -118,6 +123,7 @@ impl DesktopPreferences {
         }
         ui.navigation.scroll_zooms = self.scroll_zooms;
         ui.set_show_ai_features(self.show_ai_features);
+        ui.set_ai_settings(self.ai.clone());
         ui.auto_fit_on_sim = self.auto_fit_on_sim;
         ui.empty_canvas_hint = self.empty_canvas_hint;
         ui.status_bar = self.status_bar;
@@ -155,6 +161,7 @@ impl DesktopPreferences {
             "navigation_preset": self.navigation_preset,
             "scroll_zooms": self.scroll_zooms,
             "show_ai_features": self.show_ai_features,
+            "ai": serde_json::to_value(&self.ai).unwrap_or(Value::Null),
             "auto_fit_on_sim": self.auto_fit_on_sim,
             "empty_canvas_hint": self.empty_canvas_hint,
             "status_bar": self.status_bar,
@@ -194,6 +201,12 @@ impl DesktopPreferences {
         if let Some(b) = obj.get("show_ai_features").and_then(Value::as_bool) {
             prefs.show_ai_features = b;
         }
+        // A damaged provider list costs only itself.
+        prefs.ai = obj
+            .get("ai")
+            .cloned()
+            .and_then(|v| serde_json::from_value(v).ok())
+            .unwrap_or_default();
         if let Some(b) = obj.get("auto_fit_on_sim").and_then(Value::as_bool) {
             prefs.auto_fit_on_sim = b;
         }

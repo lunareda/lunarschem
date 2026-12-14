@@ -162,9 +162,9 @@ fn preferences_two_pane_switches_categories_and_restores_defaults() -> Result<()
     let cat_sim = app
         .last_layout
         .control_rects
-        .get("prefs.cat.Simulation & AI")
+        .get("prefs.cat.Simulation")
         .copied()
-        .ok_or("missing prefs.cat.Simulation & AI")?;
+        .ok_or("missing prefs.cat.Simulation")?;
     assert!(cat_sim.top() > cat_typo.bottom());
 
     // Clicking Typography renders font controls in the right detail pane.

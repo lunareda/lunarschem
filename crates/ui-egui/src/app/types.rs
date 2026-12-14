@@ -377,42 +377,7 @@ pub const fn shift_mod_label() -> &'static str {
     }
 }
 
-/// Orthogonal elbow orientation while routing wires (`Space` flips between H-first and V-first).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum WireElbowMode {
-    #[default]
-    HorizontalFirst,
-    VerticalFirst,
-}
-
-impl WireElbowMode {
-    /// Corresponding `sch.wire.add` `"route"` parameter string.
-    #[must_use]
-    pub const fn as_route_str(self) -> &'static str {
-        match self {
-            Self::HorizontalFirst => "manhattan_h",
-            Self::VerticalFirst => "manhattan_v",
-        }
-    }
-
-    /// Toggle between horizontal-first and vertical-first Manhattan elbows.
-    #[must_use]
-    pub const fn toggle(self) -> Self {
-        match self {
-            Self::HorizontalFirst => Self::VerticalFirst,
-            Self::VerticalFirst => Self::HorizontalFirst,
-        }
-    }
-
-    /// Short display label shown in the `Edit` ribbon.
-    #[must_use]
-    pub const fn short_label(self) -> &'static str {
-        match self {
-            Self::HorizontalFirst => "H-V",
-            Self::VerticalFirst => "V-H",
-        }
-    }
-}
+pub use ferroschem_engine::WireElbowMode;
 
 /// Standard schematic grid spacing presets (`[2.5, 5, 10, 20, 40]`) in world units.
 pub const GRID_PRESETS: &[f64] = &[2.5, 5.0, 10.0, 20.0, 40.0];

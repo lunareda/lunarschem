@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
+use ferroschem_assistant::AiSettings;
 use ferroschem_ui_egui::app::startup::StartupLayout;
 use ferroschem_ui_egui::{
     CodeFontFamily, DEFAULT_CODE_FONT_SIZE, DEFAULT_UI_FONT_SIZE, FerroSchemUi, NavigationPreset,
@@ -78,6 +79,9 @@ pub struct PersistedPreferences {
     pub navigation_preset: String,
     pub scroll_zooms: bool,
     pub show_ai_features: bool,
+    /// Providers from Preferences > AI. Keys are never part of it.
+    #[serde(default)]
+    pub ai: AiSettings,
     #[serde(default = "default_true")]
     pub auto_fit_on_sim: bool,
     #[serde(default = "default_true")]
@@ -130,6 +134,7 @@ impl Default for PersistedPreferences {
             navigation_preset: NavigationPreset::default().slug().to_owned(),
             scroll_zooms: true,
             show_ai_features: false,
+            ai: AiSettings::default(),
             auto_fit_on_sim: true,
             empty_canvas_hint: true,
             status_bar: false,
@@ -201,6 +206,7 @@ impl PersistedPreferences {
             navigation_preset: ui.navigation.preset.slug().to_owned(),
             scroll_zooms: ui.navigation.scroll_zooms,
             show_ai_features: ui.show_ai_features,
+            ai: ui.assistant.settings.clone(),
             auto_fit_on_sim: ui.auto_fit_on_sim,
             empty_canvas_hint: ui.empty_canvas_hint,
             status_bar: ui.status_bar,
@@ -235,6 +241,7 @@ impl PersistedPreferences {
         }
         ui.navigation.scroll_zooms = self.scroll_zooms;
         ui.set_show_ai_features(self.show_ai_features);
+        ui.set_ai_settings(self.ai.clone());
         ui.auto_fit_on_sim = self.auto_fit_on_sim;
         ui.empty_canvas_hint = self.empty_canvas_hint;
         ui.status_bar = self.status_bar;

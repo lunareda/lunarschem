@@ -291,17 +291,27 @@ impl Session {
         let Some(sch) = self.document.as_schematic() else {
             return Value::Array(Vec::new());
         };
+        let resolver = self.resolver();
         let list = sch
             .instances
             .iter()
             .enumerate()
             .map(|(index, inst)| {
-                json!({
+                let mut entry = json!({
                     "index": index,
                     "name": inst.instance_name(),
                     "symbol": inst.symbol,
                     "schematic": ferroschem_core::instance_schematic_ref(&inst.symbol, &inst.props),
-                })
+                });
+                // Position, bounds and pin positions let a caller that cannot see the
+                // drawing (an AI model, a script) place parts and wire pins exactly.
+                if let (Some(obj), Value::Object(geometry)) = (
+                    entry.as_object_mut(),
+                    crate::editing::placement::instance_geometry(inst, &resolver),
+                ) {
+                    obj.extend(geometry);
+                }
+                entry
             })
             .collect();
         Value::Array(list)

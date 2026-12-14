@@ -66,6 +66,79 @@ pub(crate) fn is_ai_source(source: &str) -> bool {
     matches!(source, "ai" | "assistant" | "agent")
 }
 
+/// Example shown in batch errors so a model can correct its next call.
+const BATCH_ITEM_EXAMPLE: &str =
+    r#"{"id": "sch.instance.place", "params": {"symbol": "res.sym", "pos": "auto"}}"#;
+
+/// Keys that models commonly use for the command id of one batch item.
+const BATCH_ID_KEYS: [&str; 6] = ["id", "command", "cmd", "name", "tool", "method"];
+
+/// Keys that models commonly use for the parameters of one batch item.
+const BATCH_PARAMS_KEYS: [&str; 4] = ["params", "arguments", "args", "input"];
+
+/// Read one batch item leniently.
+///
+/// Language models do not always use the exact `{id, params}` shape. They often send
+/// the tool name they were shown (`sch_instance_place`), call the id `command` or
+/// `name`, call the parameters `arguments`, or send the arguments as a JSON string.
+/// All of these mean the same thing, so we accept them instead of failing the whole
+/// batch; anything we still cannot read gets an error that shows the expected shape.
+fn normalize_batch_item(step_idx: usize, item: &Value) -> Result<(String, Value), EngineError> {
+    let Some(obj) = item.as_object() else {
+        return Err(EngineError::InvalidParams(format!(
+            "batch step {step_idx} must be an object like {BATCH_ITEM_EXAMPLE}"
+        )));
+    };
+    let raw_id = BATCH_ID_KEYS
+        .iter()
+        .find_map(|key| obj.get(*key).and_then(Value::as_str))
+        .ok_or_else(|| {
+            EngineError::InvalidParams(format!(
+                "batch step {step_idx} is missing the command `id`; use the shape {BATCH_ITEM_EXAMPLE}"
+            ))
+        })?;
+    let cmd_id = canonical_command_id(raw_id).ok_or_else(|| {
+        EngineError::InvalidParams(format!(
+            "batch step {step_idx} names unknown command `{raw_id}`; use a dotted command id such as `sch.wire.add`"
+        ))
+    })?;
+    let params = match BATCH_PARAMS_KEYS.iter().find_map(|key| obj.get(*key)) {
+        Some(Value::String(text)) => serde_json::from_str(text).map_err(|e| {
+            EngineError::InvalidParams(format!(
+                "batch step {step_idx} has parameters that are not valid JSON: {e}"
+            ))
+        })?,
+        Some(value) => value.clone(),
+        None => {
+            // Parameters written inline next to the id: `{"id": "...", "symbol": "..."}`.
+            let inline: serde_json::Map<String, Value> = obj
+                .iter()
+                .filter(|(key, _)| !BATCH_ID_KEYS.contains(&key.as_str()))
+                .map(|(key, value)| (key.clone(), value.clone()))
+                .collect();
+            if inline.is_empty() {
+                Value::Null
+            } else {
+                Value::Object(inline)
+            }
+        }
+    };
+    Ok((cmd_id, params))
+}
+
+/// Map a dotted command id or its tool-name spelling (`sch_wire_add`) to the
+/// catalogued dotted id. Returns `None` for names that match no command.
+fn canonical_command_id(raw: &str) -> Option<String> {
+    let catalog = command_catalog();
+    if catalog.iter().any(|meta| meta.id == raw) {
+        return Some(raw.to_owned());
+    }
+    catalog
+        .iter()
+        .find(|meta| meta.id.replace('.', "_") == raw)
+        .map(|meta| meta.id.to_owned())
+}
+
 /// Validate and parse the `commands` array shared by `edit.batch` and `ai.proposal.stage`.
 pub(crate) fn parse_batch_steps(
     params: &Value,
@@ -88,9 +161,8 @@ pub(crate) fn parse_batch_steps(
 
     let mut steps = Vec::with_capacity(commands.len());
     for (step_idx, item) in commands.iter().enumerate() {
-        let cmd_id = item.get("id").and_then(Value::as_str).ok_or_else(|| {
-            EngineError::InvalidParams(format!("batch step {step_idx} missing `id`"))
-        })?;
+        let (cmd_id, step_params) = normalize_batch_item(step_idx, item)?;
+        let cmd_id = cmd_id.as_str();
         let forbidden = matches!(
             cmd_id,
             "edit.batch"
@@ -123,7 +195,6 @@ pub(crate) fn parse_batch_steps(
                 "command `{cmd_id}` is not allowed inside a batch or staged proposal"
             )));
         }
-        let step_params = item.get("params").cloned().unwrap_or(Value::Null);
         if !allow_library
             && cmd_id == "doc.replace"
             && step_params.get("scope").and_then(Value::as_str) == Some("hierarchy")

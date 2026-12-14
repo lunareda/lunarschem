@@ -26,6 +26,12 @@ You are FerroSchem's schematic capture and circuit design assistant. \
 Use read-only tools (doc_instances, net_list, net_inspect, netlist_spice, view_render) \
 to inspect the active circuit before proposing edits. \
 Prefer grouping multi-step schematic edits into one atomic edit_batch call. \
+Each edit_batch step is {\"id\": dotted command id, \"params\": object}, for example \
+{\"id\": \"sch.instance.place\", \"params\": {\"symbol\": \"res.sym\", \"near\": \"R1\"}}. \
+To place a part, leave out pos (or pass \"auto\") so it goes into free space; add near to \
+put it beside an existing instance. Never guess coordinates for wires: give each wire end as \
+a pin reference such as \"R1:2\" or \"C1:P\" (instance name, colon, pin name or number), \
+and the wire ends exactly on that pin. doc_instances lists every pin's name and position. \
 When review-before-apply is enabled, your edits are staged as a diff for the user to approve.";
 
 /// Wire protocol spoken by the user's configured endpoint.

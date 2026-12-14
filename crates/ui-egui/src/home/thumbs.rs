@@ -32,6 +32,7 @@ pub enum PrefsCategory {
     Typography,
     Navigation,
     Simulation,
+    Ai,
 }
 
 impl PrefsCategory {
@@ -42,7 +43,8 @@ impl PrefsCategory {
             Self::Appearance => "Appearance",
             Self::Typography => "Typography",
             Self::Navigation => "Navigation",
-            Self::Simulation => "Simulation & AI",
+            Self::Simulation => "Simulation",
+            Self::Ai => "AI",
         }
     }
 
@@ -53,7 +55,10 @@ impl PrefsCategory {
             Self::Appearance => "UI chrome theme and schematic canvas palette.",
             Self::Typography => "Bundled OFL fonts, UI scale, monospace sizing, and preview.",
             Self::Navigation => "Pan, zoom, and scroll behavior across the schematic canvas.",
-            Self::Simulation => "Auto-fit, browser simulation worker, and AI privacy gate.",
+            Self::Simulation => "Auto-fit and the browser simulation worker.",
+            Self::Ai => {
+                "Providers for the chat panel, their keys and models, and how the panel looks."
+            }
         }
     }
 
@@ -63,18 +68,19 @@ impl PrefsCategory {
         match self {
             Self::Appearance | Self::Typography => "LOOK",
             Self::Navigation => "WORK",
-            Self::Simulation => "RUNTIME",
+            Self::Simulation | Self::Ai => "RUNTIME",
         }
     }
 
     /// All categories in display order.
     #[must_use]
-    pub const fn all() -> [Self; 4] {
+    pub const fn all() -> [Self; 5] {
         [
             Self::Appearance,
             Self::Typography,
             Self::Navigation,
             Self::Simulation,
+            Self::Ai,
         ]
     }
 }
