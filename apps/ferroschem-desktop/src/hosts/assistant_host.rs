@@ -277,15 +277,37 @@ impl DesktopAssistantHost {
     pub(crate) fn detect_local(&self, request_id: u64) -> Result<(), String> {
         let tx = self.detect_tx.clone();
         let wake = Arc::clone(&self.wake);
+        let keys = self.saved_runner_keys();
         thread::Builder::new()
             .name("ferroschem-ai-detect".into())
             .spawn(move || {
-                let result = crate::hosts::local_tools_host::detect_local_tools();
+                let result = crate::hosts::local_tools_host::detect_local_tools(&keys);
                 let _ = tx.send(LocalDetectionReply { request_id, result });
                 wake();
             })
             .map(|_| ())
             .map_err(|err| format!("failed to start the look-up for local tools: {err}"))
+    }
+
+    /// Keys the user saved in FerroSchem for runners that ask for one. Only
+    /// each runner's own slot is read, so no online key reaches a runner.
+    fn saved_runner_keys(&self) -> crate::hosts::local_tools_host::RunnerKeys {
+        let Ok(catalog) = ferroschem_assistant::local::LocalCatalog::builtin() else {
+            return Default::default();
+        };
+        catalog
+            .runners
+            .iter()
+            .filter_map(|runner| {
+                let slot = format!(
+                    "{}{}",
+                    ferroschem_assistant::providers::RUNNER_KEY_SLOT_PREFIX,
+                    runner.id
+                );
+                let key = self.secrets.get_secret(&slot).ok().flatten()?;
+                (!key.is_blank()).then(|| (runner.id.clone(), key))
+            })
+            .collect()
     }
 
     /// Deliver all completed HTTP replies into `ui` without blocking the frame loop.

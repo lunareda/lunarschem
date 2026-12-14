@@ -156,8 +156,8 @@ impl AssistantSession {
         let mut next_messages = self.messages.clone();
         next_messages.push(ChatMessage::user(prompt));
 
-        let request =
-            build_provider_request(&self.config, api_key.as_ref(), &next_messages, &tools)?;
+        let sent = crate::context_fit::fit_history(&self.config, &next_messages, &tools);
+        let request = build_provider_request(&self.config, api_key.as_ref(), sent, &tools)?;
         self.messages = next_messages;
         self.active_turn = Some(ActiveTurn {
             round: 1,
@@ -213,8 +213,8 @@ impl AssistantSession {
         let next_round = turn.round;
         let api_key = secrets.get_secret(&self.config.api_key_slot)?;
         let tools = assistant_tools_from_catalog();
-        let request =
-            build_provider_request(&self.config, api_key.as_ref(), &self.messages, &tools)?;
+        let sent = crate::context_fit::fit_history(&self.config, &self.messages, &tools);
+        let request = build_provider_request(&self.config, api_key.as_ref(), sent, &tools)?;
         self.active_turn = Some(turn);
 
         Ok(StepState::NeedsHttpRequest {

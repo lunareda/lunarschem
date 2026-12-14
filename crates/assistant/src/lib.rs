@@ -16,7 +16,9 @@
 pub mod acp;
 pub mod chats;
 pub mod config;
+mod context_fit;
 pub mod controller;
+pub mod limits;
 pub mod local;
 pub mod protocol;
 pub mod providers;
@@ -28,6 +30,7 @@ pub use config::{
     DEFAULT_SYSTEM_PROMPT, MAX_COMPLETION_TOKENS, MAX_TOOL_ROUNDS, ProviderKind,
 };
 pub use controller::{AssistantSession, StepState, TurnOutcome};
+pub use limits::{LimitSource, ModelLimits};
 pub use protocol::{
     ChatMessage, ModelReply, Role, ToolCall, ToolDefinition, ToolResult,
     assistant_tools_from_catalog, build_provider_request, command_id_to_tool_name,

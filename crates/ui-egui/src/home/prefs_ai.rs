@@ -280,9 +280,21 @@ fn provider_details(
                     .color(theme.text_muted),
             );
             models_field(ui_state, ui, theme, layout, &id);
-            if *needs_key {
+            // Keep the key field once a key slot exists, so a saved key can be changed.
+            if *needs_key || provider.key_slot.is_some() {
+                if *needs_key {
+                    ui.label(
+                        RichText::new(
+                            "It asks for the API key set in its own settings. Paste it here \
+                             and FerroSchem lists its models from its server.",
+                        )
+                        .small()
+                        .color(theme.text_muted),
+                    );
+                }
                 key_field(ui_state, ui, layout, &id);
             }
+            super::prefs_ai_limits::model_limits_field(ui_state, ui, theme, layout, &id);
         }
         AiProviderKind::CodingAssistant { assistant_id } => {
             let hint = ui_state
@@ -355,6 +367,7 @@ fn endpoint_fields(
         }
     }
     models_field(ui_state, ui, theme, layout, id);
+    super::prefs_ai_limits::model_limits_field(ui_state, ui, theme, layout, id);
     key_field(ui_state, ui, layout, id);
     ui.horizontal(|ui| {
         let remove = ui.button(RichText::new("Remove").color(theme.danger));
