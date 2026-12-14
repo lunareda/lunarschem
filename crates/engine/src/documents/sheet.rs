@@ -349,10 +349,20 @@ impl Session {
             .get("text")
             .and_then(Value::as_str)
             .ok_or_else(|| EngineError::InvalidParams("missing string parameter `text`".into()))?;
+        // `unsaved`: the sheet holds edits that are in no file yet, as a host
+        // restoring a tab after a reload hands back what `doc.sheets.unsaved`
+        // gave it. The sheet then counts as changed until a host writes it.
+        let unsaved = params
+            .get("unsaved")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         let sch = ferroschem_format::parse_schematic(text)?;
         let wires = sch.wires.len();
         let instances = sch.instances.len();
         self.library.insert_schematic(name, sch);
+        if unsaved {
+            self.unsaved_sheets.insert(name.to_owned());
+        }
         self.bump_revision();
         Ok(json!({
             "registered": name,

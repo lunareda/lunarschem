@@ -251,6 +251,70 @@ fn exec_opens_existing_file_runs_cmd_and_saves_xschem() -> Result<(), Box<dyn st
 }
 
 #[test]
+fn exec_output_writes_the_top_sheet_after_descending() -> Result<(), Box<dyn std::error::Error>> {
+    // `-o` used to write the sheet shown, so a batch that descended into a
+    // subcircuit wrote the child sheet over the output meant for the top.
+    let tmp = TempDirGuard::new("exec_descend")?;
+    let top = tmp.path().join("top.sch");
+    let out_sch = tmp.path().join("out.sch");
+    fs::write(
+        tmp.path().join("subcell.sym"),
+        "v {xschem version=3.4.8 file_version=1.2}\nG {}\nK {type=subcircuit\nformat=\"@name @pinlist @symname\"\ntemplate=\"name=x1\"}\nV {}\nS {}\nE {}\nB 5 -2.5 -2.5 2.5 2.5 {name=A dir=inout}\n",
+    )?;
+    // The batch registers the child sheet itself: `exec` loads symbols, not
+    // subcircuit sheets, from the library folders.
+    let register_child = json!({
+        "name": "subcell.sch",
+        "text": "v {xschem version=3.4.8 file_version=1.2}\nG {}\nV {}\nS {}\nE {}\nN 0 0 40 0 {lab=SUB}\n",
+    })
+    .to_string();
+    fs::write(
+        &top,
+        "v {xschem version=3.4.8 file_version=1.2}\nG {}\nV {}\nS {}\nE {}\nC {subcell.sym} 100 100 0 0 {name=x1}\n",
+    )?;
+
+    let out = Command::new(cli_bin())
+        .args([
+            "exec",
+            &top.to_string_lossy(),
+            "--lib",
+            &tmp.path().to_string_lossy(),
+            "--cmd",
+            "lib.register_schematic",
+            &register_child,
+            "--cmd",
+            "hier.descend",
+            r#"{"instance":"x1"}"#,
+            "--cmd",
+            "sch.wire.add",
+            r#"{"a":[0,200],"b":[40,200]}"#,
+            "-o",
+            &out_sch.to_string_lossy(),
+            "--json",
+        ])
+        .output()?;
+    assert!(
+        out.status.success(),
+        "exec failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let written = fs::read_to_string(&out_sch)?;
+    assert!(written.contains("subcell.sym"), "the top sheet: {written}");
+    assert!(
+        !written.contains("lab=SUB"),
+        "not the child sheet: {written}"
+    );
+    let summary: Value = serde_json::from_slice(&out.stdout)?;
+    assert_eq!(
+        summary["unsaved_sheets"],
+        json!(["subcell.sch"]),
+        "{summary}"
+    );
+    Ok(())
+}
+
+#[test]
 fn exec_failing_batch_exits_nonzero_without_writing_output()
 -> Result<(), Box<dyn std::error::Error>> {
     let tmp = TempDirGuard::new("exec_fail")?;

@@ -310,6 +310,71 @@ fn save_as_that_is_cancelled_or_fails_leaves_the_tab_changed() -> Result<(), Str
 }
 
 #[test]
+fn save_as_writes_the_edited_subcircuit_sheets_only_once_its_dialog_is_confirmed()
+-> Result<(), String> {
+    // Save As used to download the edited child sheets before its dialog was
+    // answered, so a cancelled Save As still wrote them.
+    for confirm in [false, true] {
+        let downloads: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&downloads);
+        let file_host = WebFileIoHost::with_dispatcher(move |action, channel| match action {
+            WebFileAction::SaveAsDialog {
+                tab_id, save_id, ..
+            } => channel.push_event(if confirm {
+                WebFileEvent::Saved {
+                    tab_id,
+                    save_id,
+                    saved_name: "top.sch".to_owned(),
+                    handle_id: Some(7),
+                }
+            } else {
+                WebFileEvent::SaveCancelled { tab_id, save_id }
+            }),
+            WebFileAction::DownloadBytes { filename, .. } => {
+                if let Ok(mut names) = log.lock() {
+                    names.push(filename);
+                }
+            }
+            _ => {}
+        });
+        let mut hosts = WebHosts {
+            file: file_host,
+            ..WebHosts::new()
+        };
+        let mut ui = FerroSchemUi::new();
+        let top = "v {xschem version=3.4.8}\nC {subcell.sym} 100 100 0 0 {name=x1}\n";
+        ui.open_document("top.sch", top, None)?;
+        ui.register_schematic_text(
+            "subcell.sch",
+            "v {xschem version=3.4.8}\nN 0 0 40 0 {lab=SUB}\n",
+        )?;
+        ui.descend_hierarchy("x1")?;
+        ui.session
+            .execute("sch.wire.add", &json!({ "a": [0, 200], "b": [40, 200] }))
+            .map_err(|e| e.to_string())?;
+        // Save As is refused below the top sheet; the child keeps its edits.
+        ui.ascend_hierarchy()?;
+
+        ui.request_save_as();
+        handle_web_platform_requests(&mut ui, &mut hosts);
+        let written_before = downloads.lock().map(|d| d.clone()).unwrap_or_default();
+        assert!(
+            written_before.is_empty(),
+            "nothing is written while the dialog is open: {written_before:?}"
+        );
+        assert_eq!(hosts.file.pump_events(&mut ui), 1);
+        let written = downloads.lock().map(|d| d.clone()).unwrap_or_default();
+        if confirm {
+            assert_eq!(written, vec!["subcell.sch".to_owned()], "confirmed");
+        } else {
+            assert!(written.is_empty(), "cancelled: {written:?}");
+            assert!(ui.is_active_dirty());
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn export_netlist_opens_preview_and_dispatches_download() {
     let exported: Arc<Mutex<Vec<(NetlistExportFormat, String)>>> = Arc::new(Mutex::new(Vec::new()));
     let exported_clone = Arc::clone(&exported);

@@ -14,6 +14,7 @@ fn restored(title: &str, dirty: bool) -> RestoredTabInput {
         source_path: Some(format!("/designs/{title}")),
         text: TEXT.to_owned(),
         dirty,
+        unsaved_sheets: Vec::new(),
     }
 }
 
