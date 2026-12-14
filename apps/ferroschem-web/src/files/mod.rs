@@ -5,3 +5,4 @@ pub mod file_io;
 #[cfg(target_arch = "wasm32")]
 pub(crate) mod file_io_wasm;
 pub mod library_web;
+pub mod workspace_web;

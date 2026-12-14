@@ -44,6 +44,9 @@ pub use app::types::{
     SimDelivery, SimRunStatus, SymbolDrawState, ToolProbeStatus, WaveformViewMode, WebBridgeHealth,
     WebSimBackendMode, WebSimConfig,
 };
+pub use app::workspace_ui::{
+    MAX_RECENT_WORKSPACES, SettingDraft, ToolPathRow, TrustPrompt, WorkspacePrefs, WorkspaceUi,
+};
 pub use app::{
     ActiveTool, AppView, DragAction, FerroSchemUi, HomeSection, NavigationConfig, NavigationPreset,
     PersistenceStatus, PlaceToolState, RecentDocEntry, ShellLayoutSnapshot, ToolMenu,

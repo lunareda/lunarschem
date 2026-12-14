@@ -21,7 +21,7 @@ use settings::{prefs, prefs_saver};
 
 use std::collections::BTreeSet;
 use std::env;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
@@ -49,6 +49,8 @@ struct DesktopCliArgs {
     start_home: bool,
     enable_control: bool,
     control_session: Option<PathBuf>,
+    /// A folder to open as the workspace (`--workspace <dir>`, or a folder given as the file).
+    workspace: Option<PathBuf>,
     show_help: bool,
 }
 
@@ -59,6 +61,7 @@ fn parse_cli_args(args: &[String]) -> Result<DesktopCliArgs, String> {
         start_home: false,
         enable_control: true,
         control_session: None,
+        workspace: None,
         show_help: false,
     };
 
@@ -84,6 +87,13 @@ fn parse_cli_args(args: &[String]) -> Result<DesktopCliArgs, String> {
                     .ok_or_else(|| "missing path after `--control-session`".to_owned())?;
                 parsed.control_session = Some(PathBuf::from(path));
             }
+            "--workspace" => {
+                i += 1;
+                let dir = args
+                    .get(i)
+                    .ok_or_else(|| "missing folder after `--workspace`".to_owned())?;
+                parsed.workspace = Some(PathBuf::from(dir));
+            }
             "--lib" => {
                 i += 1;
                 let dir = args
@@ -103,13 +113,17 @@ fn parse_cli_args(args: &[String]) -> Result<DesktopCliArgs, String> {
         }
         i += 1;
     }
+    // A folder given in place of a file is opened as a workspace.
+    if parsed.workspace.is_none() && parsed.file.as_deref().is_some_and(Path::is_dir) {
+        parsed.workspace = parsed.file.take();
+    }
 
     Ok(parsed)
 }
 
 fn print_usage() {
     println!(
-        "usage:\n  ferroschem-desktop [<file.sch|.sym|.fsch|.fsym>] [--lib <dir>]... [--home] [--no-control] [--control-session <path>]"
+        "usage:\n  ferroschem-desktop [<file.sch|.sym|.fsch|.fsym> | <folder>] [--workspace <dir>] [--lib <dir>]... [--home] [--no-control] [--control-session <path>]"
     );
 }
 
@@ -124,6 +138,8 @@ struct DesktopApp {
     sim_host: DesktopSimHost,
     python_host: DesktopPythonHost,
     recent_host: RecentHost,
+    /// The window title last sent, so it is only sent when it changes.
+    title: String,
     /// The Mac system menu bar, once installed.
     #[cfg(target_os = "macos")]
     mac_menu: Option<mac_menu::MacMenuBar>,
@@ -148,6 +164,7 @@ impl DesktopApp {
             loaded.apply_to_ui(&mut ui);
         }
         ui.apply_startup_layout();
+        platform_io::workspace_files::apply_tool_overrides(&ui);
         let prefs_saver = PrefsSaver::new(DesktopPreferences::from_ui(&ui));
         let library_provider = Arc::new(NativeLibraryProvider::discover(&args.lib_dirs));
         ui.set_library_provider(Some(library_provider));
@@ -163,6 +180,17 @@ impl DesktopApp {
         {
             ui.report_error(err);
         }
+        if let Some(dir) = args.workspace.as_deref() {
+            if let Err(err) = platform_io::workspace_files::open_workspace(&mut ui, dir) {
+                ui.report_error(err);
+            }
+        } else if args.file.is_none()
+            && ui.workspace_ui.prefs.reopen_last
+            && let Some(last) = ui.workspace_ui.prefs.recent.first().cloned()
+            && let Err(err) = platform_io::workspace_files::open_recent_workspace(&mut ui, &last)
+        {
+            ui.report_error(err);
+        }
         Self {
             ui,
             lib_dirs: args.lib_dirs.clone(),
@@ -174,6 +202,7 @@ impl DesktopApp {
             sim_host: DesktopSimHost::new(|| {}),
             python_host: DesktopPythonHost::new(|| {}),
             recent_host: RecentHost::new(),
+            title: "FerroSchem".to_owned(),
             #[cfg(target_os = "macos")]
             mac_menu: None,
         }
@@ -369,6 +398,11 @@ impl eframe::App for DesktopApp {
             .as_ref()
             .and_then(ControlServer::discovery_path)
             .map(PathBuf::from);
+        let title = self.ui.window_title();
+        if title != self.title {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.title = title;
+        }
         self.recent_host.poll(&mut self.ui, ctx);
         if let Some(err) = process_platform_requests_with_env(
             &mut self.ui,

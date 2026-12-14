@@ -104,6 +104,36 @@ impl LoadedWorkspace {
         }
         (!value.is_null()).then_some(value)
     }
+
+    /// The file a setting goes into, its format, and whether it exists yet. A new local file
+    /// takes the shared file's format; a folder with no shared file gets `ferroschem.toml`.
+    #[must_use]
+    pub fn settings_file(&self, local: bool) -> (String, WorkspaceFormat, bool) {
+        let chosen = if local {
+            &self.files.local
+        } else {
+            &self.files.shared
+        };
+        if let Some((path, format)) = chosen {
+            return (path.clone(), *format, true);
+        }
+        let format = self
+            .files
+            .shared
+            .as_ref()
+            .map_or(WorkspaceFormat::Toml, |(_, f)| *f);
+        let name = if local {
+            "ferroschem.local"
+        } else {
+            "ferroschem"
+        };
+        let root = self.root.trim_end_matches('/');
+        (
+            format!("{root}/{name}.{}", format.extension()),
+            format,
+            false,
+        )
+    }
 }
 
 /// Read a value written on the command line: a TOML value (`true`, `27`, `["a", "b"]`,

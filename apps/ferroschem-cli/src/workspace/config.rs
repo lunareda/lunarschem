@@ -92,23 +92,15 @@ pub(crate) fn write_setting(
 
 fn target_file(
     ws: &LoadedWorkspace,
-    root: &Path,
+    _root: &Path,
     local: bool,
 ) -> Result<(PathBuf, WorkspaceFormat), String> {
-    let shared = ws.files.shared.as_ref();
-    if local {
-        if let Some((p, f)) = &ws.files.local {
-            return Ok((PathBuf::from(p), *f));
+    match ws.settings_file(local) {
+        (_, _, false) if !local => {
+            Err("this workspace has no shared file yet; run `ferroschem-cli init`".to_owned())
         }
-        let format = shared.map_or(WorkspaceFormat::Toml, |(_, f)| *f);
-        return Ok((
-            root.join(format!("ferroschem.local.{}", format.extension())),
-            format,
-        ));
+        (path, format, _) => Ok((PathBuf::from(path), format)),
     }
-    shared.map(|(p, f)| (PathBuf::from(p), *f)).ok_or_else(|| {
-        "this workspace has no shared file yet; run `ferroschem-cli init`".to_owned()
-    })
 }
 
 pub(crate) fn run_pdk(args: &[String]) -> Result<(), String> {
