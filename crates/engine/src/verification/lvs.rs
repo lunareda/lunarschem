@@ -4,14 +4,15 @@
 use std::collections::BTreeMap;
 
 use ferroschem_verify::{
-    Difference, DifferenceKind, LvsOptions, LvsStatus, MAX_NETLIST, SchematicNetlist, ToolHost,
-    find_pdk, lvs::first_subckt, run_klayout_lvs, run_lvs,
+    Difference, DifferenceKind, LvsOptions, LvsReport, LvsStatus, MAX_NETLIST, ToolHost, find_pdk,
+    lvs::first_subckt,
 };
 use serde_json::{Value, json};
 
+use crate::check_run::{CheckKind, VerifyRun};
 use crate::layout::optional_str;
 use crate::registry::CommandMeta;
-use crate::verify::{deck_options, invalid, schema, tail};
+use crate::verify::{Job, deck_options, invalid, schema, tail};
 use crate::{EngineError, Session, parse_u32_param};
 
 /// Differences listed in a result unless `max_differences` says otherwise.
@@ -116,7 +117,7 @@ impl Session {
         })
     }
 
-    pub(crate) fn cmd_verify_lvs(&mut self, params: &Value) -> Result<Value, EngineError> {
+    pub(crate) fn prepare_lvs(&mut self, params: &Value) -> Result<VerifyRun, EngineError> {
         let listed = parse_u32_param(params, "max_differences", DEFAULT_LISTED)?;
         let includes = string_list(params, "includes")?;
         let black_boxes = string_list(params, "black_boxes")?;
@@ -153,25 +154,35 @@ impl Session {
         let schematic = self.schematic_side(host.as_ref(), params, lvs_format)?;
         let from_document = params.get("schematic_netlist").is_none_or(Value::is_null);
         let job = self.verify_job(params, Some(&schematic.cell))?;
-        let run = if klayout { run_klayout_lvs } else { run_lvs };
-        let mut report = run(
-            host.as_ref(),
-            &job.source,
-            &job.pdk,
-            &job.cell,
-            SchematicNetlist {
-                spice: &schematic.spice,
-                cell: &schematic.cell,
+        let options = LvsOptions {
+            timeout_ms: job.timeout_ms,
+            includes,
+            black_boxes,
+            deck_options,
+        };
+        Ok(VerifyRun {
+            command: "verify.lvs.run",
+            job,
+            kind: CheckKind::Lvs {
+                klayout,
+                schematic,
+                from_document,
+                options,
+                listed,
             },
-            &LvsOptions {
-                timeout_ms: job.timeout_ms,
-                includes,
-                black_boxes,
-                deck_options,
-            },
-        )?;
+        })
+    }
+
+    pub(crate) fn finish_lvs(
+        &mut self,
+        job: &Job,
+        mut report: LvsReport,
+        schematic: &SchematicSide,
+        from_document: bool,
+        listed: u32,
+    ) -> Result<Value, EngineError> {
         if !schematic.problems.is_empty() {
-            report.problems.extend(schematic.problems);
+            report.problems.extend(schematic.problems.iter().cloned());
             if report.status == LvsStatus::Match {
                 report.status = LvsStatus::Incomplete;
             }

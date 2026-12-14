@@ -62,7 +62,7 @@ pub(crate) fn copy_deck_options(
 
 pub(crate) fn new_session() -> Session {
     let mut session = Session::new();
-    session.set_tool_host(Some(Arc::new(NativeToolHost)));
+    session.set_tool_host(Some(Arc::new(NativeToolHost::default())));
     session
 }
 

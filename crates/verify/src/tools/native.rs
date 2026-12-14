@@ -6,7 +6,8 @@ use std::fs::{self, File};
 use std::io::{ErrorKind, Read};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -23,7 +24,51 @@ static RUN_SEQ: AtomicU64 = AtomicU64::new(1);
 
 /// [`ToolHost`] for desktop and command line.
 #[derive(Debug, Clone, Default)]
-pub struct NativeToolHost;
+pub struct NativeToolHost {
+    /// Set by someone else to end the running tool, as a Stop button does.
+    stop: Option<Arc<AtomicBool>>,
+}
+
+impl NativeToolHost {
+    /// A host whose tools end soon after `stop` is set.
+    #[must_use]
+    pub const fn stoppable(stop: Arc<AtomicBool>) -> Self {
+        Self { stop: Some(stop) }
+    }
+
+    fn stopped(&self) -> bool {
+        self.stop
+            .as_ref()
+            .is_some_and(|s| s.load(Ordering::Relaxed))
+    }
+}
+
+/// Where `tool` would be started from: its `*_BIN` variable, or the first match on `PATH`.
+/// `None` when it is not installed, so an app can say so before anyone presses Run.
+#[must_use]
+pub fn find_tool(tool: crate::Tool) -> Option<String> {
+    let (program, variable) = tool.program();
+    if let Some(bin) = std::env::var_os(variable).filter(|v| !v.is_empty()) {
+        let path = PathBuf::from(&bin);
+        // A bare name is looked up on `PATH` like the default.
+        if path.components().count() > 1 {
+            return path.is_file().then(|| path.to_string_lossy().into_owned());
+        }
+        return on_path(&bin.to_string_lossy());
+    }
+    on_path(program)
+}
+
+fn on_path(name: &str) -> Option<String> {
+    let dirs = std::env::var_os("PATH")?;
+    std::env::split_paths(&dirs).find_map(|dir| {
+        [name.to_owned(), format!("{name}.exe")]
+            .iter()
+            .map(|n| dir.join(n))
+            .find(|p| p.is_file())
+            .map(|p| p.to_string_lossy().into_owned())
+    })
+}
 
 impl ToolHost for NativeToolHost {
     fn read_file(&self, path: &str, max: usize) -> Result<Vec<u8>, VerifyError> {
@@ -104,6 +149,10 @@ impl ToolHost for NativeToolHost {
         let err = child.stderr.take().map(|p| thread::spawn(|| read_log(p)));
         let limit = Duration::from_millis(request.timeout_ms.clamp(1000, MAX_TIMEOUT_MS));
         let status = loop {
+            if self.stopped() {
+                stop(&mut child);
+                return Err(VerifyError::Stopped(request.tool.label().to_owned()));
+            }
             match child.try_wait() {
                 Ok(Some(status)) => break status,
                 Ok(None) if started.elapsed() < limit => thread::sleep(Duration::from_millis(15)),

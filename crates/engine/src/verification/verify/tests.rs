@@ -168,5 +168,18 @@ fn extraction_runs_the_testbench_with_and_without_the_wires() -> Result<(), Engi
     // A testbench that never uses the cell would give two equal results.
     let other = json!({ "layout": "/d/top.mag", "deck": "* tb\nV1 in 0 1\n.op\n.end\n" });
     assert!(s.execute("verify.pex.simulate", &other).is_err());
+
+    // An app runs the two decks itself, from the extraction it already has.
+    let decks = s.execute("verify.pex.decks", &json!({ "deck": deck }))?;
+    assert_eq!(decks.pointer("/runs/1/run"), Some(&json!("layout")));
+    let after = decks
+        .pointer("/runs/1/deck")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    assert!(
+        after.contains("rpoly") && !after.contains("R1 a b 1k"),
+        "{after}"
+    );
+    assert!(s.execute("verify.pex.decks", &other).is_err());
     Ok(())
 }
