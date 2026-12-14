@@ -11,7 +11,7 @@ use crate::components::menu::menu_button;
 use crate::style::icons::IconId;
 use crate::style::theme::UiTheme;
 use crate::waveform::analysis::CursorSnap;
-use crate::waveform::analysis::export_csv::copy_visible_traces_csv;
+use crate::waveform::analysis::export_csv::{copy_visible_traces_csv, has_visible_traces_csv};
 use crate::waveform::dialog::AxisEditDialog;
 use crate::waveform::interact::keys::{CURSORS_KEY, FIT_KEY, NUDGE_KEYS, UNDO_ZOOM_KEY};
 use crate::waveform::state::{WaveformSideTab, WaveformThemeChoice};
@@ -263,7 +263,12 @@ pub(crate) fn show_waveform_toolbar(
                     ui_state.request_export_raw();
                     ui.close_menu();
                 }
-                if ui.button("Copy visible traces as CSV").clicked() {
+                let can_copy =
+                    dataset.is_some_and(|ds| has_visible_traces_csv(ds, &ui_state.waveform_ui));
+                if ui
+                    .add_enabled(can_copy, egui::Button::new("Copy visible traces as CSV"))
+                    .clicked()
+                {
                     if let Some(ds) = dataset {
                         copy_visible_traces_csv(ui, ds, &ui_state.waveform_ui);
                     }

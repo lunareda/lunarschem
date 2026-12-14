@@ -16,7 +16,7 @@ use crate::components::button::stacked_button;
 use crate::components::sheet::{Sheet, SheetStop};
 use crate::style::icons::{IconId, paint_icon};
 use crate::style::theme::UiTheme;
-use crate::waveform::analysis::export_csv::copy_visible_traces_csv;
+use crate::waveform::analysis::export_csv::{copy_visible_traces_csv, has_visible_traces_csv};
 use crate::waveform::analysis::{ActiveCursor, CursorSnap};
 use crate::waveform::dialog::AxisEditDialog;
 use crate::waveform::drawer::show_drawer_tab;
@@ -427,7 +427,7 @@ fn show_more(
         IconId::Duplicate,
         "Copy visible traces as CSV",
         false,
-        true,
+        has_visible_traces_csv(dataset, &ui_state.waveform_ui),
     ) {
         copy_visible_traces_csv(ui, dataset, &ui_state.waveform_ui);
         next = None;
