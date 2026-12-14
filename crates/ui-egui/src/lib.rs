@@ -70,7 +70,7 @@ pub use ferroschem_engine::{VerifyDone, VerifyRun};
 pub use ferroschem_engine::{build_cosim_deck, finish_cosim_deck};
 pub use home::samples::{BuiltinSample, SampleCategory, builtin_samples};
 pub use home::thumbs::PrefsCategory;
-pub use layout_checks::actions::{CHECKS_NEED_DESKTOP, PreparedCheck};
+pub use layout_checks::actions::{CHECKS_NEED_DESKTOP, NO_LAYOUT_YET, PreparedCheck};
 pub use layout_checks::state::{CheckPage, CheckStatus, LayoutChecksState, LayoutTool, Verdict};
 pub use library::component_picker::{ComponentPickerState, PickerFilter};
 pub use script::console::{

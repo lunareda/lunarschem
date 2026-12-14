@@ -87,6 +87,9 @@ fn drc_reports_rules_and_marks_them_in_the_picture() -> Result<(), EngineError> 
     assert_eq!(report.pointer("/rules/0/rule"), Some(&json!("met1.1")));
     assert_eq!(s.history().len(), history);
     assert_eq!(s.loaded_layout().map(|l| l.markers.len()), Some(1));
+    // Opening the same file again, as LVS does, keeps the markers the panel still lists.
+    s.execute("layout.load", &json!({ "path": "/d/top.mag" }))?;
+    assert_eq!(s.loaded_layout().map(|l| l.markers.len()), Some(1));
     for bad in [
         json!({ "layout": "/d/top.mag", "timeout_s": 0 }),
         json!({ "layout": "/d/top.mag", "pdk": "nope" }),

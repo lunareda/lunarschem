@@ -132,6 +132,14 @@ impl LayoutViewState {
         };
     }
 
+    /// Forget the view for a new layout, but keep a place asked for with it, such as a clicked
+    /// violation in a layout that opened with the click.
+    fn start_over(&mut self) {
+        let pending = self.pending_um.take();
+        self.reset();
+        self.pending_um = pending;
+    }
+
     fn fit_to(&mut self, b: BBox, rect: Rect, margin: f64) {
         let w = b.width().max(1.0);
         let h = b.height().max(1.0);
@@ -224,7 +232,7 @@ impl<'a> LayoutView<'a> {
         let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         let identity = Identity::of(self.layout, self.cell);
         if state.identity.as_ref() != Some(&identity) {
-            state.reset();
+            state.start_over();
             state.identity = Some(identity);
             state.hidden = self.initially_hidden();
             state.fit_pending = true;
@@ -317,7 +325,8 @@ impl<'a> LayoutView<'a> {
             return;
         }
         let (scroll, zoom) = ui.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta()));
-        let factor = f64::from(zoom) * (f64::from(scroll) / 200.0).exp();
+        // About 1.2 times a wheel notch, as on the schematic canvas.
+        let factor = f64::from(zoom) * (f64::from(scroll) / 500.0).exp();
         if (factor - 1.0).abs() > 1e-6
             && let Some(p) = response.hover_pos()
         {
@@ -510,5 +519,17 @@ mod tests {
         assert!((corner.y - 0.0).abs() < 1e-3);
         let back = state.to_layout(rect, corner);
         assert!((back.0 - 0.0).abs() < 1e-6 && (back.1 - 1000.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_place_asked_for_with_a_new_layout_is_still_shown() {
+        let mut state = LayoutViewState::new();
+        state.show_markers = false;
+        state.scale = 3.0;
+        state.zoom_to_um([1.0, 2.0, 3.0, 4.0]);
+        state.start_over();
+        assert_eq!(state.pending_um, Some([1.0, 2.0, 3.0, 4.0]));
+        assert!(state.scale <= 0.0, "the old zoom is forgotten");
+        assert!(!state.show_markers, "the marker switch is the user's");
     }
 }

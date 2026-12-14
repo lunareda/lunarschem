@@ -76,12 +76,16 @@ impl Clone for LayoutToolHost {
     }
 }
 
+/// What a run without a layout says, before any tool is started.
+pub const NO_LAYOUT_YET: &str =
+    "Choose a layout first: type the path of a .gds or .mag file, or press Open...";
+
 /// Sort an engine error into the panel's words.
 fn failure(error: &EngineError) -> CheckFailure {
     match error {
-        EngineError::Verify(VerifyError::ToolMissing(m)) => CheckFailure::ToolMissing(format!(
-            "{m}. Install it, or name it in MAGIC_BIN, KLAYOUT_BIN or NETGEN_BIN, then run again"
-        )),
+        EngineError::Verify(VerifyError::ToolMissing(m)) => {
+            CheckFailure::ToolMissing(format!("{m}. Install it, then run again"))
+        }
         EngineError::Verify(e @ VerifyError::Timeout { .. }) => CheckFailure::Timeout(format!(
             "{e}. Nothing was checked to the end, so there is no result. Raise the time limit \
              and run again"
@@ -120,6 +124,13 @@ impl FerroSchemUi {
             state.status = CheckStatus::Failed {
                 page,
                 failure: CheckFailure::Other(CHECKS_NEED_DESKTOP.to_owned()),
+            };
+            return;
+        }
+        if state.layout_path.trim().is_empty() && self.session.loaded_layout().is_none() {
+            state.status = CheckStatus::Failed {
+                page,
+                failure: CheckFailure::Other(NO_LAYOUT_YET.to_owned()),
             };
             return;
         }

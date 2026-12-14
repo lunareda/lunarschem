@@ -304,6 +304,10 @@ fn status_text(state: &LayoutChecksState, theme: &UiTheme) -> (String, Color32) 
             format!("{} of {what} running...", page.label()),
             theme.accent,
         ),
+        // A run that ended on another page says nothing here: its words belong to that page.
+        CheckStatus::Stopped { page } | CheckStatus::Failed { page, .. } if *page != state.page => {
+            (String::new(), theme.text_muted)
+        }
         CheckStatus::Stopped { page } => (
             format!("{} stopped. Nothing was checked to the end.", page.label()),
             theme.warning,

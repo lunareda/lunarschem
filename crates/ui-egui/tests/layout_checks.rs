@@ -8,7 +8,8 @@ use std::sync::Arc;
 
 use dock_support::{Harness, placements};
 use ferroschem_ui_egui::{
-    CHECKS_NEED_DESKTOP, CheckPage, CheckStatus, PanelId, PanelPlacement, PlatformRequest, Verdict,
+    CHECKS_NEED_DESKTOP, CheckPage, CheckStatus, NO_LAYOUT_YET, PanelId, PanelPlacement,
+    PlatformRequest, Verdict,
 };
 use ferroschem_verify::{Tool, ToolHost, ToolOutput, ToolRequest, VerifyError};
 
@@ -183,7 +184,7 @@ fn a_stopped_or_failed_run_is_never_called_clean() -> Result<(), String> {
     ));
     assert_eq!(h.app.layout_checks.verdict(CheckPage::Drc), None);
 
-    // A program that is not there is named, not passed.
+    // A program that is not there is named, not passed, and only on the page that ran.
     let mut h = with_tools(true);
     run_on_host(&mut h, CheckPage::Drc)?;
     assert!(matches!(
@@ -191,6 +192,23 @@ fn a_stopped_or_failed_run_is_never_called_clean() -> Result<(), String> {
         CheckStatus::Failed { failure, .. } if format!("{failure:?}").contains("magic")
     ));
     assert_eq!(h.app.layout_checks.verdict(CheckPage::Drc), None);
+    assert!(h.has("layout_checks.status"));
+    h.click("layout_checks.page.lvs")?;
+    h.idle(2);
+    assert!(
+        !h.has("layout_checks.status"),
+        "the DRC failure shows under LVS"
+    );
+
+    // No layout yet: nothing starts, and the panel says what to do.
+    let mut h = with_tools(false);
+    h.app.layout_checks.layout_path.clear();
+    h.app.run_layout_check(CheckPage::Drc);
+    assert!(h.app.drain_platform_requests().is_empty());
+    assert!(matches!(
+        &h.app.layout_checks.status,
+        CheckStatus::Failed { failure, .. } if failure.message() == NO_LAYOUT_YET
+    ));
     Ok(())
 }
 
