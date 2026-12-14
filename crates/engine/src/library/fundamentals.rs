@@ -273,6 +273,9 @@ pub struct BuiltinFundamentals {
     pub memory: MemoryLibrary,
     pub entries: Vec<CatalogEntry>,
     pub info: LibraryInfo,
+    /// Starter library parts (general component models), held in `memory` too.
+    pub starter_entries: Vec<CatalogEntry>,
+    pub starter_info: LibraryInfo,
     pub parse_errors: Vec<String>,
 }
 
@@ -323,6 +326,10 @@ fn build_builtin_fundamentals() -> BuiltinFundamentals {
         }
     }
 
+    let (starter_entries, starter_info, starter_errors) =
+        super::starter::add_starter_parts(&mut memory);
+    parse_errors.extend(starter_errors);
+
     let info = LibraryInfo {
         name: FUNDAMENTALS_LIBRARY_NAME.to_owned(),
         kind: LibraryKind::Builtin,
@@ -335,6 +342,8 @@ fn build_builtin_fundamentals() -> BuiltinFundamentals {
         memory,
         entries,
         info,
+        starter_entries,
+        starter_info,
         parse_errors,
     }
 }

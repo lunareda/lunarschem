@@ -232,7 +232,16 @@ fn parse_model_card(card: &str, line: usize) -> Option<ModelEntry> {
         }
     }
     let params = parse_params(after);
-    let part_kind = part_kind_for_model(&device_type);
+    // A vertical MOSFET card names its channel with a bare `pchan` flag.
+    let pchan = device_type == "VDMOS"
+        && after
+            .split(|c: char| c.is_whitespace() || c == '(' || c == ')' || c == ',')
+            .any(|w| w.eq_ignore_ascii_case("pchan"));
+    let part_kind = if pchan {
+        PartKind::Pmos
+    } else {
+        part_kind_for_model(&device_type)
+    };
     Some(ModelEntry {
         name,
         kind: EntryKind::Model,

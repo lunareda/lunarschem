@@ -209,3 +209,33 @@ fn simulator_messages_become_plain_causes() -> R {
     );
     Ok(())
 }
+
+#[test]
+fn p_channel_vertical_mosfet_and_reference_pin_are_recognised() -> R {
+    let text = "\
+.model PV VDMOS(pchan VTO=-2 KP=1)
+.model NV VDMOS(VTO=2 KP=1)
+* Adjustable shunt voltage reference
+.subckt SHUNT K A REF
+R1 K A 1k
+.ends
+";
+    let s = inspect_model_text("parts.lib", text)?;
+    let kind = |name: &str| {
+        s.entries
+            .iter()
+            .find(|e| e.name == name)
+            .map(|e| e.part_kind)
+    };
+    assert_eq!(kind("PV"), Some(PartKind::Pmos));
+    assert_eq!(kind("NV"), Some(PartKind::Nmos));
+    assert_eq!(kind("SHUNT"), Some(PartKind::Reference));
+    let shunt = s
+        .entries
+        .iter()
+        .find(|e| e.name == "SHUNT")
+        .ok_or("shunt")?;
+    let roles: Vec<PinRole> = shunt.pins.iter().map(|p| p.role).collect();
+    assert_eq!(roles, [PinRole::Cathode, PinRole::Anode, PinRole::Adjust]);
+    Ok(())
+}

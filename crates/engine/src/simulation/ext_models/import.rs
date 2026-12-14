@@ -140,6 +140,36 @@ fn text_with_dependencies(text: &str, entries: &[ModelEntry], root: &str) -> Str
     out
 }
 
+/// Symbol text for `entry` of model file `text`, carrying the entry and every
+/// other entry of the file it uses: a drawn symbol for a `.subckt` (pins placed by
+/// `roles`), the matching built-in symbol for a `.model`. `None` for a `.model`
+/// of a device type that has no built-in symbol.
+pub(crate) fn entry_symbol_text(
+    text: &str,
+    entries: &[ModelEntry],
+    entry: &ModelEntry,
+    roles: &[PinRole],
+    description: &str,
+) -> Option<String> {
+    let body = text_with_dependencies(text, entries, &entry.name);
+    match entry.kind {
+        EntryKind::Subckt => Some(symbol::subckt_symbol(entry, roles, &body, description)),
+        EntryKind::Model => {
+            let builtin = entry
+                .part_kind
+                .builtin_symbol()
+                .and_then(builtin_fsym_text)?;
+            Some(symbol::primitive_symbol(
+                builtin,
+                &entry.name,
+                entry.device_type.as_deref().unwrap_or(""),
+                &body,
+                description,
+            ))
+        }
+    }
+}
+
 /// Records with their symbol text, and notes for the user.
 type ImportPlan = (Vec<(ImportRecord, String)>, Vec<String>);
 
@@ -236,12 +266,11 @@ impl Session {
                 notes.push(format!("`{}` uses {} that the file does not define; import the file that has them first", entry.name, entry.missing.join(", ")));
                 continue;
             }
-            let body = text_with_dependencies(&text, &summary.entries, &entry.name);
             let description = format!(
                 "{:?} model {} from {}",
                 entry.part_kind, original, file.name
             );
-            let fsym = match entry.kind {
+            let r = match entry.kind {
                 EntryKind::Subckt => {
                     let r = roles
                         .iter()
@@ -258,22 +287,14 @@ impl Session {
                             r.len()
                         )));
                     }
-                    symbol::subckt_symbol(entry, &r, &body, &description)
+                    r
                 }
-                EntryKind::Model => {
-                    let builtin = entry.part_kind.builtin_symbol().and_then(builtin_fsym_text);
-                    let Some(builtin) = builtin else {
-                        notes.push(format!("`{}` is a {} model, which has no symbol yet; it stays usable from other imported parts", entry.name, entry.device_type.as_deref().unwrap_or("?")));
-                        continue;
-                    };
-                    symbol::primitive_symbol(
-                        builtin,
-                        &entry.name,
-                        entry.device_type.as_deref().unwrap_or(""),
-                        &body,
-                        &description,
-                    )
-                }
+                EntryKind::Model => Vec::new(),
+            };
+            let Some(fsym) = entry_symbol_text(&text, &summary.entries, entry, &r, &description)
+            else {
+                notes.push(format!("`{}` is a {} model, which has no symbol yet; it stays usable from other imported parts", entry.name, entry.device_type.as_deref().unwrap_or("?")));
+                continue;
             };
             let id = format!(
                 "{DOWNLOADED_PREFIX}{library}/{}.sym",

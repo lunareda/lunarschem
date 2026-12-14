@@ -219,7 +219,7 @@ fn role_from_name(name: &str) -> PinRole {
         "out" | "vout" | "output" | "o" => PinRole::Output,
         "in" | "vin" | "input" => PinRole::RegIn,
         "gnd" | "0" | "agnd" | "com" | "common" => PinRole::Ground,
-        "adj" | "fb" | "feedback" => PinRole::Adjust,
+        "adj" | "fb" | "feedback" | "ref" => PinRole::Adjust,
         "en" | "enable" | "shdn" | "on" => PinRole::Enable,
         "a" | "anode" => PinRole::Anode,
         "k" | "c_k" | "cathode" => PinRole::Cathode,

@@ -64,8 +64,8 @@ pub use layout::LoadedLayout;
 #[cfg(not(target_arch = "wasm32"))]
 pub use library::NativeLibraryProvider;
 pub use library::{
-    CatalogEntry, LibraryInfo, LibraryKind, LibraryProvider, PdkEnvironment, SessionResolver,
-    builtin_fundamentals,
+    CatalogEntry, LibraryInfo, LibraryKind, LibraryProvider, PdkEnvironment, STARTER_LIBRARY_NAME,
+    SessionResolver, builtin_fundamentals, starter_model_text, starter_symbol_id,
 };
 pub use make_symbol::{
     GeneratedSymbolResult, MakeSymbolOptions, PinLayoutMode, generate_symbol_from_schematic,

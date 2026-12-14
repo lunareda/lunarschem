@@ -268,9 +268,10 @@ impl Session {
             }
         }
 
-        // 3. Built-in Fundamental Component Library.
+        // 3. Built-in Fundamental Component Library, then the starter models.
         libraries.push(builtins.info.clone());
-        for entry in &builtins.entries {
+        libraries.push(builtins.starter_info.clone());
+        for entry in builtins.entries.iter().chain(&builtins.starter_entries) {
             if seen_ids.insert(entry.id.clone()) {
                 entries.push(entry.clone());
             }

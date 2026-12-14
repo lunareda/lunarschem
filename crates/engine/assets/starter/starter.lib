@@ -1,0 +1,196 @@
+* SPDX-License-Identifier: GPL-3.0-or-later
+* Starter library: general-purpose component models written for this project.
+* Every parameter below was fitted to typical values printed in public data
+* sheets for each class of part; nothing is copied from a maker's model file.
+* They are meant for first designs and teaching, not for sign-off: use the
+* maker's own model when exact behaviour matters.
+* Everything runs in ngspice as written, in the desktop and the web app.
+
+* ----------------------------------------------------------------------
+* Diodes
+* ----------------------------------------------------------------------
+
+* Small-signal switching diode, 1N4148 class: 100 V, 200 mA, 4 ns recovery.
+* Forward drop about 0.62 V at 1 mA, 0.74 V at 10 mA, 1 V at 100 mA.
+.model GEN_1N4148 D(IS=4n N=1.9 RS=0.6 CJO=2p VJ=0.7 M=0.33 TT=4n BV=100 IBV=5u)
+
+* General-purpose rectifier diode, 1N4007 class: 1000 V, 1 A.
+* Forward drop about 0.72 V at 10 mA and 0.93 V at 1 A.
+.model GEN_1N4007 D(IS=3n N=1.8 RS=0.04 CJO=15p VJ=0.7 M=0.4 TT=3u BV=1000 IBV=5u)
+
+* Schottky rectifier, 1N5819 class: 40 V, 1 A.
+* Forward drop about 0.3 V at 100 mA and 0.45 V at 1 A.
+.model GEN_1N5819 D(IS=2.3u N=1.05 RS=0.1 CJO=110p VJ=0.35 M=0.5 EG=0.69 XTI=2 BV=40 IBV=1m)
+
+* Zener diode, 5.1 V at 5 mA, 500 mW class.
+.model GEN_ZENER_5V1 D(IS=1n N=1.5 RS=1 CJO=150p VJ=0.75 M=0.33 BV=5.1 IBV=5m)
+
+* ----------------------------------------------------------------------
+* Bipolar transistors
+* ----------------------------------------------------------------------
+
+* Small-signal NPN, 2N3904 class: 40 V, 200 mA, current gain about 200,
+* transition frequency about 300 MHz.
+.model GEN_2N3904 NPN(IS=5f BF=200 NF=1 VAF=100 IKF=0.1 ISE=10f NE=1.5 BR=4 NR=1
++ RB=10 RE=0.5 RC=1 CJE=8p VJE=0.7 MJE=0.33 CJC=4p VJC=0.75 MJC=0.33
++ TF=0.4n TR=50n XTB=1.5 EG=1.11 XTI=3)
+
+* Small-signal PNP, 2N3906 class: 40 V, 200 mA, current gain about 180,
+* transition frequency about 250 MHz.
+.model GEN_2N3906 PNP(IS=5f BF=180 NF=1 VAF=80 IKF=0.08 ISE=10f NE=1.5 BR=4 NR=1
++ RB=10 RE=0.5 RC=1 CJE=9p VJE=0.7 MJE=0.33 CJC=5p VJC=0.75 MJC=0.33
++ TF=0.5n TR=60n XTB=1.5 EG=1.11 XTI=3)
+
+* ----------------------------------------------------------------------
+* MOSFETs (three-terminal parts with the body tied to the source)
+* ----------------------------------------------------------------------
+
+* Small-signal N-channel MOSFET, 2N7002 class: 60 V, 300 mA,
+* threshold about 1.8 V, on-resistance about 2 ohm at 10 V gate drive.
+.model GEN_2N7002 VDMOS(VTO=1.8 KP=0.25 RD=1.2 RS=0.5 RG=10 LAMBDA=0.01
++ CGS=25p CGDMAX=10p CGDMIN=2p CJO=15p IS=1p BV=60 IBV=10u)
+
+* Small-signal P-channel MOSFET: -50 V, -130 mA,
+* threshold about -1.6 V, on-resistance about 5 ohm at -10 V gate drive.
+.model GEN_PMOS_50V VDMOS(pchan VTO=-1.6 KP=0.2 RD=3.5 RS=1 RG=10 LAMBDA=0.01
++ CGS=20p CGDMAX=8p CGDMIN=2p CJO=12p IS=1p BV=50 IBV=10u)
+
+* Power N-channel MOSFET: 100 V, 30 A, threshold about 3 V,
+* on-resistance about 45 mohm at 10 V gate drive.
+.model GEN_NMOS_100V VDMOS(VTO=3 KP=20 RD=0.03 RS=0.01 RG=2 LAMBDA=0.003
++ CGS=1.5n CGDMAX=1n CGDMIN=50p CJO=1n IS=10p BV=100 IBV=250u TT=100n)
+
+* ----------------------------------------------------------------------
+* Op-amps. Pin order for all: INP INN VCC VEE OUT.
+* One-pole macro models: open-loop gain, gain-bandwidth, slew rate, input
+* resistance, bias current, offset, output swing and a current-limited output.
+* Common-mode input range, noise and supply rejection are not modelled, and
+* the supply current is fixed at its typical quiescent value.
+* ----------------------------------------------------------------------
+
+* General-purpose bipolar op-amp, 741 class, for +/-5 V to +/-18 V.
+* Gain 106 dB, 1 MHz gain-bandwidth, 0.5 V/us slew, 2 Mohm input,
+* 80 nA bias, 1 mV offset, output within 2 V of the rails, 25 mA limit.
+.subckt GEN_OPAMP_741 INP INN VCC VEE OUT
+RIN INP INN 2Meg
+CIN INP INN 1.4p
+IBP INP VEE 80n
+IBN INN VEE 80n
+VOS INP INX 1m
+BMID MID 0 V={(V(VCC)+V(VEE))/2}
+BGM MID N1 I={max(min(1.885e-4*V(INX,INN), 15u), -15u)}
+R1 N1 MID 1.061G
+C1 N1 MID 30p
+BHI NH 0 V={V(VCC)-2.1}
+BLO NL 0 V={V(VEE)+2.1}
+DHI N1 NH DCLAMP
+DLO NL N1 DCLAMP
+BOUT 0 OUT I={max(min((V(N1)-V(OUT))/75, 25m), -25m)}
+IQ VCC VEE 1.7m
+.model DCLAMP D(IS=1p N=0.2)
+.ends GEN_OPAMP_741
+
+* Single-supply dual op-amp, 358 class, for 3 V to 32 V (or +/-1.5 V to +/-16 V).
+* Gain 100 dB, 1 MHz gain-bandwidth, 0.3 V/us slew, 20 nA bias out of the
+* inputs, 2 mV offset; the output swings to the negative rail and to within
+* 1.5 V of the positive rail, 30 mA limit.
+.subckt GEN_OPAMP_358 INP INN VCC VEE OUT
+RIN INP INN 10Meg
+CIN INP INN 2p
+IBP VCC INP 20n
+IBN VCC INN 20n
+VOS INP INX 2m
+BMID MID 0 V={(V(VCC)+V(VEE))/2}
+BGM MID N1 I={max(min(1.885e-4*V(INX,INN), 9u), -9u)}
+R1 N1 MID 530.5Meg
+C1 N1 MID 30p
+BHI NH 0 V={V(VCC)-1.6}
+BLO NL 0 V={V(VEE)+0.12}
+DHI N1 NH DCLAMP
+DLO NL N1 DCLAMP
+BOUT 0 OUT I={max(min((V(N1)-V(OUT))/60, 30m), -30m)}
+IQ VCC VEE 0.7m
+.model DCLAMP D(IS=1p N=0.2)
+.ends GEN_OPAMP_358
+
+* Low-noise JFET-input op-amp, 072 class, for +/-5 V to +/-18 V.
+* Gain 106 dB, 3 MHz gain-bandwidth, 13 V/us slew, 30 pA bias,
+* 3 mV offset, output within 1.5 V of the rails, 40 mA limit.
+.subckt GEN_OPAMP_JFET INP INN VCC VEE OUT
+RIN INP INN 1T
+CIN INP INN 2p
+IBP INP VEE 30p
+IBN INN VEE 30p
+VOS INP INX 3m
+BMID MID 0 V={(V(VCC)+V(VEE))/2}
+BGM MID N1 I={max(min(1.885e-4*V(INX,INN), 130u), -130u)}
+R1 N1 MID 1.061G
+C1 N1 MID 10p
+BHI NH 0 V={V(VCC)-1.6}
+BLO NL 0 V={V(VEE)+1.6}
+DHI N1 NH DCLAMP
+DLO NL N1 DCLAMP
+BOUT 0 OUT I={max(min((V(N1)-V(OUT))/100, 40m), -40m)}
+IQ VCC VEE 1.4m
+.model DCLAMP D(IS=1p N=0.2)
+.ends GEN_OPAMP_JFET
+
+* Rail-to-rail input and output CMOS op-amp for 1.8 V to 5.5 V.
+* Gain 120 dB, 10 MHz gain-bandwidth, 5 V/us slew, 1 pA bias,
+* 0.5 mV offset, output within 20 mV of the rails, 50 mA limit.
+.subckt GEN_OPAMP_RRIO INP INN VCC VEE OUT
+RIN INP INN 1T
+CIN INP INN 3p
+IBP INP VEE 1p
+IBN INN VEE 1p
+VOS INP INX 0.5m
+BMID MID 0 V={(V(VCC)+V(VEE))/2}
+BGM MID N1 I={max(min(3.1416e-4*V(INX,INN), 25u), -25u)}
+R1 N1 MID 3.183G
+C1 N1 MID 5p
+BHI NH 0 V={V(VCC)-0.12}
+BLO NL 0 V={V(VEE)+0.12}
+DHI N1 NH DCLAMP
+DLO NL N1 DCLAMP
+BOUT 0 OUT I={max(min((V(N1)-V(OUT))/50, 50m), -50m)}
+IQ VCC VEE 0.5m
+.model DCLAMP D(IS=1p N=0.2)
+.ends GEN_OPAMP_RRIO
+
+* ----------------------------------------------------------------------
+* Power
+* ----------------------------------------------------------------------
+
+* Adjustable positive linear regulator, 317 class, pins IN ADJ OUT.
+* Holds 1.25 V between OUT and ADJ with 50 uA flowing out of ADJ:
+* VOUT = 1.25 V * (1 + R2/R1) + 50 uA * R2. Dropout 1.7 V, current limit
+* 1.5 A. The minimum load current of the real part is not modelled.
+.subckt GEN_REG_ADJ IN ADJ OUT
+IADJ IN ADJ 50u
+BREG NR 0 V={min(V(ADJ)+1.25, V(IN)-1.7) - 100*max(0, i(VSENSE)-1.5) - 1000*min(0, i(VSENSE))}
+RO NR NP 5m
+VSENSE NP OUT 0
+FIN IN 0 VSENSE 1
+.ends GEN_REG_ADJ
+
+* Fixed 5 V positive linear regulator, 7805 class, pins IN GND OUT.
+* 5 V output, dropout 2 V, current limit 1.5 A, 5 mA ground current.
+.subckt GEN_REG_5V IN GND OUT
+IQ IN GND 5m
+BREG NR GND V={min(5, V(IN)-V(GND)-2) - 100*max(0, i(VSENSE)-1.5) - 1000*min(0, i(VSENSE))}
+RO NR NP 5m
+VSENSE NP OUT 0
+FIN IN GND VSENSE 1
+.ends GEN_REG_5V
+
+* Adjustable shunt voltage reference, 431 class, pins K A REF.
+* Sinks current from K to A so that REF sits 2.495 V above A: tie REF to K
+* for 2.495 V, or feed REF from a divider for up to 36 V. Sinks up to
+* 100 mA, 2 uA into REF, about 0.2 ohm dynamic impedance.
+.subckt GEN_REF_SHUNT K A REF
+IREF REF A 2u
+BSH K A I={min(0.1+1e-3*min(5*(V(REF)-V(A)-2.495), 5*(V(K)-V(A))), max(1e-5*min(5*(V(REF)-V(A)-2.495), 5*(V(K)-V(A))), min(5*(V(REF)-V(A)-2.495), 5*(V(K)-V(A)))))}
+RLK K A 50Meg
+DREV A K DREV
+.model DREV D(IS=10f RS=0.5)
+.ends GEN_REF_SHUNT
