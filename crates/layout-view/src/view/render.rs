@@ -83,6 +83,30 @@ impl View {
     }
 }
 
+/// How one layer is drawn: where in the stack, in which colour, and whether at all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LayerLook {
+    /// Layers with a lower order are drawn first, under the others.
+    pub order: usize,
+    pub color: [u8; 3],
+    /// The layer properties file shows it by default.
+    pub visible: bool,
+}
+
+/// How every layer of `layout` is drawn, by [`crate::LayerId`]: the colours and order of the
+/// layer properties `styles` where they name the layer, a colour of its own otherwise.
+#[must_use]
+pub fn layer_looks(layout: &Layout, styles: &[LayerStyle]) -> Vec<LayerLook> {
+    layer_look(layout, styles)
+        .into_iter()
+        .map(|(order, color, visible)| LayerLook {
+            order,
+            color,
+            visible,
+        })
+        .collect()
+}
+
 /// Drawing order and colour of every layer.
 fn layer_look(layout: &Layout, styles: &[LayerStyle]) -> Vec<(usize, [u8; 3], bool)> {
     layout
