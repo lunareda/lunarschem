@@ -9,13 +9,12 @@ pub mod paint;
 pub mod probe;
 pub(crate) mod snap;
 pub(crate) mod touch;
-pub(crate) mod wire_route;
 
 use std::collections::BTreeMap;
 
 use egui::{Color32, CornerRadius, CursorIcon, Key, PointerButton, Rect};
 use ferroschem_core::{Document, LayerRole, Point, Rotation};
-use ferroschem_engine::SelectionSet;
+use ferroschem_engine::{Obstacles, SelectionSet};
 use ferroschem_render::{
     BoundingBox, Camera2d, DrawItem, IndexedScene, SymbolResolver, ViewportRect,
 };
@@ -758,9 +757,9 @@ pub fn draw_canvas(
         paint_snap_cursor(&painter, camera, hover_pt, snap_kind, preview_accent);
         if let Some(start) = tool.wire_draw.start {
             // The same path the commit takes, so the preview shows any detour.
-            let obstacles = wire_route::Obstacles::of(doc, resolver);
-            let path = wire_route::route(&obstacles, start, hover_pt, tool.wire_draw.elbow);
-            paint_wire_preview(&painter, camera, &path, preview_accent);
+            for path in wire_pieces(doc, resolver, &tool, start, hover_pt) {
+                paint_wire_preview(&painter, camera, &path, preview_accent);
+            }
         }
     } else if tool.active_tool == ActiveTool::Place
         && let Some(hover_pt) = touch_ghost
@@ -872,14 +871,15 @@ pub fn draw_canvas(
         )
     });
     if let (Some(finger), Some((point, snap))) = (lens_finger, lens_snap) {
-        let route = tool.wire_draw.start.map(|start| {
-            let obstacles = wire_route::Obstacles::of(doc, resolver);
-            wire_route::route(&obstacles, start, point, tool.wire_draw.elbow)
-        });
+        let route = tool
+            .wire_draw
+            .start
+            .map(|start| wire_pieces(doc, resolver, &tool, start, point))
+            .unwrap_or_default();
         let view = touch::LensView {
             point,
             snap,
-            route: route.as_deref(),
+            route: &route,
             accent: preview_accent,
         };
         let lens = touch::paint_lens(
@@ -895,6 +895,19 @@ pub fn draw_canvas(
     }
 
     out
+}
+
+/// What a click at `end` would draw: nothing when there is no clear way.
+fn wire_pieces(
+    doc: &Document,
+    resolver: &dyn SymbolResolver,
+    tool: &CanvasToolInput<'_>,
+    start: Point,
+    end: Point,
+) -> Vec<Vec<Point>> {
+    Obstacles::of(doc, resolver)
+        .draw(start, end, tool.wire_draw.elbow, tool.grid_spacing)
+        .unwrap_or_default()
 }
 
 #[allow(clippy::too_many_arguments)]

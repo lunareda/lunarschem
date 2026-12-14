@@ -374,7 +374,7 @@ const LENS_ZOOM: f64 = 2.5;
 pub(crate) struct LensView<'a> {
     pub point: Point,
     pub snap: crate::canvas::snap::SnapKind,
-    pub route: Option<&'a [Point]>,
+    pub route: &'a [Vec<Point>],
     pub accent: egui::Color32,
 }
 
@@ -431,7 +431,7 @@ pub(crate) fn paint_lens(
             paint_item(&painter, item, &lens_cam);
         }
     }
-    if let Some(route) = view.route {
+    for route in view.route {
         crate::canvas::overlay::paint_wire_preview(&painter, &lens_cam, route, view.accent);
     }
     crate::canvas::overlay::paint_snap_cursor(

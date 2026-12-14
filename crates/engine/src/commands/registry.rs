@@ -55,8 +55,8 @@ fn schematic_catalog() -> Vec<CommandMeta> {
                     "lab": { "type": "string" },
                     "props": { "type": "object" },
                     "snap": { "type": "boolean" },
-                    "route": { "type": "string", "enum": ["direct", "manhattan_h", "manhattan_v"] },
-                    "split": { "type": "boolean" }
+                    "route": { "type": "string", "enum": ["auto", "direct", "manhattan_h", "manhattan_v"], "description": "auto (the default when an end is a pin reference) goes round parts and never joins another pin or wire. The others are drawn as asked: they join the pins they pass, and skip the stretch through a part that would short it" },
+                    "split": { "type": "boolean", "description": "Default true: split wires where they join and skip stretches that would short a part. false draws exactly the segments asked for" }
                 }
             }),
         },
@@ -98,7 +98,8 @@ fn schematic_catalog() -> Vec<CommandMeta> {
                     "symbol": { "type": "string" },
                     "pos": { "description": "Origin [x, y] or { x, y }, or \"auto\" (the default) to place the part in free space without overlapping others" },
                     "near": { "type": "string", "description": "With automatic placement, the name of an instance to place the new part next to, such as \"R1\"" },
-                    "name": { "type": "string", "description": "Optional instance designator alias for props.name" },
+                    "name": { "type": "string", "description": "Optional instance designator alias for props.name. Must not be in use by another part" },
+                    "name_in_use": { "type": "string", "enum": ["error", "next"], "description": "When the given name is taken: refuse (the default), or use the next free one" },
                     "rot": { "type": "integer", "minimum": 0, "maximum": 3 },
                     "flip": { "type": "boolean" },
                     "props": { "type": "object" },

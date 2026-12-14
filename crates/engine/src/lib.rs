@@ -29,6 +29,7 @@ use commands::{host, registry};
 use documents::{project, sheet};
 use editing::{
     edit, edit_clipboard, edit_gfx, edit_instance, edit_sym, edit_transform, make_symbol,
+    wire_route,
 };
 use select::{highlight, search, selection};
 use simulation::sim;
@@ -82,6 +83,7 @@ pub use simulation::one_way::{
     MAX_ONE_WAY_POINTS, MAX_ONE_WAY_SOURCES, OneWayReport, one_way_deck,
 };
 pub use simulation::wave_load::{MAX_WAVE_FILE_BYTES, WaveFormat};
+pub use wire_route::{Obstacles, WireElbowMode};
 
 #[derive(Debug, thiserror::Error)]
 pub enum EngineError {

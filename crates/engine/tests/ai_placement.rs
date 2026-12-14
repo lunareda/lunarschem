@@ -128,6 +128,175 @@ fn wires_can_end_exactly_on_pins_by_reference() -> TestResult {
     Ok(())
 }
 
+/// The nets on the two pins of each resistor, in netlist order.
+fn resistor_nets(s: &mut Session) -> Result<Vec<(String, String)>, Box<dyn std::error::Error>> {
+    let out = s.execute("netlist.spice", &json!({}))?;
+    let text = out["spice"].as_str().ok_or("no netlist text")?;
+    Ok(text
+        .lines()
+        .filter(|l| l.starts_with(['R', 'C']))
+        .filter_map(|l| {
+            let mut words = l.split_whitespace().skip(1);
+            Some((words.next()?.to_owned(), words.next()?.to_owned()))
+        })
+        .collect())
+}
+
+#[test]
+fn a_wire_between_two_pins_never_shorts_a_part_or_joins_another_net() -> TestResult {
+    // R1 and C1 side by side: an L between opposite pins runs over a third pin.
+    for (a, b) in [(1, 1), (1, 2), (2, 1), (2, 2)] {
+        let mut s = session_with_resistor()?;
+        for (name, x) in [("R1", 0.0), ("C1", 90.0)] {
+            s.execute(
+                "sch.instance.place",
+                &json!({ "symbol": "devices/res.sym", "pos": [x, 0.0], "name": name }),
+            )?;
+        }
+        // An unrelated wire that ends right where the plain way round would turn.
+        s.execute(
+            "sch.wire.add",
+            &json!({ "a": [40.0, 10.0], "b": [40.0, -10.0], "lab": "OTHER" }),
+        )?;
+        s.execute(
+            "sch.wire.add",
+            &json!({ "a": format!("R1:{a}"), "b": format!("C1:{b}") }),
+        )?;
+        let nets = resistor_nets(&mut s)?;
+        let [r1, c1] = nets.as_slice() else {
+            return Err(format!("expected two parts, got {nets:?}").into());
+        };
+        assert_ne!(r1.0, r1.1, "R1 is shorted by R1:{a}-C1:{b}");
+        assert_ne!(c1.0, c1.1, "C1 is shorted by R1:{a}-C1:{b}");
+        let pick = |pins: &(String, String), n: i32| {
+            if n == 1 {
+                pins.0.clone()
+            } else {
+                pins.1.clone()
+            }
+        };
+        assert_eq!(pick(r1, a), pick(c1, b), "R1:{a} and C1:{b} are joined");
+        assert!(
+            nets.iter().all(|(p, q)| p != "OTHER" && q != "OTHER"),
+            "the wire joined an unrelated net: {nets:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_straight_wire_through_parts_puts_them_in_series() -> TestResult {
+    let mut s = session_with_resistor()?;
+    for (name, y) in [("R1", 0.0), ("R2", 100.0)] {
+        s.execute(
+            "sch.instance.place",
+            &json!({ "symbol": "devices/res.sym", "pos": [0.0, y], "name": name }),
+        )?;
+    }
+    let add = json!({ "a": [0.0, -60.0], "b": [0.0, 160.0] });
+    s.execute("sch.wire.add", &add)?;
+    let nets = resistor_nets(&mut s)?;
+    let [r1, r2] = nets.as_slice() else {
+        return Err(format!("expected two parts, got {nets:?}").into());
+    };
+    assert_ne!(r1.0, r1.1);
+    assert_ne!(r2.0, r2.1);
+    assert_eq!(r1.1, r2.0, "the parts are joined end to end");
+    assert_ne!(r1.0, r2.1);
+    // A wire from one pin of a part straight to its other pin would only short it.
+    assert!(
+        s.execute(
+            "sch.wire.add",
+            &json!({ "a": [0.0, -30.0], "b": [0.0, 30.0] })
+        )
+        .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn wires_stretched_by_a_drag_join_nothing_new_and_lose_nothing() -> TestResult {
+    // R1 is wired to R2 below it, and by a long wire to R3 with R4 joined half way.
+    let mut s = session_with_resistor()?;
+    for (name, x, y) in [
+        ("R1", 0.0, 0.0),
+        ("R2", 0.0, 100.0),
+        ("R3", 200.0, 0.0),
+        ("R4", 100.0, 0.0),
+    ] {
+        s.execute(
+            "sch.instance.place",
+            &json!({ "symbol": "devices/res.sym", "pos": [x, y], "name": name }),
+        )?;
+    }
+    s.execute(
+        "sch.wire.add",
+        &json!({ "a": [0.0, 30.0], "b": [0.0, 70.0] }),
+    )?;
+    // One unsplit wire over R4's top pin, as an opened file may hold.
+    s.execute(
+        "sch.wire.add",
+        &json!({ "a": [200.0, -30.0], "b": [0.0, -30.0], "split": false }),
+    )?;
+    let joined = |nets: &[(String, String)]| -> Vec<usize> {
+        // Which pins share a net, written without net names, since those may change.
+        let pins: Vec<&String> = nets.iter().flat_map(|(p, q)| [p, q]).collect();
+        pins.iter()
+            .map(|n| pins.iter().position(|m| m == n).unwrap_or_default())
+            .collect()
+    };
+    let before = joined(&resistor_nets(&mut s)?);
+
+    for mode in ["orthogonal", "straight"] {
+        // Past R2, onto its column, over R4, and turned upside down beside R2.
+        for (dx, dy, rot) in [
+            (0.0, 200.0, 0),
+            (0.0, 170.0, 0),
+            (90.0, 70.0, 0),
+            (150.0, 0.0, 0),
+            (-40.0, 100.0, 2),
+            (100.0, 100.0, 1),
+        ] {
+            s.execute("sel.set", &json!({ "instances": [0] }))?;
+            s.execute(
+                "edit.move",
+                &json!({ "dx": dx, "dy": dy, "rot": rot, "snap": true, "rubberband": mode }),
+            )?;
+            let sch = s.document.as_schematic().ok_or("not a schematic")?;
+            let wires: Vec<_> = sch.wires.iter().map(|w| (w.a, w.b)).collect();
+            assert_eq!(
+                joined(&resistor_nets(&mut s)?),
+                before,
+                "{mode} move by ({dx}, {dy}) turned {rot} changed the circuit: {wires:?}"
+            );
+            s.execute("edit.undo", &Value::Null)?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_second_part_cannot_take_a_name_in_use() -> TestResult {
+    let mut s = session_with_resistor()?;
+    let place = json!({ "symbol": "devices/res.sym", "name": "R2" });
+    s.execute("sch.instance.place", &place)?;
+    let err = s
+        .execute("sch.instance.place", &place)
+        .err()
+        .ok_or("a second R2 was placed")?;
+    assert!(err.to_string().contains("`R3`"), "{err}");
+    assert_eq!(
+        s.execute("doc.instances", &Value::Null)?
+            .as_array()
+            .map(Vec::len),
+        Some(1)
+    );
+
+    let next = json!({ "symbol": "devices/res.sym", "name": "R2", "name_in_use": "next" });
+    assert_eq!(s.execute("sch.instance.place", &next)?["name"], json!("R3"));
+    Ok(())
+}
+
 #[test]
 fn batch_steps_accept_the_shapes_models_send() -> TestResult {
     let mut s = session_with_resistor()?;

@@ -22,6 +22,11 @@ impl BubbleStyle {
         }
     }
 
+    /// Width the margins and the outline take beside the text.
+    fn side_space(self) -> f32 {
+        self.margin().sum().x + 2.0
+    }
+
     pub(crate) const fn gap(self) -> f32 {
         if self.compact { 3.0 } else { 8.0 }
     }
@@ -35,6 +40,17 @@ impl BubbleStyle {
 /// Widest a bubble gets, as a share of the panel's width.
 const BUBBLE_SHARE: f32 = 0.86;
 
+/// Text broken into lines no wider than `width`. A label in a row does not wrap by
+/// itself, and a bubble needs its text's real width to fit around it.
+fn wrapped(ui: &Ui, text: RichText, width: f32) -> std::sync::Arc<egui::Galley> {
+    egui::WidgetText::from(text).into_galley(
+        ui,
+        Some(egui::TextWrapMode::Wrap),
+        width.max(1.0),
+        egui::TextStyle::Body,
+    )
+}
+
 /// The user's message, on the right in the accent colour.
 pub(crate) fn user_bubble(ui: &mut Ui, text: &str, theme: &UiTheme, style: BubbleStyle) {
     let max = ui.available_width() * BUBBLE_SHARE;
@@ -45,8 +61,12 @@ pub(crate) fn user_bubble(ui: &mut Ui, text: &str, theme: &UiTheme, style: Bubbl
             .corner_radius(CornerRadius::same(theme.card_rounding))
             .inner_margin(style.margin())
             .show(ui, |ui| {
-                ui.set_max_width(max);
-                ui.label(style.text(text).color(theme.text_primary));
+                let text = style.text(text).color(theme.text_primary);
+                ui.add(egui::Label::new(wrapped(
+                    ui,
+                    text,
+                    max - style.side_space(),
+                )));
             });
     });
 }
@@ -67,13 +87,15 @@ pub(crate) fn answer_bubble(
             .corner_radius(CornerRadius::same(theme.card_rounding))
             .inner_margin(style.margin())
             .show(ui, |ui| {
-                ui.set_max_width(max);
-                ui.add(
-                    egui::Label::new(style.text(text).color(theme.text_primary)).selectable(true),
-                );
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 4.0;
-                    footer(ui);
+                // The bubble sits in a row, so its own parts are stacked here.
+                ui.vertical(|ui| {
+                    let text = style.text(text).color(theme.text_primary);
+                    let text = wrapped(ui, text, max - style.side_space());
+                    ui.add(egui::Label::new(text).selectable(true));
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        footer(ui);
+                    });
                 });
             })
             .response

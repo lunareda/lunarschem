@@ -292,16 +292,25 @@ fn auto_mode_retry_enter_and_starters() -> TestResult {
     // Enter in the composer sends; the draft is cleared.
     run_frame(&mut app, &ctx, input());
     click(&mut app, &ctx, "ai.composer.input")?;
+    let enter = |modifiers| {
+        let mut frame = input();
+        frame.modifiers = modifiers;
+        frame.events.push(Event::Key {
+            key: Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        });
+        frame
+    };
+    // With Shift it starts a new line instead.
     app.assistant.prompt_draft = "List the nets".to_owned();
-    let mut frame = input();
-    frame.events.push(Event::Key {
-        key: Key::Enter,
-        physical_key: None,
-        pressed: true,
-        repeat: false,
-        modifiers: Modifiers::NONE,
-    });
-    run_frame(&mut app, &ctx, frame);
+    run_frame(&mut app, &ctx, enter(Modifiers::SHIFT));
+    assert!(app.assistant.prompt_draft.contains('\n'));
+    assert_eq!(app.assistant.last_prompt.as_deref(), Some(first.as_str()));
+    app.assistant.prompt_draft = "List the nets".to_owned();
+    run_frame(&mut app, &ctx, enter(Modifiers::NONE));
     run_frame(&mut app, &ctx, input());
     assert_eq!(app.assistant.last_prompt.as_deref(), Some("List the nets"));
     assert!(app.assistant.prompt_draft.is_empty());
@@ -309,6 +318,19 @@ fn auto_mode_retry_enter_and_starters() -> TestResult {
         app.drain_platform_requests()
             .iter()
             .any(|r| matches!(r, PlatformRequest::AssistantHttp { .. }))
+    );
+
+    // The next message can be typed while the answer is on its way. The words go
+    // in the box, not to the canvas, where "r" would rotate the selection.
+    assert!(app.assistant.is_busy());
+    let mut typed = input();
+    typed.events.push(Event::Text("r".to_owned()));
+    run_frame(&mut app, &ctx, typed);
+    assert_eq!(app.assistant.prompt_draft, "r");
+    run_frame(&mut app, &ctx, enter(Modifiers::NONE));
+    assert_eq!(
+        app.assistant.prompt_draft, "r",
+        "kept until the answer is in"
     );
     app.stop_assistant_turn();
 

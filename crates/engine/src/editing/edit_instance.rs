@@ -5,8 +5,10 @@
 use std::collections::BTreeSet;
 
 use ferroschem_core::{
-    Instance, Point, Properties, Rotation, SymbolResolver, parse_template_props,
+    Instance, Point, Properties, Rotation, Symbol, SymbolResolver, parse_template_props,
+    resolve_instance_symbol,
 };
+use ferroschem_netlist::SymbolRole;
 use serde_json::{Value, json};
 
 use super::placement::auto_place;
@@ -43,6 +45,25 @@ pub(crate) fn next_auto_designator(seed: &str, existing: &[Instance]) -> String 
         }
     }
     format!("{prefix}{}", start.saturating_add(100_000))
+}
+
+/// Another part already has `name`. Net labels and ports are not parts: their names
+/// never reach the netlist, so they may repeat.
+fn name_is_taken(
+    name: &str,
+    symbol: &str,
+    existing: &[Instance],
+    resolver: &dyn SymbolResolver,
+) -> bool {
+    let is_part = |sym: Option<&Symbol>| {
+        sym.is_none_or(|sym| SymbolRole::classify(sym) == SymbolRole::Device)
+    };
+    is_part(resolver.resolve_symbol(symbol))
+        && existing.iter().any(|inst| {
+            inst.instance_name()
+                .is_some_and(|n| n.eq_ignore_ascii_case(name))
+                && is_part(resolve_instance_symbol(inst, resolver))
+        })
 }
 
 fn build_instance_props(
@@ -174,11 +195,32 @@ impl Session {
             .instances
             .len();
 
+        let next_free_name = match params.get("name_in_use").map(Value::as_str) {
+            None | Some(Some("error")) => false,
+            Some(Some("next")) => true,
+            Some(_) => {
+                return Err(EngineError::InvalidParams(
+                    "`name_in_use` must be \"error\" or \"next\"".into(),
+                ));
+            }
+        };
         let props = {
             let sch = self.document.as_schematic().ok_or_else(|| {
                 EngineError::InvalidParams("active document is not a schematic".into())
             })?;
             let resolver = self.resolver();
+            if let Some(props) = user_props.as_mut()
+                && let Some(name) = props.get("name").map(str::to_owned)
+                && name_is_taken(&name, &symbol, &sch.instances, &resolver)
+            {
+                let free = next_auto_designator(&name, &sch.instances);
+                if !next_free_name {
+                    return Err(EngineError::InvalidParams(format!(
+                        "a part named `{name}` already exists; use another name such as `{free}`, or leave `name` out"
+                    )));
+                }
+                props.set("name", free);
+            }
             build_instance_props(
                 &symbol,
                 &resolver,

@@ -8,8 +8,8 @@ use serde_json::{Value, json};
 use crate::app::FerroSchemUi;
 use crate::app::types::{ActiveTool, GRID_PRESETS, WireElbowMode};
 use crate::canvas::HitTarget;
-use crate::canvas::wire_route::{Obstacles, elbow_of, route};
 use crate::shell::command_palette::RESET_LAYOUT_ID;
+use ferroschem_engine::Obstacles;
 
 impl FerroSchemUi {
     /// Switch the active canvas tool (`Select`, `BoxSelect`, `Wire`, `Place`, `Probe`, or `Draw*`).
@@ -165,12 +165,24 @@ impl FerroSchemUi {
     ///
     /// The path keeps off the parts it would cross: where the L asked for would
     /// run through a body or over another pin, the other corner or a path round
-    /// the parts is drawn instead, as one undo step.
+    /// the parts is drawn instead, as one undo step. A straight wire through a part
+    /// is drawn up to it and on from it, which puts the part in series.
     pub fn commit_wire(&mut self, a: Point, b: Point, elbow: WireElbowMode) {
-        let path = {
+        let pieces = {
             let resolver = self.session.resolver();
-            let obstacles = Obstacles::of(&self.session.document, &resolver);
-            route(&obstacles, a, b, elbow)
+            Obstacles::of(&self.session.document, &resolver).draw(
+                a,
+                b,
+                elbow,
+                self.session.grid_spacing,
+            )
+        };
+        let Some(pieces) = pieces else {
+            self.report_error(
+                "No clear way for this wire without touching another pin. Draw it in steps."
+                    .to_owned(),
+            );
+            return;
         };
         let add = |a: Point, b: Point, route: &str| {
             json!({
@@ -181,13 +193,18 @@ impl FerroSchemUi {
                 "snap": false,
             })
         };
-        let res = match elbow_of(&path) {
+        let one_corner = match pieces.as_slice() {
+            [path] => WireElbowMode::of_path(path),
+            _ => None,
+        };
+        let res = match one_corner {
             Some(mode) => self
                 .session
                 .execute("sch.wire.add", &add(a, b, mode.as_route_str())),
             None => {
-                let commands: Vec<Value> = path
-                    .windows(2)
+                let commands: Vec<Value> = pieces
+                    .iter()
+                    .flat_map(|path| path.windows(2))
                     .map(|w| json!({ "id": "sch.wire.add", "params": add(w[0], w[1], "direct") }))
                     .collect();
                 self.session.execute(
@@ -214,6 +231,7 @@ impl FerroSchemUi {
             "rot": self.place_tool.rot.quarter_turns(),
             "flip": self.place_tool.flip,
             "snap": self.session.snap_to_grid,
+            "name_in_use": "next",
         });
         let mut props_obj = serde_json::Map::new();
         for (k, v) in &self.place_tool.prop_overrides {

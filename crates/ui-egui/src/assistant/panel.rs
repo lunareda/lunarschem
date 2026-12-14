@@ -537,12 +537,27 @@ fn show_conversation(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut Panel
 
     // Status, proposals and chat share one scroll area, so whatever the
     // panel's height, everything above the composer can be reached.
-    let chat_only = ui_state.session.proposals().is_empty();
+    let waiting = ui_state.session.proposals().len();
+    let chat_only = waiting == 0;
+    let busy = ui_state.assistant.is_busy() || ui_state.assistant.agent.turn_active();
+    // The list follows the chat only while it is at its end, and a proposal, drawn
+    // at the top, takes it away from there. So a new proposal is brought into view,
+    // and a new turn or the last decision goes back to the newest message.
+    let seen_id = ui.id().with("assistant_seen");
+    let (seen_waiting, seen_busy) = ui
+        .data(|d| d.get_temp::<(usize, bool)>(seen_id))
+        .unwrap_or((waiting, busy));
+    ui.data_mut(|d| d.insert_temp(seen_id, (waiting, busy)));
+    let to_proposal = waiting > seen_waiting;
+    let to_newest = chat_only && (seen_waiting > 0 || (busy && !seen_busy));
     egui::ScrollArea::vertical()
         .id_salt("assistant_panel_scroll")
         .auto_shrink([false, false])
         .stick_to_bottom(chat_only)
         .show(ui, |ui| {
+            if to_proposal {
+                ui.scroll_to_cursor(Some(Align::TOP));
+            }
             if let Some(err) = ui_state.assistant.last_error.clone() {
                 inline_message(ui, &err, Tone::Danger, theme);
             } else if let Some(note) = ui_state.assistant.status_note.clone() {
@@ -556,6 +571,9 @@ fn show_conversation(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut Panel
                 show_agent_conversation(ui_state, ui, theme, layout);
             } else {
                 show_chat_messages(ui_state, ui, theme, layout);
+            }
+            if to_newest {
+                ui.scroll_to_cursor(Some(Align::BOTTOM));
             }
         });
 }
@@ -833,7 +851,7 @@ fn show_prompt_composer(
             layout.register_rect("ai.composer.send", send_resp.rect);
             send_resp.clicked()
         };
-        let enter = show_prompt_input(ui_state, ui, !busy, layout);
+        let enter = show_prompt_input(ui_state, ui, send_clicked, layout);
         if (send_clicked || enter) && !busy && !ui_state.assistant.prompt_draft.trim().is_empty() {
             let result = if agent_open {
                 ui_state.send_agent_prompt()
@@ -851,18 +869,29 @@ fn show_prompt_composer(
 const MAX_PROMPT_ROWS: f32 = 6.0;
 
 /// Draw the prompt. Returns `true` when Enter (without Shift) was pressed in it.
+///
+/// It stays editable while an answer is on its way. Disabling it would drop the
+/// keyboard focus, and the next words typed would reach the canvas as shortcuts.
 fn show_prompt_input(
     ui_state: &mut FerroSchemUi,
     ui: &mut egui::Ui,
-    enabled: bool,
+    keep_focus: bool,
     layout: &mut ShellLayoutSnapshot,
 ) -> bool {
     let input_id = ui.make_persistent_id("assistant_prompt_input");
+    if keep_focus {
+        ui.memory_mut(|m| m.request_focus(input_id));
+    }
     // Take a plain Enter before the text field sees it, so it sends instead of
-    // adding a new line. Shift+Enter still reaches the field as a new line.
-    let enter = enabled
-        && ui.memory(|m| m.has_focus(input_id))
-        && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+    // adding a new line. `consume_key` ignores Shift, so Shift+Enter is left for
+    // the field by hand.
+    let enter = ui.memory(|m| m.has_focus(input_id))
+        && ui.input_mut(|i| {
+            let with_shift = i.events.iter().any(|e| {
+                matches!(e, egui::Event::Key { key: egui::Key::Enter, modifiers, .. } if modifiers.shift)
+            });
+            !with_shift && i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
+        });
     // `TextEdit` puts 4 points beside its text and 2 above and below.
     let margin = Vec2::new(8.0, 4.0);
     let width = ui.available_width();
@@ -892,8 +921,7 @@ fn show_prompt_input(
                 .min_scrolled_height(height)
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    ui.add_enabled(
-                        enabled,
+                    ui.add(
                         TextEdit::multiline(&mut ui_state.assistant.prompt_draft)
                             .id(input_id)
                             .margin(crate::style::INPUT_MARGIN)

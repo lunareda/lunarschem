@@ -145,7 +145,7 @@ undone.
 while the finger is down a small round lens is drawn about 60 pt above it, showing the canvas
 magnified with the snapped point and any pin it will join. Lifting the finger sets that point:
 the first lift starts the wire, each next lift adds a corner, using today's Manhattan route
-preview (`canvas/wire_route.rs`) between them. Landing on a pin or a wire finishes it; so does a
+preview (`crates/engine/src/editing/wire_route.rs`) between them. Landing on a pin or a wire finishes it; so does a
 double tap or Done on the selection bar. The selection bar while drawing shows Undo corner, Flip
 route (which way the corner turns), Done and Cancel. Pan and zoom still work with two fingers in
 the middle of a wire.

@@ -64,8 +64,15 @@ The panel now draws, from top to bottom:
 - the composer, where Enter sends and Shift+Enter starts a new line.
 
 Enter is taken before the text field sees it. The field's id is known, so the panel checks focus
-and calls `consume_key(Modifiers::NONE, Key::Enter)`; Shift+Enter has another modifier set and
-falls through to the field as a new line.
+and calls `consume_key(Modifiers::NONE, Key::Enter)`. That call ignores an extra Shift, so the panel
+looks at the key event first and leaves Shift+Enter to the field as a new line.
+
+The field stays editable while an answer is on its way; only sending waits. egui takes the keyboard
+focus away from a disabled widget, and with no field focused the next words typed are canvas
+shortcuts: "r" rotates the selected part.
+
+A bubble is drawn in a row so it can sit left or right. Text in a row does not wrap by itself, so
+`bubbles.rs` lays the text out to the bubble's width first and stacks the footer below it.
 
 Picking a coding assistant in the provider picker starts it; picking anything else ends it. The
 assistant's own conversation uses the same bubbles. A coding assistant still asks before it uses
@@ -93,8 +100,12 @@ wire.
 **Pins.** A wire end may be a pin reference, `"R1:2"` or `{"pin": "C1:1"}`. `resolve_pin_ref`
 matches the pin by name first and then by its 1-based number, and an unknown pin lists the pins the
 instance has. Pin ends are not snapped to the grid, since the pin itself is the target, and a wire
-with a pin end routes with a right angle by default. `doc.instances` now returns each instance's
+with a pin end finds its own way round the parts by default (chapter 19). `doc.instances` now returns each instance's
 bounds and its pins with their positions, so the model can read where things are before it draws.
+
+**Names.** `sch.instance.place` refuses a `name` another part already has and suggests a free one,
+because a pin reference such as `"R2:1"` must mean one part. The place tool passes
+`name_in_use: "next"` to number the parts on instead. Net labels and ports may share a name.
 
 The system prompt says all of this in a few lines: place without `pos` and with `near`, wire to pin
 references, read `doc.instances` first.
@@ -102,10 +113,11 @@ references, read `doc.instances` first.
 ## Tests
 
 - `crates/engine/tests/ai_placement.rs`: placed parts never overlap, wires end exactly on pins by
-  every reference form, and batches in the shapes models send apply as one undo step.
+  every reference form, a wire between any two pins shorts no part and joins no other net, a name is
+  used once, and batches in the shapes models send apply as one undo step.
 - `crates/assistant/src/providers.rs` unit tests: endpoint ids and slots, the active rule, and
   merging look-ups.
 - `crates/ui-egui/tests/assistant_providers.rs`: a look-up fills the list, the picker offers only
   what is shown, picking a provider and model sets the chat up, the panel holds no settings fields,
-  and auto mode, Retry, Enter and the starters work.
+  and auto mode, Retry, Enter, Shift+Enter, typing during a turn and the starters work.
 - The desktop preferences test saves and reloads the list, its switches and the active provider.
