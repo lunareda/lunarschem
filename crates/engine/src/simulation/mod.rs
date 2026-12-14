@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Simulation commands: preparing and running decks, live results, queries over results, behavioural sources and compiled models.
+//! Simulation commands: preparing and running decks, live results, queries over results, behavioural sources, compiled models and Verilog and VHDL runs.
 
 pub(crate) mod behavioral;
 pub(crate) mod compiled_models;
+pub(crate) mod cosim;
+pub(crate) mod hdl;
+pub(crate) mod hdl_run;
+pub(crate) mod hdl_schematic;
+pub(crate) mod one_way;
 pub(crate) mod sim;
 pub(crate) mod sim_live;
 pub(crate) mod sim_query;

@@ -53,6 +53,7 @@ impl SessionCommandHost<'_> {
                 | "layout.load"
                 | "layout.close"
         ) || command_id.starts_with("verify.")
+            || (command_id.starts_with("hdl.") && command_id != "hdl.sim.status")
     }
 
     fn is_recorded_state_command(command_id: &str) -> bool {

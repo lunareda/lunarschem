@@ -25,11 +25,12 @@ pub enum PanelId {
     FindReplace,
     SimSetup,
     Assistant,
+    Digital,
 }
 
 impl PanelId {
     /// Every panel, in tab order.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Browser,
         Self::Inspector,
         Self::ScriptConsole,
@@ -39,6 +40,7 @@ impl PanelId {
         Self::FindReplace,
         Self::SimSetup,
         Self::Assistant,
+        Self::Digital,
     ];
 }
 
@@ -175,6 +177,7 @@ pub struct PanelLayout {
     pub find: PanelState,
     pub sim_setup: PanelState,
     pub assistant: PanelState,
+    pub digital: PanelState,
     /// Floating windows from least to most recently opened or touched.
     recent: Vec<FloatingId>,
     /// Set when `recent` changed and the windows need restacking.
@@ -210,7 +213,8 @@ pub const fn phone_placement(id: PanelId) -> PanelPlacement {
         | PanelId::Netlist
         | PanelId::Waveforms
         | PanelId::SimSetup
-        | PanelId::Assistant => PanelPlacement::FullTab,
+        | PanelId::Assistant
+        | PanelId::Digital => PanelPlacement::FullTab,
     }
 }
 
@@ -232,6 +236,7 @@ impl Default for PanelLayout {
             find: state(PanelId::FindReplace),
             sim_setup: state(PanelId::SimSetup),
             assistant: state(PanelId::Assistant),
+            digital: state(PanelId::Digital),
             recent: PanelId::ALL.map(FloatingId::Main).to_vec(),
             restack: false,
             active_left: None,
@@ -262,6 +267,7 @@ impl PanelLayout {
             PanelId::FindReplace => &self.find,
             PanelId::SimSetup => &self.sim_setup,
             PanelId::Assistant => &self.assistant,
+            PanelId::Digital => &self.digital,
         }
     }
 
@@ -276,6 +282,7 @@ impl PanelLayout {
             PanelId::FindReplace => &mut self.find,
             PanelId::SimSetup => &mut self.sim_setup,
             PanelId::Assistant => &mut self.assistant,
+            PanelId::Digital => &mut self.digital,
         }
     }
 

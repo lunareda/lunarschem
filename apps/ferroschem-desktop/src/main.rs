@@ -153,6 +153,8 @@ impl DesktopApp {
         ui.set_library_provider(Some(library_provider));
         ui.session
             .set_sim_backend(Some(Box::new(NativeNgspiceBackend::default())));
+        // The Digital panel's checks and runs go to the simulators on this computer.
+        ui.set_digital_runs_available(true);
         if let Some(path) = args.file.as_deref()
             && let Err(err) = load_file_into_ui(&mut ui, path, &args.lib_dirs, false)
         {

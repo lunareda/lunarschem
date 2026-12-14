@@ -1,0 +1,18 @@
+[package]
+name = "ferroschem-hdl"
+description = "Verilog and VHDL header readers, simulator diagnostics and digital simulation runners"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ferroschem-core.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

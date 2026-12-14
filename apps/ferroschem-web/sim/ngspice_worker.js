@@ -1,11 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Lazy-loaded browser Web Worker driving isolated batch ngspice-wasm runs inside
 // Emscripten MEMFS (with imported WebLibraryHost .lib/.mod files mounted).
+//
+// XSPICE code models (`./codemodels/*.cm`, WebAssembly side modules) are loaded per run, and
+// only the libraries whose models the deck names (`.model x d_dff`), so an analog-only deck
+// pays nothing for them. A deck that writes its event-driven nodes with
+// `eprvcd ... > digital.vcd` gets that file back as `vcdBytes` next to the `.raw` data.
 
 "use strict";
 
 const MAX_RAW_BYTES = 64 * 1024 * 1024;
+const MAX_VCD_BYTES = 64 * 1024 * 1024;
+const MAX_CODEMODEL_BYTES = 16 * 1024 * 1024;
+const CODEMODEL_DIR = "/usr/local/lib/ngspice";
 let cachedFactoryPromise = null;
+let codeModelIndexPromise = null;
+const codeModelCache = new Map();
 
 function ensureFactory() {
   if (cachedFactoryPromise) {
@@ -32,6 +42,82 @@ function ensureFactory() {
     return createNgspice;
   });
   return cachedFactoryPromise;
+}
+
+// The index lists each code-model library and the model types it holds. A build without
+// XSPICE has no index; decks then run as before and an XSPICE model fails in ngspice itself.
+function loadCodeModelIndex() {
+  if (codeModelIndexPromise) {
+    return codeModelIndexPromise;
+  }
+  codeModelIndexPromise = fetch("./codemodels/codemodels.json")
+    .then((response) => (response && response.ok ? response.json() : null))
+    .then((json) => {
+      const libraries = new Map();
+      const listed = json && typeof json === "object" ? json.libraries : null;
+      if (listed && typeof listed === "object") {
+        for (const [name, models] of Object.entries(listed)) {
+          if (!/^[a-z0-9_]{1,32}$/.test(name) || !Array.isArray(models)) continue;
+          libraries.set(
+            name,
+            new Set(models.filter((m) => typeof m === "string").map((m) => m.toLowerCase()))
+          );
+        }
+      }
+      return libraries;
+    })
+    .catch(() => new Map());
+  return codeModelIndexPromise;
+}
+
+// Model types named by `.model <name> <type>` lines, and whether any controlled source uses
+// `POLY(...)`, which XSPICE turns into the spice2poly code model.
+function scanForCodeModels(texts) {
+  const types = new Set();
+  let usesPoly = false;
+  for (const text of texts) {
+    if (typeof text !== "string") continue;
+    for (const line of text.split(/\r?\n/)) {
+      const model = /^\s*\.model\s+\S+\s+([A-Za-z_][A-Za-z0-9_]*)/i.exec(line);
+      if (model) types.add(model[1].toLowerCase());
+      if (!usesPoly && /^\s*[efgh]\S*\s.*\bpoly\s*\(/i.test(line)) usesPoly = true;
+    }
+  }
+  return { types, usesPoly };
+}
+
+async function neededCodeModels(deck, modelFiles) {
+  const index = await loadCodeModelIndex();
+  if (index.size === 0) return [];
+  const texts = [deck];
+  if (Array.isArray(modelFiles)) {
+    for (const pair of modelFiles) {
+      if (Array.isArray(pair) && typeof pair[1] === "string") texts.push(pair[1]);
+    }
+  }
+  const { types, usesPoly } = scanForCodeModels(texts);
+  const needed = [];
+  for (const [name, models] of index) {
+    if ((name === "spice2poly" && usesPoly) || [...types].some((t) => models.has(t))) {
+      needed.push(name);
+    }
+  }
+  return needed;
+}
+
+async function fetchCodeModel(name) {
+  const cached = codeModelCache.get(name);
+  if (cached) return cached;
+  const response = await fetch("./codemodels/" + name + ".cm");
+  if (!response || !response.ok) {
+    throw new Error("code-model library " + name + ".cm is not staged in this build");
+  }
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes.byteLength === 0 || bytes.byteLength > MAX_CODEMODEL_BYTES) {
+    throw new Error("code-model library " + name + ".cm has an unexpected size");
+  }
+  codeModelCache.set(name, bytes);
+  return bytes;
 }
 
 function sanitizeRelPath(raw) {
@@ -117,10 +203,18 @@ async function runSimulation(msg) {
 
     mod.FS.mkdirTree("/work");
     mod.FS.mkdirTree("/usr/local/share/ngspice/scripts");
-    const spinitContent =
+    mod.FS.mkdirTree(CODEMODEL_DIR);
+    let codeModelLines = "";
+    for (const name of await neededCodeModels(deck, msg.modelFiles)) {
+      const path = CODEMODEL_DIR + "/" + name + ".cm";
+      mod.FS.writeFile(path, await fetchCodeModel(name));
+      codeModelLines += "codemodel " + path + "\n";
+    }
+    const userSpinit =
       typeof msg.spiceinit === "string" && msg.spiceinit.trim().length > 0
         ? msg.spiceinit
         : "* empty batch spinit\n";
+    const spinitContent = codeModelLines + userSpinit;
     try {
       mod.FS.writeFile("/usr/local/share/ngspice/scripts/spinit", spinitContent);
     } catch (_err) {
@@ -196,17 +290,26 @@ async function runSimulation(msg) {
     }
 
     const transferable = new Uint8Array(rawBytes);
-    self.postMessage(
-      {
-        runId,
-        ok: true,
-        rawBytes: transferable,
-        log: logText,
-        durationMs,
-        simulatorVersion: extractVersionBanner(logText),
-      },
-      [transferable.buffer]
-    );
+    const transfers = [transferable.buffer];
+    const result = {
+      runId,
+      ok: true,
+      rawBytes: transferable,
+      log: logText,
+      durationMs,
+      simulatorVersion: extractVersionBanner(logText),
+    };
+    let vcdBytes = null;
+    try {
+      vcdBytes = mod.FS.readFile("/work/digital.vcd");
+    } catch (_err) {
+      // The deck wrote no digital nodes.
+    }
+    if (vcdBytes && vcdBytes.byteLength > 0 && vcdBytes.byteLength <= MAX_VCD_BYTES) {
+      result.vcdBytes = new Uint8Array(vcdBytes);
+      transfers.push(result.vcdBytes.buffer);
+    }
+    self.postMessage(result, transfers);
   } catch (err) {
     const durationMs = Math.max(0, Math.round(performance.now() - started));
     const logText = lines.join("\n");

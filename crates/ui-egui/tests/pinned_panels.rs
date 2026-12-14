@@ -65,6 +65,7 @@ fn delivery() -> SimDelivery {
         log: String::new(),
         simulator_version: None,
         duration_ms: None,
+        digital_vcd: None,
     }
 }
 

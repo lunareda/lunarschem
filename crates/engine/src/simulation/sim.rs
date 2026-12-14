@@ -53,7 +53,9 @@ impl Session {
 
     pub(crate) fn cmd_sim_prepare(&mut self, params: &Value) -> Result<Value, EngineError> {
         let (prepared, cfg, spiceinit_opt) = self.prepare_sim_deck(params)?;
+        let cosim = self.cosim_prepare_json(params, &prepared.deck)?;
         Ok(json!({
+            "cosim": cosim,
             "deck": prepared.deck,
             "analysis_summary": prepared.analysis_summary,
             "diagnostics": prepared.diagnostics,
@@ -77,11 +79,22 @@ impl Session {
                     .to_owned(),
             ),
         };
+        let jobs = self.cosim_jobs(params, &prepared.deck)?;
+        let (deck, cosim, libraries) = if jobs.is_empty() {
+            (
+                prepared.deck.clone(),
+                ferroschem_sim::CosimRun::default(),
+                Vec::new(),
+            )
+        } else {
+            self.build_cosim(&prepared.deck, &jobs)?
+        };
         let req = SimRequest {
-            deck: prepared.deck.clone(),
+            deck,
             timeout_ms: cfg.effective_timeout_ms(),
             working_dir,
             extra_files: Vec::new(),
+            cosim,
             spiceinit: spiceinit_opt
                 .map(|s| s.text)
                 .filter(|s| !s.trim().is_empty()),
@@ -101,8 +114,27 @@ impl Session {
         self.sim_last_deck = Some(prepared.deck);
         self.sim_last_log = Some(output.log.clone());
         self.sim_last_raw_bytes = Some(output.raw_bytes);
+        let digital_traces = match &output.digital_vcd {
+            Some(vcd) => self.merge_digital_into_results(vcd)?,
+            None => 0,
+        };
+        let summary = if digital_traces > 0 {
+            summarize_dataset(self.require_sim_dataset()?, false)
+        } else {
+            summary
+        };
         self.sim_document_revision = Some(self.document_revision());
         self.bump_revision();
+        let blocks: Vec<Value> = libraries
+            .iter()
+            .map(|l| {
+                json!({
+                    "module": l.module,
+                    "simulator": l.simulator.id(),
+                    "cache_hit": l.cache_hit,
+                })
+            })
+            .collect();
 
         Ok(json!({
             "backend": backend_name,
@@ -114,6 +146,8 @@ impl Session {
             "log": output.log,
             "stale": false,
             "plots": summary["plots"],
+            "digital_blocks": blocks,
+            "digital_traces": digital_traces,
         }))
     }
 
@@ -191,12 +225,31 @@ impl Session {
             .get("log")
             .and_then(Value::as_str)
             .map(ToOwned::to_owned);
-        let summary = self.install_loaded_dataset(
+        let vcd = match params.get("vcd_base64") {
+            None | Some(Value::Null) => None,
+            Some(v) => {
+                let b64 = v.as_str().ok_or_else(|| {
+                    EngineError::InvalidParams("`vcd_base64` must be a string".into())
+                })?;
+                if b64.len() > ferroschem_sim::cosim::MAX_DIGITAL_VCD_BYTES.saturating_mul(2) {
+                    return Err(SimError::LimitExceeded("digital waveform exceeds its cap").into());
+                }
+                Some(base64::decode(b64).map_err(|e| {
+                    EngineError::InvalidParams(format!("invalid `vcd_base64`: {e}"))
+                })?)
+            }
+        };
+        let mut summary = self.install_loaded_dataset(
             dataset,
             append,
             if !append { Some(bytes) } else { None },
             log,
         )?;
+        if let Some(vcd) = vcd
+            && self.merge_digital_into_results(&vcd)? > 0
+        {
+            summary = summarize_dataset(self.require_sim_dataset()?, false);
+        }
         Ok(summary)
     }
 
@@ -289,6 +342,7 @@ impl Session {
             ));
         }
         let (prepared, cfg, spiceinit_opt) = self.prepare_sim_deck(params)?;
+        let cosim = self.cosim_prepare_json(params, &prepared.deck)?;
         let mut items = Vec::with_capacity(enabled.len());
         for corner in &enabled {
             let corner_deck = apply_corner_to_deck(&prepared.deck, corner)?;
@@ -303,6 +357,7 @@ impl Session {
             }));
         }
         Ok(json!({
+            "cosim": cosim,
             "corners": items,
             "analysis_summary": prepared.analysis_summary,
             "diagnostics": prepared.diagnostics,
@@ -341,6 +396,13 @@ impl Session {
         let spiceinit_text = spiceinit_opt
             .map(|s| s.text)
             .filter(|s| !s.trim().is_empty());
+        let jobs = self.cosim_jobs(params, &prepared.deck)?;
+        let (base_deck, cosim) = if jobs.is_empty() {
+            (prepared.deck.clone(), ferroschem_sim::CosimRun::default())
+        } else {
+            let (deck, run, _) = self.build_cosim(&prepared.deck, &jobs)?;
+            (deck, run)
+        };
 
         let mut merged = WaveformDataset::new();
         let mut corner_reports = Vec::with_capacity(enabled.len());
@@ -354,12 +416,13 @@ impl Session {
         let backend_name = backend.name().to_owned();
 
         for (idx, corner) in enabled.iter().enumerate() {
-            let corner_deck = apply_corner_to_deck(&prepared.deck, corner)?;
+            let corner_deck = apply_corner_to_deck(&base_deck, corner)?;
             let req = SimRequest {
                 deck: corner_deck,
                 timeout_ms: cfg.effective_timeout_ms(),
                 working_dir: working_dir.clone(),
                 extra_files: Vec::new(),
+                cosim: cosim.clone(),
                 spiceinit: spiceinit_text.clone(),
             };
             let output = backend.run(&req)?;
@@ -367,7 +430,14 @@ impl Session {
                 corner_label: Some(corner.name.clone()),
                 ..RawLoadOptions::in_memory()
             };
-            let corner_ds = parse_raw_bytes_with_options(&output.raw_bytes, &opts)?;
+            let mut corner_ds = parse_raw_bytes_with_options(&output.raw_bytes, &opts)?;
+            if let Some(vcd) = &output.digital_vcd {
+                super::cosim::merge_digital_waveform(
+                    &mut corner_ds,
+                    vcd,
+                    &self.digital_node_nets(),
+                )?;
+            }
             let plot_count = corner_ds.plots.len();
             for plot in corner_ds.plots {
                 merged.push_plot(plot)?;
@@ -529,7 +599,9 @@ impl Session {
             Some(patch) => merge_analysis_config(&self.sim_config, patch)?,
         };
         let hier_path = self.hier_path();
-        let (raw_deck, netlist_diags) = match params.get("deck") {
+        let families = self.logic_families();
+        let connect_rules = self.connect_rules();
+        let (raw_deck, netlist_diags, cosim) = match params.get("deck") {
             None | Some(Value::Null) => {
                 let top_name = match params.get("top_name") {
                     None | Some(Value::Null) => {
@@ -568,19 +640,46 @@ impl Session {
                     &resolver,
                     &SpiceOptions {
                         top_name,
+                        logic_families: families,
+                        connect_rules,
                         ..SpiceOptions::default()
                     },
                     Some(&mut evaluator),
                 )?;
-                (netlist.text, netlist.diagnostics)
+                (netlist.text, netlist.diagnostics, netlist.cosim)
             }
             Some(v) => (
                 v.as_str()
                     .ok_or_else(|| EngineError::InvalidParams("`deck` must be a string".into()))?
                     .to_owned(),
                 Vec::new(),
+                ferroschem_netlist::CosimReport::default(),
             ),
         };
+        let mut cosim_warnings = cosim.warnings.clone();
+        let raw_deck = match params.get("one_way") {
+            None | Some(Value::Null | Value::Bool(false)) => raw_deck,
+            Some(opts) => {
+                let scope = opts.get("scope").and_then(Value::as_str).map(str::trim);
+                let wave = self
+                    .hdl_last_wave
+                    .as_ref()
+                    .or(self.sim_dataset.as_ref())
+                    .filter(|w| w.plots.iter().any(|p| !p.digital.is_empty()))
+                    .ok_or_else(|| {
+                        EngineError::InvalidParams(
+                            "a one-way run replays the block's testbench run; run the \
+                             testbench first, or load its VCD or FST file"
+                                .into(),
+                        )
+                    })?;
+                let (deck, report) =
+                    super::one_way::one_way_deck(&raw_deck, wave, scope.filter(|s| !s.is_empty()))?;
+                cosim_warnings.extend(report.warnings);
+                deck
+            }
+        };
+        self.sim_cosim = cosim;
         let mut pdk_vars = self.pdk_environment().vars;
         for (k, v) in &self.script_runtime.config.pdk.vars {
             pdk_vars.insert(k.clone(), v.clone());
@@ -598,6 +697,13 @@ impl Session {
                 message: describe_connectivity(&diag),
             })
             .collect();
+        for message in cosim_warnings {
+            extra_diags.push(PrepareDiagnostic {
+                severity: "warning".to_owned(),
+                line: None,
+                message,
+            });
+        }
         for message in pdk_diags {
             extra_diags.push(PrepareDiagnostic {
                 severity: "warning".to_owned(),

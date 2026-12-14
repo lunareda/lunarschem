@@ -29,7 +29,7 @@ use crate::pwa::{
     WebRuntimeProbe, derive_persistence_status, derive_web_environment_status,
     should_warn_before_unload,
 };
-use crate::sim_web::{DEFAULT_SIM_BRIDGE_URL, WebSimHost};
+use crate::sim_web::{DEFAULT_SIM_BRIDGE_URL, RunIds, WebSimHost};
 use crate::storage::WebStorageHost;
 
 /// Bundled platform hosts owned by the `ferroschem-web` runner and tests.
@@ -492,21 +492,53 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
                 timeout_ms,
                 spiceinit,
                 spiceinit_wasm,
+                cosim,
                 ..
             } => {
-                hosts.sim.dispatch_run(
+                // Verilog and VHDL blocks are built by the Local Bridge.
+                hosts.sim.dispatch_run_with_blocks(
                     ui,
                     &hosts.library,
-                    run_id,
-                    tab_id,
+                    RunIds { run_id, tab_id },
                     deck,
                     timeout_ms,
-                    spiceinit,
-                    spiceinit_wasm,
+                    (spiceinit, spiceinit_wasm),
+                    cosim,
                 );
             }
             PlatformRequest::CancelSimulation { run_id } => {
                 hosts.sim.dispatch_cancel(run_id);
+            }
+            // Checks and digital runs in the browser go to the Local Bridge.
+            PlatformRequest::RunHdl {
+                run_id,
+                tab_id,
+                lint,
+                request,
+            } => {
+                hosts
+                    .sim
+                    .dispatch_hdl(ui, RunIds { run_id, tab_id }, lint, &request);
+            }
+            PlatformRequest::CancelHdl { run_id } => {
+                hosts.sim.dispatch_cancel(run_id);
+            }
+            PlatformRequest::OpenHdlFilesDialog => {
+                hosts.file.dispatch_open_hdl_dialog();
+            }
+            PlatformRequest::LoadHdlProject { .. } => {
+                ui.report_error(
+                    "Project sources are read by the desktop app; open the files instead",
+                );
+            }
+            PlatformRequest::SaveHdlFile { path, text, .. } => {
+                let name = path.rsplit('/').next().unwrap_or(&path).to_owned();
+                hosts.file.dispatch_download_bytes(
+                    name,
+                    "text/plain".to_owned(),
+                    text.clone().into_bytes(),
+                );
+                ui.mark_hdl_saved(&path, None, &text);
             }
             PlatformRequest::TestSimBridge { url } => {
                 hosts.sim.dispatch_health_check(url);

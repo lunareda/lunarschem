@@ -154,6 +154,7 @@ pub const TOOLS: &[Tool] = &[
     t("panel.inspector", "Inspector", None, "", M::View, G::Panels, Any, None),
     t("panel.waveforms", "Waveforms", Some(IconId::Waveform), "", M::View, G::Panels, Schematic, None),
     t("panel.console", "Script Console", Some(IconId::Terminal), "", M::View, G::Panels, Any, None),
+    t("panel.digital", "Digital Sources", Some(IconId::FileText), "", M::View, G::Panels, Any, None),
     // Edit
     t("tool.select", "Select", Some(IconId::Select), "Esc", M::Edit, G::View, Any, Some("ribbon.tool.select")),
     t("tool.box_select", "Box Select", Some(IconId::BoxSelect), "B", M::Edit, G::View, Any, Some("ribbon.tool.box_select")),

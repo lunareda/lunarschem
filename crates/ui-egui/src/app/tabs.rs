@@ -12,13 +12,14 @@ use std::mem;
 use ferroschem_assistant::{HttpRequest, SecretString};
 use ferroschem_core::{Document, Symbol, SymbolResolver};
 use ferroschem_engine::{EntryId, Session};
+use ferroschem_hdl::HdlRequest;
 use ferroschem_render::Camera2d;
 use serde_json::{Value, json};
 
 use crate::app::FerroSchemUi;
 use crate::app::saving::SheetFile;
 use crate::app::types::{
-    AppView, NetlistExportFormat, NetlistPreviewState, UiConnectivityCache, UiNetDetails,
+    AppView, CosimPlan, NetlistExportFormat, NetlistPreviewState, UiConnectivityCache, UiNetDetails,
 };
 use crate::components::panel::PanelLayout;
 use crate::home::samples::builtin_samples;
@@ -85,6 +86,8 @@ pub enum PlatformRequest {
         working_dir: Option<String>,
         spiceinit: Option<String>,
         spiceinit_wasm: Option<String>,
+        /// Digital blocks to build first, when the deck has any.
+        cosim: Option<Box<CosimPlan>>,
     },
     /// Cancel an in-flight asynchronous simulation run.
     CancelSimulation { run_id: u64 },
@@ -123,6 +126,34 @@ pub enum PlatformRequest {
     CancelPythonScript { run_id: u64 },
     /// Ask the host to refresh live environment/toolchain telemetry (non-blocking).
     RefreshEnvironmentStatus,
+    /// Check (`lint`) or run Verilog or VHDL with the host's digital simulators, for the
+    /// Digital panel. The host answers with [`FerroSchemUi::deliver_hdl_result`].
+    RunHdl {
+        run_id: u64,
+        tab_id: u64,
+        lint: bool,
+        request: Box<HdlRequest>,
+    },
+    /// Stop a check or run started with [`Self::RunHdl`].
+    CancelHdl { run_id: u64 },
+    /// Prompt for Verilog or VHDL files to open in the Digital panel. The host answers
+    /// with [`FerroSchemUi::deliver_hdl_files`].
+    OpenHdlFilesDialog,
+    /// Read the project's sources under `dir` that the `[digital]` patterns pick, with
+    /// the headers in `include_dirs`. Desktop only; answered with
+    /// [`FerroSchemUi::deliver_hdl_files`].
+    LoadHdlProject {
+        dir: String,
+        sources: Vec<String>,
+        include_dirs: Vec<String>,
+    },
+    /// Save a Digital panel source to `disk_path`, or ask where (desktop) or download it
+    /// (web) when it has none. The host answers with [`FerroSchemUi::mark_hdl_saved`].
+    SaveHdlFile {
+        path: String,
+        disk_path: Option<String>,
+        text: String,
+    },
 }
 
 /// Complete per-document state parked for an inactive tab in [`FerroSchemUi`].

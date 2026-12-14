@@ -20,6 +20,7 @@ pub mod assistant;
 pub mod canvas;
 mod checks;
 pub mod components;
+pub mod digital;
 pub mod home;
 pub mod inspector;
 pub mod library;
@@ -37,7 +38,7 @@ pub use app::tabs::{
     file_name_from_path, infer_export_format, suggested_netlist_name,
 };
 pub use app::types::{
-    CanvasPerfStats, HostEnvironmentStatus, HostRuntimeKind, NetlistExportFormat,
+    CanvasPerfStats, CosimPlan, HostEnvironmentStatus, HostRuntimeKind, NetlistExportFormat,
     NetlistPreviewState, OpBadge, PythonRunStatus, PythonRunnerUiState, PythonScriptDelivery,
     SimDelivery, SimRunStatus, SymbolDrawState, ToolProbeStatus, WaveformViewMode, WebBridgeHealth,
     WebSimBackendMode, WebSimConfig,
@@ -58,10 +59,13 @@ pub use components::panel::{
     WindowGeometry,
 };
 pub use components::toast::{MAX_TOASTS, Severity, ToastStack};
+pub use digital::actions::OpenedHdlFile;
+pub use digital::state::{DigitalFile, DigitalRunStatus, DigitalSimChoice, DigitalUiState};
 #[cfg(not(target_arch = "wasm32"))]
 pub use ferroschem_engine::NativeLibraryProvider;
 pub use ferroschem_engine::WaveFormat;
 pub use ferroschem_engine::parse_generator_ref;
+pub use ferroschem_engine::{build_cosim_deck, finish_cosim_deck};
 pub use home::samples::{BuiltinSample, SampleCategory, builtin_samples};
 pub use home::thumbs::PrefsCategory;
 pub use library::component_picker::{ComponentPickerState, PickerFilter};

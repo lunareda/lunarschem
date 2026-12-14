@@ -1,0 +1,285 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! GHDL: imports the VHDL files into a work library, makes the top entity and runs it.
+//!
+//! GHDL's work library records the absolute paths of the files it analysed, and its `mcode`
+//! back end compiles in memory at run time, so there is nothing stable to cache: every run
+//! analyses again, which is quick.
+
+use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use super::{Job, Limits, RunDir, cosim, probe_version, program, run_step};
+use crate::{
+    CosimLibrary, DUMP_STEM, DumpFormat, HdlBackend, HdlError, HdlOutput, HdlRequest, Simulator,
+};
+
+/// The work library's folder inside the run folder.
+const WORK_DIR: &str = "ferroschem_work";
+
+/// GHDL, found as `ghdl`.
+#[derive(Debug, Clone)]
+pub struct GhdlBackend {
+    pub ghdl: PathBuf,
+}
+
+impl Default for GhdlBackend {
+    fn default() -> Self {
+        Self {
+            ghdl: program("GHDL_BIN", "ghdl"),
+        }
+    }
+}
+
+/// `--std=` and `--workdir=`, which every GHDL command needs in the same form.
+fn common_args(request: &HdlRequest) -> Vec<OsString> {
+    let standard = request.vhdl_standard.as_deref().unwrap_or("08");
+    vec![
+        format!("--std={standard}").into(),
+        format!("--workdir={WORK_DIR}").into(),
+    ]
+}
+
+fn command(verb: &str, request: &HdlRequest) -> Vec<OsString> {
+    let mut args: Vec<OsString> = vec![verb.into()];
+    args.extend(common_args(request));
+    args
+}
+
+impl HdlBackend for GhdlBackend {
+    fn simulator(&self) -> Simulator {
+        Simulator::Ghdl
+    }
+
+    fn version(&self) -> Result<String, HdlError> {
+        probe_version("GHDL", &self.ghdl, &["--version"], |line| {
+            let rest = line.trim().strip_prefix("GHDL ")?;
+            rest.split_whitespace().next().map(str::to_owned)
+        })
+    }
+
+    /// With a top entity, import every file and make the top, which analyses in dependency
+    /// order. Without one, analyse the files in the order given.
+    fn lint(&self, request: &HdlRequest, cancel: &AtomicBool) -> Result<HdlOutput, HdlError> {
+        let version = self.version().ok();
+        let mut job = Job::start(request, cancel, false)?;
+        job.run.write(&format!("{WORK_DIR}/.keep"), b"")?;
+        if let Some(top) = &request.top {
+            let mut import = command("-i", request);
+            import.extend(request.sources.iter().map(OsString::from));
+            if job.step("GHDL", &self.ghdl, import)? {
+                let mut make = command("-m", request);
+                make.push(top.into());
+                job.step("GHDL", &self.ghdl, make)?;
+            }
+        } else {
+            let mut analyse = command("-a", request);
+            analyse.extend(request.sources.iter().map(OsString::from));
+            job.step("GHDL", &self.ghdl, analyse)?;
+        }
+        job.finish(version, None)
+    }
+
+    fn run(&self, request: &HdlRequest, cancel: &AtomicBool) -> Result<HdlOutput, HdlError> {
+        let top = request
+            .top
+            .clone()
+            .ok_or_else(|| HdlError::Invalid("a run needs a top entity".into()))?;
+        let version = self.version()?;
+        let mut job = Job::start(request, cancel, true)?;
+        job.run.write(&format!("{WORK_DIR}/.keep"), b"")?;
+        let dump_file = format!("{DUMP_STEM}.{}", request.dump.id());
+
+        let mut import = command("-i", request);
+        import.extend(request.sources.iter().map(OsString::from));
+        if !job.step("GHDL", &self.ghdl, import)? {
+            return job.finish(Some(version), None);
+        }
+        let mut make = command("-m", request);
+        make.push(top.clone().into());
+        if !job.step("GHDL", &self.ghdl, make)? {
+            return job.finish(Some(version), None);
+        }
+        let mut run = command("-r", request);
+        run.push(top.into());
+        let flag = match request.dump {
+            DumpFormat::Fst => "--fst",
+            DumpFormat::Vcd => "--vcd",
+        };
+        run.push(format!("{flag}={dump_file}").into());
+        if let Some(ps) = request.end_time_ps {
+            run.push(format!("--stop-time={ps}ps").into());
+        }
+        job.step("GHDL", &self.ghdl, run)?;
+        job.finish(Some(version), Some(&dump_file))
+    }
+
+    /// VHDL blocks are built by ngspice's `ghnggen` script (ngspice 44 or later) with a GHDL
+    /// that has the LLVM back end. The `mcode` back end cannot build libraries, and the GCC
+    /// back end's packaged standard libraries are not built for one, so a `ghdl-llvm` beside
+    /// the GHDL in use is taken when that GHDL has another back end. The script also
+    /// compiles a small interface file with `clang`.
+    fn cosim_support(&self) -> Result<String, HdlError> {
+        let version = self.version()?;
+        let script = ghnggen()?;
+        let (program, generator) = self.cosim_ghdl()?;
+        if cosim::on_path("clang").is_none() {
+            return Err(HdlError::NotSupported(
+                "VHDL blocks need clang, which ngspice's ghnggen script uses to build its GHDL interface"
+                    .into(),
+            ));
+        }
+        Ok(format!(
+            "GHDL {version} ({generator}, {}) with {}",
+            program.to_string_lossy(),
+            script.to_string_lossy()
+        ))
+    }
+
+    /// `ngspice -b ghnggen -top <entity> <sources>`.
+    fn build_cosim(
+        &self,
+        request: &HdlRequest,
+        cancel: &AtomicBool,
+    ) -> Result<CosimLibrary, HdlError> {
+        let module = cosim::module_of(request)?;
+        let script = ghnggen()?;
+        let (program, generator) = self.cosim_ghdl()?;
+        let versions = format!(
+            "{} {generator} / ngspice {}",
+            self.version()?,
+            cosim::ngspice_major()?
+        );
+        let mut args: Vec<OsString> = vec!["-top".into(), module.into()];
+        args.extend(request.sources.iter().map(OsString::from));
+        let alias = cosim::ToolAlias {
+            name: "ghdl",
+            program: &program,
+        };
+        cosim::script_build(
+            request,
+            cancel,
+            cosim::ScriptBuild {
+                tool: "GHDL (ghnggen)",
+                script: &script,
+                args,
+                versions: &versions,
+                cache: None,
+                alias: Some(alias),
+                helpers: &["ghdlng.vpi"],
+                port_headers: false,
+            },
+        )
+    }
+}
+
+/// ngspice's script for VHDL blocks.
+fn ghnggen() -> Result<PathBuf, HdlError> {
+    cosim::find_script("ghnggen").ok_or_else(|| {
+        HdlError::NotSupported(
+            "VHDL blocks need ngspice's ghnggen script (ngspice 44 or later)".into(),
+        )
+    })
+}
+
+/// The code generator line of `ghdl --version`, such as `llvm 18.1.8 code generator`.
+fn code_generator(program: &Path) -> Result<String, HdlError> {
+    probe_version("GHDL", program, &["--version"], |line| {
+        let line = line.trim();
+        line.contains("code generator").then(|| {
+            line.rsplit(", ")
+                .next()
+                .unwrap_or(line)
+                .trim_end_matches(" code generator")
+                .trim_end_matches(" JIT")
+                .to_owned()
+        })
+    })
+}
+
+/// Whether `program` can analyse a one-line entity. A packaged `ghdl-llvm` sometimes lacks the
+/// LLVM library it was built against, and only an actual analysis shows it. Asked once per
+/// program.
+fn analyses(program: &Path) -> bool {
+    static SEEN: OnceLock<Mutex<BTreeMap<PathBuf, bool>>> = OnceLock::new();
+    let seen = SEEN.get_or_init(|| Mutex::new(BTreeMap::new()));
+    if let Some(known) = seen.lock().ok().and_then(|m| m.get(program).copied()) {
+        return known;
+    }
+    let works = try_analyse(program).unwrap_or(false);
+    if let Ok(mut m) = seen.lock() {
+        m.insert(program.to_path_buf(), works);
+    }
+    works
+}
+
+fn try_analyse(program: &Path) -> Result<bool, HdlError> {
+    let dir = RunDir::create()?;
+    std::fs::write(
+        dir.path().join("ferro_probe.vhd"),
+        "entity ferro_probe is end entity;\narchitecture a of ferro_probe is begin end architecture;\n",
+    )
+    .map_err(|e| HdlError::Run(format!("cannot write a probe file: {e}")))?;
+    let cancel = AtomicBool::new(false);
+    let limits = Limits {
+        deadline: Instant::now() + Duration::from_secs(20),
+        timeout_ms: 20_000,
+        cancel: &cancel,
+        dump_cap: None,
+        env: Vec::new(),
+    };
+    let mut log = String::new();
+    let step = run_step(
+        "GHDL",
+        program,
+        &["-a".into(), "ferro_probe.vhd".into()],
+        dir.path(),
+        &limits,
+        &mut log,
+        16 * 1024,
+    )?;
+    Ok(step.code == Some(0) && !log.contains("error"))
+}
+
+impl GhdlBackend {
+    /// The GHDL that can build a shared library, and its code generator: this one when it uses
+    /// LLVM, else a working `ghdl-llvm` beside it or on the `PATH`.
+    fn cosim_ghdl(&self) -> Result<(PathBuf, String), HdlError> {
+        let generator = code_generator(&self.ghdl)?;
+        if generator.contains("llvm") {
+            let program = if self.ghdl.is_absolute() {
+                self.ghdl.clone()
+            } else {
+                self.ghdl
+                    .to_str()
+                    .and_then(cosim::on_path)
+                    .unwrap_or_else(|| self.ghdl.clone())
+            };
+            return Ok((program, generator));
+        }
+        let here = if self.ghdl.is_absolute() {
+            Some(self.ghdl.clone())
+        } else {
+            self.ghdl.to_str().and_then(cosim::on_path)
+        };
+        let llvm = here
+            .as_deref()
+            .and_then(Path::parent)
+            .map(|d| d.join("ghdl-llvm"))
+            .filter(|p| p.is_file())
+            .or_else(|| cosim::on_path("ghdl-llvm"));
+        if let Some(other) = llvm
+            && let Ok(g) = code_generator(&other)
+            && g.contains("llvm")
+            && analyses(&other)
+        {
+            return Ok((other, g));
+        }
+        Err(HdlError::NotSupported(format!(
+            "VHDL blocks need GHDL with a working LLVM code generator (ghdl-llvm); the GHDL found uses {generator}, which cannot build the library ngspice loads"
+        )))
+    }
+}

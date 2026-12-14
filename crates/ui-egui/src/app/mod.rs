@@ -52,6 +52,7 @@ use crate::checks::erc::ErcPanelState;
 use crate::checks::find_replace::FindReplaceState;
 use crate::components::panel::{FloatingId, PanelId, PanelLayout, WindowGeometry};
 use crate::components::toast::ToastStack;
+use crate::digital::state::DigitalUiState;
 use crate::home::samples::{BuiltinSample, builtin_samples};
 use crate::home::thumbs::HomeUiState;
 use crate::inspector::symbol::{SymbolInspectorDrafts, sync_symbol_inspector_drafts};
@@ -174,6 +175,8 @@ pub struct FerroSchemUi {
     pub web_sim: Option<WebSimConfig>,
     pub python_runner: PythonRunnerUiState,
     pub script_console: ScriptConsoleUiState,
+    /// The Digital panel: Verilog and VHDL sources and their runs.
+    pub digital: DigitalUiState,
     pub waveform_ui: WaveformUiState,
     /// Saved waveform views per design path (phase 8), kept in the app's settings.
     pub waveform_views:
@@ -336,6 +339,7 @@ impl FerroSchemUi {
             web_sim: None,
             python_runner: PythonRunnerUiState::default(),
             script_console: ScriptConsoleUiState::default(),
+            digital: DigitalUiState::default(),
             waveform_ui: WaveformUiState::default(),
             waveform_views: std::collections::BTreeMap::new(),
             recent_docs: Vec::new(),
@@ -481,7 +485,12 @@ impl FerroSchemUi {
     }
 
     /// Descend into a hierarchical subcircuit instance by name.
+    ///
+    /// A block made from a Verilog or VHDL module opens its source in the Digital tab.
     pub fn descend_hierarchy(&mut self, instance_name: &str) -> Result<(), String> {
+        if self.open_hdl_block_source(instance_name) {
+            return Ok(());
+        }
         self.session
             .execute("hier.descend", &json!({ "instance": instance_name }))
             .map_err(|e| e.to_string())?;
@@ -663,6 +672,10 @@ impl FerroSchemUi {
                     .get("diagnostics")
                     .and_then(Value::as_array)
                     .map_or(0, Vec::len);
+                self.netlist_preview.converter_count = val
+                    .pointer("/cosim/bridges")
+                    .and_then(Value::as_array)
+                    .map_or(0, Vec::len);
                 self.netlist_preview.is_error = false;
             }
             Err(err) => {
@@ -673,6 +686,7 @@ impl FerroSchemUi {
                 ));
                 self.netlist_preview.unit_count = 0;
                 self.netlist_preview.diagnostic_count = 0;
+                self.netlist_preview.converter_count = 0;
                 self.netlist_preview.is_error = true;
             }
         }

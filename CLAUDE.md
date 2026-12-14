@@ -53,7 +53,7 @@ with `SPDX-License-Identifier: GPL-3.0-or-later`. Not affiliated with xschem or 
   `crates/files` (safe file replacement for the native hosts), `crates/layout-view` (GDSII, Magic and
   KLayout readers).
 - L1 `crates/format` (xschem and native readers/writers), `crates/netlist`, `crates/render`;
-  also `crates/sim`, `crates/script`, `crates/verify` (DRC, LVS and extraction runs).
+  also `crates/sim`, `crates/script`, `crates/verify` (DRC, LVS and extraction runs), `crates/hdl` (Verilog and VHDL headers and digital runs).
 - L2 `crates/engine`: `Session`, the command registry (`commands/registry.rs`) and dispatch
   (`lib.rs`), history/undo, hierarchy (`documents/sheet.rs`), requests for the app such as a layout
   reset (`commands/host.rs`).

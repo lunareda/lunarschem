@@ -25,12 +25,18 @@ pub(crate) fn show_top_sim(
     let (Some(run_tool), Some(setup_tool)) = (tool("sim.run"), tool("sim.setup")) else {
         return;
     };
-    if !run_tool.applies(ui_state.session.document.as_schematic().is_some()) {
+    let digital = ui_state.digital_tab_active();
+    if !digital && !run_tool.applies(ui_state.session.document.as_schematic().is_some()) {
         return;
     }
     let ctx = ui.ctx().clone();
 
-    if let Some((text, color, tip)) = status_text(&ui_state.sim_ui.status, theme, compact) {
+    let status = if digital {
+        None
+    } else {
+        status_text(&ui_state.sim_ui.status, theme, compact)
+    };
+    if let Some((text, color, tip)) = status {
         let chip = ui
             .add(
                 egui::Label::new(RichText::new(text).small().color(color))
@@ -44,10 +50,16 @@ pub(crate) fn show_top_sim(
         layout.register_rect("top.sim.status", chip.rect);
     }
 
-    let running = matches!(ui_state.sim_ui.status, SimRunStatus::Running { .. });
+    let running = if digital {
+        ui_state.digital.is_running()
+    } else {
+        matches!(ui_state.sim_ui.status, SimRunStatus::Running { .. })
+    };
     let state = enabled(ui_state, run_tool);
     let (icon, name) = if running {
         (IconId::Stop, "Stop".to_owned())
+    } else if digital {
+        (IconId::Play, run_tool.tooltip("Run the testbench"))
     } else {
         (IconId::Play, run_tool.tooltip("Run simulation"))
     };

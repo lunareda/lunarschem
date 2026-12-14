@@ -82,6 +82,7 @@ fn project_sim_config_and_osdi_libs_propagate_to_prepare_and_sim_request()
                 exit_code: 0,
                 duration_ms: 1,
                 simulator_version: Some("capture".to_owned()),
+                digital_vcd: None,
             })
         }
     }

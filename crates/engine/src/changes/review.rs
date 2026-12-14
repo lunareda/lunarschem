@@ -89,6 +89,7 @@ pub(crate) fn parse_batch_steps(
                 | "layout.load"
                 | "layout.close"
         ) || cmd_id.starts_with("verify.")
+            || (cmd_id.starts_with("hdl.") && cmd_id != "hdl.sim.status")
             || (!allow_library
                 && matches!(
                     cmd_id,

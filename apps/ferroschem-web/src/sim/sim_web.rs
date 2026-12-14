@@ -7,9 +7,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::{Arc, Mutex};
 
-use ferroschem_ui_egui::{FerroSchemUi, SimDelivery, WebSimBackendMode};
+use ferroschem_ui_egui::{CosimPlan, FerroSchemUi, SimDelivery, WebSimBackendMode};
 
 use crate::library_web::WebLibraryHost;
+
+mod hdl;
+pub use hdl::{BLOCKS_NEED_BRIDGE, RunIds, parse_bridge_hdl_output};
 
 /// Default loopback endpoint for `ferroschem-cli sim-bridge`.
 pub const DEFAULT_SIM_BRIDGE_URL: &str = "http://127.0.0.1:17410";
@@ -96,6 +99,9 @@ pub struct WebSimRunRequest {
     pub timeout_ms: u64,
     pub model_files: Vec<(String, String)>,
     pub spiceinit: Option<String>,
+    /// The Verilog and VHDL blocks for the bridge to build (`{ jobs, digital_nodes }` as
+    /// JSON), when the deck has any.
+    pub cosim_json: Option<String>,
 }
 
 /// Outbound Web simulation action consumed by `sim_web_wasm` or a host test dispatcher.
@@ -112,6 +118,16 @@ pub enum WebSimAction {
     },
     CancelRun {
         run_id: u64,
+    },
+    /// A Verilog or VHDL check (`lint`) or run on the Local Bridge.
+    RunBridgeHdl {
+        run_id: u64,
+        tab_id: u64,
+        lint: bool,
+        /// The `HdlRequest` as JSON.
+        request_json: String,
+        bridge_url: String,
+        token: String,
     },
 }
 
@@ -136,6 +152,18 @@ impl fmt::Debug for WebSimAction {
             Self::CancelRun { run_id } => {
                 f.debug_struct("CancelRun").field("run_id", run_id).finish()
             }
+            Self::RunBridgeHdl {
+                run_id,
+                lint,
+                bridge_url,
+                ..
+            } => f
+                .debug_struct("RunBridgeHdl")
+                .field("run_id", run_id)
+                .field("lint", lint)
+                .field("bridge_url", bridge_url)
+                .field("token", &"[REDACTED]")
+                .finish(),
         }
     }
 }
@@ -157,6 +185,13 @@ pub enum WebSimEvent {
         outcome: Result<SimDelivery, String>,
     },
     BridgeHealth(Result<BridgeHealthInfo, String>),
+    /// A Verilog or VHDL check or run finished on the Local Bridge.
+    HdlFinished {
+        run_id: u64,
+        tab_id: u64,
+        lint: bool,
+        outcome: Result<ferroschem_hdl::HdlOutput, String>,
+    },
 }
 
 #[derive(Debug, Default)]
@@ -267,6 +302,32 @@ impl WebSimHost {
         spiceinit: Option<String>,
         spiceinit_wasm: Option<String>,
     ) {
+        self.dispatch_run_with_blocks(
+            ui,
+            library,
+            RunIds { run_id, tab_id },
+            deck,
+            timeout_ms,
+            (spiceinit, spiceinit_wasm),
+            None,
+        );
+    }
+
+    /// As [`Self::dispatch_run`], for a deck that may hold Verilog and VHDL blocks. Blocks are
+    /// built by the Local Bridge; the in-browser ngspice cannot run them.
+    #[allow(clippy::too_many_arguments)]
+    pub fn dispatch_run_with_blocks(
+        &mut self,
+        ui: &mut FerroSchemUi,
+        library: &WebLibraryHost,
+        ids: RunIds,
+        deck: String,
+        timeout_ms: u64,
+        (spiceinit, spiceinit_wasm): (Option<String>, Option<String>),
+        cosim: Option<Box<CosimPlan>>,
+    ) {
+        let RunIds { run_id, tab_id } = ids;
+        let cosim_json = cosim.and_then(|plan| serde_json::to_string(&plan).ok());
         let (mode, bridge_url, bridge_token) = match ui.web_sim.as_ref() {
             Some(cfg) => (cfg.mode, cfg.bridge_url.clone(), cfg.bridge_token.clone()),
             None => (
@@ -316,10 +377,14 @@ impl WebSimHost {
                         timeout_ms,
                         model_files,
                         spiceinit,
+                        cosim_json,
                     },
                     bridge_url: clean_url,
                     token: bridge_token.trim().to_owned(),
                 });
+            }
+            WebSimBackendMode::InBrowserWasm if cosim_json.is_some() => {
+                ui.deliver_sim_result(run_id, tab_id, Err(BLOCKS_NEED_BRIDGE.to_owned()));
             }
             WebSimBackendMode::InBrowserWasm => {
                 let model_files = library.model_files_snapshot();
@@ -331,6 +396,7 @@ impl WebSimHost {
                     timeout_ms,
                     model_files,
                     spiceinit: spiceinit_wasm,
+                    cosim_json: None,
                 }));
             }
         }
@@ -383,6 +449,17 @@ impl WebSimHost {
                 WebSimAction::CheckBridgeHealth { .. } => WebSimEvent::BridgeHealth(Err(
                     "Local Bridge health check requires wasm32 target".to_owned(),
                 )),
+                WebSimAction::RunBridgeHdl {
+                    run_id,
+                    tab_id,
+                    lint,
+                    ..
+                } => WebSimEvent::HdlFinished {
+                    run_id,
+                    tab_id,
+                    lint,
+                    outcome: Err("Local Bridge requests require wasm32 target".to_owned()),
+                },
                 WebSimAction::CancelRun { .. } => return,
             };
             self.channel.push_event(event);
@@ -391,6 +468,7 @@ impl WebSimHost {
 
     /// Drain completed simulation and health-check events into `ui`.
     pub fn pump_events(&mut self, ui: &mut FerroSchemUi) -> usize {
+        ui.set_digital_runs_available(self.bridge_ready(ui).is_ok());
         let events = self.channel.drain_events();
         let mut applied = 0usize;
         for ev in events {
@@ -424,6 +502,18 @@ impl WebSimHost {
                             ui.deliver_sim_bridge_health(Err(err));
                         }
                     }
+                    applied = applied.saturating_add(1);
+                }
+                WebSimEvent::HdlFinished {
+                    run_id,
+                    tab_id,
+                    lint,
+                    outcome,
+                } => {
+                    if self.cancelled_runs.remove(&run_id) {
+                        continue;
+                    }
+                    ui.deliver_hdl_result(run_id, tab_id, lint, outcome);
                     applied = applied.saturating_add(1);
                 }
             }

@@ -73,6 +73,13 @@ pub use review::{BatchStep, MAX_STAGED_PROPOSALS, StagedProposal};
 pub use search::FindMatch;
 pub use selection::{SelectionMode, SelectionSet};
 pub use sim::describe_connectivity;
+pub use simulation::cosim::{
+    build_cosim_deck, finish_cosim_deck, logic_family, merge_digital_waveform,
+};
+pub use simulation::hdl_schematic::HdlBlock;
+pub use simulation::one_way::{
+    MAX_ONE_WAY_POINTS, MAX_ONE_WAY_SOURCES, OneWayReport, one_way_deck,
+};
 pub use simulation::wave_load::{MAX_WAVE_FILE_BYTES, WaveFormat};
 
 #[derive(Debug, thiserror::Error)]
@@ -95,6 +102,8 @@ pub enum EngineError {
     Verify(#[from] ferroschem_verify::VerifyError),
     #[error("waveform error: {0}")]
     Waveform(#[from] ferrowave::WaveformError),
+    #[error("HDL: {0}")]
+    Hdl(#[from] ferroschem_hdl::HdlError),
     #[error("cannot read the waveform file: {0}")]
     WaveFile(String),
 }
@@ -138,6 +147,8 @@ pub struct Session {
     sim_corners: Vec<CornerSpec>,
     sim_dataset: Option<WaveformDataset>,
     sim_last_deck: Option<String>,
+    /// What the SPICE netlister did for the HDL blocks of the last prepared deck.
+    sim_cosim: ferroschem_netlist::CosimReport,
     sim_last_log: Option<String>,
     sim_last_raw_bytes: Option<Vec<u8>>,
     sim_document_revision: Option<u64>,
@@ -152,6 +163,14 @@ pub struct Session {
     layout_netlist: Option<String>,
     /// Work left for the host, such as a layout reset (`host.rs`).
     host_requests: Vec<HostRequest>,
+    /// The digital simulators `hdl.*` runs (`simulation/hdl_run.rs`).
+    hdl_backends: Vec<Arc<dyn ferroschem_hdl::HdlBackend>>,
+    /// Set from another thread to stop the running `hdl.*` command.
+    hdl_cancel: Arc<std::sync::atomic::AtomicBool>,
+    hdl_last_run: Option<Value>,
+    /// The waveform of the last testbench run, which a one-way analog run replays.
+    hdl_last_wave: Option<WaveformDataset>,
+    hdl_last_log: Option<String>,
 }
 
 impl Default for Session {
@@ -199,6 +218,7 @@ impl Default for Session {
             sim_corners: Vec::new(),
             sim_dataset: None,
             sim_last_deck: None,
+            sim_cosim: ferroschem_netlist::CosimReport::default(),
             sim_last_log: None,
             sim_last_raw_bytes: None,
             sim_document_revision: None,
@@ -210,6 +230,11 @@ impl Default for Session {
             verify_log: None,
             layout_netlist: None,
             host_requests: Vec::new(),
+            hdl_backends: Vec::new(),
+            hdl_cancel: Arc::default(),
+            hdl_last_run: None,
+            hdl_last_wave: None,
+            hdl_last_log: None,
         }
     }
 }
@@ -723,6 +748,7 @@ impl Session {
             "net.highlight.remove" => self.cmd_net_highlight_remove(params),
             "net.highlight.clear" => Ok(self.cmd_net_highlight_clear()),
             "net.highlight.list" => Ok(self.cmd_net_highlight_list()),
+            "net.highlight.boundary" => self.cmd_net_highlight_boundary(),
             "netlist.spice" => self.cmd_netlist_spice(params),
             "netlist.verilog" => self.cmd_netlist_verilog(params),
             "netlist.vhdl" => self.cmd_netlist_vhdl(params),
@@ -782,6 +808,7 @@ impl Session {
             "script.eval" => self.cmd_script_eval(params),
             id if id.starts_with("layout.") => self.execute_layout(id, params),
             id if id.starts_with("verify.") => self.execute_verify(id, params),
+            id if id.starts_with("hdl.") => self.execute_hdl(id, params),
             other => Err(EngineError::UnknownCommand(other.to_owned())),
         }
     }

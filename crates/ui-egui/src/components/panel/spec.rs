@@ -340,6 +340,44 @@ pub const SIM_SETUP: PanelSpec = PanelSpec {
     placement_aliases: &[],
 };
 
+/// Verilog and VHDL sources, their run settings and what the simulator reported.
+pub const DIGITAL: PanelSpec = PanelSpec {
+    id: PanelId::Digital,
+    window_title: "Digital Sources",
+    header_title: "Digital",
+    short_title: "Digital",
+    icon: IconId::FileText,
+    id_prefix: "digital",
+    window_id: "floating_digital",
+    collapsed_window_id: "floating_digital_collapsed",
+    close_shortcut: None,
+    expand_tooltip: "Expand Digital Sources",
+    min_size: Vec2::new(360.0, 300.0),
+    default_size: Vec2::new(720.0, 560.0),
+    anchor: PanelAnchor::BottomCenter {
+        height_fraction_percent: 60,
+    },
+    requires_schematic: false,
+    default_placement: PanelPlacement::FullTab,
+    closable: true,
+    side: None,
+    allowed: ANY_PLACEMENT,
+    dock_side: DockSize {
+        default: 520.0,
+        min: 360.0,
+    },
+    dock_bottom: DockSize {
+        default: 360.0,
+        min: 260.0,
+    },
+    floats_over_tabs: true,
+    scale_default_with_font: false,
+    pinnable: false,
+    window_alias: None,
+    close_alias: None,
+    placement_aliases: &[],
+};
+
 pub const ASSISTANT: PanelSpec = PanelSpec {
     id: PanelId::Assistant,
     window_title: "AI Assistant",
@@ -469,5 +507,6 @@ pub const fn spec(id: PanelId) -> &'static PanelSpec {
         PanelId::FindReplace => &FIND,
         PanelId::SimSetup => &SIM_SETUP,
         PanelId::Assistant => &ASSISTANT,
+        PanelId::Digital => &DIGITAL,
     }
 }

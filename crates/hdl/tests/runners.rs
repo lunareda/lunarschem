@@ -1,0 +1,317 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Digital runs with the simulators on this machine. Each test skips a simulator that is not
+//! installed, so the suite passes without them, as the live ngspice tests do.
+#![cfg(not(target_arch = "wasm32"))]
+
+use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
+
+use ferroschem_hdl::native::{GhdlBackend, IcarusBackend, VerilatorBackend, collect_project_files};
+use ferroschem_hdl::{
+    DumpFormat, HdlBackend, HdlError, HdlFile, HdlRequest, Severity, Simulator,
+    check_untrusted_code, glob_match,
+};
+
+const COUNTER_V: &str = include_str!("fixtures/counter.v");
+const TB_V: &str = include_str!("fixtures/tb_counter.v");
+const COUNTER_VHD: &str = include_str!("fixtures/counter.vhd");
+const TB_VHD: &str = include_str!("fixtures/tb_counter.vhd");
+
+fn scratch(name: &str) -> PathBuf {
+    let dir =
+        std::env::temp_dir().join(format!("ferroschem-hdl-test-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    dir
+}
+
+/// The backends whose program answers, each with a private cache folder.
+fn available(cache: &std::path::Path) -> Vec<Box<dyn HdlBackend>> {
+    let all: Vec<Box<dyn HdlBackend>> = vec![
+        Box::new(IcarusBackend {
+            cache: Some(cache.join("icarus")),
+            ..IcarusBackend::default()
+        }),
+        Box::new(VerilatorBackend {
+            cache: Some(cache.join("verilator")),
+            ..VerilatorBackend::default()
+        }),
+        Box::new(GhdlBackend::default()),
+    ];
+    all.into_iter()
+        .filter(|b| match b.version() {
+            Ok(_) => true,
+            Err(e) => {
+                eprintln!("skipping {}: {e}", b.simulator().id());
+                false
+            }
+        })
+        .collect()
+}
+
+fn file(path: &str, text: &str) -> HdlFile {
+    HdlFile {
+        path: path.into(),
+        text: text.into(),
+    }
+}
+
+fn counter_request(simulator: Simulator) -> HdlRequest {
+    let mut request = HdlRequest::new(simulator);
+    let (dut, tb, ext) = match simulator {
+        Simulator::Ghdl => (COUNTER_VHD, TB_VHD, "vhd"),
+        _ => (COUNTER_V, TB_V, "v"),
+    };
+    request.files = vec![
+        file(&format!("rtl/counter.{ext}"), dut),
+        file(&format!("tb/tb_counter.{ext}"), tb),
+    ];
+    request.sources = request.files.iter().map(|f| f.path.clone()).collect();
+    request.top = Some("tb_counter".into());
+    request.dump = DumpFormat::Vcd;
+    request.timeout_ms = 300_000;
+    request
+}
+
+#[test]
+fn counter_testbench_runs_with_each_simulator_found() -> Result<(), HdlError> {
+    let cache = scratch("cache");
+    let never = AtomicBool::new(false);
+    for backend in available(&cache) {
+        let sim = backend.simulator();
+        let request = counter_request(sim);
+        let out = backend.run(&request, &never)?;
+        assert!(out.ok, "{} run failed:\n{}", sim.id(), out.log);
+        assert_eq!(out.dump_format, Some(DumpFormat::Vcd), "{}", sim.id());
+        let vcd = String::from_utf8_lossy(&out.dump_bytes);
+        assert!(
+            vcd.contains("$var") && vcd.contains(" q"),
+            "{} dump:\n{vcd}",
+            sim.id()
+        );
+        // The count of ten is printed by the Verilog testbench; the VHDL one reports done.
+        let expect = if sim == Simulator::Ghdl {
+            "done"
+        } else {
+            "q=10"
+        };
+        assert!(out.log.contains(expect), "{} log:\n{}", sim.id(), out.log);
+
+        let lint = backend.lint(&request, &never)?;
+        assert!(lint.ok, "{} lint:\n{}", sim.id(), lint.log);
+        if sim != Simulator::Ghdl {
+            let again = backend.run(&request, &never)?;
+            assert!(
+                again.ok && again.cache_hit,
+                "{} second run should reuse the build",
+                sim.id()
+            );
+        }
+    }
+    let _ = std::fs::remove_dir_all(&cache);
+    Ok(())
+}
+
+#[test]
+fn a_syntax_error_comes_back_with_its_file_and_line() -> Result<(), HdlError> {
+    let cache = scratch("cache-bad");
+    let never = AtomicBool::new(false);
+    for backend in available(&cache) {
+        let sim = backend.simulator();
+        let (path, text) = match sim {
+            Simulator::Ghdl => ("rtl/bad.vhd", "entity bad is\nend bad\n"),
+            _ => ("rtl/bad.v", "module bad;\n  wire x\nendmodule\n"),
+        };
+        let mut request = HdlRequest::new(sim);
+        request.files = vec![file(path, text)];
+        request.sources = vec![path.into()];
+        let out = backend.lint(&request, &never)?;
+        assert!(!out.ok, "{} accepted a broken file", sim.id());
+        let error = out
+            .diagnostics
+            .iter()
+            .find(|d| d.severity == Severity::Error);
+        let error = error
+            .ok_or_else(|| HdlError::Run(format!("{}: no error in\n{}", sim.id(), out.log)))?;
+        assert_eq!(error.file.as_deref(), Some(path), "{}", sim.id());
+        assert!(matches!(error.line, Some(2 | 3)), "{}: {error:?}", sim.id());
+    }
+    Ok(())
+}
+
+#[test]
+fn runaway_runs_stop_at_the_time_limit_and_the_waveform_cap() -> Result<(), HdlError> {
+    let backend = IcarusBackend::default();
+    if let Err(e) = backend.version() {
+        eprintln!("skipping: {e}");
+        return Ok(());
+    }
+    let never = AtomicBool::new(false);
+    let endless = "`timescale 1ns/1ps\nmodule tb; reg x = 0; always #1 x = ~x; endmodule\n";
+    let mut request = HdlRequest::new(Simulator::Icarus);
+    request.files = vec![file("tb.v", endless)];
+    request.sources = vec!["tb.v".into()];
+    request.top = Some("tb".into());
+    request.dump = DumpFormat::Vcd;
+
+    request.timeout_ms = 1500;
+    request.max_dump_bytes = 1 << 40; // effectively no cap: the clock must stop it
+    let out = backend.run(&request, &never)?;
+    let stop = out.stop.unwrap_or_default();
+    assert!(!out.ok && stop.contains("time limit"), "{stop}");
+    assert!(out.dump_bytes.is_empty());
+
+    request.timeout_ms = 60_000;
+    request.max_dump_bytes = 64 * 1024;
+    let out = backend.run(&request, &never)?;
+    let stop = out.stop.unwrap_or_default();
+    assert!(!out.ok && stop.contains("waveform"), "{stop}");
+    Ok(())
+}
+
+#[test]
+fn code_that_reaches_outside_the_run_is_refused_unless_trusted() {
+    let refused = [
+        ("a.v", "module a; initial $system(\"rm -rf ~\"); endmodule"),
+        (
+            "a.sv",
+            "module a; import \"DPI-C\" function int system(input string c); endmodule",
+        ),
+        (
+            "a.v",
+            "module a; reg [7:0] m [0:3]; initial $readmemh(\"/etc/passwd\", m); endmodule",
+        ),
+        (
+            "a.v",
+            "module a; integer f; initial f = $fopen(\"../../x.txt\", \"w\"); endmodule",
+        ),
+        (
+            "a.vhd",
+            "package p is function s(c: string) return integer;\n attribute foreign of s : function is \"VHPIDIRECT system\"; end p;",
+        ),
+    ];
+    for (path, text) in refused {
+        assert!(
+            matches!(check_untrusted_code(path, text), Err(HdlError::Invalid(_))),
+            "{text}"
+        );
+    }
+    let fine = [
+        (
+            "a.v",
+            "// $system(\"x\") in a comment\nmodule a; initial $readmemh(\"data/rom.hex\", m); initial $display(\"/ok\"); endmodule",
+        ),
+        (
+            "a.vhd",
+            "-- attribute foreign\nentity a is end a; architecture r of a is begin assert false report \"a/b\"; end r;",
+        ),
+    ];
+    for (path, text) in fine {
+        assert!(check_untrusted_code(path, text).is_ok(), "{text}");
+    }
+
+    let mut request = HdlRequest::new(Simulator::Icarus);
+    request.files = vec![file(
+        "a.v",
+        "module a; initial $system(\"date\"); endmodule",
+    )];
+    request.sources = vec!["a.v".into()];
+    assert!(request.validate().is_err());
+    request.trusted = true;
+    assert!(request.validate().is_ok());
+    request.files = vec![file("../a.v", "module a; endmodule")];
+    request.sources = vec!["../a.v".into()];
+    assert!(request.validate().is_err(), "a path outside the project");
+    request.files = vec![file("a.vhd", "entity a is end a;")];
+    request.sources = vec!["a.vhd".into()];
+    assert!(
+        matches!(request.validate(), Err(HdlError::NotSupported(_))),
+        "VHDL with Icarus"
+    );
+}
+
+#[test]
+fn project_files_are_gathered_by_pattern_and_stay_inside_the_project() -> Result<(), HdlError> {
+    assert!(glob_match("rtl/**/*.v", "rtl/a/b/c.v") && glob_match("rtl/**/*.v", "rtl/c.v"));
+    assert!(!glob_match("rtl/*.v", "rtl/a/c.v") && glob_match("tb_?.sv", "tb_1.sv"));
+
+    let root = scratch("project");
+    let write = |rel: &str, text: &str| {
+        let path = root.join(rel);
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(path, text);
+    };
+    write("rtl/counter.v", COUNTER_V);
+    write("rtl/defs.vh", "`define W 4\n");
+    write("tb/tb_counter.v", TB_V);
+    write("data/rom.hex", "00\n01\n");
+    write(".git/x.v", "module hidden; endmodule\n");
+    write("notes.txt", "not hdl");
+
+    let patterns = vec![
+        "rtl/*.v".to_owned(),
+        "tb/*.v".to_owned(),
+        "**/*.v".to_owned(),
+    ];
+    let found = collect_project_files(&root, &patterns, &[], &["data/*.hex".to_owned()])?;
+    assert_eq!(found.sources, vec!["rtl/counter.v", "tb/tb_counter.v"]);
+    let paths: Vec<&str> = found.files.iter().map(|f| f.path.as_str()).collect();
+    assert!(
+        paths.contains(&"rtl/defs.vh") && paths.contains(&"data/rom.hex"),
+        "{paths:?}"
+    );
+    assert!(!paths.iter().any(|p| p.starts_with(".git")), "{paths:?}");
+
+    #[cfg(unix)]
+    {
+        let outside = scratch("outside");
+        let _ = std::fs::create_dir_all(&outside);
+        let _ = std::fs::write(outside.join("secret.v"), "module secret; endmodule\n");
+        let _ = std::os::unix::fs::symlink(outside.join("secret.v"), root.join("rtl/link.v"));
+        let refused = collect_project_files(&root, &["rtl/*.v".to_owned()], &[], &[]);
+        assert!(
+            matches!(refused, Err(HdlError::Invalid(_))),
+            "a link out of the project"
+        );
+        let _ = std::fs::remove_dir_all(&outside);
+    }
+    let _ = std::fs::remove_dir_all(&root);
+    Ok(())
+}
+
+/// A Verilog block builds once into a library for ngspice's `d_cosim` model, and the second
+/// build comes from the cache. Skipped when Verilator or ngspice's `vlnggen` is missing.
+#[test]
+fn a_verilog_block_builds_for_cosimulation_and_is_cached() -> Result<(), HdlError> {
+    let cache = scratch("cosim-cache");
+    let backend = VerilatorBackend {
+        cache: Some(cache.clone()),
+        ..VerilatorBackend::default()
+    };
+    if let Err(e) = backend.cosim_support() {
+        eprintln!("skipping the block build: {e}");
+        return Ok(());
+    }
+    let never = AtomicBool::new(false);
+    let mut request = HdlRequest::new(Simulator::Verilator);
+    request.files = vec![file("rtl/counter.v", COUNTER_V)];
+    request.sources = vec!["rtl/counter.v".into()];
+    request.top = Some("counter".into());
+    request.timeout_ms = 300_000;
+    let first = backend.build_cosim(&request, &never)?;
+    assert!(!first.cache_hit);
+    assert!(
+        first.model_params.starts_with("simulation=\""),
+        "{}",
+        first.model_params
+    );
+    let lib = first.files.first().cloned().unwrap_or_default();
+    assert!(std::path::Path::new(&lib).is_file(), "{lib}");
+    assert!(lib.starts_with(&*cache.to_string_lossy()), "{lib}");
+    let second = backend.build_cosim(&request, &never)?;
+    assert!(second.cache_hit);
+    assert_eq!(second.model_params, first.model_params);
+    let _ = std::fs::remove_dir_all(&cache);
+    Ok(())
+}

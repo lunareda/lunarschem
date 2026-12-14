@@ -211,7 +211,10 @@ pub fn collect_vhdl_signals(
         let clean_value = attrs.value.filter(|v| !v.trim().is_empty());
 
         if net.is_unnamed {
-            let base = net.name.strip_prefix('#').unwrap_or(&net.name).to_owned();
+            // An auto-named bus net carries its range in the name (`net1[3:0]`);
+            // the declaration gives the range as the type, so keep only the base.
+            let stripped = net.name.strip_prefix('#').unwrap_or(&net.name);
+            let base = split_bus_name(stripped).0.to_owned();
             if port_bases.contains(&base) {
                 continue;
             }

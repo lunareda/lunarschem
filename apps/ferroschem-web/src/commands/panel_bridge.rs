@@ -45,6 +45,7 @@ const fn panel_slug(id: PanelId) -> &'static str {
         PanelId::FindReplace => "find",
         PanelId::SimSetup => "sim_setup",
         PanelId::Assistant => "assistant",
+        PanelId::Digital => "digital",
     }
 }
 

@@ -20,6 +20,14 @@ const PRECACHE_URLS = [
   "./sim/ngspice_worker.js",
   "./sim/ngspice.js",
   "./sim/ngspice.wasm",
+  "./sim/codemodels/codemodels.json",
+  "./sim/codemodels/spice2poly.cm",
+  "./sim/codemodels/digital.cm",
+  "./sim/codemodels/analog.cm",
+  "./sim/codemodels/xtradev.cm",
+  "./sim/codemodels/xtraevt.cm",
+  "./sim/codemodels/table.cm",
+  "./sim/codemodels/tlines.cm",
 ];
 
 self.addEventListener("install", (event) => {

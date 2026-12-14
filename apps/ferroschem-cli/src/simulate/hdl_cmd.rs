@@ -1,0 +1,249 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! `ferroschem-cli hdl`: list, check and run a project's Verilog and VHDL, and make
+//! schematic symbols from its modules.
+//!
+//! The project folder is the current one unless `--project` names another; its
+//! `ferroschem.toml` gives the `[digital]` settings, and flags add to or replace them.
+//! `--schematic` compiles a schematic's netlist with the sources, so blocks placed from
+//! modules run as they are wired.
+//! Exit codes, for scripts: 0 clean, 1 error, 2 problems in the design or a stopped run.
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use ferroschem_engine::Session;
+use ferroschem_hdl::native::native_backends;
+use serde_json::{Map, Value, json};
+
+use crate::assets::write_file_with_dirs;
+use crate::checks::verify_cmd::{finish, list, print_json, text};
+use crate::flags::Flags;
+
+const SOURCE_FLAGS: &[&str] = &[
+    "project",
+    "source",
+    "include",
+    "data",
+    "define",
+    "schematic",
+];
+const RUN_FLAGS: &[&str] = &[
+    "simulator",
+    "top",
+    "standard",
+    "vhdl-standard",
+    "dump",
+    "end",
+    "timeout",
+    "max-dump-bytes",
+    "log",
+];
+
+pub(crate) fn run_hdl(args: &[String]) -> ExitCode {
+    match args.first().map(String::as_str) {
+        Some("sources") => finish(sources(args.get(1..).unwrap_or(&[])).map(|()| true)),
+        Some("lint") => finish(lint_or_sim(args.get(1..).unwrap_or(&[]), false)),
+        Some("sim") => finish(lint_or_sim(args.get(1..).unwrap_or(&[]), true)),
+        Some("symbol") => finish(symbol(args.get(1..).unwrap_or(&[])).map(|()| true)),
+        _ => finish(Err(
+            "use `hdl sources`, `hdl lint`, `hdl sim` or `hdl symbol`; see `ferroschem-cli help`"
+                .to_owned(),
+        )),
+    }
+}
+
+/// A session with the simulators attached and the project's `ferroschem.toml` loaded, and
+/// the parameters that point at the project's sources.
+fn open_project(flags: &Flags) -> Result<(Session, Map<String, Value>), String> {
+    let dir = flags.one("project").unwrap_or(".");
+    let schematic = flags.one("schematic");
+    let mut session = match schematic {
+        // The schematic brings its symbols and its project's start-up files.
+        Some(file) => crate::assets::open_session_from_file(Path::new(file), &[], &[])?.0,
+        None => Session::new(),
+    };
+    session.set_hdl_backends(native_backends());
+    let toml = Path::new(dir).join("ferroschem.toml");
+    if schematic.is_none() && toml.is_file() {
+        let text = std::fs::read_to_string(&toml)
+            .map_err(|e| format!("cannot read {}: {e}", toml.display()))?;
+        session
+            .execute(
+                "project.config.load_toml",
+                &json!({ "text": text, "source": toml.to_string_lossy() }),
+            )
+            .map_err(|e| e.to_string())?;
+    }
+    let mut params = Map::new();
+    params.insert("project_dir".to_owned(), Value::from(dir));
+    if schematic.is_some() {
+        params.insert("schematic".to_owned(), Value::Bool(true));
+    }
+    // Files named on the command line count as patterns, before any `--source`.
+    let sources: Vec<&String> = flags.positional.iter().chain(flags.all("source")).collect();
+    if !sources.is_empty() {
+        params.insert("sources".to_owned(), json!(sources));
+    }
+    if !flags.all("include").is_empty() {
+        params.insert("include_dirs".to_owned(), json!(flags.all("include")));
+    }
+    if !flags.all("data").is_empty() {
+        params.insert("data".to_owned(), json!(flags.all("data")));
+    }
+    let mut defines = Map::new();
+    for define in flags.all("define") {
+        let (name, value) = define.split_once('=').unwrap_or((define.as_str(), "1"));
+        defines.insert(name.to_owned(), Value::from(value));
+    }
+    if !defines.is_empty() {
+        params.insert("defines".to_owned(), Value::Object(defines));
+    }
+    Ok((session, params))
+}
+
+fn sources(args: &[String]) -> Result<(), String> {
+    let flags = Flags::parse(args, SOURCE_FLAGS, &["json"])?;
+    let (mut session, params) = open_project(&flags)?;
+    let listed = session
+        .execute("hdl.sources.list", &Value::Object(params))
+        .map_err(|e| e.to_string())?;
+    if flags.has("json") {
+        return print_json(&listed);
+    }
+    for source in list(&listed, "sources") {
+        let error = text(source, "error");
+        if !error.is_empty() {
+            println!("{}  (cannot read: {error})", text(source, "path"));
+            continue;
+        }
+        let modules: Vec<String> = list(source, "modules")
+            .map(|m| {
+                let mark = if m["testbench"] == true {
+                    " (testbench)"
+                } else {
+                    ""
+                };
+                format!("{}{mark}", text(m, "name"))
+            })
+            .collect();
+        println!("{}: {}", text(source, "path"), modules.join(", "));
+    }
+    Ok(())
+}
+
+/// Write a symbol made from a module's ports, beside the sources unless `--out` says
+/// where. An existing file is kept unless `--force` is given.
+fn symbol(args: &[String]) -> Result<(), String> {
+    let with_value: Vec<&str> = SOURCE_FLAGS
+        .iter()
+        .chain(&["module", "out"])
+        .copied()
+        .collect();
+    let flags = Flags::parse(args, &with_value, &["force", "json"])?;
+    let module = flags
+        .one("module")
+        .ok_or("`hdl symbol` needs `--module <name>`")?;
+    let (mut session, mut params) = open_project(&flags)?;
+    params.remove("schematic");
+    params.insert("module".to_owned(), Value::from(module));
+    params.insert("register".to_owned(), Value::Bool(false));
+    let made = session
+        .execute("hdl.symbol.generate", &Value::Object(params))
+        .map_err(|e| e.to_string())?;
+    let out = flags.one("out").map_or_else(
+        || Path::new(flags.one("project").unwrap_or(".")).join(text(&made, "file_name")),
+        PathBuf::from,
+    );
+    if out.exists() && !flags.has("force") {
+        return Err(format!(
+            "{} exists; pass --force to replace it",
+            out.display()
+        ));
+    }
+    write_file_with_dirs(&out, text(&made, "fsym").as_bytes())?;
+    if flags.has("json") {
+        let mut summary = made.clone();
+        if let Some(map) = summary.as_object_mut() {
+            map.remove("fsym");
+            map.insert("written".to_owned(), json!(out.to_string_lossy()));
+        }
+        return print_json(&summary);
+    }
+    println!(
+        "wrote {} for {} ({} pins)",
+        out.display(),
+        text(&made, "module"),
+        list(&made, "pins").count()
+    );
+    Ok(())
+}
+
+/// `Ok(true)` when the run or check finished with no errors.
+fn lint_or_sim(args: &[String], run: bool) -> Result<bool, String> {
+    let with_value: Vec<&str> = SOURCE_FLAGS.iter().chain(RUN_FLAGS).copied().collect();
+    let flags = Flags::parse(args, &with_value, &["trusted", "json"])?;
+    let (mut session, mut params) = open_project(&flags)?;
+    flags.copy_text(
+        &["simulator", "top", "standard", "vhdl-standard", "dump"],
+        &mut params,
+    );
+    if let Some(seconds) = flags.number("timeout")? {
+        params.insert("timeout_s".to_owned(), Value::from(seconds));
+    }
+    if let Some(seconds) = flags.number("end")? {
+        params.insert("end_time".to_owned(), Value::from(seconds));
+    }
+    if let Some(bytes) = flags.one("max-dump-bytes") {
+        let bytes: u64 = bytes
+            .parse()
+            .map_err(|_| "`--max-dump-bytes` needs a whole number")?;
+        params.insert("max_dump_bytes".to_owned(), Value::from(bytes));
+    }
+    if flags.has("trusted") {
+        params.insert("trusted".to_owned(), Value::Bool(true));
+    }
+    let command = if run { "hdl.sim.run" } else { "hdl.lint" };
+    let result = session
+        .execute(command, &Value::Object(params))
+        .map_err(|e| e.to_string())?;
+    if let (Some(file), Some(log)) = (flags.one("log"), session.hdl_log()) {
+        write_file_with_dirs(Path::new(file), log.as_bytes())?;
+    }
+    let ok = result["ok"] == true;
+    if flags.has("json") {
+        print_json(&result)?;
+        return Ok(ok);
+    }
+    for d in list(&result, "diagnostics") {
+        let place = match (d["file"].as_str(), d["line"].as_u64()) {
+            (Some(file), Some(line)) => format!("{file}:{line}: "),
+            (Some(file), None) => format!("{file}: "),
+            _ => String::new(),
+        };
+        eprintln!("{place}{}: {}", text(d, "severity"), text(d, "message"));
+    }
+    if let Some(stop) = result["stop"].as_str() {
+        eprintln!("stopped: {stop}");
+    }
+    let what = if run { "run" } else { "check" };
+    let verdict = if ok { "passed" } else { "failed" };
+    println!(
+        "{} {what} of {} {verdict} in {} ms ({} errors, {} warnings)",
+        text(&result, "simulator"),
+        result["top"].as_str().unwrap_or("the sources"),
+        result["duration_ms"],
+        result["errors"],
+        result["warnings"],
+    );
+    if run && let Some(plots) = result["loaded"]["plots"].as_array() {
+        let groups: usize = plots
+            .iter()
+            .filter_map(|p| p["digital"].as_array().map(Vec::len))
+            .sum();
+        println!(
+            "waveform: {} ({groups} scopes)",
+            text(&result, "dump_format")
+        );
+    }
+    Ok(ok)
+}

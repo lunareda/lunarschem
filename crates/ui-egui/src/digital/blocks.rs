@@ -1,0 +1,163 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Verilog and VHDL modules as schematic blocks: a symbol made from a module's
+//! header, Descend from a block to its source, and runs that compile the open
+//! schematic together with the Digital tab's files.
+
+use std::collections::BTreeMap;
+
+use ferroschem_engine::HdlBlock;
+use serde_json::{Value, json};
+
+use crate::app::FerroSchemUi;
+use crate::app::tabs::PlatformRequest;
+use crate::components::panel::PanelId;
+use crate::digital::state::DigitalRunStatus;
+
+impl FerroSchemUi {
+    /// The blocks on the open schematic that stand for Verilog or VHDL modules.
+    #[must_use]
+    pub fn hdl_blocks(&self) -> Vec<HdlBlock> {
+        self.session.schematic_hdl_blocks()
+    }
+
+    /// Whether a check or run compiles the open schematic too. Unless the user
+    /// chose, it does when the schematic has blocks.
+    #[must_use]
+    pub fn hdl_includes_schematic(&self) -> bool {
+        self.session.document.as_schematic().is_some()
+            && self
+                .digital
+                .include_schematic
+                .unwrap_or_else(|| !self.hdl_blocks().is_empty())
+    }
+
+    /// The module "Make Symbol" uses: the one chosen, or the first that is not a
+    /// testbench.
+    #[must_use]
+    pub fn hdl_symbol_module(&self) -> Option<String> {
+        let modules = &self.digital.modules;
+        self.digital
+            .symbol_module
+            .as_ref()
+            .filter(|chosen| modules.iter().any(|m| &m.name == *chosen))
+            .cloned()
+            .or_else(|| {
+                modules
+                    .iter()
+                    .find(|m| !m.testbench)
+                    .map(|m| m.name.clone())
+            })
+    }
+
+    /// Add `schematic: true` to run parameters when the schematic is compiled too.
+    pub(crate) fn with_schematic(&self, mut params: Value) -> Value {
+        if self.hdl_includes_schematic()
+            && let Some(map) = params.as_object_mut()
+        {
+            map.insert("schematic".to_owned(), json!(true));
+        }
+        params
+    }
+
+    /// Make a symbol from `module`'s header and start placing it on the schematic.
+    ///
+    /// The host saves `<module>.fsym` in the project folder; when there is none, or a
+    /// symbol of that name is already known, the desktop asks where and the web page
+    /// downloads it.
+    pub fn make_hdl_symbol(&mut self, module: &str) {
+        let file_name = ferroschem_hdl::hdl_symbol_file_name(module);
+        let known = {
+            use ferroschem_core::SymbolResolver;
+            self.session.resolver().resolve_symbol(&file_name).is_some()
+        };
+        let params = json!({ "files": self.digital.files_param(), "module": module });
+        let made = match self.session.execute("hdl.symbol.generate", &params) {
+            Ok(made) => made,
+            Err(e) => {
+                self.digital.status = DigitalRunStatus::Failed(e.to_string());
+                return;
+            }
+        };
+        let text = made["fsym"].as_str().unwrap_or("").to_owned();
+        let disk_path = if known || self.web_sim.is_some() {
+            None
+        } else {
+            self.project_folder()
+                .map(|dir| format!("{dir}/{file_name}"))
+        };
+        self.platform_requests.push(PlatformRequest::SaveHdlFile {
+            path: file_name.clone(),
+            disk_path,
+            text,
+        });
+        let placing = self.session.document.as_schematic().is_some();
+        let summary = if placing {
+            format!("Made {file_name}; click on the schematic to place it")
+        } else {
+            format!("Made {file_name}; open a schematic to place it")
+        };
+        self.digital.status = DigitalRunStatus::Finished { summary, ok: true };
+        if placing {
+            self.show_document_view();
+            self.activate_component_placement(&file_name, &BTreeMap::new());
+        }
+    }
+
+    /// When `instance` is a block made from a Verilog or VHDL module, show its source
+    /// in the Digital tab and return `true`; the host reads the file when it is not
+    /// open yet.
+    pub fn open_hdl_block_source(&mut self, instance: &str) -> bool {
+        let Some(block) = self
+            .hdl_blocks()
+            .into_iter()
+            .find(|b| b.instance == instance)
+        else {
+            return false;
+        };
+        self.open_panel(PanelId::Digital);
+        let line = block.line.unwrap_or(1);
+        let Some(source) = block.sources.first().cloned() else {
+            self.digital.status = DigitalRunStatus::Failed(format!(
+                "The symbol of {instance} names no source file for {}",
+                block.module
+            ));
+            return true;
+        };
+        if self.digital.reveal_line(&source, line) {
+            return true;
+        }
+        match self.project_folder() {
+            Some(dir) if self.web_sim.is_none() => {
+                self.digital.pending_reveal = Some((source, line));
+                let include_dirs = self.session.project_config().digital.include_dirs.clone();
+                self.platform_requests
+                    .push(PlatformRequest::LoadHdlProject {
+                        dir,
+                        sources: block.sources,
+                        include_dirs,
+                    });
+            }
+            _ => {
+                self.digital.status =
+                    DigitalRunStatus::Failed(format!("Open {source} here to see {}", block.module));
+            }
+        }
+        true
+    }
+
+    /// The selected instance, when it is the only thing selected and an HDL block.
+    #[must_use]
+    pub(crate) fn selected_hdl_block(&self) -> Option<String> {
+        let sch = self.session.document.as_schematic()?;
+        let selection = &self.session.selection;
+        if selection.len() != 1 {
+            return None;
+        }
+        let index = *selection.instances.first()?;
+        let name = sch.instances.get(index)?.instance_name()?;
+        self.hdl_blocks()
+            .iter()
+            .any(|b| b.instance == name)
+            .then(|| name.to_owned())
+    }
+}

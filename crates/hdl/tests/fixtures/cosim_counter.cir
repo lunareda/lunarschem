@@ -1,0 +1,23 @@
+* SPDX-License-Identifier: GPL-3.0-or-later
+* A clock and two controls go through single-threshold converters into a Verilog counter run
+* by d_cosim. Build counter.so first (see README.md). The last value of n should be 10.
+Vsig sig 0 SIN(0.9 0.9 100MEG)
+Vrst rst_a 0 PULSE(1.8 0 12n 1n 1n 1 2)
+Ven en_a 0 1.8
+A1 [sig rst_a en_a] [clk rst en] adc1
+.model adc1 adc_bridge(in_low=0.9 in_high=0.9)
+A2 [clk rst en] [q3 q2 q1 q0] null dut
+.model dut d_cosim simulation="./counter.so"
+A3 [q0 q1 q2 q3] [a0 a1 a2 a3] dac1
+.model dac1 dac_bridge(out_low=0 out_high=1.8 t_rise=0.1n t_fall=0.1n)
+R0 a0 0 1k
+R1 a1 0 1k
+R2 a2 0 1k
+R3 a3 0 1k
+.control
+tran 0.1n 120n
+eprvcd clk rst q0 q1 q2 q3 > mixed.vcd
+let n = v(a0)/1.8 + 2*v(a1)/1.8 + 4*v(a2)/1.8 + 8*v(a3)/1.8
+print n[length(n)-1]
+.endc
+.end

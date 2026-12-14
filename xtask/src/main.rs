@@ -21,6 +21,7 @@ const LAYERS: &[(&str, u8)] = &[
     ("netlist", 1),
     ("render", 1),
     ("sim", 1),
+    ("hdl", 1),
     ("script", 1),
     ("verify", 1),
     ("engine", 2),

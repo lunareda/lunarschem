@@ -260,3 +260,46 @@ fn respects_verilog_sym_def_ignore_short_and_cycle_detection() -> Result<(), Net
     ));
     Ok(())
 }
+
+#[test]
+fn an_open_bus_pin_gets_a_plain_wire_declaration() -> Result<(), NetlistError> {
+    let mut lib = MemoryLibrary::default();
+    let mut block = Symbol::default();
+    block.props.set("type", "hdl");
+    block.props.set("template", "name=U1");
+    block
+        .pins
+        .push(Pin::new("q[3:0]", PinDirection::Out, Point::new(20.0, 0.0)));
+    lib.insert_symbol("counter.fsym", block);
+
+    let mut top = Schematic::default();
+    let mut props = Properties::new();
+    props.set("name", "U1");
+    top.instances.push(Instance {
+        symbol: "counter.fsym".into(),
+        pos: Point::new(0.0, 0.0),
+        rot: Rotation::default(),
+        flip: false,
+        props,
+        raw_text: None,
+        embedded_symbol: None,
+    });
+
+    let out = generate_verilog(
+        &top,
+        &lib,
+        &VerilogOptions {
+            top_name: "open_top".into(),
+            ..VerilogOptions::default()
+        },
+    )?;
+    let declared = out
+        .text
+        .lines()
+        .find(|l| l.trim_start().starts_with("wire [3:0]"))
+        .unwrap_or("");
+    assert!(!declared.is_empty(), "{}", out.text);
+    assert_eq!(declared.matches('[').count(), 1, "{}", out.text);
+    assert!(out.text.contains(".q("), "{}", out.text);
+    Ok(())
+}

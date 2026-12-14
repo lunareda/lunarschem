@@ -51,6 +51,7 @@ fn panel(id: &str) -> Option<PanelId> {
         "panel.inspector" => PanelId::Inspector,
         "panel.waveforms" => PanelId::Waveforms,
         "panel.console" => PanelId::ScriptConsole,
+        "panel.digital" => PanelId::Digital,
         "inspect.netlist" => PanelId::Netlist,
         "sim.setup" => PanelId::SimSetup,
         _ => return None,
@@ -58,6 +59,9 @@ fn panel(id: &str) -> Option<PanelId> {
 }
 
 fn is_running(ui: &FerroSchemUi) -> bool {
+    if ui.digital_tab_active() {
+        return ui.digital.is_running();
+    }
     matches!(ui.sim_ui.status, SimRunStatus::Running { .. })
 }
 
@@ -110,6 +114,15 @@ pub fn enabled(ui: &FerroSchemUi, tool: &Tool) -> Result<(), &'static str> {
             "No nets are highlighted",
         ),
         "doc.ascend" => ok(!ui.session.hier_path().is_empty(), "Already at the top"),
+        "sim.run" if ui.digital_tab_active() => ok(
+            ui.digital.runs_available
+                && (!ui.digital.files.is_empty() || ui.hdl_includes_schematic()),
+            if ui.digital.runs_available {
+                "Open a testbench first"
+            } else {
+                crate::digital::actions::RUNS_NEED_HOST
+            },
+        ),
         _ => Ok(()),
     }
 }
@@ -235,6 +248,13 @@ pub fn run(ui: &mut FerroSchemUi, ctx: &Context, tool: &Tool) {
         "inspect.clear_highlight" => ui.clear_highlighted_nets(),
         "inspect.find" => ui.open_find_replace(false),
         "inspect.erc" => ui.run_erc(),
+        "sim.run" if ui.digital_tab_active() => {
+            if ui.digital.is_running() {
+                ui.stop_hdl();
+            } else {
+                ui.run_hdl(false);
+            }
+        }
         "sim.run" => {
             if is_running(ui) {
                 ui.cancel_running_sim();

@@ -959,6 +959,7 @@ version = "0.1.0"
 dependencies = [
  "ferroschem-engine",
  "ferroschem-files",
+ "ferroschem-hdl",
  "ferroschem-mcp",
  "ferroschem-sim",
  "ferroschem-verify",
@@ -982,6 +983,7 @@ dependencies = [
  "egui",
  "ferroschem-assistant",
  "ferroschem-files",
+ "ferroschem-hdl",
  "ferroschem-mcp",
  "ferroschem-sim",
  "ferroschem-ui-egui",
@@ -998,6 +1000,7 @@ version = "0.1.0"
 dependencies = [
  "ferroschem-core",
  "ferroschem-format",
+ "ferroschem-hdl",
  "ferroschem-layout-view",
  "ferroschem-netlist",
  "ferroschem-render",
@@ -1022,6 +1025,16 @@ name = "ferroschem-format"
 version = "0.1.0"
 dependencies = [
  "ferroschem-core",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ferroschem-hdl"
+version = "0.1.0"
+dependencies = [
+ "ferroschem-core",
+ "serde",
+ "serde_json",
  "thiserror 2.0.21",
 ]
 
@@ -1082,6 +1095,7 @@ dependencies = [
 name = "ferroschem-sim"
 version = "0.1.0"
 dependencies = [
+ "ferroschem-core",
  "ferrowave",
  "ferrowave-raw",
  "serde",
@@ -1096,6 +1110,7 @@ dependencies = [
  "ferroschem-assistant",
  "ferroschem-core",
  "ferroschem-engine",
+ "ferroschem-hdl",
  "ferroschem-render",
  "ferroschem-sim",
  "ferrowave",
@@ -1124,6 +1139,7 @@ dependencies = [
  "ferroschem-core",
  "ferroschem-engine",
  "ferroschem-format",
+ "ferroschem-hdl",
  "ferroschem-render",
  "ferroschem-ui-egui",
  "js-sys",

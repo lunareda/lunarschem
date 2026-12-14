@@ -42,6 +42,8 @@ pub enum WebFileAction {
         append: bool,
     },
     OpenScriptDialog,
+    /// A Verilog or VHDL file for the Digital panel.
+    OpenHdlDialog,
     DownloadBytes {
         filename: String,
         mime: String,
@@ -63,6 +65,9 @@ pub enum WebFileEvent {
         append: bool,
     },
     ScriptOpened {
+        file: WebPickedFile,
+    },
+    HdlOpened {
         file: WebPickedFile,
     },
     /// `handle_id` is `None` when the file was downloaded, not written.

@@ -15,6 +15,7 @@ eframe.workspace = true
 egui.workspace = true
 ferroschem-assistant.workspace = true
 ferroschem-files.workspace = true
+ferroschem-hdl.workspace = true
 ferroschem-mcp.workspace = true
 ferroschem-sim.workspace = true
 ferroschem-ui-egui.workspace = true

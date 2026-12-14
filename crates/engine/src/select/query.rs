@@ -194,6 +194,8 @@ impl Session {
             strict_scripts,
             lvs_netlist,
             lvs_ignore,
+            logic_families: self.logic_families(),
+            connect_rules: self.connect_rules(),
         };
         let result = {
             let mut evaluator = self.script_runtime.evaluator(&vfs, &mut host);
@@ -211,6 +213,7 @@ impl Session {
             "subcircuits": result.subcircuits,
             "globals": result.globals,
             "diagnostics": result.diagnostics,
+            "cosim": (!result.cosim.is_empty()).then_some(&result.cosim),
         }))
     }
 

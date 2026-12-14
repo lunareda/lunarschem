@@ -36,6 +36,7 @@ pub struct CodeView {
     font: FontId,
     height: f32,
     wrap: bool,
+    reveal: Option<usize>,
 }
 
 impl CodeView {
@@ -45,6 +46,7 @@ impl CodeView {
             font,
             height: 160.0,
             wrap: false,
+            reveal: None,
         }
     }
 
@@ -57,6 +59,12 @@ impl CodeView {
     /// Wrap long lines instead of scrolling sideways.
     pub fn wrap(mut self, wrap: bool) -> Self {
         self.wrap = wrap;
+        self
+    }
+
+    /// Scroll so the character at this index is in view, as after a jump to a line.
+    pub fn reveal(mut self, char_index: Option<usize>) -> Self {
+        self.reveal = char_index;
         self
     }
 
@@ -116,6 +124,7 @@ impl CodeView {
         layouter: Option<Layouter<'_>>,
     ) -> CodeViewResponse {
         let font = self.font.clone();
+        let reveal = self.reveal;
         self.framed(ui, theme, |ui, gutter_w| {
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
@@ -131,6 +140,13 @@ impl CodeView {
                 }
                 let output = edit.show(ui);
                 paint_gutter(ui, theme, &font, gutter, &output.galley, output.galley_pos);
+                if let Some(index) = reveal {
+                    let at = output
+                        .galley
+                        .pos_from_ccursor(egui::text::CCursor::new(index))
+                        .translate(output.galley_pos.to_vec2());
+                    ui.scroll_to_rect(at.expand(4.0), Some(egui::Align::Center));
+                }
                 output.response
             })
             .inner
@@ -148,6 +164,7 @@ impl CodeView {
             font,
             height,
             wrap,
+            reveal: _,
         } = self;
         let mut out = None;
         Frame::new()

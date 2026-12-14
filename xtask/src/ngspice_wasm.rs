@@ -315,6 +315,7 @@ fn execute_build(opts: &NgspiceWasmOptions) -> Result<(), String> {
 
     if !opts.skip_smoke_test {
         run_node_smoke_test(&opts.out_dir)?;
+        run_node_worker_test(&repo_root, &opts.out_dir)?;
     }
     Ok(())
 }
@@ -461,6 +462,54 @@ fn run_node_smoke_test(out_dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Script that drives the browser worker under Node, relative to the repository root.
+pub const WORKER_TEST_SCRIPT: &str = "scripts/ngspice-wasm-worker-test.cjs";
+/// The browser worker that loads code models and returns `.raw` and VCD bytes.
+pub const WORKER_SCRIPT: &str = "apps/ferroschem-web/sim/ngspice_worker.js";
+
+/// Arguments for the Node worker test, or `None` when the build has no XSPICE code models
+/// (an older analog-only build), in which case only the plain smoke test applies.
+pub fn worker_test_args(repo_root: &Path, out_dir: &Path) -> Option<Vec<PathBuf>> {
+    if !out_dir.join("codemodels").join("codemodels.json").is_file() {
+        return None;
+    }
+    Some(vec![
+        repo_root.join(WORKER_TEST_SCRIPT),
+        out_dir.to_path_buf(),
+        repo_root.join(WORKER_SCRIPT),
+    ])
+}
+
+/// Run the browser worker against the build with a mixed-signal deck: the digital code
+/// models must load on demand, and the run must return both `.raw` data and a VCD.
+fn run_node_worker_test(repo_root: &Path, out_dir: &Path) -> Result<(), String> {
+    let Some(args) = worker_test_args(repo_root, out_dir) else {
+        println!("ngspice-wasm worker test skipped: build has no XSPICE code models");
+        return Ok(());
+    };
+    let output = Command::new("node")
+        .args(&args)
+        .output()
+        .map_err(|err| format!("failed to run `node` worker test: {err}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let tail: Vec<&str> = stderr.lines().rev().take(40).collect();
+        return Err(format!(
+            "ngspice-wasm worker test failed ({}):\n{}",
+            output.status,
+            tail.into_iter().rev().collect::<Vec<_>>().join("\n")
+        ));
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    if let Some(line) = stdout
+        .lines()
+        .find(|line| line.starts_with("ngspice-wasm worker test OK"))
+    {
+        println!("{line}");
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -568,6 +617,20 @@ mod tests {
 
         fs::write(temp.0.join("ngspice.wasm"), b"\0asm").map_err(|e| e.to_string())?;
         assert!(has_built_artifacts(&temp.0));
+        Ok(())
+    }
+
+    #[test]
+    fn worker_test_runs_only_for_builds_with_code_models() -> Result<(), String> {
+        let dir = TempDirGuard::new("worker-test")?;
+        let repo = Path::new("/repo");
+        assert!(worker_test_args(repo, &dir.0).is_none());
+        fs::create_dir_all(dir.0.join("codemodels")).map_err(|e| e.to_string())?;
+        fs::write(dir.0.join("codemodels/codemodels.json"), "{}").map_err(|e| e.to_string())?;
+        let args = worker_test_args(repo, &dir.0).ok_or("expected worker test args")?;
+        assert_eq!(args.first(), Some(&repo.join(WORKER_TEST_SCRIPT)));
+        assert_eq!(args.get(1), Some(&dir.0));
+        assert_eq!(args.get(2), Some(&repo.join(WORKER_SCRIPT)));
         Ok(())
     }
 

@@ -176,5 +176,6 @@ pub const fn body_control(id: PanelId) -> &'static str {
         PanelId::FindReplace => "find.query",
         PanelId::SimSetup => "sim.drawer.tab.log",
         PanelId::Assistant => "ai.composer.input",
+        PanelId::Digital => "digital.open",
     }
 }

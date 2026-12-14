@@ -519,6 +519,11 @@ impl FerroSchemUi {
                 Ok(())
             }
             "hier.ascend" => self.ascend_hierarchy(),
+            "hier.descend" if self.selected_hdl_block().is_some() => {
+                let name = self.selected_hdl_block().unwrap_or_default();
+                self.open_hdl_block_source(&name);
+                Ok(())
+            }
             "netlist.spice" => {
                 self.open_netlist_preview(crate::app::types::NetlistExportFormat::Spice);
                 Ok(())

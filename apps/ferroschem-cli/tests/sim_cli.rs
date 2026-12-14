@@ -723,3 +723,104 @@ C1 out 0 1n
 
     Ok(())
 }
+
+/// A design with a Verilog block runs through the Local Bridge: the bridge builds the block
+/// with this machine's simulators and returns the digital waveform beside the `.raw` file.
+/// Skips when ngspice or a simulator that builds blocks is missing.
+#[test]
+fn cli_sim_bridge_runs_a_design_with_a_verilog_block() -> Result<(), Box<dyn std::error::Error>> {
+    if !ngspice_available() {
+        return Ok(());
+    }
+    let mut child = Command::new(cli_bin())
+        .args(["sim-bridge", "--port", "0", "--json"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let stdout = child.stdout.take().ok_or("missing child stdout")?;
+    let guard = ChildGuard { child };
+    let mut reader = BufReader::new(stdout);
+    let mut first_line = String::new();
+    reader.read_line(&mut first_line)?;
+    let startup: Value = serde_json::from_str(first_line.trim())?;
+    let addr = startup["addr"].as_str().ok_or("missing addr")?;
+    let auth = format!(
+        "Bearer {}",
+        startup["token"].as_str().ok_or("missing token")?
+    );
+    let sims = &startup["hdl"]["simulators"];
+    let can_build = ["icarus", "verilator"]
+        .iter()
+        .any(|s| sims[*s]["blocks"].get("Ok").is_some());
+    if !can_build {
+        eprintln!("skipped: no simulator here builds blocks ({sims})");
+        return Ok(());
+    }
+
+    let counter = "module counter(input clk, output reg [1:0] q);\n\
+                   initial q = 0;\n\
+                   always @(posedge clk) q <= q + 1;\n\
+                   endmodule\n";
+    let deck = "* bridge mixed counter\n\
+                Vclk clk 0 PULSE(0 1.8 2n 0.1n 0.1n 5n 10n)\n\
+                Aclk [clk] [clk_d] ferro_adc_default\n\
+                .model ferro_adc_default adc_bridge(in_low=0.9 in_high=0.9)\n\
+                AU1 [clk_d] [q_1 q_0] null ferro_cosim_counter\n\
+                .model ferro_cosim_counter d_cosim simulation=\"ferro-cosim:counter\"\n\
+                .tran 0.1n 100n\n\
+                .end\n";
+    let payload = serde_json::to_vec(&json!({
+        "deck": deck,
+        "timeout_ms": 60_000,
+        "cosim": {
+            "jobs": [{
+                "module": "counter",
+                "language": "verilog",
+                "request": {
+                    "simulator": "icarus",
+                    "files": [{ "path": "counter.v", "text": counter }],
+                    "sources": ["counter.v"],
+                    "top": "counter",
+                },
+            }],
+            "digital_nodes": ["clk_d", "q_1", "q_0"],
+        },
+    }))?;
+    let headers = [
+        ("Authorization", auth.as_str()),
+        ("Origin", "http://localhost:5173"),
+    ];
+    let (status, _, body) =
+        send_http_request(addr, "POST", "/v1/sim/run", &headers, Some(&payload))?;
+    let out: Value = serde_json::from_slice(&body)?;
+    assert_eq!(status, 200, "{out}");
+    assert!(
+        out["log"]
+            .as_str()
+            .unwrap_or("")
+            .contains("Digital block counter built with"),
+        "{out}"
+    );
+    let vcd = ferroschem_engine::base64::decode(out["digital_vcd_base64"].as_str().unwrap_or(""))?;
+    let text = String::from_utf8_lossy(&vcd);
+    assert!(
+        text.contains("q_1") && text.contains("$enddefinitions"),
+        "{text}"
+    );
+
+    // A block whose source sits outside the project is refused before anything is built.
+    let mut outside: Value = serde_json::from_slice(&payload)?;
+    outside["cosim"]["jobs"][0]["request"]["files"][0]["path"] = json!("../counter.v");
+    outside["cosim"]["jobs"][0]["request"]["sources"] = json!(["../counter.v"]);
+    let (status, _, _) = send_http_request(
+        addr,
+        "POST",
+        "/v1/sim/run",
+        &headers,
+        Some(&serde_json::to_vec(&outside)?),
+    )?;
+    assert_eq!(status, 400);
+    drop(guard);
+    Ok(())
+}

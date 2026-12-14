@@ -26,6 +26,7 @@ use crate::spice_format::{
     format_spice_instance_already_checked, instance_symbol_ref, subcircuit_default_params,
     subcircuit_port_names, symbol_cell_name,
 };
+use crate::spice_out::cosim::{CosimReport, LogicFamily, plan_sheet};
 
 /// Maximum hierarchical `.subckt` nesting depth allowed in [`generate_spice`].
 pub const MAX_SUBCKT_DEPTH: usize = 32;
@@ -44,6 +45,12 @@ pub struct SpiceOptions {
     pub lvs_netlist: bool,
     #[serde(default)]
     pub lvs_ignore: bool,
+    /// Logic levels for the converters next to Verilog and VHDL blocks, by family name.
+    #[serde(default)]
+    pub logic_families: BTreeMap<String, LogicFamily>,
+    /// Which family each converter takes, by net and direction (see `cosim_rules`).
+    #[serde(default)]
+    pub connect_rules: Vec<crate::cosim_rules::ConnectRule>,
 }
 
 impl Default for SpiceOptions {
@@ -57,6 +64,8 @@ impl Default for SpiceOptions {
             strict_scripts: false,
             lvs_netlist: false,
             lvs_ignore: false,
+            logic_families: BTreeMap::new(),
+            connect_rules: Vec::new(),
         }
     }
 }
@@ -68,6 +77,9 @@ pub struct SpiceNetlist {
     pub subcircuits: Vec<String>,
     pub globals: Vec<String>,
     pub diagnostics: Vec<ConnectivityDiagnostic>,
+    /// The Verilog and VHDL blocks written as `d_cosim` instances, and what was added for them.
+    #[serde(default)]
+    pub cosim: CosimReport,
 }
 
 /// Generate a flat or hierarchical SPICE netlist from `schematic` using `resolver`.
@@ -107,6 +119,7 @@ pub fn generate_spice_with_evaluator<'e>(
         active_sheet_stack: vec![crate::sheet_cycle_key(&options.top_name)],
         parent_stack: Vec::new(),
         diagnostics: Vec::new(),
+        cosim: CosimReport::default(),
     };
 
     let _ = writeln!(out, "** sch_path: {}", options.top_name);
@@ -273,6 +286,7 @@ pub fn generate_spice_with_evaluator<'e>(
             subcircuits: Vec::new(),
             globals,
             diagnostics: state.diagnostics,
+            cosim: state.cosim,
         });
     }
 
@@ -281,6 +295,7 @@ pub fn generate_spice_with_evaluator<'e>(
         subcircuits: state.subcircuits,
         globals,
         diagnostics: state.diagnostics,
+        cosim: state.cosim,
     })
 }
 
@@ -376,6 +391,7 @@ struct EmitState<'r, 'e> {
     active_sheet_stack: Vec<String>,
     parent_stack: Vec<(Properties, Properties)>,
     diagnostics: Vec<ConnectivityDiagnostic>,
+    cosim: CosimReport,
 }
 
 impl EmitState<'_, '_> {
@@ -721,8 +737,26 @@ fn emit_sheet_instances(
     let strict_scripts = state.options.strict_scripts;
     let effective_lvs_netlist = state.effective_lvs_netlist;
     let effective_lvs_ignore = state.effective_lvs_ignore;
+    let cosim = if effective_lvs_netlist {
+        None
+    } else {
+        plan_sheet(
+            schematic,
+            graph,
+            ignore_modes,
+            state.resolver,
+            &state.options.logic_families,
+            &state.options.connect_rules,
+            schematic_name,
+            state.active_stack.is_empty(),
+            &mut state.cosim,
+        )?
+    };
     for (idx, inst) in schematic.instances.iter().enumerate() {
         if ignore_modes.get(idx).copied().unwrap_or_default() != InstanceIgnoreMode::Emit {
+            continue;
+        }
+        if cosim.as_ref().is_some_and(|c| c.handled.contains(&idx)) {
             continue;
         }
         let Some(sym) = resolve_inst_symbol(inst, state.resolver) else {
@@ -798,6 +832,11 @@ fn emit_sheet_instances(
             if !is_primitive && !is_lvs_primitive && (!ignore_default_sch || has_sym_def) {
                 subckts.push((inst.clone(), sym.clone()));
             }
+        }
+    }
+    if let Some(sheet) = cosim {
+        for line in sheet.lines {
+            let _ = writeln!(out, "{line}");
         }
     }
     Ok(subckts)

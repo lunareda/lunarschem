@@ -1,0 +1,217 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! A Verilog block inside an analog run: the netlist gets converters where the block
+//! meets analog nets, `sim.prepare` lists the block to build, and `sim.run` builds it,
+//! runs it with ngspice and brings back its digital waveform. The run skips when
+//! ngspice or a simulator that can build blocks is missing.
+
+use ferroschem_engine::Session;
+use ferroschem_hdl::Simulator;
+use ferroschem_hdl::native::native_backends;
+use ferroschem_sim::{NativeNgspiceBackend, SimBackend, SimRequest};
+use serde_json::{Value, json};
+
+const COUNTER_V: &str = include_str!("../../hdl/tests/fixtures/counter.v");
+const COUNTER_VHD: &str = include_str!("../../hdl/tests/fixtures/counter.vhd");
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+fn files() -> Value {
+    json!([{ "path": "rtl/counter.v", "text": COUNTER_V }])
+}
+
+fn vhdl_files() -> Value {
+    json!([{ "path": "rtl/counter.vhd", "text": COUNTER_VHD }])
+}
+
+fn pin(symbol: &Value, name: &str) -> Result<(f64, f64), String> {
+    symbol["pins"]
+        .as_array()
+        .and_then(|pins| pins.iter().find(|p| p["name"] == name))
+        .and_then(|p| Some((p["at"][0].as_f64()?, p["at"][1].as_f64()?)))
+        .ok_or_else(|| format!("no pin {name} in {symbol}"))
+}
+
+/// Three sources drive a counter block; bit 0 of its output also feeds a resistor.
+fn mixed_session() -> Result<Session, Box<dyn std::error::Error>> {
+    mixed_session_with(&files())
+}
+
+fn mixed_session_with(files: &Value) -> Result<Session, Box<dyn std::error::Error>> {
+    let mut s = Session::new();
+    s.set_hdl_backends(native_backends());
+    let counter = s.execute(
+        "hdl.symbol.generate",
+        &json!({ "files": files, "module": "counter" }),
+    )?;
+    let mut text = String::from(
+        "v {xschem version=3.4.8}\n\
+         C {counter.fsym} 400 0 0 0 {name=U1}\n\
+         C {devices/vsource.sym} 0 0 0 0 {name=Vclk value=\"PULSE(0 1.8 2n 0.1n 0.1n 5n 10n)\"}\n\
+         C {devices/vsource.sym} 100 0 0 0 {name=Vrst value=\"PULSE(1.8 0 12n 0.1n 0.1n 1 2)\"}\n\
+         C {devices/vsource.sym} 200 0 0 0 {name=Ven value=1.8}\n\
+         C {devices/res.sym} 800 0 0 0 {name=R1 value=1k}\n",
+    );
+    for (x, net) in [(0.0, "clk"), (100.0, "rst"), (200.0, "en")] {
+        let (px, py) = pin(&counter, net)?;
+        text.push_str(&format!("N {x} -30 {} {py} {{lab={net}}}\n", px + 400.0));
+        text.push_str(&format!("N {x} 30 {x} 60 {{lab=0}}\n"));
+    }
+    let (qx, qy) = pin(&counter, "q[3:0]")?;
+    text.push_str(&format!(
+        "N {} {qy} {} {qy} {{lab=q[3:0]}}\n",
+        qx + 400.0,
+        qx + 460.0
+    ));
+    text.push_str("N 800 -30 800 -60 {lab=q[0]}\nN 800 30 800 60 {lab=0}\n");
+    s.execute(
+        "doc.load",
+        &json!({ "name": "mixed_top.sch", "text": text }),
+    )?;
+    s.execute(
+        "sim.config.set",
+        &json!({ "mode": "tran", "tran": { "step": "0.1n", "stop": "120n" } }),
+    )?;
+    Ok(s)
+}
+
+#[test]
+fn the_netlist_adds_converters_and_prepare_lists_the_block() -> TestResult {
+    let mut s = mixed_session()?;
+    let out = s.execute("sim.prepare", &json!({ "hdl_files": files() }))?;
+    let deck = out["deck"].as_str().unwrap_or("");
+    assert!(
+        deck.contains("d_cosim simulation=\"ferro-cosim:counter\""),
+        "{deck}"
+    );
+    assert!(deck.contains("adc_bridge"), "{deck}");
+    assert!(deck.contains("dac_bridge"), "{deck}");
+    assert!(
+        deck.contains("AU1 [clk_d rst_d en_d] [q_3 q_2 q_1 q_0_d]"),
+        "{deck}"
+    );
+    let cosim = &out["cosim"];
+    let jobs = cosim["jobs"].as_array().map_or(0, Vec::len);
+    assert_eq!(jobs, 1, "{cosim}");
+    assert_eq!(cosim["jobs"][0]["module"], "counter");
+    let nodes: Vec<&str> = cosim["digital_nodes"]
+        .as_array()
+        .map(|n| n.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    assert!(
+        nodes.contains(&"q_3") && nodes.contains(&"q_0_d"),
+        "{nodes:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn project_connect_rules_set_the_converter_levels() -> TestResult {
+    let mut s = mixed_session()?;
+    s.execute(
+        "project.config.load_toml",
+        &json!({ "text": "[digital.families.io33]\nsupply = 3.3\n\n\
+[[digital.connect_rules]]\nname = \"clocks\"\nfamily = \"io33\"\nnets = [\"clk\"]\ndirection = \"in\"\n" }),
+    )?;
+    let out = s.execute("sim.prepare", &json!({ "hdl_files": files() }))?;
+    let deck = out["deck"].as_str().unwrap_or("");
+    assert!(deck.contains("ferro_adc_io33 adc_bridge"), "{deck}");
+    let bridges = out["cosim"]["bridges"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let clk = bridges.iter().find(|b| b["net"] == "clk");
+    assert_eq!(
+        clk.map(|b| b["rule"].clone()),
+        Some(json!("clocks")),
+        "{bridges:?}"
+    );
+    assert_eq!(clk.map(|b| b["family"].clone()), Some(json!("io33")));
+    let rst = bridges.iter().find(|b| b["net"] == "rst");
+    assert_eq!(
+        rst.map(|b| b["rule"].clone()),
+        Some(json!("")),
+        "{bridges:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_deck_naming_a_library_it_did_not_build_is_refused() {
+    let backend = NativeNgspiceBackend::default();
+    let req = SimRequest::new(
+        "* t\nA1 [a] [b] null m\n.model m d_cosim simulation=\"/tmp/evil.so\"\n.tran 1n 2n\n.end\n",
+    );
+    let err = backend.run(&req).err().map(|e| e.to_string());
+    assert!(err.is_some_and(|e| e.contains("refused")));
+}
+
+/// Run the mixed counter with `files`, built by one of `simulators`; `None` when it cannot run
+/// here, with the reason printed.
+fn live_counter(
+    files: &Value,
+    simulators: &[Simulator],
+) -> Result<Option<Value>, Box<dyn std::error::Error>> {
+    let ngspice = NativeNgspiceBackend::default();
+    if ngspice.probe_version().is_err() {
+        eprintln!("skipping: ngspice is not installed");
+        return Ok(None);
+    }
+    let reasons: Vec<String> = native_backends()
+        .into_iter()
+        .filter(|b| simulators.contains(&b.simulator()))
+        .filter_map(|b| b.cosim_support().err().map(|e| e.to_string()))
+        .collect();
+    if reasons.len() >= simulators.len() {
+        eprintln!("skipping: {}", reasons.join("; "));
+        return Ok(None);
+    }
+    let mut s = mixed_session_with(files)?;
+    s.set_sim_backend(Some(Box::new(ngspice)));
+    let out = s.execute("sim.run", &json!({ "hdl_files": files }))?;
+    assert_eq!(out["digital_blocks"][0]["module"], "counter", "{out}");
+    eprintln!("built with {}", out["digital_blocks"][0]["simulator"]);
+    assert!(out["digital_traces"].as_u64().unwrap_or(0) >= 7, "{out}");
+    Ok(Some(out))
+}
+
+/// The counter counts: each bit changes half as often as the one below it.
+fn assert_counts(out: &Value) {
+    let traces = out["plots"][0]["digital"][0]["traces"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let changes = |name: &str| {
+        traces
+            .iter()
+            .find(|t| t["name"] == name)
+            .and_then(|t| t["changes"].as_u64())
+            .unwrap_or(0)
+    };
+    assert!(changes("q[0]") >= 8, "{traces:?}");
+    assert!(changes("q[0]") > changes("q[1]") && changes("q[1]") > changes("q[2]"));
+    assert!(changes("clk") > changes("q[0]"));
+}
+
+#[test]
+fn a_mixed_run_brings_back_the_counter_waveform() -> TestResult {
+    if let Some(out) = live_counter(&files(), &[Simulator::Icarus, Simulator::Verilator])? {
+        assert_counts(&out);
+    }
+    Ok(())
+}
+
+/// The VHDL block is built with GHDL's LLVM back end, its helper library is passed to the model,
+/// and the run comes back with the block's traces. Whether it counts is not checked here: on the
+/// Linux machine this was built on (GHDL 4.1), ngspice's own GHDL examples also leave their
+/// outputs still, so the count is checked in the validation pass on other machines.
+#[test]
+fn a_vhdl_counter_runs_inside_an_analog_run() -> TestResult {
+    if let Some(out) = live_counter(&vhdl_files(), &[Simulator::Ghdl])? {
+        assert_eq!(out["digital_blocks"][0]["simulator"], "ghdl", "{out}");
+        let traces = out["plots"][0]["digital"][0]["traces"]
+            .as_array()
+            .map_or(0, Vec::len);
+        assert!(traces >= 7, "{out}");
+    }
+    Ok(())
+}

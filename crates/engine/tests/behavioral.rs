@@ -212,6 +212,7 @@ fn multipin_behavioral_blocks_netlist_and_optionally_simulate_in_ngspice()
             timeout_ms: 5_000,
             working_dir: None,
             extra_files: Vec::new(),
+            cosim: Default::default(),
             spiceinit: None,
         })?;
         let ds = ferroschem_sim::parse_raw_bytes(&out.raw_bytes)?;

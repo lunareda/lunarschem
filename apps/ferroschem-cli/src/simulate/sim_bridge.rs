@@ -23,7 +23,9 @@ use crate::print_usage;
 
 pub(crate) const DEFAULT_BRIDGE_PORT: u16 = 17410;
 const MAX_HTTP_HEADER_BYTES: usize = 32 * 1024;
-const MAX_BRIDGE_BODY_BYTES: usize = MAX_DECK_BYTES + MAX_EXTRA_FILE_BYTES + 64 * 1024;
+/// A mixed run carries its deck, model files and the blocks' sources.
+const MAX_BRIDGE_BODY_BYTES: usize =
+    MAX_DECK_BYTES + MAX_EXTRA_FILE_BYTES + crate::sim_bridge_hdl::MAX_HDL_BODY_BYTES + 64 * 1024;
 const HTTP_IO_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone)]
@@ -37,6 +39,8 @@ pub(crate) struct SimBridgeConfig {
     pub(crate) openvaf_bin: Option<PathBuf>,
     pub(crate) osdi_cache_dir: Option<PathBuf>,
     pub(crate) json_startup: bool,
+    /// Let Verilog and VHDL that runs commands through (`--trust-hdl`).
+    pub(crate) trust_hdl: bool,
 }
 
 fn next_flag(args: &[String], idx: &mut usize, flag: &str) -> Result<String, String> {
@@ -56,6 +60,7 @@ pub(crate) fn parse_sim_bridge_args(args: &[String]) -> Result<SimBridgeConfig, 
     let mut openvaf_bin: Option<PathBuf> = None;
     let mut osdi_cache_dir: Option<PathBuf> = None;
     let mut json_startup = false;
+    let mut trust_hdl = false;
 
     let mut i = 0;
     while i < args.len() {
@@ -104,6 +109,9 @@ pub(crate) fn parse_sim_bridge_args(args: &[String]) -> Result<SimBridgeConfig, 
             "--json" => {
                 json_startup = true;
             }
+            "--trust-hdl" => {
+                trust_hdl = true;
+            }
             "--help" | "-h" => {
                 print_usage();
                 return Err("help requested".to_owned());
@@ -128,6 +136,7 @@ pub(crate) fn parse_sim_bridge_args(args: &[String]) -> Result<SimBridgeConfig, 
         openvaf_bin,
         osdi_cache_dir,
         json_startup,
+        trust_hdl,
     })
 }
 
@@ -169,6 +178,12 @@ pub(crate) fn run_sim_bridge(args: &[String]) -> Result<(), String> {
         .map_err(|e| format!("failed to inspect local_addr: {e}"))?;
 
     let (pdk_vars, pdk_model_dirs) = derive_pdk_env_from_sandbox_dirs(&cfg.sandbox_include_dirs);
+    let hdl = crate::sim_bridge_hdl::HdlBridge {
+        backends: ferroschem_hdl::native::native_backends(),
+        trust_hdl: cfg.trust_hdl,
+        timeout_ms: cfg.timeout_ms,
+    };
+    let hdl_health = hdl.health();
 
     if cfg.json_startup {
         let info = json!({
@@ -178,6 +193,7 @@ pub(crate) fn run_sim_bridge(args: &[String]) -> Result<(), String> {
             "openvaf_version": openvaf_version,
             "allowed_origins": cfg.allowed_origins,
             "pdk_vars": pdk_vars,
+            "hdl": hdl_health,
         });
         println!("{info}");
         let _ = io::stdout().flush();
@@ -198,6 +214,8 @@ pub(crate) fn run_sim_bridge(args: &[String]) -> Result<(), String> {
         allowed_origins: cfg.allowed_origins,
         pdk_vars,
         pdk_model_dirs,
+        hdl,
+        hdl_health,
         run_lock: Mutex::new(()),
     });
 
@@ -226,6 +244,9 @@ struct BridgeState {
     allowed_origins: Vec<String>,
     pdk_vars: BTreeMap<String, String>,
     pdk_model_dirs: Vec<String>,
+    hdl: crate::sim_bridge_hdl::HdlBridge,
+    /// What the digital simulators can do, read once at start.
+    hdl_health: Value,
     run_lock: Mutex<()>,
 }
 
@@ -449,8 +470,32 @@ fn handle_http_connection(mut stream: TcpStream, state: &BridgeState) -> io::Res
                 "max_deck_bytes": MAX_DECK_BYTES,
                 "max_raw_bytes": MAX_RAW_BYTES,
                 "pdk_vars": state.pdk_vars,
+                "hdl": state.hdl_health,
             }),
         );
+    }
+
+    if req.method == "POST" && (req.path == "/v1/hdl/lint" || req.path == "/v1/hdl/run") {
+        if !verify_bearer(req.authorization.as_deref(), &state.token) {
+            return write_json_response(
+                &mut stream,
+                401,
+                "Unauthorized",
+                allowed_origin,
+                &json!({ "error": "missing or invalid Bearer token" }),
+            );
+        }
+        let Ok(_guard) = state.run_lock.try_lock() else {
+            return write_json_response(
+                &mut stream,
+                429,
+                "Too Many Requests",
+                allowed_origin,
+                &json!({ "error": "another job is already running on sim-bridge" }),
+            );
+        };
+        let (status, reason, body) = state.hdl.handle(&req.body, req.path == "/v1/hdl/lint");
+        return write_json_response(&mut stream, status, reason, allowed_origin, &body);
     }
 
     if req.method == "POST" && req.path == "/v1/veriloga/compile" {
@@ -564,12 +609,23 @@ fn handle_http_connection(mut stream: TcpStream, state: &BridgeState) -> io::Res
             );
         }
 
-        let sim_req = SimRequest {
+        let mut sim_req = SimRequest {
             deck: deck.to_owned(),
             timeout_ms,
             working_dir: None,
             extra_files,
+            cosim: Default::default(),
             spiceinit,
+        };
+        // Verilog and VHDL blocks are built here, with this machine's simulators.
+        let build_log = match body_json.get("cosim") {
+            None | Some(Value::Null) => String::new(),
+            Some(plan) => match state.hdl.build_blocks(&mut sim_req, plan) {
+                Ok(log) => log,
+                Err((status, reason, body)) => {
+                    return write_json_response(&mut stream, status, reason, allowed_origin, &body);
+                }
+            },
         };
         return match state.backend.run(&sim_req) {
             Ok(out) => write_json_response(
@@ -579,10 +635,11 @@ fn handle_http_connection(mut stream: TcpStream, state: &BridgeState) -> io::Res
                 allowed_origin,
                 &json!({
                     "raw_base64": base64::encode(&out.raw_bytes),
-                    "log": out.log,
+                    "log": format!("{build_log}{}", out.log),
                     "exit_code": out.exit_code,
                     "duration_ms": out.duration_ms,
                     "simulator_version": out.simulator_version,
+                    "digital_vcd_base64": out.digital_vcd.as_deref().map(base64::encode),
                 }),
             ),
             Err(SimError::UnsafeDeck(msg) | SimError::InvalidConfig(msg)) => write_json_response(

@@ -404,7 +404,8 @@ fn emit_component_declarations(
             continue;
         };
         let sym_type = sym.props.get("type").map(str::trim);
-        if !matches!(sym_type, Some("subcircuit" | "primitive")) {
+        // `hdl` blocks stand for an entity in the run's own sources.
+        if !matches!(sym_type, Some("subcircuit" | "primitive" | "hdl")) {
             continue;
         }
         if sym.props.get("vhdl_primitive").is_some_and(is_truthy) {

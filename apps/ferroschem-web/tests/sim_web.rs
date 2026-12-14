@@ -60,6 +60,7 @@ fn wasm_worker_dispatch_includes_memfs_models_and_delivers_results() -> Result<(
                     log: "ngspice-47 done".to_owned(),
                     simulator_version: Some("ngspice-47".to_owned()),
                     duration_ms: Some(12),
+                    digital_vcd: None,
                 }),
             });
         }
@@ -155,6 +156,7 @@ fn local_bridge_requires_token_runs_health_and_redacts_debug() -> Result<(), Str
                         log: "bridge ok".to_owned(),
                         simulator_version: Some("ngspice-47".to_owned()),
                         duration_ms: Some(5),
+                        digital_vcd: None,
                     }),
                 });
             }
@@ -241,6 +243,7 @@ fn cancel_drops_late_worker_results_and_raw_only_fails_cleanly() {
                     log: "late".to_owned(),
                     simulator_version: None,
                     duration_ms: None,
+                    digital_vcd: None,
                 }),
             });
         }

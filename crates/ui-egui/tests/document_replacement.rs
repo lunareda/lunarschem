@@ -59,6 +59,7 @@ fn good() -> Result<SimDelivery, String> {
         log: "old log".to_owned(),
         simulator_version: None,
         duration_ms: Some(1),
+        digital_vcd: None,
     })
 }
 

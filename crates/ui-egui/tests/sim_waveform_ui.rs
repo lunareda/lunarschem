@@ -270,6 +270,7 @@ fn waveform_viewer_switches_docked_floating_fullpage_and_adjusts_layout_rects()
             log: "ngspice ok".to_owned(),
             simulator_version: Some("47".to_owned()),
             duration_ms: Some(12),
+            digital_vcd: None,
         }),
     );
 
@@ -529,6 +530,7 @@ fn live_ngspice_end_to_end_into_waveform_viewer_and_op_badges() -> Result<(), Bo
         timeout_ms: *timeout_ms,
         working_dir: working_dir.clone(),
         extra_files: Vec::new(),
+        cosim: Default::default(),
         spiceinit: spiceinit.clone(),
     })?;
 
@@ -540,6 +542,7 @@ fn live_ngspice_end_to_end_into_waveform_viewer_and_op_badges() -> Result<(), Bo
             log: output.log,
             simulator_version: output.simulator_version,
             duration_ms: Some(output.duration_ms),
+            digital_vcd: None,
         }),
     );
 
@@ -762,6 +765,7 @@ fn probe_tool_current_clamp_differential_drag_and_alt_power_live_ngspice()
         timeout_ms: *timeout_ms,
         working_dir: working_dir.clone(),
         extra_files: Vec::new(),
+        cosim: Default::default(),
         spiceinit: spiceinit.clone(),
     })?;
     app.deliver_sim_result(
@@ -772,6 +776,7 @@ fn probe_tool_current_clamp_differential_drag_and_alt_power_live_ngspice()
             log: output.log,
             simulator_version: output.simulator_version,
             duration_ms: Some(output.duration_ms),
+            digital_vcd: None,
         }),
     );
 
@@ -1075,6 +1080,7 @@ fn setup_drawer_log_and_deck_tabs_are_mutually_exclusive() -> Result<(), Box<dyn
             log: "ngspice simulated log line\n".to_owned(),
             simulator_version: Some("ngspice-47".to_owned()),
             duration_ms: Some(12),
+            digital_vcd: None,
         }),
     );
 

@@ -254,6 +254,7 @@ fn bridge_m7_storage_ingest_recent_and_export_hooks_round_trip() -> Result<(), S
                 WebFileAction::ExportNetlist { .. } => "export_netlist",
                 WebFileAction::OpenRawDialog { .. } => "open_raw",
                 WebFileAction::OpenScriptDialog => "open_script",
+                WebFileAction::OpenHdlDialog => "open_hdl",
                 WebFileAction::DownloadBytes { .. } => "download_bytes",
             };
             log.push(tag.to_owned());
@@ -504,6 +505,7 @@ fn web_platform_handles_raw_import_export_and_web_sim_backends() -> Result<(), S
                                 log: "ngspice-47 wasm ok".to_owned(),
                                 simulator_version: Some("ngspice-47".to_owned()),
                                 duration_ms: Some(9),
+                                digital_vcd: None,
                             }),
                         });
                     }
@@ -532,11 +534,15 @@ fn web_platform_handles_raw_import_export_and_web_sim_backends() -> Result<(), S
                                 log: "bridge ok".to_owned(),
                                 simulator_version: Some("ngspice-47".to_owned()),
                                 duration_ms: Some(4),
+                                digital_vcd: None,
                             }),
                         });
                     }
                     WebSimAction::CancelRun { run_id } => {
                         guard.push(format!("cancel:{run_id}"));
+                    }
+                    WebSimAction::RunBridgeHdl { run_id, lint, .. } => {
+                        guard.push(format!("hdl:{run_id}:lint={lint}"));
                     }
                 }
             }

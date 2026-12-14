@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::ScriptError;
+use crate::config::digital::DigitalConfig;
 
 /// Canonical, format-independent project configuration (`ferroschem.toml`).
 ///
@@ -21,6 +22,7 @@ pub struct ProjectConfig {
     pub netlist: NetlistConfig,
     pub sim: SimConfig,
     pub scripts: ScriptConfig,
+    pub digital: DigitalConfig,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -138,6 +140,8 @@ impl ProjectConfig {
         if overlay.scripts.allow_python {
             self.scripts.allow_python = true;
         }
+
+        self.digital.merge_overlay(overlay.digital);
     }
 
     /// Clear host-execution privilege flags (`allow_tcl_fallback` / `allow_python`) so
@@ -148,7 +152,7 @@ impl ProjectConfig {
     }
 }
 
-fn extend_unique(dst: &mut Vec<String>, src: Vec<String>) {
+pub(crate) fn extend_unique(dst: &mut Vec<String>, src: Vec<String>) {
     let mut seen: BTreeSet<String> = dst.iter().cloned().collect();
     for item in src {
         if !item.is_empty() && seen.insert(item.clone()) {

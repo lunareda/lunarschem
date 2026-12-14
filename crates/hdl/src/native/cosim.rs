@@ -1,0 +1,410 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Building Verilog and VHDL blocks for ngspice's `d_cosim` model.
+//!
+//! Verilator and GHDL blocks are built by scripts that ship with ngspice (`vlnggen`,
+//! `ghnggen`), run as `ngspice -b <script> <arguments>`; Icarus blocks are compiled to a `.vvp`
+//! file that ngspice's `ivlng` library loads. Built files are kept in the compile cache, keyed by
+//! the tools' versions, the options and every staged file, and ngspice loads them from there.
+//! ngspice reads its own options until the script's name only when `POSIXLY_CORRECT` is set, so
+//! every script step sets it.
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+
+use super::{Job, probe_version, program, stage};
+use crate::{CosimLibrary, CosimPort, CosimPorts, HdlError, HdlRequest};
+
+/// Environment for `ngspice -b <script> ...` steps.
+pub(crate) const SCRIPT_ENV: &[(&str, &str)] = &[("POSIXLY_CORRECT", "1")];
+
+/// The ngspice program, as the analog runner finds it.
+pub(crate) fn ngspice() -> PathBuf {
+    program("NGSPICE_BIN", "ngspice")
+}
+
+/// ngspice's major version, such as 42.
+pub(crate) fn ngspice_major() -> Result<u32, HdlError> {
+    let text = probe_version("ngspice", &ngspice(), &["-v"], |line| {
+        let at = line.find("ngspice-")?;
+        let rest = line.get(at + "ngspice-".len()..)?;
+        let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        (!digits.is_empty()).then_some(digits)
+    })?;
+    text.parse()
+        .map_err(|_| HdlError::Run(format!("ngspice reported an unreadable version `{text}`")))
+}
+
+pub(crate) fn on_path(name: &str) -> Option<PathBuf> {
+    let paths = std::env::var_os("PATH")?;
+    std::env::split_paths(&paths).find_map(|dir| {
+        let plain = dir.join(name);
+        let exe = dir.join(format!("{name}.exe"));
+        [plain, exe].into_iter().find(|p| p.is_file())
+    })
+}
+
+/// Install folders that may hold ngspice's scripts and libraries.
+fn prefixes() -> Vec<PathBuf> {
+    let program = ngspice();
+    let found = if program.is_absolute() {
+        Some(program)
+    } else {
+        program.to_str().and_then(on_path)
+    };
+    let mut out: Vec<PathBuf> = Vec::new();
+    if let Some(prefix) = found
+        .as_deref()
+        .and_then(Path::parent)
+        .and_then(Path::parent)
+    {
+        out.push(prefix.to_path_buf());
+    }
+    for fixed in ["/usr", "/usr/local", "/opt/homebrew", "/opt/local"] {
+        let p = PathBuf::from(fixed);
+        if !out.contains(&p) {
+            out.push(p);
+        }
+    }
+    out
+}
+
+/// One of ngspice's scripts, such as `vlnggen`: from `FERROSCHEM_NGSPICE_SCRIPTS`, else from
+/// the `share/ngspice/scripts` folder of an ngspice install.
+pub(crate) fn find_script(name: &str) -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("FERROSCHEM_NGSPICE_SCRIPTS").filter(|v| !v.is_empty()) {
+        let p = PathBuf::from(dir).join(name);
+        return p.is_file().then_some(p);
+    }
+    prefixes()
+        .into_iter()
+        .map(|p| p.join("share").join("ngspice").join("scripts").join(name))
+        .find(|p| p.is_file())
+}
+
+/// One of ngspice's libraries, such as `ivlng`: from `FERROSCHEM_NGSPICE_LIBS`, else from the
+/// folders where ngspice keeps its code models.
+pub(crate) fn find_library(stem: &str) -> Option<PathBuf> {
+    let names = [
+        format!("{stem}.so"),
+        format!("{stem}.dylib"),
+        format!("{stem}.dll"),
+        format!("{stem}.DLL"),
+    ];
+    let dirs: Vec<PathBuf> =
+        match std::env::var_os("FERROSCHEM_NGSPICE_LIBS").filter(|v| !v.is_empty()) {
+            Some(dir) => vec![PathBuf::from(dir)],
+            None => prefixes()
+                .into_iter()
+                .flat_map(|p| {
+                    [
+                        p.join("lib").join("ngspice"),
+                        p.join("lib64").join("ngspice"),
+                        p.join("lib").join("x86_64-linux-gnu").join("ngspice"),
+                        p.join("lib").join("aarch64-linux-gnu").join("ngspice"),
+                    ]
+                })
+                .collect(),
+        };
+    dirs.iter()
+        .flat_map(|d| names.iter().map(move |n| d.join(n)))
+        .find(|p| p.is_file())
+}
+
+/// The shared library a script left in `dir`.
+fn built_library(dir: &Path) -> Option<PathBuf> {
+    let entries = std::fs::read_dir(dir).ok()?;
+    entries
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.is_file())
+        .find(|p| {
+            p.extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "so" | "dll" | "dylib"))
+        })
+}
+
+/// This platform's file name for a block's library.
+fn library_name(module: &str) -> String {
+    if cfg!(windows) {
+        format!("{module}.dll")
+    } else if cfg!(target_os = "macos") {
+        format!("{module}.dylib")
+    } else {
+        format!("{module}.so")
+    }
+}
+
+/// Where built blocks are kept.
+pub(crate) fn cosim_cache(cache: Option<&Path>) -> PathBuf {
+    cache
+        .map_or_else(stage::default_cache_dir, Path::to_path_buf)
+        .join("cosim")
+}
+
+/// `path` as text for a SPICE model line, refused when it would break the line.
+pub(crate) fn model_path(path: &Path) -> Result<String, HdlError> {
+    let text = path.to_string_lossy().into_owned();
+    if text.contains(['"', '\n', '\r', '\0']) {
+        return Err(HdlError::Invalid(format!(
+            "the compile cache folder `{text}` has characters a SPICE line cannot hold"
+        )));
+    }
+    Ok(text)
+}
+
+/// The end of a build log, for an error message.
+fn log_tail(log: &str) -> String {
+    let lines: Vec<&str> = log.lines().collect();
+    let start = lines.len().saturating_sub(20);
+    lines.get(start..).unwrap_or(&[]).join("\n")
+}
+
+/// The module a cosim request builds.
+pub(crate) fn module_of(request: &HdlRequest) -> Result<String, HdlError> {
+    request
+        .top
+        .clone()
+        .filter(|m| !m.is_empty() && m.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
+        .ok_or_else(|| HdlError::Invalid("a block build needs its module's name".into()))
+}
+
+/// A program a script calls by a plain name (`ghdl`), standing for another file (`ghdl-llvm`).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ToolAlias<'a> {
+    pub name: &'a str,
+    pub program: &'a Path,
+}
+
+/// The environment for a script step: `POSIXLY_CORRECT`, and `PATH` with `tools` in front when
+/// an alias was made.
+fn script_env(tools: Option<&Path>) -> Vec<(OsString, OsString)> {
+    let mut env: Vec<(OsString, OsString)> = SCRIPT_ENV
+        .iter()
+        .map(|(k, v)| (OsString::from(k), OsString::from(v)))
+        .collect();
+    if let Some(dir) = tools {
+        let mut dirs = vec![dir.to_path_buf()];
+        if let Some(path) = std::env::var_os("PATH") {
+            dirs.extend(std::env::split_paths(&path));
+        }
+        if let Ok(joined) = std::env::join_paths(dirs) {
+            env.push(("PATH".into(), joined));
+        }
+    }
+    env
+}
+
+/// Put `alias` in a `ferro_tools` folder inside `run`, so a script that calls it by its plain
+/// name finds the program meant. On Unix it is a two-line shell script that runs the program by
+/// its full path; a link would not do, since some GHDL builds find their libraries from the name
+/// they were started by.
+fn make_alias(run: &Path, alias: ToolAlias<'_>) -> Result<PathBuf, HdlError> {
+    let dir = run.join("ferro_tools");
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| HdlError::Run(format!("cannot make {}: {e}", dir.display())))?;
+    write_alias(&dir, alias)?;
+    Ok(dir)
+}
+
+#[cfg(unix)]
+fn write_alias(dir: &Path, alias: ToolAlias<'_>) -> Result<(), HdlError> {
+    use std::os::unix::fs::PermissionsExt as _;
+    let target = alias.program.to_string_lossy();
+    if target.contains(['\'', '\n', '\r', '\0']) {
+        return Err(HdlError::Invalid(format!(
+            "the path `{target}` cannot be used to call {}",
+            alias.name
+        )));
+    }
+    let link = dir.join(alias.name);
+    std::fs::write(&link, format!("#!/bin/sh\nexec '{target}' \"$@\"\n"))
+        .and_then(|()| std::fs::set_permissions(&link, std::fs::Permissions::from_mode(0o755)))
+        .map_err(|e| HdlError::Run(format!("cannot write {}: {e}", link.display())))
+}
+
+#[cfg(not(unix))]
+fn write_alias(dir: &Path, alias: ToolAlias<'_>) -> Result<(), HdlError> {
+    let link = dir.join(format!("{}.exe", alias.name));
+    std::fs::copy(alias.program, &link)
+        .map(|_| ())
+        .map_err(|e| HdlError::Run(format!("cannot copy {}: {e}", alias.program.display())))
+}
+
+/// How one ngspice script builds a block.
+pub(crate) struct ScriptBuild<'a> {
+    /// The name used in messages, such as `GHDL (ghnggen)`.
+    pub tool: &'a str,
+    pub script: &'a Path,
+    pub args: Vec<OsString>,
+    /// The tools' versions, part of the cache key.
+    pub versions: &'a str,
+    pub cache: Option<&'a Path>,
+    pub alias: Option<ToolAlias<'a>>,
+    /// Helper libraries the script leaves beside the block (`ghdlng.vpi`), kept with it and
+    /// passed to the model as `lib_args`.
+    pub helpers: &'a [&'a str],
+    /// The script leaves Verilator's port headers (`<module>_obj_dir/inputs.h` and the
+    /// rest), whose order is the order `d_cosim` binds the ports in.
+    pub port_headers: bool,
+}
+
+/// Where the port order read from Verilator's headers is kept beside the block.
+const PORTS_FILE: &str = "ports.txt";
+
+/// The ports Verilator listed for the block built in `dir`, in binding order.
+fn verilator_ports(dir: &Path) -> Result<CosimPorts, HdlError> {
+    let obj_dir = std::fs::read_dir(dir)
+        .map_err(|e| HdlError::Run(format!("cannot read the build folder: {e}")))?
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .find(|p| {
+            p.is_dir()
+                && p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.ends_with("_obj_dir"))
+        })
+        .ok_or_else(|| HdlError::Run("Verilator left no port headers for the block".to_owned()))?;
+    let read = |name: &str| -> Result<Vec<CosimPort>, HdlError> {
+        let path = obj_dir.join(name);
+        if !path.is_file() {
+            return Ok(Vec::new());
+        }
+        let text = std::fs::read_to_string(&path)
+            .map_err(|e| HdlError::Run(format!("cannot read Verilator's `{name}`: {e}")))?;
+        CosimPorts::parse_verilator_header(&text)
+    };
+    Ok(CosimPorts {
+        inputs: read("inputs.h")?,
+        outputs: read("outputs.h")?,
+        inouts: read("inouts.h")?,
+    })
+}
+
+/// Build `request.top` with an ngspice script (`vlnggen`, `ghnggen`) and keep the library and
+/// its helpers.
+pub(crate) fn script_build(
+    request: &HdlRequest,
+    cancel: &AtomicBool,
+    build: ScriptBuild<'_>,
+) -> Result<CosimLibrary, HdlError> {
+    let module = module_of(request)?;
+    let tool = build.tool;
+    let arg_text: Vec<String> = build
+        .args
+        .iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    let key = stage::cache_key(request, build.versions, &[tool, &arg_text.join("\u{0}")]);
+    let cache_dir = cosim_cache(build.cache);
+    let name = library_name(&module);
+    let kept_dir = cache_dir.join(&key);
+    let finish = |path: PathBuf,
+                  cache_hit: bool,
+                  log: String,
+                  ports: Option<CosimPorts>|
+     -> Result<CosimLibrary, HdlError> {
+        let text = model_path(&path)?;
+        let mut files = vec![text.clone()];
+        let mut model_params = format!("simulation=\"{text}\"");
+        if !build.helpers.is_empty() {
+            let mut quoted: Vec<String> = Vec::new();
+            for helper in build.helpers {
+                let helper_text = model_path(&kept_dir.join(helper))?;
+                quoted.push(format!("\"{helper_text}\""));
+                files.push(helper_text);
+            }
+            model_params.push_str(&format!(" lib_args=[{}]", quoted.join(" ")));
+        }
+        Ok(CosimLibrary {
+            module: module.clone(),
+            simulator: request.simulator,
+            model_params,
+            files,
+            cache_hit,
+            log,
+            ports,
+        })
+    };
+    let helpers_kept = build.helpers.iter().all(|h| kept_dir.join(h).is_file());
+    let kept_ports = if build.port_headers {
+        std::fs::read_to_string(kept_dir.join(PORTS_FILE))
+            .ok()
+            .and_then(|text| CosimPorts::from_text(&text).ok())
+            .map(Some)
+    } else {
+        Some(None)
+    };
+    if helpers_kept
+        && let Some(ports) = kept_ports
+        && let Some(hit) = stage::cache_get(Some(&cache_dir), &key, &name)
+    {
+        return finish(hit, true, String::new(), ports);
+    }
+    let mut job = Job::start(request, cancel, false)?;
+    let tools = build.alias.map(|a| make_alias(job.path(), a)).transpose()?;
+    job.set_env(script_env(tools.as_deref()));
+    let mut full: Vec<OsString> = vec!["-b".into(), build.script.as_os_str().to_owned()];
+    full.extend(build.args.iter().cloned());
+    job.step(tool, &ngspice(), full)?;
+    let Some(built) = built_library(job.path()) else {
+        return Err(HdlError::Run(format!(
+            "{tool} did not build `{module}`:\n{}",
+            log_tail(job.log())
+        )));
+    };
+    for helper in build.helpers {
+        let made = job.path().join(helper);
+        if !made.is_file() {
+            return Err(HdlError::Run(format!(
+                "{tool} did not leave `{helper}` for `{module}`:\n{}",
+                log_tail(job.log())
+            )));
+        }
+        stage::cache_put(Some(&cache_dir), &key, &made, helper);
+    }
+    let ports = if build.port_headers {
+        let ports = verilator_ports(job.path())?;
+        let file = job.path().join(PORTS_FILE);
+        std::fs::write(&file, ports.to_text())
+            .map_err(|e| HdlError::Run(format!("cannot write the block's port order: {e}")))?;
+        stage::cache_put(Some(&cache_dir), &key, &file, PORTS_FILE);
+        Some(ports)
+    } else {
+        None
+    };
+    stage::cache_put(Some(&cache_dir), &key, &built, &name);
+    let kept = kept_dir.join(&name);
+    if !kept.is_file() || !build.helpers.iter().all(|h| kept_dir.join(h).is_file()) {
+        return Err(HdlError::Run(format!(
+            "cannot keep the built `{module}` in {}",
+            cache_dir.display()
+        )));
+    }
+    finish(kept, false, job.log().to_owned(), ports)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_block_needs_a_plain_module_name() {
+        let mut request = HdlRequest::new(crate::Simulator::Verilator);
+        assert!(module_of(&request).is_err());
+        request.top = Some("count er".into());
+        assert!(module_of(&request).is_err());
+        request.top = Some("counter_4".into());
+        assert_eq!(module_of(&request).ok().as_deref(), Some("counter_4"));
+    }
+
+    #[test]
+    fn model_paths_that_break_a_line_are_refused() {
+        assert!(model_path(Path::new("/tmp/a\"b/x.so")).is_err());
+        assert_eq!(
+            model_path(Path::new("/tmp/c/x.so")).ok().as_deref(),
+            Some("/tmp/c/x.so")
+        );
+    }
+}

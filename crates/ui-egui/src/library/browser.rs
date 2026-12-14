@@ -44,6 +44,9 @@ fn show_browser_body(
     );
 
     ui.add_space(6.0);
+    if crate::digital::browser::show_browser_section(ui_state, ui, theme, layout) {
+        ui.add_space(6.0);
+    }
     let shift_held = ui.input(|i| i.modifiers.shift);
     match &ui_state.session.document {
         Document::Schematic(sch) => {
@@ -85,21 +88,26 @@ fn show_browser_body(
                         selected_inst = Some(idx);
                     }
                     layout.register_rect(format!("browser.instance.{idx}"), resp.rect);
-                    if ferroschem_render::resolve_subcircuit_sheet(
-                        inst,
-                        &ui_state.session.resolver(),
-                    )
-                    .is_some()
-                        && icon_button(
-                            ui,
-                            IconId::Descend,
-                            "Descend into subcircuit",
-                            theme.accent,
-                            true,
-                        )
-                        .clicked()
-                    {
-                        descend_name = Some(name.to_owned());
+                    let resolver = ui_state.session.resolver();
+                    let hdl_block = {
+                        use ferroschem_core::SymbolResolver;
+                        resolver
+                            .resolve_symbol(&inst.symbol)
+                            .is_some_and(|sym| sym.props.get("hdl_module").is_some())
+                    };
+                    let tip = if hdl_block {
+                        "Open its Verilog or VHDL source"
+                    } else {
+                        "Descend into subcircuit"
+                    };
+                    let descends = hdl_block
+                        || ferroschem_render::resolve_subcircuit_sheet(inst, &resolver).is_some();
+                    if descends {
+                        let descend = icon_button(ui, IconId::Descend, tip, theme.accent, true);
+                        layout.register_rect(format!("browser.descend.{idx}"), descend.rect);
+                        if descend.clicked() {
+                            descend_name = Some(name.to_owned());
+                        }
                     }
                 });
             }
