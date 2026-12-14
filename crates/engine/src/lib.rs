@@ -26,7 +26,7 @@ mod verification;
 use changes::history;
 pub use changes::{diff, review};
 use commands::{host, registry};
-use documents::{project, sheet};
+use documents::{project, sheet, workspace};
 use editing::{
     edit, edit_clipboard, edit_gfx, edit_instance, edit_sym, edit_transform, make_symbol,
     wire_route,
@@ -84,6 +84,7 @@ pub use simulation::one_way::{
 };
 pub use simulation::wave_load::{MAX_WAVE_FILE_BYTES, WaveFormat};
 pub use wire_route::{Obstacles, WireElbowMode};
+pub use workspace::{WorkspaceState, tools_status};
 
 #[derive(Debug, thiserror::Error)]
 pub enum EngineError {
@@ -109,6 +110,8 @@ pub enum EngineError {
     Hdl(#[from] ferroschem_hdl::HdlError),
     #[error("cannot read the waveform file: {0}")]
     WaveFile(String),
+    #[error("workspace: {0}")]
+    Workspace(#[from] ferroschem_script::WorkspaceError),
 }
 
 /// An open design, its symbol/subcircuit library, canonical selection, undo history,
@@ -159,6 +162,8 @@ pub struct Session {
     sim_live: bool,
     sim_backend: Option<Box<dyn SimBackend>>,
     script_runtime: ferroschem_script::ScriptRuntime,
+    /// The open workspace (`documents/workspace.rs`).
+    workspace: Option<workspace::WorkspaceState>,
     /// Files and tools for `layout.*` and `verify.*`.
     tool_host: Option<Arc<dyn ferroschem_verify::ToolHost>>,
     layout: Option<LoadedLayout>,
@@ -230,6 +235,7 @@ impl Default for Session {
             sim_live: false,
             sim_backend: None,
             script_runtime: ferroschem_script::ScriptRuntime::new(),
+            workspace: None,
             tool_host: None,
             layout: None,
             verify_log: None,
@@ -815,6 +821,9 @@ impl Session {
             id if id.starts_with("layout.") => self.execute_layout(id, params),
             id if id.starts_with("verify.") => self.execute_verify(id, params),
             id if id.starts_with("hdl.") => self.execute_hdl(id, params),
+            id if id.starts_with("workspace.") || id.starts_with("tools.") => {
+                self.execute_workspace(id, params)
+            }
             other => Err(EngineError::UnknownCommand(other.to_owned())),
         }
     }

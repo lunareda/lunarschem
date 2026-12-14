@@ -42,6 +42,16 @@ impl Tool {
             Self::Netgen => ("netgen", "NETGEN_BIN"),
         }
     }
+
+    /// The same tool in the shared tool lookup.
+    #[must_use]
+    pub const fn shared(self) -> ferroschem_toolpaths::Tool {
+        match self {
+            Self::Magic => ferroschem_toolpaths::Tool::Magic,
+            Self::Klayout => ferroschem_toolpaths::Tool::Klayout,
+            Self::Netgen => ferroschem_toolpaths::Tool::Netgen,
+        }
+    }
 }
 
 /// One run of a tool in an empty folder of its own.

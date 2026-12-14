@@ -97,6 +97,13 @@ impl ScriptRuntime {
         source_label: Option<&str>,
     ) -> Result<(), ScriptError> {
         let overlay = ProjectConfig::from_toml(toml_text)?;
+        self.apply_config(overlay, source_label);
+        Ok(())
+    }
+
+    /// Layer an already parsed [`ProjectConfig`] (such as a merged workspace) on top of the
+    /// current one, and record `source_label` as a loaded source.
+    pub fn apply_config(&mut self, overlay: ProjectConfig, source_label: Option<&str>) {
         self.config.merge_overlay(overlay);
         let vars = self.config.pdk.vars.clone();
         self.sync_pdk_vars(&vars, true);
@@ -106,7 +113,6 @@ impl ScriptRuntime {
         {
             self.loaded_sources.push(label.to_owned());
         }
-        Ok(())
     }
 
     /// Load a legacy `xschemrc` script via `vfs` and merge its extracted settings

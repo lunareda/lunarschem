@@ -117,7 +117,9 @@ fn set_if_some(dst: &mut Option<String>, src: Option<String>) {
 }
 
 /// Read a value written either as text or as a TOML number.
-fn text_or_number<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
+pub(crate) fn text_or_number<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
     #[derive(Deserialize)]
     #[serde(untagged)]
     enum Raw {

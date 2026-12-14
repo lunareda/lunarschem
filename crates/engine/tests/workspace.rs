@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Opening a workspace through `workspace.*`: settings layered from a parent, the shared
+//! file and the local file, tool paths held back until the workspace is trusted, and the
+//! problems `workspace.check` reports.
+
+use ferroschem_engine::Session;
+use ferroschem_toolpaths::{Source, Tool};
+use serde_json::{Value, json};
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+/// The tool lookup is shared by the whole process, so these tests take turns.
+static TOOL_LOOKUP: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn take_turn() -> std::sync::MutexGuard<'static, ()> {
+    TOOL_LOOKUP
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn files() -> Value {
+    json!({
+        "/ws/ferroschem.toml": "[workspace]\nschema = 1\nmembers = [\"amp\"]\n\n[pdk]\nname = \"sky130A\"\ncorner = \"tt\"\n\n[corners.tt]\nlib = \"tt\"\ntemperature = 27\n\n[tools]\nngspice = \"/opt/ws/bin/ngspice\"\n",
+        "/ws/amp/ferroschem.yaml": "project:\n  name: amp\nsim:\n  extra_options: [\"reltol=1e-4\"]\ntestbenches:\n  gain:\n    file: tb/gain.sch\n    analysis: \"ac dec 10 1 1e9\"\n    corners: [tt]\n",
+        "/ws/amp/ferroschem.local.toml": "[tools]\nngspice = \"bin/ngspice\"\n",
+    })
+}
+
+#[test]
+fn member_workspace_layers_parent_shared_and_local_settings() -> TestResult {
+    let _turn = take_turn();
+    let mut s = Session::new();
+    let info = s.execute(
+        "workspace.load",
+        &json!({ "root": "/ws/amp", "files": files() }),
+    )?;
+    assert_eq!(info["name"], "amp");
+    assert_eq!(info["parent_root"], "/ws");
+    assert_eq!(info["format"], "yaml");
+    assert_eq!(info["testbenches"], json!(["gain"]));
+    assert_eq!(info["needs_trust"], true);
+
+    let cfg = s.execute("project.config.get", &Value::Null)?;
+    assert_eq!(cfg["config"]["pdk"]["name"], "sky130A");
+    assert_eq!(cfg["config"]["pdk"]["corner"], "tt");
+
+    let settings = s.execute("workspace.settings", &Value::Null)?;
+    let layer_of = |key: &str| {
+        settings["settings"]
+            .as_array()
+            .and_then(|rows| rows.iter().find(|r| r["key"] == key))
+            .map(|r| r["layer"].clone())
+    };
+    assert_eq!(layer_of("pdk.name"), Some(json!("parent workspace")));
+    assert_eq!(layer_of("project.name"), Some(json!("workspace file")));
+    assert_eq!(layer_of("tools.ngspice"), Some(json!("local file")));
+    Ok(())
+}
+
+#[test]
+fn tool_paths_apply_only_once_trusted_and_closing_removes_them() -> TestResult {
+    let _turn = take_turn();
+    let mut s = Session::new();
+    s.execute(
+        "workspace.load",
+        &json!({ "root": "/ws/amp", "files": files() }),
+    )?;
+    let before = ferroschem_toolpaths::resolve(Tool::Ngspice);
+    assert!(before.is_none_or(|r| !matches!(r.source, Source::Workspace | Source::Local)));
+
+    let info = s.execute("workspace.trust_tools", &json!({ "trusted": true }))?;
+    assert_eq!(info["needs_trust"], false);
+    let local = ferroschem_toolpaths::resolve(Tool::Ngspice);
+    assert_eq!(local.as_ref().map(|r| r.source), Some(Source::Local));
+    // Relative paths in the local file are read from the workspace folder.
+    assert_eq!(
+        local.map(|r| r.path),
+        Some(std::path::PathBuf::from("/ws/amp/bin/ngspice"))
+    );
+
+    let status = s.execute("tools.status", &Value::Null)?;
+    let ngspice = status["tools"]
+        .as_array()
+        .and_then(|rows| rows.iter().find(|r| r["tool"] == "ngspice").cloned());
+    assert_eq!(
+        ngspice.map(|r| r["source"].clone()),
+        Some(json!("local workspace file"))
+    );
+
+    s.execute("workspace.close", &Value::Null)?;
+    let after = ferroschem_toolpaths::resolve(Tool::Ngspice);
+    assert!(after.is_none_or(|r| !matches!(r.source, Source::Workspace | Source::Local)));
+    Ok(())
+}
+
+#[test]
+fn check_reports_undefined_corner_and_missing_tool_and_load_errors_name_the_line() -> TestResult {
+    let _turn = take_turn();
+    let mut s = Session::new();
+    s.execute(
+        "workspace.load",
+        &json!({
+            "root": "/w",
+            "files": { "/w/ferroschem.toml": "[pdk]\ncorner = \"ff\"\n[corners.tt]\nlib = \"tt\"\n[tools]\nspicey = \"/x\"\nngspice = \"/does/not/exist/ngspice\"\n" }
+        }),
+    )?;
+    let check = s.execute("workspace.check", &Value::Null)?;
+    assert_eq!(check["ok"], false);
+    let text = check["issues"].to_string();
+    assert!(text.contains("ff"), "{text}");
+    assert!(text.contains("does not exist"), "{text}");
+    assert!(text.contains("spicey"), "{text}");
+
+    let bad = s.execute(
+        "workspace.load",
+        &json!({ "root": "/b", "files": { "/b/ferroschem.toml": "[pdk]\nname = \"x\"\nname = \"y\"\n" } }),
+    );
+    let message = bad.err().map(|e| e.to_string()).unwrap_or_default();
+    assert!(message.contains("/b/ferroschem.toml:3"), "{message}");
+    Ok(())
+}

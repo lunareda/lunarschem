@@ -34,9 +34,7 @@ pub struct OpenVafConfig {
 
 impl Default for OpenVafConfig {
     fn default() -> Self {
-        let binary = env::var_os("OPENVAF_BIN")
-            .filter(|s| !s.is_empty())
-            .map_or_else(|| PathBuf::from("openvaf"), PathBuf::from);
+        let binary = ferroschem_toolpaths::program(ferroschem_toolpaths::Tool::Openvaf);
         let cache_dir = env::var_os("FERROSCHEM_OSDI_CACHE")
             .filter(|s| !s.is_empty())
             .map(PathBuf::from)

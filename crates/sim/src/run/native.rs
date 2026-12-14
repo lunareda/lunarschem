@@ -38,9 +38,7 @@ pub struct NativeNgspiceBackend {
 
 impl Default for NativeNgspiceBackend {
     fn default() -> Self {
-        let bin = env::var_os("NGSPICE_BIN")
-            .filter(|s| !s.is_empty())
-            .map_or_else(|| PathBuf::from("ngspice"), PathBuf::from);
+        let bin = ferroschem_toolpaths::program(ferroschem_toolpaths::Tool::Ngspice);
         Self {
             ngspice_bin: bin,
             default_timeout_ms: DEFAULT_TIMEOUT_MS,

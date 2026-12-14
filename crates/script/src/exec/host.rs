@@ -232,12 +232,7 @@ pub struct NativeTclFallbackHost {
 #[cfg(not(target_arch = "wasm32"))]
 impl Default for NativeTclFallbackHost {
     fn default() -> Self {
-        let bin = std::env::var_os("TCLSH_BIN")
-            .filter(|s| !s.is_empty())
-            .map_or_else(
-                || std::path::PathBuf::from("tclsh"),
-                std::path::PathBuf::from,
-            );
+        let bin = ferroschem_toolpaths::program(ferroschem_toolpaths::Tool::Tclsh);
         Self {
             tclsh_bin: bin,
             timeout_ms: 5_000,

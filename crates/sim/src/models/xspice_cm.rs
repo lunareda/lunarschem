@@ -35,9 +35,7 @@ pub struct XspiceCmConfig {
 
 impl Default for XspiceCmConfig {
     fn default() -> Self {
-        let compiler = env::var_os("CC")
-            .filter(|s| !s.is_empty())
-            .map_or_else(|| PathBuf::from("cc"), PathBuf::from);
+        let compiler = ferroschem_toolpaths::program(ferroschem_toolpaths::Tool::Cc);
         let cache_dir = env::var_os("FERROSCHEM_XSPICE_CACHE")
             .filter(|s| !s.is_empty())
             .map(PathBuf::from)

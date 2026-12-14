@@ -29,7 +29,7 @@ pub struct GhdlBackend {
 impl Default for GhdlBackend {
     fn default() -> Self {
         Self {
-            ghdl: program("GHDL_BIN", "ghdl"),
+            ghdl: program(ferroschem_toolpaths::Tool::Ghdl),
         }
     }
 }
