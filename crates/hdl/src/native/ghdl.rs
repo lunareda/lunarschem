@@ -469,8 +469,11 @@ impl GhdlBackend {
     fn cosim_ghdl(&self) -> Result<(PathBuf, String), HdlError> {
         let (found, generator) = self.llvm_ghdl()?;
         // A GHDL started through a link can look for its own headers beside the link rather
-        // than beside the program, so blocks are built with the program's real path.
-        let program = std::fs::canonicalize(&found).unwrap_or(found);
+        // than beside the program, so blocks are built with the program's real path, written
+        // without Windows' `\\?\` prefix so that the scripts and the compiler can read it.
+        let program = std::fs::canonicalize(&found).map_or(found, |real| {
+            ferroschem_files::without_verbatim_prefix(&real)
+        });
         let version = probe_version("GHDL", &program, &["--version"], |line| {
             let rest = line.trim().strip_prefix("GHDL ")?;
             rest.split_whitespace().next().map(str::to_owned)
@@ -502,11 +505,15 @@ impl GhdlBackend {
         } else {
             self.ghdl.to_str().and_then(cosim::on_path)
         };
+        // Beside the GHDL found, then beside each link it leads through and the real program.
         let llvm = here
             .as_deref()
-            .and_then(Path::parent)
-            .map(|d| d.join("ghdl-llvm"))
-            .filter(|p| p.is_file())
+            .map(ferroschem_files::link_chain)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|place| place.parent())
+            .flat_map(|dir| [dir.join("ghdl-llvm"), dir.join("ghdl-llvm.exe")])
+            .find(|p| p.is_file())
             .or_else(|| cosim::on_path("ghdl-llvm"));
         if let Some(other) = llvm
             && let Ok(g) = code_generator(&other)

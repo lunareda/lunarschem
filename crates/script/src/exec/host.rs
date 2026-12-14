@@ -149,10 +149,14 @@ fn installed_xschem_sharedir() -> Option<String> {
     let path = std::env::var_os("PATH").unwrap_or_default();
     // Programs started from a desktop get a short PATH without these.
     let usual = ["/usr/local/bin", "/opt/homebrew/bin", "/usr/bin"];
+    // Each `xschem` found is looked at beside itself, then beside each link it leads through
+    // and beside the real program.
     std::env::split_paths(&path)
         .chain(usual.iter().map(std::path::PathBuf::from))
-        .filter_map(|dir| std::fs::canonicalize(dir.join("xschem")).ok())
-        .filter_map(|exe| Some(exe.parent()?.parent()?.join("share/xschem")))
+        .flat_map(|dir| [dir.join("xschem"), dir.join("xschem.exe")])
+        .filter(|exe| exe.is_file())
+        .flat_map(|exe| ferroschem_files::link_chain(&exe))
+        .filter_map(|exe| Some(exe.parent()?.parent()?.join("share").join("xschem")))
         .find(|share| share.join("xschem_library").is_dir())
         .map(|share| share.to_string_lossy().into_owned())
 }

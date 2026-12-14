@@ -44,7 +44,8 @@ pub(crate) fn on_path(name: &str) -> Option<PathBuf> {
     })
 }
 
-/// Install folders that may hold ngspice's scripts and libraries.
+/// Install folders that may hold ngspice's scripts and libraries: those of the ngspice found,
+/// then the usual install folders.
 fn prefixes() -> Vec<PathBuf> {
     let program = ngspice();
     let found = if program.is_absolute() {
@@ -52,14 +53,7 @@ fn prefixes() -> Vec<PathBuf> {
     } else {
         program.to_str().and_then(on_path)
     };
-    let mut out: Vec<PathBuf> = Vec::new();
-    if let Some(prefix) = found
-        .as_deref()
-        .and_then(Path::parent)
-        .and_then(Path::parent)
-    {
-        out.push(prefix.to_path_buf());
-    }
+    let mut out = found.as_deref().map(install_prefixes).unwrap_or_default();
     for fixed in ["/usr", "/usr/local", "/opt/homebrew", "/opt/local"] {
         let p = PathBuf::from(fixed);
         if !out.contains(&p) {
@@ -69,43 +63,70 @@ fn prefixes() -> Vec<PathBuf> {
     out
 }
 
+/// The install folders (`bin/..`) of `program`: beside it as found, then beside each link it
+/// leads through and beside the real file. A link such as `~/.local/bin/ngspice` can have a
+/// rebuilt library in `~/.local/lib` while the scripts stay with the real install, so every
+/// file is looked for in each folder in turn and taken from the first that has it.
+fn install_prefixes(program: &Path) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = Vec::new();
+    for place in ferroschem_files::link_chain(program) {
+        if let Some(prefix) = place.parent().and_then(Path::parent)
+            && !out.iter().any(|p| p == prefix)
+        {
+            out.push(prefix.to_path_buf());
+        }
+    }
+    out
+}
+
 /// One of ngspice's scripts, such as `vlnggen`: from `FERROSCHEM_NGSPICE_SCRIPTS`, else from
-/// the `share/ngspice/scripts` folder of an ngspice install.
+/// the `share/ngspice/scripts` folder of the first ngspice install that has it.
 pub(crate) fn find_script(name: &str) -> Option<PathBuf> {
     if let Some(dir) = std::env::var_os("FERROSCHEM_NGSPICE_SCRIPTS").filter(|v| !v.is_empty()) {
         let p = PathBuf::from(dir).join(name);
         return p.is_file().then_some(p);
     }
-    prefixes()
-        .into_iter()
+    script_in(&prefixes(), name)
+}
+
+fn script_in(prefixes: &[PathBuf], name: &str) -> Option<PathBuf> {
+    prefixes
+        .iter()
         .map(|p| p.join("share").join("ngspice").join("scripts").join(name))
         .find(|p| p.is_file())
 }
 
 /// One of ngspice's libraries, such as `ivlng`: from `FERROSCHEM_NGSPICE_LIBS`, else from the
-/// folders where ngspice keeps its code models.
+/// folders where the first ngspice install that has it keeps its code models.
 pub(crate) fn find_library(stem: &str) -> Option<PathBuf> {
+    match std::env::var_os("FERROSCHEM_NGSPICE_LIBS").filter(|v| !v.is_empty()) {
+        Some(dir) => library_in_dirs(&[PathBuf::from(dir)], stem),
+        None => library_in(&prefixes(), stem),
+    }
+}
+
+fn library_in(prefixes: &[PathBuf], stem: &str) -> Option<PathBuf> {
+    let dirs: Vec<PathBuf> = prefixes
+        .iter()
+        .flat_map(|p| {
+            [
+                p.join("lib").join("ngspice"),
+                p.join("lib64").join("ngspice"),
+                p.join("lib").join("x86_64-linux-gnu").join("ngspice"),
+                p.join("lib").join("aarch64-linux-gnu").join("ngspice"),
+            ]
+        })
+        .collect();
+    library_in_dirs(&dirs, stem)
+}
+
+fn library_in_dirs(dirs: &[PathBuf], stem: &str) -> Option<PathBuf> {
     let names = [
         format!("{stem}.so"),
         format!("{stem}.dylib"),
         format!("{stem}.dll"),
         format!("{stem}.DLL"),
     ];
-    let dirs: Vec<PathBuf> =
-        match std::env::var_os("FERROSCHEM_NGSPICE_LIBS").filter(|v| !v.is_empty()) {
-            Some(dir) => vec![PathBuf::from(dir)],
-            None => prefixes()
-                .into_iter()
-                .flat_map(|p| {
-                    [
-                        p.join("lib").join("ngspice"),
-                        p.join("lib64").join("ngspice"),
-                        p.join("lib").join("x86_64-linux-gnu").join("ngspice"),
-                        p.join("lib").join("aarch64-linux-gnu").join("ngspice"),
-                    ]
-                })
-                .collect(),
-        };
     dirs.iter()
         .flat_map(|d| names.iter().map(move |n| d.join(n)))
         .find(|p| p.is_file())
@@ -398,6 +419,58 @@ mod tests {
         assert!(module_of(&request).is_err());
         request.top = Some("counter_4".into());
         assert_eq!(module_of(&request).ok().as_deref(), Some("counter_4"));
+    }
+
+    /// The setup that hid the VHDL script: a link in `~/.local/bin` to a package manager's
+    /// ngspice, a rebuilt Verilog bridge beside the link and the scripts only in the real install.
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_ngspice_finds_files_beside_the_link_and_the_real_install() -> std::io::Result<()> {
+        use std::os::unix::fs::symlink;
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let root = std::env::temp_dir().join(format!("ferroschem_linked_ngspice_{nanos}"));
+        let local = root.join("local");
+        let brew = root.join("brew");
+        let cellar = brew.join("Cellar").join("ngspice").join("45");
+        for dir in [
+            local.join("bin"),
+            local.join("lib/ngspice"),
+            brew.join("bin"),
+            cellar.join("bin"),
+            cellar.join("lib/ngspice"),
+            cellar.join("share/ngspice/scripts"),
+        ] {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::write(cellar.join("bin/ngspice"), "")?;
+        std::fs::write(cellar.join("share/ngspice/scripts/ghnggen"), "")?;
+        std::fs::write(cellar.join("lib/ngspice/ivlng.so"), "old")?;
+        std::fs::write(local.join("lib/ngspice/ivlng.so"), "rebuilt")?;
+        // Two links, the second relative, as a package manager makes them.
+        symlink("../Cellar/ngspice/45/bin/ngspice", brew.join("bin/ngspice"))?;
+        symlink(brew.join("bin/ngspice"), local.join("bin/ngspice"))?;
+
+        let prefixes = install_prefixes(&local.join("bin/ngspice"));
+        let script = script_in(&prefixes, "ghnggen");
+        let library = library_in(&prefixes, "ivlng");
+        let _ = std::fs::remove_dir_all(&root);
+
+        let real = std::fs::canonicalize(&root)
+            .map_or(cellar.clone(), |r| r.join("brew/Cellar/ngspice/45"));
+        assert_eq!(prefixes.first(), Some(&local));
+        assert_eq!(
+            script,
+            Some(real.join("share/ngspice/scripts/ghnggen")),
+            "the script is only in the real install"
+        );
+        assert_eq!(
+            library,
+            Some(local.join("lib/ngspice/ivlng.so")),
+            "the library beside the link wins"
+        );
+        Ok(())
     }
 
     #[test]
