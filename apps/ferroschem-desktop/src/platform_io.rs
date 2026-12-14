@@ -53,6 +53,10 @@ pub(crate) trait FileDialogProvider {
     fn pick_save_hdl(&self, _suggested_name: &str) -> Option<PathBuf> {
         None
     }
+    /// A `.gds` or `.mag` layout for the Layout panel.
+    fn pick_open_layout(&self) -> Option<PathBuf> {
+        None
+    }
 }
 
 /// Production desktop file-picker implementation backed by `rfd` (MIT).
@@ -172,6 +176,13 @@ impl FileDialogProvider for NativeFileDialogs {
             .set_file_name(suggested_name)
             .add_filter("Verilog and VHDL", HDL_EXTENSIONS)
             .save_file()
+    }
+
+    fn pick_open_layout(&self) -> Option<PathBuf> {
+        rfd::FileDialog::new()
+            .set_title("Open Layout")
+            .add_filter("Layouts", &["gds", "gds2", "gdsii", "mag"])
+            .pick_file()
     }
 }
 
@@ -468,6 +479,26 @@ pub(crate) fn process_platform_requests_with_env(
             }
             PlatformRequest::CancelHdl { run_id } => {
                 sim_host.hdl.cancel(run_id);
+                Ok(())
+            }
+            PlatformRequest::RunLayoutCheck {
+                run_id,
+                tab_id,
+                check,
+            } => {
+                if let Some(run) = check.take() {
+                    sim_host.layout.dispatch(run_id, tab_id, run);
+                }
+                Ok(())
+            }
+            PlatformRequest::CancelLayoutCheck { run_id } => {
+                sim_host.layout.cancel(run_id);
+                Ok(())
+            }
+            PlatformRequest::OpenLayoutDialog => {
+                if let Some(path) = dialogs.pick_open_layout() {
+                    ui.open_layout_path(&path.to_string_lossy());
+                }
                 Ok(())
             }
             PlatformRequest::OpenHdlFilesDialog => {

@@ -255,6 +255,7 @@ fn bridge_m7_storage_ingest_recent_and_export_hooks_round_trip() -> Result<(), S
                 WebFileAction::OpenRawDialog { .. } => "open_raw",
                 WebFileAction::OpenScriptDialog => "open_script",
                 WebFileAction::OpenHdlDialog => "open_hdl",
+                WebFileAction::OpenLayoutDialog => "open_layout",
                 WebFileAction::DownloadBytes { .. } => "download_bytes",
             };
             log.push(tag.to_owned());

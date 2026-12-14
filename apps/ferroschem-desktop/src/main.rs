@@ -155,6 +155,9 @@ impl DesktopApp {
             .set_sim_backend(Some(Box::new(NativeNgspiceBackend::default())));
         // The Digital panel's checks and runs go to the simulators on this computer.
         ui.set_digital_runs_available(true);
+        // So do layout checks, to Magic, KLayout and Netgen.
+        ui.set_layout_tool_host(Some(Arc::new(ferroschem_verify::NativeToolHost::default())));
+        ui.set_layout_tools_found(hosts::layout_host::layout_tools_found());
         if let Some(path) = args.file.as_deref()
             && let Err(err) = load_file_into_ui(&mut ui, path, &args.lib_dirs, false)
         {

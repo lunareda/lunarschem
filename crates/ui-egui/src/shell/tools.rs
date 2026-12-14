@@ -155,6 +155,7 @@ pub const TOOLS: &[Tool] = &[
     t("panel.waveforms", "Waveforms", Some(IconId::Waveform), "", M::View, G::Panels, Schematic, None),
     t("panel.console", "Script Console", Some(IconId::Terminal), "", M::View, G::Panels, Any, None),
     t("panel.digital", "Digital Sources", Some(IconId::FileText), "", M::View, G::Panels, Any, None),
+    t("panel.layout", "Layout", Some(IconId::Polygon), "", M::View, G::Panels, Any, None),
     // Edit
     t("tool.select", "Select", Some(IconId::Select), "Esc", M::Edit, G::View, Any, Some("ribbon.tool.select")),
     t("tool.box_select", "Box Select", Some(IconId::BoxSelect), "B", M::Edit, G::View, Any, Some("ribbon.tool.box_select")),
@@ -189,6 +190,7 @@ pub const TOOLS: &[Tool] = &[
     t("inspect.clear_highlight", "Clear Highlights", None, "Shift+K", M::Inspect, G::Inspect, Schematic, None),
     t("inspect.find", "Find & Replace", Some(IconId::Search), "Ctrl/Cmd+F", M::Inspect, G::Inspect, Any, Some("ribbon.inspect.find")),
     t("inspect.erc", "Run ERC", Some(IconId::Info), "", M::Inspect, G::Inspect, Schematic, Some("ribbon.inspect.erc")),
+    t("inspect.layout_checks", "Layout Checks (DRC, LVS)", Some(IconId::Ruler), "", M::Inspect, G::Inspect, Any, None),
     // Simulate
     t("sim.run", "Run", Some(IconId::Play), "F5", M::Simulate, G::Simulate, Schematic, Some("ribbon.sim.run")),
     t("tool.probe", "Probe", Some(IconId::Probe), "P", M::Simulate, G::Simulate, Schematic, Some("ribbon.tool.probe")),

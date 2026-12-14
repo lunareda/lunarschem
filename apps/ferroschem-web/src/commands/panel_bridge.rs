@@ -46,6 +46,8 @@ const fn panel_slug(id: PanelId) -> &'static str {
         PanelId::SimSetup => "sim_setup",
         PanelId::Assistant => "assistant",
         PanelId::Digital => "digital",
+        PanelId::LayoutChecks => "layout_checks",
+        PanelId::Layout => "layout",
     }
 }
 

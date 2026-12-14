@@ -351,6 +351,11 @@ impl WebFileIoHost {
         self.dispatch_action(WebFileAction::OpenHdlDialog);
     }
 
+    /// Dispatch a browser binary file picker for a GDSII layout.
+    pub fn dispatch_open_layout_dialog(&self) {
+        self.dispatch_action(WebFileAction::OpenLayoutDialog);
+    }
+
     /// Dispatch a browser binary Blob download for `.raw`, `.svg`, or `.png` artifacts.
     pub fn dispatch_download_bytes(&self, filename: String, mime: String, bytes: Vec<u8>) {
         self.dispatch_action(WebFileAction::DownloadBytes {
@@ -384,6 +389,9 @@ impl WebFileIoHost {
                     append,
                 } => {
                     ui.deliver_raw_import_to(tab_id, &file_name, &bytes, append, None);
+                }
+                WebFileEvent::LayoutOpened { file } => {
+                    ui.open_layout_bytes(&file.name, &file.bytes);
                 }
                 WebFileEvent::HdlOpened { file } => {
                     if file.bytes.len() > MAX_WEB_FILE_BYTES {
@@ -539,7 +547,8 @@ impl WebFileIoHost {
                 WebFileAction::OpenDialog
                 | WebFileAction::OpenRawDialog { .. }
                 | WebFileAction::OpenScriptDialog
-                | WebFileAction::OpenHdlDialog => {
+                | WebFileAction::OpenHdlDialog
+                | WebFileAction::OpenLayoutDialog => {
                     self.channel.push_event(WebFileEvent::Error(
                         "browser file picker is only available on wasm32 targets".to_owned(),
                     ));

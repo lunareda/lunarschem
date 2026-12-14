@@ -59,7 +59,7 @@ impl FerroSchemUi {
     }
 
     /// Session of `tab_id`, active or not, to change.
-    fn tab_session_mut(&mut self, tab_id: u64) -> Option<&mut Session> {
+    pub(crate) fn tab_session_mut(&mut self, tab_id: u64) -> Option<&mut Session> {
         if self.active_tab_id == tab_id {
             return Some(&mut self.session);
         }

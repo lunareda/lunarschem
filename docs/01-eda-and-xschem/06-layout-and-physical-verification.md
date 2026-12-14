@@ -153,3 +153,23 @@ thin wires and supplies; it makes the simulation slower, so start without it.
 An instance may name its own sheet: `schematic=comparator_pex.sch`. It keeps the symbol's pins but is netlisted
 as a cell of its own (`comparator_pex`), so a testbench can hold the drawn and the extracted version
 side by side. If that sheet cannot be found, FerroSchem uses the symbol's own sheet, as xschem does, and says so.
+
+## 6. Running the checks in the app
+
+**Inspect > Layout Checks (DRC, LVS)** opens a panel with a page for each check. Pick the layout file (`.gds`
+or `.mag`), and under Settings the cell, PDK and time limit if the defaults are not right; then press Run DRC,
+Run LVS or Extract. The window keeps working while the tool runs, and Stop ends it.
+
+- **DRC** lists each rule with its count, then the violations. Click one to open the **Layout** panel zoomed
+  on it, with every marker drawn over the shapes.
+- **LVS** says whether the layout matches the schematic sheet you had open, then lists the differences.
+  Click one to go to that sheet and select the instance or net.
+- **Extraction** shows the devices, capacitors and resistors found and the extracted netlist. **Simulate Before
+  and After** runs the open testbench twice, as drawn and with the layout's wires, and overlays the two runs
+  in the waveform viewer as `schematic` and `layout`. The testbench must place the extracted cell.
+
+A green line means the tool checked everything and found nothing. If a program is missing, the run was
+stopped or ran out of time, or the tool left something out, the panel says so in words and never shows a
+pass. The **Layout** panel (View > Layout) is a read-only view: drag to pan, scroll or pinch to zoom, double
+click to fit, and turn layers on and off in its side list. In the browser the viewer opens `.gds` files, and
+the checks need the desktop app.

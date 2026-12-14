@@ -177,6 +177,10 @@ pub struct FerroSchemUi {
     pub script_console: ScriptConsoleUiState,
     /// The Digital panel: Verilog and VHDL sources and their runs.
     pub digital: DigitalUiState,
+    /// The Layout Checks panel: DRC, LVS and extraction runs and their results.
+    pub layout_checks: crate::layout_checks::state::LayoutChecksState,
+    /// The programs layout checks use, when the host can start them.
+    pub(crate) layout_tool_host: crate::layout_checks::actions::LayoutToolHost,
     pub waveform_ui: WaveformUiState,
     /// Saved waveform views per design path (phase 8), kept in the app's settings.
     pub waveform_views:
@@ -340,6 +344,8 @@ impl FerroSchemUi {
             python_runner: PythonRunnerUiState::default(),
             script_console: ScriptConsoleUiState::default(),
             digital: DigitalUiState::default(),
+            layout_checks: crate::layout_checks::state::LayoutChecksState::default(),
+            layout_tool_host: crate::layout_checks::actions::LayoutToolHost(None),
             waveform_ui: WaveformUiState::default(),
             waveform_views: std::collections::BTreeMap::new(),
             recent_docs: Vec::new(),

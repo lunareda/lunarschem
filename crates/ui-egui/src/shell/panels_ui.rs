@@ -20,6 +20,7 @@ use crate::components::panel::{
 use crate::components::toast::Severity;
 use crate::digital;
 use crate::inspector;
+use crate::layout_checks;
 use crate::library;
 use crate::netlist;
 use crate::script;
@@ -67,6 +68,8 @@ pub(super) const fn view(id: PanelId) -> &'static PanelView<FerroSchemUi> {
         PanelId::SimSetup => &sim::panel::VIEW,
         PanelId::Assistant => &assistant::panel::VIEW,
         PanelId::Digital => &digital::panel::VIEW,
+        PanelId::LayoutChecks => &layout_checks::panel::VIEW,
+        PanelId::Layout => &layout_checks::viewer::VIEW,
     }
 }
 
@@ -94,7 +97,11 @@ pub(super) fn record_rect(layout: &mut ShellLayoutSnapshot, id: PanelId, rect: O
         PanelId::Waveforms => layout.waveform_rect = Some(rect),
         PanelId::SimSetup => layout.sim_drawer_rect = Some(rect),
         PanelId::Assistant => layout.assistant_panel_rect = Some(rect),
-        PanelId::Erc | PanelId::FindReplace | PanelId::Digital => {}
+        PanelId::Erc
+        | PanelId::FindReplace
+        | PanelId::Digital
+        | PanelId::LayoutChecks
+        | PanelId::Layout => {}
     }
 }
 

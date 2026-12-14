@@ -526,6 +526,13 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
             PlatformRequest::OpenHdlFilesDialog => {
                 hosts.file.dispatch_open_hdl_dialog();
             }
+            // A browser cannot start Magic, KLayout or Netgen, so the panel never asks it to.
+            PlatformRequest::RunLayoutCheck { .. } | PlatformRequest::CancelLayoutCheck { .. } => {
+                ui.report_error(ferroschem_ui_egui::CHECKS_NEED_DESKTOP);
+            }
+            PlatformRequest::OpenLayoutDialog => {
+                hosts.file.dispatch_open_layout_dialog();
+            }
             PlatformRequest::LoadHdlProject { .. } => {
                 ui.report_error(
                     "Project sources are read by the desktop app; open the files instead",
