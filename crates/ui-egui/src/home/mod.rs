@@ -13,6 +13,7 @@ pub(crate) mod status;
 pub(crate) mod status_line;
 pub(crate) mod thumbs;
 pub(crate) mod workspace;
+pub(crate) mod workspace_files;
 pub(crate) mod workspace_settings;
 
 use egui::{CornerRadius, CursorIcon, Pos2, Rect, RichText, Stroke, StrokeKind, Vec2};

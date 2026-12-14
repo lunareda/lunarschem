@@ -3,7 +3,9 @@
 //! paths, the Workspace page, the Start page's workspace list and Preferences > Tools.
 
 use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect};
-use ferroschem_ui_egui::{FerroSchemUi, HomeSection, PlatformRequest, PrefsCategory, ToolPathRow};
+use ferroschem_ui_egui::{
+    FerroSchemUi, HomeSection, PlatformRequest, PrefsCategory, ToolPathRow, search_texts,
+};
 use serde_json::json;
 
 const W: f32 = 1280.0;
@@ -150,5 +152,88 @@ fn preferences_tools_lists_each_tool_with_browse_and_reset() -> Result<(), Strin
     frame(&mut app, &ctx, Vec::new());
     click(&mut app, &ctx, "prefs.tools.ngspice.reset")?;
     assert!(app.workspace_ui.prefs.tool_overrides.is_empty());
+    Ok(())
+}
+
+#[test]
+fn the_workspace_picks_its_ai_provider_when_it_is_set_up() -> Result<(), String> {
+    let mut app = FerroSchemUi::new_on_home();
+    app.set_show_ai_features(true);
+    let id = app.add_ai_endpoint();
+    let second = app.add_ai_endpoint();
+    if let Some(p) = app.assistant.settings.provider_mut(&id) {
+        "Team Server".clone_into(&mut p.name);
+        p.models = vec!["small".to_owned(), "large".to_owned()];
+        p.show_in_chat = true;
+    }
+    if let Some(p) = app.assistant.settings.provider_mut(&second) {
+        p.show_in_chat = true;
+    }
+    assert!(app.select_ai_provider(&second));
+    app.session
+        .execute(
+            "workspace.load",
+            &json!({ "root": "/amp", "files": {
+                "/amp/ferroschem.toml": "[ai]\nprovider = \"team server\"\nmodel = \"large\"\n"
+            } }),
+        )
+        .map_err(|e| e.to_string())?;
+    assert_eq!(app.apply_workspace_ai(), None);
+    assert_eq!(app.assistant.settings.active.as_deref(), Some(id.as_str()));
+    let model = &app
+        .assistant
+        .settings
+        .provider(&id)
+        .ok_or("provider")?
+        .model;
+    assert_eq!(model, "large");
+
+    app.session
+        .execute(
+            "workspace.load",
+            &json!({ "root": "/amp", "files": {
+                "/amp/ferroschem.toml": "[ai]\nprovider = \"elsewhere\"\n"
+            } }),
+        )
+        .map_err(|e| e.to_string())?;
+    let note = app.apply_workspace_ai().ok_or("a note")?;
+    assert!(note.contains("elsewhere"), "{note}");
+    Ok(())
+}
+
+#[test]
+fn search_results_open_the_file_and_folders_group_the_files() -> Result<(), String> {
+    let ctx = egui::Context::default();
+    let mut app = open_amp(false)?;
+    app.workspace_ui.files = vec!["designs/amp.sch".to_owned(), "top.sch".to_owned()];
+    app.workspace_ui.filter = "vdd".to_owned();
+    frame(&mut app, &ctx, Vec::new());
+    frame(&mut app, &ctx, Vec::new());
+    let _ = app.drain_platform_requests();
+    click(&mut app, &ctx, "workspace.search")?;
+    assert_eq!(
+        app.drain_platform_requests(),
+        vec![PlatformRequest::SearchWorkspace {
+            root: "/amp".to_owned(),
+            query: "vdd".to_owned()
+        }]
+    );
+    let found = search_texts("vdd", [("top.sch", "N 0 0 VDD")]);
+    app.set_workspace_search(found);
+    app.workspace_ui.filter.clear();
+    frame(&mut app, &ctx, Vec::new());
+    frame(&mut app, &ctx, Vec::new());
+    assert!(
+        app.last_layout
+            .control_rects
+            .contains_key("workspace.file.designs/amp.sch")
+    );
+    click(&mut app, &ctx, "workspace.hit.0")?;
+    assert_eq!(
+        app.drain_platform_requests(),
+        vec![PlatformRequest::OpenRecent {
+            id: "/amp/top.sch".to_owned()
+        }]
+    );
     Ok(())
 }

@@ -44,6 +44,7 @@ pub use app::types::{
     SimDelivery, SimRunStatus, SymbolDrawState, ToolProbeStatus, WaveformViewMode, WebBridgeHealth,
     WebSimBackendMode, WebSimConfig,
 };
+pub use app::workspace_session::{MAX_SEARCH_HITS, SearchHit, WorkspaceSearch, search_texts};
 pub use app::workspace_ui::{
     MAX_RECENT_WORKSPACES, SettingDraft, ToolPathRow, TrustPrompt, WorkspacePrefs, WorkspaceUi,
 };

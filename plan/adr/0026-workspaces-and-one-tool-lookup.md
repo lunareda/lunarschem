@@ -27,9 +27,13 @@ desktop app, the web app and the command line all read the same way.
 5. **App.** File > Open Workspace, recent workspaces with an option to reopen the last, the
    workspace name in the title bar and Start page, a Workspace page with files, problems and a
    settings view that saves into the shared or local file, and Preferences > Tools.
-6. **Web.** Opening a folder reads its workspace file; PDK, libraries and simulation defaults
+6. **Extras.** A file tree and search inside the workspace's files; the desktop app reads
+   the settings files again when they change on disk; the workspace's open files are kept in
+   the local file and reopened; `[ai]` picks a provider the user has set up, and a coding
+   assistant only once the tools are trusted.
+7. **Web.** Opening a folder reads its workspace file; PDK, libraries and simulation defaults
    apply; the tools table is skipped with a note. Its copy is read-only.
-7. **CLI.** `new`, `init`, `check`, `doctor`, `tools`, `config`, `pdk use`, `list`, `test`,
+8. **CLI.** `new`, `init`, `check`, `doctor`, `tools`, `config`, `pdk use`, `list`, `test`,
    `clean`, `lock`, `watch`, `completions` and `--workspace`.
 
 ## Consequences

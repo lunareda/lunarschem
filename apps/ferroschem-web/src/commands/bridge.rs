@@ -640,7 +640,11 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
                 // The browser can only read a folder the user picks again.
                 hosts.library.request_open_workspace();
             }
-            PlatformRequest::BrowseToolPath { .. } => {}
+            PlatformRequest::BrowseToolPath { .. }
+            | PlatformRequest::SaveWorkspaceSession { .. } => {}
+            PlatformRequest::SearchWorkspace { query, .. } => {
+                crate::files::workspace_web::search_workspace(ui, &hosts.library, &query);
+            }
             PlatformRequest::SaveWorkspaceSetting { .. } => {
                 ui.report_error(
                     "The browser has a read-only copy of the workspace. Save settings with the \

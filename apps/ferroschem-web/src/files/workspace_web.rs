@@ -83,6 +83,22 @@ pub fn open_workspace_design(
     Some(ui.open_document(&name, &text, None).map(|_| ()))
 }
 
+/// Search inside the picked folder's designs, as read when it was picked.
+pub fn search_workspace(ui: &mut FerroSchemUi, library: &WebLibraryHost, query: &str) {
+    let Some(root) = ui.workspace_ui.root.clone() else {
+        return;
+    };
+    let bundle = root.trim_start_matches('/').to_owned();
+    let files = ui.workspace_ui.files.clone();
+    let found = ferroschem_ui_egui::search_texts(
+        query,
+        files
+            .iter()
+            .filter_map(|rel| Some((rel.as_str(), library.schematic_text(&bundle, rel)?))),
+    );
+    ui.set_workspace_search(found);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

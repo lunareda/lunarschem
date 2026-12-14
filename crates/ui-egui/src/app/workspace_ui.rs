@@ -81,6 +81,8 @@ pub struct WorkspaceUi {
     pub(crate) draft: SettingDraft,
     /// Path text being typed on the Tools page, per tool key.
     pub(crate) tool_drafts: BTreeMap<String, String>,
+    /// The last search inside the workspace's files.
+    pub search: Option<crate::app::workspace_session::WorkspaceSearch>,
     /// The workspace and whether its tools are trusted, given to new empty tabs.
     loaded: Option<(LoadedWorkspace, bool)>,
     /// The tab whose workspace tool paths are in the lookup.
@@ -134,7 +136,12 @@ impl FerroSchemUi {
             .truncate(MAX_RECENT_WORKSPACES);
         self.workspace_ui.root = Some(root);
         self.workspace_ui.files = files;
+        self.workspace_ui.search = None;
         self.check_workspace_trust();
+        if let Some(note) = self.apply_workspace_ai() {
+            self.toasts
+                .push(crate::components::toast::Severity::Info, note);
+        }
         self.view = AppView::Home;
         self.home_section = HomeSection::Workspace;
     }
@@ -146,6 +153,11 @@ impl FerroSchemUi {
 
     /// Close the window's workspace. Open tabs keep their settings until they are closed.
     pub fn close_window_workspace(&mut self) {
+        if let Some((root, state)) = self.workspace_open_files() {
+            self.platform_requests
+                .push(PlatformRequest::SaveWorkspaceSession { root, state });
+        }
+        self.workspace_ui.search = None;
         self.session.close_workspace();
         self.workspace_ui.root = None;
         self.workspace_ui.files.clear();
@@ -209,6 +221,10 @@ impl FerroSchemUi {
         if same {
             self.session.trust_workspace_tools(trust);
             self.remember_window_workspace();
+            if trust {
+                // A coding assistant the workspace names waits for this yes.
+                let _ = self.apply_workspace_ai();
+            }
         }
         self.request_refresh_environment_status();
     }
@@ -258,12 +274,17 @@ impl FerroSchemUi {
             return;
         }
         self.workspace_ui.applied_tab = Some(self.active_tab_id);
-        if self.session.workspace().is_none()
-            && self.source_path.is_none()
-            && let Some((loaded, trusted)) = self.workspace_ui.loaded.clone()
-        {
-            self.session.install_workspace(loaded);
-            self.session.trust_workspace_tools(trusted);
+        if let Some((loaded, trusted)) = self.workspace_ui.loaded.clone() {
+            // A new empty tab takes the window's workspace; a tab holding an older copy of
+            // it (the files changed since) takes the new one.
+            let take = match self.session.workspace() {
+                None => self.source_path.is_none(),
+                Some(ws) => ws.root == loaded.root && *ws != loaded,
+            };
+            if take {
+                self.session.install_workspace(loaded);
+                self.session.trust_workspace_tools(trusted);
+            }
         }
         self.session.apply_workspace_tools();
     }

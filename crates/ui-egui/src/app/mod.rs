@@ -20,6 +20,7 @@ pub(crate) mod shortcuts;
 pub mod startup;
 pub mod tabs;
 pub mod types;
+pub mod workspace_session;
 pub mod workspace_ui;
 
 use std::collections::{BTreeMap, BTreeSet};

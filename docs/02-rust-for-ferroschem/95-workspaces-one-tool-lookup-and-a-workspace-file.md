@@ -106,6 +106,24 @@ re-applies the tool layer for the active tab.
 - **Preferences > Tools** shows each tool's status, version, path and where the path came from,
   with Browse, Detect again and Reset to automatic. The Environment page links to it.
 
+- **The file tree and search.** Files are grouped by folder. The filter narrows the tree, and
+  Search Inside Files looks for the same text in every design and settings file; a hit opens
+  its file. `search_texts` is a pure function in the UI crate, so the desktop app (reading the
+  disk) and the web app (reading the picked folder) give the same results.
+- **Live reload.** The desktop app looks at the settings files every two seconds while a
+  workspace is open (`platform_io/workspace_watch.rs`). When one changed and reads differently
+  from what is loaded, the workspace is read again, the trust question is asked if its tool
+  paths changed, and a note says so. Saving a setting from the app changes nothing twice,
+  because the file then reads the same as what is loaded. Other tabs take the new settings
+  when they are shown, since `sync_workspace_tab` replaces an older copy of the same workspace.
+- **Open files.** When the workspace is closed or the app quits, the workspace's open files go
+  into the local file's `[session]` table; opening the workspace opens them again, the one
+  shown last in front. Only the local file holds them, since they are one person's.
+- **AI provider.** `[ai] provider` names a provider by its id or name, and `model` a model.
+  When the user has that provider in Preferences > AI, opening the workspace picks it; when not,
+  a note says so. A coding assistant is a program, so it is started only once the workspace's
+  tools are trusted.
+
 The UI crate never touches the disk: it pushes `PlatformRequest::OpenWorkspace`,
 `BrowseToolPath` and `SaveWorkspaceSetting`, and the desktop app does the work in
 `platform_io/workspace_files.rs`. The web app reads the picked folder once

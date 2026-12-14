@@ -15,9 +15,6 @@ use crate::style::typography::{
     muted_caption, page_heading, panel_title, section_heading, small_mono_font_id,
 };
 
-/// Most files listed before the list asks for a filter.
-const MAX_LISTED_FILES: usize = 200;
-
 /// Ask whether to use a workspace's tool paths, while one waits for an answer.
 pub(crate) fn show_trust_prompt(
     ui_state: &mut FerroSchemUi,
@@ -177,10 +174,11 @@ pub(crate) fn show_workspace_page(
         .show(ui, theme);
     layout.register_rect("workspace.filter", search.response.rect);
     let filter = ui_state.workspace_ui.filter.to_lowercase();
+    crate::home::workspace_files::show_search(ui_state, ui, theme, layout);
 
     ui.add_space(8.0);
     ui.label(section_heading("Files", theme));
-    show_files(ui_state, ui, theme, layout, &filter);
+    crate::home::workspace_files::show_files(ui_state, ui, theme, layout, &filter);
 
     ui.add_space(12.0);
     crate::home::workspace_settings::show_settings(ui_state, ui, theme, layout, &filter);
@@ -207,53 +205,6 @@ fn show_issues(ui: &mut egui::Ui, theme: &UiTheme, issues: &Value) {
             ui.label(muted_caption(hint, theme));
         }
         ui.add_space(4.0);
-    }
-}
-
-fn show_files(
-    ui_state: &mut FerroSchemUi,
-    ui: &mut egui::Ui,
-    theme: &UiTheme,
-    layout: &mut ShellLayoutSnapshot,
-    filter: &str,
-) {
-    let Some(root) = ui_state.workspace_ui.root.clone() else {
-        ui.label(muted_caption(
-            "Open the folder with Open Workspace to list its designs.",
-            theme,
-        ));
-        return;
-    };
-    let matching: Vec<String> = ui_state
-        .workspace_ui
-        .files
-        .iter()
-        .filter(|f| filter.is_empty() || f.to_lowercase().contains(filter))
-        .cloned()
-        .collect();
-    if matching.is_empty() {
-        ui.label(muted_caption("No schematics or symbols here.", theme));
-        return;
-    }
-    let mut open: Option<String> = None;
-    for file in matching.iter().take(MAX_LISTED_FILES) {
-        let response = UiButton::new().label(file).show(ui, theme);
-        layout.register_rect(format!("workspace.file.{file}"), response.rect);
-        if response.clicked() {
-            open = Some(format!("{}/{file}", root.trim_end_matches('/')));
-        }
-    }
-    if matching.len() > MAX_LISTED_FILES {
-        ui.label(muted_caption(
-            format!(
-                "{} more; type in the filter to find one",
-                matching.len() - MAX_LISTED_FILES
-            ),
-            theme,
-        ));
-    }
-    if let Some(path) = open {
-        ui_state.request_open_recent(path);
     }
 }
 

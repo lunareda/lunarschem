@@ -35,7 +35,7 @@ fn temp_workspace(tag: &str) -> Result<PathBuf, String> {
 fn opening_a_folder_lists_its_designs_and_shows_the_workspace_page() -> Result<(), String> {
     let dir = temp_workspace("open")?;
     let mut ui = FerroSchemUi::new();
-    open_workspace(&mut ui, &dir)?;
+    open_workspace(&mut ui, &dir, &[])?;
     assert_eq!(
         ui.workspace_ui.files,
         vec![
@@ -56,7 +56,7 @@ fn opening_a_folder_lists_its_designs_and_shows_the_workspace_page() -> Result<(
     assert!(ui.window_title().starts_with("ferroschem_ws_open_"));
 
     let _ = fs::remove_dir_all(&dir);
-    let gone = open_recent_workspace(&mut ui, &root);
+    let gone = open_recent_workspace(&mut ui, &root, &[]);
     assert!(gone.is_err());
     assert!(
         ui.workspace_ui.prefs.recent.is_empty(),
@@ -70,7 +70,7 @@ fn settings_are_saved_into_the_shared_or_local_file() -> Result<(), String> {
     let dir = temp_workspace("save")?;
     let root = dir.to_string_lossy().into_owned();
     let mut ui = FerroSchemUi::new();
-    open_workspace(&mut ui, &dir)?;
+    open_workspace(&mut ui, &dir, &[])?;
 
     save_setting(&mut ui, &root, "pdk.corner", Some("ff"), false)?;
     let shared = fs::read_to_string(dir.join("ferroschem.toml")).map_err(|e| e.to_string())?;
@@ -131,5 +131,49 @@ fn a_picked_program_becomes_the_tool_path_from_preferences() -> Result<(), Strin
         "cancel keeps it"
     );
     assert!(browse_tool_path(&mut ui, "no-such-tool", |_| None).is_err());
+    Ok(())
+}
+
+#[test]
+fn open_files_are_kept_in_the_local_file_and_reopen_with_the_workspace() -> Result<(), String> {
+    let dir = temp_workspace("session")?;
+    let root = dir.to_string_lossy().into_owned();
+    let state = SessionState {
+        open: vec!["designs/amp.sch".to_owned(), "designs/gone.sch".to_owned()],
+        active: Some("designs/amp.sch".to_owned()),
+    };
+    save_session(&root, &state)?;
+    let local = fs::read_to_string(dir.join("ferroschem.local.toml")).map_err(|e| e.to_string())?;
+    assert!(local.contains("designs/amp.sch"), "{local}");
+    let ignore = fs::read_to_string(dir.join(".gitignore")).map_err(|e| e.to_string())?;
+    assert!(ignore.contains("ferroschem.local.toml"));
+
+    let mut ui = FerroSchemUi::new();
+    open_workspace(&mut ui, &dir, &[])?;
+    let amp = dir.join("designs/amp.sch").to_string_lossy().into_owned();
+    assert_eq!(ui.source_path.as_deref(), Some(amp.as_str()));
+    assert_eq!(ui.view, AppView::Workspace);
+    let (_, now) = ui.workspace_open_files().ok_or("a workspace is open")?;
+    assert_eq!(now.open, vec!["designs/amp.sch".to_owned()]);
+
+    // Nothing open and nothing saved before writes nothing; closing all clears it.
+    save_session(&root, &SessionState::default())?;
+    let local = fs::read_to_string(dir.join("ferroschem.local.toml")).map_err(|e| e.to_string())?;
+    assert!(!local.contains("amp.sch"), "{local}");
+    let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+#[test]
+fn searching_finds_lines_inside_the_designs() -> Result<(), String> {
+    let dir = temp_workspace("search")?;
+    let mut ui = FerroSchemUi::new();
+    open_workspace(&mut ui, &dir, &[])?;
+    search_workspace(&mut ui, &dir.to_string_lossy(), "XSCHEM VERSION");
+    let found = ui.workspace_ui.search.clone().ok_or("a search result")?;
+    let files: Vec<&str> = found.hits.iter().map(|h| h.file.as_str()).collect();
+    assert_eq!(files, ["designs/amp.sch", "designs/sub/cell.sym"]);
+    assert!(found.hits.iter().all(|h| h.line == 1));
+    let _ = fs::remove_dir_all(&dir);
     Ok(())
 }

@@ -215,6 +215,7 @@ const HDL_EXTENSIONS: &[&str] = &["v", "sv", "vh", "svh", "vhd", "vhdl"];
 mod design_files;
 pub(crate) mod hdl_files;
 pub(crate) mod workspace_files;
+pub(crate) mod workspace_watch;
 pub(crate) use design_files::{
     autoload_referenced_symbols, autoload_subcircuit_sheets, read_bounded_utf8,
 };
@@ -675,11 +676,18 @@ pub(crate) fn process_platform_requests_with_env(
                 Ok(())
             }
             PlatformRequest::OpenWorkspaceDialog => match dialogs.pick_workspace_folder() {
-                Some(dir) => workspace_files::open_workspace(ui, &dir),
+                Some(dir) => workspace_files::open_workspace(ui, &dir, lib_dirs),
                 None => Ok(()),
             },
             PlatformRequest::OpenWorkspace { root } => {
-                workspace_files::open_recent_workspace(ui, &root)
+                workspace_files::open_recent_workspace(ui, &root, lib_dirs)
+            }
+            PlatformRequest::SearchWorkspace { root, query } => {
+                workspace_files::search_workspace(ui, &root, &query);
+                Ok(())
+            }
+            PlatformRequest::SaveWorkspaceSession { root, state } => {
+                workspace_files::save_session(&root, &state)
             }
             PlatformRequest::BrowseToolPath { tool } => {
                 workspace_files::browse_tool_path(ui, &tool, |t| dialogs.pick_tool_path(t))

@@ -168,6 +168,14 @@ pub enum PlatformRequest {
         value: Option<String>,
         local: bool,
     },
+    /// Search inside the workspace's files for `query`; answered with
+    /// [`FerroSchemUi::set_workspace_search`].
+    SearchWorkspace { root: String, query: String },
+    /// Remember which of the workspace's files were open, in its local file.
+    SaveWorkspaceSession {
+        root: String,
+        state: ferroschem_script::SessionState,
+    },
     /// Check (`lint`) or run Verilog or VHDL with the host's digital simulators, for the
     /// Digital panel. The host answers with [`FerroSchemUi::deliver_hdl_result`].
     RunHdl {

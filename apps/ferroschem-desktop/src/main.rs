@@ -140,6 +140,8 @@ struct DesktopApp {
     recent_host: RecentHost,
     /// The window title last sent, so it is only sent when it changes.
     title: String,
+    /// Reads the workspace's settings again when they change on disk.
+    workspace_watch: platform_io::workspace_watch::WorkspaceWatch,
     /// The Mac system menu bar, once installed.
     #[cfg(target_os = "macos")]
     mac_menu: Option<mac_menu::MacMenuBar>,
@@ -181,13 +183,16 @@ impl DesktopApp {
             ui.report_error(err);
         }
         if let Some(dir) = args.workspace.as_deref() {
-            if let Err(err) = platform_io::workspace_files::open_workspace(&mut ui, dir) {
+            if let Err(err) =
+                platform_io::workspace_files::open_workspace(&mut ui, dir, &args.lib_dirs)
+            {
                 ui.report_error(err);
             }
         } else if args.file.is_none()
             && ui.workspace_ui.prefs.reopen_last
             && let Some(last) = ui.workspace_ui.prefs.recent.first().cloned()
-            && let Err(err) = platform_io::workspace_files::open_recent_workspace(&mut ui, &last)
+            && let Err(err) =
+                platform_io::workspace_files::open_recent_workspace(&mut ui, &last, &args.lib_dirs)
         {
             ui.report_error(err);
         }
@@ -203,6 +208,7 @@ impl DesktopApp {
             python_host: DesktopPythonHost::new(|| {}),
             recent_host: RecentHost::new(),
             title: "FerroSchem".to_owned(),
+            workspace_watch: platform_io::workspace_watch::WorkspaceWatch::default(),
             #[cfg(target_os = "macos")]
             mac_menu: None,
         }
@@ -404,6 +410,16 @@ impl eframe::App for DesktopApp {
             self.title = title;
         }
         self.recent_host.poll(&mut self.ui, ctx);
+        if self
+            .workspace_watch
+            .poll(&mut self.ui, std::time::Instant::now())
+        {
+            ctx.request_repaint();
+        }
+        if self.ui.workspace_ui.root.is_some() {
+            // Wake up now and then so a change on disk is seen while the window is idle.
+            ctx.request_repaint_after(std::time::Duration::from_secs(2));
+        }
         if let Some(err) = process_platform_requests_with_env(
             &mut self.ui,
             &mut self.lib_dirs,
@@ -423,6 +439,8 @@ impl eframe::App for DesktopApp {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        // Closing anyway: a session that cannot be kept is not worth stopping for.
+        let _ = platform_io::workspace_files::save_session_on_exit(&self.ui);
         self.flush_persisted_prefs();
         self.assistant_host.stop_agent();
         self.control_server = None;
