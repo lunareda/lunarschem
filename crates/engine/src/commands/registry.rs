@@ -50,8 +50,8 @@ fn schematic_catalog() -> Vec<CommandMeta> {
                 "type": "object",
                 "required": ["a", "b"],
                 "properties": {
-                    "a": { "description": "Start point [x, y] or { x, y }" },
-                    "b": { "description": "End point [x, y] or { x, y }" },
+                    "a": { "description": "Start point: [x, y], { x, y }, or a pin reference such as \"R1:2\" or { \"pin\": \"R1:2\" } (instance name, colon, pin name or 1-based pin number)" },
+                    "b": { "description": "End point, in the same forms as `a`" },
                     "lab": { "type": "string" },
                     "props": { "type": "object" },
                     "snap": { "type": "boolean" },
@@ -93,10 +93,11 @@ fn schematic_catalog() -> Vec<CommandMeta> {
             mutates_document: true,
             params_schema: json!({
                 "type": "object",
-                "required": ["symbol", "pos"],
+                "required": ["symbol"],
                 "properties": {
                     "symbol": { "type": "string" },
-                    "pos": { "description": "Origin [x, y] or { x, y }" },
+                    "pos": { "description": "Origin [x, y] or { x, y }, or \"auto\" (the default) to place the part in free space without overlapping others" },
+                    "near": { "type": "string", "description": "With automatic placement, the name of an instance to place the new part next to, such as \"R1\"" },
                     "name": { "type": "string", "description": "Optional instance designator alias for props.name" },
                     "rot": { "type": "integer", "minimum": 0, "maximum": 3 },
                     "flip": { "type": "boolean" },
@@ -796,7 +797,18 @@ fn schematic_catalog() -> Vec<CommandMeta> {
                     "label": { "type": "string" },
                     "summary": { "type": "string" },
                     "source": { "type": "string", "enum": ["user", "ai", "assistant", "agent"] },
-                    "commands": { "type": "array", "items": { "type": "object" } }
+                    "commands": {
+                        "type": "array",
+                        "description": "Steps run in order as one undo step. Each step is {\"id\": dotted command id, \"params\": object}, for example {\"id\": \"sch.wire.add\", \"params\": {\"a\": \"R1:2\", \"b\": \"C1:1\"}}",
+                        "items": {
+                            "type": "object",
+                            "required": ["id"],
+                            "properties": {
+                                "id": { "type": "string", "description": "Dotted command id such as sch.instance.place or sch.wire.add" },
+                                "params": { "type": "object", "description": "Parameters of that command" }
+                            }
+                        }
+                    }
                 }
             }),
         },
@@ -862,7 +874,18 @@ fn schematic_catalog() -> Vec<CommandMeta> {
                     "label": { "type": "string" },
                     "summary": { "type": "string" },
                     "source": { "type": "string" },
-                    "commands": { "type": "array", "items": { "type": "object" } }
+                    "commands": {
+                        "type": "array",
+                        "description": "Steps run in order as one undo step. Each step is {\"id\": dotted command id, \"params\": object}, for example {\"id\": \"sch.wire.add\", \"params\": {\"a\": \"R1:2\", \"b\": \"C1:1\"}}",
+                        "items": {
+                            "type": "object",
+                            "required": ["id"],
+                            "properties": {
+                                "id": { "type": "string", "description": "Dotted command id such as sch.instance.place or sch.wire.add" },
+                                "params": { "type": "object", "description": "Parameters of that command" }
+                            }
+                        }
+                    }
                 }
             }),
         },

@@ -9,6 +9,7 @@ use ferroschem_core::{
 };
 use serde_json::{Value, json};
 
+use super::placement::auto_place;
 use crate::{
     EngineError, Session, parse_bool_param, parse_point_param, parse_props_object,
     parse_required_f64_param, resolve_target_indices,
@@ -103,10 +104,7 @@ impl Session {
                 EngineError::InvalidParams("missing non-empty string parameter `symbol`".into())
             })?
             .to_owned();
-        let raw_pos = parse_point_param(params, "pos")?;
         let snap = parse_bool_param(params, "snap", self.snap_to_grid)?;
-        let pos = self.snap_point(raw_pos, snap)?;
-
         let rot = match params.get("rot") {
             None | Some(Value::Null) => Rotation::Deg0,
             Some(v) => v
@@ -118,6 +116,35 @@ impl Session {
                 })?,
         };
         let flip = parse_bool_param(params, "flip", false)?;
+        let near = match params.get("near") {
+            None | Some(Value::Null) => None,
+            Some(v) => Some(v.as_str().ok_or_else(|| {
+                EngineError::InvalidParams("`near` must be an instance name string".into())
+            })?),
+        };
+        // `pos` may be left out or set to "auto": the part then goes into free space
+        // (next to `near` when given) so it never lands on top of another part.
+        let auto_pos = match params.get("pos") {
+            None | Some(Value::Null) => true,
+            Some(Value::String(s)) if s.eq_ignore_ascii_case("auto") => true,
+            Some(_) => false,
+        };
+        if !auto_pos && near.is_some() {
+            return Err(EngineError::InvalidParams(
+                "`near` only applies when `pos` is \"auto\" or left out".into(),
+            ));
+        }
+        self.ensure_symbol_loaded(&symbol);
+        let pos = if auto_pos {
+            let sch = self.document.as_schematic().ok_or_else(|| {
+                EngineError::InvalidParams("active document is not a schematic".into())
+            })?;
+            let resolver = self.resolver();
+            let sym = resolver.resolve_symbol(&symbol);
+            auto_place(sch, &resolver, sym, rot, flip, near, self.grid_spacing)?
+        } else {
+            self.snap_point(parse_point_param(params, "pos")?, snap)?
+        };
         let auto_name = parse_bool_param(params, "auto_name", true)?;
         let mut user_props = parse_props_object(params, "props")?;
         if let Some(name_val) = params.get("name").filter(|v| !v.is_null()) {
@@ -147,7 +174,6 @@ impl Session {
             .instances
             .len();
 
-        self.ensure_symbol_loaded(&symbol);
         let props = {
             let sch = self.document.as_schematic().ok_or_else(|| {
                 EngineError::InvalidParams("active document is not a schematic".into())

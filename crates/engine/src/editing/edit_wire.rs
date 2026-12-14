@@ -5,6 +5,7 @@
 use ferroschem_core::{Point, Wire};
 use serde_json::{Value, json};
 
+use super::placement::{EndpointSpec, endpoint_spec, resolve_pin_ref};
 use crate::{
     EngineError, Session, parse_bool_param, parse_point_param, parse_props_object,
     parse_required_f64_param, resolve_target_indices,
@@ -137,6 +138,20 @@ fn split_segment_at_existing_endpoints(
 }
 
 impl Session {
+    /// Read wire endpoint `key` as a point or a pin reference; the flag is `true` for a pin.
+    fn wire_endpoint(&self, params: &Value, key: &str) -> Result<(Point, bool), EngineError> {
+        match endpoint_spec(params.get(key)) {
+            EndpointSpec::Point => Ok((parse_point_param(params, key)?, false)),
+            EndpointSpec::Pin(reference) => {
+                let sch = self.document.as_schematic().ok_or_else(|| {
+                    EngineError::InvalidParams("active document is not a schematic".into())
+                })?;
+                let resolver = self.resolver();
+                Ok((resolve_pin_ref(sch, &resolver, &reference)?.pos, true))
+            }
+        }
+    }
+
     pub(crate) fn cmd_sch_wire_add(&mut self, params: &Value) -> Result<Value, EngineError> {
         if self.document.as_schematic().is_none() {
             return Err(EngineError::InvalidParams(
@@ -144,17 +159,22 @@ impl Session {
             ));
         }
 
-        let raw_a = parse_point_param(params, "a")?;
-        let raw_b = parse_point_param(params, "b")?;
+        // Each endpoint is either coordinates or a pin reference such as `"R1:2"`.
+        // A pin reference resolves to the pin's exact position and is never snapped,
+        // so the wire really ends on the pin even when the pin is off the grid.
+        let (raw_a, a_on_pin) = self.wire_endpoint(params, "a")?;
+        let (raw_b, b_on_pin) = self.wire_endpoint(params, "b")?;
         let snap = parse_bool_param(params, "snap", self.snap_to_grid)?;
         let split = parse_bool_param(params, "split", true)?;
-        let route_str = match params.get("route") {
-            None | Some(Value::Null) => "direct",
-            Some(v) => v
-                .as_str()
-                .ok_or_else(|| EngineError::InvalidParams("`route` must be a string".into()))?,
-        };
-        let route = WireRoute::parse(route_str)?;
+        let route =
+            match params.get("route") {
+                Some(v) if !v.is_null() => WireRoute::parse(v.as_str().ok_or_else(|| {
+                    EngineError::InvalidParams("`route` must be a string".into())
+                })?)?,
+                // Pin-to-pin wires default to right angles instead of a diagonal.
+                _ if a_on_pin || b_on_pin => WireRoute::ManhattanH,
+                _ => WireRoute::Direct,
+            };
 
         let mut base_props = parse_props_object(params, "props")?.unwrap_or_default();
         if let Some(lab_val) = params.get("lab").filter(|v| !v.is_null()) {
@@ -164,8 +184,8 @@ impl Session {
             base_props.set("lab", lab);
         }
 
-        let a = self.snap_point(raw_a, snap)?;
-        let b = self.snap_point(raw_b, snap)?;
+        let a = self.snap_point(raw_a, snap && !a_on_pin)?;
+        let b = self.snap_point(raw_b, snap && !b_on_pin)?;
         let routed = route_segments(a, b, route);
         if routed.is_empty() {
             return Err(EngineError::InvalidParams(
