@@ -17,7 +17,7 @@ When compiling a classic C simulator with **Emscripten** (`emcc`), four build ch
 3. **`MODULARIZE=1` + `INVOKE_RUN=0` + `EXIT_RUNTIME=0`:**
    - Wraps `ngspice.js` into a reusable `createNgspice()` factory instead of auto-running on load. Each simulation creates a fresh WASM instance, writes `/work/deck.cir` into Emscripten's in-memory **`MEMFS`**, calls `callMain(["-b", "-r", "/work/out.raw", "/work/deck.cir"])`, and reads `/work/out.raw` back out—preventing stale C global state across runs.
 4. **Separate `./configure` from Emscripten `-s` link flags:**
-   - Passing `-sMODULARIZE=1` during `emconfigure ./configure` breaks Autotools compiler probes, and `libtool` strips bare `-s...` flags during linking. [`scripts/build-ngspice-wasm.sh`](../../scripts/build-ngspice-wasm.sh) therefore runs `configure` cleanly with `CFLAGS="-O2"`, builds static archives with `emmake make`, and injects a tiny `emcc-link.sh` wrapper via `CCLD=...` for the final `ngspice.js` + `ngspice.wasm` link.
+   - Passing `-sMODULARIZE=1` during `emconfigure ./configure` breaks Autotools compiler probes, and `libtool` strips bare `-s...` flags during linking. [`scripts/build-ngspice-wasm.sh`](../../scripts/build-ngspice-wasm.sh) therefore runs `configure` with only `CFLAGS` and `CXXFLAGS` of `-O2 -fPIC` (a main module that loads side modules needs position-independent objects), builds static archives with `emmake make`, and injects a tiny `emcc-link.sh` wrapper via `CCLD=...` for the final `ngspice.js` + `ngspice.wasm` link.
    - The link wrapper now runs `em++` (one device model is C++), and the earlier fix for a dead `#else` branch in `cktsopt.c`, needed only without XSPICE, is gone.
 
 ---
