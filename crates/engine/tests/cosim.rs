@@ -201,9 +201,8 @@ fn a_mixed_run_brings_back_the_counter_waveform() -> TestResult {
 }
 
 /// The VHDL block is built with GHDL's LLVM back end, its helper library is passed to the model,
-/// and the run comes back with the block's traces. Whether it counts is not checked here: on the
-/// Linux machine this was built on (GHDL 4.1), ngspice's own GHDL examples also leave their
-/// outputs still, so the count is checked in the validation pass on other machines.
+/// and the counter counts. GHDL 4 cannot host a block in ngspice (it lists no ports to ngspice's
+/// VHDL interface), so with it the backend says so and the test is skipped.
 #[test]
 fn a_vhdl_counter_runs_inside_an_analog_run() -> TestResult {
     if let Some(out) = live_counter(&vhdl_files(), &[Simulator::Ghdl])? {
@@ -212,6 +211,7 @@ fn a_vhdl_counter_runs_inside_an_analog_run() -> TestResult {
             .as_array()
             .map_or(0, Vec::len);
         assert!(traces >= 7, "{out}");
+        assert_counts(&out);
     }
     Ok(())
 }

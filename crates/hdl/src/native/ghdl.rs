@@ -176,6 +176,17 @@ impl HdlBackend for GhdlBackend {
     }
 }
 
+/// Whether a GHDL version can host a block in ngspice. ngspice's VHDL interface finds the ports
+/// by asking for the entity's ports and reads and writes them as bit vectors; GHDL 4 answers
+/// neither, so its blocks build and run but never change their outputs.
+fn runs_inside_ngspice(version: &str) -> bool {
+    version
+        .split(|c: char| !c.is_ascii_digit())
+        .next()
+        .and_then(|major| major.parse::<u32>().ok())
+        .is_some_and(|major| major >= 5)
+}
+
 /// ngspice's script for VHDL blocks.
 fn ghnggen() -> Result<PathBuf, HdlError> {
     cosim::find_script("ghnggen").ok_or_else(|| {
@@ -245,9 +256,24 @@ fn try_analyse(program: &Path) -> Result<bool, HdlError> {
 }
 
 impl GhdlBackend {
-    /// The GHDL that can build a shared library, and its code generator: this one when it uses
-    /// LLVM, else a working `ghdl-llvm` beside it or on the `PATH`.
+    /// The GHDL that can build a shared library for a block inside an analog run, and its code
+    /// generator: one with the LLVM back end, at version 5.0 or newer.
     fn cosim_ghdl(&self) -> Result<(PathBuf, String), HdlError> {
+        let (program, generator) = self.llvm_ghdl()?;
+        let version = probe_version("GHDL", &program, &["--version"], |line| {
+            let rest = line.trim().strip_prefix("GHDL ")?;
+            rest.split_whitespace().next().map(str::to_owned)
+        })?;
+        if !runs_inside_ngspice(&version) {
+            return Err(HdlError::NotSupported(format!(
+                "VHDL blocks inside an analog run need GHDL 5.0 or newer; GHDL {version} does not list an entity's ports to ngspice's VHDL interface or pass it bit values, so the block's outputs would never change. VHDL testbench runs still work with this GHDL"
+            )));
+        }
+        Ok((program, generator))
+    }
+
+    /// This GHDL when it uses LLVM, else a working `ghdl-llvm` beside it or on the `PATH`.
+    fn llvm_ghdl(&self) -> Result<(PathBuf, String), HdlError> {
         let generator = code_generator(&self.ghdl)?;
         if generator.contains("llvm") {
             let program = if self.ghdl.is_absolute() {
@@ -281,5 +307,18 @@ impl GhdlBackend {
         Err(HdlError::NotSupported(format!(
             "VHDL blocks need GHDL with a working LLVM code generator (ghdl-llvm); the GHDL found uses {generator}, which cannot build the library ngspice loads"
         )))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::runs_inside_ngspice;
+
+    #[test]
+    fn only_ghdl_5_or_newer_hosts_a_block_in_ngspice() {
+        assert!(!runs_inside_ngspice("4.1.0"));
+        assert!(runs_inside_ngspice("5.0.1"));
+        assert!(runs_inside_ngspice("6.0.0-dev"));
+        assert!(!runs_inside_ngspice("unknown"));
     }
 }

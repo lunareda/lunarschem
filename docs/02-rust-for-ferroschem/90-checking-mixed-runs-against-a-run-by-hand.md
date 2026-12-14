@@ -182,7 +182,8 @@ SAR ADC or the PLL, whose block depends on what the analog side answers.
 
 ## 7. Still open
 
-- The VHDL counting check needs a machine where GHDL blocks change their outputs (chapter 88).
+- The VHDL counting check needs GHDL 5.0 or newer. GHDL 4.1 cannot host a block in ngspice at all
+  (chapter 88), and FerroSchem now says so instead of running a block that never changes.
 - A gate-level block from each PDK's standard cell models needs the PDKs, which this machine does
   not have.
 - The desktop app and the web build have not been checked by hand with these designs.

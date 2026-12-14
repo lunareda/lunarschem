@@ -137,6 +137,15 @@ change where GHDL looks for its own libraries). The build leaves a helper, `ghdl
 the library; it is cached with it and passed in the model's `lib_args`. The runner checks
 `lib_args` against the files built for this run, just like the library itself.
 
+The GHDL must also be version 5.0 or newer. ngspice's VHDL interface finds a block's ports by
+asking GHDL for the entity's ports, and reads and writes them as bit vectors. GHDL 4 answers
+neither: it lists the ports only as nets, and has no bit-vector values. So a GHDL 4 block builds
+and runs, but its outputs never change and its inputs are never seen, and ngspice's own GHDL
+examples behave the same way. `cosim_ghdl()` reads the version of the chosen program and refuses
+anything older than 5 with that reason, which the Environment card shows. With GHDL 5.0.1,
+ngspice's own PWM example moves as it should. VHDL testbench runs, outside ngspice, work with
+GHDL 4.
+
 Building needs the machine's compilers, so it happens in the host, not the engine:
 
 | Host | Where the blocks are built |
@@ -186,8 +195,6 @@ the desktop and the CLI hand both back.
   mixed run where the counter's bits come back toggling at
   halving rates (skips when ngspice or a block-building simulator is missing); project connect
   rules changing a converter's levels; and a VHDL counter built by GHDL that runs and comes back
-  as traces. The VHDL test does not check counting: on the machine it was written on, GHDL 4.1's
-  outputs inside ngspice 47 never move, and ngspice's own GHDL example does the same, so that
-  check waits for phase 7 on another setup.
+  counts. With GHDL 4 the test is skipped, for the reason below.
 - `apps/ferroschem-desktop/src/hosts/sim_host/tests.rs`: a block left out of the plan stops the
   run with its name.
