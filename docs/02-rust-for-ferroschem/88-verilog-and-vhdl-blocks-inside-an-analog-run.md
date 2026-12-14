@@ -119,6 +119,17 @@ through ngspice's `vlnggen` script. VHDL goes to GHDL through ngspice's `ghnggen
 backend's `cosim_support()` says what it is missing, and when none can build a block the error
 lists every reason. The Environment card shows the same answer for each simulator.
 
+ngspice's scripts (`share/ngspice/scripts`) and libraries (`lib/ngspice`) are found from the
+ngspice on `PATH`, unless `FERROSCHEM_NGSPICE_SCRIPTS` or `FERROSCHEM_NGSPICE_LIBS` names the
+folder. That ngspice can be a link, as when `~/.local/bin/ngspice` points at a package manager's
+install so that a rebuilt `ivlng` in `~/.local/lib/ngspice` is used. The scripts then sit beside
+the real program and the library beside the link, so `ferroschem_files::link_chain()` lists every
+place: the link as found, each link it leads through, then the real file. Each file is taken from
+the first install folder (`bin/..`) that has it, then from the usual system folders. The same
+chain finds `ghdl-llvm` beside a linked `ghdl`, and xschem's symbol library beside a linked
+`xschem`. On Windows a resolved path starts with `\\?\`, which many programs cannot read, so
+the chain drops that prefix.
+
 The build uses the run folder and limits of chapter 85, and its result goes into the same
 content-keyed cache, so an unchanged module is not compiled again. `vlnggen` is an ngspice
 script, run with `POSIXLY_CORRECT=1` so that Verilator's `-W` options are not read as ngspice's

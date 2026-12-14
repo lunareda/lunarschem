@@ -1035,6 +1035,7 @@ name = "ferroschem-hdl"
 version = "0.1.0"
 dependencies = [
  "ferroschem-core",
+ "ferroschem-files",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -1091,6 +1092,7 @@ name = "ferroschem-script"
 version = "0.1.0"
 dependencies = [
  "ferroschem-core",
+ "ferroschem-files",
  "gc-arena",
  "getrandom 0.2.17",
  "piccolo",
