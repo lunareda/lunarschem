@@ -95,11 +95,16 @@ fn read_ladder(comments: &[CommentLine], subckt_line: usize) -> Vec<String> {
     block.reverse();
     let mut labels = Vec::new();
     let mut started = false;
+    // The first label of a ladder often stands alone, with no bar to its left:
+    // keep the last bar-free line in case the next line starts the bars.
+    let mut first_label: Option<String> = None;
     for c in block {
         let text = c.text.trim_end();
         let bars = text.matches('|').count();
         let label = text.rsplit('|').next().unwrap_or("").trim();
-        let label = label.trim_start_matches([':', '-']).trim();
+        // Drop a leading `:` or `- ` separator, but keep the sign of `-Vcc`.
+        let label = label.trim_start_matches(':').trim();
+        let label = label.strip_prefix("- ").unwrap_or(label).trim();
         if !started {
             let lower = text.to_ascii_lowercase();
             if (lower.contains("connection") || lower.contains("pin"))
@@ -117,9 +122,15 @@ fn read_ladder(comments: &[CommentLine], subckt_line: usize) -> Vec<String> {
                 continue;
             }
             if bars == 0 {
+                first_label = (!label.is_empty()).then(|| label.to_owned());
                 continue;
             }
             started = true;
+            if bars == 1 {
+                if let Some(first) = first_label.take() {
+                    labels.push(first);
+                }
+            }
         }
         if label.is_empty() || bars == 0 {
             continue;
@@ -143,6 +154,8 @@ fn role_from_text(text: &str) -> PinRole {
         PinRole::InPlus
     } else if has("inverting") || has("-in") || has("in-") {
         PinRole::InMinus
+    } else if has("-vcc") || has("vcc-") || has("-vs") || has("vs-") || has("-supply") {
+        PinRole::SupplyNeg
     } else if (has("positive") && (has("supply") || has("power") || has("rail")))
         || has("vcc")
         || has("vdd")
@@ -175,7 +188,25 @@ fn role_from_text(text: &str) -> PinRole {
 }
 
 fn role_from_name(name: &str) -> PinRole {
-    let n = name.to_ascii_lowercase();
+    let lower = name.to_ascii_lowercase();
+    // Multi-unit parts number their pins by unit (`1in+`, `2out`): the first unit
+    // is the one tested, the others are left unconnected.
+    let n = match lower.as_bytes() {
+        [b'1', rest @ ..] if rest.first().is_some_and(u8::is_ascii_alphabetic) => {
+            lower.get(1..).unwrap_or("").to_owned()
+        }
+        [d, rest @ ..]
+            if d.is_ascii_digit() && rest.first().is_some_and(u8::is_ascii_alphabetic) =>
+        {
+            return PinRole::Unknown;
+        }
+        _ => lower,
+    };
+    match n.as_str() {
+        "vcc+" | "vdd+" => return PinRole::SupplyPos,
+        "vcc-" | "vee-" | "vdd-" => return PinRole::SupplyNeg,
+        _ => {}
+    }
     match n.as_str() {
         "inp" | "in+" | "+in" | "ninv" | "non_inv" | "vinp" | "inplus" | "plus" | "vp" | "ip" => {
             PinRole::InPlus

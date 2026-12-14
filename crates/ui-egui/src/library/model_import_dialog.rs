@@ -373,6 +373,13 @@ fn test_result(ui: &mut Ui, state: &ModelImportState, theme: &UiTheme) {
                 .get("errors")
                 .and_then(Value::as_array)
                 .map_or(&[][..], Vec::as_slice);
+            let causes = verdict
+                .get("causes")
+                .and_then(Value::as_array)
+                .map_or(&[][..], Vec::as_slice);
+            for cause in causes.iter().take(3).filter_map(Value::as_str) {
+                ui.label(RichText::new(cause).color(theme.danger));
+            }
             for err in errors.iter().take(3).filter_map(Value::as_str) {
                 ui.label(RichText::new(err).color(theme.danger));
             }

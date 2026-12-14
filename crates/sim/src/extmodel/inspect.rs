@@ -155,6 +155,8 @@ pub fn inspect_model_text(file_name: &str, text: &str) -> Result<ModelSummary, M
 fn parse_entries(split: &SplitFile) -> Result<Vec<ModelEntry>, ModelError> {
     let mut entries = Vec::new();
     let mut open: Option<usize> = None;
+    // Subcircuits defined inside another one are local to it, not entries.
+    let mut depth = 0usize;
     // Comments above an entry describe it only back to the previous entry's end.
     let mut last_end = 0usize;
     for line in &split.lines {
@@ -170,18 +172,26 @@ fn parse_entries(split: &SplitFile) -> Result<Vec<ModelEntry>, ModelError> {
                 last_end = line.last_line;
             }
             ".subckt" => {
-                if let Some(entry) = parse_subckt_card(&ws, line.line, last_end, &split.comments) {
-                    open = Some(entries.len());
-                    entries.push(entry);
-                }
-            }
-            ".ends" => {
-                if let Some(idx) = open.take() {
-                    if let Some(e) = entries.get_mut(idx) {
-                        e.end_line = Some(line.last_line);
+                if depth == 0 {
+                    if let Some(entry) =
+                        parse_subckt_card(&ws, line.line, last_end, &split.comments)
+                    {
+                        open = Some(entries.len());
+                        entries.push(entry);
                     }
                 }
-                last_end = line.last_line;
+                depth += 1;
+            }
+            ".ends" => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    if let Some(idx) = open.take() {
+                        if let Some(e) = entries.get_mut(idx) {
+                            e.end_line = Some(line.last_line);
+                        }
+                    }
+                    last_end = line.last_line;
+                }
             }
             _ => {}
         }
@@ -371,7 +381,17 @@ fn guess_subckt_kind(
     if mentions(&["op amp", "opamp", "operational", "amplifier"]) && pins.len() >= 5 {
         return PartKind::OpAmp;
     }
-    if has(PinRole::RegIn) && has(PinRole::Output) && pins.len() <= 5 {
+    // `in`/`out` alone also fits gates and filters: a regulator has neither both
+    // supply rails nor a name that says it is a logic cell.
+    let logic_name = ["inv", "buf", "nand", "nor", "gate", "filter"]
+        .iter()
+        .any(|w| lname.contains(w));
+    if has(PinRole::RegIn)
+        && has(PinRole::Output)
+        && (3..=5).contains(&pins.len())
+        && !(has(PinRole::SupplyPos) && has(PinRole::SupplyNeg))
+        && !logic_name
+    {
         return PartKind::Regulator;
     }
     match pins.len() {
@@ -397,17 +417,30 @@ fn guess_subckt_kind(
 /// Names that entries use (subcircuit calls `X...` and model references) but the
 /// file does not define. A missing name often means a second file is needed.
 fn fill_missing(entries: &mut [ModelEntry], split: &SplitFile) {
-    let defined: std::collections::BTreeSet<String> = entries
+    // Every model and subcircuit the file defines, including ones local to a
+    // subcircuit, which the entry list leaves out.
+    let mut defined: std::collections::BTreeSet<String> = entries
         .iter()
         .map(|e| e.name.to_ascii_lowercase())
         .collect();
+    for line in &split.lines {
+        let ws = words(&line.text);
+        if let (Some(first), Some(name)) = (ws.first(), ws.get(1)) {
+            if first.eq_ignore_ascii_case(".model") || first.eq_ignore_ascii_case(".subckt") {
+                defined.insert(name.to_ascii_lowercase());
+            }
+        }
+    }
     let ranges: Vec<(usize, usize, usize)> = entries
         .iter()
         .enumerate()
         .filter_map(|(i, e)| e.end_line.map(|end| (i, e.line, end)))
         .collect();
+    // Subcircuits each entry calls, to carry a callee's missing names to its callers.
+    let mut calls: Vec<(usize, Vec<String>)> = Vec::new();
     for (idx, start, end) in ranges {
         let mut missing = Vec::new();
+        let mut called = Vec::new();
         for line in split
             .lines
             .iter()
@@ -428,6 +461,9 @@ fn fill_missing(entries: &mut [ModelEntry], split: &SplitFile) {
             };
             if let Some(r) = referenced {
                 let lower = r.to_ascii_lowercase();
+                if first.starts_with(['x', 'X']) {
+                    called.push(lower.clone());
+                }
                 if !defined.contains(&lower)
                     && !missing.iter().any(|m: &String| m.eq_ignore_ascii_case(&r))
                 {
@@ -437,6 +473,29 @@ fn fill_missing(entries: &mut [ModelEntry], split: &SplitFile) {
         }
         if let Some(e) = entries.get_mut(idx) {
             e.missing = missing;
+        }
+        calls.push((idx, called));
+    }
+    // A cell that calls a cell with missing names cannot run either.
+    for _ in 0..8 {
+        let mut grew = false;
+        for (idx, called) in &calls {
+            let inherited: Vec<String> = called
+                .iter()
+                .filter_map(|c| entries.iter().find(|e| e.name.eq_ignore_ascii_case(c)))
+                .flat_map(|e| e.missing.clone())
+                .collect();
+            if let Some(e) = entries.get_mut(*idx) {
+                for m in inherited {
+                    if !e.missing.iter().any(|x| x.eq_ignore_ascii_case(&m)) {
+                        e.missing.push(m);
+                        grew = true;
+                    }
+                }
+            }
+        }
+        if !grew {
+            break;
         }
     }
 }
@@ -449,15 +508,20 @@ fn model_ref_of_device(ws: &[String]) -> Option<String> {
         'm' => 4,
         _ => return None,
     };
-    let is_name = |w: &&String| !w.contains('=') && w.parse::<f64>().is_err();
-    let after = ws.get(1 + nodes);
-    // A transistor may name a fourth (substrate) node before its model.
-    if first == 'q' {
-        if let Some(next) = ws.get(2 + nodes).filter(is_name) {
-            return Some(next.clone());
-        }
-    }
-    after.filter(is_name).cloned()
+    let is_name = |w: &&String| {
+        !w.contains('=')
+            && w.parse::<f64>().is_err()
+            && !w.eq_ignore_ascii_case("off")
+            && !w.eq_ignore_ascii_case("on")
+    };
+    // Transistors may add substrate and thermal nodes before the model, so the
+    // model is the last plain name after the required nodes (area and `off` aside).
+    ws.iter()
+        .skip(1 + nodes)
+        .take_while(|w| !w.contains('='))
+        .filter(is_name)
+        .last()
+        .cloned()
 }
 
 /// Guess the dialect from the functions and cards a file uses.

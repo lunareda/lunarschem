@@ -135,6 +135,8 @@ struct Context<'a> {
     dialect: Dialect,
     models: BTreeMap<String, (String, Vec<(String, String)>)>,
     user_functions: Vec<String>,
+    /// Lines of devices placed outside any subcircuit: an example circuit.
+    top_level_devices: std::collections::BTreeSet<usize>,
     allow_approximate: &'a dyn Fn(&str) -> bool,
 }
 
@@ -223,12 +225,21 @@ fn context<'a>(
 ) -> Context<'a> {
     let mut models = BTreeMap::new();
     let mut user_functions = Vec::new();
+    let mut top_level_devices = std::collections::BTreeSet::new();
+    let mut depth = 0usize;
     for line in &split.lines {
         let ws = words(&line.text);
         let first = ws
             .first()
             .map(|w| w.to_ascii_lowercase())
             .unwrap_or_default();
+        if first == ".subckt" {
+            depth += 1;
+        } else if first == ".ends" {
+            depth = depth.saturating_sub(1);
+        } else if depth == 0 && first.starts_with(|c: char| c.is_ascii_alphabetic()) {
+            top_level_devices.insert(line.line);
+        }
         if first == ".model" {
             if let (Some(name), Some(rest)) = (ws.get(1), line.text.get(6..)) {
                 let tail = rest
@@ -254,6 +265,7 @@ fn context<'a>(
         dialect,
         models,
         user_functions,
+        top_level_devices,
         allow_approximate: allow,
     }
 }
@@ -285,6 +297,11 @@ fn convert_line(line: &LogicalLine, ctx: &Context<'_>) -> LineResult {
 
     // Cards that do not belong in a model file.
     let removal: Option<(ChangeKind, &str, &str)> = match first.as_str() {
+        _ if ctx.top_level_devices.contains(&line.line) => Some((
+            ChangeKind::Exact,
+            "example_circuit",
+            "device outside any subcircuit removed; it belongs to an example circuit, and only the models are imported",
+        )),
         ".end" => Some((
             ChangeKind::Exact,
             "end_card",
@@ -354,6 +371,7 @@ fn convert_line(line: &LogicalLine, ctx: &Context<'_>) -> LineResult {
 
     let mut text = line.text.clone();
     rewrite_functions(line, ctx, &mut text, &mut res);
+    rewrite_logical_operators(line, &first, &mut text, &mut res);
     if text != line.text {
         res.text = Some(text.clone());
     }
@@ -531,6 +549,47 @@ fn rewrite_functions(
     );
 }
 
+/// Some dialects write logical OR and AND as single `|` and `&`; ngspice reads
+/// only `||` and `&&`. Rewritten in expressions only.
+fn rewrite_logical_operators(
+    line: &LogicalLine,
+    first: &str,
+    text: &mut String,
+    res: &mut LineResult,
+) {
+    let expression_line = text.contains('{')
+        || first.starts_with(['b', 'e', 'g'])
+        || first == ".param"
+        || first == ".func";
+    if !expression_line || !(text.contains('|') || text.contains('&')) {
+        return;
+    }
+    let mut out = String::with_capacity(text.len() + 4);
+    let mut changed = false;
+    let chars: Vec<char> = text.chars().collect();
+    for (i, c) in chars.iter().enumerate() {
+        let prev = i.checked_sub(1).and_then(|p| chars.get(p));
+        let next = chars.get(i + 1);
+        if (*c == '|' || *c == '&') && prev != Some(c) && next != Some(c) {
+            out.push(*c);
+            out.push(*c);
+            changed = true;
+        } else {
+            out.push(*c);
+        }
+    }
+    if changed {
+        *text = out;
+        res.changes.push(change(
+            line,
+            ChangeKind::Exact,
+            "logical_operator",
+            "single `|` and `&` rewritten as `||` and `&&`",
+            true,
+        ));
+    }
+}
+
 fn check_unknown_functions(
     line: &LogicalLine,
     ctx: &Context<'_>,
@@ -539,6 +598,11 @@ fn check_unknown_functions(
     res: &mut LineResult,
 ) {
     // Subcircuit and model names on `.subckt`, `X` and `.lib` lines are not calls.
+    // XSPICE `A` devices list ports and a model name, no expressions.
+    if first.starts_with('a') {
+        return;
+    }
+    let gate_source = first.starts_with(['e', 'g']);
     if first.starts_with(".subckt")
         || first.starts_with(".lib")
         || first.starts_with(".include")
@@ -556,7 +620,9 @@ fn check_unknown_functions(
         };
     }
     for f in called_functions(&scan) {
-        let known = NGSPICE_FUNCTIONS.contains(&f.as_str()) || ctx.user_functions.contains(&f);
+        let known = NGSPICE_FUNCTIONS.contains(&f.as_str())
+            || ctx.user_functions.contains(&f)
+            || (gate_source && ["and", "nand", "or", "nor"].contains(&f.as_str()));
         if !known {
             res.refused.push(Issue::new(
                 line.line,

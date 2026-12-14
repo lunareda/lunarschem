@@ -72,6 +72,9 @@ pub struct Verdict {
     pub errors: Vec<String>,
     /// Warning lines from the simulator log (unknown parameters and the like).
     pub warnings: Vec<String>,
+    /// The common causes found in the log, in plain words.
+    #[serde(default)]
+    pub causes: Vec<String>,
 }
 
 /// Parse a SPICE number with an optional scale suffix and unit (`4.7k`, `10uF`, `1meg`).
@@ -254,17 +257,40 @@ fn bjt(entry: &ModelEntry, roles: &[PinRole]) -> Bench {
     )
 }
 
+/// Highest safe test voltage for a MOSFET model: thin gate oxides (integrated
+/// processes) break down far below the 10 V a discrete part takes.
+fn mosfet_supply(entry: &ModelEntry) -> f64 {
+    let tox = entry
+        .params
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("toxe") || k.eq_ignore_ascii_case("tox"))
+        .and_then(|(_, v)| parse_spice_number(v));
+    match tox {
+        Some(t) if t > 0.0 && t < 2.0e-9 => 1.0,
+        Some(t) if t > 0.0 && t < 4.0e-9 => 1.8,
+        Some(t) if t > 0.0 && t < 8.0e-9 => 3.3,
+        Some(t) if t > 0.0 && t < 20.0e-9 => 5.0,
+        _ => 10.0,
+    }
+}
+
 fn mosfet(entry: &ModelEntry, roles: &[PinRole]) -> Bench {
     let p = entry.part_kind == PartKind::Pmos;
+    let supply = mosfet_supply(entry);
     let (vds, vgs_end, sign) = if p {
-        (-5.0, -10.0, "")
+        (-supply / 2.0, -supply, "")
     } else {
-        (5.0, 10.0, "-")
+        (supply / 2.0, supply, "-")
     };
     let dut = if is_model(entry) {
         let three_node = entry.device_type.as_deref() == Some("VDMOS");
         if three_node {
             format!("M1 d g 0 {}\n", entry.name)
+        } else if supply < 1.5 {
+            // Deep-submicron cards are binned for short channels.
+            format!("M1 d g 0 0 {} W=1u L=0.1u\n", entry.name)
+        } else if supply < 10.0 {
+            format!("M1 d g 0 0 {} W=10u L=1u\n", entry.name)
         } else {
             format!("M1 d g 0 0 {}\n", entry.name)
         }
@@ -336,14 +362,17 @@ fn opamp(entry: &ModelEntry, roles: &[PinRole]) -> Result<Bench, ModelError> {
     )?;
     let x = x_line(entry, roles, |r| match r {
         PinRole::InPlus => Some("inp"),
-        PinRole::InMinus | PinRole::Output => Some("out"),
+        PinRole::InMinus => Some("inm"),
+        PinRole::Output => Some("out"),
         PinRole::SupplyPos | PinRole::Enable => Some("vcc"),
         PinRole::SupplyNeg => Some("vee"),
         PinRole::Ground => Some("0"),
         _ => None,
     });
+    // The feedback resistor keeps current-feedback amplifiers stable and does not
+    // change a voltage-feedback follower.
     let body = format!(
-        "VCC vcc 0 DC 5\nVEE vee 0 DC -5\nVIN inp 0 DC 0 SIN(0 1 1k)\nRL out 0 10k\n{x}.tran 5u 3m\n"
+        "VCC vcc 0 DC 5\nVEE vee 0 DC -5\nVIN inp 0 DC 0 SIN(0 1 1k)\nRF out inm 1k\nRL out 0 10k\n{x}.tran 5u 3m\n"
     );
     let checks = vec![
         Check::Tracks {
@@ -530,7 +559,39 @@ pub fn judge(bench: &TestBench, dataset: Option<&WaveformDataset>, log: &str) ->
         checks,
         errors,
         warnings,
+        causes: explain_log(log),
     }
+}
+
+/// Plain sentences for the simulator messages that point to a cause the user can act on.
+fn explain_log(log: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut add = |s: String| {
+        if !out.contains(&s) && out.len() < 6 {
+            out.push(s);
+        }
+    };
+    for line in log.lines() {
+        let lower = line.to_ascii_lowercase();
+        if let Some(rest) = lower.split("undefined parameter [").nth(1) {
+            let name = rest.split(']').next().unwrap_or("").trim();
+            add(format!(
+                "The model uses the parameter `{name}`, which the file does not define. It may come from another file of the same family."
+            ));
+        } else if let Some(rest) = lower.split("can't find model '").nth(1) {
+            let name = rest.split('\'').next().unwrap_or("").trim();
+            add(format!(
+                "The model uses `{name}`, which is not in the file. It may come from another file."
+            ));
+        } else if lower.contains("unknown subckt") {
+            add("A subcircuit the model calls is not in the file.".into());
+        } else if lower.contains("could not find a valid modelname") {
+            add("A model name could not be read; names that look like numbers do not work in ngspice.".into());
+        } else if lower.contains("timestep too small") {
+            add("The simulation did not converge in the test circuit.".into());
+        }
+    }
+    out
 }
 
 /// Values of `name`, negated when it starts with `-`. Branch currents appear as

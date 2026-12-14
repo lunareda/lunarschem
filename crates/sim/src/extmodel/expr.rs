@@ -135,8 +135,13 @@ pub fn called_functions(text: &str) -> Vec<String> {
     let mut i = 0usize;
     while i < bytes.len() {
         let b = bytes.get(i).copied().unwrap_or(b' ');
+        // `%vd(a b)` is an XSPICE port type, not a call.
         if (b.is_ascii_alphabetic() || b == b'_')
-            && !(i > 0 && bytes.get(i - 1).copied().is_some_and(is_ident))
+            && !(i > 0
+                && bytes
+                    .get(i - 1)
+                    .copied()
+                    .is_some_and(|p| is_ident(p) || p == b'%'))
         {
             let start = i;
             while bytes.get(i).copied().is_some_and(is_ident) {

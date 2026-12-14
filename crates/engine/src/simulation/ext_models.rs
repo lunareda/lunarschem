@@ -349,6 +349,13 @@ impl Session {
                 None => "the file holds several models; pick one with `entry`".into(),
             })
         })?;
+        if !entry.missing.is_empty() {
+            return Err(EngineError::InvalidParams(format!(
+                "`{}` uses {} that the file does not define; test it together with the file that has them",
+                entry.name,
+                entry.missing.join(", ")
+            )));
+        }
         let roles = parse_roles(params)?;
         let bench = build_testbench(entry, &p.text, roles.as_deref())?;
         let run = parse_bool_param(params, "run", true)?;
