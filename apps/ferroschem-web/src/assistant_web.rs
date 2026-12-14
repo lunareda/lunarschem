@@ -7,6 +7,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use ferroschem_assistant::local::LocalDetection;
 use ferroschem_assistant::{
     HttpRequest, HttpResponse, MemorySecretStore, SecretStore, SecretString,
 };
@@ -40,6 +41,7 @@ pub struct WebAssistantReply {
 #[derive(Debug, Default)]
 struct ChannelInner {
     replies: Vec<WebAssistantReply>,
+    detections: Vec<(u64, Result<LocalDetection, String>)>,
     egui_ctx: Option<egui::Context>,
 }
 
@@ -71,6 +73,25 @@ impl WebAssistantChannel {
                 ctx.request_repaint();
             }
         }
+    }
+
+    /// Queue the result of a look-up for local tools and wake the frame loop.
+    pub fn push_detection(&self, request_id: u64, result: Result<LocalDetection, String>) {
+        if let Ok(mut guard) = self.inner.lock() {
+            guard.detections.truncate(MAX_PENDING_REPLIES - 1);
+            guard.detections.push((request_id, result));
+            if let Some(ctx) = guard.egui_ctx.as_ref() {
+                ctx.request_repaint();
+            }
+        }
+    }
+
+    #[must_use]
+    fn drain_detections(&self) -> Vec<(u64, Result<LocalDetection, String>)> {
+        let Ok(mut guard) = self.inner.lock() else {
+            return Vec::new();
+        };
+        std::mem::take(&mut guard.detections)
     }
 
     #[must_use]
@@ -152,12 +173,34 @@ impl WebAssistantHost {
         }
     }
 
+    /// Look for local model runners with one `fetch` per runner to `127.0.0.1`.
+    /// Only called on the user's press of Detect, since the browser may ask
+    /// them for permission to reach this computer. Programs cannot be looked
+    /// for from a web page, so coding assistants are never found here.
+    pub fn detect_local(&self, request_id: u64) {
+        #[cfg(target_arch = "wasm32")]
+        {
+            wasm_fetch::spawn_local_detection(request_id, self.channel.clone());
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.channel.push_detection(
+                request_id,
+                Err("looking for local tools needs the browser".to_owned()),
+            );
+        }
+    }
+
     /// Deliver all completed `fetch` replies into `ui` without blocking the frame loop.
     pub fn pump_responses(&self, ui: &mut FerroSchemUi) -> usize {
         let replies = self.channel.drain_replies();
-        let count = replies.len();
+        let mut count = replies.len();
         for reply in replies {
             ui.handle_assistant_http_response(reply.request_id, reply.result);
+        }
+        for (request_id, result) in self.channel.drain_detections() {
+            count += 1;
+            ui.handle_local_detection(request_id, result);
         }
         count
     }
@@ -179,11 +222,81 @@ impl WebAssistantHost {
 
 #[cfg(target_arch = "wasm32")]
 mod wasm_fetch {
+    use std::collections::BTreeMap;
+
+    use ferroschem_assistant::local::{
+        ANY_OS, FoundPaths, LOOPBACK_HOST, LocalCatalog, ProbeAnswer,
+    };
     use ferroschem_assistant::{HttpRequest, HttpResponse};
     use wasm_bindgen::{JsCast, JsValue};
     use wasm_bindgen_futures::{JsFuture, spawn_local};
 
     use super::{MAX_WEB_RESPONSE_BYTES, WebAssistantChannel};
+
+    /// Longest wait for one runner; a runner on this computer answers far sooner.
+    const PROBE_TIMEOUT_MS: u32 = 1500;
+    /// Model lists are small; a bigger answer is not a runner's.
+    const MAX_PROBE_BODY_BYTES: usize = 1024 * 1024;
+
+    pub(super) fn spawn_local_detection(request_id: u64, channel: WebAssistantChannel) {
+        spawn_local(async move {
+            let result = match LocalCatalog::builtin() {
+                Ok(catalog) => {
+                    let mut answers = BTreeMap::new();
+                    for probe in catalog.runner_probes(ANY_OS) {
+                        let answer = probe_runner(&probe.url).await;
+                        answers.insert(probe.runner_id, answer);
+                    }
+                    Ok(catalog.assemble(ANY_OS, &answers, &FoundPaths::new()))
+                }
+                Err(err) => Err(err.to_string()),
+            };
+            channel.push_detection(request_id, result);
+        });
+    }
+
+    async fn probe_runner(url: &str) -> ProbeAnswer {
+        if !url.starts_with(&format!("http://{LOOPBACK_HOST}:")) {
+            return ProbeAnswer::NoAnswer;
+        }
+        let Some(window) = web_sys::window() else {
+            return ProbeAnswer::NoAnswer;
+        };
+        let opts = web_sys::RequestInit::new();
+        opts.set_method("GET");
+        opts.set_mode(web_sys::RequestMode::Cors);
+        opts.set_redirect(web_sys::RequestRedirect::Error);
+        // Older browsers lack `AbortSignal.timeout`; there the probe simply has no time limit.
+        let has_timeout =
+            js_sys::Reflect::get(&js_sys::global(), &JsValue::from_str("AbortSignal"))
+                .and_then(|ctor| js_sys::Reflect::has(&ctor, &JsValue::from_str("timeout")))
+                .unwrap_or(false);
+        if has_timeout {
+            opts.set_signal(Some(&web_sys::AbortSignal::timeout_with_u32(
+                PROBE_TIMEOUT_MS,
+            )));
+        }
+        let Ok(request) = web_sys::Request::new_with_str_and_init(url, &opts) else {
+            return ProbeAnswer::NoAnswer;
+        };
+        let Ok(value) = JsFuture::from(window.fetch_with_request(&request)).await else {
+            return ProbeAnswer::NoAnswer;
+        };
+        let Ok(response) = value.dyn_into::<web_sys::Response>() else {
+            return ProbeAnswer::NoAnswer;
+        };
+        let status = response.status();
+        let body = match response.text() {
+            Ok(promise) => JsFuture::from(promise)
+                .await
+                .ok()
+                .and_then(|v| v.as_string())
+                .filter(|text| text.len() <= MAX_PROBE_BODY_BYTES)
+                .unwrap_or_default(),
+            Err(_) => String::new(),
+        };
+        ProbeAnswer::Answered { status, body }
+    }
 
     pub(super) fn spawn_fetch_request(
         request_id: u64,

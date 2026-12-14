@@ -406,6 +406,12 @@ pub(crate) fn process_platform_requests_with_env(
                 }
                 Ok(())
             }
+            PlatformRequest::AssistantDetectLocal { request_id } => {
+                if let Err(err) = assistant_host.detect_local(request_id) {
+                    ui.handle_local_detection(request_id, Err(err));
+                }
+                Ok(())
+            }
             PlatformRequest::AssistantSecretLoad { slot } => {
                 match assistant_host.load_secret(&slot) {
                     Ok(secret) => ui.set_assistant_secret_loaded(&slot, secret),

@@ -13,6 +13,7 @@ use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::thread;
 use std::time::Duration;
 
+use ferroschem_assistant::local::LocalDetection;
 use ferroschem_assistant::{
     AssistantError, ChatTransport, HttpRequest, HttpResponse, SecretStore, SecretString,
 };
@@ -166,6 +167,11 @@ struct AssistantHttpReply {
     result: Result<HttpResponse, String>,
 }
 
+struct LocalDetectionReply {
+    request_id: u64,
+    result: Result<LocalDetection, String>,
+}
+
 /// RAII guard ensuring `in_flight` decrements even if a worker exits early.
 struct InFlightGuard(Arc<AtomicUsize>);
 
@@ -180,6 +186,8 @@ pub(crate) struct DesktopAssistantHost {
     secrets: Box<dyn SecretStore>,
     reply_tx: SyncSender<AssistantHttpReply>,
     reply_rx: Receiver<AssistantHttpReply>,
+    detect_tx: SyncSender<LocalDetectionReply>,
+    detect_rx: Receiver<LocalDetectionReply>,
     in_flight: Arc<AtomicUsize>,
     wake: Arc<dyn Fn() + Send + Sync>,
 }
@@ -196,10 +204,13 @@ impl DesktopAssistantHost {
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Self {
         let (reply_tx, reply_rx) = mpsc::sync_channel(REPLY_CHANNEL_BOUND);
+        let (detect_tx, detect_rx) = mpsc::sync_channel(REPLY_CHANNEL_BOUND);
         Self {
             secrets,
             reply_tx,
             reply_rx,
+            detect_tx,
+            detect_rx,
             in_flight: Arc::new(AtomicUsize::new(0)),
             wake: Arc::new(wake),
         }
@@ -254,6 +265,22 @@ impl DesktopAssistantHost {
         Ok(())
     }
 
+    /// Look for local AI tools on a background thread; the result arrives through
+    /// [`Self::pump_responses`]. The UI allows one look-up at a time.
+    pub(crate) fn detect_local(&self, request_id: u64) -> Result<(), String> {
+        let tx = self.detect_tx.clone();
+        let wake = Arc::clone(&self.wake);
+        thread::Builder::new()
+            .name("ferroschem-ai-detect".into())
+            .spawn(move || {
+                let result = crate::hosts::local_tools_host::detect_local_tools();
+                let _ = tx.send(LocalDetectionReply { request_id, result });
+                wake();
+            })
+            .map(|_| ())
+            .map_err(|err| format!("failed to start the look-up for local tools: {err}"))
+    }
+
     /// Deliver all completed HTTP replies into `ui` without blocking the frame loop.
     pub(crate) fn pump_responses(&self, ui: &mut FerroSchemUi) -> usize {
         let mut handled = 0_usize;
@@ -263,6 +290,10 @@ impl DesktopAssistantHost {
             };
             handled += 1;
             ui.handle_assistant_http_response(reply.request_id, reply.result);
+        }
+        while let Ok(reply) = self.detect_rx.try_recv() {
+            handled += 1;
+            ui.handle_local_detection(reply.request_id, reply.result);
         }
         handled
     }

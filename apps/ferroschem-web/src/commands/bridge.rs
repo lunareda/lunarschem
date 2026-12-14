@@ -466,6 +466,9 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
             } => {
                 hosts.assistant.dispatch_http(request_id, request);
             }
+            PlatformRequest::AssistantDetectLocal { request_id } => {
+                hosts.assistant.detect_local(request_id);
+            }
             PlatformRequest::AssistantSecretLoad { slot } => {
                 match hosts.assistant.load_secret(&slot) {
                     Ok(secret) => ui.set_assistant_secret_loaded(&slot, secret),

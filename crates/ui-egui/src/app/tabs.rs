@@ -77,6 +77,11 @@ pub enum PlatformRequest {
     AssistantSecretSave { slot: String, secret: SecretString },
     /// Remove an assistant API key from the host's [`ferroschem_assistant::SecretStore`].
     AssistantSecretDelete { slot: String },
+    /// Look for local model runners (one `GET` each on `127.0.0.1`) and coding
+    /// assistant programs, then answer with
+    /// [`FerroSchemUi::handle_local_detection`](crate::FerroSchemUi::handle_local_detection).
+    /// Nothing is started or installed.
+    AssistantDetectLocal { request_id: u64 },
     /// Run a prepared SPICE deck asynchronously on the host's `ngspice` backend.
     RunSimulation {
         run_id: u64,

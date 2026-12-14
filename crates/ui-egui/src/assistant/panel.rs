@@ -18,6 +18,7 @@ use serde_json::json;
 use crate::app::FerroSchemUi;
 use crate::app::tabs::PlatformRequest;
 use crate::app::types::ShellLayoutSnapshot;
+use crate::assistant::local_tools::{LocalToolsUiState, show_local_tools_section};
 use crate::assistant::proposal_diff::show_pending_proposals;
 use crate::components::panel::{PanelFrame, PanelId, PanelView, SlotRoom, slots_fit_header};
 use crate::components::select::Select;
@@ -38,6 +39,8 @@ pub struct AssistantUiState {
     pub(crate) defer_secret: bool,
     pub(crate) in_flight_request_id: Option<u64>,
     pub(crate) next_request_id: u64,
+    /// Local model runners and coding assistants found on this computer.
+    pub local: LocalToolsUiState,
 }
 
 impl Default for AssistantUiState {
@@ -54,6 +57,7 @@ impl Default for AssistantUiState {
             defer_secret: false,
             in_flight_request_id: None,
             next_request_id: 1,
+            local: LocalToolsUiState::default(),
         }
     }
 }
@@ -73,7 +77,7 @@ impl AssistantUiState {
             .unwrap_or(false)
     }
 
-    fn allocate_request_id(&mut self) -> u64 {
+    pub(crate) fn allocate_request_id(&mut self) -> u64 {
         let id = self.next_request_id;
         self.next_request_id = self.next_request_id.saturating_add(1);
         id
@@ -537,6 +541,9 @@ fn show_settings_section(
         }
         layout.register("ai.settings.key_clear");
     });
+
+    ui.separator();
+    show_local_tools_section(ui_state, ui, theme, layout);
 }
 
 fn show_chat_messages(

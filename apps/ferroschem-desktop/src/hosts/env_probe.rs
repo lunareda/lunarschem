@@ -253,7 +253,7 @@ fn truncate_detail(s: &str) -> String {
     out
 }
 
-fn find_executable(name: &str) -> Option<PathBuf> {
+pub(crate) fn find_executable(name: &str) -> Option<PathBuf> {
     let candidate = Path::new(name);
     if candidate.components().count() > 1 {
         return is_executable_file(candidate).then(|| candidate.to_path_buf());
