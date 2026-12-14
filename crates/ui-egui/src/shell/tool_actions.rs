@@ -52,6 +52,8 @@ fn panel(id: &str) -> Option<PanelId> {
         "panel.waveforms" => PanelId::Waveforms,
         "panel.console" => PanelId::ScriptConsole,
         "panel.digital" => PanelId::Digital,
+        "panel.layout" => PanelId::Layout,
+        "inspect.layout_checks" => PanelId::LayoutChecks,
         "inspect.netlist" => PanelId::Netlist,
         "sim.setup" => PanelId::SimSetup,
         _ => return None,

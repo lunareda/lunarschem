@@ -58,7 +58,7 @@ pub(crate) fn open_schematic(
         false,
     )?;
     autoload_hierarchy_for_netlist(&mut session, &search_dirs, &mut loaded)?;
-    session.set_tool_host(Some(Arc::new(NativeToolHost)));
+    session.set_tool_host(Some(Arc::new(NativeToolHost::default())));
     Ok(session)
 }
 

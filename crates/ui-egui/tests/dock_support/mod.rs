@@ -177,5 +177,7 @@ pub const fn body_control(id: PanelId) -> &'static str {
         PanelId::SimSetup => "sim.drawer.tab.log",
         PanelId::Assistant => "ai.composer.input",
         PanelId::Digital => "digital.open",
+        PanelId::LayoutChecks => "layout_checks.run",
+        PanelId::Layout => "layout.open",
     }
 }

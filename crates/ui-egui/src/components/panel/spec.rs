@@ -495,6 +495,80 @@ pub const INSPECTOR: PanelSpec = PanelSpec {
     placement_aliases: &[],
 };
 
+/// DRC, LVS and extraction: run them on a layout and list what they found.
+pub const LAYOUT_CHECKS: PanelSpec = PanelSpec {
+    id: PanelId::LayoutChecks,
+    window_title: "Layout Checks",
+    header_title: "Layout Checks",
+    short_title: "Checks",
+    icon: IconId::Ruler,
+    id_prefix: "layout_checks",
+    window_id: "floating_layout_checks",
+    collapsed_window_id: "floating_layout_checks_collapsed",
+    close_shortcut: None,
+    expand_tooltip: "Expand Layout Checks",
+    min_size: Vec2::new(320.0, 260.0),
+    default_size: Vec2::new(480.0, 520.0),
+    anchor: PanelAnchor::BottomRight,
+    requires_schematic: false,
+    default_placement: PanelPlacement::Floating,
+    closable: true,
+    side: None,
+    allowed: ANY_PLACEMENT,
+    dock_side: DockSize {
+        default: 420.0,
+        min: 320.0,
+    },
+    dock_bottom: DockSize {
+        default: 300.0,
+        min: 200.0,
+    },
+    floats_over_tabs: true,
+    scale_default_with_font: false,
+    pinnable: false,
+    window_alias: None,
+    close_alias: None,
+    placement_aliases: &[],
+};
+
+/// A read-only view of a `.gds` or `.mag` layout, with the DRC markers on it.
+pub const LAYOUT: PanelSpec = PanelSpec {
+    id: PanelId::Layout,
+    window_title: "Layout",
+    header_title: "Layout",
+    short_title: "Layout",
+    icon: IconId::Polygon,
+    id_prefix: "layout",
+    window_id: "floating_layout",
+    collapsed_window_id: "floating_layout_collapsed",
+    close_shortcut: None,
+    expand_tooltip: "Expand Layout",
+    min_size: Vec2::new(360.0, 300.0),
+    default_size: Vec2::new(760.0, 560.0),
+    anchor: PanelAnchor::BottomCenter {
+        height_fraction_percent: 60,
+    },
+    requires_schematic: false,
+    default_placement: PanelPlacement::FullTab,
+    closable: true,
+    side: None,
+    allowed: ANY_PLACEMENT,
+    dock_side: DockSize {
+        default: 520.0,
+        min: 360.0,
+    },
+    dock_bottom: DockSize {
+        default: 360.0,
+        min: 240.0,
+    },
+    floats_over_tabs: false,
+    scale_default_with_font: false,
+    pinnable: false,
+    window_alias: None,
+    close_alias: None,
+    placement_aliases: &[],
+};
+
 #[must_use]
 pub const fn spec(id: PanelId) -> &'static PanelSpec {
     match id {
@@ -508,5 +582,7 @@ pub const fn spec(id: PanelId) -> &'static PanelSpec {
         PanelId::SimSetup => &SIM_SETUP,
         PanelId::Assistant => &ASSISTANT,
         PanelId::Digital => &DIGITAL,
+        PanelId::LayoutChecks => &LAYOUT_CHECKS,
+        PanelId::Layout => &LAYOUT,
     }
 }

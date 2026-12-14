@@ -120,6 +120,8 @@ impl FerroSchemUi {
     pub fn ui(&mut self, ctx: &egui::Context) {
         self.panels.set_os_windows(!ctx.embed_viewports());
         self.panels.set_phone(is_phone(ctx));
+        // Layout commands, from a panel or an agent, reach the programs the host allows.
+        self.lend_layout_tool_host();
         self.begin_layout_frame(ctx);
         self.run_native_commands(ctx);
         self.settle_document_panels();
@@ -189,6 +191,8 @@ impl FerroSchemUi {
             let bounds = show_panel_tab(self, ctx, theme, id, layout);
             show_floating(self, ctx, theme, PanelId::ScriptConsole, bounds, layout);
             show_floating(self, ctx, theme, PanelId::Digital, bounds, layout);
+            show_floating(self, ctx, theme, PanelId::LayoutChecks, bounds, layout);
+            show_floating(self, ctx, theme, PanelId::Layout, bounds, layout);
             show_pinned(self, ctx, theme, bounds, layout);
             restack_floating(self, ctx);
             show_command_palette(self, ctx, theme, bounds, layout);
@@ -247,6 +251,8 @@ impl FerroSchemUi {
         show_floating(self, ctx, theme, PanelId::SimSetup, canvas, layout);
         show_floating(self, ctx, theme, PanelId::ScriptConsole, canvas, layout);
         show_floating(self, ctx, theme, PanelId::Digital, canvas, layout);
+        show_floating(self, ctx, theme, PanelId::LayoutChecks, canvas, layout);
+        show_floating(self, ctx, theme, PanelId::Layout, canvas, layout);
         show_pinned(self, ctx, theme, canvas, layout);
         show_canvas_menu(self, ctx, theme, layout);
         show_command_palette(self, ctx, theme, canvas_rect_captured, layout);

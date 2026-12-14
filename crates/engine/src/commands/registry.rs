@@ -1786,6 +1786,7 @@ impl Session {
             | "verify.pex.extract"
             | "verify.pex.simulate" => true,
             "layout.inspect" | "layout.render" | "layout.close" => self.layout.is_some(),
+            "verify.pex.decks" => self.last_pex.is_some(),
             // These read the sources they are given, or a project folder.
             "hdl.sources.list"
             | "hdl.inspect"

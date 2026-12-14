@@ -987,6 +987,7 @@ dependencies = [
  "ferroschem-mcp",
  "ferroschem-sim",
  "ferroschem-ui-egui",
+ "ferroschem-verify",
  "keyring",
  "muda",
  "rfd",
@@ -1045,6 +1046,14 @@ dependencies = [
  "serde",
  "thiserror 2.0.21",
  "tiny-skia",
+]
+
+[[package]]
+name = "ferroschem-layout-view-egui"
+version = "0.1.0"
+dependencies = [
+ "egui",
+ "ferroschem-layout-view",
 ]
 
 [[package]]
@@ -1111,8 +1120,11 @@ dependencies = [
  "ferroschem-core",
  "ferroschem-engine",
  "ferroschem-hdl",
+ "ferroschem-layout-view",
+ "ferroschem-layout-view-egui",
  "ferroschem-render",
  "ferroschem-sim",
+ "ferroschem-verify",
  "ferrowave",
  "ferrowave-egui",
  "serde",

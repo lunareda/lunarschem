@@ -136,6 +136,18 @@ pub enum PlatformRequest {
     },
     /// Stop a check or run started with [`Self::RunHdl`].
     CancelHdl { run_id: u64 },
+    /// Run a prepared DRC, LVS or extraction on a worker. The host takes the run out of `check`,
+    /// lets it use the layout programs, and answers with [`FerroSchemUi::deliver_layout_check`].
+    RunLayoutCheck {
+        run_id: u64,
+        tab_id: u64,
+        check: crate::layout_checks::actions::PreparedCheck,
+    },
+    /// Stop a check started with [`Self::RunLayoutCheck`].
+    CancelLayoutCheck { run_id: u64 },
+    /// Prompt for a `.gds` or `.mag` layout to open in the Layout panel. The host answers with
+    /// [`FerroSchemUi::open_layout_path`] (desktop) or [`FerroSchemUi::open_layout_bytes`] (web).
+    OpenLayoutDialog,
     /// Prompt for Verilog or VHDL files to open in the Digital panel. The host answers
     /// with [`FerroSchemUi::deliver_hdl_files`].
     OpenHdlFilesDialog,

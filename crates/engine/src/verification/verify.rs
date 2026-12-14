@@ -6,11 +6,12 @@ use std::sync::Arc;
 
 use ferroschem_layout_view::{Marker, MarkerShape, Transform};
 use ferroschem_verify::{
-    DEFAULT_TIMEOUT_MS, DrcOptions, LayoutSource, MAX_TIMEOUT_MS, Pdk, ToolHost, find_pdk,
-    load_layout, run_klayout_drc, run_magic_drc,
+    DEFAULT_TIMEOUT_MS, DrcOptions, DrcReport, LayoutSource, MAX_TIMEOUT_MS, Pdk, ToolHost,
+    find_pdk, load_layout,
 };
 use serde_json::{Value, json};
 
+use crate::check_run::{CheckKind, VerifyRun};
 use crate::layout::optional_str;
 use crate::registry::CommandMeta;
 use crate::{EngineError, Session, parse_f64_param, parse_u32_param};
@@ -103,12 +104,11 @@ impl Session {
         params: &Value,
     ) -> Result<Value, EngineError> {
         match id {
-            "verify.drc.klayout" | "verify.drc.magic" => {
-                self.cmd_verify_drc(params, id == "verify.drc.klayout")
+            "verify.drc.klayout" | "verify.drc.magic" | "verify.lvs.run" | "verify.pex.extract" => {
+                self.verify_in_steps(id, params)
             }
-            "verify.lvs.run" => self.cmd_verify_lvs(params),
-            "verify.pex.extract" => self.cmd_verify_pex_extract(params),
             "verify.pex.simulate" => self.cmd_verify_pex_simulate(params),
+            "verify.pex.decks" => self.cmd_verify_pex_decks(params),
             other => Err(EngineError::UnknownCommand(other.to_owned())),
         }
     }
@@ -182,35 +182,60 @@ impl Session {
         })
     }
 
-    fn cmd_verify_drc(&mut self, params: &Value, klayout: bool) -> Result<Value, EngineError> {
+    pub(crate) fn prepare_drc(
+        &mut self,
+        params: &Value,
+        klayout: bool,
+    ) -> Result<VerifyRun, EngineError> {
         let listed = parse_u32_param(params, "max_markers", DEFAULT_LISTED)?;
-        let options = DrcOptions {
-            timeout_ms: 0,
-            deck_options: deck_options(params)?,
-            deck: optional_str(params, "deck")?.map(str::to_owned),
-            own_items: 0,
-        };
+        let deck_options = deck_options(params)?;
+        let deck = optional_str(params, "deck")?.map(str::to_owned);
         let job = self.verify_job(params, None)?;
         let options = DrcOptions {
             timeout_ms: job.timeout_ms,
+            deck_options,
+            deck,
             own_items: self
                 .loaded_layout()
                 .and_then(|l| l.layout.cell(&job.cell))
                 .map_or(0, |c| c.shapes.len() + c.refs.len()),
-            ..options
         };
-        let host = job.host.as_ref();
-        let report = if klayout {
-            run_klayout_drc(host, &job.source, &job.pdk, &job.cell, &options)?
-        } else {
-            run_magic_drc(host, &job.source, &job.pdk, &job.cell, &options)?
-        };
-        self.show_markers(&report.markers);
-        let first: Vec<&Marker> = report
+        Ok(VerifyRun {
+            command: if klayout {
+                "verify.drc.klayout"
+            } else {
+                "verify.drc.magic"
+            },
+            job,
+            kind: CheckKind::Drc {
+                klayout,
+                options,
+                listed,
+            },
+        })
+    }
+
+    pub(crate) fn finish_drc(
+        &mut self,
+        job: &Job,
+        report: DrcReport,
+        listed: u32,
+    ) -> Result<Value, EngineError> {
+        let places = self.show_markers(&job.source.path, &report.markers);
+        // Each listed violation also says where it is in the checked cell, for a viewer to go to.
+        let first: Vec<Value> = report
             .markers
             .iter()
             .filter(|m| !m.waived)
             .take(listed as usize)
+            .enumerate()
+            .map(|(i, m)| {
+                let mut v = json!(m);
+                if let (Some(obj), Some(Some(at))) = (v.as_object_mut(), places.get(i)) {
+                    obj.insert("at_um".to_owned(), json!(at));
+                }
+                v
+            })
             .collect();
         let mut out = serde_json::to_value(&report).map_err(|e| invalid(e.to_string()))?;
         if let Some(obj) = out.as_object_mut() {
@@ -228,34 +253,66 @@ impl Session {
     }
 
     /// Keep DRC results for `layout.render`, moved from micrometres in their own cells to database
-    /// units of the top cell.
-    fn show_markers(&mut self, markers: &[Marker]) {
-        let Some(l) = self.layout.as_mut() else {
-            return;
+    /// units of the top cell. Gives, for each violation that is not waived, its box in micrometres of
+    /// the top cell, or `None` when its cell is not placed there.
+    fn show_markers(&mut self, layout: &str, markers: &[Marker]) -> Vec<Option<[f64; 4]>> {
+        // Another layout may have been loaded while the tool ran.
+        let Some(l) = self
+            .layout
+            .as_mut()
+            .filter(|l| l.path.as_deref() == Some(layout))
+        else {
+            return Vec::new();
         };
         let um = 1.0 / l.layout.dbu_um;
+        let dbu = l.layout.dbu_um;
         let mut places: BTreeMap<String, Option<Transform>> = BTreeMap::new();
         let mut out = Vec::new();
+        let mut boxes = Vec::new();
         for m in markers.iter().filter(|m| !m.waived) {
             // KLayout adds `:1` and so on when a cell breaks different rules in different places.
             let cell = m.cell.split(':').next().unwrap_or(&m.cell);
             let at = places
                 .entry(cell.to_owned())
                 .or_insert_with(|| l.hierarchy.first_placement(&l.layout, &l.top, cell));
-            let Some(at) = at else { continue };
+            let Some(at) = at else {
+                boxes.push(None);
+                continue;
+            };
             let map = |(x, y): (f64, f64)| at.apply(x * um, y * um);
-            out.extend(m.shapes.iter().filter_map(|s| match s {
-                MarkerShape::Polygon(p) => {
-                    Some(MarkerShape::Polygon(p.iter().copied().map(map).collect()))
+            let placed: Vec<MarkerShape> = m
+                .shapes
+                .iter()
+                .filter_map(|s| match s {
+                    MarkerShape::Polygon(p) => {
+                        Some(MarkerShape::Polygon(p.iter().copied().map(map).collect()))
+                    }
+                    MarkerShape::Edges(e) => Some(MarkerShape::Edges(
+                        e.iter().map(|[a, b]| [map(*a), map(*b)]).collect(),
+                    )),
+                    MarkerShape::Note(_) => None,
+                })
+                .collect();
+            let mut bbox: Option<[f64; 4]> = None;
+            let mut grow = |(x, y): (f64, f64)| {
+                let (x, y) = (x * dbu, y * dbu);
+                bbox = Some(bbox.map_or([x, y, x, y], |b| {
+                    [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)]
+                }));
+            };
+            for s in &placed {
+                match s {
+                    MarkerShape::Polygon(p) => p.iter().copied().for_each(&mut grow),
+                    MarkerShape::Edges(e) => e.iter().flatten().copied().for_each(&mut grow),
+                    MarkerShape::Note(_) => {}
                 }
-                MarkerShape::Edges(e) => Some(MarkerShape::Edges(
-                    e.iter().map(|[a, b]| [map(*a), map(*b)]).collect(),
-                )),
-                MarkerShape::Note(_) => None,
-            }));
+            }
+            boxes.push(bbox.filter(|b| b.iter().all(|v| v.is_finite())));
+            out.extend(placed);
         }
         l.markers = out;
         self.bump_revision();
+        boxes
     }
 }
 

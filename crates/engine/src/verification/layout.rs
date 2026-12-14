@@ -217,13 +217,19 @@ impl Session {
             None => default_top(&layout, &hierarchy)
                 .ok_or_else(|| invalid("the layout has no cells"))?,
         };
+        // The same file opened again (as a check does) keeps the last DRC's markers, which the
+        // Layout Checks panel still lists.
+        let markers = match self.layout.take() {
+            Some(old) if path.is_some() && old.path == path && old.top == top => old.markers,
+            _ => Vec::new(),
+        };
         self.layout = Some(LoadedLayout {
             layout,
             hierarchy,
             styles,
             path,
             top,
-            markers: Vec::new(),
+            markers,
         });
         self.bump_revision();
         Ok(())

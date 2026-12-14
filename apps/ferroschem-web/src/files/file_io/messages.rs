@@ -44,6 +44,8 @@ pub enum WebFileAction {
     OpenScriptDialog,
     /// A Verilog or VHDL file for the Digital panel.
     OpenHdlDialog,
+    /// A GDSII layout for the Layout panel.
+    OpenLayoutDialog,
     DownloadBytes {
         filename: String,
         mime: String,
@@ -68,6 +70,9 @@ pub enum WebFileEvent {
         file: WebPickedFile,
     },
     HdlOpened {
+        file: WebPickedFile,
+    },
+    LayoutOpened {
         file: WebPickedFile,
     },
     /// `handle_id` is `None` when the file was downloaded, not written.

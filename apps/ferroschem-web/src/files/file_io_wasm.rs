@@ -192,6 +192,10 @@ export function ferroschem_fs_open_hdl(maxBytes) {
   return openSingleFileInput(".v,.sv,.vh,.svh,.vhd,.vhdl", maxBytes);
 }
 
+export function ferroschem_fs_open_layout(maxBytes) {
+  return openSingleFileInput(".gds,.gds2,.gdsii", maxBytes);
+}
+
 function openSingleFileInput(acceptExt, maxBytes) {
   return new Promise((resolve, reject) => {
     const input = document.createElement("input");
@@ -435,6 +439,7 @@ extern "C" {
     fn ferroschem_fs_open_raw(max_bytes: u32) -> js_sys::Promise;
     fn ferroschem_fs_open_script(max_bytes: u32) -> js_sys::Promise;
     fn ferroschem_fs_open_hdl(max_bytes: u32) -> js_sys::Promise;
+    fn ferroschem_fs_open_layout(max_bytes: u32) -> js_sys::Promise;
     fn ferroschem_fs_save_as(
         suggested_name: &str,
         is_symbol: bool,
@@ -587,6 +592,12 @@ pub(crate) fn dispatch(action: WebFileAction, channel: WebFileChannel) {
                 channel.push_event(event);
             });
         }
+        WebFileAction::OpenLayoutDialog => {
+            spawn_local(async move {
+                let event = run_open_layout_dialog().await;
+                channel.push_event(event);
+            });
+        }
         WebFileAction::DownloadBytes {
             filename,
             mime,
@@ -687,6 +698,40 @@ async fn run_open_hdl_dialog() -> WebFileEvent {
         .map(|arr| arr.to_vec())
         .unwrap_or_default();
     WebFileEvent::HdlOpened {
+        file: WebPickedFile {
+            name,
+            bytes,
+            handle_id: None,
+            declared_size_bytes: None,
+        },
+    }
+}
+
+/// Largest layout the browser reads; GDSII files run larger than schematics.
+const MAX_WEB_LAYOUT_BYTES: u32 = 64 * 1024 * 1024;
+
+async fn run_open_layout_dialog() -> WebFileEvent {
+    let promise = ferroschem_fs_open_layout(MAX_WEB_LAYOUT_BYTES);
+    let val = match JsFuture::from(promise).await {
+        Ok(v) => v,
+        Err(err) => return WebFileEvent::Error(format!("open layout failed: {}", js_err(&err))),
+    };
+    if prop_bool(&val, "cancelled").unwrap_or(false) {
+        return WebFileEvent::Cancelled;
+    }
+    let Ok(item) = js_sys::Reflect::get(&val, &JsValue::from_str("file")) else {
+        return WebFileEvent::Error("open layout returned invalid payload".to_owned());
+    };
+    let name = prop_string(&item, "name").unwrap_or_else(|| "layout.gds".to_owned());
+    if prop_bool(&item, "too_large").unwrap_or(false) {
+        return WebFileEvent::Error(format!("file `{name}` exceeds 64 MiB limit"));
+    }
+    let bytes = js_sys::Reflect::get(&item, &JsValue::from_str("bytes"))
+        .ok()
+        .and_then(|v| v.dyn_into::<js_sys::Uint8Array>().ok())
+        .map(|arr| arr.to_vec())
+        .unwrap_or_default();
+    WebFileEvent::LayoutOpened {
         file: WebPickedFile {
             name,
             bytes,

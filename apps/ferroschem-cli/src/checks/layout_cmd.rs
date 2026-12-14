@@ -25,7 +25,7 @@ pub(crate) fn run_layout(args: &[String]) -> Result<(), String> {
     };
 
     let mut session = Session::new();
-    session.set_tool_host(Some(Arc::new(NativeToolHost)));
+    session.set_tool_host(Some(Arc::new(NativeToolHost::default())));
     let mut load = Map::from_iter([("path".to_owned(), Value::from(file.as_str()))]);
     flags.copy_text(LOAD, &mut load);
     run(&mut session, "layout.load", &Value::Object(load))?;

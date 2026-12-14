@@ -40,7 +40,7 @@ pub use lvs::{
     run_lvs,
 };
 #[cfg(not(target_arch = "wasm32"))]
-pub use native::NativeToolHost;
+pub use native::{NativeToolHost, find_tool};
 pub use netgen::{Difference, DifferenceKind};
 pub use pdk::{Pdk, find_pdk};
 pub use pex::{PexOptions, PexReport, has_subckt, run_pex, splice_extracted};
@@ -55,6 +55,9 @@ pub enum VerifyError {
     ToolMissing(String),
     #[error("{tool} was stopped after {seconds} s")]
     Timeout { tool: String, seconds: u64 },
+    /// Someone asked for the run to end; the payload names the tool.
+    #[error("{0} was stopped before it finished")]
+    Stopped(String),
     #[error("{0}")]
     Failed(String),
     #[error("invalid request: {0}")]

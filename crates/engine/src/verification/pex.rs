@@ -10,6 +10,7 @@ use ferroschem_verify::{
 use ferrowave::WaveformDataset;
 use serde_json::{Value, json};
 
+use crate::check_run::{CheckKind, VerifyRun};
 use crate::layout::optional_str;
 use crate::registry::CommandMeta;
 use crate::sim::summarize_dataset;
@@ -44,15 +45,40 @@ pub(crate) fn catalog() -> Vec<CommandMeta> {
                 "working_dir": { "type": "string" }
             })),
         },
+        CommandMeta {
+            id: "verify.pex.decks",
+            label: "Testbench With and Without the Extracted Wires",
+            category: "verify",
+            mutates_document: false,
+            params_schema: schema(json!({
+                "port_map": { "type": "object", "description": "Schematic pin for layout pins with another name" },
+                "deck": { "type": "string", "description": "A SPICE testbench instead of the open schematic" },
+                "config": { "type": "object", "description": "Analyses, as in sim.run" }
+            })),
+        },
     ]
 }
 
 impl Session {
-    pub(crate) fn cmd_verify_pex_extract(&mut self, params: &Value) -> Result<Value, EngineError> {
+    pub(crate) fn prepare_pex(&mut self, params: &Value) -> Result<VerifyRun, EngineError> {
         let resistance = parse_bool_param(params, "resistance", false)?;
         let job = self.verify_job(params, None)?;
-        let report = self.extract_wires(&job, resistance)?;
-        let mut out = self.pex_result(&report, &job)?;
+        Ok(VerifyRun {
+            command: "verify.pex.extract",
+            job,
+            kind: CheckKind::Pex { resistance },
+        })
+    }
+
+    pub(crate) fn finish_pex(
+        &mut self,
+        job: &Job,
+        report: &PexReport,
+    ) -> Result<Value, EngineError> {
+        self.verify_log = Some(report.log.clone());
+        self.layout_netlist = Some(report.netlist.clone());
+        self.last_pex = Some(report.clone());
+        let mut out = self.pex_result(report, job)?;
         if let Some(obj) = out.as_object_mut() {
             obj.insert("netlist".to_owned(), json!(report.netlist));
         }
@@ -72,6 +98,7 @@ impl Session {
         )?;
         self.verify_log = Some(report.log.clone());
         self.layout_netlist = Some(report.netlist.clone());
+        self.last_pex = Some(report.clone());
         Ok(report)
     }
 
@@ -178,6 +205,60 @@ impl Session {
             obj.insert("diagnostics".to_owned(), json!(prepared.diagnostics));
         }
         Ok(out)
+    }
+}
+
+impl Session {
+    /// The open testbench twice, as it is and with the last extraction in place of its cell, for an
+    /// app that runs the two simulations itself and overlays them as the runs `schematic` and
+    /// `layout`.
+    pub(crate) fn cmd_verify_pex_decks(&mut self, params: &Value) -> Result<Value, EngineError> {
+        let pex = self
+            .last_pex
+            .clone()
+            .ok_or_else(|| invalid("extract the layout's wires first (verify.pex.extract)"))?;
+        if !pex.complete {
+            return Err(invalid(format!(
+                "the last extraction of `{}` did not finish: {}",
+                pex.cell,
+                pex.problems.join("; ")
+            )));
+        }
+        let port_map = port_map(params)?;
+        let (prepared, cfg, spiceinit) = self.prepare_sim_deck(params)?;
+        if !has_subckt(&prepared.deck, &pex.cell) {
+            return Err(invalid(format!(
+                "the testbench does not use `{}` as a subcircuit",
+                pex.cell
+            )));
+        }
+        let after = splice_extracted(&prepared.deck, &pex, &port_map)?;
+        let text = |wasm: bool| {
+            spiceinit
+                .as_ref()
+                .map(|s| {
+                    if wasm {
+                        s.wasm_text.clone()
+                    } else {
+                        s.text.clone()
+                    }
+                })
+                .filter(|s| !s.trim().is_empty())
+        };
+        let runs = [(BEFORE, prepared.deck.clone()), (AFTER, after)].map(|(run, deck)| {
+            json!({
+                "run": run,
+                "deck": deck,
+                "timeout_ms": cfg.effective_timeout_ms(),
+                "spiceinit": text(false),
+                "spiceinit_wasm": text(true),
+            })
+        });
+        Ok(json!({
+            "cell": pex.cell,
+            "runs": runs,
+            "diagnostics": prepared.diagnostics,
+        }))
     }
 }
 

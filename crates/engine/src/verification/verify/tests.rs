@@ -87,6 +87,9 @@ fn drc_reports_rules_and_marks_them_in_the_picture() -> Result<(), EngineError> 
     assert_eq!(report.pointer("/rules/0/rule"), Some(&json!("met1.1")));
     assert_eq!(s.history().len(), history);
     assert_eq!(s.loaded_layout().map(|l| l.markers.len()), Some(1));
+    // Opening the same file again, as LVS does, keeps the markers the panel still lists.
+    s.execute("layout.load", &json!({ "path": "/d/top.mag" }))?;
+    assert_eq!(s.loaded_layout().map(|l| l.markers.len()), Some(1));
     for bad in [
         json!({ "layout": "/d/top.mag", "timeout_s": 0 }),
         json!({ "layout": "/d/top.mag", "pdk": "nope" }),
@@ -168,5 +171,18 @@ fn extraction_runs_the_testbench_with_and_without_the_wires() -> Result<(), Engi
     // A testbench that never uses the cell would give two equal results.
     let other = json!({ "layout": "/d/top.mag", "deck": "* tb\nV1 in 0 1\n.op\n.end\n" });
     assert!(s.execute("verify.pex.simulate", &other).is_err());
+
+    // An app runs the two decks itself, from the extraction it already has.
+    let decks = s.execute("verify.pex.decks", &json!({ "deck": deck }))?;
+    assert_eq!(decks.pointer("/runs/1/run"), Some(&json!("layout")));
+    let after = decks
+        .pointer("/runs/1/deck")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    assert!(
+        after.contains("rpoly") && !after.contains("R1 a b 1k"),
+        "{after}"
+    );
+    assert!(s.execute("verify.pex.decks", &other).is_err());
     Ok(())
 }

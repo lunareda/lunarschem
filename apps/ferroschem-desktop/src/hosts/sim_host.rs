@@ -14,6 +14,7 @@ use ferroschem_sim::{NativeNgspiceBackend, SimBackend, SimRequest};
 use ferroschem_ui_egui::{CosimPlan, FerroSchemUi, SimDelivery, build_cosim_deck};
 
 use super::hdl_host::DesktopHdlHost;
+use super::layout_host::DesktopLayoutHost;
 
 struct SimWorkerEvent {
     run_id: u64,
@@ -30,6 +31,8 @@ pub(crate) struct DesktopSimHost {
     wake: Arc<Mutex<Box<dyn Fn() + Send + Sync>>>,
     /// The Digital panel's checks and runs, woken the same way.
     pub(crate) hdl: DesktopHdlHost,
+    /// The Layout Checks panel's DRC, LVS and extraction runs.
+    pub(crate) layout: DesktopLayoutHost,
 }
 
 impl DesktopSimHost {
@@ -53,6 +56,7 @@ impl DesktopSimHost {
             rx,
             cancelled_runs: Arc::new(Mutex::new(BTreeSet::new())),
             hdl: DesktopHdlHost::new(Arc::clone(&wake)),
+            layout: DesktopLayoutHost::new(Arc::clone(&wake)),
             wake,
         }
     }
@@ -134,7 +138,9 @@ impl DesktopSimHost {
             ui.deliver_sim_result(ev.run_id, ev.tab_id, ev.outcome);
             count = count.saturating_add(1);
         }
-        count.saturating_add(self.hdl.pump(ui))
+        count
+            .saturating_add(self.hdl.pump(ui))
+            .saturating_add(self.layout.pump(ui))
     }
 }
 

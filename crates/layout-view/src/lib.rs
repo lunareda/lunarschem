@@ -47,7 +47,7 @@ pub use model::{
     ArraySpec, BBox, Cell, CellRef, Layer, LayerId, Layout, PathEnds, Point, Shape, ShapeKind,
     Transform,
 };
-pub use render::{RenderOptions, render_png, render_svg};
+pub use render::{LayerLook, RenderOptions, layer_looks, render_png, render_svg};
 
 /// Why a layout file could not be read or drawn.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]

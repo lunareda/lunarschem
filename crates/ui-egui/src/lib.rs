@@ -23,6 +23,7 @@ pub mod components;
 pub mod digital;
 pub mod home;
 pub mod inspector;
+pub mod layout_checks;
 pub mod library;
 pub mod netlist;
 pub mod script;
@@ -65,9 +66,12 @@ pub use digital::state::{DigitalFile, DigitalRunStatus, DigitalSimChoice, Digita
 pub use ferroschem_engine::NativeLibraryProvider;
 pub use ferroschem_engine::WaveFormat;
 pub use ferroschem_engine::parse_generator_ref;
+pub use ferroschem_engine::{VerifyDone, VerifyRun};
 pub use ferroschem_engine::{build_cosim_deck, finish_cosim_deck};
 pub use home::samples::{BuiltinSample, SampleCategory, builtin_samples};
 pub use home::thumbs::PrefsCategory;
+pub use layout_checks::actions::{CHECKS_NEED_DESKTOP, NO_LAYOUT_YET, PreparedCheck};
+pub use layout_checks::state::{CheckPage, CheckStatus, LayoutChecksState, LayoutTool, Verdict};
 pub use library::component_picker::{ComponentPickerState, PickerFilter};
 pub use script::console::{
     ScriptConsoleUiState, ScriptLang, ScriptLogEntry, ScriptSnippet, starter_snippets,

@@ -32,7 +32,7 @@ use editing::{
 };
 use select::{highlight, search, selection};
 use simulation::sim;
-use verification::{layout, lvs, pex, verify};
+use verification::{check_run, layout, lvs, pex, verify};
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
@@ -43,6 +43,7 @@ use ferroschem_sim::{AnalysisConfig, CornerSpec, SimBackend};
 use ferrowave::WaveformDataset;
 use serde_json::Value;
 
+pub use check_run::{STEPPED_CHECKS, VerifyDone, VerifyRun};
 pub use diff::{
     DocumentDiff, GraphicMod, GraphicSummary, InstanceMod, InstanceSummary, PinMod, PinSummary,
     PropChange, WireMod, WireSummary, compute_document_diff,
@@ -161,6 +162,8 @@ pub struct Session {
     layout: Option<LoadedLayout>,
     verify_log: Option<String>,
     layout_netlist: Option<String>,
+    /// The last extraction, for `verify.pex.decks`.
+    last_pex: Option<ferroschem_verify::PexReport>,
     /// Work left for the host, such as a layout reset (`host.rs`).
     host_requests: Vec<HostRequest>,
     /// The digital simulators `hdl.*` runs (`simulation/hdl_run.rs`).
@@ -229,6 +232,7 @@ impl Default for Session {
             layout: None,
             verify_log: None,
             layout_netlist: None,
+            last_pex: None,
             host_requests: Vec::new(),
             hdl_backends: Vec::new(),
             hdl_cancel: Arc::default(),
