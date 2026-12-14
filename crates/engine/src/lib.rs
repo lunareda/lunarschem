@@ -70,7 +70,7 @@ pub use make_symbol::{
     GeneratedSymbolResult, MakeSymbolOptions, PinLayoutMode, generate_symbol_from_schematic,
 };
 pub use registry::{CommandMeta, command_catalog};
-pub use review::{BatchStep, MAX_STAGED_PROPOSALS, StagedProposal};
+pub use review::{BatchStep, MAX_STAGED_PROPOSALS, StagedProposal, is_assistant_allowed_command};
 pub use search::FindMatch;
 pub use selection::{SelectionMode, SelectionSet};
 pub use sim::describe_connectivity;

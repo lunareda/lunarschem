@@ -110,27 +110,8 @@ pub fn command_id_to_tool_name(command_id: &str) -> String {
     command_id.replace('.', "_")
 }
 
-/// Return `false` for engine commands that an AI model must never invoke on its own
-/// (such as disabling review-before-apply, self-approving staged edits, or overwriting
-/// the open document via `doc.load`).
-#[must_use]
-pub fn is_assistant_allowed_command(command_id: &str) -> bool {
-    !matches!(
-        command_id,
-        "ai.config.set"
-            | "ai.proposal.approve"
-            | "ai.proposal.reject"
-            | "doc.load"
-            | "doc.new"
-            | "edit.undo"
-            | "edit.redo"
-            | "edit.history.goto"
-            | "sim.veriloga.compile"
-            | "sim.xspice.compile"
-            | "layout.load"
-    ) && !command_id.starts_with("verify.")
-        && (!command_id.starts_with("hdl.") || command_id == "hdl.sim.status")
-}
+/// The rule now lives in the engine so the MCP server can apply it too.
+pub use ferroschem_engine::is_assistant_allowed_command;
 
 /// Resolve an underscore tool name (`sch_wire_add`) or dotted id (`sch.wire.add`)
 /// back to the canonical static engine command id.

@@ -13,8 +13,10 @@
     clippy::unreachable
 )]
 
+pub mod acp;
 pub mod config;
 pub mod controller;
+pub mod local;
 pub mod protocol;
 pub mod secrets;
 pub mod transport;

@@ -11,6 +11,7 @@ use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use ferroschem_assistant::acp::AcpEvent;
 use ferroschem_sim::SimRequest;
 use ferroschem_ui_egui::{
     AppView, FerroSchemUi, NativeLibraryProvider, NetlistExportFormat, PlatformRequest, WaveFormat,
@@ -415,6 +416,46 @@ pub(crate) fn process_platform_requests_with_env(
                 if let Err(err) = assistant_host.dispatch_http(request_id, request) {
                     ui.handle_assistant_http_response(request_id, Err(err));
                 }
+                Ok(())
+            }
+            PlatformRequest::AssistantDetectLocal { request_id } => {
+                if let Err(err) = assistant_host.detect_local(request_id) {
+                    ui.handle_local_detection(request_id, Err(err));
+                }
+                Ok(())
+            }
+            PlatformRequest::AssistantAgentStart {
+                assistant_id,
+                working_dir,
+            } => {
+                if let Err(err) = assistant_host.start_agent(
+                    &assistant_id,
+                    working_dir.as_deref(),
+                    control_discovery,
+                ) {
+                    ui.handle_agent_events(vec![AcpEvent::Stopped(err)]);
+                }
+                Ok(())
+            }
+            PlatformRequest::AssistantAgentPrompt { text } => {
+                if let Err(err) = assistant_host.agent_prompt(&text) {
+                    ui.handle_agent_events(vec![AcpEvent::Stopped(err)]);
+                }
+                Ok(())
+            }
+            PlatformRequest::AssistantAgentCancel => {
+                assistant_host.agent_cancel();
+                Ok(())
+            }
+            PlatformRequest::AssistantAgentPermission {
+                request_key,
+                option_id,
+            } => {
+                assistant_host.agent_permission(&request_key, option_id.as_deref());
+                Ok(())
+            }
+            PlatformRequest::AssistantAgentStop => {
+                assistant_host.stop_agent();
                 Ok(())
             }
             PlatformRequest::AssistantSecretLoad { slot } => {

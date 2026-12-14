@@ -2,11 +2,13 @@
 //! Background work the app does for the UI: simulation, layout checks, scripts, the assistant,
 //! probes and recent files.
 
+pub(crate) mod agent_host;
 pub(crate) mod assistant_host;
 pub(crate) mod env_probe;
 pub(crate) mod hdl_host;
 pub(crate) mod hdl_watch;
 pub(crate) mod layout_host;
+pub(crate) mod local_tools_host;
 pub(crate) mod python_host;
 pub(crate) mod recent_host;
 pub(crate) mod sim_host;

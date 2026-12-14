@@ -37,6 +37,29 @@ pub struct StagedProposal {
     pub diff: DocumentDiff,
 }
 
+/// Return `false` for engine commands that an AI model must never invoke on its own
+/// (such as disabling review-before-apply, self-approving staged edits, or overwriting
+/// the open document via `doc.load`). The built-in assistant and the MCP server's
+/// assistant mode both use this one list.
+#[must_use]
+pub fn is_assistant_allowed_command(command_id: &str) -> bool {
+    !matches!(
+        command_id,
+        "ai.config.set"
+            | "ai.proposal.approve"
+            | "ai.proposal.reject"
+            | "doc.load"
+            | "doc.new"
+            | "edit.undo"
+            | "edit.redo"
+            | "edit.history.goto"
+            | "sim.veriloga.compile"
+            | "sim.xspice.compile"
+            | "layout.load"
+    ) && !command_id.starts_with("verify.")
+        && (!command_id.starts_with("hdl.") || command_id == "hdl.sim.status")
+}
+
 /// Return `true` if `source` identifies an AI / assistant / agent caller.
 #[must_use]
 pub(crate) fn is_ai_source(source: &str) -> bool {

@@ -1,0 +1,124 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The local AI tools FerroSchem looks for on the user's own machine.
+#
+# This is the one place that names them: detection has to know each tool's program name,
+# local port and usual install folder. The owner approved this list on 2026-12-14. Add or
+# remove a tool here and nowhere else; the rest of the code, the docs and the commit
+# messages describe "a local model runner" or "a coding assistant" instead.
+#
+# Path placeholders: a leading `~/` is the user's home folder, and `{NAME}` at the start is
+# the environment variable NAME (for example `{LOCALAPPDATA}` on Windows). FerroSchem only
+# looks at these paths; it never starts, installs or downloads anything.
+
+# Local model runners: a server on 127.0.0.1 that speaks the chat completions format the
+# assistant already uses. FerroSchem asks `models_path` for the model list and sends chat
+# requests to `api_base` + `/chat/completions`.
+
+[[runner]]
+id = "ollama"
+name = "Ollama"
+port = 11434
+api_base = "/v1"
+models_path = "/v1/models"
+programs = ["ollama"]
+install_paths = ["/Applications/Ollama.app", "{LOCALAPPDATA}/Programs/Ollama"]
+# Models whose names end like this run on the runner's own servers, not on this machine.
+online_model_suffixes = ["-cloud", ":cloud"]
+
+[[runner]]
+id = "lm-studio"
+name = "LM Studio"
+port = 1234
+api_base = "/v1"
+models_path = "/v1/models"
+programs = ["lms"]
+install_paths = ["~/.lmstudio/bin/lms", "/Applications/LM Studio.app", "{LOCALAPPDATA}/Programs/LM Studio"]
+# Its server stays off until the user switches it on.
+start_hint = "Switch on the local server in LM Studio, or run `lms server start`."
+
+[[runner]]
+id = "llama-cpp"
+name = "llama.cpp"
+port = 8080
+api_base = "/v1"
+models_path = "/v1/models"
+programs = ["llama-server"]
+
+[[runner]]
+id = "omlx"
+name = "oMLX"
+port = 8000
+api_base = "/v1"
+models_path = "/v1/models"
+programs = ["omlx"]
+install_paths = ["~/.omlx/bin/omlx", "/Applications/oMLX.app"]
+platforms = ["macos"]
+
+[[runner]]
+id = "jan"
+name = "Jan"
+port = 1337
+api_base = "/v1"
+models_path = "/v1/models"
+programs = []
+install_paths = ["/Applications/Jan.app", "{LOCALAPPDATA}/Programs/jan", "~/.local/share/applications/jan.desktop"]
+start_hint = "Start the local API server in Jan's settings."
+
+[[runner]]
+id = "lemonade"
+name = "Lemonade"
+port = 8000
+api_base = "/api/v1"
+models_path = "/api/v1/models"
+programs = ["lemonade-server", "lemonade"]
+install_paths = ["{LOCALAPPDATA}/lemonade_server"]
+
+# Coding assistants: a program that speaks the Agent Client Protocol over its standard
+# input and output when started with `args`. Some need a separate adapter program; then
+# `program` is the adapter, `main_program` is the assistant itself (`main_install_paths`
+# are its usual folders), and `install_hint` is the command the user can run to add the
+# adapter. `install_paths` are the usual folders of `program` outside the `PATH`.
+# `runs` is where the assistant's model usually runs: "online" or "either".
+
+[[assistant]]
+id = "opencode"
+name = "OpenCode"
+program = "opencode"
+args = ["acp"]
+runs = "either"
+install_paths = ["~/.opencode/bin/opencode"]
+
+[[assistant]]
+id = "copilot-cli"
+name = "GitHub Copilot CLI"
+program = "copilot"
+args = ["--acp", "--stdio"]
+runs = "online"
+
+[[assistant]]
+id = "claude-code"
+name = "Claude Code"
+program = "claude-agent-acp"
+args = []
+main_program = "claude"
+install_hint = "npm install -g @agentclientprotocol/claude-agent-acp"
+runs = "online"
+main_install_paths = ["~/.local/bin/claude", "~/.claude/local/claude"]
+
+[[assistant]]
+id = "codex"
+name = "Codex"
+program = "codex-acp"
+args = []
+main_program = "codex"
+install_hint = "brew install codex-acp"
+runs = "online"
+
+[[assistant]]
+id = "goose"
+name = "goose"
+program = "goose"
+args = ["acp"]
+runs = "either"
+install_paths = ["~/.local/bin/goose"]

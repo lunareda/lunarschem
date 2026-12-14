@@ -7,16 +7,21 @@
 //! and `FerroSchemUi` explicitly emits a `PlatformRequest::Assistant*` intent.
 
 use std::io::Read;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::thread;
 use std::time::Duration;
 
+use ferroschem_assistant::acp::AcpEvent;
+use ferroschem_assistant::local::LocalDetection;
 use ferroschem_assistant::{
     AssistantError, ChatTransport, HttpRequest, HttpResponse, SecretStore, SecretString,
 };
 use ferroschem_ui_egui::FerroSchemUi;
+
+use crate::hosts::agent_host::AgentProcess;
 
 /// OS keychain service identifier under which FerroSchem stores BYOA API keys.
 pub(crate) const KEYRING_SERVICE_NAME: &str = "org.ferroeda.ferroschem.assistant";
@@ -166,6 +171,11 @@ struct AssistantHttpReply {
     result: Result<HttpResponse, String>,
 }
 
+struct LocalDetectionReply {
+    request_id: u64,
+    result: Result<LocalDetection, String>,
+}
+
 /// RAII guard ensuring `in_flight` decrements even if a worker exits early.
 struct InFlightGuard(Arc<AtomicUsize>);
 
@@ -180,8 +190,12 @@ pub(crate) struct DesktopAssistantHost {
     secrets: Box<dyn SecretStore>,
     reply_tx: SyncSender<AssistantHttpReply>,
     reply_rx: Receiver<AssistantHttpReply>,
+    detect_tx: SyncSender<LocalDetectionReply>,
+    detect_rx: Receiver<LocalDetectionReply>,
     in_flight: Arc<AtomicUsize>,
     wake: Arc<dyn Fn() + Send + Sync>,
+    /// The coding assistant the user started, if any; at most one at a time.
+    agent: Option<AgentProcess>,
 }
 
 impl DesktopAssistantHost {
@@ -196,12 +210,16 @@ impl DesktopAssistantHost {
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Self {
         let (reply_tx, reply_rx) = mpsc::sync_channel(REPLY_CHANNEL_BOUND);
+        let (detect_tx, detect_rx) = mpsc::sync_channel(REPLY_CHANNEL_BOUND);
         Self {
             secrets,
             reply_tx,
             reply_rx,
+            detect_tx,
+            detect_rx,
             in_flight: Arc::new(AtomicUsize::new(0)),
             wake: Arc::new(wake),
+            agent: None,
         }
     }
 
@@ -254,8 +272,24 @@ impl DesktopAssistantHost {
         Ok(())
     }
 
+    /// Look for local AI tools on a background thread; the result arrives through
+    /// [`Self::pump_responses`]. The UI allows one look-up at a time.
+    pub(crate) fn detect_local(&self, request_id: u64) -> Result<(), String> {
+        let tx = self.detect_tx.clone();
+        let wake = Arc::clone(&self.wake);
+        thread::Builder::new()
+            .name("ferroschem-ai-detect".into())
+            .spawn(move || {
+                let result = crate::hosts::local_tools_host::detect_local_tools();
+                let _ = tx.send(LocalDetectionReply { request_id, result });
+                wake();
+            })
+            .map(|_| ())
+            .map_err(|err| format!("failed to start the look-up for local tools: {err}"))
+    }
+
     /// Deliver all completed HTTP replies into `ui` without blocking the frame loop.
-    pub(crate) fn pump_responses(&self, ui: &mut FerroSchemUi) -> usize {
+    pub(crate) fn pump_responses(&mut self, ui: &mut FerroSchemUi) -> usize {
         let mut handled = 0_usize;
         for _ in 0..REPLY_CHANNEL_BOUND {
             let Ok(reply) = self.reply_rx.try_recv() else {
@@ -264,7 +298,70 @@ impl DesktopAssistantHost {
             handled += 1;
             ui.handle_assistant_http_response(reply.request_id, reply.result);
         }
+        while let Ok(reply) = self.detect_rx.try_recv() {
+            handled += 1;
+            ui.handle_local_detection(reply.request_id, reply.result);
+        }
+        if let Some(agent) = self.agent.as_mut() {
+            let events = agent.pump();
+            if !events.is_empty() {
+                handled += 1;
+                if events.iter().any(|e| matches!(e, AcpEvent::Stopped(_))) {
+                    self.agent = None;
+                }
+                ui.handle_agent_events(events);
+            }
+        }
         handled
+    }
+
+    /// Start coding assistant `assistant_id`, replacing any running one. It
+    /// works in `working_dir`, or the home folder when no schematic is open.
+    pub(crate) fn start_agent(
+        &mut self,
+        assistant_id: &str,
+        working_dir: Option<&str>,
+        control_discovery: Option<&Path>,
+    ) -> Result<(), String> {
+        self.agent = None;
+        let cwd = working_dir
+            .map(PathBuf::from)
+            .filter(|p| p.is_dir())
+            .or_else(home_dir)
+            .or_else(|| std::env::current_dir().ok())
+            .ok_or_else(|| "no folder to start the assistant in".to_owned())?;
+        let agent = AgentProcess::start(
+            assistant_id,
+            &cwd,
+            control_discovery,
+            Arc::clone(&self.wake),
+        )?;
+        self.agent = Some(agent);
+        Ok(())
+    }
+
+    pub(crate) fn agent_prompt(&mut self, text: &str) -> Result<(), String> {
+        self.agent
+            .as_mut()
+            .ok_or_else(|| "the coding assistant is not running".to_owned())?
+            .prompt(text)
+    }
+
+    pub(crate) fn agent_cancel(&mut self) {
+        if let Some(agent) = self.agent.as_mut() {
+            agent.cancel();
+        }
+    }
+
+    pub(crate) fn agent_permission(&mut self, request_key: &str, option_id: Option<&str>) {
+        if let Some(agent) = self.agent.as_mut() {
+            agent.answer_permission(request_key, option_id);
+        }
+    }
+
+    /// Stop the coding assistant's process, if one runs.
+    pub(crate) fn stop_agent(&mut self) {
+        self.agent = None;
     }
 
     pub(crate) fn load_secret(&self, slot: &str) -> Result<Option<SecretString>, String> {
@@ -280,6 +377,13 @@ impl DesktopAssistantHost {
     pub(crate) fn delete_secret(&mut self, slot: &str) -> Result<(), String> {
         self.secrets.delete_secret(slot).map_err(|e| e.to_string())
     }
+}
+
+fn home_dir() -> Option<PathBuf> {
+    let var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    std::env::var_os(var)
+        .map(PathBuf::from)
+        .filter(|p| p.is_dir())
 }
 
 #[cfg(test)]

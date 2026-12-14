@@ -358,6 +358,11 @@ impl eframe::App for DesktopApp {
         if let Some(bar) = self.mac_menu.as_mut() {
             bar.sync(&mut self.ui);
         }
+        self.ui.assistant.agent.supported = self
+            .control_server
+            .as_ref()
+            .and_then(ControlServer::discovery_path)
+            .is_some();
         self.ui.ui(ctx);
         let control_discovery = self
             .control_server
@@ -385,6 +390,7 @@ impl eframe::App for DesktopApp {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.flush_persisted_prefs();
+        self.assistant_host.stop_agent();
         self.control_server = None;
     }
 }
