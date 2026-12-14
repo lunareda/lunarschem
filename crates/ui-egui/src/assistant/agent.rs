@@ -8,6 +8,8 @@
 //! configured chat endpoint. Edits the assistant makes to the schematic
 //! arrive as staged proposals, reviewed like any other assistant edit.
 
+use std::collections::VecDeque;
+
 use egui::RichText;
 use ferroschem_assistant::acp::{AcpEvent, PermissionChoice};
 use ferroschem_assistant::local::{AssistantFound, Runs};
@@ -56,7 +58,9 @@ pub struct AgentSession {
     pub ready: bool,
     pub turn_active: bool,
     pub transcript: Vec<AgentLine>,
-    pub permission: Option<PermissionAsk>,
+    /// Questions waiting for an answer, oldest first. An assistant may ask
+    /// more than one at a time; each is shown and answered in turn.
+    pub permissions: VecDeque<PermissionAsk>,
     /// Why the session ended, once it has.
     pub ended: Option<String>,
 }
@@ -128,15 +132,22 @@ impl AgentSession {
                 title,
                 choices,
             } => {
-                self.permission = Some(PermissionAsk {
-                    request_key,
-                    title,
-                    choices,
-                });
+                // The same request twice would be answered twice; keep one.
+                if !self
+                    .permissions
+                    .iter()
+                    .any(|p| p.request_key == request_key)
+                {
+                    self.permissions.push_back(PermissionAsk {
+                        request_key,
+                        title,
+                        choices,
+                    });
+                }
             }
             AcpEvent::TurnEnded { stop_reason } => {
                 self.turn_active = false;
-                self.permission = None;
+                self.permissions.clear();
                 if stop_reason != "end_turn" {
                     self.push(AgentLine::Note(format!(
                         "Stopped: {}",
@@ -150,7 +161,7 @@ impl AgentSession {
             }
             AcpEvent::Stopped(reason) => {
                 self.turn_active = false;
-                self.permission = None;
+                self.permissions.clear();
                 self.ended = Some(reason);
             }
         }
@@ -194,7 +205,7 @@ impl FerroSchemUi {
             ready: false,
             turn_active: false,
             transcript: Vec::new(),
-            permission: None,
+            permissions: VecDeque::new(),
             ended: None,
         };
         session.push(AgentLine::Note(format!("Starting {found_name}...")));
@@ -236,18 +247,18 @@ impl FerroSchemUi {
             && session.ended.is_none()
         {
             session.turn_active = false;
-            session.permission = None;
+            session.permissions.clear();
             self.platform_requests
                 .push(PlatformRequest::AssistantAgentCancel);
         }
     }
 
-    /// Answer the open permission question: allow this once, or refuse.
+    /// Answer the oldest open permission question: allow this once, or refuse.
     pub fn answer_agent_permission(&mut self, allow: bool) {
         let Some(session) = self.assistant.agent.session.as_mut() else {
             return;
         };
-        let Some(ask) = session.permission.take() else {
+        let Some(ask) = session.permissions.pop_front() else {
             return;
         };
         let option_id = ask
@@ -374,10 +385,17 @@ pub(crate) fn show_agent_conversation(
     if let Some(reason) = &session.ended {
         ui.label(RichText::new(reason).small().color(theme.danger));
     }
-    if let Some(ask) = &session.permission {
+    if let Some(ask) = session.permissions.front() {
         ui.separator();
+        let waiting = session.permissions.len();
+        let count = if waiting > 1 {
+            format!(" (1 of {waiting})")
+        } else {
+            String::new()
+        };
         ui.label(
-            RichText::new(format!("{} asks to: {}", session.name, ask.title)).color(theme.warning),
+            RichText::new(format!("{} asks to: {}{count}", session.name, ask.title))
+                .color(theme.warning),
         );
         ui.horizontal(|ui| {
             let can_allow = ask.choices.iter().any(|c| c.allows);

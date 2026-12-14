@@ -160,6 +160,81 @@ fn permission_questions_are_answered_once_and_stop_ends_the_session() -> TestRes
 }
 
 #[test]
+fn questions_asked_together_are_each_answered_in_order() -> TestResult {
+    let mut app = app_with_found_assistant()?;
+    assert!(app.start_coding_assistant("helper"));
+    app.drain_platform_requests();
+    let choices = vec![
+        PermissionChoice {
+            option_id: "yes".to_owned(),
+            name: "Allow".to_owned(),
+            allows: true,
+        },
+        PermissionChoice {
+            option_id: "no".to_owned(),
+            name: "Reject".to_owned(),
+            allows: false,
+        },
+    ];
+    let ask = |key: &str, title: &str| AcpEvent::PermissionRequested {
+        request_key: key.to_owned(),
+        title: title.to_owned(),
+        choices: choices.clone(),
+    };
+    // Two questions in one batch, one repeated: neither is lost, none doubled.
+    app.handle_agent_events(vec![
+        ask("1", "Read a file"),
+        ask("2", "Run a shell command"),
+        ask("1", "Read a file"),
+    ]);
+    let waiting = app
+        .assistant
+        .agent
+        .session
+        .as_ref()
+        .map_or(0, |s| s.permissions.len());
+    assert_eq!(waiting, 2);
+
+    app.answer_agent_permission(true);
+    app.answer_agent_permission(false);
+    app.answer_agent_permission(true); // nothing left to answer
+    let answers: Vec<_> = app
+        .drain_platform_requests()
+        .into_iter()
+        .filter_map(|r| match r {
+            PlatformRequest::AssistantAgentPermission {
+                request_key,
+                option_id,
+            } => Some((request_key, option_id)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        answers,
+        vec![
+            ("1".to_owned(), Some("yes".to_owned())),
+            ("2".to_owned(), Some("no".to_owned())),
+        ]
+    );
+
+    // A question still open when the turn ends is dropped with it.
+    app.handle_agent_events(vec![
+        ask("3", "Write a file"),
+        AcpEvent::TurnEnded {
+            stop_reason: "cancelled".to_owned(),
+        },
+    ]);
+    let waiting = app
+        .assistant
+        .agent
+        .session
+        .as_ref()
+        .map_or(1, |s| s.permissions.len());
+    assert_eq!(waiting, 0);
+    Ok(())
+}
+
+#[test]
 fn the_panel_draws_the_conversation_and_the_start_button() -> TestResult {
     let mut app = app_with_found_assistant()?;
     app.toggle_assistant_panel();
