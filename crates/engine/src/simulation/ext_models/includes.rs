@@ -376,6 +376,8 @@ fn fill_definitions(
         if wanted.is_empty() {
             return;
         }
+        #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
+        // disk files are added on native only
         let mut candidates: Vec<Named> = resolver
             .members
             .iter()

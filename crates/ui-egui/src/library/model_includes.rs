@@ -115,15 +115,24 @@ impl ModelImportState {
 }
 
 impl FerroSchemUi {
-    /// Folders a model's includes are looked for in: the project's and the
-    /// active schematic's.
+    /// Folders a model's includes are looked for in, nearest first: the active
+    /// schematic's, the open workspace's and each parent workspace's, then the
+    /// project's.
     pub(crate) fn model_search_dirs(&self) -> Vec<String> {
-        let mut dirs: Vec<String> = self.session.project_folder().into_iter().collect();
         let schematic_dir = self.source_path.as_deref().and_then(|p| {
             let p = p.replace('\\', "/");
             p.rsplit_once('/').map(|(dir, _)| dir.to_owned())
         });
-        dirs.extend(schematic_dir.filter(|d| !d.is_empty() && !dirs.contains(d)));
+        let mut dirs: Vec<String> = Vec::new();
+        let candidates = schematic_dir
+            .into_iter()
+            .chain(self.session.workspace_folders())
+            .chain(self.session.project_folder());
+        for dir in candidates {
+            if !dir.is_empty() && !dirs.contains(&dir) {
+                dirs.push(dir);
+            }
+        }
         dirs
     }
 

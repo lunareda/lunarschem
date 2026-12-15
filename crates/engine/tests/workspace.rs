@@ -54,6 +54,11 @@ fn member_workspace_layers_parent_shared_and_local_settings() -> TestResult {
     assert_eq!(layer_of("pdk.name"), Some(json!("parent workspace")));
     assert_eq!(layer_of("project.name"), Some(json!("workspace file")));
     assert_eq!(layer_of("tools.ngspice"), Some(json!("local file")));
+
+    // Model includes are looked for in the member's folder and the parent's; the
+    // outermost folder is the project that an include outside of gets a warning.
+    assert_eq!(s.workspace_folders(), ["/ws/amp", "/ws"]);
+    assert_eq!(s.project_folder().as_deref(), Some("/ws"));
     Ok(())
 }
 

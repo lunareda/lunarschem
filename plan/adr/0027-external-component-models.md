@@ -56,6 +56,34 @@ web, without a download.
   conversion table to maintain and a review step for approximate changes.
 - Files whose terms forbid sharing are never shipped; tests that need them build small open
   stand-ins instead.
-- Still open: shipping ngspice with the desktop installers (above), following `.include` and
-  `.lib` lines into the model's folder or the project, and the workspace layout for third-party
-  models (`models/third-party/`, lock file, fetch and verify).
+- Still open: shipping ngspice with the desktop installers (above) and the workspace layout for
+  third-party models (`models/third-party/`, lock file, fetch and verify).
+
+## Following includes
+A model file often pulls in others with `.include` or `.lib <file> <section>`. Import follows them
+so the kept model is one piece of text.
+
+1. **Search order.** The zip the model came in, else the model's own folder; then files the user
+   added by hand; then `search_dirs`, nearest first: the active schematic's folder, the open
+   workspace's folder and each parent workspace's folder, then the project folder.
+2. **Other paths (desktop).** A file anywhere else is read only after the user allows its real
+   path, checked after links are followed. One approval covers that one path. Web addresses,
+   `$` or `%` variables and `~` paths are always refused.
+3. **Web.** There are no paths to read. The dialog asks the user to pick the file; it is passed in
+   as an added file.
+4. **Safety.** Every included file passes the same safety scan as the model, one file at a time,
+   so a refusal names the file and line. Limits (`IncludeLimits` in `crates/sim/src/extmodel/includes.rs`):
+   depth 4, 32 files, and the total size of all text at most `MAX_MODEL_FILE_BYTES` (4 MiB). A file
+   that includes itself is refused. Added files are capped at 32 per call; the search for files that
+   define a used model reads at most 200 files, 3 folders deep, in 3 rounds.
+5. **Kept text.** The text of each included file is copied into the import, with its source
+   recorded. The kept import loads again after a restart and in the web app without the files.
+6. **Failure.** An include that is missing or refused stops the import and names it. The dialog
+   lists each include with Allow Reading and Add File. Models a file uses but nothing defines are
+   looked for in the same places.
+7. **The user's own decks.** A deck the user wrote follows its includes wherever they point, as
+   ngspice does. If one points outside the project folder, a warning is shown (simulation panel,
+   `sim.prepare`, CLI `netlist` and `sim`) because the file is not shared with the project or
+   present in the web app. The deck still runs. Variable paths (a PDK folder) are not warned about.
+8. **Project folder.** It is the outermost folder of the open workspace (`ferroschem.toml` or
+   `ferroschem.yaml`), else the folder of the loaded project file (`Session::project_folder`).

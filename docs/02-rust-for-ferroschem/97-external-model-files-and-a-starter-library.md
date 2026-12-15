@@ -94,6 +94,77 @@ gain and bandwidth), a gain node held by soft diodes to references a set distanc
 (the output swing), and a current-limited output. The regulators are a behavioural voltage source
 with a current sense, so the operating point converges at once instead of needing gmin stepping.
 
+## Following includes
+
+A real model file often starts with `.include common.lib` or `.lib models.lib typical`. Importing
+only the first file would leave a netlist that breaks on the web, where there is no folder to read.
+So import follows the includes and copies the text in. Four patterns make that safe.
+
+### Pure text in a wasm-clean crate
+
+`crates/sim/src/extmodel/includes.rs` never touches a file. It parses lines and asks a trait for
+the text:
+
+```rust
+pub trait IncludeResolver {
+    fn resolve(&mut self, dir: &str, path: &str) -> Found;
+}
+```
+
+`Found` has four cases: `File { key, shown, dir, text }`, `NeedsApproval { real_path }`, `Missing`
+and `Refused(why)`. Because the crate only sees strings, it builds for `wasm32` and its tests need
+no disk. `inline_includes(text, shown, dir, resolver, limits)` returns the new text and a list of
+`IncludeStatus`, one per include line, so the caller knows what happened to each.
+
+### The engine decides what to read
+
+`crates/engine/src/simulation/ext_models/includes.rs` implements the trait with a `Resolver`. It
+looks in the zip, then in files the user added, then (desktop only, behind
+`#[cfg(not(target_arch = "wasm32"))]`) on disk. It does not open dialogs. Everything it needs comes
+in as command parameters: `add_files`, `allow_paths` and `search_dirs`. The same command therefore
+works from the UI, the CLI and an agent.
+
+On disk the resolver calls `std::fs::canonicalize` first, so a link cannot lead out of an allowed
+folder. A path outside the allowed folders gives `NeedsApproval` with the real path, and is read
+only when that exact path is in `allow_paths`.
+
+### The UI answers with files or approvals
+
+`crates/ui-egui/src/library/model_includes.rs` shows the includes that came back as
+`NeedsApproval` or `Missing`. Allow Reading adds the real path to `allow_paths`. Add File lets the
+user pick a file (a browser file pick on the web) and adds it to `add_files`. Either way the UI
+runs the same import command again. The command is a pure function of its parameters, so asking
+twice is cheap and needs no stored state in the engine. `model_search_dirs` builds the folder list,
+nearest first: the schematic's folder, the workspace's folder and its parents, then the project.
+
+### Caps on hostile input
+
+A model file is data from the internet. Three limits stop a bad one:
+
+```rust
+impl Default for IncludeLimits {
+    fn default() -> Self {
+        Self { max_depth: 4, max_files: 32, max_total_bytes: MAX_MODEL_FILE_BYTES }
+    }
+}
+```
+
+The depth is checked before a file is read. The file count and the byte total are checked after
+each file is read and before its text is used. `Ctx` keeps a `stack` of file keys, so a file that
+includes itself is refused and not followed again. Paths that are web addresses or hold `$`, `%`
+or a backtick are refused at once. Each included file goes through the safety scan alone, so a
+refusal names that file and its own line. A missing or refused include stops the import and names
+it, and nothing half-made is kept.
+
+### Warning about the user's own includes
+
+A deck you wrote yourself is not restricted: ngspice follows its includes anywhere.
+`includes_outside_folder(deck, folder)` returns the lines that point outside the project folder
+(as `(line, path)` pairs). It lowercases both sides on Windows paths and skips variable paths. The
+engine turns each result into a warning in `sim.prepare`, and the app and CLI show it. The
+project folder comes from `Session::project_folder()`, which is the outermost open workspace
+folder. The deck still runs.
+
 ## Testing against data sheet numbers
 
 `crates/engine/tests/starter_library.rs` runs real circuits through ngspice and checks the results

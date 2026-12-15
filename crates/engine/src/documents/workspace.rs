@@ -152,6 +152,22 @@ impl Session {
         self.workspace.as_ref().map(|w| &w.loaded)
     }
 
+    /// The open workspace's folder, then each parent workspace's folder out to the outermost
+    /// one. Empty when no workspace is open. Model includes are looked for in all of them.
+    #[must_use]
+    pub fn workspace_folders(&self) -> Vec<String> {
+        let mut folders = Vec::new();
+        let mut next = self.workspace();
+        while let Some(ws) = next {
+            let root = ws.root.replace('\\', "/");
+            if !root.is_empty() && !folders.contains(&root) {
+                folders.push(root);
+            }
+            next = ws.parent.as_deref();
+        }
+        folders
+    }
+
     /// Open `loaded`: replace the project config with its merged settings and keep it as the
     /// session's workspace. Its tool paths wait for [`Session::trust_workspace_tools`].
     pub fn install_workspace(&mut self, loaded: LoadedWorkspace) {
