@@ -50,6 +50,10 @@ Test runs a small circuit for one model:
 | Comparator | ramp | the output switches once |
 
 A failed test says why in plain words, for example a model the file needs but does not hold.
+The desktop app tests with the ngspice installed on the computer. If there is none, the dialog
+says so and lists the install steps for your system (a package manager command on macOS and
+Linux, the download page and the `Path` setting on Windows). If ngspice is installed somewhere
+unusual, set `NGSPICE_BIN` to its full path. You can import a model without testing it.
 Import makes a symbol for each picked model and puts it in the **downloaded** library, with a note
 of where the file came from, when, and under which terms.
 

@@ -27,6 +27,7 @@ use ferroschem_sim::extmodel::{
     ArchiveLimits, LicenseClass, MAX_MODEL_FILE_BYTES, ModelError, ModelSummary, PinRole,
     apply_conversions, classify_license, inspect_model_text, pdk_mix, plan_conversions, read_zip,
 };
+use ferroschem_sim::install_guide::{NGSPICE_DOWNLOAD_PAGE, is_ngspice_missing};
 use ferroschem_sim::{SimError, SimRequest, parse_raw_bytes};
 use serde_json::{Value, json};
 
@@ -378,6 +379,13 @@ impl Session {
                 out.simulator_version,
             ),
             Err(SimError::BackendUnavailable(m)) => {
+                let m = if is_ngspice_missing(&m) {
+                    format!(
+                        "{m}; install ngspice ({NGSPICE_DOWNLOAD_PAGE}) or set NGSPICE_BIN to its full path"
+                    )
+                } else {
+                    m
+                };
                 return Err(SimError::BackendUnavailable(m).into());
             }
             Err(e) => (None, e.to_string(), None),

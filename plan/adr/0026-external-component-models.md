@@ -27,7 +27,11 @@ web, without a download.
    regulator, line sweep for a reference, ramp for a comparator) and judges the waveforms. A
    failed check names its likely cause (missing model, a node left open, a convergence problem).
    Desktop uses the installed ngspice in an empty run folder; the web uses its WebAssembly
-   ngspice. Async hosts run the deck themselves and call `model.validate.judge`.
+   ngspice. Async hosts run the deck themselves and call `model.validate.judge`. When the desktop
+   has no ngspice, the dialog says so and shows how to install it for that system
+   (`ferroschem_sim::install_guide`) instead of a bare error; the model can still be imported
+   untested. Shipping ngspice inside the macOS and Windows installers, with a path set in
+   Preferences or the workspace still winning over the shipped copy, is left for a later release.
 5. **Symbols carry the model text.** A `.subckt` gets its own symbol with the definition in
    `spice_sym_def`; a `.model` card reuses the built-in primitive symbol with the card in
    `device_model`. Both sit between board-model markers that PDK corner switching leaves alone,
@@ -52,5 +56,6 @@ web, without a download.
   conversion table to maintain and a review step for approximate changes.
 - Files whose terms forbid sharing are never shipped; tests that need them build small open
   stand-ins instead.
-- Still open: a desktop fallback to the WebAssembly simulator when no ngspice is installed, and the
-  workspace layout for third-party models (`models/third-party/`, lock file, fetch and verify).
+- Still open: shipping ngspice with the desktop installers (above), following `.include` and
+  `.lib` lines into the model's folder or the project, and the workspace layout for third-party
+  models (`models/third-party/`, lock file, fetch and verify).

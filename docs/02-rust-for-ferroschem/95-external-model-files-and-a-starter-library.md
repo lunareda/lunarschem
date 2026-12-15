@@ -45,6 +45,10 @@ same rule.
   `run: true` it runs the deck in an empty folder and returns a `verdict` with `passed`, the
   `checks`, and `causes` read from the simulator log. Async hosts (the web worker, the desktop
   thread) pass `run: false`, run the deck themselves and call `model.validate.judge`.
+- When ngspice is missing, `model.validate` adds where to get it to its error, and the dialog
+  turns the host's error into install steps for the user's system: `is_ngspice_missing` tells a
+  missing program from a failed run, and `ngspice_install_steps(std::env::consts::OS)` gives the
+  steps (`crates/sim/src/run/install_guide.rs`, plain text, so it builds for `wasm32`).
 - `model.import` previews unless `apply: true`, and is a reviewed command, so the assistant's
   imports wait for the user. Applying it stores an `ImportRecord` with the source, the license
   class and the conversions, and puts the symbols in the `downloaded` library.

@@ -19,6 +19,7 @@ use crate::app::tabs::{PlatformRequest, TabSlot};
 use crate::app::types::SimDelivery;
 use crate::components::toast::Severity;
 use ferroschem_engine::Session;
+use ferroschem_sim::install_guide::is_ngspice_missing;
 
 /// The largest file a host should hand over; the engine applies its own,
 /// smaller limits to what it reads out of it.
@@ -97,6 +98,9 @@ pub(crate) enum ModelTest {
     /// `model.validate.judge`'s verdict.
     Done(Value),
     Failed(String),
+    /// The test could not start because this computer has no ngspice: the
+    /// dialog shows how to install it.
+    NgspiceMissing,
 }
 
 /// The Import Model File dialog's state.
@@ -380,7 +384,11 @@ impl FerroSchemUi {
             }),
             // The simulator did not run: nothing to judge.
             Err(e) => {
-                self.model_import.test = ModelTest::Failed(e);
+                self.model_import.test = if is_ngspice_missing(&e) {
+                    ModelTest::NgspiceMissing
+                } else {
+                    ModelTest::Failed(e)
+                };
                 return;
             }
         };

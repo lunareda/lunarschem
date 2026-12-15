@@ -3,6 +3,9 @@
 //! ngspice, the pin order, a test run, and a review before anything is added.
 
 use egui::{Context, Id, RichText, ScrollArea, Ui};
+use ferroschem_sim::install_guide::{
+    NGSPICE_DOWNLOAD_PAGE, NGSPICE_PATH_HINT, ngspice_install_steps,
+};
 use serde_json::Value;
 
 use crate::app::FerroSchemUi;
@@ -348,6 +351,10 @@ fn test_result(ui: &mut Ui, state: &ModelImportState, theme: &UiTheme) {
         ModelTest::NotRun => return,
         ModelTest::Running { .. } => ("Testing the model in a small circuit...".to_owned(), None),
         ModelTest::Failed(e) => (format!("The test could not run: {e}"), Some(theme.danger)),
+        ModelTest::NgspiceMissing => {
+            ngspice_install_guide(ui, theme);
+            return;
+        }
         ModelTest::Done(verdict) => {
             let passed = verdict.get("passed").and_then(Value::as_bool) == Some(true);
             ui.add_space(6.0);
@@ -402,6 +409,34 @@ fn test_result(ui: &mut Ui, state: &ModelImportState, theme: &UiTheme) {
         rich = rich.color(color);
     }
     ui.label(rich);
+}
+
+/// Steps for installing ngspice on this computer, shown in place of the test
+/// result when the test could not start.
+fn ngspice_install_guide(ui: &mut Ui, theme: &UiTheme) {
+    ui.add_space(6.0);
+    ui.label(section_heading("ngspice is not installed", theme));
+    ui.label(
+        "The test runs the model in ngspice on this computer, and ngspice was not found. \
+         To install it:",
+    );
+    for (i, step) in ngspice_install_steps(std::env::consts::OS)
+        .iter()
+        .enumerate()
+    {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(format!("{}. {}", i + 1, step.text));
+            if let Some(command) = step.command {
+                ui.label(RichText::new(command).monospace());
+            }
+        });
+    }
+    ui.hyperlink_to("ngspice download page", NGSPICE_DOWNLOAD_PAGE);
+    ui.label(muted_caption(NGSPICE_PATH_HINT, theme));
+    ui.label(muted_caption(
+        "You can still import the model without the test.",
+        theme,
+    ));
 }
 
 fn preview(ui: &mut Ui, state: &ModelImportState, theme: &UiTheme) {
