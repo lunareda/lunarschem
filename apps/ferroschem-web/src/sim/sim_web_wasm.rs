@@ -11,6 +11,7 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 
 mod hdl;
+mod models;
 
 use crate::sim_web::{
     BridgeHealthInfo, MAX_WEB_RAW_BYTES, WebSimAction, WebSimChannel, WebSimEvent, WebSimRunRequest,
@@ -264,6 +265,12 @@ pub fn dispatch_action(action: WebSimAction, channel: WebSimChannel) {
         WebSimAction::CancelRun { run_id } => {
             js_cancel_sim(run_id as f64);
         }
+        WebSimAction::FetchModel {
+            id,
+            request_json,
+            bridge_url,
+            token,
+        } => models::spawn_bridge_model_fetch(id, request_json, bridge_url, token, channel),
         WebSimAction::RunBridgeHdl {
             run_id,
             tab_id,

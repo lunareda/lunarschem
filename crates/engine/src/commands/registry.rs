@@ -22,6 +22,7 @@ pub fn command_catalog() -> Vec<CommandMeta> {
     all.extend(crate::layout::catalog());
     all.extend(crate::verify::catalog());
     all.extend(crate::simulation::hdl::catalog());
+    all.extend(crate::library::fetch::catalog());
     all.extend(crate::workspace::catalog());
     all
 }
@@ -1214,6 +1215,7 @@ fn schematic_catalog() -> Vec<CommandMeta> {
             params_schema: json!({
                 "type": "object",
                 "properties": {
+                    "download": { "type": "integer", "description": "A finished model.fetch download, in place of the file" },
                     "text": { "type": "string", "description": "Model file text (.lib, .mod, .sub, .cir...)" },
                     "file_name": { "type": "string" },
                     "archive_base64": { "type": "string", "description": "A zip of model files, base64" },
@@ -1235,6 +1237,7 @@ fn schematic_catalog() -> Vec<CommandMeta> {
             params_schema: json!({
                 "type": "object",
                 "properties": {
+                    "download": { "type": "integer", "description": "A finished model.fetch download, in place of the file" },
                     "text": { "type": "string" },
                     "file_name": { "type": "string" },
                     "archive_base64": { "type": "string" },
@@ -1259,6 +1262,7 @@ fn schematic_catalog() -> Vec<CommandMeta> {
             params_schema: json!({
                 "type": "object",
                 "properties": {
+                    "download": { "type": "integer", "description": "A finished model.fetch download, in place of the file" },
                     "text": { "type": "string" },
                     "file_name": { "type": "string" },
                     "archive_base64": { "type": "string" },
@@ -1301,6 +1305,7 @@ fn schematic_catalog() -> Vec<CommandMeta> {
             params_schema: json!({
                 "type": "object",
                 "properties": {
+                    "download": { "type": "integer", "description": "A finished model.fetch download, in place of the file" },
                     "text": { "type": "string" },
                     "file_name": { "type": "string" },
                     "archive_base64": { "type": "string" },
@@ -1973,6 +1978,9 @@ impl Session {
             | "hdl.sim.status"
             | "hdl.symbol.generate" => true,
             "hdl.lint" | "hdl.sim.run" => !self.hdl_backends.is_empty(),
+            id if id.starts_with("model.fetch.") || id.starts_with("model.sources.") => {
+                self.is_model_fetch_enabled(id)
+            }
             id if id.starts_with("workspace.") || id.starts_with("tools.") => {
                 self.workspace_enabled(id)
             }

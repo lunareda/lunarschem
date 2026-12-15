@@ -16,6 +16,9 @@ use crate::Session;
 pub enum HostRequest {
     /// Put the panels and docks back to their defaults (`ui.layout.reset`).
     ResetLayout,
+    /// Fetch an approved model download (`model.fetch.approve`); the host
+    /// calls [`Session::start_model_download`] with this id.
+    ModelFetch { id: u64 },
 }
 
 impl Session {
@@ -24,7 +27,7 @@ impl Session {
         std::mem::take(&mut self.host_requests)
     }
 
-    fn request_host(&mut self, request: HostRequest) {
+    pub(crate) fn request_host(&mut self, request: HostRequest) {
         if !self.host_requests.contains(&request) {
             self.host_requests.push(request);
         }

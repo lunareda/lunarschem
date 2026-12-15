@@ -57,9 +57,34 @@ pub fn is_assistant_allowed_command(command_id: &str) -> bool {
             | "sim.xspice.compile"
             | "model.import"
             | "model.remove"
+            | "model.convert"
             | "layout.load"
+            | "model.fetch.approve"
+            | "model.fetch.reject"
+            | "model.sources.set"
     ) && !command_id.starts_with("verify.")
         && (!command_id.starts_with("hdl.") || command_id == "hdl.sim.status")
+}
+
+/// Why an agent may not pass these parameters to a command it may call, if it
+/// may not. The `model.*` file commands read files on disk through `path` and
+/// `archive_path`, so an agent names a finished download (`download`) or gives
+/// text it wrote itself instead.
+#[must_use]
+pub fn assistant_param_refusal(command_id: &str, params: &serde_json::Value) -> Option<String> {
+    let reads_files = matches!(
+        command_id,
+        "model.inspect" | "model.validate" | "model.validate.judge"
+    );
+    let named = ["path", "archive_path"]
+        .into_iter()
+        .find(|key| params.get(*key).is_some_and(|v| !v.is_null()))?;
+    reads_files.then(|| {
+        format!(
+            "`{command_id}` cannot read files on disk for an AI assistant (`{named}`); \
+             ask for the file with model.fetch.request and pass `download`"
+        )
+    })
 }
 
 /// Return `true` if `source` identifies an AI / assistant / agent caller.

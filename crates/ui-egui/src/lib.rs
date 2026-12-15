@@ -53,6 +53,7 @@ pub use app::{
     PersistenceStatus, PlaceToolState, RecentDocEntry, ShellLayoutSnapshot, ToolMenu,
     ToolbarMenuState, WireDrawState, WireElbowMode,
 };
+pub use assistant::downloads::MODEL_DOWNLOAD_NEEDS_DESKTOP;
 pub use assistant::panel::AssistantUiState;
 pub use canvas::HitTarget;
 pub use canvas::clipboard::{PasteToolState, UiRubberbandMode};

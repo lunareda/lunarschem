@@ -86,7 +86,10 @@ fn added_line_hits(
 
 /// Files the working-tree check leaves out too.
 fn is_skipped(file: &str) -> bool {
-    file.starts_with("reference/") || file.contains("__pycache__/") || file == "/dev/null"
+    file.starts_with("reference/")
+        || file.contains("__pycache__/")
+        || file == "/dev/null"
+        || crate::brand::is_allowed_file(file)
 }
 
 fn git(args: &[&str]) -> Result<String, String> {

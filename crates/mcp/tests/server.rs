@@ -156,6 +156,8 @@ fn assistant_mode_hides_user_only_commands_and_stages_every_change()
     let listed = |name: &str| tools.iter().any(|t| t["name"] == json!(name));
     assert!(listed("sch_wire_add") && listed("net_list"));
     assert!(!listed("ai_proposal_approve") && !listed("ai_config_set") && !listed("edit_undo"));
+    // Agents may ask for a model download, but only the user can allow one.
+    assert!(listed("model_fetch_request") && !listed("model_fetch_approve"));
 
     // The wire waits for review instead of landing in the document.
     let staged: Value = serde_json::from_str(

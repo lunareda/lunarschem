@@ -125,6 +125,9 @@ pub struct ModelImportState {
     /// `model.import`'s preview, shown before anything changes.
     pub(crate) preview: Option<Value>,
     pub(crate) error: Option<String>,
+    /// Where the file came from, recorded with the import; `None` for a file
+    /// the user picked.
+    pub(crate) source: Option<Value>,
     /// Where the model's includes are looked for, and what the user allowed or added.
     pub(crate) includes: IncludeSources,
 }
@@ -282,7 +285,12 @@ impl ModelImportState {
                 options.insert("roles".into(), json!({ name: self.roles }));
             }
         }
-        options.insert("source".into(), json!({ "requested_by": "user" }));
+        options.insert(
+            "source".into(),
+            self.source
+                .clone()
+                .unwrap_or_else(|| json!({ "requested_by": "user" })),
+        );
         Value::Object(options)
     }
 }
@@ -313,10 +321,23 @@ impl FerroSchemUi {
             self.add_model_include_file(file_name, &bytes);
             return;
         }
+        self.open_model_import(file_name, bytes, dir, None);
+    }
+
+    /// Look at `bytes` and open the dialog on them, with the folder they are in
+    /// (desktop) and where they came from (`None` for a file the user picked).
+    pub(crate) fn open_model_import(
+        &mut self,
+        file_name: &str,
+        bytes: Vec<u8>,
+        dir: Option<String>,
+        source: Option<Value>,
+    ) {
         let mut state = ModelImportState {
             file_name: file_name.to_owned(),
             library: file_stem(file_name),
             bytes,
+            source,
             includes: IncludeSources::new(dir, self.model_search_dirs()),
             ..ModelImportState::default()
         };

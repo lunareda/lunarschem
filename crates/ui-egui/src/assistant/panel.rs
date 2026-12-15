@@ -24,6 +24,7 @@ use crate::assistant::agent::{AgentUiState, show_agent_conversation, show_agent_
 use crate::assistant::bubbles::{
     BubbleStyle, answer_bubble, footer_button, tool_line, user_bubble,
 };
+use crate::assistant::downloads::show_model_downloads;
 use crate::assistant::history::ChatHistoryUiState;
 use crate::assistant::history_view::{show_history, show_saved_transcript};
 use crate::assistant::local_tools::LocalToolsUiState;
@@ -63,6 +64,12 @@ pub struct AssistantUiState {
     pub(crate) loaded_slots: BTreeSet<String>,
     /// Last prompt sent to a model, for Retry.
     pub last_prompt: Option<String>,
+    /// The model sources being edited in Preferences > AI, one per line.
+    pub(crate) model_sources_draft: Option<String>,
+    /// Finished downloads the user closed the card of.
+    pub(crate) dismissed_model_downloads: std::collections::BTreeSet<u64>,
+    /// Why the last edit of the model sources was refused.
+    pub(crate) model_sources_error: Option<String>,
     /// Saved chats and the History view.
     pub history: ChatHistoryUiState,
 }
@@ -88,6 +95,9 @@ impl Default for AssistantUiState {
             models_drafts: BTreeMap::new(),
             loaded_slots: BTreeSet::new(),
             last_prompt: None,
+            model_sources_draft: None,
+            dismissed_model_downloads: std::collections::BTreeSet::new(),
+            model_sources_error: None,
             history: ChatHistoryUiState::default(),
         }
     }
@@ -316,8 +326,45 @@ impl FerroSchemUi {
             &self.assistant.secrets,
         );
         self.sync_from_revision();
+        self.apply_assistant_step(step);
+    }
 
+    /// Continue a chat turn paused on model downloads once the user has
+    /// answered every card and the downloads have ended. Called every frame.
+    pub(crate) fn poll_assistant_downloads(&mut self) {
+        if !self.show_ai_features
+            || self.assistant.in_flight_request_id.is_some()
+            || !self.assistant.session.is_awaiting_downloads()
+        {
+            return;
+        }
+        match self.assistant.session.resume_after_downloads(
+            &mut self.session,
+            &self.assistant.secrets,
+            false,
+        ) {
+            Ok(None) => {}
+            Ok(Some(step)) => self.apply_assistant_step(Ok(step)),
+            Err(err) => self.apply_assistant_step(Err(err)),
+        }
+    }
+
+    fn apply_assistant_step(
+        &mut self,
+        step: Result<StepState, ferroschem_assistant::AssistantError>,
+    ) {
         match step {
+            Ok(StepState::AwaitingDownloads { download_ids }) => {
+                self.assistant.last_error = None;
+                self.assistant.status_note = Some(if download_ids.len() == 1 {
+                    "Waiting for you to allow or refuse the model download".to_owned()
+                } else {
+                    format!(
+                        "Waiting for you to allow or refuse {} model downloads",
+                        download_ids.len()
+                    )
+                });
+            }
             Ok(StepState::NeedsHttpRequest { request, round, .. }) => {
                 let next_id = self.assistant.allocate_request_id();
                 self.assistant.in_flight_request_id = Some(next_id);
@@ -581,6 +628,7 @@ fn show_conversation(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut Panel
                 show_pending_proposals(ui_state, ui, theme, layout);
                 ui.separator();
             }
+            show_model_downloads(ui_state, ui, theme, layout);
             if ui_state.assistant.history.open {
                 show_history(ui_state, ui, theme, layout);
             } else if ui_state.assistant.history.viewing.is_some() {

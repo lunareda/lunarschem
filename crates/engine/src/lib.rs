@@ -71,7 +71,10 @@ pub use make_symbol::{
     GeneratedSymbolResult, MakeSymbolOptions, PinLayoutMode, generate_symbol_from_schematic,
 };
 pub use registry::{CommandMeta, command_catalog};
-pub use review::{BatchStep, MAX_STAGED_PROPOSALS, StagedProposal, is_assistant_allowed_command};
+pub use review::{
+    BatchStep, MAX_STAGED_PROPOSALS, StagedProposal, assistant_param_refusal,
+    is_assistant_allowed_command,
+};
 pub use search::FindMatch;
 pub use selection::{SelectionMode, SelectionSet};
 pub use sim::{describe_connectivity, outside_include_warnings};
@@ -175,6 +178,8 @@ pub struct Session {
     last_pex: Option<ferroschem_verify::PexReport>,
     /// Work left for the host, such as a layout reset (`host.rs`).
     host_requests: Vec<HostRequest>,
+    /// Model downloads waiting on the user or the host (`library/fetch.rs`).
+    model_fetch: library::fetch::ModelFetchState,
     /// The digital simulators `hdl.*` runs (`simulation/hdl_run.rs`).
     hdl_backends: Vec<Arc<dyn ferroschem_hdl::HdlBackend>>,
     /// Set from another thread to stop the running `hdl.*` command.
@@ -246,6 +251,7 @@ impl Default for Session {
             layout_netlist: None,
             last_pex: None,
             host_requests: Vec::new(),
+            model_fetch: library::fetch::ModelFetchState::default(),
             hdl_backends: Vec::new(),
             hdl_cancel: Arc::default(),
             hdl_last_run: None,
@@ -816,6 +822,11 @@ impl Session {
             "sim.behavioral.validate" => self.cmd_sim_behavioral_validate(params),
             "sim.behavioral.place" => self.cmd_sim_behavioral_place(params),
             "sim.veriloga.inspect" => self.cmd_sim_veriloga_inspect(params),
+            "model.inspect" | "model.convert" | "model.validate" | "model.import"
+                if params.get("download").is_some() =>
+            {
+                self.execute_on_model_download(id, params)
+            }
             "model.inspect" => self.cmd_model_inspect(params),
             "model.convert" => self.cmd_model_convert(params),
             "model.validate" => self.cmd_model_validate(params),
@@ -833,6 +844,9 @@ impl Session {
             id if id.starts_with("layout.") => self.execute_layout(id, params),
             id if id.starts_with("verify.") => self.execute_verify(id, params),
             id if id.starts_with("hdl.") => self.execute_hdl(id, params),
+            id if id.starts_with("model.fetch.") || id.starts_with("model.sources.") => {
+                self.execute_model_fetch(id, params)
+            }
             id if id.starts_with("workspace.") || id.starts_with("tools.") => {
                 self.execute_workspace(id, params)
             }

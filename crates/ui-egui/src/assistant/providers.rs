@@ -19,6 +19,7 @@ impl FerroSchemUi {
         self.assistant.settings = settings;
         self.assistant.settings.repair_active();
         self.apply_active_ai_provider();
+        self.apply_model_sources();
     }
 
     /// Write the chat settings for the active provider and its picked model.

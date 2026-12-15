@@ -9,6 +9,7 @@
 use egui::{CornerRadius, Frame, Margin, RichText, Stroke, TextEdit};
 use ferroschem_assistant::local::{AssistantFound, Runs};
 use ferroschem_assistant::{AiProvider, AiProviderKind, ProviderKind, SecretString};
+use ferroschem_engine::library::fetch::default_model_source_entries;
 
 use crate::app::{FerroSchemUi, ShellLayoutSnapshot};
 use crate::assistant::local_tools::{runner_status_colour, runner_status_text};
@@ -98,12 +99,80 @@ pub(crate) fn render_prefs_ai(
         theme,
     ));
 
+    show_model_sources(ui_state, ui, theme, layout);
+
     if has_ready_assistant(ui_state) {
         ui.add_space(8.0);
         ui.label(muted_caption(
             "A coding assistant runs with your rights. Its edits to this schematic follow the review setting, and it asks before using its own tools on your files.",
             theme,
         ));
+    }
+}
+
+/// The sites the AI may download SPICE model files from, one per line.
+fn show_model_sources(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut egui::Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+) {
+    ui.add_space(12.0);
+    ui.separator();
+    ui.add_space(10.0);
+    ui.label(section_heading("Model downloads", theme));
+    ui.label(muted_caption(
+        "The AI can ask to download SPICE model files from these sites, one per line, as a site name or a site and folder (site.org/models/). Every download still asks you first.",
+        theme,
+    ));
+    ui.add_space(4.0);
+    let current = ui_state
+        .session
+        .model_sources()
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let draft = ui_state
+        .assistant
+        .model_sources_draft
+        .get_or_insert_with(|| current.clone());
+    let resp = ui.add(
+        TextEdit::multiline(draft)
+            .margin(crate::style::INPUT_MARGIN)
+            .desired_rows(4)
+            .desired_width(f32::INFINITY)
+            .hint_text("models.example.org"),
+    );
+    layout.register_rect("prefs.ai.model_sources", resp.rect);
+    let mut commit = None;
+    if resp.lost_focus() && *draft != current {
+        commit = Some(draft.clone());
+    }
+    ui.horizontal(|ui| {
+        let reset = ui.button("Use the built-in list");
+        layout.register_rect("prefs.ai.model_sources.reset", reset.rect);
+        if reset.clicked() {
+            commit = Some(default_model_source_entries().join("\n"));
+        }
+    });
+    if let Some(error) = &ui_state.assistant.model_sources_error {
+        ui.label(RichText::new(error).small().color(theme.danger));
+    }
+    if let Some(text) = commit {
+        let entries: Vec<String> = text
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(str::to_owned)
+            .collect();
+        match ui_state.set_model_sources(&entries) {
+            Ok(()) => {
+                ui_state.assistant.model_sources_error = None;
+                ui_state.assistant.model_sources_draft = None;
+            }
+            Err(error) => ui_state.assistant.model_sources_error = Some(error),
+        }
     }
 }
 

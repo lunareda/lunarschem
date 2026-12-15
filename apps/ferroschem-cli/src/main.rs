@@ -21,7 +21,7 @@ mod workspace;
 use checks::{layout_cmd, lvs_cmd, pex_cmd, verify_cmd};
 use control::{connect, exec, mcp, rpc};
 use design::{erc, export, lib_cmd, make_symbol, netlist, render};
-use simulate::{hdl_cmd, sim, sim_bridge, sim_bridge_hdl, sim_bridge_veriloga};
+use simulate::{hdl_cmd, sim, sim_bridge, sim_bridge_hdl, sim_bridge_models, sim_bridge_veriloga};
 
 use std::env;
 use std::process::ExitCode;

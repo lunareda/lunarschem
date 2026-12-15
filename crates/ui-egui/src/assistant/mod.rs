@@ -3,6 +3,7 @@
 
 pub mod agent;
 pub(crate) mod bubbles;
+pub(crate) mod downloads;
 pub mod history;
 pub(crate) mod history_view;
 pub mod local_tools;

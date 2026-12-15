@@ -155,3 +155,25 @@ In M8 Phase 2, `crates/sim` (`L1`, `wasm32`-clean except `native.rs`) and `crate
 - **Interactive Symbol Editor UI & Live Cross-Tab Sync (`L4 ui-egui` + `Web`, M10A Phase 3B):** Adds `DrawPin`/`DrawLine`/`DrawRect`/`DrawArc`/`DrawPolygon`/`DrawText` tools, `(0, 0)` symbol origin crosshairs, [`inspector/symbol.rs`](../../crates/ui-egui/src/inspector/symbol.rs) (`type`/`format`/`template`/`netlist_blocks` + pin `↑`/`↓` + typed shape editors), `+ New Blank Symbol`, `Make Symbol` (`classic` / `power_tb`), `Edit Symbol` on selected instances, `sync_active_symbol_to_other_tabs()` across open tabs, and `window.ferroschem` `new_symbol`/`make_symbol`/`edit_symbol` bridge commands.
 - **Power-User Schematic Editing, Cross-Sheet Highlighting, Find/Replace & ERC (`L1 netlist`, `L2 engine`, `CLI`, `L4 ui-egui`, `Web`, M10A Phase 4):** Adds canonical S-expression clipboard (`edit.copy`/`cut`/`paste`/`duplicate`), rigid multi-object `D4` transforms (`edit.rotate`/`flip`), orthogonal/straight rubberband `edit.move`, multi-net cross-sheet highlighting (`net.highlight.{add,remove,clear,list}` + `hier.descend`/`ascend` propagation), `doc.find`/`doc.replace` across sheet or hierarchy with directional `HistoryEntry::library_deltas` single-undo rollback, `hier.navigate`, 11-rule analog-aware `erc.run` + `ferroschem-cli erc`, interactive `Paste`/`Move [M]`/`R`/`X`/`Y`/`K` UI tools, floating Find & Replace / ERC Diagnostics panels, and `window.ferroschem` Phase 4 bridge commands.
 - **Multi-Corner FerroWave Overlays & Streaming `.raw` Loading (`L0 waveform`, `L1 sim`, `L2 engine`, `L4 ui-egui`, Desktop/Web/CLI, M10A Phase 5B):** Extends `sim.load_raw` with `append`, `corner`, `max_points`, and `signals` (plus `Session::load_raw_reader<R: BufRead>` with bounded single-pass online min-max envelope decimation); adds `sim.corners.{list,set,prepare,run}` for safety-checked `.lib`/`.temp`/`.param` PVT corner sweeps (script-sandboxed `set`/`run` mutations disabled in `script.eval`); upgrades `sim.plot.render` (`plots`/`corners`) and `sim.measure` (`all_corners`) for adaptive-grid multi-corner overlays; and wires Quick-Sim `Corners` sequential runner, smart `LineStyle`/color encoding, `Overlay .raw...`, and CLI `--overlay-raw` / `--max-points` / `--signals` / `--corner`.
+
+## AI Model Downloads with Approval ([ADR 0031](../../plan/adr/0031-ai-model-downloads-with-approval.md))
+The assistant may ask for a SPICE model file with `model.fetch.request`, but it cannot download it:
+the user sees a card in the chat and presses Allow or Refuse, and those two commands are on the
+assistant block list. This is the same idea as review-before-apply, used for something that reaches
+outside the app. Three Rust patterns carry it:
+
+- **Sans-I/O engine.** `crates/engine/src/library/fetch.rs` keeps the state (awaiting approval,
+  downloading, done, failed) and leaves a `HostRequest::ModelFetch` for the app, so the engine
+  still builds for `wasm32` with no network.
+- **A trait for the network.** `download_model` takes any `Fetcher` (one `get` that returns a
+  redirect or a body). The desktop app and the CLI's Local Bridge each pass a small `ureq`
+  client; the tests pass a canned one, so every rule (site list, redirects, size limits, web pages
+  and programs refused) is tested without the internet.
+- **A paused turn.** The chat controller's `StepState::AwaitingDownloads` holds the tool results
+  until every card is answered, then sends them to the model with each download's state.
+
+Downloaded files go into a quarantine folder named by their SHA-256. The engine also keeps the
+bytes for a while and runs `model.inspect` on them once, so the assistant reads a short summary
+(models, pins, license) and never the file's text. The other model commands take
+`"download": <id>` in place of a file, which is how the same code serves the desktop app and the
+browser; importing stays a step the user takes in the Import Model File dialog.
