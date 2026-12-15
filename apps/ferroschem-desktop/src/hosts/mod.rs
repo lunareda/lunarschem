@@ -4,6 +4,7 @@
 
 pub(crate) mod agent_host;
 pub(crate) mod assistant_host;
+pub(crate) mod chat_host;
 pub(crate) mod env_probe;
 pub(crate) mod hdl_host;
 pub(crate) mod hdl_watch;

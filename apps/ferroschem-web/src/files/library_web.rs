@@ -272,6 +272,8 @@ pub struct WebLibraryHost {
     bundles: Vec<PersistedLibraryBundle>,
     channel: WebLibraryChannel,
     version: u64,
+    /// The folder being picked is to be opened as a workspace.
+    workspace_pending: bool,
 }
 
 impl WebLibraryHost {
@@ -330,8 +332,27 @@ impl WebLibraryHost {
 
     /// Launch the browser folder / directory picker on `wasm32`.
     pub fn request_import_folder(&mut self) {
+        self.workspace_pending = false;
         #[cfg(target_arch = "wasm32")]
-        crate::file_io_wasm::trigger_import_library_folder(self.channel.clone());
+        crate::file_io_wasm::trigger_import_library_folder(self.channel.clone(), false);
+    }
+
+    /// Pick a folder to open as the workspace (File > Open Workspace).
+    pub fn request_open_workspace(&mut self) {
+        self.workspace_pending = true;
+        #[cfg(target_arch = "wasm32")]
+        crate::file_io_wasm::trigger_import_library_folder(self.channel.clone(), true);
+    }
+
+    /// The text of schematic `rel` in the imported folder `bundle`.
+    #[must_use]
+    pub fn schematic_text(&self, bundle: &str, rel: &str) -> Option<&str> {
+        self.bundles
+            .iter()
+            .find(|b| b.name == bundle)?
+            .schematics
+            .get(rel)
+            .map(String::as_str)
     }
 
     /// Drain async folder-import events and apply valid bundles to `ui`.
@@ -340,13 +361,29 @@ impl WebLibraryHost {
         let count = events.len();
         for ev in events {
             match ev {
+                WebLibraryEvent::Imported { bundle_name, files }
+                    if std::mem::take(&mut self.workspace_pending) =>
+                {
+                    let opened = crate::files::workspace_web::open_picked_workspace(
+                        ui,
+                        &bundle_name,
+                        &files,
+                    );
+                    // Its symbols and schematics become a library, so the designs open
+                    // and their parts resolve; a folder with none still opens.
+                    let _ = self.ingest_library_files(ui, bundle_name, files);
+                    match opened {
+                        Ok(()) => ui.clear_error(),
+                        Err(err) => ui.report_error(err),
+                    }
+                }
                 WebLibraryEvent::Imported { bundle_name, files } => {
                     match self.ingest_library_files(ui, bundle_name, files) {
                         Ok(_) => ui.clear_error(),
                         Err(err) => ui.report_error(err),
                     }
                 }
-                WebLibraryEvent::Cancelled => {}
+                WebLibraryEvent::Cancelled => self.workspace_pending = false,
                 WebLibraryEvent::Error(err) => ui.report_error(err),
             }
         }
@@ -487,7 +524,7 @@ impl WebLibraryHost {
     }
 }
 
-fn sanitize_bundle_name(raw: &str) -> String {
+pub(crate) fn sanitize_bundle_name(raw: &str) -> String {
     let trimmed = raw.trim().trim_matches('/');
     if trimmed.is_empty() {
         "imported_library".to_owned()
@@ -496,7 +533,7 @@ fn sanitize_bundle_name(raw: &str) -> String {
     }
 }
 
-fn normalize_rel_path(raw: &str) -> String {
+pub(crate) fn normalize_rel_path(raw: &str) -> String {
     let replaced = raw.trim().replace('\\', "/");
     let stripped = replaced.strip_prefix("./").unwrap_or(&replaced);
     stripped.trim_start_matches('/').to_owned()

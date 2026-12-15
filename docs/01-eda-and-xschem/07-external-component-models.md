@@ -50,6 +50,10 @@ Test runs a small circuit for one model:
 | Comparator | ramp | the output switches once |
 
 A failed test says why in plain words, for example a model the file needs but does not hold.
+The desktop app tests with the ngspice installed on the computer. If there is none, the dialog
+says so and lists the install steps for your system (a package manager command on macOS and
+Linux, the download page and the `Path` setting on Windows). If ngspice is installed somewhere
+unusual, set `NGSPICE_BIN` to its full path. You can import a model without testing it.
 Import makes a symbol for each picked model and puts it in the **downloaded** library, with a note
 of where the file came from, when, and under which terms.
 
@@ -61,7 +65,28 @@ of where the file came from, when, and under which terms.
 | Maker's terms | may be used, not shared | stays on your machine |
 | Unknown | no terms found | treated like maker's terms |
 
-## 5. The starter library
+## 5. Files that include other files
+
+Model files rarely stand alone. A maker's file may say `.include common.lib` or
+`.lib models.lib typical`, which tells the simulator to read another file at that point. This keeps
+shared parts, such as a common set of transistor models, in one place.
+
+When you import a model, FerroSchem follows these lines. It looks first in the zip or folder the
+model came from, then in files you add, then in the folders of your schematic, your workspace and
+your project. If a file is anywhere else on your computer, the Import dialog lists it and offers
+**Allow Reading** (read that one file) or **Add File** (pick it yourself). On the web there are no
+paths, so you always pick the file. Each file gets the same safety check as the model, and the
+text is copied into the imported part. The part then works after a restart, and in the web app,
+without the original files. If an include cannot be found or is refused, the import stops and
+names it. Web addresses are never fetched: download the file and add it.
+
+Your own simulation decks are different. A `.include` you wrote runs wherever it points, as it
+does in ngspice. But if the path is outside your project folder, FerroSchem shows a warning. The
+simulation still runs on your machine. The file is not part of the project, so a colleague who
+opens the project, or the web app, will not have it. Move the file into the project folder, or
+use a relative path inside it, to fix the warning.
+
+## 6. The starter library
 
 FerroSchem ships a small **starter** library of its own general models, written from typical data
 sheet values: small-signal, rectifier and Schottky diodes, a 5.1 V zener, an NPN and a PNP, a small

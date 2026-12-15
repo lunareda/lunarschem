@@ -3,8 +3,13 @@
 //! `127.0.0.1` and look for program files, on a background thread.
 //!
 //! What to look for comes from [`LocalCatalog`] (the tool list in the
-//! assistant crate). This file only checks that files exist and sends one
-//! short `GET` per runner. It never runs, starts or installs a program.
+//! assistant crate). This file only checks that files exist, reads the model
+//! folders of runners that keep them (see [`folders`]), and sends one or two
+//! short `GET`s per runner. It never runs, starts or installs a program.
+//!
+//! A runner that asks for an API key is asked again with the key the user
+//! saved for it in FerroSchem (its own keychain slot), and only on
+//! `127.0.0.1`. The key is never logged or kept in the result.
 
 use std::collections::BTreeMap;
 use std::env;
@@ -13,12 +18,18 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
 
+use ferroschem_assistant::SecretString;
 use ferroschem_assistant::local::{
-    AssistantSpec, FoundPaths, LOOPBACK_HOST, LocalCatalog, LocalDetection, ProbeAnswer,
-    ProgramLookup, RunnerProbe,
+    AssistantSpec, DETAILS_PROBE_SUFFIX, FoundPaths, LOOPBACK_HOST, LocalCatalog, LocalDetection,
+    ProbeAnswer, ProgramLookup, RunnerProbe,
 };
 
 use crate::hosts::env_probe::find_executable;
+
+mod folders;
+
+/// Keys the user saved for runners that ask for one, by runner id.
+pub(crate) type RunnerKeys = BTreeMap<String, SecretString>;
 
 /// A runner on this machine answers in well under this; anything slower is not one.
 const PROBE_CONNECT_TIMEOUT: Duration = Duration::from_millis(400);
@@ -28,15 +39,16 @@ const MAX_PROBE_BODY_BYTES: u64 = 1024 * 1024;
 
 /// Look for every tool in the built-in list. Blocks for up to about
 /// [`PROBE_GLOBAL_TIMEOUT`]; call it off the UI thread.
-pub(crate) fn detect_local_tools() -> Result<LocalDetection, String> {
+pub(crate) fn detect_local_tools(keys: &RunnerKeys) -> Result<LocalDetection, String> {
     let catalog = LocalCatalog::builtin().map_err(|e| e.to_string())?;
-    Ok(detect_with(&catalog, env::consts::OS))
+    Ok(detect_with(&catalog, env::consts::OS, keys))
 }
 
 /// [`detect_local_tools`] for a given list and operating system (tests use a made-up list).
-pub(crate) fn detect_with(catalog: &LocalCatalog, os: &str) -> LocalDetection {
-    let probes = catalog.runner_probes(os);
-    let answers = probe_all(&probes);
+pub(crate) fn detect_with(catalog: &LocalCatalog, os: &str, keys: &RunnerKeys) -> LocalDetection {
+    let folders = folders::read_folders(&catalog.folder_lookups(os));
+    let probes = catalog.runner_probes_at(os, &folders);
+    let answers = probe_all(&probes, keys);
     let found: FoundPaths = catalog
         .program_lookups(os)
         .iter()
@@ -44,11 +56,12 @@ pub(crate) fn detect_with(catalog: &LocalCatalog, os: &str) -> LocalDetection {
             find_program(lookup).map(|path| (lookup.key.clone(), path.display().to_string()))
         })
         .collect();
-    catalog.assemble(os, &answers, &found)
+    catalog.assemble_with(os, &answers, &found, &folders)
 }
 
-/// Send every probe at once, so the slowest one sets the wait.
-fn probe_all(probes: &[RunnerProbe]) -> BTreeMap<String, ProbeAnswer> {
+/// Send every probe at once, so the slowest one sets the wait. A runner that
+/// asks for a key is asked once more with the key saved for it, if any.
+fn probe_all(probes: &[RunnerProbe], keys: &RunnerKeys) -> BTreeMap<String, ProbeAnswer> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
         .timeout_connect(Some(PROBE_CONNECT_TIMEOUT))
@@ -61,9 +74,25 @@ fn probe_all(probes: &[RunnerProbe]) -> BTreeMap<String, ProbeAnswer> {
             .iter()
             .map(|probe| {
                 let agent = agent.clone();
+                let runner = probe
+                    .runner_id
+                    .strip_suffix(DETAILS_PROBE_SUFFIX)
+                    .unwrap_or(&probe.runner_id);
+                let key = keys.get(runner);
                 (
                     probe.runner_id.clone(),
-                    scope.spawn(move || probe_one(&agent, &probe.url)),
+                    scope.spawn(move || {
+                        let answer = probe_one(&agent, &probe.url, None);
+                        match (&answer, key) {
+                            (
+                                ProbeAnswer::Answered {
+                                    status: 401 | 403, ..
+                                },
+                                Some(key),
+                            ) => probe_one(&agent, &probe.url, Some(key)),
+                            _ => answer,
+                        }
+                    }),
                 )
             })
             .collect();
@@ -74,13 +103,17 @@ fn probe_all(probes: &[RunnerProbe]) -> BTreeMap<String, ProbeAnswer> {
     })
 }
 
-fn probe_one(agent: &ureq::Agent, url: &str) -> ProbeAnswer {
+fn probe_one(agent: &ureq::Agent, url: &str, key: Option<&SecretString>) -> ProbeAnswer {
     // The list only ever plans loopback addresses; refuse anything else outright.
     let loopback = format!("http://{LOOPBACK_HOST}:");
     if !url.starts_with(&loopback) {
         return ProbeAnswer::NoAnswer;
     }
-    let Ok(response) = agent.get(url).call() else {
+    let mut request = agent.get(url);
+    if let Some(key) = key.filter(|k| !k.is_blank()) {
+        request = request.header("Authorization", format!("Bearer {}", key.expose().trim()));
+    }
+    let Ok(response) = request.call() else {
         return ProbeAnswer::NoAnswer;
     };
     let status = response.status().as_u16();

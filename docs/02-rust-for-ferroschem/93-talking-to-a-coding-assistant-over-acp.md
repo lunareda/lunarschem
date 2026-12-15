@@ -138,6 +138,26 @@ program. While a session is open:
 
 The working folder is the folder of the open schematic, or the home folder when nothing is saved.
 
+### The assistant's models
+
+An assistant brings its own models, and the protocol says which. The current form puts a list of
+session settings, `configOptions`, in the `session/new` answer; the one whose `category` is
+`"model"` is a select whose choices are the models (plain entries or groups of them). It is changed
+with `session/set_config_option`, and the assistant announces later changes with a
+`config_option_update`. Some assistants still send an older form, a `models` object changed with
+`session/set_model`. [`crates/assistant/src/acp/models.rs`](../../crates/assistant/src/acp/models.rs)
+reads both into `AcpEvent::ModelsOffered` (at most 500 models, labels clipped) and remembers which
+form the assistant used, so `AcpClient::set_model` builds the matching request. A model the
+assistant did not offer is refused before anything is sent, and a refusal from the assistant becomes
+`ModelSwitchFailed`, which leaves a running answer alone.
+
+The panel's model picker lists the offered models while a coding assistant is the active provider.
+The list and the model in use are saved in the provider entry, so they show after a restart. A pick
+made while no session is open is kept there and sent with `AssistantAgentSetModel` right after
+`AssistantAgentStart`; the client holds it until `session/new` succeeds and asks for it before any
+waiting prompt. With a session open the picker follows the assistant: it changes only when the
+assistant says it switched.
+
 ## 6. What this does not protect against
 
 A coding assistant runs as the user, with the user's rights. The assistant mode stops it from
@@ -152,6 +172,7 @@ beside the Start button. The assistant mode is a guard against mistakes, not a s
 - Write the protocol as a Sans-I/O value and keep the process host small.
 - Offer the smallest set of client capabilities; answer anything else with "method not found".
 - Pass on only one-time permission choices.
+- Remember which form the other side spoke, and answer in the same form.
 - One server, one switch: a stricter mode is a filter and a wrapper, not a copy.
 - When two crates on one layer need the same rule, move it to the layer below.
 - Say plainly what a guard covers and what it does not.

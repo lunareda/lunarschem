@@ -336,8 +336,32 @@ fn is_spice_deck_path(path: &Path) -> bool {
         })
 }
 
+/// Includes that read files outside the project work here, but do not go with
+/// the project when it is shared or opened in the web app: say so.
+fn print_outside_includes(prepared: &Value) {
+    let Some(list) = prepared.get("diagnostics").and_then(Value::as_array) else {
+        return;
+    };
+    for message in list
+        .iter()
+        .filter_map(|d| d.get("message").and_then(Value::as_str))
+        .filter(|m| m.contains("is outside the project folder"))
+    {
+        eprintln!("warning: {message}");
+    }
+}
+
 pub(crate) fn run_sim(args: &[String]) -> Result<(), String> {
     let parsed = parse_sim_args(args)?;
+    let (mut session, run_meta, measure_results) = run_and_measure(&parsed)?;
+    write_sim_outputs(&mut session, &parsed, run_meta, measure_results)
+}
+
+/// Run the simulation `parsed` asks for and take its `--measure` measurements. Also used by
+/// `ferroschem-cli test`, which checks the measurements against a testbench's limits.
+pub(crate) fn run_and_measure(
+    parsed: &SimCliArgs,
+) -> Result<(Session, Option<Value>, Vec<Value>), String> {
     let mut session = Session::new();
 
     let cfg_val = serde_json::to_value(&parsed.config).map_err(|e| e.to_string())?;
@@ -430,9 +454,11 @@ pub(crate) fn run_sim(args: &[String]) -> Result<(), String> {
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
             .map(|p| p.display().to_string());
-        // Digital blocks find their sources in the project, or else next to the schematic.
-        if direct_deck.is_none() && session.project_folder().is_none() {
+        // Digital blocks find their sources in the project, or else next to the
+        // schematic; includes outside that folder get a warning.
+        if session.project_folder().is_none() {
             let dir = working_dir.clone().unwrap_or_else(|| ".".to_owned());
+            let dir = std::fs::canonicalize(&dir).map_or(dir, |d| d.display().to_string());
             prep_map.insert("project_dir".to_owned(), Value::String(dir));
         }
 
@@ -440,7 +466,7 @@ pub(crate) fn run_sim(args: &[String]) -> Result<(), String> {
             run_meta = Some(run_corners_and_write_outputs(
                 &mut session,
                 &backend,
-                &parsed,
+                parsed,
                 &prep_map,
                 working_dir,
             )?);
@@ -453,6 +479,7 @@ pub(crate) fn run_sim(args: &[String]) -> Result<(), String> {
             let prepared = session
                 .execute("sim.prepare", &prep_params)
                 .map_err(|e| e.to_string())?;
+            print_outside_includes(&prepared);
             let deck_text = prepared
                 .get("deck")
                 .and_then(Value::as_str)
@@ -528,7 +555,15 @@ pub(crate) fn run_sim(args: &[String]) -> Result<(), String> {
             .map_err(|e| e.to_string())?;
         measure_results.push(meas);
     }
+    Ok((session, run_meta, measure_results))
+}
 
+fn write_sim_outputs(
+    session: &mut Session,
+    parsed: &SimCliArgs,
+    run_meta: Option<Value>,
+    measure_results: Vec<Value>,
+) -> Result<(), String> {
     let op_res = if parsed.op_summary {
         Some(
             session
@@ -541,7 +576,7 @@ pub(crate) fn run_sim(args: &[String]) -> Result<(), String> {
 
     let plot_info = if let Some(plot_path) = &parsed.plot_out {
         let fmt = infer_render_format(plot_path);
-        let (plot_sel, compat_plots) = choose_default_plot_with_compat(&session);
+        let (plot_sel, compat_plots) = choose_default_plot_with_compat(session);
         let plot_signals: &[String] =
             if parsed.plot_signals.is_empty() && !parsed.measures.is_empty() {
                 &parsed.measures

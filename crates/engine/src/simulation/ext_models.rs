@@ -20,6 +20,7 @@
 #[cfg(not(target_arch = "wasm32"))]
 use std::io::Read as _;
 
+use ferroschem_sim::extmodel::IncludeStatus;
 use ferroschem_sim::extmodel::testbench::{
     TESTBENCH_TIMEOUT_MS, TestBench, build_testbench, judge,
 };
@@ -27,6 +28,7 @@ use ferroschem_sim::extmodel::{
     ArchiveLimits, LicenseClass, MAX_MODEL_FILE_BYTES, ModelError, ModelSummary, PinRole,
     apply_conversions, classify_license, inspect_model_text, pdk_mix, plan_conversions, read_zip,
 };
+use ferroschem_sim::install_guide::{NGSPICE_DOWNLOAD_PAGE, is_ngspice_missing};
 use ferroschem_sim::{SimError, SimRequest, parse_raw_bytes};
 use serde_json::{Value, json};
 
@@ -34,12 +36,30 @@ use crate::{EngineError, Session, parse_bool_param};
 
 #[path = "ext_models/import.rs"]
 mod import;
+#[path = "ext_models/includes.rs"]
+mod includes;
 pub(crate) use import::{ImportRecord, entry_symbol_text};
 
 /// One model file handed to a `model.*` command.
 pub(super) struct ModelFile {
     pub(super) name: String,
     pub(super) text: String,
+    /// The include lines followed or still open, and files added for missing names.
+    pub(super) includes: Vec<IncludeStatus>,
+    /// Files read from disk for this one (name, text), kept with the import so it
+    /// still loads when those files move.
+    pub(super) pulled: Vec<(String, String)>,
+}
+
+impl ModelFile {
+    fn new(name: String, text: String) -> Self {
+        Self {
+            name,
+            text,
+            includes: Vec::new(),
+            pulled: Vec::new(),
+        }
+    }
 }
 
 pub(super) fn str_param<'a>(params: &'a Value, key: &str) -> Result<Option<&'a str>, EngineError> {
@@ -104,9 +124,29 @@ fn text_from_bytes(name: &str, bytes: Vec<u8>) -> Result<String, EngineError> {
 /// Model files and the archive entries skipped, with why.
 pub(super) type ModelFiles = (Vec<ModelFile>, Vec<(String, String)>);
 
-/// The model files a command works on: `text`, `archive_base64`, or on desktop
-/// `path` / `archive_path`. Second value: archive entries skipped, with why.
+/// The model files a command works on (`text`, `archive_base64`, or on desktop
+/// `path` / `archive_path`), with their includes followed. Second value: archive
+/// entries skipped, with why.
 pub(super) fn model_files(params: &Value) -> Result<ModelFiles, EngineError> {
+    let (files, skipped, origin) = raw_model_files(params)?;
+    Ok((includes::follow_includes(files, &origin, params)?, skipped))
+}
+
+/// Where the model files came from, for finding what they include.
+pub(super) struct Origin {
+    /// The folder of a file or zip read from disk.
+    pub(super) base_dir: Option<String>,
+    pub(super) from_zip: bool,
+}
+
+/// Model files as read, before their includes are followed.
+type RawModelFiles = (Vec<ModelFile>, Vec<(String, String)>, Origin);
+
+fn raw_model_files(params: &Value) -> Result<RawModelFiles, EngineError> {
+    let mut origin = Origin {
+        base_dir: str_param(params, "base_dir")?.map(str::to_owned),
+        from_zip: false,
+    };
     let given_name = str_param(params, "file_name")?.map(str::to_owned);
     if let Some(text) = str_param(params, "text")? {
         if text.len() > MAX_MODEL_FILE_BYTES {
@@ -118,11 +158,9 @@ pub(super) fn model_files(params: &Value) -> Result<ModelFiles, EngineError> {
         }
         let name = given_name.unwrap_or_else(|| "model.lib".to_owned());
         return Ok((
-            vec![ModelFile {
-                name,
-                text: text.to_owned(),
-            }],
+            vec![ModelFile::new(name, text.to_owned())],
             Vec::new(),
+            origin,
         ));
     }
     let limits = ArchiveLimits::default();
@@ -145,6 +183,17 @@ pub(super) fn model_files(params: &Value) -> Result<ModelFiles, EngineError> {
     }
     #[cfg(not(target_arch = "wasm32"))]
     if archive.is_none() {
+        let on_disk = match str_param(params, "archive_path")? {
+            Some(p) => Some(p),
+            None => str_param(params, "path")?,
+        };
+        if let Some(dir) = on_disk
+            .and_then(|p| std::path::Path::new(p).parent())
+            .map(|d| d.to_string_lossy().into_owned())
+            .filter(|d| !d.is_empty())
+        {
+            origin.base_dir = Some(dir);
+        }
         if let Some(path) = str_param(params, "archive_path")? {
             archive = Some((
                 file_name_of(path),
@@ -157,7 +206,7 @@ pub(super) fn model_files(params: &Value) -> Result<ModelFiles, EngineError> {
                 archive = Some((name, bytes));
             } else {
                 let text = text_from_bytes(&name, bytes)?;
-                return Ok((vec![ModelFile { name, text }], Vec::new()));
+                return Ok((vec![ModelFile::new(name, text)], Vec::new(), origin));
             }
         }
     }
@@ -171,12 +220,10 @@ pub(super) fn model_files(params: &Value) -> Result<ModelFiles, EngineError> {
     let files = contents
         .files
         .into_iter()
-        .map(|f| ModelFile {
-            name: f.path,
-            text: f.text,
-        })
+        .map(|f| ModelFile::new(f.path, f.text))
         .collect();
-    Ok((files, contents.skipped))
+    origin.from_zip = true;
+    Ok((files, contents.skipped, origin))
 }
 
 /// Keep one `.lib` section when the file has several (`lib_section`), so PDK corner
@@ -228,7 +275,8 @@ fn inspect_one(file: &ModelFile, declared_license: Option<&str>) -> Value {
         "dialect": summary.dialect,
         "dialect_evidence": summary.dialect_evidence,
         "encrypted": summary.encrypted,
-        "usable": summary.is_safe(),
+        "usable": summary.is_safe() && includes::open_include(file).is_none(),
+        "includes": file.includes,
         "issues": summary.issues,
         "entries": entries,
         "conversions": plan.changes,
@@ -249,6 +297,9 @@ pub(super) struct Prepared {
 }
 
 pub(super) fn prepare(file: &ModelFile, params: &Value) -> Result<Prepared, EngineError> {
+    if let Some(open) = includes::open_include(file) {
+        return Err(ModelError::Refused(open).into());
+    }
     let first = inspect_model_text(&file.name, &file.text)?;
     if first.encrypted {
         return Err(ModelError::Refused(format!(
@@ -378,6 +429,13 @@ impl Session {
                 out.simulator_version,
             ),
             Err(SimError::BackendUnavailable(m)) => {
+                let m = if is_ngspice_missing(&m) {
+                    format!(
+                        "{m}; install ngspice ({NGSPICE_DOWNLOAD_PAGE}) or set NGSPICE_BIN to its full path"
+                    )
+                } else {
+                    m
+                };
                 return Err(SimError::BackendUnavailable(m).into());
             }
             Err(e) => (None, e.to_string(), None),

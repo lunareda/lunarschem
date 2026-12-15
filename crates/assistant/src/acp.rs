@@ -12,10 +12,17 @@
 //! `clientCapabilities` are `false`). The assistant reaches the schematic only
 //! through the FerroSchem MCP server named in `session/new`, which runs in
 //! assistant mode, so every document change waits in review-before-apply.
+//!
+//! The assistant brings its own models; the ones it offers, and switching
+//! between them, are read and built in [`models`].
 
 use std::collections::BTreeMap;
 
 use serde_json::{Map, Value, json};
+
+mod models;
+
+pub use models::{AgentModel, MAX_MODELS};
 
 /// Protocol version FerroSchem speaks.
 pub const ACP_PROTOCOL_VERSION: u64 = 1;
@@ -72,6 +79,14 @@ pub enum AcpEvent {
     TurnEnded {
         stop_reason: String,
     },
+    /// The models the assistant offers and the one it uses, when the session
+    /// opens, after a switch and whenever the assistant changes them.
+    ModelsOffered {
+        current: Option<String>,
+        models: Vec<AgentModel>,
+    },
+    /// A model switch was refused; the session and any turn go on.
+    ModelSwitchFailed(String),
     Error(String),
     /// The process ended (added by the host, never by [`AcpClient`]).
     Stopped(String),
@@ -85,11 +100,12 @@ pub struct AcpStep {
     pub send: Vec<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Pending {
     Initialize,
     NewSession,
     Prompt,
+    SetModel { model_id: String },
 }
 
 /// Protocol state for one assistant process.
@@ -104,6 +120,7 @@ pub struct AcpClient {
     turn_active: bool,
     /// Open permission requests: key -> (request id, choices offered).
     permissions: BTreeMap<String, (Value, Vec<PermissionChoice>)>,
+    models: models::ModelState,
 }
 
 impl AcpClient {
@@ -119,6 +136,7 @@ impl AcpClient {
             queued_prompt: None,
             turn_active: false,
             permissions: BTreeMap::new(),
+            models: models::ModelState::default(),
         }
     }
 
@@ -167,6 +185,30 @@ impl AcpClient {
             return Ok(None);
         }
         Ok(Some(self.prompt_line(text)))
+    }
+
+    /// Ask the assistant to use `model_id`, one of the models it offered.
+    /// Before the session is open the pick is remembered and tried as soon as
+    /// it opens, before a waiting prompt, if the assistant offers that model
+    /// (`Ok(None)`); picking the model in use also sends nothing. The answer
+    /// arrives as [`AcpEvent::ModelsOffered`] or [`AcpEvent::ModelSwitchFailed`].
+    pub fn set_model(&mut self, model_id: &str) -> Result<Option<String>, String> {
+        let model_id = model_id.trim();
+        if model_id.is_empty() {
+            return Err("model must not be empty".to_owned());
+        }
+        let Some(session_id) = self.session_id.clone() else {
+            self.models.pending_pick = Some(clip(model_id, MAX_LABEL_CHARS));
+            return Ok(None);
+        };
+        if self.models.current.as_deref() == Some(model_id) {
+            return Ok(None);
+        }
+        let (method, params) = self.models.switch_request(&session_id, model_id)?;
+        let kind = Pending::SetModel {
+            model_id: model_id.to_owned(),
+        };
+        Ok(Some(self.request(kind, method, params)))
     }
 
     /// Stop the current turn: a `session/cancel` notification, and a
@@ -234,15 +276,17 @@ impl AcpClient {
                 .get("message")
                 .and_then(Value::as_str)
                 .unwrap_or("the assistant reported an error");
-            if kind == Pending::Prompt {
-                self.turn_active = false;
-            }
-            if kind != Pending::Prompt {
+            let text = clip(text, MAX_TEXT_CHARS);
+            match kind {
+                Pending::Prompt => self.turn_active = false,
                 // The session never opened, so a waiting prompt cannot go out.
-                self.queued_prompt = None;
+                Pending::Initialize | Pending::NewSession => self.queued_prompt = None,
+                Pending::SetModel { .. } => {
+                    step.events.push(AcpEvent::ModelSwitchFailed(text));
+                    return;
+                }
             }
-            step.events
-                .push(AcpEvent::Error(clip(text, MAX_TEXT_CHARS)));
+            step.events.push(AcpEvent::Error(text));
             return;
         }
         let result = msg.get("result").unwrap_or(&Value::Null);
@@ -269,6 +313,17 @@ impl AcpClient {
                 };
                 self.session_id = Some(clip(id, MAX_LABEL_CHARS));
                 step.events.push(AcpEvent::SessionReady);
+                if self.models.read_session_result(result) {
+                    step.events.push(self.models.event());
+                }
+                // A model picked while the session opened goes first; one the
+                // assistant does not offer is dropped (the event above shows
+                // what it uses instead).
+                if let Some(pick) = self.models.pending_pick.take()
+                    && let Ok(Some(line)) = self.set_model(&pick)
+                {
+                    step.send.push(line);
+                }
                 if let Some(text) = self.queued_prompt.take() {
                     step.send.push(self.prompt_line(&text));
                 }
@@ -282,6 +337,10 @@ impl AcpClient {
                 step.events.push(AcpEvent::TurnEnded {
                     stop_reason: clip(reason, MAX_LABEL_CHARS),
                 });
+            }
+            Pending::SetModel { model_id } => {
+                self.models.switched(model_id, result);
+                step.events.push(self.models.event());
             }
         }
     }
@@ -342,7 +401,7 @@ impl AcpClient {
         });
     }
 
-    fn handle_update(&self, msg: &Map<String, Value>, step: &mut AcpStep) {
+    fn handle_update(&mut self, msg: &Map<String, Value>, step: &mut AcpStep) {
         let params = msg.get("params").unwrap_or(&Value::Null);
         if !self.is_our_session(params) {
             return;
@@ -374,6 +433,10 @@ impl AcpClient {
                     status,
                 })
             }
+            Some("config_option_update") => update
+                .get("configOptions")
+                .filter(|options| self.models.read_config_options(options))
+                .map(|_| self.models.event()),
             Some("plan") => update
                 .get("entries")
                 .and_then(Value::as_array)

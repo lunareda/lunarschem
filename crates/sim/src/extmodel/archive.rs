@@ -52,7 +52,7 @@ pub struct ArchiveContents {
 }
 
 /// Extensions of files taken out as model text.
-const MODEL_EXTENSIONS: &[&str] = &[
+pub const MODEL_EXTENSIONS: &[&str] = &[
     "lib", "mod", "model", "models", "sub", "subckt", "cir", "ckt", "sp", "spi", "spice", "inc",
     "txt", "net", "mdl", "phy",
 ];

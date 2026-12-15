@@ -82,6 +82,9 @@ pub struct PersistedPreferences {
     /// Providers from Preferences > AI. Keys are never part of it.
     #[serde(default)]
     pub ai: AiSettings,
+    /// Delete saved chats older than this many days; `None` keeps them all.
+    #[serde(default)]
+    pub chat_retention_days: Option<u32>,
     #[serde(default = "default_true")]
     pub auto_fit_on_sim: bool,
     #[serde(default = "default_true")]
@@ -135,6 +138,7 @@ impl Default for PersistedPreferences {
             scroll_zooms: true,
             show_ai_features: false,
             ai: AiSettings::default(),
+            chat_retention_days: None,
             auto_fit_on_sim: true,
             empty_canvas_hint: true,
             status_bar: false,
@@ -207,6 +211,7 @@ impl PersistedPreferences {
             scroll_zooms: ui.navigation.scroll_zooms,
             show_ai_features: ui.show_ai_features,
             ai: ui.assistant.settings.clone(),
+            chat_retention_days: ui.assistant.history.retention_days,
             auto_fit_on_sim: ui.auto_fit_on_sim,
             empty_canvas_hint: ui.empty_canvas_hint,
             status_bar: ui.status_bar,
@@ -242,6 +247,7 @@ impl PersistedPreferences {
         ui.navigation.scroll_zooms = self.scroll_zooms;
         ui.set_show_ai_features(self.show_ai_features);
         ui.set_ai_settings(self.ai.clone());
+        ui.set_chat_retention_days(self.chat_retention_days);
         ui.auto_fit_on_sim = self.auto_fit_on_sim;
         ui.empty_canvas_hint = self.empty_canvas_hint;
         ui.status_bar = self.status_bar;
@@ -359,6 +365,11 @@ pub enum WebStorageEvent {
     WriteComplete {
         key: String,
     },
+    /// A record asked for with [`WebStorageBackend::load_key`].
+    KeyLoaded {
+        key: String,
+        value: Option<String>,
+    },
     Error(String),
 }
 
@@ -413,6 +424,8 @@ pub trait WebStorageBackend {
     fn put_json(&self, key: String, value: String, channel: WebStorageChannel);
     fn load_document(&self, doc_id: String, channel: WebStorageChannel);
     fn delete_key(&self, key: String, channel: WebStorageChannel);
+    /// Read one record; answered with [`WebStorageEvent::KeyLoaded`].
+    fn load_key(&self, key: String, channel: WebStorageChannel);
 }
 
 /// Host-testable in-memory implementation of [`WebStorageBackend`].
@@ -497,6 +510,15 @@ impl WebStorageBackend for MemoryStorageBackend {
         if let Ok(mut guard) = self.entries.lock() {
             guard.remove(&key);
         }
+    }
+
+    fn load_key(&self, key: String, channel: WebStorageChannel) {
+        let value = self
+            .entries
+            .lock()
+            .ok()
+            .and_then(|guard| guard.get(&key).cloned());
+        channel.push_event(WebStorageEvent::KeyLoaded { key, value });
     }
 }
 

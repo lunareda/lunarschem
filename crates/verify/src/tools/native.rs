@@ -47,27 +47,8 @@ impl NativeToolHost {
 /// `None` when it is not installed, so an app can say so before anyone presses Run.
 #[must_use]
 pub fn find_tool(tool: crate::Tool) -> Option<String> {
-    let (program, variable) = tool.program();
-    if let Some(bin) = std::env::var_os(variable).filter(|v| !v.is_empty()) {
-        let path = PathBuf::from(&bin);
-        // A bare name is looked up on `PATH` like the default.
-        if path.components().count() > 1 {
-            return path.is_file().then(|| path.to_string_lossy().into_owned());
-        }
-        return on_path(&bin.to_string_lossy());
-    }
-    on_path(program)
-}
-
-fn on_path(name: &str) -> Option<String> {
-    let dirs = std::env::var_os("PATH")?;
-    std::env::split_paths(&dirs).find_map(|dir| {
-        [name.to_owned(), format!("{name}.exe")]
-            .iter()
-            .map(|n| dir.join(n))
-            .find(|p| p.is_file())
-            .map(|p| p.to_string_lossy().into_owned())
-    })
+    let path = ferroschem_toolpaths::resolve(tool.shared())?.path;
+    path.is_file().then(|| path.to_string_lossy().into_owned())
 }
 
 impl ToolHost for NativeToolHost {
@@ -117,9 +98,8 @@ impl ToolHost for NativeToolHost {
         }
 
         let (program, variable) = request.tool.program();
-        let binary = std::env::var_os(variable)
-            .filter(|v| !v.is_empty())
-            .unwrap_or_else(|| OsString::from(program));
+        let _ = program;
+        let binary = OsString::from(ferroschem_toolpaths::program(request.tool.shared()));
         let mut cmd = Command::new(&binary);
         cmd.args(request.args.iter().map(|a| place(a)))
             .current_dir(dir.path())

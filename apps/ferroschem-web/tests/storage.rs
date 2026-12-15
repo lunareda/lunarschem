@@ -718,3 +718,89 @@ fn a_preferences_record_full_of_unknown_keys_loads_quickly_and_keeps_its_values(
     assert_eq!(ui.theme_id, UiThemeId::Gruvbox);
     assert!((ui.typography.ui_size - 14.5).abs() < 1e-4);
 }
+
+/// Hand the UI's chat requests to `storage` and let browser storage answer.
+fn run_chat_requests(storage: &mut WebStorageHost, ui: &mut FerroSchemUi) {
+    let mut file_host = WebFileIoHost::new();
+    let mut lib_host = WebLibraryHost::new();
+    for request in ui.drain_platform_requests() {
+        if let ferroschem_ui_egui::PlatformRequest::ChatStore(req) = request {
+            storage.handle_chat_request(ui, req);
+        }
+    }
+    // The index, then the chats it names, then the waiting requests.
+    for _ in 0..4 {
+        let _ = storage.pump_events(ui, &mut file_host, &mut lib_host);
+    }
+}
+
+#[test]
+fn a_saved_chat_is_one_record_and_survives_a_reload() -> Result<(), String> {
+    use ferroschem_assistant::ChatMessage;
+    use ferroschem_assistant::chats::{
+        ChatKind, ChatLine, ChatLoadPurpose, ChatPlace, ChatStoreRequest, ChatSummary,
+    };
+    use ferroschem_web::chats_web::{KEY_CHAT_INDEX, chat_storage_key};
+
+    let backend = MemoryStorageBackend::new();
+    let (mut storage, mut ui) = booted_from(&backend);
+    ui.set_show_ai_features(true);
+    let id = "1765000000-0001";
+    let summary = ChatSummary {
+        id: id.to_owned(),
+        title: "Explain this circuit".to_owned(),
+        created: 1_765_000_000,
+        updated: 1_765_000_000,
+        provider_id: "endpoint.1".to_owned(),
+        provider_name: "My endpoint".to_owned(),
+        model: "small-model".to_owned(),
+        kind: ChatKind::BuiltIn,
+        messages: 0,
+    };
+    let lines = vec![
+        ChatLine::Message {
+            at: 1_765_000_000,
+            message: ChatMessage::user("Explain this circuit"),
+        },
+        ChatLine::Message {
+            at: 1_765_000_000,
+            message: ChatMessage::assistant("An RC low-pass filter.", Vec::new()),
+        },
+    ];
+    storage.handle_chat_request(
+        &mut ui,
+        ChatStoreRequest::Append {
+            place: ChatPlace::UserData,
+            summary,
+            lines,
+        },
+    );
+    run_chat_requests(&mut storage, &mut ui);
+    let stored = backend.snapshot();
+    assert!(stored.contains_key(KEY_CHAT_INDEX));
+    assert!(
+        stored
+            .get(&chat_storage_key(id))
+            .is_some_and(|text| text.lines().count() == 3)
+    );
+
+    // A reload reads the records back: History lists the chat and Open restores it.
+    let (mut storage, mut ui) = booted_from(&backend);
+    ui.set_show_ai_features(true);
+    ui.toggle_chat_history();
+    run_chat_requests(&mut storage, &mut ui);
+    let listed = ui.assistant.history.list.clone().unwrap_or_default();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(
+        listed.first().map(|c| c.title.as_str()),
+        Some("Explain this circuit")
+    );
+    ui.request_saved_chat(id, ChatLoadPurpose::Open);
+    run_chat_requests(&mut storage, &mut ui);
+    assert_eq!(ui.assistant.session.messages().len(), 2);
+
+    ui.delete_saved_chat(id);
+    run_chat_requests(&mut storage, &mut ui);
+    assert!(!backend.snapshot().contains_key(&chat_storage_key(id)));
+    Ok(())
+}

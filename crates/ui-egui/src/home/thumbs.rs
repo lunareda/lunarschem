@@ -32,6 +32,7 @@ pub enum PrefsCategory {
     Typography,
     Navigation,
     Simulation,
+    Tools,
     Ai,
 }
 
@@ -44,6 +45,7 @@ impl PrefsCategory {
             Self::Typography => "Typography",
             Self::Navigation => "Navigation",
             Self::Simulation => "Simulation",
+            Self::Tools => "Tools",
             Self::Ai => "AI",
         }
     }
@@ -56,6 +58,10 @@ impl PrefsCategory {
             Self::Typography => "Bundled OFL fonts, UI scale, monospace sizing, and preview.",
             Self::Navigation => "Pan, zoom, and scroll behavior across the schematic canvas.",
             Self::Simulation => "Auto-fit and the browser simulation worker.",
+            Self::Tools => {
+                "The simulators and programs FerroSchem runs: the path in use, where it came \
+                 from, and its version."
+            }
             Self::Ai => {
                 "Providers for the chat panel, their keys and models, and how the panel looks."
             }
@@ -68,18 +74,19 @@ impl PrefsCategory {
         match self {
             Self::Appearance | Self::Typography => "LOOK",
             Self::Navigation => "WORK",
-            Self::Simulation | Self::Ai => "RUNTIME",
+            Self::Simulation | Self::Tools | Self::Ai => "RUNTIME",
         }
     }
 
     /// All categories in display order.
     #[must_use]
-    pub const fn all() -> [Self; 5] {
+    pub const fn all() -> [Self; 6] {
         [
             Self::Appearance,
             Self::Typography,
             Self::Navigation,
             Self::Simulation,
+            Self::Tools,
             Self::Ai,
         ]
     }

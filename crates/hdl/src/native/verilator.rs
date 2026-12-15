@@ -28,7 +28,7 @@ pub struct VerilatorBackend {
 impl Default for VerilatorBackend {
     fn default() -> Self {
         Self {
-            verilator: program("VERILATOR_BIN", "verilator"),
+            verilator: program(ferroschem_toolpaths::Tool::Verilator),
             cache: None,
         }
     }

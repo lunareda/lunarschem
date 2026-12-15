@@ -8,6 +8,7 @@ rust-version.workspace = true
 
 [dependencies]
 ferroschem-engine.workspace = true
+regex-lite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

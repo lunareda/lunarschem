@@ -7,6 +7,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+ferroschem-toolpaths.workspace = true
 ferroschem-core.workspace = true
 ferrowave.workspace = true
 ferrowave-raw.workspace = true

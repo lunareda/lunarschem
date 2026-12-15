@@ -3,8 +3,9 @@
 //!
 //! A model file is someone else's text that ends up inside the user's simulation,
 //! so it is held to a stricter rule than a deck the user wrote: no `.control`
-//! blocks, no shell commands, no loading of compiled code, and no includes that
-//! reach outside the model's own folder. Encrypted bodies are reported plainly as
+//! blocks, no shell commands, no loading of compiled code, and no includes of web
+//! addresses or variables. An include outside the model's own folder is followed
+//! only after the user allows it (see `includes.rs`). Encrypted bodies are reported plainly as
 //! unusable in ngspice. Each refusal names its line.
 
 use super::lines::{SplitFile, words};
@@ -111,17 +112,25 @@ fn check_include(line: usize, card: &str, original: &str, report: &mut SafetyRep
         return;
     }
     let lower = path.to_ascii_lowercase();
-    let outside = path.starts_with(['/', '\\', '~', '$'])
-        || path.contains("..")
-        || lower.contains("://")
-        || path.get(1..2) == Some(":")
-        || path.contains('%');
-    if outside {
+    if lower.contains("://") || path.contains(['$', '%']) || path.starts_with('~') {
         report.issues.push(Issue::new(
             line,
             Severity::Refused,
+            "include_refused",
+            format!("`{card} {path}` names a web address or a variable of this computer"),
+        ));
+        return;
+    }
+    let outside =
+        path.starts_with(['/', '\\']) || path.contains("..") || path.get(1..2) == Some(":");
+    if outside {
+        report.issues.push(Issue::new(
+            line,
+            Severity::Warning,
             "include_outside_folder",
-            format!("`{card} {path}` points outside the model's own folder"),
+            format!(
+                "`{card} {path}` points outside the model's own folder; it is read only after you allow it"
+            ),
         ));
     } else {
         report.issues.push(Issue::new(
@@ -214,15 +223,14 @@ mod tests {
 
     #[test]
     fn refuses_control_shell_code_loading_and_escaping_includes() {
-        let text = ".subckt a 1 2\n.control\nshell rm -rf x\n.endc\n.include ../../etc/passwd\n.lib /abs/models.lib tt\n.include sub/ok.lib\n.lib section1\n.osdi evil.osdi\nR1 1 2 `whoami`\n.ends\n";
+        let text = ".subckt a 1 2\n.control\nshell rm -rf x\n.endc\n.include ../../etc/passwd\n.lib /abs/models.lib tt\n.include sub/ok.lib\n.lib section1\n.include ~/x.lib\n.osdi evil.osdi\nR1 1 2 `whoami`\n.ends\n";
         let (refused, encrypted) = codes(text);
         assert_eq!(
             refused,
             vec![
                 "runs_commands",
                 "runs_commands",
-                "include_outside_folder",
-                "include_outside_folder",
+                "include_refused",
                 "runs_commands",
                 "shell_command"
             ]

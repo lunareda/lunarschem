@@ -66,6 +66,11 @@ impl MemorySecretStore {
     pub fn new() -> Self {
         Self::default()
     }
+
+    /// Every secret held, so a saved chat can be scrubbed of them.
+    pub fn values(&self) -> impl Iterator<Item = &SecretString> {
+        self.entries.values()
+    }
 }
 
 impl SecretStore for MemorySecretStore {

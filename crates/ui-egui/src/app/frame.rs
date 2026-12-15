@@ -125,7 +125,9 @@ impl FerroSchemUi {
         self.begin_layout_frame(ctx);
         self.run_native_commands(ctx);
         self.settle_document_panels();
+        self.sync_workspace_tab();
         self.sync_from_revision();
+        self.save_chat_progress();
 
         self.input_mode = ctx.input(|i| self.input_mode.after(&i.raw.events));
         self.input_mode.store(ctx);
@@ -147,6 +149,7 @@ impl FerroSchemUi {
         // same press of Enter on to the next.
         let covered = self.pending_tab_close.is_some()
             || self.model_import.is_open()
+            || self.workspace_ui.trust_prompt.is_some()
             || self.command_palette_open
             || (self.component_picker.open && !self.component_picker.pinned);
         self.front_dialog = self.front_axis_dialog().filter(|_| !covered);
@@ -167,6 +170,7 @@ impl FerroSchemUi {
         }
         show_close_prompt(self, ctx, &theme, &mut layout);
         crate::library::model_import_dialog::show_model_import(self, ctx, &theme, &mut layout);
+        crate::home::workspace::show_trust_prompt(self, ctx, &theme, &mut layout);
         self.remember_for_escape(ctx);
         self.last_layout = layout;
         // Last, so that their bodies see this frame's main window.

@@ -312,14 +312,31 @@ pub(crate) fn load_project_files(
     toml_override: Option<&Path>,
     no_rcfile: bool,
 ) -> Result<(), String> {
-    match session.discover_and_load_project_files(start_dir, rc_override, toml_override, no_rcfile)
+    // `--workspace` names the workspace to use, whatever folder the input is in.
+    if let Some(dir) = crate::workspace::globals::workspace_dir()
+        && rc_override.is_none()
+        && toml_override.is_none()
     {
+        session.open_workspace(dir).map_err(|e| e.to_string())?;
+        session.trust_workspace_tools(true);
+        return Ok(());
+    }
+    let result = match session.discover_and_load_project_files(
+        start_dir,
+        rc_override,
+        toml_override,
+        no_rcfile,
+    ) {
         Err(error) if rc_override.is_none() && toml_override.is_none() => {
             eprintln!("warning: the project's start-up file was not used: {error}");
             Ok(())
         }
         other => other.map_err(|e| e.to_string()),
-    }
+    };
+    // The command line runs in the user's own folder, so the workspace's tool paths are
+    // trusted, as a build tool trusts its build file.
+    session.trust_workspace_tools(true);
+    result
 }
 
 pub(crate) fn open_session_from_file(

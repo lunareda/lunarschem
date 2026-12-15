@@ -27,9 +27,10 @@ pub mod lua;
 #[cfg(feature = "compat-xschem")]
 pub mod tcl;
 
-pub use config::{digital, discover, project};
+pub use config::{digital, discover, edit, project, sections, validate, workspace};
 pub use digital::{ConnectRuleConfig, DigitalConfig, LogicFamilyConfig};
 pub use discover::{DEFAULT_DISCOVERY_MAX_DEPTH, DiscoveredProjectFiles, discover_project_files};
+pub use edit::{SettingLayer, SettingRow};
 pub use exec::{host, runtime};
 pub use host::{ExprEvaluator, MemoryVfs, NoopHost, ScriptHost, ScriptVfs};
 #[cfg(not(target_arch = "wasm32"))]
@@ -38,6 +39,16 @@ pub use project::{
     LibraryConfig, NetlistConfig, PdkConfig, ProjectConfig, ProjectMeta, ScriptConfig, SimConfig,
 };
 pub use runtime::{RuntimeEvaluator, ScriptRuntime};
+pub use sections::{
+    AiChoice, CornerConfig, LimitConfig, SessionState, TestbenchConfig, WORKSPACE_SCHEMA,
+    WorkspaceMeta,
+};
+pub use validate::{Issue, Severity};
+pub use workspace::{
+    LOCAL_FILE_NAMES, LoadedWorkspace, SHARED_FILE_NAMES, WorkspaceError, WorkspaceFiles,
+    WorkspaceFormat, find_workspace_files, find_workspace_root, load_workspace,
+    parse_workspace_text, to_text,
+};
 
 /// Safety and resource bounds enforced across all script parsing and evaluation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

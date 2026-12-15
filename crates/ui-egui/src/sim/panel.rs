@@ -275,11 +275,23 @@ impl FerroSchemUi {
             return;
         }
 
-        let params = if self.sim_ui.one_way {
-            serde_json::json!({ "one_way": {} })
-        } else {
-            Value::Null
-        };
+        let working_dir = self
+            .source_path
+            .as_deref()
+            .and_then(|p| Path::new(p).parent())
+            .and_then(|d| {
+                let s = d.to_string_lossy();
+                (!s.is_empty()).then(|| s.into_owned())
+            });
+        let mut params = serde_json::Map::new();
+        if self.sim_ui.one_way {
+            params.insert("one_way".into(), serde_json::json!({}));
+        }
+        // Lets the engine warn about includes outside the schematic's folder.
+        if let Some(dir) = &working_dir {
+            params.insert("working_dir".into(), Value::String(dir.clone()));
+        }
+        let params = Value::Object(params);
         let prepared = match self.session.execute("sim.prepare", &params) {
             Ok(v) => v,
             Err(err) => {
@@ -331,15 +343,6 @@ impl FerroSchemUi {
             .get("spiceinit_wasm")
             .and_then(Value::as_str)
             .map(ToOwned::to_owned);
-
-        let working_dir = self
-            .source_path
-            .as_deref()
-            .and_then(|p| Path::new(p).parent())
-            .and_then(|d| {
-                let s = d.to_string_lossy();
-                (!s.is_empty()).then(|| s.into_owned())
-            });
 
         self.platform_requests.push(PlatformRequest::RunSimulation {
             run_id,

@@ -61,6 +61,8 @@ pub enum HomeSection {
     Recents,
     Examples,
     Libraries,
+    /// The open workspace: its files, settings and problems.
+    Workspace,
     Environment,
     Preferences,
     Shortcuts,
@@ -1079,6 +1081,10 @@ pub struct HostEnvironmentStatus {
     pub python_runtime: ToolProbeStatus,
     pub control_channel: ToolProbeStatus,
     pub storage_sync: ToolProbeStatus,
+    /// Each external tool's path in use, where it came from and its version, for the
+    /// Preferences Tools page. Empty where the host has no external tools.
+    #[serde(default)]
+    pub tools: Vec<crate::app::workspace_ui::ToolPathRow>,
     pub probing: bool,
     pub last_checked_label: Option<String>,
 }
@@ -1112,6 +1118,7 @@ impl HostEnvironmentStatus {
             storage_sync: ToolProbeStatus::Ready {
                 detail: "Local filesystem".to_owned(),
             },
+            tools: Vec::new(),
             probing: false,
             last_checked_label: None,
         }
@@ -1147,6 +1154,7 @@ impl HostEnvironmentStatus {
                 detail: "Browser JS bridge (window.ferroschem)".to_owned(),
             },
             storage_sync: ToolProbeStatus::Checking,
+            tools: Vec::new(),
             probing: false,
             last_checked_label: None,
         }

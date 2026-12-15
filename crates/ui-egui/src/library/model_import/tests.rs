@@ -152,3 +152,34 @@ fn unreadable_file_is_reported_and_no_dialog_opens() {
     assert!(!ui.model_import.is_open());
     assert!(ui.last_error().is_some_and(|e| e.contains("photo.lib")));
 }
+
+#[test]
+fn test_without_ngspice_shows_how_to_install_it() -> Result<(), String> {
+    let mut ui = FerroSchemUi::new();
+    ui.deliver_model_file("vendor_opamp.lib", OPAMP.as_bytes().to_vec());
+    ui.start_model_test();
+    let missing = NativeNgspiceBackend::with_binary("/no-such-folder/ferroschem-test/ngspice");
+    let deck = ui
+        .drain_platform_requests()
+        .into_iter()
+        .find_map(|r| match r {
+            PlatformRequest::RunSimulation { deck, .. } => Some(deck),
+            _ => None,
+        })
+        .ok_or("no test run requested")?;
+    let error = missing
+        .run(&SimRequest {
+            deck,
+            timeout_ms: 5_000,
+            working_dir: None,
+            extra_files: Vec::new(),
+            spiceinit: None,
+            cosim: ferroschem_sim::CosimRun::default(),
+        })
+        .err()
+        .ok_or("a missing ngspice ran")?;
+    // The desktop host hands the error over as text, as here.
+    ui.finish_model_test(Err(error.to_string()));
+    assert!(matches!(ui.model_import.test, ModelTest::NgspiceMissing));
+    Ok(())
+}

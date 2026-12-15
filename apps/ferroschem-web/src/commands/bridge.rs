@@ -218,6 +218,7 @@ pub fn snapshot_ui(ui: &FerroSchemUi, hosts: &WebHosts, online: bool) -> WebStat
         HomeSection::Recents => "recents",
         HomeSection::Examples => "examples",
         HomeSection::Libraries => "libraries",
+        HomeSection::Workspace => "workspace",
         HomeSection::Environment => "environment",
         HomeSection::Preferences => "preferences",
         HomeSection::Shortcuts => "shortcuts",
@@ -466,7 +467,11 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
                 hosts.library.request_import_folder();
             }
             PlatformRequest::OpenRecent { id } => {
-                hosts.storage.request_open_recent(ui, id);
+                match crate::files::workspace_web::open_workspace_design(ui, &hosts.library, &id) {
+                    Some(Err(err)) => ui.report_error(err),
+                    Some(Ok(())) => {}
+                    None => hosts.storage.request_open_recent(ui, id),
+                }
             }
             PlatformRequest::SaveFile {
                 save_id,
@@ -504,7 +509,8 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
             // Coding assistants run as programs on the user's computer; the
             // browser cannot start one, and the panel shows no Start button.
             PlatformRequest::AssistantAgentStart { .. }
-            | PlatformRequest::AssistantAgentPrompt { .. } => {
+            | PlatformRequest::AssistantAgentPrompt { .. }
+            | PlatformRequest::AssistantAgentSetModel { .. } => {
                 ui.handle_agent_events(vec![ferroschem_assistant::acp::AcpEvent::Stopped(
                     "coding assistants run only in the desktop app".to_owned(),
                 )]);
@@ -619,6 +625,19 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
                     bytes,
                 );
             }
+            PlatformRequest::ChatStore(request) => {
+                hosts.storage.handle_chat_request(ui, request);
+            }
+            PlatformRequest::ExportChatMarkdown {
+                suggested_name,
+                text,
+            } => {
+                hosts.file.dispatch_download_bytes(
+                    suggested_name,
+                    "text/markdown".to_owned(),
+                    text.into_bytes(),
+                );
+            }
             PlatformRequest::ExportPlotImage {
                 suggested_name,
                 mime,
@@ -641,6 +660,22 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
                 );
             }
             PlatformRequest::CancelPythonScript { .. } => {}
+            PlatformRequest::OpenWorkspaceDialog | PlatformRequest::OpenWorkspace { .. } => {
+                // The browser can only read a folder the user picks again.
+                hosts.library.request_open_workspace();
+            }
+            PlatformRequest::BrowseToolPath { .. }
+            | PlatformRequest::SaveWorkspaceSession { .. } => {}
+            PlatformRequest::SearchWorkspace { query, .. } => {
+                crate::files::workspace_web::search_workspace(ui, &hosts.library, &query);
+            }
+            PlatformRequest::SaveWorkspaceSetting { .. } => {
+                ui.report_error(
+                    "The browser has a read-only copy of the workspace. Save settings with the \
+                     desktop app or `ferroschem-cli config set`."
+                        .to_owned(),
+                );
+            }
             PlatformRequest::RefreshEnvironmentStatus => {
                 hosts.runtime_probe.trigger_probe();
                 if let Some(cfg) = ui.web_sim.as_ref()
@@ -756,6 +791,7 @@ pub fn apply_bridge_command(
                 "recents" => HomeSection::Recents,
                 "examples" => HomeSection::Examples,
                 "libraries" => HomeSection::Libraries,
+                "workspace" => HomeSection::Workspace,
                 "environment" => HomeSection::Environment,
                 "preferences" => HomeSection::Preferences,
                 "shortcuts" => HomeSection::Shortcuts,

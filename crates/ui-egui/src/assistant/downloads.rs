@@ -157,7 +157,7 @@ impl FerroSchemUi {
             "final_url": file.final_url,
             "requested_by": "assistant",
         });
-        self.open_model_import(&file.file_name, bytes, Some(source));
+        self.open_model_import(&file.file_name, bytes, None, Some(source));
         self.assistant.dismissed_model_downloads.insert(id);
     }
 }

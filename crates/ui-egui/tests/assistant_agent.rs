@@ -4,7 +4,7 @@
 //! up; the real list lives in the assistant crate's data file.
 
 use egui::{Pos2, RawInput, Rect};
-use ferroschem_assistant::acp::{AcpEvent, PermissionChoice};
+use ferroschem_assistant::acp::{AcpEvent, AgentModel, PermissionChoice};
 use ferroschem_assistant::local::{AssistantFound, AssistantState, LocalDetection, Runs};
 use ferroschem_ui_egui::assistant::agent::AgentLine;
 use ferroschem_ui_egui::{FerroSchemUi, PlatformRequest};
@@ -255,5 +255,62 @@ fn the_panel_draws_the_conversation_and_the_start_button() -> TestResult {
     let session = app.assistant.agent.session.as_ref().ok_or("no session")?;
     assert!(session.ended.is_some());
     assert!(app.send_agent_prompt().is_err());
+    Ok(())
+}
+
+#[test]
+fn offered_models_fill_the_provider_and_a_pick_waits_for_the_session() -> TestResult {
+    let offered = |current: &str| AcpEvent::ModelsOffered {
+        current: Some(current.to_owned()),
+        models: ["big", "fast"]
+            .iter()
+            .map(|id| AgentModel {
+                id: (*id).to_owned(),
+                name: id.to_uppercase(),
+            })
+            .collect(),
+    };
+    let saved = |app: &FerroSchemUi| {
+        app.assistant
+            .settings
+            .provider("assistant.helper")
+            .map(|p| (p.models.clone(), p.model.clone()))
+            .unwrap_or_default()
+    };
+    let set_models = |requests: Vec<PlatformRequest>| -> Vec<String> {
+        requests
+            .into_iter()
+            .filter_map(|r| match r {
+                PlatformRequest::AssistantAgentSetModel { model_id } => Some(model_id),
+                _ => None,
+            })
+            .collect()
+    };
+    let mut app = app_with_found_assistant()?;
+    assert!(app.select_ai_provider("assistant.helper"));
+    app.drain_platform_requests();
+
+    // Picked while the session is still opening: kept, and passed on so the
+    // host applies it once the session is open.
+    assert!(app.select_agent_model("fast"));
+    assert_eq!(set_models(app.drain_platform_requests()), ["fast"]);
+    app.handle_agent_events(vec![AcpEvent::SessionReady, offered("big")]);
+    assert_eq!(
+        saved(&app),
+        (vec!["big".to_owned(), "fast".to_owned()], "big".to_owned())
+    );
+    app.handle_agent_events(vec![offered("fast")]);
+    assert_eq!(saved(&app).1, "fast");
+
+    // With the session open, a pick is only asked for; the saved model
+    // changes once the assistant says it switched.
+    assert!(app.select_agent_model("big"));
+    assert_eq!(set_models(app.drain_platform_requests()), ["big"]);
+    assert_eq!(saved(&app).1, "fast");
+
+    // The next start asks for the saved model again.
+    app.end_coding_assistant();
+    assert!(app.start_coding_assistant("helper"));
+    assert_eq!(set_models(app.drain_platform_requests()), ["fast"]);
     Ok(())
 }

@@ -53,6 +53,14 @@ pub(crate) fn show_environment_page(
             ui_state.home_ui.request_missing_check();
         }
         layout.register_rect("home.status.refresh", refresh_resp.rect);
+        if ui_state.env_status.runtime == HostRuntimeKind::Desktop {
+            let paths = ui.small_button("Tool paths...");
+            layout.register_rect("home.status.tool_paths", paths.rect);
+            if paths.clicked() {
+                ui_state.home_section = HomeSection::Preferences;
+                ui_state.home_ui.prefs_category = crate::home::thumbs::PrefsCategory::Tools;
+            }
+        }
 
         if let Some(checked) = ui_state.env_status.last_checked_label.as_deref() {
             ui.label(muted_caption(format!("Host telemetry ({checked})"), theme));

@@ -8,7 +8,20 @@ fn all_themes_apply_distinct_visuals_to_egui_context() {
     for id in UiThemeId::all() {
         let theme = UiTheme::from_id(id);
         theme.apply(&ctx);
-        assert_eq!(ctx.style().visuals.dark_mode, theme.is_dark);
+        let visuals = ctx.style().visuals.clone();
+        assert_eq!(visuals.dark_mode, theme.is_dark);
+        // A hover or focus outline drawn past the widget's rect was cut off by
+        // the panel or scroll area around it.
+        let w = &visuals.widgets;
+        for state in [
+            &w.noninteractive,
+            &w.inactive,
+            &w.hovered,
+            &w.active,
+            &w.open,
+        ] {
+            assert_eq!(state.expansion, 0.0, "{id:?}");
+        }
         assert!(!bases.contains(&theme.surface_base));
         bases.push(theme.surface_base);
     }

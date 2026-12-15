@@ -284,15 +284,54 @@ impl Session {
 
         let rc_buf = rc_override.map(Path::to_path_buf).or_else(|| {
             (!no_rcfile)
-                .then_some(discovered.xschemrc)
+                .then_some(discovered.xschemrc.clone())
                 .flatten()
                 .map(Into::into)
         });
-        let toml_buf = toml_override
-            .map(Path::to_path_buf)
-            .or_else(|| discovered.ferroschem_toml.map(Into::into));
-
+        if toml_override.is_none() {
+            // A found workspace (TOML or YAML, with its local file and any parent that
+            // lists it as a member) loads as a whole, over the `xschemrc` beside it.
+            let workspace_file = discovered
+                .ferroschem_toml
+                .as_ref()
+                .or(discovered.workspace_yaml.as_ref())
+                .or(discovered.local.as_ref());
+            if let Some(file) = workspace_file
+                && let Some(root) = Path::new(file).parent()
+            {
+                self.load_project_files_from_disk(rc_buf.as_deref(), None)?;
+                let loaded = ferroschem_script::load_workspace(&root.to_string_lossy(), &vfs)?;
+                self.install_workspace(loaded);
+                return Ok(());
+            }
+        }
+        let toml_buf = toml_override.map(Path::to_path_buf);
         self.load_project_files_from_disk(rc_buf.as_deref(), toml_buf.as_deref())
+    }
+
+    /// Open the workspace in `dir` (File > Open Workspace, `--workspace <dir>`): reset the
+    /// project config, load the `xschemrc` there if any, then the workspace files. The
+    /// folder need not have a workspace file yet. Tool paths wait for
+    /// [`Session::trust_workspace_tools`].
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn open_workspace(&mut self, dir: &Path) -> Result<Value, EngineError> {
+        let vfs = NativeVfs;
+        let dir = std::fs::canonicalize(dir).map_err(|e| {
+            EngineError::InvalidParams(format!("cannot open the folder {}: {e}", dir.display()))
+        })?;
+        if !dir.is_dir() {
+            return Err(EngineError::InvalidParams(format!(
+                "{} is not a folder",
+                dir.display()
+            )));
+        }
+        let loaded = ferroschem_script::load_workspace(&dir.to_string_lossy(), &vfs)?;
+        self.workspace = None;
+        self.script_runtime.reset();
+        let rc = dir.join("xschemrc");
+        self.load_project_files_from_disk(rc.is_file().then_some(rc.as_path()), None)?;
+        self.install_workspace(loaded);
+        Ok(self.workspace_info())
     }
 
     /// Resolve `libraries.search_paths` from the active project config, checking
