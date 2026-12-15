@@ -7,6 +7,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::ScriptError;
 use crate::config::digital::DigitalConfig;
+use crate::config::sections::{
+    AiChoice, CornerConfig, SessionState, TestbenchConfig, WorkspaceMeta,
+};
 
 /// Canonical, format-independent project configuration (`ferroschem.toml`).
 ///
@@ -16,6 +19,7 @@ use crate::config::digital::DigitalConfig;
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ProjectConfig {
+    pub workspace: WorkspaceMeta,
     pub project: ProjectMeta,
     pub pdk: PdkConfig,
     pub libraries: LibraryConfig,
@@ -23,6 +27,15 @@ pub struct ProjectConfig {
     pub sim: SimConfig,
     pub scripts: ScriptConfig,
     pub digital: DigitalConfig,
+    /// Paths of outside programs by tool key (`ngspice`, `ghdl`, ...), see
+    /// `ferroschem_toolpaths::Tool`.
+    pub tools: BTreeMap<String, String>,
+    pub corners: BTreeMap<String, CornerConfig>,
+    pub testbenches: BTreeMap<String, TestbenchConfig>,
+    pub ai: AiChoice,
+    /// What was open; only the local file keeps it.
+    #[serde(skip_serializing_if = "SessionState::is_empty")]
+    pub session: SessionState,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,6 +50,8 @@ pub struct ProjectMeta {
 pub struct PdkConfig {
     pub name: Option<String>,
     pub root: Option<String>,
+    /// The corner used when a run names none (a key of `[corners]`).
+    pub corner: Option<String>,
     pub vars: BTreeMap<String, String>,
 }
 
@@ -85,8 +100,28 @@ impl ProjectConfig {
             .map_err(|e| ScriptError::Eval(format!("failed to serialize ferroschem.toml: {e}")))
     }
 
-    /// Layer `overlay` on top of `self` (`ferroschem.toml` over `xschemrc`).
+    /// Layer `overlay` on top of `self` (`ferroschem.toml` over `xschemrc`, the local file
+    /// over the shared one, a member's file over its workspace's).
     pub fn merge_overlay(&mut self, overlay: Self) {
+        if overlay.workspace.schema.is_some() {
+            self.workspace.schema = overlay.workspace.schema;
+        }
+        extend_unique(&mut self.workspace.members, overlay.workspace.members);
+        self.tools.extend(overlay.tools);
+        self.corners.extend(overlay.corners);
+        self.testbenches.extend(overlay.testbenches);
+        if overlay.ai.provider.is_some() {
+            self.ai.provider = overlay.ai.provider;
+        }
+        if overlay.ai.model.is_some() {
+            self.ai.model = overlay.ai.model;
+        }
+        if !overlay.session.is_empty() {
+            self.session = overlay.session;
+        }
+        if overlay.pdk.corner.is_some() {
+            self.pdk.corner = overlay.pdk.corner;
+        }
         if overlay.project.name.is_some() {
             self.project.name = overlay.project.name;
         }

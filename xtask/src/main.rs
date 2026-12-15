@@ -17,6 +17,7 @@ const LAYERS: &[(&str, u8)] = &[
     ("core", 0),
     ("files", 0),
     ("layout-view", 0),
+    ("toolpaths", 0),
     ("format", 1),
     ("netlist", 1),
     ("render", 1),

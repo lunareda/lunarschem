@@ -1,0 +1,99 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Typical context window and longest answer (in tokens) for common open-weight model
+# families. FerroSchem uses these only when the provider does not say a model's limits
+# itself and the user has not set them in Preferences > AI.
+#
+# A model matches a family when its name, in lower case with `_`, `:` and spaces turned
+# into `-`, contains one of the family's `match` strings. The first matching family wins,
+# so put the more specific names first (`llama-3.1` before `llama-3`).
+
+[[family]]
+match = ["qwen3-coder"]
+context = 262144
+output = 65536
+
+[[family]]
+match = ["qwen3"]
+context = 40960
+output = 16384
+
+[[family]]
+match = ["qwen2.5-coder", "qwen2.5", "qwq"]
+context = 32768
+output = 8192
+
+[[family]]
+match = ["llama-3.1", "llama-3.2", "llama-3.3", "llama3.1", "llama3.2", "llama3.3", "llama-4", "llama4"]
+context = 131072
+output = 8192
+
+[[family]]
+match = ["llama-3", "llama3", "llama-2", "llama2"]
+context = 8192
+output = 4096
+
+[[family]]
+match = ["gemma-3", "gemma3"]
+context = 131072
+output = 8192
+
+[[family]]
+match = ["gemma-2", "gemma2", "gemma"]
+context = 8192
+output = 4096
+
+[[family]]
+match = ["devstral", "magistral"]
+context = 131072
+output = 16384
+
+[[family]]
+match = ["mistral-small", "mistral-nemo", "mistral-large", "ministral"]
+context = 131072
+output = 8192
+
+[[family]]
+match = ["mistral", "mixtral"]
+context = 32768
+output = 8192
+
+[[family]]
+match = ["deepseek-r1", "deepseek-v3"]
+context = 131072
+output = 32768
+
+[[family]]
+match = ["deepseek-coder"]
+context = 131072
+output = 8192
+
+[[family]]
+match = ["phi-4", "phi4"]
+context = 16384
+output = 4096
+
+[[family]]
+match = ["phi-3", "phi3"]
+context = 131072
+output = 4096
+
+[[family]]
+match = ["gpt-oss"]
+context = 131072
+output = 32768
+
+[[family]]
+match = ["glm-4", "glm4"]
+context = 131072
+output = 16384
+
+[[family]]
+match = ["granite"]
+context = 131072
+output = 8192
+
+[[family]]
+match = ["codestral"]
+context = 32768
+output = 8192

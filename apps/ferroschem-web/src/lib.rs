@@ -22,10 +22,10 @@ pub use commands::{bridge, panel_bridge};
 #[cfg(target_arch = "wasm32")]
 use files::file_io_wasm;
 pub use files::{file_io, library_web};
-pub use persist::storage;
 use persist::storage_schema;
 #[cfg(target_arch = "wasm32")]
 use persist::storage_wasm;
+pub use persist::{chats_web, storage};
 pub use sim::sim_web;
 #[cfg(target_arch = "wasm32")]
 use sim::sim_web_wasm;

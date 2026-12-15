@@ -18,6 +18,7 @@
 //! anything, and the only network address ever planned is `127.0.0.1`.
 
 mod detect;
+mod files;
 
 use serde::Deserialize;
 
@@ -25,9 +26,13 @@ use crate::AssistantError;
 use crate::config::{AssistantConfig, ProviderKind};
 
 pub use detect::{
-    AssistantFound, AssistantState, FoundPaths, LocalDetection, LocalModel,
+    AssistantFound, AssistantState, DETAILS_PROBE_SUFFIX, FoundPaths, LocalDetection, LocalModel,
     MAIN_PROGRAM_KEY_SUFFIX, ProbeAnswer, ProgramLookup, RunnerProbe, RunnerState, RunnerStatus,
-    parse_model_list,
+    parse_model_entries, parse_model_list,
+};
+pub use files::{
+    FolderLookup, FolderModels, MAX_FOLDER_MODELS, MAX_RUNNER_FILE_BYTES, RunnerFileSettings,
+    is_model_folder_name, parse_model_config, parse_runner_settings, parse_runner_settings_from,
 };
 
 /// The data file naming every tool FerroSchem looks for.
@@ -82,13 +87,28 @@ pub struct RunnerSpec {
     /// Operating systems the runner exists on (`macos`, `linux`, `windows`); empty means all.
     #[serde(default)]
     pub platforms: Vec<String>,
+    /// A second path with more about each model (such as its context window).
+    #[serde(default)]
+    pub details_path: Option<String>,
+    /// The runner's JSON settings file; only its port and model folders are read.
+    #[serde(default)]
+    pub settings_file: Option<String>,
+    /// Folders holding one sub-folder per model, used when the settings name none.
+    #[serde(default)]
+    pub model_dirs: Vec<String>,
 }
 
 impl RunnerSpec {
     /// Base URL of the runner, always on the loopback address.
     #[must_use]
     pub fn base_url(&self) -> String {
-        format!("http://{LOOPBACK_HOST}:{}", self.port)
+        self.base_url_at(self.port)
+    }
+
+    /// Base URL of the runner when it serves on `port` instead of its usual one.
+    #[must_use]
+    pub fn base_url_at(&self, port: u16) -> String {
+        format!("http://{LOOPBACK_HOST}:{port}")
     }
 
     /// URL that lists the runner's models.
@@ -100,9 +120,15 @@ impl RunnerSpec {
     /// Chat completions endpoint for [`ProviderKind::OpenAiCompatible`].
     #[must_use]
     pub fn chat_url(&self) -> String {
+        self.chat_url_at(self.port)
+    }
+
+    /// [`Self::chat_url`] when the runner serves on `port`.
+    #[must_use]
+    pub fn chat_url_at(&self, port: u16) -> String {
         format!(
             "{}{}/chat/completions",
-            self.base_url(),
+            self.base_url_at(port),
             self.api_base.trim_end_matches('/')
         )
     }
@@ -193,7 +219,12 @@ impl LocalCatalog {
         let mut ids = std::collections::BTreeSet::new();
         for runner in &catalog.runners {
             let path_ok = |p: &str| p.starts_with('/') && !p.contains("//") && !p.contains('@');
-            if runner.port == 0 || !path_ok(&runner.api_base) || !path_ok(&runner.models_path) {
+            let details_ok = runner.details_path.as_deref().is_none_or(path_ok);
+            if runner.port == 0
+                || !path_ok(&runner.api_base)
+                || !path_ok(&runner.models_path)
+                || !details_ok
+            {
                 return Err(AssistantError::InvalidConfig(format!(
                     "local tools list: runner `{}` needs a port and paths starting with `/`",
                     runner.id

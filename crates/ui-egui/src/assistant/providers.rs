@@ -168,6 +168,15 @@ impl FerroSchemUi {
         self.assistant.key_drafts.remove(id);
         self.platform_requests
             .push(PlatformRequest::AssistantSecretSave { slot, secret });
+        // A runner that asked for its key can now list its models: look again.
+        let is_runner = self
+            .assistant
+            .settings
+            .provider(id)
+            .is_some_and(|p| matches!(p.kind, AiProviderKind::LocalRunner { .. }));
+        if is_runner {
+            self.detect_local_ai_tools();
+        }
     }
 
     /// Delete one provider's API key from the keychain.

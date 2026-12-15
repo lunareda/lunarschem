@@ -20,6 +20,8 @@ pub(crate) mod shortcuts;
 pub mod startup;
 pub mod tabs;
 pub mod types;
+pub mod workspace_session;
+pub mod workspace_ui;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -195,6 +197,8 @@ pub struct FerroSchemUi {
     pub home_menu_collapsed: bool,
     pub persistence_status: Option<PersistenceStatus>,
     pub env_status: HostEnvironmentStatus,
+    /// The window's workspace, tool paths from Preferences, and trusted workspaces.
+    pub workspace_ui: workspace_ui::WorkspaceUi,
     pub(crate) home_ui: HomeUiState,
     /// Every message shown to the user.
     pub toasts: ToastStack,
@@ -360,6 +364,7 @@ impl FerroSchemUi {
             home_menu_collapsed: false,
             persistence_status: None,
             env_status: HostEnvironmentStatus::desktop_initial(),
+            workspace_ui: workspace_ui::WorkspaceUi::default(),
             home_ui: HomeUiState::default(),
             toasts: ToastStack::default(),
             last_layout: ShellLayoutSnapshot::default(),

@@ -62,6 +62,18 @@ pub(crate) trait FileDialogProvider {
     fn pick_open_model_file(&self) -> Option<PathBuf> {
         None
     }
+    /// A folder to open as a workspace.
+    fn pick_workspace_folder(&self) -> Option<PathBuf> {
+        None
+    }
+    /// The program (or, for a folder tool, the folder) to use for `tool`.
+    fn pick_tool_path(&self, _tool: ferroschem_toolpaths::Tool) -> Option<PathBuf> {
+        None
+    }
+    /// Where to save a chat exported as Markdown.
+    fn pick_save_markdown(&self, _suggested_name: &str) -> Option<PathBuf> {
+        None
+    }
 }
 
 /// Production desktop file-picker implementation backed by `rfd` (MIT).
@@ -197,6 +209,28 @@ impl FileDialogProvider for NativeFileDialogs {
             .add_filter("All files", &["*"])
             .pick_file()
     }
+
+    fn pick_workspace_folder(&self) -> Option<PathBuf> {
+        rfd::FileDialog::new()
+            .set_title("Open Workspace Folder")
+            .pick_folder()
+    }
+
+    fn pick_tool_path(&self, tool: ferroschem_toolpaths::Tool) -> Option<PathBuf> {
+        let dialog = rfd::FileDialog::new().set_title(format!("Choose {}", tool.label()));
+        match tool.kind() {
+            ferroschem_toolpaths::ToolKind::Folder => dialog.pick_folder(),
+            ferroschem_toolpaths::ToolKind::Program => dialog.pick_file(),
+        }
+    }
+
+    fn pick_save_markdown(&self, suggested_name: &str) -> Option<PathBuf> {
+        rfd::FileDialog::new()
+            .set_title("Export Chat")
+            .set_file_name(suggested_name)
+            .add_filter("Markdown", &["md"])
+            .save_file()
+    }
 }
 
 /// Files the Digital panel opens.
@@ -205,6 +239,8 @@ const HDL_EXTENSIONS: &[&str] = &["v", "sv", "vh", "svh", "vhd", "vhdl"];
 mod design_files;
 pub(crate) mod hdl_files;
 pub(crate) mod model_files;
+pub(crate) mod workspace_files;
+pub(crate) mod workspace_watch;
 pub(crate) use design_files::{
     autoload_referenced_symbols, autoload_subcircuit_sheets, read_bounded_utf8,
 };
@@ -264,6 +300,8 @@ pub(crate) fn load_file_into_ui(
     {
         ui.report_error(format!("project config warning: {err}"));
     }
+    // A workspace found above the file: use its tool paths if trusted, or ask.
+    ui.check_workspace_trust();
 
     let search_dirs = design_search_dirs(ui, path, lib_dirs);
     ui.session.set_include_dirs(
@@ -456,6 +494,12 @@ pub(crate) fn process_platform_requests_with_env(
                 }
                 Ok(())
             }
+            PlatformRequest::AssistantAgentSetModel { model_id } => {
+                if let Err(err) = assistant_host.agent_set_model(&model_id) {
+                    ui.handle_agent_events(vec![AcpEvent::ModelSwitchFailed(err)]);
+                }
+                Ok(())
+            }
             PlatformRequest::AssistantAgentCancel => {
                 assistant_host.agent_cancel();
                 Ok(())
@@ -471,6 +515,17 @@ pub(crate) fn process_platform_requests_with_env(
                 assistant_host.stop_agent();
                 Ok(())
             }
+            PlatformRequest::ChatStore(request) => {
+                crate::hosts::chat_host::handle_chat_request(ui, request);
+                Ok(())
+            }
+            PlatformRequest::ExportChatMarkdown {
+                suggested_name,
+                text,
+            } => match dialogs.pick_save_markdown(&suggested_name) {
+                Some(path) => write_output_file(&path, text.as_bytes()),
+                None => Ok(()),
+            },
             PlatformRequest::AssistantSecretLoad { slot } => {
                 match assistant_host.load_secret(&slot) {
                     Ok(secret) => ui.set_assistant_secret_loaded(&slot, secret),
@@ -672,7 +727,31 @@ pub(crate) fn process_platform_requests_with_env(
                 python_host.cancel(run_id);
                 Ok(())
             }
+            PlatformRequest::OpenWorkspaceDialog => match dialogs.pick_workspace_folder() {
+                Some(dir) => workspace_files::open_workspace(ui, &dir, lib_dirs),
+                None => Ok(()),
+            },
+            PlatformRequest::OpenWorkspace { root } => {
+                workspace_files::open_recent_workspace(ui, &root, lib_dirs)
+            }
+            PlatformRequest::SearchWorkspace { root, query } => {
+                workspace_files::search_workspace(ui, &root, &query);
+                Ok(())
+            }
+            PlatformRequest::SaveWorkspaceSession { root, state } => {
+                workspace_files::save_session(&root, &state)
+            }
+            PlatformRequest::BrowseToolPath { tool } => {
+                workspace_files::browse_tool_path(ui, &tool, |t| dialogs.pick_tool_path(t))
+            }
+            PlatformRequest::SaveWorkspaceSetting {
+                root,
+                key,
+                value,
+                local,
+            } => workspace_files::save_setting(ui, &root, &key, value.as_deref(), local),
             PlatformRequest::RefreshEnvironmentStatus => {
+                workspace_files::apply_tool_overrides(ui);
                 if let Some(probe) = env_probe {
                     probe.trigger_probe(DesktopProbeConfig::from_paths(
                         control_discovery,

@@ -14,7 +14,7 @@ use ferroschem_ui_egui::app::startup::StartupLayout;
 use ferroschem_ui_egui::{
     CodeFontFamily, DEFAULT_CODE_FONT_SIZE, DEFAULT_UI_FONT_SIZE, FerroSchemUi, NavigationPreset,
     RecentDocEntry, SavedLayout, TYPOGRAPHY_VERSION, UiFontFamily, UiThemeId, WaveformView,
-    migrate_typography,
+    WorkspacePrefs, migrate_typography,
 };
 use serde_json::{Value, json};
 
@@ -33,6 +33,8 @@ pub struct DesktopPreferences {
     pub show_ai_features: bool,
     /// Providers from Preferences > AI. Keys are never part of it.
     pub ai: AiSettings,
+    /// Delete saved chats older than this many days; `None` keeps them all.
+    pub chat_retention_days: Option<u32>,
     pub auto_fit_on_sim: bool,
     pub empty_canvas_hint: bool,
     pub status_bar: bool,
@@ -52,6 +54,8 @@ pub struct DesktopPreferences {
     pub recent: Vec<RecentDocEntry>,
     /// Saved waveform views per design path; a damaged view costs that view only.
     pub waveform_views: BTreeMap<String, WaveformView>,
+    /// Recent and trusted workspaces, and tool paths from Preferences > Tools.
+    pub workspaces: WorkspacePrefs,
 }
 
 impl Default for DesktopPreferences {
@@ -63,6 +67,7 @@ impl Default for DesktopPreferences {
             scroll_zooms: true,
             show_ai_features: false,
             ai: AiSettings::default(),
+            chat_retention_days: None,
             auto_fit_on_sim: true,
             empty_canvas_hint: true,
             status_bar: false,
@@ -78,6 +83,7 @@ impl Default for DesktopPreferences {
             layout: None,
             recent: Vec::new(),
             waveform_views: BTreeMap::new(),
+            workspaces: WorkspacePrefs::default(),
         }
     }
 }
@@ -94,6 +100,7 @@ impl DesktopPreferences {
             scroll_zooms: ui.navigation.scroll_zooms,
             show_ai_features: ui.show_ai_features,
             ai: ui.assistant.settings.clone(),
+            chat_retention_days: ui.assistant.history.retention_days,
             auto_fit_on_sim: ui.auto_fit_on_sim,
             empty_canvas_hint: ui.empty_canvas_hint,
             status_bar: ui.status_bar,
@@ -109,6 +116,7 @@ impl DesktopPreferences {
             layout: Some(ui.saved_layout()),
             recent: ui.recent_docs.clone(),
             waveform_views: ui.waveform_views.clone(),
+            workspaces: ui.workspace_ui.prefs.clone(),
         }
     }
 
@@ -124,6 +132,7 @@ impl DesktopPreferences {
         ui.navigation.scroll_zooms = self.scroll_zooms;
         ui.set_show_ai_features(self.show_ai_features);
         ui.set_ai_settings(self.ai.clone());
+        ui.set_chat_retention_days(self.chat_retention_days);
         ui.auto_fit_on_sim = self.auto_fit_on_sim;
         ui.empty_canvas_hint = self.empty_canvas_hint;
         ui.status_bar = self.status_bar;
@@ -149,6 +158,7 @@ impl DesktopPreferences {
             ui.set_recent_docs(self.recent.clone());
         }
         ui.waveform_views.clone_from(&self.waveform_views);
+        ui.workspace_ui.prefs.clone_from(&self.workspaces);
     }
 
     /// Encode as formatted JSON.
@@ -162,6 +172,7 @@ impl DesktopPreferences {
             "scroll_zooms": self.scroll_zooms,
             "show_ai_features": self.show_ai_features,
             "ai": serde_json::to_value(&self.ai).unwrap_or(Value::Null),
+            "chat_retention_days": self.chat_retention_days,
             "auto_fit_on_sim": self.auto_fit_on_sim,
             "empty_canvas_hint": self.empty_canvas_hint,
             "status_bar": self.status_bar,
@@ -178,6 +189,7 @@ impl DesktopPreferences {
             "layout": self.layout,
             "recent": self.recent,
             "waveform_views": self.waveform_views,
+            "workspaces": self.workspaces,
         })
     }
 
@@ -207,6 +219,10 @@ impl DesktopPreferences {
             .cloned()
             .and_then(|v| serde_json::from_value(v).ok())
             .unwrap_or_default();
+        prefs.chat_retention_days = obj
+            .get("chat_retention_days")
+            .and_then(Value::as_u64)
+            .and_then(|d| u32::try_from(d).ok());
         if let Some(b) = obj.get("auto_fit_on_sim").and_then(Value::as_bool) {
             prefs.auto_fit_on_sim = b;
         }
@@ -262,6 +278,12 @@ impl DesktopPreferences {
             .filter_map(|entry| serde_json::from_value(entry.clone()).ok())
             .collect();
         prefs.waveform_views = WaveformView::map_from_value(obj.get("waveform_views"));
+        // A damaged workspace list costs only itself.
+        prefs.workspaces = obj
+            .get("workspaces")
+            .cloned()
+            .and_then(|v| serde_json::from_value(v).ok())
+            .unwrap_or_default();
         Some(prefs)
     }
 

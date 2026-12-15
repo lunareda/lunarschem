@@ -22,6 +22,7 @@ pub fn command_catalog() -> Vec<CommandMeta> {
     all.extend(crate::layout::catalog());
     all.extend(crate::verify::catalog());
     all.extend(crate::simulation::hdl::catalog());
+    all.extend(crate::workspace::catalog());
     all
 }
 
@@ -1972,6 +1973,9 @@ impl Session {
             | "hdl.sim.status"
             | "hdl.symbol.generate" => true,
             "hdl.lint" | "hdl.sim.run" => !self.hdl_backends.is_empty(),
+            id if id.starts_with("workspace.") || id.starts_with("tools.") => {
+                self.workspace_enabled(id)
+            }
             _ => false,
         }
     }

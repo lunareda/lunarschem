@@ -5,15 +5,17 @@
 //! and `tclsh` on a background worker thread (startup + user-triggered Refresh),
 //! waking `egui::Context` when complete so frames never block on subprocess I/O.
 
-use std::env;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Mutex, Once, mpsc};
 use std::thread;
 
 use ferroschem_sim::{NativeNgspiceBackend, OpenVafCompiler, XspiceCmConfig};
-use ferroschem_ui_egui::{FerroSchemUi, HostEnvironmentStatus, HostRuntimeKind, ToolProbeStatus};
+use ferroschem_toolpaths::Tool;
+use ferroschem_ui_egui::{
+    FerroSchemUi, HostEnvironmentStatus, HostRuntimeKind, ToolPathRow, ToolProbeStatus,
+};
 
 #[derive(Debug, Clone)]
 pub(crate) struct DesktopProbeConfig {
@@ -106,6 +108,10 @@ impl DesktopEnvProbeHost {
 }
 
 pub(crate) fn collect_desktop_environment(cfg: &DesktopProbeConfig) -> HostEnvironmentStatus {
+    // The login shell's PATH, once, here off the interface thread: an app started from the
+    // Dock or a desktop menu does not get the PATH a terminal has.
+    static SEARCH_DIRS: Once = Once::new();
+    SEARCH_DIRS.call_once(ferroschem_toolpaths::init_search_dirs);
     let ngspice = match NativeNgspiceBackend::default().probe_version() {
         Ok(ver) => ToolProbeStatus::Ready { detail: ver },
         Err(_) => ToolProbeStatus::Unavailable {
@@ -132,18 +138,17 @@ pub(crate) fn collect_desktop_environment(cfg: &DesktopProbeConfig) -> HostEnvir
 
     let digital_sims = digital_simulators();
 
-    let tcl_runtime = match find_executable("tclsh") {
-        Some(path) => ToolProbeStatus::Ready {
-            detail: format!("Built-in sandbox + native {}", path.display()),
+    let tcl_runtime = match ferroschem_toolpaths::resolve(Tool::Tclsh).filter(|r| r.path.is_file())
+    {
+        Some(found) => ToolProbeStatus::Ready {
+            detail: format!("Built-in sandbox + native {}", found.path.display()),
         },
         None => ToolProbeStatus::Ready {
             detail: "Built-in Tcl sandbox (xschemrc / tcleval)".to_owned(),
         },
     };
 
-    let python_bin = env::var_os("FERROSCHEM_PYTHON_BIN")
-        .filter(|v| !v.is_empty())
-        .map_or_else(|| PathBuf::from("python3"), PathBuf::from);
+    let python_bin = ferroschem_toolpaths::program(Tool::Python);
     let python_runtime = probe_first_line(&python_bin, &["--version"]).map_or_else(
         || ToolProbeStatus::Unavailable {
             detail: format!("`{}` not found on PATH", python_bin.display()),
@@ -178,9 +183,28 @@ pub(crate) fn collect_desktop_environment(cfg: &DesktopProbeConfig) -> HostEnvir
         storage_sync: ToolProbeStatus::Ready {
             detail: cfg.storage_detail.clone(),
         },
+        tools: tool_rows(),
         probing: false,
         last_checked_label: Some(cfg.reason_label.clone()),
     }
+}
+
+/// Every tool in the lookup, for Preferences > Tools.
+fn tool_rows() -> Vec<ToolPathRow> {
+    Tool::ALL
+        .iter()
+        .map(|&tool| {
+            let status = ferroschem_toolpaths::status(tool, true);
+            ToolPathRow {
+                key: tool.key().to_owned(),
+                label: tool.label().to_owned(),
+                found: status.found,
+                path: status.resolved.path.to_string_lossy().into_owned(),
+                source: status.resolved.source.label().to_owned(),
+                version: status.version.map(|v| truncate_detail(&v)),
+            }
+        })
+        .collect()
 }
 
 /// The digital simulators found, with their versions; ready when one is.
@@ -253,37 +277,9 @@ fn truncate_detail(s: &str) -> String {
     out
 }
 
+/// `name` on `PATH`, then in the login shell's PATH and the usual install folders.
 pub(crate) fn find_executable(name: &str) -> Option<PathBuf> {
-    let candidate = Path::new(name);
-    if candidate.components().count() > 1 {
-        return is_executable_file(candidate).then(|| candidate.to_path_buf());
-    }
-    let path_var = env::var_os("PATH")?;
-    for dir in env::split_paths(&path_var) {
-        let full = dir.join(name);
-        if is_executable_file(&full) {
-            return Some(full);
-        }
-    }
-    None
-}
-
-fn is_executable_file(path: &Path) -> bool {
-    let Ok(meta) = path.metadata() else {
-        return false;
-    };
-    if !meta.is_file() {
-        return false;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        meta.permissions().mode() & 0o111 != 0
-    }
-    #[cfg(not(unix))]
-    {
-        true
-    }
+    ferroschem_toolpaths::find_program(name, &ferroschem_toolpaths::extra_dirs())
 }
 
 #[cfg(test)]

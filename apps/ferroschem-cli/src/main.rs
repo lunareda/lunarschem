@@ -16,6 +16,7 @@ mod control;
 mod design;
 mod flags;
 mod simulate;
+mod workspace;
 
 use checks::{layout_cmd, lvs_cmd, pex_cmd, verify_cmd};
 use control::{connect, exec, mcp, rpc};
@@ -29,7 +30,11 @@ use ferroschem_engine::Session;
 use serde_json::Value;
 
 fn main() -> ExitCode {
-    let args: Vec<String> = env::args().skip(1).collect();
+    let mut args: Vec<String> = env::args().skip(1).collect();
+    if let Err(err) = workspace::globals::take(&mut args) {
+        eprintln!("error: {err}");
+        return ExitCode::FAILURE;
+    }
     match args.first().map(String::as_str) {
         None => {
             let mut session = Session::new();
@@ -64,7 +69,13 @@ fn main() -> ExitCode {
         Some("pex") => pex_cmd::run_pex(args.get(1..).unwrap_or(&[])),
         Some("drc") => verify_cmd::run_drc(args.get(1..).unwrap_or(&[])),
         Some("hdl") => hdl_cmd::run_hdl(args.get(1..).unwrap_or(&[])),
+        Some("lib") if args.get(1).is_some_and(|a| a == "add") => {
+            run_subcommand(workspace::run_lib_add(args.get(2..).unwrap_or(&[])))
+        }
         Some("lib") => run_subcommand(lib_cmd::run_lib(args.get(1..).unwrap_or(&[]))),
+        Some(cmd) if workspace::COMMANDS.contains(&cmd) => {
+            workspace::run(cmd, args.get(1..).unwrap_or(&[]))
+        }
         Some("--help" | "-h" | "help") => {
             print_usage();
             ExitCode::SUCCESS
@@ -109,6 +120,24 @@ pub(crate) fn print_usage() {
          ferroschem-cli hdl sources [<pattern>]... [--project <dir>] [--source <pattern>]... [--include <dir>]... [--define <name=value>]... [--json]\n  \
          ferroschem-cli hdl lint|sim [<pattern>]... [--project <dir>] [--source <pattern>]... [--include <dir>]... [--data <pattern>]... [--define <name=value>]... [--simulator icarus|verilator|ghdl] [--top <name>] [--standard 2001|2005|2012] [--vhdl-standard 93|02|08] [--dump fst|vcd] [--end <secs>] [--timeout <secs>] [--max-dump-bytes <N>] [--schematic <file.sch>] [--trusted] [--log <file>] [--json]\n  \
          ferroschem-cli hdl symbol --module <name> [<pattern>]... [--project <dir>] [--source <pattern>]... [--include <dir>]... [--out <file.fsym>] [--force] [--json]\n  \
-         ferroschem-cli lib <list|search <query>|inspect <id>> [--lib <dir>]... [--library <name>] [--category <cat>] [--kind <project|pdk|user|builtin>] [--limit <N>] [--png <out.png>] [--palette <preset>] [--json]"
+         ferroschem-cli lib <list|search <query>|inspect <id>> [--lib <dir>]... [--library <name>] [--category <cat>] [--kind <project|pdk|user|builtin>] [--limit <N>] [--png <out.png>] [--palette <preset>] [--json]\n\n\
+         workspace:\n  \
+         ferroschem-cli new <dir> [--name <name>] [--pdk <name>] [--yaml] [--no-ci] [--no-hooks] [--no-git]\n  \
+         ferroschem-cli init [<dir>] [--name <name>] [--yaml] [--force]\n  \
+         ferroschem-cli check [--json]\n  \
+         ferroschem-cli doctor [--json] [--fix [--yes]]\n  \
+         ferroschem-cli tools [--versions] [--json]\n  \
+         ferroschem-cli config <list | get <key> | set <key> <value> | unset <key>> [--local] [--json]\n  \
+         ferroschem-cli pdk use <name> [--corner <corner>] [--root <dir>] [--local]\n  \
+         ferroschem-cli lib add <dir> [--local]\n  \
+         ferroschem-cli list [--json]\n  \
+         ferroschem-cli test [<testbench>]... [--corner <name>] [--json]\n  \
+         ferroschem-cli clean [--dry-run] [--hdl-cache]\n  \
+         ferroschem-cli lock [--check]\n  \
+         ferroschem-cli watch [check|test] [--interval <secs>]\n  \
+         ferroschem-cli completions <bash|zsh|fish>\n\n\
+         global flags (any subcommand):\n  \
+         --workspace <dir>       use this workspace instead of the one found from the input\n  \
+         --tool <name>=<path>    use this program or folder for one run (ngspice, ghdl, pdk_root, ...)"
     );
 }

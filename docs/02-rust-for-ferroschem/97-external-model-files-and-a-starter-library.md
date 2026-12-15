@@ -1,9 +1,9 @@
-# Chapter 95: External Model Files and a Starter Library
+# Chapter 97: External Model Files and a Starter Library
 
 This chapter follows a third-party SPICE model file from the moment the user picks it to a part on
 the sheet, and then shows how the same code builds FerroSchem's own starter library at start-up.
 The concepts behind it are in [EDA chapter 7](../01-eda-and-xschem/07-external-component-models.md);
-the decisions are in [ADR 0026](../../plan/adr/0026-external-component-models.md).
+the decisions are in [ADR 0027](../../plan/adr/0027-external-component-models.md).
 
 ## Text in, text out
 

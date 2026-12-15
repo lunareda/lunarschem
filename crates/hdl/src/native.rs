@@ -72,11 +72,11 @@ pub fn skip_live_check(reason: &str, required: bool) -> Result<(), HdlError> {
     Ok(())
 }
 
-/// The program named by environment variable `var`, else `name` on `PATH`.
-pub(crate) fn program(var: &str, name: &str) -> PathBuf {
-    std::env::var_os(var)
-        .filter(|v| !v.is_empty())
-        .map_or_else(|| PathBuf::from(name), PathBuf::from)
+/// The program to start for `tool`, from the shared tool lookup: the command line, the local
+/// and shared workspace files, Preferences, its `*_BIN` variable, then `PATH` and the usual
+/// install folders.
+pub(crate) fn program(tool: ferroschem_toolpaths::Tool) -> PathBuf {
+    ferroschem_toolpaths::program(tool)
 }
 
 /// Run `program args` briefly and return the first line of its output that `pick` accepts.

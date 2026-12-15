@@ -1,4 +1,4 @@
-# ADR 0026: External component models and a starter library
+# ADR 0027: External component models and a starter library
 
 Status: Accepted (2026-12-14). Part 2 of the external library plan.
 

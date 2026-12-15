@@ -171,3 +171,122 @@ fn assistant_needs_its_adapter_and_model_lists_are_bounded()
     assert_eq!(parse_model_list("not json"), None);
     Ok(())
 }
+
+#[test]
+fn model_lists_carry_limits_and_runners_fill_gaps_from_details_and_folders()
+-> Result<(), Box<dyn std::error::Error>> {
+    use ferroschem_assistant::ModelLimits;
+    use ferroschem_assistant::local::{FolderModels, parse_model_entries};
+
+    // The limit fields runners use, and embedding models left out.
+    let entries = parse_model_entries(
+        r#"{"data":[
+            {"id":"a","max_model_len":32768},
+            {"id":"b","meta":{"n_ctx_train":8192},"max_output_tokens":1024},
+            {"id":"c","type":"embeddings","max_context_length":512},
+            {"id":"d","context_length":99999999999}
+        ]}"#,
+    )
+    .ok_or("not a model list")?;
+    let got: Vec<(&str, Option<u32>, Option<u32>)> = entries
+        .iter()
+        .map(|(id, l)| (id.as_str(), l.context_window, l.max_output))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("a", Some(32768), None),
+            ("b", Some(8192), Some(1024)),
+            ("d", None, None)
+        ]
+    );
+
+    // Details path and model folders fill in what the list left out, and a
+    // runner whose settings name another port is probed and reached there.
+    let catalog = LocalCatalog::parse(&format!(
+        "{DEMO}\n[[runner]]\nid = \"deep\"\nname = \"Deep\"\nport = 4300\napi_base = \"/v1\"\n\
+         models_path = \"/v1/models\"\ndetails_path = \"/v0/models\"\nmodel_dirs = [\"~/m\"]\n"
+    ))?;
+    let mut folders = BTreeMap::new();
+    folders.insert(
+        "deep".to_owned(),
+        FolderModels {
+            port: Some(4321),
+            models: vec![(
+                "big".to_owned(),
+                ModelLimits {
+                    context_window: Some(65536),
+                    max_output: None,
+                },
+            )],
+        },
+    );
+    let probes = catalog.runner_probes_at("linux", &folders);
+    let urls: Vec<&str> = probes.iter().map(|p| p.url.as_str()).collect();
+    assert!(urls.contains(&"http://127.0.0.1:4321/v1/models"));
+    assert!(urls.contains(&"http://127.0.0.1:4321/v0/models"));
+
+    let mut answers = BTreeMap::new();
+    answers.insert(
+        "deep".to_owned(),
+        answered(200, r#"{"data":[{"id":"pub/big"},{"id":"small"}]}"#),
+    );
+    answers.insert(
+        "deep#details".to_owned(),
+        answered(
+            200,
+            r#"{"data":[{"id":"small","loaded_context_length":4096}]}"#,
+        ),
+    );
+    let result = catalog.assemble_with("linux", &answers, &FoundPaths::new(), &folders);
+    let deep = result
+        .runners
+        .iter()
+        .find(|r| r.id == "deep")
+        .ok_or("no runner")?;
+    assert_eq!(deep.endpoint, "http://127.0.0.1:4321/v1/chat/completions");
+    let limits: Vec<Option<u32>> = deep
+        .models
+        .iter()
+        .map(|m| m.limits.context_window)
+        .collect();
+    assert_eq!(limits, [Some(65536), Some(4096)]);
+
+    // Asking for a key: the folder models are listed, still marked as needing it.
+    answers.insert("deep".to_owned(), answered(401, "{}"));
+    let result = catalog.assemble_with("linux", &answers, &FoundPaths::new(), &folders);
+    let deep = result
+        .runners
+        .iter()
+        .find(|r| r.id == "deep")
+        .ok_or("no runner")?;
+    assert_eq!(deep.status, RunnerStatus::NeedsKey);
+    assert_eq!(deep.models.first().map(|m| m.id.as_str()), Some("big"));
+    Ok(())
+}
+
+#[test]
+fn a_runner_settings_file_gives_only_its_port_and_folders() {
+    use ferroschem_assistant::local::parse_runner_settings;
+
+    const FAKE_KEY: &str = "sk-FAKE-canary-0451";
+    let text = format!(
+        r#"{{"server":{{"port":8123,"api_key":"{FAKE_KEY}"}},
+            "model":{{"model_dirs":["~/models","/Volumes/ext/models"]}},
+            "auth":{{"api_key":"{FAKE_KEY}"}},
+            "huggingface":{{"token":"{FAKE_KEY}"}}}}"#
+    );
+    let settings = parse_runner_settings(&text);
+    let kept = format!("{settings:?}");
+    assert!(!kept.contains(FAKE_KEY), "{kept}");
+    let settings = settings.unwrap_or_default();
+    assert_eq!(settings.port, Some(8123));
+    assert_eq!(settings.model_dirs, ["~/models", "/Volumes/ext/models"]);
+
+    // A broken file gives nothing at all, never a message quoting it.
+    let broken = format!(r#"{{"auth":{{"api_key":"{FAKE_KEY}"#);
+    assert_eq!(parse_runner_settings(&broken), None);
+    // The old single-folder key still works.
+    let old = parse_runner_settings(r#"{"model":{"model_dir":"/m"}}"#).unwrap_or_default();
+    assert_eq!(old.model_dirs, ["/m"]);
+}

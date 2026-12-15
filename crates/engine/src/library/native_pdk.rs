@@ -35,9 +35,8 @@ impl NativeLibraryProvider {
     /// Discover open-source PDKs (`$PDK_ROOT`), `$XSCHEM_LIBRARY_PATH`, and `extra_dirs`.
     #[must_use]
     pub fn discover(extra_dirs: &[PathBuf]) -> Self {
-        let pdk_root = env::var_os("PDK_ROOT")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from);
+        let pdk_root =
+            ferroschem_toolpaths::resolve(ferroschem_toolpaths::Tool::PdkRoot).map(|r| r.path);
         let xschem_path = env::var("XSCHEM_LIBRARY_PATH").ok();
         Self::discover_with_env(pdk_root.as_deref(), xschem_path.as_deref(), extra_dirs)
     }

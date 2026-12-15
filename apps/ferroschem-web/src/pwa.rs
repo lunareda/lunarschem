@@ -166,6 +166,7 @@ pub fn derive_web_environment_status(
             detail: "Browser JS bridge (window.ferroschem)".to_owned(),
         },
         storage_sync,
+        tools: Vec::new(),
         probing,
         last_checked_label: Some(if online {
             "Browser live".to_owned()
