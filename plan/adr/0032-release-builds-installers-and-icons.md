@@ -18,9 +18,10 @@ that is not the FerroSchem mark the FerroEDA site uses, and the desktop windows 
    - Web job: ngspice for the browser in the Emscripten container, then `cargo xtask web
      --release`.
    - On a tag: a **draft** GitHub release with every file and `SHA256SUMS`, published by hand
-     after a look, and the web app on GitHub Pages. A run by hand, or a pushed change to the
-     workflow, the installer settings or the icon code, builds everything as run artifacts
-     only.
+     after a look, and the web app on GitHub Pages. A run by hand builds the chosen platforms
+     (all, one desktop platform, or the web app) as run artifacts only; branch pushes do not
+     start it, so fixing one platform does not rebuild the others. A newer run for the same
+     branch and choice cancels the older one.
 3. **Installers (owner, 2026-12-15)**:
    - macOS: `.dmg` for each architecture.
    - Windows: `.msi`, plus a portable `.zip`.
