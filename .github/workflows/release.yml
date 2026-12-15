@@ -1,0 +1,241 @@
+# Release builds (ADR 0032): installers for the desktop app and CLI on macOS, Windows and Linux,
+# and the web app.
+#
+# - Run by hand (Actions > release > Run workflow), or pushed changes to this file, the
+#   installer settings or the icon code on any branch: builds everything and keeps it as the
+#   run's artifacts, to try the installers before a release.
+# - A pushed tag `v<version>` (the workspace version in Cargo.toml): the same builds, then a
+#   draft GitHub release with every file and SHA256SUMS, and the web app on GitHub Pages.
+#   The draft is published by hand after a look.
+#
+# Installers are not signed yet (owner's decision, 2026-12-15); signing is added with its
+# secrets later (ADR 0032).
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+    # Path filters apply to branch pushes only; a tag push always runs.
+    branches: ["**"]
+    paths:
+      - ".github/workflows/release.yml"
+      - "apps/ferroschem-desktop/Cargo.toml"
+      - "xtask/src/icons.rs"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  CARGO_PACKAGER_VERSION: "0.11.8"
+  WASM_BINDGEN_VERSION: "0.2.130"
+
+jobs:
+  desktop:
+    name: desktop (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos-arm64
+            os: macos-14
+            target: aarch64-apple-darwin
+            formats: app,dmg
+          - name: macos-x64
+            os: macos-14
+            target: x86_64-apple-darwin
+            formats: app,dmg
+          - name: windows-x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            formats: wix
+          - name: linux-x64
+            # The oldest supported runner, so the binaries run on older glibc too.
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            formats: deb,appimage
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal -t ${{ matrix.target }}
+          rustup default stable
+
+      # FerroWave is a private repository until it goes public with FerroSchem.
+      - name: Access to FerroWave
+        env:
+          TOKEN: ${{ secrets.FERROWAVE_READ_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::Add a FERROWAVE_READ_TOKEN secret with read access to ferro-eda/ferrowave"
+            exit 1
+          fi
+          git config --global \
+            url."https://x-access-token:${TOKEN}@github.com/ferro-eda/ferrowave".insteadOf \
+            "https://github.com/ferro-eda/ferrowave"
+
+      - name: Linux build and AppImage tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libxkbcommon-dev libfuse2 file
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: release-cargo-${{ matrix.name }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: release-cargo-${{ matrix.name }}-
+
+      - name: Build the desktop app and CLI
+        run: >
+          cargo build --release --locked --target ${{ matrix.target }}
+          -p ferroschem-desktop -p ferroschem-cli
+
+      - name: Icons
+        run: cargo xtask icons --no-window
+
+      - name: Install cargo-packager
+        run: cargo install --locked cargo-packager --version "$CARGO_PACKAGER_VERSION"
+
+      - name: Installers
+        run: >
+          cargo packager --release --target ${{ matrix.target }}
+          -p ferroschem-desktop --formats ${{ matrix.formats }} --out-dir dist/packages
+
+      - name: Portable archive
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          name="FerroSchem_${version}_${{ matrix.name }}"
+          bin=target/${{ matrix.target }}/release
+          mkdir -p "dist/$name" dist/upload
+          cp LICENSE NOTICE README.md "dist/$name/"
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            cp "$bin/ferroschem-desktop.exe" "$bin/ferroschem-cli.exe" "dist/$name/"
+            (cd dist && 7z a -tzip "upload/$name.zip" "$name" > /dev/null)
+          else
+            cp "$bin/ferroschem-desktop" "$bin/ferroschem-cli" "dist/$name/"
+            tar -C dist -czf "dist/upload/$name.tar.gz" "$name"
+          fi
+
+      - name: Collect installers
+        run: |
+          find dist/packages -maxdepth 2 -type f \
+            \( -name '*.dmg' -o -name '*.msi' -o -name '*.deb' -o -name '*.AppImage' \) \
+            -exec cp {} dist/upload/ \;
+          ls -la dist/upload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.name }}
+          path: dist/upload/*
+          if-no-files-found: error
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal -t wasm32-unknown-unknown
+          rustup default stable
+
+      - name: Access to FerroWave
+        env:
+          TOKEN: ${{ secrets.FERROWAVE_READ_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::Add a FERROWAVE_READ_TOKEN secret with read access to ferro-eda/ferrowave"
+            exit 1
+          fi
+          git config --global \
+            url."https://x-access-token:${TOKEN}@github.com/ferro-eda/ferrowave".insteadOf \
+            "https://github.com/ferro-eda/ferrowave"
+
+      - name: Install wasm-bindgen
+        run: cargo install --locked wasm-bindgen-cli --version "$WASM_BINDGEN_VERSION"
+
+      # ngspice compiled to WebAssembly in the Emscripten container.
+      - name: ngspice for the browser
+        run: cargo xtask ngspice-wasm --docker
+
+      - name: Web app
+        run: cargo xtask web --release
+
+      - name: Archive
+        run: |
+          mkdir -p upload
+          tar -C apps/ferroschem-web -czf upload/FerroSchem_web.tar.gz dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: upload/*
+          if-no-files-found: error
+
+      - uses: actions/upload-pages-artifact@v3
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          path: apps/ferroschem-web/dist
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [desktop, web]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The tag matches the version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match the workspace version ${version}"
+            exit 1
+          fi
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd artifacts
+          sha256sum * > SHA256SUMS
+          notes=""
+          if [ -f ../CHANGELOG.md ]; then notes="--notes-file ../CHANGELOG.md"; fi
+          gh release create "${GITHUB_REF_NAME}" --draft --verify-tag \
+            --title "FerroSchem ${GITHUB_REF_NAME#v}" $notes ./*
+
+  pages:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [web]
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

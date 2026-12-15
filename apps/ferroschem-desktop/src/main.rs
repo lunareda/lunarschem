@@ -460,6 +460,13 @@ impl Drop for DesktopApp {
     }
 }
 
+/// The FerroSchem mark for the window and the task bar, drawn from the brand SVG by
+/// `cargo xtask icons`. `None` (the system's default icon) if it cannot be decoded.
+fn window_icon() -> Option<egui::IconData> {
+    const PNG: &[u8] = include_bytes!("../assets/icon-256.png");
+    eframe::icon_data::from_png_bytes(PNG).ok()
+}
+
 fn main() -> ExitCode {
     let raw_args: Vec<String> = env::args().skip(1).collect();
     let parsed = match parse_cli_args(&raw_args) {
@@ -481,10 +488,14 @@ fn main() -> ExitCode {
         .clone()
         .or_else(|| Some(default_session_file()));
     let mut app = DesktopApp::from_cli_with_prefs(&parsed, default_prefs_path());
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_inner_size([1280.0, 800.0])
+        .with_min_inner_size([640.0, 480.0]);
+    if let Some(icon) = window_icon() {
+        viewport = viewport.with_icon(icon);
+    }
     let native_options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1280.0, 800.0])
-            .with_min_inner_size([640.0, 480.0]),
+        viewport,
         ..Default::default()
     };
 
