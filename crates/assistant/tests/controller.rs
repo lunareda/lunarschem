@@ -304,3 +304,84 @@ fn script_eval_tool_stages_directly_with_ai_source() -> Result<(), Box<dyn std::
     assert_eq!(engine.execute("sch.wire.count", &Value::Null)?, json!(0));
     Ok(())
 }
+
+#[test]
+fn a_turn_that_asks_for_a_download_waits_for_the_user() -> Result<(), Box<dyn std::error::Error>> {
+    use ferroschem_assistant::controller::StepState;
+    use ferroschem_engine::library::fetch::{DownloadKind, DownloadedModel};
+
+    let mut engine = Session::new();
+    engine.execute(
+        "model.sources.set",
+        &json!({ "sources": ["models.example.org"] }),
+    )?;
+    let secrets = MemorySecretStore::new();
+    let cfg = AssistantConfig {
+        provider: ProviderKind::Anthropic,
+        endpoint_url: "https://api.anthropic.com/v1/messages".to_owned(),
+        model: "test-model".to_owned(),
+        ..AssistantConfig::default()
+    };
+    let mut assistant = AssistantSession::new(cfg);
+    assistant.begin_user_turn("Find a model for the 2N3904", &secrets)?;
+    let asks = HttpResponse {
+        status: 200,
+        body: json!({
+            "stop_reason": "tool_use",
+            "content": [{
+                "type": "tool_use", "id": "t_get", "name": "model_fetch_request",
+                "input": { "url": "https://models.example.org/q/2n3904.lib", "reason": "2N3904 NPN" }
+            }]
+        })
+        .to_string(),
+    };
+    let step = assistant.handle_http_response(&asks, &mut engine, &secrets)?;
+    assert_eq!(
+        step,
+        StepState::AwaitingDownloads {
+            download_ids: vec![1]
+        }
+    );
+
+    // Nothing goes back to the model while the card is open or the file is on its way.
+    assert!(
+        assistant
+            .resume_after_downloads(&mut engine, &secrets, false)?
+            .is_none()
+    );
+    engine.execute("model.fetch.approve", &json!({ "id": 1 }))?;
+    assert!(
+        assistant
+            .resume_after_downloads(&mut engine, &secrets, false)?
+            .is_none()
+    );
+    let job = engine.start_model_download(1).ok_or("approved download")?;
+    engine.finish_model_download(
+        1,
+        Ok(DownloadedModel {
+            final_url: job.url,
+            file_name: "2n3904.lib".into(),
+            path: "/quarantine/ab/2n3904.lib".into(),
+            kind: DownloadKind::Text,
+            bytes: 210,
+            sha256: "ab".into(),
+        }),
+    );
+    let resumed = assistant.resume_after_downloads(&mut engine, &secrets, false)?;
+    assert!(matches!(
+        resumed,
+        Some(StepState::NeedsHttpRequest { round: 2, .. })
+    ));
+
+    // The model hears how the download ended, not what the file says.
+    let tool_msg = assistant
+        .messages()
+        .iter()
+        .find(|m| m.role == ferroschem_assistant::Role::Tool)
+        .ok_or("expected tool result message")?;
+    let content = &tool_msg.tool_results[0].content;
+    assert_eq!(content["status"], "done");
+    assert_eq!(content["bytes"], 210);
+    assert!(!content.to_string().contains(".model"));
+    Ok(())
+}

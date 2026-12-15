@@ -160,6 +160,12 @@ pub enum PlatformRequest {
     },
     /// Stop a check or run started with [`Self::RunHdl`].
     CancelHdl { run_id: u64 },
+    /// Download a model file the user allowed on its card into the app's
+    /// quarantine folder. The app checks every redirect against
+    /// `job.sources` and answers with [`FerroSchemUi::deliver_model_download`].
+    ModelFetch {
+        job: Box<ferroschem_engine::library::fetch::ModelDownloadJob>,
+    },
     /// Run a prepared DRC, LVS or extraction on a worker. The host takes the run out of `check`,
     /// lets it use the layout programs, and answers with [`FerroSchemUi::deliver_layout_check`].
     RunLayoutCheck {

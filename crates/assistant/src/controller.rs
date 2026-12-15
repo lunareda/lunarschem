@@ -53,6 +53,10 @@ pub enum StepState {
     },
     /// The assistant finished the turn with a final reply.
     Complete(TurnOutcome),
+    /// The model asked for model downloads (`model.fetch.request`) that wait on
+    /// the user's approval card or on the download itself. The turn is paused:
+    /// call [`AssistantSession::resume_after_downloads`] until it returns a step.
+    AwaitingDownloads { download_ids: Vec<u64> },
 }
 
 #[derive(Debug, Clone, Default)]
@@ -60,6 +64,11 @@ struct ActiveTurn {
     round: usize,
     tool_calls_executed: usize,
     staged_proposal_ids: Vec<u64>,
+    /// Downloads this round waits on before the model hears back.
+    waiting_downloads: Vec<u64>,
+    /// Tool results held back while the downloads are pending.
+    held_results: Vec<ToolResult>,
+    held_staged: Vec<u64>,
 }
 
 /// UI-independent conversation controller for FerroSchem's built-in assistant.
@@ -134,8 +143,7 @@ impl AssistantSession {
         self.messages = next_messages;
         self.active_turn = Some(ActiveTurn {
             round: 1,
-            tool_calls_executed: 0,
-            staged_proposal_ids: Vec::new(),
+            ..ActiveTurn::default()
         });
         Ok(request)
     }
@@ -174,8 +182,76 @@ impl AssistantSession {
         let (results, newly_staged) = execute_turn_tool_calls(session, &reply.tool_calls);
         turn.staged_proposal_ids
             .extend(newly_staged.iter().copied());
-        self.messages.push(ChatMessage::tool_results(results));
 
+        let waiting = pending_download_ids(&results, session);
+        if !waiting.is_empty() {
+            turn.waiting_downloads.clone_from(&waiting);
+            turn.held_results = results;
+            turn.held_staged = newly_staged;
+            self.active_turn = Some(turn);
+            return Ok(StepState::AwaitingDownloads {
+                download_ids: waiting,
+            });
+        }
+        self.messages.push(ChatMessage::tool_results(results));
+        self.continue_turn(turn, newly_staged, secrets)
+    }
+
+    /// True while the turn is paused on model downloads.
+    #[must_use]
+    pub fn is_awaiting_downloads(&self) -> bool {
+        self.active_turn
+            .as_ref()
+            .is_some_and(|turn| !turn.waiting_downloads.is_empty())
+    }
+
+    /// Continue a turn paused by [`StepState::AwaitingDownloads`] once every
+    /// download it waits on is settled (allowed and fetched, failed or refused).
+    /// Returns `Ok(None)` while the user or the download is still pending.
+    /// With `stop_waiting`, the model is told where each download stands now.
+    ///
+    /// The model sees each download's status from `model.fetch.status`:
+    /// its name, size, kind, hash and check summary, never the file's text.
+    ///
+    /// # Errors
+    /// Fails like [`Self::handle_http_response`] when the next request cannot be built.
+    pub fn resume_after_downloads(
+        &mut self,
+        session: &mut Session,
+        secrets: &dyn SecretStore,
+        stop_waiting: bool,
+    ) -> Result<Option<StepState>, AssistantError> {
+        let Some(turn) = self.active_turn.as_ref() else {
+            return Ok(None);
+        };
+        if turn.waiting_downloads.is_empty()
+            || (!stop_waiting && session.model_downloads_pending(&turn.waiting_downloads))
+        {
+            return Ok(None);
+        }
+        let Some(mut turn) = self.active_turn.take() else {
+            return Ok(None);
+        };
+        let mut results = std::mem::take(&mut turn.held_results);
+        for result in &mut results {
+            if let Some(id) = fetch_request_id(result)
+                && let Ok(status) = session.execute("model.fetch.status", &json!({ "id": id }))
+            {
+                result.content = sanitize_tool_output(status);
+            }
+        }
+        turn.waiting_downloads.clear();
+        let staged = std::mem::take(&mut turn.held_staged);
+        self.messages.push(ChatMessage::tool_results(results));
+        self.continue_turn(turn, staged, secrets).map(Some)
+    }
+
+    fn continue_turn(
+        &mut self,
+        mut turn: ActiveTurn,
+        newly_staged: Vec<u64>,
+        secrets: &dyn SecretStore,
+    ) -> Result<StepState, AssistantError> {
         if turn.round >= self.config.max_tool_rounds {
             return Err(AssistantError::TurnLimitExceeded(
                 self.config.max_tool_rounds,
@@ -220,9 +296,39 @@ impl AssistantSession {
                 StepState::NeedsHttpRequest { request, .. } => {
                     next_request = request;
                 }
+                // A blocking caller cannot wait for the approval card, so the
+                // model is told the downloads still wait on the user.
+                StepState::AwaitingDownloads { .. } => {
+                    match self.resume_after_downloads(session, secrets, true)? {
+                        Some(StepState::NeedsHttpRequest { request, .. }) => next_request = request,
+                        Some(StepState::Complete(outcome)) => return Ok(outcome),
+                        _ => {
+                            self.cancel_active_turn();
+                            return Err(AssistantError::Protocol(
+                                "the turn could not continue after a download request".into(),
+                            ));
+                        }
+                    }
+                }
             }
         }
     }
+}
+
+/// The `model.fetch.request` results whose download still waits on the user or the host.
+fn pending_download_ids(results: &[ToolResult], session: &Session) -> Vec<u64> {
+    results
+        .iter()
+        .filter_map(fetch_request_id)
+        .filter(|id| session.model_downloads_pending(&[*id]))
+        .collect()
+}
+
+/// The download id of a successful `model.fetch.request` result.
+fn fetch_request_id(result: &ToolResult) -> Option<u64> {
+    (!result.is_error && tool_name_to_command_id(&result.name) == Some("model.fetch.request"))
+        .then(|| result.content.get("id").and_then(Value::as_u64))
+        .flatten()
 }
 
 /// Execute all tool calls from one assistant turn safely:

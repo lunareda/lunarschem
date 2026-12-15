@@ -22,6 +22,7 @@ pub fn command_catalog() -> Vec<CommandMeta> {
     all.extend(crate::layout::catalog());
     all.extend(crate::verify::catalog());
     all.extend(crate::simulation::hdl::catalog());
+    all.extend(crate::library::fetch::catalog());
     all
 }
 
@@ -1818,6 +1819,9 @@ impl Session {
             | "hdl.sim.status"
             | "hdl.symbol.generate" => true,
             "hdl.lint" | "hdl.sim.run" => !self.hdl_backends.is_empty(),
+            id if id.starts_with("model.fetch.") || id.starts_with("model.sources.") => {
+                self.is_model_fetch_enabled(id)
+            }
             _ => false,
         }
     }

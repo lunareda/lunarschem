@@ -569,6 +569,10 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
             PlatformRequest::CancelHdl { run_id } => {
                 hosts.sim.dispatch_cancel(run_id);
             }
+            // A page cannot fetch from other sites, so the Local Bridge does it.
+            PlatformRequest::ModelFetch { job } => {
+                hosts.sim.dispatch_model_fetch(ui, &job);
+            }
             PlatformRequest::OpenHdlFilesDialog => {
                 hosts.file.dispatch_open_hdl_dialog();
             }

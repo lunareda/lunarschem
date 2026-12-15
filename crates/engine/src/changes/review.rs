@@ -56,6 +56,9 @@ pub fn is_assistant_allowed_command(command_id: &str) -> bool {
             | "sim.veriloga.compile"
             | "sim.xspice.compile"
             | "layout.load"
+            | "model.fetch.approve"
+            | "model.fetch.reject"
+            | "model.sources.set"
     ) && !command_id.starts_with("verify.")
         && (!command_id.starts_with("hdl.") || command_id == "hdl.sim.status")
 }

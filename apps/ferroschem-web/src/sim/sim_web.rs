@@ -12,7 +12,9 @@ use ferroschem_ui_egui::{CosimPlan, FerroSchemUi, SimDelivery, WebSimBackendMode
 use crate::library_web::WebLibraryHost;
 
 mod hdl;
+mod models;
 pub use hdl::{BLOCKS_NEED_BRIDGE, RunIds, parse_bridge_hdl_output};
+pub use models::parse_bridge_model_answer;
 
 /// Default loopback endpoint for `ferroschem-cli sim-bridge`.
 pub const DEFAULT_SIM_BRIDGE_URL: &str = "http://127.0.0.1:17410";
@@ -129,6 +131,14 @@ pub enum WebSimAction {
         bridge_url: String,
         token: String,
     },
+    /// A model download the user allowed, fetched by the Local Bridge.
+    FetchModel {
+        id: u64,
+        /// `{ "url": string, "sources": [string] }`.
+        request_json: String,
+        bridge_url: String,
+        token: String,
+    },
 }
 
 impl fmt::Debug for WebSimAction {
@@ -164,6 +174,12 @@ impl fmt::Debug for WebSimAction {
                 .field("bridge_url", bridge_url)
                 .field("token", &"[REDACTED]")
                 .finish(),
+            Self::FetchModel { id, bridge_url, .. } => f
+                .debug_struct("FetchModel")
+                .field("id", id)
+                .field("bridge_url", bridge_url)
+                .field("token", &"[REDACTED]")
+                .finish(),
         }
     }
 }
@@ -191,6 +207,11 @@ pub enum WebSimEvent {
         tab_id: u64,
         lint: bool,
         outcome: Result<ferroschem_hdl::HdlOutput, String>,
+    },
+    /// The Local Bridge's answer to a model download, with the file's bytes.
+    ModelFetched {
+        id: u64,
+        outcome: Result<(ferroschem_engine::library::fetch::DownloadedModel, Vec<u8>), String>,
     },
 }
 
@@ -249,6 +270,8 @@ pub struct WebSimHost {
     active_run: Option<(u64, u64)>,
     last_bridge_openvaf: Option<String>,
     custom_dispatcher: Option<CustomSimDispatcher>,
+    /// Model files the Local Bridge downloaded, by SHA-256 (`sim_web/models.rs`).
+    model_files: BTreeMap<String, Vec<u8>>,
 }
 
 impl WebSimHost {
@@ -272,6 +295,7 @@ impl WebSimHost {
             active_run: None,
             last_bridge_openvaf: None,
             custom_dispatcher: Some(Box::new(dispatcher)),
+            model_files: BTreeMap::new(),
         }
     }
 
@@ -460,6 +484,10 @@ impl WebSimHost {
                     lint,
                     outcome: Err("Local Bridge requests require wasm32 target".to_owned()),
                 },
+                WebSimAction::FetchModel { id, .. } => WebSimEvent::ModelFetched {
+                    id,
+                    outcome: Err("Local Bridge requests require wasm32 target".to_owned()),
+                },
                 WebSimAction::CancelRun { .. } => return,
             };
             self.channel.push_event(event);
@@ -514,6 +542,14 @@ impl WebSimHost {
                         continue;
                     }
                     ui.deliver_hdl_result(run_id, tab_id, lint, outcome);
+                    applied = applied.saturating_add(1);
+                }
+                WebSimEvent::ModelFetched { id, outcome } => {
+                    let outcome = outcome.map(|(model, bytes)| {
+                        self.keep_model_file(model.sha256.clone(), bytes);
+                        model
+                    });
+                    ui.deliver_model_download(id, outcome);
                     applied = applied.saturating_add(1);
                 }
             }

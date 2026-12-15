@@ -7,7 +7,8 @@ use ferroschem_ui_egui::{
 use ferroschem_web::file_io::WebPickedFile;
 use ferroschem_web::library_web::WebLibraryHost;
 use ferroschem_web::sim_web::{
-    BridgeHealthInfo, WebSimAction, WebSimEvent, WebSimHost, validate_sim_bridge_url,
+    BridgeHealthInfo, WebSimAction, WebSimEvent, WebSimHost, parse_bridge_model_answer,
+    validate_sim_bridge_url,
 };
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -285,4 +286,32 @@ fn cancel_drops_late_worker_results_and_raw_only_fails_cleanly() {
         );
     }
     assert!(matches!(ui.sim_ui.status, SimRunStatus::Failed { .. }));
+}
+
+/// A model file brought in by the Local Bridge is checked again in the page:
+/// a file that does not match its hash, or is not a model file, is refused.
+#[test]
+fn bridge_model_downloads_are_checked_again_in_the_page() -> Result<(), String> {
+    let text = b".model D1 D(IS=1e-14)\n";
+    let answer = |bytes: &[u8], sha: &str| {
+        serde_json::json!({
+            "final_url": "https://ngspice.sourceforge.io/models/d1.lib",
+            "file_name": "d1.lib",
+            "path": "quarantine/d1.lib",
+            "sha256": sha,
+            "content_base64": ferroschem_engine::base64::encode(bytes),
+        })
+        .to_string()
+    };
+    let sha = ferroschem_core::sha256_hex(text);
+    let (model, bytes) = parse_bridge_model_answer(&answer(text, &sha))?;
+    assert_eq!(
+        (model.file_name.as_str(), bytes.as_slice()),
+        ("d1.lib", &text[..])
+    );
+
+    assert!(parse_bridge_model_answer(&answer(b".model D2 D\n", &sha)).is_err());
+    let page = b"<!doctype html><html></html>";
+    assert!(parse_bridge_model_answer(&answer(page, &ferroschem_core::sha256_hex(page))).is_err());
+    Ok(())
 }

@@ -1149,6 +1149,7 @@ dependencies = [
  "ferroschem-verify",
  "ferrowave",
  "serde_json",
+ "ureq",
 ]
 
 [[package]]
@@ -1166,6 +1167,7 @@ dependencies = [
  "eframe",
  "egui",
  "ferroschem-assistant",
+ "ferroschem-engine",
  "ferroschem-files",
  "ferroschem-hdl",
  "ferroschem-mcp",

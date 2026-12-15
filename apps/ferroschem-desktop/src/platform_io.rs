@@ -518,6 +518,10 @@ pub(crate) fn process_platform_requests_with_env(
                 sim_host.hdl.dispatch(run_id, tab_id, lint, *request);
                 Ok(())
             }
+            PlatformRequest::ModelFetch { job } => {
+                sim_host.models.dispatch(*job);
+                Ok(())
+            }
             PlatformRequest::CancelHdl { run_id } => {
                 sim_host.hdl.cancel(run_id);
                 Ok(())

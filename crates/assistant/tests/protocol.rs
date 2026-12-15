@@ -19,6 +19,7 @@ fn catalog_projection_excludes_self_approval_and_config_bypass() {
     assert!(tools.iter().any(|t| t.command_id == "edit.batch"));
     assert!(tools.iter().any(|t| t.command_id == "ai.proposal.stage"));
     assert!(tools.iter().any(|t| t.command_id == "ai.proposal.list"));
+    assert!(tools.iter().any(|t| t.command_id == "model.fetch.request"));
 
     // Safety-critical exclusions: the model must never self-approve or disable review.
     for forbidden in [
@@ -31,6 +32,9 @@ fn catalog_projection_excludes_self_approval_and_config_bypass() {
         "sim.xspice.compile",
         "layout.load",
         "verify.drc.magic",
+        "model.fetch.approve",
+        "model.fetch.reject",
+        "model.sources.set",
     ] {
         assert!(
             !tools.iter().any(|t| t.command_id == forbidden),

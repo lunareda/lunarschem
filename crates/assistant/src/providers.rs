@@ -143,6 +143,9 @@ pub struct AiSettings {
     pub active: Option<String>,
     /// Draw the chat panel with less padding and smaller bubbles.
     pub compact: bool,
+    /// Sites model files may be downloaded from (`model.sources.set`), as
+    /// `host` or `host/path/prefix`. `None` keeps the built-in list.
+    pub model_sources: Option<Vec<String>>,
 }
 
 impl AiSettings {

@@ -14,6 +14,7 @@ path = "src/main.rs"
 eframe = { workspace = true, features = ["accesskit"] }
 egui.workspace = true
 ferroschem-assistant.workspace = true
+ferroschem-engine.workspace = true
 ferroschem-files.workspace = true
 ferroschem-hdl.workspace = true
 ferroschem-mcp.workspace = true

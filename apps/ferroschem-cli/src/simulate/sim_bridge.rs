@@ -498,6 +498,23 @@ fn handle_http_connection(mut stream: TcpStream, state: &BridgeState) -> io::Res
         return write_json_response(&mut stream, status, reason, allowed_origin, &body);
     }
 
+    if req.method == "POST" && req.path == "/v1/models/fetch" {
+        if !verify_bearer(req.authorization.as_deref(), &state.token) {
+            return write_json_response(
+                &mut stream,
+                401,
+                "Unauthorized",
+                allowed_origin,
+                &json!({ "error": "missing or invalid Bearer token" }),
+            );
+        }
+        let (status, reason, body) = crate::sim_bridge_models::handle_model_fetch_request(
+            &req.body,
+            &crate::sim_bridge_models::UreqFetcher::new(),
+        );
+        return write_json_response(&mut stream, status, reason, allowed_origin, &body);
+    }
+
     if req.method == "POST" && req.path == "/v1/veriloga/compile" {
         if !verify_bearer(req.authorization.as_deref(), &state.token) {
             return write_json_response(

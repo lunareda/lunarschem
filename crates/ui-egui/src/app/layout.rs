@@ -82,10 +82,14 @@ impl FerroSchemUi {
         }
         // An agent asked through `ui.layout.reset` (engine `host.rs`).
         for request in self.session.take_host_requests() {
-            if request == HostRequest::ResetLayout {
-                self.reset_panel_layout();
+            match request {
+                HostRequest::ResetLayout => self.reset_panel_layout(),
+                HostRequest::ModelFetch { .. } => self.start_model_download(request),
+                _ => {}
             }
         }
+        // A chat turn that asked for a download goes on once it is answered.
+        self.poll_assistant_downloads();
         if self.panels.take_dock_reset() {
             forget_dock_sizes(ctx);
         }
