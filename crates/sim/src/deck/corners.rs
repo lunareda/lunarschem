@@ -213,9 +213,21 @@ pub fn apply_corner_to_deck(base_deck: &str, corner: &CornerSpec) -> Result<Stri
     let mut inserted_cards = corner_cards.is_empty();
 
     let mut out_lines: Vec<String> = Vec::new();
+    // Imported board models keep their own `.lib` sections: a PDK corner never
+    // switches them.
+    let mut in_board_model = false;
     for line in base_deck.lines() {
         let trimmed = line.trim();
         let lower = trimmed.to_ascii_lowercase();
+        if trimmed.eq_ignore_ascii_case(crate::extmodel::pdk_mix::BOARD_MODEL_BEGIN) {
+            in_board_model = true;
+        } else if trimmed.eq_ignore_ascii_case(crate::extmodel::pdk_mix::BOARD_MODEL_END) {
+            in_board_model = false;
+        }
+        if in_board_model {
+            out_lines.push(line.to_owned());
+            continue;
+        }
 
         if corner.temp_c.is_some()
             && (lower == ".temp" || lower.starts_with(".temp ") || lower.starts_with(".temp\t"))

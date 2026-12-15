@@ -20,8 +20,9 @@ use serde_json::{Value, json};
 use crate::AssistantError;
 use crate::config::AssistantConfig;
 use crate::protocol::{
-    ChatMessage, ToolCall, ToolResult, assistant_tools_from_catalog, build_provider_request,
-    is_assistant_allowed_command, parse_provider_response, tool_name_to_command_id,
+    ChatMessage, ToolCall, ToolResult, assistant_param_refusal, assistant_tools_from_catalog,
+    build_provider_request, is_assistant_allowed_command, parse_provider_response,
+    tool_name_to_command_id,
 };
 use crate::secrets::SecretStore;
 use crate::transport::{ChatTransport, HttpRequest, HttpResponse};
@@ -367,6 +368,10 @@ fn execute_turn_tool_calls(
                     ),
                 ),
             );
+            continue;
+        }
+        if let Some(why) = assistant_param_refusal(cmd_id, &call.arguments) {
+            set_slot(&mut results, idx, error_result(call, why));
             continue;
         }
 

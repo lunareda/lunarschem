@@ -65,11 +65,13 @@ fn a_model_file_lands_in_quarantine_by_hash() -> Result<(), Box<dyn std::error::
             bytes: text.clone(),
         },
     ]);
-    let saved = download_model(&job("https://models.example.org/get/q1")?, &fetcher, &dir)?;
+    let (saved, bytes) =
+        download_model(&job("https://models.example.org/get/q1")?, &fetcher, &dir)?;
     assert_eq!(saved.kind, DownloadKind::Text);
     assert_eq!(saved.file_name, "q1.lib");
     assert_eq!(saved.final_url, "https://models.example.org/files/q1.lib");
     assert_eq!(fs::read(&saved.path)?, text);
+    assert_eq!(bytes, text);
     assert!(Path::new(&saved.path).starts_with(dir.join(&saved.sha256)));
     let _ = fs::remove_dir_all(&dir);
     Ok(())

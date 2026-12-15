@@ -146,6 +146,7 @@ impl FerroSchemUi {
         // Decided before drawing, so that closing one dialog does not pass the
         // same press of Enter on to the next.
         let covered = self.pending_tab_close.is_some()
+            || self.model_import.is_open()
             || self.command_palette_open
             || (self.component_picker.open && !self.component_picker.pinned);
         self.front_dialog = self.front_axis_dialog().filter(|_| !covered);
@@ -165,6 +166,7 @@ impl FerroSchemUi {
             }
         }
         show_close_prompt(self, ctx, &theme, &mut layout);
+        crate::library::model_import_dialog::show_model_import(self, ctx, &theme, &mut layout);
         self.remember_for_escape(ctx);
         self.last_layout = layout;
         // Last, so that their bodies see this frame's main window.

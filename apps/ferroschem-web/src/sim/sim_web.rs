@@ -270,8 +270,6 @@ pub struct WebSimHost {
     active_run: Option<(u64, u64)>,
     last_bridge_openvaf: Option<String>,
     custom_dispatcher: Option<CustomSimDispatcher>,
-    /// Model files the Local Bridge downloaded, by SHA-256 (`sim_web/models.rs`).
-    model_files: BTreeMap<String, Vec<u8>>,
 }
 
 impl WebSimHost {
@@ -295,7 +293,6 @@ impl WebSimHost {
             active_run: None,
             last_bridge_openvaf: None,
             custom_dispatcher: Some(Box::new(dispatcher)),
-            model_files: BTreeMap::new(),
         }
     }
 
@@ -545,10 +542,6 @@ impl WebSimHost {
                     applied = applied.saturating_add(1);
                 }
                 WebSimEvent::ModelFetched { id, outcome } => {
-                    let outcome = outcome.map(|(model, bytes)| {
-                        self.keep_model_file(model.sha256.clone(), bytes);
-                        model
-                    });
                     ui.deliver_model_download(id, outcome);
                     applied = applied.saturating_add(1);
                 }

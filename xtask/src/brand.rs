@@ -158,6 +158,9 @@ fn scan_dir(dir: &Path, hits: &mut Vec<BrandHit>, io_errors: &mut Vec<String>) {
 
 fn scan_file(path: &Path, hits: &mut Vec<BrandHit>, io_errors: &mut Vec<String>) {
     let normalized = path.to_string_lossy().replace('\\', "/");
+    if is_allowed_file(&normalized) {
+        return;
+    }
 
     if let Some(ext) = path.extension().and_then(|e| e.to_str())
         && BINARY_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str())
@@ -181,6 +184,16 @@ fn scan_file(path: &Path, hits: &mut Vec<BrandHit>, io_errors: &mut Vec<String>)
             matched,
         });
     }
+}
+
+/// Files whose words are not checked. The built-in list of sites model files
+/// may be downloaded from names component makers' own sites, by the project
+/// owner's decision of 2026-12-15 (ADR 0031). Only site addresses go there.
+pub(crate) const ALLOWED_FILES: &[&str] = &["crates/engine/assets/model-sources.txt"];
+
+/// True for a file in [`ALLOWED_FILES`], given its path from the repository root.
+pub(crate) fn is_allowed_file(path: &str) -> bool {
+    ALLOWED_FILES.contains(&path.trim_start_matches("./"))
 }
 
 /// Lines that carry this marker are skipped: a file format key that xschem

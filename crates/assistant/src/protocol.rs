@@ -111,7 +111,7 @@ pub fn command_id_to_tool_name(command_id: &str) -> String {
 }
 
 /// The rule now lives in the engine so the MCP server can apply it too.
-pub use ferroschem_engine::is_assistant_allowed_command;
+pub use ferroschem_engine::{assistant_param_refusal, is_assistant_allowed_command};
 
 /// Resolve an underscore tool name (`sch_wire_add`) or dotted id (`sch.wire.add`)
 /// back to the canonical static engine command id.

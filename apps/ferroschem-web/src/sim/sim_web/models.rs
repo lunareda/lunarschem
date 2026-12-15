@@ -15,8 +15,8 @@ use serde_json::{Value, json};
 
 use super::{WebSimAction, WebSimHost};
 
-/// Most bytes of downloaded model files kept in the page at once.
-const MAX_KEPT_MODEL_BYTES: usize = 64 * 1024 * 1024;
+/// Longest base64 answer read: the largest download allowed, with room to spare.
+const MAX_ANSWER_BASE64: usize = 28 * 1024 * 1024;
 
 impl WebSimHost {
     /// Route [`ferroschem_ui_egui::PlatformRequest::ModelFetch`] to the Local
@@ -41,23 +41,6 @@ impl WebSimHost {
             ),
         }
     }
-
-    /// A file a bridge download brought in, by its SHA-256.
-    #[must_use]
-    pub fn downloaded_model_bytes(&self, sha256: &str) -> Option<&[u8]> {
-        self.model_files.get(sha256).map(Vec::as_slice)
-    }
-
-    /// Keep a downloaded file in the page, dropping the oldest ones past the limit.
-    pub(super) fn keep_model_file(&mut self, sha256: String, bytes: Vec<u8>) {
-        self.model_files.insert(sha256, bytes);
-        while self.model_files.values().map(Vec::len).sum::<usize>() > MAX_KEPT_MODEL_BYTES {
-            let Some(first) = self.model_files.keys().next().cloned() else {
-                break;
-            };
-            self.model_files.remove(&first);
-        }
-    }
 }
 
 /// Read the bridge's answer and check it again here: the file must match its
@@ -75,7 +58,7 @@ pub fn parse_bridge_model_answer(body: &str) -> Result<(DownloadedModel, Vec<u8>
             .ok_or_else(|| format!("the sim-bridge answer has no `{key}`"))
     };
     let encoded = text("content_base64")?;
-    if encoded.len() > MAX_KEPT_MODEL_BYTES.saturating_mul(4) / 3 + 16 {
+    if encoded.len() > MAX_ANSWER_BASE64 {
         return Err("the downloaded file is too large".to_owned());
     }
     let bytes = base64::decode(&encoded).map_err(|e| format!("invalid sim-bridge file: {e}"))?;

@@ -16,6 +16,7 @@ Learn how schematic capture tools actually work under the hood.
 4. [SPICE Simulation Analyses and Waveforms](./01-eda-and-xschem/04-spice-simulation-and-waveforms.md) — `.op`, `.dc`, `.ac` complex Bode phasors, `.tran` adaptive timesteps, trapezoidal RMS, and FerroWave's unified analog + digital dataset model.
 5. [Dual-Tier Behavioral & Compiled Custom Models](./01-eda-and-xschem/05-behavioral-and-compiled-models.md) — Portable SPICE `B`-source behavioral blocks, Verilog-A / OpenVAF / OSDI (`N` devices + `pre_osdi`), and native XSPICE `.cm` code models.
 6. [Layout and Physical Verification](./01-eda-and-xschem/06-layout-and-physical-verification.md) — Cells, layers and references in GDSII and Magic files, design rule checks, comparing it with the schematic, and why a check that did not finish is not a clean one.
+7. [External Component Models](./01-eda-and-xschem/07-external-component-models.md) — `.model` cards and macro-model subcircuits for general parts, why a file from the web needs converting and checking, test circuits per part kind, licenses, and the starter library.
 
 ### Part 2: Rust for FerroSchem (`02-rust-for-ferroschem/`)
 Learn Rust step-by-step through the exact patterns used in this repo.
@@ -110,6 +111,7 @@ Learn Rust step-by-step through the exact patterns used in this repo.
 109. [Finding AI Tools on This Computer](./02-rust-for-ferroschem/92-finding-ai-tools-on-this-computer.md) — One data file for every local model runner, a pure plan and `assemble` around host I/O, scoped probe threads with short timeouts on `127.0.0.1`, a browser look-up only on a press, and a separate key slot so online keys never reach a local port.
 110. [Talking to a Coding Assistant Over ACP](./02-rust-for-ferroschem/93-talking-to-a-coding-assistant-over-acp.md) — A Sans-I/O Agent Client Protocol client and a small desktop process host, one MCP server with a stricter assistant mode that stages every edit for review, the allowed-command policy moved down to the engine so two layer-3 crates can share it, and a plain note on what the guard does not cover.
 111. [AI Providers in Preferences and a Clean Chat Panel](./02-rust-for-ferroschem/94-ai-providers-in-preferences-and-a-clean-chat-panel.md) — One saved list of providers (endpoints the user adds, runners and coding assistants found by Detect) with a Show in chat switch each, a panel left with two pickers and the conversation, an optional auto mode that is the engine's review setting turned off, and engine help so a model's edits land in free space with wires on pins.
+112. [External Model Files and a Starter Library](./02-rust-for-ferroschem/95-external-model-files-and-a-starter-library.md) — Pure text model checks that build for `wasm32`, conversions kept as data until approved, `model.*` commands with review before apply, symbols that carry their own model text, a starter library built at start-up through the same import code, and reference circuits measured in Rust from the raw file.
 
 ### Part 3: FerroSchem Architecture (`03-architecture/`)
 Learn how FerroSchem's engine, UI, and AI assistant fit together.

@@ -172,5 +172,8 @@ outside the app. Three Rust patterns carry it:
 - **A paused turn.** The chat controller's `StepState::AwaitingDownloads` holds the tool results
   until every card is answered, then sends them to the model with each download's state.
 
-Downloaded files go into a quarantine folder named by their SHA-256, and the assistant only ever
-sees the address, size, kind and hash.
+Downloaded files go into a quarantine folder named by their SHA-256. The engine also keeps the
+bytes for a while and runs `model.inspect` on them once, so the assistant reads a short summary
+(models, pins, license) and never the file's text. The other model commands take
+`"download": <id>` in place of a file, which is how the same code serves the desktop app and the
+browser; importing stays a step the user takes in the Import Model File dialog.

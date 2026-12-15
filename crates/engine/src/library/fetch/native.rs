@@ -13,7 +13,7 @@ use super::policy::{
     DownloadKind, MAX_MODEL_ARCHIVE_BYTES, MAX_MODEL_REDIRECTS, check_model_url,
     download_file_name, resolve_redirect, sniff_download,
 };
-use super::{DownloadedModel, ModelDownloadJob};
+use super::{DownloadedModel, FetchedModel, ModelDownloadJob};
 
 /// What one request returned.
 pub enum Reply {
@@ -37,7 +37,7 @@ pub fn download_model(
     job: &ModelDownloadJob,
     fetcher: &dyn Fetcher,
     quarantine: &Path,
-) -> Result<DownloadedModel, String> {
+) -> Result<FetchedModel, String> {
     let mut url = job.url.clone();
     for _ in 0..=MAX_MODEL_REDIRECTS {
         let checked = check_model_url(&url, &job.sources).map_err(|why| {
@@ -57,7 +57,8 @@ pub fn download_model(
                 if status != 200 {
                     return Err(format!("the site answered {status} instead of the file"));
                 }
-                return save(&checked.url, &checked.path, &bytes, quarantine);
+                let saved = save(&checked.url, &checked.path, &bytes, quarantine)?;
+                return Ok((saved, bytes));
             }
         }
     }

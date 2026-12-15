@@ -9,20 +9,24 @@
 //! [`HostRequest::ModelFetch`] that the desktop app or the web bridge answers
 //! through [`Session::start_model_download`] and
 //! [`Session::finish_model_download`]. The file lands in a quarantine folder
-//! the host owns; agents see its name, size, kind and hash, never its text.
+//! the host owns; agents see its name, size, kind, hash and a model check's
+//! summary, never its text (`fetch/content.rs`).
 
+mod content;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
 mod policy;
 #[cfg(test)]
 mod tests;
 
+use std::collections::BTreeMap;
+
 use serde_json::{Value, json};
 
 pub use policy::{
-    CheckedUrl, DEFAULT_MODEL_SOURCES, DownloadKind, MAX_MODEL_ARCHIVE_BYTES, MAX_MODEL_REDIRECTS,
-    MAX_MODEL_SOURCES, MAX_MODEL_TEXT_BYTES, MAX_MODEL_URL_LEN, ModelSource, UrlRefusal,
-    check_model_url, default_model_sources, download_file_name, parse_model_sources,
+    CheckedUrl, DownloadKind, MAX_MODEL_ARCHIVE_BYTES, MAX_MODEL_REDIRECTS, MAX_MODEL_SOURCES,
+    MAX_MODEL_TEXT_BYTES, MAX_MODEL_URL_LEN, ModelSource, UrlRefusal, check_model_url,
+    default_model_source_entries, default_model_sources, download_file_name, parse_model_sources,
     resolve_redirect, sniff_download,
 };
 
@@ -96,6 +100,9 @@ pub struct DownloadedModel {
     pub sha256: String,
 }
 
+/// A downloaded file and its bytes, as a host hands it back.
+pub type FetchedModel = (DownloadedModel, Vec<u8>);
+
 /// One requested download.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ModelDownload {
@@ -127,6 +134,8 @@ pub struct ModelFetchState {
     downloads: Vec<ModelDownload>,
     next_id: u64,
     sources: Vec<ModelSource>,
+    /// Bytes of finished downloads by id, oldest dropped past a size limit.
+    contents: BTreeMap<u64, Vec<u8>>,
 }
 
 impl Default for ModelFetchState {
@@ -135,6 +144,7 @@ impl Default for ModelFetchState {
             downloads: Vec::new(),
             next_id: 1,
             sources: default_model_sources(),
+            contents: BTreeMap::new(),
         }
     }
 }
@@ -278,25 +288,30 @@ impl Session {
         })
     }
 
-    /// Record how a started download ended. Ignored unless `id` is downloading.
-    pub fn finish_model_download(&mut self, id: u64, result: Result<DownloadedModel, String>) {
+    /// Record how a started download ended, keep the file's bytes and check
+    /// it once with `model.inspect`, so agents read a summary. Ignored unless
+    /// `id` is downloading. Bytes that do not match the recorded hash fail it.
+    pub fn finish_model_download(&mut self, id: u64, result: Result<FetchedModel, String>) {
         let Some(download) = self.download_mut(id) else {
             return;
         };
         if download.state != DownloadState::Downloading {
             return;
         }
-        download.state = match result {
-            Ok(file) => DownloadState::Done(file),
-            Err(error) => DownloadState::Failed(error.chars().take(500).collect()),
-        };
-    }
-
-    /// Attach what a model check reported, so agents can read it in
-    /// `model.fetch.status` instead of the file.
-    pub fn set_model_download_summary(&mut self, id: u64, summary: Value) {
-        if let Some(download) = self.download_mut(id) {
-            download.summary = Some(summary);
+        let result = result.and_then(|(file, bytes)| {
+            if ferroschem_core::sha256_hex(&bytes) == file.sha256 {
+                Ok((file, bytes))
+            } else {
+                Err("the downloaded file does not match its hash".to_owned())
+            }
+        });
+        match result {
+            Ok((file, bytes)) => {
+                download.state = DownloadState::Done(file);
+                content::keep(&mut self.model_fetch.contents, id, bytes);
+                self.inspect_model_download(id);
+            }
+            Err(error) => download.state = DownloadState::Failed(error.chars().take(500).collect()),
         }
     }
 
@@ -377,7 +392,8 @@ impl Session {
             else {
                 return;
             };
-            self.model_fetch.downloads.remove(oldest_done);
+            let gone = self.model_fetch.downloads.remove(oldest_done);
+            self.model_fetch.contents.remove(&gone.id);
         }
     }
 
@@ -468,7 +484,7 @@ impl Session {
     fn cmd_model_sources_list(&self) -> Value {
         json!({
             "sources": self.model_fetch.sources.iter().map(ToString::to_string).collect::<Vec<_>>(),
-            "defaults": DEFAULT_MODEL_SOURCES,
+            "defaults": default_model_source_entries(),
         })
     }
 
@@ -529,7 +545,6 @@ fn download_json(d: &ModelDownload) -> Value {
     match &d.state {
         DownloadState::Done(file) => {
             out["file_name"] = json!(file.file_name);
-            out["path"] = json!(file.path);
             out["final_url"] = json!(file.final_url);
             out["kind"] = json!(file.kind.as_str());
             out["bytes"] = json!(file.bytes);

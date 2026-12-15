@@ -64,6 +64,8 @@ pub struct AssistantUiState {
     pub last_prompt: Option<String>,
     /// The model sources being edited in Preferences > AI, one per line.
     pub(crate) model_sources_draft: Option<String>,
+    /// Finished downloads the user closed the card of.
+    pub(crate) dismissed_model_downloads: std::collections::BTreeSet<u64>,
     /// Why the last edit of the model sources was refused.
     pub(crate) model_sources_error: Option<String>,
 }
@@ -90,6 +92,7 @@ impl Default for AssistantUiState {
             loaded_slots: BTreeSet::new(),
             last_prompt: None,
             model_sources_draft: None,
+            dismissed_model_downloads: std::collections::BTreeSet::new(),
             model_sources_error: None,
         }
     }

@@ -4,6 +4,7 @@
 pub(crate) mod behavioral;
 pub(crate) mod compiled_models;
 pub(crate) mod cosim;
+pub(crate) mod ext_models;
 pub(crate) mod hdl;
 pub(crate) mod hdl_run;
 pub(crate) mod hdl_schematic;

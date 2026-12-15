@@ -4,7 +4,9 @@
 
 use std::io::{BufRead, Write};
 
-use ferroschem_engine::{Session, command_catalog, is_assistant_allowed_command};
+use ferroschem_engine::{
+    Session, assistant_param_refusal, command_catalog, is_assistant_allowed_command,
+};
 use serde_json::{Value, json};
 
 use crate::protocol::{
@@ -214,6 +216,9 @@ impl<B: CommandBackend> McpServer<B> {
                         "`{command_id}` is kept for the user; an assistant may not run it"
                     )),
                 );
+            }
+            if let Some(why) = assistant_param_refusal(command_id, &arguments) {
+                return jsonrpc_ok(req_id, format_tool_error(why));
             }
             if let Some(batch) = assistant_batch(command_id, &arguments) {
                 return match self.backend.execute("edit.batch", &batch) {

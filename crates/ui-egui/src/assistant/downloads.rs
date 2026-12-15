@@ -8,13 +8,17 @@
 //! on the user's list of model sources is added only with "Allow and add site".
 //! A chat turn that asked for a download waits until every card is answered
 //! (`AssistantSession::resume_after_downloads`).
+//!
+//! A finished download shows what the engine's check found (models, license,
+//! whether ngspice can read it) and an Import button that opens the Import
+//! Model File dialog on it, so the user tests and imports it there.
 
 use egui::RichText;
 use ferroschem_engine::HostRequest;
 use ferroschem_engine::library::fetch::{
-    DEFAULT_MODEL_SOURCES, DownloadState, DownloadedModel, ModelDownload,
+    DownloadState, FetchedModel, ModelDownload, default_model_source_entries,
 };
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::app::FerroSchemUi;
 use crate::app::tabs::PlatformRequest;
@@ -29,6 +33,16 @@ pub const MODEL_DOWNLOAD_NEEDS_DESKTOP: &str = "this browser cannot fetch files 
 enum CardAction {
     Allow { id: u64, add_source: bool },
     Refuse { id: u64 },
+    Import { id: u64 },
+    Dismiss { id: u64 },
+}
+
+/// The built-in source list, as the engine reads it.
+fn default_sources() -> Vec<String> {
+    default_model_source_entries()
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
 }
 
 impl FerroSchemUi {
@@ -44,9 +58,9 @@ impl FerroSchemUi {
         }
     }
 
-    /// The app's answer to [`PlatformRequest::ModelFetch`]: the file is in
-    /// quarantine, or the download failed with the given reason.
-    pub fn deliver_model_download(&mut self, id: u64, result: Result<DownloadedModel, String>) {
+    /// The app's answer to [`PlatformRequest::ModelFetch`]: the file (saved in
+    /// quarantine on desktop) and its bytes, or why the download failed.
+    pub fn deliver_model_download(&mut self, id: u64, result: Result<FetchedModel, String>) {
         if let Err(reason) = &result {
             self.report_error(format!("Model download failed: {reason}"));
         }
@@ -60,12 +74,7 @@ impl FerroSchemUi {
             .settings
             .model_sources
             .clone()
-            .unwrap_or_else(|| {
-                DEFAULT_MODEL_SOURCES
-                    .iter()
-                    .map(|s| (*s).to_owned())
-                    .collect()
-            });
+            .unwrap_or_else(default_sources);
         if let Err(err) = self
             .session
             .execute("model.sources.set", &json!({ "sources": sources }))
@@ -94,11 +103,7 @@ impl FerroSchemUi {
             .iter()
             .map(ToString::to_string)
             .collect();
-        let defaults: Vec<String> = DEFAULT_MODEL_SOURCES
-            .iter()
-            .map(|s| (*s).to_owned())
-            .collect();
-        self.assistant.settings.model_sources = (current != defaults).then_some(current);
+        self.assistant.settings.model_sources = (current != default_sources()).then_some(current);
     }
 
     fn answer_model_download(&mut self, action: CardAction) {
@@ -110,11 +115,50 @@ impl FerroSchemUi {
             CardAction::Refuse { id } => self
                 .session
                 .execute("model.fetch.reject", &json!({ "id": id })),
+            CardAction::Import { id } => {
+                self.import_model_download(id);
+                return;
+            }
+            CardAction::Dismiss { id } => {
+                self.assistant.dismissed_model_downloads.insert(id);
+                return;
+            }
         };
         match outcome {
             Ok(_) => self.remember_model_sources(),
             Err(err) => self.report_error(err.to_string()),
         }
+    }
+
+    /// Open the Import Model File dialog on a finished download, recording
+    /// where it came from.
+    pub fn import_model_download(&mut self, id: u64) {
+        let Some(download) = self
+            .session
+            .model_downloads()
+            .iter()
+            .find(|d| d.id == id)
+            .cloned()
+        else {
+            return;
+        };
+        let DownloadState::Done(file) = &download.state else {
+            return;
+        };
+        let Some(bytes) = self.session.model_download_content(id).map(<[u8]>::to_vec) else {
+            self.report_error(format!(
+                "The file of {} is no longer kept; ask for the download again",
+                file.file_name
+            ));
+            return;
+        };
+        let source = json!({
+            "url": download.url,
+            "final_url": file.final_url,
+            "requested_by": "assistant",
+        });
+        self.open_model_import(&file.file_name, bytes, Some(source));
+        self.assistant.dismissed_model_downloads.insert(id);
     }
 }
 
@@ -125,11 +169,16 @@ pub(crate) fn show_model_downloads(
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
 ) {
+    let dismissed = &ui_state.assistant.dismissed_model_downloads;
     let shown: Vec<ModelDownload> = ui_state
         .session
         .model_downloads()
         .iter()
-        .filter(|d| d.state.is_pending())
+        .filter(|d| {
+            d.state.is_pending()
+                || (matches!(d.state, DownloadState::Done(_) | DownloadState::Failed(_))
+                    && !dismissed.contains(&d.id))
+        })
         .cloned()
         .collect();
     if shown.is_empty() {
@@ -141,6 +190,10 @@ pub(crate) fn show_model_downloads(
     for download in &shown {
         if download.state == DownloadState::AwaitingApproval {
             if let Some(chosen) = approval_card(ui, download, theme, layout) {
+                action = Some(chosen);
+            }
+        } else if !download.state.is_pending() {
+            if let Some(chosen) = result_card(ui, download, theme, layout) {
                 action = Some(chosen);
             }
         } else {
@@ -236,4 +289,175 @@ fn approval_card(
         });
     ui.add_space(6.0);
     action
+}
+
+/// A finished or failed download: what the check found, with Import and Close.
+fn result_card(
+    ui: &mut egui::Ui,
+    download: &ModelDownload,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+) -> Option<CardAction> {
+    let mut action = None;
+    let failed = matches!(download.state, DownloadState::Failed(_));
+    egui::Frame::NONE
+        .fill(theme.surface_elevated)
+        .stroke(egui::Stroke::new(
+            1.0_f32,
+            if failed {
+                theme.danger
+            } else {
+                theme.border_subtle
+            },
+        ))
+        .corner_radius(egui::CornerRadius::same(8))
+        .inner_margin(egui::Margin::same(8))
+        .show(ui, |ui| {
+            layout.register(format!("ai.model_download.result.{}", download.id));
+            match &download.state {
+                DownloadState::Done(file) => {
+                    ui.label(
+                        RichText::new(format!(
+                            "Downloaded {} from {}",
+                            file.file_name, download.host
+                        ))
+                        .strong(),
+                    );
+                    let files = download
+                        .summary
+                        .as_ref()
+                        .and_then(|s| s.get("files"))
+                        .and_then(Value::as_array)
+                        .map(Vec::as_slice)
+                        .unwrap_or_default();
+                    for line in summary_lines(files) {
+                        ui.label(RichText::new(line.text).small().color(if line.warn {
+                            theme.warning
+                        } else {
+                            theme.text_muted
+                        }));
+                    }
+                }
+                DownloadState::Failed(error) => {
+                    ui.label(
+                        RichText::new(format!("The download from {} failed", download.host))
+                            .strong(),
+                    );
+                    ui.label(RichText::new(error).small().color(theme.danger));
+                }
+                _ => {}
+            }
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                if !failed {
+                    let import = ui.button("Import…");
+                    if import.clicked() {
+                        action = Some(CardAction::Import { id: download.id });
+                    }
+                    layout.register_rect(
+                        format!("ai.model_download.import.{}", download.id),
+                        import.rect,
+                    );
+                }
+                let close = ui.button("Close");
+                if close.clicked() {
+                    action = Some(CardAction::Dismiss { id: download.id });
+                }
+                layout.register_rect(
+                    format!("ai.model_download.close.{}", download.id),
+                    close.rect,
+                );
+            });
+        });
+    ui.add_space(6.0);
+    action
+}
+
+/// One line of a finished download's card.
+struct SummaryLine {
+    text: String,
+    warn: bool,
+}
+
+/// The check's findings in words, one line per file: license, models, and
+/// what stops or slows using it.
+fn summary_lines(files: &[Value]) -> Vec<SummaryLine> {
+    let mut lines = Vec::new();
+    for file in files {
+        let name = file
+            .get("file_name")
+            .and_then(Value::as_str)
+            .unwrap_or("file");
+        if let Some(error) = file.get("error").and_then(Value::as_str) {
+            lines.push(SummaryLine {
+                text: format!("{name}: could not be read ({error})"),
+                warn: true,
+            });
+            continue;
+        }
+        let count = file.get("entry_count").and_then(Value::as_u64).unwrap_or(0);
+        let names: Vec<&str> = file
+            .get("entries")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|e| e.get("name").and_then(Value::as_str))
+            .take(4)
+            .collect();
+        let more = if count > 4 { ", …" } else { "" };
+        lines.push(SummaryLine {
+            text: format!("{name}: {count} model(s): {}{more}", names.join(", ")),
+            warn: count == 0,
+        });
+        lines.push(license_line(file.get("license")));
+        if file.get("encrypted").and_then(Value::as_bool) == Some(true) {
+            lines.push(SummaryLine {
+                text: "Encrypted: ngspice cannot read this file. Ask the maker for an \
+                       unencrypted model."
+                    .to_owned(),
+                warn: true,
+            });
+        } else if file.get("usable").and_then(Value::as_bool) == Some(false) {
+            lines.push(SummaryLine {
+                text: "Holds lines FerroSchem refuses to run; the import shows which.".to_owned(),
+                warn: true,
+            });
+        } else if file.get("needs_approval").and_then(Value::as_bool) == Some(true) {
+            lines.push(SummaryLine {
+                text: "Some lines need an approximate conversion, which you approve on import."
+                    .to_owned(),
+                warn: false,
+            });
+        }
+    }
+    lines
+}
+
+fn license_line(license: Option<&Value>) -> SummaryLine {
+    let class = license.and_then(|l| l.get("class")).and_then(Value::as_str);
+    match class {
+        Some("open") => {
+            let id = license
+                .and_then(|l| l.get("id"))
+                .and_then(Value::as_str)
+                .unwrap_or("open license");
+            SummaryLine {
+                text: format!("License: {id}. It may be shared and committed."),
+                warn: false,
+            }
+        }
+        Some("vendor_terms") => SummaryLine {
+            text: "License: the maker's own terms. Use it on this computer; it stays out of \
+                   git and is not shared."
+                .to_owned(),
+            warn: true,
+        },
+        _ => SummaryLine {
+            text: "License: none found. It is treated like the maker's own terms and is \
+                   not shared."
+                .to_owned(),
+            warn: true,
+        },
+    }
 }

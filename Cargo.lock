@@ -1130,6 +1130,7 @@ dependencies = [
 name = "ferroschem-assistant"
 version = "0.1.0"
 dependencies = [
+ "ferroschem-core",
  "ferroschem-engine",
  "serde",
  "serde_json",
@@ -1295,6 +1296,7 @@ dependencies = [
  "ferroschem-core",
  "ferrowave",
  "ferrowave-raw",
+ "miniz_oxide 0.8.9",
  "serde",
  "thiserror 2.0.21",
 ]

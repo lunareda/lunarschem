@@ -356,17 +356,16 @@ fn a_turn_that_asks_for_a_download_waits_for_the_user() -> Result<(), Box<dyn st
             .is_none()
     );
     let job = engine.start_model_download(1).ok_or("approved download")?;
-    engine.finish_model_download(
-        1,
-        Ok(DownloadedModel {
-            final_url: job.url,
-            file_name: "2n3904.lib".into(),
-            path: "/quarantine/ab/2n3904.lib".into(),
-            kind: DownloadKind::Text,
-            bytes: 210,
-            sha256: "ab".into(),
-        }),
-    );
+    let text = b".model Q2N3904 NPN(IS=6.7e-15 BF=416)\n".to_vec();
+    let file = DownloadedModel {
+        final_url: job.url,
+        file_name: "2n3904.lib".into(),
+        path: "/quarantine/ab/2n3904.lib".into(),
+        kind: DownloadKind::Text,
+        bytes: 40,
+        sha256: ferroschem_core::sha256_hex(&text),
+    };
+    engine.finish_model_download(1, Ok((file, text)));
     let resumed = assistant.resume_after_downloads(&mut engine, &secrets, false)?;
     assert!(matches!(
         resumed,
@@ -381,7 +380,10 @@ fn a_turn_that_asks_for_a_download_waits_for_the_user() -> Result<(), Box<dyn st
         .ok_or("expected tool result message")?;
     let content = &tool_msg.tool_results[0].content;
     assert_eq!(content["status"], "done");
-    assert_eq!(content["bytes"], 210);
-    assert!(!content.to_string().contains(".model"));
+    assert_eq!(
+        content["summary"]["files"][0]["entries"][0]["name"],
+        "Q2N3904"
+    );
+    assert!(!content.to_string().contains("BF=416"));
     Ok(())
 }

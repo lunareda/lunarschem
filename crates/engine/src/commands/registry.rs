@@ -1205,6 +1205,139 @@ fn schematic_catalog() -> Vec<CommandMeta> {
             }),
         },
         CommandMeta {
+            id: "model.inspect",
+            label: "Inspect External SPICE Model File",
+            category: "simulation",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "download": { "type": "integer", "description": "A finished model.fetch download, in place of the file" },
+                    "text": { "type": "string", "description": "Model file text (.lib, .mod, .sub, .cir...)" },
+                    "file_name": { "type": "string" },
+                    "archive_base64": { "type": "string", "description": "A zip of model files, base64" },
+                    "path": { "type": "string", "description": "Desktop only: a model file or zip on disk" },
+                    "archive_path": { "type": "string", "description": "Desktop only: a zip on disk" },
+                    "license": { "type": "string", "description": "License the source page states, if any" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "model.convert",
+            label: "Convert External SPICE Model for ngspice",
+            category: "simulation",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "download": { "type": "integer", "description": "A finished model.fetch download, in place of the file" },
+                    "text": { "type": "string" },
+                    "file_name": { "type": "string" },
+                    "archive_base64": { "type": "string" },
+                    "path": { "type": "string" },
+                    "archive_path": { "type": "string" },
+                    "member": { "type": "string", "description": "File inside the archive" },
+                    "lib_section": { "type": "string", "description": "The one .lib section to keep" },
+                    "approve": { "type": "array", "items": { "type": "string" }, "description": "Codes of approximate changes the user approved" },
+                    "approve_all": { "type": "boolean" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "model.validate",
+            label: "Test External SPICE Model in a Small Circuit",
+            category: "simulation",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "download": { "type": "integer", "description": "A finished model.fetch download, in place of the file" },
+                    "text": { "type": "string" },
+                    "file_name": { "type": "string" },
+                    "archive_base64": { "type": "string" },
+                    "path": { "type": "string" },
+                    "archive_path": { "type": "string" },
+                    "member": { "type": "string" },
+                    "entry": { "type": "string", "description": "Model or subcircuit name" },
+                    "roles": { "type": "array", "items": { "type": "string" }, "description": "Pin roles in pin order (in_plus, in_minus, supply_pos, supply_neg, output, reg_in, ground, adjust, enable...)" },
+                    "lib_section": { "type": "string" },
+                    "approve": { "type": "array", "items": { "type": "string" } },
+                    "approve_all": { "type": "boolean" },
+                    "run": { "type": "boolean", "description": "false: return the test circuit only, for hosts that run it themselves" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "model.validate.judge",
+            label: "Judge a Model Test Circuit Run",
+            category: "simulation",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "required": ["bench"],
+                "properties": {
+                    "bench": { "type": "object", "description": "The bench model.validate returned" },
+                    "raw_base64": { "type": "string" },
+                    "log": { "type": "string" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "model.import",
+            label: "Import External SPICE Model as Symbols",
+            category: "library",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "download": { "type": "integer", "description": "A finished model.fetch download, in place of the file" },
+                    "text": { "type": "string" },
+                    "file_name": { "type": "string" },
+                    "archive_base64": { "type": "string" },
+                    "path": { "type": "string" },
+                    "archive_path": { "type": "string" },
+                    "member": { "type": "string" },
+                    "library": { "type": "string", "description": "Folder under downloaded/ (default: file name)" },
+                    "entries": { "type": "array", "items": { "type": "string" } },
+                    "roles": { "type": "object", "description": "Model name to pin roles in pin order" },
+                    "lib_section": { "type": "string" },
+                    "approve": { "type": "array", "items": { "type": "string" } },
+                    "approve_all": { "type": "boolean" },
+                    "license": { "type": "string" },
+                    "source": {
+                        "type": "object",
+                        "properties": {
+                            "url": { "type": "string" },
+                            "final_url": { "type": "string" },
+                            "fetched_at": { "type": "string" },
+                            "requested_by": { "type": "string" }
+                        }
+                    },
+                    "apply": { "type": "boolean", "description": "false (default): preview only" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "model.list",
+            label: "List Imported External Models",
+            category: "library",
+            mutates_document: false,
+            params_schema: json!({ "type": "object", "properties": {} }),
+        },
+        CommandMeta {
+            id: "model.remove",
+            label: "Remove Imported External Models",
+            category: "library",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string" },
+                    "library": { "type": "string" }
+                }
+            }),
+        },
+        CommandMeta {
             id: "sim.veriloga.inspect",
             label: "Inspect Verilog-A Module & Generate OSDI Symbol",
             category: "simulation",
@@ -1747,6 +1880,12 @@ impl Session {
             | "sim.behavioral.validate"
             | "sim.veriloga.inspect"
             | "sim.veriloga.compile"
+            | "model.inspect"
+            | "model.convert"
+            | "model.validate"
+            | "model.validate.judge"
+            | "model.import"
+            | "model.list"
             | "sim.xspice.compile"
             | "project.config.get"
             | "project.config.load_toml"
@@ -1785,6 +1924,7 @@ impl Session {
             "gfx.arc.update" | "gfx.arc.delete" => has_arcs,
             "gfx.polygon.update" | "gfx.polygon.delete" => has_polygons,
             "gfx.text.update" | "gfx.text.delete" => has_texts,
+            "model.remove" => !self.imported_models.is_empty(),
             "sim.signals" | "sim.sample" | "sim.measure" | "sim.plot.render" | "sim.op.summary" => {
                 self.sim_dataset.is_some()
             }

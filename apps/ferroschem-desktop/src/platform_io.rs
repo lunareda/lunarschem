@@ -58,6 +58,10 @@ pub(crate) trait FileDialogProvider {
     fn pick_open_layout(&self) -> Option<PathBuf> {
         None
     }
+    /// A component model file (text or zip) to import.
+    fn pick_open_model_file(&self) -> Option<PathBuf> {
+        None
+    }
 }
 
 /// Production desktop file-picker implementation backed by `rfd` (MIT).
@@ -185,6 +189,14 @@ impl FileDialogProvider for NativeFileDialogs {
             .add_filter("Layouts", &["gds", "gds2", "gdsii", "mag"])
             .pick_file()
     }
+
+    fn pick_open_model_file(&self) -> Option<PathBuf> {
+        rfd::FileDialog::new()
+            .set_title("Import Model File")
+            .add_filter("Model files", ferroschem_ui_egui::MODEL_FILE_EXTENSIONS)
+            .add_filter("All files", &["*"])
+            .pick_file()
+    }
 }
 
 /// Files the Digital panel opens.
@@ -192,6 +204,7 @@ const HDL_EXTENSIONS: &[&str] = &["v", "sv", "vh", "svh", "vhd", "vhdl"];
 
 mod design_files;
 pub(crate) mod hdl_files;
+pub(crate) mod model_files;
 pub(crate) use design_files::{
     autoload_referenced_symbols, autoload_subcircuit_sheets, read_bounded_utf8,
 };
@@ -545,6 +558,16 @@ pub(crate) fn process_platform_requests_with_env(
                     ui.open_layout_path(&path.to_string_lossy());
                 }
                 Ok(())
+            }
+            PlatformRequest::OpenModelFileDialog => match dialogs.pick_open_model_file() {
+                Some(path) => model_files::open_picked(ui, &path),
+                None => Ok(()),
+            },
+            PlatformRequest::StoreDownloadedModels { models } => {
+                match prefs_path.and_then(model_files::store_dir) {
+                    Some(dir) => model_files::store(&dir, &models),
+                    None => Ok(()),
+                }
             }
             PlatformRequest::OpenHdlFilesDialog => {
                 hdl_files::open_picked(ui, &dialogs.pick_open_hdl_files())

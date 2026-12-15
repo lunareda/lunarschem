@@ -226,18 +226,33 @@ impl Session {
             if let Some(sym) = self.library.resolve_symbol(key) {
                 let norm_id = key.to_owned();
                 seen_ids.insert(norm_id.clone());
-                let category = norm_id
-                    .split_once('/')
-                    .map_or_else(|| "project".to_owned(), |(dir, _)| dir.to_owned());
+                // Imported third-party models live under `downloaded/<library>/`.
+                let downloaded = norm_id.strip_prefix("downloaded/");
+                let (library, kind, category) = match downloaded {
+                    Some(rest) => (
+                        "downloaded",
+                        LibraryKind::Downloaded,
+                        rest.split_once('/')
+                            .map_or("downloaded", |(lib, _)| lib)
+                            .to_owned(),
+                    ),
+                    None => (
+                        "project",
+                        LibraryKind::Project,
+                        norm_id
+                            .split_once('/')
+                            .map_or_else(|| "project".to_owned(), |(dir, _)| dir.to_owned()),
+                    ),
+                };
                 entries.push(CatalogEntry {
                     id: norm_id.clone(),
                     name: symbol_display_name(&norm_id),
-                    library: "project".to_owned(),
-                    library_kind: LibraryKind::Project,
+                    library: library.to_owned(),
+                    library_kind: kind,
                     category,
                     device_type: sym.props.get("type").map(str::to_owned),
                     description: sym.props.get("description").unwrap_or("").to_owned(),
-                    keywords: vec!["project".to_owned()],
+                    keywords: vec![library.to_owned()],
                     pin_count: Some(sym.pins.len()),
                 });
             }
@@ -253,9 +268,10 @@ impl Session {
             }
         }
 
-        // 3. Built-in Fundamental Component Library.
+        // 3. Built-in Fundamental Component Library, then the starter models.
         libraries.push(builtins.info.clone());
-        for entry in &builtins.entries {
+        libraries.push(builtins.starter_info.clone());
+        for entry in builtins.entries.iter().chain(&builtins.starter_entries) {
             if seen_ids.insert(entry.id.clone()) {
                 entries.push(entry.clone());
             }

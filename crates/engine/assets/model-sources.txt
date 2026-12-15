@@ -1,0 +1,23 @@
+# Sites FerroSchem downloads SPICE model files from without asking the user to
+# add the site first (ADR 0031). One entry per line: a host, which covers its
+# subdomains, optionally followed by a path the address must start with.
+# Every download still waits for the user's approval on its card, and the
+# user can change this list in Preferences > AI > Model downloads.
+#
+# This file is the one place the brand check leaves alone, by the project
+# owner's decision of 2026-12-15: component makers publish their models on
+# their own sites. Keep it to site addresses; no names go in code or docs.
+
+# Open-source projects
+ngspice.sourceforge.io
+gitlab.com/kicad/
+
+# Component makers
+ti.com
+analog.com
+onsemi.com
+nexperia.com
+infineon.com
+st.com
+microchip.com
+diodes.com

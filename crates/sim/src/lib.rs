@@ -18,6 +18,7 @@ use thiserror::Error;
 
 // The folders are private; every module keeps its public path through these re-exports.
 mod deck;
+pub mod extmodel;
 mod models;
 pub mod raw;
 mod run;

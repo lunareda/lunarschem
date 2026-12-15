@@ -46,6 +46,8 @@ pub enum WebFileAction {
     OpenHdlDialog,
     /// A GDSII layout for the Layout panel.
     OpenLayoutDialog,
+    /// A component model file (text or zip) to import.
+    OpenModelDialog,
     DownloadBytes {
         filename: String,
         mime: String,
@@ -73,6 +75,9 @@ pub enum WebFileEvent {
         file: WebPickedFile,
     },
     LayoutOpened {
+        file: WebPickedFile,
+    },
+    ModelOpened {
         file: WebPickedFile,
     },
     /// `handle_id` is `None` when the file was downloaded, not written.

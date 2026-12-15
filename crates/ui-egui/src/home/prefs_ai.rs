@@ -9,7 +9,7 @@
 use egui::{CornerRadius, Frame, Margin, RichText, Stroke, TextEdit};
 use ferroschem_assistant::local::{AssistantFound, Runs};
 use ferroschem_assistant::{AiProvider, AiProviderKind, ProviderKind, SecretString};
-use ferroschem_engine::library::fetch::DEFAULT_MODEL_SOURCES;
+use ferroschem_engine::library::fetch::default_model_source_entries;
 
 use crate::app::{FerroSchemUi, ShellLayoutSnapshot};
 use crate::assistant::local_tools::{runner_status_colour, runner_status_text};
@@ -153,7 +153,7 @@ fn show_model_sources(
         let reset = ui.button("Use the built-in list");
         layout.register_rect("prefs.ai.model_sources.reset", reset.rect);
         if reset.clicked() {
-            commit = Some(DEFAULT_MODEL_SOURCES.join("\n"));
+            commit = Some(default_model_source_entries().join("\n"));
         }
     });
     if let Some(error) = &ui_state.assistant.model_sources_error {

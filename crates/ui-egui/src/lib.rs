@@ -74,6 +74,9 @@ pub use home::thumbs::PrefsCategory;
 pub use layout_checks::actions::{CHECKS_NEED_DESKTOP, NO_LAYOUT_YET, PreparedCheck};
 pub use layout_checks::state::{CheckPage, CheckStatus, LayoutChecksState, LayoutTool, Verdict};
 pub use library::component_picker::{ComponentPickerState, PickerFilter};
+pub use library::model_import::{
+    MAX_MODEL_PICK_BYTES, MODEL_FILE_EXTENSIONS, ModelImportState, SavedModelImport,
+};
 pub use script::console::{
     ScriptConsoleUiState, ScriptLang, ScriptLogEntry, ScriptSnippet, starter_snippets,
 };

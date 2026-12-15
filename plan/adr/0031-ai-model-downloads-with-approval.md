@@ -24,15 +24,29 @@ the page it found may decide alone what is downloaded.
    tool results (`StepState::AwaitingDownloads`) and goes on once every card is answered. A new
    message from the user ends the wait.
 5. **Only listed sites.** Downloads come from an editable list of sites (Preferences > AI > Model
-   downloads), with open-source entries built in. An address on another site is still checked
+   downloads). The built-in list, `crates/engine/assets/model-sources.txt`, holds open-source
+   projects and a few component makers' sites. By the project owner's decision (2026-12-15) that
+   file is the one the brand check leaves alone (`ALLOWED_FILES` in `xtask/src/brand.rs`); the
+   makers are named nowhere else. An address on another site is still checked
    and shown, and needs Allow and add site. Rules: `https` only, port 443, no user name in the
    address, no IP addresses or local names, no `..`, at most 5 redirects, each one checked again.
 6. **Strict content checks.** The file is sorted by its content, not its name: text model files
    up to 5 MB and zip archives up to 20 MB are kept; web pages and programs are refused. A kept
    file goes into a quarantine folder by its SHA-256, outside every project. Unpacking a zip and
    importing belong to the external library work.
-7. **The AI sees summaries only.** Command answers carry the address, size, kind and hash, never
-   the file's text. An inspect summary can be attached to a download later.
+7. **The AI sees summaries only.** When a download finishes, the engine keeps its bytes (64 MB
+   at most, oldest dropped first) and checks it once with `model.inspect`; `model.fetch.status`
+   carries a short summary (models and pins, license, encrypted or not, what needs converting),
+   never the file's text. Agents may not call `model.convert`, may not pass `path` or
+   `archive_path` to the model commands (`assistant_param_refusal`), and a call by download
+   leaves the text and the test circuit out of its answer.
+9. **Wired into the external model commands (ADR 0026).** `model.inspect`, `model.validate`,
+   `model.convert` and `model.import` take `"download": <id>` in place of the file, on desktop and
+   in the browser alike. Importing stays the user's: the finished download's card shows the
+   license and models and an Import button that opens the Import Model File dialog on the file,
+   recording where it came from. A file under the maker's own terms is used on this computer and
+   kept out of git by default; an encrypted file is named as one that ngspice cannot read; a site
+   that answers with a sign-in page is refused with a note to download the file in a browser.
 8. **Desktop and web.** The desktop app downloads on a worker thread. A web page cannot fetch from
    other sites, so it asks the Local Bridge (`POST /v1/models/fetch` on `ferroschem-cli
    sim-bridge`, which applies the same rules) and checks the answer's hash and kind again. With

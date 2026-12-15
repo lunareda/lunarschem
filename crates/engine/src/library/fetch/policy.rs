@@ -22,10 +22,19 @@ pub const MAX_MODEL_URL_LEN: usize = 2048;
 /// Most entries on the source list.
 pub const MAX_MODEL_SOURCES: usize = 200;
 
-/// Sources a new installation starts with. Only open-source projects are
-/// listed; a user adds a manufacturer's site from the download card or in
-/// Preferences.
-pub const DEFAULT_MODEL_SOURCES: &[&str] = &["ngspice.sourceforge.io", "gitlab.com/kicad/"];
+/// The built-in source list file: open-source projects and the sites of a few
+/// component makers, one entry per line, `#` starting a comment.
+const BUILT_IN_MODEL_SOURCES: &str = include_str!("../../../assets/model-sources.txt");
+
+/// Entries a new installation starts with, read from the built-in list file.
+#[must_use]
+pub fn default_model_source_entries() -> Vec<&'static str> {
+    BUILT_IN_MODEL_SOURCES
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .collect()
+}
 
 /// One entry on the source list: a host, with an optional path prefix.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -103,10 +112,10 @@ pub fn parse_model_sources<S: AsRef<str>>(entries: &[S]) -> Result<Vec<ModelSour
     Ok(out)
 }
 
-/// The starting source list ([`DEFAULT_MODEL_SOURCES`]).
+/// The starting source list ([`default_model_source_entries`]).
 #[must_use]
 pub fn default_model_sources() -> Vec<ModelSource> {
-    parse_model_sources(DEFAULT_MODEL_SOURCES).unwrap_or_default()
+    parse_model_sources(&default_model_source_entries()).unwrap_or_default()
 }
 
 /// An address that passed [`check_model_url`].

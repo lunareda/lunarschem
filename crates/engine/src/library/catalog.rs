@@ -14,6 +14,8 @@ pub enum LibraryKind {
     Project,
     Pdk,
     User,
+    /// Third-party models imported with `model.import`.
+    Downloaded,
     Builtin,
 }
 
@@ -24,6 +26,7 @@ impl LibraryKind {
             Self::Project => "project",
             Self::Pdk => "pdk",
             Self::User => "user",
+            Self::Downloaded => "downloaded",
             Self::Builtin => "builtin",
         }
     }
@@ -34,6 +37,7 @@ impl LibraryKind {
             "project" => Some(Self::Project),
             "pdk" => Some(Self::Pdk),
             "user" => Some(Self::User),
+            "downloaded" => Some(Self::Downloaded),
             "builtin" | "fundamentals" => Some(Self::Builtin),
             _ => None,
         }
@@ -178,7 +182,7 @@ pub fn score_catalog_entry(entry: &CatalogEntry, query: &str) -> Option<u32> {
     let kind_bonus = match entry.library_kind {
         LibraryKind::Project => 40,
         LibraryKind::Builtin => 25,
-        LibraryKind::User => 15,
+        LibraryKind::User | LibraryKind::Downloaded => 15,
         LibraryKind::Pdk => 10,
     };
     Some(total.saturating_add(kind_bonus))

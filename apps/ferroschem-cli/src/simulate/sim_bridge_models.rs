@@ -100,26 +100,19 @@ pub(crate) fn handle_model_fetch_request(
         sources,
     };
     match download_model(&job, fetcher, &dir) {
-        Ok(saved) => match std::fs::read(&saved.path) {
-            Ok(bytes) => (
-                200,
-                "OK",
-                json!({
-                    "final_url": saved.final_url,
-                    "file_name": saved.file_name,
-                    "path": saved.path,
-                    "kind": saved.kind.as_str(),
-                    "bytes": saved.bytes,
-                    "sha256": saved.sha256,
-                    "content_base64": base64::encode(&bytes),
-                }),
-            ),
-            Err(e) => (
-                500,
-                "Internal Server Error",
-                json!({ "error": format!("cannot read the saved file: {e}") }),
-            ),
-        },
+        Ok((saved, bytes)) => (
+            200,
+            "OK",
+            json!({
+                "final_url": saved.final_url,
+                "file_name": saved.file_name,
+                "path": saved.path,
+                "kind": saved.kind.as_str(),
+                "bytes": saved.bytes,
+                "sha256": saved.sha256,
+                "content_base64": base64::encode(&bytes),
+            }),
+        ),
         Err(error) => (422, "Unprocessable Entity", json!({ "error": error })),
     }
 }

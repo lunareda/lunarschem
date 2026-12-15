@@ -10,7 +10,7 @@ use std::thread;
 use std::time::Duration;
 
 use ferroschem_engine::library::fetch::{
-    DownloadedModel, Fetcher, ModelDownloadJob, Reply, download_model, quarantine_dir,
+    FetchedModel, Fetcher, ModelDownloadJob, Reply, download_model, quarantine_dir,
 };
 use ferroschem_ui_egui::FerroSchemUi;
 
@@ -67,8 +67,8 @@ impl Fetcher for UreqFetcher {
 
 /// The desktop's model downloads under way.
 pub(crate) struct DesktopModelFetchHost {
-    tx: mpsc::Sender<(u64, Result<DownloadedModel, String>)>,
-    rx: mpsc::Receiver<(u64, Result<DownloadedModel, String>)>,
+    tx: mpsc::Sender<(u64, Result<FetchedModel, String>)>,
+    rx: mpsc::Receiver<(u64, Result<FetchedModel, String>)>,
     wake: Wake,
 }
 

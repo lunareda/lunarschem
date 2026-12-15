@@ -17,6 +17,11 @@ fn addresses_outside_the_rules_are_refused() -> TestResult {
     assert_eq!(ok.url, "https://Files.Models.Example.org:443/a/op07.lib");
     assert_eq!(ok.host, "files.models.example.org");
     assert!(check_model_url("https://gitlab.com/kicad/libs/x.lib", &sources).is_ok());
+    // Every line of the built-in list is a usable site, so the list never comes out empty.
+    assert_eq!(
+        default_model_sources().len(),
+        default_model_source_entries().len()
+    );
 
     for (url, why) in [
         ("http://models.example.org/x.lib", "plain http"),
@@ -107,22 +112,63 @@ fn a_download_waits_for_approval_and_shows_no_file_text() -> TestResult {
     assert_eq!(s.take_host_requests(), vec![HostRequest::ModelFetch { id }]);
     let job = s.start_model_download(id).ok_or("job")?;
     assert_eq!(job.url, "https://models.example.org/op07.lib");
-    s.finish_model_download(
-        id,
-        Ok(DownloadedModel {
-            final_url: job.url,
-            file_name: "op07.lib".into(),
-            path: "/q/abc/op07.lib".into(),
-            kind: DownloadKind::Text,
-            bytes: 120,
-            sha256: "abc".into(),
-        }),
-    );
+    let text = b"* OP07 macro model\n* All rights reserved.\n.SUBCKT OP07 1 2 3 4 5\nR1 1 2 1MEG\nE1 5 0 1 2 100k\n.ENDS OP07\n";
+    let file = DownloadedModel {
+        final_url: job.url,
+        file_name: "op07.lib".into(),
+        path: "/q/abc/op07.lib".into(),
+        kind: DownloadKind::Text,
+        bytes: 92,
+        sha256: ferroschem_core::sha256_hex(text),
+    };
+    s.finish_model_download(id, Ok((file, text.to_vec())));
     assert!(!s.model_downloads_pending(&[id]));
+
+    // The agent reads a check's summary, never the file.
     let status = s.execute("model.fetch.status", &json!({ "id": id }))?;
     assert_eq!(status["status"], "done");
-    assert_eq!(status["bytes"], 120);
-    assert!(status.get("text").is_none() && status.get("content").is_none());
+    let checked = &status["summary"]["files"][0];
+    assert_eq!(checked["entries"][0]["name"], "OP07");
+    assert_eq!(checked["license"]["class"], "vendor_terms");
+    assert!(!status.to_string().contains("1MEG"));
+
+    // The model commands take the download in place of the file, and leave its text out.
+    let inspect = s.execute("model.inspect", &json!({ "download": id }))?;
+    assert_eq!(inspect["files"][0]["entries"][0]["pins"][4]["name"], "5");
+    assert_eq!(checked["entries"][0]["pins"][4]["name"], "5");
+    let converted = s.execute("model.convert", &json!({ "download": id }))?;
+    assert!(converted.get("text").is_none());
+    let bench = s.execute(
+        "model.validate",
+        &json!({ "download": id, "run": false, "roles": ["in_plus", "in_minus", "supply_pos", "supply_neg", "output"] }),
+    )?;
+    assert!(bench["bench"].get("deck").is_none());
+    // An agent cannot point the model commands at files on disk.
+    assert!(
+        crate::assistant_param_refusal("model.inspect", &json!({ "path": "/etc/hosts" })).is_some()
+    );
+    assert!(crate::assistant_param_refusal("model.inspect", &json!({ "download": id })).is_none());
+
+    // Bytes that do not match the hash the host recorded fail the download.
+    let other = s.execute(
+        "model.fetch.request",
+        &json!({ "url": "https://models.example.org/b.lib" }),
+    )?;
+    let other = other["id"].as_u64().ok_or("id")?;
+    s.execute("model.fetch.approve", &json!({ "id": other }))?;
+    let job = s.start_model_download(other).ok_or("job")?;
+    let file = DownloadedModel {
+        final_url: job.url,
+        file_name: "b.lib".into(),
+        path: "/q/b.lib".into(),
+        kind: DownloadKind::Text,
+        bytes: 3,
+        sha256: "0".repeat(64),
+    };
+    s.finish_model_download(other, Ok((file, b"* x".to_vec())));
+    let status = s.execute("model.fetch.status", &json!({ "id": other }))?;
+    assert_eq!(status["status"], "failed");
+    assert!(s.model_download_content(other).is_none());
     Ok(())
 }
 
