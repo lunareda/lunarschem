@@ -16,6 +16,7 @@ Learn how schematic capture tools actually work under the hood.
 4. [SPICE Simulation Analyses and Waveforms](./01-eda-and-xschem/04-spice-simulation-and-waveforms.md) — `.op`, `.dc`, `.ac` complex Bode phasors, `.tran` adaptive timesteps, trapezoidal RMS, and FerroWave's unified analog + digital dataset model.
 5. [Dual-Tier Behavioral & Compiled Custom Models](./01-eda-and-xschem/05-behavioral-and-compiled-models.md) — Portable SPICE `B`-source behavioral blocks, Verilog-A / OpenVAF / OSDI (`N` devices + `pre_osdi`), and native XSPICE `.cm` code models.
 6. [Layout and Physical Verification](./01-eda-and-xschem/06-layout-and-physical-verification.md) — Cells, layers and references in GDSII and Magic files, design rule checks, comparing it with the schematic, and why a check that did not finish is not a clean one.
+7. [External Component Models](./01-eda-and-xschem/07-external-component-models.md) — `.model` cards and macro-model subcircuits for general parts, why a file from the web needs converting and checking, test circuits per part kind, licenses, and the starter library.
 
 ### Part 2: Rust for FerroSchem (`02-rust-for-ferroschem/`)
 Learn Rust step-by-step through the exact patterns used in this repo.
@@ -112,6 +113,7 @@ Learn Rust step-by-step through the exact patterns used in this repo.
 111. [AI Providers in Preferences and a Clean Chat Panel](./02-rust-for-ferroschem/94-ai-providers-in-preferences-and-a-clean-chat-panel.md) — One saved list of providers (endpoints the user adds, runners and coding assistants found by Detect) with a Show in chat switch each, a panel left with two pickers and the conversation, an optional auto mode that is the engine's review setting turned off, and engine help so a model's edits land in free space with wires on pins.
 112. [Saved AI Chats](./02-rust-for-ferroschem/95-saved-ai-chats.md) — Every chat kept as an append-only JSON Lines file (or one IndexedDB record on the web) behind a small storage trait, a History list with search, open, export and delete, a scrubber so no key reaches the saved bytes, and an optional age limit.
 113. [Workspaces, One Tool Lookup and a Workspace File](./02-rust-for-ferroschem/96-workspaces-one-tool-lookup-and-a-workspace-file.md) — A layer 0 crate that every runner asks for a program's path and where it came from, the login shell's PATH read once, `ferroschem.toml` or `.yaml` with a git-ignored local file, a trust question before a workspace's programs run, and the Workspace page, Preferences > Tools and the new CLI commands.
+114. [External Model Files and a Starter Library](./02-rust-for-ferroschem/97-external-model-files-and-a-starter-library.md) — Pure text model checks that build for `wasm32`, conversions kept as data until approved, `model.*` commands with review before apply, symbols that carry their own model text, a starter library built at start-up through the same import code, and reference circuits measured in Rust from the raw file.
 
 ### Part 3: FerroSchem Architecture (`03-architecture/`)
 Learn how FerroSchem's engine, UI, and AI assistant fit together.

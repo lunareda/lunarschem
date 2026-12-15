@@ -97,6 +97,10 @@ impl FerroSchemUi {
         tab_id: u64,
         outcome: Result<SimDelivery, String>,
     ) {
+        if self.is_model_test_run(run_id) {
+            self.finish_model_test(outcome);
+            return;
+        }
         let active = self.active_tab_id == tab_id;
         if active {
             // A replaced document takes its run with it.

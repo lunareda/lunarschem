@@ -277,16 +277,24 @@ impl Session {
         )))
     }
 
-    /// The folder of the loaded `ferroschem.toml`, if any.
+    /// The project's folder: the folder of the first loaded workspace file
+    /// (`ferroschem.toml` or `.yaml`; a parent workspace's comes first), else the
+    /// outermost folder of an open workspace that has no file. Loaded paths come first so
+    /// the folder is spelled as the user's files are, not as a resolved link.
     #[must_use]
     pub fn project_folder(&self) -> Option<String> {
         self.project_loaded_sources()
             .iter()
-            .find(|p| p.ends_with("ferroschem.toml"))
+            .find(|p| {
+                ferroschem_script::SHARED_FILE_NAMES
+                    .iter()
+                    .any(|name| p.ends_with(name))
+            })
             .and_then(|p| {
                 let p = p.replace('\\', "/");
                 p.rsplit_once('/').map(|(dir, _)| dir.to_owned())
             })
+            .or_else(|| self.workspace_folders().pop())
     }
 
     /// The files a block's symbol names: the module's own file first, then each other source

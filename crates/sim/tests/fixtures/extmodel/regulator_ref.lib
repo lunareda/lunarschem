@@ -1,0 +1,27 @@
+* Generic behavioural parts written for FerroSchem tests.
+* SPDX-License-Identifier: GPL-3.0-or-later
+*
+* Adjustable positive regulator: 1.25 V between output and adjust.
+* connections:   input
+*                | output
+*                | | adjust
+*                | | |
+.SUBCKT GENREG   1 2 3
+GREF 0 10 VALUE={TABLE(V(1,2), 0, 0, 1.5, 1, 40, 1)}
+RREF 10 0 1
+EOUT 4 0 VALUE={V(3)+1.25*V(10)}
+ROUT 4 2 0.05
+IQ 1 3 50U
+.ENDS
+*
+* Series voltage reference, 2.5 V.
+* connections:   input
+*                | output
+*                | | ground
+*                | | |
+.SUBCKT GENREF25 1 2 3
+BOUT 4 0 V=V(3)+2.5*(1-exp(-max(V(1,3)-0.2,0)/0.3))
+ROUT 4 2 0.2
+RQ 1 3 100K
+.ENDS
+.MODEL MGEN_N NMOS (LEVEL=1 VTO=2.1 KP=1.2 LAMBDA=0.01 type=power)

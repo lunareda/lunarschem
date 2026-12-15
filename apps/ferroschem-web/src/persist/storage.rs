@@ -7,13 +7,14 @@
 //! `wasm32`, [`MemoryStorageBackend`] in native unit tests).
 
 use ferroschem_ui_egui::{
-    AppView, FerroSchemUi, RecentDocEntry, RestoredTabInput, SheetFile, builtin_samples,
-    infer_export_format,
+    AppView, FerroSchemUi, RecentDocEntry, RestoredTabInput, SavedModelImport, SheetFile,
+    builtin_samples, infer_export_format,
 };
 
 use crate::chats_web::WebChatHost;
 use crate::file_io::{MAX_CACHED_SYMBOLS, MAX_WEB_FILE_BYTES, WebFileIoHost};
 use crate::library_web::WebLibraryHost;
+use crate::persist::downloaded_models::{self, MODELS_DOC_ID};
 use crate::storage_schema::decode_record;
 pub use crate::storage_schema::{
     AUTO_SAVE_DEBOUNCE_SECS, KEY_LIBRARIES, KEY_PREFS, KEY_SYMBOLS, KEY_WORKSPACE,
@@ -192,6 +193,17 @@ impl WebStorageHost {
                         symbols_json,
                         libraries_json,
                     );
+                    // Model files imported on an earlier visit.
+                    self.backend
+                        .load_document(MODELS_DOC_ID.to_owned(), self.channel.clone());
+                }
+                WebStorageEvent::DocumentLoaded { doc_id, json } if doc_id == MODELS_DOC_ID => {
+                    if let Some(raw) = json {
+                        match downloaded_models::decode(&raw) {
+                            Ok(models) => ui.restore_downloaded_models(models),
+                            Err(_) => self.recover_corrupt_key(&doc_storage_key(MODELS_DOC_ID)),
+                        }
+                    }
                 }
                 WebStorageEvent::DocumentLoaded { doc_id, json } => {
                     self.apply_loaded_recent_doc(ui, file_host, &doc_id, json);
@@ -430,6 +442,14 @@ impl WebStorageHost {
                 self.backend
                     .delete_key(doc_storage_key(&evicted), self.channel.clone());
             }
+        }
+    }
+
+    /// Keep `models` for the Downloaded library, replacing what was kept.
+    pub fn store_downloaded_models(&self, models: &[SavedModelImport]) {
+        if let Some(json) = downloaded_models::encode(models) {
+            self.backend
+                .put_json(doc_storage_key(MODELS_DOC_ID), json, self.channel.clone());
         }
     }
 

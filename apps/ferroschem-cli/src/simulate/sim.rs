@@ -336,6 +336,21 @@ fn is_spice_deck_path(path: &Path) -> bool {
         })
 }
 
+/// Includes that read files outside the project work here, but do not go with
+/// the project when it is shared or opened in the web app: say so.
+fn print_outside_includes(prepared: &Value) {
+    let Some(list) = prepared.get("diagnostics").and_then(Value::as_array) else {
+        return;
+    };
+    for message in list
+        .iter()
+        .filter_map(|d| d.get("message").and_then(Value::as_str))
+        .filter(|m| m.contains("is outside the project folder"))
+    {
+        eprintln!("warning: {message}");
+    }
+}
+
 pub(crate) fn run_sim(args: &[String]) -> Result<(), String> {
     let parsed = parse_sim_args(args)?;
     let (mut session, run_meta, measure_results) = run_and_measure(&parsed)?;
@@ -439,9 +454,11 @@ pub(crate) fn run_and_measure(
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
             .map(|p| p.display().to_string());
-        // Digital blocks find their sources in the project, or else next to the schematic.
-        if direct_deck.is_none() && session.project_folder().is_none() {
+        // Digital blocks find their sources in the project, or else next to the
+        // schematic; includes outside that folder get a warning.
+        if session.project_folder().is_none() {
             let dir = working_dir.clone().unwrap_or_else(|| ".".to_owned());
+            let dir = std::fs::canonicalize(&dir).map_or(dir, |d| d.display().to_string());
             prep_map.insert("project_dir".to_owned(), Value::String(dir));
         }
 
@@ -462,6 +479,7 @@ pub(crate) fn run_and_measure(
             let prepared = session
                 .execute("sim.prepare", &prep_params)
                 .map_err(|e| e.to_string())?;
+            print_outside_includes(&prepared);
             let deck_text = prepared
                 .get("deck")
                 .and_then(Value::as_str)

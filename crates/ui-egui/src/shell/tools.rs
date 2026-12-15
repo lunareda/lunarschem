@@ -161,6 +161,7 @@ pub const TOOLS: &[Tool] = &[
     t("tool.box_select", "Box Select", Some(IconId::BoxSelect), "B", M::Edit, G::View, Any, Some("ribbon.tool.box_select")),
     t("tool.components", "Part Search", Some(IconId::Search), "A", M::Edit, G::Parts, Schematic, Some("ribbon.tool.components")),
     t("tool.place", "Place", Some(IconId::Place), "I", M::Edit, G::Parts, Schematic, Some("ribbon.tool.place")),
+    t("library.import_model", "Import Model File...", Some(IconId::Upload), "", M::Edit, G::Parts, Any, None),
     t("place.resistor", "Resistor", Some(IconId::Resistor), "", M::Edit, G::Parts, Schematic, None),
     t("place.capacitor", "Capacitor", Some(IconId::Capacitor), "", M::Edit, G::Parts, Schematic, None),
     t("place.inductor", "Inductor", Some(IconId::Inductor), "", M::Edit, G::Parts, Schematic, None),

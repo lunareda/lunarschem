@@ -1304,6 +1304,7 @@ dependencies = [
  "ferroschem-toolpaths",
  "ferrowave",
  "ferrowave-raw",
+ "miniz_oxide 0.8.9",
  "serde",
  "thiserror 2.0.21",
 ]

@@ -711,6 +711,29 @@ impl Session {
                 message,
             });
         }
+        // The project folder, or else the schematic's own folder.
+        let project_dir = params
+            .get("project_dir")
+            .and_then(Value::as_str)
+            .map(ToOwned::to_owned)
+            .or_else(|| self.project_folder())
+            .or_else(|| {
+                params
+                    .get("working_dir")
+                    .and_then(Value::as_str)
+                    .map(ToOwned::to_owned)
+            });
+        if let Some(dir) = project_dir.filter(|d| !d.is_empty()) {
+            extra_diags.extend(
+                outside_include_warnings(&raw_deck, &dir, pdk_vars.values())
+                    .into_iter()
+                    .map(|message| PrepareDiagnostic {
+                        severity: "warning".to_owned(),
+                        line: None,
+                        message,
+                    }),
+            );
+        }
         if let Some(init) = &spiceinit_opt {
             for message in &init.diagnostics {
                 extra_diags.push(PrepareDiagnostic {
@@ -726,6 +749,33 @@ impl Session {
         }
         Ok((prepared, cfg, spiceinit_opt))
     }
+}
+
+/// Warnings for the `.include` / `.lib` lines of the user's deck that read a file
+/// outside the project folder: ngspice follows them here, but the files do not go
+/// with the project. Files under `skip_roots` (an installed PDK) are left out.
+#[must_use]
+pub fn outside_include_warnings<'a>(
+    deck: &str,
+    project_dir: &str,
+    skip_roots: impl IntoIterator<Item = &'a String> + Clone,
+) -> Vec<String> {
+    ferroschem_sim::extmodel::includes_outside_folder(deck, project_dir)
+        .into_iter()
+        .filter(|(_, path)| {
+            let clean = ferroschem_sim::extmodel::clean_path(path);
+            !skip_roots.clone().into_iter().any(|root| {
+                let root = ferroschem_sim::extmodel::clean_path(root);
+                !root.is_empty() && clean.starts_with(&root)
+            })
+        })
+        .map(|(_, path)| {
+            format!(
+                "`{path}` is outside the project folder: it is read on this computer, but it \
+                 will not be included when the project is shared or opened in the web app"
+            )
+        })
+        .collect()
 }
 
 /// A netlist diagnostic in words.

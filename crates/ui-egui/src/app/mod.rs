@@ -209,6 +209,10 @@ pub struct FerroSchemUi {
     pub(crate) inspector_draft_key: Option<(u64, SelectionSet)>,
     pub(crate) symbol_inspector_drafts: SymbolInspectorDrafts,
     pub(crate) edited_symbols: BTreeMap<String, Symbol>,
+    /// The Import Model File dialog.
+    pub(crate) model_import: crate::library::model_import::ModelImportState,
+    /// Model files kept in the Downloaded library, replayed into every document.
+    pub(crate) downloaded_models: Vec<crate::library::model_import::SavedModelImport>,
     pub(crate) pending_fit: bool,
     pub(crate) fit_settle: Option<auto_fit::FitSettle>,
     pub(crate) refit_on_viewport_change: bool,
@@ -370,6 +374,8 @@ impl FerroSchemUi {
             inspector_draft_key: None,
             symbol_inspector_drafts: SymbolInspectorDrafts::default(),
             edited_symbols: BTreeMap::new(),
+            model_import: crate::library::model_import::ModelImportState::default(),
+            downloaded_models: Vec::new(),
             pending_fit: true,
             fit_settle: None,
             refit_on_viewport_change: true,

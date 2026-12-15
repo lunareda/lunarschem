@@ -64,8 +64,8 @@ pub use layout::LoadedLayout;
 #[cfg(not(target_arch = "wasm32"))]
 pub use library::NativeLibraryProvider;
 pub use library::{
-    CatalogEntry, LibraryInfo, LibraryKind, LibraryProvider, PdkEnvironment, SessionResolver,
-    builtin_fundamentals,
+    CatalogEntry, LibraryInfo, LibraryKind, LibraryProvider, PdkEnvironment, STARTER_LIBRARY_NAME,
+    SessionResolver, builtin_fundamentals, starter_model_text, starter_symbol_id,
 };
 pub use make_symbol::{
     GeneratedSymbolResult, MakeSymbolOptions, PinLayoutMode, generate_symbol_from_schematic,
@@ -74,7 +74,7 @@ pub use registry::{CommandMeta, command_catalog};
 pub use review::{BatchStep, MAX_STAGED_PROPOSALS, StagedProposal, is_assistant_allowed_command};
 pub use search::FindMatch;
 pub use selection::{SelectionMode, SelectionSet};
-pub use sim::describe_connectivity;
+pub use sim::{describe_connectivity, outside_include_warnings};
 pub use simulation::cosim::{
     build_cosim_deck, finish_cosim_deck, logic_family, merge_digital_waveform,
 };
@@ -110,6 +110,8 @@ pub enum EngineError {
     Hdl(#[from] ferroschem_hdl::HdlError),
     #[error("cannot read the waveform file: {0}")]
     WaveFile(String),
+    #[error("model file: {0}")]
+    Model(#[from] ferroschem_sim::extmodel::ModelError),
     #[error("workspace: {0}")]
     Workspace(#[from] ferroschem_script::WorkspaceError),
 }
@@ -181,6 +183,8 @@ pub struct Session {
     /// The waveform of the last testbench run, which a one-way analog run replays.
     hdl_last_wave: Option<WaveformDataset>,
     hdl_last_log: Option<String>,
+    /// Third-party models imported with `model.import`, by symbol id.
+    imported_models: BTreeMap<String, simulation::ext_models::ImportRecord>,
 }
 
 impl Default for Session {
@@ -247,6 +251,7 @@ impl Default for Session {
             hdl_last_run: None,
             hdl_last_wave: None,
             hdl_last_log: None,
+            imported_models: BTreeMap::new(),
         }
     }
 }
@@ -811,6 +816,13 @@ impl Session {
             "sim.behavioral.validate" => self.cmd_sim_behavioral_validate(params),
             "sim.behavioral.place" => self.cmd_sim_behavioral_place(params),
             "sim.veriloga.inspect" => self.cmd_sim_veriloga_inspect(params),
+            "model.inspect" => self.cmd_model_inspect(params),
+            "model.convert" => self.cmd_model_convert(params),
+            "model.validate" => self.cmd_model_validate(params),
+            "model.validate.judge" => self.cmd_model_validate_judge(params),
+            "model.import" => self.cmd_model_import(params),
+            "model.list" => Ok(self.cmd_model_list()),
+            "model.remove" => self.cmd_model_remove(params),
             "sim.veriloga.compile" => self.cmd_sim_veriloga_compile(params),
             "sim.xspice.compile" => self.cmd_sim_xspice_compile(params),
             "project.config.get" => self.cmd_project_config_get(),

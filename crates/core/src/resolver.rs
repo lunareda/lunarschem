@@ -49,6 +49,11 @@ impl MemoryLibrary {
         self.symbols.insert(normalized, sym);
     }
 
+    /// Remove the [`Symbol`] under `key`, returning it if it was there.
+    pub fn remove_symbol(&mut self, key: &str) -> Option<Symbol> {
+        self.symbols.remove(&normalize_ref(key))
+    }
+
     /// Insert or replace a [`Schematic`] under `key` (normalized `/` separators).
     pub fn insert_schematic(&mut self, key: impl Into<String>, sch: Schematic) {
         let normalized = normalize_ref(&key.into());

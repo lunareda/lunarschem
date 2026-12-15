@@ -213,6 +213,15 @@ pub enum PlatformRequest {
     /// Prompt for a `.gds` or `.mag` layout to open in the Layout panel. The host answers with
     /// [`FerroSchemUi::open_layout_path`] (desktop) or [`FerroSchemUi::open_layout_bytes`] (web).
     OpenLayoutDialog,
+    /// Prompt for a component model file (text or zip) to import. The host answers
+    /// with [`FerroSchemUi::deliver_model_file`].
+    OpenModelFileDialog,
+    /// Keep these model files for the Downloaded library, replacing what was kept.
+    /// The host gives them back at start-up with
+    /// [`FerroSchemUi::restore_downloaded_models`].
+    StoreDownloadedModels {
+        models: Vec<crate::library::model_import::SavedModelImport>,
+    },
     /// Prompt for Verilog or VHDL files to open in the Digital panel. The host answers
     /// with [`FerroSchemUi::deliver_hdl_files`].
     OpenHdlFilesDialog,
@@ -1028,6 +1037,7 @@ impl FerroSchemUi {
         for (name, sym) in &self.edited_symbols {
             session.library.insert_symbol(name.clone(), sym.clone());
         }
+        self.seed_downloaded_models(session);
     }
 
     fn open_symbol_value(&mut self, sym_ref: &str, sym: Symbol) -> Result<u64, String> {

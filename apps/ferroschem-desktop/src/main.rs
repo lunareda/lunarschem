@@ -172,6 +172,13 @@ impl DesktopApp {
         ui.set_library_provider(Some(library_provider));
         ui.session
             .set_sim_backend(Some(Box::new(NativeNgspiceBackend::default())));
+        // Model files imported earlier, before any document is opened.
+        if let Some(dir) = prefs_path
+            .as_deref()
+            .and_then(platform_io::model_files::store_dir)
+        {
+            ui.restore_downloaded_models(platform_io::model_files::load(&dir));
+        }
         // The Digital panel's checks and runs go to the simulators on this computer.
         ui.set_digital_runs_available(true);
         // So do layout checks, to Magic, KLayout and Netgen.

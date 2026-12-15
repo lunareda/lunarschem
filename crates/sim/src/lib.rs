@@ -18,6 +18,7 @@ use thiserror::Error;
 
 // The folders are private; every module keeps its public path through these re-exports.
 mod deck;
+pub mod extmodel;
 mod models;
 pub mod raw;
 mod run;
@@ -27,6 +28,7 @@ pub use deck::{behavioral, config, corners, cosim, spiceinit};
 pub use models::{openvaf, xspice_cm};
 pub use models::{osdi_fsym, veriloga};
 pub use run::backend;
+pub use run::install_guide;
 #[cfg(not(target_arch = "wasm32"))]
 pub use run::native;
 

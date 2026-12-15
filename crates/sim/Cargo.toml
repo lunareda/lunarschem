@@ -11,6 +11,7 @@ ferroschem-toolpaths.workspace = true
 ferroschem-core.workspace = true
 ferrowave.workspace = true
 ferrowave-raw.workspace = true
+miniz_oxide.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 

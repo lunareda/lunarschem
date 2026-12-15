@@ -7,11 +7,15 @@ mod commands;
 mod fundamentals;
 #[cfg(not(target_arch = "wasm32"))]
 mod native_pdk;
+mod starter;
 
 pub use catalog::{
     CatalogEntry, LibraryInfo, LibraryKind, LibraryProvider, PdkEnvironment, SessionResolver,
     score_catalog_entry, symbol_display_name,
 };
-pub use fundamentals::{BuiltinFundamentals, FUNDAMENTALS_LIBRARY_NAME, builtin_fundamentals};
+pub use fundamentals::{
+    BuiltinFundamentals, FUNDAMENTALS_LIBRARY_NAME, builtin_fsym_text, builtin_fundamentals,
+};
 #[cfg(not(target_arch = "wasm32"))]
 pub use native_pdk::NativeLibraryProvider;
+pub use starter::{STARTER_LIBRARY_NAME, STARTER_PREFIX, starter_model_text, starter_symbol_id};

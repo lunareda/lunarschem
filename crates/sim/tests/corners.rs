@@ -157,3 +157,16 @@ fn validate_corners_and_apply_reject_unsafe_directives_and_invalid_fields() {
         Err(SimError::LimitExceeded(_))
     ));
 }
+
+#[test]
+fn corner_switch_leaves_imported_board_models_alone() -> Result<(), Box<dyn std::error::Error>> {
+    let deck = "* t\n.lib \"pdk.lib\" tt\n* ferroschem board model begin\n.lib \"vendor.lib\" typ\n* ferroschem board model end\n.end\n";
+    let corner = CornerSpec {
+        lib_section: Some("ss".into()),
+        ..default_pvt_corners()[2].clone()
+    };
+    let out = apply_corner_to_deck(deck, &corner)?;
+    assert!(out.contains(".lib \"pdk.lib\" ss"), "{out}");
+    assert!(out.contains(".lib \"vendor.lib\" typ"), "{out}");
+    Ok(())
+}

@@ -356,6 +356,11 @@ impl WebFileIoHost {
         self.dispatch_action(WebFileAction::OpenLayoutDialog);
     }
 
+    /// Dispatch a browser binary file picker for a component model file.
+    pub fn dispatch_open_model_dialog(&self) {
+        self.dispatch_action(WebFileAction::OpenModelDialog);
+    }
+
     /// Dispatch a browser binary Blob download for `.raw`, `.svg`, or `.png` artifacts.
     pub fn dispatch_download_bytes(&self, filename: String, mime: String, bytes: Vec<u8>) {
         self.dispatch_action(WebFileAction::DownloadBytes {
@@ -392,6 +397,9 @@ impl WebFileIoHost {
                 }
                 WebFileEvent::LayoutOpened { file } => {
                     ui.open_layout_bytes(&file.name, &file.bytes);
+                }
+                WebFileEvent::ModelOpened { file } => {
+                    ui.deliver_model_file(&file.name, file.bytes);
                 }
                 WebFileEvent::HdlOpened { file } => {
                     if file.bytes.len() > MAX_WEB_FILE_BYTES {
@@ -548,7 +556,8 @@ impl WebFileIoHost {
                 | WebFileAction::OpenRawDialog { .. }
                 | WebFileAction::OpenScriptDialog
                 | WebFileAction::OpenHdlDialog
-                | WebFileAction::OpenLayoutDialog => {
+                | WebFileAction::OpenLayoutDialog
+                | WebFileAction::OpenModelDialog => {
                     self.channel.push_event(WebFileEvent::Error(
                         "browser file picker is only available on wasm32 targets".to_owned(),
                     ));
