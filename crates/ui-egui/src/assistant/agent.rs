@@ -7,11 +7,17 @@
 //! open, the panel's composer talks to the assistant instead of the
 //! configured chat endpoint. Edits the assistant makes to the schematic
 //! arrive as staged proposals, reviewed like any other assistant edit.
+//!
+//! The assistant brings its own models. The ones it offers are kept in its
+//! provider entry (so they show after a restart), the panel's model picker
+//! switches between them, and a model picked while no session is open is
+//! asked for as soon as the next one opens.
 
 use std::collections::VecDeque;
 
 use egui::RichText;
-use ferroschem_assistant::acp::{AcpEvent, PermissionChoice};
+use ferroschem_assistant::AiProvider;
+use ferroschem_assistant::acp::{AcpEvent, AgentModel, PermissionChoice};
 use ferroschem_assistant::local::{AssistantFound, Runs};
 
 use crate::app::FerroSchemUi;
@@ -20,6 +26,7 @@ use crate::app::types::ShellLayoutSnapshot;
 use crate::assistant::bubbles::{
     BubbleStyle, answer_bubble, footer_button, tool_line, user_bubble,
 };
+use crate::components::select::Select;
 use crate::style::theme::UiTheme;
 
 /// Most lines kept in an assistant conversation; the oldest go first.
@@ -63,6 +70,12 @@ pub struct AgentSession {
     pub permissions: VecDeque<PermissionAsk>,
     /// Why the session ended, once it has.
     pub ended: Option<String>,
+    /// Lines dropped from the front to keep the transcript short, so a line's
+    /// place in the whole conversation is `dropped` plus its index.
+    pub dropped: usize,
+    /// The models the assistant offered in this session, with their names.
+    /// Only the ids are saved (in the provider entry).
+    pub models: Vec<AgentModel>,
 }
 
 /// Panel state for coding assistants.
@@ -88,6 +101,7 @@ impl AgentSession {
     fn push(&mut self, line: AgentLine) {
         if self.transcript.len() >= MAX_TRANSCRIPT_LINES {
             self.transcript.remove(0);
+            self.dropped = self.dropped.saturating_add(1);
         }
         self.transcript.push(line);
     }
@@ -127,6 +141,12 @@ impl AgentSession {
                 }
             }
             AcpEvent::Plan(entries) => self.push(AgentLine::Plan(entries)),
+            AcpEvent::ModelsOffered { models, .. } => self.models = models,
+            AcpEvent::ModelSwitchFailed(message) => {
+                self.push(AgentLine::Note(format!(
+                    "Could not switch the model: {message}"
+                )));
+            }
             AcpEvent::PermissionRequested {
                 request_key,
                 title,
@@ -196,7 +216,16 @@ impl FerroSchemUi {
         let Some((found_id, found_name, found_runs)) = found else {
             return false;
         };
+        // The model picked last time (or while no session was open) is asked
+        // for again as soon as the session opens.
+        let picked = self
+            .assistant
+            .settings
+            .provider(&format!("assistant.{found_id}"))
+            .map(|p| p.model.trim().to_owned())
+            .filter(|m| !m.is_empty());
         self.end_coding_assistant();
+        self.start_new_saved_chat();
         let working_dir = self.source_path.as_deref().and_then(parent_folder);
         let mut session = AgentSession {
             assistant_id: found_id.clone(),
@@ -207,6 +236,8 @@ impl FerroSchemUi {
             transcript: Vec::new(),
             permissions: VecDeque::new(),
             ended: None,
+            dropped: 0,
+            models: Vec::new(),
         };
         session.push(AgentLine::Note(format!("Starting {found_name}...")));
         self.assistant.agent.session = Some(session);
@@ -215,6 +246,49 @@ impl FerroSchemUi {
                 assistant_id: found_id,
                 working_dir,
             });
+        if let Some(model_id) = picked {
+            self.platform_requests
+                .push(PlatformRequest::AssistantAgentSetModel { model_id });
+        }
+        true
+    }
+
+    /// Pick the model of the active coding assistant. With its session open,
+    /// the assistant is asked to switch and the picker follows once it says it
+    /// has. Otherwise the pick is kept in the provider and asked for as soon as
+    /// a session opens. Returns `false` when the active provider is not a
+    /// coding assistant.
+    pub fn select_agent_model(&mut self, model_id: &str) -> bool {
+        let model_id = model_id.trim();
+        let Some(provider) = self
+            .assistant
+            .settings
+            .active
+            .clone()
+            .and_then(|id| self.assistant.settings.provider_mut(&id))
+            .filter(|p| p.is_coding_assistant())
+        else {
+            return false;
+        };
+        if model_id.is_empty() {
+            return false;
+        }
+        let assistant_id = provider.id.strip_prefix("assistant.").unwrap_or_default();
+        let open = self
+            .assistant
+            .agent
+            .session
+            .as_ref()
+            .filter(|s| s.assistant_id == assistant_id && s.ended.is_none());
+        if !open.is_some_and(|s| s.ready) {
+            model_id.clone_into(&mut provider.model);
+        }
+        if open.is_some() {
+            self.platform_requests
+                .push(PlatformRequest::AssistantAgentSetModel {
+                    model_id: model_id.to_owned(),
+                });
+        }
         true
     }
 
@@ -297,8 +371,65 @@ impl FerroSchemUi {
             return;
         };
         for event in events {
+            if let AcpEvent::ModelsOffered { current, models } = &event {
+                let ids: Vec<String> = models.iter().map(|m| m.id.clone()).collect();
+                self.assistant.settings.record_assistant_models(
+                    &session.assistant_id,
+                    &ids,
+                    current.as_deref(),
+                );
+            }
             session.apply(event);
         }
+    }
+}
+
+/// The model picker for coding assistant `provider`: the models it offered
+/// (the last known list while no session is open), with their names when
+/// this session gave them.
+pub(crate) fn show_agent_model_picker(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut egui::Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+    provider: &AiProvider,
+) {
+    let choices = provider.model_choices();
+    if choices.is_empty() {
+        let note = ui.label(
+            RichText::new("lists its models once started")
+                .small()
+                .color(theme.text_muted),
+        );
+        layout.register_rect("ai.chat.model", note.rect);
+        return;
+    }
+    let names: &[AgentModel] = ui_state
+        .assistant
+        .agent
+        .session
+        .as_ref()
+        .filter(|s| provider.id.strip_prefix("assistant.") == Some(s.assistant_id.as_str()))
+        .map_or(&[], |s| s.models.as_slice());
+    let options: Vec<(String, String)> = choices
+        .into_iter()
+        .map(|id| {
+            let name = names
+                .iter()
+                .find(|m| m.id == id)
+                .map_or_else(|| id.clone(), |m| m.name.clone());
+            (id, name)
+        })
+        .collect();
+    let mut model = provider.model.clone();
+    let picked = Select::new(("ai_chat_model", provider.id.as_str()), &mut model)
+        .options(options)
+        .fallback_text("Pick a model")
+        .width(160.0)
+        .show(ui);
+    layout.register_rect("ai.chat.model", picked.response.rect);
+    if picked.changed {
+        ui_state.select_agent_model(&model);
     }
 }
 

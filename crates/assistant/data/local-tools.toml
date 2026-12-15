@@ -14,6 +14,12 @@
 # Local model runners: a server on 127.0.0.1 that speaks the chat completions format the
 # assistant already uses. FerroSchem asks `models_path` for the model list and sends chat
 # requests to `api_base` + `/chat/completions`.
+#
+# Optional, for model limits and runners that hide their list:
+# - `details_path`: a second list with more about each model (its context window).
+# - `settings_file`: the runner's JSON settings; only its port (`server.port`) and model
+#   folders (`model.model_dirs`) are read, nothing else in the file.
+# - `model_dirs`: folders with one sub-folder per model, used when the settings name none.
 
 [[runner]]
 id = "ollama"
@@ -25,6 +31,8 @@ programs = ["ollama"]
 install_paths = ["/Applications/Ollama.app", "{LOCALAPPDATA}/Programs/Ollama"]
 # Models whose names end like this run on the runner's own servers, not on this machine.
 online_model_suffixes = ["-cloud", ":cloud"]
+# Loaded models, with the context size each was loaded with.
+details_path = "/api/ps"
 
 [[runner]]
 id = "lm-studio"
@@ -34,6 +42,7 @@ api_base = "/v1"
 models_path = "/v1/models"
 programs = ["lms"]
 install_paths = ["~/.lmstudio/bin/lms", "/Applications/LM Studio.app", "{LOCALAPPDATA}/Programs/LM Studio"]
+details_path = "/api/v0/models"
 # Its server stays off until the user switches it on.
 start_hint = "Switch on the local server in LM Studio, or run `lms server start`."
 
@@ -54,6 +63,10 @@ models_path = "/v1/models"
 programs = ["omlx"]
 install_paths = ["~/.omlx/bin/omlx", "/Applications/oMLX.app"]
 platforms = ["macos"]
+# Its app sets an API key, so the model list may need the key the user saves in
+# FerroSchem; until then the models are read from its model folders.
+settings_file = "~/.omlx/settings.json"
+model_dirs = ["~/.omlx/models"]
 
 [[runner]]
 id = "jan"

@@ -33,6 +33,8 @@ pub struct DesktopPreferences {
     pub show_ai_features: bool,
     /// Providers from Preferences > AI. Keys are never part of it.
     pub ai: AiSettings,
+    /// Delete saved chats older than this many days; `None` keeps them all.
+    pub chat_retention_days: Option<u32>,
     pub auto_fit_on_sim: bool,
     pub empty_canvas_hint: bool,
     pub status_bar: bool,
@@ -63,6 +65,7 @@ impl Default for DesktopPreferences {
             scroll_zooms: true,
             show_ai_features: false,
             ai: AiSettings::default(),
+            chat_retention_days: None,
             auto_fit_on_sim: true,
             empty_canvas_hint: true,
             status_bar: false,
@@ -94,6 +97,7 @@ impl DesktopPreferences {
             scroll_zooms: ui.navigation.scroll_zooms,
             show_ai_features: ui.show_ai_features,
             ai: ui.assistant.settings.clone(),
+            chat_retention_days: ui.assistant.history.retention_days,
             auto_fit_on_sim: ui.auto_fit_on_sim,
             empty_canvas_hint: ui.empty_canvas_hint,
             status_bar: ui.status_bar,
@@ -124,6 +128,7 @@ impl DesktopPreferences {
         ui.navigation.scroll_zooms = self.scroll_zooms;
         ui.set_show_ai_features(self.show_ai_features);
         ui.set_ai_settings(self.ai.clone());
+        ui.set_chat_retention_days(self.chat_retention_days);
         ui.auto_fit_on_sim = self.auto_fit_on_sim;
         ui.empty_canvas_hint = self.empty_canvas_hint;
         ui.status_bar = self.status_bar;
@@ -162,6 +167,7 @@ impl DesktopPreferences {
             "scroll_zooms": self.scroll_zooms,
             "show_ai_features": self.show_ai_features,
             "ai": serde_json::to_value(&self.ai).unwrap_or(Value::Null),
+            "chat_retention_days": self.chat_retention_days,
             "auto_fit_on_sim": self.auto_fit_on_sim,
             "empty_canvas_hint": self.empty_canvas_hint,
             "status_bar": self.status_bar,
@@ -207,6 +213,10 @@ impl DesktopPreferences {
             .cloned()
             .and_then(|v| serde_json::from_value(v).ok())
             .unwrap_or_default();
+        prefs.chat_retention_days = obj
+            .get("chat_retention_days")
+            .and_then(Value::as_u64)
+            .and_then(|d| u32::try_from(d).ok());
         if let Some(b) = obj.get("auto_fit_on_sim").and_then(Value::as_bool) {
             prefs.auto_fit_on_sim = b;
         }

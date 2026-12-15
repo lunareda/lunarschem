@@ -11,10 +11,15 @@
 //! save it the same way. API keys are never part of it: a provider only names the
 //! keychain slot its key lives in.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
-use crate::config::{AssistantConfig, DEFAULT_API_KEY_SLOT, ProviderKind};
-use crate::local::{AssistantFound, LocalDetection, RunnerStatus};
+use crate::config::{AssistantConfig, DEFAULT_API_KEY_SLOT, MAX_COMPLETION_TOKENS, ProviderKind};
+use crate::limits::{
+    DEFAULT_LOCAL_LIMITS, DEFAULT_ONLINE_LIMITS, LimitSource, ModelLimits, typical_limits,
+};
+use crate::local::{AssistantFound, LOOPBACK_HOST, LocalDetection, RunnerStatus};
 
 /// Prefix of the keychain slot of an online provider the user added.
 pub const PROVIDER_KEY_SLOT_PREFIX: &str = "ferroschem.assistant.provider.";
@@ -62,6 +67,21 @@ pub struct AiProvider {
     /// Keychain slot of this provider's API key; `None` when it takes no key.
     #[serde(default)]
     pub key_slot: Option<String>,
+    /// Limits the provider reported, by model.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub limits: BTreeMap<String, ModelLimits>,
+    /// Limits the user set in Preferences, by model; these win.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub limit_overrides: BTreeMap<String, ModelLimits>,
+}
+
+/// A model's limits as used, with where each one came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UsedLimits {
+    pub context_window: u32,
+    pub context_source: LimitSource,
+    pub max_output: u32,
+    pub output_source: LimitSource,
 }
 
 impl AiProvider {
@@ -79,6 +99,58 @@ impl AiProvider {
             models: Vec::new(),
             model: String::new(),
             key_slot: Some(format!("{PROVIDER_KEY_SLOT_PREFIX}{id}")),
+            limits: BTreeMap::new(),
+            limit_overrides: BTreeMap::new(),
+        }
+    }
+
+    /// True when the provider runs on this computer.
+    #[must_use]
+    pub fn is_on_this_computer(&self) -> bool {
+        match &self.kind {
+            AiProviderKind::LocalRunner { .. } => true,
+            AiProviderKind::Endpoint { endpoint_url, .. } => {
+                let rest = endpoint_url
+                    .trim()
+                    .trim_start_matches("http://")
+                    .trim_start_matches("https://");
+                rest.starts_with(LOOPBACK_HOST) || rest.starts_with("localhost")
+            }
+            AiProviderKind::CodingAssistant { .. } => false,
+        }
+    }
+
+    /// The context window and longest answer used for `model`: the user's
+    /// setting, else what the provider said, else what is typical for the
+    /// model's family, else a plain default.
+    #[must_use]
+    pub fn limits_for(&self, model: &str) -> UsedLimits {
+        let user = self.limit_overrides.get(model).copied().unwrap_or_default();
+        let reported = self.limits.get(model).copied().unwrap_or_default();
+        let typical = typical_limits(model).unwrap_or_default();
+        let default = if self.is_on_this_computer() {
+            DEFAULT_LOCAL_LIMITS
+        } else {
+            DEFAULT_ONLINE_LIMITS
+        };
+        let pick = |get: fn(&ModelLimits) -> Option<u32>| {
+            [
+                (user, LimitSource::User),
+                (reported, LimitSource::Provider),
+                (typical, LimitSource::Typical),
+                (default, LimitSource::Default),
+            ]
+            .into_iter()
+            .find_map(|(l, source)| get(&l.sane()).map(|v| (v, source)))
+            .unwrap_or((2048, LimitSource::Default))
+        };
+        let (context_window, context_source) = pick(|l| l.context_window);
+        let (max_output, output_source) = pick(|l| l.max_output);
+        UsedLimits {
+            context_window,
+            context_source,
+            max_output,
+            output_source,
         }
     }
 
@@ -111,10 +183,19 @@ impl AiProvider {
             }
             AiProviderKind::CodingAssistant { .. } => return None,
         };
+        let limits = self.limits_for(model);
+        // Ask for at most half the context for the answer, so the chat has room.
+        let max_tokens = limits
+            .max_output
+            .min(MAX_COMPLETION_TOKENS)
+            .min((limits.context_window / 2).max(1))
+            .max(1);
         Some(AssistantConfig {
             provider,
             endpoint_url,
             model: model.to_owned(),
+            max_tokens,
+            context_window: Some(limits.context_window),
             api_key_slot: self
                 .key_slot
                 .clone()
@@ -237,6 +318,12 @@ impl AiSettings {
             let id = format!("runner.{}", runner.id);
             let needs_key = runner.status == RunnerStatus::NeedsKey;
             let models: Vec<String> = runner.models.iter().map(|m| m.id.clone()).collect();
+            let limits: BTreeMap<String, ModelLimits> = runner
+                .models
+                .iter()
+                .filter(|m| !m.limits.is_empty())
+                .map(|m| (m.id.clone(), m.limits))
+                .collect();
             let first_local = runner
                 .models
                 .iter()
@@ -247,6 +334,18 @@ impl AiSettings {
             if let Some(existing) = self.provider_mut(&id) {
                 if !models.is_empty() {
                     existing.models.clone_from(&models);
+                    existing.limits.clone_from(&limits);
+                }
+                // It could not be used until the user gave it a key; now it can.
+                let was_locked = matches!(
+                    existing.kind,
+                    AiProviderKind::LocalRunner {
+                        needs_key: true,
+                        ..
+                    }
+                );
+                if was_locked && runner.status == RunnerStatus::Ready {
+                    existing.show_in_chat = true;
                 }
                 if existing.model.is_empty() || !existing.model_choices().contains(&existing.model)
                 {
@@ -273,6 +372,8 @@ impl AiSettings {
                     models,
                     model: first_local,
                     key_slot: needs_key.then(|| format!("{RUNNER_KEY_SLOT_PREFIX}{}", runner.id)),
+                    limits,
+                    limit_overrides: BTreeMap::new(),
                 });
             }
         }
@@ -297,10 +398,35 @@ impl AiSettings {
                     models: Vec::new(),
                     model: String::new(),
                     key_slot: None,
+                    limits: BTreeMap::new(),
+                    limit_overrides: BTreeMap::new(),
                 });
             }
         }
         self.repair_active();
+    }
+
+    /// Keep the models coding assistant `assistant_id` offered and the one it
+    /// uses (`current`) in its `assistant.<id>` provider, so the chat panel and
+    /// Preferences show them after a restart and the next start asks for the
+    /// same model. Without a `current`, a picked model the list no longer has
+    /// is cleared. Does nothing when there is no such provider.
+    pub fn record_assistant_models(
+        &mut self,
+        assistant_id: &str,
+        models: &[String],
+        current: Option<&str>,
+    ) {
+        let id = format!("assistant.{assistant_id}");
+        let Some(provider) = self.provider_mut(&id).filter(|p| p.is_coding_assistant()) else {
+            return;
+        };
+        provider.models = models.to_vec();
+        match current {
+            Some(current) => current.clone_into(&mut provider.model),
+            None if !models.contains(&provider.model) => provider.model.clear(),
+            None => {}
+        }
     }
 }
 
@@ -320,6 +446,7 @@ mod tests {
                 .map(|m| LocalModel {
                     id: (*m).to_owned(),
                     online: false,
+                    limits: ModelLimits::default(),
                 })
                 .collect(),
             endpoint: format!("http://127.0.0.1:1/{id}"),
@@ -410,6 +537,59 @@ mod tests {
             config.map(|c| c.api_key_slot),
             Some(crate::local::LOCAL_RUNNER_KEY_SLOT.to_owned())
         );
+    }
+
+    #[test]
+    fn limits_come_from_the_user_then_the_runner_then_the_family_then_a_default() {
+        let mut settings = AiSettings::default();
+        let mut found = runner(
+            "a",
+            RunnerStatus::Ready,
+            &["qwen3:8b", "mystery", "reported"],
+        );
+        found.models[2].limits = ModelLimits {
+            context_window: Some(16384),
+            max_output: Some(4096),
+        };
+        settings.merge_detection(&LocalDetection {
+            runners: vec![found],
+            assistants: Vec::new(),
+        });
+        let Some(provider) = settings.provider_mut("runner.a") else {
+            return;
+        };
+        let typical = provider.limits_for("qwen3:8b");
+        assert_eq!(typical.context_window, 40960);
+        assert_eq!(typical.context_source, LimitSource::Typical);
+        let reported = provider.limits_for("reported");
+        assert_eq!(
+            (reported.context_window, reported.context_source),
+            (16384, LimitSource::Provider)
+        );
+        let unknown = provider.limits_for("mystery");
+        assert_eq!(unknown.context_source, LimitSource::Default);
+        assert_eq!(
+            Some(unknown.context_window),
+            DEFAULT_LOCAL_LIMITS.context_window
+        );
+
+        provider.limit_overrides.insert(
+            "reported".to_owned(),
+            ModelLimits {
+                context_window: None,
+                max_output: Some(100_000),
+            },
+        );
+        let mine = provider.limits_for("reported");
+        assert_eq!(
+            (mine.max_output, mine.output_source),
+            (100_000, LimitSource::User)
+        );
+        assert_eq!(mine.context_source, LimitSource::Provider);
+        // The request asks for at most half the context, and never past the ceiling.
+        let config = provider.config_for("reported", &AssistantConfig::default());
+        assert_eq!(config.as_ref().map(|c| c.max_tokens), Some(8192));
+        assert_eq!(config.and_then(|c| c.context_window), Some(16384));
     }
 
     #[test]

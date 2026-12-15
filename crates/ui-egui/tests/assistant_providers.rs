@@ -59,6 +59,7 @@ fn runner(id: &str, status: RunnerStatus, models: &[&str]) -> RunnerState {
             .map(|m| LocalModel {
                 id: (*m).to_owned(),
                 online: false,
+                limits: ferroschem_assistant::ModelLimits::default(),
             })
             .collect(),
         endpoint: format!("http://127.0.0.1:9{}/v1", id.len()),

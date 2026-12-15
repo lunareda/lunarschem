@@ -126,6 +126,7 @@ impl FerroSchemUi {
         self.run_native_commands(ctx);
         self.settle_document_panels();
         self.sync_from_revision();
+        self.save_chat_progress();
 
         self.input_mode = ctx.input(|i| self.input_mode.after(&i.raw.events));
         self.input_mode.store(ctx);

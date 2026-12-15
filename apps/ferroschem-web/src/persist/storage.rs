@@ -11,6 +11,7 @@ use ferroschem_ui_egui::{
     infer_export_format,
 };
 
+use crate::chats_web::WebChatHost;
 use crate::file_io::{MAX_CACHED_SYMBOLS, MAX_WEB_FILE_BYTES, WebFileIoHost};
 use crate::library_web::WebLibraryHost;
 use crate::storage_schema::decode_record;
@@ -72,6 +73,7 @@ pub struct WebStorageHost {
     saved_doc_ids: Vec<String>,
     recovered_corrupt_records: usize,
     last_storage_error: Option<String>,
+    chats: WebChatHost,
 }
 
 impl Default for WebStorageHost {
@@ -106,6 +108,7 @@ impl WebStorageHost {
             saved_doc_ids: Vec::new(),
             recovered_corrupt_records: 0,
             last_storage_error: None,
+            chats: WebChatHost::default(),
         }
     }
 
@@ -153,6 +156,16 @@ impl WebStorageHost {
         self.backend.load_document(doc_id, self.channel.clone());
     }
 
+    /// Fulfill [`ferroschem_ui_egui::PlatformRequest::ChatStore`] from browser storage.
+    pub fn handle_chat_request(
+        &mut self,
+        ui: &mut FerroSchemUi,
+        request: ferroschem_assistant::chats::ChatStoreRequest,
+    ) {
+        self.chats
+            .handle(ui, request, self.backend.as_ref(), &self.channel);
+    }
+
     /// Drain all settled storage events and apply startup restores or `OpenRecent` loads to `ui`.
     pub fn pump_events(
         &mut self,
@@ -185,6 +198,15 @@ impl WebStorageHost {
                 }
                 WebStorageEvent::WriteComplete { .. } => {
                     self.last_storage_error = None;
+                }
+                WebStorageEvent::KeyLoaded { key, value } => {
+                    self.chats.deliver_record(
+                        ui,
+                        &key,
+                        value,
+                        self.backend.as_ref(),
+                        &self.channel,
+                    );
                 }
                 WebStorageEvent::Error(err) => {
                     self.last_storage_error = Some(err);
