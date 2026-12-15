@@ -338,6 +338,15 @@ fn is_spice_deck_path(path: &Path) -> bool {
 
 pub(crate) fn run_sim(args: &[String]) -> Result<(), String> {
     let parsed = parse_sim_args(args)?;
+    let (mut session, run_meta, measure_results) = run_and_measure(&parsed)?;
+    write_sim_outputs(&mut session, &parsed, run_meta, measure_results)
+}
+
+/// Run the simulation `parsed` asks for and take its `--measure` measurements. Also used by
+/// `ferroschem-cli test`, which checks the measurements against a testbench's limits.
+pub(crate) fn run_and_measure(
+    parsed: &SimCliArgs,
+) -> Result<(Session, Option<Value>, Vec<Value>), String> {
     let mut session = Session::new();
 
     let cfg_val = serde_json::to_value(&parsed.config).map_err(|e| e.to_string())?;
@@ -440,7 +449,7 @@ pub(crate) fn run_sim(args: &[String]) -> Result<(), String> {
             run_meta = Some(run_corners_and_write_outputs(
                 &mut session,
                 &backend,
-                &parsed,
+                parsed,
                 &prep_map,
                 working_dir,
             )?);
@@ -528,7 +537,15 @@ pub(crate) fn run_sim(args: &[String]) -> Result<(), String> {
             .map_err(|e| e.to_string())?;
         measure_results.push(meas);
     }
+    Ok((session, run_meta, measure_results))
+}
 
+fn write_sim_outputs(
+    session: &mut Session,
+    parsed: &SimCliArgs,
+    run_meta: Option<Value>,
+    measure_results: Vec<Value>,
+) -> Result<(), String> {
     let op_res = if parsed.op_summary {
         Some(
             session
@@ -541,7 +558,7 @@ pub(crate) fn run_sim(args: &[String]) -> Result<(), String> {
 
     let plot_info = if let Some(plot_path) = &parsed.plot_out {
         let fmt = infer_render_format(plot_path);
-        let (plot_sel, compat_plots) = choose_default_plot_with_compat(&session);
+        let (plot_sel, compat_plots) = choose_default_plot_with_compat(session);
         let plot_signals: &[String] =
             if parsed.plot_signals.is_empty() && !parsed.measures.is_empty() {
                 &parsed.measures

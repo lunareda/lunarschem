@@ -172,6 +172,9 @@ fn render_prefs_detail(
         PrefsCategory::Typography => render_prefs_typography(ui_state, ui, theme, layout, pane_w),
         PrefsCategory::Navigation => render_prefs_navigation(ui_state, ui, theme, layout),
         PrefsCategory::Simulation => render_prefs_simulation(ui_state, ui, theme, layout),
+        PrefsCategory::Tools => {
+            crate::home::prefs_tools::render_prefs_tools(ui_state, ui, theme, layout);
+        }
         PrefsCategory::Ai => {
             crate::home::prefs_ai::render_prefs_ai(ui_state, ui, theme, layout);
             crate::assistant::history_view::show_chat_retention_pref(ui_state, ui, theme, layout);

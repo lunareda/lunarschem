@@ -164,7 +164,33 @@ pub enum PlatformRequest {
     /// Cancel an in-flight Desktop `.py` script subprocess.
     CancelPythonScript { run_id: u64 },
     /// Ask the host to refresh live environment/toolchain telemetry (non-blocking).
+    /// The host first applies [`crate::app::workspace_ui::WorkspaceUi::tool_overrides`].
     RefreshEnvironmentStatus,
+    /// Prompt for a folder and open it as the window's workspace. The host answers with
+    /// [`FerroSchemUi::workspace_opened`].
+    OpenWorkspaceDialog,
+    /// Open the folder `root` as the window's workspace (Recent workspaces).
+    OpenWorkspace { root: String },
+    /// Prompt for the program or folder to use for the tool named `tool` (a
+    /// [`ferroschem_toolpaths::Tool`] key). The host answers with
+    /// [`FerroSchemUi::set_tool_override`].
+    BrowseToolPath { tool: String },
+    /// Write `key = value` (or remove `key` when `value` is `None`) into the open
+    /// workspace's shared or local file, then reopen it.
+    SaveWorkspaceSetting {
+        root: String,
+        key: String,
+        value: Option<String>,
+        local: bool,
+    },
+    /// Search inside the workspace's files for `query`; answered with
+    /// [`FerroSchemUi::set_workspace_search`].
+    SearchWorkspace { root: String, query: String },
+    /// Remember which of the workspace's files were open, in its local file.
+    SaveWorkspaceSession {
+        root: String,
+        state: ferroschem_script::SessionState,
+    },
     /// Check (`lint`) or run Verilog or VHDL with the host's digital simulators, for the
     /// Digital panel. The host answers with [`FerroSchemUi::deliver_hdl_result`].
     RunHdl {

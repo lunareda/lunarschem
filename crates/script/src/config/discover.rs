@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Bounded upward discovery for `xschemrc` and `ferroschem.toml`.
+//! Bounded upward discovery for `xschemrc` and the workspace files (`ferroschem.toml`,
+//! `ferroschem.yaml` and the local file beside them).
 
 use crate::host::ScriptVfs;
 
@@ -11,6 +12,10 @@ pub const DEFAULT_DISCOVERY_MAX_DEPTH: usize = 5;
 pub struct DiscoveredProjectFiles {
     pub xschemrc: Option<String>,
     pub ferroschem_toml: Option<String>,
+    /// `ferroschem.yaml` (or `.yml`), the shared workspace file written in YAML.
+    pub workspace_yaml: Option<String>,
+    /// `ferroschem.local.toml` / `.yaml`, this machine's own settings.
+    pub local: Option<String>,
 }
 
 /// Walk upward from `start_dir` (at most `max_depth` parents) to locate the nearest
@@ -41,10 +46,20 @@ pub fn discover_project_files(
         let rc_path = join_path(&dir, "xschemrc");
         let has_toml = vfs.is_file(&toml_path);
         let has_rc = vfs.is_file(&rc_path);
-        if has_toml || has_rc {
+        let yaml = ["ferroschem.yaml", "ferroschem.yml"]
+            .into_iter()
+            .map(|n| join_path(&dir, n))
+            .find(|p| vfs.is_file(p));
+        let local = crate::config::workspace::LOCAL_FILE_NAMES
+            .into_iter()
+            .map(|n| join_path(&dir, n))
+            .find(|p| vfs.is_file(p));
+        if has_toml || has_rc || yaml.is_some() || local.is_some() {
             return DiscoveredProjectFiles {
                 xschemrc: has_rc.then_some(rc_path),
                 ferroschem_toml: has_toml.then_some(toml_path),
+                workspace_yaml: yaml,
+                local,
             };
         }
 

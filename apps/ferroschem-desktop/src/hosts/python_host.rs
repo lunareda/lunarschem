@@ -32,7 +32,6 @@ struct PythonWorkerEvent {
 
 /// Asynchronous desktop runner for user-triggered local `.py` scripts.
 pub(crate) struct DesktopPythonHost {
-    python_bin: PathBuf,
     sdk_dir: Option<PathBuf>,
     tx: mpsc::Sender<PythonWorkerEvent>,
     rx: mpsc::Receiver<PythonWorkerEvent>,
@@ -44,13 +43,9 @@ pub(crate) struct DesktopPythonHost {
 impl DesktopPythonHost {
     #[must_use]
     pub(crate) fn new(wake: impl Fn() + Send + Sync + 'static) -> Self {
-        let python_bin = env::var_os("FERROSCHEM_PYTHON_BIN")
-            .filter(|v| !v.is_empty())
-            .map_or_else(|| PathBuf::from("python3"), PathBuf::from);
         let sdk_dir = discover_python_sdk_dir();
         let (tx, rx) = mpsc::channel();
         Self {
-            python_bin,
             sdk_dir,
             tx,
             rx,
@@ -110,7 +105,8 @@ impl DesktopPythonHost {
             guard.insert(run_id, Arc::clone(&cancel_flag));
         }
 
-        let python_bin = self.python_bin.clone();
+        // Looked up per run, so a path set in Preferences or the workspace applies at once.
+        let python_bin = ferroschem_toolpaths::program(ferroschem_toolpaths::Tool::Python);
         let sdk_dir = self.sdk_dir.clone();
         let tx = self.tx.clone();
         let wake = Arc::clone(&self.wake);

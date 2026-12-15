@@ -14,7 +14,7 @@ use ferroschem_ui_egui::app::startup::StartupLayout;
 use ferroschem_ui_egui::{
     CodeFontFamily, DEFAULT_CODE_FONT_SIZE, DEFAULT_UI_FONT_SIZE, FerroSchemUi, NavigationPreset,
     RecentDocEntry, SavedLayout, TYPOGRAPHY_VERSION, UiFontFamily, UiThemeId, WaveformView,
-    migrate_typography,
+    WorkspacePrefs, migrate_typography,
 };
 use serde_json::{Value, json};
 
@@ -54,6 +54,8 @@ pub struct DesktopPreferences {
     pub recent: Vec<RecentDocEntry>,
     /// Saved waveform views per design path; a damaged view costs that view only.
     pub waveform_views: BTreeMap<String, WaveformView>,
+    /// Recent and trusted workspaces, and tool paths from Preferences > Tools.
+    pub workspaces: WorkspacePrefs,
 }
 
 impl Default for DesktopPreferences {
@@ -81,6 +83,7 @@ impl Default for DesktopPreferences {
             layout: None,
             recent: Vec::new(),
             waveform_views: BTreeMap::new(),
+            workspaces: WorkspacePrefs::default(),
         }
     }
 }
@@ -113,6 +116,7 @@ impl DesktopPreferences {
             layout: Some(ui.saved_layout()),
             recent: ui.recent_docs.clone(),
             waveform_views: ui.waveform_views.clone(),
+            workspaces: ui.workspace_ui.prefs.clone(),
         }
     }
 
@@ -154,6 +158,7 @@ impl DesktopPreferences {
             ui.set_recent_docs(self.recent.clone());
         }
         ui.waveform_views.clone_from(&self.waveform_views);
+        ui.workspace_ui.prefs.clone_from(&self.workspaces);
     }
 
     /// Encode as formatted JSON.
@@ -184,6 +189,7 @@ impl DesktopPreferences {
             "layout": self.layout,
             "recent": self.recent,
             "waveform_views": self.waveform_views,
+            "workspaces": self.workspaces,
         })
     }
 
@@ -272,6 +278,12 @@ impl DesktopPreferences {
             .filter_map(|entry| serde_json::from_value(entry.clone()).ok())
             .collect();
         prefs.waveform_views = WaveformView::map_from_value(obj.get("waveform_views"));
+        // A damaged workspace list costs only itself.
+        prefs.workspaces = obj
+            .get("workspaces")
+            .cloned()
+            .and_then(|v| serde_json::from_value(v).ok())
+            .unwrap_or_default();
         Some(prefs)
     }
 

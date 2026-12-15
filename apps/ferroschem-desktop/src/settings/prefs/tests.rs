@@ -218,3 +218,31 @@ fn ai_providers_and_their_chat_switches_are_kept_between_launches() -> Result<()
     assert!(loaded.ai.providers.is_empty());
     Ok(())
 }
+
+#[test]
+fn recent_and_trusted_workspaces_and_tool_paths_are_kept() -> Result<(), String> {
+    let mut ui = FerroSchemUi::new();
+    let prefs = &mut ui.workspace_ui.prefs;
+    prefs.recent = vec!["/work/amp".to_owned(), "/work/adc".to_owned()];
+    prefs.reopen_last = true;
+    prefs
+        .trusted
+        .insert("/work/amp".to_owned(), "abc123".to_owned());
+    prefs
+        .tool_overrides
+        .insert("ngspice".to_owned(), "/opt/ngspice/bin/ngspice".to_owned());
+
+    let text = DesktopPreferences::from_ui(&ui).to_json_value();
+    let loaded = DesktopPreferences::from_json_value(&text).ok_or("saved file")?;
+    let mut ui2 = FerroSchemUi::new();
+    loaded.apply_to_ui(&mut ui2);
+    assert_eq!(ui2.workspace_ui.prefs, ui.workspace_ui.prefs);
+
+    // A damaged entry costs only the workspace list.
+    let mut damaged = text.clone();
+    damaged["workspaces"] = json!("not an object");
+    damaged["theme"] = text["theme"].clone();
+    let loaded = DesktopPreferences::from_json_value(&damaged).ok_or("damaged file")?;
+    assert!(loaded.workspaces.recent.is_empty());
+    Ok(())
+}

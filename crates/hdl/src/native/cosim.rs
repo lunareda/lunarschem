@@ -20,7 +20,7 @@ pub(crate) const SCRIPT_ENV: &[(&str, &str)] = &[("POSIXLY_CORRECT", "1")];
 
 /// The ngspice program, as the analog runner finds it.
 pub(crate) fn ngspice() -> PathBuf {
-    program("NGSPICE_BIN", "ngspice")
+    program(ferroschem_toolpaths::Tool::Ngspice)
 }
 
 /// ngspice's major version, such as 42.
@@ -36,12 +36,7 @@ pub(crate) fn ngspice_major() -> Result<u32, HdlError> {
 }
 
 pub(crate) fn on_path(name: &str) -> Option<PathBuf> {
-    let paths = std::env::var_os("PATH")?;
-    std::env::split_paths(&paths).find_map(|dir| {
-        let plain = dir.join(name);
-        let exe = dir.join(format!("{name}.exe"));
-        [plain, exe].into_iter().find(|p| p.is_file())
-    })
+    ferroschem_toolpaths::search::find_program(name, &ferroschem_toolpaths::extra_dirs())
 }
 
 /// Install folders that may hold ngspice's scripts and libraries: those of the ngspice found,
@@ -82,8 +77,8 @@ fn install_prefixes(program: &Path) -> Vec<PathBuf> {
 /// One of ngspice's scripts, such as `vlnggen`: from `FERROSCHEM_NGSPICE_SCRIPTS`, else from
 /// the `share/ngspice/scripts` folder of the first ngspice install that has it.
 pub(crate) fn find_script(name: &str) -> Option<PathBuf> {
-    if let Some(dir) = std::env::var_os("FERROSCHEM_NGSPICE_SCRIPTS").filter(|v| !v.is_empty()) {
-        let p = PathBuf::from(dir).join(name);
+    if let Some(dir) = ferroschem_toolpaths::resolve(ferroschem_toolpaths::Tool::NgspiceScripts) {
+        let p = dir.path.join(name);
         return p.is_file().then_some(p);
     }
     script_in(&prefixes(), name)
@@ -99,8 +94,8 @@ fn script_in(prefixes: &[PathBuf], name: &str) -> Option<PathBuf> {
 /// One of ngspice's libraries, such as `ivlng`: from `FERROSCHEM_NGSPICE_LIBS`, else from the
 /// folders where the first ngspice install that has it keeps its code models.
 pub(crate) fn find_library(stem: &str) -> Option<PathBuf> {
-    match std::env::var_os("FERROSCHEM_NGSPICE_LIBS").filter(|v| !v.is_empty()) {
-        Some(dir) => library_in_dirs(&[PathBuf::from(dir)], stem),
+    match ferroschem_toolpaths::resolve(ferroschem_toolpaths::Tool::NgspiceLibs) {
+        Some(dir) => library_in_dirs(&[dir.path], stem),
         None => library_in(&prefixes(), stem),
     }
 }

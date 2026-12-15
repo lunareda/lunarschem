@@ -27,8 +27,8 @@ pub struct IcarusBackend {
 impl Default for IcarusBackend {
     fn default() -> Self {
         Self {
-            iverilog: program("IVERILOG_BIN", "iverilog"),
-            vvp: program("VVP_BIN", "vvp"),
+            iverilog: program(ferroschem_toolpaths::Tool::Iverilog),
+            vvp: program(ferroschem_toolpaths::Tool::Vvp),
             cache: None,
         }
     }

@@ -15,7 +15,9 @@ ferroschem-engine.workspace = true
 ferroschem-files.workspace = true
 ferroschem-hdl.workspace = true
 ferroschem-mcp.workspace = true
+ferroschem-script.workspace = true
 ferroschem-sim.workspace = true
+ferroschem-toolpaths.workspace = true
 ferroschem-verify.workspace = true
 serde_json.workspace = true
 

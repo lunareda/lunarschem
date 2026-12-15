@@ -7,11 +7,15 @@ pub(crate) mod prefs;
 pub(crate) mod prefs_ai;
 mod prefs_ai_limits;
 pub(crate) mod prefs_startup;
+pub(crate) mod prefs_tools;
 pub mod samples;
 pub(crate) mod settings;
 pub(crate) mod status;
 pub(crate) mod status_line;
 pub(crate) mod thumbs;
+pub(crate) mod workspace;
+pub(crate) mod workspace_files;
+pub(crate) mod workspace_settings;
 
 use egui::{CornerRadius, CursorIcon, Pos2, Rect, RichText, Stroke, StrokeKind, Vec2};
 use ferroschem_core::Document;
@@ -34,10 +38,11 @@ use crate::style::theme::UiTheme;
 use crate::style::typography::{muted_caption, page_heading, section_heading, small_mono_font_id};
 
 /// Menu entries: section, icon, label (also the control id `home.nav.<label>`).
-const NAV_ITEMS: [(HomeSection, IconId, &str); 8] = [
+const NAV_ITEMS: [(HomeSection, IconId, &str); 9] = [
     (HomeSection::Start, IconId::Home, "Start"),
     (HomeSection::Recents, IconId::Clock, "Recents"),
     (HomeSection::Examples, IconId::LayoutGrid, "Examples"),
+    (HomeSection::Workspace, IconId::BoxSelect, "Workspace"),
     (HomeSection::Libraries, IconId::FileText, "Libraries"),
     (HomeSection::Environment, IconId::Terminal, "Environment"),
     (HomeSection::Preferences, IconId::Sliders, "Preferences"),
@@ -49,7 +54,7 @@ const NAV_ITEMS: [(HomeSection, IconId, &str); 8] = [
     (HomeSection::About, IconId::Info, "About FerroSchem"),
 ];
 /// Entries from here on sit under the divider.
-const NAV_DIVIDER: usize = 5;
+const NAV_DIVIDER: usize = 6;
 /// Under this window width the menu starts folded.
 const NARROW: f32 = 720.0;
 const RAIL_WIDTH: f32 = 52.0;
@@ -108,6 +113,11 @@ pub fn show_home_page(
                                 "PDKs, symbol libraries and PDK variables.",
                             );
                             show_libraries_page(ui_state, ui, theme, layout);
+                        }
+                        HomeSection::Workspace => {
+                            crate::home::workspace::show_workspace_page(
+                                ui_state, ui, theme, layout,
+                            );
                         }
                         HomeSection::Environment => {
                             page_title(
@@ -370,7 +380,10 @@ fn show_home_start_content(
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
 ) {
-    ui.label(page_heading("Start", theme));
+    match ui_state.workspace_name() {
+        Some(name) => ui.label(page_heading(format!("Start \u{00b7} {name}"), theme)),
+        None => ui.label(page_heading("Start", theme)),
+    };
     ui.label(muted_caption(
         "Create a schematic or symbol, resume recent work or start from an example.",
         theme,
@@ -393,7 +406,7 @@ fn show_home_start_content(
     let card_inner_w = (card_outer_w - 22.0).max(128.0);
     let action_subtitle_h = (ui_state.typography.metrics().caption_size * 2.7).max(30.0);
 
-    let actions: [(IconId, &str, &str, &str, u8); 3] = [
+    let actions: [(IconId, &str, &str, &str, u8); 4] = [
         (
             IconId::Plus,
             "New Blank Schematic",
@@ -414,6 +427,13 @@ fn show_home_start_content(
             "Load .sch, .fsch, .sym, or .fsym",
             "home.open_file",
             2,
+        ),
+        (
+            IconId::BoxSelect,
+            "Open Workspace...",
+            "A folder with its PDK, tools and testbenches",
+            "home.open_workspace_card",
+            3,
         ),
     ];
 
@@ -480,6 +500,9 @@ fn show_home_start_content(
         Some(2) => {
             ui_state.request_open_file();
         }
+        Some(3) => {
+            ui_state.request_open_workspace();
+        }
         _ => {}
     }
 
@@ -487,6 +510,9 @@ fn show_home_start_content(
 
     // 2. One status line for the host's tools; the full cards are on Environment.
     show_status_line(ui_state, ui, theme, layout, avail_w);
+    ui.add_space(12.0);
+
+    crate::home::workspace::show_start_workspaces(ui_state, ui, theme, layout);
     ui.add_space(12.0);
 
     // 3. Recent Files (full-width multi-column flex PreviewCard grid, up to 4 + "View all →")

@@ -310,15 +310,27 @@ function isLibraryAssetName(name) {
   return /\.(sym|fsym|lib|spice|sp|inc|mod|cir)$/i.test(name || "");
 }
 
-async function collectDirHandle(dirHandle, prefix, depth, maxDepth, maxFiles, maxBytes, out) {
+// A workspace also brings its schematics, settings files and scripts.
+function isWorkspaceAssetName(name) {
+  const base = (name || "").split("/").pop();
+  return isLibraryAssetName(name)
+    || /\.(sch|fsch|toml|yaml|yml|tcl|lua)$/i.test(name || "")
+    || base === "xschemrc";
+}
+
+function wantedName(name, workspace) {
+  return workspace ? isWorkspaceAssetName(name) : isLibraryAssetName(name);
+}
+
+async function collectDirHandle(dirHandle, prefix, depth, maxDepth, maxFiles, maxBytes, out, workspace) {
   if (depth > maxDepth || out.length >= maxFiles) return;
   for await (const [entryName, handle] of dirHandle.entries()) {
     if (out.length >= maxFiles) break;
     if (!entryName || entryName.startsWith(".")) continue;
     const rel = prefix ? `${prefix}/${entryName}` : entryName;
     if (handle.kind === "directory") {
-      await collectDirHandle(handle, rel, depth + 1, maxDepth, maxFiles, maxBytes, out);
-    } else if (handle.kind === "file" && isLibraryAssetName(entryName)) {
+      await collectDirHandle(handle, rel, depth + 1, maxDepth, maxFiles, maxBytes, out, workspace);
+    } else if (handle.kind === "file" && wantedName(rel, workspace)) {
       const file = await handle.getFile();
       const read = await readBrowserFile(file, maxBytes, null);
       read.name = rel;
@@ -327,7 +339,7 @@ async function collectDirHandle(dirHandle, prefix, depth, maxDepth, maxFiles, ma
   }
 }
 
-function importFolderWithInput(maxFiles, maxBytes) {
+function importFolderWithInput(maxFiles, maxBytes, workspace) {
   return new Promise((resolve, reject) => {
     const input = document.createElement("input");
     input.type = "file";
@@ -379,7 +391,7 @@ function importFolderWithInput(maxFiles, maxBytes) {
             }
             rel = parts.slice(1).join("/");
           }
-          if (!isLibraryAssetName(rel)) continue;
+          if (!wantedName(rel, workspace)) continue;
           const read = await readBrowserFile(f, maxBytes, null);
           read.name = rel;
           out.push(read);
@@ -403,12 +415,12 @@ function importFolderWithInput(maxFiles, maxBytes) {
   });
 }
 
-export async function ferroschem_fs_import_folder(maxFiles, maxBytes) {
+export async function ferroschem_fs_import_folder(maxFiles, maxBytes, workspace) {
   if (typeof window.showDirectoryPicker === "function") {
     try {
       const dirHandle = await window.showDirectoryPicker({ mode: "read" });
       const out = [];
-      await collectDirHandle(dirHandle, "", 0, 6, maxFiles, maxBytes, out);
+      await collectDirHandle(dirHandle, "", 0, 6, maxFiles, maxBytes, out, workspace);
       return {
         cancelled: false,
         bundle_name: dirHandle.name || "imported_library",
@@ -423,12 +435,16 @@ export async function ferroschem_fs_import_folder(maxFiles, maxBytes) {
       }
     }
   }
-  return importFolderWithInput(maxFiles, maxBytes);
+  return importFolderWithInput(maxFiles, maxBytes, workspace);
 }
 "#)]
 extern "C" {
     fn ferroschem_fs_open(max_files: u32, max_bytes: u32) -> js_sys::Promise;
-    fn ferroschem_fs_import_folder(max_files: u32, max_bytes: u32) -> js_sys::Promise;
+    fn ferroschem_fs_import_folder(
+        max_files: u32,
+        max_bytes: u32,
+        workspace: bool,
+    ) -> js_sys::Promise;
     fn ferroschem_fs_save_handle(
         handle_id: u32,
         fallback_name: &str,
@@ -453,16 +469,17 @@ pub(crate) fn forget_handle(handle_id: u32) {
     ferroschem_fs_forget_handle(handle_id);
 }
 
-pub(crate) fn trigger_import_library_folder(channel: WebLibraryChannel) {
+/// Pick a folder; `workspace` also takes its schematics, settings files and scripts.
+pub(crate) fn trigger_import_library_folder(channel: WebLibraryChannel, workspace: bool) {
     spawn_local(async move {
-        let event = run_import_folder().await;
+        let event = run_import_folder(workspace).await;
         channel.push_event(event);
     });
 }
 
-async fn run_import_folder() -> WebLibraryEvent {
+async fn run_import_folder(workspace: bool) -> WebLibraryEvent {
     let max_files = (MAX_WEB_LIB_SYMBOLS + MAX_WEB_LIB_MODELS) as u32;
-    let promise = ferroschem_fs_import_folder(max_files, MAX_WEB_LIB_FILE_BYTES as u32);
+    let promise = ferroschem_fs_import_folder(max_files, MAX_WEB_LIB_FILE_BYTES as u32, workspace);
     let val = match JsFuture::from(promise).await {
         Ok(v) => v,
         Err(err) => {
