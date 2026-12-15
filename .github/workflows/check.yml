@@ -17,10 +17,10 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
-  # Full debug info makes the test build about 15 GB, likely more than the runner's free disk
-  # (the first run stopped at the 60-minute limit with no log). Line tables keep file and line
-  # numbers in panics and bring it to about 6 GB.
-  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  # Debug info is most of the test build's size. With line tables the target folder reached
+  # 34 GB and left 611 MB free (2026-12-15); the next run ran out of disk while testing. A
+  # panic still names its file and line without debug info, so CI builds have none.
+  CARGO_PROFILE_DEV_DEBUG: 0
 
 jobs:
   check:
@@ -29,11 +29,14 @@ jobs:
     steps:
       # The runner image fills about 55 of its 72 GB. With the cache restored, the lint and
       # test builds came to 14 GB and the disk ran out while linking tests. Removing preinstalled
-      # toolchains that this build never uses frees about 20 GB.
+      # toolchains, tool caches and images that this build never uses frees about 30 GB.
       - name: Free disk space
         run: |
           df -h /
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache /usr/share/swift /usr/local/share/boost \
+            /usr/local/share/powershell /usr/local/share/chromium /usr/local/lib/node_modules
+          sudo docker image prune --all --force > /dev/null || true
           df -h /
 
       - uses: actions/checkout@v4
@@ -66,8 +69,10 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: cargo-${{ runner.os }}-
+          # Bump the version when the build settings above change: a target folder built with
+          # other settings is never reused, only doubles the disk the build needs.
+          key: cargo-v2-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-v2-${{ runner.os }}-
 
       - name: Formatting
         run: cargo fmt --all --check
