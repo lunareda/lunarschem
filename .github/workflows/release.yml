@@ -43,11 +43,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Build machines are pinned to the newest macOS runners (macos-latest moves on its
-          # own); the macOS versions users can run the app on are set by the minimum system
-          # version in the installer settings (11.0).
+          # Build machines are pinned (macos-latest moves on its own). Apple silicon uses
+          # macOS 15 because macOS 26 arm64 runners were too scarce to pick up the job. The
+          # macOS versions users can run the app on are set by the minimum system version in
+          # the installer settings (11.0), not by the runner.
           - name: macos-arm64
-            os: macos-26
+            os: macos-15
             target: aarch64-apple-darwin
             formats: app,dmg
           - name: macos-x64
@@ -163,6 +164,8 @@ jobs:
           name: desktop-${{ matrix.name }}
           path: dist/upload/*
           if-no-files-found: error
+          # Artifact storage is 500 MB on the current plan; a run's files are about 200 MB.
+          retention-days: 5
 
   web:
     runs-on: ubuntu-latest
@@ -207,6 +210,8 @@ jobs:
           name: web
           path: upload/*
           if-no-files-found: error
+          # Artifact storage is 500 MB on the current plan; a run's files are about 200 MB.
+          retention-days: 5
 
       - uses: actions/upload-pages-artifact@v3
         if: startsWith(github.ref, 'refs/tags/v')
