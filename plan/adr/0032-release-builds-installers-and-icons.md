@@ -12,7 +12,7 @@ that is not the FerroSchem mark the FerroEDA site uses, and the desktop windows 
 1. **Version 0.1.0** for the first public release (owner, 2026-12-15). A release is a pushed tag
    `v<version>` that matches the workspace version; the workflow stops if they differ.
 2. **One workflow, `.github/workflows/release.yml`.**
-   - Desktop jobs: macOS on Apple silicon and on Intel (cross-built on an Apple silicon runner),
+   - Desktop jobs: macOS on Apple silicon and on Intel (each on its own macOS 26 runner),
      Windows x64 and Linux x64. Linux builds on the oldest supported runner, so the binaries
      run on older glibc.
    - Web job: ngspice for the browser in the Emscripten container, then `cargo xtask web
