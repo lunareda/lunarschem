@@ -5,7 +5,9 @@ use ferroschem_files::AssetSearch;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use ferroschem_engine::{ConnectivityDiagnostic, Session, describe_connectivity};
+use ferroschem_engine::{
+    ConnectivityDiagnostic, Session, describe_connectivity, outside_include_warnings,
+};
 use serde_json::{Value, json};
 
 use crate::assets::{
@@ -285,6 +287,31 @@ fn print_warnings(result: &Value) {
     }
 }
 
+/// Includes that read files outside the project: they work here, but do not go
+/// with the project when it is shared or opened in the web app.
+fn print_outside_includes(session: &Session, input: &std::path::Path, result: &Value) {
+    let Some(spice) = result.get("spice").and_then(Value::as_str) else {
+        return;
+    };
+    let folder = session
+        .project_folder()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            input
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .map_or_else(|| PathBuf::from("."), std::path::Path::to_path_buf)
+        });
+    let Ok(dir) = std::fs::canonicalize(&folder) else {
+        return;
+    };
+    let dir = dir.display().to_string();
+    let pdk = session.pdk_environment().vars;
+    for warning in outside_include_warnings(spice, &dir, pdk.values()) {
+        eprintln!("warning: {warning}");
+    }
+}
+
 pub(crate) fn run_netlist(args: &[String]) -> Result<(), String> {
     let parsed = parse_netlist_args(args)?;
     let (mut session, search_dirs, mut loaded_files) = open_session_from_file_with_project(
@@ -300,6 +327,7 @@ pub(crate) fn run_netlist(args: &[String]) -> Result<(), String> {
 
     if !parsed.json_output {
         print_warnings(&result);
+        print_outside_includes(&session, &parsed.input, &result);
     }
 
     if parsed.opts.split_files

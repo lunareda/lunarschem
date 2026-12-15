@@ -978,6 +978,7 @@ fn schematic_catalog() -> Vec<CommandMeta> {
                     "deck": { "type": "string" },
                     "top_name": { "type": "string" },
                     "working_dir": { "type": "string" },
+                    "project_dir": { "type": "string", "description": "Project folder; includes outside it get a warning" },
                     "config": { "type": "object" }
                 }
             }),
@@ -1071,7 +1072,8 @@ fn schematic_catalog() -> Vec<CommandMeta> {
                     "deck": { "type": "string" },
                     "top_name": { "type": "string" },
                     "spiceinit": { "type": "string" },
-                    "working_dir": { "type": "string" }
+                    "working_dir": { "type": "string" },
+                    "project_dir": { "type": "string", "description": "Project folder; includes outside it get a warning" }
                 }
             }),
         },
@@ -1216,6 +1218,10 @@ fn schematic_catalog() -> Vec<CommandMeta> {
                     "archive_base64": { "type": "string", "description": "A zip of model files, base64" },
                     "path": { "type": "string", "description": "Desktop only: a model file or zip on disk" },
                     "archive_path": { "type": "string", "description": "Desktop only: a zip on disk" },
+                    "add_files": { "type": "array", "items": { "type": "object", "properties": { "name": { "type": "string" }, "text": { "type": "string" } } }, "description": "Files the user picked for includes or models the file uses but does not define" },
+                    "base_dir": { "type": "string", "description": "Desktop only: the model's folder, when given as text" },
+                    "search_dirs": { "type": "array", "items": { "type": "string" }, "description": "Desktop only: project folders searched for included files" },
+                    "allow_paths": { "type": "array", "items": { "type": "string" }, "description": "Desktop only: real paths outside those folders that the user allowed" },
                     "license": { "type": "string", "description": "License the source page states, if any" }
                 }
             }),
@@ -1233,6 +1239,10 @@ fn schematic_catalog() -> Vec<CommandMeta> {
                     "archive_base64": { "type": "string" },
                     "path": { "type": "string" },
                     "archive_path": { "type": "string" },
+                    "add_files": { "type": "array", "items": { "type": "object" } },
+                    "base_dir": { "type": "string" },
+                    "search_dirs": { "type": "array", "items": { "type": "string" } },
+                    "allow_paths": { "type": "array", "items": { "type": "string" } },
                     "member": { "type": "string", "description": "File inside the archive" },
                     "lib_section": { "type": "string", "description": "The one .lib section to keep" },
                     "approve": { "type": "array", "items": { "type": "string" }, "description": "Codes of approximate changes the user approved" },
@@ -1253,6 +1263,10 @@ fn schematic_catalog() -> Vec<CommandMeta> {
                     "archive_base64": { "type": "string" },
                     "path": { "type": "string" },
                     "archive_path": { "type": "string" },
+                    "add_files": { "type": "array", "items": { "type": "object" } },
+                    "base_dir": { "type": "string" },
+                    "search_dirs": { "type": "array", "items": { "type": "string" } },
+                    "allow_paths": { "type": "array", "items": { "type": "string" } },
                     "member": { "type": "string" },
                     "entry": { "type": "string", "description": "Model or subcircuit name" },
                     "roles": { "type": "array", "items": { "type": "string" }, "description": "Pin roles in pin order (in_plus, in_minus, supply_pos, supply_neg, output, reg_in, ground, adjust, enable...)" },
@@ -1291,6 +1305,10 @@ fn schematic_catalog() -> Vec<CommandMeta> {
                     "archive_base64": { "type": "string" },
                     "path": { "type": "string" },
                     "archive_path": { "type": "string" },
+                    "add_files": { "type": "array", "items": { "type": "object" } },
+                    "base_dir": { "type": "string" },
+                    "search_dirs": { "type": "array", "items": { "type": "string" } },
+                    "allow_paths": { "type": "array", "items": { "type": "string" } },
                     "member": { "type": "string" },
                     "library": { "type": "string", "description": "Folder under downloaded/ (default: file name)" },
                     "entries": { "type": "array", "items": { "type": "string" } },

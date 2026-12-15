@@ -13,6 +13,7 @@ use crate::app::types::ShellLayoutSnapshot;
 use crate::components::dialog::{Dialog, DialogButton, DialogOutcome};
 use crate::components::select::Select;
 use crate::library::model_import::{ModelImportState, ModelTest, PIN_ROLES};
+use crate::library::model_includes::includes_section;
 use crate::style::theme::UiTheme;
 use crate::style::typography::{muted_caption, panel_title, section_heading};
 
@@ -52,6 +53,10 @@ pub(crate) fn show_model_import(
     let outcome = dialog.show_modal(ctx, theme, Id::new("model_import_modal"), layout, |ui| {
         body(ui, state, theme);
     });
+    if ui_state.model_import.includes.action.is_some() {
+        ui_state.handle_model_include_action();
+        ctx.request_repaint();
+    }
     match outcome {
         Some(DialogOutcome::Primary) if !usable => {
             ui_state.model_import.error =
@@ -106,6 +111,7 @@ fn body(ui: &mut Ui, state: &mut ModelImportState, theme: &UiTheme) {
             choose_model(ui, state, theme);
             license(ui, state, theme);
             findings(ui, state, theme);
+            includes_section(ui, state, theme);
             changes(ui, state, theme);
             pins(ui, state, theme);
             test_result(ui, state, theme);

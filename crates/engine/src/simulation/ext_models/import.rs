@@ -47,6 +47,9 @@ pub(crate) struct ImportRecord {
     pub fetched_at: Option<String>,
     /// Who asked for the import (`user`, `assistant`...).
     pub requested_by: Option<String>,
+    /// Files whose text was copied in for its includes or missing models.
+    #[serde(default)]
+    pub included: Vec<String>,
 }
 
 fn safe_name(raw: &str) -> String {
@@ -317,6 +320,12 @@ impl Session {
                     final_url: source("final_url"),
                     fetched_at: source("fetched_at"),
                     requested_by: source("requested_by"),
+                    included: file
+                        .includes
+                        .iter()
+                        .filter(|s| s.state == ferroschem_sim::extmodel::IncludeState::Included)
+                        .filter_map(|s| s.found_at.clone())
+                        .collect(),
                 },
                 fsym,
             ));
@@ -332,11 +341,19 @@ impl Session {
         let member = str_param(params, "member")?;
         let mut planned = Vec::new();
         let mut notes = Vec::new();
+        let mut includes = Vec::new();
+        let mut included_files = Vec::new();
         for file in files.iter().filter(|f| member.is_none_or(|m| m == f.name)) {
+            includes.extend(file.includes.iter().cloned());
             match self.plan_import(file, params) {
                 Ok((items, n)) => {
                     planned.extend(items);
                     notes.extend(n);
+                    included_files.extend(
+                        file.pulled
+                            .iter()
+                            .map(|(name, text)| json!({ "name": name, "text": text })),
+                    );
                 }
                 Err(e) if files.len() > 1 => notes.push(format!("`{}` skipped: {e}", file.name)),
                 Err(e) => return Err(e),
@@ -369,7 +386,14 @@ impl Session {
             self.bump_revision();
         }
         let records: Vec<&ImportRecord> = planned.iter().map(|(r, _)| r).collect();
-        Ok(json!({ "applied": apply, "symbols": symbols, "records": records, "notes": notes }))
+        Ok(json!({
+            "applied": apply,
+            "symbols": symbols,
+            "records": records,
+            "notes": notes,
+            "includes": includes,
+            "included_files": included_files,
+        }))
     }
 
     pub(crate) fn cmd_model_list(&self) -> Value {

@@ -18,6 +18,7 @@ use crate::app::FerroSchemUi;
 use crate::app::tabs::{PlatformRequest, TabSlot};
 use crate::app::types::SimDelivery;
 use crate::components::toast::Severity;
+pub(crate) use crate::library::model_includes::IncludeSources;
 use ferroschem_engine::Session;
 use ferroschem_sim::install_guide::is_ngspice_missing;
 
@@ -124,10 +125,12 @@ pub struct ModelImportState {
     /// `model.import`'s preview, shown before anything changes.
     pub(crate) preview: Option<Value>,
     pub(crate) error: Option<String>,
+    /// Where the model's includes are looked for, and what the user allowed or added.
+    pub(crate) includes: IncludeSources,
 }
 
 /// The `text` or `archive_base64` parameter for `bytes`.
-fn content_params(file_name: &str, bytes: &[u8]) -> Result<Map<String, Value>, String> {
+pub(crate) fn content_params(file_name: &str, bytes: &[u8]) -> Result<Map<String, Value>, String> {
     let mut params = Map::new();
     params.insert("file_name".into(), Value::String(file_name.to_owned()));
     if bytes.starts_with(b"PK\x03\x04") {
@@ -243,6 +246,7 @@ impl ModelImportState {
             params.insert("member".into(), Value::String(name.to_owned()));
         }
         params.extend(self.choices());
+        params.extend(self.includes.params());
         Ok(params)
     }
 
@@ -259,7 +263,7 @@ impl ModelImportState {
     }
 
     /// `model.import`'s options, without the file: what is kept and replayed.
-    fn import_options(&self) -> Value {
+    pub(crate) fn import_options(&self) -> Value {
         let mut options = self.choices();
         if self.is_archive()
             && let Some(name) = self
@@ -293,13 +297,31 @@ impl FerroSchemUi {
     /// The host read `bytes` from the file the user picked: look at it and
     /// open the dialog.
     pub fn deliver_model_file(&mut self, file_name: &str, bytes: Vec<u8>) {
+        self.deliver_model_file_from(file_name, bytes, None);
+    }
+
+    /// As [`Self::deliver_model_file`], with the folder the file is in (desktop),
+    /// where its includes are looked for. While the dialog waits for a file that
+    /// an include or a missing model needs, the file goes to that instead.
+    pub fn deliver_model_file_from(
+        &mut self,
+        file_name: &str,
+        bytes: Vec<u8>,
+        dir: Option<String>,
+    ) {
+        if self.model_import.open && self.model_import.includes.awaiting_file {
+            self.add_model_include_file(file_name, &bytes);
+            return;
+        }
         let mut state = ModelImportState {
             file_name: file_name.to_owned(),
             library: file_stem(file_name),
             bytes,
+            includes: IncludeSources::new(dir, self.model_search_dirs()),
             ..ModelImportState::default()
         };
-        let inspected = content_params(file_name, &state.bytes).and_then(|params| {
+        let inspected = content_params(file_name, &state.bytes).and_then(|mut params| {
+            params.extend(state.includes.params());
             self.session
                 .execute("model.inspect", &Value::Object(params))
                 .map_err(|e| e.to_string())
@@ -423,19 +445,24 @@ impl FerroSchemUi {
 
     /// Import as previewed, into every open document, and have the host keep the file.
     pub fn apply_model_import(&mut self) {
-        let saved = SavedModelImport {
-            library: self.model_import.library.clone(),
-            file_name: self.model_import.file_name.clone(),
-            bytes: self.model_import.bytes.clone(),
-            options: self.model_import.import_options().to_string(),
+        let state = &self.model_import;
+        let mut first = SavedModelImport {
+            library: state.library.clone(),
+            file_name: state.file_name.clone(),
+            bytes: state.bytes.clone(),
+            options: state.import_options_reading_disk().to_string(),
         };
-        let result = match saved.apply_to(&mut self.session) {
+        let result = match first.apply_to(&mut self.session) {
             Ok(result) => result,
             Err(e) => {
                 self.model_import.error = Some(e);
                 return;
             }
         };
+        // Keep the included files' text, so the import loads again after a
+        // restart, in the web app, or once those files have moved.
+        first.options = self.model_import.import_options_kept(&result).to_string();
+        let saved = first;
         for slot in &mut self.tabs {
             if let TabSlot::Inactive(tab) = slot {
                 // Same file, same engine: what imported here imports there.

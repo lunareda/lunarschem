@@ -19,6 +19,7 @@
 pub mod archive;
 pub mod convert;
 pub mod expr;
+pub mod includes;
 pub mod inspect;
 pub mod license;
 pub mod lines;
@@ -31,9 +32,13 @@ pub mod testbench;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-pub use archive::{ArchiveContents, ArchiveEntry, ArchiveLimits, read_zip};
+pub use archive::{ArchiveContents, ArchiveEntry, ArchiveLimits, MODEL_EXTENSIONS, read_zip};
 pub use convert::{
     Change, ChangeKind, ConversionPlan, Converted, apply_conversions, plan_conversions,
+};
+pub use includes::{
+    Found, IncludeLimits, IncludeResolver, IncludeState, IncludeStatus, clean_path, defined_names,
+    include_refs, included_file_problem, includes_outside_folder, inline_includes,
 };
 pub use inspect::{EntryKind, ModelEntry, ModelSummary, PartKind, PinInfo, inspect_model_text};
 pub use license::{LicenseClass, classify_license};

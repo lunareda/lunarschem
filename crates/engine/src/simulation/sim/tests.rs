@@ -261,3 +261,25 @@ fn wave_load_reads_vcd_and_fst_into_the_same_digital_groups()
     assert!(s.sim_dataset().is_some_and(|d| d.plots.len() > 1));
     Ok(())
 }
+
+#[test]
+fn includes_outside_the_project_get_a_sharing_warning() -> Result<(), Box<dyn std::error::Error>> {
+    let mut s = Session::new();
+    let deck =
+        "* t\n.include models/ok.lib\n.include /opt/vendor/board.lib\nV1 in 0 1\n.op\n.end\n";
+    let out = s.execute(
+        "sim.prepare",
+        &json!({ "deck": deck, "project_dir": "/home/me/proj" }),
+    )?;
+    let warnings: Vec<&str> = out["diagnostics"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|d| d["message"].as_str()).collect())
+        .unwrap_or_default();
+    let outside: Vec<&&str> = warnings
+        .iter()
+        .filter(|m| m.contains("outside the project folder"))
+        .collect();
+    assert_eq!(outside.len(), 1, "{warnings:?}");
+    assert!(outside[0].contains("/opt/vendor/board.lib") && outside[0].contains("shared"));
+    Ok(())
+}

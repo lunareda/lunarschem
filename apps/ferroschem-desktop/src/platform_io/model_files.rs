@@ -35,7 +35,11 @@ pub(crate) fn open_picked(ui: &mut FerroSchemUi, path: &Path) -> Result<(), Stri
         || "model.lib".to_owned(),
         |n| n.to_string_lossy().into_owned(),
     );
-    ui.deliver_model_file(&name, bytes);
+    let dir = path
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .map(|d| d.display().to_string());
+    ui.deliver_model_file_from(&name, bytes, dir);
     Ok(())
 }
 
