@@ -2,9 +2,11 @@
 //! Chat bubbles for the AI panel: the user's messages on the right, answers on
 //! the left, and tool calls as small muted lines between them. Both the model
 //! chat and a coding assistant's conversation draw with these, so they look alike.
+//! Answers are Markdown (see [`markdown`]); the user's own text stays plain.
 
 use egui::{Align, CornerRadius, Frame, Layout, Margin, Response, RichText, Stroke, Ui};
 
+use crate::assistant::markdown;
 use crate::style::theme::UiTheme;
 
 /// Spacing for the normal or the compact panel.
@@ -71,7 +73,8 @@ pub(crate) fn user_bubble(ui: &mut Ui, text: &str, theme: &UiTheme, style: Bubbl
     });
 }
 
-/// An answer, on the left. `footer` draws small actions (Copy, Retry) under it.
+/// An answer, on the left, with its Markdown formatted. `footer` draws small
+/// actions (Copy, Retry) under it; those act on the raw text.
 pub(crate) fn answer_bubble(
     ui: &mut Ui,
     text: &str,
@@ -89,9 +92,8 @@ pub(crate) fn answer_bubble(
             .show(ui, |ui| {
                 // The bubble sits in a row, so its own parts are stacked here.
                 ui.vertical(|ui| {
-                    let text = style.text(text).color(theme.text_primary);
-                    let text = wrapped(ui, text, max - style.side_space());
-                    ui.add(egui::Label::new(text).selectable(true));
+                    let width = max - style.side_space();
+                    markdown::show(ui, text, theme, style.compact, width);
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
                         footer(ui);

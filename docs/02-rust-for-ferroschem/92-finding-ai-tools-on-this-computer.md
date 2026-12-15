@@ -129,6 +129,44 @@ which FerroSchem never fills, so a key saved for an online service is never sent
 answers on a local port. Edits the model proposes still go through review before apply (chapter
 26), exactly as with any other endpoint.
 
+## 7. When the list is behind a key, and how big each model is
+
+Some runners protect their model list with an API key set in their own settings, so the first `GET`
+answers `401` and the runner shows as needing a key. Two things help.
+
+**The key the user saves in FerroSchem.** A runner that asks for a key gets its own keychain slot,
+`ferroschem.assistant.runner.<id>`. Before a look-up the host reads only those slots and, for a
+runner that answered `401` or `403`, asks once more with `Authorization: Bearer ...`, still only on
+`127.0.0.1`. Saving the key in Preferences starts a new look-up, so the models appear at once.
+
+**The runner's own folders.** A data-file entry may name a JSON `settings_file` and default
+`model_dirs`. The settings file can hold secrets, so it is parsed straight from the file into a
+struct with only the fields FerroSchem needs:
+
+```rust
+#[derive(Deserialize)]
+struct SettingsFile {
+    #[serde(default)]
+    server: Option<ServerPart>, // only `port`
+    #[serde(default)]
+    model: Option<ModelPart>,   // only `model_dirs` / `model_dir`
+}
+```
+
+Serde skips every other key without storing it, and a file that fails to parse gives `None`, never
+the parser's message (some parsers quote the offending line). The host lists the model sub-folders
+(one level, or two for a publisher folder) and reads each model's small `config.json` for its
+context window. A test writes a settings file with a fake key and checks that the key appears in no
+result, debug text or saved setting.
+
+**Limits.** Each model has a context window and a longest answer. They come, best first, from the
+user (Preferences > AI > Model limits), the provider (fields such as `max_model_len`,
+`loaded_context_length` or `meta.n_ctx_train`, plus an optional `details_path`), a table of typical
+values for common open-weight families (`data/model-limits.toml`), and a plain default.
+`AiProvider::config_for` turns them into `max_tokens` (at most half the context) and
+`context_window`, and before each request the controller leaves out the oldest whole turns so the
+system prompt, tools, kept turns and the answer fit. The chat itself keeps every turn.
+
 ## Key ideas
 
 - Keep product names and ports in a data file and validate it once at parse time.
@@ -137,3 +175,5 @@ answers on a local port. Edits the model proposes still go through review before
 - Treat anything on a local port as untrusted: short timeouts, capped bodies, no redirects, bounded
   and filtered model ids.
 - Give local endpoints their own key slot so online keys never travel there.
+- Parse secret-bearing files into structs that only have the fields you need, from a reader.
+- Resolve a setting from several sources in a fixed order, and show the user which one won.

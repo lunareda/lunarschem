@@ -74,6 +74,18 @@ shortcuts: "r" rotates the selected part.
 A bubble is drawn in a row so it can sit left or right. Text in a row does not wrap by itself, so
 `bubbles.rs` lays the text out to the bubble's width first and stacks the footer below it.
 
+Answers are Markdown. [`markdown/parse.rs`](../../crates/ui-egui/src/assistant/markdown/parse.rs)
+turns them, with `pulldown-cmark` (MIT), into a small list of blocks (headings, paragraphs, nested
+lists, quotes, code, rules, tables), and [`markdown.rs`](../../crates/ui-egui/src/assistant/markdown.rs)
+draws those with the theme colours and text roles; a code block has its
+own Copy button, while the bubble's Copy still copies the raw text. Model output is treated as
+hostile: raw HTML shows as plain text, an image shows as its alt text and is never loaded, only
+`http`, `https` and `mailto` links open (in a new tab), and the text, nesting, block count and
+table size are capped. A link is one section of the paragraph's text layout, so a click finds the
+glyph under the pointer and opens that section's address. The parse is kept in egui's frame cache,
+so an unchanged answer is not parsed again on every repaint, and a half-streamed answer with an
+open code fence is just a code block that runs to the end. The user's own messages stay plain.
+
 Picking a coding assistant in the provider picker starts it; picking anything else ends it. The
 assistant's own conversation uses the same bubbles. A coding assistant still asks before it uses
 its own tools, in either mode, because those tools reach files outside the schematic.
@@ -121,3 +133,6 @@ references, read `doc.instances` first.
   what is shown, picking a provider and model sets the chat up, the panel holds no settings fields,
   and auto mode, Retry, Enter, Shift+Enter, typing during a turn and the starters work.
 - The desktop preferences test saves and reloads the list, its switches and the active provider.
+- `crates/ui-egui/src/assistant/markdown/parse.rs` unit tests: the main block types parse into the
+  render model, HTML and images stay text and unsafe links do not open, and an open fence, deep
+  nesting and a huge answer parse within the caps without a panic.

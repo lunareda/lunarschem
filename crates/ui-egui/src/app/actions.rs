@@ -515,6 +515,13 @@ impl FerroSchemUi {
             self.open_panel(crate::PanelId::Assistant);
             return;
         }
+        if id == crate::shell::command_palette::CHAT_HISTORY_ID {
+            self.open_panel(crate::PanelId::Assistant);
+            if !self.assistant.history.open {
+                self.toggle_chat_history();
+            }
+            return;
+        }
         // These work from a panel tab. Anything else acts on, or opens over, the
         // document, so show it first.
         let works_in_tab = ["sim.", "script.", "netlist.", "ai.", "project."]

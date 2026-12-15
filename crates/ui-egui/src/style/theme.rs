@@ -339,6 +339,19 @@ impl UiTheme {
         visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, self.text_primary);
         visuals.widgets.active.corner_radius = CornerRadius::same(6);
 
+        // egui grows a hovered or pressed widget's outline by one point past its
+        // rect. Panels, scroll areas and the tab strip clip at their edges, so
+        // that grown outline was cut off. Outlines stay inside the widget.
+        for state in [
+            &mut visuals.widgets.noninteractive,
+            &mut visuals.widgets.inactive,
+            &mut visuals.widgets.hovered,
+            &mut visuals.widgets.active,
+            &mut visuals.widgets.open,
+        ] {
+            state.expansion = 0.0;
+        }
+
         ctx.set_visuals(visuals);
     }
 

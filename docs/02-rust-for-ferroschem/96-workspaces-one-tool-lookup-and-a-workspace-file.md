@@ -1,4 +1,4 @@
-# Chapter 95: Workspaces, One Tool Lookup and a Workspace File
+# Chapter 96: Workspaces, One Tool Lookup and a Workspace File
 
 Before this chapter, FerroSchem found its programs in several places at once. The simulator
 runner read `NGSPICE`, the HDL runner looked on `PATH`, the layout checks had their own

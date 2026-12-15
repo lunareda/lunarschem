@@ -52,6 +52,8 @@ const ENGINE_COMMANDS: &[&str] = &[
 
 /// Opens the assistant. Listed only while AI features are on.
 pub(crate) const ASSISTANT_ID: &str = "ai.assistant";
+/// Opens the assistant on its list of saved chats.
+pub(crate) const CHAT_HISTORY_ID: &str = "ai.chat.history";
 
 #[derive(Debug, Clone, Deserialize)]
 struct CmdListPayload {
@@ -225,6 +227,7 @@ fn query_commands(ui_state: &mut FerroSchemUi) -> Vec<PaletteEntry> {
         (PREFERENCES_ID, "Preferences", "view"),
         (RESET_LAYOUT_ID, "Reset Layout", "view"),
         (ASSISTANT_ID, "Open Assistant", "ai"),
+        (CHAT_HISTORY_ID, "Saved AI Chats", "ai"),
     ]
     .into_iter()
     .map(|(id, label, category)| PaletteEntry {

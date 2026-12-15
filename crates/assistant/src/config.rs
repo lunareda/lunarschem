@@ -73,6 +73,10 @@ pub struct AssistantConfig {
     pub max_tokens: u32,
     pub max_tool_rounds: usize,
     pub system_prompt: String,
+    /// Tokens the model can read in one request. When set, the oldest turns
+    /// of a long chat are left out of the request so it fits.
+    #[serde(default)]
+    pub context_window: Option<u32>,
 }
 
 impl Default for AssistantConfig {
@@ -85,6 +89,7 @@ impl Default for AssistantConfig {
             max_tokens: DEFAULT_MAX_TOKENS,
             max_tool_rounds: DEFAULT_MAX_TOOL_ROUNDS,
             system_prompt: DEFAULT_SYSTEM_PROMPT.to_owned(),
+            context_window: None,
         }
     }
 }
@@ -117,6 +122,11 @@ impl AssistantConfig {
             return Err(AssistantError::InvalidConfig(format!(
                 "max_tokens must be between 1 and {MAX_COMPLETION_TOKENS}"
             )));
+        }
+        if self.context_window == Some(0) {
+            return Err(AssistantError::InvalidConfig(
+                "context_window must be more than zero".into(),
+            ));
         }
         if self.max_tool_rounds == 0 || self.max_tool_rounds > MAX_TOOL_ROUNDS {
             return Err(AssistantError::InvalidConfig(format!(

@@ -21,6 +21,7 @@ ferroschem-toolpaths.workspace = true
 ferroschem-verify.workspace = true
 ferrowave.workspace = true
 ferrowave-egui.workspace = true
+pulldown-cmark.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

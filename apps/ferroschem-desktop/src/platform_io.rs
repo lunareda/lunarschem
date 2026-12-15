@@ -66,6 +66,10 @@ pub(crate) trait FileDialogProvider {
     fn pick_tool_path(&self, _tool: ferroschem_toolpaths::Tool) -> Option<PathBuf> {
         None
     }
+    /// Where to save a chat exported as Markdown.
+    fn pick_save_markdown(&self, _suggested_name: &str) -> Option<PathBuf> {
+        None
+    }
 }
 
 /// Production desktop file-picker implementation backed by `rfd` (MIT).
@@ -206,6 +210,14 @@ impl FileDialogProvider for NativeFileDialogs {
             ferroschem_toolpaths::ToolKind::Folder => dialog.pick_folder(),
             ferroschem_toolpaths::ToolKind::Program => dialog.pick_file(),
         }
+    }
+
+    fn pick_save_markdown(&self, suggested_name: &str) -> Option<PathBuf> {
+        rfd::FileDialog::new()
+            .set_title("Export Chat")
+            .set_file_name(suggested_name)
+            .add_filter("Markdown", &["md"])
+            .save_file()
     }
 }
 
@@ -469,6 +481,12 @@ pub(crate) fn process_platform_requests_with_env(
                 }
                 Ok(())
             }
+            PlatformRequest::AssistantAgentSetModel { model_id } => {
+                if let Err(err) = assistant_host.agent_set_model(&model_id) {
+                    ui.handle_agent_events(vec![AcpEvent::ModelSwitchFailed(err)]);
+                }
+                Ok(())
+            }
             PlatformRequest::AssistantAgentCancel => {
                 assistant_host.agent_cancel();
                 Ok(())
@@ -484,6 +502,17 @@ pub(crate) fn process_platform_requests_with_env(
                 assistant_host.stop_agent();
                 Ok(())
             }
+            PlatformRequest::ChatStore(request) => {
+                crate::hosts::chat_host::handle_chat_request(ui, request);
+                Ok(())
+            }
+            PlatformRequest::ExportChatMarkdown {
+                suggested_name,
+                text,
+            } => match dialogs.pick_save_markdown(&suggested_name) {
+                Some(path) => write_output_file(&path, text.as_bytes()),
+                None => Ok(()),
+            },
             PlatformRequest::AssistantSecretLoad { slot } => {
                 match assistant_host.load_secret(&slot) {
                     Ok(secret) => ui.set_assistant_secret_loaded(&slot, secret),

@@ -129,6 +129,14 @@ impl AgentProcess {
         Ok(())
     }
 
+    /// Ask the assistant to use `model_id`; see [`AcpClient::set_model`].
+    pub(crate) fn set_model(&mut self, model_id: &str) -> Result<(), String> {
+        if let Some(line) = self.client.set_model(model_id)? {
+            self.send(line);
+        }
+        Ok(())
+    }
+
     pub(crate) fn cancel(&mut self) {
         for line in self.client.cancel() {
             self.send(line);

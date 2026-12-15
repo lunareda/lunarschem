@@ -180,7 +180,11 @@ impl WebAssistantHost {
     pub fn detect_local(&self, request_id: u64) {
         #[cfg(target_arch = "wasm32")]
         {
-            wasm_fetch::spawn_local_detection(request_id, self.channel.clone());
+            wasm_fetch::spawn_local_detection(
+                request_id,
+                self.channel.clone(),
+                self.saved_runner_keys(),
+            );
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -189,6 +193,28 @@ impl WebAssistantHost {
                 Err("looking for local tools needs the browser".to_owned()),
             );
         }
+    }
+
+    /// Keys saved this session for runners that ask for one, by runner id.
+    /// Only each runner's own slot is read, so no online key reaches a runner.
+    #[cfg(target_arch = "wasm32")]
+    fn saved_runner_keys(&self) -> std::collections::BTreeMap<String, SecretString> {
+        let Ok(catalog) = ferroschem_assistant::local::LocalCatalog::builtin() else {
+            return std::collections::BTreeMap::new();
+        };
+        catalog
+            .runners
+            .iter()
+            .filter_map(|runner| {
+                let slot = format!(
+                    "{}{}",
+                    ferroschem_assistant::providers::RUNNER_KEY_SLOT_PREFIX,
+                    runner.id
+                );
+                let key = self.secrets.get_secret(&slot).ok().flatten()?;
+                (!key.is_blank()).then(|| (runner.id.clone(), key))
+            })
+            .collect()
     }
 
     /// Deliver all completed `fetch` replies into `ui` without blocking the frame loop.
@@ -225,9 +251,9 @@ mod wasm_fetch {
     use std::collections::BTreeMap;
 
     use ferroschem_assistant::local::{
-        ANY_OS, FoundPaths, LOOPBACK_HOST, LocalCatalog, ProbeAnswer,
+        ANY_OS, DETAILS_PROBE_SUFFIX, FoundPaths, LOOPBACK_HOST, LocalCatalog, ProbeAnswer,
     };
-    use ferroschem_assistant::{HttpRequest, HttpResponse};
+    use ferroschem_assistant::{HttpRequest, HttpResponse, SecretString};
     use wasm_bindgen::{JsCast, JsValue};
     use wasm_bindgen_futures::{JsFuture, spawn_local};
 
@@ -238,13 +264,31 @@ mod wasm_fetch {
     /// Model lists are small; a bigger answer is not a runner's.
     const MAX_PROBE_BODY_BYTES: usize = 1024 * 1024;
 
-    pub(super) fn spawn_local_detection(request_id: u64, channel: WebAssistantChannel) {
+    pub(super) fn spawn_local_detection(
+        request_id: u64,
+        channel: WebAssistantChannel,
+        keys: BTreeMap<String, SecretString>,
+    ) {
         spawn_local(async move {
             let result = match LocalCatalog::builtin() {
                 Ok(catalog) => {
                     let mut answers = BTreeMap::new();
                     for probe in catalog.runner_probes(ANY_OS) {
-                        let answer = probe_runner(&probe.url).await;
+                        let mut answer = probe_runner(&probe.url, None).await;
+                        let runner = probe
+                            .runner_id
+                            .strip_suffix(DETAILS_PROBE_SUFFIX)
+                            .unwrap_or(&probe.runner_id);
+                        // A runner that asks for a key is asked again with the one saved for it.
+                        if let (
+                            ProbeAnswer::Answered {
+                                status: 401 | 403, ..
+                            },
+                            Some(key),
+                        ) = (&answer, keys.get(runner))
+                        {
+                            answer = probe_runner(&probe.url, Some(key)).await;
+                        }
                         answers.insert(probe.runner_id, answer);
                     }
                     Ok(catalog.assemble(ANY_OS, &answers, &FoundPaths::new()))
@@ -255,7 +299,7 @@ mod wasm_fetch {
         });
     }
 
-    async fn probe_runner(url: &str) -> ProbeAnswer {
+    async fn probe_runner(url: &str, key: Option<&SecretString>) -> ProbeAnswer {
         if !url.starts_with(&format!("http://{LOOPBACK_HOST}:")) {
             return ProbeAnswer::NoAnswer;
         }
@@ -275,6 +319,16 @@ mod wasm_fetch {
             opts.set_signal(Some(&web_sys::AbortSignal::timeout_with_u32(
                 PROBE_TIMEOUT_MS,
             )));
+        }
+        if let Some(key) = key {
+            let Ok(headers) = web_sys::Headers::new() else {
+                return ProbeAnswer::NoAnswer;
+            };
+            let value = format!("Bearer {}", key.expose().trim());
+            if headers.set("Authorization", &value).is_err() {
+                return ProbeAnswer::NoAnswer;
+            }
+            opts.set_headers(&headers);
         }
         let Ok(request) = web_sys::Request::new_with_str_and_init(url, &opts) else {
             return ProbeAnswer::NoAnswer;
