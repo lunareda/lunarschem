@@ -6,6 +6,8 @@ license.workspace = true
 publish = false
 
 [dependencies]
+# Draws the app icons from the brand SVG (MIT OR Apache-2.0); build tool only.
+resvg = { version = "0.45", default-features = false }
 tiny-skia.workspace = true
 
 [lints]
