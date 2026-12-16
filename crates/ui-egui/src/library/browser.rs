@@ -89,20 +89,17 @@ fn show_browser_body(
                     }
                     layout.register_rect(format!("browser.instance.{idx}"), resp.rect);
                     let resolver = ui_state.session.resolver();
-                    let hdl_block = {
-                        use ferroschem_core::SymbolResolver;
-                        resolver
-                            .resolve_symbol(&inst.symbol)
-                            .is_some_and(|sym| sym.props.get("hdl_module").is_some())
+                    let tip = match ferroschem_core::classify_instance_drill(inst, &resolver) {
+                        ferroschem_core::InstanceDrillKind::HdlBlock => {
+                            Some("Open its Verilog or VHDL source")
+                        }
+                        ferroschem_core::InstanceDrillKind::Subcircuit => {
+                            Some("Descend into subcircuit")
+                        }
+                        ferroschem_core::InstanceDrillKind::MissingSchematic
+                        | ferroschem_core::InstanceDrillKind::Leaf => None,
                     };
-                    let tip = if hdl_block {
-                        "Open its Verilog or VHDL source"
-                    } else {
-                        "Descend into subcircuit"
-                    };
-                    let descends = hdl_block
-                        || ferroschem_render::resolve_subcircuit_sheet(inst, &resolver).is_some();
-                    if descends {
+                    if let Some(tip) = tip {
                         let descend = icon_button(ui, IconId::Descend, tip, theme.accent, true);
                         layout.register_rect(format!("browser.descend.{idx}"), descend.rect);
                         if descend.clicked() {

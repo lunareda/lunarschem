@@ -6,7 +6,7 @@
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect};
 use ferroschem_core::{Point, Rotation};
-use ferroschem_ui_egui::{ActiveTool, FerroSchemUi};
+use ferroschem_ui_egui::{ActiveTool, FerroSchemUi, PanelId};
 use serde_json::{Value, json};
 
 fn default_input(width: f32, height: f32) -> RawInput {
@@ -35,28 +35,56 @@ fn press_key(ui_state: &mut FerroSchemUi, ctx: &egui::Context, key: Key, mods: M
     run_frame(ui_state, ctx, input);
 }
 
-fn click_world(ui_state: &mut FerroSchemUi, ctx: &egui::Context, world: Point) {
+fn click_world_with_mods(
+    ui_state: &mut FerroSchemUi,
+    ctx: &egui::Context,
+    world: Point,
+    mods: Modifiers,
+) {
     let sp = ui_state.camera.world_to_screen(world);
     let pos = Pos2::new(sp.x as f32, sp.y as f32);
     let mut press = default_input(1280.0, 800.0);
+    press.modifiers = mods;
     press.events.push(Event::PointerMoved(pos));
     press.events.push(Event::PointerButton {
         pos,
         button: PointerButton::Primary,
         pressed: true,
-        modifiers: Modifiers::NONE,
+        modifiers: mods,
     });
     run_frame(ui_state, ctx, press);
 
     let mut release = default_input(1280.0, 800.0);
+    release.modifiers = mods;
     release.events.push(Event::PointerMoved(pos));
     release.events.push(Event::PointerButton {
         pos,
         button: PointerButton::Primary,
         pressed: false,
-        modifiers: Modifiers::NONE,
+        modifiers: mods,
     });
     run_frame(ui_state, ctx, release);
+}
+
+fn click_world(ui_state: &mut FerroSchemUi, ctx: &egui::Context, world: Point) {
+    click_world_with_mods(ui_state, ctx, world, Modifiers::NONE);
+}
+
+fn double_click_world(
+    ui_state: &mut FerroSchemUi,
+    ctx: &egui::Context,
+    world: Point,
+    mods: Modifiers,
+) {
+    click_world_with_mods(ui_state, ctx, world, mods);
+    click_world_with_mods(ui_state, ctx, world, mods);
+}
+
+fn advance_time(ui_state: &mut FerroSchemUi, ctx: &egui::Context, seconds: f64) {
+    let next = ctx.input(|i| i.time) + seconds;
+    let mut input = default_input(1280.0, 800.0);
+    input.time = Some(next);
+    run_frame(ui_state, ctx, input);
 }
 
 #[test]
@@ -221,5 +249,148 @@ fn inspect_ribbon_cross_sheet_highlight_find_replace_and_erc_jump() -> Result<()
             .is_some_and(|r| r.sheets_checked == 2)
     );
     let _ = Value::Null;
+    Ok(())
+}
+
+#[test]
+fn double_click_element_expands_collapsed_inspector() -> Result<(), String> {
+    let mut ui = FerroSchemUi::new();
+    let ctx = egui::Context::default();
+    ui.new_schematic();
+    ui.register_symbol_text(
+        "res.sym",
+        "v {xschem version=3.4.8}\nK {type=resistor template=\"name=R1 value=1k\"}\nB 5 -2.5 -32.5 2.5 -27.5 {name=P dir=inout}\nB 5 -2.5 27.5 2.5 32.5 {name=M dir=inout}\nL 4 0 -27.5 0 27.5 {}\n",
+    )?;
+    ui.session
+        .execute(
+            "sch.instance.place",
+            &json!({ "symbol": "res.sym", "pos": [100.0, 100.0], "snap": false }),
+        )
+        .map_err(|e| e.to_string())?;
+    ui.sync_from_revision();
+    run_frame(&mut ui, &ctx, default_input(1280.0, 800.0));
+
+    ui.set_panel_collapsed(PanelId::Inspector, true);
+    run_frame(&mut ui, &ctx, default_input(1280.0, 800.0));
+    assert!(ui.panels.inspector.collapsed);
+
+    double_click_world(&mut ui, &ctx, Point::new(100.0, 100.0), Modifiers::NONE);
+    assert_eq!(ui.session.selection.instances, [0].into_iter().collect());
+    assert!(!ui.panels.inspector.collapsed);
+    assert!(ui.panels.is_expanded(PanelId::Inspector, true));
+    Ok(())
+}
+
+#[test]
+fn double_click_empty_canvas_keeps_inspector_collapsed() -> Result<(), String> {
+    let mut ui = FerroSchemUi::new();
+    let ctx = egui::Context::default();
+    ui.new_schematic();
+    run_frame(&mut ui, &ctx, default_input(1280.0, 800.0));
+
+    ui.set_panel_collapsed(PanelId::Inspector, true);
+    run_frame(&mut ui, &ctx, default_input(1280.0, 800.0));
+    let zoom_before = ui.camera.zoom;
+
+    double_click_world(&mut ui, &ctx, Point::new(200.0, 200.0), Modifiers::NONE);
+    assert!(ui.panels.inspector.collapsed);
+    assert!((ui.camera.zoom - zoom_before).abs() < 1e-9);
+    Ok(())
+}
+
+#[test]
+fn command_double_click_subcircuit_descends() -> Result<(), String> {
+    let mut ui = FerroSchemUi::new();
+    let ctx = egui::Context::default();
+    ui.register_symbol_text(
+        "sub.sym",
+        "v {xschem version=3.4.8}\nK {type=subcircuit schematic=sub.sch template=\"name=X1\"}\nB 4 -20 -20 20 20 {}\nB 5 -2.5 -2.5 2.5 2.5 {name=IN dir=in}\n",
+    )?;
+    ui.register_schematic_text("sub.sch", "v {xschem version=3.4.8}\nN 0 0 40 0 {lab=IN}\n")?;
+    ui.load_document_text(
+        "top.sch",
+        "v {xschem version=3.4.8}\nC {sub.sym} 100 100 0 0 {name=Xsub}\n",
+    )?;
+    run_frame(&mut ui, &ctx, default_input(1280.0, 800.0));
+    ui.set_panel_collapsed(PanelId::Inspector, true);
+    run_frame(&mut ui, &ctx, default_input(1280.0, 800.0));
+
+    double_click_world(&mut ui, &ctx, Point::new(100.0, 100.0), Modifiers::COMMAND);
+    assert_eq!(ui.session.hier_path(), "Xsub.");
+    assert!(ui.panels.inspector.collapsed);
+    Ok(())
+}
+
+#[test]
+fn command_double_click_leaf_and_macro_model_opens_inspector_without_error() -> Result<(), String> {
+    let mut ui = FerroSchemUi::new();
+    let ctx = egui::Context::default();
+    ui.new_schematic();
+    ui.register_symbol_text(
+        "res.sym",
+        "v {xschem version=3.4.8}\nK {type=resistor template=\"name=R1 value=1k\"}\nB 4 -20 -20 20 20 {}\n",
+    )?;
+    ui.register_symbol_text(
+        "opamp.sym",
+        "v {xschem version=3.4.8}\nK {type=subcircuit spice_sym_def=\".subckt opamp IN OUT\\n.ends\" template=\"name=X1 model=opamp\"}\nB 4 -20 -20 20 20 {}\n",
+    )?;
+    ui.session
+        .execute(
+            "sch.instance.place",
+            &json!({ "symbol": "res.sym", "pos": [100.0, 100.0], "snap": false }),
+        )
+        .map_err(|e| e.to_string())?;
+    ui.session
+        .execute(
+            "sch.instance.place",
+            &json!({ "symbol": "opamp.sym", "pos": [220.0, 100.0], "snap": false }),
+        )
+        .map_err(|e| e.to_string())?;
+    ui.sync_from_revision();
+    run_frame(&mut ui, &ctx, default_input(1280.0, 800.0));
+
+    // Normal leaf primitive: Cmd/Ctrl + double-click opens Inspector with no error.
+    ui.set_panel_collapsed(PanelId::Inspector, true);
+    run_frame(&mut ui, &ctx, default_input(1280.0, 800.0));
+    double_click_world(&mut ui, &ctx, Point::new(100.0, 100.0), Modifiers::COMMAND);
+    assert_eq!(ui.session.hier_path(), "");
+    assert!(ui.panels.is_expanded(PanelId::Inspector, true));
+    assert_eq!(ui.last_error(), None);
+
+    // SPICE macro-model (`type=subcircuit` + `spice_sym_def`, no `schematic=`): also opens Inspector.
+    advance_time(&mut ui, &ctx, 2.0);
+    ui.set_panel_collapsed(PanelId::Inspector, true);
+    run_frame(&mut ui, &ctx, default_input(1280.0, 800.0));
+    double_click_world(&mut ui, &ctx, Point::new(220.0, 100.0), Modifiers::COMMAND);
+    assert_eq!(ui.session.selection.instances, [1].into_iter().collect());
+    assert_eq!(ui.session.hier_path(), "");
+    assert_eq!(ui.last_error(), None);
+    assert!(ui.panels.is_expanded(PanelId::Inspector, true));
+    Ok(())
+}
+
+#[test]
+fn command_double_click_missing_explicit_subcircuit_reports_error() -> Result<(), String> {
+    let mut ui = FerroSchemUi::new();
+    let ctx = egui::Context::default();
+    ui.register_symbol_text(
+        "sub_missing.sym",
+        "v {xschem version=3.4.8}\nK {type=subcircuit schematic=missing.sch template=\"name=X1\"}\nB 4 -20 -20 20 20 {}\n",
+    )?;
+    ui.load_document_text(
+        "top.sch",
+        "v {xschem version=3.4.8}\nC {sub_missing.sym} 100 100 0 0 {name=Xmiss}\n",
+    )?;
+    run_frame(&mut ui, &ctx, default_input(1280.0, 800.0));
+    ui.set_panel_collapsed(PanelId::Inspector, true);
+    run_frame(&mut ui, &ctx, default_input(1280.0, 800.0));
+
+    double_click_world(&mut ui, &ctx, Point::new(100.0, 100.0), Modifiers::COMMAND);
+    assert_eq!(ui.session.hier_path(), "");
+    assert!(ui.panels.inspector.collapsed);
+    assert!(
+        ui.last_error()
+            .is_some_and(|e| e.contains("no registered subcircuit schematic found"))
+    );
     Ok(())
 }

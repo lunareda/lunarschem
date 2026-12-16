@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ferroschem_core::{Document, Schematic, Symbol};
+use ferroschem_core::{Document, InstanceDrillKind, Schematic, Symbol, classify_instance_drill};
 use ferroschem_render::{MAX_TRANSFORM_DEPTH, resolve_subcircuit_sheet};
 use serde_json::{Value, json};
 
@@ -408,6 +408,33 @@ impl Session {
             "registered": clean,
             "bytes": text.len(),
         }))
+    }
+
+    /// Classify how an instance at `inst_idx` behaves on drill-down, first trying lazy
+    /// library loading for its symbol and any referenced subcircuit schematic.
+    #[must_use]
+    pub fn classify_instance_drill(&mut self, inst_idx: usize) -> InstanceDrillKind {
+        let Some((inst_symbol, inst_props)) = self
+            .document
+            .as_schematic()
+            .and_then(|sch| sch.instances.get(inst_idx))
+            .map(|inst| (inst.symbol.clone(), inst.props.clone()))
+        else {
+            return InstanceDrillKind::Leaf;
+        };
+        let _ = self.ensure_symbol_loaded(&inst_symbol);
+        let mut attempted_schs = BTreeSet::new();
+        let _ =
+            self.ensure_instance_subcircuit_loaded(&inst_symbol, &inst_props, &mut attempted_schs);
+        let Some(inst) = self
+            .document
+            .as_schematic()
+            .and_then(|sch| sch.instances.get(inst_idx))
+        else {
+            return InstanceDrillKind::Leaf;
+        };
+        let resolver = self.resolver();
+        classify_instance_drill(inst, &resolver)
     }
 
     pub(crate) fn cmd_hier_descend(&mut self, params: &Value) -> Result<Value, EngineError> {
