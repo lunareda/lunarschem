@@ -562,6 +562,7 @@ fn show_side_sheet(
             .id_salt(("phone_side_sheet_scroll", slug))
             .auto_shrink([false, false])
             .show(ui, |ui| {
+                ui.set_max_width(width);
                 let mut frame = PanelFrame {
                     theme,
                     layout,

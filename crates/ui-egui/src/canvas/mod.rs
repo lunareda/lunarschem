@@ -20,8 +20,8 @@ use ferroschem_render::{
 };
 
 use crate::app::types::{
-    ActiveTool, CanvasPerfStats, DragAction, DragMoveState, NavigationConfig, OpBadge,
-    PlaceToolState, SymbolDrawState, UiConnectivityCache, WireDrawState, WireElbowMode,
+    ActiveTool, CanvasPerfStats, DragAction, DragLabelState, DragMoveState, NavigationConfig,
+    OpBadge, PlaceToolState, SymbolDrawState, UiConnectivityCache, WireDrawState, WireElbowMode,
 };
 use crate::canvas::clipboard::{PasteToolState, UiRubberbandMode};
 use crate::canvas::draw::{
@@ -29,9 +29,10 @@ use crate::canvas::draw::{
     paint_symbol_tool_preview,
 };
 use crate::canvas::overlay::{
-    paint_drag_move_ghost, paint_highlighted_nets, paint_hover_highlight, paint_marquee_preview,
-    paint_op_badges, paint_paste_ghost, paint_place_ghost, paint_selection_highlights,
-    paint_snap_cursor, paint_wire_crosshairs, paint_wire_junctions, paint_wire_preview,
+    paint_drag_label_ghost, paint_drag_move_ghost, paint_highlighted_nets, paint_hover_highlight,
+    paint_marquee_preview, paint_op_badges, paint_paste_ghost, paint_place_ghost,
+    paint_selected_label_highlight, paint_selection_highlights, paint_snap_cursor,
+    paint_wire_crosshairs, paint_wire_junctions, paint_wire_preview,
 };
 use crate::canvas::paint::{
     item_layer, paint_grid, paint_item, should_skip_lod, to_color32, to_point, to_pos2,
@@ -40,7 +41,7 @@ use crate::canvas::probe::{
     ProbeDiffDrag, ProbeRequest, ProbeTarget, paint_probe_diff_drag_overlay,
     paint_probe_target_overlay, probe_target_to_request, resolve_hit_net, resolve_probe_target,
 };
-pub use crate::canvas::snap::{HitTarget, hit_test_document, hit_test_indexed};
+pub use crate::canvas::snap::{HitTarget, hit_test_canvas, hit_test_document, hit_test_indexed};
 use crate::canvas::snap::{SnapKind, resolve_wire_snap_indexed};
 use crate::checks::erc::{ErcPanelState, paint_erc_markers};
 use crate::components::panel::DockSides;
@@ -52,6 +53,7 @@ pub struct CanvasToolInput<'a> {
     pub grid_spacing: f64,
     pub navigation: NavigationConfig,
     pub selection: &'a SelectionSet,
+    pub selected_label: Option<(usize, usize)>,
     pub marquee_anchor: &'a mut Option<Point>,
     pub wire_draw: &'a mut WireDrawState,
     pub place_tool: &'a PlaceToolState,
@@ -59,6 +61,7 @@ pub struct CanvasToolInput<'a> {
     pub rubberband_mode: UiRubberbandMode,
     pub symbol_draw: &'a mut SymbolDrawState,
     pub drag_move: &'a mut Option<DragMoveState>,
+    pub drag_label: &'a mut Option<DragLabelState>,
     pub probe_diff_drag: &'a mut Option<ProbeDiffDrag>,
     pub connectivity: Option<&'a UiConnectivityCache>,
     pub highlighted_nets: &'a BTreeMap<String, u8>,
@@ -80,6 +83,7 @@ pub struct CanvasOutput {
     pub hovered_world: Option<Point>,
     pub hovered_hit: HitTarget,
     pub clicked_hit: Option<(HitTarget, bool)>,
+    pub select_for_drag: Option<HitTarget>,
     pub probe_request: Option<ProbeRequest>,
     pub marquee_box: Option<(Point, Point, bool, bool)>,
     pub wire_commit: Option<(Point, Point, WireElbowMode)>,
@@ -87,13 +91,14 @@ pub struct CanvasOutput {
     pub paste_commit: Option<(Point, bool)>,
     pub draw_commits: SymbolDrawCommits,
     pub move_commit: Option<(f64, f64, Rotation, bool)>,
+    pub label_move_commit: Option<(usize, usize, f64, f64)>,
     pub cancel_tool_step: bool,
     pub panned: bool,
     pub zoomed: bool,
     pub perf_stats: CanvasPerfStats,
-    /// A long press lifted in place asks for the canvas menu there.
+    /// A right click or touch long press asked for the context menu there.
     pub canvas_menu: Option<CanvasMenuRequest>,
-    /// A double tap on an item asks for its properties.
+    /// A double tap/click on an item asks for its properties.
     pub show_properties: bool,
     /// `Ctrl/Cmd + double-click` on an instance asks to descend into it.
     pub descend_instance: Option<usize>,
@@ -103,11 +108,44 @@ pub struct CanvasOutput {
     pub lens: Option<Rect>,
 }
 
-/// Where a long press asked for the canvas menu, and whether on an item.
+/// What item was under the pointer/finger when the canvas context menu opened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CanvasMenuTarget {
+    #[default]
+    Empty,
+    Instance(usize),
+    InstanceLabel(usize, usize),
+    Wire(usize),
+    Graphic,
+    MultiSelection,
+}
+
+/// Where a right click or long press asked for the canvas menu, and what was targeted.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CanvasMenuRequest {
     pub pos: egui::Pos2,
     pub on_item: bool,
+    pub target: CanvasMenuTarget,
+}
+
+pub(crate) fn menu_target_for_hit(hit: HitTarget, selection: &SelectionSet) -> CanvasMenuTarget {
+    match hit {
+        HitTarget::InstanceLabel(inst_idx, lbl_idx) => {
+            CanvasMenuTarget::InstanceLabel(inst_idx, lbl_idx)
+        }
+        HitTarget::None => CanvasMenuTarget::Empty,
+        _ if selection.len() > 1 && hit_is_selected(hit, selection) => {
+            CanvasMenuTarget::MultiSelection
+        }
+        HitTarget::Instance(idx) => CanvasMenuTarget::Instance(idx),
+        HitTarget::Wire(idx) => CanvasMenuTarget::Wire(idx),
+        HitTarget::Pin(_)
+        | HitTarget::Line(_)
+        | HitTarget::Rect(_)
+        | HitTarget::Arc(_)
+        | HitTarget::Polygon(_)
+        | HitTarget::Text(_) => CanvasMenuTarget::Graphic,
+    }
 }
 
 /// Compute the unoccluded central canvas [`ViewportRect`] inside `canvas_rect` after
@@ -162,7 +200,7 @@ pub(crate) fn hit_is_selected(hit: HitTarget, selection: &SelectionSet) -> bool 
         HitTarget::Arc(idx) => selection.arcs.contains(&idx),
         HitTarget::Polygon(idx) => selection.polygons.contains(&idx),
         HitTarget::Text(idx) => selection.texts.contains(&idx),
-        HitTarget::None => false,
+        HitTarget::InstanceLabel(_, _) | HitTarget::None => false,
     }
 }
 
@@ -350,6 +388,7 @@ pub fn draw_canvas(
         }
         *tool.marquee_anchor = None;
         *tool.drag_move = None;
+        *tool.drag_label = None;
         *tool.probe_diff_drag = None;
         bg_panning = false;
     } else if gesture {
@@ -366,6 +405,7 @@ pub fn draw_canvas(
             resolver,
             &mut tool,
             shift_held,
+            alt_held,
             touch,
             &mut bg_panning,
             &mut out,
@@ -495,7 +535,14 @@ pub fn draw_canvas(
                 ActiveTool::Select | ActiveTool::BoxSelect => {
                     let tol_world = 12.0 / camera.zoom.max(0.05);
                     out.clicked_hit = Some((
-                        hit_test_indexed(indexed, doc, resolver, world_click, tol_world),
+                        hit_test_canvas(
+                            indexed,
+                            doc,
+                            resolver,
+                            world_click,
+                            tol_world,
+                            &tool.selection.instances,
+                        ),
                         shift_held,
                     ));
                 }
@@ -555,7 +602,14 @@ pub fn draw_canvas(
     {
         let world_click = camera.screen_to_world(to_point(click_pos));
         let tol_world = 12.0 / camera.zoom.max(0.05);
-        let hit = hit_test_indexed(indexed, doc, resolver, world_click, tol_world);
+        let hit = hit_test_canvas(
+            indexed,
+            doc,
+            resolver,
+            world_click,
+            tol_world,
+            &tool.selection.instances,
+        );
         let command_held = ui.input(|i| i.modifiers.command);
         match hit {
             HitTarget::None => {}
@@ -591,14 +645,40 @@ pub fn draw_canvas(
         }
     }
 
-    if response.clicked_by(PointerButton::Secondary) && tool.active_tool != ActiveTool::Select {
-        out.cancel_tool_step = true;
+    if response.clicked_by(PointerButton::Secondary) {
+        if !matches!(tool.active_tool, ActiveTool::Select | ActiveTool::BoxSelect) {
+            out.cancel_tool_step = true;
+        } else if !touch
+            && !gesture
+            && let Some(click_pos) = response.interact_pointer_pos()
+        {
+            let world_click = camera.screen_to_world(to_point(click_pos));
+            let tol_world = 12.0 / camera.zoom.max(0.05);
+            let hit = hit_test_canvas(
+                indexed,
+                doc,
+                resolver,
+                world_click,
+                tol_world,
+                &tool.selection.instances,
+            );
+            if hit != HitTarget::None && !hit_is_selected(hit, tool.selection) {
+                out.clicked_hit = Some((hit, false));
+            }
+            let menu_target = menu_target_for_hit(hit, tool.selection);
+            out.canvas_menu = Some(CanvasMenuRequest {
+                pos: click_pos,
+                on_item: menu_target != CanvasMenuTarget::Empty,
+                target: menu_target,
+            });
+        }
     }
 
     let hovered_hit = if response.hovered()
         && !pan_drag
         && !bg_panning
         && tool.drag_move.is_none()
+        && tool.drag_label.is_none()
         && tool.marquee_anchor.is_none()
         && matches!(
             tool.active_tool,
@@ -607,7 +687,14 @@ pub fn draw_canvas(
         && let Some(hover_world) = out.hovered_world
     {
         let tol_world = 14.0 / camera.zoom.max(0.05);
-        hit_test_indexed(indexed, doc, resolver, hover_world, tol_world)
+        hit_test_canvas(
+            indexed,
+            doc,
+            resolver,
+            hover_world,
+            tol_world,
+            &tool.selection.instances,
+        )
     } else {
         HitTarget::None
     };
@@ -630,33 +717,39 @@ pub fn draw_canvas(
         None
     };
 
-    if response.hovered() || pan_drag || bg_panning || tool.drag_move.is_some() {
-        let cursor = if pan_drag || bg_panning || tool.drag_move.is_some() {
-            CursorIcon::Grabbing
-        } else if matches!(
-            tool.active_tool,
-            ActiveTool::Wire
-                | ActiveTool::Place
-                | ActiveTool::Paste
-                | ActiveTool::Move
-                | ActiveTool::BoxSelect
-                | ActiveTool::Probe
-                | ActiveTool::DrawPin
-                | ActiveTool::DrawLine
-                | ActiveTool::DrawRect
-                | ActiveTool::DrawArc
-                | ActiveTool::DrawPolygon
-                | ActiveTool::DrawText
-        ) || tool.marquee_anchor.is_some()
-        {
-            CursorIcon::Crosshair
-        } else if hovered_hit != HitTarget::None {
-            CursorIcon::PointingHand
-        } else if tool.navigation.primary_empty_drag == DragAction::Pan {
-            CursorIcon::Grab
-        } else {
-            CursorIcon::Default
-        };
+    if response.hovered()
+        || pan_drag
+        || bg_panning
+        || tool.drag_move.is_some()
+        || tool.drag_label.is_some()
+    {
+        let cursor =
+            if pan_drag || bg_panning || tool.drag_move.is_some() || tool.drag_label.is_some() {
+                CursorIcon::Grabbing
+            } else if matches!(
+                tool.active_tool,
+                ActiveTool::Wire
+                    | ActiveTool::Place
+                    | ActiveTool::Paste
+                    | ActiveTool::Move
+                    | ActiveTool::BoxSelect
+                    | ActiveTool::Probe
+                    | ActiveTool::DrawPin
+                    | ActiveTool::DrawLine
+                    | ActiveTool::DrawRect
+                    | ActiveTool::DrawArc
+                    | ActiveTool::DrawPolygon
+                    | ActiveTool::DrawText
+            ) || tool.marquee_anchor.is_some()
+            {
+                CursorIcon::Crosshair
+            } else if hovered_hit != HitTarget::None {
+                CursorIcon::PointingHand
+            } else if tool.navigation.primary_empty_drag == DragAction::Pan {
+                CursorIcon::Grab
+            } else {
+                CursorIcon::Default
+            };
         ui.ctx().set_cursor_icon(cursor);
     }
 
@@ -745,9 +838,14 @@ pub fn draw_canvas(
         (tool.selection_color, &tool.highlight_colors),
     );
 
+    let hover_is_selected_label = matches!(
+        hovered_hit,
+        HitTarget::InstanceLabel(i, l) if tool.selected_label == Some((i, l))
+    );
     if hovered_hit != HitTarget::None
         && tool.active_tool != ActiveTool::Probe
         && !hit_is_selected(hovered_hit, tool.selection)
+        && !hover_is_selected_label
     {
         paint_hover_highlight(&painter, doc, resolver, hovered_hit, camera);
     }
@@ -759,6 +857,9 @@ pub fn draw_canvas(
         camera,
         tool.selection_color,
     );
+    if let Some(lbl) = tool.selected_label {
+        paint_selected_label_highlight(&painter, doc, resolver, lbl, camera, tool.selection_color);
+    }
     paint_erc_markers(&painter, camera, tool.erc_panel, tool.active_hier_path);
 
     if let (Some(dd), Some(conn)) = (tool.probe_diff_drag.as_ref(), tool.connectivity) {
@@ -857,6 +958,23 @@ pub fn draw_canvas(
             anchor_world,
             curr_pos,
             tool.selection_color,
+        );
+    } else if let Some(dl) = *tool.drag_label {
+        let half_step = (tool.grid_spacing * 0.5).max(2.5);
+        let (dx, dy) = compute_drag_delta(
+            dl.start_world,
+            dl.current_world,
+            tool.snap_to_grid && !alt_held,
+            half_step,
+        );
+        paint_drag_label_ghost(
+            &painter,
+            doc,
+            resolver,
+            dl,
+            Point::new(dx, dy),
+            camera,
+            preview_accent,
         );
     } else if let Some(dm) = *tool.drag_move {
         let (dx, dy) = compute_drag_delta(
@@ -1021,6 +1139,7 @@ fn handle_select_drag(
     resolver: &dyn SymbolResolver,
     tool: &mut CanvasToolInput<'_>,
     shift_held: bool,
+    alt_held: bool,
     touch: bool,
     bg_panning: &mut bool,
     out: &mut CanvasOutput,
@@ -1039,19 +1158,50 @@ fn handle_select_drag(
             *tool.marquee_anchor = Some(camera.screen_to_world(to_point(start_pos)));
         }
         *tool.drag_move = None;
+        *tool.drag_label = None;
         *bg_panning = false;
     } else if response.dragged_by(PointerButton::Primary) {
-        if tool.drag_move.is_none() && tool.marquee_anchor.is_none() && !*bg_panning {
+        if tool.drag_move.is_none()
+            && tool.drag_label.is_none()
+            && tool.marquee_anchor.is_none()
+            && !*bg_panning
+        {
             let start_pos = ui
                 .input(|i| i.pointer.press_origin())
                 .or_else(|| response.interact_pointer_pos())
                 .unwrap_or(canvas_rect.center());
             let start_world = camera.screen_to_world(to_point(start_pos));
             let tol_world = 12.0 / camera.zoom.max(0.05);
-            let hit = hit_test_indexed(indexed, doc, resolver, start_world, tol_world);
+            let hit = hit_test_canvas(
+                indexed,
+                doc,
+                resolver,
+                start_world,
+                tol_world,
+                &tool.selection.instances,
+            );
             if tool.active_tool == ActiveTool::BoxSelect || shift_held {
                 *tool.marquee_anchor = Some(start_world);
+            } else if !touch && let HitTarget::InstanceLabel(inst_idx, lbl_idx) = hit {
+                if !tool.selection.instances.contains(&inst_idx) {
+                    out.select_for_drag = Some(hit);
+                }
+                *tool.drag_label = Some(DragLabelState {
+                    instance_idx: inst_idx,
+                    label_index: lbl_idx,
+                    start_world,
+                    current_world: start_world,
+                });
             } else if hit_is_selected(hit, tool.selection) {
+                *tool.drag_move = Some(DragMoveState {
+                    start_world,
+                    current_world: start_world,
+                    rot: Rotation::Deg0,
+                    flip: false,
+                    modal: false,
+                });
+            } else if !touch && tool.active_tool == ActiveTool::Select && hit != HitTarget::None {
+                out.select_for_drag = Some(hit);
                 *tool.drag_move = Some(DragMoveState {
                     start_world,
                     current_world: start_world,
@@ -1074,6 +1224,12 @@ fn handle_select_drag(
                 camera.pan_by_screen(to_point(delta.to_pos2()));
                 out.panned = true;
             }
+        } else if let Some(dl) = tool.drag_label.as_mut()
+            && let Some(pos) = response
+                .interact_pointer_pos()
+                .or_else(|| response.hover_pos())
+        {
+            dl.current_world = camera.screen_to_world(to_point(pos));
         } else if let Some(dm) = tool.drag_move.as_mut()
             && let Some(pos) = response
                 .interact_pointer_pos()
@@ -1092,7 +1248,24 @@ fn handle_select_drag(
             .interact_pointer_pos()
             .or_else(|| ui.input(|i| i.pointer.interact_pos()));
 
-        if stopped_primary && let Some(dm) = tool.drag_move.take() {
+        if stopped_primary && let Some(dl) = tool.drag_label.take() {
+            let start_screen = to_pos2(camera.world_to_screen(dl.start_world));
+            if let Some(ep) = end_pos
+                && start_screen.distance(ep) >= 3.0
+            {
+                let end_world = camera.screen_to_world(to_point(ep));
+                let half_step = (tool.grid_spacing * 0.5).max(2.5);
+                let (dx, dy) = compute_drag_delta(
+                    dl.start_world,
+                    end_world,
+                    tool.snap_to_grid && !alt_held,
+                    half_step,
+                );
+                if dx.hypot(dy) > 1e-6 {
+                    out.label_move_commit = Some((dl.instance_idx, dl.label_index, dx, dy));
+                }
+            }
+        } else if stopped_primary && let Some(dm) = tool.drag_move.take() {
             let start_screen = to_pos2(camera.world_to_screen(dm.start_world));
             if let Some(ep) = end_pos
                 && (start_screen.distance(ep) >= 4.0 || dm.rot != Rotation::Deg0 || dm.flip)
@@ -1119,6 +1292,7 @@ fn handle_select_drag(
             }
         } else {
             *tool.drag_move = None;
+            *tool.drag_label = None;
         }
     } else if !response.dragged_by(PointerButton::Primary) && !aux_marquee_drag {
         *bg_panning = false;

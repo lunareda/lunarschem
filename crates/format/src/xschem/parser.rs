@@ -507,6 +507,7 @@ fn parse_records(cursor: &mut Cursor<'_>, depth: usize) -> Result<RawRecordSet, 
                     props,
                     raw_text,
                     embedded_symbol: None,
+                    label_offsets: Default::default(),
                 });
             }
             '[' => {

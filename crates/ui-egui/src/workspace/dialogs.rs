@@ -14,7 +14,7 @@ use crate::components::segmented::Segmented;
 use crate::components::select::Select;
 use crate::style::theme::UiTheme;
 use crate::style::typography::{muted_caption, panel_title};
-use crate::workspace::{join_rel, validate_entry_name};
+use crate::workspace::{join_rel, validate_entry_name, validate_move_target};
 
 /// Draw the active workspace modal dialog, if one is open.
 pub(crate) fn show_workspace_dialog(
@@ -285,6 +285,57 @@ pub(crate) fn show_workspace_dialog(
                 _ => Outcome::Keep(dialog),
             }
         }
+        WorkspaceDialogState::Move {
+            root,
+            old_rel,
+            is_dir,
+            target_dir,
+        } => {
+            let options =
+                move_target_options(ui_state.workspace_ui.dirs_for_root(root), old_rel, *is_dir);
+            let validation = validate_move_target(old_rel, target_dir, *is_dir);
+            let error_msg = validation.as_ref().err().copied();
+            let outcome = Dialog::new(
+                DialogButton::id("Move", "modal.workspace_dialog.confirm"),
+                DialogButton::id("Cancel", "modal.workspace_dialog.cancel"),
+            )
+            .error(error_msg)
+            .enter(enter && validation.is_ok())
+            .show_modal(ctx, theme, Id::new("workspace_move_modal"), layout, |ui| {
+                ui.label(panel_title("Move to Folder", theme));
+                ui.separator();
+                ui.label(muted_caption(format!("Item: {old_rel}"), theme));
+                ui.add_space(4.0);
+                Form::new("workspace_move_form").show(ui, |form| {
+                    form.row("Destination", |ui| {
+                        let select_w = ui.available_width().clamp(120.0, 220.0);
+                        let mut select = Select::new("workspace_move_target", target_dir);
+                        for dir in &options {
+                            let label = if dir.is_empty() {
+                                "(workspace root)".to_owned()
+                            } else {
+                                dir.clone()
+                            };
+                            select = select.option(dir.clone(), label);
+                        }
+                        let resp = select.width(select_w).show(ui);
+                        rects.push(("modal.workspace_dialog.move_target", resp.response.rect));
+                    });
+                });
+            });
+            match outcome {
+                Some(DialogOutcome::Primary) => match validation {
+                    Ok(new_rel) => Outcome::Submit(vec![PlatformRequest::RenameWorkspaceEntry {
+                        root: root.clone(),
+                        old_rel: old_rel.clone(),
+                        new_rel,
+                    }]),
+                    Err(_) => Outcome::Keep(dialog),
+                },
+                Some(DialogOutcome::Cancel) => Outcome::Cancel,
+                _ => Outcome::Keep(dialog),
+            }
+        }
         WorkspaceDialogState::Delete { root, rel, is_dir } => {
             let confirm_label = if *is_dir {
                 "Delete Folder"
@@ -358,4 +409,47 @@ pub(crate) fn show_workspace_dialog(
         }
     }
     ctx.request_repaint();
+}
+
+/// Destination folders selectable in the Move dialog, excluding self/descendants.
+pub(crate) fn move_target_options(dirs: &[String], old_rel: &str, is_dir: bool) -> Vec<String> {
+    let old = old_rel.trim_matches('/');
+    let mut out = vec![String::new()];
+    let mut rest: Vec<String> = dirs
+        .iter()
+        .map(|d| d.trim_matches('/').to_owned())
+        .filter(|d| !d.is_empty())
+        .filter(|d| !is_dir || (d != old && !d.starts_with(&format!("{old}/"))))
+        .collect();
+    rest.sort();
+    rest.dedup();
+    out.extend(rest);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::move_target_options;
+
+    #[test]
+    fn move_target_options_excludes_self_and_nested_descendants() {
+        let dirs = vec![
+            "blocks".to_owned(),
+            "blocks/sub".to_owned(),
+            "sim".to_owned(),
+        ];
+        assert_eq!(
+            move_target_options(&dirs, "blocks", true),
+            vec![String::new(), "sim".to_owned()]
+        );
+        assert_eq!(
+            move_target_options(&dirs, "blocks/sub/ota.fsch", false),
+            vec![
+                String::new(),
+                "blocks".to_owned(),
+                "blocks/sub".to_owned(),
+                "sim".to_owned()
+            ]
+        );
+    }
 }

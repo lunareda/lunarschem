@@ -717,6 +717,7 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
             | PlatformRequest::CreateWorkspaceFile { .. }
             | PlatformRequest::CreateWorkspaceDir { .. }
             | PlatformRequest::RenameWorkspaceEntry { .. }
+            | PlatformRequest::DuplicateWorkspaceFile { .. }
             | PlatformRequest::DeleteWorkspaceEntry { .. }
             | PlatformRequest::WorkspaceClean { .. }
             | PlatformRequest::WorkspaceWriteLock { .. }

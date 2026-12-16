@@ -147,6 +147,7 @@ fn polygon_rect_and_unresolved_instance_compute_expected_bounds() {
         props: Properties::default(),
         raw_text: None,
         embedded_symbol: None,
+        label_offsets: Default::default(),
     };
     assert_eq!(
         unresolved_inst.bounds(),
@@ -238,6 +239,7 @@ fn symbol_instance_schematic_and_document_compute_expected_bounds() {
         props: Properties::default(),
         raw_text: None,
         embedded_symbol: Some(sym),
+        label_offsets: Default::default(),
     });
 
     // Rotated 90°: local y (-32.5..=32.5) maps to -ry -> x = 150 + (-32.5..=32.5) = 117.5..=182.5,
@@ -281,6 +283,7 @@ fn symbol_instance_schematic_and_document_compute_expected_bounds() {
         props: Properties::default(),
         raw_text: None,
         embedded_symbol: Some(asym),
+        label_offsets: Default::default(),
     };
     // flip: x in [0,10] -> [-10,0], y in [0,20]; rot 270: (y, -fx) -> x_local in [0,20], y_local in [0,10].
     assert_eq!(

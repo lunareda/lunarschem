@@ -83,3 +83,102 @@ fn one_press_closes_one_of_two_dialogs() {
     assert!(app.pending_tab_close.is_none());
     assert!(app.waveform_ui.axis_dialog.is_some());
 }
+
+#[test]
+fn escape_collapses_floating_inspector_while_keeping_selection() {
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    let frame = |app: &mut FerroSchemUi, events| {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1280.0, 800.0),
+            )),
+            events,
+            ..egui::RawInput::default()
+        };
+        let _ = ctx.run(input, |ctx| app.ui(ctx));
+    };
+    let esc = || {
+        vec![egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }]
+    };
+
+    let _ = app
+        .session
+        .execute("sel.set", &serde_json::json!({ "instances": [0] }));
+    app.sync_from_revision();
+    app.open_panel(PanelId::Inspector);
+    frame(&mut app, Vec::new());
+    assert!(!app.panels.inspector.collapsed);
+    assert_eq!(app.session.selection.instances.len(), 1);
+
+    // 1st Esc collapses floating Inspector while keeping the component selected.
+    frame(&mut app, esc());
+    assert!(app.panels.inspector.collapsed);
+    assert_eq!(app.session.selection.instances.len(), 1);
+
+    // 2nd Esc clears selection.
+    frame(&mut app, esc());
+    assert!(app.session.selection.is_empty());
+
+    // Docked Inspector is NOT collapsed by Esc.
+    app.set_panel_placement(
+        PanelId::Inspector,
+        crate::components::panel::PanelPlacement::DockRight,
+    );
+    app.open_panel(PanelId::Inspector);
+    frame(&mut app, Vec::new());
+    frame(&mut app, esc());
+    assert!(app.panels.is_expanded(PanelId::Inspector, true));
+}
+
+#[test]
+fn escape_inside_focused_inspector_field_blurs_first_then_collapses() {
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    let frame = |app: &mut FerroSchemUi, events| {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1280.0, 800.0),
+            )),
+            events,
+            ..egui::RawInput::default()
+        };
+        let _ = ctx.run(input, |ctx| app.ui(ctx));
+    };
+    let esc = || {
+        vec![egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }]
+    };
+
+    let _ = app
+        .session
+        .execute("sel.set", &serde_json::json!({ "instances": [0] }));
+    app.sync_from_revision();
+    app.open_panel(PanelId::Inspector);
+    app.focus_inspector_primary_prop = true;
+    frame(&mut app, Vec::new());
+    frame(&mut app, Vec::new());
+    assert!(!app.panels.inspector.collapsed);
+    assert!(matches!(app.text_focus, Some(TextFocus::Elsewhere)));
+
+    // 1st Esc leaves text focus (without collapsing Inspector).
+    frame(&mut app, esc());
+    assert!(!app.panels.inspector.collapsed);
+
+    // 2nd Esc collapses floating Inspector.
+    frame(&mut app, esc());
+    assert!(app.panels.inspector.collapsed);
+}

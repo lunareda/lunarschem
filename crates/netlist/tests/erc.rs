@@ -34,6 +34,7 @@ fn make_inst(symbol: &str, pos: Point, pairs: &[(&str, &str)]) -> Instance {
         props,
         raw_text: None,
         embedded_symbol: None,
+        label_offsets: Default::default(),
     }
 }
 

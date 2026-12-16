@@ -379,7 +379,7 @@ fn cut<'p, 'a: 'p>(
     kept
 }
 
-fn l_path(start: Point, end: Point, elbow: WireElbowMode) -> Vec<Point> {
+pub(crate) fn l_path(start: Point, end: Point, elbow: WireElbowMode) -> Vec<Point> {
     if is_straight(start, end) {
         return vec![start, end];
     }

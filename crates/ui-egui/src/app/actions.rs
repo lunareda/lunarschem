@@ -66,6 +66,9 @@ impl FerroSchemUi {
         self.symbol_draw.clear_in_progress();
         self.paste_tool = None;
         self.drag_move = None;
+        self.move_rubberband_override = None;
+        self.selected_label = None;
+        self.drag_label = None;
         self.marquee_anchor = None;
         self.probe_diff_drag = None;
         self.scene_cache = None;
@@ -368,48 +371,64 @@ impl FerroSchemUi {
                 }
             }
             HitTarget::Instance(idx) => {
+                self.selected_label = None;
                 let _ = self
                     .session
                     .execute("sel.set", &json!({ "instances": [idx], "mode": mode }));
                 self.select_net(None);
             }
+            HitTarget::InstanceLabel(inst_idx, lbl_idx) => {
+                let _ = self.session.execute(
+                    "sel.set",
+                    &json!({ "instances": [inst_idx], "mode": "replace" }),
+                );
+                self.selected_label = Some((inst_idx, lbl_idx));
+                self.select_net(None);
+            }
             HitTarget::Wire(idx) => {
+                self.selected_label = None;
                 let _ = self
                     .session
                     .execute("sel.set", &json!({ "wires": [idx], "mode": mode }));
                 self.select_net(None);
             }
             HitTarget::Pin(idx) => {
+                self.selected_label = None;
                 let _ = self
                     .session
                     .execute("sel.set", &json!({ "pins": [idx], "mode": mode }));
                 self.select_net(None);
             }
             HitTarget::Line(idx) => {
+                self.selected_label = None;
                 let _ = self
                     .session
                     .execute("sel.set", &json!({ "lines": [idx], "mode": mode }));
                 self.select_net(None);
             }
             HitTarget::Rect(idx) => {
+                self.selected_label = None;
                 let _ = self
                     .session
                     .execute("sel.set", &json!({ "rects": [idx], "mode": mode }));
                 self.select_net(None);
             }
             HitTarget::Arc(idx) => {
+                self.selected_label = None;
                 let _ = self
                     .session
                     .execute("sel.set", &json!({ "arcs": [idx], "mode": mode }));
                 self.select_net(None);
             }
             HitTarget::Polygon(idx) => {
+                self.selected_label = None;
                 let _ = self
                     .session
                     .execute("sel.set", &json!({ "polygons": [idx], "mode": mode }));
                 self.select_net(None);
             }
             HitTarget::Text(idx) => {
+                self.selected_label = None;
                 let _ = self
                     .session
                     .execute("sel.set", &json!({ "texts": [idx], "mode": mode }));
@@ -420,6 +439,7 @@ impl FerroSchemUi {
 
     /// Apply a world-space marquee box selection via `sel.box`.
     pub fn select_box(&mut self, a: Point, b: Point, crossing: bool, add_toggle: bool) {
+        self.selected_label = None;
         let mode = if add_toggle { "add" } else { "replace" };
         let _ = self.session.execute(
             "sel.box",
@@ -429,10 +449,12 @@ impl FerroSchemUi {
     }
 
     pub fn clear_selection(&mut self) {
+        self.selected_label = None;
         let _ = self.session.execute("sel.clear", &Value::Null);
     }
 
     pub fn select_all(&mut self) {
+        self.selected_label = None;
         let _ = self.session.execute("sel.all", &Value::Null);
         self.select_net(None);
     }

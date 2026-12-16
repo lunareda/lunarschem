@@ -151,6 +151,9 @@ impl FerroSchemUi {
         if !self.show_document_panel(id) {
             self.change_panels(|panels| panels.open(id));
         }
+        if id == PanelId::Inspector && self.panels.placement(id) == PanelPlacement::Floating {
+            self.inspector_dismiss_on_escape = true;
+        }
     }
 
     /// Close a panel for the active document: its own window or tab if it has
@@ -158,6 +161,9 @@ impl FerroSchemUi {
     /// shared panel.
     pub fn close_panel(&mut self, id: PanelId) {
         let previous = self.waveform_mode();
+        if id == PanelId::Inspector {
+            self.inspector_dismiss_on_escape = false;
+        }
         let Some((key, own)) = self
             .document_panel_of(self.active_tab_id, id)
             .map(|panel| (panel.key(), panel.placement()))
@@ -190,6 +196,9 @@ impl FerroSchemUi {
 
     /// Switch a panel between its floating window and its collapsed title card.
     pub fn set_panel_collapsed(&mut self, id: PanelId, collapsed: bool) {
+        if id == PanelId::Inspector && collapsed {
+            self.inspector_dismiss_on_escape = false;
+        }
         // Saying what is already so is still the user's choice.
         self.note_collapse_choice(id, collapsed);
         if self.panels.get(id).collapsed == collapsed {
@@ -225,6 +234,9 @@ impl FerroSchemUi {
     /// Move a panel without opening or closing it. A document's window or tab
     /// moves too.
     pub fn set_panel_placement(&mut self, id: PanelId, placement: PanelPlacement) {
+        if id == PanelId::Inspector && placement != PanelPlacement::Floating {
+            self.inspector_dismiss_on_escape = false;
+        }
         let own = self
             .document_panel_of(self.active_tab_id, id)
             .map(|panel| (panel.key(), panel.placement()));
@@ -262,6 +274,22 @@ impl FerroSchemUi {
                 self.set_panel_placement(id, placement);
             }
             _ => self.change_panels(|panels| panels.apply_event(id, event)),
+        }
+        if id == PanelId::Inspector {
+            match event {
+                PanelEvent::Expand | PanelEvent::Activate
+                    if self.panels.placement(id) == PanelPlacement::Floating =>
+                {
+                    self.inspector_dismiss_on_escape = true;
+                }
+                PanelEvent::Collapse | PanelEvent::Close => {
+                    self.inspector_dismiss_on_escape = false;
+                }
+                PanelEvent::Place(placement) if placement != PanelPlacement::Floating => {
+                    self.inspector_dismiss_on_escape = false;
+                }
+                _ => {}
+            }
         }
         if id == PanelId::ScriptConsole {
             match event {

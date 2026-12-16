@@ -171,6 +171,8 @@ fn the_tools_sheet_opens_browser_as_a_sheet_one_at_a_time() -> Result<(), String
     ] {
         assert!(phone.has(name), "{name} missing from the Tools sheet");
     }
+    phone.app.phone_tools_query = "browser".to_owned();
+    phone.frames(2);
     phone.tap("phone.tools.panel.browser")?;
     assert!(
         !phone.app.phone_tools_open,

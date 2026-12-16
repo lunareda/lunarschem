@@ -105,6 +105,89 @@ impl FerroSchemUi {
         self.fitted_canvas = self.last_layout.canvas_rect;
     }
 
+    /// Fit the currently selected items inside the unoccluded viewport (falls back to `fit_to_view`).
+    pub fn fit_selection(&mut self) {
+        use ferroschem_render::{HasBounds, instance_world_bounds};
+        let sel = &self.session.selection;
+        if sel.is_empty() {
+            self.fit_to_view();
+            return;
+        }
+        let resolver = self.session.resolver();
+        let mut bounds: Option<BoundingBox> = None;
+        let graphics = match &self.session.document {
+            ferroschem_core::Document::Schematic(sch) => {
+                for &idx in &sel.instances {
+                    if let Some(inst) = sch.instances.get(idx) {
+                        bounds =
+                            BoundingBox::union_opt(bounds, instance_world_bounds(inst, &resolver));
+                    }
+                }
+                for &idx in &sel.wires {
+                    if let Some(w) = sch.wires.get(idx) {
+                        bounds = BoundingBox::union_opt(bounds, w.bounds());
+                    }
+                }
+                &sch.graphics
+            }
+            ferroschem_core::Document::Symbol(sym) => {
+                for &idx in &sel.pins {
+                    if let Some(p) = sym.pins.get(idx) {
+                        bounds = BoundingBox::union_opt(bounds, HasBounds::bounds(p));
+                    }
+                }
+                &sym.graphics
+            }
+        };
+        for &idx in &sel.lines {
+            if let Some(item) = graphics.lines.get(idx) {
+                bounds = BoundingBox::union_opt(bounds, item.bounds());
+            }
+        }
+        for &idx in &sel.rects {
+            if let Some(item) = graphics.rects.get(idx) {
+                bounds = BoundingBox::union_opt(bounds, item.bounds());
+            }
+        }
+        for &idx in &sel.arcs {
+            if let Some(item) = graphics.arcs.get(idx) {
+                bounds = BoundingBox::union_opt(bounds, item.bounds());
+            }
+        }
+        for &idx in &sel.polygons {
+            if let Some(item) = graphics.polygons.get(idx) {
+                bounds = BoundingBox::union_opt(bounds, item.bounds());
+            }
+        }
+        for &idx in &sel.texts {
+            if let Some(item) = graphics.texts.get(idx) {
+                bounds = BoundingBox::union_opt(bounds, item.bounds());
+            }
+        }
+        let Some(bounds) = bounds else {
+            self.fit_to_view();
+            return;
+        };
+        let Some(vp) = self.last_layout.unoccluded_rect.or_else(|| {
+            self.last_layout.canvas_rect.and_then(|r| {
+                ViewportRect::new(
+                    f64::from(r.left()),
+                    f64::from(r.top()),
+                    f64::from(r.width().max(1.0)),
+                    f64::from(r.height().max(1.0)),
+                )
+            })
+        }) else {
+            self.fit_to_view();
+            return;
+        };
+        let padded = bounds.pad(24.0);
+        self.camera.fit_to_bounds(&padded, vp, 40.0);
+        self.pending_fit = false;
+        self.refit_on_viewport_change = false;
+        self.fitted_canvas = self.last_layout.canvas_rect;
+    }
+
     /// Zoom around the center of the unoccluded viewport.
     pub fn zoom_center(&mut self, factor: f64) {
         self.pending_fit = false;
@@ -182,6 +265,14 @@ impl FerroSchemUi {
         crate::library::model_import_dialog::show_model_import(self, ctx, &theme, &mut layout);
         crate::workspace::dialogs::show_workspace_dialog(self, ctx, &theme, &mut layout);
         crate::home::workspace::show_trust_prompt(self, ctx, &theme, &mut layout);
+        if std::mem::take(&mut self.suppress_tab_focus) {
+            ctx.memory_mut(|m| {
+                if let Some(id) = m.focused() {
+                    m.surrender_focus(id);
+                }
+                m.stop_text_input();
+            });
+        }
         self.remember_for_escape(ctx);
         self.last_layout = layout;
         // Last, so that their bodies see this frame's main window.
@@ -323,6 +414,7 @@ impl FerroSchemUi {
         let mut canvas_rect_captured = Rect::NOTHING;
         let mut canvas_out = crate::canvas::CanvasOutput::default();
         let (selection_color, highlight_colors) = self.canvas_accents();
+        let active_rb = self.active_move_rubberband();
         let resolver = self.session.resolver();
         let active_hier_path = self.session.hier_path();
 
@@ -344,13 +436,15 @@ impl FerroSchemUi {
                         grid_spacing: self.grid_spacing,
                         navigation: self.navigation,
                         selection: &self.session.selection,
+                        selected_label: self.selected_label,
                         marquee_anchor: &mut self.marquee_anchor,
                         wire_draw: &mut self.wire_draw,
                         place_tool: &self.place_tool,
                         paste_tool: self.paste_tool.as_ref(),
-                        rubberband_mode: self.rubberband_mode,
+                        rubberband_mode: active_rb,
                         symbol_draw: &mut self.symbol_draw,
                         drag_move: &mut self.drag_move,
+                        drag_label: &mut self.drag_label,
                         probe_diff_drag: &mut self.probe_diff_drag,
                         connectivity: self.connectivity.as_ref(),
                         highlighted_nets: self.session.highlighted_nets(),
@@ -376,6 +470,9 @@ impl FerroSchemUi {
         }
         if let Some((hit, shift)) = canvas_out.clicked_hit {
             self.select_hit(hit, shift);
+        }
+        if let Some(hit) = canvas_out.select_for_drag {
+            self.select_hit(hit, false);
         }
         if let Some(idx) = canvas_out.descend_instance {
             match self.session.classify_instance_drill(idx) {
@@ -430,6 +527,9 @@ impl FerroSchemUi {
         self.commit_draw_commits(canvas_out.draw_commits);
         if let Some((dx, dy, rot, flip)) = canvas_out.move_commit {
             self.commit_move_transform(dx, dy, rot, flip);
+        }
+        if let Some((inst_idx, lbl_idx, dx, dy)) = canvas_out.label_move_commit {
+            self.commit_label_move(inst_idx, lbl_idx, dx, dy, self.session.snap_to_grid);
         }
         if canvas_out.cancel_tool_step {
             if self.wire_draw.start.is_some() {

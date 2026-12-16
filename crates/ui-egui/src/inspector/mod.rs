@@ -3,6 +3,7 @@
 //! property editing (`sch.prop.set`/`remove`) and instance transforms (`rotate`/`flip`/`delete`).
 
 pub(crate) mod behavioral;
+pub(crate) mod source;
 pub(crate) mod symbol;
 
 use egui::{Align, Layout, TextEdit};
@@ -103,21 +104,28 @@ fn show_inspector_body(
                 let pos = inst.pos;
                 let rot_deg = inst.rot.degrees();
                 let flip = inst.flip;
+                let has_label_offsets = !inst.label_offsets.is_empty();
                 let prop_pairs: Vec<(String, String)> = inst
                     .props
                     .iter()
                     .map(|(k, v)| (k.to_owned(), v.to_owned()))
                     .collect();
-                let (probe_actions, is_vsource, uses_generic_model) = {
+                let (probe_actions, is_vsource, is_isource, uses_generic_model) = {
                     let resolver = ui_state.session.resolver();
                     let sym = inst
                         .embedded_symbol
                         .as_ref()
                         .or_else(|| resolver.resolve_symbol(&inst.symbol));
                     let is_vsource = symbol.ends_with("vsource.sym")
+                        || symbol.ends_with("vsource.fsym")
                         || sym
                             .and_then(|s| s.props.get("type"))
                             .is_some_and(|t| t.trim().eq_ignore_ascii_case("vsource"));
+                    let is_isource = symbol.ends_with("isource.sym")
+                        || symbol.ends_with("isource.fsym")
+                        || sym
+                            .and_then(|s| s.props.get("type"))
+                            .is_some_and(|t| t.trim().eq_ignore_ascii_case("isource"));
                     let has_card = inst.props.get("device_model").is_some()
                         || inst.props.get("spice_sym_def").is_some()
                         || sym.is_some_and(|s| {
@@ -154,7 +162,7 @@ fn show_inspector_body(
                     } else {
                         None
                     };
-                    (probe, is_vsource, uses_generic_model)
+                    (probe, is_vsource, is_isource, uses_generic_model)
                 };
 
                 ui.label(panel_title_accent("Instance", theme.accent));
@@ -218,6 +226,16 @@ fn show_inspector_body(
                     }
                     layout.register("inspector.action.delete");
                 });
+                if has_label_offsets {
+                    let reset_btn = ui.small_button("Reset Label Positions");
+                    layout.register_rect("inspector.action.reset_labels", reset_btn.rect);
+                    if reset_btn.clicked() {
+                        let _ = ui_state
+                            .session
+                            .execute("sch.instance.reset_labels", &json!({ "instance": idx }));
+                        ui_state.sync_from_revision();
+                    }
+                }
 
                 if let Some(conn) = &ui_state.connectivity {
                     let inst_pins: Vec<_> = conn
@@ -265,8 +283,24 @@ fn show_inspector_body(
                 }
 
                 let target = json!({ "kind": "instance", "index": idx });
-                if is_vsource {
-                    show_vsource_presets(ui_state, ui, theme, layout, &target);
+                if is_vsource || is_isource {
+                    let cur_val = prop_pairs
+                        .iter()
+                        .find(|(k, _)| k == "value")
+                        .map(|(_, v)| v.as_str())
+                        .unwrap_or("");
+                    source::show_source_editor(
+                        ui_state,
+                        ui,
+                        theme,
+                        layout,
+                        source::SourceEditorTarget {
+                            instance_idx: idx,
+                            target: &target,
+                            current_value: cur_val,
+                            is_current_source: is_isource && !is_vsource,
+                        },
+                    );
                 }
                 if uses_generic_model {
                     ui.add(
@@ -426,6 +460,26 @@ fn show_multi_selection(
     });
 }
 
+fn is_long_property(key: &str, orig_val: &str, draft: &str) -> bool {
+    matches!(
+        key,
+        "value" | "device_model" | "spice_sym_def" | "format" | "template" | "func" | "description"
+    ) || orig_val.len() > 20
+        || draft.len() > 20
+        || orig_val.contains('\n')
+        || draft.contains('\n')
+        || orig_val.contains(' ')
+        || draft.contains(' ')
+}
+
+fn is_multiline_property(key: &str, orig_val: &str, draft: &str) -> bool {
+    matches!(
+        key,
+        "device_model" | "spice_sym_def" | "format" | "template" | "description"
+    ) || orig_val.contains('\n')
+        || draft.contains('\n')
+}
+
 pub(crate) fn show_editable_properties(
     ui_state: &mut FerroSchemUi,
     ui: &mut egui::Ui,
@@ -451,47 +505,117 @@ pub(crate) fn show_editable_properties(
             .entry(key.clone())
             .or_insert_with(|| orig_val.clone());
 
-        ui.horizontal(|ui| {
-            ui.label(format!("{key} ="));
-            let resp = ui.add(
-                TextEdit::singleline(draft)
-                    .margin(crate::style::INPUT_MARGIN)
-                    .desired_width(116.0),
-            );
-            if focus_primary && primary_key == Some(key.as_str()) {
-                resp.request_focus();
-            }
-            let enter_pressed = resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let long_field = is_long_property(key, orig_val, draft);
+        let multiline_field = is_multiline_property(key, orig_val, draft);
+
+        let resp = if long_field {
+            ui.horizontal(|ui| {
+                ui.label(format!("{key} ="));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if icon_button(ui, IconId::Trash, "Remove property", theme.text_muted, true)
+                        .clicked()
+                    {
+                        remove_prop = Some(key.clone());
+                    }
+                });
+            });
+            let approx_chars_per_line = ((ui.available_width() - 16.0) / 7.5).max(18.0) as usize;
+            let visual_lines = (draft.len() / approx_chars_per_line + 1)
+                .max(draft.lines().count().max(1))
+                .clamp(1, 5) as u8;
+            let rows = if multiline_field {
+                visual_lines.max(2)
+            } else {
+                visual_lines
+            };
+            let edit = TextEdit::multiline(draft)
+                .margin(crate::style::INPUT_MARGIN)
+                .desired_rows(usize::from(rows))
+                .desired_width(f32::INFINITY);
+            ui.add(edit)
+        } else {
+            let mut row_resp: Option<egui::Response> = None;
+            ui.horizontal(|ui| {
+                let lbl = ui.label(format!("{key} ="));
+                let input_w = (ui.available_width() - lbl.rect.width().min(0.0) - 28.0).max(88.0);
+                let resp = ui.add(
+                    TextEdit::singleline(draft)
+                        .margin(crate::style::INPUT_MARGIN)
+                        .desired_width(input_w),
+                );
+                if icon_button(ui, IconId::Trash, "Remove property", theme.text_muted, true)
+                    .clicked()
+                {
+                    remove_prop = Some(key.clone());
+                }
+                row_resp = Some(resp);
+            });
+            row_resp.unwrap_or_else(|| ui.label(String::new()))
+        };
+
+        if focus_primary && primary_key == Some(key.as_str()) {
+            resp.request_focus();
+        }
+        let esc_pressed = ui.input(|i| i.key_pressed(egui::Key::Escape));
+        if resp.lost_focus() && esc_pressed {
+            *draft = orig_val.clone();
+        } else {
+            let enter_pressed = if long_field {
+                let (enter, shift, cmd) = ui.input(|i| {
+                    (
+                        i.key_pressed(egui::Key::Enter),
+                        i.modifiers.shift,
+                        i.modifiers.command,
+                    )
+                });
+                if multiline_field {
+                    resp.has_focus() && enter && cmd
+                } else if (resp.has_focus() || resp.changed()) && enter && !shift {
+                    if draft.contains('\n') {
+                        *draft = draft.replace(['\r', '\n'], "");
+                    }
+                    true
+                } else {
+                    false
+                }
+            } else {
+                resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
+            };
             if enter_pressed {
                 resp.surrender_focus();
             }
             if (resp.lost_focus() || enter_pressed) && draft != orig_val {
                 commit_prop = Some((key.clone(), draft.clone()));
             }
-            if icon_button(ui, IconId::Trash, "Remove property", theme.text_muted, true).clicked() {
-                remove_prop = Some(key.clone());
-            }
-        });
-        layout.register(format!("inspector.prop.{key}"));
+        }
+        layout.register_rect(format!("inspector.prop.{key}"), resp.rect);
     }
 
     ui.add_space(4.0);
     ui.horizontal(|ui| {
+        let avail = (ui.available_width() - 32.0).max(120.0);
+        let key_w = (avail * 0.36).clamp(56.0, 92.0);
+        let val_w = (avail - key_w - 8.0).max(64.0);
         let key = ui.add(
             TextEdit::singleline(&mut ui_state.inspector_new_key)
                 .margin(crate::style::INPUT_MARGIN)
                 .hint_text("key")
-                .desired_width(68.0),
+                .desired_width(key_w),
         );
         layout.register_rect("inspector.prop.new_key", key.rect);
-        ui.add(
+        let val = ui.add(
             TextEdit::singleline(&mut ui_state.inspector_new_value)
                 .margin(crate::style::INPUT_MARGIN)
                 .hint_text("value")
-                .desired_width(92.0),
+                .desired_width(val_w),
         );
         let can_add = !ui_state.inspector_new_key.trim().is_empty();
-        if icon_button(ui, IconId::Plus, "Add Property", theme.accent, can_add).clicked() {
+        let enter_add = can_add
+            && (key.has_focus() || val.has_focus())
+            && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        if icon_button(ui, IconId::Plus, "Add Property", theme.accent, can_add).clicked()
+            || enter_add
+        {
             let new_key = ui_state.inspector_new_key.trim().to_owned();
             let new_val = ui_state.inspector_new_value.clone();
             commit_prop = Some((new_key, new_val));
@@ -505,39 +629,5 @@ pub(crate) fn show_editable_properties(
         let _ = ui_state.set_property(target, &k, &v);
     } else if let Some(k) = remove_prop {
         let _ = ui_state.remove_property(target, &k);
-    }
-}
-
-fn show_vsource_presets(
-    ui_state: &mut FerroSchemUi,
-    ui: &mut egui::Ui,
-    theme: &UiTheme,
-    layout: &mut ShellLayoutSnapshot,
-    target: &Value,
-) {
-    const PRESETS: &[(&str, &str, &str)] = &[
-        ("dc3v3", "DC 3.3V", "3.3"),
-        ("dc1v8", "DC 1.8V", "1.8"),
-        ("pulse", "Pulse 0-3.3V", "pulse(0 3.3 0 1n 1n 50n 100n)"),
-        ("sine", "Sine 1kHz", "sin(0 1 1k)"),
-        ("ac1", "AC 1V", "dc 0 ac 1"),
-    ];
-    ui.separator();
-    ui.label(section_heading("Source Presets", theme));
-    let mut chosen: Option<&'static str> = None;
-    ui.horizontal_wrapped(|ui| {
-        for &(slug, label, value) in PRESETS {
-            let btn = ui.small_button(label).on_hover_text(value);
-            if btn.clicked() {
-                chosen = Some(value);
-            }
-            layout.register_rect(format!("inspector.vsource.preset.{slug}"), btn.rect);
-        }
-    });
-    if let Some(val) = chosen {
-        ui_state
-            .inspector_prop_drafts
-            .insert("value".to_owned(), val.to_owned());
-        let _ = ui_state.set_property(target.clone(), "value", val);
     }
 }

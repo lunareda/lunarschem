@@ -50,7 +50,8 @@ pub use resolver::{
     is_generator_ref, parse_generator_ref, resolve_instance_symbol, resolve_subcircuit_sheet,
 };
 pub use scene::{
-    DrawItem, Scene2d, SceneOptions, StrokeStyle, draw_item_bounds, resolved_schematic_bounds,
+    DrawItem, InstanceLabelBox, Scene2d, SceneOptions, StrokeStyle, draw_item_bounds,
+    instance_label_boxes, resolved_schematic_bounds,
 };
 pub use spatial::{Bvh2d, IndexedEntity, IndexedScene, WorldPinEntry, instance_world_bounds};
 pub use svg::render_svg;

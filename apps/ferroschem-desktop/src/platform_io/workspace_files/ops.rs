@@ -250,6 +250,28 @@ pub(crate) fn rename_workspace_entry(
     Ok(())
 }
 
+pub(crate) fn duplicate_workspace_file(
+    ui: &mut FerroSchemUi,
+    root: &str,
+    src_rel: &str,
+    dst_rel: &str,
+) -> Result<(), String> {
+    let src_path = resolve_inside_root(Path::new(root), src_rel)?;
+    let dst_path = resolve_inside_root(Path::new(root), dst_rel)?;
+    if !src_path.is_file() {
+        return Err(format!("`{src_rel}` is not a file"));
+    }
+    if dst_path.exists() {
+        return Err(format!("`{dst_rel}` already exists"));
+    }
+    if let Some(parent) = dst_path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+    }
+    fs::copy(&src_path, &dst_path).map_err(|e| format!("duplicate failed: {e}"))?;
+    refresh_workspace_files(ui, Some(root));
+    Ok(())
+}
+
 pub(crate) fn delete_workspace_entry(
     ui: &mut FerroSchemUi,
     root: &str,

@@ -21,7 +21,7 @@ fn browser_width() -> f32 {
 }
 
 fn inspector_width() -> f32 {
-    (13.0_f32 * 17.5).max(256.0) + 22.0
+    (13.0_f32 * 21.0).max(304.0) + 22.0
 }
 
 /// A window that has had this size from its first frame.

@@ -34,6 +34,7 @@ fn runtime_evaluates_inline_with_instance_and_symbol_context() {
         props: Properties::default(),
         raw_text: None,
         embedded_symbol: None,
+        label_offsets: Default::default(),
     };
     inst.props.set("name", "M1");
     inst.props.set("model", "nfet_01v8");

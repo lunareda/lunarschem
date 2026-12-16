@@ -163,6 +163,38 @@ fn schematic_catalog() -> Vec<CommandMeta> {
             }),
         },
         CommandMeta {
+            id: "sch.instance.move_label",
+            label: "Move Component Label",
+            category: "edit",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "required": ["label_index"],
+                "properties": {
+                    "instance": { "type": "integer", "minimum": 0 },
+                    "label_index": { "type": "integer", "minimum": 0 },
+                    "dx": { "type": "number" },
+                    "dy": { "type": "number" },
+                    "offset": { "description": "Direct local [dx, dy] offset" },
+                    "snap": { "type": "boolean" },
+                    "grid": { "type": "number", "exclusiveMinimum": 0 }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "sch.instance.reset_labels",
+            label: "Reset Component Label Positions",
+            category: "edit",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "instance": { "type": "integer", "minimum": 0 },
+                    "label_index": { "type": "integer", "minimum": 0 }
+                }
+            }),
+        },
+        CommandMeta {
             id: "sch.prop.set",
             label: "Set Property",
             category: "edit",
@@ -1952,6 +1984,8 @@ impl Session {
             | "sch.instance.rotate"
             | "sch.instance.flip"
             | "sch.instance.delete"
+            | "sch.instance.move_label"
+            | "sch.instance.reset_labels"
             | "hier.descend" => has_instances,
             "hier.ascend" => !self.hierarchy_stack.is_empty(),
             "net.highlight.clear" => is_schematic && !self.highlighted_nets.is_empty(),

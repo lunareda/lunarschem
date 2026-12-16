@@ -672,6 +672,9 @@ impl PanelLayout {
         }
         let floating = self.placement(id) == PanelPlacement::Floating;
         self.get_mut(id).collapsed = collapsed && floating;
+        if !collapsed && floating {
+            self.touch(id);
+        }
     }
 
     /// Carry out what the user asked for in a panel's header or tab.

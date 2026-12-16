@@ -115,3 +115,46 @@ fn moves_rotates_flips_and_deletes_instances_accurately() -> Result<(), EngineEr
     );
     Ok(())
 }
+
+#[test]
+fn moves_and_resets_component_labels_with_d4_inverse_and_undo() -> Result<(), EngineError> {
+    let mut s = session_with_resistor()?;
+    s.execute(
+        "sch.instance.place",
+        &json!({ "symbol": "devices/res.sym", "pos": [100.0, 100.0], "rot": 1, "flip": true }),
+    )?;
+
+    // Move label #0 by world (+20, -10) with flip=true, rot=90 CW:
+    // unrotate (-90) of (20, -10) -> (-10, -20), unflip X -> (10, -20).
+    let res = s.execute(
+        "sch.instance.move_label",
+        &json!({ "instance": 0, "label_index": 0, "dx": 20.0, "dy": -10.0, "snap": true }),
+    )?;
+    assert_eq!(res["offset"], json!([10.0, -20.0]));
+
+    let sch = s
+        .document
+        .as_schematic()
+        .ok_or_else(|| EngineError::InvalidParams("expected schematic".into()))?;
+    assert_eq!(
+        sch.instances[0].label_offsets.get(&0).copied(),
+        Some(Point::new(10.0, -20.0))
+    );
+
+    // Undo restores default position; redo restores moved offset; reset clears it.
+    s.execute("edit.undo", &Value::Null)?;
+    assert!(
+        s.document
+            .as_schematic()
+            .is_some_and(|d| d.instances[0].label_offsets.is_empty())
+    );
+    s.execute("edit.redo", &Value::Null)?;
+    let reset = s.execute("sch.instance.reset_labels", &json!({ "instance": 0 }))?;
+    assert_eq!(reset["cleared"], json!(1));
+    assert!(
+        s.document
+            .as_schematic()
+            .is_some_and(|d| d.instances[0].label_offsets.is_empty())
+    );
+    Ok(())
+}

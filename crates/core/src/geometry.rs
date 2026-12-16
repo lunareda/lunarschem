@@ -127,3 +127,17 @@ pub const fn transform_symbol_point(
     };
     Point::new(origin.x + rx, origin.y + ry)
 }
+
+/// Convert a schematic world-space displacement `world_delta` back into symbol-local space
+/// for an instance with quarter-turn rotation `rot` and horizontal mirror `flip`.
+#[must_use]
+pub const fn inverse_symbol_delta(world_delta: Point, rot: Rotation, flip: bool) -> Point {
+    let (ux, uy) = match rot {
+        Rotation::Deg0 => (world_delta.x, world_delta.y),
+        Rotation::Deg90 => (world_delta.y, -world_delta.x),
+        Rotation::Deg180 => (-world_delta.x, -world_delta.y),
+        Rotation::Deg270 => (-world_delta.y, world_delta.x),
+    };
+    let lx = if flip { -ux } else { ux };
+    Point::new(lx, uy)
+}

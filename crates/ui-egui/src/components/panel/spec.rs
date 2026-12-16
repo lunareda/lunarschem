@@ -467,14 +467,14 @@ pub const INSPECTOR: PanelSpec = PanelSpec {
     expand_tooltip: "Expand Inspector",
     min_size: Vec2::new(150.0, 80.0),
     // The width of a side card comes from [`SideCard`].
-    default_size: Vec2::new(256.0, 600.0),
+    default_size: Vec2::new(304.0, 600.0),
     anchor: PanelAnchor::RightEdge,
     requires_schematic: false,
     default_placement: PanelPlacement::Floating,
     closable: false,
     side: Some(SideCard {
-        width_ems: 17.5,
-        min_width: 256.0,
+        width_ems: 21.0,
+        min_width: 304.0,
         toggle_alias: "inspector.toggle",
         toggle_tooltip: "Toggle Inspector",
     }),

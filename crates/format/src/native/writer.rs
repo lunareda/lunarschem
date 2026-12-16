@@ -211,6 +211,16 @@ fn write_instance(out: &mut String, inst: &Instance) {
         inst.flip
     );
     write_inline_props(out, &inst.props);
+    for (&idx, &offset) in &inst.label_offsets {
+        if offset.x.abs() > 1e-9 || offset.y.abs() > 1e-9 {
+            let _ = write!(
+                out,
+                " (label_offset {idx} {} {})",
+                norm(offset.x),
+                norm(offset.y)
+            );
+        }
+    }
     if let Some(raw) = &inst.raw_text {
         out.push_str(" (raw ");
         write_quoted(out, raw);

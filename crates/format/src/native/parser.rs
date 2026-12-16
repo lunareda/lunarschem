@@ -250,6 +250,7 @@ fn parse_instance(tail: &[SExp], limits: &ParseLimits) -> Result<Instance, Forma
     let mut props = Properties::default();
     let mut raw_text = None;
     let mut embedded_symbol = None;
+    let mut label_offsets = std::collections::BTreeMap::new();
 
     for clause in clauses {
         let (head, args) = clause
@@ -279,6 +280,19 @@ fn parse_instance(tail: &[SExp], limits: &ParseLimits) -> Result<Instance, Forma
                     ));
                 }
             },
+            "label_offset" => match args {
+                [idx_node, x_node, y_node] => {
+                    let idx = parse_u32(idx_node, "label_offset index")? as usize;
+                    let dx = parse_f64(x_node, "label_offset dx")?;
+                    let dy = parse_f64(y_node, "label_offset dy")?;
+                    label_offsets.insert(idx, Point::new(dx, dy));
+                }
+                _ => {
+                    return Err(FormatError::Syntax(
+                        "expected (label_offset idx dx dy) inside (instance ...)".into(),
+                    ));
+                }
+            },
             other => {
                 return Err(FormatError::Syntax(format!(
                     "unknown clause '{other}' inside (instance ...)"
@@ -296,6 +310,7 @@ fn parse_instance(tail: &[SExp], limits: &ParseLimits) -> Result<Instance, Forma
         props,
         raw_text,
         embedded_symbol,
+        label_offsets,
     })
 }
 

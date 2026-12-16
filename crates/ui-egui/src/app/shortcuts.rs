@@ -348,7 +348,7 @@ impl FerroSchemUi {
         {
             return;
         }
-        self.canvas_keys(&keys);
+        self.canvas_keys(ctx, &keys);
     }
 
     /// Keys of a schematic window: those of its document and its canvas.
@@ -381,7 +381,7 @@ impl FerroSchemUi {
             return false;
         }
         if !self.canvas_command_keys(ctx, &keys) {
-            self.canvas_keys(&keys);
+            self.canvas_keys(ctx, &keys);
         }
         false
     }
@@ -459,9 +459,10 @@ impl FerroSchemUi {
     }
 
     /// Single keys of the canvas tools.
-    fn canvas_keys(&mut self, keys: &Presses) {
+    fn canvas_keys(&mut self, ctx: &Context, keys: &Presses) {
         let is_schematic = self.session.document.as_schematic().is_some();
         let fit = keys.unshifted(Key::F);
+        let fit_selection = keys.shifted(Key::Z);
         let flip_shift_f = keys.shifted(Key::F);
         let wire = keys.unshifted(Key::W);
         let highlight = keys.unshifted(Key::K);
@@ -484,6 +485,7 @@ impl FerroSchemUi {
         let rot_shift = keys.shifted(Key::R);
         let flip_x = keys.plain(Key::X);
         let flip_y = keys.plain(Key::Y);
+        let cycle_rb_tab = self.drag_move.is_some() && keys.unshifted(Key::Tab);
         let backspace = keys.any(Key::Backspace);
         let del = keys.any(Key::Delete);
 
@@ -562,6 +564,19 @@ impl FerroSchemUi {
         }
         if fit {
             self.fit_to_view();
+        }
+        if fit_selection {
+            self.fit_selection();
+        }
+        if cycle_rb_tab {
+            ctx.input_mut(|i| {
+                i.consume_key(Modifiers::NONE, Key::Tab);
+                i.events
+                    .retain(|e| !matches!(e, Event::Key { key: Key::Tab, .. }));
+            });
+            self.suppress_tab_focus = true;
+            let next = self.active_move_rubberband().cycle();
+            self.move_rubberband_override = Some(next);
         }
         if modal_move {
             self.begin_modal_move();

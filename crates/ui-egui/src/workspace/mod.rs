@@ -114,3 +114,77 @@ pub fn normalize_path(path: &str) -> String {
     let norm = path.replace('\\', "/");
     norm.trim_end_matches('/').to_owned()
 }
+
+/// Validate moving `old_rel` into `target_dir` (`""` for workspace root) and return the new path.
+pub fn validate_move_target(
+    old_rel: &str,
+    target_dir: &str,
+    is_dir: bool,
+) -> Result<String, &'static str> {
+    let old = old_rel.trim_matches('/');
+    let dst_dir = target_dir.trim_matches('/');
+    if old.is_empty() {
+        return Err("Invalid source path");
+    }
+    let (current_parent, base) = old.rsplit_once('/').unwrap_or(("", old));
+    if dst_dir == current_parent {
+        return Err("Already in that folder");
+    }
+    if is_dir && (dst_dir == old || dst_dir.starts_with(&format!("{old}/"))) {
+        return Err("Cannot move a folder into itself or a subfolder");
+    }
+    Ok(join_rel(dst_dir, base))
+}
+
+/// Choose a non-colliding sibling copy path (e.g. `amp_copy.fsch`) for duplicating a file.
+#[must_use]
+pub fn duplicate_rel_path(rel_file: &str, existing_files: &[String]) -> String {
+    let clean = rel_file.trim_matches('/');
+    let (parent, name) = clean.rsplit_once('/').unwrap_or(("", clean));
+    let (stem, ext) = match name.rfind('.') {
+        Some(idx) if idx > 0 => (&name[..idx], &name[idx..]),
+        _ => (name, ""),
+    };
+    for idx in 1..=999 {
+        let copy_name = if idx == 1 {
+            format!("{stem}_copy{ext}")
+        } else {
+            format!("{stem}_copy_{idx}{ext}")
+        };
+        let candidate = join_rel(parent, &copy_name);
+        if !existing_files.iter().any(|p| p == &candidate) {
+            return candidate;
+        }
+    }
+    join_rel(parent, &format!("{stem}_copy_1000{ext}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn move_validation_blocks_noop_and_self_or_descendant_folder() {
+        assert_eq!(
+            validate_move_target("blocks/amp.fsch", "", false),
+            Ok("amp.fsch".to_owned())
+        );
+        assert_eq!(
+            validate_move_target("amp.fsch", "sub", false),
+            Ok("sub/amp.fsch".to_owned())
+        );
+        assert!(validate_move_target("blocks/amp.fsch", "blocks", false).is_err());
+        assert!(validate_move_target("blocks", "blocks", true).is_err());
+        assert!(validate_move_target("blocks", "blocks/nested", true).is_err());
+    }
+
+    #[test]
+    fn duplicate_rel_path_picks_next_free_copy_suffix() {
+        let existing = vec!["sub/amp.fsch".to_owned(), "sub/amp_copy.fsch".to_owned()];
+        assert_eq!(
+            duplicate_rel_path("sub/amp.fsch", &existing),
+            "sub/amp_copy_2.fsch"
+        );
+        assert_eq!(duplicate_rel_path("readme", &existing), "readme_copy");
+    }
+}

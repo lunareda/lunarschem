@@ -5,8 +5,8 @@
 use std::collections::BTreeSet;
 
 use ferroschem_core::{
-    Instance, Point, Properties, Rotation, Symbol, SymbolResolver, parse_template_props,
-    resolve_instance_symbol,
+    Instance, Point, Properties, Rotation, Symbol, SymbolResolver, inverse_symbol_delta,
+    parse_template_props, resolve_instance_symbol,
 };
 use ferroschem_netlist::SymbolRole;
 use serde_json::{Value, json};
@@ -245,6 +245,7 @@ impl Session {
             props,
             raw_text: None,
             embedded_symbol: None,
+            label_offsets: Default::default(),
         });
 
         self.selection.clear();
@@ -470,6 +471,170 @@ impl Session {
         Ok(json!({
             "deleted": targets.len(),
             "instance_count": instance_count,
+            "revision": self.revision(),
+        }))
+    }
+
+    pub(crate) fn cmd_sch_instance_move_label(
+        &mut self,
+        params: &Value,
+    ) -> Result<Value, EngineError> {
+        let inst_idx = params
+            .get("instance")
+            .and_then(|v| v.as_u64())
+            .and_then(|n| usize::try_from(n).ok())
+            .or_else(|| {
+                (self.selection.instances.len() == 1)
+                    .then(|| self.selection.instances.iter().next().copied())
+                    .flatten()
+            })
+            .ok_or_else(|| {
+                EngineError::InvalidParams(
+                    "missing `instance` index (or single selected instance)".into(),
+                )
+            })?;
+
+        let label_index = params
+            .get("label_index")
+            .and_then(|v| v.as_u64())
+            .and_then(|n| usize::try_from(n).ok())
+            .ok_or_else(|| {
+                EngineError::InvalidParams("missing non-negative `label_index`".into())
+            })?;
+
+        let snap = parse_bool_param(params, "snap", self.snap_to_grid)?;
+        let grid_step = params
+            .get("grid")
+            .and_then(|v| v.as_f64())
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .unwrap_or(self.grid_spacing);
+
+        let sch_mut = self.document.as_schematic_mut().ok_or_else(|| {
+            EngineError::InvalidParams("active document is not a schematic".into())
+        })?;
+        let inst = sch_mut
+            .instances
+            .get_mut(inst_idx)
+            .ok_or_else(|| EngineError::InvalidParams("instance index out of bounds".into()))?;
+
+        let new_local = if params.get("offset").is_some_and(|v| !v.is_null()) {
+            let pt = parse_point_param(params, "offset")?;
+            if snap {
+                pt.snap_to_grid(grid_step).unwrap_or(pt)
+            } else {
+                pt
+            }
+        } else {
+            let dx = parse_required_f64_param(params, "dx")?;
+            let dy = parse_required_f64_param(params, "dy")?;
+            let local_delta = inverse_symbol_delta(Point::new(dx, dy), inst.rot, inst.flip);
+            let prev = inst
+                .label_offsets
+                .get(&label_index)
+                .copied()
+                .unwrap_or(Point::new(0.0, 0.0));
+            let raw = Point::new(prev.x + local_delta.x, prev.y + local_delta.y);
+            if snap {
+                raw.snap_to_grid(grid_step).unwrap_or(raw)
+            } else {
+                raw
+            }
+        };
+
+        if !new_local.is_finite() {
+            return Err(EngineError::InvalidParams(
+                "resulting label offset must be finite".into(),
+            ));
+        }
+
+        if new_local.x.abs() <= 1e-6 && new_local.y.abs() <= 1e-6 {
+            inst.label_offsets.remove(&label_index);
+        } else {
+            inst.label_offsets.insert(
+                label_index,
+                Point::new(
+                    if new_local.x == 0.0 { 0.0 } else { new_local.x },
+                    if new_local.y == 0.0 { 0.0 } else { new_local.y },
+                ),
+            );
+        }
+
+        let stored = inst
+            .label_offsets
+            .get(&label_index)
+            .copied()
+            .unwrap_or(Point::new(0.0, 0.0));
+
+        self.commit_edit("Move component label", "sch.instance.move_label", false, 1);
+
+        Ok(json!({
+            "instance": inst_idx,
+            "label_index": label_index,
+            "offset": [stored.x, stored.y],
+            "revision": self.revision(),
+        }))
+    }
+
+    pub(crate) fn cmd_sch_instance_reset_labels(
+        &mut self,
+        params: &Value,
+    ) -> Result<Value, EngineError> {
+        let inst_idx = params
+            .get("instance")
+            .and_then(|v| v.as_u64())
+            .and_then(|n| usize::try_from(n).ok())
+            .or_else(|| {
+                (self.selection.instances.len() == 1)
+                    .then(|| self.selection.instances.iter().next().copied())
+                    .flatten()
+            })
+            .ok_or_else(|| {
+                EngineError::InvalidParams(
+                    "missing `instance` index (or single selected instance)".into(),
+                )
+            })?;
+
+        let label_index = match params.get("label_index") {
+            None | Some(Value::Null) => None,
+            Some(v) => Some(
+                v.as_u64()
+                    .and_then(|n| usize::try_from(n).ok())
+                    .ok_or_else(|| {
+                        EngineError::InvalidParams(
+                            "`label_index` must be a non-negative integer".into(),
+                        )
+                    })?,
+            ),
+        };
+
+        let sch_mut = self.document.as_schematic_mut().ok_or_else(|| {
+            EngineError::InvalidParams("active document is not a schematic".into())
+        })?;
+        let inst = sch_mut
+            .instances
+            .get_mut(inst_idx)
+            .ok_or_else(|| EngineError::InvalidParams("instance index out of bounds".into()))?;
+
+        let cleared = if let Some(idx) = label_index {
+            usize::from(inst.label_offsets.remove(&idx).is_some())
+        } else {
+            let count = inst.label_offsets.len();
+            inst.label_offsets.clear();
+            count
+        };
+
+        if cleared > 0 {
+            self.commit_edit(
+                "Reset component labels",
+                "sch.instance.reset_labels",
+                false,
+                1,
+            );
+        }
+
+        Ok(json!({
+            "instance": inst_idx,
+            "cleared": cleared,
             "revision": self.revision(),
         }))
     }

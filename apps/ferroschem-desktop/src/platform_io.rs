@@ -946,6 +946,11 @@ pub(crate) fn process_platform_requests_with_env(
                 old_rel,
                 new_rel,
             } => workspace_files::ops::rename_workspace_entry(ui, &root, &old_rel, &new_rel),
+            PlatformRequest::DuplicateWorkspaceFile {
+                root,
+                src_rel,
+                dst_rel,
+            } => workspace_files::ops::duplicate_workspace_file(ui, &root, &src_rel, &dst_rel),
             PlatformRequest::DeleteWorkspaceEntry {
                 root,
                 rel_path,

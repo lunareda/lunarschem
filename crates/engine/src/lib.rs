@@ -720,6 +720,8 @@ impl Session {
             "sch.instance.rotate" => self.cmd_sch_instance_rotate(params),
             "sch.instance.flip" => self.cmd_sch_instance_flip(params),
             "sch.instance.delete" => self.cmd_sch_instance_delete(params),
+            "sch.instance.move_label" => self.cmd_sch_instance_move_label(params),
+            "sch.instance.reset_labels" => self.cmd_sch_instance_reset_labels(params),
             "sch.prop.set" => self.cmd_sch_prop_set(params),
             "sch.prop.remove" => self.cmd_sch_prop_remove(params),
             "gfx.line.add" => self.cmd_gfx_line_add(params),

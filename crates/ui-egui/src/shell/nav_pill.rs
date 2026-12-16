@@ -150,51 +150,74 @@ pub(super) fn show_position(bar: &mut Bar<'_>, ui: &mut Ui, _icons: bool) {
 
 pub(super) fn show_hint(bar: &mut Bar<'_>, ui: &mut Ui, _icons: bool) {
     let place_hint;
-    let hint = match (bar.ui_state.active_tool, bar.ui_state.navigation.preset) {
-        (ActiveTool::Select, NavigationPreset::PanFirstTrackpad) => {
-            "Drag: Pan · 2-Finger/Middle/Shift+Drag: Box"
-        }
-        (ActiveTool::Select, NavigationPreset::PanFirstMouse) => {
-            "Drag/Right: Pan · Middle/Shift+Drag: Box"
-        }
-        (ActiveTool::Select, NavigationPreset::ClassicCad) => "Drag: Box · Middle/Right/Space: Pan",
-        (ActiveTool::BoxSelect, _) => "Drag: Box Select",
-        (ActiveTool::Wire, _) => "Click: Wire · Pin/Wire auto-ends · Space: Elbow",
-        (ActiveTool::Place, _) => {
-            let short = bar
-                .ui_state
-                .place_tool
-                .symbol
-                .rsplit('/')
-                .next()
-                .unwrap_or(&bar.ui_state.place_tool.symbol)
-                .trim_end_matches(".sym")
-                .trim_end_matches(".fsym");
-            let flip = if bar.ui_state.place_tool.flip {
-                " F"
-            } else {
-                ""
-            };
-            let mod_key = crate::app::types::primary_mod_label();
-            place_hint = format!(
-                "Placing {short} ({}°{flip}) · {mod_key}R / Space: Rotate · X/Y: Flip · Esc: Cancel",
-                bar.ui_state.place_tool.rot.degrees()
+    let move_hint;
+    let hint = if bar.ui_state.drag_move.is_some() {
+        let rb = bar.ui_state.active_move_rubberband().short_label();
+        let mod_key = crate::app::types::primary_mod_label();
+        if bar.ui_state.active_tool == ActiveTool::Move {
+            move_hint = format!(
+                "Moving · Tab: Rubberband ({rb}) · {mod_key}R/Space: Rotate · X/Y: Flip · Click: Place · Esc: Cancel"
             );
-            place_hint.as_str()
+        } else {
+            move_hint =
+                format!("Dragging · Tab: Rubberband ({rb}) · {mod_key}R: Rotate · X/Y: Flip");
         }
-        (ActiveTool::Paste, _) => {
-            "Click: Paste · Shift+Click: Stamp · Ctrl/Cmd+R/Space/X/Y · Esc: Cancel"
+        move_hint.as_str()
+    } else if bar.ui_state.drag_label.is_some() {
+        "Dragging Label · Alt: Free (off-grid) · Release: Commit"
+    } else {
+        match (bar.ui_state.active_tool, bar.ui_state.navigation.preset) {
+            (ActiveTool::Select, NavigationPreset::PanFirstTrackpad) => {
+                "Drag Part: Move · Drag Bg: Pan · Right-Click: Menu"
+            }
+            (ActiveTool::Select, NavigationPreset::PanFirstMouse) => {
+                "Drag Part: Move · Right-Drag: Pan · Right-Click: Menu"
+            }
+            (ActiveTool::Select, NavigationPreset::ClassicCad) => {
+                "Drag: Box · Drag Part: Move · Right-Click: Menu"
+            }
+            (ActiveTool::BoxSelect, _) => "Drag: Box Select",
+            (ActiveTool::Wire, _) => "Click: Wire · Pin/Wire auto-ends · Space: Elbow",
+            (ActiveTool::Place, _) => {
+                let short = bar
+                    .ui_state
+                    .place_tool
+                    .symbol
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or(&bar.ui_state.place_tool.symbol)
+                    .trim_end_matches(".sym")
+                    .trim_end_matches(".fsym");
+                let flip = if bar.ui_state.place_tool.flip {
+                    " F"
+                } else {
+                    ""
+                };
+                let mod_key = crate::app::types::primary_mod_label();
+                place_hint = format!(
+                    "Placing {short} ({}°{flip}) · {mod_key}R / Space: Rotate · X/Y: Flip · Esc: Cancel",
+                    bar.ui_state.place_tool.rot.degrees()
+                );
+                place_hint.as_str()
+            }
+            (ActiveTool::Paste, _) => {
+                "Click: Paste · Shift+Click: Stamp · Ctrl/Cmd+R/Space/X/Y · Esc: Cancel"
+            }
+            (ActiveTool::Move, _) => {
+                "Move Cursor & Click: Commit · Tab: Rubberband · Ctrl/Cmd+R/Space/X/Y · Esc: Cancel"
+            }
+            (ActiveTool::Probe, _) => {
+                "Click Wire: V · Drag Net->Net: Vdiff · Click Part/Pin: I · Alt+Click: Power · Shift: New Pane"
+            }
+            (ActiveTool::DrawPin, _) => "Click: Place Pin · Esc: Exit",
+            (ActiveTool::DrawLine, _) => "Click Start -> Click End · Esc: Cancel",
+            (ActiveTool::DrawRect, _) => "Click Corner 1 -> Click Corner 2 · Esc: Cancel",
+            (ActiveTool::DrawArc, _) => "Click Center -> Click Radius Point · Esc: Cancel",
+            (ActiveTool::DrawPolygon, _) => {
+                "Click Vertices · Double-Click/Enter: Finish · Esc: Cancel"
+            }
+            (ActiveTool::DrawText, _) => "Click: Place Text Label · Esc: Exit",
         }
-        (ActiveTool::Move, _) => "Move Cursor & Click: Commit · Ctrl/Cmd+R/Space/X/Y · Esc: Cancel",
-        (ActiveTool::Probe, _) => {
-            "Click Wire: V · Drag Net->Net: Vdiff · Click Part/Pin: I · Alt+Click: Power · Shift: New Pane"
-        }
-        (ActiveTool::DrawPin, _) => "Click: Place Pin · Esc: Exit",
-        (ActiveTool::DrawLine, _) => "Click Start -> Click End · Esc: Cancel",
-        (ActiveTool::DrawRect, _) => "Click Corner 1 -> Click Corner 2 · Esc: Cancel",
-        (ActiveTool::DrawArc, _) => "Click Center -> Click Radius Point · Esc: Cancel",
-        (ActiveTool::DrawPolygon, _) => "Click Vertices · Double-Click/Enter: Finish · Esc: Cancel",
-        (ActiveTool::DrawText, _) => "Click: Place Text Label · Esc: Exit",
     };
     ui.label(RichText::new(hint).small().color(bar.theme.text_muted));
 }

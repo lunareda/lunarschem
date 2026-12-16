@@ -76,6 +76,7 @@ fn evaluates_inline_format_spice_ignore_and_strict_diagnostics() -> Result<(), N
         props: p1,
         raw_text: None,
         embedded_symbol: None,
+        label_offsets: Default::default(),
     };
 
     let mut p2 = Properties::new();
@@ -89,6 +90,7 @@ fn evaluates_inline_format_spice_ignore_and_strict_diagnostics() -> Result<(), N
         props: p2,
         raw_text: None,
         embedded_symbol: None,
+        label_offsets: Default::default(),
     };
 
     let mut p3 = Properties::new();
@@ -102,6 +104,7 @@ fn evaluates_inline_format_spice_ignore_and_strict_diagnostics() -> Result<(), N
         props: p3,
         raw_text: None,
         embedded_symbol: None,
+        label_offsets: Default::default(),
     };
 
     let mut eval = MockInlineEval {
@@ -205,6 +208,7 @@ fn expands_recursive_tokens_expr_save_probes_extra_ports_and_lvs_format() -> Res
         props: p_inst,
         raw_text: None,
         embedded_symbol: None,
+        label_offsets: Default::default(),
     };
     let graph = ConnectivityGraph::default();
     let mut diags = Vec::new();
@@ -275,6 +279,7 @@ fn expands_recursive_tokens_expr_save_probes_extra_ports_and_lvs_format() -> Res
         props: Properties::new(),
         raw_text: None,
         embedded_symbol: None,
+        label_offsets: Default::default(),
     });
     let probe_graph = extract_connectivity(&sch, &lib)?;
     let probe_lines =
@@ -338,6 +343,7 @@ fn splits_space_and_comma_separated_bus_save_probes() -> Result<(), NetlistError
         props: Properties::new(),
         raw_text: None,
         embedded_symbol: None,
+        label_offsets: Default::default(),
     });
     let graph = extract_connectivity(&sch, &lib)?;
     let lines = format_spice_instance(0, &sch.instances[0], &probe, &graph, "top.sch", true)?;
@@ -428,6 +434,7 @@ fn handles_symbolic_and_unresolved_parametric_bus_pins_in_spice() -> Result<(), 
         props: p_nd2,
         raw_text: None,
         embedded_symbol: None,
+        label_offsets: Default::default(),
     });
     let mut p_reg = Properties::new();
     p_reg.set("name", "xreg");
@@ -439,6 +446,7 @@ fn handles_symbolic_and_unresolved_parametric_bus_pins_in_spice() -> Result<(), 
         props: p_reg,
         raw_text: None,
         embedded_symbol: None,
+        label_offsets: Default::default(),
     });
 
     let graph = extract_connectivity(&sch, &lib)?;

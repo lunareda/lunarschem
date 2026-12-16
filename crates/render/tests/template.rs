@@ -46,6 +46,7 @@ fn expands_instance_overrides_template_defaults_pinnumbers_and_escapes() {
         props: inst_props,
         raw_text: None,
         embedded_symbol: None,
+        label_offsets: Default::default(),
     };
 
     let ctx = TemplateContext::new(&inst, &sym, Some("examples/Q1.sch"), "x1.");

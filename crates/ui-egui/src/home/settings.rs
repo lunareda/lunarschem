@@ -53,14 +53,18 @@ pub(crate) fn shortcut_categories() -> Vec<(&'static str, Vec<(String, &'static 
                     "Rotate while placing/moving, or flip wire Manhattan elbow",
                 ),
                 (
+                    "Tab (while moving)".to_owned(),
+                    "Cycle wire rubberband (Off / Ortho / Straight)",
+                ),
+                (
                     "Esc".to_owned(),
-                    "Cancel wire / return to Select / clear selection",
+                    "Cancel tool / close Inspector / clear selection",
                 ),
                 ("Shift + Click".to_owned(), "Toggle object in selection"),
                 ("Shift+R".to_owned(), "Rotate 90° clockwise (alternate)"),
                 (
                     "Shift+F".to_owned(),
-                    "Flip vertical while placing or moving",
+                    "Flip horizontal while placing or moving",
                 ),
                 (format!("{mod_key}Z"), "Undo"),
                 (format!("{shift_mod}Z"), "Redo"),

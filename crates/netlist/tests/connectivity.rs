@@ -59,6 +59,7 @@ fn make_inst(
         props,
         raw_text: None,
         embedded_symbol: None,
+        label_offsets: Default::default(),
     }
 }
 

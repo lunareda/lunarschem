@@ -119,6 +119,7 @@ fn builds_scene_from_schematic_with_embedded_symbol_and_placeholder() {
         props: Properties::default(),
         raw_text: None,
         embedded_symbol: Some(embedded),
+        label_offsets: Default::default(),
     });
     let mut ext_props = Properties::default();
     ext_props.set("name", "R1");
@@ -130,6 +131,7 @@ fn builds_scene_from_schematic_with_embedded_symbol_and_placeholder() {
         props: ext_props,
         raw_text: None,
         embedded_symbol: None,
+        label_offsets: Default::default(),
     });
 
     let palette = LayerPalette::default();
@@ -215,6 +217,7 @@ fn resolves_external_symbols_expands_templates_and_propagates_bounds() {
         props: r_props,
         raw_text: None,
         embedded_symbol: None,
+        label_offsets: Default::default(),
     });
     let mut l_props = Properties::default();
     l_props.set("lab", "OUT");
@@ -226,6 +229,7 @@ fn resolves_external_symbols_expands_templates_and_propagates_bounds() {
         props: l_props,
         raw_text: None,
         embedded_symbol: None,
+        label_offsets: Default::default(),
     });
 
     let palette = LayerPalette::default();
@@ -306,6 +310,7 @@ fn scene_evaluates_inline_text_and_falls_back_gracefully_on_error() {
         props: Properties::default(),
         raw_text: None,
         embedded_symbol: None,
+        label_offsets: Default::default(),
     });
 
     let palette = LayerPalette::default();
@@ -329,4 +334,58 @@ fn scene_evaluates_inline_text_and_falls_back_gracefully_on_error() {
         i,
         DrawItem::Text { content, .. } if content == "tcleval(BAD)"
     )));
+}
+
+#[test]
+fn instance_label_offsets_transform_under_rotation_and_flip() {
+    let mut sym = Symbol::default();
+    sym.graphics.texts.push(ferroschem_core::Text {
+        text: "@name".into(),
+        pos: Point::new(10.0, 0.0),
+        rot: Rotation::Deg0,
+        flip: false,
+        xscale: 0.2,
+        yscale: 0.2,
+        layer: LayerRole::Text,
+        props: Properties::default(),
+    });
+    let mut lib = ferroschem_render::resolver::MemoryLibrary::new();
+    lib.insert_symbol("res.sym", sym.clone());
+
+    let mut sch = Schematic::default();
+    let mut offsets = std::collections::BTreeMap::new();
+    offsets.insert(0, Point::new(20.0, 5.0));
+    sch.instances.push(Instance {
+        symbol: "res.sym".into(),
+        pos: Point::new(100.0, 200.0),
+        rot: Rotation::Deg90,
+        flip: true,
+        props: {
+            let mut p = Properties::new();
+            p.set("name", "R1");
+            p
+        },
+        raw_text: None,
+        embedded_symbol: None,
+        label_offsets: offsets,
+    });
+
+    let scene = Scene2d::from_schematic_with_resolver(
+        &sch,
+        &LayerPalette::default(),
+        &SceneOptions::default(),
+        &lib,
+        None,
+        "",
+    );
+    // local = (10+20, 0+5) = (30, 5); flip -> (-30, 5); rot 90 CW -> (-5, -30); + (100, 200) = (95, 170)
+    assert!(scene.items.iter().any(|item| matches!(
+        item,
+        DrawItem::Text { content, pos, .. }
+            if content == "R1" && (pos.x - 95.0).abs() < 1e-6 && (pos.y - 170.0).abs() < 1e-6
+    )));
+    let boxes = ferroschem_render::instance_label_boxes(&sch.instances[0], &sym, None, "");
+    assert_eq!(boxes.len(), 1);
+    assert!((boxes[0].anchor.x - 95.0).abs() < 1e-6);
+    assert!((boxes[0].anchor.y - 170.0).abs() < 1e-6);
 }

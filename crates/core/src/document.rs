@@ -2,6 +2,8 @@
 //! Electrical objects ([`Pin`], [`Wire`], [`Instance`]) and top-level documents
 //! ([`Symbol`], [`Schematic`], [`Document`]).
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::geometry::{Point, Rotation};
@@ -138,6 +140,10 @@ pub struct Instance {
     pub raw_text: Option<String>,
     /// Optional inline symbol definition embedded directly inside the instance.
     pub embedded_symbol: Option<Symbol>,
+    /// Optional per-symbol-text local position offsets (keyed by index in `Symbol.graphics.texts`),
+    /// allowing users to reposition component labels (`@name`, `@value`, etc.) without mutating the symbol.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub label_offsets: BTreeMap<usize, Point>,
 }
 
 impl Instance {

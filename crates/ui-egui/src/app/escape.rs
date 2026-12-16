@@ -25,6 +25,7 @@ pub(crate) enum TextFocus {
 enum EscapeAction {
     CancelTabClose,
     CloseWorkspaceDialog,
+    CloseCanvasMenu,
     CloseAxisDialog,
     ClosePicker,
     CloseQuickOpen,
@@ -34,6 +35,7 @@ enum EscapeAction {
     /// An error message stays until closed: Esc closes it as its x does.
     DismissError,
     ClosePanel(FloatingId),
+    CollapseInspector,
     /// egui has already closed a menu or taken focus from a field.
     LeaveToEgui,
     CancelCanvasWork,
@@ -49,6 +51,7 @@ enum EscapeAction {
 struct EscapeContext {
     tab_close_dialog: bool,
     workspace_dialog: bool,
+    canvas_menu: bool,
     axis_dialog: bool,
     popup: bool,
     picker: bool,
@@ -61,6 +64,7 @@ struct EscapeContext {
     canvas_work: bool,
     tool_active: bool,
     front_floating: Option<FloatingId>,
+    popup_inspector: bool,
     full_tab: bool,
     selection: bool,
     home: bool,
@@ -75,6 +79,7 @@ fn escape_action(cx: &EscapeContext) -> Option<EscapeAction> {
     [
         cx.tab_close_dialog.then_some(A::CancelTabClose),
         cx.workspace_dialog.then_some(A::CloseWorkspaceDialog),
+        cx.canvas_menu.then_some(A::CloseCanvasMenu),
         // A menu opened over the axis dialog closes before the dialog.
         cx.popup.then_some(A::LeaveToEgui),
         cx.axis_dialog.then_some(A::CloseAxisDialog),
@@ -88,6 +93,7 @@ fn escape_action(cx: &EscapeContext) -> Option<EscapeAction> {
         cx.canvas_work.then_some(A::CancelCanvasWork),
         cx.tool_active.then_some(A::SelectTool),
         cx.front_floating.map(A::ClosePanel),
+        cx.popup_inspector.then_some(A::CollapseInspector),
         cx.full_tab.then_some(A::ShowDocument),
         cx.selection.then_some(A::ClearSelection),
         // An error closes only once nothing else on screen wants Esc.
@@ -118,6 +124,7 @@ impl FerroSchemUi {
         EscapeContext {
             tab_close_dialog: self.pending_tab_close.is_some(),
             workspace_dialog: self.workspace_ui.dialog.is_some(),
+            canvas_menu: canvas && self.canvas_menu.is_some(),
             axis_dialog: workspace && self.front_axis_dialog().is_some(),
             popup,
             picker: canvas && self.component_picker.open,
@@ -136,6 +143,11 @@ impl FerroSchemUi {
                 .panels
                 .front_floating(has_schematic, |key| self.is_pinned_expanded(key))
                 .filter(|_| workspace),
+            popup_inspector: workspace
+                && self.inspector_dismiss_on_escape
+                && self.panels.placement(PanelId::Inspector) == PanelPlacement::Floating
+                && !self.panels.is_covered(PanelId::Inspector)
+                && self.panels.is_expanded(PanelId::Inspector, has_schematic),
             full_tab,
             selection: canvas
                 && (!self.session.selection.is_empty() || self.selected_net.is_some()),
@@ -147,6 +159,7 @@ impl FerroSchemUi {
         self.wire_draw.start.is_some()
             || self.symbol_draw.has_in_progress()
             || self.drag_move.is_some()
+            || self.drag_label.is_some()
             || self.probe_diff_drag.is_some()
             || self.marquee_anchor.is_some()
             || self.paste_tool.is_some()
@@ -158,6 +171,8 @@ impl FerroSchemUi {
         self.symbol_draw.clear_in_progress();
         self.probe_diff_drag = None;
         self.marquee_anchor = None;
+        self.drag_label = None;
+        self.move_rubberband_override = None;
         // Paste and Move exist only to place what they carry, so they end too.
         let carried = self.paste_tool.is_some()
             || (self.drag_move.is_some() && self.active_tool == ActiveTool::Move);
@@ -178,6 +193,7 @@ impl FerroSchemUi {
         match action {
             EscapeAction::CancelTabClose => self.cancel_pending_tab_close(),
             EscapeAction::CloseWorkspaceDialog => self.workspace_ui.dialog = None,
+            EscapeAction::CloseCanvasMenu => self.canvas_menu = None,
             EscapeAction::CloseAxisDialog => self.close_front_axis_dialog(),
             EscapeAction::ClosePicker => self.close_component_picker(),
             EscapeAction::CloseQuickOpen => {
@@ -198,6 +214,10 @@ impl FerroSchemUi {
             EscapeAction::ClosePanel(FloatingId::Main(id)) => self.close_panel(id),
             EscapeAction::ClosePanel(FloatingId::Pinned(key)) => {
                 self.close_pinned(key);
+            }
+            EscapeAction::CollapseInspector => {
+                self.inspector_dismiss_on_escape = false;
+                self.set_panel_collapsed(PanelId::Inspector, true);
             }
             EscapeAction::LeaveToEgui => {}
             EscapeAction::CancelCanvasWork => self.cancel_canvas_work(),

@@ -281,6 +281,12 @@ pub enum PlatformRequest {
         old_rel: String,
         new_rel: String,
     },
+    /// Duplicate a file inside `root`.
+    DuplicateWorkspaceFile {
+        root: String,
+        src_rel: String,
+        dst_rel: String,
+    },
     /// Delete a file or folder inside `root`.
     DeleteWorkspaceEntry {
         root: String,

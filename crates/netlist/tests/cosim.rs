@@ -46,6 +46,7 @@ fn inst(symbol: &str, x: f64, y: f64, name: &str) -> Instance {
         props,
         raw_text: None,
         embedded_symbol: None,
+        label_offsets: Default::default(),
     }
 }
 

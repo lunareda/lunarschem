@@ -2,10 +2,12 @@
 //! Geometric hit-testing and magnetic wire snapping (`Pin`,
 //! `WireEndpoint`, `WireBody`, `Grid`, and orthogonal alignment assist).
 
+use std::collections::BTreeSet;
+
 use ferroschem_core::{Document, Graphics, Instance, Point};
 use ferroschem_render::{
-    BoundingBox, HasBounds, IndexedEntity, IndexedScene, SymbolResolver, instance_world_bounds,
-    symbol_body_bounds,
+    BoundingBox, HasBounds, IndexedEntity, IndexedScene, SymbolResolver, instance_label_boxes,
+    instance_world_bounds, symbol_body_bounds,
 };
 
 /// Single geometric hit result from clicking on the canvas.
@@ -14,6 +16,8 @@ pub enum HitTarget {
     #[default]
     None,
     Instance(usize),
+    /// Repositionable `@prop` label `(instance_idx, symbol_text_idx)` on an instance.
+    InstanceLabel(usize, usize),
     Wire(usize),
     Pin(usize),
     Line(usize),
@@ -384,6 +388,82 @@ pub fn hit_test_document(
             hit_test_graphics(&sym.graphics, world_pt, tolerance_world)
         }
     }
+}
+
+/// Interactive canvas hit-test aware of movable component labels (`HitTarget::InstanceLabel`).
+///
+/// Prioritizes wires & component bodies (`hit_test_indexed`) so dragging a component never
+/// accidentally grabs its label, except when clicking directly on an already-selected
+/// component's label (outside pins) or on a label protruding outside the component body.
+#[must_use]
+pub fn hit_test_canvas(
+    indexed: &IndexedScene,
+    doc: &Document,
+    resolver: &dyn SymbolResolver,
+    world_pt: Point,
+    tolerance_world: f64,
+    selected_instances: &BTreeSet<usize>,
+) -> HitTarget {
+    if let Document::Schematic(sch) = doc {
+        let label_pad = (tolerance_world * 0.6).max(4.0);
+        // If an instance is already selected, clicking directly on one of its protruding/non-pin
+        // labels allows easy grabbing even near its body halo.
+        for &inst_idx in selected_instances {
+            if let Some((ti, _)) =
+                hit_label_on_instance(sch, inst_idx, resolver, world_pt, label_pad)
+            {
+                return HitTarget::InstanceLabel(inst_idx, ti);
+            }
+        }
+    }
+
+    let base = hit_test_indexed(indexed, doc, resolver, world_pt, tolerance_world);
+    if let Document::Schematic(sch) = doc
+        && matches!(base, HitTarget::None)
+    {
+        let label_pad = (tolerance_world * 0.7).max(5.0);
+        if let Some(query) = BoundingBox::from_point(world_pt).map(|b| b.pad(label_pad + 120.0)) {
+            let mut candidate: Option<(usize, usize)> = None;
+            indexed.entity_bvh.query_box(query, |_, entity| {
+                if let IndexedEntity::Instance(inst_idx) = *entity
+                    && let Some((ti, _)) =
+                        hit_label_on_instance(sch, inst_idx, resolver, world_pt, label_pad)
+                    && candidate.is_none_or(|(bi, _)| inst_idx < bi)
+                {
+                    candidate = Some((inst_idx, ti));
+                }
+            });
+            if let Some((inst_idx, ti)) = candidate {
+                return HitTarget::InstanceLabel(inst_idx, ti);
+            }
+        }
+    }
+    base
+}
+
+fn hit_label_on_instance(
+    sch: &ferroschem_core::Schematic,
+    inst_idx: usize,
+    resolver: &dyn SymbolResolver,
+    world_pt: Point,
+    pad: f64,
+) -> Option<(usize, BoundingBox)> {
+    let inst = sch.instances.get(inst_idx)?;
+    let sym = ferroschem_core::resolve_instance_symbol(inst, resolver)?;
+    let has_body_geometry = !sym.graphics.lines.is_empty()
+        || !sym.graphics.rects.is_empty()
+        || !sym.graphics.arcs.is_empty()
+        || !sym.graphics.polygons.is_empty()
+        || sym.pins.len() > 1;
+    if !has_body_geometry {
+        return None;
+    }
+    for lb in instance_label_boxes(inst, sym, None, "") {
+        if lb.bounds.pad(pad).contains(world_pt) {
+            return Some((lb.text_idx, lb.bounds));
+        }
+    }
+    None
 }
 
 /// BVH-accelerated equivalent of [`hit_test_document`] using [`IndexedScene::entity_bvh`].

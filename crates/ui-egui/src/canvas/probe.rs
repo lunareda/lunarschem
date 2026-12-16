@@ -231,6 +231,7 @@ pub(crate) fn resolve_hit_net(
             best.map(|(_, net)| net.to_owned())
         }
         HitTarget::Pin(_)
+        | HitTarget::InstanceLabel(_, _)
         | HitTarget::Line(_)
         | HitTarget::Rect(_)
         | HitTarget::Arc(_)
@@ -395,6 +396,7 @@ pub fn resolve_probe_target(
             }
         }
         HitTarget::Pin(_)
+        | HitTarget::InstanceLabel(_, _)
         | HitTarget::Line(_)
         | HitTarget::Rect(_)
         | HitTarget::Arc(_)

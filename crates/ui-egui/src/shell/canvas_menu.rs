@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The canvas menu a long press opens by touch: what can be done with the
-//! item under the finger, or with the canvas there
+//! Context menu opened by right-clicking on desktop or long-pressing on touch
 //! ([the plan](../../../../plan/mobile-browser-layout.md), section 4).
 //!
-//! The commands are the toolbar's own, so they read and behave the same.
-//! On a phone the menu is an action sheet from the bottom.
+//! Uses shared toolbar commands where applicable so labels, enablement, and actions
+//! stay consistent across Desktop, Web/WASM, and Mobile PWA (`Sheet`).
 
 use egui::{Context, Id, Rect, Ui};
+use ferroschem_core::{Document, InstanceDrillKind, SymbolResolver, classify_instance_drill};
 
 use crate::app::FerroSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
+use crate::canvas::CanvasMenuTarget;
+use crate::canvas::clipboard::UiRubberbandMode;
 use crate::components::menu::dropdown;
 use crate::components::panel::PanelId;
 use crate::components::sheet::{Sheet, SheetStop};
@@ -17,29 +19,153 @@ use crate::shell::phone::is_phone;
 use crate::shell::{tool_actions, tools};
 use crate::style::theme::UiTheme;
 
-/// Commands for the item a long press picked.
-const ON_ITEM: &[&str] = &[
-    "edit.rotate",
-    "edit.mirror",
-    "edit.duplicate",
-    "edit.copy",
-    "edit.cut",
-    "edit.delete",
-];
+const MENU_WIDTH: f32 = 232.0;
 
-/// Commands for empty canvas, after Select All.
-const ON_CANVAS: &[&str] = &["edit.paste", "view.fit"];
-
-const MENU_WIDTH: f32 = 220.0;
-
-/// One row of the menu.
+#[derive(Clone, Copy)]
 enum Entry {
+    Separator,
     Properties,
+    ConfigureSource,
+    DescendSubcircuit(usize),
+    EditSymbol,
+    DragWithWires,
+    ResetLabels(usize, Option<usize>),
+    SelectParentInstance(usize),
+    ProbeCurrentOrPower(usize),
+    ProbeWireNet(usize),
+    EditWireLabel,
     SelectAll,
     Tool(&'static tools::Tool),
 }
 
-/// Draw the canvas menu if a long press opened it.
+fn push_tool(entries: &mut Vec<Entry>, id: &str) {
+    if let Some(tool) = tools::tool(id) {
+        entries.push(Entry::Tool(tool));
+    }
+}
+
+fn build_entries(ui_state: &FerroSchemUi, target: CanvasMenuTarget) -> (Vec<Entry>, &'static str) {
+    let mut entries = Vec::new();
+    match target {
+        CanvasMenuTarget::Instance(idx) => {
+            let mut is_source = false;
+            let mut has_offsets = false;
+            let mut drillable = false;
+            if let Document::Schematic(sch) = &ui_state.session.document
+                && let Some(inst) = sch.instances.get(idx)
+            {
+                has_offsets = !inst.label_offsets.is_empty();
+                let resolver = ui_state.session.resolver();
+                let sym = inst
+                    .embedded_symbol
+                    .as_ref()
+                    .or_else(|| resolver.resolve_symbol(&inst.symbol));
+                let sym_lower = inst.symbol.to_ascii_lowercase();
+                is_source = sym_lower.ends_with("vsource.sym")
+                    || sym_lower.ends_with("vsource.fsym")
+                    || sym_lower.ends_with("isource.sym")
+                    || sym_lower.ends_with("isource.fsym")
+                    || sym.and_then(|s| s.props.get("type")).is_some_and(|t| {
+                        let tl = t.trim().to_ascii_lowercase();
+                        tl == "vsource" || tl == "isource"
+                    });
+                drillable = matches!(
+                    classify_instance_drill(inst, &resolver),
+                    InstanceDrillKind::Subcircuit | InstanceDrillKind::HdlBlock
+                );
+            }
+
+            entries.push(Entry::Properties);
+            if is_source {
+                entries.push(Entry::ConfigureSource);
+            }
+            if drillable {
+                entries.push(Entry::DescendSubcircuit(idx));
+            }
+            entries.push(Entry::EditSymbol);
+            entries.push(Entry::Separator);
+
+            push_tool(&mut entries, "edit.move");
+            entries.push(Entry::DragWithWires);
+            push_tool(&mut entries, "edit.rotate");
+            push_tool(&mut entries, "edit.mirror");
+            push_tool(&mut entries, "edit.mirror_y");
+            if has_offsets {
+                entries.push(Entry::ResetLabels(idx, None));
+            }
+            entries.push(Entry::Separator);
+
+            if ui_state.connectivity.is_some() {
+                entries.push(Entry::ProbeCurrentOrPower(idx));
+            }
+            push_tool(&mut entries, "view.fit_selection");
+            entries.push(Entry::Separator);
+
+            push_tool(&mut entries, "edit.duplicate");
+            push_tool(&mut entries, "edit.copy");
+            push_tool(&mut entries, "edit.cut");
+            push_tool(&mut entries, "edit.delete");
+            (entries, "Component")
+        }
+        CanvasMenuTarget::InstanceLabel(inst_idx, lbl_idx) => {
+            entries.push(Entry::Properties);
+            entries.push(Entry::ResetLabels(inst_idx, Some(lbl_idx)));
+            entries.push(Entry::SelectParentInstance(inst_idx));
+            (entries, "Component Label")
+        }
+        CanvasMenuTarget::Wire(wire_idx) => {
+            entries.push(Entry::Properties);
+            entries.push(Entry::EditWireLabel);
+            if ui_state.connectivity.is_some() {
+                entries.push(Entry::ProbeWireNet(wire_idx));
+            }
+            push_tool(&mut entries, "inspect.highlight");
+            push_tool(&mut entries, "view.fit_selection");
+            entries.push(Entry::Separator);
+            push_tool(&mut entries, "edit.delete");
+            (entries, "Wire")
+        }
+        CanvasMenuTarget::MultiSelection => {
+            entries.push(Entry::Properties);
+            entries.push(Entry::Separator);
+            push_tool(&mut entries, "edit.move");
+            entries.push(Entry::DragWithWires);
+            push_tool(&mut entries, "edit.rotate");
+            push_tool(&mut entries, "edit.mirror");
+            push_tool(&mut entries, "edit.mirror_y");
+            push_tool(&mut entries, "view.fit_selection");
+            entries.push(Entry::Separator);
+            push_tool(&mut entries, "edit.duplicate");
+            push_tool(&mut entries, "edit.copy");
+            push_tool(&mut entries, "edit.cut");
+            push_tool(&mut entries, "edit.delete");
+            (entries, "Selection")
+        }
+        CanvasMenuTarget::Graphic => {
+            entries.push(Entry::Properties);
+            entries.push(Entry::Separator);
+            push_tool(&mut entries, "edit.move");
+            push_tool(&mut entries, "edit.duplicate");
+            push_tool(&mut entries, "edit.copy");
+            push_tool(&mut entries, "edit.cut");
+            push_tool(&mut entries, "edit.delete");
+            (entries, "Item")
+        }
+        CanvasMenuTarget::Empty => {
+            push_tool(&mut entries, "tool.components");
+            push_tool(&mut entries, "tool.wire");
+            push_tool(&mut entries, "place.net_label");
+            push_tool(&mut entries, "edit.paste");
+            entries.push(Entry::Separator);
+            entries.push(Entry::SelectAll);
+            push_tool(&mut entries, "view.fit");
+            push_tool(&mut entries, "view.grid");
+            (entries, "Canvas")
+        }
+    }
+}
+
+/// Draw the canvas context menu (desktop right-click dropdown or mobile bottom sheet).
 pub(crate) fn show_canvas_menu(
     ui_state: &mut FerroSchemUi,
     ctx: &Context,
@@ -49,25 +175,7 @@ pub(crate) fn show_canvas_menu(
     let Some(request) = ui_state.canvas_menu else {
         return;
     };
-    let entries: Vec<Entry> = if request.on_item {
-        std::iter::once(Entry::Properties)
-            .chain(
-                ON_ITEM
-                    .iter()
-                    .filter_map(|id| tools::tool(id))
-                    .map(Entry::Tool),
-            )
-            .collect()
-    } else {
-        std::iter::once(Entry::SelectAll)
-            .chain(
-                ON_CANVAS
-                    .iter()
-                    .filter_map(|id| tools::tool(id))
-                    .map(Entry::Tool),
-            )
-            .collect()
-    };
+    let (entries, title) = build_entries(ui_state, request.target);
 
     let mut chosen: Option<usize> = None;
     let phone = is_phone(ctx);
@@ -77,11 +185,64 @@ pub(crate) fn show_canvas_menu(
     let row_height = if phone { 44.0 } else { 0.0 };
     let mut rows = |ui: &mut Ui| {
         for (index, entry) in entries.iter().enumerate() {
-            let (label, enabled, key) = match entry {
+            let (label, enabled, key) = match *entry {
+                Entry::Separator => {
+                    ui.separator();
+                    continue;
+                }
                 Entry::Properties => (
-                    "Properties".into(),
+                    "Edit Properties...".into(),
                     true,
                     "canvas_menu.properties".to_owned(),
+                ),
+                Entry::ConfigureSource => (
+                    "Configure Source Waveform...".into(),
+                    true,
+                    "canvas_menu.configure_source".to_owned(),
+                ),
+                Entry::DescendSubcircuit(_) => (
+                    "Descend into Subcircuit".into(),
+                    true,
+                    "canvas_menu.descend".to_owned(),
+                ),
+                Entry::EditSymbol => (
+                    "Edit Symbol".into(),
+                    true,
+                    "canvas_menu.edit_symbol".to_owned(),
+                ),
+                Entry::DragWithWires => (
+                    "Drag with Wires (Rubberband)".into(),
+                    !ui_state.session.selection.is_empty(),
+                    "canvas_menu.drag_rubberband".to_owned(),
+                ),
+                Entry::ResetLabels(_, lbl_opt) => (
+                    if lbl_opt.is_some() {
+                        "Reset Label Position".into()
+                    } else {
+                        "Reset Label Positions".into()
+                    },
+                    true,
+                    "canvas_menu.reset_labels".to_owned(),
+                ),
+                Entry::SelectParentInstance(_) => (
+                    "Select Component".into(),
+                    true,
+                    "canvas_menu.select_component".to_owned(),
+                ),
+                Entry::ProbeCurrentOrPower(_) => (
+                    "Probe Current".into(),
+                    true,
+                    "canvas_menu.probe_current".to_owned(),
+                ),
+                Entry::ProbeWireNet(_) => (
+                    "Probe Voltage".into(),
+                    true,
+                    "canvas_menu.probe_voltage".to_owned(),
+                ),
+                Entry::EditWireLabel => (
+                    "Add / Edit Net Label...".into(),
+                    true,
+                    "canvas_menu.edit_wire_label".to_owned(),
                 ),
                 Entry::SelectAll => (
                     "Select All".into(),
@@ -105,12 +266,20 @@ pub(crate) fn show_canvas_menu(
             layout.register_rect(key, item.rect);
         }
     };
+    let sep_count = entries
+        .iter()
+        .filter(|e| matches!(e, Entry::Separator))
+        .count();
+    let action_count = entries.len().saturating_sub(sep_count);
     let menu_rect = if phone {
-        // An action sheet from the bottom, over a dimmed screen (section 3).
         let bounds = Rect::from_min_max(egui::pos2(screen.left(), top), screen.max);
-        let title = if request.on_item { "Item" } else { "Canvas" };
+        let stop = if action_count > 7 {
+            SheetStop::Full
+        } else {
+            SheetStop::Half
+        };
         let shown = Sheet::new(Id::new("canvas_touch_sheet"), bounds, title)
-            .initial(SheetStop::Half)
+            .initial(stop)
             .backdrop(true)
             .show(ctx, theme, |ui| {
                 egui::ScrollArea::vertical()
@@ -124,17 +293,33 @@ pub(crate) fn show_canvas_menu(
         }
         shown.rect
     } else {
-        let anchor = Rect::from_center_size(request.pos, egui::Vec2::ZERO);
+        let max_h = (screen.height() - 32.0).max(180.0);
+        let est_h = (action_count as f32 * 28.0 + sep_count as f32 * 10.0 + 20.0).min(max_h);
+        let mut pos = request.pos;
+        if pos.x + MENU_WIDTH > screen.right() - 12.0 {
+            pos.x = (screen.right() - 12.0 - MENU_WIDTH).max(screen.left() + 12.0);
+        } else {
+            pos.x = pos.x.max(screen.left() + 12.0);
+        }
+        if pos.y + est_h > screen.bottom() - 12.0 {
+            pos.y = (screen.bottom() - 12.0 - est_h).max(screen.top() + 12.0);
+        } else {
+            pos.y = pos.y.max(screen.top() + 12.0);
+        }
+        let anchor = Rect::from_center_size(pos, egui::Vec2::ZERO);
         dropdown(
             ctx,
             Id::new("canvas_touch_menu"),
             anchor,
             theme,
             MENU_WIDTH,
-            true,
+            false,
             |ui: &mut Ui| {
                 ui.set_min_width(MENU_WIDTH - 12.0);
-                rows(ui);
+                egui::ScrollArea::vertical()
+                    .id_salt("canvas_touch_menu_scroll")
+                    .max_height(max_h)
+                    .show(ui, |ui| rows(ui));
             },
         )
         .response
@@ -145,23 +330,86 @@ pub(crate) fn show_canvas_menu(
     if let Some(index) = chosen {
         ui_state.canvas_menu = None;
         match entries[index] {
-            Entry::Properties => ui_state.open_panel(PanelId::Inspector),
+            Entry::Separator => {}
+            Entry::Properties | Entry::ConfigureSource => ui_state.open_panel(PanelId::Inspector),
+            Entry::DescendSubcircuit(idx) => {
+                if let Some(name) = ui_state
+                    .session
+                    .document
+                    .as_schematic()
+                    .and_then(|s| s.instances.get(idx))
+                    .and_then(|i| i.instance_name())
+                    .map(str::to_owned)
+                    && let Err(err) = ui_state.descend_hierarchy(&name)
+                {
+                    ui_state.report_error(err);
+                }
+            }
+            Entry::EditSymbol => {
+                let _ = ui_state.open_selected_instance_symbol();
+            }
+            Entry::DragWithWires => {
+                ui_state.begin_modal_move_with_rubberband(UiRubberbandMode::Orthogonal);
+            }
+            Entry::ResetLabels(inst_idx, lbl_opt) => {
+                ui_state.reset_instance_labels(inst_idx, lbl_opt);
+            }
+            Entry::SelectParentInstance(inst_idx) => {
+                ui_state.select_hit(crate::canvas::HitTarget::Instance(inst_idx), false);
+            }
+            Entry::ProbeCurrentOrPower(idx) => {
+                if let Document::Schematic(sch) = &ui_state.session.document
+                    && let Some(inst) = sch.instances.get(idx)
+                    && let Some(name) = inst.instance_name()
+                {
+                    let resolver = ui_state.session.resolver();
+                    let sym = inst
+                        .embedded_symbol
+                        .as_ref()
+                        .or_else(|| resolver.resolve_symbol(&inst.symbol));
+                    let req = if let Some(s) = sym
+                        && s.pins.len() != 2
+                        && let Some(p0) = s.pins.first()
+                    {
+                        crate::canvas::probe::ProbeRequest::Current {
+                            expr: format!("i({name}:{})", p0.name),
+                            label: format!("I({name}:{})", p0.name),
+                            new_pane: false,
+                        }
+                    } else {
+                        crate::canvas::probe::ProbeRequest::Current {
+                            expr: format!("i({name})"),
+                            label: format!("I({name})"),
+                            new_pane: false,
+                        }
+                    };
+                    ui_state.handle_probe_request(req);
+                }
+            }
+            Entry::ProbeWireNet(wire_idx) => {
+                if let Some(conn) = &ui_state.connectivity
+                    && let Some(net) = conn.wire_to_net.get(&wire_idx.to_string()).cloned()
+                {
+                    ui_state.probe_net(&net, false);
+                }
+            }
+            Entry::EditWireLabel => {
+                ui_state.open_panel(PanelId::Inspector);
+                ui_state.focus_inspector_primary_prop = true;
+            }
             Entry::SelectAll => ui_state.execute_palette_command("sel.all"),
             Entry::Tool(tool) => tool_actions::run(ui_state, ctx, tool),
         }
         return;
     }
-    // A press anywhere else, or Esc, closes it.
-    let (pressed_at, escape) = ctx.input(|i| {
-        (
-            i.pointer
-                .any_pressed()
-                .then(|| i.pointer.interact_pos())
-                .flatten(),
-            i.key_pressed(egui::Key::Escape),
-        )
+    // A press anywhere else closes it (Esc is handled by `escape.rs`).
+    let pressed_at = ctx.input(|i| {
+        i.pointer
+            .any_pressed()
+            .then(|| i.pointer.interact_pos())
+            .flatten()
     });
-    if escape || (!phone && pressed_at.is_some_and(|pos| !menu_rect.contains(pos))) {
+    if !phone && pressed_at.is_some_and(|pos| !menu_rect.contains(pos)) {
         ui_state.canvas_menu = None;
     }
 }

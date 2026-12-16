@@ -106,6 +106,7 @@ pub fn enabled(ui: &FerroSchemUi, tool: &Tool) -> Result<(), &'static str> {
         "edit.rotate" | "edit.mirror" | "edit.mirror_y" => {
             ok(has_sel || modal, "Select something first")
         }
+        "view.fit_selection" => ok(has_sel, "Select something first"),
         "edit.paste" => ok(
             ui.clipboard_snippet.is_some() || ui.session.clipboard_snippet().is_some(),
             "The clipboard is empty",
@@ -213,6 +214,7 @@ pub fn run(ui: &mut FerroSchemUi, ctx: &Context, tool: &Tool) {
         "doc.export_verilog" => ui.request_export_netlist(NetlistExportFormat::Verilog),
         "doc.export_vhdl" => ui.request_export_netlist(NetlistExportFormat::Vhdl),
         "view.fit" => ui.fit_to_view(),
+        "view.fit_selection" => ui.fit_selection(),
         "view.zoom_in" => ui.zoom_center(1.25),
         "view.zoom_out" => ui.zoom_center(0.8),
         "view.grid" => ui.show_grid = !ui.show_grid,

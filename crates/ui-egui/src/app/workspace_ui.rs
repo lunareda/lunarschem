@@ -98,6 +98,12 @@ pub enum WorkspaceDialogState {
         old_rel: String,
         new_name: String,
     },
+    Move {
+        root: String,
+        old_rel: String,
+        is_dir: bool,
+        target_dir: String,
+    },
     Delete {
         root: String,
         rel: String,
@@ -155,6 +161,19 @@ pub struct WorkspaceUi {
     pub(crate) loaded: Option<(LoadedWorkspace, bool)>,
     /// The tab whose workspace tool paths are in the lookup.
     applied_tab: Option<u64>,
+}
+
+impl WorkspaceUi {
+    /// Directory list (relative to `root`) for either the primary root or an extra folder.
+    pub(crate) fn dirs_for_root(&self, root: &str) -> &[String] {
+        if self.root.as_deref() == Some(root) {
+            return &self.dirs;
+        }
+        self.extra_folders
+            .iter()
+            .find(|f| f.root == root)
+            .map_or(&[], |f| f.dirs.as_slice())
+    }
 }
 
 impl FerroSchemUi {
@@ -423,6 +442,26 @@ impl FerroSchemUi {
             root,
             old_rel,
             new_name: base,
+        });
+    }
+
+    /// Open the Move to Folder dialog for `(root, old_rel, is_dir)`.
+    pub fn open_move_dialog(&mut self, root: String, old_rel: String, is_dir: bool) {
+        let target_dir = std::iter::once("")
+            .chain(
+                self.workspace_ui
+                    .dirs_for_root(&root)
+                    .iter()
+                    .map(String::as_str),
+            )
+            .find(|dir| crate::workspace::validate_move_target(&old_rel, dir, is_dir).is_ok())
+            .unwrap_or("")
+            .to_owned();
+        self.workspace_ui.dialog = Some(WorkspaceDialogState::Move {
+            root,
+            old_rel,
+            is_dir,
+            target_dir,
         });
     }
 

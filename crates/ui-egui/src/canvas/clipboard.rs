@@ -14,9 +14,9 @@ use crate::app::types::{ActiveTool, DragMoveState};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum UiRubberbandMode {
     #[default]
+    Off,
     Orthogonal,
     Straight,
-    Off,
 }
 
 impl UiRubberbandMode {
@@ -241,8 +241,30 @@ impl FerroSchemUi {
         Ok(())
     }
 
+    /// Rubberband mode effective for the currently active drag/modal move.
+    #[must_use]
+    pub fn active_move_rubberband(&self) -> UiRubberbandMode {
+        self.move_rubberband_override
+            .unwrap_or(self.rubberband_mode)
+    }
+
     /// Enter keyboard modal Move mode (`M`) for the current selection.
     pub fn begin_modal_move(&mut self) -> bool {
+        self.move_rubberband_override = None;
+        self.begin_modal_move_inner()
+    }
+
+    /// Enter keyboard modal Move mode with a one-shot rubberband mode for this gesture only.
+    pub fn begin_modal_move_with_rubberband(&mut self, mode: UiRubberbandMode) -> bool {
+        self.move_rubberband_override = Some(mode);
+        if !self.begin_modal_move_inner() {
+            self.move_rubberband_override = None;
+            return false;
+        }
+        true
+    }
+
+    fn begin_modal_move_inner(&mut self) -> bool {
         if self.session.selection.is_empty() {
             return false;
         }
@@ -260,6 +282,7 @@ impl FerroSchemUi {
         self.symbol_draw.clear_in_progress();
         self.marquee_anchor = None;
         self.paste_tool = None;
+        self.drag_label = None;
         self.drag_move = Some(DragMoveState {
             start_world: anchor,
             current_world: anchor,
@@ -273,6 +296,10 @@ impl FerroSchemUi {
 
     /// Commit a drag-move or modal `Move` along with any live `R`/`X`/`Y` transform and rubberband.
     pub fn commit_move_transform(&mut self, dx: f64, dy: f64, rot: Rotation, flip: bool) {
+        let rubberband = self
+            .move_rubberband_override
+            .take()
+            .unwrap_or(self.rubberband_mode);
         let (rot_turns, flip_x, flip_y) = d4_to_move_params(rot, flip);
         let res = self.session.execute(
             "edit.move",
@@ -280,7 +307,7 @@ impl FerroSchemUi {
                 "dx": dx,
                 "dy": dy,
                 "snap": self.session.snap_to_grid,
-                "rubberband": self.rubberband_mode.as_str(),
+                "rubberband": rubberband.as_str(),
                 "rot": rot_turns,
                 "flip_x": flip_x,
                 "flip_y": flip_y,
@@ -289,6 +316,53 @@ impl FerroSchemUi {
         if let Err(err) = res {
             self.report_error(err.to_string());
         } else {
+            self.sync_from_revision();
+        }
+    }
+
+    /// Commit a drag-reposition of a single component label via `sch.instance.move_label`.
+    pub fn commit_label_move(
+        &mut self,
+        instance_idx: usize,
+        label_index: usize,
+        dx: f64,
+        dy: f64,
+        snap: bool,
+    ) {
+        let step = (self.grid_spacing * 0.5).max(2.5);
+        let res = self.session.execute(
+            "sch.instance.move_label",
+            &json!({
+                "instance": instance_idx,
+                "label_index": label_index,
+                "dx": dx,
+                "dy": dy,
+                "snap": snap,
+                "grid": step,
+            }),
+        );
+        if let Err(err) = res {
+            self.report_error(err.to_string());
+        } else {
+            self.selected_label = Some((instance_idx, label_index));
+            self.sync_from_revision();
+        }
+    }
+
+    /// Reset moved component label positions for `instance_idx` (one label or all).
+    pub fn reset_instance_labels(&mut self, instance_idx: usize, label_index: Option<usize>) {
+        let params = match label_index {
+            Some(li) => json!({ "instance": instance_idx, "label_index": li }),
+            None => json!({ "instance": instance_idx }),
+        };
+        if let Err(err) = self.session.execute("sch.instance.reset_labels", &params) {
+            self.report_error(err.to_string());
+        } else {
+            if label_index.is_none()
+                || self.selected_label == label_index.map(|li| (instance_idx, li))
+            {
+                self.selected_label = None;
+            }
             self.sync_from_revision();
         }
     }

@@ -22,10 +22,10 @@ use crate::app::FerroSchemUi;
 use crate::app::SceneCacheKey;
 use crate::app::auto_fit::FitSettle;
 use crate::app::types::{
-    ActiveTool, AppView, DragMoveState, PlaceToolState, ShellLayoutSnapshot, SymbolDrawState,
-    ToolbarMenuState, WireDrawState,
+    ActiveTool, AppView, DragLabelState, DragMoveState, PlaceToolState, ShellLayoutSnapshot,
+    SymbolDrawState, ToolbarMenuState, WireDrawState,
 };
-use crate::canvas::clipboard::PasteToolState;
+use crate::canvas::clipboard::{PasteToolState, UiRubberbandMode};
 use crate::canvas::probe::ProbeDiffDrag;
 use crate::canvas::snap::HitTarget;
 use crate::components::panel::WindowGeometry;
@@ -50,6 +50,9 @@ pub(crate) struct CanvasTools {
     paste_tool: Option<PasteToolState>,
     symbol_draw: SymbolDrawState,
     drag_move: Option<DragMoveState>,
+    move_rubberband_override: Option<UiRubberbandMode>,
+    selected_label: Option<(usize, usize)>,
+    drag_label: Option<DragLabelState>,
     probe_diff_drag: Option<ProbeDiffDrag>,
     marquee_anchor: Option<Point>,
     hovered_world: Option<Point>,
@@ -68,6 +71,12 @@ impl CanvasTools {
         mem::swap(&mut self.paste_tool, &mut ui.paste_tool);
         mem::swap(&mut self.symbol_draw, &mut ui.symbol_draw);
         mem::swap(&mut self.drag_move, &mut ui.drag_move);
+        mem::swap(
+            &mut self.move_rubberband_override,
+            &mut ui.move_rubberband_override,
+        );
+        mem::swap(&mut self.selected_label, &mut ui.selected_label);
+        mem::swap(&mut self.drag_label, &mut ui.drag_label);
         mem::swap(&mut self.probe_diff_drag, &mut ui.probe_diff_drag);
         mem::swap(&mut self.marquee_anchor, &mut ui.marquee_anchor);
         mem::swap(&mut self.hovered_world, &mut ui.hovered_world);

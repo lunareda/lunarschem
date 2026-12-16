@@ -38,7 +38,7 @@ pub use document::{
     Wire, sim_pin_number, sim_pin_order,
 };
 pub use eval::{EvalContext, InlineEvaluator};
-pub use geometry::{Point, Rotation, transform_symbol_point};
+pub use geometry::{Point, Rotation, inverse_symbol_delta, transform_symbol_point};
 pub use graphics::{Arc, Graphics, LayerRole, Line, Polygon, Rect, Text};
 pub use hash::sha256_hex;
 pub use props::{Properties, Property, parse_template_props};

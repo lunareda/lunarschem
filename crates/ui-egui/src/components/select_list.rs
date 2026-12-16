@@ -27,6 +27,8 @@ pub struct ListRow<'a> {
     pub icon: Option<IconId>,
     /// A muted group label drawn above the first row of each group.
     pub section: Option<&'a str>,
+    /// Allow pointer drags to originate on this row (e.g. file-tree drag-and-drop).
+    pub draggable: bool,
 }
 
 impl<'a> ListRow<'a> {
@@ -38,6 +40,7 @@ impl<'a> ListRow<'a> {
             icon_slot: false,
             icon: None,
             section: None,
+            draggable: false,
         }
     }
 
@@ -64,6 +67,12 @@ impl<'a> ListRow<'a> {
     #[must_use]
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
+        self
+    }
+
+    #[must_use]
+    pub fn draggable(mut self, draggable: bool) -> Self {
+        self.draggable = draggable;
         self
     }
 }
@@ -216,7 +225,12 @@ pub fn list_row(ui: &mut Ui, row: &ListRow<'_>, selected: bool, theme: &UiTheme)
 fn paint_row(ui: &mut Ui, row: &ListRow<'_>, selected: bool, theme: &UiTheme) -> Response {
     let height = ui.spacing().interact_size.y;
     let width = ui.available_width().max(40.0);
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
+    let sense = if row.draggable && row.enabled {
+        Sense::click_and_drag()
+    } else {
+        Sense::click()
+    };
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), sense);
     response.widget_info(|| {
         WidgetInfo::selected(
             WidgetType::SelectableLabel,

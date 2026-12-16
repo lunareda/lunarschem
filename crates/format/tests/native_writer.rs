@@ -118,6 +118,11 @@ fn round_trips_all_primitives_and_embedded_symbol_in_native_format() -> Result<(
             },
             raw_text: None,
             embedded_symbol: Some(embedded),
+            label_offsets: {
+                let mut m = std::collections::BTreeMap::new();
+                m.insert(0, Point::new(15.0, -10.0));
+                m
+            },
         }],
         graphics: Graphics::default(),
         props: Properties::new(),

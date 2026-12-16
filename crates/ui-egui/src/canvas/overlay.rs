@@ -7,14 +7,17 @@ use std::collections::BTreeMap;
 use egui::{Color32, CornerRadius, FontId, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
 use ferroschem_core::{Document, Graphics, Point, Rotation, Schematic, Symbol};
 use ferroschem_engine::{SelectionSet, default_selection_pivot, preview_rubberband_wires};
+use ferroschem_render::stroke_font::{
+    measure_text_height, measure_text_width, readable_text_layout,
+};
 use ferroschem_render::{
     BoundingBox, Camera2d, HasBounds, IndexedScene, SymbolResolver, Transform2d,
-    symbol_body_bounds, transform_symbol_point,
+    instance_label_boxes, symbol_body_bounds, transform_symbol_point,
 };
 
-use crate::app::types::{OpBadge, PlaceToolState, UiConnectivityCache};
+use crate::app::types::{DragLabelState, OpBadge, PlaceToolState, UiConnectivityCache};
 use crate::canvas::clipboard::{PasteToolState, UiRubberbandMode, d4_to_move_params};
-use crate::canvas::paint::{paint_dashed_or_solid_segment, to_pos2};
+use crate::canvas::paint::{paint_dashed_or_solid_segment, paint_scaled_canvas_text, to_pos2};
 use crate::canvas::snap::{HitTarget, SnapKind, point_to_segment_distance};
 
 /// The colour of highlight `index`, cycling through the palette's eight.
@@ -208,6 +211,120 @@ fn paint_graphic_boxes(
     }
 }
 
+/// Highlight a selected component label and draw a subtle leader line to its component origin.
+pub(crate) fn paint_selected_label_highlight(
+    painter: &egui::Painter,
+    doc: &Document,
+    resolver: &dyn SymbolResolver,
+    selected_label: (usize, usize),
+    camera: &Camera2d,
+    color: Color32,
+) {
+    let Document::Schematic(sch) = doc else {
+        return;
+    };
+    let Some(inst) = sch.instances.get(selected_label.0) else {
+        return;
+    };
+    let Some(sym) = ferroschem_core::resolve_instance_symbol(inst, resolver) else {
+        return;
+    };
+    let Some(lb) = instance_label_boxes(inst, sym, None, "")
+        .into_iter()
+        .find(|l| l.text_idx == selected_label.1)
+    else {
+        return;
+    };
+    let Some(sb) = camera.world_to_screen_bounds(&lb.bounds) else {
+        return;
+    };
+    let rect = Rect::from_min_max(to_pos2(sb.min), to_pos2(sb.max)).expand(3.0);
+    let orig = to_pos2(camera.world_to_screen(inst.pos));
+    paint_dashed_or_solid_segment(
+        painter,
+        orig,
+        rect.center(),
+        Stroke::new(1.0_f32, color.linear_multiply(0.55)),
+        Some(4.0),
+        1.0,
+    );
+    painter.rect(
+        rect,
+        CornerRadius::same(3),
+        color.linear_multiply(0.14),
+        Stroke::new(1.5_f32, color),
+        StrokeKind::Outside,
+    );
+}
+
+/// Draw a live preview ghost + leader line while dragging one component label.
+pub(crate) fn paint_drag_label_ghost(
+    painter: &egui::Painter,
+    doc: &Document,
+    resolver: &dyn SymbolResolver,
+    drag: DragLabelState,
+    delta: Point,
+    camera: &Camera2d,
+    color: Color32,
+) {
+    let Document::Schematic(sch) = doc else {
+        return;
+    };
+    let Some(inst) = sch.instances.get(drag.instance_idx) else {
+        return;
+    };
+    let Some(sym) = ferroschem_core::resolve_instance_symbol(inst, resolver) else {
+        return;
+    };
+    let Some(lb) = instance_label_boxes(inst, sym, None, "")
+        .into_iter()
+        .find(|l| l.text_idx == drag.label_index)
+    else {
+        return;
+    };
+    let new_anchor = Point::new(lb.anchor.x + delta.x, lb.anchor.y + delta.y);
+    let px_size = (lb.font_size * camera.zoom).clamp(4.0, 240.0);
+    let w = measure_text_width(&lb.content, lb.font_size);
+    let h = measure_text_height(&lb.content, lb.font_size);
+    let (display_rot, x_shift, y_shift) = readable_text_layout(lb.rot, lb.flip, w, h);
+    let local = |x: f64| {
+        let pt = transform_symbol_point(
+            Point::new(x + x_shift, y_shift),
+            new_anchor,
+            display_rot,
+            false,
+        );
+        to_pos2(camera.world_to_screen(pt))
+    };
+    let anchor = local(0.0);
+    let along = local(1.0) - anchor;
+    let angle = along.y.atan2(along.x);
+    paint_scaled_canvas_text(painter, &lb.content, anchor, angle, px_size as f32, color);
+
+    let shifted_bounds = BoundingBox {
+        min: Point::new(lb.bounds.min.x + delta.x, lb.bounds.min.y + delta.y),
+        max: Point::new(lb.bounds.max.x + delta.x, lb.bounds.max.y + delta.y),
+    };
+    if let Some(sb) = camera.world_to_screen_bounds(&shifted_bounds) {
+        let rect = Rect::from_min_max(to_pos2(sb.min), to_pos2(sb.max)).expand(3.0);
+        let orig = to_pos2(camera.world_to_screen(inst.pos));
+        paint_dashed_or_solid_segment(
+            painter,
+            orig,
+            rect.center(),
+            Stroke::new(1.1_f32, color.linear_multiply(0.7)),
+            Some(4.0),
+            1.0,
+        );
+        painter.rect_stroke(
+            rect,
+            CornerRadius::same(3),
+            Stroke::new(1.2_f32, color),
+            StrokeKind::Outside,
+        );
+    }
+}
+
 pub(crate) fn paint_hover_highlight(
     painter: &egui::Painter,
     doc: &Document,
@@ -244,6 +361,16 @@ pub(crate) fn paint_hover_highlight(
                 {
                     paint_box(wb);
                 }
+            }
+        }
+        (Document::Schematic(sch), HitTarget::InstanceLabel(idx, lbl_idx)) => {
+            if let Some(inst) = sch.instances.get(idx)
+                && let Some(sym) = ferroschem_core::resolve_instance_symbol(inst, resolver)
+                && let Some(lb) = instance_label_boxes(inst, sym, None, "")
+                    .into_iter()
+                    .find(|l| l.text_idx == lbl_idx)
+            {
+                paint_box(lb.bounds);
             }
         }
         (Document::Schematic(sch), HitTarget::Wire(idx)) => {

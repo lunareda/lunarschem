@@ -38,7 +38,7 @@ use crate::app::pinned::{Loan, PinnedPanel};
 use crate::app::saving::PendingSave;
 use crate::app::tabs::{PendingTabClose, PlatformRequest, TabSlot};
 pub use crate::app::types::{
-    ActiveTool, AppView, CanvasPerfStats, DragAction, DragMoveState, HomeSection,
+    ActiveTool, AppView, CanvasPerfStats, DragAction, DragLabelState, DragMoveState, HomeSection,
     HostEnvironmentStatus, HostRuntimeKind, NavigationConfig, NavigationPreset,
     NetlistExportFormat, NetlistPreviewState, PersistenceStatus, PlaceToolState, PythonRunStatus,
     PythonRunnerUiState, PythonScriptDelivery, RecentDocEntry, ShellLayoutSnapshot,
@@ -87,8 +87,11 @@ pub struct FerroSchemUi {
     pub paste_tool: Option<PasteToolState>,
     pub clipboard_snippet: Option<String>,
     pub rubberband_mode: UiRubberbandMode,
+    pub move_rubberband_override: Option<UiRubberbandMode>,
     pub symbol_draw: SymbolDrawState,
     pub drag_move: Option<DragMoveState>,
+    pub selected_label: Option<(usize, usize)>,
+    pub drag_label: Option<DragLabelState>,
     pub probe_diff_drag: Option<ProbeDiffDrag>,
     pub theme_id: UiThemeId,
     /// The canvas palette in use: the override, or the theme's own.
@@ -129,6 +132,8 @@ pub struct FerroSchemUi {
     pub shortcuts_overlay_query: String,
     /// Focus the primary editable property in Inspector on the next frame (`Enter` on canvas).
     pub(crate) focus_inspector_primary_prop: bool,
+    /// Cancel `egui`'s built-in `Tab` focus advance when `Tab` acted on the canvas.
+    pub(crate) suppress_tab_focus: bool,
     /// Commands run from the palette this session, newest first.
     pub command_palette_recent: Vec<String>,
     /// The host draws the menus in the system menu bar.
@@ -139,6 +144,7 @@ pub struct FerroSchemUi {
     pub inspector_prop_drafts: BTreeMap<String, String>,
     pub inspector_new_key: String,
     pub inspector_new_value: String,
+    pub(crate) source_editor_draft: Option<crate::inspector::source::SourceEditorDraft>,
     pub connectivity: Option<UiConnectivityCache>,
     pub selected_net: Option<String>,
     pub inspected_net: Option<UiNetDetails>,
@@ -229,6 +235,8 @@ pub struct FerroSchemUi {
     pub input_mode: crate::style::layout::InputMode,
     /// The canvas menu a long press opened, if it is still open.
     pub canvas_menu: Option<crate::canvas::CanvasMenuRequest>,
+    /// True after floating Inspector was opened/expanded as a popup so Esc collapses it.
+    pub(crate) inspector_dismiss_on_escape: bool,
     /// The Tools sheet is open on a phone.
     pub phone_tools_open: bool,
     /// What is typed in the Tools sheet's search.
@@ -294,9 +302,12 @@ impl FerroSchemUi {
             place_tool: PlaceToolState::default(),
             paste_tool: None,
             clipboard_snippet: None,
-            rubberband_mode: UiRubberbandMode::Orthogonal,
+            rubberband_mode: UiRubberbandMode::Off,
+            move_rubberband_override: None,
             symbol_draw: SymbolDrawState::default(),
             drag_move: None,
+            selected_label: None,
+            drag_label: None,
             probe_diff_drag: None,
             theme_id: UiThemeId::default(),
             palette_preset: UiThemeId::default().canvas_palette(),
@@ -330,11 +341,14 @@ impl FerroSchemUi {
             shortcuts_overlay_open: false,
             shortcuts_overlay_query: String::new(),
             focus_inspector_primary_prop: false,
+            inspector_dismiss_on_escape: false,
+            suppress_tab_focus: false,
             command_palette_query: String::new(),
             component_picker: ComponentPickerState::default(),
             inspector_prop_drafts: BTreeMap::new(),
             inspector_new_key: String::new(),
             inspector_new_value: String::new(),
+            source_editor_draft: None,
             connectivity: None,
             selected_net: None,
             inspected_net: None,

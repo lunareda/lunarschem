@@ -2,6 +2,8 @@
 //! UI-agnostic 2D display list ([`Scene2d`], [`DrawItem`]) built from
 //! [`ferroschem_core`] documents and a [`LayerPalette`].
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use ferroschem_core::{
@@ -123,6 +125,7 @@ impl Scene2d {
             None,
             None,
             "",
+            None,
             &mut items,
         );
         if opts.show_pins {
@@ -206,6 +209,7 @@ impl Scene2d {
             evaluator.as_deref_mut(),
             schematic_name,
             hier_path,
+            None,
             &mut items,
         );
 
@@ -229,6 +233,7 @@ impl Scene2d {
                         evaluator.as_deref_mut(),
                         schematic_name,
                         hier_path,
+                        (!inst.label_offsets.is_empty()).then_some(&inst.label_offsets),
                         &mut items,
                     );
                     if opts.show_pins {
@@ -377,6 +382,7 @@ fn emit_graphics<'e>(
     mut evaluator: Option<&mut (dyn InlineEvaluator + 'e)>,
     schematic_name: Option<&str>,
     hier_path: &str,
+    label_offsets: Option<&BTreeMap<usize, Point>>,
     items: &mut Vec<DrawItem>,
 ) {
     for line in &graphics.lines {
@@ -447,7 +453,7 @@ fn emit_graphics<'e>(
         });
     }
 
-    for text in &graphics.texts {
+    for (text_idx, text) in graphics.texts.iter().enumerate() {
         if !opts.show_hidden_text && text_is_hidden(&text.props, instantiated) {
             continue;
         }
@@ -476,9 +482,14 @@ fn emit_graphics<'e>(
         } else {
             text.layer
         };
+        let local_pos = label_offsets
+            .and_then(|offsets| offsets.get(&text_idx))
+            .map_or(text.pos, |&off| {
+                Point::new(text.pos.x + off.x, text.pos.y + off.y)
+            });
         items.push(DrawItem::Text {
             content,
-            pos: xform.apply_point(text.pos),
+            pos: xform.apply_point(local_pos),
             rot,
             flip,
             font_size: text_font_size(text.xscale, text.yscale),
@@ -486,6 +497,69 @@ fn emit_graphics<'e>(
             color: palette.color_for(layer),
         });
     }
+}
+
+/// Resolved world-space geometry of one visible symbol label belonging to a placed [`Instance`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct InstanceLabelBox {
+    pub text_idx: usize,
+    pub template: String,
+    pub content: String,
+    pub bounds: BoundingBox,
+    pub anchor: Point,
+    pub rot: Rotation,
+    pub flip: bool,
+    pub font_size: f64,
+}
+
+/// Compute world-space hit boxes and orientations for every visible label of `inst` / `sym`.
+#[must_use]
+pub fn instance_label_boxes(
+    inst: &ferroschem_core::Instance,
+    sym: &Symbol,
+    schematic_name: Option<&str>,
+    hier_path: &str,
+) -> Vec<InstanceLabelBox> {
+    let xform = Transform2d::new(inst.pos, inst.rot, inst.flip);
+    let template_ctx = TemplateContext::new(inst, sym, schematic_name, hier_path);
+    let mut out = Vec::new();
+    for (text_idx, text) in sym.graphics.texts.iter().enumerate() {
+        if text_is_hidden(&text.props, true) {
+            continue;
+        }
+        let content = crate::template::expand_template(&text.text, &template_ctx);
+        if content.trim().is_empty() {
+            continue;
+        }
+        let local_pos = inst.label_offsets.get(&text_idx).map_or(text.pos, |&off| {
+            Point::new(text.pos.x + off.x, text.pos.y + off.y)
+        });
+        let world_pos = xform.apply_point(local_pos);
+        let (rot, flip) = xform.apply_text_orient(text.rot, text.flip);
+        let font_size = text_font_size(text.xscale, text.yscale);
+        let item = DrawItem::Text {
+            content: content.clone(),
+            pos: world_pos,
+            rot,
+            flip,
+            font_size,
+            layer: text.layer,
+            color: Color::rgb(0, 0, 0),
+        };
+        if let Some(bounds) = draw_item_bounds(&item) {
+            out.push(InstanceLabelBox {
+                text_idx,
+                template: text.text.clone(),
+                content,
+                bounds,
+                anchor: world_pos,
+                rot,
+                flip,
+                font_size,
+            });
+        }
+    }
+    out
 }
 
 /// Parse optional positive finite `dash=` length from primitive [`Properties`].

@@ -13,7 +13,9 @@ use crate::components::select_list::{ListRow, list_row};
 use crate::style::icons::{IconId, paint_icon};
 use crate::style::theme::UiTheme;
 use crate::style::typography::muted_caption;
-use crate::workspace::{WorkspaceFileKind, normalize_path};
+use crate::workspace::{
+    WorkspaceFileKind, duplicate_rel_path, normalize_path, validate_move_target,
+};
 
 /// Most files shown in one root before asking the user to filter.
 pub const MAX_LISTED_FILES: usize = 300;
@@ -58,10 +60,20 @@ enum TreeAction {
     NewFile { dir: String, is_symbol: bool },
     NewFolder { dir: String },
     Rename { rel: String },
+    Move { old_rel: String, new_rel: String },
+    OpenMove { rel: String, is_dir: bool },
+    DuplicateFile { src_rel: String, dst_rel: String },
     Delete { rel: String, is_dir: bool },
     AddToLibrarySearch { rel_dir: String },
     Reveal { rel: String },
     CopyPath { text: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct WorkspaceDragPayload {
+    root: String,
+    rel: String,
+    is_dir: bool,
 }
 
 /// Draw a recursive folder + file tree for one workspace root.
@@ -114,17 +126,75 @@ pub(crate) fn show_root_tree(
         .filter_map(|t| t.source_path.as_deref().map(normalize_path))
         .collect();
 
+    let readonly = ui_state.env_status.runtime == crate::app::types::HostRuntimeKind::WebWasm;
     let ctx_info = TreeRenderContext {
         root,
         id_prefix,
         active_path: active_path.as_deref(),
         dirty_paths: &dirty_paths,
+        files,
         filtering: !needle.is_empty(),
         is_primary,
-        readonly: ui_state.env_status.runtime == crate::app::types::HostRuntimeKind::WebWasm,
+        readonly,
     };
 
     let mut actions: Vec<TreeAction> = Vec::new();
+    if !readonly
+        && egui::DragAndDrop::payload::<WorkspaceDragPayload>(ui.ctx())
+            .is_some_and(|p| p.root == root && p.rel.contains('/'))
+    {
+        let (drop_rect, drop_resp) = ui.allocate_exact_size(
+            egui::Vec2::new(ui.available_width().max(40.0), 26.0),
+            egui::Sense::hover(),
+        );
+        let hovered_valid = drop_resp
+            .dnd_hover_payload::<WorkspaceDragPayload>()
+            .filter(|p| p.root == root)
+            .and_then(|p| validate_move_target(&p.rel, "", p.is_dir).ok());
+        let stroke_color = if hovered_valid.is_some() {
+            theme.accent
+        } else {
+            theme.border_subtle
+        };
+        if hovered_valid.is_some() {
+            ui.painter()
+                .rect_filled(drop_rect, 4.0, theme.accent.gamma_multiply(0.14));
+        }
+        ui.painter().rect_stroke(
+            drop_rect,
+            4.0,
+            egui::Stroke::new(
+                if hovered_valid.is_some() {
+                    1.5_f32
+                } else {
+                    1.0_f32
+                },
+                stroke_color,
+            ),
+            egui::StrokeKind::Inside,
+        );
+        ui.painter().text(
+            drop_rect.center(),
+            egui::Align2::CENTER_CENTER,
+            "Drop here to move to workspace root",
+            egui::FontId::proportional(11.0),
+            if hovered_valid.is_some() {
+                theme.accent
+            } else {
+                theme.text_muted
+            },
+        );
+        if let Some(released) = drop_resp.dnd_release_payload::<WorkspaceDragPayload>()
+            && released.root == root
+            && let Ok(new_rel) = validate_move_target(&released.rel, "", released.is_dir)
+        {
+            actions.push(TreeAction::Move {
+                old_rel: (*released.rel).to_owned(),
+                new_rel,
+            });
+        }
+        ui.add_space(4.0);
+    }
     render_node(ui, theme, layout, &tree, "", &ctx_info, &mut actions);
 
     if matching_files.len() > MAX_LISTED_FILES {
@@ -145,6 +215,7 @@ struct TreeRenderContext<'a> {
     id_prefix: &'a str,
     active_path: Option<&'a str>,
     dirty_paths: &'a BTreeSet<String>,
+    files: &'a [String],
     filtering: bool,
     is_primary: bool,
     readonly: bool,
@@ -203,6 +274,41 @@ fn render_node(
             format!("{}.folder.{rel_dir}", cx.id_prefix),
             header.header_response.rect,
         );
+        if !cx.readonly {
+            let drag_resp = header.header_response.interact(egui::Sense::drag());
+            if drag_resp.drag_started() {
+                drag_resp.dnd_set_drag_payload(WorkspaceDragPayload {
+                    root: cx.root.to_owned(),
+                    rel: rel_dir.clone(),
+                    is_dir: true,
+                });
+            }
+            if let Some(payload) = header
+                .header_response
+                .dnd_hover_payload::<WorkspaceDragPayload>()
+                && payload.root == cx.root
+                && validate_move_target(&payload.rel, &rel_dir, payload.is_dir).is_ok()
+            {
+                ui.painter().rect_stroke(
+                    header.header_response.rect.expand(1.0),
+                    3.0,
+                    egui::Stroke::new(1.5_f32, theme.accent),
+                    egui::StrokeKind::Inside,
+                );
+                if let Some(released) = header
+                    .header_response
+                    .dnd_release_payload::<WorkspaceDragPayload>()
+                    && released.root == cx.root
+                    && let Ok(new_rel) =
+                        validate_move_target(&released.rel, &rel_dir, released.is_dir)
+                {
+                    actions.push(TreeAction::Move {
+                        old_rel: (*released.rel).to_owned(),
+                        new_rel,
+                    });
+                }
+            }
+        }
         header.header_response.context_menu(|ui| {
             mark_menu_open(ui.ctx());
             folder_context_menu(ui, &rel_dir, cx, actions);
@@ -221,7 +327,9 @@ fn render_node(
             file_name.to_owned()
         };
         let badge = kind.badge();
-        let mut row = ListRow::new(&display_name).icon(Some(kind.icon()));
+        let mut row = ListRow::new(&display_name)
+            .icon(Some(kind.icon()))
+            .draggable(!cx.readonly);
         if !badge.is_empty() {
             row = row.trailing(badge);
         }
@@ -235,6 +343,13 @@ fn render_node(
             .inner
             .on_hover_text(rel_file);
         layout.register_rect(format!("{}.file.{rel_file}", cx.id_prefix), resp.rect);
+        if !cx.readonly && resp.drag_started() {
+            resp.dnd_set_drag_payload(WorkspaceDragPayload {
+                root: cx.root.to_owned(),
+                rel: rel_file.clone(),
+                is_dir: false,
+            });
+        }
         if resp.clicked() {
             actions.push(TreeAction::OpenFile(rel_file.clone()));
         }
@@ -314,6 +429,13 @@ fn folder_context_menu(
             });
             ui.close_menu();
         }
+        if ui.button("Move to Folder...").clicked() {
+            actions.push(TreeAction::OpenMove {
+                rel: rel_dir.to_owned(),
+                is_dir: true,
+            });
+            ui.close_menu();
+        }
         if ui.button("Delete Folder...").clicked() {
             actions.push(TreeAction::Delete {
                 rel: rel_dir.to_owned(),
@@ -354,6 +476,20 @@ fn file_context_menu(
             });
             ui.close_menu();
         }
+        if ui.button("Move to Folder...").clicked() {
+            actions.push(TreeAction::OpenMove {
+                rel: rel_file.to_owned(),
+                is_dir: false,
+            });
+            ui.close_menu();
+        }
+        if ui.button("Duplicate").clicked() {
+            actions.push(TreeAction::DuplicateFile {
+                src_rel: rel_file.to_owned(),
+                dst_rel: duplicate_rel_path(rel_file, cx.files),
+            });
+            ui.close_menu();
+        }
         if ui.button("Delete...").clicked() {
             actions.push(TreeAction::Delete {
                 rel: rel_file.to_owned(),
@@ -387,6 +523,27 @@ fn apply_actions(
             }
             TreeAction::Rename { rel } => {
                 ui_state.open_rename_dialog(root.to_owned(), rel);
+            }
+            TreeAction::Move { old_rel, new_rel } => {
+                ui_state
+                    .platform_requests
+                    .push(PlatformRequest::RenameWorkspaceEntry {
+                        root: root.to_owned(),
+                        old_rel,
+                        new_rel,
+                    });
+            }
+            TreeAction::OpenMove { rel, is_dir } => {
+                ui_state.open_move_dialog(root.to_owned(), rel, is_dir);
+            }
+            TreeAction::DuplicateFile { src_rel, dst_rel } => {
+                ui_state
+                    .platform_requests
+                    .push(PlatformRequest::DuplicateWorkspaceFile {
+                        root: root.to_owned(),
+                        src_rel,
+                        dst_rel,
+                    });
             }
             TreeAction::Delete { rel, is_dir } => {
                 ui_state.open_delete_dialog(root.to_owned(), rel, is_dir);

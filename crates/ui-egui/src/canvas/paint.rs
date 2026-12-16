@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Low-level `egui::Painter` primitives for `Scene2d` display items and adaptive grid lines.
 
+use std::sync::Arc;
+
 use egui::{Align2, Color32, CornerRadius, FontId, Pos2, Rect, Shape, Stroke, StrokeKind};
-use ferroschem_core::{LayerRole, Point, Rotation};
+use ferroschem_core::{LayerRole, Point};
 use ferroschem_render::options::{MAX_GRID_LINES_PER_AXIS, adaptive_grid_step};
 use ferroschem_render::stroke_font::{
-    layout_text_segments, measure_text_height, measure_text_width, readable_text_layout,
+    measure_text_height, measure_text_width, readable_text_layout,
 };
 use ferroschem_render::{
     BoundingBox, Camera2d, Color, DrawItem, ViewportRect, transform_symbol_point,
@@ -152,8 +154,59 @@ pub(crate) fn paint_dashed_or_solid_segment(
     }
 }
 
-/// Below this screen size, turned text is drawn with the font rather than stroke glyphs.
-const SMALL_ROTATED_TEXT_PX: f64 = 10.0;
+fn reference_font_bucket(px_size: f32) -> f32 {
+    if px_size <= 24.0 {
+        24.0
+    } else if px_size <= 48.0 {
+        48.0
+    } else if px_size <= 96.0 {
+        96.0
+    } else {
+        192.0
+    }
+}
+
+/// Paint schematic/symbol text from the UI monospace typeface using a discrete
+/// reference-bucket galley mesh transformed continuously by floating-point scale and
+/// rotation so horizontal and vertical labels match identically and zoom smoothly.
+pub(crate) fn paint_scaled_canvas_text(
+    painter: &egui::Painter,
+    content: &str,
+    anchor: Pos2,
+    angle: f32,
+    px_size: f32,
+    col: Color32,
+) {
+    if content.is_empty() || !px_size.is_finite() || px_size <= 0.0 {
+        return;
+    }
+    let ref_px = reference_font_bucket(px_size);
+    let galley = painter.layout_no_wrap(content.to_owned(), FontId::monospace(ref_px), col);
+    let pixels_per_point = painter.ctx().pixels_per_point();
+    let font_tex_size = painter.ctx().fonts(|f| f.font_image_size());
+    let mut tessellator = egui::epaint::Tessellator::new(
+        pixels_per_point,
+        egui::epaint::TessellationOptions::default(),
+        font_tex_size,
+        vec![],
+    );
+    let mut mesh = egui::Mesh::default();
+    tessellator.tessellate_text(
+        &egui::epaint::TextShape::new(Pos2::ZERO, galley, col),
+        &mut mesh,
+    );
+    let scale = px_size / ref_px;
+    let (sin, cos) = angle.sin_cos();
+    for v in &mut mesh.vertices {
+        let sx = v.pos.x * scale;
+        let sy = v.pos.y * scale;
+        v.pos = Pos2::new(
+            anchor.x + sx * cos - sy * sin,
+            anchor.y + sx * sin + sy * cos,
+        );
+    }
+    painter.add(Shape::Mesh(Arc::new(mesh)));
+}
 
 pub(crate) fn paint_item(painter: &egui::Painter, item: &DrawItem, camera: &Camera2d) {
     match item {
@@ -299,60 +352,19 @@ pub(crate) fn paint_item(painter: &egui::Painter, item: &DrawItem, camera: &Came
             let (display_rot, x_shift, y_shift) = readable_text_layout(*rot, *flip, width, height);
             let col = to_color32(*color);
 
-            if display_rot == Rotation::Deg0 {
-                let anchor_world =
-                    transform_symbol_point(Point::new(x_shift, y_shift), *pos, display_rot, false);
-                let sp = to_pos2(camera.world_to_screen(anchor_world));
-                painter.text(
-                    sp,
-                    Align2::LEFT_TOP,
-                    content,
-                    FontId::monospace(px_size as f32),
-                    col,
+            let local = |x: f64| {
+                let w = transform_symbol_point(
+                    Point::new(x + x_shift, y_shift),
+                    *pos,
+                    display_rot,
+                    false,
                 );
-            } else if px_size < SMALL_ROTATED_TEXT_PX {
-                // Stroke glyphs blur into a blob this small, so draw the font turned instead.
-                let local = |x: f64| {
-                    let w = transform_symbol_point(
-                        Point::new(x + x_shift, y_shift),
-                        *pos,
-                        display_rot,
-                        false,
-                    );
-                    to_pos2(camera.world_to_screen(w))
-                };
-                let anchor = local(0.0);
-                let along = local(1.0) - anchor;
-                let galley =
-                    painter.layout_no_wrap(content.clone(), FontId::monospace(px_size as f32), col);
-                painter.add(
-                    egui::epaint::TextShape::new(anchor, galley, col)
-                        .with_angle(along.y.atan2(along.x)),
-                );
-            } else {
-                let text_stroke = Stroke::new((px_size * 0.085).clamp(1.0, 2.5) as f32, col);
-                layout_text_segments(content, *font_size, |a, b| {
-                    let wa = transform_symbol_point(
-                        Point::new(a.x + x_shift, a.y + y_shift),
-                        *pos,
-                        display_rot,
-                        false,
-                    );
-                    let wb = transform_symbol_point(
-                        Point::new(b.x + x_shift, b.y + y_shift),
-                        *pos,
-                        display_rot,
-                        false,
-                    );
-                    painter.line_segment(
-                        [
-                            to_pos2(camera.world_to_screen(wa)),
-                            to_pos2(camera.world_to_screen(wb)),
-                        ],
-                        text_stroke,
-                    );
-                });
-            }
+                to_pos2(camera.world_to_screen(w))
+            };
+            let anchor = local(0.0);
+            let along = local(1.0) - anchor;
+            let angle = along.y.atan2(along.x);
+            paint_scaled_canvas_text(painter, content, anchor, angle, px_size as f32, col);
         }
         DrawItem::InstancePlaceholder {
             symbol,

@@ -427,6 +427,15 @@ pub struct DragMoveState {
     pub modal: bool,
 }
 
+/// Transient state while dragging one repositionable component label (`sch.instance.move_label`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DragLabelState {
+    pub instance_idx: usize,
+    pub label_index: usize,
+    pub start_world: Point,
+    pub current_world: Point,
+}
+
 /// Interactive drawing tool parameters and in-progress anchors for the Symbol Editor
 /// and schematic cosmetic graphic tools.
 #[derive(Debug, Clone)]

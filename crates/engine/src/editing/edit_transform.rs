@@ -10,7 +10,7 @@ use ferroschem_netlist::{COORD_EPSILON, points_coincident};
 use ferroschem_render::{BoundingBox, HasBounds, Transform2d};
 use serde_json::{Value, json};
 
-use super::wire_route::{Obstacles, Placement, WireElbowMode, along, on_segment, same};
+use super::wire_route::{Obstacles, Placement, WireElbowMode, along, l_path, on_segment, same};
 use crate::selection::SelectionSet;
 use crate::{
     EngineError, Session, parse_bool_param, parse_f64_param, parse_point_param,
@@ -402,7 +402,15 @@ fn stretch_wire(
             path.push(to);
         } else {
             let grid = rigid.snap_grid.unwrap_or(0.0);
-            path.extend(obstacles.route(from, to, elbow, grid)?.into_iter().skip(1));
+            let routed = obstacles
+                .route(from, to, elbow, grid)
+                .or_else(|| {
+                    obstacles
+                        .draw(from, to, elbow, grid)
+                        .and_then(|mut parts| parts.pop())
+                })
+                .unwrap_or_else(|| l_path(from, to, elbow));
+            path.extend(routed.into_iter().skip(1));
         }
         (from, from_moves) = (to, stop_moves);
     }

@@ -146,6 +146,7 @@ pub const TOOLS: &[Tool] = &[
     t("draw.text", "Text", Some(IconId::Text), "T", M::Document, G::Draw, Any, Some("ribbon.tool.draw_text")),
     // View
     t("view.fit", "Fit", Some(IconId::Maximize), "F", M::View, G::View, Any, Some("ribbon.fit")),
+    t("view.fit_selection", "Fit Selection", Some(IconId::Maximize), "Shift+Z", M::View, G::View, Any, None),
     t("view.zoom_in", "Zoom In", Some(IconId::ZoomIn), "+", M::View, G::View, Any, None),
     t("view.zoom_out", "Zoom Out", Some(IconId::ZoomOut), "-", M::View, G::View, Any, None),
     t("view.grid", "Grid", Some(IconId::Grid), "Shift+G", M::View, G::View, Any, Some("ribbon.grid")),

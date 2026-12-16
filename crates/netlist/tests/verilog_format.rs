@@ -90,6 +90,7 @@ fn formats_verilog_primitive_with_symbolic_pin_bus_and_escaped_comma() -> Result
         props,
         raw_text: None,
         embedded_symbol: None,
+        label_offsets: Default::default(),
     });
     for (y, lab) in [(0.0, "Y_NAND"), (-20.0, "A"), (20.0, "B")] {
         let mut wp = Properties::default();
@@ -149,6 +150,7 @@ fn formats_vectorized_structural_module_instantiation() -> Result<(), NetlistErr
         props,
         raw_text: None,
         embedded_symbol: None,
+        label_offsets: Default::default(),
     });
     let mut wa = Properties::default();
     wa.set("lab", "IN[1:0]");

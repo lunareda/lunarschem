@@ -20,8 +20,10 @@ use ferroschem_render::{Camera2d, IndexedScene, SymbolResolver};
 
 use crate::app::types::ActiveTool;
 use crate::canvas::paint::{to_point, to_pos2};
-use crate::canvas::snap::{HitTarget, hit_test_indexed};
-use crate::canvas::{CanvasMenuRequest, CanvasOutput, CanvasToolInput};
+use crate::canvas::snap::{HitTarget, hit_test_canvas};
+use crate::canvas::{
+    CanvasMenuRequest, CanvasMenuTarget, CanvasOutput, CanvasToolInput, menu_target_for_hit,
+};
 use crate::style::layout::InputMode;
 
 /// How far a finger moves after a long press before it draws a box.
@@ -43,7 +45,7 @@ struct LongPress {
     origin: Pos2,
     /// Where the finger was last seen; the pointer is gone once it lifts.
     last: Pos2,
-    on_item: bool,
+    target: CanvasMenuTarget,
     boxing: bool,
 }
 
@@ -90,6 +92,7 @@ pub(crate) fn handle_touch_gestures(
             // when the finger lifts, so nothing is left behind.
             *tool.marquee_anchor = None;
             *tool.drag_move = None;
+            *tool.drag_label = None;
             *bg_panning = false;
             gesture = Gesture {
                 two_fingers: true,
@@ -120,7 +123,14 @@ pub(crate) fn handle_touch_gestures(
         && tool.active_tool != ActiveTool::Wire
         && let Some(origin) = response.interact_pointer_pos().or(latest)
     {
-        let hit = pick(camera, indexed, doc, resolver, origin);
+        let hit = pick(
+            camera,
+            indexed,
+            doc,
+            resolver,
+            origin,
+            &tool.selection.instances,
+        );
         if hit != HitTarget::None && tool.active_tool == ActiveTool::Select {
             // Select what is under the finger, adding nothing to a selection
             // that already holds it.
@@ -129,11 +139,12 @@ pub(crate) fn handle_touch_gestures(
             }
         }
         *tool.drag_move = None;
+        *tool.drag_label = None;
         *bg_panning = false;
         gesture.long_press = Some(LongPress {
             origin,
             last: origin,
-            on_item: hit != HitTarget::None,
+            target: menu_target_for_hit(hit, tool.selection),
             boxing: false,
         });
     }
@@ -159,7 +170,8 @@ pub(crate) fn handle_touch_gestures(
             } else if selecting {
                 out.canvas_menu = Some(CanvasMenuRequest {
                     pos: press.origin,
-                    on_item: press.on_item,
+                    on_item: press.target != CanvasMenuTarget::Empty,
+                    target: press.target,
                 });
             }
             gesture.long_press = None;
@@ -191,7 +203,15 @@ pub(crate) fn handle_double_tap(
     };
     match tool.active_tool {
         ActiveTool::Select | ActiveTool::BoxSelect => {
-            if pick(camera, indexed, doc, resolver, pos) == HitTarget::None {
+            if pick(
+                camera,
+                indexed,
+                doc,
+                resolver,
+                pos,
+                &tool.selection.instances,
+            ) == HitTarget::None
+            {
                 camera.zoom_at_screen_point(DOUBLE_TAP_ZOOM, to_point(pos));
                 out.zoomed = true;
             } else {
@@ -213,14 +233,16 @@ fn pick(
     doc: &Document,
     resolver: &dyn SymbolResolver,
     pos: Pos2,
+    selected_instances: &std::collections::BTreeSet<usize>,
 ) -> HitTarget {
     let world: Point = camera.screen_to_world(to_point(pos));
-    hit_test_indexed(
+    hit_test_canvas(
         indexed,
         doc,
         resolver,
         world,
         TOUCH_PICK_REACH / camera.zoom.max(0.05),
+        selected_instances,
     )
 }
 
