@@ -1,17 +1,35 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Pure-Rust deterministic PWA icon generator for `cargo xtask web`.
+//! App icons, all drawn from one brand SVG (`apps/ferroschem-web/icons/icon.svg`, the
+//! FerroSchem mark from the FerroEDA site's brand folder):
 //!
-//! Renders FerroSchem's geometric schematic-node + wire-junction emblem using
-//! `tiny-skia` (no external ImageMagick/resvg CLI dependencies) in sync with
-//! `apps/ferroschem-web/icons/icon.svg`.
+//! - the web app's PNG icons, staged by `cargo xtask web`;
+//! - the desktop window icon (`apps/ferroschem-desktop/assets/icon-256.png`, committed and
+//!   embedded in the binary) and the installers' icons (PNG sizes, `icon.ico`, `icon.icns`),
+//!   written by `cargo xtask icons`.
+//!
+//! The SVG is rasterized with `resvg`, so the PNGs always match the mark; nothing is drawn
+//! by hand here.
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 
-use tiny_skia::{
-    Color, FillRule, LineCap, LineJoin, Paint, Path as SkiaPath, PathBuilder, Pixmap, Stroke,
-    Transform,
-};
+use tiny_skia::{Color, Pixmap, Transform};
+
+/// The brand SVG every icon is drawn from, relative to the repository root.
+pub const BRAND_SVG: &str = "apps/ferroschem-web/icons/icon.svg";
+/// The desktop window icon, relative to the repository root.
+pub const WINDOW_ICON: &str = "apps/ferroschem-desktop/assets/icon-256.png";
+/// Where `cargo xtask icons` writes the installers' icons by default.
+pub const DEFAULT_PACKAGE_ICON_DIR: &str = "target/icons";
+
+/// The tile colour of the mark, used to fill a maskable icon edge to edge.
+const TILE_RGB: (u8, u8, u8) = (0x1d, 0x20, 0x21);
+/// A maskable icon keeps its mark inside the central safe zone (a circle 80% across); the
+/// mark's own margin keeps its drawing inside that at this scale.
+const MASKABLE_SCALE: f32 = 0.85;
+/// An SVG larger than this is not an icon.
+const MAX_SVG_BYTES: u64 = 1024 * 1024;
 
 /// Output specification for a staged PWA PNG icon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,152 +63,127 @@ pub const PWA_ICON_SPECS: &[IconSpec] = &[
     },
 ];
 
-fn bg_dark() -> Color {
-    Color::from_rgba8(0x16, 0x1a, 0x22, 0xff)
-}
-fn card_border() -> Color {
-    Color::from_rgba8(0x25, 0x2e, 0x3f, 0xff)
-}
-fn grid_dot() -> Color {
-    Color::from_rgba8(0x2a, 0x33, 0x45, 0xff)
-}
-fn wire_amber() -> Color {
-    Color::from_rgba8(0xe6, 0x9f, 0x50, 0xff)
-}
-fn pin_gold() -> Color {
-    Color::from_rgba8(0xf4, 0xc0, 0x7a, 0xff)
-}
-fn node_cyan() -> Color {
-    Color::from_rgba8(0x4c, 0xc9, 0xf0, 0xff)
+/// PNG sizes written for the installers (the Linux packages pick from these).
+const PACKAGE_PNG_SIZES: &[u32] = &[32, 64, 128, 256, 512, 1024];
+/// Sizes inside `icon.ico` (Windows).
+const ICO_SIZES: &[u32] = &[16, 24, 32, 48, 64, 128, 256];
+/// Entries inside `icon.icns` (macOS): the type code and the pixel size of its PNG.
+const ICNS_ENTRIES: &[(&[u8; 4], u32)] = &[
+    (b"icp4", 16),
+    (b"icp5", 32),
+    (b"icp6", 48),
+    (b"ic07", 128),
+    (b"ic08", 256),
+    (b"ic09", 512),
+    (b"ic10", 1024),
+    (b"ic11", 32),
+    (b"ic12", 64),
+    (b"ic13", 256),
+    (b"ic14", 512),
+];
+
+/// The two drawings of a mark: as it is, and for maskable icons, without the tile's
+/// outline. A maskable icon is cropped by the system (a circle, a squircle), so a drawn
+/// outline would show as a square inside it.
+pub struct IconTrees {
+    pub plain: resvg::usvg::Tree,
+    pub maskable: resvg::usvg::Tree,
 }
 
-/// Render FerroSchem's original emblem at `size x size` and encode as PNG bytes.
-///
-/// When `maskable` is `true`, the background fills the entire canvas edge-to-edge
-/// and the foreground emblem scales to an 80% safe zone so adaptive OS masks do
-/// not clip wire terminals.
-pub fn render_icon_png(size: u32, maskable: bool) -> Result<Vec<u8>, String> {
-    if size == 0 {
-        return Err("icon size must be positive".to_owned());
+impl IconTrees {
+    fn get(&self, maskable: bool) -> &resvg::usvg::Tree {
+        if maskable {
+            &self.maskable
+        } else {
+            &self.plain
+        }
     }
-    let Some(mut pixmap) = Pixmap::new(size, size) else {
-        return Err(format!("failed to allocate {size}x{size} icon pixmap"));
+}
+
+/// Read and parse an icon SVG.
+pub fn load_svg(path: &Path) -> Result<IconTrees, String> {
+    let len = fs::metadata(path)
+        .map_err(|e| format!("cannot read `{}`: {e}", path.display()))?
+        .len();
+    if len > MAX_SVG_BYTES {
+        return Err(format!("`{}` is too large for an icon", path.display()));
+    }
+    let text =
+        fs::read_to_string(path).map_err(|e| format!("cannot read `{}`: {e}", path.display()))?;
+    let parse = |text: &str| {
+        resvg::usvg::Tree::from_data(text.as_bytes(), &resvg::usvg::Options::default())
+            .map_err(|e| format!("`{}` is not a usable SVG: {e}", path.display()))
     };
+    Ok(IconTrees {
+        plain: parse(&text)?,
+        maskable: parse(&without_tile_outline(&text))?,
+    })
+}
 
-    // Base fill: full-bleed for maskable icons, transparent outside the rounded
-    // card for standard launcher icons.
-    if maskable {
-        pixmap.fill(bg_dark());
+/// `text` with the `stroke` and `stroke-width` of its first `<rect>` (the tile) removed.
+fn without_tile_outline(text: &str) -> String {
+    let Some(start) = text.find("<rect") else {
+        return text.to_owned();
+    };
+    let Some(len) = text.get(start..).and_then(|rest| rest.find('>')) else {
+        return text.to_owned();
+    };
+    let tag = text.get(start..start + len).unwrap_or_default();
+    let mut kept = tag.to_owned();
+    for name in [" stroke-width=\"", " stroke=\""] {
+        if let Some(at) = kept.find(name) {
+            let value_start = at + name.len();
+            if let Some(end) = kept.get(value_start..).and_then(|v| v.find('"')) {
+                kept.replace_range(at..value_start + end + 1, "");
+            }
+        }
+    }
+    format!(
+        "{}{}{}",
+        text.get(..start).unwrap_or_default(),
+        kept,
+        text.get(start + len..).unwrap_or_default()
+    )
+}
+
+/// Draw the mark as a `size` x `size` PNG. A maskable icon is filled with the tile colour
+/// edge to edge and keeps the mark inside the safe zone.
+pub fn render_png(trees: &IconTrees, size: u32, maskable: bool) -> Result<Vec<u8>, String> {
+    let tree = trees.get(maskable);
+    if size == 0 || size > 4096 {
+        return Err(format!("icon size {size} is out of range"));
+    }
+    let mut pixmap =
+        Pixmap::new(size, size).ok_or_else(|| format!("cannot allocate a {size} px icon"))?;
+    let scale = if maskable {
+        let (r, g, b) = TILE_RGB;
+        pixmap.fill(Color::from_rgba8(r, g, b, 255));
+        MASKABLE_SCALE
     } else {
-        pixmap.fill(Color::TRANSPARENT);
-        let card_xform = scale_from_512(size, 1.0);
-        if let Some(card) = rounded_rect_path(20.0, 20.0, 472.0, 472.0, 96.0) {
-            fill_path(&mut pixmap, &card, bg_dark(), card_xform);
-            stroke_path(
-                &mut pixmap,
-                &card,
-                card_border(),
-                8.0,
-                LineCap::Round,
-                LineJoin::Round,
-                card_xform,
-            );
-        }
+        1.0
+    };
+    let view = tree.size();
+    let longest = view.width().max(view.height());
+    if !longest.is_finite() || longest <= 0.0 {
+        return Err("the icon SVG has no size".to_owned());
     }
-
-    let emblem_scale = if maskable { 0.80 } else { 1.0 };
-    let xform = scale_from_512(size, emblem_scale);
-
-    // Subtle schematic grid dots.
-    const GRID_COORDS: &[(f32, f32)] = &[
-        (128.0, 128.0),
-        (256.0, 128.0),
-        (384.0, 128.0),
-        (128.0, 256.0),
-        (384.0, 256.0),
-        (128.0, 384.0),
-        (256.0, 384.0),
-        (384.0, 384.0),
-    ];
-    for &(cx, cy) in GRID_COORDS {
-        if let Some(dot) = PathBuilder::from_circle(cx, cy, 6.0) {
-            fill_path(&mut pixmap, &dot, grid_dot(), xform);
-        }
-    }
-
-    // Orthogonal Manhattan traces.
-    let mut trace_pb = PathBuilder::new();
-    trace_pb.move_to(116.0, 256.0);
-    trace_pb.line_to(220.0, 256.0);
-    trace_pb.move_to(220.0, 256.0);
-    trace_pb.line_to(220.0, 152.0);
-    trace_pb.line_to(388.0, 152.0);
-    trace_pb.move_to(220.0, 256.0);
-    trace_pb.line_to(220.0, 360.0);
-    trace_pb.line_to(388.0, 360.0);
-    if let Some(traces) = trace_pb.finish() {
-        stroke_path(
-            &mut pixmap,
-            &traces,
-            wire_amber(),
-            24.0,
-            LineCap::Round,
-            LineJoin::Round,
-            xform,
-        );
-    }
-
-    // Schematic diamond bridge accent on upper branch.
-    let mut diamond_pb = PathBuilder::new();
-    diamond_pb.move_to(304.0, 118.0);
-    diamond_pb.line_to(338.0, 152.0);
-    diamond_pb.line_to(304.0, 186.0);
-    diamond_pb.line_to(270.0, 152.0);
-    diamond_pb.close();
-    if let Some(diamond) = diamond_pb.finish() {
-        fill_path(&mut pixmap, &diamond, bg_dark(), xform);
-        stroke_path(
-            &mut pixmap,
-            &diamond,
-            wire_amber(),
-            16.0,
-            LineCap::Round,
-            LineJoin::Round,
-            xform,
-        );
-    }
-
-    // Terminal pin pads.
-    for &(rx, ry) in &[(96.0, 236.0), (368.0, 132.0), (368.0, 340.0)] {
-        if let Some(pad) = rounded_rect_path(rx, ry, 40.0, 40.0, 8.0) {
-            fill_path(&mut pixmap, &pad, pin_gold(), xform);
-            stroke_path(
-                &mut pixmap,
-                &pad,
-                bg_dark(),
-                8.0,
-                LineCap::Round,
-                LineJoin::Round,
-                xform,
-            );
-        }
-    }
-
-    // Cyan central junction node with dark inner ring.
-    if let Some(outer) = PathBuilder::from_circle(220.0, 256.0, 34.0) {
-        fill_path(&mut pixmap, &outer, node_cyan(), xform);
-    }
-    if let Some(inner) = PathBuilder::from_circle(220.0, 256.0, 14.0) {
-        fill_path(&mut pixmap, &inner, bg_dark(), xform);
-    }
-
+    let side = size as f32 * scale;
+    let factor = side / longest;
+    let dx = (size as f32 - view.width() * factor) * 0.5;
+    let dy = (size as f32 - view.height() * factor) * 0.5;
+    resvg::render(
+        tree,
+        Transform::from_row(factor, 0.0, 0.0, factor, dx, dy),
+        &mut pixmap.as_mut(),
+    );
     pixmap
         .encode_png()
-        .map_err(|err| format!("failed to encode PNG icon: {err}"))
+        .map_err(|e| format!("cannot encode a {size} px icon: {e}"))
 }
 
-/// Copy `source_svg` and generate all [`PWA_ICON_SPECS`] PNGs inside `icons_dir`.
+/// Copy the SVG and write the PWA PNGs into `icons_dir` (used by `cargo xtask web`).
 pub fn stage_icons(source_svg: &Path, icons_dir: &Path) -> Result<Vec<PathBuf>, String> {
+    let trees = load_svg(source_svg)?;
     fs::create_dir_all(icons_dir)
         .map_err(|err| format!("failed to create `{}`: {err}", icons_dir.display()))?;
 
@@ -205,68 +198,146 @@ pub fn stage_icons(source_svg: &Path, icons_dir: &Path) -> Result<Vec<PathBuf>, 
 
     let mut written = vec![svg_dest];
     for spec in PWA_ICON_SPECS {
-        let png_bytes = render_icon_png(spec.size, spec.maskable)?;
+        let png_bytes = render_png(&trees, spec.size, spec.maskable)?;
         let out_path = icons_dir.join(spec.filename);
-        fs::write(&out_path, &png_bytes)
-            .map_err(|err| format!("failed to write `{}`: {err}", out_path.display()))?;
+        write(&out_path, &png_bytes)?;
         written.push(out_path);
     }
     Ok(written)
 }
 
-fn scale_from_512(size: u32, inner_scale: f32) -> Transform {
-    let base = size as f32 / 512.0;
-    let factor = base * inner_scale;
-    let margin = (size as f32 * (1.0 - inner_scale)) * 0.5;
-    Transform::from_row(factor, 0.0, 0.0, factor, margin, margin)
+/// Write the installers' icons into `out_dir`: `icon-<size>.png`, `icon.ico` and
+/// `icon.icns`.
+pub fn write_package_icons(trees: &IconTrees, out_dir: &Path) -> Result<Vec<PathBuf>, String> {
+    fs::create_dir_all(out_dir)
+        .map_err(|err| format!("failed to create `{}`: {err}", out_dir.display()))?;
+    let mut written = Vec::new();
+    for &size in PACKAGE_PNG_SIZES {
+        let path = out_dir.join(format!("icon-{size}.png"));
+        write(&path, &render_png(trees, size, false)?)?;
+        written.push(path);
+    }
+    let ico: Vec<(u32, Vec<u8>)> = ICO_SIZES
+        .iter()
+        .map(|&s| render_png(trees, s, false).map(|png| (s, png)))
+        .collect::<Result<_, _>>()?;
+    let path = out_dir.join("icon.ico");
+    write(&path, &ico_bytes(&ico)?)?;
+    written.push(path);
+
+    let icns: Vec<(&[u8; 4], Vec<u8>)> = ICNS_ENTRIES
+        .iter()
+        .map(|&(code, s)| render_png(trees, s, false).map(|png| (code, png)))
+        .collect::<Result<_, _>>()?;
+    let path = out_dir.join("icon.icns");
+    write(&path, &icns_bytes(&icns)?)?;
+    written.push(path);
+    Ok(written)
 }
 
-fn fill_path(pixmap: &mut Pixmap, path: &SkiaPath, color: Color, transform: Transform) {
-    let mut paint = Paint::default();
-    paint.set_color(color);
-    paint.anti_alias = true;
-    pixmap.fill_path(path, &paint, FillRule::Winding, transform, None);
+/// An `.ico` file holding PNG images (read by Windows Vista and later).
+fn ico_bytes(images: &[(u32, Vec<u8>)]) -> Result<Vec<u8>, String> {
+    let count = u16::try_from(images.len()).map_err(|_| "too many ICO images".to_owned())?;
+    let mut out = Vec::new();
+    out.extend_from_slice(&0u16.to_le_bytes()); // reserved
+    out.extend_from_slice(&1u16.to_le_bytes()); // type: icon
+    out.extend_from_slice(&count.to_le_bytes());
+    let mut offset = 6 + 16 * images.len();
+    for (size, png) in images {
+        // 256 is written as 0 in the one-byte width and height.
+        let side = u8::try_from(*size).unwrap_or(0);
+        let len = u32::try_from(png.len()).map_err(|_| "ICO image too large".to_owned())?;
+        let at = u32::try_from(offset).map_err(|_| "ICO file too large".to_owned())?;
+        out.extend_from_slice(&[side, side, 0, 0]);
+        out.extend_from_slice(&1u16.to_le_bytes()); // colour planes
+        out.extend_from_slice(&32u16.to_le_bytes()); // bits per pixel
+        out.extend_from_slice(&len.to_le_bytes());
+        out.extend_from_slice(&at.to_le_bytes());
+        offset += png.len();
+    }
+    for (_, png) in images {
+        out.extend_from_slice(png);
+    }
+    Ok(out)
 }
 
-fn stroke_path(
-    pixmap: &mut Pixmap,
-    path: &SkiaPath,
-    color: Color,
-    width: f32,
-    line_cap: LineCap,
-    line_join: LineJoin,
-    transform: Transform,
-) {
-    let mut paint = Paint::default();
-    paint.set_color(color);
-    paint.anti_alias = true;
-    let stroke = Stroke {
-        width,
-        line_cap,
-        line_join,
-        ..Stroke::default()
-    };
-    pixmap.stroke_path(path, &paint, &stroke, transform, None);
+/// An `.icns` file holding PNG images, one entry per type code.
+fn icns_bytes(entries: &[(&[u8; 4], Vec<u8>)]) -> Result<Vec<u8>, String> {
+    let mut body = Vec::new();
+    for (code, png) in entries {
+        let len = u32::try_from(png.len() + 8).map_err(|_| "ICNS image too large".to_owned())?;
+        body.extend_from_slice(*code);
+        body.extend_from_slice(&len.to_be_bytes());
+        body.extend_from_slice(png);
+    }
+    let total = u32::try_from(body.len() + 8).map_err(|_| "ICNS file too large".to_owned())?;
+    let mut out = Vec::with_capacity(body.len() + 8);
+    out.extend_from_slice(b"icns");
+    out.extend_from_slice(&total.to_be_bytes());
+    out.extend_from_slice(&body);
+    Ok(out)
 }
 
-fn rounded_rect_path(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<SkiaPath> {
-    let r = r.min(w * 0.5).min(h * 0.5);
-    let x1 = x + w;
-    let y1 = y + h;
-    // Approximate a quarter circle with cubic Bezier kappa = 0.55228475.
-    let c = r * 0.552_284_8;
-    let mut pb = PathBuilder::new();
-    pb.move_to(x + r, y);
-    pb.line_to(x1 - r, y);
-    pb.cubic_to(x1 - r + c, y, x1, y + r - c, x1, y + r);
-    pb.line_to(x1, y1 - r);
-    pb.cubic_to(x1, y1 - r + c, x1 - r + c, y1, x1 - r, y1);
-    pb.line_to(x + r, y1);
-    pb.cubic_to(x + r - c, y1, x, y1 - r + c, x, y1 - r);
-    pb.line_to(x, y + r);
-    pb.cubic_to(x, y + r - c, x + r - c, y, x + r, y);
-    pb.close();
-    pb.finish()
+fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    fs::write(path, bytes).map_err(|err| format!("failed to write `{}`: {err}", path.display()))
+}
+
+/// `cargo xtask icons [--svg <file>] [--window <png>] [--out <dir>]`: write the desktop
+/// window icon and the installers' icons from the brand SVG.
+pub fn run_icons(args: &[String]) -> ExitCode {
+    match icons_command(args) {
+        Ok(written) => {
+            for path in written {
+                println!("wrote {}", path.display());
+            }
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            eprintln!("xtask icons error: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn icons_command(args: &[String]) -> Result<Vec<PathBuf>, String> {
+    let mut svg = PathBuf::from(BRAND_SVG);
+    let mut window = Some(PathBuf::from(WINDOW_ICON));
+    let mut out = PathBuf::from(DEFAULT_PACKAGE_ICON_DIR);
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        let mut value = || {
+            iter.next()
+                .map(PathBuf::from)
+                .ok_or_else(|| format!("missing value after `{arg}`"))
+        };
+        match arg.as_str() {
+            "--svg" => svg = value()?,
+            "--window" => window = Some(value()?),
+            "--no-window" => window = None,
+            "--out" => out = value()?,
+            "-h" | "--help" => {
+                println!(
+                    "cargo xtask icons [--svg <file>] [--window <png> | --no-window] [--out <dir>]\n\n\
+                     Draws the desktop window icon (default {WINDOW_ICON}) and the installers'\n\
+                     icons (default {DEFAULT_PACKAGE_ICON_DIR}) from the brand SVG (default {BRAND_SVG})."
+                );
+                return Ok(Vec::new());
+            }
+            other => return Err(format!("unknown argument `{other}`")),
+        }
+    }
+    let trees = load_svg(&svg)?;
+    let mut written = Vec::new();
+    if let Some(window) = window {
+        if let Some(dir) = window.parent().filter(|d| !d.as_os_str().is_empty()) {
+            fs::create_dir_all(dir)
+                .map_err(|err| format!("failed to create `{}`: {err}", dir.display()))?;
+        }
+        write(&window, &render_png(&trees, 256, false)?)?;
+        written.push(window);
+    }
+    written.extend(write_package_icons(&trees, &out)?);
+    Ok(written)
 }
 
 #[cfg(test)]
@@ -275,24 +346,76 @@ mod tests {
 
     const PNG_SIGNATURE: [u8; 8] = [137, 80, 78, 71, 13, 10, 26, 10];
 
+    fn brand_tree() -> Result<IconTrees, String> {
+        load_svg(
+            &Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("..")
+                .join(BRAND_SVG),
+        )
+    }
+
+    fn png_size(png: &[u8]) -> Option<(u32, u32)> {
+        let w = png.get(16..20)?.try_into().ok().map(u32::from_be_bytes)?;
+        let h = png.get(20..24)?.try_into().ok().map(u32::from_be_bytes)?;
+        Some((w, h))
+    }
+
     #[test]
     fn all_pwa_icon_specs_render_valid_deterministic_pngs() -> Result<(), String> {
+        let trees = brand_tree()?;
         for spec in PWA_ICON_SPECS {
-            let first = render_icon_png(spec.size, spec.maskable)?;
-            let second = render_icon_png(spec.size, spec.maskable)?;
+            let first = render_png(&trees, spec.size, spec.maskable)?;
+            let second = render_png(&trees, spec.size, spec.maskable)?;
             assert_eq!(
                 first, second,
                 "icon {} must be deterministic",
                 spec.filename
             );
-            assert!(first.len() >= 24, "PNG header too short");
-            assert_eq!(&first[..8], &PNG_SIGNATURE);
-
-            let width = u32::from_be_bytes([first[16], first[17], first[18], first[19]]);
-            let height = u32::from_be_bytes([first[20], first[21], first[22], first[23]]);
-            assert_eq!(width, spec.size);
-            assert_eq!(height, spec.size);
+            assert_eq!(first.get(..8), Some(&PNG_SIGNATURE[..]));
+            assert_eq!(png_size(&first), Some((spec.size, spec.size)));
         }
+        Ok(())
+    }
+
+    /// The installers read these files as Windows and macOS do: the directory of an `.ico`
+    /// and the entries of an `.icns` must point at whole PNGs of the stated sizes.
+    #[test]
+    fn ico_and_icns_hold_every_size_as_a_png() -> Result<(), String> {
+        let trees = brand_tree()?;
+        let dir = std::env::temp_dir().join(format!("ferroschem_icons_{}", std::process::id()));
+        write_package_icons(&trees, &dir)?;
+
+        let ico = fs::read(dir.join("icon.ico")).map_err(|e| e.to_string())?;
+        assert_eq!(ico.get(..4), Some(&[0u8, 0, 1, 0][..]));
+        assert_eq!(
+            ico.get(4..6),
+            Some(&(ICO_SIZES.len() as u16).to_le_bytes()[..])
+        );
+        for (i, &size) in ICO_SIZES.iter().enumerate() {
+            let entry = ico.get(6 + 16 * i..6 + 16 * (i + 1)).ok_or("short ICO")?;
+            let len = u32::from_le_bytes([entry[8], entry[9], entry[10], entry[11]]) as usize;
+            let at = u32::from_le_bytes([entry[12], entry[13], entry[14], entry[15]]) as usize;
+            let png = ico.get(at..at + len).ok_or("ICO entry out of range")?;
+            assert_eq!(png_size(png), Some((size, size)));
+        }
+
+        let icns = fs::read(dir.join("icon.icns")).map_err(|e| e.to_string())?;
+        assert_eq!(icns.get(..4), Some(&b"icns"[..]));
+        let total = u32::from_be_bytes([icns[4], icns[5], icns[6], icns[7]]) as usize;
+        assert_eq!(total, icns.len());
+        let mut at = 8;
+        for &(code, size) in ICNS_ENTRIES {
+            assert_eq!(icns.get(at..at + 4), Some(&code[..]));
+            let len = icns.get(at + 4..at + 8).ok_or("short ICNS")?;
+            let len = u32::from_be_bytes([len[0], len[1], len[2], len[3]]) as usize;
+            let png = icns
+                .get(at + 8..at + len)
+                .ok_or("ICNS entry out of range")?;
+            assert_eq!(png_size(png), Some((size, size)));
+            at += len;
+        }
+        assert_eq!(at, icns.len());
+        let _ = fs::remove_dir_all(&dir);
         Ok(())
     }
 }

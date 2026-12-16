@@ -53,9 +53,10 @@ fn main() -> ExitCode {
         Some("ui-components") => ui_guard::run_ui_guard(),
         Some("web") => web::run_web(args.get(2..).unwrap_or(&[])),
         Some("ngspice-wasm") => ngspice_wasm::run_ngspice_wasm(args.get(2..).unwrap_or(&[])),
+        Some("icons") => icons::run_icons(args.get(2..).unwrap_or(&[])),
         _ => {
             eprintln!(
-                "usage: cargo xtask <layers|brand-check|ui-components|web|ngspice-wasm> [options]"
+                "usage: cargo xtask <layers|brand-check|ui-components|web|ngspice-wasm|icons> [options]"
             );
             ExitCode::FAILURE
         }

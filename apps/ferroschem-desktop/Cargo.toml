@@ -40,3 +40,32 @@ keyring = { version = "3", features = ["linux-native"] }
 
 [lints]
 workspace = true
+
+# Installers, built by `cargo packager` in `.github/workflows/release.yml` (ADR 0032). The
+# icons come from `cargo xtask icons`; the binaries are built before packaging, for the
+# runner's target. The CLI ships in the same installer as the desktop app.
+[package.metadata.packager]
+product-name = "FerroSchem"
+identifier = "org.ferroeda.ferroschem"
+description = "Schematic capture and netlisting, compatible with xschem"
+homepage = "https://ferroeda.org"
+publisher = "FerroEDA"
+category = "DeveloperTool"
+icons = [
+  "../../target/icons/icon.icns",
+  "../../target/icons/icon.ico",
+  "../../target/icons/icon-32.png",
+  "../../target/icons/icon-128.png",
+  "../../target/icons/icon-256.png",
+  "../../target/icons/icon-512.png",
+]
+binaries = [
+  { path = "ferroschem-desktop", main = true },
+  { path = "ferroschem-cli" },
+]
+
+[package.metadata.packager.macos]
+minimum-system-version = "11.0"
+
+[package.metadata.packager.deb]
+depends = ["libgtk-3-0", "libxkbcommon-x11-0", "libgl1"]
