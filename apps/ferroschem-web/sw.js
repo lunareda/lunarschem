@@ -16,19 +16,30 @@ const PRECACHE_URLS = [
   "./icons/icon-maskable-512.png",
   "./icons/apple-touch-icon-180.png",
   "./pkg/ferroschem_web.js",
-  "./pkg/ferroschem_web_bg.wasm",
   "./sim/ngspice_worker.js",
   "./sim/ngspice.js",
-  "./sim/ngspice.wasm",
-  "./sim/codemodels/codemodels.json",
-  "./sim/codemodels/spice2poly.cm",
-  "./sim/codemodels/digital.cm",
-  "./sim/codemodels/analog.cm",
-  "./sim/codemodels/xtradev.cm",
-  "./sim/codemodels/xtraevt.cm",
-  "./sim/codemodels/table.cm",
-  "./sim/codemodels/tlines.cm",
 ];
+
+// Large assets are NOT fetched at install: the page requests them itself and
+// `cacheFirstAsset` caches them on first successful load. Precaching them here
+// doubled a ~20 MB download that raced the page's own request, and a dropped
+// transfer on mobile surfaced as "FetchEvent.respondWith received an error".
+// (`pkg/ferroschem_web_bg.wasm`, `sim/ngspice.wasm`, `sim/codemodels/*`.)
+
+const FETCH_ATTEMPTS = 3;
+
+async function fetchWithRetry(request) {
+  let lastError;
+  for (let attempt = 0; attempt < FETCH_ATTEMPTS; attempt += 1) {
+    try {
+      return await fetch(request);
+    } catch (err) {
+      lastError = err;
+      await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)));
+    }
+  }
+  throw lastError;
+}
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -127,9 +138,10 @@ async function cacheFirstAsset(request) {
     return cached;
   }
 
-  const response = await fetch(request);
+  const response = await fetchWithRetry(request);
   if (response && response.ok && response.type === "basic") {
-    await cache.put(request, response.clone());
+    // Cache best-effort; never fail the page's request because of a cache write.
+    cache.put(request, response.clone()).catch(() => {});
   }
   return response;
 }

@@ -216,6 +216,16 @@ fn maybe_run_wasm_opt(wasm_bg_path: &Path) -> Result<(), String> {
 
     let status = Command::new("wasm-opt")
         .arg("-Os")
+        .args([
+            "--enable-bulk-memory",
+            "--enable-nontrapping-float-to-int",
+            "--enable-sign-ext",
+            "--enable-mutable-globals",
+            "--enable-multivalue",
+            "--enable-reference-types",
+        ])
+        .arg("--strip-debug")
+        .arg("--strip-producers")
         .arg(wasm_bg_path)
         .arg("-o")
         .arg(wasm_bg_path)
