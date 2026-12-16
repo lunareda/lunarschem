@@ -605,3 +605,34 @@ fn quick_open_renders_as_a_phone_sheet_above_the_keyboard() -> Result<(), String
     )));
     Ok(())
 }
+
+#[test]
+fn phone_quick_parts_and_shortcuts_sheet_fit_and_work() -> Result<(), String> {
+    let mut phone = Screen::new(W, H)?;
+    phone.frames(2);
+
+    // Part picker shows Quick Parts strip and 1-tap arms placement.
+    phone.tap("phone.dock.part")?;
+    assert!(phone.has("picker.quick.vsource"));
+    assert!(phone.has("picker.quick.nmos"));
+    phone.tap("picker.quick.vsource")?;
+    assert_eq!(phone.app.active_tool, ActiveTool::Place);
+    assert_eq!(phone.app.place_tool.symbol, "devices/vsource.sym");
+    assert!(!phone.app.component_picker.open);
+
+    // More -> Keyboard Shortcuts opens the phone shortcuts sheet clear of keyboard_inset.
+    phone.tap("top.more")?;
+    phone.tap("top.more.shortcuts")?;
+    phone.app.keyboard_inset = 260.0;
+    phone.frames(3);
+    let sheet = phone
+        .rect("shortcuts.overlay")
+        .ok_or("missing phone shortcuts sheet")?;
+    assert!(
+        sheet.bottom() <= H - 260.0 + 0.5,
+        "shortcuts sheet overlaps keyboard: {sheet:?}"
+    );
+    phone.tap("shortcuts.close")?;
+    assert!(!phone.app.shortcuts_overlay_open);
+    Ok(())
+}

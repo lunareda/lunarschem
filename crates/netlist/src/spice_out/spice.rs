@@ -1082,9 +1082,25 @@ fn expand_signal_list(raw: &str) -> Vec<String> {
 }
 
 fn normalize_model_key(text: &str) -> String {
-    text.split_whitespace()
-        .take(2)
-        .collect::<Vec<_>>()
-        .join("")
-        .to_ascii_lowercase()
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('*') {
+            continue;
+        }
+        let mut words = trimmed.split_whitespace();
+        let Some(first) = words.next() else {
+            continue;
+        };
+        if first.eq_ignore_ascii_case(".model")
+            && let Some(name) = words.next()
+        {
+            return format!(".model {}", name.to_ascii_lowercase());
+        }
+        return std::iter::once(first)
+            .chain(words.take(1))
+            .collect::<Vec<_>>()
+            .join("")
+            .to_ascii_lowercase();
+    }
+    text.trim().to_ascii_lowercase()
 }

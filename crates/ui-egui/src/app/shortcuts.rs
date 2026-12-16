@@ -224,6 +224,20 @@ impl FerroSchemUi {
             return;
         }
 
+        if self.view == AppView::Workspace
+            && (keys.plain(Key::Questionmark) || keys.shifted(Key::Slash))
+        {
+            self.shortcuts_overlay_open = !self.shortcuts_overlay_open;
+            if self.shortcuts_overlay_open {
+                self.command_palette_open = false;
+                self.workspace_ui.quick_open.open = false;
+            }
+            return;
+        }
+        if self.shortcuts_overlay_open {
+            return;
+        }
+
         if keys.command(Key::N).is_some() {
             self.open_new_tab();
             return;
@@ -286,8 +300,14 @@ impl FerroSchemUi {
                 return;
             }
         }
-        // The schematic is hidden behind a panel tab: nothing below may edit it.
-        if panel_tab.is_none() && self.canvas_command_keys(ctx, &keys) {
+        // The schematic is hidden behind a panel tab or blocked by an open overlay: nothing below may edit it.
+        if panel_tab.is_none()
+            && !self.command_palette_open
+            && !self.component_picker.open
+            && !self.workspace_ui.quick_open.open
+            && !self.preferences_open
+            && self.canvas_command_keys(ctx, &keys)
+        {
             return;
         }
 
@@ -319,6 +339,13 @@ impl FerroSchemUi {
             if keys.plain(Key::S) {
                 self.toggle_command_palette();
             }
+            return;
+        }
+        if self.command_palette_open
+            || self.component_picker.open
+            || self.workspace_ui.quick_open.open
+            || self.preferences_open
+        {
             return;
         }
         self.canvas_keys(&keys);
@@ -403,6 +430,12 @@ impl FerroSchemUi {
             let _ = self.begin_paste(pasted.as_deref());
         } else if keys.command(Key::D).is_some() && selected {
             let _ = self.duplicate_selection();
+        } else if keys.command(Key::R).is_some() {
+            ctx.input_mut(|i| {
+                i.consume_key(Modifiers::COMMAND, Key::R);
+                i.consume_key(Modifiers::CTRL, Key::R);
+            });
+            self.rotate_active_op_or_selection(1);
         } else if keys.command(Key::F).is_some() {
             self.open_find_replace(false);
         } else if keys.command(Key::H).is_some() {
@@ -427,12 +460,13 @@ impl FerroSchemUi {
 
     /// Single keys of the canvas tools.
     fn canvas_keys(&mut self, keys: &Presses) {
+        let is_schematic = self.session.document.as_schematic().is_some();
         let fit = keys.unshifted(Key::F);
         let flip_shift_f = keys.shifted(Key::F);
         let wire = keys.unshifted(Key::W);
         let highlight = keys.unshifted(Key::K);
         let clear_highlights = keys.shifted(Key::K);
-        let grid = keys.plain(Key::G);
+        let grid = keys.shifted(Key::G);
         let grid_finer = keys.typed(Key::OpenBracket);
         let grid_coarser = keys.typed(Key::CloseBracket);
         let zoom_in = keys.plain(Key::Plus) || keys.plain(Key::Equals);
@@ -440,18 +474,49 @@ impl FerroSchemUi {
         let search = keys.plain(Key::S);
         let add_comp = keys.plain(Key::A);
         let box_select = keys.plain(Key::B);
-        let place = keys.plain(Key::I);
-        let probe = keys.plain(Key::P);
-        let draw_line = keys.plain(Key::L);
+        let place = keys.plain(Key::I) && !keys.shifted(Key::I);
+        let probe = keys.plain(Key::P) && !keys.shifted(Key::P);
+        let draw_line = keys.shifted(Key::L) || (!is_schematic && keys.unshifted(Key::L));
         let draw_text = keys.plain(Key::T);
         let modal_move = keys.plain(Key::M);
         let run_sim = keys.plain(Key::F5);
         let space = keys.plain(Key::Space);
-        let rot = keys.plain(Key::R);
+        let rot_shift = keys.shifted(Key::R);
         let flip_x = keys.plain(Key::X);
         let flip_y = keys.plain(Key::Y);
         let backspace = keys.any(Key::Backspace);
         let del = keys.any(Key::Delete);
+
+        if is_schematic {
+            let quick_part = if keys.unshifted(Key::R) {
+                Some("devices/res.sym")
+            } else if keys.unshifted(Key::C) {
+                Some("devices/capa.sym")
+            } else if keys.unshifted(Key::L) {
+                Some("devices/ind.sym")
+            } else if keys.unshifted(Key::D) {
+                Some("devices/diode.sym")
+            } else if keys.unshifted(Key::V) {
+                Some("devices/vsource.sym")
+            } else if keys.unshifted(Key::G) {
+                Some("devices/gnd.sym")
+            } else if keys.unshifted(Key::N) {
+                Some("devices/lab_pin.sym")
+            } else if keys.shifted(Key::N) {
+                Some("devices/nmos.sym")
+            } else if keys.shifted(Key::P) {
+                Some("devices/pmos.sym")
+            } else if keys.shifted(Key::V) {
+                Some("devices/vdd.sym")
+            } else if keys.shifted(Key::I) {
+                Some("devices/isource.sym")
+            } else {
+                None
+            };
+            if let Some(sym) = quick_part {
+                self.arm_quick_place(sym);
+            }
+        }
 
         if search {
             self.toggle_command_palette();
@@ -484,9 +549,16 @@ impl FerroSchemUi {
         if run_sim {
             self.trigger_run_sim();
         }
-        if space && self.active_tool == ActiveTool::Wire {
-            self.wire_draw.elbow = self.wire_draw.elbow.toggle();
-            self.wire_draw.elbow_locked = true;
+        if space {
+            if self.active_tool == ActiveTool::Wire {
+                self.wire_draw.elbow = self.wire_draw.elbow.toggle();
+                self.wire_draw.elbow_locked = true;
+            } else if matches!(
+                self.active_tool,
+                ActiveTool::Place | ActiveTool::Move | ActiveTool::Paste
+            ) {
+                self.rotate_active_op_or_selection(1);
+            }
         }
         if fit {
             self.fit_to_view();
@@ -515,7 +587,7 @@ impl FerroSchemUi {
         if zoom_out {
             self.zoom_center(0.8);
         }
-        if rot {
+        if rot_shift {
             self.rotate_active_op_or_selection(1);
         }
         if flip_x || flip_shift_f {
@@ -526,6 +598,37 @@ impl FerroSchemUi {
         }
         if (del || backspace) && !self.session.selection.is_empty() {
             let _ = self.delete_selection();
+        }
+        if self.toolbar_menu.open.is_none() {
+            if keys.unshifted(Key::Enter)
+                && self.active_tool != ActiveTool::DrawPolygon
+                && (self.session.selection.instances.len() == 1
+                    || self.session.selection.wires.len() == 1)
+                && self.session.selection.len() == 1
+            {
+                self.open_panel(PanelId::Inspector);
+                self.focus_inspector_primary_prop = true;
+            }
+
+            let arrow_dir = if let Some(s) = keys.bare(Key::ArrowLeft) {
+                Some((-1.0_f64, 0.0_f64, s))
+            } else if let Some(s) = keys.bare(Key::ArrowRight) {
+                Some((1.0_f64, 0.0_f64, s))
+            } else if let Some(s) = keys.bare(Key::ArrowUp) {
+                Some((0.0_f64, -1.0_f64, s))
+            } else {
+                keys.bare(Key::ArrowDown).map(|s| (0.0_f64, 1.0_f64, s))
+            };
+            if let Some((ax, ay, shift)) = arrow_dir {
+                if !shift && !self.session.selection.is_empty() {
+                    let step = self.grid_spacing;
+                    self.nudge_selection(ax * step, ay * step);
+                } else {
+                    const PAN_STEP_PX: f64 = 60.0;
+                    self.camera.offset.x -= ax * PAN_STEP_PX;
+                    self.camera.offset.y -= ay * PAN_STEP_PX;
+                }
+            }
         }
     }
 }

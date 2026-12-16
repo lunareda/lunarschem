@@ -231,3 +231,47 @@ fn rejects_unbounded_control_loops_and_bridge_control_loops() {
         Err(SimError::UnsafeDeck(_))
     ));
 }
+
+#[test]
+fn prepare_deck_injects_builtin_generic_models_only_when_missing_and_referenced()
+-> Result<(), SimError> {
+    let inv = "\
+** sch_path: inverter.sch
+Vdd vdd 0 3.3
+Vin in 0 3.3
+M1 out in 0 0 NMOS w=10u l=1u m=1
+M2 out in vdd vdd PMOS w=20u l=1u m=1
+.op
+.end
+";
+    let prepared = prepare_deck(inv, &AnalysisConfig::default())?;
+    assert!(
+        prepared.deck.contains(".model NMOS NMOS("),
+        "{}",
+        prepared.deck
+    );
+    assert!(
+        prepared.deck.contains(".model PMOS PMOS("),
+        "{}",
+        prepared.deck
+    );
+    assert!(!prepared.deck.contains(".model D "), "{}", prepared.deck);
+    assert!(
+        prepared
+            .diagnostics
+            .iter()
+            .any(|d| d.severity == "info" && d.message.contains("NMOS"))
+    );
+
+    // User-defined `.model NMOS` suppresses injection for NMOS while keeping PMOS.
+    let partial_override = format!("{inv}.model NMOS NMOS(level=1 vto=0.5 kp=300u)\n");
+    let overridden = prepare_deck(&partial_override, &AnalysisConfig::default())?;
+    assert_eq!(overridden.deck.matches(".model NMOS").count(), 1);
+    assert_eq!(overridden.deck.matches(".model PMOS").count(), 1);
+
+    // Unknown custom model names are never fabricated.
+    let unknown = "* unknown\nM1 out in 0 0 my_typo_mos w=10u l=1u\n.op\n.end\n";
+    let unk_prepared = prepare_deck(unknown, &AnalysisConfig::default())?;
+    assert!(!unk_prepared.deck.contains(".model "));
+    Ok(())
+}

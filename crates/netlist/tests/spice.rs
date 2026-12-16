@@ -734,3 +734,40 @@ fn detects_cycles_back_to_top_sheet() -> Result<(), NetlistError> {
     ));
     Ok(())
 }
+
+#[test]
+fn deduplicates_board_model_wrapped_device_models_by_model_name() -> Result<(), NetlistError> {
+    let mut lib = MemoryLibrary::new();
+    let mut n_sym = two_pin_sym("nmos", "@name @pinlist @model", "name=M1 model=MOD_N");
+    n_sym.props.set(
+        "device_model",
+        "* ferroschem:board-model:begin\n.model MOD_N VDMOS(VTO=1.8)\n* ferroschem:board-model:end",
+    );
+    let mut p_sym = two_pin_sym("pmos", "@name @pinlist @model", "name=M1 model=MOD_P");
+    p_sym.props.set(
+        "device_model",
+        "* ferroschem:board-model:begin\n.model MOD_P VDMOS(pchan VTO=-1.6)\n* ferroschem:board-model:end",
+    );
+    lib.insert_symbol("n.sym", n_sym);
+    lib.insert_symbol("p.sym", p_sym);
+
+    let mut sch = Schematic::default();
+    sch.instances
+        .push(make_inst("n.sym", Point::new(0.0, 0.0), &[("name", "M1")]));
+    sch.instances
+        .push(make_inst("n.sym", Point::new(40.0, 0.0), &[("name", "M2")]));
+    sch.instances
+        .push(make_inst("p.sym", Point::new(80.0, 0.0), &[("name", "M3")]));
+
+    let res = generate_spice(
+        &sch,
+        &lib,
+        &SpiceOptions {
+            top_name: "top.sch".into(),
+            ..SpiceOptions::default()
+        },
+    )?;
+    assert_eq!(res.text.matches(".model MOD_N").count(), 1, "{}", res.text);
+    assert_eq!(res.text.matches(".model MOD_P").count(), 1, "{}", res.text);
+    Ok(())
+}

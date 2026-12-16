@@ -93,6 +93,15 @@ pub(super) fn paint(painter: &Painter, rect: Rect, icon: IconId, color: Color32)
             line((3.5, 5.0), (12.5, 5.0));
             poly(&[(6.0, 3.5), (8.0, 1.5), (10.0, 3.5)]);
         }
+        IconId::VSource => {
+            line((8.0, 1.5), (8.0, 3.5));
+            line((8.0, 12.5), (8.0, 14.5));
+            painter.circle_stroke(p(8.0, 8.0), 4.5 * scale, stroke);
+            // + near top inside circle, - near bottom
+            line((6.5, 6.2), (9.5, 6.2));
+            line((8.0, 4.7), (8.0, 7.7));
+            line((6.5, 10.2), (9.5, 10.2));
+        }
         IconId::Port => {
             poly(&[
                 (2.0, 5.0),

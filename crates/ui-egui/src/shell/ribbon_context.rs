@@ -17,7 +17,6 @@ pub(super) fn has_context(ui_state: &FerroSchemUi) -> bool {
     matches!(
         ui_state.active_tool,
         ActiveTool::Wire
-            | ActiveTool::Place
             | ActiveTool::Paste
             | ActiveTool::Move
             | ActiveTool::DrawPin
@@ -49,9 +48,10 @@ pub(super) fn show_context(
             }
             layout.register_rect("ribbon.wire.elbow", response.rect);
         }
-        ActiveTool::Place => show_place_options(ui, ui_state, theme, layout),
         ActiveTool::Paste | ActiveTool::Move => {
-            ui.label(muted("R rotate, X or Y mirror, Esc cancel".to_owned()));
+            ui.label(muted(
+                "Ctrl/Cmd+R or Space rotate, X or Y mirror, Esc cancel".to_owned(),
+            ));
         }
         ActiveTool::DrawPin
         | ActiveTool::DrawLine
@@ -93,51 +93,4 @@ pub(super) fn show_context(
         let response = ui.label(muted(text));
         layout.register_rect("toolbar.context.erc", response.rect);
     }
-}
-
-fn show_place_options(
-    ui: &mut Ui,
-    ui_state: &mut FerroSchemUi,
-    theme: &UiTheme,
-    layout: &mut ShellLayoutSnapshot,
-) {
-    let mut symbols: Vec<String> = ui_state
-        .session
-        .library
-        .symbol_names()
-        .into_iter()
-        .take(5)
-        .map(str::to_owned)
-        .collect();
-    if symbols.is_empty() {
-        symbols = ferroschem_engine::builtin_fundamentals()
-            .entries
-            .iter()
-            .take(5)
-            .map(|e| e.id.clone())
-            .collect();
-    }
-    let current = ui_state.place_tool.symbol.clone();
-    if !current.is_empty() && !symbols.contains(&current) {
-        symbols.insert(0, current);
-    }
-    for sym_key in symbols {
-        let short = sym_key.rsplit('/').next().unwrap_or(sym_key.as_str());
-        let active = ui_state.place_tool.symbol == sym_key;
-        let response = ui.selectable_label(active, short);
-        if response.clicked() {
-            ui_state.place_tool.symbol = sym_key.clone();
-            ui_state.place_tool.prop_overrides.clear();
-        }
-        layout.register_rect(format!("ribbon.place.sym.{sym_key}"), response.rect);
-    }
-    ui.label(
-        RichText::new(format!(
-            "{}°{}",
-            ui_state.place_tool.rot.degrees(),
-            if ui_state.place_tool.flip { " F" } else { "" }
-        ))
-        .small()
-        .color(theme.text_muted),
-    );
 }

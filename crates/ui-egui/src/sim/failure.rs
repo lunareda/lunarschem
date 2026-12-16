@@ -110,6 +110,15 @@ pub(crate) fn failure_summary(raw: &str) -> String {
     if out.is_empty() {
         out = "The simulation failed without a message.".to_owned();
     }
+    let lower_raw = raw.to_ascii_lowercase();
+    if lower_raw.contains("unable to find definition of model")
+        || lower_raw.contains("cannot find model")
+        || lower_raw.contains("unknown model")
+    {
+        out = format!(
+            "{out}\nHint: add a .model/.lib directive, pick a self-contained part from the starter library, or use Edit > Import Model File..."
+        );
+    }
     if out.lines().count() < lines.len() {
         out = format!("{out}\n{FULL_LOG_HINT}");
     }

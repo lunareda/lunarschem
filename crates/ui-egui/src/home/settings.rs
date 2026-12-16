@@ -12,32 +12,11 @@ use crate::style::typography::{
     muted_caption, page_heading, panel_title, section_heading, small_mono_font_id,
 };
 
-/// Categorized & searchable `Keyboard Shortcuts` page.
-pub(crate) fn show_home_shortcuts(
-    ui_state: &mut FerroSchemUi,
-    ui: &mut egui::Ui,
-    theme: &UiTheme,
-    layout: &mut ShellLayoutSnapshot,
-) {
+/// Shared categorized shortcuts table used by both `Home -> Keyboard Shortcuts`
+/// and the in-canvas `?` shortcuts overlay.
+pub(crate) fn shortcut_categories() -> Vec<(&'static str, Vec<(String, &'static str)>)> {
     let mod_key = crate::app::types::primary_mod_label();
     let shift_mod = crate::app::types::shift_mod_label();
-    ui.label(page_heading("Keyboard Shortcuts", theme));
-    ui.label(muted_caption(
-        "Quick reference for schematic capture, symbol drawing, simulation, and scripting.",
-        theme,
-    ));
-    ui.add_space(8.0);
-
-    ui.horizontal_wrapped(|ui| {
-        let search_w = (ui.available_width() - 90.0).clamp(160.0, 320.0);
-        SearchBox::new(&mut ui_state.home_ui.shortcuts_query)
-            .hint("Filter shortcuts (wire, probe, zoom, undo...)")
-            .width(search_w)
-            .show(ui, theme);
-    });
-    ui.add_space(10.0);
-
-    // Toolbar tools come from the tool table, so names and keys match the toolbar.
     let mut categories: Vec<(&'static str, Vec<(String, &'static str)>)> = [
         (ToolMenu::Document, "Toolbar: Schematic and Symbol"),
         (ToolMenu::View, "Toolbar: View"),
@@ -57,17 +36,28 @@ pub(crate) fn show_home_shortcuts(
     .collect();
     categories.extend([
         (
-            "Canvas",
+            "Canvas & Accessibility",
             vec![
+                ("?".to_owned(), "Toggle Keyboard Shortcuts overlay"),
+                (
+                    "Enter".to_owned(),
+                    "Edit primary property of selected part or wire",
+                ),
+                (
+                    "Arrow Keys".to_owned(),
+                    "Nudge selection by 1 grid step (or pan when nothing selected)",
+                ),
+                ("Shift + Arrows".to_owned(), "Pan canvas"),
                 (
                     "Space".to_owned(),
-                    "Flip wire Manhattan elbow (or Pan in Select)",
+                    "Rotate while placing/moving, or flip wire Manhattan elbow",
                 ),
                 (
                     "Esc".to_owned(),
                     "Cancel wire / return to Select / clear selection",
                 ),
                 ("Shift + Click".to_owned(), "Toggle object in selection"),
+                ("Shift+R".to_owned(), "Rotate 90° clockwise (alternate)"),
                 (
                     "Shift+F".to_owned(),
                     "Flip vertical while placing or moving",
@@ -135,6 +125,33 @@ pub(crate) fn show_home_shortcuts(
             ],
         ),
     ]);
+    categories
+}
+
+/// Categorized & searchable `Keyboard Shortcuts` page.
+pub(crate) fn show_home_shortcuts(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut egui::Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+) {
+    ui.label(page_heading("Keyboard Shortcuts", theme));
+    ui.label(muted_caption(
+        "Quick reference for schematic capture, symbol drawing, simulation, and scripting.",
+        theme,
+    ));
+    ui.add_space(8.0);
+
+    ui.horizontal_wrapped(|ui| {
+        let search_w = (ui.available_width() - 90.0).clamp(160.0, 320.0);
+        SearchBox::new(&mut ui_state.home_ui.shortcuts_query)
+            .hint("Filter shortcuts (wire, probe, zoom, undo...)")
+            .width(search_w)
+            .show(ui, theme);
+    });
+    ui.add_space(10.0);
+
+    let categories = shortcut_categories();
 
     let query = ui_state.home_ui.shortcuts_query.trim().to_ascii_lowercase();
     let card_inner_w = (ui.available_width().min(880.0) - 22.0).max(180.0);
@@ -260,7 +277,7 @@ pub(crate) fn show_home_about(ui_state: &mut FerroSchemUi, ui: &mut egui::Ui, th
     });
 }
 
-fn keycap_pill(ui: &mut egui::Ui, key: &str, theme: &UiTheme) {
+pub(crate) fn keycap_pill(ui: &mut egui::Ui, key: &str, theme: &UiTheme) {
     Frame::new()
         .fill(theme.surface_elevated)
         .stroke(Stroke::new(1.0_f32, theme.border_subtle))

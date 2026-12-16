@@ -588,6 +588,15 @@ pub fn prepare_deck(netlist_text: &str, config: &AnalysisConfig) -> Result<Prepa
         }
     };
 
+    let defaults_added = append_builtin_generic_models(
+        &body_lines,
+        !needs_title,
+        config.custom_directives.as_deref(),
+        &mut out,
+        &mut diagnostics,
+    );
+    let _ = defaults_added;
+
     out.push_str(".end\n");
     validate_deck_safety(&out)?;
     diagnostics.extend(validate_deck_behavioral_safety_and_lines(&out)?);
@@ -597,6 +606,165 @@ pub fn prepare_deck(netlist_text: &str, config: &AnalysisConfig) -> Result<Prepa
         analysis_summary,
         diagnostics,
     })
+}
+
+struct GenericDefaultModel {
+    name: &'static str,
+    card: &'static str,
+}
+
+const GENERIC_DEFAULT_MODELS: &[GenericDefaultModel] = &[
+    GenericDefaultModel {
+        name: "NMOS",
+        card: ".model NMOS NMOS(LEVEL=1 VTO=0.7 KP=200u GAMMA=0.4 PHI=0.6 LAMBDA=0.02 CBD=5f CBS=5f CGSO=2f CGDO=2f)",
+    },
+    GenericDefaultModel {
+        name: "PMOS",
+        card: ".model PMOS PMOS(LEVEL=1 VTO=-0.7 KP=100u GAMMA=0.4 PHI=0.6 LAMBDA=0.02 CBD=5f CBS=5f CGSO=2f CGDO=2f)",
+    },
+    GenericDefaultModel {
+        name: "D",
+        card: ".model D D(IS=1e-14 RS=1 N=1 CJO=2p)",
+    },
+    GenericDefaultModel {
+        name: "NPN",
+        card: ".model NPN NPN(IS=1e-14 BF=100 VAF=100 CJE=2p CJC=1p)",
+    },
+    GenericDefaultModel {
+        name: "PNP",
+        card: ".model PNP PNP(IS=1e-14 BF=100 VAF=100 CJE=2p CJC=1p)",
+    },
+];
+
+fn append_builtin_generic_models(
+    body_lines: &[String],
+    first_is_title: bool,
+    custom_directives: Option<&str>,
+    out: &mut String,
+    diagnostics: &mut Vec<PrepareDiagnostic>,
+) -> usize {
+    let mut defined: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    let mut referenced: [bool; 5] = [false; 5];
+
+    let joined_body = join_spice_continuations(body_lines, first_is_title);
+    for line in &joined_body {
+        scan_spice_line_for_models(line, &mut defined, &mut referenced);
+    }
+    if let Some(custom) = custom_directives {
+        let custom_lines: Vec<String> = custom.lines().map(str::to_owned).collect();
+        for line in join_spice_continuations(&custom_lines, false) {
+            scan_spice_line_for_models(&line, &mut defined, &mut referenced);
+        }
+    }
+
+    let mut missing = Vec::new();
+    for (idx, spec) in GENERIC_DEFAULT_MODELS.iter().enumerate() {
+        if referenced[idx] && !defined.contains(&spec.name.to_ascii_lowercase()) {
+            missing.push(spec);
+        }
+    }
+    if missing.is_empty() {
+        return 0;
+    }
+
+    out.push_str(
+        "* Built-in generic default models (define .model <name> or change model= to override)\n",
+    );
+    for spec in &missing {
+        out.push_str(spec.card);
+        out.push('\n');
+        diagnostics.push(PrepareDiagnostic {
+            severity: "info".to_owned(),
+            line: None,
+            message: format!(
+                "using built-in generic default `.model {}` (define `.model {} ...` or set `model=` to override)",
+                spec.name, spec.name
+            ),
+        });
+    }
+    missing.len()
+}
+
+fn join_spice_continuations(lines: &[String], first_is_title: bool) -> Vec<String> {
+    let mut joined: Vec<String> = Vec::new();
+    for (idx, raw) in lines.iter().enumerate() {
+        if idx == 0 && first_is_title {
+            continue;
+        }
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || trimmed.starts_with('*') {
+            continue;
+        }
+        if let Some(cont) = trimmed.strip_prefix('+') {
+            if let Some(prev) = joined.last_mut() {
+                prev.push(' ');
+                prev.push_str(cont.trim());
+            }
+            continue;
+        }
+        joined.push(trimmed.to_owned());
+    }
+    joined
+}
+
+fn scan_spice_line_for_models(
+    line: &str,
+    defined: &mut std::collections::BTreeSet<String>,
+    referenced: &mut [bool; 5],
+) {
+    let tokens: Vec<&str> = line.split_ascii_whitespace().collect();
+    let Some(&first) = tokens.first() else {
+        return;
+    };
+    let lower_first = first.to_ascii_lowercase();
+    if matches!(lower_first.as_str(), ".model" | ".subckt") {
+        if let Some(name) = tokens.get(1) {
+            defined.insert(name.to_ascii_lowercase());
+        }
+        return;
+    }
+    if lower_first.starts_with('.') {
+        return;
+    }
+
+    let first_byte = lower_first.as_bytes().first().copied().unwrap_or(0);
+    match first_byte {
+        b'm' => {
+            // 4-terminal Mname d g s b model ... (or 3-terminal Mname d g s model k=v ...)
+            let model_tok = match tokens.get(5).copied() {
+                Some(t) if !t.contains('=') => Some(t),
+                _ => tokens.get(4).copied().filter(|t| !t.contains('=')),
+            };
+            if let Some(tok) = model_tok {
+                if tok.eq_ignore_ascii_case("NMOS") {
+                    referenced[0] = true;
+                } else if tok.eq_ignore_ascii_case("PMOS") {
+                    referenced[1] = true;
+                }
+            }
+        }
+        b'd' => {
+            if let Some(&tok) = tokens.get(3)
+                && tok.eq_ignore_ascii_case("D")
+            {
+                referenced[2] = true;
+            }
+        }
+        b'q' => {
+            for idx in [4usize, 5usize] {
+                if let Some(&tok) = tokens.get(idx)
+                    && !tok.contains('=')
+                {
+                    if tok.eq_ignore_ascii_case("NPN") {
+                        referenced[3] = true;
+                    } else if tok.eq_ignore_ascii_case("PNP") {
+                        referenced[4] = true;
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 /// Safely expand PDK model path variables (e.g. `$PDK_ROOT`, `${PDK_ROOT}`,

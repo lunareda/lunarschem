@@ -83,6 +83,7 @@ pub enum IconId {
     Npn,
     Ground,
     Supply,
+    VSource,
     Port,
     NetLabel,
     ZoomIn,
@@ -176,6 +177,7 @@ impl IconId {
             Self::Npn,
             Self::Ground,
             Self::Supply,
+            Self::VSource,
             Self::Port,
             Self::NetLabel,
             Self::ZoomIn,
@@ -723,6 +725,7 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: IconId, color: Colo
         | IconId::Npn
         | IconId::Ground
         | IconId::Supply
+        | IconId::VSource
         | IconId::Port
         | IconId::NetLabel
         | IconId::ZoomIn

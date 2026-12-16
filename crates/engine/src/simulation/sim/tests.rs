@@ -283,3 +283,125 @@ fn includes_outside_the_project_get_a_sharing_warning() -> Result<(), Box<dyn st
     assert!(outside[0].contains("/opt/vendor/board.lib") && outside[0].contains("shared"));
     Ok(())
 }
+
+#[test]
+fn builtin_nmos_and_pmos_inverter_simulates_without_manual_model_card()
+-> Result<(), Box<dyn std::error::Error>> {
+    let backend = ferroschem_sim::NativeNgspiceBackend::default();
+    if backend.probe_version().is_err() {
+        return Ok(());
+    }
+
+    let mut s = Session::new();
+    s.set_sim_backend(Some(Box::new(backend)));
+    // Build a CMOS inverter using only built-in devices/nmos.sym and devices/pmos.sym.
+    s.execute(
+        "sch.instance.place",
+        &json!({ "symbol": "devices/vsource.sym", "pos": [-100.0, 0.0], "name": "Vdd", "props": { "value": "3.3" } }),
+    )?;
+    s.execute(
+        "sch.instance.place",
+        &json!({ "symbol": "devices/gnd.sym", "pos": [-100.0, 30.0], "name": "g1" }),
+    )?;
+    s.execute(
+        "sch.instance.place",
+        &json!({ "symbol": "devices/lab_pin.sym", "pos": [-100.0, -30.0], "name": "l1", "props": { "lab": "VDD" } }),
+    )?;
+    s.execute(
+        "sch.instance.place",
+        &json!({ "symbol": "devices/vsource.sym", "pos": [-40.0, 0.0], "name": "Vin", "props": { "value": "3.3" } }),
+    )?;
+    s.execute(
+        "sch.instance.place",
+        &json!({ "symbol": "devices/gnd.sym", "pos": [-40.0, 30.0], "name": "g2" }),
+    )?;
+    s.execute(
+        "sch.instance.place",
+        &json!({ "symbol": "devices/lab_pin.sym", "pos": [-40.0, -30.0], "name": "l2", "props": { "lab": "VIN" } }),
+    )?;
+    // PMOS at (80, -40): s=(100,-70), g=(60,-40), d=(100,-10), b=(100,-40)
+    s.execute(
+        "sch.instance.place",
+        &json!({ "symbol": "devices/pmos.sym", "pos": [80.0, -40.0], "name": "M2" }),
+    )?;
+    s.execute(
+        "sch.instance.place",
+        &json!({ "symbol": "devices/lab_pin.sym", "pos": [100.0, -70.0], "name": "l3", "props": { "lab": "VDD" } }),
+    )?;
+    s.execute(
+        "sch.instance.place",
+        &json!({ "symbol": "devices/lab_pin.sym", "pos": [100.0, -40.0], "name": "l4", "props": { "lab": "VDD" } }),
+    )?;
+    s.execute(
+        "sch.instance.place",
+        &json!({ "symbol": "devices/lab_pin.sym", "pos": [60.0, -40.0], "name": "l5", "props": { "lab": "VIN" } }),
+    )?;
+    // NMOS at (80, 40): d=(100,10), g=(60,40), s=(100,70), b=(100,40)
+    s.execute(
+        "sch.instance.place",
+        &json!({ "symbol": "devices/nmos.sym", "pos": [80.0, 40.0], "name": "M1" }),
+    )?;
+    s.execute(
+        "sch.instance.place",
+        &json!({ "symbol": "devices/lab_pin.sym", "pos": [60.0, 40.0], "name": "l6", "props": { "lab": "VIN" } }),
+    )?;
+    s.execute(
+        "sch.instance.place",
+        &json!({ "symbol": "devices/gnd.sym", "pos": [100.0, 70.0], "name": "g3" }),
+    )?;
+    s.execute(
+        "sch.instance.place",
+        &json!({ "symbol": "devices/gnd.sym", "pos": [100.0, 40.0], "name": "g4" }),
+    )?;
+    s.execute(
+        "sch.wire.add",
+        &json!({ "a": [100.0, -10.0], "b": [100.0, 10.0], "lab": "VOUT" }),
+    )?;
+    s.execute(
+        "sch.instance.place",
+        &json!({ "symbol": "devices/lab_pin.sym", "pos": [100.0, 0.0], "name": "l7", "props": { "lab": "VOUT" } }),
+    )?;
+
+    let res = s.execute("sim.run", &json!({ "config": { "mode": "op" } }))?;
+    assert_eq!(res["exit_code"], json!(0), "{res:#}");
+    let op_hi = s.execute("sim.op.summary", &json!({}))?;
+    let vout_hi = op_hi["node_voltages"]
+        .as_array()
+        .and_then(|n| {
+            n.iter().find(|r| {
+                r["name"]
+                    .as_str()
+                    .is_some_and(|k| k.eq_ignore_ascii_case("v(vout)"))
+            })
+        })
+        .and_then(|r| r["value"].as_f64())
+        .ok_or("missing v(vout) for high input")?;
+    assert!(
+        vout_hi < 0.05,
+        "expected VOUT ~ 0 V for VIN=3.3 V, got {vout_hi}"
+    );
+
+    // Switch Vin to 0 V -> output must pull up to 3.3 V.
+    s.execute(
+        "sch.prop.set",
+        &json!({ "target": { "kind": "instance", "index": 3 }, "key": "value", "value": "0" }),
+    )?;
+    s.execute("sim.run", &json!({ "config": { "mode": "op" } }))?;
+    let op_lo = s.execute("sim.op.summary", &json!({}))?;
+    let vout_lo = op_lo["node_voltages"]
+        .as_array()
+        .and_then(|n| {
+            n.iter().find(|r| {
+                r["name"]
+                    .as_str()
+                    .is_some_and(|k| k.eq_ignore_ascii_case("v(vout)"))
+            })
+        })
+        .and_then(|r| r["value"].as_f64())
+        .ok_or("missing v(vout) for low input")?;
+    assert!(
+        vout_lo > 3.25,
+        "expected VOUT ~ 3.3 V for VIN=0 V, got {vout_lo}"
+    );
+    Ok(())
+}

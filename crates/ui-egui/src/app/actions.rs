@@ -511,6 +511,10 @@ impl FerroSchemUi {
             self.preferences_open = true;
             return;
         }
+        if id == crate::shell::command_palette::SHORTCUTS_ID {
+            self.shortcuts_overlay_open = true;
+            return;
+        }
         if id == crate::shell::command_palette::ASSISTANT_ID {
             self.open_panel(crate::PanelId::Assistant);
             return;

@@ -312,6 +312,8 @@ fn show_phone_picker(
                 .show(ui, theme);
             layout.register_rect("picker.search", search.response.rect);
             ui.add_space(4.0);
+            phone_quick_parts_strip(ui, armed.as_deref(), layout, &mut picked);
+            ui.add_space(4.0);
             phone_filter_chips(ui, picker, layout);
             ui.add_space(4.0);
             egui::ScrollArea::vertical()
@@ -383,6 +385,40 @@ fn phone_rows(picker: &ComponentPickerState) -> Vec<(&'static str, CatalogEntry)
     let heading = if unfiltered { "All parts" } else { "Results" };
     rows.extend(picker.cached_items.iter().map(|e| (heading, e.clone())));
     rows
+}
+
+fn phone_quick_parts_strip(
+    ui: &mut egui::Ui,
+    armed: Option<&str>,
+    layout: &mut ShellLayoutSnapshot,
+    picked: &mut Option<String>,
+) {
+    const QUICK_PARTS: &[(&str, &str, &str)] = &[
+        ("vsource", "V", "devices/vsource.sym"),
+        ("gnd", "GND", "devices/gnd.sym"),
+        ("vdd", "VDD", "devices/vdd.sym"),
+        ("res", "R", "devices/res.sym"),
+        ("capa", "C", "devices/capa.sym"),
+        ("ind", "L", "devices/ind.sym"),
+        ("diode", "D", "devices/diode.sym"),
+        ("nmos", "NMOS", "devices/nmos.sym"),
+        ("pmos", "PMOS", "devices/pmos.sym"),
+        ("net", "Net", "devices/lab_pin.sym"),
+    ];
+    egui::ScrollArea::horizontal()
+        .id_salt("phone_picker_quick_parts")
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                for &(slug, label, sym_id) in QUICK_PARTS {
+                    let active = armed == Some(sym_id);
+                    let btn = ui.selectable_label(active, label);
+                    layout.register_rect(format!("picker.quick.{slug}"), btn.rect);
+                    if btn.clicked() {
+                        *picked = Some(sym_id.to_owned());
+                    }
+                }
+            });
+        });
 }
 
 /// A row of chips for the filters, scrolled sideways.

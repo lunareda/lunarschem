@@ -13,7 +13,7 @@ use crate::app::{FerroSchemUi, ShellLayoutSnapshot};
 use crate::components::panel::PanelView;
 use crate::style::icons::{IconId, icon_button, icon_label_button};
 use crate::style::theme::UiTheme;
-use crate::style::typography::{panel_title_accent, section_heading};
+use crate::style::typography::{muted_caption, panel_title_accent, section_heading};
 
 /// Body of the context `Inspector` panel.
 pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
@@ -108,13 +108,30 @@ fn show_inspector_body(
                     .iter()
                     .map(|(k, v)| (k.to_owned(), v.to_owned()))
                     .collect();
-                let probe_actions = if let Some(conn) = ui_state.connectivity.as_ref() {
+                let (probe_actions, is_vsource, uses_generic_model) = {
                     let resolver = ui_state.session.resolver();
                     let sym = inst
                         .embedded_symbol
                         .as_ref()
                         .or_else(|| resolver.resolve_symbol(&inst.symbol));
-                    if let Some(sym) = sym
+                    let is_vsource = symbol.ends_with("vsource.sym")
+                        || sym
+                            .and_then(|s| s.props.get("type"))
+                            .is_some_and(|t| t.trim().eq_ignore_ascii_case("vsource"));
+                    let has_card = inst.props.get("device_model").is_some()
+                        || inst.props.get("spice_sym_def").is_some()
+                        || sym.is_some_and(|s| {
+                            s.props.get("device_model").is_some()
+                                || s.props.get("spice_sym_def").is_some()
+                        });
+                    let model_name = inst.props.get("model").map(str::trim).unwrap_or("");
+                    let uses_generic_model = !has_card
+                        && matches!(
+                            model_name.to_ascii_uppercase().as_str(),
+                            "NMOS" | "PMOS" | "D" | "NPN" | "PNP"
+                        );
+                    let probe = if let Some(conn) = ui_state.connectivity.as_ref()
+                        && let Some(sym) = sym
                         && crate::canvas::probe::is_electrical_device(inst, sym, conn, idx)
                         && let Some(name) = inst
                             .props
@@ -136,9 +153,8 @@ fn show_inspector_body(
                         Some((cur, pwr))
                     } else {
                         None
-                    }
-                } else {
-                    None
+                    };
+                    (probe, is_vsource, uses_generic_model)
                 };
 
                 ui.label(panel_title_accent("Instance", theme.accent));
@@ -151,7 +167,7 @@ fn show_inspector_body(
                     if icon_button(
                         ui,
                         IconId::RotateCw,
-                        "Rotate 90° [R]",
+                        "Rotate 90° [Ctrl/Cmd+R]",
                         theme.text_primary,
                         true,
                     )
@@ -249,6 +265,18 @@ fn show_inspector_body(
                 }
 
                 let target = json!({ "kind": "instance", "index": idx });
+                if is_vsource {
+                    show_vsource_presets(ui_state, ui, theme, layout, &target);
+                }
+                if uses_generic_model {
+                    ui.add(
+                        egui::Label::new(muted_caption(
+                            "Uses built-in generic model when simulated (define .model or change model= to override).",
+                            theme,
+                        ))
+                        .wrap(),
+                    );
+                }
                 crate::inspector::behavioral::show_behavioral_inspector_section(
                     ui_state,
                     ui,
@@ -365,7 +393,7 @@ fn show_multi_selection(
             if icon_button(
                 ui,
                 IconId::RotateCw,
-                "Rotate Selected [R]",
+                "Rotate Selected [Ctrl/Cmd+R]",
                 theme.text_primary,
                 true,
             )
@@ -411,6 +439,11 @@ pub(crate) fn show_editable_properties(
 
     let mut commit_prop: Option<(String, String)> = None;
     let mut remove_prop: Option<String> = None;
+    let primary_key: Option<&str> = ["value", "lab", "model", "func"]
+        .into_iter()
+        .find(|cand| prop_pairs.iter().any(|(k, _)| k == cand))
+        .or_else(|| prop_pairs.first().map(|(k, _)| k.as_str()));
+    let focus_primary = std::mem::take(&mut ui_state.focus_inspector_primary_prop);
 
     for (key, orig_val) in prop_pairs {
         let draft = ui_state
@@ -425,7 +458,14 @@ pub(crate) fn show_editable_properties(
                     .margin(crate::style::INPUT_MARGIN)
                     .desired_width(116.0),
             );
-            if resp.lost_focus() && draft != orig_val {
+            if focus_primary && primary_key == Some(key.as_str()) {
+                resp.request_focus();
+            }
+            let enter_pressed = resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if enter_pressed {
+                resp.surrender_focus();
+            }
+            if (resp.lost_focus() || enter_pressed) && draft != orig_val {
                 commit_prop = Some((key.clone(), draft.clone()));
             }
             if icon_button(ui, IconId::Trash, "Remove property", theme.text_muted, true).clicked() {
@@ -465,5 +505,39 @@ pub(crate) fn show_editable_properties(
         let _ = ui_state.set_property(target, &k, &v);
     } else if let Some(k) = remove_prop {
         let _ = ui_state.remove_property(target, &k);
+    }
+}
+
+fn show_vsource_presets(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut egui::Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+    target: &Value,
+) {
+    const PRESETS: &[(&str, &str, &str)] = &[
+        ("dc3v3", "DC 3.3V", "3.3"),
+        ("dc1v8", "DC 1.8V", "1.8"),
+        ("pulse", "Pulse 0-3.3V", "pulse(0 3.3 0 1n 1n 50n 100n)"),
+        ("sine", "Sine 1kHz", "sin(0 1 1k)"),
+        ("ac1", "AC 1V", "dc 0 ac 1"),
+    ];
+    ui.separator();
+    ui.label(section_heading("Source Presets", theme));
+    let mut chosen: Option<&'static str> = None;
+    ui.horizontal_wrapped(|ui| {
+        for &(slug, label, value) in PRESETS {
+            let btn = ui.small_button(label).on_hover_text(value);
+            if btn.clicked() {
+                chosen = Some(value);
+            }
+            layout.register_rect(format!("inspector.vsource.preset.{slug}"), btn.rect);
+        }
+    });
+    if let Some(val) = chosen {
+        ui_state
+            .inspector_prop_drafts
+            .insert("value".to_owned(), val.to_owned());
+        let _ = ui_state.set_property(target.clone(), "value", val);
     }
 }

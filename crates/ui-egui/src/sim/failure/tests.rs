@@ -36,3 +36,14 @@ fn the_reason_comes_before_the_start_up_noise() {
     assert!(!summary.contains("/tmp/run"));
     assert!(!summary.contains("statm"));
 }
+
+#[test]
+fn missing_model_errors_include_actionable_hint() {
+    let raw = "ngspice exited with code 1\n\
+               Error on line 4 or its substitute:\n\
+               m1 out in 0 0 my_missing_mos\n\
+               unable to find definition of model my_missing_mos";
+    let summary = failure_summary(raw);
+    assert!(summary.contains("unable to find definition of model my_missing_mos"));
+    assert!(summary.contains("starter library"));
+}

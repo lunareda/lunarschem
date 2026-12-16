@@ -434,3 +434,89 @@ RB r 0 10k
     within("shunt reference", regs.at("v(k)", 1.9e-3)?, 4.95, 5.07)?;
     Ok(())
 }
+
+#[test]
+fn starter_mosfet_schematic_simulates_both_models_together() -> R {
+    let Some(b) = backend() else {
+        return Ok(());
+    };
+    let mut s = Session::new();
+    s.set_sim_backend(Some(Box::new(b)));
+    // Complementary push-pull/inverter with starter N and P MOSFETs on one schematic.
+    // Starter PMOS pin order is d (at 20,30), g (-20,0), s (20,-30); NMOS is d (20,-30), g (-20,0), s (20,30).
+    s.execute(
+        "sch.instance.place",
+        &json!({ "symbol": "devices/vsource.sym", "pos": [-100.0, 0.0], "name": "Vdd", "props": { "value": "5" } }),
+    )?;
+    s.execute(
+        "sch.instance.place",
+        &json!({ "symbol": "devices/gnd.sym", "pos": [-100.0, 30.0], "name": "g1" }),
+    )?;
+    s.execute(
+        "sch.instance.place",
+        &json!({ "symbol": "devices/lab_pin.sym", "pos": [-100.0, -30.0], "name": "l1", "props": { "lab": "VDD" } }),
+    )?;
+    s.execute(
+        "sch.instance.place",
+        &json!({ "symbol": "devices/vsource.sym", "pos": [-40.0, 0.0], "name": "Vin", "props": { "value": "5" } }),
+    )?;
+    s.execute(
+        "sch.instance.place",
+        &json!({ "symbol": "devices/gnd.sym", "pos": [-40.0, 30.0], "name": "g2" }),
+    )?;
+    s.execute(
+        "sch.instance.place",
+        &json!({ "symbol": "devices/lab_pin.sym", "pos": [-40.0, -30.0], "name": "l2", "props": { "lab": "VIN" } }),
+    )?;
+    // PMOS at (100, -40): s=(120,-70), g=(80,-40), d=(120,-10)
+    s.execute(
+        "sch.instance.place",
+        &json!({ "symbol": "starter/GEN_PMOS_50V.sym", "pos": [100.0, -40.0], "name": "M1" }),
+    )?;
+    s.execute(
+        "sch.instance.place",
+        &json!({ "symbol": "devices/lab_pin.sym", "pos": [120.0, -70.0], "name": "l3", "props": { "lab": "VDD" } }),
+    )?;
+    s.execute(
+        "sch.instance.place",
+        &json!({ "symbol": "devices/lab_pin.sym", "pos": [80.0, -40.0], "name": "l4", "props": { "lab": "VIN" } }),
+    )?;
+    // NMOS at (100, 40): d=(120,10), g=(80,40), s=(120,70)
+    s.execute(
+        "sch.instance.place",
+        &json!({ "symbol": "starter/GEN_2N7002.sym", "pos": [100.0, 40.0], "name": "M2" }),
+    )?;
+    s.execute(
+        "sch.instance.place",
+        &json!({ "symbol": "devices/lab_pin.sym", "pos": [80.0, 40.0], "name": "l5", "props": { "lab": "VIN" } }),
+    )?;
+    s.execute(
+        "sch.instance.place",
+        &json!({ "symbol": "devices/gnd.sym", "pos": [120.0, 70.0], "name": "g3" }),
+    )?;
+    s.execute(
+        "sch.wire.add",
+        &json!({ "a": [120.0, -10.0], "b": [120.0, 10.0], "lab": "VOUT" }),
+    )?;
+    s.execute(
+        "sch.instance.place",
+        &json!({ "symbol": "devices/lab_pin.sym", "pos": [120.0, 0.0], "name": "l6", "props": { "lab": "VOUT" } }),
+    )?;
+
+    let res = s.execute("sim.run", &json!({ "config": { "mode": "op" } }))?;
+    assert_eq!(res["exit_code"], json!(0), "{res:#}");
+    let op = s.execute("sim.op.summary", &json!({}))?;
+    let vout = op["node_voltages"]
+        .as_array()
+        .and_then(|nodes| {
+            nodes.iter().find(|n| {
+                n["name"]
+                    .as_str()
+                    .is_some_and(|s| s.eq_ignore_ascii_case("v(vout)"))
+            })
+        })
+        .and_then(|n| n["value"].as_f64())
+        .ok_or_else(|| format!("missing v(vout) in {op:#}"))?;
+    assert!(vout < 0.05, "expected low output for VIN=5V, got {vout}");
+    Ok(())
+}

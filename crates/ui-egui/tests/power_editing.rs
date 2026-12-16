@@ -117,7 +117,7 @@ fn copy_paste_across_tabs_and_modal_move_with_rotate_and_rubberband() -> Result<
     ui.begin_paste(None)?;
     assert_eq!(ui.active_tool, ActiveTool::Paste);
 
-    press_key(&mut ui, &ctx, Key::R, Modifiers::NONE);
+    press_key(&mut ui, &ctx, Key::R, Modifiers::COMMAND);
     assert_eq!(ui.paste_tool.as_ref().map(|p| p.rot), Some(Rotation::Deg90));
 
     click_world(&mut ui, &ctx, Point::new(100.0, 100.0));
@@ -156,7 +156,7 @@ fn copy_paste_across_tabs_and_modal_move_with_rotate_and_rubberband() -> Result<
     press_key(&mut ui, &ctx, Key::M, Modifiers::NONE);
     assert_eq!(ui.active_tool, ActiveTool::Move);
     assert!(ui.drag_move.as_ref().is_some_and(|dm| dm.modal));
-    press_key(&mut ui, &ctx, Key::R, Modifiers::NONE);
+    press_key(&mut ui, &ctx, Key::R, Modifiers::COMMAND);
     click_world(&mut ui, &ctx, Point::new(140.0, 120.0));
     assert_eq!(ui.active_tool, ActiveTool::Select);
 

@@ -28,6 +28,7 @@ enum EscapeAction {
     CloseAxisDialog,
     ClosePicker,
     CloseQuickOpen,
+    CloseShortcutsOverlay,
     ClosePalette,
     ClosePreferences,
     /// An error message stays until closed: Esc closes it as its x does.
@@ -52,6 +53,7 @@ struct EscapeContext {
     popup: bool,
     picker: bool,
     quick_open: bool,
+    shortcuts_overlay: bool,
     palette: bool,
     preferences: bool,
     error: bool,
@@ -78,6 +80,7 @@ fn escape_action(cx: &EscapeContext) -> Option<EscapeAction> {
         cx.axis_dialog.then_some(A::CloseAxisDialog),
         cx.picker.then_some(A::ClosePicker),
         cx.quick_open.then_some(A::CloseQuickOpen),
+        cx.shortcuts_overlay.then_some(A::CloseShortcutsOverlay),
         cx.palette.then_some(A::ClosePalette),
         focused_panel.map(A::ClosePanel),
         cx.text_focus.map(|_| A::LeaveToEgui),
@@ -119,6 +122,7 @@ impl FerroSchemUi {
             popup,
             picker: canvas && self.component_picker.open,
             quick_open: self.workspace_ui.quick_open.open,
+            shortcuts_overlay: workspace && self.shortcuts_overlay_open,
             palette: workspace && self.command_palette_open,
             preferences: workspace && self.preferences_open,
             error: self.toasts.newest_error().is_some(),
@@ -180,6 +184,10 @@ impl FerroSchemUi {
                 self.workspace_ui.quick_open.open = false;
                 self.workspace_ui.quick_open.query.clear();
                 self.workspace_ui.quick_open.selected = None;
+            }
+            EscapeAction::CloseShortcutsOverlay => {
+                self.shortcuts_overlay_open = false;
+                self.shortcuts_overlay_query.clear();
             }
             EscapeAction::ClosePalette => {
                 self.command_palette_open = false;

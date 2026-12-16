@@ -118,7 +118,7 @@ pub(super) fn show_fit(bar: &mut Bar<'_>, ui: &mut Ui, icons: bool) {
 
 pub(super) fn show_grid(bar: &mut Bar<'_>, ui: &mut Ui, icons: bool) {
     let on = bar.ui_state.show_grid;
-    let response = tool_button(ui, icons, IconId::Grid, "Grid [G]", on, bar.theme);
+    let response = tool_button(ui, icons, IconId::Grid, "Grid [Shift+G]", on, bar.theme);
     if response.clicked() {
         bar.ui_state.show_grid = !on;
     }
@@ -149,6 +149,7 @@ pub(super) fn show_position(bar: &mut Bar<'_>, ui: &mut Ui, _icons: bool) {
 }
 
 pub(super) fn show_hint(bar: &mut Bar<'_>, ui: &mut Ui, _icons: bool) {
+    let place_hint;
     let hint = match (bar.ui_state.active_tool, bar.ui_state.navigation.preset) {
         (ActiveTool::Select, NavigationPreset::PanFirstTrackpad) => {
             "Drag: Pan · 2-Finger/Middle/Shift+Drag: Box"
@@ -159,9 +160,32 @@ pub(super) fn show_hint(bar: &mut Bar<'_>, ui: &mut Ui, _icons: bool) {
         (ActiveTool::Select, NavigationPreset::ClassicCad) => "Drag: Box · Middle/Right/Space: Pan",
         (ActiveTool::BoxSelect, _) => "Drag: Box Select",
         (ActiveTool::Wire, _) => "Click: Wire · Pin/Wire auto-ends · Space: Elbow",
-        (ActiveTool::Place, _) => "Click: Place · R/X/Y",
-        (ActiveTool::Paste, _) => "Click: Paste · Shift+Click: Stamp · R/X/Y · Esc: Cancel",
-        (ActiveTool::Move, _) => "Move Cursor & Click: Commit · R/X/Y · Esc: Cancel",
+        (ActiveTool::Place, _) => {
+            let short = bar
+                .ui_state
+                .place_tool
+                .symbol
+                .rsplit('/')
+                .next()
+                .unwrap_or(&bar.ui_state.place_tool.symbol)
+                .trim_end_matches(".sym")
+                .trim_end_matches(".fsym");
+            let flip = if bar.ui_state.place_tool.flip {
+                " F"
+            } else {
+                ""
+            };
+            let mod_key = crate::app::types::primary_mod_label();
+            place_hint = format!(
+                "Placing {short} ({}°{flip}) · {mod_key}R / Space: Rotate · X/Y: Flip · Esc: Cancel",
+                bar.ui_state.place_tool.rot.degrees()
+            );
+            place_hint.as_str()
+        }
+        (ActiveTool::Paste, _) => {
+            "Click: Paste · Shift+Click: Stamp · Ctrl/Cmd+R/Space/X/Y · Esc: Cancel"
+        }
+        (ActiveTool::Move, _) => "Move Cursor & Click: Commit · Ctrl/Cmd+R/Space/X/Y · Esc: Cancel",
         (ActiveTool::Probe, _) => {
             "Click Wire: V · Drag Net->Net: Vdiff · Click Part/Pin: I · Alt+Click: Power · Shift: New Pane"
         }

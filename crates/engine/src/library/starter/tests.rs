@@ -62,6 +62,14 @@ fn starter_parts_are_found_by_class_and_netlist_with_their_model() -> Result<(),
         "sch.instance.place",
         &json!({ "symbol": "starter/GEN_1N4148.sym", "pos": [200.0, 0.0], "name": "D1" }),
     )?;
+    s.execute(
+        "sch.instance.place",
+        &json!({ "symbol": "starter/GEN_2N7002.sym", "pos": [400.0, 0.0], "name": "M1" }),
+    )?;
+    s.execute(
+        "sch.instance.place",
+        &json!({ "symbol": "starter/GEN_PMOS_50V.sym", "pos": [600.0, 0.0], "name": "M2" }),
+    )?;
     let deck = s.execute("netlist.spice", &json!({ "top_name": "t" }))?;
     let text = deck["spice"].as_str().unwrap_or("");
     assert!(
@@ -69,6 +77,8 @@ fn starter_parts_are_found_by_class_and_netlist_with_their_model() -> Result<(),
         "{text}"
     );
     assert!(text.contains(".model GEN_1N4148 D("), "{text}");
+    assert!(text.contains(".model GEN_2N7002 VDMOS("), "{text}");
+    assert!(text.contains(".model GEN_PMOS_50V VDMOS("), "{text}");
     assert!(
         text.contains("X1 net1 net2 net3 net4 net5 GEN_OPAMP_741"),
         "{text}"

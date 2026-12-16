@@ -616,8 +616,9 @@ fn place_tool_pre_rotates_places_auto_named_instance_and_renders_png()
             .registered_controls
             .contains("ribbon.tool.place")
     );
+    app.toolbar_menu.open = None;
     app.place_tool.symbol = "res.sym".to_owned();
-    press_key(&mut app, &ctx, Key::R);
+    press_key(&mut app, &ctx, Key::Space);
     assert_eq!(app.place_tool.rot, Rotation::Deg90);
 
     // Click at (200, 40) to place R2 rotated 90°.

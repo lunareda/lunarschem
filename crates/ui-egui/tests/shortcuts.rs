@@ -31,6 +31,15 @@ fn selected(h: &mut Harness) -> Result<(), String> {
     h.app.select_all();
     Ok(())
 }
+fn single_inst(h: &mut Harness) -> Result<(), String> {
+    h.app
+        .session
+        .execute("sel.set", &serde_json::json!({ "instances": [0] }))
+        .map_err(|e| e.to_string())?;
+    h.app.set_panel_collapsed(PanelId::Inspector, true);
+    h.app.sync_from_revision();
+    Ok(())
+}
 fn zoomed(h: &mut Harness) -> Result<(), String> {
     // Let the fit that follows loading happen first.
     h.idle(10);
@@ -94,6 +103,7 @@ fn shortcuts() -> Vec<Case> {
         case(Z, CMD_SHIFT, undone),
         case(Y, CMD, undone),
         case(A, CMD, plain),
+        case(R, CMD, selected),
         case(Num0, CMD, zoomed),
         case(Plus, CMD, plain),
         case(Equals, CMD, plain),
@@ -101,9 +111,22 @@ fn shortcuts() -> Vec<Case> {
         case(Backtick, Modifiers::CTRL, plain),
         case(W, SHIFT, plain),
         case(F, SHIFT, selected),
+        case(G, SHIFT, plain),
+        case(L, SHIFT, plain),
+        case(R, SHIFT, selected),
+        case(N, SHIFT, plain),
+        case(P, SHIFT, plain),
+        case(V, SHIFT, plain),
+        case(I, SHIFT, plain),
         case(K, SHIFT, highlighted),
         case(F, NONE, zoomed),
         case(G, NONE, plain),
+        case(R, NONE, plain),
+        case(C, NONE, plain),
+        case(L, NONE, plain),
+        case(D, NONE, plain),
+        case(V, NONE, plain),
+        case(N, NONE, plain),
         case(OpenBracket, NONE, plain),
         case(CloseBracket, NONE, plain),
         case(Plus, NONE, plain),
@@ -115,13 +138,15 @@ fn shortcuts() -> Vec<Case> {
         case(W, NONE, plain),
         case(I, NONE, plain),
         case(P, NONE, plain),
-        case(L, NONE, plain),
         case(T, NONE, plain),
         case(M, NONE, selected),
         case(K, NONE, net_selected),
+        case(Questionmark, NONE, plain),
+        case(Enter, NONE, single_inst),
+        case(ArrowRight, NONE, selected),
+        case(ArrowRight, SHIFT, plain),
         case(F5, NONE, plain),
         case(Space, NONE, wiring),
-        case(R, NONE, selected),
         case(X, NONE, selected),
         case(Y, NONE, selected),
         case(Backspace, NONE, selected),
@@ -142,18 +167,22 @@ fn state(h: &mut Harness) -> String {
         .collect();
     let app = &h.app;
     format!(
-        "tabs={} pending={} find={} replace={} palette={} picker={} console={} waves={:?} \
-         tool={:?} paste={} drag={} zoom={:.4} at={:.1},{:.1} grid={} spacing={} rev={} \
-         selected={:?} highlighted={} elbow={:?} clip={} requests={requests:?}",
+        "tabs={} pending={} find={} replace={} palette={} shortcuts={} inspector={} picker={} \
+         console={} waves={:?} tool={:?} place_sym={} paste={} drag={} zoom={:.4} \
+         at={:.1},{:.1} grid={} spacing={} rev={} selected={:?} highlighted={} elbow={:?} \
+         clip={} requests={requests:?}",
         app.tab_count(),
         app.pending_tab_close.is_some(),
         app.panels.get(PanelId::FindReplace).open,
         app.find_replace.replace_mode,
         app.command_palette_open,
+        app.shortcuts_overlay_open,
+        app.panels.is_expanded(PanelId::Inspector, true),
         app.component_picker.open,
         app.panels.get(PanelId::ScriptConsole).open,
         app.waveform_mode(),
         app.active_tool,
+        app.place_tool.symbol,
         app.paste_tool.is_some(),
         app.drag_move.is_some(),
         app.camera.zoom,
@@ -347,6 +376,42 @@ fn ctrl_alt_is_not_a_command() -> Result<(), String> {
             let (before, after) = press(&case(key, modifiers, selected), modifiers, false)?;
             assert_eq!(before, after, "{modifiers:?} {key:?}");
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn quick_place_shortcuts_arm_parts_without_ribbon_place_strip() -> Result<(), String> {
+    let mut h = Harness::new();
+    h.idle(2);
+    for (key, mods, expected) in [
+        (Key::V, NONE, "devices/vsource.sym"),
+        (Key::G, NONE, "devices/gnd.sym"),
+        (Key::C, NONE, "devices/capa.sym"),
+        (Key::R, NONE, "devices/res.sym"),
+        (Key::D, NONE, "devices/diode.sym"),
+        (Key::L, NONE, "devices/ind.sym"),
+        (Key::N, NONE, "devices/lab_pin.sym"),
+        (Key::N, SHIFT, "devices/nmos.sym"),
+        (Key::P, SHIFT, "devices/pmos.sym"),
+        (Key::V, SHIFT, "devices/vdd.sym"),
+    ] {
+        run(
+            &mut h,
+            mods,
+            vec![key_event(key, true, mods), key_event(key, false, mods)],
+        );
+        h.idle(2);
+        assert_eq!(h.app.active_tool, ActiveTool::Place, "{key:?}");
+        assert_eq!(h.app.place_tool.symbol, expected, "{key:?}");
+        assert!(
+            !h.app
+                .last_layout
+                .registered_controls
+                .iter()
+                .any(|id| id.starts_with("ribbon.place.sym.")),
+            "ribbon.place.sym.* strip must not appear for {expected}"
+        );
     }
     Ok(())
 }

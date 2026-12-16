@@ -123,6 +123,12 @@ pub struct FerroSchemUi {
     pub command_palette_query: String,
     /// The floating Preferences panel over the workspace is open.
     pub preferences_open: bool,
+    /// Floating keyboard shortcuts reference overlay (`?`) is open.
+    pub shortcuts_overlay_open: bool,
+    /// Filter query inside the keyboard shortcuts overlay.
+    pub shortcuts_overlay_query: String,
+    /// Focus the primary editable property in Inspector on the next frame (`Enter` on canvas).
+    pub(crate) focus_inspector_primary_prop: bool,
     /// Commands run from the palette this session, newest first.
     pub command_palette_recent: Vec<String>,
     /// The host draws the menus in the system menu bar.
@@ -321,6 +327,9 @@ impl FerroSchemUi {
             native_menu_bar: false,
             native_commands: Vec::new(),
             preferences_open: false,
+            shortcuts_overlay_open: false,
+            shortcuts_overlay_query: String::new(),
+            focus_inspector_primary_prop: false,
             command_palette_query: String::new(),
             component_picker: ComponentPickerState::default(),
             inspector_prop_drafts: BTreeMap::new(),
@@ -455,6 +464,27 @@ impl FerroSchemUi {
     /// Create a fresh empty schematic document via `doc.load`.
     pub fn new_schematic(&mut self) {
         let _ = self.load_document_text("Untitled.fsch", "(ferroschem_sch (version 1))\n");
+    }
+
+    /// Arm [`ActiveTool::Place`] with a built-in/library symbol and record it as recent.
+    pub fn arm_quick_place(&mut self, symbol: &str) {
+        if self.session.document.as_schematic().is_none() || symbol.trim().is_empty() {
+            return;
+        }
+        self.set_tool(ActiveTool::Place);
+        if self.active_tool == ActiveTool::Place {
+            symbol.clone_into(&mut self.place_tool.symbol);
+            self.place_tool.prop_overrides.clear();
+            self.component_picker.record_recent(symbol);
+        }
+    }
+
+    /// Nudge the active selection by `(dx, dy)` using `edit.move`.
+    pub fn nudge_selection(&mut self, dx: f64, dy: f64) {
+        if self.session.selection.is_empty() {
+            return;
+        }
+        self.commit_move_transform(dx, dy, ferroschem_core::Rotation::Deg0, false);
     }
 
     /// Register a symbol definition into `session.library` via `Session::execute`.

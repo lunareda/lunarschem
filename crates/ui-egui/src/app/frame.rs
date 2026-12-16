@@ -152,6 +152,7 @@ impl FerroSchemUi {
             || self.workspace_ui.dialog.is_some()
             || self.workspace_ui.trust_prompt.is_some()
             || self.command_palette_open
+            || self.shortcuts_overlay_open
             || self.workspace_ui.quick_open.open
             || (self.component_picker.open && !self.component_picker.pinned);
         self.front_dialog = self.front_axis_dialog().filter(|_| !covered);
@@ -212,6 +213,9 @@ impl FerroSchemUi {
             show_pinned(self, ctx, theme, bounds, layout);
             restack_floating(self, ctx);
             show_command_palette(self, ctx, theme, bounds, layout);
+            crate::shell::shortcuts_overlay::show_shortcuts_overlay(
+                self, ctx, theme, bounds, layout,
+            );
             crate::workspace::quick_open::show_quick_open(self, ctx, theme, bounds, layout);
             show_preferences_panel(self, ctx, theme, bounds, layout);
             self.show_main_toasts(ctx, theme, bounds, layout);
@@ -273,6 +277,13 @@ impl FerroSchemUi {
         show_pinned(self, ctx, theme, canvas, layout);
         show_canvas_menu(self, ctx, theme, layout);
         show_command_palette(self, ctx, theme, canvas_rect_captured, layout);
+        crate::shell::shortcuts_overlay::show_shortcuts_overlay(
+            self,
+            ctx,
+            theme,
+            canvas_rect_captured,
+            layout,
+        );
         crate::workspace::quick_open::show_quick_open(
             self,
             ctx,

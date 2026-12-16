@@ -196,6 +196,8 @@ pub fn show_command_palette(
 pub(crate) const RESET_LAYOUT_ID: &str = "ui.layout.reset";
 /// Opens Preferences. The app's own command, not the engine's.
 pub(crate) const PREFERENCES_ID: &str = "ui.preferences";
+/// Opens the Keyboard Shortcuts overlay.
+pub(crate) const SHORTCUTS_ID: &str = "ui.shortcuts";
 
 fn query_commands(ui_state: &mut FerroSchemUi) -> Vec<PaletteEntry> {
     let schematic = ui_state.session.document.as_schematic().is_some();
@@ -226,6 +228,7 @@ fn query_commands(ui_state: &mut FerroSchemUi) -> Vec<PaletteEntry> {
     let ws_open = ui_state.workspace_ui.root.is_some();
     let app = [
         (PREFERENCES_ID, "Preferences", "view", true),
+        (SHORTCUTS_ID, "Keyboard Shortcuts", "view", true),
         (RESET_LAYOUT_ID, "Reset Layout", "view", true),
         (ASSISTANT_ID, "Open Assistant", "ai", true),
         (CHAT_HISTORY_ID, "Saved AI Chats", "ai", true),
@@ -336,6 +339,7 @@ fn icon_and_shortcut(id: &str) -> (Option<IconId>, &'static str) {
         "sim.config.get" | "sim.config.set" => Some((Some(IconId::Sliders), "")),
         RESET_LAYOUT_ID => Some((Some(IconId::LayoutGrid), "")),
         PREFERENCES_ID => Some((Some(IconId::Gear), "Ctrl/Cmd+,")),
+        SHORTCUTS_ID => Some((Some(IconId::Keyboard), "?")),
         "workspace.quick_open" => Some((Some(IconId::FileText), "Ctrl/Cmd+P")),
         "workspace.open" | "workspace.new" | "workspace.add_folder" => {
             Some((Some(IconId::Folder), ""))

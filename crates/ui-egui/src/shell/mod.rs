@@ -18,6 +18,7 @@ pub(crate) mod preferences_panel;
 mod ribbon;
 mod ribbon_context;
 mod ribbon_menus;
+pub(crate) mod shortcuts_overlay;
 pub(crate) mod status_bar;
 pub(crate) mod tool_actions;
 pub(crate) mod toolbar;

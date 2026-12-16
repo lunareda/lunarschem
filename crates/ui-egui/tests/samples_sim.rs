@@ -133,6 +133,35 @@ fn all_five_builtin_schematic_samples_netlist_and_simulate_accurately() -> Resul
     let vd = find_node_voltage(&nmos_op, "v(vd)").ok_or("missing v(VD) operating point")?;
     assert!((vd - 2.02).abs() < 0.05, "unexpected NMOS V(VD): {vd}");
 
+    // 6. CMOS Inverter (built-in generic NMOS & PMOS models): VIN=0..3.3V pulse -> VOUT inverts cleanly
+    let mut inv = load_sample_session("cmos_inverter")?;
+    inv.execute("sim.run", &json!({}))
+        .map_err(|e| e.to_string())?;
+    let inv_samples = inv
+        .execute(
+            "sim.sample",
+            &json!({ "signal": "v(VOUT)", "max_points": 400 }),
+        )
+        .map_err(|e| e.to_string())?;
+    let inv_rows = inv_samples["samples"]
+        .as_array()
+        .ok_or("missing cmos_inverter samples")?;
+    let mut vout_at_low_vin = None;
+    let mut vout_at_high_vin = None;
+    for row in inv_rows {
+        let t = row["x"].as_f64().unwrap_or(-1.0);
+        let v = row["y"].as_f64().unwrap_or(-1.0);
+        if (20e-9..=40e-9).contains(&t) {
+            vout_at_high_vin = Some(v);
+        } else if (70e-9..=90e-9).contains(&t) {
+            vout_at_low_vin = Some(v);
+        }
+    }
+    let hi = vout_at_high_vin.ok_or("missing VOUT during VIN=3.3V")?;
+    let lo = vout_at_low_vin.ok_or("missing VOUT during VIN=0V")?;
+    assert!(hi < 0.1, "expected low VOUT when VIN=3.3V, got {hi}");
+    assert!(lo > 3.2, "expected high VOUT when VIN=0V, got {lo}");
+
     Ok(())
 }
 
@@ -164,6 +193,7 @@ fn all_builtin_samples_have_non_overlapping_title_and_spice_directive() -> Resul
         ("rlc_bandpass", "Series RLC Bandpass Filter"),
         ("opamp_inverting", "Inverting Op-Amp Stage"),
         ("nmos_common_source", "NMOS Common-Source Operating Point"),
+        ("cmos_inverter", "CMOS Inverter (.tran)"),
     ];
 
     for (id, expected_title_prefix) in circuit_samples {

@@ -20,6 +20,8 @@ fn preset_symbol(id: &str) -> Option<&'static str> {
         "place.nmos" => "devices/nmos.sym",
         "place.pmos" => "devices/pmos.sym",
         "place.npn" => "devices/npn.sym",
+        "place.vsource" => "devices/vsource.sym",
+        "place.isource" => "devices/isource.sym",
         "place.ground" => "devices/gnd.sym",
         "place.supply" => "devices/vdd.sym",
         "place.port" => "devices/ipin.sym",
@@ -186,11 +188,7 @@ pub fn run(ui: &mut FerroSchemUi, ctx: &Context, tool: &Tool) {
         return;
     }
     if let Some(sym) = preset_symbol(tool.id) {
-        ui.set_tool(ActiveTool::Place);
-        if ui.active_tool == ActiveTool::Place {
-            sym.clone_into(&mut ui.place_tool.symbol);
-            ui.place_tool.prop_overrides.clear();
-        }
+        ui.arm_quick_place(sym);
         return;
     }
     if let Some(active) = draw_tool(tool.id) {

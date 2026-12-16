@@ -76,7 +76,13 @@ pub fn primitive_symbol(
         if is_mos && t.starts_with("(text \"@w/@l\"") {
             continue;
         }
-        if three_pin && (t.starts_with("(pin \"b\"") || t.contains("(from 10 0) (to 20 0)")) {
+        if three_pin
+            && (t.starts_with("(pin \"b\"")
+                || t.contains("(from 10 0) (to 20 0)")
+                || t.contains("(from 5 0) (to 20 0)")
+                || t.contains("(from 15 -5) (to 20 0)")
+                || t.contains("(from 15 5) (to 20 0)"))
+        {
             continue;
         }
         if t.starts_with("(prop \"description\"") {

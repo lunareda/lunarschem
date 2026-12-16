@@ -79,6 +79,14 @@ pub(crate) fn show_more_menu(
                 }
                 layout.register_rect("top.preferences", item.rect);
 
+                let shortcuts = ui.button("Keyboard Shortcuts");
+                if shortcuts.clicked() {
+                    ui_state.view = AppView::Workspace;
+                    ui_state.shortcuts_overlay_open = true;
+                    ui.close_menu();
+                }
+                layout.register_rect("top.more.shortcuts", shortcuts.rect);
+
                 ui.separator();
                 ui.label(
                     egui::RichText::new("Workspace")
