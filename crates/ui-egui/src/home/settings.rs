@@ -129,6 +129,8 @@ pub(crate) fn show_home_shortcuts(
                 (format!("{mod_key}O"), "Open schematic or symbol file"),
                 (format!("{mod_key}S"), "Save active document"),
                 (format!("{shift_mod}S"), "Save active document as..."),
+                (format!("{mod_key}P"), "Quick Open file in workspace"),
+                (format!("{shift_mod}F"), "Focus Search in Workspace Files"),
                 (format!("{mod_key}W"), "Close active tab"),
             ],
         ),

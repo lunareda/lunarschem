@@ -52,7 +52,8 @@ pub(crate) fn is_sideways(ctx: &Context) -> bool {
 
 /// The panels that become sheets on a phone: the side panels, and the two
 /// whose results are stepped through on the canvas, which stays in view.
-const SIDE_SHEETS: [PanelId; 4] = [
+const SIDE_SHEETS: [PanelId; 5] = [
+    PanelId::Workspace,
     PanelId::Browser,
     PanelId::Inspector,
     PanelId::Erc,
@@ -183,7 +184,7 @@ fn open_part_picker(ui_state: &mut FerroSchemUi) {
     set_tools_open(ui_state, false);
     for id in SIDE_SHEETS {
         if ui_state.panels.is_expanded(id, ui_state.has_schematic()) {
-            ui_state.set_panel_collapsed(id, true);
+            put_away(ui_state, id);
         }
     }
     ui_state.canvas_menu = None;
@@ -260,15 +261,22 @@ pub(crate) fn show_phone_overlays(
     layout: &mut ShellLayoutSnapshot,
 ) {
     let sheet = side_sheet(ui_state);
-    // A sheet covers the bottom of the canvas, so the bar waits until it closes.
-    let bar = if sheet.is_none() && !ui_state.phone_tools_open && !ui_state.component_picker.open {
+    // A sheet or quick-open overlay covers the bottom of the canvas, so the bar waits until it closes.
+    let bar = if sheet.is_none()
+        && !ui_state.phone_tools_open
+        && !ui_state.component_picker.open
+        && !ui_state.workspace_ui.quick_open.open
+    {
         show_selection_bar(ui_state, ctx, theme, canvas, layout)
     } else {
         None
     };
     show_fit_button(ui_state, ctx, theme, canvas, bar, layout);
     let bounds = sheet_bounds(ctx, canvas, ui_state.keyboard_inset);
-    if let Some(id) = sheet {
+    if !ui_state.workspace_ui.quick_open.open
+        && !ui_state.component_picker.open
+        && let Some(id) = sheet
+    {
         show_side_sheet(ui_state, ctx, theme, id, bounds, layout);
     }
     if ui_state.phone_tools_open {
@@ -541,6 +549,7 @@ fn show_side_sheet(
 ) {
     let (spec, view) = panel_content(id, ui_state.has_schematic());
     let slug = match id {
+        PanelId::Workspace => "workspace",
         PanelId::Inspector => "inspector",
         PanelId::Erc => "erc",
         PanelId::FindReplace => "find",
@@ -650,6 +659,7 @@ fn show_tools_sheet(
         // A collapsed side card still counts as open, so the toolbar's toggle
         // would close it: on a phone the command shows its sheet.
         match tool.id {
+            "panel.workspace" => ui_state.open_panel(PanelId::Workspace),
             "panel.browser" => ui_state.open_panel(PanelId::Browser),
             "panel.inspector" => ui_state.open_panel(PanelId::Inspector),
             _ => tool_actions::run(ui_state, ctx, tool),

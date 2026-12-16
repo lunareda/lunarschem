@@ -223,18 +223,53 @@ fn query_commands(ui_state: &mut FerroSchemUi) -> Vec<PaletteEntry> {
         .unwrap_or_default()
         .into_iter()
         .filter(|e| ENGINE_COMMANDS.contains(&e.id.as_str()));
+    let ws_open = ui_state.workspace_ui.root.is_some();
     let app = [
-        (PREFERENCES_ID, "Preferences", "view"),
-        (RESET_LAYOUT_ID, "Reset Layout", "view"),
-        (ASSISTANT_ID, "Open Assistant", "ai"),
-        (CHAT_HISTORY_ID, "Saved AI Chats", "ai"),
+        (PREFERENCES_ID, "Preferences", "view", true),
+        (RESET_LAYOUT_ID, "Reset Layout", "view", true),
+        (ASSISTANT_ID, "Open Assistant", "ai", true),
+        (CHAT_HISTORY_ID, "Saved AI Chats", "ai", true),
+        (
+            "workspace.quick_open",
+            "Quick Open File in Workspace",
+            "workspace",
+            ws_open,
+        ),
+        ("workspace.open", "Open Workspace...", "workspace", true),
+        ("workspace.new", "New Workspace...", "workspace", true),
+        (
+            "workspace.add_folder",
+            "Add Folder to Workspace...",
+            "workspace",
+            ws_open,
+        ),
+        (
+            "workspace.search_files",
+            "Search in Workspace Files",
+            "workspace",
+            ws_open,
+        ),
+        ("workspace.check", "Check Workspace", "workspace", ws_open),
+        (
+            "workspace.clean",
+            "Clean Workspace Output",
+            "workspace",
+            ws_open,
+        ),
+        (
+            "workspace.lock",
+            "Update Workspace Lock File",
+            "workspace",
+            ws_open,
+        ),
+        ("workspace.close", "Close Workspace", "workspace", ws_open),
     ]
     .into_iter()
-    .map(|(id, label, category)| PaletteEntry {
+    .map(|(id, label, category, enabled)| PaletteEntry {
         id: id.to_owned(),
         label: label.to_owned(),
         category: category.to_owned(),
-        enabled: true,
+        enabled,
         reason: None,
     });
     tools.into_iter().chain(engine).chain(app).collect()
@@ -301,6 +336,11 @@ fn icon_and_shortcut(id: &str) -> (Option<IconId>, &'static str) {
         "sim.config.get" | "sim.config.set" => Some((Some(IconId::Sliders), "")),
         RESET_LAYOUT_ID => Some((Some(IconId::LayoutGrid), "")),
         PREFERENCES_ID => Some((Some(IconId::Gear), "Ctrl/Cmd+,")),
+        "workspace.quick_open" => Some((Some(IconId::FileText), "Ctrl/Cmd+P")),
+        "workspace.open" | "workspace.new" | "workspace.add_folder" => {
+            Some((Some(IconId::Folder), ""))
+        }
+        "workspace.search_files" => Some((Some(IconId::Search), "Ctrl/Cmd+Shift+F")),
         "doc.new" => Some((Some(IconId::FileText), "")),
         _ => None,
     };

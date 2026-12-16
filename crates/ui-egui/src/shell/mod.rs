@@ -101,6 +101,12 @@ pub fn show_top_app_bar(
                 }
                 layout.register_rect(if back { "top.back" } else { "top.home" }, home_resp.rect);
 
+                if !phone && !ultra_compact {
+                    crate::workspace::switcher::show_workspace_switcher(
+                        ui_state, ui, theme, layout,
+                    );
+                }
+
                 // With the menus in the system menu bar, File lives there.
                 if !ui_state.native_menu_bar() {
                     let file = menu_button(ui, "File", |ui| {
@@ -122,6 +128,42 @@ pub fn show_top_app_bar(
                             ui.close_menu();
                         }
                         layout.register("file.open");
+
+                        ui.separator();
+
+                        let readonly = ui_state.env_status.runtime
+                            == crate::app::types::HostRuntimeKind::WebWasm;
+                        if !readonly {
+                            if ui.button("New Workspace...").clicked() {
+                                ui_state.open_new_workspace_dialog();
+                                ui.close_menu();
+                            }
+                            layout.register("file.new_workspace");
+                        }
+                        if ui.button("Open Workspace...").clicked() {
+                            ui_state.request_open_workspace();
+                            ui.close_menu();
+                        }
+                        layout.register("file.open_workspace");
+
+                        let ws_open = ui_state.workspace_ui.root.is_some();
+                        if ui
+                            .add_enabled(ws_open, egui::Button::new("Add Folder to Workspace..."))
+                            .clicked()
+                        {
+                            ui_state.request_add_workspace_folder();
+                            ui.close_menu();
+                        }
+                        layout.register("file.add_workspace_folder");
+
+                        if ui
+                            .add_enabled(ws_open, egui::Button::new("Close Workspace"))
+                            .clicked()
+                        {
+                            ui_state.close_window_workspace();
+                            ui.close_menu();
+                        }
+                        layout.register("file.close_workspace");
 
                         ui.separator();
 

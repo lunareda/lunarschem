@@ -39,7 +39,7 @@ pub(crate) use host::{SlotRoom, font_scale, slots_fit_header};
 pub use saved::SavedLayout;
 pub use spec::{
     ASSISTANT, BROWSER, DockSize, ERC, FIND, INSPECTOR, NETLIST, PanelAnchor, PanelSpec,
-    SCRIPT_CONSOLE, SIM_SETUP, SideCard, WAVEFORMS, spec,
+    SCRIPT_CONSOLE, SIM_SETUP, SideCard, WAVEFORMS, WORKSPACE, spec,
 };
 pub use state::{DockSide, FloatingId, PanelId, PanelLayout, PanelPlacement, PanelState};
 pub use switcher::{PlacementChoice, PlacementSwitcher, SwitcherOutput};

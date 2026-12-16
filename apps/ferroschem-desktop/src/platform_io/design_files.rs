@@ -196,7 +196,17 @@ pub(super) fn design_search_dirs(
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
     let mut library = ui.session.resolve_project_lib_dirs(start_dir);
-    library.extend(lib_dirs.iter().cloned());
+    for dir in lib_dirs {
+        if !library.contains(dir) {
+            library.push(dir.clone());
+        }
+    }
+    for ws_root in ui.session.workspace_folders() {
+        let dir = PathBuf::from(ws_root);
+        if dir.is_dir() && !library.contains(&dir) {
+            library.push(dir);
+        }
+    }
     AssetSearch::new(Some(start_dir), &library)
 }
 

@@ -8,8 +8,9 @@
 use egui::Ui;
 
 use crate::app::FerroSchemUi;
-use crate::app::types::ShellLayoutSnapshot;
+use crate::app::types::{AppView, HomeSection, ShellLayoutSnapshot};
 use crate::components::menu::menu_button;
+use crate::components::panel::PanelId;
 use crate::shell::preferences_panel;
 use crate::style::theme::UiThemeId;
 
@@ -77,6 +78,39 @@ pub(crate) fn show_more_menu(
                     ui.close_menu();
                 }
                 layout.register_rect("top.preferences", item.rect);
+
+                ui.separator();
+                ui.label(
+                    egui::RichText::new("Workspace")
+                        .small()
+                        .color(ui.visuals().weak_text_color()),
+                );
+                let ws_files = ui.button("Workspace Files");
+                if ws_files.clicked() {
+                    ui_state.view = AppView::Workspace;
+                    ui_state.open_panel(PanelId::Workspace);
+                    ui.close_menu();
+                }
+                layout.register_rect("top.more.workspace_files", ws_files.rect);
+
+                if ui_state.workspace_ui.root.is_some() {
+                    let quick = ui.button("Quick Open File...");
+                    if quick.clicked() {
+                        ui_state.view = AppView::Workspace;
+                        ui_state.close_panel(PanelId::Workspace);
+                        ui_state.toggle_quick_open();
+                        ui.close_menu();
+                    }
+                    layout.register_rect("top.more.quick_open", quick.rect);
+                }
+
+                let ws_settings = ui.button("Workspace Settings...");
+                if ws_settings.clicked() {
+                    ui_state.view = AppView::Home;
+                    ui_state.home_section = HomeSection::Workspace;
+                    ui.close_menu();
+                }
+                layout.register_rect("top.more.workspace_settings", ws_settings.rect);
             });
     });
     layout.register_rect("top.more", more.response.on_hover_text("More").rect);

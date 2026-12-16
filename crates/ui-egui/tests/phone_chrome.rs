@@ -522,3 +522,86 @@ fn sheets_open_from_the_right_on_a_sideways_phone() -> Result<(), String> {
     assert!(tools.width() <= 360.5 && tools.right() >= SW - 0.5);
     Ok(())
 }
+
+#[test]
+fn workspace_opens_as_a_phone_sheet_and_tapping_a_file_closes_it() -> Result<(), String> {
+    let mut phone = Screen::new(W, H)?;
+    phone.app.workspace_opened_with_dirs(
+        "/tmp/demo-ws",
+        vec!["designs/nand.fsch".to_owned(), "tb/tb.sch".to_owned()],
+        vec!["designs".to_owned(), "tb".to_owned()],
+    );
+    phone.app.open_panel(PanelId::Workspace);
+    phone.frames(3);
+    assert!(phone.has("phone.sheet.workspace"));
+
+    // Sideways (landscape) opens the Workspace sheet from the right edge too.
+    phone.size = (SW, SH);
+    phone.frames(2);
+    let side = phone
+        .rect("phone.sheet.workspace")
+        .ok_or("no landscape workspace sheet")?;
+    assert!(side.right() >= SW - 0.5 && side.width() <= 360.5);
+
+    // Switching back to portrait and opening Inspector puts Workspace away.
+    phone.size = (W, H);
+    phone.app.open_panel(PanelId::Inspector);
+    phone.frames(2);
+    assert!(phone.has("phone.sheet.inspector"));
+    assert!(!phone.has("phone.sheet.workspace"));
+
+    // Opening Workspace again and tapping a file emits OpenWorkspaceFile and closes the sheet.
+    phone.app.open_panel(PanelId::Workspace);
+    phone.frames(3);
+    let _ = phone.app.drain_platform_requests();
+    phone.tap("workspace.file.designs/nand.fsch")?;
+    assert!(!phone.has("phone.sheet.workspace"));
+    let reqs = phone.app.drain_platform_requests();
+    assert!(reqs.iter().any(|r| matches!(
+        r,
+        ferroschem_ui_egui::PlatformRequest::OpenRecent { id }
+            if id == "/tmp/demo-ws/designs/nand.fsch"
+    )));
+    Ok(())
+}
+
+#[test]
+fn quick_open_renders_as_a_phone_sheet_above_the_keyboard() -> Result<(), String> {
+    let mut phone = Screen::new(W, H)?;
+    phone.app.workspace_opened_with_dirs(
+        "/tmp/demo-ws",
+        vec!["designs/inv.fsch".to_owned()],
+        vec!["designs".to_owned()],
+    );
+    phone.app.attach_workspace_folder(
+        "/tmp/ip-lib".to_owned(),
+        vec!["cells/buf.fsym".to_owned()],
+        vec!["cells".to_owned()],
+    );
+    phone.frames(2);
+
+    // Reach Quick Open from the phone top-bar More menu without keyboard shortcuts.
+    phone.tap("top.more")?;
+    phone.tap("top.more.quick_open")?;
+    phone.app.keyboard_inset = 280.0;
+    phone.frames(3);
+
+    let sheet = phone
+        .rect("phone.sheet.quick_open")
+        .ok_or("missing phone Quick Open sheet")?;
+    assert!(
+        sheet.bottom() <= H - 280.0 + 0.5,
+        "Quick Open sheet overlaps keyboard: {sheet:?}"
+    );
+
+    let _ = phone.app.drain_platform_requests();
+    phone.tap("quick_open.item.cells/buf.fsym")?;
+    assert!(!phone.app.workspace_ui.quick_open.open);
+    let reqs = phone.app.drain_platform_requests();
+    assert!(reqs.iter().any(|r| matches!(
+        r,
+        ferroschem_ui_egui::PlatformRequest::OpenRecent { id }
+            if id == "/tmp/ip-lib/cells/buf.fsym"
+    )));
+    Ok(())
+}

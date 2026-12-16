@@ -4,7 +4,7 @@
 use std::env;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use ferroschem_ui_egui::{AppView, HomeSection};
+use ferroschem_ui_egui::{AppView, HomeSection, PanelId};
 
 use super::*;
 
@@ -43,17 +43,26 @@ fn opening_a_folder_lists_its_designs_and_shows_the_workspace_page() -> Result<(
             "designs/sub/cell.sym".to_owned()
         ]
     );
+    assert_eq!(
+        ui.workspace_ui.dirs,
+        vec!["designs".to_owned(), "designs/sub".to_owned()]
+    );
     let root = dir.to_string_lossy().into_owned();
     assert_eq!(ui.workspace_ui.root.as_deref(), Some(root.as_str()));
     assert_eq!(ui.workspace_ui.prefs.recent.first(), Some(&root));
-    assert_eq!(ui.view, AppView::Home);
-    assert_eq!(ui.home_section, HomeSection::Workspace);
+    assert_eq!(ui.view, AppView::Workspace);
+    assert!(ui.panel_open_here(PanelId::Workspace));
     assert_eq!(ui.session.workspace_info()["pdk"]["corner"], "tt");
     assert!(
         ui.workspace_ui.trust_prompt.is_none(),
         "no tool paths, nothing to ask"
     );
     assert!(ui.window_title().starts_with("ferroschem_ws_open_"));
+
+    let mut home_ui = FerroSchemUi::new_on_home();
+    open_workspace(&mut home_ui, &dir, &[])?;
+    assert_eq!(home_ui.view, AppView::Home);
+    assert_eq!(home_ui.home_section, HomeSection::Workspace);
 
     let _ = fs::remove_dir_all(&dir);
     let gone = open_recent_workspace(&mut ui, &root, &[]);
@@ -174,6 +183,109 @@ fn searching_finds_lines_inside_the_designs() -> Result<(), String> {
     let files: Vec<&str> = found.hits.iter().map(|h| h.file.as_str()).collect();
     assert_eq!(files, ["designs/amp.sch", "designs/sub/cell.sym"]);
     assert!(found.hits.iter().all(|h| h.line == 1));
+    let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+#[test]
+fn desktop_workspace_crud_clean_lock_and_traversal_safety() -> Result<(), String> {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let parent = env::temp_dir().join(format!("ferroschem_ws_crud_{nanos}"));
+    fs::create_dir_all(&parent).map_err(|e| e.to_string())?;
+
+    let mut ui = FerroSchemUi::new();
+    ops::create_new_workspace(
+        &mut ui,
+        &parent,
+        "my_chip",
+        false,
+        Some("sky130"),
+        true,
+        false,
+        &[],
+    )?;
+    let ws_dir = fs::canonicalize(parent.join("my_chip")).map_err(|e| e.to_string())?;
+    let root = ws_dir.to_string_lossy().into_owned();
+    assert_eq!(ui.workspace_ui.root.as_deref(), Some(root.as_str()));
+    assert!(ws_dir.join("ferroschem.toml").is_file());
+    assert!(ws_dir.join("designs").is_dir());
+    assert!(ui.workspace_ui.dirs.contains(&"designs".to_owned()));
+
+    // Path traversal outside workspace is rejected.
+    assert!(ops::resolve_inside_root(&ws_dir, "../outside.fsch").is_err());
+    assert!(ops::resolve_inside_root(&ws_dir, "/tmp/abs.fsch").is_err());
+
+    // Create subfolder, create schematic, rename, delete, clean, lock.
+    ops::create_workspace_dir(&mut ui, &root, "designs/blocks")?;
+    assert!(ui.workspace_ui.dirs.contains(&"designs/blocks".to_owned()));
+
+    ops::create_workspace_file(&mut ui, &root, "designs/blocks/inv.fsch", false, &[])?;
+    assert!(ws_dir.join("designs/blocks/inv.fsch").is_file());
+    assert!(
+        ui.workspace_ui
+            .files
+            .contains(&"designs/blocks/inv.fsch".to_owned())
+    );
+
+    ops::rename_workspace_entry(
+        &mut ui,
+        &root,
+        "designs/blocks/inv.fsch",
+        "designs/blocks/inv_1.fsch",
+    )?;
+    assert!(!ws_dir.join("designs/blocks/inv.fsch").exists());
+    assert!(ws_dir.join("designs/blocks/inv_1.fsch").is_file());
+    assert!(
+        ui.workspace_ui
+            .files
+            .contains(&"designs/blocks/inv_1.fsch".to_owned())
+    );
+    assert!(
+        ui.source_path
+            .as_deref()
+            .is_some_and(|p| p.ends_with("inv_1.fsch"))
+    );
+
+    fs::create_dir_all(ws_dir.join("simulation")).map_err(|e| e.to_string())?;
+    ops::clean_workspace(&mut ui, &root)?;
+    assert!(!ws_dir.join("simulation").exists());
+
+    ops::write_lock_file(&mut ui, &root)?;
+    assert!(ws_dir.join("ferroschem.lock").is_file());
+
+    ops::delete_workspace_entry(&mut ui, &root, "designs/blocks/inv_1.fsch", false)?;
+    assert!(!ws_dir.join("designs/blocks/inv_1.fsch").exists());
+    assert!(
+        !ui.workspace_ui
+            .files
+            .contains(&"designs/blocks/inv_1.fsch".to_owned())
+    );
+
+    let _ = fs::remove_dir_all(&parent);
+    Ok(())
+}
+
+#[test]
+fn save_dialog_defaults_to_designs_dir_and_refreshes_workspace_files() -> Result<(), String> {
+    let dir = temp_workspace("save_dir")?;
+    let mut ui = FerroSchemUi::new();
+    open_workspace(&mut ui, &dir, &[])?;
+    assert_eq!(
+        crate::platform_io::workspace_default_dir(&ui, true),
+        Some(dir.join("designs"))
+    );
+
+    let saved = dir.join("designs/fresh.fsch");
+    fs::write(&saved, "(ferroschem_sch (version 1))\n").map_err(|e| e.to_string())?;
+    refresh_if_inside_workspace(&mut ui, &saved);
+    assert!(
+        ui.workspace_ui
+            .files
+            .contains(&"designs/fresh.fsch".to_owned())
+    );
+
     let _ = fs::remove_dir_all(&dir);
     Ok(())
 }

@@ -24,8 +24,10 @@ pub(crate) enum TextFocus {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum EscapeAction {
     CancelTabClose,
+    CloseWorkspaceDialog,
     CloseAxisDialog,
     ClosePicker,
+    CloseQuickOpen,
     ClosePalette,
     ClosePreferences,
     /// An error message stays until closed: Esc closes it as its x does.
@@ -45,9 +47,11 @@ enum EscapeAction {
 #[derive(Debug, Clone, Copy, Default)]
 struct EscapeContext {
     tab_close_dialog: bool,
+    workspace_dialog: bool,
     axis_dialog: bool,
     popup: bool,
     picker: bool,
+    quick_open: bool,
     palette: bool,
     preferences: bool,
     error: bool,
@@ -68,10 +72,12 @@ fn escape_action(cx: &EscapeContext) -> Option<EscapeAction> {
     };
     [
         cx.tab_close_dialog.then_some(A::CancelTabClose),
+        cx.workspace_dialog.then_some(A::CloseWorkspaceDialog),
         // A menu opened over the axis dialog closes before the dialog.
         cx.popup.then_some(A::LeaveToEgui),
         cx.axis_dialog.then_some(A::CloseAxisDialog),
         cx.picker.then_some(A::ClosePicker),
+        cx.quick_open.then_some(A::CloseQuickOpen),
         cx.palette.then_some(A::ClosePalette),
         focused_panel.map(A::ClosePanel),
         cx.text_focus.map(|_| A::LeaveToEgui),
@@ -108,9 +114,11 @@ impl FerroSchemUi {
         // Overlays are drawn only over the workspace, the picker only over the canvas.
         EscapeContext {
             tab_close_dialog: self.pending_tab_close.is_some(),
+            workspace_dialog: self.workspace_ui.dialog.is_some(),
             axis_dialog: workspace && self.front_axis_dialog().is_some(),
             popup,
             picker: canvas && self.component_picker.open,
+            quick_open: self.workspace_ui.quick_open.open,
             palette: workspace && self.command_palette_open,
             preferences: workspace && self.preferences_open,
             error: self.toasts.newest_error().is_some(),
@@ -165,8 +173,14 @@ impl FerroSchemUi {
         self.text_focus = None;
         match action {
             EscapeAction::CancelTabClose => self.cancel_pending_tab_close(),
+            EscapeAction::CloseWorkspaceDialog => self.workspace_ui.dialog = None,
             EscapeAction::CloseAxisDialog => self.close_front_axis_dialog(),
             EscapeAction::ClosePicker => self.close_component_picker(),
+            EscapeAction::CloseQuickOpen => {
+                self.workspace_ui.quick_open.open = false;
+                self.workspace_ui.quick_open.query.clear();
+                self.workspace_ui.quick_open.selected = None;
+            }
             EscapeAction::ClosePalette => {
                 self.command_palette_open = false;
                 self.command_palette_query.clear();

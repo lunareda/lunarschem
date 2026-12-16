@@ -198,6 +198,11 @@ pub struct WebStatusSnapshot {
     pub erc_error_count: Option<usize>,
     pub erc_warning_count: Option<usize>,
     pub canvas_stats: CanvasPerfStats,
+    pub workspace_root: Option<String>,
+    pub workspace_files: Vec<String>,
+    pub workspace_dirs: Vec<String>,
+    pub workspace_extra_folders: Vec<String>,
+    pub quick_open_open: bool,
     pub registered_controls: Vec<String>,
     /// Where each control was laid out in the last frame, by id, in CSS pixels. A control can be
     /// laid out but scrolled away or covered, so a rect does not prove that it is visible.
@@ -431,6 +436,16 @@ pub fn snapshot_ui(ui: &FerroSchemUi, hosts: &WebHosts, online: bool) -> WebStat
         erc_error_count: ui.erc_panel.report.as_ref().map(|r| r.error_count),
         erc_warning_count: ui.erc_panel.report.as_ref().map(|r| r.warning_count),
         canvas_stats: ui.last_canvas_stats,
+        workspace_root: ui.workspace_ui.root.clone(),
+        workspace_files: ui.workspace_ui.files.clone(),
+        workspace_dirs: ui.workspace_ui.dirs.clone(),
+        workspace_extra_folders: ui
+            .workspace_ui
+            .extra_folders
+            .iter()
+            .map(|e| e.root.clone())
+            .collect(),
+        quick_open_open: ui.workspace_ui.quick_open.open,
         registered_controls: ui.last_layout.registered_controls.iter().cloned().collect(),
         control_rects: ui
             .last_layout
@@ -664,15 +679,54 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
                 // The browser can only read a folder the user picks again.
                 hosts.library.request_open_workspace();
             }
-            PlatformRequest::BrowseToolPath { .. }
+            PlatformRequest::AddWorkspaceFolderDialog => {
+                hosts.library.request_attach_workspace_folder();
+            }
+            PlatformRequest::OpenWorkspaceFile { root, rel_path } => {
+                let full = format!("{}/{}", root.trim_end_matches('/'), rel_path);
+                match crate::files::workspace_web::open_workspace_design(ui, &hosts.library, &full)
+                {
+                    Some(Ok(())) => {}
+                    Some(Err(err)) => ui.report_error(err),
+                    None => {
+                        let kind =
+                            ferroschem_ui_egui::workspace::WorkspaceFileKind::classify(&rel_path);
+                        match kind {
+                            ferroschem_ui_egui::workspace::WorkspaceFileKind::Config => {
+                                ui.view = AppView::Home;
+                                ui.home_section = HomeSection::Workspace;
+                            }
+                            _ => ui.toasts.push(
+                                ferroschem_ui_egui::Severity::Info,
+                                format!("Opening `{rel_path}` directly requires the desktop app."),
+                            ),
+                        }
+                    }
+                }
+            }
+            PlatformRequest::RefreshWorkspaceFiles { .. }
+            | PlatformRequest::PickNewWorkspaceParentDir
+            | PlatformRequest::BrowseToolPath { .. }
             | PlatformRequest::SaveWorkspaceSession { .. } => {}
             PlatformRequest::SearchWorkspace { query, .. } => {
                 crate::files::workspace_web::search_workspace(ui, &hosts.library, &query);
             }
-            PlatformRequest::SaveWorkspaceSetting { .. } => {
+            PlatformRequest::SaveWorkspaceSetting { .. }
+            | PlatformRequest::CreateNewWorkspace { .. }
+            | PlatformRequest::InitWorkspace { .. }
+            | PlatformRequest::CreateWorkspaceFile { .. }
+            | PlatformRequest::CreateWorkspaceDir { .. }
+            | PlatformRequest::RenameWorkspaceEntry { .. }
+            | PlatformRequest::DeleteWorkspaceEntry { .. }
+            | PlatformRequest::WorkspaceClean { .. }
+            | PlatformRequest::WorkspaceWriteLock { .. }
+            | PlatformRequest::OpenWorkspaceInNewWindow { .. }
+            | PlatformRequest::RevealInFileManager { .. }
+            | PlatformRequest::OpenInTerminal { .. }
+            | PlatformRequest::BrowseWorkspaceFolderSetting { .. } => {
                 ui.report_error(
-                    "The browser has a read-only copy of the workspace. Save settings with the \
-                     desktop app or `ferroschem-cli config set`."
+                    "Writing workspace folders or running desktop programs requires the desktop app \
+                     or `ferroschem-cli`."
                         .to_owned(),
                 );
             }
@@ -1097,6 +1151,8 @@ pub fn apply_bridge_command(
             ui.close_component_picker();
             snapshot_json(ui, hosts, online)
         }
+        "open_workspace_bundle" => apply_workspace_bundle(ui, hosts, online, params, false),
+        "attach_workspace_folder" => apply_workspace_bundle(ui, hosts, online, params, true),
         "import_library_bundle" => apply_import_library_bundle(ui, hosts, online, params),
         "remove_library_bundle" => {
             let name = params
@@ -1463,6 +1519,59 @@ fn apply_import_waveforms(
         append,
     });
     let _ = hosts.file.pump_events(ui);
+    snapshot_json(ui, hosts, online)
+}
+
+fn apply_workspace_bundle(
+    ui: &mut FerroSchemUi,
+    hosts: &mut WebHosts,
+    online: bool,
+    params: &Value,
+    attach: bool,
+) -> Result<Value, String> {
+    let name = params
+        .get("name")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "missing string `name` for workspace bundle".to_owned())?
+        .to_owned();
+    let files_obj = params
+        .get("files")
+        .and_then(Value::as_object)
+        .ok_or_else(|| "missing object `files` for workspace bundle".to_owned())?;
+    let mut file_map = std::collections::BTreeMap::new();
+    for (k, v) in files_obj {
+        let text = v
+            .as_str()
+            .ok_or_else(|| format!("workspace file `{k}` must be a string"))?;
+        file_map.insert(k.clone(), text.to_owned());
+    }
+    let extra_dirs: Vec<String> = params
+        .get("dirs")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect();
+    if attach {
+        crate::files::workspace_web::attach_workspace_bundle(
+            ui,
+            &mut hosts.library,
+            &name,
+            &file_map,
+            &extra_dirs,
+        )?;
+    } else {
+        crate::files::workspace_web::open_workspace_bundle(
+            ui,
+            &mut hosts.library,
+            &name,
+            &file_map,
+            &extra_dirs,
+        )?;
+    }
     snapshot_json(ui, hosts, online)
 }
 

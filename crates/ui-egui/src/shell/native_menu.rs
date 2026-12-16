@@ -58,6 +58,7 @@ fn command(id: &str, label: &str, shortcut: &str, enabled: bool) -> NativeItem {
 
 fn file_menu(ui: &FerroSchemUi) -> NativeMenu {
     let has_doc = ui.view == AppView::Workspace;
+    let ws_open = ui.workspace_ui.root.is_some();
     let mut items: Vec<NativeItem> = FILE_COMMANDS
         .iter()
         .map(|(id, text)| {
@@ -73,6 +74,28 @@ fn file_menu(ui: &FerroSchemUi) -> NativeMenu {
         })
         .collect();
     items.insert(3, NativeItem::Separator);
+    items.insert(
+        4,
+        command("file.new_workspace", "New Workspace...", "", true),
+    );
+    items.insert(
+        5,
+        command("file.open_workspace", "Open Workspace...", "", true),
+    );
+    items.insert(
+        6,
+        command(
+            "file.add_workspace_folder",
+            "Add Folder to Workspace...",
+            "",
+            ws_open,
+        ),
+    );
+    items.insert(
+        7,
+        command("file.close_workspace", "Close Workspace", "", ws_open),
+    );
+    items.insert(8, NativeItem::Separator);
     items.push(NativeItem::Separator);
     items.push(command("file.close_tab", "Close Tab", "Cmd+W", true));
     NativeMenu {
@@ -160,6 +183,18 @@ impl FerroSchemUi {
                 }
                 "file.open" => {
                     self.request_open_file();
+                }
+                "file.new_workspace" => {
+                    self.open_new_workspace_dialog();
+                }
+                "file.open_workspace" => {
+                    self.request_open_workspace();
+                }
+                "file.add_workspace_folder" => {
+                    self.request_add_workspace_folder();
+                }
+                "file.close_workspace" => {
+                    self.close_window_workspace();
                 }
                 "file.save" => {
                     self.request_save();

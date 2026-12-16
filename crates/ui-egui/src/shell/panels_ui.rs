@@ -70,6 +70,7 @@ pub(super) const fn view(id: PanelId) -> &'static PanelView<FerroSchemUi> {
         PanelId::Digital => &digital::panel::VIEW,
         PanelId::LayoutChecks => &layout_checks::panel::VIEW,
         PanelId::Layout => &layout_checks::viewer::VIEW,
+        PanelId::Workspace => &crate::workspace::panel::VIEW,
     }
 }
 
@@ -101,7 +102,8 @@ pub(super) fn record_rect(layout: &mut ShellLayoutSnapshot, id: PanelId, rect: O
         | PanelId::FindReplace
         | PanelId::Digital
         | PanelId::LayoutChecks
-        | PanelId::Layout => {}
+        | PanelId::Layout
+        | PanelId::Workspace => {}
     }
 }
 

@@ -524,9 +524,16 @@ impl FerroSchemUi {
         }
         // These work from a panel tab. Anything else acts on, or opens over, the
         // document, so show it first.
-        let works_in_tab = ["sim.", "script.", "netlist.", "ai.", "project."]
-            .iter()
-            .any(|prefix| id.starts_with(prefix))
+        let works_in_tab = [
+            "sim.",
+            "script.",
+            "netlist.",
+            "ai.",
+            "project.",
+            "workspace.",
+        ]
+        .iter()
+        .any(|prefix| id.starts_with(prefix))
             && id != "sim.behavioral.place";
         if !works_in_tab {
             self.show_document_view();
@@ -591,6 +598,48 @@ impl FerroSchemUi {
             }
             "script.eval" => {
                 self.open_script_console();
+                Ok(())
+            }
+            "workspace.quick_open" => {
+                self.toggle_quick_open();
+                Ok(())
+            }
+            "workspace.open" => {
+                self.request_open_workspace();
+                Ok(())
+            }
+            "workspace.new" => {
+                self.open_new_workspace_dialog();
+                Ok(())
+            }
+            "workspace.add_folder" => {
+                self.request_add_workspace_folder();
+                Ok(())
+            }
+            "workspace.search_files" => {
+                self.open_workspace_search();
+                Ok(())
+            }
+            "workspace.check" => {
+                crate::workspace::panel::run_workspace_check(self);
+                Ok(())
+            }
+            "workspace.clean" => {
+                if let Some(root) = self.workspace_ui.root.clone() {
+                    self.platform_requests
+                        .push(crate::app::tabs::PlatformRequest::WorkspaceClean { root });
+                }
+                Ok(())
+            }
+            "workspace.lock" => {
+                if let Some(root) = self.workspace_ui.root.clone() {
+                    self.platform_requests
+                        .push(crate::app::tabs::PlatformRequest::WorkspaceWriteLock { root });
+                }
+                Ok(())
+            }
+            "workspace.close" => {
+                self.close_window_workspace();
                 Ok(())
             }
             other => self

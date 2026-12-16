@@ -116,6 +116,10 @@ A crash loses a user's design and outranks feature work.
   no threads, filesystem or processes; platform services sit behind traits. File I/O goes through
   `PlatformRequest` from the UI and each app answers it. Each subcircuit sheet is saved to its own
   file (ADR 0015).
+- Cross-platform & mobile PWA UI: every UI and feature change must support **Desktop** (macOS,
+  Linux, Windows), **Web/WASM**, and **Mobile PWA** (`SizeClass::Phone` portrait/landscape and touch
+  input) — wire panels into `phone.rs`, keep overlays/forms fitting narrow screens above
+  `keyboard_inset` without keyboard-only or right-click-only gates, and verify on mobile viewports.
 - Compatibility first: xschem `.sch`/`.sym` files round-trip, and netlists are diffed against
   xschem output in tests.
 

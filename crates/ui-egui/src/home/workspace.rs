@@ -6,9 +6,11 @@ use egui::{Context, Id, RichText};
 use serde_json::Value;
 
 use crate::app::FerroSchemUi;
-use crate::app::types::ShellLayoutSnapshot;
+use crate::app::tabs::PlatformRequest;
+use crate::app::types::{AppView, HostRuntimeKind, ShellLayoutSnapshot};
 use crate::components::button::{ButtonVariant, UiButton};
 use crate::components::dialog::{Dialog, DialogButton, DialogOutcome};
+use crate::components::panel::PanelId;
 use crate::components::search_box::SearchBox;
 use crate::style::theme::UiTheme;
 use crate::style::typography::{
@@ -70,19 +72,27 @@ pub(crate) fn show_trust_prompt(
     ctx.request_repaint();
 }
 
-/// Recent workspaces on the Start page, with Open Workspace.
+/// Recent workspaces on the Start page, with Open Workspace and New Workspace.
 pub(crate) fn show_start_workspaces(
     ui_state: &mut FerroSchemUi,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
 ) {
-    ui.horizontal(|ui| {
+    let readonly = ui_state.env_status.runtime == HostRuntimeKind::WebWasm;
+    ui.horizontal_wrapped(|ui| {
         ui.label(section_heading("Workspaces", theme));
         let open = UiButton::new().label("Open Workspace...").show(ui, theme);
         layout.register_rect("home.open_workspace", open.rect);
         if open.clicked() {
             ui_state.request_open_workspace();
+        }
+        if !readonly {
+            let new_ws = UiButton::new().label("New Workspace...").show(ui, theme);
+            layout.register_rect("home.new_workspace", new_ws.rect);
+            if new_ws.clicked() {
+                ui_state.open_new_workspace_dialog();
+            }
         }
     });
     if let Some(name) = ui_state.workspace_name() {
@@ -98,34 +108,65 @@ pub(crate) fn show_workspace_page(
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
 ) {
+    let readonly = ui_state.env_status.runtime == HostRuntimeKind::WebWasm;
     let info = ui_state.session.workspace_info();
     if info["open"] != true {
         ui.label(page_heading("Workspace", theme));
         ui.label(muted_caption(
             "A workspace is a folder with a ferroschem.toml or ferroschem.yaml file: its \
-             PDK, libraries, tools, corners and testbenches. Open one to use its settings.",
+             PDK, libraries, tools, corners and testbenches. Open or create one to use its settings.",
             theme,
         ));
         ui.add_space(8.0);
-        let open = UiButton::new()
-            .label("Open Workspace...")
-            .variant(ButtonVariant::Primary)
-            .show(ui, theme);
-        layout.register_rect("workspace.open", open.rect);
-        if open.clicked() {
-            ui_state.request_open_workspace();
-        }
+        ui.horizontal_wrapped(|ui| {
+            let open = UiButton::new()
+                .label("Open Workspace...")
+                .variant(ButtonVariant::Primary)
+                .show(ui, theme);
+            layout.register_rect("workspace.open", open.rect);
+            if open.clicked() {
+                ui_state.request_open_workspace();
+            }
+            if !readonly {
+                let new_ws = UiButton::new()
+                    .label("New Workspace...")
+                    .variant(ButtonVariant::Secondary)
+                    .show(ui, theme);
+                layout.register_rect("workspace.new", new_ws.rect);
+                if new_ws.clicked() {
+                    ui_state.open_new_workspace_dialog();
+                }
+            }
+        });
         ui.add_space(12.0);
         ui.label(section_heading("Recent Workspaces", theme));
         recent_workspace_list(ui_state, ui, theme, layout, usize::MAX);
         return;
     }
 
+    let root = info["root"].as_str().unwrap_or_default().to_owned();
     ui.horizontal_wrapped(|ui| {
         ui.label(page_heading(
             info["name"].as_str().unwrap_or("Workspace"),
             theme,
         ));
+        let open_other = UiButton::new().label("Switch / Open...").show(ui, theme);
+        layout.register_rect("workspace.open_other", open_other.rect);
+        if open_other.clicked() {
+            ui_state.request_open_workspace();
+        }
+        if !readonly {
+            let new_ws = UiButton::new().label("New Workspace...").show(ui, theme);
+            layout.register_rect("workspace.new", new_ws.rect);
+            if new_ws.clicked() {
+                ui_state.open_new_workspace_dialog();
+            }
+        }
+        let add_folder = UiButton::new().label("Add Folder...").show(ui, theme);
+        layout.register_rect("workspace.add_folder", add_folder.rect);
+        if add_folder.clicked() {
+            ui_state.request_add_workspace_folder();
+        }
         let close = UiButton::new().label("Close Workspace").show(ui, theme);
         layout.register_rect("workspace.close", close.rect);
         if close.clicked() {
@@ -133,7 +174,7 @@ pub(crate) fn show_workspace_page(
         }
     });
     ui.label(
-        RichText::new(info["root"].as_str().unwrap_or_default())
+        RichText::new(&root)
             .font(small_mono_font_id(ui))
             .color(theme.text_muted),
     );
@@ -142,10 +183,77 @@ pub(crate) fn show_workspace_page(
         .filter_map(|k| info[*k].as_str())
         .collect();
     if files.is_empty() {
-        ui.label(muted_caption(
-            "No workspace file yet. Saving a setting below creates ferroschem.toml.",
-            theme,
-        ));
+        ui.horizontal_wrapped(|ui| {
+            ui.label(muted_caption(
+                "No workspace file yet. Saving a setting or initializing creates ferroschem.toml.",
+                theme,
+            ));
+            if !readonly {
+                let init_btn = UiButton::new()
+                    .label("Initialize ferroschem.toml")
+                    .variant(ButtonVariant::Secondary)
+                    .show(ui, theme);
+                layout.register_rect("workspace.init", init_btn.rect);
+                if init_btn.clicked() {
+                    ui_state
+                        .platform_requests
+                        .push(PlatformRequest::InitWorkspace {
+                            root: root.clone(),
+                            yaml: false,
+                        });
+                }
+            }
+        });
+    }
+    ui.add_space(4.0);
+    ui.horizontal_wrapped(|ui| {
+        let explorer_btn = UiButton::new()
+            .label("Show Files Panel")
+            .variant(ButtonVariant::Primary)
+            .show(ui, theme);
+        layout.register_rect("workspace.show_panel", explorer_btn.rect);
+        if explorer_btn.clicked() {
+            ui_state.view = AppView::Workspace;
+            ui_state.open_panel(PanelId::Workspace);
+        }
+        let check_btn = UiButton::new().label("Check").show(ui, theme);
+        layout.register_rect("workspace.check", check_btn.rect);
+        if check_btn.clicked() {
+            crate::workspace::panel::run_workspace_check(ui_state);
+        }
+        if !readonly {
+            let lock_btn = UiButton::new().label("Update Lock").show(ui, theme);
+            layout.register_rect("workspace.lock", lock_btn.rect);
+            if lock_btn.clicked() {
+                ui_state
+                    .platform_requests
+                    .push(PlatformRequest::WorkspaceWriteLock { root: root.clone() });
+            }
+            let clean_btn = UiButton::new().label("Clean Output").show(ui, theme);
+            layout.register_rect("workspace.clean", clean_btn.rect);
+            if clean_btn.clicked() {
+                ui_state
+                    .platform_requests
+                    .push(PlatformRequest::WorkspaceClean { root: root.clone() });
+            }
+            let reveal_btn = UiButton::new().label("Reveal Folder").show(ui, theme);
+            layout.register_rect("workspace.reveal", reveal_btn.rect);
+            if reveal_btn.clicked() {
+                ui_state
+                    .platform_requests
+                    .push(PlatformRequest::RevealInFileManager { path: root.clone() });
+            }
+            let term_btn = UiButton::new().label("Terminal").show(ui, theme);
+            layout.register_rect("workspace.terminal", term_btn.rect);
+            if term_btn.clicked() {
+                ui_state
+                    .platform_requests
+                    .push(PlatformRequest::OpenInTerminal { dir: root.clone() });
+            }
+        }
+    });
+    if let Some(note) = &ui_state.workspace_ui.last_status_note {
+        ui.label(muted_caption(note, theme));
     }
     if info["needs_trust"] == true {
         ui.horizontal_wrapped(|ui| {

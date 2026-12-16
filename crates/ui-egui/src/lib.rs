@@ -31,6 +31,7 @@ pub mod shell;
 pub mod sim;
 pub mod style;
 pub mod waveform;
+pub mod workspace;
 
 pub use app::pinned::{MAX_PINNED_PANELS, PinnedPanel};
 pub use app::saving::SheetFile;
@@ -46,7 +47,8 @@ pub use app::types::{
 };
 pub use app::workspace_session::{MAX_SEARCH_HITS, SearchHit, WorkspaceSearch, search_texts};
 pub use app::workspace_ui::{
-    MAX_RECENT_WORKSPACES, SettingDraft, ToolPathRow, TrustPrompt, WorkspacePrefs, WorkspaceUi,
+    MAX_RECENT_WORKSPACES, QuickOpenState, SettingDraft, ToolPathRow, TrustPrompt,
+    WorkspaceDialogState, WorkspaceFolderEntry, WorkspacePrefs, WorkspaceUi,
 };
 pub use app::{
     ActiveTool, AppView, DragAction, FerroSchemUi, HomeSection, NavigationConfig, NavigationPreset,

@@ -569,6 +569,42 @@ pub const LAYOUT: PanelSpec = PanelSpec {
     placement_aliases: &[],
 };
 
+/// Multi-root workspace file tree, quick file actions and workspace checks.
+pub const WORKSPACE: PanelSpec = PanelSpec {
+    id: PanelId::Workspace,
+    window_title: "Workspace",
+    header_title: "Workspace",
+    short_title: "Files",
+    icon: IconId::Folder,
+    id_prefix: "workspace_explorer",
+    window_id: "floating_workspace_explorer",
+    collapsed_window_id: "floating_workspace_explorer_collapsed",
+    close_shortcut: None,
+    expand_tooltip: "Expand Workspace Explorer",
+    min_size: Vec2::new(210.0, 180.0),
+    default_size: Vec2::new(280.0, 600.0),
+    anchor: PanelAnchor::LeftEdge,
+    requires_schematic: false,
+    default_placement: PanelPlacement::DockLeft,
+    closable: true,
+    side: None,
+    allowed: SIDE_PLACEMENTS,
+    dock_side: DockSize {
+        default: 280.0,
+        min: 210.0,
+    },
+    dock_bottom: DockSize {
+        default: 260.0,
+        min: 180.0,
+    },
+    floats_over_tabs: false,
+    scale_default_with_font: false,
+    pinnable: false,
+    window_alias: None,
+    close_alias: None,
+    placement_aliases: &[],
+};
+
 #[must_use]
 pub const fn spec(id: PanelId) -> &'static PanelSpec {
     match id {
@@ -584,5 +620,6 @@ pub const fn spec(id: PanelId) -> &'static PanelSpec {
         PanelId::Digital => &DIGITAL,
         PanelId::LayoutChecks => &LAYOUT_CHECKS,
         PanelId::Layout => &LAYOUT,
+        PanelId::Workspace => &WORKSPACE,
     }
 }

@@ -1,0 +1,361 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Modal dialogs for creating workspaces, files, folders, renaming, and deleting.
+
+use egui::{Context, Id, RichText};
+
+use crate::app::FerroSchemUi;
+use crate::app::tabs::PlatformRequest;
+use crate::app::types::ShellLayoutSnapshot;
+use crate::app::workspace_ui::WorkspaceDialogState;
+use crate::components::button::UiButton;
+use crate::components::dialog::{Dialog, DialogButton, DialogOutcome};
+use crate::components::form::Form;
+use crate::components::segmented::Segmented;
+use crate::components::select::Select;
+use crate::style::theme::UiTheme;
+use crate::style::typography::{muted_caption, panel_title};
+use crate::workspace::{join_rel, validate_entry_name};
+
+/// Draw the active workspace modal dialog, if one is open.
+pub(crate) fn show_workspace_dialog(
+    ui_state: &mut FerroSchemUi,
+    ctx: &Context,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+) {
+    let Some(mut dialog) = ui_state.workspace_ui.dialog.clone() else {
+        return;
+    };
+    let enter = std::mem::take(&mut ui_state.dialog_enter);
+    let mut pick_parent_dir = false;
+    let mut rects: Vec<(&'static str, egui::Rect)> = Vec::new();
+
+    enum Outcome {
+        Keep(WorkspaceDialogState),
+        Cancel,
+        Submit(Vec<PlatformRequest>),
+    }
+
+    let result = match &mut dialog {
+        WorkspaceDialogState::NewWorkspace {
+            parent_dir,
+            name,
+            format_yaml,
+            pdk,
+            use_designs_dir,
+            init_git,
+        } => {
+            let validation = validate_entry_name(name);
+            let error_msg = validation.as_ref().err().copied();
+            let can_submit = validation.is_ok() && !parent_dir.trim().is_empty();
+            let outcome = Dialog::new(
+                DialogButton::id("Create Workspace", "modal.workspace_dialog.confirm"),
+                DialogButton::id("Cancel", "modal.workspace_dialog.cancel"),
+            )
+            .error(if name.is_empty() { None } else { error_msg })
+            .enter(enter && can_submit)
+            .show_modal(ctx, theme, Id::new("workspace_new_modal"), layout, |ui| {
+                ui.label(panel_title("New Workspace", theme));
+                ui.separator();
+                Form::new("workspace_new_form").show(ui, |form| {
+                    form.row("Parent folder", |ui| {
+                        let w = (ui.available_width() - 90.0).clamp(100.0, 220.0);
+                        ui.add(
+                            egui::TextEdit::singleline(parent_dir)
+                                .margin(crate::style::INPUT_MARGIN)
+                                .hint_text("/path/to/projects")
+                                .desired_width(w),
+                        );
+                        let browse = UiButton::new().label("Browse...").show(ui, theme);
+                        rects.push(("modal.workspace_dialog.browse_parent", browse.rect));
+                        if browse.clicked() {
+                            pick_parent_dir = true;
+                        }
+                    });
+                    let name_resp = form.text("Name", name);
+                    rects.push(("modal.workspace_dialog.name", name_resp.rect));
+                    form.row("Config format", |ui| {
+                        let resp = Segmented::new(Some(usize::from(*format_yaml)))
+                            .option(0, "ferroschem.toml")
+                            .option(1, "ferroschem.yaml")
+                            .show(ui, theme);
+                        if let Some(picked) = resp.picked {
+                            *format_yaml = picked == 1;
+                        }
+                    });
+                    form.row("PDK", |ui| {
+                        Select::new("workspace_new_pdk", pdk)
+                            .option(String::new(), "None")
+                            .option("sky130".to_owned(), "Sky130")
+                            .option("gf180mcu".to_owned(), "GF180MCU")
+                            .option("ihp-sg13g2".to_owned(), "IHP SG13G2")
+                            .width(160.0)
+                            .show(ui);
+                    });
+                    form.row("Options", |ui| {
+                        ui.vertical(|ui| {
+                            ui.checkbox(use_designs_dir, "Create designs/ subfolder");
+                            ui.checkbox(init_git, "Initialize Git repository");
+                        });
+                    });
+                });
+                if let Ok(clean_name) = &validation {
+                    let preview_parent = if parent_dir.trim().is_empty() {
+                        "<parent>"
+                    } else {
+                        parent_dir.trim()
+                    };
+                    ui.label(muted_caption(
+                        format!(
+                            "Folder: {}/{clean_name}",
+                            preview_parent.trim_end_matches(['/', '\\'])
+                        ),
+                        theme,
+                    ));
+                }
+            });
+            match outcome {
+                Some(DialogOutcome::Primary) if can_submit => {
+                    let clean = validation.unwrap_or_default();
+                    Outcome::Submit(vec![PlatformRequest::CreateNewWorkspace {
+                        parent_dir: Some(parent_dir.trim().to_owned()),
+                        name: clean,
+                        yaml: *format_yaml,
+                        pdk: (!pdk.trim().is_empty()).then(|| pdk.trim().to_owned()),
+                        use_designs_dir: *use_designs_dir,
+                        init_git: *init_git,
+                    }])
+                }
+                Some(DialogOutcome::Cancel) => Outcome::Cancel,
+                _ => Outcome::Keep(dialog),
+            }
+        }
+        WorkspaceDialogState::NewFile {
+            root,
+            dir,
+            name,
+            is_symbol,
+        } => {
+            let title = if *is_symbol {
+                "New Symbol"
+            } else {
+                "New Schematic"
+            };
+            let ext = if *is_symbol { ".fsym" } else { ".fsch" };
+            let validation = validate_entry_name(name);
+            let error_msg = validation.as_ref().err().copied();
+            let outcome = Dialog::new(
+                DialogButton::id("Create", "modal.workspace_dialog.confirm"),
+                DialogButton::id("Cancel", "modal.workspace_dialog.cancel"),
+            )
+            .error(if name.is_empty() { None } else { error_msg })
+            .enter(enter && validation.is_ok())
+            .show_modal(
+                ctx,
+                theme,
+                Id::new("workspace_new_file_modal"),
+                layout,
+                |ui| {
+                    ui.label(panel_title(title, theme));
+                    ui.separator();
+                    let folder_label = if dir.is_empty() {
+                        "(workspace root)".to_owned()
+                    } else {
+                        format!("{dir}/")
+                    };
+                    ui.label(muted_caption(format!("In {folder_label}"), theme));
+                    ui.add_space(4.0);
+                    Form::new("workspace_new_file_form").show(ui, |form| {
+                        let resp = form.text("File name", name);
+                        rects.push(("modal.workspace_dialog.name", resp.rect));
+                    });
+                    ui.label(muted_caption(
+                        format!("If no extension is typed, `{ext}` is added automatically."),
+                        theme,
+                    ));
+                },
+            );
+            match outcome {
+                Some(DialogOutcome::Primary) if validation.is_ok() => {
+                    let mut file_name = validation.unwrap_or_default();
+                    let lower = file_name.to_ascii_lowercase();
+                    let has_ext = if *is_symbol {
+                        lower.ends_with(".fsym") || lower.ends_with(".sym")
+                    } else {
+                        lower.ends_with(".fsch") || lower.ends_with(".sch")
+                    };
+                    if !has_ext {
+                        file_name.push_str(ext);
+                    }
+                    let rel_path = join_rel(dir, &file_name);
+                    Outcome::Submit(vec![PlatformRequest::CreateWorkspaceFile {
+                        root: root.clone(),
+                        rel_path,
+                        is_symbol: *is_symbol,
+                    }])
+                }
+                Some(DialogOutcome::Cancel) => Outcome::Cancel,
+                _ => Outcome::Keep(dialog),
+            }
+        }
+        WorkspaceDialogState::NewFolder { root, dir, name } => {
+            let validation = validate_entry_name(name);
+            let error_msg = validation.as_ref().err().copied();
+            let outcome = Dialog::new(
+                DialogButton::id("Create Folder", "modal.workspace_dialog.confirm"),
+                DialogButton::id("Cancel", "modal.workspace_dialog.cancel"),
+            )
+            .error(if name.is_empty() { None } else { error_msg })
+            .enter(enter && validation.is_ok())
+            .show_modal(
+                ctx,
+                theme,
+                Id::new("workspace_new_folder_modal"),
+                layout,
+                |ui| {
+                    ui.label(panel_title("New Folder", theme));
+                    ui.separator();
+                    let folder_label = if dir.is_empty() {
+                        "(workspace root)".to_owned()
+                    } else {
+                        format!("{dir}/")
+                    };
+                    ui.label(muted_caption(format!("Inside {folder_label}"), theme));
+                    ui.add_space(4.0);
+                    Form::new("workspace_new_folder_form").show(ui, |form| {
+                        let resp = form.text("Folder name", name);
+                        rects.push(("modal.workspace_dialog.name", resp.rect));
+                    });
+                },
+            );
+            match outcome {
+                Some(DialogOutcome::Primary) if validation.is_ok() => {
+                    let clean = validation.unwrap_or_default();
+                    let rel_path = join_rel(dir, &clean);
+                    Outcome::Submit(vec![PlatformRequest::CreateWorkspaceDir {
+                        root: root.clone(),
+                        rel_path,
+                    }])
+                }
+                Some(DialogOutcome::Cancel) => Outcome::Cancel,
+                _ => Outcome::Keep(dialog),
+            }
+        }
+        WorkspaceDialogState::Rename {
+            root,
+            old_rel,
+            new_name,
+        } => {
+            let validation = validate_entry_name(new_name);
+            let error_msg = validation.as_ref().err().copied();
+            let outcome = Dialog::new(
+                DialogButton::id("Rename", "modal.workspace_dialog.confirm"),
+                DialogButton::id("Cancel", "modal.workspace_dialog.cancel"),
+            )
+            .error(if new_name.is_empty() { None } else { error_msg })
+            .enter(enter && validation.is_ok())
+            .show_modal(
+                ctx,
+                theme,
+                Id::new("workspace_rename_modal"),
+                layout,
+                |ui| {
+                    ui.label(panel_title("Rename", theme));
+                    ui.separator();
+                    ui.label(muted_caption(format!("Current: {old_rel}"), theme));
+                    ui.add_space(4.0);
+                    Form::new("workspace_rename_form").show(ui, |form| {
+                        let resp = form.text("New name", new_name);
+                        rects.push(("modal.workspace_dialog.name", resp.rect));
+                    });
+                },
+            );
+            match outcome {
+                Some(DialogOutcome::Primary) if validation.is_ok() => {
+                    let clean = validation.unwrap_or_default();
+                    let parent = old_rel.rsplit_once('/').map(|(p, _)| p).unwrap_or("");
+                    let new_rel = join_rel(parent, &clean);
+                    Outcome::Submit(vec![PlatformRequest::RenameWorkspaceEntry {
+                        root: root.clone(),
+                        old_rel: old_rel.clone(),
+                        new_rel,
+                    }])
+                }
+                Some(DialogOutcome::Cancel) => Outcome::Cancel,
+                _ => Outcome::Keep(dialog),
+            }
+        }
+        WorkspaceDialogState::Delete { root, rel, is_dir } => {
+            let confirm_label = if *is_dir {
+                "Delete Folder"
+            } else {
+                "Delete File"
+            };
+            let outcome = Dialog::new(
+                DialogButton::id(confirm_label, "modal.workspace_dialog.confirm"),
+                DialogButton::id("Cancel", "modal.workspace_dialog.cancel"),
+            )
+            .enter(false)
+            .show_modal(
+                ctx,
+                theme,
+                Id::new("workspace_delete_modal"),
+                layout,
+                |ui| {
+                    ui.label(panel_title(
+                        if *is_dir {
+                            "Delete Folder?"
+                        } else {
+                            "Delete File?"
+                        },
+                        theme,
+                    ));
+                    ui.separator();
+                    ui.label(
+                        RichText::new(format!("\u{201c}{rel}\u{201d} will be removed from disk."))
+                            .color(theme.text_primary),
+                    );
+                    if *is_dir {
+                        ui.label(
+                            RichText::new("Everything inside this folder will also be removed.")
+                                .color(theme.warning),
+                        );
+                    }
+                },
+            );
+            match outcome {
+                Some(DialogOutcome::Primary) => {
+                    Outcome::Submit(vec![PlatformRequest::DeleteWorkspaceEntry {
+                        root: root.clone(),
+                        rel_path: rel.clone(),
+                        is_dir: *is_dir,
+                    }])
+                }
+                Some(DialogOutcome::Cancel | DialogOutcome::Extra) => Outcome::Cancel,
+                None => Outcome::Keep(dialog),
+            }
+        }
+    };
+
+    for (id, rect) in rects {
+        layout.register_rect(id, rect);
+    }
+    if pick_parent_dir {
+        ui_state
+            .platform_requests
+            .push(PlatformRequest::PickNewWorkspaceParentDir);
+    }
+    match result {
+        Outcome::Keep(state) => {
+            ui_state.workspace_ui.dialog = Some(state);
+        }
+        Outcome::Cancel => {
+            ui_state.workspace_ui.dialog = None;
+        }
+        Outcome::Submit(requests) => {
+            ui_state.workspace_ui.dialog = None;
+            ui_state.platform_requests.extend(requests);
+        }
+    }
+    ctx.request_repaint();
+}

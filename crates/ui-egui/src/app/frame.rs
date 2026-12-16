@@ -149,8 +149,10 @@ impl FerroSchemUi {
         // same press of Enter on to the next.
         let covered = self.pending_tab_close.is_some()
             || self.model_import.is_open()
+            || self.workspace_ui.dialog.is_some()
             || self.workspace_ui.trust_prompt.is_some()
             || self.command_palette_open
+            || self.workspace_ui.quick_open.open
             || (self.component_picker.open && !self.component_picker.pinned);
         self.front_dialog = self.front_axis_dialog().filter(|_| !covered);
 
@@ -160,6 +162,13 @@ impl FerroSchemUi {
                 // Home shares the schematic view's top bar (phase 6).
                 show_top_app_bar(self, ctx, &theme, &mut layout);
                 show_home_page(self, ctx, &theme, &mut layout);
+                crate::workspace::quick_open::show_quick_open(
+                    self,
+                    ctx,
+                    &theme,
+                    ctx.screen_rect(),
+                    &mut layout,
+                );
                 let toast_bounds = layout.canvas_rect.unwrap_or_else(|| ctx.screen_rect());
                 self.show_main_toasts(ctx, &theme, toast_bounds, &mut layout);
             }
@@ -170,6 +179,7 @@ impl FerroSchemUi {
         }
         show_close_prompt(self, ctx, &theme, &mut layout);
         crate::library::model_import_dialog::show_model_import(self, ctx, &theme, &mut layout);
+        crate::workspace::dialogs::show_workspace_dialog(self, ctx, &theme, &mut layout);
         crate::home::workspace::show_trust_prompt(self, ctx, &theme, &mut layout);
         self.remember_for_escape(ctx);
         self.last_layout = layout;
@@ -202,6 +212,7 @@ impl FerroSchemUi {
             show_pinned(self, ctx, theme, bounds, layout);
             restack_floating(self, ctx);
             show_command_palette(self, ctx, theme, bounds, layout);
+            crate::workspace::quick_open::show_quick_open(self, ctx, theme, bounds, layout);
             show_preferences_panel(self, ctx, theme, bounds, layout);
             self.show_main_toasts(ctx, theme, bounds, layout);
             return;
@@ -227,7 +238,7 @@ impl FerroSchemUi {
         // Drafts follow the selection even while the Inspector is collapsed.
         self.sync_inspector_drafts();
         if !phone {
-            for id in [PanelId::Browser, PanelId::Inspector] {
+            for id in [PanelId::Workspace, PanelId::Browser, PanelId::Inspector] {
                 show_floating(self, ctx, theme, id, canvas_rect_captured, layout);
             }
         }
@@ -262,6 +273,13 @@ impl FerroSchemUi {
         show_pinned(self, ctx, theme, canvas, layout);
         show_canvas_menu(self, ctx, theme, layout);
         show_command_palette(self, ctx, theme, canvas_rect_captured, layout);
+        crate::workspace::quick_open::show_quick_open(
+            self,
+            ctx,
+            theme,
+            canvas_rect_captured,
+            layout,
+        );
         // Preferences sit over the whole window below the top bar, not only the
         // space left between docked panels, so they keep their wide layout.
         let screen = ctx.screen_rect();

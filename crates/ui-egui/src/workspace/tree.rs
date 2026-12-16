@@ -1,0 +1,430 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Recursive folder tree for the primary workspace and any attached multi-root folders.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use egui::{CollapsingHeader, RichText};
+
+use crate::app::FerroSchemUi;
+use crate::app::tabs::PlatformRequest;
+use crate::app::types::ShellLayoutSnapshot;
+use crate::components::menu::mark_menu_open;
+use crate::components::select_list::{ListRow, list_row};
+use crate::style::icons::{IconId, paint_icon};
+use crate::style::theme::UiTheme;
+use crate::style::typography::muted_caption;
+use crate::workspace::{WorkspaceFileKind, normalize_path};
+
+/// Most files shown in one root before asking the user to filter.
+pub const MAX_LISTED_FILES: usize = 300;
+/// A folder with at most this many files in its subtree starts open.
+const OPEN_FOLDER_FILES: usize = 40;
+
+#[derive(Debug, Default)]
+struct FolderNode {
+    subdirs: BTreeMap<String, FolderNode>,
+    /// Relative paths (from workspace root) of files directly in this folder.
+    files: Vec<String>,
+}
+
+impl FolderNode {
+    fn insert_dir(&mut self, rel_dir: &str) {
+        let mut node = self;
+        for part in rel_dir.split('/').filter(|p| !p.is_empty()) {
+            node = node.subdirs.entry(part.to_owned()).or_default();
+        }
+    }
+
+    fn insert_file(&mut self, rel_file: &str) {
+        let mut parts: Vec<&str> = rel_file.split('/').filter(|p| !p.is_empty()).collect();
+        if parts.is_empty() {
+            return;
+        }
+        parts.pop();
+        let mut node = self;
+        for dir in parts {
+            node = node.subdirs.entry(dir.to_owned()).or_default();
+        }
+        node.files.push(rel_file.to_owned());
+    }
+
+    fn file_count(&self) -> usize {
+        self.files.len() + self.subdirs.values().map(Self::file_count).sum::<usize>()
+    }
+}
+
+enum TreeAction {
+    OpenFile(String),
+    NewFile { dir: String, is_symbol: bool },
+    NewFolder { dir: String },
+    Rename { rel: String },
+    Delete { rel: String, is_dir: bool },
+    AddToLibrarySearch { rel_dir: String },
+    Reveal { rel: String },
+    CopyPath { text: String },
+}
+
+/// Draw a recursive folder + file tree for one workspace root.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn show_root_tree(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut egui::Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+    root: &str,
+    files: &[String],
+    dirs: &[String],
+    filter: &str,
+    id_prefix: &str,
+    is_primary: bool,
+) {
+    let needle = filter.trim().to_ascii_lowercase();
+    let matching_files: Vec<&String> = files
+        .iter()
+        .filter(|f| needle.is_empty() || f.to_ascii_lowercase().contains(&needle))
+        .collect();
+    let matching_dirs: Vec<&String> = dirs
+        .iter()
+        .filter(|d| needle.is_empty() || d.to_ascii_lowercase().contains(&needle))
+        .collect();
+
+    if matching_files.is_empty() && matching_dirs.is_empty() {
+        let msg = if needle.is_empty() {
+            "Empty folder — use + Schematic or + Folder"
+        } else {
+            "No matching files or folders"
+        };
+        ui.label(muted_caption(msg, theme));
+        return;
+    }
+
+    let mut tree = FolderNode::default();
+    for dir in &matching_dirs {
+        tree.insert_dir(dir);
+    }
+    for file in matching_files.iter().take(MAX_LISTED_FILES) {
+        tree.insert_file(file);
+    }
+
+    let active_path = ui_state.source_path.as_deref().map(normalize_path);
+    let dirty_paths: BTreeSet<String> = ui_state
+        .tab_summaries()
+        .into_iter()
+        .filter(|t| t.dirty)
+        .filter_map(|t| t.source_path.as_deref().map(normalize_path))
+        .collect();
+
+    let ctx_info = TreeRenderContext {
+        root,
+        id_prefix,
+        active_path: active_path.as_deref(),
+        dirty_paths: &dirty_paths,
+        filtering: !needle.is_empty(),
+        is_primary,
+        readonly: ui_state.env_status.runtime == crate::app::types::HostRuntimeKind::WebWasm,
+    };
+
+    let mut actions: Vec<TreeAction> = Vec::new();
+    render_node(ui, theme, layout, &tree, "", &ctx_info, &mut actions);
+
+    if matching_files.len() > MAX_LISTED_FILES {
+        ui.label(muted_caption(
+            format!(
+                "{} more file(s); type in the filter to narrow down",
+                matching_files.len() - MAX_LISTED_FILES
+            ),
+            theme,
+        ));
+    }
+
+    apply_actions(ui.ctx(), ui_state, root, actions);
+}
+
+struct TreeRenderContext<'a> {
+    root: &'a str,
+    id_prefix: &'a str,
+    active_path: Option<&'a str>,
+    dirty_paths: &'a BTreeSet<String>,
+    filtering: bool,
+    is_primary: bool,
+    readonly: bool,
+}
+
+fn render_node(
+    ui: &mut egui::Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+    node: &FolderNode,
+    current_rel: &str,
+    cx: &TreeRenderContext<'_>,
+    actions: &mut Vec<TreeAction>,
+) {
+    for (dir_name, child) in &node.subdirs {
+        let rel_dir = if current_rel.is_empty() {
+            dir_name.clone()
+        } else {
+            format!("{current_rel}/{dir_name}")
+        };
+        let count = child.file_count();
+        let default_open = count <= OPEN_FOLDER_FILES;
+        let open_override = cx.filtering.then_some(true);
+        let label = if count == 0 {
+            format!("{dir_name}/  (empty)")
+        } else {
+            format!("{dir_name}/")
+        };
+        let hover_col = theme.accent_hover;
+        let muted_col = theme.text_muted;
+        let header = CollapsingHeader::new(RichText::new(label).color(if count == 0 {
+            theme.text_muted
+        } else {
+            theme.text_primary
+        }))
+        .id_salt((cx.id_prefix, "dir", cx.root, &rel_dir))
+        .icon(move |ui, openness, response| {
+            let icon = if openness > 0.5 {
+                IconId::FolderOpen
+            } else {
+                IconId::Folder
+            };
+            let color = if response.hovered() {
+                hover_col
+            } else {
+                muted_col
+            };
+            paint_icon(ui.painter(), response.rect, icon, color);
+        })
+        .default_open(default_open)
+        .open(open_override)
+        .show(ui, |ui| {
+            render_node(ui, theme, layout, child, &rel_dir, cx, actions);
+        });
+        layout.register_rect(
+            format!("{}.folder.{rel_dir}", cx.id_prefix),
+            header.header_response.rect,
+        );
+        header.header_response.context_menu(|ui| {
+            mark_menu_open(ui.ctx());
+            folder_context_menu(ui, &rel_dir, cx, actions);
+        });
+    }
+
+    for rel_file in &node.files {
+        let file_name = rel_file.rsplit('/').next().unwrap_or(rel_file);
+        let full = format!("{}/{rel_file}", normalize_path(cx.root));
+        let is_active = cx.active_path == Some(full.as_str());
+        let is_dirty = cx.dirty_paths.contains(full.as_str());
+        let kind = WorkspaceFileKind::classify(rel_file);
+        let display_name = if is_dirty {
+            format!("{file_name}*")
+        } else {
+            file_name.to_owned()
+        };
+        let badge = kind.badge();
+        let mut row = ListRow::new(&display_name).icon(Some(kind.icon()));
+        if !badge.is_empty() {
+            row = row.trailing(badge);
+        }
+        let resp = ui
+            .scope(|ui| {
+                if crate::shell::phone::is_phone(ui.ctx()) {
+                    ui.spacing_mut().interact_size.y = 32.0;
+                }
+                list_row(ui, &row, is_active, theme)
+            })
+            .inner
+            .on_hover_text(rel_file);
+        layout.register_rect(format!("{}.file.{rel_file}", cx.id_prefix), resp.rect);
+        if resp.clicked() {
+            actions.push(TreeAction::OpenFile(rel_file.clone()));
+        }
+        resp.context_menu(|ui| {
+            mark_menu_open(ui.ctx());
+            file_context_menu(ui, rel_file, cx, actions);
+        });
+    }
+}
+
+fn folder_context_menu(
+    ui: &mut egui::Ui,
+    rel_dir: &str,
+    cx: &TreeRenderContext<'_>,
+    actions: &mut Vec<TreeAction>,
+) {
+    if ui
+        .add_enabled(!cx.readonly, egui::Button::new("New Schematic..."))
+        .clicked()
+    {
+        actions.push(TreeAction::NewFile {
+            dir: rel_dir.to_owned(),
+            is_symbol: false,
+        });
+        ui.close_menu();
+    }
+    if ui
+        .add_enabled(!cx.readonly, egui::Button::new("New Symbol..."))
+        .clicked()
+    {
+        actions.push(TreeAction::NewFile {
+            dir: rel_dir.to_owned(),
+            is_symbol: true,
+        });
+        ui.close_menu();
+    }
+    if ui
+        .add_enabled(!cx.readonly, egui::Button::new("New Folder..."))
+        .clicked()
+    {
+        actions.push(TreeAction::NewFolder {
+            dir: rel_dir.to_owned(),
+        });
+        ui.close_menu();
+    }
+    ui.separator();
+    if cx.is_primary
+        && ui
+            .add_enabled(
+                !cx.readonly,
+                egui::Button::new("Add to Library Search Paths"),
+            )
+            .clicked()
+    {
+        actions.push(TreeAction::AddToLibrarySearch {
+            rel_dir: rel_dir.to_owned(),
+        });
+        ui.close_menu();
+    }
+    if !cx.readonly && ui.button("Reveal in File Manager").clicked() {
+        actions.push(TreeAction::Reveal {
+            rel: rel_dir.to_owned(),
+        });
+        ui.close_menu();
+    }
+    if ui.button("Copy Relative Path").clicked() {
+        actions.push(TreeAction::CopyPath {
+            text: rel_dir.to_owned(),
+        });
+        ui.close_menu();
+    }
+    if !cx.readonly {
+        ui.separator();
+        if ui.button("Rename...").clicked() {
+            actions.push(TreeAction::Rename {
+                rel: rel_dir.to_owned(),
+            });
+            ui.close_menu();
+        }
+        if ui.button("Delete Folder...").clicked() {
+            actions.push(TreeAction::Delete {
+                rel: rel_dir.to_owned(),
+                is_dir: true,
+            });
+            ui.close_menu();
+        }
+    }
+}
+
+fn file_context_menu(
+    ui: &mut egui::Ui,
+    rel_file: &str,
+    cx: &TreeRenderContext<'_>,
+    actions: &mut Vec<TreeAction>,
+) {
+    if ui.button("Open").clicked() {
+        actions.push(TreeAction::OpenFile(rel_file.to_owned()));
+        ui.close_menu();
+    }
+    if !cx.readonly && ui.button("Reveal in File Manager").clicked() {
+        actions.push(TreeAction::Reveal {
+            rel: rel_file.to_owned(),
+        });
+        ui.close_menu();
+    }
+    if ui.button("Copy Relative Path").clicked() {
+        actions.push(TreeAction::CopyPath {
+            text: rel_file.to_owned(),
+        });
+        ui.close_menu();
+    }
+    if !cx.readonly {
+        ui.separator();
+        if ui.button("Rename...").clicked() {
+            actions.push(TreeAction::Rename {
+                rel: rel_file.to_owned(),
+            });
+            ui.close_menu();
+        }
+        if ui.button("Delete...").clicked() {
+            actions.push(TreeAction::Delete {
+                rel: rel_file.to_owned(),
+                is_dir: false,
+            });
+            ui.close_menu();
+        }
+    }
+}
+
+fn apply_actions(
+    ctx: &egui::Context,
+    ui_state: &mut FerroSchemUi,
+    root: &str,
+    actions: Vec<TreeAction>,
+) {
+    let norm_root = normalize_path(root);
+    for action in actions {
+        match action {
+            TreeAction::OpenFile(rel) => {
+                ui_state.request_open_workspace_file(root, &rel);
+                if crate::shell::phone::is_phone(ctx) {
+                    ui_state.close_panel(crate::components::panel::PanelId::Workspace);
+                }
+            }
+            TreeAction::NewFile { dir, is_symbol } => {
+                ui_state.open_new_file_dialog(root.to_owned(), dir, is_symbol);
+            }
+            TreeAction::NewFolder { dir } => {
+                ui_state.open_new_folder_dialog(root.to_owned(), dir);
+            }
+            TreeAction::Rename { rel } => {
+                ui_state.open_rename_dialog(root.to_owned(), rel);
+            }
+            TreeAction::Delete { rel, is_dir } => {
+                ui_state.open_delete_dialog(root.to_owned(), rel, is_dir);
+            }
+            TreeAction::AddToLibrarySearch { rel_dir } => {
+                let mut paths = ui_state
+                    .session
+                    .workspace()
+                    .map(|ws| ws.merged.libraries.search_paths.clone())
+                    .unwrap_or_default();
+                if !paths.contains(&rel_dir) {
+                    paths.push(rel_dir);
+                    if let Ok(json_val) = serde_json::to_string(&paths) {
+                        ui_state.request_save_workspace_setting(
+                            "libraries.search_paths",
+                            Some(&json_val),
+                            false,
+                        );
+                    }
+                }
+            }
+            TreeAction::Reveal { rel } => {
+                let path = if rel.is_empty() {
+                    norm_root.clone()
+                } else {
+                    format!("{norm_root}/{rel}")
+                };
+                ui_state
+                    .platform_requests
+                    .push(PlatformRequest::RevealInFileManager { path });
+            }
+            TreeAction::CopyPath { text } => {
+                ctx.copy_text(text.clone());
+                ui_state.toasts.push(
+                    crate::components::toast::Severity::Info,
+                    format!("Copied path: {text}"),
+                );
+            }
+        }
+    }
+}

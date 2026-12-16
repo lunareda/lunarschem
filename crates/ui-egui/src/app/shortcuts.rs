@@ -195,6 +195,15 @@ impl FerroSchemUi {
             }
             return;
         }
+        if self.workspace_ui.dialog.is_some() {
+            let keys = Presses::of(ctx);
+            if keys.any(Key::Escape) {
+                self.workspace_ui.dialog = None;
+            } else if keys.unshifted(Key::Enter) {
+                self.dialog_enter = true;
+            }
+            return;
+        }
         let panel_tab = self.active_panel_tab();
         if self.view == AppView::Workspace
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, Key::Backtick))
@@ -205,6 +214,10 @@ impl FerroSchemUi {
         let keys = Presses::of(ctx);
         if keys.any(Key::Escape) {
             self.press_escape(ctx);
+            return;
+        }
+        if keys.command(Key::P).is_some() {
+            self.toggle_quick_open();
             return;
         }
         if ctx.wants_keyboard_input() {
@@ -221,6 +234,13 @@ impl FerroSchemUi {
         }
         if keys.command(Key::Comma).is_some() {
             crate::shell::preferences_panel::toggle_preferences(self);
+            return;
+        }
+        if self.view == AppView::Workspace
+            && keys.command(Key::F) == Some(true)
+            && self.workspace_ui.root.is_some()
+        {
+            self.open_workspace_search();
             return;
         }
 

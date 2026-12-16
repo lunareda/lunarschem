@@ -74,6 +74,43 @@ pub(crate) trait FileDialogProvider {
     fn pick_save_markdown(&self, _suggested_name: &str) -> Option<PathBuf> {
         None
     }
+    /// Open schematic/symbol starting in `default_dir` when set.
+    fn pick_open_file_in(&self, _default_dir: Option<&Path>) -> Option<PathBuf> {
+        self.pick_open_file()
+    }
+    /// Save schematic/symbol starting in `default_dir` when set.
+    fn pick_save_file_in(
+        &self,
+        suggested_name: &str,
+        is_symbol: bool,
+        _default_dir: Option<&Path>,
+    ) -> Option<PathBuf> {
+        self.pick_save_file(suggested_name, is_symbol)
+    }
+    /// Export netlist starting in `default_dir` when set.
+    fn pick_export_netlist_in(
+        &self,
+        format: NetlistExportFormat,
+        suggested_name: &str,
+        _default_dir: Option<&Path>,
+    ) -> Option<PathBuf> {
+        self.pick_export_netlist(format, suggested_name)
+    }
+    /// Open layout starting in `default_dir` when set.
+    fn pick_open_layout_in(&self, _default_dir: Option<&Path>) -> Option<PathBuf> {
+        self.pick_open_layout()
+    }
+    /// Open HDL files starting in `default_dir` when set.
+    fn pick_open_hdl_files_in(&self, _default_dir: Option<&Path>) -> Vec<PathBuf> {
+        self.pick_open_hdl_files()
+    }
+}
+
+fn with_dir(dialog: rfd::FileDialog, dir: Option<&Path>) -> rfd::FileDialog {
+    match dir.filter(|d| d.is_dir()) {
+        Some(d) => dialog.set_directory(d),
+        None => dialog,
+    }
 }
 
 /// Production desktop file-picker implementation backed by `rfd` (MIT).
@@ -81,12 +118,19 @@ pub(crate) struct NativeFileDialogs;
 
 impl FileDialogProvider for NativeFileDialogs {
     fn pick_open_file(&self) -> Option<PathBuf> {
-        rfd::FileDialog::new()
-            .set_title("Open Schematic or Symbol")
-            .add_filter("Schematics & Symbols", &["fsch", "fsym", "sch", "sym"])
-            .add_filter("FerroSchem Native", &["fsch", "fsym"])
-            .add_filter("xschem ASCII", &["sch", "sym"])
-            .pick_file()
+        self.pick_open_file_in(None)
+    }
+
+    fn pick_open_file_in(&self, default_dir: Option<&Path>) -> Option<PathBuf> {
+        with_dir(
+            rfd::FileDialog::new()
+                .set_title("Open Schematic or Symbol")
+                .add_filter("Schematics & Symbols", &["fsch", "fsym", "sch", "sym"])
+                .add_filter("FerroSchem Native", &["fsch", "fsym"])
+                .add_filter("xschem ASCII", &["sch", "sym"]),
+            default_dir,
+        )
+        .pick_file()
     }
 
     fn pick_library_folder(&self) -> Option<PathBuf> {
@@ -96,9 +140,21 @@ impl FileDialogProvider for NativeFileDialogs {
     }
 
     fn pick_save_file(&self, suggested_name: &str, is_symbol: bool) -> Option<PathBuf> {
-        let dialog = rfd::FileDialog::new()
-            .set_title("Save As")
-            .set_file_name(suggested_name);
+        self.pick_save_file_in(suggested_name, is_symbol, None)
+    }
+
+    fn pick_save_file_in(
+        &self,
+        suggested_name: &str,
+        is_symbol: bool,
+        default_dir: Option<&Path>,
+    ) -> Option<PathBuf> {
+        let dialog = with_dir(
+            rfd::FileDialog::new()
+                .set_title("Save As")
+                .set_file_name(suggested_name),
+            default_dir,
+        );
         let dialog = if is_symbol {
             dialog
                 .add_filter("FerroSchem Symbol (*.fsym)", &["fsym"])
@@ -116,6 +172,15 @@ impl FileDialogProvider for NativeFileDialogs {
         format: NetlistExportFormat,
         suggested_name: &str,
     ) -> Option<PathBuf> {
+        self.pick_export_netlist_in(format, suggested_name, None)
+    }
+
+    fn pick_export_netlist_in(
+        &self,
+        format: NetlistExportFormat,
+        suggested_name: &str,
+        default_dir: Option<&Path>,
+    ) -> Option<PathBuf> {
         let (title, filter_label, exts): (&str, &str, &[&str]) = match format {
             NetlistExportFormat::Spice => (
                 "Export SPICE Netlist",
@@ -127,11 +192,14 @@ impl FileDialogProvider for NativeFileDialogs {
             }
             NetlistExportFormat::Vhdl => ("Export VHDL Netlist", "VHDL Netlist", &["vhdl", "vhd"]),
         };
-        rfd::FileDialog::new()
-            .set_title(title)
-            .set_file_name(suggested_name)
-            .add_filter(filter_label, exts)
-            .save_file()
+        with_dir(
+            rfd::FileDialog::new()
+                .set_title(title)
+                .set_file_name(suggested_name)
+                .add_filter(filter_label, exts),
+            default_dir,
+        )
+        .save_file()
     }
 
     fn pick_open_raw(&self) -> Option<PathBuf> {
@@ -180,11 +248,18 @@ impl FileDialogProvider for NativeFileDialogs {
     }
 
     fn pick_open_hdl_files(&self) -> Vec<PathBuf> {
-        rfd::FileDialog::new()
-            .set_title("Open Verilog or VHDL")
-            .add_filter("Verilog and VHDL", HDL_EXTENSIONS)
-            .pick_files()
-            .unwrap_or_default()
+        self.pick_open_hdl_files_in(None)
+    }
+
+    fn pick_open_hdl_files_in(&self, default_dir: Option<&Path>) -> Vec<PathBuf> {
+        with_dir(
+            rfd::FileDialog::new()
+                .set_title("Open Verilog or VHDL")
+                .add_filter("Verilog and VHDL", HDL_EXTENSIONS),
+            default_dir,
+        )
+        .pick_files()
+        .unwrap_or_default()
     }
 
     fn pick_save_hdl(&self, suggested_name: &str) -> Option<PathBuf> {
@@ -196,10 +271,17 @@ impl FileDialogProvider for NativeFileDialogs {
     }
 
     fn pick_open_layout(&self) -> Option<PathBuf> {
-        rfd::FileDialog::new()
-            .set_title("Open Layout")
-            .add_filter("Layouts", &["gds", "gds2", "gdsii", "mag"])
-            .pick_file()
+        self.pick_open_layout_in(None)
+    }
+
+    fn pick_open_layout_in(&self, default_dir: Option<&Path>) -> Option<PathBuf> {
+        with_dir(
+            rfd::FileDialog::new()
+                .set_title("Open Layout")
+                .add_filter("Layouts", &["gds", "gds2", "gdsii", "mag"]),
+            default_dir,
+        )
+        .pick_file()
     }
 
     fn pick_open_model_file(&self) -> Option<PathBuf> {
@@ -246,6 +328,35 @@ pub(crate) use design_files::{
 };
 use design_files::{design_search_dirs, read_bounded_bytes, write_sheet_files};
 use ferroschem_files::AssetSearch;
+
+/// Choose the starting folder for file Open/Save dialogs from the active file or workspace.
+pub(crate) fn workspace_default_dir(ui: &FerroSchemUi, for_save: bool) -> Option<PathBuf> {
+    if let Some(src) = ui.source_path.as_deref()
+        && let Some(parent) = Path::new(src).parent()
+        && parent.is_dir()
+    {
+        return Some(parent.to_path_buf());
+    }
+    let root = ui.workspace_ui.root.as_deref().map(Path::new)?;
+    if !root.is_dir() {
+        return None;
+    }
+    if for_save {
+        let designs = root.join("designs");
+        if designs.is_dir() {
+            return Some(designs);
+        }
+        if let Some(ws) = ui.session.workspace() {
+            for rel in &ws.merged.libraries.search_paths {
+                let candidate = root.join(rel);
+                if candidate.is_dir() {
+                    return Some(candidate);
+                }
+            }
+        }
+    }
+    Some(root.to_path_buf())
+}
 
 /// The tab holding the file at `path`, however either path is spelled.
 fn find_open_file(ui: &FerroSchemUi, path: &Path) -> Option<usize> {
@@ -369,10 +480,13 @@ pub(crate) fn process_platform_requests_with_env(
 
     for req in requests {
         let outcome = match req {
-            PlatformRequest::OpenFileDialog => match dialogs.pick_open_file() {
-                Some(path) => load_file_into_ui(ui, &path, lib_dirs, true),
-                None => Ok(()),
-            },
+            PlatformRequest::OpenFileDialog => {
+                let dir = workspace_default_dir(ui, false);
+                match dialogs.pick_open_file_in(dir.as_deref()) {
+                    Some(path) => load_file_into_ui(ui, &path, lib_dirs, true),
+                    None => Ok(()),
+                }
+            }
             PlatformRequest::ImportLibraryFolder => match dialogs.pick_library_folder() {
                 Some(dir) => {
                     if !lib_dirs.contains(&dir) {
@@ -415,6 +529,7 @@ pub(crate) fn process_platform_requests_with_env(
             {
                 Ok(()) => {
                     ui.finish_save(tab_id, save_id, None);
+                    workspace_files::refresh_if_inside_workspace(ui, Path::new(&path));
                     Ok(())
                 }
                 Err(err) => {
@@ -428,38 +543,45 @@ pub(crate) fn process_platform_requests_with_env(
                 suggested_name,
                 is_symbol,
                 sheets,
-            } => match dialogs.pick_save_file(&suggested_name, is_symbol) {
-                Some(path) => {
-                    let path_str = path.to_string_lossy().into_owned();
-                    let format = infer_export_format(&path_str);
-                    let written = ui.export_tab_text(tab_id, format).and_then(|text| {
-                        write_sheet_files(ui, &path, &sheets)?;
-                        write_output_file(&path, text.as_bytes())
-                    });
-                    match written {
-                        Ok(()) => {
-                            ui.finish_save(tab_id, save_id, Some(path_str));
-                            Ok(())
-                        }
-                        Err(err) => {
-                            ui.abandon_save(tab_id, save_id);
-                            Err(err)
+            } => {
+                let dir = workspace_default_dir(ui, true);
+                match dialogs.pick_save_file_in(&suggested_name, is_symbol, dir.as_deref()) {
+                    Some(path) => {
+                        let path_str = path.to_string_lossy().into_owned();
+                        let format = infer_export_format(&path_str);
+                        let written = ui.export_tab_text(tab_id, format).and_then(|text| {
+                            write_sheet_files(ui, &path, &sheets)?;
+                            write_output_file(&path, text.as_bytes())
+                        });
+                        match written {
+                            Ok(()) => {
+                                ui.finish_save(tab_id, save_id, Some(path_str));
+                                workspace_files::refresh_if_inside_workspace(ui, &path);
+                                Ok(())
+                            }
+                            Err(err) => {
+                                ui.abandon_save(tab_id, save_id);
+                                Err(err)
+                            }
                         }
                     }
+                    None => {
+                        ui.abandon_save(tab_id, save_id);
+                        Ok(())
+                    }
                 }
-                None => {
-                    ui.abandon_save(tab_id, save_id);
-                    Ok(())
-                }
-            },
+            }
             PlatformRequest::ExportNetlistDialog {
                 format,
                 suggested_name,
                 content,
-            } => match dialogs.pick_export_netlist(format, &suggested_name) {
-                Some(path) => write_output_file(&path, content.as_bytes()),
-                None => Ok(()),
-            },
+            } => {
+                let dir = workspace_default_dir(ui, true);
+                match dialogs.pick_export_netlist_in(format, &suggested_name, dir.as_deref()) {
+                    Some(path) => write_output_file(&path, content.as_bytes()),
+                    None => Ok(()),
+                }
+            }
             PlatformRequest::AssistantHttp {
                 request_id,
                 request,
@@ -609,7 +731,8 @@ pub(crate) fn process_platform_requests_with_env(
                 Ok(())
             }
             PlatformRequest::OpenLayoutDialog => {
-                if let Some(path) = dialogs.pick_open_layout() {
+                let dir = workspace_default_dir(ui, false);
+                if let Some(path) = dialogs.pick_open_layout_in(dir.as_deref()) {
                     ui.open_layout_path(&path.to_string_lossy());
                 }
                 Ok(())
@@ -625,7 +748,8 @@ pub(crate) fn process_platform_requests_with_env(
                 }
             }
             PlatformRequest::OpenHdlFilesDialog => {
-                hdl_files::open_picked(ui, &dialogs.pick_open_hdl_files())
+                let dir = workspace_default_dir(ui, false);
+                hdl_files::open_picked(ui, &dialogs.pick_open_hdl_files_in(dir.as_deref()))
             }
             PlatformRequest::LoadHdlProject {
                 dir,
@@ -754,6 +878,102 @@ pub(crate) fn process_platform_requests_with_env(
                 value,
                 local,
             } => workspace_files::save_setting(ui, &root, &key, value.as_deref(), local),
+            PlatformRequest::AddWorkspaceFolderDialog => match dialogs.pick_workspace_folder() {
+                Some(dir) => workspace_files::add_workspace_folder(ui, &dir),
+                None => Ok(()),
+            },
+            PlatformRequest::OpenWorkspaceInNewWindow { root } => {
+                let target = match root {
+                    Some(r) => Some(PathBuf::from(r)),
+                    None => dialogs.pick_workspace_folder(),
+                };
+                match target {
+                    Some(dir) => workspace_files::ops::open_workspace_in_new_window(&dir),
+                    None => Ok(()),
+                }
+            }
+            PlatformRequest::PickNewWorkspaceParentDir => {
+                if let Some(dir) = dialogs.pick_workspace_folder() {
+                    ui.set_new_workspace_parent_dir(dir.to_string_lossy().into_owned());
+                }
+                Ok(())
+            }
+            PlatformRequest::CreateNewWorkspace {
+                parent_dir,
+                name,
+                yaml,
+                pdk,
+                use_designs_dir,
+                init_git,
+            } => {
+                let parent = match parent_dir.filter(|s| !s.trim().is_empty()) {
+                    Some(p) => Some(PathBuf::from(p)),
+                    None => dialogs.pick_workspace_folder(),
+                };
+                match parent {
+                    Some(dir) => workspace_files::ops::create_new_workspace(
+                        ui,
+                        &dir,
+                        &name,
+                        yaml,
+                        pdk.as_deref(),
+                        use_designs_dir,
+                        init_git,
+                        lib_dirs,
+                    ),
+                    None => Ok(()),
+                }
+            }
+            PlatformRequest::InitWorkspace { root, yaml } => {
+                workspace_files::ops::init_workspace(ui, &root, yaml)
+            }
+            PlatformRequest::RefreshWorkspaceFiles { root } => {
+                workspace_files::refresh_workspace_files(ui, root.as_deref());
+                Ok(())
+            }
+            PlatformRequest::CreateWorkspaceFile {
+                root,
+                rel_path,
+                is_symbol,
+            } => workspace_files::ops::create_workspace_file(
+                ui, &root, &rel_path, is_symbol, lib_dirs,
+            ),
+            PlatformRequest::CreateWorkspaceDir { root, rel_path } => {
+                workspace_files::ops::create_workspace_dir(ui, &root, &rel_path)
+            }
+            PlatformRequest::RenameWorkspaceEntry {
+                root,
+                old_rel,
+                new_rel,
+            } => workspace_files::ops::rename_workspace_entry(ui, &root, &old_rel, &new_rel),
+            PlatformRequest::DeleteWorkspaceEntry {
+                root,
+                rel_path,
+                is_dir,
+            } => workspace_files::ops::delete_workspace_entry(ui, &root, &rel_path, is_dir),
+            PlatformRequest::OpenWorkspaceFile { root, rel_path } => {
+                workspace_files::ops::open_workspace_file(ui, &root, &rel_path, lib_dirs)
+            }
+            PlatformRequest::WorkspaceClean { root } => {
+                workspace_files::ops::clean_workspace(ui, &root)
+            }
+            PlatformRequest::WorkspaceWriteLock { root } => {
+                workspace_files::ops::write_lock_file(ui, &root)
+            }
+            PlatformRequest::RevealInFileManager { path } => {
+                workspace_files::ops::reveal_in_file_manager(Path::new(&path))
+            }
+            PlatformRequest::OpenInTerminal { dir } => {
+                workspace_files::ops::open_in_terminal(Path::new(&dir))
+            }
+            PlatformRequest::BrowseWorkspaceFolderSetting { root, key, local } => {
+                match dialogs.pick_library_folder() {
+                    Some(dir) => workspace_files::ops::browse_workspace_folder_setting(
+                        ui, &root, &key, local, &dir,
+                    ),
+                    None => Ok(()),
+                }
+            }
             PlatformRequest::RefreshEnvironmentStatus => {
                 workspace_files::apply_tool_overrides(ui);
                 if let Some(probe) = env_probe {

@@ -106,6 +106,14 @@ A crash loses a user's design. This outranks feature work.
 - **Web is first-class.** `core`, `format`, `netlist`, `engine` compile to
   `wasm32-unknown-unknown`: no threads, filesystem or process spawning there; platform services sit
   behind traits.
+- **Cross-platform & mobile PWA UI.** Every UI and feature change must account for **Desktop**
+  (macOS, Linux, Windows), **Web/WASM**, and **Mobile PWA** (`SizeClass::Phone` in both portrait
+  and landscape, narrow viewports, and touch input):
+  - Every panel must define explicit phone behaviour (`phone_placement` and `SIDE_SHEETS` or
+    `FullTab` in `crates/ui-egui/src/shell/phone.rs`).
+  - Overlays, menus, and forms must fit narrow screens, stay clear of `keyboard_inset`, and keep
+    essential actions reachable without hover, right-click, or keyboard-only shortcuts.
+  - Verify non-trivial UI changes on both desktop and mobile viewports (tests and live WASM QA).
 - **Layering** is enforced by `cargo xtask layers`: L0 `core` → L1 `format`, `netlist`, `render` →
   L2 `engine` → L3 `mcp`, `assistant` (headless adapters) → L4 `ui-egui` → apps. Nothing below L4
   depends on egui/eframe/winit/wgpu/rfd. The UI crate is swappable.

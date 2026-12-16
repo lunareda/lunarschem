@@ -152,6 +152,7 @@ pub const TOOLS: &[Tool] = &[
     t("view.pins", "Pins", Some(IconId::Pin), "", M::View, G::View, Any, Some("ribbon.pins")),
     t("panel.browser", "Browser", None, "", M::View, G::Panels, Any, None),
     t("panel.inspector", "Inspector", None, "", M::View, G::Panels, Any, None),
+    t("panel.workspace", "Workspace Files", Some(IconId::Folder), "", M::View, G::Panels, Any, None),
     t("panel.waveforms", "Waveforms", Some(IconId::Waveform), "", M::View, G::Panels, Schematic, None),
     t("panel.console", "Script Console", Some(IconId::Terminal), "", M::View, G::Panels, Any, None),
     t("panel.digital", "Digital Sources", Some(IconId::FileText), "", M::View, G::Panels, Any, None),

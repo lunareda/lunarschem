@@ -246,6 +246,63 @@ pub enum PlatformRequest {
         disk_path: Option<String>,
         text: String,
     },
+    /// Prompt for an additional folder to attach to the window's multi-root explorer.
+    AddWorkspaceFolderDialog,
+    /// Open `root` (or prompt for a folder when `None`) in a separate app window.
+    OpenWorkspaceInNewWindow { root: Option<String> },
+    /// Pick a parent folder for the New Workspace dialog.
+    PickNewWorkspaceParentDir,
+    /// Create a new workspace folder (`ferroschem.toml`/`.yaml`, optional `designs/`, `.gitignore`)
+    /// and open it.
+    CreateNewWorkspace {
+        parent_dir: Option<String>,
+        name: String,
+        yaml: bool,
+        pdk: Option<String>,
+        use_designs_dir: bool,
+        init_git: bool,
+    },
+    /// Initialize an open plain folder as a workspace (`ferroschem.toml` / `.yaml`), converting
+    /// an existing `xschemrc` when present.
+    InitWorkspace { root: String, yaml: bool },
+    /// Re-scan the file tree of `root` (or all open workspace folders when `None`).
+    RefreshWorkspaceFiles { root: Option<String> },
+    /// Create a new blank schematic or symbol inside `root` at `rel_path` and open it.
+    CreateWorkspaceFile {
+        root: String,
+        rel_path: String,
+        is_symbol: bool,
+    },
+    /// Create a new folder inside `root` at `rel_path`.
+    CreateWorkspaceDir { root: String, rel_path: String },
+    /// Rename a file or folder inside `root`.
+    RenameWorkspaceEntry {
+        root: String,
+        old_rel: String,
+        new_rel: String,
+    },
+    /// Delete a file or folder inside `root`.
+    DeleteWorkspaceEntry {
+        root: String,
+        rel_path: String,
+        is_dir: bool,
+    },
+    /// Open any workspace file according to its type (design, HDL, layout, script, config).
+    OpenWorkspaceFile { root: String, rel_path: String },
+    /// Remove generated `simulation/` and `netlist/` directories inside `root`.
+    WorkspaceClean { root: String },
+    /// Write `ferroschem.lock` inside `root` recording current tool and PDK versions.
+    WorkspaceWriteLock { root: String },
+    /// Reveal `path` in the OS file manager.
+    RevealInFileManager { path: String },
+    /// Open a terminal window at `dir`.
+    OpenInTerminal { dir: String },
+    /// Pick a folder for a workspace setting (`libraries.search_paths` or `pdk.root`) and save it.
+    BrowseWorkspaceFolderSetting {
+        root: String,
+        key: String,
+        local: bool,
+    },
 }
 
 /// Complete per-document state parked for an inactive tab in [`FerroSchemUi`].
@@ -663,6 +720,7 @@ impl FerroSchemUi {
                 );
             }
             self.seed_edited_symbols(&mut session);
+            Self::apply_window_workspace_to(self.workspace_ui.loaded.as_ref(), &mut session);
             if session
                 .execute(
                     "doc.load",
@@ -1121,6 +1179,7 @@ impl FerroSchemUi {
             session.set_library_provider(self.library_provider.clone());
         }
         self.seed_edited_symbols(&mut session);
+        Self::apply_window_workspace_to(self.workspace_ui.loaded.as_ref(), &mut session);
         let new_id = self.next_tab_id;
         self.next_tab_id = self.next_tab_id.saturating_add(1);
         let saved_entry = session.history().current_id();

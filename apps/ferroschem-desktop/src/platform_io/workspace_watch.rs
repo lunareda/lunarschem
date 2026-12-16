@@ -8,7 +8,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use ferroschem_ui_egui::{FerroSchemUi, Severity};
 
-use super::workspace_files::list_design_files;
+use super::workspace_files::list_workspace_entries;
 
 /// How often the files are looked at.
 const POLL_EVERY: Duration = Duration::from_secs(2);
@@ -74,6 +74,10 @@ impl WorkspaceWatch {
         }
         let current = stamps(&root);
         if current == self.stamps {
+            let (files, dirs) = list_workspace_entries(Path::new(&root));
+            if files != ui.workspace_ui.files || dirs != ui.workspace_ui.dirs {
+                ui.refresh_workspace_files(&root, files, dirs);
+            }
             return false;
         }
         // Only the tab that holds the workspace can take the new settings; another tab
@@ -103,7 +107,8 @@ fn reload(ui: &mut FerroSchemUi, root: &str) -> bool {
         ui.report_error(err.to_string());
         return false;
     }
-    ui.workspace_ui.files = list_design_files(Path::new(root));
+    let (files, dirs) = list_workspace_entries(Path::new(root));
+    ui.refresh_workspace_files(root, files, dirs);
     ui.check_workspace_trust();
     if let Some(note) = ui.apply_workspace_ai() {
         ui.toasts.push(Severity::Info, note);

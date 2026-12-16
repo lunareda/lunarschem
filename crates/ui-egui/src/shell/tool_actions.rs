@@ -47,6 +47,7 @@ fn draw_tool(id: &str) -> Option<ActiveTool> {
 
 fn panel(id: &str) -> Option<PanelId> {
     Some(match id {
+        "panel.workspace" => PanelId::Workspace,
         "panel.browser" => PanelId::Browser,
         "panel.inspector" => PanelId::Inspector,
         "panel.waveforms" => PanelId::Waveforms,

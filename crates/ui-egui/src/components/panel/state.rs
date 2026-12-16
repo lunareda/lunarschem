@@ -28,11 +28,12 @@ pub enum PanelId {
     Digital,
     LayoutChecks,
     Layout,
+    Workspace,
 }
 
 impl PanelId {
     /// Every panel, in tab order.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Browser,
         Self::Inspector,
         Self::ScriptConsole,
@@ -45,6 +46,7 @@ impl PanelId {
         Self::Digital,
         Self::LayoutChecks,
         Self::Layout,
+        Self::Workspace,
     ];
 }
 
@@ -184,6 +186,7 @@ pub struct PanelLayout {
     pub digital: PanelState,
     pub layout_checks: PanelState,
     pub layout: PanelState,
+    pub workspace: PanelState,
     /// Floating windows from least to most recently opened or touched.
     recent: Vec<FloatingId>,
     /// Set when `recent` changed and the windows need restacking.
@@ -212,9 +215,11 @@ pub struct PanelLayout {
 #[must_use]
 pub const fn phone_placement(id: PanelId) -> PanelPlacement {
     match id {
-        PanelId::Browser | PanelId::Inspector | PanelId::Erc | PanelId::FindReplace => {
-            PanelPlacement::Floating
-        }
+        PanelId::Browser
+        | PanelId::Inspector
+        | PanelId::Erc
+        | PanelId::FindReplace
+        | PanelId::Workspace => PanelPlacement::Floating,
         PanelId::ScriptConsole
         | PanelId::Netlist
         | PanelId::Waveforms
@@ -247,6 +252,7 @@ impl Default for PanelLayout {
             digital: state(PanelId::Digital),
             layout_checks: state(PanelId::LayoutChecks),
             layout: state(PanelId::Layout),
+            workspace: state(PanelId::Workspace),
             recent: PanelId::ALL.map(FloatingId::Main).to_vec(),
             restack: false,
             active_left: None,
@@ -280,6 +286,7 @@ impl PanelLayout {
             PanelId::Digital => &self.digital,
             PanelId::LayoutChecks => &self.layout_checks,
             PanelId::Layout => &self.layout,
+            PanelId::Workspace => &self.workspace,
         }
     }
 
@@ -297,6 +304,7 @@ impl PanelLayout {
             PanelId::Digital => &mut self.digital,
             PanelId::LayoutChecks => &mut self.layout_checks,
             PanelId::Layout => &mut self.layout,
+            PanelId::Workspace => &mut self.workspace,
         }
     }
 

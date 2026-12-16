@@ -12,8 +12,9 @@ use ferroschem_script::LoadedWorkspace;
 use serde::{Deserialize, Serialize};
 
 use crate::app::FerroSchemUi;
-use crate::app::tabs::PlatformRequest;
+use crate::app::tabs::{PlatformRequest, TabSlot, file_name_from_path};
 use crate::app::types::{AppView, HomeSection, HostRuntimeKind};
+use crate::components::panel::PanelId;
 
 /// How many recent workspaces are kept.
 pub const MAX_RECENT_WORKSPACES: usize = 12;
@@ -57,6 +58,60 @@ pub struct WorkspacePrefs {
     pub trusted: BTreeMap<String, String>,
     /// Tool key to path, from Preferences > Tools.
     pub tool_overrides: BTreeMap<String, String>,
+    /// Extra folders attached to each primary workspace root in the Explorer tree.
+    pub extra_folders_by_root: BTreeMap<String, Vec<String>>,
+}
+
+/// An additional folder attached alongside the primary workspace in the Explorer tree.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WorkspaceFolderEntry {
+    pub root: String,
+    pub name: String,
+    pub files: Vec<String>,
+    pub dirs: Vec<String>,
+}
+
+/// In-app modal dialog for workspace/file/folder creation, renaming, and deletion.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WorkspaceDialogState {
+    NewWorkspace {
+        parent_dir: String,
+        name: String,
+        format_yaml: bool,
+        pdk: String,
+        use_designs_dir: bool,
+        init_git: bool,
+    },
+    NewFile {
+        root: String,
+        dir: String,
+        name: String,
+        is_symbol: bool,
+    },
+    NewFolder {
+        root: String,
+        dir: String,
+        name: String,
+    },
+    Rename {
+        root: String,
+        old_rel: String,
+        new_name: String,
+    },
+    Delete {
+        root: String,
+        rel: String,
+        is_dir: bool,
+    },
+}
+
+/// State of the `Cmd/Ctrl+P` Quick Open file switcher overlay.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct QuickOpenState {
+    pub open: bool,
+    pub query: String,
+    pub focus_pending: bool,
+    pub selected: Option<usize>,
 }
 
 /// A setting being edited in the workspace settings view.
@@ -73,18 +128,31 @@ pub struct WorkspaceUi {
     pub prefs: WorkspacePrefs,
     /// The folder opened as the window's workspace.
     pub root: Option<String>,
-    /// Its design files, relative to `root`, for the file list.
+    /// Its files, relative to `root`, for the file tree.
     pub files: Vec<String>,
+    /// Its subdirectories (including empty ones), relative to `root`.
+    pub dirs: Vec<String>,
+    /// Additional folders attached to this window's explorer (multi-root).
+    pub extra_folders: Vec<WorkspaceFolderEntry>,
     pub trust_prompt: Option<TrustPrompt>,
     /// The filter typed above the file list and the settings view.
     pub filter: String,
+    pub search_focus_pending: bool,
     pub(crate) draft: SettingDraft,
+    /// Structured settings drafts: library search path input & PDK name/corner.
+    pub(crate) lib_path_draft: String,
     /// Path text being typed on the Tools page, per tool key.
     pub(crate) tool_drafts: BTreeMap<String, String>,
     /// The last search inside the workspace's files.
     pub search: Option<crate::app::workspace_session::WorkspaceSearch>,
-    /// The workspace and whether its tools are trusted, given to new empty tabs.
-    loaded: Option<(LoadedWorkspace, bool)>,
+    /// Modal dialog currently open for workspace/file/folder actions.
+    pub dialog: Option<WorkspaceDialogState>,
+    /// Quick Open (`Cmd/Ctrl+P`) overlay state.
+    pub quick_open: QuickOpenState,
+    /// Summary of the last workspace check/clean/lock action.
+    pub last_status_note: Option<String>,
+    /// The workspace and whether its tools are trusted, given to new tabs.
+    pub(crate) loaded: Option<(LoadedWorkspace, bool)>,
     /// The tab whose workspace tool paths are in the lookup.
     applied_tab: Option<u64>,
 }
@@ -124,9 +192,19 @@ impl FerroSchemUi {
         });
     }
 
-    /// The host opened `root` into the active session; `files` are its design files.
-    /// Remembers it, asks about its tool paths when needed, and shows its page.
+    /// The host opened `root` into the active session; `files` are its files.
+    /// Remembers it, asks about its tool paths when needed, and shows its page or panel.
     pub fn workspace_opened(&mut self, root: &str, files: Vec<String>) {
+        self.workspace_opened_with_dirs(root, files, Vec::new());
+    }
+
+    /// The host opened `root` into the active session with both `files` and `dirs`.
+    pub fn workspace_opened_with_dirs(
+        &mut self,
+        root: &str,
+        files: Vec<String>,
+        dirs: Vec<String>,
+    ) {
         let root = root.to_owned();
         self.workspace_ui.prefs.recent.retain(|r| r != &root);
         self.workspace_ui.prefs.recent.insert(0, root.clone());
@@ -136,14 +214,264 @@ impl FerroSchemUi {
             .truncate(MAX_RECENT_WORKSPACES);
         self.workspace_ui.root = Some(root);
         self.workspace_ui.files = files;
+        self.workspace_ui.dirs = dirs;
+        self.workspace_ui.extra_folders.clear();
         self.workspace_ui.search = None;
+        self.workspace_ui.last_status_note = None;
         self.check_workspace_trust();
         if let Some(note) = self.apply_workspace_ai() {
             self.toasts
                 .push(crate::components::toast::Severity::Info, note);
         }
-        self.view = AppView::Home;
-        self.home_section = HomeSection::Workspace;
+        if self.view == AppView::Home {
+            self.home_section = HomeSection::Workspace;
+        } else {
+            self.open_panel(PanelId::Workspace);
+        }
+    }
+
+    /// Update the file/folder listing for `root` (either the primary workspace or an attached
+    /// folder) without changing the active view or Home section.
+    pub fn refresh_workspace_files(&mut self, root: &str, files: Vec<String>, dirs: Vec<String>) {
+        if self.workspace_ui.root.as_deref() == Some(root) {
+            self.workspace_ui.files = files;
+            self.workspace_ui.dirs = dirs;
+            return;
+        }
+        if let Some(extra) = self
+            .workspace_ui
+            .extra_folders
+            .iter_mut()
+            .find(|e| e.root == root)
+        {
+            extra.files = files;
+            extra.dirs = dirs;
+        }
+    }
+
+    /// Attach an additional workspace/project folder into the multi-root explorer.
+    pub fn attach_workspace_folder(&mut self, root: String, files: Vec<String>, dirs: Vec<String>) {
+        if self.workspace_ui.root.as_deref() == Some(root.as_str()) {
+            self.refresh_workspace_files(&root, files, dirs);
+            return;
+        }
+        let name = file_name_from_path(&root).to_owned();
+        if let Some(existing) = self
+            .workspace_ui
+            .extra_folders
+            .iter_mut()
+            .find(|e| e.root == root)
+        {
+            existing.name = name;
+            existing.files = files;
+            existing.dirs = dirs;
+        } else {
+            self.workspace_ui.extra_folders.push(WorkspaceFolderEntry {
+                root: root.clone(),
+                name,
+                files,
+                dirs,
+            });
+        }
+        if let Some(primary) = self.workspace_ui.root.clone() {
+            let list = self
+                .workspace_ui
+                .prefs
+                .extra_folders_by_root
+                .entry(primary)
+                .or_default();
+            if !list.contains(&root) {
+                list.push(root);
+            }
+        }
+        if self.view == AppView::Workspace {
+            self.open_panel(PanelId::Workspace);
+        }
+    }
+
+    /// Remove an attached extra folder from the multi-root explorer.
+    pub fn detach_workspace_folder(&mut self, root: &str) {
+        self.workspace_ui.extra_folders.retain(|e| e.root != root);
+        if let Some(primary) = self.workspace_ui.root.as_deref()
+            && let Some(list) = self
+                .workspace_ui
+                .prefs
+                .extra_folders_by_root
+                .get_mut(primary)
+        {
+            list.retain(|r| r != root);
+            if list.is_empty() {
+                self.workspace_ui
+                    .prefs
+                    .extra_folders_by_root
+                    .remove(primary);
+            }
+        }
+    }
+
+    /// Attached folder roots persisted for the currently open primary workspace.
+    #[must_use]
+    pub fn saved_extra_folders(&self) -> Vec<String> {
+        self.workspace_ui
+            .root
+            .as_deref()
+            .and_then(|root| self.workspace_ui.prefs.extra_folders_by_root.get(root))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// All files across the primary workspace and attached folders: `(root_name, root_path, rel_path)`.
+    #[must_use]
+    pub fn all_workspace_files(&self) -> Vec<(String, String, String)> {
+        let mut out = Vec::new();
+        if let Some(root) = &self.workspace_ui.root {
+            let name = self
+                .workspace_name()
+                .unwrap_or_else(|| file_name_from_path(root).to_owned());
+            for rel in &self.workspace_ui.files {
+                out.push((name.clone(), root.clone(), rel.clone()));
+            }
+        }
+        for extra in &self.workspace_ui.extra_folders {
+            for rel in &extra.files {
+                out.push((extra.name.clone(), extra.root.clone(), rel.clone()));
+            }
+        }
+        out
+    }
+
+    /// Open or close the `Cmd/Ctrl+P` Quick Open overlay.
+    pub fn toggle_quick_open(&mut self) {
+        let next = !self.workspace_ui.quick_open.open;
+        self.workspace_ui.quick_open.open = next;
+        if next {
+            self.workspace_ui.quick_open.query.clear();
+            self.workspace_ui.quick_open.selected = Some(0);
+            self.workspace_ui.quick_open.focus_pending = true;
+        }
+    }
+
+    /// Open the Workspace Explorer panel (if in workspace view) and focus its search/filter box.
+    pub fn open_workspace_search(&mut self) {
+        self.view = AppView::Workspace;
+        self.open_panel(PanelId::Workspace);
+        self.workspace_ui.search_focus_pending = true;
+    }
+
+    /// Prompt for a folder to attach as a secondary root in the Explorer tree.
+    pub fn request_add_workspace_folder(&mut self) {
+        self.platform_requests
+            .push(PlatformRequest::AddWorkspaceFolderDialog);
+    }
+
+    /// Open `root` (or prompt when `None`) in a new window.
+    pub fn request_open_workspace_new_window(&mut self, root: Option<String>) {
+        self.platform_requests
+            .push(PlatformRequest::OpenWorkspaceInNewWindow { root });
+    }
+
+    /// Open the in-app New Workspace dialog.
+    pub fn open_new_workspace_dialog(&mut self) {
+        let parent_dir = self
+            .workspace_ui
+            .root
+            .as_deref()
+            .and_then(|r| r.rsplit_once(['/', '\\']).map(|(p, _)| p.to_owned()))
+            .unwrap_or_default();
+        self.workspace_ui.dialog = Some(WorkspaceDialogState::NewWorkspace {
+            parent_dir,
+            name: String::new(),
+            format_yaml: false,
+            pdk: String::new(),
+            use_designs_dir: true,
+            init_git: true,
+        });
+    }
+
+    /// Update the parent directory inside an open `NewWorkspace` dialog.
+    pub fn set_new_workspace_parent_dir(&mut self, dir: String) {
+        if let Some(WorkspaceDialogState::NewWorkspace { parent_dir, .. }) =
+            &mut self.workspace_ui.dialog
+        {
+            *parent_dir = dir;
+        }
+    }
+
+    /// Open the New Schematic or New Symbol dialog inside `(root, dir)`.
+    pub fn open_new_file_dialog(&mut self, root: String, dir: String, is_symbol: bool) {
+        self.workspace_ui.dialog = Some(WorkspaceDialogState::NewFile {
+            root,
+            dir,
+            name: String::new(),
+            is_symbol,
+        });
+    }
+
+    /// Open the New Folder dialog inside `(root, dir)`.
+    pub fn open_new_folder_dialog(&mut self, root: String, dir: String) {
+        self.workspace_ui.dialog = Some(WorkspaceDialogState::NewFolder {
+            root,
+            dir,
+            name: String::new(),
+        });
+    }
+
+    /// Open the Rename dialog for `(root, rel)`.
+    pub fn open_rename_dialog(&mut self, root: String, old_rel: String) {
+        let base = old_rel.rsplit('/').next().unwrap_or(&old_rel).to_owned();
+        self.workspace_ui.dialog = Some(WorkspaceDialogState::Rename {
+            root,
+            old_rel,
+            new_name: base,
+        });
+    }
+
+    /// Open the Delete confirmation dialog for `(root, rel, is_dir)`.
+    pub fn open_delete_dialog(&mut self, root: String, rel: String, is_dir: bool) {
+        self.workspace_ui.dialog = Some(WorkspaceDialogState::Delete { root, rel, is_dir });
+    }
+
+    /// Update any open tab paths after a workspace file or directory rename.
+    pub fn update_open_paths_after_rename(&mut self, old_prefix: &str, new_prefix: &str) {
+        let remap = |path: &str| -> Option<String> {
+            if path == old_prefix {
+                Some(new_prefix.to_owned())
+            } else {
+                path.strip_prefix(&format!("{old_prefix}/"))
+                    .map(|rest| format!("{new_prefix}/{rest}"))
+            }
+        };
+        if let Some(current) = self.source_path.as_deref().and_then(remap) {
+            self.session.document_name = Some(file_name_from_path(&current).to_owned());
+            self.source_path = Some(current);
+        }
+        for slot in &mut self.tabs {
+            if let TabSlot::Inactive(tab) = slot
+                && let Some(updated) = tab.source_path.as_deref().and_then(remap)
+            {
+                tab.session.document_name = Some(file_name_from_path(&updated).to_owned());
+                tab.source_path = Some(updated);
+            }
+        }
+    }
+
+    /// Queue a file open request in the active workspace context.
+    pub fn request_open_workspace_file(&mut self, root: &str, rel_path: &str) {
+        let lower = rel_path.to_ascii_lowercase();
+        let is_design = lower.ends_with(".fsch")
+            || lower.ends_with(".fsym")
+            || lower.ends_with(".sch")
+            || lower.ends_with(".sym");
+        if is_design {
+            let full = format!("{}/{rel_path}", root.trim_end_matches(['/', '\\']));
+            self.request_open_recent(full);
+        } else {
+            self.platform_requests
+                .push(PlatformRequest::OpenWorkspaceFile {
+                    root: root.to_owned(),
+                    rel_path: rel_path.to_owned(),
+                });
+        }
     }
 
     /// Forget a recent workspace whose folder is gone.
@@ -161,8 +489,11 @@ impl FerroSchemUi {
         self.session.close_workspace();
         self.workspace_ui.root = None;
         self.workspace_ui.files.clear();
+        self.workspace_ui.dirs.clear();
+        self.workspace_ui.extra_folders.clear();
         self.workspace_ui.loaded = None;
         self.workspace_ui.trust_prompt = None;
+        self.workspace_ui.last_status_note = None;
         self.request_refresh_environment_status();
     }
 
@@ -268,25 +599,33 @@ impl FerroSchemUi {
     }
 
     /// Once a frame: put the active tab's workspace tool paths into the lookup when the
-    /// active tab changed. A new empty tab takes the window's workspace.
+    /// active tab changed. Any tab without its own workspace takes the window's.
     pub(crate) fn sync_workspace_tab(&mut self) {
         if self.workspace_ui.applied_tab == Some(self.active_tab_id) {
             return;
         }
         self.workspace_ui.applied_tab = Some(self.active_tab_id);
-        if let Some((loaded, trusted)) = self.workspace_ui.loaded.clone() {
-            // A new empty tab takes the window's workspace; a tab holding an older copy of
-            // it (the files changed since) takes the new one.
-            let take = match self.session.workspace() {
-                None => self.source_path.is_none(),
-                Some(ws) => ws.root == loaded.root && *ws != loaded,
-            };
-            if take {
-                self.session.install_workspace(loaded);
-                self.session.trust_workspace_tools(trusted);
-            }
-        }
+        Self::apply_window_workspace_to(self.workspace_ui.loaded.as_ref(), &mut self.session);
         self.session.apply_workspace_tools();
+    }
+
+    /// Install the window's active workspace into `session` when `session` does not hold
+    /// another workspace (or holds an older copy of the same workspace root).
+    pub(crate) fn apply_window_workspace_to(
+        loaded: Option<&(LoadedWorkspace, bool)>,
+        session: &mut ferroschem_engine::Session,
+    ) {
+        let Some((loaded, trusted)) = loaded else {
+            return;
+        };
+        let take = match session.workspace() {
+            None => true,
+            Some(ws) => ws.root == loaded.root && ws != loaded,
+        };
+        if take {
+            session.install_workspace(loaded.clone());
+            session.trust_workspace_tools(*trusted);
+        }
     }
 
     /// Keep the active session's workspace for new tabs, when it is the window's.

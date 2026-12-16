@@ -4,7 +4,8 @@
 
 use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect};
 use ferroschem_ui_egui::{
-    FerroSchemUi, HomeSection, PlatformRequest, PrefsCategory, ToolPathRow, search_texts,
+    AppView, FerroSchemUi, HomeSection, PanelId, PlatformRequest, PrefsCategory, ToolPathRow,
+    WorkspaceDialogState, search_texts,
 };
 use serde_json::json;
 
@@ -209,6 +210,7 @@ fn search_results_open_the_file_and_folders_group_the_files() -> Result<(), Stri
     app.workspace_ui.filter = "vdd".to_owned();
     frame(&mut app, &ctx, Vec::new());
     frame(&mut app, &ctx, Vec::new());
+    frame(&mut app, &ctx, Vec::new());
     let _ = app.drain_platform_requests();
     click(&mut app, &ctx, "workspace.search")?;
     assert_eq!(
@@ -233,6 +235,187 @@ fn search_results_open_the_file_and_folders_group_the_files() -> Result<(), Stri
         app.drain_platform_requests(),
         vec![PlatformRequest::OpenRecent {
             id: "/amp/top.sch".to_owned()
+        }]
+    );
+    Ok(())
+}
+
+#[test]
+fn nested_explorer_tree_multi_root_and_quick_open_work() -> Result<(), String> {
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    app.session
+        .execute(
+            "workspace.load",
+            &json!({ "root": "/chip", "files": { "/chip/ferroschem.toml": "[project]\nname = \"chip\"\n" } }),
+        )
+        .map_err(|e| e.to_string())?;
+    app.workspace_opened_with_dirs(
+        "/chip",
+        vec![
+            "designs/blocks/alu/add.fsch".to_owned(),
+            "top.fsch".to_owned(),
+        ],
+        vec![
+            "designs".to_owned(),
+            "designs/blocks".to_owned(),
+            "designs/blocks/alu".to_owned(),
+            "designs/empty".to_owned(),
+        ],
+    );
+    app.attach_workspace_folder(
+        "/ip_lib".to_owned(),
+        vec!["cells/buf.fsym".to_owned()],
+        vec!["cells".to_owned()],
+    );
+    assert_eq!(app.view, AppView::Workspace);
+    assert!(app.panel_open_here(PanelId::Workspace));
+
+    frame(&mut app, &ctx, Vec::new());
+    frame(&mut app, &ctx, Vec::new());
+    for id in [
+        "workspace_explorer.filter",
+        "workspace.folder.designs",
+        "workspace.folder.designs/empty",
+        "workspace.file.designs/blocks/alu/add.fsch",
+        "workspace.extra.0.file.cells/buf.fsym",
+    ] {
+        assert!(
+            app.last_layout.control_rects.contains_key(id),
+            "missing {id}"
+        );
+    }
+
+    // Cmd/Ctrl+P opens Quick Open and filters across both primary and attached roots.
+    frame(
+        &mut app,
+        &ctx,
+        vec![Event::Key {
+            key: egui::Key::P,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::COMMAND,
+        }],
+    );
+    assert!(app.workspace_ui.quick_open.open);
+    app.workspace_ui.quick_open.query = "buf".to_owned();
+    frame(&mut app, &ctx, Vec::new());
+    frame(&mut app, &ctx, Vec::new());
+    frame(&mut app, &ctx, Vec::new());
+    let _ = app.drain_platform_requests();
+    frame(
+        &mut app,
+        &ctx,
+        vec![Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }],
+    );
+    assert!(!app.workspace_ui.quick_open.open);
+    assert_eq!(
+        app.drain_platform_requests(),
+        vec![PlatformRequest::OpenRecent {
+            id: "/ip_lib/cells/buf.fsym".to_owned()
+        }]
+    );
+    Ok(())
+}
+
+#[test]
+fn top_switcher_and_workspace_dialogs_emit_requests_and_close_on_esc() -> Result<(), String> {
+    let ctx = egui::Context::default();
+    let mut app = open_amp(false)?;
+    app.view = AppView::Workspace;
+    frame(&mut app, &ctx, Vec::new());
+    frame(&mut app, &ctx, Vec::new());
+    assert!(
+        app.last_layout
+            .control_rects
+            .contains_key("top.workspace_switcher")
+    );
+
+    // New File dialog creates a schematic in the chosen folder, and Esc closes an open dialog.
+    app.open_new_file_dialog("/amp".to_owned(), "designs".to_owned(), false);
+    if let Some(WorkspaceDialogState::NewFile { name, .. }) = &mut app.workspace_ui.dialog {
+        *name = "inv_1".to_owned();
+    }
+    for _ in 0..4 {
+        frame(&mut app, &ctx, Vec::new());
+    }
+    let _ = app.drain_platform_requests();
+    click(&mut app, &ctx, "modal.workspace_dialog.confirm")?;
+    assert!(app.workspace_ui.dialog.is_none());
+    assert_eq!(
+        app.drain_platform_requests(),
+        vec![PlatformRequest::CreateWorkspaceFile {
+            root: "/amp".to_owned(),
+            rel_path: "designs/inv_1.fsch".to_owned(),
+            is_symbol: false,
+        }]
+    );
+
+    app.open_new_workspace_dialog();
+    frame(&mut app, &ctx, Vec::new());
+    assert!(app.workspace_ui.dialog.is_some());
+    frame(
+        &mut app,
+        &ctx,
+        vec![Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }],
+    );
+    assert!(app.workspace_ui.dialog.is_none());
+    Ok(())
+}
+
+#[test]
+fn structured_settings_save_project_name_and_library_paths() -> Result<(), String> {
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new_on_home();
+    app.session
+        .execute(
+            "workspace.load",
+            &json!({
+                "root": "/amp",
+                "files": {
+                    "/amp/ferroschem.toml": "[workspace]\nschema = 1\n[project]\nname = \"amp\"\n[libraries]\nsearch_paths = [\"designs\"]\n"
+                }
+            }),
+        )
+        .map_err(|e| e.to_string())?;
+    app.workspace_opened("/amp", vec!["designs/amp.sch".to_owned()]);
+    frame(&mut app, &ctx, Vec::new());
+    frame(&mut app, &ctx, Vec::new());
+
+    for id in [
+        "workspace.structured.name.save",
+        "workspace.structured.lib.remove.0",
+        "workspace.structured.lib.add",
+        "workspace.setting.save",
+    ] {
+        assert!(
+            app.last_layout.control_rects.contains_key(id),
+            "missing {id}"
+        );
+    }
+
+    let _ = app.drain_platform_requests();
+    click(&mut app, &ctx, "workspace.structured.lib.remove.0")?;
+    assert_eq!(
+        app.drain_platform_requests(),
+        vec![PlatformRequest::SaveWorkspaceSetting {
+            root: "/amp".to_owned(),
+            key: "libraries.search_paths".to_owned(),
+            value: None,
+            local: false,
         }]
     );
     Ok(())

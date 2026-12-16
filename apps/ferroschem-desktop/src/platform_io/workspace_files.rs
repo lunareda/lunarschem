@@ -11,14 +11,21 @@ use ferroschem_script::SessionState;
 use ferroschem_toolpaths::{Layer, Tool};
 use ferroschem_ui_egui::{FerroSchemUi, Severity};
 
-/// Files the workspace page lists.
-const DESIGN_EXTENSIONS: &[&str] = &["sch", "sym", "fsch", "fsym"];
+pub(crate) mod ops;
+
+/// Files the workspace explorer lists (designs, HDL, layouts, scripts, and SPICE/models).
+const WORKSPACE_EXTENSIONS: &[&str] = &[
+    "sch", "sym", "fsch", "fsym", "v", "sv", "vh", "svh", "vhd", "vhdl", "gds", "gds2", "gdsii",
+    "mag", "lua", "tcl", "py", "cir", "sp", "spice", "lib", "va",
+];
 /// Folders never listed: build output, caches and version control.
 const SKIPPED_DIRS: &[&str] = &[
     "target",
     "node_modules",
     "build",
     "simulations",
+    "simulation",
+    "netlist",
     "__pycache__",
 ];
 const MAX_LISTED: usize = 4_000;
@@ -32,6 +39,12 @@ pub(crate) fn open_workspace(
     lib_dirs: &[PathBuf],
 ) -> Result<(), String> {
     let root = fs::canonicalize(dir).map_err(|e| format!("cannot open {}: {e}", dir.display()))?;
+    let root_str = root.to_string_lossy().into_owned();
+    if let Some((prev_root, state)) = ui.workspace_open_files()
+        && prev_root != root_str
+    {
+        let _ = save_session(&prev_root, &state);
+    }
     let elsewhere = ui
         .source_path
         .as_deref()
@@ -42,10 +55,60 @@ pub(crate) fn open_workspace(
     ui.session
         .open_workspace(&root)
         .map_err(|e| e.to_string())?;
-    let files = list_design_files(&root);
-    ui.workspace_opened(&root.to_string_lossy(), files);
+    let (files, dirs) = list_workspace_entries(&root);
+    ui.workspace_opened_with_dirs(&root_str, files, dirs);
+    for extra in ui.saved_extra_folders() {
+        let extra_path = PathBuf::from(&extra);
+        if extra_path.is_dir() {
+            let _ = add_workspace_folder(ui, &extra_path);
+        }
+    }
     reopen_saved_files(ui, lib_dirs);
     Ok(())
+}
+
+/// Attach an additional workspace/project folder to the multi-root explorer.
+pub(crate) fn add_workspace_folder(ui: &mut FerroSchemUi, dir: &Path) -> Result<(), String> {
+    let canon = fs::canonicalize(dir).map_err(|e| format!("cannot open {}: {e}", dir.display()))?;
+    if !canon.is_dir() {
+        return Err(format!("{} is not a folder", dir.display()));
+    }
+    let (files, dirs) = list_workspace_entries(&canon);
+    ui.attach_workspace_folder(canon.to_string_lossy().into_owned(), files, dirs);
+    Ok(())
+}
+
+/// Re-scan `root` (or the primary + all attached folders when `None`).
+pub(crate) fn refresh_workspace_files(ui: &mut FerroSchemUi, root: Option<&str>) {
+    let targets: Vec<String> = match root {
+        Some(r) => vec![r.to_owned()],
+        None => {
+            let mut list: Vec<String> = ui.workspace_ui.root.iter().cloned().collect();
+            list.extend(ui.workspace_ui.extra_folders.iter().map(|e| e.root.clone()));
+            list
+        }
+    };
+    for r in targets {
+        let path = Path::new(&r);
+        if path.is_dir() {
+            let (files, dirs) = list_workspace_entries(path);
+            ui.refresh_workspace_files(&r, files, dirs);
+        }
+    }
+}
+
+/// Re-scan whichever open workspace root contains `saved_path`.
+pub(crate) fn refresh_if_inside_workspace(ui: &mut FerroSchemUi, saved_path: &Path) {
+    let canon_saved = fs::canonicalize(saved_path).unwrap_or_else(|_| saved_path.to_path_buf());
+    let mut roots: Vec<String> = ui.workspace_ui.root.iter().cloned().collect();
+    roots.extend(ui.workspace_ui.extra_folders.iter().map(|e| e.root.clone()));
+    for root in roots {
+        let canon_root = fs::canonicalize(&root).unwrap_or_else(|_| PathBuf::from(&root));
+        if canon_saved.starts_with(&canon_root) {
+            let (files, dirs) = list_workspace_entries(&canon_root);
+            ui.refresh_workspace_files(&root, files, dirs);
+        }
+    }
 }
 
 /// Open the files the workspace had open when it was last closed. A file that is gone is
@@ -80,16 +143,18 @@ pub(crate) fn open_recent_workspace(
     open_workspace(ui, Path::new(root), lib_dirs)
 }
 
-/// The design files under `root`, relative to it, sorted.
-pub(crate) fn list_design_files(root: &Path) -> Vec<String> {
-    let mut out = Vec::new();
-    walk(root, root, 0, &mut out);
-    out.sort();
-    out
+/// All workspace files and subdirectories (including empty ones) under `root`, relative and sorted.
+pub(crate) fn list_workspace_entries(root: &Path) -> (Vec<String>, Vec<String>) {
+    let mut files = Vec::new();
+    let mut dirs = Vec::new();
+    walk(root, root, 0, &mut files, &mut dirs);
+    files.sort();
+    dirs.sort();
+    (files, dirs)
 }
 
-fn walk(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>) {
-    if depth > MAX_DEPTH || out.len() >= MAX_LISTED {
+fn walk(root: &Path, dir: &Path, depth: usize, files: &mut Vec<String>, dirs: &mut Vec<String>) {
+    if depth > MAX_DEPTH || files.len() >= MAX_LISTED {
         return;
     }
     let Ok(entries) = fs::read_dir(dir) else {
@@ -108,21 +173,30 @@ fn walk(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>) {
         let path = entry.path();
         if kind.is_dir() {
             if !SKIPPED_DIRS.contains(&name.as_str()) {
-                walk(root, &path, depth + 1, out);
+                if let Ok(rel) = path.strip_prefix(root) {
+                    let parts: Vec<String> = rel
+                        .components()
+                        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                        .collect();
+                    if !parts.is_empty() && dirs.len() < MAX_LISTED {
+                        dirs.push(parts.join("/"));
+                    }
+                }
+                walk(root, &path, depth + 1, files, dirs);
             }
         } else if kind.is_file()
             && path
                 .extension()
                 .and_then(|e| e.to_str())
-                .is_some_and(|e| DESIGN_EXTENSIONS.contains(&e))
+                .is_some_and(|e| WORKSPACE_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
             && let Ok(rel) = path.strip_prefix(root)
         {
             let parts: Vec<String> = rel
                 .components()
                 .map(|c| c.as_os_str().to_string_lossy().into_owned())
                 .collect();
-            out.push(parts.join("/"));
-            if out.len() >= MAX_LISTED {
+            files.push(parts.join("/"));
+            if files.len() >= MAX_LISTED {
                 return;
             }
         }
@@ -220,7 +294,7 @@ const MAX_SEARCH_FILE_BYTES: u64 = 4 * 1024 * 1024;
 /// Search inside the workspace's design files and its settings files.
 pub(crate) fn search_workspace(ui: &mut FerroSchemUi, root: &str, query: &str) {
     let base = Path::new(root);
-    let mut names = list_design_files(base);
+    let mut names = list_workspace_entries(base).0;
     for extra in [
         "ferroschem.toml",
         "ferroschem.yaml",

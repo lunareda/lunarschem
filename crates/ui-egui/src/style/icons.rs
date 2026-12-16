@@ -93,6 +93,11 @@ pub enum IconId {
     Ruler,
     Spectrum,
     Note,
+    Folder,
+    FolderOpen,
+    FolderPlus,
+    FilePlus,
+    ExternalLink,
 }
 
 impl IconId {
@@ -181,6 +186,11 @@ impl IconId {
             Self::Ruler,
             Self::Spectrum,
             Self::Note,
+            Self::Folder,
+            Self::FolderOpen,
+            Self::FolderPlus,
+            Self::FilePlus,
+            Self::ExternalLink,
         ]
     }
 }
@@ -636,6 +646,71 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: IconId, color: Colo
                 (14.5, 5.2),
                 (10.5, 12.2),
                 (9.5, 11.5),
+            ]);
+        }
+        IconId::Folder => {
+            poly(&[
+                (2.0, 4.0),
+                (6.5, 4.0),
+                (8.0, 5.5),
+                (14.0, 5.5),
+                (14.0, 12.5),
+                (2.0, 12.5),
+                (2.0, 4.0),
+            ]);
+        }
+        IconId::FolderOpen => {
+            poly(&[
+                (2.0, 12.5),
+                (2.0, 4.0),
+                (6.5, 4.0),
+                (8.0, 5.5),
+                (13.0, 5.5),
+                (13.0, 7.5),
+            ]);
+            poly(&[
+                (2.0, 12.5),
+                (4.0, 7.5),
+                (14.5, 7.5),
+                (12.5, 12.5),
+                (2.0, 12.5),
+            ]);
+        }
+        IconId::FolderPlus => {
+            poly(&[
+                (2.0, 4.0),
+                (6.5, 4.0),
+                (8.0, 5.5),
+                (14.0, 5.5),
+                (14.0, 12.5),
+                (2.0, 12.5),
+                (2.0, 4.0),
+            ]);
+            line((8.0, 7.5), (8.0, 10.7));
+            line((6.4, 9.1), (9.6, 9.1));
+        }
+        IconId::FilePlus => {
+            poly(&[
+                (3.5, 2.0),
+                (9.5, 2.0),
+                (12.5, 5.0),
+                (12.5, 14.0),
+                (3.5, 14.0),
+                (3.5, 2.0),
+            ]);
+            poly(&[(9.5, 2.0), (9.5, 5.0), (12.5, 5.0)]);
+            line((8.0, 7.5), (8.0, 11.5));
+            line((6.0, 9.5), (10.0, 9.5));
+        }
+        IconId::ExternalLink => {
+            poly(&[(9.5, 3.0), (13.5, 3.0), (13.5, 7.0)]);
+            line((7.5, 9.0), (13.5, 3.0));
+            poly(&[
+                (7.0, 4.5),
+                (3.0, 4.5),
+                (3.0, 13.0),
+                (11.5, 13.0),
+                (11.5, 9.0),
             ]);
         }
         // Drawn by `icons_parts` above.

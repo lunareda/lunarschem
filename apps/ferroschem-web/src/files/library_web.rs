@@ -266,14 +266,22 @@ impl LibraryProvider for WebLibraryProvider {
     }
 }
 
+/// What a pending folder pick is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum PendingFolderAction {
+    #[default]
+    Library,
+    OpenWorkspace,
+    AttachWorkspace,
+}
+
 /// Host controller managing browser folder / PDK bundle imports and [`WebLibraryProvider`] sync.
 #[derive(Debug, Default)]
 pub struct WebLibraryHost {
     bundles: Vec<PersistedLibraryBundle>,
     channel: WebLibraryChannel,
     version: u64,
-    /// The folder being picked is to be opened as a workspace.
-    workspace_pending: bool,
+    pending_action: PendingFolderAction,
 }
 
 impl WebLibraryHost {
@@ -332,16 +340,34 @@ impl WebLibraryHost {
 
     /// Launch the browser folder / directory picker on `wasm32`.
     pub fn request_import_folder(&mut self) {
-        self.workspace_pending = false;
+        self.pending_action = PendingFolderAction::Library;
         #[cfg(target_arch = "wasm32")]
         crate::file_io_wasm::trigger_import_library_folder(self.channel.clone(), false);
     }
 
     /// Pick a folder to open as the workspace (File > Open Workspace).
     pub fn request_open_workspace(&mut self) {
-        self.workspace_pending = true;
+        self.pending_action = PendingFolderAction::OpenWorkspace;
         #[cfg(target_arch = "wasm32")]
         crate::file_io_wasm::trigger_import_library_folder(self.channel.clone(), true);
+    }
+
+    /// Pick an additional folder to attach to the multi-root explorer.
+    pub fn request_attach_workspace_folder(&mut self) {
+        self.pending_action = PendingFolderAction::AttachWorkspace;
+        #[cfg(target_arch = "wasm32")]
+        crate::file_io_wasm::trigger_import_library_folder(self.channel.clone(), true);
+    }
+
+    /// The text of schematic or symbol `rel` in the imported folder `bundle`.
+    #[must_use]
+    pub fn design_text(&self, bundle: &str, rel: &str) -> Option<&str> {
+        let entry = self.bundles.iter().find(|b| b.name == bundle)?;
+        entry
+            .schematics
+            .get(rel)
+            .or_else(|| entry.symbols.get(rel))
+            .map(String::as_str)
     }
 
     /// The text of schematic `rel` in the imported folder `bundle`.
@@ -361,30 +387,46 @@ impl WebLibraryHost {
         let count = events.len();
         for ev in events {
             match ev {
-                WebLibraryEvent::Imported { bundle_name, files }
-                    if std::mem::take(&mut self.workspace_pending) =>
-                {
-                    let opened = crate::files::workspace_web::open_picked_workspace(
-                        ui,
-                        &bundle_name,
-                        &files,
-                    );
-                    // Its symbols and schematics become a library, so the designs open
-                    // and their parts resolve; a folder with none still opens.
-                    let _ = self.ingest_library_files(ui, bundle_name, files);
-                    match opened {
-                        Ok(()) => ui.clear_error(),
-                        Err(err) => ui.report_error(err),
-                    }
-                }
                 WebLibraryEvent::Imported { bundle_name, files } => {
-                    match self.ingest_library_files(ui, bundle_name, files) {
-                        Ok(_) => ui.clear_error(),
-                        Err(err) => ui.report_error(err),
+                    let action = std::mem::take(&mut self.pending_action);
+                    match action {
+                        PendingFolderAction::OpenWorkspace => {
+                            let opened = crate::files::workspace_web::open_picked_workspace(
+                                ui,
+                                &bundle_name,
+                                &files,
+                            );
+                            let _ = self.ingest_library_files(ui, bundle_name, files);
+                            match opened {
+                                Ok(()) => ui.clear_error(),
+                                Err(err) => ui.report_error(err),
+                            }
+                        }
+                        PendingFolderAction::AttachWorkspace => {
+                            let attached = crate::files::workspace_web::attach_picked_workspace(
+                                ui,
+                                &bundle_name,
+                                &files,
+                            );
+                            let _ = self.ingest_library_files(ui, bundle_name, files);
+                            match attached {
+                                Ok(()) => ui.clear_error(),
+                                Err(err) => ui.report_error(err),
+                            }
+                        }
+                        PendingFolderAction::Library => {
+                            match self.ingest_library_files(ui, bundle_name, files) {
+                                Ok(_) => ui.clear_error(),
+                                Err(err) => ui.report_error(err),
+                            }
+                        }
                     }
                 }
-                WebLibraryEvent::Cancelled => self.workspace_pending = false,
-                WebLibraryEvent::Error(err) => ui.report_error(err),
+                WebLibraryEvent::Cancelled => self.pending_action = PendingFolderAction::Library,
+                WebLibraryEvent::Error(err) => {
+                    self.pending_action = PendingFolderAction::Library;
+                    ui.report_error(err);
+                }
             }
         }
         count
