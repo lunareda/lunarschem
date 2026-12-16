@@ -43,7 +43,8 @@ pub use graphics::{Arc, Graphics, LayerRole, Line, Polygon, Rect, Text};
 pub use hash::sha256_hex;
 pub use props::{Properties, Property, parse_template_props};
 pub use resolver::{
-    EmptyResolver, MemoryLibrary, SubcircuitTarget, SymbolResolver, expand_generator_ref,
-    instance_schematic_ref, is_generator_ref, is_sheet_ref, order_pins_like, parse_generator_ref,
-    resolve_instance_symbol, resolve_subcircuit_sheet, sheet_pins, static_symbol_ref,
+    EmptyResolver, InstanceDrillKind, MemoryLibrary, SubcircuitTarget, SymbolResolver,
+    classify_instance_drill, expand_generator_ref, instance_schematic_ref, is_generator_ref,
+    is_sheet_ref, order_pins_like, parse_generator_ref, resolve_instance_symbol,
+    resolve_subcircuit_sheet, sheet_pins, static_symbol_ref,
 };

@@ -95,6 +95,8 @@ pub struct CanvasOutput {
     pub canvas_menu: Option<CanvasMenuRequest>,
     /// A double tap on an item asks for its properties.
     pub show_properties: bool,
+    /// `Ctrl/Cmd + double-click` on an instance asks to descend into it.
+    pub descend_instance: Option<usize>,
     /// By touch, where the part to place now waits.
     pub place_ghost: Option<Point>,
     /// By touch, where the wire tool's lens was drawn.
@@ -543,6 +545,27 @@ pub fn draw_canvas(
         touch::handle_double_tap(
             &response, camera, indexed, doc, resolver, &mut tool, &mut out,
         );
+    }
+
+    if !touch
+        && !gesture
+        && response.double_clicked_by(PointerButton::Primary)
+        && matches!(tool.active_tool, ActiveTool::Select | ActiveTool::BoxSelect)
+        && let Some(click_pos) = response.interact_pointer_pos()
+    {
+        let world_click = camera.screen_to_world(to_point(click_pos));
+        let tol_world = 12.0 / camera.zoom.max(0.05);
+        let hit = hit_test_indexed(indexed, doc, resolver, world_click, tol_world);
+        let command_held = ui.input(|i| i.modifiers.command);
+        match hit {
+            HitTarget::None => {}
+            HitTarget::Instance(idx) if command_held => {
+                out.descend_instance = Some(idx);
+            }
+            _ => {
+                out.show_properties = true;
+            }
+        }
     }
 
     if is_draw_tool(tool.active_tool) {

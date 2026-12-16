@@ -348,6 +348,29 @@ impl FerroSchemUi {
         if let Some((hit, shift)) = canvas_out.clicked_hit {
             self.select_hit(hit, shift);
         }
+        if let Some(idx) = canvas_out.descend_instance {
+            match self.session.classify_instance_drill(idx) {
+                ferroschem_core::InstanceDrillKind::Leaf => {
+                    self.open_panel(PanelId::Inspector);
+                }
+                ferroschem_core::InstanceDrillKind::Subcircuit
+                | ferroschem_core::InstanceDrillKind::HdlBlock
+                | ferroschem_core::InstanceDrillKind::MissingSchematic => {
+                    let inst_name = self
+                        .session
+                        .document
+                        .as_schematic()
+                        .and_then(|sch| sch.instances.get(idx))
+                        .and_then(|inst| inst.instance_name())
+                        .map(str::to_owned);
+                    if let Some(name) = inst_name
+                        && let Err(err) = self.descend_hierarchy(&name)
+                    {
+                        self.report_error(err);
+                    }
+                }
+            }
+        }
         if let Some(menu) = canvas_out.canvas_menu {
             self.canvas_menu = Some(menu);
         }

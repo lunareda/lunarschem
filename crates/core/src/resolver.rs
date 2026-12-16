@@ -323,6 +323,46 @@ pub fn is_sheet_ref(symbol_ref: &str) -> bool {
     name.ends_with(".sch") || name.ends_with(".fsch")
 }
 
+/// Whether a schematic [`Instance`] can be descended into, explicitly references a missing
+/// backing schematic, or is a leaf component (primitive or SPICE macro-model).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InstanceDrillKind {
+    /// Resolves to a backing subcircuit schematic (`.sch` / `.fsch`).
+    Subcircuit,
+    /// Symbol declares an HDL module (`hdl_module=...`).
+    HdlBlock,
+    /// Explicitly names a schematic (`schematic=...` on instance or symbol, or a `.sch`/`.fsch`
+    /// sheet reference), but no matching schematic is registered.
+    MissingSchematic,
+    /// Normal leaf component (primitive device or SPICE macro-model without a schematic sheet).
+    Leaf,
+}
+
+/// Classify how `inst` behaves when the user tries to drill down into it.
+#[must_use]
+pub fn classify_instance_drill(
+    inst: &Instance,
+    resolver: &dyn SymbolResolver,
+) -> InstanceDrillKind {
+    let sym = resolve_instance_symbol(inst, resolver);
+    if sym.is_some_and(|s| s.props.get("hdl_module").is_some()) {
+        return InstanceDrillKind::HdlBlock;
+    }
+    if resolve_subcircuit_sheet(inst, resolver).is_some() {
+        return InstanceDrillKind::Subcircuit;
+    }
+    let has_explicit_schematic = is_sheet_ref(&inst.symbol)
+        || instance_schematic_ref(&inst.symbol, &inst.props).is_some()
+        || sym
+            .and_then(|s| s.props.get("schematic"))
+            .is_some_and(|v| !v.trim().is_empty());
+    if has_explicit_schematic {
+        InstanceDrillKind::MissingSchematic
+    } else {
+        InstanceDrillKind::Leaf
+    }
+}
+
 /// The pins of a sheet that is placed as its own symbol: one at every port, in file order.
 #[must_use]
 pub fn sheet_pins(sheet: &Schematic) -> Vec<Pin> {
