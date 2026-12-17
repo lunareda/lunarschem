@@ -36,8 +36,6 @@ struct PaletteEntry {
 /// The rest of `cmd.list` serves scripts and agents: they need parameters or
 /// only return data, so the palette leaves them out.
 const ENGINE_COMMANDS: &[&str] = &[
-    "edit.undo",
-    "edit.redo",
     "sel.all",
     "sel.clear",
     "hier.descend",

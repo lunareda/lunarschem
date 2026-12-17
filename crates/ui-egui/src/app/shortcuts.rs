@@ -482,8 +482,12 @@ impl FerroSchemUi {
             self.rotate_active_op_or_selection(1);
         } else if keys.command(Key::F).is_some() {
             self.open_find_replace(false);
-        } else if keys.command(Key::H).is_some() {
-            self.open_find_replace(true);
+        } else if let Some(shift) = keys.command(Key::H) {
+            if shift {
+                self.toggle_panel(PanelId::History);
+            } else {
+                self.open_find_replace(true);
+            }
         } else if let Some(shift) = keys.command(Key::Z) {
             let _ = if shift { self.redo() } else { self.undo() };
         } else if keys.command(Key::Y).is_some() {

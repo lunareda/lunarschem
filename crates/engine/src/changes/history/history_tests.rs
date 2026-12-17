@@ -6,7 +6,7 @@
 
 use std::collections::HashSet;
 
-use ferroschem_core::{Document, Point, Properties, Wire};
+use ferroschem_core::{Document, Point, Properties, SymbolResolver, Wire};
 use serde_json::{Value, json};
 
 use super::{EntryId, History, HistoryEntry, MAX_HISTORY_ENTRIES};
@@ -48,12 +48,16 @@ fn blank(seen: &mut HashSet<EntryId>, label: &str) -> Result<HistoryEntry, Strin
         id: EntryId::fresh(),
         label: label.to_owned(),
         command_id: "test.step".to_owned(),
+        source: "user".to_owned(),
+        diff_summary: String::new(),
+        bookmark: None,
         is_group: false,
         step_count: 1,
         document: Document::Schematic(ferroschem_core::Schematic::default()),
         document_name: None,
         selection: SelectionSet::default(),
         library_deltas: std::collections::BTreeMap::new(),
+        library_unsaved_before: std::collections::BTreeMap::new(),
     };
     if seen.insert(entry.id) {
         Ok(entry)
@@ -257,5 +261,184 @@ fn edit_history_list_cursor_is_still_the_position() -> TestResult {
         list["entries"][MAX_HISTORY_ENTRIES - 1]["active"],
         json!(true)
     );
+    Ok(())
+}
+
+#[test]
+fn noop_goto_keeps_revision_and_exact_entry_restores_sim_freshness() -> TestResult {
+    let mut s = loaded()?;
+    add_wire(&mut s, "W1");
+    let ds = ferrowave::WaveformDataset::default();
+    s.sim_dataset = Some(ds);
+    s.mark_sim_fresh();
+    assert!(!s.is_sim_stale());
+
+    let rev_before = s.revision();
+    let doc_rev_before = s.document_revision();
+    s.execute("edit.history.goto", &json!({ "index": 1 }))?;
+    assert_eq!(s.revision(), rev_before);
+    assert_eq!(s.document_revision(), doc_rev_before);
+    assert!(!s.is_sim_stale());
+
+    add_wire(&mut s, "W2");
+    assert!(s.is_sim_stale());
+
+    s.execute("edit.undo", &Value::Null)?;
+    assert!(
+        !s.is_sim_stale(),
+        "returning to simulated snapshot clears staleness"
+    );
+
+    s.execute("edit.redo", &Value::Null)?;
+    assert!(s.is_sim_stale());
+
+    s.execute("edit.history.goto", &json!({ "index": 1 }))?;
+    assert!(
+        !s.is_sim_stale(),
+        "scrubbing back to simulated snapshot clears staleness"
+    );
+    Ok(())
+}
+
+#[test]
+fn hierarchical_doc_replace_syncs_unsaved_sheets_and_batch_rollback() -> TestResult {
+    let mut s = loaded()?;
+    s.execute(
+        "lib.register_symbol",
+        &json!({
+            "name": "subcell.sym",
+            "text": "v {xschem version=3.4.8}\nG {}\nK {type=subcircuit}\n"
+        }),
+    )?;
+    s.execute(
+        "lib.register_schematic",
+        &json!({
+            "name": "subcell.sch",
+            "text": "v {xschem version=3.4.8}\nT {OLD_TEXT} 0 0 0 0 0.4 0.4 {}\n"
+        }),
+    )?;
+    s.execute(
+        "sch.instance.place",
+        &json!({ "symbol": "subcell.sym", "pos": [0.0, 0.0], "props": { "name": "x1" } }),
+    )?;
+    assert!(s.unsaved_sheets.is_empty());
+
+    // Hierarchical replace modifies subcell.sch and marks it unsaved.
+    s.execute(
+        "doc.replace",
+        &json!({ "query": "OLD_TEXT", "replacement": "NEW_TEXT", "scope": "hierarchy" }),
+    )?;
+    assert!(s.unsaved_sheets.contains("subcell.sch"));
+    assert_eq!(
+        s.library
+            .resolve_subcircuit("subcell.sch")
+            .and_then(|sch| sch.graphics.texts.first())
+            .map(|t| t.text.as_str()),
+        Some("NEW_TEXT")
+    );
+
+    // Undo restores subcell.sch and clears unsaved_sheets.
+    s.execute("edit.undo", &Value::Null)?;
+    assert!(!s.unsaved_sheets.contains("subcell.sch"));
+    assert_eq!(
+        s.library
+            .resolve_subcircuit("subcell.sch")
+            .and_then(|sch| sch.graphics.texts.first())
+            .map(|t| t.text.as_str()),
+        Some("OLD_TEXT")
+    );
+
+    // Redo re-applies and marks subcell.sch unsaved again.
+    s.execute("edit.redo", &Value::Null)?;
+    assert!(s.unsaved_sheets.contains("subcell.sch"));
+
+    // Mid-batch abort after doc.replace rolls back library and unsaved_sheets.
+    s.execute("edit.undo", &Value::Null)?;
+    assert!(
+        s.execute(
+            "edit.batch",
+            &json!({
+                "label": "Failing hierarchy batch",
+                "commands": [
+                    { "id": "doc.replace", "params": { "query": "OLD_TEXT", "replacement": "BAD", "scope": "hierarchy" } },
+                    { "id": "sch.instance.delete", "params": { "indices": [999] } }
+                ]
+            })
+        )
+        .is_err()
+    );
+    assert!(!s.unsaved_sheets.contains("subcell.sch"));
+    assert_eq!(
+        s.library
+            .resolve_subcircuit("subcell.sch")
+            .and_then(|sch| sch.graphics.texts.first())
+            .map(|t| t.text.as_str()),
+        Some("OLD_TEXT")
+    );
+    Ok(())
+}
+
+#[test]
+fn history_diff_bookmark_restore_and_branch_recovery_work_cleanly() -> TestResult {
+    let mut s = loaded()?;
+    add_wire(&mut s, "W1");
+    add_wire(&mut s, "W2");
+    add_wire(&mut s, "W3");
+
+    // Diff between index 0 and 2 shows +2 wires.
+    let diff = s.execute("edit.history.diff", &json!({ "from": 0, "to": 2 }))?;
+    assert_eq!(diff["summary"], json!("+2 wires"));
+    assert_eq!(diff["is_empty"], json!(false));
+
+    // Bookmarking does not bump document_revision or break saved mark.
+    let doc_rev = s.document_revision();
+    let saved = current(&s)?;
+    s.execute(
+        "edit.history.bookmark",
+        &json!({ "index": 1, "name": "Baseline" }),
+    )?;
+    assert_eq!(s.document_revision(), doc_rev);
+    assert!(s.matches_history_entry(saved));
+    let list = s.execute("edit.history.list", &Value::Null)?;
+    assert_eq!(list["entries"][1]["bookmark"], json!("Baseline"));
+
+    // Scrub back to step 1 and restore step 1 as a new edit: intermediate steps 2 & 3 remain!
+    s.execute("edit.history.goto", &json!({ "index": 1 }))?;
+    let restored = s.execute("edit.history.restore", &json!({ "index": 1 }))?;
+    assert_eq!(s.history().len(), 5);
+    assert_eq!(restored["cursor"], json!(4));
+    assert_eq!(s.execute("sch.wire.count", &Value::Null)?, json!(1));
+
+    // Undo to index 1 and make a new branching edit -> overwrites steps 2..=4 into archived_branch.
+    s.execute("edit.history.goto", &json!({ "index": 1 }))?;
+    add_wire(&mut s, "BranchA");
+    assert_eq!(s.history().len(), 3);
+    assert!(s.history().archived_branch().is_some());
+
+    // Recover overwritten branch restores the 3 replaced steps and archives BranchA.
+    let recovered = s.execute("edit.history.restore_branch", &Value::Null)?;
+    assert_eq!(s.history().len(), 5);
+    assert_eq!(recovered["cursor"], json!(4));
+    assert_eq!(s.execute("sch.wire.count", &Value::Null)?, json!(1));
+
+    // Recovering again swaps back to BranchA!
+    s.execute("edit.history.restore_branch", &Value::Null)?;
+    assert_eq!(s.history().len(), 3);
+    assert_eq!(s.execute("sch.wire.count", &Value::Null)?, json!(2));
+    Ok(())
+}
+
+#[test]
+fn object_cap_evicts_archived_branch_before_live_entries() -> TestResult {
+    let mut s = loaded()?;
+    let initial = s.history().current().cloned().ok_or("no initial")?;
+    s.history = History::with_limits(initial, MAX_HISTORY_ENTRIES, 5);
+    add_wire(&mut s, "W1");
+    add_wire(&mut s, "W2");
+    s.execute("edit.undo", &Value::Null)?;
+    // Branching archives W2, then pushing W3 exceeds max_objects=5 -> archived branch evicted first.
+    add_wire(&mut s, "W3");
+    assert!(s.history().archived_branch().is_none());
+    assert!(s.history().len() >= 2);
     Ok(())
 }

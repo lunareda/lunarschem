@@ -26,6 +26,8 @@ impl SessionCommandHost<'_> {
                 | "edit.undo"
                 | "edit.redo"
                 | "edit.history.goto"
+                | "edit.history.restore"
+                | "edit.history.restore_branch"
                 | "doc.load"
                 | "doc.new"
                 | "hier.descend"

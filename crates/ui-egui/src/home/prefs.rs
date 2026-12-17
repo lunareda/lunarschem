@@ -238,6 +238,13 @@ fn render_prefs_appearance(
         )
         .on_hover_text("Place part, Wire and Open example while nothing is drawn");
     layout.register_rect("prefs.empty_canvas_hint", hint.rect);
+    let hist_bar = ui
+        .checkbox(
+            &mut ui_state.show_history_bar,
+            "Show bottom History timeline bar",
+        )
+        .on_hover_text("Live timeline scrubber along the bottom of Desktop/Tablet windows");
+    layout.register_rect("prefs.show_history_bar", hist_bar.rect);
     let status = ui
         .checkbox(
             &mut ui_state.status_bar,
@@ -480,6 +487,7 @@ fn restore_preference_defaults(ui_state: &mut FerroSchemUi) {
         .apply_preset(NavigationPreset::default());
     ui_state.auto_fit_on_sim = true;
     ui_state.empty_canvas_hint = true;
+    ui_state.show_history_bar = true;
     ui_state.status_bar = false;
     ui_state.double_click_popup_editor = true;
     ui_state.startup_layout = crate::app::startup::StartupLayout::default();

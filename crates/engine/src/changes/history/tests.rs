@@ -16,12 +16,16 @@ fn entry_with_wires(label: &str, count: usize) -> HistoryEntry {
         id: EntryId::fresh(),
         label: label.to_owned(),
         command_id: "test.step".to_owned(),
+        source: "user".to_owned(),
+        diff_summary: String::new(),
+        bookmark: None,
         is_group: false,
         step_count: 1,
         document: Document::Schematic(sch),
         document_name: Some("test.sch".to_owned()),
         selection: SelectionSet::default(),
         library_deltas: BTreeMap::new(),
+        library_unsaved_before: BTreeMap::new(),
     }
 }
 

@@ -333,6 +333,33 @@ impl FerroSchemUi {
         self.set_grid_spacing(next);
     }
 
+    /// Clear transient canvas interaction tools and stale popup dialogs after
+    /// an undo, redo, scrub, or snapshot restore while preserving the camera.
+    pub(crate) fn after_history_navigation(&mut self) {
+        self.wire_draw.start = None;
+        self.wire_draw.elbow_locked = false;
+        self.symbol_draw.clear_in_progress();
+        self.drag_move = None;
+        self.move_rubberband_override = None;
+        self.selected_label = None;
+        self.drag_label = None;
+        self.paste_tool = None;
+        self.marquee_anchor = None;
+        self.probe_diff_drag = None;
+        self.selected_net = None;
+        self.inspected_net = None;
+        self.source_editor_draft = None;
+        self.component_dialog = None;
+        self.source_dialog = None;
+        self.directive_dialog = None;
+        self.sync_from_revision();
+        if self.panel_open_here(crate::components::panel::PanelId::FindReplace)
+            && !self.find_replace.query.is_empty()
+        {
+            self.run_find_query();
+        }
+    }
+
     /// Scrub non-destructively to history snapshot `idx` via `edit.history.goto`
     /// while preserving the current camera zoom and pan.
     pub fn scrub_history(&mut self, idx: usize) {
@@ -341,24 +368,49 @@ impl FerroSchemUi {
             .execute("edit.history.goto", &json!({ "index": idx }))
             .is_ok()
         {
-            self.wire_draw.start = None;
-            self.wire_draw.elbow_locked = false;
-            self.drag_move = None;
-            self.marquee_anchor = None;
-            self.selected_net = None;
-            self.inspected_net = None;
-            self.sync_from_revision();
+            self.after_history_navigation();
         }
+    }
+
+    /// Non-destructively restore snapshot `idx` as a new edit at the tip of history.
+    pub fn restore_history_snapshot(&mut self, idx: usize) -> Result<(), String> {
+        self.exec_history_mutating("edit.history.restore", &json!({ "index": idx }))
+    }
+
+    /// Recover the most recently overwritten history branch (`edit.history.restore_branch`).
+    pub fn restore_archived_history_branch(&mut self) -> Result<(), String> {
+        self.exec_history_mutating("edit.history.restore_branch", &Value::Null)
+    }
+
+    /// Set or clear a named bookmark on history snapshot `idx`.
+    pub fn bookmark_history_snapshot(
+        &mut self,
+        idx: usize,
+        name: Option<&str>,
+    ) -> Result<(), String> {
+        self.exec_mutating(
+            "edit.history.bookmark",
+            &json!({ "index": idx, "name": name }),
+        )
     }
 
     /// Undo the active sheet's latest edit via `edit.undo`.
     pub fn undo(&mut self) -> Result<(), String> {
-        self.exec_mutating("edit.undo", &Value::Null)
+        self.exec_history_mutating("edit.undo", &Value::Null)
     }
 
     /// Redo one undone step on the active sheet via `edit.redo`.
     pub fn redo(&mut self) -> Result<(), String> {
-        self.exec_mutating("edit.redo", &Value::Null)
+        self.exec_history_mutating("edit.redo", &Value::Null)
+    }
+
+    fn exec_history_mutating(&mut self, id: &str, params: &Value) -> Result<(), String> {
+        self.session.execute(id, params).map(|_| ()).map_err(|e| {
+            self.report_error(e.to_string());
+            e.to_string()
+        })?;
+        self.after_history_navigation();
+        Ok(())
     }
 
     /// Apply a single canvas/browser click hit via `sel.set` / `sel.clear`.

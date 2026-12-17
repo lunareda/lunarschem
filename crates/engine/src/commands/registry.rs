@@ -880,6 +880,51 @@ fn schematic_catalog() -> Vec<CommandMeta> {
             }),
         },
         CommandMeta {
+            id: "edit.history.diff",
+            label: "Diff History Snapshots",
+            category: "history",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "from": { "type": "integer", "minimum": 0 },
+                    "to": { "type": "integer", "minimum": 0 }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "edit.history.bookmark",
+            label: "Bookmark History Snapshot",
+            category: "history",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "required": ["index"],
+                "properties": {
+                    "index": { "type": "integer", "minimum": 0 },
+                    "name": { "type": ["string", "null"] }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "edit.history.restore",
+            label: "Restore History Snapshot as New Edit",
+            category: "history",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "required": ["index"],
+                "properties": { "index": { "type": "integer", "minimum": 0 } }
+            }),
+        },
+        CommandMeta {
+            id: "edit.history.restore_branch",
+            label: "Recover Overwritten History Branch",
+            category: "history",
+            mutates_document: true,
+            params_schema: json!({ "type": "object", "properties": {} }),
+        },
+        CommandMeta {
             id: "ai.config.get",
             label: "Get AI Review Config",
             category: "ai",
@@ -1916,6 +1961,8 @@ impl Session {
             | "edit.paste"
             | "edit.batch"
             | "edit.history.list"
+            | "edit.history.diff"
+            | "edit.history.bookmark"
             | "ai.config.get"
             | "ai.config.set"
             | "ai.proposal.stage"
@@ -1994,7 +2041,8 @@ impl Session {
             | "edit.delete" | "edit.move" => !self.selection.is_empty(),
             "edit.undo" => self.history.can_undo(),
             "edit.redo" => self.history.can_redo(),
-            "edit.history.goto" => self.history.len() > 1,
+            "edit.history.goto" | "edit.history.restore" => self.history.len() > 1,
+            "edit.history.restore_branch" => self.history.archived_branch().is_some(),
             "ai.proposal.approve" | "ai.proposal.reject" => !self.proposals.is_empty(),
             // These also take a file in place of the open schematic.
             "layout.load"

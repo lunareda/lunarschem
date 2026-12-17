@@ -29,11 +29,12 @@ pub enum PanelId {
     LayoutChecks,
     Layout,
     Workspace,
+    History,
 }
 
 impl PanelId {
     /// Every panel, in tab order.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Browser,
         Self::Inspector,
         Self::ScriptConsole,
@@ -47,6 +48,7 @@ impl PanelId {
         Self::LayoutChecks,
         Self::Layout,
         Self::Workspace,
+        Self::History,
     ];
 }
 
@@ -187,6 +189,7 @@ pub struct PanelLayout {
     pub layout_checks: PanelState,
     pub layout: PanelState,
     pub workspace: PanelState,
+    pub history: PanelState,
     /// Floating windows from least to most recently opened or touched.
     recent: Vec<FloatingId>,
     /// Set when `recent` changed and the windows need restacking.
@@ -219,7 +222,8 @@ pub const fn phone_placement(id: PanelId) -> PanelPlacement {
         | PanelId::Inspector
         | PanelId::Erc
         | PanelId::FindReplace
-        | PanelId::Workspace => PanelPlacement::Floating,
+        | PanelId::Workspace
+        | PanelId::History => PanelPlacement::Floating,
         PanelId::ScriptConsole
         | PanelId::Netlist
         | PanelId::Waveforms
@@ -253,6 +257,7 @@ impl Default for PanelLayout {
             layout_checks: state(PanelId::LayoutChecks),
             layout: state(PanelId::Layout),
             workspace: state(PanelId::Workspace),
+            history: state(PanelId::History),
             recent: PanelId::ALL.map(FloatingId::Main).to_vec(),
             restack: false,
             active_left: None,
@@ -287,6 +292,7 @@ impl PanelLayout {
             PanelId::LayoutChecks => &self.layout_checks,
             PanelId::Layout => &self.layout,
             PanelId::Workspace => &self.workspace,
+            PanelId::History => &self.history,
         }
     }
 
@@ -305,6 +311,7 @@ impl PanelLayout {
             PanelId::LayoutChecks => &mut self.layout_checks,
             PanelId::Layout => &mut self.layout,
             PanelId::Workspace => &mut self.workspace,
+            PanelId::History => &mut self.history,
         }
     }
 

@@ -194,7 +194,7 @@ impl Session {
         self.sim_last_deck = Some(after);
         self.sim_last_log = Some(log);
         self.sim_last_raw_bytes = None;
-        self.sim_document_revision = Some(self.document_revision());
+        self.mark_sim_fresh();
         self.bump_revision();
         if let Some(obj) = out.as_object_mut() {
             obj.insert("runs".to_owned(), json!(runs));

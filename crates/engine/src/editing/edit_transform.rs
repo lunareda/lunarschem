@@ -730,6 +730,7 @@ impl Session {
         } else {
             None
         };
+        let label = self.selection_action_label("Rotate");
         self.execute_move_transform_rubberband(
             0.0,
             0.0,
@@ -739,7 +740,7 @@ impl Session {
             false,
             pivot,
             RubberbandMode::Off,
-            "Rotate selection",
+            &label,
             "edit.rotate",
         )
     }
@@ -766,6 +767,7 @@ impl Session {
         } else {
             None
         };
+        let label = self.selection_action_label("Flip");
         self.execute_move_transform_rubberband(
             0.0,
             0.0,
@@ -775,7 +777,7 @@ impl Session {
             flip_y,
             pivot,
             RubberbandMode::Off,
-            "Flip selection",
+            &label,
             "edit.flip",
         )
     }
@@ -808,6 +810,7 @@ impl Session {
             None
         };
         let _ = parse_f64_param(params, "dx", 0.0)?;
+        let label = self.selection_action_label("Move");
         self.execute_move_transform_rubberband(
             dx,
             dy,
@@ -817,7 +820,7 @@ impl Session {
             flip_y,
             pivot,
             rubberband,
-            "Move selection",
+            &label,
             "edit.move",
         )
     }

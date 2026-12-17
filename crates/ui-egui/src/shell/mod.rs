@@ -8,6 +8,7 @@ pub(crate) mod canvas_windows_ui;
 pub(crate) mod close_prompt;
 pub mod command_palette;
 pub(crate) mod empty_hint;
+pub(crate) mod history_bar;
 pub mod native_menu;
 mod nav_pill;
 pub(crate) mod panels_ui;
@@ -29,6 +30,7 @@ pub(crate) mod top_sim;
 pub(crate) mod top_tabs;
 pub(crate) mod windows_ui;
 
+pub use history_bar::show_history_scrubber;
 pub use nav_pill::show_bottom_nav_pill;
 pub use ribbon::show_floating_ribbon;
 pub use status_bar::show_status_bar;
@@ -41,11 +43,12 @@ use crate::app::types::{
     shift_mod_label,
 };
 use crate::components::menu::menu_button;
+use crate::components::panel::PanelId;
+use crate::shell::history_bar::{redo_tooltip, undo_tooltip};
 use crate::shell::top_tabs::{show_tab_menu, show_tab_strip};
 use crate::style::icons::{IconId, icon_button, icon_label_button};
 use crate::style::layout::{SIDEWAYS_BAR_HEIGHT, SizeClass};
 use crate::style::theme::UiTheme;
-use crate::style::typography::section_heading;
 
 /// Top Application Bar: Home, File menu, Save, Undo/Redo, multi-doc tab strip, New Tab, AI, Theme.
 pub fn show_top_app_bar(
@@ -258,7 +261,7 @@ pub fn show_top_app_bar(
                     ui.separator();
                 }
 
-                let undo_tip = format!("Undo [{mod_key}Z]");
+                let undo_tip = undo_tooltip(ui_state);
                 let can_undo = !on_home && ui_state.session.is_enabled("edit.undo");
                 if icon_button(ui, IconId::Undo, &undo_tip, theme.text_primary, can_undo).clicked()
                 {
@@ -266,13 +269,32 @@ pub fn show_top_app_bar(
                 }
                 layout.register("top.undo");
 
-                let redo_tip = format!("Redo [{shift_mod}Z]");
+                let redo_tip = redo_tooltip(ui_state);
                 let can_redo = !on_home && ui_state.session.is_enabled("edit.redo");
                 if icon_button(ui, IconId::Redo, &redo_tip, theme.text_primary, can_redo).clicked()
                 {
                     let _ = ui_state.redo();
                 }
                 layout.register("top.redo");
+
+                if phone && !on_home {
+                    let past_state = ui_state.session.history().can_redo();
+                    let hist_tip = if past_state {
+                        "History (viewing past snapshot)"
+                    } else {
+                        "History timeline"
+                    };
+                    let hist_resp =
+                        icon_button(ui, IconId::Clock, hist_tip, theme.text_primary, true);
+                    if past_state {
+                        let dot_pos = hist_resp.rect.right_top() + Vec2::new(-3.0, 4.0);
+                        ui.painter().circle_filled(dot_pos, 3.0, theme.warning);
+                    }
+                    if hist_resp.clicked() {
+                        ui_state.open_panel(PanelId::History);
+                    }
+                    layout.register_rect("top.history", hist_resp.rect);
+                }
 
                 ui.separator();
 
@@ -429,128 +451,6 @@ pub(crate) fn render_persistence_badge(
             });
         });
     inner.response.on_hover_text(status.detail_tooltip())
-}
-
-/// Bottom full-width live `History` scrubber bar backed by `Session::history()`.
-pub fn show_history_scrubber(
-    ui_state: &mut FerroSchemUi,
-    ctx: &egui::Context,
-    theme: &UiTheme,
-    layout: &mut ShellLayoutSnapshot,
-) {
-    let metrics = ui_state.typography.metrics();
-    let resp = egui::TopBottomPanel::bottom("history_scrubber_bar")
-        .exact_height(metrics.history_bar_height)
-        .frame(theme.bar_frame())
-        .show(ctx, |ui| {
-            ui.horizontal_centered(|ui| {
-                ui.label(section_heading("History", theme));
-
-                let (len, cursor, markers): (usize, usize, Vec<(String, bool, usize)>) = {
-                    let hist = ui_state.session.history();
-                    let list = hist
-                        .entries()
-                        .iter()
-                        .map(|e| (e.label.clone(), e.is_group, e.step_count))
-                        .collect();
-                    (hist.len(), hist.cursor(), list)
-                };
-
-                if icon_button(
-                    ui,
-                    IconId::SkipBack,
-                    "First snapshot",
-                    theme.text_primary,
-                    cursor > 0,
-                )
-                .clicked()
-                {
-                    ui_state.scrub_history(0);
-                }
-                layout.register("history.first");
-
-                if icon_button(
-                    ui,
-                    IconId::StepBack,
-                    "Previous snapshot",
-                    theme.text_primary,
-                    cursor > 0,
-                )
-                .clicked()
-                {
-                    ui_state.scrub_history(cursor.saturating_sub(1));
-                }
-                layout.register("history.prev");
-
-                if icon_button(
-                    ui,
-                    IconId::StepForward,
-                    "Next snapshot",
-                    theme.text_primary,
-                    cursor + 1 < len,
-                )
-                .clicked()
-                {
-                    ui_state.scrub_history(cursor + 1);
-                }
-                layout.register("history.next");
-
-                if icon_button(
-                    ui,
-                    IconId::SkipForward,
-                    "Latest snapshot",
-                    theme.text_primary,
-                    cursor + 1 < len,
-                )
-                .clicked()
-                {
-                    ui_state.scrub_history(len.saturating_sub(1));
-                }
-                layout.register("history.last");
-
-                ui.separator();
-
-                let mut jump_to = None;
-                let scroll_max_w = (ui.available_width() - 96.0).max(80.0);
-                egui::ScrollArea::horizontal()
-                    .id_salt("history_markers_scroll")
-                    .max_width(scroll_max_w)
-                    .show(ui, |ui| {
-                        ui.horizontal_centered(|ui| {
-                            for (idx, (label, is_group, step_count)) in markers.iter().enumerate() {
-                                let active = idx == cursor;
-                                let badge = if *is_group {
-                                    format!(" (x{step_count})")
-                                } else {
-                                    String::new()
-                                };
-                                if ui
-                                    .selectable_label(
-                                        active,
-                                        format!("[{}] {label}{badge}", idx + 1),
-                                    )
-                                    .clicked()
-                                {
-                                    jump_to = Some(idx);
-                                }
-                                layout.register(format!("history.marker.{idx}"));
-                            }
-                        });
-                    });
-                if let Some(target) = jump_to {
-                    ui_state.scrub_history(target);
-                }
-
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(
-                        RichText::new(format!("Step {}/{}", cursor + 1, len.max(1)))
-                            .small()
-                            .color(theme.text_muted),
-                    );
-                });
-            });
-        });
-    layout.history_bar_rect = Some(resp.response.rect);
 }
 
 /// The top bar's theme button opens a list of every app theme.

@@ -6,6 +6,7 @@
 //! atomically as one grouped undo entry; rejecting discards it without touching
 //! the document or history stack.
 
+use ferroschem_core::SymbolResolver;
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -53,6 +54,8 @@ pub fn is_assistant_allowed_command(command_id: &str) -> bool {
             | "edit.undo"
             | "edit.redo"
             | "edit.history.goto"
+            | "edit.history.restore"
+            | "edit.history.restore_branch"
             | "sim.veriloga.compile"
             | "sim.xspice.compile"
             | "model.import"
@@ -196,6 +199,8 @@ pub(crate) fn parse_batch_steps(
                 | "edit.undo"
                 | "edit.redo"
                 | "edit.history.goto"
+                | "edit.history.restore"
+                | "edit.history.restore_branch"
                 | "doc.load"
                 | "doc.new"
                 | "hier.descend"
@@ -270,6 +275,8 @@ impl Session {
         let prev_doc = self.document.clone();
         let prev_name = self.document_name.clone();
         let prev_sel = self.selection.clone();
+        let prev_library = self.library.clone();
+        let prev_unsaved_sheets = self.unsaved_sheets.clone();
         let prev_grid = self.grid_spacing;
         let prev_snap = self.snap_to_grid;
         let prev_rev = self.revision;
@@ -294,6 +301,8 @@ impl Session {
             self.document = prev_doc;
             self.document_name = prev_name;
             self.selection = prev_sel;
+            self.library = prev_library;
+            self.unsaved_sheets = prev_unsaved_sheets;
             self.grid_spacing = prev_grid;
             self.snap_to_grid = prev_snap;
             self.revision = prev_rev;
@@ -311,8 +320,25 @@ impl Session {
                 .find(|m| m.id == step.id)
                 .is_some_and(|m| m.mutates_document)
         });
-        if self.document != prev_doc || any_mutating {
-            self.record_history(label, history_command_id, true, steps.len());
+        let mut library_deltas = std::collections::BTreeMap::new();
+        let mut library_unsaved_before = std::collections::BTreeMap::new();
+        for (name, after_sch) in self.library.schematics() {
+            if let Some(before_sch) = prev_library.resolve_subcircuit(name)
+                && before_sch != after_sch
+            {
+                library_deltas.insert(name.to_owned(), (before_sch.clone(), after_sch.clone()));
+                library_unsaved_before.insert(name.to_owned(), prev_unsaved_sheets.contains(name));
+            }
+        }
+        if self.document != prev_doc || !library_deltas.is_empty() || any_mutating {
+            self.record_history_with_library_deltas(
+                label,
+                history_command_id,
+                true,
+                steps.len(),
+                library_deltas,
+                library_unsaved_before,
+            );
         } else if self.selection != prev_sel {
             self.bump_revision();
         }
@@ -332,6 +358,8 @@ impl Session {
         let prev_doc = self.document.clone();
         let prev_name = self.document_name.clone();
         let prev_sel = self.selection.clone();
+        let prev_library = self.library.clone();
+        let prev_unsaved_sheets = self.unsaved_sheets.clone();
         let prev_grid = self.grid_spacing;
         let prev_snap = self.snap_to_grid;
         let prev_rev = self.revision;
@@ -353,6 +381,8 @@ impl Session {
         self.document = prev_doc.clone();
         self.document_name = prev_name;
         self.selection = prev_sel;
+        self.library = prev_library;
+        self.unsaved_sheets = prev_unsaved_sheets;
         self.grid_spacing = prev_grid;
         self.snap_to_grid = prev_snap;
         self.revision = prev_rev;

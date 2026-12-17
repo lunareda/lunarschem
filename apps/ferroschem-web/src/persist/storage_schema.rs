@@ -89,6 +89,8 @@ pub struct PersistedPreferences {
     pub auto_fit_on_sim: bool,
     #[serde(default = "default_true")]
     pub empty_canvas_hint: bool,
+    #[serde(default = "default_true")]
+    pub show_history_bar: bool,
     #[serde(default)]
     pub status_bar: bool,
     #[serde(default = "default_true")]
@@ -143,6 +145,7 @@ impl Default for PersistedPreferences {
             chat_retention_days: None,
             auto_fit_on_sim: true,
             empty_canvas_hint: true,
+            show_history_bar: true,
             status_bar: false,
             double_click_popup_editor: true,
             startup_layout: StartupLayout::default(),
@@ -217,6 +220,7 @@ impl PersistedPreferences {
             chat_retention_days: ui.assistant.history.retention_days,
             auto_fit_on_sim: ui.auto_fit_on_sim,
             empty_canvas_hint: ui.empty_canvas_hint,
+            show_history_bar: ui.show_history_bar,
             status_bar: ui.status_bar,
             double_click_popup_editor: ui.double_click_popup_editor,
             startup_layout: ui.startup_layout,
@@ -254,6 +258,7 @@ impl PersistedPreferences {
         ui.set_chat_retention_days(self.chat_retention_days);
         ui.auto_fit_on_sim = self.auto_fit_on_sim;
         ui.empty_canvas_hint = self.empty_canvas_hint;
+        ui.show_history_bar = self.show_history_bar;
         ui.status_bar = self.status_bar;
         ui.double_click_popup_editor = self.double_click_popup_editor;
         ui.startup_layout = self.startup_layout;

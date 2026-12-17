@@ -187,8 +187,12 @@ pub struct FerroSchemUi {
     pub auto_fit_on_sim: bool,
     /// Show the hint with first actions over an empty document.
     pub empty_canvas_hint: bool,
+    /// Show the bottom timeline History scrubber bar on Desktop/Tablet.
+    pub show_history_bar: bool,
     /// Dock the pill's items in a bar across the bottom of the window.
     pub status_bar: bool,
+    /// UI state for the dockable/sheet `History` timeline panel.
+    pub history_ui: crate::history::HistoryUiState,
     /// Which layout the app opens with.
     pub startup_layout: crate::app::startup::StartupLayout,
     pub sim_ui: SimUiState,
@@ -381,7 +385,9 @@ impl FerroSchemUi {
             netlist_preview: NetlistPreviewState::default(),
             auto_fit_on_sim: true,
             empty_canvas_hint: true,
+            show_history_bar: true,
             status_bar: false,
+            history_ui: crate::history::HistoryUiState::default(),
             startup_layout: crate::app::startup::StartupLayout::default(),
             sim_ui: SimUiState::default(),
             next_sim_run_id: 1,
@@ -550,6 +556,7 @@ impl FerroSchemUi {
         self.netlist_preview.text = None;
         self.erc_panel.report = None;
         self.erc_panel.report_doc_revision = None;
+        self.erc_panel.report_entry_id = None;
         // A newly loaded document is shown, not hidden behind a panel tab.
         self.change_panels(PanelLayout::show_documents);
         self.cached_revision = None;
@@ -576,6 +583,7 @@ impl FerroSchemUi {
         self.netlist_preview.text = None;
         self.erc_panel.report = None;
         self.erc_panel.report_doc_revision = None;
+        self.erc_panel.report_entry_id = None;
         // The sheet changed even if the revision did not: re-query everything.
         self.cached_revision = None;
         self.sync_from_revision();
@@ -595,6 +603,7 @@ impl FerroSchemUi {
         self.netlist_preview.text = None;
         self.erc_panel.report = None;
         self.erc_panel.report_doc_revision = None;
+        self.erc_panel.report_entry_id = None;
         // The sheet changed even if the revision did not: re-query everything.
         self.cached_revision = None;
         self.sync_from_revision();

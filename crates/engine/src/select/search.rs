@@ -718,6 +718,7 @@ impl Session {
         let mut replaced_count = 0usize;
         let mut sheets_modified = Vec::new();
         let mut library_deltas: BTreeMap<String, (Schematic, Schematic)> = BTreeMap::new();
+        let mut library_unsaved_before: BTreeMap<String, bool> = BTreeMap::new();
 
         // Snapshot subcircuits first if hierarchy scope is active.
         let subcircuits = if sp.scope == SearchScope::Hierarchy {
@@ -819,6 +820,9 @@ impl Session {
             if sub_replaced > 0 {
                 replaced_count += sub_replaced;
                 sheets_modified.push(sub_name.clone());
+                let was_unsaved = self.unsaved_sheets.contains(&sub_name);
+                library_unsaved_before.insert(sub_name.clone(), was_unsaved);
+                self.unsaved_sheets.insert(sub_name.clone());
                 self.library
                     .insert_schematic(sub_name.clone(), sub_after.clone());
                 library_deltas.insert(sub_name, (sub_before, sub_after));
@@ -831,7 +835,14 @@ impl Session {
             } else {
                 "Replace in hierarchy"
             };
-            self.record_history_with_library_deltas(label, "doc.replace", false, 1, library_deltas);
+            self.record_history_with_library_deltas(
+                label,
+                "doc.replace",
+                false,
+                1,
+                library_deltas,
+                library_unsaved_before,
+            );
         }
 
         Ok(json!({

@@ -1181,3 +1181,97 @@ fn drag_move_renders_symbol_body_and_pin_markers_live() {
         .map(|i| i.pos);
     assert_eq!(moved, Some(Point::new(70.0, -40.0)));
 }
+
+#[test]
+fn history_navigation_clears_transient_state_and_stale_popups() -> Result<(), String> {
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+
+    let r1_s = app.camera.world_to_screen(Point::new(40.0, -40.0));
+    click_at(
+        &mut app,
+        &ctx,
+        Pos2::new(r1_s.x as f32, r1_s.y as f32),
+        Modifiers::NONE,
+    );
+    app.rotate_selected_instances(1)?;
+    app.open_component_dialog(1);
+    app.wire_draw.start = Some(Point::new(0.0, 0.0));
+    app.selected_label = Some((1, 0));
+    assert!(app.component_dialog.is_some());
+
+    app.undo()?;
+    assert!(app.component_dialog.is_none());
+    assert!(app.wire_draw.start.is_none());
+    assert!(app.selected_label.is_none());
+
+    app.open_directive_dialog(None);
+    app.scrub_history(1);
+    assert!(app.directive_dialog.is_none());
+    Ok(())
+}
+
+#[test]
+fn history_panel_supports_diffs_bookmarks_restore_and_branch_recovery() -> Result<(), String> {
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+
+    let r1_s = app.camera.world_to_screen(Point::new(40.0, -40.0));
+    click_at(
+        &mut app,
+        &ctx,
+        Pos2::new(r1_s.x as f32, r1_s.y as f32),
+        Modifiers::NONE,
+    );
+    app.rotate_selected_instances(1)?;
+    app.delete_selection()?;
+    assert_eq!(app.session.history().len(), 3);
+
+    app.open_panel(ferroschem_ui_egui::PanelId::History);
+    app.scrub_history(0);
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+
+    for control in [
+        "history.panel.search",
+        "history.panel.jump_latest",
+        "history.panel.restore_current",
+        "history.past_pill",
+        "history.slider",
+    ] {
+        assert!(
+            app.last_layout.registered_controls.contains(control),
+            "missing history control `{control}`"
+        );
+    }
+
+    // Bookmarking preserves saved state; restoring step 0 appends at the tip without losing steps.
+    assert!(!app.is_active_dirty());
+    app.bookmark_history_snapshot(0, Some("Initial"))?;
+    assert!(!app.is_active_dirty());
+    app.restore_history_snapshot(0)?;
+    assert_eq!(app.session.history().len(), 4);
+
+    // Branch from step 0 -> archives steps 1..=3 -> recover branch restores them.
+    app.scrub_history(0);
+    click_at(
+        &mut app,
+        &ctx,
+        Pos2::new(r1_s.x as f32, r1_s.y as f32),
+        Modifiers::NONE,
+    );
+    app.rotate_selected_instances(1)?;
+    assert_eq!(app.session.history().len(), 2);
+    assert!(app.session.history().archived_branch().is_some());
+
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    assert!(
+        app.last_layout
+            .registered_controls
+            .contains("history.panel.restore_branch")
+    );
+    app.restore_archived_history_branch()?;
+    assert_eq!(app.session.history().len(), 4);
+    Ok(())
+}

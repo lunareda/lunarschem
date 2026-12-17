@@ -326,7 +326,9 @@ impl FerroSchemUi {
         } else if self.status_bar {
             show_status_bar(self, ctx, theme, layout);
         }
-        show_history_scrubber(self, ctx, theme, layout);
+        if !phone && self.show_history_bar {
+            show_history_scrubber(self, ctx, theme, layout);
+        }
         let docked = show_docks(self, ctx, theme, layout);
 
         let (canvas_rect_captured, indexed) = self.show_canvas(ctx, docked, layout);
@@ -365,6 +367,7 @@ impl FerroSchemUi {
             // On a phone these two are sheets.
             show_floating(self, ctx, theme, PanelId::FindReplace, canvas, layout);
             show_floating(self, ctx, theme, PanelId::Erc, canvas, layout);
+            show_floating(self, ctx, theme, PanelId::History, canvas, layout);
         }
         show_floating(self, ctx, theme, PanelId::SimSetup, canvas, layout);
         show_floating(self, ctx, theme, PanelId::ScriptConsole, canvas, layout);

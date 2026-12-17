@@ -127,12 +127,16 @@ impl Session {
             id: EntryId::fresh(),
             label,
             command_id: "doc.new".to_owned(),
+            source: "system".to_owned(),
+            diff_summary: "initial".to_owned(),
+            bookmark: None,
             is_group: false,
             step_count: 1,
             document: self.document.clone(),
             document_name: self.document_name.clone(),
             selection: self.selection.clone(),
             library_deltas: BTreeMap::new(),
+            library_unsaved_before: BTreeMap::new(),
         });
         self.bump_document_revision();
 
@@ -262,12 +266,16 @@ impl Session {
             id: EntryId::fresh(),
             label: format!("Load {label_name}"),
             command_id: "doc.load".to_owned(),
+            source: "system".to_owned(),
+            diff_summary: "initial".to_owned(),
+            bookmark: None,
             is_group: false,
             step_count: 1,
             document: self.document.clone(),
             document_name: self.document_name.clone(),
             selection: self.selection.clone(),
             library_deltas: BTreeMap::new(),
+            library_unsaved_before: BTreeMap::new(),
         });
         self.bump_document_revision();
         Ok(summary)
@@ -516,12 +524,16 @@ impl Session {
             id: child_entry,
             label: format!("Descend {inst_label}"),
             command_id: "hier.descend".to_owned(),
+            source: "system".to_owned(),
+            diff_summary: "initial".to_owned(),
+            bookmark: None,
             is_group: false,
             step_count: 1,
             document: next_doc.clone(),
             document_name: Some(next_name.clone()),
             selection: child_selection.clone(),
             library_deltas: BTreeMap::new(),
+            library_unsaved_before: BTreeMap::new(),
         });
 
         let prev_doc = std::mem::replace(&mut self.document, next_doc);

@@ -65,6 +65,13 @@ pub(crate) fn show_more_menu(
                 }
                 // The script console works on a schematic, so the start page hides it.
                 if !on_home {
+                    let hist = ui.button("History");
+                    if hist.clicked() {
+                        ui_state.open_panel(PanelId::History);
+                        ui.close_menu();
+                    }
+                    layout.register_rect("top.more.history", hist.rect);
+
                     let item = ui.button("Script Console");
                     if item.clicked() {
                         ui_state.toggle_script_console();

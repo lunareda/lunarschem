@@ -258,13 +258,14 @@ impl Session {
             .to_owned();
         let target = self.resolve_prop_target(params)?;
 
+        let label = self.prop_edit_label("Set", target, &key);
         self.props_mut_for_target(target)?.set(&key, &value);
         if let (PropTarget::Wire(idx), "lab", Document::Schematic(sch)) =
             (target, key.as_str(), &mut self.document)
         {
             sch.mark_wire_label(idx);
         }
-        self.commit_edit(format!("Set {key}"), "sch.prop.set", false, 1);
+        self.commit_edit(label, "sch.prop.set", false, 1);
 
         Ok(json!({
             "key": key,
@@ -284,13 +285,14 @@ impl Session {
             .to_owned();
         let target = self.resolve_prop_target(params)?;
 
+        let label = self.prop_edit_label("Remove", target, &key);
         let previous = self
             .props_mut_for_target(target)?
             .remove(&key)
             .ok_or_else(|| {
                 EngineError::InvalidParams(format!("property `{key}` not found on target"))
             })?;
-        self.commit_edit(format!("Remove {key}"), "sch.prop.remove", false, 1);
+        self.commit_edit(label, "sch.prop.remove", false, 1);
 
         Ok(json!({
             "key": key,
@@ -299,12 +301,80 @@ impl Session {
         }))
     }
 
+    fn prop_edit_label(&self, verb: &str, target: PropTarget, key: &str) -> String {
+        match (target, &self.document) {
+            (PropTarget::Instance(idx), Document::Schematic(sch)) => {
+                if let Some(name) = sch
+                    .instances
+                    .get(idx)
+                    .and_then(ferroschem_core::Instance::instance_name)
+                    .filter(|n| !n.is_empty())
+                {
+                    return format!("{verb} {name}.{key}");
+                }
+                format!("{verb} {key}")
+            }
+            (PropTarget::Wire(_), _) => format!("{verb} wire.{key}"),
+            (PropTarget::Pin(idx), Document::Symbol(sym)) => {
+                if let Some(name) = sym
+                    .pins
+                    .get(idx)
+                    .map(|p| p.name.as_str())
+                    .filter(|n| !n.is_empty())
+                {
+                    return format!("{verb} {name}.{key}");
+                }
+                format!("{verb} pin.{key}")
+            }
+            (PropTarget::Document, _) => format!("{verb} doc.{key}"),
+            _ => format!("{verb} {key}"),
+        }
+    }
+
+    pub(crate) fn selection_action_label(&self, verb: &str) -> String {
+        let total = self.selection.len();
+        if total == 1
+            && let Some(&idx) = self.selection.instances.first()
+            && let Some(inst) = self
+                .document
+                .as_schematic()
+                .and_then(|s| s.instances.get(idx))
+        {
+            if let Some(name) = inst.instance_name().filter(|n| !n.is_empty()) {
+                return format!("{verb} {name}");
+            }
+            let sym = inst
+                .symbol
+                .rsplit(['/', '\\'])
+                .next()
+                .unwrap_or(&inst.symbol);
+            if !sym.is_empty() {
+                return format!("{verb} {sym}");
+            }
+        }
+        if total == 1 && self.selection.wires.len() == 1 {
+            return format!("{verb} wire");
+        }
+        if total == 1
+            && let Some(&idx) = self.selection.pins.first()
+            && let Some(pin) = self.document.as_symbol().and_then(|s| s.pins.get(idx))
+            && !pin.name.is_empty()
+        {
+            return format!("{verb} pin {}", pin.name);
+        }
+        if total > 1 {
+            return format!("{verb} {total} items");
+        }
+        format!("{verb} selection")
+    }
+
     pub(crate) fn cmd_edit_delete(&mut self) -> Result<Value, EngineError> {
         if self.selection.is_empty() {
             return Err(EngineError::InvalidParams(
                 "nothing selected to delete".into(),
             ));
         }
+        let label = self.selection_action_label("Delete");
 
         let wires_to_del: Vec<usize> = self.selection.wires.iter().copied().rev().collect();
         let insts_to_del: Vec<usize> = self.selection.instances.iter().copied().rev().collect();
@@ -352,7 +422,7 @@ impl Session {
         let deleted_texts = remove_desc(&mut graphics.texts, &texts_to_del);
 
         self.selection.clear();
-        self.commit_edit("Delete selection", "edit.delete", false, 1);
+        self.commit_edit(label, "edit.delete", false, 1);
 
         Ok(json!({
             "deleted_wires": deleted_wires,

@@ -605,6 +605,42 @@ pub const WORKSPACE: PanelSpec = PanelSpec {
     placement_aliases: &[],
 };
 
+/// Undo / redo timeline, snapshots, diffs, and branch recovery.
+pub const HISTORY: PanelSpec = PanelSpec {
+    id: PanelId::History,
+    window_title: "History",
+    header_title: "History",
+    short_title: "History",
+    icon: IconId::Clock,
+    id_prefix: "history_panel",
+    window_id: "floating_history_panel",
+    collapsed_window_id: "floating_history_panel_collapsed",
+    close_shortcut: None,
+    expand_tooltip: "Expand History",
+    min_size: Vec2::new(260.0, 240.0),
+    default_size: Vec2::new(340.0, 500.0),
+    anchor: PanelAnchor::RightSide,
+    requires_schematic: false,
+    default_placement: PanelPlacement::DockRight,
+    closable: true,
+    side: None,
+    allowed: ANY_PLACEMENT_OR_LEFT,
+    dock_side: DockSize {
+        default: 320.0,
+        min: 250.0,
+    },
+    dock_bottom: DockSize {
+        default: 240.0,
+        min: 180.0,
+    },
+    floats_over_tabs: false,
+    scale_default_with_font: false,
+    pinnable: false,
+    window_alias: Some("history.panel"),
+    close_alias: None,
+    placement_aliases: &[],
+};
+
 #[must_use]
 pub const fn spec(id: PanelId) -> &'static PanelSpec {
     match id {
@@ -621,5 +657,6 @@ pub const fn spec(id: PanelId) -> &'static PanelSpec {
         PanelId::LayoutChecks => &LAYOUT_CHECKS,
         PanelId::Layout => &LAYOUT,
         PanelId::Workspace => &WORKSPACE,
+        PanelId::History => &HISTORY,
     }
 }

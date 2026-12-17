@@ -37,6 +37,7 @@ pub struct DesktopPreferences {
     pub chat_retention_days: Option<u32>,
     pub auto_fit_on_sim: bool,
     pub empty_canvas_hint: bool,
+    pub show_history_bar: bool,
     pub status_bar: bool,
     pub double_click_popup_editor: bool,
     pub startup_layout: StartupLayout,
@@ -71,6 +72,7 @@ impl Default for DesktopPreferences {
             chat_retention_days: None,
             auto_fit_on_sim: true,
             empty_canvas_hint: true,
+            show_history_bar: true,
             status_bar: false,
             double_click_popup_editor: true,
             startup_layout: StartupLayout::default(),
@@ -105,6 +107,7 @@ impl DesktopPreferences {
             chat_retention_days: ui.assistant.history.retention_days,
             auto_fit_on_sim: ui.auto_fit_on_sim,
             empty_canvas_hint: ui.empty_canvas_hint,
+            show_history_bar: ui.show_history_bar,
             status_bar: ui.status_bar,
             double_click_popup_editor: ui.double_click_popup_editor,
             startup_layout: ui.startup_layout,
@@ -138,6 +141,7 @@ impl DesktopPreferences {
         ui.set_chat_retention_days(self.chat_retention_days);
         ui.auto_fit_on_sim = self.auto_fit_on_sim;
         ui.empty_canvas_hint = self.empty_canvas_hint;
+        ui.show_history_bar = self.show_history_bar;
         ui.status_bar = self.status_bar;
         ui.double_click_popup_editor = self.double_click_popup_editor;
         ui.startup_layout = self.startup_layout;
@@ -179,6 +183,7 @@ impl DesktopPreferences {
             "chat_retention_days": self.chat_retention_days,
             "auto_fit_on_sim": self.auto_fit_on_sim,
             "empty_canvas_hint": self.empty_canvas_hint,
+            "show_history_bar": self.show_history_bar,
             "status_bar": self.status_bar,
             "double_click_popup_editor": self.double_click_popup_editor,
             "startup_layout": self.startup_layout.to_value(),
@@ -233,6 +238,9 @@ impl DesktopPreferences {
         }
         if let Some(b) = obj.get("empty_canvas_hint").and_then(Value::as_bool) {
             prefs.empty_canvas_hint = b;
+        }
+        if let Some(b) = obj.get("show_history_bar").and_then(Value::as_bool) {
+            prefs.show_history_bar = b;
         }
         if let Some(b) = obj.get("status_bar").and_then(Value::as_bool) {
             prefs.status_bar = b;

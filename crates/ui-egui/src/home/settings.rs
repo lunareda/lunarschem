@@ -68,6 +68,7 @@ pub(crate) fn shortcut_categories() -> Vec<(&'static str, Vec<(String, &'static 
                 ),
                 (format!("{mod_key}Z"), "Undo"),
                 (format!("{shift_mod}Z"), "Redo"),
+                (format!("{shift_mod}H"), "Toggle History timeline panel"),
                 (format!("{mod_key}A"), "Select all"),
                 ("F10".to_owned(), "Open the toolbar menus with the keyboard"),
             ],

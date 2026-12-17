@@ -52,12 +52,13 @@ pub(crate) fn is_sideways(ctx: &Context) -> bool {
 
 /// The panels that become sheets on a phone: the side panels, and the two
 /// whose results are stepped through on the canvas, which stays in view.
-const SIDE_SHEETS: [PanelId; 5] = [
+const SIDE_SHEETS: [PanelId; 6] = [
     PanelId::Workspace,
     PanelId::Browser,
     PanelId::Inspector,
     PanelId::Erc,
     PanelId::FindReplace,
+    PanelId::History,
 ];
 
 /// Put a sheet's panel away: the side panels stay open as a collapsed card
@@ -553,6 +554,7 @@ fn show_side_sheet(
         PanelId::Inspector => "inspector",
         PanelId::Erc => "erc",
         PanelId::FindReplace => "find",
+        PanelId::History => "history",
         _ => "browser",
     };
     let sheet_id = Id::new("phone_side_sheet").with(slug);
@@ -663,6 +665,7 @@ fn show_tools_sheet(
             "panel.workspace" => ui_state.open_panel(PanelId::Workspace),
             "panel.browser" => ui_state.open_panel(PanelId::Browser),
             "panel.inspector" => ui_state.open_panel(PanelId::Inspector),
+            "panel.history" => ui_state.open_panel(PanelId::History),
             _ => tool_actions::run(ui_state, ctx, tool),
         }
     } else if shown.closed {

@@ -2,7 +2,7 @@
 //! Content of the ERC Diagnostics panel (`Inspect` -> `Run ERC`) and canvas marker overlay.
 
 use egui::{Color32, CornerRadius, Pos2, RichText, ScrollArea, Stroke, Ui, Vec2};
-use ferroschem_engine::{ErcIssue, ErcReport, ErcSeverity};
+use ferroschem_engine::{EntryId, ErcIssue, ErcReport, ErcSeverity, Session};
 use ferroschem_render::Camera2d;
 use serde_json::json;
 
@@ -23,6 +23,7 @@ pub struct ErcPanelState {
     pub show_canvas_markers: bool,
     pub report: Option<ErcReport>,
     pub report_doc_revision: Option<u64>,
+    pub report_entry_id: Option<(u64, String, EntryId)>,
     pub last_error: Option<String>,
 }
 
@@ -38,6 +39,7 @@ impl Default for ErcPanelState {
             show_canvas_markers: true,
             report: None,
             report_doc_revision: None,
+            report_entry_id: None,
             last_error: None,
         }
     }
@@ -48,6 +50,25 @@ impl ErcPanelState {
     #[must_use]
     pub fn is_stale(&self, current_doc_rev: u64) -> bool {
         self.report.is_some() && self.report_doc_revision != Some(current_doc_rev)
+    }
+
+    /// True when a report exists and the session is not on the exact checked snapshot.
+    #[must_use]
+    pub fn is_stale_for_session(&self, session: &Session) -> bool {
+        if self.report.is_none() {
+            return false;
+        }
+        if self.report_doc_revision == Some(session.document_revision()) {
+            return false;
+        }
+        if let Some((doc_gen, path, entry_id)) = &self.report_entry_id
+            && *doc_gen == session.document_generation()
+            && *path == session.hier_path()
+            && session.history().current_id() == Some(*entry_id)
+        {
+            return false;
+        }
+        true
     }
 
     /// Total `(errors, warnings)` from the latest report, if any.
@@ -77,6 +98,14 @@ impl FerroSchemUi {
                 if let Ok(report) = serde_json::from_value::<ErcReport>(val) {
                     self.erc_panel.report = Some(report);
                     self.erc_panel.report_doc_revision = Some(self.session.document_revision());
+                    self.erc_panel.report_entry_id =
+                        self.session.history().current_id().map(|id| {
+                            (
+                                self.session.document_generation(),
+                                self.session.hier_path(),
+                                id,
+                            )
+                        });
                     self.erc_panel.last_error = None;
                 } else {
                     self.erc_panel.last_error = Some("failed to decode ERC report".to_owned());
@@ -170,10 +199,7 @@ pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
 };
 
 fn caption(ui_state: &FerroSchemUi) -> String {
-    if ui_state
-        .erc_panel
-        .is_stale(ui_state.session.document_revision())
-    {
+    if ui_state.erc_panel.is_stale_for_session(&ui_state.session) {
         return "Stale".to_owned();
     }
     ui_state.erc_panel.counts().map_or_else(
@@ -201,10 +227,7 @@ fn header_actions(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFra
 }
 
 fn stale_badge(ui_state: &FerroSchemUi, ui: &mut Ui, theme: &UiTheme) {
-    if ui_state
-        .erc_panel
-        .is_stale(ui_state.session.document_revision())
-    {
+    if ui_state.erc_panel.is_stale_for_session(&ui_state.session) {
         ui.label(RichText::new("Stale").color(theme.warning));
     }
 }

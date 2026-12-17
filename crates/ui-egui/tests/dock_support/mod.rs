@@ -180,5 +180,6 @@ pub const fn body_control(id: PanelId) -> &'static str {
         PanelId::LayoutChecks => "layout_checks.run",
         PanelId::Layout => "layout.open",
         PanelId::Workspace => "workspace_explorer.filter",
+        PanelId::History => "history.panel.search",
     }
 }

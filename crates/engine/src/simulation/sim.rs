@@ -123,7 +123,7 @@ impl Session {
         } else {
             summary
         };
-        self.sim_document_revision = Some(self.document_revision());
+        self.mark_sim_fresh();
         self.bump_revision();
         let blocks: Vec<Value> = libraries
             .iter()
@@ -295,7 +295,7 @@ impl Session {
         if let Some(log_text) = log {
             self.sim_last_log = Some(log_text);
         }
-        self.sim_document_revision = Some(self.document_revision());
+        self.mark_sim_fresh();
         self.bump_revision();
         let ds = self.require_sim_dataset()?;
         Ok(summarize_dataset(ds, false))
@@ -464,7 +464,7 @@ impl Session {
         self.sim_last_deck = Some(prepared.deck);
         self.sim_last_log = (!combined_log.is_empty()).then_some(combined_log);
         self.sim_last_raw_bytes = single_raw;
-        self.sim_document_revision = Some(self.document_revision());
+        self.mark_sim_fresh();
         self.bump_revision();
 
         Ok(json!({
@@ -484,6 +484,7 @@ impl Session {
         self.sim_last_log = None;
         self.sim_last_raw_bytes = None;
         self.sim_document_revision = None;
+        self.sim_entry_id = None;
     }
 
     pub(crate) fn cmd_sim_clear(&mut self) -> Value {

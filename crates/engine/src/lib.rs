@@ -58,7 +58,9 @@ pub use ferroschem_core::{
 };
 pub use ferroschem_netlist::{ConnectivityDiagnostic, ErcIssue, ErcReport, ErcSeverity};
 pub use highlight::HIGHLIGHT_PALETTE_LEN;
-pub use history::{EntryId, History, HistoryEntry, MAX_HISTORY_ENTRIES, MAX_HISTORY_OBJECTS};
+pub use history::{
+    ArchivedBranch, EntryId, History, HistoryEntry, MAX_HISTORY_ENTRIES, MAX_HISTORY_OBJECTS,
+};
 pub use host::HostRequest;
 pub use layout::LoadedLayout;
 #[cfg(not(target_arch = "wasm32"))]
@@ -163,6 +165,7 @@ pub struct Session {
     sim_last_log: Option<String>,
     sim_last_raw_bytes: Option<Vec<u8>>,
     sim_document_revision: Option<u64>,
+    sim_entry_id: Option<(u64, String, EntryId)>,
     /// The loaded results are still arriving (`sim_live.rs`).
     sim_live: bool,
     sim_backend: Option<Box<dyn SimBackend>>,
@@ -200,12 +203,16 @@ impl Default for Session {
             id: EntryId::fresh(),
             label: "Empty".to_owned(),
             command_id: "session.init".to_owned(),
+            source: "system".to_owned(),
+            diff_summary: "initial".to_owned(),
+            bookmark: None,
             is_group: false,
             step_count: 1,
             document: document.clone(),
             document_name: None,
             selection: selection.clone(),
             library_deltas: BTreeMap::new(),
+            library_unsaved_before: BTreeMap::new(),
         };
         Self {
             document,
@@ -241,6 +248,7 @@ impl Default for Session {
             sim_last_log: None,
             sim_last_raw_bytes: None,
             sim_document_revision: None,
+            sim_entry_id: None,
             sim_live: false,
             sim_backend: None,
             script_runtime: ferroschem_script::ScriptRuntime::new(),
@@ -642,7 +650,28 @@ impl Session {
     /// Return `true` when a simulation dataset is loaded and the document was edited afterwards.
     #[must_use]
     pub fn is_sim_stale(&self) -> bool {
-        self.sim_dataset.is_some() && self.sim_document_revision != Some(self.document_revision)
+        if self.sim_dataset.is_none() {
+            return false;
+        }
+        if self.sim_document_revision == Some(self.document_revision) {
+            return false;
+        }
+        if let Some((doc_gen, path, entry_id)) = &self.sim_entry_id
+            && *doc_gen == self.document_generation
+            && *path == self.hier_path()
+            && self.history.current_id() == Some(*entry_id)
+        {
+            return false;
+        }
+        true
+    }
+
+    pub(crate) fn mark_sim_fresh(&mut self) {
+        self.sim_document_revision = Some(self.document_revision());
+        self.sim_entry_id = self
+            .history
+            .current_id()
+            .map(|id| (self.document_generation, self.hier_path(), id));
     }
 
     pub(crate) const fn bump_revision(&mut self) {
@@ -798,6 +827,10 @@ impl Session {
             "edit.redo" => self.cmd_edit_redo(),
             "edit.history.list" => Ok(self.cmd_edit_history_list()),
             "edit.history.goto" => self.cmd_edit_history_goto(params),
+            "edit.history.diff" => self.cmd_edit_history_diff(params),
+            "edit.history.bookmark" => self.cmd_edit_history_bookmark(params),
+            "edit.history.restore" => self.cmd_edit_history_restore(params),
+            "edit.history.restore_branch" => self.cmd_edit_history_restore_branch(),
             "ai.config.get" => Ok(self.cmd_ai_config_get()),
             "ai.config.set" => self.cmd_ai_config_set(params),
             "ai.proposal.stage" => self.cmd_ai_proposal_stage(params),

@@ -198,7 +198,7 @@ fn only_the_side_panels_sim_setup_and_the_assistant_dock_left() {
         let after = layout.get(id).placement;
         if matches!(
             id,
-            PanelId::Browser | PanelId::Inspector | SimSetup | Assistant
+            PanelId::Browser | PanelId::Inspector | SimSetup | Assistant | PanelId::History
         ) {
             assert_eq!(after, DockLeft, "{id:?}");
         } else {

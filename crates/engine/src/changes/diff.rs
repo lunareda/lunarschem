@@ -10,10 +10,10 @@ use std::collections::BTreeMap;
 use ferroschem_core::{
     Arc, Document, Graphics, Instance, Line, Pin, Point, Polygon, Properties, Rect, Text, Wire,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// Change to a single `key=value` property entry.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PropChange {
     pub key: String,
     pub before: Option<String>,
@@ -21,7 +21,7 @@ pub struct PropChange {
 }
 
 /// Summary of an added or removed wire segment.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WireSummary {
     pub index: usize,
     pub a: Point,
@@ -30,7 +30,7 @@ pub struct WireSummary {
 }
 
 /// Summary of a wire whose endpoints stayed the same while its properties changed.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WireMod {
     pub before_index: usize,
     pub after_index: usize,
@@ -40,7 +40,7 @@ pub struct WireMod {
 }
 
 /// Summary of an added or removed component instance.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct InstanceSummary {
     pub index: usize,
     pub name: Option<String>,
@@ -51,7 +51,7 @@ pub struct InstanceSummary {
 }
 
 /// Summary of a component instance whose placement, symbol, or properties changed.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct InstanceMod {
     pub before_index: usize,
     pub after_index: usize,
@@ -65,7 +65,7 @@ pub struct InstanceMod {
 }
 
 /// Summary of an added or removed symbol pin.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PinSummary {
     pub index: usize,
     pub name: String,
@@ -74,7 +74,7 @@ pub struct PinSummary {
 }
 
 /// Summary of a symbol pin whose position, direction, or properties changed.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PinMod {
     pub before_index: usize,
     pub after_index: usize,
@@ -85,7 +85,7 @@ pub struct PinMod {
 }
 
 /// Summary of an added or removed 2D graphic primitive.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GraphicSummary {
     pub kind: String,
     pub index: usize,
@@ -93,7 +93,7 @@ pub struct GraphicSummary {
 }
 
 /// Summary of a modified 2D graphic primitive.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GraphicMod {
     pub kind: String,
     pub before_index: usize,
@@ -102,7 +102,7 @@ pub struct GraphicMod {
 }
 
 /// Structured diff between two [`Document`] snapshots.
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct DocumentDiff {
     pub kind_changed: bool,
     pub added_wires: Vec<WireSummary>,

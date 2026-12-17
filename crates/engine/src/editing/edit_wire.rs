@@ -278,9 +278,13 @@ impl Session {
         }
         let wire_count = sch.wires.len();
 
+        let label = base_props
+            .get("lab")
+            .filter(|l| !l.trim().is_empty())
+            .map_or_else(|| "Add wire".to_owned(), |l| format!("Add wire ({l})"));
         self.selection.clear();
         self.selection.wires.extend(&added);
-        self.commit_edit("Add wire", "sch.wire.add", false, 1);
+        self.commit_edit(label, "sch.wire.add", false, 1);
 
         Ok(json!({
             "added": added,
@@ -354,9 +358,14 @@ impl Session {
         }
         let wire_count = sch_mut.wires.len();
 
+        let label = if targets.len() == 1 {
+            "Delete wire".to_owned()
+        } else {
+            format!("Delete {} wires", targets.len())
+        };
         self.selection.wires.clear();
         self.selection.sanitize(&self.document);
-        self.commit_edit("Delete wires", "sch.wire.delete", false, 1);
+        self.commit_edit(label, "sch.wire.delete", false, 1);
 
         Ok(json!({
             "deleted": targets.len(),

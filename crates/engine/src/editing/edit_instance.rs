@@ -338,8 +338,9 @@ impl Session {
             }
         }
 
+        let label = instance_targets_label("Move", self.document.as_schematic(), &targets);
         self.selection.instances = targets.clone();
-        self.commit_edit("Move instances", "sch.instance.move", false, 1);
+        self.commit_edit(label, "sch.instance.move", false, 1);
 
         Ok(json!({
             "moved": targets.into_iter().collect::<Vec<_>>(),
@@ -382,8 +383,9 @@ impl Session {
             }
         }
 
+        let label = instance_targets_label("Rotate", self.document.as_schematic(), &targets);
         self.selection.instances = targets;
-        self.commit_edit("Rotate instances", "sch.instance.rotate", false, 1);
+        self.commit_edit(label, "sch.instance.rotate", false, 1);
 
         Ok(json!({
             "rotated": rotated,
@@ -432,8 +434,9 @@ impl Session {
             }
         }
 
+        let label = instance_targets_label("Flip", self.document.as_schematic(), &targets);
         self.selection.instances = targets;
-        self.commit_edit("Flip instances", "sch.instance.flip", false, 1);
+        self.commit_edit(label, "sch.instance.flip", false, 1);
 
         Ok(json!({
             "flipped": flipped,
@@ -456,6 +459,7 @@ impl Session {
             "instance",
         )?;
 
+        let label = instance_targets_label("Delete", self.document.as_schematic(), &targets);
         let sch_mut = self.document.as_schematic_mut().ok_or_else(|| {
             EngineError::InvalidParams("active document is not a schematic".into())
         })?;
@@ -466,7 +470,7 @@ impl Session {
 
         self.selection.instances.clear();
         self.selection.sanitize(&self.document);
-        self.commit_edit("Delete instances", "sch.instance.delete", false, 1);
+        self.commit_edit(label, "sch.instance.delete", false, 1);
 
         Ok(json!({
             "deleted": targets.len(),
@@ -637,6 +641,25 @@ impl Session {
             "cleared": cleared,
             "revision": self.revision(),
         }))
+    }
+}
+
+fn instance_targets_label(
+    verb: &str,
+    sch: Option<&ferroschem_core::Schematic>,
+    targets: &std::collections::BTreeSet<usize>,
+) -> String {
+    if targets.len() == 1
+        && let Some(&idx) = targets.first()
+        && let Some(inst) = sch.and_then(|s| s.instances.get(idx))
+        && let Some(name) = inst.instance_name().filter(|n| !n.is_empty())
+    {
+        return format!("{verb} {name}");
+    }
+    if targets.len() > 1 {
+        format!("{verb} {} instances", targets.len())
+    } else {
+        format!("{verb} instance")
     }
 }
 

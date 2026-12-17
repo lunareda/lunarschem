@@ -17,7 +17,7 @@ use egui::{
 
 use crate::app::FerroSchemUi;
 use crate::app::canvas_windows::{CANVAS_WINDOW_MIN, CANVAS_WINDOW_SIZE};
-use crate::app::types::{ShellLayoutSnapshot, primary_mod_label, shift_mod_label};
+use crate::app::types::{ShellLayoutSnapshot, primary_mod_label};
 use crate::components::panel::DockSides;
 use crate::shell::{show_bottom_nav_pill, show_floating_ribbon};
 use crate::style::icons::{IconId, icon_button, icon_label_button};
@@ -168,7 +168,6 @@ fn show_window_bar(
     layout: &mut ShellLayoutSnapshot,
 ) -> bool {
     let mod_key = primary_mod_label();
-    let shift_mod = shift_mod_label();
     let height = ui_state.typography.metrics().top_bar_height;
     let mut back = false;
     egui::TopBottomPanel::top("canvas_window_bar")
@@ -204,26 +203,16 @@ fn show_window_bar(
                 layout.register_rect("window.save", save.rect);
 
                 let can_undo = ui_state.session.is_enabled("edit.undo");
-                let undo = icon_button(
-                    ui,
-                    IconId::Undo,
-                    &format!("Undo [{mod_key}Z]"),
-                    theme.text_primary,
-                    can_undo,
-                );
+                let undo_tip = crate::shell::history_bar::undo_tooltip(ui_state);
+                let undo = icon_button(ui, IconId::Undo, &undo_tip, theme.text_primary, can_undo);
                 if undo.clicked() {
                     let _ = ui_state.undo();
                 }
                 layout.register_rect("window.undo", undo.rect);
 
                 let can_redo = ui_state.session.is_enabled("edit.redo");
-                let redo = icon_button(
-                    ui,
-                    IconId::Redo,
-                    &format!("Redo [{shift_mod}Z]"),
-                    theme.text_primary,
-                    can_redo,
-                );
+                let redo_tip = crate::shell::history_bar::redo_tooltip(ui_state);
+                let redo = icon_button(ui, IconId::Redo, &redo_tip, theme.text_primary, can_redo);
                 if redo.clicked() {
                     let _ = ui_state.redo();
                 }

@@ -50,6 +50,7 @@ fn draw_tool(id: &str) -> Option<ActiveTool> {
 fn panel(id: &str) -> Option<PanelId> {
     Some(match id {
         "panel.workspace" => PanelId::Workspace,
+        "panel.history" => PanelId::History,
         "panel.browser" => PanelId::Browser,
         "panel.inspector" => PanelId::Inspector,
         "panel.waveforms" => PanelId::Waveforms,
@@ -74,6 +75,8 @@ fn is_running(ui: &FerroSchemUi) -> bool {
 #[must_use]
 pub fn label(ui: &FerroSchemUi, tool: &Tool) -> Cow<'static, str> {
     match tool.id {
+        "edit.undo" => crate::shell::history_bar::undo_menu_label(ui),
+        "edit.redo" => crate::shell::history_bar::redo_menu_label(ui),
         "sim.run" if is_running(ui) => Cow::Borrowed("Stop"),
         "edit.rubberband" => {
             Cow::Owned(format!("Rubberband: {}", ui.rubberband_mode.short_label()))
@@ -100,6 +103,8 @@ pub fn enabled(ui: &FerroSchemUi, tool: &Tool) -> Result<(), &'static str> {
     );
     let ok = |cond: bool, reason| if cond { Ok(()) } else { Err(reason) };
     match tool.id {
+        "edit.undo" => ok(ui.session.is_enabled("edit.undo"), "Nothing to undo"),
+        "edit.redo" => ok(ui.session.is_enabled("edit.redo"), "Nothing to redo"),
         "edit.copy" | "edit.cut" | "edit.duplicate" | "edit.move" | "edit.delete" => {
             ok(has_sel, "Select something first")
         }
@@ -156,6 +161,7 @@ pub fn selected(ui: &FerroSchemUi, tool: &Tool) -> bool {
     match tool.id {
         "view.grid" => ui.show_grid,
         "view.pins" => ui.show_pins,
+        "view.history_bar" => ui.show_history_bar,
         "edit.move" => ui.active_tool == ActiveTool::Move,
         "edit.snap" => ui.session.snap_to_grid,
         "tool.components" => ui.component_picker.open,
@@ -176,6 +182,7 @@ pub fn toggles(tool: &Tool) -> bool {
             tool.id,
             "view.grid"
                 | "view.pins"
+                | "view.history_bar"
                 | "edit.snap"
                 | "tool.components"
                 | "inspect.find"
@@ -219,6 +226,13 @@ pub fn run(ui: &mut FerroSchemUi, ctx: &Context, tool: &Tool) {
         "view.zoom_out" => ui.zoom_center(0.8),
         "view.grid" => ui.show_grid = !ui.show_grid,
         "view.pins" => ui.show_pins = !ui.show_pins,
+        "view.history_bar" => ui.show_history_bar = !ui.show_history_bar,
+        "edit.undo" => {
+            let _ = ui.undo();
+        }
+        "edit.redo" => {
+            let _ = ui.redo();
+        }
         "tool.components" => ui.open_component_picker(),
         "edit.copy" => {
             let _ = ui.copy_selection(Some(ctx));

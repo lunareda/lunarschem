@@ -13,7 +13,7 @@ impl Session {
         let mut dataset = WaveformDataset::default();
         dataset.push_plot(plot)?;
         self.sim_dataset = Some(dataset);
-        self.sim_document_revision = Some(self.document_revision());
+        self.mark_sim_fresh();
         self.sim_live = true;
         self.bump_revision();
         Ok(())

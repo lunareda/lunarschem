@@ -625,6 +625,7 @@ pub struct ShellLayoutSnapshot {
     pub windows: std::collections::BTreeMap<String, ShellLayoutSnapshot>,
     pub top_bar_rect: Option<Rect>,
     pub history_bar_rect: Option<Rect>,
+    pub history_panel_rect: Option<Rect>,
     pub canvas_rect: Option<Rect>,
     pub unoccluded_rect: Option<ViewportRect>,
     pub ribbon_rect: Option<Rect>,

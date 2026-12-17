@@ -638,3 +638,46 @@ fn phone_quick_parts_and_shortcuts_sheet_fit_and_work() -> Result<(), String> {
     assert!(!phone.app.shortcuts_overlay_open);
     Ok(())
 }
+
+#[test]
+fn phone_hides_bottom_history_bar_and_opens_history_sheet_in_portrait_and_landscape()
+-> Result<(), String> {
+    let mut portrait = Screen::new(W, H)?;
+    assert!(
+        portrait.app.last_layout.history_bar_rect.is_none(),
+        "phone portrait should hide bottom history bar"
+    );
+    assert!(portrait.has("top.history"));
+
+    portrait
+        .app
+        .session
+        .execute("sel.set", &serde_json::json!({ "instances": [0] }))
+        .map_err(|e| e.to_string())?;
+    portrait.app.rotate_selected_instances(1)?;
+    portrait.frames(2);
+
+    portrait.tap("top.history")?;
+    assert!(portrait.has("phone.sheet.history"));
+    assert!(portrait.has("history.panel.search"));
+
+    portrait.tap("history.panel.prev")?;
+    assert_eq!(portrait.app.session.history().cursor(), 0);
+    assert!(portrait.has("history.panel.jump_latest"));
+
+    portrait.tap("history.panel.jump_latest")?;
+    assert_eq!(portrait.app.session.history().cursor(), 1);
+
+    let mut landscape = Screen::new(844.0, 420.0)?;
+    assert!(
+        landscape.app.last_layout.history_bar_rect.is_none(),
+        "phone landscape should hide bottom history bar"
+    );
+    assert!(landscape.has("top.history"));
+    landscape.tap("top.history")?;
+    let sheet = landscape
+        .rect("phone.sheet.history")
+        .ok_or("missing landscape history sheet")?;
+    assert!(sheet.left() >= 0.0 && sheet.right() <= 844.5);
+    Ok(())
+}

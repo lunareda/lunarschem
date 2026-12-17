@@ -71,6 +71,7 @@ pub(super) const fn view(id: PanelId) -> &'static PanelView<FerroSchemUi> {
         PanelId::LayoutChecks => &layout_checks::panel::VIEW,
         PanelId::Layout => &layout_checks::viewer::VIEW,
         PanelId::Workspace => &crate::workspace::panel::VIEW,
+        PanelId::History => &crate::history::VIEW,
     }
 }
 
@@ -98,6 +99,7 @@ pub(super) fn record_rect(layout: &mut ShellLayoutSnapshot, id: PanelId, rect: O
         PanelId::Waveforms => layout.waveform_rect = Some(rect),
         PanelId::SimSetup => layout.sim_drawer_rect = Some(rect),
         PanelId::Assistant => layout.assistant_panel_rect = Some(rect),
+        PanelId::History => layout.history_panel_rect = Some(rect),
         PanelId::Erc
         | PanelId::FindReplace
         | PanelId::Digital
