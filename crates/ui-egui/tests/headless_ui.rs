@@ -460,14 +460,14 @@ fn command_palette_opens_filters_and_dispatches_commands() -> Result<(), &'stati
     let mut app = FerroSchemUi::new();
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
-    // Press `S` to open Search commands palette.
+    // Press `Cmd/Ctrl+K` to open Search commands palette.
     let mut open_input = default_input(1280.0, 800.0);
     open_input.events.push(Event::Key {
-        key: Key::S,
+        key: Key::K,
         physical_key: None,
         pressed: true,
         repeat: false,
-        modifiers: Modifiers::NONE,
+        modifiers: Modifiers::COMMAND,
     });
     run_frame(&mut app, &ctx, open_input);
     assert!(app.command_palette_open);

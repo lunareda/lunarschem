@@ -6,8 +6,7 @@
 mod dock_support;
 
 use dock_support::Harness;
-use egui::{Pos2, Rect, Shape, Vec2};
-use ferroschem_sim::AnalysisMode;
+use egui::Vec2;
 use ferroschem_ui_egui::{PanelId, PanelPlacement};
 
 /// Toolbar states: (quick bar shown, folded).
@@ -66,41 +65,6 @@ fn bar_outside_canvas(h: &Harness) -> Result<Option<String>, String> {
     Ok(None)
 }
 
-/// One frame with no input, returning what it painted.
-fn frame_out(h: &mut Harness) -> egui::FullOutput {
-    let input = egui::RawInput {
-        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, h.size)),
-        ..egui::RawInput::default()
-    };
-    let app = &mut h.app;
-    h.ctx.run(input, |ctx| app.ui(ctx))
-}
-
-/// Every shape painted in `out`, nested vectors flattened.
-fn painted(out: &egui::FullOutput) -> Vec<&Shape> {
-    fn collect<'a>(shape: &'a Shape, all: &mut Vec<&'a Shape>) {
-        all.push(shape);
-        if let Shape::Vec(inner) = shape {
-            for s in inner {
-                collect(s, all);
-            }
-        }
-    }
-    let mut all = Vec::new();
-    for clipped in &out.shapes {
-        collect(&clipped.shape, &mut all);
-    }
-    all
-}
-
-/// The centre of the first text painted exactly as `text`.
-fn text_centre(out: &egui::FullOutput, text: &str) -> Option<Pos2> {
-    painted(out).into_iter().find_map(|shape| match shape {
-        Shape::Text(t) if t.galley.job.text == text => Some(shape.visual_bounding_rect().center()),
-        _ => None,
-    })
-}
-
 #[test]
 fn the_toolbar_stays_inside_the_canvas_in_every_state_from_640_to_1000_points() -> Result<(), String>
 {
@@ -130,16 +94,12 @@ fn the_toolbar_stays_inside_the_canvas_in_every_state_from_640_to_1000_points() 
 }
 
 #[test]
-fn the_analysis_mode_list_in_the_simulate_menu_takes_a_choice_on_a_narrow_canvas()
+fn the_directive_command_in_the_simulate_menu_opens_the_dialog_on_a_narrow_canvas()
 -> Result<(), String> {
     let mut h = simulate(20.0, 640.0, Sides::Docked);
-    h.click("ribbon.sim.mode")?;
-    let out = frame_out(&mut h);
-    let entry = text_centre(&out, ".tran").ok_or("the .tran entry is not in the open list")?;
-    h.button(entry, true);
-    h.button(entry, false);
-    h.idle(5);
-    assert_eq!(h.app.sim_ui.mode, AnalysisMode::Tran);
+    h.click("ribbon.sim.directive")?;
+    h.idle(3);
+    assert!(h.app.directive_dialog.is_some());
     Ok(())
 }
 

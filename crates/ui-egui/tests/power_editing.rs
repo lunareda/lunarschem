@@ -282,6 +282,16 @@ fn double_click_element_expands_collapsed_inspector() -> Result<(), String> {
 
     double_click_world(&mut ui, &ctx, Point::new(100.0, 100.0), Modifiers::NONE);
     assert_eq!(ui.session.selection.instances, [0].into_iter().collect());
+    // Default setting opens the dedicated Edit Component popup instead of auto-expanding Inspector.
+    assert!(ui.component_dialog.is_some());
+    assert!(ui.panels.inspector.collapsed);
+
+    // Close popup and verify turning off popup-editor falls back to expanding Inspector.
+    ui.component_dialog = None;
+    ui.double_click_popup_editor = false;
+    advance_time(&mut ui, &ctx, 1.0);
+    double_click_world(&mut ui, &ctx, Point::new(100.0, 100.0), Modifiers::NONE);
+    assert!(ui.component_dialog.is_none());
     assert!(!ui.panels.inspector.collapsed);
     assert!(ui.panels.is_expanded(PanelId::Inspector, true));
     Ok(())

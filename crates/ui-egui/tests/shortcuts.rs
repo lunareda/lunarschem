@@ -99,6 +99,8 @@ fn shortcuts() -> Vec<Case> {
         case(F, CMD, plain),
         case(F, Modifiers::CTRL, plain),
         case(H, CMD, plain),
+        case(K, CMD, plain),
+        case(P, CMD_SHIFT, plain),
         case(Z, CMD, edited),
         case(Z, CMD_SHIFT, undone),
         case(Y, CMD, undone),
@@ -167,7 +169,7 @@ fn state(h: &mut Harness) -> String {
         .collect();
     let app = &h.app;
     format!(
-        "tabs={} pending={} find={} replace={} palette={} shortcuts={} inspector={} picker={} \
+        "tabs={} pending={} find={} replace={} palette={} directive={} source={} shortcuts={} inspector={} picker={} \
          console={} waves={:?} tool={:?} place_sym={} paste={} drag={} zoom={:.4} \
          at={:.1},{:.1} grid={} spacing={} rev={} selected={:?} highlighted={} elbow={:?} \
          clip={} requests={requests:?}",
@@ -176,6 +178,8 @@ fn state(h: &mut Harness) -> String {
         app.panels.get(PanelId::FindReplace).open,
         app.find_replace.replace_mode,
         app.command_palette_open,
+        app.directive_dialog.is_some(),
+        app.source_dialog.is_some(),
         app.shortcuts_overlay_open,
         app.panels.is_expanded(PanelId::Inspector, true),
         app.component_picker.open,

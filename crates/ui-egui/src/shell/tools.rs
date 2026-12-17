@@ -198,6 +198,7 @@ pub const TOOLS: &[Tool] = &[
     t("inspect.layout_checks", "Layout Checks (DRC, LVS)", Some(IconId::Ruler), "", M::Inspect, G::Inspect, Any, None),
     // Simulate
     t("sim.run", "Run", Some(IconId::Play), "F5", M::Simulate, G::Simulate, Schematic, Some("ribbon.sim.run")),
+    t("sim.directive", "SPICE Directive / Analysis...", Some(IconId::Spice), "S", M::Simulate, G::Simulate, Schematic, Some("ribbon.sim.directive")),
     t("tool.probe", "Probe", Some(IconId::Probe), "P", M::Simulate, G::Simulate, Schematic, Some("ribbon.tool.probe")),
     t("sim.setup", "Setup & Log", Some(IconId::Sliders), "", M::Simulate, G::Simulate, Schematic, Some("ribbon.sim.drawer")),
     t("sim.op_badges", "Operating Point Badges", None, "", M::Simulate, G::Simulate, Schematic, Some("ribbon.sim.op_badges")),

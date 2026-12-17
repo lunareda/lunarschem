@@ -52,8 +52,10 @@ pub struct SimUiState {
     pub tran_step: String,
     pub tran_stop: String,
     pub tran_start: String,
+    pub tran_max_step: String,
     pub tran_uic: bool,
     pub custom_directives: String,
+    pub show_override_controls: bool,
     pub save_currents: bool,
     /// Run without co-simulation: Verilog and VHDL block outputs are replayed from the last
     /// testbench run as voltage sources.
@@ -93,8 +95,10 @@ impl Default for SimUiState {
             tran_step: "10u".to_owned(),
             tran_stop: "5m".to_owned(),
             tran_start: String::new(),
+            tran_max_step: String::new(),
             tran_uic: false,
             custom_directives: String::new(),
+            show_override_controls: false,
             save_currents: true,
             one_way: false,
             timeout_ms: "30000".to_owned(),
@@ -162,6 +166,7 @@ impl FerroSchemUi {
             self.sim_ui.tran_step = tran.step;
             self.sim_ui.tran_stop = tran.stop;
             self.sim_ui.tran_start = tran.start.unwrap_or_default();
+            self.sim_ui.tran_max_step = tran.max_step.unwrap_or_default();
             self.sim_ui.tran_uic = tran.uic;
         }
         if let Some(custom) = cfg.custom_directives {
@@ -229,12 +234,14 @@ impl FerroSchemUi {
                 }
                 AnalysisMode::Tran => {
                     let start = self.sim_ui.tran_start.trim();
+                    let max_step = self.sim_ui.tran_max_step.trim();
                     obj.insert(
                         "tran".to_owned(),
                         json!({
                             "step": self.sim_ui.tran_step.trim(),
                             "stop": self.sim_ui.tran_stop.trim(),
                             "start": if start.is_empty() { Value::Null } else { Value::String(start.to_owned()) },
+                            "max_step": if max_step.is_empty() { Value::Null } else { Value::String(max_step.to_owned()) },
                             "uic": self.sim_ui.tran_uic,
                         }),
                     );
@@ -260,6 +267,29 @@ impl FerroSchemUi {
 
     /// Prepare the batch SPICE deck via `sim.prepare` and enqueue [`PlatformRequest::RunSimulation`].
     pub fn trigger_run_sim(&mut self) {
+        self.trigger_run_sim_direct();
+    }
+
+    /// Interactive UI `Run`: uses smart suggestion dialog on blank-directive AC/transient circuits,
+    /// runs immediately for schematics that already have a directive or are pure DC.
+    pub fn trigger_run_sim_interactive(&mut self) {
+        if self.session.document.as_schematic().is_some() && self.sim_ui.mode == AnalysisMode::Auto
+        {
+            let resolver = self.session.resolver();
+            if crate::sim::analysis::detect_schematic_analysis(&self.session.document, &resolver)
+                .is_none()
+                && let Some(suggested) =
+                    crate::sim::analysis::suggest_smart_analysis(&self.session.document, &resolver)
+            {
+                self.open_directive_dialog_with_suggestion(suggested);
+                return;
+            }
+        }
+        self.trigger_run_sim_direct();
+    }
+
+    /// Run batch simulation directly using the active schematic / session configuration.
+    pub fn trigger_run_sim_direct(&mut self) {
         self.sync_document_generation();
         self.sim_ui.corner_queue.clear();
         self.sim_ui.active_corner = None;
@@ -706,35 +736,77 @@ fn show_settings_and_status(
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
 ) {
-    // Analysis mode selector
+    let resolver = ui_state.session.resolver();
+    let detected =
+        crate::sim::analysis::detect_schematic_analysis(&ui_state.session.document, &resolver);
     ui.horizontal_wrapped(|ui| {
-        ui.label(RichText::new("Mode:").color(theme.text_muted));
-        let modes = Segmented::new(Some(ui_state.sim_ui.mode))
-            .options(ALL_ANALYSIS_MODES.map(|mode| (mode, analysis_mode_label(mode))))
-            .show(ui, theme);
-        if let Some(mode) = modes.picked {
-            ui_state.sim_ui.mode = mode;
-            let _ = ui_state.apply_sim_config_drafts();
+        ui.label(RichText::new("Schematic Analysis:").color(theme.text_muted));
+        if let Some(dir) = &detected {
+            ui.label(RichText::new(&dir.primary_line).monospace());
+        } else {
+            ui.label(RichText::new(".op (Auto default)").color(theme.text_muted));
         }
-        for (mode, _) in &modes.options {
-            layout.register(format!(
-                "sim.mode.{}",
-                analysis_mode_label(*mode).trim_start_matches('.')
-            ));
+        let edit_btn = ui.small_button("Edit Simulation Command... [S]");
+        layout.register_rect("sim.edit_directive", edit_btn.rect);
+        if edit_btn.clicked() {
+            ui_state.open_directive_dialog(None);
         }
     });
 
+    if ui_state.sim_ui.mode != AnalysisMode::Auto {
+        ui_state.sim_ui.show_override_controls = true;
+    }
+    let mut override_on =
+        ui_state.sim_ui.show_override_controls || ui_state.sim_ui.mode != AnalysisMode::Auto;
+    ui.horizontal(|ui| {
+        if ui
+            .checkbox(
+                &mut override_on,
+                "Temporary Override (ignore schematic directive)",
+            )
+            .changed()
+        {
+            ui_state.sim_ui.show_override_controls = override_on;
+            if !override_on && ui_state.sim_ui.mode != AnalysisMode::Auto {
+                ui_state.sim_ui.mode = AnalysisMode::Auto;
+                let _ = ui_state.apply_sim_config_drafts();
+            }
+        }
+    });
+
+    if override_on {
+        if ui_state.sim_ui.mode != AnalysisMode::Auto && detected.is_some() {
+            ui.label(
+                RichText::new("Override active: schematic directive is currently ignored.")
+                    .small()
+                    .color(theme.warning),
+            );
+        }
+        // Analysis mode selector
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("Mode:").color(theme.text_muted));
+            let modes = Segmented::new(Some(ui_state.sim_ui.mode))
+                .options(ALL_ANALYSIS_MODES.map(|mode| (mode, analysis_mode_label(mode))))
+                .show(ui, theme);
+            if let Some(mode) = modes.picked {
+                ui_state.sim_ui.mode = mode;
+                if mode == AnalysisMode::Auto {
+                    ui_state.sim_ui.show_override_controls = false;
+                }
+                let _ = ui_state.apply_sim_config_drafts();
+            }
+            for (mode, _) in &modes.options {
+                layout.register(format!(
+                    "sim.mode.{}",
+                    analysis_mode_label(*mode).trim_start_matches('.')
+                ));
+            }
+        });
+    }
+
     ui.add_space(4.0);
     match ui_state.sim_ui.mode {
-        AnalysisMode::Auto => {
-            ui.label(
-                    RichText::new(
-                        "Auto-detects directives from schematic `code_shown` / `.control` blocks (falls back to `.op`).",
-                    )
-                    .small()
-                    .color(theme.text_muted),
-                );
-        }
+        AnalysisMode::Auto => {}
         AnalysisMode::Op => {
             ui.label(
                 RichText::new("Computes DC operating point (`.op`) node voltages.")
@@ -775,6 +847,7 @@ fn show_settings_and_status(
                 form.text("Step:", &mut ui_state.sim_ui.tran_step);
                 form.text("Stop:", &mut ui_state.sim_ui.tran_stop);
                 form.text("Start (opt):", &mut ui_state.sim_ui.tran_start);
+                form.text("Max Step (opt):", &mut ui_state.sim_ui.tran_max_step);
                 form.row("UIC:", |ui| {
                     ui.checkbox(&mut ui_state.sim_ui.tran_uic, "Use initial conditions")
                 });

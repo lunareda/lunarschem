@@ -91,6 +91,8 @@ pub struct PersistedPreferences {
     pub empty_canvas_hint: bool,
     #[serde(default)]
     pub status_bar: bool,
+    #[serde(default = "default_true")]
+    pub double_click_popup_editor: bool,
     #[serde(default)]
     pub startup_layout: StartupLayout,
     #[serde(default)]
@@ -142,6 +144,7 @@ impl Default for PersistedPreferences {
             auto_fit_on_sim: true,
             empty_canvas_hint: true,
             status_bar: false,
+            double_click_popup_editor: true,
             startup_layout: StartupLayout::default(),
             favorite_components: Vec::new(),
             sim_backend_mode: None,
@@ -215,6 +218,7 @@ impl PersistedPreferences {
             auto_fit_on_sim: ui.auto_fit_on_sim,
             empty_canvas_hint: ui.empty_canvas_hint,
             status_bar: ui.status_bar,
+            double_click_popup_editor: ui.double_click_popup_editor,
             startup_layout: ui.startup_layout,
             favorite_components: ui.component_picker.favorites.iter().cloned().collect(),
             sim_backend_mode: ui.web_sim.as_ref().map(|c| c.mode.slug().to_owned()),
@@ -251,6 +255,7 @@ impl PersistedPreferences {
         ui.auto_fit_on_sim = self.auto_fit_on_sim;
         ui.empty_canvas_hint = self.empty_canvas_hint;
         ui.status_bar = self.status_bar;
+        ui.double_click_popup_editor = self.double_click_popup_editor;
         ui.startup_layout = self.startup_layout;
         ui.component_picker
             .set_favorites(self.favorite_components.clone());

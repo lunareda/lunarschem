@@ -86,6 +86,54 @@ pub(crate) fn show_top_sim(
         run(ui_state, &ctx, run_tool);
     }
     layout.register_rect("top.sim", response.rect);
+
+    if !compact && !digital {
+        let resolver = ui_state.session.resolver();
+        let mode = ui_state.sim_ui.mode;
+        let detected =
+            crate::sim::analysis::detect_schematic_analysis(&ui_state.session.document, &resolver);
+        let (pill_text, pill_color, pill_tip) = if mode != ferroschem_sim::AnalysisMode::Auto {
+            let label = format!("Override: {}", crate::sim::panel::analysis_mode_label(mode));
+            (
+                label,
+                theme.warning,
+                "Temporary Quick-Sim override active (ignoring schematic directive). Click to edit Simulation Command [S]".to_owned(),
+            )
+        } else if let Some(dir) = detected {
+            let short: String = dir.primary_line.chars().take(24).collect();
+            let shown = if dir.primary_line.chars().count() > 24 {
+                format!("{short}...")
+            } else {
+                short
+            };
+            (
+                shown,
+                theme.text_muted,
+                format!(
+                    "Active schematic analysis: {}\nClick to edit [S]",
+                    dir.primary_line
+                ),
+            )
+        } else {
+            (
+                ".op (Auto)".to_owned(),
+                theme.text_muted,
+                "No SPICE directive on schematic (defaults to .op). Click to add Simulation Command [S]".to_owned(),
+            )
+        };
+        let pill = ui
+            .add(
+                egui::Button::new(RichText::new(pill_text).small().color(pill_color))
+                    .frame(true)
+                    .min_size(egui::vec2(0.0, 22.0)),
+            )
+            .on_hover_text(pill_tip)
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        if pill.clicked() {
+            ui_state.open_directive_dialog(None);
+        }
+        layout.register_rect("top.sim.analysis", pill.rect);
+    }
 }
 
 /// Short text, colour and tooltip for the last run, or nothing before any run.

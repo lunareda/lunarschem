@@ -410,13 +410,20 @@ pub fn prepare_deck(netlist_text: &str, config: &AnalysisConfig) -> Result<Prepa
                     .to_ascii_lowercase();
                 if !override_mode && is_control_analysis_cmd(&cmd) {
                     let promoted = format!(".{s}");
+                    let (final_card, info_msg) =
+                        normalize_tran_card(&promoted).unwrap_or_else(|| {
+                            (
+                                promoted.clone(),
+                                format!("promoted .control analysis `{s}` to `{promoted}`"),
+                            )
+                        });
                     saw_analysis_card = true;
                     diagnostics.push(PrepareDiagnostic {
                         severity: "info".to_owned(),
                         line: Some(line_no),
-                        message: format!("promoted .control analysis `{s}` to `{promoted}`"),
+                        message: info_msg,
                     });
-                    body_lines.push(promoted);
+                    body_lines.push(final_card);
                 } else if cmd == "save" && config.save_signals.is_empty() {
                     let promoted = format!(".{s}");
                     diagnostics.push(PrepareDiagnostic {
@@ -453,6 +460,15 @@ pub fn prepare_deck(netlist_text: &str, config: &AnalysisConfig) -> Result<Prepa
                 continue;
             }
             saw_analysis_card = true;
+            if let Some((expanded, note)) = normalize_tran_card(trimmed) {
+                diagnostics.push(PrepareDiagnostic {
+                    severity: "info".to_owned(),
+                    line: Some(line_no),
+                    message: note,
+                });
+                body_lines.push(expanded);
+                continue;
+            }
         }
 
         body_lines.push(raw_line.trim_end().to_owned());
@@ -902,6 +918,68 @@ fn is_top_analysis_card(first_word: &str) -> bool {
         first_word,
         ".op" | ".dc" | ".ac" | ".tran" | ".tf" | ".noise"
     )
+}
+
+/// Format a positive physical value in clean SPICE engineering notation (e.g. `1m`, `100u`, `1n`).
+#[must_use]
+pub fn format_spice_eng(value: f64) -> String {
+    if !value.is_finite() || value <= 0.0 {
+        return "1u".to_owned();
+    }
+    const SCALES: &[(f64, &str)] = &[
+        (1e9, "G"),
+        (1e6, "Meg"),
+        (1e3, "k"),
+        (1.0, ""),
+        (1e-3, "m"),
+        (1e-6, "u"),
+        (1e-9, "n"),
+        (1e-12, "p"),
+        (1e-15, "f"),
+    ];
+    for &(scale, suffix) in SCALES {
+        if value >= scale * (1.0 - 1e-9) {
+            let scaled = value / scale;
+            let rounded = format!("{scaled:.3}");
+            let trimmed = rounded.trim_end_matches('0').trim_end_matches('.');
+            return format!("{trimmed}{suffix}");
+        }
+    }
+    format!("{value:.3e}")
+}
+
+/// Expand single-argument `.tran <tstop> [uic]` to `.tran <tstop/1000> <tstop> [uic]`.
+pub(crate) fn normalize_tran_card(trimmed: &str) -> Option<(String, String)> {
+    let mut parts = trimmed.split_ascii_whitespace();
+    let head = parts.next()?;
+    if !head.eq_ignore_ascii_case(".tran") {
+        return None;
+    }
+    let mut has_uic = false;
+    let mut num_args: Vec<&str> = Vec::new();
+    for tok in parts {
+        if tok.eq_ignore_ascii_case("uic") {
+            has_uic = true;
+        } else {
+            num_args.push(tok);
+        }
+    }
+    if num_args.len() != 1 {
+        return None;
+    }
+    let tstop_tok = num_args[0];
+    let tstop = crate::extmodel::testbench::parse_spice_number(tstop_tok)?;
+    if !tstop.is_finite() || tstop <= 0.0 {
+        return None;
+    }
+    let tstep_tok = format_spice_eng(tstop / 1000.0);
+    let expanded = if has_uic {
+        format!(".tran {tstep_tok} {tstop_tok} uic")
+    } else {
+        format!(".tran {tstep_tok} {tstop_tok}")
+    };
+    let note = format!("expanded single-argument `{trimmed}` to `{expanded}`");
+    Some((expanded, note))
 }
 
 fn validate_single_line_token(label: &str, value: &str) -> Result<(), SimError> {

@@ -479,7 +479,55 @@ impl FerroSchemUi {
         self.exec_mutating(
             "sch.prop.set",
             &json!({ "target": target, "key": key, "value": value }),
-        )
+        )?;
+        if key == "value"
+            && let Some(idx) = target.get("index").and_then(Value::as_u64)
+            && target.get("kind").and_then(Value::as_str) == Some("instance")
+            && self.sim_ui.mode != ferroschem_sim::AnalysisMode::Auto
+        {
+            let resolver = self.session.resolver();
+            let is_analysis_cmd = self
+                .session
+                .document
+                .as_schematic()
+                .and_then(|s| s.instances.get(idx as usize))
+                .is_some_and(|inst| {
+                    crate::sim::analysis::is_netlist_command_instance(inst, &resolver)
+                        && crate::sim::analysis::contains_analysis_directive(value)
+                });
+            if is_analysis_cmd {
+                self.sim_ui.mode = ferroschem_sim::AnalysisMode::Auto;
+                let _ = self.apply_sim_config_drafts();
+                self.toasts.push(
+                    crate::components::toast::Severity::Info,
+                    "Switched simulation to Schematic (Auto) to use updated directive.",
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// Open the appropriate editor after double-clicking or double-tapping a canvas item.
+    pub fn open_properties_for_selection(&mut self) {
+        if self.double_click_popup_editor
+            && self.session.selection.instances.len() == 1
+            && let Some(&idx) = self.session.selection.instances.first()
+            && let Some(sch) = self.session.document.as_schematic()
+            && let Some(inst) = sch.instances.get(idx)
+        {
+            let resolver = self.session.resolver();
+            if crate::sim::analysis::is_source_instance(inst, &resolver).is_some() {
+                self.open_source_dialog(idx);
+                return;
+            }
+            if crate::sim::analysis::is_netlist_command_instance(inst, &resolver) {
+                self.open_directive_dialog(Some(idx));
+                return;
+            }
+            self.open_component_dialog(idx);
+            return;
+        }
+        self.open_panel(crate::components::panel::PanelId::Inspector);
     }
 
     /// Remove a property via `sch.prop.remove`.
@@ -496,7 +544,7 @@ impl FerroSchemUi {
         Ok(())
     }
 
-    /// Toggle the `Search commands [S]` palette.
+    /// Toggle the `Search commands [Ctrl/Cmd+K]` palette.
     pub fn toggle_command_palette(&mut self) {
         if self.pending_tab_close.is_some() {
             return;
@@ -519,7 +567,7 @@ impl FerroSchemUi {
         self.show_ai_features || !id.starts_with("ai.")
     }
 
-    /// Execute a command chosen from `Search commands [S]`.
+    /// Execute a command chosen from `Search commands [Ctrl/Cmd+K]`.
     pub fn execute_palette_command(&mut self, id: &str) {
         if !self.offers_command(id) {
             self.report_error(format!("AI features are off: `{id}` is not available."));

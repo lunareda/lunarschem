@@ -262,9 +262,10 @@ pub fn run(ui: &mut FerroSchemUi, ctx: &Context, tool: &Tool) {
             if is_running(ui) {
                 ui.cancel_running_sim();
             } else {
-                ui.trigger_run_sim();
+                ui.trigger_run_sim_interactive();
             }
         }
+        "sim.directive" => ui.open_directive_dialog(None),
         "sim.op_badges" => ui.sim_ui.show_op_badges = !ui.sim_ui.show_op_badges,
         "sim.import_raw" => ui.request_import_raw(),
         "library.import_model" => ui.request_import_model_file(),

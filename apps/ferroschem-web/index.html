@@ -145,12 +145,18 @@
         console.error("FerroSchem startup error:", err);
       }
 
-      // Prevent browser native Save Webpage / Open File / Reload dialogs from hijacking
-      // FerroSchem's Ctrl/Cmd+S, Ctrl/Cmd+O, and Ctrl/Cmd+R shortcuts while letting egui receive them.
+      // Prevent browser native Save Webpage / Open File / Reload / Search / Command Palette
+      // browser shortcuts from hijacking FerroSchem shortcuts while letting egui receive them.
       window.addEventListener("keydown", (event) => {
         if ((event.ctrlKey || event.metaKey) && !event.altKey) {
           const key = (event.key || "").toLowerCase();
-          if (key === "s" || key === "o" || (key === "r" && !event.shiftKey)) {
+          if (
+            key === "s" ||
+            key === "o" ||
+            key === "k" ||
+            (key === "p" && event.shiftKey) ||
+            (key === "r" && !event.shiftKey)
+          ) {
             event.preventDefault();
           }
         }

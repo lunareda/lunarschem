@@ -1235,3 +1235,219 @@ fn narrow_split_right_stacks_signals_drawer_below_full_width_plot() -> Result<()
     );
     Ok(())
 }
+
+#[test]
+fn shortcut_s_opens_directive_dialog_places_code_shown_and_resets_override()
+-> Result<(), Box<dyn Error>> {
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    app.sim_ui.mode = ferroschem_sim::AnalysisMode::Tran;
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+
+    // Press S to open the Simulation Command / SPICE Directive popup.
+    let mut s_input = default_input(1280.0, 800.0);
+    s_input.events.push(egui::Event::Key {
+        key: egui::Key::S,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    });
+    run_frame(&mut app, &ctx, s_input);
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    assert!(app.directive_dialog.is_some());
+
+    // Click Save to Schematic -> updates/places code_shown and resets override to Auto.
+    let save_btn = app
+        .last_layout
+        .control_rects
+        .get("modal.directive.save")
+        .copied()
+        .ok_or("missing modal.directive.save")?;
+    click_at(&mut app, &ctx, save_btn.center(), false);
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    assert!(app.directive_dialog.is_none());
+    assert_eq!(app.sim_ui.mode, ferroschem_sim::AnalysisMode::Auto);
+
+    // Re-open with `.` and dismiss cleanly with Esc.
+    let mut dot_input = default_input(1280.0, 800.0);
+    dot_input.events.push(egui::Event::Key {
+        key: egui::Key::Period,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    });
+    run_frame(&mut app, &ctx, dot_input);
+    assert!(app.directive_dialog.is_some());
+    let mut esc_input = default_input(1280.0, 800.0);
+    esc_input.events.push(egui::Event::Key {
+        key: egui::Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    });
+    run_frame(&mut app, &ctx, esc_input);
+    assert!(app.directive_dialog.is_none());
+    Ok(())
+}
+
+#[test]
+fn source_popup_edits_vsource_and_commits_single_undo() -> Result<(), Box<dyn Error>> {
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    let cmos = ferroschem_ui_egui::builtin_samples()
+        .iter()
+        .find(|s| s.id == "cmos_inverter")
+        .copied()
+        .ok_or("missing cmos_inverter sample")?;
+    app.load_sample(&cmos);
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+
+    // Find Vin index in cmos_inverter.
+    let vin_idx = app
+        .session
+        .document
+        .as_schematic()
+        .and_then(|s| {
+            s.instances
+                .iter()
+                .position(|i| i.instance_name() == Some("Vin"))
+        })
+        .ok_or("missing Vin instance")?;
+
+    let _ = app
+        .session
+        .execute("sel.set", &serde_json::json!({ "instances": [vin_idx] }));
+    app.sync_from_revision();
+    let before_cursor = app.session.history().cursor();
+
+    app.open_source_dialog(vin_idx);
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    assert!(app.source_dialog.is_some());
+
+    // Click Sine 1kHz preset inside the Source Popup.
+    let preset_btn = app
+        .last_layout
+        .control_rects
+        .get("inspector.vsource.preset.sine")
+        .copied()
+        .ok_or("missing inspector.vsource.preset.sine")?;
+    click_at(&mut app, &ctx, preset_btn.center(), false);
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    assert!(app.source_dialog.is_none());
+    assert_eq!(app.session.history().cursor(), before_cursor + 1);
+    let val = app
+        .session
+        .document
+        .as_schematic()
+        .and_then(|s| s.instances.get(vin_idx))
+        .and_then(|i| i.props.get("value"));
+    assert_eq!(val, Some("sin(0 1 1k)"));
+    Ok(())
+}
+
+#[test]
+fn component_popup_edits_resistor_and_commits_single_undo() -> Result<(), Box<dyn Error>> {
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    app.set_panel_collapsed(ferroschem_ui_egui::PanelId::Inspector, true);
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+
+    let r1_idx = app
+        .session
+        .document
+        .as_schematic()
+        .and_then(|s| {
+            s.instances
+                .iter()
+                .position(|i| i.instance_name() == Some("R1"))
+        })
+        .ok_or("missing R1 instance")?;
+
+    // Single-click updates selection while collapsed Inspector stays collapsed.
+    app.select_hit(ferroschem_ui_egui::HitTarget::Instance(r1_idx), false);
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    assert!(
+        !app.panels
+            .is_expanded(ferroschem_ui_egui::PanelId::Inspector, true)
+    );
+
+    // Double-click opens generic Edit Component popup (not source/directive popups).
+    app.open_properties_for_selection();
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    assert!(app.component_dialog.is_some());
+    assert!(app.source_dialog.is_none());
+    assert!(app.directive_dialog.is_none());
+
+    let before_cursor = app.session.history().cursor();
+    if let Some(dialog) = &mut app.component_dialog {
+        if let Some((_, val)) = dialog.rows.iter_mut().find(|(k, _)| k == "value") {
+            *val = "47k".to_owned();
+        }
+        dialog.new_key = "tc1".to_owned();
+        dialog.new_value = "100u".to_owned();
+    }
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    let ok_btn = app
+        .last_layout
+        .control_rects
+        .get("modal.component.ok")
+        .copied()
+        .ok_or("missing modal.component.ok")?;
+    click_at(&mut app, &ctx, ok_btn.center(), false);
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+
+    assert!(app.component_dialog.is_none());
+    assert_eq!(app.session.history().cursor(), before_cursor + 1);
+    let r1 = app
+        .session
+        .document
+        .as_schematic()
+        .and_then(|s| s.instances.get(r1_idx))
+        .ok_or("missing R1 after edit")?;
+    assert_eq!(r1.props.get("value"), Some("47k"));
+    assert_eq!(r1.props.get("tc1"), Some("100u"));
+
+    // One undo reverts both changes together.
+    app.undo().map_err(|e| format!("undo failed: {e}"))?;
+    let r1_undone = app
+        .session
+        .document
+        .as_schematic()
+        .and_then(|s| s.instances.get(r1_idx))
+        .ok_or("missing R1 after undo")?;
+    assert_eq!(r1_undone.props.get("value"), Some("10k"));
+    assert_eq!(r1_undone.props.get("tc1"), None);
+
+    // Re-open and press Esc: closes cleanly without mutating R1.
+    app.select_hit(ferroschem_ui_egui::HitTarget::Instance(r1_idx), false);
+    app.open_properties_for_selection();
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    assert!(app.component_dialog.is_some());
+    if let Some(dialog) = &mut app.component_dialog
+        && let Some((_, val)) = dialog.rows.iter_mut().find(|(k, _)| k == "value")
+    {
+        *val = "999k".to_owned();
+    }
+    let mut esc_input = default_input(1280.0, 800.0);
+    esc_input.events.push(egui::Event::Key {
+        key: egui::Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    });
+    run_frame(&mut app, &ctx, esc_input);
+    assert!(app.component_dialog.is_none());
+    let r1_after_esc = app
+        .session
+        .document
+        .as_schematic()
+        .and_then(|s| s.instances.get(r1_idx))
+        .ok_or("missing R1 after esc")?;
+    assert_eq!(r1_after_esc.props.get("value"), Some("10k"));
+    Ok(())
+}

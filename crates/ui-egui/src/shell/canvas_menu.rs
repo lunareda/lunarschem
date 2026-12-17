@@ -25,7 +25,9 @@ const MENU_WIDTH: f32 = 232.0;
 enum Entry {
     Separator,
     Properties,
-    ConfigureSource,
+    ConfigureSource(usize),
+    EditDirective(usize),
+    AddDirective,
     DescendSubcircuit(usize),
     EditSymbol,
     DragWithWires,
@@ -49,6 +51,7 @@ fn build_entries(ui_state: &FerroSchemUi, target: CanvasMenuTarget) -> (Vec<Entr
     match target {
         CanvasMenuTarget::Instance(idx) => {
             let mut is_source = false;
+            let mut is_directive = false;
             let mut has_offsets = false;
             let mut drillable = false;
             if let Document::Schematic(sch) = &ui_state.session.document
@@ -56,19 +59,8 @@ fn build_entries(ui_state: &FerroSchemUi, target: CanvasMenuTarget) -> (Vec<Entr
             {
                 has_offsets = !inst.label_offsets.is_empty();
                 let resolver = ui_state.session.resolver();
-                let sym = inst
-                    .embedded_symbol
-                    .as_ref()
-                    .or_else(|| resolver.resolve_symbol(&inst.symbol));
-                let sym_lower = inst.symbol.to_ascii_lowercase();
-                is_source = sym_lower.ends_with("vsource.sym")
-                    || sym_lower.ends_with("vsource.fsym")
-                    || sym_lower.ends_with("isource.sym")
-                    || sym_lower.ends_with("isource.fsym")
-                    || sym.and_then(|s| s.props.get("type")).is_some_and(|t| {
-                        let tl = t.trim().to_ascii_lowercase();
-                        tl == "vsource" || tl == "isource"
-                    });
+                is_source = crate::sim::analysis::is_source_instance(inst, &resolver).is_some();
+                is_directive = crate::sim::analysis::is_netlist_command_instance(inst, &resolver);
                 drillable = matches!(
                     classify_instance_drill(inst, &resolver),
                     InstanceDrillKind::Subcircuit | InstanceDrillKind::HdlBlock
@@ -77,7 +69,10 @@ fn build_entries(ui_state: &FerroSchemUi, target: CanvasMenuTarget) -> (Vec<Entr
 
             entries.push(Entry::Properties);
             if is_source {
-                entries.push(Entry::ConfigureSource);
+                entries.push(Entry::ConfigureSource(idx));
+            }
+            if is_directive {
+                entries.push(Entry::EditDirective(idx));
             }
             if drillable {
                 entries.push(Entry::DescendSubcircuit(idx));
@@ -155,6 +150,7 @@ fn build_entries(ui_state: &FerroSchemUi, target: CanvasMenuTarget) -> (Vec<Entr
             push_tool(&mut entries, "tool.components");
             push_tool(&mut entries, "tool.wire");
             push_tool(&mut entries, "place.net_label");
+            entries.push(Entry::AddDirective);
             push_tool(&mut entries, "edit.paste");
             entries.push(Entry::Separator);
             entries.push(Entry::SelectAll);
@@ -195,10 +191,20 @@ pub(crate) fn show_canvas_menu(
                     true,
                     "canvas_menu.properties".to_owned(),
                 ),
-                Entry::ConfigureSource => (
+                Entry::ConfigureSource(_) => (
                     "Configure Source Waveform...".into(),
                     true,
                     "canvas_menu.configure_source".to_owned(),
+                ),
+                Entry::EditDirective(_) => (
+                    "Edit SPICE Directive...".into(),
+                    true,
+                    "canvas_menu.edit_directive".to_owned(),
+                ),
+                Entry::AddDirective => (
+                    "Add SPICE Directive...".into(),
+                    true,
+                    "canvas_menu.add_directive".to_owned(),
                 ),
                 Entry::DescendSubcircuit(_) => (
                     "Descend into Subcircuit".into(),
@@ -331,7 +337,10 @@ pub(crate) fn show_canvas_menu(
         ui_state.canvas_menu = None;
         match entries[index] {
             Entry::Separator => {}
-            Entry::Properties | Entry::ConfigureSource => ui_state.open_panel(PanelId::Inspector),
+            Entry::Properties => ui_state.open_panel(PanelId::Inspector),
+            Entry::ConfigureSource(idx) => ui_state.open_source_dialog(idx),
+            Entry::EditDirective(idx) => ui_state.open_directive_dialog(Some(idx)),
+            Entry::AddDirective => ui_state.open_directive_dialog(None),
             Entry::DescendSubcircuit(idx) => {
                 if let Some(name) = ui_state
                     .session

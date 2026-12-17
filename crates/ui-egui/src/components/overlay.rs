@@ -145,9 +145,14 @@ impl Overlay {
 
         if !self.backdrop {
             let shown = area.show(ctx, |ui| frame.show(ui, body).inner);
+            let rect = if fill.is_some() {
+                shown.response.rect.intersect(bounds)
+            } else {
+                shown.response.rect
+            };
             return OverlayResponse {
                 inner: shown.inner,
-                rect: shown.response.rect,
+                rect,
                 clicked_outside: false,
             };
         }
@@ -162,9 +167,14 @@ impl Overlay {
         if !ctx.memory(egui::Memory::any_popup_open) {
             ctx.move_to_top(shown.response.layer_id);
         }
+        let rect = if fill.is_some() {
+            shown.response.rect.intersect(bounds)
+        } else {
+            shown.response.rect
+        };
         OverlayResponse {
             clicked_outside: shown.backdrop_response.clicked(),
-            rect: shown.response.rect,
+            rect,
             inner: shown.inner,
         }
     }

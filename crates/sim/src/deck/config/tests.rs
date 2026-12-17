@@ -275,3 +275,38 @@ M2 out in vdd vdd PMOS w=20u l=1u m=1
     assert!(!unk_prepared.deck.contains(".model "));
     Ok(())
 }
+
+#[test]
+fn expands_single_arg_tran_shorthand_and_preserves_multi_arg()
+-> Result<(), Box<dyn std::error::Error>> {
+    let one_arg = "* tran shorthand\nV1 in 0 1\nR1 in 0 1k\n.tran 1s\n.end\n";
+    let prepared = prepare_deck(one_arg, &AnalysisConfig::default())?;
+    assert!(
+        prepared.deck.contains("\n.tran 1m 1s\n"),
+        "{}",
+        prepared.deck
+    );
+    assert!(
+        prepared
+            .diagnostics
+            .iter()
+            .any(|d| d.severity == "info" && d.message.contains(".tran 1m 1s"))
+    );
+
+    let one_arg_uic = "* tran uic\nV1 in 0 1\nR1 in 0 1k\n.tran 10m uic\n.end\n";
+    let prepared_uic = prepare_deck(one_arg_uic, &AnalysisConfig::default())?;
+    assert!(
+        prepared_uic.deck.contains("\n.tran 10u 10m uic\n"),
+        "{}",
+        prepared_uic.deck
+    );
+
+    let two_arg = "* explicit tran\nV1 in 0 1\nR1 in 0 1k\n.tran 100u 1s\n.end\n";
+    let preserved = prepare_deck(two_arg, &AnalysisConfig::default())?;
+    assert!(
+        preserved.deck.contains("\n.tran 100u 1s\n"),
+        "{}",
+        preserved.deck
+    );
+    Ok(())
+}

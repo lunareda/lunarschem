@@ -38,6 +38,7 @@ pub struct DesktopPreferences {
     pub auto_fit_on_sim: bool,
     pub empty_canvas_hint: bool,
     pub status_bar: bool,
+    pub double_click_popup_editor: bool,
     pub startup_layout: StartupLayout,
     pub ui_font: String,
     pub code_font: String,
@@ -71,6 +72,7 @@ impl Default for DesktopPreferences {
             auto_fit_on_sim: true,
             empty_canvas_hint: true,
             status_bar: false,
+            double_click_popup_editor: true,
             startup_layout: StartupLayout::default(),
             ui_font: UiFontFamily::default().slug().to_owned(),
             code_font: CodeFontFamily::default().slug().to_owned(),
@@ -104,6 +106,7 @@ impl DesktopPreferences {
             auto_fit_on_sim: ui.auto_fit_on_sim,
             empty_canvas_hint: ui.empty_canvas_hint,
             status_bar: ui.status_bar,
+            double_click_popup_editor: ui.double_click_popup_editor,
             startup_layout: ui.startup_layout,
             ui_font: typo.ui_font.slug().to_owned(),
             code_font: typo.code_font.slug().to_owned(),
@@ -136,6 +139,7 @@ impl DesktopPreferences {
         ui.auto_fit_on_sim = self.auto_fit_on_sim;
         ui.empty_canvas_hint = self.empty_canvas_hint;
         ui.status_bar = self.status_bar;
+        ui.double_click_popup_editor = self.double_click_popup_editor;
         ui.startup_layout = self.startup_layout;
         if let Some(ui_font) = UiFontFamily::from_slug(&self.ui_font) {
             ui.set_ui_font(ui_font);
@@ -176,6 +180,7 @@ impl DesktopPreferences {
             "auto_fit_on_sim": self.auto_fit_on_sim,
             "empty_canvas_hint": self.empty_canvas_hint,
             "status_bar": self.status_bar,
+            "double_click_popup_editor": self.double_click_popup_editor,
             "startup_layout": self.startup_layout.to_value(),
             "ui_font": self.ui_font,
             "code_font": self.code_font,
@@ -231,6 +236,12 @@ impl DesktopPreferences {
         }
         if let Some(b) = obj.get("status_bar").and_then(Value::as_bool) {
             prefs.status_bar = b;
+        }
+        if let Some(b) = obj
+            .get("double_click_popup_editor")
+            .and_then(Value::as_bool)
+        {
+            prefs.double_click_popup_editor = b;
         }
         if let Some(v) = obj.get("startup_layout") {
             prefs.startup_layout = StartupLayout::from_value(v);

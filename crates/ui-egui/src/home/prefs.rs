@@ -245,6 +245,15 @@ fn render_prefs_appearance(
         )
         .on_hover_text("Zoom, grid, run, save and selection state in a bar along the bottom");
     layout.register_rect("prefs.status_bar", status.rect);
+    let popups = ui
+        .checkbox(
+            &mut ui_state.double_click_popup_editor,
+            "Open popup dialog on double-click for components, sources & directives",
+        )
+        .on_hover_text(
+            "When checked, double-clicking a component, source, or SPICE directive opens a dedicated dialog instead of expanding the Inspector",
+        );
+    layout.register_rect("prefs.double_click_popup_editor", popups.rect);
 
     ui.add_space(12.0);
     ui.separator();
@@ -472,6 +481,7 @@ fn restore_preference_defaults(ui_state: &mut FerroSchemUi) {
     ui_state.auto_fit_on_sim = true;
     ui_state.empty_canvas_hint = true;
     ui_state.status_bar = false;
+    ui_state.double_click_popup_editor = true;
     ui_state.startup_layout = crate::app::startup::StartupLayout::default();
     ui_state.set_show_ai_features(false);
     ui_state.assistant.settings.compact = false;

@@ -392,7 +392,7 @@ fn a_click_outside_the_palette_or_picker_only_closes_it() -> Result<(), String> 
         if picker {
             h.key(Key::A, NONE);
         } else {
-            h.key(Key::S, NONE);
+            h.key(Key::K, Modifiers::COMMAND);
         }
         h.idle(10);
         assert_eq!(h.app.component_picker.open, picker);

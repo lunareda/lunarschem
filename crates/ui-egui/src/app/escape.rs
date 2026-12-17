@@ -25,6 +25,9 @@ pub(crate) enum TextFocus {
 enum EscapeAction {
     CancelTabClose,
     CloseWorkspaceDialog,
+    CloseSourceDialog,
+    CloseDirectiveDialog,
+    CloseComponentDialog,
     CloseCanvasMenu,
     CloseAxisDialog,
     ClosePicker,
@@ -51,6 +54,9 @@ enum EscapeAction {
 struct EscapeContext {
     tab_close_dialog: bool,
     workspace_dialog: bool,
+    source_dialog: bool,
+    directive_dialog: bool,
+    component_dialog: bool,
     canvas_menu: bool,
     axis_dialog: bool,
     popup: bool,
@@ -79,6 +85,9 @@ fn escape_action(cx: &EscapeContext) -> Option<EscapeAction> {
     [
         cx.tab_close_dialog.then_some(A::CancelTabClose),
         cx.workspace_dialog.then_some(A::CloseWorkspaceDialog),
+        cx.source_dialog.then_some(A::CloseSourceDialog),
+        cx.directive_dialog.then_some(A::CloseDirectiveDialog),
+        cx.component_dialog.then_some(A::CloseComponentDialog),
         cx.canvas_menu.then_some(A::CloseCanvasMenu),
         // A menu opened over the axis dialog closes before the dialog.
         cx.popup.then_some(A::LeaveToEgui),
@@ -124,6 +133,9 @@ impl FerroSchemUi {
         EscapeContext {
             tab_close_dialog: self.pending_tab_close.is_some(),
             workspace_dialog: self.workspace_ui.dialog.is_some(),
+            source_dialog: self.source_dialog.is_some(),
+            directive_dialog: self.directive_dialog.is_some(),
+            component_dialog: self.component_dialog.is_some(),
             canvas_menu: canvas && self.canvas_menu.is_some(),
             axis_dialog: workspace && self.front_axis_dialog().is_some(),
             popup,
@@ -193,6 +205,9 @@ impl FerroSchemUi {
         match action {
             EscapeAction::CancelTabClose => self.cancel_pending_tab_close(),
             EscapeAction::CloseWorkspaceDialog => self.workspace_ui.dialog = None,
+            EscapeAction::CloseSourceDialog => self.source_dialog = None,
+            EscapeAction::CloseDirectiveDialog => self.directive_dialog = None,
+            EscapeAction::CloseComponentDialog => self.component_dialog = None,
             EscapeAction::CloseCanvasMenu => self.canvas_menu = None,
             EscapeAction::CloseAxisDialog => self.close_front_axis_dialog(),
             EscapeAction::ClosePicker => self.close_component_picker(),

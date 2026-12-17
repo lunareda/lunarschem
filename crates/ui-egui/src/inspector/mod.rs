@@ -3,7 +3,9 @@
 //! property editing (`sch.prop.set`/`remove`) and instance transforms (`rotate`/`flip`/`delete`).
 
 pub(crate) mod behavioral;
+pub(crate) mod component_dialog;
 pub(crate) mod source;
+pub(crate) mod source_dialog;
 pub(crate) mod symbol;
 
 use egui::{Align, Layout, TextEdit};
@@ -24,7 +26,7 @@ pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
     header_actions: |_, _, _| {},
     body: |cx, ui, frame| {
         cx.sync_inspector_drafts();
-        show_inspector_body(cx, ui, frame.theme, frame.layout);
+        show_inspector_body(cx, ui, frame.theme, frame.layout, frame.width);
     },
 };
 
@@ -33,6 +35,7 @@ fn show_inspector_body(
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
+    panel_width: f32,
 ) {
     if let Some(net) = ui_state.inspected_net.clone() {
         let mut probe_clicked = false;
@@ -110,22 +113,17 @@ fn show_inspector_body(
                     .iter()
                     .map(|(k, v)| (k.to_owned(), v.to_owned()))
                     .collect();
-                let (probe_actions, is_vsource, is_isource, uses_generic_model) = {
+                let (probe_actions, is_vsource, is_isource, is_directive, uses_generic_model) = {
                     let resolver = ui_state.session.resolver();
                     let sym = inst
                         .embedded_symbol
                         .as_ref()
                         .or_else(|| resolver.resolve_symbol(&inst.symbol));
-                    let is_vsource = symbol.ends_with("vsource.sym")
-                        || symbol.ends_with("vsource.fsym")
-                        || sym
-                            .and_then(|s| s.props.get("type"))
-                            .is_some_and(|t| t.trim().eq_ignore_ascii_case("vsource"));
-                    let is_isource = symbol.ends_with("isource.sym")
-                        || symbol.ends_with("isource.fsym")
-                        || sym
-                            .and_then(|s| s.props.get("type"))
-                            .is_some_and(|t| t.trim().eq_ignore_ascii_case("isource"));
+                    let src_kind = crate::sim::analysis::is_source_instance(inst, &resolver);
+                    let is_vsource = src_kind == Some(false);
+                    let is_isource = src_kind == Some(true);
+                    let is_directive =
+                        crate::sim::analysis::is_netlist_command_instance(inst, &resolver);
                     let has_card = inst.props.get("device_model").is_some()
                         || inst.props.get("spice_sym_def").is_some()
                         || sym.is_some_and(|s| {
@@ -162,7 +160,13 @@ fn show_inspector_body(
                     } else {
                         None
                     };
-                    (probe, is_vsource, is_isource, uses_generic_model)
+                    (
+                        probe,
+                        is_vsource,
+                        is_isource,
+                        is_directive,
+                        uses_generic_model,
+                    )
                 };
 
                 ui.label(panel_title_accent("Instance", theme.accent));
@@ -284,23 +288,46 @@ fn show_inspector_body(
 
                 let target = json!({ "kind": "instance", "index": idx });
                 if is_vsource || is_isource {
-                    let cur_val = prop_pairs
-                        .iter()
-                        .find(|(k, _)| k == "value")
-                        .map(|(_, v)| v.as_str())
-                        .unwrap_or("");
-                    source::show_source_editor(
-                        ui_state,
-                        ui,
-                        theme,
-                        layout,
-                        source::SourceEditorTarget {
-                            instance_idx: idx,
-                            target: &target,
-                            current_value: cur_val,
-                            is_current_source: is_isource && !is_vsource,
-                        },
-                    );
+                    ui.horizontal_wrapped(|ui| {
+                        let btn = ui.small_button("Configure Source...");
+                        layout.register_rect("inspector.action.configure_source", btn.rect);
+                        if btn.clicked() {
+                            ui_state.open_source_dialog(idx);
+                        }
+                    });
+                    if !ui_state.double_click_popup_editor {
+                        let cur_val = prop_pairs
+                            .iter()
+                            .find(|(k, _)| k == "value")
+                            .map(|(_, v)| v.as_str())
+                            .unwrap_or("");
+                        source::show_source_editor(
+                            ui_state,
+                            ui,
+                            theme,
+                            layout,
+                            source::SourceEditorTarget {
+                                instance_idx: idx,
+                                target: &target,
+                                current_value: cur_val,
+                                is_current_source: is_isource && !is_vsource,
+                                panel_width,
+                            },
+                        );
+                    }
+                } else if is_directive {
+                    ui.horizontal_wrapped(|ui| {
+                        let edit_btn = ui.small_button("Edit SPICE Directive... [S]");
+                        layout.register_rect("inspector.action.edit_directive", edit_btn.rect);
+                        if edit_btn.clicked() {
+                            ui_state.open_directive_dialog(Some(idx));
+                        }
+                        let run_btn = ui.small_button("Run [F5]");
+                        layout.register_rect("inspector.action.run_sim", run_btn.rect);
+                        if run_btn.clicked() {
+                            ui_state.trigger_run_sim_interactive();
+                        }
+                    });
                 }
                 if uses_generic_model {
                     ui.add(
@@ -320,7 +347,15 @@ fn show_inspector_body(
                     &symbol,
                     &prop_pairs,
                 );
-                show_editable_properties(ui_state, ui, theme, layout, target, &prop_pairs);
+                show_editable_properties(
+                    ui_state,
+                    ui,
+                    theme,
+                    layout,
+                    target,
+                    &prop_pairs,
+                    panel_width,
+                );
             }
         }
         Document::Schematic(sch) if sel.wires.len() == 1 => {
@@ -357,7 +392,15 @@ fn show_inspector_body(
                 }
 
                 let target = json!({ "kind": "wire", "index": idx });
-                show_editable_properties(ui_state, ui, theme, layout, target, &prop_pairs);
+                show_editable_properties(
+                    ui_state,
+                    ui,
+                    theme,
+                    layout,
+                    target,
+                    &prop_pairs,
+                    panel_width,
+                );
             }
         }
         Document::Symbol(_) if sel.pins.len() == 1 => {
@@ -487,9 +530,16 @@ pub(crate) fn show_editable_properties(
     layout: &mut ShellLayoutSnapshot,
     target: Value,
     prop_pairs: &[(String, String)],
+    panel_width: f32,
 ) {
     ui.separator();
     ui.label(section_heading("Properties", theme));
+
+    let inner_w = ui.available_width().min(panel_width).max(120.0);
+    let margin_x =
+        f32::from(crate::style::INPUT_MARGIN.left + crate::style::INPUT_MARGIN.right) + 4.0;
+    let spacing_x = ui.spacing().item_spacing.x;
+    let trash_reserve = ui.spacing().interact_size.y.max(22.0) + spacing_x + 4.0;
 
     let mut commit_prop: Option<(String, String)> = None;
     let mut remove_prop: Option<String> = None;
@@ -510,6 +560,7 @@ pub(crate) fn show_editable_properties(
 
         let resp = if long_field {
             ui.horizontal(|ui| {
+                ui.set_max_width(inner_w);
                 ui.label(format!("{key} ="));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if icon_button(ui, IconId::Trash, "Remove property", theme.text_muted, true)
@@ -519,7 +570,8 @@ pub(crate) fn show_editable_properties(
                     }
                 });
             });
-            let approx_chars_per_line = ((ui.available_width() - 16.0) / 7.5).max(18.0) as usize;
+            let edit_w = (inner_w - margin_x).max(80.0);
+            let approx_chars_per_line = (edit_w / 7.5).max(18.0) as usize;
             let visual_lines = (draft.len() / approx_chars_per_line + 1)
                 .max(draft.lines().count().max(1))
                 .clamp(1, 5) as u8;
@@ -531,13 +583,15 @@ pub(crate) fn show_editable_properties(
             let edit = TextEdit::multiline(draft)
                 .margin(crate::style::INPUT_MARGIN)
                 .desired_rows(usize::from(rows))
-                .desired_width(f32::INFINITY);
+                .desired_width(edit_w);
             ui.add(edit)
         } else {
             let mut row_resp: Option<egui::Response> = None;
             ui.horizontal(|ui| {
+                ui.set_max_width(inner_w);
                 let lbl = ui.label(format!("{key} ="));
-                let input_w = (ui.available_width() - lbl.rect.width().min(0.0) - 28.0).max(88.0);
+                let input_w =
+                    (inner_w - lbl.rect.width() - spacing_x - trash_reserve - margin_x).max(60.0);
                 let resp = ui.add(
                     TextEdit::singleline(draft)
                         .margin(crate::style::INPUT_MARGIN)
@@ -593,9 +647,10 @@ pub(crate) fn show_editable_properties(
 
     ui.add_space(4.0);
     ui.horizontal(|ui| {
-        let avail = (ui.available_width() - 32.0).max(120.0);
-        let key_w = (avail * 0.36).clamp(56.0, 92.0);
-        let val_w = (avail - key_w - 8.0).max(64.0);
+        ui.set_max_width(inner_w);
+        let avail = (inner_w - trash_reserve - 2.0 * spacing_x - 2.0 * margin_x).max(96.0);
+        let key_w = (avail * 0.36).clamp(48.0, 96.0);
+        let val_w = (avail - key_w).max(48.0);
         let key = ui.add(
             TextEdit::singleline(&mut ui_state.inspector_new_key)
                 .margin(crate::style::INPUT_MARGIN)

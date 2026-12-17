@@ -145,6 +145,14 @@ pub struct FerroSchemUi {
     pub inspector_new_key: String,
     pub inspector_new_value: String,
     pub(crate) source_editor_draft: Option<crate::inspector::source::SourceEditorDraft>,
+    /// Dedicated Source Setup popup dialog state (`vsource`/`isource`).
+    pub source_dialog: Option<crate::sim::analysis::SourceDialogState>,
+    /// Dedicated Simulation Command / SPICE Directive popup dialog state.
+    pub directive_dialog: Option<crate::sim::analysis::DirectiveDialogState>,
+    /// Dedicated generic Edit Component popup dialog state.
+    pub component_dialog: Option<crate::inspector::component_dialog::ComponentDialogState>,
+    /// Double-clicking a component, source, or directive opens a dedicated popup dialog instead of only Inspector.
+    pub double_click_popup_editor: bool,
     pub connectivity: Option<UiConnectivityCache>,
     pub selected_net: Option<String>,
     pub inspected_net: Option<UiNetDetails>,
@@ -349,6 +357,10 @@ impl FerroSchemUi {
             inspector_new_key: String::new(),
             inspector_new_value: String::new(),
             source_editor_draft: None,
+            source_dialog: None,
+            directive_dialog: None,
+            component_dialog: None,
+            double_click_popup_editor: true,
             connectivity: None,
             selected_net: None,
             inspected_net: None,

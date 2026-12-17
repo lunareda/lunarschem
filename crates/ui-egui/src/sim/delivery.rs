@@ -380,8 +380,35 @@ impl SimTab<'_> {
             obj.insert("append".to_owned(), json!(c.append));
             obj.insert("corner".to_owned(), json!(c.corner));
         }
+        let prev_x_bounds = self.session.sim_dataset().and_then(|ds| {
+            let plot = ds
+                .plots
+                .get(self.waveform_ui.active_plot_idx)
+                .or_else(|| ds.plots.last())?;
+            let xs = plot.x_values()?;
+            Some((*xs.first()?, *xs.last()?))
+        });
         if let Err(err) = self.session.execute("sim.load_raw", &params) {
             return self.fail(format!("failed to parse simulation output: {err}"));
+        }
+        let new_x_bounds = self.session.sim_dataset().and_then(|ds| {
+            let plot = ds
+                .plots
+                .get(self.waveform_ui.active_plot_idx)
+                .or_else(|| ds.plots.last())?;
+            let xs = plot.x_values()?;
+            Some((*xs.first()?, *xs.last()?))
+        });
+        let sweep_changed = match (prev_x_bounds, new_x_bounds) {
+            (Some((p0, p1)), Some((n0, n1))) => {
+                let tol = (p1 - p0).abs().max((n1 - n0).abs()).max(1e-18) * 1e-2;
+                (p0 - n0).abs() > tol || (p1 - n1).abs() > tol
+            }
+            _ => false,
+        };
+        if corner.as_ref().is_none_or(|c| !c.append) && sweep_changed {
+            self.waveform_ui.x_range = None;
+            self.waveform_ui.clear_history();
         }
         self.sim_ui.cached_op_rev = None;
         if let Some(ds) = self.session.sim_dataset() {

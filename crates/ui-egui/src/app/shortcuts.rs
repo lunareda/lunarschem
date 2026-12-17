@@ -204,6 +204,42 @@ impl FerroSchemUi {
             }
             return;
         }
+        if self.source_dialog.is_some() {
+            let keys = Presses::of(ctx);
+            if keys.any(Key::Escape) {
+                self.source_dialog = None;
+            } else if keys.unshifted(Key::Enter) {
+                self.dialog_enter = true;
+            }
+            return;
+        }
+        if let Some(dialog) = &self.directive_dialog {
+            let keys = Presses::of(ctx);
+            let free_tab = dialog.tab == crate::sim::analysis::DirectiveDialogTab::SpiceDirective;
+            if keys.any(Key::Escape) {
+                self.directive_dialog = None;
+            } else if free_tab {
+                if keys.command(Key::Enter) == Some(false) {
+                    self.dialog_enter = true;
+                }
+            } else if keys.unshifted(Key::Enter) {
+                self.dialog_enter = true;
+            }
+            return;
+        }
+        if let Some(dialog) = &self.component_dialog {
+            let keys = Presses::of(ctx);
+            if keys.any(Key::Escape) {
+                self.component_dialog = None;
+            } else if dialog.multiline_focused {
+                if keys.command(Key::Enter) == Some(false) {
+                    self.dialog_enter = true;
+                }
+            } else if keys.unshifted(Key::Enter) {
+                self.dialog_enter = true;
+            }
+            return;
+        }
         let panel_tab = self.active_panel_tab();
         if self.view == AppView::Workspace
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, Key::Backtick))
@@ -216,8 +252,19 @@ impl FerroSchemUi {
             self.press_escape(ctx);
             return;
         }
-        if keys.command(Key::P).is_some() {
-            self.toggle_quick_open();
+        match keys.command(Key::P) {
+            Some(false) => {
+                self.toggle_quick_open();
+                return;
+            }
+            Some(true) => {
+                self.toggle_command_palette();
+                return;
+            }
+            None => {}
+        }
+        if keys.command(Key::K).is_some() {
+            self.toggle_command_palette();
             return;
         }
         if ctx.wants_keyboard_input() {
@@ -334,10 +381,7 @@ impl FerroSchemUi {
                 }
             }
             if keys.plain(Key::F5) {
-                self.trigger_run_sim();
-            }
-            if keys.plain(Key::S) {
-                self.toggle_command_palette();
+                self.trigger_run_sim_interactive();
             }
             return;
         }
@@ -472,7 +516,7 @@ impl FerroSchemUi {
         let grid_coarser = keys.typed(Key::CloseBracket);
         let zoom_in = keys.plain(Key::Plus) || keys.plain(Key::Equals);
         let zoom_out = keys.plain(Key::Minus);
-        let search = keys.plain(Key::S);
+        let add_directive = is_schematic && (keys.plain(Key::S) || keys.plain(Key::Period));
         let add_comp = keys.plain(Key::A);
         let box_select = keys.plain(Key::B);
         let place = keys.plain(Key::I) && !keys.shifted(Key::I);
@@ -520,8 +564,8 @@ impl FerroSchemUi {
             }
         }
 
-        if search {
-            self.toggle_command_palette();
+        if add_directive {
+            self.open_directive_dialog(None);
         }
         if add_comp {
             self.open_component_picker();
@@ -549,7 +593,7 @@ impl FerroSchemUi {
             self.set_tool(ActiveTool::DrawText);
         }
         if run_sim {
-            self.trigger_run_sim();
+            self.trigger_run_sim_interactive();
         }
         if space {
             if self.active_tool == ActiveTool::Wire {

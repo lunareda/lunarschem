@@ -233,6 +233,9 @@ impl FerroSchemUi {
         let covered = self.pending_tab_close.is_some()
             || self.model_import.is_open()
             || self.workspace_ui.dialog.is_some()
+            || self.source_dialog.is_some()
+            || self.directive_dialog.is_some()
+            || self.component_dialog.is_some()
             || self.workspace_ui.trust_prompt.is_some()
             || self.command_palette_open
             || self.shortcuts_overlay_open
@@ -264,6 +267,9 @@ impl FerroSchemUi {
         show_close_prompt(self, ctx, &theme, &mut layout);
         crate::library::model_import_dialog::show_model_import(self, ctx, &theme, &mut layout);
         crate::workspace::dialogs::show_workspace_dialog(self, ctx, &theme, &mut layout);
+        crate::inspector::source_dialog::show_source_dialog(self, ctx, &theme, &mut layout);
+        crate::sim::directive_dialog::show_directive_dialog(self, ctx, &theme, &mut layout);
+        crate::inspector::component_dialog::show_component_dialog(self, ctx, &theme, &mut layout);
         crate::home::workspace::show_trust_prompt(self, ctx, &theme, &mut layout);
         if std::mem::take(&mut self.suppress_tab_focus) {
             ctx.memory_mut(|m| {
@@ -501,7 +507,7 @@ impl FerroSchemUi {
             self.canvas_menu = Some(menu);
         }
         if canvas_out.show_properties {
-            self.open_panel(PanelId::Inspector);
+            self.open_properties_for_selection();
         }
         if let Some(probe_req) = canvas_out.probe_request {
             self.handle_probe_request(probe_req);

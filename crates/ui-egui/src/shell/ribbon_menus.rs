@@ -8,10 +8,8 @@ use egui::{Align, Layout, Rect, RichText, Sense, Ui, Vec2};
 use crate::app::FerroSchemUi;
 use crate::app::types::{ShellLayoutSnapshot, ToolMenu, WaveformViewMode, format_grid_spacing};
 use crate::components::panel::{PanelId, PlacementSwitcher, spec as panel_spec};
-use crate::components::select::Select;
 use crate::shell::tool_actions::{enabled, label, run, selected, toggles};
 use crate::shell::tools::{TOOLS, Tool, menu_tools};
-use crate::sim::panel::{ALL_ANALYSIS_MODES, analysis_mode_label};
 use crate::style::icons::{IconId, icon_button, paint_icon};
 use crate::style::theme::UiTheme;
 
@@ -170,19 +168,6 @@ fn simulate_rows(
     layout: &mut ShellLayoutSnapshot,
 ) {
     ui.separator();
-    ui_state.sync_sim_drafts_from_session();
-    ui.horizontal(|ui| {
-        ui.label(RichText::new("Analysis").color(theme.text_muted));
-        let prev = ui_state.sim_ui.mode;
-        let mode = Select::new("ribbon_sim_mode", &mut ui_state.sim_ui.mode)
-            .options(ALL_ANALYSIS_MODES.map(|m| (m, analysis_mode_label(m))))
-            .width(110.0)
-            .show(ui);
-        if ui_state.sim_ui.mode != prev {
-            let _ = ui_state.apply_sim_config_drafts();
-        }
-        layout.register_rect("ribbon.sim.mode", mode.response.rect);
-    });
     let unread = ui_state.waveform_ui.unread_probes;
     let heading = if unread > 0 {
         format!("Waveforms (+{unread})")

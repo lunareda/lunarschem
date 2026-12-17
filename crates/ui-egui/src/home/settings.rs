@@ -101,7 +101,15 @@ pub(crate) fn shortcut_categories() -> Vec<(&'static str, Vec<(String, &'static 
         (
             "Simulation, Scripting & Search",
             vec![
-                ("S".to_owned(), "Open Search commands palette"),
+                (
+                    "S / .".to_owned(),
+                    "Add / Edit SPICE Directive or Simulation Command",
+                ),
+                ("F5".to_owned(), "Run simulation"),
+                (
+                    format!("{mod_key}K / {shift_mod}P"),
+                    "Open Search commands palette",
+                ),
                 (
                     "Ctrl+`".to_owned(),
                     "Toggle floating Script Console (Lua / Tcl / Python)",

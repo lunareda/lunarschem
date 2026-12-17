@@ -291,7 +291,7 @@ fn show_menu_row(
     ui.separator();
     let search = UiButton::new()
         .icon(IconId::Search)
-        .tooltip("Search commands [S]")
+        .tooltip("Search commands [Ctrl/Cmd+K]")
         .selected(ui_state.command_palette_open)
         .show(ui, theme);
     if search.clicked() {

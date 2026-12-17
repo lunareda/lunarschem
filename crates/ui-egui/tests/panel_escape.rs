@@ -153,9 +153,8 @@ fn a_menu_takes_the_press_and_nothing_else_happens() -> Result<(), String> {
 fn a_popup_on_screen_takes_the_press() -> Result<(), String> {
     let mut h = Harness::new();
     h.app.set_tool(ActiveTool::Wire);
-    h.app.toolbar_menu.open = Some(ferroschem_ui_egui::ToolMenu::Simulate);
     h.idle(5);
-    h.click("ribbon.sim.mode")?;
+    h.click("top.theme")?;
     assert!(h.ctx.memory(|m| m.any_popup_open()));
     esc(&mut h);
     assert!(!h.ctx.memory(|m| m.any_popup_open()));
@@ -167,11 +166,28 @@ fn a_popup_on_screen_takes_the_press() -> Result<(), String> {
 fn a_popup_left_behind_does_not_swallow_the_press() -> Result<(), String> {
     let mut h = Harness::new();
     h.app.set_tool(ActiveTool::Wire);
-    h.app.toolbar_menu.open = Some(ferroschem_ui_egui::ToolMenu::Simulate);
+    h.app.double_click_popup_editor = false;
+    let vsrc_idx = h
+        .app
+        .session
+        .document
+        .as_schematic()
+        .and_then(|s| {
+            s.instances
+                .iter()
+                .position(|i| i.symbol.to_ascii_lowercase().contains("vsource"))
+        })
+        .ok_or("no vsource in default schematic")?;
+    let _ = h
+        .app
+        .session
+        .execute("sel.set", &serde_json::json!({ "instances": [vsrc_idx] }));
+    h.app.sync_from_revision();
+    h.open(PanelId::Inspector, PanelPlacement::Floating);
     h.idle(5);
-    h.click("ribbon.sim.mode")?;
-    // The menu goes away and leaves the list's popup behind.
-    h.app.toolbar_menu.open = None;
+    h.click("inspector.source.kind")?;
+    // The card collapses and leaves the Select list's popup behind.
+    h.app.set_panel_collapsed(PanelId::Inspector, true);
     h.idle(5);
     assert!(
         h.ctx.memory(|m| m.any_popup_open()),

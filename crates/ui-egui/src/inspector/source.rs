@@ -539,35 +539,39 @@ pub(crate) struct SourceEditorTarget<'a> {
     pub(crate) target: &'a Value,
     pub(crate) current_value: &'a str,
     pub(crate) is_current_source: bool,
+    pub(crate) panel_width: f32,
 }
 
-/// Render the structured source configurator inside the Inspector for `vsource` or `isource`.
-pub(crate) fn show_source_editor(
-    ui_state: &mut FerroSchemUi,
+/// Outcome returned by [`show_source_spec_form`] (shared by Inspector and the popup dialog).
+#[derive(Debug, Default)]
+pub(crate) struct SourceFormOutcome {
+    pub(crate) commit_now: bool,
+    pub(crate) preset_value: Option<&'static str>,
+}
+
+/// Presentation options for [`show_source_spec_form`].
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SourceFormOptions {
+    pub(crate) is_current_source: bool,
+    pub(crate) max_width: f32,
+    pub(crate) inline_custom_hint: bool,
+}
+
+/// Reusable structured SPICE source waveform form (`vsource` or `isource`).
+pub(crate) fn show_source_spec_form(
     ui: &mut egui::Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
-    ctx: SourceEditorTarget<'_>,
-) {
-    let SourceEditorTarget {
-        instance_idx,
-        target,
-        current_value,
+    spec: &mut SourceSpec,
+    opts: SourceFormOptions,
+    id_salt: impl std::hash::Hash + Copy,
+) -> SourceFormOutcome {
+    let SourceFormOptions {
         is_current_source,
-    } = ctx;
-    let tab_id = ui_state.active_tab_id;
-    let needs_sync = ui_state.source_editor_draft.as_ref().is_none_or(|d| {
-        d.tab_id != tab_id || d.instance_idx != instance_idx || d.synced_raw != current_value
-    });
-    if needs_sync {
-        ui_state.source_editor_draft = Some(SourceEditorDraft {
-            tab_id,
-            instance_idx,
-            synced_raw: current_value.to_owned(),
-            spec: parse_source_value(current_value),
-        });
-    }
-
+        max_width,
+        inline_custom_hint,
+    } = opts;
+    let mut outcome = SourceFormOutcome::default();
     let unit = if is_current_source { "A" } else { "V" };
     let presets: &[(&str, &str, &str)] = if is_current_source {
         &[
@@ -587,10 +591,6 @@ pub(crate) fn show_source_editor(
         ]
     };
 
-    ui.separator();
-    ui.label(section_heading("Source Setup", theme));
-
-    let mut chosen_preset: Option<&'static str> = None;
     ui.horizontal_wrapped(|ui| {
         let prefix = if is_current_source {
             "isource"
@@ -600,33 +600,28 @@ pub(crate) fn show_source_editor(
         for &(slug, label, value) in presets {
             let btn = ui.small_button(label).on_hover_text(value);
             if btn.clicked() {
-                chosen_preset = Some(value);
+                outcome.preset_value = Some(value);
             }
             layout.register_rect(format!("inspector.{prefix}.preset.{slug}"), btn.rect);
         }
     });
-    if let Some(val) = chosen_preset {
-        apply_source_value(ui_state, target, instance_idx, val.to_owned());
-        return;
+    if outcome.preset_value.is_some() {
+        return outcome;
     }
 
-    let Some(mut draft) = ui_state.source_editor_draft.clone() else {
-        return;
-    };
-    let mut commit_now = false;
-    let mut kind = draft.spec.kind;
-
+    let inner_w = ui.available_width().min(max_width).max(120.0);
+    let mut kind = spec.kind;
     ui.add_space(4.0);
-    let combo_w = ui.available_width().clamp(140.0, 290.0);
-    let mut select = Select::new(("source_kind", tab_id, instance_idx), &mut kind).width(combo_w);
+    let combo_w = inner_w.clamp(140.0, 320.0);
+    let mut select = Select::new(("source_kind", id_salt), &mut kind).width(combo_w);
     for option in SourceKind::ALL {
         select = select.option(option, option.label());
     }
     let kind_resp = select.show(ui);
     layout.register_rect("inspector.source.kind", kind_resp.response.rect);
     if kind_resp.changed {
-        if kind == SourceKind::Pwl && draft.spec.pwl.is_empty() {
-            draft.spec.pwl = vec![
+        if kind == SourceKind::Pwl && spec.pwl.is_empty() {
+            spec.pwl = vec![
                 ("0".to_owned(), "0".to_owned()),
                 (
                     "10n".to_owned(),
@@ -634,44 +629,46 @@ pub(crate) fn show_source_editor(
                 ),
             ];
         }
-        if kind == SourceKind::Custom && draft.spec.custom_raw.is_empty() {
-            draft.spec.custom_raw = format_source_value(&draft.spec);
+        if kind == SourceKind::Custom && spec.custom_raw.is_empty() {
+            spec.custom_raw = format_source_value(spec);
         }
-        draft.spec.kind = kind;
+        spec.kind = kind;
         if kind != SourceKind::Custom {
-            commit_now = true;
+            outcome.commit_now = true;
         }
     }
 
     ui.add_space(4.0);
-    if draft.spec.kind != SourceKind::Custom {
+    if spec.kind != SourceKind::Custom {
         let mut fields_committed = false;
         fields_committed |= source_param_grid(
             ui,
             theme,
+            inner_w,
             "DC / AC Bias",
             &mut [
                 (
                     &format!("DC Value ({unit})"),
-                    &mut draft.spec.dc,
-                    if draft.spec.kind == SourceKind::Dc {
+                    &mut spec.dc,
+                    if spec.kind == SourceKind::Dc {
                         "0"
                     } else {
                         "(optional)"
                     },
                 ),
-                ("AC Mag", &mut draft.spec.ac_mag, "(none)"),
-                ("AC Phase (°)", &mut draft.spec.ac_phase, "0"),
+                ("AC Mag", &mut spec.ac_mag, "(none)"),
+                ("AC Phase (°)", &mut spec.ac_phase, "0"),
             ],
         );
 
-        match draft.spec.kind {
+        match spec.kind {
             SourceKind::Dc => {}
             SourceKind::Pulse => {
-                let p = &mut draft.spec.pulse;
+                let p = &mut spec.pulse;
                 fields_committed |= source_param_grid(
                     ui,
                     theme,
+                    inner_w,
                     "PULSE Parameters",
                     &mut [
                         (&format!("Initial ({unit})"), &mut p.initial, "0"),
@@ -686,10 +683,11 @@ pub(crate) fn show_source_editor(
                 );
             }
             SourceKind::Sine => {
-                let s = &mut draft.spec.sine;
+                let s = &mut spec.sine;
                 fields_committed |= source_param_grid(
                     ui,
                     theme,
+                    inner_w,
                     "SINE Parameters",
                     &mut [
                         (&format!("Offset ({unit})"), &mut s.offset, "0"),
@@ -702,10 +700,11 @@ pub(crate) fn show_source_editor(
                 );
             }
             SourceKind::Exp => {
-                let e = &mut draft.spec.exp;
+                let e = &mut spec.exp;
                 fields_committed |= source_param_grid(
                     ui,
                     theme,
+                    inner_w,
                     "EXP Parameters",
                     &mut [
                         (&format!("Initial ({unit})"), &mut e.v1, "0"),
@@ -720,10 +719,14 @@ pub(crate) fn show_source_editor(
             SourceKind::Pwl => {
                 ui.label(muted_caption("PWL (Time, Value) Pairs", theme));
                 let mut remove_row: Option<usize> = None;
-                let can_remove_pwl = draft.spec.pwl.len() > 1;
-                let pair_w = ((ui.available_width() - 36.0) / 2.0).max(52.0);
-                for (i, (t, v)) in draft.spec.pwl.iter_mut().enumerate() {
+                let can_remove_pwl = spec.pwl.len() > 1;
+                let margin_x =
+                    f32::from(crate::style::INPUT_MARGIN.left + crate::style::INPUT_MARGIN.right)
+                        + 4.0;
+                let pair_w = ((inner_w - 44.0 - 2.0 * margin_x) / 2.0).max(48.0);
+                for (i, (t, v)) in spec.pwl.iter_mut().enumerate() {
                     ui.horizontal(|ui| {
+                        ui.set_max_width(inner_w);
                         let r0 = ui.add(
                             TextEdit::singleline(t)
                                 .margin(crate::style::INPUT_MARGIN)
@@ -754,18 +757,19 @@ pub(crate) fn show_source_editor(
                     });
                 }
                 if let Some(rm) = remove_row {
-                    draft.spec.pwl.remove(rm);
+                    spec.pwl.remove(rm);
                     fields_committed = true;
                 }
                 if ui.small_button("+ Add Point").clicked() {
-                    draft.spec.pwl.push((String::new(), String::new()));
+                    spec.pwl.push((String::new(), String::new()));
                 }
             }
             SourceKind::Sffm => {
-                let s = &mut draft.spec.sffm;
+                let s = &mut spec.sffm;
                 fields_committed |= source_param_grid(
                     ui,
                     theme,
+                    inner_w,
                     "SFFM Parameters",
                     &mut [
                         (&format!("Offset ({unit})"), &mut s.offset, "0"),
@@ -778,15 +782,25 @@ pub(crate) fn show_source_editor(
             }
             SourceKind::Custom => {}
         }
-        commit_now |= fields_committed;
-    } else {
+        outcome.commit_now |= fields_committed;
+    } else if inline_custom_hint {
         ui.label(muted_caption(
             "Edit expression directly in Properties below.",
             theme,
         ));
+    } else {
+        let margin_x =
+            f32::from(crate::style::INPUT_MARGIN.left + crate::style::INPUT_MARGIN.right) + 4.0;
+        ui.label(muted_caption("Custom SPICE value expression:", theme));
+        ui.add(
+            TextEdit::multiline(&mut spec.custom_raw)
+                .margin(crate::style::INPUT_MARGIN)
+                .desired_rows(2)
+                .desired_width((inner_w - margin_x).max(80.0)),
+        );
     }
 
-    let formatted = format_source_value(&draft.spec);
+    let formatted = format_source_value(spec);
     if !formatted.is_empty() {
         ui.add(
             egui::Label::new(
@@ -798,7 +812,61 @@ pub(crate) fn show_source_editor(
             .wrap(),
         );
     }
+    outcome
+}
 
+/// Render the structured source configurator inside the Inspector for `vsource` or `isource`.
+pub(crate) fn show_source_editor(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut egui::Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+    ctx: SourceEditorTarget<'_>,
+) {
+    let SourceEditorTarget {
+        instance_idx,
+        target,
+        current_value,
+        is_current_source,
+        panel_width,
+    } = ctx;
+    let tab_id = ui_state.active_tab_id;
+    let needs_sync = ui_state.source_editor_draft.as_ref().is_none_or(|d| {
+        d.tab_id != tab_id || d.instance_idx != instance_idx || d.synced_raw != current_value
+    });
+    if needs_sync {
+        ui_state.source_editor_draft = Some(SourceEditorDraft {
+            tab_id,
+            instance_idx,
+            synced_raw: current_value.to_owned(),
+            spec: parse_source_value(current_value),
+        });
+    }
+
+    ui.separator();
+    ui.label(section_heading("Source Setup", theme));
+    let Some(mut draft) = ui_state.source_editor_draft.clone() else {
+        return;
+    };
+    let outcome = show_source_spec_form(
+        ui,
+        theme,
+        layout,
+        &mut draft.spec,
+        SourceFormOptions {
+            is_current_source,
+            max_width: panel_width,
+            inline_custom_hint: true,
+        },
+        (tab_id, instance_idx),
+    );
+    if let Some(val) = outcome.preset_value {
+        apply_source_value(ui_state, target, instance_idx, val.to_owned());
+        return;
+    }
+
+    let mut commit_now = outcome.commit_now;
+    let formatted = format_source_value(&draft.spec);
     let dirty = formatted != current_value && draft.spec.kind != SourceKind::Custom;
     if dirty {
         let apply = ui.small_button("Apply Source Settings");
@@ -848,12 +916,13 @@ fn check_field_commit(ui: &egui::Ui, resp: &egui::Response) -> bool {
 fn source_param_grid(
     ui: &mut egui::Ui,
     theme: &UiTheme,
+    max_width: f32,
     heading: &str,
     fields: &mut [(&str, &mut String, &str)],
 ) -> bool {
     let mut committed = false;
     ui.label(muted_caption(heading, theme));
-    let avail = ui.available_width();
+    let avail = ui.available_width().min(max_width);
     let cols = if avail >= 230.0 { 2 } else { 1 };
     let gap = ui.spacing().item_spacing.x.max(6.0);
     let col_w = ((avail - gap * (cols as f32 - 1.0)) / cols as f32).max(88.0);
