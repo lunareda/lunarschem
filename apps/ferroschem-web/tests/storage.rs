@@ -804,3 +804,32 @@ fn a_saved_chat_is_one_record_and_survives_a_reload() -> Result<(), String> {
     assert!(!backend.snapshot().contains_key(&chat_storage_key(id)));
     Ok(())
 }
+
+#[test]
+fn fresh_web_boot_starts_on_home_with_blank_tab_and_honors_startup_view_pref() {
+    use ferroschem_ui_egui::StartupView;
+    use ferroschem_web::storage::PersistedPreferences;
+
+    let backend = MemoryStorageBackend::new();
+    let mut storage = WebStorageHost::with_backend(Box::new(backend.clone()));
+    let mut file_host = WebFileIoHost::new();
+    let mut lib_host = WebLibraryHost::new();
+    let mut ui = FerroSchemUi::new_on_home();
+    storage.request_bootstrap(&ui);
+    let _ = storage.pump_events(&mut ui, &mut file_host, &mut lib_host);
+    assert_eq!(ui.view, AppView::Home);
+    assert!(ui.is_active_blank());
+    assert!(ui.recent_docs.is_empty());
+
+    let mut prefs = PersistedPreferences::default();
+    prefs.startup_layout.view = StartupView::BlankCanvas;
+    if let Ok(raw) = serde_json::to_string(&prefs) {
+        backend.insert_raw(KEY_PREFS, raw);
+    }
+    let mut storage2 = WebStorageHost::with_backend(Box::new(backend));
+    let mut ui2 = FerroSchemUi::new_on_home();
+    storage2.request_bootstrap(&ui2);
+    let _ = storage2.pump_events(&mut ui2, &mut file_host, &mut lib_host);
+    assert_eq!(ui2.view, AppView::Workspace);
+    assert!(ui2.is_active_blank());
+}

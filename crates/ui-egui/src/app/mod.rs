@@ -280,7 +280,9 @@ impl Default for FerroSchemUi {
 }
 
 impl FerroSchemUi {
-    /// Construct a viewer initialized with the first curated built-in sample in Workspace view.
+    /// Construct a viewer initialized with the first curated built-in sample in Workspace view
+    /// (used by headless canvas, editing, and simulation tests). Host apps launch with
+    /// [`Self::new_on_home`] or [`Self::new_blank`].
     #[must_use]
     pub fn new() -> Self {
         let mut ui = Self::empty();
@@ -290,10 +292,20 @@ impl FerroSchemUi {
         ui
     }
 
-    /// Construct a viewer starting on the Start/Home gallery page.
+    /// Construct a viewer initialized with a clean blank `Untitled.fsch` tab in Workspace view.
+    #[must_use]
+    pub fn new_blank() -> Self {
+        let mut ui = Self::empty();
+        ui.new_schematic();
+        ui.saved_entry = ui.session.history().current_id();
+        ui.view = AppView::Workspace;
+        ui
+    }
+
+    /// Construct a viewer starting on the Start/Home gallery page with a clean blank tab.
     #[must_use]
     pub fn new_on_home() -> Self {
-        let mut ui = Self::new();
+        let mut ui = Self::new_blank();
         ui.view = AppView::Home;
         ui
     }
@@ -563,7 +575,9 @@ impl FerroSchemUi {
         self.sync_from_revision();
         self.pending_fit = true;
         self.refit_on_viewport_change = true;
-        self.record_recent(name, name);
+        if name != "Untitled.fsch" && name != "Untitled.fsym" {
+            self.record_recent(name, name);
+        }
         Ok(())
     }
 

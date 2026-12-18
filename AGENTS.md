@@ -15,9 +15,8 @@ FerroSchem is an independent project, not affiliated with or endorsed by xschem 
 2. **Check the Developer Profile** in `plan/STATUS.md`. If it is missing or unset, **ask the
    developer** about their experience level with (a) Rust and (b) Schematic Capture / EDA tools
    before writing code, and record their answer in `plan/STATUS.md`.
-3. **At the end of every Teaching Phase / task:** Update `plan/STATUS.md` with what was just
-   completed, what concepts were added to `docs/`, and the exact next slice so a new session can
-   resume at any moment with zero lost context.
+3. **At the end of every phase / task:** Update `plan/STATUS.md` with what was just
+   completed and the exact next slice so a new session can resume at any moment with zero lost context.
 4. Decisions live in `plan/adr/`. Add a new ADR for any decision that changes them.
 
 ## Git & Version Control (No Auto-Commit)
@@ -26,32 +25,22 @@ FerroSchem is an independent project, not affiliated with or endorsed by xschem 
 - **No minor commits:** group related changes into one meaningful commit per finished item or
   phase step, rather than many small fixups. Never squash or rewrite history that is already pushed.
 - You may run read-only git commands (`git status`, `git diff`, `git log`) freely to inspect state.
-- When a teaching phase or slice is complete and checks pass, leave the changes in the working tree
+- When a phase or slice is complete and checks pass, leave the changes in the working tree
   and ask the user if they would like to commit (or let them commit themselves).
 
-## Teaching-First Development (No Black Boxes)
-Developers on this project (including the lead author) may be learning Rust and schematic capture
-concepts while building FerroSchem. **Never dump large black-box implementations.**
-- **Work in Teaching Phases** for every task:
-  1. **Concept & Mental Model:** Briefly explain the EDA/xschem concept we are tackling and the
-     Rust pattern we will use to model it (and *why*).
-  2. **Small, Idiomatic Code Slice:** Write one small, self-contained, testable slice of code with
-     clear doc-comments explaining non-obvious Rust syntax or domain rules.
-  3. **Walkthrough & Check-in:** Walk through the key lines, update the living handbook in `docs/`,
-     and pause to let the developer review or ask questions before moving to the next slice.
+## Development Style (Direct Cohesive Execution)
+Teaching Phases (stopping after every micro-slice to explain concepts and update `docs/` incrementally)
+are **deprecated and turned off** across all sessions. Work in cohesive end-to-end phases without
+micro-slice pauses while keeping strict code quality, tests, and `xtask` checks.
 - **Right-sized files and modules (no monoliths, no micro-fragmentation).** Keep each source file
   focused on one cohesive responsibility (aim for roughly 150–650 lines including tests; treat
   >700 lines as a signal to split along natural domain boundaries such as `parser.rs` /
   `writer.rs`). Avoid both extremes: do not combine distinct concerns into 1,000+ line files that
   are hard for humans and agents to navigate, and do not scatter a single concept across many tiny
   files.
-- **`docs/` is a first-class deliverable.** Maintain `docs/` so any newcomer reading `docs/README.md`
-  can learn:
-  - `docs/01-eda-and-xschem/` — schematic capture, symbols, pins, wires, nets, netlisting, xschem format.
-  - `docs/02-rust-for-ferroschem/` — Rust concepts taught directly through FerroSchem's own code.
-  - `docs/03-architecture/` — layering, command engine, AI safety, rendering.
-  - Link to repo files with relative paths (`../../Cargo.toml`), never absolute `file:///` links,
-    so the links work in any clone and on the web.
+- **`docs/` is frozen for separate consolidation.** Do not update `docs/` per slice unless
+  explicitly asked. Any links in `docs/` must use relative paths (`../../Cargo.toml`), never
+  absolute `file:///` links, so they work in any clone and on the web.
 
 ## Reference material (`reference/`, gitignored, never committed)
 - `reference/xschem` (GPL-2.0-or-later): **may be read and ported** (file formats, netlisting,

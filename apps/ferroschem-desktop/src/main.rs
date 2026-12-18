@@ -154,11 +154,7 @@ impl DesktopApp {
     }
 
     fn from_cli_with_prefs(args: &DesktopCliArgs, prefs_path: Option<PathBuf>) -> Self {
-        let mut ui = if args.start_home && args.file.is_none() {
-            FerroSchemUi::new_on_home()
-        } else {
-            FerroSchemUi::new()
-        };
+        let mut ui = FerroSchemUi::new_on_home();
         ui.clock = unix_now;
         if let Some(path) = prefs_path.as_deref()
             && let Some(loaded) = DesktopPreferences::load_from_path(path)
@@ -166,6 +162,9 @@ impl DesktopApp {
             loaded.apply_to_ui(&mut ui);
         }
         ui.apply_startup_layout();
+        if !args.start_home {
+            ui.apply_startup_view();
+        }
         platform_io::workspace_files::apply_tool_overrides(&ui);
         let prefs_saver = PrefsSaver::new(DesktopPreferences::from_ui(&ui));
         let library_provider = Arc::new(NativeLibraryProvider::discover(&args.lib_dirs));

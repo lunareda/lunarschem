@@ -72,7 +72,7 @@ mod wasm_entry {
             hosts.set_context(ctx.clone());
             let before_unload = BeforeUnloadGuard::install();
             let online_guard = OnlineStatusGuard::install(ctx.clone());
-            let mut ui = FerroSchemUi::new();
+            let mut ui = FerroSchemUi::new_on_home();
             ui.clock = || (js_sys::Date::now() / 1000.0) as u64;
             ui.enable_web_sim();
             // A phone or tablet starts with touch sizes, before its first touch.

@@ -11,8 +11,8 @@ here; this file restates its rules briefly and adds a map of the code. Keep the 
    `plan/ui-components-plan.md`.
 2. If the Developer Profile in `plan/STATUS.md` is missing, ask the developer how much they know
    of Rust and of schematic capture before writing code, and record the answer there.
-3. At the end of every phase or task, update `plan/STATUS.md` (what was done, what went into
-   `docs/`, the exact next slice) so a new session can resume with no lost context.
+3. At the end of every phase or task, update `plan/STATUS.md` (what was done, the exact next
+   slice) so a new session can resume with no lost context.
 4. Decisions live in `plan/adr/`. Add an ADR for any decision that changes them.
 
 ## Git
@@ -35,12 +35,11 @@ ngspice, Magic, KLayout, Netgen, OpenVAF, KiCad, EDIF, Gruvbox). The brand check
 names, not every one, so read what you write too. Only a line holding an xschem file format key
 that happens to be a product name may carry `// brand-check: allow (xschem format key)`.
 
-## Teaching first
-Developers here may be learning Rust and schematic capture. No large black-box drops: work in
-phases (concept and Rust pattern, one small tested slice with doc comments, walkthrough and an
-update to `docs/`). `docs/` is a deliverable: `01-eda-and-xschem/`, `02-rust-for-ferroschem/`,
-`03-architecture/`, indexed in `docs/README.md`. Link repo files with relative paths, never `file:///`. Keep files roughly 150-650 lines including tests;
-split along domain lines past 700, and do not scatter one concept over many tiny files.
+## Development style
+Teaching Phases are deprecated. Work cohesively end-to-end without per-slice pauses; `docs/` is
+frozen for a separate consolidation pass (link repo files with relative paths, never `file:///`).
+Keep files roughly 150-650 lines including tests; split along domain lines past 700, and do not
+scatter one concept over many tiny files.
 
 ## What FerroSchem is
 A pure-Rust, xschem-compatible schematic capture and netlisting app: native `.fsch`/`.fsym`

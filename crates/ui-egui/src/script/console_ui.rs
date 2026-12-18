@@ -161,9 +161,20 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
         );
         ui.fonts(|f| f.layout_job(job))
     };
+    let hint_text = match active_lang {
+        ScriptLang::Lua => {
+            format!(
+                "-- Write Lua here, or pick a template from Snippets... ({mod_key}Enter to run)"
+            )
+        }
+        ScriptLang::Tcl => {
+            format!("# Write Tcl here, or pick a template from Snippets... ({mod_key}Enter to run)")
+        }
+    };
     let editor = CodeView::new("script_console_editor_scroll", editor_font.clone())
         .height(editor_h)
         .wrap(true)
+        .hint_text(hint_text)
         .show_editable(
             ui,
             theme,

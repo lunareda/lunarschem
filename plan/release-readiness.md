@@ -2,23 +2,24 @@
 
 The one place for the release plan and its progress. Keep it current on `main`: when an item is
 done, mark it here in the same commit; `plan/STATUS.md` points here and does not repeat the list.
-Written 2026-12-14, brought up to date 2026-12-16 at `main` `fd3ba8d`. Every change follows
+Written 2026-12-14, brought up to date 2026-12-18 at `main` `fe8c1c9`. Every change follows
 `AGENTS.md` (grouped commits, the brand check before each commit, no merge into `main` without the
 owner's word).
 
 Estimates are in agent hours (owner, 2026-12-15): the time an agent works on the item, not counting
 the owner's decisions and hand checks.
 
-## Now (2026-12-16)
+## Now (2026-12-18)
 
-1. **The owner is hand testing the UI** and fixing what comes up, with improvements. That comes
-   first; the list below waits until the owner says to go on.
-2. **GitHub Actions is blocked.** The organisation is on the Free plan for private repositories,
+1. **Pre-release polish & first-impression overhaul (Phases 1–4):**
+   - **Phase 1 (Startup, Empty Canvas Quick-Start, & Script Console):** Launch on `Home -> Start` (Option B) with a clean blank tab and `On launch` preference (`Home page` / `Blank schematic`) instead of auto-loading `rc_lowpass.sch`; enhance the centered Empty Canvas Quick-Start Overlay (`Place part`, `Wire`, `Open examples`, `Open file...`, shortcut hints); clear default Script Console Lua/Tcl drafts with placeholder hints (keeping all templates in `Snippets`).
+   - **Phase 2 (Fundamentals, Starter Analog Models, & Tiered Examples):** Expand `fundamentals` (missing analog/IC primitives + XSPICE digital gates), expand clean-room datasheet-fitted `starter.lib` (~14 additional board-level parts) and show `starter` in `Home -> Libraries`, and build a curated ~16–20 example gallery (`Basic` / `Intermediate` / `Advanced` across `Analog` / `IC` / `Digital` / `Mixed-Signal` / `Symbol`) with automated CI verification.
+   - **Phase 3 (Desktop Bundled `ngspice 47` & Lazy-Loaded SKY130 Core Pack):** Bundle BSD-3-Clause `ngspice 47` (headless + XSPICE + OSDI) in Desktop installers (`Bundled` lowest-priority fallback layer in `ferroschem-toolpaths`, reversing ADR 0032 item 5), add optional `linux-arm64` and `windows-arm64` targets once public CI ARM runners are available, and add an opt-in, lazy-loaded, SHA-256-verified **SkyWater 130A (`sky130A`) Analog Core Pack** (official Apache-2.0 `xschem` symbols + BSIM4 models, CI-built from pinned `open_pdks`, hosted on GitHub Releases & GitHub Pages `/pdks/`, cached locally / `IndexedDB`, `$PDK_ROOT` takes precedence).
+   - **Phase 4 (Repo Hygiene & Release Finish):** Rewrite `README.md` for `0.1.0`, add `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, and issue templates; move `books/` into its own repository; keep `docs/` marked for a separate low-cost consolidation pass (or drop before public cut per Decision 7); finish Items D, F, and E below.
+2. **Multi-platform hardware & toolchain pass (starting 2026-12-19):** Local end-to-end setup and verification across **macOS ARM (Apple silicon)**, **Windows ARM64 (VM)**, **Windows x86_64**, **Ubuntu x86_64**, and **Ubuntu ARM64 (Raspberry Pi)**, recording step-by-step setup instructions for the separate `ferro-eda/docs.ferroeda.org` repository.
+3. **GitHub Actions is blocked on the private repo.** The organisation is on the Free plan for private repositories,
    its monthly Actions allowance is used up and there is no payment method, so every job is refused
-   ("recent account payments have failed or your spending limit needs to be increased"). The `check`
-   and `pdk-smoke` runs on `fd3ba8d` were refused, not failed. Fix: an organisation owner adds a
-   payment method and a spending limit (about 10 USD a month is enough with the narrower triggers),
-   or waits for the next billing cycle. Once the repository is public, standard runners are free.
+   ("recent account payments have failed or your spending limit needs to be increased"). Plan: rehearse the full release workflow on the **fresh single-commit public repository** (alongside `FerroWave`) 1–2 days before the 29 Dec release (2026-12-26/27) — never flip the existing full-history private repo to public.
 
 ## What is left
 
@@ -99,11 +100,12 @@ One commit:
 
 On the owner's word that the product is ready, not before:
 
-- FerroSchem is published as a fresh public repository from `main` with one first public commit;
-  the full history stays private (decision 2).
+- **FerroSchem goes public 1–2 days before launch (Dec 26–27)** as a fresh public repository from `main` with one first public commit;
+  the full history stays private (decision 2). Never flip the existing private repo to public.
 - FerroWave is made public the same day (decision 4); then one commit drops the private dependency
   token (`FERROWAVE_READ_TOKEN`) and the `.cargo/config.toml` note.
-- GitHub Pages turned on for the web app.
+- GitHub Pages turned on for the web app (including `/pdks/` for lazy SKY130 core pack).
+- Run CI `check`, `pdk-smoke`, and draft `release` rehearsal across `macos-arm64`, `macos-x64`, `windows-x64`, `linux-x64` (plus optional `linux-arm64` / `windows-arm64` bonus targets).
 - Tag `v0.1.0` from the owner's machine; the release workflow builds everything and makes a draft
   release with `SHA256SUMS`; the owner checks it and publishes.
 

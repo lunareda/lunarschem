@@ -8,9 +8,9 @@ mod dock_support;
 
 use dock_support::Harness;
 use egui::{Key, Modifiers};
-use ferroschem_ui_egui::app::startup::StartupMode;
+use ferroschem_ui_egui::app::startup::{StartupMode, StartupView};
 use ferroschem_ui_egui::components::panel::PanelId;
-use ferroschem_ui_egui::{ActiveTool, AppView, HomeSection};
+use ferroschem_ui_egui::{ActiveTool, AppView, FerroSchemUi, HomeSection, PlatformRequest};
 
 #[test]
 fn an_empty_document_offers_first_steps_until_one_is_taken() -> Result<(), String> {
@@ -90,4 +90,52 @@ fn a_clean_start_collapses_the_side_cards_and_folds_the_toolbar() {
     assert!(h.app.panels.inspector.open && h.app.panels.inspector.collapsed);
     assert!(!h.app.toolbar_prefs.quick_bar_shown && !h.app.toolbar_prefs.collapsed);
     assert!(h.has("toolbar.menu.view"), "the menu row is still there");
+}
+
+#[test]
+fn new_on_home_starts_blank_on_home_and_startup_view_switches() {
+    let mut ui = FerroSchemUi::new_on_home();
+    assert_eq!(ui.view, AppView::Home);
+    assert!(ui.is_active_blank());
+    assert!(ui.recent_docs.is_empty());
+
+    ui.startup_layout.view = StartupView::BlankCanvas;
+    ui.apply_startup_view();
+    assert_eq!(ui.view, AppView::Workspace);
+
+    ui.startup_layout.view = StartupView::Home;
+    ui.apply_startup_view();
+    assert_eq!(ui.view, AppView::Home);
+    assert_eq!(ui.home_section, HomeSection::Start);
+}
+
+#[test]
+fn empty_canvas_hint_opens_examples_and_file_dialog_on_desktop_and_phone() -> Result<(), String> {
+    let mut h = Harness {
+        ctx: egui::Context::default(),
+        app: FerroSchemUi::new_blank(),
+        size: egui::Vec2::new(1280.0, 800.0),
+    };
+    h.idle(3);
+    assert!(h.has("canvas.hint.examples"));
+    assert!(h.has("canvas.hint.open_file"));
+
+    h.click("canvas.hint.examples")?;
+    assert_eq!(h.app.view, AppView::Home);
+    assert_eq!(h.app.home_section, HomeSection::Examples);
+
+    h.app.view = AppView::Workspace;
+    h.size = egui::Vec2::new(390.0, 844.0);
+    h.app.keyboard_inset = 220.0;
+    h.idle(3);
+    let hint_rect = h.control("canvas.hint")?;
+    assert!(hint_rect.width() <= 390.0);
+    assert!(hint_rect.bottom() <= 844.0 - 220.0 + 1.0);
+    let _ = h.app.drain_platform_requests();
+    h.click("canvas.hint.open_file")?;
+    assert_eq!(
+        h.app.drain_platform_requests(),
+        vec![PlatformRequest::OpenFileDialog]
+    );
+    Ok(())
 }

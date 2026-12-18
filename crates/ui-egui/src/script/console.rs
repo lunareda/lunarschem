@@ -8,7 +8,6 @@ use serde_json::{Value, json};
 use crate::app::FerroSchemUi;
 use crate::app::types::PythonScriptDelivery;
 use crate::components::panel::PanelId;
-use crate::script::snippets::{LUA_RC_LOWPASS_SNIPPET, TCL_PDK_VARS_SNIPPET};
 pub use crate::script::snippets::{ScriptLang, ScriptSnippet, starter_snippets};
 
 const MAX_CONSOLE_LOG_ENTRIES: usize = 64;
@@ -42,8 +41,8 @@ impl Default for ScriptConsoleUiState {
             focus_editor_pending: false,
             editor_has_focus: false,
             lang: ScriptLang::Lua,
-            lua_draft: LUA_RC_LOWPASS_SNIPPET.to_owned(),
-            tcl_draft: TCL_PDK_VARS_SNIPPET.to_owned(),
+            lua_draft: String::new(),
+            tcl_draft: String::new(),
             editor_fraction: 0.54,
             log: VecDeque::new(),
             next_log_id: 1,

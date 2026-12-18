@@ -539,6 +539,9 @@ impl WebStorageHost {
                             }
                             if restored > 0 {
                                 ui.fit_to_view();
+                                if ui.tab_count() > 1 || !ui.is_active_blank() {
+                                    ui.view = AppView::Workspace;
+                                }
                             }
                         }
                         if !ws.recent.is_empty() {
@@ -548,6 +551,10 @@ impl WebStorageHost {
                 }
                 Err(_) => self.recover_corrupt_key(KEY_WORKSPACE),
             }
+        }
+
+        if untouched_default && ui.tab_count() == 1 && ui.is_active_blank() {
+            ui.apply_startup_view();
         }
 
         let baseline = WorkspaceChangeKey::capture(ui, file_host, library_host);

@@ -5,7 +5,31 @@
 use serde::{Deserialize, Serialize};
 
 use crate::app::FerroSchemUi;
+use crate::app::types::{AppView, HomeSection};
 use crate::components::panel::PanelId;
+
+/// Which view the app opens onto when no document is passed at launch.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StartupView {
+    /// Open on the Start/Home gallery page backed by a clean blank schematic tab.
+    #[default]
+    Home,
+    /// Open straight onto a blank schematic canvas.
+    BlankCanvas,
+}
+
+impl StartupView {
+    pub const ALL: [Self; 2] = [Self::Home, Self::BlankCanvas];
+
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Home => "Home page",
+            Self::BlankCanvas => "Blank schematic",
+        }
+    }
+}
 
 /// Which layout the app opens with.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,6 +88,7 @@ impl ToolbarFold {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct StartupLayout {
+    pub view: StartupView,
     pub mode: StartupMode,
     /// The Browser card starts expanded (otherwise as an edge tab).
     pub browser: bool,
@@ -77,6 +102,7 @@ pub struct StartupLayout {
 impl Default for StartupLayout {
     fn default() -> Self {
         Self {
+            view: StartupView::Home,
             mode: StartupMode::Clean,
             browser: false,
             inspector: false,
@@ -105,6 +131,7 @@ impl StartupLayout {
         match self.mode {
             StartupMode::Remember => None,
             StartupMode::Clean => Some(Self {
+                view: self.view,
                 mode: StartupMode::Clean,
                 browser: false,
                 inspector: false,
@@ -117,6 +144,19 @@ impl StartupLayout {
 }
 
 impl FerroSchemUi {
+    /// Switch to the configured [`StartupView`] (`Home` or `BlankCanvas`).
+    pub fn apply_startup_view(&mut self) {
+        match self.startup_layout.view {
+            StartupView::Home => {
+                self.view = AppView::Home;
+                self.home_section = HomeSection::Start;
+            }
+            StartupView::BlankCanvas => {
+                self.view = AppView::Workspace;
+            }
+        }
+    }
+
     /// Put the window in its startup layout. Hosts call this once at launch,
     /// after restoring the stored layout.
     pub fn apply_startup_layout(&mut self) {

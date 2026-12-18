@@ -38,7 +38,7 @@ pub struct ScriptSnippet {
     pub code: &'static str,
 }
 
-pub(crate) const LUA_RC_LOWPASS_SNIPPET: &str = r#"-- Build a simulatable RC Low-Pass filter using built-in fundamentals
+const LUA_RC_LOWPASS_SNIPPET: &str = r#"-- Build a simulatable RC Low-Pass filter using built-in fundamentals
 ferroschem.place("devices/vsource.sym", {-140, 20}, { props = { name = "V1", value = "dc 0 ac 1" } })
 ferroschem.place("devices/gnd.sym", {-140, 50})
 ferroschem.place("devices/res.sym", {40, -40}, { rot = 3, props = { name = "R1", value = "10k" } })
@@ -81,7 +81,7 @@ end
 return { instances = #insts, nets = #nets.nets }
 "#;
 
-pub(crate) const TCL_PDK_VARS_SNIPPET: &str = r#"# Inspect loaded PDK variables and hierarchy path
+const TCL_PDK_VARS_SNIPPET: &str = r#"# Inspect loaded PDK variables and hierarchy path
 puts "sim_sch_path = [xschem get sim_sch_path]"
 foreach v {SKYWATER_MODELS GF180MCU_MODELS IHP_MODELS} {
     if {[info exists ::$v]} {

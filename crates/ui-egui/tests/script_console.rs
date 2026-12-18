@@ -122,11 +122,18 @@ fn lua_snippet_runs_mutates_netlists_and_undoes_in_one_step() -> Result<(), Stri
     let ctx = egui::Context::default();
     let mut app = FerroSchemUi::new();
     app.new_schematic();
+    assert!(app.script_console.lua_draft.is_empty());
+    assert!(app.script_console.tcl_draft.is_empty());
+    let snippet = ferroschem_ui_egui::starter_snippets()
+        .iter()
+        .find(|s| s.id == "lua_rc_lowpass")
+        .ok_or("missing lua_rc_lowpass starter snippet")?;
+    app.script_console.load_code(snippet.lang, snippet.code);
     app.open_script_console();
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
-    // Default Lua draft builds the RC Low-Pass filter.
+    // Loaded RC Low-Pass snippet builds the circuit.
     click_control(&mut app, &ctx, "script_console.run")?;
     let sch = app
         .session

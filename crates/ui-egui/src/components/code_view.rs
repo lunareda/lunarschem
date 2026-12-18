@@ -37,6 +37,7 @@ pub struct CodeView {
     height: f32,
     wrap: bool,
     reveal: Option<usize>,
+    hint_text: Option<String>,
 }
 
 impl CodeView {
@@ -47,7 +48,14 @@ impl CodeView {
             height: 160.0,
             wrap: false,
             reveal: None,
+            hint_text: None,
         }
+    }
+
+    /// Placeholder text shown when an editable buffer is empty.
+    pub fn hint_text(mut self, hint: impl Into<String>) -> Self {
+        self.hint_text = Some(hint.into());
+        self
     }
 
     /// Height of the scrolling area.
@@ -116,7 +124,7 @@ impl CodeView {
     /// Edit `text` in the box. `layouter` colours it; `edit_id` keeps focus and
     /// the cursor across frames.
     pub fn show_editable(
-        self,
+        mut self,
         ui: &mut Ui,
         theme: &UiTheme,
         text: &mut String,
@@ -125,6 +133,7 @@ impl CodeView {
     ) -> CodeViewResponse {
         let font = self.font.clone();
         let reveal = self.reveal;
+        let hint_text = self.hint_text.take();
         self.framed(ui, theme, |ui, gutter_w| {
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
@@ -135,6 +144,9 @@ impl CodeView {
                     .font(font.clone())
                     .desired_width(f32::INFINITY)
                     .desired_rows(1);
+                if let Some(hint) = hint_text {
+                    edit = edit.hint_text(hint);
+                }
                 if let Some(layouter) = layouter {
                     edit = edit.layouter(layouter);
                 }
@@ -165,6 +177,7 @@ impl CodeView {
             height,
             wrap,
             reveal: _,
+            hint_text: _,
         } = self;
         let mut out = None;
         Frame::new()

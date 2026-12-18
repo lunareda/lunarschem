@@ -129,3 +129,31 @@ fn on_exit_cleans_up_control_session_discovery_file() -> Result<(), Box<dyn std:
     );
     Ok(())
 }
+
+#[test]
+fn fresh_desktop_starts_on_home_with_blank_tab_and_honors_blank_canvas_pref()
+-> Result<(), Box<dyn std::error::Error>> {
+    use ferroschem_ui_egui::StartupView;
+
+    let args = parse_cli_args(&["--no-control".to_owned()])?;
+    let fresh = DesktopApp::from_cli(&args);
+    assert_eq!(fresh.ui.view, AppView::Home);
+    assert!(fresh.ui.is_active_blank());
+    assert!(fresh.ui.recent_docs.is_empty());
+
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let dir = env::temp_dir().join(format!("ferroschem_desktop_startup_{nonce}"));
+    fs::create_dir_all(&dir)?;
+    let prefs_path = dir.join("prefs.json");
+    let mut prefs = DesktopPreferences::default();
+    prefs.startup_layout.view = StartupView::BlankCanvas;
+    prefs.save_to_path(&prefs_path)?;
+
+    let configured = DesktopApp::from_cli_with_prefs(&args, Some(prefs_path));
+    let _ = fs::remove_dir_all(&dir);
+    assert_eq!(configured.ui.view, AppView::Workspace);
+    assert!(configured.ui.is_active_blank());
+    Ok(())
+}

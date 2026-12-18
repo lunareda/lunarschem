@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The Startup section of Preferences: which layout the app opens with.
 
-use crate::app::startup::{StartupMode, ToolbarFold};
+use crate::app::startup::{StartupMode, StartupView, ToolbarFold};
 use crate::app::{FerroSchemUi, ShellLayoutSnapshot};
 use crate::components::select::Select;
 use crate::style::theme::UiTheme;
@@ -15,15 +15,36 @@ pub(crate) fn render_prefs_startup(
 ) {
     ui.label(section_heading("Startup", theme));
     ui.label(muted_caption(
-        "How the window looks each time the app opens.",
+        "What opens first and how the workspace panels start.",
         theme,
     ));
     ui.add_space(6.0);
     let startup = &mut ui_state.startup_layout;
-    let picked = Select::new("prefs_startup_mode", &mut startup.mode)
-        .options(StartupMode::ALL.map(|m| (m, m.label())))
-        .width(220.0)
-        .show(ui);
+    let picked_view = ui
+        .horizontal(|ui| {
+            ui.label("On launch");
+            Select::new("prefs_startup_view", &mut startup.view)
+                .options(StartupView::ALL.map(|v| (v, v.label())))
+                .width(220.0)
+                .show(ui)
+        })
+        .inner;
+    layout.register_rect("prefs.startup.view", picked_view.response.rect);
+    let view_caption = match startup.view {
+        StartupView::Home => "Open the Start page with recents and examples.",
+        StartupView::BlankCanvas => "Open straight onto a blank schematic canvas.",
+    };
+    ui.label(muted_caption(view_caption, theme));
+    ui.add_space(6.0);
+    let picked = ui
+        .horizontal(|ui| {
+            ui.label("Workspace");
+            Select::new("prefs_startup_mode", &mut startup.mode)
+                .options(StartupMode::ALL.map(|m| (m, m.label())))
+                .width(220.0)
+                .show(ui)
+        })
+        .inner;
     layout.register_rect("prefs.startup.mode", picked.response.rect);
     let caption = match startup.mode {
         StartupMode::Clean => "Side panels collapsed and the toolbar folded to its menus.",

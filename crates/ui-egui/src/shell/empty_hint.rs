@@ -14,6 +14,7 @@ use crate::shell::tool_actions::run;
 use crate::shell::tools::tool;
 use crate::style::icons::IconId;
 use crate::style::theme::UiTheme;
+use crate::style::typography::muted_caption;
 
 /// The tools offered first, by document kind.
 const SCHEMATIC_FIRST: &[&str] = &["tool.components", "tool.wire"];
@@ -55,50 +56,80 @@ pub(crate) fn show_empty_canvas_hint(
     } else {
         SYMBOL_FIRST
     };
+    let safe_bottom =
+        (canvas_rect.bottom() - ui_state.keyboard_inset).max(canvas_rect.top() + 80.0);
+    let safe_rect = Rect::from_min_max(
+        canvas_rect.min,
+        egui::pos2(canvas_rect.right(), safe_bottom),
+    );
+    let max_content_w = (safe_rect.width() - 36.0).clamp(200.0, 460.0);
+    let phone = crate::shell::phone::is_phone(ctx);
+
     let mut picked = None;
     let mut open_examples = false;
-    let shown =
-        Overlay::centred(Id::new("empty_canvas_hint"), canvas_rect).show(ctx, theme, |ui| {
-            ui.vertical_centered(|ui| {
-                let heading = if schematic {
-                    "This schematic is empty"
-                } else {
-                    "This symbol is empty"
-                };
-                ui.label(RichText::new(heading).color(theme.text_muted));
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    for t in ids.iter().filter_map(|id| tool(id)) {
-                        let label = if t.id == "tool.components" {
-                            "Place part"
-                        } else {
-                            t.label
-                        };
-                        let text = t.tooltip(label);
-                        let mut button = UiButton::new().label(&text);
-                        if let Some(icon) = t.icon {
-                            button = button.icon(icon);
-                        }
-                        let response = button.show(ui, theme);
-                        if response.clicked() {
-                            picked = Some(t);
-                        }
-                        layout.register_rect(format!("canvas.hint.{}", t.id), response.rect);
+    let mut open_file = false;
+    let shown = Overlay::centred(Id::new("empty_canvas_hint"), safe_rect).show(ctx, theme, |ui| {
+        ui.set_max_width(max_content_w);
+        ui.vertical_centered(|ui| {
+            let heading = if schematic {
+                "This schematic is empty"
+            } else {
+                "This symbol is empty"
+            };
+            ui.label(RichText::new(heading).color(theme.text_muted));
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                for t in ids.iter().filter_map(|id| tool(id)) {
+                    let label = if t.id == "tool.components" {
+                        "Place part"
+                    } else {
+                        t.label
+                    };
+                    let text = t.tooltip(label);
+                    let mut button = UiButton::new().label(&text);
+                    if let Some(icon) = t.icon {
+                        button = button.icon(icon);
                     }
-                    if schematic {
-                        let response = UiButton::new()
-                            .icon(IconId::FileText)
-                            .label("Open example")
-                            .tooltip("Examples on the start page")
-                            .show(ui, theme);
-                        if response.clicked() {
-                            open_examples = true;
-                        }
-                        layout.register_rect("canvas.hint.examples", response.rect);
+                    let response = button.show(ui, theme);
+                    if response.clicked() {
+                        picked = Some(t);
                     }
-                });
+                    layout.register_rect(format!("canvas.hint.{}", t.id), response.rect);
+                }
+                if schematic {
+                    let examples_resp = UiButton::new()
+                        .icon(IconId::FileText)
+                        .label("Open examples")
+                        .tooltip("Browse built-in examples on Home")
+                        .show(ui, theme);
+                    if examples_resp.clicked() {
+                        open_examples = true;
+                    }
+                    layout.register_rect("canvas.hint.examples", examples_resp.rect);
+
+                    let open_resp = UiButton::new()
+                        .icon(IconId::Upload)
+                        .label("Open file...")
+                        .tooltip("Open an existing .sch, .fsch, .sym, or .fsym file")
+                        .show(ui, theme);
+                    if open_resp.clicked() {
+                        open_file = true;
+                    }
+                    layout.register_rect("canvas.hint.open_file", open_resp.rect);
+                }
             });
+            if schematic && !phone {
+                ui.add_space(6.0);
+                ui.add(
+                    egui::Label::new(muted_caption(
+                        "R Resistor · C Cap · V Source · G Ground · W Wire · S SPICE · ? Shortcuts",
+                        theme,
+                    ))
+                    .wrap(),
+                );
+            }
         });
+    });
     layout.register_rect("canvas.hint", shown.rect);
     if let Some(t) = picked {
         run(ui_state, ctx, t);
@@ -106,5 +137,8 @@ pub(crate) fn show_empty_canvas_hint(
     if open_examples {
         ui_state.home_section = HomeSection::Examples;
         ui_state.view = AppView::Home;
+    }
+    if open_file {
+        ui_state.request_open_file();
     }
 }
