@@ -87,6 +87,22 @@ fn bad(msg: &str) -> ModelError {
 /// [`ModelError::Archive`] for a malformed archive or any limit or rule broken by
 /// the archive as a whole; single entries that are not model files are skipped.
 pub fn read_zip(bytes: &[u8], limits: ArchiveLimits) -> Result<ArchiveContents, ModelError> {
+    read_zip_filtered(bytes, limits, MODEL_EXTENSIONS, &[])
+}
+
+/// Take bounded text files matching `allowed_exts` (lowercased without dot) or
+/// exact `allowed_basenames` out of a zip archive, preserving all zip-slip,
+/// nested-archive, zip64, encryption, CRC-32, ratio, and size caps.
+///
+/// # Errors
+/// [`ModelError::Archive`] or [`ModelError::TooLarge`] when the archive fails
+/// structural, security, checksum, or quota validation.
+pub fn read_zip_filtered(
+    bytes: &[u8],
+    limits: ArchiveLimits,
+    allowed_exts: &[&str],
+    allowed_basenames: &[&str],
+) -> Result<ArchiveContents, ModelError> {
     if bytes.len() > limits.max_archive_bytes {
         return Err(ModelError::TooLarge {
             what: "archive",
@@ -132,12 +148,15 @@ pub fn read_zip(bytes: &[u8], limits: ArchiveLimits) -> Result<ArchiveContents, 
         }
         check_path(&name)?;
         let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+        let basename = name.rsplit('/').next().unwrap_or(&name);
         if ARCHIVE_EXTENSIONS.contains(&ext.as_str()) {
             return Err(bad(&format!(
                 "`{name}` is an archive inside the archive; nested archives are refused"
             )));
         }
-        if !MODEL_EXTENSIONS.contains(&ext.as_str()) || !name.contains('.') {
+        let matches_ext = name.contains('.') && allowed_exts.iter().any(|e| *e == ext);
+        let matches_base = allowed_basenames.contains(&basename);
+        if !matches_ext && !matches_base {
             out.skipped.push((name, "not a model file".to_owned()));
             continue;
         }

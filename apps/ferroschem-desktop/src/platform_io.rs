@@ -979,6 +979,18 @@ pub(crate) fn process_platform_requests_with_env(
                     None => Ok(()),
                 }
             }
+            PlatformRequest::InstallPdkPack { pack_id } => {
+                sim_host
+                    .pdk_packs
+                    .install(pack_id, prefs_path.map(Path::to_path_buf));
+                Ok(())
+            }
+            PlatformRequest::RemovePdkPack { pack_id } => {
+                sim_host
+                    .pdk_packs
+                    .remove(&pack_id, ui, prefs_path, lib_dirs);
+                Ok(())
+            }
             PlatformRequest::RefreshEnvironmentStatus => {
                 workspace_files::apply_tool_overrides(ui);
                 if let Some(probe) = env_probe {

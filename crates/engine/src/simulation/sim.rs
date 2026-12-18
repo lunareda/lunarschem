@@ -635,6 +635,8 @@ impl Session {
                 };
                 let vfs = default_session_vfs();
                 let mut host = SessionScriptHost::new(hier_path, self.sim_dataset.as_ref());
+                let bus_replacement_char =
+                    self.project_config().netlist.bus_replacement_char.clone();
                 let mut evaluator = self.script_runtime.evaluator(&vfs, &mut host);
                 let netlist = generate_spice_with_evaluator(
                     sch,
@@ -643,6 +645,7 @@ impl Session {
                         top_name,
                         logic_families: families,
                         connect_rules,
+                        bus_replacement_char,
                         ..SpiceOptions::default()
                     },
                     Some(&mut evaluator),
@@ -812,6 +815,9 @@ pub fn describe_connectivity(diag: &ConnectivityDiagnostic) -> String {
         } => {
             let label = instance_name.as_deref().unwrap_or("<unnamed>");
             format!("script evaluation error on instance #{instance_index} (`{label}`): {message}")
+        }
+        ConnectivityDiagnostic::UnsupportedFeature { feature, detail } => {
+            format!("unsupported feature `{feature}`: {detail}")
         }
     }
 }

@@ -310,49 +310,72 @@ fn show_pdk_libraries_row(
     let pdk_card = ui
         .allocate_ui(Vec2::new(avail_w, 0.0), |ui| {
             theme.card_frame().show(ui, |ui| {
-                let inner_w = (avail_w - 22.0).max(160.0);
+                let inner_w = (avail_w - 28.0).max(160.0);
                 ui.set_width(inner_w);
                 ui.set_max_width(inner_w);
 
-        ui.horizontal_wrapped(|ui| {
-            ui.label(section_heading("PDKs & Symbol Libraries", theme));
-            let summary = if ext_libs.is_empty() {
-                format!("{builtin_count} built-in symbols")
-            } else {
-                format!(
-                    "{builtin_count} built-in + {ext_sym_total} external symbols ({} librar{})",
-                    ext_libs.len(),
-                    if ext_libs.len() == 1 { "y" } else { "ies" }
-                )
-            };
-            muted_tag(ui, &summary, theme);
-
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if can_open_picker
-                    && icon_label_button(
-                        ui,
-                        IconId::Place,
-                        "Component Picker [A]",
-                        false,
-                        theme.text_primary,
-                    )
-                    .clicked()
-                {
-                    picker_clicked = true;
-                }
-                if icon_label_button(
+        let show_actions = |ui: &mut egui::Ui, import_clicked: &mut bool, picker_clicked: &mut bool| {
+            if icon_label_button(
+                ui,
+                IconId::Upload,
+                "Import Library...",
+                false,
+                theme.text_primary,
+            )
+            .clicked()
+            {
+                *import_clicked = true;
+            }
+            if can_open_picker
+                && icon_label_button(
                     ui,
-                    IconId::Upload,
-                    "Import Library...",
+                    IconId::Place,
+                    "Component Picker [A]",
                     false,
                     theme.text_primary,
                 )
                 .clicked()
-                {
-                    import_clicked = true;
-                }
+            {
+                *picker_clicked = true;
+            }
+        };
+
+        if inner_w >= 540.0 {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(section_heading("PDKs & Symbol Libraries", theme));
+                let summary = if ext_libs.is_empty() {
+                    format!("{builtin_count} built-in symbols")
+                } else {
+                    format!(
+                        "{builtin_count} built-in + {ext_sym_total} external symbols ({} librar{})",
+                        ext_libs.len(),
+                        if ext_libs.len() == 1 { "y" } else { "ies" }
+                    )
+                };
+                muted_tag(ui, &summary, theme);
+
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    show_actions(ui, &mut import_clicked, &mut picker_clicked);
+                });
             });
-        });
+        } else {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(section_heading("PDKs & Symbol Libraries", theme));
+                let summary = if ext_libs.is_empty() {
+                    format!("{builtin_count} built-in symbols")
+                } else {
+                    format!(
+                        "{builtin_count} built-in + {ext_sym_total} external ({})",
+                        ext_libs.len(),
+                    )
+                };
+                muted_tag(ui, &summary, theme);
+            });
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                show_actions(ui, &mut import_clicked, &mut picker_clicked);
+            });
+        }
 
         ui.add_space(6.0);
 
@@ -374,7 +397,19 @@ fn show_pdk_libraries_row(
             symbol_count: builtin_count,
             root_path: None,
             model_dirs: Vec::new(),
-            subtitle: Some("Resistors, capacitors, inductors, MOSFETs, sources, probes & behavioral blocks"),
+            subtitle: Some(
+                "Passives, MOSFETs, JFETs, sources, behavioral blocks, probes & XSPICE digital gates",
+            ),
+        });
+        entries.push(PdkCardItem {
+            name: "starter".to_owned(),
+            kind_label: "Built-in",
+            symbol_count: builtin_fundamentals().starter_entries.len(),
+            root_path: None,
+            model_dirs: Vec::new(),
+            subtitle: Some(
+                "Clean-room board models: diodes, LEDs, Zeners, BJTs, MOSFETs, op-amps, 393, 555 & regulators",
+            ),
         });
 
         let spacing = ui.spacing().item_spacing.x;
@@ -383,7 +418,7 @@ fn show_pdk_libraries_row(
         let cell_outer_w =
             ((inner_w - spacing * (cols.saturating_sub(1) as f32)) / (cols as f32))
                 .clamp(160.0, 380.0);
-        let cell_inner_w = (cell_outer_w - 18.0).max(140.0);
+        let cell_inner_w = (cell_outer_w - 22.0).max(140.0);
         for row in entries.chunks(cols) {
             let row_has_paths = row
                 .iter()
@@ -457,10 +492,13 @@ fn show_pdk_libraries_row(
 
         if ext_libs.is_empty() {
             ui.add_space(2.0);
-            ui.label(muted_caption(
-                "Tip: Set $PDK_ROOT / $XSCHEM_LIBRARY_PATH, launch with --lib <dir>, or click Import Library... to load Sky130A / IHP SG13G2 / GF180MCU D or custom symbols.",
-                theme,
-            ));
+            ui.add(
+                egui::Label::new(muted_caption(
+                    "Tip: Set $PDK_ROOT / $XSCHEM_LIBRARY_PATH, launch with --lib <dir>, or click Import Library... to load Sky130A / IHP SG13G2 / GF180MCU D or custom symbols.",
+                    theme,
+                ))
+                .wrap(),
+            );
         }
 
         if !pdk_vars.is_empty() {
@@ -494,6 +532,192 @@ fn show_pdk_libraries_row(
     }
     if picker_clicked {
         ui_state.open_component_picker();
+    }
+
+    ui.add_space(10.0);
+    show_optional_pdk_packs_card(ui_state, ui, theme, layout, avail_w);
+}
+
+fn show_optional_pdk_packs_card(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut egui::Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+    avail_w: f32,
+) {
+    let mut install_pack: Option<&'static str> = None;
+    let mut remove_pack: Option<&'static str> = None;
+
+    let card = ui
+        .allocate_ui(Vec2::new(avail_w, 0.0), |ui| {
+            theme.card_frame().show(ui, |ui| {
+                let inner_w = (avail_w - 28.0).max(160.0);
+                ui.set_width(inner_w);
+                ui.set_max_width(inner_w);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(section_heading("Optional PDK Packs", theme));
+                    muted_tag(ui, "Lazy-loaded on demand", theme);
+                });
+                ui.add(
+                    egui::Label::new(muted_caption(
+                        "Foundry PDKs stay separate from the core installer and download only when you choose to install them.",
+                        theme,
+                    ))
+                    .wrap(),
+                );
+                ui.add_space(6.0);
+
+                for pack in ferroschem_engine::builtin_pdk_packs() {
+                    let managed = ui_state
+                        .pdk_pack_states
+                        .get(pack.id)
+                        .cloned()
+                        .unwrap_or_default();
+                    let local_satisfied = ui_state.is_pdk_pack_installed(pack.id)
+                        && !matches!(
+                            managed,
+                            ferroschem_engine::PdkPackStatus::Installed { .. }
+                        );
+
+                    ui.allocate_ui(Vec2::new(inner_w, 0.0), |ui| {
+                        Frame::new()
+                            .fill(theme.surface_elevated)
+                            .stroke(Stroke::new(1.0_f32, theme.border_subtle))
+                            .corner_radius(CornerRadius::same(6))
+                            .inner_margin(Margin::same(8))
+                            .show(ui, |ui| {
+                                let pack_inner_w = (inner_w - 22.0).max(140.0);
+                                ui.vertical(|ui| {
+                                    ui.set_width(pack_inner_w);
+                                    ui.set_max_width(pack_inner_w);
+                                    if pack_inner_w >= 380.0 {
+                                        ui.horizontal_wrapped(|ui| {
+                                            ui.add(
+                                                egui::Label::new(RichText::new(pack.name).strong())
+                                                    .wrap(),
+                                            );
+                                            muted_tag(
+                                                ui,
+                                                &format!(
+                                                    "{} · ~{} MB",
+                                                    pack.license, pack.approx_size_mb
+                                                ),
+                                                theme,
+                                            );
+                                        });
+                                    } else {
+                                        ui.add(
+                                            egui::Label::new(RichText::new(pack.name).strong())
+                                                .wrap(),
+                                        );
+                                        ui.horizontal(|ui| {
+                                            muted_tag(
+                                                ui,
+                                                &format!(
+                                                    "{} · ~{} MB",
+                                                    pack.license, pack.approx_size_mb
+                                                ),
+                                                theme,
+                                            );
+                                        });
+                                    }
+                                ui.add(
+                                    egui::Label::new(muted_caption(pack.description, theme)).wrap(),
+                                );
+                                ui.add_space(4.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    if local_satisfied {
+                                        ui.label(
+                                            RichText::new("Detected via local PDK")
+                                                .small()
+                                                .color(theme.success),
+                                        );
+                                    } else {
+                                        match &managed {
+                                            ferroschem_engine::PdkPackStatus::NotInstalled => {
+                                                let btn = icon_label_button(
+                                                    ui,
+                                                    IconId::Upload,
+                                                    "Install",
+                                                    false,
+                                                    theme.text_primary,
+                                                );
+                                                layout.register_rect(
+                                                    format!("home.pdk.{}.install", pack.id),
+                                                    btn.rect,
+                                                );
+                                                if btn.clicked() {
+                                                    install_pack = Some(pack.id);
+                                                }
+                                            }
+                                            ferroschem_engine::PdkPackStatus::Downloading => {
+                                                ui.label(muted_caption("Downloading...", theme));
+                                            }
+                                            ferroschem_engine::PdkPackStatus::Installed {
+                                                symbol_count,
+                                                model_count,
+                                                source,
+                                            } => {
+                                                ui.label(
+                                                    RichText::new(format!(
+                                                        "Installed ({symbol_count} sym, {model_count} models · {source})"
+                                                    ))
+                                                    .small()
+                                                    .color(theme.success),
+                                                );
+                                                let btn = icon_label_button(
+                                                    ui,
+                                                    IconId::Trash,
+                                                    "Remove",
+                                                    false,
+                                                    theme.text_muted,
+                                                );
+                                                layout.register_rect(
+                                                    format!("home.pdk.{}.remove", pack.id),
+                                                    btn.rect,
+                                                );
+                                                if btn.clicked() {
+                                                    remove_pack = Some(pack.id);
+                                                }
+                                            }
+                                            ferroschem_engine::PdkPackStatus::Error(err) => {
+                                                ui.add(
+                                                    egui::Label::new(
+                                                        RichText::new(err)
+                                                            .small()
+                                                            .color(theme.danger),
+                                                    )
+                                                    .wrap(),
+                                                );
+                                                let btn = icon_label_button(
+                                                    ui,
+                                                    IconId::Refresh,
+                                                    "Retry Install",
+                                                    false,
+                                                    theme.text_primary,
+                                                );
+                                                if btn.clicked() {
+                                                    install_pack = Some(pack.id);
+                                                }
+                                            }
+                                        }
+                                    }
+                                });
+                            });
+                        });
+                    });
+                    ui.add_space(4.0);
+                }
+            })
+        })
+        .inner;
+    layout.register_rect("home.status.pdk_packs", card.response.rect);
+
+    if let Some(id) = install_pack {
+        ui_state.request_install_pdk_pack(id);
+    }
+    if let Some(id) = remove_pack {
+        ui_state.request_remove_pdk_pack(id);
     }
 }
 

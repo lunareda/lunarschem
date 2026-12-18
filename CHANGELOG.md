@@ -1,0 +1,21 @@
+# Changelog
+
+All notable changes to **FerroSchem** are documented in this file.
+
+## [0.1.0] - 2026-12-29
+
+First public release of FerroSchem across Desktop (`macOS`, `Windows`, `Linux`), Web/WASM, and Mobile PWA.
+
+### Added
+- **Core & File Formats:** Lossless `.sch` / `.sym` (`xschem` compatible) and native `.fsch` / `.fsym` S-expression codecs, hierarchical subcircuit sheets, bus/vector notation, and custom symbol generation (`Make Symbol from Schematic`).
+- **Component Libraries & Starter Ecosystem:**
+  - 55 fundamental symbols (analog, sources, behavioral math blocks, JFETs, potentiometers, transformers, switches, probes, and XSPICE digital gates + A/D/D/A bridges).
+  - 30 clean-room starter component models (`starter.lib`: diodes, Zeners, LEDs, BJTs, MOSFETs, JFET, op-amps, comparator, 555 timer, linear regulators, shunt reference) ready out of the box with automated data-sheet verification tests.
+  - 17 curated built-in examples organized by **Basic / Intermediate / Advanced** and **Analog / IC / Digital / Mixed-Signal / Symbol**.
+  - Opt-in lazy-loaded **SkyWater 130A Analog Core Pack** installer (Desktop cached pack + Web/IndexedDB pack + pre-open confirmation prompt), while auto-discovering local `$PDK_ROOT` / `$XSCHEM_LIBRARY_PATH` libraries with higher priority.
+- **Netlisting, Simulation & Verification:**
+  - Flat & hierarchical SPICE, Verilog-1995/2001, and VHDL netlisting plus Electrical Rule Check (`erc.run`) and explicit compatibility warnings for non-default `bus_replacement_char` and `@lab` generator scripts.
+  - Integrated `ngspice 47` (`BSD-3-Clause`) with bundled Desktop fallback (`Source::Bundled`), WebAssembly browser simulation (`ngspice-wasm` with XSPICE digital co-simulation), external model importer & quarantined HTTPS model fetcher, PVT corner sweeps, `.op` canvas node badges, and interactive **FerroWave** plots.
+  - Verilog/VHDL testbench simulation and layout verification panels (`Magic` DRC, `KLayout` DRC, `Netgen` LVS, parasitic extraction, GDS/MAG layout preview).
+- **Modern Cross-Platform UI & Automation:**
+  - Dockable & floating workspace panels, Mobile PWA `Sheet` navigation, Command Palette (`Ctrl/Cmd+K`), Script Console (Lua/Tcl snippets), Timeline **History** scrubber & diff drawer (`Ctrl/Cmd+Shift+H`), BYOA AI Assistant with review-before-apply diff cards, and headless `ferroschem-cli` / `ferroschem-mcp`.

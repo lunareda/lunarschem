@@ -206,14 +206,14 @@ fn diode(entry: &ModelEntry, roles: &[PinRole]) -> Bench {
         }
         format!("X1 {} {}\n", nets.join(" "), entry.name)
     };
-    let body = format!("V1 a 0 DC 0\nR1 a k 1\n{dut}.dc V1 0 1.2 0.01\n");
+    let body = format!("V1 a 0 DC 0\nR1 a k 1\n{dut}.dc V1 0 3.5 0.02\n");
     let checks = vec![Check::Rises {
         signal: "-i(v1)".into(),
         min_end: 1e-6,
     }];
     (
         body,
-        "forward sweep from 0 to 1.2 V through 1 ohm: the current must rise".into(),
+        "forward sweep from 0 to 3.5 V through 1 ohm: the current must rise".into(),
         checks,
     )
 }
@@ -421,6 +421,12 @@ fn comparator(entry: &ModelEntry, roles: &[PinRole]) -> Result<Bench, ModelError
 fn regulator(entry: &ModelEntry, roles: &[PinRole]) -> Result<Bench, ModelError> {
     need(roles, &[PinRole::RegIn, PinRole::Output], "regulator")?;
     let adjustable = roles.contains(&PinRole::Adjust);
+    let upper = entry.name.to_ascii_uppercase();
+    let neg = upper.contains("NEG")
+        || upper.contains("7905")
+        || upper.contains("7912")
+        || upper.contains("7915")
+        || upper.contains("79L");
     let x = x_line(entry, roles, |r| match r {
         PinRole::RegIn | PinRole::Enable => Some("vin"),
         PinRole::Output => Some("out"),
@@ -433,14 +439,19 @@ fn regulator(entry: &ModelEntry, roles: &[PinRole]) -> Result<Bench, ModelError>
     } else {
         ""
     };
+    let (vin, iload, min, max, label) = if neg {
+        ("-12", "-50m", -11.9, -0.5, "-12 V in")
+    } else {
+        ("12", "50m", 0.5, 11.9, "12 V in")
+    };
     let body = format!(
-        "VIN vin 0 DC 12\nCIN vin 0 1u\nCOUT out 0 10u\nRL out 0 1k\nILOAD out 0 PULSE(0 50m 2m 10u 10u 2m 10m)\n{divider}{x}.tran 10u 6m\n"
+        "VIN vin 0 DC {vin}\nCIN vin 0 1u\nCOUT out 0 10u\nRL out 0 1k\nILOAD out 0 PULSE(0 {iload} 2m 10u 10u 2m 10m)\n{divider}{x}.tran 10u 6m\n"
     );
     let checks = vec![
         Check::EndsBetween {
             signal: "v(out)".into(),
-            min: 0.5,
-            max: 11.9,
+            min,
+            max,
         },
         Check::Flat {
             signal: "v(out)".into(),
@@ -451,8 +462,9 @@ fn regulator(entry: &ModelEntry, roles: &[PinRole]) -> Result<Bench, ModelError>
     ];
     Ok((
         body,
-        "12 V in, 1 k load, then a 50 mA load step: the output must settle and hold within 10 %"
-            .into(),
+        format!(
+            "{label}, 1 k load, then a 50 mA load step: the output must settle and hold within 10 %"
+        ),
         checks,
     ))
 }

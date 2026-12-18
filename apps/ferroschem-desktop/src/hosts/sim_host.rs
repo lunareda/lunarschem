@@ -16,6 +16,7 @@ use ferroschem_ui_egui::{CosimPlan, FerroSchemUi, SimDelivery, build_cosim_deck}
 use super::hdl_host::DesktopHdlHost;
 use super::layout_host::DesktopLayoutHost;
 use super::model_fetch_host::DesktopModelFetchHost;
+use super::pdk_pack_host::DesktopPdkPackHost;
 
 struct SimWorkerEvent {
     run_id: u64,
@@ -36,6 +37,8 @@ pub(crate) struct DesktopSimHost {
     pub(crate) layout: DesktopLayoutHost,
     /// Model downloads the user allowed on their cards.
     pub(crate) models: DesktopModelFetchHost,
+    /// Opt-in lazy-loaded PDK pack downloads and cache management.
+    pub(crate) pdk_packs: DesktopPdkPackHost,
 }
 
 impl DesktopSimHost {
@@ -61,6 +64,7 @@ impl DesktopSimHost {
             hdl: DesktopHdlHost::new(Arc::clone(&wake)),
             layout: DesktopLayoutHost::new(Arc::clone(&wake)),
             models: DesktopModelFetchHost::new(Arc::clone(&wake)),
+            pdk_packs: DesktopPdkPackHost::new(Arc::clone(&wake)),
             wake,
         }
     }

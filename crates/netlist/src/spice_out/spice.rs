@@ -51,6 +51,9 @@ pub struct SpiceOptions {
     /// Which family each converter takes, by net and direction (see `cosim_rules`).
     #[serde(default)]
     pub connect_rules: Vec<crate::cosim_rules::ConnectRule>,
+    /// Optional custom bus delimiter configured in `xschemrc` (`bus_replacement_char`).
+    #[serde(default)]
+    pub bus_replacement_char: Option<String>,
 }
 
 impl Default for SpiceOptions {
@@ -66,6 +69,7 @@ impl Default for SpiceOptions {
             lvs_ignore: false,
             logic_families: BTreeMap::new(),
             connect_rules: Vec::new(),
+            bus_replacement_char: None,
         }
     }
 }
@@ -123,6 +127,34 @@ pub fn generate_spice_with_evaluator<'e>(
     };
 
     let _ = writeln!(out, "** sch_path: {}", options.top_name);
+
+    if let Some(delim) = options.bus_replacement_char.as_deref() {
+        let trimmed = delim.trim();
+        if !trimmed.is_empty() && trimmed != "[]" {
+            state.diagnostics.push(ConnectivityDiagnostic::UnsupportedFeature {
+                feature: "bus_replacement_char".to_owned(),
+                detail: format!(
+                    "custom delimiter `{trimmed}` from xschemrc is parsed, but SPICE netlisting currently preserves `[]`"
+                ),
+            });
+        }
+    }
+    for inst in &schematic.instances {
+        if inst.embedded_symbol.is_none()
+            && ferroschem_core::is_generator_ref(&inst.symbol)
+            && inst.symbol.contains("@lab")
+            && inst.props.get("lab").is_none()
+        {
+            let label = inst.instance_name().unwrap_or("<unnamed>");
+            state.diagnostics.push(ConnectivityDiagnostic::UnsupportedFeature {
+                feature: "dynamic_generator_lab".to_owned(),
+                detail: format!(
+                    "instance `{label}` generator `{}` references `@lab` without an instance `lab` property (dynamic net-label expansion is not yet supported)",
+                    inst.symbol
+                ),
+            });
+        }
+    }
 
     let evaluated = evaluate_labels(schematic, &options.top_name, &mut state)?;
     let schematic = evaluated.as_ref();

@@ -309,6 +309,10 @@ pub enum PlatformRequest {
         key: String,
         local: bool,
     },
+    /// Download and install an optional lazy-loaded PDK pack (such as `"sky130-core"`).
+    InstallPdkPack { pack_id: String },
+    /// Remove an installed managed PDK pack from local/browser storage.
+    RemovePdkPack { pack_id: String },
 }
 
 /// Complete per-document state parked for an inactive tab in [`FerroSchemUi`].

@@ -38,6 +38,8 @@ impl Layer {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Source {
+    /// Bundled inside the application package (lowest priority fallback).
+    Bundled,
     /// Found on `PATH`, the login shell's `PATH` or a usual install folder.
     Auto,
     /// The tool's environment variable.
@@ -53,6 +55,7 @@ impl Source {
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
+            Self::Bundled => "bundled with FerroSchem",
             Self::Auto => "found automatically",
             Self::Env => "environment variable",
             Self::Preferences => "Preferences",
@@ -87,6 +90,7 @@ pub struct ResolvedTool {
 pub struct ToolPaths {
     layers: BTreeMap<Layer, BTreeMap<Tool, String>>,
     extra_dirs: Vec<PathBuf>,
+    bundled: BTreeMap<Tool, PathBuf>,
 }
 
 impl ToolPaths {
@@ -95,6 +99,7 @@ impl ToolPaths {
         Self {
             layers: BTreeMap::new(),
             extra_dirs: Vec::new(),
+            bundled: BTreeMap::new(),
         }
     }
 
@@ -132,6 +137,19 @@ impl ToolPaths {
         &self.extra_dirs
     }
 
+    /// Replace the bundled fallback paths (used only when no higher layer or PATH entry matches).
+    pub fn set_bundled(&mut self, values: BTreeMap<Tool, PathBuf>) {
+        self.bundled = values
+            .into_iter()
+            .filter(|(_, p)| !p.as_os_str().is_empty())
+            .collect();
+    }
+
+    #[must_use]
+    pub fn bundled(&self) -> &BTreeMap<Tool, PathBuf> {
+        &self.bundled
+    }
+
     /// Pick the value for `tool`: the highest layer that names it, else its environment
     /// variable (`env`), else for a program the first match that `find` reports.
     ///
@@ -159,11 +177,19 @@ impl ToolPaths {
         if let Some(raw) = env(tool.env_var()).filter(|v| !v.trim().is_empty()) {
             return Some(pick(raw.trim(), Source::Env));
         }
-        let name = tool.program_name()?;
-        find(name).map(|path| ResolvedTool {
+        if let Some(name) = tool.program_name()
+            && let Some(path) = find(name)
+        {
+            return Some(ResolvedTool {
+                tool,
+                path,
+                source: Source::Auto,
+            });
+        }
+        self.bundled.get(&tool).map(|path| ResolvedTool {
             tool,
-            path,
-            source: Source::Auto,
+            path: path.clone(),
+            source: Source::Bundled,
         })
     }
 
@@ -210,6 +236,14 @@ pub fn set_extra_dirs(dirs: Vec<PathBuf>) {
         .write()
         .unwrap_or_else(PoisonError::into_inner)
         .set_extra_dirs(dirs);
+}
+
+/// Replace the bundled fallback tool paths for the process-wide resolver.
+pub fn set_bundled(values: BTreeMap<Tool, PathBuf>) {
+    PATHS
+        .write()
+        .unwrap_or_else(PoisonError::into_inner)
+        .set_bundled(values);
 }
 
 #[must_use]

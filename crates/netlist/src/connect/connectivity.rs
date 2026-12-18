@@ -162,6 +162,10 @@ pub enum ConnectivityDiagnostic {
         expr: String,
         message: String,
     },
+    UnsupportedFeature {
+        feature: String,
+        detail: String,
+    },
 }
 
 /// Deterministic connectivity graph extracted from a [`Schematic`].

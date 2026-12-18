@@ -772,3 +772,42 @@ fn deduplicates_board_model_wrapped_device_models_by_model_name() -> Result<(), 
     assert_eq!(res.text.matches(".model MOD_P").count(), 1, "{}", res.text);
     Ok(())
 }
+
+#[test]
+fn warns_on_unsupported_bus_replacement_char_without_failing() -> Result<(), NetlistError> {
+    let lib = MemoryLibrary::new();
+    let sch = Schematic::default();
+    let res = generate_spice(
+        &sch,
+        &lib,
+        &SpiceOptions {
+            top_name: "top.fsch".into(),
+            bus_replacement_char: Some("<>".into()),
+            ..SpiceOptions::default()
+        },
+    )?;
+    assert!(res.diagnostics.iter().any(|d| matches!(
+        d,
+        ConnectivityDiagnostic::UnsupportedFeature { feature, .. }
+            if feature == "bus_replacement_char"
+    )));
+    Ok(())
+}
+
+#[test]
+fn warns_on_dynamic_generator_lab_reference_without_failing() -> Result<(), NetlistError> {
+    let lib = MemoryLibrary::new();
+    let mut sch = Schematic::default();
+    sch.instances.push(make_inst(
+        "devices/res.tcl(@lab)",
+        Point::new(0.0, 0.0),
+        &[("name", "XGEN1")],
+    ));
+    let res = generate_spice(&sch, &lib, &SpiceOptions::default())?;
+    assert!(res.diagnostics.iter().any(|d| matches!(
+        d,
+        ConnectivityDiagnostic::UnsupportedFeature { feature, detail }
+            if feature == "dynamic_generator_lab" && detail.contains("@lab")
+    )));
+    Ok(())
+}

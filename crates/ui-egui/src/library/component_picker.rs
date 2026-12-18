@@ -198,6 +198,8 @@ pub fn show_component_picker(
     let mut place_symbol: Option<String> = None;
     let mut toggle_fav: Option<String> = None;
     let mut import_requested = false;
+    let mut install_sky130_requested = false;
+    let sky130_hint_needed = wants_sky130_pack_hint(ui_state);
 
     // A pinned picker stays open while parts are placed, so it leaves the
     // canvas usable: no backdrop, and clicks outside it do not close it.
@@ -256,8 +258,12 @@ pub fn show_component_picker(
                     theme,
                     layout,
                     body_h,
-                    &mut toggle_fav,
-                    &mut place_symbol,
+                    &mut PickerListActions {
+                        sky130_hint_needed,
+                        install_sky130_requested: &mut install_sky130_requested,
+                        toggle_fav: &mut toggle_fav,
+                        place_symbol: &mut place_symbol,
+                    },
                 );
                 ui.separator();
                 render_preview_column(ui, ui_state, theme, layout, body_h, &mut place_symbol);
@@ -272,6 +278,9 @@ pub fn show_component_picker(
     }
     if import_requested {
         ui_state.request_import_library_folder();
+    }
+    if install_sky130_requested {
+        ui_state.request_install_pdk_pack("sky130-core");
     }
     if let Some(sym_id) = place_symbol {
         let overrides = ui_state.component_picker.build_placement_overrides();
@@ -300,6 +309,8 @@ fn show_phone_picker(
     let mut toggle_fav: Option<String> = None;
     let armed =
         (ui_state.active_tool == ActiveTool::Place).then(|| ui_state.place_tool.symbol.clone());
+    let sky130_hint_needed = wants_sky130_pack_hint(ui_state);
+    let mut install_sky130_requested = false;
     let picker = &mut ui_state.component_picker;
     let shown = Sheet::new(Id::new("phone_part_picker"), bounds, "Parts")
         .initial(SheetStop::Full)
@@ -316,6 +327,15 @@ fn show_phone_picker(
             ui.add_space(4.0);
             phone_filter_chips(ui, picker, layout);
             ui.add_space(4.0);
+            if sky130_hint_needed {
+                if ui
+                    .button("Install optional SkyWater 130A Core Pack...")
+                    .clicked()
+                {
+                    install_sky130_requested = true;
+                }
+                ui.add_space(4.0);
+            }
             egui::ScrollArea::vertical()
                 .id_salt("phone_picker_scroll")
                 .auto_shrink([false, false])
@@ -357,6 +377,9 @@ fn show_phone_picker(
     if let Some(id) = toggle_fav {
         ui_state.component_picker.toggle_favorite(&id);
         ui_state.component_picker.invalidate_cache();
+    }
+    if install_sky130_requested {
+        ui_state.request_install_pdk_pack("sky130-core");
     }
     if let Some(id) = picked {
         // A pick sets the part's own defaults; edit them in Properties once placed.
@@ -628,15 +651,35 @@ fn filter_list(
     }
 }
 
+fn wants_sky130_pack_hint(ui_state: &FerroSchemUi) -> bool {
+    if ui_state.is_pdk_pack_installed("sky130-core") {
+        return false;
+    }
+    let q = ui_state.component_picker.query.trim().to_ascii_lowercase();
+    q.contains("sky130") || q.contains("nfet_01v8") || q.contains("pfet_01v8")
+}
+
+struct PickerListActions<'a> {
+    sky130_hint_needed: bool,
+    install_sky130_requested: &'a mut bool,
+    toggle_fav: &'a mut Option<String>,
+    place_symbol: &'a mut Option<String>,
+}
+
 fn render_list_column(
     ui: &mut egui::Ui,
     picker: &mut ComponentPickerState,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
     body_h: f32,
-    toggle_fav: &mut Option<String>,
-    place_symbol: &mut Option<String>,
+    actions: &mut PickerListActions<'_>,
 ) {
+    let PickerListActions {
+        sky130_hint_needed,
+        install_sky130_requested,
+        toggle_fav,
+        place_symbol,
+    } = actions;
     ui.allocate_ui_with_layout(
         Vec2::new(220.0, body_h),
         Layout::top_down(Align::LEFT),
@@ -645,6 +688,16 @@ fn render_list_column(
                 format!("Results ({})", picker.cached_items.len()),
                 theme,
             ));
+            if *sky130_hint_needed {
+                if ui
+                    .button("Install SkyWater 130A Pack...")
+                    .on_hover_text("Download optional Apache-2.0 sky130_fd_pr symbols & models")
+                    .clicked()
+                {
+                    **install_sky130_requested = true;
+                }
+                ui.add_space(4.0);
+            }
             egui::ScrollArea::vertical()
                 .id_salt("picker_items_scroll")
                 .max_height((body_h - 28.0).max(100.0))
@@ -689,7 +742,7 @@ fn render_list_column(
                                 .button(RichText::new(star_label).color(star_color))
                                 .on_hover_text("Toggle favorite");
                             if fav_resp.clicked() {
-                                *toggle_fav = Some(entry.id.clone());
+                                **toggle_fav = Some(entry.id.clone());
                             }
                             layout.register_rect(format!("picker.fav.{}", entry.id), fav_resp.rect);
                         },
@@ -702,7 +755,7 @@ fn render_list_column(
                     }
                     if let Some(entry) = list.activated.and_then(|i| picker.cached_items.get(i)) {
                         picker.selected_id = Some(entry.id.clone());
-                        *place_symbol = Some(entry.id.clone());
+                        **place_symbol = Some(entry.id.clone());
                     }
                 });
         },

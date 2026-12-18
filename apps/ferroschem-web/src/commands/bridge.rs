@@ -741,6 +741,23 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
                     ui.env_status.probing = hosts.runtime_probe.is_probing();
                 }
             }
+            PlatformRequest::InstallPdkPack { pack_id } => {
+                if let Some(spec) = ferroschem_engine::find_pdk_pack(&pack_id) {
+                    hosts
+                        .library
+                        .request_install_pdk_pack(spec.id, spec.web_url);
+                } else {
+                    let msg = format!("unknown PDK pack `{pack_id}`");
+                    ui.set_pdk_pack_status(
+                        &pack_id,
+                        ferroschem_engine::PdkPackStatus::Error(msg.clone()),
+                    );
+                    ui.report_error(msg);
+                }
+            }
+            PlatformRequest::RemovePdkPack { pack_id } => {
+                hosts.library.remove_pdk_pack(ui, &pack_id);
+            }
         }
     }
 }

@@ -154,13 +154,23 @@ pub(crate) fn entry_symbol_text(
     roles: &[PinRole],
     description: &str,
 ) -> Option<String> {
+    entry_symbol_text_with_builtin(text, entries, entry, roles, description, None)
+}
+
+pub(crate) fn entry_symbol_text_with_builtin(
+    text: &str,
+    entries: &[ModelEntry],
+    entry: &ModelEntry,
+    roles: &[PinRole],
+    description: &str,
+    builtin_override: Option<&str>,
+) -> Option<String> {
     let body = text_with_dependencies(text, entries, &entry.name);
     match entry.kind {
         EntryKind::Subckt => Some(symbol::subckt_symbol(entry, roles, &body, description)),
         EntryKind::Model => {
-            let builtin = entry
-                .part_kind
-                .builtin_symbol()
+            let builtin = builtin_override
+                .or_else(|| entry.part_kind.builtin_symbol())
                 .and_then(builtin_fsym_text)?;
             Some(symbol::primitive_symbol(
                 builtin,

@@ -271,6 +271,10 @@ pub struct FerroSchemUi {
     pub(crate) platform_requests: Vec<PlatformRequest>,
     pub(crate) library_provider: Option<Arc<dyn LibraryProvider>>,
     pub(crate) pdk_vars_override: BTreeMap<String, String>,
+    /// Live install status of opt-in lazy-loaded PDK packs (keyed by pack id).
+    pub pdk_pack_states: BTreeMap<String, ferroschem_engine::PdkPackStatus>,
+    /// Sample id waiting for user confirmation to install its required PDK pack.
+    pub pending_pdk_sample: Option<&'static str>,
 }
 
 impl Default for FerroSchemUi {
@@ -451,7 +455,64 @@ impl FerroSchemUi {
             platform_requests: Vec::new(),
             library_provider: None,
             pdk_vars_override: BTreeMap::new(),
+            pdk_pack_states: BTreeMap::new(),
+            pending_pdk_sample: None,
         }
+    }
+
+    /// Return whether optional PDK pack `pack_id` is currently installed (either managed
+    /// or satisfied by a local library whose name contains its `pdk_name`).
+    #[must_use]
+    pub fn is_pdk_pack_installed(&self, pack_id: &str) -> bool {
+        if matches!(
+            self.pdk_pack_states.get(pack_id),
+            Some(ferroschem_engine::PdkPackStatus::Installed { .. })
+        ) {
+            return true;
+        }
+        let Some(spec) = ferroschem_engine::find_pdk_pack(pack_id) else {
+            return false;
+        };
+        let needle = spec.pdk_name.to_ascii_lowercase();
+        let needle_fd = "sky130_fd_pr";
+        self.library_provider.as_ref().is_some_and(|provider| {
+            provider.libraries().iter().any(|l| {
+                let name = l.name.to_ascii_lowercase();
+                name.contains(&needle) || (pack_id == "sky130-core" && name.contains(needle_fd))
+            })
+        })
+    }
+
+    /// Update the live status of optional PDK pack `pack_id`. When it becomes `Installed`,
+    /// invalidate cached thumbnails and auto-open any sample queued via `pending_pdk_sample`.
+    pub fn set_pdk_pack_status(&mut self, pack_id: &str, status: ferroschem_engine::PdkPackStatus) {
+        let now_installed = matches!(status, ferroschem_engine::PdkPackStatus::Installed { .. });
+        self.pdk_pack_states.insert(pack_id.to_owned(), status);
+        if now_installed {
+            self.home_ui.clear_thumb_cache();
+            self.component_picker.invalidate_cache();
+            if let Some(sample_id) = self.pending_pdk_sample.take()
+                && let Some(sample) = builtin_samples().iter().find(|s| s.id == sample_id)
+            {
+                self.open_sample(sample);
+            }
+        }
+    }
+
+    /// Enqueue installation of an optional PDK pack on the host (Desktop download or Web fetch).
+    pub fn request_install_pdk_pack(&mut self, pack_id: impl Into<String>) {
+        let id = pack_id.into();
+        self.pdk_pack_states
+            .insert(id.clone(), ferroschem_engine::PdkPackStatus::Downloading);
+        self.platform_requests
+            .push(PlatformRequest::InstallPdkPack { pack_id: id });
+    }
+
+    /// Enqueue removal of a managed PDK pack from local/browser storage.
+    pub fn request_remove_pdk_pack(&mut self, pack_id: impl Into<String>) {
+        let id = pack_id.into();
+        self.platform_requests
+            .push(PlatformRequest::RemovePdkPack { pack_id: id });
     }
 
     /// Attach or clear an external library provider (PDKs / user dirs) across all open and future tabs.

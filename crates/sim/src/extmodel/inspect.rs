@@ -53,6 +53,9 @@ impl PartKind {
             Self::Pnp => Some("devices/pnp.sym"),
             Self::Nmos => Some("devices/nmos.sym"),
             Self::Pmos => Some("devices/pmos.sym"),
+            Self::Njf => Some("devices/njfet.sym"),
+            Self::Pjf => Some("devices/pjfet.sym"),
+            Self::Switch => Some("devices/vswitch.sym"),
             _ => None,
         }
     }

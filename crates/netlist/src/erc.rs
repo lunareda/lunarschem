@@ -484,7 +484,8 @@ fn check_single_sheet(
                 );
             }
             ConnectivityDiagnostic::NonFiniteGeometry { .. }
-            | ConnectivityDiagnostic::ScriptEvalError { .. } => {}
+            | ConnectivityDiagnostic::ScriptEvalError { .. }
+            | ConnectivityDiagnostic::UnsupportedFeature { .. } => {}
         }
     }
 

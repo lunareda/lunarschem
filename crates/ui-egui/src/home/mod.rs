@@ -136,6 +136,103 @@ pub fn show_home_page(
                     }
                 });
         });
+
+    show_pending_pdk_sample_dialog(ui_state, ctx, theme, layout);
+}
+
+fn show_pending_pdk_sample_dialog(
+    ui_state: &mut FerroSchemUi,
+    ctx: &egui::Context,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+) {
+    let Some(sample_id) = ui_state.pending_pdk_sample else {
+        return;
+    };
+    let Some(sample) = builtin_samples().iter().find(|s| s.id == sample_id) else {
+        ui_state.pending_pdk_sample = None;
+        return;
+    };
+    let Some(pack_id) = sample.requires_pdk else {
+        ui_state.pending_pdk_sample = None;
+        ui_state.open_sample(sample);
+        return;
+    };
+    let Some(pack) = ferroschem_engine::find_pdk_pack(pack_id) else {
+        ui_state.pending_pdk_sample = None;
+        ui_state.open_sample(sample);
+        return;
+    };
+
+    let status = ui_state
+        .pdk_pack_states
+        .get(pack_id)
+        .cloned()
+        .unwrap_or_default();
+    let downloading = matches!(status, ferroschem_engine::PdkPackStatus::Downloading);
+    let err_msg = match &status {
+        ferroschem_engine::PdkPackStatus::Error(err) => Some(err.as_str()),
+        _ => None,
+    };
+
+    let enter = std::mem::take(&mut ui_state.dialog_enter);
+    let primary_label = if downloading {
+        "Downloading..."
+    } else {
+        "Install SkyWater 130A Pack"
+    };
+    let outcome = crate::components::dialog::Dialog::new(
+        crate::components::dialog::DialogButton::id(primary_label, "pdk.dialog.install"),
+        crate::components::dialog::DialogButton::id("Cancel", "pdk.dialog.cancel"),
+    )
+    .extra(crate::components::dialog::DialogButton::id(
+        "Open anyway",
+        "pdk.dialog.open_anyway",
+    ))
+    .error(err_msg)
+    .enter(enter && !downloading)
+    .show_modal(
+        ctx,
+        theme,
+        egui::Id::new("pdk_pack_confirm_dialog"),
+        layout,
+        |ui| {
+            ui.label(section_heading(sample.title, theme));
+            ui.add_space(4.0);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(format!(
+                        "This example uses {} ({}, ~{} MB, {}). Install the optional pack now so \
+                     all PDK symbols and SPICE models resolve automatically.",
+                        pack.name, pack.version, pack.approx_size_mb, pack.license
+                    ))
+                    .color(theme.text_primary),
+                )
+                .wrap(),
+            );
+            if downloading {
+                ui.add_space(4.0);
+                ui.label(muted_caption(
+                    "Fetching and verifying PDK archive...",
+                    theme,
+                ));
+            }
+        },
+    );
+
+    match outcome {
+        Some(crate::components::dialog::DialogOutcome::Primary) if !downloading => {
+            ui_state.request_install_pdk_pack(pack_id);
+        }
+        Some(crate::components::dialog::DialogOutcome::Extra) => {
+            ui_state.pending_pdk_sample = None;
+            ui_state.open_sample(sample);
+        }
+        Some(crate::components::dialog::DialogOutcome::Cancel) => {
+            ui_state.pending_pdk_sample = None;
+        }
+        _ => {}
+    }
 }
 
 /// The menu card on the left that folds to an icon rail.

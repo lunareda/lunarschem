@@ -38,7 +38,7 @@ use crate::{EngineError, Session, parse_bool_param};
 mod import;
 #[path = "ext_models/includes.rs"]
 mod includes;
-pub(crate) use import::{ImportRecord, entry_symbol_text};
+pub(crate) use import::{ImportRecord, entry_symbol_text_with_builtin};
 
 /// One model file handed to a `model.*` command.
 pub(super) struct ModelFile {

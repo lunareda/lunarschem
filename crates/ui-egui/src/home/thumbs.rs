@@ -17,7 +17,7 @@ use serde_json::json;
 use crate::app::tabs::TabSlot;
 use crate::app::types::{RecentDocEntry, ShellLayoutSnapshot};
 use crate::canvas::paint::{paint_item, to_color32};
-use crate::home::samples::{BuiltinSample, SampleCategory, builtin_samples};
+use crate::home::samples::{BuiltinSample, SampleDomain, SampleLevel, builtin_samples};
 use crate::style::icons::{IconId, paint_icon};
 use crate::style::theme::UiTheme;
 use crate::style::typography::{muted_caption, section_heading};
@@ -92,49 +92,13 @@ impl PrefsCategory {
     }
 }
 
-/// Filter pill selection on the Home → Examples gallery.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum ExampleFilter {
-    #[default]
-    All,
-    Schematics,
-    Symbols,
-}
-
-impl ExampleFilter {
-    /// All filter pills in display order.
-    #[must_use]
-    pub const fn all() -> [Self; 3] {
-        [Self::All, Self::Schematics, Self::Symbols]
-    }
-
-    /// Human-readable label shown on the filter pill.
-    #[must_use]
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::All => "All",
-            Self::Schematics => "Schematics",
-            Self::Symbols => "Symbols",
-        }
-    }
-
-    /// Whether `cat` matches this filter.
-    #[must_use]
-    pub const fn matches(self, cat: SampleCategory) -> bool {
-        match self {
-            Self::All => true,
-            Self::Schematics => matches!(cat, SampleCategory::Schematic),
-            Self::Symbols => matches!(cat, SampleCategory::Symbol),
-        }
-    }
-}
-
 /// Persistent Home-page search queries, filter pills, and cached `Scene2d` thumbnails.
 #[derive(Default)]
 pub struct HomeUiState {
     pub recents_query: String,
     pub examples_query: String,
-    pub examples_filter: ExampleFilter,
+    pub examples_level: Option<SampleLevel>,
+    pub examples_domain: Option<SampleDomain>,
     pub shortcuts_query: String,
     pub prefs_category: PrefsCategory,
     thumb_cache: BTreeMap<(&'static str, &'static str), Arc<Scene2d>>,
@@ -156,6 +120,11 @@ impl HomeUiState {
     /// Ask the host to check which recent files are missing (on opening Home and on Refresh).
     pub fn request_missing_check(&mut self) {
         self.missing_check_due = true;
+    }
+
+    /// Clear cached example thumbnails (called when an optional PDK pack is installed or removed).
+    pub(crate) fn clear_thumb_cache(&mut self) {
+        self.thumb_cache.clear();
     }
 
     /// For the host: whether a missing-file check is due. Clears the request.

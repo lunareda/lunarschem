@@ -13,10 +13,10 @@ fn parses_all_builtin_fundamentals_with_bounds_and_xschem_roundtrip() -> Result<
         "builtin parse errors: {:?}",
         builtins.parse_errors
     );
-    assert_eq!(builtins.entries.len(), 35);
+    assert_eq!(builtins.entries.len(), 55);
     assert_eq!(
         builtins.memory.symbol_count(),
-        35 + builtins.starter_entries.len()
+        55 + builtins.starter_entries.len()
     );
 
     for entry in &builtins.entries {

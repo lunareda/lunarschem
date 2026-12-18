@@ -34,9 +34,12 @@ that is not the FerroSchem mark the FerroEDA site uses, and the desktop windows 
 4. **Not signed for 29 December (owner, 2026-12-15).** The install notes tell users how to open
    an unsigned app: on macOS, right-click and choose Open; on Windows, More info and then Run
    anyway. macOS signing and notarization and Windows signing come later, with their secrets.
-5. **ngspice is not bundled.** The desktop app finds ngspice on the system and shows install steps
-   when it is missing (decided with the external models work). The web app ships its own ngspice
-   build.
+5. **Bundled `ngspice 47` fallback (updated for v0.1.0).** Desktop builds and portable archives
+   can ship BSD-3-Clause `ngspice 47` side-by-side (`ngspice/bin/` or macOS
+   `Contents/Resources/ngspice/bin/`), registered as `Source::Bundled` (lowest priority after
+   command line, workspace, Preferences, env vars, and system `PATH`). Clean installs simulate
+   immediately out of the box without overriding existing system toolchains. The web app continues
+   to ship `ngspice 47` compiled to WebAssembly (`ngspice.js` + `ngspice.wasm` + XSPICE `*.cm`).
 6. **Icons come from the brand marks.** The FerroSchem and FerroWave marks are the ones in the
    FerroEDA site's `public/brand/` folder (repository `ferro-eda/ferroeda.org`).
    - `apps/ferroschem-web/icons/icon.svg` is the FerroSchem mark, and every raster icon is drawn

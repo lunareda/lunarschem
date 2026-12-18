@@ -184,6 +184,7 @@ impl Session {
             self.script_runtime.set_spice_simulator(Some(sim));
         }
         let vfs = default_session_vfs();
+        let bus_replacement_char = self.project_config().netlist.bus_replacement_char.clone();
         let mut host = SessionScriptHost::new(hier_path, self.sim_dataset.as_ref());
         let opts = SpiceOptions {
             top_name: top_name.clone(),
@@ -196,6 +197,7 @@ impl Session {
             lvs_ignore,
             logic_families: self.logic_families(),
             connect_rules: self.connect_rules(),
+            bus_replacement_char,
         };
         let result = {
             let mut evaluator = self.script_runtime.evaluator(&vfs, &mut host);

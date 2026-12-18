@@ -186,6 +186,15 @@ impl FerroSchemUi {
             }
             return;
         }
+        if self.pending_pdk_sample.is_some() {
+            let keys = take_keys(ctx);
+            if keys.escape {
+                self.pending_pdk_sample = None;
+            } else {
+                self.dialog_enter = keys.enter;
+            }
+            return;
+        }
         if self.model_import.is_open() {
             let keys = take_keys(ctx);
             if keys.escape {

@@ -43,7 +43,9 @@ contributed to this project:
 ## Third-Party Attributions & Non-Affiliation
 
 Third-party compatibility attributions and ported GPL-compatible reference materials are listed in
-`ATTRIBUTION.md`. Software dependencies are tracked in `Cargo.toml` / `Cargo.lock`.
+`ATTRIBUTION.md`. Binary/web distributions may optionally include BSD-3-Clause `ngspice 47` and link
+opt-in Apache-2.0 `SkyWater PDK 130nm` (`sky130A`) simulation/symbol packs. Software dependencies
+are tracked in `Cargo.toml` / `Cargo.lock`.
 
 FerroSchem is an independent project and is not affiliated with, sponsored by, or endorsed by
 xschem or its author, or by any commercial EDA or CAD vendor. Any references to external formats or

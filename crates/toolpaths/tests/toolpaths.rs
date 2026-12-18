@@ -44,6 +44,33 @@ fn each_layer_wins_over_the_ones_below_it() {
 }
 
 #[test]
+fn bundled_acts_as_lowest_priority_fallback() {
+    let mut paths = ToolPaths::new();
+    paths.set_bundled(BTreeMap::from([(
+        Tool::Ngspice,
+        PathBuf::from("/app/Resources/ngspice/bin/ngspice"),
+    )]));
+
+    let r = paths.resolve_with(Tool::Ngspice, &|_| None, &|_| None);
+    assert_eq!(
+        r.map(|r| (r.path, r.source)),
+        Some((
+            PathBuf::from("/app/Resources/ngspice/bin/ngspice"),
+            Source::Bundled
+        ))
+    );
+
+    // Auto-detected system/PATH binary wins over Bundled.
+    let r = paths.resolve_with(Tool::Ngspice, &|_| None, &|name| {
+        Some(PathBuf::from(format!("/opt/homebrew/bin/{name}")))
+    });
+    assert_eq!(
+        r.map(|r| (r.path, r.source)),
+        Some((PathBuf::from("/opt/homebrew/bin/ngspice"), Source::Auto))
+    );
+}
+
+#[test]
 fn bare_names_are_looked_up_and_folders_are_not_auto_detected() {
     let find = |name: &str| (name == "ngspice-45").then(|| PathBuf::from("/opt/bin/ngspice-45"));
     let mut paths = ToolPaths::new();

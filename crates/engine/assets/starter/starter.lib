@@ -25,6 +25,21 @@
 * Zener diode, 5.1 V at 5 mA, 500 mW class.
 .model GEN_ZENER_5V1 D(IS=1n N=1.5 RS=1 CJO=150p VJ=0.75 M=0.33 BV=5.1 IBV=5m)
 
+* Zener diode, 3.3 V at 5 mA, 500 mW class.
+.model GEN_ZENER_3V3 D(IS=1n N=1.5 RS=2.5 CJO=180p VJ=0.75 M=0.33 BV=3.3 IBV=5m)
+
+* Zener diode, 12 V at 5 mA, 500 mW class.
+.model GEN_ZENER_12V D(IS=1n N=1.5 RS=1.2 CJO=80p VJ=0.75 M=0.33 BV=12.0 IBV=5m)
+
+* Red LED: forward drop about 1.85 V at 10 mA, 5 V reverse breakdown.
+.model GEN_LED_RED D(IS=1e-20 N=1.8 RS=2.5 CJO=30p VJ=1.6 M=0.33 BV=5 IBV=10u)
+
+* Green LED: forward drop about 2.15 V at 10 mA, 5 V reverse breakdown.
+.model GEN_LED_GREEN D(IS=1e-21 N=2.0 RS=3.0 CJO=25p VJ=2.0 M=0.33 BV=5 IBV=10u)
+
+* Blue LED: forward drop about 2.9 V at 10 mA, 5 V reverse breakdown.
+.model GEN_LED_BLUE D(IS=1e-24 N=2.3 RS=3.5 CJO=20p VJ=2.8 M=0.33 BV=5 IBV=10u)
+
 * ----------------------------------------------------------------------
 * Bipolar transistors
 * ----------------------------------------------------------------------
@@ -40,6 +55,15 @@
 .model GEN_2N3906 PNP(IS=5f BF=180 NF=1 VAF=80 IKF=0.08 ISE=10f NE=1.5 BR=4 NR=1
 + RB=10 RE=0.5 RC=1 CJE=9p VJE=0.7 MJE=0.33 CJC=5p VJC=0.75 MJC=0.33
 + TF=0.5n TR=60n XTB=1.5 EG=1.11 XTI=3)
+
+* General-purpose switching/amplifying NPN, 2N2222 class: 40 V, 800 mA,
+* current gain about 200, transition frequency about 300 MHz.
+.model GEN_2N2222 NPN(IS=14f BF=200 NF=1 VAF=100 IKF=0.3 ISE=14f NE=1.5 BR=4 NR=1
++ RB=10 RE=0.2 RC=0.5 CJE=25p VJE=0.75 MJE=0.33 CJC=8p VJC=0.75 MJC=0.33
++ TF=0.4n TR=40n XTB=1.5 EG=1.11 XTI=3)
+
+* General-purpose N-channel JFET: Vp about -2.2 V, Idss about 9 mA.
+.model GEN_JFET_N NJF(VTO=-2.2 BETA=1.8m LAMBDA=3m RD=10 RS=10 CGS=4p CGD=2p IS=10f)
 
 * ----------------------------------------------------------------------
 * MOSFETs (three-terminal parts with the body tied to the source)
@@ -59,6 +83,14 @@
 * on-resistance about 45 mohm at 10 V gate drive.
 .model GEN_NMOS_100V VDMOS(VTO=3 KP=20 RD=0.03 RS=0.01 RG=2 LAMBDA=0.003
 + CGS=1.5n CGDMAX=1n CGDMIN=50p CJO=1n IS=10p BV=100 IBV=250u TT=100n)
+
+* Power P-channel MOSFET: -60 V, -20 A, threshold about -2.5 V,
+* on-resistance about 80 mohm at -10 V gate drive.
+.model GEN_PMOS_POWER VDMOS(pchan VTO=-2.5 KP=12 RD=0.05 RS=0.02 RG=3 LAMBDA=0.005
++ CGS=1.2n CGDMAX=800p CGDMIN=40p CJO=800p IS=10p BV=60 IBV=250u TT=100n)
+
+* Ideal voltage-controlled switch: threshold 0.5 V, hysteresis 50 mV, 0.5 ohm on.
+.model GEN_SW_IDEAL SW(VT=0.5 VH=0.05 RON=0.5 ROFF=1e9)
 
 * ----------------------------------------------------------------------
 * Op-amps. Pin order for all: INP INN VCC VEE OUT.
@@ -157,6 +189,57 @@ IQ VCC VEE 0.5m
 .model DCLAMP D(IS=1p N=0.2)
 .ends GEN_OPAMP_RRIO
 
+* High-speed voltage-feedback op-amp: 50 MHz GBW, 50 V/us slew, +/-5 V to +/-15 V.
+.subckt GEN_OPAMP_FAST INP INN VCC VEE OUT
+RIN INP INN 1Meg
+CIN INP INN 1.5p
+IBP INP VEE 1u
+IBN INN VEE 1u
+VOS INP INX 1m
+BMID MID 0 V={(V(VCC)+V(VEE))/2}
+BGM MID N1 I={max(min(3.1416e-3*V(INX,INN), 500u), -500u)}
+R1 N1 MID 318.3Meg
+C1 N1 MID 10p
+BHI NH 0 V={V(VCC)-1.3}
+BLO NL 0 V={V(VEE)+1.3}
+DHI N1 NH DCLAMP
+DLO NL N1 DCLAMP
+BOUT 0 OUT I={max(min((V(N1)-V(OUT))/40, 80m), -80m)}
+IQ VCC VEE 5m
+.model DCLAMP D(IS=1p N=0.2)
+.ends GEN_OPAMP_FAST
+
+* Open-collector dual comparator, 393 class, for 2 V to 36 V.
+* Output sinks up to 16 mA to VEE when INP < INN and releases high-Z when INP > INN.
+.subckt GEN_COMP_393 INP INN VCC VEE OUT
+RIN INP INN 10Meg
+IBP INP VEE 25n
+IBN INN VEE 25n
+BDRV NDRV VEE V={0.5 - 0.5*tanh(2000*(V(INP)-V(INN)))}
+BOUT OUT VEE I={V(NDRV,VEE)*max(0, min(16m, V(OUT,VEE)/25))}
+RLEAK OUT VEE 100Meg
+IQ VCC VEE 0.4m
+.ends GEN_COMP_393
+
+* General-purpose 555 timer macro-model, pins GND TRIG OUT RESET CTRL THRES DISCH VCC.
+.subckt GEN_TIMER_555 GND TRIG OUT RESET CTRL THRES DISCH VCC
+RTOP VCC CTRL 5k
+RMID CTRL NLOWER 5k
+RBOT NLOWER GND 5k
+BSET NSET 0 V={0.5 + 0.5*tanh(100*(V(NLOWER)-V(TRIG)))}
+BRST NRST 0 V={0.5 + 0.5*tanh(100*(V(THRES)-V(CTRL)))}
+BRPIN NRPIN 0 V={0.5 + 0.5*tanh(40*(0.7-V(RESET,GND)))}
+BTAR NQ_T 0 V={(1-V(NRPIN))*(0.5+0.5*tanh(15*(V(NSET)-V(NRST)+0.6*(V(NQ)-0.5))))}
+RQ NQ_T NQ 1k
+CQ NQ 0 20p
+BDRV NDRV GND V={V(GND)+(V(VCC,GND)-1.2)*V(NQ)}
+ROUT NDRV OUT 25
+BDIS DISCH GND I={(0.5-0.5*tanh(15*(V(NQ)-0.5)))*max(0, min(0.2, V(DISCH,GND)/20))}
+CDIS DISCH GND 2p
+RDIS_LEAK DISCH GND 100Meg
+IQ VCC GND 3m
+.ends GEN_TIMER_555
+
 * ----------------------------------------------------------------------
 * Power
 * ----------------------------------------------------------------------
@@ -182,6 +265,26 @@ RO NR NP 5m
 VSENSE NP OUT 0
 FIN IN GND VSENSE 1
 .ends GEN_REG_5V
+
+* Fixed 3.3 V positive LDO linear regulator, pins IN GND OUT.
+* 3.3 V output, dropout 0.35 V, current limit 1 A, 1 mA ground current.
+.subckt GEN_REG_3V3 IN GND OUT
+IQ IN GND 1m
+BREG NR GND V={min(3.3, V(IN)-V(GND)-0.35) - 100*max(0, i(VSENSE)-1.0) - 1000*min(0, i(VSENSE))}
+RO NR NP 5m
+VSENSE NP OUT 0
+FIN IN GND VSENSE 1
+.ends GEN_REG_3V3
+
+* Fixed -5 V negative linear regulator, 7905 class, pins IN GND OUT.
+* -5 V output, dropout 2 V, current limit 1.5 A, 5 mA ground current.
+.subckt GEN_REG_NEG5V IN GND OUT
+IQ GND IN 5m
+BREG NR GND V={max(-5, V(IN)-V(GND)+2) + 100*max(0, -i(VSENSE)-1.5) + 1000*min(0, -i(VSENSE))}
+RO NR NP 5m
+VSENSE NP OUT 0
+FIN GND IN VSENSE -1
+.ends GEN_REG_NEG5V
 
 * Adjustable shunt voltage reference, 431 class, pins K A REF.
 * Sinks current from K to A so that REF sits 2.495 V above A: tie REF to K

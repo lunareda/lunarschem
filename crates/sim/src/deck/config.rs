@@ -650,6 +650,14 @@ const GENERIC_DEFAULT_MODELS: &[GenericDefaultModel] = &[
         name: "PNP",
         card: ".model PNP PNP(IS=1e-14 BF=100 VAF=100 CJE=2p CJC=1p)",
     },
+    GenericDefaultModel {
+        name: "NJF",
+        card: ".model NJF NJF(VTO=-2 BETA=1m LAMBDA=1m)",
+    },
+    GenericDefaultModel {
+        name: "PJF",
+        card: ".model PJF PJF(VTO=-2 BETA=1m LAMBDA=1m)",
+    },
 ];
 
 fn append_builtin_generic_models(
@@ -660,7 +668,7 @@ fn append_builtin_generic_models(
     diagnostics: &mut Vec<PrepareDiagnostic>,
 ) -> usize {
     let mut defined: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
-    let mut referenced: [bool; 5] = [false; 5];
+    let mut referenced: [bool; 7] = [false; 7];
 
     let joined_body = join_spice_continuations(body_lines, first_is_title);
     for line in &joined_body {
@@ -726,7 +734,7 @@ fn join_spice_continuations(lines: &[String], first_is_title: bool) -> Vec<Strin
 fn scan_spice_line_for_models(
     line: &str,
     defined: &mut std::collections::BTreeSet<String>,
-    referenced: &mut [bool; 5],
+    referenced: &mut [bool; 7],
 ) {
     let tokens: Vec<&str> = line.split_ascii_whitespace().collect();
     let Some(&first) = tokens.first() else {
@@ -776,6 +784,17 @@ fn scan_spice_line_for_models(
                     } else if tok.eq_ignore_ascii_case("PNP") {
                         referenced[4] = true;
                     }
+                }
+            }
+        }
+        b'j' => {
+            if let Some(&tok) = tokens.get(4)
+                && !tok.contains('=')
+            {
+                if tok.eq_ignore_ascii_case("NJF") {
+                    referenced[5] = true;
+                } else if tok.eq_ignore_ascii_case("PJF") {
+                    referenced[6] = true;
                 }
             }
         }

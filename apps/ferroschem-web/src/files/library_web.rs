@@ -8,7 +8,8 @@ use std::sync::{Arc, Mutex};
 use ferroschem_core::{Document, Schematic, Symbol};
 use ferroschem_engine::library::symbol_display_name;
 use ferroschem_engine::{
-    CatalogEntry, LibraryInfo, LibraryKind, LibraryProvider, PdkEnvironment, Session,
+    CatalogEntry, LibraryInfo, LibraryKind, LibraryProvider, PdkEnvironment, PdkPackStatus,
+    Session, builtin_pdk_packs,
 };
 use ferroschem_format::parse_document;
 use ferroschem_ui_egui::FerroSchemUi;
@@ -20,9 +21,9 @@ use crate::file_io::{WebPickedFile, is_schematic_filename, is_symbol_filename};
 /// Maximum number of imported library/PDK bundles stored in one browser workspace.
 pub const MAX_WEB_LIBRARIES: usize = 8;
 /// Maximum total symbol files accepted across a single imported library bundle.
-pub const MAX_WEB_LIB_SYMBOLS: usize = 1_024;
+pub const MAX_WEB_LIB_SYMBOLS: usize = 2_048;
 /// Maximum total SPICE model/include files accepted across a single imported bundle.
-pub const MAX_WEB_LIB_MODELS: usize = 256;
+pub const MAX_WEB_LIB_MODELS: usize = 1_024;
 /// Maximum single symbol or model file size (2 MiB) accepted during browser library import.
 pub const MAX_WEB_LIB_FILE_BYTES: usize = 2 * 1024 * 1024;
 const MAX_PENDING_LIB_EVENTS: usize = 16;
@@ -61,6 +62,16 @@ pub enum WebLibraryEvent {
     Imported {
         bundle_name: String,
         files: Vec<WebPickedFile>,
+    },
+    PdkPackInstalled {
+        pack_id: String,
+        symbol_count: usize,
+        model_count: usize,
+        files: Vec<WebPickedFile>,
+    },
+    PdkPackError {
+        pack_id: String,
+        error: String,
     },
     Cancelled,
     Error(String),
@@ -359,6 +370,45 @@ impl WebLibraryHost {
         crate::file_io_wasm::trigger_import_library_folder(self.channel.clone(), true);
     }
 
+    /// Asynchronously fetch, verify, and unpack an optional PDK pack archive (`./pdks/<id>.zip`).
+    pub fn request_install_pdk_pack(&self, pack_id: &str, url: &str) {
+        let id = pack_id.to_owned();
+        let url_owned = url.to_owned();
+        let channel = self.channel.clone();
+        #[cfg(target_arch = "wasm32")]
+        {
+            wasm_bindgen_futures::spawn_local(async move {
+                match fetch_and_unpack_pack_wasm(&url_owned).await {
+                    Ok((symbol_count, model_count, files)) => {
+                        channel.push_event(WebLibraryEvent::PdkPackInstalled {
+                            pack_id: id,
+                            symbol_count,
+                            model_count,
+                            files,
+                        });
+                    }
+                    Err(error) => {
+                        channel.push_event(WebLibraryEvent::PdkPackError { pack_id: id, error });
+                    }
+                }
+            });
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = url_owned;
+            channel.push_event(WebLibraryEvent::PdkPackError {
+                pack_id: id,
+                error: "Browser PDK pack fetch requires a wasm32 browser target".to_owned(),
+            });
+        }
+    }
+
+    /// Remove a managed PDK pack bundle from memory and IndexedDB state.
+    pub fn remove_pdk_pack(&mut self, ui: &mut FerroSchemUi, pack_id: &str) {
+        let _ = self.remove_bundle(ui, pack_id);
+        ui.set_pdk_pack_status(pack_id, PdkPackStatus::NotInstalled);
+    }
+
     /// The text of schematic or symbol `rel` in the imported folder `bundle`.
     #[must_use]
     pub fn design_text(&self, bundle: &str, rel: &str) -> Option<&str> {
@@ -421,6 +471,32 @@ impl WebLibraryHost {
                             }
                         }
                     }
+                }
+                WebLibraryEvent::PdkPackInstalled {
+                    pack_id,
+                    symbol_count,
+                    model_count,
+                    files,
+                } => match self.ingest_library_files(ui, pack_id.clone(), files) {
+                    Ok(_) => {
+                        ui.set_pdk_pack_status(
+                            &pack_id,
+                            PdkPackStatus::Installed {
+                                symbol_count,
+                                model_count,
+                                source: "browser pack".to_owned(),
+                            },
+                        );
+                        ui.clear_error();
+                    }
+                    Err(err) => {
+                        ui.set_pdk_pack_status(&pack_id, PdkPackStatus::Error(err.clone()));
+                        ui.report_error(err);
+                    }
+                },
+                WebLibraryEvent::PdkPackError { pack_id, error } => {
+                    ui.set_pdk_pack_status(&pack_id, PdkPackStatus::Error(error.clone()));
+                    ui.report_error(error);
                 }
                 WebLibraryEvent::Cancelled => self.pending_action = PendingFolderAction::Library,
                 WebLibraryEvent::Error(err) => {
@@ -552,6 +628,18 @@ impl WebLibraryHost {
     pub fn restore_bundles(&mut self, ui: &mut FerroSchemUi, bundles: Vec<PersistedLibraryBundle>) {
         self.bundles = bundles.into_iter().take(MAX_WEB_LIBRARIES).collect();
         self.sync_ui_provider(ui);
+        for spec in builtin_pdk_packs() {
+            if let Some(bundle) = self.bundles.iter().find(|b| b.name == spec.id) {
+                ui.set_pdk_pack_status(
+                    spec.id,
+                    PdkPackStatus::Installed {
+                        symbol_count: bundle.symbols.len(),
+                        model_count: bundle.models.len(),
+                        source: "cached in browser".to_owned(),
+                    },
+                );
+            }
+        }
     }
 
     fn sync_ui_provider(&mut self, ui: &mut FerroSchemUi) {
@@ -704,4 +792,48 @@ fn ext_variants(path: &str, exts: &[&str; 2]) -> Vec<String> {
     } else {
         vec![format!("{path}{}", exts[0]), format!("{path}{}", exts[1])]
     }
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_and_unpack_pack_wasm(
+    url: &str,
+) -> Result<(usize, usize, Vec<WebPickedFile>), String> {
+    use wasm_bindgen::JsCast;
+    use wasm_bindgen_futures::JsFuture;
+
+    let window = web_sys::window().ok_or_else(|| "browser window is unavailable".to_owned())?;
+    let resp_val = JsFuture::from(window.fetch_with_str(url))
+        .await
+        .map_err(|e| format!("PDK pack fetch failed for `{url}`: {e:?}"))?;
+    let resp: web_sys::Response = resp_val
+        .dyn_into()
+        .map_err(|_| "browser fetch did not return a Response".to_owned())?;
+    if !resp.ok() {
+        return Err(format!(
+            "Optional PDK pack is not hosted on this server (HTTP {} for `{url}`). Use Desktop or Import Library... on local PDK folders.",
+            resp.status()
+        ));
+    }
+    let ab_promise = resp
+        .array_buffer()
+        .map_err(|e| format!("failed to read PDK pack response body: {e:?}"))?;
+    let ab = JsFuture::from(ab_promise)
+        .await
+        .map_err(|e| format!("failed to await PDK pack bytes: {e:?}"))?;
+    let bytes = js_sys::Uint8Array::new(&ab).to_vec();
+    let unpacked = ferroschem_engine::unpack_pdk_pack_zip(&bytes, None)?;
+    let files = unpacked
+        .files
+        .into_iter()
+        .map(|(name, text)| {
+            let declared_size_bytes = Some(text.len() as u64);
+            WebPickedFile {
+                name,
+                bytes: text.into_bytes(),
+                handle_id: None,
+                declared_size_bytes,
+            }
+        })
+        .collect();
+    Ok((unpacked.symbol_count, unpacked.model_count, files))
 }

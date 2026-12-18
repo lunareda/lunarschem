@@ -33,7 +33,7 @@ mod tool;
 
 pub use layers::{
     Layer, ResolvedTool, Source, ToolPaths, clear_layer, extra_dirs, layer, program, resolve,
-    set_extra_dirs, set_layer, snapshot,
+    set_bundled, set_extra_dirs, set_layer, snapshot,
 };
 pub use probe::{ToolStatus, status};
 #[cfg(not(target_arch = "wasm32"))]

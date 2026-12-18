@@ -520,3 +520,72 @@ fn starter_mosfet_schematic_simulates_both_models_together() -> R {
     assert!(vout < 0.05, "expected low output for VIN=5V, got {vout}");
     Ok(())
 }
+
+#[test]
+fn new_starter_parts_characterize_leds_zeners_jfet_regulators_comparator_and_555() -> R {
+    let Some(b) = backend() else {
+        return Ok(());
+    };
+
+    // 1. LEDs, Zeners, N-JFET, 3.3V LDO, -5V regulator, and 393 comparator.
+    let r = run(
+        &b,
+        "new_starter_dc",
+        "
+V5 v5 0 5
+Dled v5 nled GEN_LED_RED
+Rled nled 0 330
+Dz 0 nz GEN_ZENER_3V3
+Rz v5 nz 330
+J1 jd 0 0 GEN_JFET_N
+Rd v5 jd 200
+X33 v5 0 out33 GEN_REG_3V3
+R33 out33 0 100
+Vn5 vn5 0 -8
+Xn5 vn5 0 outn5 GEN_REG_NEG5V
+Rn5 outn5 0 100
+Vref nref 0 2.0
+Vin nin 0 3.0
+Xcmp nin nref v5 0 cmpout GEN_COMP_393
+Rcmp v5 cmpout 2.2k
+.op
+",
+    )?;
+    let vled = r.trace("v(v5)")?[0] - r.trace("v(nled)")?[0];
+    let vz = r.trace("v(nz)")?[0];
+    let id_jfet = (5.0 - r.trace("v(jd)")?[0]) / 200.0;
+    let v33 = r.trace("v(out33)")?[0];
+    let vn5 = r.trace("v(outn5)")?[0];
+    let vcmp = r.trace("v(cmpout)")?[0];
+    assert!(vled > 1.5 && vled < 2.1, "LED Vf = {vled}");
+    assert!(vz > 3.1 && vz < 3.6, "3.3V Zener = {vz}");
+    assert!(id_jfet > 4e-3 && id_jfet < 15e-3, "JFET Idss = {id_jfet}");
+    assert!((v33 - 3.3).abs() < 0.05, "3.3V LDO = {v33}");
+    assert!((vn5 + 5.0).abs() < 0.05, "-5V reg = {vn5}");
+    assert!(vcmp > 4.9, "393 open-collector high = {vcmp}");
+
+    // 2. 555 astable oscillator: Ra=10k, Rb=10k, C=10n -> f ≈ 1.44 / (30k * 10n) = 4.8 kHz (T ≈ 208 us).
+    let astable = run(
+        &b,
+        "timer_555_astable",
+        "
+Vcc vcc 0 5
+Ra vcc disch 10k
+Rb disch thres 10k
+Ccap thres 0 10n ic=0
+X555 0 thres out vcc ctrl thres disch vcc GEN_TIMER_555
+.tran 1u 1m uic
+",
+    )?;
+    let rises = astable.crossings("v(out)", 2.5, true)?;
+    assert!(
+        rises.len() >= 3,
+        "expected >=3 rising edges from 555 astable, got {rises:?}"
+    );
+    let period = rises[2] - rises[1];
+    assert!(
+        period > 150e-6 && period < 280e-6,
+        "expected 555 astable period near 208 us, got {period}"
+    );
+    Ok(())
+}

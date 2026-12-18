@@ -6,10 +6,10 @@ use crate::app::types::RecentDocEntry;
 use crate::app::{AppView, FerroSchemUi, ShellLayoutSnapshot};
 use crate::components::search_box::SearchBox;
 use crate::components::segmented::Segmented;
-use crate::home::samples::{BuiltinSample, SampleCategory, builtin_samples};
-use crate::home::thumbs::{
-    CardAction, ExampleFilter, PreviewCardSpec, RecentFlags, render_preview_card_grid,
+use crate::home::samples::{
+    BuiltinSample, SampleCategory, SampleDomain, SampleLevel, builtin_samples,
 };
+use crate::home::thumbs::{CardAction, PreviewCardSpec, RecentFlags, render_preview_card_grid};
 use crate::style::icons::{IconId, icon_label_button};
 use crate::style::theme::UiTheme;
 use crate::style::typography::{muted_caption, page_heading, section_heading};
@@ -38,11 +38,15 @@ pub(crate) fn render_sample_card_grid(
         .iter()
         .map(|sample| {
             let scene = ui_state.home_ui.sample_scene(sample, palette);
+            let mut meta = format!("{} · {}", sample.level.label(), sample.analysis_tag);
+            if sample.requires_pdk.is_some() {
+                meta.push_str(" · Opt-in");
+            }
             PreviewCardSpec {
                 reg_id: format!("home.sample.{}", sample.id),
                 title: sample.title,
                 subtitle: sample.subtitle,
-                meta: sample.analysis_tag.to_owned(),
+                meta,
                 is_symbol: matches!(sample.category, SampleCategory::Symbol),
                 scene: Some(scene),
                 hover_text: Some(sample.doc_name),
@@ -54,7 +58,13 @@ pub(crate) fn render_sample_card_grid(
     if let Some((idx, _)) = render_preview_card_grid(ui, theme, palette, layout, &specs)
         && let Some(&sample) = samples.get(idx)
     {
-        ui_state.open_sample(sample);
+        if let Some(pack_id) = sample.requires_pdk
+            && !ui_state.is_pdk_pack_installed(pack_id)
+        {
+            ui_state.pending_pdk_sample = Some(sample.id);
+        } else {
+            ui_state.open_sample(sample);
+        }
     }
 }
 
@@ -273,27 +283,70 @@ pub(crate) fn show_home_examples(
             .hint("Search examples...")
             .width(search_w)
             .show(ui, theme);
-        let filters = Segmented::new(Some(ui_state.home_ui.examples_filter))
-            .single_line()
-            .options(ExampleFilter::all().map(|filter| (filter, filter.label())))
+        let level_opts = [
+            (None, "All Levels"),
+            (Some(SampleLevel::Basic), SampleLevel::Basic.label()),
+            (
+                Some(SampleLevel::Intermediate),
+                SampleLevel::Intermediate.label(),
+            ),
+            (Some(SampleLevel::Advanced), SampleLevel::Advanced.label()),
+        ];
+        let level_pick = Segmented::new(Some(ui_state.home_ui.examples_level))
+            .options(level_opts)
             .show(ui, theme);
-        if let Some(filter) = filters.picked {
-            ui_state.home_ui.examples_filter = filter;
+        for (level, resp) in &level_pick.options {
+            let slug = match level {
+                None => "all",
+                Some(SampleLevel::Basic) => "basic",
+                Some(SampleLevel::Intermediate) => "intermediate",
+                Some(SampleLevel::Advanced) => "advanced",
+            };
+            layout.register_rect(format!("home.examples.level.{slug}"), resp.rect);
+        }
+        if let Some(level) = level_pick.picked {
+            ui_state.home_ui.examples_level = level;
         }
     });
+    ui.add_space(6.0);
+    let mut domain_opts: Vec<(Option<SampleDomain>, &str)> = vec![(None, "All Domains")];
+    for domain in SampleDomain::all() {
+        domain_opts.push((Some(domain), domain.label()));
+    }
+    let domain_pick = Segmented::new(Some(ui_state.home_ui.examples_domain))
+        .options(domain_opts)
+        .show(ui, theme);
+    for (domain, resp) in &domain_pick.options {
+        let slug = match domain {
+            None => "all",
+            Some(SampleDomain::Analog) => "analog",
+            Some(SampleDomain::Ic) => "ic",
+            Some(SampleDomain::Digital) => "digital",
+            Some(SampleDomain::MixedSignal) => "mixed_signal",
+            Some(SampleDomain::Symbol) => "symbol",
+        };
+        layout.register_rect(format!("home.examples.domain.{slug}"), resp.rect);
+    }
+    if let Some(domain) = domain_pick.picked {
+        ui_state.home_ui.examples_domain = domain;
+    }
     ui.add_space(10.0);
 
     let query = ui_state.home_ui.examples_query.trim().to_ascii_lowercase();
-    let filter = ui_state.home_ui.examples_filter;
+    let level_filter = ui_state.home_ui.examples_level;
+    let domain_filter = ui_state.home_ui.examples_domain;
     let matches: Vec<&'static BuiltinSample> = builtin_samples()
         .iter()
         .filter(|s| {
-            filter.matches(s.category)
+            level_filter.is_none_or(|lvl| s.level == lvl)
+                && domain_filter.is_none_or(|dom| s.domain == dom)
                 && (query.is_empty()
                     || s.title.to_ascii_lowercase().contains(&query)
                     || s.subtitle.to_ascii_lowercase().contains(&query)
                     || s.doc_name.to_ascii_lowercase().contains(&query)
-                    || s.analysis_tag.to_ascii_lowercase().contains(&query))
+                    || s.analysis_tag.to_ascii_lowercase().contains(&query)
+                    || s.level.label().to_ascii_lowercase().contains(&query)
+                    || s.domain.label().to_ascii_lowercase().contains(&query))
         })
         .collect();
 

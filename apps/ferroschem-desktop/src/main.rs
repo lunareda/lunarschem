@@ -19,7 +19,7 @@ mod settings;
 use hosts::{assistant_host, env_probe, python_host, recent_host, sim_host};
 use settings::{prefs, prefs_saver};
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -147,6 +147,49 @@ struct DesktopApp {
     mac_menu: Option<mac_menu::MacMenuBar>,
 }
 
+/// Register side-by-side or app-bundle binaries (such as bundled `ngspice 47`)
+/// as lowest-priority fallbacks so clean installs simulate out of the box while
+/// user-installed or workspace-configured tools still take precedence.
+fn register_bundled_tools() {
+    use ferroschem_toolpaths::Tool;
+
+    let Ok(exe) = env::current_exe() else {
+        return;
+    };
+    let Some(exe_dir) = exe.parent() else {
+        return;
+    };
+    let candidates = [
+        exe_dir.join("../Resources/ngspice"),
+        exe_dir.join("../share/ferroschem/ngspice"),
+        exe_dir.join("ngspice"),
+    ];
+    let mut bundled = BTreeMap::new();
+    for root in candidates {
+        let bin = if cfg!(windows) {
+            let con = root.join("bin/ngspice_con.exe");
+            if con.is_file() {
+                con
+            } else {
+                root.join("bin/ngspice.exe")
+            }
+        } else {
+            root.join("bin/ngspice")
+        };
+        if bin.is_file() {
+            bundled.insert(Tool::Ngspice, bin);
+            let scripts = root.join("share/ngspice/scripts");
+            if scripts.is_dir() {
+                bundled.insert(Tool::NgspiceScripts, scripts);
+            }
+            break;
+        }
+    }
+    if !bundled.is_empty() {
+        ferroschem_toolpaths::set_bundled(bundled);
+    }
+}
+
 impl DesktopApp {
     #[cfg(test)]
     fn from_cli(args: &DesktopCliArgs) -> Self {
@@ -154,6 +197,7 @@ impl DesktopApp {
     }
 
     fn from_cli_with_prefs(args: &DesktopCliArgs, prefs_path: Option<PathBuf>) -> Self {
+        register_bundled_tools();
         let mut ui = FerroSchemUi::new_on_home();
         ui.clock = unix_now;
         if let Some(path) = prefs_path.as_deref()
@@ -167,7 +211,12 @@ impl DesktopApp {
         }
         platform_io::workspace_files::apply_tool_overrides(&ui);
         let prefs_saver = PrefsSaver::new(DesktopPreferences::from_ui(&ui));
-        let library_provider = Arc::new(NativeLibraryProvider::discover(&args.lib_dirs));
+        let mut combined_lib_dirs = args.lib_dirs.clone();
+        combined_lib_dirs.extend(hosts::pdk_pack_host::detect_installed_packs(
+            &mut ui,
+            prefs_path.as_deref(),
+        ));
+        let library_provider = Arc::new(NativeLibraryProvider::discover(&combined_lib_dirs));
         ui.set_library_provider(Some(library_provider));
         ui.session
             .set_sim_backend(Some(Box::new(NativeNgspiceBackend::default())));
@@ -333,7 +382,9 @@ impl DesktopApp {
     }
 
     fn pump_sim_results(&mut self, ctx: &egui::Context) {
-        if self.sim_host.pump(&mut self.ui) > 0 {
+        let count = self.sim_host.pump(&mut self.ui)
+            + self.sim_host.pdk_packs.pump(&mut self.ui, &self.lib_dirs);
+        if count > 0 {
             ctx.request_repaint();
         }
     }
