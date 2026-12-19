@@ -48,7 +48,8 @@ pub use config::{
     validate_bridge_control_safety, validate_deck_safety,
 };
 pub use corners::{
-    CornerSpec, MAX_CORNERS, apply_corner_to_deck, default_pvt_corners, validate_corners,
+    CornerSpec, MAX_CORNERS, apply_corner_to_deck, corner_decks, default_pvt_corners,
+    validate_corners,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::{NativeNgspiceBackend, validate_sandbox_includes};

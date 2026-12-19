@@ -12,7 +12,7 @@ use ferroschem_netlist::{ConnectivityDiagnostic, SpiceOptions, generate_spice_wi
 use ferroschem_sim::{
     AcConfig, AnalysisConfig, AnalysisMode, CornerSpec, DcConfig, MAX_RAW_BYTES, PrepareDiagnostic,
     PreparedDeck, RawLoadOptions, SanitizedSpiceInit, SimError, SimRequest, TranConfig,
-    apply_corner_to_deck, build_spiceinit_with_models, default_pvt_corners, expand_pdk_model_vars,
+    build_spiceinit_with_models, corner_decks, default_pvt_corners, expand_pdk_model_vars,
     parse_raw_bytes, parse_raw_bytes_with_options, parse_raw_reader, prepare_deck,
     validate_corners,
 };
@@ -343,9 +343,9 @@ impl Session {
         }
         let (prepared, cfg, spiceinit_opt) = self.prepare_sim_deck(params)?;
         let cosim = self.cosim_prepare_json(params, &prepared.deck)?;
+        let decks = corner_decks(&prepared.deck, &enabled)?;
         let mut items = Vec::with_capacity(enabled.len());
-        for corner in &enabled {
-            let corner_deck = apply_corner_to_deck(&prepared.deck, corner)?;
+        for (corner, corner_deck) in enabled.iter().zip(decks) {
             items.push(json!({
                 "corner": corner.name,
                 "temp_c": corner.temp_c,
@@ -415,8 +415,8 @@ impl Session {
             .ok_or_else(|| SimError::BackendUnavailable("simulation backend missing".to_owned()))?;
         let backend_name = backend.name().to_owned();
 
-        for (idx, corner) in enabled.iter().enumerate() {
-            let corner_deck = apply_corner_to_deck(&base_deck, corner)?;
+        let decks = corner_decks(&base_deck, &enabled)?;
+        for (idx, (corner, corner_deck)) in enabled.iter().zip(decks).enumerate() {
             let req = SimRequest {
                 deck: corner_deck,
                 timeout_ms: cfg.effective_timeout_ms(),

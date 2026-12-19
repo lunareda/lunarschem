@@ -266,3 +266,24 @@ pub fn apply_corner_to_deck(base_deck: &str, corner: &CornerSpec) -> Result<Stri
     validate_deck_safety(&result)?;
     Ok(result)
 }
+
+/// The deck of each corner in `corners`, in order. Two corners that give the same deck would
+/// run the same simulation under different names, as when a corner is named `ff` but has no
+/// model section, so its results would be the typical models labelled `ff`; that is refused.
+pub fn corner_decks(base_deck: &str, corners: &[CornerSpec]) -> Result<Vec<String>, SimError> {
+    let mut decks: Vec<String> = Vec::with_capacity(corners.len());
+    for corner in corners {
+        let deck = apply_corner_to_deck(base_deck, corner)?;
+        if let Some(same) = decks.iter().position(|d| *d == deck) {
+            let first = corners.get(same).map_or("", |c| c.name.as_str());
+            return Err(SimError::InvalidConfig(format!(
+                "corners `{first}` and `{}` would run the same netlist: give each a model \
+                 section (lib_section, `--corner {}::{}` on the command line) or a \
+                 temperature, parameter or directive of its own",
+                corner.name, corner.name, corner.name
+            )));
+        }
+        decks.push(deck);
+    }
+    Ok(decks)
+}

@@ -170,3 +170,29 @@ fn corner_switch_leaves_imported_board_models_alone() -> Result<(), Box<dyn std:
     assert!(out.contains(".lib \"vendor.lib\" typ"), "{out}");
     Ok(())
 }
+
+/// A corner named `ff` with no model section ran the typical models under the name `ff`
+/// (found driving a SKY130 corner sweep from the CLI); such a set is refused, and named
+/// sections still give one deck per corner.
+#[test]
+fn corners_that_would_run_the_same_deck_are_refused() -> Result<(), Box<dyn std::error::Error>> {
+    let deck = "* tb\n.lib /pdk/sky130.lib.spice tt\n.dc V1 0 1.8 0.01\n.end\n";
+    let named = [
+        CornerSpec::new("tt"),
+        CornerSpec::new("ff"),
+        CornerSpec::new("ss"),
+    ];
+    let err = corner_decks(deck, &named)
+        .err()
+        .ok_or("corners without sections must be refused")?;
+    assert!(err.to_string().contains("`tt` and `ff`"), "{err}");
+
+    let decks = corner_decks(deck, &default_pvt_corners())?;
+    assert_eq!(decks.len(), 3);
+    assert!(
+        decks
+            .get(1)
+            .is_some_and(|d| d.contains("sky130.lib.spice ff"))
+    );
+    Ok(())
+}
