@@ -274,7 +274,9 @@ fn waveform_viewer_switches_docked_floating_fullpage_and_adjusts_layout_rects()
         }),
     );
 
-    // Multi-point dataset auto-opens SplitRight, collapses Inspector, and reduces canvas width.
+    // Multi-point dataset auto-opens SplitRight, collapses Inspector, and reduces canvas width,
+    // and the Select tool turns into Probe so nets can be clicked straight away (issue #21).
+    assert_eq!(app.active_tool, ActiveTool::Probe);
     assert_eq!(app.waveform_mode(), WaveformViewMode::SplitRight);
     assert!(app.panels.inspector.collapsed);
     let out_split = run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
@@ -328,6 +330,26 @@ fn waveform_viewer_switches_docked_floating_fullpage_and_adjusts_layout_rects()
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!(app.last_layout.waveform_rect.is_none());
     assert!(app.last_layout.canvas_rect.is_some());
+
+    // A run that ends while another tool is in use leaves that tool alone.
+    app.set_tool(ActiveTool::Wire);
+    app.trigger_run_sim();
+    let reqs = app.drain_platform_requests();
+    let Some(&PlatformRequest::RunSimulation { run_id, tab_id, .. }) = reqs.first() else {
+        return Err(format!("expected RunSimulation, got {reqs:?}").into());
+    };
+    app.deliver_sim_result(
+        run_id,
+        tab_id,
+        Ok(SimDelivery {
+            raw_bytes: sample_tran_raw(),
+            log: "ngspice ok".to_owned(),
+            simulator_version: Some("47".to_owned()),
+            duration_ms: Some(12),
+            digital_vcd: None,
+        }),
+    );
+    assert_eq!(app.active_tool, ActiveTool::Wire);
     Ok(())
 }
 

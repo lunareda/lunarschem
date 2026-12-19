@@ -460,6 +460,16 @@ fn render_prefs_simulation(
         "Frames the schematic cleanly inside the unoccluded viewport when Run [F5] or SplitRight opens.",
         theme,
     ));
+    ui.add_space(6.0);
+    ui.checkbox(
+        &mut ui_state.probe_after_sim,
+        RichText::new("Switch to Probe [P] when a simulation finishes").color(theme.text_primary),
+    );
+    layout.register("prefs.sim.probe_after_sim");
+    ui.label(muted_caption(
+        "Only from the Select tool, on the schematic that ran; Esc returns to Select.",
+        theme,
+    ));
     crate::sim::web::show_web_sim_backend_controls(ui_state, ui, theme, layout, "prefs.sim");
 }
 
@@ -486,6 +496,7 @@ fn restore_preference_defaults(ui_state: &mut FerroSchemUi) {
         .navigation
         .apply_preset(NavigationPreset::default());
     ui_state.auto_fit_on_sim = true;
+    ui_state.probe_after_sim = true;
     ui_state.empty_canvas_hint = true;
     ui_state.show_history_bar = true;
     ui_state.status_bar = false;

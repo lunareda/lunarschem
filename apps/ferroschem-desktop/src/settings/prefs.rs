@@ -36,6 +36,7 @@ pub struct DesktopPreferences {
     /// Delete saved chats older than this many days; `None` keeps them all.
     pub chat_retention_days: Option<u32>,
     pub auto_fit_on_sim: bool,
+    pub probe_after_sim: bool,
     pub empty_canvas_hint: bool,
     pub show_history_bar: bool,
     pub status_bar: bool,
@@ -71,6 +72,7 @@ impl Default for DesktopPreferences {
             ai: AiSettings::default(),
             chat_retention_days: None,
             auto_fit_on_sim: true,
+            probe_after_sim: true,
             empty_canvas_hint: true,
             show_history_bar: true,
             status_bar: false,
@@ -106,6 +108,7 @@ impl DesktopPreferences {
             ai: ui.assistant.settings.clone(),
             chat_retention_days: ui.assistant.history.retention_days,
             auto_fit_on_sim: ui.auto_fit_on_sim,
+            probe_after_sim: ui.probe_after_sim,
             empty_canvas_hint: ui.empty_canvas_hint,
             show_history_bar: ui.show_history_bar,
             status_bar: ui.status_bar,
@@ -140,6 +143,7 @@ impl DesktopPreferences {
         ui.set_ai_settings(self.ai.clone());
         ui.set_chat_retention_days(self.chat_retention_days);
         ui.auto_fit_on_sim = self.auto_fit_on_sim;
+        ui.probe_after_sim = self.probe_after_sim;
         ui.empty_canvas_hint = self.empty_canvas_hint;
         ui.show_history_bar = self.show_history_bar;
         ui.status_bar = self.status_bar;
@@ -182,6 +186,7 @@ impl DesktopPreferences {
             "ai": serde_json::to_value(&self.ai).unwrap_or(Value::Null),
             "chat_retention_days": self.chat_retention_days,
             "auto_fit_on_sim": self.auto_fit_on_sim,
+            "probe_after_sim": self.probe_after_sim,
             "empty_canvas_hint": self.empty_canvas_hint,
             "show_history_bar": self.show_history_bar,
             "status_bar": self.status_bar,
@@ -235,6 +240,9 @@ impl DesktopPreferences {
             .and_then(|d| u32::try_from(d).ok());
         if let Some(b) = obj.get("auto_fit_on_sim").and_then(Value::as_bool) {
             prefs.auto_fit_on_sim = b;
+        }
+        if let Some(b) = obj.get("probe_after_sim").and_then(Value::as_bool) {
+            prefs.probe_after_sim = b;
         }
         if let Some(b) = obj.get("empty_canvas_hint").and_then(Value::as_bool) {
             prefs.empty_canvas_hint = b;

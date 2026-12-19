@@ -185,6 +185,9 @@ pub struct FerroSchemUi {
     pub(crate) side_docks: SideDocks,
     pub netlist_preview: NetlistPreviewState,
     pub auto_fit_on_sim: bool,
+    /// Switch the schematic to the Probe tool when a run with waveforms finishes, if the
+    /// Select tool is in use (issue #21).
+    pub probe_after_sim: bool,
     /// Show the hint with first actions over an empty document.
     pub empty_canvas_hint: bool,
     /// Show the bottom timeline History scrubber bar on Desktop/Tablet.
@@ -400,6 +403,7 @@ impl FerroSchemUi {
             side_docks: SideDocks::default(),
             netlist_preview: NetlistPreviewState::default(),
             auto_fit_on_sim: true,
+            probe_after_sim: true,
             empty_canvas_hint: true,
             show_history_bar: true,
             status_bar: false,

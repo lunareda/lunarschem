@@ -16,7 +16,7 @@ use serde_json::json;
 use crate::app::FerroSchemUi;
 use crate::app::notices::{PROBE_SLOT, RESULTS_READY};
 use crate::app::tabs::{PlatformRequest, TabSlot};
-use crate::app::types::{SimDelivery, SimRunStatus};
+use crate::app::types::{ActiveTool, SimDelivery, SimRunStatus};
 use crate::canvas::probe::ProbeRequest;
 use crate::components::toast::{Severity, ToastStack};
 use crate::sim::corners::{ActiveCornerRun, PendingCornerRun, corner_stem_from_filename};
@@ -130,7 +130,21 @@ impl FerroSchemUi {
             RunStep::Finished => {
                 self.clear_error();
                 self.finish_loaded_dataset();
+                self.probe_after_run();
             }
+        }
+    }
+
+    /// Ready to click nets once a run with waveforms ends (issue #21), unless the user is in
+    /// the middle of another tool. Only the shown tab gets here, so a tab the user switched
+    /// away from, or to, during a slow run is left alone.
+    fn probe_after_run(&mut self) {
+        let has_plot = self
+            .session
+            .sim_dataset()
+            .is_some_and(|ds| ds.plots.iter().any(|p| p.point_count() > 1));
+        if self.probe_after_sim && has_plot && self.active_tool == ActiveTool::Select {
+            self.set_tool(ActiveTool::Probe);
         }
     }
 
