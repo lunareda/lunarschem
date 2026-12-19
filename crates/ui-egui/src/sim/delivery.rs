@@ -541,16 +541,24 @@ impl SimTab<'_> {
         let Some(plot) = dataset.plots.get(plot_idx) else {
             return Ok(None);
         };
-        if let Err(err) = resolve_trace_signal(plot, expr) {
-            return Err(if requires_currents {
-                format!(
-                    "Unable to plot {label} (`{expr}`): {err}. Enable \"Save device currents (.option savecurrents)\" in Setup & Log and re-run [F5]."
-                )
-            } else {
-                format!("Unable to plot {label} (`{expr}`): {err}.")
-            });
+        // A PDK transistor is a subcircuit: its currents are saved under the device inside it.
+        let mapped = if requires_currents {
+            super::device_currents::map_device_currents(plot, expr)
+        } else {
+            expr.to_owned()
+        };
+        if let Err(err) = resolve_trace_signal(plot, &mapped) {
+            return Err(
+                if requires_currents && !super::device_currents::has_device_currents(plot) {
+                    format!(
+                        "Unable to plot {label} (`{expr}`): {err}. Enable \"Save device currents (.option savecurrents)\" in Setup & Log and re-run [F5]."
+                    )
+                } else {
+                    format!("Unable to plot {label} (`{expr}`): {err}.")
+                },
+            );
         }
-        self.plot(expr, Some(label), new_pane, toggle);
+        self.plot(&mapped, Some(label), new_pane, toggle);
         Ok(Some(label.to_owned()))
     }
 

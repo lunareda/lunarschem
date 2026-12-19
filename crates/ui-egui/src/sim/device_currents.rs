@@ -1,0 +1,168 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Matching a probed device current to the name ngspice saved it under.
+//!
+//! A probe asks for `i(M1:D)`: instance `M1`, pin `D`. A primitive MOSFET is saved under a
+//! name the waveform library already understands (`i(@m1[id])`). A PDK transistor is a
+//! subcircuit instead: the netlist line is `XM1 ... sky130_fd_pr__nfet_01v8` and ngspice saves
+//! the transistor inside it as `i(@m.xm1.msky130_fd_pr__nfet_01v8[id])` (issue #17).
+//! [`map_device_currents`] rewrites each `i(...)` in a probe expression that the plot cannot
+//! resolve to the saved signal of the device inside that instance.
+
+use ferrowave::Plot;
+use ferrowave::expr::resolve_trace_signal;
+
+/// Longest probe expression rewritten; longer ones are left alone.
+const MAX_EXPR_LEN: usize = 4096;
+
+/// `expr` with every unresolvable `i(NAME)` / `i(NAME:PIN)` replaced by the saved signal of the
+/// device inside instance `NAME`, when there is one.
+#[must_use]
+pub(crate) fn map_device_currents(plot: &Plot, expr: &str) -> String {
+    if expr.len() > MAX_EXPR_LEN {
+        return expr.to_owned();
+    }
+    let mut out = String::with_capacity(expr.len());
+    let mut rest = expr;
+    while let Some(start) = find_current_call(rest) {
+        let (before, call) = rest.split_at(start);
+        out.push_str(before);
+        let Some(close) = call.find(')') else {
+            out.push_str(call);
+            return out;
+        };
+        let whole = call.get(..=close).unwrap_or(call);
+        let arg = call.get(2..close).unwrap_or("").trim();
+        match saved_current(plot, arg) {
+            Some(name) if resolve_trace_signal(plot, whole).is_err() => out.push_str(&name),
+            _ => out.push_str(whole),
+        }
+        rest = call.get(close + 1..).unwrap_or("");
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Whether the plot has any device currents at all, so a missing one can be told apart from
+/// device currents not being saved.
+#[must_use]
+pub(crate) fn has_device_currents(plot: &Plot) -> bool {
+    plot.signals
+        .iter()
+        .any(|s| split_device_signal(&s.name).is_some())
+}
+
+/// Byte offset of the next `i(` that starts a call (not the tail of a longer name).
+fn find_current_call(text: &str) -> Option<usize> {
+    let bytes = text.as_bytes();
+    (0..bytes.len().saturating_sub(1)).find(|&i| {
+        matches!(bytes.get(i), Some(b'i' | b'I'))
+            && bytes.get(i + 1) == Some(&b'(')
+            && (i == 0 || bytes.get(i - 1).is_none_or(|b| !is_name_byte(*b)))
+    })
+}
+
+fn is_name_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'@' | b'#' | b'$')
+}
+
+/// The saved signal for `arg` (`M1` or `M1:D`) of the device inside top-level instance `M1`
+/// (netlisted as `M1` or, as a subcircuit, `XM1`).
+fn saved_current(plot: &Plot, arg: &str) -> Option<String> {
+    let (dev, pin) = match arg.split_once(':') {
+        Some((d, p)) => (d.trim(), Some(p.trim())),
+        None => (arg, None),
+    };
+    if dev.is_empty() || dev.starts_with('@') {
+        return None;
+    }
+    let wrapped = format!("x{dev}");
+    let fields: Vec<String> = match pin {
+        Some(p) => vec![format!("i{}", p.to_ascii_lowercase())],
+        None => vec!["i".to_owned(), "id".to_owned()],
+    };
+    plot.signals
+        .iter()
+        .find(|s| {
+            let Some((path, field)) = split_device_signal(&s.name) else {
+                return false;
+            };
+            // `<device letter>.<instance>.<device inside it>`: only a device directly inside
+            // the top-level instance is this probe's.
+            let mut segments = path.split('.');
+            let _letter = segments.next();
+            let instance = segments.next().unwrap_or("");
+            let inner = segments.next().unwrap_or("");
+            (instance.eq_ignore_ascii_case(&wrapped) || instance.eq_ignore_ascii_case(dev))
+                && !inner.is_empty()
+                && segments.next().is_none()
+                && fields.iter().any(|f| field.eq_ignore_ascii_case(f))
+        })
+        .map(|s| s.name.clone())
+}
+
+/// `(path, field)` of a saved device quantity `i(@path[field])` or `@path[field]`.
+fn split_device_signal(name: &str) -> Option<(&str, &str)> {
+    let inner = name
+        .strip_prefix("i(")
+        .or_else(|| name.strip_prefix("I("))
+        .and_then(|n| n.strip_suffix(')'))
+        .unwrap_or(name);
+    let body = inner.strip_prefix('@')?;
+    let open = body.find('[')?;
+    let field = body.get(open + 1..)?.strip_suffix(']')?;
+    let path = body.get(..open)?;
+    (!path.is_empty() && field.to_ascii_lowercase().starts_with('i')).then_some((path, field))
+}
+
+#[cfg(test)]
+mod tests {
+    use ferrowave::{Plot, ScaleMode, Signal, SignalKind};
+
+    use super::*;
+
+    fn plot(names: &[&str]) -> Plot {
+        Plot {
+            title: String::new(),
+            plot_name: "Transient Analysis".to_owned(),
+            date: String::new(),
+            x_index: 0,
+            default_x_scale: ScaleMode::Linear,
+            signals: names
+                .iter()
+                .map(|n| Signal::new_real(*n, SignalKind::Current, vec![1.0, 2.0]))
+                .collect(),
+            corner: None,
+            source_points: None,
+            downsampled: false,
+            digital: Vec::new(),
+        }
+    }
+
+    /// Issue #17: `i(M1:B)` on a PDK transistor (a subcircuit `XM1`) must find the current
+    /// ngspice saved for the transistor inside it.
+    #[test]
+    fn pin_currents_of_a_subcircuit_transistor_map_to_the_saved_device() {
+        let p = plot(&[
+            "time",
+            "v(net1)",
+            "i(v1)",
+            "i(@m.xm1.msky130_fd_pr__nfet_g5v0d10v5[id])",
+            "i(@m.xm1.msky130_fd_pr__nfet_g5v0d10v5[ib])",
+            "i(@m.x2.xm1.msky130_fd_pr__nfet_01v8[ib])",
+        ]);
+        assert_eq!(
+            map_device_currents(&p, "i(M1:B)"),
+            "i(@m.xm1.msky130_fd_pr__nfet_g5v0d10v5[ib])"
+        );
+        assert_eq!(
+            map_device_currents(&p, "v(net1) * i(M1:D)"),
+            "v(net1) * i(@m.xm1.msky130_fd_pr__nfet_g5v0d10v5[id])"
+        );
+        assert!(resolve_trace_signal(&p, &map_device_currents(&p, "v(net1) * i(M1:D)")).is_ok());
+        // Names the plot already resolves, and unknown devices, stay as they are.
+        assert_eq!(map_device_currents(&p, "i(v1)"), "i(v1)");
+        assert_eq!(map_device_currents(&p, "i(M7:D)"), "i(M7:D)");
+        assert!(has_device_currents(&p));
+        assert!(!has_device_currents(&plot(&["time", "v(a)", "i(v1)"])));
+    }
+}
