@@ -3,9 +3,9 @@
 //! FerroSchem mark from the FerroEDA site's brand folder):
 //!
 //! - the web app's PNG icons, staged by `cargo xtask web`;
-//! - the desktop window icon (`apps/ferroschem-desktop/assets/icon-256.png`, committed and
-//!   embedded in the binary) and the installers' icons (PNG sizes, `icon.ico`, `icon.icns`),
-//!   written by `cargo xtask icons`.
+//! - the desktop window icon (`apps/ferroschem-desktop/assets/icon-256.png`, and
+//!   `icon-macos-256.png` for the macOS Dock; committed and embedded in the binary) and the
+//!   installers' icons (PNG sizes, `icon.ico`, `icon.icns`), written by `cargo xtask icons`.
 //!
 //! The SVG is rasterized with `resvg`, so the PNGs always match the mark; nothing is drawn
 //! by hand here.
@@ -20,6 +20,8 @@ use tiny_skia::{Color, Pixmap, Transform};
 pub const BRAND_SVG: &str = "apps/ferroschem-web/icons/icon.svg";
 /// The desktop window icon, relative to the repository root.
 pub const WINDOW_ICON: &str = "apps/ferroschem-desktop/assets/icon-256.png";
+/// The window icon macOS shows in the Dock, written next to [`WINDOW_ICON`].
+pub const MACOS_WINDOW_ICON_NAME: &str = "icon-macos-256.png";
 /// Where `cargo xtask icons` writes the installers' icons by default.
 pub const DEFAULT_PACKAGE_ICON_DIR: &str = "target/icons";
 
@@ -28,6 +30,9 @@ const TILE_RGB: (u8, u8, u8) = (0x1d, 0x20, 0x21);
 /// A maskable icon keeps its mark inside the central safe zone (a circle 80% across); the
 /// mark's own margin keeps its drawing inside that at this scale.
 const MASKABLE_SCALE: f32 = 0.85;
+/// A macOS app icon draws its tile 824 px wide on a 1024 px canvas, leaving room for the
+/// system's shadow; drawn edge to edge it looks larger than every other Dock icon (issue #8).
+const MACOS_TILE_SCALE: f32 = 824.0 / 1024.0;
 /// An SVG larger than this is not an icon.
 const MAX_SVG_BYTES: u64 = 1024 * 1024;
 
@@ -149,19 +154,32 @@ fn without_tile_outline(text: &str) -> String {
 /// Draw the mark as a `size` x `size` PNG. A maskable icon is filled with the tile colour
 /// edge to edge and keeps the mark inside the safe zone.
 pub fn render_png(trees: &IconTrees, size: u32, maskable: bool) -> Result<Vec<u8>, String> {
-    let tree = trees.get(maskable);
+    let scale = if maskable { MASKABLE_SCALE } else { 1.0 };
+    render_scaled(trees.get(maskable), size, scale, maskable)
+}
+
+/// Draw the mark as a `size` x `size` PNG on the macOS icon grid, with transparent room
+/// around the tile.
+pub fn render_macos_png(trees: &IconTrees, size: u32) -> Result<Vec<u8>, String> {
+    render_scaled(&trees.plain, size, MACOS_TILE_SCALE, false)
+}
+
+/// Draw `tree` centred, `scale` of `size` across, over the tile colour when `filled`.
+fn render_scaled(
+    tree: &resvg::usvg::Tree,
+    size: u32,
+    scale: f32,
+    filled: bool,
+) -> Result<Vec<u8>, String> {
     if size == 0 || size > 4096 {
         return Err(format!("icon size {size} is out of range"));
     }
     let mut pixmap =
         Pixmap::new(size, size).ok_or_else(|| format!("cannot allocate a {size} px icon"))?;
-    let scale = if maskable {
+    if filled {
         let (r, g, b) = TILE_RGB;
         pixmap.fill(Color::from_rgba8(r, g, b, 255));
-        MASKABLE_SCALE
-    } else {
-        1.0
-    };
+    }
     let view = tree.size();
     let longest = view.width().max(view.height());
     if !longest.is_finite() || longest <= 0.0 {
@@ -227,7 +245,7 @@ pub fn write_package_icons(trees: &IconTrees, out_dir: &Path) -> Result<Vec<Path
 
     let icns: Vec<(&[u8; 4], Vec<u8>)> = ICNS_ENTRIES
         .iter()
-        .map(|&(code, s)| render_png(trees, s, false).map(|png| (code, png)))
+        .map(|&(code, s)| render_macos_png(trees, s).map(|png| (code, png)))
         .collect::<Result<_, _>>()?;
     let path = out_dir.join("icon.icns");
     write(&path, &icns_bytes(&icns)?)?;
@@ -334,7 +352,10 @@ fn icons_command(args: &[String]) -> Result<Vec<PathBuf>, String> {
                 .map_err(|err| format!("failed to create `{}`: {err}", dir.display()))?;
         }
         write(&window, &render_png(&trees, 256, false)?)?;
+        let macos = window.with_file_name(MACOS_WINDOW_ICON_NAME);
+        write(&macos, &render_macos_png(&trees, 256)?)?;
         written.push(window);
+        written.push(macos);
     }
     written.extend(write_package_icons(&trees, &out)?);
     Ok(written)

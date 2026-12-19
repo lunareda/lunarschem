@@ -515,8 +515,12 @@ impl Drop for DesktopApp {
 }
 
 /// The FerroSchem mark for the window and the task bar, drawn from the brand SVG by
-/// `cargo xtask icons`. `None` (the system's default icon) if it cannot be decoded.
+/// `cargo xtask icons`; on macOS the Dock's version, with the room around the tile that
+/// macOS icons have. `None` (the system's default icon) if it cannot be decoded.
 fn window_icon() -> Option<egui::IconData> {
+    #[cfg(target_os = "macos")]
+    const PNG: &[u8] = include_bytes!("../assets/icon-macos-256.png");
+    #[cfg(not(target_os = "macos"))]
     const PNG: &[u8] = include_bytes!("../assets/icon-256.png");
     eframe::icon_data::from_png_bytes(PNG).ok()
 }
