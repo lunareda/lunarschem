@@ -25,6 +25,12 @@
 All core architecture milestones (`M0`–`M11B`) and pre-release UI/simulation polish through `fe8c1c9` are complete on `main`. See [`plan/archive/STATUS-history.md`](./archive/STATUS-history.md) and [`plan/adr/`](./adr/) (`ADR 0001`–`ADR 0032`).
 
 ## Last Completed Slice
+- **Overnight desktop-issue pass and SKY130 flow test (branch `fix/desktop-test-issues`, 2026-12-19/20):**
+  fixed #22, #9/#10/#13, #14, #17, #11, #21, #19, #12, #8, plus three bugs the flow found (corners
+  without a model section, `exec --new` ignoring workspace libraries, KLayout LVS with differently
+  named top cells). FerroWave fixes for #18/#19/#20 sit uncommitted on FerroWave's local branch
+  `fix/desktop-test-issues`, waiting for approval, a tag and a pin bump. #15 needs a design (view-aware
+  instance bounds); #16 belongs in the docs site. Full log: [`plan/overnight-qa-2026-12-19.md`](./overnight-qa-2026-12-19.md).
 - **Release-Prep Phases 2–4 — Fundamentals/Starter Expansion, 17-Example Gallery, Bundled `ngspice`, Opt-In SKY130 Pack, Netlist Warnings, & Public Docs (uncommitted working tree on `main` atop Phase 1 commit `c56a274`, 2026-12-18):**
   - **Phase 2 (Symbols, Models, & Examples):** Expanded `fundamentals` to 55 symbols (+10 analog passives/devices, +10 XSPICE digital/bridge gates) and expanded clean-room datasheet-fitted `starter.lib` to 30 board models (surfaced in `Home -> Libraries` with negative-regulator testbench support in `ferroschem-sim`); shipped 17 curated examples (`Basic`/`Intermediate`/`Advanced` × `Analog`/`IC`/`Digital`/`Mixed-Signal`/`Symbol`, plus opt-in `sky130_inverter`) with wrapped Level/Domain filter pills and automated `erc.run` + live `ngspice` integration tests (`builtin_examples`).
   - **Phase 3A (Desktop Bundled `ngspice 47` & Installer Polish):** Added `Source::Bundled` fallback in `crates/toolpaths`, executable-relative probing (`register_bundled_tools()`) in `ferroschem-desktop`, `scripts/build-ngspice-native.sh`, normalized `FerroSchem_${version}_...` release artifacts + optional `linux-arm64`/`windows-arm64` dispatch targets in `.github/workflows/release.yml`, and legal attribution in `ADR 0032`, `ATTRIBUTION.md`, and `NOTICE`.
@@ -35,6 +41,9 @@ All core architecture milestones (`M0`–`M11B`) and pre-release UI/simulation p
   - Deprecated Teaching Phases in [`AGENTS.md`](../AGENTS.md)/[`CLAUDE.md`](../CLAUDE.md), switched launch to `Home -> Start` + blank `Untitled.fsch`, enhanced Empty Canvas Quick-Start overlay (with `Open examples`), cleared Script Console default drafts, and added `prefs.startup.view`.
 
 ## Immediate Next Slices
+0. **Review `fix/desktop-test-issues`**, merge it, close the fixed issues; approve and tag the FerroWave
+   fixes and bump the five `ferrowave*` pins; check by hand the 1% canvas zoom seen after a GUI corner
+   run (see the overnight log).
 1. **Dec 19–20 — 5-Machine Hardware & Toolchain Setup Pass:** Run local end-to-end builds, `ngspice`/PDK detection, and desktop QA across macOS ARM, Windows ARM64 (VM), Windows x86_64, Ubuntu x86_64, and Ubuntu ARM64 (Raspberry Pi), capturing setup guides for `ferro-eda/docs.ferroeda.org`.
 2. **Repo Organization (`books/` & `docs/`):** Extract `books/` into its own repository in the org and run the separate consolidation/pruning pass on `docs/`.
 3. **Dec 22–23 — Pre-Cut Cleanup (`plan/release-readiness.md` Items E, B, C):** Execute Item E internal name/doc sweep, publish `docs.ferroeda.org` (Item B), and finalize FerroLayout wording (Item C).
