@@ -24,6 +24,16 @@ fn netlist_is_put_in_words_klayout_reads_and_names_lead_back() {
     assert_eq!(n.part_name("INV", "RES", "1"), "RES:XR1");
     assert_eq!(n.part_name("TOP", "NFET", "1.M1"), "NFET:XM1/M1");
 
+    // A schematic cell checked against a layout cell of another name (a PDK standard cell) is
+    // written under the layout's name for the deck, and the names lead back to ours. Not when
+    // another cell already has that name.
+    let mut renamed = DeckNetlist::new(spice, "TOP");
+    assert!(!renamed.name_top_as("top", "inv"));
+    assert!(renamed.name_top_as("top", "pdk__inv_1"));
+    assert!(renamed.text.starts_with(".subckt pdk__inv_1 In out VSS\n"));
+    assert_eq!(renamed.cell_name("PDK__INV_1"), "top");
+    assert_eq!(renamed.net_name("PDK__INV_1", "IN"), "In");
+
     // Two pins cannot become one, and a cell nobody defined is not compared.
     let n = DeckNetlist::new(".subckt top a b\nV1 a b 0\nX1 a ghost\n.ends", "top");
     assert_eq!(n.problems.len(), 1);

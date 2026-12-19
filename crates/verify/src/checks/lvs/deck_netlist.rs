@@ -136,6 +136,43 @@ impl DeckNetlist {
             .collect()
     }
 
+    /// Write the top cell under the layout cell's name, so that the deck pairs the two top cells
+    /// as Netgen does when their names differ; reports still give `top`. Not done when another
+    /// cell of the netlist already has that name. Whether it was done.
+    pub(super) fn name_top_as(&mut self, top: &str, layout_cell: &str) -> bool {
+        let (from, to) = (key(top), key(layout_cell));
+        if from == to || self.cells.contains_key(&to) {
+            return false;
+        }
+        let Some(cell) = self.cells.remove(&from) else {
+            return false;
+        };
+        let mut renamed = false;
+        let mut text = String::with_capacity(self.text.len() + layout_cell.len());
+        for line in self.text.lines() {
+            let mut words = line.split_whitespace();
+            let is_top = words
+                .next()
+                .is_some_and(|w| w.eq_ignore_ascii_case(".subckt"))
+                && words.next().is_some_and(|w| key(w) == from);
+            if is_top && !renamed {
+                renamed = true;
+                text.push_str(".subckt ");
+                text.push_str(layout_cell);
+                for word in words {
+                    text.push(' ');
+                    text.push_str(word);
+                }
+            } else {
+                text.push_str(line);
+            }
+            text.push('\n');
+        }
+        self.text = text;
+        self.cells.insert(to, cell);
+        renamed
+    }
+
     /// Our spelling of a cell's name.
     pub(super) fn cell_name(&self, klayout: &str) -> String {
         self.cells

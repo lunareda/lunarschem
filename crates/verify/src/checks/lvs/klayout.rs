@@ -68,7 +68,13 @@ pub fn run_klayout_lvs(
     for file in add_pdk_cells(host, pdk, &setup, &mut spice)? {
         report.notes.push(format!("cells taken from {file}"));
     }
-    let netlist = DeckNetlist::new(&spice, schematic.cell);
+    let mut netlist = DeckNetlist::new(&spice, schematic.cell);
+    if netlist.name_top_as(schematic.cell, cell) {
+        report.notes.push(format!(
+            "the schematic cell `{}` was compared with the layout cell `{cell}`",
+            schematic.cell
+        ));
+    }
     if netlist.joined > 0 {
         report.notes.push(format!(
             "{} sources of 0 V were taken as plain wires",
@@ -212,7 +218,8 @@ fn judge(report: &mut LvsReport, out: &ToolOutput, netlist: &DeckNetlist, black_
         let is = |side: &Option<String>, name: &str| {
             side.as_ref().is_some_and(|s| s.eq_ignore_ascii_case(name))
         };
-        is(&p.layout, &report.layout_cell) && is(&p.schematic, &report.schematic_cell)
+        let schematic = p.schematic.as_ref().map(|s| netlist.cell_name(s));
+        is(&p.layout, &report.layout_cell) && is(&schematic, &report.schematic_cell)
     });
     let parts = |circuits: &BTreeMap<String, Circuit>, name: Option<&String>| {
         name.and_then(|n| circuits.get(n))
