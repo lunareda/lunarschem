@@ -280,13 +280,30 @@ fn show_corner_overlay_strip(
                 layout.register_rect(format!("waveform.corner.{p_idx}"), chip_resp.rect);
             }
             if active_overlays.len() > 1 {
-                let cbc_resp = ui
-                    .selectable_label(ui_state.waveform_ui.color_by_corner, "Color by corner")
-                    .on_hover_text("Assign distinct palette colors to each corner");
-                if cbc_resp.clicked() {
-                    ui_state.waveform_ui.color_by_corner = !ui_state.waveform_ui.color_by_corner;
+                // Which one the colours tell apart; the other is told apart by dash style
+                // (issue #19: a lone "Color by corner" toggle did not say which was in use).
+                ui.label(RichText::new("Color by").small().color(theme.text_muted));
+                let by_corner = ui_state.waveform_ui.color_by_corner;
+                let resp = crate::components::segmented::Segmented::new(Some(by_corner))
+                    .option(false, "Signal")
+                    .option(true, "Corner")
+                    .show(ui, theme);
+                if let Some(picked) = resp.picked {
+                    ui_state.waveform_ui.color_by_corner = picked;
                 }
-                layout.register_rect("waveform.color_by_corner", cbc_resp.rect);
+                for (value, option) in &resp.options {
+                    let id = if *value {
+                        "waveform.color_by_corner"
+                    } else {
+                        "waveform.color_by_signal"
+                    };
+                    layout.register_rect(id, option.rect);
+                    option.clone().on_hover_text(if *value {
+                        "Each corner has its own colour; signals differ by dash style"
+                    } else {
+                        "Each signal has its own colour; corners differ by dash style"
+                    });
+                }
             }
         }
 

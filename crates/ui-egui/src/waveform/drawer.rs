@@ -96,9 +96,23 @@ pub(crate) fn show_compact_cursor_hud(
                     .color(theme.accent),
             );
         }
-        if !wf.phone.on {
-            let max_traces = if multi_corner { 6 } else { 3 };
-            for tr in readout.traces.iter().take(max_traces) {
+        // The Cursors tab lists every trace and corner; with it open the strip keeps to the
+        // cursor positions. Otherwise it stops at three traces so that many corners do not
+        // take a quarter of the plot (issue #19).
+        let cursors_tab_open = wf.show_sidebar && wf.sidebar_tab == WaveformSideTab::Cursors;
+        if !wf.phone.on && !cursors_tab_open {
+            const MAX_TRACES: usize = 3;
+            let shown = readout
+                .traces
+                .iter()
+                .filter(|tr| tr.value_a.is_some() && tr.value_b.is_some() && tr.delta_y.is_some())
+                .count();
+            for tr in readout
+                .traces
+                .iter()
+                .filter(|tr| tr.value_a.is_some() && tr.value_b.is_some() && tr.delta_y.is_some())
+                .take(MAX_TRACES)
+            {
                 if let (Some(va), Some(vb), Some(dy)) = (tr.value_a, tr.value_b, tr.delta_y) {
                     ui.label(
                         RichText::new(format!(
@@ -116,6 +130,13 @@ pub(crate) fn show_compact_cursor_hud(
                         .color(theme.text_muted),
                     );
                 }
+            }
+            if shown > MAX_TRACES {
+                ui.label(
+                    RichText::new(format!("+{} more in Cursors", shown - MAX_TRACES))
+                        .font(hud_font.clone())
+                        .color(theme.accent),
+                );
             }
         }
     });
