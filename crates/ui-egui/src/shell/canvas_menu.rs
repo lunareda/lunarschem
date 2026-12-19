@@ -60,7 +60,7 @@ fn build_entries(ui_state: &FerroSchemUi, target: CanvasMenuTarget) -> (Vec<Entr
                 has_offsets = !inst.label_offsets.is_empty();
                 let resolver = ui_state.session.resolver();
                 is_source = crate::sim::analysis::is_source_instance(inst, &resolver).is_some();
-                is_directive = crate::sim::analysis::is_netlist_command_instance(inst, &resolver);
+                is_directive = crate::sim::analysis::is_directive_text_instance(inst, &resolver);
                 drillable = matches!(
                     classify_instance_drill(inst, &resolver),
                     InstanceDrillKind::Subcircuit | InstanceDrillKind::HdlBlock

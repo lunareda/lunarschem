@@ -248,6 +248,27 @@ pub fn is_netlist_command_instance(inst: &Instance, resolver: &dyn SymbolResolve
         .is_some_and(|t| t.trim() == "netlist_commands")
 }
 
+/// Whether `inst` is a block of SPICE text the directive editor can edit: a `netlist_commands`
+/// symbol whose netlist line is its `value` property (xschem's `code.sym`, `code_shown.sym`).
+/// A parameterised helper of the same type, such as a PDK's `corner.sym` (format
+/// `.lib ... @corner`), has no such text and is edited as a component instead (issue #14).
+#[must_use]
+pub fn is_directive_text_instance(inst: &Instance, resolver: &dyn SymbolResolver) -> bool {
+    if !is_netlist_command_instance(inst, resolver) {
+        return false;
+    }
+    if inst.props.get("value").is_some() {
+        return true;
+    }
+    let sym = resolve_instance_symbol(inst, resolver);
+    let format = inst
+        .props
+        .get("format")
+        .or_else(|| sym.and_then(|s| s.props.get("format")));
+    // Without a format the netlister writes `value`, so that is the text too.
+    format.is_none_or(|f| f.contains("@value"))
+}
+
 /// Return `Some(false)` for voltage sources, `Some(true)` for current sources, or `None`.
 #[must_use]
 pub fn is_source_instance(inst: &Instance, resolver: &dyn SymbolResolver) -> Option<bool> {
@@ -841,6 +862,54 @@ mod tests {
             }),
         );
         session
+    }
+
+    /// Issue #14: a PDK `corner.sym` is `netlist_commands` but carries `corner`, not SPICE text
+    /// in `value`, so double-click must open the component editor, not the directive editor.
+    #[test]
+    fn only_netlist_commands_with_value_text_open_the_directive_editor() {
+        let with_symbol = |sym_props: &[(&str, &str)], inst_props: &[(&str, &str)]| {
+            let mut symbol = ferroschem_core::Symbol::default();
+            for (k, v) in sym_props {
+                symbol.props.set(*k, *v);
+            }
+            let mut props = ferroschem_core::Properties::default();
+            for (k, v) in inst_props {
+                props.set(*k, *v);
+            }
+            Instance {
+                symbol: "x.sym".to_owned(),
+                pos: ferroschem_core::Point::default(),
+                rot: ferroschem_core::Rotation::default(),
+                flip: false,
+                props,
+                raw_text: None,
+                embedded_symbol: Some(symbol),
+                label_offsets: std::collections::BTreeMap::new(),
+            }
+        };
+        let resolver = ferroschem_core::EmptyResolver;
+        let corner = with_symbol(
+            &[
+                ("type", "netlist_commands"),
+                (
+                    "format",
+                    "tcleval(.lib $::SKYWATER_MODELS/sky130.lib.spice @corner )",
+                ),
+            ],
+            &[("name", "CORNER"), ("corner", "tt")],
+        );
+        assert!(is_netlist_command_instance(&corner, &resolver));
+        assert!(!is_directive_text_instance(&corner, &resolver));
+
+        let code = with_symbol(
+            &[("type", "netlist_commands"), ("format", "@value")],
+            &[("name", "s1"), ("value", ".tran 1u 1m")],
+        );
+        assert!(is_directive_text_instance(&code, &resolver));
+        // No format: the netlister writes `value`.
+        let bare = with_symbol(&[("type", "netlist_commands")], &[("name", "s2")]);
+        assert!(is_directive_text_instance(&bare, &resolver));
     }
 
     #[test]

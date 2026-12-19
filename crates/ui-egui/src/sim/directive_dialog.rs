@@ -21,7 +21,7 @@ use crate::style::typography::{muted_caption, panel_title, section_heading};
 
 use super::analysis::{
     AnalysisKind, AnalysisSpec, DirectiveDialogState, DirectiveDialogTab, analyze_tran_warnings,
-    detect_schematic_analysis, format_directive_text, is_netlist_command_instance,
+    detect_schematic_analysis, format_directive_text, is_directive_text_instance,
     list_schematic_sources, parse_directive_text,
 };
 
@@ -625,7 +625,7 @@ fn apply_saved_directive(
             .document
             .as_schematic()
             .and_then(|s| s.instances.get(idx))
-            .is_some_and(|inst| is_netlist_command_instance(inst, &resolver))
+            .is_some_and(|inst| is_directive_text_instance(inst, &resolver))
     });
 
     let res = if let Some(idx) = existing {

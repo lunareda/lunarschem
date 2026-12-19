@@ -123,7 +123,7 @@ fn show_inspector_body(
                     let is_vsource = src_kind == Some(false);
                     let is_isource = src_kind == Some(true);
                     let is_directive =
-                        crate::sim::analysis::is_netlist_command_instance(inst, &resolver);
+                        crate::sim::analysis::is_directive_text_instance(inst, &resolver);
                     let has_card = inst.props.get("device_model").is_some()
                         || inst.props.get("spice_sym_def").is_some()
                         || sym.is_some_and(|s| {

@@ -572,7 +572,7 @@ impl FerroSchemUi {
                 self.open_source_dialog(idx);
                 return;
             }
-            if crate::sim::analysis::is_netlist_command_instance(inst, &resolver) {
+            if crate::sim::analysis::is_directive_text_instance(inst, &resolver) {
                 self.open_directive_dialog(Some(idx));
                 return;
             }
