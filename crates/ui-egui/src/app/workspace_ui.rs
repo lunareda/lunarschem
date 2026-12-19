@@ -76,12 +76,16 @@ pub struct WorkspaceFolderEntry {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WorkspaceDialogState {
     NewWorkspace {
+        /// The folder the workspace goes in.
         parent_dir: String,
+        /// A new subfolder of `parent_dir` to create; empty uses `parent_dir` itself.
         name: String,
         format_yaml: bool,
         pdk: String,
         use_designs_dir: bool,
         init_git: bool,
+        /// Why the last attempt to create it failed, shown in the dialog.
+        error: Option<String>,
     },
     NewFile {
         root: String,
@@ -405,15 +409,43 @@ impl FerroSchemUi {
             pdk: String::new(),
             use_designs_dir: true,
             init_git: true,
+            error: None,
         });
     }
 
     /// Update the parent directory inside an open `NewWorkspace` dialog.
     pub fn set_new_workspace_parent_dir(&mut self, dir: String) {
-        if let Some(WorkspaceDialogState::NewWorkspace { parent_dir, .. }) =
-            &mut self.workspace_ui.dialog
+        if let Some(WorkspaceDialogState::NewWorkspace {
+            parent_dir, error, ..
+        }) = &mut self.workspace_ui.dialog
         {
             *parent_dir = dir;
+            *error = None;
+        }
+    }
+
+    /// The host's answer to [`PlatformRequest::CreateNewWorkspace`]: success closes the New
+    /// Workspace dialog; a failure is shown inside it, so the user can change the folder or
+    /// name and try again. Without the dialog open, the error is returned to be reported.
+    pub fn finish_new_workspace(&mut self, result: Result<(), String>) -> Result<(), String> {
+        let open = matches!(
+            self.workspace_ui.dialog,
+            Some(WorkspaceDialogState::NewWorkspace { .. })
+        );
+        match result {
+            Ok(()) => {
+                if open {
+                    self.workspace_ui.dialog = None;
+                }
+                Ok(())
+            }
+            Err(message) => match &mut self.workspace_ui.dialog {
+                Some(WorkspaceDialogState::NewWorkspace { error, .. }) => {
+                    *error = Some(message);
+                    Ok(())
+                }
+                _ => Err(message),
+            },
         }
     }
 

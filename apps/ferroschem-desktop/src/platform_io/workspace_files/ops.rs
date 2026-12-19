@@ -76,16 +76,29 @@ pub(crate) fn create_new_workspace(
     init_git: bool,
     lib_dirs: &[PathBuf],
 ) -> Result<(), String> {
-    let clean_name =
-        ferroschem_ui_egui::workspace::validate_entry_name(name).map_err(str::to_owned)?;
-    let dir = parent_dir.join(&clean_name);
+    // An empty name makes `parent_dir` itself the workspace (issue #11).
+    let (dir, clean_name) = if name.trim().is_empty() {
+        let folder = parent_dir
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| "workspace".to_owned());
+        (parent_dir.to_path_buf(), folder)
+    } else {
+        let clean =
+            ferroschem_ui_egui::workspace::validate_entry_name(name).map_err(str::to_owned)?;
+        (parent_dir.join(&clean), clean)
+    };
     if dir.exists()
         && fs::read_dir(&dir)
             .map_err(|e| format!("{}: {e}", dir.display()))?
             .next()
             .is_some()
     {
-        return Err(format!("{} already exists and is not empty", dir.display()));
+        return Err(format!(
+            "{} is not empty. Choose an empty folder, or type a new subfolder name.",
+            dir.display()
+        ));
     }
     fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     if use_designs_dir {

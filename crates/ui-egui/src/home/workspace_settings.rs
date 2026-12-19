@@ -10,6 +10,7 @@ use crate::app::types::{HostRuntimeKind, ShellLayoutSnapshot};
 use crate::components::button::{ButtonVariant, UiButton};
 use crate::components::form::Form;
 use crate::components::select::Select;
+use crate::components::text_access::AcceptSetValue;
 use crate::style::theme::UiTheme;
 use crate::style::typography::{muted_caption, section_heading, small_mono_font_id};
 
@@ -183,7 +184,8 @@ fn show_structured_sections(
                 egui::TextEdit::singleline(&mut name_draft)
                     .margin(crate::style::INPUT_MARGIN)
                     .desired_width(w),
-            );
+            )
+            .accept_set_value(ui, &mut name_draft);
             let save_name = ui
                 .add_enabled_ui(!readonly, |ui| {
                     UiButton::new().label("Save").show(ui, theme)
@@ -207,7 +209,8 @@ fn show_structured_sections(
                     .margin(crate::style::INPUT_MARGIN)
                     .hint_text("e.g. sky130, gf180mcu")
                     .desired_width(w),
-            );
+            )
+            .accept_set_value(ui, &mut pdk_name_draft);
             let save_pdk = ui
                 .add_enabled_ui(!readonly, |ui| {
                     UiButton::new().label("Save").show(ui, theme)
@@ -233,7 +236,8 @@ fn show_structured_sections(
                         .margin(crate::style::INPUT_MARGIN)
                         .hint_text("Local PDK path (saved locally)")
                         .desired_width(w),
-                );
+                )
+                .accept_set_value(ui, &mut pdk_root_draft);
                 let browse = ui
                     .add_enabled_ui(!readonly, |ui| {
                         UiButton::new().label("Browse...").show(ui, theme)
@@ -339,7 +343,8 @@ fn show_structured_sections(
                     .margin(crate::style::INPUT_MARGIN)
                     .hint_text("e.g. designs or blocks/sym")
                     .desired_width(w),
-            );
+            )
+            .accept_set_value(ui, &mut ui_state.workspace_ui.lib_path_draft);
             let add_btn = UiButton::new().label("Add Path").show(ui, theme);
             layout.register_rect("workspace.structured.lib.add", add_btn.rect);
             if add_btn.clicked() {

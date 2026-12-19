@@ -373,6 +373,45 @@ fn top_switcher_and_workspace_dialogs_emit_requests_and_close_on_esc() -> Result
         }],
     );
     assert!(app.workspace_ui.dialog.is_none());
+
+    // Issue #11: with no subfolder name, Enter creates the workspace in the chosen folder
+    // itself; the dialog stays open until the host answers and shows a failure inside it.
+    app.open_new_workspace_dialog();
+    app.set_new_workspace_parent_dir("/proj/empty".to_owned());
+    frame(&mut app, &ctx, Vec::new());
+    frame(
+        &mut app,
+        &ctx,
+        vec![Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }],
+    );
+    assert_eq!(
+        app.drain_platform_requests(),
+        vec![PlatformRequest::CreateNewWorkspace {
+            parent_dir: Some("/proj/empty".to_owned()),
+            name: String::new(),
+            yaml: false,
+            pdk: None,
+            use_designs_dir: true,
+            init_git: true,
+        }]
+    );
+    assert!(app.workspace_ui.dialog.is_some());
+    assert_eq!(
+        app.finish_new_workspace(Err("not empty".to_owned())),
+        Ok(())
+    );
+    assert!(matches!(
+        &app.workspace_ui.dialog,
+        Some(ferroschem_ui_egui::WorkspaceDialogState::NewWorkspace { error: Some(e), .. }) if e == "not empty"
+    ));
+    assert_eq!(app.finish_new_workspace(Ok(())), Ok(()));
+    assert!(app.workspace_ui.dialog.is_none());
     Ok(())
 }
 

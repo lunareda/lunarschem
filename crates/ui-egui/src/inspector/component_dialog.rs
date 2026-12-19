@@ -13,6 +13,7 @@ use crate::components::dialog::{Dialog, DialogButton, DialogOutcome};
 use crate::components::overlay::Overlay;
 use crate::components::panel::PanelId;
 use crate::components::sheet::{Sheet, SheetStop};
+use crate::components::text_access::AcceptSetValue;
 use crate::shell::phone::{is_phone, keep_focused_field_in_view};
 use crate::style::icons::{IconId, icon_button};
 use crate::style::theme::UiTheme;
@@ -187,12 +188,14 @@ pub(crate) fn show_component_dialog(
                             }
                         });
                         let edit_w = (body_w - margin_x - 4.0).max(80.0);
-                        let resp = ui.add(
-                            TextEdit::multiline(value)
-                                .desired_rows(2)
-                                .margin(crate::style::INPUT_MARGIN)
-                                .desired_width(edit_w),
-                        );
+                        let resp = ui
+                            .add(
+                                TextEdit::multiline(value)
+                                    .desired_rows(2)
+                                    .margin(crate::style::INPUT_MARGIN)
+                                    .desired_width(edit_w),
+                            )
+                            .accept_set_value(ui, value);
                         if resp.has_focus() {
                             dialog.multiline_focused = true;
                         }
@@ -207,11 +210,13 @@ pub(crate) fn show_component_dialog(
                             let action_w = if removable { trash_reserve } else { 4.0 };
                             let edit_w =
                                 (body_w - lbl.rect.width() - gap - action_w - margin_x).max(70.0);
-                            let resp = ui.add(
-                                TextEdit::singleline(value)
-                                    .margin(crate::style::INPUT_MARGIN)
-                                    .desired_width(edit_w),
-                            );
+                            let resp = ui
+                                .add(
+                                    TextEdit::singleline(value)
+                                        .margin(crate::style::INPUT_MARGIN)
+                                        .desired_width(edit_w),
+                                )
+                                .accept_set_value(ui, value);
                             if resp.changed() {
                                 dialog.error = None;
                             }
@@ -238,19 +243,23 @@ pub(crate) fn show_component_dialog(
                     let add_space = (body_w - trash_reserve - gap * 2.0 - margin_x * 2.0).max(90.0);
                     let key_w = (add_space * 0.36).clamp(48.0, 120.0);
                     let val_w = (add_space - key_w).max(52.0);
-                    let key_edit = ui.add(
-                        TextEdit::singleline(&mut dialog.new_key)
-                            .margin(crate::style::INPUT_MARGIN)
-                            .hint_text("key")
-                            .desired_width(key_w),
-                    );
+                    let key_edit = ui
+                        .add(
+                            TextEdit::singleline(&mut dialog.new_key)
+                                .margin(crate::style::INPUT_MARGIN)
+                                .hint_text("key")
+                                .desired_width(key_w),
+                        )
+                        .accept_set_value(ui, &mut dialog.new_key);
                     layout.register_rect("modal.component.prop.new_key", key_edit.rect);
-                    let val_edit = ui.add(
-                        TextEdit::singleline(&mut dialog.new_value)
-                            .margin(crate::style::INPUT_MARGIN)
-                            .hint_text("value")
-                            .desired_width(val_w),
-                    );
+                    let val_edit = ui
+                        .add(
+                            TextEdit::singleline(&mut dialog.new_value)
+                                .margin(crate::style::INPUT_MARGIN)
+                                .hint_text("value")
+                                .desired_width(val_w),
+                        )
+                        .accept_set_value(ui, &mut dialog.new_value);
                     layout.register_rect("modal.component.prop.new_value", val_edit.rect);
                     if key_edit.changed() || val_edit.changed() {
                         dialog.error = None;

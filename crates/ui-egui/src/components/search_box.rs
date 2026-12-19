@@ -8,6 +8,7 @@
 
 use egui::{Key, Rect, Response, TextEdit, Ui, Vec2};
 
+use crate::components::text_access::AcceptSetValue;
 use crate::style::icons::{IconId, icon_button, paint_icon};
 use crate::style::theme::UiTheme;
 
@@ -83,12 +84,14 @@ impl<'a> SearchBox<'a> {
             paint_icon(ui.painter(), icon_rect, IconId::Search, theme.text_muted);
             let clear_room = if query.is_empty() { 0.0 } else { 26.0 };
             let field_w = (total - 20.0 - clear_room).max(40.0);
-            let response = ui.add(
-                TextEdit::singleline(query)
-                    .margin(crate::style::INPUT_MARGIN)
-                    .hint_text(hint)
-                    .desired_width(field_w),
-            );
+            let response = ui
+                .add(
+                    TextEdit::singleline(query)
+                        .margin(crate::style::INPUT_MARGIN)
+                        .hint_text(hint)
+                        .desired_width(field_w),
+                )
+                .accept_set_value(ui, query);
             if let Some(pending) = focus
                 && *pending
             {

@@ -25,5 +25,10 @@ pulldown-cmark.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
+# Text fields accept accessibility requests on native targets (see `components/text_access.rs`);
+# the web backend does not support the feature.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+egui = { workspace = true, features = ["accesskit"] }
+
 [lints]
 workspace = true

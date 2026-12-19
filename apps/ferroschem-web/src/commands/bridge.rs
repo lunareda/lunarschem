@@ -711,8 +711,15 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
             PlatformRequest::SearchWorkspace { query, .. } => {
                 crate::files::workspace_web::search_workspace(ui, &hosts.library, &query);
             }
+            PlatformRequest::CreateNewWorkspace { .. } => {
+                if let Err(message) = ui.finish_new_workspace(Err(
+                    "Creating a workspace folder requires the desktop app or `ferroschem-cli`."
+                        .to_owned(),
+                )) {
+                    ui.report_error(message);
+                }
+            }
             PlatformRequest::SaveWorkspaceSetting { .. }
-            | PlatformRequest::CreateNewWorkspace { .. }
             | PlatformRequest::InitWorkspace { .. }
             | PlatformRequest::CreateWorkspaceFile { .. }
             | PlatformRequest::CreateWorkspaceDir { .. }

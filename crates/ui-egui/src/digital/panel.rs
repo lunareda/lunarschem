@@ -15,6 +15,7 @@ use crate::components::code_view::CodeView;
 use crate::components::panel::{PanelFrame, PanelView};
 use crate::components::segmented::Segmented;
 use crate::components::select::Select;
+use crate::components::text_access::AcceptSetValue;
 use crate::digital::actions::RUNS_NEED_HOST;
 use crate::digital::highlight::{HdlSyntax, highlight_hdl};
 use crate::digital::state::{DigitalRunStatus, DigitalSimChoice};
@@ -260,11 +261,13 @@ fn setup_rows(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'
                 .register_rect(format!("digital.dump.{}", format.id()), response.rect);
         }
         ui.label(RichText::new("Run for").color(theme.text_muted));
-        let time = ui.add(
-            TextEdit::singleline(&mut digital.end_time)
-                .hint_text("until $finish")
-                .desired_width(90.0),
-        );
+        let time = ui
+            .add(
+                TextEdit::singleline(&mut digital.end_time)
+                    .hint_text("until $finish")
+                    .desired_width(90.0),
+            )
+            .accept_set_value(ui, &mut digital.end_time);
         frame.layout.register_rect("digital.end_time", time.rect);
         let trusted = ui
             .checkbox(&mut digital.trusted, "Trust this design")
@@ -399,11 +402,13 @@ fn find_row(
 ) {
     let theme = frame.theme;
     ui.horizontal(|ui| {
-        let field = ui.add(
-            TextEdit::singleline(&mut ui_state.digital.find)
-                .hint_text("Find in file")
-                .desired_width(160.0),
-        );
+        let field = ui
+            .add(
+                TextEdit::singleline(&mut ui_state.digital.find)
+                    .hint_text("Find in file")
+                    .desired_width(160.0),
+            )
+            .accept_set_value(ui, &mut ui_state.digital.find);
         frame.layout.register_rect("digital.find", field.rect);
         if field.changed() {
             ui_state.digital.find_at = None;

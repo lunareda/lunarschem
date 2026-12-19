@@ -15,6 +15,7 @@ use egui::{
     Vec2,
 };
 
+use crate::components::text_access::AcceptSetValue;
 use crate::style::theme::UiTheme;
 
 /// A text layout function, as [`TextEdit::layouter`] takes it.
@@ -159,7 +160,7 @@ impl CodeView {
                         .translate(output.galley_pos.to_vec2());
                     ui.scroll_to_rect(at.expand(4.0), Some(egui::Align::Center));
                 }
-                output.response
+                output.response.accept_set_value(ui, text)
             })
             .inner
         })

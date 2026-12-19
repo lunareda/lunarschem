@@ -12,6 +12,7 @@ use crate::app::types::AppView;
 use crate::components::panel::{PanelFrame, PanelId, PanelView};
 use crate::components::search_box::SearchBox;
 use crate::components::select_list::{ListRow, list_row};
+use crate::components::text_access::AcceptSetValue;
 
 /// Content of the Find & Replace panel.
 #[derive(Debug, Clone, Default)]
@@ -283,7 +284,8 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
                     .margin(crate::style::INPUT_MARGIN)
                     .hint_text("Replacement text")
                     .desired_width(width),
-            );
+            )
+            .accept_set_value(ui, &mut ui_state.find_replace.replacement);
             let replace = ui.button("Replace All");
             frame.layout.register_rect("find.replace_all", replace.rect);
             trigger_replace = replace.clicked();
@@ -293,12 +295,14 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     ui.horizontal_wrapped(|ui| {
         ui.label(RichText::new("Prop:").color(theme.text_muted));
         let width = field_width(ui, (220.0 * scale).round(), 0.0);
-        let pk_resp = ui.add(
-            egui::TextEdit::singleline(&mut ui_state.find_replace.prop_key)
-                .margin(crate::style::INPUT_MARGIN)
-                .hint_text("optional key (e.g. value)")
-                .desired_width(width),
-        );
+        let pk_resp = ui
+            .add(
+                egui::TextEdit::singleline(&mut ui_state.find_replace.prop_key)
+                    .margin(crate::style::INPUT_MARGIN)
+                    .hint_text("optional key (e.g. value)")
+                    .desired_width(width),
+            )
+            .accept_set_value(ui, &mut ui_state.find_replace.prop_key);
         if pk_resp.changed() {
             trigger_find = true;
         }

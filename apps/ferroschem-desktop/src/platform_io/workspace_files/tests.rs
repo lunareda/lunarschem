@@ -213,6 +213,15 @@ fn desktop_workspace_crud_clean_lock_and_traversal_safety() -> Result<(), String
     assert!(ws_dir.join("designs").is_dir());
     assert!(ui.workspace_ui.dirs.contains(&"designs".to_owned()));
 
+    // Issue #11: no name makes the chosen folder itself the workspace, but only when empty.
+    let here = parent.join("here");
+    fs::create_dir_all(&here).map_err(|e| e.to_string())?;
+    let mut ui_here = FerroSchemUi::new();
+    ops::create_new_workspace(&mut ui_here, &here, "", false, None, false, false, &[])?;
+    assert!(here.join("ferroschem.toml").is_file());
+    let again = ops::create_new_workspace(&mut ui_here, &here, "", false, None, false, false, &[]);
+    assert!(again.is_err_and(|e| e.contains("not empty")));
+
     // Path traversal outside workspace is rejected.
     assert!(ops::resolve_inside_root(&ws_dir, "../outside.fsch").is_err());
     assert!(ops::resolve_inside_root(&ws_dir, "/tmp/abs.fsch").is_err());

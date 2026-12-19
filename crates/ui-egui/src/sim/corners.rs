@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use crate::app::FerroSchemUi;
 use crate::app::types::{CosimPlan, ShellLayoutSnapshot, SimRunStatus};
 use crate::components::section::Section;
+use crate::components::text_access::AcceptSetValue;
 use crate::style::theme::UiTheme;
 
 /// One queued corner simulation deck awaiting asynchronous host execution.
@@ -242,7 +243,8 @@ pub(crate) fn show_corners_section(
                     egui::TextEdit::singleline(&mut corner.name)
                         .margin(crate::style::INPUT_MARGIN)
                         .desired_width(52.0),
-                );
+                )
+                .accept_set_value(ui, &mut corner.name);
 
                 ui.horizontal(|ui| {
                     if let Some(temp) = &mut corner.temp_c {
@@ -268,6 +270,7 @@ pub(crate) fn show_corners_section(
                             .hint_text("tt/ff/ss")
                             .desired_width(58.0),
                     )
+                    .accept_set_value(ui, &mut lib_buf)
                     .changed()
                 {
                     corner.lib_section = (!lib_buf.trim().is_empty()).then_some(lib_buf);

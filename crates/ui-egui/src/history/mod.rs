@@ -21,6 +21,7 @@ use crate::style::icons::{IconId, icon_button};
 use crate::style::theme::UiTheme;
 use crate::style::typography::{muted_caption, section_heading};
 
+use crate::components::text_access::AcceptSetValue;
 use diff_view::{CachedHistoryDiff, show_inline_diff_drawer};
 
 /// Filter mode for entries in the History panel.
@@ -724,11 +725,13 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
                     && *edit_idx == row.index
                 {
                     ui.horizontal_wrapped(|ui| {
-                        let te = ui.add(
-                            TextEdit::singleline(draft)
-                                .hint_text("Checkpoint name...")
-                                .desired_width(150.0),
-                        );
+                        let te = ui
+                            .add(
+                                TextEdit::singleline(draft)
+                                    .hint_text("Checkpoint name...")
+                                    .desired_width(150.0),
+                            )
+                            .accept_set_value(ui, draft);
                         if te.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
                             save_bookmark = Some((row.index, Some(draft.clone())));
                         }

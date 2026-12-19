@@ -24,6 +24,7 @@ use super::analysis::{
     detect_schematic_analysis, format_directive_text, is_directive_text_instance,
     list_schematic_sources, parse_directive_text,
 };
+use crate::components::text_access::AcceptSetValue;
 
 enum Action {
     Keep(Box<DirectiveDialogState>),
@@ -517,7 +518,8 @@ fn show_sim_command_tab(
                 .desired_rows(3)
                 .desired_width((body_w - margin_x).max(120.0))
                 .code_editor(),
-        );
+        )
+        .accept_set_value(ui, &mut dialog.spec.extra_lines);
     }
 
     ui.add_space(6.0);
@@ -564,14 +566,16 @@ fn show_free_text_tab(
     ui.add_space(4.0);
     let margin_x =
         f32::from(crate::style::INPUT_MARGIN.left + crate::style::INPUT_MARGIN.right) + 4.0;
-    let editor = ui.add(
-        TextEdit::multiline(&mut dialog.free_text)
-            .margin(crate::style::INPUT_MARGIN)
-            .desired_rows(6)
-            .desired_width((body_w - margin_x).max(140.0))
-            .hint_text(".tran 10u 5m\n.param Rload=1k")
-            .code_editor(),
-    );
+    let editor = ui
+        .add(
+            TextEdit::multiline(&mut dialog.free_text)
+                .margin(crate::style::INPUT_MARGIN)
+                .desired_rows(6)
+                .desired_width((body_w - margin_x).max(140.0))
+                .hint_text(".tran 10u 5m\n.param Rload=1k")
+                .code_editor(),
+        )
+        .accept_set_value(ui, &mut dialog.free_text);
     layout.register_rect("modal.directive.free_text", editor.rect);
 }
 
@@ -594,7 +598,8 @@ fn param_grid(
                             .margin(crate::style::INPUT_MARGIN)
                             .hint_text(*hint)
                             .desired_width(edit_w),
-                    );
+                    )
+                    .accept_set_value(ui, *value);
                 });
             }
         });

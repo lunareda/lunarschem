@@ -11,6 +11,7 @@ use crate::app::FerroSchemUi;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::canvas::HitTarget;
 use crate::components::select::{Select, layer_picker};
+use crate::components::text_access::AcceptSetValue;
 use crate::inspector::show_editable_properties;
 use crate::style::icons::{IconId, icon_button};
 use crate::style::theme::UiTheme;
@@ -243,12 +244,14 @@ pub(crate) fn show_symbol_overview_inspector(
             ui_state.symbol_inspector_drafts.sym_type = sym_type.clone();
             commit_doc_prop = Some(("type", sym_type));
         }
-        let resp = ui.add(
-            TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.sym_type)
-                .margin(crate::style::INPUT_MARGIN)
-                .desired_width(82.0),
-        );
-        if resp.lost_focus() && ui_state.symbol_inspector_drafts.sym_type != orig_type {
+        let resp = ui
+            .add(
+                TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.sym_type)
+                    .margin(crate::style::INPUT_MARGIN)
+                    .desired_width(82.0),
+            )
+            .accept_set_value(ui, &mut ui_state.symbol_inspector_drafts.sym_type);
+        if resp.commits(ui) && ui_state.symbol_inspector_drafts.sym_type != orig_type {
             commit_doc_prop = Some(("type", ui_state.symbol_inspector_drafts.sym_type.clone()));
         }
     });
@@ -275,25 +278,29 @@ pub(crate) fn show_symbol_overview_inspector(
         ),
     ] {
         ui.label(RichText::new(label).color(theme.text_muted));
-        let resp = ui.add(
-            TextEdit::singleline(draft)
-                .margin(crate::style::INPUT_MARGIN)
-                .desired_width(222.0),
-        );
-        if resp.lost_focus() && draft != orig {
+        let resp = ui
+            .add(
+                TextEdit::singleline(draft)
+                    .margin(crate::style::INPUT_MARGIN)
+                    .desired_width(222.0),
+            )
+            .accept_set_value(ui, draft);
+        if resp.commits(ui) && draft != orig {
             commit_doc_prop = Some((id, draft.clone()));
         }
         layout.register(format!("inspector.sym.{id}"));
     }
 
     ui.label(RichText::new("template").color(theme.text_muted));
-    let tpl_resp = ui.add(
-        TextEdit::multiline(&mut ui_state.symbol_inspector_drafts.sym_template)
-            .margin(crate::style::INPUT_MARGIN)
-            .desired_rows(2)
-            .desired_width(222.0),
-    );
-    if tpl_resp.lost_focus() && ui_state.symbol_inspector_drafts.sym_template != orig_template {
+    let tpl_resp = ui
+        .add(
+            TextEdit::multiline(&mut ui_state.symbol_inspector_drafts.sym_template)
+                .margin(crate::style::INPUT_MARGIN)
+                .desired_rows(2)
+                .desired_width(222.0),
+        )
+        .accept_set_value(ui, &mut ui_state.symbol_inspector_drafts.sym_template);
+    if tpl_resp.commits(ui) && ui_state.symbol_inspector_drafts.sym_template != orig_template {
         commit_doc_prop = Some((
             "template",
             ui_state.symbol_inspector_drafts.sym_template.clone(),
@@ -423,13 +430,15 @@ fn show_netlist_blocks_editor(
                 .margin(crate::style::INPUT_MARGIN)
                 .hint_text("spice/verilog")
                 .desired_width(key_w),
-        );
+        )
+        .accept_set_value(ui, &mut ui_state.symbol_inspector_drafts.block_key);
         ui.add(
             TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.block_value)
                 .margin(crate::style::INPUT_MARGIN)
                 .hint_text("block text")
                 .desired_width(val_w),
-        );
+        )
+        .accept_set_value(ui, &mut ui_state.symbol_inspector_drafts.block_value);
         let can_set = !ui_state.symbol_inspector_drafts.block_key.trim().is_empty();
         if icon_button(ui, IconId::Plus, "Set Netlist Block", theme.accent, can_set).clicked() {
             let k = ui_state.symbol_inspector_drafts.block_key.trim().to_owned();
@@ -473,7 +482,8 @@ pub(crate) fn show_selected_pin_inspector(
             TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.pin_name)
                 .margin(crate::style::INPUT_MARGIN)
                 .desired_width(140.0),
-        );
+        )
+        .accept_set_value(ui, &mut ui_state.symbol_inspector_drafts.pin_name);
     });
     ui.horizontal(|ui| {
         ui.label("Dir");
@@ -490,7 +500,8 @@ pub(crate) fn show_selected_pin_inspector(
             TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.pin_dir)
                 .margin(crate::style::INPUT_MARGIN)
                 .desired_width(64.0),
-        );
+        )
+        .accept_set_value(ui, &mut ui_state.symbol_inspector_drafts.pin_dir);
     });
     ui.horizontal(|ui| {
         ui.label("Pos");
@@ -498,12 +509,14 @@ pub(crate) fn show_selected_pin_inspector(
             TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.pin_x)
                 .margin(crate::style::INPUT_MARGIN)
                 .desired_width(64.0),
-        );
+        )
+        .accept_set_value(ui, &mut ui_state.symbol_inspector_drafts.pin_x);
         ui.add(
             TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.pin_y)
                 .margin(crate::style::INPUT_MARGIN)
                 .desired_width(64.0),
-        );
+        )
+        .accept_set_value(ui, &mut ui_state.symbol_inspector_drafts.pin_y);
     });
     ui.horizontal(|ui| {
         ui.label("Size");
@@ -511,12 +524,14 @@ pub(crate) fn show_selected_pin_inspector(
             TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.pin_w)
                 .margin(crate::style::INPUT_MARGIN)
                 .desired_width(64.0),
-        );
+        )
+        .accept_set_value(ui, &mut ui_state.symbol_inspector_drafts.pin_w);
         ui.add(
             TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.pin_h)
                 .margin(crate::style::INPUT_MARGIN)
                 .desired_width(64.0),
-        );
+        )
+        .accept_set_value(ui, &mut ui_state.symbol_inspector_drafts.pin_h);
     });
 
     ui.horizontal(|ui| {
@@ -651,19 +666,22 @@ pub(crate) fn show_selected_graphic_inspector(
                     TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.gfx_radius)
                         .margin(crate::style::INPUT_MARGIN)
                         .desired_width(50.0),
-                );
+                )
+                .accept_set_value(ui, &mut ui_state.symbol_inspector_drafts.gfx_radius);
                 ui.label("Start");
                 ui.add(
                     TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.gfx_start_deg)
                         .margin(crate::style::INPUT_MARGIN)
                         .desired_width(40.0),
-                );
+                )
+                .accept_set_value(ui, &mut ui_state.symbol_inspector_drafts.gfx_start_deg);
                 ui.label("Swp");
                 ui.add(
                     TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.gfx_sweep_deg)
                         .margin(crate::style::INPUT_MARGIN)
                         .desired_width(40.0),
-                );
+                )
+                .accept_set_value(ui, &mut ui_state.symbol_inspector_drafts.gfx_sweep_deg);
             });
         }
         "polygon" => {
@@ -674,7 +692,8 @@ pub(crate) fn show_selected_graphic_inspector(
                 TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.gfx_text)
                     .margin(crate::style::INPUT_MARGIN)
                     .desired_width(216.0),
-            );
+            )
+            .accept_set_value(ui, &mut ui_state.symbol_inspector_drafts.gfx_text);
             show_xy_pair(
                 ui,
                 "Pos",
@@ -687,12 +706,14 @@ pub(crate) fn show_selected_graphic_inspector(
                     TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.gfx_xscale)
                         .margin(crate::style::INPUT_MARGIN)
                         .desired_width(44.0),
-                );
+                )
+                .accept_set_value(ui, &mut ui_state.symbol_inspector_drafts.gfx_xscale);
                 ui.add(
                     TextEdit::singleline(&mut ui_state.symbol_inspector_drafts.gfx_yscale)
                         .margin(crate::style::INPUT_MARGIN)
                         .desired_width(44.0),
-                );
+                )
+                .accept_set_value(ui, &mut ui_state.symbol_inspector_drafts.gfx_yscale);
                 if ui
                     .small_button(format!(
                         "{}°",
@@ -814,12 +835,14 @@ fn show_xy_pair(ui: &mut egui::Ui, label: &str, x: &mut String, y: &mut String) 
             TextEdit::singleline(x)
                 .margin(crate::style::INPUT_MARGIN)
                 .desired_width(64.0),
-        );
+        )
+        .accept_set_value(ui, x);
         ui.add(
             TextEdit::singleline(y)
                 .margin(crate::style::INPUT_MARGIN)
                 .desired_width(64.0),
-        );
+        )
+        .accept_set_value(ui, y);
     });
 }
 

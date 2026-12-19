@@ -18,10 +18,12 @@ pub(crate) fn show_close_prompt(
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
 ) {
-    let enter = std::mem::take(&mut ui_state.dialog_enter);
+    // Only an open prompt takes the press of Enter; taking it first swallowed Enter for every
+    // dialog drawn after this one (issue #11).
     let Some(pending) = ui_state.pending_tab_close.clone() else {
         return;
     };
+    let enter = std::mem::take(&mut ui_state.dialog_enter);
     let outcome = Dialog::new(
         DialogButton::id("Save", "modal.close_tab.save"),
         DialogButton::id("Cancel", "modal.close_tab.cancel"),

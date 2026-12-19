@@ -15,6 +15,7 @@ use crate::app::{FerroSchemUi, ShellLayoutSnapshot};
 use crate::assistant::local_tools::{runner_status_colour, runner_status_text};
 use crate::components::select::Select;
 use crate::components::status::{Tone, badge};
+use crate::components::text_access::AcceptSetValue;
 use crate::style::theme::UiTheme;
 use crate::style::typography::{muted_caption, section_heading};
 
@@ -137,16 +138,18 @@ fn show_model_sources(
         .assistant
         .model_sources_draft
         .get_or_insert_with(|| current.clone());
-    let resp = ui.add(
-        TextEdit::multiline(draft)
-            .margin(crate::style::INPUT_MARGIN)
-            .desired_rows(4)
-            .desired_width(f32::INFINITY)
-            .hint_text("models.example.org"),
-    );
+    let resp = ui
+        .add(
+            TextEdit::multiline(draft)
+                .margin(crate::style::INPUT_MARGIN)
+                .desired_rows(4)
+                .desired_width(f32::INFINITY)
+                .hint_text("models.example.org"),
+        )
+        .accept_set_value(ui, draft);
     layout.register_rect("prefs.ai.model_sources", resp.rect);
     let mut commit = None;
-    if resp.lost_focus() && *draft != current {
+    if resp.commits(ui) && *draft != current {
         commit = Some(draft.clone());
     }
     ui.horizontal(|ui| {
@@ -404,6 +407,7 @@ fn endpoint_fields(
                         .margin(crate::style::INPUT_MARGIN)
                         .desired_width(ui.available_width().min(260.0)),
                 )
+                .accept_set_value(ui, &mut provider.name)
                 .changed();
         });
         if let AiProviderKind::Endpoint {
@@ -424,12 +428,14 @@ fn endpoint_fields(
             });
             ui.horizontal(|ui| {
                 ui.label(RichText::new("URL").color(theme.text_muted));
-                let resp = ui.add(
-                    TextEdit::singleline(endpoint_url)
-                        .margin(crate::style::INPUT_MARGIN)
-                        .desired_width(f32::INFINITY)
-                        .hint_text("https://.../v1/chat/completions"),
-                );
+                let resp = ui
+                    .add(
+                        TextEdit::singleline(endpoint_url)
+                            .margin(crate::style::INPUT_MARGIN)
+                            .desired_width(f32::INFINITY)
+                            .hint_text("https://.../v1/chat/completions"),
+                    )
+                    .accept_set_value(ui, endpoint_url);
                 changed |= resp.changed();
                 layout.register_rect(format!("prefs.ai.url.{id}"), resp.rect);
             });
@@ -474,12 +480,14 @@ fn models_field(
     let mut commit = None;
     ui.horizontal(|ui| {
         ui.label(RichText::new("Models").color(theme.text_muted));
-        let resp = ui.add(
-            TextEdit::singleline(draft)
-                .margin(crate::style::INPUT_MARGIN)
-                .desired_width(f32::INFINITY)
-                .hint_text("model-a, model-b"),
-        );
+        let resp = ui
+            .add(
+                TextEdit::singleline(draft)
+                    .margin(crate::style::INPUT_MARGIN)
+                    .desired_width(f32::INFINITY)
+                    .hint_text("model-a, model-b"),
+            )
+            .accept_set_value(ui, draft);
         layout.register_rect(format!("prefs.ai.models.{id}"), resp.rect);
         if resp.changed() {
             commit = Some(draft.clone());
@@ -518,17 +526,19 @@ fn key_field(
             .key_drafts
             .entry(id.to_owned())
             .or_default();
-        let resp = ui.add(
-            TextEdit::singleline(draft)
-                .margin(crate::style::INPUT_MARGIN)
-                .password(true)
-                .desired_width((ui.available_width() - 130.0).clamp(80.0, 220.0))
-                .hint_text(if has_key {
-                    "Saved in the keychain"
-                } else {
-                    "Stored in the keychain"
-                }),
-        );
+        let resp = ui
+            .add(
+                TextEdit::singleline(draft)
+                    .margin(crate::style::INPUT_MARGIN)
+                    .password(true)
+                    .desired_width((ui.available_width() - 130.0).clamp(80.0, 220.0))
+                    .hint_text(if has_key {
+                        "Saved in the keychain"
+                    } else {
+                        "Stored in the keychain"
+                    }),
+            )
+            .accept_set_value(ui, draft);
         layout.register_rect(format!("prefs.ai.key.{id}"), resp.rect);
         let can_save = !draft.trim().is_empty();
         let save_resp = ui.add_enabled(can_save, egui::Button::new("Save"));

@@ -8,6 +8,7 @@ use serde_json::Value;
 
 use crate::app::{FerroSchemUi, ShellLayoutSnapshot};
 use crate::components::select::Select;
+use crate::components::text_access::AcceptSetValue;
 use crate::style::icons::{IconId, icon_button};
 use crate::style::theme::UiTheme;
 use crate::style::typography::{muted_caption, section_heading};
@@ -727,18 +728,22 @@ pub(crate) fn show_source_spec_form(
                 for (i, (t, v)) in spec.pwl.iter_mut().enumerate() {
                     ui.horizontal(|ui| {
                         ui.set_max_width(inner_w);
-                        let r0 = ui.add(
-                            TextEdit::singleline(t)
-                                .margin(crate::style::INPUT_MARGIN)
-                                .hint_text("time")
-                                .desired_width(pair_w),
-                        );
-                        let r1 = ui.add(
-                            TextEdit::singleline(v)
-                                .margin(crate::style::INPUT_MARGIN)
-                                .hint_text(unit)
-                                .desired_width(pair_w),
-                        );
+                        let r0 = ui
+                            .add(
+                                TextEdit::singleline(t)
+                                    .margin(crate::style::INPUT_MARGIN)
+                                    .hint_text("time")
+                                    .desired_width(pair_w),
+                            )
+                            .accept_set_value(ui, t);
+                        let r1 = ui
+                            .add(
+                                TextEdit::singleline(v)
+                                    .margin(crate::style::INPUT_MARGIN)
+                                    .hint_text(unit)
+                                    .desired_width(pair_w),
+                            )
+                            .accept_set_value(ui, v);
                         if check_field_commit(ui, &r0) || check_field_commit(ui, &r1) {
                             fields_committed = true;
                         }
@@ -797,7 +802,8 @@ pub(crate) fn show_source_spec_form(
                 .margin(crate::style::INPUT_MARGIN)
                 .desired_rows(2)
                 .desired_width((inner_w - margin_x).max(80.0)),
-        );
+        )
+        .accept_set_value(ui, &mut spec.custom_raw);
     }
 
     let formatted = format_source_value(spec);
@@ -910,7 +916,7 @@ fn check_field_commit(ui: &egui::Ui, resp: &egui::Response) -> bool {
     if enter {
         resp.surrender_focus();
     }
-    resp.lost_focus() || enter
+    resp.commits(ui) || enter
 }
 
 fn source_param_grid(
@@ -936,12 +942,14 @@ fn source_param_grid(
                 ui.vertical(|ui| {
                     ui.set_width(col_w);
                     ui.label(RichText::new(*label).small().color(theme.text_muted));
-                    let resp = ui.add(
-                        TextEdit::singleline(*value)
-                            .margin(crate::style::INPUT_MARGIN)
-                            .hint_text(*hint)
-                            .desired_width(edit_w),
-                    );
+                    let resp = ui
+                        .add(
+                            TextEdit::singleline(*value)
+                                .margin(crate::style::INPUT_MARGIN)
+                                .hint_text(*hint)
+                                .desired_width(edit_w),
+                        )
+                        .accept_set_value(ui, *value);
                     if check_field_commit(ui, &resp) {
                         committed = true;
                     }

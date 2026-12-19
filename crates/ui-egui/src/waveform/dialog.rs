@@ -11,6 +11,7 @@ use crate::app::types::ShellLayoutSnapshot;
 use crate::components::dialog::{Dialog, DialogButton, DialogOutcome};
 use crate::components::panel::{FloatingId, PanelId};
 use crate::components::sheet::{Sheet, SheetStop};
+use crate::components::text_access::AcceptSetValue;
 use crate::style::theme::UiTheme;
 
 /// Room a dialog is assumed to take, to keep dialogs off each other.
@@ -192,12 +193,14 @@ fn axis_dialog_body(
                 .small()
                 .color(theme.text_muted),
             );
-            let expr = ui.add(
-                egui::TextEdit::singleline(&mut dlg.expr_draft)
-                    .margin(crate::style::INPUT_MARGIN)
-                    .hint_text("v(vin) - v(vout)")
-                    .desired_width(field_w),
-            );
+            let expr = ui
+                .add(
+                    egui::TextEdit::singleline(&mut dlg.expr_draft)
+                        .margin(crate::style::INPUT_MARGIN)
+                        .hint_text("v(vin) - v(vout)")
+                        .desired_width(field_w),
+                )
+                .accept_set_value(ui, &mut dlg.expr_draft);
             layout.register_rect("waveform.dialog.expr", expr.rect);
             show_expr_suggestions(ui, &mut dlg.expr_draft, plot);
             ui.add_space(4.0);
@@ -207,7 +210,8 @@ fn axis_dialog_body(
                     .margin(crate::style::INPUT_MARGIN)
                     .hint_text("Auto from expression")
                     .desired_width(field_w),
-            );
+            )
+            .accept_set_value(ui, &mut dlg.label_draft);
         }
         AxisDialogKind::XAxis
         | AxisDialogKind::LeftYAxis { .. }
@@ -229,7 +233,8 @@ fn axis_dialog_body(
                             .margin(crate::style::INPUT_MARGIN)
                             .hint_text("auto")
                             .desired_width((field_w - 140.0).max(140.0)),
-                    );
+                    )
+                    .accept_set_value(ui, &mut dlg.min_draft);
                     ui.end_row();
 
                     ui.label("Max / Top:");
@@ -238,7 +243,8 @@ fn axis_dialog_body(
                             .margin(crate::style::INPUT_MARGIN)
                             .hint_text("auto")
                             .desired_width((field_w - 140.0).max(140.0)),
-                    );
+                    )
+                    .accept_set_value(ui, &mut dlg.max_draft);
                     ui.end_row();
 
                     ui.label("Tick Step:");
@@ -247,7 +253,8 @@ fn axis_dialog_body(
                             .margin(crate::style::INPUT_MARGIN)
                             .hint_text("auto")
                             .desired_width((field_w - 140.0).max(140.0)),
-                    );
+                    )
+                    .accept_set_value(ui, &mut dlg.step_draft);
                     ui.end_row();
                 });
 

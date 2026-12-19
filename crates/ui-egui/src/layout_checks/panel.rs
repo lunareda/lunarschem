@@ -12,6 +12,7 @@ use crate::components::button::{ButtonVariant, UiButton};
 use crate::components::code_view::CodeView;
 use crate::components::panel::{PanelFrame, PanelId, PanelView};
 use crate::components::segmented::{Segment, Segmented};
+use crate::components::text_access::AcceptSetValue;
 use crate::layout_checks::actions::CHECKS_NEED_DESKTOP;
 use crate::layout_checks::state::{
     CheckFailure, CheckPage, CheckStatus, DrcTool, LayoutChecksState, LvsTool, Verdict,
@@ -139,11 +140,13 @@ fn settings(
             ".gds or .mag file"
         };
         let width = (ui.available_width() - 160.0).max(120.0);
-        let field = ui.add(
-            TextEdit::singleline(&mut state.layout_path)
-                .hint_text(hint)
-                .desired_width(width),
-        );
+        let field = ui
+            .add(
+                TextEdit::singleline(&mut state.layout_path)
+                    .hint_text(hint)
+                    .desired_width(width),
+            )
+            .accept_set_value(ui, &mut state.layout_path);
         frame
             .layout
             .register_rect("layout_checks.layout", field.rect);
@@ -170,11 +173,13 @@ fn settings(
                 .show(ui, |ui| {
                     let mut text = |ui: &mut Ui, label: &str, value: &mut String, hint: &str| {
                         ui.label(label);
-                        let field = ui.add(
-                            TextEdit::singleline(value)
-                                .hint_text(hint)
-                                .desired_width(220.0),
-                        );
+                        let field = ui
+                            .add(
+                                TextEdit::singleline(value)
+                                    .hint_text(hint)
+                                    .desired_width(220.0),
+                            )
+                            .accept_set_value(ui, value);
                         let id =
                             format!("layout_checks.{}", label.to_lowercase().replace(' ', "_"));
                         frame.layout.register_rect(id, field.rect);

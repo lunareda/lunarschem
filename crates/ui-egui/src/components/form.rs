@@ -10,6 +10,7 @@
 use egui::{Grid, Id, Response, RichText, TextEdit, Ui};
 
 use crate::components::status::{Tone, inline_message};
+use crate::components::text_access::AcceptSetValue;
 use crate::style::theme::UiTheme;
 
 /// A two-column grid: a label, then the control.
@@ -61,6 +62,7 @@ impl FormRows<'_> {
                     .margin(crate::style::INPUT_MARGIN)
                     .desired_width(width),
             )
+            .accept_set_value(ui, value)
         })
     }
 
@@ -136,8 +138,8 @@ impl<'a> DraftField<'a> {
         if let Some(hint) = hint {
             edit = edit.hint_text(RichText::new(hint).color(theme.text_muted));
         }
-        let response = ui.add(edit);
-        let commit = response.lost_focus() && draft.as_str() != value;
+        let response = ui.add(edit).accept_set_value(ui, draft);
+        let commit = response.commits(ui) && draft.as_str() != value;
         if let Some(error) = error {
             inline_message(ui, error, Tone::Danger, theme);
         }

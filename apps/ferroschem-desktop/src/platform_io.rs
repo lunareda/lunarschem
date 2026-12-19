@@ -967,16 +967,19 @@ pub(crate) fn process_platform_requests_with_env(
                     None => dialogs.pick_workspace_folder(),
                 };
                 match parent {
-                    Some(dir) => workspace_files::ops::create_new_workspace(
-                        ui,
-                        &dir,
-                        &name,
-                        yaml,
-                        pdk.as_deref(),
-                        use_designs_dir,
-                        init_git,
-                        lib_dirs,
-                    ),
+                    Some(dir) => {
+                        let created = workspace_files::ops::create_new_workspace(
+                            ui,
+                            &dir,
+                            &name,
+                            yaml,
+                            pdk.as_deref(),
+                            use_designs_dir,
+                            init_git,
+                            lib_dirs,
+                        );
+                        ui.finish_new_workspace(created)
+                    }
                     None => Ok(()),
                 }
             }

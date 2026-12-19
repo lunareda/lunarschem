@@ -8,6 +8,7 @@ use egui::RichText;
 use crate::app::FerroSchemUi;
 use crate::app::types::{ShellLayoutSnapshot, WebBridgeHealth, WebSimBackendMode};
 use crate::components::segmented::Segmented;
+use crate::components::text_access::AcceptSetValue;
 use crate::style::theme::UiTheme;
 
 /// Render Web simulation backend selector + Local Bridge health/token controls.
@@ -63,12 +64,14 @@ pub(crate) fn show_web_sim_backend_controls(
             .spacing([8.0, 4.0])
             .show(ui, |ui| {
                 ui.label("Bridge URL:");
-                let url_resp = ui.add(
-                    egui::TextEdit::singleline(&mut cfg.bridge_url)
-                        .margin(crate::style::INPUT_MARGIN)
-                        .desired_width(url_w)
-                        .hint_text("http://127.0.0.1:17410"),
-                );
+                let url_resp = ui
+                    .add(
+                        egui::TextEdit::singleline(&mut cfg.bridge_url)
+                            .margin(crate::style::INPUT_MARGIN)
+                            .desired_width(url_w)
+                            .hint_text("http://127.0.0.1:17410"),
+                    )
+                    .accept_set_value(ui, &mut cfg.bridge_url);
                 if url_resp.changed() {
                     cfg.bridge_health = WebBridgeHealth::Unknown;
                 }
@@ -83,7 +86,8 @@ pub(crate) fn show_web_sim_backend_controls(
                             .password(true)
                             .desired_width(tok_w)
                             .hint_text("Session RAM only"),
-                    );
+                    )
+                    .accept_set_value(ui, &mut cfg.bridge_token);
                     layout.register(format!("{id_prefix}.bridge_token"));
                     if !cfg.bridge_token.is_empty() && ui.small_button("Clear").clicked() {
                         cfg.bridge_token.clear();

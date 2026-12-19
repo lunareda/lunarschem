@@ -23,6 +23,7 @@ use crate::components::form::Form;
 use crate::components::panel::PanelPlacement;
 use crate::components::panel::{PanelFrame, PanelId, PanelView};
 use crate::components::segmented::Segmented;
+use crate::components::text_access::AcceptSetValue;
 use crate::components::toast::Severity;
 use crate::sim::corners::{ActiveCornerRun, PendingCornerRun};
 use crate::style::icons::{IconId, icon_label_button};
@@ -861,7 +862,8 @@ fn show_settings_and_status(
                     .desired_rows(3)
                     .desired_width(f32::INFINITY)
                     .code_editor(),
-            );
+            )
+            .accept_set_value(ui, &mut ui_state.sim_ui.custom_directives);
         }
     }
 
@@ -871,7 +873,8 @@ fn show_settings_and_status(
             egui::TextEdit::singleline(&mut ui_state.sim_ui.timeout_ms)
                 .margin(crate::style::INPUT_MARGIN)
                 .desired_width(72.0),
-        );
+        )
+        .accept_set_value(ui, &mut ui_state.sim_ui.timeout_ms);
         if ui.button("Apply").clicked()
             && let Err(err) = ui_state.apply_sim_config_drafts()
         {

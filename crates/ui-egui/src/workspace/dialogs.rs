@@ -12,6 +12,7 @@ use crate::components::dialog::{Dialog, DialogButton, DialogOutcome};
 use crate::components::form::Form;
 use crate::components::segmented::Segmented;
 use crate::components::select::Select;
+use crate::components::text_access::AcceptSetValue;
 use crate::style::theme::UiTheme;
 use crate::style::typography::{muted_caption, panel_title};
 use crate::workspace::{join_rel, validate_entry_name, validate_move_target};
@@ -34,6 +35,7 @@ pub(crate) fn show_workspace_dialog(
         Keep(WorkspaceDialogState),
         Cancel,
         Submit(Vec<PlatformRequest>),
+        SubmitKeep(WorkspaceDialogState, Vec<PlatformRequest>),
     }
 
     let result = match &mut dialog {
@@ -44,35 +46,55 @@ pub(crate) fn show_workspace_dialog(
             pdk,
             use_designs_dir,
             init_git,
+            error,
         } => {
-            let validation = validate_entry_name(name);
-            let error_msg = validation.as_ref().err().copied();
-            let can_submit = validation.is_ok() && !parent_dir.trim().is_empty();
+            // An empty name puts the workspace in the chosen folder itself.
+            let validation = if name.trim().is_empty() {
+                Ok(String::new())
+            } else {
+                validate_entry_name(name).map_err(str::to_owned)
+            };
+            let location = parent_dir.trim().trim_end_matches(['/', '\\']).to_owned();
+            let problem: Option<String> = if location.is_empty() {
+                Some("Choose the folder for the workspace.".to_owned())
+            } else {
+                validation.as_ref().err().map(|e| format!("Name: {e}"))
+            };
+            let can_submit = problem.is_none();
+            let shown_error = error.clone().or_else(|| problem.clone());
             let outcome = Dialog::new(
                 DialogButton::id("Create Workspace", "modal.workspace_dialog.confirm"),
                 DialogButton::id("Cancel", "modal.workspace_dialog.cancel"),
             )
-            .error(if name.is_empty() { None } else { error_msg })
+            .error(shown_error.as_deref())
             .enter(enter && can_submit)
             .show_modal(ctx, theme, Id::new("workspace_new_modal"), layout, |ui| {
                 ui.label(panel_title("New Workspace", theme));
                 ui.separator();
                 Form::new("workspace_new_form").show(ui, |form| {
-                    form.row("Parent folder", |ui| {
+                    form.row("Folder", |ui| {
                         let w = (ui.available_width() - 90.0).clamp(100.0, 220.0);
-                        ui.add(
-                            egui::TextEdit::singleline(parent_dir)
-                                .margin(crate::style::INPUT_MARGIN)
-                                .hint_text("/path/to/projects")
-                                .desired_width(w),
-                        );
+                        let resp = ui
+                            .add(
+                                egui::TextEdit::singleline(parent_dir)
+                                    .margin(crate::style::INPUT_MARGIN)
+                                    .hint_text("/path/to/projects")
+                                    .desired_width(w),
+                            )
+                            .accept_set_value(ui, parent_dir);
+                        if resp.changed() {
+                            *error = None;
+                        }
                         let browse = UiButton::new().label("Browse...").show(ui, theme);
                         rects.push(("modal.workspace_dialog.browse_parent", browse.rect));
                         if browse.clicked() {
                             pick_parent_dir = true;
                         }
                     });
-                    let name_resp = form.text("Name", name);
+                    let name_resp = form.text("New subfolder", name);
+                    if name_resp.changed() {
+                        *error = None;
+                    }
                     rects.push(("modal.workspace_dialog.name", name_resp.rect));
                     form.row("Config format", |ui| {
                         let resp = Segmented::new(Some(usize::from(*format_yaml)))
@@ -99,17 +121,21 @@ pub(crate) fn show_workspace_dialog(
                         });
                     });
                 });
-                if let Ok(clean_name) = &validation {
-                    let preview_parent = if parent_dir.trim().is_empty() {
-                        "<parent>"
+                if let Ok(clean_name) = &validation
+                    && !location.is_empty()
+                {
+                    let target = if clean_name.is_empty() {
+                        location.clone()
                     } else {
-                        parent_dir.trim()
+                        format!("{location}/{clean_name}")
                     };
                     ui.label(muted_caption(
-                        format!(
-                            "Folder: {}/{clean_name}",
-                            preview_parent.trim_end_matches(['/', '\\'])
-                        ),
+                        format!("Workspace folder: {target} (must be empty or new)"),
+                        theme,
+                    ));
+                } else {
+                    ui.label(muted_caption(
+                        "Leave New subfolder empty to make the chosen folder the workspace.",
                         theme,
                     ));
                 }
@@ -117,14 +143,17 @@ pub(crate) fn show_workspace_dialog(
             match outcome {
                 Some(DialogOutcome::Primary) if can_submit => {
                     let clean = validation.unwrap_or_default();
-                    Outcome::Submit(vec![PlatformRequest::CreateNewWorkspace {
-                        parent_dir: Some(parent_dir.trim().to_owned()),
+                    let request = PlatformRequest::CreateNewWorkspace {
+                        parent_dir: Some(location),
                         name: clean,
                         yaml: *format_yaml,
                         pdk: (!pdk.trim().is_empty()).then(|| pdk.trim().to_owned()),
                         use_designs_dir: *use_designs_dir,
                         init_git: *init_git,
-                    }])
+                    };
+                    // Stays open until the host answers (see `finish_new_workspace`).
+                    *error = None;
+                    Outcome::SubmitKeep(dialog, vec![request])
                 }
                 Some(DialogOutcome::Cancel) => Outcome::Cancel,
                 _ => Outcome::Keep(dialog),
@@ -405,6 +434,10 @@ pub(crate) fn show_workspace_dialog(
         }
         Outcome::Submit(requests) => {
             ui_state.workspace_ui.dialog = None;
+            ui_state.platform_requests.extend(requests);
+        }
+        Outcome::SubmitKeep(state, requests) => {
+            ui_state.workspace_ui.dialog = Some(state);
             ui_state.platform_requests.extend(requests);
         }
     }

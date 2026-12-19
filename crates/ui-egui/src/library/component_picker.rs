@@ -20,6 +20,7 @@ use crate::components::search_box::SearchBox;
 use crate::components::select_list::{ListRow, SelectList};
 use crate::components::sheet::{Sheet, SheetStop};
 use crate::components::status::empty_state;
+use crate::components::text_access::AcceptSetValue;
 use crate::style::icons::{IconId, icon_button};
 use crate::style::theme::UiTheme;
 use crate::style::typography::{muted_caption, section_heading};
@@ -881,11 +882,13 @@ fn render_preview_column(
                                     key.clone()
                                 };
                                 ui.label(RichText::new(label).color(theme.text_muted));
-                                let resp = ui.add(
-                                    TextEdit::singleline(val)
-                                        .margin(crate::style::INPUT_MARGIN)
-                                        .desired_width((preview_w - 110.0).max(80.0)),
-                                );
+                                let resp = ui
+                                    .add(
+                                        TextEdit::singleline(val)
+                                            .margin(crate::style::INPUT_MARGIN)
+                                            .desired_width((preview_w - 110.0).max(80.0)),
+                                    )
+                                    .accept_set_value(ui, val);
                                 layout.register_rect(format!("picker.param.{key}"), resp.rect);
                             });
                         }

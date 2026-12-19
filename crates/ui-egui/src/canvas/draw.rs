@@ -15,6 +15,7 @@ use crate::canvas::paint::{paint_dashed_or_solid_segment, to_pos2};
 use crate::canvas::snap::SnapKind;
 use crate::components::segmented::Segmented;
 use crate::components::select::layer_picker;
+use crate::components::text_access::AcceptSetValue;
 use crate::style::theme::UiTheme;
 
 /// Pending interactive shape/pin creation emitted by `canvas_draw` in one frame.
@@ -320,7 +321,8 @@ pub(crate) fn show_draw_tool_options(
                 TextEdit::singleline(&mut ui_state.symbol_draw.pin_prefix)
                     .margin(crate::style::INPUT_MARGIN)
                     .desired_width(36.0),
-            );
+            )
+            .accept_set_value(ui, &mut ui_state.symbol_draw.pin_prefix);
         }
         ActiveTool::DrawArc => {
             ui.label(RichText::new("Sweep").color(theme.text_muted));
@@ -362,7 +364,8 @@ pub(crate) fn show_draw_tool_options(
                 TextEdit::singleline(&mut ui_state.symbol_draw.text_draft)
                     .margin(crate::style::INPUT_MARGIN)
                     .desired_width(84.0),
-            );
+            )
+            .accept_set_value(ui, &mut ui_state.symbol_draw.text_draft);
             let scales = [0.15_f64, 0.2, 0.3, 0.4];
             let current = nearest_preset(&scales, ui_state.symbol_draw.text_scale);
             let picked = Segmented::new(current)

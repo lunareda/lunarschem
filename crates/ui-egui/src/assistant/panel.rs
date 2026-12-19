@@ -33,6 +33,7 @@ use crate::components::panel::{PanelFrame, PanelId, PanelView, SlotRoom, slots_f
 use crate::components::segmented::{Segment, Segmented};
 use crate::components::select::Select;
 use crate::components::status::{Tone, badge, inline_message};
+use crate::components::text_access::AcceptSetValue;
 use crate::style::theme::UiTheme;
 
 /// UI state and Sans-I/O controller for the built-in BYOA Assistant Panel.
@@ -1012,6 +1013,7 @@ fn show_prompt_input(
                     .desired_width(f32::INFINITY)
                     .hint_text("Ask about this schematic, or ask for an edit..."),
             )
+            .accept_set_value(ui, &mut ui_state.assistant.prompt_draft)
         })
         .inner;
     // A click in the padding, or below a short prompt, starts typing too.

@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 
 use crate::app::{FerroSchemUi, ShellLayoutSnapshot};
 use crate::components::panel::PanelView;
+use crate::components::text_access::AcceptSetValue;
 use crate::style::icons::{IconId, icon_button, icon_label_button};
 use crate::style::theme::UiTheme;
 use crate::style::typography::{muted_caption, panel_title_accent, section_heading};
@@ -584,7 +585,7 @@ pub(crate) fn show_editable_properties(
                 .margin(crate::style::INPUT_MARGIN)
                 .desired_rows(usize::from(rows))
                 .desired_width(edit_w);
-            ui.add(edit)
+            ui.add(edit).accept_set_value(ui, draft)
         } else {
             let mut row_resp: Option<egui::Response> = None;
             ui.horizontal(|ui| {
@@ -592,11 +593,13 @@ pub(crate) fn show_editable_properties(
                 let lbl = ui.label(format!("{key} ="));
                 let input_w =
                     (inner_w - lbl.rect.width() - spacing_x - trash_reserve - margin_x).max(60.0);
-                let resp = ui.add(
-                    TextEdit::singleline(draft)
-                        .margin(crate::style::INPUT_MARGIN)
-                        .desired_width(input_w),
-                );
+                let resp = ui
+                    .add(
+                        TextEdit::singleline(draft)
+                            .margin(crate::style::INPUT_MARGIN)
+                            .desired_width(input_w),
+                    )
+                    .accept_set_value(ui, draft);
                 if icon_button(ui, IconId::Trash, "Remove property", theme.text_muted, true)
                     .clicked()
                 {
@@ -638,7 +641,7 @@ pub(crate) fn show_editable_properties(
             if enter_pressed {
                 resp.surrender_focus();
             }
-            if (resp.lost_focus() || enter_pressed) && draft != orig_val {
+            if (resp.commits(ui) || enter_pressed) && draft != orig_val {
                 commit_prop = Some((key.clone(), draft.clone()));
             }
         }
@@ -651,19 +654,23 @@ pub(crate) fn show_editable_properties(
         let avail = (inner_w - trash_reserve - 2.0 * spacing_x - 2.0 * margin_x).max(96.0);
         let key_w = (avail * 0.36).clamp(48.0, 96.0);
         let val_w = (avail - key_w).max(48.0);
-        let key = ui.add(
-            TextEdit::singleline(&mut ui_state.inspector_new_key)
-                .margin(crate::style::INPUT_MARGIN)
-                .hint_text("key")
-                .desired_width(key_w),
-        );
+        let key = ui
+            .add(
+                TextEdit::singleline(&mut ui_state.inspector_new_key)
+                    .margin(crate::style::INPUT_MARGIN)
+                    .hint_text("key")
+                    .desired_width(key_w),
+            )
+            .accept_set_value(ui, &mut ui_state.inspector_new_key);
         layout.register_rect("inspector.prop.new_key", key.rect);
-        let val = ui.add(
-            TextEdit::singleline(&mut ui_state.inspector_new_value)
-                .margin(crate::style::INPUT_MARGIN)
-                .hint_text("value")
-                .desired_width(val_w),
-        );
+        let val = ui
+            .add(
+                TextEdit::singleline(&mut ui_state.inspector_new_value)
+                    .margin(crate::style::INPUT_MARGIN)
+                    .hint_text("value")
+                    .desired_width(val_w),
+            )
+            .accept_set_value(ui, &mut ui_state.inspector_new_value);
         let can_add = !ui_state.inspector_new_key.trim().is_empty();
         let enter_add = can_add
             && (key.has_focus() || val.has_focus())
