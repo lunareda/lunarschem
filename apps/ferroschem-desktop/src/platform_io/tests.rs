@@ -317,6 +317,71 @@ fn fulfills_open_save_as_direct_save_and_export_spice_without_os_dialogs() -> Re
     Ok(())
 }
 
+/// Issue #22: on macOS a file panel opened inside the event handler aborted the app. The
+/// deferred provider answers "not yet", parks the request and handles it again once the dialog
+/// (run on another thread) has answered.
+#[test]
+fn a_deferred_dialog_parks_the_request_and_finishes_it_on_a_later_frame() -> Result<(), String> {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let dir = env::temp_dir().join(format!("ferroschem_deferred_{nanos}"));
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let open_path = dir.join("later.sch");
+    fs::write(
+        &open_path,
+        "v {xschem version=3.4.8 file_version=1.2}\nG {}\nV {}\nS {}\nE {}\nN 0 0 40 0 {lab=A}\n",
+    )
+    .map_err(|e| e.to_string())?;
+    let dialogs = deferred_dialogs::DeferredDialogs::new(
+        MockDialogs {
+            open: Some(open_path),
+            folder: None,
+            save_as: None,
+            export_spice: None,
+            script: None,
+        },
+        None,
+    );
+    let mut lib_dirs: Vec<PathBuf> = Vec::new();
+    let mut ui = FerroSchemUi::new();
+    let mut assistant_host = DesktopAssistantHost::with_secret_store(
+        Box::new(ferroschem_assistant::MemorySecretStore::new()),
+        || {},
+    );
+    let sim_host = DesktopSimHost::new(|| {});
+    let python_host = DesktopPythonHost::new(|| {});
+
+    ui.request_open_file();
+    let mut process = |ui: &mut FerroSchemUi| {
+        process_platform_requests(
+            ui,
+            &mut lib_dirs,
+            &dialogs,
+            &mut assistant_host,
+            &sim_host,
+            &python_host,
+            None,
+        )
+    };
+    assert_eq!(process(&mut ui), None);
+    assert_eq!(ui.tab_count(), 1, "nothing opens before the dialog answers");
+    for _ in 0..200 {
+        if ui.tab_count() == 2 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        assert_eq!(process(&mut ui), None);
+    }
+    assert_eq!(ui.tab_count(), 2);
+    assert_eq!(ui.session.document_name.as_deref(), Some("later.sch"));
+    // The answer is used once: later frames open nothing more.
+    assert_eq!(process(&mut ui), None);
+    assert_eq!(ui.tab_count(), 2);
+    let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}
+
 #[test]
 fn save_then_close_closes_only_after_the_file_is_written() -> Result<(), String> {
     let nanos = SystemTime::now()

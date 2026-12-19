@@ -104,9 +104,44 @@ pub(crate) trait FileDialogProvider {
     fn pick_open_hdl_files_in(&self, _default_dir: Option<&Path>) -> Vec<PathBuf> {
         self.pick_open_hdl_files()
     }
+    /// The parked request whose dialog has answered, to be handled again first
+    /// (see [`deferred_dialogs`]).
+    fn take_answered(&self) -> Option<PlatformRequest> {
+        None
+    }
+    /// Called after each request: parks `request` if it started a dialog.
+    fn park_if_started(&self, _request: &PlatformRequest) {}
+    /// Called after the batch: an answer nobody used is dropped.
+    fn end_batch(&self) {}
 }
 
-fn with_dir(dialog: rfd::FileDialog, dir: Option<&Path>) -> rfd::FileDialog {
+/// Waits for an asynchronous dialog's answer (on the worker thread running it).
+trait AwaitPath {
+    fn await_path(self) -> Option<PathBuf>;
+}
+
+impl<F: std::future::Future<Output = Option<rfd::FileHandle>>> AwaitPath for F {
+    fn await_path(self) -> Option<PathBuf> {
+        pollster::block_on(self).map(|h| h.path().to_path_buf())
+    }
+}
+
+/// [`AwaitPath`] for multi-file dialogs.
+trait AwaitPaths {
+    fn await_paths(self) -> Vec<PathBuf>;
+}
+
+impl<F: std::future::Future<Output = Option<Vec<rfd::FileHandle>>>> AwaitPaths for F {
+    fn await_paths(self) -> Vec<PathBuf> {
+        pollster::block_on(self)
+            .unwrap_or_default()
+            .iter()
+            .map(|h| h.path().to_path_buf())
+            .collect()
+    }
+}
+
+fn with_dir(dialog: rfd::AsyncFileDialog, dir: Option<&Path>) -> rfd::AsyncFileDialog {
     match dir.filter(|d| d.is_dir()) {
         Some(d) => dialog.set_directory(d),
         None => dialog,
@@ -114,6 +149,11 @@ fn with_dir(dialog: rfd::FileDialog, dir: Option<&Path>) -> rfd::FileDialog {
 }
 
 /// Production desktop file-picker implementation backed by `rfd` (MIT).
+///
+/// Uses the asynchronous dialogs: on macOS they open as a sheet with a completion handler
+/// instead of a modal panel that spins a nested event loop inside the event handler, which
+/// aborted the app (issue #22). Each call blocks until the user answers, so it must run on a
+/// worker thread; [`deferred_dialogs::DeferredDialogs`] does that.
 pub(crate) struct NativeFileDialogs;
 
 impl FileDialogProvider for NativeFileDialogs {
@@ -123,7 +163,7 @@ impl FileDialogProvider for NativeFileDialogs {
 
     fn pick_open_file_in(&self, default_dir: Option<&Path>) -> Option<PathBuf> {
         with_dir(
-            rfd::FileDialog::new()
+            rfd::AsyncFileDialog::new()
                 .set_title("Open Schematic or Symbol")
                 .add_filter("Schematics & Symbols", &["fsch", "fsym", "sch", "sym"])
                 .add_filter("FerroSchem Native", &["fsch", "fsym"])
@@ -131,12 +171,14 @@ impl FileDialogProvider for NativeFileDialogs {
             default_dir,
         )
         .pick_file()
+        .await_path()
     }
 
     fn pick_library_folder(&self) -> Option<PathBuf> {
-        rfd::FileDialog::new()
+        rfd::AsyncFileDialog::new()
             .set_title("Import Symbol / PDK Library Folder")
             .pick_folder()
+            .await_path()
     }
 
     fn pick_save_file(&self, suggested_name: &str, is_symbol: bool) -> Option<PathBuf> {
@@ -150,7 +192,7 @@ impl FileDialogProvider for NativeFileDialogs {
         default_dir: Option<&Path>,
     ) -> Option<PathBuf> {
         let dialog = with_dir(
-            rfd::FileDialog::new()
+            rfd::AsyncFileDialog::new()
                 .set_title("Save As")
                 .set_file_name(suggested_name),
             default_dir,
@@ -164,7 +206,7 @@ impl FileDialogProvider for NativeFileDialogs {
                 .add_filter("FerroSchem Schematic (*.fsch)", &["fsch"])
                 .add_filter("xschem Schematic (*.sch)", &["sch"])
         };
-        dialog.save_file()
+        dialog.save_file().await_path()
     }
 
     fn pick_export_netlist(
@@ -193,31 +235,34 @@ impl FileDialogProvider for NativeFileDialogs {
             NetlistExportFormat::Vhdl => ("Export VHDL Netlist", "VHDL Netlist", &["vhdl", "vhd"]),
         };
         with_dir(
-            rfd::FileDialog::new()
+            rfd::AsyncFileDialog::new()
                 .set_title(title)
                 .set_file_name(suggested_name)
                 .add_filter(filter_label, exts),
             default_dir,
         )
         .save_file()
+        .await_path()
     }
 
     fn pick_open_raw(&self) -> Option<PathBuf> {
-        rfd::FileDialog::new()
+        rfd::AsyncFileDialog::new()
             .set_title("Import Waveforms")
             .add_filter("Waveforms (.raw, .vcd, .fst)", &["raw", "vcd", "fst"])
             .add_filter("SPICE Raw Waveforms", &["raw"])
             .add_filter("Value Change Dump", &["vcd"])
             .add_filter("Fast Signal Trace", &["fst"])
             .pick_file()
+            .await_path()
     }
 
     fn pick_save_raw(&self, suggested_name: &str) -> Option<PathBuf> {
-        rfd::FileDialog::new()
+        rfd::AsyncFileDialog::new()
             .set_title("Export SPICE .raw Waveforms")
             .set_file_name(suggested_name)
             .add_filter("SPICE Raw Waveforms", &["raw"])
             .save_file()
+            .await_path()
     }
 
     fn pick_save_plot(&self, suggested_name: &str, mime: &str) -> Option<PathBuf> {
@@ -226,25 +271,28 @@ impl FileDialogProvider for NativeFileDialogs {
         } else {
             "png"
         };
-        rfd::FileDialog::new()
+        rfd::AsyncFileDialog::new()
             .set_title("Export Waveform Plot")
             .set_file_name(suggested_name)
             .add_filter("Waveform Image", &[ext])
             .save_file()
+            .await_path()
     }
 
     fn pick_open_script_file(&self) -> Option<PathBuf> {
-        rfd::FileDialog::new()
+        rfd::AsyncFileDialog::new()
             .set_title("Run Lua or Tcl Script")
             .add_filter("Lua / Tcl Scripts", &["lua", "tcl"])
             .pick_file()
+            .await_path()
     }
 
     fn pick_open_python_script(&self) -> Option<PathBuf> {
-        rfd::FileDialog::new()
+        rfd::AsyncFileDialog::new()
             .set_title("Run Python Script")
             .add_filter("Python Scripts", &["py"])
             .pick_file()
+            .await_path()
     }
 
     fn pick_open_hdl_files(&self) -> Vec<PathBuf> {
@@ -253,21 +301,22 @@ impl FileDialogProvider for NativeFileDialogs {
 
     fn pick_open_hdl_files_in(&self, default_dir: Option<&Path>) -> Vec<PathBuf> {
         with_dir(
-            rfd::FileDialog::new()
+            rfd::AsyncFileDialog::new()
                 .set_title("Open Verilog or VHDL")
                 .add_filter("Verilog and VHDL", HDL_EXTENSIONS),
             default_dir,
         )
         .pick_files()
-        .unwrap_or_default()
+        .await_paths()
     }
 
     fn pick_save_hdl(&self, suggested_name: &str) -> Option<PathBuf> {
-        rfd::FileDialog::new()
+        rfd::AsyncFileDialog::new()
             .set_title("Save Verilog or VHDL")
             .set_file_name(suggested_name)
             .add_filter("Verilog and VHDL", HDL_EXTENSIONS)
             .save_file()
+            .await_path()
     }
 
     fn pick_open_layout(&self) -> Option<PathBuf> {
@@ -276,48 +325,53 @@ impl FileDialogProvider for NativeFileDialogs {
 
     fn pick_open_layout_in(&self, default_dir: Option<&Path>) -> Option<PathBuf> {
         with_dir(
-            rfd::FileDialog::new()
+            rfd::AsyncFileDialog::new()
                 .set_title("Open Layout")
                 .add_filter("Layouts", &["gds", "gds2", "gdsii", "mag"]),
             default_dir,
         )
         .pick_file()
+        .await_path()
     }
 
     fn pick_open_model_file(&self) -> Option<PathBuf> {
-        rfd::FileDialog::new()
+        rfd::AsyncFileDialog::new()
             .set_title("Import Model File")
             .add_filter("Model files", ferroschem_ui_egui::MODEL_FILE_EXTENSIONS)
             .add_filter("All files", &["*"])
             .pick_file()
+            .await_path()
     }
 
     fn pick_workspace_folder(&self) -> Option<PathBuf> {
-        rfd::FileDialog::new()
+        rfd::AsyncFileDialog::new()
             .set_title("Open Workspace Folder")
             .pick_folder()
+            .await_path()
     }
 
     fn pick_tool_path(&self, tool: ferroschem_toolpaths::Tool) -> Option<PathBuf> {
-        let dialog = rfd::FileDialog::new().set_title(format!("Choose {}", tool.label()));
+        let dialog = rfd::AsyncFileDialog::new().set_title(format!("Choose {}", tool.label()));
         match tool.kind() {
-            ferroschem_toolpaths::ToolKind::Folder => dialog.pick_folder(),
-            ferroschem_toolpaths::ToolKind::Program => dialog.pick_file(),
+            ferroschem_toolpaths::ToolKind::Folder => dialog.pick_folder().await_path(),
+            ferroschem_toolpaths::ToolKind::Program => dialog.pick_file().await_path(),
         }
     }
 
     fn pick_save_markdown(&self, suggested_name: &str) -> Option<PathBuf> {
-        rfd::FileDialog::new()
+        rfd::AsyncFileDialog::new()
             .set_title("Export Chat")
             .set_file_name(suggested_name)
             .add_filter("Markdown", &["md"])
             .save_file()
+            .await_path()
     }
 }
 
 /// Files the Digital panel opens.
 const HDL_EXTENSIONS: &[&str] = &["v", "sv", "vh", "svh", "vhd", "vhdl"];
 
+pub(crate) mod deferred_dialogs;
 mod design_files;
 pub(crate) mod hdl_files;
 pub(crate) mod model_files;
@@ -475,10 +529,12 @@ pub(crate) fn process_platform_requests_with_env(
     prefs_path: Option<&Path>,
     control_discovery: Option<&Path>,
 ) -> Option<String> {
-    let requests = ui.drain_platform_requests();
+    let mut requests: Vec<PlatformRequest> = dialogs.take_answered().into_iter().collect();
+    requests.extend(ui.drain_platform_requests());
     let mut last_err: Option<String> = None;
 
     for req in requests {
+        let parked = req.clone();
         let outcome = match req {
             PlatformRequest::OpenFileDialog => {
                 let dir = workspace_default_dir(ui, false);
@@ -1005,10 +1061,12 @@ pub(crate) fn process_platform_requests_with_env(
                 Ok(())
             }
         };
+        dialogs.park_if_started(&parked);
         if let Err(err) = outcome {
             last_err = Some(err);
         }
     }
+    dialogs.end_batch();
 
     last_err
 }

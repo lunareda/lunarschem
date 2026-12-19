@@ -1203,6 +1203,7 @@ dependencies = [
  "ferroschem-verify",
  "keyring",
  "muda",
+ "pollster",
  "rfd",
  "serde_json",
  "ureq",

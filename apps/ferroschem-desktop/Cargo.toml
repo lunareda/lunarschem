@@ -25,6 +25,7 @@ ferroschem-ui-egui.workspace = true
 ferroschem-verify.workspace = true
 keyring = "3"
 rfd = "0.15"
+pollster = "0.4"
 serde_json.workspace = true
 ureq = "3"
 

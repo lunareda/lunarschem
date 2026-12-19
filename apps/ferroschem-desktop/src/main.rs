@@ -32,6 +32,7 @@ use env_probe::{DesktopEnvProbeHost, DesktopProbeConfig};
 use ferroschem_mcp::{ControlServer, default_session_file};
 use ferroschem_sim::NativeNgspiceBackend;
 use ferroschem_ui_egui::{AppView, FerroSchemUi, NativeLibraryProvider};
+use platform_io::deferred_dialogs::DeferredDialogs;
 use platform_io::{
     NativeFileDialogs, autoload_referenced_symbols, load_file_into_ui,
     process_platform_requests_with_env,
@@ -142,6 +143,8 @@ struct DesktopApp {
     title: String,
     /// Reads the workspace's settings again when they change on disk.
     workspace_watch: platform_io::workspace_watch::WorkspaceWatch,
+    /// Native file dialogs, answered on a later frame (issue #22).
+    dialogs: DeferredDialogs<NativeFileDialogs>,
     /// The Mac system menu bar, once installed.
     #[cfg(target_os = "macos")]
     mac_menu: Option<mac_menu::MacMenuBar>,
@@ -264,6 +267,7 @@ impl DesktopApp {
             recent_host: RecentHost::new(),
             title: "FerroSchem".to_owned(),
             workspace_watch: platform_io::workspace_watch::WorkspaceWatch::default(),
+            dialogs: DeferredDialogs::new(NativeFileDialogs, None),
             #[cfg(target_os = "macos")]
             mac_menu: None,
         }
@@ -480,7 +484,7 @@ impl eframe::App for DesktopApp {
         if let Some(err) = process_platform_requests_with_env(
             &mut self.ui,
             &mut self.lib_dirs,
-            &NativeFileDialogs,
+            &self.dialogs,
             &mut self.assistant_host,
             &self.sim_host,
             &self.python_host,
@@ -558,6 +562,9 @@ fn main() -> ExitCode {
             app.set_sim_wake(cc.egui_ctx.clone());
             app.set_python_wake(cc.egui_ctx.clone());
             app.set_env_probe_wake(cc.egui_ctx.clone());
+            let dialog_ctx = cc.egui_ctx.clone();
+            app.dialogs
+                .set_wake(std::sync::Arc::new(move || dialog_ctx.request_repaint()));
             if enable_control {
                 app.start_control_server(cc.egui_ctx.clone(), control_session);
             }
