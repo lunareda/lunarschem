@@ -45,6 +45,7 @@ impl FerroSchemUi {
             self.palette_preset,
             self.show_hidden_text,
             self.show_pins,
+            self.show_param_labels,
         );
         if let Some((cached_key, cached_indexed)) = &self.scene_cache
             && *cached_key == key
@@ -57,6 +58,7 @@ impl FerroSchemUi {
             &SceneOptions {
                 show_hidden_text: self.show_hidden_text,
                 show_pins: self.show_pins,
+                show_param_labels: self.show_param_labels,
             },
         );
         let resolver = self.session.resolver();

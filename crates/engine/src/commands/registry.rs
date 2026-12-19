@@ -649,7 +649,8 @@ fn schematic_catalog() -> Vec<CommandMeta> {
                     "padding": { "type": "number" },
                     "grid": { "type": "boolean" },
                     "show_hidden_text": { "type": "boolean" },
-                    "show_pins": { "type": "boolean" }
+                    "show_pins": { "type": "boolean" },
+                    "show_param_labels": { "type": "boolean" }
                 }
             }),
         },

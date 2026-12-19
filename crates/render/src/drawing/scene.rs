@@ -88,6 +88,15 @@ pub enum DrawItem {
 pub struct SceneOptions {
     pub show_hidden_text: bool,
     pub show_pins: bool,
+    /// Draw the parameter texts of placed symbols (`W=@W`, `@model`, operating point
+    /// annotations). Off keeps the instance name and net labels; a view setting only, the
+    /// document is untouched.
+    #[serde(default = "default_true")]
+    pub show_param_labels: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Default for SceneOptions {
@@ -95,6 +104,7 @@ impl Default for SceneOptions {
         Self {
             show_hidden_text: false,
             show_pins: true,
+            show_param_labels: true,
         }
     }
 }
@@ -453,8 +463,22 @@ fn emit_graphics<'e>(
         });
     }
 
+    // xschem's `hide_texts=true` on a placed symbol hides all of its texts.
+    let instance_texts_hidden = template_ctx.is_some_and(|ctx| {
+        ctx.instance
+            .props
+            .get("hide_texts")
+            .is_some_and(prop_is_true)
+    });
     for (text_idx, text) in graphics.texts.iter().enumerate() {
-        if !opts.show_hidden_text && text_is_hidden(&text.props, instantiated) {
+        if !opts.show_hidden_text
+            && (text_is_hidden(&text.props, instantiated)
+                || instance_texts_hidden
+                || (!opts.show_param_labels
+                    && template_ctx.is_some()
+                    && !wire_text
+                    && is_parameter_text(&text.text)))
+        {
             continue;
         }
         let content = if let Some(ctx) = template_ctx {
@@ -589,6 +613,20 @@ pub fn text_is_hidden(props: &Properties, instantiated: bool) -> bool {
         Some(v) if instantiated && v.eq_ignore_ascii_case("instance") => true,
         _ => false,
     }
+}
+
+/// Whether an xschem boolean property value is true (`true` or `1`).
+fn prop_is_true(value: &str) -> bool {
+    let v = value.trim();
+    v.eq_ignore_ascii_case("true") || v == "1"
+}
+
+/// Whether a symbol text shows a parameter of the placed instance rather than its name: it
+/// substitutes some `@` attribute other than the name.
+#[must_use]
+pub fn is_parameter_text(template: &str) -> bool {
+    let t = template.trim();
+    t.contains('@') && !matches!(t, "@name" | "@spiceprefix@name" | "@lab" | "@symname")
 }
 
 /// Convert xschem text `(xscale, yscale)` into world-space font height.

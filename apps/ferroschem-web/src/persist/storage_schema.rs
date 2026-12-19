@@ -76,6 +76,8 @@ pub struct PersistedPreferences {
     pub palette: String,
     pub show_grid: bool,
     pub show_pins: bool,
+    #[serde(default = "default_true")]
+    pub show_param_labels: bool,
     pub navigation_preset: String,
     pub scroll_zooms: bool,
     pub show_ai_features: bool,
@@ -140,6 +142,7 @@ impl Default for PersistedPreferences {
             palette: ferroschem_ui_egui::app::appearance::MATCH_THEME.to_owned(),
             show_grid: true,
             show_pins: true,
+            show_param_labels: true,
             navigation_preset: NavigationPreset::default().slug().to_owned(),
             scroll_zooms: true,
             show_ai_features: false,
@@ -216,6 +219,7 @@ impl PersistedPreferences {
             palette: ui.palette_choice_slug().to_owned(),
             show_grid: ui.show_grid,
             show_pins: ui.show_pins,
+            show_param_labels: ui.show_param_labels,
             navigation_preset: ui.navigation.preset.slug().to_owned(),
             scroll_zooms: ui.navigation.scroll_zooms,
             show_ai_features: ui.show_ai_features,
@@ -253,6 +257,7 @@ impl PersistedPreferences {
         ui.load_palette_pref(&self.palette);
         ui.show_grid = self.show_grid;
         ui.show_pins = self.show_pins;
+        ui.show_param_labels = self.show_param_labels;
         if let Some(preset) = NavigationPreset::from_slug(&self.navigation_preset) {
             ui.navigation.apply_preset(preset);
         }

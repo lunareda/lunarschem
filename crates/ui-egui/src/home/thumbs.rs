@@ -211,6 +211,7 @@ impl HomeUiState {
                 &SceneOptions {
                     show_hidden_text: false,
                     show_pins: true,
+                    ..SceneOptions::default()
                 },
                 &temp.resolver(),
                 None,
@@ -239,6 +240,7 @@ impl HomeUiState {
         let opts = SceneOptions {
             show_hidden_text: false,
             show_pins: true,
+            ..SceneOptions::default()
         };
 
         // 1. Live active tab match.

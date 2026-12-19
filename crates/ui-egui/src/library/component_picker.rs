@@ -804,6 +804,7 @@ fn render_preview_column(
                     &SceneOptions {
                         show_hidden_text: false,
                         show_pins: true,
+                        ..SceneOptions::default()
                     },
                     &EmptyResolver,
                     None,

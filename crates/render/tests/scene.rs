@@ -72,6 +72,7 @@ fn builds_scene_from_symbol_and_filters_hidden_text() {
         &SceneOptions {
             show_hidden_text: true,
             show_pins: false,
+            ..SceneOptions::default()
         },
     );
     assert_eq!(scene_with_hidden.items.len(), 3); // 1 line + 1 arc + 1 text (pins filtered)
@@ -188,6 +189,16 @@ fn resolves_external_symbols_expands_templates_and_propagates_bounds() {
         layer: LayerRole::Text,
         props: Properties::default(),
     });
+    sym.graphics.texts.push(Text {
+        text: "@name".to_owned(),
+        pos: Point::new(10.0, 20.0),
+        rot: Rotation::Deg0,
+        flip: false,
+        xscale: 0.2,
+        yscale: 0.2,
+        layer: LayerRole::Text,
+        props: Properties::default(),
+    });
 
     let mut lab_sym = Symbol::default();
     lab_sym.props.set("type", "label");
@@ -256,6 +267,28 @@ fn resolves_external_symbols_expands_templates_and_propagates_bounds() {
     )));
     let bounds = resolved_schematic_bounds(&sch, &lib);
     assert!(bounds.is_some_and(|b| b.min.x <= 170.0 && b.max.x >= 300.0));
+
+    // Issue #12: parameter labels off keeps the name and the net label; xschem's
+    // `hide_texts=true` hides every text of that one component.
+    let texts = |sch: &Schematic, opts: &SceneOptions| -> Vec<String> {
+        Scene2d::from_schematic_with_resolver(sch, &palette, opts, &lib, Some("top.sch"), "")
+            .items
+            .into_iter()
+            .filter_map(|i| match i {
+                DrawItem::Text { content, .. } => Some(content),
+                _ => None,
+            })
+            .collect()
+    };
+    let no_params = SceneOptions {
+        show_param_labels: false,
+        ..SceneOptions::default()
+    };
+    assert_eq!(texts(&sch, &no_params), ["R42", "OUT"]);
+    if let Some(r) = sch.instances.first_mut() {
+        r.props.set("hide_texts", "true");
+    }
+    assert_eq!(texts(&sch, &SceneOptions::default()), ["OUT"]);
 }
 
 struct MockRenderEval;

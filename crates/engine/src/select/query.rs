@@ -339,6 +339,7 @@ impl Session {
         let show_grid = parse_bool_param(params, "grid", false)?;
         let show_hidden_text = parse_bool_param(params, "show_hidden_text", false)?;
         let show_pins = parse_bool_param(params, "show_pins", true)?;
+        let show_param_labels = parse_bool_param(params, "show_param_labels", true)?;
 
         let palette = LayerPalette::from_preset(preset);
         let vfs = default_session_vfs();
@@ -347,6 +348,7 @@ impl Session {
             &SceneOptions {
                 show_hidden_text,
                 show_pins,
+                show_param_labels,
             },
             &vfs,
         );

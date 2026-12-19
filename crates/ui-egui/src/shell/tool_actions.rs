@@ -161,6 +161,7 @@ pub fn selected(ui: &FerroSchemUi, tool: &Tool) -> bool {
     match tool.id {
         "view.grid" => ui.show_grid,
         "view.pins" => ui.show_pins,
+        "view.param_labels" => ui.show_param_labels,
         "view.history_bar" => ui.show_history_bar,
         "edit.move" => ui.active_tool == ActiveTool::Move,
         "edit.snap" => ui.session.snap_to_grid,
@@ -182,6 +183,7 @@ pub fn toggles(tool: &Tool) -> bool {
             tool.id,
             "view.grid"
                 | "view.pins"
+                | "view.param_labels"
                 | "view.history_bar"
                 | "edit.snap"
                 | "tool.components"
@@ -226,6 +228,7 @@ pub fn run(ui: &mut FerroSchemUi, ctx: &Context, tool: &Tool) {
         "view.zoom_out" => ui.zoom_center(0.8),
         "view.grid" => ui.show_grid = !ui.show_grid,
         "view.pins" => ui.show_pins = !ui.show_pins,
+        "view.param_labels" => ui.show_param_labels = !ui.show_param_labels,
         "view.history_bar" => ui.show_history_bar = !ui.show_history_bar,
         "edit.undo" => {
             let _ = ui.undo();

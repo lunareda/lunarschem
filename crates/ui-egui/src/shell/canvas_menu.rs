@@ -32,6 +32,8 @@ enum Entry {
     EditSymbol,
     DragWithWires,
     ResetLabels(usize, Option<usize>),
+    /// Hide or show all texts of one component with xschem's `hide_texts` (issue #12).
+    ToggleTexts(usize, bool),
     SelectParentInstance(usize),
     ProbeCurrentOrPower(usize),
     ProbeWireNet(usize),
@@ -54,10 +56,15 @@ fn build_entries(ui_state: &FerroSchemUi, target: CanvasMenuTarget) -> (Vec<Entr
             let mut is_directive = false;
             let mut has_offsets = false;
             let mut drillable = false;
+            let mut texts_hidden = false;
             if let Document::Schematic(sch) = &ui_state.session.document
                 && let Some(inst) = sch.instances.get(idx)
             {
                 has_offsets = !inst.label_offsets.is_empty();
+                texts_hidden = inst
+                    .props
+                    .get("hide_texts")
+                    .is_some_and(|v| v.trim().eq_ignore_ascii_case("true") || v.trim() == "1");
                 let resolver = ui_state.session.resolver();
                 is_source = crate::sim::analysis::is_source_instance(inst, &resolver).is_some();
                 is_directive = crate::sim::analysis::is_directive_text_instance(inst, &resolver);
@@ -88,6 +95,7 @@ fn build_entries(ui_state: &FerroSchemUi, target: CanvasMenuTarget) -> (Vec<Entr
             if has_offsets {
                 entries.push(Entry::ResetLabels(idx, None));
             }
+            entries.push(Entry::ToggleTexts(idx, texts_hidden));
             entries.push(Entry::Separator);
 
             if ui_state.connectivity.is_some() {
@@ -230,6 +238,15 @@ pub(crate) fn show_canvas_menu(
                     true,
                     "canvas_menu.reset_labels".to_owned(),
                 ),
+                Entry::ToggleTexts(_, hidden) => (
+                    if hidden {
+                        "Show Texts".into()
+                    } else {
+                        "Hide Texts".into()
+                    },
+                    true,
+                    "canvas_menu.toggle_texts".to_owned(),
+                ),
                 Entry::SelectParentInstance(_) => (
                     "Select Component".into(),
                     true,
@@ -362,6 +379,17 @@ pub(crate) fn show_canvas_menu(
             }
             Entry::ResetLabels(inst_idx, lbl_opt) => {
                 ui_state.reset_instance_labels(inst_idx, lbl_opt);
+            }
+            Entry::ToggleTexts(idx, hidden) => {
+                let target = serde_json::json!({ "kind": "instance", "index": idx });
+                let result = if hidden {
+                    ui_state.remove_property(target, "hide_texts")
+                } else {
+                    ui_state.set_property(target, "hide_texts", "true")
+                };
+                if let Err(err) = result {
+                    ui_state.report_error(err);
+                }
             }
             Entry::SelectParentInstance(inst_idx) => {
                 ui_state.select_hit(crate::canvas::HitTarget::Instance(inst_idx), false);

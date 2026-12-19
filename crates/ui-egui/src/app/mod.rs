@@ -66,7 +66,7 @@ use crate::style::theme::UiThemeId;
 use crate::style::typography::TypographyConfig;
 use crate::waveform::state::WaveformUiState;
 
-pub(crate) type SceneCacheKey = (u64, PalettePreset, bool, bool);
+pub(crate) type SceneCacheKey = (u64, PalettePreset, bool, bool, bool);
 
 /// Complete framework-hosted `egui` viewer & editor state shared by desktop (`eframe`),
 /// web (`wasm32`), and Tier 2 headless `egui::Context` tests.
@@ -103,6 +103,8 @@ pub struct FerroSchemUi {
     pub show_grid: bool,
     pub show_pins: bool,
     pub show_hidden_text: bool,
+    /// Draw the parameter texts of placed symbols (View > Parameter Labels, issue #12).
+    pub show_param_labels: bool,
     pub grid_spacing: f64,
     pub navigation: NavigationConfig,
     pub hidden_layers: Vec<LayerRole>,
@@ -348,6 +350,7 @@ impl FerroSchemUi {
             show_grid: true,
             show_pins: true,
             show_hidden_text: false,
+            show_param_labels: true,
             grid_spacing: 10.0,
             navigation: NavigationConfig::default(),
             hidden_layers: Vec::new(),
