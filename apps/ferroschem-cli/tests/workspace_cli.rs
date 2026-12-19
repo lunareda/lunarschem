@@ -54,6 +54,27 @@ fn new_config_and_check_report_mistakes_with_exit_codes() -> TestResult {
     let ok = cli(&ws, &["check"])?;
     assert!(ok.status.success(), "{}", text(&ok));
 
+    // A new document made in the workspace finds the cells in its library folders: wiring to
+    // a pin needs the symbol loaded.
+    fs::write(
+        ws.join("designs/cell.sym"),
+        "v {xschem version=3.4.5 file_version=1.2}\nK {type=subcircuit format=\"@name @pinlist @symname\" template=\"name=x1\"}\nB 5 -2.5 -2.5 2.5 2.5 {name=p dir=inout}\n",
+    )?;
+    let placed = cli(
+        &ws,
+        &[
+            "exec",
+            "--new",
+            "--cmd",
+            "sch.instance.place",
+            r#"{"symbol":"cell.sym","name":"x1","pos":[0,0]}"#,
+            "--cmd",
+            "sch.wire.add",
+            r#"{"a":"x1:p","b":[100,0]}"#,
+        ],
+    )?;
+    assert!(placed.status.success(), "{}", text(&placed));
+
     // A local tool path that does not exist fails the check, naming the local file.
     let set = cli(
         &ws,

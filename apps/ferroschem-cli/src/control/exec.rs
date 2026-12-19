@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, Read};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use ferroschem_engine::{NativeLibraryProvider, Session};
 use ferroschem_sim::NativeNgspiceBackend;
@@ -280,9 +280,6 @@ pub(crate) fn run_exec_with_stdin<R: Read>(args: &[String], stdin_reader: R) -> 
 
     let (mut session, search_dirs, mut loaded_files) = if parsed.new_doc {
         let mut session = Session::new();
-        session.set_library_provider(Some(std::sync::Arc::new(NativeLibraryProvider::discover(
-            &parsed.lib_dirs,
-        ))));
         let name = parsed
             .doc_name
             .clone()
@@ -293,7 +290,20 @@ pub(crate) fn run_exec_with_stdin<R: Read>(args: &[String], stdin_reader: R) -> 
                 &json!({ "text": "(ferroschem_sch (version 1))\n", "name": name }),
             )
             .map_err(|e| e.to_string())?;
-        let search_dirs = build_search_dirs(None, &parsed.lib_dirs);
+        // A new document made in a workspace uses its settings and libraries, as a design
+        // opened from it does.
+        let start_dir = Path::new(".");
+        crate::assets::load_project_files(&mut session, start_dir, None, None, false)?;
+        let mut lib_dirs = parsed.lib_dirs.clone();
+        for dir in session.resolve_project_lib_dirs(start_dir) {
+            if !lib_dirs.contains(&dir) {
+                lib_dirs.push(dir);
+            }
+        }
+        session.set_library_provider(Some(std::sync::Arc::new(NativeLibraryProvider::discover(
+            &lib_dirs,
+        ))));
+        let search_dirs = build_search_dirs(None, &lib_dirs);
         (session, search_dirs, BTreeSet::new())
     } else if let Some(input) = parsed.input.as_deref() {
         open_session_from_file(input, &parsed.lib_dirs, &parsed.descend_path)?
