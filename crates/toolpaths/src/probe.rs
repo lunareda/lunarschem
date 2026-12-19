@@ -7,7 +7,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use crate::{ResolvedTool, Tool, ToolKind};
+use crate::{ResolvedTool, Source, Tool, ToolKind};
 
 /// How long a version check may take before it is given up.
 pub const VERSION_TIME_LIMIT: Duration = Duration::from_secs(3);
@@ -15,32 +15,49 @@ pub const VERSION_TIME_LIMIT: Duration = Duration::from_secs(3);
 /// A tool's resolved path, where it came from, whether it exists, and its version.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolStatus {
-    pub resolved: ResolvedTool,
+    pub tool: Tool,
+    /// What the tool resolved to; `None` when nothing names it and it was not found.
+    pub resolved: Option<ResolvedTool>,
     /// The program file or folder exists.
     pub found: bool,
     /// The first line the program printed for its version option, when asked for.
     pub version: Option<String>,
 }
 
+impl ToolStatus {
+    /// The path in use, empty when there is none.
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        self.resolved
+            .as_ref()
+            .map_or(Path::new(""), |r| r.path.as_path())
+    }
+
+    /// Where the path came from; `None` when there is no path, so a missing tool never
+    /// claims to have been "found automatically".
+    #[must_use]
+    pub fn source(&self) -> Option<Source> {
+        self.resolved.as_ref().map(|r| r.source)
+    }
+}
+
 /// Resolve `tool` and check it, asking for its version when `with_version` is set.
 #[must_use]
 pub fn status(tool: Tool, with_version: bool) -> ToolStatus {
-    let resolved = crate::resolve(tool).unwrap_or(ResolvedTool {
-        tool,
-        path: std::path::PathBuf::new(),
-        source: crate::Source::Auto,
+    let resolved = crate::resolve(tool);
+    let found = resolved.as_ref().is_some_and(|r| {
+        !r.path.as_os_str().is_empty()
+            && match tool.kind() {
+                ToolKind::Program => r.path.is_file(),
+                ToolKind::Folder => r.path.is_dir(),
+            }
     });
-    let path = resolved.path.as_path();
-    let found = !resolved.path.as_os_str().is_empty()
-        && match tool.kind() {
-            ToolKind::Program => path.is_file(),
-            ToolKind::Folder => path.is_dir(),
-        };
-    let version = match (with_version && found, tool.version_args()) {
-        (true, Some(args)) => probe_version(path, args, VERSION_TIME_LIMIT),
+    let version = match (&resolved, with_version && found, tool.version_args()) {
+        (Some(r), true, Some(args)) => probe_version(&r.path, args, VERSION_TIME_LIMIT),
         _ => None,
     };
     ToolStatus {
+        tool,
         resolved,
         found,
         version,

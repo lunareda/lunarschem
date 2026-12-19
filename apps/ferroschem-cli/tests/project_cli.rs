@@ -49,6 +49,11 @@ fn cli_cmd() -> Command {
     ] {
         cmd.env_remove(var);
     }
+    // An empty home folder, so a PDK installed in this machine's home (found automatically
+    // since issue #9) does not leak into the test.
+    let home = std::env::temp_dir().join("ferroschem_project_cli_home");
+    let _ = std::fs::create_dir_all(&home);
+    cmd.env("HOME", &home).env("USERPROFILE", &home);
     cmd
 }
 

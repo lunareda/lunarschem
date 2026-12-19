@@ -199,8 +199,8 @@ fn tool_rows() -> Vec<ToolPathRow> {
                 key: tool.key().to_owned(),
                 label: tool.label().to_owned(),
                 found: status.found,
-                path: status.resolved.path.to_string_lossy().into_owned(),
-                source: status.resolved.source.label().to_owned(),
+                path: status.path().to_string_lossy().into_owned(),
+                source: status.source().map(|s| s.label().to_owned()),
                 version: status.version.map(|v| truncate_detail(&v)),
             }
         })

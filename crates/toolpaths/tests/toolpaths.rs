@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use ferroschem_toolpaths::search::parse_marked_path;
+use ferroschem_toolpaths::search::parse_marked_env;
 use ferroschem_toolpaths::{Layer, Source, Tool, ToolPaths, expand_path};
 
 fn layer(tool: Tool, value: &str) -> BTreeMap<Tool, String> {
@@ -71,7 +71,7 @@ fn bundled_acts_as_lowest_priority_fallback() {
 }
 
 #[test]
-fn bare_names_are_looked_up_and_folders_are_not_auto_detected() {
+fn bare_names_are_looked_up_and_a_missing_tool_has_no_source() {
     let find = |name: &str| (name == "ngspice-45").then(|| PathBuf::from("/opt/bin/ngspice-45"));
     let mut paths = ToolPaths::new();
     paths.set_layer(Layer::Workspace, layer(Tool::Ngspice, "ngspice-45"));
@@ -80,15 +80,68 @@ fn bare_names_are_looked_up_and_folders_are_not_auto_detected() {
         r.map(|r| r.path),
         Some(PathBuf::from("/opt/bin/ngspice-45"))
     );
-    // A folder tool with nothing set has no automatic answer.
-    assert_eq!(
-        paths.resolve_with(Tool::NgspiceScripts, &|_| None, &find),
-        None
-    );
+    // Nothing names it and nothing finds it: no answer, so nothing claims "found automatically"
+    // (issue #10).
+    assert_eq!(paths.resolve_with(Tool::Openvaf, &|_| None, &find), None);
     assert_eq!(
         Tool::from_key("ngspice-scripts"),
         Some(Tool::NgspiceScripts)
     );
+}
+
+/// Issue #9: the ngspice folders are found next to the ngspice in use, and `PDK_ROOT` comes
+/// from the login shell or, failing that, from where PDK installers put PDKs.
+#[test]
+fn folders_are_found_next_to_ngspice_and_pdk_root_from_login_shell_or_home() {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let root = std::env::temp_dir().join(format!("ferroschem_toolpaths_{nanos}"));
+    let prefix = root.join("prefix");
+    let scripts = prefix.join("share/ngspice/scripts");
+    let libs = prefix.join("lib/ngspice");
+    let home = root.join("home");
+    for dir in [
+        &prefix.join("bin"),
+        &scripts,
+        &libs,
+        &home.join("pdks/sky130A"),
+    ] {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string()).ok();
+    }
+    std::fs::write(prefix.join("bin/ngspice"), "").ok();
+    std::fs::write(scripts.join("spinit"), "").ok();
+    std::fs::write(libs.join("analog.cm"), "").ok();
+    let ngspice = prefix.join("bin/ngspice");
+    let find = |name: &str| (name == "ngspice").then(|| ngspice.clone());
+    let home_text = home.to_string_lossy().into_owned();
+    let env = |name: &str| (name == "HOME").then(|| home_text.clone());
+
+    let mut paths = ToolPaths::new();
+    let got = |p: &ToolPaths, tool| {
+        p.resolve_with(tool, &env, &find)
+            .map(|r| (r.path, r.source))
+    };
+    assert_eq!(
+        got(&paths, Tool::NgspiceScripts),
+        Some((scripts.clone(), Source::Auto))
+    );
+    assert_eq!(got(&paths, Tool::NgspiceLibs), Some((libs, Source::Auto)));
+    assert_eq!(
+        got(&paths, Tool::PdkRoot),
+        Some((home.join("pdks"), Source::Auto))
+    );
+
+    // The login shell's PDK_ROOT wins over the guess, and is labelled as such.
+    paths.set_login_env(BTreeMap::from([(
+        "PDK_ROOT".to_owned(),
+        "/srv/pdks".to_owned(),
+    )]));
+    assert_eq!(
+        got(&paths, Tool::PdkRoot),
+        Some((PathBuf::from("/srv/pdks"), Source::LoginShell))
+    );
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
@@ -121,14 +174,17 @@ fn paths_expand_home_variables_and_relative_parts() {
 }
 
 #[test]
-fn login_shell_output_keeps_only_the_marked_path() {
-    let text = "Welcome!\n<<FSPATH>>/usr/bin:/opt/homebrew/bin<<END>>";
+fn login_shell_output_keeps_only_the_marked_variables() {
+    let text = "Welcome!\n<<FSENV>>PATH=/usr/bin:/opt/homebrew/bin\0PDK_ROOT=/home/me/pdks\0X=a=b\0<<END>>";
+    let vars = parse_marked_env(text).unwrap_or_default();
     assert_eq!(
-        parse_marked_path(text),
-        Some(vec![
-            PathBuf::from("/usr/bin"),
-            PathBuf::from("/opt/homebrew/bin")
-        ])
+        vars.get("PATH").map(String::as_str),
+        Some("/usr/bin:/opt/homebrew/bin")
     );
-    assert_eq!(parse_marked_path("no markers"), None);
+    assert_eq!(
+        vars.get("PDK_ROOT").map(String::as_str),
+        Some("/home/me/pdks")
+    );
+    assert_eq!(vars.get("X").map(String::as_str), Some("a=b"));
+    assert_eq!(parse_marked_env("no markers"), None);
 }

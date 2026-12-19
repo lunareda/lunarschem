@@ -44,6 +44,9 @@ pub enum Source {
     Auto,
     /// The tool's environment variable.
     Env,
+    /// The tool's environment variable as the user's login shell sets it, for an app started
+    /// from a file manager that did not inherit it.
+    LoginShell,
     Preferences,
     Workspace,
     Local,
@@ -58,6 +61,7 @@ impl Source {
             Self::Bundled => "bundled with FerroSchem",
             Self::Auto => "found automatically",
             Self::Env => "environment variable",
+            Self::LoginShell => "login shell environment",
             Self::Preferences => "Preferences",
             Self::Workspace => "workspace file",
             Self::Local => "local workspace file",
@@ -91,6 +95,8 @@ pub struct ToolPaths {
     layers: BTreeMap<Layer, BTreeMap<Tool, String>>,
     extra_dirs: Vec<PathBuf>,
     bundled: BTreeMap<Tool, PathBuf>,
+    /// Tool environment variables read from the login shell.
+    login_env: BTreeMap<String, String>,
 }
 
 impl ToolPaths {
@@ -100,6 +106,7 @@ impl ToolPaths {
             layers: BTreeMap::new(),
             extra_dirs: Vec::new(),
             bundled: BTreeMap::new(),
+            login_env: BTreeMap::new(),
         }
     }
 
@@ -145,13 +152,23 @@ impl ToolPaths {
             .collect();
     }
 
+    /// Replace the tool environment variables read from the login shell; blank ones are dropped.
+    pub fn set_login_env(&mut self, values: BTreeMap<String, String>) {
+        self.login_env = values
+            .into_iter()
+            .filter(|(_, v)| !v.trim().is_empty())
+            .collect();
+    }
+
     #[must_use]
     pub fn bundled(&self) -> &BTreeMap<Tool, PathBuf> {
         &self.bundled
     }
 
     /// Pick the value for `tool`: the highest layer that names it, else its environment
-    /// variable (`env`), else for a program the first match that `find` reports.
+    /// variable (`env`, then the login shell's), else what is found automatically (for a
+    /// program the first match that `find` reports, for a folder see [`crate::folders`]), else
+    /// the bundled copy.
     ///
     /// A bare program name in any layer (`ngspice-45`) is looked up with `find` too; if that
     /// fails the name is kept, so the run reports the program as missing by that name.
@@ -177,9 +194,24 @@ impl ToolPaths {
         if let Some(raw) = env(tool.env_var()).filter(|v| !v.trim().is_empty()) {
             return Some(pick(raw.trim(), Source::Env));
         }
-        if let Some(name) = tool.program_name()
-            && let Some(path) = find(name)
-        {
+        if let Some(raw) = self.login_env.get(tool.env_var()) {
+            return Some(pick(raw.trim(), Source::LoginShell));
+        }
+        let found = match tool.program_name() {
+            Some(name) => find(name),
+            None => {
+                let ngspice = match tool {
+                    Tool::NgspiceScripts | Tool::NgspiceLibs => {
+                        self.resolve_with(Tool::Ngspice, env, find).map(|r| r.path)
+                    }
+                    _ => None,
+                };
+                let env_or_login =
+                    |name: &str| env(name).or_else(|| self.login_env.get(name).cloned());
+                crate::folders::auto_folder(tool, ngspice.as_deref(), &env_or_login)
+            }
+        };
+        if let Some(path) = found {
             return Some(ResolvedTool {
                 tool,
                 path,
@@ -236,6 +268,14 @@ pub fn set_extra_dirs(dirs: Vec<PathBuf>) {
         .write()
         .unwrap_or_else(PoisonError::into_inner)
         .set_extra_dirs(dirs);
+}
+
+/// Tool environment variables read from the login shell (see [`crate::search`]).
+pub fn set_login_env(values: BTreeMap<String, String>) {
+    PATHS
+        .write()
+        .unwrap_or_else(PoisonError::into_inner)
+        .set_login_env(values);
 }
 
 /// Replace the bundled fallback tool paths for the process-wide resolver.

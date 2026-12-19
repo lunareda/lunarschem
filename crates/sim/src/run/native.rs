@@ -29,7 +29,9 @@ static RUN_SEQ: AtomicU64 = AtomicU64::new(1);
 /// Native `ngspice` CLI subprocess runner implementing [`SimBackend`].
 #[derive(Debug, Clone)]
 pub struct NativeNgspiceBackend {
-    pub ngspice_bin: PathBuf,
+    /// An explicit `ngspice` program; `None` resolves it through `ferroschem_toolpaths` each
+    /// run, so a path found after start-up or changed in Preferences is used at once.
+    pub ngspice_bin: Option<PathBuf>,
     pub default_timeout_ms: u64,
     pub max_raw_bytes: usize,
     pub max_log_bytes: usize,
@@ -38,9 +40,8 @@ pub struct NativeNgspiceBackend {
 
 impl Default for NativeNgspiceBackend {
     fn default() -> Self {
-        let bin = ferroschem_toolpaths::program(ferroschem_toolpaths::Tool::Ngspice);
         Self {
-            ngspice_bin: bin,
+            ngspice_bin: None,
             default_timeout_ms: DEFAULT_TIMEOUT_MS,
             max_raw_bytes: MAX_RAW_BYTES,
             max_log_bytes: MAX_LOG_BYTES,
@@ -50,24 +51,30 @@ impl Default for NativeNgspiceBackend {
 }
 
 impl NativeNgspiceBackend {
+    /// The `ngspice` program a run starts now.
+    #[must_use]
+    pub fn program(&self) -> PathBuf {
+        self.ngspice_bin
+            .clone()
+            .unwrap_or_else(|| ferroschem_toolpaths::program(ferroschem_toolpaths::Tool::Ngspice))
+    }
+
     /// Construct a backend pointing at an explicit `ngspice` binary path.
     #[must_use]
     pub fn with_binary(path: impl Into<PathBuf>) -> Self {
         Self {
-            ngspice_bin: path.into(),
+            ngspice_bin: Some(path.into()),
             ..Self::default()
         }
     }
 
     /// Query `ngspice --version` and return the first non-empty version banner line.
     pub fn probe_version(&self) -> Result<String, SimError> {
-        let mut cmd = Command::new(&self.ngspice_bin);
+        let program = self.program();
+        let mut cmd = Command::new(&program);
         cmd.arg("--version").stdin(Stdio::null());
         let out = retry_busy(|| cmd.output()).map_err(|e| {
-            SimError::BackendUnavailable(format!(
-                "failed to launch `{}`: {e}",
-                self.ngspice_bin.display()
-            ))
+            SimError::BackendUnavailable(format!("failed to launch `{}`: {e}", program.display()))
         })?;
         let text = String::from_utf8_lossy(&out.stdout);
         for line in text.lines() {
@@ -153,7 +160,8 @@ impl SimBackend for NativeNgspiceBackend {
             .map_err(|e| SimError::ExecutionFailed(format!("failed to write temp deck: {e}")))?;
 
         let started = Instant::now();
-        let mut cmd = Command::new(&self.ngspice_bin);
+        let program = self.program();
+        let mut cmd = Command::new(&program);
         if let Some(init_text) = staged_init {
             let init_path = run_dir.path().join(".spiceinit");
             let mut final_init = init_text;
@@ -214,13 +222,10 @@ impl SimBackend for NativeNgspiceBackend {
             if e.kind() == io::ErrorKind::NotFound {
                 SimError::BackendUnavailable(format!(
                     "ngspice executable `{}` not found",
-                    self.ngspice_bin.display()
+                    program.display()
                 ))
             } else {
-                SimError::ExecutionFailed(format!(
-                    "failed to spawn `{}`: {e}",
-                    self.ngspice_bin.display()
-                ))
+                SimError::ExecutionFailed(format!("failed to spawn `{}`: {e}", program.display()))
             }
         })?;
 

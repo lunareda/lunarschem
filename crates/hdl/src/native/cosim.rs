@@ -77,11 +77,20 @@ fn install_prefixes(program: &Path) -> Vec<PathBuf> {
 /// One of ngspice's scripts, such as `vlnggen`: from `FERROSCHEM_NGSPICE_SCRIPTS`, else from
 /// the `share/ngspice/scripts` folder of the first ngspice install that has it.
 pub(crate) fn find_script(name: &str) -> Option<PathBuf> {
-    if let Some(dir) = ferroschem_toolpaths::resolve(ferroschem_toolpaths::Tool::NgspiceScripts) {
-        let p = dir.path.join(name);
+    if let Some(dir) = set_by_user(ferroschem_toolpaths::Tool::NgspiceScripts) {
+        let p = dir.join(name);
         return p.is_file().then_some(p);
     }
     script_in(&prefixes(), name)
+}
+
+/// The folder for `tool` when it was named (a setting, an environment variable) or bundled. A
+/// folder found automatically is not used here: each file is looked for in every install in
+/// turn instead, since a rebuilt library can sit apart from the code models.
+fn set_by_user(tool: ferroschem_toolpaths::Tool) -> Option<PathBuf> {
+    ferroschem_toolpaths::resolve(tool)
+        .filter(|r| r.source != ferroschem_toolpaths::Source::Auto)
+        .map(|r| r.path)
 }
 
 fn script_in(prefixes: &[PathBuf], name: &str) -> Option<PathBuf> {
@@ -94,8 +103,8 @@ fn script_in(prefixes: &[PathBuf], name: &str) -> Option<PathBuf> {
 /// One of ngspice's libraries, such as `ivlng`: from `FERROSCHEM_NGSPICE_LIBS`, else from the
 /// folders where the first ngspice install that has it keeps its code models.
 pub(crate) fn find_library(stem: &str) -> Option<PathBuf> {
-    match ferroschem_toolpaths::resolve(ferroschem_toolpaths::Tool::NgspiceLibs) {
-        Some(dir) => library_in_dirs(&[dir.path], stem),
+    match set_by_user(ferroschem_toolpaths::Tool::NgspiceLibs) {
+        Some(dir) => library_in_dirs(&[dir], stem),
         None => library_in(&prefixes(), stem),
     }
 }

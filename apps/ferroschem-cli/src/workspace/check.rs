@@ -132,10 +132,10 @@ pub(crate) fn run_tools(args: &[String]) -> Result<(), String> {
             .map(|v| format!("  ({v})"))
             .unwrap_or_default();
         println!(
-            "{mark}  {:<16} {}  [{}]{version}",
+            "{mark}  {:<16} {}{}{version}",
             row["tool"].as_str().unwrap_or(""),
             path_or_dash(row),
-            row["source"].as_str().unwrap_or(""),
+            source_suffix(row),
         );
     }
     Ok(())
@@ -202,6 +202,14 @@ pub(crate) fn run_doctor(args: &[String]) -> Result<ExitCode, String> {
     })
 }
 
+/// `  [where it came from]`, or nothing when the tool has no path (issue #10).
+fn source_suffix(row: &Value) -> String {
+    row["source"]
+        .as_str()
+        .map(|s| format!("  [{s}]"))
+        .unwrap_or_default()
+}
+
 fn path_or_dash(row: &Value) -> &str {
     row["path"]
         .as_str()
@@ -248,10 +256,10 @@ fn print_doctor(report: &Value) {
             .map(|v| format!("  {v}"))
             .unwrap_or_default();
         println!(
-            "  {mark} {:<16} {} [{}]{version}",
+            "  {mark} {:<16} {}{}{version}",
             row["tool"].as_str().unwrap_or(""),
             path_or_dash(row),
-            row["source"].as_str().unwrap_or(""),
+            source_suffix(row),
         );
     }
     println!("digital simulators:");

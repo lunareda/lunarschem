@@ -7,8 +7,9 @@
 //! [`program`] or [`resolve`], which look through the same layers, lowest first:
 //!
 //! 1. auto-detect: `PATH`, then the login shell's `PATH` and the usual install folders
-//!    ([`search`]), so an app opened from a file manager still finds tools;
-//! 2. the tool's environment variable;
+//!    ([`search`]), so an app opened from a file manager still finds tools; folders next to
+//!    the ngspice in use or where PDK installers put them ([`folders`]);
+//! 2. the tool's environment variable (this process's, then the login shell's);
 //! 3. Preferences (the app's own settings);
 //! 4. the workspace file (`ferroschem.toml` or `ferroschem.yaml`);
 //! 5. the local file next to it (`ferroschem.local.toml`, not committed);
@@ -26,6 +27,7 @@
     clippy::unreachable
 )]
 
+pub mod folders;
 mod layers;
 pub mod probe;
 pub mod search;
@@ -33,7 +35,7 @@ mod tool;
 
 pub use layers::{
     Layer, ResolvedTool, Source, ToolPaths, clear_layer, extra_dirs, layer, program, resolve,
-    set_bundled, set_extra_dirs, set_layer, snapshot,
+    set_bundled, set_extra_dirs, set_layer, set_login_env, snapshot,
 };
 pub use probe::{ToolStatus, status};
 #[cfg(not(target_arch = "wasm32"))]

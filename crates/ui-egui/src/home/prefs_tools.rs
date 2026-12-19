@@ -86,13 +86,13 @@ pub(crate) fn render_prefs_tools(
                     ui.label(muted_caption(version, theme));
                 }
             });
-            let in_use = if row.path.is_empty() {
-                "none".to_owned()
-            } else {
-                row.path.clone()
+            let in_use = match (row.path.is_empty(), &row.source) {
+                (true, _) => "none".to_owned(),
+                (false, Some(source)) => format!("{}  ({source})", row.path),
+                (false, None) => row.path.clone(),
             };
             ui.label(
-                RichText::new(format!("{in_use}  ({})", row.source))
+                RichText::new(in_use)
                     .font(small_mono_font_id(ui))
                     .color(theme.text_muted),
             );

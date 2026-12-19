@@ -13,7 +13,7 @@ type R = Result<(), Box<dyn std::error::Error>>;
 fn ngspice_backend() -> Option<NativeNgspiceBackend> {
     let st = probe::status(Tool::Ngspice, false);
     st.found
-        .then(|| NativeNgspiceBackend::with_binary(st.resolved.path))
+        .then(|| NativeNgspiceBackend::with_binary(st.path()))
 }
 
 #[test]

@@ -122,7 +122,7 @@ fn preferences_tools_lists_each_tool_with_browse_and_reset() -> Result<(), Strin
         label: "ngspice".to_owned(),
         found: true,
         path: "/usr/bin/ngspice".to_owned(),
-        source: "found on PATH".to_owned(),
+        source: Some("found on PATH".to_owned()),
         version: Some("ngspice-42".to_owned()),
     }];
     app.home_section = HomeSection::Preferences;

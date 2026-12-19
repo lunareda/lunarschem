@@ -402,8 +402,8 @@ pub fn tools_status(versions: bool) -> Value {
                     ferroschem_toolpaths::ToolKind::Folder => "folder",
                 },
                 "env_var": tool.env_var(),
-                "path": st.resolved.path.to_string_lossy(),
-                "source": st.resolved.source.label(),
+                "path": st.path().to_string_lossy(),
+                "source": st.source().map(ferroschem_toolpaths::Source::label),
                 "found": st.found,
                 "version": st.version,
             })

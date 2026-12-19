@@ -4,8 +4,9 @@
 //!
 //! An app opened from a file manager (double-click on macOS, a desktop launcher on Linux)
 //! gets a short `PATH` that lacks folders a terminal adds, such as a package manager's.
-//! [`login_shell_path`] asks the user's login shell once, with a time limit, and the hosts
-//! pass the result to [`crate::set_extra_dirs`].
+//! [`login_shell_env`] asks the user's login shell once, with a time limit, and
+//! [`init_search_dirs`] passes its `PATH` to [`crate::set_extra_dirs`] and its tool variables
+//! (such as `PDK_ROOT`) to [`crate::set_login_env`].
 
 use std::path::{Path, PathBuf};
 
@@ -160,11 +161,15 @@ fn lookup(name: &str, env: &dyn Fn(&str) -> Option<String>) -> Result<String, St
     env(name).ok_or_else(|| format!("environment variable `{name}` is not set"))
 }
 
-/// The `PATH` the user's login shell sets up, as a list of folders, read once with a
-/// two-second limit. `None` on Windows, when there is no shell, or when it is too slow.
+/// The environment the user's interactive login shell sets up, read once with a time limit.
+/// `None` on Windows, when there is no shell, or when it is too slow.
+///
+/// The shell runs as both a login and an interactive shell (`-l -i`), so it reads the same
+/// start-up files as a terminal window (on macOS `zsh` that includes `~/.zshrc`, where people
+/// usually export `PATH` additions and `PDK_ROOT`).
 #[cfg(not(target_arch = "wasm32"))]
 #[must_use]
-pub fn login_shell_path() -> Option<Vec<PathBuf>> {
+pub fn login_shell_env() -> Option<std::collections::BTreeMap<String, String>> {
     use std::io::Read;
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
@@ -178,13 +183,25 @@ pub fn login_shell_path() -> Option<Vec<PathBuf>> {
         .unwrap_or_else(|| "/bin/sh".to_owned());
     // Markers keep start-up messages printed by the shell's own files out of the result.
     let mut child = Command::new(&shell)
-        .args(["-l", "-c", "printf '<<FSPATH>>%s<<END>>' \"$PATH\""])
+        .args([
+            "-l",
+            "-i",
+            "-c",
+            "printf '<<FSENV>>'; env -0; printf '<<END>>'",
+        ])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
-    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut stdout = child.stdout.take()?;
+    // Read on a helper thread so a chatty shell cannot fill the pipe and stall.
+    let reader = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = (&mut stdout).take(1024 * 1024).read_to_end(&mut bytes);
+        bytes
+    });
+    let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         match child.try_wait() {
             Ok(Some(_)) => break,
@@ -198,32 +215,31 @@ pub fn login_shell_path() -> Option<Vec<PathBuf>> {
             }
         }
     }
-    let mut text = String::new();
-    child
-        .stdout
-        .take()?
-        .take(64 * 1024)
-        .read_to_string(&mut text)
-        .ok()?;
-    parse_marked_path(&text)
+    let bytes = reader.join().ok()?;
+    parse_marked_env(&String::from_utf8_lossy(&bytes))
 }
 
-/// The folders between the markers that [`login_shell_path`] prints.
+/// The variables between the markers that [`login_shell_env`] prints (`NAME=value`, each
+/// ended by a NUL byte).
 #[must_use]
-pub fn parse_marked_path(text: &str) -> Option<Vec<PathBuf>> {
-    let start = text.find("<<FSPATH>>")? + "<<FSPATH>>".len();
+pub fn parse_marked_env(text: &str) -> Option<std::collections::BTreeMap<String, String>> {
+    let start = text.find("<<FSENV>>")? + "<<FSENV>>".len();
     let rest = text.get(start..)?;
-    let end = rest.find("<<END>>")?;
-    let value = rest.get(..end)?;
-    let dirs: Vec<PathBuf> = std::env::split_paths(value)
-        .filter(|p| !p.as_os_str().is_empty())
+    let end = rest.rfind("<<END>>")?;
+    let body = rest.get(..end)?;
+    let vars: std::collections::BTreeMap<String, String> = body
+        .split('\0')
+        .filter_map(|entry| entry.split_once('='))
+        .filter(|(name, _)| !name.is_empty() && !name.contains(char::is_whitespace))
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
         .collect();
-    (!dirs.is_empty()).then_some(dirs)
+    (!vars.is_empty()).then_some(vars)
 }
 
-/// Fill the extra search folders: the login shell's `PATH` (folders not already on this
-/// process's `PATH`), then the usual install folders. Hosts call this once at start, off the
-/// interface thread, since the login shell can take a moment.
+/// Fill the extra search folders and the login shell's tool variables: the login shell's
+/// `PATH` (folders not already on this process's `PATH`), then the usual install folders, and
+/// each tool's environment variable that the login shell sets. Hosts call this once at start,
+/// off the interface thread, since the login shell can take a moment.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn init_search_dirs() {
     let on_path: Vec<PathBuf> = std::env::var_os("PATH")
@@ -232,15 +248,31 @@ pub fn init_search_dirs() {
     let home = std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
         .map(PathBuf::from);
+    let login = login_shell_env().unwrap_or_default();
+    let login_path: Vec<PathBuf> = login
+        .get("PATH")
+        .map(|p| {
+            std::env::split_paths(p)
+                .filter(|d| !d.as_os_str().is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
     let mut extra: Vec<PathBuf> = Vec::new();
-    let candidates = login_shell_path()
-        .unwrap_or_default()
+    for dir in login_path
         .into_iter()
-        .chain(usual_install_dirs(home.as_deref()));
-    for dir in candidates {
+        .chain(usual_install_dirs(home.as_deref()))
+    {
         if !on_path.contains(&dir) && !extra.contains(&dir) {
             extra.push(dir);
         }
     }
     crate::set_extra_dirs(extra);
+    let tool_vars: std::collections::BTreeMap<String, String> = crate::Tool::ALL
+        .iter()
+        .filter_map(|t| {
+            let name = t.env_var();
+            login.get(name).map(|v| (name.to_owned(), v.clone()))
+        })
+        .collect();
+    crate::set_login_env(tool_vars);
 }

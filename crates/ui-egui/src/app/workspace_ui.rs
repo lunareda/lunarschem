@@ -31,8 +31,9 @@ pub struct ToolPathRow {
     pub found: bool,
     /// The path in use, or empty when none was found.
     pub path: String,
-    /// Where the path came from, in words ("found automatically", "workspace file").
-    pub source: String,
+    /// Where the path came from, in words ("found automatically", "workspace file"); `None`
+    /// when no path is in use.
+    pub source: Option<String>,
     pub version: Option<String>,
 }
 

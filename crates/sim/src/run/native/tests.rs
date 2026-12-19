@@ -180,3 +180,18 @@ fn failure_log_surfaces_stderr_diagnostics_past_blank_lines() {
     assert!(excerpt.contains("Undefined parameter [vcc]"));
     assert!(excerpt.contains("Cannot compute substitute"));
 }
+
+/// Issue #13: the default backend kept the `ngspice` path resolved when the app started, before
+/// the login shell's `PATH` was read, so a Finder-launched app never found Homebrew's ngspice.
+/// It must look the program up when a run starts; an explicit binary stays pinned.
+#[test]
+fn default_backend_resolves_ngspice_when_a_run_starts() {
+    let backend = NativeNgspiceBackend::default();
+    assert_eq!(backend.ngspice_bin, None);
+    assert_eq!(
+        backend.program(),
+        ferroschem_toolpaths::program(ferroschem_toolpaths::Tool::Ngspice)
+    );
+    let pinned = NativeNgspiceBackend::with_binary("/opt/x/ngspice");
+    assert_eq!(pinned.program(), PathBuf::from("/opt/x/ngspice"));
+}
