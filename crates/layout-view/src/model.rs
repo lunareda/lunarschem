@@ -291,7 +291,7 @@ const MAX_WARNINGS: usize = 200;
 
 impl Layout {
     /// The id of `layer`, adding it on first use.
-    pub(crate) fn intern_layer(&mut self, layer: Layer) -> LayerId {
+    pub fn intern_layer(&mut self, layer: Layer) -> LayerId {
         if let Some(id) = self.layer_index.get(&layer) {
             return *id;
         }

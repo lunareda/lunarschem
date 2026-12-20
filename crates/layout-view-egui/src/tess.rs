@@ -6,7 +6,9 @@
 
 use std::collections::HashSet;
 
-use ferroschem_layout_view::{BBox, DisplayItem, DisplayList, LayerId, LayerLook};
+use ferroschem_layout_view::{BBox, DisplayItem, DisplayList, LayerId};
+
+use crate::look::{Fill, LayerPaint};
 
 /// Points above which a polygon is drawn as an outline: ear clipping grows with the square.
 pub const MAX_EAR_POINTS: usize = 400;
@@ -95,8 +97,7 @@ pub fn triangulate(points: &[(f64, f64)]) -> Option<Vec<[u32; 3]>> {
 #[derive(Debug, Clone)]
 pub struct LayerMesh {
     pub layer: LayerId,
-    pub order: usize,
-    pub color: [u8; 3],
+    pub paint: LayerPaint,
     pub vertices: Vec<[f32; 2]>,
     /// Filled triangles, three indices each.
     pub indices: Vec<u32>,
@@ -110,6 +111,7 @@ pub struct Label {
     pub at: [f32; 2],
     pub text: String,
     pub color: [u8; 3],
+    pub layer: LayerId,
 }
 
 /// A display list ready to draw.
@@ -127,11 +129,12 @@ pub struct Tessellated {
     pub polygons: usize,
 }
 
-/// Turn `list` into meshes. Layers in `hidden` are left out; `looks` give colours and order.
+/// Turn `list` into meshes. Layers in `hidden` are left out; `paints` say how each layer is
+/// painted and in which order.
 #[must_use]
 pub fn tessellate(
     list: &DisplayList,
-    looks: &[LayerLook],
+    paints: &[LayerPaint],
     hidden: &HashSet<LayerId>,
     origin: (f64, f64),
 ) -> Tessellated {
@@ -140,11 +143,10 @@ pub fn tessellate(
         [(x - origin.0) as f32, (y - origin.1) as f32]
     };
     let look = |id: LayerId| {
-        looks.get(id.0 as usize).copied().unwrap_or(LayerLook {
-            order: usize::MAX,
-            color: [160, 160, 160],
-            visible: true,
-        })
+        paints
+            .get(id.0 as usize)
+            .copied()
+            .unwrap_or(LayerPaint::FALLBACK)
     };
     let mut out = Tessellated {
         origin,
@@ -162,11 +164,9 @@ pub fn tessellate(
                     continue;
                 }
                 let k = *slot.entry(*layer).or_insert_with(|| {
-                    let l = look(*layer);
                     out.layers.push(LayerMesh {
                         layer: *layer,
-                        order: l.order,
-                        color: l.color,
+                        paint: look(*layer),
                         vertices: Vec::new(),
                         indices: Vec::new(),
                         outlines: Vec::new(),
@@ -180,7 +180,9 @@ pub fn tessellate(
                 mesh.vertices.extend(pts.iter().copied().map(local));
                 let count = u32::try_from(pts.len()).unwrap_or(u32::MAX);
                 mesh.outlines.push((first, count));
-                if let Some(triangles) = triangulate(&pts) {
+                if mesh.paint.fill != Fill::None
+                    && let Some(triangles) = triangulate(&pts)
+                {
                     for t in triangles {
                         mesh.indices.extend(t.map(|i| first.saturating_add(i)));
                     }
@@ -192,7 +194,8 @@ pub fn tessellate(
                     out.labels.push(Label {
                         at: local(*at),
                         text: text.clone(),
-                        color: look(*layer).color,
+                        color: look(*layer).frame,
+                        layer: *layer,
                     });
                 }
             }
@@ -203,7 +206,7 @@ pub fn tessellate(
             }
         }
     }
-    out.layers.sort_by_key(|l| l.order);
+    out.layers.sort_by_key(|l| l.paint.order);
     out
 }
 

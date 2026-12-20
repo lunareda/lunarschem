@@ -209,3 +209,27 @@ fn klayout_matches_only_when_everything_agrees() -> Result<(), VerifyError> {
     );
     Ok(())
 }
+
+/// The viewer opens `.gds.gz` layouts, but the check tools are handed plain GDSII only: a check on
+/// a compressed layout must stop with a reason instead of feeding a tool bytes it may not read.
+#[test]
+fn a_compressed_layout_is_found_but_not_handed_to_the_tools() -> Result<(), VerifyError> {
+    let tools = Tools::default();
+    let source = LayoutSource::find(&tools, "/d/top.gds.gz")?;
+    assert_eq!(source.stem, "top");
+    assert!(source.is_compressed());
+    let run = run_klayout_lvs(
+        &tools,
+        &source,
+        &pdk("gf180mcuD"),
+        "top",
+        schematic(".subckt top\n.ends\n"),
+        &LvsOptions::default(),
+    );
+    assert!(matches!(run, Err(VerifyError::Invalid(m)) if m.contains("not supported yet")));
+    assert!(
+        tools.requests.lock().is_ok_and(|r| r.is_empty()),
+        "no tool was started"
+    );
+    Ok(())
+}

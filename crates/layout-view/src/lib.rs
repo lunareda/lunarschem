@@ -14,6 +14,9 @@
 //! - [`hier`]: bounding boxes and flat shape counts over the cell hierarchy.
 //! - [`display`]: the bounded, culled list of shapes to draw ([`build_display`]).
 //! - [`render`]: SVG and PNG output.
+//! - [`net`], [`devices`], [`section`]: tracing a net, finding transistor gates, and cutting a
+//!   cross-section, all over a [`DisplayList`].
+//! - [`tech`]: what each layer is ([`TechMap`]): role, stack height, and what joins what.
 //!
 //! Every file is treated as hostile: sizes and counts are checked, hierarchies are walked without
 //! recursion, and reference loops are reported instead of followed.
@@ -31,23 +34,30 @@ use thiserror::Error;
 // The folders are private; every module keeps its public path through these re-exports.
 pub mod model;
 mod readers;
+pub mod tech;
 mod view;
 
 use readers::xml;
 pub use readers::{gds, lyp, lyrdb, mag};
-pub use view::{display, hier, path, render};
+use view::geom;
+pub use view::{devices, display, hier, net, path, query, render, section};
 
+pub use devices::{Gate, Gates, find_gates};
 pub use display::{DisplayItem, DisplayList, DisplayOptions, build_display};
 pub use gds::{MAX_GDS_BYTES, parse_gds};
-pub use hier::{Hierarchy, LayerCount};
-pub use lyp::{LayerStyle, parse_lyp};
+pub use hier::{ChildSummary, Hierarchy, LayerCount};
+pub use lyp::{LayerStyle, StipplePattern, parse_lyp};
 pub use lyrdb::{Marker, MarkerDb, MarkerShape, parse_lyrdb};
 pub use mag::{MagCell, load_mag, parse_mag};
 pub use model::{
     ArraySpec, BBox, Cell, CellRef, Layer, LayerId, Layout, PathEnds, Point, Shape, ShapeKind,
     Transform,
 };
+pub use net::{NetTrace, conductor_at, trace_net};
+pub use query::{HitResult, SpatialIndex, hit_test_display, snap_display};
 pub use render::{LayerLook, RenderOptions, layer_looks, render_png, render_svg};
+pub use section::{SectionBar, cross_section};
+pub use tech::{Doping, LayerRole, LayerTech, TechMap};
 
 /// Why a layout file could not be read or drawn.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]

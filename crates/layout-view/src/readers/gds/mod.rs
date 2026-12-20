@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! GDSII stream reader.
+//! GDSII stream reader (plain `.gds` and gzip-compressed `.gds.gz`).
 //!
 //! A GDSII file is a flat list of records. Each starts with a 4-byte header: a big-endian length
 //! that includes the header, a record type and a data type. Nesting comes from paired records:
@@ -11,34 +11,95 @@ mod record;
 #[cfg(test)]
 mod tests;
 
+use std::borrow::Cow;
+
 use crate::model::{Cell, Layout};
 use crate::{LayoutError, gds::element::read_element};
 use record::{Records, rec};
 
-/// Largest stream accepted (1 GiB).
+/// Largest stream accepted (1 GiB), both compressed and decompressed.
 pub const MAX_GDS_BYTES: usize = 1024 * 1024 * 1024;
 
 /// KLayout stores data about generated cells in a cell of this name. It is not part of the layout.
 const KLAYOUT_CONTEXT: &str = "$$$CONTEXT_INFO$$$";
 
-/// Read a whole GDSII stream.
+/// Read a whole GDSII stream (plain `.gds` or gzip-compressed `.gds.gz`).
 ///
 /// # Errors
-/// [`LayoutError::Malformed`] when the stream is cut short or a record is out of place.
+/// [`LayoutError::Malformed`] when the stream is cut short or a record is out of place, or
+/// [`LayoutError::LimitExceeded`] when the stream exceeds [`MAX_GDS_BYTES`].
 pub fn parse_gds(bytes: &[u8]) -> Result<Layout, LayoutError> {
     if bytes.len() > MAX_GDS_BYTES {
         return Err(LayoutError::LimitExceeded(format!(
             "GDSII stream is larger than {MAX_GDS_BYTES} bytes"
         )));
     }
-    if bytes.starts_with(&[0x1f, 0x8b]) {
-        return Err(LayoutError::Malformed {
-            format: "GDSII",
-            offset: 0,
-            message: "not supported yet: gzip-compressed file, unpack it first".to_owned(),
-        });
-    }
+    let data: Cow<'_, [u8]> = if bytes.starts_with(&[0x1f, 0x8b]) {
+        Cow::Owned(gunzip_bounded(bytes, MAX_GDS_BYTES)?)
+    } else {
+        Cow::Borrowed(bytes)
+    };
+    parse_gds_uncompressed(&data)
+}
 
+/// Decompress an RFC 1952 gzip stream with a hard output limit to guard against decompression bombs.
+fn gunzip_bounded(bytes: &[u8], max_bytes: usize) -> Result<Vec<u8>, LayoutError> {
+    let err = |msg: &str| LayoutError::Malformed {
+        format: "GDSII",
+        offset: 0,
+        message: format!("invalid gzip stream: {msg}"),
+    };
+    if bytes.len() < 18 {
+        return Err(err("truncated gzip header"));
+    }
+    if bytes.get(2) != Some(&0x08) {
+        return Err(err("unsupported gzip compression method"));
+    }
+    let flg = bytes.get(3).copied().unwrap_or(0);
+    let mut pos = 10usize;
+    if (flg & 0x04) != 0 {
+        let lo = bytes
+            .get(pos)
+            .copied()
+            .ok_or_else(|| err("truncated FEXTRA"))?;
+        let hi = bytes
+            .get(pos + 1)
+            .copied()
+            .ok_or_else(|| err("truncated FEXTRA"))?;
+        let xlen = usize::from(u16::from_le_bytes([lo, hi]));
+        pos = pos.saturating_add(2).saturating_add(xlen);
+    }
+    if (flg & 0x08) != 0 {
+        pos = skip_cstr(bytes, pos).ok_or_else(|| err("unterminated FNAME"))?;
+    }
+    if (flg & 0x10) != 0 {
+        pos = skip_cstr(bytes, pos).ok_or_else(|| err("unterminated FCOMMENT"))?;
+    }
+    if (flg & 0x02) != 0 {
+        pos = pos.saturating_add(2);
+    }
+    let end = bytes.len().saturating_sub(8);
+    let payload = bytes
+        .get(pos..end)
+        .ok_or_else(|| err("truncated gzip payload"))?;
+    miniz_oxide::inflate::decompress_to_vec_with_limit(payload, max_bytes).map_err(|e| {
+        if e.status == miniz_oxide::inflate::TINFLStatus::HasMoreOutput {
+            LayoutError::LimitExceeded(format!(
+                "decompressed GDSII stream exceeds {max_bytes} bytes"
+            ))
+        } else {
+            err("corrupt deflate payload")
+        }
+    })
+}
+
+fn skip_cstr(bytes: &[u8], start: usize) -> Option<usize> {
+    let tail = bytes.get(start..)?;
+    let nul = tail.iter().position(|&b| b == 0)?;
+    Some(start + nul + 1)
+}
+
+fn parse_gds_uncompressed(bytes: &[u8]) -> Result<Layout, LayoutError> {
     let mut records = Records::new(bytes);
     let first = records.expect_next("HEADER")?;
     if first.kind != rec::HEADER {

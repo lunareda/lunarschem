@@ -54,7 +54,7 @@ pub use app::workspace_ui::{
 };
 pub use app::{
     ActiveTool, AppView, DragAction, FerroSchemUi, HomeSection, NavigationConfig, NavigationPreset,
-    PersistenceStatus, PlaceToolState, RecentDocEntry, ShellLayoutSnapshot, ToolMenu,
+    PersistenceStatus, PlaceToolState, RecentDocEntry, RecentKind, ShellLayoutSnapshot, ToolMenu,
     ToolbarMenuState, WireDrawState, WireElbowMode,
 };
 pub use assistant::downloads::MODEL_DOWNLOAD_NEEDS_DESKTOP;

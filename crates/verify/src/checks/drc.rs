@@ -120,6 +120,7 @@ pub fn run_klayout_drc(
     cell: &str,
     options: &DrcOptions,
 ) -> Result<DrcReport, VerifyError> {
+    source.require_uncompressed()?;
     if source.format != LayoutFormat::Gds {
         return Err(VerifyError::Invalid(
             "the KLayout decks check GDSII files; use Magic for a .mag layout".to_owned(),

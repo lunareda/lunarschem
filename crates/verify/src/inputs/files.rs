@@ -21,7 +21,31 @@ pub struct LayoutSource {
     pub format: LayoutFormat,
 }
 
+fn is_gds_extension(ext: &str) -> bool {
+    matches!(ext.to_ascii_lowercase().as_str(), "gds" | "gds2" | "gdsii")
+}
+
 impl LayoutSource {
+    /// Whether the file is gzip-compressed (`.gds.gz`). The viewer reads it; the check tools are
+    /// handed plain GDSII only.
+    #[must_use]
+    pub fn is_compressed(&self) -> bool {
+        self.path.to_ascii_lowercase().ends_with(".gz")
+    }
+
+    /// Refuse a compressed layout before a check tool is started on it.
+    ///
+    /// # Errors
+    /// For a `.gds.gz` file.
+    pub fn require_uncompressed(&self) -> Result<(), VerifyError> {
+        if self.is_compressed() {
+            return Err(VerifyError::Invalid(
+                "not supported yet: checks on a gzip-compressed layout; unpack it to .gds first"
+                    .to_owned(),
+            ));
+        }
+        Ok(())
+    }
     /// # Errors
     /// When the file does not exist or is neither GDSII nor `.mag`.
     pub fn find(host: &dyn ToolHost, path: &str) -> Result<Self, VerifyError> {
@@ -31,13 +55,21 @@ impl LayoutSource {
         })?;
         let full = full.replace('\\', "/");
         let (dir, file) = full.rsplit_once('/').unwrap_or((".", &full));
-        let (stem, ext) = file.rsplit_once('.').unwrap_or((file, ""));
+        // `chip.gds.gz` is a gzip-compressed GDSII file whose cell-file stem is `chip`.
+        let unzipped = file
+            .strip_suffix(".gz")
+            .or_else(|| file.strip_suffix(".GZ"))
+            .filter(|f| is_gds_extension(f.rsplit_once('.').map_or("", |(_, e)| e)));
+        let (stem, ext) = unzipped
+            .unwrap_or(file)
+            .rsplit_once('.')
+            .unwrap_or((file, ""));
         let format = match ext.to_ascii_lowercase().as_str() {
-            "gds" | "gds2" | "gdsii" => LayoutFormat::Gds,
+            e if is_gds_extension(e) => LayoutFormat::Gds,
             "mag" => LayoutFormat::Mag,
             other => {
                 return Err(VerifyError::Invalid(format!(
-                    "not supported yet: layout file type `.{other}` (use .gds or .mag)"
+                    "not supported yet: layout file type `.{other}` (use .gds, .gds.gz or .mag)"
                 )));
             }
         };

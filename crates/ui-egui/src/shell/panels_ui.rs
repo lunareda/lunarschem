@@ -331,7 +331,8 @@ impl FerroSchemUi {
     }
 
     /// The panel shown instead of the document, if any.
-    pub(crate) fn active_panel_tab(&self) -> Option<PanelId> {
+    #[must_use]
+    pub fn active_panel_tab(&self) -> Option<PanelId> {
         self.panels.active_tab(self.has_schematic())
     }
 
@@ -453,8 +454,9 @@ impl FerroSchemUi {
         self.notify_probe(Severity::Success, RESULTS_READY);
     }
 
-    /// Leave a panel tab, before showing something only the document view draws.
-    pub(crate) fn show_document_view(&mut self) {
+    /// Leave a panel tab, before showing something only the document view draws, such as
+    /// waveforms the user is about to open (results that merely arrive stay out of the way).
+    pub fn show_document_view(&mut self) {
         self.change_panels(PanelLayout::show_documents);
     }
 }

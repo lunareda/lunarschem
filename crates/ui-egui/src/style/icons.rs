@@ -99,6 +99,9 @@ pub enum IconId {
     FolderPlus,
     FilePlus,
     ExternalLink,
+    // Product marks, in their own colours (`brand.rs`)
+    FerroWave,
+    FerroLayout,
 }
 
 impl IconId {
@@ -193,6 +196,8 @@ impl IconId {
             Self::FolderPlus,
             Self::FilePlus,
             Self::ExternalLink,
+            Self::FerroWave,
+            Self::FerroLayout,
         ]
     }
 }
@@ -203,7 +208,9 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: IconId, color: Colo
     if !side.is_finite() || side <= 1.0 {
         return;
     }
-    if super::icons_parts::paint(painter, rect, icon, color) {
+    if super::icons_parts::paint(painter, rect, icon, color)
+        || super::brand::paint(painter, rect, icon)
+    {
         return;
     }
     let scale = side / 16.0;
@@ -715,8 +722,10 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: IconId, color: Colo
                 (11.5, 9.0),
             ]);
         }
-        // Drawn by `icons_parts` above.
-        IconId::Resistor
+        // Drawn by `icons_parts` and `brand` above.
+        IconId::FerroWave
+        | IconId::FerroLayout
+        | IconId::Resistor
         | IconId::Capacitor
         | IconId::Inductor
         | IconId::Diode

@@ -13,10 +13,10 @@ use ferroschem_sim::RawLoadOptions;
 use ferrowave::resolve_trace_signal;
 use serde_json::json;
 
-use crate::app::FerroSchemUi;
 use crate::app::notices::{PROBE_SLOT, RESULTS_READY};
 use crate::app::tabs::{PlatformRequest, TabSlot};
 use crate::app::types::{ActiveTool, SimDelivery, SimRunStatus};
+use crate::app::{AppView, FerroSchemUi};
 use crate::canvas::probe::ProbeRequest;
 use crate::components::toast::{Severity, ToastStack};
 use crate::sim::corners::{ActiveCornerRun, PendingCornerRun, corner_stem_from_filename};
@@ -273,6 +273,8 @@ impl FerroSchemUi {
             RunStep::Finished => {
                 self.clear_error();
                 self.finish_loaded_dataset();
+                // Opened from the Start page: show it.
+                self.view = AppView::Workspace;
                 self.open_waveforms_for_results();
             }
             RunStep::Stale | RunStep::NextCorner => {}

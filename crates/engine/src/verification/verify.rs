@@ -160,9 +160,11 @@ impl Session {
                 (l.path.as_deref() == Some(&source.path)).then(|| l.top.clone())
             })
             .filter(|c| cell.is_some() || layout.cell(c).is_some());
+        let suits = ferroschem_layout_view::TechMap::new(&layout, &[]).suits_pdk(&pdk.name);
         let styles = pdk
             .layer_properties
             .as_deref()
+            .filter(|_| suits)
             .and_then(|f| host.read_file(f, 16 * 1024 * 1024).ok())
             .and_then(|b| ferroschem_layout_view::parse_lyp(&String::from_utf8_lossy(&b)).ok())
             .unwrap_or_default();

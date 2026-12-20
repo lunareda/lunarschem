@@ -3,7 +3,10 @@
 //! open on click, and the Preferences two-pane page.
 
 use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect};
-use ferroschem_ui_egui::{FerroSchemUi, HomeSection, PlatformRequest, UiThemeId};
+use ferroschem_ui_egui::{
+    AppView, FerroSchemUi, HomeSection, PanelId, PlatformRequest, RecentDocEntry, RecentKind,
+    UiThemeId,
+};
 
 fn run_frame(
     ui_state: &mut FerroSchemUi,
@@ -185,5 +188,61 @@ fn preferences_two_pane_switches_categories_and_restores_defaults() -> Result<()
         .ok_or("missing prefs.restore_defaults")?;
     click_at(&mut app, &ctx, 1280.0, 800.0, restore.center());
     assert_eq!(app.theme_id, UiThemeId::default());
+    Ok(())
+}
+
+#[test]
+fn start_opens_layouts_and_waveforms_and_lists_them_without_reading_them_as_schematics()
+-> Result<(), String> {
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new_on_home();
+    // As stored from an earlier run: no previews yet.
+    app.set_recent_docs(
+        [
+            ("/d/top.gds.gz", "top.gds.gz"),
+            ("/d/tran.raw", "tran.raw"),
+            ("/d/amp.fsch", "amp.fsch"),
+        ]
+        .into_iter()
+        .map(|(id, name)| RecentDocEntry::new(id, name))
+        .collect(),
+    );
+    // A layout is open in its tab, as after "FerroLayout", then the user went back to Start.
+    app.open_panel(PanelId::Layout);
+    app.view = AppView::Home;
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+
+    // A binary layout or a large results file is never sent back to be read as schematic text.
+    let asked: Vec<String> = app
+        .take_recent_preview_requests()
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect();
+    assert_eq!(asked, ["/d/amp.fsch"]);
+    assert_eq!(RecentKind::of("top.gds.gz"), RecentKind::Layout);
+    assert_eq!(RecentKind::of("tran.raw"), RecentKind::Waveform);
+
+    for (control, expected) in [
+        ("home.open_layout", PlatformRequest::OpenLayoutDialog),
+        (
+            "home.open_waveforms",
+            PlatformRequest::ImportRawFile {
+                tab_id: app.active_tab_id(),
+                append: false,
+            },
+        ),
+    ] {
+        let at = app
+            .last_layout
+            .control_rects
+            .get(control)
+            .copied()
+            .ok_or(format!("missing {control}"))?;
+        click_at(&mut app, &ctx, 1280.0, 800.0, at.center());
+        assert_eq!(app.drain_platform_requests(), vec![expected]);
+    }
+    // Waveforms load into the schematic's view, so it must not stay behind the layout tab.
+    assert_eq!(app.active_panel_tab(), None);
     Ok(())
 }

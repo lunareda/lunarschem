@@ -14,6 +14,7 @@ use ferroschem_render::{
 };
 use serde_json::json;
 
+use crate::app::RecentKind;
 use crate::app::tabs::TabSlot;
 use crate::app::types::{RecentDocEntry, ShellLayoutSnapshot};
 use crate::canvas::paint::{paint_item, to_color32};
@@ -243,6 +244,11 @@ impl HomeUiState {
             ..SceneOptions::default()
         };
 
+        // A layout or waveform file has no schematic to draw, and is not read as text.
+        if !RecentKind::of(&entry.name).is_document() {
+            return None;
+        }
+
         // 1. Live active tab match.
         let active_matches = active_source_path.is_some_and(|p| p == entry.id)
             || active_session.document_name.as_deref() == Some(entry.id.as_str())
@@ -332,7 +338,8 @@ pub(crate) struct PreviewCardSpec<'a> {
     pub(crate) title: &'a str,
     pub(crate) subtitle: &'a str,
     pub(crate) meta: String,
-    pub(crate) is_symbol: bool,
+    /// Drawn in the card when there is no preview.
+    pub(crate) glyph: IconId,
     pub(crate) scene: Option<Arc<Scene2d>>,
     pub(crate) hover_text: Option<&'a str>,
     /// `Some` for a recent file: pin and remove on hover and in a right-click menu.
@@ -442,7 +449,7 @@ pub(crate) fn render_preview_card_grid(
                                 theme,
                                 palette_preset,
                                 item.scene.as_deref(),
-                                item.is_symbol,
+                                item.glyph,
                                 card_inner_w,
                                 thumb_h,
                             );
@@ -581,7 +588,7 @@ fn paint_card_thumbnail(
     theme: &UiTheme,
     palette_preset: PalettePreset,
     scene: Option<&Scene2d>,
-    is_symbol: bool,
+    glyph: IconId,
     width: f32,
     height: f32,
 ) -> Rect {
@@ -673,11 +680,6 @@ fn paint_card_thumbnail(
         y += step;
     }
     let icon_rect = Rect::from_center_size(rect.center(), Vec2::splat(30.0));
-    let glyph = if is_symbol {
-        IconId::EditSymbol
-    } else {
-        IconId::Net
-    };
     paint_icon(
         ui.painter(),
         icon_rect,

@@ -1398,3 +1398,68 @@ fn a_download_of_the_asked_tab_keeps_it_open_and_clean() -> Result<(), String> {
     assert_eq!(ui.last_error(), None);
     Ok(())
 }
+
+/// A one-cell GDSII stream holding one box on layer 68/20, built record by record.
+fn tiny_gds() -> Vec<u8> {
+    fn record(kind: u8, data: &[u8]) -> Vec<u8> {
+        let len = u16::try_from(data.len() + 4).unwrap_or(u16::MAX);
+        [len.to_be_bytes().as_slice(), &[kind, 0], data].concat()
+    }
+    let i16s = |v: &[i16]| v.iter().flat_map(|n| n.to_be_bytes()).collect::<Vec<u8>>();
+    let xy: Vec<u8> = [0, 0, 100, 0, 100, 200, 0, 200, 0, 0]
+        .iter()
+        .flat_map(|n: &i32| n.to_be_bytes())
+        .collect();
+    // 0.001 user units and 1e-9 m per database unit.
+    let units = [
+        0x3e, 0x41, 0x89, 0x37, 0x4b, 0xc6, 0xa7, 0xf0, 0x39, 0x44, 0xb8, 0x2f, 0xa0, 0x9b, 0x5a,
+        0x54,
+    ];
+    [
+        record(0x00, &i16s(&[600])),
+        record(0x02, b"LIB\0"),
+        record(0x03, &units),
+        record(0x05, &[0; 24]),
+        record(0x06, b"top\0"),
+        record(0x08, &[]),
+        record(0x0d, &i16s(&[68])),
+        record(0x0e, &i16s(&[20])),
+        record(0x10, &xy),
+        record(0x11, &[]),
+        record(0x07, &[]),
+        record(0x04, &[]),
+    ]
+    .concat()
+}
+
+/// The browser cannot hand a test a file through the open dialog, so the bridge opens a layout
+/// the same way, and refuses a file the Layout panel cannot read.
+#[test]
+fn the_bridge_opens_a_layout_like_the_open_dialog() -> Result<(), String> {
+    let b64 = ferroschem_engine::base64::encode;
+    let mut ui = FerroSchemUi::new();
+    let mut hosts = WebHosts::new();
+    apply_bridge_command(
+        &mut ui,
+        &mut hosts,
+        true,
+        "open_layout",
+        &json!({ "name": "inv.gds", "bytes_base64": b64(&tiny_gds()) }),
+    )?;
+    assert_eq!(ui.last_error(), None);
+    let loaded = ui.session.loaded_layout().ok_or("no layout loaded")?;
+    assert_eq!(loaded.layout.cells.len(), 1);
+
+    apply_bridge_command(
+        &mut ui,
+        &mut hosts,
+        true,
+        "open_layout",
+        &json!({ "name": "inv.mag", "bytes_base64": b64(b"magic\n") }),
+    )?;
+    assert!(
+        ui.last_error().is_some(),
+        "a .mag file needs the desktop app"
+    );
+    Ok(())
+}

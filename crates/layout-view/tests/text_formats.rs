@@ -2,7 +2,8 @@
 //! Magic cells, KLayout marker databases and layer properties.
 
 use ferroschem_layout_view::{
-    BBox, Hierarchy, LayoutError, MarkerShape, load_mag, parse_lyp, parse_lyrdb, parse_mag,
+    BBox, Hierarchy, LayoutError, MarkerShape, StipplePattern, load_mag, parse_lyp, parse_lyrdb,
+    parse_mag,
 };
 
 const CHILD: &str = "magic\ntech sky130A\nmagscale 1 2\ntimestamp 1\n<< metal1 >>\n\
@@ -98,8 +99,9 @@ fn marker_databases_give_rules_and_places_and_refuse_cut_files() -> Result<(), L
 
 #[test]
 fn layer_properties_give_names_and_colours_inside_groups() -> Result<(), LayoutError> {
-    let text = "<layer-properties><properties><name>group</name><source>*/*@*</source>\
-        <group-members><fill-color>#ff0102ff</fill-color><visible>false</visible>\
+    let text = "<layer-properties><properties><name>Metals</name><source>*/*@*</source>\
+        <group-members><fill-color>#ff0102ff</fill-color><frame-color>#ff102030</frame-color>\
+        <dither-pattern>I5</dither-pattern><visible>false</visible>\
         <source>met1.drawing 68/20@1</source></group-members></properties></layer-properties>";
     let styles = parse_lyp(text)?;
     let [met1] = styles.as_slice() else {
@@ -108,6 +110,9 @@ fn layer_properties_give_names_and_colours_inside_groups() -> Result<(), LayoutE
     assert_eq!((met1.layer, met1.datatype), (68, 20));
     assert_eq!(met1.name, "met1.drawing");
     assert_eq!(met1.color, Some([1, 2, 255]));
+    assert_eq!(met1.frame_color, Some([0x10, 0x20, 0x30]));
+    assert_eq!(met1.stipple, StipplePattern::DiagRight);
+    assert_eq!(met1.group.as_deref(), Some("Metals"));
     assert!(!met1.visible);
     Ok(())
 }

@@ -7,8 +7,8 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use ferroschem_layout_view::{
-    BBox, DisplayOptions, Hierarchy, LayerStyle, Layout, MarkerShape, RenderOptions, build_display,
-    parse_gds, parse_lyp, render_png, render_svg,
+    BBox, DisplayOptions, Hierarchy, LayerStyle, Layout, MarkerShape, RenderOptions, TechMap,
+    build_display, parse_gds, parse_lyp, render_png, render_svg,
 };
 use ferroschem_verify::{LayoutSource, Pdk, ToolHost, VerifyError, find_pdk, load_layout};
 use serde_json::{Value, json};
@@ -185,9 +185,13 @@ impl Session {
             }
             _ => return Err(invalid("pass either `path` or `data_base64`")),
         };
+        // The workspace PDK's layer properties only when the layout is from that PDK: an IHP
+        // layout opened in a sky130 workspace must not get sky130 names and colours.
         let styles = match optional_str(params, "layer_properties")? {
             Some(file) => Some(file.to_owned()),
-            None => pdk.and_then(|p| p.layer_properties),
+            None => pdk
+                .filter(|p| TechMap::new(&layout, &[]).suits_pdk(&p.name))
+                .and_then(|p| p.layer_properties),
         };
         let styles = match styles {
             Some(file) => {
@@ -328,6 +332,7 @@ impl Session {
             min_size: per_pixel * 2.0,
             layers: layer_filter(params, &l.layout)?,
             max_items: 0,
+            ..DisplayOptions::default()
         };
         let list =
             build_display(&l.layout, &l.hierarchy, cell, &options).map_err(VerifyError::from)?;

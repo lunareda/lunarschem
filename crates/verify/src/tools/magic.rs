@@ -45,6 +45,7 @@ pub(crate) fn load_steps(
     cell: &str,
     flatten_small_cells: bool,
 ) -> Result<String, VerifyError> {
+    source.require_uncompressed()?;
     let word = tcl_word(cell)?;
     let tech = tcl_word(&pdk.tech)?;
     let load = match source.format {

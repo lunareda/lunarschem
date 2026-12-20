@@ -20,10 +20,21 @@ pub struct LayerCount {
     pub flat: u64,
 }
 
+/// Summary of one unique child cell referenced by a parent cell.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChildSummary {
+    pub cell: usize,
+    pub name: String,
+    /// Total placed copies (including array repetitions).
+    pub instances: u64,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Hierarchy {
     boxes: Vec<Option<BBox>>,
     counts: Vec<BTreeMap<LayerId, LayerCount>>,
+    /// Unique children of each cell, worked out once so a cell browser can ask every frame.
+    children: Vec<Vec<ChildSummary>>,
     /// References that would close a loop, as (cell, reference) positions. They are never followed.
     loops: HashSet<(usize, usize)>,
     pub warnings: Vec<String>,
@@ -40,6 +51,9 @@ impl Hierarchy {
         for cell in h.children_first(layout) {
             h.measure(layout, cell);
         }
+        h.children = (0..layout.cells.len())
+            .map(|cell| h.unique_children(layout, cell))
+            .collect();
         h
     }
 
@@ -52,6 +66,50 @@ impl Hierarchy {
     #[must_use]
     pub fn counts(&self, cell: usize) -> Option<&BTreeMap<LayerId, LayerCount>> {
         self.counts.get(cell)
+    }
+
+    /// Total flattened shapes across all layers of `cell`.
+    #[must_use]
+    pub fn total_flat_shapes(&self, cell: usize) -> u64 {
+        self.counts(cell).map_or(0, |m| {
+            m.values().fold(0u64, |acc, n| acc.saturating_add(n.flat))
+        })
+    }
+
+    /// Unique child cells referenced by `cell` (excluding loop references), in order of first use.
+    #[must_use]
+    pub fn children(&self, cell: usize) -> &[ChildSummary] {
+        self.children.get(cell).map_or(&[], Vec::as_slice)
+    }
+
+    fn unique_children(&self, layout: &Layout, cell: usize) -> Vec<ChildSummary> {
+        let Some(parent) = layout.cells.get(cell) else {
+            return Vec::new();
+        };
+        let mut out: Vec<ChildSummary> = Vec::new();
+        let mut index_map = std::collections::HashMap::<usize, usize>::new();
+        for (i, r) in parent.refs.iter().enumerate() {
+            if self.is_loop(cell, i) {
+                continue;
+            }
+            let Some(child) = layout.cell_position(&r.cell) else {
+                continue;
+            };
+            let copies = r.array.count();
+            if let Some(&slot) = index_map.get(&child) {
+                if let Some(entry) = out.get_mut(slot) {
+                    entry.instances = entry.instances.saturating_add(copies);
+                }
+            } else {
+                index_map.insert(child, out.len());
+                out.push(ChildSummary {
+                    cell: child,
+                    name: r.cell.clone(),
+                    instances: copies,
+                });
+            }
+        }
+        out
     }
 
     /// The box around the first copy of a reference, in the parent's coordinates.

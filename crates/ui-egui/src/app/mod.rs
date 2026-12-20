@@ -15,6 +15,7 @@ pub(crate) mod notices;
 mod open;
 pub mod pinned;
 mod recents;
+pub use recents::RecentKind;
 pub mod saving;
 pub(crate) mod shortcuts;
 pub mod startup;

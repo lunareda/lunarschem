@@ -387,7 +387,12 @@ impl FerroSchemUi {
         let (document, path) =
             tab.map_or_else(|| (String::new(), None), |tab| (tab.title, tab.source_path));
         let ending = if copy { " (copy)" } else { "" };
-        let text = format!("{} - {document}{ending}", spec(kind).short_title);
+        // The waveform viewer goes by its product name; other panels by their short name.
+        let name = match kind {
+            PanelId::Waveforms => spec(kind).header_title,
+            _ => spec(kind).short_title,
+        };
+        let text = format!("{name} - {document}{ending}");
         let tooltip = path.map_or_else(|| text.clone(), |path| format!("{text}\n{path}"));
         InstanceTitle {
             text,

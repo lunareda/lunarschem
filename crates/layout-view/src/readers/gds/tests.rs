@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The streams here are built record by record, so the tests need no binary files.
 
+use super::gunzip_bounded;
 use super::record::rec;
 use crate::hier::Hierarchy;
 use crate::{BBox, DisplayOptions, LayoutError, build_display, parse_gds};
@@ -151,6 +152,45 @@ fn broken_streams_are_errors_and_never_crash() {
             }
         }
     }
+}
+
+/// A gzip member (RFC 1952) around `data`, with a file name in the header as `gzip` writes it.
+/// The CRC is left zero: the reader does not check it.
+fn gzip(data: &[u8]) -> Vec<u8> {
+    let mut out = vec![0x1f, 0x8b, 0x08, 0x08, 0, 0, 0, 0, 0, 0xff];
+    out.extend(b"chip.gds\0");
+    out.extend(miniz_oxide::deflate::compress_to_vec(data, 6));
+    out.extend([0; 4]);
+    out.extend(u32::try_from(data.len()).unwrap_or(0).to_le_bytes());
+    out
+}
+
+#[test]
+fn gzip_streams_read_like_plain_ones_and_stay_bounded() -> Result<(), LayoutError> {
+    let plain = library(&[
+        ("leaf", boundary(68, &BOX_100_200)),
+        ("top", sref("leaf", &[0, 0], &[], None)),
+    ]);
+    let packed = gzip(&plain);
+    let layout = parse_gds(&packed)?;
+    assert_eq!(layout, parse_gds(&plain)?);
+    // A decompression bomb stops at the limit instead of filling memory.
+    assert!(matches!(
+        gunzip_bounded(&packed, plain.len() - 1),
+        Err(LayoutError::LimitExceeded(_))
+    ));
+    // A cut or damaged download is an error or a layout, never a crash.
+    for end in 0..packed.len() {
+        let _ = parse_gds(packed.get(..end).unwrap_or(&[]));
+    }
+    for i in 0..packed.len() {
+        let mut bad = packed.clone();
+        if let Some(b) = bad.get_mut(i) {
+            *b ^= 0xff;
+        }
+        let _ = parse_gds(&bad);
+    }
+    Ok(())
 }
 
 #[test]

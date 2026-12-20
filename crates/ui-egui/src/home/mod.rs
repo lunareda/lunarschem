@@ -482,7 +482,8 @@ fn show_home_start_content(
         None => ui.label(page_heading("Start", theme)),
     };
     ui.label(muted_caption(
-        "Create a schematic or symbol, resume recent work or start from an example.",
+        "Create a schematic or symbol, open a layout or waveforms, resume recent work or start from \
+         an example.",
         theme,
     ));
     ui.add_space(12.0);
@@ -503,7 +504,7 @@ fn show_home_start_content(
     let card_inner_w = (card_outer_w - 22.0).max(128.0);
     let action_subtitle_h = (ui_state.typography.metrics().caption_size * 2.7).max(30.0);
 
-    let actions: [(IconId, &str, &str, &str, u8); 4] = [
+    let actions: [(IconId, &str, &str, &str, u8); 6] = [
         (
             IconId::Plus,
             "New Blank Schematic",
@@ -531,6 +532,20 @@ fn show_home_start_content(
             "A folder with its PDK, tools and testbenches",
             "home.open_workspace_card",
             3,
+        ),
+        (
+            IconId::FerroLayout,
+            "FerroLayout",
+            "Open a .gds or Magic .mag chip layout",
+            "home.open_layout",
+            4,
+        ),
+        (
+            IconId::FerroWave,
+            "FerroWave",
+            "Open a .raw, .vcd or .fst results file",
+            "home.open_waveforms",
+            5,
         ),
     ];
 
@@ -599,6 +614,11 @@ fn show_home_start_content(
         }
         Some(3) => {
             ui_state.request_open_workspace();
+        }
+        Some(4) => ui_state.request_open_layout(),
+        Some(5) => {
+            ui_state.show_document_view();
+            ui_state.request_import_raw();
         }
         _ => {}
     }

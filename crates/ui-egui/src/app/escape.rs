@@ -44,6 +44,8 @@ enum EscapeAction {
     CancelCanvasWork,
     SelectTool,
     ShowDocument,
+    /// End the layout view's ruler, selection or zoom drag before Esc leaves the panel.
+    CancelLayoutWork,
     ClearSelection,
     ShowWorkspace,
 }
@@ -69,6 +71,7 @@ struct EscapeContext {
     text_focus: Option<TextFocus>,
     canvas_work: bool,
     tool_active: bool,
+    layout_work: bool,
     front_floating: Option<FloatingId>,
     popup_inspector: bool,
     full_tab: bool,
@@ -101,6 +104,7 @@ fn escape_action(cx: &EscapeContext) -> Option<EscapeAction> {
         cx.preferences.then_some(A::ClosePreferences),
         cx.canvas_work.then_some(A::CancelCanvasWork),
         cx.tool_active.then_some(A::SelectTool),
+        cx.layout_work.then_some(A::CancelLayoutWork),
         cx.front_floating.map(A::ClosePanel),
         cx.popup_inspector.then_some(A::CollapseInspector),
         cx.full_tab.then_some(A::ShowDocument),
@@ -151,6 +155,10 @@ impl FerroSchemUi {
             }),
             canvas_work: canvas && self.has_canvas_work(),
             tool_active: canvas && self.active_tool != ActiveTool::Select,
+            layout_work: workspace
+                && (self.active_panel_tab() == Some(PanelId::Layout)
+                    || self.panels.is_expanded(PanelId::Layout, has_schematic))
+                && self.layout_checks.view.has_escape_work(),
             front_floating: self
                 .panels
                 .front_floating(has_schematic, |key| self.is_pinned_expanded(key))
@@ -238,6 +246,7 @@ impl FerroSchemUi {
             EscapeAction::CancelCanvasWork => self.cancel_canvas_work(),
             EscapeAction::SelectTool => self.set_tool(ActiveTool::Select),
             EscapeAction::ShowDocument => self.show_document_view(),
+            EscapeAction::CancelLayoutWork => self.layout_checks.view.cancel_interaction(),
             EscapeAction::ClearSelection => {
                 self.clear_selection();
                 self.select_net(None);

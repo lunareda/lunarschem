@@ -7,7 +7,7 @@ use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, Stroke};
 
 use crate::LayoutError;
 use crate::display::{DisplayItem, DisplayList};
-use crate::lyp::LayerStyle;
+use crate::lyp::{LayerStyle, StipplePattern};
 use crate::lyrdb::MarkerShape;
 use crate::model::{BBox, LayerId, Layout};
 
@@ -83,32 +83,22 @@ impl View {
     }
 }
 
-/// How one layer is drawn: where in the stack, in which colour, and whether at all.
+/// How one layer is drawn: where in the stack, in which colour and stipple, and whether at all.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LayerLook {
     /// Layers with a lower order are drawn first, under the others.
     pub order: usize,
     pub color: [u8; 3],
+    pub frame_color: [u8; 3],
+    pub stipple: StipplePattern,
     /// The layer properties file shows it by default.
     pub visible: bool,
 }
 
-/// How every layer of `layout` is drawn, by [`crate::LayerId`]: the colours and order of the
-/// layer properties `styles` where they name the layer, a colour of its own otherwise.
+/// How every layer of `layout` is drawn, by [`crate::LayerId`]: the colours, stipple, and order
+/// of the layer properties `styles` where they name the layer, a colour of its own otherwise.
 #[must_use]
 pub fn layer_looks(layout: &Layout, styles: &[LayerStyle]) -> Vec<LayerLook> {
-    layer_look(layout, styles)
-        .into_iter()
-        .map(|(order, color, visible)| LayerLook {
-            order,
-            color,
-            visible,
-        })
-        .collect()
-}
-
-/// Drawing order and colour of every layer.
-fn layer_look(layout: &Layout, styles: &[LayerStyle]) -> Vec<(usize, [u8; 3], bool)> {
     layout
         .layers
         .iter()
@@ -118,10 +108,36 @@ fn layer_look(layout: &Layout, styles: &[LayerStyle]) -> Vec<(usize, [u8; 3], bo
                 .gds
                 .and_then(|(n, d)| styles.iter().position(|s| s.layer == n && s.datatype == d));
             match found.and_then(|p| Some((p, styles.get(p)?))) {
-                Some((p, s)) => (p, s.color.unwrap_or_else(|| own_color(i)), s.visible),
-                None => (styles.len() + i, own_color(i), true),
+                Some((p, s)) => {
+                    let color = s.color.unwrap_or_else(|| own_color(i));
+                    LayerLook {
+                        order: p,
+                        color,
+                        frame_color: s.frame_color.unwrap_or(color),
+                        stipple: s.stipple,
+                        visible: s.visible,
+                    }
+                }
+                None => {
+                    let color = own_color(i);
+                    LayerLook {
+                        order: styles.len() + i,
+                        color,
+                        frame_color: color,
+                        stipple: StipplePattern::Solid,
+                        visible: true,
+                    }
+                }
             }
         })
+        .collect()
+}
+
+/// Drawing order and colour of every layer.
+fn layer_look(layout: &Layout, styles: &[LayerStyle]) -> Vec<(usize, [u8; 3], bool)> {
+    layer_looks(layout, styles)
+        .into_iter()
+        .map(|l| (l.order, l.color, l.visible))
         .collect()
 }
 

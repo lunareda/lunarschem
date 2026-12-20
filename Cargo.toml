@@ -30,11 +30,11 @@ ferroschem-assistant = { path = "crates/assistant" }
 ferroschem-ui-egui = { path = "crates/ui-egui" }
 
 # FerroWave (its own repository), pinned to a release tag
-ferrowave = { git = "https://github.com/ferro-eda/ferrowave.git", tag = "v0.4.1" }
-ferrowave-raw = { git = "https://github.com/ferro-eda/ferrowave.git", tag = "v0.4.1" }
-ferrowave-vcd = { git = "https://github.com/ferro-eda/ferrowave.git", tag = "v0.4.1" }
-ferrowave-fst = { git = "https://github.com/ferro-eda/ferrowave.git", tag = "v0.4.1" }
-ferrowave-egui = { git = "https://github.com/ferro-eda/ferrowave.git", tag = "v0.4.1" }
+ferrowave = { git = "https://github.com/ferro-eda/ferrowave.git", tag = "v0.4.2" }
+ferrowave-raw = { git = "https://github.com/ferro-eda/ferrowave.git", tag = "v0.4.2" }
+ferrowave-vcd = { git = "https://github.com/ferro-eda/ferrowave.git", tag = "v0.4.2" }
+ferrowave-fst = { git = "https://github.com/ferro-eda/ferrowave.git", tag = "v0.4.2" }
+ferrowave-egui = { git = "https://github.com/ferro-eda/ferrowave.git", tag = "v0.4.2" }
 
 # foundation
 thiserror = "2"

@@ -25,6 +25,81 @@
 All core architecture milestones (`M0`–`M11B`) and pre-release UI/simulation polish through `fe8c1c9` are complete on `main`. See [`plan/archive/STATUS-history.md`](./archive/STATUS-history.md) and [`plan/adr/`](./adr/) (`ADR 0001`–`ADR 0032`).
 
 ## Last Completed Slice
+- **FerroLayout visual track C, A, B, F, E, D (2026-12-20, branch `feat/ferrolayout-viewer`,
+  uncommitted; synced to `../ferrolayout`):** plan [`plan/ferrolayout-visual-plan.md`](./ferrolayout-visual-plan.md).
+  - **A, technology profile** (`layout-view/src/tech/`): `TechMap` gives each layer a role (well,
+    implant, diffusion, poly, metal n, cut, label, pin, boundary, marker), doping, stack height and
+    the layer a label belongs to. Built-in sky130A, gf180mcu and ihp-sg13g2 tables (layer numbers
+    and heights from the PDK `.lyp`/`.lyd25`, Apache-2.0, recorded in `ATTRIBUTION.md`), picked by
+    best match; other layouts fall back to layer names.
+  - **B, display modes** (`layout-view-egui/src/look.rs`): Clean (default when the profile knows 3+
+    conductors), Routing, Devices, PDK colours. Clean paints by role: metal 1 and below filled,
+    higher metals hatched alternating direction, cuts with a cross, wells and implants dashed
+    outlines; layers listed top of the stack first.
+  - **C, focus and solo:** pointing at a layer row focuses it (others fade), a swatch click holds
+    it, a double-click solos it. Labels are decluttered (gap, one per canvas patch, repeats nearby
+    shown once).
+  - **D, Net** (`view/net.rs`): click a conductor, the net is traced through cuts (diffusion is not
+    followed or shown), the rest fades; status `Net X: N shapes in view`.
+  - **E, Gates** (`view/devices.rs`): poly over diffusion, one gate per finger, W/L on hover, N/P
+    from implant or well.
+  - **F, Section** (`view/section.rs`): two clicks draw A-B; a panel at the bottom of the canvas
+    shows each layer cut at its height.
+  - One tool at a time (`controls.rs`, `Tool`; keys R/N/X; Esc ends it); the shared toolbar
+    `view_tools` is used by both the FerroSchem layout panel and the standalone app.
+  - **Verification:** full FerroSchem check set green; `ferrolayout` fmt/clippy/test/layers/
+    brand-check/ui-components/headers green; six `lagent` web runs (modes, gates, net, section,
+    IHP SRAM labels and zoom, phone width 390) checked from screenshots. Desktop not yet tried.
+  - The standalone `NOTICE`/`TRADEMARK.md` still named FerroWave (copied); now FerroLayout, and
+    `ATTRIBUTION.md` added there.
+  - **Layer names (after Loki's desktop pass):** an IHP layout opened in a sky130A workspace got
+    sky130A's `.lyp` (names like `cviam3.mask`, wrong PDK colours). The workspace PDK's layer
+    properties are now applied only when `TechMap::suits_pdk` (the layout's numbers match that PDK
+    or no built-in one), in `layout.open` and the DRC/LVS runs. Layers the file leaves unnamed show
+    the matched PDK's own name (`Metal1.drawing  8/0`) from `tech/pdk_names/*.txt`; a name from the
+    file or a chosen `.lyp` always wins, and the GDS number stays beside it.
+- **Start page: Open Layout and Open Waveforms (2026-12-20, same branch, uncommitted):** two new
+  action cards (`home.open_layout`, `home.open_waveforms`) reuse `OpenLayoutDialog` and
+  `ImportRawFile`; loading switches to the workspace. Layouts (`.gds`, `.gds.gz`, `.mag`) and
+  waveforms (`.raw`, `.vcd`, `.fst`) opened on desktop join Recent with their own icon and badge
+  (`RecentKind`), reopen by kind, and are never read as schematic text for a preview. Web: the
+  cards work; such files are not added to Recent yet (no path to reopen; would need the bytes in
+  browser storage). Test in `tests/home_polish.rs`.
+  - After Loki's desktop pass: the cards and panel headers are named **FerroLayout** and
+    **FerroWave** and use the FerroEDA marks (`style/brand.rs`, `IconId::FerroWave` /
+    `IconId::FerroLayout`, redrawn from `ferroeda.org` brand SVGs; FerroLayout's favicon below
+    28 px). Bug fixed: Start -> FerroWave with the layout tab in front loaded the waveforms behind
+    it; Start and the desktop's recent reopen now bring the schematic to the front first
+    (`show_document_view`), while results that merely arrive still stay out of the way.
+- **FerroLayout Phase 1 + Phase 2 review and browser pass (2026-12-20, branch
+  `feat/ferrolayout-viewer`, uncommitted; standalone copy in `../ferrolayout`, not yet a git repo):**
+  plan [`plan/ferrolayout-plan.md`](./ferrolayout-plan.md), design
+  [ADR 0034](./adr/0034-ferrolayout-architecture.md). Review fixes on top of Slices 1.1-1.5,
+  mirrored into `ferrolayout/crates/*` (core crate byte-identical; egui crate differs only in the
+  crate path):
+  - `SpatialIndex` is now used: built once per display list and passed to `hit_test_display` /
+    `snap_display` (they scanned every item, every frame while the ruler was on). Hit-test picks
+    the smallest shape under the pointer (a cell boundary no longer wins every click).
+  - `Hierarchy::children(cell) -> &[ChildSummary]` is computed once in `Hierarchy::new` (the cell
+    tree rebuilt it for every visible node each frame); the tree lists at most 200 children.
+  - `view.rs` split into `view/{input,paint}.rs`; two-finger pinch no longer also pans; shortcuts
+    ignore Cmd/Ctrl/Alt; Esc is taken by the view only when it has a ruler, selection, zoom drag or
+    highlight to cancel (`has_escape_work` / `cancel_interaction`), and the host Esc chain cancels
+    that before leaving the Layout tab (`EscapeAction::CancelLayoutWork`).
+  - The layer list and cell tree lay themselves out top-down (in the FerroSchem drawer row they
+    spilled sideways and hid the canvas). The narrow-drawer width is measured once per frame.
+  - `.gds.gz` reaches the reader: `LayoutSource::find` takes `*.gds.gz`, the desktop and web
+    pickers offer it, and DRC/LVS refuse it with `not supported yet` before starting a tool.
+  - New web bridge command `open_layout { name, bytes_base64 }` (same path as the open dialog).
+  - Standalone app: status bar before the central panel, Magic lambda by technology (gf180 0.05),
+    cell names with `/` refused, `.lyp` opened before a layout is kept, unknown `--cell` is an error.
+  - Tests: gzip reader (round trip, bomb limit, cut/damaged streams), compressed layout refused by
+    checks, bridge `open_layout`, Esc order, hit-test/snap on hidden layers and boundary shapes.
+  - Verified: full check suite in both repos, wasm32, headless `ferrolayout inspect|render` on IHP
+    SRAM `.gds`/`.gds.gz`, a sky130 `.mag`, truncated files and a 1.1 GB gzip bomb; four `lagent`
+    web runs (load, layer drawer, depth, grid, box zoom, ruler, selection, Esc, pinch, 390 px).
+  - Not yet verified live: FerroSchem desktop and the standalone `ferrolayout` GUI (by Loki), and
+    Cells/Layers exclusivity on a phone width.
 - **Compact helper blocks (issue #15, 2026-12-20, branch `feat/compact-helper-symbols`):**
   View > Compact Helper Blocks draws pinless `netlist_commands` blocks such as
   `sky130_fd_pr/corner.sym` as a small frame around their text. Display only: badges are built
@@ -59,6 +134,21 @@ All core architecture milestones (`M0`–`M11B`) and pre-release UI/simulation p
   - Deprecated Teaching Phases in [`AGENTS.md`](../AGENTS.md)/[`CLAUDE.md`](../CLAUDE.md), switched launch to `Home -> Start` + blank `Untitled.fsch`, enhanced Empty Canvas Quick-Start overlay (with `Open examples`), cleared Script Console default drafts, and added `prefs.startup.view`.
 
 ## Immediate Next Slices
+00. **FerroLayout split:** after Loki's desktop pass of the visual track (modes, focus, Net,
+    Gates, Section) and approval, follow Step 3 of the handover
+    (commit Phase 1, create `ferro-eda/ferrolayout`, tag `v0.1.0`, switch FerroSchem to git-tag
+    dependencies per [`plan/ferrowave-split.md`](./ferrowave-split.md)). Follow-ups: stippled
+    SVG/PNG export, `.lyp` `transparent`/`width`/`marked`.
+    **Fixed 2026-12-20, blocks vanishing on zoom:** a full display list (80k items) dropped whole
+    blocks a depth-first walk had not reached. `build_display` now opens the biggest cell copies
+    first and outlines what a limit left out (`CellBox`, up to `max_items/4`), and the widget lists
+    only shown layers. Test: `a_full_list_keeps_big_blocks_and_outlines_what_it_left_out`.
+    **Backlog, issue #23 (flaky, seen once 2026-12-20):** the macOS file dialog ignored all mouse
+    clicks once (Open Layout); the app was idle, not blocked. Probable cause: since the #22 fix
+    every dialog is *started* on the `file-dialog` worker, so rfd's AppKit window lookups run off the
+    main thread. An explicit `set_parent` does not fix that (still off-thread, adds an rfd
+    `expect`). Proposed fix: call `AsyncFileDialog::pick_*()` on the main thread and only await the
+    `Send` future on the worker; a separate change to `platform_io` + `deferred_dialogs`.
 0. **Close the fixed issues** (#8, #9-#15, #17-#22) once `feat/compact-helper-symbols` is merged.
 1. **Dec 19–20 — 5-Machine Hardware & Toolchain Setup Pass:** Run local end-to-end builds, `ngspice`/PDK detection, and desktop QA across macOS ARM, Windows ARM64 (VM), Windows x86_64, Ubuntu x86_64, and Ubuntu ARM64 (Raspberry Pi), capturing setup guides for `ferro-eda/docs.ferroeda.org`.
 2. **Repo Organization (`books/` & `docs/`):** Extract `books/` into its own repository in the org and run the separate consolidation/pruning pass on `docs/`.

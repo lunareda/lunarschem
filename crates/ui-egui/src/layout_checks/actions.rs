@@ -13,8 +13,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use ferroschem_engine::{EngineError, VerifyDone, VerifyRun};
 use ferroschem_verify::{ToolHost, VerifyError};
 
-use crate::app::FerroSchemUi;
 use crate::app::tabs::PlatformRequest;
+use crate::app::{AppView, FerroSchemUi};
 use crate::components::panel::PanelId;
 use crate::layout_checks::state::{
     CheckFailure, CheckPage, CheckStatus, LayoutTool, read_drc, read_lvs, read_pex,
@@ -249,6 +249,8 @@ impl FerroSchemUi {
         match self.session.execute("layout.load", &params) {
             Ok(_) => {
                 path.clone_into(&mut self.layout_checks.layout_path);
+                let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+                self.record_recent(path, name);
                 self.show_loaded_layout();
             }
             Err(e) => self.report_error(format!("Could not open the layout: {e}")),
@@ -258,6 +260,7 @@ impl FerroSchemUi {
     /// Load a GDSII file's bytes (a browser has no path) and show it in the Layout panel.
     pub fn open_layout_bytes(&mut self, name: &str, bytes: &[u8]) {
         let lower = name.to_ascii_lowercase();
+        let lower = lower.strip_suffix(".gz").unwrap_or(&lower);
         if !(lower.ends_with(".gds") || lower.ends_with(".gds2") || lower.ends_with(".gdsii")) {
             self.report_error(
                 "In the browser only GDSII (.gds) layouts open: a .mag file needs the PDK's \
@@ -278,6 +281,8 @@ impl FerroSchemUi {
     fn show_loaded_layout(&mut self) {
         self.layout_checks.view.reset();
         self.layout_checks.view_cell.clear();
+        // Opened from the Start page: show it.
+        self.view = AppView::Workspace;
         self.open_panel(PanelId::Layout);
     }
 

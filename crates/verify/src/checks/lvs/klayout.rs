@@ -48,6 +48,7 @@ pub fn run_klayout_lvs(
     schematic: SchematicNetlist<'_>,
     options: &LvsOptions,
 ) -> Result<LvsReport, VerifyError> {
+    source.require_uncompressed()?;
     if source.format != LayoutFormat::Gds {
         return Err(VerifyError::Invalid(
             "the KLayout decks compare GDSII files; use Netgen for a .mag layout".to_owned(),
