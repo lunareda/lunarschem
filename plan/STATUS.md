@@ -25,6 +25,25 @@
 All core architecture milestones (`M0`–`M11B`) and pre-release UI/simulation polish through `fe8c1c9` are complete on `main`. See [`plan/archive/STATUS-history.md`](./archive/STATUS-history.md) and [`plan/adr/`](./adr/) (`ADR 0001`–`ADR 0032`).
 
 ## Last Completed Slice
+- **One property-row layout and confirmed removal (2026-12-20, uncommitted on `main`):**
+  New component `components/prop_rows.rs` (`PropRows`) draws `key  value  remove` rows for the
+  Inspector (instances, wires, symbol document, pins, graphics) and the Edit Component dialog.
+  The key column is as wide as the longest key (6-14 characters), every value box shares one
+  x range, values wrap and grow with their text instead of switching to a stacked layout, and below a
+  12-character value column every row stacks the same way. Rows use the whole body width (the
+  panel frame's width is only the room beside the title), every value uses the body font, and
+  trash icons are muted everywhere. Removing asks first ("Remove <key>?" with
+  Remove/Keep under the row); Keep, Esc, a press elsewhere or the rows not being drawn (selection
+  changed) disarm it. Commit rules and control ids are unchanged; new ids
+  `*.prop.remove.<key>`, `*.prop.remove_confirm.<key>`, `*.prop.remove_keep.<key>`. In the
+  dialog, Enter in a one-line value now applies the dialog (it used to insert a line in values
+  over 28 characters). Tests: `components/prop_rows/tests.rs` and the extended
+  `component_popup_edits_resistor_and_commits_single_undo`. Full check and wasm build pass;
+  desktop, web and phone look still to be confirmed by the user.
+  Same change set: the desktop canvas right-click menu no longer opens short and scrolling after
+  a shorter menu (egui lays the shared menu area out inside last frame's size; the scroll area now
+  takes `min_scrolled_height`, as `components::menu::dropdown` already did). Regression test
+  `a_long_canvas_menu_after_a_short_one_shows_every_row` in `tests/headless_ui.rs`.
 - **Compact helper blocks (issue #15, 2026-12-20, branch `feat/compact-helper-symbols`):**
   View > Compact Helper Blocks draws pinless `netlist_commands` blocks such as
   `sky130_fd_pr/corner.sym` as a small frame around their text. Display only: badges are built

@@ -394,7 +394,6 @@ pub(crate) fn show_symbol_overview_inspector(
         layout,
         json!({ "kind": "document" }),
         &prop_pairs,
-        ui.available_width(),
     );
 }
 
@@ -593,7 +592,6 @@ pub(crate) fn show_selected_pin_inspector(
         layout,
         json!({ "kind": "pin", "index": idx }),
         &prop_pairs,
-        ui.available_width(),
     );
 }
 
@@ -750,7 +748,6 @@ pub(crate) fn show_selected_graphic_inspector(
         layout,
         json!({ "kind": target_kind, "index": idx }),
         &prop_pairs,
-        ui.available_width(),
     );
     true
 }
