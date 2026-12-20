@@ -103,15 +103,19 @@ Schematic: `char/char_qg.fsch`
 | `nfet_g5v0d10v5` | `tt` / `27°C` | `10` | `0.795` | `0.607` | `164.7` | `1647` | *(pending 1C)* |
 | `nfet_g5v0d10v5` | `ff` / `-40°C` | `10` | `0.790` | `0.840` | `119.0` | `1190` | *(pending 1C)* |
 | `nfet_g5v0d10v5` | `ss` / `125°C` | `10` | `0.770` | `0.391` | `256.1` | `2561` | *(pending 1C)* |
-| `pfet_g5v0d10v5` | `tt` / `27°C` | | | | | | |
-| `pfet_g5v0d10v5` | `ff` / `-40°C` | | | | | | |
-| `pfet_g5v0d10v5` | `ss` / `125°C` | | | | | | |
+| `pfet_g5v0d10v5` | `tt` / `27°C` | `10` | `1.038` | `0.211` | `474.0` | `4740` | *(pending 1C)* |
+| `pfet_g5v0d10v5` | `ff` / `-40°C` | `10` | `1.051` | `0.293` | `341.7` | `3417` | *(pending 1C)* |
+| `pfet_g5v0d10v5` | `ss` / `125°C` | `10` | `0.980` | `0.145` | `691.0` | `6910` | *(pending 1C)* |
+
+> *Notes:* `V_th` is `|V_th|` at `I_D = 20 µA`, `V_SD = 5.0 V`. `I_D(5V, 5V)` for `pfet_g5v0d10v5`:
+> `3.568 mA` (`tt`/`27°C`), `4.289 mA` (`ff`/`-40°C`), `2.847 mA` (`ss`/`125°C`).
+> `R_on` (`|V_DS| = 0.1 V`) values pre-checked in `ngspice` — confirm on your `1B` sweep plot.
 
 ### Derived Power-Stage Width Estimates (Target `I_LOAD = 0.5 A`)
 
 - Target `R_on,HS` (`pfet_g5v0d10v5`): `______ mΩ` → `W_total,HS = ______ mm` (e.g. `m × nf × W_finger`)
 - Target `R_on,LS` (`nfet_g5v0d10v5`): `______ mΩ` → `W_total,LS = ______ mm`
-- Mobility / `R_on` ratio (`R_on·W_p / R_on·W_n`): `______`
+- Mobility / `R_on` ratio (`R_on·W_p / R_on·W_n`): **`2.88×`** (`tt`/`27°C`), **`2.87×`** (`ff`/`-40°C`), **`2.70×`** (`ss`/`125°C`)
 
 ### `01v8` (1.8 V Core Logic Reference, `L = 0.15 µm`, `T = 27°C`)
 
