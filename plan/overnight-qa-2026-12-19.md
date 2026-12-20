@@ -1,7 +1,7 @@
 # Overnight QA, 2026-12-19/20: desktop test issues and a SKY130 design flow
 
-Branch `fix/desktop-test-issues` (pushed). GitHub issues were left open, and none were filed:
-close them once this branch is reviewed and merged.
+Done on branch `fix/desktop-test-issues`, merged to `main` on 2026-12-20 and deleted. GitHub
+issues were left open, and none were filed.
 
 ## Issues fixed (one commit each, all checks green)
 
@@ -17,9 +17,10 @@ close them once this branch is reviewed and merged.
 | #12 hide parameter labels | 7056f46 | View > Parameter Labels; right-click > Hide Texts writes xschem's `hide_texts=true` |
 | #8 Dock icon too large | e4d5c6f | macOS icons drawn on the 824/1024 grid (`icon-macos-256.png`, `.icns`) |
 
-## Fixed in FerroWave, not committed (needs approval)
+## Fixed in FerroWave (shipped as `v0.4.1`)
 
-`ferro-eda/ferrowave`, local branch `fix/desktop-test-issues` from `v0.4.0`, uncommitted:
+`ferro-eda/ferrowave`, committed to its `main` and tagged `v0.4.1` on 2026-12-20; FerroSchem's
+five `ferrowave*` pins point at that tag:
 
 - #20: the Cursors tab lists every overlaid corner (it read the active plot only).
 - #19: `1/ΔX` is shown only over a time axis (the tab showed a unitless value on DC sweeps).
@@ -27,8 +28,7 @@ close them once this branch is reviewed and merged.
   name on hover; a unit test covers it.
 
 All FerroWave checks pass (fmt, clippy `-D warnings`, tests, layers, ui-components, headers,
-brand-check). To ship: commit there, tag (for example `v0.4.1`), and move FerroSchem's five
-`ferrowave*` pins to the new tag. A desktop binary built against the local checkout (command-line
+brand-check). Before the tag, a desktop binary built against the local checkout (command-line
 `--config patch`, nothing committed) was used for the live checks.
 
 ## Not done
