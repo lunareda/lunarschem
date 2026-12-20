@@ -12,6 +12,14 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **ngspice in every installer (2026-12-20):** the release workflow stages ngspice 47 for every
+  desktop job (no longer best effort) and packs it into the `.dmg`/`.app`, `.msi`, `.deb` and
+  AppImage as well as the portable archives. The native build (`scripts/build-ngspice-native.sh`)
+  now really turns X off (`--without-x`; `--disable-x` was ignored), drops fftw3 and OpenMP so it
+  needs only system libraries, and its `spinit` loads code models from `$FERROSCHEM_NGSPICE_LIB`,
+  which the native run sets with `SPICE_SCRIPTS` for an ngspice moved after its build. Tried on
+  macOS with a moved copy and an XSPICE deck; the installers themselves are proven in the public
+  rehearsal run.
 - **Pre-public cleanup, item E (2026-12-20):** `HISTORY.md` written once from the private history
   (git log, status, ADRs and the learning handbook) and frozen; the handbook (`docs/`),
   `plan/archive/`, the internal QA hand-over prompts and the dated QA and audit reports removed; `AGENTS.md` is the one agent

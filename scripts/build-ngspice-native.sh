@@ -67,10 +67,23 @@ cd "${OBJ_DIR}"
   --disable-debug \
   --enable-xspice \
   --enable-cider \
-  --disable-x \
-  --with-readline=no
+  --without-x \
+  --with-readline=no \
+  --with-fftw3=no \
+  --disable-openmp
 
 make -j"${JOBS}"
 make install
+
+# The bundle is moved after the build, so spinit may not name the build folder: it loads the
+# code models from $FERROSCHEM_NGSPICE_LIB, which FerroSchem sets when it runs this ngspice
+# (ngspice reads an unknown $variable from the environment). fftw3 and OpenMP stay off so the
+# binary needs only the system C library on the user's machine.
+SPINIT="${STAGE_DIR}/share/ngspice/scripts/spinit"
+STAGE_LIB="${STAGE_DIR}/lib/ngspice" perl -pi -e 's/\Q$ENV{STAGE_LIB}\E/\$FERROSCHEM_NGSPICE_LIB/g' "${SPINIT}"
+if grep -q "${STAGE_DIR}" "${SPINIT}"; then
+  echo "error: ${SPINIT} still names the build folder" >&2
+  exit 1
+fi
 
 echo "Staged native ngspice-${NGSPICE_VERSION} at ${STAGE_DIR}"

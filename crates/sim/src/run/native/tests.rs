@@ -195,3 +195,26 @@ fn default_backend_resolves_ngspice_when_a_run_starts() {
     let pinned = NativeNgspiceBackend::with_binary("/opt/x/ngspice");
     assert_eq!(pinned.program(), PathBuf::from("/opt/x/ngspice"));
 }
+
+/// The ngspice bundled with an installer was moved after its build; it finds its scripts and
+/// code models only through the environment the run gives it.
+#[test]
+fn moved_ngspice_gets_its_scripts_and_code_models() -> Result<(), Box<dyn std::error::Error>> {
+    let root = TempRunDir::create()?;
+    let scripts = root.path().join("share/ngspice/scripts");
+    fs::create_dir_all(&scripts)?;
+    fs::write(
+        scripts.join("spinit"),
+        "codemodel $FERROSCHEM_NGSPICE_LIB/analog.cm\n",
+    )?;
+    let env = bundle_env(&root.path().join("bin/ngspice"));
+    assert_eq!(
+        env,
+        vec![
+            ("SPICE_SCRIPTS", scripts),
+            ("FERROSCHEM_NGSPICE_LIB", root.path().join("lib/ngspice")),
+        ]
+    );
+    assert!(bundle_env(Path::new("ngspice")).is_empty());
+    Ok(())
+}

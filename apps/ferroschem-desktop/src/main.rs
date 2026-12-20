@@ -169,8 +169,11 @@ fn register_bundled_tools() {
     let Some(exe_dir) = exe.parent() else {
         return;
     };
+    // The .app bundle, the .deb and AppImage (`usr/lib/<binary>/`), and the .msi and the
+    // portable archives (next to the program).
     let candidates = [
         exe_dir.join("../Resources/ngspice"),
+        exe_dir.join("../lib/ferroschem-desktop/ngspice"),
         exe_dir.join("../share/ferroschem/ngspice"),
         exe_dir.join("ngspice"),
     ];

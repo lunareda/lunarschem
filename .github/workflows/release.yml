@@ -116,9 +116,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libgtk-3-dev libxkbcommon-dev libfuse2 file bison flex autoconf automake libtool
 
-      - name: Stage bundled ngspice 47 (best effort)
-        id: bundle_ngspice
-        continue-on-error: true
+      # Every installer and archive carries ngspice 47, so a fresh install simulates without a
+      # separate ngspice. Windows takes the official build (x64; Windows on ARM runs it
+      # emulated); macOS and Linux build it (scripts/build-ngspice-native.sh).
+      - name: Stage bundled ngspice 47
         run: |
           mkdir -p dist/ngspice
           if [ "${{ runner.os }}" = "Windows" ]; then
@@ -134,6 +135,10 @@ jobs:
           else
             OUT_DIR=target/ngspice-native bash scripts/build-ngspice-native.sh
             cp -R target/ngspice-native/stage/* dist/ngspice/
+          fi
+          if [ ! -f dist/ngspice/bin/ngspice ] && [ ! -f dist/ngspice/bin/ngspice_con.exe ]; then
+            echo "::error::ngspice was not staged"
+            exit 1
           fi
 
       - uses: actions/cache@v4
@@ -168,11 +173,16 @@ jobs:
             "https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-$arch"
           chmod 755 "$tools/AppRun-$arch"
 
+      # The staged ngspice goes in as a resource: Contents/Resources/ngspice in the .app,
+      # next to the program for the .msi, usr/lib/ferroschem-desktop/ngspice in the .deb and
+      # AppImage. Added here, not in Cargo.toml, so packaging without it still works locally.
       - name: Installers
         if: matrix.formats != ''
-        run: >
-          cargo packager --release --target ${{ matrix.target }}
-          -p ferroschem-desktop --formats ${{ matrix.formats }} --out-dir "$GITHUB_WORKSPACE/dist/packages"
+        run: |
+          perl -0pi -e 's/^\[package\.metadata\.packager\.macos\]/resources = [{ src = "..\/..\/dist\/ngspice", target = "ngspice" }]\n\n$&/m' apps/ferroschem-desktop/Cargo.toml
+          grep -q '^resources = ' apps/ferroschem-desktop/Cargo.toml
+          cargo packager --release --target ${{ matrix.target }} \
+            -p ferroschem-desktop --formats ${{ matrix.formats }} --out-dir "$GITHUB_WORKSPACE/dist/packages"
 
       - name: Portable archive
         run: |
@@ -181,10 +191,8 @@ jobs:
           bin=target/${{ matrix.target }}/release
           mkdir -p "dist/$name" dist/upload
           cp LICENSE NOTICE README.md "dist/$name/"
-          if [ -d dist/ngspice/bin ]; then
-            mkdir -p "dist/$name/ngspice"
-            cp -R dist/ngspice/* "dist/$name/ngspice/"
-          fi
+          mkdir -p "dist/$name/ngspice"
+          cp -R dist/ngspice/* "dist/$name/ngspice/"
           if [ "${{ runner.os }}" = "Windows" ]; then
             cp "$bin/ferroschem-desktop.exe" "$bin/ferroschem-cli.exe" "dist/$name/"
             (cd dist && 7z a -tzip "upload/$name.zip" "$name" > /dev/null)
