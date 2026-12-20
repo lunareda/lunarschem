@@ -51,6 +51,7 @@ fn generates_hierarchical_verilog_1995_and_2001_with_split_files() -> Result<(),
         raw_text: None,
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     });
     let mut p_out = Properties::default();
     p_out.set("name", "p2");
@@ -64,6 +65,7 @@ fn generates_hierarchical_verilog_1995_and_2001_with_split_files() -> Result<(),
         raw_text: None,
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     });
     let mut x1 = Properties::default();
     x1.set("name", "U[1:0]");
@@ -77,6 +79,7 @@ fn generates_hierarchical_verilog_1995_and_2001_with_split_files() -> Result<(),
         raw_text: None,
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     });
 
     let v95 = generate_verilog(
@@ -152,6 +155,7 @@ fn respects_verilog_sym_def_ignore_short_and_cycle_detection() -> Result<(), Net
         raw_text: None,
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     });
     let mut p_skip = Properties::default();
     p_skip.set("name", "XSKIP");
@@ -164,6 +168,7 @@ fn respects_verilog_sym_def_ignore_short_and_cycle_detection() -> Result<(), Net
         raw_text: None,
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     });
     let mut wa = Properties::default();
     wa.set("lab", "sig_a");
@@ -196,6 +201,7 @@ fn respects_verilog_sym_def_ignore_short_and_cycle_detection() -> Result<(), Net
         raw_text: None,
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     });
     lib.insert_schematic("cyc.sch", cyc_sch);
 
@@ -211,6 +217,7 @@ fn respects_verilog_sym_def_ignore_short_and_cycle_detection() -> Result<(), Net
         raw_text: None,
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     });
     let Err(err) = generate_verilog(&top_cyc, &lib, &VerilogOptions::default()) else {
         return Err(NetlistError::Unsupported("expected cycle error".to_owned()));
@@ -236,6 +243,7 @@ fn respects_verilog_sym_def_ignore_short_and_cycle_detection() -> Result<(), Net
         raw_text: None,
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     });
     let mut cyc_b = Schematic::default();
     let mut pa = Properties::new();
@@ -249,6 +257,7 @@ fn respects_verilog_sym_def_ignore_short_and_cycle_detection() -> Result<(), Net
         raw_text: None,
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     });
     cyc_lib.insert_schematic("cyc_a.sch", cyc_a.clone());
     cyc_lib.insert_schematic("cyc_b.sch", cyc_b);
@@ -293,6 +302,7 @@ fn an_open_bus_pin_gets_a_plain_wire_declaration() -> Result<(), NetlistError> {
         raw_text: None,
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     });
 
     let out = generate_verilog(

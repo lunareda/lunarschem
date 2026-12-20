@@ -886,6 +886,7 @@ mod tests {
                 raw_text: None,
                 embedded_symbol: Some(symbol),
                 label_offsets: std::collections::BTreeMap::new(),
+                hidden_labels: std::collections::BTreeSet::new(),
             }
         };
         let resolver = ferroschem_core::EmptyResolver;

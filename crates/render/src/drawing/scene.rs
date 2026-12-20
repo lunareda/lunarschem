@@ -2,7 +2,7 @@
 //! UI-agnostic 2D display list ([`Scene2d`], [`DrawItem`]) built from
 //! [`ferroschem_core`] documents and a [`LayerPalette`].
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -136,6 +136,7 @@ impl Scene2d {
             None,
             "",
             None,
+            None,
             &mut items,
         );
         if opts.show_pins {
@@ -220,6 +221,7 @@ impl Scene2d {
             schematic_name,
             hier_path,
             None,
+            None,
             &mut items,
         );
 
@@ -244,6 +246,7 @@ impl Scene2d {
                         schematic_name,
                         hier_path,
                         (!inst.label_offsets.is_empty()).then_some(&inst.label_offsets),
+                        (!inst.hidden_labels.is_empty()).then_some(&inst.hidden_labels),
                         &mut items,
                     );
                     if opts.show_pins {
@@ -393,6 +396,7 @@ fn emit_graphics<'e>(
     schematic_name: Option<&str>,
     hier_path: &str,
     label_offsets: Option<&BTreeMap<usize, Point>>,
+    hidden_labels: Option<&BTreeSet<usize>>,
     items: &mut Vec<DrawItem>,
 ) {
     for line in &graphics.lines {
@@ -474,6 +478,7 @@ fn emit_graphics<'e>(
         if !opts.show_hidden_text
             && (text_is_hidden(&text.props, instantiated)
                 || instance_texts_hidden
+                || hidden_labels.is_some_and(|h| h.contains(&text_idx))
                 || (!opts.show_param_labels
                     && template_ctx.is_some()
                     && !wire_text
@@ -536,6 +541,46 @@ pub struct InstanceLabelBox {
     pub font_size: f64,
 }
 
+/// Summary of one expandable symbol text for a placed [`Instance`], including hidden state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstanceLabelInfo {
+    pub text_idx: usize,
+    pub template: String,
+    pub content: String,
+    pub hidden: bool,
+    pub is_param: bool,
+}
+
+/// List every symbol text that belongs to a placed [`Instance`] (excluding symbol-level hidden
+/// texts and empty expansions) so UI controls can toggle individual labels.
+#[must_use]
+pub fn instance_label_info(
+    inst: &ferroschem_core::Instance,
+    sym: &Symbol,
+    schematic_name: Option<&str>,
+    hier_path: &str,
+) -> Vec<InstanceLabelInfo> {
+    let template_ctx = TemplateContext::new(inst, sym, schematic_name, hier_path);
+    let mut out = Vec::new();
+    for (text_idx, text) in sym.graphics.texts.iter().enumerate() {
+        if text_is_hidden(&text.props, true) {
+            continue;
+        }
+        let content = crate::template::expand_template(&text.text, &template_ctx);
+        if content.trim().is_empty() {
+            continue;
+        }
+        out.push(InstanceLabelInfo {
+            text_idx,
+            template: text.text.clone(),
+            content,
+            hidden: inst.hidden_labels.contains(&text_idx),
+            is_param: is_parameter_text(&text.text),
+        });
+    }
+    out
+}
+
 /// Compute world-space hit boxes and orientations for every visible label of `inst` / `sym`.
 #[must_use]
 pub fn instance_label_boxes(
@@ -544,11 +589,14 @@ pub fn instance_label_boxes(
     schematic_name: Option<&str>,
     hier_path: &str,
 ) -> Vec<InstanceLabelBox> {
+    if inst.props.get("hide_texts").is_some_and(prop_is_true) {
+        return Vec::new();
+    }
     let xform = Transform2d::new(inst.pos, inst.rot, inst.flip);
     let template_ctx = TemplateContext::new(inst, sym, schematic_name, hier_path);
     let mut out = Vec::new();
     for (text_idx, text) in sym.graphics.texts.iter().enumerate() {
-        if text_is_hidden(&text.props, true) {
+        if text_is_hidden(&text.props, true) || inst.hidden_labels.contains(&text_idx) {
             continue;
         }
         let content = crate::template::expand_template(&text.text, &template_ctx);

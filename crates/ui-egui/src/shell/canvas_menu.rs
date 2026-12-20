@@ -32,6 +32,10 @@ enum Entry {
     EditSymbol,
     DragWithWires,
     ResetLabels(usize, Option<usize>),
+    /// Hide one individual symbol label on a placed component (issue #12).
+    HideLabel(usize, usize),
+    /// Restore all individually hidden symbol labels on a placed component (issue #12).
+    ShowHiddenLabels(usize, usize),
     /// Hide or show all texts of one component with xschem's `hide_texts` (issue #12).
     ToggleTexts(usize, bool),
     SelectParentInstance(usize),
@@ -55,12 +59,14 @@ fn build_entries(ui_state: &FerroSchemUi, target: CanvasMenuTarget) -> (Vec<Entr
             let mut is_source = false;
             let mut is_directive = false;
             let mut has_offsets = false;
+            let mut hidden_label_count = 0usize;
             let mut drillable = false;
             let mut texts_hidden = false;
             if let Document::Schematic(sch) = &ui_state.session.document
                 && let Some(inst) = sch.instances.get(idx)
             {
                 has_offsets = !inst.label_offsets.is_empty();
+                hidden_label_count = inst.hidden_labels.len();
                 texts_hidden = inst
                     .props
                     .get("hide_texts")
@@ -95,6 +101,9 @@ fn build_entries(ui_state: &FerroSchemUi, target: CanvasMenuTarget) -> (Vec<Entr
             if has_offsets {
                 entries.push(Entry::ResetLabels(idx, None));
             }
+            if hidden_label_count > 0 {
+                entries.push(Entry::ShowHiddenLabels(idx, hidden_label_count));
+            }
             entries.push(Entry::ToggleTexts(idx, texts_hidden));
             entries.push(Entry::Separator);
 
@@ -112,6 +121,7 @@ fn build_entries(ui_state: &FerroSchemUi, target: CanvasMenuTarget) -> (Vec<Entr
         }
         CanvasMenuTarget::InstanceLabel(inst_idx, lbl_idx) => {
             entries.push(Entry::Properties);
+            entries.push(Entry::HideLabel(inst_idx, lbl_idx));
             entries.push(Entry::ResetLabels(inst_idx, Some(lbl_idx)));
             entries.push(Entry::SelectParentInstance(inst_idx));
             (entries, "Component Label")
@@ -237,6 +247,16 @@ pub(crate) fn show_canvas_menu(
                     },
                     true,
                     "canvas_menu.reset_labels".to_owned(),
+                ),
+                Entry::HideLabel(_, _) => (
+                    "Hide This Label".into(),
+                    true,
+                    "canvas_menu.hide_label".to_owned(),
+                ),
+                Entry::ShowHiddenLabels(_, count) => (
+                    format!("Show Hidden Labels ({count})").into(),
+                    true,
+                    "canvas_menu.show_hidden_labels".to_owned(),
                 ),
                 Entry::ToggleTexts(_, hidden) => (
                     if hidden {
@@ -379,6 +399,12 @@ pub(crate) fn show_canvas_menu(
             }
             Entry::ResetLabels(inst_idx, lbl_opt) => {
                 ui_state.reset_instance_labels(inst_idx, lbl_opt);
+            }
+            Entry::HideLabel(inst_idx, lbl_idx) => {
+                ui_state.set_instance_label_visibility(inst_idx, &[lbl_idx], false);
+            }
+            Entry::ShowHiddenLabels(inst_idx, _) => {
+                ui_state.show_all_instance_labels(inst_idx);
             }
             Entry::ToggleTexts(idx, hidden) => {
                 let target = serde_json::json!({ "kind": "instance", "index": idx });

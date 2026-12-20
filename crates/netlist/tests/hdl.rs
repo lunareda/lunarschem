@@ -94,6 +94,7 @@ fn collects_internal_verilog_signals_and_skips_ports() -> Result<(), NetlistErro
         raw_text: None,
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     });
 
     let mut reg_lab = PropsBuilder::new()
@@ -109,6 +110,7 @@ fn collects_internal_verilog_signals_and_skips_ports() -> Result<(), NetlistErro
         raw_text: None,
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     });
     sch.wires.push(Wire {
         a: Point::new(40.0, 0.0),
@@ -147,6 +149,7 @@ fn collects_internal_verilog_signals_and_skips_ports() -> Result<(), NetlistErro
         raw_text: None,
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     });
     sch2.instances.push(Instance {
         symbol: "noconn.sym".into(),
@@ -157,6 +160,7 @@ fn collects_internal_verilog_signals_and_skips_ports() -> Result<(), NetlistErro
         raw_text: None,
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     });
     let g2 = ferroschem_netlist::extract_connectivity(&sch2, &lib)?;
     let (decls2, _) = collect_verilog_signals(&g2, &sch2, &lib);

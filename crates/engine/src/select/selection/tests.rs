@@ -118,6 +118,7 @@ fn rejects_invalid_selection_indices_modes_and_coords() -> Result<(), EngineErro
         raw_text: None,
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     });
     sel.sanitize(&Document::Schematic(sch));
     assert_eq!(sel.wires, [0].into_iter().collect());

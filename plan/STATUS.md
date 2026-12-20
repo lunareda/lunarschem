@@ -25,6 +25,13 @@
 All core architecture milestones (`M0`–`M11B`) and pre-release UI/simulation polish through `fe8c1c9` are complete on `main`. See [`plan/archive/STATUS-history.md`](./archive/STATUS-history.md) and [`plan/adr/`](./adr/) (`ADR 0001`–`ADR 0032`).
 
 ## Last Completed Slice
+- **Per-label / per-parameter visibility for placed instances (issue #12, 2026-12-20):**
+  - Added `Instance.hidden_labels: BTreeSet<usize>` in `crates/core` with native `.fsch` `(hidden_label <idx>)` round-tripping in `crates/format` (never alters properties or netlists).
+  - Filtered `hidden_labels` in `Scene2d` rendering and `instance_label_boxes` hit-testing (`show_hidden_text` still reveals them), and added `instance_label_info` in `crates/render`.
+  - Added `sch.instance.set_label_visibility` command (single/batch/restore-all, grouped undo step, input validation) in `crates/engine`.
+  - Added foldable **`Visible Labels`** checkbox section (with `Hide Params` and `Show All`) in `crates/ui-egui/src/inspector/labels.rs`, plus **`Hide This Label`** on label context menu and **`Show Hidden Labels (N)`** on component context menu (desktop & phone sheets).
+  - Extended `crates/format/tests/native_writer.rs` and added tests in `crates/engine/src/editing/edit_instance/tests.rs` and `crates/render/tests/scene.rs`.
+  - Verified: `cargo fmt --check`, `cargo clippy --workspace --all-targets`, affected crate tests + doc-tests (`core`, `format`, `render`, `engine`, `ui-egui`), loopback CLI/desktop tests, `cargo xtask layers`, `cargo xtask brand-check`, `cargo xtask ui-components`, and live desktop verification by user.
 - **Overnight desktop-issue pass and SKY130 flow test (2026-12-19/20, merged to `main`):**
   fixed #22, #9/#10/#13, #14, #17, #11, #21, #19, #12, #8, plus three bugs the flow found (corners
   without a model section, `exec --new` ignoring workspace libraries, KLayout LVS with differently

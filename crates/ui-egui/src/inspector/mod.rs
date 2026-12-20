@@ -4,6 +4,7 @@
 
 pub(crate) mod behavioral;
 pub(crate) mod component_dialog;
+pub(crate) mod labels;
 pub(crate) mod source;
 pub(crate) mod source_dialog;
 pub(crate) mod symbol;
@@ -114,12 +115,27 @@ fn show_inspector_body(
                     .iter()
                     .map(|(k, v)| (k.to_owned(), v.to_owned()))
                     .collect();
-                let (probe_actions, is_vsource, is_isource, is_directive, uses_generic_model) = {
+                let (
+                    probe_actions,
+                    is_vsource,
+                    is_isource,
+                    is_directive,
+                    uses_generic_model,
+                    label_entries,
+                    all_texts_hidden,
+                ) = {
                     let resolver = ui_state.session.resolver();
                     let sym = inst
                         .embedded_symbol
                         .as_ref()
                         .or_else(|| resolver.resolve_symbol(&inst.symbol));
+                    let label_entries = sym
+                        .map(|s| ferroschem_render::instance_label_info(inst, s, None, ""))
+                        .unwrap_or_default();
+                    let all_texts_hidden = inst
+                        .props
+                        .get("hide_texts")
+                        .is_some_and(|v| v.trim().eq_ignore_ascii_case("true") || v.trim() == "1");
                     let src_kind = crate::sim::analysis::is_source_instance(inst, &resolver);
                     let is_vsource = src_kind == Some(false);
                     let is_isource = src_kind == Some(true);
@@ -167,6 +183,8 @@ fn show_inspector_body(
                         is_isource,
                         is_directive,
                         uses_generic_model,
+                        label_entries,
+                        all_texts_hidden,
                     )
                 };
 
@@ -347,6 +365,15 @@ fn show_inspector_body(
                     idx,
                     &symbol,
                     &prop_pairs,
+                );
+                crate::inspector::labels::show_instance_labels_section(
+                    ui_state,
+                    ui,
+                    theme,
+                    layout,
+                    idx,
+                    &label_entries,
+                    all_texts_hidden,
                 );
                 show_editable_properties(
                     ui_state,

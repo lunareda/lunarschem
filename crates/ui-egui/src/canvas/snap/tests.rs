@@ -23,6 +23,7 @@ fn hit_test_selects_instances_and_wires() {
         raw_text: None,
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     });
     let doc = Document::Schematic(sch);
     assert_eq!(
@@ -56,6 +57,7 @@ fn hit_test_prioritizes_small_wire_near_component_pin() {
         raw_text: None,
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     });
     let doc = Document::Schematic(sch);
     assert_eq!(
@@ -91,6 +93,7 @@ fn wire_snap_prioritizes_pin_over_coarse_grid_and_projects_t_junctions() {
         raw_text: None,
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     });
     sch.wires.push(Wire {
         a: Point::new(0.0, 0.0),
@@ -173,6 +176,7 @@ fn indexed_hit_test_and_wire_snap_match_linear_reference_across_grid_and_200_ins
         raw_text: None,
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     });
     sch.instances.push(Instance {
         symbol: "devices/res.sym".to_owned(),
@@ -183,6 +187,7 @@ fn indexed_hit_test_and_wire_snap_match_linear_reference_across_grid_and_200_ins
         raw_text: None,
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     });
 
     // Wires forming a T-junction at (90, 20) and an abutting pin wire at (40, 20)
@@ -312,6 +317,7 @@ fn indexed_hit_test_and_wire_snap_match_linear_reference_across_grid_and_200_ins
             raw_text: None,
             embedded_symbol: None,
             label_offsets: Default::default(),
+            hidden_labels: Default::default(),
         });
         large_sch.wires.push(Wire {
             a: Point::new(x, y - 40.0),

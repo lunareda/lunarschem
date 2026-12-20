@@ -158,3 +158,58 @@ fn moves_and_resets_component_labels_with_d4_inverse_and_undo() -> Result<(), En
     );
     Ok(())
 }
+
+#[test]
+fn hides_and_restores_individual_component_labels_with_undo() -> Result<(), EngineError> {
+    let mut s = session_with_resistor()?;
+    s.execute(
+        "sch.instance.place",
+        &json!({ "symbol": "devices/res.sym", "pos": [100.0, 100.0] }),
+    )?;
+
+    // Reject missing target indices and `all: true` with `visible: false`.
+    assert!(
+        s.execute(
+            "sch.instance.set_label_visibility",
+            &json!({ "instance": 0, "visible": false }),
+        )
+        .is_err()
+    );
+    assert!(
+        s.execute(
+            "sch.instance.set_label_visibility",
+            &json!({ "instance": 0, "visible": false, "all": true }),
+        )
+        .is_err()
+    );
+
+    let hide = s.execute(
+        "sch.instance.set_label_visibility",
+        &json!({ "instance": 0, "label_indices": [1, 3], "visible": false }),
+    )?;
+    assert_eq!(hide["changed"], json!(2));
+    assert_eq!(hide["hidden_labels"], json!([1, 3]));
+
+    // Undo restores visibility; redo hides again.
+    s.execute("edit.undo", &Value::Null)?;
+    assert!(
+        s.document
+            .as_schematic()
+            .is_some_and(|d| d.instances[0].hidden_labels.is_empty())
+    );
+    s.execute("edit.redo", &Value::Null)?;
+
+    // Re-show one label, then restore all remaining hidden labels.
+    let show_one = s.execute(
+        "sch.instance.set_label_visibility",
+        &json!({ "instance": 0, "label_index": 1, "visible": true }),
+    )?;
+    assert_eq!(show_one["hidden_labels"], json!([3]));
+    let show_all = s.execute(
+        "sch.instance.set_label_visibility",
+        &json!({ "instance": 0, "all": true, "visible": true }),
+    )?;
+    assert_eq!(show_all["changed"], json!(1));
+    assert_eq!(show_all["hidden_labels"], json!([]));
+    Ok(())
+}

@@ -104,6 +104,7 @@ fn emits_vhdl_headers_primitives_and_component_instantiations() -> Result<(), Ne
         raw_text: None,
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     });
     for (y, lab) in [(0.0, "Y_NAND"), (-20.0, "A"), (20.0, "B")] {
         let mut wp = Properties::default();

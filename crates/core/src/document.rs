@@ -2,7 +2,7 @@
 //! Electrical objects ([`Pin`], [`Wire`], [`Instance`]) and top-level documents
 //! ([`Symbol`], [`Schematic`], [`Document`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -144,6 +144,10 @@ pub struct Instance {
     /// allowing users to reposition component labels (`@name`, `@value`, etc.) without mutating the symbol.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub label_offsets: BTreeMap<usize, Point>,
+    /// Optional set of symbol text indices (into `Symbol.graphics.texts`) hidden on this instance
+    /// without altering the underlying property values.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub hidden_labels: BTreeSet<usize>,
 }
 
 impl Instance {

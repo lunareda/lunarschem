@@ -123,6 +123,11 @@ fn round_trips_all_primitives_and_embedded_symbol_in_native_format() -> Result<(
                 m.insert(0, Point::new(15.0, -10.0));
                 m
             },
+            hidden_labels: {
+                let mut s = std::collections::BTreeSet::new();
+                s.insert(2);
+                s
+            },
         }],
         graphics: Graphics::default(),
         props: Properties::new(),

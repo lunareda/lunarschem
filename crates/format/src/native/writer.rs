@@ -221,6 +221,9 @@ fn write_instance(out: &mut String, inst: &Instance) {
             );
         }
     }
+    for &idx in &inst.hidden_labels {
+        let _ = write!(out, " (hidden_label {idx})");
+    }
     if let Some(raw) = &inst.raw_text {
         out.push_str(" (raw ");
         write_quoted(out, raw);

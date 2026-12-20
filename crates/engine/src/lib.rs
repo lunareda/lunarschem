@@ -752,6 +752,9 @@ impl Session {
             "sch.instance.delete" => self.cmd_sch_instance_delete(params),
             "sch.instance.move_label" => self.cmd_sch_instance_move_label(params),
             "sch.instance.reset_labels" => self.cmd_sch_instance_reset_labels(params),
+            "sch.instance.set_label_visibility" => {
+                self.cmd_sch_instance_set_label_visibility(params)
+            }
             "sch.prop.set" => self.cmd_sch_prop_set(params),
             "sch.prop.remove" => self.cmd_sch_prop_remove(params),
             "gfx.line.add" => self.cmd_gfx_line_add(params),

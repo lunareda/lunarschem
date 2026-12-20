@@ -51,6 +51,7 @@ fn make_inst(symbol: &str, pos: Point, pairs: &[(&str, &str)]) -> Instance {
         raw_text: None,
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     }
 }
 

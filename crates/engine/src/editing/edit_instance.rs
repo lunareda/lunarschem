@@ -246,6 +246,7 @@ impl Session {
             raw_text: None,
             embedded_symbol: None,
             label_offsets: Default::default(),
+            hidden_labels: Default::default(),
         });
 
         self.selection.clear();
@@ -639,6 +640,116 @@ impl Session {
         Ok(json!({
             "instance": inst_idx,
             "cleared": cleared,
+            "revision": self.revision(),
+        }))
+    }
+
+    pub(crate) fn cmd_sch_instance_set_label_visibility(
+        &mut self,
+        params: &Value,
+    ) -> Result<Value, EngineError> {
+        let inst_idx = params
+            .get("instance")
+            .and_then(|v| v.as_u64())
+            .and_then(|n| usize::try_from(n).ok())
+            .or_else(|| {
+                (self.selection.instances.len() == 1)
+                    .then(|| self.selection.instances.iter().next().copied())
+                    .flatten()
+            })
+            .ok_or_else(|| {
+                EngineError::InvalidParams(
+                    "missing `instance` index (or single selected instance)".into(),
+                )
+            })?;
+
+        let visible = params
+            .get("visible")
+            .and_then(Value::as_bool)
+            .ok_or_else(|| EngineError::InvalidParams("missing boolean `visible`".into()))?;
+        let apply_all = parse_bool_param(params, "all", false)?;
+
+        let mut target_indices = BTreeSet::new();
+        if let Some(v) = params.get("label_index").filter(|v| !v.is_null()) {
+            let idx = v
+                .as_u64()
+                .filter(|&n| n <= u64::from(u32::MAX))
+                .and_then(|n| usize::try_from(n).ok())
+                .ok_or_else(|| {
+                    EngineError::InvalidParams(
+                        "`label_index` must be a non-negative u32 integer".into(),
+                    )
+                })?;
+            target_indices.insert(idx);
+        }
+        if let Some(arr) = params.get("label_indices").and_then(|v| v.as_array()) {
+            for v in arr {
+                let idx = v
+                    .as_u64()
+                    .filter(|&n| n <= u64::from(u32::MAX))
+                    .and_then(|n| usize::try_from(n).ok())
+                    .ok_or_else(|| {
+                        EngineError::InvalidParams(
+                            "`label_indices` entries must be non-negative u32 integers".into(),
+                        )
+                    })?;
+                target_indices.insert(idx);
+            }
+        }
+        if target_indices.is_empty() && !(apply_all && visible) {
+            return Err(EngineError::InvalidParams(
+                "provide `label_index`, `label_indices`, or `all: true` with `visible: true`"
+                    .into(),
+            ));
+        }
+
+        let sch_mut = self.document.as_schematic_mut().ok_or_else(|| {
+            EngineError::InvalidParams("active document is not a schematic".into())
+        })?;
+        let inst = sch_mut
+            .instances
+            .get_mut(inst_idx)
+            .ok_or_else(|| EngineError::InvalidParams("instance index out of bounds".into()))?;
+
+        let mut changed = 0usize;
+        if apply_all {
+            if visible {
+                changed = inst.hidden_labels.len();
+                inst.hidden_labels.clear();
+            } else {
+                for &idx in &target_indices {
+                    if inst.hidden_labels.insert(idx) {
+                        changed += 1;
+                    }
+                }
+            }
+        } else {
+            for idx in target_indices {
+                let did_change = if visible {
+                    inst.hidden_labels.remove(&idx)
+                } else {
+                    inst.hidden_labels.insert(idx)
+                };
+                if did_change {
+                    changed += 1;
+                }
+            }
+        }
+
+        let hidden_snapshot: Vec<usize> = inst.hidden_labels.iter().copied().collect();
+        if changed > 0 {
+            let label = if visible {
+                "Show component labels"
+            } else {
+                "Hide component labels"
+            };
+            self.commit_edit(label, "sch.instance.set_label_visibility", false, 1);
+        }
+
+        Ok(json!({
+            "instance": inst_idx,
+            "changed": changed,
+            "hidden_labels": hidden_snapshot,
             "revision": self.revision(),
         }))
     }

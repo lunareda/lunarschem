@@ -121,6 +121,7 @@ fn builds_scene_from_schematic_with_embedded_symbol_and_placeholder() {
         raw_text: None,
         embedded_symbol: Some(embedded),
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     });
     let mut ext_props = Properties::default();
     ext_props.set("name", "R1");
@@ -133,6 +134,7 @@ fn builds_scene_from_schematic_with_embedded_symbol_and_placeholder() {
         raw_text: None,
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     });
 
     let palette = LayerPalette::default();
@@ -229,6 +231,7 @@ fn resolves_external_symbols_expands_templates_and_propagates_bounds() {
         raw_text: None,
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     });
     let mut l_props = Properties::default();
     l_props.set("lab", "OUT");
@@ -241,6 +244,7 @@ fn resolves_external_symbols_expands_templates_and_propagates_bounds() {
         raw_text: None,
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     });
 
     let palette = LayerPalette::default();
@@ -344,6 +348,7 @@ fn scene_evaluates_inline_text_and_falls_back_gracefully_on_error() {
         raw_text: None,
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     });
 
     let palette = LayerPalette::default();
@@ -401,6 +406,7 @@ fn instance_label_offsets_transform_under_rotation_and_flip() {
         raw_text: None,
         embedded_symbol: None,
         label_offsets: offsets,
+        hidden_labels: Default::default(),
     });
 
     let scene = Scene2d::from_schematic_with_resolver(
@@ -421,4 +427,87 @@ fn instance_label_offsets_transform_under_rotation_and_flip() {
     assert_eq!(boxes.len(), 1);
     assert!((boxes[0].anchor.x - 95.0).abs() < 1e-6);
     assert!((boxes[0].anchor.y - 170.0).abs() < 1e-6);
+}
+
+#[test]
+fn hidden_labels_hide_only_selected_symbol_texts_and_keep_metadata() {
+    let mut sym = Symbol::default();
+    for (text, y) in [("@name", 0.0), ("@value", 12.0), ("id=@id", 24.0)] {
+        sym.graphics.texts.push(ferroschem_core::Text {
+            text: text.into(),
+            pos: Point::new(10.0, y),
+            rot: Rotation::Deg0,
+            flip: false,
+            xscale: 0.2,
+            yscale: 0.2,
+            layer: LayerRole::Text,
+            props: Properties::default(),
+        });
+    }
+    let mut lib = ferroschem_render::resolver::MemoryLibrary::new();
+    lib.insert_symbol("fet.sym", sym.clone());
+
+    let mut hidden_labels = std::collections::BTreeSet::new();
+    hidden_labels.insert(2);
+    let mut props = Properties::new();
+    props.set("name", "M1");
+    props.set("value", "10u/0.5u");
+    props.set("id", "1.2m");
+
+    let mut sch = Schematic::default();
+    sch.instances.push(Instance {
+        symbol: "fet.sym".into(),
+        pos: Point::new(0.0, 0.0),
+        rot: Rotation::Deg0,
+        flip: false,
+        props,
+        raw_text: None,
+        embedded_symbol: None,
+        label_offsets: Default::default(),
+        hidden_labels,
+    });
+
+    let scene = Scene2d::from_schematic_with_resolver(
+        &sch,
+        &LayerPalette::default(),
+        &SceneOptions::default(),
+        &lib,
+        None,
+        "",
+    );
+    let drawn: Vec<&str> = scene
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            DrawItem::Text { content, .. } => Some(content.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(drawn, vec!["M1", "10u/0.5u"]);
+
+    // Hidden label is excluded from hit boxes, but still returned by `instance_label_info`.
+    let boxes = ferroschem_render::instance_label_boxes(&sch.instances[0], &sym, None, "");
+    assert_eq!(boxes.len(), 2);
+    let info = ferroschem_render::instance_label_info(&sch.instances[0], &sym, None, "");
+    assert_eq!(info.len(), 3);
+    assert!(info[2].hidden);
+    assert!(info[2].is_param);
+    assert!(!info[0].is_param);
+
+    // `show_hidden_text` still reveals it for inspection.
+    let revealed = Scene2d::from_schematic_with_resolver(
+        &sch,
+        &LayerPalette::default(),
+        &SceneOptions {
+            show_hidden_text: true,
+            ..SceneOptions::default()
+        },
+        &lib,
+        None,
+        "",
+    );
+    assert!(revealed.items.iter().any(|i| matches!(
+        i,
+        DrawItem::Text { content, .. } if content == "id=1.2m"
+    )));
 }

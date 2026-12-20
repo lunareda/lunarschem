@@ -60,6 +60,7 @@ fn make_inst(
         raw_text: None,
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     }
 }
 

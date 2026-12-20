@@ -45,6 +45,7 @@ fn resolves_subcircuit_sheet_from_sibling_or_explicit_property() {
         raw_text: None,
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     };
     let resolved = resolve_subcircuit_sheet(&inst_sibling, &lib);
     assert_eq!(resolved.as_ref().map(|t| t.name.as_str()), Some("Q1.sch"));
@@ -64,6 +65,7 @@ fn resolves_subcircuit_sheet_from_sibling_or_explicit_property() {
         raw_text: None,
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     };
     let resolved_explicit = resolve_subcircuit_sheet(&inst_explicit, &lib);
     assert_eq!(
@@ -114,6 +116,7 @@ fn parses_expands_and_resolves_generator_symbol_refs() {
         raw_text: None,
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     };
     let resolved = resolve_instance_symbol(&inst, &lib);
     assert_eq!(resolved.and_then(|s| s.props.get("type")), Some("label"));

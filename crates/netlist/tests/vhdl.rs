@@ -52,6 +52,7 @@ fn generates_hierarchical_vhdl_with_raw_directives_and_split_files() -> Result<(
         raw_text: Some("signal tmp : std_logic_vector(3 downto 0);".into()),
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     });
     inv_sch
         .netlist_blocks
@@ -68,6 +69,7 @@ fn generates_hierarchical_vhdl_with_raw_directives_and_split_files() -> Result<(
         raw_text: Some("library ieee;\nuse ieee.std_logic_1164.all;".into()),
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     });
     let mut p_in = Properties::default();
     p_in.set("name", "p1");
@@ -81,6 +83,7 @@ fn generates_hierarchical_vhdl_with_raw_directives_and_split_files() -> Result<(
         raw_text: None,
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     });
     let mut p_out = Properties::default();
     p_out.set("name", "p2");
@@ -94,6 +97,7 @@ fn generates_hierarchical_vhdl_with_raw_directives_and_split_files() -> Result<(
         raw_text: None,
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     });
     let mut u1 = Properties::default();
     u1.set("name", "U1");
@@ -107,6 +111,7 @@ fn generates_hierarchical_vhdl_with_raw_directives_and_split_files() -> Result<(
         raw_text: None,
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     });
 
     let out = generate_vhdl(
@@ -165,6 +170,7 @@ fn detects_vhdl_subcircuit_cycles() {
         raw_text: None,
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     });
     lib.insert_schematic("cyc.sch", cyc_sch);
 
@@ -180,6 +186,7 @@ fn detects_vhdl_subcircuit_cycles() {
         raw_text: None,
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     });
 
     let err = generate_vhdl(&top, &lib, &VhdlOptions::default());
@@ -204,6 +211,7 @@ fn detects_vhdl_subcircuit_cycles() {
         raw_text: None,
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     });
     let mut cyc_b = Schematic::default();
     let mut pa = Properties::new();
@@ -217,6 +225,7 @@ fn detects_vhdl_subcircuit_cycles() {
         raw_text: None,
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     });
     cyc_lib.insert_schematic("cyc_a.sch", cyc_a.clone());
     cyc_lib.insert_schematic("cyc_b.sch", cyc_b);

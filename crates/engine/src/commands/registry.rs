@@ -195,6 +195,26 @@ fn schematic_catalog() -> Vec<CommandMeta> {
             }),
         },
         CommandMeta {
+            id: "sch.instance.set_label_visibility",
+            label: "Show/Hide Component Labels",
+            category: "edit",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "required": ["visible"],
+                "properties": {
+                    "instance": { "type": "integer", "minimum": 0 },
+                    "label_index": { "type": "integer", "minimum": 0 },
+                    "label_indices": {
+                        "type": "array",
+                        "items": { "type": "integer", "minimum": 0 }
+                    },
+                    "visible": { "type": "boolean" },
+                    "all": { "type": "boolean" }
+                }
+            }),
+        },
+        CommandMeta {
             id: "sch.prop.set",
             label: "Set Property",
             category: "edit",
@@ -2034,6 +2054,7 @@ impl Session {
             | "sch.instance.delete"
             | "sch.instance.move_label"
             | "sch.instance.reset_labels"
+            | "sch.instance.set_label_visibility"
             | "hier.descend" => has_instances,
             "hier.ascend" => !self.hierarchy_stack.is_empty(),
             "net.highlight.clear" => is_schematic && !self.highlighted_nets.is_empty(),

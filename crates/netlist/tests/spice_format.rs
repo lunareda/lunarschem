@@ -99,6 +99,7 @@ fn expands_mos_resistor_savecurrent_pin_tokens_and_spice_ignore() -> Result<(), 
         raw_text: None,
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     });
 
     let mut a_props = Properties::new();
@@ -113,6 +114,7 @@ fn expands_mos_resistor_savecurrent_pin_tokens_and_spice_ignore() -> Result<(), 
         raw_text: None,
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     });
 
     let mut ig_props = Properties::new();
@@ -127,6 +129,7 @@ fn expands_mos_resistor_savecurrent_pin_tokens_and_spice_ignore() -> Result<(), 
         raw_text: None,
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     });
 
     let graph = extract_connectivity(&sch, &lib)?;
@@ -177,6 +180,7 @@ fn expands_vectorized_instance_and_pin_tokens() -> Result<(), NetlistError> {
         raw_text: None,
         embedded_symbol: None,
         label_offsets: Default::default(),
+        hidden_labels: Default::default(),
     });
 
     let graph = extract_connectivity(&sch, &lib)?;
@@ -240,6 +244,7 @@ fn pin_numbers_couplings_and_odd_names_reach_the_netlist() -> Result<(), Netlist
             raw_text: None,
             embedded_symbol: None,
             label_offsets: Default::default(),
+            hidden_labels: Default::default(),
         });
     }
     let text = ferroschem_netlist::generate_spice(
@@ -319,6 +324,7 @@ fn pins_follow_the_included_file_and_simulator_names_survive() -> Result<(), Net
             raw_text: None,
             embedded_symbol: None,
             label_offsets: Default::default(),
+            hidden_labels: Default::default(),
         });
     }
     let options = ferroschem_netlist::SpiceOptions {

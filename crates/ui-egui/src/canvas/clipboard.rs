@@ -367,6 +367,52 @@ impl FerroSchemUi {
         }
     }
 
+    /// Show or hide specific symbol labels on `instance_idx` without altering properties.
+    pub fn set_instance_label_visibility(
+        &mut self,
+        instance_idx: usize,
+        label_indices: &[usize],
+        visible: bool,
+    ) {
+        let params = json!({
+            "instance": instance_idx,
+            "label_indices": label_indices,
+            "visible": visible,
+        });
+        if let Err(err) = self
+            .session
+            .execute("sch.instance.set_label_visibility", &params)
+        {
+            self.report_error(err.to_string());
+        } else {
+            if !visible
+                && let Some((si, li)) = self.selected_label
+                && si == instance_idx
+                && label_indices.contains(&li)
+            {
+                self.selected_label = None;
+            }
+            self.sync_from_revision();
+        }
+    }
+
+    /// Restore all individually hidden symbol labels on `instance_idx`.
+    pub fn show_all_instance_labels(&mut self, instance_idx: usize) {
+        let params = json!({
+            "instance": instance_idx,
+            "all": true,
+            "visible": true,
+        });
+        if let Err(err) = self
+            .session
+            .execute("sch.instance.set_label_visibility", &params)
+        {
+            self.report_error(err.to_string());
+        } else {
+            self.sync_from_revision();
+        }
+    }
+
     /// Rotate active `Place` / `Paste` / `Move` ghost or committed selection by `turns` 90° CW steps.
     pub fn rotate_active_op_or_selection(&mut self, turns: i32) {
         if self.active_tool == ActiveTool::Place {
