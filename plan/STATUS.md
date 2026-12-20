@@ -33,7 +33,9 @@ All core architecture milestones (`M0`–`M11B`) and pre-release UI/simulation p
   `FERROWAVE_READ_TOKEN` (the token needs read access to `ferro-eda/ferrolayout` too). The
   standalone app shows the FerroLayout mark as window icon and in its toolbar; FerroWave `v0.4.2`
   shows its mark in the menu bar and About window. Checked: full check in all three repositories,
-  the standalone app and FerroSchem desktop driven by the local agent.
+  the standalone app on desktop and FerroSchem's layout panel in the web build, both driven by the
+  local agent; FerroSchem desktop against the tag (Start -> recent layout and FerroWave) tried by
+  Loki and fine.
   **Working on both:** put a `[patch."https://github.com/ferro-eda/ferrolayout.git"]` with path
   entries in the parent folder's `.cargo/config.toml`, as for FerroWave.
 - **FerroLayout visual track C, A, B, F, E, D (2026-12-20, branch `feat/ferrolayout-viewer`,
