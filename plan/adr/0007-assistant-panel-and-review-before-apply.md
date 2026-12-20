@@ -7,7 +7,7 @@ Date: 2026-11-29
 
 Milestone M6 adds a built-in AI assistant and safe agent-edit review directly inside FerroSchem while upholding all project non-negotiables:
 
-- **Bring your own agent (BYOA):** FerroSchem bundles no LLM model and no API key. Users connect endpoints they already own or run locally (OpenAI-compatible HTTP endpoints, Anthropic Messages API, or local servers such as Ollama/vLLM).
+- **Bring your own agent (BYOA):** FerroSchem bundles no LLM model and no API key. Users connect endpoints they already own or run locally (chat-completions HTTP endpoints, messages-format HTTP endpoints, or local servers such as Ollama/vLLM).
 - **Zero AI footprint when disabled:** A master **"Show AI features"** switch (`show_ai_features`, off by default) removes all AI UI and starts no background clients or keychain lookups.
 - **AI edits are safe:** Agent edits arrive as a grouped batch (one undo step) and, when **Review before apply** (`ai.review_before_apply`) is enabled, are staged with a human-readable structural diff and wait for explicit approval before mutating the schematic.
 - **Everything is a command & `wasm32`-clean:** Staging, diffing, approving, rejecting, and configuring review-before-apply live in `L2 ferroschem-engine` as standard JSON commands so the desktop UI, web UI, CLI, and MCP share one safety rail.
@@ -36,7 +36,7 @@ Before implementing M6, we lock down four architectural boundaries across Phases
 ### 2. UI-Independent `crates/assistant` at Layer `L3` & Swappable UI at `L4` (Phases 2–3)
 - Registered in `xtask/src/main.rs` at layer `3` (headless protocol/agent adapters, sibling to `crates/mcp`), while swappable GUI frontends (`crates/ui-egui`) sit at layer `4`.
 - Under the strict `dep_layer < layer` invariant, `L3` crates are forbidden from depending on any UI crate (`*layer < 4 && UI_DEPS`) and remain `wasm32`-clean, while `L4 ui-egui` can directly embed `AssistantSession` without duplicating DTOs or tool-loop orchestration across desktop and web apps.
-- Defines provider-agnostic `AssistantConfig`, `ChatMessage`, `ToolCall`, `ChatTransport` trait, and JSON wire adapters for OpenAI-compatible (`/v1/chat/completions`) and Anthropic (`/v1/messages`) endpoints.
+- Defines provider-agnostic `AssistantConfig`, `ChatMessage`, `ToolCall`, `ChatTransport` trait, and JSON wire adapters for chat-completions (`/v1/chat/completions`) and Anthropic (`/v1/messages`) endpoints.
 - Orchestrates the tool loop directly against `ferroschem_engine::command_catalog()` and `Session::execute`:
   - Read-only inspection tools (`doc.instances`, `net.list`, `net.inspect`, `netlist.spice`, `view.render`) run immediately so the assistant can verify connectivity, netlists, and visuals.
   - Mutating edits route through `edit.batch` with `"source": "ai"` (or `ai.proposal.stage`), guaranteeing one grouped undo step and honoring `ai.review_before_apply`.
@@ -61,6 +61,6 @@ Before implementing M6, we lock down four architectural boundaries across Phases
 
 ## M6 Teaching Phase Breakdown
 - **Phase 1:** ADR 0007 + `crates/engine/src/{diff.rs, review.rs}` staging queue, structural diff, `ai.*` commands, and `edit.batch` AI-source routing.
-- **Phase 2:** `crates/assistant` (`L3`, `wasm32`-clean) with `ChatTransport`, `SecretStore`, OpenAI-compatible & Anthropic JSON protocol adapters, and tool-calling controller.
+- **Phase 2:** `crates/assistant` (`L3`, `wasm32`-clean) with `ChatTransport`, `SecretStore`, JSON adapters for the two provider wire formats, and tool-calling controller.
 - **Phase 3:** `crates/ui-egui` Assistant Panel, inline Proposal Diff review cards, `Review before apply` toggle, and Tier 2 headless UI tests.
 - **Phase 4:** Desktop HTTP transport + OS keychain wiring in `apps/ferroschem-desktop`, web transport bridge in `apps/ferroschem-web`, and full end-to-end verification.

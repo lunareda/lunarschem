@@ -56,7 +56,7 @@ Agents and CI verify visual output at three complementary levels, completed acro
    Pull a minimal read-only `apps/ferroschem-web` (`eframe` web runner + minimal `window.ferroschem`
    control bridge) forward into M2 Phase 5 alongside `apps/ferroschem-desktop`. Agents and humans
    can launch the web build and inspect live canvas rendering, HiDPI crispness, contrast, and real
-   pointer/wheel pan-zoom behavior via Chrome DevTools MCP without macOS window-occlusion issues.
+   pointer/wheel pan-zoom behavior via a browser automation MCP server without macOS window-occlusion issues.
    (Full in-browser editing and offline storage/PWA features remain scoped to M7.)
 
 ### 3. Modern 3D CAD / studio-style EDA UI blueprint (iterative baseline)

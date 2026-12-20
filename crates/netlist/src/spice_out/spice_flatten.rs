@@ -3,8 +3,7 @@
 // Adapted from XSCHEM, Copyright (C) 1998-2026 Stefan Frederik Schippers (GPL-2.0-or-later)
 //! Recursive flat SPICE netlist expander (`--flat` / `hierarchical: false`).
 //!
-//! Clean-room Rust port of `reference/xschem/src/flatten.awk` by Stefan
-//! Frederik Schippers, preserving original identifier casing with
+//! Clean-room Rust port of `reference/xschem/src/flatten.awk` (GPL-2.0-or-later), preserving original identifier casing with
 //! case-insensitive SPICE matching and bounded recursion/line caps.
 
 use std::collections::{BTreeMap, BTreeSet};

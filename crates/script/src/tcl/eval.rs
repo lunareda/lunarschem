@@ -807,7 +807,7 @@ impl TclInterp {
             (self.resolve_frame_level("1")?, 0usize)
         };
         let cur_idx = self.frames.len().saturating_sub(1);
-        for pair in args[pair_start..].chunks_exact(2) {
+        for pair in args[pair_start..].as_chunks::<2>().0 {
             let (_, other) = normalize_var_name(&pair[0]);
             let (_, local) = normalize_var_name(&pair[1]);
             let target = match target_frame {
@@ -901,10 +901,8 @@ impl TclInterp {
                         "list must have an even number of elements for array set".into(),
                     ));
                 }
-                for pair in items.chunks_exact(2) {
-                    if let [k, v] = pair {
-                        self.try_set_var(raw_name, Some(k), v.clone())?;
-                    }
+                for [k, v] in items.as_chunks::<2>().0 {
+                    self.try_set_var(raw_name, Some(k), v.clone())?;
                 }
                 Ok(String::new())
             }
@@ -1068,7 +1066,7 @@ impl TclInterp {
         vfs: &dyn ScriptVfs,
         host: &mut dyn ScriptHost,
     ) -> Result<Flow, ScriptError> {
-        if args.len() < 3 || args.len() % 2 == 0 {
+        if args.len() < 3 || args.len().is_multiple_of(2) {
             return Err(ScriptError::Eval(
                 "wrong # args: should be \"foreach varList list ... command\"".into(),
             ));
@@ -1076,7 +1074,7 @@ impl TclInterp {
         let body = &args[args.len() - 1];
         let mut pairs = Vec::new();
         let mut max_iters = 0usize;
-        for chunk in args[..args.len() - 1].chunks_exact(2) {
+        for chunk in args[..args.len() - 1].as_chunks::<2>().0 {
             let vars = parse_tcl_list(&chunk[0])?;
             let items = parse_tcl_list(&chunk[1])?;
             if vars.is_empty() {
@@ -1191,14 +1189,14 @@ impl TclInterp {
         } else {
             rest.to_vec()
         };
-        if items.len() % 2 != 0 {
+        if !items.len().is_multiple_of(2) {
             return Err(ScriptError::Eval(
                 "extra switch pattern with no body".into(),
             ));
         }
 
         let mut matched_idx = None;
-        for (pair_idx, pair) in items.chunks_exact(2).enumerate() {
+        for (pair_idx, pair) in items.as_chunks::<2>().0.iter().enumerate() {
             let pat = &pair[0];
             let is_default = pat == "default" && (pair_idx + 1) * 2 == items.len();
             if is_default || switch_matches(mode, pat, target)? {
@@ -1604,10 +1602,11 @@ impl TclInterp {
             }
             return (!merged.is_empty()).then_some(merged);
         }
-        if !is_global && let Some(frame) = self.frames.last() {
-            if let Some(m) = frame.local_arrays.get(norm) {
-                return Some(m.clone());
-            }
+        if !is_global
+            && let Some(frame) = self.frames.last()
+            && let Some(m) = frame.local_arrays.get(norm)
+        {
+            return Some(m.clone());
         }
         self.global_arrays.get(norm).cloned()
     }

@@ -50,13 +50,13 @@ pub fn decode(input: &str) -> Result<Vec<u8>, String> {
     if bytes.is_empty() {
         return Ok(Vec::new());
     }
-    if bytes.len() % 4 != 0 {
+    if !bytes.len().is_multiple_of(4) {
         return Err("invalid base64 length".to_owned());
     }
 
     let mut out = Vec::with_capacity((bytes.len() / 4) * 3);
     let total_chunks = bytes.len() / 4;
-    for (chunk_idx, chunk) in bytes.chunks_exact(4).enumerate() {
+    for (chunk_idx, chunk) in bytes.as_chunks::<4>().0.iter().enumerate() {
         let is_last = chunk_idx + 1 == total_chunks;
         let c0 = chunk.first().copied().unwrap_or(b'=');
         let c1 = chunk.get(1).copied().unwrap_or(b'=');

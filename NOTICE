@@ -48,5 +48,5 @@ opt-in Apache-2.0 `SkyWater PDK 130nm` (`sky130A`) simulation/symbol packs. Soft
 are tracked in `Cargo.toml` / `Cargo.lock`.
 
 FerroSchem is an independent project and is not affiliated with, sponsored by, or endorsed by
-xschem or its author, or by any commercial EDA or CAD vendor. Any references to external formats or
+the xschem project, or by any commercial EDA or CAD vendor. Any references to external formats or
 tools (such as `.sch`/`.sym` compatibility) are purely nominative.

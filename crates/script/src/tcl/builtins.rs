@@ -592,7 +592,7 @@ fn cmd_string(args: &[String]) -> Result<String, ScriptError> {
             }
             let pairs = parse_tcl_list(&args[args.len() - 2])?;
             let mut out = args[args.len() - 1].clone();
-            for chunk in pairs.chunks_exact(2) {
+            for chunk in pairs.as_chunks::<2>().0 {
                 if !chunk[0].is_empty() {
                     out = out.replace(&chunk[0], &chunk[1]);
                 }

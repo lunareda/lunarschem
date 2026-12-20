@@ -109,6 +109,7 @@ pub struct HomeUiState {
     pub examples_level: Option<SampleLevel>,
     pub examples_domain: Option<SampleDomain>,
     pub shortcuts_query: String,
+    pub(crate) about: crate::home::about::AboutState,
     pub prefs_category: PrefsCategory,
     thumb_cache: BTreeMap<(&'static str, &'static str), Arc<Scene2d>>,
     recent_doc_snapshots: BTreeMap<String, (u64, Document)>,

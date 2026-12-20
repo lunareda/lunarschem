@@ -9,7 +9,7 @@ use std::path::Path;
 #[test]
 fn round_trips_res_sym_and_preserves_idempotent_output() -> Result<(), FormatError> {
     let res_sym = r#"v {xschem version=3.4.8RC file_version=1.2
-* Copyright (C) 1998-2026 Stefan Frederik Schippers
+* Copyright (C) 2026 Example Designer
 }
 G {}
 K {type=resistor

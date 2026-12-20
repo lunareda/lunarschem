@@ -26,11 +26,11 @@ fn properties_preserve_insertion_order_and_update_in_place() {
 #[test]
 fn parses_template_props_with_newlines_and_quotes() {
     let props = parse_template_props(
-        "name=l1 model= dac_buff empty=\nname=l2 author=\"Stefan Schippers\"\nvalue=\"6.386\n+ TC1=0.1\"",
+        "name=l1 model= dac_buff empty=\nname=l2 author=\"A. Designer\"\nvalue=\"6.386\n+ TC1=0.1\"",
     );
     assert_eq!(props.get("name"), Some("l1"));
     assert_eq!(props.get("model"), Some("dac_buff"));
     assert_eq!(props.get("empty"), Some(""));
-    assert_eq!(props.get("author"), Some("Stefan Schippers"));
+    assert_eq!(props.get("author"), Some("A. Designer"));
     assert_eq!(props.get("value"), Some("6.386\n+ TC1=0.1"));
 }

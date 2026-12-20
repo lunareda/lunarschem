@@ -23,10 +23,9 @@ fn sample_res_symbol() -> Symbol {
 
 #[test]
 fn parses_template_props_with_newlines_and_quotes() {
-    let props =
-        parse_template_props("name=l1 author=\"Stefan Schippers\"\nvalue=\"6.386\n+ TC1=0.1\"");
+    let props = parse_template_props("name=l1 author=\"A. Designer\"\nvalue=\"6.386\n+ TC1=0.1\"");
     assert_eq!(props.get("name"), Some("l1"));
-    assert_eq!(props.get("author"), Some("Stefan Schippers"));
+    assert_eq!(props.get("author"), Some("A. Designer"));
     assert_eq!(props.get("value"), Some("6.386\n+ TC1=0.1"));
 }
 

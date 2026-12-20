@@ -670,10 +670,10 @@ fn expand_verilog_format(
 
     while let Some((idx, ch)) = chars.next() {
         if ch == '\\' {
-            if let Some((_, next_ch)) = chars.next() {
-                if next_ch != '\n' {
-                    out.push(next_ch);
-                }
+            if let Some((_, next_ch)) = chars.next()
+                && next_ch != '\n'
+            {
+                out.push(next_ch);
             }
             continue;
         }

@@ -108,7 +108,7 @@ pub(crate) fn run_step(
             ));
         } else if limits.cancel.load(Ordering::Relaxed) {
             stop = Some("cancelled".into());
-        } else if polls % DUMP_CHECK_EVERY == 0
+        } else if polls.is_multiple_of(DUMP_CHECK_EVERY)
             && let Some(cap) = limits.dump_cap
             && let Some((name, size)) = largest_dump(cwd)
             && size > cap

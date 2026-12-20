@@ -109,10 +109,10 @@ fn text_with_dependencies(text: &str, entries: &[ModelEntry], root: &str) -> Str
                     .trim_start_matches("ako:")
                     .trim_start_matches("AKO:")
                     .to_ascii_lowercase();
-                if let Some(&j) = names.get(&key) {
-                    if j != i {
-                        queue.push(j);
-                    }
+                if let Some(&j) = names.get(&key)
+                    && j != i
+                {
+                    queue.push(j);
                 }
             }
         }
@@ -268,12 +268,12 @@ impl Session {
                 .get(&entry.name.to_ascii_lowercase())
                 .cloned()
                 .unwrap_or_else(|| entry.name.clone());
-            if let Some(list) = &wanted {
-                if !list.iter().any(|w| {
+            if let Some(list) = &wanted
+                && !list.iter().any(|w| {
                     w.eq_ignore_ascii_case(&original) || w.eq_ignore_ascii_case(&entry.name)
-                }) {
-                    continue;
-                }
+                })
+            {
+                continue;
             }
             if !entry.missing.is_empty() {
                 notes.push(format!("`{}` uses {} that the file does not define; import the file that has them first", entry.name, entry.missing.join(", ")));

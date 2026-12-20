@@ -1,6 +1,6 @@
 # ADR 0035: Unsaved work recovery and undo history kept between sessions
 
-Status: Accepted (2026-12-20). Plan: [`plan/history-persistence.md`](../history-persistence.md).
+Status: Accepted (2026-12-20).
 
 ## Context
 Undo history (ADR 0005) lives only in memory: one bounded stack of whole-document snapshots per

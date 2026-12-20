@@ -100,6 +100,9 @@ jobs:
       - name: UI component rules
         run: cargo xtask ui-components
 
+      - name: Third-party licences are current
+        run: cargo xtask third-party --check
+
       - name: Brand check (files)
         run: cargo xtask brand-check
 

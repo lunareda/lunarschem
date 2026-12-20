@@ -29,7 +29,9 @@ const BINARY_EXTENSIONS: &[&str] = &[
     "ttf", "otf", "woff", "woff2", "pyc",
 ];
 
-/// 64-bit FNV-1a hashes of lowercase commercial/closed-source EDA/CAD product names.
+/// 64-bit FNV-1a hashes of lowercase commercial/closed-source EDA/CAD product names, and of
+/// web browser names (owner, 2026-12-12; a browser's own name for its window frame is an
+/// ordinary word, so not every browser can be listed).
 const FORBIDDEN_BRAND_HASHES: &[u64] = &[
     0x6f29_b900_0e3a_2bda,
     0x1af5_5d8d_c7b9_9965,
@@ -70,6 +72,9 @@ const FORBIDDEN_BRAND_HASHES: &[u64] = &[
     0x3443_b04d_f7e2_8897,
     0x3ebd_317f_ff9c_57eb,
     0xf29e_5910_1fa4_d04f,
+    0xac2c_745c_ee0d_4e51,
+    0xb8f1_22c6_5fd1_567a,
+    0xbf60_a1b3_c3db_a448,
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,7 +100,7 @@ pub fn run_brand_check(args: &[String]) -> ExitCode {
     let mut hits = Vec::new();
     let mut io_errors = Vec::new();
 
-    // Every file at the top: README, AGENTS.md, CLAUDE.md, NOTICE and the rest.
+    // Every file at the top: README, AGENTS.md, NOTICE and the rest.
     match fs::read_dir(".") {
         Ok(entries) => {
             let mut files: Vec<_> = entries

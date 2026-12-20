@@ -7,7 +7,7 @@ Date: 2026-12-04
 
 Milestones M0–M8 delivered FerroSchem's canonical domain model (`L0 core`), waveform engine (`L0 waveform`), `.sch`/`.sym` and `.fsch`/`.fsym` codecs (`L1 format`), connectivity and SPICE netlister (`L1 netlist`), SVG/PNG renderer (`L1 render`), `ngspice` runner and `.raw` parser (`L1 sim`), command-first session (`L2 engine`), MCP/assistant adapters (`L3`), `egui` CAD shell (`L4 ui-egui`), and Desktop/CLI/Web PWA apps.
 
-Our Phase 0 baseline audit ([`plan/baseline-pdk-audit.md`](../baseline-pdk-audit.md)) across 3 real local PDKs (`sky130A`, `ihp-sg13g2`, `gf180mcuD` — **1,034 `.sym` and 263 `.sch` files**) and golden diffs against `/opt/xschem/bin/xschem` proved that **only 63 / 263 (24.0%) PDK schematics netlist cleanly today**:
+Our Phase 0 baseline audit across 3 real local PDKs (`sky130A`, `ihp-sg13g2`, `gf180mcuD` — **1,034 `.sym` and 263 `.sch` files**) and golden diffs against `/opt/xschem/bin/xschem` proved that **only 63 / 263 (24.0%) PDK schematics netlist cleanly today**:
 - **171 schematics** fail or emit unexpanded `tcleval(...)`, `$::SKYWATER_MODELS`, `$::MODELS_NGSPICE`, `[ev ...]`, `[ev7 ...]`, `[to_eng ...]`, `[if ...]`, or `[xschem getprop ...]` because `xschemrc` and Tcl evaluation are missing.
 - **28 IHP SG13G2 schematics** fail to parse due to double quotes inside `v { ... }` header blocks.
 - Remaining compatibility gaps include recursive `@token` + `expr(...)` expansion, subcircuit `extra=` ports, modulo array-instance bus mapping, `.spiceinit`/`spinit` (`ngbehavior=hsa` + OSDI), and `lvs_ignore` / `lvs_netlist` mode.

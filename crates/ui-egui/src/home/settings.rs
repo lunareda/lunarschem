@@ -1,16 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Home subpages for searchable Keyboard Shortcuts and About cards.
+//! Home > Keyboard Shortcuts: the searchable shortcut list.
 
 use egui::{CornerRadius, Frame, Margin, RichText, Stroke};
 
-use crate::app::{FerroSchemUi, HomeSection, ShellLayoutSnapshot, ToolMenu};
+use crate::app::{FerroSchemUi, ShellLayoutSnapshot, ToolMenu};
 use crate::components::search_box::SearchBox;
-use crate::home::status::muted_tag;
 use crate::shell::tools::TOOLS;
 use crate::style::theme::UiTheme;
-use crate::style::typography::{
-    muted_caption, page_heading, panel_title, section_heading, small_mono_font_id,
-};
+use crate::style::typography::{muted_caption, page_heading, section_heading, small_mono_font_id};
 
 /// Shared categorized shortcuts table used by both `Home -> Keyboard Shortcuts`
 /// and the in-canvas `?` shortcuts overlay.
@@ -214,80 +211,6 @@ pub(crate) fn show_home_shortcuts(
             ));
         });
     }
-}
-
-/// Structured `About FerroSchem` cards.
-pub(crate) fn show_home_about(ui_state: &mut FerroSchemUi, ui: &mut egui::Ui, theme: &UiTheme) {
-    ui.label(page_heading("About FerroSchem", theme));
-    ui.label(muted_caption(
-        "Open-source pure-Rust schematic capture, netlisting, and waveform analysis.",
-        theme,
-    ));
-    ui.add_space(10.0);
-
-    let card_inner_w = (ui.available_width().min(880.0) - 22.0).max(180.0);
-
-    theme.card_frame().show(ui, |ui| {
-        ui.set_width(card_inner_w);
-        ui.horizontal_wrapped(|ui| {
-            ui.label(panel_title(
-                format!("FerroSchem v{}", env!("CARGO_PKG_VERSION")),
-                theme,
-            ));
-            muted_tag(ui, "GPL-3.0-or-later", theme);
-            muted_tag(ui, ui_state.env_status.runtime.label(), theme);
-        });
-        ui.add_space(4.0);
-        ui.add(
-            egui::Label::new(
-                "Independent pure-Rust schematic editor with native S-expression (.fsch / .fsym) and xschem (.sch / .sym) compatibility, SPICE / Verilog / VHDL netlisters, integrated FerroWave waveform viewer, and offline WebAssembly PWA.",
-            )
-            .wrap(),
-        );
-        ui.add_space(4.0);
-        ui.label(muted_caption(
-            "Not affiliated with or endorsed by xschem or its author.",
-            theme,
-        ));
-    });
-    ui.add_space(10.0);
-
-    theme.card_frame().show(ui, |ui| {
-        ui.set_width(card_inner_w);
-        ui.label(section_heading("5-Layer Architecture & Capabilities", theme));
-        ui.add_space(4.0);
-        for (layer, desc) in [
-            ("L0 core & waveform", "Canonical Schematic/Symbol domain model + format-agnostic FerroWave dataset & plots"),
-            ("L1 format, netlist, render, sim, script", "xschem/native codecs, SPICE/Verilog/VHDL netlisters, Scene2d/SVG/PNG, ngspice/OSDI, sandboxed Tcl/Lua"),
-            ("L2 engine", "Command-first Session::execute registry, bounded undo/history, ERC, AI diff review"),
-            ("L3 mcp & assistant", "JSON-RPC 2.0 MCP server, loopback control channel, BYOA Sans-I/O LLM connector"),
-            ("L4 ui-egui", "Swappable egui/wgpu desktop & wasm32 presentation shell"),
-        ] {
-            ui.horizontal_wrapped(|ui| {
-                muted_tag(ui, layer, theme);
-                ui.add(egui::Label::new(muted_caption(desc, theme)).wrap());
-            });
-            ui.add_space(2.0);
-        }
-    });
-    ui.add_space(10.0);
-
-    theme.card_frame().show(ui, |ui| {
-        ui.set_width(card_inner_w);
-        ui.label(section_heading("Open-Source Stack & Attributions", theme));
-        ui.add_space(4.0);
-        ui.add(
-            egui::Label::new(muted_caption(
-                "Bundled SIL OFL-1.1 fonts (Inter, IBM Plex Sans, JetBrains Mono); egui's built-in fonts with Ubuntu Light and the bundled Ubuntu Medium (Ubuntu Font Licence 1.0), Hack and Noto Emoji; ISC-licensed Lucide UI stroke geometries; piccolo pure-Rust Lua 5.4 VM; ngspice / ngspice-wasm simulation integration; xschem format & netlisting compatibility; FerroSchem Dark and the Gruvbox theme use colours from Gruvbox by Pavel Pertsev (MIT); the Solarized theme uses Solarized by Ethan Schoonover (MIT) (ATTRIBUTION.md).",
-                theme,
-            ))
-            .wrap(),
-        );
-        ui.add_space(6.0);
-        if ui.small_button("View Shortcuts").clicked() {
-            ui_state.home_section = HomeSection::Shortcuts;
-        }
-    });
 }
 
 pub(crate) fn keycap_pill(ui: &mut egui::Ui, key: &str, theme: &UiTheme) {

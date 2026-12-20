@@ -209,13 +209,13 @@ fn optional_non_empty_str(params: &Value, key: &str) -> Result<Option<String>, E
 }
 
 fn resolve_veriloga_source(params: &Value) -> Result<String, EngineError> {
-    if let Some(src) = params.get("source") {
-        if !src.is_null() {
-            let s = src
-                .as_str()
-                .ok_or_else(|| EngineError::InvalidParams("`source` must be a string".into()))?;
-            return Ok(s.to_owned());
-        }
+    if let Some(src) = params.get("source")
+        && !src.is_null()
+    {
+        let s = src
+            .as_str()
+            .ok_or_else(|| EngineError::InvalidParams("`source` must be a string".into()))?;
+        return Ok(s.to_owned());
     }
 
     #[cfg(not(target_arch = "wasm32"))]

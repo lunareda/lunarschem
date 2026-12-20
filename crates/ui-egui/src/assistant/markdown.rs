@@ -167,7 +167,7 @@ fn show_list(
     for (n, item) in items.iter().enumerate() {
         let marker = match start {
             Some(s) => format!("{}.", s.saturating_add(n as u64)),
-            None if depth % 2 == 0 => "•".to_owned(),
+            None if depth.is_multiple_of(2) => "•".to_owned(),
             None => "–".to_owned(),
         };
         ui.push_id(n, |ui| {

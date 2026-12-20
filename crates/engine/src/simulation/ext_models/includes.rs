@@ -392,13 +392,12 @@ fn fill_definitions(
             }
             if let Ok(t) = super::read_capped(&path, MAX_MODEL_FILE_BYTES)
                 .and_then(|b| super::text_from_bytes(&path, b))
+                && t != file.text
             {
-                if t != file.text {
-                    candidates.push(Named {
-                        name: path,
-                        text: t,
-                    });
-                }
+                candidates.push(Named {
+                    name: path,
+                    text: t,
+                });
             }
         }
         let mut progress = false;

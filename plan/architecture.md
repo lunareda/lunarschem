@@ -30,8 +30,7 @@ ferrolayout-egui the layout viewer widget: canvas, display modes, tools, layer l
 The two FerroLayout crates moved to `ferro-eda/ferrolayout` the same way (ADR 0034); `cargo xtask
 layers` treats `ferrolayout-egui` as a UI crate.
 
-The three FerroWave crates live in their own repository, `ferro-eda/ferrowave` (ADR 0023,
-[the split plan](./ferrowave-split.md)), and FerroSchem depends on them through git dependencies
+The three FerroWave crates live in their own repository, `ferro-eda/ferrowave` (ADR 0023), and FerroSchem depends on them through git dependencies
 pinned to a release tag; `Cargo.lock` records the exact commit. FerroWave keeps its own layer and
 brand checks. Here, `cargo xtask layers` treats `ferrowave-egui` as a UI crate, so only L4 may use
 it. FerroSchem's `ui-egui` hosts the widget: it maps its theme and canvas
@@ -64,7 +63,7 @@ with desktop and web implementations.
 - **Verification Loop:**
   1. Offscreen PNG + SVG via `view.render` / `ferroschem-cli render` for fast sandboxed inspection.
   2. Headless `egui::Context` frame, `FullOutput.shapes`, and widget-ID tests in `crates/ui-egui`.
-  3. Live `apps/ferroschem-web` (`wasm32` + `window.ferroschem`) inspected via Chrome DevTools MCP.
+  3. Live `apps/ferroschem-web` (`wasm32` + `window.ferroschem`) inspected via a browser automation MCP server.
 
 ## UI Shell Blueprint (Iterative Baseline, [ADR 0004](./adr/0004-render-layer-visual-verification-and-ui-design.md))
 - **Decoupled Multi-Theme:** Original UI chrome tokens (*Ferro Dark* default, *Ferro Light*,

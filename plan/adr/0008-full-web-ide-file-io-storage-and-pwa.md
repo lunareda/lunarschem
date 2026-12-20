@@ -32,10 +32,10 @@ installable **Full Web IDE** with:
   - On `wasm32`, a small `#[wasm_bindgen(inline_js = "...")]` ES shim avoids unstable `web-sys`
     flags (`web_sys_unstable_apis`) while feature-detecting `window.showOpenFilePicker` and
     `window.showSaveFilePicker`.
-  - When available (Chromium-family browsers), `Open` and `Save As` retain the
+  - When available (browsers with the File System Access API), `Open` and `Save As` retain the
     `FileSystemFileHandle` in a JS `Map` referenced by `handle_id`, so subsequent `Save`
     (`Ctrl/Cmd+S`) writes directly back to the chosen file without re-prompting.
-  - When unavailable (Firefox, Safari, or restricted origins), `Open` falls back to
+  - When unavailable (other browsers, or restricted origins), `Open` falls back to
     `<input type="file" multiple accept=".fsch,.fsym,.sch,.sym">` and `Save`/`Export` fall back to
     `Blob` + `<a download>`.
   - `AbortError` cancellations resolve silently without surfacing an error toast.

@@ -64,7 +64,7 @@ a file comes from the project. The web app already updates itself through its se
    the keyboard) offers the version with its notes (Update, Later, Skip This Version), shows the
    download with Cancel, and asks to restart; unsaved documents come back through the recovery
    file of ADR 0035 when the new version opens.
-8. **A public lab.** `lokesh31415/update-lab` (throwaway, owner's account) holds a stand-in app
+8. **A public lab.** A throwaway public repository on the owner's account holds a stand-in app
    with a verbatim copy of `crates/update` and the same release workflow, with its own key. Its
    `e2e` workflow installs an older release with every installer kind on the platform runners and
    updates it to the newest with `update-lab --update-now`. It stays until the owner says

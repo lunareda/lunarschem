@@ -472,10 +472,10 @@ impl FerroSchemUi {
     }
 
     pub(crate) fn close_front_axis_dialog(&mut self) {
-        if let Some(owner) = self.front_axis_dialog() {
-            if let Some(ui) = self.viewer_mut(owner) {
-                ui.axis_dialog = None;
-            }
+        if let Some(owner) = self.front_axis_dialog()
+            && let Some(ui) = self.viewer_mut(owner)
+        {
+            ui.axis_dialog = None;
         }
     }
 

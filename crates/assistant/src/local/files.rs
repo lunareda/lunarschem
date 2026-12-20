@@ -97,10 +97,10 @@ fn settings_from(file: SettingsFile) -> Option<RunnerFileSettings> {
         if let Some(Value::Array(dirs)) = model.model_dirs {
             model_dirs.extend(dirs.iter().filter_map(Value::as_str).map(str::to_owned));
         }
-        if model_dirs.is_empty() {
-            if let Some(Value::String(dir)) = model.model_dir {
-                model_dirs.push(dir);
-            }
+        if model_dirs.is_empty()
+            && let Some(Value::String(dir)) = model.model_dir
+        {
+            model_dirs.push(dir);
         }
     }
     model_dirs.retain(|d| is_plain_path(d));

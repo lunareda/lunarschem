@@ -8,6 +8,7 @@ mod brand;
 mod brand_git;
 mod icons;
 mod ngspice_wasm;
+mod third_party;
 mod ui_guard;
 mod update_release;
 mod web;
@@ -56,9 +57,10 @@ fn main() -> ExitCode {
         Some("icons") => icons::run_icons(args.get(2..).unwrap_or(&[])),
         Some("update-keygen") => update_release::run_keygen(args.get(2..).unwrap_or(&[])),
         Some("update-manifest") => update_release::run_manifest(args.get(2..).unwrap_or(&[])),
+        Some("third-party") => third_party::run_third_party(args.get(2..).unwrap_or(&[])),
         _ => {
             eprintln!(
-                "usage: cargo xtask <layers|brand-check|ui-components|web|ngspice-wasm|icons|update-keygen|update-manifest> [options]"
+                "usage: cargo xtask <layers|brand-check|ui-components|web|ngspice-wasm|icons|update-keygen|update-manifest|third-party> [options]"
             );
             ExitCode::FAILURE
         }

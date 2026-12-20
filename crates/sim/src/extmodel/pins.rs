@@ -126,10 +126,10 @@ fn read_ladder(comments: &[CommentLine], subckt_line: usize) -> Vec<String> {
                 continue;
             }
             started = true;
-            if bars == 1 {
-                if let Some(first) = first_label.take() {
-                    labels.push(first);
-                }
+            if bars == 1
+                && let Some(first) = first_label.take()
+            {
+                labels.push(first);
             }
         }
         if label.is_empty() || bars == 0 {

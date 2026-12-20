@@ -337,11 +337,11 @@ fn add_limits(
     spec: &RunnerSpec,
 ) {
     let mut known: BTreeMap<String, ModelLimits> = BTreeMap::new();
-    if let Some(ProbeAnswer::Answered { status, body }) = details {
-        if (200..300).contains(status) {
-            for (id, limits) in parse_model_entries(body).unwrap_or_default() {
-                known.insert(id, limits);
-            }
+    if let Some(ProbeAnswer::Answered { status, body }) = details
+        && (200..300).contains(status)
+    {
+        for (id, limits) in parse_model_entries(body).unwrap_or_default() {
+            known.insert(id, limits);
         }
     }
     if let Some(folder) = folder {
@@ -354,18 +354,19 @@ fn add_limits(
         state.status,
         RunnerStatus::NeedsKey | RunnerStatus::NotRunning
     );
-    if lacks_list && state.models.is_empty() {
-        if let Some(folder) = folder {
-            state.models = folder
-                .models
-                .iter()
-                .map(|(id, _)| LocalModel {
-                    online: spec.is_online_model(id),
-                    id: id.clone(),
-                    limits: ModelLimits::default(),
-                })
-                .collect();
-        }
+    if lacks_list
+        && state.models.is_empty()
+        && let Some(folder) = folder
+    {
+        state.models = folder
+            .models
+            .iter()
+            .map(|(id, _)| LocalModel {
+                online: spec.is_online_model(id),
+                id: id.clone(),
+                limits: ModelLimits::default(),
+            })
+            .collect();
     }
     for model in &mut state.models {
         if let Some(extra) = known.get(&model.id).or_else(|| {

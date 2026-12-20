@@ -57,15 +57,17 @@ jobs:
         # because macOS 26 arm64 runners were too scarce to pick up the job. The macOS versions
         # users can run the app on are set by the minimum system version in the installer
         # settings (11.0), not by the runner. Linux builds on the oldest supported runner, so
-        # the binaries run on older glibc too.
+        # the binaries run on older glibc too (22.04: glibc 2.35, which Raspberry Pi OS 12 has).
+        # Windows on ARM ships the portable zip only: WiX 3, which cargo-packager uses, cannot
+        # build an ARM64 .msi (found in the update lab, ADR 0036).
         run: |
           all='[
             {"name":"macos-arm64","os":"macos-15","target":"aarch64-apple-darwin","formats":"app,dmg"},
             {"name":"macos-x64","os":"macos-26-intel","target":"x86_64-apple-darwin","formats":"app,dmg"},
             {"name":"windows-x64","os":"windows-2025","target":"x86_64-pc-windows-msvc","formats":"wix"},
-            {"name":"windows-arm64","os":"windows-11-arm","target":"aarch64-pc-windows-msvc","formats":"wix","opt_in":true},
+            {"name":"windows-arm64","os":"windows-11-arm","target":"aarch64-pc-windows-msvc","formats":""},
             {"name":"linux-x64","os":"ubuntu-22.04","target":"x86_64-unknown-linux-gnu","formats":"deb,appimage"},
-            {"name":"linux-arm64","os":"ubuntu-24.04-arm","target":"aarch64-unknown-linux-gnu","formats":"deb,appimage","opt_in":true}
+            {"name":"linux-arm64","os":"ubuntu-22.04-arm","target":"aarch64-unknown-linux-gnu","formats":"deb,appimage"}
           ]'
           desktop=$(jq -c --arg c "$CHOICE" 'map(select(($c == "all" and (.opt_in // false | not)) or .name == $c))' <<<"$all")
           echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
@@ -161,11 +163,13 @@ jobs:
         run: |
           tools="${XDG_CACHE_HOME:-$HOME/.cache}/.cargo-packager/AppImage"
           mkdir -p "$tools"
-          curl -fsSL -o "$tools/AppRun-x86_64" \
-            https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64
-          chmod 755 "$tools/AppRun-x86_64"
+          arch=$(uname -m)
+          curl -fsSL -o "$tools/AppRun-$arch" \
+            "https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-$arch"
+          chmod 755 "$tools/AppRun-$arch"
 
       - name: Installers
+        if: matrix.formats != ''
         run: >
           cargo packager --release --target ${{ matrix.target }}
           -p ferroschem-desktop --formats ${{ matrix.formats }} --out-dir "$GITHUB_WORKSPACE/dist/packages"
@@ -200,8 +204,9 @@ jobs:
             fi
           done
           ls -la dist/upload
-          # Every job makes at least one installer besides its archive.
-          if [ "$(ls dist/upload | wc -l)" -lt 2 ]; then
+          # Every job with installer formats makes at least one installer besides its archive.
+          want=$([ -n "${{ matrix.formats }}" ] && echo 2 || echo 1)
+          if [ "$(ls dist/upload | wc -l)" -lt "$want" ]; then
             echo "::error::No installer was made; see the Installers step"
             exit 1
           fi

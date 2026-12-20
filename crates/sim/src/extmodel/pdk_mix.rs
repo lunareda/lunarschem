@@ -71,28 +71,26 @@ pub fn rename_models(text: &str, renames: &[(String, String)]) -> String {
         };
         let mut changed = false;
         let mut swap = |idx: usize, ws: &mut Vec<String>| {
-            if let Some(new) = ws.get(idx).and_then(|w| find(w)) {
-                if let Some(slot) = ws.get_mut(idx) {
-                    *slot = new;
-                    changed = true;
-                }
+            if let Some(new) = ws.get(idx).and_then(|w| find(w))
+                && let Some(slot) = ws.get_mut(idx)
+            {
+                *slot = new;
+                changed = true;
             }
         };
         match first.as_str() {
             ".model" => {
                 swap(1, &mut ws);
                 // `.model NEW AKO:BASE ...`
-                if let Some(w) = ws.get(2).cloned() {
-                    if let Some((head, base)) = w.split_once(':') {
-                        if head.eq_ignore_ascii_case("ako") {
-                            if let Some(new) = find(base.split('(').next().unwrap_or(base)) {
-                                let tail = base.find('(').and_then(|i| base.get(i..)).unwrap_or("");
-                                if let Some(slot) = ws.get_mut(2) {
-                                    *slot = format!("{head}:{new}{tail}");
-                                    changed = true;
-                                }
-                            }
-                        }
+                if let Some(w) = ws.get(2).cloned()
+                    && let Some((head, base)) = w.split_once(':')
+                    && head.eq_ignore_ascii_case("ako")
+                    && let Some(new) = find(base.split('(').next().unwrap_or(base))
+                {
+                    let tail = base.find('(').and_then(|i| base.get(i..)).unwrap_or("");
+                    if let Some(slot) = ws.get_mut(2) {
+                        *slot = format!("{head}:{new}{tail}");
+                        changed = true;
                     }
                 }
             }

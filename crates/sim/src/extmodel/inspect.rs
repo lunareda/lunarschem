@@ -175,23 +175,22 @@ fn parse_entries(split: &SplitFile) -> Result<Vec<ModelEntry>, ModelError> {
                 last_end = line.last_line;
             }
             ".subckt" => {
-                if depth == 0 {
-                    if let Some(entry) =
+                if depth == 0
+                    && let Some(entry) =
                         parse_subckt_card(&ws, line.line, last_end, &split.comments)
-                    {
-                        open = Some(entries.len());
-                        entries.push(entry);
-                    }
+                {
+                    open = Some(entries.len());
+                    entries.push(entry);
                 }
                 depth += 1;
             }
             ".ends" => {
                 depth = depth.saturating_sub(1);
                 if depth == 0 {
-                    if let Some(idx) = open.take() {
-                        if let Some(e) = entries.get_mut(idx) {
-                            e.end_line = Some(line.last_line);
-                        }
+                    if let Some(idx) = open.take()
+                        && let Some(e) = entries.get_mut(idx)
+                    {
+                        e.end_line = Some(line.last_line);
                     }
                     last_end = line.last_line;
                 }
@@ -287,10 +286,11 @@ pub fn parse_params(text: &str) -> Vec<(String, String)> {
     }
     let mut out = Vec::new();
     for w in words(&joined) {
-        if let Some((k, v)) = w.split_once('=') {
-            if !k.is_empty() && out.len() < MAX_MODEL_PARAMS {
-                out.push((k.to_owned(), v.to_owned()));
-            }
+        if let Some((k, v)) = w.split_once('=')
+            && !k.is_empty()
+            && out.len() < MAX_MODEL_PARAMS
+        {
+            out.push((k.to_owned(), v.to_owned()));
         }
     }
     out
@@ -437,10 +437,10 @@ fn fill_missing(entries: &mut [ModelEntry], split: &SplitFile) {
         .collect();
     for line in &split.lines {
         let ws = words(&line.text);
-        if let (Some(first), Some(name)) = (ws.first(), ws.get(1)) {
-            if first.eq_ignore_ascii_case(".model") || first.eq_ignore_ascii_case(".subckt") {
-                defined.insert(name.to_ascii_lowercase());
-            }
+        if let (Some(first), Some(name)) = (ws.first(), ws.get(1))
+            && (first.eq_ignore_ascii_case(".model") || first.eq_ignore_ascii_case(".subckt"))
+        {
+            defined.insert(name.to_ascii_lowercase());
         }
     }
     let ranges: Vec<(usize, usize, usize)> = entries

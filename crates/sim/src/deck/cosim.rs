@@ -22,12 +22,12 @@ fn logical_lines(deck: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for raw in deck.lines() {
         let trimmed = raw.trim_start();
-        if let Some(rest) = trimmed.strip_prefix('+') {
-            if let Some(last) = out.last_mut() {
-                last.push(' ');
-                last.push_str(rest);
-                continue;
-            }
+        if let Some(rest) = trimmed.strip_prefix('+')
+            && let Some(last) = out.last_mut()
+        {
+            last.push(' ');
+            last.push_str(rest);
+            continue;
         }
         out.push(raw.to_owned());
     }

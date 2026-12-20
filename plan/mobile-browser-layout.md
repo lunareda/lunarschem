@@ -376,7 +376,7 @@ show as they do today; editing notes by text follows section 5.
   right on the grip past 40% of its width closes it. Every sheet (Browser, Inspector, ERC, Find,
   Tools, the part picker, the canvas menu and the waveform viewer's sheets) gets it with no change
   where it is used; `Sheet::side` can override the choice.
-- Handbook chapter 76, [Size Classes, Sheets and a Phone Layout](../docs/02-rust-for-ferroschem/76-size-classes-sheets-and-a-phone-layout.md),
+- Handbook chapter 76, "Size Classes, Sheets and a Phone Layout" (removed with the handbook; see `HISTORY.md`),
   and [ADR 0022](./adr/0022-size-classes-and-the-sheet-component.md).
 - Tests in `crates/ui-egui/tests/phone_chrome.rs` at 844 × 390: the rail beside the canvas with its
   slots stacked, a shorter top bar than upright, the selection column beside the rail, and sheets
@@ -411,7 +411,7 @@ Each phase is usable on its own and leaves the regular layout as it is. Rough or
    each size; a handbook chapter in `docs/02-rust-for-ferroschem/` and an ADR for the size classes
    and the sheet component.
 
-Tests follow `CLAUDE.md`: no sweeps over window sizes and no pixel checks. A few behaviour tests in
+Tests follow `AGENTS.md`: no sweeps over window sizes and no pixel checks. A few behaviour tests in
 the existing files: the phone class shows the dock and no toolbar card; a one-finger drag on empty
 canvas pans and does not select in touch mode; a long press opens the context sheet; a two-finger
 gesture cancels a started one-finger move without an edit left behind; a wire drawn by taps joins

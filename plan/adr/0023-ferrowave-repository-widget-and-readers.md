@@ -1,6 +1,6 @@
 # ADR 0023: FerroWave repository, viewer widget and file readers
 
-Status: Accepted (2026-12-13). Amends ADR 0009, section 1. Plan: [ferrowave-split.md](../ferrowave-split.md).
+Status: Accepted (2026-12-13). Amends ADR 0009, section 1.
 Update (2026-12-13): FerroSchem uses the crates under their FerroWave names (`ferrowave`,
 `ferrowave-raw`, `ferrowave-egui`), pinned to tag `v0.1.0`, rather than renamed back to the old names.
 

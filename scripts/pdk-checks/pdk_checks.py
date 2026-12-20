@@ -26,7 +26,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-# Designs, at the commits the M11 stress test used (plan/m11-stress-report.md).
+# Designs, at the commits the M11 stress test used.
 REPOS = {
     "ttsky26c": ("algofoogle/ttsky26c-analog-stuff", "7c57a0f4e9ef30931fac00a5a04a27e5276776f0"),
     "ttihp26b": ("algofoogle/ttihp26b-analog-junk", "8f442d6ad20650b505ab2177b421bbff33da6d1f"),

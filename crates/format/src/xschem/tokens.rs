@@ -5,7 +5,7 @@
 //!
 //! Clean-room Rust port of the string and attribute lexing rules from xschem's
 //! `src/save.c` (`load_ascii_string`, `save_ascii_string`) and `src/token.c`
-//! (`get_tok_value`, `list_tokens`) by Stefan Frederik Schippers (GPL-2.0-or-later).
+//! (`get_tok_value`, `list_tokens`), GPL-2.0-or-later.
 
 use ferroschem_core::Properties;
 

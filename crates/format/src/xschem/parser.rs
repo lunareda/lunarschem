@@ -5,8 +5,7 @@
 //!
 //! Clean-room Rust port of the record grammar in xschem's `src/save.c`
 //! (`read_xschem_file`, `load_sym_def`, `load_line`, `load_box`, `load_arc`,
-//! `load_polygon`, `load_text`, `load_wire`, `load_inst`) by Stefan Frederik
-//! Schippers (GPL-2.0-or-later).
+//! `load_polygon`, `load_text`, `load_wire`, `load_inst`), GPL-2.0-or-later.
 
 use ferroschem_core::{
     Arc, Document, Graphics, Instance, LayerRole, Line, Pin, PinDirection, Point, Polygon,

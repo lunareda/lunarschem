@@ -2,6 +2,7 @@
 //! Full-screen Start / Home page: a menu card that folds to an icon rail, the
 //! `Start` page (actions, a tool status line, recents, examples) and the subpage router.
 
+pub(crate) mod about;
 pub(crate) mod pages;
 pub(crate) mod prefs;
 pub(crate) mod prefs_ai;
@@ -25,12 +26,13 @@ use crate::app::types::RecentDocEntry;
 use crate::app::{AppView, FerroSchemUi, HomeSection, ShellLayoutSnapshot};
 use crate::components::card_header::CardHeader;
 use crate::components::menu::menu_button;
+use crate::home::about::show_home_about;
 use crate::home::pages::{
     render_recent_card_grid, render_sample_card_grid, show_home_examples, show_home_recents,
 };
 use crate::home::prefs::show_home_preferences;
 use crate::home::samples::{BuiltinSample, builtin_samples};
-use crate::home::settings::{show_home_about, show_home_shortcuts};
+use crate::home::settings::show_home_shortcuts;
 use crate::home::status::{show_environment_page, show_libraries_page};
 use crate::home::status_line::show_status_line;
 use crate::home::thumbs::clickable_card_with_emphasis;

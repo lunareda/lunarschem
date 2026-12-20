@@ -6,6 +6,6 @@
 - **Not clean-room** with respect to xschem; attribution recorded in `ATTRIBUTION.md`.
   Commercial EDA products are off limits as code/asset/text sources.
 - **UI:** egui + eframe + wgpu, isolated in `ui-egui`; swappable.
-- **Assistant:** bring-your-own agent (CLI agents via ACP/MCP, OpenAI/Anthropic-compatible endpoints);
+- **Assistant:** bring-your-own agent (CLI agents via ACP/MCP, endpoints in the two common chat API formats);
   no bundled model; global off switch; optional review-before-apply.
 - **Web:** first-class target via wasm-clean core crates.

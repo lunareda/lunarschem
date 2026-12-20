@@ -86,16 +86,16 @@ pub fn split_logical(text: &str) -> SplitFile {
         if body.trim().is_empty() {
             continue;
         }
-        if let Some(cont) = body.strip_prefix('+') {
-            if let Some(last) = out.lines.last_mut() {
-                let piece = cont.trim();
-                if !piece.is_empty() {
-                    last.text.push(' ');
-                    last.text.push_str(piece);
-                }
-                last.last_line = line_no;
-                continue;
+        if let Some(cont) = body.strip_prefix('+')
+            && let Some(last) = out.lines.last_mut()
+        {
+            let piece = cont.trim();
+            if !piece.is_empty() {
+                last.text.push(' ');
+                last.text.push_str(piece);
             }
+            last.last_line = line_no;
+            continue;
         }
         out.lines.push(LogicalLine {
             line: line_no,

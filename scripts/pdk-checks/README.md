@@ -20,7 +20,7 @@ The full suite covers:
 
 A planted fault must be found: for DRC a metal 1 square below the minimum size, for LVS a transistor
 left out of the schematic or made twice as wide. The designs are fetched at the commits used in
-`plan/m11-stress-report.md`.
+the M11 stress test.
 
 The tools are built or fetched by `.github/actions/pdk-setup`: ngspice 44.2, Magic 8.3.709 and
 Netgen 1.5.334 from source, KLayout 0.30.14, OpenVAF-Reloaded, and the PDKs through `ciel` at the

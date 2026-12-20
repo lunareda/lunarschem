@@ -254,11 +254,11 @@ fn context<'a>(
                 let params = parse_params(tail.get(type_end..).unwrap_or(""));
                 models.insert(name.to_ascii_lowercase(), (ty, params));
             }
-        } else if first == ".func" {
-            if let Some(name) = ws.get(1) {
-                let n = name.split('(').next().unwrap_or(name).to_ascii_lowercase();
-                user_functions.push(n);
-            }
+        } else if first == ".func"
+            && let Some(name) = ws.get(1)
+        {
+            let n = name.split('(').next().unwrap_or(name).to_ascii_lowercase();
+            user_functions.push(n);
         }
     }
     Context {

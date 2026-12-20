@@ -89,4 +89,4 @@ Every crate enforces strict one-way layering checked in CI by `cargo xtask layer
 
 FerroSchem is free software under **GPL-3.0-or-later** ([`LICENSE`](./LICENSE)); see [`NOTICE`](./NOTICE) and [`ATTRIBUTION.md`](./ATTRIBUTION.md) for third-party notices and source attributions.
 
-FerroSchem is an independent project and is not affiliated with, sponsored by, or endorsed by `xschem` or its author—please file FerroSchem issues in this repository rather than upstream.
+FerroSchem is an independent project and is not affiliated with, sponsored by, or endorsed by the `xschem` project—please file FerroSchem issues in this repository rather than upstream.

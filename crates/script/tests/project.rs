@@ -24,7 +24,7 @@ start_window = "tb_bandgap.fsch"
 name = "sky130A"
 
 [pdk.vars]
-SKYWATER_MODELS = "/Users/me/pdks/sky130A/libs.tech/ngspice"
+SKYWATER_MODELS = "/home/designer/pdks/sky130A/libs.tech/ngspice"
 
 [libraries]
 search_paths = ["./libs", "/pdk/xschem"]
@@ -49,7 +49,7 @@ extra_options = ["option klu"]
     );
     assert_eq!(
         base.pdk.vars.get("SKYWATER_MODELS").map(String::as_str),
-        Some("/Users/me/pdks/sky130A/libs.tech/ngspice")
+        Some("/home/designer/pdks/sky130A/libs.tech/ngspice")
     );
     assert_eq!(base.libraries.search_paths, vec!["/pdk/xschem", "./libs"]);
     assert_eq!(base.netlist.local_netlist_dir, Some(true));

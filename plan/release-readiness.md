@@ -28,12 +28,12 @@ the owner's decisions and hand checks.
 | A | Actions running again: re-run `check` and `pdk-smoke` on `main`, a by-hand release run with `linux-x64` to prove the platform choice, then delete `feat/release-workflow` | Owner (billing), then agent | 0.5 | Waiting on billing |
 | B | Docs site (issue #5), see below | Agent | 4 to 6 | Not started |
 | C | FerroLayout wording (issue #6), see below | Owner decides, agent writes | 1 | Waiting on the owner |
-| D | Two netlist warnings: generator symbols with `@lab`, and `bus_replacement_char`, both unsupported today without a word | Agent | 1 | Done (uncommitted with Phases 2–4) |
-| E | Name cleanup on 22 and 23 December, see below | Agent | 2 to 3 | Planned |
-| F | Changelog for 0.1.0; installer file names all `FerroSchem_0.1.0_...`; `README.md` v0.1.0 install section; `CONTRIBUTING.md`, `SECURITY.md`, issue templates | Agent | 1 to 2 | Done (uncommitted with Phases 2–4) |
+| D | Two netlist warnings: generator symbols with `@lab`, and `bus_replacement_char`, both unsupported today without a word | Agent | 1 | Done |
+| E | Name cleanup, see below | Agent | 2 to 3 | Done 2026-12-20 |
+| F | Changelog for 0.1.0; installer file names all `FerroSchem_0.1.0_...`; `README.md` v0.1.0 install section; `CONTRIBUTING.md`, `SECURITY.md`, issue templates | Agent | 1 to 2 | Done |
 | G | Hand checks and QA pass, see below | Owner and agent | 2, plus fixes | Multi-platform pass 2026-12-19+ |
 | H | Going public, see below | Owner decides, agent prepares | 1 to 2 | On the owner's word |
-| I | In-app updates ([ADR 0036](./adr/0036-in-app-updates.md)): signed `latest.json`, update notice, Preferences > Updates, every installer kind; lab repo `lokesh31415/update-lab` | Agent, owner hand checks | 4 | Built and tried on macOS (portable and app bundle); lab runs on the other platforms |
+| I | In-app updates ([ADR 0036](./adr/0036-in-app-updates.md)): signed `latest.json`, update notice, Preferences > Updates, every installer kind; lab repo `lokesh31415/update-lab` | Agent, owner hand checks | 4 | Done (`b0b3ce2`); tried on every platform and installer kind |
 
 Housekeeping, any time, each on the owner's word: close issue #2 after the owner's hand check (the
 feature is on `main`); delete the merged remote branches `feat/workspace`, `fix/ai-model-discovery`
@@ -41,8 +41,8 @@ and `plan/digital-sim`.
 
 ### B. Docs site (issue #5)
 
-In `ferro-eda/docs.ferroeda.org` (cloned beside this repository). The handbook under `docs/` is
-not updated any more: it is dropped before the public repository.
+In `ferro-eda/docs.ferroeda.org` (cloned beside this repository). The handbook under `docs/` was
+removed on 2026-12-20; `HISTORY.md` summarises what it covered.
 
 - Layout checks: change the docs site's rule that leaves them out; a guide (tools to install, how to
   run DRC, LVS and extraction, the Layout Checks and Layout panels); `drc`, `lvs`, `pex` and
@@ -59,31 +59,21 @@ The owner decides what will exist on 29 December (nothing yet, a first viewer, o
 same words go on the website, the FerroLayout README and the organisation profile. FerroLayout's
 brand files are held back in the website repository's `brand/` folder.
 
-### E. Product names left in the repository
+### E. Product names left in the repository (done 2026-12-20)
 
-The brand check covers commercial EDA names and the repository passes it; the two lines that keep a
-simulator's name as an xschem file format key are marked and stay. AI provider, browser and font
-names are removed before going public (owner, 2026-12-12).
-[release-readiness-names.md](./release-readiness-names.md) lists every file and line by kind,
-without the names. Done last, on 22 and 23 December, so later doc edits do not bring names back.
-One commit:
-
-- **Delete** the internal QA prompts and handovers about driving a browser:
-  `plan/m10b-qa-handover-prompt.md`, `plan/web-e2e-qa-handover-prompt.md`,
-  `plan/web-e2e-qa-retest-prompt.md`, `plan/ui-components-qa-handover.md`. Keep the QA plans and
-  reports, reworded ("a browser's developer tools").
-- **Reword** ADRs, `STATUS.md`, `architecture.md` and `README.md` to describe the feature ("the
-  assistant's two provider wire formats", "a headless browser", "the bundled UI and code fonts").
-  The handbook is dropped instead of reworded.
-- **Code:** the provider kinds keep their names, accepted on purpose (decision 3); so do the
-  program names that local runner and coding assistant detection must look for.
-- **Fonts:** the open font licences require their reserved names, so `ATTRIBUTION.md`, the licence
-  texts in `crates/ui-egui/assets/fonts/` and the font file names stay; prose is reworded; SVG
-  `font-family` lists become generic families.
-- **Agent instruction files:** keep `AGENTS.md` only; drop the second instruction file and every
-  reference to it (owner, 2026-12-15).
-- **Guard:** add the browser names to the brand check's list once the cleanup passes. The AI
-  provider names stay off the list, since the code keeps them.
+- `HISTORY.md` records the private history once (from git, the status log, the ADRs and the
+  learning handbook) and is not edited afterwards; the handbook (`docs/`), `plan/archive/` and the
+  internal QA hand-over prompts were removed.
+- AI provider and browser names were reworded out of prose (ADRs and plans); the dated QA and audit reports were removed; the code
+  keeps the provider kinds and the program names local runner detection looks for (decision 3).
+- Font names stay where they name a font: the font picker, code, licence texts and
+  `ATTRIBUTION.md` (all open fonts).
+- `AGENTS.md` is the one agent instruction file; `CLAUDE.md` is local and gitignored.
+- The xschem author is named only in `ATTRIBUTION.md` and in the `Adapted from XSCHEM` copyright
+  lines the ported files must keep.
+- The brand check also knows browser names now.
+- Still open: `books/` (its own repository, or dropped) carries AI and font names in its prefaces
+  and figures.
 
 ### G. Hand checks and QA pass
 
@@ -106,6 +96,12 @@ On the owner's word that the product is ready, not before:
 - FerroWave is made public the same day (decision 4); then one commit drops the private dependency
   token (`FERROWAVE_READ_TOKEN`) and the `.cargo/config.toml` note.
 - GitHub Pages turned on for the web app (including `/pdks/` for lazy SKY130 core pack).
+- Custom domains, set in each repository's Settings > Pages (with "Enforce HTTPS") and a DNS
+  record at the domain registrar: `ferroschem` → `schem.ferroeda.org` (CNAME to
+  `ferro-eda.github.io`), `docs.ferroeda.org` → `docs.ferroeda.org` (CNAME), `ferroeda.org` →
+  `ferroeda.org` (apex A/AAAA records to GitHub Pages). Verify the domain for the organisation
+  in its settings first, so no one else can claim it. The two site repositories deploy on every
+  push to `main`; the web app deploys with each release.
 - Run CI `check`, `pdk-smoke`, and draft `release` rehearsal across `macos-arm64`, `macos-x64`, `windows-x64`, `linux-x64` (plus optional `linux-arm64` / `windows-arm64` bonus targets).
 - Add the `FERROSCHEM_UPDATE_KEY` secret (the update signing key, ADR 0036) to the public
   repository before the first tag; the release job stops without it.

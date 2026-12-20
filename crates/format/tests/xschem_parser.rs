@@ -8,7 +8,7 @@ use ferroschem_format::{FormatError, ParseLimits};
 #[test]
 fn parses_real_res_sym_into_first_class_pins_and_semantic_layers() -> Result<(), FormatError> {
     let res_sym = r#"v {xschem version=3.4.8RC file_version=1.2
-* Copyright (C) 1998-2026 Stefan Frederik Schippers
+* Copyright (C) 2026 Example Designer
 }
 G {}
 K {type=resistor
@@ -34,10 +34,7 @@ T {@spice_get_current} -10 5 0 1 0.2 0.2 {layer=17}
 "#;
 
     let sym = parse_symbol(res_sym)?;
-    assert_eq!(
-        sym.comment,
-        "* Copyright (C) 1998-2026 Stefan Frederik Schippers\n"
-    );
+    assert_eq!(sym.comment, "* Copyright (C) 2026 Example Designer\n");
     assert_eq!(sym.props.get("type"), Some("resistor"));
     assert_eq!(sym.graphics.lines.len(), 2);
     assert_eq!(sym.graphics.lines[0].layer, LayerRole::SymbolBody);

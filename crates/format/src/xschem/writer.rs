@@ -5,8 +5,7 @@
 //!
 //! Clean-room Rust port of the record serialization in xschem's `src/save.c`
 //! (`write_xschem_file`, `save_embedded_symbol`, `save_line`, `save_box`,
-//! `save_arc`, `save_polygon`, `save_text`, `save_wire`, `save_inst`) by Stefan
-//! Frederik Schippers (GPL-2.0-or-later).
+//! `save_arc`, `save_polygon`, `save_text`, `save_wire`, `save_inst`), GPL-2.0-or-later.
 
 use std::fmt::Write;
 

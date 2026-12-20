@@ -5,19 +5,17 @@ native S-expression format (`.fsch`/`.fsym`), full xschem (`.sch`/`.sym`) compat
 egui/wgpu UI, a web build, and an AI-first design: anything a person can do, an agent can do.
 
 License: **GPL-3.0-or-later**. Every source file starts with `SPDX-License-Identifier: GPL-3.0-or-later`.
-FerroSchem is an independent project, not affiliated with or endorsed by xschem or its author.
+FerroSchem is an independent project, not affiliated with or endorsed by the xschem project.
 
-## Start & End of Every Session (Seamless Context Continuity)
-`plan/` is our single source of truth across sessions for code and architecture. A gitignored `memory_bank/` holds private off-repo administrative context (domains, accounts, private companion repos).
-1. **At the start of every session:** Read `plan/STATUS.md` (Developer Profile, Teaching Progress,
-   Active Focus, Last Completed Slice, Immediate Next Slice, and Key Context), then the task in
-   `plan/execution-plan.md` and the relevant `plan/architecture.md` section.
-2. **Check the Developer Profile** in `plan/STATUS.md`. If it is missing or unset, **ask the
-   developer** about their experience level with (a) Rust and (b) Schematic Capture / EDA tools
-   before writing code, and record their answer in `plan/STATUS.md`.
-3. **At the end of every phase / task:** Update `plan/STATUS.md` with what was just
-   completed and the exact next slice so a new session can resume at any moment with zero lost context.
-4. Decisions live in `plan/adr/`. Add a new ADR for any decision that changes them.
+## Start & End of Every Session
+`plan/` is the single source of truth across sessions for code and architecture. `HISTORY.md`
+records how the project got here before the public repository; it is not edited.
+1. **At the start of every session:** read `plan/STATUS.md` (Active Focus, Last Completed Slice,
+   Immediate Next Slices, Key Context), then the task in `plan/execution-plan.md`, the relevant
+   part of `plan/architecture.md` and, for UI work, `plan/ui-components-plan.md`.
+2. **At the end of every phase or task:** update `plan/STATUS.md` with what was just completed
+   and the exact next slice, so a new session can resume with no lost context.
+3. Decisions live in `plan/adr/`. Add a new ADR for any decision that changes them.
 
 ## Git & Version Control (No Auto-Commit)
 - **NEVER run `git commit`, `git push`, `git tag`, or any history-rewriting git command without the
@@ -28,26 +26,25 @@ FerroSchem is an independent project, not affiliated with or endorsed by xschem 
 - When a phase or slice is complete and checks pass, leave the changes in the working tree
   and ask the user if they would like to commit (or let them commit themselves).
 
-## Development Style (Direct Cohesive Execution)
-Teaching Phases (stopping after every micro-slice to explain concepts and update `docs/` incrementally)
-are **deprecated and turned off** across all sessions. Work in cohesive end-to-end phases without
-micro-slice pauses while keeping strict code quality, tests, and `xtask` checks.
+## Development Style
+Work in cohesive end-to-end phases while keeping strict code quality, tests and `xtask` checks.
 - **Right-sized files and modules (no monoliths, no micro-fragmentation).** Keep each source file
   focused on one cohesive responsibility (aim for roughly 150–650 lines including tests; treat
   >700 lines as a signal to split along natural domain boundaries such as `parser.rs` /
   `writer.rs`). Avoid both extremes: do not combine distinct concerns into 1,000+ line files that
   are hard for humans and agents to navigate, and do not scatter a single concept across many tiny
   files.
-- **`docs/` is frozen for separate consolidation.** Do not update `docs/` per slice unless
-  explicitly asked. Any links in `docs/` must use relative paths (`../../Cargo.toml`), never
-  absolute `file:///` links, so they work in any clone and on the web.
+- User documentation lives on the docs site (`ferro-eda/docs.ferroeda.org`). Links in Markdown
+  files here use relative paths (`../../Cargo.toml`), never `file:///` links.
 
 ## Reference material (`reference/`, gitignored, never committed)
 - `reference/xschem` (GPL-2.0-or-later): **may be read and ported** (file formats, netlisting,
   label/bus expansion). Every ported area must be recorded in `ATTRIBUTION.md`, and ported source
-  files must carry both the FerroSchem copyright line and
-  `Adapted from XSCHEM, Copyright (C) 1998-2026 Stefan Frederik Schippers (GPL-2.0-or-later)` under
-  the SPDX header.
+  files must carry, under the SPDX header, the FerroSchem copyright line and the line
+  `Adapted from XSCHEM, Copyright (C) 1998-2026 <copyright holder of the xschem source>
+  (GPL-2.0-or-later)`, copied exactly from an existing ported file such as
+  `crates/format/src/xschem/parser.rs` (the licence requires the original notice). Nowhere
+  else names the xschem author: credit goes in `ATTRIBUTION.md`.
 - Other local reference repositories in `reference/` may be inspected only for permissively
   licensed (`MIT` / `Apache-2.0` / `BSD`) architectural conventions (workspace layout, command
   model, `xtask` checks). Never copy or imitate restricted UI kits, theme tokens, icons, artwork,
@@ -60,7 +57,7 @@ micro-slice pauses while keeping strict code quality, tests, and `xtask` checks.
   EDA or CAD products.
 - **No commercial EDA/CAD trademarks or brand names:** Never mention commercial or closed-source
   product names or trademarks anywhere that goes into the repository: source code, comments, test
-  names, ADRs, plans, docs, Markdown files (including `CLAUDE.md`), UI and commit messages.
+  names, ADRs, plans, docs, Markdown files (this one included), UI and commit messages.
   Always use vendor-neutral engineering terms (e.g., "compiled behavioral models",
   "Verilog-A / OSDI", "XSPICE code models"). Only nominative references to open-source tools and
   formats that FerroSchem directly integrates or parses (e.g., `xschem`, `ngspice`, `Magic`,
@@ -135,7 +132,44 @@ overrides any brief that asks for more.
   `style/`. Do not add raw `egui::Window`, `egui::Area` or hard-coded colours elsewhere;
   `cargo xtask ui-components` fails on them. The canvas and the waveform plot painter are allowed;
   any other exception carries `// ui-components: allow: <reason>`. Keep existing control ids when
-  moving a widget onto a component. See handbook chapter 67.
+  moving a widget onto a component.
 
-## Checks before finishing a task
-`cargo fmt --check && cargo clippy --workspace --all-targets && cargo test --workspace && cargo xtask layers && cargo xtask brand-check && cargo xtask ui-components`
+## Map of the code (layers enforced by `cargo xtask layers`)
+- L0 `crates/core`: data model (documents, symbols, geometry); `crates/files` (safe file
+  replacement for the native hosts); `crates/toolpaths` (one lookup for external tools).
+- L1 `crates/format` (xschem and native readers/writers), `crates/netlist`, `crates/render`,
+  `crates/sim`, `crates/script`, `crates/verify` (DRC, LVS and extraction runs), `crates/hdl`
+  (Verilog and VHDL headers and digital runs), `crates/update` (signed update manifests and
+  installing app updates, ADR 0036; used by the desktop app).
+- L2 `crates/engine`: `Session`, the command registry (`commands/registry.rs`) and dispatch
+  (`lib.rs`), history/undo, hierarchy (`documents/sheet.rs`), requests for the app
+  (`commands/host.rs`).
+- L3 `crates/mcp`, `crates/assistant`: headless adapters over the engine.
+- L4 `crates/ui-egui`: the UI. Only this layer and the apps may use egui, eframe, winit, wgpu or
+  rfd.
+- Apps: `apps/ferroschem-desktop` (native, `rfd` file dialogs, `platform_io.rs`),
+  `apps/ferroschem-web` (wasm32, browser storage and downloads), `apps/ferroschem-cli`.
+- FerroWave (`ferro-eda/ferrowave`) provides the waveform dataset (`ferrowave`), the SPICE `.raw`
+  reader (`ferrowave-raw`) and the viewer widget (`ferrowave-egui`); FerroLayout
+  (`ferro-eda/ferrolayout`) provides the layout readers (`ferrolayout`) and the viewer widget
+  (`ferrolayout-egui`). Both are git dependencies pinned to a tag; any layer may use the
+  non-widget crates, only L4 the widgets.
+- `xtask/`: `layers`, `brand-check`, `ui-components`, `third-party`, `web`, `ngspice-wasm`,
+  `icons`, `update-keygen`, `update-manifest`. `python/`: the Python package. `plan/`: status,
+  plans and ADRs. `tutorial/`: worked examples.
+
+## Commands
+```sh
+# full check before finishing any task
+cargo fmt --check && cargo clippy --workspace --all-targets && cargo test --workspace && cargo xtask layers && cargo xtask brand-check && cargo xtask ui-components
+
+cargo xtask third-party                          # after a dependency change: regenerate the licence notices
+cargo xtask brand-check --message .git/COMMIT_EDITMSG   # a commit message
+cargo xtask brand-check --commits origin/main..HEAD     # commits about to be pushed
+cargo run -p ferroschem-desktop                  # desktop app
+cargo run -p ferroschem-cli -- --help            # CLI
+rustup target add wasm32-unknown-unknown         # once, for the web build
+cargo xtask web --release                        # build the web app into apps/ferroschem-web/dist
+```
+`crates/script` tests include files from `reference/xschem` (gitignored). Clone xschem there
+before running the whole test suite.

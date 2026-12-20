@@ -509,12 +509,14 @@ fn assign_transient_fn(
             args.len() <= 6
         }
         "pwl" => {
-            if args.is_empty() || args.len() % 2 != 0 {
+            if args.is_empty() || !args.len().is_multiple_of(2) {
                 return false;
             }
             *seen_kind = Some(SourceKind::Pwl);
             spec.pwl = args
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|pair| (pair[0].clone(), pair[1].clone()))
                 .collect();
             true

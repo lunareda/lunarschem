@@ -9,7 +9,7 @@
 ## 0. Setup Check Inside FerroSchem
 
 1. Open **FerroSchem Desktop** → **Preferences → Tools**.
-2. Confirm **PDK root folder** points to `/Users/me/pdks` (or is detected from `PDK_ROOT` in `~/.zprofile`).
+2. Confirm **PDK root folder** points to `~/pdks` (or is detected from `PDK_ROOT` in `~/.zprofile`).
 3. Create a dedicated workspace folder (e.g. `~/ferroschem-projects/sky130_buck/` with subfolders `char/`, `blocks/`, `tb/`).
 4. Open the **Component Picker** and verify you can browse and place `sky130_fd_pr` symbols:
    - `nfet_01v8`, `pfet_01v8` (1.8 V core logic / analog)
