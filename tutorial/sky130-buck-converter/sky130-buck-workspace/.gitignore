@@ -1,0 +1,6 @@
+# FerroSchem: this machine's settings and generated files
+ferroschem.local.toml
+ferroschem.local.yaml
+ferroschem.local.yml
+/simulation/
+/netlist/
