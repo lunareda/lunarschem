@@ -1398,8 +1398,8 @@ dependencies = [
 
 [[package]]
 name = "ferrowave"
-version = "0.4.0"
-source = "git+https://github.com/ferro-eda/ferrowave.git?tag=v0.4.0#87d73eea56a3d89119b18864bddc9f9403791521"
+version = "0.4.1"
+source = "git+https://github.com/ferro-eda/ferrowave.git?tag=v0.4.1#427f799ff934244969491c06de38ae33286dc259"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -1408,8 +1408,8 @@ dependencies = [
 
 [[package]]
 name = "ferrowave-egui"
-version = "0.4.0"
-source = "git+https://github.com/ferro-eda/ferrowave.git?tag=v0.4.0#87d73eea56a3d89119b18864bddc9f9403791521"
+version = "0.4.1"
+source = "git+https://github.com/ferro-eda/ferrowave.git?tag=v0.4.1#427f799ff934244969491c06de38ae33286dc259"
 dependencies = [
  "egui",
  "ferrowave",
@@ -1419,8 +1419,8 @@ dependencies = [
 
 [[package]]
 name = "ferrowave-fst"
-version = "0.4.0"
-source = "git+https://github.com/ferro-eda/ferrowave.git?tag=v0.4.0#87d73eea56a3d89119b18864bddc9f9403791521"
+version = "0.4.1"
+source = "git+https://github.com/ferro-eda/ferrowave.git?tag=v0.4.1#427f799ff934244969491c06de38ae33286dc259"
 dependencies = [
  "ferrowave",
  "lz4_flex",
@@ -1431,8 +1431,8 @@ dependencies = [
 
 [[package]]
 name = "ferrowave-raw"
-version = "0.4.0"
-source = "git+https://github.com/ferro-eda/ferrowave.git?tag=v0.4.0#87d73eea56a3d89119b18864bddc9f9403791521"
+version = "0.4.1"
+source = "git+https://github.com/ferro-eda/ferrowave.git?tag=v0.4.1#427f799ff934244969491c06de38ae33286dc259"
 dependencies = [
  "ferrowave",
  "serde",
@@ -1441,8 +1441,8 @@ dependencies = [
 
 [[package]]
 name = "ferrowave-vcd"
-version = "0.4.0"
-source = "git+https://github.com/ferro-eda/ferrowave.git?tag=v0.4.0#87d73eea56a3d89119b18864bddc9f9403791521"
+version = "0.4.1"
+source = "git+https://github.com/ferro-eda/ferrowave.git?tag=v0.4.1#427f799ff934244969491c06de38ae33286dc259"
 dependencies = [
  "ferrowave",
  "thiserror 2.0.21",
