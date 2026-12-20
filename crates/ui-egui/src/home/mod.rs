@@ -8,6 +8,7 @@ pub(crate) mod prefs_ai;
 mod prefs_ai_limits;
 pub(crate) mod prefs_startup;
 pub(crate) mod prefs_tools;
+mod prefs_updates;
 pub mod samples;
 pub(crate) mod settings;
 pub(crate) mod status;

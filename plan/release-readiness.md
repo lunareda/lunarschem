@@ -33,6 +33,7 @@ the owner's decisions and hand checks.
 | F | Changelog for 0.1.0; installer file names all `FerroSchem_0.1.0_...`; `README.md` v0.1.0 install section; `CONTRIBUTING.md`, `SECURITY.md`, issue templates | Agent | 1 to 2 | Done (uncommitted with Phases 2–4) |
 | G | Hand checks and QA pass, see below | Owner and agent | 2, plus fixes | Multi-platform pass 2026-12-19+ |
 | H | Going public, see below | Owner decides, agent prepares | 1 to 2 | On the owner's word |
+| I | In-app updates ([ADR 0036](./adr/0036-in-app-updates.md)): signed `latest.json`, update notice, Preferences > Updates, every installer kind; lab repo `lokesh31415/update-lab` | Agent, owner hand checks | 4 | Built and tried on macOS (portable and app bundle); lab runs on the other platforms |
 
 Housekeeping, any time, each on the owner's word: close issue #2 after the owner's hand check (the
 feature is on `main`); delete the merged remote branches `feat/workspace`, `fix/ai-model-discovery`
@@ -106,6 +107,8 @@ On the owner's word that the product is ready, not before:
   token (`FERROWAVE_READ_TOKEN`) and the `.cargo/config.toml` note.
 - GitHub Pages turned on for the web app (including `/pdks/` for lazy SKY130 core pack).
 - Run CI `check`, `pdk-smoke`, and draft `release` rehearsal across `macos-arm64`, `macos-x64`, `windows-x64`, `linux-x64` (plus optional `linux-arm64` / `windows-arm64` bonus targets).
+- Add the `FERROSCHEM_UPDATE_KEY` secret (the update signing key, ADR 0036) to the public
+  repository before the first tag; the release job stops without it.
 - Tag `v0.1.0` from the owner's machine; the release workflow builds everything and makes a draft
   release with `SHA256SUMS`; the owner checks it and publishes.
 

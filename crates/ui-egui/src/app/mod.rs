@@ -22,6 +22,7 @@ pub(crate) mod shortcuts;
 pub mod startup;
 pub mod tabs;
 pub mod types;
+pub(crate) mod updates;
 pub mod workspace_session;
 pub mod workspace_ui;
 
@@ -149,6 +150,9 @@ pub struct FerroSchemUi {
     pub command_palette_recent: Vec<String>,
     /// The host draws the menus in the system menu bar.
     pub(crate) native_menu_bar: bool,
+    /// The app's update state, shared with every tab's session (ADR 0036).
+    pub(crate) updates: ferroschem_engine::app_update::AppUpdates,
+    pub(crate) update_notice: updates::UpdateNoticeState,
     /// Commands chosen in the system menu bar, run on the next frame.
     pub(crate) native_commands: Vec<String>,
     pub component_picker: ComponentPickerState,
@@ -382,6 +386,8 @@ impl FerroSchemUi {
             command_palette_selected: None,
             command_palette_recent: Vec::new(),
             native_menu_bar: false,
+            updates: ferroschem_engine::app_update::AppUpdates::default(),
+            update_notice: updates::UpdateNoticeState::default(),
             native_commands: Vec::new(),
             preferences_open: false,
             shortcuts_overlay_open: false,

@@ -24,6 +24,10 @@ enum Place {
         width: f32,
         shift: f32,
     },
+    /// In the bottom right corner, `margin` in from both edges: a notice.
+    Corner {
+        margin: f32,
+    },
 }
 
 /// A framed surface above everything else.
@@ -83,6 +87,15 @@ impl Overlay {
         }
     }
 
+    /// A surface in the bottom right corner of `bounds`, `margin` in from
+    /// the edges, as large as its body: a notice that leaves the rest usable.
+    pub fn corner(id: Id, bounds: Rect, margin: f32) -> Self {
+        Self {
+            place: Place::Corner { margin },
+            ..Self::centred(id, bounds)
+        }
+    }
+
     /// Dim everything behind, and give it no pointer input or keyboard focus.
     pub fn backdrop(mut self, backdrop: bool) -> Self {
         self.backdrop = backdrop;
@@ -122,6 +135,11 @@ impl Overlay {
             Place::Right { width, shift } => {
                 let pos = pos2(bounds.right() - width + shift, bounds.top());
                 area.fixed_pos(finite_or(pos, bounds.min))
+            }
+            Place::Corner { margin } => {
+                let pos = pos2(bounds.right() - margin, bounds.bottom() - margin);
+                area.pivot(egui::Align2::RIGHT_BOTTOM)
+                    .fixed_pos(finite_or(pos, bounds.max))
             }
         };
         let frame = theme.modal_frame();

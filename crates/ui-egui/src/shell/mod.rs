@@ -29,6 +29,7 @@ pub mod tools;
 pub(crate) mod top_more;
 pub(crate) mod top_sim;
 pub(crate) mod top_tabs;
+pub(crate) mod update_notice;
 pub(crate) mod windows_ui;
 
 pub use history_bar::show_history_scrubber;
@@ -245,6 +246,16 @@ pub fn show_top_app_bar(
                             ui.close_menu();
                         }
                         layout.register("file.close_tab");
+
+                        // Only a host that installs updates offers to look for them.
+                        if ui_state.app_updates().supported() {
+                            ui.separator();
+                            if ui.button("Check for Updates...").clicked() {
+                                ui_state.check_for_updates();
+                                ui.close_menu();
+                            }
+                            layout.register("file.check_updates");
+                        }
                     });
                     layout.register_rect("top.file", file.response.rect);
                 }

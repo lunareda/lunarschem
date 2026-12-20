@@ -64,6 +64,12 @@ pub struct DesktopPreferences {
     pub waveform_views: BTreeMap<String, WaveformView>,
     /// Recent and trusted workspaces, and tool paths from Preferences > Tools.
     pub workspaces: WorkspacePrefs,
+    /// Look for a new version once a day (ADR 0036).
+    pub update_auto_check: bool,
+    /// The version the user chose to skip.
+    pub update_skipped: Option<String>,
+    /// When the last update check started, in seconds since 1970.
+    pub update_last_check: Option<u64>,
 }
 
 impl Default for DesktopPreferences {
@@ -98,6 +104,9 @@ impl Default for DesktopPreferences {
             recent: Vec::new(),
             waveform_views: BTreeMap::new(),
             workspaces: WorkspacePrefs::default(),
+            update_auto_check: true,
+            update_skipped: None,
+            update_last_check: None,
         }
     }
 }
@@ -137,6 +146,9 @@ impl DesktopPreferences {
             recent: ui.recent_docs.clone(),
             waveform_views: ui.waveform_views.clone(),
             workspaces: ui.workspace_ui.prefs.clone(),
+            update_auto_check: ui.app_updates().auto_check(),
+            update_skipped: ui.app_updates().skipped(),
+            update_last_check: ui.app_updates().last_checked(),
         }
     }
 
@@ -185,6 +197,10 @@ impl DesktopPreferences {
         }
         ui.waveform_views.clone_from(&self.waveform_views);
         ui.workspace_ui.prefs.clone_from(&self.workspaces);
+        let updates = ui.app_updates();
+        updates.set_auto_check(self.update_auto_check);
+        updates.set_skipped(self.update_skipped.clone());
+        updates.set_last_checked(self.update_last_check);
     }
 
     /// Encode as formatted JSON.
@@ -222,6 +238,11 @@ impl DesktopPreferences {
             "recent": self.recent,
             "waveform_views": self.waveform_views,
             "workspaces": self.workspaces,
+            "updates": {
+                "auto_check": self.update_auto_check,
+                "skipped": self.update_skipped,
+                "last_check": self.update_last_check,
+            },
         })
     }
 
@@ -337,6 +358,17 @@ impl DesktopPreferences {
             .cloned()
             .and_then(|v| serde_json::from_value(v).ok())
             .unwrap_or_default();
+        if let Some(updates) = obj.get("updates").and_then(Value::as_object) {
+            if let Some(b) = updates.get("auto_check").and_then(Value::as_bool) {
+                prefs.update_auto_check = b;
+            }
+            prefs.update_skipped = updates
+                .get("skipped")
+                .and_then(Value::as_str)
+                .filter(|v| v.len() <= 64)
+                .map(str::to_owned);
+            prefs.update_last_check = updates.get("last_check").and_then(Value::as_u64);
+        }
         Some(prefs)
     }
 

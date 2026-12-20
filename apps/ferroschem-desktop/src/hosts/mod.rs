@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Background work the app does for the UI: simulation, layout checks, scripts, the assistant,
-//! probes and recent files.
+//! probes, recent files and app updates.
 
 pub(crate) mod agent_host;
 pub(crate) mod assistant_host;
@@ -15,3 +15,4 @@ pub(crate) mod pdk_pack_host;
 pub(crate) mod python_host;
 pub(crate) mod recent_host;
 pub(crate) mod sim_host;
+pub(crate) mod update_host;

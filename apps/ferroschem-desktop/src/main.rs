@@ -16,7 +16,7 @@ mod mac_menu;
 mod platform_io;
 mod settings;
 
-use hosts::{assistant_host, env_probe, python_host, recent_host, sim_host};
+use hosts::{assistant_host, env_probe, python_host, recent_host, sim_host, update_host};
 use settings::{prefs, prefs_saver};
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -43,6 +43,7 @@ use prefs_saver::PrefsSaver;
 use python_host::DesktopPythonHost;
 use recent_host::{RecentHost, unix_now};
 use sim_host::DesktopSimHost;
+use update_host::DesktopUpdateHost;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct DesktopCliArgs {
@@ -143,6 +144,8 @@ struct DesktopApp {
     sim_host: DesktopSimHost,
     python_host: DesktopPythonHost,
     recent_host: RecentHost,
+    /// Update checks and installs (ADR 0036).
+    update_host: DesktopUpdateHost,
     /// The window title last sent, so it is only sent when it changes.
     title: String,
     /// Reads the workspace's settings again when they change on disk.
@@ -218,6 +221,7 @@ impl DesktopApp {
         }
         platform_io::workspace_files::apply_tool_overrides(&ui);
         let prefs_saver = PrefsSaver::new(DesktopPreferences::from_ui(&ui));
+        let update_host = DesktopUpdateHost::new(&ui, prefs_path.as_deref());
         let mut combined_lib_dirs = args.lib_dirs.clone();
         combined_lib_dirs.extend(hosts::pdk_pack_host::detect_installed_packs(
             &mut ui,
@@ -284,6 +288,7 @@ impl DesktopApp {
             sim_host: DesktopSimHost::new(|| {}),
             python_host: DesktopPythonHost::new(|| {}),
             recent_host: RecentHost::new(),
+            update_host,
             title: "FerroSchem".to_owned(),
             workspace_watch: platform_io::workspace_watch::WorkspaceWatch::default(),
             dialogs: DeferredDialogs::new(NativeFileDialogs, None),
@@ -360,6 +365,20 @@ impl DesktopApp {
 
     fn set_python_wake(&self, ctx: egui::Context) {
         self.python_host.set_wake(move || ctx.request_repaint());
+    }
+
+    fn set_update_wake(&self, ctx: egui::Context) {
+        self.update_host.set_wake(move || ctx.request_repaint());
+    }
+
+    /// Answer update requests; quit when an update is ready to finish.
+    fn pump_updates(&mut self, ctx: &egui::Context) {
+        if self.update_host.poll(&self.ui, unix_now()) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+        if let Some(wait) = self.update_host.next_wake(&self.ui) {
+            ctx.request_repaint_after(wait);
+        }
     }
 
     fn set_env_probe_wake(&self, ctx: egui::Context) {
@@ -551,6 +570,7 @@ impl eframe::App for DesktopApp {
             self.ui.report_error(err);
             ctx.request_repaint();
         }
+        self.pump_updates(ctx);
         self.sync_persisted_prefs(ctx);
         self.sync_recovery(ctx);
     }
@@ -626,6 +646,7 @@ fn main() -> ExitCode {
             app.set_sim_wake(cc.egui_ctx.clone());
             app.set_python_wake(cc.egui_ctx.clone());
             app.set_env_probe_wake(cc.egui_ctx.clone());
+            app.set_update_wake(cc.egui_ctx.clone());
             let dialog_ctx = cc.egui_ctx.clone();
             app.dialogs
                 .set_wake(std::sync::Arc::new(move || dialog_ctx.request_repaint()));

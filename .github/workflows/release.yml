@@ -291,6 +291,36 @@ jobs:
           path: artifacts
           merge-multiple: true
 
+      # xtask is in the workspace, which names the private FerroWave and FerroLayout repositories.
+      - name: Access to FerroWave and FerroLayout
+        env:
+          TOKEN: ${{ secrets.FERROWAVE_READ_TOKEN }}
+        run: |
+          for repo in ferrowave ferrolayout; do
+            git config --global \
+              url."https://x-access-token:${TOKEN}@github.com/ferro-eda/${repo}".insteadOf \
+              "https://github.com/ferro-eda/${repo}"
+          done
+
+      # The installed apps read latest.json from the newest published release and trust it only
+      # with a valid signature by the key in crates/update/src/keys.rs (ADR 0036). Publishing the
+      # draft is what makes the update reach users.
+      - name: Signed update list
+        env:
+          FERROSCHEM_UPDATE_KEY: ${{ secrets.FERROSCHEM_UPDATE_KEY }}
+        run: |
+          if [ -z "$FERROSCHEM_UPDATE_KEY" ]; then
+            echo "::error::Add the FERROSCHEM_UPDATE_KEY secret (the update signing key, ADR 0036)"
+            exit 1
+          fi
+          version="${GITHUB_REF_NAME#v}"
+          repo_url="https://github.com/${{ github.repository }}"
+          cargo run --locked --release -p xtask -- update-manifest \
+            --dir artifacts --version "$version" \
+            --base-url "${repo_url}/releases/download/${GITHUB_REF_NAME}" \
+            --release-page "${repo_url}/releases/tag/${GITHUB_REF_NAME}" \
+            --changelog CHANGELOG.md --date "$(date -u +%Y-%m-%d)"
+
       - name: Draft release
         env:
           GH_TOKEN: ${{ github.token }}

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Workspace maintenance tasks (`cargo xtask layers`, `cargo xtask brand-check`,
 //! `cargo xtask ui-components`,
-//! `cargo xtask web`, `cargo xtask ngspice-wasm`).
+//! `cargo xtask web`, `cargo xtask ngspice-wasm`, `cargo xtask update-manifest`).
 use std::{fs, process::ExitCode};
 
 mod brand;
@@ -9,6 +9,7 @@ mod brand_git;
 mod icons;
 mod ngspice_wasm;
 mod ui_guard;
+mod update_release;
 mod web;
 
 /// (crate dir, layer). A crate may only depend on ferroschem crates of a lower layer.
@@ -25,6 +26,7 @@ const LAYERS: &[(&str, u8)] = &[
     ("hdl", 1),
     ("script", 1),
     ("verify", 1),
+    ("update", 1),
     ("engine", 2),
     ("mcp", 3),
     ("assistant", 3),
@@ -52,9 +54,11 @@ fn main() -> ExitCode {
         Some("web") => web::run_web(args.get(2..).unwrap_or(&[])),
         Some("ngspice-wasm") => ngspice_wasm::run_ngspice_wasm(args.get(2..).unwrap_or(&[])),
         Some("icons") => icons::run_icons(args.get(2..).unwrap_or(&[])),
+        Some("update-keygen") => update_release::run_keygen(args.get(2..).unwrap_or(&[])),
+        Some("update-manifest") => update_release::run_manifest(args.get(2..).unwrap_or(&[])),
         _ => {
             eprintln!(
-                "usage: cargo xtask <layers|brand-check|ui-components|web|ngspice-wasm|icons> [options]"
+                "usage: cargo xtask <layers|brand-check|ui-components|web|ngspice-wasm|icons|update-keygen|update-manifest> [options]"
             );
             ExitCode::FAILURE
         }

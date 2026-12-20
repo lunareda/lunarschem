@@ -180,6 +180,9 @@ fn render_prefs_detail(
             crate::home::prefs_ai::render_prefs_ai(ui_state, ui, theme, layout);
             crate::assistant::history_view::show_chat_retention_pref(ui_state, ui, theme, layout);
         }
+        PrefsCategory::Updates => {
+            crate::home::prefs_updates::render_prefs_updates(ui_state, ui, theme, layout);
+        }
     }
 }
 

@@ -51,6 +51,8 @@ fn app_menu() -> Result<Submenu, muda::Error> {
     let app = Submenu::new("FerroSchem", true);
     app.append_items(&[
         &PredefinedMenuItem::about(Some("About FerroSchem"), None),
+        // Run like the system menu's other commands (`run_native_command`).
+        &MenuItem::with_id("app.update.check", "Check for Updates...", true, None),
         &PredefinedMenuItem::separator(),
         &PredefinedMenuItem::services(None),
         &PredefinedMenuItem::separator(),

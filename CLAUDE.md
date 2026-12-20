@@ -51,7 +51,8 @@ with `SPDX-License-Identifier: GPL-3.0-or-later`. Not affiliated with xschem or 
 - L0 `crates/core`: data model (documents, symbols, geometry). Also L0:
   `crates/files` (safe file replacement for the native hosts).
 - L1 `crates/format` (xschem and native readers/writers), `crates/netlist`, `crates/render`;
-  also `crates/sim`, `crates/script`, `crates/verify` (DRC, LVS and extraction runs), `crates/hdl` (Verilog and VHDL headers and digital runs).
+  also `crates/sim`, `crates/script`, `crates/verify` (DRC, LVS and extraction runs), `crates/hdl` (Verilog and VHDL headers and digital runs),
+  `crates/update` (signed update manifests and installing app updates, ADR 0036; used by the desktop app).
 - L2 `crates/engine`: `Session`, the command registry (`commands/registry.rs`) and dispatch
   (`lib.rs`), history/undo, hierarchy (`documents/sheet.rs`), requests for the app such as a layout
   reset (`commands/host.rs`).
@@ -66,7 +67,7 @@ with `SPDX-License-Identifier: GPL-3.0-or-later`. Not affiliated with xschem or 
   use egui/eframe/winit/wgpu/rfd. The UI crate is swappable.
 - Apps: `apps/ferroschem-desktop` (native, `rfd` file dialogs, `platform_io.rs`),
   `apps/ferroschem-web` (wasm32, browser storage and downloads), `apps/ferroschem-cli`.
-- `xtask/`: `layers`, `brand-check`, `ui-components`, `web`, `ngspice-wasm`. `python/`: Python package.
+- `xtask/`: `layers`, `brand-check`, `ui-components`, `web`, `ngspice-wasm`, `icons`, `update-keygen`, `update-manifest`. `python/`: Python package.
   `docs/`: the learning handbook. `plan/`: status, plans, ADRs.
 
 ## Commands

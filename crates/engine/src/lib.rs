@@ -13,6 +13,7 @@
 )]
 
 // The folders are private; every module keeps its path through these re-exports.
+pub mod app_update;
 pub mod base64;
 mod changes;
 mod commands;
@@ -188,6 +189,8 @@ pub struct Session {
     host_requests: Vec<HostRequest>,
     /// Model downloads waiting on the user or the host (`library/fetch.rs`).
     model_fetch: library::fetch::ModelFetchState,
+    /// The app's update state, shared by every tab (`app_update.rs`).
+    app_updates: app_update::AppUpdates,
     /// The digital simulators `hdl.*` runs (`simulation/hdl_run.rs`).
     hdl_backends: Vec<Arc<dyn ferroschem_hdl::HdlBackend>>,
     /// Set from another thread to stop the running `hdl.*` command.
@@ -266,6 +269,7 @@ impl Default for Session {
             last_pex: None,
             host_requests: Vec::new(),
             model_fetch: library::fetch::ModelFetchState::default(),
+            app_updates: app_update::AppUpdates::default(),
             hdl_backends: Vec::new(),
             hdl_cancel: Arc::default(),
             hdl_last_run: None,
@@ -921,6 +925,7 @@ impl Session {
             id if id.starts_with("workspace.") || id.starts_with("tools.") => {
                 self.execute_workspace(id, params)
             }
+            id if id.starts_with("app.update.") => self.execute_app_update(id, params),
             other => Err(EngineError::UnknownCommand(other.to_owned())),
         }
     }

@@ -205,6 +205,9 @@ impl FerroSchemUi {
                 "file.close_tab" => {
                     self.close_active_tab();
                 }
+                "app.update.check" => {
+                    self.check_for_updates();
+                }
                 other => {
                     if let Some(found) = tool(other) {
                         run(self, ctx, found);

@@ -25,6 +25,45 @@
 All core architecture milestones (`M0`–`M11B`) and pre-release UI/simulation polish through `fe8c1c9` are complete on `main`. See [`plan/archive/STATUS-history.md`](./archive/STATUS-history.md) and [`plan/adr/`](./adr/) (`ADR 0001`–`ADR 0032`).
 
 ## Last Completed Slice
+- **In-app updates for the desktop app (2026-12-20, uncommitted on `main`):** design
+  [ADR 0036](./adr/0036-in-app-updates.md). New L1 crate `crates/update` (`ferroschem-update`):
+  `latest.json` format 1 signed with minisign (Ed25519, `minisign-verify`), SHA-256 of each
+  installer (`sha2`), install detection (`Installation`: macOS bundle, portable folder, AppImage,
+  Debian package, Windows installer, or manual), download over `ureq`, `prepare` (unpack beside the
+  running copy) and `install` (renames plus a helper that waits for the app and starts the new
+  one; the `.msi` runs after quit; the `.deb` opens in the software installer with the `sudo apt
+  install` command shown). Engine: `app.update.{check,status,download,cancel,install,skip,
+  auto_check}` (`app_update.rs`) over one `AppUpdates` handle shared by every tab; download,
+  cancel, install, skip and auto_check are on the assistant block list. UI: update notice card
+  (`shell/update_notice.rs`, new `Overlay::corner`), Preferences > Updates (`home/prefs_updates.rs`),
+  File > Check for Updates, macOS app menu entry. Desktop: `hosts/update_host.rs` (daily check 20 s
+  after start, on by default per the owner), settings in prefs `updates`. Web: unsupported with a
+  "reload" message. xtask: `update-keygen`, `update-manifest`; the release job signs `latest.json`
+  with the `FERROSCHEM_UPDATE_KEY` secret. The release key (id 01E8DB7E02C25CE0) was made by
+  Loki on 2026-12-20 and is kept offline by Loki; its public key is in `keys.rs`.
+  Tests: 5 in `crates/update` (signature and tampering, hostile manifests, detection, download
+  hash check with a local server, portable swap keeping user files), 2 engine
+  (`app_update/tests.rs`), 1 xtask. Full check passes and the wasm build checks. Tried live on
+  macOS against a local server with the real key, driven over the control channel: portable
+  folder (swap, user file kept, relaunch) and app bundle from a `.dmg` (swap, relaunch, no
+  quarantine flag). Not yet seen by eye: the notice card and the Updates page (no screen capture
+  here).
+  **Lab:** public throwaway repo `lokesh31415/update-lab` (keep until Loki says otherwise): stand-in
+  app UpdateLab with a verbatim copy of `crates/update`, its own key (`~/.ferroeda-keys/update-lab.key`,
+  repo secret `FERROSCHEM_UPDATE_KEY`), the same packager release workflow (published at once) and
+  an `e2e` workflow that installs an older release per installer kind and runs
+  `update-lab --update-now`. Releases v0.1.0 to v0.1.3 there; the `e2e` run from v0.1.2 passes
+  all ten jobs (dmg on both Macs, macOS tar.gz, Windows `.msi` and zip on x64 and ARM, AppImage on
+  x64 and ARM, Linux tar.gz, deb). Loki updated real installs by hand on macOS, including an Intel
+  copy under Rosetta moving to the Apple silicon build.
+  **Fixed from the lab:** Windows `.msi` installs looked unknown (the `\\?\` path form did not
+  match Program Files); an Intel build under Rosetta now updates to the Apple silicon build;
+  a browser-downloaded `.dmg` was called "damaged" (bundle not signed as a whole), so the
+  desktop bundle is now ad-hoc signed (`signing-identity = "-"`) until a Developer ID exists.
+  **Found:** WiX 3 (cargo-packager 0.11) cannot build ARM64 `.msi`, so FerroSchem's opt-in
+  `windows-arm64` job fails at Installers (the lab ships the zip only there). FerroSchem's
+  `linux-arm64` builds on `ubuntu-24.04-arm` (glibc 2.39), too new for Raspberry Pi OS bookworm
+  (glibc 2.36); the lab builds on `ubuntu-22.04-arm`.
 - **Unsaved work recovery and undo history kept between sessions (2026-12-20, branch
   `feat/history-persistence`, merged to `main`):** Design: [ADR 0035](./adr/0035-unsaved-work-recovery-and-saved-history.md),
   plan: [`plan/history-persistence.md`](./history-persistence.md).
@@ -183,6 +222,10 @@ All core architecture milestones (`M0`–`M11B`) and pre-release UI/simulation p
   - Deprecated Teaching Phases in [`AGENTS.md`](../AGENTS.md)/[`CLAUDE.md`](../CLAUDE.md), switched launch to `Home -> Start` + blank `Untitled.fsch`, enhanced Empty Canvas Quick-Start overlay (with `Open examples`), cleared Script Console default drafts, and added `prefs.startup.view`.
 
 ## Immediate Next Slices
+0u. **Updater follow-ups:** look at the update notice and Preferences > Updates on desktop and a
+   phone width; run the lab `e2e` workflow (from v0.1.0) and fix what it finds (Windows `.msi`
+   upgrade, AppImage, `.deb`); decide Windows ARM (zip only, or WiX 4+) and move FerroSchem's
+   `linux-arm64` build to `ubuntu-22.04-arm`; add `FERROSCHEM_UPDATE_KEY` to the public repo.
 0a. **History persistence follow-ups:** a quit prompt for unsaved tabs, and histories
    spanning several sheet files (ADR 0035 consequences).
 00. **FerroLayout follow-ups** (in `ferro-eda/ferrolayout`, then a tag bump here): stippled

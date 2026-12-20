@@ -24,6 +24,7 @@ pub fn command_catalog() -> Vec<CommandMeta> {
     all.extend(crate::simulation::hdl::catalog());
     all.extend(crate::library::fetch::catalog());
     all.extend(crate::workspace::catalog());
+    all.extend(crate::app_update::catalog());
     all
 }
 
@@ -2141,6 +2142,7 @@ impl Session {
             id if id.starts_with("workspace.") || id.starts_with("tools.") => {
                 self.workspace_enabled(id)
             }
+            id if id.starts_with("app.update.") => self.is_app_update_enabled(id),
             _ => false,
         }
     }

@@ -75,6 +75,10 @@ mod wasm_entry {
             let mut ui = FerroSchemUi::new_on_home();
             ui.clock = || (js_sys::Date::now() / 1000.0) as u64;
             ui.enable_web_sim();
+            // The service worker brings each new version (ADR 0036).
+            ui.app_updates().set_unsupported(Some(
+                "The web app updates itself: reload the page to get the newest version.".to_owned(),
+            ));
             // A phone or tablet starts with touch sizes, before its first touch.
             if has_coarse_pointer() {
                 ui.input_mode = ferroschem_ui_egui::InputMode::Touch;

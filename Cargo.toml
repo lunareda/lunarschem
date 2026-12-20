@@ -26,6 +26,7 @@ ferroschem-engine = { path = "crates/engine" }
 ferroschem-mcp = { path = "crates/mcp" }
 ferroschem-assistant = { path = "crates/assistant" }
 ferroschem-ui-egui = { path = "crates/ui-egui" }
+ferroschem-update = { path = "crates/update" }
 
 # FerroWave (its own repository), pinned to a release tag
 ferrowave = { git = "https://github.com/ferro-eda/ferrowave.git", tag = "v0.4.2" }

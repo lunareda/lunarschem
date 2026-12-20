@@ -65,6 +65,11 @@ pub fn is_assistant_allowed_command(command_id: &str) -> bool {
             | "model.fetch.approve"
             | "model.fetch.reject"
             | "model.sources.set"
+            | "app.update.download"
+            | "app.update.cancel"
+            | "app.update.install"
+            | "app.update.skip"
+            | "app.update.auto_check"
     ) && !command_id.starts_with("verify.")
         && (!command_id.starts_with("hdl.") || command_id == "hdl.sim.status")
 }

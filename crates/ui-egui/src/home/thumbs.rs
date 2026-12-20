@@ -36,6 +36,7 @@ pub enum PrefsCategory {
     Simulation,
     Tools,
     Ai,
+    Updates,
 }
 
 impl PrefsCategory {
@@ -50,6 +51,7 @@ impl PrefsCategory {
             Self::Simulation => "Simulation",
             Self::Tools => "Tools",
             Self::Ai => "AI",
+            Self::Updates => "Updates",
         }
     }
 
@@ -69,6 +71,7 @@ impl PrefsCategory {
             Self::Ai => {
                 "Providers for the chat panel, their keys and models, and how the panel looks."
             }
+            Self::Updates => "New versions of FerroSchem: checking for them and installing them.",
         }
     }
 
@@ -78,13 +81,13 @@ impl PrefsCategory {
         match self {
             Self::Appearance | Self::Typography => "LOOK",
             Self::Navigation | Self::Editing => "WORK",
-            Self::Simulation | Self::Tools | Self::Ai => "RUNTIME",
+            Self::Simulation | Self::Tools | Self::Ai | Self::Updates => "RUNTIME",
         }
     }
 
     /// All categories in display order.
     #[must_use]
-    pub const fn all() -> [Self; 7] {
+    pub const fn all() -> [Self; 8] {
         [
             Self::Appearance,
             Self::Typography,
@@ -93,6 +96,7 @@ impl PrefsCategory {
             Self::Simulation,
             Self::Tools,
             Self::Ai,
+            Self::Updates,
         ]
     }
 }
