@@ -9,12 +9,13 @@ pub(crate) mod source;
 pub(crate) mod source_dialog;
 pub(crate) mod symbol;
 
-use egui::{Align, Layout, TextEdit};
+use egui::{Align, Layout};
 use ferroschem_core::{Document, SymbolResolver};
 use serde_json::{Value, json};
 
 use crate::app::{FerroSchemUi, ShellLayoutSnapshot};
 use crate::components::panel::PanelView;
+use crate::components::prop_rows::{NewProp, PropRow, PropRows};
 use crate::components::text_access::AcceptSetValue;
 use crate::style::icons::{IconId, icon_button, icon_label_button};
 use crate::style::theme::UiTheme;
@@ -375,15 +376,7 @@ fn show_inspector_body(
                     &label_entries,
                     all_texts_hidden,
                 );
-                show_editable_properties(
-                    ui_state,
-                    ui,
-                    theme,
-                    layout,
-                    target,
-                    &prop_pairs,
-                    panel_width,
-                );
+                show_editable_properties(ui_state, ui, theme, layout, target, &prop_pairs);
             }
         }
         Document::Schematic(sch) if sel.wires.len() == 1 => {
@@ -420,15 +413,7 @@ fn show_inspector_body(
                 }
 
                 let target = json!({ "kind": "wire", "index": idx });
-                show_editable_properties(
-                    ui_state,
-                    ui,
-                    theme,
-                    layout,
-                    target,
-                    &prop_pairs,
-                    panel_width,
-                );
+                show_editable_properties(ui_state, ui, theme, layout, target, &prop_pairs);
             }
         }
         Document::Symbol(_) if sel.pins.len() == 1 => {
@@ -531,18 +516,7 @@ fn show_multi_selection(
     });
 }
 
-fn is_long_property(key: &str, orig_val: &str, draft: &str) -> bool {
-    matches!(
-        key,
-        "value" | "device_model" | "spice_sym_def" | "format" | "template" | "func" | "description"
-    ) || orig_val.len() > 20
-        || draft.len() > 20
-        || orig_val.contains('\n')
-        || draft.contains('\n')
-        || orig_val.contains(' ')
-        || draft.contains(' ')
-}
-
+/// Keys whose values are netlist text, where Enter adds a line and Cmd/Ctrl+Enter applies.
 fn is_multiline_property(key: &str, orig_val: &str, draft: &str) -> bool {
     matches!(
         key,
@@ -558,85 +532,81 @@ pub(crate) fn show_editable_properties(
     layout: &mut ShellLayoutSnapshot,
     target: Value,
     prop_pairs: &[(String, String)],
-    panel_width: f32,
 ) {
     ui.separator();
     ui.label(section_heading("Properties", theme));
 
-    let inner_w = ui.available_width().min(panel_width).max(120.0);
-    let margin_x =
-        f32::from(crate::style::INPUT_MARGIN.left + crate::style::INPUT_MARGIN.right) + 4.0;
-    let spacing_x = ui.spacing().item_spacing.x;
-    let trash_reserve = ui.spacing().interact_size.y.max(22.0) + spacing_x + 4.0;
-
-    let mut commit_prop: Option<(String, String)> = None;
-    let mut remove_prop: Option<String> = None;
     let primary_key: Option<&str> = ["value", "lab", "model", "func"]
         .into_iter()
         .find(|cand| prop_pairs.iter().any(|(k, _)| k == cand))
         .or_else(|| prop_pairs.first().map(|(k, _)| k.as_str()));
     let focus_primary = std::mem::take(&mut ui_state.focus_inspector_primary_prop);
 
+    // Make sure every key has a draft, then edit them all in one list.
     for (key, orig_val) in prop_pairs {
-        let draft = ui_state
+        ui_state
             .inspector_prop_drafts
             .entry(key.clone())
             .or_insert_with(|| orig_val.clone());
+    }
+    let multiline: Vec<bool> = prop_pairs
+        .iter()
+        .map(|(key, orig_val)| {
+            let draft = ui_state
+                .inspector_prop_drafts
+                .get(key)
+                .map_or("", String::as_str);
+            is_multiline_property(key, orig_val, draft)
+        })
+        .collect();
+    let (enter, shift, cmd) = ui.input(|i| {
+        (
+            i.key_pressed(egui::Key::Enter),
+            i.modifiers.shift,
+            i.modifiers.command,
+        )
+    });
 
-        let long_field = is_long_property(key, orig_val, draft);
-        let multiline_field = is_multiline_property(key, orig_val, draft);
+    let FerroSchemUi {
+        inspector_prop_drafts: drafts,
+        inspector_new_key: new_key,
+        inspector_new_value: new_value,
+        ..
+    } = ui_state;
+    let mut rows: Vec<PropRow<'_>> = drafts
+        .iter_mut()
+        .filter(|(k, _)| prop_pairs.iter().any(|(p, _)| p == *k))
+        .map(|(key, draft)| PropRow {
+            key: key.as_str(),
+            draft,
+            removable: true,
+        })
+        .collect();
+    // Show the rows in the object's own order, not the drafts' sorted order.
+    rows.sort_by_key(|r| prop_pairs.iter().position(|(k, _)| k == r.key));
+    // The whole body width: the panel's planning width is only the room beside its title.
+    let shown = PropRows::new(("inspector.props", target.to_string())).show(
+        ui,
+        theme,
+        &mut rows,
+        Some(NewProp {
+            key: new_key,
+            value: new_value,
+        }),
+    );
 
-        let resp = if long_field {
-            ui.horizontal(|ui| {
-                ui.set_max_width(inner_w);
-                ui.label(format!("{key} ="));
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if icon_button(ui, IconId::Trash, "Remove property", theme.text_muted, true)
-                        .clicked()
-                    {
-                        remove_prop = Some(key.clone());
-                    }
-                });
-            });
-            let edit_w = (inner_w - margin_x).max(80.0);
-            let approx_chars_per_line = (edit_w / 7.5).max(18.0) as usize;
-            let visual_lines = (draft.len() / approx_chars_per_line + 1)
-                .max(draft.lines().count().max(1))
-                .clamp(1, 5) as u8;
-            let rows = if multiline_field {
-                visual_lines.max(2)
-            } else {
-                visual_lines
-            };
-            let edit = TextEdit::multiline(draft)
-                .margin(crate::style::INPUT_MARGIN)
-                .desired_rows(usize::from(rows))
-                .desired_width(edit_w);
-            ui.add(edit).accept_set_value(ui, draft)
-        } else {
-            let mut row_resp: Option<egui::Response> = None;
-            ui.horizontal(|ui| {
-                ui.set_max_width(inner_w);
-                let lbl = ui.label(format!("{key} ="));
-                let input_w =
-                    (inner_w - lbl.rect.width() - spacing_x - trash_reserve - margin_x).max(60.0);
-                let resp = ui
-                    .add(
-                        TextEdit::singleline(draft)
-                            .margin(crate::style::INPUT_MARGIN)
-                            .desired_width(input_w),
-                    )
-                    .accept_set_value(ui, draft);
-                if icon_button(ui, IconId::Trash, "Remove property", theme.text_muted, true)
-                    .clicked()
-                {
-                    remove_prop = Some(key.clone());
-                }
-                row_resp = Some(resp);
-            });
-            row_resp.unwrap_or_else(|| ui.label(String::new()))
+    let mut commit_prop: Option<(String, String)> = None;
+    let mut remove_prop: Option<String> = None;
+    for (row, resp) in rows.iter_mut().zip(&shown.fields) {
+        let Some(pos) = prop_pairs.iter().position(|(k, _)| k == row.key) else {
+            continue;
         };
-
+        let (Some((key, orig_val)), Some(&multiline_field)) =
+            (prop_pairs.get(pos), multiline.get(pos))
+        else {
+            continue;
+        };
+        let draft = &mut *row.draft;
         if focus_primary && primary_key == Some(key.as_str()) {
             resp.request_focus();
         }
@@ -644,26 +614,15 @@ pub(crate) fn show_editable_properties(
         if resp.lost_focus() && esc_pressed {
             *draft = orig_val.clone();
         } else {
-            let enter_pressed = if long_field {
-                let (enter, shift, cmd) = ui.input(|i| {
-                    (
-                        i.key_pressed(egui::Key::Enter),
-                        i.modifiers.shift,
-                        i.modifiers.command,
-                    )
-                });
-                if multiline_field {
-                    resp.has_focus() && enter && cmd
-                } else if (resp.has_focus() || resp.changed()) && enter && !shift {
-                    if draft.contains('\n') {
-                        *draft = draft.replace(['\r', '\n'], "");
-                    }
-                    true
-                } else {
-                    false
+            let enter_pressed = if multiline_field {
+                resp.has_focus() && enter && cmd
+            } else if (resp.has_focus() || resp.changed()) && enter && !shift {
+                if draft.contains('\n') {
+                    *draft = draft.replace(['\r', '\n'], "");
                 }
+                true
             } else {
-                resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
+                false
             };
             if enter_pressed {
                 resp.surrender_focus();
@@ -674,45 +633,23 @@ pub(crate) fn show_editable_properties(
         }
         layout.register_rect(format!("inspector.prop.{key}"), resp.rect);
     }
+    if let Some(idx) = shown.remove {
+        remove_prop = rows.get(idx).map(|r| r.key.to_owned());
+    }
+    for (name, rect) in &shown.controls {
+        layout.register_rect(format!("inspector.prop.{name}"), *rect);
+    }
+    drop(rows);
 
-    ui.add_space(4.0);
-    ui.horizontal(|ui| {
-        ui.set_max_width(inner_w);
-        let avail = (inner_w - trash_reserve - 2.0 * spacing_x - 2.0 * margin_x).max(96.0);
-        let key_w = (avail * 0.36).clamp(48.0, 96.0);
-        let val_w = (avail - key_w).max(48.0);
-        let key = ui
-            .add(
-                TextEdit::singleline(&mut ui_state.inspector_new_key)
-                    .margin(crate::style::INPUT_MARGIN)
-                    .hint_text("key")
-                    .desired_width(key_w),
-            )
-            .accept_set_value(ui, &mut ui_state.inspector_new_key);
-        layout.register_rect("inspector.prop.new_key", key.rect);
-        let val = ui
-            .add(
-                TextEdit::singleline(&mut ui_state.inspector_new_value)
-                    .margin(crate::style::INPUT_MARGIN)
-                    .hint_text("value")
-                    .desired_width(val_w),
-            )
-            .accept_set_value(ui, &mut ui_state.inspector_new_value);
-        let can_add = !ui_state.inspector_new_key.trim().is_empty();
-        let enter_add = can_add
-            && (key.has_focus() || val.has_focus())
-            && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        if icon_button(ui, IconId::Plus, "Add Property", theme.accent, can_add).clicked()
-            || enter_add
-        {
-            let new_key = ui_state.inspector_new_key.trim().to_owned();
-            let new_val = ui_state.inspector_new_value.clone();
-            commit_prop = Some((new_key, new_val));
-            ui_state.inspector_new_key.clear();
-            ui_state.inspector_new_value.clear();
+    if let Some(add) = &shown.add {
+        let can_add = !new_key.trim().is_empty();
+        let enter_add = can_add && (add.key.has_focus() || add.value.has_focus()) && enter;
+        if can_add && (add.clicked || enter_add) {
+            commit_prop = Some((new_key.trim().to_owned(), new_value.clone()));
+            new_key.clear();
+            new_value.clear();
         }
-        layout.register("inspector.prop.add");
-    });
+    }
 
     if let Some((k, v)) = commit_prop {
         let _ = ui_state.set_property(target, &k, &v);

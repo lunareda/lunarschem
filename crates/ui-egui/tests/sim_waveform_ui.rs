@@ -1444,16 +1444,35 @@ fn component_popup_edits_resistor_and_commits_single_undo() -> Result<(), Box<dy
     assert_eq!(r1_undone.props.get("value"), Some("10k"));
     assert_eq!(r1_undone.props.get("tc1"), None);
 
-    // Re-open and press Esc: closes cleanly without mutating R1.
+    // Re-open, remove a property (it asks first), then press Esc: closes cleanly
+    // without mutating R1.
     app.select_hit(ferroschem_ui_egui::HitTarget::Instance(r1_idx), false);
     app.open_properties_for_selection();
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
     assert!(app.component_dialog.is_some());
-    if let Some(dialog) = &mut app.component_dialog
-        && let Some((_, val)) = dialog.rows.iter_mut().find(|(k, _)| k == "value")
-    {
-        *val = "999k".to_owned();
-    }
+    let has_value = |app: &FerroSchemUi| {
+        app.component_dialog
+            .as_ref()
+            .is_some_and(|d| d.rows.iter().any(|(k, _)| k == "value"))
+    };
+    let control = |app: &FerroSchemUi, name: &str| {
+        app.last_layout
+            .control_rects
+            .get(name)
+            .copied()
+            .ok_or(format!("missing {name}"))
+    };
+    let trash = control(&app, "modal.component.prop.remove.value")?;
+    click_at(&mut app, &ctx, trash.center(), false);
+    // The centred dialog grows by the question and settles a frame later.
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    assert!(has_value(&app), "one press on the trash must only ask");
+    let confirm = control(&app, "modal.component.prop.remove_confirm.value")?;
+    click_at(&mut app, &ctx, confirm.center(), false);
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    assert!(!has_value(&app));
+    let before_esc = app.session.history().cursor();
     let mut esc_input = default_input(1280.0, 800.0);
     esc_input.events.push(egui::Event::Key {
         key: egui::Key::Escape,
@@ -1471,5 +1490,6 @@ fn component_popup_edits_resistor_and_commits_single_undo() -> Result<(), Box<dy
         .and_then(|s| s.instances.get(r1_idx))
         .ok_or("missing R1 after esc")?;
     assert_eq!(r1_after_esc.props.get("value"), Some("10k"));
+    assert_eq!(app.session.history().cursor(), before_esc);
     Ok(())
 }

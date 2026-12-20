@@ -362,6 +362,9 @@ pub(crate) fn show_canvas_menu(
                 egui::ScrollArea::vertical()
                     .id_salt("canvas_touch_menu_scroll")
                     .max_height(max_h)
+                    // The menu area lays out inside last frame's size, so a long
+                    // menu opened after a short one would stay short and scroll.
+                    .min_scrolled_height(max_h)
                     .show(ui, |ui| rows(ui));
             },
         )

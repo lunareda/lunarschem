@@ -13,6 +13,7 @@ pub(crate) mod menu;
 pub mod overlay;
 pub mod page;
 pub mod panel;
+pub mod prop_rows;
 pub mod search_box;
 pub mod section;
 pub mod segmented;

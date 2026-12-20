@@ -5,15 +5,15 @@
 
 use std::collections::BTreeMap;
 
-use egui::{Align, Context, Id, Layout, Pos2, Rect, RichText, TextEdit, Ui};
+use egui::{Align, Context, Id, Layout, Pos2, Rect, Ui};
 use serde_json::{Value, json};
 
 use crate::app::{FerroSchemUi, ShellLayoutSnapshot};
 use crate::components::dialog::{Dialog, DialogButton, DialogOutcome};
 use crate::components::overlay::Overlay;
 use crate::components::panel::PanelId;
+use crate::components::prop_rows::{NewProp, PropRow, PropRows};
 use crate::components::sheet::{Sheet, SheetStop};
-use crate::components::text_access::AcceptSetValue;
 use crate::shell::phone::{is_phone, keep_focused_field_in_view};
 use crate::style::icons::{IconId, icon_button};
 use crate::style::theme::UiTheme;
@@ -161,121 +161,53 @@ pub(crate) fn show_component_dialog(
             .auto_shrink([false, !phone])
             .show(ui, |ui| {
                 let body_w = ui.available_width().min(max_w).max(160.0);
-                let margin_x =
-                    f32::from(crate::style::INPUT_MARGIN.left + crate::style::INPUT_MARGIN.right);
-                let gap = ui.spacing().item_spacing.x.max(4.0);
-                let trash_reserve = 28.0;
-
-                for (idx, (key, value)) in dialog.rows.iter_mut().enumerate() {
-                    let multiline = value.contains('\n') || value.len() > 28;
-                    let removable = key != "name";
-                    if multiline {
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new(format!("{key} =")).color(theme.text_muted));
-                            if removable {
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    let del = icon_button(
-                                        ui,
-                                        IconId::Trash,
-                                        "Delete property",
-                                        theme.danger,
-                                        true,
-                                    );
-                                    if del.clicked() {
-                                        remove_idx = Some(idx);
-                                    }
-                                });
-                            }
-                        });
-                        let edit_w = (body_w - margin_x - 4.0).max(80.0);
-                        let resp = ui
-                            .add(
-                                TextEdit::multiline(value)
-                                    .desired_rows(2)
-                                    .margin(crate::style::INPUT_MARGIN)
-                                    .desired_width(edit_w),
-                            )
-                            .accept_set_value(ui, value);
-                        if resp.has_focus() {
-                            dialog.multiline_focused = true;
-                        }
-                        if resp.changed() {
-                            dialog.error = None;
-                        }
-                        layout.register_rect(format!("modal.component.prop.{key}"), resp.rect);
-                    } else {
-                        ui.horizontal(|ui| {
-                            let lbl =
-                                ui.label(RichText::new(format!("{key} =")).color(theme.text_muted));
-                            let action_w = if removable { trash_reserve } else { 4.0 };
-                            let edit_w =
-                                (body_w - lbl.rect.width() - gap - action_w - margin_x).max(70.0);
-                            let resp = ui
-                                .add(
-                                    TextEdit::singleline(value)
-                                        .margin(crate::style::INPUT_MARGIN)
-                                        .desired_width(edit_w),
-                                )
-                                .accept_set_value(ui, value);
-                            if resp.changed() {
-                                dialog.error = None;
-                            }
-                            layout.register_rect(format!("modal.component.prop.{key}"), resp.rect);
-                            if removable {
-                                let del = icon_button(
-                                    ui,
-                                    IconId::Trash,
-                                    "Delete property",
-                                    theme.danger,
-                                    true,
-                                );
-                                if del.clicked() {
-                                    remove_idx = Some(idx);
-                                }
-                            }
-                        });
-                    }
-                    ui.add_space(3.0);
-                }
-
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    let add_space = (body_w - trash_reserve - gap * 2.0 - margin_x * 2.0).max(90.0);
-                    let key_w = (add_space * 0.36).clamp(48.0, 120.0);
-                    let val_w = (add_space - key_w).max(52.0);
-                    let key_edit = ui
-                        .add(
-                            TextEdit::singleline(&mut dialog.new_key)
-                                .margin(crate::style::INPUT_MARGIN)
-                                .hint_text("key")
-                                .desired_width(key_w),
-                        )
-                        .accept_set_value(ui, &mut dialog.new_key);
-                    layout.register_rect("modal.component.prop.new_key", key_edit.rect);
-                    let val_edit = ui
-                        .add(
-                            TextEdit::singleline(&mut dialog.new_value)
-                                .margin(crate::style::INPUT_MARGIN)
-                                .hint_text("value")
-                                .desired_width(val_w),
-                        )
-                        .accept_set_value(ui, &mut dialog.new_value);
-                    layout.register_rect("modal.component.prop.new_value", val_edit.rect);
-                    if key_edit.changed() || val_edit.changed() {
-                        dialog.error = None;
-                    }
-                    let add_btn = icon_button(
+                let multiline: Vec<bool> =
+                    dialog.rows.iter().map(|(_, v)| v.contains('\n')).collect();
+                let mut rows: Vec<PropRow<'_>> = dialog
+                    .rows
+                    .iter_mut()
+                    .map(|(key, value)| PropRow {
+                        removable: key != "name",
+                        key: key.as_str(),
+                        draft: value,
+                    })
+                    .collect();
+                let shown = PropRows::new(("modal.component", dialog.instance_idx))
+                    .width(body_w)
+                    .show(
                         ui,
-                        IconId::Plus,
-                        "Add property",
-                        theme.accent,
-                        !dialog.new_key.trim().is_empty(),
+                        theme,
+                        &mut rows,
+                        Some(NewProp {
+                            key: &mut dialog.new_key,
+                            value: &mut dialog.new_value,
+                        }),
                     );
-                    layout.register_rect("modal.component.prop.add", add_btn.rect);
-                    if add_btn.clicked() {
-                        add_clicked = true;
+                let (enter_key, shift) =
+                    ui.input(|i| (i.key_pressed(egui::Key::Enter), i.modifiers.shift));
+                let mut edited = false;
+                for ((row, resp), &is_multi) in rows.iter_mut().zip(&shown.fields).zip(&multiline) {
+                    // One-line values stay one line: Enter applies the dialog instead.
+                    if !is_multi && resp.has_focus() && enter_key && !shift {
+                        *row.draft = row.draft.replace(['\r', '\n'], "");
+                    } else if resp.has_focus() {
+                        dialog.multiline_focused |= is_multi || row.draft.contains('\n');
                     }
-                });
+                    edited |= resp.changed();
+                    layout.register_rect(format!("modal.component.prop.{}", row.key), resp.rect);
+                }
+                drop(rows);
+                for (name, rect) in &shown.controls {
+                    layout.register_rect(format!("modal.component.prop.{name}"), *rect);
+                }
+                if let Some(add) = &shown.add {
+                    edited |= add.key.changed() || add.value.changed();
+                    add_clicked = add.clicked;
+                }
+                if edited {
+                    dialog.error = None;
+                }
+                remove_idx = shown.remove;
 
                 if phone {
                     let visible = ui.clip_rect();

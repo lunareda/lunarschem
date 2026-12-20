@@ -1275,3 +1275,48 @@ fn history_panel_supports_diffs_bookmarks_restore_and_branch_recovery() -> Resul
     assert_eq!(app.session.history().len(), 4);
     Ok(())
 }
+
+/// A long canvas menu opened right after a short one used to keep the short
+/// one's height and scroll its rows out of sight.
+#[test]
+fn a_long_canvas_menu_after_a_short_one_shows_every_row() -> Result<(), &'static str> {
+    use ferroschem_ui_egui::canvas::{CanvasMenuRequest, CanvasMenuTarget};
+
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    let sch = app.session.document.as_schematic().ok_or("no schematic")?;
+    if sch.wires.is_empty() || sch.instances.is_empty() {
+        return Err("the start schematic needs a wire and an instance");
+    }
+    let open = |app: &mut FerroSchemUi, target| {
+        app.canvas_menu = Some(CanvasMenuRequest {
+            pos: Pos2::new(500.0, 200.0),
+            on_item: true,
+            target,
+        });
+        for _ in 0..3 {
+            run_frame(app, &ctx, default_input(1280.0, 800.0));
+        }
+    };
+    open(&mut app, CanvasMenuTarget::Wire(0));
+    app.canvas_menu = None;
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    app.session.selection.instances = [0].into_iter().collect();
+    open(&mut app, CanvasMenuTarget::Instance(0));
+
+    let rects = &app.last_layout.control_rects;
+    let menu = rects.get("canvas_menu").copied().ok_or("no menu rect")?;
+    let rows: Vec<_> = rects
+        .iter()
+        .filter(|(k, _)| k.starts_with("canvas_menu."))
+        .collect();
+    assert!(rows.len() > 6, "the instance menu should be long");
+    for (key, rect) in rows {
+        assert!(
+            rect.bottom() <= menu.bottom() + 0.5,
+            "{key} is scrolled out of the menu"
+        );
+    }
+    Ok(())
+}

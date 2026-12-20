@@ -43,6 +43,22 @@ pub(crate) fn show_waveform_toolbar(
     let color = theme.text_primary;
     let active_plot = dataset.and_then(|ds| ds.plots.get(ui_state.waveform_ui.active_plot_idx));
     ui.horizontal_wrapped(|ui| {
+        // The side panel toggle comes first so it is easy to find.
+        let panel = tool(
+            ui,
+            IconId::SplitLeft,
+            "Side panel: signals, cursors, measurements, spectrum and notes",
+            ui_state.waveform_ui.show_sidebar,
+            true,
+            color,
+        );
+        if panel.clicked() {
+            ui_state.waveform_ui.show_sidebar = !ui_state.waveform_ui.show_sidebar;
+            ui_state.waveform_ui.sidebar_user_overridden = true;
+        }
+        layout.register_rect("waveform.sidebar", panel.rect);
+        ui.separator();
+
         // View
         let fit = tool(
             ui,
@@ -239,19 +255,6 @@ pub(crate) fn show_waveform_toolbar(
         }
         layout.register_rect("waveform.keep_reference", keep_resp.rect);
 
-        let panel = tool(
-            ui,
-            IconId::SplitRight,
-            "Side panel: signals, cursors, measurements, spectrum and notes",
-            ui_state.waveform_ui.show_sidebar,
-            true,
-            color,
-        );
-        if panel.clicked() {
-            ui_state.waveform_ui.show_sidebar = !ui_state.waveform_ui.show_sidebar;
-            ui_state.waveform_ui.sidebar_user_overridden = true;
-        }
-        layout.register_rect("waveform.sidebar", panel.rect);
         ui.separator();
 
         // Look and output
