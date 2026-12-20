@@ -368,3 +368,72 @@ fn indexed_hit_test_and_wire_snap_match_linear_reference_across_grid_and_200_ins
         }
     }
 }
+
+/// With compact helper badges on (issue #15), a click picks the badge, and the room the full
+/// corner block used to take is free canvas again.
+#[test]
+fn canvas_clicks_follow_compact_helper_badges() {
+    use ferroschem_core::{DisplayResolver, LayerRole, Line, Text};
+    let mut corner = Symbol::default();
+    corner.props.set("type", "netlist_commands");
+    corner.props.set("template", "name=CORNER corner=tt");
+    for (a, b) in [
+        ((10.0, 0.0), (100.0, 0.0)),
+        ((10.0, 0.0), (10.0, 100.0)),
+        ((20.0, 110.0), (110.0, 110.0)),
+        ((110.0, 10.0), (110.0, 110.0)),
+    ] {
+        corner.graphics.lines.push(Line {
+            layer: LayerRole::Custom(4),
+            a: Point::new(a.0, a.1),
+            b: Point::new(b.0, b.1),
+            props: Properties::default(),
+        });
+    }
+    corner.graphics.texts.push(Text {
+        text: "Corner: @corner".to_owned(),
+        pos: Point::new(5.0, -25.0),
+        rot: Rotation::Deg0,
+        flip: false,
+        xscale: 0.3,
+        yscale: 0.3,
+        layer: LayerRole::Text,
+        props: Properties::default(),
+    });
+    let mut lib = MemoryLibrary::new();
+    lib.insert_symbol("corner.sym", corner);
+    let mut sch = Schematic::default();
+    sch.instances.push(Instance {
+        symbol: "corner.sym".to_owned(),
+        pos: Point::new(0.0, 0.0),
+        rot: Rotation::Deg0,
+        flip: false,
+        props: Properties::default(),
+        raw_text: None,
+        embedded_symbol: None,
+        label_offsets: Default::default(),
+        hidden_labels: Default::default(),
+    });
+    let doc = Document::Schematic(sch.clone());
+    let click = |compact: bool, pt: Point| {
+        let resolver = DisplayResolver {
+            inner: &lib,
+            compact,
+        };
+        let scene = ferroschem_render::Scene2d::from_schematic_with_resolver(
+            &sch,
+            &ferroschem_render::LayerPalette::default(),
+            &ferroschem_render::SceneOptions::default(),
+            &resolver,
+            None,
+            "",
+        );
+        let indexed = IndexedScene::build(scene, &doc, &resolver);
+        hit_test_canvas(&indexed, &doc, &resolver, pt, 6.0, &BTreeSet::new())
+    };
+    let old_body = Point::new(50.0, 50.0);
+    let badge_text = Point::new(40.0, -20.0);
+    assert_eq!(click(false, old_body), HitTarget::Instance(0));
+    assert_eq!(click(true, old_body), HitTarget::None);
+    assert_eq!(click(true, badge_text), HitTarget::Instance(0));
+}

@@ -113,6 +113,18 @@ impl SymbolResolver for SessionResolver<'_> {
             .or_else(|| self.builtins.resolve_symbol(symbol_ref))
     }
 
+    /// The badge from the same layer [`Self::resolve_symbol`] picks, so a project symbol that
+    /// overrides a PDK one is never shown as the PDK one's badge.
+    fn resolve_display_symbol(&self, symbol_ref: &str) -> Option<&Symbol> {
+        if self.project.resolve_symbol(symbol_ref).is_some() {
+            self.project.resolve_display_symbol(symbol_ref)
+        } else if self.external.resolve_symbol(symbol_ref).is_some() {
+            self.external.resolve_display_symbol(symbol_ref)
+        } else {
+            self.builtins.resolve_display_symbol(symbol_ref)
+        }
+    }
+
     fn resolve_subcircuit(&self, schematic_ref: &str) -> Option<&Schematic> {
         self.project
             .resolve_subcircuit(schematic_ref)

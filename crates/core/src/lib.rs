@@ -14,6 +14,8 @@
 //!   and top-level [`Symbol`], [`Schematic`], and [`Document`] types.
 //! - [`resolver`] — Format- and I/O-agnostic [`SymbolResolver`], [`MemoryLibrary`], and
 //!   [`resolve_subcircuit_sheet`].
+//! - [`symbol_view`] — Display-only [`symbol_view::compact_view`] badges of helper blocks.
+//! - [`text_metrics`] — Text size in world units, shared by the renderer and symbol views.
 //! - [`hash`] — Zero-dependency [`sha256_hex`] for compile-cache keys.
 //! - [`eval`] — Language-agnostic [`EvalContext`] and [`InlineEvaluator`] port.
 #![deny(
@@ -32,6 +34,8 @@ pub mod graphics;
 pub mod hash;
 pub mod props;
 pub mod resolver;
+pub mod symbol_view;
+pub mod text_metrics;
 
 pub use document::{
     DEFAULT_PIN_SIZE, Document, Instance, LIVE_WIRE_LABEL, Pin, PinDirection, Schematic, Symbol,
@@ -43,8 +47,8 @@ pub use graphics::{Arc, Graphics, LayerRole, Line, Polygon, Rect, Text};
 pub use hash::sha256_hex;
 pub use props::{Properties, Property, parse_template_props};
 pub use resolver::{
-    EmptyResolver, InstanceDrillKind, MemoryLibrary, SubcircuitTarget, SymbolResolver,
-    classify_instance_drill, expand_generator_ref, instance_schematic_ref, is_generator_ref,
-    is_sheet_ref, order_pins_like, parse_generator_ref, resolve_instance_symbol,
+    DisplayResolver, EmptyResolver, InstanceDrillKind, MemoryLibrary, SubcircuitTarget,
+    SymbolResolver, classify_instance_drill, expand_generator_ref, instance_schematic_ref,
+    is_generator_ref, is_sheet_ref, order_pins_like, parse_generator_ref, resolve_instance_symbol,
     resolve_subcircuit_sheet, sheet_pins, static_symbol_ref,
 };

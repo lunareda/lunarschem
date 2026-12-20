@@ -387,7 +387,7 @@ impl Session {
         let crossing = parse_bool_param(params, "crossing", true)?;
         let mode = parse_mode_param(params)?;
 
-        let incoming = select_in_box(&self.document, &self.resolver(), rect, crossing);
+        let incoming = select_in_box(&self.document, &self.display_resolver(), rect, crossing);
         self.selection.apply(&incoming, mode);
         self.selection.sanitize(&self.document);
         Ok(self.selection.to_json())

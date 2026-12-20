@@ -18,6 +18,53 @@ pub trait SymbolResolver {
         let _ = schematic_ref;
         None
     }
+
+    /// The symbol to draw and hit-test for `symbol_ref` when compact helper badges are on
+    /// (ADR 0033): its badge when it has one, otherwise the symbol itself. Netlisting and saving
+    /// use [`SymbolResolver::resolve_symbol`].
+    fn resolve_display_symbol(&self, symbol_ref: &str) -> Option<&Symbol> {
+        self.resolve_symbol(symbol_ref)
+    }
+}
+
+/// A resolver for drawing: answers [`SymbolResolver::resolve_symbol`] with the display symbol
+/// when `compact` is on, so every bound, hit test and paint that goes through it sees the badge.
+#[derive(Debug, Clone, Copy)]
+pub struct DisplayResolver<R> {
+    pub inner: R,
+    pub compact: bool,
+}
+
+impl<R: SymbolResolver> SymbolResolver for DisplayResolver<R> {
+    fn resolve_symbol(&self, symbol_ref: &str) -> Option<&Symbol> {
+        if self.compact {
+            self.inner.resolve_display_symbol(symbol_ref)
+        } else {
+            self.inner.resolve_symbol(symbol_ref)
+        }
+    }
+
+    fn resolve_subcircuit(&self, schematic_ref: &str) -> Option<&Schematic> {
+        self.inner.resolve_subcircuit(schematic_ref)
+    }
+
+    fn resolve_display_symbol(&self, symbol_ref: &str) -> Option<&Symbol> {
+        self.inner.resolve_display_symbol(symbol_ref)
+    }
+}
+
+impl<T: SymbolResolver + ?Sized> SymbolResolver for &T {
+    fn resolve_symbol(&self, symbol_ref: &str) -> Option<&Symbol> {
+        (**self).resolve_symbol(symbol_ref)
+    }
+
+    fn resolve_subcircuit(&self, schematic_ref: &str) -> Option<&Schematic> {
+        (**self).resolve_subcircuit(schematic_ref)
+    }
+
+    fn resolve_display_symbol(&self, symbol_ref: &str) -> Option<&Symbol> {
+        (**self).resolve_display_symbol(symbol_ref)
+    }
 }
 
 /// No-op resolver returning `None` for all external symbol and subcircuit references.
@@ -34,6 +81,8 @@ impl SymbolResolver for EmptyResolver {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MemoryLibrary {
     symbols: BTreeMap<String, Symbol>,
+    /// Compact badges of helper symbols, under the same keys (built on insert, ADR 0033).
+    badges: BTreeMap<String, Symbol>,
     schematics: BTreeMap<String, Schematic>,
 }
 
@@ -46,12 +95,18 @@ impl MemoryLibrary {
     /// Insert or replace a [`Symbol`] under `key` (normalized `/` separators).
     pub fn insert_symbol(&mut self, key: impl Into<String>, sym: Symbol) {
         let normalized = normalize_ref(&key.into());
+        match crate::symbol_view::compact_view(&sym) {
+            Some(badge) => self.badges.insert(normalized.clone(), badge),
+            None => self.badges.remove(&normalized),
+        };
         self.symbols.insert(normalized, sym);
     }
 
     /// Remove the [`Symbol`] under `key`, returning it if it was there.
     pub fn remove_symbol(&mut self, key: &str) -> Option<Symbol> {
-        self.symbols.remove(&normalize_ref(key))
+        let normalized = normalize_ref(key);
+        self.badges.remove(&normalized);
+        self.symbols.remove(&normalized)
     }
 
     /// Insert or replace a [`Schematic`] under `key` (normalized `/` separators).
@@ -95,6 +150,11 @@ impl MemoryLibrary {
 impl SymbolResolver for MemoryLibrary {
     fn resolve_symbol(&self, symbol_ref: &str) -> Option<&Symbol> {
         resolve_in_map(&self.symbols, symbol_ref, &[".sym", ".fsym"])
+    }
+
+    fn resolve_display_symbol(&self, symbol_ref: &str) -> Option<&Symbol> {
+        let (key, sym) = resolve_entry_in_map(&self.symbols, symbol_ref, &[".sym", ".fsym"])?;
+        self.badges.get(key).or(Some(sym))
     }
 
     fn resolve_subcircuit(&self, schematic_ref: &str) -> Option<&Schematic> {
@@ -438,17 +498,26 @@ fn resolve_in_map<'a, T>(
     raw_ref: &str,
     exts: &[&str; 2],
 ) -> Option<&'a T> {
+    resolve_entry_in_map(map, raw_ref, exts).map(|(_, v)| v)
+}
+
+/// [`resolve_in_map`] that also returns the key it matched.
+fn resolve_entry_in_map<'a, T>(
+    map: &'a BTreeMap<String, T>,
+    raw_ref: &str,
+    exts: &[&str; 2],
+) -> Option<(&'a String, &'a T)> {
     let norm = normalize_ref(raw_ref);
     if norm.is_empty() {
         return None;
     }
 
-    if let Some(found) = map.get(&norm) {
+    if let Some(found) = map.get_key_value(&norm) {
         return Some(found);
     }
 
     for candidate in extension_variants(&norm, exts) {
-        if let Some(found) = map.get(&candidate) {
+        if let Some(found) = map.get_key_value(&candidate) {
             return Some(found);
         }
     }
@@ -459,7 +528,7 @@ fn resolve_in_map<'a, T>(
     for (key, value) in map {
         let key_base = basename(key);
         if key_base == target_base || target_variants.iter().any(|v| v == key_base) {
-            return Some(value);
+            return Some((key, value));
         }
     }
 

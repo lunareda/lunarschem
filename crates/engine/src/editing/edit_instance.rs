@@ -160,7 +160,8 @@ impl Session {
             let sch = self.document.as_schematic().ok_or_else(|| {
                 EngineError::InvalidParams("active document is not a schematic".into())
             })?;
-            let resolver = self.resolver();
+            // Free space as drawn, so compact helper badges leave their old room free.
+            let resolver = self.display_resolver();
             let sym = resolver.resolve_symbol(&symbol);
             auto_place(sch, &resolver, sym, rot, flip, near, self.grid_spacing)?
         } else {

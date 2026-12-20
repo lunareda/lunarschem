@@ -121,3 +121,94 @@ fn parses_expands_and_resolves_generator_symbol_refs() {
     let resolved = resolve_instance_symbol(&inst, &lib);
     assert_eq!(resolved.and_then(|s| s.props.get("type")), Some("label"));
 }
+
+/// A PDK corner selector as `sky130_fd_pr/corner.sym` draws it: a 100 x 110 body under one
+/// line of text (issue #15).
+fn corner_symbol() -> Symbol {
+    use ferroschem_core::graphics::{LayerRole, Line, Text};
+    let mut sym = Symbol::default();
+    sym.props.set("type", "netlist_commands");
+    sym.props
+        .set("template", "name=CORNER only_toplevel=false corner=tt");
+    sym.props.set(
+        "format",
+        "tcleval(.lib $::SKYWATER_MODELS/sky130.lib.spice @corner )",
+    );
+    for (a, b) in [
+        ((10.0, 0.0), (100.0, 0.0)),
+        ((10.0, 0.0), (10.0, 100.0)),
+        ((20.0, 110.0), (110.0, 110.0)),
+        ((110.0, 10.0), (110.0, 110.0)),
+    ] {
+        sym.graphics.lines.push(Line {
+            layer: LayerRole::Custom(4),
+            a: Point::new(a.0, a.1),
+            b: Point::new(b.0, b.1),
+            props: Properties::new(),
+        });
+    }
+    sym.graphics.texts.push(Text {
+        text: "Corner: @corner".to_owned(),
+        pos: Point::new(5.0, -25.0),
+        rot: Rotation::Deg0,
+        flip: false,
+        xscale: 0.3,
+        yscale: 0.3,
+        layer: LayerRole::Text,
+        props: Properties::new(),
+    });
+    sym
+}
+
+#[test]
+fn helper_symbols_get_a_compact_badge_only_for_display() -> Result<(), Box<dyn std::error::Error>> {
+    use ferroschem_core::DisplayResolver;
+    let corner = corner_symbol();
+    let mut code_shown = corner_symbol();
+    code_shown.graphics.texts[0].text = "@value".to_owned();
+    let mut lib = MemoryLibrary::new();
+    lib.insert_symbol("sky130_fd_pr/corner.sym", corner.clone());
+    lib.insert_symbol("devices/code_shown.sym", code_shown.clone());
+
+    // The real symbol is what netlists and files see, whatever the view.
+    assert_eq!(lib.resolve_symbol("corner.sym"), Some(&corner));
+    let full = DisplayResolver {
+        inner: &lib,
+        compact: false,
+    };
+    assert_eq!(full.resolve_symbol("corner.sym"), Some(&corner));
+
+    // The badge keeps every property and text (labels are addressed by index) and draws one
+    // small frame around the text instead of the body.
+    let compact = DisplayResolver {
+        inner: &lib,
+        compact: true,
+    };
+    let badge = compact.resolve_symbol("corner.sym").ok_or("no badge")?;
+    assert_eq!(badge.props, corner.props);
+    assert_eq!(badge.graphics.texts, corner.graphics.texts);
+    assert!(badge.graphics.lines.is_empty());
+    let [frame] = badge.graphics.rects.as_slice() else {
+        return Err("expected one frame".into());
+    };
+    let area = (frame.b.x - frame.a.x) * (frame.b.y - frame.a.y);
+    assert!(
+        area > 0.0 && area < 100.0 * 110.0 / 2.0,
+        "frame area {area}"
+    );
+    assert!(
+        frame.a.y < -25.0 && frame.b.y > -25.0,
+        "frame holds the text"
+    );
+
+    // A block that shows its code keeps its drawing; removing a symbol drops its badge.
+    assert_eq!(compact.resolve_symbol("code_shown.sym"), Some(&code_shown));
+    lib.remove_symbol("sky130_fd_pr/corner.sym");
+    lib.insert_symbol("sky130_fd_pr/corner.sym", code_shown.clone());
+    let compact = DisplayResolver {
+        inner: &lib,
+        compact: true,
+    };
+    assert_eq!(compact.resolve_symbol("corner.sym"), Some(&code_shown));
+    Ok(())
+}

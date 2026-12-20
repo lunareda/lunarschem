@@ -139,6 +139,9 @@ pub struct Session {
     pub selection: SelectionSet,
     pub grid_spacing: f64,
     pub snap_to_grid: bool,
+    /// Draw helper blocks such as PDK corner selectors as compact badges (ADR 0033);
+    /// `None` until `view.compact_helpers` sets it, so a host can give a new session its default.
+    compact_helpers: Option<bool>,
     clipboard: Option<String>,
     highlighted_nets: BTreeMap<String, u8>,
     next_highlight_color: u8,
@@ -226,6 +229,7 @@ impl Default for Session {
             selection,
             grid_spacing: 10.0,
             snap_to_grid: true,
+            compact_helpers: None,
             clipboard: None,
             highlighted_nets: BTreeMap::new(),
             next_highlight_color: 0,
@@ -353,6 +357,29 @@ impl Session {
             external: &self.external_symbols,
             builtins: &builtin_fundamentals().memory,
         }
+    }
+
+    /// The resolver for drawing, hit tests and selection: it shows helper blocks as compact
+    /// badges when `view.compact_helpers` is on (ADR 0033). Netlists and files use
+    /// [`Self::resolver`].
+    #[must_use]
+    pub fn display_resolver(&self) -> ferroschem_core::DisplayResolver<SessionResolver<'_>> {
+        ferroschem_core::DisplayResolver {
+            inner: self.resolver(),
+            compact: self.compact_helpers(),
+        }
+    }
+
+    /// Whether helper blocks are drawn as compact badges.
+    #[must_use]
+    pub fn compact_helpers(&self) -> bool {
+        self.compact_helpers.unwrap_or(false)
+    }
+
+    /// The compact badge setting if `view.compact_helpers` has set it on this session.
+    #[must_use]
+    pub const fn compact_helpers_setting(&self) -> Option<bool> {
+        self.compact_helpers
     }
 
     /// Merge PDK environment variables into the active `ScriptRuntime` (e.g. from `sim-bridge`
@@ -812,6 +839,7 @@ impl Session {
             "netlist.vhdl" => self.cmd_netlist_vhdl(params),
             "erc.run" => self.cmd_erc_run(params),
             "view.render" => self.cmd_view_render(params),
+            "view.compact_helpers" => self.cmd_view_compact_helpers(params),
             "ui.layout.reset" => Ok(self.cmd_ui_layout_reset()),
             "sel.get" => Ok(self.cmd_sel_get()),
             "sel.set" => self.cmd_sel_set(params),

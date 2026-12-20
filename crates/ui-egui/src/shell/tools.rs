@@ -152,6 +152,7 @@ pub const TOOLS: &[Tool] = &[
     t("view.grid", "Grid", Some(IconId::Grid), "Shift+G", M::View, G::View, Any, Some("ribbon.grid")),
     t("view.pins", "Pins", Some(IconId::Pin), "", M::View, G::View, Any, Some("ribbon.pins")),
     t("view.param_labels", "Parameter Labels", None, "", M::View, G::View, Schematic, None),
+    t("view.compact_helpers", "Compact Helper Blocks", None, "", M::View, G::View, Schematic, None),
     t("panel.browser", "Browser", None, "", M::View, G::Panels, Any, None),
     t("panel.inspector", "Inspector", None, "", M::View, G::Panels, Any, None),
     t("panel.workspace", "Workspace Files", Some(IconId::Folder), "", M::View, G::Panels, Any, None),

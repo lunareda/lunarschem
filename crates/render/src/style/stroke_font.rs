@@ -636,28 +636,7 @@ pub const fn glyph_strokes(ch: char) -> &'static [u8] {
     }
 }
 
-/// Measure the maximum horizontal width (in world units) of `text` at `font_size`.
-#[must_use]
-pub fn measure_text_width(text: &str, font_size: f64) -> f64 {
-    let char_advance = font_size * 0.62;
-    let max_chars = text
-        .split('\n')
-        .map(|line| line.chars().count())
-        .max()
-        .unwrap_or(0);
-    if max_chars == 0 {
-        0.0
-    } else {
-        (max_chars as f64) * char_advance
-    }
-}
-
-/// Measure the total vertical height (in world units) of `text` at `font_size`.
-#[must_use]
-pub fn measure_text_height(text: &str, font_size: f64) -> f64 {
-    let lines = text.split('\n').count().max(1) as f64;
-    font_size * (1.0 + (lines - 1.0) * 1.45)
-}
+pub use ferroschem_core::text_metrics::{measure_text_height, measure_text_width};
 
 /// Compute xschem's readable text orientation (`Deg0` or `Deg270` — never upside-down)
 /// and local `(shift_x, shift_y)` anchor offset given text block `(width, height)`.

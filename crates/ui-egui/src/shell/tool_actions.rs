@@ -162,6 +162,7 @@ pub fn selected(ui: &FerroSchemUi, tool: &Tool) -> bool {
         "view.grid" => ui.show_grid,
         "view.pins" => ui.show_pins,
         "view.param_labels" => ui.show_param_labels,
+        "view.compact_helpers" => ui.compact_helpers,
         "view.history_bar" => ui.show_history_bar,
         "edit.move" => ui.active_tool == ActiveTool::Move,
         "edit.snap" => ui.session.snap_to_grid,
@@ -184,6 +185,7 @@ pub fn toggles(tool: &Tool) -> bool {
             "view.grid"
                 | "view.pins"
                 | "view.param_labels"
+                | "view.compact_helpers"
                 | "view.history_bar"
                 | "edit.snap"
                 | "tool.components"
@@ -229,6 +231,7 @@ pub fn run(ui: &mut FerroSchemUi, ctx: &Context, tool: &Tool) {
         "view.grid" => ui.show_grid = !ui.show_grid,
         "view.pins" => ui.show_pins = !ui.show_pins,
         "view.param_labels" => ui.show_param_labels = !ui.show_param_labels,
+        "view.compact_helpers" => ui.set_compact_helpers(!ui.compact_helpers),
         "view.history_bar" => ui.show_history_bar = !ui.show_history_bar,
         "edit.undo" => {
             let _ = ui.undo();

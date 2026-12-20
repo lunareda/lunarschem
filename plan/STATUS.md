@@ -25,6 +25,18 @@
 All core architecture milestones (`M0`–`M11B`) and pre-release UI/simulation polish through `fe8c1c9` are complete on `main`. See [`plan/archive/STATUS-history.md`](./archive/STATUS-history.md) and [`plan/adr/`](./adr/) (`ADR 0001`–`ADR 0032`).
 
 ## Last Completed Slice
+- **Compact helper blocks (issue #15, 2026-12-20, branch `feat/compact-helper-symbols`):**
+  View > Compact Helper Blocks draws pinless `netlist_commands` blocks such as
+  `sky130_fd_pr/corner.sym` as a small frame around their text. Display only: badges are built
+  when a symbol enters a `MemoryLibrary`, `Session::display_resolver()` serves them to drawing,
+  hit tests, box selection, placement and `view.render`, and netlists, files and the inspector
+  keep the real symbol. New command `view.compact_helpers`; saved in desktop and web
+  preferences; off by default. Design: [ADR 0033](./adr/0033-display-view-of-helper-symbols.md),
+  plan: [`plan/compact-helper-symbols.md`](./compact-helper-symbols.md).
+  The desktop check also found the cause of the 1% canvas zoom from the overnight pass: with a
+  card docked to the edge of a narrow canvas, Fit used the free strip left beside it (about 80 px)
+  and its fixed 36 px margins left the drawing a few pixels. Fit now uses the whole canvas when the
+  cards leave less than 40% of it, and margins take at most 15% of a side.
 - **Per-label / per-parameter visibility for placed instances (issue #12, 2026-12-20):**
   - Added `Instance.hidden_labels: BTreeSet<usize>` in `crates/core` with native `.fsch` `(hidden_label <idx>)` round-tripping in `crates/format` (never alters properties or netlists).
   - Filtered `hidden_labels` in `Scene2d` rendering and `instance_label_boxes` hit-testing (`show_hidden_text` still reveals them), and added `instance_label_info` in `crates/render`.
@@ -36,8 +48,7 @@ All core architecture milestones (`M0`–`M11B`) and pre-release UI/simulation p
   fixed #22, #9/#10/#13, #14, #17, #11, #21, #19, #12, #8, plus three bugs the flow found (corners
   without a model section, `exec --new` ignoring workspace libraries, KLayout LVS with differently
   named top cells). FerroWave fixes for #18/#19/#20 shipped as FerroWave `v0.4.1`, and the five
-  `ferrowave*` pins point at it. #15 needs a design (view-aware
-  instance bounds); #16 belongs in the docs site. Full log: [`plan/overnight-qa-2026-12-19.md`](./overnight-qa-2026-12-19.md).
+  `ferrowave*` pins point at it. #15 is done in the slice above; #16 belongs in the docs site. Full log: [`plan/overnight-qa-2026-12-19.md`](./overnight-qa-2026-12-19.md).
 - **Release-Prep Phases 2–4 — Fundamentals/Starter Expansion, 17-Example Gallery, Bundled `ngspice`, Opt-In SKY130 Pack, Netlist Warnings, & Public Docs (uncommitted working tree on `main` atop Phase 1 commit `c56a274`, 2026-12-18):**
   - **Phase 2 (Symbols, Models, & Examples):** Expanded `fundamentals` to 55 symbols (+10 analog passives/devices, +10 XSPICE digital/bridge gates) and expanded clean-room datasheet-fitted `starter.lib` to 30 board models (surfaced in `Home -> Libraries` with negative-regulator testbench support in `ferroschem-sim`); shipped 17 curated examples (`Basic`/`Intermediate`/`Advanced` × `Analog`/`IC`/`Digital`/`Mixed-Signal`/`Symbol`, plus opt-in `sky130_inverter`) with wrapped Level/Domain filter pills and automated `erc.run` + live `ngspice` integration tests (`builtin_examples`).
   - **Phase 3A (Desktop Bundled `ngspice 47` & Installer Polish):** Added `Source::Bundled` fallback in `crates/toolpaths`, executable-relative probing (`register_bundled_tools()`) in `ferroschem-desktop`, `scripts/build-ngspice-native.sh`, normalized `FerroSchem_${version}_...` release artifacts + optional `linux-arm64`/`windows-arm64` dispatch targets in `.github/workflows/release.yml`, and legal attribution in `ADR 0032`, `ATTRIBUTION.md`, and `NOTICE`.
@@ -48,8 +59,7 @@ All core architecture milestones (`M0`–`M11B`) and pre-release UI/simulation p
   - Deprecated Teaching Phases in [`AGENTS.md`](../AGENTS.md)/[`CLAUDE.md`](../CLAUDE.md), switched launch to `Home -> Start` + blank `Untitled.fsch`, enhanced Empty Canvas Quick-Start overlay (with `Open examples`), cleared Script Console default drafts, and added `prefs.startup.view`.
 
 ## Immediate Next Slices
-0. **Close the fixed issues** (#8, #9-#14, #17-#22) and check by hand the 1% canvas zoom seen after a
-   GUI corner run (see the overnight log).
+0. **Close the fixed issues** (#8, #9-#15, #17-#22) once `feat/compact-helper-symbols` is merged.
 1. **Dec 19–20 — 5-Machine Hardware & Toolchain Setup Pass:** Run local end-to-end builds, `ngspice`/PDK detection, and desktop QA across macOS ARM, Windows ARM64 (VM), Windows x86_64, Ubuntu x86_64, and Ubuntu ARM64 (Raspberry Pi), capturing setup guides for `ferro-eda/docs.ferroeda.org`.
 2. **Repo Organization (`books/` & `docs/`):** Extract `books/` into its own repository in the org and run the separate consolidation/pruning pass on `docs/`.
 3. **Dec 22–23 — Pre-Cut Cleanup (`plan/release-readiness.md` Items E, B, C):** Execute Item E internal name/doc sweep, publish `docs.ferroeda.org` (Item B), and finalize FerroLayout wording (Item C).

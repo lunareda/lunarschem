@@ -39,10 +39,13 @@ impl Session {
     ) -> Scene2d {
         self.ensure_all_sheet_symbols_loaded();
         let hier_path = self.hier_path();
-        let resolver = SessionResolver {
-            project: &self.library,
-            external: &self.external_symbols,
-            builtins: &builtin_fundamentals().memory,
+        let resolver = ferroschem_core::DisplayResolver {
+            inner: SessionResolver {
+                project: &self.library,
+                external: &self.external_symbols,
+                builtins: &builtin_fundamentals().memory,
+            },
+            compact: self.compact_helpers(),
         };
         let mut host = SessionScriptHost::new(hier_path.clone(), self.sim_dataset.as_ref());
         let mut evaluator = self.script_runtime.evaluator(vfs, &mut host);
@@ -311,6 +314,24 @@ impl Session {
             "files": result.files,
             "diagnostics": result.diagnostics,
         }))
+    }
+
+    /// `view.compact_helpers`: show helper blocks as compact badges or in full (ADR 0033). A
+    /// view setting, so neither the document nor the undo history changes.
+    pub(crate) fn cmd_view_compact_helpers(
+        &mut self,
+        params: &Value,
+    ) -> Result<Value, EngineError> {
+        let enabled = params
+            .get("enabled")
+            .and_then(Value::as_bool)
+            .ok_or_else(|| EngineError::InvalidParams("`enabled` must be a boolean".into()))?;
+        let changed = self.compact_helpers() != enabled;
+        self.compact_helpers = Some(enabled);
+        if changed {
+            self.bump_revision();
+        }
+        Ok(json!({ "enabled": enabled }))
     }
 
     pub(crate) fn cmd_view_render(&mut self, params: &Value) -> Result<Value, EngineError> {

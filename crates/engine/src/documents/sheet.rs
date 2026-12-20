@@ -299,7 +299,8 @@ impl Session {
         let Some(sch) = self.document.as_schematic() else {
             return Value::Array(Vec::new());
         };
-        let resolver = self.resolver();
+        // Bounds as drawn (compact helper badges included), so callers see the canvas.
+        let resolver = self.display_resolver();
         let list = sch
             .instances
             .iter()

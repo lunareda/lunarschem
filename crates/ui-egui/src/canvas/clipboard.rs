@@ -176,7 +176,7 @@ impl FerroSchemUi {
             return Err(msg);
         }
 
-        let anchor = document_snippet_anchor(&parsed, &self.session.resolver());
+        let anchor = document_snippet_anchor(&parsed, &self.session.display_resolver());
         self.paste_tool = Some(PasteToolState {
             snippet,
             preview_doc: parsed,
@@ -269,7 +269,7 @@ impl FerroSchemUi {
             return false;
         }
         let anchor = self.hovered_world.unwrap_or_else(|| {
-            let resolver = self.session.resolver();
+            let resolver = self.session.display_resolver();
             default_selection_pivot(
                 &self.session.document,
                 &resolver,

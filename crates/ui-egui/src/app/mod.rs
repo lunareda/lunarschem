@@ -105,6 +105,9 @@ pub struct FerroSchemUi {
     pub show_hidden_text: bool,
     /// Draw the parameter texts of placed symbols (View > Parameter Labels, issue #12).
     pub show_param_labels: bool,
+    /// Draw helper blocks such as PDK corner selectors as compact badges (View > Compact
+    /// Helper Blocks, issue #15). Every tab's session follows it (`sync_compact_helpers`).
+    pub compact_helpers: bool,
     pub grid_spacing: f64,
     pub navigation: NavigationConfig,
     pub hidden_layers: Vec<LayerRole>,
@@ -351,6 +354,7 @@ impl FerroSchemUi {
             show_pins: true,
             show_hidden_text: false,
             show_param_labels: true,
+            compact_helpers: false,
             grid_spacing: 10.0,
             navigation: NavigationConfig::default(),
             hidden_layers: Vec::new(),

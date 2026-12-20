@@ -677,16 +677,7 @@ pub fn is_parameter_text(template: &str) -> bool {
     t.contains('@') && !matches!(t, "@name" | "@spiceprefix@name" | "@lab" | "@symname")
 }
 
-/// Convert xschem text `(xscale, yscale)` into world-space font height.
-#[must_use]
-pub fn text_font_size(xscale: f64, yscale: f64) -> f64 {
-    let scale = xscale.abs().max(yscale.abs());
-    if scale.is_finite() && scale > 0.0 {
-        (scale * 36.0).clamp(3.0, 200.0)
-    } else {
-        8.0
-    }
-}
+pub use ferroschem_core::text_metrics::text_font_size;
 
 /// Compute the tight world-space [`BoundingBox`] of a single [`DrawItem`], or `None` if it has
 /// non-finite or empty geometry.

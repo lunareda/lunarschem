@@ -129,3 +129,55 @@ fn rejects_invalid_selection_indices_modes_and_coords() -> Result<(), EngineErro
     assert!(sel.is_empty());
     Ok(())
 }
+
+/// Compact helper badges (issue #15) change what is drawn and picked, never the netlist or file.
+#[test]
+fn compact_helper_badges_change_selection_but_not_netlist_or_file() -> Result<(), EngineError> {
+    let mut s = Session::new();
+    s.execute(
+        "lib.register_symbol",
+        &json!({
+            "name": "sky130_fd_pr/corner.sym",
+            "text": "v {xschem version=3.4.5 file_version=1.2}\n\
+                K {type=netlist_commands\ntemplate=\"name=CORNER only_toplevel=false corner=tt\"\nformat=\".lib models.lib @corner\"}\n\
+                L 4 10 0 100 0 {}\nL 4 10 0 10 100 {}\nL 4 20 110 110 110 {}\nL 4 110 10 110 110 {}\n\
+                T {Corner: @corner} 5 -25 0 0 0.3 0.3 {}\n"
+        }),
+    )?;
+    s.execute(
+        "doc.load",
+        &json!({ "text": "v {xschem version=3.4.8}\nC {sky130_fd_pr/corner.sym} 0 0 0 0 {name=CORNER only_toplevel=false corner=ff}\n" }),
+    )?;
+    let netlist = |s: &mut Session| -> Result<Value, EngineError> {
+        s.execute("netlist.spice", &json!({ "top_name": "tb" }))
+    };
+    let export = |s: &mut Session| s.execute("doc.export", &json!({ "format": "xschem" }));
+    let inside_old_body = json!({ "min": [30.0, 30.0], "max": [60.0, 60.0], "crossing": true });
+    let on_badge = json!({ "min": [40.0, -20.0], "max": [45.0, -15.0], "crossing": true });
+
+    let full_deck = netlist(&mut s)?;
+    let full_file = export(&mut s)?;
+    assert!(
+        full_deck["spice"]
+            .as_str()
+            .is_some_and(|d| d.contains(".lib models.lib ff"))
+    );
+    assert_eq!(
+        s.execute("sel.box", &inside_old_body)?["instances"],
+        json!([0])
+    );
+
+    assert_eq!(
+        s.execute("view.compact_helpers", &json!({ "enabled": true }))?["enabled"],
+        json!(true)
+    );
+    assert_eq!(
+        s.execute("sel.box", &inside_old_body)?["instances"],
+        json!([])
+    );
+    assert_eq!(s.execute("sel.box", &on_badge)?["instances"], json!([0]));
+    assert_eq!(netlist(&mut s)?["spice"], full_deck["spice"]);
+    assert_eq!(export(&mut s)?, full_file);
+    assert!(!s.history.can_undo(), "a view setting is no undo step");
+    Ok(())
+}

@@ -61,7 +61,7 @@ impl FerroSchemUi {
                 show_param_labels: self.show_param_labels,
             },
         );
-        let resolver = self.session.resolver();
+        let resolver = self.session.display_resolver();
         let indexed = Arc::new(IndexedScene::build(
             scene,
             &self.session.document,
@@ -115,7 +115,7 @@ impl FerroSchemUi {
             self.fit_to_view();
             return;
         }
-        let resolver = self.session.resolver();
+        let resolver = self.session.display_resolver();
         let mut bounds: Option<BoundingBox> = None;
         let graphics = match &self.session.document {
             ferroschem_core::Document::Schematic(sch) => {
@@ -201,6 +201,34 @@ impl FerroSchemUi {
         }
     }
 
+    /// Keep the sessions on the compact helper badge setting: a session that never had it set
+    /// (a new tab or file) takes the app's, and a value set on the active session by a command
+    /// (an agent, a script) becomes the app's.
+    fn sync_compact_helpers(&mut self) {
+        match self.session.compact_helpers_setting() {
+            Some(v) if v != self.compact_helpers => self.set_compact_helpers(v),
+            Some(_) => {}
+            None => {
+                let v = self.compact_helpers;
+                let _ = self
+                    .session
+                    .execute("view.compact_helpers", &serde_json::json!({ "enabled": v }));
+            }
+        }
+    }
+
+    /// Show helper blocks as compact badges, or in full, in every open tab.
+    pub fn set_compact_helpers(&mut self, enabled: bool) {
+        self.compact_helpers = enabled;
+        let params = serde_json::json!({ "enabled": enabled });
+        let _ = self.session.execute("view.compact_helpers", &params);
+        for slot in &mut self.tabs {
+            if let crate::app::tabs::TabSlot::Inactive(tab) = slot {
+                let _ = tab.session.execute("view.compact_helpers", &params);
+            }
+        }
+    }
+
     /// Render one immediate-mode UI frame into `ctx`.
     pub fn ui(&mut self, ctx: &egui::Context) {
         self.panels.set_os_windows(!ctx.embed_viewports());
@@ -212,6 +240,7 @@ impl FerroSchemUi {
         self.settle_document_panels();
         self.sync_workspace_tab();
         self.sync_from_revision();
+        self.sync_compact_helpers();
         self.save_chat_progress();
 
         self.input_mode = ctx.input(|i| self.input_mode.after(&i.raw.events));
@@ -426,7 +455,7 @@ impl FerroSchemUi {
         let mut canvas_out = crate::canvas::CanvasOutput::default();
         let (selection_color, highlight_colors) = self.canvas_accents();
         let active_rb = self.active_move_rubberband();
-        let resolver = self.session.resolver();
+        let resolver = self.session.display_resolver();
         let active_hier_path = self.session.hier_path();
 
         egui::CentralPanel::default()

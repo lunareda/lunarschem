@@ -675,6 +675,19 @@ fn schematic_catalog() -> Vec<CommandMeta> {
             }),
         },
         CommandMeta {
+            id: "view.compact_helpers",
+            label: "Compact Helper Blocks",
+            category: "view",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "enabled": { "type": "boolean" }
+                },
+                "required": ["enabled"]
+            }),
+        },
+        CommandMeta {
             id: "ui.layout.reset",
             label: "Reset Layout",
             category: "view",
@@ -1967,6 +1980,7 @@ impl Session {
             | "lib.search"
             | "lib.inspect"
             | "view.render"
+            | "view.compact_helpers"
             | "ui.layout.reset"
             | "sel.get"
             | "sel.set"

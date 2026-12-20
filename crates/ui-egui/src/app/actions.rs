@@ -172,7 +172,7 @@ impl FerroSchemUi {
     /// is drawn up to it and on from it, which puts the part in series.
     pub fn commit_wire(&mut self, a: Point, b: Point, elbow: WireElbowMode) {
         let pieces = {
-            let resolver = self.session.resolver();
+            let resolver = self.session.display_resolver();
             Obstacles::of(&self.session.document, &resolver).draw(
                 a,
                 b,
@@ -784,7 +784,7 @@ impl FerroSchemUi {
     pub(crate) fn resolve_highlight_net_target(&self) -> Option<String> {
         let conn = self.connectivity.as_ref()?;
         if self.hovered_hit != HitTarget::None {
-            let resolver = self.session.resolver();
+            let resolver = self.session.display_resolver();
             if let Some(net) = crate::canvas::probe::resolve_hit_net(
                 self.hovered_hit,
                 self.hovered_world.unwrap_or_else(|| Point::new(0.0, 0.0)),

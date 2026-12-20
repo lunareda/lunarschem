@@ -213,7 +213,7 @@ impl HomeUiState {
                     show_pins: true,
                     ..SceneOptions::default()
                 },
-                &temp.resolver(),
+                &temp.display_resolver(),
                 None,
                 "",
             )
@@ -258,7 +258,7 @@ impl HomeUiState {
                 &active_session.document,
                 &palette,
                 &opts,
-                &active_session.resolver(),
+                &active_session.display_resolver(),
                 None,
                 "",
             ));
@@ -282,7 +282,7 @@ impl HomeUiState {
                         &tab.session.document,
                         &palette,
                         &opts,
-                        &tab.session.resolver(),
+                        &tab.session.display_resolver(),
                         None,
                         "",
                     ));
@@ -310,7 +310,7 @@ impl HomeUiState {
                 doc,
                 &palette,
                 &opts,
-                &active_session.resolver(),
+                &active_session.display_resolver(),
                 None,
                 "",
             ));
