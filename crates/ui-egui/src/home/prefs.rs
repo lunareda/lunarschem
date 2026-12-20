@@ -171,6 +171,7 @@ fn render_prefs_detail(
         PrefsCategory::Appearance => render_prefs_appearance(ui_state, ui, theme, layout),
         PrefsCategory::Typography => render_prefs_typography(ui_state, ui, theme, layout, pane_w),
         PrefsCategory::Navigation => render_prefs_navigation(ui_state, ui, theme, layout),
+        PrefsCategory::Editing => render_prefs_editing(ui_state, ui, theme, layout),
         PrefsCategory::Simulation => render_prefs_simulation(ui_state, ui, theme, layout),
         PrefsCategory::Tools => {
             crate::home::prefs_tools::render_prefs_tools(ui_state, ui, theme, layout);
@@ -443,6 +444,37 @@ fn render_prefs_navigation(
     layout.register("prefs.nav.scroll_zooms");
 }
 
+fn render_prefs_editing(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut egui::Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+) {
+    ui.label(section_heading("Undo History", theme));
+    ui.add_space(6.0);
+    ui.checkbox(
+        &mut ui_state.keep_history,
+        RichText::new("Keep undo history after closing").color(theme.text_primary),
+    );
+    layout.register("prefs.edit.keep_history");
+    ui.label(muted_caption(
+        "Reopening an unchanged file brings back its undo steps and bookmarks. Kept on this \
+         device only, never in the design folder. Unsaved work is recovered either way.",
+        theme,
+    ));
+    // In the browser, histories go with the stored tabs and leave with them.
+    if ui_state.history_store_available() {
+        ui.add_space(6.0);
+        let forget = ui
+            .button("Delete Kept Histories")
+            .on_hover_cursor(CursorIcon::PointingHand);
+        if forget.clicked() {
+            ui_state.forget_kept_histories();
+        }
+        layout.register_rect("prefs.edit.forget_histories", forget.rect);
+    }
+}
+
 fn render_prefs_simulation(
     ui_state: &mut FerroSchemUi,
     ui: &mut egui::Ui,
@@ -497,6 +529,7 @@ fn restore_preference_defaults(ui_state: &mut FerroSchemUi) {
         .apply_preset(NavigationPreset::default());
     ui_state.auto_fit_on_sim = true;
     ui_state.probe_after_sim = true;
+    ui_state.keep_history = true;
     ui_state.empty_canvas_hint = true;
     ui_state.show_history_bar = true;
     ui_state.status_bar = false;

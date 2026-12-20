@@ -765,6 +765,11 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
             PlatformRequest::RemovePdkPack { pack_id } => {
                 hosts.library.remove_pdk_pack(ui, &pack_id);
             }
+            // Histories go with the autosaved tabs here, so the per-file store
+            // these name is a desktop one and is never asked for (ADR 0034).
+            PlatformRequest::KeepHistory { .. }
+            | PlatformRequest::LoadKeptHistory { .. }
+            | PlatformRequest::ForgetKeptHistories => {}
         }
     }
 }

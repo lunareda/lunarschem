@@ -46,7 +46,7 @@ pub(crate) struct PendingSave {
 
 impl FerroSchemUi {
     /// Session and source path of `tab_id`, active or not.
-    fn tab_document(&self, tab_id: u64) -> Option<(&Session, Option<&str>)> {
+    pub(crate) fn tab_document(&self, tab_id: u64) -> Option<(&Session, Option<&str>)> {
         if self.active_tab_id == tab_id {
             return Some((&self.session, self.source_path.as_deref()));
         }
@@ -285,6 +285,7 @@ impl FerroSchemUi {
         {
             self.report_error(err.to_string());
         }
+        self.file_saved(tab_id);
         // Only a tab whose every sheet is in a file closes.
         let saved = self
             .tab_summaries()

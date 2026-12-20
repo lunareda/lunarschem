@@ -16,6 +16,7 @@ pub(crate) mod phone;
 pub(crate) mod phone_pages;
 pub(crate) mod pinned_ui;
 pub(crate) mod preferences_panel;
+pub(crate) mod recovery_prompt;
 mod ribbon;
 mod ribbon_context;
 mod ribbon_menus;

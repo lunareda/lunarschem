@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use ferroschem_core::{Document, Point, Properties, SymbolResolver, Wire};
 use serde_json::{Value, json};
 
-use super::{EntryId, History, HistoryEntry, MAX_HISTORY_ENTRIES};
+use super::{EntryId, History, HistoryEntry, MAX_HISTORY_ENTRIES, text_fingerprint};
 use crate::selection::SelectionSet;
 use crate::{EngineError, Session};
 
@@ -440,5 +440,146 @@ fn object_cap_evicts_archived_branch_before_live_entries() -> TestResult {
     add_wire(&mut s, "W3");
     assert!(s.history().archived_branch().is_none());
     assert!(s.history().len() >= 2);
+    Ok(())
+}
+
+/// The text a save of `s` writes to its file, as the host writes it.
+fn saved_text(s: &mut Session) -> Result<String, Box<dyn std::error::Error>> {
+    let out = s.execute("doc.export", &json!({ "format": "xschem", "sheet": "top" }))?;
+    Ok(out["text"].as_str().ok_or("no text")?.to_owned())
+}
+
+/// A new session that opened `text` from its file.
+fn opened(text: &str) -> Result<Session, EngineError> {
+    let mut s = Session::new();
+    s.execute("doc.load", &json!({ "name": "top.sch", "text": text }))?;
+    Ok(s)
+}
+
+#[test]
+fn a_kept_history_comes_back_with_its_bookmark_cursor_and_saved_mark() -> TestResult {
+    let mut s = loaded()?;
+    for n in 0..4 {
+        add_wire(&mut s, &format!("Wire {n}"));
+    }
+    s.execute(
+        "edit.history.bookmark",
+        &json!({ "index": 2, "name": "two wires" }),
+    )?;
+    // Saved one step back, with one step to redo.
+    s.execute("edit.undo", &Value::Null)?;
+    let text = saved_text(&mut s)?;
+    let fingerprint = text_fingerprint(&text);
+    let kept = s.execute(
+        "edit.history.export",
+        &json!({ "fingerprint": fingerprint }),
+    )?;
+    // Through JSON text, as a host keeps it.
+    let stored: Value = serde_json::from_str(&serde_json::to_string(&kept["history"])?)?;
+
+    let mut t = opened(&text)?;
+    let saved = current(&t)?;
+    t.execute(
+        "edit.history.import",
+        &json!({ "history": stored, "fingerprint": fingerprint }),
+    )?;
+    let list = t.execute("edit.history.list", &Value::Null)?;
+    assert_eq!(list["len"], json!(5));
+    assert_eq!(list["cursor"], json!(3));
+    assert_eq!(list["entries"][2]["bookmark"], json!("two wires"));
+    assert!(
+        t.matches_history_entry(saved),
+        "the loaded entry keeps the saved mark"
+    );
+    t.execute("edit.redo", &Value::Null)?;
+    assert_eq!(t.execute("sch.wire.count", &Value::Null)?, json!(4));
+    for _ in 0..4 {
+        t.execute("edit.undo", &Value::Null)?;
+    }
+    assert_eq!(t.execute("sch.wire.count", &Value::Null)?, json!(0));
+    Ok(())
+}
+
+#[test]
+fn a_kept_history_for_other_text_or_a_damaged_one_is_refused_and_changes_nothing() -> TestResult {
+    let mut s = loaded()?;
+    add_wire(&mut s, "Wire");
+    let text = saved_text(&mut s)?;
+    let fp = text_fingerprint(&text);
+    let kept = s.execute("edit.history.export", &json!({ "fingerprint": fp }))?["history"].clone();
+
+    let mut damaged = kept.clone();
+    damaged["entries"][0]["text"] = json!("(schematic (wire");
+    let mut far_cursor = kept.clone();
+    far_cursor["cursor"] = json!(u64::MAX);
+    let mut newer = kept.clone();
+    newer["version"] = json!(99);
+    let cases = [
+        (
+            kept.clone(),
+            text_fingerprint(&format!("{text}\n")),
+            "file changed outside",
+        ),
+        (damaged, fp.clone(), "snapshot text does not read"),
+        (far_cursor, fp.clone(), "cursor out of range"),
+        (newer, fp.clone(), "newer layout"),
+        (
+            json!({ "format": "ferroschem-history", "version": 1 }),
+            fp.clone(),
+            "no entries",
+        ),
+    ];
+    for (blob, fingerprint, why) in cases {
+        let mut t = opened(&text)?;
+        let result = t.execute(
+            "edit.history.import",
+            &json!({ "history": blob, "fingerprint": fingerprint }),
+        );
+        assert!(result.is_err(), "{why}: imported");
+        assert_eq!(t.history().len(), 1, "{why}: history changed");
+    }
+
+    // A document edited since it was opened keeps its own history.
+    let mut t = opened(&text)?;
+    add_wire(&mut t, "edit");
+    let result = t.execute(
+        "edit.history.import",
+        &json!({ "history": kept, "fingerprint": fp }),
+    );
+    assert!(result.is_err());
+    assert_eq!(t.history().len(), 2);
+    Ok(())
+}
+
+#[test]
+fn export_stops_at_a_subcircuit_change_and_clear_keeps_the_saved_mark() -> TestResult {
+    let mut s = loaded()?;
+    add_wire(&mut s, "before");
+    let sub = ferroschem_core::Schematic::default();
+    let mut deltas = std::collections::BTreeMap::new();
+    deltas.insert("sub.sch".to_owned(), (sub.clone(), sub));
+    s.record_history_with_library_deltas(
+        "edit sub",
+        "hier.ascend",
+        false,
+        1,
+        deltas,
+        std::collections::BTreeMap::new(),
+    );
+    add_wire(&mut s, "after");
+    let kept = s.execute("edit.history.export", &json!({ "fingerprint": "f" }))?;
+    assert_eq!(
+        kept["entries"],
+        json!(2),
+        "kept from the subcircuit change on"
+    );
+    assert_eq!(kept["history"]["cursor"], json!(1));
+
+    let saved = current(&s)?;
+    let cleared = s.execute("edit.history.clear", &Value::Null)?;
+    assert_eq!(cleared["dropped"], json!(3));
+    assert_eq!(s.history().len(), 1);
+    assert!(s.matches_history_entry(saved));
+    assert_eq!(s.execute("sch.wire.count", &Value::Null)?, json!(2));
     Ok(())
 }

@@ -757,6 +757,9 @@ fn parse_optional_history_index(
     Ok(Some(index))
 }
 
+mod saved;
+pub use saved::{DEFAULT_SAVED_BYTES, DEFAULT_SAVED_ENTRIES, text_fingerprint};
+
 #[cfg(test)]
 mod tests;
 

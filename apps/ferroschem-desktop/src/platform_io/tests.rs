@@ -526,6 +526,147 @@ fn a_sibling_child_sheet_is_loaded_and_saved_to_its_own_file() -> Result<(), Str
     Ok(())
 }
 
+/// A fresh folder for one test.
+fn scratch_dir(name: &str) -> Result<PathBuf, String> {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let dir = env::temp_dir().join(format!("ferroschem_{name}_{nanos}"));
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir)
+}
+
+/// Answer every queued request as the desktop app does, with preferences at `prefs`.
+fn pump(ui: &mut FerroSchemUi, prefs: &Path) -> Option<String> {
+    let dialogs = MockDialogs {
+        open: None,
+        folder: None,
+        save_as: None,
+        export_spice: None,
+        script: None,
+    };
+    let mut assistant_host = DesktopAssistantHost::with_secret_store(
+        Box::new(ferroschem_assistant::MemorySecretStore::new()),
+        || {},
+    );
+    process_platform_requests_with_env(
+        ui,
+        &mut Vec::new(),
+        &dialogs,
+        &mut assistant_host,
+        &DesktopSimHost::new(|| {}),
+        &DesktopPythonHost::new(|| {}),
+        None,
+        Some(prefs),
+        None,
+    )
+}
+
+fn wire_count(ui: &mut FerroSchemUi) -> Result<u64, String> {
+    ui.session
+        .execute("sch.wire.count", &serde_json::Value::Null)
+        .map_err(|e| e.to_string())?
+        .as_u64()
+        .ok_or_else(|| "no wire count".to_owned())
+}
+
+#[test]
+fn a_saved_file_reopens_with_its_undo_history_until_it_changes_on_disk() -> Result<(), String> {
+    let dir = scratch_dir("kept_history")?;
+    let prefs = dir.join("config").join("prefs.json");
+    let design = dir.join("top.sch");
+    fs::write(&design, "v {xschem version=3.4.8 file_version=1.2}\n").map_err(|e| e.to_string())?;
+    let open = |prefs: &Path| -> Result<FerroSchemUi, String> {
+        let mut ui = FerroSchemUi::new();
+        ui.set_history_store_available(true);
+        load_file_into_ui(&mut ui, &design, &[], true)?;
+        assert_eq!(pump(&mut ui, prefs), None);
+        Ok(ui)
+    };
+
+    let mut ui = open(&prefs)?;
+    for x in [40, 80] {
+        ui.session
+            .execute("sch.wire.add", &json!({ "a": [0, x], "b": [40, x] }))
+            .map_err(|e| e.to_string())?;
+    }
+    ui.request_save();
+    // The save, then the history it hands over.
+    assert_eq!(pump(&mut ui, &prefs), None);
+    assert_eq!(pump(&mut ui, &prefs), None);
+    assert!(!ui.is_active_dirty());
+
+    let mut reopened = open(&prefs)?;
+    assert_eq!(wire_count(&mut reopened)?, 2);
+    reopened.undo()?;
+    reopened.undo()?;
+    assert_eq!(wire_count(&mut reopened)?, 0, "undo reaches the last start");
+
+    // Changed outside FerroSchem: the history no longer applies.
+    let text = fs::read_to_string(&design).map_err(|e| e.to_string())?;
+    fs::write(&design, format!("{text}\n")).map_err(|e| e.to_string())?;
+    let mut changed = open(&prefs)?;
+    assert_eq!(changed.session.history().len(), 1);
+    assert!(changed.undo().is_err());
+    let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}
+
+#[test]
+fn unsaved_tabs_of_an_app_that_stopped_come_back_but_not_while_it_runs() -> Result<(), String> {
+    use super::recovery::{RecoveryJournal, open_recovered};
+    use ferroschem_ui_egui::RecoveryAnswer;
+
+    let dir = scratch_dir("recovery")?;
+    let design = dir.join("amp.sch");
+    fs::write(&design, "v {xschem version=3.4.8 file_version=1.2}\n").map_err(|e| e.to_string())?;
+    let mut ui = FerroSchemUi::new();
+    load_file_into_ui(&mut ui, &design, &[], true)?;
+    for x in [40, 80] {
+        ui.session
+            .execute("sch.wire.add", &json!({ "a": [0, x], "b": [40, x] }))
+            .map_err(|e| e.to_string())?;
+    }
+    let mut running = RecoveryJournal::start(&dir).ok_or("no journal")?;
+    assert!(
+        running.tick(&mut ui, 0.0).is_some(),
+        "waits for changes to settle"
+    );
+    assert_eq!(running.tick(&mut ui, 10.0), None);
+
+    let other = RecoveryJournal::start(&dir).ok_or("no second journal")?;
+    assert!(
+        other.orphan_names().is_empty(),
+        "the running app keeps its own file"
+    );
+    drop(other);
+
+    // The app stops without finishing, as in a crash.
+    drop(running);
+    let mut next = RecoveryJournal::start(&dir).ok_or("no journal after the stop")?;
+    assert_eq!(next.orphan_names(), vec!["amp.sch".to_owned()]);
+    let tabs = next.settle_orphans(RecoveryAnswer::Recover);
+    let mut fresh = FerroSchemUi::new();
+    assert!(open_recovered(&mut fresh, tabs, &[]).is_empty());
+    assert!(fresh.is_active_dirty(), "recovered work is unsaved");
+    assert_eq!(
+        fresh.source_path.as_deref(),
+        Some(design.to_string_lossy().as_ref())
+    );
+    assert_eq!(wire_count(&mut fresh)?, 2);
+    fresh.undo()?;
+    assert_eq!(wire_count(&mut fresh)?, 1, "its history came along");
+    assert!(
+        RecoveryJournal::start(&dir)
+            .ok_or("no journal")?
+            .orphan_names()
+            .is_empty(),
+        "recovered files are gone"
+    );
+    let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}
+
 fn enter() -> egui::Event {
     egui::Event::Key {
         key: egui::Key::Enter,

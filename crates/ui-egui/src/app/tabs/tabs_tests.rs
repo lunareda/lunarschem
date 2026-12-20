@@ -15,6 +15,7 @@ fn restored(title: &str, dirty: bool) -> RestoredTabInput {
         text: TEXT.to_owned(),
         dirty,
         unsaved_sheets: Vec::new(),
+        history: None,
     }
 }
 

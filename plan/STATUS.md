@@ -25,6 +25,23 @@
 All core architecture milestones (`M0`–`M11B`) and pre-release UI/simulation polish through `fe8c1c9` are complete on `main`. See [`plan/archive/STATUS-history.md`](./archive/STATUS-history.md) and [`plan/adr/`](./adr/) (`ADR 0001`–`ADR 0032`).
 
 ## Last Completed Slice
+- **Unsaved work recovery and undo history kept between sessions (2026-12-20, branch
+  `feat/history-persistence`, uncommitted):** Design: [ADR 0034](./adr/0034-unsaved-work-recovery-and-saved-history.md),
+  plan: [`plan/history-persistence.md`](./history-persistence.md).
+  Engine: `edit.history.export` / `edit.history.import` / `edit.history.clear` and
+  `text_fingerprint` (`changes/history/saved.rs`); snapshots travel as native text, import
+  only against the exact file text (fingerprint) and only into an unedited, top-level tab;
+  export stops at the last subcircuit-sheet change. UI (`app/kept_history.rs`): per-tab file
+  fingerprint, history in `RestoredTabInput`, Preferences > Editing "Keep undo history after
+  closing" (desktop and web prefs), History panel Clear with a confirm step, start-up recovery
+  prompt (`shell/recovery_prompt.rs`). Desktop: per-app recovery file with a file lock
+  (`platform_io/recovery.rs`, kept on quit while tabs are unsaved, so quitting no longer loses
+  edits) and a per-file history store (`platform_io/history_store.rs`); the desktop crate now
+  declares `rust-version = "1.89"` for `File::try_lock`. Web: history goes with each autosaved
+  tab inside the existing record budget, cached per tab revision. Tests: 3 engine
+  (`history_tests.rs`), 2 desktop (`platform_io/tests.rs`), 1 web (`tests/storage.rs`). Full
+  check and wasm build pass; web verified live at desktop and phone sizes (settings page,
+  Clear + confirm, undo after a real reload). The desktop recovery prompt was not seen live.
 - **One property-row layout and confirmed removal (2026-12-20, uncommitted on `main`):**
   New component `components/prop_rows.rs` (`PropRows`) draws `key  value  remove` rows for the
   Inspector (instances, wires, symbol document, pins, graphics) and the Edit Component dialog.
@@ -78,6 +95,9 @@ All core architecture milestones (`M0`–`M11B`) and pre-release UI/simulation p
   - Deprecated Teaching Phases in [`AGENTS.md`](../AGENTS.md)/[`CLAUDE.md`](../CLAUDE.md), switched launch to `Home -> Start` + blank `Untitled.fsch`, enhanced Empty Canvas Quick-Start overlay (with `Open examples`), cleared Script Console default drafts, and added `prefs.startup.view`.
 
 ## Immediate Next Slices
+0a. **History persistence:** review and commit `feat/history-persistence`; then look at the
+   desktop recovery prompt live (quit with an unsaved tab, start again). Later: a quit
+   prompt for unsaved tabs, histories spanning several sheet files (ADR 0034 consequences).
 0. **Close the fixed issues** (#8, #9-#15, #17-#22) once `feat/compact-helper-symbols` is merged.
 1. **Dec 19–20 — 5-Machine Hardware & Toolchain Setup Pass:** Run local end-to-end builds, `ngspice`/PDK detection, and desktop QA across macOS ARM, Windows ARM64 (VM), Windows x86_64, Ubuntu x86_64, and Ubuntu ARM64 (Raspberry Pi), capturing setup guides for `ferro-eda/docs.ferroeda.org`.
 2. **Repo Organization (`books/` & `docs/`):** Extract `books/` into its own repository in the org and run the separate consolidation/pruning pass on `docs/`.

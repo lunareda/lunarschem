@@ -394,6 +394,14 @@ impl FerroSchemUi {
         )
     }
 
+    /// Drop every history step of the active tab but the current one via
+    /// `edit.history.clear`; the document stays as it is.
+    pub fn clear_history(&mut self) -> Result<(), String> {
+        self.exec_mutating("edit.history.clear", &Value::Null)?;
+        self.forget_kept_history_of_active();
+        Ok(())
+    }
+
     /// Undo the active sheet's latest edit via `edit.undo`.
     pub fn undo(&mut self) -> Result<(), String> {
         self.exec_history_mutating("edit.undo", &Value::Null)

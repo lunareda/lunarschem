@@ -40,6 +40,8 @@ pub struct DesktopPreferences {
     pub show_param_labels: bool,
     /// Helper blocks such as PDK corner selectors drawn as compact badges (issue #15).
     pub compact_helpers: bool,
+    /// Keep undo history after a document closes (ADR 0034).
+    pub keep_history: bool,
     pub empty_canvas_hint: bool,
     pub show_history_bar: bool,
     pub status_bar: bool,
@@ -78,6 +80,7 @@ impl Default for DesktopPreferences {
             probe_after_sim: true,
             show_param_labels: true,
             compact_helpers: false,
+            keep_history: true,
             empty_canvas_hint: true,
             show_history_bar: true,
             status_bar: false,
@@ -116,6 +119,7 @@ impl DesktopPreferences {
             probe_after_sim: ui.probe_after_sim,
             show_param_labels: ui.show_param_labels,
             compact_helpers: ui.compact_helpers,
+            keep_history: ui.keep_history,
             empty_canvas_hint: ui.empty_canvas_hint,
             show_history_bar: ui.show_history_bar,
             status_bar: ui.status_bar,
@@ -153,6 +157,7 @@ impl DesktopPreferences {
         ui.probe_after_sim = self.probe_after_sim;
         ui.show_param_labels = self.show_param_labels;
         ui.set_compact_helpers(self.compact_helpers);
+        ui.keep_history = self.keep_history;
         ui.empty_canvas_hint = self.empty_canvas_hint;
         ui.show_history_bar = self.show_history_bar;
         ui.status_bar = self.status_bar;
@@ -198,6 +203,7 @@ impl DesktopPreferences {
             "probe_after_sim": self.probe_after_sim,
             "show_param_labels": self.show_param_labels,
             "compact_helpers": self.compact_helpers,
+            "keep_history": self.keep_history,
             "empty_canvas_hint": self.empty_canvas_hint,
             "show_history_bar": self.show_history_bar,
             "status_bar": self.status_bar,
@@ -260,6 +266,9 @@ impl DesktopPreferences {
         }
         if let Some(b) = obj.get("compact_helpers").and_then(Value::as_bool) {
             prefs.compact_helpers = b;
+        }
+        if let Some(b) = obj.get("keep_history").and_then(Value::as_bool) {
+            prefs.keep_history = b;
         }
         if let Some(b) = obj.get("empty_canvas_hint").and_then(Value::as_bool) {
             prefs.empty_canvas_hint = b;

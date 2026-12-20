@@ -81,6 +81,9 @@ pub struct PersistedPreferences {
     /// Helper blocks such as PDK corner selectors drawn as compact badges (issue #15).
     #[serde(default)]
     pub compact_helpers: bool,
+    /// Keep undo history with the stored tabs (ADR 0034).
+    #[serde(default = "default_true")]
+    pub keep_history: bool,
     pub navigation_preset: String,
     pub scroll_zooms: bool,
     pub show_ai_features: bool,
@@ -147,6 +150,7 @@ impl Default for PersistedPreferences {
             show_pins: true,
             show_param_labels: true,
             compact_helpers: false,
+            keep_history: true,
             navigation_preset: NavigationPreset::default().slug().to_owned(),
             scroll_zooms: true,
             show_ai_features: false,
@@ -225,6 +229,7 @@ impl PersistedPreferences {
             show_pins: ui.show_pins,
             show_param_labels: ui.show_param_labels,
             compact_helpers: ui.compact_helpers,
+            keep_history: ui.keep_history,
             navigation_preset: ui.navigation.preset.slug().to_owned(),
             scroll_zooms: ui.navigation.scroll_zooms,
             show_ai_features: ui.show_ai_features,
@@ -264,6 +269,7 @@ impl PersistedPreferences {
         ui.show_pins = self.show_pins;
         ui.show_param_labels = self.show_param_labels;
         ui.set_compact_helpers(self.compact_helpers);
+        ui.keep_history = self.keep_history;
         if let Some(preset) = NavigationPreset::from_slug(&self.navigation_preset) {
             ui.navigation.apply_preset(preset);
         }
@@ -329,6 +335,10 @@ pub struct PersistedTab {
     /// this field existed read as having none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unsaved_sheets: Vec<PersistedSheet>,
+    /// The tab's undo history, exported against `text` (ADR 0034). Records
+    /// written before this field existed read as having none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub history: Option<Value>,
 }
 
 /// One edited subcircuit sheet kept with its tab in [`PersistedTab`].

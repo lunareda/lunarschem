@@ -374,7 +374,9 @@ const HDL_EXTENSIONS: &[&str] = &["v", "sv", "vh", "svh", "vhd", "vhdl"];
 pub(crate) mod deferred_dialogs;
 mod design_files;
 pub(crate) mod hdl_files;
+pub(crate) mod history_store;
 pub(crate) mod model_files;
+pub(crate) mod recovery;
 pub(crate) mod workspace_files;
 pub(crate) mod workspace_watch;
 pub(crate) use design_files::{
@@ -442,6 +444,21 @@ pub(crate) fn load_file_into_ui(
         return Ok(());
     }
     let text = read_bounded_utf8(path)?;
+    load_design_text(ui, path, &text, lib_dirs, open_in_new_tab)?;
+    // Its kept history is asked for against this exact text (ADR 0034).
+    ui.note_file_opened(&text);
+    Ok(())
+}
+
+/// Open `text` as the design at `path`: in a new tab or the active one, with the
+/// symbols, subcircuits and project settings found around `path`.
+pub(crate) fn load_design_text(
+    ui: &mut FerroSchemUi,
+    path: &Path,
+    text: &str,
+    lib_dirs: &[PathBuf],
+    open_in_new_tab: bool,
+) -> Result<(), String> {
     let doc_name = path
         .file_name()
         .and_then(|s| s.to_str())
@@ -449,9 +466,9 @@ pub(crate) fn load_file_into_ui(
     let source_path = path.to_string_lossy().into_owned();
 
     if open_in_new_tab {
-        let _ = ui.open_document(doc_name, &text, Some(source_path))?;
+        let _ = ui.open_document(doc_name, text, Some(source_path))?;
     } else {
-        ui.load_document_text(doc_name, &text)?;
+        ui.load_document_text(doc_name, text)?;
         ui.set_active_source_path(Some(source_path));
     }
 
@@ -1049,6 +1066,26 @@ pub(crate) fn process_platform_requests_with_env(
                     .pdk_packs
                     .remove(&pack_id, ui, prefs_path, lib_dirs);
                 Ok(())
+            }
+            PlatformRequest::KeepHistory { path, history } => {
+                match prefs_path.and_then(history_store::store_dir) {
+                    Some(dir) => history_store::keep(&dir, &path, history.as_ref()),
+                    None => Ok(()),
+                }
+            }
+            PlatformRequest::LoadKeptHistory { tab_id, path } => {
+                if let Some(dir) = prefs_path.and_then(history_store::store_dir) {
+                    history_store::deliver(ui, &dir, tab_id, &path);
+                }
+                Ok(())
+            }
+            PlatformRequest::ForgetKeptHistories => {
+                match prefs_path.and_then(history_store::store_dir) {
+                    Some(dir) => history_store::forget_all(&dir).map(|count| {
+                        ui.note_kept_histories_forgotten(count);
+                    }),
+                    None => Ok(()),
+                }
             }
             PlatformRequest::RefreshEnvironmentStatus => {
                 workspace_files::apply_tool_overrides(ui);

@@ -959,6 +959,42 @@ fn schematic_catalog() -> Vec<CommandMeta> {
             params_schema: json!({ "type": "object", "properties": {} }),
         },
         CommandMeta {
+            id: "edit.history.export",
+            label: "Export History For Keeping",
+            category: "history",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "required": ["fingerprint"],
+                "properties": {
+                    "fingerprint": { "type": "string" },
+                    "max_entries": { "type": "integer", "minimum": 1 },
+                    "max_bytes": { "type": "integer", "minimum": 1 }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "edit.history.import",
+            label: "Import Kept History",
+            category: "history",
+            mutates_document: false,
+            params_schema: json!({
+                "type": "object",
+                "required": ["history", "fingerprint"],
+                "properties": {
+                    "history": { "type": "object" },
+                    "fingerprint": { "type": "string" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "edit.history.clear",
+            label: "Clear History",
+            category: "history",
+            mutates_document: false,
+            params_schema: json!({ "type": "object", "properties": {} }),
+        },
+        CommandMeta {
             id: "ai.config.get",
             label: "Get AI Review Config",
             category: "ai",
@@ -2079,6 +2115,9 @@ impl Session {
             "edit.redo" => self.history.can_redo(),
             "edit.history.goto" | "edit.history.restore" => self.history.len() > 1,
             "edit.history.restore_branch" => self.history.archived_branch().is_some(),
+            "edit.history.export" => true,
+            "edit.history.import" => self.hierarchy_stack.is_empty() && self.history.len() == 1,
+            "edit.history.clear" => self.history_clearable(),
             "ai.proposal.approve" | "ai.proposal.reject" => !self.proposals.is_empty(),
             // These also take a file in place of the open schematic.
             "layout.load"

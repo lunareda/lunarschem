@@ -59,7 +59,8 @@ pub use ferroschem_core::{
 pub use ferroschem_netlist::{ConnectivityDiagnostic, ErcIssue, ErcReport, ErcSeverity};
 pub use highlight::HIGHLIGHT_PALETTE_LEN;
 pub use history::{
-    ArchivedBranch, EntryId, History, HistoryEntry, MAX_HISTORY_ENTRIES, MAX_HISTORY_OBJECTS,
+    ArchivedBranch, DEFAULT_SAVED_BYTES, DEFAULT_SAVED_ENTRIES, EntryId, History, HistoryEntry,
+    MAX_HISTORY_ENTRIES, MAX_HISTORY_OBJECTS, text_fingerprint,
 };
 pub use host::HostRequest;
 pub use layout::LoadedLayout;
@@ -863,6 +864,9 @@ impl Session {
             "edit.history.bookmark" => self.cmd_edit_history_bookmark(params),
             "edit.history.restore" => self.cmd_edit_history_restore(params),
             "edit.history.restore_branch" => self.cmd_edit_history_restore_branch(),
+            "edit.history.export" => self.cmd_edit_history_export(params),
+            "edit.history.import" => self.cmd_edit_history_import(params),
+            "edit.history.clear" => Ok(self.cmd_edit_history_clear()),
             "ai.config.get" => Ok(self.cmd_ai_config_get()),
             "ai.config.set" => self.cmd_ai_config_set(params),
             "ai.proposal.stage" => self.cmd_ai_proposal_stage(params),

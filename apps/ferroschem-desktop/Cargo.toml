@@ -4,7 +4,8 @@ description = "Native desktop schematic and symbol viewer/editor (eframe)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-rust-version.workspace = true
+# File locks for unsaved work recovery (ADR 0034) are stable since 1.89.
+rust-version = "1.89"
 
 [[bin]]
 name = "ferroschem-desktop"
@@ -26,6 +27,7 @@ ferroschem-verify.workspace = true
 keyring = "3"
 rfd = "0.15"
 pollster = "0.4"
+serde.workspace = true
 serde_json.workspace = true
 ureq = "3"
 

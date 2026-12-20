@@ -31,8 +31,9 @@ use eframe::egui;
 use env_probe::{DesktopEnvProbeHost, DesktopProbeConfig};
 use ferroschem_mcp::{ControlServer, default_session_file};
 use ferroschem_sim::NativeNgspiceBackend;
-use ferroschem_ui_egui::{AppView, FerroSchemUi, NativeLibraryProvider};
+use ferroschem_ui_egui::{AppView, FerroSchemUi, NativeLibraryProvider, RecoveryAnswer};
 use platform_io::deferred_dialogs::DeferredDialogs;
+use platform_io::recovery::RecoveryJournal;
 use platform_io::{
     NativeFileDialogs, autoload_referenced_symbols, load_file_into_ui,
     process_platform_requests_with_env,
@@ -130,6 +131,9 @@ fn print_usage() {
 
 struct DesktopApp {
     ui: FerroSchemUi,
+    /// This app's recovery file for unsaved work (ADR 0034); `None` without a
+    /// preferences folder.
+    recovery: Option<RecoveryJournal>,
     lib_dirs: Vec<PathBuf>,
     prefs_path: Option<PathBuf>,
     prefs_saver: PrefsSaver,
@@ -232,6 +236,8 @@ impl DesktopApp {
         }
         // The Digital panel's checks and runs go to the simulators on this computer.
         ui.set_digital_runs_available(true);
+        // Undo histories are kept per file beside the preferences (ADR 0034).
+        ui.set_history_store_available(prefs_path.is_some());
         // So do layout checks, to Magic, KLayout and Netgen.
         ui.set_layout_tool_host(Some(Arc::new(ferroschem_verify::NativeToolHost::default())));
         ui.set_layout_tools_found(hosts::layout_host::layout_tools_found());
@@ -254,8 +260,21 @@ impl DesktopApp {
         {
             ui.report_error(err);
         }
+        // Unsaved work left by an app that stopped is offered back once the
+        // files of the last session are open.
+        let recovery = prefs_path
+            .as_deref()
+            .and_then(platform_io::recovery::recovery_dir)
+            .and_then(|dir| RecoveryJournal::start(&dir));
+        if let Some(journal) = &recovery {
+            let names = journal.orphan_names();
+            if !names.is_empty() {
+                ui.offer_recovery(names);
+            }
+        }
         Self {
             ui,
+            recovery,
             lib_dirs: args.lib_dirs.clone(),
             prefs_path,
             prefs_saver,
@@ -285,6 +304,42 @@ impl DesktopApp {
             .tick(path, current, now, self.ui.pointer_held())
         {
             ctx.request_repaint_after(Duration::from_secs_f64(wait));
+        }
+    }
+
+    /// Keep the recovery file up to date, and act on the answer about unsaved
+    /// work found at start-up.
+    fn sync_recovery(&mut self, ctx: &egui::Context) {
+        let Some(journal) = self.recovery.as_mut() else {
+            return;
+        };
+        if let Some(answer) = self.ui.take_recovery_answer() {
+            let tabs = journal.settle_orphans(answer);
+            for err in platform_io::recovery::open_recovered(&mut self.ui, tabs, &self.lib_dirs) {
+                self.ui.report_error(err);
+            }
+            ctx.request_repaint();
+        } else if self.ui.recovery_offer().is_none() {
+            // Files whose tabs were all empty: nothing to ask about.
+            let _ = journal.settle_orphans(RecoveryAnswer::Discard);
+        }
+        let now = ctx.input(|i| i.time);
+        if let Some(wait) = journal.tick(&mut self.ui, now) {
+            ctx.request_repaint_after(Duration::from_secs_f64(wait));
+        }
+    }
+
+    /// Keep the history of every open file with no unsaved edits.
+    fn keep_histories_on_exit(&mut self) {
+        let Some(dir) = self
+            .prefs_path
+            .as_deref()
+            .and_then(platform_io::history_store::store_dir)
+        else {
+            return;
+        };
+        for (path, history) in self.ui.kept_histories() {
+            let _ = platform_io::history_store::keep(&dir, &path, history.as_ref());
         }
     }
 
@@ -497,11 +552,16 @@ impl eframe::App for DesktopApp {
             ctx.request_repaint();
         }
         self.sync_persisted_prefs(ctx);
+        self.sync_recovery(ctx);
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         // Closing anyway: a session that cannot be kept is not worth stopping for.
         let _ = platform_io::workspace_files::save_session_on_exit(&self.ui);
+        self.keep_histories_on_exit();
+        if let Some(journal) = self.recovery.as_mut() {
+            journal.finish(&mut self.ui);
+        }
         self.flush_persisted_prefs();
         self.assistant_host.stop_agent();
         self.control_server = None;

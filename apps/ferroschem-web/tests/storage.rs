@@ -282,6 +282,7 @@ fn corrupt_records_recover_gracefully_without_crashing() {
                     text: "(((unterminated".to_owned(),
                     dirty: false,
                     unsaved_sheets: Vec::new(),
+                    history: None,
                 },
                 PersistedTab {
                     title: "good.fsch".to_owned(),
@@ -290,6 +291,7 @@ fn corrupt_records_recover_gracefully_without_crashing() {
                     text: "(ferroschem_sch (version 1))\n".to_owned(),
                     dirty: true,
                     unsaved_sheets: Vec::new(),
+                    history: None,
                 },
             ],
             recent: vec![RecentDocEntry::new("good.fsch", "good.fsch")],
@@ -383,6 +385,7 @@ fn startup_restore_does_not_clobber_user_edits_made_before_bootstrap_settles() {
                 text: "(ferroschem_sch (version 1))\n".to_owned(),
                 dirty: false,
                 unsaved_sheets: Vec::new(),
+                history: None,
             }],
             recent: Vec::new(),
             saved_doc_ids: Vec::new(),
@@ -529,6 +532,48 @@ fn edits_in_a_subcircuit_not_saved_yet_survive_a_reload() -> Result<(), String> 
         assert!(
             !top_text.contains("lab=SUB"),
             "the top sheet stays the top: {top_text}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn undo_survives_a_reload_unless_keeping_history_is_off() -> Result<(), String> {
+    for keep in [true, false] {
+        let backend = MemoryStorageBackend::new();
+        let (mut storage, mut ui) = booted_from(&backend);
+        let mut file_host = WebFileIoHost::new();
+        let mut lib_host = WebLibraryHost::new();
+        ui.keep_history = keep;
+        ui.open_document(
+            "top.sch",
+            "v {xschem version=3.4.8}\n",
+            Some("top.sch".to_owned()),
+        )?;
+        for y in [0.0, 40.0] {
+            ui.commit_wire(
+                Point::new(0.0, y),
+                Point::new(40.0, y),
+                WireElbowMode::HorizontalFirst,
+            );
+        }
+        storage.flush_now(&mut ui, &file_host, &lib_host);
+        let _ = storage.pump_events(&mut ui, &mut file_host, &mut lib_host);
+
+        let (_, mut reloaded) = booted_from(&backend);
+        let tab = reloaded
+            .tab_summaries()
+            .into_iter()
+            .find(|t| t.source_path.as_deref() == Some("top.sch"))
+            .ok_or("the tab of top.sch was not restored")?;
+        // Already shown when it is the only tab.
+        let _ = reloaded.switch_tab(tab.index);
+        assert_eq!(reloaded.active_tab_id(), tab.id);
+        assert!(tab.dirty);
+        assert_eq!(
+            reloaded.undo().is_ok(),
+            keep,
+            "undo after the reload (keeping history: {keep})"
         );
     }
     Ok(())

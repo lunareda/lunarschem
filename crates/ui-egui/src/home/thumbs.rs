@@ -31,6 +31,7 @@ pub enum PrefsCategory {
     Appearance,
     Typography,
     Navigation,
+    Editing,
     Simulation,
     Tools,
     Ai,
@@ -44,6 +45,7 @@ impl PrefsCategory {
             Self::Appearance => "Appearance",
             Self::Typography => "Typography",
             Self::Navigation => "Navigation",
+            Self::Editing => "Editing",
             Self::Simulation => "Simulation",
             Self::Tools => "Tools",
             Self::Ai => "AI",
@@ -57,6 +59,7 @@ impl PrefsCategory {
             Self::Appearance => "UI chrome theme and schematic canvas palette.",
             Self::Typography => "Bundled OFL fonts, UI scale, monospace sizing, and preview.",
             Self::Navigation => "Pan, zoom, and scroll behavior across the schematic canvas.",
+            Self::Editing => "Undo history and what is kept after a document closes.",
             Self::Simulation => "Auto-fit and the browser simulation worker.",
             Self::Tools => {
                 "The simulators and programs FerroSchem runs: the path in use, where it came \
@@ -73,18 +76,19 @@ impl PrefsCategory {
     pub const fn group(self) -> &'static str {
         match self {
             Self::Appearance | Self::Typography => "LOOK",
-            Self::Navigation => "WORK",
+            Self::Navigation | Self::Editing => "WORK",
             Self::Simulation | Self::Tools | Self::Ai => "RUNTIME",
         }
     }
 
     /// All categories in display order.
     #[must_use]
-    pub const fn all() -> [Self; 6] {
+    pub const fn all() -> [Self; 7] {
         [
             Self::Appearance,
             Self::Typography,
             Self::Navigation,
+            Self::Editing,
             Self::Simulation,
             Self::Tools,
             Self::Ai,

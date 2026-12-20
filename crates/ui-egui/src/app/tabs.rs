@@ -313,6 +313,18 @@ pub enum PlatformRequest {
     InstallPdkPack { pack_id: String },
     /// Remove an installed managed PDK pack from local/browser storage.
     RemovePdkPack { pack_id: String },
+    /// Keep `history` (from `edit.history.export`) for the file at `path`, or forget
+    /// what is kept for it when `None` (ADR 0034). Sent only to a host that called
+    /// [`FerroSchemUi::set_history_store_available`].
+    KeepHistory {
+        path: String,
+        history: Option<Value>,
+    },
+    /// Look up the history kept for the file at `path`, just opened in `tab_id`, and
+    /// answer with [`FerroSchemUi::deliver_kept_history`] when there is one.
+    LoadKeptHistory { tab_id: u64, path: String },
+    /// Delete every kept history.
+    ForgetKeptHistories,
 }
 
 /// Complete per-document state parked for an inactive tab in [`FerroSchemUi`].
@@ -398,6 +410,9 @@ pub struct RestoredTabInput {
     /// Subcircuit sheets with edits in no file, as [`FerroSchemUi::unsaved_sheets`]
     /// listed them when the tab was stored. They are loaded back as changed.
     pub unsaved_sheets: Vec<SheetFile>,
+    /// The tab's history, exported against `text` with
+    /// [`FerroSchemUi::tab_history_for_text`]; refused if it does not match.
+    pub history: Option<Value>,
 }
 
 /// Pending confirmation prompt when closing a tab with unsaved edits.
@@ -747,6 +762,15 @@ impl FerroSchemUi {
                     &json!({ "name": sheet.name, "text": sheet.text, "unsaved": true }),
                 );
             }
+            if self.keep_history
+                && let Some(history) = &item.history
+            {
+                let fingerprint = ferroschem_engine::text_fingerprint(&item.text);
+                let _ = session.execute(
+                    "edit.history.import",
+                    &json!({ "history": history, "fingerprint": fingerprint }),
+                );
+            }
             let id = self.next_tab_id;
             self.next_tab_id = self.next_tab_id.saturating_add(1);
             let saved_entry = if item.dirty {
@@ -922,6 +946,7 @@ impl FerroSchemUi {
             return false;
         }
         if let Some(tab_id) = self.tab_id_at(index) {
+            self.tab_closing(tab_id);
             self.forget_canvas_window(tab_id);
             self.pending_saves.remove(&tab_id);
             self.close_pinned_of(tab_id);

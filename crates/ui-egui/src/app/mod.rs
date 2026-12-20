@@ -10,6 +10,7 @@ pub(crate) mod document_panels;
 pub(crate) mod escape;
 mod frame;
 mod host_status;
+pub mod kept_history;
 mod layout;
 pub(crate) mod notices;
 mod open;
@@ -75,6 +76,10 @@ pub struct FerroSchemUi {
     pub source_path: Option<String>,
     /// History entry the file holds; `None` when no entry does.
     pub saved_entry: Option<EntryId>,
+    /// Keep undo history after a document closes (ADR 0034); on by default.
+    pub keep_history: bool,
+    /// File fingerprints, the host's history store and the recovery question.
+    pub(crate) keeping: kept_history::KeptHistoryState,
     pub view: AppView,
     pub home_section: HomeSection,
     /// Open toolbar menu, for this window.
@@ -329,6 +334,8 @@ impl FerroSchemUi {
             session,
             source_path: None,
             saved_entry,
+            keep_history: true,
+            keeping: kept_history::KeptHistoryState::default(),
             view: AppView::Workspace,
             home_section: HomeSection::Start,
             toolbar_menu: ToolbarMenuState::default(),

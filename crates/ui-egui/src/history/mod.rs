@@ -41,6 +41,8 @@ pub struct HistoryUiState {
     pub expanded_diff: Option<EntryId>,
     pub diff_compare_current: bool,
     pub editing_bookmark: Option<(usize, String)>,
+    /// Clear History was pressed and waits for its confirmation.
+    pub confirm_clear: bool,
     pub(crate) last_seen_cursor: Option<(u64, usize)>,
     pub(crate) bar_last_seen_cursor: Option<(u64, usize)>,
     pub(crate) diff_cache: Option<CachedHistoryDiff>,
@@ -363,7 +365,25 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
         frame
             .layout
             .register_rect("history.panel.last", last_r.rect);
+
+        let clear_r = icon_button(
+            ui,
+            IconId::Trash,
+            "Clear history: keep only the current state",
+            theme.text_muted,
+            ui_state.session.is_enabled("edit.history.clear"),
+        );
+        if clear_r.clicked() {
+            ui_state.history_ui.confirm_clear = true;
+        }
+        frame
+            .layout
+            .register_rect("history.panel.clear", clear_r.rect);
     });
+
+    if ui_state.history_ui.confirm_clear {
+        show_clear_confirm(ui_state, ui, theme, frame);
+    }
 
     // 2. Continuous timeline slider
     if len > 1 {
@@ -811,4 +831,55 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     if let Some(target) = jump_to {
         ui_state.scrub_history(target);
     }
+}
+
+/// The question asked before every step but the current one is dropped.
+fn show_clear_confirm(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut Ui,
+    theme: &UiTheme,
+    frame: &mut PanelFrame<'_>,
+) {
+    ui.add_space(4.0);
+    Frame::new()
+        .fill(theme.warning.gamma_multiply(0.14))
+        .stroke(Stroke::new(1.0_f32, theme.warning.gamma_multiply(0.6)))
+        .corner_radius(CornerRadius::same(theme.pill_rounding))
+        .inner_margin(Margin::same(8))
+        .show(ui, |ui| {
+            ui.add(
+                egui::Label::new(
+                    RichText::new(
+                        "Clear history? Undo starts again from here, on every sheet of this \
+                         document, and the kept copy goes too.",
+                    )
+                    .small()
+                    .color(theme.text_primary),
+                )
+                .wrap(),
+            );
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                let clear = UiButton::new()
+                    .label("Clear History")
+                    .variant(ButtonVariant::Danger)
+                    .show(ui, theme);
+                frame
+                    .layout
+                    .register_rect("history.panel.clear_confirm", clear.rect);
+                let keep = UiButton::new()
+                    .label("Keep")
+                    .variant(ButtonVariant::Secondary)
+                    .show(ui, theme);
+                frame
+                    .layout
+                    .register_rect("history.panel.clear_keep", keep.rect);
+                if clear.clicked() {
+                    ui_state.history_ui.confirm_clear = false;
+                    let _ = ui_state.clear_history();
+                } else if keep.clicked() {
+                    ui_state.history_ui.confirm_clear = false;
+                }
+            });
+        });
 }

@@ -6,10 +6,14 @@
 //! clickable `Recent` document loading over any [`WebStorageBackend`] (`IndexedDB` on
 //! `wasm32`, [`MemoryStorageBackend`] in native unit tests).
 
+use std::collections::BTreeMap;
+
 use ferroschem_ui_egui::{
     AppView, FerroSchemUi, RecentDocEntry, RestoredTabInput, SavedModelImport, SheetFile,
     builtin_samples, infer_export_format,
 };
+
+use serde_json::Value;
 
 use crate::chats_web::WebChatHost;
 use crate::file_io::{MAX_CACHED_SYMBOLS, MAX_WEB_FILE_BYTES, WebFileIoHost};
@@ -75,6 +79,16 @@ pub struct WebStorageHost {
     recovered_corrupt_records: usize,
     last_storage_error: Option<String>,
     chats: WebChatHost,
+    /// Each tab's exported history and its JSON size, by tab id, for the
+    /// revision and text it was exported at; exporting again only on change.
+    history_cache: BTreeMap<u64, CachedHistory>,
+}
+
+/// One tab's history as last exported for storage.
+struct CachedHistory {
+    revision: u64,
+    fingerprint: String,
+    history: Option<(Value, usize)>,
 }
 
 impl Default for WebStorageHost {
@@ -107,6 +121,7 @@ impl WebStorageHost {
             last_persisted_key: None,
             pending_save_since: None,
             saved_doc_ids: Vec::new(),
+            history_cache: BTreeMap::new(),
             recovered_corrupt_records: 0,
             last_storage_error: None,
             chats: WebChatHost::default(),
@@ -341,6 +356,40 @@ impl WebStorageHost {
         self.pending_save_since = None;
     }
 
+    /// `tab_id`'s history exported against `text`, with its JSON size; taken
+    /// from the cache while the tab's revision and text are unchanged.
+    fn tab_history(
+        &mut self,
+        ui: &mut FerroSchemUi,
+        tab_id: u64,
+        revision: u64,
+        text: &str,
+    ) -> Option<(Value, usize)> {
+        if !ui.keep_history {
+            return None;
+        }
+        let fingerprint = ferroschem_engine::text_fingerprint(text);
+        if let Some(cached) = self.history_cache.get(&tab_id)
+            && cached.revision == revision
+            && cached.fingerprint == fingerprint
+        {
+            return cached.history.clone();
+        }
+        let history = ui.tab_history_for_text(tab_id, text).and_then(|history| {
+            let len = serde_json::to_string(&history).ok()?.len();
+            Some((history, len))
+        });
+        self.history_cache.insert(
+            tab_id,
+            CachedHistory {
+                revision,
+                fingerprint,
+                history: history.clone(),
+            },
+        );
+        history
+    }
+
     fn persist_workspace_and_docs(&mut self, ui: &mut FerroSchemUi) {
         let summaries = ui.tab_summaries();
         let mut persisted_tabs: Vec<PersistedTab> =
@@ -409,6 +458,15 @@ impl WebStorageHost {
                 });
             }
 
+            // Histories go last, while the record stays in budget.
+            let history = self
+                .tab_history(ui, summary.id, summary.revision, &text)
+                .filter(|(_, len)| stored_bytes.saturating_add(*len) <= MAX_SHEET_TEXT_BYTES)
+                .map(|(history, len)| {
+                    stored_bytes = stored_bytes.saturating_add(len);
+                    history
+                });
+
             persisted_tabs.push(PersistedTab {
                 title: summary.file_title,
                 source_path: summary.source_path,
@@ -416,8 +474,11 @@ impl WebStorageHost {
                 text,
                 dirty: summary.dirty,
                 unsaved_sheets,
+                history,
             });
         }
+        let open: Vec<u64> = ui.tab_summaries().iter().map(|t| t.id).collect();
+        self.history_cache.retain(|id, _| open.contains(id));
 
         let workspace = PersistedWorkspace {
             schema_version: STORAGE_SCHEMA_VERSION,
@@ -527,6 +588,7 @@ impl WebStorageHost {
                                             text: s.text,
                                         })
                                         .collect(),
+                                    history: t.history,
                                 })
                                 .collect();
                             let expected = inputs.len();

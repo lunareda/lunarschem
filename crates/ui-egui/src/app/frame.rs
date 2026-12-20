@@ -296,6 +296,7 @@ impl FerroSchemUi {
             }
         }
         show_close_prompt(self, ctx, &theme, &mut layout);
+        crate::shell::recovery_prompt::show_recovery_prompt(self, ctx, &theme, &mut layout);
         crate::library::model_import_dialog::show_model_import(self, ctx, &theme, &mut layout);
         crate::workspace::dialogs::show_workspace_dialog(self, ctx, &theme, &mut layout);
         crate::inspector::source_dialog::show_source_dialog(self, ctx, &theme, &mut layout);
