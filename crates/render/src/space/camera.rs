@@ -278,8 +278,10 @@ impl Camera2d {
         } else {
             0.0
         };
-        let avail_w = (viewport.width - 2.0 * pad).max(viewport.width * 0.1);
-        let avail_h = (viewport.height - 2.0 * pad).max(viewport.height * 0.1);
+        // The margin never takes more than 15% of a side: on a narrow viewport a fixed margin
+        // would leave the drawing a few pixels and fit it at a fraction of a percent.
+        let avail_w = viewport.width - 2.0 * pad.min(viewport.width * 0.15);
+        let avail_h = viewport.height - 2.0 * pad.min(viewport.height * 0.15);
         let (world_w, world_h) =
             if bounds.width() <= f64::EPSILON && bounds.height() <= f64::EPSILON {
                 (DEFAULT_FALLBACK_SPAN, DEFAULT_FALLBACK_SPAN)

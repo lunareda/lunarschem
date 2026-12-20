@@ -165,7 +165,11 @@ pub fn compute_unoccluded_viewport(
 
     let width = right - left;
     let height = bottom - top;
-    if width >= 64.0 && height >= 64.0 {
+    // Cards that leave only a strip free would fit the drawing into the strip at a few percent
+    // zoom; then a card covering an edge of the drawing is the lesser harm.
+    let min_width = (canvas_rect.width() * 0.4).max(64.0);
+    let min_height = (canvas_rect.height() * 0.4).max(64.0);
+    if width >= min_width && height >= min_height {
         ViewportRect::new(
             f64::from(left),
             f64::from(top),

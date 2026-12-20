@@ -95,8 +95,9 @@ Desktop binary built against the local FerroWave fixes, opened on `tb_nfet.sch` 
   pressing Fit through the accessibility tree did not restore it. Not reproduced headlessly (a
   scripted corner run keeps its zoom), and the engine's render of the same session frames the
   schematic normally. The agent had clicked the canvas about ten times by coordinates, including
-  a double-click, and Fit also ignored its press before any run. Please open `tb_nfet.sch`, run the
-  corners, and press F to see whether this is real.
+  a double-click, and Fit also ignored its press before any run. Found and fixed on 2026-12-20
+  (`feat/compact-helper-symbols`): Fit used the narrow strip a docked card left free, and fixed
+  margins ate it. See `plan/STATUS.md`.
 
 ### Tooling notes (lagent, not FerroSchem)
 
