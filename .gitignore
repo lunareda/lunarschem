@@ -9,3 +9,7 @@ dist/
 # Local agent instruction file; AGENTS.md is the shared one.
 CLAUDE.md
 .vscode/
+
+# Working and result folders of scripts/pdk-checks
+/pdk-checks-work/
+/pdk-checks-results/

@@ -95,20 +95,11 @@ jobs:
           rustup toolchain install stable --profile minimal -t ${{ matrix.target }}
           rustup default stable
 
-      # FerroWave and FerroLayout are private repositories until they go public with FerroSchem.
+      # FerroWave and FerroLayout are public; the token is used only while one is still private.
       - name: Access to FerroWave and FerroLayout
         env:
           TOKEN: ${{ secrets.FERROWAVE_READ_TOKEN }}
-        run: |
-          if [ -z "$TOKEN" ]; then
-            echo "::error::Add a FERROWAVE_READ_TOKEN secret with read access to ferro-eda/ferrowave and ferro-eda/ferrolayout"
-            exit 1
-          fi
-          for repo in ferrowave ferrolayout; do
-            git config --global \
-              url."https://x-access-token:${TOKEN}@github.com/ferro-eda/${repo}".insteadOf \
-              "https://github.com/ferro-eda/${repo}"
-          done
+        run: bash .github/scripts/git-dependency-access.sh
 
       - name: Linux build and AppImage tools
         if: runner.os == 'Linux'
@@ -240,19 +231,10 @@ jobs:
           rustup toolchain install stable --profile minimal -t wasm32-unknown-unknown
           rustup default stable
 
-      - name: Access to FerroWave
+      - name: Access to FerroWave and FerroLayout
         env:
           TOKEN: ${{ secrets.FERROWAVE_READ_TOKEN }}
-        run: |
-          if [ -z "$TOKEN" ]; then
-            echo "::error::Add a FERROWAVE_READ_TOKEN secret with read access to ferro-eda/ferrowave and ferro-eda/ferrolayout"
-            exit 1
-          fi
-          for repo in ferrowave ferrolayout; do
-            git config --global \
-              url."https://x-access-token:${TOKEN}@github.com/ferro-eda/${repo}".insteadOf \
-              "https://github.com/ferro-eda/${repo}"
-          done
+        run: bash .github/scripts/git-dependency-access.sh
 
       - name: Install wasm-bindgen
         run: cargo install --locked wasm-bindgen-cli --version "$WASM_BINDGEN_VERSION"
@@ -304,16 +286,11 @@ jobs:
           path: artifacts
           merge-multiple: true
 
-      # xtask is in the workspace, which names the private FerroWave and FerroLayout repositories.
+      # xtask is in the workspace, which names the FerroWave and FerroLayout git dependencies.
       - name: Access to FerroWave and FerroLayout
         env:
           TOKEN: ${{ secrets.FERROWAVE_READ_TOKEN }}
-        run: |
-          for repo in ferrowave ferrolayout; do
-            git config --global \
-              url."https://x-access-token:${TOKEN}@github.com/ferro-eda/${repo}".insteadOf \
-              "https://github.com/ferro-eda/${repo}"
-          done
+        run: bash .github/scripts/git-dependency-access.sh
 
       # The installed apps read latest.json from the newest published release and trust it only
       # with a valid signature by the key in crates/update/src/keys.rs (ADR 0036). Publishing the

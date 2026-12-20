@@ -1,14 +1,14 @@
 # The full PDK suite: every example schematic of Sky130, GF180MCU and IHP SG13G2 netlisted, and the
 # real blocks of the M11 stress test through LVS (Magic with Netgen, and the PDKs' KLayout decks),
 # DRC with both tools, extraction and simulation, each kind with a planted fault that must be found.
-# Too slow for every push: it runs weekly (nightly cost too many of a private repository's
-# Actions minutes), by hand, and on pull requests into main.
+# Too slow for every push: it runs nightly (Actions minutes are free in a public repository), by
+# hand, and on pull requests into main.
 name: pdk-full
 
 on:
   schedule:
-    # Sundays, 02:00 India time.
-    - cron: "30 20 * * 6"
+    # Every night, 02:00 India time.
+    - cron: "30 20 * * *"
   workflow_dispatch:
     inputs:
       only:

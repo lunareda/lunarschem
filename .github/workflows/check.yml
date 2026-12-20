@@ -53,22 +53,13 @@ jobs:
           rustup toolchain install stable --profile minimal -c clippy,rustfmt -t wasm32-unknown-unknown
           rustup default stable
 
-      # FerroWave and FerroLayout are private repositories. Cargo fetches them with the git
-      # command (.cargo/config.toml), using a read-only token for both kept as the
-      # FERROWAVE_READ_TOKEN secret.
+      # FerroWave and FerroLayout are public, so Cargo fetches them with no sign-in. While either
+      # is still private, a read-only token for both in the FERROWAVE_READ_TOKEN secret is used.
+      # Pull requests from forks never get secrets, so the step does not fail without it.
       - name: Access to FerroWave and FerroLayout
         env:
           TOKEN: ${{ secrets.FERROWAVE_READ_TOKEN }}
-        run: |
-          if [ -z "$TOKEN" ]; then
-            echo "::error::Add a FERROWAVE_READ_TOKEN secret with read access to ferro-eda/ferrowave and ferro-eda/ferrolayout"
-            exit 1
-          fi
-          for repo in ferrowave ferrolayout; do
-            git config --global \
-              url."https://x-access-token:${TOKEN}@github.com/ferro-eda/${repo}".insteadOf \
-              "https://github.com/ferro-eda/${repo}"
-          done
+        run: bash .github/scripts/git-dependency-access.sh
 
       - uses: actions/cache@v4
         with:

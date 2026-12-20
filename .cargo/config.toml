@@ -2,6 +2,6 @@
 xtask = "run --quiet --package xtask --"
 
 [net]
-# FerroWave and FerroLayout are private git dependencies: fetch them with the git command so
-# that the saved sign-in (or the CI token) is used.
+# FerroWave and FerroLayout are git dependencies: fetch them with the git command, so that a saved
+# sign-in or a CI token is used where a repository needs one.
 git-fetch-with-cli = true

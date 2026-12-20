@@ -510,7 +510,7 @@ pub(crate) fn open_in_terminal(dir: &Path) -> Result<(), String> {
             "xterm",
         ]);
         for bin in candidates {
-            if let Ok(_) = Command::new(bin).current_dir(dir).spawn() {
+            if Command::new(bin).current_dir(dir).spawn().is_ok() {
                 return Ok(());
             }
         }
