@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use ferroschem_layout_view::{Marker, MarkerShape, parse_lyrdb};
+use ferrolayout::{Marker, MarkerShape, parse_lyrdb};
 use serde::Serialize;
 
 use crate::files::{LayoutFormat, LayoutSource};
@@ -293,7 +293,7 @@ fn magic_report(cell: &str, out: &ToolOutput) -> DrcReport {
                 continue;
             };
             report.violations += 1;
-            if report.markers.len() < ferroschem_layout_view::lyrdb::MAX_MARKERS {
+            if report.markers.len() < ferrolayout::lyrdb::MAX_MARKERS {
                 report.markers.push(Marker {
                     rule: rule.clone(),
                     cell: cell.to_owned(),

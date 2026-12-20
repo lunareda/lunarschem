@@ -93,18 +93,20 @@ jobs:
           rustup toolchain install stable --profile minimal -t ${{ matrix.target }}
           rustup default stable
 
-      # FerroWave is a private repository until it goes public with FerroSchem.
-      - name: Access to FerroWave
+      # FerroWave and FerroLayout are private repositories until they go public with FerroSchem.
+      - name: Access to FerroWave and FerroLayout
         env:
           TOKEN: ${{ secrets.FERROWAVE_READ_TOKEN }}
         run: |
           if [ -z "$TOKEN" ]; then
-            echo "::error::Add a FERROWAVE_READ_TOKEN secret with read access to ferro-eda/ferrowave"
+            echo "::error::Add a FERROWAVE_READ_TOKEN secret with read access to ferro-eda/ferrowave and ferro-eda/ferrolayout"
             exit 1
           fi
-          git config --global \
-            url."https://x-access-token:${TOKEN}@github.com/ferro-eda/ferrowave".insteadOf \
-            "https://github.com/ferro-eda/ferrowave"
+          for repo in ferrowave ferrolayout; do
+            git config --global \
+              url."https://x-access-token:${TOKEN}@github.com/ferro-eda/${repo}".insteadOf \
+              "https://github.com/ferro-eda/${repo}"
+          done
 
       - name: Linux build and AppImage tools
         if: runner.os == 'Linux'
@@ -230,12 +232,14 @@ jobs:
           TOKEN: ${{ secrets.FERROWAVE_READ_TOKEN }}
         run: |
           if [ -z "$TOKEN" ]; then
-            echo "::error::Add a FERROWAVE_READ_TOKEN secret with read access to ferro-eda/ferrowave"
+            echo "::error::Add a FERROWAVE_READ_TOKEN secret with read access to ferro-eda/ferrowave and ferro-eda/ferrolayout"
             exit 1
           fi
-          git config --global \
-            url."https://x-access-token:${TOKEN}@github.com/ferro-eda/ferrowave".insteadOf \
-            "https://github.com/ferro-eda/ferrowave"
+          for repo in ferrowave ferrolayout; do
+            git config --global \
+              url."https://x-access-token:${TOKEN}@github.com/ferro-eda/${repo}".insteadOf \
+              "https://github.com/ferro-eda/${repo}"
+          done
 
       - name: Install wasm-bindgen
         run: cargo install --locked wasm-bindgen-cli --version "$WASM_BINDGEN_VERSION"

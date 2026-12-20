@@ -25,6 +25,17 @@
 All core architecture milestones (`M0`–`M11B`) and pre-release UI/simulation polish through `fe8c1c9` are complete on `main`. See [`plan/archive/STATUS-history.md`](./archive/STATUS-history.md) and [`plan/adr/`](./adr/) (`ADR 0001`–`ADR 0032`).
 
 ## Last Completed Slice
+- **FerroLayout split (2026-12-20):** the layout crates live in `ferro-eda/ferrolayout` (private;
+  import commit `c179758` on top of the placeholder README commit, from FerroSchem `c14473e`), tag
+  `v0.1.0`. FerroSchem depends on `ferrolayout` and `ferrolayout-egui` at that tag (code says
+  `use ferrolayout::...`); `crates/layout-view` and `crates/layout-view-egui` are gone, `xtask
+  layers` counts `ferrolayout-egui` as a UI crate, CI fetches both private repositories with
+  `FERROWAVE_READ_TOKEN` (the token needs read access to `ferro-eda/ferrolayout` too). The
+  standalone app shows the FerroLayout mark as window icon and in its toolbar; FerroWave `v0.4.2`
+  shows its mark in the menu bar and About window. Checked: full check in all three repositories,
+  the standalone app and FerroSchem desktop driven by the local agent.
+  **Working on both:** put a `[patch."https://github.com/ferro-eda/ferrolayout.git"]` with path
+  entries in the parent folder's `.cargo/config.toml`, as for FerroWave.
 - **FerroLayout visual track C, A, B, F, E, D (2026-12-20, branch `feat/ferrolayout-viewer`,
   uncommitted; synced to `../ferrolayout`):** plan [`plan/ferrolayout-visual-plan.md`](./ferrolayout-visual-plan.md).
   - **A, technology profile** (`layout-view/src/tech/`): `TechMap` gives each layer a role (well,
@@ -134,11 +145,9 @@ All core architecture milestones (`M0`–`M11B`) and pre-release UI/simulation p
   - Deprecated Teaching Phases in [`AGENTS.md`](../AGENTS.md)/[`CLAUDE.md`](../CLAUDE.md), switched launch to `Home -> Start` + blank `Untitled.fsch`, enhanced Empty Canvas Quick-Start overlay (with `Open examples`), cleared Script Console default drafts, and added `prefs.startup.view`.
 
 ## Immediate Next Slices
-00. **FerroLayout split:** after Loki's desktop pass of the visual track (modes, focus, Net,
-    Gates, Section) and approval, follow Step 3 of the handover
-    (commit Phase 1, create `ferro-eda/ferrolayout`, tag `v0.1.0`, switch FerroSchem to git-tag
-    dependencies per [`plan/ferrowave-split.md`](./ferrowave-split.md)). Follow-ups: stippled
-    SVG/PNG export, `.lyp` `transparent`/`width`/`marked`.
+00. **FerroLayout follow-ups** (in `ferro-eda/ferrolayout`, then a tag bump here): stippled
+    SVG/PNG export, `.lyp` `transparent`/`width`/`marked`; 2.5D and 3D (G1, G2) after the release.
+    Move the FerroLayout mark to `ferroeda.org/public/brand/` and update the site wording.
     **Fixed 2026-12-20, blocks vanishing on zoom:** a full display list (80k items) dropped whole
     blocks a depth-first walk had not reached. `build_display` now opens the biggest cell copies
     first and outlines what a limit left out (`CellBox`, up to `max_items/4`), and the widget lists

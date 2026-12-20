@@ -1,6 +1,6 @@
 # ADR 0034: FerroLayout architecture, viewer upgrade, and repository split
 
-Status: Proposed (2026-12-20). Extends [ADR 0020](./0020-layout-view-and-verify-crates.md) and
+Status: Accepted (2026-12-20); split done, FerroLayout `v0.1.0` in `ferro-eda/ferrolayout`. Extends [ADR 0020](./0020-layout-view-and-verify-crates.md) and
 [ADR 0025](./0025-layout-viewer-crate-and-check-panels.md), following the same extraction pattern
 as [ADR 0023](./0023-ferrowave-repository-widget-and-readers.md).
 

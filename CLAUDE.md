@@ -49,8 +49,7 @@ with `SPDX-License-Identifier: GPL-3.0-or-later`. Not affiliated with xschem or 
 
 ## Layout (layers enforced by `cargo xtask layers`)
 - L0 `crates/core`: data model (documents, symbols, geometry). Also L0:
-  `crates/files` (safe file replacement for the native hosts), `crates/layout-view` (GDSII, Magic and
-  KLayout readers).
+  `crates/files` (safe file replacement for the native hosts).
 - L1 `crates/format` (xschem and native readers/writers), `crates/netlist`, `crates/render`;
   also `crates/sim`, `crates/script`, `crates/verify` (DRC, LVS and extraction runs), `crates/hdl` (Verilog and VHDL headers and digital runs).
 - L2 `crates/engine`: `Session`, the command registry (`commands/registry.rs`) and dispatch
@@ -60,6 +59,9 @@ with `SPDX-License-Identifier: GPL-3.0-or-later`. Not affiliated with xschem or 
 - FerroWave (`ferro-eda/ferrowave`, its own repository) provides the waveform dataset
   (`ferrowave`), the SPICE `.raw` reader (`ferrowave-raw`) and the viewer widget (`ferrowave-egui`)
   as git dependencies pinned to a tag. Any layer may use the first two; only L4 may use the widget.
+- FerroLayout (`ferro-eda/ferrolayout`, its own repository) provides the layout readers and
+  analyses (`ferrolayout`) and the viewer widget (`ferrolayout-egui`), pinned to a tag the same
+  way. Any layer may use the first; only L4 may use the widget.
 - L4 `crates/ui-egui`: the UI (tabs, panels, ribbon, dialogs). Only this layer and the apps may
   use egui/eframe/winit/wgpu/rfd. The UI crate is swappable.
 - Apps: `apps/ferroschem-desktop` (native, `rfd` file dialogs, `platform_io.rs`),

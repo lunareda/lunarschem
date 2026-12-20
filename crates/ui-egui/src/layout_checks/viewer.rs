@@ -3,8 +3,8 @@
 //! the last DRC over it. The drawing itself is the standalone layout viewer widget.
 
 use egui::{RichText, Ui};
-use ferroschem_layout_view_egui::overlay::format_um;
-use ferroschem_layout_view_egui::{
+use ferrolayout_egui::overlay::format_um;
+use ferrolayout_egui::{
     ControlSink, LayoutView, LayoutViewStyle, cell_tree, layer_list_with_counts, view_tools,
 };
 

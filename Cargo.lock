@@ -123,7 +123,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3019c0b8d883a8a17df3129e417ef463c087807d245e8881a31d583dee1c0519"
 dependencies = [
  "cfg-if",
- "getrandom 0.3.4",
  "getrandom 0.4.3",
  "once_cell",
  "serde",
@@ -1149,6 +1148,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "ferrolayout"
+version = "0.1.0"
+source = "git+https://github.com/ferro-eda/ferrolayout.git?tag=v0.1.0#c179758a5fbb6c913c629271decd67a2a58b5086"
+dependencies = [
+ "miniz_oxide 0.8.9",
+ "serde",
+ "thiserror 2.0.21",
+ "tiny-skia",
+]
+
+[[package]]
+name = "ferrolayout-egui"
+version = "0.1.0"
+source = "git+https://github.com/ferro-eda/ferrolayout.git?tag=v0.1.0#c179758a5fbb6c913c629271decd67a2a58b5086"
+dependencies = [
+ "egui",
+ "ferrolayout",
+]
+
+[[package]]
 name = "ferroschem-assistant"
 version = "0.1.0"
 dependencies = [
@@ -1214,10 +1233,10 @@ dependencies = [
 name = "ferroschem-engine"
 version = "0.1.0"
 dependencies = [
+ "ferrolayout",
  "ferroschem-core",
  "ferroschem-format",
  "ferroschem-hdl",
- "ferroschem-layout-view",
  "ferroschem-netlist",
  "ferroschem-render",
  "ferroschem-script",
@@ -1255,24 +1274,6 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
-]
-
-[[package]]
-name = "ferroschem-layout-view"
-version = "0.1.0"
-dependencies = [
- "miniz_oxide 0.8.9",
- "serde",
- "thiserror 2.0.21",
- "tiny-skia",
-]
-
-[[package]]
-name = "ferroschem-layout-view-egui"
-version = "0.1.0"
-dependencies = [
- "egui",
- "ferroschem-layout-view",
 ]
 
 [[package]]
@@ -1348,12 +1349,12 @@ name = "ferroschem-ui-egui"
 version = "0.1.0"
 dependencies = [
  "egui",
+ "ferrolayout",
+ "ferrolayout-egui",
  "ferroschem-assistant",
  "ferroschem-core",
  "ferroschem-engine",
  "ferroschem-hdl",
- "ferroschem-layout-view",
- "ferroschem-layout-view-egui",
  "ferroschem-render",
  "ferroschem-script",
  "ferroschem-sim",
@@ -1370,7 +1371,7 @@ dependencies = [
 name = "ferroschem-verify"
 version = "0.1.0"
 dependencies = [
- "ferroschem-layout-view",
+ "ferrolayout",
  "ferroschem-toolpaths",
  "serde",
  "serde_json",
@@ -3722,7 +3723,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",

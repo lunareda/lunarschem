@@ -50,7 +50,7 @@ pub enum VerifyError {
     #[error("cannot read `{path}`: {reason}")]
     File { path: String, reason: String },
     #[error(transparent)]
-    Layout(#[from] ferroschem_layout_view::LayoutError),
+    Layout(#[from] ferrolayout::LayoutError),
     #[error("{0}")]
     ToolMissing(String),
     #[error("{tool} was stopped after {seconds} s")]

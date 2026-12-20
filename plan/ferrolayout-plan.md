@@ -1,6 +1,7 @@
 # Plan: FerroLayout Viewer Upgrade & Repository Split
 
-Status: **In progress (started 2026-12-20)** on branch `feat/ferrolayout-viewer` (from `main`).
+Status: **Phases 1 and 2 done (2026-12-20).** FerroLayout lives in `ferro-eda/ferrolayout` (tag
+`v0.1.0`, imported from FerroSchem `c14473e`); FerroSchem depends on it by tag.
 Target: **Phase 1 + Phase 2 ready before Dec 26–27 public CI rehearsal** for the **29 December 2026 `v0.1.0` release**.
 Decisions: [ADR 0020](./adr/0020-layout-view-and-verify-crates.md),
 [ADR 0025](./adr/0025-layout-viewer-crate-and-check-panels.md),

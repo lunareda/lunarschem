@@ -6,7 +6,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use ferroschem_layout_view::{
+use ferrolayout::{
     BBox, DisplayOptions, Hierarchy, LayerStyle, Layout, MarkerShape, RenderOptions, TechMap,
     build_display, parse_gds, parse_lyp, render_png, render_svg,
 };
@@ -440,7 +440,7 @@ fn view_param(params: &Value) -> Result<Option<BBox>, EngineError> {
 fn layer_filter(
     params: &Value,
     layout: &Layout,
-) -> Result<Option<HashSet<ferroschem_layout_view::LayerId>>, EngineError> {
+) -> Result<Option<HashSet<ferrolayout::LayerId>>, EngineError> {
     let Some(raw) = params.get("layers").filter(|v| !v.is_null()) else {
         return Ok(None);
     };

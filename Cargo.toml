@@ -15,8 +15,6 @@ authors = ["FerroSchem contributors"]
 ferroschem-core = { path = "crates/core" }
 ferroschem-toolpaths = { path = "crates/toolpaths" }
 ferroschem-files = { path = "crates/files" }
-ferroschem-layout-view = { path = "crates/layout-view" }
-ferroschem-layout-view-egui = { path = "crates/layout-view-egui" }
 ferroschem-format = { path = "crates/format" }
 ferroschem-netlist = { path = "crates/netlist" }
 ferroschem-render = { path = "crates/render" }
@@ -35,6 +33,10 @@ ferrowave-raw = { git = "https://github.com/ferro-eda/ferrowave.git", tag = "v0.
 ferrowave-vcd = { git = "https://github.com/ferro-eda/ferrowave.git", tag = "v0.4.2" }
 ferrowave-fst = { git = "https://github.com/ferro-eda/ferrowave.git", tag = "v0.4.2" }
 ferrowave-egui = { git = "https://github.com/ferro-eda/ferrowave.git", tag = "v0.4.2" }
+
+# FerroLayout (its own repository), pinned to a release tag
+ferrolayout = { git = "https://github.com/ferro-eda/ferrolayout.git", tag = "v0.1.0" }
+ferrolayout-egui = { git = "https://github.com/ferro-eda/ferrolayout.git", tag = "v0.1.0" }
 
 # foundation
 thiserror = "2"

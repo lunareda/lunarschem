@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Reading a layout file, and for Magic every cell file it needs.
 
-use ferroschem_layout_view::{Layout, MAX_GDS_BYTES, load_mag, parse_gds, parse_mag};
+use ferrolayout::{Layout, MAX_GDS_BYTES, load_mag, parse_gds, parse_mag};
 
 use crate::{Pdk, ToolHost, VerifyError};
 
@@ -95,7 +95,7 @@ pub fn load_layout(
         return Ok(parse_gds(&host.read_file(&source.path, MAX_GDS_BYTES)?)?);
     }
     let read = |path: &str| {
-        host.read_file(path, ferroschem_layout_view::mag::MAX_MAG_BYTES)
+        host.read_file(path, ferrolayout::mag::MAX_MAG_BYTES)
             .map(|b| String::from_utf8_lossy(&b).into_owned())
     };
     // Read the top file on its own first, so that a missing or unreadable file gets its real reason.

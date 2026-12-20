@@ -2,7 +2,6 @@
 
 ```
 L0 core      canonical domain model (Document, Schematic, Symbol, Pin, LayerRole, Graphics)
-L0 layout-view read-only GDSII / Magic / KLayout .lyrdb readers & bounded display list (ADR 0020; extract-ready for ferrolayout)
 L1 format    pluggable codecs: format::xschem (.sch/.sym), format::native (.fsch/.fsym S-expr)
 L1 netlist   connectivity, SPICE/Verilog/VHDL netlisters operating on L0 core
 L1 render    Camera2d, LayerPalette, symbol expansion, Scene2d, SVG/PNG offscreen rasterizer
@@ -21,7 +20,14 @@ from FerroWave (ferro-eda/ferrowave, git dependency pinned to a tag):
 ferrowave       format-agnostic waveform dataset, measurements, plot layout, SVG/PNG renderer
 ferrowave-raw   bounded Binary+ASCII SPICE .raw reader with streaming and min-max downsampling
 ferrowave-egui  the waveform viewer widget: state, plot specs, painting, interaction, saved views (only L4 uses it)
+
+from FerroLayout (ferro-eda/ferrolayout, git dependency pinned to a tag):
+ferrolayout      read-only GDSII / Magic / .lyp / .lyrdb readers, bounded display list, technology profiles, net/gates/section (engine, verify, ui-egui)
+ferrolayout-egui the layout viewer widget: canvas, display modes, tools, layer list, cell tree (only L4 uses it)
 ```
+
+The two FerroLayout crates moved to `ferro-eda/ferrolayout` the same way (ADR 0034); `cargo xtask
+layers` treats `ferrolayout-egui` as a UI crate.
 
 The three FerroWave crates live in their own repository, `ferro-eda/ferrowave` (ADR 0023,
 [the split plan](./ferrowave-split.md)), and FerroSchem depends on them through git dependencies

@@ -12,11 +12,11 @@ mod ui_guard;
 mod web;
 
 /// (crate dir, layer). A crate may only depend on ferroschem crates of a lower layer.
-/// The FerroWave crates come from their own repository and keep their own rules there.
+/// The FerroWave and FerroLayout crates come from their own repositories and keep their own rules
+/// there.
 const LAYERS: &[(&str, u8)] = &[
     ("core", 0),
     ("files", 0),
-    ("layout-view", 0),
     ("toolpaths", 0),
     ("format", 1),
     ("netlist", 1),
@@ -30,8 +30,9 @@ const LAYERS: &[(&str, u8)] = &[
     ("assistant", 3),
     ("ui-egui", 4),
 ];
-/// UI crates only the app layer may use. The FerroWave and layout viewer widgets draw with
-/// egui, so they count as ones; the FerroWave dataset and reader crates may be used anywhere.
+/// UI crates only the app layer may use. The FerroWave and FerroLayout widgets draw with egui, so
+/// they count as ones; the FerroWave dataset and reader crates and `ferrolayout` may be used
+/// anywhere.
 const UI_DEPS: &[&str] = &[
     "egui",
     "eframe",
@@ -39,11 +40,8 @@ const UI_DEPS: &[&str] = &[
     "wgpu",
     "rfd",
     "ferrowave-egui",
-    "ferroschem-layout-view-egui",
+    "ferrolayout-egui",
 ];
-/// Widget crates meant to move to a repository of their own, with the only `ferroschem-*`
-/// crates each may use.
-const STANDALONE: &[(&str, &[&str])] = &[("layout-view-egui", &["layout-view"])];
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
@@ -82,22 +80,6 @@ fn layers() -> ExitCode {
             }
             if *layer < 4 && UI_DEPS.contains(&name) {
                 eprintln!("layer violation: {dir} depends on UI crate {name}");
-                bad = true;
-            }
-        }
-    }
-    for (dir, allowed) in STANDALONE {
-        let Ok(text) = fs::read_to_string(format!("crates/{dir}/Cargo.toml")) else {
-            eprintln!("cannot read crates/{dir}/Cargo.toml");
-            bad = true;
-            continue;
-        };
-        for line in text.lines() {
-            let name = line.split(['=', '.']).next().unwrap_or("").trim();
-            if let Some(dep) = name.strip_prefix("ferroschem-")
-                && !allowed.contains(&dep)
-            {
-                eprintln!("layer violation: {dir} must stay standalone but depends on {dep}");
                 bad = true;
             }
         }
