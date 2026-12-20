@@ -16,6 +16,7 @@ pub(crate) mod notices;
 mod open;
 pub mod pinned;
 mod recents;
+pub use recents::RecentKind;
 pub mod saving;
 pub(crate) mod shortcuts;
 pub mod startup;
@@ -76,7 +77,7 @@ pub struct FerroSchemUi {
     pub source_path: Option<String>,
     /// History entry the file holds; `None` when no entry does.
     pub saved_entry: Option<EntryId>,
-    /// Keep undo history after a document closes (ADR 0034); on by default.
+    /// Keep undo history after a document closes (ADR 0035); on by default.
     pub keep_history: bool,
     /// File fingerprints, the host's history store and the recovery question.
     pub(crate) keeping: kept_history::KeptHistoryState,

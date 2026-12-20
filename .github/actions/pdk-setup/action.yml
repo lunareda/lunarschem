@@ -10,7 +10,7 @@ inputs:
     description: PDK families to install, separated by spaces (sky130, gf180mcu, ihp-sg13)
     required: true
   ferrowave-token:
-    description: Read-only token for the private FerroWave repository
+    description: Read-only token for the private FerroWave and FerroLayout repositories
     required: true
 
 runs:
@@ -159,12 +159,14 @@ runs:
       run: |
         set -euo pipefail
         if [ -z "$TOKEN" ]; then
-          echo "::error::Add a FERROWAVE_READ_TOKEN secret with read access to ferro-eda/ferrowave"
+          echo "::error::Add a FERROWAVE_READ_TOKEN secret with read access to ferro-eda/ferrowave and ferro-eda/ferrolayout"
           exit 1
         fi
-        git config --global \
-          url."https://x-access-token:${TOKEN}@github.com/ferro-eda/ferrowave".insteadOf \
-          "https://github.com/ferro-eda/ferrowave"
+        for repo in ferrowave ferrolayout; do
+          git config --global \
+            url."https://x-access-token:${TOKEN}@github.com/ferro-eda/${repo}".insteadOf \
+            "https://github.com/ferro-eda/${repo}"
+        done
         rustup toolchain install stable --profile minimal
         rustup default stable
         cargo build --release -p ferroschem-cli

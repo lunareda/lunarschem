@@ -197,7 +197,7 @@ export function ferroschem_fs_open_model(maxBytes) {
 }
 
 export function ferroschem_fs_open_layout(maxBytes) {
-  return openSingleFileInput(".gds,.gds2,.gdsii", maxBytes);
+  return openSingleFileInput(".gds,.gds2,.gdsii,.gz", maxBytes);
 }
 
 function openSingleFileInput(acceptExt, maxBytes) {

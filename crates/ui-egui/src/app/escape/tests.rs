@@ -11,7 +11,7 @@ const RAW: &[u8] = b"Title: test\nDate: today\nPlotname: Transient Analysis\nFla
 #[test]
 fn the_first_item_in_the_order_wins() {
     type Step = (fn(&mut EscapeContext), EscapeAction);
-    let steps: [Step; 13] = [
+    let steps: [Step; 14] = [
         (|c| c.home = true, A::ShowWorkspace),
         (|c| c.selection = true, A::ClearSelection),
         (|c| c.full_tab = true, A::ShowDocument),
@@ -19,6 +19,8 @@ fn the_first_item_in_the_order_wins() {
             |c| c.front_floating = Some(FloatingId::Main(PanelId::Erc)),
             A::ClosePanel(FloatingId::Main(PanelId::Erc)),
         ),
+        // A ruler or selection in the layout view ends before Esc leaves the panel.
+        (|c| c.layout_work = true, A::CancelLayoutWork),
         (|c| c.tool_active = true, A::SelectTool),
         (|c| c.canvas_work = true, A::CancelCanvasWork),
         (

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Undo history kept between sessions (ADR 0034): `edit.history.export`,
+//! Undo history kept between sessions (ADR 0035): `edit.history.export`,
 //! `edit.history.import`, `edit.history.clear`, and the fingerprint that ties a
 //! saved history to the exact file text it was exported against.
 //!

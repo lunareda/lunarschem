@@ -8,7 +8,7 @@ rust-version.workspace = true
 
 [dependencies]
 ferroschem-toolpaths.workspace = true
-ferroschem-layout-view.workspace = true
+ferrolayout.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Undo histories kept per design file, beside the preferences and never in the
-//! design folder (ADR 0034).
+//! design folder (ADR 0035).
 //!
 //! One JSON file per design path holds what `edit.history.export` returned. The
 //! engine checks on import that the design file is the text the history was

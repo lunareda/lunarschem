@@ -1,6 +1,6 @@
 # Unsaved work recovery and saved undo history
 
-Design: [ADR 0034](./adr/0034-unsaved-work-recovery-and-saved-history.md). Branch:
+Design: [ADR 0035](./adr/0035-unsaved-work-recovery-and-saved-history.md). Branch:
 `feat/history-persistence`.
 
 | Step | Work | Proof |

@@ -40,7 +40,7 @@ pub struct DesktopPreferences {
     pub show_param_labels: bool,
     /// Helper blocks such as PDK corner selectors drawn as compact badges (issue #15).
     pub compact_helpers: bool,
-    /// Keep undo history after a document closes (ADR 0034).
+    /// Keep undo history after a document closes (ADR 0035).
     pub keep_history: bool,
     pub empty_canvas_hint: bool,
     pub show_history_bar: bool,

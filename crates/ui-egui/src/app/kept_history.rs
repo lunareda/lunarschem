@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Undo history kept between sessions and unsaved work recovered after a stop,
-//! UI side (ADR 0034).
+//! UI side (ADR 0035).
 //!
 //! Each tab remembers the fingerprint of the text its file held when it was
 //! opened or last saved. A history is exported against that fingerprint, so

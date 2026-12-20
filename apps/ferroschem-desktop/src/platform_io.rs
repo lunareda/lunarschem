@@ -14,8 +14,8 @@ use std::sync::Arc;
 use ferroschem_assistant::acp::AcpEvent;
 use ferroschem_sim::SimRequest;
 use ferroschem_ui_egui::{
-    AppView, FerroSchemUi, NativeLibraryProvider, NetlistExportFormat, PlatformRequest, WaveFormat,
-    builtin_samples, file_name_from_path, infer_export_format,
+    AppView, FerroSchemUi, NativeLibraryProvider, NetlistExportFormat, PlatformRequest, RecentKind,
+    WaveFormat, builtin_samples, file_name_from_path, infer_export_format,
 };
 
 use crate::assistant_host::DesktopAssistantHost;
@@ -327,7 +327,7 @@ impl FileDialogProvider for NativeFileDialogs {
         with_dir(
             rfd::AsyncFileDialog::new()
                 .set_title("Open Layout")
-                .add_filter("Layouts", &["gds", "gds2", "gdsii", "mag"]),
+                .add_filter("Layouts", &["gds", "gds2", "gdsii", "gz", "mag"]),
             default_dir,
         )
         .pick_file()
@@ -445,7 +445,7 @@ pub(crate) fn load_file_into_ui(
     }
     let text = read_bounded_utf8(path)?;
     load_design_text(ui, path, &text, lib_dirs, open_in_new_tab)?;
-    // Its kept history is asked for against this exact text (ADR 0034).
+    // Its kept history is asked for against this exact text (ADR 0035).
     ui.note_file_opened(&text);
     Ok(())
 }
@@ -574,7 +574,15 @@ pub(crate) fn process_platform_requests_with_env(
             },
             PlatformRequest::OpenRecent { id } => {
                 let candidate = Path::new(&id);
-                if candidate.is_file() {
+                let kind = RecentKind::of(&id);
+                if candidate.is_file() && kind == RecentKind::Layout {
+                    ui.open_layout_path(&id);
+                    Ok(())
+                } else if candidate.is_file() && kind == RecentKind::Waveform {
+                    ui.show_document_view();
+                    let tab = ui.active_tab_id();
+                    load_wave_file(ui, tab, candidate, false)
+                } else if candidate.is_file() {
                     load_file_into_ui(ui, candidate, lib_dirs, true)
                 } else if let Some(index) = ui.find_open_recent(&id) {
                     ui.reveal_tab(index);
@@ -836,25 +844,7 @@ pub(crate) fn process_platform_requests_with_env(
             } => hdl_files::save(ui, dialogs, &path, disk_path, &text),
             PlatformRequest::TestSimBridge { .. } => Ok(()),
             PlatformRequest::ImportRawFile { tab_id, append } => match dialogs.pick_open_raw() {
-                // VCD and FST files are read whole by `wave.load`; `.raw` files are streamed.
-                Some(path)
-                    if matches!(
-                        WaveFormat::from_file_name(&path.to_string_lossy()),
-                        Some(WaveFormat::Vcd | WaveFormat::Fst)
-                    ) =>
-                {
-                    ui.deliver_wave_path_to(tab_id, &path.to_string_lossy(), append);
-                    Ok(())
-                }
-                Some(path) => match File::open(&path) {
-                    Ok(file) => {
-                        let name = file_name_from_path(&path.to_string_lossy()).to_owned();
-                        let reader = BufReader::with_capacity(64 * 1024, file);
-                        ui.deliver_raw_stream_to(tab_id, &name, reader, append, None);
-                        Ok(())
-                    }
-                    Err(e) => Err(format!("failed to open {}: {e}", path.display())),
-                },
+                Some(path) => load_wave_file(ui, tab_id, &path, append),
                 None => Ok(()),
             },
             PlatformRequest::ExportRawFile {
@@ -1113,3 +1103,28 @@ pub(crate) fn process_platform_requests_with_env(
 
 #[cfg(test)]
 mod tests;
+
+/// Load a waveform file into tab `tab_id` and list it under the Start page's recent files.
+/// VCD and FST files are read whole by `wave.load`; `.raw` files are streamed.
+fn load_wave_file(
+    ui: &mut FerroSchemUi,
+    tab_id: u64,
+    path: &Path,
+    append: bool,
+) -> Result<(), String> {
+    let shown = path.to_string_lossy();
+    let name = file_name_from_path(&shown).to_owned();
+    if matches!(
+        WaveFormat::from_file_name(&shown),
+        Some(WaveFormat::Vcd | WaveFormat::Fst)
+    ) {
+        ui.deliver_wave_path_to(tab_id, &shown, append);
+    } else {
+        let file =
+            File::open(path).map_err(|e| format!("failed to open {}: {e}", path.display()))?;
+        let reader = BufReader::with_capacity(64 * 1024, file);
+        ui.deliver_raw_stream_to(tab_id, &name, reader, append, None);
+    }
+    ui.record_recent(shown.as_ref(), name);
+    Ok(())
+}

@@ -198,7 +198,7 @@ pub const WAVEFORMS: PanelSpec = PanelSpec {
     window_title: "FerroWave — Waveform Viewer",
     header_title: "FerroWave",
     short_title: "Waveforms",
-    icon: IconId::Waveform,
+    icon: IconId::FerroWave,
     id_prefix: "waveform",
     window_id: "waveform_floating_window",
     collapsed_window_id: "waveform_floating_window_collapsed",
@@ -534,10 +534,10 @@ pub const LAYOUT_CHECKS: PanelSpec = PanelSpec {
 /// A read-only view of a `.gds` or `.mag` layout, with the DRC markers on it.
 pub const LAYOUT: PanelSpec = PanelSpec {
     id: PanelId::Layout,
-    window_title: "Layout",
-    header_title: "Layout",
+    window_title: "FerroLayout — Layout Viewer",
+    header_title: "FerroLayout",
     short_title: "Layout",
-    icon: IconId::Polygon,
+    icon: IconId::FerroLayout,
     id_prefix: "layout",
     window_id: "floating_layout",
     collapsed_window_id: "floating_layout_collapsed",

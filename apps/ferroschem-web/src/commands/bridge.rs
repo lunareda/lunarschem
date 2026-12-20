@@ -766,7 +766,7 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
                 hosts.library.remove_pdk_pack(ui, &pack_id);
             }
             // Histories go with the autosaved tabs here, so the per-file store
-            // these name is a desktop one and is never asked for (ADR 0034).
+            // these name is a desktop one and is never asked for (ADR 0035).
             PlatformRequest::KeepHistory { .. }
             | PlatformRequest::LoadKeptHistory { .. }
             | PlatformRequest::ForgetKeptHistories => {}
@@ -1268,6 +1268,7 @@ pub fn apply_bridge_command(
         }
         "ingest_files" => apply_ingest_files(ui, hosts, online, params),
         "import_waveforms" => apply_import_waveforms(ui, hosts, online, params),
+        "open_layout" => apply_open_layout(ui, hosts, online, params),
         "set_sim_backend" => apply_set_sim_backend(ui, hosts, online, params),
         "test_sim_bridge" => {
             ui.enable_web_sim();
@@ -1510,6 +1511,44 @@ fn apply_ingest_files(
     snapshot_json(ui, hosts, online)
 }
 
+/// The `bytes_base64` of a bridge command that carries a binary file, size-checked before decoding.
+fn bridge_file_bytes(params: &Value, name: &str, cmd: &str) -> Result<Vec<u8>, String> {
+    let encoded = params
+        .get("bytes_base64")
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("missing string `bytes_base64` for `{cmd}`"))?;
+    // Base64 is four characters for three bytes; checked before decoding.
+    if encoded.len() / 4 * 3 > MAX_WEB_FILE_BYTES {
+        return Err(format!(
+            "file `{name}` exceeds {} MiB limit",
+            MAX_WEB_FILE_BYTES / (1024 * 1024)
+        ));
+    }
+    ferroschem_engine::base64::decode(encoded)
+        .map_err(|e| format!("`bytes_base64` of `{name}` is not valid base64: {e}"))
+}
+
+/// `open_layout { name, bytes_base64 }`: hand a `.gds` or `.gds.gz` layout to the Layout panel
+/// exactly as the browser's open dialog does, through [`WebFileEvent::LayoutOpened`].
+fn apply_open_layout(
+    ui: &mut FerroSchemUi,
+    hosts: &mut WebHosts,
+    online: bool,
+    params: &Value,
+) -> Result<Value, String> {
+    let name = params
+        .get("name")
+        .and_then(Value::as_str)
+        .filter(|n| !n.trim().is_empty())
+        .ok_or_else(|| "missing string `name` for `open_layout`".to_owned())?;
+    let bytes = bridge_file_bytes(params, name, "open_layout")?;
+    hosts.file.channel().push_event(WebFileEvent::LayoutOpened {
+        file: WebPickedFile::from_bytes(name, bytes, None),
+    });
+    let _ = hosts.file.pump_events(ui);
+    snapshot_json(ui, hosts, online)
+}
+
 /// `import_waveforms { name, bytes_base64, append? }`: hand a waveform file (`.raw`, VCD or FST)
 /// to the active tab exactly as the browser's open dialog does, through
 /// [`WebFileEvent::RawImported`], so a browser test can open binary files the text-only
@@ -1525,19 +1564,7 @@ fn apply_import_waveforms(
         .and_then(Value::as_str)
         .filter(|n| !n.trim().is_empty())
         .ok_or_else(|| "missing string `name` for `import_waveforms`".to_owned())?;
-    let encoded = params
-        .get("bytes_base64")
-        .and_then(Value::as_str)
-        .ok_or_else(|| "missing string `bytes_base64` for `import_waveforms`".to_owned())?;
-    // Base64 is four characters for three bytes; checked before decoding.
-    if encoded.len() / 4 * 3 > MAX_WEB_FILE_BYTES {
-        return Err(format!(
-            "file `{name}` exceeds {} MiB limit",
-            MAX_WEB_FILE_BYTES / (1024 * 1024)
-        ));
-    }
-    let bytes = ferroschem_engine::base64::decode(encoded)
-        .map_err(|e| format!("`bytes_base64` of `{name}` is not valid base64: {e}"))?;
+    let bytes = bridge_file_bytes(params, name, "import_waveforms")?;
     let append = params
         .get("append")
         .and_then(Value::as_bool)

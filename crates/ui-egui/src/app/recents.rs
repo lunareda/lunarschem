@@ -7,6 +7,38 @@ use super::types::RecentDocEntry;
 /// Unpinned recent files kept; pinned ones are kept on top of these.
 pub const MAX_RECENT: usize = 12;
 
+/// What a recent file is, by its name: it decides how the file opens and how its card looks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecentKind {
+    Schematic,
+    Symbol,
+    /// A chip layout: GDSII (also gzipped) or a Magic `.mag` file.
+    Layout,
+    /// Simulation results: a SPICE `.raw`, VCD or FST file.
+    Waveform,
+}
+
+impl RecentKind {
+    #[must_use]
+    pub fn of(name: &str) -> Self {
+        let lower = name.trim().to_ascii_lowercase();
+        let lower = lower.strip_suffix(".gz").unwrap_or(&lower);
+        let ext = lower.rsplit_once('.').map_or("", |(_, e)| e);
+        match ext {
+            "fsym" | "sym" => Self::Symbol,
+            "gds" | "gds2" | "gdsii" | "mag" => Self::Layout,
+            "raw" | "vcd" | "fst" => Self::Waveform,
+            _ => Self::Schematic,
+        }
+    }
+
+    /// A schematic or symbol: opens as a tab and has a drawn preview.
+    #[must_use]
+    pub fn is_document(self) -> bool {
+        matches!(self, Self::Schematic | Self::Symbol)
+    }
+}
+
 impl FerroSchemUi {
     /// Record a document at the front of the Start/Home page `Recent` list
     /// (deduplicated; at most [`MAX_RECENT`] unpinned entries plus the pinned ones).
@@ -16,14 +48,16 @@ impl FerroSchemUi {
         if id.trim().is_empty() || name.trim().is_empty() {
             return;
         }
+        if RecentKind::of(&name).is_document() {
+            self.home_ui
+                .record_recent_document(&id, self.session.document.clone());
+        }
         // A pin survives the file being opened again.
         let pinned = self.recent_docs.iter().any(|e| e.id == id && e.pinned);
         // If we are upgrading a bare filename entry to a full path (same display name),
         // avoid keeping a duplicate bare entry underneath the full path.
         self.recent_docs
             .retain(|existing| existing.id != id && !(existing.id == name && id != name));
-        self.home_ui
-            .record_recent_document(&id, self.session.document.clone());
         let mut entry = RecentDocEntry::new(id, name);
         entry.opened_at = (self.clock)();
         entry.pinned = pinned;

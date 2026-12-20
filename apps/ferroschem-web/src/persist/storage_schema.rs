@@ -81,7 +81,7 @@ pub struct PersistedPreferences {
     /// Helper blocks such as PDK corner selectors drawn as compact badges (issue #15).
     #[serde(default)]
     pub compact_helpers: bool,
-    /// Keep undo history with the stored tabs (ADR 0034).
+    /// Keep undo history with the stored tabs (ADR 0035).
     #[serde(default = "default_true")]
     pub keep_history: bool,
     pub navigation_preset: String,
@@ -335,7 +335,7 @@ pub struct PersistedTab {
     /// this field existed read as having none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unsaved_sheets: Vec<PersistedSheet>,
-    /// The tab's undo history, exported against `text` (ADR 0034). Records
+    /// The tab's undo history, exported against `text` (ADR 0035). Records
     /// written before this field existed read as having none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub history: Option<Value>,

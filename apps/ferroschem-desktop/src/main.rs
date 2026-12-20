@@ -131,7 +131,7 @@ fn print_usage() {
 
 struct DesktopApp {
     ui: FerroSchemUi,
-    /// This app's recovery file for unsaved work (ADR 0034); `None` without a
+    /// This app's recovery file for unsaved work (ADR 0035); `None` without a
     /// preferences folder.
     recovery: Option<RecoveryJournal>,
     lib_dirs: Vec<PathBuf>,
@@ -236,7 +236,7 @@ impl DesktopApp {
         }
         // The Digital panel's checks and runs go to the simulators on this computer.
         ui.set_digital_runs_available(true);
-        // Undo histories are kept per file beside the preferences (ADR 0034).
+        // Undo histories are kept per file beside the preferences (ADR 0035).
         ui.set_history_store_available(prefs_path.is_some());
         // So do layout checks, to Magic, KLayout and Netgen.
         ui.set_layout_tool_host(Some(Arc::new(ferroschem_verify::NativeToolHost::default())));

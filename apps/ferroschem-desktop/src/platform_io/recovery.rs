@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Unsaved work kept for when the app stops before it is saved (ADR 0034).
+//! Unsaved work kept for when the app stops before it is saved (ADR 0035).
 //!
 //! Each running app writes the tabs that have unsaved edits into its own file in
 //! `recovery/`, a few seconds after a change, and holds a lock on a companion

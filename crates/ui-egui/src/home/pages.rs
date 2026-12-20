@@ -3,7 +3,7 @@
 //! flex preview grids for `Start`.
 
 use crate::app::types::RecentDocEntry;
-use crate::app::{AppView, FerroSchemUi, ShellLayoutSnapshot};
+use crate::app::{AppView, FerroSchemUi, RecentKind, ShellLayoutSnapshot};
 use crate::components::search_box::SearchBox;
 use crate::components::segmented::Segmented;
 use crate::home::samples::{
@@ -47,7 +47,11 @@ pub(crate) fn render_sample_card_grid(
                 title: sample.title,
                 subtitle: sample.subtitle,
                 meta,
-                is_symbol: matches!(sample.category, SampleCategory::Symbol),
+                glyph: if matches!(sample.category, SampleCategory::Symbol) {
+                    IconId::EditSymbol
+                } else {
+                    IconId::Net
+                },
                 scene: Some(scene),
                 hover_text: Some(sample.doc_name),
                 recent: None,
@@ -108,15 +112,18 @@ pub(crate) fn render_recent_card_grid(
         .zip(scenes)
         .zip(&folders)
         .map(|(((orig_idx, entry), scene), folder)| {
-            let is_symbol = is_symbol_filename(&entry.name);
+            let kind = RecentKind::of(&entry.name);
             let ext = file_ext_badge(&entry.name);
             let is_open = open_titles.iter().any(|t| t == &entry.name);
             let subtitle = if !folder.is_empty() {
                 folder.as_str()
-            } else if is_symbol {
-                "Recent symbol"
             } else {
-                "Recent schematic"
+                match kind {
+                    RecentKind::Symbol => "Recent symbol",
+                    RecentKind::Schematic => "Recent schematic",
+                    RecentKind::Layout => "Recent layout",
+                    RecentKind::Waveform => "Recent waveforms",
+                }
             };
             let mut meta = ext.to_owned();
             if let Some(age) = opened_ago(entry.opened_at, now) {
@@ -131,7 +138,12 @@ pub(crate) fn render_recent_card_grid(
                 title: entry.name.as_str(),
                 subtitle,
                 meta,
-                is_symbol,
+                glyph: match kind {
+                    RecentKind::Symbol => IconId::EditSymbol,
+                    RecentKind::Schematic => IconId::Net,
+                    RecentKind::Layout => IconId::FerroLayout,
+                    RecentKind::Waveform => IconId::FerroWave,
+                },
                 scene,
                 hover_text: (entry.id != entry.name).then_some(entry.id.as_str()),
                 recent: Some(RecentFlags {
@@ -353,11 +365,6 @@ pub(crate) fn show_home_examples(
     render_sample_card_grid(ui_state, ui, theme, layout, &matches);
 }
 
-pub(crate) fn is_symbol_filename(name: &str) -> bool {
-    let lower = name.trim().to_ascii_lowercase();
-    lower.ends_with(".fsym") || lower.ends_with(".sym")
-}
-
 pub(crate) fn file_ext_badge(name: &str) -> &'static str {
     let lower = name.trim().to_ascii_lowercase();
     if lower.ends_with(".fsch") {
@@ -368,6 +375,13 @@ pub(crate) fn file_ext_badge(name: &str) -> &'static str {
         ".sym"
     } else if lower.ends_with(".sch") {
         ".sch"
+    } else if lower.ends_with(".gds.gz") {
+        ".gds.gz"
+    } else if let Some(ext) = [".gds", ".mag", ".raw", ".vcd", ".fst"]
+        .into_iter()
+        .find(|e| lower.ends_with(e))
+    {
+        ext
     } else {
         "Design"
     }

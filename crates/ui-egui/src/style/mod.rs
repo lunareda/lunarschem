@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Theme, typography and icons.
 
+mod brand;
 pub mod icons;
 mod icons_parts;
 pub mod layout;

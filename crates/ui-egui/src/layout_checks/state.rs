@@ -316,7 +316,7 @@ pub struct LayoutChecksState {
     /// A box in the checked cell, in micrometres, for the Layout panel to zoom to.
     pub focus_um: Option<[f64; 4]>,
     /// The Layout panel's view.
-    pub view: ferroschem_layout_view_egui::LayoutViewState,
+    pub view: ferrolayout_egui::LayoutViewState,
     /// The Layout panel lists the layers beside the view.
     pub show_layers: bool,
     /// The cell the Layout panel shows; empty for the layout's top cell.
@@ -346,7 +346,7 @@ impl Default for LayoutChecksState {
             next_run_id: 0,
             lvs_sheet: String::new(),
             focus_um: None,
-            view: ferroschem_layout_view_egui::LayoutViewState::new(),
+            view: ferrolayout_egui::LayoutViewState::new(),
             show_layers: false,
             view_cell: String::new(),
         }

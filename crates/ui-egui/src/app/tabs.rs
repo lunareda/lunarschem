@@ -314,7 +314,7 @@ pub enum PlatformRequest {
     /// Remove an installed managed PDK pack from local/browser storage.
     RemovePdkPack { pack_id: String },
     /// Keep `history` (from `edit.history.export`) for the file at `path`, or forget
-    /// what is kept for it when `None` (ADR 0034). Sent only to a host that called
+    /// what is kept for it when `None` (ADR 0035). Sent only to a host that called
     /// [`FerroSchemUi::set_history_store_available`].
     KeepHistory {
         path: String,

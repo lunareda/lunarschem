@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The question asked at start-up when unsaved work from an app that stopped
-//! before it was saved is found (ADR 0034).
+//! before it was saved is found (ADR 0035).
 
 use egui::{Context, Id, RichText};
 

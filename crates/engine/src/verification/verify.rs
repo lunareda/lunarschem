@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use ferroschem_layout_view::{Marker, MarkerShape, Transform};
+use ferrolayout::{Marker, MarkerShape, Transform};
 use ferroschem_verify::{
     DEFAULT_TIMEOUT_MS, DrcOptions, DrcReport, LayoutSource, MAX_TIMEOUT_MS, Pdk, ToolHost,
     find_pdk, load_layout,
@@ -160,11 +160,13 @@ impl Session {
                 (l.path.as_deref() == Some(&source.path)).then(|| l.top.clone())
             })
             .filter(|c| cell.is_some() || layout.cell(c).is_some());
+        let suits = ferrolayout::TechMap::new(&layout, &[]).suits_pdk(&pdk.name);
         let styles = pdk
             .layer_properties
             .as_deref()
+            .filter(|_| suits)
             .and_then(|f| host.read_file(f, 16 * 1024 * 1024).ok())
-            .and_then(|b| ferroschem_layout_view::parse_lyp(&String::from_utf8_lossy(&b)).ok())
+            .and_then(|b| ferrolayout::parse_lyp(&String::from_utf8_lossy(&b)).ok())
             .unwrap_or_default();
         self.install_layout(layout, styles, Some(source.path.clone()), kept.as_deref())?;
         let cell = self
