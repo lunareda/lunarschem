@@ -29,7 +29,56 @@ pub(crate) struct HierarchyEntry {
     pub(crate) sheet_saved: Option<EntryId>,
 }
 
+/// Where a simulation's results were made: the document, the hierarchy path, and the history
+/// entry each open sheet stood on, from the top down (`Session::is_sim_stale`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SimMark {
+    generation: u64,
+    path: String,
+    levels: Vec<Option<EntryId>>,
+    child_sheet_edits: u64,
+}
+
 impl Session {
+    /// The mark for results made now.
+    pub(crate) fn current_sim_mark(&self) -> SimMark {
+        SimMark {
+            generation: self.document_generation,
+            path: self.hier_path(),
+            levels: self
+                .open_sheet_histories()
+                .map(History::current_id)
+                .collect(),
+            child_sheet_edits: self.child_sheet_edits,
+        }
+    }
+
+    /// Whether the document still reads as it did at `mark`. The sheets that were open then
+    /// must be open at the same entries, no child sheet may have been left with edits since,
+    /// and any sheet opened below them since must be unedited.
+    pub(crate) fn matches_sim_mark(&self, mark: &SimMark) -> bool {
+        if mark.generation != self.document_generation
+            || mark.child_sheet_edits != self.child_sheet_edits
+            || !self.hier_path().starts_with(&mark.path)
+        {
+            return false;
+        }
+        let mut open = self.open_sheet_histories();
+        let same_levels = mark
+            .levels
+            .iter()
+            .all(|id| open.next().is_some_and(|h| h.current_id() == *id));
+        same_levels && open.all(|h| h.current_id() == h.entries().front().map(|e| e.id))
+    }
+
+    /// The history of every open sheet, from the top sheet down to the one shown.
+    fn open_sheet_histories(&self) -> impl Iterator<Item = &History> {
+        self.hierarchy_stack
+            .iter()
+            .map(|level| &level.history)
+            .chain(std::iter::once(&self.history))
+    }
+
     /// Whether the whole document reads as it did when the root sheet's entry
     /// `id` was current: the root sheet stands on `id`, and every child sheet
     /// matches its own file (none was left by ascending with edits that are in
@@ -571,6 +620,10 @@ impl Session {
             .hierarchy_stack
             .pop()
             .ok_or_else(|| EngineError::InvalidParams("already at root schematic sheet".into()))?;
+        // Results made before the child was opened no longer describe it.
+        if self.history.current_id() != self.history.entries().front().map(|e| e.id) {
+            self.child_sheet_edits = self.child_sheet_edits.saturating_add(1);
+        }
         // The child goes back into the library; its edits stay listed until
         // a host writes its file.
         if self.history.current_id() == self.sheet_saved {

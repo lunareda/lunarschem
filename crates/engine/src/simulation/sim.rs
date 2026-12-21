@@ -484,7 +484,7 @@ impl Session {
         self.sim_last_log = None;
         self.sim_last_raw_bytes = None;
         self.sim_document_revision = None;
-        self.sim_entry_id = None;
+        self.sim_mark = None;
     }
 
     pub(crate) fn cmd_sim_clear(&mut self) -> Value {

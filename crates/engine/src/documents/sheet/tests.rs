@@ -143,6 +143,47 @@ fn isolates_per_sheet_history_and_writes_back_subcircuit_on_ascend()
 }
 
 #[test]
+fn moving_through_the_hierarchy_keeps_results_fresh_until_a_sheet_is_edited()
+-> Result<(), Box<dyn std::error::Error>> {
+    let raw = b"Title: t\nDate: d\nPlotname: Transient Analysis\nFlags: real\nNo. Variables: 2\nNo. Points: 2\nVariables:\n\t0\ttime\ttime\n\t1\tv(a)\tvoltage\nValues:\n0\t0.0\n\t0.0\n1\t1.0e-3\n\t5.0\n";
+    let mut s = Session::new();
+    s.execute(
+        "lib.register_schematic",
+        &json!({ "name": "subcell.sch", "text": "v {xschem version=3.4.8}\n" }),
+    )?;
+    let top = "v {xschem version=3.4.8}\nC {subcell.sym} 100 100 0 0 {name=x1}\n";
+    s.execute("doc.load", &json!({ "text": top, "name": "top.sch" }))?;
+    s.execute(
+        "sim.load_raw",
+        &json!({ "raw_base64": crate::base64::encode(raw), "log": "ok" }),
+    )?;
+
+    // Looking inside the subcircuit the results describe is not an edit.
+    s.execute("hier.descend", &json!({ "instance": "x1" }))?;
+    assert!(!s.is_sim_stale(), "descend");
+    s.execute("hier.ascend", &Value::Null)?;
+    assert!(!s.is_sim_stale(), "ascend");
+
+    // An edit in the child is, until it is undone, and leaving the child keeps it.
+    s.execute("hier.descend", &json!({ "instance": "x1" }))?;
+    if let Some(sch) = s.document.as_schematic_mut() {
+        sch.wires.push(Wire {
+            a: Point::new(0.0, 20.0),
+            b: Point::new(40.0, 20.0),
+            props: Properties::default(),
+        });
+    }
+    s.record_history("Add child wire", "sch.wire.add", false, 1);
+    assert!(s.is_sim_stale(), "child edit");
+    s.execute("edit.undo", &Value::Null)?;
+    assert!(!s.is_sim_stale(), "child edit undone");
+    s.execute("edit.redo", &Value::Null)?;
+    s.execute("hier.ascend", &Value::Null)?;
+    assert!(s.is_sim_stale(), "left the child with its edit");
+    Ok(())
+}
+
+#[test]
 fn loading_or_creating_a_document_drops_results_but_hierarchy_keeps_them()
 -> Result<(), Box<dyn std::error::Error>> {
     let raw = b"Title: t\nDate: d\nPlotname: Transient Analysis\nFlags: real\nNo. Variables: 2\nNo. Points: 2\nVariables:\n\t0\ttime\ttime\n\t1\tv(a)\tvoltage\nValues:\n0\t0.0\n\t0.0\n1\t1.0e-3\n\t5.0\n";
