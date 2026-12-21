@@ -93,10 +93,35 @@ pub struct SceneOptions {
     /// document is untouched.
     #[serde(default = "default_true")]
     pub show_param_labels: bool,
+    /// Size of schematic and symbol text, in percent of the size the file gives it. A view
+    /// setting only: the document, netlists and exports at 100 % are untouched. Read through
+    /// [`SceneOptions::text_scale`], which keeps it in range.
+    #[serde(default = "default_text_percent")]
+    pub text_scale_percent: u16,
 }
 
 fn default_true() -> bool {
     true
+}
+
+fn default_text_percent() -> u16 {
+    100
+}
+
+/// Smallest and largest [`SceneOptions::text_scale_percent`].
+pub const TEXT_SCALE_PERCENT_RANGE: std::ops::RangeInclusive<u16> = 50..=300;
+
+impl SceneOptions {
+    /// The factor text is drawn at, from [`Self::text_scale_percent`] held to
+    /// [`TEXT_SCALE_PERCENT_RANGE`].
+    #[must_use]
+    pub fn text_scale(&self) -> f64 {
+        let percent = self.text_scale_percent.clamp(
+            *TEXT_SCALE_PERCENT_RANGE.start(),
+            *TEXT_SCALE_PERCENT_RANGE.end(),
+        );
+        f64::from(percent) / 100.0
+    }
 }
 
 impl Default for SceneOptions {
@@ -105,6 +130,7 @@ impl Default for SceneOptions {
             show_hidden_text: false,
             show_pins: true,
             show_param_labels: true,
+            text_scale_percent: default_text_percent(),
         }
     }
 }
@@ -521,7 +547,7 @@ fn emit_graphics<'e>(
             pos: xform.apply_point(local_pos),
             rot,
             flip,
-            font_size: text_font_size(text.xscale, text.yscale),
+            font_size: text_font_size(text.xscale, text.yscale) * opts.text_scale(),
             layer,
             color: palette.color_for(layer),
         });
@@ -581,13 +607,15 @@ pub fn instance_label_info(
     out
 }
 
-/// Compute world-space hit boxes and orientations for every visible label of `inst` / `sym`.
+/// Compute world-space hit boxes and orientations for every visible label of `inst` / `sym`,
+/// with text drawn at `text_scale` times its own size (see [`SceneOptions::text_scale`]).
 #[must_use]
 pub fn instance_label_boxes(
     inst: &ferroschem_core::Instance,
     sym: &Symbol,
     schematic_name: Option<&str>,
     hier_path: &str,
+    text_scale: f64,
 ) -> Vec<InstanceLabelBox> {
     if inst.props.get("hide_texts").is_some_and(prop_is_true) {
         return Vec::new();
@@ -608,7 +636,7 @@ pub fn instance_label_boxes(
         });
         let world_pos = xform.apply_point(local_pos);
         let (rot, flip) = xform.apply_text_orient(text.rot, text.flip);
-        let font_size = text_font_size(text.xscale, text.yscale);
+        let font_size = text_font_size(text.xscale, text.yscale) * text_scale;
         let item = DrawItem::Text {
             content: content.clone(),
             pos: world_pos,

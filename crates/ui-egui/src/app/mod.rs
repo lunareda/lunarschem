@@ -70,7 +70,7 @@ use crate::style::theme::UiThemeId;
 use crate::style::typography::TypographyConfig;
 use crate::waveform::state::WaveformUiState;
 
-pub(crate) type SceneCacheKey = (u64, PalettePreset, bool, bool, bool);
+pub(crate) type SceneCacheKey = (u64, PalettePreset, bool, bool, bool, u16);
 
 /// Complete framework-hosted `egui` viewer & editor state shared by desktop (`eframe`),
 /// web (`wasm32`), and Tier 2 headless `egui::Context` tests.

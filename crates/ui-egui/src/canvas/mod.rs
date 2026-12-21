@@ -29,10 +29,10 @@ use crate::canvas::draw::{
     paint_symbol_tool_preview,
 };
 use crate::canvas::overlay::{
-    paint_drag_label_ghost, paint_drag_move_ghost, paint_highlighted_nets, paint_hover_highlight,
-    paint_marquee_preview, paint_op_badges, paint_paste_ghost, paint_place_ghost,
-    paint_selected_label_highlight, paint_selection_highlights, paint_snap_cursor,
-    paint_wire_crosshairs, paint_wire_junctions, paint_wire_preview,
+    find_instance_label, paint_drag_label_ghost, paint_drag_move_ghost, paint_highlighted_nets,
+    paint_hover_highlight, paint_marquee_preview, paint_op_badges, paint_paste_ghost,
+    paint_place_ghost, paint_selected_label_highlight, paint_selection_highlights,
+    paint_snap_cursor, paint_wire_crosshairs, paint_wire_junctions, paint_wire_preview,
 };
 use crate::canvas::paint::{
     item_layer, paint_grid, paint_item, should_skip_lod, to_color32, to_point, to_pos2,
@@ -851,7 +851,14 @@ pub fn draw_canvas(
         && !hit_is_selected(hovered_hit, tool.selection)
         && !hover_is_selected_label
     {
-        paint_hover_highlight(&painter, doc, resolver, hovered_hit, camera);
+        paint_hover_highlight(
+            &painter,
+            doc,
+            resolver,
+            hovered_hit,
+            camera,
+            indexed.text_scale,
+        );
     }
     paint_selection_highlights(
         &painter,
@@ -861,8 +868,10 @@ pub fn draw_canvas(
         camera,
         tool.selection_color,
     );
-    if let Some(lbl) = tool.selected_label {
-        paint_selected_label_highlight(&painter, doc, resolver, lbl, camera, tool.selection_color);
+    if let Some(lbl) = tool.selected_label
+        && let Some((origin, lb)) = find_instance_label(doc, resolver, lbl, indexed.text_scale)
+    {
+        paint_selected_label_highlight(&painter, origin, &lb, camera, tool.selection_color);
     }
     paint_erc_markers(&painter, camera, tool.erc_panel, tool.active_hier_path);
 
@@ -971,15 +980,17 @@ pub fn draw_canvas(
             tool.snap_to_grid && !alt_held,
             half_step,
         );
-        paint_drag_label_ghost(
-            &painter,
-            doc,
-            resolver,
-            dl,
-            Point::new(dx, dy),
-            camera,
-            preview_accent,
-        );
+        let label = (dl.instance_idx, dl.label_index);
+        if let Some((origin, lb)) = find_instance_label(doc, resolver, label, indexed.text_scale) {
+            paint_drag_label_ghost(
+                &painter,
+                origin,
+                &lb,
+                Point::new(dx, dy),
+                camera,
+                preview_accent,
+            );
+        }
     } else if let Some(dm) = *tool.drag_move {
         let (dx, dy) = compute_drag_delta(
             dm.start_world,

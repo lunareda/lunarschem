@@ -132,6 +132,17 @@ impl FerroSchemUi {
         self.typography.set_code_size(size);
     }
 
+    /// Set the size of schematic text on the canvas, in percent of its own size.
+    pub fn set_canvas_text_percent(&mut self, percent: u16) {
+        self.typography.set_canvas_text_percent(percent);
+    }
+
+    /// The factor schematic text is drawn at on the canvas.
+    #[must_use]
+    pub fn canvas_text_scale(&self) -> f64 {
+        f64::from(self.typography.sanitized().canvas_text_percent) / 100.0
+    }
+
     /// Reset all typography preferences back to defaults.
     pub fn reset_typography(&mut self) {
         self.typography.reset();

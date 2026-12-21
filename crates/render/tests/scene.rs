@@ -423,10 +423,38 @@ fn instance_label_offsets_transform_under_rotation_and_flip() {
         DrawItem::Text { content, pos, .. }
             if content == "R1" && (pos.x - 95.0).abs() < 1e-6 && (pos.y - 170.0).abs() < 1e-6
     )));
-    let boxes = ferroschem_render::instance_label_boxes(&sch.instances[0], &sym, None, "");
+    let boxes = ferroschem_render::instance_label_boxes(&sch.instances[0], &sym, None, "", 1.0);
     assert_eq!(boxes.len(), 1);
     assert!((boxes[0].anchor.x - 95.0).abs() < 1e-6);
     assert!((boxes[0].anchor.y - 170.0).abs() < 1e-6);
+
+    // Larger canvas text (a view setting) draws the label twice as big at the same anchor,
+    // and its hit box grows with it, so a click lands where the text is drawn.
+    let font_of = |opts: &SceneOptions| {
+        Scene2d::from_schematic_with_resolver(&sch, &LayerPalette::default(), opts, &lib, None, "")
+            .items
+            .iter()
+            .find_map(|item| match item {
+                DrawItem::Text {
+                    content, font_size, ..
+                } if content == "R1" => Some(*font_size),
+                _ => None,
+            })
+    };
+    let double = SceneOptions {
+        text_scale_percent: 200,
+        ..SceneOptions::default()
+    };
+    let base = font_of(&SceneOptions::default()).unwrap_or_default();
+    let big = font_of(&double).unwrap_or_default();
+    assert!(base > 0.0, "label not drawn");
+    assert!((big - 2.0 * base).abs() < 1e-9);
+    let big_boxes = ferroschem_render::instance_label_boxes(&sch.instances[0], &sym, None, "", 2.0);
+    assert_eq!(big_boxes[0].anchor, boxes[0].anchor);
+    let width = |b: &ferroschem_render::InstanceLabelBox| b.bounds.max.x - b.bounds.min.x;
+    let height = |b: &ferroschem_render::InstanceLabelBox| b.bounds.max.y - b.bounds.min.y;
+    assert!(width(&big_boxes[0]) > width(&boxes[0]) * 1.9);
+    assert!(height(&big_boxes[0]) > height(&boxes[0]) * 1.9);
 }
 
 #[test]
@@ -486,7 +514,7 @@ fn hidden_labels_hide_only_selected_symbol_texts_and_keep_metadata() {
     assert_eq!(drawn, vec!["M1", "10u/0.5u"]);
 
     // Hidden label is excluded from hit boxes, but still returned by `instance_label_info`.
-    let boxes = ferroschem_render::instance_label_boxes(&sch.instances[0], &sym, None, "");
+    let boxes = ferroschem_render::instance_label_boxes(&sch.instances[0], &sym, None, "", 1.0);
     assert_eq!(boxes.len(), 2);
     let info = ferroschem_render::instance_label_info(&sch.instances[0], &sym, None, "");
     assert_eq!(info.len(), 3);
