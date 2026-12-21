@@ -575,6 +575,41 @@ fn phone_tab_list_opens_rows_and_switches_tabs() -> Result<(), &'static str> {
 }
 
 #[test]
+fn desktop_tabs_that_overflow_get_a_list_of_every_tab() -> Result<(), &'static str> {
+    // With many files open the strip could not be scrolled and later tabs
+    // were out of reach (2026-12-21).
+    let (w, h) = (1280.0, 800.0);
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    let rc = builtin_samples()
+        .iter()
+        .find(|s| s.id == "rc_lowpass")
+        .ok_or("missing rc_lowpass sample")?;
+    for _ in 0..24 {
+        app.load_sample(rc);
+        app.open_new_tab();
+    }
+    for _ in 0..3 {
+        run_frame(&mut app, &ctx, default_input(w, h));
+    }
+    let list = app
+        .last_layout
+        .control_rects
+        .get("top.tab.overflow")
+        .copied()
+        .ok_or("no list of tabs beside a full strip")?;
+    click_at(&mut app, &ctx, w, h, list.center());
+    run_frame(&mut app, &ctx, default_input(w, h));
+    let rects = app.last_layout.control_rects.clone();
+    let first = rects.get("top.tab.0").copied().ok_or("missing tab 0")?;
+    assert!(rects.contains_key("top.tab.list"), "the list did not open");
+    click_at(&mut app, &ctx, w, h, first.center());
+    run_frame(&mut app, &ctx, default_input(w, h));
+    assert!(app.tab_summaries()[0].active);
+    Ok(())
+}
+
+#[test]
 fn phone_tab_list_is_narrow_and_shows_every_row() -> Result<(), &'static str> {
     // The list took nearly the whole width and showed only two and a half
     // rows on an iPhone (2026-12-13).

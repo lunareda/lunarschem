@@ -12,6 +12,12 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **Tab menu and tab overflow (2026-12-21):** a document tab's right-click menu adds Close,
+  Close Others, Close to the Left/Right, Close Saved, Close All and Copy Path
+  (`app/tab_close.rs`): tabs without changes close at once, each one with changes is asked
+  about in turn, and Cancel stops the rest. The mouse wheel scrolls the tab strip, and once
+  the tabs overflow, a dropdown beside New Tab (`top.tab.overflow`) lists them all; it is the
+  phone's tab list, which now ends with Close Others / Saved / All for touch.
 - **Child sheet named by its own file (2026-12-21):** descending into a native subcircuit
   (`opamp_buffer.fsym`) named the child `opamp_buffer.sch`, because the `.sch` guess found the
   `.fsch` sheet through the extension fallback. The tab showed `.sch`, and the child's edits

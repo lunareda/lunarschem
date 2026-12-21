@@ -18,6 +18,8 @@ pub(crate) fn show_close_prompt(
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
 ) {
+    // A Close Others/All asks about its tabs with changes one after another.
+    ui_state.ask_next_tab_close();
     // Only an open prompt takes the press of Enter; taking it first swallowed Enter for every
     // dialog drawn after this one (issue #11).
     let Some(pending) = ui_state.pending_tab_close.clone() else {
@@ -57,7 +59,7 @@ pub(crate) fn show_close_prompt(
     );
     match outcome {
         Some(DialogOutcome::Primary) => save(ui_state, &pending),
-        Some(DialogOutcome::Cancel) => ui_state.cancel_pending_tab_close(),
+        Some(DialogOutcome::Cancel) => ui_state.stop_closing_tabs(),
         Some(DialogOutcome::Extra) => {
             let _ = ui_state.confirm_discard_pending_tab_close();
         }

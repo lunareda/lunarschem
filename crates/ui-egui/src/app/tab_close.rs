@@ -1,0 +1,179 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Closing several document tabs at once, from a tab's menu: the others, those
+//! to its left or right, the saved ones, or all. Tabs without unsaved changes
+//! close at once; each one with changes is then asked about in turn, and
+//! Cancel stops the rest.
+
+use crate::app::FerroSchemUi;
+use crate::app::tabs::TabSummary;
+
+/// Which tabs a menu action closes, seen from the tab it was opened on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TabCloseScope {
+    Others,
+    Left,
+    Right,
+    Saved,
+    All,
+}
+
+impl TabCloseScope {
+    /// Menu order and labels.
+    pub const MENU: [(Self, &'static str); 5] = [
+        (Self::Others, "Close Others"),
+        (Self::Left, "Close to the Left"),
+        (Self::Right, "Close to the Right"),
+        (Self::Saved, "Close Saved"),
+        (Self::All, "Close All"),
+    ];
+
+    /// Whether `tab` is among those closed from the tab at `index`.
+    #[must_use]
+    pub fn includes(self, tab: &TabSummary, index: usize) -> bool {
+        match self {
+            Self::Others => tab.index != index,
+            Self::Left => tab.index < index,
+            Self::Right => tab.index > index,
+            Self::Saved => !tab.dirty,
+            Self::All => true,
+        }
+    }
+
+    /// Short id for control names.
+    #[must_use]
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Others => "close_others",
+            Self::Left => "close_left",
+            Self::Right => "close_right",
+            Self::Saved => "close_saved",
+            Self::All => "close_all",
+        }
+    }
+}
+
+impl FerroSchemUi {
+    /// Ids of the tabs `scope` closes, seen from the tab at `index`, in tab order.
+    #[must_use]
+    pub fn tabs_in_close_scope(&self, index: usize, scope: TabCloseScope) -> Vec<u64> {
+        self.tab_summaries()
+            .into_iter()
+            .filter(|tab| scope.includes(tab, index))
+            .map(|tab| tab.id)
+            .collect()
+    }
+
+    /// Close the tabs `scope` names, seen from the tab at `index`. A lone
+    /// blank tab is left as it is, since closing it changes nothing.
+    pub fn close_tabs_in_scope(&mut self, index: usize, scope: TabCloseScope) {
+        let ids = self.tabs_in_close_scope(index, scope);
+        self.close_tabs(&ids);
+    }
+
+    /// Close the tabs `ids`: those without unsaved changes now, the others one
+    /// question at a time.
+    pub fn close_tabs(&mut self, ids: &[u64]) {
+        let dirty: Vec<u64> = self
+            .tab_summaries()
+            .into_iter()
+            .filter(|tab| tab.dirty && ids.contains(&tab.id))
+            .map(|tab| tab.id)
+            .collect();
+        for &id in ids.iter().filter(|id| !dirty.contains(id)) {
+            if self.tabs.len() == 1 && self.is_active_blank() {
+                break;
+            }
+            if let Some(index) = self.find_tab_index_by_id(id) {
+                let _ = self.close_tab(index);
+            }
+        }
+        self.tab_close_queue = dirty;
+        self.ask_next_tab_close();
+    }
+
+    /// Ask about the next tab waiting to be closed, once no question is open.
+    pub(crate) fn ask_next_tab_close(&mut self) {
+        while self.pending_tab_close.is_none() && !self.tab_close_queue.is_empty() {
+            let id = self.tab_close_queue.remove(0);
+            if let Some(index) = self.find_tab_index_by_id(id) {
+                let _ = self.request_close_tab(index);
+            }
+        }
+    }
+
+    /// Cancel the question open now and every close still waiting after it.
+    pub(crate) fn stop_closing_tabs(&mut self) {
+        self.tab_close_queue.clear();
+        self.cancel_pending_tab_close();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TabCloseScope;
+    use crate::app::FerroSchemUi;
+    use crate::app::tabs::RestoredTabInput;
+
+    fn restored(title: &str, dirty: bool) -> RestoredTabInput {
+        RestoredTabInput {
+            title: title.to_owned(),
+            source_path: Some(format!("/designs/{title}")),
+            text: "(ferroschem_sch (version 1))\n".to_owned(),
+            dirty,
+            unsaved_sheets: Vec::new(),
+            history: None,
+        }
+    }
+
+    fn titles(ui: &FerroSchemUi) -> Vec<String> {
+        ui.tab_summaries()
+            .into_iter()
+            .map(|tab| tab.title)
+            .collect()
+    }
+
+    fn four_tabs() -> FerroSchemUi {
+        let mut ui = FerroSchemUi::new();
+        ui.replace_workspace_tabs(
+            vec![
+                restored("a.fsch", false),
+                restored("b.fsch", true),
+                restored("c.fsch", false),
+                restored("d.fsch", true),
+            ],
+            2,
+            &[],
+        );
+        ui
+    }
+
+    /// Closing to the right of `b` closes the saved `c` at once and asks about
+    /// the edited `d`; the edited `b` itself is kept.
+    #[test]
+    fn closing_many_tabs_asks_about_each_unsaved_one() {
+        let mut ui = four_tabs();
+        ui.close_tabs_in_scope(1, TabCloseScope::Right);
+        assert_eq!(titles(&ui), ["a.fsch", "b.fsch", "d.fsch"]);
+        let asked = ui.pending_tab_close.as_ref().map(|p| p.title.clone());
+        assert_eq!(asked.as_deref(), Some("d.fsch"));
+        assert!(ui.confirm_discard_pending_tab_close());
+        assert_eq!(titles(&ui), ["a.fsch", "b.fsch"]);
+
+        // Close All asks about `b`; Cancel keeps it and stops there.
+        ui.close_tabs_in_scope(0, TabCloseScope::All);
+        assert_eq!(titles(&ui), ["b.fsch"]);
+        ui.stop_closing_tabs();
+        assert!(ui.pending_tab_close.is_none());
+        assert!(ui.tab_close_queue.is_empty());
+        assert_eq!(titles(&ui), ["b.fsch"]);
+    }
+
+    /// Close Saved never asks a question and never loses an edit.
+    #[test]
+    fn close_saved_keeps_every_edited_tab() {
+        let mut ui = four_tabs();
+        ui.close_tabs_in_scope(0, TabCloseScope::Saved);
+        assert_eq!(titles(&ui), ["b.fsch", "d.fsch"]);
+        assert!(ui.pending_tab_close.is_none());
+    }
+}

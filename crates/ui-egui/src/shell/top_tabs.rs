@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The top bar tab strip: document tabs, then panel tabs, in one scrolling
-//! row, with New Tab kept at its right end. On a phone the same tabs sit in
-//! one dropdown instead, since a strip that scrolls sideways is hard to use
-//! with a finger.
+//! row, with New Tab kept at its right end. The mouse wheel scrolls the row,
+//! and once the tabs no longer fit, a dropdown beside New Tab lists them all.
+//! On a phone the same tabs sit in that dropdown only, since a strip that
+//! scrolls sideways is hard to use with a finger.
+//!
+//! A document tab's menu closes it, the others, those to its left or right,
+//! the saved ones or all, and copies its path.
 
 use egui::{Align, Layout, Ui, Vec2};
 
 use crate::app::document_panels::document_bound;
+use crate::app::tab_close::TabCloseScope;
 use crate::app::tabs::TabSummary;
 use crate::app::types::{ShellLayoutSnapshot, primary_mod_label};
 use crate::app::{AppView, FerroSchemUi};
@@ -32,15 +37,54 @@ pub(crate) fn show_tab_strip(
     layout: &mut ShellLayoutSnapshot,
     width: f32,
 ) {
-    // New Tab stays in reach, so the tabs scroll in what it leaves.
-    let room = (width - NEW_TAB_WIDTH - ui.spacing().item_spacing.x).max(TABS_FLOOR);
+    // New Tab stays in reach, so the tabs scroll in what it leaves, and so
+    // does the list of every tab once they overflow (known from last frame).
+    let overflow_memory = ui.id().with("tabs_overflow");
+    let overflow = ui.data(|d| d.get_temp::<bool>(overflow_memory)) == Some(true);
+    let gap = ui.spacing().item_spacing.x;
+    let buttons = if overflow {
+        2.0 * (NEW_TAB_WIDTH + gap)
+    } else {
+        NEW_TAB_WIDTH + gap
+    };
+    let room = (width - buttons).max(TABS_FLOOR);
     let height = ui.available_height();
-    ui.allocate_ui_with_layout(
-        Vec2::new(room, height),
-        Layout::left_to_right(Align::Center),
-        |ui| show_tabs(ui_state, ui, theme, layout, room),
-    );
+    let overflows = ui
+        .allocate_ui_with_layout(
+            Vec2::new(room, height),
+            Layout::left_to_right(Align::Center),
+            |ui| show_tabs(ui_state, ui, theme, layout, room),
+        )
+        .inner;
+    ui.data_mut(|d| d.insert_temp(overflow_memory, overflows));
+    if overflow {
+        show_tab_list_button(ui_state, ui, theme, layout);
+    }
     show_new_tab_button(ui_state, ui, theme, layout);
+}
+
+/// The dropdown of every open tab, for when the strip cannot show them all.
+fn show_tab_list_button(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+) {
+    let anchor = ui.max_rect();
+    let button = egui::Button::new("")
+        .min_size(Vec2::new(NEW_TAB_WIDTH, NEW_TAB_WIDTH))
+        .frame(false);
+    let menu = egui::menu::menu_custom_button(ui, button, |ui| {
+        show_tab_list(ui_state, ui, theme, layout, anchor);
+    });
+    let rect = menu.response.on_hover_text("All open tabs").rect;
+    paint_icon(
+        ui.painter(),
+        egui::Rect::from_center_size(rect.center(), Vec2::splat(14.0)),
+        IconId::ChevronDown,
+        theme.text_primary,
+    );
+    layout.register_rect("top.tab.overflow", rect);
 }
 
 /// The phone's tab list: one button that names the tab on screen and opens
@@ -74,37 +118,8 @@ pub(crate) fn show_tab_menu(
                 .truncate()
                 .shortcut_text("    ")
                 .fill(theme.accent.gamma_multiply(0.35));
-            let before = shown_state(ui_state);
-            let rows = tabs.len() + pages;
             let menu = egui::menu::menu_custom_button(ui, button, |ui| {
-                mark_menu_open(ui.ctx());
-                // As wide as its rows, and tall enough to show them all
-                // unless there are many: a popup is laid out in the size it
-                // had last frame, so the scroll area is told the height.
-                ui.set_min_width(LIST_MIN_WIDTH);
-                ui.set_max_width((ui.ctx().screen_rect().width() * 0.75).min(LIST_MAX_WIDTH));
-                let max_height = dropdown_max_height(ui.ctx(), anchor);
-                let memory = ui.id().with("tab_list_height");
-                let row = ui.spacing().interact_size.y + ui.spacing().item_spacing.y + 6.0;
-                let wanted = ui
-                    .data(|d| d.get_temp::<f32>(memory))
-                    .unwrap_or(row * rows as f32)
-                    .min(max_height);
-                let shown = egui::ScrollArea::vertical()
-                    .id_salt("top_tab_list_scroll")
-                    .max_height(max_height)
-                    .min_scrolled_height(wanted)
-                    .show(ui, |ui| {
-                        show_document_tabs(ui_state, ui, theme, layout, &tabs, Mode::List);
-                        show_single_panel_tabs(ui_state, ui, theme, layout, Mode::List);
-                    });
-                let content = shown.content_size.y;
-                ui.data_mut(|d| d.insert_temp(memory, content));
-                layout.register_rect("top.tab.list", shown.inner_rect);
-                // Picking or closing a tab is done with the list.
-                if shown_state(ui_state) != before {
-                    ui.close_menu();
-                }
+                show_tab_list(ui_state, ui, theme, layout, anchor);
             });
             let rect = menu.response.on_hover_text("Open files and pages").rect;
             let arrow = egui::Rect::from_center_size(
@@ -120,6 +135,70 @@ pub(crate) fn show_tab_menu(
         },
     );
     show_new_tab_button(ui_state, ui, theme, layout);
+}
+
+/// The list of every open document and page, one to a row, then the close
+/// actions for the document shown, which a finger cannot reach by right-click.
+fn show_tab_list(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+    anchor: egui::Rect,
+) {
+    mark_menu_open(ui.ctx());
+    let tabs = ui_state.tab_summaries();
+    let rows = tabs.len() + page_count(ui_state) + 2;
+    let before = shown_state(ui_state);
+    // As wide as its rows, and tall enough to show them all
+    // unless there are many: a popup is laid out in the size it
+    // had last frame, so the scroll area is told the height.
+    ui.set_min_width(LIST_MIN_WIDTH);
+    ui.set_max_width((ui.ctx().screen_rect().width() * 0.75).min(LIST_MAX_WIDTH));
+    let max_height = dropdown_max_height(ui.ctx(), anchor);
+    let memory = ui.id().with("tab_list_height");
+    let row = ui.spacing().interact_size.y + ui.spacing().item_spacing.y + 6.0;
+    let wanted = ui
+        .data(|d| d.get_temp::<f32>(memory))
+        .unwrap_or(row * rows as f32)
+        .min(max_height);
+    let shown = egui::ScrollArea::vertical()
+        .id_salt("top_tab_list_scroll")
+        .max_height(max_height)
+        .min_scrolled_height(wanted)
+        .show(ui, |ui| {
+            show_document_tabs(ui_state, ui, theme, layout, &tabs, Mode::List);
+            show_single_panel_tabs(ui_state, ui, theme, layout, Mode::List);
+        });
+    let content = shown.content_size.y;
+    ui.data_mut(|d| d.insert_temp(memory, content));
+    layout.register_rect("top.tab.list", shown.inner_rect);
+    if tabs.len() > 1 {
+        // A gap, not a separator: a separator spans the widest the list may be.
+        ui.add_space(6.0);
+        let active = ui_state.active_tab_index();
+        for (scope, label) in [
+            (TabCloseScope::Others, "Close Others"),
+            (TabCloseScope::Saved, "Close Saved"),
+            (TabCloseScope::All, "Close All"),
+        ] {
+            let any = tabs.iter().any(|tab| scope.includes(tab, active));
+            // In a row of its own, as the tabs are: a menu stretches a bare
+            // button to its full width, which moved the list under the finger.
+            let button = ui
+                .horizontal(|ui| ui.add_enabled(any, egui::Button::new(label)))
+                .inner;
+            layout.register_rect(format!("top.tab.list.{}", scope.id()), button.rect);
+            if button.clicked() {
+                ui_state.close_tabs_in_scope(active, scope);
+                ui.close_menu();
+            }
+        }
+    }
+    // Picking or closing a tab is done with the list.
+    if shown_state(ui_state) != before {
+        ui.close_menu();
+    }
 }
 
 /// How many page tabs are open beside the documents.
@@ -214,13 +293,14 @@ impl Mode {
 /// Indent of a document's own page tabs in the list.
 const LIST_INDENT: f32 = 18.0;
 
+/// Draw the scrolling strip; whether its tabs are wider than `width`.
 fn show_tabs(
     ui_state: &mut FerroSchemUi,
     ui: &mut Ui,
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
     width: f32,
-) {
+) -> bool {
     let tabs = ui_state.tab_summaries();
     // Scroll to the selected tab only when something moved, so that the user
     // can still scroll away from it.
@@ -238,17 +318,23 @@ fn show_tabs(
     let scroll = ui.data(|d| d.get_temp(memory)) != Some(shown);
     ui.data_mut(|d| d.insert_temp(memory, shown));
 
-    egui::ScrollArea::horizontal()
+    let shown = egui::ScrollArea::horizontal()
         .id_salt("top_tabs_scroll")
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
         .max_width(width)
         .show(ui, |ui| {
+            // A mouse wheel only scrolls up and down: it scrolls the row too.
+            let wheel = ui.input(|i| i.smooth_scroll_delta);
+            if wheel.x == 0.0 && wheel.y != 0.0 && ui.rect_contains_pointer(ui.clip_rect()) {
+                ui.scroll_with_delta(Vec2::new(wheel.y, 0.0));
+            }
             ui.horizontal_centered(|ui| {
                 let mode = Mode::Strip { scroll };
                 show_document_tabs(ui_state, ui, theme, layout, &tabs, mode);
                 show_single_panel_tabs(ui_state, ui, theme, layout, mode);
             });
         });
+    shown.content_size.x > shown.inner_rect.width() + 1.0
 }
 
 fn show_document_tabs(
@@ -266,6 +352,7 @@ fn show_document_tabs(
     let show_close = tabs.len() > 1 || !ui_state.is_active_blank();
     let mut switch_to: Option<usize> = None;
     let mut close_idx: Option<usize> = None;
+    let mut close_scope: Option<(usize, TabCloseScope)> = None;
     let mut to_window: Option<u64> = None;
     let mut to_main: Option<u64> = None;
     let windows = ui_state.panels.os_windows();
@@ -284,6 +371,31 @@ fn show_document_tabs(
                 tab_resp = tab_resp.on_hover_text(path);
             }
             tab_resp.context_menu(|ui| {
+                mark_menu_open(ui.ctx());
+                if ui
+                    .add_enabled(show_close, egui::Button::new("Close"))
+                    .clicked()
+                {
+                    close_idx = Some(tab.index);
+                    ui.close_menu();
+                }
+                for (scope, label) in TabCloseScope::MENU {
+                    let any = tabs.iter().any(|other| scope.includes(other, tab.index));
+                    if ui.add_enabled(any, egui::Button::new(label)).clicked() {
+                        close_scope = Some((tab.index, scope));
+                        ui.close_menu();
+                    }
+                }
+                ui.separator();
+                if ui
+                    .add_enabled(tab.source_path.is_some(), egui::Button::new("Copy Path"))
+                    .clicked()
+                {
+                    if let Some(path) = &tab.source_path {
+                        ui.ctx().copy_text(path.clone());
+                    }
+                    ui.close_menu();
+                }
                 if in_window {
                     if ui.button("Back to Main Window").clicked() {
                         to_main = Some(tab.id);
@@ -360,6 +472,9 @@ fn show_document_tabs(
     }
     if let Some(target) = close_idx {
         let _ = ui_state.request_close_tab(target);
+    }
+    if let Some((index, scope)) = close_scope {
+        ui_state.close_tabs_in_scope(index, scope);
     }
     if let Some(tab_id) = to_window {
         let _ = ui_state.move_tab_to_window(tab_id);

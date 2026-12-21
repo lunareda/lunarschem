@@ -20,6 +20,7 @@ pub use recents::RecentKind;
 pub mod saving;
 pub(crate) mod shortcuts;
 pub mod startup;
+pub mod tab_close;
 pub mod tabs;
 pub mod types;
 pub(crate) mod updates;
@@ -281,6 +282,8 @@ pub struct FerroSchemUi {
     pub(crate) active_tab: usize,
     pub(crate) next_tab_id: u64,
     pub pending_tab_close: Option<PendingTabClose>,
+    /// Tabs with unsaved changes still to be asked about by a Close Others/All.
+    pub(crate) tab_close_queue: Vec<u64>,
     /// Saves the host has not answered yet, by tab id.
     pub(crate) pending_saves: BTreeMap<u64, PendingSave>,
     pub(crate) next_save_id: u64,
@@ -474,6 +477,7 @@ impl FerroSchemUi {
             active_tab: 0,
             next_tab_id: 2,
             pending_tab_close: None,
+            tab_close_queue: Vec::new(),
             pending_saves: BTreeMap::new(),
             next_save_id: 1,
             dialog_enter: false,

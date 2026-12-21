@@ -211,7 +211,7 @@ impl FerroSchemUi {
         // A second press in the same frame must not see the field as focused.
         self.text_focus = None;
         match action {
-            EscapeAction::CancelTabClose => self.cancel_pending_tab_close(),
+            EscapeAction::CancelTabClose => self.stop_closing_tabs(),
             EscapeAction::CloseWorkspaceDialog => self.workspace_ui.dialog = None,
             EscapeAction::CloseSourceDialog => self.source_dialog = None,
             EscapeAction::CloseDirectiveDialog => self.directive_dialog = None,
