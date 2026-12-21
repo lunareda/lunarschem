@@ -12,6 +12,11 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **Child sheet named by its own file (2026-12-21):** descending into a native subcircuit
+  (`opamp_buffer.fsym`) named the child `opamp_buffer.sch`, because the `.sch` guess found the
+  `.fsch` sheet through the extension fallback. The tab showed `.sch`, and the child's edits
+  were saved to a new xschem-format `.sch` file. `resolve_subcircuit_sheet` now names a sibling
+  sheet by the key it is stored under (`SymbolResolver::subcircuit_key`).
 - **Two fixes from the examples workspaces (2026-12-21):** a symbol inside a child sheet
   that shares its name with a built-in (a workspace `nand2.fsym`) is now loaded from the
   design's folders on desktop, as on the top sheet and in the CLI: `doc.subcircuit_refs`

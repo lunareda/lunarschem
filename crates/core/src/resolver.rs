@@ -19,6 +19,13 @@ pub trait SymbolResolver {
         None
     }
 
+    /// The key [`SymbolResolver::resolve_subcircuit`] finds `schematic_ref` under, which
+    /// may differ from the reference: `"Q1.sch"` finds a sheet stored as `"Q1.fsch"`.
+    fn subcircuit_key(&self, schematic_ref: &str) -> Option<&str> {
+        let _ = schematic_ref;
+        None
+    }
+
     /// The symbol to draw and hit-test for `symbol_ref` when compact helper badges are on
     /// (ADR 0033): its badge when it has one, otherwise the symbol itself. Netlisting and saving
     /// use [`SymbolResolver::resolve_symbol`].
@@ -48,6 +55,10 @@ impl<R: SymbolResolver> SymbolResolver for DisplayResolver<R> {
         self.inner.resolve_subcircuit(schematic_ref)
     }
 
+    fn subcircuit_key(&self, schematic_ref: &str) -> Option<&str> {
+        self.inner.subcircuit_key(schematic_ref)
+    }
+
     fn resolve_display_symbol(&self, symbol_ref: &str) -> Option<&Symbol> {
         self.inner.resolve_display_symbol(symbol_ref)
     }
@@ -60,6 +71,10 @@ impl<T: SymbolResolver + ?Sized> SymbolResolver for &T {
 
     fn resolve_subcircuit(&self, schematic_ref: &str) -> Option<&Schematic> {
         (**self).resolve_subcircuit(schematic_ref)
+    }
+
+    fn subcircuit_key(&self, schematic_ref: &str) -> Option<&str> {
+        (**self).subcircuit_key(schematic_ref)
     }
 
     fn resolve_display_symbol(&self, symbol_ref: &str) -> Option<&Symbol> {
@@ -159,6 +174,11 @@ impl SymbolResolver for MemoryLibrary {
 
     fn resolve_subcircuit(&self, schematic_ref: &str) -> Option<&Schematic> {
         resolve_in_map(&self.schematics, schematic_ref, &[".sch", ".fsch"])
+    }
+
+    fn subcircuit_key(&self, schematic_ref: &str) -> Option<&str> {
+        resolve_entry_in_map(&self.schematics, schematic_ref, &[".sch", ".fsch"])
+            .map(|(key, _)| key.as_str())
     }
 }
 
@@ -366,10 +386,12 @@ pub fn resolve_subcircuit_sheet<'a>(
     for ext in [".sch", ".fsch"] {
         let candidate = format!("{stem}{ext}");
         if let Some(schematic) = resolver.resolve_subcircuit(&candidate) {
-            return Some(SubcircuitTarget {
-                name: candidate,
-                schematic,
-            });
+            // The sheet's own name: `Q1.sch` also finds a sheet stored as `Q1.fsch`,
+            // and edits made in it belong in that file.
+            let name = resolver
+                .subcircuit_key(&candidate)
+                .map_or(candidate, str::to_owned);
+            return Some(SubcircuitTarget { name, schematic });
         }
     }
 

@@ -130,6 +130,12 @@ impl SymbolResolver for SessionResolver<'_> {
             .resolve_subcircuit(schematic_ref)
             .or_else(|| self.external.resolve_subcircuit(schematic_ref))
     }
+
+    fn subcircuit_key(&self, schematic_ref: &str) -> Option<&str> {
+        self.project
+            .subcircuit_key(schematic_ref)
+            .or_else(|| self.external.subcircuit_key(schematic_ref))
+    }
 }
 
 /// Score `entry` against a multi-token fuzzy `query`. Returns `None` if any token fails to match.

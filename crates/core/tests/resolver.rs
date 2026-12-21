@@ -47,11 +47,27 @@ fn resolves_subcircuit_sheet_from_sibling_or_explicit_property() {
         label_offsets: Default::default(),
         hidden_labels: Default::default(),
     };
+    // The target is named by the key the sheet is stored under, which is where its
+    // edits are saved.
     let resolved = resolve_subcircuit_sheet(&inst_sibling, &lib);
-    assert_eq!(resolved.as_ref().map(|t| t.name.as_str()), Some("Q1.sch"));
+    assert_eq!(
+        resolved.as_ref().map(|t| t.name.as_str()),
+        Some("examples/Q1.sch")
+    );
     assert_eq!(
         resolved.and_then(|t| t.schematic.props.get("name")),
         Some("Q1_sub")
+    );
+
+    // A native symbol's sheet is its `.fsch`, never a `.sch` of the same stem.
+    lib.insert_schematic("buffer.fsch", Schematic::default());
+    let inst_native = Instance {
+        symbol: "buffer.fsym".to_owned(),
+        ..inst_sibling.clone()
+    };
+    assert_eq!(
+        resolve_subcircuit_sheet(&inst_native, &lib).map(|t| t.name),
+        Some("buffer.fsch".to_owned())
     );
 
     let mut explicit_props = Properties::default();
