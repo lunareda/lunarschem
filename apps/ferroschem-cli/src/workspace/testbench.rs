@@ -4,7 +4,9 @@
 //! with a non-zero exit when one fails, so a build service can run it.
 //!
 //! A limit names a signal, and passes when all of the signal's values over the run stay
-//! within `min` and `max` (for an AC run, its magnitude in dB).
+//! within `min` and `max` (for an AC run, its magnitude in dB). A limit may also name one
+//! of the schematic's own `.meas` results, which passes when that value is within them;
+//! a measurement that failed fails its limit.
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -140,6 +142,18 @@ fn print_result(value: &Value) {
             .map(|s| format!(" [{s}]"))
             .unwrap_or_default();
         let mark = if c["pass"] == true { "ok  " } else { "FAIL" };
+        if c["source"] == "meas" {
+            let value = c["value"]
+                .as_f64()
+                .map_or_else(|| "failed".to_owned(), |_| number(&c["value"]));
+            println!(
+                "     {mark} {}{corner}: {value} (limits {} to {})",
+                c["signal"].as_str().unwrap_or(""),
+                number(&c["limit_min"]),
+                number(&c["limit_max"])
+            );
+            continue;
+        }
         println!(
             "     {mark} {}{corner}: min {} max {} (limits {} to {})",
             c["signal"].as_str().unwrap_or(""),
@@ -206,7 +220,7 @@ fn run_one(
                 }
                 _ => false,
             };
-            checks.push(json!({
+            let mut check = json!({
                 "signal": signal,
                 "corner": row.get("corner"),
                 "min": min,
@@ -214,7 +228,17 @@ fn run_one(
                 "limit_min": lo,
                 "limit_max": hi,
                 "pass": pass,
-            }));
+            });
+            if measure.get("source").and_then(Value::as_str) == Some("meas")
+                && let Some(obj) = check.as_object_mut()
+            {
+                obj.insert("source".to_owned(), json!("meas"));
+                obj.insert(
+                    "value".to_owned(),
+                    row.get("value").cloned().unwrap_or_default(),
+                );
+            }
+            checks.push(check);
         }
     }
     Ok(checks)

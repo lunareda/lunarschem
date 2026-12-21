@@ -201,6 +201,12 @@ pub fn with_digital_capture(
     control.push_str(&line);
     control.push_str(&format!(" > {vcd_path}\n.endc\n"));
 
+    Ok(Some(insert_before_end(deck, &control)))
+}
+
+/// `deck` with `block` put just before its last `.end`, or with `block` and an `.end`
+/// added when it has none.
+pub(crate) fn insert_before_end(deck: &str, block: &str) -> String {
     let lines: Vec<&str> = deck.lines().collect();
     let end_at = lines.iter().rposition(|l| {
         l.trim()
@@ -208,14 +214,14 @@ pub fn with_digital_capture(
             .next()
             .is_some_and(|w| w.eq_ignore_ascii_case(".end"))
     });
-    let mut out = String::with_capacity(deck.len() + control.len() + 8);
+    let mut out = String::with_capacity(deck.len() + block.len() + 8);
     match end_at {
         Some(at) => {
             for l in lines.get(..at).unwrap_or(&[]) {
                 out.push_str(l);
                 out.push('\n');
             }
-            out.push_str(&control);
+            out.push_str(block);
             for l in lines.get(at..).unwrap_or(&[]) {
                 out.push_str(l);
                 out.push('\n');
@@ -226,11 +232,11 @@ pub fn with_digital_capture(
             if !deck.ends_with('\n') {
                 out.push('\n');
             }
-            out.push_str(&control);
+            out.push_str(block);
             out.push_str(".end\n");
         }
     }
-    Ok(Some(out))
+    out
 }
 
 #[cfg(test)]

@@ -676,3 +676,44 @@ fn enter() -> egui::Event {
         modifiers: egui::Modifiers::NONE,
     }
 }
+
+#[test]
+fn a_child_sheet_uses_the_workspace_symbol_over_a_built_in_of_the_same_name() -> Result<(), String>
+{
+    // A child sheet placed `nand2.fsym` from its own folder, and the desktop app drew and
+    // netlisted the built-in digital gate instead, because a built-in of that name counted
+    // as already loaded. The file next to the design wins, as it does on the top sheet.
+    let dir = scratch_dir("child_symbol_over_builtin")?;
+    let top = dir.join("tb.fsch");
+    fs::write(
+        &top,
+        "(ferroschem_sch\n  (version 1)\n  (instance \"cell.fsym\" (at 0 0) (rot 0) (flip false) (prop \"name\" \"X1\"))\n)\n",
+    )
+    .map_err(|e| e.to_string())?;
+    fs::write(
+        dir.join("cell.fsym"),
+        "(ferroschem_sym\n  (version 1)\n  (prop \"type\" \"subcircuit\")\n  (prop \"format\" \"@name @pinlist @symname\")\n  (pin \"p\" (dir inout) (at 0 0) (size 5 5))\n)\n",
+    )
+    .map_err(|e| e.to_string())?;
+    fs::write(
+        dir.join("cell.fsch"),
+        "(ferroschem_sch\n  (version 1)\n  (instance \"nand2.fsym\" (at 0 0) (rot 0) (flip false) (prop \"name\" \"XNAND\"))\n)\n",
+    )
+    .map_err(|e| e.to_string())?;
+    fs::write(
+        dir.join("nand2.fsym"),
+        "(ferroschem_sym\n  (version 1)\n  (prop \"type\" \"subcircuit\")\n  (prop \"format\" \"@name @pinlist @symname\")\n  (pin \"a\" (dir in) (at -40 -20) (size 5 5))\n  (pin \"b\" (dir in) (at -40 20) (size 5 5))\n  (pin \"y\" (dir out) (at 60 0) (size 5 5))\n  (pin \"vdd\" (dir inout) (at 0 -50) (size 5 5))\n)\n",
+    )
+    .map_err(|e| e.to_string())?;
+
+    let mut ui = FerroSchemUi::new();
+    load_file_into_ui(&mut ui, &top, &[], true)?;
+    // Loaded into the design's own library, which comes before the built-ins.
+    assert!(
+        ui.session.library.contains_symbol("nand2.fsym"),
+        "the workspace nand2.fsym is loaded: {:?}",
+        ui.session.library.symbol_names()
+    );
+    let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}

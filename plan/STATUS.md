@@ -12,6 +12,14 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **Two fixes from the examples workspaces (2026-12-21):** a symbol inside a child sheet
+  that shares its name with a built-in (a workspace `nand2.fsym`) is now loaded from the
+  design's folders on desktop, as on the top sheet and in the CLI: `doc.subcircuit_refs`
+  lists a symbol that only a built-in answers. A deck's own `.meas` results now reach the
+  CLI: ngspice skips every `.meas` in batch mode when `-r` names the raw file, so a deck with
+  `.meas`, one analysis and no control block runs with a small control block that writes
+  the raw file and quits (`ferroschem_sim::measure`), and `sim --measure` and `test` limits
+  read the results from the log at each corner (a failed measurement fails its limit).
 - **ngspice in every installer (2026-12-20):** the release workflow stages ngspice 47 for every
   desktop job (no longer best effort) and packs it into the `.dmg`/`.app`, `.msi`, `.deb` and
   AppImage as well as the portable archives. The native build (`scripts/build-ngspice-native.sh`)

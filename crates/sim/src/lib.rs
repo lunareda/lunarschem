@@ -23,7 +23,7 @@ mod models;
 pub mod raw;
 mod run;
 
-pub use deck::{behavioral, config, corners, cosim, spiceinit};
+pub use deck::{behavioral, config, corners, cosim, measure, spiceinit};
 #[cfg(not(target_arch = "wasm32"))]
 pub use models::{openvaf, xspice_cm};
 pub use models::{osdi_fsym, veriloga};

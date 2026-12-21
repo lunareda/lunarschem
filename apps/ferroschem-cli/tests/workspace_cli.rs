@@ -158,3 +158,55 @@ fn test_command_checks_limits_at_each_corner() -> TestResult {
     assert!(text(&half).contains("[hot]"), "{}", text(&half));
     Ok(())
 }
+
+#[test]
+fn test_command_checks_the_decks_own_meas_results() -> TestResult {
+    // ngspice skips `.meas` when `-r` names the raw file, so a limit on a `.meas` name
+    // used to fail with "signal not found" however the circuit did.
+    if Command::new("ngspice").arg("-v").output().is_err() {
+        eprintln!("ngspice is not installed; skipping");
+        return Ok(());
+    }
+    let tmp = TempDir::new("meas")?;
+    fs::write(
+        tmp.0.join("rc.spice"),
+        "* rc step\n.param rval=1k\nV1 in 0 PULSE(0 1 0 1n 1n 1u 2u)\nR1 in out {rval}\nC1 out 0 1n\n\
+         .tran 10n 3u\n.meas tran vmax MAX v(out)\n.meas tran twice param='vmax*2'\n\
+         .meas tran t60 TRIG v(out) VAL=0.1 RISE=1 TARG v(out) VAL=0.6 RISE=1\n.end\n",
+    )?;
+    fs::write(
+        tmp.0.join("ferroschem.toml"),
+        "[corners.slow]\ntemperature = 27\nvars = { rval = \"2k\" }\n\
+         [corners.fast]\ntemperature = 27\nvars = { rval = \"1k\" }\n\n\
+         [testbenches.rc]\nfile = \"rc.spice\"\ncorners = [\"slow\", \"fast\"]\n\
+         limits = { \"VMAX\" = { min = 0.4, max = 0.9 }, \"twice\" = { min = 1.0 }, \"v(out)\" = { max = 1.01 } }\n\n\
+         [testbenches.rise]\nfile = \"rc.spice\"\ncorners = [\"slow\"]\nlimits = { \"t60\" = { max = \"5u\" } }\n",
+    )?;
+    let rc = cli(&tmp.0, &["test", "rc", "--json"])?;
+    assert!(rc.status.success(), "{}", text(&rc));
+    let report: serde_json::Value = serde_json::from_slice(&rc.stdout)?;
+    let checks = report["results"][0]["checks"]
+        .as_array()
+        .ok_or("no checks")?;
+    let vmax: Vec<f64> = checks
+        .iter()
+        .filter(|c| c["signal"] == "VMAX")
+        .filter_map(|c| c["value"].as_f64())
+        .collect();
+    assert_eq!(vmax.len(), 2, "one value per corner: {report}");
+    assert!(vmax.iter().all(|v| (0.5..0.75).contains(v)), "{vmax:?}");
+    assert!(
+        (vmax[0] - vmax[1]).abs() > 0.1,
+        "each corner's own value: {vmax:?}"
+    );
+
+    // At the slow corner the output never reaches 0.6 V: the failed measurement fails.
+    let rise = cli(&tmp.0, &["test", "rise"])?;
+    assert!(!rise.status.success(), "{}", text(&rise));
+    assert!(
+        text(&rise).contains("t60 [slow]: failed"),
+        "{}",
+        text(&rise)
+    );
+    Ok(())
+}
