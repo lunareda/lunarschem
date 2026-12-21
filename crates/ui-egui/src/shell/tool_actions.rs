@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! What each toolbar tool does, and when it is on, chosen or named otherwise.
 
+use crate::style::typography::CANVAS_TEXT_STEP;
+use ferroschem_render::TEXT_SCALE_PERCENT_RANGE;
 use std::borrow::Cow;
 
 use egui::Context;
@@ -102,6 +104,7 @@ pub fn enabled(ui: &FerroSchemUi, tool: &Tool) -> Result<(), &'static str> {
         ActiveTool::Place | ActiveTool::Paste | ActiveTool::Move
     );
     let ok = |cond: bool, reason| if cond { Ok(()) } else { Err(reason) };
+    let text_percent = ui.typography.sanitized().canvas_text_percent;
     match tool.id {
         "edit.undo" => ok(ui.session.is_enabled("edit.undo"), "Nothing to undo"),
         "edit.redo" => ok(ui.session.is_enabled("edit.redo"), "Nothing to redo"),
@@ -112,6 +115,15 @@ pub fn enabled(ui: &FerroSchemUi, tool: &Tool) -> Result<(), &'static str> {
             ok(has_sel || modal, "Select something first")
         }
         "view.fit_selection" => ok(has_sel, "Select something first"),
+        "view.text_larger" => ok(
+            text_percent < *TEXT_SCALE_PERCENT_RANGE.end(),
+            "Schematic text is at its largest",
+        ),
+        "view.text_smaller" => ok(
+            text_percent > *TEXT_SCALE_PERCENT_RANGE.start(),
+            "Schematic text is at its smallest",
+        ),
+        "view.text_reset" => ok(text_percent != 100, "Schematic text is at its own size"),
         "edit.paste" => ok(
             ui.clipboard_snippet.is_some() || ui.session.clipboard_snippet().is_some(),
             "The clipboard is empty",
@@ -231,6 +243,15 @@ pub fn run(ui: &mut FerroSchemUi, ctx: &Context, tool: &Tool) {
         "view.grid" => ui.show_grid = !ui.show_grid,
         "view.pins" => ui.show_pins = !ui.show_pins,
         "view.param_labels" => ui.show_param_labels = !ui.show_param_labels,
+        "view.text_larger" => {
+            let percent = ui.typography.sanitized().canvas_text_percent;
+            ui.set_canvas_text_percent(percent.saturating_add(CANVAS_TEXT_STEP));
+        }
+        "view.text_smaller" => {
+            let percent = ui.typography.sanitized().canvas_text_percent;
+            ui.set_canvas_text_percent(percent.saturating_sub(CANVAS_TEXT_STEP));
+        }
+        "view.text_reset" => ui.set_canvas_text_percent(100),
         "view.compact_helpers" => ui.set_compact_helpers(!ui.compact_helpers),
         "view.history_bar" => ui.show_history_bar = !ui.show_history_bar,
         "edit.undo" => {

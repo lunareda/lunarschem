@@ -409,9 +409,14 @@ pub fn hit_test_canvas(
         // If an instance is already selected, clicking directly on one of its protruding/non-pin
         // labels allows easy grabbing even near its body halo.
         for &inst_idx in selected_instances {
-            if let Some((ti, _)) =
-                hit_label_on_instance(sch, inst_idx, resolver, world_pt, label_pad)
-            {
+            if let Some((ti, _)) = hit_label_on_instance(
+                sch,
+                inst_idx,
+                resolver,
+                world_pt,
+                label_pad,
+                indexed.text_scale,
+            ) {
                 return HitTarget::InstanceLabel(inst_idx, ti);
             }
         }
@@ -426,8 +431,14 @@ pub fn hit_test_canvas(
             let mut candidate: Option<(usize, usize)> = None;
             indexed.entity_bvh.query_box(query, |_, entity| {
                 if let IndexedEntity::Instance(inst_idx) = *entity
-                    && let Some((ti, _)) =
-                        hit_label_on_instance(sch, inst_idx, resolver, world_pt, label_pad)
+                    && let Some((ti, _)) = hit_label_on_instance(
+                        sch,
+                        inst_idx,
+                        resolver,
+                        world_pt,
+                        label_pad,
+                        indexed.text_scale,
+                    )
                     && candidate.is_none_or(|(bi, _)| inst_idx < bi)
                 {
                     candidate = Some((inst_idx, ti));
@@ -447,6 +458,7 @@ fn hit_label_on_instance(
     resolver: &dyn SymbolResolver,
     world_pt: Point,
     pad: f64,
+    text_scale: f64,
 ) -> Option<(usize, BoundingBox)> {
     let inst = sch.instances.get(inst_idx)?;
     let sym = ferroschem_core::resolve_instance_symbol(inst, resolver)?;
@@ -458,7 +470,7 @@ fn hit_label_on_instance(
     if !has_body_geometry {
         return None;
     }
-    for lb in instance_label_boxes(inst, sym, None, "") {
+    for lb in instance_label_boxes(inst, sym, None, "", text_scale) {
         if lb.bounds.pad(pad).contains(world_pt) {
             return Some((lb.text_idx, lb.bounds));
         }

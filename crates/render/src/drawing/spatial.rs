@@ -262,9 +262,19 @@ pub struct IndexedScene {
     pub entity_bvh: Bvh2d<IndexedEntity>,
     pub pin_bvh: Bvh2d<WorldPinEntry>,
     pub wire_bvh: Bvh2d<usize>,
+    /// The factor the scene's text was drawn at ([`crate::SceneOptions::text_scale`]), so
+    /// that label hit boxes match the text on screen. 1.0 unless [`Self::with_text_scale`].
+    pub text_scale: f64,
 }
 
 impl IndexedScene {
+    /// The same index, for a scene whose text was drawn at `text_scale`.
+    #[must_use]
+    pub const fn with_text_scale(mut self, text_scale: f64) -> Self {
+        self.text_scale = text_scale;
+        self
+    }
+
     /// Build an [`IndexedScene`] wrapping `scene` and spatially indexing `doc` + `resolver`.
     #[must_use]
     pub fn build(scene: Scene2d, doc: &Document, resolver: &dyn SymbolResolver) -> Self {
@@ -343,6 +353,7 @@ impl IndexedScene {
             entity_bvh: Bvh2d::build(entity_entries),
             pin_bvh: Bvh2d::build(pin_entries),
             wire_bvh,
+            text_scale: 1.0,
         }
     }
 

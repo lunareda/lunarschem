@@ -46,6 +46,7 @@ impl FerroSchemUi {
             self.show_hidden_text,
             self.show_pins,
             self.show_param_labels,
+            self.typography.canvas_text_percent,
         );
         if let Some((cached_key, cached_indexed)) = &self.scene_cache
             && *cached_key == key
@@ -53,20 +54,18 @@ impl FerroSchemUi {
             return Arc::clone(cached_indexed);
         }
         let palette = LayerPalette::from_preset(self.palette_preset);
-        let scene = self.session.build_evaluated_scene(
-            &palette,
-            &SceneOptions {
-                show_hidden_text: self.show_hidden_text,
-                show_pins: self.show_pins,
-                show_param_labels: self.show_param_labels,
-            },
-        );
+        let options = SceneOptions {
+            show_hidden_text: self.show_hidden_text,
+            show_pins: self.show_pins,
+            show_param_labels: self.show_param_labels,
+            text_scale_percent: self.typography.canvas_text_percent,
+        };
+        let scene = self.session.build_evaluated_scene(&palette, &options);
         let resolver = self.session.display_resolver();
-        let indexed = Arc::new(IndexedScene::build(
-            scene,
-            &self.session.document,
-            &resolver,
-        ));
+        let indexed = Arc::new(
+            IndexedScene::build(scene, &self.session.document, &resolver)
+                .with_text_scale(options.text_scale()),
+        );
         self.scene_cache = Some((key, Arc::clone(&indexed)));
         indexed
     }

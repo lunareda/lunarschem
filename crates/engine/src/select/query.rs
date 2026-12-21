@@ -361,6 +361,13 @@ impl Session {
         let show_hidden_text = parse_bool_param(params, "show_hidden_text", false)?;
         let show_pins = parse_bool_param(params, "show_pins", true)?;
         let show_param_labels = parse_bool_param(params, "show_param_labels", true)?;
+        let text_scale_percent = parse_u32_param(params, "text_scale_percent", 100)?;
+        let text_scale_percent = u16::try_from(text_scale_percent)
+            .ok()
+            .filter(|p| ferroschem_render::TEXT_SCALE_PERCENT_RANGE.contains(p))
+            .ok_or_else(|| {
+                EngineError::InvalidParams("`text_scale_percent` must be between 50 and 300".into())
+            })?;
 
         let palette = LayerPalette::from_preset(preset);
         let vfs = default_session_vfs();
@@ -370,6 +377,7 @@ impl Session {
                 show_hidden_text,
                 show_pins,
                 show_param_labels,
+                text_scale_percent,
             },
             &vfs,
         );

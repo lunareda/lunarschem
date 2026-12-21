@@ -12,6 +12,16 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **Schematic text size (2026-12-21, branch `feat/canvas-text-size`):** a view setting draws
+  schematic and symbol text at 50-300 % of the size the file gives it; files, netlists and
+  exports at 100 % are untouched. `SceneOptions::text_scale_percent` scales every text item
+  when the scene is built, and `IndexedScene::text_scale` / `instance_label_boxes` scale the
+  label hit boxes with it, so selecting and dragging labels matches what is drawn. Set from
+  Preferences > Scale & Sizing ("Schematic Text", saved with the typography settings) or
+  View > Larger / Smaller Schematic Text / Schematic Text at Its Own Size (100 %). The app
+  starts at 150 %; exports, the CLI and `view.render` stay at 100 % unless asked. Agents pass
+  `text_scale_percent` to `view.render`. Web check: the View items are present and change
+  the setting; a clean side-by-side screenshot is still to do by hand.
 - **Tab menu and tab overflow (2026-12-21):** a document tab's right-click menu adds Close,
   Close Others, Close to the Left/Right, Close Saved, Close All and Copy Path
   (`app/tab_close.rs`): tabs without changes close at once, each one with changes is asked

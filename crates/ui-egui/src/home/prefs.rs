@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Categorized 2-pane `Preferences` subpage (`LOOK` / `WORK` / `RUNTIME`) for Home.
 
+use crate::style::typography::CANVAS_TEXT_STEP;
 use egui::{
     CornerRadius, CursorIcon, Frame, Margin, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Vec2,
 };
@@ -371,6 +372,20 @@ fn render_prefs_typography(
             });
             layout.register(id);
         }
+        form.row("Schematic Text:", |ui| {
+            // How big schematic and symbol text is drawn, whatever size the file gives it.
+            let mut percent = ui_state.typography.sanitized().canvas_text_percent;
+            let range = ferroschem_render::TEXT_SCALE_PERCENT_RANGE;
+            let slider = ui.add(
+                egui::Slider::new(&mut percent, *range.start()..=*range.end())
+                    .step_by(f64::from(CANVAS_TEXT_STEP))
+                    .suffix(" %"),
+            );
+            if slider.changed() {
+                ui_state.set_canvas_text_percent(percent);
+            }
+            layout.register("prefs.canvas_text");
+        });
         form.row("Code Font Size:", |ui| {
             let mut code_size = ui_state.typography.code_size;
             if ui

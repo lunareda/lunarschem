@@ -29,6 +29,20 @@ fn renders_svg_and_png_via_view_render_command() -> Result<(), Box<dyn std::erro
         .ok_or("missing png_base64 output")?;
     let raw_png = base64::decode(b64)?;
     assert!(raw_png.starts_with(b"\x89PNG\r\n\x1a\n"));
+
+    // Larger schematic text is a view setting an agent can render with, within limits.
+    let big = s.execute(
+        "view.render",
+        &json!({ "format": "svg", "text_scale_percent": 200 }),
+    )?;
+    assert!(big.get("svg").and_then(Value::as_str).is_some());
+    assert!(
+        s.execute(
+            "view.render",
+            &json!({ "format": "svg", "text_scale_percent": 5000 })
+        )
+        .is_err()
+    );
     Ok(())
 }
 

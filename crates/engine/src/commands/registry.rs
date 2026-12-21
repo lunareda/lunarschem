@@ -671,7 +671,8 @@ fn schematic_catalog() -> Vec<CommandMeta> {
                     "grid": { "type": "boolean" },
                     "show_hidden_text": { "type": "boolean" },
                     "show_pins": { "type": "boolean" },
-                    "show_param_labels": { "type": "boolean" }
+                    "show_param_labels": { "type": "boolean" },
+                    "text_scale_percent": { "type": "integer", "minimum": 50, "maximum": 300 }
                 }
             }),
         },

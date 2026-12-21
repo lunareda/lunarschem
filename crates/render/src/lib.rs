@@ -51,8 +51,8 @@ pub use resolver::{
 };
 pub use scene::{
     DrawItem, InstanceLabelBox, InstanceLabelInfo, Scene2d, SceneOptions, StrokeStyle,
-    draw_item_bounds, instance_label_boxes, instance_label_info, is_parameter_text,
-    resolved_schematic_bounds,
+    TEXT_SCALE_PERCENT_RANGE, draw_item_bounds, instance_label_boxes, instance_label_info,
+    is_parameter_text, resolved_schematic_bounds,
 };
 pub use spatial::{Bvh2d, IndexedEntity, IndexedScene, WorldPinEntry, instance_world_bounds};
 pub use svg::render_svg;

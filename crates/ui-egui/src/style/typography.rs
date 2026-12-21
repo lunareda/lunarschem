@@ -209,6 +209,10 @@ pub struct TypographyConfig {
     /// Captions, form labels, badges, hints, legend chips and axis labels; `None` follows the base.
     #[serde(default)]
     pub label_size: Option<f32>,
+    /// Size of the text in schematics and symbols on the canvas, in percent of the size the
+    /// file gives it. Only how it is shown: files, netlists and exports are untouched.
+    #[serde(default = "default_canvas_text_percent")]
+    pub canvas_text_percent: u16,
     /// Bigger text and targets while the user is using fingers. Set every
     /// frame from the input, never saved.
     #[serde(skip)]
@@ -235,10 +239,20 @@ impl Default for TypographyConfig {
             header_size: None,
             sub_header_size: None,
             label_size: None,
+            canvas_text_percent: default_canvas_text_percent(),
             touch: false,
         }
     }
 }
+
+/// Schematic text is drawn half as large again by default: at the sizes symbols and PDKs give
+/// their labels, 100 % was hard to read at normal zoom.
+const fn default_canvas_text_percent() -> u16 {
+    150
+}
+
+/// Step of the canvas text size in the View menu and the Preferences slider.
+pub const CANVAS_TEXT_STEP: u16 = 10;
 
 fn role_size(raw: Option<f32>, range: (f32, f32)) -> Option<f32> {
     raw.filter(|v| v.is_finite())
@@ -268,8 +282,14 @@ impl TypographyConfig {
             header_size: role_size(self.header_size, HEADER_SIZE_RANGE),
             sub_header_size: role_size(self.sub_header_size, SUB_HEADER_SIZE_RANGE),
             label_size: role_size(self.label_size, LABEL_SIZE_RANGE),
+            canvas_text_percent: clamp_canvas_text(self.canvas_text_percent),
             touch: self.touch,
         }
+    }
+
+    /// Set the canvas text size in percent, held to the range the renderer allows.
+    pub fn set_canvas_text_percent(&mut self, percent: u16) {
+        self.canvas_text_percent = clamp_canvas_text(percent);
     }
 
     /// The base size in use: 12 pt while Compact is on.
@@ -515,6 +535,11 @@ pub fn muted_caption(text: impl Into<String>, theme: &UiTheme) -> RichText {
     RichText::new(text)
         .text_style(TextStyle::Small)
         .color(theme.text_muted)
+}
+
+fn clamp_canvas_text(percent: u16) -> u16 {
+    let range = ferroschem_render::TEXT_SCALE_PERCENT_RANGE;
+    percent.clamp(*range.start(), *range.end())
 }
 
 fn sanitize_font_size(raw: f32, min: f32, max: f32, default: f32) -> f32 {
