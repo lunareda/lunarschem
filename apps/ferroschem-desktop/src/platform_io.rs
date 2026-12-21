@@ -714,6 +714,10 @@ pub(crate) fn process_platform_requests_with_env(
                 assistant_host.agent_permission(&request_key, option_id.as_deref());
                 Ok(())
             }
+            PlatformRequest::AssistantAgentFormAnswer { request_key, reply } => {
+                assistant_host.agent_form_answer(&request_key, &reply);
+                Ok(())
+            }
             PlatformRequest::AssistantAgentStop => {
                 assistant_host.stop_agent();
                 Ok(())

@@ -123,6 +123,53 @@ fn a_look_up_adds_found_tools_and_says_what_it_found() -> TestResult {
     Ok(())
 }
 
+/// A runner saved from an earlier launch with no models (it asked for its
+/// key) used to leave the panel at "Add a model" until Detect was pressed in
+/// Preferences. The panel now looks once by itself and the models appear.
+#[test]
+fn a_runner_in_chat_with_no_models_looks_for_them_once() -> TestResult {
+    let mut app = FerroSchemUi::new();
+    app.set_show_ai_features(true);
+    let keyed = |models: &[&str]| LocalDetection {
+        runners: vec![runner("keyed", RunnerStatus::NeedsKey, models)],
+        assistants: Vec::new(),
+    };
+    app.assistant.settings.merge_detection(&keyed(&[]));
+    let provider = app
+        .assistant
+        .settings
+        .provider_mut("runner.keyed")
+        .ok_or("runner not added")?;
+    provider.show_in_chat = true;
+    app.assistant.settings.active = Some("runner.keyed".to_owned());
+    app.toggle_assistant_panel();
+    let ctx = egui::Context::default();
+    let detects = |app: &mut FerroSchemUi| -> Vec<u64> {
+        app.drain_platform_requests()
+            .iter()
+            .filter_map(|r| match r {
+                PlatformRequest::AssistantDetectLocal { request_id } => Some(*request_id),
+                _ => None,
+            })
+            .collect()
+    };
+    run_frame(&mut app, &ctx, input());
+    run_frame(&mut app, &ctx, input());
+    let asked = detects(&mut app);
+    assert_eq!(asked.len(), 1, "one look-up, not one per frame");
+
+    app.handle_local_detection(asked[0], Ok(keyed(&["coder-7b"])));
+    run_frame(&mut app, &ctx, input());
+    assert!(detects(&mut app).is_empty(), "once per launch");
+    let provider = app
+        .assistant
+        .settings
+        .active_provider()
+        .ok_or("no provider")?;
+    assert_eq!(provider.model, "coder-7b");
+    Ok(())
+}
+
 #[test]
 fn picking_a_provider_and_model_sets_up_the_chat() -> TestResult {
     let mut app = app_after_detect()?;

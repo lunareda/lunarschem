@@ -4,9 +4,13 @@
 //!
 //! Nothing is looked for until the user presses **Detect**, because in the
 //! browser a request to `127.0.0.1` can make the browser ask for permission.
+//! The one exception: a runner the user already added and picked for chat,
+//! whose model list is empty, is looked at once per launch when the chat
+//! panel shows it, so its models appear without a trip to Preferences.
 //! The look-up itself runs on the host ([`PlatformRequest::AssistantDetectLocal`]);
 //! this file only keeps the result and draws it.
 
+use ferroschem_assistant::AiProviderKind;
 use ferroschem_assistant::local::{AssistantFound, LocalDetection, RunnerState, RunnerStatus};
 
 use crate::app::FerroSchemUi;
@@ -19,6 +23,8 @@ pub struct LocalToolsUiState {
     pub(crate) pending_request_id: Option<u64>,
     pub detection: Option<LocalDetection>,
     pub error: Option<String>,
+    /// The chat panel already looked once for the active runner's models.
+    pub(crate) looked_for_models: bool,
 }
 
 impl FerroSchemUi {
@@ -34,6 +40,25 @@ impl FerroSchemUi {
         self.platform_requests
             .push(PlatformRequest::AssistantDetectLocal { request_id });
         Some(request_id)
+    }
+
+    /// When the active chat provider is a local runner with no models (an
+    /// empty list saved from an earlier launch, or one that asked for its key),
+    /// look for them once, as **Detect** would. Called by the chat panel.
+    pub fn ensure_runner_models_requested(&mut self) {
+        let local = &self.assistant.local;
+        if local.looked_for_models
+            || local.detection.is_some()
+            || local.pending_request_id.is_some()
+        {
+            return;
+        }
+        let empty_runner = self.assistant.settings.active_provider().is_some_and(|p| {
+            matches!(p.kind, AiProviderKind::LocalRunner { .. }) && p.model_choices().is_empty()
+        });
+        if empty_runner && self.detect_local_ai_tools().is_some() {
+            self.assistant.local.looked_for_models = true;
+        }
     }
 
     /// Deliver the result of an earlier [`PlatformRequest::AssistantDetectLocal`].

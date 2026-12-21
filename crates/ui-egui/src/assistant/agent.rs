@@ -23,6 +23,7 @@ use ferroschem_assistant::local::{AssistantFound, Runs};
 use crate::app::FerroSchemUi;
 use crate::app::tabs::PlatformRequest;
 use crate::app::types::ShellLayoutSnapshot;
+use crate::assistant::agent_form::{FormAsk, show_agent_form};
 use crate::assistant::bubbles::{
     BubbleStyle, answer_bubble, footer_button, tool_line, user_bubble,
 };
@@ -68,11 +69,17 @@ pub struct AgentSession {
     /// Questions waiting for an answer, oldest first. An assistant may ask
     /// more than one at a time; each is shown and answered in turn.
     pub permissions: VecDeque<PermissionAsk>,
+    /// Questions asked as a small form, oldest first, answered one at a time.
+    pub forms: VecDeque<FormAsk>,
     /// Why the session ended, once it has.
     pub ended: Option<String>,
     /// Lines dropped from the front to keep the transcript short, so a line's
     /// place in the whole conversation is `dropped` plus its index.
     pub dropped: usize,
+    /// The open document the assistant was last told about (see
+    /// [`FerroSchemUi::schematic_note`]); a prompt sent while another one is
+    /// open tells it again.
+    pub noted_document: Option<String>,
     /// The models the assistant offered in this session, with their names.
     /// Only the ids are saved (in the provider entry).
     pub models: Vec<AgentModel>,
@@ -98,7 +105,7 @@ impl AgentUiState {
 }
 
 impl AgentSession {
-    fn push(&mut self, line: AgentLine) {
+    pub(crate) fn push(&mut self, line: AgentLine) {
         if self.transcript.len() >= MAX_TRANSCRIPT_LINES {
             self.transcript.remove(0);
             self.dropped = self.dropped.saturating_add(1);
@@ -165,9 +172,20 @@ impl AgentSession {
                     });
                 }
             }
+            AcpEvent::FormRequested {
+                request_key,
+                message,
+                fields,
+            } => {
+                if !self.forms.iter().any(|f| f.request_key == request_key) {
+                    self.forms
+                        .push_back(FormAsk::new(request_key, message, fields));
+                }
+            }
             AcpEvent::TurnEnded { stop_reason } => {
                 self.turn_active = false;
                 self.permissions.clear();
+                self.forms.clear();
                 if stop_reason != "end_turn" {
                     self.push(AgentLine::Note(format!(
                         "Stopped: {}",
@@ -182,6 +200,7 @@ impl AgentSession {
             AcpEvent::Stopped(reason) => {
                 self.turn_active = false;
                 self.permissions.clear();
+                self.forms.clear();
                 self.ended = Some(reason);
             }
         }
@@ -235,6 +254,8 @@ impl FerroSchemUi {
             turn_active: false,
             transcript: Vec::new(),
             permissions: VecDeque::new(),
+            forms: VecDeque::new(),
+            noted_document: None,
             ended: None,
             dropped: 0,
             models: Vec::new(),
@@ -292,9 +313,13 @@ impl FerroSchemUi {
         true
     }
 
-    /// Send the composer's text to the open assistant session.
+    /// Send the composer's text to the open assistant session. The first
+    /// prompt, and the first after another document is opened, starts with a
+    /// short note on the open schematic (see [`Self::schematic_note`]); the
+    /// conversation shows only what the user typed.
     pub fn send_agent_prompt(&mut self) -> Result<(), String> {
         let text = self.assistant.prompt_draft.trim().to_owned();
+        let (document, note) = self.schematic_note();
         let Some(session) = self.assistant.agent.session.as_mut() else {
             return Err("no coding assistant is open".to_owned());
         };
@@ -309,19 +334,56 @@ impl FerroSchemUi {
         }
         session.push(AgentLine::You(text.clone()));
         session.turn_active = true;
+        let text = if session.noted_document.as_deref() == Some(document.as_str()) {
+            text
+        } else {
+            session.noted_document = Some(document);
+            format!("{note}\n\n{text}")
+        };
         self.assistant.prompt_draft.clear();
         self.platform_requests
             .push(PlatformRequest::AssistantAgentPrompt { text });
         Ok(())
     }
 
-    /// Stop the assistant's current answer (open permission questions are refused).
+    /// What a coding assistant is told about the open schematic, and a key
+    /// for that document. A coding assistant gets the user's words and
+    /// nothing else, so without this a question about "this circuit" may not
+    /// lead it to the FerroSchem tools (named `ferroschem` in its session),
+    /// which read the open schematic live, unsaved edits included.
+    #[must_use]
+    pub fn schematic_note(&self) -> (String, String) {
+        let active = self.tab_summaries().into_iter().find(|t| t.active);
+        let Some(tab) = active else {
+            return (
+                String::new(),
+                "[FerroSchem] No schematic is open in FerroSchem right now.".to_owned(),
+            );
+        };
+        let file = match (&tab.source_path, tab.dirty) {
+            (Some(path), false) => format!("saved as {path}"),
+            (Some(path), true) => format!("file {path}, with edits not saved yet"),
+            (None, _) => "not saved to a file yet".to_owned(),
+        };
+        let note = format!(
+            "[FerroSchem] The user has the schematic \"{}\" open in FerroSchem ({file}). \
+             \"This circuit\" or \"the schematic\" means that one. Read it and propose edits \
+             with the `ferroschem` tools: they see the open schematic as it is now, unsaved \
+             edits included. Its file on disk may be older or missing.",
+            tab.title
+        );
+        (format!("{}:{}", tab.id, tab.title), note)
+    }
+
+    /// Stop the assistant's current answer (open permission and form
+    /// questions are cancelled).
     pub fn cancel_agent_turn(&mut self) {
         if let Some(session) = self.assistant.agent.session.as_mut()
             && session.ended.is_none()
         {
             session.turn_active = false;
             session.permissions.clear();
+            session.forms.clear();
             self.platform_requests
                 .push(PlatformRequest::AssistantAgentCancel);
         }
@@ -493,6 +555,24 @@ pub(crate) fn show_agent_conversation(
                     }
                 });
             }
+            // An assistant's tool that asks the user a question with choices
+            // shows its question as a form (see `agent_form`). When the
+            // assistant cannot turn the question into one, or it is cancelled,
+            // it tells its model to go on without an answer and reports the
+            // tool as failed. Say that, rather than show a bare failure.
+            AgentLine::Tool { title, status, .. }
+                if status == "failed" && title.trim().eq_ignore_ascii_case("question") =>
+            {
+                ui.label(
+                    RichText::new(format!(
+                        "{} asked you a question that was not answered here. It carries \
+                         on without an answer; reply in the chat if it needs one.",
+                        session.name
+                    ))
+                    .small()
+                    .color(theme.info),
+                );
+            }
             AgentLine::Tool { title, status, .. } => {
                 let failed = status == "failed";
                 tool_line(
@@ -543,4 +623,5 @@ pub(crate) fn show_agent_conversation(
             layout.register("ai.agent.refuse");
         });
     }
+    show_agent_form(ui_state, ui, theme, layout);
 }

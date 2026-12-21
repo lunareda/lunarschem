@@ -2,6 +2,7 @@
 //! Assistant panel and review of proposed edits.
 
 pub mod agent;
+pub mod agent_form;
 pub(crate) mod bubbles;
 pub(crate) mod downloads;
 pub mod history;

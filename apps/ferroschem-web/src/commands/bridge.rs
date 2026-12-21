@@ -532,6 +532,7 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
             }
             PlatformRequest::AssistantAgentCancel
             | PlatformRequest::AssistantAgentPermission { .. }
+            | PlatformRequest::AssistantAgentFormAnswer { .. }
             | PlatformRequest::AssistantAgentStop => {}
             PlatformRequest::AssistantSecretLoad { slot } => {
                 match hosts.assistant.load_secret(&slot) {

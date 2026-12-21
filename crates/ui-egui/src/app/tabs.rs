@@ -104,6 +104,11 @@ pub enum PlatformRequest {
         request_key: String,
         option_id: Option<String>,
     },
+    /// Answer the coding assistant's form question (`elicitation/create`).
+    AssistantAgentFormAnswer {
+        request_key: String,
+        reply: ferroschem_assistant::acp::FormReply,
+    },
     /// End the coding assistant session and stop its process.
     AssistantAgentStop,
     /// Save, list, read or delete saved AI chats. The host answers a list with

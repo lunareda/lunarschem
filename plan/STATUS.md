@@ -12,6 +12,22 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **AI Assistant: New chat and assistant questions (2026-12-22):** New chat only cleared the
+  panel, so a coding assistant (OpenCode) kept its session, its memory of the old chat and
+  the folder of the schematic open at start. `clear_assistant_chat` now restarts an open
+  assistant in the current schematic's folder. FerroSchem now announces ACP form
+  elicitation and answers `elicitation/create` (mode `form`; `acp/forms.rs`), so a
+  question with choices (OpenCode's `question` tool) is shown under the conversation
+  (`assistant/agent_form.rs`: pick one or several, type, tick; Send answer / Skip; a stopped
+  turn cancels it). Forms with a field the panel cannot show are declined at once. Not yet
+  tried live with a model that asks a question. Also: a local runner picked for chat with
+  an empty saved model list (oMLX, which asks for its key) left the panel at "Add a model"
+  until Detect was pressed in Preferences; the panel now runs that look-up once per launch
+  by itself (`ensure_runner_models_requested`) and shows "Looking for models..." meanwhile.
+  And: a coding assistant got only the user's words, so "explain this circuit" did not lead
+  a small model to the `ferroschem` tools. The first prompt of a session, and the first after
+  another document is opened, now starts with a short note naming the open schematic and
+  those tools (`FerroSchemUi::schematic_note`); the conversation shows only the user's text.
 - **Schematic text size (2026-12-21, branch `feat/canvas-text-size`):** a view setting draws
   schematic and symbol text at 50-300 % of the size the file gives it; files, netlists and
   exports at 100 % are untouched. `SceneOptions::text_scale_percent` scales every text item

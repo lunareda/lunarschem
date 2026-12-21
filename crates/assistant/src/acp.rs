@@ -14,14 +14,20 @@
 //! assistant mode, so every document change waits in review-before-apply.
 //!
 //! The assistant brings its own models; the ones it offers, and switching
-//! between them, are read and built in [`models`].
+//! between them, are read and built in [`models`]. Questions it asks the user
+//! as a small form (`elicitation/create`) are read and answered in [`forms`].
 
 use std::collections::BTreeMap;
 
 use serde_json::{Map, Value, json};
 
+mod forms;
 mod models;
 
+pub use forms::{
+    FormField, FormFieldKind, FormOption, FormReply, FormValue, MAX_FORM_FIELDS, MAX_FORM_OPTIONS,
+    MAX_FORM_TEXT_CHARS,
+};
 pub use models::{AgentModel, MAX_MODELS};
 
 /// Protocol version FerroSchem speaks.
@@ -76,6 +82,13 @@ pub enum AcpEvent {
         title: String,
         choices: Vec<PermissionChoice>,
     },
+    /// The assistant asks the user a question as a small form. Answered with
+    /// [`AcpClient::answer_form`]; a stopped turn cancels it.
+    FormRequested {
+        request_key: String,
+        message: String,
+        fields: Vec<FormField>,
+    },
     TurnEnded {
         stop_reason: String,
     },
@@ -120,6 +133,7 @@ pub struct AcpClient {
     turn_active: bool,
     /// Open permission requests: key -> (request id, choices offered).
     permissions: BTreeMap<String, (Value, Vec<PermissionChoice>)>,
+    forms: forms::FormState,
     models: models::ModelState,
 }
 
@@ -136,6 +150,7 @@ impl AcpClient {
             queued_prompt: None,
             turn_active: false,
             permissions: BTreeMap::new(),
+            forms: forms::FormState::default(),
             models: models::ModelState::default(),
         }
     }
@@ -160,6 +175,7 @@ impl AcpClient {
                 "clientCapabilities": {
                     "fs": { "readTextFile": false, "writeTextFile": false },
                     "terminal": false,
+                    "elicitation": { "form": {} },
                 },
                 "clientInfo": {
                     "name": "ferroschem",
@@ -212,13 +228,15 @@ impl AcpClient {
     }
 
     /// Stop the current turn: a `session/cancel` notification, and a
-    /// "cancelled" answer to every open permission request, as the protocol asks.
+    /// "cancelled" answer to every open permission request and form, as the
+    /// protocol asks.
     pub fn cancel(&mut self) -> Vec<String> {
         self.queued_prompt = None;
         let mut out: Vec<String> = std::mem::take(&mut self.permissions)
             .into_values()
             .map(|(id, _)| response(&id, json!({ "outcome": { "outcome": "cancelled" } })))
             .collect();
+        out.extend(self.forms.cancel_all());
         if let (true, Some(session_id)) = (self.turn_active, &self.session_id) {
             out.push(line(&json!({
                 "jsonrpc": "2.0",
@@ -248,6 +266,12 @@ impl AcpClient {
         let reply = response(id, json!({ "outcome": outcome }));
         self.permissions.remove(request_key);
         Some(reply)
+    }
+
+    /// Answer the form `request_key`. Returns `None` for a form that is not
+    /// open or an answer that does not fit its fields.
+    pub fn answer_form(&mut self, request_key: &str, reply: &FormReply) -> Option<String> {
+        self.forms.answer(request_key, reply)
     }
 
     /// Handle one line from the assistant's standard output. Lines that are
@@ -353,15 +377,22 @@ impl AcpClient {
         step: &mut AcpStep,
     ) {
         let params = msg.get("params").unwrap_or(&Value::Null);
-        if method != "session/request_permission" || !self.is_our_session(params) {
-            // FerroSchem offers no files, terminals or other client methods.
-            step.send.push(line(&json!({
-                "jsonrpc": "2.0",
-                "id": id,
-                "error": { "code": METHOD_NOT_FOUND, "message": format!("FerroSchem does not offer `{}`", clip(method, MAX_LABEL_CHARS)) },
-            })));
-            return;
+        let form = params.get("mode").and_then(Value::as_str) == Some("form");
+        match method {
+            _ if !self.is_our_session(params) => {}
+            "session/request_permission" => return self.ask_permission(id, params, step),
+            "elicitation/create" if form => return self.forms.ask(id, params, step),
+            _ => {}
         }
+        // FerroSchem offers no files, terminals or other client methods.
+        step.send.push(line(&json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "error": { "code": METHOD_NOT_FOUND, "message": format!("FerroSchem does not offer `{}`", clip(method, MAX_LABEL_CHARS)) },
+        })));
+    }
+
+    fn ask_permission(&mut self, id: &Value, params: &Value, step: &mut AcpStep) {
         let title = params
             .pointer("/toolCall/title")
             .and_then(Value::as_str)

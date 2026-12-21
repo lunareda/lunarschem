@@ -288,14 +288,32 @@ impl FerroSchemUi {
     }
 
     /// Clear conversation messages while preserving BYOA endpoint configuration and proposals.
+    ///
+    /// A coding assistant keeps the whole conversation in its own session, so
+    /// clearing the panel's copy is not enough: an open one is started afresh,
+    /// in the folder of the schematic open now, so the new chat shares nothing
+    /// with the old one.
     pub fn clear_assistant_chat(&mut self) {
         self.assistant.session.clear();
-        if let Some(agent) = self.assistant.agent.session.as_mut() {
-            agent.transcript.clear();
-        }
         self.assistant.in_flight_request_id = None;
         self.assistant.last_error = None;
         self.assistant.status_note = None;
+        let running = self
+            .assistant
+            .agent
+            .session
+            .as_ref()
+            .filter(|s| s.ended.is_none())
+            .map(|s| s.assistant_id.clone());
+        if let Some(assistant_id) = running {
+            // Starting ends the old session and opens a new saved chat.
+            if self.start_coding_assistant(&assistant_id) {
+                return;
+            }
+            self.end_coding_assistant();
+        } else if let Some(agent) = self.assistant.agent.session.as_mut() {
+            agent.transcript.clear();
+        }
         self.start_new_saved_chat();
     }
 
@@ -567,6 +585,7 @@ fn panel_actions(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFram
 
 fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     ui_state.ensure_assistant_secret_requested();
+    ui_state.ensure_runner_models_requested();
     let theme = frame.theme;
     // Bottom up, so the composer always keeps its place and the rest gets what
     // height is left.
@@ -699,6 +718,15 @@ fn show_picker_row(
             return;
         }
         let choices = provider.model_choices();
+        if choices.is_empty() && ui_state.assistant.local.pending_request_id.is_some() {
+            let note = ui.label(
+                RichText::new("Looking for models...")
+                    .small()
+                    .color(theme.text_muted),
+            );
+            layout.register_rect("ai.chat.model", note.rect);
+            return;
+        }
         if choices.is_empty() {
             let add = ui.button("Add a model");
             layout.register_rect("ai.chat.model", add.rect);

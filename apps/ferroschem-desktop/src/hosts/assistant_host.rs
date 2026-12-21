@@ -14,7 +14,7 @@ use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::thread;
 use std::time::Duration;
 
-use ferroschem_assistant::acp::AcpEvent;
+use ferroschem_assistant::acp::{AcpEvent, FormReply};
 use ferroschem_assistant::local::LocalDetection;
 use ferroschem_assistant::{
     AssistantError, ChatTransport, HttpRequest, HttpResponse, SecretStore, SecretString,
@@ -385,6 +385,12 @@ impl DesktopAssistantHost {
     pub(crate) fn agent_permission(&mut self, request_key: &str, option_id: Option<&str>) {
         if let Some(agent) = self.agent.as_mut() {
             agent.answer_permission(request_key, option_id);
+        }
+    }
+
+    pub(crate) fn agent_form_answer(&mut self, request_key: &str, reply: &FormReply) {
+        if let Some(agent) = self.agent.as_mut() {
+            agent.answer_form(request_key, reply);
         }
     }
 

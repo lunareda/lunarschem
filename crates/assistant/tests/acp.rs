@@ -2,7 +2,9 @@
 //! Tests for `ferroschem_assistant::acp`: a whole session played as lines,
 //! the way an assistant process would send them.
 
-use ferroschem_assistant::acp::{AcpClient, AcpEvent, AgentMcpServer, AgentModel};
+use ferroschem_assistant::acp::{
+    AcpClient, AcpEvent, AgentMcpServer, AgentModel, FormFieldKind, FormReply, FormValue,
+};
 use serde_json::{Value, json};
 
 fn parse(line: &str) -> Result<Value, serde_json::Error> {
@@ -15,6 +17,10 @@ fn open_session(client: &mut AcpClient) -> Result<(), Box<dyn std::error::Error>
     assert_eq!(
         init["params"]["clientCapabilities"]["terminal"],
         json!(false)
+    );
+    assert_eq!(
+        init["params"]["clientCapabilities"]["elicitation"]["form"],
+        json!({})
     );
     let step = client.handle_line(r#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}"#);
     let new_session = parse(step.send.first().ok_or("no session/new")?)?;
@@ -122,6 +128,75 @@ fn permission_requests_offer_only_once_choices_and_cancel_answers_them()
     assert_eq!(sent[0]["result"]["outcome"]["outcome"], json!("cancelled"));
     assert_eq!(sent[1]["method"], json!("session/cancel"));
     assert_eq!(client.answer_permission(request_key, Some("yes")), None);
+    Ok(())
+}
+
+/// A question with choices, as OpenCode's `question` tool sends it: one pick
+/// plus an optional typed answer. Answers must fit the fields, a form with a
+/// field the panel cannot show is declined, and stopping the turn cancels.
+#[test]
+fn form_questions_are_offered_checked_and_answered() -> Result<(), Box<dyn std::error::Error>> {
+    let mut client = client();
+    open_session(&mut client)?;
+    let _ = client.prompt("Explain what this circuit does")?;
+    let ask = r#"{"jsonrpc":"2.0","id":11,"method":"elicitation/create","params":{"sessionId":"s1","mode":"form","toolCallId":"t3","message":"Questions","requestedSchema":{"type":"object","properties":{"q0":{"type":"string","title":"Circuit","description":"Which circuit?","oneOf":[{"const":"RC low-pass","title":"RC low-pass","description":"The open schematic"},{"const":"LDO","title":"LDO"}]},"q0_custom":{"type":"string","title":"Circuit (other)","description":"Type your own answer"}},"required":[]}}}"#;
+    let step = client.handle_line(ask);
+    let Some(AcpEvent::FormRequested {
+        request_key,
+        message,
+        fields,
+    }) = step.events.first()
+    else {
+        return Err("no form".into());
+    };
+    assert_eq!(message, "Questions");
+    assert_eq!(fields.len(), 2);
+    assert!(matches!(
+        &fields[0].kind,
+        FormFieldKind::Choice { options, multiple: false } if options.len() == 2
+    ));
+    assert_eq!(fields[1].kind, FormFieldKind::Text);
+
+    // A choice that was not offered is refused and the form stays open.
+    let wrong = FormReply::Accept(vec![(
+        "q0".to_owned(),
+        FormValue::Picked(vec!["Bandgap".to_owned()]),
+    )]);
+    assert_eq!(client.answer_form(request_key, &wrong), None);
+    let right = FormReply::Accept(vec![(
+        "q0".to_owned(),
+        FormValue::Picked(vec!["RC low-pass".to_owned()]),
+    )]);
+    let sent = parse(&client.answer_form(request_key, &right).ok_or("not sent")?)?;
+    assert_eq!(sent["id"], json!(11));
+    assert_eq!(
+        sent["result"],
+        json!({ "action": "accept", "content": { "q0": "RC low-pass" } })
+    );
+    assert_eq!(
+        client.answer_form(request_key, &right),
+        None,
+        "answered once"
+    );
+
+    // A field the panel cannot show: declined at once, nothing to show.
+    let odd = r#"{"jsonrpc":"2.0","id":12,"method":"elicitation/create","params":{"sessionId":"s1","mode":"form","message":"Upload","requestedSchema":{"type":"object","properties":{"f":{"type":"object"}}}}}"#;
+    let step = client.handle_line(odd);
+    assert!(step.events.is_empty());
+    let reply = parse(step.send.first().ok_or("no reply")?)?;
+    assert_eq!(reply["result"]["action"], json!("decline"));
+
+    // Stopping the turn cancels a form still open.
+    let _ = client.handle_line(&ask.replace(r#""id":11"#, r#""id":13"#));
+    let sent: Vec<Value> = client
+        .cancel()
+        .iter()
+        .map(|l| parse(l))
+        .collect::<Result<_, _>>()?;
+    assert!(
+        sent.iter()
+            .any(|m| m["id"] == json!(13) && m["result"]["action"] == json!("cancel"))
+    );
     Ok(())
 }
 

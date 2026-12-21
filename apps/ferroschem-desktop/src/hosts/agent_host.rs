@@ -16,7 +16,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
-use ferroschem_assistant::acp::{AcpClient, AcpEvent, AgentMcpServer};
+use ferroschem_assistant::acp::{AcpClient, AcpEvent, AgentMcpServer, FormReply};
 use ferroschem_assistant::local::LocalCatalog;
 use ferroschem_mcp::server::{LineRead, read_bounded_line};
 
@@ -145,6 +145,12 @@ impl AgentProcess {
 
     pub(crate) fn answer_permission(&mut self, request_key: &str, option_id: Option<&str>) {
         if let Some(line) = self.client.answer_permission(request_key, option_id) {
+            self.send(line);
+        }
+    }
+
+    pub(crate) fn answer_form(&mut self, request_key: &str, reply: &FormReply) {
+        if let Some(line) = self.client.answer_form(request_key, reply) {
             self.send(line);
         }
     }

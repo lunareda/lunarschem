@@ -4,7 +4,10 @@
 //! up; the real list lives in the assistant crate's data file.
 
 use egui::{Pos2, RawInput, Rect};
-use ferroschem_assistant::acp::{AcpEvent, AgentModel, PermissionChoice};
+use ferroschem_assistant::acp::{
+    AcpEvent, AgentModel, FormField, FormFieldKind, FormOption, FormReply, FormValue,
+    PermissionChoice,
+};
 use ferroschem_assistant::local::{AssistantFound, AssistantState, LocalDetection, Runs};
 use ferroschem_ui_egui::assistant::agent::AgentLine;
 use ferroschem_ui_egui::{FerroSchemUi, PlatformRequest};
@@ -64,6 +67,45 @@ fn start_asks_the_host_and_refuses_what_was_not_found() -> TestResult {
     Ok(())
 }
 
+/// New chat with an assistant open must not keep talking to the old session,
+/// which remembers the old conversation, nor keep the old schematic's folder.
+#[test]
+fn new_chat_starts_a_fresh_assistant_session_in_the_current_folder() -> TestResult {
+    let mut app = app_with_found_assistant()?;
+    app.source_path = Some("/work/ldo/top.fsch".to_owned());
+    assert!(app.start_coding_assistant("helper"));
+    app.handle_agent_events(vec![
+        AcpEvent::SessionReady,
+        AcpEvent::AgentText("An LDO regulator.".to_owned()),
+    ]);
+    app.drain_platform_requests();
+
+    // The workspace is closed and an untitled schematic is open now.
+    app.source_path = None;
+    app.clear_assistant_chat();
+    let requests = app.drain_platform_requests();
+    let stop = requests
+        .iter()
+        .position(|r| matches!(r, PlatformRequest::AssistantAgentStop));
+    let start = requests.iter().position(|r| {
+        matches!(
+            r,
+            PlatformRequest::AssistantAgentStart { assistant_id, working_dir }
+                if assistant_id == "helper" && working_dir.is_none()
+        )
+    });
+    assert!(matches!((stop, start), (Some(s), Some(t)) if s < t));
+    let session = app.assistant.agent.session.as_ref().ok_or("no session")?;
+    assert!(!session.ready);
+    assert!(
+        !session
+            .transcript
+            .iter()
+            .any(|l| matches!(l, AgentLine::Agent(_)))
+    );
+    Ok(())
+}
+
 #[test]
 fn prompt_and_answer_build_the_conversation() -> TestResult {
     let mut app = app_with_found_assistant()?;
@@ -75,11 +117,25 @@ fn prompt_and_answer_build_the_conversation() -> TestResult {
     app.send_agent_prompt()?;
     assert!(app.assistant.agent.turn_active());
     assert!(app.send_agent_prompt().is_err(), "one turn at a time");
-    let requests = app.drain_platform_requests();
-    assert!(requests.iter().any(|r| matches!(
-        r,
-        PlatformRequest::AssistantAgentPrompt { text } if text == "Label the output net"
-    )));
+    // The first prompt tells the assistant which schematic is open, so "this
+    // circuit" leads it to the FerroSchem tools; the conversation shows only
+    // what the user typed.
+    let sent = |app: &mut FerroSchemUi| -> Vec<String> {
+        app.drain_platform_requests()
+            .into_iter()
+            .filter_map(|r| match r {
+                PlatformRequest::AssistantAgentPrompt { text } => Some(text),
+                _ => None,
+            })
+            .collect()
+    };
+    let first = sent(&mut app);
+    assert!(matches!(
+        first.as_slice(),
+        [text] if text.starts_with("[FerroSchem]")
+            && text.contains("`ferroschem` tools")
+            && text.ends_with("\n\nLabel the output net")
+    ));
 
     app.handle_agent_events(vec![
         AcpEvent::AgentText("Adding ".to_owned()),
@@ -102,12 +158,22 @@ fn prompt_and_answer_build_the_conversation() -> TestResult {
     assert!(
         session
             .transcript
+            .contains(&AgentLine::You("Label the output net".to_owned()))
+    );
+    assert!(
+        session
+            .transcript
             .contains(&AgentLine::Agent("Adding a label.".to_owned()))
     );
     assert!(session.transcript.iter().any(|l| matches!(
         l,
         AgentLine::Tool { id, status, .. } if id == "t1" && status == "completed"
     )));
+
+    // The same schematic is not described again.
+    app.assistant.prompt_draft = "Now check it".to_owned();
+    app.send_agent_prompt()?;
+    assert_eq!(sent(&mut app), ["Now check it"]);
     Ok(())
 }
 
@@ -234,6 +300,88 @@ fn questions_asked_together_are_each_answered_in_order() -> TestResult {
     Ok(())
 }
 
+/// A question with choices waits under the conversation; a required pick
+/// must be made before the answer goes to the host, and Skip declines.
+#[test]
+fn form_questions_are_answered_or_skipped_one_at_a_time() -> TestResult {
+    let mut app = app_with_found_assistant()?;
+    assert!(app.start_coding_assistant("helper"));
+    app.handle_agent_events(vec![AcpEvent::SessionReady]);
+    app.drain_platform_requests();
+    let field = FormField {
+        key: "q0".to_owned(),
+        title: "Analysis".to_owned(),
+        description: String::new(),
+        required: true,
+        kind: FormFieldKind::Choice {
+            options: vec![
+                FormOption {
+                    value: "ac".to_owned(),
+                    label: "AC sweep".to_owned(),
+                    description: String::new(),
+                },
+                FormOption {
+                    value: "tran".to_owned(),
+                    label: "Transient".to_owned(),
+                    description: String::new(),
+                },
+            ],
+            multiple: false,
+        },
+    };
+    let ask = |key: &str| AcpEvent::FormRequested {
+        request_key: key.to_owned(),
+        message: "Which analysis?".to_owned(),
+        fields: vec![field.clone()],
+    };
+    app.handle_agent_events(vec![ask("f1"), ask("f2"), ask("f1")]);
+    let session = app.assistant.agent.session.as_ref().ok_or("no session")?;
+    assert_eq!(session.forms.len(), 2, "the same question is kept once");
+
+    // Nothing picked yet: refused, and the question stays.
+    assert!(app.answer_agent_form(true).is_err());
+    assert!(app.drain_platform_requests().is_empty());
+    let session = app.assistant.agent.session.as_mut().ok_or("no session")?;
+    let form = session.forms.front_mut().ok_or("no form")?;
+    form.drafts[0].picked = vec!["ac".to_owned()];
+    app.answer_agent_form(true)?;
+    app.answer_agent_form(false)?;
+    let requests = app.drain_platform_requests();
+    let replies: Vec<(&str, &FormReply)> = requests
+        .iter()
+        .filter_map(|r| match r {
+            PlatformRequest::AssistantAgentFormAnswer { request_key, reply } => {
+                Some((request_key.as_str(), reply))
+            }
+            _ => None,
+        })
+        .collect();
+    let picked = FormReply::Accept(vec![(
+        "q0".to_owned(),
+        FormValue::Picked(vec!["ac".to_owned()]),
+    )]);
+    assert_eq!(replies, [("f1", &picked), ("f2", &FormReply::Decline)]);
+    let session = app.assistant.agent.session.as_ref().ok_or("no session")?;
+    assert!(session.forms.is_empty());
+    assert!(
+        session
+            .transcript
+            .iter()
+            .any(|l| matches!(l, AgentLine::Note(n) if n.contains("AC sweep")))
+    );
+
+    // A turn that ends drops a question left open.
+    app.handle_agent_events(vec![
+        ask("f3"),
+        AcpEvent::TurnEnded {
+            stop_reason: "end_turn".to_owned(),
+        },
+    ]);
+    let session = app.assistant.agent.session.as_ref().ok_or("no session")?;
+    assert!(session.forms.is_empty());
+    Ok(())
+}
+
 #[test]
 fn the_panel_draws_the_conversation_and_the_start_button() -> TestResult {
     let mut app = app_with_found_assistant()?;
@@ -247,10 +395,31 @@ fn the_panel_draws_the_conversation_and_the_start_button() -> TestResult {
     assert!(app.assistant.agent.session.is_none());
 
     assert!(app.start_coding_assistant("helper"));
+    // A question waiting for an answer is drawn with its controls.
     app.handle_agent_events(vec![
         AcpEvent::SessionReady,
-        AcpEvent::Stopped("The assistant stopped (exit status: 1)".to_owned()),
+        AcpEvent::FormRequested {
+            request_key: "f1".to_owned(),
+            message: "Which analysis?".to_owned(),
+            fields: vec![FormField {
+                key: "q0".to_owned(),
+                title: "Analysis".to_owned(),
+                description: String::new(),
+                required: false,
+                kind: FormFieldKind::Text,
+            }],
+        },
     ]);
+    let _ = ctx.run(input.clone(), |ctx| app.ui(ctx));
+    assert!(
+        app.last_layout
+            .registered_controls
+            .contains("ai.agent.form.send")
+    );
+
+    app.handle_agent_events(vec![AcpEvent::Stopped(
+        "The assistant stopped (exit status: 1)".to_owned(),
+    )]);
     let _ = ctx.run(input, |ctx| app.ui(ctx));
     let session = app.assistant.agent.session.as_ref().ok_or("no session")?;
     assert!(session.ended.is_some());
