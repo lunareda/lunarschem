@@ -20,6 +20,12 @@
   which the native run sets with `SPICE_SCRIPTS` for an ngspice moved after its build. Tried on
   macOS with a moved copy and an XSPICE deck; the installers themselves are proven in the public
   rehearsal run.
+- **Waveforms stay fresh in the hierarchy (2026-12-21):** descending into a subcircuit after a
+  run no longer marks the results Stale. `Session::is_sim_stale` compares a mark of the run
+  (`SimMark` in `documents/sheet.rs`: document generation, hierarchy path, the history entry of
+  every open sheet) instead of the shown sheet alone: results stay fresh while the sheets open
+  for the run stand where they stood and every sheet opened since is unedited. A child left
+  with edits now makes them stale after ascending, which the old check missed.
 - **Pre-public cleanup, item E (2026-12-20):** `HISTORY.md` written once from the private history
   (git log, status, ADRs and the learning handbook) and frozen; the handbook (`docs/`),
   `plan/archive/`, the internal QA hand-over prompts and the dated QA and audit reports removed; `AGENTS.md` is the one agent

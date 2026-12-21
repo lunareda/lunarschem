@@ -154,6 +154,8 @@ pub struct Session {
     unsaved_sheets: BTreeSet<String>,
     /// The entry at which the shown child sheet matched its file.
     sheet_saved: Option<history::EntryId>,
+    /// How many times a child sheet was left with edits, for [`Session::is_sim_stale`].
+    child_sheet_edits: u64,
     revision: u64,
     document_revision: u64,
     document_generation: u64,
@@ -171,7 +173,8 @@ pub struct Session {
     sim_last_log: Option<String>,
     sim_last_raw_bytes: Option<Vec<u8>>,
     sim_document_revision: Option<u64>,
-    sim_entry_id: Option<(u64, String, EntryId)>,
+    /// Where the loaded results were made, so that moving through the hierarchy keeps them.
+    sim_mark: Option<sheet::SimMark>,
     /// The loaded results are still arriving (`sim_live.rs`).
     sim_live: bool,
     sim_backend: Option<Box<dyn SimBackend>>,
@@ -240,6 +243,7 @@ impl Default for Session {
             history: History::new(initial_entry),
             hierarchy_stack: Vec::new(),
             unsaved_sheets: BTreeSet::new(),
+            child_sheet_edits: 0,
             sheet_saved: None,
             revision: 0,
             document_revision: 0,
@@ -257,7 +261,7 @@ impl Default for Session {
             sim_last_log: None,
             sim_last_raw_bytes: None,
             sim_document_revision: None,
-            sim_entry_id: None,
+            sim_mark: None,
             sim_live: false,
             sim_backend: None,
             script_runtime: ferroschem_script::ScriptRuntime::new(),
@@ -681,6 +685,9 @@ impl Session {
     }
 
     /// Return `true` when a simulation dataset is loaded and the document was edited afterwards.
+    /// Moving down into a subcircuit and back up is not an edit: the results stay fresh while
+    /// every sheet open for the run still stands where it stood and every sheet opened since
+    /// is unedited.
     #[must_use]
     pub fn is_sim_stale(&self) -> bool {
         if self.sim_dataset.is_none() {
@@ -689,22 +696,14 @@ impl Session {
         if self.sim_document_revision == Some(self.document_revision) {
             return false;
         }
-        if let Some((doc_gen, path, entry_id)) = &self.sim_entry_id
-            && *doc_gen == self.document_generation
-            && *path == self.hier_path()
-            && self.history.current_id() == Some(*entry_id)
-        {
-            return false;
-        }
-        true
+        self.sim_mark
+            .as_ref()
+            .is_none_or(|mark| !self.matches_sim_mark(mark))
     }
 
     pub(crate) fn mark_sim_fresh(&mut self) {
         self.sim_document_revision = Some(self.document_revision());
-        self.sim_entry_id = self
-            .history
-            .current_id()
-            .map(|id| (self.document_generation, self.hier_path(), id));
+        self.sim_mark = Some(self.current_sim_mark());
     }
 
     pub(crate) const fn bump_revision(&mut self) {
