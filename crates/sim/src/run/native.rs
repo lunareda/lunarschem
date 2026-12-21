@@ -20,6 +20,7 @@ use crate::config::validate_deck_safety;
 use crate::cosim::{
     DIGITAL_VCD_FILE, MAX_DIGITAL_VCD_BYTES, validate_cosim_models, with_digital_capture,
 };
+use crate::measure::with_measure_capture;
 use crate::raw::MAX_RAW_BYTES;
 use crate::run::launch::retry_busy;
 use crate::spiceinit::sanitize_spiceinit;
@@ -173,7 +174,15 @@ impl SimBackend for NativeNgspiceBackend {
             &vcd_path.to_string_lossy(),
             &raw_path.to_string_lossy(),
         )?;
-        let deck_text = captured.as_deref().unwrap_or(&request.deck);
+        // A deck's own `.meas` results are skipped when `-r` names the raw file.
+        let measured = match &captured {
+            Some(_) => None,
+            None => with_measure_capture(&request.deck, &raw_path.to_string_lossy())?,
+        };
+        let deck_text = captured
+            .as_deref()
+            .or(measured.as_deref())
+            .unwrap_or(&request.deck);
         fs::write(&deck_path, deck_text.as_bytes())
             .map_err(|e| SimError::ExecutionFailed(format!("failed to write temp deck: {e}")))?;
 
@@ -233,8 +242,9 @@ impl SimBackend for NativeNgspiceBackend {
         }
 
         cmd.arg("-b");
-        // A captured deck writes its raw file itself (see `with_digital_capture`).
-        if captured.is_none() {
+        // A captured or measured deck writes its raw file itself (see `with_digital_capture`
+        // and `with_measure_capture`).
+        if captured.is_none() && measured.is_none() {
             cmd.arg("-r").arg(&raw_path);
         }
         cmd.arg(&deck_path)

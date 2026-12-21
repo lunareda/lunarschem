@@ -8,6 +8,7 @@ use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
 use ferroschem_engine::{NativeLibraryProvider, Session, base64};
+use ferroschem_sim::measure::parse_meas_results;
 use ferroschem_sim::{
     AcConfig, AcSweepKind, AnalysisConfig, AnalysisMode, CornerSpec, DcConfig, MAX_DECK_BYTES,
     NativeNgspiceBackend, RawLoadOptions, SimBackend, SimRequest, TranConfig, validate_corners,
@@ -536,6 +537,7 @@ pub(crate) fn run_and_measure(
                 "simulator_version": sim_out.simulator_version,
                 "duration_ms": sim_out.duration_ms,
                 "exit_code": sim_out.exit_code,
+                "meas": parse_meas_results(&sim_out.log),
                 "analysis_summary": prepared.get("analysis_summary"),
                 "diagnostics": prepared.get("diagnostics"),
                 "plots": loaded.get("plots"),
@@ -550,12 +552,61 @@ pub(crate) fn run_and_measure(
         if has_multi && let Some(obj) = meas_params.as_object_mut() {
             obj.insert("all_corners".to_owned(), json!(true));
         }
-        let meas = session
-            .execute("sim.measure", &meas_params)
-            .map_err(|e| e.to_string())?;
+        // A name that is no waveform may be one of the deck's own `.meas` results.
+        let meas = match session.execute("sim.measure", &meas_params) {
+            Ok(meas) => meas,
+            Err(err) => deck_meas_result(run_meta.as_ref(), sig_name).ok_or_else(|| {
+                format!("{err} (and the schematic has no `.meas` result named `{sig_name}`)")
+            })?,
+        };
         measure_results.push(meas);
     }
     Ok((session, run_meta, measure_results))
+}
+
+/// The deck's own `.meas` result `name`, at each corner the run had, shaped like a
+/// `sim.measure` answer whose minimum and maximum are the one value. A measurement that
+/// failed has no value, so a limit on it fails.
+fn deck_meas_result(run_meta: Option<&Value>, name: &str) -> Option<Value> {
+    let meta = run_meta?;
+    let key = name.to_ascii_lowercase();
+    let entry = |value: &Value| json!({ "value": value, "stats": value.as_f64().map(|v| json!({ "min": v, "max": v })) });
+    if let Some(corners) = meta.get("corners").and_then(Value::as_array) {
+        let rows: Vec<Value> = corners
+            .iter()
+            .filter_map(|c| {
+                let value = c.get("meas")?.get(&key)?;
+                let mut row = entry(value);
+                if let Some(obj) = row.as_object_mut() {
+                    obj.insert(
+                        "corner".to_owned(),
+                        c.get("corner").cloned().unwrap_or_default(),
+                    );
+                }
+                Some(row)
+            })
+            .collect();
+        let first = rows.first()?.clone();
+        let mut out = json!({ "signal": name, "source": "meas", "corners": rows });
+        if let (Some(obj), Some(first)) = (out.as_object_mut(), first.as_object()) {
+            obj.insert(
+                "value".to_owned(),
+                first.get("value").cloned().unwrap_or_default(),
+            );
+            obj.insert(
+                "stats".to_owned(),
+                first.get("stats").cloned().unwrap_or_default(),
+            );
+        }
+        return Some(out);
+    }
+    let value = meta.get("meas")?.get(&key)?;
+    let mut out = entry(value);
+    if let Some(obj) = out.as_object_mut() {
+        obj.insert("signal".to_owned(), json!(name));
+        obj.insert("source".to_owned(), json!("meas"));
+    }
+    Some(out)
 }
 
 fn write_sim_outputs(
@@ -577,9 +628,17 @@ fn write_sim_outputs(
     let plot_info = if let Some(plot_path) = &parsed.plot_out {
         let fmt = infer_render_format(plot_path);
         let (plot_sel, compat_plots) = choose_default_plot_with_compat(session);
+        // A deck's `.meas` result is one number, not a waveform to draw.
+        let measured_waves: Vec<String> = parsed
+            .measures
+            .iter()
+            .zip(&measure_results)
+            .filter(|(_, m)| m.get("source").and_then(Value::as_str) != Some("meas"))
+            .map(|(name, _)| name.clone())
+            .collect();
         let plot_signals: &[String] =
-            if parsed.plot_signals.is_empty() && !parsed.measures.is_empty() {
-                &parsed.measures
+            if parsed.plot_signals.is_empty() && !measured_waves.is_empty() {
+                &measured_waves
             } else {
                 &parsed.plot_signals
             };
@@ -909,6 +968,7 @@ fn run_corners_and_write_outputs(
 
             let mut report = json!({
                 "corner": corner_name,
+                "meas": parse_meas_results(&sim_out.log),
                 "duration_ms": sim_out.duration_ms,
                 "plots": corner_plots,
                 "simulator_version": sim_out.simulator_version,

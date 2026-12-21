@@ -177,6 +177,8 @@ impl Session {
 
     /// `doc.subcircuit_refs`: what the hierarchy refers to but the session
     /// does not have, `{ symbols: [name], schematics: [[candidate name]] }`.
+    /// A symbol only a built-in answers is listed, so a file of that name is
+    /// still looked for.
     /// Each inner list holds the names one missing sheet may have, in the
     /// order they are tried. Looks at the top sheet, the sheet shown and every
     /// sheet in the project library.
@@ -201,7 +203,11 @@ impl Session {
                 if inst.symbol.is_empty() || ferroschem_core::is_generator_ref(&inst.symbol) {
                     continue;
                 }
-                if resolver.resolve_symbol(&inst.symbol).is_none() {
+                // A built-in of the same name does not count: a symbol file beside the
+                // design or in its library folders wins over it, as on the top sheet.
+                if self.library.resolve_symbol(&inst.symbol).is_none()
+                    && self.external_symbols.resolve_symbol(&inst.symbol).is_none()
+                {
                     symbols.insert(inst.symbol.clone());
                 }
                 let candidates = self.subcircuit_candidates(&inst.symbol, &inst.props);

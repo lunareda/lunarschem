@@ -5,7 +5,7 @@
 //! edit was kept in the library and not saved to a file, until the host writes
 //! the child sheet to its own file.
 
-use ferroschem_core::{Point, Properties, Wire};
+use ferroschem_core::{Point, Properties, SymbolResolver, Wire};
 use serde_json::{Value, json};
 
 use crate::{EngineError, Session};
@@ -187,5 +187,49 @@ fn subcircuit_refs_name_the_sheets_and_symbols_the_session_lacks() -> TestResult
         refs.get("schematics"),
         Some(&json!([["inner.sch", "inner.fsch"]]))
     );
+    Ok(())
+}
+
+#[test]
+fn subcircuit_refs_name_a_symbol_that_only_a_built_in_answers() -> TestResult {
+    // `nand2.fsym` matches the built-in digital gate by name; the host still has to look for a
+    // file of that name, or a child sheet's own `nand2` is drawn and netlisted as the gate.
+    let mut s = Session::new();
+    s.execute(
+        "doc.load",
+        &json!({
+            "name": "top.sch",
+            "text": "v {xschem version=3.4.8}\nC {subcell.sym} 100 100 0 0 {name=x1}\n",
+        }),
+    )?;
+    s.execute(
+        "lib.register_schematic",
+        &json!({ "name": "subcell.sch", "text": "v {xschem version=3.4.8}\nC {nand2.sym} 0 0 0 0 {name=x2}\n" }),
+    )?;
+    let refs = s.execute("doc.subcircuit_refs", &Value::Null)?;
+    let symbols = refs
+        .get("symbols")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    assert!(symbols.contains(&json!("nand2.sym")), "{refs}");
+
+    s.execute(
+        "lib.register_symbol",
+        &json!({
+            "name": "nand2.sym",
+            "text": "v {xschem version=3.4.8 file_version=1.2}\nK {type=subcircuit\nformat=\"@name @pinlist @symname\"}\nB 5 -42.5 -2.5 -37.5 2.5 {name=VDD dir=inout}\n",
+        }),
+    )?;
+    let refs = s.execute("doc.subcircuit_refs", &Value::Null)?;
+    let symbols = refs
+        .get("symbols")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    assert!(!symbols.contains(&json!("nand2.sym")), "loaded now: {refs}");
+    let resolver = s.resolver();
+    let sym = resolver.resolve_symbol("nand2.sym").ok_or("unresolved")?;
+    assert_eq!(sym.props.get("type"), Some("subcircuit"));
     Ok(())
 }
