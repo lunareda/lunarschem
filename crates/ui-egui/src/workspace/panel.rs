@@ -69,6 +69,28 @@ fn show_workspace_panel_body(
         }
     }
 
+    // The filter and tools stay put; the tree below them scrolls. The panel is
+    // not a side card, so nothing around its body scrolls it.
+    ui.add_space(4.0);
+    egui::ScrollArea::vertical()
+        .id_salt("workspace_explorer_scroll")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            show_workspace_contents(ui_state, ui, theme, layout, &root, readonly);
+        });
+}
+
+/// Everything below the tools: search results, the folder trees and the
+/// Problems and Testbenches sections.
+fn show_workspace_contents(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut egui::Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+    root: &str,
+    readonly: bool,
+) {
+    let root = root.to_owned();
     if let Some(note) = &ui_state.workspace_ui.last_status_note {
         ui.add_space(2.0);
         ui.label(muted_caption(note, theme));
@@ -76,7 +98,7 @@ fn show_workspace_panel_body(
 
     show_search_hits(ui_state, ui, theme, layout, &root);
 
-    ui.add_space(6.0);
+    ui.add_space(2.0);
     let filter = ui_state.workspace_ui.filter.to_lowercase();
     let primary_name = ui_state
         .workspace_name()

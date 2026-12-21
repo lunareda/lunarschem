@@ -7,10 +7,12 @@
 //! as "activate", scrolls the selection into view, and gives every row a
 //! leading slot (a star, a dot), a badge and a trailing caption.
 
+use egui::text::{LayoutJob, TextWrapping};
 use egui::{
-    Align, Align2, CornerRadius, CursorIcon, Key, Response, Sense, TextStyle, Ui, Vec2, WidgetInfo,
-    WidgetType,
+    Align, Align2, Color32, CornerRadius, CursorIcon, FontId, Galley, Key, Response, Sense,
+    TextStyle, Ui, Vec2, WidgetInfo, WidgetType,
 };
+use std::sync::Arc;
 
 use crate::style::icons::{IconId, paint_icon};
 use crate::style::theme::UiTheme;
@@ -270,25 +272,85 @@ fn paint_row(ui: &mut Ui, row: &ListRow<'_>, selected: bool, theme: &UiTheme) ->
             }
             label_x += side + 6.0;
         }
-        painter.text(
-            rect.left_center() + Vec2::new(label_x, 0.0),
-            Align2::LEFT_CENTER,
-            row.label,
-            font.clone(),
+        let room = (rect.width() - label_x - ROW_PAD).max(0.0);
+        let small = TextStyle::Small.resolve(ui.style());
+        let widths = RowWidths::fit(
+            room,
+            single_line(ui, row.label, font.clone(), text_color, f32::INFINITY)
+                .size()
+                .x,
+            row.trailing.map(|t| {
+                single_line(ui, t, small.clone(), theme.text_muted, f32::INFINITY)
+                    .size()
+                    .x
+            }),
+        );
+        let label = single_line(ui, row.label, font, text_color, widths.label);
+        painter.galley(
+            egui::pos2(
+                rect.left() + label_x,
+                rect.center().y - label.size().y / 2.0,
+            ),
+            label,
             text_color,
         );
-        if let Some(trailing) = row.trailing {
-            let small = TextStyle::Small.resolve(ui.style());
-            painter.text(
-                rect.right_center() - Vec2::new(6.0, 0.0),
-                Align2::RIGHT_CENTER,
-                trailing,
-                small,
-                theme.text_muted,
-            );
+        if let (Some(trailing), Some(width)) = (row.trailing, widths.trailing) {
+            let galley = single_line(ui, trailing, small, theme.text_muted, width);
+            let pos = Align2::RIGHT_CENTER
+                .anchor_size(rect.right_center() - Vec2::new(ROW_PAD, 0.0), galley.size())
+                .min;
+            painter.galley(pos, galley, theme.text_muted);
         }
     }
     response.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+/// Room kept at the right end of a row.
+const ROW_PAD: f32 = 6.0;
+/// Space between the label and the trailing text.
+const TRAILING_GAP: f32 = 10.0;
+/// A trailing text squeezed narrower than this is left out.
+const TRAILING_MIN: f32 = 28.0;
+
+/// How wide the label and the trailing text of a row may be drawn.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct RowWidths {
+    label: f32,
+    /// `None` when the trailing text is left out.
+    trailing: Option<f32>,
+}
+
+impl RowWidths {
+    /// Share `room` between a label and a trailing text of the given natural
+    /// widths. The label comes first: the trailing text is shortened, then
+    /// left out, before the label is; the two never overlap.
+    fn fit(room: f32, label: f32, trailing: Option<f32>) -> Self {
+        let Some(trailing) = trailing else {
+            return Self {
+                label: room,
+                trailing: None,
+            };
+        };
+        let left = room - label.min(room) - TRAILING_GAP;
+        if left >= trailing.min(TRAILING_MIN) {
+            Self {
+                label: label.min(room),
+                trailing: Some(left.min(trailing)),
+            }
+        } else {
+            Self {
+                label: room,
+                trailing: None,
+            }
+        }
+    }
+}
+
+/// `text` on one line, cut with an ellipsis where it is wider than `width`.
+fn single_line(ui: &Ui, text: &str, font: FontId, color: Color32, width: f32) -> Arc<Galley> {
+    let mut job = LayoutJob::simple_singleline(text.to_owned(), font, color);
+    job.wrap = TextWrapping::truncate_at_width(width.max(0.0));
+    ui.fonts(|f| f.layout_job(job))
 }
 
 #[cfg(test)]

@@ -18,6 +18,13 @@
   about in turn, and Cancel stops the rest. The mouse wheel scrolls the tab strip, and once
   the tabs overflow, a dropdown beside New Tab (`top.tab.overflow`) lists them all; it is the
   phone's tab list, which now ends with Close Others / Saved / All for touch.
+- **Workspace panel scrolls; list rows never overlap (2026-12-21):** the Workspace panel is
+  not a side card, so the dock drew its body with no scroll area and a long tree was cut off.
+  Its body now scrolls below the fixed filter and tools (`workspace/panel.rs`). `list_row`
+  painted the label and the trailing text unbounded, so in a narrow panel names ran over
+  `SCH` and testbench paths; the label now keeps its room and the trailing text is shortened
+  with an ellipsis, then left out (`RowWidths::fit` in `components/select_list.rs`).
+  Live-tested on desktop.
 - **Child sheet named by its own file (2026-12-21):** descending into a native subcircuit
   (`opamp_buffer.fsym`) named the child `opamp_buffer.sch`, because the `.sch` guess found the
   `.fsch` sheet through the extension fallback. The tab showed `.sch`, and the child's edits
