@@ -70,7 +70,15 @@ impl NativeLibraryProvider {
         }
 
         for dir in extra_dirs {
-            if dir.is_dir() {
+            // A folder of PDKs, such as the pack FerroSchem downloads, stands in for a `$PDK_ROOT`
+            // that is not set: sheets name their models by it.
+            if !provider.pdk_env.vars.contains_key("PDK_ROOT") && holds_pdks(dir) {
+                provider
+                    .pdk_env
+                    .vars
+                    .insert("PDK_ROOT".to_owned(), dir.to_string_lossy().into_owned());
+                collect_pdk_root_libs(dir, &mut provider.pdk_env, &mut scan_roots);
+            } else if dir.is_dir() {
                 let lib_name = dir_label(dir, "user_library");
                 scan_roots.push((lib_name, LibraryKind::User, dir.clone(), Vec::new()));
             }
@@ -150,6 +158,15 @@ impl LibraryProvider for NativeLibraryProvider {
     fn pdk_environment(&self) -> PdkEnvironment {
         self.pdk_env.clone()
     }
+}
+
+/// Whether a folder in `dir` is laid out as an open-source PDK.
+fn holds_pdks(dir: &Path) -> bool {
+    fs::read_dir(dir).is_ok_and(|entries| {
+        entries
+            .filter_map(Result::ok)
+            .any(|e| e.path().join("libs.tech").join("xschem").is_dir())
+    })
 }
 
 fn collect_pdk_root_libs(

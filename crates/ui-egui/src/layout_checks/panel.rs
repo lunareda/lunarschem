@@ -5,13 +5,13 @@
 //! A result is only ever called clean or matching when the tool said so and checked everything.
 //! A run that stopped, ran out of time or left something out says that it did not finish.
 
-use egui::{Color32, DragValue, RichText, ScrollArea, TextEdit, Ui};
+use egui::{Color32, DragValue, Key, RichText, ScrollArea, TextEdit, Ui};
 
 use crate::app::FerroSchemUi;
 use crate::app::tabs::file_name_from_path;
 use crate::components::button::{ButtonVariant, UiButton};
 use crate::components::code_view::CodeView;
-use crate::components::panel::{PanelFrame, PanelId, PanelView};
+use crate::components::panel::{PanelFrame, PanelView};
 use crate::components::segmented::{Segment, Segmented};
 use crate::components::text_access::AcceptSetValue;
 use crate::layout_checks::actions::CHECKS_NEED_BRIDGE;
@@ -59,6 +59,12 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     let theme = frame.theme;
     let mut pressed = Pressed::default();
     let has_layout = ui_state.session.loaded_layout().is_some();
+    // The violation the Layout panel stands on, stepped to there or picked in the list here.
+    let shown_marker = ui_state
+        .session
+        .loaded_layout()
+        .zip(ui_state.layout_checks.view.active_marker)
+        .and_then(|(l, active)| l.marker_rows.get(active).copied());
     let state = &mut ui_state.layout_checks;
 
     let pages = Segmented::new(Some(state.page))
@@ -91,7 +97,7 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
         .auto_shrink([false, false])
         .show(ui, |ui| {
             match page {
-                CheckPage::Drc => drc_results(state, ui, frame, &mut pressed),
+                CheckPage::Drc => drc_results(state, ui, frame, &mut pressed, shown_marker),
                 CheckPage::Lvs => lvs_results(state, ui, frame, &mut pressed),
                 CheckPage::Extraction => pex_results(state, ui, frame, &mut pressed),
             }
@@ -105,7 +111,7 @@ fn apply(ui_state: &mut FerroSchemUi, pressed: Pressed) {
         ui_state.request_open_layout();
     }
     if pressed.view_layout {
-        ui_state.open_panel(PanelId::Layout);
+        ui_state.show_checked_layout();
     }
     if pressed.run {
         let page = ui_state.layout_checks.page;
@@ -150,6 +156,12 @@ fn settings(
                     .desired_width(width),
             )
             .accept_set_value(ui, &mut state.layout_path);
+        if field.changed() {
+            // What is listed was found in the file named before.
+            state.forget_results();
+        }
+        let entered = field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+        let named = !state.on_bridge && !state.layout_path.trim().is_empty();
         frame
             .layout
             .register_rect("layout_checks.layout", field.rect);
@@ -167,9 +179,9 @@ fn settings(
         let view = UiButton::new()
             .icon(IconId::Polygon)
             .tooltip("Show the layout")
-            .enabled(has_layout)
+            .enabled(has_layout || named)
             .show(ui, theme);
-        pressed.view_layout = view.clicked();
+        pressed.view_layout = view.clicked() || (entered && named);
         frame.layout.register_rect("layout_checks.view", view.rect);
     });
     egui::CollapsingHeader::new("Settings")
@@ -378,6 +390,7 @@ fn drc_results(
     ui: &mut Ui,
     frame: &mut PanelFrame<'_>,
     pressed: &mut Pressed,
+    shown_marker: Option<usize>,
 ) {
     let theme = frame.theme;
     let Some(drc) = &state.drc else {
@@ -453,7 +466,10 @@ fn drc_results(
                 )
             },
         );
-        let row = ui.selectable_label(false, format!("{}  {}  {place}", marker.rule, marker.cell));
+        let row = ui.selectable_label(
+            shown_marker == Some(index),
+            format!("{}  {}  {place}", marker.rule, marker.cell),
+        );
         if row.clicked() {
             pressed.marker = Some(index);
         }
@@ -544,7 +560,10 @@ fn lvs_results(
             text.push_str(&format!(". {}", d.detail));
         }
         let can_show = d.instance.is_some() || d.net.is_some();
-        let row = ui.add_enabled(can_show, egui::SelectableLabel::new(false, text));
+        let row = ui.add_enabled(
+            can_show,
+            egui::SelectableLabel::new(lvs.shown == Some(index), text),
+        );
         if row.clicked() {
             pressed.difference = Some(index);
         }

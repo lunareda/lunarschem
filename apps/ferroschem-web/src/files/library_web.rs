@@ -412,8 +412,9 @@ impl WebLibraryHost {
         let channel = self.channel.clone();
         #[cfg(target_arch = "wasm32")]
         {
+            let sha256 = ferroschem_engine::find_pdk_pack(pack_id).and_then(|p| p.expected_sha256);
             wasm_bindgen_futures::spawn_local(async move {
-                match fetch_and_unpack_pack_wasm(&url_owned).await {
+                match fetch_and_unpack_pack_wasm(&url_owned, sha256).await {
                     Ok((symbol_count, model_count, files)) => {
                         channel.push_event(WebLibraryEvent::PdkPackInstalled {
                             pack_id: id,
@@ -839,6 +840,7 @@ fn ext_variants(path: &str, exts: &[&str; 2]) -> Vec<String> {
 #[cfg(target_arch = "wasm32")]
 async fn fetch_and_unpack_pack_wasm(
     url: &str,
+    sha256: Option<&str>,
 ) -> Result<(usize, usize, Vec<WebPickedFile>), String> {
     use wasm_bindgen::JsCast;
     use wasm_bindgen_futures::JsFuture;
@@ -863,7 +865,7 @@ async fn fetch_and_unpack_pack_wasm(
         .await
         .map_err(|e| format!("failed to await PDK pack bytes: {e:?}"))?;
     let bytes = js_sys::Uint8Array::new(&ab).to_vec();
-    let unpacked = ferroschem_engine::unpack_pdk_pack_zip(&bytes, None)?;
+    let unpacked = ferroschem_engine::unpack_pdk_pack_zip(&bytes, sha256)?;
     let files = unpacked
         .files
         .into_iter()

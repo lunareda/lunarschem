@@ -23,8 +23,9 @@
   - *SKY130 did not simulate in the browser:* PDK paths of an imported bundle pointed at `/`,
     but both the worker and `sim-bridge` write the bundles into the folder of the run.
     `sim-bridge` also took only 256 files / 8 MB. The pack now holds `libs.tech/combined`, which
-    the PDK's own `xschemrc` names: **build the release asset again with
-    `scripts/build-sky130-pack.py`; one built earlier lacks it.**
+    the PDK's own `xschemrc` names, and the Apache-2.0 text. Built again (2026-12-22,
+    `dist/pdks`, not in git); the build is repeatable, both apps check its SHA-256, and
+    `cargo xtask web` ships it. Two example projects pass with nothing but the pack.
   - *Agents could simulate only in the first tab:* `FerroSchemUi::set_sim_backend` gives every
     tab a simulator. A file named with `--workspace` through a symlink stays in front.
   - *555 timer model* rebuilt on an XSPICE latch (the old one stopped at some time steps).
@@ -33,9 +34,9 @@
     its last name (ADR 0021, point 4); clicking a subcircuit with Probe
     selects it, and `doc.descend` is in the Schematic menu; no raw `@spice_get_node` text.
   - Checked in the desktop app through its control channel: open, ERC, run, measure, descend,
-    ascend, and on screen (place, run, probe, cursors). **Not seen on screen there:** Layout
-    Checks and the folder dialog of the xschem export; the first
-    was tried in the browser, writing the export has a test.
+    ascend, and on screen (place, run, probe, cursors). Layout Checks, extraction
+    with the before and after plot, the xschem export's folder dialog and the pack's install were
+    seen on screen there too.
   - *Layout checks in the web app* over `sim-bridge` (ADR 0037): DRC, LVS and extraction with
     Magic, KLayout and Netgen, tried live with a hand-drawn SKY130 inverter and a multi-finger
     mirror, right and wrong. The way through an HTTPS proxy and stopping half way were tried
@@ -47,8 +48,13 @@
     of an earlier layout go when another is opened, and each result names its file.
   - The trace expression dialog takes the keys when it opens (they used to reach the canvas);
     "+N more in Cursors" is a link; probing ground says that it is 0 V.
-  Next: tag a FerroWave release with its fixes of the same day (AC cursors and measurements,
-  default traces, phone legend, trace colours) and move the pin in `Cargo.toml`.
+  - FerroWave `v0.4.3` holds its fixes of the same day; the pin in `Cargo.toml` is on it.
+  - *The downloaded pack did not simulate on the desktop:* it was listed as a plain library, so
+    `$PDK_ROOT` was not known. A library folder that holds PDKs now stands in for a `$PDK_ROOT`
+    that is not set (`native_pdk.rs`). Importing a library no longer drops the pack. Known limit:
+    with a `$PDK_ROOT` of other PDKs, that folder wins and the pack's models are not found.
+  - In Layout Checks a typed path opens with Return or Show the layout, and the violation list
+    and the layout's arrows stand on the same violation.
 - **One kind of net label (2026-12-22):** a scripted `add_wire(.., { lab = "X" })` only set
   the wire's `lab`, which named the net but showed nothing like the label part the Net Label
   tool places. `sch.wire.add` with `lab` (Lua, Python, Tcl `exec`, MCP, assistant) now places

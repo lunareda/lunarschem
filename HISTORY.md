@@ -324,8 +324,8 @@ Decisions are in ADR 0024; built on `plan/digital-sim` and merged into `main` on
 
 | Date | Repository | What moved | How FerroSchem uses it |
 |---|---|---|---|
-| 2 December to 13 December | `ferro-eda/ferrowave` | The waveform core, the SPICE `.raw` reader and the viewer widget started as `crates/waveform` and related crates (ADR 0009, ADR 0023) and were moved on 13 December | Git dependencies pinned to a tag: `ferrowave`, `ferrowave-raw`, `ferrowave-vcd`, `ferrowave-fst`, `ferrowave-egui` (tag `v0.4.2` at the public start). Any layer may use the first four; only L4 may use the widget |
-| 13 December | `ferro-eda/ferrowave` | v0.1.0 taken on 13 December; v0.3.0 added VCD and FST on the same day; v0.3.1 on 14 December; v0.4.0 (unified undo/redo, drag and drop, keyboard navigation, accessibility) on 14 December; v0.4.1 (wrapped legend, every corner in the Cursors tab) on 20 December | Tag bumps in `Cargo.toml` |
+| 2 December to 13 December | `ferro-eda/ferrowave` | The waveform core, the SPICE `.raw` reader and the viewer widget started as `crates/waveform` and related crates (ADR 0009, ADR 0023) and were moved on 13 December | Git dependencies pinned to a tag: `ferrowave`, `ferrowave-raw`, `ferrowave-vcd`, `ferrowave-fst`, `ferrowave-egui` (tag `v0.4.3` at the public start). Any layer may use the first four; only L4 may use the widget |
+| 13 December | `ferro-eda/ferrowave` | v0.1.0 taken on 13 December; v0.3.0 added VCD and FST on the same day; v0.3.1 on 14 December; v0.4.0 (unified undo/redo, drag and drop, keyboard navigation, accessibility) on 14 December; v0.4.1 (wrapped legend, every corner in the Cursors tab) on 20 December; v0.4.3 (AC cursors in dB, clearer default traces) on 22 December | Tag bumps in `Cargo.toml` |
 | 20 December | `ferro-eda/ferrolayout` | The layout reader and viewer crates (`crates/layout-view`, begun 13 December as ADR 0020, and `crates/layout-view-egui`, ADR 0025) moved after the viewer upgrade (ADR 0034) | Git dependencies `ferrolayout` and `ferrolayout-egui` at tag `v0.1.0`. Any layer may use the first; only L4 may use the widget |
 
 CI fetches both repositories with a read token while they are private.
@@ -441,7 +441,7 @@ ADRs and the timeline above.
   the `FERROSCHEM_UPDATE_KEY` secret before the first tag.
 - The workspace has 15 crates under `crates/`, three apps, `xtask/`, a Python SDK, and four CI
   workflows (`check.yml`, `pdk-smoke.yml`, `pdk-full.yml`, `release.yml`). External crates from
-  `ferro-eda/ferrowave` (tag `v0.4.2`) and `ferro-eda/ferrolayout` (tag `v0.1.0`) are git
+  `ferro-eda/ferrowave` (tag `v0.4.3`) and `ferro-eda/ferrolayout` (tag `v0.1.0`) are git
   dependencies.
 - Libraries and examples: 55 fundamental symbols, 30 starter models, 17 examples, and an opt-in
   SKY130A core pack. A local `$PDK_ROOT` or `$XSCHEM_LIBRARY_PATH` is found automatically.

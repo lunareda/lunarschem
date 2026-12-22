@@ -149,6 +149,10 @@ fn a_drc_run_lists_its_violations_and_a_marker_opens_the_layout() -> Result<(), 
     h.idle(3);
     assert!(h.app.panel_open_here(PanelId::Layout));
     assert!(h.has("layout.view"), "the layout is drawn");
+    // The row and the view's own arrows stand on the same violation.
+    assert_eq!(h.app.layout_checks.view.active_marker, Some(0));
+    let layout = h.app.session.loaded_layout().ok_or("no layout")?;
+    assert_eq!(layout.marker_rows, [0]);
     Ok(())
 }
 
@@ -238,5 +242,24 @@ fn an_extraction_offers_the_overlay_and_explains_a_testbench_without_its_cell() 
         "{:?}",
         h.app.last_error()
     );
+    Ok(())
+}
+
+#[test]
+fn a_typed_path_drops_old_results_and_return_shows_that_layout() -> Result<(), String> {
+    let mut h = with_tools(false);
+    run_on_host(&mut h, CheckPage::Drc)?;
+    h.app.layout_checks.layout_path = "/d/top".to_owned();
+    h.click("layout_checks.layout")?;
+    h.key(egui::Key::End, egui::Modifiers::NONE);
+    h.frame(vec![egui::Event::Text(".mag".to_owned())]);
+    assert_eq!(h.app.layout_checks.layout_path, LAYOUT);
+    assert!(h.app.layout_checks.drc.is_none(), "found in another file");
+
+    h.key(egui::Key::Enter, egui::Modifiers::NONE);
+    h.idle(3);
+    assert!(h.app.panel_open_here(PanelId::Layout));
+    let open = h.app.session.loaded_layout().and_then(|l| l.path.clone());
+    assert_eq!(open.as_deref(), Some(LAYOUT));
     Ok(())
 }

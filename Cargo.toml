@@ -29,11 +29,11 @@ ferroschem-ui-egui = { path = "crates/ui-egui" }
 ferroschem-update = { path = "crates/update" }
 
 # FerroWave (its own repository), pinned to a release tag
-ferrowave = { git = "https://github.com/ferro-eda/ferrowave.git", tag = "v0.4.2" }
-ferrowave-raw = { git = "https://github.com/ferro-eda/ferrowave.git", tag = "v0.4.2" }
-ferrowave-vcd = { git = "https://github.com/ferro-eda/ferrowave.git", tag = "v0.4.2" }
-ferrowave-fst = { git = "https://github.com/ferro-eda/ferrowave.git", tag = "v0.4.2" }
-ferrowave-egui = { git = "https://github.com/ferro-eda/ferrowave.git", tag = "v0.4.2" }
+ferrowave = { git = "https://github.com/ferro-eda/ferrowave.git", tag = "v0.4.3" }
+ferrowave-raw = { git = "https://github.com/ferro-eda/ferrowave.git", tag = "v0.4.3" }
+ferrowave-vcd = { git = "https://github.com/ferro-eda/ferrowave.git", tag = "v0.4.3" }
+ferrowave-fst = { git = "https://github.com/ferro-eda/ferrowave.git", tag = "v0.4.3" }
+ferrowave-egui = { git = "https://github.com/ferro-eda/ferrowave.git", tag = "v0.4.3" }
 
 # FerroLayout (its own repository), pinned to a release tag
 ferrolayout = { git = "https://github.com/ferro-eda/ferrolayout.git", tag = "v0.1.0" }

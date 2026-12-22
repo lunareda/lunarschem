@@ -271,8 +271,9 @@ impl Session {
         let dbu = l.layout.dbu_um;
         let mut places: BTreeMap<String, Option<Transform>> = BTreeMap::new();
         let mut out = Vec::new();
+        let mut rows = Vec::new();
         let mut boxes = Vec::new();
-        for m in markers.iter().filter(|m| !m.waived) {
+        for (row, m) in markers.iter().filter(|m| !m.waived).enumerate() {
             // KLayout adds `:1` and so on when a cell breaks different rules in different places.
             let cell = m.cell.split(':').next().unwrap_or(&m.cell);
             let at = places
@@ -311,9 +312,11 @@ impl Session {
                 }
             }
             boxes.push(bbox.filter(|b| b.iter().all(|v| v.is_finite())));
+            rows.resize(rows.len() + placed.len(), row);
             out.extend(placed);
         }
         l.markers = out;
+        l.marker_rows = rows;
         self.bump_revision();
         boxes
     }

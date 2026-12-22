@@ -271,7 +271,10 @@ impl FerroSchemUi {
         state.log = log;
         state.status = CheckStatus::Idle;
         match page {
-            CheckPage::Drc => state.drc = Some(read_drc(&value)),
+            CheckPage::Drc => {
+                state.drc = Some(read_drc(&value));
+                state.view.active_marker = None;
+            }
             CheckPage::Lvs => {
                 let mut result = read_lvs(&value, tab_id);
                 result.sheet = std::mem::take(&mut state.lvs_sheet);
@@ -314,6 +317,17 @@ impl FerroSchemUi {
                 self.show_loaded_layout();
             }
             Err(e) => self.report_error(format!("Could not open the layout: {e}")),
+        }
+    }
+
+    /// Show the layout the checks use: the file named in the panel, or the one already open.
+    pub fn show_checked_layout(&mut self) {
+        let path = self.layout_checks.layout_path.trim().to_owned();
+        let open = self.session.loaded_layout().map(|l| l.path.as_deref());
+        if path.is_empty() || open == Some(Some(path.as_str())) {
+            self.open_panel(PanelId::Layout);
+        } else {
+            self.open_layout_path(&path);
         }
     }
 
@@ -361,7 +375,11 @@ impl FerroSchemUi {
             Some(Some(place)) => {
                 // The places are in the checked cell, which the view then shows.
                 self.layout_checks.view_cell.clear();
-                self.layout_checks.focus_um = Some(place);
+                let marker = self
+                    .session
+                    .loaded_layout()
+                    .and_then(|l| l.marker_rows.iter().position(|row| *row == index));
+                self.layout_checks.focus = Some((place, marker));
                 self.open_panel(PanelId::Layout);
             }
             Some(None) => self
@@ -392,11 +410,15 @@ impl FerroSchemUi {
             .filter(|s| !s.is_empty())
             .map(str::to_owned)
             .collect();
+        let shown = index;
         let index = instance
             .as_deref()
             .and_then(|name| self.instance_named(&path, name));
         let kind = index.map(|_| "instance");
         self.navigate_to_sheet_and_target(&path, kind, index, None);
+        if let Some(lvs) = &mut self.layout_checks.lvs {
+            lvs.shown = Some(shown);
+        }
         if let Some(net) = net {
             self.select_net(Some(net));
         }

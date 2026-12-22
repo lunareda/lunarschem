@@ -69,7 +69,9 @@ const PDK_PACKS: &[PdkPackSpec] = &[PdkPackSpec {
     approx_size_mb: 7,
     web_url: "./pdks/sky130-core-v1.zip",
     desktop_url: "https://github.com/ferro-eda/ferroschem/releases/latest/download/sky130-core-v1.zip",
-    expected_sha256: None,
+    // Of the file `scripts/build-sky130-pack.py` writes; the same PDK files always give the same
+    // one. A pack with other content needs a new file name (`-v2`): released apps ask for this one.
+    expected_sha256: Some("138524208b7a386cc17bf16912d6b90ca25fdb813bf7c1ae484985903846d99c"),
 }];
 
 /// Return all optional lazy-loaded PDK packs recognized by FerroSchem.

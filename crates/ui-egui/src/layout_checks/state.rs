@@ -261,6 +261,8 @@ pub struct LvsResult {
     pub tab_id: u64,
     /// The sheet that was compared, as the session writes it (`""` for the top sheet).
     pub sheet: String,
+    /// The difference last shown on the schematic.
+    pub shown: Option<usize>,
 }
 
 /// What the last extraction found.
@@ -315,8 +317,9 @@ pub struct LayoutChecksState {
     pub next_run_id: u64,
     /// The sheet shown when the LVS under way started.
     pub lvs_sheet: String,
-    /// A box in the checked cell, in micrometres, for the Layout panel to zoom to.
-    pub focus_um: Option<[f64; 4]>,
+    /// A box in the checked cell, in micrometres, for the Layout panel to zoom to, and the marker
+    /// there for it to stand on.
+    pub focus: Option<([f64; 4], Option<usize>)>,
     /// The Layout panel's view.
     pub view: ferrolayout_egui::LayoutViewState,
     /// The Layout panel lists the layers beside the view.
@@ -348,7 +351,7 @@ impl Default for LayoutChecksState {
             show_log: false,
             next_run_id: 0,
             lvs_sheet: String::new(),
-            focus_um: None,
+            focus: None,
             view: ferrolayout_egui::LayoutViewState::new(),
             show_layers: false,
             view_cell: String::new(),
@@ -611,6 +614,7 @@ pub fn read_lvs(v: &Value, tab_id: u64) -> LvsResult {
         duration_ms: v.get("duration_ms").and_then(Value::as_u64).unwrap_or(0),
         tab_id,
         sheet: String::new(),
+        shown: None,
     }
 }
 

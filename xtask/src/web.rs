@@ -14,6 +14,8 @@ use crate::ngspice_wasm::{DEFAULT_OUT_DIR as DEFAULT_NGSPICE_DIR, has_built_arti
 
 const DEFAULT_WEB_SRC_DIR: &str = "apps/ferroschem-web";
 const DEFAULT_OUT_DIR: &str = "apps/ferroschem-web/dist";
+/// Where `scripts/build-sky130-pack.py` writes the PDK packs the web app downloads.
+const PDK_PACK_DIR: &str = "dist/pdks";
 const CACHE_VERSION_PLACEHOLDER: &str = "__FERROSCHEM_CACHE_VERSION__";
 
 /// Parsed CLI options for `cargo xtask web`.
@@ -134,11 +136,40 @@ pub fn build_and_stage_web(opts: &WebBuildOptions) -> Result<String, String> {
             maybe_run_wasm_opt(&pkg_dir.join("ferroschem_web_bg.wasm"))?;
         }
     }
+    stage_pdk_packs(Path::new(PDK_PACK_DIR), &opts.out_dir.join("pdks"))?;
     stage_web_assets(
         Path::new(DEFAULT_WEB_SRC_DIR),
         &opts.ngspice_dir,
         &opts.out_dir,
     )
+}
+
+/// Copy the built PDK packs, which the app fetches from `./pdks/` when a user installs one.
+fn stage_pdk_packs(pack_dir: &Path, out_dir: &Path) -> Result<(), String> {
+    let mut staged = 0usize;
+    if let Ok(entries) = fs::read_dir(pack_dir) {
+        for path in entries.flatten().map(|entry| entry.path()) {
+            if path.extension().and_then(|e| e.to_str()) != Some("zip") {
+                continue;
+            }
+            let Some(name) = path.file_name() else {
+                continue;
+            };
+            fs::create_dir_all(out_dir)
+                .map_err(|err| format!("failed to create `{}`: {err}", out_dir.display()))?;
+            fs::copy(&path, out_dir.join(name))
+                .map_err(|err| format!("failed to copy `{}`: {err}", path.display()))?;
+            staged += 1;
+        }
+    }
+    if staged == 0 {
+        println!(
+            "info: no PDK pack in `{}`; Install in Home > Libraries will not work on this site \
+             (build one with scripts/build-sky130-pack.py)",
+            pack_dir.display()
+        );
+    }
+    Ok(())
 }
 
 fn ensure_wasm_bindgen_available() -> Result<(), String> {

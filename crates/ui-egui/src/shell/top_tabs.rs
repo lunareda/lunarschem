@@ -298,6 +298,17 @@ impl Mode {
 /// Indent of a document's own page tabs in the list.
 const LIST_INDENT: f32 = 18.0;
 
+/// Bring a tab into the strip's view, or the start of its name when the tab is
+/// wider than the strip.
+fn scroll_to_tab(ui: &Ui, tab: egui::Rect) {
+    let align = if tab.width() > ui.clip_rect().width() {
+        Align::Min
+    } else {
+        Align::Center
+    };
+    ui.scroll_to_rect(tab, Some(align));
+}
+
 /// Draw the scrolling strip; whether its tabs are wider than `width`.
 fn show_tabs(
     ui_state: &mut FerroSchemUi,
@@ -465,7 +476,7 @@ fn show_document_tabs(
                 whole = whole.union(close.rect);
             }
             if selected && mode.scroll() {
-                ui.scroll_to_rect(whole, Some(Align::Center));
+                scroll_to_tab(ui, whole);
             }
         });
         for panel in document_panel_tabs(ui_state, tab) {
@@ -589,7 +600,7 @@ fn show_panel_tab_button(
             close.rect.intersect(ui.clip_rect()),
         );
         if selected && mode.scroll() {
-            ui.scroll_to_rect(resp.rect.union(close.rect), Some(Align::Center));
+            scroll_to_tab(ui, resp.rect.union(close.rect));
         }
         (resp, close)
     });

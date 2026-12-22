@@ -604,7 +604,11 @@ pub(crate) fn process_platform_requests_with_env(
                     if !lib_dirs.contains(&dir) {
                         lib_dirs.push(dir);
                     }
-                    let provider = Arc::new(NativeLibraryProvider::discover(lib_dirs));
+                    let mut dirs = lib_dirs.clone();
+                    dirs.extend(crate::hosts::pdk_pack_host::detect_installed_packs(
+                        ui, prefs_path,
+                    ));
+                    let provider = Arc::new(NativeLibraryProvider::discover(&dirs));
                     ui.set_library_provider(Some(provider));
                     ui.component_picker.invalidate_cache();
                     Ok(())

@@ -73,6 +73,17 @@ fn discovers_pdk_root_and_lazily_loads_symbols() -> Result<(), Box<dyn std::erro
     assert_eq!(key, "sky130_fd_pr/nfet_01v8.sym");
     assert_eq!(sym.pins.len(), 1);
 
+    // The same folder handed over as a library, as the downloaded pack is, stands in for a
+    // `$PDK_ROOT` that is not set, and does not replace one that is.
+    let root = tmp.path().to_string_lossy().into_owned();
+    let folder = [tmp.path().to_path_buf()];
+    let as_pack = NativeLibraryProvider::discover_with_env(None, None, &folder);
+    assert_eq!(as_pack.pdk_environment().vars.get("PDK_ROOT"), Some(&root));
+    assert_eq!(as_pack.libraries()[0].kind, LibraryKind::Pdk);
+    let own = NativeLibraryProvider::discover_with_env(Some(&extra_dir), None, &folder);
+    let own_root = extra_dir.to_string_lossy().into_owned();
+    assert_eq!(own.pdk_environment().vars.get("PDK_ROOT"), Some(&own_root));
+
     let custom = provider
         .load_symbol("my_part")
         .map_err(|e| format!("load failed: {e}"))?;

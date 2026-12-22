@@ -52,6 +52,8 @@ pub struct LoadedLayout {
     pub top: String,
     /// Results of the last DRC run, in database units of `top`.
     pub markers: Vec<MarkerShape>,
+    /// For each of `markers`, the violation it belongs to, counted as the DRC result lists them.
+    pub marker_rows: Vec<usize>,
 }
 
 pub(crate) fn catalog() -> Vec<CommandMeta> {
@@ -252,9 +254,11 @@ impl Session {
         };
         // The same file opened again (as a check does) keeps the last DRC's markers, which the
         // Layout Checks panel still lists.
-        let markers = match self.layout.take() {
-            Some(old) if path.is_some() && old.path == path && old.top == top => old.markers,
-            _ => Vec::new(),
+        let (markers, marker_rows) = match self.layout.take() {
+            Some(old) if path.is_some() && old.path == path && old.top == top => {
+                (old.markers, old.marker_rows)
+            }
+            _ => (Vec::new(), Vec::new()),
         };
         self.layout = Some(LoadedLayout {
             layout,
@@ -264,6 +268,7 @@ impl Session {
             data: None,
             top,
             markers,
+            marker_rows,
         });
         self.bump_revision();
         Ok(())

@@ -11,6 +11,8 @@ import sys
 import zipfile
 
 
+# The Apache-2.0 text, which must travel with every copy of these files.
+LICENSE_REL = "libs.tech/xschem/LICENSE"
 ALLOWED_REL_PREFIXES = (
     "libs.tech/xschem/sky130_fd_pr/",
     "libs.tech/ngspice/",
@@ -20,6 +22,7 @@ ALLOWED_REL_PREFIXES = (
 )
 ALLOWED_EXACT = {
     "libs.tech/xschem/xschemrc",
+    LICENSE_REL,
     "LICENSE",
     "NOTICE",
 }
@@ -76,6 +79,10 @@ def main() -> int:
         print(f"error: no sky130_fd_pr / ngspice files found under {sky130_dir}", file=sys.stderr)
         return 1
 
+    if not any(arcname.endswith("/LICENSE") for _, arcname in entries):
+        print(f"error: no LICENSE file under {sky130_dir}; the pack may not ship without it", file=sys.stderr)
+        return 1
+
     args.out_dir.mkdir(parents=True, exist_ok=True)
     zip_path = args.out_dir / "sky130-core-v1.zip"
     manifest_path = args.out_dir / "sky130-core-v1.json"
@@ -84,7 +91,11 @@ def main() -> int:
     model_count = 0
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
         for src, arcname in entries:
-            zf.write(src, arcname=arcname)
+            # A fixed date and mode, so the same PDK files always give the same checksum.
+            info = zipfile.ZipInfo(arcname, date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o644 << 16
+            zf.writestr(info, src.read_bytes(), compresslevel=9)
             lower = arcname.lower()
             if lower.endswith(".sym") or lower.endswith(".fsym"):
                 symbol_count += 1

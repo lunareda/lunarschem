@@ -68,7 +68,8 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
         return;
     };
     let state = &mut ui_state.layout_checks;
-    if let Some(place) = state.focus_um.take() {
+    let focus = state.focus.take();
+    if let Some((place, _)) = focus {
         state.view.zoom_to_um(place);
     }
     let top = loaded.top.clone();
@@ -261,6 +262,10 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
             shown = Some(view);
         });
     });
+    // Set after drawing: a layout drawn for the first time starts its view over.
+    if let Some((_, marker)) = focus {
+        state.view.active_marker = marker;
+    }
     if let Some(view) = shown {
         let mut parts = Vec::new();
         if let Some((x, y)) = view.hover_um {

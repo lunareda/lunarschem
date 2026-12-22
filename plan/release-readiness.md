@@ -95,7 +95,10 @@ On the owner's word that the product is ready, not before:
   the full history stays private (decision 2). Never flip the existing private repo to public.
 - FerroWave is made public the same day (decision 4); then one commit drops the private dependency
   token (`FERROWAVE_READ_TOKEN`) and the `.cargo/config.toml` note.
-- GitHub Pages turned on for the web app (including `/pdks/` for lazy SKY130 core pack).
+- GitHub Pages turned on for the web app (including `/pdks/` for lazy SKY130 core pack). `dist/pdks` is
+  not in git: the site must be built where the pack is, or with it fetched from the release first.
+- Upload `dist/pdks/sky130-core-v1.zip` and `.json` to the release as they are; the apps check the
+  zip's SHA-256 (`138524208b7a...`), and the same PDK files give the same zip.
 - Custom domains, set in each repository's Settings > Pages (with "Enforce HTTPS") and a DNS
   record at the domain registrar: `ferroschem` → `schem.ferroeda.org` (CNAME to
   `ferro-eda.github.io`), `docs.ferroeda.org` → `docs.ferroeda.org` (CNAME), `ferroeda.org` →

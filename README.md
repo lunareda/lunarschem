@@ -71,6 +71,9 @@ To package the opt-in **SkyWater 130A Analog Core Pack** from a local open-sourc
 python3 scripts/build-sky130-pack.py --pdk-root "$PDK_ROOT" --out-dir dist/pdks
 ```
 
+`cargo xtask web` copies the pack into the web app. Both apps accept only the pack whose SHA-256 is in
+`crates/engine/src/library/pdk_pack.rs`.
+
 ---
 
 ## Architecture
