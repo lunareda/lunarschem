@@ -4963,12 +4963,12 @@ Source: https://github.com/image-rs/fdeflate
 Same licence text as ab_glyph 0.2.32 (LICENSE).
 Same licence text as android-activity 0.6.1 (LICENSE-MIT).
 
-== ferrolayout 0.1.0
+== ferrolayout 0.1.1
 Licence: GPL-3.0-or-later
 Source: https://github.com/ferro-eda/ferrolayout
 The same licence as FerroSchem.
 
-== ferrolayout-egui 0.1.0
+== ferrolayout-egui 0.1.1
 Licence: GPL-3.0-or-later
 Source: https://github.com/ferro-eda/ferrolayout
 The same licence as FerroSchem.

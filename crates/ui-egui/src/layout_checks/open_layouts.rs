@@ -465,7 +465,8 @@ impl FerroSchemUi {
         let beside = self.panels.layout.open
             && self.panels.placement(PanelId::Layout) != PanelPlacement::FullTab;
         match self.open_layouts.owner {
-            LayoutOwner::File(id) if !beside => {
+            // Its tab stays in front, perhaps with the panel that asks docked beside it.
+            LayoutOwner::File(id) if !beside || self.panels.front_file() == Some(id) => {
                 self.change_panels(|panels| panels.select_file(id));
             }
             _ => self.open_panel(PanelId::Layout),

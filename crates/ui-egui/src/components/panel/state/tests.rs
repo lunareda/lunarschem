@@ -175,8 +175,10 @@ fn opening_in_the_background_keeps_the_current_tab() {
     layout.open_in_background(Waveforms);
     assert_eq!(layout.active_tab(true), Some(Netlist));
     assert_eq!(layout.waveforms.placement, DockRight);
-    assert_eq!(layout.active(DockSide::Right, true), Some(Waveforms));
+    assert_eq!(layout.active(DockSide::Right, true), None);
     check(&layout, "background");
+    layout.show_documents();
+    assert_eq!(layout.active(DockSide::Right, true), Some(Waveforms));
 }
 
 #[test]

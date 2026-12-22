@@ -20,8 +20,9 @@ use crate::shell::canvas_menu::show_canvas_menu;
 use crate::shell::canvas_windows_ui::show_canvas_windows;
 use crate::shell::close_prompt::show_close_prompt;
 use crate::shell::command_palette::show_command_palette;
+use crate::shell::covering_tab::show_covering_tab;
 use crate::shell::empty_hint::show_empty_canvas_hint;
-use crate::shell::panels_ui::{restack_floating, show_covering_tab, show_docks, show_floating};
+use crate::shell::panels_ui::{restack_floating, show_docks, show_floating};
 use crate::shell::phone::{is_phone, show_phone_dock, show_phone_overlays};
 use crate::shell::phone_pages::show_page_tabs;
 use crate::shell::pinned_ui::show_pinned;
@@ -352,8 +353,13 @@ impl FerroSchemUi {
             show_page_tabs(self, ctx, theme, layout);
         }
         if self.document_covered() {
-            // Overlays drawn over the tab are kept inside the space below the top bar.
+            let below_top_bar = ctx.available_rect();
+            show_docks(self, ctx, theme, layout);
+            // Overlays drawn over the tab are kept inside its space.
             let bounds = show_covering_tab(self, ctx, theme, layout);
+            if !phone {
+                show_floating(self, ctx, theme, PanelId::Workspace, bounds, layout);
+            }
             show_floating(self, ctx, theme, PanelId::ScriptConsole, bounds, layout);
             show_floating(self, ctx, theme, PanelId::Digital, bounds, layout);
             show_floating(self, ctx, theme, PanelId::LayoutChecks, bounds, layout);
@@ -371,7 +377,7 @@ impl FerroSchemUi {
                 self, ctx, theme, bounds, layout,
             );
             crate::workspace::quick_open::show_quick_open(self, ctx, theme, bounds, layout);
-            show_preferences_panel(self, ctx, theme, bounds, layout);
+            show_preferences_panel(self, ctx, theme, below_top_bar, layout);
             self.show_main_toasts(ctx, theme, bounds, layout);
             return;
         }

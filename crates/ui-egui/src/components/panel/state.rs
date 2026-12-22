@@ -419,12 +419,37 @@ impl PanelLayout {
         })
     }
 
+    /// The panels of [`Self::docked`] that the tab in front leaves on screen, all of them beside
+    /// a document.
+    pub fn docked_here(
+        &self,
+        side: DockSide,
+        has_schematic: bool,
+    ) -> impl Iterator<Item = PanelId> {
+        let documents = self.documents_shown(has_schematic);
+        self.docked(side, has_schematic)
+            .filter(move |&id| documents || self.stays_beside_tabs(id))
+    }
+
+    /// No file or panel tab is in front.
+    fn documents_shown(&self, has_schematic: bool) -> bool {
+        self.active_tab(has_schematic).is_none() && self.front_file.is_none()
+    }
+
+    /// Whether `id` can be on screen with a file or panel tab. A phone shows one page at a time.
+    fn stays_beside_tabs(&self, id: PanelId) -> bool {
+        spec(id).beside_tabs && !self.phone
+    }
+
     /// The panel whose content `side` shows.
     #[must_use]
     pub fn active(&self, side: DockSide, has_schematic: bool) -> Option<PanelId> {
         self.chosen(side)
-            .filter(|&id| self.docked(side, has_schematic).any(|other| other == id))
-            .or_else(|| self.docked(side, has_schematic).next())
+            .filter(|&id| {
+                self.docked_here(side, has_schematic)
+                    .any(|other| other == id)
+            })
+            .or_else(|| self.docked_here(side, has_schematic).next())
     }
 
     /// The dock tab last picked on `side`.
@@ -491,21 +516,16 @@ impl PanelLayout {
         if !self.available(id, has_schematic) {
             return false;
         }
-        let tab = self.active_tab(has_schematic);
-        let documents = tab.is_none() && self.front_file.is_none();
+        let docked = |side| self.active(side, has_schematic) == Some(id);
         match self.placement(id) {
             PanelPlacement::Window => true,
-            PanelPlacement::Floating => documents || spec(id).floats_over_tabs,
-            PanelPlacement::DockLeft => {
-                documents && self.active(DockSide::Left, has_schematic) == Some(id)
+            PanelPlacement::Floating => {
+                self.documents_shown(has_schematic) || self.stays_beside_tabs(id)
             }
-            PanelPlacement::DockRight => {
-                documents && self.active(DockSide::Right, has_schematic) == Some(id)
-            }
-            PanelPlacement::DockBottom => {
-                documents && self.active(DockSide::Bottom, has_schematic) == Some(id)
-            }
-            PanelPlacement::FullTab => tab == Some(id),
+            PanelPlacement::DockLeft => docked(DockSide::Left),
+            PanelPlacement::DockRight => docked(DockSide::Right),
+            PanelPlacement::DockBottom => docked(DockSide::Bottom),
+            PanelPlacement::FullTab => self.active_tab(has_schematic) == Some(id),
         }
     }
 
@@ -581,25 +601,21 @@ impl PanelLayout {
         state.open = true;
         state.collapsed = false;
         match placement {
-            PanelPlacement::Window => self.focus_requests.push(FloatingId::Main(id)),
-            PanelPlacement::Floating => {
-                if !spec(id).floats_over_tabs {
-                    self.show_documents();
-                }
+            PanelPlacement::Window => {
+                self.focus_requests.push(FloatingId::Main(id));
+                return;
             }
-            PanelPlacement::DockLeft => {
-                self.active_left = Some(id);
-                self.show_documents();
+            PanelPlacement::FullTab => {
+                self.select_tab(id);
+                return;
             }
-            PanelPlacement::DockRight => {
-                self.active_right = Some(id);
-                self.show_documents();
-            }
-            PanelPlacement::DockBottom => {
-                self.active_bottom = Some(id);
-                self.show_documents();
-            }
-            PanelPlacement::FullTab => self.select_tab(id),
+            PanelPlacement::Floating => {}
+            PanelPlacement::DockLeft => self.active_left = Some(id),
+            PanelPlacement::DockRight => self.active_right = Some(id),
+            PanelPlacement::DockBottom => self.active_bottom = Some(id),
+        }
+        if !self.stays_beside_tabs(id) {
+            self.show_documents();
         }
     }
 

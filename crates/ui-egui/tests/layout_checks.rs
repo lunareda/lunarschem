@@ -348,3 +348,35 @@ fn each_schematic_keeps_to_its_own_layout() -> Result<(), String> {
     assert!(h.app.session.loaded_layout().is_none());
     Ok(())
 }
+
+/// Docking the checks, or showing a violation from there, keeps the layout in front: they used to
+/// dock in the schematic behind it. A panel for the schematic only still goes there.
+#[test]
+fn the_checks_dock_beside_the_layout_in_front() -> Result<(), String> {
+    let mut h = with_tools(false);
+    h.app.open_layout_path(LAYOUT);
+    h.idle(2);
+    for (placement, button) in [
+        (PanelPlacement::DockRight, "layout_checks.placement.right"),
+        (PanelPlacement::DockBottom, "layout_checks.placement.bottom"),
+    ] {
+        h.click(button)?;
+        assert_eq!(h.app.panels.placement(PanelId::LayoutChecks), placement);
+        assert_eq!(front(&h), Some("top.mag"), "{placement:?}");
+        let checks = h.rect(PanelId::LayoutChecks).ok_or("no checks")?;
+        let layout = h.rect(PanelId::Layout).ok_or("no layout")?;
+        assert!(!layout.shrink(2.0).intersects(checks), "{placement:?}");
+    }
+    run_on_host(&mut h, CheckPage::Drc)?;
+    h.click("layout_checks.marker.0")?;
+    assert_eq!(front(&h), Some("top.mag"));
+    assert_eq!(h.app.layout_checks.view.active_marker, Some(0));
+
+    h.app
+        .set_panel_placement(PanelId::Waveforms, PanelPlacement::DockRight);
+    h.app.open_panel(PanelId::Waveforms);
+    h.idle(2);
+    assert_eq!(front(&h), None);
+    assert!(h.rect(PanelId::LayoutChecks).is_some(), "docked there too");
+    Ok(())
+}

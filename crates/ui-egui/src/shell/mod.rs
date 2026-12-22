@@ -7,6 +7,7 @@ pub(crate) mod canvas_menu;
 pub(crate) mod canvas_windows_ui;
 pub(crate) mod close_prompt;
 pub mod command_palette;
+pub(crate) mod covering_tab;
 pub(crate) mod empty_hint;
 pub(crate) mod history_bar;
 pub mod native_menu;

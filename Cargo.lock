@@ -1219,8 +1219,8 @@ dependencies = [
 
 [[package]]
 name = "ferrolayout"
-version = "0.1.0"
-source = "git+https://github.com/ferro-eda/ferrolayout.git?tag=v0.1.0#c179758a5fbb6c913c629271decd67a2a58b5086"
+version = "0.1.1"
+source = "git+https://github.com/ferro-eda/ferrolayout.git?tag=v0.1.1#289758d7c51a2f00d69874ce15d4b09e5f9f4b39"
 dependencies = [
  "miniz_oxide 0.8.9",
  "serde",
@@ -1230,8 +1230,8 @@ dependencies = [
 
 [[package]]
 name = "ferrolayout-egui"
-version = "0.1.0"
-source = "git+https://github.com/ferro-eda/ferrolayout.git?tag=v0.1.0#c179758a5fbb6c913c629271decd67a2a58b5086"
+version = "0.1.1"
+source = "git+https://github.com/ferro-eda/ferrolayout.git?tag=v0.1.1#289758d7c51a2f00d69874ce15d4b09e5f9f4b39"
 dependencies = [
  "egui",
  "ferrolayout",

@@ -27,6 +27,10 @@ other.
    compares runs in one plot.
 6. **The Layout panel shows the current layout beside the schematic.** It is no longer a tab, which
    would show the same layout twice.
+7. **Some panels work beside any tab.** Layout Checks, the workspace files, the Script Console and
+   Digital are drawn beside a file or panel tab, docked or floating (`PanelSpec::beside_tabs`), and
+   keep that tab in front when they open, move or show a violation. The other panels are about the
+   schematic: they stay with it, and opening one goes there. A phone shows one page at a time.
 
 ## Consequences
 - The same path opened again is read again in its tab and keeps its results. A browser knows no
