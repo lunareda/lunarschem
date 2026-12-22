@@ -32,7 +32,9 @@ pub mod testbench;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-pub use archive::{ArchiveContents, ArchiveEntry, ArchiveLimits, MODEL_EXTENSIONS, read_zip};
+pub use archive::{
+    ArchiveContents, ArchiveEntry, ArchiveLimits, MODEL_EXTENSIONS, read_zip, write_zip,
+};
 pub use convert::{
     Change, ChangeKind, ConversionPlan, Converted, apply_conversions, plan_conversions,
 };

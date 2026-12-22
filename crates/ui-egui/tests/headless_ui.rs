@@ -184,8 +184,8 @@ fn shift_click_and_marquee_box_select_multiple_objects_without_stealing_focus()
     );
     assert_eq!(ctx.memory(|m| m.focused()), None);
 
-    // Shift+Click C1 at (120, 20) -> adds instance 2 to selection.
-    let c1_s = app.camera.world_to_screen(Point::new(120.0, 20.0));
+    // Shift+Click C1 at (180, 20) -> adds instance 2 to selection.
+    let c1_s = app.camera.world_to_screen(Point::new(180.0, 20.0));
     click_at(
         &mut app,
         &ctx,
@@ -240,7 +240,7 @@ fn shift_click_and_marquee_box_select_multiple_objects_without_stealing_focus()
 
     // Shift + Marquee drag from (-80, -60) to (180, 100) selects enclosed instances & wires.
     let p0 = app.camera.world_to_screen(Point::new(-80.0, -60.0));
-    let p1 = app.camera.world_to_screen(Point::new(180.0, 100.0));
+    let p1 = app.camera.world_to_screen(Point::new(240.0, 100.0));
     let start = Pos2::new(p0.x as f32, p0.y as f32);
     let mid = Pos2::new((start.x + p1.x as f32) * 0.5, (start.y + p1.y as f32) * 0.5);
     let end = Pos2::new(p1.x as f32, p1.y as f32);
@@ -742,8 +742,8 @@ fn clicks_small_wire_adjacent_to_resistor_pin_without_selecting_resistor() {
     // Let floating `Area` panels settle to their actual widths before clicking.
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
-    // Short wire above C1: N 120 -40 120 -10 -> click (120, -25) must hit wire 2, not C1.
-    let w2_s = app.camera.world_to_screen(Point::new(120.0, -25.0));
+    // Short wire above C1: N 180 -40 180 -10 -> click (180, -25) must hit wire 2, not C1.
+    let w2_s = app.camera.world_to_screen(Point::new(180.0, -25.0));
     click_at(
         &mut app,
         &ctx,
@@ -866,7 +866,7 @@ fn wire_tool_magnetically_snaps_to_pins_auto_finishes_chain_and_adjusts_grid() {
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
     // Even on coarse grid (20.0), clicking near R1's right pin (70, -40) snaps magnetically to
-    // exact (70, -40) and clicking near C1's bottom pin (120, 50) snaps to exact (120, 50) and
+    // exact (70, -40) and clicking near C1's bottom pin (180, 50) snaps to exact (180, 50) and
     // auto-finishes the wire chain cleanly.
     let wires_before = app
         .session
@@ -882,7 +882,7 @@ fn wire_tool_magnetically_snaps_to_pins_auto_finishes_chain_and_adjusts_grid() {
     );
     assert_eq!(app.wire_draw.start, Some(Point::new(70.0, -40.0)));
 
-    let end_s = app.camera.world_to_screen(Point::new(121.0, 51.0));
+    let end_s = app.camera.world_to_screen(Point::new(181.0, 51.0));
     click_at(
         &mut app,
         &ctx,
@@ -897,7 +897,7 @@ fn wire_tool_magnetically_snaps_to_pins_auto_finishes_chain_and_adjusts_grid() {
     assert!(sch.is_some_and(|s| {
         s.wires.iter().any(|w| {
             (w.a == Point::new(70.0, -40.0) || w.b == Point::new(70.0, -40.0))
-                || (w.a == Point::new(120.0, 50.0) || w.b == Point::new(120.0, 50.0))
+                || (w.a == Point::new(180.0, 50.0) || w.b == Point::new(180.0, 50.0))
         })
     }));
 }
@@ -950,7 +950,7 @@ fn navigation_presets_drive_secondary_middle_marquee_and_scroll_pan() {
     run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
 
     let box_a_s = app.camera.world_to_screen(Point::new(-80.0, -60.0));
-    let box_b_s = app.camera.world_to_screen(Point::new(180.0, 100.0));
+    let box_b_s = app.camera.world_to_screen(Point::new(240.0, 100.0));
     let box_a = Pos2::new(box_a_s.x as f32, box_a_s.y as f32);
     let box_b = Pos2::new(box_b_s.x as f32, box_b_s.y as f32);
 
@@ -1037,7 +1037,7 @@ fn navigation_presets_drive_secondary_middle_marquee_and_scroll_pan() {
     assert!(app.session.selection.is_empty());
 
     let box_a_s = app.camera.world_to_screen(Point::new(-80.0, -60.0));
-    let box_b_s = app.camera.world_to_screen(Point::new(180.0, 100.0));
+    let box_b_s = app.camera.world_to_screen(Point::new(210.0, 100.0));
     drag_pointer(
         &mut app,
         &ctx,
@@ -1051,8 +1051,8 @@ fn navigation_presets_drive_secondary_middle_marquee_and_scroll_pan() {
     // 3. Classic CAD: Left-drag on empty canvas marquee selects; Middle-drag pans.
     app.navigation.apply_preset(NavigationPreset::ClassicCad);
     app.clear_selection();
-    let box_a_s = app.camera.world_to_screen(Point::new(-80.0, -60.0));
-    let box_b_s = app.camera.world_to_screen(Point::new(180.0, 100.0));
+    let box_a_s = app.camera.world_to_screen(Point::new(-80.0, -80.0));
+    let box_b_s = app.camera.world_to_screen(Point::new(210.0, 100.0));
     drag_pointer(
         &mut app,
         &ctx,

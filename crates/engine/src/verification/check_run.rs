@@ -20,6 +20,7 @@ use ferroschem_verify::{
 };
 use serde_json::Value;
 
+use crate::layout::{LayoutData, LoadedLayout};
 use crate::lvs::SchematicSide;
 use crate::verify::Job;
 use crate::{EngineError, Session};
@@ -61,8 +62,41 @@ pub struct VerifyRun {
 /// What the tool found, waiting for [`Session::verify_finish`].
 pub struct VerifyDone {
     pub(crate) command: &'static str,
-    pub(crate) job: Job,
+    pub(crate) checked: Checked,
     pub(crate) outcome: Outcome,
+}
+
+/// Which opened layout a check was about. Another one may be loaded by the time it ends.
+pub(crate) enum LayoutOrigin {
+    File(String),
+    Data(LayoutData),
+}
+
+impl LayoutOrigin {
+    pub(crate) fn is(&self, loaded: &LoadedLayout) -> bool {
+        match self {
+            Self::File(path) => loaded.path.as_deref() == Some(path),
+            Self::Data(data) => loaded.data.as_ref().is_some_and(|d| d.is(data)),
+        }
+    }
+}
+
+/// What was checked, for the result.
+pub(crate) struct Checked {
+    pub pdk: String,
+    /// The layout's file, or its name when it has none.
+    pub layout: String,
+    pub origin: LayoutOrigin,
+}
+
+impl Checked {
+    pub(crate) fn of(job: &Job) -> Self {
+        Self {
+            pdk: job.pdk.name.clone(),
+            layout: job.source.path.clone(),
+            origin: LayoutOrigin::File(job.source.path.clone()),
+        }
+    }
 }
 
 pub(crate) enum Outcome {
@@ -95,7 +129,7 @@ impl std::fmt::Debug for VerifyDone {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("VerifyDone")
             .field("command", &self.command)
-            .field("cell", &self.job.cell)
+            .field("layout", &self.checked.layout)
             .finish_non_exhaustive()
     }
 }
@@ -186,7 +220,7 @@ impl VerifyRun {
         };
         VerifyDone {
             command,
-            job,
+            checked: Checked::of(&job),
             outcome,
         }
     }
@@ -221,16 +255,18 @@ impl Session {
     /// # Errors
     /// When the tool was missing, could not start or ran out of time.
     pub fn verify_finish(&mut self, done: VerifyDone) -> Result<Value, EngineError> {
-        let VerifyDone { job, outcome, .. } = done;
+        let VerifyDone {
+            checked, outcome, ..
+        } = done;
         match outcome {
-            Outcome::Drc { report, listed } => self.finish_drc(&job, report?, listed),
+            Outcome::Drc { report, listed } => self.finish_drc(&checked, report?, listed),
             Outcome::Lvs {
                 report,
                 schematic,
                 from_document,
                 listed,
-            } => self.finish_lvs(&job, report?, &schematic, from_document, listed),
-            Outcome::Pex { report } => self.finish_pex(&job, &report?),
+            } => self.finish_lvs(&checked, report?, &schematic, from_document, listed),
+            Outcome::Pex { report } => self.finish_pex(&checked, &report?),
         }
     }
 

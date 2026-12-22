@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::file_io::MAX_WEB_FILE_BYTES;
-use crate::library_web::PersistedLibraryBundle;
+use crate::library_web::{MAX_WEB_LIBRARIES_BYTES, PersistedLibraryBundle};
 
 /// Current schema version for all persisted JSON records.
 pub const STORAGE_SCHEMA_VERSION: u32 = 1;
@@ -31,6 +31,10 @@ pub const MAX_PERSISTED_TABS: usize = 16;
 pub const MAX_SAVED_DOCS: usize = 32;
 /// Maximum size in bytes accepted for any single decoded JSON storage record.
 pub const MAX_STORAGE_RECORD_BYTES: usize = MAX_WEB_FILE_BYTES + 256 * 1024;
+/// Maximum byte size of the record of imported libraries. Import keeps their text under
+/// [`MAX_WEB_LIBRARIES_BYTES`]; the rest is room for JSON escapes, so that a record that was
+/// saved is always read back.
+pub(crate) const MAX_LIBRARIES_RECORD_BYTES: usize = 4 * MAX_WEB_LIBRARIES_BYTES;
 const MAX_PENDING_STORAGE_EVENTS: usize = 64;
 
 /// Storage key for versioned UI preferences.
@@ -563,7 +567,19 @@ pub(crate) fn decode_record<T>(raw: &str, version_of: impl Fn(&T) -> u32) -> Res
 where
     T: for<'de> Deserialize<'de>,
 {
-    if raw.len() > MAX_STORAGE_RECORD_BYTES {
+    decode_record_up_to(raw, MAX_STORAGE_RECORD_BYTES, version_of)
+}
+
+/// [`decode_record`] with a size limit of its own.
+pub(crate) fn decode_record_up_to<T>(
+    raw: &str,
+    max_bytes: usize,
+    version_of: impl Fn(&T) -> u32,
+) -> Result<T, String>
+where
+    T: for<'de> Deserialize<'de>,
+{
+    if raw.len() > max_bytes {
         return Err("storage record exceeds maximum byte size".to_owned());
     }
     let parsed: T = serde_json::from_str(raw).map_err(|e| format!("corrupt JSON record: {e}"))?;

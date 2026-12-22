@@ -145,6 +145,19 @@ impl MemoryLibrary {
         self.resolve_symbol(symbol_ref).is_some()
     }
 
+    /// Whether a symbol is held under the path `symbol_ref` names ([`same_ref_path`]), not
+    /// merely under the same file name in some other folder.
+    #[must_use]
+    pub fn contains_symbol_path(&self, symbol_ref: &str) -> bool {
+        holds_path(&self.symbols, symbol_ref)
+    }
+
+    /// [`Self::contains_symbol_path`] for a subcircuit sheet.
+    #[must_use]
+    pub fn contains_schematic_path(&self, schematic_ref: &str) -> bool {
+        holds_path(&self.schematics, schematic_ref)
+    }
+
     #[must_use]
     pub fn contains_schematic(&self, schematic_ref: &str) -> bool {
         self.resolve_subcircuit(schematic_ref).is_some()
@@ -511,6 +524,43 @@ fn normalize_ref(raw: &str) -> String {
     replaced.strip_prefix("./").unwrap_or(&replaced).to_owned()
 }
 
+/// Whether two references name the same file by path: equal, or one is the end of the other
+/// with at least one folder in common (`digital/not.sym` and `devices/digital/not.sym`).
+/// The extension is left out, so a symbol also matches the sheet beside it. A shared file name
+/// alone (`devices/not.sym` and `tests/not.sym`) is not the same path.
+#[must_use]
+pub fn same_ref_path(a: &str, b: &str) -> bool {
+    same_normalized_path(&normalize_ref(a), &normalize_ref(b))
+}
+
+/// Whether `map`, whose keys are normalized, holds `reference` by its path. Asked for every
+/// part on every frame, so it does not allocate per key.
+fn holds_path<T>(map: &BTreeMap<String, T>, reference: &str) -> bool {
+    let norm = normalize_ref(reference);
+    map.contains_key(&norm) || map.keys().any(|key| same_normalized_path(key, &norm))
+}
+
+fn same_normalized_path(a: &str, b: &str) -> bool {
+    let (a, b) = (ref_stem(a), ref_stem(b));
+    if a.is_empty() || b.is_empty() {
+        return false;
+    }
+    let (long, short) = if a.len() >= b.len() { (a, b) } else { (b, a) };
+    long == short
+        || (short.contains('/')
+            && long
+                .strip_suffix(short)
+                .is_some_and(|rest| rest.ends_with('/')))
+}
+
+/// A reference without its symbol or sheet extension.
+fn ref_stem(path: &str) -> &str {
+    [".sym", ".fsym", ".sch", ".fsch"]
+        .iter()
+        .find_map(|ext| path.strip_suffix(ext))
+        .unwrap_or(path)
+}
+
 fn basename(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
 }
@@ -542,6 +592,12 @@ fn resolve_entry_in_map<'a, T>(
         if let Some(found) = map.get_key_value(&candidate) {
             return Some(found);
         }
+    }
+
+    if norm.contains('/')
+        && let Some(found) = map.iter().find(|(key, _)| same_normalized_path(key, &norm))
+    {
+        return Some(found);
     }
 
     // Fallback: match by basename suffix (e.g. "res.sym" -> "devices/res.sym").

@@ -21,6 +21,9 @@ file it was never loaded from.
 3. **A child sheet is saved to the file it was loaded from.** The desktop remembers that file for each sheet
    (`Session::sheet_sources`, kept by the host; no command reads or sets it). A sheet that was never loaded is
    written as a new file beside the design. The search is no longer used to choose where to save.
+4. **A built-in part is matched by its path** (added 2026-12-22). When the built-in library has the reference,
+   the search by last name only is skipped, so `devices/digital/not.sym` is not taken from some PDK's
+   `tests/not.sym`. A library folder that is itself the reference's folder still holds it.
 
 ## Consequences
 - Designs that relied on a same-named symbol beside the sheet now get the library one, as in xschem.

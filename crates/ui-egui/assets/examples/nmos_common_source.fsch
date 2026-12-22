@@ -1,5 +1,5 @@
 (ferroschem_sch (version 1)
-  (text "NMOS Common-Source Operating Point" (at -140 -175) (rot 0) (scale 0.32 0.32) (layer text))
+  (text "NMOS Common-Source Operating Point" (at -140 -250) (rot 0) (scale 0.32 0.32) (layer text))
   (wire (from -60 -10) (to -60 0) (prop "lab" "VG"))
   (wire (from -60 0) (to 60 0) (prop "lab" "VG"))
   (wire (from 100 -50) (to 100 -30) (prop "lab" "VD"))
@@ -15,5 +15,5 @@
   (instance "devices/nmos.sym" (at 80 0) (rot 0) (prop "name" "M1") (prop "model" "nmos_demo") (prop "w" "20u") (prop "l" "1u") (prop "m" "1"))
   (instance "devices/gnd.sym" (at 100 30) (rot 0) (prop "name" "g3") (prop "lab" "0"))
   (instance "devices/lab_pin.sym" (at 140 -40) (rot 0) (flip true) (prop "name" "l1") (prop "lab" "VD"))
-  (instance "devices/code_shown.sym" (at -140 -125) (rot 0) (prop "name" "SPICE") (prop "value" ".model nmos_demo nmos (level=1 vto=0.7 kp=200u)\n.op"))
+  (instance "devices/code_shown.sym" (at -140 -200) (rot 0) (prop "name" "SPICE") (prop "value" ".model nmos_demo nmos (level=1 vto=0.7 kp=200u)\n.op"))
 )

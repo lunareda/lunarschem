@@ -66,6 +66,14 @@ fn takes_model_files_and_skips_the_rest() -> Result<(), ModelError> {
     assert_eq!(paths, ["parts/d1.lib", "q.mod"]);
     assert_eq!(c.files[0].text.len(), model.len());
     assert_eq!(c.skipped.len(), 1);
+
+    let ours = write_zip(&[
+        ("a/d1.lib".to_owned(), model.as_slice()),
+        ("a/q.mod".to_owned(), b".model Q1 NPN(BF=100)\n"),
+    ])?;
+    let c = read_zip(&ours, ArchiveLimits::default())?;
+    let paths: Vec<&str> = c.files.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(paths, ["a/d1.lib", "a/q.mod"]);
     Ok(())
 }
 

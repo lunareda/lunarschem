@@ -299,8 +299,10 @@ pub struct LayoutChecksState {
     pub resistance: bool,
     /// Stop a tool after this many minutes.
     pub timeout_min: u32,
-    /// The app can start the layout programs (the desktop app can, a browser cannot).
+    /// The app can start the layout programs, itself or through the Local Bridge.
     pub runs_available: bool,
+    /// The programs are on the Local Bridge's computer (the browser app).
+    pub on_bridge: bool,
     /// Which programs were found, when the app looked: `(tool, path)`.
     pub tools_found: Option<Vec<(LayoutTool, Option<String>)>>,
     pub status: CheckStatus,
@@ -336,6 +338,7 @@ impl Default for LayoutChecksState {
             resistance: false,
             timeout_min: 10,
             runs_available: false,
+            on_bridge: false,
             tools_found: None,
             status: CheckStatus::Idle,
             drc: None,
@@ -368,6 +371,17 @@ impl LayoutChecksState {
     #[must_use]
     pub const fn is_running(&self) -> bool {
         matches!(self.status, CheckStatus::Running { .. })
+    }
+
+    /// Drop what was found in another layout: next to the new one it would read as its own.
+    pub fn forget_results(&mut self) {
+        self.drc = None;
+        self.lvs = None;
+        self.pex = None;
+        self.log.clear();
+        if !self.is_running() {
+            self.status = CheckStatus::Idle;
+        }
     }
 
     /// The engine command for `page` with the chosen tools.

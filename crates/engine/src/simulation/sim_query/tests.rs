@@ -68,3 +68,17 @@ fn op_summary_bode_measure_and_plot_render_work_cleanly() -> Result<(), Box<dyn 
     );
     Ok(())
 }
+
+/// The gain of an AC run used to be shown on the schematic as a DC voltage (6.85 kV on a 1.8 V
+/// circuit).
+#[test]
+fn an_ac_result_is_no_operating_point() -> Result<(), Box<dyn std::error::Error>> {
+    let mut s = Session::new();
+    let raw = "Title: ac only\nDate: today\nPlotname: AC Analysis\nFlags: complex\n\
+        No. Variables: 2\nNo. Points: 2\nVariables:\n\t0\tfrequency\tfrequency\n\
+        \t1\tv(out)\tvoltage\nValues:\n0\t1.0,0.0\n\t6850.0,0.0\n1\t10.0,0.0\n\t6840.0,-9.0\n";
+    s.execute("sim.load_raw", &json!({ "raw_ascii": raw }))?;
+    let err = s.execute("sim.op.summary", &json!({}));
+    assert!(err.is_err_and(|e| e.to_string().contains(".op")));
+    Ok(())
+}

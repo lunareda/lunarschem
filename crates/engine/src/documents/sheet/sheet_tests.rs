@@ -233,3 +233,25 @@ fn subcircuit_refs_name_a_symbol_that_only_a_built_in_answers() -> TestResult {
     assert_eq!(sym.props.get("type"), Some("subcircuit"));
     Ok(())
 }
+
+/// A workspace testbench called `not.sym` used to replace the built-in inverter in every
+/// sheet that placed `devices/digital/not.sym`.
+#[test]
+fn a_file_with_the_same_name_does_not_replace_a_built_in_symbol() -> TestResult {
+    let mut s = Session::new();
+    let builtin = "devices/digital/not.sym";
+    s.ensure_symbol_loaded(builtin);
+    let pins = |s: &Session| {
+        s.resolver()
+            .resolve_symbol(builtin)
+            .map(|sym| sym.pins.len())
+    };
+    let before = pins(&s).ok_or("no built-in inverter")?;
+    s.execute(
+        "lib.register_symbol",
+        &json!({ "name": "tests/not.sym", "text": "v {xschem version=3.4.8}\nK {type=subcircuit}\n" }),
+    )?;
+    s.ensure_symbol_loaded(builtin);
+    assert_eq!(pins(&s), Some(before));
+    Ok(())
+}

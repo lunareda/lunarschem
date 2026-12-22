@@ -23,6 +23,10 @@ impl FileDialogProvider for MockDialogs {
         self.folder.clone()
     }
 
+    fn pick_export_folder(&self, _default_dir: Option<&Path>) -> Option<PathBuf> {
+        self.folder.clone()
+    }
+
     fn pick_save_file(&self, _suggested_name: &str, _is_symbol: bool) -> Option<PathBuf> {
         self.save_as.clone()
     }
@@ -128,6 +132,21 @@ fn fulfills_open_save_as_direct_save_and_export_spice_without_os_dialogs() -> Re
     );
     assert_eq!(ui.tab_count(), 2);
     assert_eq!(ui.session.document_name.as_deref(), Some("input.sch"));
+
+    // An xschem export goes to a folder of its own and never over an earlier one.
+    fs::create_dir(lib_folder.join("input_xschem")).map_err(|e| e.to_string())?;
+    ui.request_export_xschem();
+    let failed = process_platform_requests(
+        &mut ui,
+        &mut lib_dirs,
+        &dialogs,
+        &mut assistant_host,
+        &sim_host,
+        &python_host,
+        None,
+    );
+    assert_eq!(failed, None);
+    assert!(lib_folder.join("input_xschem_2/input.sch").is_file());
     assert_eq!(
         ui.source_path.as_deref(),
         Some(open_path.to_string_lossy().as_ref())

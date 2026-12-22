@@ -50,5 +50,5 @@ pub use resolver::{
     DisplayResolver, EmptyResolver, InstanceDrillKind, MemoryLibrary, SubcircuitTarget,
     SymbolResolver, classify_instance_drill, expand_generator_ref, instance_schematic_ref,
     is_generator_ref, is_sheet_ref, order_pins_like, parse_generator_ref, resolve_instance_symbol,
-    resolve_subcircuit_sheet, sheet_pins, static_symbol_ref,
+    resolve_subcircuit_sheet, same_ref_path, sheet_pins, static_symbol_ref,
 };

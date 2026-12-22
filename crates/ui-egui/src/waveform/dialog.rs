@@ -14,6 +14,9 @@ use crate::components::sheet::{Sheet, SheetStop};
 use crate::components::text_access::AcceptSetValue;
 use crate::style::theme::UiTheme;
 
+/// Id of the expression field within its dialog.
+const EXPR_FIELD: &str = "expr_field";
+
 /// Room a dialog is assumed to take, to keep dialogs off each other.
 const DIALOG_SIZE: Vec2 = Vec2::new(370.0, 250.0);
 const DIALOG_GAP: f32 = 8.0;
@@ -132,7 +135,12 @@ pub(crate) fn show_axis_edit_dialog(
     if let Some(position) = position {
         window = window.current_pos(position);
     }
+    let opened = position.is_some();
     let shown = window.show(ctx, |ui| {
+        if opened {
+            let field = ui.id().with(EXPR_FIELD);
+            ui.data_mut(|d| d.insert_temp(field, true));
+        }
         outcome = axis_dialog_body(ui, &mut dlg, theme, layout, plot, enter_pressed, 340.0);
     });
 
@@ -193,14 +201,21 @@ fn axis_dialog_body(
                 .small()
                 .color(theme.text_muted),
             );
+            let expr_id = ui.id().with(EXPR_FIELD);
             let expr = ui
                 .add(
                     egui::TextEdit::singleline(&mut dlg.expr_draft)
+                        .id(expr_id)
                         .margin(crate::style::INPUT_MARGIN)
                         .hint_text("v(vin) - v(vout)")
                         .desired_width(field_w),
                 )
                 .accept_set_value(ui, &mut dlg.expr_draft);
+            // A new dialog takes the keys, or they would act on the canvas behind it. Its first
+            // frame only measures it and cannot hold the focus.
+            if ui.is_visible() && ui.data_mut(|d| d.remove_temp::<bool>(expr_id)).is_some() {
+                expr.request_focus();
+            }
             layout.register_rect("waveform.dialog.expr", expr.rect);
             show_expr_suggestions(ui, &mut dlg.expr_draft, plot);
             ui.add_space(4.0);

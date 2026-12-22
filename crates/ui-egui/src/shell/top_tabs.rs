@@ -96,7 +96,10 @@ pub(crate) fn show_tab_menu(
     layout: &mut ShellLayoutSnapshot,
     width: f32,
 ) {
-    let room = (width - NEW_TAB_WIDTH - ui.spacing().item_spacing.x).max(TABS_FLOOR);
+    // With no room for both, New Tab goes: the File menu has New Schematic too.
+    let beside_new = width - NEW_TAB_WIDTH - ui.spacing().item_spacing.x;
+    let new_tab = beside_new >= TABS_FLOOR;
+    let room = if new_tab { beside_new } else { width };
     let height = ui.available_height();
     ui.allocate_ui_with_layout(
         Vec2::new(room, height),
@@ -134,7 +137,9 @@ pub(crate) fn show_tab_menu(
             layout.register_rect("top.tab.active", rect);
         },
     );
-    show_new_tab_button(ui_state, ui, theme, layout);
+    if new_tab {
+        show_new_tab_button(ui_state, ui, theme, layout);
+    }
 }
 
 /// The list of every open document and page, one to a row, then the close

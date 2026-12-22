@@ -5,8 +5,8 @@
 use std::collections::BTreeSet;
 
 use ferroschem_core::{
-    Instance, Point, Properties, Rotation, Symbol, SymbolResolver, inverse_symbol_delta,
-    parse_template_props, resolve_instance_symbol,
+    Instance, Point, Properties, Rotation, Schematic, Symbol, SymbolResolver, Wire,
+    inverse_symbol_delta, parse_template_props, resolve_instance_symbol,
 };
 use ferroschem_netlist::SymbolRole;
 use serde_json::{Value, json};
@@ -66,18 +66,48 @@ fn name_is_taken(
         })
 }
 
+/// The name a new label or port starts with: its symbol's own (`NET`, `IN`), or that name
+/// numbered when the sheet uses it already. Equal names join nets, so two labels that nobody
+/// has named yet would short whatever they sit on. Supplies (`global`) share a name on purpose.
+fn free_net_name(sym: &Symbol, default: &str, sch: &Schematic) -> Option<String> {
+    let names_a_net = matches!(
+        SymbolRole::classify(sym),
+        SymbolRole::Label | SymbolRole::InputPort | SymbolRole::OutputPort | SymbolRole::InOutPort
+    );
+    if !names_a_net || default.is_empty() || sym.props.get("global").is_some() {
+        return None;
+    }
+    let used: BTreeSet<String> = sch
+        .instances
+        .iter()
+        .filter_map(|inst| inst.props.get("lab"))
+        .chain(sch.wires.iter().filter_map(Wire::label))
+        .map(str::to_ascii_lowercase)
+        .collect();
+    let is_free = |name: &String| !used.contains(&name.to_ascii_lowercase());
+    std::iter::once(default.to_owned())
+        .chain((1..=used.len()).map(|n| format!("{default}{n}")))
+        .find(is_free)
+}
+
 fn build_instance_props(
     symbol: &str,
     resolver: &dyn SymbolResolver,
     user_props: Option<&Properties>,
     auto_name: bool,
-    existing: &[Instance],
+    sch: &Schematic,
 ) -> Properties {
-    let mut props = resolver
-        .resolve_symbol(symbol)
+    let sym = resolver.resolve_symbol(symbol);
+    let mut props = sym
         .and_then(|sym| sym.props.get("template"))
         .map(parse_template_props)
         .unwrap_or_default();
+
+    if let Some(free) =
+        sym.and_then(|sym| free_net_name(sym, props.get("lab").unwrap_or_default(), sch))
+    {
+        props.set("lab", free);
+    }
 
     if let Some(up) = user_props {
         for (k, v) in up.iter() {
@@ -88,7 +118,7 @@ fn build_instance_props(
     let user_supplied_name = user_props.is_some_and(|up| up.get("name").is_some());
     if auto_name && !user_supplied_name {
         let seed = props.get("name").filter(|s| !s.is_empty()).unwrap_or("U1");
-        let unique = next_auto_designator(seed, existing);
+        let unique = next_auto_designator(seed, &sch.instances);
         props.set("name", unique);
     }
     props
@@ -222,13 +252,7 @@ impl Session {
                 }
                 props.set("name", free);
             }
-            build_instance_props(
-                &symbol,
-                &resolver,
-                user_props.as_ref(),
-                auto_name,
-                &sch.instances,
-            )
+            build_instance_props(&symbol, &resolver, user_props.as_ref(), auto_name, sch)
         };
         let label_name = props
             .get("name")

@@ -220,7 +220,7 @@ fn long_press_then_drag_draws_a_selection_box() {
     let mut phone = Phone::new();
     // A box from above left of R1 to below right of C1 holds both.
     let start = phone.screen(Point::new(-20.0, -100.0));
-    let end = phone.screen(Point::new(180.0, 80.0));
+    let end = phone.screen(Point::new(240.0, 80.0));
     phone.frame(down(start));
     phone.hold(1.0);
     phone.frame(moved(start + (end - start) * 0.5));

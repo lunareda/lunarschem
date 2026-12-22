@@ -4,7 +4,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use ferroschem_ui_egui::{FerroSchemUi, SimDelivery};
+use ferroschem_ui_egui::{CheckPage, FerroSchemUi, SimDelivery, Verdict, WebSimBackendMode};
 use ferroschem_web::bridge::{
     SharedBridge, WebHosts, apply_bridge_command, handle_web_platform_requests,
     parse_dispatch_inputs, snapshot_ui,
@@ -517,6 +517,7 @@ fn web_platform_handles_raw_import_export_and_web_sim_backends() -> Result<(), S
                             version: "ngspice-47".to_owned(),
                             openvaf_version: None,
                             pdk_vars: Default::default(),
+                            layout: None,
                         })));
                     }
                     WebSimAction::RunBridge {
@@ -548,6 +549,10 @@ fn web_platform_handles_raw_import_export_and_web_sim_backends() -> Result<(), S
                     }
                     WebSimAction::FetchModel { id, .. } => {
                         guard.push(format!("model-fetch:{id}"));
+                    }
+                    WebSimAction::RunBridgeLayout { run_id, .. }
+                    | WebSimAction::CancelLayout { run_id } => {
+                        guard.push(format!("layout:{run_id}"));
                     }
                 }
             }
@@ -1460,6 +1465,49 @@ fn the_bridge_opens_a_layout_like_the_open_dialog() -> Result<(), String> {
     assert!(
         ui.last_error().is_some(),
         "a .mag file needs the desktop app"
+    );
+    Ok(())
+}
+
+/// A layout check goes to the Local Bridge, and one that was stopped is never answered by the
+/// next check's report.
+#[test]
+fn a_layout_check_goes_to_the_local_bridge() -> Result<(), String> {
+    let mut ui = FerroSchemUi::new();
+    ui.enable_web_sim();
+    let cfg = ui.web_sim.as_mut().ok_or("no web simulation")?;
+    cfg.mode = WebSimBackendMode::LocalBridge;
+    cfg.bridge_token = "t".to_owned();
+    ui.open_layout_bytes("inv.gds", &tiny_gds());
+    let mut hosts = WebHosts::new();
+    hosts.sim = WebSimHost::with_dispatcher(|action, channel| {
+        if let WebSimAction::RunBridgeLayout { run_id, .. } = action {
+            let answer = json!({ "pdk": "sky130A", "markers": [], "report": {
+                "tool": "magic", "cell": "top", "status": "clean", "violations": 0, "waived": 0,
+                "rules": [], "rules_checked": null, "problems": [], "notes": [], "duration_ms": 1,
+            } });
+            channel.push_event(WebSimEvent::LayoutFinished {
+                run_id,
+                answer: Ok(answer.to_string()),
+            });
+        }
+    });
+    hosts.sim.pump_events(&mut ui);
+
+    ui.run_layout_check(CheckPage::Drc);
+    ui.stop_layout_check();
+    handle_web_platform_requests(&mut ui, &mut hosts);
+    hosts.sim.pump_events(&mut ui);
+    assert_eq!(ui.layout_checks.verdict(CheckPage::Drc), None);
+
+    ui.run_layout_check(CheckPage::Drc);
+    handle_web_platform_requests(&mut ui, &mut hosts);
+    hosts.sim.pump_events(&mut ui);
+    assert_eq!(
+        ui.layout_checks.verdict(CheckPage::Drc),
+        Some(Verdict::Pass),
+        "{:?}",
+        ui.layout_checks.status
     );
     Ok(())
 }

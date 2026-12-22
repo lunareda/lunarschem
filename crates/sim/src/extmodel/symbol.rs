@@ -15,6 +15,9 @@ use super::inspect::{ModelEntry, PartKind};
 use super::pdk_mix::{BOARD_MODEL_BEGIN, BOARD_MODEL_END};
 use super::pins::PinRole;
 
+/// Width of a character of a pin name, at the size [`subckt_symbol`] writes them.
+const PIN_CHAR_WIDTH: f64 = 3.8;
+
 fn esc(s: &str) -> String {
     s.replace('\\', "\\\\").replace('"', "\\\"")
 }
@@ -214,10 +217,11 @@ pub fn subckt_symbol(
             _ => pin.name.clone(),
         };
         let (tx, ty) = (
-            bx + if x < 0.0 {
+            bx + if x < 0.0 && y.abs() < half_h {
                 3.0
-            } else if x > 0.0 {
-                -12.0
+            } else if x > 0.0 && y.abs() < half_h {
+                // Ends inside the box, however long the name is.
+                -3.0 - PIN_CHAR_WIDTH * label.chars().count() as f64
             } else {
                 2.0
             },
@@ -258,6 +262,12 @@ pub fn subckt_symbol(
             -half_w, -half_h, half_w, half_h
         );
     }
+    // Beside the last pin at the bottom, whose line would run through the text.
+    let model_x = bottom
+        .iter()
+        .filter_map(|idx| pins.get(*idx))
+        .map(|(x, ..)| x + 4.0)
+        .fold(-half_w, f64::max);
     let _ = writeln!(
         out,
         "  (text \"@name\" (layer text) (at {} {}) (rot 0) (flip false) (scale 0.2 0.2))",
@@ -267,7 +277,7 @@ pub fn subckt_symbol(
     let _ = writeln!(
         out,
         "  (text \"@model\" (layer text) (at {} {}) (rot 0) (flip false) (scale 0.18 0.18))",
-        -half_w,
+        model_x,
         half_h + 4.0
     );
     out.push_str(")\n");

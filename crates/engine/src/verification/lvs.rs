@@ -9,10 +9,10 @@ use ferroschem_verify::{
 };
 use serde_json::{Value, json};
 
-use crate::check_run::{CheckKind, VerifyRun};
+use crate::check_run::{CheckKind, Checked, VerifyRun};
 use crate::layout::optional_str;
 use crate::registry::CommandMeta;
-use crate::verify::{Job, deck_options, invalid, schema, tail};
+use crate::verify::{deck_options, invalid, schema, tail};
 use crate::{EngineError, Session, parse_u32_param};
 
 /// Differences listed in a result unless `max_differences` says otherwise.
@@ -45,6 +45,31 @@ pub(crate) struct SchematicSide {
     pub problems: Vec<String>,
 }
 
+/// How many differences to list.
+pub(crate) fn listed(params: &Value) -> Result<u32, EngineError> {
+    parse_u32_param(params, "max_differences", DEFAULT_LISTED)
+}
+
+/// Whether the comparison takes the symbols' LVS form.
+///
+/// The IHP and GF180 symbols' LVS form is made for KLayout's extractor: resistors carry `$SUB=...`
+/// and transistors have no `X`, so that one called `DUM1` would be a diode. Netgen's set-up expects
+/// their simulation form. So does the GF180 KLayout deck, which translates it by itself.
+pub(crate) fn wants_lvs_form(
+    params: &Value,
+    pdk: &str,
+    klayout: bool,
+) -> Result<bool, EngineError> {
+    match params.get("lvs_format") {
+        None | Some(Value::Null) => {
+            Ok(pdk.starts_with("sky130") || (klayout && !pdk.starts_with("gf180mcu")))
+        }
+        Some(v) => v
+            .as_bool()
+            .ok_or_else(|| invalid("`lvs_format` must be true or false")),
+    }
+}
+
 pub(crate) fn string_list(params: &Value, key: &str) -> Result<Vec<String>, EngineError> {
     let Some(raw) = params.get(key).filter(|v| !v.is_null()) else {
         return Ok(Vec::new());
@@ -52,6 +77,23 @@ pub(crate) fn string_list(params: &Value, key: &str) -> Result<Vec<String>, Engi
     raw.as_array()
         .and_then(|a| a.iter().map(|v| v.as_str().map(str::to_owned)).collect())
         .ok_or_else(|| invalid(format!("`{key}` must be a list of strings")))
+}
+
+fn side(
+    spice: String,
+    cell: Option<&str>,
+    problems: Vec<String>,
+) -> Result<SchematicSide, EngineError> {
+    let cell = match cell {
+        Some(c) => c.to_owned(),
+        None => first_subckt(&spice)
+            .ok_or_else(|| invalid("the schematic's netlist has no subcircuit"))?,
+    };
+    Ok(SchematicSide {
+        spice,
+        cell,
+        problems,
+    })
 }
 
 /// One line for every cause, as a missing symbol can be used hundreds of times.
@@ -92,33 +134,34 @@ impl Session {
         params: &Value,
         lvs_format: bool,
     ) -> Result<SchematicSide, EngineError> {
-        let mut problems = Vec::new();
-        let spice = if let Some(file) = optional_str(params, "schematic_netlist")? {
-            String::from_utf8_lossy(&host.read_file(file, MAX_NETLIST)?).into_owned()
-        } else {
-            let out = self.cmd_netlist_spice(&json!({
-                "lvs_netlist": lvs_format, "lvs_ignore": true, "top_is_subckt": true
-            }))?;
-            problems = incomplete_instances(out.get("diagnostics"));
-            out.get("spice")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned()
+        let cell = optional_str(params, "schematic_cell")?;
+        let Some(file) = optional_str(params, "schematic_netlist")? else {
+            return self.document_side(cell, lvs_format);
         };
-        let cell = match optional_str(params, "schematic_cell")? {
-            Some(c) => c.to_owned(),
-            None => first_subckt(&spice)
-                .ok_or_else(|| invalid("the schematic's netlist has no subcircuit"))?,
-        };
-        Ok(SchematicSide {
-            spice,
-            cell,
-            problems,
-        })
+        let spice = String::from_utf8_lossy(&host.read_file(file, MAX_NETLIST)?).into_owned();
+        side(spice, cell, Vec::new())
+    }
+
+    /// The open schematic's netlist.
+    pub(crate) fn document_side(
+        &mut self,
+        cell: Option<&str>,
+        lvs_format: bool,
+    ) -> Result<SchematicSide, EngineError> {
+        let out = self.cmd_netlist_spice(&json!({
+            "lvs_netlist": lvs_format, "lvs_ignore": true, "top_is_subckt": true
+        }))?;
+        let problems = incomplete_instances(out.get("diagnostics"));
+        let spice = out
+            .get("spice")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        side(spice, cell, problems)
     }
 
     pub(crate) fn prepare_lvs(&mut self, params: &Value) -> Result<VerifyRun, EngineError> {
-        let listed = parse_u32_param(params, "max_differences", DEFAULT_LISTED)?;
+        let listed = listed(params)?;
         let includes = string_list(params, "includes")?;
         let black_boxes = string_list(params, "black_boxes")?;
         let host = self.require_tool_host()?;
@@ -140,17 +183,7 @@ impl Session {
         if !klayout && !deck_options.is_empty() {
             return Err(invalid("`deck_options` need `tool` klayout"));
         }
-        // The IHP and GF180 symbols' LVS form is made for KLayout's extractor: resistors carry `$SUB=...`
-        // and transistors have no `X`, so that one called `DUM1` would be a diode. Netgen's set-up
-        // expects their simulation form. So does the GF180 KLayout deck, which translates it by itself.
-        let lvs_format = match params.get("lvs_format") {
-            None | Some(Value::Null) => {
-                pdk.name.starts_with("sky130") || (klayout && !pdk.name.starts_with("gf180mcu"))
-            }
-            Some(v) => v
-                .as_bool()
-                .ok_or_else(|| invalid("`lvs_format` must be true or false"))?,
-        };
+        let lvs_format = wants_lvs_form(params, &pdk.name, klayout)?;
         let schematic = self.schematic_side(host.as_ref(), params, lvs_format)?;
         let from_document = params.get("schematic_netlist").is_none_or(Value::is_null);
         let job = self.verify_job(params, Some(&schematic.cell))?;
@@ -175,7 +208,7 @@ impl Session {
 
     pub(crate) fn finish_lvs(
         &mut self,
-        job: &Job,
+        checked: &Checked,
         mut report: LvsReport,
         schematic: &SchematicSide,
         from_document: bool,
@@ -205,8 +238,8 @@ impl Session {
         let mut out = serde_json::to_value(&report).map_err(|e| invalid(e.to_string()))?;
         if let Some(obj) = out.as_object_mut() {
             obj.insert("differences".to_owned(), json!(differences));
-            obj.insert("pdk".to_owned(), json!(job.pdk.name));
-            obj.insert("layout".to_owned(), json!(job.source.path));
+            obj.insert("pdk".to_owned(), json!(checked.pdk));
+            obj.insert("layout".to_owned(), json!(checked.layout));
             obj.insert(
                 "layout_warnings".to_owned(),
                 json!(self.loaded_layout().map(|l| &l.layout.warnings)),

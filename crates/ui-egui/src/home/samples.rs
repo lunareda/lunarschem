@@ -293,7 +293,7 @@ const SAMPLES: &[BuiltinSample] = &[
     BuiltinSample {
         id: "mixed_pwm_demod",
         title: "Mixed-Signal PWM Demodulator",
-        subtitle: "adc_bridge -> d_inverter -> dac_bridge -> RC LPF",
+        subtitle: "PWM through an ADC bridge, inverter, DAC bridge and RC low-pass",
         doc_name: "mixed_pwm_demod.fsch",
         category: SampleCategory::Schematic,
         level: SampleLevel::Advanced,
@@ -321,7 +321,7 @@ const SAMPLES: &[BuiltinSample] = &[
     BuiltinSample {
         id: "buck_converter",
         title: "Buck DC-DC Converter",
-        subtitle: "12 V -> 5 V 50 kHz switching step-down with 1N5819",
+        subtitle: "12 V to 5 V, 50 kHz switching step-down with 1N5819",
         doc_name: "buck_converter.fsch",
         category: SampleCategory::Schematic,
         level: SampleLevel::Advanced,

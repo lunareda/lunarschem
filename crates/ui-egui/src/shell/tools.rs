@@ -134,10 +134,12 @@ pub const TOOLS: &[Tool] = &[
     // Schematic / Symbol
     t("doc.make_symbol", "Make Symbol", Some(IconId::EditSymbol), "", M::Document, G::Document, Schematic, Some("ribbon.inspect.make_symbol")),
     t("doc.make_symbol_power", "Make Symbol (Power Top/Bottom)", None, "", M::Document, G::Document, Schematic, None),
+    t("doc.descend", "Descend into Subcircuit", Some(IconId::Descend), "", M::Document, G::Document, Schematic, None),
     t("doc.ascend", "Ascend to Parent", Some(IconId::Ascend), "", M::Document, G::Document, Schematic, None),
     t("doc.export_spice", "Export SPICE...", Some(IconId::Download), "", M::Document, G::Document, Schematic, None),
     t("doc.export_verilog", "Export Verilog...", None, "", M::Document, G::Document, Schematic, None),
     t("doc.export_vhdl", "Export VHDL...", None, "", M::Document, G::Document, Schematic, None),
+    t("doc.export_xschem", "Export for xschem...", None, "", M::Document, G::Document, Any, None),
     t("draw.pin", "Pin", Some(IconId::Pin), "P", M::Document, G::Draw, Symbol, Some("ribbon.tool.draw_pin")),
     t("draw.line", "Line", Some(IconId::Line), "Shift+L", M::Document, G::Draw, Any, Some("ribbon.tool.draw_line")),
     t("draw.rect", "Rect", Some(IconId::Rect), "", M::Document, G::Draw, Any, Some("ribbon.tool.draw_rect")),

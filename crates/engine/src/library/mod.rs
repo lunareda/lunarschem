@@ -13,7 +13,7 @@ mod starter;
 
 pub use catalog::{
     CatalogEntry, LibraryInfo, LibraryKind, LibraryProvider, PdkEnvironment, SessionResolver,
-    score_catalog_entry, symbol_display_name,
+    is_builtin_path, score_catalog_entry, symbol_display_name,
 };
 pub use fundamentals::{
     BuiltinFundamentals, FUNDAMENTALS_LIBRARY_NAME, builtin_fsym_text, builtin_fundamentals,

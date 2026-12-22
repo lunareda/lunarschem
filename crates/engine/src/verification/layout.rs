@@ -16,6 +16,28 @@ use serde_json::{Value, json};
 use crate::registry::CommandMeta;
 use crate::{EngineError, Session, base64, parse_bool_param, parse_u32_param};
 
+/// The file a layout was read from, kept when it came as data: checks on another computer need it.
+#[derive(Clone)]
+pub struct LayoutData(Arc<Vec<u8>>);
+
+impl LayoutData {
+    #[must_use]
+    pub fn bytes(&self) -> &[u8] {
+        &self.0
+    }
+
+    /// Whether both are the same opened file.
+    pub(crate) fn is(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl std::fmt::Debug for LayoutData {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "LayoutData({} bytes)", self.0.len())
+    }
+}
+
 /// The layout shown next to the schematic.
 #[derive(Debug)]
 pub struct LoadedLayout {
@@ -24,6 +46,8 @@ pub struct LoadedLayout {
     pub styles: Vec<LayerStyle>,
     /// The file it came from; `None` when it was handed over as data.
     pub path: Option<String>,
+    /// Its contents, when they were handed over as data.
+    pub data: Option<LayoutData>,
     /// The cell commands use when none is named.
     pub top: String,
     /// Results of the last DRC run, in database units of `top`.
@@ -163,6 +187,7 @@ impl Session {
         let data = optional_str(params, "data_base64")?;
         let wants_pdk = optional_str(params, "pdk")?;
         let pdk_root = optional_str(params, "pdk_root")?;
+        let mut kept = None;
         let (layout, path, pdk): (Layout, Option<String>, Option<Pdk>) = match (path, data) {
             (Some(path), None) => {
                 let host = self.require_tool_host()?;
@@ -181,6 +206,7 @@ impl Session {
                 if let Some(name) = optional_str(params, "name")? {
                     name.clone_into(&mut layout.name);
                 }
+                kept = Some(LayoutData(Arc::new(bytes)));
                 (layout, None, None)
             }
             _ => return Err(invalid("pass either `path` or `data_base64`")),
@@ -202,6 +228,9 @@ impl Session {
             None => Vec::new(),
         };
         self.install_layout(layout, styles, path, optional_str(params, "cell")?)?;
+        if let Some(l) = self.layout.as_mut() {
+            l.data = kept;
+        }
         self.cmd_layout_inspect(&Value::Null)
     }
 
@@ -232,6 +261,7 @@ impl Session {
             hierarchy,
             styles,
             path,
+            data: None,
             top,
             markers,
         });

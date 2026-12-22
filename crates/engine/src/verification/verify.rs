@@ -11,7 +11,7 @@ use ferroschem_verify::{
 };
 use serde_json::{Value, json};
 
-use crate::check_run::{CheckKind, VerifyRun};
+use crate::check_run::{CheckKind, Checked, LayoutOrigin, VerifyRun};
 use crate::layout::optional_str;
 use crate::registry::CommandMeta;
 use crate::{EngineError, Session, parse_f64_param, parse_u32_param};
@@ -70,6 +70,11 @@ pub(crate) fn catalog() -> Vec<CommandMeta> {
     ];
     all.extend(crate::pex::catalog());
     all
+}
+
+/// How many violations to list.
+pub(crate) fn listed(params: &Value) -> Result<u32, EngineError> {
+    parse_u32_param(params, "max_markers", DEFAULT_LISTED)
 }
 
 pub(crate) fn invalid(message: impl Into<String>) -> EngineError {
@@ -189,7 +194,7 @@ impl Session {
         params: &Value,
         klayout: bool,
     ) -> Result<VerifyRun, EngineError> {
-        let listed = parse_u32_param(params, "max_markers", DEFAULT_LISTED)?;
+        let listed = listed(params)?;
         let deck_options = deck_options(params)?;
         let deck = optional_str(params, "deck")?.map(str::to_owned);
         let job = self.verify_job(params, None)?;
@@ -219,11 +224,11 @@ impl Session {
 
     pub(crate) fn finish_drc(
         &mut self,
-        job: &Job,
+        checked: &Checked,
         report: DrcReport,
         listed: u32,
     ) -> Result<Value, EngineError> {
-        let places = self.show_markers(&job.source.path, &report.markers);
+        let places = self.show_markers(&checked.origin, &report.markers);
         // Each listed violation also says where it is in the checked cell, for a viewer to go to.
         let first: Vec<Value> = report
             .markers
@@ -241,8 +246,8 @@ impl Session {
             .collect();
         let mut out = serde_json::to_value(&report).map_err(|e| invalid(e.to_string()))?;
         if let Some(obj) = out.as_object_mut() {
-            obj.insert("pdk".to_owned(), json!(job.pdk.name));
-            obj.insert("layout".to_owned(), json!(job.source.path));
+            obj.insert("pdk".to_owned(), json!(checked.pdk));
+            obj.insert("layout".to_owned(), json!(checked.layout));
             obj.insert("markers".to_owned(), json!(first));
             obj.insert(
                 "layout_warnings".to_owned(),
@@ -257,13 +262,9 @@ impl Session {
     /// Keep DRC results for `layout.render`, moved from micrometres in their own cells to database
     /// units of the top cell. Gives, for each violation that is not waived, its box in micrometres of
     /// the top cell, or `None` when its cell is not placed there.
-    fn show_markers(&mut self, layout: &str, markers: &[Marker]) -> Vec<Option<[f64; 4]>> {
+    fn show_markers(&mut self, layout: &LayoutOrigin, markers: &[Marker]) -> Vec<Option<[f64; 4]>> {
         // Another layout may have been loaded while the tool ran.
-        let Some(l) = self
-            .layout
-            .as_mut()
-            .filter(|l| l.path.as_deref() == Some(layout))
-        else {
+        let Some(l) = self.layout.as_mut().filter(|l| layout.is(l)) else {
             return Vec::new();
         };
         let um = 1.0 / l.layout.dbu_um;
@@ -356,4 +357,4 @@ pub(crate) fn tail(log: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

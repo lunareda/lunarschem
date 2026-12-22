@@ -22,6 +22,7 @@ use crate::app::saving::SheetFile;
 use crate::app::types::{
     AppView, CosimPlan, NetlistExportFormat, NetlistPreviewState, UiConnectivityCache, UiNetDetails,
 };
+use crate::app::xschem_export::XschemExport;
 use crate::components::panel::PanelLayout;
 use crate::home::samples::builtin_samples;
 use crate::sim::panel::SimUiState;
@@ -67,6 +68,8 @@ pub enum PlatformRequest {
         suggested_name: String,
         content: String,
     },
+    /// Write a design in xschem's format to a new folder the user chooses, or hand it over as a zip.
+    ExportXschem(XschemExport),
     /// Dispatch an outgoing BYOA assistant HTTP POST request on a background worker / browser `fetch`.
     AssistantHttp {
         request_id: u64,
@@ -318,6 +321,8 @@ pub enum PlatformRequest {
     InstallPdkPack { pack_id: String },
     /// Remove an installed managed PDK pack from local/browser storage.
     RemovePdkPack { pack_id: String },
+    /// Forget an imported library kept by the host (web only; the desktop app reads folders).
+    RemoveLibrary { name: String },
     /// Keep `history` (from `edit.history.export`) for the file at `path`, or forget
     /// what is kept for it when `None` (ADR 0035). Sent only to a host that called
     /// [`FerroSchemUi::set_history_store_available`].
@@ -551,13 +556,20 @@ impl FerroSchemUi {
         self.saved_entry = self.session.history().current_id();
     }
 
-    /// Open a fresh blank schematic in a new tab and make it active.
-    pub fn open_new_tab(&mut self) -> u64 {
+    /// A session for a new tab, with the libraries, PDK paths and simulator of the window.
+    fn tab_session(&self) -> Session {
         let mut session = Session::new();
         session.set_library_provider(self.library_provider.clone());
+        session.set_sim_backend(self.sim_backend.map(|make| make()));
         if !self.pdk_vars_override.is_empty() {
             session.sync_pdk_vars(&self.pdk_vars_override, true);
         }
+        session
+    }
+
+    /// Open a fresh blank schematic in a new tab and make it active.
+    pub fn open_new_tab(&mut self) -> u64 {
+        let mut session = self.tab_session();
         self.seed_edited_symbols(&mut session);
         let _ = session.execute(
             "doc.load",
@@ -568,11 +580,7 @@ impl FerroSchemUi {
 
     /// Open a fresh blank symbol in a new tab and switch to the workspace Edit ribbon.
     pub fn open_new_symbol_tab(&mut self) -> u64 {
-        let mut session = Session::new();
-        session.set_library_provider(self.library_provider.clone());
-        if !self.pdk_vars_override.is_empty() {
-            session.sync_pdk_vars(&self.pdk_vars_override, true);
-        }
+        let mut session = self.tab_session();
         self.seed_edited_symbols(&mut session);
         let _ = session.execute(
             "doc.new",
@@ -695,11 +703,7 @@ impl FerroSchemUi {
         text: &str,
         source_path: Option<String>,
     ) -> Result<u64, String> {
-        let mut session = Session::new();
-        session.set_library_provider(self.library_provider.clone());
-        if !self.pdk_vars_override.is_empty() {
-            session.sync_pdk_vars(&self.pdk_vars_override, true);
-        }
+        let mut session = self.tab_session();
         self.seed_edited_symbols(&mut session);
         session
             .execute("doc.load", &json!({ "name": name, "text": text }))
@@ -729,11 +733,7 @@ impl FerroSchemUi {
     ) -> usize {
         let mut built: Vec<WorkspaceTab> = Vec::new();
         for item in tabs {
-            let mut session = Session::new();
-            session.set_library_provider(self.library_provider.clone());
-            if !self.pdk_vars_override.is_empty() {
-                session.sync_pdk_vars(&self.pdk_vars_override, true);
-            }
+            let mut session = self.tab_session();
             // Seed built-in sample symbols so restored built-in schematics keep full graphics.
             for sample in builtin_samples() {
                 for &(sym_name, sym_text) in sample.symbols {

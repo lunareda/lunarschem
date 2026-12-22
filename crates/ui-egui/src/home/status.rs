@@ -389,8 +389,10 @@ fn show_pdk_libraries_row(
                 root_path: lib.root_path.clone(),
                 model_dirs: lib.model_dirs.clone(),
                 subtitle: None,
+                removable: ui_state.web_sim.is_some(),
             })
             .collect();
+        let mut remove_library = None;
         entries.push(PdkCardItem {
             name: "fundamentals".to_owned(),
             kind_label: "Built-in",
@@ -400,6 +402,7 @@ fn show_pdk_libraries_row(
             subtitle: Some(
                 "Passives, MOSFETs, JFETs, sources, behavioral blocks, probes & XSPICE digital gates",
             ),
+            removable: false,
         });
         entries.push(PdkCardItem {
             name: "starter".to_owned(),
@@ -410,6 +413,7 @@ fn show_pdk_libraries_row(
             subtitle: Some(
                 "Clean-room board models: diodes, LEDs, Zeners, BJTs, MOSFETs, op-amps, 393, 555 & regulators",
             ),
+            removable: false,
         });
 
         let spacing = ui.spacing().item_spacing.x;
@@ -482,12 +486,31 @@ fn show_pdk_libraries_row(
                                         );
                                         resp.on_hover_text(item.model_dirs.join("\n"));
                                     }
+                                    if item.removable {
+                                        let btn = icon_label_button(
+                                            ui,
+                                            IconId::Trash,
+                                            "Remove",
+                                            false,
+                                            theme.text_muted,
+                                        );
+                                        layout.register_rect(
+                                            format!("home.library.{}.remove", item.name),
+                                            btn.rect,
+                                        );
+                                        if btn.clicked() {
+                                            remove_library = Some(item.name.clone());
+                                        }
+                                    }
                                 });
                             });
                     });
                 }
             });
             ui.add_space(4.0);
+        }
+        if let Some(name) = remove_library {
+            ui_state.request_remove_library(name);
         }
 
         if ext_libs.is_empty() {
@@ -728,6 +751,8 @@ struct PdkCardItem {
     root_path: Option<String>,
     model_dirs: Vec<String>,
     subtitle: Option<&'static str>,
+    /// Kept by the browser, which has no folder on disk to take away instead.
+    removable: bool,
 }
 
 const fn library_kind_label(kind: LibraryKind) -> &'static str {
@@ -743,7 +768,7 @@ const fn library_kind_label(kind: LibraryKind) -> &'static str {
 pub(crate) fn derive_ai_status(ui_state: &FerroSchemUi) -> ToolProbeStatus {
     if !ui_state.show_ai_features {
         return ToolProbeStatus::Disabled {
-            detail: "Hidden (enable in Preferences -> Show AI features)".to_owned(),
+            detail: "Hidden (enable in Preferences: Show AI features)".to_owned(),
         };
     }
     let cfg = &ui_state.assistant.session.config;

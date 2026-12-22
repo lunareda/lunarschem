@@ -542,7 +542,7 @@ fn parse_records(cursor: &mut Cursor<'_>, depth: usize) -> Result<RawRecordSet, 
             }
             other => {
                 return Err(FormatError::Syntax(format!(
-                    "unknown xschem record tag '{other}'"
+                    "not a FerroSchem or xschem file, or a damaged one: unknown record '{other}'"
                 )));
             }
         }

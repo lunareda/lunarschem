@@ -222,20 +222,30 @@ IQ VCC VEE 0.4m
 .ends GEN_COMP_393
 
 * General-purpose 555 timer macro-model, pins GND TRIG OUT RESET CTRL THRES DISCH VCC.
+* The latch is an XSPICE one, so that it holds its state at any time step. BDON is what the
+* discharge pin does: it follows the latch, but at the operating point it follows TRIG, as an
+* astable circuit has no steady state for the latch to settle in.
 .subckt GEN_TIMER_555 GND TRIG OUT RESET CTRL THRES DISCH VCC
 RTOP VCC CTRL 5k
 RMID CTRL NLOWER 5k
 RBOT NLOWER GND 5k
 BSET NSET 0 V={0.5 + 0.5*tanh(100*(V(NLOWER)-V(TRIG)))}
-BRST NRST 0 V={0.5 + 0.5*tanh(100*(V(THRES)-V(CTRL)))}
+BRST NRST 0 V={(0.5 + 0.5*tanh(100*(V(THRES)-V(CTRL))))*(0.5 - 0.5*tanh(100*(V(NLOWER)-V(TRIG))))}
 BRPIN NRPIN 0 V={0.5 + 0.5*tanh(40*(0.7-V(RESET,GND)))}
-BTAR NQ_T 0 V={(1-V(NRPIN))*(0.5+0.5*tanh(15*(V(NSET)-V(NRST)+0.6*(V(NQ)-0.5))))}
-RQ NQ_T NQ 1k
-CQ NQ 0 20p
-BDRV NDRV GND V={V(GND)+(V(VCC,GND)-1.2)*V(NQ)}
+AIN [NSET NRST NRPIN] [DSET DRST DRPIN] ADC555
+AEN DEN PU555
+ALOW DLOW PD555
+ALAT DSET DRST DEN DLOW DRPIN DQ DQN LAT555
+AOUT [DQ DQN] [NQ NQN] DAC555
+.model ADC555 adc_bridge(in_low=0.5 in_high=0.5 rise_delay=1n fall_delay=1n)
+.model PU555 d_pullup
+.model PD555 d_pulldown
+.model LAT555 d_srlatch(sr_delay=100n enable_delay=100n set_delay=100n reset_delay=100n ic=0 rise_delay=1n fall_delay=1n)
+.model DAC555 dac_bridge(out_low=0 out_high=1 out_undef=0 t_rise=50n t_fall=50n)
+BDRV NDRV GND V={(V(VCC,GND)-1.2)*V(NQ)}
 ROUT NDRV OUT 25
-BDIS DISCH GND I={(0.5-0.5*tanh(15*(V(NQ)-0.5)))*max(0, min(0.2, V(DISCH,GND)/20))}
-CDIS DISCH GND 2p
+BDON NDON 0 V={time > 0 ? V(NQN) : max(0.5 + 0.5*tanh(200*(V(TRIG)-V(NLOWER)-0.05)), V(NRPIN))}
+BDIS DISCH GND I={V(NDON)*max(0, min(0.2, V(DISCH,GND)/20))}
 RDIS_LEAK DISCH GND 100Meg
 IQ VCC GND 3m
 .ends GEN_TIMER_555

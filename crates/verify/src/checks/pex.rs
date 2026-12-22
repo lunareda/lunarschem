@@ -6,14 +6,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::files::LayoutSource;
 use crate::host::ToolHost;
 use crate::lvs::{Extracted, cards, extracted};
 use crate::{Pdk, VerifyError, magic};
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PexReport {
     pub cell: String,
     /// False when `problems` says what is missing.
@@ -28,9 +28,9 @@ pub struct PexReport {
     pub problems: Vec<String>,
     pub notes: Vec<String>,
     pub duration_ms: u64,
-    #[serde(skip)]
+    #[serde(default, skip_serializing)]
     pub netlist: String,
-    #[serde(skip)]
+    #[serde(default, skip_serializing)]
     pub log: String,
 }
 

@@ -335,6 +335,7 @@ fn handle_rpc_line(
                     "netlist.spice"
                         | "netlist.verilog"
                         | "netlist.vhdl"
+                        | "doc.export_xschem"
                         | "sim.prepare"
                         | "sim.run"
                 ) && let Err(err) =

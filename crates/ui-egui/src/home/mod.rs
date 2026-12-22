@@ -635,11 +635,11 @@ fn show_home_start_content(
     crate::home::workspace::show_start_workspaces(ui_state, ui, theme, layout);
     ui.add_space(12.0);
 
-    // 3. Recent Files (full-width multi-column flex PreviewCard grid, up to 4 + "View all →")
+    // 3. Recent Files (full-width multi-column flex PreviewCard grid, up to 4 + "View all")
     ui.horizontal(|ui| {
         ui.label(section_heading("Recent", theme));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if flat_section_link(ui, "View all ->", theme).clicked() {
+            if flat_section_link(ui, "View all", theme).clicked() {
                 ui_state.home_section = HomeSection::Recents;
             }
         });
@@ -665,14 +665,13 @@ fn show_home_start_content(
 
     ui.add_space(14.0);
 
-    // 4. Featured Examples (full-width multi-column flex PreviewCard grid + "Browse all 6 →")
+    // 4. Featured Examples (full-width multi-column flex PreviewCard grid + "Browse all 6")
     let all_samples = builtin_samples();
     let featured: Vec<&'static BuiltinSample> = all_samples.iter().filter(|s| s.featured).collect();
     ui.horizontal(|ui| {
         ui.label(section_heading("Featured Examples", theme));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if flat_section_link(ui, &format!("Browse all {} ->", all_samples.len()), theme)
-                .clicked()
+            if flat_section_link(ui, &format!("Browse all {}", all_samples.len()), theme).clicked()
             {
                 ui_state.home_section = HomeSection::Examples;
             }

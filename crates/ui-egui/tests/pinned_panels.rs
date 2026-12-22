@@ -433,13 +433,15 @@ fn enter_and_esc_act_on_the_front_dialog_only() -> Result<(), String> {
     h.click(&id(key, "waveform.add_expr"))?;
     // The main viewer is docked, so it is not covered by the pinned one.
     h.click("waveform.add_expr")?;
+    // The new dialog takes the keys at once; they used to reach the canvas.
+    h.frame(vec![egui::Event::Text("v(vin)*3".to_owned())]);
     let main = h.control("waveform.dialog")?;
     let copy = h.control(&id(key, "waveform.dialog"))?;
     assert!(!main.intersects(copy), "{main:?} covers {copy:?}");
     assert_no_id_clash(&mut h);
 
     type_expression(&mut h, &id(key, "waveform.dialog.expr"), "v(vin)*2")?;
-    type_expression(&mut h, "waveform.dialog.expr", "v(vin)*3")?;
+    h.click("waveform.dialog.expr")?;
     let traces_before = traces(&h);
     // The main dialog was pressed last.
     h.key(Key::Enter, Modifiers::NONE);

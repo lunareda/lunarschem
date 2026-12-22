@@ -48,7 +48,8 @@ pub(crate) fn open_workspace(
     let elsewhere = ui
         .source_path
         .as_deref()
-        .is_some_and(|p| !Path::new(p).starts_with(&root));
+        .map(|p| fs::canonicalize(p).unwrap_or_else(|_| PathBuf::from(p)))
+        .is_some_and(|p| !p.starts_with(&root));
     if elsewhere {
         ui.open_new_tab();
     }

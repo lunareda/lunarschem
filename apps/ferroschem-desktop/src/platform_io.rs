@@ -15,7 +15,7 @@ use ferroschem_assistant::acp::AcpEvent;
 use ferroschem_sim::SimRequest;
 use ferroschem_ui_egui::{
     AppView, FerroSchemUi, NativeLibraryProvider, NetlistExportFormat, PlatformRequest, RecentKind,
-    WaveFormat, builtin_samples, file_name_from_path, infer_export_format,
+    WaveFormat, XschemExport, builtin_samples, file_name_from_path, infer_export_format,
 };
 
 use crate::assistant_host::DesktopAssistantHost;
@@ -64,6 +64,10 @@ pub(crate) trait FileDialogProvider {
     }
     /// A folder to open as a workspace.
     fn pick_workspace_folder(&self) -> Option<PathBuf> {
+        None
+    }
+    /// The folder that gets an exported design's own folder.
+    fn pick_export_folder(&self, _default_dir: Option<&Path>) -> Option<PathBuf> {
         None
     }
     /// The program (or, for a folder tool, the folder) to use for `tool`.
@@ -350,6 +354,15 @@ impl FileDialogProvider for NativeFileDialogs {
             .await_path()
     }
 
+    fn pick_export_folder(&self, default_dir: Option<&Path>) -> Option<PathBuf> {
+        let mut dialog =
+            rfd::AsyncFileDialog::new().set_title("Choose a folder for the xschem files");
+        if let Some(dir) = default_dir {
+            dialog = dialog.set_directory(dir);
+        }
+        dialog.pick_folder().await_path()
+    }
+
     fn pick_tool_path(&self, tool: ferroschem_toolpaths::Tool) -> Option<PathBuf> {
         let dialog = rfd::AsyncFileDialog::new().set_title(format!("Choose {}", tool.label()));
         match tool.kind() {
@@ -508,6 +521,32 @@ fn write_output_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
     write_file(path, bytes).map_err(|e| format!("failed to write {}: {e}", path.display()))
 }
 
+/// Write `export` into a folder of its own in `parent`, never over files that are there.
+fn write_xschem_export(
+    ui: &mut FerroSchemUi,
+    parent: &Path,
+    export: &XschemExport,
+) -> Result<(), String> {
+    let base = export.folder();
+    let mut dir = parent.join(&base);
+    let mut n = 2;
+    loop {
+        match std::fs::create_dir(&dir) {
+            Ok(()) => break,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && n < 1000 => {
+                dir = parent.join(format!("{base}_{n}"));
+                n += 1;
+            }
+            Err(e) => return Err(format!("failed to create {}: {e}", dir.display())),
+        }
+    }
+    for (name, text) in &export.files {
+        write_output_file(&dir.join(name), text.as_bytes())?;
+    }
+    ui.finish_xschem_export(export, &dir.display().to_string());
+    Ok(())
+}
+
 /// Drain and fulfill all queued [`PlatformRequest`] intents from `ui`.
 ///
 /// Returns `Some(error_message)` if any I/O operation failed.
@@ -660,6 +699,12 @@ pub(crate) fn process_platform_requests_with_env(
                 let dir = workspace_default_dir(ui, true);
                 match dialogs.pick_export_netlist_in(format, &suggested_name, dir.as_deref()) {
                     Some(path) => write_output_file(&path, content.as_bytes()),
+                    None => Ok(()),
+                }
+            }
+            PlatformRequest::ExportXschem(export) => {
+                match dialogs.pick_export_folder(workspace_default_dir(ui, true).as_deref()) {
+                    Some(parent) => write_xschem_export(ui, &parent, &export),
                     None => Ok(()),
                 }
             }
@@ -1061,6 +1106,8 @@ pub(crate) fn process_platform_requests_with_env(
                     .remove(&pack_id, ui, prefs_path, lib_dirs);
                 Ok(())
             }
+            // Only the browser keeps imported libraries itself.
+            PlatformRequest::RemoveLibrary { .. } => Ok(()),
             PlatformRequest::KeepHistory { path, history } => {
                 match prefs_path.and_then(history_store::store_dir) {
                     Some(dir) => history_store::keep(&dir, &path, history.as_ref()),

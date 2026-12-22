@@ -19,7 +19,6 @@ use crate::chats_web::WebChatHost;
 use crate::file_io::{MAX_CACHED_SYMBOLS, MAX_WEB_FILE_BYTES, WebFileIoHost};
 use crate::library_web::WebLibraryHost;
 use crate::persist::downloaded_models::{self, MODELS_DOC_ID};
-use crate::storage_schema::decode_record;
 pub use crate::storage_schema::{
     AUTO_SAVE_DEBOUNCE_SECS, KEY_LIBRARIES, KEY_PREFS, KEY_SYMBOLS, KEY_WORKSPACE,
     MAX_PERSISTED_TABS, MAX_SAVED_DOCS, MAX_STORAGE_RECORD_BYTES, MemoryStorageBackend,
@@ -27,6 +26,7 @@ pub use crate::storage_schema::{
     PersistedTab, PersistedWorkspace, STORAGE_SCHEMA_VERSION, WebStorageBackend, WebStorageChannel,
     WebStorageEvent, doc_storage_key,
 };
+use crate::storage_schema::{MAX_LIBRARIES_RECORD_BYTES, decode_record, decode_record_up_to};
 
 #[derive(Debug, Clone, PartialEq)]
 struct WorkspaceChangeKey {
@@ -552,7 +552,11 @@ impl WebStorageHost {
         }
 
         if let Some(raw) = libraries_json {
-            match decode_record::<PersistedLibraries>(&raw, |l| l.schema_version) {
+            let read =
+                decode_record_up_to::<PersistedLibraries>(&raw, MAX_LIBRARIES_RECORD_BYTES, |l| {
+                    l.schema_version
+                });
+            match read {
                 Ok(lib_record) => library_host.restore_bundles(ui, lib_record.bundles),
                 Err(_) => self.recover_corrupt_key(KEY_LIBRARIES),
             }

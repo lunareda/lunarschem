@@ -263,6 +263,7 @@ pub fn stage_web_assets(
     icons::stage_icons(&web_src_dir.join("icons/icon.svg"), &out_dir.join("icons"))?;
     stage_sim_assets(web_src_dir, ngspice_dir, out_dir)?;
 
+    remove_compressed_copies(out_dir)?;
     let cache_version = compute_bundle_hash(out_dir)?;
 
     let sw_src = web_src_dir.join("sw.js");
@@ -386,6 +387,26 @@ fn stage_code_models(ngspice_dir: &Path, sim_out: &Path) -> Result<(), String> {
                     target.display()
                 )
             })?;
+        }
+    }
+    Ok(())
+}
+
+/// Remove `.br` and `.gz` copies of staged files. They were made from an earlier build, and a
+/// server that prefers them would keep sending the old page and service worker.
+fn remove_compressed_copies(out_dir: &Path) -> Result<(), String> {
+    let mut files = Vec::new();
+    collect_files_sorted(out_dir, out_dir, &mut files)?;
+    for rel in files {
+        let is_copy = rel
+            .extension()
+            .is_some_and(|ext| ext == "br" || ext == "gz")
+            && out_dir.join(rel.with_extension("")).is_file();
+        // `fixtures/` holds files of its own, such as a gzipped layout.
+        if is_copy && !rel.starts_with("fixtures") {
+            let path = out_dir.join(&rel);
+            fs::remove_file(&path)
+                .map_err(|err| format!("failed to remove `{}`: {err}", path.display()))?;
         }
     }
     Ok(())
@@ -609,7 +630,10 @@ mod tests {
         assert!(!out_dir.join("sim/codemodels/notes.txt").exists());
         assert_ne!(v4, v5);
         fs::remove_dir_all(&cm_dir).map_err(|err| err.to_string())?;
+        // A compressed copy of an earlier build must not outlive it.
+        fs::write(out_dir.join("sw.js.br"), b"old").map_err(|err| err.to_string())?;
         stage_web_assets(&web_src, &sim_dir, &out_dir)?;
+        assert!(!out_dir.join("sw.js.br").exists());
         assert!(!out_dir.join("sim/codemodels").exists());
         Ok(())
     }

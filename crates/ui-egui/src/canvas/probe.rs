@@ -5,7 +5,9 @@
 //! and `Alt+Click` instantaneous device power dissipation (`P(dev)`).
 
 use egui::{Align2, Color32, CornerRadius, FontId, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
-use ferroschem_core::{Document, Instance, Point, Symbol};
+use ferroschem_core::{
+    Document, Instance, InstanceDrillKind, Point, Symbol, classify_instance_drill,
+};
 use ferroschem_render::{
     BoundingBox, Camera2d, HasBounds, IndexedScene, SymbolResolver, symbol_body_bounds,
     transform_symbol_point,
@@ -241,6 +243,15 @@ pub(crate) fn resolve_hit_net(
     }
 }
 
+/// Whether `inst` holds a sheet or HDL module of its own. The simulator saves no current for such
+/// a block, so its pins are probed for voltage and a click on its body selects it.
+pub(crate) fn is_hierarchical_block(inst: &Instance, resolver: &dyn SymbolResolver) -> bool {
+    matches!(
+        classify_instance_drill(inst, resolver),
+        InstanceDrillKind::Subcircuit | InstanceDrillKind::HdlBlock
+    )
+}
+
 /// Resolve what object under `world_pt` would be probed in `Probe [P]` mode.
 #[must_use]
 pub fn resolve_probe_target(
@@ -318,6 +329,16 @@ pub fn resolve_probe_target(
                     dist < *d || (dist == *d && (entry.instance_idx, entry.pin_idx) < (*bi, *bp))
                 })
             {
+                if is_hierarchical_block(inst, resolver) {
+                    if let Some(pin_net) = conn.pin_to_net.iter().find(|p| {
+                        p.instance_index == entry.instance_idx && p.pin_index == entry.pin_idx
+                    }) {
+                        let net = pin_net.net.clone();
+                        let target = ProbeTarget::Voltage { net };
+                        best_pin = Some((dist, entry.instance_idx, entry.pin_idx, target));
+                    }
+                    return;
+                }
                 let center = device_center(inst, sym);
                 best_pin = Some((
                     dist,
@@ -354,6 +375,9 @@ pub fn resolve_probe_target(
             if !is_electrical_device(inst, sym, conn, idx) {
                 return resolve_hit_net(hit, world_pt, doc, resolver, conn)
                     .map(|net| ProbeTarget::Voltage { net });
+            }
+            if is_hierarchical_block(inst, resolver) {
+                return None;
             }
             let name = inst
                 .props

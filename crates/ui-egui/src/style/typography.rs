@@ -609,11 +609,21 @@ pub fn build_font_definitions(ui_font: UiFontFamily, code_font: CodeFontFamily) 
         CodeFontFamily::Hack => "Hack",
     };
 
-    let fallback_tail: Vec<String> = ["Ubuntu-Light", "NotoEmoji-Regular", "emoji-icon-font"]
-        .into_iter()
-        .filter(|name| defs.font_data.contains_key(*name))
-        .map(str::to_owned)
-        .collect();
+    // The monospace fonts come last: they hold the signs no text font here has (→ ⋯ ∠ ⇧ ✓).
+    defs.font_data
+        .entry("JetBrainsMono-Regular".to_owned())
+        .or_insert_with(|| Arc::new(FontData::from_static(JETBRAINS_MONO_REGULAR_BYTES)));
+    let fallback_tail: Vec<String> = [
+        "Ubuntu-Light",
+        "NotoEmoji-Regular",
+        "emoji-icon-font",
+        "Hack",
+        "JetBrainsMono-Regular",
+    ]
+    .into_iter()
+    .filter(|name| defs.font_data.contains_key(*name))
+    .map(str::to_owned)
+    .collect();
 
     let mut prop_chain = Vec::with_capacity(1 + fallback_tail.len());
     if defs.font_data.contains_key(ui_reg_key) {
@@ -644,7 +654,12 @@ pub fn build_font_definitions(ui_font: UiFontFamily, code_font: CodeFontFamily) 
     if defs.font_data.contains_key(code_key) {
         mono_chain.push(code_key.to_owned());
     }
-    for fb in ["Hack", "NotoEmoji-Regular", "emoji-icon-font"] {
+    for fb in [
+        "Hack",
+        "NotoEmoji-Regular",
+        "emoji-icon-font",
+        "JetBrainsMono-Regular",
+    ] {
         if defs.font_data.contains_key(fb) && !mono_chain.contains(&fb.to_owned()) {
             mono_chain.push(fb.to_owned());
         }

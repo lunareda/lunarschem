@@ -2,7 +2,7 @@
 //! The pill at the bottom of the canvas: zoom, fit, grid, pointer position and
 //! a hint for the active tool.
 
-use egui::{Align2, Area, Id, Order, Rect, RichText, Ui, Vec2};
+use egui::{Align2, Area, Id, Label, Order, Rect, RichText, Ui, Vec2};
 
 use crate::app::FerroSchemUi;
 use crate::app::types::{ActiveTool, NavigationPreset, ShellLayoutSnapshot, format_grid_spacing};
@@ -219,5 +219,6 @@ pub(super) fn show_hint(bar: &mut Bar<'_>, ui: &mut Ui, _icons: bool) {
             (ActiveTool::DrawText, _) => "Click: Place Text Label · Esc: Exit",
         }
     };
-    ui.label(RichText::new(hint).small().color(bar.theme.text_muted));
+    // One line only: beside an open panel a long hint is shortened, and hovering shows it all.
+    ui.add(Label::new(RichText::new(hint).small().color(bar.theme.text_muted)).truncate());
 }

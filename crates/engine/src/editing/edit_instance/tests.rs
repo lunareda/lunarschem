@@ -213,3 +213,33 @@ fn hides_and_restores_individual_component_labels_with_undo() -> Result<(), Engi
     assert_eq!(show_all["hidden_labels"], json!([]));
     Ok(())
 }
+
+/// Two labels nobody has named yet used to share the name `NET`, which shorted their nets.
+#[test]
+fn new_labels_and_ports_get_a_free_net_name_and_supplies_keep_theirs() -> Result<(), EngineError> {
+    let mut s = Session::new();
+    let mut place = |symbol: &str, x: f64, props: Value| -> Result<(), EngineError> {
+        s.execute(
+            "sch.instance.place",
+            &json!({ "symbol": symbol, "pos": [x, 0.0], "props": props }),
+        )
+        .map(|_| ())
+    };
+    place("devices/lab_pin.sym", 0.0, json!({}))?;
+    place("devices/lab_pin.sym", 100.0, json!({}))?;
+    place("devices/ipin.sym", 200.0, json!({}))?;
+    place("devices/ipin.sym", 300.0, json!({}))?;
+    place("devices/gnd.sym", 400.0, json!({}))?;
+    place("devices/gnd.sym", 500.0, json!({}))?;
+    // A name that was asked for is kept: that is how two labels join a net.
+    place("devices/lab_pin.sym", 600.0, json!({ "lab": "NET" }))?;
+
+    let labs: Vec<_> = s
+        .document
+        .as_schematic()
+        .map(|sch| sch.instances.iter().map(|i| i.props.get("lab")).collect())
+        .unwrap_or_default();
+    let want = ["NET", "NET1", "IN", "IN1", "0", "0", "NET"].map(Some);
+    assert_eq!(labs, want);
+    Ok(())
+}

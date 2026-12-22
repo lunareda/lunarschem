@@ -14,9 +14,11 @@ pub const MAX_DECK_BYTES: usize = 2 * 1024 * 1024;
 /// Maximum combined stdout/stderr log size captured from a backend (2 MiB).
 pub const MAX_LOG_BYTES: usize = 2 * 1024 * 1024;
 /// Maximum number of companion model/include files staged alongside a simulation deck.
-pub const MAX_EXTRA_FILES: usize = 256;
-/// Maximum combined byte size of companion model/include files staged per run (8 MiB).
-pub const MAX_EXTRA_FILE_BYTES: usize = 8 * 1024 * 1024;
+/// A process design kit alone has about a thousand.
+pub const MAX_EXTRA_FILES: usize = 8 * 1024;
+/// Maximum combined byte size of companion model/include files staged per run (96 MiB).
+/// The browser keeps no more than this in imported libraries, so a run takes all of them.
+pub const MAX_EXTRA_FILE_BYTES: usize = 96 * 1024 * 1024;
 
 /// Inputs sent to any [`SimBackend`] implementation (native, Web Worker, or HTTP bridge).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -4,14 +4,14 @@
 use std::collections::BTreeMap;
 
 use ferrolayout::{Marker, MarkerShape, parse_lyrdb};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::files::{LayoutFormat, LayoutSource};
 use crate::host::{RUN_DIR, Tool, ToolHost, ToolOutput, ToolRequest};
 use crate::{Pdk, VerifyError, magic};
 
 /// The outcome of a check.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DrcStatus {
     /// Every rule ran on the whole layout and none was broken.
@@ -21,14 +21,14 @@ pub enum DrcStatus {
     Incomplete,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DrcRule {
     pub rule: String,
     pub description: String,
     pub count: usize,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DrcReport {
     pub tool: Tool,
     pub cell: String,
@@ -47,7 +47,7 @@ pub struct DrcReport {
     /// Where the violations are, in micrometres of the cell each marker names.
     #[serde(skip)]
     pub markers: Vec<Marker>,
-    #[serde(skip)]
+    #[serde(default, skip_serializing)]
     pub log: String,
 }
 

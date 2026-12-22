@@ -53,6 +53,7 @@ pub use app::workspace_ui::{
     MAX_RECENT_WORKSPACES, QuickOpenState, SettingDraft, ToolPathRow, TrustPrompt,
     WorkspaceDialogState, WorkspaceFolderEntry, WorkspacePrefs, WorkspaceUi,
 };
+pub use app::xschem_export::XschemExport;
 pub use app::{
     ActiveTool, AppView, DragAction, FerroSchemUi, HomeSection, NavigationConfig, NavigationPreset,
     PersistenceStatus, PlaceToolState, RecentDocEntry, RecentKind, ShellLayoutSnapshot, ToolMenu,
@@ -76,14 +77,14 @@ pub use digital::state::{DigitalFile, DigitalRunStatus, DigitalSimChoice, Digita
 pub use ferroschem_engine::NativeLibraryProvider;
 pub use ferroschem_engine::WaveFormat;
 pub use ferroschem_engine::parse_generator_ref;
-pub use ferroschem_engine::{VerifyDone, VerifyRun};
+pub use ferroschem_engine::{RemoteRun, VerifyDone, VerifyRun};
 pub use ferroschem_engine::{build_cosim_deck, finish_cosim_deck};
 pub use history::{HistoryFilter, HistoryUiState};
 pub use home::samples::{
     BuiltinSample, SampleCategory, SampleDomain, SampleLevel, builtin_samples,
 };
 pub use home::thumbs::PrefsCategory;
-pub use layout_checks::actions::{CHECKS_NEED_DESKTOP, NO_LAYOUT_YET, PreparedCheck};
+pub use layout_checks::actions::{CHECKS_NEED_BRIDGE, NO_LAYOUT_YET, PreparedCheck};
 pub use layout_checks::state::{CheckPage, CheckStatus, LayoutChecksState, LayoutTool, Verdict};
 pub use library::component_picker::{ComponentPickerState, PickerFilter};
 pub use library::model_import::{

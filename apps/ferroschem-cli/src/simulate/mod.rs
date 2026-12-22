@@ -5,5 +5,6 @@ pub(crate) mod hdl_cmd;
 pub(crate) mod sim;
 pub(crate) mod sim_bridge;
 pub(crate) mod sim_bridge_hdl;
+pub(crate) mod sim_bridge_layout;
 pub(crate) mod sim_bridge_models;
 pub(crate) mod sim_bridge_veriloga;

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::VerifyError;
 
@@ -15,7 +15,7 @@ pub const MAX_TIMEOUT_MS: u64 = 6 * 60 * 60 * 1000;
 /// no name before the run starts.
 pub const RUN_DIR: &str = "@RUN_DIR@";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Tool {
     Magic,

@@ -10,7 +10,7 @@
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use ferroschem_engine::{EngineError, VerifyDone, VerifyRun};
+use ferroschem_engine::{EngineError, RemoteRun, VerifyDone, VerifyRun};
 use ferroschem_verify::{ToolHost, VerifyError};
 
 use crate::app::tabs::PlatformRequest;
@@ -20,26 +20,56 @@ use crate::layout_checks::state::{
     CheckFailure, CheckPage, CheckStatus, LayoutTool, read_drc, read_lvs, read_pex,
 };
 
-/// What a web page tells a user who asks for a layout check there.
-pub const CHECKS_NEED_DESKTOP: &str = "Layout checks run Magic, KLayout and Netgen, which a \
-     browser cannot start. Use the desktop app to run them.";
+/// What a web page tells a user who asks for a layout check there without the Local Bridge.
+pub const CHECKS_NEED_BRIDGE: &str = "Layout checks run Magic, KLayout and Netgen, which a \
+     browser cannot start by itself. Run `ferroschem-cli sim-bridge` on the computer that has them, \
+     then choose Local Bridge in Preferences > Simulation. The desktop app needs no bridge.";
 
 /// A prepared check, handed to the host in [`PlatformRequest::RunLayoutCheck`].
 ///
-/// The host takes the run out once with [`Self::take`]; a request that is cloned shares it.
+/// The host takes the run out once with [`Self::take`], or [`Self::take_remote`] in the browser; a
+/// request that is cloned shares it.
 #[derive(Clone)]
-pub struct PreparedCheck(Arc<Mutex<Option<VerifyRun>>>);
+pub struct PreparedCheck(Arc<Mutex<Option<CheckRun>>>);
+
+/// Where the tools of a check are.
+enum CheckRun {
+    Here(Box<VerifyRun>),
+    Bridge(Box<RemoteRun>),
+}
 
 impl PreparedCheck {
     #[must_use]
     pub fn new(run: VerifyRun) -> Self {
-        Self(Arc::new(Mutex::new(Some(run))))
+        Self(Arc::new(Mutex::new(Some(CheckRun::Here(Box::new(run))))))
+    }
+
+    /// A check for the Local Bridge.
+    #[must_use]
+    pub fn remote(run: RemoteRun) -> Self {
+        Self(Arc::new(Mutex::new(Some(CheckRun::Bridge(Box::new(run))))))
+    }
+
+    fn take_any(&self) -> Option<CheckRun> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).take()
     }
 
     /// The run, the first time it is asked for.
     #[must_use]
     pub fn take(&self) -> Option<VerifyRun> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).take()
+        match self.take_any()? {
+            CheckRun::Here(run) => Some(*run),
+            CheckRun::Bridge(_) => None,
+        }
+    }
+
+    /// The run for the Local Bridge, the first time it is asked for.
+    #[must_use]
+    pub fn take_remote(&self) -> Option<RemoteRun> {
+        match self.take_any()? {
+            CheckRun::Bridge(run) => Some(*run),
+            CheckRun::Here(_) => None,
+        }
     }
 }
 
@@ -80,6 +110,9 @@ impl Clone for LayoutToolHost {
 pub const NO_LAYOUT_YET: &str =
     "Choose a layout first: type the path of a .gds or .mag file, or press Open...";
 
+/// The same in the browser, which has no paths.
+const NO_LAYOUT_YET_WEB: &str = "Open a layout first: press Open... and pick a .gds file.";
+
 /// Sort an engine error into the panel's words.
 fn failure(error: &EngineError) -> CheckFailure {
     match error {
@@ -99,6 +132,12 @@ impl FerroSchemUi {
     pub fn set_layout_tool_host(&mut self, host: Option<Arc<dyn ToolHost>>) {
         self.layout_checks.runs_available = host.is_some();
         self.layout_tool_host = LayoutToolHost(host);
+    }
+
+    /// The browser app: checks run on the Local Bridge, when it is chosen and set up (`ready`).
+    pub fn set_layout_checks_bridge(&mut self, ready: bool) {
+        self.layout_checks.on_bridge = true;
+        self.layout_checks.runs_available = ready;
     }
 
     /// Where the host found each program (`None` when it did not).
@@ -123,14 +162,21 @@ impl FerroSchemUi {
         if !state.runs_available {
             state.status = CheckStatus::Failed {
                 page,
-                failure: CheckFailure::Other(CHECKS_NEED_DESKTOP.to_owned()),
+                failure: CheckFailure::Other(CHECKS_NEED_BRIDGE.to_owned()),
             };
             return;
         }
         if state.layout_path.trim().is_empty() && self.session.loaded_layout().is_none() {
             state.status = CheckStatus::Failed {
                 page,
-                failure: CheckFailure::Other(NO_LAYOUT_YET.to_owned()),
+                failure: CheckFailure::Other(
+                    if state.on_bridge {
+                        NO_LAYOUT_YET_WEB
+                    } else {
+                        NO_LAYOUT_YET
+                    }
+                    .to_owned(),
+                ),
             };
             return;
         }
@@ -138,8 +184,17 @@ impl FerroSchemUi {
         let params = state.params(page);
         self.lend_layout_tool_host();
         let sheet = self.session.hier_path();
-        let run = match self.session.verify_prepare(command, &params) {
-            Ok(run) => run,
+        let prepared = if self.layout_checks.on_bridge {
+            self.session
+                .verify_prepare_remote(command, &params)
+                .map(|run| (run.cell().to_owned(), PreparedCheck::remote(run)))
+        } else {
+            self.session
+                .verify_prepare(command, &params)
+                .map(|run| (run.cell().to_owned(), PreparedCheck::new(run)))
+        };
+        let (what, check) = match prepared {
+            Ok(prepared) => prepared,
             Err(e) => {
                 self.layout_checks.status = CheckStatus::Failed {
                     page,
@@ -156,14 +211,14 @@ impl FerroSchemUi {
             run_id,
             tab_id,
             page,
-            what: run.cell().to_owned(),
+            what,
         };
         state.lvs_sheet = sheet;
         self.platform_requests
             .push(PlatformRequest::RunLayoutCheck {
                 run_id,
                 tab_id,
-                check: PreparedCheck::new(run),
+                check,
             });
     }
 
@@ -248,6 +303,11 @@ impl FerroSchemUi {
         }
         match self.session.execute("layout.load", &params) {
             Ok(_) => {
+                // The same file opened again keeps its results, as its markers are kept too.
+                let same = self.layout_checks.layout_path == path;
+                if !same {
+                    self.layout_checks.forget_results();
+                }
                 path.clone_into(&mut self.layout_checks.layout_path);
                 let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
                 self.record_recent(path, name);
@@ -264,7 +324,7 @@ impl FerroSchemUi {
         if !(lower.ends_with(".gds") || lower.ends_with(".gds2") || lower.ends_with(".gdsii")) {
             self.report_error(
                 "In the browser only GDSII (.gds) layouts open: a .mag file needs the PDK's \
-                 files, which the desktop app reads",
+                 files. Write a .gds from Magic with `gds write`, or use the desktop app",
             );
             return;
         }
@@ -273,7 +333,10 @@ impl FerroSchemUi {
             "name": name,
         });
         match self.session.execute("layout.load", &params) {
-            Ok(_) => self.show_loaded_layout(),
+            Ok(_) => {
+                self.layout_checks.forget_results();
+                self.show_loaded_layout();
+            }
             Err(e) => self.report_error(format!("Could not open the layout: {e}")),
         }
     }

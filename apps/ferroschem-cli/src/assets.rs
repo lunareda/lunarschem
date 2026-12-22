@@ -62,7 +62,8 @@ pub(crate) fn autoload_symbol_ref(
     if let Some(stem) = sym_ref.strip_suffix(".sch") {
         autoload_symbol_ref(session, &format!("{stem}.sym"), search_dirs, loaded_files)?;
     }
-    let Some(path) = search_dirs.find(sym_ref) else {
+    let Some(path) = search_dirs.find_unless_builtin(sym_ref, ferroschem_engine::is_builtin_path)
+    else {
         return Ok(());
     };
     let Ok(text) = read_bounded_asset_file(&path) else {
@@ -176,7 +177,8 @@ pub(crate) fn autoload_subcircuit_for_instance(
         if loaded_files.len() >= MAX_AUTOLOAD_FILES {
             break;
         }
-        if let Some(path) = search_dirs.find(&candidate)
+        if let Some(path) =
+            search_dirs.find_unless_builtin(&candidate, ferroschem_engine::is_builtin_path)
             && loaded_files.insert(format!("sch:{candidate}"))
             && let Ok(text) = read_bounded_asset_file(&path)
         {
@@ -292,7 +294,8 @@ fn queue_subcircuit_candidates(
             candidates.push(format!("{stem}.fsch"));
         }
         for candidate in candidates {
-            if let Some(path) = search_dirs.find(&candidate)
+            if let Some(path) =
+                search_dirs.find_unless_builtin(&candidate, ferroschem_engine::is_builtin_path)
                 && loaded_files.insert(format!("sch:{candidate}"))
                 && let Ok(text) = read_bounded_asset_file(&path)
             {

@@ -34,13 +34,14 @@ use editing::{
 };
 use select::{highlight, search, selection};
 use simulation::sim;
-use verification::{check_run, layout, lvs, pex, verify};
+use verification::{check_run, layout, lvs, pex, remote, verify};
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
 use ferroschem_core::{Document, Point, Properties, Schematic};
 use ferroschem_render::MemoryLibrary;
+pub use ferroschem_sim::MAX_EXTRA_FILE_BYTES;
 use ferroschem_sim::{AnalysisConfig, CornerSpec, SimBackend};
 use ferrowave::WaveformDataset;
 use serde_json::Value;
@@ -70,12 +71,14 @@ pub use library::NativeLibraryProvider;
 pub use library::{
     CatalogEntry, LibraryInfo, LibraryKind, LibraryProvider, PdkEnvironment, PdkPackSpec,
     PdkPackStatus, STARTER_LIBRARY_NAME, SessionResolver, UnpackedPdkPack, builtin_fundamentals,
-    builtin_pdk_packs, find_pdk_pack, starter_model_text, starter_symbol_id, unpack_pdk_pack_zip,
+    builtin_pdk_packs, find_pdk_pack, is_builtin_path, starter_model_text, starter_symbol_id,
+    unpack_pdk_pack_zip,
 };
 pub use make_symbol::{
     GeneratedSymbolResult, MakeSymbolOptions, PinLayoutMode, generate_symbol_from_schematic,
 };
 pub use registry::{CommandMeta, command_catalog};
+pub use remote::{MAX_REMOTE_LAYOUT_BYTES, RemoteRun, answer_remote_check};
 pub use review::{
     BatchStep, MAX_STAGED_PROPOSALS, StagedProposal, assistant_param_refusal,
     is_assistant_allowed_command,
@@ -404,11 +407,21 @@ impl Session {
     /// Materialize a lazy external symbol from the attached [`LibraryProvider`] into
     /// `external_symbols` if not already resolved by project, cache, or built-ins.
     pub fn ensure_symbol_loaded(&mut self, sym_ref: &str) -> bool {
-        if self.library.contains_symbol(sym_ref) || self.external_symbols.contains_symbol(sym_ref) {
+        // A PDK file that only shares a built-in's file name does not stand in for it.
+        let named = is_builtin_path(sym_ref);
+        let held = |layer: &ferroschem_core::MemoryLibrary| {
+            if named {
+                layer.contains_symbol_path(sym_ref)
+            } else {
+                layer.contains_symbol(sym_ref)
+            }
+        };
+        if held(&self.library) || held(&self.external_symbols) {
             return true;
         }
         if let Some(provider) = &self.library_provider
             && let Ok(Some((canonical_key, sym))) = provider.load_symbol(sym_ref)
+            && (!named || ferroschem_core::same_ref_path(&canonical_key, sym_ref))
         {
             self.external_symbols.insert_symbol(canonical_key, sym);
             return true;
@@ -422,13 +435,20 @@ impl Session {
         if schematic_ref.trim().is_empty() {
             return false;
         }
-        if self.library.contains_schematic(schematic_ref)
-            || self.external_symbols.contains_schematic(schematic_ref)
-        {
+        let named = is_builtin_path(schematic_ref);
+        let held = |layer: &ferroschem_core::MemoryLibrary| {
+            if named {
+                layer.contains_schematic_path(schematic_ref)
+            } else {
+                layer.contains_schematic(schematic_ref)
+            }
+        };
+        if held(&self.library) || held(&self.external_symbols) {
             return true;
         }
         if let Some(provider) = &self.library_provider
             && let Ok(Some((canonical_key, sch))) = provider.load_schematic(schematic_ref)
+            && (!named || ferroschem_core::same_ref_path(&canonical_key, schematic_ref))
         {
             self.external_symbols.insert_schematic(canonical_key, sch);
             return true;
@@ -815,6 +835,7 @@ impl Session {
             "doc.netlist_block.set" => self.cmd_doc_netlist_block_set(params),
             "doc.netlist_block.remove" => self.cmd_doc_netlist_block_remove(params),
             "doc.export" => self.cmd_doc_export(params),
+            "doc.export_xschem" => self.cmd_doc_export_xschem(),
             "doc.grid.set" => self.cmd_doc_grid_set(params),
             "doc.find" => self.cmd_doc_find(params),
             "doc.replace" => self.cmd_doc_replace(params),

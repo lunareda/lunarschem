@@ -146,6 +146,7 @@ fn local_bridge_requires_token_runs_health_and_redacts_debug() -> Result<(), Str
                     version: "ngspice-47".to_owned(),
                     openvaf_version: None,
                     pdk_vars,
+                    layout: None,
                 })));
             }
             WebSimAction::RunBridge { request, .. } => {

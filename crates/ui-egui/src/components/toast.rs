@@ -18,7 +18,7 @@ use crate::style::theme::UiTheme;
 pub const MAX_TOASTS: usize = 4;
 
 /// Rows of text shown before a message scrolls.
-const MAX_ROWS: f32 = 4.0;
+const MAX_ROWS: f32 = 6.0;
 const GAP: f32 = 6.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

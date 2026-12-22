@@ -21,6 +21,7 @@ pub(crate) fn show_top_sim(
     theme: &UiTheme,
     layout: &mut ShellLayoutSnapshot,
     compact: bool,
+    upright_phone: bool,
 ) {
     let (Some(run_tool), Some(setup_tool)) = (tool("sim.run"), tool("sim.setup")) else {
         return;
@@ -31,7 +32,9 @@ pub(crate) fn show_top_sim(
     }
     let ctx = ui.ctx().clone();
 
-    let status = if digital {
+    // An upright phone has no room to say that a run is done; its plot has opened.
+    let done = matches!(ui_state.sim_ui.status, SimRunStatus::Completed { .. });
+    let status = if digital || (upright_phone && done) {
         None
     } else {
         status_text(&ui_state.sim_ui.status, theme, compact)

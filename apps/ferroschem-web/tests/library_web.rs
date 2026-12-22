@@ -106,3 +106,39 @@ fn bundle_registers_subcircuit_schematics_scripts_and_xschemrc() -> Result<(), S
     assert_eq!(desc["depth"], json!(1));
     Ok(())
 }
+
+/// The simulator finds an imported PDK in the folder of the run, not at the root of a disk.
+#[test]
+fn an_imported_pdk_is_found_in_the_folder_of_the_run() -> Result<(), String> {
+    let mut ui = FerroSchemUi::new();
+    let mut host = WebLibraryHost::new();
+    host.ingest_library_files(
+        &mut ui,
+        "sky130-core".to_owned(),
+        vec![
+            WebPickedFile::from_bytes(
+                "sky130A/libs.tech/xschem/xschemrc",
+                b"set SKYWATER_MODELS ${PDK_ROOT}/${PDK}/libs.tech/combined\n".to_vec(),
+                None,
+            ),
+            WebPickedFile::from_bytes(
+                "sky130A/libs.tech/combined/sky130.lib.spice",
+                b"* models\n".to_vec(),
+                None,
+            ),
+        ],
+    )?;
+    let top = "v {xschem version=3.4.8 file_version=1.2}\nC {devices/code.sym} 0 0 0 0 {name=LIB value=\"tcleval(.lib $::SKYWATER_MODELS/sky130.lib.spice tt)\"}\n";
+    ui.load_document_text("top.sch", top)?;
+    let net = ui
+        .session
+        .execute("netlist.spice", &json!({}))
+        .map_err(|e| e.to_string())?;
+    let spice = net["spice"].as_str().ok_or("missing spice")?;
+    let mounted = &host.model_files_snapshot()[0].0;
+    assert!(
+        spice.contains(&format!(".lib {mounted} tt")),
+        "{mounted} is not read by:\n{spice}"
+    );
+    Ok(())
+}

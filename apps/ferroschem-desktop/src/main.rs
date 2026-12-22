@@ -232,8 +232,7 @@ impl DesktopApp {
         ));
         let library_provider = Arc::new(NativeLibraryProvider::discover(&combined_lib_dirs));
         ui.set_library_provider(Some(library_provider));
-        ui.session
-            .set_sim_backend(Some(Box::new(NativeNgspiceBackend::default())));
+        ui.set_sim_backend(|| Box::new(NativeNgspiceBackend::default()));
         // Model files imported earlier, before any document is opened.
         if let Some(dir) = prefs_path
             .as_deref()
@@ -248,11 +247,6 @@ impl DesktopApp {
         // So do layout checks, to Magic, KLayout and Netgen.
         ui.set_layout_tool_host(Some(Arc::new(ferroschem_verify::NativeToolHost::default())));
         ui.set_layout_tools_found(hosts::layout_host::layout_tools_found());
-        if let Some(path) = args.file.as_deref()
-            && let Err(err) = load_file_into_ui(&mut ui, path, &args.lib_dirs, false)
-        {
-            ui.report_error(err);
-        }
         if let Some(dir) = args.workspace.as_deref() {
             if let Err(err) =
                 platform_io::workspace_files::open_workspace(&mut ui, dir, &args.lib_dirs)
@@ -266,6 +260,13 @@ impl DesktopApp {
                 platform_io::workspace_files::open_recent_workspace(&mut ui, &last, &args.lib_dirs)
         {
             ui.report_error(err);
+        }
+        // After the workspace and the files it reopens, so that the file asked for is in front.
+        if let Some(path) = args.file.as_deref() {
+            match load_file_into_ui(&mut ui, path, &args.lib_dirs, args.workspace.is_some()) {
+                Ok(()) => ui.view = AppView::Workspace,
+                Err(err) => ui.report_error(err),
+            }
         }
         // Unsaved work left by an app that stopped is offered back once the
         // files of the last session are open.

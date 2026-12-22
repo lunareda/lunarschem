@@ -119,6 +119,11 @@ pub(crate) fn failure_summary(raw: &str) -> String {
             "{out}\nHint: add a .model/.lib directive, pick a self-contained part from the starter library, or use Edit > Import Model File..."
         );
     }
+    if lower_raw.contains("environmental variable pdk_root") {
+        out = format!(
+            "{out}\nHint: this sheet needs a process design kit (PDK). Install the SkyWater 130A pack from the component picker, or set PDK_ROOT to the folder of your PDK."
+        );
+    }
     if out.lines().count() < lines.len() {
         out = format!("{out}\n{FULL_LOG_HINT}");
     }

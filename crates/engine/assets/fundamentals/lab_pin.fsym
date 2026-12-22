@@ -7,5 +7,5 @@
   (pin "p" (dir inout) (at 0 0) (size 1.5 1.5))
   (line (layer symbol_body) (from 0 0) (to -6 -6))
   (line (layer symbol_body) (from -6 -6) (to -16 -6))
-  (text "@lab" (layer text) (at -10 -14) (rot 0) (flip true) (scale 0.25 0.25))
+  (text "@lab" (layer text) (at -18 -15) (rot 0) (flip true) (scale 0.25 0.25))
 )

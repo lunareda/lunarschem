@@ -1493,3 +1493,53 @@ fn component_popup_edits_resistor_and_commits_single_undo() -> Result<(), Box<dy
     assert_eq!(app.session.history().cursor(), before_esc);
     Ok(())
 }
+
+/// The simulator saves no current for a block with a sheet of its own, so clicking one with the
+/// Probe tool (on after every run) only gave an error, and nothing could be descended into.
+#[test]
+fn probing_a_subcircuit_block_selects_it_for_descending() -> Result<(), Box<dyn Error>> {
+    let ctx = egui::Context::default();
+    let mut app = FerroSchemUi::new();
+    let pin = |x: f64, name: &str| {
+        let (l, r) = (x - 2.5, x + 2.5);
+        format!("B 5 {l} -2.5 {r} 2.5 {{name={name} dir=inout}}\n")
+    };
+    let cell = format!(
+        "v {{xschem version=3.4.8}}\nK {{type=subcircuit template=\"name=x1\"}}\n\
+         L 4 -40 -40 40 -40 {{}}\nL 4 -40 40 40 40 {{}}\nL 4 -40 -40 -40 40 {{}}\n\
+         L 4 40 -40 40 40 {{}}\n{}{}",
+        pin(-60.0, "A"),
+        pin(60.0, "B"),
+    );
+    for (command, name, text) in [
+        ("lib.register_symbol", "cell.sym", cell.as_str()),
+        (
+            "lib.register_schematic",
+            "cell.sch",
+            "v {xschem version=3.4.8}\nN 0 0 40 0 {lab=A}\n",
+        ),
+        (
+            "doc.load",
+            "top.sch",
+            "v {xschem version=3.4.8}\nC {cell.sym} 0 0 0 0 {name=x1}\n",
+        ),
+    ] {
+        app.session
+            .execute(command, &serde_json::json!({ "name": name, "text": text }))?;
+    }
+    app.fit_to_view();
+    for _ in 0..4 {
+        run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    }
+    app.set_tool(ActiveTool::Probe);
+    let at = app
+        .camera
+        .world_to_screen(ferroschem_core::Point::new(0.0, 0.0));
+    click_at(&mut app, &ctx, Pos2::new(at.x as f32, at.y as f32), false);
+    assert_eq!(app.session.selection.instances.len(), 1);
+    assert_eq!(app.last_error(), None);
+
+    app.descend_hierarchy("x1")?;
+    assert!(!app.session.hier_path().is_empty());
+    Ok(())
+}

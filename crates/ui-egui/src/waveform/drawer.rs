@@ -3,8 +3,7 @@
 
 use egui::RichText;
 use ferrowave::{
-    SignalData, WaveformDataset, analyze_bode, compute_stats, evaluate_cursors,
-    evaluate_multi_plot_cursors, format_si, resolve_trace_signal,
+    SignalData, WaveformDataset, analyze_bode, compute_stats, format_si, resolve_trace_signal,
 };
 
 use crate::app::FerroSchemUi;
@@ -15,10 +14,11 @@ use crate::style::typography::{section_heading_style, small_mono_font_id};
 use crate::waveform::analysis::drawer::{
     TabCtx, show_cursors_tab, show_measure_tab, show_notes_tab, show_spectrum_tab,
 };
+use crate::waveform::analysis::readouts::cursor_readout;
 use crate::waveform::state::{WaveformSideTab, WaveformUiState};
 
 pub(crate) fn show_compact_cursor_hud(
-    wf: &WaveformUiState,
+    wf: &mut WaveformUiState,
     ui: &mut egui::Ui,
     theme: &UiTheme,
     dataset: &WaveformDataset,
@@ -30,52 +30,11 @@ pub(crate) fn show_compact_cursor_hud(
         return;
     };
     let x_unit = plot.x_signal().map_or("", |s| s.unit.as_str());
-    let overlay_plots = wf.effective_overlay_plots(dataset);
-    let multi_corner = overlay_plots.len() > 1;
-
-    let readout = if multi_corner {
-        let mut owned_multi: Vec<(String, String, Vec<f64>, Vec<f64>)> = Vec::new();
-        for pane in &wf.panes {
-            for tr in &pane.traces {
-                for &p_idx in &overlay_plots {
-                    if let Some(src_plot) = dataset.plots.get(p_idx)
-                        && let Some(src_xs) = src_plot.x_values()
-                        && let Ok(sig) = resolve_trace_signal(src_plot, &tr.expr)
-                        && let SignalData::Real(ys) = sig.data
-                    {
-                        let label =
-                            format!("{} [{}]", tr.display_name(), src_plot.display_label(p_idx));
-                        owned_multi.push((label, sig.unit, src_xs, ys));
-                    }
-                }
-            }
-        }
-        let multi_refs: Vec<(&str, &str, &[f64], &[f64])> = owned_multi
-            .iter()
-            .map(|(n, u, sx, sy)| (n.as_str(), u.as_str(), sx.as_slice(), sy.as_slice()))
-            .collect();
-        evaluate_multi_plot_cursors(&multi_refs, wf.cursor_a, wf.cursor_b)
-    } else {
-        let Some(xs) = plot.x_values() else {
-            return;
-        };
-        let mut real_traces: Vec<(&str, &str, &[f64])> = Vec::new();
-        let mut owned_resolved = Vec::new();
-        for pane in &wf.panes {
-            for tr in &pane.traces {
-                if let Ok(sig) = resolve_trace_signal(plot, &tr.expr)
-                    && let SignalData::Real(ys) = sig.data
-                {
-                    owned_resolved.push((tr.display_name().to_owned(), sig.unit, ys));
-                }
-            }
-        }
-        for (name, unit, ys) in &owned_resolved {
-            real_traces.push((name.as_str(), unit.as_str(), ys.as_slice()));
-        }
-        evaluate_cursors(&xs, &real_traces, wf.cursor_a, wf.cursor_b)
+    let Some(readout) = cursor_readout(wf, dataset) else {
+        return;
     };
     let hud_font = small_mono_font_id(ui);
+    let mut open_cursors = false;
     ui.horizontal_wrapped(|ui| {
         ui.label(
             RichText::new(format!(
@@ -121,10 +80,13 @@ pub(crate) fn show_compact_cursor_hud(
                             format_si(va, &tr.unit, 3),
                             format_si(vb, &tr.unit, 3),
                             format_si(dy, &tr.unit, 3),
-                            tr.slope.map_or_else(String::new, |m| format!(
-                                " slope={}",
-                                format_si(m, &format!("{}/{x_unit}", tr.unit), 3)
-                            )),
+                            // Over decades of frequency a change per hertz says nothing.
+                            tr.slope
+                                .filter(|_| !matches!(tr.unit.as_str(), "dB" | "deg"))
+                                .map_or_else(String::new, |m| format!(
+                                    " slope={}",
+                                    format_si(m, &format!("{}/{x_unit}", tr.unit), 3)
+                                )),
                         ))
                         .font(hud_font.clone())
                         .color(theme.text_muted),
@@ -132,14 +94,19 @@ pub(crate) fn show_compact_cursor_hud(
                 }
             }
             if shown > MAX_TRACES {
-                ui.label(
+                let more = ui.link(
                     RichText::new(format!("+{} more in Cursors", shown - MAX_TRACES))
                         .font(hud_font.clone())
                         .color(theme.accent),
                 );
+                open_cursors = more.clicked();
             }
         }
     });
+    if open_cursors {
+        wf.show_sidebar = true;
+        wf.sidebar_tab = WaveformSideTab::Cursors;
+    }
 }
 
 pub(crate) fn show_side_drawer(

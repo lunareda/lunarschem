@@ -107,6 +107,19 @@ impl AssetSearch {
     /// refused.
     #[must_use]
     pub fn find(&self, reference: &str) -> Option<PathBuf> {
+        self.find_unless_builtin(reference, |_| false)
+    }
+
+    /// [`Self::find`] for a symbol or sheet that may be a built-in part. When `is_builtin` says
+    /// the built-in library has `reference` by its path, a file is only found by that path too:
+    /// `devices/digital/not.sym` is not some PDK's `tests/not.sym`. A library folder that is
+    /// itself the reference's folder (`.../devices` for `devices/res.sym`) holds it by path.
+    #[must_use]
+    pub fn find_unless_builtin(
+        &self,
+        reference: &str,
+        is_builtin: impl Fn(&str) -> bool,
+    ) -> Option<PathBuf> {
         let norm = reference.trim().replace('\\', "/");
         let local = norm.starts_with("./");
         let clean = norm.trim_start_matches("./");
@@ -129,7 +142,19 @@ impl AssetSearch {
                 .flat_map(|dir| names.iter().map(move |n| dir.join(n)))
                 .find(|candidate| candidate.is_file())
         };
-        first_file(clean).or_else(|| first_file(base))
+        if let Some(found) = first_file(clean) {
+            return Some(found);
+        }
+        if !is_builtin(clean) {
+            return first_file(base);
+        }
+        let folder = Path::new(clean).parent()?;
+        let mut names = vec![base.to_owned()];
+        names.extend(extension_variants(base));
+        dirs.iter()
+            .filter(|dir| dir.ends_with(folder))
+            .flat_map(|dir| names.iter().map(move |n| dir.join(n)))
+            .find(|candidate| candidate.is_file())
     }
 }
 

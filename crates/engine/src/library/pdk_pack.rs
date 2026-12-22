@@ -66,7 +66,7 @@ const PDK_PACKS: &[PdkPackSpec] = &[PdkPackSpec {
     version: "v1",
     license: "Apache-2.0",
     description: "Official sky130_fd_pr symbols, SPICE device models & xschemrc (excludes large standard-cell/SRAM digital sets).",
-    approx_size_mb: 12,
+    approx_size_mb: 7,
     web_url: "./pdks/sky130-core-v1.zip",
     desktop_url: "https://github.com/ferro-eda/ferroschem/releases/latest/download/sky130-core-v1.zip",
     expected_sha256: None,

@@ -41,6 +41,23 @@ fn all_font_family_slugs_round_trip_and_build_definitions() {
             assert!(defs.families.contains_key(&FontFamily::Proportional));
             assert!(defs.families.contains_key(&ui_bold_family()));
             assert!(defs.families.contains_key(&FontFamily::Monospace));
+
+            // Signs the interface writes. Without a fallback font they show as empty boxes.
+            let ctx = egui::Context::default();
+            ctx.set_fonts(defs);
+            let _ = ctx.run(egui::RawInput::default(), |ctx| {
+                for family in [
+                    FontFamily::Proportional,
+                    ui_bold_family(),
+                    FontFamily::Monospace,
+                ] {
+                    let font = FontId::new(14.0, family);
+                    for sign in "→⋯∠⇧⌘✓★Δ…".chars() {
+                        let drawn = ctx.fonts(|fonts| fonts.has_glyph(&font, sign));
+                        assert!(drawn, "{sign} is missing in {font:?} for {ui_font:?}");
+                    }
+                }
+            });
         }
     }
 }

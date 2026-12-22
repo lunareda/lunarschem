@@ -298,3 +298,26 @@ fn save_dialog_defaults_to_designs_dir_and_refreshes_workspace_files() -> Result
     let _ = fs::remove_dir_all(&dir);
     Ok(())
 }
+
+/// A design opened through a link into its workspace stays in front, and an agent can
+/// simulate in its tab as in the first one.
+#[cfg(unix)]
+#[test]
+fn a_design_opened_through_a_link_stays_in_front_with_a_simulator() -> Result<(), String> {
+    let dir = temp_workspace("link")?;
+    let link = dir.with_extension("link");
+    std::os::unix::fs::symlink(&dir, &link).map_err(|e| e.to_string())?;
+    let mut ui = FerroSchemUi::new();
+    ui.set_sim_backend(|| Box::new(ferroschem_sim::NativeNgspiceBackend::default()));
+    super::super::load_file_into_ui(&mut ui, &link.join("designs/amp.sch"), &[], true)?;
+    open_workspace(&mut ui, &link, &[])?;
+    let _ = fs::remove_file(&link);
+    let _ = fs::remove_dir_all(&dir);
+    assert_eq!(ui.session.document_name.as_deref(), Some("amp.sch"));
+    let config = ui
+        .session
+        .execute("sim.config.get", &serde_json::json!({}))
+        .map_err(|e| e.to_string())?;
+    assert_eq!(config["has_backend"], true);
+    Ok(())
+}

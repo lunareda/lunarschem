@@ -6,4 +6,5 @@ pub(crate) mod erc;
 pub(crate) mod layout;
 pub(crate) mod lvs;
 pub(crate) mod pex;
+pub(crate) mod remote;
 pub(crate) mod verify;

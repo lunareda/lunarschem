@@ -78,6 +78,7 @@ pub fn show_top_app_bar(
             // A phone gets Theme, the assistant, the console and Preferences
             // in one More menu, so the tabs keep their room.
             let phone = SizeClass::of_ctx(ctx) == SizeClass::Phone;
+            let upright_phone = phone && !SizeClass::sideways_ctx(ctx);
 
             // On Home, the buttons that act on a document are disabled.
             let on_home = ui_state.view == AppView::Home;
@@ -213,6 +214,12 @@ pub fn show_top_app_bar(
                         }
                         layout.register("file.export_vhdl");
 
+                        if ui.button("Export for xschem...").clicked() {
+                            ui_state.request_export_xschem();
+                            ui.close_menu();
+                        }
+                        layout.register("file.export_xschem");
+
                         if can_export_netlist {
                             ui.separator();
                             if ui.button("Make Symbol from Schematic").clicked() {
@@ -273,13 +280,17 @@ pub fn show_top_app_bar(
                     ui.separator();
                 }
 
-                let undo_tip = undo_tooltip(ui_state);
-                let can_undo = !on_home && ui_state.session.is_enabled("edit.undo");
-                if icon_button(ui, IconId::Undo, &undo_tip, theme.text_primary, can_undo).clicked()
-                {
-                    let _ = ui_state.undo();
+                // An upright phone has Undo in the dock, and needs the room for the tabs.
+                if !upright_phone {
+                    let undo_tip = undo_tooltip(ui_state);
+                    let can_undo = !on_home && ui_state.session.is_enabled("edit.undo");
+                    if icon_button(ui, IconId::Undo, &undo_tip, theme.text_primary, can_undo)
+                        .clicked()
+                    {
+                        let _ = ui_state.undo();
+                    }
+                    layout.register("top.undo");
                 }
-                layout.register("top.undo");
 
                 let redo_tip = redo_tooltip(ui_state);
                 let can_redo = !on_home && ui_state.session.is_enabled("edit.redo");
@@ -404,7 +415,7 @@ pub fn show_top_app_bar(
                     }
 
                     if !on_home {
-                        top_sim::show_top_sim(ui_state, ui, theme, layout, compact);
+                        top_sim::show_top_sim(ui_state, ui, theme, layout, compact, upright_phone);
                     }
 
                     // The buttons on the right are placed first, so the tabs

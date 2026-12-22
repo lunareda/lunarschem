@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use dock_support::{Harness, placements};
 use ferroschem_ui_egui::{
-    CHECKS_NEED_DESKTOP, CheckPage, CheckStatus, NO_LAYOUT_YET, PanelId, PanelPlacement,
+    CHECKS_NEED_BRIDGE, CheckPage, CheckStatus, NO_LAYOUT_YET, PanelId, PanelPlacement,
     PlatformRequest, Verdict,
 };
 use ferroschem_verify::{Tool, ToolHost, ToolOutput, ToolRequest, VerifyError};
@@ -132,7 +132,7 @@ fn without_the_desktop_app_the_panel_says_so_and_asks_for_nothing() {
     );
     assert!(matches!(
         &h.app.layout_checks.status,
-        CheckStatus::Failed { failure, .. } if format!("{failure:?}").contains(CHECKS_NEED_DESKTOP)
+        CheckStatus::Failed { failure, .. } if format!("{failure:?}").contains(CHECKS_NEED_BRIDGE)
     ));
     assert_eq!(h.app.layout_checks.verdict(CheckPage::Drc), None);
 }

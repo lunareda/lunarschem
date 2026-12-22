@@ -26,6 +26,8 @@ pub const MAX_WEB_LIB_SYMBOLS: usize = 2_048;
 pub const MAX_WEB_LIB_MODELS: usize = 1_024;
 /// Maximum single symbol or model file size (2 MiB) accepted during browser library import.
 pub const MAX_WEB_LIB_FILE_BYTES: usize = 2 * 1024 * 1024;
+/// Maximum text of all imported libraries together: what one simulation run may carry.
+pub const MAX_WEB_LIBRARIES_BYTES: usize = ferroschem_engine::MAX_EXTRA_FILE_BYTES;
 const MAX_PENDING_LIB_EVENTS: usize = 16;
 
 /// Serializable symbol, schematic, script, and SPICE model bundle persisted in `IndexedDB` (`libraries_v1`).
@@ -40,6 +42,17 @@ pub struct PersistedLibraryBundle {
     pub models: BTreeMap<String, String>,
     #[serde(default)]
     pub scripts: BTreeMap<String, String>,
+}
+
+impl PersistedLibraryBundle {
+    /// Bytes of text in all files of the bundle.
+    fn text_bytes(&self) -> usize {
+        [&self.symbols, &self.schematics, &self.models, &self.scripts]
+            .into_iter()
+            .flat_map(BTreeMap::values)
+            .map(String::len)
+            .sum()
+    }
 }
 
 /// Summary returned after ingesting a browser folder or JSON bundle.
@@ -214,7 +227,13 @@ impl WebLibraryProvider {
                 };
                 let _ = probe.execute(cmd, &json!({ "path": path, "text": text, "source": path }));
             }
-            out.pdk_env.vars = probe.project_config().pdk.vars.clone();
+            out.pdk_env.vars = probe
+                .project_config()
+                .pdk
+                .vars
+                .iter()
+                .map(|(name, value)| (name.clone(), run_folder_path(bundles, value)))
+                .collect();
         }
         out
     }
@@ -274,6 +293,22 @@ impl LibraryProvider for WebLibraryProvider {
 
     fn pdk_environment(&self) -> PdkEnvironment {
         self.pdk_env.clone()
+    }
+}
+
+/// A path of an imported bundle (`/<bundle>/...`) as the simulator finds it: the browser
+/// worker and the local bridge both write the bundles into the folder of the run, so it is
+/// relative to that folder. Any other value is left alone.
+fn run_folder_path(bundles: &[PersistedLibraryBundle], value: &str) -> String {
+    match value.strip_prefix('/') {
+        Some(rel)
+            if bundles
+                .iter()
+                .any(|b| Some(b.name.as_str()) == rel.split('/').next()) =>
+        {
+            rel.to_owned()
+        }
+        _ => value.to_owned(),
     }
 }
 
@@ -600,12 +635,19 @@ impl WebLibraryHost {
             models,
             scripts,
         };
+        let others = self.bundles.iter().filter(|b| b.name != clean_name);
+        let (count, total) = others.fold((0, bundle.text_bytes()), |(n, sum), b| {
+            (n + 1, sum.saturating_add(b.text_bytes()))
+        });
+        if count >= MAX_WEB_LIBRARIES || total > MAX_WEB_LIBRARIES_BYTES {
+            return Err(format!(
+                "`{clean_name}` does not fit: the browser keeps up to {MAX_WEB_LIBRARIES} imported libraries and {} MB of files. Remove a library you no longer need, or import a smaller folder.",
+                MAX_WEB_LIBRARIES_BYTES / (1024 * 1024)
+            ));
+        }
         if let Some(existing) = self.bundles.iter_mut().find(|b| b.name == clean_name) {
             *existing = bundle;
         } else {
-            if self.bundles.len() >= MAX_WEB_LIBRARIES {
-                self.bundles.remove(0);
-            }
             self.bundles.push(bundle);
         }
 

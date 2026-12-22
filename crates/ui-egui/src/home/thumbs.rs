@@ -475,6 +475,8 @@ pub(crate) fn render_preview_card_grid(
                                 Vec2::new(card_inner_w, desc_box_h),
                                 egui::Layout::top_down(egui::Align::LEFT),
                                 |ui| {
+                                    // One-line and two-line cards in a row end level.
+                                    ui.set_min_height(desc_box_h);
                                     ui.add(egui::Label::new(muted_caption(desc, theme)).wrap());
                                 },
                             );

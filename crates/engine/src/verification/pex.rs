@@ -10,7 +10,7 @@ use ferroschem_verify::{
 use ferrowave::WaveformDataset;
 use serde_json::{Value, json};
 
-use crate::check_run::{CheckKind, VerifyRun};
+use crate::check_run::{CheckKind, Checked, VerifyRun};
 use crate::layout::optional_str;
 use crate::registry::CommandMeta;
 use crate::sim::summarize_dataset;
@@ -72,13 +72,13 @@ impl Session {
 
     pub(crate) fn finish_pex(
         &mut self,
-        job: &Job,
+        checked: &Checked,
         report: &PexReport,
     ) -> Result<Value, EngineError> {
         self.verify_log = Some(report.log.clone());
         self.layout_netlist = Some(report.netlist.clone());
         self.last_pex = Some(report.clone());
-        let mut out = self.pex_result(report, job)?;
+        let mut out = self.pex_result(report, checked)?;
         if let Some(obj) = out.as_object_mut() {
             obj.insert("netlist".to_owned(), json!(report.netlist));
         }
@@ -102,11 +102,11 @@ impl Session {
         Ok(report)
     }
 
-    fn pex_result(&self, report: &PexReport, job: &Job) -> Result<Value, EngineError> {
+    fn pex_result(&self, report: &PexReport, checked: &Checked) -> Result<Value, EngineError> {
         let mut out = serde_json::to_value(report).map_err(|e| invalid(e.to_string()))?;
         if let Some(obj) = out.as_object_mut() {
-            obj.insert("pdk".to_owned(), json!(job.pdk.name));
-            obj.insert("layout".to_owned(), json!(job.source.path));
+            obj.insert("pdk".to_owned(), json!(checked.pdk));
+            obj.insert("layout".to_owned(), json!(checked.layout));
             obj.insert(
                 "layout_warnings".to_owned(),
                 json!(self.loaded_layout().map(|l| &l.layout.warnings)),
@@ -151,13 +151,10 @@ impl Session {
             job
         };
         if !has_subckt(&prepared.deck, &job.cell) {
-            return Err(invalid(format!(
-                "the testbench does not use `{}` as a subcircuit",
-                job.cell
-            )));
+            return Err(invalid(no_testbench(&job.cell)));
         }
         let pex = self.extract_wires(&job, resistance)?;
-        let mut out = self.pex_result(&pex, &job)?;
+        let mut out = self.pex_result(&pex, &Checked::of(&job))?;
         if !pex.complete {
             return Ok(out);
         }
@@ -227,10 +224,7 @@ impl Session {
         let port_map = port_map(params)?;
         let (prepared, cfg, spiceinit) = self.prepare_sim_deck(params)?;
         if !has_subckt(&prepared.deck, &pex.cell) {
-            return Err(invalid(format!(
-                "the testbench does not use `{}` as a subcircuit",
-                pex.cell
-            )));
+            return Err(invalid(no_testbench(&pex.cell)));
         }
         let after = splice_extracted(&prepared.deck, &pex, &port_map)?;
         let text = |wasm: bool| {
@@ -273,4 +267,12 @@ fn port_map(params: &Value) -> Result<BTreeMap<String, String>, EngineError> {
                 .collect()
         })
         .ok_or_else(|| invalid("`port_map` must be an object of names"))
+}
+
+/// Why the sheet shown cannot compare a cell before and after its layout.
+fn no_testbench(cell: &str) -> String {
+    format!(
+        "this sheet does not use `{cell}` as a block; open a test sheet that holds the symbol of \
+         `{cell}` with its supplies and signals"
+    )
 }

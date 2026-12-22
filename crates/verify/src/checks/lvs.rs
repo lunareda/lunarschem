@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::files::LayoutSource;
 use crate::host::{Tool, ToolHost, ToolRequest};
@@ -21,7 +21,7 @@ pub use klayout::run_klayout_lvs;
 /// Largest netlist read, ours or the PDK's.
 pub const MAX_NETLIST: usize = 64 * 1024 * 1024;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LvsStatus {
     /// Same devices, connections, sizes and pins.
@@ -31,13 +31,13 @@ pub enum LvsStatus {
     Incomplete,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SideCounts {
     pub layout: u64,
     pub schematic: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LvsReport {
     /// Who compared: Netgen or KLayout.
     pub tool: Tool,
@@ -56,12 +56,12 @@ pub struct LvsReport {
     pub notes: Vec<String>,
     pub duration_ms: u64,
     /// The netlist found in the layout.
-    #[serde(skip)]
+    #[serde(default, skip_serializing)]
     pub layout_netlist: String,
     /// Netgen's complete report; empty for KLayout.
-    #[serde(skip)]
+    #[serde(default, skip_serializing)]
     pub report: String,
-    #[serde(skip)]
+    #[serde(default, skip_serializing)]
     pub log: String,
 }
 

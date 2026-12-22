@@ -5,7 +5,9 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
-use crate::assets::{infer_doc_format, open_session_from_file, write_file_with_dirs};
+use crate::assets::{
+    autoload_hierarchy_for_netlist, infer_doc_format, open_session_from_file, write_file_with_dirs,
+};
 use crate::print_usage;
 
 pub(crate) struct ExportCliArgs {
@@ -81,9 +83,9 @@ pub(crate) fn parse_export_args(args: &[String]) -> Result<ExportCliArgs, String
     let input = input.ok_or_else(|| "missing <input> file path".to_owned())?;
     let output = output.ok_or_else(|| "missing `-o <output>` file path".to_owned())?;
     let format = format.unwrap_or_else(|| infer_doc_format(&output).to_owned());
-    if format != "native" && format != "xschem" {
+    if !matches!(format.as_str(), "native" | "xschem" | "xschem-project") {
         return Err(format!(
-            "unsupported `--format` `{format}` (expected `native` or `xschem`)"
+            "unsupported `--format` `{format}` (expected `native`, `xschem` or `xschem-project`)"
         ));
     }
 
@@ -99,8 +101,13 @@ pub(crate) fn parse_export_args(args: &[String]) -> Result<ExportCliArgs, String
 
 pub(crate) fn run_export(args: &[String]) -> Result<(), String> {
     let parsed = parse_export_args(args)?;
-    let (mut session, _, _) =
+    let (mut session, search_dirs, mut loaded_files) =
         open_session_from_file(&parsed.input, &parsed.lib_dirs, &parsed.descend_path)?;
+
+    if parsed.format == "xschem-project" {
+        autoload_hierarchy_for_netlist(&mut session, &search_dirs, &mut loaded_files)?;
+        return export_project(&mut session, &parsed);
+    }
 
     let result = session
         .execute("doc.export", &json!({ "format": parsed.format }))
@@ -134,6 +141,65 @@ pub(crate) fn run_export(args: &[String]) -> Result<(), String> {
             parsed.format,
             kind
         );
+    }
+    Ok(())
+}
+
+/// Write the whole design into the folder `--output`, which must be new or empty.
+fn export_project(
+    session: &mut ferroschem_engine::Session,
+    parsed: &ExportCliArgs,
+) -> Result<(), String> {
+    let out = &parsed.output;
+    if std::fs::read_dir(out).is_ok_and(|mut files| files.next().is_some()) {
+        return Err(format!("{} is not empty", out.display()));
+    }
+    let mut result = session
+        .execute("doc.export_xschem", &json!({}))
+        .map_err(|e| e.to_string())?;
+    let files = result
+        .get_mut("files")
+        .and_then(Value::as_array_mut)
+        .map(std::mem::take)
+        .ok_or_else(|| "missing `files` in doc.export_xschem output".to_owned())?;
+    let mut names = Vec::new();
+    for file in &files {
+        let get = |key: &str| file.get(key).and_then(Value::as_str);
+        if let (Some(name), Some(text)) = (get("name"), get("text")) {
+            write_file_with_dirs(&out.join(name), text.as_bytes())?;
+            names.push(name);
+        }
+    }
+    let top = result
+        .get("top")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if parsed.json_output {
+        let summary = json!({
+            "input": parsed.input.display().to_string(),
+            "output": out.display().to_string(),
+            "format": parsed.format,
+            "top": top,
+            "files": names,
+            "notes": result.get("notes"),
+        });
+        let pretty = serde_json::to_string_pretty(&summary).map_err(|e| e.to_string())?;
+        println!("{pretty}");
+        return Ok(());
+    }
+    println!(
+        "exported {} -> {} ({} files, open {top})",
+        parsed.input.display(),
+        out.display(),
+        names.len()
+    );
+    for note in result
+        .get("notes")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        eprintln!("note: {}", note.as_str().unwrap_or_default());
     }
     Ok(())
 }

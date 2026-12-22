@@ -8,12 +8,13 @@
 use egui::{Color32, DragValue, RichText, ScrollArea, TextEdit, Ui};
 
 use crate::app::FerroSchemUi;
+use crate::app::tabs::file_name_from_path;
 use crate::components::button::{ButtonVariant, UiButton};
 use crate::components::code_view::CodeView;
 use crate::components::panel::{PanelFrame, PanelId, PanelView};
 use crate::components::segmented::{Segment, Segmented};
 use crate::components::text_access::AcceptSetValue;
-use crate::layout_checks::actions::CHECKS_NEED_DESKTOP;
+use crate::layout_checks::actions::CHECKS_NEED_BRIDGE;
 use crate::layout_checks::state::{
     CheckFailure, CheckPage, CheckStatus, DrcTool, LayoutChecksState, LvsTool, Verdict,
 };
@@ -134,14 +135,16 @@ fn settings(
     let theme = frame.theme;
     ui.horizontal(|ui| {
         ui.label("Layout");
-        let hint = if has_layout {
-            "The layout already open"
-        } else {
-            ".gds or .mag file"
+        let hint = match (has_layout, state.on_bridge) {
+            (true, _) => "The layout already open",
+            (false, true) => ".gds file",
+            (false, false) => ".gds or .mag file",
         };
         let width = (ui.available_width() - 160.0).max(120.0);
         let field = ui
-            .add(
+            // A page has no paths: there the layout is the one that was opened.
+            .add_enabled(
+                !state.on_bridge,
                 TextEdit::singleline(&mut state.layout_path)
                     .hint_text(hint)
                     .desired_width(width),
@@ -153,7 +156,11 @@ fn settings(
         let open = UiButton::new()
             .icon(IconId::Upload)
             .label("Open...")
-            .tooltip("Pick a .gds or .mag layout and show it")
+            .tooltip(if state.on_bridge {
+                "Pick a .gds layout and show it. After a change in Magic or KLayout, open it again"
+            } else {
+                "Pick a .gds or .mag layout and show it"
+            })
             .show(ui, theme);
         pressed.open_layout = open.clicked();
         frame.layout.register_rect("layout_checks.open", open.rect);
@@ -187,7 +194,10 @@ fn settings(
                     };
                     text(ui, "Cell", &mut state.cell, "The top cell");
                     text(ui, "PDK", &mut state.pdk, "$PDK, or the only one installed");
-                    text(ui, "PDK root", &mut state.pdk_root, "$PDK_ROOT");
+                    // The bridge knows where its own PDKs are.
+                    if !state.on_bridge {
+                        text(ui, "PDK root", &mut state.pdk_root, "$PDK_ROOT");
+                    }
                     ui.label("Time limit");
                     let limit = ui.add(
                         DragValue::new(&mut state.timeout_min)
@@ -251,8 +261,13 @@ fn tools_line(state: &LayoutChecksState, ui: &mut Ui, theme: &UiTheme) {
         .iter()
         .map(|t| format!("{} (or set {})", t.label(), t.variable()))
         .collect();
+    let place = if state.on_bridge {
+        "the bridge's computer"
+    } else {
+        "this computer"
+    };
     let text = format!(
-        "Not found on this computer: {}. Install it to run this check.",
+        "Not found on {place}: {}. Install it to run this check.",
         names.join(", ")
     );
     ui.add(egui::Label::new(RichText::new(text).color(theme.warning)).wrap());
@@ -302,7 +317,7 @@ fn run_row(
 fn status_text(state: &LayoutChecksState, theme: &UiTheme) -> (String, Color32) {
     match &state.status {
         CheckStatus::Idle if !state.runs_available => {
-            (CHECKS_NEED_DESKTOP.to_owned(), theme.text_muted)
+            (CHECKS_NEED_BRIDGE.to_owned(), theme.text_muted)
         }
         CheckStatus::Idle => (String::new(), theme.text_muted),
         CheckStatus::Running { page, what, .. } => (
@@ -391,9 +406,10 @@ fn drc_results(
     );
     ui.label(
         RichText::new(format!(
-            "{} on {}, {}, {:.1} s",
+            "{} on {} of {}, {}, {:.1} s",
             drc.tool,
             drc.cell,
+            file_name_from_path(&drc.layout),
             drc.pdk,
             drc.duration_ms as f64 / 1000.0
         ))
@@ -486,9 +502,10 @@ fn lvs_results(
     );
     ui.label(
         RichText::new(format!(
-            "{}: layout {} against schematic {}, {}, {:.1} s",
+            "{}: {} of {} against schematic {}, {}, {:.1} s",
             lvs.tool,
             lvs.layout_cell,
+            file_name_from_path(&lvs.layout),
             lvs.schematic_cell,
             lvs.pdk,
             lvs.duration_ms as f64 / 1000.0

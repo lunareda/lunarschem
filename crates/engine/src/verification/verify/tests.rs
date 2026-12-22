@@ -4,8 +4,12 @@ use crate::sim::test_fixtures::{MockSimBackend, sample_ascii_multiplot};
 use ferroschem_verify::{Tool, ToolOutput, ToolRequest, VerifyError};
 
 /// A PDK, a layout with a cell `sub` placed at (1, 0) um, and a Magic that finds one violation.
-#[derive(Debug)]
-struct FakeTools;
+#[derive(Debug, Default)]
+pub(crate) struct FakeTools {
+    /// `/d/layout.gds` and `/d/schematic.spice`, for a check sent from elsewhere.
+    pub layout: Vec<u8>,
+    pub netlist: Vec<u8>,
+}
 
 impl ToolHost for FakeTools {
     fn read_file(&self, path: &str, _max: usize) -> Result<Vec<u8>, VerifyError> {
@@ -13,6 +17,8 @@ impl ToolHost for FakeTools {
             "/d/top.mag" => {
                 Ok(b"magic\ntech sky130A\n<< metal1 >>\nrect 0 0 100 200\n<< end >>\n".to_vec())
             }
+            "/d/layout.gds" => Ok(self.layout.clone()),
+            "/d/schematic.spice" => Ok(self.netlist.clone()),
             p if p.ends_with("sky130A_setup.tcl") => Ok(b"lappend devices rpoly".to_vec()),
             _ => Err(VerifyError::File {
                 path: path.to_owned(),
@@ -80,7 +86,7 @@ fn drc_reports_rules_and_marks_them_in_the_picture() -> Result<(), EngineError> 
     let mut s = Session::new();
     let params = json!({ "layout": "/d/top.mag" });
     assert!(s.execute("verify.drc.magic", &params).is_err(), "no tools");
-    s.set_tool_host(Some(Arc::new(FakeTools)));
+    s.set_tool_host(Some(Arc::new(FakeTools::default())));
     let history = s.history().len();
     let report = s.execute("verify.drc.magic", &params)?;
     assert_eq!(report.get("status"), Some(&json!("violations")));
@@ -105,7 +111,7 @@ fn drc_reports_rules_and_marks_them_in_the_picture() -> Result<(), EngineError> 
 #[test]
 fn lvs_names_the_schematic_instance_that_differs() -> Result<(), EngineError> {
     let mut s = Session::new();
-    s.set_tool_host(Some(Arc::new(FakeTools)));
+    s.set_tool_host(Some(Arc::new(FakeTools::default())));
     s.execute("doc.new", &json!({ "name": "top.sch" }))?;
     s.execute(
         "sch.instance.place",
@@ -142,7 +148,7 @@ fn lvs_names_the_schematic_instance_that_differs() -> Result<(), EngineError> {
 #[test]
 fn extraction_runs_the_testbench_with_and_without_the_wires() -> Result<(), EngineError> {
     let mut s = Session::new();
-    s.set_tool_host(Some(Arc::new(FakeTools)));
+    s.set_tool_host(Some(Arc::new(FakeTools::default())));
     let extracted = s.execute("verify.pex.extract", &json!({ "layout": "/d/top.mag" }))?;
     assert_eq!(extracted.get("complete"), Some(&json!(true)), "{extracted}");
     assert!(

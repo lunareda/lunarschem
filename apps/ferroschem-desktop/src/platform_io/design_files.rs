@@ -89,7 +89,9 @@ pub(crate) fn autoload_referenced_symbols(
         if !loaded_files.insert(format!("sym:{sym_ref}")) {
             continue;
         }
-        let Some(path) = search_dirs.find(sym_ref) else {
+        let Some(path) =
+            search_dirs.find_unless_builtin(sym_ref, ferroschem_engine::is_builtin_path)
+        else {
             continue;
         };
         let Ok(text) = read_bounded_utf8(&path) else {
@@ -139,7 +141,9 @@ pub(crate) fn autoload_subcircuit_sheets(
                     if loaded_files.contains(&format!("sch:{name}")) {
                         return None;
                     }
-                    search_dirs.find(name).map(|path| (name.to_owned(), path))
+                    search_dirs
+                        .find_unless_builtin(name, ferroschem_engine::is_builtin_path)
+                        .map(|path| (name.to_owned(), path))
                 });
             let Some((name, path)) = found else {
                 continue;
@@ -166,7 +170,9 @@ pub(crate) fn autoload_subcircuit_sheets(
             if !loaded_files.insert(format!("sym:{sym_ref}")) {
                 continue;
             }
-            let Some(path) = search_dirs.find(sym_ref) else {
+            let Some(path) =
+                search_dirs.find_unless_builtin(sym_ref, ferroschem_engine::is_builtin_path)
+            else {
                 continue;
             };
             let Ok(text) = read_bounded_utf8(&path) else {

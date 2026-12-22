@@ -14,6 +14,8 @@ import zipfile
 ALLOWED_REL_PREFIXES = (
     "libs.tech/xschem/sky130_fd_pr/",
     "libs.tech/ngspice/",
+    # `SKYWATER_MODELS` in the PDK's xschemrc, read by every sheet drawn for this PDK.
+    "libs.tech/combined/",
     "libs.ref/sky130_fd_pr/spice/",
 )
 ALLOWED_EXACT = {
@@ -21,6 +23,7 @@ ALLOWED_EXACT = {
     "LICENSE",
     "NOTICE",
 }
+EXCLUDED_REL_PREFIXES = ("libs.tech/combined/test/",)
 ALLOWED_EXTS = {".sym", ".fsym", ".spice", ".lib", ".inc", ".mod", ".cir", ".txt", ".md"}
 
 
@@ -32,6 +35,8 @@ def collect_files(sky130_dir: Path) -> list[tuple[Path, str]]:
         rel = path.relative_to(sky130_dir).as_posix()
         if rel in ALLOWED_EXACT:
             files.append((path, f"sky130A/{rel}"))
+            continue
+        if rel.startswith(EXCLUDED_REL_PREFIXES):
             continue
         if any(rel.startswith(prefix) for prefix in ALLOWED_REL_PREFIXES):
             if path.suffix.lower() in ALLOWED_EXTS or path.name in {"xschemrc", "LICENSE"}:

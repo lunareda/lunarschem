@@ -605,8 +605,7 @@ impl FerroSchemUi {
                 .cached_op_voltages
                 .get(&v_key)
                 .or_else(|| self.sim_ui.cached_op_voltages.get(&lower))
-                .copied()
-                .or_else(|| (lower == "0" || lower == "gnd").then_some(0.0));
+                .copied();
             let Some(v) = voltage else {
                 continue;
             };

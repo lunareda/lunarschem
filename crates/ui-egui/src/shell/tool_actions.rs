@@ -9,6 +9,7 @@ use egui::Context;
 
 use crate::app::FerroSchemUi;
 use crate::app::types::{ActiveTool, NetlistExportFormat, SimRunStatus};
+use crate::canvas::probe::is_hierarchical_block;
 use crate::components::panel::PanelId;
 use crate::shell::tools::Tool;
 
@@ -64,6 +65,18 @@ fn panel(id: &str) -> Option<PanelId> {
         "sim.setup" => PanelId::SimSetup,
         _ => return None,
     })
+}
+
+/// The name of the selected part, when it is a block with a sheet or HDL source to go into.
+fn selected_block(ui: &FerroSchemUi) -> Option<String> {
+    let mut selected = ui.session.selection.instances.iter();
+    let (Some(&idx), None) = (selected.next(), selected.next()) else {
+        return None;
+    };
+    let inst = ui.session.document.as_schematic()?.instances.get(idx)?;
+    is_hierarchical_block(inst, &ui.session.resolver())
+        .then(|| inst.instance_name().map(str::to_owned))
+        .flatten()
 }
 
 fn is_running(ui: &FerroSchemUi) -> bool {
@@ -136,6 +149,7 @@ pub fn enabled(ui: &FerroSchemUi, tool: &Tool) -> Result<(), &'static str> {
             !ui.session.highlighted_nets().is_empty(),
             "No nets are highlighted",
         ),
+        "doc.descend" => ok(selected_block(ui).is_some(), "Select a subcircuit first"),
         "doc.ascend" => ok(!ui.session.hier_path().is_empty(), "Already at the top"),
         "sim.run" if ui.digital_tab_active() => ok(
             ui.digital.runs_available
@@ -230,12 +244,20 @@ pub fn run(ui: &mut FerroSchemUi, ctx: &Context, tool: &Tool) {
         "doc.make_symbol_power" => {
             let _ = ui.make_symbol_from_active_schematic("power_tb");
         }
+        "doc.descend" => {
+            if let Some(name) = selected_block(ui)
+                && let Err(err) = ui.descend_hierarchy(&name)
+            {
+                ui.report_error(err);
+            }
+        }
         "doc.ascend" => {
             let _ = ui.ascend_hierarchy();
         }
         "doc.export_spice" => ui.request_export_netlist(NetlistExportFormat::Spice),
         "doc.export_verilog" => ui.request_export_netlist(NetlistExportFormat::Verilog),
         "doc.export_vhdl" => ui.request_export_netlist(NetlistExportFormat::Vhdl),
+        "doc.export_xschem" => ui.request_export_xschem(),
         "view.fit" => ui.fit_to_view(),
         "view.fit_selection" => ui.fit_selection(),
         "view.zoom_in" => ui.zoom_center(1.25),

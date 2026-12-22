@@ -51,8 +51,33 @@ impl<'a> TemplateContext<'a> {
 /// 3. Default values parsed from `symbol.props["template"]`.
 /// 4. Symbol-level `symbol.props`.
 /// 5. Empty string `""` if unresolved.
+///
+/// A line that only shows a simulated value (`vgs=expr(@#1:spice_get_voltage - ...)`) is left
+/// out: without the value its rest reads as a broken expression.
 #[must_use]
 pub fn expand_template(input: &str, ctx: &TemplateContext<'_>) -> String {
+    if ctx.show_sim_placeholders || !input.contains("spice_get_") {
+        return expand_tokens(input, ctx);
+    }
+    let kept: Vec<&str> = input
+        .split('\n')
+        .filter(|line| !only_shows_sim_value(line))
+        .collect();
+    expand_tokens(&kept.join("\n"), ctx)
+}
+
+/// Whether the first token of `line` is a simulated value.
+fn only_shows_sim_value(line: &str) -> bool {
+    line.split_once(['@', '%']).is_some_and(|(_, token)| {
+        let name = token
+            .split_once(':')
+            .filter(|(pin, _)| pin.starts_with('#'))
+            .map_or(token, |(_, attr)| attr);
+        name.starts_with("spice_get_")
+    })
+}
+
+fn expand_tokens(input: &str, ctx: &TemplateContext<'_>) -> String {
     let mut out = String::with_capacity(input.len());
     let mut chars = input.char_indices().peekable();
 
@@ -113,6 +138,11 @@ pub fn expand_template(input: &str, ctx: &TemplateContext<'_>) -> String {
         }
         let name = &raw_token[1..];
         resolve_token(name, raw_token, ctx, &mut out);
+        if name == "spice_get_node" && !ctx.show_sim_placeholders {
+            // Its argument is the next word, not a bracket: `@spice_get_node i(\\@m.x[id])`.
+            while chars.next_if(|(_, c)| c.is_whitespace()).is_some() {}
+            while chars.next_if(|(_, c)| !c.is_whitespace()).is_some() {}
+        }
     }
 
     out

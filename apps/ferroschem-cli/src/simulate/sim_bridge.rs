@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! `ferroschem-cli sim-bridge` subcommand: opt-in loopback HTTP/1.1 bridge
 //! allowing the FerroSchem Web IDE ("Local Power Mode") to invoke native
-//! `ngspice` safely with 256-bit Bearer token auth, strict CORS origin
+//! `ngspice` and the layout tools safely with 256-bit Bearer token auth, strict CORS origin
 //! allowlisting, single-flight execution, and deck safety guards.
 
 use std::collections::BTreeMap;
@@ -23,9 +23,13 @@ use crate::print_usage;
 
 pub(crate) const DEFAULT_BRIDGE_PORT: u16 = 17410;
 const MAX_HTTP_HEADER_BYTES: usize = 32 * 1024;
-/// A mixed run carries its deck, model files and the blocks' sources.
-const MAX_BRIDGE_BODY_BYTES: usize =
-    MAX_DECK_BYTES + MAX_EXTRA_FILE_BYTES + crate::sim_bridge_hdl::MAX_HDL_BODY_BYTES + 64 * 1024;
+/// A mixed run carries its deck, model files and the blocks' sources. JSON writes line ends and
+/// quotes as two bytes, so the files get a quarter more than their own limit.
+const MAX_BRIDGE_BODY_BYTES: usize = MAX_DECK_BYTES
+    + MAX_EXTRA_FILE_BYTES
+    + MAX_EXTRA_FILE_BYTES / 4
+    + crate::sim_bridge_hdl::MAX_HDL_BODY_BYTES
+    + 64 * 1024;
 const HTTP_IO_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone)]
@@ -184,6 +188,7 @@ pub(crate) fn run_sim_bridge(args: &[String]) -> Result<(), String> {
         timeout_ms: cfg.timeout_ms,
     };
     let hdl_health = hdl.health();
+    let layout = crate::sim_bridge_layout::LayoutBridge::new(pdk_vars.get("PDK_ROOT"));
 
     if cfg.json_startup {
         let info = json!({
@@ -194,6 +199,7 @@ pub(crate) fn run_sim_bridge(args: &[String]) -> Result<(), String> {
             "allowed_origins": cfg.allowed_origins,
             "pdk_vars": pdk_vars,
             "hdl": hdl_health,
+            "layout": layout.health(),
         });
         println!("{info}");
         let _ = io::stdout().flush();
@@ -216,7 +222,9 @@ pub(crate) fn run_sim_bridge(args: &[String]) -> Result<(), String> {
         pdk_model_dirs,
         hdl,
         hdl_health,
+        layout,
         run_lock: Mutex::new(()),
+        check_lock: Mutex::new(()),
     });
 
     for stream in listener.incoming() {
@@ -247,7 +255,10 @@ struct BridgeState {
     hdl: crate::sim_bridge_hdl::HdlBridge,
     /// What the digital simulators can do, read once at start.
     hdl_health: Value,
+    layout: crate::sim_bridge_layout::LayoutBridge,
     run_lock: Mutex<()>,
+    /// A layout check can take many minutes; simulations go on meanwhile.
+    check_lock: Mutex<()>,
 }
 
 fn record_pdk_dir(
@@ -471,6 +482,7 @@ fn handle_http_connection(mut stream: TcpStream, state: &BridgeState) -> io::Res
                 "max_raw_bytes": MAX_RAW_BYTES,
                 "pdk_vars": state.pdk_vars,
                 "hdl": state.hdl_health,
+                "layout": state.layout.health(),
             }),
         );
     }
@@ -496,6 +508,45 @@ fn handle_http_connection(mut stream: TcpStream, state: &BridgeState) -> io::Res
         };
         let (status, reason, body) = state.hdl.handle(&req.body, req.path == "/v1/hdl/lint");
         return write_json_response(&mut stream, status, reason, allowed_origin, &body);
+    }
+
+    if req.method == "POST" && req.path == "/v1/verify/run" {
+        if !verify_bearer(req.authorization.as_deref(), &state.token) {
+            return write_json_response(
+                &mut stream,
+                401,
+                "Unauthorized",
+                allowed_origin,
+                &json!({ "error": "missing or invalid Bearer token" }),
+            );
+        }
+        // A check that was just stopped needs a moment to end its tool.
+        let mut guard = state.check_lock.try_lock();
+        for _ in 0..30 {
+            if guard.is_ok() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+            guard = state.check_lock.try_lock();
+        }
+        let Ok(_guard) = guard else {
+            return write_json_response(
+                &mut stream,
+                429,
+                "Too Many Requests",
+                allowed_origin,
+                &json!({ "error": "another layout check is already running on sim-bridge" }),
+            );
+        };
+        // The length is not known yet: the answer ends when the connection does.
+        let mut head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
+             Cache-Control: no-store\r\nConnection: close\r\n"
+            .to_owned();
+        write_cors_headers(&mut head, allowed_origin);
+        head.push_str("\r\n");
+        stream.write_all(head.as_bytes())?;
+        stream.flush()?;
+        return state.layout.serve(&mut stream, req.body);
     }
 
     if req.method == "POST" && req.path == "/v1/models/fetch" {
@@ -868,11 +919,18 @@ fn read_http_request(stream: &TcpStream) -> Result<ParsedHttpRequest, (u16, &'st
         ));
     }
 
-    let mut body = vec![0_u8; content_length];
-    if content_length > 0 {
-        reader
-            .read_exact(&mut body)
-            .map_err(|e| (400, "Bad Request", format!("incomplete request body: {e}")))?;
+    // Grows with what arrives: a header alone reserves no memory.
+    let mut body = Vec::new();
+    reader
+        .take(content_length as u64)
+        .read_to_end(&mut body)
+        .map_err(|e| (400, "Bad Request", format!("incomplete request body: {e}")))?;
+    if body.len() < content_length {
+        return Err((
+            400,
+            "Bad Request",
+            "incomplete request body: the connection closed early".to_owned(),
+        ));
     }
 
     Ok(ParsedHttpRequest {

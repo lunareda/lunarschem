@@ -247,6 +247,57 @@ fn find_eocd(bytes: &[u8]) -> Option<usize> {
         .find(|&i| read_u32(bytes, i) == Some(0x0605_4b50))
 }
 
+/// A zip of `files` (path in the archive, contents), stored without compression, that
+/// [`read_zip`] and every unzip tool can read.
+///
+/// # Errors
+/// Returns [`ModelError`] when the files do not fit the plain zip format (65535 files, 4 GiB).
+pub fn write_zip(files: &[(String, &[u8])]) -> Result<Vec<u8>, ModelError> {
+    // 1 January 1980, the first day a zip can hold: the same files make the same archive.
+    const DOS_DATE: u16 = 0x21;
+    const UTF8_NAMES: u16 = 0x0800;
+    let fits = |n: usize| u32::try_from(n).map_err(|_| bad("too large for a zip"));
+    let fits_16 = |n: usize| u16::try_from(n).map_err(|_| bad("too large for a zip"));
+    let mut out = Vec::new();
+    let mut directory = Vec::new();
+    for (name, data) in files {
+        let offset = fits(out.len())?;
+        let mut entry = Vec::new();
+        for field in [20, UTF8_NAMES, 0, 0, DOS_DATE] {
+            entry.extend_from_slice(&u16::to_le_bytes(field));
+        }
+        for field in [crc32(data), fits(data.len())?, fits(data.len())?] {
+            entry.extend_from_slice(&field.to_le_bytes());
+        }
+        for field in [fits_16(name.len())?, 0] {
+            entry.extend_from_slice(&field.to_le_bytes());
+        }
+        out.extend_from_slice(&0x0403_4b50_u32.to_le_bytes());
+        out.extend_from_slice(&entry);
+        out.extend_from_slice(name.as_bytes());
+        out.extend_from_slice(data);
+
+        directory.extend_from_slice(&0x0201_4b50_u32.to_le_bytes());
+        directory.extend_from_slice(&20_u16.to_le_bytes());
+        directory.extend_from_slice(&entry);
+        // Comment length, disk, internal and external attributes.
+        directory.extend_from_slice(&[0; 10]);
+        directory.extend_from_slice(&offset.to_le_bytes());
+        directory.extend_from_slice(name.as_bytes());
+    }
+    let start = fits(out.len())?;
+    let count = fits_16(files.len())?;
+    out.extend_from_slice(&directory);
+    out.extend_from_slice(&0x0605_4b50_u32.to_le_bytes());
+    out.extend_from_slice(&[0; 4]);
+    out.extend_from_slice(&count.to_le_bytes());
+    out.extend_from_slice(&count.to_le_bytes());
+    out.extend_from_slice(&fits(directory.len())?.to_le_bytes());
+    out.extend_from_slice(&start.to_le_bytes());
+    out.extend_from_slice(&[0; 2]);
+    Ok(out)
+}
+
 /// CRC-32 (IEEE) of `data`.
 fn crc32(data: &[u8]) -> u32 {
     let mut crc = 0xFFFF_FFFFu32;

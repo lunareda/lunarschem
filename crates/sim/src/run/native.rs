@@ -727,7 +727,7 @@ fn write_staged_file(dst: &Path, content: &str) -> Result<(), SimError> {
 fn stage_extra_files(run_dir: &Path, extra_files: &[(String, String)]) -> Result<(), SimError> {
     if extra_files.len() > MAX_EXTRA_FILES {
         return Err(SimError::LimitExceeded(
-            "extra model file count exceeds 256-file limit",
+            "extra model file count exceeds the limit of 8192",
         ));
     }
     let mut total_bytes = 0usize;
@@ -736,7 +736,7 @@ fn stage_extra_files(run_dir: &Path, extra_files: &[(String, String)]) -> Result
         total_bytes = total_bytes.saturating_add(content.len());
         if total_bytes > MAX_EXTRA_FILE_BYTES {
             return Err(SimError::LimitExceeded(
-                "extra model files exceed 8 MiB limit",
+                "extra model files exceed the 96 MiB limit",
             ));
         }
         let parts = sanitize_extra_rel_path(rel_raw)?;

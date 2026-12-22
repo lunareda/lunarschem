@@ -63,6 +63,18 @@ fn expands_instance_overrides_template_defaults_pinnumbers_and_escapes() {
     assert_eq!(expand_template("@#0:name", &ctx), "P");
     assert_eq!(expand_template("@#0:net_name", &ctx), "");
     assert_eq!(expand_template("@spice_get_current", &ctx), "");
+    // Without a value the line goes, not only the token; other lines and values stay.
+    for unset in [
+        "id=@spice_get_node i(\\@m.x\\[id]) A",
+        "vgs=expr(@#1:spice_get_voltage - @#2:spice_get_voltage )",
+    ] {
+        assert_eq!(expand_template(unset, &ctx), "");
+        assert_eq!(expand_template(&format!("@name\n{unset}"), &ctx), "Rcx");
+    }
+    assert_eq!(
+        expand_template("@name @spice_get_node i(\\@m.x\\[id]) A", &ctx),
+        "Rcx  A"
+    );
     assert_eq!(expand_template("(@name)", &ctx), "(Rcx)");
     assert_eq!(
         expand_template("\\@literal @name\\tail", &ctx),

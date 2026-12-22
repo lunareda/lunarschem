@@ -324,6 +324,13 @@ fn schematic_catalog() -> Vec<CommandMeta> {
             }),
         },
         CommandMeta {
+            id: "doc.export_xschem",
+            label: "Export Design for xschem",
+            category: "document",
+            mutates_document: false,
+            params_schema: json!({ "type": "object", "properties": {} }),
+        },
+        CommandMeta {
             id: "doc.grid.set",
             label: "Configure Grid & Snap",
             category: "document",
@@ -2020,6 +2027,7 @@ impl Session {
             | "doc.new"
             | "doc.load"
             | "doc.export"
+            | "doc.export_xschem"
             | "doc.grid.set"
             | "doc.find"
             | "doc.replace"

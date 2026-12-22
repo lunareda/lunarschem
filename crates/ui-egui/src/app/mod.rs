@@ -26,6 +26,7 @@ pub mod types;
 pub(crate) mod updates;
 pub mod workspace_session;
 pub mod workspace_ui;
+pub mod xschem_export;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -291,6 +292,8 @@ pub struct FerroSchemUi {
     pub(crate) dialog_enter: bool,
     pub(crate) platform_requests: Vec<PlatformRequest>,
     pub(crate) library_provider: Option<Arc<dyn LibraryProvider>>,
+    /// Makes the simulator `sim.run` uses in each tab; `None` where runs are only asynchronous.
+    pub(crate) sim_backend: Option<fn() -> Box<dyn ferroschem_sim::SimBackend>>,
     pub(crate) pdk_vars_override: BTreeMap<String, String>,
     /// Live install status of opt-in lazy-loaded PDK packs (keyed by pack id).
     pub pdk_pack_states: BTreeMap<String, ferroschem_engine::PdkPackStatus>,
@@ -483,6 +486,7 @@ impl FerroSchemUi {
             dialog_enter: false,
             platform_requests: Vec::new(),
             library_provider: None,
+            sim_backend: None,
             pdk_vars_override: BTreeMap::new(),
             pdk_pack_states: BTreeMap::new(),
             pending_pdk_sample: None,
@@ -542,6 +546,24 @@ impl FerroSchemUi {
         let id = pack_id.into();
         self.platform_requests
             .push(PlatformRequest::RemovePdkPack { pack_id: id });
+    }
+
+    /// Forget a library the browser keeps.
+    pub fn request_remove_library(&mut self, name: impl Into<String>) {
+        self.platform_requests
+            .push(PlatformRequest::RemoveLibrary { name: name.into() });
+    }
+
+    /// Give every open and future tab a simulator for `sim.run`, so that an agent can run one
+    /// in any of them.
+    pub fn set_sim_backend(&mut self, make: fn() -> Box<dyn ferroschem_sim::SimBackend>) {
+        self.sim_backend = Some(make);
+        self.session.set_sim_backend(Some(make()));
+        for slot in &mut self.tabs {
+            if let TabSlot::Inactive(tab) = slot {
+                tab.session.set_sim_backend(Some(make()));
+            }
+        }
     }
 
     /// Attach or clear an external library provider (PDKs / user dirs) across all open and future tabs.

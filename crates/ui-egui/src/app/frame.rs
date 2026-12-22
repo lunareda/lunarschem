@@ -77,12 +77,30 @@ impl FerroSchemUi {
         self.current_indexed_scene().scene.clone()
     }
 
+    /// What a fit of the whole document frames: the drawing, or a blank area on an empty one.
+    /// A schematic with only a part or two keeps some sheet around it, so that starting a
+    /// design does not zoom one part to the size of the window.
+    fn document_fit_bounds(&self, drawn: Option<BoundingBox>) -> Option<BoundingBox> {
+        const MIN_SHEET: Point = Point::new(200.0, 150.0);
+        let Some(drawn) = drawn else {
+            return BoundingBox::from_points(Point::new(-160.0, -120.0), Point::new(160.0, 120.0));
+        };
+        if self.session.document.as_symbol().is_some() {
+            return Some(drawn);
+        }
+        let center = drawn.center();
+        let half_w = drawn.width().max(MIN_SHEET.x) / 2.0;
+        let half_h = drawn.height().max(MIN_SHEET.y) / 2.0;
+        BoundingBox::from_points(
+            Point::new(center.x - half_w, center.y - half_h),
+            Point::new(center.x + half_w, center.y + half_h),
+        )
+    }
+
     /// Fit the active design inside the latest unoccluded canvas rectangle (or full viewport).
     pub fn fit_to_view(&mut self) {
         let indexed = self.current_indexed_scene();
-        let Some(bounds) = indexed.scene.bounds.or_else(|| {
-            BoundingBox::from_points(Point::new(-160.0, -120.0), Point::new(160.0, 120.0))
-        }) else {
+        let Some(bounds) = self.document_fit_bounds(indexed.scene.bounds) else {
             return;
         };
         let Some(vp) = self.last_layout.unoccluded_rect.or_else(|| {
@@ -596,12 +614,14 @@ impl FerroSchemUi {
         left_w: f32,
         right_w: f32,
     ) {
-        let top_inset = layout
-            .ribbon_rect
-            .map_or(52.0, |r| (r.bottom() - canvas_rect_captured.top()) + 8.0);
-        let bottom_inset = layout
-            .nav_pill_rect
-            .map_or(52.0, |r| (canvas_rect_captured.bottom() - r.top()) + 8.0);
+        // A phone has neither the ribbon nor the pill, and no height to spare.
+        let no_overlay = if is_phone(ctx) { 8.0 } else { 52.0 };
+        let top_inset = layout.ribbon_rect.map_or(no_overlay, |r| {
+            (r.bottom() - canvas_rect_captured.top()) + 8.0
+        });
+        let bottom_inset = layout.nav_pill_rect.map_or(no_overlay, |r| {
+            (canvas_rect_captured.bottom() - r.top()) + 8.0
+        });
         layout.unoccluded_rect = compute_unoccluded_viewport(
             canvas_rect_captured,
             top_inset,
@@ -610,9 +630,7 @@ impl FerroSchemUi {
             right_w,
         );
 
-        let fit_bounds = indexed.scene.bounds.or_else(|| {
-            BoundingBox::from_points(Point::new(-160.0, -120.0), Point::new(160.0, 120.0))
-        });
+        let fit_bounds = self.document_fit_bounds(indexed.scene.bounds);
         if let (Some(fit_bounds), Some(vp)) = (fit_bounds, layout.unoccluded_rect) {
             self.auto_fit(ctx, fit_bounds, canvas_rect_captured, vp);
         }

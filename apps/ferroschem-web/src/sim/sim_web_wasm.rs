@@ -11,10 +11,12 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 
 mod hdl;
+mod layout;
 mod models;
 
 use crate::sim_web::{
-    BridgeHealthInfo, MAX_WEB_RAW_BYTES, WebSimAction, WebSimChannel, WebSimEvent, WebSimRunRequest,
+    BridgeHealthInfo, BridgeLayoutTools, MAX_WEB_RAW_BYTES, WebSimAction, WebSimChannel,
+    WebSimEvent, WebSimRunRequest,
 };
 
 #[wasm_bindgen(inline_js = r#"
@@ -155,6 +157,7 @@ export async function js_bridge_health(bridgeUrl) {
       version,
       openvafVersion,
       pdkVarsJson,
+      layoutJson: JSON.stringify(json.layout || null),
     };
   } catch (err) {
     const msg = err && err.name === "AbortError"
@@ -265,6 +268,13 @@ pub fn dispatch_action(action: WebSimAction, channel: WebSimChannel) {
         WebSimAction::CancelRun { run_id } => {
             js_cancel_sim(run_id as f64);
         }
+        WebSimAction::RunBridgeLayout {
+            run_id,
+            request_json,
+            bridge_url,
+            token,
+        } => layout::spawn_bridge_layout(run_id, request_json, bridge_url, token, channel),
+        WebSimAction::CancelLayout { run_id } => layout::cancel(run_id),
         WebSimAction::FetchModel {
             id,
             request_json,
@@ -335,6 +345,8 @@ fn spawn_bridge_health(bridge_url: String, channel: WebSimChannel) {
                         version,
                         openvaf_version,
                         pdk_vars,
+                        layout: get_string(&val, "layoutJson")
+                            .and_then(|s| BridgeLayoutTools::parse(&s)),
                     })
                 } else {
                     let msg = get_string(&val, "error")

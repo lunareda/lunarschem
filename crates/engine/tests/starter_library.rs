@@ -572,20 +572,20 @@ Rcmp v5 cmpout 2.2k
 Vcc vcc 0 5
 Ra vcc disch 10k
 Rb disch thres 10k
-Ccap thres 0 10n ic=0
+Ccap thres 0 10n
 X555 0 thres out vcc ctrl thres disch vcc GEN_TIMER_555
-.tran 1u 1m uic
+.tran 5u 2m
 ",
     )?;
+    // It starts by itself at an ordinary step, without `uic`; every period is right, and the
+    // discharge pin stays between the supplies (it used to stall, then ring up to 6.8 V).
     let rises = astable.crossings("v(out)", 2.5, true)?;
-    assert!(
-        rises.len() >= 3,
-        "expected >=3 rising edges from 555 astable, got {rises:?}"
-    );
-    let period = rises[2] - rises[1];
-    assert!(
-        period > 150e-6 && period < 280e-6,
-        "expected 555 astable period near 208 us, got {period}"
-    );
+    assert!(rises.len() >= 9, "555 rising edges: {rises:?}");
+    for pair in rises.windows(2).skip(1) {
+        let period = pair[1] - pair[0];
+        assert!(period > 195e-6 && period < 222e-6, "555 period = {period}");
+    }
+    let disch = astable.trace("v(disch)")?;
+    assert!(disch.iter().all(|v| (-0.1..5.0).contains(v)));
     Ok(())
 }

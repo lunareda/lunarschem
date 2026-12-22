@@ -337,7 +337,7 @@ fn show_plot_body(
     dataset: &WaveformDataset,
 ) {
     if ui_state.waveform_ui.cursors_enabled {
-        show_compact_cursor_hud(&ui_state.waveform_ui, ui, theme, dataset);
+        show_compact_cursor_hud(&mut ui_state.waveform_ui, ui, theme, dataset);
         ui.separator();
     }
 

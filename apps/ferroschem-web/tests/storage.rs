@@ -79,11 +79,20 @@ fn round_trips_preferences_tabs_symbols_and_recent_across_simulated_reload() -> 
     lib_host.ingest_library_files(
         &mut ui,
         "sky130A".to_owned(),
-        vec![WebPickedFile::from_bytes(
+        // A process design kit is much larger than any other record.
+        std::iter::once(WebPickedFile::from_bytes(
             "sky130_fd_pr/nfet.sym",
             CUSTOM_SYM.as_bytes().to_vec(),
             None,
-        )],
+        ))
+        .chain((0..10).map(|n| {
+            WebPickedFile::from_bytes(
+                format!("models/corner{n}.lib"),
+                vec![b'*'; 2 * 1024 * 1024],
+                None,
+            )
+        }))
+        .collect(),
     )?;
 
     file_host.ingest_dropped_files(

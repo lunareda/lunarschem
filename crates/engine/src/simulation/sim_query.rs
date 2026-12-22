@@ -306,9 +306,19 @@ impl Session {
                         .enumerate()
                         .find(|(_, p)| p.point_count() == 1)
                 })
-                .or_else(|| dataset.plots.first().map(|p| (0, p)))
+                // Otherwise the first point of a transient or a sweep. An AC plot holds gains,
+                // not voltages, so it never stands in for an operating point.
+                .or_else(|| {
+                    dataset
+                        .plots
+                        .iter()
+                        .enumerate()
+                        .find(|(_, p)| !holds_ac_data(p))
+                })
                 .ok_or_else(|| {
-                    EngineError::InvalidParams("simulation dataset has no plots".into())
+                    EngineError::InvalidParams(
+                        "the results hold no operating point; run a `.op` analysis".into(),
+                    )
                 })?
         };
 
@@ -345,6 +355,13 @@ impl Session {
             "other": other,
         }))
     }
+}
+
+/// Whether `plot` is a small-signal (complex) result.
+fn holds_ac_data(plot: &Plot) -> bool {
+    plot.signals
+        .iter()
+        .any(|sig| matches!(sig.data, SignalData::Complex(_)))
 }
 
 fn sample_point(

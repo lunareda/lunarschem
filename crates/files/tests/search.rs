@@ -54,3 +54,28 @@ fn sheet_folder_listed_in_the_library_keeps_its_place() {
     assert_eq!(search.dirs().len(), 2);
     let _ = fs::remove_dir_all(&root);
 }
+
+/// A PDK's `tests/not.sym` must not stand in for the built-in `devices/digital/not.sym`: with
+/// SKY130 installed the PWM example lost its inverter to a transistor-level cell. A file of the
+/// same path still wins, and a plain name is still found anywhere.
+#[test]
+fn a_built_in_path_is_not_answered_by_a_bare_file_name() {
+    let root = scratch("builtin");
+    let pdk = root.join("sky130_tests");
+    let devices = root.join("xschem_library").join("devices");
+    touch(&pdk.join("not.sym"));
+    touch(&devices.join("res.sym"));
+    let search = AssetSearch::new(None, &[pdk.clone(), devices.clone()]);
+    let builtin = |_: &str| true;
+
+    assert_eq!(
+        search.find_unless_builtin("devices/digital/not.sym", builtin),
+        None
+    );
+    assert_eq!(
+        search.find_unless_builtin("devices/res.sym", builtin),
+        Some(devices.join("res.sym"))
+    );
+    assert_eq!(search.find("not.sym"), Some(pdk.join("not.sym")));
+    let _ = fs::remove_dir_all(&root);
+}

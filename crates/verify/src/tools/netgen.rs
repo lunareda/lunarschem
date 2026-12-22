@@ -5,13 +5,13 @@
 //! width is wrong, with the bad news on the next line. So the verdict is a list of known good lines:
 //! every line of the final result has to be on it. A line nobody expected can then never become a match.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// Most differences kept; the rest is counted.
 const MAX_DIFFERENCES: usize = 2000;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DifferenceKind {
     Net,
@@ -21,7 +21,7 @@ pub enum DifferenceKind {
 }
 
 /// One thing that is not the same on both sides. A side that has no counterpart is `None`.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Difference {
     /// Cell of the schematic's hierarchy.
     pub cell: String,

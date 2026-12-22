@@ -96,8 +96,10 @@ pub trait LibraryProvider: Send + Sync + std::fmt::Debug {
 
 /// Layered [`SymbolResolver`] checking `project > external (PDK/User) > built-in`.
 ///
-/// Project symbols always win so design-local overrides and web companion uploads
-/// take precedence without mutating or duplicating shared built-in libraries.
+/// Project symbols win so design-local overrides and web companion uploads take precedence
+/// without mutating or duplicating shared built-in libraries. A reference that names a built-in
+/// by its path (`devices/digital/not.sym`) is only overridden by a file of that path: a PDK's
+/// unrelated `tests/not.sym` shares its file name and nothing else.
 #[derive(Debug, Clone, Copy)]
 pub struct SessionResolver<'a> {
     pub project: &'a MemoryLibrary,
@@ -105,36 +107,72 @@ pub struct SessionResolver<'a> {
     pub builtins: &'a MemoryLibrary,
 }
 
+/// Whether `reference` names a built-in part by its path, folder included. The hosts ask this
+/// before they fall back to looking for a file by its bare name.
+#[must_use]
+pub fn is_builtin_path(reference: &str) -> bool {
+    names_builtin(
+        &super::fundamentals::builtin_fundamentals().memory,
+        reference,
+    )
+}
+
+fn names_builtin(builtins: &MemoryLibrary, reference: &str) -> bool {
+    reference
+        .trim()
+        .trim_start_matches("./")
+        .contains(['/', '\\'])
+        && builtins.contains_symbol_path(reference)
+}
+
+impl<'a> SessionResolver<'a> {
+    /// The layer that answers for `symbol_ref`.
+    fn symbol_layer(&self, symbol_ref: &str) -> Option<&'a MemoryLibrary> {
+        let named = names_builtin(self.builtins, symbol_ref);
+        [self.project, self.external, self.builtins]
+            .into_iter()
+            .find(|layer| {
+                if named {
+                    layer.contains_symbol_path(symbol_ref)
+                } else {
+                    layer.contains_symbol(symbol_ref)
+                }
+            })
+    }
+
+    /// The layer that holds the sheet `schematic_ref`. Built-ins have no sheets.
+    fn sheet_layer(&self, schematic_ref: &str) -> Option<&'a MemoryLibrary> {
+        let named = names_builtin(self.builtins, schematic_ref);
+        [self.project, self.external].into_iter().find(|layer| {
+            if named {
+                layer.contains_schematic_path(schematic_ref)
+            } else {
+                layer.contains_schematic(schematic_ref)
+            }
+        })
+    }
+}
+
 impl SymbolResolver for SessionResolver<'_> {
     fn resolve_symbol(&self, symbol_ref: &str) -> Option<&Symbol> {
-        self.project
-            .resolve_symbol(symbol_ref)
-            .or_else(|| self.external.resolve_symbol(symbol_ref))
-            .or_else(|| self.builtins.resolve_symbol(symbol_ref))
+        self.symbol_layer(symbol_ref)?.resolve_symbol(symbol_ref)
     }
 
     /// The badge from the same layer [`Self::resolve_symbol`] picks, so a project symbol that
     /// overrides a PDK one is never shown as the PDK one's badge.
     fn resolve_display_symbol(&self, symbol_ref: &str) -> Option<&Symbol> {
-        if self.project.resolve_symbol(symbol_ref).is_some() {
-            self.project.resolve_display_symbol(symbol_ref)
-        } else if self.external.resolve_symbol(symbol_ref).is_some() {
-            self.external.resolve_display_symbol(symbol_ref)
-        } else {
-            self.builtins.resolve_display_symbol(symbol_ref)
-        }
+        self.symbol_layer(symbol_ref)?
+            .resolve_display_symbol(symbol_ref)
     }
 
     fn resolve_subcircuit(&self, schematic_ref: &str) -> Option<&Schematic> {
-        self.project
+        self.sheet_layer(schematic_ref)?
             .resolve_subcircuit(schematic_ref)
-            .or_else(|| self.external.resolve_subcircuit(schematic_ref))
     }
 
     fn subcircuit_key(&self, schematic_ref: &str) -> Option<&str> {
-        self.project
+        self.sheet_layer(schematic_ref)?
             .subcircuit_key(schematic_ref)
-            .or_else(|| self.external.subcircuit_key(schematic_ref))
     }
 }
 

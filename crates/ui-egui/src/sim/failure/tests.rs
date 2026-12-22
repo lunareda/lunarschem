@@ -46,4 +46,6 @@ fn missing_model_errors_include_actionable_hint() {
     let summary = failure_summary(raw);
     assert!(summary.contains("unable to find definition of model my_missing_mos"));
     assert!(summary.contains("starter library"));
+    let no_pdk = failure_summary("Error: Cannot read environmental variable PDK_ROOT\n");
+    assert!(no_pdk.contains("Hint: this sheet needs a process design kit"));
 }

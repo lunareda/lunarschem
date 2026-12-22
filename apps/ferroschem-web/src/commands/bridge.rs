@@ -475,6 +475,16 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
                     .file
                     .dispatch_export_netlist(format, suggested_name, content);
             }
+            PlatformRequest::ExportXschem(export) => match export.zip() {
+                Ok(bytes) => {
+                    let name = format!("{}.zip", export.folder());
+                    ui.finish_xschem_export(&export, &name);
+                    hosts
+                        .file
+                        .dispatch_download_bytes(name, "application/zip".to_owned(), bytes);
+                }
+                Err(err) => ui.report_error(err),
+            },
             PlatformRequest::OpenFileDialog => {
                 hosts.file.dispatch_open_dialog();
             }
@@ -598,9 +608,18 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
             PlatformRequest::OpenHdlFilesDialog => {
                 hosts.file.dispatch_open_hdl_dialog();
             }
-            // A browser cannot start Magic, KLayout or Netgen, so the panel never asks it to.
-            PlatformRequest::RunLayoutCheck { .. } | PlatformRequest::CancelLayoutCheck { .. } => {
-                ui.report_error(ferroschem_ui_egui::CHECKS_NEED_DESKTOP);
+            // A browser cannot start Magic, KLayout or Netgen; the Local Bridge does.
+            PlatformRequest::RunLayoutCheck {
+                run_id,
+                tab_id,
+                check,
+            } => {
+                hosts
+                    .sim
+                    .dispatch_layout_check(ui, RunIds { run_id, tab_id }, &check);
+            }
+            PlatformRequest::CancelLayoutCheck { run_id } => {
+                hosts.sim.cancel_layout_check(run_id);
             }
             PlatformRequest::OpenLayoutDialog => {
                 hosts.file.dispatch_open_layout_dialog();
@@ -765,6 +784,13 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
             }
             PlatformRequest::RemovePdkPack { pack_id } => {
                 hosts.library.remove_pdk_pack(ui, &pack_id);
+            }
+            PlatformRequest::RemoveLibrary { name } => {
+                if ferroschem_engine::find_pdk_pack(&name).is_some() {
+                    hosts.library.remove_pdk_pack(ui, &name);
+                } else {
+                    hosts.library.remove_bundle(ui, &name);
+                }
             }
             // Histories go with the autosaved tabs here, so the per-file store
             // these name is a desktop one and is never asked for (ADR 0035).
@@ -1195,6 +1221,11 @@ pub fn apply_bridge_command(
                 "removed": removed,
                 "snapshot": snapshot_ui(ui, hosts, online),
             }))
+        }
+        "export_xschem" => {
+            ui.request_export_xschem();
+            handle_web_platform_requests(ui, hosts);
+            snapshot_json(ui, hosts, online)
         }
         "export_spice" => {
             if ui.session.document.as_schematic().is_none() {

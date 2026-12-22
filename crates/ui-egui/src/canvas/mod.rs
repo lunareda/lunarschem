@@ -38,7 +38,7 @@ use crate::canvas::paint::{
     item_layer, paint_grid, paint_item, should_skip_lod, to_color32, to_point, to_pos2,
 };
 use crate::canvas::probe::{
-    ProbeDiffDrag, ProbeRequest, ProbeTarget, paint_probe_diff_drag_overlay,
+    ProbeDiffDrag, ProbeRequest, ProbeTarget, is_hierarchical_block, paint_probe_diff_drag_overlay,
     paint_probe_target_overlay, probe_target_to_request, resolve_hit_net, resolve_probe_target,
 };
 pub use crate::canvas::snap::{HitTarget, hit_test_canvas, hit_test_document, hit_test_indexed};
@@ -580,6 +580,19 @@ pub fn draw_canvas(
                         )
                     {
                         out.probe_request = Some(probe_target_to_request(&target, shift_held));
+                    } else if let hit @ HitTarget::Instance(idx) = hit_test_canvas(
+                        indexed,
+                        doc,
+                        resolver,
+                        world_click,
+                        12.0 / camera.zoom.max(0.05),
+                        &tool.selection.instances,
+                    ) && doc
+                        .as_schematic()
+                        .and_then(|sch| sch.instances.get(idx))
+                        .is_some_and(|inst| is_hierarchical_block(inst, resolver))
+                    {
+                        out.clicked_hit = Some((hit, shift_held));
                     }
                 }
                 ActiveTool::DrawPin
@@ -601,7 +614,9 @@ pub fn draw_canvas(
     if !touch
         && !gesture
         && response.double_clicked_by(PointerButton::Primary)
-        && matches!(tool.active_tool, ActiveTool::Select | ActiveTool::BoxSelect)
+        && let command_held = ui.input(|i| i.modifiers.command)
+        && (matches!(tool.active_tool, ActiveTool::Select | ActiveTool::BoxSelect)
+            || (tool.active_tool == ActiveTool::Probe && command_held))
         && let Some(click_pos) = response.interact_pointer_pos()
     {
         let world_click = camera.screen_to_world(to_point(click_pos));
@@ -614,7 +629,6 @@ pub fn draw_canvas(
             tol_world,
             &tool.selection.instances,
         );
-        let command_held = ui.input(|i| i.modifiers.command);
         match hit {
             HitTarget::None => {}
             HitTarget::Instance(idx) if command_held => {

@@ -610,6 +610,9 @@ impl SimTab<'_> {
             })
             .map(|s| s.name.clone());
         let Some(signal) = matched else {
+            if net_name == "0" || net_name.eq_ignore_ascii_case("gnd") {
+                return Err("This is ground: always 0 V, so there is nothing to plot.".to_owned());
+            }
             return Err(format!(
                 "Signal V({net_name}) not found in plot `{}` (saved nodes: {}).",
                 plot.plot_name,

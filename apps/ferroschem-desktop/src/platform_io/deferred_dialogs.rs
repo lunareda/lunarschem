@@ -173,6 +173,10 @@ impl<P: FileDialogProvider + Send + Sync + 'static> FileDialogProvider for Defer
     fn pick_workspace_folder(&self) -> Option<PathBuf> {
         self.one(|p| p.pick_workspace_folder())
     }
+    fn pick_export_folder(&self, default_dir: Option<&Path>) -> Option<PathBuf> {
+        let dir = default_dir.map(Path::to_path_buf);
+        self.one(move |p| p.pick_export_folder(dir.as_deref()))
+    }
     fn pick_tool_path(&self, tool: ferroschem_toolpaths::Tool) -> Option<PathBuf> {
         self.one(move |p| p.pick_tool_path(tool))
     }

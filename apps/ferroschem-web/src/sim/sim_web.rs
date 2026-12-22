@@ -12,8 +12,10 @@ use ferroschem_ui_egui::{CosimPlan, FerroSchemUi, SimDelivery, WebSimBackendMode
 use crate::library_web::WebLibraryHost;
 
 mod hdl;
+mod layout;
 mod models;
 pub use hdl::{BLOCKS_NEED_BRIDGE, RunIds, parse_bridge_hdl_output};
+pub use layout::BridgeLayoutTools;
 pub use models::parse_bridge_model_answer;
 
 /// Default loopback endpoint for `ferroschem-cli sim-bridge`.
@@ -131,6 +133,17 @@ pub enum WebSimAction {
         bridge_url: String,
         token: String,
     },
+    /// A DRC, LVS or extraction on the Local Bridge.
+    RunBridgeLayout {
+        run_id: u64,
+        /// The message of `RemoteRun::take_request`.
+        request_json: String,
+        bridge_url: String,
+        token: String,
+    },
+    CancelLayout {
+        run_id: u64,
+    },
     /// A model download the user allowed, fetched by the Local Bridge.
     FetchModel {
         id: u64,
@@ -174,6 +187,18 @@ impl fmt::Debug for WebSimAction {
                 .field("bridge_url", bridge_url)
                 .field("token", &"[REDACTED]")
                 .finish(),
+            Self::RunBridgeLayout {
+                run_id, bridge_url, ..
+            } => f
+                .debug_struct("RunBridgeLayout")
+                .field("run_id", run_id)
+                .field("bridge_url", bridge_url)
+                .field("token", &"[REDACTED]")
+                .finish(),
+            Self::CancelLayout { run_id } => f
+                .debug_struct("CancelLayout")
+                .field("run_id", run_id)
+                .finish(),
             Self::FetchModel { id, bridge_url, .. } => f
                 .debug_struct("FetchModel")
                 .field("id", id)
@@ -190,6 +215,8 @@ pub struct BridgeHealthInfo {
     pub version: String,
     pub openvaf_version: Option<String>,
     pub pdk_vars: BTreeMap<String, String>,
+    /// `None` from a bridge that is too old to run layout checks.
+    pub layout: Option<BridgeLayoutTools>,
 }
 
 /// Asynchronous Web simulation or bridge health event delivered back to `WebApp::update`.
@@ -207,6 +234,11 @@ pub enum WebSimEvent {
         tab_id: u64,
         lint: bool,
         outcome: Result<ferroschem_hdl::HdlOutput, String>,
+    },
+    /// The Local Bridge's answer to a layout check.
+    LayoutFinished {
+        run_id: u64,
+        answer: Result<String, String>,
     },
     /// The Local Bridge's answer to a model download, with the file's bytes.
     ModelFetched {
@@ -269,6 +301,7 @@ pub struct WebSimHost {
     cancelled_runs: BTreeSet<u64>,
     active_run: Option<(u64, u64)>,
     last_bridge_openvaf: Option<String>,
+    waiting_check: Option<layout::WaitingCheck>,
     custom_dispatcher: Option<CustomSimDispatcher>,
 }
 
@@ -292,6 +325,7 @@ impl WebSimHost {
             cancelled_runs: BTreeSet::new(),
             active_run: None,
             last_bridge_openvaf: None,
+            waiting_check: None,
             custom_dispatcher: Some(Box::new(dispatcher)),
         }
     }
@@ -485,7 +519,11 @@ impl WebSimHost {
                     id,
                     outcome: Err("Local Bridge requests require wasm32 target".to_owned()),
                 },
-                WebSimAction::CancelRun { .. } => return,
+                WebSimAction::RunBridgeLayout { run_id, .. } => WebSimEvent::LayoutFinished {
+                    run_id,
+                    answer: Err("Local Bridge requests require wasm32 target".to_owned()),
+                },
+                WebSimAction::CancelRun { .. } | WebSimAction::CancelLayout { .. } => return,
             };
             self.channel.push_event(event);
         }
@@ -493,7 +531,9 @@ impl WebSimHost {
 
     /// Drain completed simulation and health-check events into `ui`.
     pub fn pump_events(&mut self, ui: &mut FerroSchemUi) -> usize {
-        ui.set_digital_runs_available(self.bridge_ready(ui).is_ok());
+        let ready = self.bridge_ready(ui).is_ok();
+        ui.set_digital_runs_available(ready);
+        ui.set_layout_checks_bridge(ready);
         let events = self.channel.drain_events();
         let mut applied = 0usize;
         for ev in events {
@@ -517,6 +557,9 @@ impl WebSimHost {
                         Ok(info) => {
                             self.last_bridge_openvaf =
                                 info.openvaf_version.filter(|v| !v.trim().is_empty());
+                            if let Some(layout) = &info.layout {
+                                ui.set_layout_tools_found(layout.found());
+                            }
                             ui.deliver_sim_bridge_health(Ok(info.version));
                             if !info.pdk_vars.is_empty() {
                                 ui.sync_pdk_vars(&info.pdk_vars, true);
@@ -540,6 +583,11 @@ impl WebSimHost {
                     }
                     ui.deliver_hdl_result(run_id, tab_id, lint, outcome);
                     applied = applied.saturating_add(1);
+                }
+                WebSimEvent::LayoutFinished { run_id, answer } => {
+                    if self.deliver_layout_answer(ui, run_id, answer) {
+                        applied = applied.saturating_add(1);
+                    }
                 }
                 WebSimEvent::ModelFetched { id, outcome } => {
                     ui.deliver_model_download(id, outcome);

@@ -38,7 +38,6 @@ struct PaletteEntry {
 const ENGINE_COMMANDS: &[&str] = &[
     "sel.all",
     "sel.clear",
-    "hier.descend",
     "doc.new",
     "doc.replace",
     "netlist.spice",
@@ -56,6 +55,18 @@ pub(crate) const CHAT_HISTORY_ID: &str = "ai.chat.history";
 #[derive(Debug, Clone, Deserialize)]
 struct CmdListPayload {
     commands: Vec<PaletteEntry>,
+}
+
+/// What else a command is searched by: what its panel or dialog holds that its label leaves out.
+fn search_terms(id: &str) -> &'static str {
+    match id {
+        "sim.setup" => "corners pvt simulator ngspice options output",
+        "sim.directive" => "transient ac dc sweep operating point noise .tran .op .meas",
+        "sim.run" => "simulate",
+        "inspect.layout_checks" => "magic klayout netgen extraction pex",
+        "inspect.erc" => "electrical rule check",
+        _ => "",
+    }
 }
 
 /// Show the `Search commands [S]` modal palette when `ui_state.command_palette_open` is `true`.
@@ -80,6 +91,7 @@ pub fn show_command_palette(
                 || e.id.to_ascii_lowercase().contains(&query)
                 || e.label.to_ascii_lowercase().contains(&query)
                 || e.category.to_ascii_lowercase().contains(&query)
+                || search_terms(&e.id).contains(&query)
         })
         .collect();
     let filtered = order_entries(filtered, &ui_state.command_palette_recent, query.is_empty());
@@ -328,7 +340,6 @@ fn icon_and_shortcut(id: &str) -> (Option<IconId>, &'static str) {
         "sel.clear" => Some((None, "")),
         "edit.flip" => Some((Some(IconId::FlipH), "X")),
         "hier.ascend" => Some((Some(IconId::Ascend), "")),
-        "hier.descend" => Some((Some(IconId::Descend), "")),
         "doc.find" | "doc.replace" => Some((Some(IconId::Search), "Ctrl/Cmd+F")),
         "netlist.spice" => Some((Some(IconId::Spice), "")),
         "net.highlight.clear" => Some((None, "Shift+K")),
@@ -361,7 +372,6 @@ fn disabled_reason(id: &str) -> &'static str {
         "edit.undo" => "Nothing to undo",
         "edit.redo" => "Nothing to redo",
         "hier.ascend" => "Already at the top level",
-        "hier.descend" => "Select a subcircuit first",
         "net.highlight.clear" => "No nets are highlighted",
         _ if id.starts_with("edit.") || id.starts_with("sel.") || id.starts_with("sch.") => {
             "Select something first"
