@@ -140,8 +140,15 @@ impl Session {
     }
 
     pub(crate) fn cmd_netlist_spice(&mut self, params: &Value) -> Result<Value, EngineError> {
+        // The sheet shown, or the top sheet although one below it is shown.
+        let whole = parse_bool_param(params, "whole_document", false)?;
+        let own_name = if whole {
+            self.top_document_name()
+        } else {
+            self.document_name.as_deref()
+        };
         let top_name = match params.get("top_name") {
-            None | Some(Value::Null) => self.document_name.as_deref().unwrap_or("top").to_owned(),
+            None | Some(Value::Null) => own_name.unwrap_or("top").to_owned(),
             Some(v) => v
                 .as_str()
                 .ok_or_else(|| EngineError::InvalidParams("`top_name` must be a string".into()))?
@@ -173,12 +180,19 @@ impl Session {
         };
 
         self.ensure_all_sheet_symbols_loaded();
-        let hier_path = self.hier_path();
-        let sch = self.document.as_schematic().ok_or_else(|| {
+        let open_sheets = whole.then(|| self.library_with_open_sheets()).flatten();
+        let top_sheet = open_sheets.as_ref().map(|_| self.top_document().clone());
+        let hier_path = if whole {
+            String::new()
+        } else {
+            self.hier_path()
+        };
+        let document = top_sheet.as_ref().unwrap_or(&self.document);
+        let sch = document.as_schematic().ok_or_else(|| {
             EngineError::InvalidParams("active document is not a schematic".into())
         })?;
         let resolver = SessionResolver {
-            project: &self.library,
+            project: open_sheets.as_ref().unwrap_or(&self.library),
             external: &self.external_symbols,
             builtins: &builtin_fundamentals().memory,
         };

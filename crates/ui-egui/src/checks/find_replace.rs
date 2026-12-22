@@ -143,6 +143,31 @@ impl FerroSchemUi {
         }
     }
 
+    /// Pan the canvas so that `p` is in its middle.
+    pub(crate) fn center_canvas_on(&mut self, p: Point) {
+        if let Some(vp) = self.last_layout.unoccluded_rect {
+            let center_world = self.camera.screen_to_world(vp.center());
+            let dx_screen = (p.x - center_world.x) * self.camera.zoom;
+            let dy_screen = (p.y - center_world.y) * self.camera.zoom;
+            self.camera
+                .pan_by_screen(Point::new(-dx_screen, -dy_screen));
+            self.refit_on_viewport_change = false;
+            self.pending_fit = false;
+        }
+    }
+
+    /// Pan the canvas to `p` if it cannot be seen.
+    pub(crate) fn bring_on_screen(&mut self, p: Point) {
+        let on_screen = self.camera.world_to_screen(p);
+        let seen = self
+            .last_layout
+            .unoccluded_rect
+            .is_none_or(|view| view.contains(on_screen));
+        if !seen && !self.pending_fit {
+            self.center_canvas_on(p);
+        }
+    }
+
     /// Jump to a sheet via `hier.navigate`, select `target_kind`/`index`, and pan camera to `pos`.
     pub fn navigate_to_sheet_and_target(
         &mut self,
@@ -186,15 +211,7 @@ impl FerroSchemUi {
         }
 
         if let Some(p) = pos {
-            if let Some(vp) = self.last_layout.unoccluded_rect {
-                let center_world = self.camera.screen_to_world(vp.center());
-                let dx_screen = (p.x - center_world.x) * self.camera.zoom;
-                let dy_screen = (p.y - center_world.y) * self.camera.zoom;
-                self.camera
-                    .pan_by_screen(Point::new(-dx_screen, -dy_screen));
-                self.refit_on_viewport_change = false;
-                self.pending_fit = false;
-            }
+            self.center_canvas_on(p);
         } else {
             self.pending_fit = true;
         }

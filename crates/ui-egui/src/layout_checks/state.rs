@@ -326,6 +326,8 @@ pub struct LayoutChecksState {
     pub focus: Option<([f64; 4], Option<usize>)>,
     /// The Layout panel's view.
     pub view: ferrolayout_egui::LayoutViewState,
+    /// The schematic that goes with the layout, for finding parts of one in the other.
+    pub(crate) schematic: super::cross_probe::SchematicBeside,
     /// The Layout panel lists the layers beside the view.
     pub show_layers: bool,
     /// The Layout panel has the drawing tools out. Off, it is a viewer in which nothing can be
@@ -360,6 +362,7 @@ impl Default for LayoutChecksState {
             lvs_sheet: String::new(),
             focus: None,
             view: ferrolayout_egui::LayoutViewState::new(),
+            schematic: super::cross_probe::SchematicBeside::default(),
             show_layers: false,
             editing: false,
         }

@@ -5,6 +5,7 @@
 
 use egui::{RichText, Ui};
 use ferrolayout_egui::overlay::format_um;
+use ferrolayout_egui::schematic::PLACE;
 use ferrolayout_egui::{
     ControlSink, LayoutCommand, LayoutView, LayoutViewStyle, cell_tools, cell_tree, edit_tools,
     item_panel, layer_list_with_counts, view_tools,
@@ -16,6 +17,7 @@ use crate::app::types::ShellLayoutSnapshot;
 use crate::components::button::UiButton;
 use crate::components::panel::{PanelFrame, PanelId, PanelView};
 use crate::components::select::Select;
+use crate::layout_checks::cross_probe::schematic_drawer;
 use crate::layout_checks::open_layouts::LayoutOwner;
 use crate::style::icons::IconId;
 
@@ -61,7 +63,7 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
         ui.label(RichText::new("Shown in its tab in the main window.").color(theme.text_muted));
         return;
     }
-    let Some(loaded) = ui_state.session.loaded_layout() else {
+    if ui_state.session.loaded_layout().is_none() {
         ui.add_space(8.0);
         let hint = ui.add(
             egui::Label::new(
@@ -89,6 +91,15 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
         if button.clicked() {
             ui_state.new_layout();
         }
+        return;
+    }
+    ui_state.follow_schematic_in_layout();
+    let behind = ui_state.schematic_behind_has_selection();
+    let has_schematic = ui_state.schematic_is_beside();
+    let mut show_picked = false;
+    let mut listed = None;
+    let mut click = None;
+    let Some(loaded) = ui_state.session.loaded_layout() else {
         return;
     };
     let state = &mut ui_state.layout_checks;
@@ -216,13 +227,23 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
         let t = ui.checkbox(&mut state.show_layers, "Layers");
         if t.changed() && state.show_layers && narrow {
             state.view.show_hierarchy = false;
+            state.schematic.open = false;
         }
         frame.layout.register_rect("layout.layers", t.rect);
         let c = ui.checkbox(&mut state.view.show_hierarchy, "Cells");
         if c.changed() && state.view.show_hierarchy && narrow {
             state.show_layers = false;
+            state.schematic.open = false;
         }
         frame.layout.register_rect("layout.cells", c.rect);
+        let s = ui
+            .checkbox(&mut state.schematic.open, "Schematic")
+            .on_hover_text("Find the nets and devices of the schematic, and place its devices");
+        if s.changed() && state.schematic.open && narrow {
+            state.show_layers = false;
+            state.view.show_hierarchy = false;
+        }
+        frame.layout.register_rect("layout.schematic", s.rect);
         let b = UiButton::new()
             .icon(IconId::Ruler)
             .label("Checks")
@@ -261,14 +282,29 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     let status_h = ui.text_style_height(&egui::TextStyle::Small) + 6.0;
     let mut shown = None;
     let show_hier = state.view.show_hierarchy;
-    let show_layers = state.show_layers && !(narrow && show_hier);
+    let show_schematic = state.schematic.open && !(narrow && show_hier);
+    let show_layers = state.show_layers && !(narrow && (show_hier || show_schematic));
+    let drawers = [show_hier, show_schematic, show_layers];
+    let drawers = drawers.into_iter().filter(|open| *open).count();
     ui.horizontal_top(|ui| {
         let avail_w = ui.available_width();
         let drawer_cap = if narrow {
             avail_w * 0.45
         } else {
-            avail_w / 3.0
+            // The drawing keeps two fifths, whatever is open.
+            #[allow(clippy::cast_precision_loss)] // at most three
+            let shared = avail_w * 0.6 / drawers.max(1) as f32;
+            shared.min(avail_w / 3.0)
         };
+        if show_schematic {
+            let width = 210.0_f32.min(drawer_cap);
+            ui.allocate_ui(egui::vec2(width, ui.available_height() - status_h), |ui| {
+                ui.set_width(width);
+                ui.vertical(|ui| {
+                    listed = schematic_drawer(ui, editor, state, has_schematic, frame);
+                });
+            });
+        }
         if show_hier {
             let width = 200.0_f32.min(drawer_cap);
             ui.allocate_ui(egui::vec2(width, ui.available_height() - status_h), |ui| {
@@ -327,6 +363,7 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     }
     if let Some(view) = shown {
         commands = view.commands;
+        click = view.click;
         let mut parts = Vec::new();
         if let Some((x, y)) = view.hover_um {
             parts.push(format!("{x:.3}, {y:.3} um"));
@@ -354,11 +391,19 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
         if let Some(e) = view.error {
             parts.push(e);
         }
-        ui.label(
-            RichText::new(parts.join("   "))
-                .small()
-                .color(theme.text_muted),
-        );
+        ui.horizontal(|ui| {
+            if behind {
+                let b = ui
+                    .small_button("Show in Schematic")
+                    .on_hover_text("Go to the schematic, where this is selected");
+                frame
+                    .layout
+                    .register_rect("layout.show_in_schematic", b.rect);
+                show_picked = b.clicked();
+            }
+            let text = RichText::new(parts.join("   ")).small();
+            ui.add(egui::Label::new(text.color(theme.text_muted)).truncate());
+        });
     }
     if let Some(name) = picked_cell.filter(|name| *name != cell) {
         commands.push(LayoutCommand {
@@ -366,7 +411,20 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
             params: json!({ "name": name }),
         });
     }
+    if commands.iter().any(|c| c.id == PLACE) {
+        // What was placed is there to be moved and wired.
+        ui_state.layout_checks.editing = true;
+    }
     ui_state.run_layout_commands(commands);
+    if let Some(click) = click {
+        ui_state.clicked_in_layout(click);
+    }
+    if listed.is_some() {
+        ui_state.select_from_layout(listed.as_ref());
+    }
+    if show_picked {
+        ui_state.show_picked_in_schematic();
+    }
     if save && let LayoutOwner::File(id) = ui_state.open_layouts.owner {
         ui_state.save_layout(id, false, false);
     }

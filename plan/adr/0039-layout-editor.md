@@ -31,6 +31,13 @@ editor (`ferrolayout-engine`) and the drawing tools (`ferrolayout-egui`).
    tells it where the programs and the PDKs are (`verification/native_tools.rs`), from its one lookup
    for outside tools; that now also finds the PDK folder set in Preferences for the checks.
 
+9. **Schematic and layout are matched by the netlist** (`layout_checks/cross_probe.rs`, with the engine's
+   `verification/cross_probe.rs`). FerroLayout's view gets the netlist of the whole document and finds its nets
+   and devices in the layout. FerroSchem translates between names in it and the sheet shown, so this also
+   works inside subcircuits. The schematic's selection and coloured nets are marked in the layout; a click
+   with the Net tool selects in the schematic. A layout tab stays in front then, and "Show in Schematic"
+   goes there. `layout.probe` and `layout.devices.place` take the open schematic when no netlist is given.
+
 ## Consequences
 - Until FerroLayout has a tag with the editor, `Cargo.toml` pins it to a commit of its `main`. To work on
   both at once, patch it to the checkout beside this one in `.cargo/config.toml`, and do not commit that.

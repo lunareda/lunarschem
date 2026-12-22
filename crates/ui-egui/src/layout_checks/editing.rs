@@ -7,7 +7,8 @@
 //! through the host like a document's ([`crate::app::saving`]): a request with a `save_id`, then
 //! the contents when the file is known, then the answer.
 
-use ferrolayout_egui::LayoutCommand;
+use ferrolayout_egui::schematic::PLACE;
+use ferrolayout_egui::{LayoutCommand, devices_placed};
 use ferroschem_engine::{LoadedLayout, SavedLayout};
 use serde_json::{Value, json};
 
@@ -63,7 +64,11 @@ impl FerroSchemUi {
             return;
         }
         for LayoutCommand { id, params } in commands {
-            if let Err(e) = self.session.execute(id, &params) {
+            let done = self.session.execute(id, &params);
+            let placed = done.as_ref().ok().filter(|_| id == PLACE);
+            self.layout_checks.schematic.notice =
+                placed.map(|result| devices_placed(&mut self.layout_checks.view, result));
+            if let Err(e) = done {
                 self.report_error(e.to_string());
                 break;
             }

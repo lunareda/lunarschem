@@ -113,6 +113,21 @@ impl LoadedLayout {
 /// Commands of the editor that FerroSchem has under another name.
 const LEFT_OUT: [&str; 1] = ["layout.commands"];
 
+/// Commands that need a netlist: here that of the open schematic, when none is given.
+const OF_SCHEMATIC: [&str; 2] = ["layout.probe", "layout.devices.place"];
+
+/// `schema` without `netlist` among what must be given.
+fn netlist_optional(mut schema: Value) -> Value {
+    if let Some(required) = schema.get_mut("required").and_then(Value::as_array_mut) {
+        required.retain(|key| key != "netlist");
+    }
+    if let Some(netlist) = schema.pointer_mut("/properties/netlist") {
+        netlist["description"] =
+            json!("The SPICE netlist of the schematic; that of the open schematic when left out");
+    }
+    schema
+}
+
 pub(super) fn catalog() -> Vec<CommandMeta> {
     let meta = |id, label, params_schema| CommandMeta {
         id,
@@ -158,7 +173,12 @@ pub(super) fn catalog() -> Vec<CommandMeta> {
                     "layout.redo" => "Redo Layout Edit",
                     _ => c.label,
                 };
-                meta(c.id, label, c.params_schema)
+                let schema = if OF_SCHEMATIC.contains(&c.id) {
+                    netlist_optional(c.params_schema)
+                } else {
+                    c.params_schema
+                };
+                meta(c.id, label, schema)
             }),
     );
     all
@@ -260,6 +280,14 @@ impl Session {
             return Err(EngineError::UnknownCommand(id.to_owned()));
         }
         self.require_layout()?;
+        let mut with_netlist = None;
+        if OF_SCHEMATIC.contains(&id) && optional_str(params, "netlist")?.is_none() {
+            let probe = self.cross_probe(None)?;
+            let mut params = params.as_object().cloned().unwrap_or_default();
+            params.insert("netlist".to_owned(), json!(&**probe.netlist()));
+            with_netlist = Some(Value::Object(params));
+        }
+        let params = with_netlist.as_ref().unwrap_or(params);
         let Some(l) = self.layout.as_mut() else {
             return Err(EngineError::UnknownCommand(id.to_owned()));
         };

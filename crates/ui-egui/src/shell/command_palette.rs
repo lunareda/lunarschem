@@ -64,6 +64,8 @@ fn search_terms(id: &str) -> &'static str {
         "sim.directive" => "transient ac dc sweep operating point noise .tran .op .meas",
         "sim.run" => "simulate",
         "inspect.layout_checks" => "magic klayout netgen extraction pex",
+        NEW_LAYOUT_ID | OPEN_LAYOUT_ID => "gds draw ferrolayout",
+        OPEN_WAVEFORMS_ID => "raw vcd plot",
         "inspect.erc" => "electrical rule check",
         _ => "",
     }
@@ -204,6 +206,10 @@ pub fn show_command_palette(
 
 /// Run here at once: through the engine it would wait for the next frame.
 pub(crate) const RESET_LAYOUT_ID: &str = "ui.layout.reset";
+/// Files that open in a tab of their own, as in the File menu.
+pub(crate) const NEW_LAYOUT_ID: &str = "file.new_layout";
+pub(crate) const OPEN_LAYOUT_ID: &str = "file.open_layout";
+pub(crate) const OPEN_WAVEFORMS_ID: &str = "file.open_waveforms";
 /// Opens Preferences. The app's own command, not the engine's.
 pub(crate) const PREFERENCES_ID: &str = "ui.preferences";
 /// Opens the Keyboard Shortcuts overlay.
@@ -237,6 +243,9 @@ fn query_commands(ui_state: &mut FerroSchemUi) -> Vec<PaletteEntry> {
         .filter(|e| ENGINE_COMMANDS.contains(&e.id.as_str()));
     let ws_open = ui_state.workspace_ui.root.is_some();
     let app = [
+        (NEW_LAYOUT_ID, "New Layout", "file", true),
+        (OPEN_LAYOUT_ID, "Open Layout...", "file", true),
+        (OPEN_WAVEFORMS_ID, "Open Waveforms...", "file", true),
         (PREFERENCES_ID, "Preferences", "view", true),
         (SHORTCUTS_ID, "Keyboard Shortcuts", "view", true),
         (RESET_LAYOUT_ID, "Reset Layout", "view", true),

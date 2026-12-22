@@ -18,7 +18,9 @@
   is on screen, saved or not, with FerroLayout's `ferrolayout-verify` (once `crates/verify` here). New Layout is in the File menu and on the empty Layout panel. A new
   or opened layout has the via and wire rules of its PDK (sky130, gf180mcu, ihp-sg13g2): wires change
   layers with a via, and shapes can be painted, erased, merged, grown and aligned. Width, spacing, area
-  and enclosure errors are marked while drawing (Live DRC); the full DRC finds more. Needs
+  and enclosure errors are marked while drawing (Live DRC); the full DRC finds more. What is
+  selected in the schematic is marked in the layout and the other way round, also inside subcircuits, and
+  the transistors of the schematic can be placed in the layout (the Schematic list beside it). Needs
   FerroLayout's `main` (pinned to a commit in `Cargo.toml` until it has a tag).
   - *Fixed with it:* on the desktop, Save As wrote the file but left the tab unsaved and without its
     name, because the dialog's first "not yet" counted as Cancel (`FileDialogProvider::is_waiting`).

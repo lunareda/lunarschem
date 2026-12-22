@@ -128,6 +128,20 @@ impl Session {
             .map_or(&self.document, |root| &root.document)
     }
 
+    /// The library with the open sheets below the top one as they are now; they go into it only when
+    /// they are left. `None` at the top sheet, where it is up to date.
+    pub(crate) fn library_with_open_sheets(&self) -> Option<ferroschem_core::MemoryLibrary> {
+        let below = self.hierarchy_stack.iter().skip(1).map(|e| &e.document);
+        let sheets = below.chain(std::iter::once(&self.document));
+        let mut library = (!self.hierarchy_stack.is_empty()).then(|| self.library.clone())?;
+        for (level, sheet) in self.hierarchy_stack.iter().zip(sheets) {
+            if let Some(sheet) = sheet.as_schematic() {
+                library.insert_schematic(level.child_library_key.clone(), sheet.clone());
+            }
+        }
+        Some(library)
+    }
+
     /// The document was replaced: nothing that belonged to the old one survives.
     fn start_new_generation(&mut self) {
         self.document_generation = self.document_generation.saturating_add(1);

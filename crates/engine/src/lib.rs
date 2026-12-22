@@ -34,7 +34,7 @@ use editing::{
 };
 use select::{highlight, search, selection};
 use simulation::sim;
-use verification::{check_run, layout, lvs, pex, remote, verify};
+use verification::{check_run, cross_probe, layout, lvs, pex, remote, verify};
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
@@ -47,6 +47,7 @@ use ferrowave::WaveformDataset;
 use serde_json::Value;
 
 pub use check_run::{STEPPED_CHECKS, VerifyDone, VerifyRun};
+pub use cross_probe::CrossProbe;
 pub use diff::{
     DocumentDiff, GraphicMod, GraphicSummary, InstanceMod, InstanceSummary, PinMod, PinSummary,
     PropChange, WireMod, WireSummary, compute_document_diff,
@@ -58,7 +59,9 @@ pub use edit_transform::{
 pub use ferroschem_core::{
     expand_generator_ref, is_generator_ref, parse_generator_ref, static_symbol_ref,
 };
-pub use ferroschem_netlist::{ConnectivityDiagnostic, ErcIssue, ErcReport, ErcSeverity};
+pub use ferroschem_netlist::{
+    ConnectivityDiagnostic, ErcIssue, ErcReport, ErcSeverity, expand_label,
+};
 pub use highlight::HIGHLIGHT_PALETTE_LEN;
 pub use history::{
     ArchivedBranch, DEFAULT_SAVED_BYTES, DEFAULT_SAVED_ENTRIES, EntryId, History, HistoryEntry,

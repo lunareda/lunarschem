@@ -8,7 +8,9 @@ use serde_json::{Value, json};
 use crate::app::FerroSchemUi;
 use crate::app::types::{ActiveTool, GRID_PRESETS, WireElbowMode};
 use crate::canvas::HitTarget;
-use crate::shell::command_palette::RESET_LAYOUT_ID;
+use crate::shell::command_palette::{
+    NEW_LAYOUT_ID, OPEN_LAYOUT_ID, OPEN_WAVEFORMS_ID, RESET_LAYOUT_ID,
+};
 use ferroschem_engine::Obstacles;
 
 impl FerroSchemUi {
@@ -664,6 +666,12 @@ impl FerroSchemUi {
         if id == RESET_LAYOUT_ID {
             self.reset_panel_layout();
             return;
+        }
+        match id {
+            NEW_LAYOUT_ID => return self.new_layout(),
+            OPEN_LAYOUT_ID => return self.request_open_layout(),
+            OPEN_WAVEFORMS_ID => return self.request_open_waveforms(),
+            _ => {}
         }
         if id == crate::shell::command_palette::PREFERENCES_ID {
             self.preferences_open = true;

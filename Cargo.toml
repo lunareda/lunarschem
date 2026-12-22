@@ -35,10 +35,10 @@ ferrowave-fst = { git = "https://github.com/ferro-eda/ferrowave.git", tag = "v0.
 ferrowave-egui = { git = "https://github.com/ferro-eda/ferrowave.git", tag = "v0.4.3" }
 
 # FerroLayout (its own repository), pinned to a commit until its editor has a release tag
-ferrolayout = { git = "https://github.com/ferro-eda/ferrolayout.git", rev = "90a2756454a240a399e44b75086ba08e0b632a63" }
-ferrolayout-engine = { git = "https://github.com/ferro-eda/ferrolayout.git", rev = "90a2756454a240a399e44b75086ba08e0b632a63" }
-ferrolayout-verify = { git = "https://github.com/ferro-eda/ferrolayout.git", rev = "90a2756454a240a399e44b75086ba08e0b632a63" }
-ferrolayout-egui = { git = "https://github.com/ferro-eda/ferrolayout.git", rev = "90a2756454a240a399e44b75086ba08e0b632a63" }
+ferrolayout = { git = "https://github.com/ferro-eda/ferrolayout.git", rev = "c72e8396dcd77d055aa4cbc1b0def9caac8bf0ef" }
+ferrolayout-engine = { git = "https://github.com/ferro-eda/ferrolayout.git", rev = "c72e8396dcd77d055aa4cbc1b0def9caac8bf0ef" }
+ferrolayout-verify = { git = "https://github.com/ferro-eda/ferrolayout.git", rev = "c72e8396dcd77d055aa4cbc1b0def9caac8bf0ef" }
+ferrolayout-egui = { git = "https://github.com/ferro-eda/ferrolayout.git", rev = "c72e8396dcd77d055aa4cbc1b0def9caac8bf0ef" }
 
 # foundation
 thiserror = "2"

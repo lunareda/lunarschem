@@ -266,11 +266,8 @@ impl Session {
                 let first = path.split('/').next()?;
                 let sch = self.document.as_schematic()?;
                 let find = |wanted: &str| {
-                    sch.instances
-                        .iter()
-                        .filter_map(|i| i.instance_name())
-                        .find(|n| n.eq_ignore_ascii_case(wanted))
-                        .map(str::to_owned)
+                    let instance = sch.instances.get(self.instance_in_netlist(wanted)?)?;
+                    instance.instance_name().map(str::to_owned)
                 };
                 // SPICE puts the device letter in front, and Netgen takes one letter off again.
                 find(first)

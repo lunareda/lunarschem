@@ -638,6 +638,7 @@ fn schematic_catalog() -> Vec<CommandMeta> {
                     "strict_scripts": { "type": "boolean" },
                     "lvs_netlist": { "type": "boolean" },
                     "lvs_ignore": { "type": "boolean" },
+                    "whole_document": { "type": "boolean", "description": "From the top sheet, also when a subcircuit's sheet is shown" },
                     "simulator": { "type": "string" }
                 }
             }),
