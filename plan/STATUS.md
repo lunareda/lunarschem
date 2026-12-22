@@ -17,7 +17,8 @@
   GDSII, asked about before they close and recovered after a stop. DRC, LVS and extraction run on what
   is on screen, saved or not, with FerroLayout's `ferrolayout-verify` (once `crates/verify` here). New Layout is in the File menu and on the empty Layout panel. A new
   or opened layout has the via and wire rules of its PDK (sky130, gf180mcu, ihp-sg13g2): wires change
-  layers with a via, and shapes can be painted, erased, merged, grown and aligned. Needs
+  layers with a via, and shapes can be painted, erased, merged, grown and aligned. Width, spacing, area
+  and enclosure errors are marked while drawing (Live DRC); the full DRC finds more. Needs
   FerroLayout's branch `layout-editor` (patched in `Cargo.toml` until it has a tag).
   - *Fixed with it:* on the desktop, Save As wrote the file but left the tab unsaved and without its
     name, because the dialog's first "not yet" counted as Cancel (`FileDialogProvider::is_waiting`).

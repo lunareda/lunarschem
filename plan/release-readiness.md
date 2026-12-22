@@ -27,13 +27,14 @@ the owner's decisions and hand checks.
 |---|---|---|---|---|
 | A | Actions running again: re-run `check` and `pdk-smoke` on `main`, a by-hand release run with `linux-x64` to prove the platform choice, then delete `feat/release-workflow` | Owner (billing), then agent | 0.5 | Waiting on billing |
 | B | Docs site (issue #5), see below | Agent | 4 to 6 | Not started |
-| C | FerroLayout wording (issue #6), see below | Owner decides, agent writes | 1 | Waiting on the owner |
+| C | FerroLayout wording (issue #6), see below | Agent | 1 | Decided 2026-12-22: viewer and editor; written once item J is settled |
 | D | Two netlist warnings: generator symbols with `@lab`, and `bus_replacement_char`, both unsupported today without a word | Agent | 1 | Done |
 | E | Name cleanup, see below | Agent | 2 to 3 | Done 2026-12-20 |
 | F | Changelog for 0.1.0; installer file names all `FerroSchem_0.1.0_...`; `README.md` v0.1.0 install section; `CONTRIBUTING.md`, `SECURITY.md`, issue templates | Agent | 1 to 2 | Done |
 | G | Hand checks and QA pass, see below | Owner and agent | 2, plus fixes | Multi-platform pass 2026-12-19+ |
 | H | Going public, see below | Owner decides, agent prepares | 1 to 2 | On the owner's word |
 | I | In-app updates ([ADR 0036](./adr/0036-in-app-updates.md)): signed `latest.json`, update notice, Preferences > Updates, every installer kind; lab repo `lokesh31415/update-lab` | Agent, owner hand checks | 4 | Done (`b0b3ce2`); tried on every platform and installer kind |
+| J | Layout editing in FerroLayout and inside FerroSchem ([plan](https://github.com/ferro-eda/ferrolayout/blob/main/plan/editor-plan.md)) | Agent | - | Slices 1 to 5 of 7 done, on the branch `layout-editor` of both repositories. FerroSchem stays on `v0.1.1` until `v0.2.0` passes the gates in that plan |
 
 Housekeeping, any time, each on the owner's word: close issue #2 after the owner's hand check (the
 feature is on `main`); delete the merged remote branches `feat/workspace`, `fix/ai-model-discovery`
@@ -55,8 +56,8 @@ removed on 2026-12-20; `HISTORY.md` summarises what it covered.
 
 ### C. FerroLayout wording (issue #6)
 
-The owner decides what will exist on 29 December (nothing yet, a first viewer, or more); then the
-same words go on the website, the FerroLayout README and the organisation profile. FerroLayout's
+The owner decided on 2026-12-22: a viewer and an editor, if the editor passes its gates (item J), else
+the viewer. Then the same words go on the website, the FerroLayout README and the organisation profile. FerroLayout's
 brand files are held back in the website repository's `brand/` folder.
 
 ### E. Product names left in the repository (done 2026-12-20)
