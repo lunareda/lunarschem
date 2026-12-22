@@ -115,14 +115,11 @@ jobs:
           mkdir -p dist/ngspice
           if [ "${{ runner.os }}" = "Windows" ]; then
             curl -fsSL --retry 3 -o ngspice-win.7z \
-              "https://downloads.sourceforge.net/project/ngspice/ng-spice-rework/47/ngspice-47_64.7z" || true
-            if [ -s ngspice-win.7z ]; then
-              7z x -y -odist/ngspice_tmp ngspice-win.7z >/dev/null || true
-              if [ -d dist/ngspice_tmp/Spice64 ]; then
-                mv dist/ngspice_tmp/Spice64/* dist/ngspice/
-              fi
-              rm -rf dist/ngspice_tmp ngspice-win.7z
-            fi
+              "https://downloads.sourceforge.net/project/ngspice/ng-spice-rework/47/ngspice-47_64.7z"
+            echo "59225971bd68cdd1199443649aa4615a9e6d684933f205ab49006a3942518f5a *ngspice-win.7z" | sha256sum -c -
+            7z x -y -odist/ngspice_tmp ngspice-win.7z >/dev/null
+            mv dist/ngspice_tmp/Spice64/* dist/ngspice/
+            rm -rf dist/ngspice_tmp ngspice-win.7z
           else
             OUT_DIR=target/ngspice-native bash scripts/build-ngspice-native.sh
             cp -R target/ngspice-native/stage/* dist/ngspice/
@@ -243,6 +240,11 @@ jobs:
       - name: ngspice for the browser
         run: cargo xtask ngspice-wasm --docker
 
+      # The SKY130 pack that Home > Libraries installs: the web app carries it, and the desktop
+      # app downloads it from the newest release, so every release has it.
+      - name: SKY130 pack
+        run: python3 scripts/build-sky130-pack.py --download
+
       - name: Web app
         run: cargo xtask web --release
 
@@ -250,6 +252,7 @@ jobs:
         run: |
           mkdir -p upload
           tar -C apps/ferroschem-web -czf upload/FerroSchem_web.tar.gz dist
+          cp dist/pdks/sky130-core-v1.zip dist/pdks/sky130-core-v1.json upload/
 
       - uses: actions/upload-artifact@v4
         with:

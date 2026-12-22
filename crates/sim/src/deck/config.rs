@@ -807,8 +807,15 @@ fn scan_spice_line_for_models(
 ///
 /// Values containing newlines or control characters are rejected with a diagnostic so
 /// environment values can never inject extra SPICE or `.control` commands.
+///
+/// `other_roots` gives the folder of a PDK, by name, that is not in `$PDK_ROOT`:
+/// `$PDK_ROOT/<name>/...` then means that folder.
 #[must_use]
-pub fn expand_pdk_model_vars(deck: &str, vars: &BTreeMap<String, String>) -> (String, Vec<String>) {
+pub fn expand_pdk_model_vars(
+    deck: &str,
+    vars: &BTreeMap<String, String>,
+    other_roots: &BTreeMap<String, String>,
+) -> (String, Vec<String>) {
     let mut out = String::with_capacity(deck.len());
     let mut diagnostics = Vec::new();
     let mut in_control = false;
@@ -838,7 +845,7 @@ pub fn expand_pdk_model_vars(deck: &str, vars: &BTreeMap<String, String>) -> (St
             continue;
         }
 
-        let (rewritten, line_diags) = expand_vars_in_include_line(line, vars);
+        let (rewritten, line_diags) = expand_vars_in_include_line(line, vars, other_roots);
         diagnostics.extend(line_diags);
         out.push_str(&rewritten);
     }
@@ -849,6 +856,7 @@ pub fn expand_pdk_model_vars(deck: &str, vars: &BTreeMap<String, String>) -> (St
 fn expand_vars_in_include_line(
     line: &str,
     vars: &BTreeMap<String, String>,
+    other_roots: &BTreeMap<String, String>,
 ) -> (String, Vec<String>) {
     let mut out = String::with_capacity(line.len());
     let mut diags = Vec::new();
@@ -898,7 +906,11 @@ fn expand_vars_in_include_line(
             continue;
         };
 
-        if let Some(val) = vars.get(name) {
+        let other_root = (name == "PDK_ROOT")
+            .then(|| line[i + consumed..].strip_prefix('/')?.split('/').next())
+            .flatten()
+            .and_then(|pdk| other_roots.get(pdk));
+        if let Some(val) = other_root.or_else(|| vars.get(name)) {
             if val.chars().any(char::is_control) {
                 diags.push(format!(
                     "rejected unsafe control character in PDK variable `{name}`"

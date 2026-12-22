@@ -90,6 +90,19 @@ impl ScriptRuntime {
         }
     }
 
+    /// Drop the PDK variables in `vars` that still have the value given there.
+    pub fn forget_pdk_vars(&mut self, vars: &BTreeMap<String, String>) {
+        for (k, v) in vars {
+            if self.config.pdk.vars.get(k) == Some(v) {
+                self.config.pdk.vars.remove(k);
+            }
+            #[cfg(feature = "compat-xschem")]
+            if self.tcl.get_global(k) == Some(v.as_str()) {
+                self.tcl.unset_global(k);
+            }
+        }
+    }
+
     /// Parse `ferroschem.toml` text and layer it on top of the current [`ProjectConfig`].
     pub fn apply_toml(
         &mut self,

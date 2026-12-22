@@ -688,7 +688,14 @@ impl Session {
         for (k, v) in &self.script_runtime.config.pdk.vars {
             pdk_vars.insert(k.clone(), v.clone());
         }
-        let (expanded_deck, pdk_diags) = expand_pdk_model_vars(&raw_deck, &pdk_vars);
+        #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
+        let mut other_roots = self.pdk_environment().other_roots;
+        // A project may name its own `$PDK_ROOT`; the PDKs in it are the ones meant.
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(root) = pdk_vars.get("PDK_ROOT") {
+            other_roots.retain(|name, _| !std::path::Path::new(root).join(name).is_dir());
+        }
+        let (expanded_deck, pdk_diags) = expand_pdk_model_vars(&raw_deck, &pdk_vars, &other_roots);
         let mut prepared = prepare_deck(&expanded_deck, &cfg)?;
         let explicit_spiceinit = params.get("spiceinit").and_then(Value::as_str);
         let spiceinit_opt = self.resolve_spiceinit(explicit_spiceinit)?;

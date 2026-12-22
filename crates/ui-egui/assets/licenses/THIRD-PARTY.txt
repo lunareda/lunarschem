@@ -4973,15 +4973,15 @@ Licence: GPL-3.0-or-later
 Source: https://github.com/ferro-eda/ferrolayout
 The same licence as FerroSchem.
 
-== ferrowave 0.4.2
+== ferrowave 0.4.3
 Licence: GPL-3.0-or-later
 The same licence as FerroSchem.
 
-== ferrowave-egui 0.4.2
+== ferrowave-egui 0.4.3
 Licence: GPL-3.0-or-later
 The same licence as FerroSchem.
 
-== ferrowave-fst 0.4.2
+== ferrowave-fst 0.4.3
 Licence: GPL-3.0-or-later
 
 BSD 3-Clause License
@@ -5013,11 +5013,11 @@ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-== ferrowave-raw 0.4.2
+== ferrowave-raw 0.4.3
 Licence: GPL-3.0-or-later
 The same licence as FerroSchem.
 
-== ferrowave-vcd 0.4.2
+== ferrowave-vcd 0.4.3
 Licence: GPL-3.0-or-later
 The same licence as FerroSchem.
 

@@ -158,12 +158,19 @@ echo $PDK_ROOT
 .endc
 .end
 ";
-    let (expanded, diags) = expand_pdk_model_vars(deck, &vars);
+    let (expanded, diags) = expand_pdk_model_vars(deck, &vars, &BTreeMap::new());
     assert!(expanded.contains(".lib /opt/pdk/sky130A/libs.tech/ngspice/sky130.lib.spice tt"));
     assert!(expanded.contains(".include /opt/pdk/extra.inc"));
     assert!(expanded.contains(".include $EVIL/bad.inc"));
     assert!(expanded.contains("echo $PDK_ROOT"));
     assert!(diags.iter().any(|d| d.contains("EVIL")));
+
+    // A PDK that is not in `$PDK_ROOT`, such as a downloaded pack, is read from its own folder.
+    let others = BTreeMap::from([("gf180mcuD".to_owned(), "/packs/gf".to_owned())]);
+    let deck = ".include $PDK_ROOT/gf180mcuD/m.lib\n.include $PDK_ROOT/sky130A/m.lib\n";
+    let (expanded, _) = expand_pdk_model_vars(deck, &vars, &others);
+    assert!(expanded.contains(".include /packs/gf/gf180mcuD/m.lib"));
+    assert!(expanded.contains(".include /opt/pdk/sky130A/m.lib"));
 }
 
 #[test]

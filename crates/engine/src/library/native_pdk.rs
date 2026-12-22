@@ -57,7 +57,7 @@ impl NativeLibraryProvider {
                 .pdk_env
                 .vars
                 .insert("PDK_ROOT".to_owned(), root.to_string_lossy().into_owned());
-            collect_pdk_root_libs(root, &mut provider.pdk_env, &mut scan_roots);
+            collect_pdk_root_libs(root, None, &mut provider.pdk_env, &mut scan_roots);
         }
 
         if let Some(raw_paths) = xschem_lib_path {
@@ -71,13 +71,27 @@ impl NativeLibraryProvider {
 
         for dir in extra_dirs {
             // A folder of PDKs, such as the pack FerroSchem downloads, stands in for a `$PDK_ROOT`
-            // that is not set: sheets name their models by it.
-            if !provider.pdk_env.vars.contains_key("PDK_ROOT") && holds_pdks(dir) {
-                provider
-                    .pdk_env
-                    .vars
-                    .insert("PDK_ROOT".to_owned(), dir.to_string_lossy().into_owned());
-                collect_pdk_root_libs(dir, &mut provider.pdk_env, &mut scan_roots);
+            // that is not set, and adds the PDKs that a set one does not hold: sheets name their
+            // models by it.
+            let own = provider.pdk_env.vars.get("PDK_ROOT").cloned();
+            let missing: Vec<String> = pdk_names(dir)
+                .into_iter()
+                .filter(|name| {
+                    own.as_ref()
+                        .is_none_or(|r| !Path::new(r).join(name).is_dir())
+                })
+                .collect();
+            if !missing.is_empty() {
+                let root = dir.to_string_lossy().into_owned();
+                if own.is_none() {
+                    provider.pdk_env.vars.insert("PDK_ROOT".to_owned(), root);
+                } else {
+                    for name in &missing {
+                        let known = &mut provider.pdk_env.other_roots;
+                        known.entry(name.clone()).or_insert_with(|| root.clone());
+                    }
+                }
+                collect_pdk_root_libs(dir, Some(&missing), &mut provider.pdk_env, &mut scan_roots);
             } else if dir.is_dir() {
                 let lib_name = dir_label(dir, "user_library");
                 scan_roots.push((lib_name, LibraryKind::User, dir.clone(), Vec::new()));
@@ -160,17 +174,22 @@ impl LibraryProvider for NativeLibraryProvider {
     }
 }
 
-/// Whether a folder in `dir` is laid out as an open-source PDK.
-fn holds_pdks(dir: &Path) -> bool {
-    fs::read_dir(dir).is_ok_and(|entries| {
-        entries
-            .filter_map(Result::ok)
-            .any(|e| e.path().join("libs.tech").join("xschem").is_dir())
-    })
+/// The folders in `dir` that are laid out as an open-source PDK.
+fn pdk_names(dir: &Path) -> Vec<String> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    entries
+        .filter_map(Result::ok)
+        .filter(|e| e.path().join("libs.tech").join("xschem").is_dir())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .collect()
 }
 
+/// Add the PDKs in `pdk_root`, or only those named in `only`.
 fn collect_pdk_root_libs(
     pdk_root: &Path,
+    only: Option<&[String]>,
     env_out: &mut PdkEnvironment,
     roots_out: &mut Vec<(String, LibraryKind, PathBuf, Vec<String>)>,
 ) {
@@ -190,6 +209,9 @@ fn collect_pdk_root_libs(
         let Some(pdk_name) = pdk_dir.file_name().and_then(|s| s.to_str()) else {
             continue;
         };
+        if only.is_some_and(|names| !names.iter().any(|n| n == pdk_name)) {
+            continue;
+        }
         let mut model_dirs = Vec::new();
         let ngspice_dir = pdk_dir.join("libs.tech").join("ngspice");
         if ngspice_dir.is_dir() {

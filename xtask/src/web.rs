@@ -165,7 +165,7 @@ fn stage_pdk_packs(pack_dir: &Path, out_dir: &Path) -> Result<(), String> {
     if staged == 0 {
         println!(
             "info: no PDK pack in `{}`; Install in Home > Libraries will not work on this site \
-             (build one with scripts/build-sky130-pack.py)",
+             (build one with scripts/build-sky130-pack.py --download)",
             pack_dir.display()
         );
     }

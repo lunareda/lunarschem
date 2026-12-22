@@ -334,6 +334,9 @@ impl Session {
 
     /// Attach or clear an external component library provider (native PDKs or imported bundles).
     pub fn set_library_provider(&mut self, provider: Option<Arc<dyn LibraryProvider>>) {
+        // What the provider before it named, such as a pack that was removed, is no longer there.
+        let before = self.pdk_environment().vars;
+        self.script_runtime.forget_pdk_vars(&before);
         if let Some(p) = &provider {
             self.script_runtime
                 .sync_pdk_vars(&p.pdk_environment().vars, false);

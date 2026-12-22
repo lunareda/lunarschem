@@ -65,10 +65,10 @@ cargo xtask ngspice-wasm
 cargo xtask web --release
 ```
 
-To package the opt-in **SkyWater 130A Analog Core Pack** from a local open-source PDK installation:
+To package the opt-in **SkyWater 130A Analog Core Pack** (the PDK files are downloaded, about 20 MB):
 
 ```bash
-python3 scripts/build-sky130-pack.py --pdk-root "$PDK_ROOT" --out-dir dist/pdks
+python3 scripts/build-sky130-pack.py --download
 ```
 
 `cargo xtask web` copies the pack into the web app. Both apps accept only the pack whose SHA-256 is in

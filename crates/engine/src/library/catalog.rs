@@ -75,6 +75,10 @@ pub struct CatalogEntry {
 pub struct PdkEnvironment {
     pub vars: BTreeMap<String, String>,
     pub model_dirs: Vec<String>,
+    /// The folder that holds each PDK found outside `$PDK_ROOT`, such as a downloaded pack, by
+    /// the PDK's name.
+    #[serde(default)]
+    pub other_roots: BTreeMap<String, String>,
 }
 
 /// Host-supplied external symbol library provider (native filesystem PDK discovery

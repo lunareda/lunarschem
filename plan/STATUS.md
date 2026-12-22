@@ -51,8 +51,13 @@
   - FerroWave `v0.4.3` holds its fixes of the same day; the pin in `Cargo.toml` is on it.
   - *The downloaded pack did not simulate on the desktop:* it was listed as a plain library, so
     `$PDK_ROOT` was not known. A library folder that holds PDKs now stands in for a `$PDK_ROOT`
-    that is not set (`native_pdk.rs`). Importing a library no longer drops the pack. Known limit:
-    with a `$PDK_ROOT` of other PDKs, that folder wins and the pack's models are not found.
+    that is not set (`native_pdk.rs`). Importing a library no longer drops the pack. With a
+    `$PDK_ROOT` of other PDKs, `$PDK_ROOT/<name>/` is read from the pack for the PDKs it adds
+    (`PdkEnvironment::other_roots`), and removing a pack forgets its variables.
+  - *Builds need nothing from one computer:* `scripts/build-sky130-pack.py --download` makes the
+    pack from the public PDK build, byte for byte the same on macOS and Linux; the release
+    workflow runs it, puts the pack in the web app and attaches it to the release. ngspice comes
+    from its own project's release, checked by SHA-256, the Windows one too now.
   - In Layout Checks a typed path opens with Return or Show the layout, and the violation list
     and the layout's arrows stand on the same violation.
 - **One kind of net label (2026-12-22):** a scripted `add_wire(.., { lab = "X" })` only set

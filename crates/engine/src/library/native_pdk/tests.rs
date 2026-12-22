@@ -82,7 +82,10 @@ fn discovers_pdk_root_and_lazily_loads_symbols() -> Result<(), Box<dyn std::erro
     assert_eq!(as_pack.libraries()[0].kind, LibraryKind::Pdk);
     let own = NativeLibraryProvider::discover_with_env(Some(&extra_dir), None, &folder);
     let own_root = extra_dir.to_string_lossy().into_owned();
-    assert_eq!(own.pdk_environment().vars.get("PDK_ROOT"), Some(&own_root));
+    let own_env = own.pdk_environment();
+    assert_eq!(own_env.vars.get("PDK_ROOT"), Some(&own_root));
+    // Its own PDKs are not in there, so a sheet that names one is sent to the pack.
+    assert_eq!(own_env.other_roots.get("sky130A"), Some(&root));
 
     let custom = provider
         .load_symbol("my_part")

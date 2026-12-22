@@ -1,15 +1,36 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Package the opt-in SkyWater 130A (Apache-2.0) analog core subset into
-`sky130-core-v1.zip` + `sky130-core-v1.json` for lazy Desktop and Web loading."""
+`sky130-core-v1.zip` + `sky130-core-v1.json` for lazy Desktop and Web loading.
+
+With `--download` nothing is needed but the network: the PDK files come from the public releases
+of the open_pdks builds, pinned by checksum, and the pack must have the checksum that the apps
+expect. The release workflow builds the pack this way."""
 
 import argparse
 import hashlib
 import json
 from pathlib import Path
+import re
+import shutil
+import subprocess
 import sys
+import tempfile
+import urllib.request
 import zipfile
 
+
+# The open_pdks build the pack is made from. New files need a new pack name (`-v2`), see
+# `crates/engine/src/library/pdk_pack.rs`.
+DOWNLOAD_BASE = (
+    "https://github.com/fossi-foundation/ciel-releases/releases/download/"
+    "sky130-1689ac3f2dc763876eaf967227c7dfe831b031ae/"
+)
+DOWNLOADS = {
+    "common.tar.zst": "92e3deed352b9a1aa53d47bc8f3de75e40dec013809c109d36ed4e8d13f74036",
+    "sky130_fd_pr.tar.zst": "79ac105aa2710acf358572aa3762b065bcdd9ed408dc64f3c32d9fb71cdd287e",
+}
+PACK_SOURCE = Path(__file__).resolve().parent.parent / "crates/engine/src/library/pdk_pack.rs"
 
 # The Apache-2.0 text, which must travel with every copy of these files.
 LICENSE_REL = "libs.tech/xschem/LICENSE"
@@ -47,6 +68,30 @@ def collect_files(sky130_dir: Path) -> list[tuple[Path, str]]:
     return files
 
 
+def download_pdk(into: Path) -> Path:
+    """Fetch and unpack the pinned PDK files (needs `zstd` and `tar`)."""
+    for name, sha256 in DOWNLOADS.items():
+        archive = into / name
+        print(f"Downloading {name}...")
+        with urllib.request.urlopen(DOWNLOAD_BASE + name, timeout=120) as src, archive.open("wb") as out:
+            shutil.copyfileobj(src, out)
+        actual = hashlib.sha256(archive.read_bytes()).hexdigest()
+        if actual != sha256:
+            raise RuntimeError(f"{name} has sha256 {actual}, expected {sha256}")
+        tar = archive.with_suffix("")
+        subprocess.run(["zstd", "-dqf", str(archive), "-o", str(tar)], check=True)
+        subprocess.run(["tar", "-xf", str(tar), "-C", str(into)], check=True)
+    return into / "sky130A"
+
+
+def expected_sha256() -> str:
+    """The checksum the apps accept."""
+    found = re.search(r'expected_sha256: Some\(\s*"([0-9a-f]{64})"', PACK_SOURCE.read_text(encoding="utf-8"))
+    if found is None:
+        raise RuntimeError(f"no expected_sha256 in {PACK_SOURCE}")
+    return found.group(1)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build sky130-core-v1 opt-in PDK pack")
     parser.add_argument(
@@ -60,13 +105,36 @@ def main() -> int:
         help="Path directly to the sky130A/ PDK variant folder",
     )
     parser.add_argument(
+        "--download",
+        action="store_true",
+        help="Fetch the pinned PDK files instead, and fail if the pack is not the one the apps expect",
+    )
+    parser.add_argument(
         "--out-dir",
         type=Path,
         default=Path("dist/pdks"),
         help="Destination folder for sky130-core-v1.zip and sky130-core-v1.json",
     )
     args = parser.parse_args()
+    if not args.download:
+        return build(args)
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            args.sky130_dir = download_pdk(Path(tmp))
+            status = build(args)
+        expected = expected_sha256()
+    except (OSError, RuntimeError, subprocess.CalledProcessError) as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 1
+    if status == 0:
+        built = hashlib.sha256((args.out_dir / "sky130-core-v1.zip").read_bytes()).hexdigest()
+        if built != expected:
+            print(f"error: the apps expect sha256 {expected}", file=sys.stderr)
+            return 1
+    return status
 
+
+def build(args: argparse.Namespace) -> int:
     sky130_dir = args.sky130_dir
     if sky130_dir is None and args.pdk_root is not None:
         sky130_dir = args.pdk_root / "sky130A"
