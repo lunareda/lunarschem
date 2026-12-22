@@ -8,7 +8,9 @@ use std::sync::Arc;
 use ferrolayout::tech::builtin::by_name;
 use ferrolayout::{WriteOptions, gzip};
 use ferrolayout_engine::Editor;
-use ferrolayout_verify::{LayoutSource, OpenedLayout, find_pdk, open_layout, with_pdk};
+use ferrolayout_verify::{
+    FileStamp, LayoutSource, OpenedLayout, ToolHost, find_pdk, open_layout, with_pdk,
+};
 use serde_json::{Value, json};
 
 use super::{LoadedLayout, invalid, optional_str};
@@ -70,9 +72,14 @@ impl LoadedLayout {
         })
     }
 
-    /// `written` is now in the file `path`. Later changes still count as unsaved. Returns `false`
-    /// when it was another layout.
-    pub fn mark_saved(&mut self, written: &SavedLayout, path: Option<String>) -> bool {
+    /// `written` is now in the file `path`, which looks like `on_disk`. Later changes still count as
+    /// unsaved. Returns `false` when it was another layout.
+    pub fn mark_saved(
+        &mut self,
+        written: &SavedLayout,
+        path: Option<String>,
+        on_disk: Option<FileStamp>,
+    ) -> bool {
         if written.editor != self.editor.id() {
             return false;
         }
@@ -81,13 +88,30 @@ impl LoadedLayout {
         self.data = None;
         if path.is_some() {
             self.path = path;
+            self.on_disk = on_disk;
         }
         true
     }
 
-    /// This is work kept from an earlier run. It belongs to the file `path`, but is not in it.
-    pub fn mark_recovered(&mut self, path: Option<String>) {
+    /// Its file as it was when it was read, or written here.
+    #[must_use]
+    pub const fn on_disk(&self) -> Option<FileStamp> {
+        self.on_disk
+    }
+
+    /// Whether another program changed or removed its file since. Saving would undo that.
+    #[must_use]
+    pub fn changed_on_disk(&self, host: &dyn ToolHost) -> bool {
+        self.path
+            .as_deref()
+            .is_some_and(|path| self.on_disk.is_some() && host.stamp(path) != self.on_disk)
+    }
+
+    /// This is work kept from an earlier run. It belongs to the file `path`, but is not in it, and
+    /// was drawn on top of what that file was at `on_disk`.
+    pub fn mark_recovered(&mut self, path: Option<String>, on_disk: Option<FileStamp>) {
         self.path = path;
+        self.on_disk = on_disk;
         self.data = None;
         self.editor.mark_unsaved();
     }
@@ -197,6 +221,8 @@ pub(crate) fn changes_layout(id: &str) -> bool {
 /// A layout to check, and whether it is the open one as it is.
 pub(crate) struct ToCheck {
     pub opened: OpenedLayout,
+    /// The file before it was read.
+    pub on_disk: Option<FileStamp>,
     pub is_open: bool,
 }
 
@@ -259,6 +285,7 @@ impl Session {
             markers: Vec::new(),
             marker_rows: Vec::new(),
             saved: None,
+            on_disk: None,
         });
         self.edit_layout("layout.info", &Value::Null)
     }
@@ -315,13 +342,17 @@ impl Session {
         let open = self
             .loaded_layout()
             .filter(|l| asked.is_none() || l.path.as_deref() == asked);
+        let read = |path: &str| -> Result<ToCheck, EngineError> {
+            Ok(ToCheck {
+                on_disk: host.stamp(&LayoutSource::find(host.as_ref(), path)?.path),
+                opened: open_layout(host.as_ref(), path, choice)?,
+                is_open: false,
+            })
+        };
         let Some(l) = open else {
             let path = asked
                 .ok_or_else(|| invalid("no layout: pass `layout` or run `layout.load` first"))?;
-            return Ok(ToCheck {
-                opened: open_layout(host.as_ref(), path, choice)?,
-                is_open: false,
-            });
+            return read(path);
         };
         let source = match (&l.path, l.is_modified()) {
             (Some(path), false) => {
@@ -331,10 +362,7 @@ impl Session {
                         .is_ok_and(|bytes| FileMark::of(&bytes) == saved)
                 });
                 if !same {
-                    return Ok(ToCheck {
-                        opened: open_layout(host.as_ref(), path, choice)?,
-                        is_open: false,
-                    });
+                    return read(path);
                 }
                 source
             }
@@ -345,6 +373,7 @@ impl Session {
         };
         Ok(ToCheck {
             opened: with_pdk(host.as_ref(), source, (**l.layout()).clone(), choice)?,
+            on_disk: l.on_disk,
             is_open: true,
         })
     }

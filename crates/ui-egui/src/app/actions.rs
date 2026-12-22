@@ -636,7 +636,7 @@ impl FerroSchemUi {
 
     /// Toggle the `Search commands [Ctrl/Cmd+K]` palette.
     pub fn toggle_command_palette(&mut self) {
-        if self.pending_tab_close.is_some() {
+        if self.question_open() {
             return;
         }
         if self.canvas_window.is_some() {

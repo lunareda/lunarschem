@@ -13,6 +13,7 @@ use crate::app::file_tabs::FileTab;
 use crate::app::types::{ActiveTool, AppView, WaveformViewMode};
 use crate::components::dialog::take_keys;
 use crate::components::panel::{FloatingId, PanelId};
+use crate::layout_checks::editing::SaveTo;
 use crate::layout_checks::open_layouts::LayoutOwner;
 
 /// The keys pressed this frame, each with the modifiers it was pressed with.
@@ -110,7 +111,7 @@ impl FerroSchemUi {
     /// never those of the canvas tools. Returns whether the window is to close.
     pub(crate) fn handle_window_keys(&mut self, ctx: &Context, window: FloatingId) -> bool {
         // The dialog in the main window blocks these too.
-        if self.pending_tab_close.is_some() {
+        if self.question_open() {
             return false;
         }
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, Key::Backtick)) {
@@ -137,7 +138,7 @@ impl FerroSchemUi {
             && let LayoutOwner::File(id) = self.open_layouts.owner
         {
             if let Some(shift) = keys.command(Key::S) {
-                self.save_layout(id, false, shift);
+                self.save_layout(id, false, if shift { SaveTo::Picked } else { SaveTo::Its });
             } else if !(self.layout_checks.editing && self.pointer_over_layout(ctx))
                 && let Some(redo) = consume_undo_redo(ctx, &keys)
             {
@@ -190,7 +191,7 @@ impl FerroSchemUi {
 
     pub(crate) fn handle_keyboard_shortcuts(&mut self, ctx: &egui::Context) {
         self.dialog_enter = false;
-        if self.pending_tab_close.is_some() {
+        if self.question_open() {
             // Nothing behind a blocking dialog sees the keyboard.
             let keys = take_keys(ctx);
             if keys.escape {
@@ -443,7 +444,7 @@ impl FerroSchemUi {
     /// Returns whether the window is to close.
     pub(crate) fn handle_canvas_window_keys(&mut self, ctx: &Context) -> bool {
         // The dialog in the main window blocks these too.
-        if self.pending_tab_close.is_some() {
+        if self.question_open() {
             return false;
         }
         let keys = Presses::of(ctx);

@@ -27,14 +27,14 @@ the owner's decisions and hand checks.
 |---|---|---|---|---|
 | A | Actions running again: re-run `check` and `pdk-smoke` on `main`, a by-hand release run with `linux-x64` to prove the platform choice, then delete `feat/release-workflow` | Owner (billing), then agent | 0.5 | Waiting on billing |
 | B | Docs site (issue #5), see below | Agent | 4 to 6 | Not started |
-| C | FerroLayout wording (issue #6), see below | Agent | 1 | Decided 2026-12-22: viewer and editor; written once item J is settled |
+| C | FerroLayout wording (issue #6), see below | Agent | 1 | Decided 2026-12-22: viewer and editor. Item J is settled, so it can be written |
 | D | Two netlist warnings: generator symbols with `@lab`, and `bus_replacement_char`, both unsupported today without a word | Agent | 1 | Done |
 | E | Name cleanup, see below | Agent | 2 to 3 | Done 2026-12-20 |
 | F | Changelog for 0.1.0; installer file names all `FerroSchem_0.1.0_...`; `README.md` v0.1.0 install section; `CONTRIBUTING.md`, `SECURITY.md`, issue templates | Agent | 1 to 2 | Done |
 | G | Hand checks and QA pass, see below | Owner and agent | 2, plus fixes | Multi-platform pass 2026-12-19+ |
 | H | Going public, see below | Owner decides, agent prepares | 1 to 2 | On the owner's word |
 | I | In-app updates ([ADR 0036](./adr/0036-in-app-updates.md)): signed `latest.json`, update notice, Preferences > Updates, every installer kind; lab repo `lokesh31415/update-lab` | Agent, owner hand checks | 4 | Done (`b0b3ce2`); tried on every platform and installer kind |
-| J | Layout editing in FerroLayout and inside FerroSchem ([plan](https://github.com/ferro-eda/ferrolayout/blob/main/plan/editor-plan.md)) | Agent | - | Slices 1 to 6 of 7 done, on `main` of both repositories; FerroSchem is pinned to a commit of it until `v0.2.0` passes the gates in that plan |
+| J | Layout editing in FerroLayout and inside FerroSchem ([plan](https://github.com/ferro-eda/ferrolayout/blob/main/plan/editor-plan.md)) | Agent | - | Done 2026-12-23, on `main` of both repositories; the gates in that plan pass. Left for the owner: the tag `v0.2.0` in FerroLayout, which `Cargo.toml` then names in place of the commit. Not tried on Windows, Linux or a real phone (item G) |
 
 Housekeeping, any time, each on the owner's word: close issue #2 after the owner's hand check (the
 feature is on `main`); delete the merged remote branches `feat/workspace`, `fix/ai-model-discovery`

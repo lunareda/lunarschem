@@ -56,6 +56,7 @@ pub use edit_clipboard::{MAX_CLIPBOARD_BYTES, document_snippet_anchor, parse_cli
 pub use edit_transform::{
     RubberbandMode, compose_group_transform, default_selection_pivot, preview_rubberband_wires,
 };
+pub use ferrolayout_verify::FileStamp;
 pub use ferroschem_core::{
     expand_generator_ref, is_generator_ref, parse_generator_ref, static_symbol_ref,
 };

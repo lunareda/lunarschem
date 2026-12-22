@@ -15,6 +15,7 @@ use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use ferroschem_engine::FileStamp;
 use ferroschem_files::write_file;
 use ferroschem_ui_egui::{
     FerroSchemUi, RecoveryAnswer, SheetFile, UnsavedLayout, infer_export_format,
@@ -55,6 +56,9 @@ struct RecoveryRecord {
 struct RecoveredLayout {
     name: String,
     path: Option<String>,
+    /// The file at `path` as this layout knows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    on_disk: Option<FileStamp>,
     /// Its file in the recovery folder.
     file: String,
 }
@@ -302,7 +306,9 @@ impl RecoveryJournal {
                 .layout_file(layout)
                 .ok_or_else(|| "its copy has no proper name".to_owned())
                 .and_then(|file| read_bounded_bytes(&file, MAX_LAYOUT_BYTES))
-                .and_then(|gds| ui.recover_layout(&layout.name, layout.path.as_deref(), &gds));
+                .and_then(|gds| {
+                    ui.recover_layout(&layout.name, layout.path.as_deref(), layout.on_disk, &gds)
+                });
             if let Err(err) = &opened {
                 errors.push(format!("could not recover {}: {err}", layout.name));
             }
@@ -341,6 +347,7 @@ impl RecoveryJournal {
                 Some(RecoveredLayout {
                     name: kept.unsaved.name.clone(),
                     path: kept.unsaved.path.clone(),
+                    on_disk: kept.unsaved.on_disk,
                     file: kept.file.clone()?,
                 })
             })

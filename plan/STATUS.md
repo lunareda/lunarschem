@@ -12,16 +12,20 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
-- **Layout editor in FerroSchem (2026-12-22, ADR 0039):** layouts are drawn and
+- **Layout editor in FerroSchem (2026-12-23, ADR 0039):** layouts are drawn and
   changed in their tab with FerroLayout's editor, undone beside the schematic's history, saved as
   GDSII, asked about before they close and recovered after a stop. DRC, LVS and extraction run on what
-  is on screen, saved or not, with FerroLayout's `ferrolayout-verify` (once `crates/verify` here). New Layout is in the File menu and on the empty Layout panel. A new
+  is on screen, saved or not, with FerroLayout's `ferrolayout-verify` (once `crates/verify` here).
+  New Layout is in the File menu and on the empty Layout panel. A new
   or opened layout has the via and wire rules of its PDK (sky130, gf180mcu, ihp-sg13g2): wires change
   layers with a via, and shapes can be painted, erased, merged, grown and aligned. Width, spacing, area
   and enclosure errors are marked while drawing (Live DRC); the full DRC finds more. What is
   selected in the schematic is marked in the layout and the other way round, also inside subcircuits, and
   the transistors of the schematic can be placed in the layout (the Schematic list beside it). Needs
-  FerroLayout's `main` (pinned to a commit in `Cargo.toml` until it has a tag).
+  FerroLayout 0.2.0 (pinned to its commit in `Cargo.toml` until the owner tags `v0.2.0`). How to use
+  it: FerroLayout's `docs/guide.md`.
+  - *Saving asks first* when another program changed the layout file since it was opened, also for work
+    recovered after a stop.
   - *Fixed with it:* on the desktop, Save As wrote the file but left the tab unsaved and without its
     name, because the dialog's first "not yet" counted as Cancel (`FileDialogProvider::is_waiting`).
   - *Known limits:* assistants, scripts and proposals cannot change layouts; Magic layouts are only

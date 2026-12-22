@@ -18,7 +18,7 @@ use crate::home::show_home_page;
 use crate::library::component_picker::show_component_picker;
 use crate::shell::canvas_menu::show_canvas_menu;
 use crate::shell::canvas_windows_ui::show_canvas_windows;
-use crate::shell::close_prompt::show_close_prompt;
+use crate::shell::close_prompt::{show_close_prompt, show_replace_prompt};
 use crate::shell::command_palette::show_command_palette;
 use crate::shell::covering_tab::show_covering_tab;
 use crate::shell::empty_hint::show_empty_canvas_hint;
@@ -315,6 +315,7 @@ impl FerroSchemUi {
             }
         }
         show_close_prompt(self, ctx, &theme, &mut layout);
+        show_replace_prompt(self, ctx, &theme, &mut layout);
         crate::shell::recovery_prompt::show_recovery_prompt(self, ctx, &theme, &mut layout);
         crate::shell::update_notice::show_update_notice(self, ctx, &theme, &mut layout);
         crate::library::model_import_dialog::show_model_import(self, ctx, &theme, &mut layout);

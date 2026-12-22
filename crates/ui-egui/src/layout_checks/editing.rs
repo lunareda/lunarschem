@@ -9,7 +9,7 @@
 
 use ferrolayout_egui::schematic::PLACE;
 use ferrolayout_egui::{LayoutCommand, devices_placed};
-use ferroschem_engine::{LoadedLayout, SavedLayout};
+use ferroschem_engine::{FileStamp, LoadedLayout, SavedLayout};
 use serde_json::{Value, json};
 
 use crate::app::FerroSchemUi;
@@ -34,8 +34,30 @@ pub struct UnsavedLayout {
     pub tab_id: u64,
     pub name: String,
     pub path: Option<String>,
+    /// The file at `path` as this layout knows it.
+    pub on_disk: Option<FileStamp>,
     /// Changes with every edit.
     pub edits: u64,
+}
+
+/// The question whether to save over a file that another program changed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PendingReplace {
+    pub tab_id: u64,
+    pub title: String,
+    /// Close the tab once it is saved.
+    pub close: bool,
+}
+
+/// What saving a layout does about its file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SaveTo {
+    /// The file it has; ask first when another program changed that.
+    Its,
+    /// The file it has, whatever is in it now.
+    Over,
+    /// One the user picks.
+    Picked,
 }
 
 /// A name for Save As: `inv.gds` for `inv.mag` and for a new layout `inv`.
@@ -166,15 +188,30 @@ impl FerroSchemUi {
         });
     }
 
-    /// Save layout `id` to its file, or to one the user picks when it has none or `pick` is set.
-    /// Magic files are only read, so those are saved as GDSII.
-    pub(crate) fn save_layout(&mut self, id: u64, close: bool, pick: bool) {
+    /// Save layout `id` to its file, or to one the user picks when it has none. Magic files are only
+    /// read, so those are saved as GDSII.
+    pub(crate) fn save_layout(&mut self, id: u64, close: bool, to: SaveTo) {
         self.settle_layouts();
         let Some(tab) = self.file_tab(id).filter(|tab| tab.layout().is_some()) else {
             return;
         };
         let is_mag = |path: &String| path.to_ascii_lowercase().ends_with(".mag");
+        let pick = to == SaveTo::Picked;
         let path = tab.path.clone().filter(|path| !pick && !is_mag(path));
+        let changed = self
+            .layout_tool_host
+            .0
+            .as_ref()
+            .zip(tab.layout())
+            .is_some_and(|(host, layout)| layout.changed_on_disk(host.as_ref()));
+        if path.is_some() && changed && to == SaveTo::Its {
+            self.pending_replace = Some(PendingReplace {
+                tab_id: id,
+                title: tab.name.clone(),
+                close,
+            });
+            return;
+        }
         let suggested_name = gds_name(&tab.name);
         let save_id = self.next_save_id;
         self.next_save_id = self.next_save_id.saturating_add(1);
@@ -249,6 +286,8 @@ impl FerroSchemUi {
 
     fn layout_written(&mut self, tab_id: u64, save_id: u64, path: Option<&str>) -> bool {
         self.settle_layouts();
+        let host = self.layout_tool_host.0.as_ref();
+        let on_disk = host.zip(path).and_then(|(host, path)| host.stamp(path));
         let saves = &mut self.open_layouts.saves;
         if saves.get(&tab_id).is_none_or(|p| p.save_id != save_id) {
             return false;
@@ -263,7 +302,8 @@ impl FerroSchemUi {
             return false;
         };
         let written = pending.written.as_ref();
-        if !written.is_some_and(|state| layout.mark_saved(state, path.map(str::to_owned))) {
+        let path_now = path.map(str::to_owned);
+        if !written.is_some_and(|state| layout.mark_saved(state, path_now, on_disk)) {
             return false;
         }
         let modified = layout.is_modified();
@@ -302,6 +342,7 @@ impl FerroSchemUi {
                 tab_id: tab.id,
                 name: tab.name.clone(),
                 path: tab.path.clone(),
+                on_disk: layout.on_disk(),
                 edits: layout.editor.edits(),
             })
             .collect()
@@ -319,7 +360,7 @@ impl FerroSchemUi {
     }
 
     /// Open what was kept of an unsaved layout, as unsaved. It belongs to the file `path`, but is
-    /// not in it.
+    /// not in it; `on_disk` is what that file was when the work on it began.
     ///
     /// # Errors
     /// When it cannot be read.
@@ -327,6 +368,7 @@ impl FerroSchemUi {
         &mut self,
         name: &str,
         path: Option<&str>,
+        on_disk: Option<FileStamp>,
         gds: &[u8],
     ) -> Result<(), String> {
         self.lend_layout_tool_host();
@@ -343,7 +385,7 @@ impl FerroSchemUi {
         self.forget_handed_layout();
         loaded.map_err(|e| e.to_string())?;
         let mut layout: LoadedLayout = layout.ok_or("no layout was loaded")?;
-        layout.mark_recovered(path.map(str::to_owned));
+        layout.mark_recovered(path.map(str::to_owned), on_disk);
         let kind = FileTabKind::Layout {
             layout: Box::new(layout),
             partner: None,

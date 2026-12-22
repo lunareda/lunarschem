@@ -22,7 +22,9 @@ editor (`ferrolayout-engine`) and the drawing tools (`ferrolayout-egui`).
    GDSII numbers, so changes could not be saved.
 6. **Saving goes through the host** as for a document: a request, the contents once the file is known,
    the answer (`layout_checks/editing.rs`). What is drawn while the file is written stays unsaved. A
-   file with unsaved changes is not read again over them, and its tab asks before it closes.
+   file with unsaved changes is not read again over them, and its tab asks before it closes. A file that
+   another program changed since it was read is replaced only after a question (`FileStamp`: its time and
+   size, kept with the layout and in the recovery record).
 7. **Unsaved layouts are recovered** on the desktop: a GDSII file each beside the recovery record,
    written at most every ten seconds while drawing.
 

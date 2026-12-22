@@ -135,7 +135,7 @@ impl FerroSchemUi {
         let popup = self.menu_open || popup_on_screen(ctx, !self.popup_windows.is_empty());
         // Overlays are drawn only over the workspace, the picker only over the canvas.
         EscapeContext {
-            tab_close_dialog: self.pending_tab_close.is_some(),
+            tab_close_dialog: self.question_open(),
             workspace_dialog: self.workspace_ui.dialog.is_some(),
             source_dialog: self.source_dialog.is_some(),
             directive_dialog: self.directive_dialog.is_some(),

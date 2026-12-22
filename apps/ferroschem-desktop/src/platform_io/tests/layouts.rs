@@ -156,3 +156,61 @@ fn unsaved_layouts_of_an_app_that_stopped_come_back() -> Result<(), String> {
     let _ = fs::remove_dir_all(&dir);
     Ok(())
 }
+
+/// Another program writes the file while the layout is open, or while its unsaved work waits to be
+/// recovered: Save asks before it replaces that.
+#[test]
+fn a_file_that_another_program_changed_is_not_replaced_unasked() -> Result<(), String> {
+    let dir = scratch_dir("changed_layout")?;
+    let host = || Some(Arc::new(ferroschem_engine::native_tool_host()) as Arc<_>);
+    let file = dir.join("inv.gds");
+    let mut ui = FerroSchemUi::new();
+    ui.set_layout_tool_host(host());
+    ui.new_layout();
+    draw(&mut ui)?;
+    ui.request_save();
+    let saved = |ui: &FerroSchemUi| ui.unsaved_layouts().is_empty();
+    pump_until(&mut ui, Some(file.clone()), saved)?;
+    draw(&mut ui)?;
+    let mut journal = RecoveryJournal::start(&dir.join("kept")).ok_or("no journal")?;
+    journal.finish(&mut ui);
+
+    let other = b"what the other program wrote";
+    fs::write(&file, other).map_err(|e| e.to_string())?;
+    let mut again = FerroSchemUi::new();
+    again.set_layout_tool_host(host());
+    let mut next = RecoveryJournal::start(&dir.join("kept")).ok_or("no journal")?;
+    let errors = next.settle_orphans(RecoveryAnswer::Recover, &mut again, &[]);
+    assert_eq!(errors, Vec::<String>::new());
+
+    for (n, ui) in [&mut ui, &mut again].into_iter().enumerate() {
+        let ctx = egui::Context::default();
+        let frame = |ui: &mut FerroSchemUi, events| {
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| ui.ui(ctx));
+        };
+        ui.request_save();
+        pump_until(ui, None, |_| true)?;
+        frame(ui, Vec::new());
+        let controls = &ui.last_layout.registered_controls;
+        assert!(controls.contains("modal.replace_file.replace"), "{n}");
+        // Enter picks another file.
+        let enter = egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(ui, vec![enter]);
+        let elsewhere = dir.join(format!("inv-{n}.gds"));
+        pump_until(ui, Some(elsewhere.clone()), saved)?;
+        assert!(elsewhere.is_file());
+        assert_eq!(fs::read(&file).map_err(|e| e.to_string())?, other);
+    }
+    let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}

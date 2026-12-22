@@ -93,7 +93,7 @@ impl FerroSchemUi {
 
     /// Ask about the next tab waiting to be closed, once no question is open.
     pub(crate) fn ask_next_tab_close(&mut self) {
-        while self.pending_tab_close.is_none() && !self.tab_close_queue.is_empty() {
+        while !self.question_open() && !self.tab_close_queue.is_empty() {
             let id = self.tab_close_queue.remove(0);
             if let Some(index) = self.find_tab_index_by_id(id) {
                 let _ = self.request_close_tab(index);
@@ -101,9 +101,15 @@ impl FerroSchemUi {
         }
     }
 
+    /// Whether a question about a file waits for its answer; nothing else gets the keys then.
+    pub(crate) const fn question_open(&self) -> bool {
+        self.pending_tab_close.is_some() || self.pending_replace.is_some()
+    }
+
     /// Cancel the question open now and every close still waiting after it.
     pub(crate) fn stop_closing_tabs(&mut self) {
         self.tab_close_queue.clear();
+        self.pending_replace = None;
         self.cancel_pending_tab_close();
     }
 }

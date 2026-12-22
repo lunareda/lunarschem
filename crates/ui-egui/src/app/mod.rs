@@ -64,6 +64,7 @@ use crate::digital::state::DigitalUiState;
 use crate::home::samples::{BuiltinSample, builtin_samples};
 use crate::home::thumbs::HomeUiState;
 use crate::inspector::symbol::{SymbolInspectorDrafts, sync_symbol_inspector_drafts};
+use crate::layout_checks::editing::PendingReplace;
 use crate::library::component_picker::ComponentPickerState;
 use crate::script::console::ScriptConsoleUiState;
 use crate::shell::auto_collapse::SideDocks;
@@ -288,6 +289,8 @@ pub struct FerroSchemUi {
     pub(crate) active_tab: usize,
     pub(crate) next_tab_id: u64,
     pub pending_tab_close: Option<PendingTabClose>,
+    /// Saving waits for the answer: another program changed the layout's file.
+    pub(crate) pending_replace: Option<PendingReplace>,
     /// Tabs with unsaved changes still to be asked about by a Close Others/All.
     pub(crate) tab_close_queue: Vec<u64>,
     /// Saves the host has not answered yet, by tab id.
@@ -487,6 +490,7 @@ impl FerroSchemUi {
             active_tab: 0,
             next_tab_id: 2,
             pending_tab_close: None,
+            pending_replace: None,
             tab_close_queue: Vec::new(),
             pending_saves: BTreeMap::new(),
             next_save_id: 1,

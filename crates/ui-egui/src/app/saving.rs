@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 use crate::app::FerroSchemUi;
 use crate::app::tabs::{PlatformRequest, TabSlot, file_name_from_path, infer_export_format};
 use crate::components::toast::Severity;
+use crate::layout_checks::editing::SaveTo;
 
 /// One edited subcircuit sheet to save to its own file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -135,7 +136,7 @@ impl FerroSchemUi {
     /// A layout tab in front is saved instead ([`crate::layout_checks::editing`]).
     pub fn request_save(&mut self) {
         if let Some(id) = self.front_layout() {
-            self.save_layout(id, false, false);
+            self.save_layout(id, false, SaveTo::Its);
             return;
         }
         self.save_tab(self.active_tab_id, false);
@@ -144,7 +145,7 @@ impl FerroSchemUi {
     /// Enqueue [`PlatformRequest::SaveFileAsDialog`] for the active tab.
     pub fn request_save_as(&mut self) {
         if let Some(id) = self.front_layout() {
-            self.save_layout(id, false, true);
+            self.save_layout(id, false, SaveTo::Picked);
             return;
         }
         self.save_tab_as(self.active_tab_id, false);
@@ -157,7 +158,7 @@ impl FerroSchemUi {
     /// file and each edited subcircuit sheet to its own.
     pub(crate) fn save_tab(&mut self, tab_id: u64, close: bool) {
         if self.file_tab(tab_id).is_some() {
-            self.save_layout(tab_id, close, false);
+            self.save_layout(tab_id, close, SaveTo::Its);
             return;
         }
         let Some((_, source_path)) = self.tab_document(tab_id) else {

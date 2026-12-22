@@ -845,6 +845,7 @@ impl FerroSchemUi {
             self.canvas_windows.clear();
             self.active_tab = target_active;
             self.pending_tab_close = None;
+            self.pending_replace = None;
             self.pending_saves.clear();
             self.reset_transient_state();
             self.inspector_draft_key = None;

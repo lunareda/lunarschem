@@ -15,7 +15,7 @@ use ferrolayout::{
 };
 use ferrolayout_engine::Editor;
 use ferrolayout_verify::{
-    LayoutSource, Pdk, ToolHost, VerifyError, find_pdk, load_layout, open_layout,
+    FileStamp, LayoutSource, Pdk, ToolHost, VerifyError, find_pdk, load_layout, open_layout,
 };
 use serde_json::{Value, json};
 
@@ -59,6 +59,8 @@ pub struct LoadedLayout {
     pub marker_rows: Vec<usize>,
     /// What was last saved to `path`, to tell whether another program changed the file since.
     saved: Option<edit::FileMark>,
+    /// `path` as it was when it was read, or written here.
+    on_disk: Option<FileStamp>,
 }
 
 impl LoadedLayout {
@@ -228,12 +230,17 @@ impl Session {
         let data = optional_str(params, "data_base64")?;
         self.keep_unsaved_layout(params)?;
         let mut kept = None;
+        let mut on_disk = None;
         let (layout, path, pdk): (Layout, Option<String>, Option<Pdk>) = match (path, data) {
             (Some(path), None) => {
                 let host = self.require_tool_host()?;
                 // The PDK is only a help for names and library cells here: a layout of another
                 // one still opens, and none at all is fine.
                 let choice = self.pdk_choice(params)?;
+                // Before reading, so that a change made meanwhile is noticed when saving.
+                on_disk = LayoutSource::find(host.as_ref(), path)
+                    .ok()
+                    .and_then(|source| host.stamp(&source.path));
                 let opened = match choice.name {
                     Some(name) => Err(Some(find_pdk(host.as_ref(), Some(name), choice.root)?)),
                     None => open_layout(host.as_ref(), path, choice).map_err(|_| None),
@@ -268,7 +275,12 @@ impl Session {
                 .and_then(|p| p.layer_properties),
         };
         let styles = self.read_styles(styles.as_deref())?;
-        self.install_layout(layout, styles, path, optional_str(params, "cell")?)?;
+        self.install_layout(
+            layout,
+            styles,
+            (path, on_disk),
+            optional_str(params, "cell")?,
+        )?;
         if let Some(l) = self.layout.as_mut() {
             l.data = kept;
             // A layout with few layers does not tell what it is drawn for. The rules of a PDK that
@@ -292,12 +304,13 @@ impl Session {
         Ok(parse_lyp(&String::from_utf8_lossy(&bytes)).map_err(VerifyError::from)?)
     }
 
-    /// Show `layout`; `cell` or its largest top cell becomes the default cell.
+    /// Show `layout`, read from the file `path` when that was as `on_disk`; `cell` or its largest top
+    /// cell becomes the default cell.
     pub(crate) fn install_layout(
         &mut self,
         mut layout: Layout,
         styles: Vec<LayerStyle>,
-        path: Option<String>,
+        (path, on_disk): (Option<String>, Option<FileStamp>),
         cell: Option<&str>,
     ) -> Result<(), EngineError> {
         layout.apply_layer_names(&styles);
@@ -338,6 +351,7 @@ impl Session {
             markers,
             marker_rows,
             saved,
+            on_disk,
         });
         Ok(())
     }

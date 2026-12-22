@@ -286,7 +286,7 @@ fn a_drawn_layout_is_checked_before_and_after_it_is_saved() -> Result<(), Engine
         .ok_or_else(|| missing("no layout"))?;
     let copy = l.to_gds("/d/layout.gds", Some(0))?;
     l.editor.execute("layout.shape.add", &drawn)?;
-    assert!(l.mark_saved(&copy.state, Some("/d/layout.gds".to_owned())));
+    assert!(l.mark_saved(&copy.state, Some("/d/layout.gds".to_owned()), None));
     assert!(l.is_modified(), "the second shape is in no file");
     l.editor.execute("layout.undo", &json!({}))?;
     assert!(!l.is_modified());

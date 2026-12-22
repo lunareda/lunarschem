@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The question asked before a tab with unsaved changes is closed.
+//! The questions asked before work could be lost: when a tab with unsaved changes is closed, and when
+//! a layout is saved over changes that another program made.
 
 use egui::{Context, Id, RichText};
 
@@ -7,6 +8,7 @@ use crate::app::FerroSchemUi;
 use crate::app::tabs::PendingTabClose;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::components::dialog::{Dialog, DialogButton, DialogOutcome};
+use crate::layout_checks::editing::SaveTo;
 use crate::style::theme::UiTheme;
 use crate::style::typography::{muted_caption, panel_title};
 
@@ -65,6 +67,53 @@ pub(crate) fn show_close_prompt(
         }
         None => return,
     }
+    ctx.request_repaint();
+}
+
+/// Draw the question while [`FerroSchemUi::pending_replace`] is set, and act on the answer. Enter picks
+/// another file, which loses nothing.
+pub(crate) fn show_replace_prompt(
+    ui_state: &mut FerroSchemUi,
+    ctx: &Context,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+) {
+    let Some(pending) = ui_state.pending_replace.clone() else {
+        return;
+    };
+    let enter = std::mem::take(&mut ui_state.dialog_enter);
+    let outcome = Dialog::new(
+        DialogButton::id("Save As...", "modal.replace_file.save_as"),
+        DialogButton::id("Cancel", "modal.replace_file.cancel"),
+    )
+    .danger(DialogButton::id(
+        "Replace File",
+        "modal.replace_file.replace",
+    ))
+    .enter(enter)
+    .show_modal(ctx, theme, Id::new("pending_replace_modal"), layout, |ui| {
+        ui.label(panel_title("File Changed", theme));
+        ui.separator();
+        let changed = format!(
+            "\"{}\" was changed by another program since you opened it.",
+            pending.title
+        );
+        ui.label(RichText::new(changed).strong());
+        ui.add_space(4.0);
+        ui.label(muted_caption(
+            "Replacing the file loses those changes.",
+            theme,
+        ));
+    });
+    let to = match outcome {
+        Some(DialogOutcome::Primary) => SaveTo::Picked,
+        Some(DialogOutcome::Extra) => SaveTo::Over,
+        // Closing several tabs stops here too.
+        Some(DialogOutcome::Cancel) => return ui_state.stop_closing_tabs(),
+        None => return,
+    };
+    ui_state.pending_replace = None;
+    ui_state.save_layout(pending.tab_id, pending.close, to);
     ctx.request_repaint();
 }
 

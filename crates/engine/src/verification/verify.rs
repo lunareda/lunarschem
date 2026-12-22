@@ -202,7 +202,8 @@ impl Session {
             }
             (_, kept) => {
                 self.keep_unsaved_layout(params)?;
-                self.install_layout(layout, styles, Some(source.path.clone()), kept.as_deref())?;
+                let file = (Some(source.path.clone()), to_check.on_disk);
+                self.install_layout(layout, styles, file, kept.as_deref())?;
                 let open = self.loaded_layout();
                 open.map(|l| l.top.clone()).unwrap_or_default()
             }

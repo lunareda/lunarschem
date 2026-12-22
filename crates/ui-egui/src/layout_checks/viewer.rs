@@ -18,6 +18,7 @@ use crate::components::button::UiButton;
 use crate::components::panel::{PanelFrame, PanelId, PanelView};
 use crate::components::select::Select;
 use crate::layout_checks::cross_probe::schematic_drawer;
+use crate::layout_checks::editing::SaveTo;
 use crate::layout_checks::open_layouts::LayoutOwner;
 use crate::style::icons::IconId;
 
@@ -426,7 +427,7 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
         ui_state.show_picked_in_schematic();
     }
     if save && let LayoutOwner::File(id) = ui_state.open_layouts.owner {
-        ui_state.save_layout(id, false, false);
+        ui_state.save_layout(id, false, SaveTo::Its);
     }
     if open {
         ui_state.request_open_layout();
