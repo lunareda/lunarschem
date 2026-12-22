@@ -32,6 +32,7 @@ editor (`ferrolayout-engine`) and the drawing tools (`ferrolayout-egui`).
    for outside tools; that now also finds the PDK folder set in Preferences for the checks.
 
 ## Consequences
-- Until FerroLayout has a tag with the editor, `Cargo.toml` patches it to the checkout beside this one.
+- Until FerroLayout has a tag with the editor, `Cargo.toml` pins it to a commit of its `main`. To work on
+  both at once, patch it to the checkout beside this one in `.cargo/config.toml`, and do not commit that.
 - In the browser, saving is a download. Closing the page with unsaved layouts asks first, but they are
   not kept in browser storage.

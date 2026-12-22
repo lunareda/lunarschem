@@ -34,7 +34,7 @@ the owner's decisions and hand checks.
 | G | Hand checks and QA pass, see below | Owner and agent | 2, plus fixes | Multi-platform pass 2026-12-19+ |
 | H | Going public, see below | Owner decides, agent prepares | 1 to 2 | On the owner's word |
 | I | In-app updates ([ADR 0036](./adr/0036-in-app-updates.md)): signed `latest.json`, update notice, Preferences > Updates, every installer kind; lab repo `lokesh31415/update-lab` | Agent, owner hand checks | 4 | Done (`b0b3ce2`); tried on every platform and installer kind |
-| J | Layout editing in FerroLayout and inside FerroSchem ([plan](https://github.com/ferro-eda/ferrolayout/blob/main/plan/editor-plan.md)) | Agent | - | Slices 1 to 5 of 7 done, on the branch `layout-editor` of both repositories. FerroSchem stays on `v0.1.1` until `v0.2.0` passes the gates in that plan |
+| J | Layout editing in FerroLayout and inside FerroSchem ([plan](https://github.com/ferro-eda/ferrolayout/blob/main/plan/editor-plan.md)) | Agent | - | Slices 1 to 5 of 7 done, on `main` of both repositories. FerroSchem stays on `v0.1.1` until `v0.2.0` passes the gates in that plan |
 
 Housekeeping, any time, each on the owner's word: close issue #2 after the owner's hand check (the
 feature is on `main`); delete the merged remote branches `feat/workspace`, `fix/ai-model-discovery`
