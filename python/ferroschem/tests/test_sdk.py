@@ -103,14 +103,15 @@ class PythonSdkTests(unittest.TestCase):
                 b.add_wire((100, 150), (100, 120))
 
             # Wait: check fundamental res pin coords cleanly via a direct Lua/netlist check!
+            # V1, R1, R2 plus one net label part per `lab` (VIN, VOUT, 0).
             insts = s.instances()
-            self.assertEqual(len(insts), 3)
+            self.assertEqual(len(insts), 6)
 
             lua_out = s.eval_lua(
                 'print("from_py"); return { n = #ferroschem.list_instances() }'
             )
             self.assertEqual(lua_out["stdout"], ["from_py"])
-            self.assertEqual(lua_out["result"]["n"], 3)
+            self.assertEqual(lua_out["result"]["n"], 6)
 
             svg = s.render("svg")["svg"]
             self.assertIn("<svg", svg)

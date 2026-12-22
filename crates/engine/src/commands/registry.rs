@@ -55,7 +55,7 @@ fn schematic_catalog() -> Vec<CommandMeta> {
                 "properties": {
                     "a": { "description": "Start point: [x, y], { x, y }, or a pin reference such as \"R1:2\" or { \"pin\": \"R1:2\" } (instance name, colon, pin name or 1-based pin number)" },
                     "b": { "description": "End point, in the same forms as `a`" },
-                    "lab": { "type": "string" },
+                    "lab": { "type": "string", "description": "Name the net: places the same net label part as the Net Label tool on the new wire (once per net); the wire itself carries no name" },
                     "props": { "type": "object" },
                     "snap": { "type": "boolean" },
                     "route": { "type": "string", "enum": ["auto", "direct", "manhattan_h", "manhattan_v"], "description": "auto (the default when an end is a pin reference) goes round parts and never joins another pin or wire. The others are drawn as asked: they join the pins they pass, and skip the stretch through a part that would short it" },
@@ -76,6 +76,20 @@ fn schematic_catalog() -> Vec<CommandMeta> {
                     "dx": { "type": "number" },
                     "dy": { "type": "number" },
                     "snap": { "type": "boolean" }
+                }
+            }),
+        },
+        CommandMeta {
+            id: "sch.wire.label",
+            label: "Add Net Label",
+            category: "edit",
+            mutates_document: true,
+            params_schema: json!({
+                "type": "object",
+                "required": ["index"],
+                "properties": {
+                    "index": { "type": "integer", "minimum": 0, "description": "The wire whose net to name" },
+                    "lab": { "type": "string", "description": "The net name. Left out: the label already on the net is selected, or one with the default name is placed for the user to rename" }
                 }
             }),
         },
@@ -2099,7 +2113,7 @@ impl Session {
             "sim.signals" | "sim.sample" | "sim.measure" | "sim.plot.render" | "sim.op.summary" => {
                 self.sim_dataset.is_some()
             }
-            "sch.wire.move" | "sch.wire.delete" => has_wires,
+            "sch.wire.move" | "sch.wire.delete" | "sch.wire.label" => has_wires,
             "sch.instance.move"
             | "sch.instance.rotate"
             | "sch.instance.flip"

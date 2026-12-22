@@ -140,7 +140,8 @@ fn lua_snippet_runs_mutates_netlists_and_undoes_in_one_step() -> Result<(), Stri
         .document
         .as_schematic()
         .ok_or("expected schematic")?;
-    assert_eq!(sch.instances.len(), 6);
+    // Six parts plus the net label parts for VIN and VOUT.
+    assert_eq!(sch.instances.len(), 8);
     assert_eq!(sch.wires.len(), 6);
     assert_eq!(app.script_console.log.len(), 1);
     assert!(!app.script_console.log[0].is_error);

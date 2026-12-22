@@ -776,6 +776,7 @@ impl Session {
             "sch.wire.add" => self.cmd_sch_wire_add(params),
             "sch.wire.move" => self.cmd_sch_wire_move(params),
             "sch.wire.delete" => self.cmd_sch_wire_delete(params),
+            "sch.wire.label" => self.cmd_sch_wire_label(params),
             "sch.instance.place" => self.cmd_sch_instance_place(params),
             "sch.instance.move" => self.cmd_sch_instance_move(params),
             "sch.instance.rotate" => self.cmd_sch_instance_rotate(params),

@@ -12,6 +12,17 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **One kind of net label (2026-12-22):** a scripted `add_wire(.., { lab = "X" })` only set
+  the wire's `lab`, which named the net but showed nothing like the label part the Net Label
+  tool places. `sch.wire.add` with `lab` (Lua, Python, Tcl `exec`, MCP, assistant) now places
+  that part, `devices/lab_pin.sym` with `lab=X`, through `sch.instance.place` exactly as the
+  tool's `commit_place` does (rot 0, no flip, next free `lN` name), in the same undo step, on
+  the middle of the longest new wire moved onto the grid. The wire itself no longer gets `lab`
+  (a second copy would go stale on rename; `props.lab` still sets it on purpose). A net that
+  already has the name (an earlier label, ground) gets no second label. New command
+  `sch.wire.label {index, lab?}` (`editing/wire_label.rs`) backs the wire menu's Add / Edit
+  Net Label: it selects the label already on the net, or places one, then focuses its name in
+  the Inspector. Netlists are unchanged. Next: none from this slice.
 - **AI Assistant: New chat and assistant questions (2026-12-22):** New chat only cleared the
   panel, so a coding assistant (OpenCode) kept its session, its memory of the old chat and
   the folder of the schematic open at start. `clear_assistant_chat` now restarts an open

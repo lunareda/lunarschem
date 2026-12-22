@@ -53,7 +53,8 @@ fn rpc_cli_maintains_session_recovers_from_parse_errors_and_shuts_down()
         .as_str()
         .ok_or("missing spice netlist")?;
     assert!(spice.contains("R1 VIN 0 1k"), "spice:\n{spice}");
-    assert_eq!(responses[5]["result"]["result"]["n"], json!(1));
+    // R1 plus the net label part each `lab` places (VIN, 0).
+    assert_eq!(responses[5]["result"]["result"]["n"], json!(3));
     assert_eq!(responses[6]["error"]["code"], json!(-32700));
     assert_eq!(responses[7]["result"]["ok"], json!(true));
     Ok(())

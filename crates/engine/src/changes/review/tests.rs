@@ -41,9 +41,10 @@ fn stage_list_approve_and_single_undo_round_trip() -> Result<(), EngineError> {
     assert_eq!(staged["staged"], json!(true));
     assert_eq!(staged["proposal"]["id"], json!(1));
     assert_eq!(staged["proposal"]["stale"], json!(false));
+    // The wire's `lab` adds a net label part, as the Net Label tool does.
     assert_eq!(
         staged["proposal"]["diff_summary"],
-        json!("+1 instance, +1 wire")
+        json!("+2 instances, +1 wire")
     );
     assert_eq!(s.execute("sch.wire.count", &Value::Null)?, json!(0));
     assert_eq!(s.document_revision(), doc_rev_before);
@@ -76,7 +77,7 @@ fn stage_list_approve_and_single_undo_round_trip() -> Result<(), EngineError> {
     assert_eq!(s.execute("sch.wire.count", &Value::Null)?, json!(1));
     assert_eq!(
         s.document.as_schematic().map(|d| d.instances.len()),
-        Some(1)
+        Some(2)
     );
     assert_eq!(s.history().len(), hist_len_before + 1);
 

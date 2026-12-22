@@ -144,9 +144,10 @@ fn openai_tool_loop_coalesces_mutating_calls_into_one_staged_proposal()
     // Review-before-apply is on by default: live schematic is untouched until approved!
     assert_eq!(engine.execute("sch.wire.count", &Value::Null)?, json!(0));
     assert_eq!(engine.proposals().len(), 1);
+    // The wire's `lab` places a net label part too, as the Net Label tool does.
     assert_eq!(
         engine.proposals().front().map(|p| p.diff.summary()),
-        Some("+1 instance, +1 wire".to_owned())
+        Some("+2 instances, +1 wire".to_owned())
     );
 
     // User approves proposal #1 -> applies both steps as 1 grouped undo step.
@@ -154,7 +155,7 @@ fn openai_tool_loop_coalesces_mutating_calls_into_one_staged_proposal()
     assert_eq!(engine.execute("sch.wire.count", &Value::Null)?, json!(1));
     assert_eq!(
         engine.document.as_schematic().map(|d| d.instances.len()),
-        Some(1)
+        Some(2)
     );
     engine.execute("edit.undo", &Value::Null)?;
     assert_eq!(engine.execute("sch.wire.count", &Value::Null)?, json!(0));

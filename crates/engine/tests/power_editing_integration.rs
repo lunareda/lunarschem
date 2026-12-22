@@ -52,7 +52,7 @@ fn clipboard_copy_cut_paste_duplicate_and_symbol_paste_work_cleanly() -> Result<
     )?;
     s.execute(
         "sch.wire.add",
-        &json!({ "a": [40.0, 10.0], "b": [80.0, 10.0], "lab": "VIN" }),
+        &json!({ "a": [40.0, 10.0], "b": [80.0, 10.0], "props": { "lab": "VIN" } }),
     )?;
     s.execute("sel.all", &Value::Null)?;
 

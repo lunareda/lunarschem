@@ -41,7 +41,9 @@ enum Entry {
     SelectParentInstance(usize),
     ProbeCurrentOrPower(usize),
     ProbeWireNet(usize),
-    EditWireLabel,
+    /// Select the net label on this wire's net, or place one (as the Net
+    /// Label tool does), then edit its name in the Inspector.
+    EditWireLabel(usize),
     SelectAll,
     Tool(&'static tools::Tool),
 }
@@ -128,7 +130,7 @@ fn build_entries(ui_state: &FerroSchemUi, target: CanvasMenuTarget) -> (Vec<Entr
         }
         CanvasMenuTarget::Wire(wire_idx) => {
             entries.push(Entry::Properties);
-            entries.push(Entry::EditWireLabel);
+            entries.push(Entry::EditWireLabel(wire_idx));
             if ui_state.connectivity.is_some() {
                 entries.push(Entry::ProbeWireNet(wire_idx));
             }
@@ -282,7 +284,7 @@ pub(crate) fn show_canvas_menu(
                     true,
                     "canvas_menu.probe_voltage".to_owned(),
                 ),
-                Entry::EditWireLabel => (
+                Entry::EditWireLabel(_) => (
                     "Add / Edit Net Label...".into(),
                     true,
                     "canvas_menu.edit_wire_label".to_owned(),
@@ -459,9 +461,18 @@ pub(crate) fn show_canvas_menu(
                     ui_state.probe_net(&net, false);
                 }
             }
-            Entry::EditWireLabel => {
-                ui_state.open_panel(PanelId::Inspector);
-                ui_state.focus_inspector_primary_prop = true;
+            Entry::EditWireLabel(wire_idx) => {
+                let res = ui_state
+                    .session
+                    .execute("sch.wire.label", &serde_json::json!({ "index": wire_idx }));
+                match res {
+                    Ok(_) => {
+                        ui_state.sync_from_revision();
+                        ui_state.open_panel(PanelId::Inspector);
+                        ui_state.focus_inspector_primary_prop = true;
+                    }
+                    Err(err) => ui_state.report_error(err.to_string()),
+                }
             }
             Entry::SelectAll => ui_state.execute_palette_command("sel.all"),
             Entry::Tool(tool) => tool_actions::run(ui_state, ctx, tool),

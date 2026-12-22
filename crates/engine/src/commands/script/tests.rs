@@ -31,7 +31,8 @@ fn lua_script_generates_divider_evaluates_inline_and_groups_single_undo() -> Res
     assert_eq!(res["lang"], "lua");
     assert_eq!(res["stdout"], json!(["building divider"]));
     assert_eq!(res["mutated"], true);
-    assert_eq!(res["result"]["count"], 2);
+    // Two resistors plus one net label part per named net (VIN, VOUT, 0).
+    assert_eq!(res["result"]["count"], 5);
     assert_eq!(s.history().len(), 2);
 
     let spice = s.execute("netlist.spice", &json!({}))?;
@@ -163,11 +164,11 @@ fn script_eval_blocks_config_sim_and_replays_sel_set_in_ai_proposals() -> Result
     let mut s = Session::new();
     s.execute(
         "sch.wire.add",
-        &json!({ "a": [0, 0], "b": [40, 0], "lab": "KEEP" }),
+        &json!({ "a": [0, 0], "b": [40, 0], "props": { "lab": "KEEP" } }),
     )?;
     s.execute(
         "sch.wire.add",
-        &json!({ "a": [0, 20], "b": [40, 20], "lab": "DROP" }),
+        &json!({ "a": [0, 20], "b": [40, 20], "props": { "lab": "DROP" } }),
     )?;
     // Pre-select wire 0 ("KEEP") before running AI script that deletes wire 1 ("DROP").
     s.execute("sel.set", &json!({ "wires": [0] }))?;

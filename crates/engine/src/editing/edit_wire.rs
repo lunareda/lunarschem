@@ -227,13 +227,17 @@ impl Session {
                 _ => WireRoute::Direct,
             };
 
-        let mut base_props = parse_props_object(params, "props")?.unwrap_or_default();
-        if let Some(lab_val) = params.get("lab").filter(|v| !v.is_null()) {
-            let lab = lab_val
-                .as_str()
-                .ok_or_else(|| EngineError::InvalidParams("`lab` must be a string".into()))?;
-            base_props.set("lab", lab);
-        }
+        let base_props = parse_props_object(params, "props")?.unwrap_or_default();
+        // `lab` names the net with a label part, as the Net Label tool does
+        // (see `wire_label`); it is not written on the wire.
+        let lab = match params.get("lab").filter(|v| !v.is_null()) {
+            Some(v) => Some(
+                v.as_str()
+                    .ok_or_else(|| EngineError::InvalidParams("`lab` must be a string".into()))?
+                    .to_owned(),
+            ),
+            None => None,
+        };
 
         let a = self.snap_point(raw_a, snap && !a_on_pin)?;
         let b = self.snap_point(raw_b, snap && !b_on_pin)?;
@@ -278,8 +282,13 @@ impl Session {
         }
         let wire_count = sch.wires.len();
 
-        let label = base_props
-            .get("lab")
+        if let Some(lab) = lab.as_deref() {
+            self.label_new_wires(&added, lab)?;
+        }
+        let label = lab
+            .as_deref()
+            .map(str::trim)
+            .or_else(|| base_props.get("lab"))
             .filter(|l| !l.trim().is_empty())
             .map_or_else(|| "Add wire".to_owned(), |l| format!("Add wire ({l})"));
         self.selection.clear();
