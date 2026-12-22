@@ -15,7 +15,8 @@ use std::collections::BTreeMap;
 
 use ferroschem_core::Document;
 use ferroschem_ui_egui::{
-    AppView, FerroSchemUi, NetlistExportFormat, OpenedHdlFile, SheetFile, file_name_from_path,
+    AppView, FerroSchemUi, NetlistExportFormat, OpenedHdlFile, RecentKind, SheetFile,
+    file_name_from_path,
 };
 
 /// Hard cap (16 MiB) on a single schematic/symbol file loaded in the browser,
@@ -99,6 +100,28 @@ pub fn validate_picked_utf8(file: &WebPickedFile) -> Result<String, String> {
     }
     String::from_utf8(file.bytes.clone())
         .map_err(|e| format!("file `{display_name}` is not valid UTF-8: {e}"))
+}
+
+/// Largest layout the browser reads; GDSII files run larger than schematics.
+pub const MAX_WEB_LAYOUT_BYTES: usize = 64 * 1024 * 1024;
+
+/// Why a layout or waveform file is too large to open, if it is.
+fn over_limit(file: &WebPickedFile) -> Option<String> {
+    let limit = if RecentKind::of(&file.name) == RecentKind::Layout {
+        MAX_WEB_LAYOUT_BYTES
+    } else {
+        MAX_WEB_FILE_BYTES
+    };
+    let size = file
+        .declared_size_bytes
+        .map_or(file.bytes.len() as u64, |n| n.max(file.bytes.len() as u64));
+    (size > limit as u64).then(|| {
+        format!(
+            "file `{}` exceeds {} MiB limit",
+            file.name,
+            limit / (1024 * 1024)
+        )
+    })
 }
 
 mod messages;
@@ -351,9 +374,14 @@ impl WebFileIoHost {
         self.dispatch_action(WebFileAction::OpenHdlDialog);
     }
 
-    /// Dispatch a browser binary file picker for a GDSII layout.
+    /// Dispatch a browser binary file picker for GDSII layouts.
     pub fn dispatch_open_layout_dialog(&self) {
         self.dispatch_action(WebFileAction::OpenLayoutDialog);
+    }
+
+    /// Dispatch a browser binary file picker for waveform files.
+    pub fn dispatch_open_waveforms_dialog(&self) {
+        self.dispatch_action(WebFileAction::OpenWaveformsDialog);
     }
 
     /// Dispatch a browser binary file picker for a component model file.
@@ -395,8 +423,17 @@ impl WebFileIoHost {
                 } => {
                     ui.deliver_raw_import_to(tab_id, &file_name, &bytes, append, None);
                 }
-                WebFileEvent::LayoutOpened { file } => {
-                    ui.open_layout_bytes(&file.name, &file.bytes);
+                WebFileEvent::LayoutsOpened { files } => {
+                    let files: Vec<(String, Vec<u8>)> = files
+                        .into_iter()
+                        .map(|file| (file.name, file.bytes))
+                        .collect();
+                    ui.open_picked_layout_bytes(&files);
+                }
+                WebFileEvent::WaveformsOpened { files } => {
+                    for file in files {
+                        ui.open_waveform_bytes(&file.name, &file.bytes);
+                    }
                 }
                 WebFileEvent::ModelOpened { file } => {
                     ui.deliver_model_file(&file.name, file.bytes);
@@ -557,6 +594,7 @@ impl WebFileIoHost {
                 | WebFileAction::OpenScriptDialog
                 | WebFileAction::OpenHdlDialog
                 | WebFileAction::OpenLayoutDialog
+                | WebFileAction::OpenWaveformsDialog
                 | WebFileAction::OpenModelDialog => {
                     self.channel.push_event(WebFileEvent::Error(
                         "browser file picker is only available on wasm32 targets".to_owned(),
@@ -582,6 +620,32 @@ impl WebFileIoHost {
             return;
         }
 
+        // Layouts and waveform files are not text and get tabs of their own, after the designs
+        // they may belong to.
+        let (files, results): (Vec<_>, Vec<_>) = files
+            .into_iter()
+            .partition(|file| RecentKind::of(&file.name).is_document());
+        if !files.is_empty() {
+            self.apply_opened_designs(ui, source, files);
+        }
+        for file in results {
+            if let Some(limit) = over_limit(&file) {
+                ui.report_error(limit);
+            } else if RecentKind::of(&file.name) == RecentKind::Layout {
+                ui.open_layout_bytes(&file.name, &file.bytes);
+            } else {
+                ui.open_waveform_bytes(&file.name, &file.bytes);
+            }
+        }
+    }
+
+    /// Open schematics in tabs, and register or open symbols.
+    fn apply_opened_designs(
+        &mut self,
+        ui: &mut FerroSchemUi,
+        source: WebOpenSource,
+        files: Vec<WebPickedFile>,
+    ) {
         // Validate every file before mutating tabs or symbol caches.
         let mut decoded_schematics: Vec<(String, String, Option<u32>)> = Vec::new();
         let mut decoded_symbols: Vec<(String, String, Option<u32>)> = Vec::new();

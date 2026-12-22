@@ -13,7 +13,7 @@ use ferroschem_ui_egui::{AppView, FerroSchemUi, HomeSection, ScriptLang, Severit
 use serde_json::json;
 
 use super::{open_workspace, refresh_workspace_files, save_setting};
-use crate::platform_io::{design_files, hdl_files, load_file_into_ui};
+use crate::platform_io::{design_files, hdl_files, load_file_into_ui, open_any_file};
 
 const IGNORE_LINES: &[&str] = &[
     "ferroschem.local.toml",
@@ -329,9 +329,9 @@ pub(crate) fn open_workspace_file(
         ferroschem_ui_egui::workspace::WorkspaceFileKind::Hdl => {
             hdl_files::open_picked(ui, &[target])
         }
-        ferroschem_ui_egui::workspace::WorkspaceFileKind::Layout => {
-            ui.open_layout_path(&target.to_string_lossy());
-            Ok(())
+        ferroschem_ui_egui::workspace::WorkspaceFileKind::Layout
+        | ferroschem_ui_egui::workspace::WorkspaceFileKind::Waveform => {
+            open_any_file(ui, &target, lib_dirs)
         }
         ferroschem_ui_egui::workspace::WorkspaceFileKind::Script => {
             let ext = target

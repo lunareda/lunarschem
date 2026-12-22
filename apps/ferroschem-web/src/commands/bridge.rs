@@ -624,6 +624,9 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
             PlatformRequest::OpenLayoutDialog => {
                 hosts.file.dispatch_open_layout_dialog();
             }
+            PlatformRequest::OpenWaveformsDialog => {
+                hosts.file.dispatch_open_waveforms_dialog();
+            }
             PlatformRequest::OpenModelFileDialog => {
                 hosts.file.dispatch_open_model_dialog();
             }
@@ -1560,8 +1563,8 @@ fn bridge_file_bytes(params: &Value, name: &str, cmd: &str) -> Result<Vec<u8>, S
         .map_err(|e| format!("`bytes_base64` of `{name}` is not valid base64: {e}"))
 }
 
-/// `open_layout { name, bytes_base64 }`: hand a `.gds` or `.gds.gz` layout to the Layout panel
-/// exactly as the browser's open dialog does, through [`WebFileEvent::LayoutOpened`].
+/// `open_layout { name, bytes_base64 }`: open a `.gds` or `.gds.gz` layout in its tab
+/// exactly as the browser's open dialog does, through [`WebFileEvent::LayoutsOpened`].
 fn apply_open_layout(
     ui: &mut FerroSchemUi,
     hosts: &mut WebHosts,
@@ -1574,9 +1577,12 @@ fn apply_open_layout(
         .filter(|n| !n.trim().is_empty())
         .ok_or_else(|| "missing string `name` for `open_layout`".to_owned())?;
     let bytes = bridge_file_bytes(params, name, "open_layout")?;
-    hosts.file.channel().push_event(WebFileEvent::LayoutOpened {
-        file: WebPickedFile::from_bytes(name, bytes, None),
-    });
+    hosts
+        .file
+        .channel()
+        .push_event(WebFileEvent::LayoutsOpened {
+            files: vec![WebPickedFile::from_bytes(name, bytes, None)],
+        });
     let _ = hosts.file.pump_events(ui);
     snapshot_json(ui, hosts, online)
 }

@@ -8,6 +8,7 @@
 use egui::{Context, CursorIcon, Rect, Response, Sense, Ui, Vec2};
 
 use crate::app::FerroSchemUi;
+use crate::app::file_tabs::FileTab;
 use crate::app::types::ShellLayoutSnapshot;
 use crate::components::panel::{PanelId, spec};
 use crate::style::icons::{IconId, paint_icon};
@@ -36,10 +37,17 @@ pub(crate) fn show_page_tabs(
     layout: &mut ShellLayoutSnapshot,
 ) {
     let pages = open_pages(ui_state);
-    if pages.is_empty() {
+    if pages.is_empty() && ui_state.file_tabs().is_empty() {
         return;
     }
     let shown = ui_state.active_panel_tab();
+    let front = ui_state.active_file_tab().map(FileTab::id);
+    let canvas_shown = shown.is_none() && front.is_none();
+    let files: Vec<(u64, IconId, String)> = ui_state
+        .file_tabs()
+        .iter()
+        .map(|tab| (tab.id(), tab.icon(), tab.name().to_owned()))
+        .collect();
     let strip = egui::TopBottomPanel::top("phone_page_tabs")
         // Held sideways, the strip is as short as the top bar.
         .exact_height(if SizeClass::sideways_ctx(ctx) {
@@ -66,13 +74,27 @@ pub(crate) fn show_page_tabs(
                             theme,
                             IconId::Grid,
                             "Canvas",
-                            shown.is_none(),
+                            canvas_shown,
                             false,
                             height,
                         );
                         layout.register_rect("phone.pages.canvas", canvas.tab.rect);
-                        if canvas.tab.clicked() && shown.is_some() {
+                        if canvas.tab.clicked() && !canvas_shown {
                             ui_state.show_document_view();
+                        }
+                        for (index, (id, icon, name)) in files.iter().enumerate() {
+                            let selected = front == Some(*id);
+                            let file = tab(ui, theme, *icon, name, selected, true, height);
+                            layout
+                                .register_rect(format!("phone.pages.file.{index}"), file.tab.rect);
+                            if selected {
+                                ui.scroll_to_rect(file.tab.rect, None);
+                            }
+                            if file.close.is_some_and(|close| close.clicked()) {
+                                ui_state.close_file_tab(*id);
+                            } else if file.tab.clicked() && !selected {
+                                ui_state.show_file_tab(*id);
+                            }
                         }
                         for id in pages {
                             page_tab(ui_state, ui, theme, layout, id, shown == Some(id), height);

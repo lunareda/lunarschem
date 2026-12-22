@@ -736,3 +736,33 @@ fn a_child_sheet_uses_the_workspace_symbol_over_a_built_in_of_the_same_name() ->
     let _ = fs::remove_dir_all(&dir);
     Ok(())
 }
+
+/// Several files picked or dropped together: each opens by what it is, and one that cannot be
+/// read is reported without keeping the others from opening.
+#[test]
+fn files_opened_together_each_get_their_tab() -> Result<(), String> {
+    let dir = scratch_dir("open_files")?;
+    let wave = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../crates/engine/tests/fixtures/digital/counter.vcd"
+    );
+    let write = |name: &str, bytes: &[u8]| -> Result<PathBuf, String> {
+        let path = dir.join(name);
+        fs::write(&path, bytes).map_err(|e| e.to_string())?;
+        Ok(path)
+    };
+    let paths = [
+        write("a.vcd", &fs::read(wave).map_err(|e| e.to_string())?)?,
+        write("broken.raw", b"nothing")?,
+        write("b.vcd", &fs::read(wave).map_err(|e| e.to_string())?)?,
+        write("inv.fsch", b"(ferroschem_sch (version 1))\n")?,
+    ];
+    let mut ui = FerroSchemUi::new();
+    open_files(&mut ui, &paths, &[]);
+    let names: Vec<&str> = ui.file_tabs().iter().map(|tab| tab.name()).collect();
+    assert_eq!(names, ["a.vcd", "b.vcd"]);
+    assert_eq!(ui.session.document_name.as_deref(), Some("inv.fsch"));
+    assert!(ui.last_error().is_some(), "the broken file is reported");
+    let _ = fs::remove_dir_all(&dir);
+    Ok(())
+}

@@ -38,11 +38,12 @@ impl std::fmt::Debug for LayoutData {
     }
 }
 
-/// The layout shown next to the schematic.
-#[derive(Debug)]
+/// The layout shown next to the schematic. A clone shares the shapes, so an app can keep several
+/// open and hand each session the one it works on.
+#[derive(Debug, Clone)]
 pub struct LoadedLayout {
-    pub layout: Layout,
-    pub hierarchy: Hierarchy,
+    pub layout: Arc<Layout>,
+    pub hierarchy: Arc<Hierarchy>,
     pub styles: Vec<LayerStyle>,
     /// The file it came from; `None` when it was handed over as data.
     pub path: Option<String>,
@@ -157,6 +158,18 @@ impl Session {
         self.layout.as_ref()
     }
 
+    /// Work on `layout` from now on, as handed over by an app that keeps several open.
+    pub fn show_layout(&mut self, layout: Option<LoadedLayout>) {
+        self.layout = layout;
+        self.layout_changed = false;
+    }
+
+    /// Whether a command loaded, closed or checked a layout since this was last asked, or since
+    /// [`Self::show_layout`].
+    pub fn take_layout_change(&mut self) -> bool {
+        std::mem::take(&mut self.layout_changed)
+    }
+
     pub(crate) fn require_tool_host(&self) -> Result<Arc<dyn ToolHost>, EngineError> {
         self.tool_host.clone().ok_or_else(|| {
             VerifyError::ToolMissing(
@@ -177,6 +190,7 @@ impl Session {
             "layout.render" => self.cmd_layout_render(params),
             "layout.close" => {
                 self.layout = None;
+                self.layout_changed = true;
                 self.bump_revision();
                 Ok(json!({ "ok": true }))
             }
@@ -260,9 +274,10 @@ impl Session {
             }
             _ => (Vec::new(), Vec::new()),
         };
+        self.layout_changed = true;
         self.layout = Some(LoadedLayout {
-            layout,
-            hierarchy,
+            layout: Arc::new(layout),
+            hierarchy: Arc::new(hierarchy),
             styles,
             path,
             data: None,

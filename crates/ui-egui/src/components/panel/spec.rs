@@ -531,6 +531,13 @@ pub const LAYOUT_CHECKS: PanelSpec = PanelSpec {
     placement_aliases: &[],
 };
 
+/// A waveform file's tab, which has no other place.
+pub const WAVEFORM_FILE: PanelSpec = PanelSpec {
+    allowed: &[PanelPlacement::FullTab],
+    pinnable: false,
+    ..WAVEFORMS
+};
+
 /// A read-only view of a `.gds` or `.mag` layout, with the DRC markers on it.
 pub const LAYOUT: PanelSpec = PanelSpec {
     id: PanelId::Layout,

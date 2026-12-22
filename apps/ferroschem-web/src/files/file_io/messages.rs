@@ -44,8 +44,10 @@ pub enum WebFileAction {
     OpenScriptDialog,
     /// A Verilog or VHDL file for the Digital panel.
     OpenHdlDialog,
-    /// A GDSII layout for the Layout panel.
+    /// GDSII layouts, each for a tab of its own.
     OpenLayoutDialog,
+    /// Waveform files, each for a tab of its own.
+    OpenWaveformsDialog,
     /// A component model file (text or zip) to import.
     OpenModelDialog,
     DownloadBytes {
@@ -74,8 +76,11 @@ pub enum WebFileEvent {
     HdlOpened {
         file: WebPickedFile,
     },
-    LayoutOpened {
-        file: WebPickedFile,
+    LayoutsOpened {
+        files: Vec<WebPickedFile>,
+    },
+    WaveformsOpened {
+        files: Vec<WebPickedFile>,
     },
     ModelOpened {
         file: WebPickedFile,

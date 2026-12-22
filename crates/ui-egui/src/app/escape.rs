@@ -122,7 +122,7 @@ impl FerroSchemUi {
     fn escape_context(&self, ctx: &egui::Context) -> EscapeContext {
         let workspace = self.view == AppView::Workspace;
         let has_schematic = self.session.document.as_schematic().is_some();
-        let full_tab = workspace && self.active_panel_tab().is_some();
+        let full_tab = workspace && self.document_covered();
         let canvas = workspace && !full_tab;
         let expanded = |id| {
             workspace
@@ -156,7 +156,10 @@ impl FerroSchemUi {
             canvas_work: canvas && self.has_canvas_work(),
             tool_active: canvas && self.active_tool != ActiveTool::Select,
             layout_work: workspace
-                && (self.active_panel_tab() == Some(PanelId::Layout)
+                && (self
+                    .active_file_tab()
+                    .is_some_and(|tab| tab.layout().is_some())
+                    || self.active_panel_tab() == Some(PanelId::Layout)
                     || self.panels.is_expanded(PanelId::Layout, has_schematic))
                 && self.layout_checks.view.has_escape_work(),
             front_floating: self

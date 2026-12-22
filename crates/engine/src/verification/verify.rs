@@ -317,6 +317,7 @@ impl Session {
         }
         l.markers = out;
         l.marker_rows = rows;
+        self.layout_changed = true;
         self.bump_revision();
         boxes
     }

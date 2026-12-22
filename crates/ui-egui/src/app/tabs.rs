@@ -224,9 +224,14 @@ pub enum PlatformRequest {
     },
     /// Stop a check started with [`Self::RunLayoutCheck`].
     CancelLayoutCheck { run_id: u64 },
-    /// Prompt for a `.gds` or `.mag` layout to open in the Layout panel. The host answers with
-    /// [`FerroSchemUi::open_layout_path`] (desktop) or [`FerroSchemUi::open_layout_bytes`] (web).
+    /// Prompt for `.gds` or `.mag` layouts, each to open in a tab of its own. The host answers
+    /// with [`FerroSchemUi::open_picked_layouts`] (desktop) or
+    /// [`FerroSchemUi::open_picked_layout_bytes`] (web).
     OpenLayoutDialog,
+    /// Prompt for waveform files (`.raw`, VCD or FST), each to open in a tab of its own. The host
+    /// answers with [`FerroSchemUi::open_waveform_file`] (desktop) or
+    /// [`FerroSchemUi::open_waveform_bytes`] (web).
+    OpenWaveformsDialog,
     /// Prompt for a component model file (text or zip) to import. The host answers
     /// with [`FerroSchemUi::deliver_model_file`].
     OpenModelFileDialog,
@@ -825,6 +830,7 @@ impl FerroSchemUi {
             let _ = self.swap_active_tab(active);
             self.waveform_ui.apply_sidebar_default(self.waveform_mode());
             self.close_all_pinned();
+            self.close_all_file_tabs();
             self.tabs = new_slots;
             self.canvas_windows.clear();
             self.active_tab = target_active;

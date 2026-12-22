@@ -41,7 +41,12 @@ pub(crate) trait FileDialogProvider {
         format: NetlistExportFormat,
         suggested_name: &str,
     ) -> Option<PathBuf>;
+    /// Results to load into a schematic's tab or overlay.
     fn pick_open_raw(&self) -> Option<PathBuf>;
+    /// Waveform files, each for a tab of its own.
+    fn pick_open_waveforms(&self) -> Vec<PathBuf> {
+        self.pick_open_raw().into_iter().collect()
+    }
     fn pick_save_raw(&self, suggested_name: &str) -> Option<PathBuf>;
     fn pick_save_plot(&self, suggested_name: &str, mime: &str) -> Option<PathBuf>;
     fn pick_open_script_file(&self) -> Option<PathBuf>;
@@ -54,9 +59,9 @@ pub(crate) trait FileDialogProvider {
     fn pick_save_hdl(&self, _suggested_name: &str) -> Option<PathBuf> {
         None
     }
-    /// A `.gds` or `.mag` layout for the Layout panel.
-    fn pick_open_layout(&self) -> Option<PathBuf> {
-        None
+    /// `.gds` or `.mag` layouts, each for a tab of its own.
+    fn pick_open_layouts(&self) -> Vec<PathBuf> {
+        Vec::new()
     }
     /// A component model file (text or zip) to import.
     fn pick_open_model_file(&self) -> Option<PathBuf> {
@@ -100,9 +105,9 @@ pub(crate) trait FileDialogProvider {
     ) -> Option<PathBuf> {
         self.pick_export_netlist(format, suggested_name)
     }
-    /// Open layout starting in `default_dir` when set.
-    fn pick_open_layout_in(&self, _default_dir: Option<&Path>) -> Option<PathBuf> {
-        self.pick_open_layout()
+    /// Open layouts starting in `default_dir` when set.
+    fn pick_open_layouts_in(&self, _default_dir: Option<&Path>) -> Vec<PathBuf> {
+        self.pick_open_layouts()
     }
     /// Open HDL files starting in `default_dir` when set.
     fn pick_open_hdl_files_in(&self, _default_dir: Option<&Path>) -> Vec<PathBuf> {
@@ -143,6 +148,15 @@ impl<F: std::future::Future<Output = Option<Vec<rfd::FileHandle>>>> AwaitPaths f
             .map(|h| h.path().to_path_buf())
             .collect()
     }
+}
+
+fn waveform_dialog(title: &str) -> rfd::AsyncFileDialog {
+    rfd::AsyncFileDialog::new()
+        .set_title(title)
+        .add_filter("Waveforms (.raw, .vcd, .fst)", &["raw", "vcd", "fst"])
+        .add_filter("SPICE Raw Waveforms", &["raw"])
+        .add_filter("Value Change Dump", &["vcd"])
+        .add_filter("Fast Signal Trace", &["fst"])
 }
 
 fn with_dir(dialog: rfd::AsyncFileDialog, dir: Option<&Path>) -> rfd::AsyncFileDialog {
@@ -250,14 +264,13 @@ impl FileDialogProvider for NativeFileDialogs {
     }
 
     fn pick_open_raw(&self) -> Option<PathBuf> {
-        rfd::AsyncFileDialog::new()
-            .set_title("Import Waveforms")
-            .add_filter("Waveforms (.raw, .vcd, .fst)", &["raw", "vcd", "fst"])
-            .add_filter("SPICE Raw Waveforms", &["raw"])
-            .add_filter("Value Change Dump", &["vcd"])
-            .add_filter("Fast Signal Trace", &["fst"])
-            .pick_file()
-            .await_path()
+        waveform_dialog("Import Waveforms").pick_file().await_path()
+    }
+
+    fn pick_open_waveforms(&self) -> Vec<PathBuf> {
+        waveform_dialog("Open Waveform Files")
+            .pick_files()
+            .await_paths()
     }
 
     fn pick_save_raw(&self, suggested_name: &str) -> Option<PathBuf> {
@@ -323,19 +336,19 @@ impl FileDialogProvider for NativeFileDialogs {
             .await_path()
     }
 
-    fn pick_open_layout(&self) -> Option<PathBuf> {
-        self.pick_open_layout_in(None)
+    fn pick_open_layouts(&self) -> Vec<PathBuf> {
+        self.pick_open_layouts_in(None)
     }
 
-    fn pick_open_layout_in(&self, default_dir: Option<&Path>) -> Option<PathBuf> {
+    fn pick_open_layouts_in(&self, default_dir: Option<&Path>) -> Vec<PathBuf> {
         with_dir(
             rfd::AsyncFileDialog::new()
-                .set_title("Open Layout")
+                .set_title("Open Layouts")
                 .add_filter("Layouts", &["gds", "gds2", "gdsii", "gz", "mag"]),
             default_dir,
         )
-        .pick_file()
-        .await_path()
+        .pick_files()
+        .await_paths()
     }
 
     fn pick_open_model_file(&self) -> Option<PathBuf> {
@@ -618,13 +631,8 @@ pub(crate) fn process_platform_requests_with_env(
             PlatformRequest::OpenRecent { id } => {
                 let candidate = Path::new(&id);
                 let kind = RecentKind::of(&id);
-                if candidate.is_file() && kind == RecentKind::Layout {
-                    ui.open_layout_path(&id);
-                    Ok(())
-                } else if candidate.is_file() && kind == RecentKind::Waveform {
-                    ui.show_document_view();
-                    let tab = ui.active_tab_id();
-                    load_wave_file(ui, tab, candidate, false)
+                if candidate.is_file() && !kind.is_document() {
+                    open_any_file(ui, candidate, lib_dirs)
                 } else if candidate.is_file() {
                     load_file_into_ui(ui, candidate, lib_dirs, true)
                 } else if let Some(index) = ui.find_open_recent(&id) {
@@ -866,9 +874,18 @@ pub(crate) fn process_platform_requests_with_env(
             }
             PlatformRequest::OpenLayoutDialog => {
                 let dir = workspace_default_dir(ui, false);
-                if let Some(path) = dialogs.pick_open_layout_in(dir.as_deref()) {
-                    ui.open_layout_path(&path.to_string_lossy());
+                let paths: Vec<String> = dialogs
+                    .pick_open_layouts_in(dir.as_deref())
+                    .iter()
+                    .map(|path| path.to_string_lossy().into_owned())
+                    .collect();
+                if !paths.is_empty() {
+                    ui.open_picked_layouts(&paths);
                 }
+                Ok(())
+            }
+            PlatformRequest::OpenWaveformsDialog => {
+                open_files(ui, &dialogs.pick_open_waveforms(), lib_dirs);
                 Ok(())
             }
             PlatformRequest::OpenModelFileDialog => match dialogs.pick_open_model_file() {
@@ -1161,6 +1178,46 @@ mod tests;
 
 /// Load a waveform file into tab `tab_id` and list it under the Start page's recent files.
 /// VCD and FST files are read whole by `wave.load`; `.raw` files are streamed.
+/// Open `path` by what it is: a layout or a waveform file in a tab of its own, anything else as
+/// a design.
+pub(crate) fn open_any_file(
+    ui: &mut FerroSchemUi,
+    path: &Path,
+    lib_dirs: &[PathBuf],
+) -> Result<(), String> {
+    let shown = path.to_string_lossy();
+    match RecentKind::of(&shown) {
+        RecentKind::Layout => {
+            ui.open_layout_path(&shown);
+            Ok(())
+        }
+        RecentKind::Waveform => {
+            let name = file_name_from_path(&shown);
+            ui.open_waveform_file(name, Some(&shown), |ui, tab| {
+                load_wave_file(ui, tab, path, false)
+            })
+        }
+        RecentKind::Schematic | RecentKind::Symbol => load_file_into_ui(ui, path, lib_dirs, true),
+    }
+}
+
+/// Open several files, designs first, so that a layout finds the schematic it belongs to. One that
+/// fails does not keep the others from opening.
+pub(crate) fn open_files(ui: &mut FerroSchemUi, paths: &[PathBuf], lib_dirs: &[PathBuf]) {
+    let (designs, results): (Vec<&PathBuf>, Vec<&PathBuf>) = paths
+        .iter()
+        .partition(|path| RecentKind::of(&path.to_string_lossy()).is_document());
+    let mut failed = Vec::new();
+    for path in designs.into_iter().chain(results) {
+        if let Err(e) = open_any_file(ui, path, lib_dirs) {
+            failed.push(e);
+        }
+    }
+    for error in failed {
+        ui.report_error(error);
+    }
+}
+
 fn load_wave_file(
     ui: &mut FerroSchemUi,
     tab_id: u64,

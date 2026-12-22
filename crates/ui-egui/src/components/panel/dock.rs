@@ -223,12 +223,13 @@ pub fn show_dock<C>(
     })
 }
 
-/// Draw a panel as the whole view below the top bar.
+/// Draw a panel as the whole view below the top bar, named `title` if it shows one file.
 pub fn show_full_panel<C>(
     cx: &mut C,
     ctx: &egui::Context,
     theme: &UiTheme,
     tab: &DockTab<C>,
+    title: Option<&InstanceTitle>,
     layout: &mut ShellLayoutSnapshot,
 ) -> DockOutput {
     let mut event = None;
@@ -241,7 +242,7 @@ pub fn show_full_panel<C>(
                 collapse: false,
                 close: true,
                 placement: PanelPlacement::FullTab,
-                instance: None,
+                instance: title,
             };
             event = show_content(cx, &mut ui, theme, tab, layout, parts).map(|e| (tab.spec.id, e));
         })
@@ -269,6 +270,7 @@ pub fn show_page_panel<C>(
     ctx: &egui::Context,
     theme: &UiTheme,
     tab: &DockTab<C>,
+    title: Option<&InstanceTitle>,
     layout: &mut ShellLayoutSnapshot,
 ) -> PageOutput {
     let spec = tab.spec;
@@ -282,7 +284,7 @@ pub fn show_page_panel<C>(
             let header = page_header(
                 &mut ui,
                 theme,
-                spec.short_title,
+                title.map_or(spec.short_title, |title| &title.text),
                 Some(spec.icon),
                 |ui, room| {
                     if spec.closable {

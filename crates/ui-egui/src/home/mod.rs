@@ -539,14 +539,14 @@ fn show_home_start_content(
         (
             IconId::FerroLayout,
             "FerroLayout",
-            "Open a .gds or Magic .mag chip layout",
+            "Open .gds or Magic .mag chip layouts",
             "home.open_layout",
             4,
         ),
         (
             IconId::FerroWave,
             "FerroWave",
-            "Open a .raw, .vcd or .fst results file",
+            "Open .raw, .vcd or .fst results files",
             "home.open_waveforms",
             5,
         ),
@@ -619,10 +619,7 @@ fn show_home_start_content(
             ui_state.request_open_workspace();
         }
         Some(4) => ui_state.request_open_layout(),
-        Some(5) => {
-            ui_state.show_document_view();
-            ui_state.request_import_raw();
-        }
+        Some(5) => ui_state.request_open_waveforms(),
         _ => {}
     }
 

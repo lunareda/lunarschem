@@ -21,7 +21,7 @@ use crate::shell::canvas_windows_ui::show_canvas_windows;
 use crate::shell::close_prompt::show_close_prompt;
 use crate::shell::command_palette::show_command_palette;
 use crate::shell::empty_hint::show_empty_canvas_hint;
-use crate::shell::panels_ui::{restack_floating, show_docks, show_floating, show_panel_tab};
+use crate::shell::panels_ui::{restack_floating, show_covering_tab, show_docks, show_floating};
 use crate::shell::phone::{is_phone, show_phone_dock, show_phone_overlays};
 use crate::shell::phone_pages::show_page_tabs;
 use crate::shell::pinned_ui::show_pinned;
@@ -255,6 +255,7 @@ impl FerroSchemUi {
         self.begin_layout_frame(ctx);
         self.run_native_commands(ctx);
         self.settle_document_panels();
+        self.settle_layouts();
         self.sync_workspace_tab();
         self.sync_from_revision();
         self.sync_compact_helpers();
@@ -350,13 +351,19 @@ impl FerroSchemUi {
         if phone {
             show_page_tabs(self, ctx, theme, layout);
         }
-        if let Some(id) = self.active_panel_tab() {
+        if self.document_covered() {
             // Overlays drawn over the tab are kept inside the space below the top bar.
-            let bounds = show_panel_tab(self, ctx, theme, id, layout);
+            let bounds = show_covering_tab(self, ctx, theme, layout);
             show_floating(self, ctx, theme, PanelId::ScriptConsole, bounds, layout);
             show_floating(self, ctx, theme, PanelId::Digital, bounds, layout);
             show_floating(self, ctx, theme, PanelId::LayoutChecks, bounds, layout);
-            show_floating(self, ctx, theme, PanelId::Layout, bounds, layout);
+            // Not over the layout's own tab, which shows the same view.
+            if self
+                .active_file_tab()
+                .is_none_or(|tab| tab.layout().is_none())
+            {
+                show_floating(self, ctx, theme, PanelId::Layout, bounds, layout);
+            }
             show_pinned(self, ctx, theme, bounds, layout);
             restack_floating(self, ctx);
             show_command_palette(self, ctx, theme, bounds, layout);

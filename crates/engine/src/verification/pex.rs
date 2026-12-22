@@ -206,6 +206,17 @@ impl Session {
 }
 
 impl Session {
+    /// The last extraction run here, or handed over.
+    #[must_use]
+    pub const fn last_extraction(&self) -> Option<&PexReport> {
+        self.last_pex.as_ref()
+    }
+
+    /// Use an extraction that ran in another session, for a testbench in a tab of its own.
+    pub fn use_extraction(&mut self, report: PexReport) {
+        self.last_pex = Some(report);
+    }
+
     /// The open testbench twice, as it is and with the last extraction in place of its cell, for an
     /// app that runs the two simulations itself and overlays them as the runs `schematic` and
     /// `layout`.

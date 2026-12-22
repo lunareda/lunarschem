@@ -187,6 +187,7 @@ pub struct Session {
     /// Files and tools for `layout.*` and `verify.*`.
     tool_host: Option<Arc<dyn ferroschem_verify::ToolHost>>,
     layout: Option<LoadedLayout>,
+    layout_changed: bool,
     verify_log: Option<String>,
     layout_netlist: Option<String>,
     /// The last extraction, for `verify.pex.decks`.
@@ -271,6 +272,7 @@ impl Default for Session {
             workspace: None,
             tool_host: None,
             layout: None,
+            layout_changed: false,
             verify_log: None,
             layout_netlist: None,
             last_pex: None,

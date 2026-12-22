@@ -164,8 +164,11 @@ impl<P: FileDialogProvider + Send + Sync + 'static> FileDialogProvider for Defer
         let name = suggested_name.to_owned();
         self.one(move |p| p.pick_save_hdl(&name))
     }
-    fn pick_open_layout(&self) -> Option<PathBuf> {
-        self.one(|p| p.pick_open_layout())
+    fn pick_open_waveforms(&self) -> Vec<PathBuf> {
+        self.run(|p| p.pick_open_waveforms())
+    }
+    fn pick_open_layouts(&self) -> Vec<PathBuf> {
+        self.run(|p| p.pick_open_layouts())
     }
     fn pick_open_model_file(&self) -> Option<PathBuf> {
         self.one(|p| p.pick_open_model_file())
@@ -206,9 +209,9 @@ impl<P: FileDialogProvider + Send + Sync + 'static> FileDialogProvider for Defer
         let (name, dir) = (suggested_name.to_owned(), owned(default_dir));
         self.one(move |p| p.pick_export_netlist_in(format, &name, dir.as_deref()))
     }
-    fn pick_open_layout_in(&self, default_dir: Option<&Path>) -> Option<PathBuf> {
+    fn pick_open_layouts_in(&self, default_dir: Option<&Path>) -> Vec<PathBuf> {
         let dir = owned(default_dir);
-        self.one(move |p| p.pick_open_layout_in(dir.as_deref()))
+        self.run(move |p| p.pick_open_layouts_in(dir.as_deref()))
     }
     fn pick_open_hdl_files_in(&self, default_dir: Option<&Path>) -> Vec<PathBuf> {
         let dir = owned(default_dir);

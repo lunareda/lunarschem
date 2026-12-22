@@ -12,6 +12,7 @@ use std::mem;
 use egui::{Id, Pos2, Vec2};
 
 use crate::app::FerroSchemUi;
+use crate::app::file_tabs::FileTabKind;
 use crate::app::types::{NetlistPreviewState, WaveformViewMode};
 use crate::components::panel::{
     FloatingId, InstanceTitle, PanelId, PanelInstance, PanelPlacement, PanelState, WindowGeometry,
@@ -121,6 +122,13 @@ pub(crate) struct Loan {
     home: u64,
     /// The document's own view state, held while the panel's is in its place.
     view: Option<(u64, PinnedView)>,
+}
+
+impl Loan {
+    /// Something other than a document is in the live fields; `home` is the active one.
+    pub(crate) const fn of_document(home: u64) -> Self {
+        Self { home, view: None }
+    }
 }
 
 impl FerroSchemUi {
@@ -442,6 +450,11 @@ impl FerroSchemUi {
     /// The axis dialog that Enter and Esc act on in the main window: that of
     /// the viewer nearest the front.
     pub(crate) fn front_axis_dialog(&self) -> Option<FloatingId> {
+        if let Some(FileTabKind::Waveforms(wave)) = self.active_file_tab().map(|tab| &tab.kind)
+            && wave.waveform_ui.axis_dialog.is_some()
+        {
+            return Some(FloatingId::Main(PanelId::Waveforms));
+        }
         self.panels.stacking().rev().find(|&id| match id {
             FloatingId::Main(id) => {
                 id == PanelId::Waveforms
@@ -483,6 +496,10 @@ impl FerroSchemUi {
     /// pinned panel is being drawn.
     pub(crate) fn viewer_mut(&mut self, owner: FloatingId) -> Option<&mut WaveformUiState> {
         match owner {
+            // A waveform file in front is drawn as the main viewer.
+            FloatingId::Main(PanelId::Waveforms) if self.front_wave_mut().is_some() => {
+                self.front_wave_mut().map(|wave| &mut wave.waveform_ui)
+            }
             FloatingId::Main(PanelId::Waveforms) => Some(&mut self.waveform_ui),
             FloatingId::Main(_) => None,
             FloatingId::Pinned(key) => {

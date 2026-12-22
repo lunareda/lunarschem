@@ -31,11 +31,13 @@ use eframe::egui;
 use env_probe::{DesktopEnvProbeHost, DesktopProbeConfig};
 use ferroschem_mcp::{ControlServer, default_session_file};
 use ferroschem_sim::NativeNgspiceBackend;
-use ferroschem_ui_egui::{AppView, FerroSchemUi, NativeLibraryProvider, RecoveryAnswer};
+use ferroschem_ui_egui::{
+    AppView, FerroSchemUi, NativeLibraryProvider, RecentKind, RecoveryAnswer,
+};
 use platform_io::deferred_dialogs::DeferredDialogs;
 use platform_io::recovery::RecoveryJournal;
 use platform_io::{
-    NativeFileDialogs, autoload_referenced_symbols, load_file_into_ui,
+    NativeFileDialogs, autoload_referenced_symbols, load_file_into_ui, open_any_file, open_files,
     process_platform_requests_with_env,
 };
 use prefs::{DesktopPreferences, default_prefs_path};
@@ -126,7 +128,7 @@ fn parse_cli_args(args: &[String]) -> Result<DesktopCliArgs, String> {
 
 fn print_usage() {
     println!(
-        "usage:\n  ferroschem-desktop [<file.sch|.sym|.fsch|.fsym> | <folder>] [--workspace <dir>] [--lib <dir>]... [--home] [--no-control] [--control-session <path>]"
+        "usage:\n  ferroschem-desktop [<file.sch|.sym|.fsch|.fsym|.gds|.mag|.raw|.vcd|.fst> | <folder>] [--workspace <dir>] [--lib <dir>]... [--home] [--no-control] [--control-session <path>]"
     );
 }
 
@@ -263,7 +265,12 @@ impl DesktopApp {
         }
         // After the workspace and the files it reopens, so that the file asked for is in front.
         if let Some(path) = args.file.as_deref() {
-            match load_file_into_ui(&mut ui, path, &args.lib_dirs, args.workspace.is_some()) {
+            let opened = if RecentKind::of(&path.to_string_lossy()).is_document() {
+                load_file_into_ui(&mut ui, path, &args.lib_dirs, args.workspace.is_some())
+            } else {
+                open_any_file(&mut ui, path, &args.lib_dirs)
+            };
+            match opened {
                 Ok(()) => ui.view = AppView::Workspace,
                 Err(err) => ui.report_error(err),
             }
@@ -485,38 +492,11 @@ impl DesktopApp {
 
     fn handle_dropped_files(&mut self, ctx: &egui::Context) {
         let dropped = ctx.input(|i| i.raw.dropped_files.clone());
-        let Some(first) = dropped.into_iter().next() else {
-            return;
-        };
-
-        if let Some(path) = first.path {
-            if let Err(err) = load_file_into_ui(&mut self.ui, &path, &self.lib_dirs, true) {
-                self.ui.report_error(err);
-            }
+        if dropped.is_empty() {
             return;
         }
-        if let Some(bytes) = first.bytes {
-            match std::str::from_utf8(&bytes) {
-                Ok(text) => {
-                    let name = if first.name.is_empty() {
-                        "dropped.sch".to_owned()
-                    } else {
-                        first.name
-                    };
-                    match self.ui.open_document(&name, text, None) {
-                        Ok(_) => {
-                            self.ui.view = AppView::Workspace;
-                            self.ui.fit_to_view();
-                        }
-                        Err(err) => self.ui.report_error(err),
-                    }
-                }
-                Err(err) => {
-                    self.ui
-                        .report_error(format!("dropped file is not UTF-8: {err}"));
-                }
-            }
-        }
+        let paths: Vec<PathBuf> = dropped.into_iter().filter_map(|file| file.path).collect();
+        open_files(&mut self.ui, &paths, &self.lib_dirs);
     }
 }
 

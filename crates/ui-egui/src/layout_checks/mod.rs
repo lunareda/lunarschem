@@ -3,7 +3,9 @@
 //! panel, a read-only view of the layout with the DRC markers on it.
 
 pub mod actions;
+pub(crate) mod open_layouts;
 mod overlay;
 pub mod panel;
+mod results;
 pub mod state;
 pub mod viewer;

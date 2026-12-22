@@ -1,25 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Content of the Layout Checks panel: one page each for DRC, LVS and extraction, with the
-//! settings, Run and Stop, and what the last run found.
-//!
-//! A result is only ever called clean or matching when the tool said so and checked everything.
-//! A run that stopped, ran out of time or left something out says that it did not finish.
+//! settings, Run and Stop. What the last run found is drawn by `results`.
 
 use egui::{Color32, DragValue, Key, RichText, ScrollArea, TextEdit, Ui};
 
 use crate::app::FerroSchemUi;
-use crate::app::tabs::file_name_from_path;
 use crate::components::button::{ButtonVariant, UiButton};
-use crate::components::code_view::CodeView;
 use crate::components::panel::{PanelFrame, PanelView};
 use crate::components::segmented::{Segment, Segmented};
+use crate::components::select::Select;
 use crate::components::text_access::AcceptSetValue;
 use crate::layout_checks::actions::CHECKS_NEED_BRIDGE;
+use crate::layout_checks::open_layouts::LayoutOwner;
+use crate::layout_checks::results::{drc_results, log_section, lvs_results, pex_results};
 use crate::layout_checks::state::{
-    CheckFailure, CheckPage, CheckStatus, DrcTool, LayoutChecksState, LvsTool, Verdict,
+    CheckFailure, CheckPage, CheckStatus, DrcTool, LayoutChecksState, LvsResult, LvsTool, Verdict,
 };
 use crate::style::icons::IconId;
-use crate::style::text_roles::small_mono_font_id;
 use crate::style::theme::UiTheme;
 
 pub(crate) const VIEW: PanelView<FerroSchemUi> = PanelView {
@@ -45,20 +42,65 @@ fn caption(ui_state: &FerroSchemUi) -> String {
 
 /// What the user pressed this frame, done after drawing.
 #[derive(Default)]
-struct Pressed {
-    open_layout: bool,
-    view_layout: bool,
-    run: bool,
-    stop: bool,
-    marker: Option<usize>,
-    difference: Option<usize>,
-    simulate: bool,
+pub(super) struct Pressed {
+    pub(super) open_layout: bool,
+    pub(super) view_layout: bool,
+    pub(super) run: bool,
+    pub(super) stop: bool,
+    pub(super) marker: Option<usize>,
+    pub(super) difference: Option<usize>,
+    pub(super) simulate: bool,
+    /// The path was edited.
+    pub(super) typed: bool,
+    /// Another open layout was picked.
+    pub(super) layout: Option<u64>,
+    /// Another schematic was picked to compare with.
+    pub(super) partner: Option<u64>,
+}
+
+/// What can be picked for a check: the open layouts and schematics, by tab id.
+struct Choices {
+    layouts: Vec<(u64, String)>,
+    layout: Option<u64>,
+    schematics: Vec<(u64, String)>,
+    schematic: u64,
+    /// The subcircuit shown, as `x1.x2`; empty for the top sheet.
+    sheet: String,
+}
+
+impl Choices {
+    fn of(ui_state: &FerroSchemUi) -> Self {
+        let layouts: Vec<(u64, String)> = ui_state
+            .file_tabs()
+            .iter()
+            .filter(|tab| tab.layout().is_some())
+            .map(|tab| (tab.id(), tab.name().to_owned()))
+            .collect();
+        Self {
+            layout: match ui_state.open_layouts.owner {
+                LayoutOwner::File(id) => Some(id),
+                LayoutOwner::Document(_) => None,
+            },
+            layouts,
+            schematics: ui_state
+                .schematic_tabs()
+                .into_iter()
+                .map(|tab| (tab.id, tab.file_title))
+                .collect(),
+            schematic: ui_state.active_tab_id(),
+            sheet: ui_state
+                .session
+                .hier_path()
+                .trim_end_matches('.')
+                .to_owned(),
+        }
+    }
 }
 
 fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     let theme = frame.theme;
     let mut pressed = Pressed::default();
-    let has_layout = ui_state.session.loaded_layout().is_some();
+    let choices = Choices::of(ui_state);
     // The violation the Layout panel stands on, stepped to there or picked in the list here.
     let shown_marker = ui_state
         .session
@@ -86,7 +128,7 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
         frame.layout.register_rect(id, response.rect);
     }
 
-    settings(state, ui, frame, &mut pressed, has_layout);
+    settings(state, ui, frame, &mut pressed, &choices);
     tools_line(state, ui, theme);
     run_row(state, ui, frame, &mut pressed);
     ui.separator();
@@ -98,7 +140,13 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
         .show(ui, |ui| {
             match page {
                 CheckPage::Drc => drc_results(state, ui, frame, &mut pressed, shown_marker),
-                CheckPage::Lvs => lvs_results(state, ui, frame, &mut pressed),
+                CheckPage::Lvs => {
+                    let before = state
+                        .lvs
+                        .as_ref()
+                        .and_then(|r| compared_before(r, &choices));
+                    lvs_results(state, ui, frame, &mut pressed, before);
+                }
                 CheckPage::Extraction => pex_results(state, ui, frame, &mut pressed),
             }
             log_section(state, ui, frame);
@@ -107,8 +155,17 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
 }
 
 fn apply(ui_state: &mut FerroSchemUi, pressed: Pressed) {
+    if pressed.typed {
+        ui_state.detach_typed_layout();
+    }
+    if let Some(id) = pressed.layout {
+        ui_state.choose_layout(id);
+    }
+    if let Some(id) = pressed.partner {
+        ui_state.choose_layout_partner(id);
+    }
     if pressed.open_layout {
-        ui_state.request_open_layout();
+        ui_state.request_document_layout();
     }
     if pressed.view_layout {
         ui_state.show_checked_layout();
@@ -136,9 +193,32 @@ fn settings(
     ui: &mut Ui,
     frame: &mut PanelFrame<'_>,
     pressed: &mut Pressed,
-    has_layout: bool,
+    choices: &Choices,
 ) {
     let theme = frame.theme;
+    if !choices.layouts.is_empty() {
+        ui.horizontal(|ui| {
+            ui.label("Open layout");
+            let mut picked = choices.layout;
+            let select = Select::new("layout_checks.open_layouts", &mut picked)
+                .options(
+                    choices
+                        .layout
+                        .is_none()
+                        .then(|| (None, "Not chosen".to_owned()))
+                        .into_iter()
+                        .chain(choices.layouts.iter().map(|(id, n)| (Some(*id), n.clone()))),
+                )
+                .show(ui);
+            frame
+                .layout
+                .register_rect("layout_checks.open_layouts", select.response.rect);
+            if select.changed {
+                pressed.layout = picked;
+            }
+        });
+    }
+    let has_layout = choices.layout.is_some();
     ui.horizontal(|ui| {
         ui.label("Layout");
         let hint = match (has_layout, state.on_bridge) {
@@ -156,10 +236,7 @@ fn settings(
                     .desired_width(width),
             )
             .accept_set_value(ui, &mut state.layout_path);
-        if field.changed() {
-            // What is listed was found in the file named before.
-            state.forget_results();
-        }
+        pressed.typed = field.changed();
         let entered = field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
         let named = !state.on_bridge && !state.layout_path.trim().is_empty();
         frame
@@ -245,11 +322,8 @@ fn settings(
             if let Some(&picked) = tool.picked.as_ref() {
                 state.lvs_tool = picked;
             }
-            ui.label(
-                RichText::new("Against the sheet shown now")
-                    .small()
-                    .color(theme.text_muted),
-            );
+            ui.end_row();
+            against(ui, frame, pressed, choices);
         }
         CheckPage::Extraction => {
             let r = ui.checkbox(&mut state.resistance, "Wire resistance too");
@@ -258,6 +332,58 @@ fn settings(
                 .register_rect("layout_checks.resistance", r.rect);
         }
     });
+}
+
+/// What an LVS result is of, when that is not the schematic chosen now.
+fn compared_before(lvs: &LvsResult, choices: &Choices) -> Option<String> {
+    let compared = lvs.sheet.trim_end_matches('.');
+    if lvs.tab_id == choices.schematic && compared == choices.sheet {
+        return None;
+    }
+    let name = choices
+        .schematics
+        .iter()
+        .find(|(id, _)| *id == lvs.tab_id)
+        .map_or(lvs.schematic_cell.as_str(), |(_, name)| name);
+    let sheet = if compared.is_empty() {
+        String::new()
+    } else {
+        format!(", sheet {compared}")
+    };
+    Some(format!(
+        "This result is against {name}{sheet}. Run LVS again to compare with the schematic chosen now."
+    ))
+}
+
+/// Name the schematic LVS compares with, and let the user pick another.
+fn against(ui: &mut Ui, frame: &mut PanelFrame<'_>, pressed: &mut Pressed, choices: &Choices) {
+    ui.label("Against");
+    let mut picked = choices.schematic;
+    let known = choices
+        .schematics
+        .iter()
+        .any(|(id, _)| *id == choices.schematic);
+    let select = Select::new("layout_checks.schematic", &mut picked)
+        .options(
+            (!known)
+                .then(|| (choices.schematic, "No schematic".to_owned()))
+                .into_iter()
+                .chain(choices.schematics.iter().cloned()),
+        )
+        .show(ui);
+    frame
+        .layout
+        .register_rect("layout_checks.schematic", select.response.rect);
+    if select.changed {
+        pressed.partner = Some(picked);
+    }
+    if !choices.sheet.is_empty() {
+        ui.label(
+            RichText::new(format!("sheet {}", choices.sheet))
+                .small()
+                .color(frame.theme.text_muted),
+        );
+    }
 }
 
 /// Name the programs this page needs that the app did not find.
@@ -360,321 +486,4 @@ fn status_text(state: &LayoutChecksState, theme: &UiTheme) -> (String, Color32) 
             )
         }
     }
-}
-
-/// The first line of a result: clean, problems found, or did not finish.
-fn verdict_line(ui: &mut Ui, theme: &UiTheme, verdict: Verdict, pass: &str, fail: &str) {
-    let (text, color) = match verdict {
-        Verdict::Pass => (pass.to_owned(), theme.success),
-        Verdict::Fail => (fail.to_owned(), theme.danger),
-        Verdict::Incomplete => (
-            "Did not finish: not everything was checked, so this is not a clean result.".to_owned(),
-            theme.warning,
-        ),
-    };
-    ui.add(egui::Label::new(RichText::new(text).strong().color(color)).wrap());
-}
-
-fn muted_lines(ui: &mut Ui, lines: &[String], color: Color32) {
-    for line in lines {
-        ui.add(egui::Label::new(RichText::new(format!("- {line}")).small().color(color)).wrap());
-    }
-}
-
-fn not_run(ui: &mut Ui, theme: &UiTheme, text: &str) {
-    ui.add(egui::Label::new(RichText::new(text).color(theme.text_muted)).wrap());
-}
-
-fn drc_results(
-    state: &LayoutChecksState,
-    ui: &mut Ui,
-    frame: &mut PanelFrame<'_>,
-    pressed: &mut Pressed,
-    shown_marker: Option<usize>,
-) {
-    let theme = frame.theme;
-    let Some(drc) = &state.drc else {
-        not_run(
-            ui,
-            theme,
-            "Run DRC to check the layout against the PDK's rules.",
-        );
-        return;
-    };
-    let rules = drc
-        .rules_checked
-        .map_or_else(String::new, |n| format!(" in {n} rules"));
-    verdict_line(
-        ui,
-        theme,
-        drc.verdict,
-        &format!("Clean: no violations{rules}."),
-        &format!(
-            "{} violation{} of {} rule{}.",
-            drc.violations,
-            plural(drc.violations),
-            drc.rules.len(),
-            plural(drc.rules.len())
-        ),
-    );
-    ui.label(
-        RichText::new(format!(
-            "{} on {} of {}, {}, {:.1} s",
-            drc.tool,
-            drc.cell,
-            file_name_from_path(&drc.layout),
-            drc.pdk,
-            drc.duration_ms as f64 / 1000.0
-        ))
-        .small()
-        .color(theme.text_muted),
-    );
-    if drc.waived > 0 {
-        ui.label(
-            RichText::new(format!("{} waived, not counted", drc.waived))
-                .small()
-                .color(theme.text_muted),
-        );
-    }
-    muted_lines(ui, &drc.problems, theme.warning);
-    muted_lines(ui, &drc.notes, theme.text_muted);
-    for rule in &drc.rules {
-        let text = if rule.description.is_empty() {
-            format!("{}  ({})", rule.rule, rule.count)
-        } else {
-            format!("{}  ({}): {}", rule.rule, rule.count, rule.description)
-        };
-        ui.add(egui::Label::new(RichText::new(text).color(theme.text_primary)).wrap());
-    }
-    if drc.markers.is_empty() {
-        return;
-    }
-    ui.add_space(4.0);
-    ui.label(
-        RichText::new("Click a violation to show it on the layout")
-            .small()
-            .color(theme.text_muted),
-    );
-    for (index, marker) in drc.markers.iter().enumerate() {
-        let place = marker.at_um.map_or_else(
-            || "place unknown".to_owned(),
-            |b| {
-                format!(
-                    "at {:.2}, {:.2} um",
-                    (b[0] + b[2]) / 2.0,
-                    (b[1] + b[3]) / 2.0
-                )
-            },
-        );
-        let row = ui.selectable_label(
-            shown_marker == Some(index),
-            format!("{}  {}  {place}", marker.rule, marker.cell),
-        );
-        if row.clicked() {
-            pressed.marker = Some(index);
-        }
-        frame
-            .layout
-            .register_rect(format!("layout_checks.marker.{index}"), row.rect);
-    }
-    if drc.markers.len() < drc.violations {
-        ui.label(
-            RichText::new(format!(
-                "The first {} of {} are listed.",
-                drc.markers.len(),
-                drc.violations
-            ))
-            .small()
-            .color(theme.text_muted),
-        );
-    }
-}
-
-fn lvs_results(
-    state: &LayoutChecksState,
-    ui: &mut Ui,
-    frame: &mut PanelFrame<'_>,
-    pressed: &mut Pressed,
-) {
-    let theme = frame.theme;
-    let Some(lvs) = &state.lvs else {
-        not_run(
-            ui,
-            theme,
-            "Run LVS to compare the layout's devices and nets with the schematic shown.",
-        );
-        return;
-    };
-    verdict_line(
-        ui,
-        theme,
-        lvs.verdict,
-        "The layout matches the schematic.",
-        &format!(
-            "{} difference{} between layout and schematic.",
-            lvs.difference_count,
-            plural(lvs.difference_count)
-        ),
-    );
-    ui.label(
-        RichText::new(format!(
-            "{}: {} of {} against schematic {}, {}, {:.1} s",
-            lvs.tool,
-            lvs.layout_cell,
-            file_name_from_path(&lvs.layout),
-            lvs.schematic_cell,
-            lvs.pdk,
-            lvs.duration_ms as f64 / 1000.0
-        ))
-        .small()
-        .color(theme.text_muted),
-    );
-    ui.label(
-        RichText::new(format!(
-            "Devices: {} in layout, {} in schematic. Nets: {} and {}.",
-            lvs.devices.layout, lvs.devices.schematic, lvs.nets.layout, lvs.nets.schematic
-        ))
-        .small()
-        .color(theme.text_muted),
-    );
-    muted_lines(ui, &lvs.problems, theme.warning);
-    muted_lines(ui, &lvs.notes, theme.text_muted);
-    if lvs.differences.is_empty() {
-        return;
-    }
-    ui.add_space(4.0);
-    ui.label(
-        RichText::new("Click a difference to select it on the schematic")
-            .small()
-            .color(theme.text_muted),
-    );
-    for (index, d) in lvs.differences.iter().enumerate() {
-        let sides = match (&d.layout, &d.schematic) {
-            (Some(l), Some(s)) => format!("layout {l}, schematic {s}"),
-            (Some(l), None) => format!("only in layout: {l}"),
-            (None, Some(s)) => format!("only in schematic: {s}"),
-            (None, None) => String::new(),
-        };
-        let mut text = format!("{}  {sides}", d.kind.label());
-        if !d.detail.is_empty() {
-            text.push_str(&format!(". {}", d.detail));
-        }
-        let can_show = d.instance.is_some() || d.net.is_some();
-        let row = ui.add_enabled(
-            can_show,
-            egui::SelectableLabel::new(lvs.shown == Some(index), text),
-        );
-        if row.clicked() {
-            pressed.difference = Some(index);
-        }
-        frame
-            .layout
-            .register_rect(format!("layout_checks.difference.{index}"), row.rect);
-    }
-    if lvs.differences.len() < lvs.difference_count {
-        ui.label(
-            RichText::new(format!(
-                "The first {} of {} are listed.",
-                lvs.differences.len(),
-                lvs.difference_count
-            ))
-            .small()
-            .color(theme.text_muted),
-        );
-    }
-}
-
-fn pex_results(
-    state: &mut LayoutChecksState,
-    ui: &mut Ui,
-    frame: &mut PanelFrame<'_>,
-    pressed: &mut Pressed,
-) {
-    let theme = frame.theme;
-    let Some(pex) = &state.pex else {
-        not_run(
-            ui,
-            theme,
-            "Extract the layout's parasitic capacitance (and resistance) into a netlist.",
-        );
-        return;
-    };
-    let what = if pex.resistance {
-        "capacitance and resistance"
-    } else {
-        "capacitance"
-    };
-    verdict_line(
-        ui,
-        theme,
-        if pex.complete {
-            Verdict::Pass
-        } else {
-            Verdict::Incomplete
-        },
-        &format!("Extracted the {what} of {}.", pex.cell),
-        "",
-    );
-    ui.label(
-        RichText::new(format!(
-            "{} devices, {} capacitors ({:.2} fF in all), {} resistors, {} ports",
-            pex.devices,
-            pex.capacitors,
-            pex.total_capacitance_ff,
-            pex.resistors,
-            pex.ports.len()
-        ))
-        .small()
-        .color(theme.text_muted),
-    );
-    muted_lines(ui, &pex.problems, theme.warning);
-    muted_lines(ui, &pex.notes, theme.text_muted);
-    if pex.complete {
-        let button = UiButton::new()
-            .icon(IconId::Play)
-            .label("Simulate Before and After")
-            .tooltip(
-                "Run the open testbench twice, as drawn and with the layout's wires, \
-                 and overlay both runs in the waveform viewer",
-            )
-            .show(ui, theme);
-        pressed.simulate = button.clicked();
-        frame
-            .layout
-            .register_rect("layout_checks.simulate", button.rect);
-    }
-    if !pex.netlist.is_empty() {
-        egui::CollapsingHeader::new("Extracted netlist")
-            .id_salt("layout_checks_pex_netlist")
-            .show(ui, |ui| {
-                let view = CodeView::new("layout_checks_netlist", small_mono_font_id(ui))
-                    .height(220.0)
-                    .show_read_only(ui, theme, &pex.netlist, None);
-                frame
-                    .layout
-                    .register_rect("layout_checks.netlist", view.visible_rect);
-            });
-    }
-}
-
-fn log_section(state: &mut LayoutChecksState, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
-    if state.log.is_empty() {
-        return;
-    }
-    let toggle = ui.checkbox(&mut state.show_log, "Tool log");
-    frame
-        .layout
-        .register_rect("layout_checks.log_toggle", toggle.rect);
-    if state.show_log {
-        let log = CodeView::new("layout_checks_log", small_mono_font_id(ui))
-            .height(240.0)
-            .show_read_only(ui, frame.theme, &state.log, None);
-        frame
-            .layout
-            .register_rect("layout_checks.log", log.visible_rect);
-    }
-}
-
-const fn plural(n: usize) -> &'static str {
-    if n == 1 { "" } else { "s" }
 }

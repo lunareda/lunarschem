@@ -9,6 +9,7 @@ use egui::{Context, Event, Key, Modifiers};
 
 use crate::app::FerroSchemUi;
 use crate::app::escape::popup_drawn;
+use crate::app::file_tabs::FileTab;
 use crate::app::types::{ActiveTool, AppView, WaveformViewMode};
 use crate::components::dialog::take_keys;
 use crate::components::panel::{FloatingId, PanelId};
@@ -250,6 +251,7 @@ impl FerroSchemUi {
             return;
         }
         let panel_tab = self.active_panel_tab();
+        let covered = self.document_covered();
         if self.view == AppView::Workspace
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, Key::Backtick))
         {
@@ -334,7 +336,7 @@ impl FerroSchemUi {
         }
         // When waveforms sit beside/floating over the schematic and the pointer or focus is there,
         // Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y drive the waveform undo stack instead of the schematic.
-        if panel_tab.is_none()
+        if !covered
             && matches!(
                 self.waveform_mode(),
                 WaveformViewMode::SplitRight
@@ -357,7 +359,7 @@ impl FerroSchemUi {
             }
         }
         // The schematic is hidden behind a panel tab or blocked by an open overlay: nothing below may edit it.
-        if panel_tab.is_none()
+        if !covered
             && !self.command_palette_open
             && !self.component_picker.open
             && !self.workspace_ui.quick_open.open
@@ -372,24 +374,26 @@ impl FerroSchemUi {
             return;
         }
 
-        if let Some(tab) = panel_tab {
-            if tab == PanelId::Waveforms {
+        if let Some(tab) = self.active_file_tab().map(FileTab::panel).or(panel_tab) {
+            if tab == PanelId::Waveforms
+                && let Some(viewer) = self.viewer_mut(FloatingId::Main(tab))
+            {
                 if let Some(redo) = consume_undo_redo(ctx, &keys) {
                     if redo {
-                        self.waveform_ui.redo();
+                        viewer.redo();
                     } else {
-                        self.waveform_ui.undo();
+                        viewer.undo();
                     }
                     return;
                 }
                 if keys.unshifted(Key::F) {
-                    self.waveform_ui.reset_all_zoom();
+                    viewer.reset_all_zoom();
                 }
                 if keys.any(Key::Backspace) {
-                    self.waveform_ui.undo();
+                    viewer.undo();
                 }
             }
-            if keys.plain(Key::F5) {
+            if keys.plain(Key::F5) && panel_tab.is_some() {
                 self.trigger_run_sim_interactive();
             }
             return;

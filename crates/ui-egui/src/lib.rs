@@ -34,6 +34,7 @@ pub mod style;
 pub mod waveform;
 pub mod workspace;
 
+pub use app::file_tabs::{FileTab, MAX_FILE_TABS};
 pub use app::kept_history::{RecoveryAnswer, RecoveryOffer};
 pub use app::pinned::{MAX_PINNED_PANELS, PinnedPanel};
 pub use app::saving::SheetFile;

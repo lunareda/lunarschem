@@ -198,6 +198,8 @@ pub struct PanelLayout {
     active_right: Option<PanelId>,
     active_bottom: Option<PanelId>,
     active_tab: Option<PanelId>,
+    /// The file tab shown instead of the document or a panel's tab.
+    front_file: Option<u64>,
     /// Width of the side docks and height of the bottom one, where known.
     pub(super) dock_sizes: Sides<f32>,
     /// The sizes egui remembers for the docks no longer hold.
@@ -264,6 +266,7 @@ impl Default for PanelLayout {
             active_right: None,
             active_bottom: None,
             active_tab: None,
+            front_file: None,
             dock_sizes: Sides::default(),
             forget_dock_sizes: false,
             os_windows: false,
@@ -384,6 +387,19 @@ impl PanelLayout {
     /// Show the tab of `id`, a full tab or the active document's own.
     pub(crate) fn select_tab(&mut self, id: PanelId) {
         self.active_tab = Some(id);
+        self.front_file = None;
+    }
+
+    /// Show the tab of file `id`.
+    pub(crate) fn select_file(&mut self, id: u64) {
+        self.active_tab = None;
+        self.front_file = Some(id);
+    }
+
+    /// The file tab in front.
+    #[must_use]
+    pub(crate) const fn front_file(&self) -> Option<u64> {
+        self.front_file
     }
 
     /// The windows asked for since the last call.
@@ -476,17 +492,18 @@ impl PanelLayout {
             return false;
         }
         let tab = self.active_tab(has_schematic);
+        let documents = tab.is_none() && self.front_file.is_none();
         match self.placement(id) {
             PanelPlacement::Window => true,
-            PanelPlacement::Floating => tab.is_none() || spec(id).floats_over_tabs,
+            PanelPlacement::Floating => documents || spec(id).floats_over_tabs,
             PanelPlacement::DockLeft => {
-                tab.is_none() && self.active(DockSide::Left, has_schematic) == Some(id)
+                documents && self.active(DockSide::Left, has_schematic) == Some(id)
             }
             PanelPlacement::DockRight => {
-                tab.is_none() && self.active(DockSide::Right, has_schematic) == Some(id)
+                documents && self.active(DockSide::Right, has_schematic) == Some(id)
             }
             PanelPlacement::DockBottom => {
-                tab.is_none() && self.active(DockSide::Bottom, has_schematic) == Some(id)
+                documents && self.active(DockSide::Bottom, has_schematic) == Some(id)
             }
             PanelPlacement::FullTab => tab == Some(id),
         }
@@ -567,22 +584,22 @@ impl PanelLayout {
             PanelPlacement::Window => self.focus_requests.push(FloatingId::Main(id)),
             PanelPlacement::Floating => {
                 if !spec(id).floats_over_tabs {
-                    self.active_tab = None;
+                    self.show_documents();
                 }
             }
             PanelPlacement::DockLeft => {
                 self.active_left = Some(id);
-                self.active_tab = None;
+                self.show_documents();
             }
             PanelPlacement::DockRight => {
                 self.active_right = Some(id);
-                self.active_tab = None;
+                self.show_documents();
             }
             PanelPlacement::DockBottom => {
                 self.active_bottom = Some(id);
-                self.active_tab = None;
+                self.show_documents();
             }
-            PanelPlacement::FullTab => self.active_tab = Some(id),
+            PanelPlacement::FullTab => self.select_tab(id),
         }
     }
 
@@ -637,6 +654,7 @@ impl PanelLayout {
     /// Return to the document view, leaving panel tabs open.
     pub fn show_documents(&mut self) {
         self.active_tab = None;
+        self.front_file = None;
     }
 
     /// Move a panel. Placements the panel does not allow are ignored.

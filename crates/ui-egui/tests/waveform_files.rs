@@ -124,3 +124,56 @@ fn an_fst_file_overlays_a_vcd_run_and_a_cut_off_file_leaves_the_results_alone()
     shows_the_counter(&ui)?;
     Ok(())
 }
+
+/// Each waveform file has a tab of its own, apart from the schematic's results.
+#[test]
+fn waveform_files_open_side_by_side_in_their_own_tabs() -> Result<(), Box<dyn Error>> {
+    let mut ui = FerroSchemUi::new();
+    let ctx = egui::Context::default();
+    frames(&mut ui, &ctx, 2);
+    ui.open_waveform_bytes("a.vcd", VCD);
+    ui.open_waveform_bytes("b.fst", FST);
+    frames(&mut ui, &ctx, 3);
+    let names = |ui: &FerroSchemUi| -> Vec<String> {
+        ui.file_tabs()
+            .iter()
+            .map(|tab| tab.name().to_owned())
+            .collect()
+    };
+    assert_eq!(names(&ui), ["a.vcd", "b.fst"]);
+    assert_eq!(ui.active_file_tab().map(|tab| tab.name()), Some("b.fst"));
+    assert!(
+        ui.last_layout.waveform_rect.is_some(),
+        "the viewer is drawn"
+    );
+    assert!(ui.session.sim_dataset().is_none(), "not the schematic's");
+
+    // An overlay asked for there goes there, not to the schematic.
+    let first = ui.file_tabs().first().map(|tab| tab.id()).ok_or("no tab")?;
+    ui.deliver_raw_import_to(first, "c.vcd", VCD, true, None);
+    assert!(ui.session.sim_dataset().is_none());
+
+    // The same file again keeps its tab; one that cannot be read leaves none.
+    ui.open_waveform_bytes("a.vcd", VCD);
+    assert_eq!(ui.active_file_tab().map(|tab| tab.name()), Some("a.vcd"));
+    ui.open_waveform_bytes("broken.raw", b"nothing");
+    assert_eq!(names(&ui), ["a.vcd", "b.fst"]);
+    assert!(ui.last_error().is_some());
+
+    // Esc goes back to the schematic and leaves the tabs open.
+    let input = RawInput {
+        events: vec![egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+        ..RawInput::default()
+    };
+    ui.clear_error();
+    let _ = ctx.run(input, |ctx| ui.ui(ctx));
+    assert!(ui.active_file_tab().is_none());
+    assert_eq!(names(&ui).len(), 2);
+    Ok(())
+}

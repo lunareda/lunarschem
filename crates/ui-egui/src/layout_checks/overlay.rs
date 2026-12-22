@@ -32,6 +32,10 @@ impl FerroSchemUi {
             self.report_error(err);
             return;
         }
+        // The extraction may have run beside another schematic.
+        if let Some(report) = &self.layout_checks.pex_report {
+            self.session.use_extraction(report.clone());
+        }
         let decks = match self.session.execute("verify.pex.decks", &json!({})) {
             Ok(decks) => decks,
             Err(err) => {

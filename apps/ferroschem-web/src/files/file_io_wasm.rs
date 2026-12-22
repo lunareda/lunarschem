@@ -10,8 +10,8 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 
 use crate::file_io::{
-    MAX_OPEN_BATCH_FILES, MAX_WEB_FILE_BYTES, MAX_WEB_SCRIPT_BYTES, WebFileAction, WebFileChannel,
-    WebFileEvent, WebOpenSource, WebPickedFile,
+    MAX_OPEN_BATCH_FILES, MAX_WEB_FILE_BYTES, MAX_WEB_LAYOUT_BYTES, MAX_WEB_SCRIPT_BYTES,
+    WebFileAction, WebFileChannel, WebFileEvent, WebOpenSource, WebPickedFile,
 };
 use crate::library_web::{
     MAX_WEB_LIB_FILE_BYTES, MAX_WEB_LIB_MODELS, MAX_WEB_LIB_SYMBOLS, WebLibraryChannel,
@@ -196,15 +196,24 @@ export function ferroschem_fs_open_model(maxBytes) {
   return openSingleFileInput(".lib,.mod,.model,.cir,.sub,.sp,.spi,.spice,.inc,.ckt,.txt,.zip", maxBytes);
 }
 
-export function ferroschem_fs_open_layout(maxBytes) {
-  return openSingleFileInput(".gds,.gds2,.gdsii,.gz", maxBytes);
+export function ferroschem_fs_open_layouts(maxFiles, maxBytes) {
+  return openFileInput(".gds,.gds2,.gdsii,.gz", maxFiles, maxBytes);
 }
 
-function openSingleFileInput(acceptExt, maxBytes) {
+export function ferroschem_fs_open_waveforms(maxFiles, maxBytes) {
+  return openFileInput(".raw,.vcd,.fst", maxFiles, maxBytes);
+}
+
+async function openSingleFileInput(acceptExt, maxBytes) {
+  const picked = await openFileInput(acceptExt, 1, maxBytes);
+  return picked.cancelled ? picked : { cancelled: false, file: picked.files[0] };
+}
+
+function openFileInput(acceptExt, maxFiles, maxBytes) {
   return new Promise((resolve, reject) => {
     const input = document.createElement("input");
     input.type = "file";
-    input.multiple = false;
+    input.multiple = maxFiles > 1;
     input.accept = acceptExt;
     input.style.display = "none";
     document.body.appendChild(input);
@@ -237,15 +246,21 @@ function openSingleFileInput(acceptExt, maxBytes) {
       if (settled) return;
       settled = true;
       try {
-        const f = input.files && input.files[0];
-        if (!f) {
+        const picked = Array.from(input.files || []);
+        if (picked.length === 0) {
           cleanup();
           resolve({ cancelled: true });
           return;
         }
-        const read = await readBrowserFile(f, maxBytes, null);
+        if (picked.length > maxFiles) {
+          throw new Error(`cannot open more than ${maxFiles} files at once`);
+        }
+        const files = [];
+        for (const f of picked) {
+          files.push(await readBrowserFile(f, maxBytes, null));
+        }
         cleanup();
-        resolve({ cancelled: false, file: read });
+        resolve({ cancelled: false, files });
       } catch (err) {
         cleanup();
         reject(err);
@@ -459,7 +474,8 @@ extern "C" {
     fn ferroschem_fs_open_raw(max_bytes: u32) -> js_sys::Promise;
     fn ferroschem_fs_open_script(max_bytes: u32) -> js_sys::Promise;
     fn ferroschem_fs_open_hdl(max_bytes: u32) -> js_sys::Promise;
-    fn ferroschem_fs_open_layout(max_bytes: u32) -> js_sys::Promise;
+    fn ferroschem_fs_open_layouts(max_files: u32, max_bytes: u32) -> js_sys::Promise;
+    fn ferroschem_fs_open_waveforms(max_files: u32, max_bytes: u32) -> js_sys::Promise;
     fn ferroschem_fs_open_model(max_bytes: u32) -> js_sys::Promise;
     fn ferroschem_fs_save_as(
         suggested_name: &str,
@@ -616,7 +632,13 @@ pub(crate) fn dispatch(action: WebFileAction, channel: WebFileChannel) {
         }
         WebFileAction::OpenLayoutDialog => {
             spawn_local(async move {
-                let event = run_open_layout_dialog().await;
+                let event = run_open_layouts_dialog().await;
+                channel.push_event(event);
+            });
+        }
+        WebFileAction::OpenWaveformsDialog => {
+            spawn_local(async move {
+                let event = run_open_waveforms_dialog().await;
                 channel.push_event(event);
             });
         }
@@ -735,37 +757,53 @@ async fn run_open_hdl_dialog() -> WebFileEvent {
     }
 }
 
-/// Largest layout the browser reads; GDSII files run larger than schematics.
-const MAX_WEB_LAYOUT_BYTES: u32 = 64 * 1024 * 1024;
-
-async fn run_open_layout_dialog() -> WebFileEvent {
-    let promise = ferroschem_fs_open_layout(MAX_WEB_LAYOUT_BYTES);
-    let val = match JsFuture::from(promise).await {
-        Ok(v) => v,
-        Err(err) => return WebFileEvent::Error(format!("open layout failed: {}", js_err(&err))),
-    };
+/// The files of a multi-file picker, or the event that says why there are none.
+async fn picked_files(
+    promise: js_sys::Promise,
+    limit_bytes: usize,
+) -> Result<Vec<WebPickedFile>, WebFileEvent> {
+    let val = JsFuture::from(promise)
+        .await
+        .map_err(|err| WebFileEvent::Error(format!("open failed: {}", js_err(&err))))?;
     if prop_bool(&val, "cancelled").unwrap_or(false) {
-        return WebFileEvent::Cancelled;
+        return Err(WebFileEvent::Cancelled);
     }
-    let Ok(item) = js_sys::Reflect::get(&val, &JsValue::from_str("file")) else {
-        return WebFileEvent::Error("open layout returned invalid payload".to_owned());
-    };
-    let name = prop_string(&item, "name").unwrap_or_else(|| "layout.gds".to_owned());
-    if prop_bool(&item, "too_large").unwrap_or(false) {
-        return WebFileEvent::Error(format!("file `{name}` exceeds 64 MiB limit"));
+    let files = js_sys::Reflect::get(&val, &JsValue::from_str("files"))
+        .map_err(|_| WebFileEvent::Error("open dialog returned invalid payload".to_owned()))?;
+    let mut picked = Vec::new();
+    for item in js_sys::Array::from(&files).iter() {
+        let name = prop_string(&item, "name").unwrap_or_default();
+        if prop_bool(&item, "too_large").unwrap_or(false) {
+            return Err(WebFileEvent::Error(format!(
+                "file `{name}` exceeds {} MiB limit",
+                limit_bytes / (1024 * 1024)
+            )));
+        }
+        let bytes = js_sys::Reflect::get(&item, &JsValue::from_str("bytes"))
+            .ok()
+            .and_then(|v| v.dyn_into::<js_sys::Uint8Array>().ok())
+            .map(|arr| arr.to_vec())
+            .unwrap_or_default();
+        picked.push(WebPickedFile::from_bytes(name, bytes, None));
     }
-    let bytes = js_sys::Reflect::get(&item, &JsValue::from_str("bytes"))
-        .ok()
-        .and_then(|v| v.dyn_into::<js_sys::Uint8Array>().ok())
-        .map(|arr| arr.to_vec())
-        .unwrap_or_default();
-    WebFileEvent::LayoutOpened {
-        file: WebPickedFile {
-            name,
-            bytes,
-            handle_id: None,
-            declared_size_bytes: None,
-        },
+    Ok(picked)
+}
+
+async fn run_open_layouts_dialog() -> WebFileEvent {
+    let promise =
+        ferroschem_fs_open_layouts(MAX_OPEN_BATCH_FILES as u32, MAX_WEB_LAYOUT_BYTES as u32);
+    match picked_files(promise, MAX_WEB_LAYOUT_BYTES).await {
+        Ok(files) => WebFileEvent::LayoutsOpened { files },
+        Err(event) => event,
+    }
+}
+
+async fn run_open_waveforms_dialog() -> WebFileEvent {
+    let promise =
+        ferroschem_fs_open_waveforms(MAX_OPEN_BATCH_FILES as u32, MAX_WEB_FILE_BYTES as u32);
+    match picked_files(promise, MAX_WEB_FILE_BYTES).await {
+        Ok(files) => WebFileEvent::WaveformsOpened { files },
+        Err(event) => event,
     }
 }
 

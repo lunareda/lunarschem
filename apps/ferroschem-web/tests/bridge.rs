@@ -256,6 +256,7 @@ fn bridge_m7_storage_ingest_recent_and_export_hooks_round_trip() -> Result<(), S
                 WebFileAction::OpenScriptDialog => "open_script",
                 WebFileAction::OpenHdlDialog => "open_hdl",
                 WebFileAction::OpenLayoutDialog => "open_layout",
+                WebFileAction::OpenWaveformsDialog => "open_waveforms",
                 WebFileAction::OpenModelDialog => "open_model",
                 WebFileAction::DownloadBytes { .. } => "download_bytes",
             };
@@ -1467,6 +1468,33 @@ fn the_bridge_opens_a_layout_like_the_open_dialog() -> Result<(), String> {
         "a .mag file needs the desktop app"
     );
     Ok(())
+}
+
+/// Files dropped together each open by what they are, and a layout finds its schematic.
+#[test]
+fn a_mixed_drop_opens_every_file_in_its_own_tab() {
+    let mut ui = FerroSchemUi::new();
+    let mut hosts = WebHosts::new();
+    let raw = b"Title: t\nDate: d\nPlotname: Transient Analysis\nFlags: real\nNo. Variables: 2\n\
+        No. Points: 2\nVariables:\n\t0\ttime\ttime\n\t1\tv(a)\tvoltage\nValues:\n\
+        0\t0.0\n\t0.0\n1\t1.0e-3\n\t5.0\n";
+    let sch = b"(ferroschem_sch (version 1))\n";
+    let files = [
+        ("inv.gds", tiny_gds()),
+        ("nand.gds", tiny_gds()),
+        ("ff.raw", raw.to_vec()),
+        ("inv.fsch", sch.to_vec()),
+        ("nand.fsch", sch.to_vec()),
+    ]
+    .map(|(name, bytes)| WebPickedFile::from_bytes(name, bytes, None));
+    hosts.file.ingest_dropped_files(&mut ui, files.to_vec());
+    assert_eq!(ui.last_error(), None);
+    let names: Vec<&str> = ui.file_tabs().iter().map(|tab| tab.name()).collect();
+    assert_eq!(names, ["inv.gds", "nand.gds", "ff.raw"]);
+
+    let inv = ui.file_tabs().first().map(|tab| tab.id());
+    ui.show_file_tab(inv.unwrap_or_default());
+    assert_eq!(ui.document_title(ui.active_tab_id()), "inv.fsch");
 }
 
 /// A layout check goes to the Local Bridge, and one that was stopped is never answered by the

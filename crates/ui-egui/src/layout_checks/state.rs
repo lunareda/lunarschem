@@ -289,6 +289,8 @@ pub struct LayoutChecksState {
     pub page: CheckPage,
     /// A `.gds` or `.mag` file; empty means the layout already loaded.
     pub layout_path: String,
+    /// The path was edited in the panel and its file is not open yet.
+    pub(crate) typed: bool,
     /// The cell to check; empty means the top cell, or the schematic's for LVS.
     pub cell: String,
     /// A PDK name such as `sky130A`; empty means `$PDK` or the only one installed.
@@ -311,6 +313,8 @@ pub struct LayoutChecksState {
     pub drc: Option<DrcResult>,
     pub lvs: Option<LvsResult>,
     pub pex: Option<PexResult>,
+    /// The extraction itself, for the testbench that simulates with it.
+    pub(crate) pex_report: Option<ferroschem_verify::PexReport>,
     /// The tool's complete log of the last run.
     pub log: String,
     pub show_log: bool,
@@ -333,6 +337,7 @@ impl Default for LayoutChecksState {
         Self {
             page: CheckPage::Drc,
             layout_path: String::new(),
+            typed: false,
             cell: String::new(),
             pdk: String::new(),
             pdk_root: String::new(),
@@ -347,6 +352,7 @@ impl Default for LayoutChecksState {
             drc: None,
             lvs: None,
             pex: None,
+            pex_report: None,
             log: String::new(),
             show_log: false,
             next_run_id: 0,
@@ -381,6 +387,7 @@ impl LayoutChecksState {
         self.drc = None;
         self.lvs = None;
         self.pex = None;
+        self.pex_report = None;
         self.log.clear();
         if !self.is_running() {
             self.status = CheckStatus::Idle;

@@ -225,13 +225,7 @@ fn start_opens_layouts_and_waveforms_and_lists_them_without_reading_them_as_sche
 
     for (control, expected) in [
         ("home.open_layout", PlatformRequest::OpenLayoutDialog),
-        (
-            "home.open_waveforms",
-            PlatformRequest::ImportRawFile {
-                tab_id: app.active_tab_id(),
-                append: false,
-            },
-        ),
+        ("home.open_waveforms", PlatformRequest::OpenWaveformsDialog),
     ] {
         let at = app
             .last_layout
@@ -242,7 +236,5 @@ fn start_opens_layouts_and_waveforms_and_lists_them_without_reading_them_as_sche
         click_at(&mut app, &ctx, 1280.0, 800.0, at.center());
         assert_eq!(app.drain_platform_requests(), vec![expected]);
     }
-    // Waveforms load into the schematic's view, so it must not stay behind the layout tab.
-    assert_eq!(app.active_panel_tab(), None);
     Ok(())
 }

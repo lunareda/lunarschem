@@ -12,6 +12,11 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **Layouts and waveform files in tabs (2026-12-22, ADR 0038):** every GDS, `.mag`, `.raw`, VCD and
+  FST file opens in its own tab in the row of the schematics; dialogs and drops take several files, on
+  the desktop and in the browser. Fixed with it: Layout Checks held one layout path for all
+  schematics, so a check could run on another schematic's layout; dropping a layout or waveform file
+  was refused, and of several dropped files the desktop app opened only the first.
 - **Pre-release live test, browser and desktop (2026-12-22):** the design and simulation flows
   were run by hand in the browser (1280x800, phone upright and sideways) and in the desktop
   app, and what broke was fixed. The larger ones:

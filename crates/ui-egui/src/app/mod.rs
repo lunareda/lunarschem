@@ -8,6 +8,7 @@ mod auto_fit;
 pub(crate) mod canvas_windows;
 pub(crate) mod document_panels;
 pub(crate) mod escape;
+pub mod file_tabs;
 mod frame;
 mod host_status;
 pub mod kept_history;
@@ -177,6 +178,8 @@ pub struct FerroSchemUi {
     pub panels: PanelLayout,
     /// Copies of panels that stay with one document each.
     pub(crate) pinned: Vec<PinnedPanel>,
+    /// Layouts and waveform files open in tabs of their own.
+    pub(crate) file_tabs: Vec<file_tabs::FileTab>,
     pub(crate) next_pinned_key: u64,
     /// Set while a pinned panel is being drawn.
     pub(crate) loan: Option<Loan>,
@@ -225,6 +228,8 @@ pub struct FerroSchemUi {
     pub digital: DigitalUiState,
     /// The Layout Checks panel: DRC, LVS and extraction runs and their results.
     pub layout_checks: crate::layout_checks::state::LayoutChecksState,
+    /// Which layout goes with which document.
+    pub(crate) open_layouts: crate::layout_checks::open_layouts::OpenLayouts,
     /// The programs layout checks use, when the host can start them.
     pub(crate) layout_tool_host: crate::layout_checks::actions::LayoutToolHost,
     pub waveform_ui: WaveformUiState,
@@ -416,6 +421,7 @@ impl FerroSchemUi {
             inspected_net: None,
             panels: PanelLayout::default(),
             pinned: Vec::new(),
+            file_tabs: Vec::new(),
             next_pinned_key: 1,
             loan: None,
             canvas_windows: Vec::new(),
@@ -443,6 +449,7 @@ impl FerroSchemUi {
             script_console: ScriptConsoleUiState::default(),
             digital: DigitalUiState::default(),
             layout_checks: crate::layout_checks::state::LayoutChecksState::default(),
+            open_layouts: crate::layout_checks::open_layouts::OpenLayouts::new(1),
             layout_tool_host: crate::layout_checks::actions::LayoutToolHost(None),
             waveform_ui: WaveformUiState::default(),
             waveform_focused: false,

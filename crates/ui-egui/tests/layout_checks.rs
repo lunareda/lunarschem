@@ -7,6 +7,7 @@ mod dock_support;
 use std::sync::Arc;
 
 use dock_support::{Harness, placements};
+use ferroschem_engine::VerifyRun;
 use ferroschem_ui_egui::{
     CHECKS_NEED_BRIDGE, CheckPage, CheckStatus, NO_LAYOUT_YET, PanelId, PanelPlacement,
     PlatformRequest, Verdict,
@@ -25,7 +26,7 @@ struct FakeTools {
 impl ToolHost for FakeTools {
     fn read_file(&self, path: &str, _max: usize) -> Result<Vec<u8>, VerifyError> {
         match path {
-            LAYOUT => {
+            LAYOUT | "/d/inv.mag" | "/d/nand.mag" => {
                 Ok(b"magic\ntech sky130A\n<< metal1 >>\nrect 0 0 100 200\n<< end >>\n".to_vec())
             }
             p if p.ends_with("sky130A_setup.tcl") => Ok(b"lappend devices rpoly".to_vec()),
@@ -93,8 +94,13 @@ fn with_tools(missing: bool) -> Harness {
     h
 }
 
-/// Start the check of `page` and do what a desktop host does with it: run it and hand it back.
-fn run_on_host(h: &mut Harness, page: CheckPage) -> Result<(), String> {
+/// The layout file in front, by name.
+fn front(h: &Harness) -> Option<&str> {
+    h.app.active_file_tab().map(|tab| tab.name())
+}
+
+/// Start the check of `page`: what the desktop host is asked to run.
+fn start(h: &mut Harness, page: CheckPage) -> Result<(u64, u64, VerifyRun), String> {
     h.app.run_layout_check(page);
     let requests = h.app.drain_platform_requests();
     let Some((run_id, tab_id, check)) = requests.into_iter().find_map(|r| match r {
@@ -111,6 +117,12 @@ fn run_on_host(h: &mut Harness, page: CheckPage) -> Result<(), String> {
         ));
     };
     let run = check.take().ok_or("the check was already taken")?;
+    Ok((run_id, tab_id, run))
+}
+
+/// Start the check of `page` and do what a desktop host does with it: run it and hand it back.
+fn run_on_host(h: &mut Harness, page: CheckPage) -> Result<(), String> {
+    let (run_id, tab_id, run) = start(h, page)?;
     h.app.deliver_layout_check(run_id, tab_id, run.run());
     h.idle(3);
     Ok(())
@@ -147,7 +159,7 @@ fn a_drc_run_lists_its_violations_and_a_marker_opens_the_layout() -> Result<(), 
 
     h.click("layout_checks.marker.0")?;
     h.idle(3);
-    assert!(h.app.panel_open_here(PanelId::Layout));
+    assert_eq!(front(&h), Some("top.mag"));
     assert!(h.has("layout.view"), "the layout is drawn");
     // The row and the view's own arrows stand on the same violation.
     assert_eq!(h.app.layout_checks.view.active_marker, Some(0));
@@ -258,8 +270,81 @@ fn a_typed_path_drops_old_results_and_return_shows_that_layout() -> Result<(), S
 
     h.key(egui::Key::Enter, egui::Modifiers::NONE);
     h.idle(3);
-    assert!(h.app.panel_open_here(PanelId::Layout));
+    assert_eq!(front(&h), Some("top.mag"));
     let open = h.app.session.loaded_layout().and_then(|l| l.path.clone());
     assert_eq!(open.as_deref(), Some(LAYOUT));
+    Ok(())
+}
+
+/// Two schematics with their layouts in one folder: each check runs on the layout of the schematic
+/// it was started from, and its result stays with that layout.
+#[test]
+fn each_schematic_keeps_to_its_own_layout() -> Result<(), String> {
+    let mut h = with_tools(false);
+    h.app.layout_checks.layout_path.clear();
+    let sheet = "(ferroschem_sch (version 1))\n";
+    for name in ["inv", "nand"] {
+        let path = format!("/d/{name}.fsch");
+        h.app
+            .open_document(&format!("{name}.fsch"), sheet, Some(path))?;
+    }
+    h.idle(2);
+    let doc = |h: &Harness, name: &str| {
+        h.app
+            .find_open_path(&format!("/d/{name}.fsch"))
+            .ok_or(format!("{name}.fsch is not open"))
+    };
+    let checked = |h: &Harness| h.app.layout_checks.drc.as_ref().map(|r| r.cell.clone());
+
+    // Opened one by one with `nand.fsch` shown; each brings its own schematic along.
+    h.app.open_layout_path("/d/inv.mag");
+    h.idle(2);
+    assert_eq!(front(&h), Some("inv.mag"));
+    assert_eq!(h.app.active_tab_index(), doc(&h, "inv")?);
+    h.app.open_layout_path("/d/nand.mag");
+    h.idle(2);
+    assert_eq!(front(&h), Some("nand.mag"));
+    assert_eq!(h.app.active_tab_index(), doc(&h, "nand")?);
+    // The same file again goes to its tab.
+    h.app.open_layout_path("/d/inv.mag");
+    assert_eq!(h.app.file_tabs().len(), 2);
+
+    // From the schematics, and with the other one shown before the run ends.
+    let inv = doc(&h, "inv")?;
+    let nand = doc(&h, "nand")?;
+    h.app.reveal_tab(inv);
+    let (run_id, tab_id, run) = start(&mut h, CheckPage::Drc)?;
+    h.app.reveal_tab(nand);
+    h.idle(2);
+    h.app.deliver_layout_check(run_id, tab_id, run.run());
+    h.idle(2);
+    assert_eq!(checked(&h), None, "inv's result under nand");
+    run_on_host(&mut h, CheckPage::Drc)?;
+    assert_eq!(checked(&h).as_deref(), Some("nand"));
+    h.app.reveal_tab(inv);
+    h.idle(2);
+    assert_eq!(checked(&h).as_deref(), Some("inv"));
+    let markers = h.app.session.loaded_layout().map(|l| l.markers.len());
+    assert_eq!(markers, Some(1), "inv's marker is on inv's layout");
+
+    // A layout an agent loads for the schematic shown gets a tab too, and is what is checked.
+    h.app
+        .session
+        .execute("layout.load", &serde_json::json!({ "path": LAYOUT }))
+        .map_err(|e| e.to_string())?;
+    h.idle(2);
+    assert_eq!(h.app.file_tabs().len(), 3);
+    run_on_host(&mut h, CheckPage::Drc)?;
+    assert_eq!(checked(&h).as_deref(), Some("top"));
+
+    // Closing a layout in front goes back to its schematic.
+    let id = h.app.file_tabs()[1].id();
+    h.app.show_file_tab(id);
+    h.idle(1);
+    h.click("layout.close")?;
+    h.idle(2);
+    assert_eq!((front(&h), h.app.file_tabs().len()), (None, 2));
+    assert_eq!(h.app.active_tab_index(), nand);
+    assert!(h.app.session.loaded_layout().is_none());
     Ok(())
 }

@@ -8,10 +8,12 @@ use egui::{Rect, RichText};
 
 use crate::app::FerroSchemUi;
 use crate::app::document_panels::document_bound;
+use crate::app::file_tabs::FileTab;
 use crate::app::notices::RESULTS_READY;
 use crate::app::types::{ShellLayoutSnapshot, WaveformViewMode};
 use crate::assistant;
 use crate::checks;
+use crate::components::panel::spec::WAVEFORM_FILE;
 use crate::components::panel::{
     Dock, DockSide, DockSides, DockTab, FloatingId, PanelEnv, PanelEvent, PanelId, PanelInstance,
     PanelLayout, PanelPlacement, PanelSpec, PanelView, min_side_width, show_dock,
@@ -321,6 +323,10 @@ impl FerroSchemUi {
 
     /// What `Ctrl/Cmd+W` closes: the panel tab in view, else the document.
     pub(crate) fn close_active_tab(&mut self) {
+        if let Some(id) = self.active_file_tab().map(FileTab::id) {
+            self.close_file_tab(id);
+            return;
+        }
         match self.active_panel_tab() {
             Some(id) => self.close_panel(id),
             None => {
@@ -442,7 +448,7 @@ impl FerroSchemUi {
             if self.panels.waveforms.collapsed {
                 self.announce_results();
             }
-        } else if self.active_panel_tab().is_some() {
+        } else if self.document_covered() {
             self.change_panels(|panels| panels.open_in_background(PanelId::Waveforms));
             self.announce_results();
         } else {
@@ -627,44 +633,119 @@ pub(crate) fn show_floating(
 }
 
 /// Draw the panel that replaces the document view, returning the space it took.
-pub(crate) fn show_panel_tab(
+/// Draw the file or panel tab in front. Returns the space below the top bar.
+pub(crate) fn show_covering_tab(
+    ui_state: &mut FerroSchemUi,
+    ctx: &egui::Context,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+) -> Rect {
+    let bounds = ctx.available_rect();
+    if let Some(id) = ui_state.active_file_tab().map(FileTab::id) {
+        show_file_tab(ui_state, ctx, theme, id, layout);
+    } else if let Some(id) = ui_state.active_panel_tab() {
+        show_panel_tab(ui_state, ctx, theme, id, layout);
+    }
+    bounds
+}
+
+/// Keep the end of a phone page above an on-screen keyboard.
+fn keep_clear_of_keyboard(ui_state: &FerroSchemUi, ctx: &egui::Context) {
+    let inset = ui_state.keyboard_inset;
+    if inset > 0.0 {
+        egui::TopBottomPanel::bottom("phone_keyboard_room")
+            .exact_height(inset)
+            .frame(egui::Frame::NONE)
+            .show_separator_line(false)
+            .show(ctx, |_| {});
+    }
+}
+
+/// Draw layout or waveform file `id` with the panel that shows its kind.
+fn show_file_tab(
+    ui_state: &mut FerroSchemUi,
+    ctx: &egui::Context,
+    theme: &UiTheme,
+    id: u64,
+    layout: &mut ShellLayoutSnapshot,
+) {
+    let Some(tab) = ui_state.file_tab(id) else {
+        return;
+    };
+    let panel = tab.panel();
+    let title = tab.title();
+    let tab = DockTab {
+        spec: if panel == PanelId::Waveforms {
+            &WAVEFORM_FILE
+        } else {
+            spec(panel)
+        },
+        view: view(panel),
+    };
+    let phone = ui_state.panels.phone();
+    if phone {
+        keep_clear_of_keyboard(ui_state, ctx);
+    }
+    let mut draw = |ui_state: &mut FerroSchemUi| {
+        if phone {
+            let output = show_page_panel(ui_state, ctx, theme, &tab, Some(&title), layout);
+            (output.rect, output.event, output.back)
+        } else {
+            let output = show_full_panel(ui_state, ctx, theme, &tab, Some(&title), layout);
+            (output.rect, output.event, false)
+        }
+    };
+    let (rect, event, back) = if panel == PanelId::Waveforms {
+        match ui_state.with_wave_file(id, draw) {
+            Some(drawn) => drawn,
+            None => return,
+        }
+    } else {
+        draw(ui_state)
+    };
+    record_rect(layout, panel, Some(rect));
+    match event.map(|(_, event)| event) {
+        Some(PanelEvent::Close) => ui_state.close_file_tab(id),
+        Some(PanelEvent::Place(place)) if place != PanelPlacement::FullTab => {
+            ui_state.change_panels(|panels| {
+                panels.show_documents();
+                panels.set_placement(panel, place);
+                panels.open(panel);
+            });
+        }
+        _ if back => ui_state.show_document_view(),
+        _ => {}
+    }
+}
+
+fn show_panel_tab(
     ui_state: &mut FerroSchemUi,
     ctx: &egui::Context,
     theme: &UiTheme,
     id: PanelId,
     layout: &mut ShellLayoutSnapshot,
-) -> Rect {
-    let bounds = ctx.available_rect();
+) {
     // A document's tab stays, to be closed, when the document is a symbol.
     let tab = DockTab {
         spec: spec(id),
         view: panel_content(id, ui_state.has_schematic()).1,
     };
     if ui_state.panels.phone() {
-        // The page ends at the top of an on-screen keyboard.
-        let inset = ui_state.keyboard_inset;
-        if inset > 0.0 {
-            egui::TopBottomPanel::bottom("phone_keyboard_room")
-                .exact_height(inset)
-                .frame(egui::Frame::NONE)
-                .show_separator_line(false)
-                .show(ctx, |_| {});
-        }
-        let output = show_page_panel(ui_state, ctx, theme, &tab, layout);
+        keep_clear_of_keyboard(ui_state, ctx);
+        let output = show_page_panel(ui_state, ctx, theme, &tab, None, layout);
         record_rect(layout, id, Some(output.rect));
         if let Some((id, event)) = output.event {
             ui_state.handle_panel_event(id, event);
         } else if output.back {
             ui_state.show_document_view();
         }
-        return bounds;
+        return;
     }
-    let output = show_full_panel(ui_state, ctx, theme, &tab, layout);
+    let output = show_full_panel(ui_state, ctx, theme, &tab, None, layout);
     record_rect(layout, id, Some(output.rect));
     if let Some((id, event)) = output.event {
         ui_state.handle_panel_event(id, event);
     }
-    bounds
 }
 
 pub(super) fn release_hidden_console_focus(ui_state: &mut FerroSchemUi) {

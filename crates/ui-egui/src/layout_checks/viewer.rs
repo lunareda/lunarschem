@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Content of the Layout panel: the layout last opened or checked, read-only, with the markers of
-//! the last DRC over it. The drawing itself is the standalone layout viewer widget.
+//! Content of a layout tab, and of the Layout panel beside the schematic: the current layout,
+//! read-only, with the markers of the last DRC over it. The drawing itself is the standalone layout viewer widget.
 
 use egui::{RichText, Ui};
 use ferrolayout_egui::overlay::format_um;
@@ -45,6 +45,14 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
     let theme = frame.theme;
     let mut open = false;
     let mut checks = false;
+    let in_tab = ui_state
+        .active_file_tab()
+        .is_some_and(|tab| tab.layout().is_some());
+    if in_tab && ui.ctx().viewport_id() != egui::ViewportId::ROOT {
+        // One view, so it is drawn in one place at a time.
+        ui.label(RichText::new("Shown in its tab in the main window.").color(theme.text_muted));
+        return;
+    }
     let Some(loaded) = ui_state.session.loaded_layout() else {
         ui.add_space(8.0);
         let hint = ui.add(

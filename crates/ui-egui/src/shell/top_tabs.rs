@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The top bar tab strip: document tabs, then panel tabs, in one scrolling
+//! The top bar tab strip: document tabs, file tabs, then panel tabs, in one scrolling
 //! row, with New Tab kept at its right end. The mouse wheel scrolls the row,
 //! and once the tabs no longer fit, a dropdown beside New Tab lists them all.
 //! On a phone the same tabs sit in that dropdown only, since a strip that
@@ -11,6 +11,7 @@
 use egui::{Align, Layout, Ui, Vec2};
 
 use crate::app::document_panels::document_bound;
+use crate::app::file_tabs::FileTab;
 use crate::app::tab_close::TabCloseScope;
 use crate::app::tabs::TabSummary;
 use crate::app::types::{ShellLayoutSnapshot, primary_mod_label};
@@ -173,6 +174,7 @@ fn show_tab_list(
         .min_scrolled_height(wanted)
         .show(ui, |ui| {
             show_document_tabs(ui_state, ui, theme, layout, &tabs, Mode::List);
+            show_file_tabs(ui_state, ui, theme, layout, Mode::List);
             show_single_panel_tabs(ui_state, ui, theme, layout, Mode::List);
         });
     let content = shown.content_size.y;
@@ -208,13 +210,18 @@ fn show_tab_list(
 
 /// How many page tabs are open beside the documents.
 fn page_count(ui_state: &FerroSchemUi) -> usize {
-    ui_state.panels.full_tabs(ui_state.has_schematic()).count() + ui_state.pinned_panels().len()
+    ui_state.panels.full_tabs(ui_state.has_schematic()).count()
+        + ui_state.pinned_panels().len()
+        + ui_state.file_tabs().len()
 }
 
 /// The name of what is on screen: a page, the start page or the document.
 fn shown_title(ui_state: &FerroSchemUi, tabs: &[TabSummary]) -> String {
     if ui_state.view == AppView::Home {
         return "Home".to_owned();
+    }
+    if let Some(tab) = ui_state.active_file_tab() {
+        return tab.name().to_owned();
     }
     if let Some(id) = ui_state.active_panel_tab() {
         return panel_spec(id).short_title.to_owned();
@@ -230,13 +237,23 @@ fn shown_title(ui_state: &FerroSchemUi, tabs: &[TabSummary]) -> String {
         })
 }
 
-/// What a pick in the tab list changes, to close the list after one.
-fn shown_state(ui_state: &FerroSchemUi) -> (u64, Option<&'static str>, usize, usize, AppView) {
+/// The tab in front of the document: its file, or its panel.
+type Covering = (Option<u64>, Option<&'static str>);
+
+fn covering(ui_state: &FerroSchemUi) -> Covering {
     (
-        ui_state.active_tab_id(),
+        ui_state.active_file_tab().map(FileTab::id),
         ui_state
             .active_panel_tab()
             .map(|id| panel_spec(id).id_prefix),
+    )
+}
+
+/// What a pick in the tab list changes, to close the list after one.
+fn shown_state(ui_state: &FerroSchemUi) -> (u64, Covering, usize, usize, AppView) {
+    (
+        ui_state.active_tab_id(),
+        covering(ui_state),
         ui_state.tab_summaries().len(),
         page_count(ui_state),
         ui_state.view,
@@ -323,12 +340,8 @@ fn show_tabs(
     let memory = ui.id().with("shown_tab");
     let shown = (
         ui_state.active_tab_id(),
-        ui_state
-            .active_panel_tab()
-            .map(|id| panel_spec(id).id_prefix),
-        tabs.len()
-            + ui_state.panels.full_tabs(ui_state.has_schematic()).count()
-            + ui_state.pinned_panels().len(),
+        covering(ui_state),
+        tabs.len() + page_count(ui_state),
         width.round().to_bits(),
     );
     let scroll = ui.data(|d| d.get_temp(memory)) != Some(shown);
@@ -347,6 +360,7 @@ fn show_tabs(
             ui.horizontal_centered(|ui| {
                 let mode = Mode::Strip { scroll };
                 show_document_tabs(ui_state, ui, theme, layout, &tabs, mode);
+                show_file_tabs(ui_state, ui, theme, layout, mode);
                 show_single_panel_tabs(ui_state, ui, theme, layout, mode);
             });
         });
@@ -362,7 +376,7 @@ fn show_document_tabs(
     mode: Mode,
 ) {
     let mod_key = primary_mod_label();
-    let panel_tab = ui_state.active_panel_tab();
+    let covered = ui_state.document_covered();
     // A lone blank tab has nothing to close; any other tab can be closed,
     // and closing the last one leaves a blank schematic.
     let show_close = tabs.len() > 1 || !ui_state.is_active_blank();
@@ -380,7 +394,7 @@ fn show_document_tabs(
             tab.title.clone()
         };
         let on_home = ui_state.view == AppView::Home;
-        let selected = tab.active && panel_tab.is_none() && !on_home;
+        let selected = tab.active && !covered && !on_home;
         mode.row(ui, 0.0, |ui| {
             let mut tab_resp = ui.selectable_label(selected, doc_label);
             if let Some(path) = &tab.source_path {
@@ -434,7 +448,7 @@ fn show_document_tabs(
                     switch_to = Some(tab.index);
                 } else if on_home {
                     // Back to the document as it was left.
-                } else if panel_tab.is_some() {
+                } else if covered {
                     ui_state.change_panels(PanelLayout::show_documents);
                 } else {
                     ui_state.clear_selection();
@@ -497,6 +511,75 @@ fn show_document_tabs(
     }
     if let Some(tab_id) = to_main {
         let _ = ui_state.return_tab_to_main(tab_id);
+    }
+}
+
+/// The tabs of layouts and waveform files, after all documents.
+fn show_file_tabs(
+    ui_state: &mut FerroSchemUi,
+    ui: &mut Ui,
+    theme: &UiTheme,
+    layout: &mut ShellLayoutSnapshot,
+    mode: Mode,
+) {
+    if ui_state.file_tabs().is_empty() {
+        return;
+    }
+    let mod_key = primary_mod_label();
+    let on_home = ui_state.view == AppView::Home;
+    let front = ui_state.active_file_tab().map(FileTab::id);
+    let mut show = None;
+    let mut close = None;
+    for (index, tab) in ui_state.file_tabs().iter().enumerate() {
+        let selected = front == Some(tab.id()) && !on_home;
+        mode.row(ui, 0.0, |ui| {
+            let resp = icon_label_button(ui, tab.icon(), tab.name(), selected, theme.text_primary)
+                .on_hover_text(tab.tooltip());
+            resp.context_menu(|ui| {
+                mark_menu_open(ui.ctx());
+                if ui.button("Close").clicked() {
+                    close = Some(tab.id());
+                    ui.close_menu();
+                }
+                if ui
+                    .add_enabled(tab.path.is_some(), egui::Button::new("Copy Path"))
+                    .clicked()
+                {
+                    ui.ctx().copy_text(tab.tooltip());
+                    ui.close_menu();
+                }
+            });
+            if resp.clicked() && !selected {
+                show = Some(tab.id());
+            }
+            layout.register_rect(
+                format!("top.file.{index}"),
+                resp.rect.intersect(ui.clip_rect()),
+            );
+            let x = icon_button(
+                ui,
+                IconId::Close,
+                &format!("Close {} [{mod_key}W]", tab.name()),
+                theme.text_muted,
+                true,
+            );
+            if x.clicked() {
+                close = Some(tab.id());
+            }
+            layout.register_rect(
+                format!("top.file.close.{index}"),
+                x.rect.intersect(ui.clip_rect()),
+            );
+            if selected && mode.scroll() {
+                scroll_to_tab(ui, resp.rect.union(x.rect));
+            }
+        });
+    }
+    if let Some(id) = show {
+        ui_state.show_file_tab(id);
+    }
+    if let Some(id) = close {
+        ui_state.close_file_tab(id);
     }
 }
 

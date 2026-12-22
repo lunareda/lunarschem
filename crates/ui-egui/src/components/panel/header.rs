@@ -62,7 +62,7 @@ pub(super) fn show_header<C>(
     let pin = main && spec.pinnable;
     let in_window = parts.placement == PanelPlacement::Window;
     // A pinned copy that can only float has nothing to switch.
-    let switch = main || !ui.ctx().embed_viewports();
+    let switch = (main || !ui.ctx().embed_viewports()) && spec.allowed.len() > 1;
     let grab = if in_window {
         CursorIcon::Default
     } else {

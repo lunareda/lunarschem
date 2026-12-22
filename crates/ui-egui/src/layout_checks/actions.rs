@@ -13,9 +13,12 @@ use std::sync::{Arc, Mutex, PoisonError};
 use ferroschem_engine::{EngineError, RemoteRun, VerifyDone, VerifyRun};
 use ferroschem_verify::{ToolHost, VerifyError};
 
-use crate::app::tabs::PlatformRequest;
-use crate::app::{AppView, FerroSchemUi};
+use crate::app::FerroSchemUi;
+use crate::app::file_tabs::FileTab;
+use crate::app::tabs::{PlatformRequest, file_name_from_path};
 use crate::components::panel::PanelId;
+use crate::components::toast::Severity;
+use crate::layout_checks::open_layouts::LayoutOwner;
 use crate::layout_checks::state::{
     CheckFailure, CheckPage, CheckStatus, LayoutTool, read_drc, read_lvs, read_pex,
 };
@@ -154,6 +157,7 @@ impl FerroSchemUi {
 
     /// Start the check of `page` with the panel's settings.
     pub fn run_layout_check(&mut self, page: CheckPage) {
+        self.settle_layouts();
         let state = &mut self.layout_checks;
         if state.is_running() {
             return;
@@ -193,6 +197,8 @@ impl FerroSchemUi {
                 .verify_prepare(command, &params)
                 .map(|run| (run.cell().to_owned(), PreparedCheck::new(run)))
         };
+        // A path that was typed is open now, in a tab of its own.
+        self.settle_layouts();
         let (what, check) = match prepared {
             Ok(prepared) => prepared,
             Err(e) => {
@@ -214,6 +220,7 @@ impl FerroSchemUi {
             what,
         };
         state.lvs_sheet = sheet;
+        self.open_layouts.running = Some(self.open_layouts.owner);
         self.platform_requests
             .push(PlatformRequest::RunLayoutCheck {
                 run_id,
@@ -227,13 +234,25 @@ impl FerroSchemUi {
         if let CheckStatus::Running { run_id, page, .. } = self.layout_checks.status {
             self.platform_requests
                 .push(PlatformRequest::CancelLayoutCheck { run_id });
-            self.layout_checks.status = CheckStatus::Stopped { page };
+            self.layout_checks.status = CheckStatus::Idle;
+            let owner = self.checked_layout();
+            self.with_layout_checks_of(owner, |state| {
+                state.status = CheckStatus::Stopped { page };
+            });
         }
     }
 
+    /// The layout the check under way started on.
+    fn checked_layout(&mut self) -> LayoutOwner {
+        self.open_layouts
+            .running
+            .take()
+            .unwrap_or(self.open_layouts.owner)
+    }
+
     /// What a check started with [`PlatformRequest::RunLayoutCheck`] came to. The result is kept
-    /// in the session of the tab that started it, and shown in the panel. A run that was stopped
-    /// or replaced is ignored.
+    /// in the session of the tab that started it and with the layout it ran on, whatever is on
+    /// screen by now. A run that was stopped or replaced is ignored.
     pub fn deliver_layout_check(&mut self, run_id: u64, tab_id: u64, done: VerifyDone) {
         let CheckStatus::Running {
             run_id: running,
@@ -246,54 +265,108 @@ impl FerroSchemUi {
         if running != run_id {
             return;
         }
+        self.layout_checks.status = CheckStatus::Idle;
+        let sheet = std::mem::take(&mut self.layout_checks.lvs_sheet);
+        let owner = self.checked_layout();
+        let checked = self.layout_tab(owner).and_then(|tab| tab.layout().cloned());
         let Some(session) = self.tab_session_mut(tab_id) else {
-            self.layout_checks.status = CheckStatus::Failed {
-                page,
-                failure: CheckFailure::Other(
-                    "The document that started the check was closed".to_owned(),
-                ),
-            };
-            return;
-        };
-        let result = session.verify_finish(done);
-        let log = session.verify_log().unwrap_or_default().to_owned();
-        let state = &mut self.layout_checks;
-        let value = match result {
-            Ok(value) => value,
-            Err(e) => {
+            self.with_layout_checks_of(owner, |state| {
                 state.status = CheckStatus::Failed {
                     page,
-                    failure: failure(&e),
+                    failure: CheckFailure::Other(
+                        "The document that started the check was closed".to_owned(),
+                    ),
                 };
-                return;
-            }
+            });
+            return;
         };
-        state.log = log;
-        state.status = CheckStatus::Idle;
-        match page {
-            CheckPage::Drc => {
-                state.drc = Some(read_drc(&value));
-                state.view.active_marker = None;
-            }
-            CheckPage::Lvs => {
-                let mut result = read_lvs(&value, tab_id);
-                result.sheet = std::mem::take(&mut state.lvs_sheet);
-                state.lvs = Some(result);
-            }
-            CheckPage::Extraction => state.pex = Some(read_pex(&value, state.resistance)),
+        // The document may work on another layout by now; the markers go on the one checked.
+        session.show_layout(checked);
+        let result = session.verify_finish(done);
+        let log = session.verify_log().unwrap_or_default().to_owned();
+        let extraction = session.last_extraction().cloned();
+        let marked = session.loaded_layout().cloned();
+        let _ = session.take_layout_change();
+        if let (LayoutOwner::File(id), Some(layout)) = (owner, marked) {
+            self.update_layout_tab(id, layout);
         }
-        self.open_panel(PanelId::LayoutChecks);
+        self.with_layout_checks_of(owner, |state| {
+            let value = match result {
+                Ok(value) => value,
+                Err(e) => {
+                    state.status = CheckStatus::Failed {
+                        page,
+                        failure: failure(&e),
+                    };
+                    return;
+                }
+            };
+            state.log = log;
+            state.status = CheckStatus::Idle;
+            match page {
+                CheckPage::Drc => {
+                    state.drc = Some(read_drc(&value));
+                    state.view.active_marker = None;
+                }
+                CheckPage::Lvs => {
+                    let mut result = read_lvs(&value, tab_id);
+                    result.sheet = sheet;
+                    state.lvs = Some(result);
+                }
+                CheckPage::Extraction => {
+                    state.pex = Some(read_pex(&value, state.resistance));
+                    state.pex_report = extraction;
+                }
+            }
+        });
+        self.settle_layouts();
+        if owner == self.open_layouts.owner {
+            self.open_panel(PanelId::LayoutChecks);
+        } else if let Some(name) = self.layout_tab(owner).map(|tab| tab.name.clone()) {
+            // Nothing on screen says so: the results wait with their layout.
+            self.toasts.push(
+                Severity::Info,
+                format!("{} of {name} finished", page.label()),
+            );
+        }
     }
 
-    /// Ask the host for a layout file to show.
+    /// Ask the host for layout files to open.
     pub fn request_open_layout(&mut self) {
+        self.ask_for_layout_of_document(false);
         self.platform_requests
             .push(PlatformRequest::OpenLayoutDialog);
     }
 
-    /// Load the layout at `path` (desktop) and show it in the Layout panel. The checks use it
-    /// from then on.
+    /// Ask the host for the layout of the document shown.
+    pub(crate) fn request_document_layout(&mut self) {
+        self.request_open_layout();
+        self.ask_for_layout_of_document(true);
+    }
+
+    /// Open the layout at `path` (desktop) in a tab of its own, or read it again in the tab it
+    /// has. The checks of its schematic use it from then on.
     pub fn open_layout_path(&mut self, path: &str) {
+        let _ = self.load_layout_path(path);
+    }
+
+    /// Open the layouts picked for [`PlatformRequest::OpenLayoutDialog`].
+    pub fn open_picked_layouts(&mut self, paths: &[String]) {
+        let opened: Vec<u64> = paths
+            .iter()
+            .filter_map(|path| self.load_layout_path(path))
+            .collect();
+        self.finish_layout_dialog(&opened);
+    }
+
+    fn load_layout_path(&mut self, path: &str) -> Option<u64> {
+        let open = self
+            .file_tabs
+            .iter()
+            .any(|tab| tab.layout().is_some() && tab.path.as_deref() == Some(path));
+        if !open && !self.room_for_file_tab() {
+            return None;
+        }
         self.lend_layout_tool_host();
         let mut params = serde_json::json!({ "path": path });
         for (key, value) in [
@@ -304,35 +377,49 @@ impl FerroSchemUi {
                 params[key] = serde_json::json!(value.trim());
             }
         }
-        match self.session.execute("layout.load", &params) {
-            Ok(_) => {
-                // The same file opened again keeps its results, as its markers are kept too.
-                let same = self.layout_checks.layout_path == path;
-                if !same {
-                    self.layout_checks.forget_results();
-                }
-                path.clone_into(&mut self.layout_checks.layout_path);
-                let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
-                self.record_recent(path, name);
-                self.show_loaded_layout();
+        match self.load_layout_tab(&params) {
+            Ok(id) => {
+                self.record_recent(path, file_name_from_path(path));
+                Some(id)
             }
-            Err(e) => self.report_error(format!("Could not open the layout: {e}")),
+            Err(e) => {
+                let name = file_name_from_path(path);
+                self.report_error(format!("Could not open the layout `{name}`: {e}"));
+                None
+            }
         }
     }
 
     /// Show the layout the checks use: the file named in the panel, or the one already open.
     pub fn show_checked_layout(&mut self) {
+        self.settle_layouts();
         let path = self.layout_checks.layout_path.trim().to_owned();
         let open = self.session.loaded_layout().map(|l| l.path.as_deref());
         if path.is_empty() || open == Some(Some(path.as_str())) {
-            self.open_panel(PanelId::Layout);
+            self.reveal_layout();
         } else {
-            self.open_layout_path(&path);
+            self.ask_for_layout_of_document(true);
+            self.open_picked_layouts(&[path]);
         }
     }
 
-    /// Load a GDSII file's bytes (a browser has no path) and show it in the Layout panel.
+    /// Open a GDSII file's bytes (a browser has no path) in a tab of its own. A layout of the
+    /// same name is replaced, and what was found in it dropped.
     pub fn open_layout_bytes(&mut self, name: &str, bytes: &[u8]) {
+        let _ = self.load_layout_bytes(name, bytes);
+    }
+
+    /// Open the layouts picked for [`PlatformRequest::OpenLayoutDialog`] in a browser: names and
+    /// contents.
+    pub fn open_picked_layout_bytes(&mut self, files: &[(String, Vec<u8>)]) {
+        let opened: Vec<u64> = files
+            .iter()
+            .filter_map(|(name, bytes)| self.load_layout_bytes(name, bytes))
+            .collect();
+        self.finish_layout_dialog(&opened);
+    }
+
+    fn load_layout_bytes(&mut self, name: &str, bytes: &[u8]) -> Option<u64> {
         let lower = name.to_ascii_lowercase();
         let lower = lower.strip_suffix(".gz").unwrap_or(&lower);
         if !(lower.ends_with(".gds") || lower.ends_with(".gds2") || lower.ends_with(".gdsii")) {
@@ -340,30 +427,43 @@ impl FerroSchemUi {
                 "In the browser only GDSII (.gds) layouts open: a .mag file needs the PDK's \
                  files. Write a .gds from Magic with `gds write`, or use the desktop app",
             );
-            return;
+            return None;
+        }
+        let open = self
+            .file_tabs
+            .iter()
+            .find(|tab| tab.layout().is_some() && tab.path.is_none() && tab.name == name)
+            .map(FileTab::id);
+        if open.is_none() && !self.room_for_file_tab() {
+            return None;
         }
         let params = serde_json::json!({
             "data_base64": ferroschem_engine::base64::encode(bytes),
             "name": name,
         });
-        match self.session.execute("layout.load", &params) {
-            Ok(_) => {
-                self.layout_checks.forget_results();
-                self.show_loaded_layout();
+        match self.load_layout_tab(&params) {
+            Ok(id) => {
+                if open == Some(id) {
+                    let owner = LayoutOwner::File(id);
+                    if self.open_layouts.running == Some(owner) {
+                        self.stop_layout_check();
+                    }
+                    self.with_layout_checks_of(owner, |state| {
+                        state.forget_results();
+                        state.view.reset();
+                        state.view_cell.clear();
+                    });
+                }
+                Some(id)
             }
-            Err(e) => self.report_error(format!("Could not open the layout: {e}")),
+            Err(e) => {
+                self.report_error(format!("Could not open the layout `{name}`: {e}"));
+                None
+            }
         }
     }
 
-    fn show_loaded_layout(&mut self) {
-        self.layout_checks.view.reset();
-        self.layout_checks.view_cell.clear();
-        // Opened from the Start page: show it.
-        self.view = AppView::Workspace;
-        self.open_panel(PanelId::Layout);
-    }
-
-    /// Show DRC violation `index` in the Layout panel.
+    /// Show DRC violation `index` on the layout.
     pub fn show_drc_marker(&mut self, index: usize) {
         let place = self
             .layout_checks
@@ -380,7 +480,7 @@ impl FerroSchemUi {
                     .loaded_layout()
                     .and_then(|l| l.marker_rows.iter().position(|row| *row == index));
                 self.layout_checks.focus = Some((place, marker));
-                self.open_panel(PanelId::Layout);
+                self.reveal_layout();
             }
             Some(None) => self
                 .report_error("The tool did not say where this violation is in the checked cell"),
@@ -400,25 +500,33 @@ impl FerroSchemUi {
         if instance.is_none() && net.is_none() {
             return;
         }
-        if lvs.tab_id != self.active_tab_id {
-            self.report_error("This difference is in another tab's schematic");
-            return;
-        }
+        let tab_id = lvs.tab_id;
         let path: Vec<String> = lvs
             .sheet
             .split('.')
             .filter(|s| !s.is_empty())
             .map(str::to_owned)
             .collect();
+        // The schematic compared may be behind the layout, or in another tab.
+        let Some(tab) = self.find_tab_index_by_id(tab_id) else {
+            self.report_error("The schematic of this difference was closed");
+            return;
+        };
+        let owner = self.open_layouts.owner;
+        let _ = self.switch_tab(tab);
+        self.show_document_view();
+        self.settle_layouts();
         let shown = index;
         let index = instance
             .as_deref()
             .and_then(|name| self.instance_named(&path, name));
         let kind = index.map(|_| "instance");
         self.navigate_to_sheet_and_target(&path, kind, index, None);
-        if let Some(lvs) = &mut self.layout_checks.lvs {
-            lvs.shown = Some(shown);
-        }
+        self.with_layout_checks_of(owner, |state| {
+            if let Some(lvs) = &mut state.lvs {
+                lvs.shown = Some(shown);
+            }
+        });
         if let Some(net) = net {
             self.select_net(Some(net));
         }

@@ -85,7 +85,22 @@ impl FerroSchemUi {
                 });
             }
         }
-        None
+        // A waveform file's tab only ever has files loaded into it.
+        let wave = self
+            .file_tabs
+            .iter_mut()
+            .find(|tab| tab.id == tab_id)?
+            .wave_mut()?;
+        Some(SimTab {
+            id: tab_id,
+            session: &mut wave.session,
+            sim_ui: &mut wave.sim_ui,
+            waveform_ui: &mut wave.waveform_ui,
+            selected_net: &mut self.selected_net,
+            next_run_id,
+            requests,
+            toasts,
+        })
     }
 
     /// Deliver an asynchronous simulation outcome for `(run_id, tab_id)`.
@@ -264,7 +279,17 @@ impl FerroSchemUi {
             tab.sync_generation();
         }
         let step = load(&mut tab);
+        if self.file_tab(tab_id).is_some() {
+            // An error of another file opened with this one stays.
+            if let RunStep::Failed(message) = step {
+                self.report_error(message);
+            }
+            return;
+        }
         if !active {
+            let Some(mut tab) = self.sim_tab(tab_id) else {
+                return;
+            };
             tab.finish_in_background(&step);
             return;
         }
