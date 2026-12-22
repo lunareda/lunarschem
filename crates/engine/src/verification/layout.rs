@@ -258,6 +258,7 @@ impl Session {
             }
             _ => return Err(invalid("pass either `path` or `data_base64`")),
         };
+        let pdk_name = pdk.as_ref().map(|p| p.name.clone());
         // The workspace PDK's layer properties only when the layout is from that PDK: an IHP
         // layout opened in a sky130 workspace must not get sky130 names and colours.
         let styles = match optional_str(params, "layer_properties")? {
@@ -270,6 +271,13 @@ impl Session {
         self.install_layout(layout, styles, path, optional_str(params, "cell")?)?;
         if let Some(l) = self.layout.as_mut() {
             l.data = kept;
+            // A layout with few layers does not tell what it is drawn for. The rules of a PDK that
+            // FerroLayout does not know are missing, and it is drawn as before.
+            if l.editor.tech().is_none()
+                && let Some(name) = pdk_name
+            {
+                let _ = l.editor.execute("layout.tech.set", &json!({ "pdk": name }));
+            }
         }
         self.cmd_layout_inspect(&Value::Null)
     }

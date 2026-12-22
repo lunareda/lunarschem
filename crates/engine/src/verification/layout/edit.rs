@@ -5,19 +5,15 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
-use ferrolayout::{Layout, WriteOptions, gzip};
-use ferrolayout_engine::{EditError, Editor};
+use ferrolayout::tech::builtin::by_name;
+use ferrolayout::{WriteOptions, gzip};
+use ferrolayout_engine::Editor;
 use ferroschem_verify::{LayoutSource, OpenedLayout, find_pdk, open_layout, with_pdk};
 use serde_json::{Value, json};
 
 use super::{LoadedLayout, invalid, optional_str};
 use crate::registry::CommandMeta;
 use crate::{EngineError, Session, base64, parse_bool_param, parse_f64_param};
-
-/// Size of a database unit in a new layout: 1 nm, as in the PDKs FerroLayout knows.
-const NEW_DBU_UM: f64 = 0.001;
-/// Drawing grid of a new layout, in micrometres: the manufacturing grid of those PDKs.
-const NEW_GRID_UM: f64 = 0.005;
 
 /// Tells contents of a file apart, within one run of the program.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -136,8 +132,7 @@ pub(super) fn catalog() -> Vec<CommandMeta> {
                     "cell": { "type": "string", "description": "Its first cell; `top` by default" },
                     "pdk": { "type": "string", "description": "PDK whose layers are offered; the project's by default" },
                     "pdk_root": { "type": "string" },
-                    "dbu_um": { "type": "number", "description": "Size of its unit; 0.001 by default" },
-                    "grid_um": { "type": "number", "description": "Drawing grid; 0.005 by default" },
+                    "grid_um": { "type": "number", "description": "Drawing grid; that of the PDK by default" },
                     "discard": { "type": "boolean", "description": "Also when the open layout has unsaved changes" }
                 }
             }),
@@ -215,24 +210,26 @@ impl Session {
         self.keep_unsaved_layout(params)?;
         let name = optional_str(params, "name")?.unwrap_or("untitled");
         let cell = optional_str(params, "cell")?.unwrap_or("top");
-        let dbu_um = parse_f64_param(params, "dbu_um", NEW_DBU_UM)?;
-        let grid_um = parse_f64_param(params, "grid_um", NEW_GRID_UM)?;
         let choice = self.pdk_choice(params)?;
-        // Without a PDK named, one that is not installed only means that no layers are offered.
-        let pdk = match (&self.tool_host, choice.name) {
-            (Some(host), Some(name)) => Some(find_pdk(host.as_ref(), Some(name), choice.root)?),
-            (Some(host), None) => find_pdk(host.as_ref(), choice.project, choice.root).ok(),
-            (None, Some(_)) => {
-                self.require_tool_host()?;
-                None
-            }
-            (None, None) => None,
+        // The rules for drawing are built in for some PDKs. When such a one is not installed, or
+        // nothing here can tell (as in a browser), only its layer properties are missing.
+        let wanted = choice.name.or(choice.project);
+        let found = self
+            .require_tool_host()
+            .and_then(|host| Ok(find_pdk(host.as_ref(), wanted, choice.root)?));
+        let pdk = match (found, choice.name) {
+            (Ok(pdk), _) => Some(pdk),
+            (Err(e), Some(name)) if by_name(name).is_none() => return Err(e),
+            (Err(_), _) => None,
         };
+        let rules = pdk.as_ref().map(|p| p.name.clone());
+        let rules = rules.or_else(|| wanted.map(str::to_owned));
         let styles = self.read_styles(pdk.and_then(|p| p.layer_properties).as_deref())?;
-        let mut layout = Layout::new(name, dbu_um).map_err(EditError::from)?;
-        layout.create_cell(cell).map_err(EditError::from)?;
-        let mut editor = Editor::new(layout, None)?;
-        editor.execute("layout.grid.set", &json!({ "um": grid_um }))?;
+        let mut editor = Editor::blank(name, cell, rules.as_deref())?;
+        if params.get("grid_um").is_some_and(|v| !v.is_null()) {
+            let grid_um = parse_f64_param(params, "grid_um", 0.0)?;
+            editor.execute("layout.grid.set", &json!({ "um": grid_um }))?;
+        }
         self.put_layout(LoadedLayout {
             editor,
             styles: Arc::new(styles),

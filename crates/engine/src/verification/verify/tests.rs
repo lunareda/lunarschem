@@ -245,11 +245,20 @@ fn a_layout_is_checked_with_the_pdk_it_is_drawn_for() -> Result<(), EngineError>
 #[test]
 fn a_drawn_layout_is_checked_before_and_after_it_is_saved() -> Result<(), EngineError> {
     let mut s = Session::new();
+    // A browser has no installed PDK, and the rules for drawing are built in.
+    let other = |pdk: &str| json!({ "pdk": pdk });
+    s.execute("layout.new", &other("gf180mcuD"))?;
+    let rules = s.execute("layout.tech.info", &json!({}))?;
+    assert_eq!(rules.get("pdk"), Some(&json!("gf180mcu")), "{rules}");
+    assert!(s.execute("layout.new", &other("nothing")).is_err());
+
     let tools = Arc::new(FakeTools::default());
     s.set_tool_host(Some(tools.clone()));
     let handed = |tools: &FakeTools| tools.handed.lock().ok().and_then(|gds| gds.clone());
     let drawn = json!({ "layer": "68/20", "rect": [0, 0, 1, 2] });
     s.execute("layout.new", &json!({ "name": "inv", "cell": "inv" }))?;
+    let rules = s.execute("layout.tech.info", &json!({}))?;
+    assert_eq!(rules.get("pdk"), Some(&json!("sky130A")), "{rules}");
     s.execute("layout.shape.add", &drawn)?;
     let schematic_steps = s.history().len();
 

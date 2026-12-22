@@ -288,7 +288,7 @@ fn body(ui_state: &mut FerroSchemUi, ui: &mut Ui, frame: &mut PanelFrame<'_>) {
             ui.allocate_ui(egui::vec2(width, ui.available_height() - status_h), |ui| {
                 ui.set_width(width);
                 ui.vertical(|ui| {
-                    if state.editing && !editor.selection().is_empty() {
+                    if state.editing {
                         item_panel(ui, editor, &loaded.styles, &mut state.view, frame.layout);
                         ui.separator();
                     }
