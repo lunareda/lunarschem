@@ -156,11 +156,12 @@ fn anthropic_request_and_response_handle_tool_use_and_http_errors()
 
     let err_resp = HttpResponse {
         status: 401,
-        body: "{\"error\":\"invalid_api_key\"}".to_owned(),
+        body: r#"{"type":"error","error":{"type":"auth","message":"invalid x-api-key"}}"#
+            .to_owned(),
     };
     assert!(matches!(
         parse_provider_response(ProviderKind::Anthropic, &err_resp),
-        Err(AssistantError::Protocol(_))
+        Err(AssistantError::Protocol(m)) if m.ends_with("401: invalid x-api-key")
     ));
     Ok(())
 }

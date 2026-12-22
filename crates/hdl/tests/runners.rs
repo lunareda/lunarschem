@@ -144,6 +144,29 @@ fn a_syntax_error_comes_back_with_its_file_and_line() -> Result<(), HdlError> {
     Ok(())
 }
 
+/// A tool that is not set up properly fails in words of its own, with no file or line.
+#[cfg(unix)]
+#[test]
+fn a_broken_simulator_says_why_it_failed() -> Result<(), Box<dyn std::error::Error>> {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = scratch("broken-tool");
+    std::fs::create_dir_all(&dir)?;
+    let ghdl = dir.join("ghdl");
+    let script = "#!/bin/sh\n[ \"$1\" = --version ] && echo 'GHDL 5.0.0' && exit 0\n\
+                  echo 'ghdl: installation problem: ghdl1 not found'\nexit 1\n";
+    std::fs::write(&ghdl, script)?;
+    std::fs::set_permissions(&ghdl, std::fs::Permissions::from_mode(0o755))?;
+    let backend = GhdlBackend { ghdl };
+    let out = backend.lint(&counter_request(Simulator::Ghdl), &AtomicBool::new(false))?;
+    let said = out.diagnostics.first().map(|d| d.message.as_str());
+    assert!(
+        !out.ok && said.is_some_and(|m| m.contains("ghdl1 not found")),
+        "{said:?}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}
+
 #[test]
 fn runaway_runs_stop_at_the_time_limit_and_the_waveform_cap() -> Result<(), HdlError> {
     let backend = IcarusBackend::default();

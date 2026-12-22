@@ -478,12 +478,12 @@ impl Session {
                 1 => found.pop(),
                 0 => {
                     return Err(invalid(
-                        "no testbench found (a module with no ports): give `top` or set default_testbench under [digital]",
+                        "no testbench found (a module with no ports): choose one as `top` or set default_testbench under [digital]",
                     ));
                 }
                 _ => {
                     return Err(invalid(format!(
-                        "more than one testbench ({}): give `top`",
+                        "more than one testbench ({}): choose one as `top`",
                         found.join(", ")
                     )));
                 }

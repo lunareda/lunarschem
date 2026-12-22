@@ -446,11 +446,10 @@ fn show_document_tabs(
                 }
                 if !tab.active {
                     switch_to = Some(tab.index);
-                } else if on_home {
-                    // Back to the document as it was left.
                 } else if covered {
                     ui_state.change_panels(PanelLayout::show_documents);
-                } else {
+                } else if !on_home {
+                    // From Home the document comes back as it was left.
                     ui_state.clear_selection();
                 }
             }

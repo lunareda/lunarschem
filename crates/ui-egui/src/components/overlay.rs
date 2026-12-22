@@ -38,6 +38,7 @@ pub struct Overlay {
     bounds: Rect,
     place: Place,
     backdrop: bool,
+    order: Order,
 }
 
 /// What became of one frame of an [`Overlay`].
@@ -56,6 +57,7 @@ impl Overlay {
             bounds,
             place: Place::Centre,
             backdrop: false,
+            order: Order::Foreground,
         }
     }
 
@@ -102,6 +104,12 @@ impl Overlay {
         self
     }
 
+    /// Keep this surface under the panels and dialogs: a hint that is part of the canvas.
+    pub fn under_panels(mut self) -> Self {
+        self.order = Order::Middle;
+        self
+    }
+
     pub fn show<R>(
         self,
         ctx: &Context,
@@ -118,7 +126,7 @@ impl Overlay {
         let area = Area::new(self.id)
             .kind(UiKind::Modal)
             .sense(Sense::hover())
-            .order(Order::Foreground)
+            .order(self.order)
             .interactable(true);
         let area = match self.place {
             Place::Centre => area

@@ -62,7 +62,7 @@ fn veriloga_inspect_generates_osdi_fsym_and_netlists_device_and_model_card()
 
 #[cfg(unix)]
 #[test]
-fn compile_commands_stage_pre_osdi_and_codemodel_and_script_blocks_them()
+fn compile_commands_stage_osdi_and_codemodel_and_script_blocks_them()
 -> Result<(), Box<dyn std::error::Error>> {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
@@ -115,10 +115,29 @@ fn compile_commands_stage_pre_osdi_and_codemodel_and_script_blocks_them()
 
     let prepared = s.execute("sim.prepare", &Value::Null)?;
     let init = prepared["spiceinit"].as_str().unwrap_or("");
-    assert!(init.contains("pre_osdi "), "missing pre_osdi:\n{init}");
+    assert!(
+        init.lines().any(|l| l.starts_with("osdi ")),
+        "missing osdi:\n{init}"
+    );
     assert!(init.contains("codemodel "), "missing codemodel:\n{init}");
     assert_eq!(prepared["osdi_libs"].as_array().map(Vec::len), Some(1));
     assert_eq!(prepared["codemodels"].as_array().map(Vec::len), Some(1));
+
+    // A saved design opened later: the library its symbol names was not compiled here (it is
+    // outside the app's own cache), so it is refused with the reason instead of being loaded.
+    let mut later = Session::new();
+    let symbol = va_res["generated_fsym"].as_str().unwrap_or_default();
+    later
+        .library
+        .insert_symbol("va_res.fsym", ferroschem_format::parse_symbol(symbol)?);
+    let unused = later.execute(
+        "sim.prepare",
+        &json!({ "deck": "* t\nR1 a 0 1\n.op\n.end\n" }),
+    )?;
+    assert!(unused["osdi_libs"].as_array().is_none_or(Vec::is_empty));
+    let deck = "* t\nN1 a 0 m\n.model m va_res r=1\n.op\n.end\n";
+    let refused = later.execute("sim.prepare", &json!({ "deck": deck }));
+    assert!(refused.is_err_and(|e| e.to_string().contains("not compiled on this computer")));
 
     let script_blocked = s.execute(
         "script.eval",

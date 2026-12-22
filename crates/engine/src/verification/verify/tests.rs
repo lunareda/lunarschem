@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::*;
+use crate::remote::tests::gds_with_layers;
 use crate::sim::test_fixtures::{MockSimBackend, sample_ascii_multiplot};
 use ferroschem_verify::{Tool, ToolOutput, ToolRequest, VerifyError};
 
@@ -9,6 +10,8 @@ pub(crate) struct FakeTools {
     /// `/d/layout.gds` and `/d/schematic.spice`, for a check sent from elsewhere.
     pub layout: Vec<u8>,
     pub netlist: Vec<u8>,
+    /// `gf180mcuD` is installed too, and `$PDK` names sky130A.
+    pub two_pdks: bool,
 }
 
 impl ToolHost for FakeTools {
@@ -30,19 +33,27 @@ impl ToolHost for FakeTools {
         (path.starts_with("/d/")
             || path == "/pdk"
             || path == "/pdk/sky130A/libs.tech"
+            || (self.two_pdks && path == "/pdk/gf180mcuD/libs.tech")
+            || path.ends_with("gf180mcuD.magicrc")
             || path.ends_with("sky130A.magicrc")
             || path.ends_with("sky130A_setup.tcl"))
         .then(|| path.to_owned())
     }
     fn list_dir(&self, path: &str) -> Vec<String> {
-        if path == "/pdk" {
+        if path == "/pdk" && self.two_pdks {
+            vec!["gf180mcuD".to_owned(), "sky130A".to_owned()]
+        } else if path == "/pdk" {
             vec!["sky130A".to_owned()]
         } else {
             Vec::new()
         }
     }
     fn var(&self, name: &str) -> Option<String> {
-        (name == "PDK_ROOT").then(|| "/pdk".to_owned())
+        match name {
+            "PDK_ROOT" => Some("/pdk".to_owned()),
+            "PDK" if self.two_pdks => Some("sky130A".to_owned()),
+            _ => None,
+        }
     }
     fn run(&self, request: &ToolRequest) -> Result<ToolOutput, VerifyError> {
         let files: Vec<(&str, &str)> = match request.tool {
@@ -190,5 +201,34 @@ fn extraction_runs_the_testbench_with_and_without_the_wires() -> Result<(), Engi
         "{after}"
     );
     assert!(s.execute("verify.pex.decks", &other).is_err());
+    Ok(())
+}
+
+/// The rules of another PDK look at other layers and would call any layout clean.
+#[test]
+fn a_layout_is_checked_with_the_pdk_it_is_drawn_for() -> Result<(), EngineError> {
+    // Contact, poly and the first two metals of GF180MCU.
+    let gf180 = gds_with_layers(&[(22, 0), (30, 0), (33, 0), (34, 0), (35, 0), (36, 0)]);
+    let host = |two_pdks| FakeTools {
+        layout: gf180.clone(),
+        two_pdks,
+        ..FakeTools::default()
+    };
+    let mut s = Session::new();
+    s.set_tool_host(Some(Arc::new(host(true))));
+    let layout = json!({ "layout": "/d/layout.gds" });
+    let report = s.execute("verify.drc.magic", &layout)?;
+    assert_eq!(report.get("pdk"), Some(&json!("gf180mcuD")), "{report}");
+
+    // The wrong one by name, or none that fits, is refused; the layout still opens.
+    let named = json!({ "layout": "/d/layout.gds", "pdk": "sky130A" });
+    let refused = s.execute("verify.drc.klayout", &named);
+    assert!(refused.is_err_and(|e| e.to_string().contains("drawn for `gf180")));
+    s.set_tool_host(Some(Arc::new(host(false))));
+    assert!(s.execute("verify.drc.magic", &layout).is_err());
+    s.execute(
+        "layout.load",
+        &json!({ "path": "/d/layout.gds", "pdk": "sky130A" }),
+    )?;
     Ok(())
 }

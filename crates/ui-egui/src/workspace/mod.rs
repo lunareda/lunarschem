@@ -10,6 +10,13 @@ pub mod tree;
 
 use crate::style::icons::IconId;
 
+/// File name endings **Open...** offers: every kind of file that has a way to open.
+pub const OPEN_EXTENSIONS: &[&str] = &[
+    "fsch", "fsym", "sch", "sym", "gds", "gds2", "gdsii", "gz", "mag", "raw", "vcd", "fst", "v",
+    "sv", "vh", "svh", "vhd", "vhdl", "lib", "mod", "model", "sub", "cir", "sp", "spi", "spice",
+    "ckt", "inc", "lua", "tcl",
+];
+
 /// Broad file category for icons and opening dispatch inside a workspace.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WorkspaceFileKind {
@@ -43,6 +50,8 @@ impl WorkspaceFileKind {
         ) {
             return Self::Config;
         }
+        // Layouts are often gzipped.
+        let base = base.strip_suffix(".gz").unwrap_or(base);
         let ext = base.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
         match ext {
             "fsch" | "sch" => Self::Schematic,
@@ -51,9 +60,19 @@ impl WorkspaceFileKind {
             "gds" | "gds2" | "gdsii" | "mag" => Self::Layout,
             "raw" | "vcd" | "fst" => Self::Waveform,
             "lua" | "tcl" | "py" => Self::Script,
-            "cir" | "sp" | "spice" | "lib" | "va" | "mod" => Self::Model,
+            "cir" | "sp" | "spi" | "spice" | "ckt" | "sub" | "inc" | "lib" | "mod" | "model"
+            | "va" => Self::Model,
             _ => Self::Other,
         }
+    }
+
+    /// Opened as a schematic or symbol: those, and files whose name says nothing.
+    #[must_use]
+    pub const fn is_design(self) -> bool {
+        matches!(
+            self,
+            Self::Schematic | Self::Symbol | Self::Config | Self::Other
+        )
     }
 
     #[must_use]

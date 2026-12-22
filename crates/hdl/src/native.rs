@@ -13,6 +13,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
+use crate::diag::last_words;
 use crate::{
     HdlBackend, HdlError, HdlOutput, HdlRequest, MAX_LOG_BYTES, Severity, parse_diagnostics,
 };
@@ -197,7 +198,11 @@ impl<'a> Job<'a> {
         version: Option<String>,
         dump: Option<&str>,
     ) -> Result<HdlOutput, HdlError> {
-        let diagnostics = parse_diagnostics(self.request.simulator, &self.log);
+        let mut diagnostics = parse_diagnostics(self.request.simulator, &self.log);
+        // A tool that is not set up properly fails in words of its own, with no place in a file.
+        if diagnostics.is_empty() && self.stop.is_none() && self.last_code != Some(0) {
+            diagnostics.extend(last_words(&self.log));
+        }
         let has_error = diagnostics.iter().any(|d| d.severity == Severity::Error);
         let mut output = HdlOutput {
             ok: self.stop.is_none() && self.last_code == Some(0) && !has_error,

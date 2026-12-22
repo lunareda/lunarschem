@@ -646,6 +646,15 @@ fn missing(name: &str) -> CheckResult {
     }
 }
 
+/// A value to read: plain in the everyday range, with an exponent outside it.
+fn short(value: f64) -> String {
+    if value == 0.0 || (0.01..10_000.0).contains(&value.abs()) {
+        format!("{value:.3}")
+    } else {
+        format!("{value:.3e}")
+    }
+}
+
 fn run_check(check: &Check, plot: &Plot) -> CheckResult {
     let x = x_values(plot);
     match check {
@@ -669,7 +678,11 @@ fn run_check(check: &Check, plot: &Plot) -> CheckResult {
             CheckResult {
                 name: format!("{signal} rises"),
                 passed,
-                detail: format!("ends at {end:.3e}, {dips} dips"),
+                detail: match dips {
+                    0 => format!("ends at {}", short(end)),
+                    1 => format!("ends at {}, with 1 dip", short(end)),
+                    n => format!("ends at {}, with {n} dips", short(end)),
+                },
             }
         }
         Check::Tracks {

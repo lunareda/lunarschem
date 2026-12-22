@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use ferrolayout::{Marker, MarkerShape, Transform};
 use ferroschem_verify::{
-    DEFAULT_TIMEOUT_MS, DrcOptions, DrcReport, LayoutSource, MAX_TIMEOUT_MS, Pdk, ToolHost,
-    find_pdk, load_layout,
+    DEFAULT_TIMEOUT_MS, DrcOptions, DrcReport, LayoutSource, MAX_TIMEOUT_MS, OpenedLayout, Pdk,
+    PdkChoice, ToolHost, open_layout,
 };
 use serde_json::{Value, json};
 
@@ -24,7 +24,7 @@ fn common_properties() -> serde_json::Map<String, Value> {
     let Value::Object(map) = json!({
         "layout": { "type": "string", "description": "A .gds or .mag file; the loaded layout by default" },
         "cell": { "type": "string", "description": "Cell to check; the top cell by default" },
-        "pdk": { "type": "string", "description": "PDK name such as sky130A; $PDK by default" },
+        "pdk": { "type": "string", "description": "PDK name such as sky130A; by default the project's, $PDK or the installed one the layout is drawn for" },
         "pdk_root": { "type": "string", "description": "Folder of the PDKs; $PDK_ROOT by default" },
         "timeout_s": { "type": "number", "description": "Stop the tool after this many seconds" }
     }) else {
@@ -118,21 +118,23 @@ impl Session {
         }
     }
 
-    /// Read the shared parameters and make sure the layout is loaded. Our own reader goes first: it
-    /// refuses broken files that the tools would quietly accept in part.
-    ///
-    /// Without a `cell`, a cell named `preferred` is taken before the top cell.
-    pub(crate) fn verify_job(
-        &mut self,
-        params: &Value,
-        preferred: Option<&str>,
-    ) -> Result<Job, EngineError> {
+    /// The PDK `params` ask for, with the project's as the usual one.
+    pub(crate) fn pdk_choice<'a>(
+        &'a self,
+        params: &'a Value,
+    ) -> Result<PdkChoice<'a>, EngineError> {
+        Ok(PdkChoice {
+            name: optional_str(params, "pdk")?,
+            project: self.script_runtime.config.pdk.name.as_deref(),
+            root: optional_str(params, "pdk_root")?,
+        })
+    }
+
+    /// Read the layout to check and find its PDK. Our own reader goes first: it refuses broken files
+    /// that the tools would quietly accept in part. The file may have changed since it was loaded,
+    /// so it is always read again.
+    pub(crate) fn layout_to_check(&self, params: &Value) -> Result<OpenedLayout, EngineError> {
         let host = self.require_tool_host()?;
-        let pdk = find_pdk(
-            host.as_ref(),
-            optional_str(params, "pdk")?,
-            optional_str(params, "pdk_root")?,
-        )?;
         let path = match optional_str(params, "layout")? {
             Some(p) => p.to_owned(),
             None => self
@@ -140,7 +142,29 @@ impl Session {
                 .and_then(|l| l.path.clone())
                 .ok_or_else(|| invalid("no layout: pass `layout` or run `layout.load` first"))?,
         };
-        let source = LayoutSource::find(host.as_ref(), &path)?;
+        Ok(open_layout(host.as_ref(), &path, self.pdk_choice(params)?)?)
+    }
+
+    /// Read the shared parameters and make sure the layout is loaded.
+    pub(crate) fn verify_job(&mut self, params: &Value) -> Result<Job, EngineError> {
+        let opened = self.layout_to_check(params)?;
+        self.verify_opened(params, opened, None)
+    }
+
+    /// [`Self::verify_job`] with the layout already read. Without a `cell`, a cell named
+    /// `preferred` is taken before the top cell.
+    pub(crate) fn verify_opened(
+        &mut self,
+        params: &Value,
+        opened: OpenedLayout,
+        preferred: Option<&str>,
+    ) -> Result<Job, EngineError> {
+        let host = self.require_tool_host()?;
+        let OpenedLayout {
+            source,
+            layout,
+            pdk,
+        } = opened;
         let seconds = parse_f64_param(params, "timeout_s", ms_to_s(DEFAULT_TIMEOUT_MS))?;
         if !(1.0..=ms_to_s(MAX_TIMEOUT_MS)).contains(&seconds) {
             return Err(invalid(format!(
@@ -148,9 +172,7 @@ impl Session {
                 MAX_TIMEOUT_MS / 1000
             )));
         }
-        // The file may have changed since it was loaded, so it is always read again.
         let cell = optional_str(params, "cell")?;
-        let layout = load_layout(host.as_ref(), &source, Some(&pdk))?;
         let kept = cell
             .map(str::to_owned)
             .or_else(|| {
@@ -197,7 +219,7 @@ impl Session {
         let listed = listed(params)?;
         let deck_options = deck_options(params)?;
         let deck = optional_str(params, "deck")?.map(str::to_owned);
-        let job = self.verify_job(params, None)?;
+        let job = self.verify_job(params)?;
         let options = DrcOptions {
             timeout_ms: job.timeout_ms,
             deck_options,

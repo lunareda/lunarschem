@@ -21,6 +21,9 @@ use crate::veriloga::{
 };
 use crate::{MAX_LOG_BYTES, SimError};
 
+mod includes;
+use includes::Includes;
+
 static OPV_SEQ: AtomicU64 = AtomicU64::new(1);
 
 /// Configuration for the native OpenVAF → OSDI compiler wrapper.
@@ -35,10 +38,7 @@ pub struct OpenVafConfig {
 impl Default for OpenVafConfig {
     fn default() -> Self {
         let binary = ferroschem_toolpaths::program(ferroschem_toolpaths::Tool::Openvaf);
-        let cache_dir = env::var_os("FERROSCHEM_OSDI_CACHE")
-            .filter(|s| !s.is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| env::temp_dir().join("ferroschem-osdi-cache"));
+        let cache_dir = ferroschem_toolpaths::folders::cache_dir("FERROSCHEM_OSDI_CACHE", "osdi");
         Self {
             binary,
             cache_dir,
@@ -107,10 +107,23 @@ impl OpenVafCompiler {
         source: &str,
         filename_hint: &str,
     ) -> Result<CompiledOsdi, SimError> {
+        self.compile_with_includes(source, filename_hint, &Includes::default())
+    }
+
+    fn compile_with_includes(
+        &self,
+        source: &str,
+        filename_hint: &str,
+        includes: &Includes,
+    ) -> Result<CompiledOsdi, SimError> {
         let module = parse_veriloga_module(source)?;
         let openvaf_version = self.probe_version()?;
         let target = format!("{}-{}", env::consts::OS, env::consts::ARCH);
-        let cache_key = veriloga_cache_key(source, &openvaf_version, &target);
+        let cache_key = veriloga_cache_key(
+            &format!("{source}{}", includes.text),
+            &openvaf_version,
+            &target,
+        );
 
         fs::create_dir_all(&self.config.cache_dir).map_err(|e| {
             SimError::InvalidConfig(format!(
@@ -144,6 +157,9 @@ impl OpenVafCompiler {
 
         let timeout_ms = self.config.timeout_ms.clamp(100, MAX_TIMEOUT_MS);
         let mut cmd = Command::new(&self.config.binary);
+        for dir in &includes.dirs {
+            cmd.arg("-I").arg(dir);
+        }
         cmd.arg(&va_path)
             .arg("-o")
             .arg(&tmp_osdi_path)
@@ -227,7 +243,12 @@ impl OpenVafCompiler {
             .file_stem()
             .and_then(|s| s.to_str())
             .unwrap_or("model");
-        self.compile_source(&source, hint)
+        let includes = includes::find(
+            &canonical,
+            &source,
+            self.config.allowed_source_dirs.as_deref(),
+        )?;
+        self.compile_with_includes(&source, hint, &includes)
     }
 }
 
@@ -304,7 +325,18 @@ pub(crate) fn run_child_bounded(
         log.push_str(err_str.trim());
     }
 
-    Ok((status, log))
+    Ok((status, without_colours(&log)))
+}
+
+/// `log` without the colour codes some compilers print even when nobody asked for them.
+fn without_colours(log: &str) -> String {
+    let mut parts = log.split("\u{1b}[");
+    let mut out = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let end = part.find(|c: char| c.is_ascii_alphabetic());
+        out.push_str(end.and_then(|i| part.get(i + 1..)).unwrap_or_default());
+    }
+    out
 }
 
 fn wait_for_exit(

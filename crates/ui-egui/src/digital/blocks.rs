@@ -21,14 +21,14 @@ impl FerroSchemUi {
     }
 
     /// Whether a check or run compiles the open schematic too. Unless the user
-    /// chose, it does when the schematic has blocks.
+    /// chose, it does when the schematic has blocks and nothing that only SPICE knows.
     #[must_use]
     pub fn hdl_includes_schematic(&self) -> bool {
         self.session.document.as_schematic().is_some()
             && self
                 .digital
                 .include_schematic
-                .unwrap_or_else(|| !self.hdl_blocks().is_empty())
+                .unwrap_or_else(|| self.session.schematic_is_digital())
     }
 
     /// The module "Make Symbol" uses: the one chosen, or the first that is not a
@@ -55,6 +55,14 @@ impl FerroSchemUi {
             && let Some(map) = params.as_object_mut()
         {
             map.insert("schematic".to_owned(), json!(true));
+            let folder = self
+                .source_path
+                .as_deref()
+                .and_then(|p| std::path::Path::new(p).parent())
+                .map(|d| d.to_string_lossy().into_owned());
+            if let Some(dir) = folder.filter(|d| !d.is_empty()) {
+                map.insert("working_dir".to_owned(), json!(dir));
+            }
         }
         params
     }

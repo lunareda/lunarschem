@@ -137,6 +137,18 @@ pub fn show_top_app_bar(
                         }
                         layout.register("file.open");
 
+                        if ui.button("Open Layout...").clicked() {
+                            ui_state.request_open_layout();
+                            ui.close_menu();
+                        }
+                        layout.register("file.open_layout");
+
+                        if ui.button("Open Waveforms...").clicked() {
+                            ui_state.request_open_waveforms();
+                            ui.close_menu();
+                        }
+                        layout.register("file.open_waveforms");
+
                         ui.separator();
 
                         let readonly = ui_state.env_status.runtime

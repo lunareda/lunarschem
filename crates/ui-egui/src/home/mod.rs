@@ -525,7 +525,7 @@ fn show_home_start_content(
         (
             IconId::Upload,
             "Open File...",
-            "Load .sch, .fsch, .sym, or .fsym",
+            "A design, layout, waveform or model",
             "home.open_file",
             2,
         ),

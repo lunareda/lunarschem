@@ -38,10 +38,12 @@ pub struct NativeCommand {
     pub checked: Option<bool>,
 }
 
-const FILE_COMMANDS: [(&str, &str); 5] = [
+const FILE_COMMANDS: [(&str, &str); 7] = [
     ("file.new", "New Schematic"),
     ("file.new_symbol", "New Symbol"),
     ("file.open", "Open..."),
+    ("file.open_layout", "Open Layout..."),
+    ("file.open_waveforms", "Open Waveforms..."),
     ("file.save", "Save"),
     ("file.save_as", "Save As..."),
 ];
@@ -73,17 +75,17 @@ fn file_menu(ui: &FerroSchemUi) -> NativeMenu {
             command(id, text, shortcut, on)
         })
         .collect();
-    items.insert(3, NativeItem::Separator);
+    items.insert(5, NativeItem::Separator);
     items.insert(
-        4,
+        6,
         command("file.new_workspace", "New Workspace...", "", true),
     );
     items.insert(
-        5,
+        7,
         command("file.open_workspace", "Open Workspace...", "", true),
     );
     items.insert(
-        6,
+        8,
         command(
             "file.add_workspace_folder",
             "Add Folder to Workspace...",
@@ -92,10 +94,10 @@ fn file_menu(ui: &FerroSchemUi) -> NativeMenu {
         ),
     );
     items.insert(
-        7,
+        9,
         command("file.close_workspace", "Close Workspace", "", ws_open),
     );
-    items.insert(8, NativeItem::Separator);
+    items.insert(10, NativeItem::Separator);
     items.push(NativeItem::Separator);
     items.push(command("file.close_tab", "Close Tab", "Cmd+W", true));
     NativeMenu {
@@ -184,6 +186,8 @@ impl FerroSchemUi {
                 "file.open" => {
                     self.request_open_file();
                 }
+                "file.open_layout" => self.request_open_layout(),
+                "file.open_waveforms" => self.request_open_waveforms(),
                 "file.new_workspace" => {
                     self.open_new_workspace_dialog();
                 }

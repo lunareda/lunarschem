@@ -4,8 +4,10 @@ use std::sync::Mutex;
 
 use crate::verify::tests::FakeTools;
 
-/// A GDSII file with a cell `top` of one metal shape.
-fn gds() -> Vec<u8> {
+const METAL: &[(u8, u8)] = &[(68, 20)];
+
+/// A GDSII file with a cell `top` of one shape on each of `layers` (number and datatype).
+pub(crate) fn gds_with_layers(layers: &[(u8, u8)]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut record = |kind: u8, data: u8, body: &[u8]| {
         let len = u16::try_from(body.len() + 4).unwrap_or(4);
@@ -27,15 +29,17 @@ fn gds() -> Vec<u8> {
     );
     record(0x05, 2, &[0; 24]);
     record(0x06, 6, b"top\0");
-    record(0x08, 0, &[]);
-    record(0x0d, 2, &[0, 68]);
-    record(0x0e, 2, &[0, 20]);
     let corners: Vec<u8> = [0, 0, 1000, 0, 1000, 2000, 0, 2000, 0, 0_i32]
         .iter()
         .flat_map(|v| v.to_be_bytes())
         .collect();
-    record(0x10, 3, &corners);
-    record(0x11, 0, &[]);
+    for (number, datatype) in layers {
+        record(0x08, 0, &[]);
+        record(0x0d, 2, &[0, *number]);
+        record(0x0e, 2, &[0, *datatype]);
+        record(0x10, 3, &corners);
+        record(0x11, 0, &[]);
+    }
     record(0x07, 0, &[]);
     record(0x04, 0, &[]);
     out
@@ -50,8 +54,9 @@ fn bridge(request: &str, stored: &Mutex<Vec<(String, String)>>) -> String {
         Ok(format!("/d/{name}"))
     };
     let host = Arc::new(FakeTools {
-        layout: gds(),
+        layout: gds_with_layers(METAL),
         netlist: b".subckt top a b\nR1 a b rpoly w=1 l=2\n.ends\n".to_vec(),
+        two_pdks: false,
     });
     answer_remote_check(host, request.as_bytes(), Some("/pdk"), &store)
 }
@@ -61,7 +66,7 @@ fn opened() -> Result<Session, EngineError> {
     s.execute("doc.new", &json!({ "name": "top.sch" }))?;
     s.execute(
         "layout.load",
-        &json!({ "data_base64": base64::encode(&gds()), "name": "top.gds" }),
+        &json!({ "data_base64": base64::encode(&gds_with_layers(METAL)), "name": "top.gds" }),
     )?;
     Ok(s)
 }

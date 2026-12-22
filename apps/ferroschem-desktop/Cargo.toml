@@ -33,6 +33,7 @@ serde_json.workspace = true
 ureq = "3"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+dispatch2 = "0.3"
 keyring = { version = "3", features = ["apple-native"] }
 muda = { version = "0.17", default-features = false }
 

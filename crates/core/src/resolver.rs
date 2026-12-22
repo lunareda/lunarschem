@@ -107,6 +107,11 @@ impl MemoryLibrary {
         Self::default()
     }
 
+    /// Every symbol held, with its key.
+    pub fn symbols(&self) -> impl Iterator<Item = (&str, &Symbol)> {
+        self.symbols.iter().map(|(key, sym)| (key.as_str(), sym))
+    }
+
     /// Insert or replace a [`Symbol`] under `key` (normalized `/` separators).
     pub fn insert_symbol(&mut self, key: impl Into<String>, sym: Symbol) {
         let normalized = normalize_ref(&key.into());

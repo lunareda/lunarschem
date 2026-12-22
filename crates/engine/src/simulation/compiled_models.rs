@@ -76,20 +76,10 @@ impl Session {
             };
 
             let osdi_path_str = compiled.osdi_path.to_string_lossy().into_owned();
-            if !self
-                .script_runtime
-                .config
-                .sim
-                .osdi_libs
-                .iter()
-                .any(|p| p == &osdi_path_str)
-            {
-                self.script_runtime
-                    .config
-                    .sim
-                    .osdi_libs
-                    .push(osdi_path_str.clone());
-            }
+            // The new version of a model takes the place of the one compiled before.
+            let libs = &mut self.script_runtime.config.sim.osdi_libs;
+            libs.retain(|lib| !super::osdi_libs::holds(lib, &compiled.module.name));
+            libs.push(osdi_path_str.clone());
 
             let generated_fsym = generate_osdi_fsym(&compiled.module, Some(&osdi_path_str));
             let register_symbol = parse_bool_param(params, "register_symbol", false)?;

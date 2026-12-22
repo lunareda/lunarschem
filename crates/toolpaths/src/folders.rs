@@ -147,3 +147,31 @@ fn pdk_root_candidates(env: &dyn Fn(&str) -> Option<String>) -> Vec<PathBuf> {
     }
     out
 }
+
+/// Where compiled things named `name` are kept: the folder in the environment variable `var`, else
+/// the user's own cache folder.
+#[must_use]
+pub fn cache_dir(var: &str, name: &str) -> PathBuf {
+    let env = |name: &str| {
+        std::env::var_os(name)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
+    if let Some(dir) = env(var) {
+        return dir;
+    }
+    let base = env("XDG_CACHE_HOME")
+        .or_else(|| env("LOCALAPPDATA").filter(|_| cfg!(windows)))
+        .or_else(|| {
+            let home = env("HOME")?;
+            Some(if cfg!(target_os = "macos") {
+                home.join("Library").join("Caches")
+            } else {
+                home.join(".cache")
+            })
+        });
+    match base {
+        Some(base) => base.join("ferroschem").join(name),
+        None => std::env::temp_dir().join(format!("ferroschem-{name}-cache")),
+    }
+}

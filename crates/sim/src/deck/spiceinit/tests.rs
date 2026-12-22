@@ -63,6 +63,31 @@ fn an_empty_start_up_file_does_not_hide_the_next_one() -> std::io::Result<()> {
     Ok(())
 }
 
+/// A GF180 run took the start-up file of the IHP PDK installed beside it, whose compiled models
+/// it has not got.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_deck_uses_the_start_up_file_of_the_pdk_it_reads() -> std::io::Result<()> {
+    let root = std::env::temp_dir().join(format!("ferroschem-deck-pdk-{}", std::process::id()));
+    let dirs = ["gf", "ihp"].map(|d| root.join(d).join("libs.tech/ngspice"));
+    for dir in &dirs {
+        std::fs::create_dir_all(dir.join("models"))?;
+    }
+    std::fs::write(dirs[1].join("models/mos.lib"), "* mos\n")?;
+    let names = dirs.each_ref().map(|d| d.display().to_string());
+    let used = |deck: &str, active| crate::model_dirs_of_deck(deck, &names, active);
+    let absolute = used(&format!(".lib {}/sm.lib tt\n", names[0]), Some("ihp"));
+    let relative = used(".lib mos.lib tt\n", Some("gf"));
+    let unknown = used(".include mine.lib\n", Some("gf"));
+    let plain = used("R1 a 0 1k\n.op\n", Some("ihp"));
+    std::fs::remove_dir_all(&root)?;
+    assert_eq!(absolute, [names[0].clone()]);
+    assert_eq!(relative, [names[1].clone()]);
+    assert_eq!(unknown, [names[0].clone()]);
+    assert_eq!(plain, Vec::<String>::new());
+    Ok(())
+}
+
 #[test]
 fn rejects_shell_escapes_unknown_commands_and_non_osdi_loads() {
     let vars = BTreeMap::new();
@@ -104,10 +129,7 @@ fn rejects_shell_escapes_unknown_commands_and_non_osdi_loads() {
     ));
 
     let pre = sanitize_spiceinit("pre_osdi /pdks/a.osdi\n", None, &vars);
-    assert!(
-        pre.as_ref()
-            .is_ok_and(|s| s.text.contains("pre_osdi /pdks/a.osdi"))
-    );
+    assert!(pre.as_ref().is_ok_and(|s| s.text == "osdi /pdks/a.osdi\n"));
 
     #[cfg(not(target_arch = "wasm32"))]
     {

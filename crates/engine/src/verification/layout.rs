@@ -10,7 +10,9 @@ use ferrolayout::{
     BBox, DisplayOptions, Hierarchy, LayerStyle, Layout, MarkerShape, RenderOptions, TechMap,
     build_display, parse_gds, parse_lyp, render_png, render_svg,
 };
-use ferroschem_verify::{LayoutSource, Pdk, ToolHost, VerifyError, find_pdk, load_layout};
+use ferroschem_verify::{
+    LayoutSource, Pdk, ToolHost, VerifyError, find_pdk, load_layout, open_layout,
+};
 use serde_json::{Value, json};
 
 use crate::registry::CommandMeta;
@@ -201,20 +203,25 @@ impl Session {
     fn cmd_layout_load(&mut self, params: &Value) -> Result<Value, EngineError> {
         let path = optional_str(params, "path")?;
         let data = optional_str(params, "data_base64")?;
-        let wants_pdk = optional_str(params, "pdk")?;
-        let pdk_root = optional_str(params, "pdk_root")?;
         let mut kept = None;
         let (layout, path, pdk): (Layout, Option<String>, Option<Pdk>) = match (path, data) {
             (Some(path), None) => {
                 let host = self.require_tool_host()?;
-                let pdk = match wants_pdk {
-                    Some(name) => Some(find_pdk(host.as_ref(), Some(name), pdk_root)?),
-                    // Only a help for names and library cells here, so none is fine.
-                    None => find_pdk(host.as_ref(), None, pdk_root).ok(),
+                // The PDK is only a help for names and library cells here: a layout of another
+                // one still opens, and none at all is fine.
+                let choice = self.pdk_choice(params)?;
+                let opened = match choice.name {
+                    Some(name) => Err(Some(find_pdk(host.as_ref(), Some(name), choice.root)?)),
+                    None => open_layout(host.as_ref(), path, choice).map_err(|_| None),
                 };
-                let source = LayoutSource::find(host.as_ref(), path)?;
-                let layout = load_layout(host.as_ref(), &source, pdk.as_ref())?;
-                (layout, Some(source.path), pdk)
+                match opened {
+                    Ok(o) => (o.layout, Some(o.source.path), Some(o.pdk)),
+                    Err(pdk) => {
+                        let source = LayoutSource::find(host.as_ref(), path)?;
+                        let layout = load_layout(host.as_ref(), &source, pdk.as_ref())?;
+                        (layout, Some(source.path), pdk)
+                    }
+                }
             }
             (None, Some(data)) => {
                 let bytes = base64::decode(data).map_err(invalid)?;

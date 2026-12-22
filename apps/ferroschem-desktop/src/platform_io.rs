@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use ferroschem_assistant::acp::AcpEvent;
 use ferroschem_sim::SimRequest;
+use ferroschem_ui_egui::workspace::WorkspaceFileKind;
 use ferroschem_ui_egui::{
     AppView, FerroSchemUi, NativeLibraryProvider, NetlistExportFormat, PlatformRequest, RecentKind,
     WaveFormat, XschemExport, builtin_samples, file_name_from_path, infer_export_format,
@@ -124,30 +125,50 @@ pub(crate) trait FileDialogProvider {
     fn end_batch(&self) {}
 }
 
-/// Waits for an asynchronous dialog's answer (on the worker thread running it).
-trait AwaitPath {
-    fn await_path(self) -> Option<PathBuf>;
+/// Starts a dialog and waits for its answer (on the worker thread running it).
+///
+/// macOS looks up the app's windows while a dialog starts, which only the main thread may do.
+/// The start goes through the main queue, so it runs between events and never inside an event
+/// handler.
+trait PickAndWait {
+    fn wait_for_file(self) -> Option<PathBuf>;
+    fn wait_for_files(self) -> Vec<PathBuf>;
+    fn wait_for_folder(self) -> Option<PathBuf>;
+    fn wait_for_save(self) -> Option<PathBuf>;
 }
 
-impl<F: std::future::Future<Output = Option<rfd::FileHandle>>> AwaitPath for F {
-    fn await_path(self) -> Option<PathBuf> {
-        pollster::block_on(self).map(|h| h.path().to_path_buf())
+impl PickAndWait for rfd::AsyncFileDialog {
+    fn wait_for_file(self) -> Option<PathBuf> {
+        path_of(start_and_wait(move || self.pick_file()))
     }
-}
 
-/// [`AwaitPath`] for multi-file dialogs.
-trait AwaitPaths {
-    fn await_paths(self) -> Vec<PathBuf>;
-}
-
-impl<F: std::future::Future<Output = Option<Vec<rfd::FileHandle>>>> AwaitPaths for F {
-    fn await_paths(self) -> Vec<PathBuf> {
-        pollster::block_on(self)
+    fn wait_for_files(self) -> Vec<PathBuf> {
+        start_and_wait(move || self.pick_files())
             .unwrap_or_default()
             .iter()
             .map(|h| h.path().to_path_buf())
             .collect()
     }
+
+    fn wait_for_folder(self) -> Option<PathBuf> {
+        path_of(start_and_wait(move || self.pick_folder()))
+    }
+
+    fn wait_for_save(self) -> Option<PathBuf> {
+        path_of(start_and_wait(move || self.save_file()))
+    }
+}
+
+fn path_of(picked: Option<rfd::FileHandle>) -> Option<PathBuf> {
+    picked.map(|h| h.path().to_path_buf())
+}
+
+fn start_and_wait<F: std::future::Future + Send>(start: impl FnOnce() -> F + Send) -> F::Output {
+    #[cfg(target_os = "macos")]
+    let answer = dispatch2::run_on_main(move |_| start());
+    #[cfg(not(target_os = "macos"))]
+    let answer = start();
+    pollster::block_on(answer)
 }
 
 fn waveform_dialog(title: &str) -> rfd::AsyncFileDialog {
@@ -182,21 +203,23 @@ impl FileDialogProvider for NativeFileDialogs {
     fn pick_open_file_in(&self, default_dir: Option<&Path>) -> Option<PathBuf> {
         with_dir(
             rfd::AsyncFileDialog::new()
-                .set_title("Open Schematic or Symbol")
+                .set_title("Open File")
+                .add_filter(
+                    "All FerroSchem files",
+                    ferroschem_ui_egui::workspace::OPEN_EXTENSIONS,
+                )
                 .add_filter("Schematics & Symbols", &["fsch", "fsym", "sch", "sym"])
                 .add_filter("FerroSchem Native", &["fsch", "fsym"])
                 .add_filter("xschem ASCII", &["sch", "sym"]),
             default_dir,
         )
-        .pick_file()
-        .await_path()
+        .wait_for_file()
     }
 
     fn pick_library_folder(&self) -> Option<PathBuf> {
         rfd::AsyncFileDialog::new()
             .set_title("Import Symbol / PDK Library Folder")
-            .pick_folder()
-            .await_path()
+            .wait_for_folder()
     }
 
     fn pick_save_file(&self, suggested_name: &str, is_symbol: bool) -> Option<PathBuf> {
@@ -224,7 +247,7 @@ impl FileDialogProvider for NativeFileDialogs {
                 .add_filter("FerroSchem Schematic (*.fsch)", &["fsch"])
                 .add_filter("xschem Schematic (*.sch)", &["sch"])
         };
-        dialog.save_file().await_path()
+        dialog.wait_for_save()
     }
 
     fn pick_export_netlist(
@@ -259,18 +282,15 @@ impl FileDialogProvider for NativeFileDialogs {
                 .add_filter(filter_label, exts),
             default_dir,
         )
-        .save_file()
-        .await_path()
+        .wait_for_save()
     }
 
     fn pick_open_raw(&self) -> Option<PathBuf> {
-        waveform_dialog("Import Waveforms").pick_file().await_path()
+        waveform_dialog("Import Waveforms").wait_for_file()
     }
 
     fn pick_open_waveforms(&self) -> Vec<PathBuf> {
-        waveform_dialog("Open Waveform Files")
-            .pick_files()
-            .await_paths()
+        waveform_dialog("Open Waveform Files").wait_for_files()
     }
 
     fn pick_save_raw(&self, suggested_name: &str) -> Option<PathBuf> {
@@ -278,8 +298,7 @@ impl FileDialogProvider for NativeFileDialogs {
             .set_title("Export SPICE .raw Waveforms")
             .set_file_name(suggested_name)
             .add_filter("SPICE Raw Waveforms", &["raw"])
-            .save_file()
-            .await_path()
+            .wait_for_save()
     }
 
     fn pick_save_plot(&self, suggested_name: &str, mime: &str) -> Option<PathBuf> {
@@ -292,24 +311,21 @@ impl FileDialogProvider for NativeFileDialogs {
             .set_title("Export Waveform Plot")
             .set_file_name(suggested_name)
             .add_filter("Waveform Image", &[ext])
-            .save_file()
-            .await_path()
+            .wait_for_save()
     }
 
     fn pick_open_script_file(&self) -> Option<PathBuf> {
         rfd::AsyncFileDialog::new()
             .set_title("Run Lua or Tcl Script")
             .add_filter("Lua / Tcl Scripts", &["lua", "tcl"])
-            .pick_file()
-            .await_path()
+            .wait_for_file()
     }
 
     fn pick_open_python_script(&self) -> Option<PathBuf> {
         rfd::AsyncFileDialog::new()
             .set_title("Run Python Script")
             .add_filter("Python Scripts", &["py"])
-            .pick_file()
-            .await_path()
+            .wait_for_file()
     }
 
     fn pick_open_hdl_files(&self) -> Vec<PathBuf> {
@@ -323,8 +339,7 @@ impl FileDialogProvider for NativeFileDialogs {
                 .add_filter("Verilog and VHDL", HDL_EXTENSIONS),
             default_dir,
         )
-        .pick_files()
-        .await_paths()
+        .wait_for_files()
     }
 
     fn pick_save_hdl(&self, suggested_name: &str) -> Option<PathBuf> {
@@ -332,8 +347,7 @@ impl FileDialogProvider for NativeFileDialogs {
             .set_title("Save Verilog or VHDL")
             .set_file_name(suggested_name)
             .add_filter("Verilog and VHDL", HDL_EXTENSIONS)
-            .save_file()
-            .await_path()
+            .wait_for_save()
     }
 
     fn pick_open_layouts(&self) -> Vec<PathBuf> {
@@ -347,8 +361,7 @@ impl FileDialogProvider for NativeFileDialogs {
                 .add_filter("Layouts", &["gds", "gds2", "gdsii", "gz", "mag"]),
             default_dir,
         )
-        .pick_files()
-        .await_paths()
+        .wait_for_files()
     }
 
     fn pick_open_model_file(&self) -> Option<PathBuf> {
@@ -356,15 +369,13 @@ impl FileDialogProvider for NativeFileDialogs {
             .set_title("Import Model File")
             .add_filter("Model files", ferroschem_ui_egui::MODEL_FILE_EXTENSIONS)
             .add_filter("All files", &["*"])
-            .pick_file()
-            .await_path()
+            .wait_for_file()
     }
 
     fn pick_workspace_folder(&self) -> Option<PathBuf> {
         rfd::AsyncFileDialog::new()
             .set_title("Open Workspace Folder")
-            .pick_folder()
-            .await_path()
+            .wait_for_folder()
     }
 
     fn pick_export_folder(&self, default_dir: Option<&Path>) -> Option<PathBuf> {
@@ -373,14 +384,14 @@ impl FileDialogProvider for NativeFileDialogs {
         if let Some(dir) = default_dir {
             dialog = dialog.set_directory(dir);
         }
-        dialog.pick_folder().await_path()
+        dialog.wait_for_folder()
     }
 
     fn pick_tool_path(&self, tool: ferroschem_toolpaths::Tool) -> Option<PathBuf> {
         let dialog = rfd::AsyncFileDialog::new().set_title(format!("Choose {}", tool.label()));
         match tool.kind() {
-            ferroschem_toolpaths::ToolKind::Folder => dialog.pick_folder().await_path(),
-            ferroschem_toolpaths::ToolKind::Program => dialog.pick_file().await_path(),
+            ferroschem_toolpaths::ToolKind::Folder => dialog.wait_for_folder(),
+            ferroschem_toolpaths::ToolKind::Program => dialog.wait_for_file(),
         }
     }
 
@@ -389,8 +400,7 @@ impl FileDialogProvider for NativeFileDialogs {
             .set_title("Export Chat")
             .set_file_name(suggested_name)
             .add_filter("Markdown", &["md"])
-            .save_file()
-            .await_path()
+            .wait_for_save()
     }
 }
 
@@ -608,7 +618,7 @@ pub(crate) fn process_platform_requests_with_env(
             PlatformRequest::OpenFileDialog => {
                 let dir = workspace_default_dir(ui, false);
                 match dialogs.pick_open_file_in(dir.as_deref()) {
-                    Some(path) => load_file_into_ui(ui, &path, lib_dirs, true),
+                    Some(path) => open_any_file(ui, &path, lib_dirs),
                     None => Ok(()),
                 }
             }
@@ -793,10 +803,7 @@ pub(crate) fn process_platform_requests_with_env(
             PlatformRequest::AssistantSecretLoad { slot } => {
                 match assistant_host.load_secret(&slot) {
                     Ok(secret) => ui.set_assistant_secret_loaded(&slot, secret),
-                    Err(err) => {
-                        ui.set_assistant_secret_loaded(&slot, None);
-                        ui.assistant.last_error = Some(err);
-                    }
+                    Err(err) => ui.set_assistant_secret_failed(&slot, err),
                 }
                 Ok(())
             }
@@ -1176,39 +1183,41 @@ pub(crate) fn process_platform_requests_with_env(
 #[cfg(test)]
 mod tests;
 
-/// Load a waveform file into tab `tab_id` and list it under the Start page's recent files.
-/// VCD and FST files are read whole by `wave.load`; `.raw` files are streamed.
-/// Open `path` by what it is: a layout or a waveform file in a tab of its own, anything else as
-/// a design.
+/// Open `path` by what it is: a layout or a waveform file in a tab of its own, Verilog and VHDL in
+/// Digital Sources, a model in the import dialog, a script in the console, anything else as a
+/// design.
 pub(crate) fn open_any_file(
     ui: &mut FerroSchemUi,
     path: &Path,
     lib_dirs: &[PathBuf],
 ) -> Result<(), String> {
     let shown = path.to_string_lossy();
-    match RecentKind::of(&shown) {
-        RecentKind::Layout => {
+    match WorkspaceFileKind::classify(&shown) {
+        WorkspaceFileKind::Layout => {
             ui.open_layout_path(&shown);
             Ok(())
         }
-        RecentKind::Waveform => {
+        WorkspaceFileKind::Waveform => {
             let name = file_name_from_path(&shown);
             ui.open_waveform_file(name, Some(&shown), |ui, tab| {
                 load_wave_file(ui, tab, path, false)
             })
         }
-        RecentKind::Schematic | RecentKind::Symbol => load_file_into_ui(ui, path, lib_dirs, true),
+        WorkspaceFileKind::Hdl => hdl_files::open_picked(ui, &[path.to_path_buf()]),
+        WorkspaceFileKind::Model => model_files::open_picked(ui, path),
+        WorkspaceFileKind::Script => workspace_files::ops::open_script(ui, path),
+        _ => load_file_into_ui(ui, path, lib_dirs, true),
     }
 }
 
 /// Open several files, designs first, so that a layout finds the schematic it belongs to. One that
 /// fails does not keep the others from opening.
 pub(crate) fn open_files(ui: &mut FerroSchemUi, paths: &[PathBuf], lib_dirs: &[PathBuf]) {
-    let (designs, results): (Vec<&PathBuf>, Vec<&PathBuf>) = paths
-        .iter()
-        .partition(|path| RecentKind::of(&path.to_string_lossy()).is_document());
+    let kind = |path: &PathBuf| WorkspaceFileKind::classify(&path.to_string_lossy());
+    let (designs, others): (Vec<&PathBuf>, Vec<&PathBuf>) =
+        paths.iter().partition(|path| kind(path).is_design());
     let mut failed = Vec::new();
-    for path in designs.into_iter().chain(results) {
+    for path in designs.into_iter().chain(others) {
         if let Err(e) = open_any_file(ui, path, lib_dirs) {
             failed.push(e);
         }
@@ -1218,6 +1227,8 @@ pub(crate) fn open_files(ui: &mut FerroSchemUi, paths: &[PathBuf], lib_dirs: &[P
     }
 }
 
+/// Load a waveform file into tab `tab_id` and list it under the Start page's recent files.
+/// VCD and FST files are read whole by `wave.load`; `.raw` files are streamed.
 fn load_wave_file(
     ui: &mut FerroSchemUi,
     tab_id: u64,

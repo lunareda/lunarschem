@@ -17,7 +17,7 @@ use ferroschem_sim::{
     validate_corners,
 };
 #[cfg(not(target_arch = "wasm32"))]
-use ferroschem_sim::{MAX_SPICEINIT_BYTES, discover_pdk_spiceinit_checked};
+use ferroschem_sim::{MAX_SPICEINIT_BYTES, discover_pdk_spiceinit_checked, model_dirs_of_deck};
 use ferrowave::{MAX_PLOTS_PER_DATASET, Plot, WaveformDataset};
 use serde_json::{Value, json};
 
@@ -502,9 +502,11 @@ impl Session {
     }
 
     /// Resolve and sanitize PDK `.spiceinit` / `spinit`, OSDI libs, and init options
-    /// from the active [`SessionResolver`] / [`ProjectConfig`] (or `explicit_override`).
+    /// from the active [`SessionResolver`] / [`ProjectConfig`] (or `explicit_override`), for the
+    /// PDK whose models `deck` reads.
     pub fn resolve_spiceinit(
         &self,
+        deck: &str,
         explicit_override: Option<&str>,
     ) -> Result<Option<SanitizedSpiceInit>, EngineError> {
         let mut pdk_vars = self.pdk_environment().vars;
@@ -542,6 +544,17 @@ impl Session {
                 model_dirs.retain(|d| d != &candidate);
                 model_dirs.insert(0, candidate);
             }
+            let active = self
+                .script_runtime
+                .config
+                .pdk
+                .name
+                .clone()
+                .or_else(|| pdk_vars.get("PDK").cloned())
+                .or_else(|| std::env::var("PDK").ok())
+                .filter(|name| !name.trim().is_empty());
+            let model_dirs = model_dirs_of_deck(deck, &model_dirs, active.as_deref());
+            let osdi_libs = self.osdi_libs_of_deck(deck)?;
 
             let explicit =
                 explicit_override.or(self.script_runtime.config.sim.spiceinit.as_deref());
@@ -554,7 +567,7 @@ impl Session {
                 return Ok(build_spiceinit_with_models(
                     Some(&raw),
                     Some(&base_str),
-                    &self.script_runtime.config.sim.osdi_libs,
+                    &osdi_libs,
                     &self.script_runtime.config.sim.codemodels,
                     &self.script_runtime.config.sim.extra_options,
                     &pdk_vars,
@@ -564,7 +577,7 @@ impl Session {
             Ok(build_spiceinit_with_models(
                 None,
                 None,
-                &self.script_runtime.config.sim.osdi_libs,
+                &osdi_libs,
                 &self.script_runtime.config.sim.codemodels,
                 &self.script_runtime.config.sim.extra_options,
                 &pdk_vars,
@@ -573,6 +586,7 @@ impl Session {
 
         #[cfg(target_arch = "wasm32")]
         {
+            let _ = deck;
             let raw_init = explicit_override
                 .or(self.script_runtime.config.sim.spiceinit.as_deref())
                 .filter(|s| {
@@ -698,7 +712,7 @@ impl Session {
         let (expanded_deck, pdk_diags) = expand_pdk_model_vars(&raw_deck, &pdk_vars, &other_roots);
         let mut prepared = prepare_deck(&expanded_deck, &cfg)?;
         let explicit_spiceinit = params.get("spiceinit").and_then(Value::as_str);
-        let spiceinit_opt = self.resolve_spiceinit(explicit_spiceinit)?;
+        let spiceinit_opt = self.resolve_spiceinit(&prepared.deck, explicit_spiceinit)?;
 
         let mut extra_diags: Vec<PrepareDiagnostic> = netlist_diags
             .into_iter()
@@ -746,9 +760,15 @@ impl Session {
             );
         }
         if let Some(init) = &spiceinit_opt {
+            // They name what the simulator inside the browser leaves out.
+            let severity = if cfg!(target_arch = "wasm32") {
+                "warning"
+            } else {
+                "info"
+            };
             for message in &init.diagnostics {
                 extra_diags.push(PrepareDiagnostic {
-                    severity: "warning".to_owned(),
+                    severity: severity.to_owned(),
                     line: None,
                     message: message.clone(),
                 });
@@ -860,12 +880,9 @@ fn infer_pdk_root_and_name_from_ngspice_dir(
         && !root.is_empty()
         && !name.is_empty()
     {
-        pdk_vars
-            .entry("PDK_ROOT".to_owned())
-            .or_insert_with(|| root.to_owned());
-        pdk_vars
-            .entry("PDK".to_owned())
-            .or_insert_with(|| name.to_owned());
+        // The file means its own PDK, also while `$PDK` names another one.
+        pdk_vars.insert("PDK_ROOT".to_owned(), root.to_owned());
+        pdk_vars.insert("PDK".to_owned(), name.to_owned());
     }
 }
 

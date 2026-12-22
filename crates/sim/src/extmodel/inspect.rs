@@ -141,6 +141,9 @@ pub fn inspect_model_text(file_name: &str, text: &str) -> Result<ModelSummary, M
     }
     let (dialect, dialect_evidence) = guess_dialect(&split);
     let mut issues = safety.issues;
+    if !safety.encrypted {
+        issues.extend(unmatched_subckt(&split));
+    }
     issues.extend(super::convert::plan_conversions(&split, dialect).issues());
     issues.sort_by_key(|i| i.line);
     Ok(ModelSummary {
@@ -153,6 +156,33 @@ pub fn inspect_model_text(file_name: &str, text: &str) -> Result<ModelSummary, M
         encrypted: safety.encrypted,
         issues,
     })
+}
+
+/// A `.subckt` without its `.ends`, or the other way round. ngspice stops at it, and in a netlist
+/// that carries the model it would swallow the rest of the circuit.
+fn unmatched_subckt(split: &SplitFile) -> Option<Issue> {
+    let mut open: Vec<usize> = Vec::new();
+    for line in &split.lines {
+        match words(&line.text).first().map(|w| w.to_ascii_lowercase()) {
+            Some(w) if w == ".subckt" => open.push(line.line),
+            Some(w) if w == ".ends" && open.pop().is_none() => {
+                return Some(Issue::new(
+                    line.line,
+                    super::Severity::Refused,
+                    "unmatched_ends",
+                    "this `.ends` closes no `.subckt`; the file is incomplete or damaged",
+                ));
+            }
+            _ => {}
+        }
+    }
+    let line = open.first()?;
+    Some(Issue::new(
+        *line,
+        super::Severity::Refused,
+        "missing_ends",
+        "this `.subckt` has no `.ends`; the file is incomplete or cut off",
+    ))
 }
 
 fn parse_entries(split: &SplitFile) -> Result<Vec<ModelEntry>, ModelError> {

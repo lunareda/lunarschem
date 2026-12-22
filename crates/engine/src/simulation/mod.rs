@@ -9,6 +9,8 @@ pub(crate) mod hdl;
 pub(crate) mod hdl_run;
 pub(crate) mod hdl_schematic;
 pub(crate) mod one_way;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod osdi_libs;
 pub(crate) mod sim;
 pub(crate) mod sim_live;
 pub(crate) mod sim_query;

@@ -49,3 +49,15 @@ fn missing_model_errors_include_actionable_hint() {
     let no_pdk = failure_summary("Error: Cannot read environmental variable PDK_ROOT\n");
     assert!(no_pdk.contains("Hint: this sheet needs a process design kit"));
 }
+
+#[test]
+fn compiled_models_of_another_system_are_named_as_the_reason() {
+    let summary = failure_summary(
+        "ngspice exited with code 1 without readable .raw\n\
+         Error opening osdi lib \"/pdk/psp103.osdi\": dlopen(/pdk/psp103.osdi, 0x0006): tried: \
+         '/pdk/psp103.osdi' (slice is not valid mach-o file)\n\
+         Unknown model type psp103va - ignored",
+    );
+    assert!(summary.contains("built for another system"), "{summary}");
+    assert!(!summary.contains("dlopen") && !summary.contains("starter library"));
+}

@@ -91,6 +91,7 @@ pub(crate) fn render_prefs_updates(
             layout.register_rect("prefs.updates.unskip", forget.rect);
             if forget.clicked() {
                 updates.set_skipped(None);
+                ui_state.check_for_updates();
             }
         });
     }

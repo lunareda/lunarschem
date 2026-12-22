@@ -70,6 +70,18 @@ echo "compiled cleanly"
     assert_eq!(second.osdi_path, first.osdi_path);
     assert_eq!(fs::read_to_string(&count_file)?.lines().count(), 1);
 
+    // An included file counts too: a change in it compiles the model again.
+    let part = allowed_file.with_file_name("part.vams");
+    fs::write(&allowed_file, format!("`include \"part.vams\"\n{va_src}"))?;
+    fs::write(&part, "`define G 1\n")?;
+    let with_part = compiler.compile_file(&allowed_file)?;
+    fs::write(&part, "`define G 2\n")?;
+    let changed = compiler.compile_file(&allowed_file)?;
+    assert!(!changed.cache_hit && changed.cache_key != with_part.cache_key);
+    let climbing = format!("`include \"../va_outside/outside.va\"\n{va_src}");
+    fs::write(&allowed_file, climbing)?;
+    assert!(compiler.compile_file(&allowed_file).is_err());
+
     assert!(matches!(
         compiler.compile_file(&outside_file),
         Err(SimError::UnsafeDeck(_))
@@ -84,7 +96,7 @@ fn surfaces_compiler_failure_and_timeout() -> Result<(), Box<dyn std::error::Err
     let fail_bin = write_mock_script(
         work.path(),
         "fail_openvaf.sh",
-        "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo \"OpenVAF 23.5\"; exit 0; fi\necho \"syntax error at line 3\" >&2\nexit 1\n",
+        "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo \"OpenVAF 23.5\"; exit 0; fi\nprintf \"\\033[1m\\033[31msyntax\\033[0m error at line 3\" >&2\nexit 1\n",
     )?;
     let slow_bin = write_mock_script(
         work.path(),

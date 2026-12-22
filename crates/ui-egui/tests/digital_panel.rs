@@ -102,6 +102,8 @@ fn without_a_host_the_run_says_where_it_works() -> Result<(), String> {
 #[test]
 fn a_run_asks_the_host_and_its_waveform_opens() -> Result<(), String> {
     let mut h = with_sources(true);
+    // Full size the panel covers the waveform, which must come into view all the same.
+    h.open(PanelId::Digital, PanelPlacement::FullTab);
     h.click("digital.run")?;
     let requests = h.app.drain_platform_requests();
     let (run_id, tab_id, request) = requests

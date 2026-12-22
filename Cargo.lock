@@ -1278,6 +1278,7 @@ dependencies = [
 name = "ferroschem-desktop"
 version = "0.1.0"
 dependencies = [
+ "dispatch2",
  "eframe",
  "egui",
  "ferroschem-assistant",

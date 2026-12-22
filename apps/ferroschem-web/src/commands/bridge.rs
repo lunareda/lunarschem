@@ -547,10 +547,7 @@ pub fn handle_web_platform_requests(ui: &mut FerroSchemUi, hosts: &mut WebHosts)
             PlatformRequest::AssistantSecretLoad { slot } => {
                 match hosts.assistant.load_secret(&slot) {
                     Ok(secret) => ui.set_assistant_secret_loaded(&slot, secret),
-                    Err(err) => {
-                        ui.set_assistant_secret_loaded(&slot, None);
-                        ui.assistant.last_error = Some(err);
-                    }
+                    Err(err) => ui.set_assistant_secret_failed(&slot, err),
                 }
             }
             PlatformRequest::AssistantSecretSave { slot, secret } => {

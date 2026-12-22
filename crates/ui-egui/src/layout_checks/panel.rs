@@ -282,7 +282,7 @@ fn settings(
                         ui.end_row();
                     };
                     text(ui, "Cell", &mut state.cell, "The top cell");
-                    text(ui, "PDK", &mut state.pdk, "$PDK, or the only one installed");
+                    text(ui, "PDK", &mut state.pdk, "The one the layout is drawn for");
                     // The bridge knows where its own PDKs are.
                     if !state.on_bridge {
                         text(ui, "PDK root", &mut state.pdk_root, "$PDK_ROOT");

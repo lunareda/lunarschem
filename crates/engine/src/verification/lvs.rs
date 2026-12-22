@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use ferroschem_verify::{
-    Difference, DifferenceKind, LvsOptions, LvsReport, LvsStatus, MAX_NETLIST, ToolHost, find_pdk,
+    Difference, DifferenceKind, LvsOptions, LvsReport, LvsStatus, MAX_NETLIST, ToolHost,
     lvs::first_subckt,
 };
 use serde_json::{Value, json};
@@ -165,11 +165,6 @@ impl Session {
         let includes = string_list(params, "includes")?;
         let black_boxes = string_list(params, "black_boxes")?;
         let host = self.require_tool_host()?;
-        let pdk = find_pdk(
-            host.as_ref(),
-            optional_str(params, "pdk")?,
-            optional_str(params, "pdk_root")?,
-        )?;
         let klayout = match optional_str(params, "tool")? {
             None | Some("netgen") => false,
             Some("klayout") => true,
@@ -183,10 +178,11 @@ impl Session {
         if !klayout && !deck_options.is_empty() {
             return Err(invalid("`deck_options` need `tool` klayout"));
         }
-        let lvs_format = wants_lvs_form(params, &pdk.name, klayout)?;
+        let opened = self.layout_to_check(params)?;
+        let lvs_format = wants_lvs_form(params, &opened.pdk.name, klayout)?;
         let schematic = self.schematic_side(host.as_ref(), params, lvs_format)?;
         let from_document = params.get("schematic_netlist").is_none_or(Value::is_null);
-        let job = self.verify_job(params, Some(&schematic.cell))?;
+        let job = self.verify_opened(params, opened, Some(&schematic.cell))?;
         let options = LvsOptions {
             timeout_ms: job.timeout_ms,
             includes,

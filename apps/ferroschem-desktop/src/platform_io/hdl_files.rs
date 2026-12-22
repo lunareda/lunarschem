@@ -92,7 +92,13 @@ pub(super) fn save(
         Some(p) => PathBuf::from(p),
         None => {
             let name = path.rsplit('/').next().unwrap_or(path);
-            match dialogs.pick_save_hdl(name) {
+            // The symbol of a block is saved the same way.
+            let picked = if name.ends_with(".fsym") {
+                dialogs.pick_save_file(name, true)
+            } else {
+                dialogs.pick_save_hdl(name)
+            };
+            match picked {
                 Some(p) => p,
                 None => return Ok(()),
             }

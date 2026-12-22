@@ -513,9 +513,11 @@ fn batch_drop_registers_companion_subcircuit_schematics_for_hierarchy() {
             WebPickedFile::from_bytes("sub_cell.sym", sub_sym.as_bytes().to_vec(), None),
             WebPickedFile::from_bytes("sub_cell.sch", sub_sch.as_bytes().to_vec(), None),
             WebPickedFile::from_bytes("top.sch", top_sch.as_bytes().to_vec(), None),
+            WebPickedFile::from_bytes("pwm.v", b"module pwm; endmodule\n".to_vec(), None),
         ],
     );
     assert_eq!(ui.session.document_name.as_deref(), Some("top.sch"));
+    assert_eq!(ui.digital.files.len(), 1, "Verilog is not a schematic");
     assert!(ui.session.library.contains_symbol("sub_cell.sym"));
     assert!(ui.session.library.contains_schematic("sub_cell.sch"));
     assert!(ui.descend_hierarchy("X1").is_ok());

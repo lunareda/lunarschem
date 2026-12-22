@@ -115,6 +115,12 @@ fn a_run_compiles_the_schematic_with_its_blocks() -> Result<(), String> {
     let mut h = with_block()?;
     assert!(h.has("digital.include_schematic"));
     assert!(h.app.hdl_includes_schematic());
+    // With a source it is a mixed circuit, which no Verilog simulator can compile.
+    let source = json!({ "symbol": "devices/vsource.sym", "pos": [900, 0] });
+    let placed = h.app.session.execute("sch.instance.place", &source);
+    assert!(placed.is_ok() && !h.app.hdl_includes_schematic());
+    let undone = h.app.session.execute("edit.undo", &json!({}));
+    assert!(undone.is_ok() && h.app.hdl_includes_schematic());
     h.app.digital.top = Some("top".to_owned());
     h.app.run_hdl(true);
     let request = h

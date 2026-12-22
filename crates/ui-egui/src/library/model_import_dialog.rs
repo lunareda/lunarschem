@@ -163,12 +163,14 @@ fn choose_model(ui: &mut Ui, state: &mut ModelImportState, theme: &UiTheme) {
         .entries()
         .iter()
         .map(|e| {
-            let pins = e.get("pins").and_then(Value::as_array).map_or(0, Vec::len);
-            format!(
-                "{}  ·  {}  ·  {pins} pins",
-                text(e, "name"),
-                text(e, "part_kind").replace('_', " ")
-            )
+            let kind = text(e, "part_kind").replace('_', " ");
+            let label = format!("{}  ·  {kind}", text(e, "name"));
+            // Only a subcircuit names its pins in the file.
+            match e.get("pins").and_then(Value::as_array).map_or(0, Vec::len) {
+                0 => label,
+                1 => format!("{label}  ·  1 pin"),
+                pins => format!("{label}  ·  {pins} pins"),
+            }
         })
         .collect();
     if labels.is_empty() {

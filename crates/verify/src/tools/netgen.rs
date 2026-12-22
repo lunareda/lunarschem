@@ -165,7 +165,7 @@ pub(crate) fn parse_details(json: &str) -> Result<Details, String> {
                 .map(|i| {
                     let ((na, va), (nb, vb)) = (value(pa, i), value(pb, i));
                     let n = if na.is_empty() { nb } else { na };
-                    format!("{n}: layout {va}, schematic {vb}")
+                    format!("{n}: layout {}, schematic {}", tidy(&va), tidy(&vb))
                 })
                 .collect();
             d.push(
@@ -284,6 +284,16 @@ fn fanout(net: Option<&Value>, exists: bool) -> String {
         "no connections".to_owned()
     } else {
         parts.join(", ")
+    }
+}
+
+/// A number that carries rounding noise (`8.199999999999999e-7`) without it; other text as it is.
+fn tidy(value: &str) -> String {
+    match value.parse::<f64>() {
+        Ok(x) if x.is_finite() && value.len() > 10 => format!("{x:.5e}")
+            .parse::<f64>()
+            .map_or_else(|_| value.to_owned(), |x| format!("{x:?}")),
+        _ => value.to_owned(),
     }
 }
 

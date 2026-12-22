@@ -144,10 +144,12 @@ pub fn sanitize_spiceinit(
             "osdi" | "pre_osdi" => {
                 let resolved =
                     sanitize_binary_lib_path(rest, "osdi", osdi_base_dir, pdk_vars, line_no)?;
-                let _ = writeln!(native_out, "{kw_lower} {}", format_ngspice_arg(&resolved));
+                // `pre_osdi` works only in a deck's control block; in a start-up file ngspice
+                // does not know it, and the models would be missing.
+                let _ = writeln!(native_out, "osdi {}", format_ngspice_arg(&resolved));
                 osdi_libs.push(resolved.clone());
                 diagnostics.push(format!(
-                    "native OSDI library `{resolved}` requires Desktop or Local Bridge (omitted from ngspice-wasm)"
+                    "the compiled OSDI library `{resolved}` works on the desktop and through the Local Bridge; the simulator inside the browser cannot load it"
                 ));
             }
             "codemodel" => {
@@ -156,7 +158,7 @@ pub fn sanitize_spiceinit(
                 let _ = writeln!(native_out, "codemodel {}", format_ngspice_arg(&resolved));
                 codemodels.push(resolved.clone());
                 diagnostics.push(format!(
-                    "native XSPICE codemodel `{resolved}` requires Desktop or Local Bridge (omitted from ngspice-wasm)"
+                    "the XSPICE code model `{resolved}` works on the desktop and through the Local Bridge; the simulator inside the browser cannot load it"
                 ));
             }
             "echo" => {
@@ -240,7 +242,7 @@ pub fn build_spiceinit_with_models(
     for osdi in extra_osdi_libs {
         let trimmed = osdi.trim();
         if !trimmed.is_empty() {
-            let _ = writeln!(combined, "pre_osdi {trimmed}");
+            let _ = writeln!(combined, "osdi {trimmed}");
         }
     }
     for cm in extra_codemodels {
@@ -298,6 +300,55 @@ pub fn discover_pdk_spiceinit_checked(
         }
     }
     Ok(None)
+}
+
+/// The ngspice folders (`<pdk>/libs.tech/ngspice`) of the PDKs whose models `deck` reads. The
+/// start-up file of another installed PDK would change the run or load models it has not got.
+///
+/// A deck that includes nothing needs none of them. When its files belong to no PDK they may
+/// still read one, so that is `active` when it is known, else any.
+#[cfg(not(target_arch = "wasm32"))]
+#[must_use]
+pub fn model_dirs_of_deck(deck: &str, model_dirs: &[String], active: Option<&str>) -> Vec<String> {
+    use std::path::Path;
+
+    let refs = crate::extmodel::include_refs(deck);
+    if refs.is_empty() {
+        return Vec::new();
+    }
+    let pdk_folder = |dir: &str| Path::new(dir).ancestors().nth(2).map(Path::to_path_buf);
+    let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let used: Vec<String> = model_dirs
+        .iter()
+        .filter(|dir| {
+            let Some(pdk) = pdk_folder(dir) else {
+                return false;
+            };
+            refs.iter().any(|r| {
+                let path = Path::new(&r.path);
+                if path.is_absolute() {
+                    path.starts_with(&pdk) || real(path).starts_with(real(&pdk))
+                } else {
+                    // Found by ngspice through the search path the start-up file sets.
+                    let dir = Path::new(dir.as_str());
+                    dir.join(path).is_file() || dir.join("models").join(path).is_file()
+                }
+            })
+        })
+        .cloned()
+        .collect();
+    if !used.is_empty() {
+        return used;
+    }
+    model_dirs
+        .iter()
+        .filter(|dir| {
+            active.is_none_or(|name| {
+                pdk_folder(dir).is_some_and(|pdk| pdk.file_name().is_some_and(|n| n == name))
+            })
+        })
+        .cloned()
+        .collect()
 }
 
 /// Discover an explicit or PDK-directory `.spiceinit` / `spinit` file on native targets.

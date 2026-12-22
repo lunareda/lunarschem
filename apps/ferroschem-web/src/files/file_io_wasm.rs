@@ -52,12 +52,19 @@ async function readBrowserFile(file, maxBytes, handleId) {
   return { name, too_large: false, size: file.size, bytes: new Uint8Array(buf), handle_id: handleId };
 }
 
+const DESIGN_FILES = [".fsch", ".fsym", ".sch", ".sym"];
+const OTHER_FILES = [
+  ".gds", ".gds2", ".gdsii", ".gz", ".mag", ".raw", ".vcd", ".fst", ".v", ".sv", ".vh", ".svh",
+  ".vhd", ".vhdl", ".lib", ".mod", ".model", ".sub", ".cir", ".sp", ".spi", ".spice", ".ckt",
+  ".inc", ".lua", ".tcl",
+];
+
 function openWithInputElement(maxFiles, maxBytes) {
   return new Promise((resolve, reject) => {
     const input = document.createElement("input");
     input.type = "file";
     input.multiple = true;
-    input.accept = ".fsch,.fsym,.sch,.sym";
+    input.accept = [...DESIGN_FILES, ...OTHER_FILES].join(",");
     input.style.display = "none";
     document.body.appendChild(input);
 
@@ -120,8 +127,8 @@ export async function ferroschem_fs_open(maxFiles, maxBytes) {
         multiple: true,
         types: [
           {
-            description: "FerroSchem & xschem files",
-            accept: { "text/plain": [".fsch", ".fsym", ".sch", ".sym"] },
+            description: "All FerroSchem files",
+            accept: { "text/plain": DESIGN_FILES, "application/octet-stream": OTHER_FILES },
           },
         ],
       });
@@ -842,7 +849,7 @@ async fn run_open_model_dialog() -> WebFileEvent {
 }
 
 async fn run_open_dialog() -> WebFileEvent {
-    let promise = ferroschem_fs_open(MAX_OPEN_BATCH_FILES as u32, MAX_WEB_FILE_BYTES as u32);
+    let promise = ferroschem_fs_open(MAX_OPEN_BATCH_FILES as u32, MAX_WEB_LAYOUT_BYTES as u32);
     let val = match JsFuture::from(promise).await {
         Ok(v) => v,
         Err(err) => return WebFileEvent::Error(format!("open failed: {}", js_err(&err))),

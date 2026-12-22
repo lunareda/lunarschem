@@ -633,7 +633,7 @@ fn a_saved_file_reopens_with_its_undo_history_until_it_changes_on_disk() -> Resu
 
 #[test]
 fn unsaved_tabs_of_an_app_that_stopped_come_back_but_not_while_it_runs() -> Result<(), String> {
-    use super::recovery::{RecoveryJournal, open_recovered};
+    use super::recovery::RecoveryJournal;
     use ferroschem_ui_egui::RecoveryAnswer;
 
     let dir = scratch_dir("recovery")?;
@@ -664,9 +664,9 @@ fn unsaved_tabs_of_an_app_that_stopped_come_back_but_not_while_it_runs() -> Resu
     drop(running);
     let mut next = RecoveryJournal::start(&dir).ok_or("no journal after the stop")?;
     assert_eq!(next.orphan_names(), vec!["amp.sch".to_owned()]);
-    let tabs = next.settle_orphans(RecoveryAnswer::Recover);
     let mut fresh = FerroSchemUi::new();
-    assert!(open_recovered(&mut fresh, tabs, &[]).is_empty());
+    let errors = next.settle_orphans(RecoveryAnswer::Recover, &mut fresh, &[]);
+    assert_eq!(errors, Vec::<String>::new());
     assert!(fresh.is_active_dirty(), "recovered work is unsaved");
     assert_eq!(
         fresh.source_path.as_deref(),
@@ -675,12 +675,38 @@ fn unsaved_tabs_of_an_app_that_stopped_come_back_but_not_while_it_runs() -> Resu
     assert_eq!(wire_count(&mut fresh)?, 2);
     fresh.undo()?;
     assert_eq!(wire_count(&mut fresh)?, 1, "its history came along");
+
+    // A second stop right after, now with a tab that does not open: neither is lost.
+    drop(next);
+    let kept = fs::read_dir(&dir)
+        .map_err(|e| e.to_string())?
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| p.extension().is_some_and(|ext| ext == "json"))
+        .ok_or("the recovered work is not kept")?;
+    let mut record: serde_json::Value =
+        serde_json::from_slice(&fs::read(&kept).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+    record["tabs"]
+        .as_array_mut()
+        .ok_or("no tabs")?
+        .push(json!({ "title": "bad.fsch", "source_path": null, "text": "(ferroschem_sch" }));
+    fs::write(&kept, record.to_string()).map_err(|e| e.to_string())?;
+    let mut third = RecoveryJournal::start(&dir).ok_or("no journal")?;
+    assert_eq!(third.orphan_names(), ["amp.sch", "bad.fsch"]);
+    let mut ui = FerroSchemUi::new();
+    let errors = third.settle_orphans(RecoveryAnswer::Recover, &mut ui, &[]);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    third.finish(&mut FerroSchemUi::new());
+    let mut last = RecoveryJournal::start(&dir).ok_or("no journal")?;
+    assert_eq!(last.orphan_names(), ["bad.fsch"]);
+    last.settle_orphans(RecoveryAnswer::Discard, &mut ui, &[]);
     assert!(
         RecoveryJournal::start(&dir)
             .ok_or("no journal")?
             .orphan_names()
             .is_empty(),
-        "recovered files are gone"
+        "discarded files are gone"
     );
     let _ = fs::remove_dir_all(&dir);
     Ok(())
@@ -756,12 +782,14 @@ fn files_opened_together_each_get_their_tab() -> Result<(), String> {
         write("broken.raw", b"nothing")?,
         write("b.vcd", &fs::read(wave).map_err(|e| e.to_string())?)?,
         write("inv.fsch", b"(ferroschem_sch (version 1))\n")?,
+        write("counter.v", b"module counter; endmodule\n")?,
     ];
     let mut ui = FerroSchemUi::new();
     open_files(&mut ui, &paths, &[]);
     let names: Vec<&str> = ui.file_tabs().iter().map(|tab| tab.name()).collect();
     assert_eq!(names, ["a.vcd", "b.vcd"]);
     assert_eq!(ui.session.document_name.as_deref(), Some("inv.fsch"));
+    assert_eq!(ui.digital.files.len(), 1, "Verilog is not a schematic");
     assert!(ui.last_error().is_some(), "the broken file is reported");
     let _ = fs::remove_dir_all(&dir);
     Ok(())

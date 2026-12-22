@@ -47,6 +47,8 @@ pub struct AssistantUiState {
     pub(crate) secret_loaded_slot: Option<String>,
     /// Set for a panel a saved layout opened, until the user turns to it.
     pub(crate) defer_secret: bool,
+    /// The key slot a prompt waits for; it goes out once the host has read the key.
+    pub(crate) send_after_key: Option<String>,
     pub(crate) in_flight_request_id: Option<u64>,
     pub(crate) next_request_id: u64,
     /// Local model runners and coding assistants found on this computer.
@@ -86,6 +88,7 @@ impl Default for AssistantUiState {
             last_error: None,
             secret_loaded_slot: None,
             defer_secret: false,
+            send_after_key: None,
             in_flight_request_id: None,
             next_request_id: 1,
             local: LocalToolsUiState::default(),
@@ -195,6 +198,55 @@ impl FerroSchemUi {
                 let _ = self.assistant.secrets.delete_secret(slot);
             }
         }
+        if self.assistant.send_after_key.take().as_deref() == Some(slot)
+            && slot == self.assistant.session.config.api_key_slot
+        {
+            self.assistant.status_note = None;
+            if let Err(err) = self.send_assistant_prompt() {
+                self.assistant.last_error = Some(err);
+            }
+        }
+    }
+
+    /// The host could not read a stored key, for example without a keychain on this computer.
+    /// That matters only for a provider that takes a key; a prompt for another goes out anyway.
+    pub fn set_assistant_secret_failed(&mut self, slot: &str, err: String) {
+        let takes_key = self
+            .assistant
+            .settings
+            .active_provider()
+            .is_none_or(|p| p.key_slot.is_some());
+        if takes_key && slot == self.assistant.session.config.api_key_slot {
+            // The prompt stays in the composer.
+            self.assistant.send_after_key = None;
+            self.assistant.status_note = None;
+            self.assistant.last_error = Some(err);
+        }
+        self.set_assistant_secret_loaded(slot, None);
+    }
+
+    /// Send the prompt, or have it go out by itself once the stored key has been read.
+    pub fn submit_assistant_prompt(&mut self) -> Result<(), String> {
+        self.assistant.defer_secret = false;
+        self.ensure_assistant_secret_requested();
+        if self.assistant_key_is_loading() {
+            self.assistant.send_after_key =
+                Some(self.assistant.session.config.api_key_slot.clone());
+            self.assistant.last_error = None;
+            self.assistant.status_note = Some("Reading the API key...".to_owned());
+            return Ok(());
+        }
+        self.send_assistant_prompt().map(|_| ())
+    }
+
+    /// Whether the host was asked for the key in use and has not answered yet.
+    fn assistant_key_is_loading(&self) -> bool {
+        let slot = &self.assistant.session.config.api_key_slot;
+        !self.assistant.has_api_key()
+            && self
+                .platform_requests
+                .iter()
+                .any(|r| matches!(r, PlatformRequest::AssistantSecretLoad { slot: s } if s == slot))
     }
 
     /// Cache a user-supplied API key in memory and request host keychain persistence.
@@ -245,13 +297,7 @@ impl FerroSchemUi {
             return Err("prompt must not be empty".to_owned());
         }
         // A read the host has not answered yet would send this without the key.
-        let slot = &self.assistant.session.config.api_key_slot;
-        if !self.assistant.has_api_key()
-            && self
-                .platform_requests
-                .iter()
-                .any(|r| matches!(r, PlatformRequest::AssistantSecretLoad { slot: s } if s == slot))
-        {
+        if self.assistant_key_is_loading() {
             let msg = "API key is still loading; send again".to_owned();
             self.assistant.last_error = Some(msg.clone());
             return Err(msg);
@@ -283,6 +329,7 @@ impl FerroSchemUi {
     /// Cancel any in-flight assistant turn so late HTTP replies are ignored safely.
     pub fn stop_assistant_turn(&mut self) {
         self.assistant.session.cancel_active_turn();
+        self.assistant.send_after_key = None;
         self.assistant.in_flight_request_id = None;
         self.assistant.status_note = None;
     }
@@ -466,12 +513,12 @@ impl FerroSchemUi {
     }
 
     /// Send the last prompt again, for an answer that went wrong.
-    pub fn retry_assistant_prompt(&mut self) -> Result<u64, String> {
+    pub fn retry_assistant_prompt(&mut self) -> Result<(), String> {
         let Some(prompt) = self.assistant.last_prompt.clone() else {
             return Err("there is nothing to retry".to_owned());
         };
         self.assistant.prompt_draft = prompt;
-        self.send_assistant_prompt()
+        self.submit_assistant_prompt()
     }
 
     /// Fill the composer with a starter prompt and send it to the open chat.
@@ -480,7 +527,7 @@ impl FerroSchemUi {
         let result = if self.coding_assistant_open() {
             self.send_agent_prompt()
         } else {
-            self.send_assistant_prompt().map(|_| ())
+            self.submit_assistant_prompt()
         };
         if let Err(err) = result {
             self.assistant.last_error = Some(err);
@@ -947,7 +994,7 @@ fn show_prompt_composer(
             let result = if agent_open {
                 ui_state.send_agent_prompt()
             } else {
-                ui_state.send_assistant_prompt().map(|_| ())
+                ui_state.submit_assistant_prompt()
             };
             if let Err(err) = result {
                 ui_state.assistant.last_error = Some(err);

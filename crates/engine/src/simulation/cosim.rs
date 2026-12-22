@@ -292,7 +292,7 @@ impl Session {
                 })?;
             if block.sources.is_empty() {
                 return Err(invalid(format!(
-                    "block `{}` ({module}) names no source files: make its symbol again from the Digital tab",
+                    "block `{}` ({module}) names no source files: make its symbol again from the Digital Sources panel",
                     block.instance
                 )));
             }

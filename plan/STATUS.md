@@ -12,6 +12,30 @@
   `pdk-smoke`, a release rehearsal and GitHub Pages.
 
 ## Last Completed Slice
+- **Live test of kits, Verilog, models, assistant, recovery and dialogs (2026-12-22):** what broke
+  was fixed.
+  - *Layout checks could use the wrong PDK:* with `$PDK=sky130A`, a GF180 layout was called clean. The
+    PDK is found from the layout (`crates/verify/src/inputs/choose.rs`), a wrong named one is refused.
+  - *Verilog-A models never loaded:* the start-up file used `pre_osdi`, which ngspice knows only in a
+    deck. A saved design finds its compiled model again (`simulation/osdi_libs.rs`; only libraries
+    this computer compiled are loaded), included files are found and are part of the cache key, and
+    compiled models live in the user's cache folder instead of the temporary one. There is no UI for
+    `.va` files yet: the command line only, as the docs say.
+  - *`.meas` in mixed runs* read a second, dead run of the circuit and gave 0.
+  - *ngspice start-up file:* taken from the PDK the design uses, not the first one found.
+  - Recovery files stay until their work is safe; a model file with an unclosed `.subckt` is refused; an
+    `.osdi` file built for another system, a broken HDL tool and a provider error say so in plain words.
+  - Files dropped on the window open by what they are (Verilog and VHDL in Digital Sources, models in
+    the import dialog, scripts in the console); they used to be read as schematics. **File > Open...**
+    takes the same kinds, and the File menu has Open Layout and Open Waveforms. The card of an empty
+    sheet stays under the panels.
+  - *Mixed designs:* opened alone, one finds the Verilog file beside it. A testbench run no longer
+    compiles a mixed schematic as Verilog (`schematic_is_digital`), and its waveform comes into view.
+  - *The first message to the AI Assistant* was refused with "API key is still loading"; it now goes
+    out once the key is read. A local model runner works without a keychain. An answer may take ten
+    minutes (it was one). Stop ends the wait only; the model finishes its answer in the background.
+  - *Updates*, tried with a test key: notice, notes, skip, download, restart into the new version; a
+    changed list and a changed package are refused.
 - **Layouts and waveform files in tabs (2026-12-22, ADR 0038):** every GDS, `.mag`, `.raw`, VCD and
   FST file opens in its own tab in the row of the schematics; dialogs and drops take several files, on
   the desktop and in the browser. Fixed with it: Layout Checks held one layout path for all
@@ -173,12 +197,9 @@
     blocks a depth-first walk had not reached. `build_display` now opens the biggest cell copies
     first and outlines what a limit left out (`CellBox`, up to `max_items/4`), and the widget lists
     only shown layers. Test: `a_full_list_keeps_big_blocks_and_outlines_what_it_left_out`.
-    **Backlog, issue #23 (flaky, seen once 2026-12-20):** the macOS file dialog ignored all mouse
-    clicks once (Open Layout); the app was idle, not blocked. Probable cause: since the #22 fix
-    every dialog is *started* on the `file-dialog` worker, so rfd's AppKit window lookups run off the
-    main thread. An explicit `set_parent` does not fix that (still off-thread, adds an rfd
-    `expect`). Proposed fix: call `AsyncFileDialog::pick_*()` on the main thread and only await the
-    `Send` future on the worker; a separate change to `platform_io` + `deferred_dialogs`.
+    **Issue #23, dialogs that ignored mouse clicks (closed 2026-12-22):** not an app fault. The test
+    tool's background clicks do not reach macOS's file dialogs (the same in TextEdit); a real mouse
+    works. Dialogs are now also *started* on the main thread, as AppKit asks (`PickAndWait`).
 0. **Close the fixed issues** (#8, #9-#15, #17-#22) once `feat/compact-helper-symbols` is merged.
 1. **Dec 19–20 — 5-Machine Hardware & Toolchain Setup Pass:** Run local end-to-end builds, `ngspice`/PDK detection, and desktop QA across macOS ARM, Windows ARM64 (VM), Windows x86_64, Ubuntu x86_64, and Ubuntu ARM64 (Raspberry Pi), capturing setup guides for `ferro-eda/docs.ferroeda.org`.
 2. **`books/`:** extract it into its own repository in the organisation.

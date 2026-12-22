@@ -46,6 +46,39 @@ const POINTERS: &[&str] = &[
     "no resource usage",
 ];
 
+/// What the simulator prints for each compiled Verilog-A library it cannot load.
+const OSDI_FAILURE: &str = "error opening osdi lib";
+
+/// What the system's loader says about a library built for another system or processor.
+const FOREIGN_LIBRARY: &[&str] = &[
+    "not valid mach-o",
+    "not a mach-o",
+    "incompatible architecture",
+    "invalid elf header",
+    "wrong elf class",
+    "not a valid win32",
+    "error 193",
+];
+
+/// Compiled Verilog-A models that did not load: everything after is a consequence, and the
+/// loader's own lines name every path it tried.
+fn osdi_failure(raw: &str) -> Option<String> {
+    let lower = raw.to_ascii_lowercase();
+    if !lower.contains(OSDI_FAILURE) {
+        return None;
+    }
+    let why = if FOREIGN_LIBRARY.iter().any(|f| lower.contains(f)) {
+        "they were built for another system"
+    } else {
+        "a file is missing or damaged"
+    };
+    Some(format!(
+        "The compiled Verilog-A models (.osdi) of this design's PDK could not be loaded: {why}.\n\
+         Compile them on this computer with OpenVAF, as the PDK's own instructions show.\n\
+         {FULL_LOG_HINT}"
+    ))
+}
+
 /// How many reason lines the status shows.
 const MAX_REASONS: usize = 2;
 
@@ -54,6 +87,9 @@ pub(crate) const FULL_LOG_HINT: &str = "The full simulator output is in Setup & 
 
 /// The reason lines first, then the exit line, then where the full output is.
 pub(crate) fn failure_summary(raw: &str) -> String {
+    if let Some(summary) = osdi_failure(raw) {
+        return summary;
+    }
     let lines: Vec<&str> = raw
         .lines()
         .map(str::trim)

@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 use crate::app::FerroSchemUi;
 use crate::app::tabs::PlatformRequest;
+use crate::app::types::AppView;
 use crate::components::panel::PanelId;
 use crate::digital::state::{DigitalRunStatus, ModuleEntry};
 
@@ -101,6 +102,7 @@ impl FerroSchemUi {
         if !problems.is_empty() {
             self.report_error(problems.join("; "));
         }
+        self.view = AppView::Workspace;
         self.open_panel(PanelId::Digital);
     }
 
@@ -241,6 +243,10 @@ impl FerroSchemUi {
                 .unwrap_or_else(|| "digital".to_owned());
             let name = format!("{stem}.{extension}");
             self.deliver_raw_import_to(tab_id, &name, &output.dump_bytes, false, None);
+            // The waveform is what was asked for, and the full-size panel would hide it.
+            if self.active_tab_id() == tab_id && self.active_panel_tab() == Some(PanelId::Digital) {
+                self.show_document_view();
+            }
         }
     }
 

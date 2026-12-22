@@ -14,8 +14,9 @@
 use std::collections::BTreeMap;
 
 use ferroschem_core::Document;
+use ferroschem_ui_egui::workspace::WorkspaceFileKind;
 use ferroschem_ui_egui::{
-    AppView, FerroSchemUi, NetlistExportFormat, OpenedHdlFile, RecentKind, SheetFile,
+    AppView, FerroSchemUi, NetlistExportFormat, OpenedHdlFile, ScriptLang, SheetFile,
     file_name_from_path,
 };
 
@@ -102,12 +103,52 @@ pub fn validate_picked_utf8(file: &WebPickedFile) -> Result<String, String> {
         .map_err(|e| format!("file `{display_name}` is not valid UTF-8: {e}"))
 }
 
+/// Show a Verilog or VHDL file in Digital Sources.
+fn open_hdl_file(ui: &mut FerroSchemUi, file: WebPickedFile) {
+    if file.bytes.len() > MAX_WEB_FILE_BYTES {
+        ui.report_error(format!("`{}` is larger than 16 MiB", file.name));
+        return;
+    }
+    match String::from_utf8(file.bytes) {
+        Ok(text) => ui.deliver_hdl_files(vec![OpenedHdlFile {
+            path: file.name,
+            text,
+            disk_path: None,
+        }]),
+        Err(_) => ui.report_error(format!("`{}` is not UTF-8 text", file.name)),
+    }
+}
+
+/// Show a dropped script in the Script Console. Dropping it does not run it.
+fn open_script(ui: &mut FerroSchemUi, file: &WebPickedFile) {
+    let lower = file.name.to_ascii_lowercase();
+    let lang = if lower.ends_with(".lua") {
+        ScriptLang::Lua
+    } else if lower.ends_with(".tcl") {
+        ScriptLang::Tcl
+    } else {
+        ui.report_error(format!(
+            "`{}`: Python scripts run in the desktop app",
+            file.name
+        ));
+        return;
+    };
+    match validate_picked_utf8(file) {
+        Ok(code) => {
+            ui.script_console.load_code(lang, code);
+            ui.view = AppView::Workspace;
+            ui.open_script_console();
+        }
+        Err(e) => ui.report_error(e),
+    }
+}
+
 /// Largest layout the browser reads; GDSII files run larger than schematics.
 pub const MAX_WEB_LAYOUT_BYTES: usize = 64 * 1024 * 1024;
 
 /// Why a layout or waveform file is too large to open, if it is.
 fn over_limit(file: &WebPickedFile) -> Option<String> {
-    let limit = if RecentKind::of(&file.name) == RecentKind::Layout {
+    let limit = if WorkspaceFileKind::classify(&file.name) == WorkspaceFileKind::Layout {
         MAX_WEB_LAYOUT_BYTES
     } else {
         MAX_WEB_FILE_BYTES
@@ -438,20 +479,7 @@ impl WebFileIoHost {
                 WebFileEvent::ModelOpened { file } => {
                     ui.deliver_model_file(&file.name, file.bytes);
                 }
-                WebFileEvent::HdlOpened { file } => {
-                    if file.bytes.len() > MAX_WEB_FILE_BYTES {
-                        ui.report_error(format!("`{}` is larger than 16 MiB", file.name));
-                        continue;
-                    }
-                    match String::from_utf8(file.bytes) {
-                        Ok(text) => ui.deliver_hdl_files(vec![OpenedHdlFile {
-                            path: file.name,
-                            text,
-                            disk_path: None,
-                        }]),
-                        Err(_) => ui.report_error(format!("`{}` is not UTF-8 text", file.name)),
-                    }
-                }
+                WebFileEvent::HdlOpened { file } => open_hdl_file(ui, file),
                 WebFileEvent::ScriptOpened { file } => {
                     if let Some(declared) = file.declared_size_bytes
                         && declared > MAX_WEB_SCRIPT_BYTES as u64
@@ -620,21 +648,24 @@ impl WebFileIoHost {
             return;
         }
 
-        // Layouts and waveform files are not text and get tabs of their own, after the designs
-        // they may belong to.
+        // Other files open by what they are, after the designs they may belong to.
         let (files, results): (Vec<_>, Vec<_>) = files
             .into_iter()
-            .partition(|file| RecentKind::of(&file.name).is_document());
+            .partition(|file| WorkspaceFileKind::classify(&file.name).is_design());
         if !files.is_empty() {
             self.apply_opened_designs(ui, source, files);
         }
         for file in results {
             if let Some(limit) = over_limit(&file) {
                 ui.report_error(limit);
-            } else if RecentKind::of(&file.name) == RecentKind::Layout {
-                ui.open_layout_bytes(&file.name, &file.bytes);
-            } else {
-                ui.open_waveform_bytes(&file.name, &file.bytes);
+                continue;
+            }
+            match WorkspaceFileKind::classify(&file.name) {
+                WorkspaceFileKind::Layout => ui.open_layout_bytes(&file.name, &file.bytes),
+                WorkspaceFileKind::Hdl => open_hdl_file(ui, file),
+                WorkspaceFileKind::Model => ui.deliver_model_file(&file.name, file.bytes),
+                WorkspaceFileKind::Script => open_script(ui, &file),
+                _ => ui.open_waveform_bytes(&file.name, &file.bytes),
             }
         }
     }

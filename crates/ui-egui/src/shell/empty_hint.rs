@@ -68,7 +68,8 @@ pub(crate) fn show_empty_canvas_hint(
     let mut picked = None;
     let mut open_examples = false;
     let mut open_file = false;
-    let shown = Overlay::centred(Id::new("empty_canvas_hint"), safe_rect).show(ctx, theme, |ui| {
+    let hint = Overlay::centred(Id::new("empty_canvas_hint"), safe_rect).under_panels();
+    let shown = hint.show(ctx, theme, |ui| {
         ui.set_max_width(max_content_w);
         ui.vertical_centered(|ui| {
             let heading = if schematic {
@@ -110,7 +111,9 @@ pub(crate) fn show_empty_canvas_hint(
                     let open_resp = UiButton::new()
                         .icon(IconId::Upload)
                         .label("Open file...")
-                        .tooltip("Open an existing .sch, .fsch, .sym, or .fsym file")
+                        .tooltip(
+                            "Open a schematic, symbol, layout, waveform, Verilog or model file",
+                        )
                         .show(ui, theme);
                     if open_resp.clicked() {
                         open_file = true;

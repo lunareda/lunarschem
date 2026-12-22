@@ -168,7 +168,7 @@ fn assistant_panel_settings_review_toggle_and_secret_intents() -> Result<(), Str
 }
 
 #[test]
-fn send_while_api_key_is_loading_sends_nothing_and_keeps_the_draft() -> Result<(), String> {
+fn a_prompt_waits_for_the_stored_key_and_then_goes_out() -> Result<(), String> {
     let mut app = FerroSchemUi::new();
     app.set_show_ai_features(true);
     app.toggle_assistant_panel(); // queues AssistantSecretLoad; the key is not loaded yet
@@ -188,6 +188,57 @@ fn send_while_api_key_is_loading_sends_nothing_and_keeps_the_draft() -> Result<(
         "no AssistantHttp may be queued: {reqs:?}"
     );
     assert_eq!(app.assistant.prompt_draft, "List nets");
+
+    // Pressing Send waits for the key, then the prompt goes out by itself, once.
+    let waiting = || -> Result<(FerroSchemUi, String), String> {
+        let mut app = FerroSchemUi::new();
+        app.set_show_ai_features(true);
+        app.toggle_assistant_panel();
+        let config = &mut app.assistant.session.config;
+        config.provider = ProviderKind::OpenAiCompatible;
+        config.model = "some-model".to_owned();
+        config.endpoint_url = "http://localhost:11434/v1/chat".to_owned();
+        let slot = config.api_key_slot.clone();
+        app.assistant.prompt_draft = "List nets".to_owned();
+        app.submit_assistant_prompt()?;
+        let _ = app.drain_platform_requests();
+        Ok((app, slot))
+    };
+    let (mut app, slot) = waiting()?;
+    for _ in 0..2 {
+        app.set_assistant_secret_loaded(&slot, Some(SecretString::new("key")));
+    }
+    let sent = app.drain_platform_requests();
+    assert!(
+        matches!(sent.as_slice(), [PlatformRequest::AssistantHttp { .. }]),
+        "{sent:?}"
+    );
+
+    // The Stop button ends the wait at once, and a new prompt can be sent.
+    let ctx = egui::Context::default();
+    for _ in 0..3 {
+        run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    }
+    let stop = app
+        .last_layout
+        .control_rects
+        .get("ai.composer.stop")
+        .copied();
+    click_at(&mut app, &ctx, stop.ok_or("no Stop button")?.center());
+    run_frame(&mut app, &ctx, default_input(1280.0, 800.0));
+    assert!(!app.assistant.is_busy());
+    assert!(
+        app.last_layout
+            .control_rects
+            .contains_key("ai.composer.send")
+    );
+
+    // Without a keychain a provider that takes a key keeps the prompt and says why.
+    let (mut app, slot) = waiting()?;
+    app.set_assistant_secret_failed(&slot, "no keychain".to_owned());
+    assert_eq!(app.assistant.last_error.as_deref(), Some("no keychain"));
+    assert_eq!(app.assistant.prompt_draft, "List nets");
+    assert!(app.drain_platform_requests().is_empty());
     Ok(())
 }
 

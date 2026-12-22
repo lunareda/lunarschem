@@ -71,6 +71,9 @@ fn refuses_files_that_run_commands_and_lists_missing_parts() -> Result<(), Model
     assert!(!s.is_safe());
     assert!(s.issues.iter().any(|i| i.code == "runs_commands"));
     assert_eq!(s.entries[0].missing, ["inner"]);
+    // A file that was cut off would swallow the rest of any netlist that carries it.
+    let cut = inspect_model_text("cut.lib", ".subckt amp a b\nR1 a b 1k\n")?;
+    assert!(!cut.is_safe() && cut.issues.iter().any(|i| i.code == "missing_ends"));
     assert!(matches!(
         inspect_model_text("x", "* only a comment\n"),
         Err(ModelError::Empty(_))

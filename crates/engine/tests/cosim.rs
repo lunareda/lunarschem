@@ -7,6 +7,7 @@
 use ferroschem_engine::Session;
 use ferroschem_hdl::Simulator;
 use ferroschem_hdl::native::{native_backends, skip_live_check};
+use ferroschem_sim::measure::parse_meas_results;
 use ferroschem_sim::{NativeNgspiceBackend, SimBackend, SimRequest};
 use serde_json::{Value, json};
 
@@ -49,7 +50,9 @@ fn mixed_session_with(files: &Value) -> Result<Session, Box<dyn std::error::Erro
          C {devices/vsource.sym} 0 0 0 0 {name=Vclk value=\"PULSE(0 1.8 2n 0.1n 0.1n 5n 10n)\"}\n\
          C {devices/vsource.sym} 100 0 0 0 {name=Vrst value=\"PULSE(1.8 0 12n 0.1n 0.1n 1 2)\"}\n\
          C {devices/vsource.sym} 200 0 0 0 {name=Ven value=1.8}\n\
-         C {devices/res.sym} 800 0 0 0 {name=R1 value=1k}\n",
+         C {devices/res.sym} 800 0 0 0 {name=R1 value=1k}\n\
+         C {devices/code_shown.sym} 0 300 0 0 {name=S1 only_toplevel=false \
+         value=\".meas tran qmax max v(q[0])\"}\n",
     );
     for (x, net) in [(0.0, "clk"), (100.0, "rst"), (200.0, "en")] {
         let (px, py) = pin(&counter, net)?;
@@ -93,14 +96,16 @@ fn the_netlist_adds_converters_and_prepare_lists_the_block() -> TestResult {
     let jobs = cosim["jobs"].as_array().map_or(0, Vec::len);
     assert_eq!(jobs, 1, "{cosim}");
     assert_eq!(cosim["jobs"][0]["module"], "counter");
-    let nodes: Vec<&str> = cosim["digital_nodes"]
-        .as_array()
-        .map(|n| n.iter().filter_map(Value::as_str).collect())
-        .unwrap_or_default();
-    assert!(
-        nodes.contains(&"q_3") && nodes.contains(&"q_0_d"),
-        "{nodes:?}"
+    // A schematic opened on its own finds the Verilog file beside it.
+    let folder = std::env::temp_dir().join(format!("ferroschem-beside-{}", std::process::id()));
+    std::fs::create_dir_all(folder.join("rtl"))?;
+    std::fs::write(folder.join("rtl/counter.v"), COUNTER_V)?;
+    let alone = s.execute(
+        "sim.prepare",
+        &json!({ "working_dir": folder.to_string_lossy() }),
     );
+    let _ = std::fs::remove_dir_all(&folder);
+    assert_eq!(alone?["cosim"]["jobs"].as_array().map_or(0, Vec::len), 1);
     Ok(())
 }
 
@@ -197,6 +202,11 @@ fn assert_counts(out: &Value) {
 fn a_mixed_run_brings_back_the_counter_waveform() -> TestResult {
     if let Some(out) = live_counter(&files(), &[Simulator::Icarus, Simulator::Verilator], false)? {
         assert_counts(&out);
+        // A second run after the recorded one would measure a block that cannot start again.
+        let log = out["log"].as_str().unwrap_or_default();
+        let qmax = parse_meas_results(log).get("qmax").copied().flatten();
+        assert!(qmax.is_some_and(|v| v > 1.7), "{qmax:?}\n{log}");
+        assert_eq!(log.matches("Measurements for").count(), 1, "{log}");
     }
     Ok(())
 }

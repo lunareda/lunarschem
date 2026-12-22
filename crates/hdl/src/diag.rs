@@ -87,6 +87,26 @@ pub fn parse_diagnostics(simulator: Simulator, log: &str) -> Vec<Diagnostic> {
         .collect()
 }
 
+/// The last line a failed tool wrote, as an error without a place. Lines starting with `$` are the
+/// commands themselves.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn last_words(log: &str) -> Option<Diagnostic> {
+    let line = log
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .filter(|l| !l.starts_with("$ "))?;
+    Some(Diagnostic {
+        file: None,
+        line: None,
+        column: None,
+        severity: Severity::Error,
+        message: cap(line),
+        code: None,
+    })
+}
+
 /// `file:line: error: message`, `file:line: warning: message`, `file:line: syntax error`, and
 /// `error: message` with no place, as for a root module that is not found.
 fn parse_icarus_line(line: &str) -> Option<Diagnostic> {

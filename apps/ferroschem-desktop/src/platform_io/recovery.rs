@@ -112,26 +112,46 @@ impl RecoveryJournal {
             .unwrap_or_default()
     }
 
-    /// Act on the user's answer about the files found at start-up. Returns the
-    /// tabs to recover; the caller opens them.
-    pub(crate) fn settle_orphans(&mut self, answer: RecoveryAnswer) -> Vec<RecoveredTab> {
+    /// Act on the user's answer about the files found at start-up. Recovered tabs
+    /// open in `ui`; the files go only once their work is in this app's own file,
+    /// and a tab that does not open stays in one for the next start. Returns the
+    /// errors met.
+    pub(crate) fn settle_orphans(
+        &mut self,
+        answer: RecoveryAnswer,
+        ui: &mut FerroSchemUi,
+        lib_dirs: &[PathBuf],
+    ) -> Vec<String> {
         let Some(orphans) = self.orphans.take() else {
             return Vec::new();
         };
-        if answer == RecoveryAnswer::Later {
+        match answer {
             // Dropping the locks leaves the files for the next start.
-            return Vec::new();
-        }
-        for (json, lock_path, lock) in orphans.files {
-            // Unlocked and closed first: some systems refuse to remove an open file.
-            drop(lock);
-            let _ = fs::remove_file(json);
-            let _ = fs::remove_file(lock_path);
-        }
-        if answer == RecoveryAnswer::Recover {
-            orphans.tabs
-        } else {
-            Vec::new()
+            RecoveryAnswer::Later => Vec::new(),
+            RecoveryAnswer::Discard => {
+                remove_orphans(orphans.files);
+                Vec::new()
+            }
+            RecoveryAnswer::Recover => {
+                let (mut errors, unopened) = open_recovered(ui, orphans.tabs, lib_dirs);
+                let mut files = orphans.files;
+                let kept = self.write(ui).and_then(|()| {
+                    if unopened.is_empty() {
+                        return Ok(());
+                    }
+                    let Some((path, ..)) = files.first() else {
+                        return Ok(());
+                    };
+                    write_record(path, unopened)?;
+                    files.remove(0);
+                    Ok(())
+                });
+                match kept {
+                    Ok(()) => remove_orphans(files),
+                    Err(err) => errors.push(err),
+                }
+                errors
+            }
         }
     }
 
@@ -177,13 +197,7 @@ impl RecoveryJournal {
             }
             return Ok(());
         }
-        let record = RecoveryRecord {
-            version: RECORD_VERSION,
-            tabs,
-        };
-        let text = serde_json::to_string(&record).map_err(|e| e.to_string())?;
-        write_file(&self.file, text.as_bytes())
-            .map_err(|e| format!("failed to write {}: {e}", self.file.display()))?;
+        write_record(&self.file, tabs)?;
         self.written = true;
         Ok(())
     }
@@ -200,6 +214,25 @@ impl RecoveredTab {
                 text: s.text.clone(),
             })
             .collect()
+    }
+}
+
+fn write_record(path: &Path, tabs: Vec<RecoveredTab>) -> Result<(), String> {
+    let record = RecoveryRecord {
+        version: RECORD_VERSION,
+        tabs,
+    };
+    let text = serde_json::to_string(&record).map_err(|e| e.to_string())?;
+    write_file(path, text.as_bytes())
+        .map_err(|e| format!("failed to write {}: {e}", path.display()))
+}
+
+fn remove_orphans(files: Vec<(PathBuf, PathBuf, File)>) {
+    for (json, lock_path, lock) in files {
+        // Unlocked and closed first: some systems refuse to remove an open file.
+        drop(lock);
+        let _ = fs::remove_file(json);
+        let _ = fs::remove_file(lock_path);
     }
 }
 
@@ -288,13 +321,14 @@ fn find_orphans(dir: &Path, own_stem: &str) -> Option<Orphans> {
 
 /// Open the recovered tabs, each through the same path as a file read from
 /// disk (so its symbols and subcircuits load from its folder), as unsaved.
-/// Returns the errors met; the other tabs still open.
-pub(crate) fn open_recovered(
+/// Returns the errors met and the tabs they kept closed; the others still open.
+fn open_recovered(
     ui: &mut FerroSchemUi,
     tabs: Vec<RecoveredTab>,
     lib_dirs: &[PathBuf],
-) -> Vec<String> {
+) -> (Vec<String>, Vec<RecoveredTab>) {
     let mut errors = Vec::new();
+    let mut unopened = Vec::new();
     for tab in tabs {
         let opened = match tab.source_path.as_deref() {
             Some(path) => {
@@ -310,8 +344,11 @@ pub(crate) fn open_recovered(
         };
         match opened {
             Ok(()) => ui.finish_recovered_tab(&tab.text, &tab.sheets(), tab.history.as_ref()),
-            Err(err) => errors.push(format!("could not recover {}: {err}", tab.title)),
+            Err(err) => {
+                errors.push(format!("could not recover {}: {err}", tab.title));
+                unopened.push(tab);
+            }
         }
     }
-    errors
+    (errors, unopened)
 }

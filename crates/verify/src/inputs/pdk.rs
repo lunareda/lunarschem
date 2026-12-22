@@ -30,15 +30,14 @@ pub struct Pdk {
     pub cell_netlists: Vec<String>,
 }
 
-/// Find PDK `name`, or `$PDK`, or the only one installed, under `root` or `$PDK_ROOT`.
+/// The folder of the PDKs, `root` or `$PDK_ROOT`, and the names of those installed there.
 ///
 /// # Errors
-/// [`VerifyError::Invalid`] says what is missing and which PDKs there are.
-pub fn find_pdk(
+/// [`VerifyError::Invalid`] when there is no such folder.
+pub fn installed_pdks(
     host: &dyn ToolHost,
-    name: Option<&str>,
     root: Option<&str>,
-) -> Result<Pdk, VerifyError> {
+) -> Result<(String, Vec<String>), VerifyError> {
     let root = root
         .map(str::to_owned)
         .or_else(|| host.var("PDK_ROOT"))
@@ -48,11 +47,24 @@ pub fn find_pdk(
     let root = host
         .resolve(&root)
         .ok_or_else(|| VerifyError::Invalid(format!("PDK folder `{root}` does not exist")))?;
-    let installed: Vec<String> = host
+    let installed = host
         .list_dir(&root)
         .into_iter()
         .filter(|n| host.resolve(&format!("{root}/{n}/libs.tech")).is_some())
         .collect();
+    Ok((root, installed))
+}
+
+/// Find PDK `name`, or `$PDK`, or the only one installed, under `root` or `$PDK_ROOT`.
+///
+/// # Errors
+/// [`VerifyError::Invalid`] says what is missing and which PDKs there are.
+pub fn find_pdk(
+    host: &dyn ToolHost,
+    name: Option<&str>,
+    root: Option<&str>,
+) -> Result<Pdk, VerifyError> {
+    let (root, installed) = installed_pdks(host, root)?;
     let name = match name.map(str::to_owned).or_else(|| host.var("PDK")) {
         Some(n) => n,
         None => match installed.as_slice() {

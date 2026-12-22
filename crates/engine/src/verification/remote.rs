@@ -15,7 +15,7 @@
 use std::sync::Arc;
 
 use ferrolayout::{Marker, MarkerShape};
-use ferroschem_verify::{ToolHost, VerifyError, find_pdk};
+use ferroschem_verify::{PdkChoice, ToolHost, VerifyError, open_layout};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
@@ -386,13 +386,20 @@ fn answer(
     if let Some(root) = pdk_root {
         params.insert("pdk_root".to_owned(), json!(root));
     }
+    let path = keep(LAYOUT_FILE, layout.as_slice())?;
+    drop(layout);
     let mut left_out = 0;
     if request.command == "verify.lvs.run" {
         let schematic = request
             .schematic
             .ok_or_else(|| invalid("the check has no schematic"))?;
         let name = params.get("pdk").and_then(Value::as_str);
-        let pdk = find_pdk(host.as_ref(), name, pdk_root)?;
+        let choice = PdkChoice {
+            name,
+            project: None,
+            root: pdk_root,
+        };
+        let pdk = open_layout(host.as_ref(), &path, choice)?.pdk;
         let klayout = params.get("tool").and_then(Value::as_str) == Some("klayout");
         let form = if wants_lvs_form(&Value::Object(params.clone()), &pdk.name, klayout)? {
             schematic.lvs_form
@@ -405,11 +412,7 @@ fn answer(
         params.insert("schematic_netlist".to_owned(), json!(path));
         params.insert("schematic_cell".to_owned(), json!(schematic.cell));
     }
-    params.insert(
-        "layout".to_owned(),
-        json!(keep(LAYOUT_FILE, layout.as_slice())?),
-    );
-    drop(layout);
+    params.insert("layout".to_owned(), json!(path));
 
     let mut session = Session::new();
     session.set_tool_host(Some(host));
@@ -494,4 +497,4 @@ fn without_includes(spice: &str) -> (String, usize) {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

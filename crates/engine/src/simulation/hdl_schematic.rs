@@ -156,6 +156,35 @@ impl Session {
             .collect()
     }
 
+    /// Whether the active schematic can be compiled as Verilog or VHDL: it has blocks, and no part
+    /// that only SPICE knows, such as a source. Then it is a mixed circuit, for an analog run.
+    #[must_use]
+    pub fn schematic_is_digital(&self) -> bool {
+        let Some(sch) = self.document.as_schematic() else {
+            return false;
+        };
+        let resolver = self.resolver();
+        let digital = |sym: &ferroschem_core::Symbol| {
+            ["hdl_module", "verilog_format", "vhdl_format"]
+                .iter()
+                .any(|key| sym.props.get(key).is_some())
+                || matches!(
+                    sym.props.get("type").map(str::trim),
+                    Some("subcircuit" | "primitive")
+                )
+        };
+        !self.schematic_hdl_blocks().is_empty()
+            && sch
+                .instances
+                .iter()
+                .filter_map(|inst| resolver.resolve_symbol(&inst.symbol))
+                .all(|sym| {
+                    ferroschem_netlist::SymbolRole::classify(sym)
+                        != ferroschem_netlist::SymbolRole::Device
+                        || digital(sym)
+                })
+    }
+
     /// The module name the active schematic's netlist gets.
     #[must_use]
     pub fn schematic_module_name(&self) -> String {
@@ -232,7 +261,8 @@ impl Session {
         Ok(())
     }
 
-    /// Read block sources that were not passed in `files`, from the project folder.
+    /// Read block sources that were not passed in `files`, from the project folder, or else from
+    /// the schematic's own (`working_dir`).
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn read_block_sources(
         &self,
@@ -243,10 +273,17 @@ impl Session {
             .get("project_dir")
             .and_then(Value::as_str)
             .map(ToOwned::to_owned)
-            .or_else(|| self.project_folder());
+            .or_else(|| self.project_folder())
+            .or_else(|| {
+                params
+                    .get("working_dir")
+                    .and_then(Value::as_str)
+                    .map(ToOwned::to_owned)
+            })
+            .filter(|dir| !dir.is_empty());
         let Some(dir) = dir else {
             return Err(invalid(format!(
-                "open {} in the Digital tab, or open the project it belongs to",
+                "open {} in the Digital Sources panel, or open the project it belongs to",
                 paths.join(", ")
             )));
         };
@@ -260,7 +297,9 @@ impl Session {
             .iter()
             .find(|p| !found.files.iter().any(|f| &&f.path == p))
         {
-            return Err(invalid(format!("{gone} is not in the project folder")));
+            return Err(invalid(format!(
+                "{gone} is not in the folder {dir}; open it in the Digital Sources panel"
+            )));
         }
         Ok(found.files)
     }
@@ -272,7 +311,7 @@ impl Session {
         paths: &[String],
     ) -> Result<Vec<HdlFile>, EngineError> {
         Err(invalid(format!(
-            "open {} in the Digital tab first",
+            "open {} in the Digital Sources panel first",
             paths.join(", ")
         )))
     }

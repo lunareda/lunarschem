@@ -340,8 +340,13 @@ impl Session {
                 fsym,
             ));
         }
-        if !p.license.redistributable() {
-            notes.push("the license does not allow sharing this file: it is kept for your own use and is not shipped or committed by default".to_owned());
+        let why = match p.license {
+            LicenseClass::Open(_) => None,
+            LicenseClass::VendorTerms => Some("The maker's terms do not allow sharing this file"),
+            LicenseClass::Unknown => Some("No license was found, so do not share this file"),
+        };
+        if let Some(why) = why {
+            notes.push(format!("{why}. It is kept for your own use."));
         }
         Ok((out, notes))
     }

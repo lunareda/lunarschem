@@ -185,8 +185,9 @@ pub fn with_digital_capture(
             "run folder path has characters that break the waveform command".to_owned(),
         ));
     }
-    // The raw file is written here, not with `-r`: with both, ngspice runs the circuit a second
-    // time after the control block, and a VHDL block cannot start twice.
+    // The raw file is written here, not with `-r`, and `quit` ends the run: otherwise batch mode
+    // runs the circuit a second time after the control block (always with `-r`, and for a deck
+    // with `.meas`). A digital block cannot start twice, so the second run measures a dead one.
     let mut control = format!(".control\nrun\nwrite {raw_path}\n");
     let mut line = String::from("eprvcd");
     for node in nodes {
@@ -199,7 +200,7 @@ pub fn with_digital_capture(
         line.push_str(node);
     }
     control.push_str(&line);
-    control.push_str(&format!(" > {vcd_path}\n.endc\n"));
+    control.push_str(&format!(" > {vcd_path}\nquit\n.endc\n"));
 
     Ok(Some(insert_before_end(deck, &control)))
 }
@@ -282,7 +283,7 @@ mod tests {
             .flatten()
             .unwrap_or_default();
         assert!(out.contains(
-            ".control\nrun\nwrite /tmp/r/out.raw\neprvcd q_0 clk > /tmp/r/digital.vcd\n.endc\n.end"
+            ".control\nrun\nwrite /tmp/r/out.raw\neprvcd q_0 clk > /tmp/r/digital.vcd\nquit\n.endc\n.end"
         ));
         let own = "* t\n.control\nrun\n.endc\n.end\n";
         assert!(matches!(

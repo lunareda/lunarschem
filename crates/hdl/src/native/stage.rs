@@ -88,31 +88,7 @@ pub(crate) fn include_dirs(request: &HdlRequest) -> Vec<String> {
 /// The compile cache's folder: `FERROSCHEM_HDL_CACHE`, else the user's cache folder.
 #[must_use]
 pub fn default_cache_dir() -> PathBuf {
-    let env = |name: &str| {
-        std::env::var_os(name)
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-    };
-    if let Some(dir) = env("FERROSCHEM_HDL_CACHE") {
-        return dir;
-    }
-    if let Some(dir) = env("XDG_CACHE_HOME") {
-        return dir.join("ferroschem").join("hdl");
-    }
-    if cfg!(windows)
-        && let Some(dir) = env("LOCALAPPDATA")
-    {
-        return dir.join("ferroschem").join("hdl");
-    }
-    if let Some(home) = env("HOME") {
-        let base = if cfg!(target_os = "macos") {
-            home.join("Library").join("Caches")
-        } else {
-            home.join(".cache")
-        };
-        return base.join("ferroschem").join("hdl");
-    }
-    std::env::temp_dir().join("ferroschem-hdl-cache")
+    ferroschem_toolpaths::folders::cache_dir("FERROSCHEM_HDL_CACHE", "hdl")
 }
 
 /// The cache key for a compile: every part length-prefixed, then hashed, so no two lists of

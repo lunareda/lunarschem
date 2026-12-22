@@ -31,9 +31,8 @@ use eframe::egui;
 use env_probe::{DesktopEnvProbeHost, DesktopProbeConfig};
 use ferroschem_mcp::{ControlServer, default_session_file};
 use ferroschem_sim::NativeNgspiceBackend;
-use ferroschem_ui_egui::{
-    AppView, FerroSchemUi, NativeLibraryProvider, RecentKind, RecoveryAnswer,
-};
+use ferroschem_ui_egui::workspace::WorkspaceFileKind;
+use ferroschem_ui_egui::{AppView, FerroSchemUi, NativeLibraryProvider, RecoveryAnswer};
 use platform_io::deferred_dialogs::DeferredDialogs;
 use platform_io::recovery::RecoveryJournal;
 use platform_io::{
@@ -265,7 +264,7 @@ impl DesktopApp {
         }
         // After the workspace and the files it reopens, so that the file asked for is in front.
         if let Some(path) = args.file.as_deref() {
-            let opened = if RecentKind::of(&path.to_string_lossy()).is_document() {
+            let opened = if WorkspaceFileKind::classify(&path.to_string_lossy()).is_design() {
                 load_file_into_ui(&mut ui, path, &args.lib_dirs, args.workspace.is_some())
             } else {
                 open_any_file(&mut ui, path, &args.lib_dirs)
@@ -330,14 +329,13 @@ impl DesktopApp {
             return;
         };
         if let Some(answer) = self.ui.take_recovery_answer() {
-            let tabs = journal.settle_orphans(answer);
-            for err in platform_io::recovery::open_recovered(&mut self.ui, tabs, &self.lib_dirs) {
+            for err in journal.settle_orphans(answer, &mut self.ui, &self.lib_dirs) {
                 self.ui.report_error(err);
             }
             ctx.request_repaint();
         } else if self.ui.recovery_offer().is_none() {
             // Files whose tabs were all empty: nothing to ask about.
-            let _ = journal.settle_orphans(RecoveryAnswer::Discard);
+            let _ = journal.settle_orphans(RecoveryAnswer::Discard, &mut self.ui, &self.lib_dirs);
         }
         let now = ctx.input(|i| i.time);
         if let Some(wait) = journal.tick(&mut self.ui, now) {
@@ -552,6 +550,10 @@ impl eframe::App for DesktopApp {
         ) {
             // Shown by the UI, in the panel window that asked if it has focus.
             self.ui.report_error(err);
+            ctx.request_repaint();
+        }
+        if !self.ui.pending_platform_requests().is_empty() {
+            // An answer asked for something more, such as the prompt that waited for its key.
             ctx.request_repaint();
         }
         self.pump_updates(ctx);

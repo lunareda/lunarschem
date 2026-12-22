@@ -192,6 +192,10 @@ mod wasm_entry {
             self.ui.ui(ctx);
             self.hosts.file.prune_closed_tabs(&self.ui);
             handle_web_platform_requests(&mut self.ui, &mut self.hosts);
+            if !self.ui.pending_platform_requests().is_empty() {
+                // An answer asked for something more, such as the prompt that waited for its key.
+                ctx.request_repaint();
+            }
             let now_secs = ctx.input(|i| i.time);
             if let Some(wait_secs) = self.hosts.storage.tick(
                 &mut self.ui,

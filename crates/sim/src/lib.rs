@@ -68,7 +68,7 @@ pub use spiceinit::{
     build_spiceinit_with_models, sanitize_spiceinit,
 };
 #[cfg(not(target_arch = "wasm32"))]
-pub use spiceinit::{discover_pdk_spiceinit, discover_pdk_spiceinit_checked};
+pub use spiceinit::{discover_pdk_spiceinit, discover_pdk_spiceinit_checked, model_dirs_of_deck};
 pub use veriloga::{
     MAX_VERILOGA_BYTES, MAX_VERILOGA_PARAMS, MAX_VERILOGA_PORTS, VerilogAModule, VerilogAParam,
     VerilogAPort, VerilogAPortDir, is_safe_va_ident, parse_veriloga_module,

@@ -321,6 +321,13 @@ impl FerroSchemUi {
             self.add_model_include_file(file_name, &bytes);
             return;
         }
+        if file_name.to_ascii_lowercase().ends_with(".va") {
+            self.report_error(format!(
+                "`{file_name}` is a Verilog-A model. Compile it with the command \
+                 `sim.veriloga.compile`, which makes a symbol for it"
+            ));
+            return;
+        }
         self.open_model_import(file_name, bytes, dir, None);
     }
 

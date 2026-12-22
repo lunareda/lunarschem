@@ -28,8 +28,11 @@ pub(crate) const KEYRING_SERVICE_NAME: &str = "org.ferroeda.ferroschem.assistant
 /// Hard cap (4 MiB) on a single LLM HTTP response body to prevent OOM on hostile replies.
 pub(crate) const MAX_ASSISTANT_RESPONSE_BYTES: u64 = 4 * 1024 * 1024;
 const HTTP_CONNECT_TIMEOUT_SECS: u64 = 15;
-const HTTP_GLOBAL_TIMEOUT_SECS: u64 = 60;
-const MAX_IN_FLIGHT_HTTP: usize = 4;
+/// An answer comes in one piece, which takes a reasoning model or one on a laptop minutes. The
+/// user can stop waiting at any time.
+const HTTP_GLOBAL_TIMEOUT_SECS: u64 = 600;
+/// The chat waits for one request; the others are ones the user stopped, which end by themselves.
+const MAX_IN_FLIGHT_HTTP: usize = 16;
 const REPLY_CHANNEL_BOUND: usize = 16;
 const MAX_SLOT_NAME_LEN: usize = 128;
 
@@ -113,6 +116,18 @@ pub(crate) struct UreqTransport {
     max_response_bytes: u64,
 }
 
+/// Why a request failed, in plain words where the library's own are cryptic.
+fn transport_error(what: &str, error: &ureq::Error) -> AssistantError {
+    AssistantError::Transport(match error {
+        ureq::Error::Timeout(ureq::Timeout::Global) => format!(
+            "the model did not answer within {} minutes",
+            HTTP_GLOBAL_TIMEOUT_SECS / 60
+        ),
+        ureq::Error::Timeout(_) => "the model's server did not answer".to_owned(),
+        other => format!("{what}: {other}"),
+    })
+}
+
 impl UreqTransport {
     pub(crate) fn new() -> Self {
         Self::with_max_response_bytes(MAX_ASSISTANT_RESPONSE_BYTES)
@@ -141,7 +156,7 @@ impl ChatTransport for UreqTransport {
 
         let response = req
             .send(request.body.as_str())
-            .map_err(|e| AssistantError::Transport(format!("HTTP request failed: {e}")))?;
+            .map_err(|e| transport_error("HTTP request failed", &e))?;
 
         let status = response.status().as_u16();
         let mut body_bytes = Vec::new();
@@ -150,7 +165,7 @@ impl ChatTransport for UreqTransport {
             .into_reader()
             .take(self.max_response_bytes.saturating_add(1))
             .read_to_end(&mut body_bytes)
-            .map_err(|e| AssistantError::Transport(format!("failed reading HTTP body: {e}")))?;
+            .map_err(|e| transport_error("failed reading HTTP body", &ureq::Error::from(e)))?;
 
         if (body_bytes.len() as u64) > self.max_response_bytes {
             return Err(AssistantError::Transport(format!(

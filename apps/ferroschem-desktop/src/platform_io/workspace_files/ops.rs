@@ -13,7 +13,7 @@ use ferroschem_ui_egui::{AppView, FerroSchemUi, HomeSection, ScriptLang, Severit
 use serde_json::json;
 
 use super::{open_workspace, refresh_workspace_files, save_setting};
-use crate::platform_io::{design_files, hdl_files, load_file_into_ui, open_any_file};
+use crate::platform_io::{design_files, load_file_into_ui, open_any_file};
 
 const IGNORE_LINES: &[&str] = &[
     "ferroschem.local.toml",
@@ -326,42 +326,12 @@ pub(crate) fn open_workspace_file(
         | ferroschem_ui_egui::workspace::WorkspaceFileKind::Symbol => {
             load_file_into_ui(ui, &target, lib_dirs, true)
         }
-        ferroschem_ui_egui::workspace::WorkspaceFileKind::Hdl => {
-            hdl_files::open_picked(ui, &[target])
-        }
-        ferroschem_ui_egui::workspace::WorkspaceFileKind::Layout
+        ferroschem_ui_egui::workspace::WorkspaceFileKind::Hdl
+        | ferroschem_ui_egui::workspace::WorkspaceFileKind::Layout
         | ferroschem_ui_egui::workspace::WorkspaceFileKind::Waveform => {
             open_any_file(ui, &target, lib_dirs)
         }
-        ferroschem_ui_egui::workspace::WorkspaceFileKind::Script => {
-            let ext = target
-                .extension()
-                .and_then(|e| e.to_str())
-                .unwrap_or("")
-                .to_ascii_lowercase();
-            let text = design_files::read_bounded_utf8(&target)?;
-            match ext.as_str() {
-                "lua" => {
-                    ui.script_console.load_code(ScriptLang::Lua, text);
-                    ui.view = AppView::Workspace;
-                    ui.open_script_console();
-                }
-                "tcl" => {
-                    ui.script_console.load_code(ScriptLang::Tcl, text);
-                    ui.view = AppView::Workspace;
-                    ui.open_script_console();
-                }
-                _ => {
-                    ui.toasts.push(
-                        Severity::Info,
-                        format!(
-                            "Python script `{rel_path}` can be run from Script Console > Run .py..."
-                        ),
-                    );
-                }
-            }
-            Ok(())
-        }
+        ferroschem_ui_egui::workspace::WorkspaceFileKind::Script => open_script(ui, &target),
         ferroschem_ui_egui::workspace::WorkspaceFileKind::Config => {
             ui.view = AppView::Home;
             ui.home_section = HomeSection::Workspace;
@@ -376,6 +346,36 @@ pub(crate) fn open_workspace_file(
             Ok(())
         }
     }
+}
+
+/// Show a script in the Script Console, ready to run.
+pub(crate) fn open_script(ui: &mut FerroSchemUi, target: &Path) -> Result<(), String> {
+    let name = target.file_name().unwrap_or_default().to_string_lossy();
+    let ext = target
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let text = design_files::read_bounded_utf8(target)?;
+    match ext.as_str() {
+        "lua" => {
+            ui.script_console.load_code(ScriptLang::Lua, text);
+            ui.view = AppView::Workspace;
+            ui.open_script_console();
+        }
+        "tcl" => {
+            ui.script_console.load_code(ScriptLang::Tcl, text);
+            ui.view = AppView::Workspace;
+            ui.open_script_console();
+        }
+        _ => {
+            ui.toasts.push(
+                Severity::Info,
+                format!("Python script `{name}` can be run from Script Console > Run .py..."),
+            );
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn clean_workspace(ui: &mut FerroSchemUi, root: &str) -> Result<(), String> {

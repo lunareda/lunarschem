@@ -293,7 +293,7 @@ pub struct LayoutChecksState {
     pub(crate) typed: bool,
     /// The cell to check; empty means the top cell, or the schematic's for LVS.
     pub cell: String,
-    /// A PDK name such as `sky130A`; empty means `$PDK` or the only one installed.
+    /// A PDK name such as `sky130A`; empty means the one the layout is drawn for.
     pub pdk: String,
     /// The folder of the PDKs; empty means `$PDK_ROOT`.
     pub pdk_root: String,

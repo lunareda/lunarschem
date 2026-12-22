@@ -62,7 +62,7 @@ pub(crate) fn catalog() -> Vec<CommandMeta> {
 impl Session {
     pub(crate) fn prepare_pex(&mut self, params: &Value) -> Result<VerifyRun, EngineError> {
         let resistance = parse_bool_param(params, "resistance", false)?;
-        let job = self.verify_job(params, None)?;
+        let job = self.verify_job(params)?;
         Ok(VerifyRun {
             command: "verify.pex.extract",
             job,
@@ -130,7 +130,7 @@ impl Session {
         let working_dir = optional_str(params, "working_dir")?.map(str::to_owned);
         let (prepared, cfg, spiceinit) = self.prepare_sim_deck(params)?;
         let used = subckt_names(&prepared.deck);
-        let job = self.verify_job(params, None)?;
+        let job = self.verify_job(params)?;
         let job = if optional_str(params, "cell")?.is_none()
             && !has_subckt(&prepared.deck, &job.cell)
         {

@@ -169,7 +169,11 @@ pub fn parse_provider_response(
     response: &HttpResponse,
 ) -> Result<ModelReply, AssistantError> {
     if !(200..300).contains(&response.status) {
-        let snippet = truncate_chars(&response.body, MAX_ERROR_BODY_CHARS);
+        let said = error_message(&response.body);
+        let snippet = truncate_chars(
+            said.as_deref().unwrap_or(&response.body),
+            MAX_ERROR_BODY_CHARS,
+        );
         return Err(AssistantError::Protocol(format!(
             "provider returned HTTP {}: {}",
             response.status, snippet
@@ -524,6 +528,23 @@ fn parse_anthropic_response(body: &str) -> Result<ModelReply, AssistantError> {
         tool_calls,
         finish_reason,
     })
+}
+
+/// The sentence in a provider's JSON error body: `error.message`, `error` or `message`.
+fn error_message(body: &str) -> Option<String> {
+    let json: Value = serde_json::from_str(body).ok()?;
+    let error = json.get("error");
+    [
+        error.and_then(|e| e.get("message")),
+        error,
+        json.get("message"),
+    ]
+    .into_iter()
+    .flatten()
+    .find_map(Value::as_str)
+    .map(str::trim)
+    .filter(|m| !m.is_empty())
+    .map(str::to_owned)
 }
 
 fn truncate_chars(text: &str, max_chars: usize) -> String {
