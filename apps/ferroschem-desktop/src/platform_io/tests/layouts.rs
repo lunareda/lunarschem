@@ -96,7 +96,7 @@ fn save_as_marks_a_schematic_and_a_layout_as_saved() -> Result<(), String> {
     ui.request_save();
     pump_until(&mut ui, None, saved)?;
     let mut fresh = FerroSchemUi::new();
-    fresh.set_layout_tool_host(Some(Arc::new(ferroschem_verify::NativeToolHost::default())));
+    fresh.set_layout_tool_host(Some(Arc::new(ferroschem_engine::native_tool_host())));
     fresh.open_layout_path(&file.to_string_lossy());
     assert_eq!(shapes(&fresh), Some(2));
     let _ = fs::remove_dir_all(&dir);

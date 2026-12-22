@@ -19,8 +19,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use ferroschem_engine::answer_remote_check;
-use ferroschem_verify::{NativeToolHost, Tool, ToolHost, find_tool};
+use ferrolayout_verify::{Tool, ToolHost};
+use ferroschem_engine::{answer_remote_check, find_layout_tool, native_tool_host};
 use serde_json::{Value, json};
 
 /// How often the connection is looked at, and how often it gets a space.
@@ -37,7 +37,7 @@ pub(crate) struct LayoutBridge {
 impl LayoutBridge {
     pub(crate) fn new(found_root: Option<&String>) -> Self {
         Self {
-            pdk_root: NativeToolHost::default()
+            pdk_root: native_tool_host()
                 .var("PDK_ROOT")
                 .or_else(|| found_root.cloned()),
         }
@@ -45,7 +45,7 @@ impl LayoutBridge {
 
     /// Which tools and PDKs there are, for `GET /health`. It needs no token, so it says no paths.
     pub(crate) fn health(&self) -> Value {
-        let host = NativeToolHost::default();
+        let host = native_tool_host();
         let pdks: Vec<String> = self
             .pdk_root
             .iter()
@@ -57,9 +57,9 @@ impl LayoutBridge {
             })
             .collect();
         json!({
-            "magic": find_tool(Tool::Magic).is_some(),
-            "klayout": find_tool(Tool::Klayout).is_some(),
-            "netgen": find_tool(Tool::Netgen).is_some(),
+            "magic": find_layout_tool(Tool::Magic).is_some(),
+            "klayout": find_layout_tool(Tool::Klayout).is_some(),
+            "netgen": find_layout_tool(Tool::Netgen).is_some(),
             "pdks": pdks,
         })
     }
@@ -68,7 +68,7 @@ impl LayoutBridge {
     pub(crate) fn serve(&self, stream: &mut TcpStream, body: Vec<u8>) -> io::Result<()> {
         let stop = Arc::new(AtomicBool::new(false));
         let (tx, rx) = mpsc::channel();
-        let host = Arc::new(NativeToolHost::stoppable(Arc::clone(&stop)));
+        let host = Arc::new(native_tool_host().stoppable(Arc::clone(&stop)));
         let root = self.pdk_root.clone();
         let worker = std::thread::spawn(move || {
             let answer = CheckDir::create().map_or_else(

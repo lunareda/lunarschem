@@ -314,7 +314,7 @@ pub struct LayoutChecksState {
     pub lvs: Option<LvsResult>,
     pub pex: Option<PexResult>,
     /// The extraction itself, for the testbench that simulates with it.
-    pub(crate) pex_report: Option<ferroschem_verify::PexReport>,
+    pub(crate) pex_report: Option<ferrolayout_verify::PexReport>,
     /// The tool's complete log of the last run.
     pub log: String,
     pub show_log: bool,

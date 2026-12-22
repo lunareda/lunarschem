@@ -5,6 +5,8 @@ pub(crate) mod check_run;
 pub(crate) mod erc;
 pub(crate) mod layout;
 pub(crate) mod lvs;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod native_tools;
 pub(crate) mod pex;
 pub(crate) mod remote;
 pub(crate) mod verify;

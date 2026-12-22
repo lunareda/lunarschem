@@ -138,9 +138,11 @@ overrides any brief that asks for more.
 - L0 `crates/core`: data model (documents, symbols, geometry); `crates/files` (safe file
   replacement for the native hosts); `crates/toolpaths` (one lookup for external tools).
 - L1 `crates/format` (xschem and native readers/writers), `crates/netlist`, `crates/render`,
-  `crates/sim`, `crates/script`, `crates/verify` (DRC, LVS and extraction runs), `crates/hdl`
+  `crates/sim`, `crates/script`, `crates/hdl`
   (Verilog and VHDL headers and digital runs), `crates/update` (signed update manifests and
   installing app updates, ADR 0036; used by the desktop app).
+- From FerroLayout's repository: `ferrolayout-verify` (DRC, LVS and extraction runs), its reader,
+  editor and canvas.
 - L2 `crates/engine`: `Session`, the command registry (`commands/registry.rs`) and dispatch
   (`lib.rs`), history/undo, hierarchy (`documents/sheet.rs`), requests for the app
   (`commands/host.rs`).

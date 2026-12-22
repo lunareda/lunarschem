@@ -8,7 +8,7 @@ use std::sync::Arc;
 use ferrolayout::tech::builtin::by_name;
 use ferrolayout::{WriteOptions, gzip};
 use ferrolayout_engine::Editor;
-use ferroschem_verify::{LayoutSource, OpenedLayout, find_pdk, open_layout, with_pdk};
+use ferrolayout_verify::{LayoutSource, OpenedLayout, find_pdk, open_layout, with_pdk};
 use serde_json::{Value, json};
 
 use super::{LoadedLayout, invalid, optional_str};

@@ -450,6 +450,18 @@ fn run_row(
                 .register_rect("layout_checks.status", status.rect);
         }
     });
+    let ended = match &state.status {
+        CheckStatus::Stopped { page } | CheckStatus::Failed { page, .. } => *page == state.page,
+        CheckStatus::Idle | CheckStatus::Running { .. } => false,
+    };
+    let earlier = match state.page {
+        CheckPage::Drc => state.drc.is_some(),
+        CheckPage::Lvs => state.lvs.is_some(),
+        CheckPage::Extraction => state.pex.is_some(),
+    };
+    if ended && earlier {
+        ui.label(RichText::new("The result below is from an earlier run.").color(theme.text_muted));
+    }
 }
 
 fn status_text(state: &LayoutChecksState, theme: &UiTheme) -> (String, Color32) {

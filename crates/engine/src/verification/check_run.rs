@@ -14,7 +14,7 @@
 
 use std::sync::Arc;
 
-use ferroschem_verify::{
+use ferrolayout_verify::{
     DrcOptions, DrcReport, LvsOptions, LvsReport, PexOptions, PexReport, SchematicNetlist,
     ToolHost, VerifyError, run_klayout_drc, run_klayout_lvs, run_lvs, run_magic_drc, run_pex,
 };

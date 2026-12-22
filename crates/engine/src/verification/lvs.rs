@@ -3,9 +3,9 @@
 
 use std::collections::BTreeMap;
 
-use ferroschem_verify::{
+use ferrolayout_verify::{
     Difference, DifferenceKind, LvsOptions, LvsReport, LvsStatus, MAX_NETLIST, ToolHost,
-    lvs::first_subckt,
+    lvs::{circuit_for, first_subckt},
 };
 use serde_json::{Value, json};
 
@@ -28,7 +28,7 @@ pub(crate) fn catalog() -> CommandMeta {
             "tool": { "type": "string", "enum": ["netgen", "klayout"], "description": "netgen (default): Magic finds the devices and Netgen compares; klayout: the PDK's KLayout deck does both, for a .gds" },
             "deck_options": { "type": "object", "description": "Variables for the KLayout deck" },
             "schematic_netlist": { "type": "string", "description": "A SPICE file to compare with instead of the open schematic" },
-            "schematic_cell": { "type": "string", "description": "Its subcircuit; the first one by default" },
+            "schematic_cell": { "type": "string", "description": "Its subcircuit; by default the one named like `cell`, or the first" },
             "lvs_format": { "type": "boolean", "description": "Use the symbols' LVS form; by default what the tool's set-up for the PDK expects" },
             "includes": { "type": "array", "items": { "type": "string" }, "description": "SPICE files with subcircuits the schematic uses; the PDK's cell libraries are found without" },
             "black_boxes": { "type": "array", "items": { "type": "string" }, "description": "Cells that may be compared by their pins only" },
@@ -139,7 +139,9 @@ impl Session {
             return self.document_side(cell, lvs_format);
         };
         let spice = String::from_utf8_lossy(&host.read_file(file, MAX_NETLIST)?).into_owned();
-        side(spice, cell, Vec::new())
+        // A library's netlist has many circuits: take the one of the layout cell asked for.
+        let same = circuit_for(&spice, optional_str(params, "cell")?);
+        side(spice, cell.or(same.as_deref()), Vec::new())
     }
 
     /// The open schematic's netlist.

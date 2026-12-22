@@ -20,7 +20,6 @@ ferroschem-netlist = { path = "crates/netlist" }
 ferroschem-render = { path = "crates/render" }
 ferroschem-sim = { path = "crates/sim" }
 ferroschem-hdl = { path = "crates/hdl" }
-ferroschem-verify = { path = "crates/verify" }
 ferroschem-script = { path = "crates/script" }
 ferroschem-engine = { path = "crates/engine" }
 ferroschem-mcp = { path = "crates/mcp" }
@@ -38,6 +37,7 @@ ferrowave-egui = { git = "https://github.com/ferro-eda/ferrowave.git", tag = "v0
 # FerroLayout (its own repository), pinned to a release tag
 ferrolayout = { git = "https://github.com/ferro-eda/ferrolayout.git", tag = "v0.1.1" }
 ferrolayout-engine = { git = "https://github.com/ferro-eda/ferrolayout.git", tag = "v0.1.1" }
+ferrolayout-verify = { git = "https://github.com/ferro-eda/ferrolayout.git", tag = "v0.1.1" }
 ferrolayout-egui = { git = "https://github.com/ferro-eda/ferrolayout.git", tag = "v0.1.1" }
 
 # foundation
@@ -81,4 +81,5 @@ debug = "line-tables-only"
 [patch."https://github.com/ferro-eda/ferrolayout.git"]
 ferrolayout = { path = "../ferrolayout/crates/ferrolayout" }
 ferrolayout-engine = { path = "../ferrolayout/crates/ferrolayout-engine" }
+ferrolayout-verify = { path = "../ferrolayout/crates/ferrolayout-verify" }
 ferrolayout-egui = { path = "../ferrolayout/crates/ferrolayout-egui" }

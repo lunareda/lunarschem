@@ -14,7 +14,7 @@ use ferrolayout::{
     build_display, parse_gds, parse_lyp, render_png, render_svg,
 };
 use ferrolayout_engine::Editor;
-use ferroschem_verify::{
+use ferrolayout_verify::{
     LayoutSource, Pdk, ToolHost, VerifyError, find_pdk, load_layout, open_layout,
 };
 use serde_json::{Value, json};

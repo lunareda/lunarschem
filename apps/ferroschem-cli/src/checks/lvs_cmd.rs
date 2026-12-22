@@ -8,7 +8,6 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use ferroschem_engine::Session;
-use ferroschem_verify::NativeToolHost;
 use serde_json::{Map, Value};
 
 use crate::assets::{
@@ -58,7 +57,7 @@ pub(crate) fn open_schematic(
         false,
     )?;
     autoload_hierarchy_for_netlist(&mut session, &search_dirs, &mut loaded)?;
-    session.set_tool_host(Some(Arc::new(NativeToolHost::default())));
+    session.set_tool_host(Some(Arc::new(ferroschem_engine::native_tool_host())));
     Ok(session)
 }
 

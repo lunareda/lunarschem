@@ -5,7 +5,6 @@ use std::path::Path;
 use std::sync::Arc;
 
 use ferroschem_engine::{Session, base64};
-use ferroschem_verify::NativeToolHost;
 use serde_json::{Map, Value, json};
 
 use crate::assets::{infer_render_format, write_file_with_dirs};
@@ -25,7 +24,7 @@ pub(crate) fn run_layout(args: &[String]) -> Result<(), String> {
     };
 
     let mut session = Session::new();
-    session.set_tool_host(Some(Arc::new(NativeToolHost::default())));
+    session.set_tool_host(Some(Arc::new(ferroschem_engine::native_tool_host())));
     let mut load = Map::from_iter([("path".to_owned(), Value::from(file.as_str()))]);
     flags.copy_text(LOAD, &mut load);
     run(&mut session, "layout.load", &Value::Object(load))?;

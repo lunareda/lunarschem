@@ -18,7 +18,7 @@ ferroschem-mcp.workspace = true
 ferroschem-script.workspace = true
 ferroschem-sim.workspace = true
 ferroschem-toolpaths.workspace = true
-ferroschem-verify.workspace = true
+ferrolayout-verify.workspace = true
 serde_json.workspace = true
 ureq = "3"
 

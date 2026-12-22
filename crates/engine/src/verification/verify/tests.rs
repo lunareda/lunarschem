@@ -4,7 +4,7 @@ use std::sync::Mutex;
 use super::*;
 use crate::remote::tests::gds_with_layers;
 use crate::sim::test_fixtures::{MockSimBackend, sample_ascii_multiplot};
-use ferroschem_verify::{Tool, ToolOutput, ToolRequest, VerifyError};
+use ferrolayout_verify::{Tool, ToolOutput, ToolRequest, VerifyError};
 
 /// A PDK, a layout with a cell `sub` placed at (1, 0) um, and a Magic that finds one violation.
 #[derive(Debug, Default)]
@@ -77,14 +77,14 @@ impl ToolHost for FakeTools {
                 ),
             ],
             _ if request.outputs.iter().any(|o| o == "layout.spice") => vec![
-                ("ferroschem_result.txt", "done\n"),
+                ("ferrolayout_result.txt", "done\n"),
                 (
                     "layout.spice",
                     ".subckt top a b\nR0 a b rpoly w=1 l=2\n.ends\n",
                 ),
             ],
             _ => vec![(
-                "ferroschem_result.txt",
+                "ferrolayout_result.txt",
                 "rule\tMetal1 width < 0.14um (met1.1)\nbox\t0\t0\t0.1\t1\ndone\n",
             )],
         };

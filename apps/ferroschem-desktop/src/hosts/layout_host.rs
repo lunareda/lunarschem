@@ -9,8 +9,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 
+use ferrolayout_verify::Tool;
+use ferroschem_engine::{find_layout_tool, native_tool_host};
 use ferroschem_ui_egui::{FerroSchemUi, LayoutTool, VerifyDone, VerifyRun};
-use ferroschem_verify::{NativeToolHost, Tool, find_tool};
 
 type Wake = Arc<Mutex<Box<dyn Fn() + Send + Sync>>>;
 
@@ -46,7 +47,7 @@ impl DesktopLayoutHost {
         if let Ok(mut stops) = self.stops.lock() {
             stops.insert(run_id, Arc::clone(&stop));
         }
-        run.set_tool_host(Arc::new(NativeToolHost::stoppable(stop)));
+        run.set_tool_host(Arc::new(native_tool_host().stoppable(stop)));
         let tx = self.tx.clone();
         let wake = Arc::clone(&self.wake);
         thread::spawn(move || {
@@ -100,6 +101,6 @@ pub(crate) fn layout_tools_found() -> Vec<(LayoutTool, Option<String>)> {
         (LayoutTool::Netgen, Tool::Netgen),
     ]
     .into_iter()
-    .map(|(panel, tool)| (panel, find_tool(tool)))
+    .map(|(panel, tool)| (panel, find_layout_tool(tool)))
     .collect()
 }

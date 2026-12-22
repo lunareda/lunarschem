@@ -15,7 +15,7 @@
 use std::sync::Arc;
 
 use ferrolayout::{Marker, MarkerShape};
-use ferroschem_verify::{PdkChoice, ToolHost, VerifyError, open_layout};
+use ferrolayout_verify::{PdkChoice, ToolHost, VerifyError, open_layout};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
@@ -200,7 +200,7 @@ impl RemoteRun {
             Waiting::Drc { listed } => Outcome::Drc {
                 report: reply.and_then(|mut r| {
                     let markers: Vec<SentMarker> = part(&mut r, "markers")?;
-                    let mut report: ferroschem_verify::DrcReport = part(&mut r, "report")?;
+                    let mut report: ferrolayout_verify::DrcReport = part(&mut r, "report")?;
                     report.markers = markers.into_iter().map(SentMarker::into_marker).collect();
                     Ok(report)
                 }),

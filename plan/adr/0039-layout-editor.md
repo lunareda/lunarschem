@@ -26,6 +26,11 @@ editor (`ferrolayout-engine`) and the drawing tools (`ferrolayout-egui`).
 7. **Unsaved layouts are recovered** on the desktop: a GDSII file each beside the recovery record,
    written at most every ten seconds while drawing.
 
+8. **The checks are FerroLayout's too** (`ferrolayout-verify`, until now `crates/verify` here; this
+   replaces point 2 of ADR 0020). Both apps run the same code and give the same reports. FerroSchem
+   tells it where the programs and the PDKs are (`verification/native_tools.rs`), from its one lookup
+   for outside tools; that now also finds the PDK folder set in Preferences for the checks.
+
 ## Consequences
 - Until FerroLayout has a tag with the editor, `Cargo.toml` patches it to the checkout beside this one.
 - In the browser, saving is a download. Closing the page with unsaved layouts asks first, but they are

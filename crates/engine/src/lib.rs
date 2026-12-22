@@ -97,6 +97,8 @@ pub use simulation::one_way::{
     MAX_ONE_WAY_POINTS, MAX_ONE_WAY_SOURCES, OneWayReport, one_way_deck,
 };
 pub use simulation::wave_load::{MAX_WAVE_FILE_BYTES, WaveFormat};
+#[cfg(not(target_arch = "wasm32"))]
+pub use verification::native_tools::{find_layout_tool, native_tool_host};
 pub use wire_route::{Obstacles, WireElbowMode};
 pub use workspace::{WorkspaceState, tools_status};
 
@@ -117,7 +119,7 @@ pub enum EngineError {
     #[error("simulation error: {0}")]
     Sim(#[from] ferroschem_sim::SimError),
     #[error("layout error: {0}")]
-    Verify(#[from] ferroschem_verify::VerifyError),
+    Verify(#[from] ferrolayout_verify::VerifyError),
     #[error("layout error: {0}")]
     LayoutEdit(#[from] ferrolayout_engine::EditError),
     #[error("waveform error: {0}")]
@@ -190,13 +192,13 @@ pub struct Session {
     /// The open workspace (`documents/workspace.rs`).
     workspace: Option<workspace::WorkspaceState>,
     /// Files and tools for `layout.*` and `verify.*`.
-    tool_host: Option<Arc<dyn ferroschem_verify::ToolHost>>,
+    tool_host: Option<Arc<dyn ferrolayout_verify::ToolHost>>,
     layout: Option<LoadedLayout>,
     layout_changed: bool,
     verify_log: Option<String>,
     layout_netlist: Option<String>,
     /// The last extraction, for `verify.pex.decks`.
-    last_pex: Option<ferroschem_verify::PexReport>,
+    last_pex: Option<ferrolayout_verify::PexReport>,
     /// Work left for the host, such as a layout reset (`host.rs`).
     host_requests: Vec<HostRequest>,
     /// Model downloads waiting on the user or the host (`library/fetch.rs`).

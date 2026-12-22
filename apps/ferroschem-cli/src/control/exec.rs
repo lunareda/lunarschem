@@ -312,7 +312,7 @@ pub(crate) fn run_exec_with_stdin<R: Read>(args: &[String], stdin_reader: R) -> 
     };
     session.set_sim_backend(Some(Box::new(NativeNgspiceBackend::default())));
     session.set_tool_host(Some(std::sync::Arc::new(
-        ferroschem_verify::NativeToolHost::default(),
+        ferroschem_engine::native_tool_host(),
     )));
     session.set_hdl_backends(ferroschem_hdl::native::native_backends());
 

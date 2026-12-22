@@ -15,7 +15,7 @@
 - **Layout editor in FerroSchem (2026-12-22, ADR 0039):** layouts are drawn and
   changed in their tab with FerroLayout's editor, undone beside the schematic's history, saved as
   GDSII, asked about before they close and recovered after a stop. DRC, LVS and extraction run on what
-  is on screen, saved or not. New Layout is in the File menu and on the empty Layout panel. A new
+  is on screen, saved or not, with FerroLayout's `ferrolayout-verify` (once `crates/verify` here). New Layout is in the File menu and on the empty Layout panel. A new
   or opened layout has the via and wire rules of its PDK (sky130, gf180mcu, ihp-sg13g2): wires change
   layers with a via, and shapes can be painted, erased, merged, grown and aligned. Needs
   FerroLayout's branch `layout-editor` (patched in `Cargo.toml` until it has a tag).
@@ -26,7 +26,7 @@
 - **Live test of kits, Verilog, models, assistant, recovery and dialogs (2026-12-22):** what broke
   was fixed.
   - *Layout checks could use the wrong PDK:* with `$PDK=sky130A`, a GF180 layout was called clean. The
-    PDK is found from the layout (`crates/verify/src/inputs/choose.rs`), a wrong named one is refused.
+    PDK is found from the layout (`inputs/choose.rs` of `ferrolayout-verify`), a wrong named one is refused.
   - *Verilog-A models never loaded:* the start-up file used `pre_osdi`, which ngspice knows only in a
     deck. A saved design finds its compiled model again (`simulation/osdi_libs.rs`; only libraries
     this computer compiled are loaded), included files are found and are part of the cache key, and

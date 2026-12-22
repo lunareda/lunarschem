@@ -83,16 +83,35 @@ pub(crate) struct RecoveredSheet {
 /// Recovery files left by an app that is gone, with their locks held until the
 /// user answers, so no other app starting now offers them too.
 pub(crate) struct Orphans {
-    files: Vec<(PathBuf, PathBuf, File)>,
+    files: Vec<(PathBuf, PathBuf, Lock)>,
     tabs: Vec<RecoveredTab>,
     layouts: Vec<RecoveredLayout>,
+}
+
+/// A lock on a file, let go when dropped. Closing the file is not enough: a tool that starts at that
+/// moment holds a copy of every open file until its own program runs, and the lock with it.
+struct Lock(File);
+
+impl Lock {
+    /// `None` when the file cannot be opened or another app holds it.
+    fn take(path: &Path) -> Option<Self> {
+        let file = open_lock(path)?;
+        file.try_lock().ok()?;
+        Some(Self(file))
+    }
+}
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
 }
 
 /// This app's recovery file.
 pub(crate) struct RecoveryJournal {
     file: PathBuf,
     lock_path: PathBuf,
-    lock: Option<File>,
+    lock: Option<Lock>,
     /// Tab ids, revisions and unsaved state seen last, and since when.
     last_key: Option<Vec<(u64, u64, bool)>>,
     pending_since: Option<f64>,
@@ -121,8 +140,7 @@ impl RecoveryJournal {
             .map_or(0, |d| d.as_nanos());
         let stem = format!("app-{}-{nanos}", std::process::id());
         let lock_path = dir.join(format!("{stem}.lock"));
-        let lock = open_lock(&lock_path)?;
-        lock.try_lock().ok()?;
+        let lock = Lock::take(&lock_path)?;
         let orphans = find_orphans(dir, &stem);
         Some(Self {
             file: dir.join(format!("{stem}.json")),
@@ -370,7 +388,7 @@ fn write_record(
         .map_err(|e| format!("failed to write {}: {e}", path.display()))
 }
 
-fn remove_orphans(files: Vec<(PathBuf, PathBuf, File)>) {
+fn remove_orphans(files: Vec<(PathBuf, PathBuf, Lock)>) {
     for (json, lock_path, lock) in files {
         // Unlocked and closed first: some systems refuse to remove an open file.
         drop(lock);
@@ -441,13 +459,10 @@ fn find_orphans(dir: &Path, own_stem: &str) -> Option<Orphans> {
             continue;
         }
         let lock_path = dir.join(format!("{stem}.lock"));
-        let Some(lock) = open_lock(&lock_path) else {
+        // Held by an app that still runs: its file is not ours to offer.
+        let Some(lock) = Lock::take(&lock_path) else {
             continue;
         };
-        // Held by an app that still runs: its file is not ours to offer.
-        if lock.try_lock().is_err() {
-            continue;
-        }
         let record = read_bounded_bytes(&path, MAX_RECOVERY_BYTES)
             .ok()
             .and_then(|bytes| serde_json::from_slice::<RecoveryRecord>(&bytes).ok())
@@ -496,4 +511,22 @@ fn open_recovered(
         }
     }
     (errors, unopened)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_lock_let_go_is_free_while_a_starting_tool_has_a_copy() -> Result<(), String> {
+        let path = std::env::temp_dir().join(format!("ferroschem_lock_{}", std::process::id()));
+        let lock = Lock::take(&path).ok_or("not taken")?;
+        let copy = lock.0.try_clone().map_err(|e| e.to_string())?;
+        assert!(Lock::take(&path).is_none(), "another app holds it");
+        drop(lock);
+        assert!(Lock::take(&path).is_some());
+        drop(copy);
+        let _ = fs::remove_file(&path);
+        Ok(())
+    }
 }

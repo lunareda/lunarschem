@@ -7,12 +7,12 @@ mod dock_support;
 use std::sync::Arc;
 
 use dock_support::{Harness, placements};
+use ferrolayout_verify::{Tool, ToolHost, ToolOutput, ToolRequest, VerifyError};
 use ferroschem_engine::VerifyRun;
 use ferroschem_ui_egui::{
     CHECKS_NEED_BRIDGE, CheckPage, CheckStatus, NO_LAYOUT_YET, PanelId, PanelPlacement,
     PlatformRequest, Verdict,
 };
-use ferroschem_verify::{Tool, ToolHost, ToolOutput, ToolRequest, VerifyError};
 
 const LAYOUT: &str = "/d/top.mag";
 
@@ -75,7 +75,7 @@ impl ToolHost for FakeTools {
         let files =
             if request.tool == Tool::Magic && request.outputs.iter().any(|o| o == "layout.spice") {
                 vec![
-                    ("ferroschem_result.txt", "done\n"),
+                    ("ferrolayout_result.txt", "done\n"),
                     (
                         "layout.spice",
                         ".subckt top a b\nR0 a b rpoly w=1 l=2\n.ends\n",
@@ -83,7 +83,7 @@ impl ToolHost for FakeTools {
                 ]
             } else {
                 vec![(
-                    "ferroschem_result.txt",
+                    "ferrolayout_result.txt",
                     "rule\tMetal1 width < 0.14um (met1.1)\nbox\t0\t0\t0.1\t1\ndone\n",
                 )]
             };

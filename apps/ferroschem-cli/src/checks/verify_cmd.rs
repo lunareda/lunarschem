@@ -8,7 +8,6 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use ferroschem_engine::{Session, base64};
-use ferroschem_verify::NativeToolHost;
 use serde_json::{Map, Value, json};
 
 use crate::assets::{infer_render_format, write_file_with_dirs};
@@ -62,7 +61,7 @@ pub(crate) fn copy_deck_options(
 
 pub(crate) fn new_session() -> Session {
     let mut session = Session::new();
-    session.set_tool_host(Some(Arc::new(NativeToolHost::default())));
+    session.set_tool_host(Some(Arc::new(ferroschem_engine::native_tool_host())));
     session
 }
 

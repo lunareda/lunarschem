@@ -1248,6 +1248,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ferrolayout-verify"
+version = "0.1.1"
+dependencies = [
+ "ferrolayout",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ferroschem-assistant"
 version = "0.1.0"
 dependencies = [
@@ -1264,6 +1274,7 @@ dependencies = [
 name = "ferroschem-cli"
 version = "0.1.0"
 dependencies = [
+ "ferrolayout-verify",
  "ferroschem-engine",
  "ferroschem-files",
  "ferroschem-hdl",
@@ -1271,7 +1282,6 @@ dependencies = [
  "ferroschem-script",
  "ferroschem-sim",
  "ferroschem-toolpaths",
- "ferroschem-verify",
  "ferrowave",
  "serde_json",
  "ureq",
@@ -1291,6 +1301,7 @@ dependencies = [
  "dispatch2",
  "eframe",
  "egui",
+ "ferrolayout-verify",
  "ferroschem-assistant",
  "ferroschem-engine",
  "ferroschem-files",
@@ -1301,7 +1312,6 @@ dependencies = [
  "ferroschem-toolpaths",
  "ferroschem-ui-egui",
  "ferroschem-update",
- "ferroschem-verify",
  "keyring",
  "muda",
  "pollster",
@@ -1317,6 +1327,7 @@ version = "0.1.0"
 dependencies = [
  "ferrolayout",
  "ferrolayout-engine",
+ "ferrolayout-verify",
  "ferroschem-core",
  "ferroschem-format",
  "ferroschem-hdl",
@@ -1325,7 +1336,6 @@ dependencies = [
  "ferroschem-script",
  "ferroschem-sim",
  "ferroschem-toolpaths",
- "ferroschem-verify",
  "ferrowave",
  "ferrowave-fst",
  "ferrowave-vcd",
@@ -1435,6 +1445,7 @@ dependencies = [
  "ferrolayout",
  "ferrolayout-egui",
  "ferrolayout-engine",
+ "ferrolayout-verify",
  "ferroschem-assistant",
  "ferroschem-core",
  "ferroschem-engine",
@@ -1443,7 +1454,6 @@ dependencies = [
  "ferroschem-script",
  "ferroschem-sim",
  "ferroschem-toolpaths",
- "ferroschem-verify",
  "ferrowave",
  "ferrowave-egui",
  "pulldown-cmark",
@@ -1462,17 +1472,6 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "ureq",
-]
-
-[[package]]
-name = "ferroschem-verify"
-version = "0.1.0"
-dependencies = [
- "ferrolayout",
- "ferroschem-toolpaths",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
 ]
 
 [[package]]

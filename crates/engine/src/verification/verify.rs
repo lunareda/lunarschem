@@ -4,8 +4,8 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use ferrolayout::{Marker, MarkerShape, Transform};
-use ferroschem_verify::{
+use ferrolayout::{Marker, place_markers};
+use ferrolayout_verify::{
     DEFAULT_TIMEOUT_MS, DrcOptions, DrcReport, LayoutSource, MAX_TIMEOUT_MS, OpenedLayout, Pdk,
     PdkChoice, ToolHost,
 };
@@ -301,59 +301,12 @@ impl Session {
         else {
             return Vec::new();
         };
-        let dbu = l.layout().dbu_um;
-        let um = 1.0 / dbu;
-        let mut places: BTreeMap<String, Option<Transform>> = BTreeMap::new();
-        let mut out = Vec::new();
-        let mut rows = Vec::new();
-        let mut boxes = Vec::new();
-        for (row, m) in markers.iter().filter(|m| !m.waived).enumerate() {
-            // KLayout adds `:1` and so on when a cell breaks different rules in different places.
-            let cell = m.cell.split(':').next().unwrap_or(&m.cell);
-            let at = places
-                .entry(cell.to_owned())
-                .or_insert_with(|| l.hierarchy().first_placement(l.layout(), &l.top, cell));
-            let Some(at) = at else {
-                boxes.push(None);
-                continue;
-            };
-            let map = |(x, y): (f64, f64)| at.apply(x * um, y * um);
-            let placed: Vec<MarkerShape> = m
-                .shapes
-                .iter()
-                .filter_map(|s| match s {
-                    MarkerShape::Polygon(p) => {
-                        Some(MarkerShape::Polygon(p.iter().copied().map(map).collect()))
-                    }
-                    MarkerShape::Edges(e) => Some(MarkerShape::Edges(
-                        e.iter().map(|[a, b]| [map(*a), map(*b)]).collect(),
-                    )),
-                    MarkerShape::Note(_) => None,
-                })
-                .collect();
-            let mut bbox: Option<[f64; 4]> = None;
-            let mut grow = |(x, y): (f64, f64)| {
-                let (x, y) = (x * dbu, y * dbu);
-                bbox = Some(bbox.map_or([x, y, x, y], |b| {
-                    [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)]
-                }));
-            };
-            for s in &placed {
-                match s {
-                    MarkerShape::Polygon(p) => p.iter().copied().for_each(&mut grow),
-                    MarkerShape::Edges(e) => e.iter().flatten().copied().for_each(&mut grow),
-                    MarkerShape::Note(_) => {}
-                }
-            }
-            boxes.push(bbox.filter(|b| b.iter().all(|v| v.is_finite())));
-            rows.resize(rows.len() + placed.len(), row);
-            out.extend(placed);
-        }
-        l.markers = out;
-        l.marker_rows = rows;
+        let placed = place_markers(l.layout(), l.hierarchy(), &l.top, markers);
+        l.markers = placed.shapes;
+        l.marker_rows = placed.rows;
         self.layout_changed = true;
         self.bump_revision();
-        boxes
+        placed.boxes
     }
 }
 
